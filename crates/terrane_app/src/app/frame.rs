@@ -9,6 +9,7 @@ use crate::worker::{Cmd, Msg};
 use glam::{Mat4, Vec3};
 use orvale_core::mode::GameMode;
 use std::time::Instant;
+use terrane_core::block::BlockId;
 
 /// How fast the title screen's camera turns, in radians per second (about one turn in a minute).
 /// Most messages taken from the world thread in one frame, and the time (seconds) after which a frame stops taking
@@ -1018,7 +1019,7 @@ impl App {
     /// A soft tap of the block's own material each time a crack stage starts, so a hold-to-mine has a beat from
     /// the first touch to the break. It reuses the placing voice at a third of the world volume, and plays once
     /// per (cell, stage), so a held button does not repeat it between stages.
-    fn hit_tick(&mut self, cell: [i32; 3], id: u8, stage: u8) {
+    fn hit_tick(&mut self, cell: [i32; 3], id: BlockId, stage: u8) {
         if self.last_hit == Some((cell, stage)) {
             return;
         }
@@ -1181,7 +1182,7 @@ mod held_name_tests {
 }
 
 /// The part of its cell a block's cracks cover, bottom and top: its span for a slab or shaved block, else the whole cell.
-fn crack_span(id: u8) -> [f32; 2] {
+fn crack_span(id: BlockId) -> [f32; 2] {
     match terrane_core::block::slab_info(id) {
         Some(s) => [f32::from(s.lo) / 16.0, f32::from(s.hi) / 16.0],
         None => [0.0, 1.0],

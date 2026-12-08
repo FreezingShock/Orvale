@@ -5,6 +5,7 @@
 //! caches keep those numbers, so the block table only grows at the end.
 use crate::blocks;
 use crate::gameplay::data;
+use terrane_core::block::BlockId;
 use terrane_core::ids::Names;
 use terrane_core::region::BlockIds;
 use terrane_core::registry::BlockDef;
@@ -208,14 +209,14 @@ mod tests {
         for (_, key) in data::YIELDS {
             assert!(resolves(key), "a yield names {key:?}");
         }
-        for id in 0..BLOCK_NAMES.len() as u8 {
+        for id in 0..BLOCK_NAMES.len() as BlockId {
             for cell in [[0, 0, 0], [1, 2, 3], [9, -4, 17]] {
                 if let Some(key) = loot::material_for_block(id, cell) {
                     assert!(resolves(key), "block {id} drops {key:?}");
                 }
             }
         }
-        let trunk = terrane_core::block::Block::Trunk as u8;
+        let trunk = terrane_core::block::Block::Trunk as BlockId;
         let glow = blocks::REGISTRY
             .id_of("glow_stone")
             .expect("glow stone is in the table");

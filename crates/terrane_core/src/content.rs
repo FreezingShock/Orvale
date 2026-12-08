@@ -4,6 +4,7 @@
 //!
 //! A `WorldPlan` made with `WorldPlan::new` uses `NO_SPAWN`: the plaza ground with nothing built on it. That is
 //! what the engine's own tests and tools see. Anything that shows the game's world must use `with_spawn`.
+use crate::block::BlockId;
 use crate::{
     block::Block,
     fine::Prop,
@@ -24,7 +25,7 @@ pub trait SpawnContent: Sync {
     /// structure uses `model::Attach` and `Attach::support_cell` to put one against the wall it stands on, and must
     /// leave that wall block in place: `block` and this method together describe the whole structure. The default
     /// has none.
-    fn state_block(&self, _dx: i32, _dy: i32, _dz: i32, _seed: u64) -> Option<u8> {
+    fn state_block(&self, _dx: i32, _dy: i32, _dz: i32, _seed: u64) -> Option<BlockId> {
         None
     }
     /// The top block of a column at an offset from spawn, or None where the content leaves the ground alone.
@@ -87,8 +88,8 @@ pub trait PlantContent: Sync {
         y: i32,
         z: i32,
         c: &Column,
-        block: u8,
-        near: &dyn Fn(i32, i32, i32) -> u8,
+        block: BlockId,
+        near: &dyn Fn(i32, i32, i32) -> BlockId,
     ) -> Option<Prop> {
         let _ = (plan, x, y, z, c, block, near);
         None
@@ -101,8 +102,8 @@ pub trait PlantContent: Sync {
         x: i32,
         y: i32,
         z: i32,
-        block: u8,
-        near: &dyn Fn(i32, i32, i32) -> u8,
+        block: BlockId,
+        near: &dyn Fn(i32, i32, i32) -> BlockId,
         out: &mut Vec<Prop>,
     ) {
         let _ = (plan, x, y, z, block, near, out);

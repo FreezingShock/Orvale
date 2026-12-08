@@ -7,6 +7,7 @@
 //! The fill is deterministic: it depends only on the padded blocks and the seeds, never on the order chunks
 //! load in. Border cells of the padding can be seeded with a neighbour's light, so a chunk lit this way matches
 //! its neighbours across the seam. Pure data, no dependencies, no graphics.
+use crate::block::BlockId;
 #[cfg(test)]
 use crate::mesh::LANTERN;
 use crate::{
@@ -26,7 +27,7 @@ pub const PADDED_LEN: usize = P * P * P;
 
 /// The light a block gives off itself. Only the lantern emits for now.
 #[inline]
-pub fn emission(b: u8) -> u8 {
+pub fn emission(b: BlockId) -> u8 {
     if crate::block::is_lamp(b) {
         EMIT_LANTERN
     } else {
@@ -36,7 +37,7 @@ pub fn emission(b: u8) -> u8 {
 
 /// What it costs light to step into this block: `None` when the block stops light, else the cost of the step.
 #[inline]
-pub fn cost(b: u8) -> Option<u8> {
+pub fn cost(b: BlockId) -> Option<u8> {
     if occludes(b) {
         None
     } else if is_leaf(b) {
@@ -51,7 +52,7 @@ pub fn cost(b: u8) -> Option<u8> {
 /// already above zero when the call starts, such as a neighbour's light on a border cell.
 ///
 /// The fill is a bucket queue: it spreads the brightest level first, so each cell settles at its highest level.
-pub fn flood(p: &[u8], light: &mut [u8]) {
+pub fn flood(p: &[BlockId], light: &mut [u8]) {
     flood_n(p, light, P);
 }
 
@@ -60,7 +61,7 @@ pub const REACH: usize = EMIT_LANTERN as usize - 1;
 
 /// `flood` on a cube `n` cells on a side, in the layout `x + z * n + y * n * n`. A wider window lets a chunk see
 /// the lanterns of its neighbours (see `crop`).
-pub fn flood_n(p: &[u8], light: &mut [u8], n: usize) {
+pub fn flood_n(p: &[BlockId], light: &mut [u8], n: usize) {
     assert_eq!(p.len(), n * n * n, "blocks");
     assert_eq!(light.len(), n * n * n, "light");
 
@@ -160,8 +161,8 @@ mod tests {
     use crate::block::Block;
     use crate::mesh::pidx;
 
-    fn empty() -> (Vec<u8>, Vec<u8>) {
-        (vec![0u8; PADDED_LEN], vec![0u8; PADDED_LEN])
+    fn empty() -> (Vec<BlockId>, Vec<u8>) {
+        (vec![0 as BlockId; PADDED_LEN], vec![0u8; PADDED_LEN])
     }
 
     #[test]
@@ -199,7 +200,7 @@ mod tests {
         // A stone wall one block to the lantern's east, covering the whole YZ plane of the padded chunk.
         for y in 0..P {
             for z in 0..P {
-                p[pidx(c + 1, y, z)] = Block::Stone as u8;
+                p[pidx(c + 1, y, z)] = Block::Stone as BlockId;
             }
         }
         flood(&p, &mut l);
@@ -219,7 +220,7 @@ mod tests {
         for y in 0..P {
             for z in 0..P {
                 if z != c {
-                    p[pidx(c + 1, y, z)] = Block::Stone as u8;
+                    p[pidx(c + 1, y, z)] = Block::Stone as BlockId;
                 }
             }
         }
@@ -234,7 +235,7 @@ mod tests {
         let (mut p, mut l) = empty();
         let c = P / 2;
         p[pidx(c, c, c)] = LANTERN;
-        p[pidx(c + 1, c, c)] = Block::Leaf as u8;
+        p[pidx(c + 1, c, c)] = Block::Leaf as BlockId;
         flood(&p, &mut l);
         // One leaf step costs LEAF_COST, so the cell past it is dimmer than the air path would give.
         assert_eq!(level_at(&l, c + 1, c, c), EMIT_LANTERN - LEAF_COST);
@@ -274,7 +275,7 @@ mod tests {
                 for x in c - 2..=c + 2 {
                     let edge = [x, y, z].iter().any(|&v| v == c - 2 || v == c + 2);
                     if edge {
-                        p[pidx(x, y, z)] = Block::Stone as u8;
+                        p[pidx(x, y, z)] = Block::Stone as BlockId;
                     }
                 }
             }
@@ -312,15 +313,15 @@ mod tests {
     #[ignore]
     fn bench_flood_and_mesh() {
         use crate::mesh::mesh_padded;
-        let mut p = vec![0u8; PADDED_LEN];
+        let mut p = vec![0 as BlockId; PADDED_LEN];
         // A stone floor, a stone wall and a scatter of lanterns, roughly what a built-up chunk holds.
         for z in 0..P {
             for x in 0..P {
-                p[pidx(x, 1, z)] = Block::Stone as u8;
+                p[pidx(x, 1, z)] = Block::Stone as BlockId;
             }
         }
         for x in 0..P {
-            p[pidx(x, 5, P / 2)] = Block::Stone as u8;
+            p[pidx(x, 5, P / 2)] = Block::Stone as BlockId;
         }
         for &(x, z) in &[(5usize, 5usize), (20, 9), (12, 24)] {
             p[pidx(x, 2, z)] = LANTERN;
@@ -347,7 +348,7 @@ mod tests {
         let chunk = crate::CS;
         let m = REACH;
         let n = chunk + 2 * m;
-        let mut wide = vec![0u8; n * n * n];
+        let mut wide = vec![0 as BlockId; n * n * n];
         let lx = m + chunk + 1; // chunk cell 33 is the neighbour's cell 1
         let c = m + chunk / 2;
         wide[lx + c * n + c * n * n] = LANTERN;
@@ -364,12 +365,12 @@ mod tests {
     #[ignore]
     fn bench_wide_flood() {
         let n = crate::CS + 2 * REACH;
-        let mut p = vec![0u8; n * n * n];
+        let mut p = vec![0 as BlockId; n * n * n];
         for (i, b) in p.iter_mut().enumerate() {
             if i % 97 == 0 {
                 *b = LANTERN;
             } else if (i / (n * n)) < 3 {
-                *b = Block::Stone as u8;
+                *b = Block::Stone as BlockId;
             }
         }
         let runs = 20;

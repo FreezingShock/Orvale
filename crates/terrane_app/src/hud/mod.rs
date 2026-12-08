@@ -31,6 +31,7 @@ use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::rarity::{self, Rarity};
 use orvale_core::gameplay::slots::{self, Slot};
 use orvale_core::theme::{self, Rgb};
+use terrane_core::block::BlockId;
 use terrane_core::noise::smoothstep;
 use terrane_core::spring;
 use terrane_ui::motion::{self, Tween};
@@ -533,13 +534,13 @@ impl Hud {
     }
 
     /// A block was broken at `cell`. The material it gives (if any) lands where it was, with any bonus beside it.
-    pub fn broke(&mut self, block: u8, cell: [i32; 3], now: f32) {
+    pub fn broke(&mut self, block: BlockId, cell: [i32; 3], now: f32) {
         self.broke_n(block, cell, 1, 0.0, now);
     }
 
     /// `broke`, with `count` of the main drop (Mining Fortune can make it more than 1) and `ore_luck`,
     /// the Ore Luck fraction that raises the rare bonus rolls (see `loot::bonus_drop`).
-    pub fn broke_n(&mut self, block: u8, cell: [i32; 3], count: u32, ore_luck: f32, now: f32) {
+    pub fn broke_n(&mut self, block: BlockId, cell: [i32; 3], count: u32, ore_luck: f32, now: f32) {
         let ground = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32, cell[2] as f32 + 0.5);
         // Each drop pops out of the block's centre and slides to a spot a little off it, picked from the cell so the
         // same break always scatters the same way. A bonus drop (sap, gem dust) goes the other way.
@@ -2452,7 +2453,11 @@ mod tests {
     #[test]
     fn breaking_a_trunk_drops_a_log_on_its_cell() {
         let mut hud = Hud::default();
-        hud.broke(terrane_core::block::Block::Trunk as u8, [4, 9, -2], 1.0);
+        hud.broke(
+            terrane_core::block::Block::Trunk as BlockId,
+            [4, 9, -2],
+            1.0,
+        );
         assert_eq!(hud.drops.len(), 1);
         assert_eq!(hud.drops[0].stack, oak_log(1));
         // It pops out of the cell's centre and comes to rest a little off it, on the same floor.
@@ -2580,7 +2585,7 @@ mod tests {
     #[test]
     fn breaking_stone_drops_stone() {
         let mut hud = Hud::default();
-        hud.broke(terrane_core::block::Block::Stone as u8, [0, 5, 0], 1.0);
+        hud.broke(terrane_core::block::Block::Stone as BlockId, [0, 5, 0], 1.0);
         assert_eq!(hud.drops.len(), 1);
         assert_eq!(
             hud.drops[0].stack,
