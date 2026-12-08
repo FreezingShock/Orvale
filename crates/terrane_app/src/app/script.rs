@@ -59,7 +59,12 @@ impl App {
                     self.on_mouse_release(key);
                 }
             }
-            Act::Scroll(lines) => self.on_scroll(MouseScrollDelta::LineDelta(0.0, lines)),
+            Act::Scroll(lines) => {
+                if let Some(gpu) = self.gpu.as_mut() {
+                    gpu.ui.inject_wheel(lines);
+                }
+                self.on_scroll(MouseScrollDelta::LineDelta(0.0, lines));
+            }
             Act::Give { item, n, prefix } => {
                 let given = match &prefix {
                     Some(p) => self.give_prefixed(&item, n, p),
