@@ -43,6 +43,17 @@ pub(crate) struct Aimed {
     pub(crate) id: u8,
 }
 
+/// What a right-click with a held tool or bucket does to the cell it meets (see `Cmd::Use`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UseKind {
+    /// Turns dirt or grass into tilled dirt, when the cell above is open.
+    Till,
+    /// Takes the first water the aim passes through into the bucket.
+    Scoop,
+    /// Pours water into the open cell in front of the aimed face.
+    Pour,
+}
+
 pub(crate) enum Cmd {
     Camera([i32; 3]),
     /// Leaf quality 0 to 3 (see `Settings::leaf_quality`).
@@ -60,6 +71,14 @@ pub(crate) enum Cmd {
         eye: [f32; 3],
         dir: [f32; 3],
         block: u8,
+        slot: Option<usize>,
+    },
+    /// Use the held tool or bucket on what the eye's ray meets. `slot` is the bag slot of the bucket, so the app can
+    /// swap it once the world has done the work (survival only; `None` for tools and in creative).
+    Use {
+        eye: [f32; 3],
+        dir: [f32; 3],
+        kind: UseKind,
         slot: Option<usize>,
     },
     /// Where the eye aims, sent each frame while the mouse is captured. `None` hides the target outline.
@@ -97,6 +116,8 @@ pub(crate) enum Msg {
     Broke(u8, [i32; 3]),
     /// A block was put down: its id, its cell, and the bag slot its stack came from (see `Cmd::Place`).
     Placed(u8, [i32; 3], Option<usize>),
+    /// A tool or bucket was used on a cell (see `Cmd::Use`): what it did, the cell that changed, and its bag slot.
+    Used(UseKind, [i32; 3], Option<usize>),
     /// A save of the world failed. The changes stay in memory, and the next attempt writes them again.
     SaveFailed(String),
     /// A save that had failed has now written. The app says so once.
@@ -313,6 +334,7 @@ fn worker(
             let changed = fluid.take_changed();
             for &c in &changed {
                 remesh(&mut sent, c);
+                rehydrate(&mut world, &mut sent, c);
             }
             !changed.is_empty()
         };
@@ -365,6 +387,7 @@ fn worker(
                         break_block(&mut world, &mut sent, eye, dir, expect)
                     {
                         fluid.touch(cell);
+                        rehydrate(&mut world, &mut sent, cell);
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Broke(block, cell));
@@ -383,9 +406,24 @@ fn worker(
                 } => {
                     if let Some(cell) = place_block(&mut world, &mut sent, eye, dir, block) {
                         fluid.touch(cell);
+                        rehydrate(&mut world, &mut sent, cell);
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Placed(block, cell, slot));
+                    }
+                }
+                Cmd::Use {
+                    eye,
+                    dir,
+                    kind,
+                    slot,
+                } => {
+                    if let Some(cell) = use_on(&mut world, &mut sent, eye, dir, kind) {
+                        fluid.touch(cell);
+                        rehydrate(&mut world, &mut sent, cell);
+                        dirty = true;
+                        aim_moved = true;
+                        let _ = tx.send(Msg::Used(kind, cell, slot));
                     }
                 }
                 Cmd::Aim(a) => {
@@ -820,6 +858,87 @@ fn place_block(
     world.set_block(cell[0], cell[1], cell[2], placed);
     remesh(sent, cell);
     Some(cell)
+}
+
+/// Does what a held tool or bucket does to the cell the eye's ray meets. Returns the cell that changed, or `None` when
+/// nothing changed: the aim meets nothing tillable, no water is in reach, or the cell above a till is not open.
+fn use_on(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    eye: [f32; 3],
+    dir: [f32; 3],
+    kind: UseKind,
+) -> Option<[i32; 3]> {
+    match kind {
+        UseKind::Till => {
+            let hit = edit_hit(world, eye, dir)?;
+            let name = orvale_core::blocks::def(hit.id)?.name;
+            if !orvale_core::farming::tillable(name) {
+                return None;
+            }
+            let [x, y, z] = hit.block;
+            if world.get_block(x, y + 1, z) != AIR {
+                return None;
+            }
+            let wet = orvale_core::farming::hydrated(hit.block, |p| {
+                terrane_core::block::is_water(world.get_block(p[0], p[1], p[2]))
+            });
+            world.set_block(x, y, z, orvale_core::farming::tilled_for(wet));
+            remesh(sent, hit.block);
+            Some(hit.block)
+        }
+        UseKind::Scoop => {
+            // Water is not a ray target, so walk the ray up to the first solid block and take the first water in it.
+            let reach = ray::cast(world, eye, dir, REACH).map_or(REACH, |h| h.distance);
+            let mut t = 0.0_f32;
+            while t <= reach {
+                let cell = [0, 1, 2].map(|a| (eye[a] + dir[a] * t).floor() as i32);
+                if terrane_core::block::is_water(world.get_block(cell[0], cell[1], cell[2])) {
+                    world.set_block(cell[0], cell[1], cell[2], AIR);
+                    remesh(sent, cell);
+                    return Some(cell);
+                }
+                t += 0.05;
+            }
+            None
+        }
+        UseKind::Pour => place_block(
+            world,
+            sent,
+            eye,
+            dir,
+            terrane_core::block::Block::Water as u8,
+        ),
+    }
+}
+
+/// Tilled dirt near the changed cell `at` turns wet or dry as the water around it changes. Every tilled cell in reach
+/// of `at` (its layer and the one above, within `HYDRATION_RADIUS`) is checked, and the ones whose state changed are
+/// re-meshed. Returns whether any changed.
+fn rehydrate(world: &mut World, sent: &mut HashSet<ChunkPos>, at: [i32; 3]) -> bool {
+    let r = orvale_core::farming::HYDRATION_RADIUS;
+    let mut changed = false;
+    for dy in 0..=1 {
+        for dz in -r..=r {
+            for dx in -r..=r {
+                let t = [at[0] + dx, at[1] + dy, at[2] + dz];
+                let id = world.get_block(t[0], t[1], t[2]);
+                if !orvale_core::farming::is_tilled(id) {
+                    continue;
+                }
+                let wet = orvale_core::farming::hydrated(t, |p| {
+                    terrane_core::block::is_water(world.get_block(p[0], p[1], p[2]))
+                });
+                let want = orvale_core::farming::tilled_for(wet);
+                if want != id {
+                    world.set_block(t[0], t[1], t[2], want);
+                    remesh(sent, t);
+                    changed = true;
+                }
+            }
+        }
+    }
+    changed
 }
 
 /// Places slab block `block` (any half of the slab of `base`) for the aim `hit`. The half comes from the face: the top

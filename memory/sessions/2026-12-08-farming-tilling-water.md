@@ -1,0 +1,24 @@
+# Farming PR 1: tilled dirt, water, buckets (8 Dec 2026)
+
+## Made
+- `orvale_core/src/farming.rs`: tilled block ids (dry, wet), tillable grounds, hydration (radius 4, layer or one below), the one till-tool check.
+- Tilled dirt blocks appended last in `blocks.rs` (`FARM_DEFS`), marked as 15/16 cut blocks in `models::register`.
+- Bucket and water bucket materials, icons (`item_forge::bucket`), a bucket recipe, rarity rows; loot drops dirt from tilled.
+- `terrane_app` worker: `Cmd::Use` (till, scoop, pour) and `Msg::Used`; `rehydrate` after every water or tilled change.
+- Right-click uses a held bucket or shovel (`held_use`, `swap_bucket_in` in `app/frame.rs`, which is on the known-breaks list, so the game name stays out of `input.rs`). A scoop is refused with a full bag, so no water is lost.
+- Branched from main with PR #605 (`claude/farming-shaved-top`) merged in.
+
+## Verified (and how)
+- `cargo check --no-default-features -p orvale_core -p terrane_app`: passes (warnings are pre-existing).
+- `cargo test --no-default-features -p orvale_core`: 565 passed, 0 failed, 1 ignored.
+- `cargo test -p terrane_core`: all pass, including the boundary guard.
+- `cargo fmt --all` applied.
+
+## Not verified
+- Nothing has been seen running yet (see the captures and the input script in the PR, if they are attached).
+- No GPU check. The cut-block shape and the wet and dry colours need a PC run.
+- Not benched: the re-check is per change, not measured on a flood.
+
+## Next
+- PR 2: hoes for all tiers (item_forge style C). Replace `is_till_tool` with the hoe check and drop the shovel stand-in.
+- PR 3: seeds on tilled dirt, wheat as the final crop stage, fertilizer, harvest.
