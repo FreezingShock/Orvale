@@ -670,7 +670,12 @@ mod tests {
         let g = ground as i32;
         let (cy_lo, cy_hi) = ((g - 40).max(0).div_euclid(32), (g + 20).div_euclid(32));
         for cy in cy_lo..=cy_hi {
-            let p = ChunkPos::new(0, -1, cy, -1);
+            let p = ChunkPos::new(
+                0,
+                (eye[0].floor() as i32).div_euclid(32),
+                cy,
+                (eye[2].floor() as i32).div_euclid(32),
+            );
             let bits = Bits::from_chunk(world.chunk(p));
             collision.insert(p, bits);
         }
@@ -688,9 +693,11 @@ mod tests {
             "the body did not land: feet at {}",
             p.body.feet[1]
         );
+        // The spawn eye is at standing height over the paving, so the body starts on the ground and stays there:
+        // no drop from the sky, and not sunk into the paving either.
         assert!(
-            start - p.body.feet[1] > 2.0,
-            "the body barely fell: {start} to {}",
+            (start - p.body.feet[1]).abs() < 0.05,
+            "the body moved from {start} to {}: the spawn eye is not at standing height over the ground",
             p.body.feet[1]
         );
         // The height `ground_under` gives for the spawn is where the fall really ends, so the set-down agrees.
