@@ -196,7 +196,9 @@ fn worker(
     let lab = std::env::var_os("TERRANE_LANTERN_LAB").is_some();
     // The carpentry lab (TERRANE_CARPENTRY_LAB): a platform of fences and slabs, built the same way.
     let carpentry = std::env::var_os("TERRANE_CARPENTRY_LAB").is_some();
-    let store = if gallery || lab || carpentry {
+    // The log lab (TERRANE_LOG_LAB): every log in its three placements (`orvale_core::logs::lab_cells`).
+    let logs = std::env::var_os("TERRANE_LOG_LAB").is_some();
+    let store = if gallery || lab || carpentry || logs {
         None
     } else {
         RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok()
@@ -235,6 +237,11 @@ fn worker(
     }
     if lab {
         for ([x, y, z], id) in orvale_core::models::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if logs {
+        for ([x, y, z], id) in orvale_core::logs::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -736,8 +743,9 @@ fn break_block(
     let was = world.get_block(x, y, z);
     world.set_block(x, y, z, AIR);
     remesh(sent, hit.block);
-    // A model block (a lantern in any state) breaks as its base item, whichever state it was in.
-    Some((model::base(was), hit.block))
+    // A model block (a lantern in any state) breaks as its base item, whichever state it was in. A log lying along an
+    // axis breaks as the upright log it is a copy of.
+    Some((model::base(terrane_core::block::unvariant(was)), hit.block))
 }
 
 /// The model blocks (lanterns) that leaned on the block just broken at `cell`: each is removed, and returned as its
@@ -799,7 +807,8 @@ fn place_block(
         });
         model::choose(block, hit.normal, dir, |a| held[a.index()])?
     } else {
-        block
+        // A log lies along the face it is set against (a top or bottom face keeps it upright).
+        terrane_core::block::oriented(block, hit.normal)
     };
     let walk_through = model::is_model(placed);
     if cell[1] < 1

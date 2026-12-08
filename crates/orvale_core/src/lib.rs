@@ -24,6 +24,7 @@ pub mod icon;
 pub mod ids;
 pub mod item_forge;
 pub mod item_look;
+pub mod logs;
 pub mod memory;
 pub mod mining;
 pub mod mode;

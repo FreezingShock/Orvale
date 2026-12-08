@@ -325,6 +325,43 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The log lab (TERRANE_LOG_LAB=1): logs placed upright, along x and along z, from two views.
+        if base == "log_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::logs::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // Natural logs lying sideways in the seed 7 world, two views (`logs::NATURAL_LOGS`).
+        if base == "log_natural" {
+            for (i, (log, eye)) in orvale_core::logs::NATURAL_LOGS.iter().enumerate() {
+                let t = [
+                    log[0] as f32 + 0.5,
+                    log[1] as f32 + 0.5,
+                    log[2] as f32 + 0.5,
+                ];
+                let (dx, dy, dz) = (t[0] - eye[0], t[1] - eye[1], t[2] - eye[2]);
+                out.push(Pose {
+                    name: format!("log_natural_{i}{rest}", rest = &name[base.len()..]),
+                    pos: Vec3::from_array(*eye),
+                    yaw: dz.atan2(dx),
+                    pitch: dy.atan2(dx.hypot(dz)),
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         if base == "dwarf_walk" || base == "dwarf_run" {
             for i in 0..8 {
                 out.push(Pose {
