@@ -234,8 +234,14 @@ foreach ($script in Get-ChildItem (Join-Path $Repo 'docs\workflow\input-scripts'
         $env:APPDATA = $realAppData
     }
     if (-not $finished) { $inputRows += "| $name | timed out | FAIL |"; $inputFails++; continue }
-    if ($run.ExitCode -eq 0) { $status = 'PASS' } else { $status = 'FAIL'; $inputFails++ }
-    $inputRows += "| $name | exit $($run.ExitCode) | $status |"
+    # A script that wrote no PASS or FAIL line checked nothing, so it fails loudly even when it exits 0.
+    $checks = @()
+    $reportFile = Join-Path $outDir 'report.txt'
+    if (Test-Path $reportFile) { $checks = @(Select-String -Path $reportFile -Pattern '^(PASS|FAIL) ') }
+    if ($checks.Count -eq 0) { $note = 'no PASS or FAIL lines'; $status = 'FAIL'; $inputFails++ }
+    elseif ($run.ExitCode -eq 0) { $note = "exit 0, $($checks.Count) checks"; $status = 'PASS' }
+    else { $note = "exit $($run.ExitCode)"; $status = 'FAIL'; $inputFails++ }
+    $inputRows += "| $name | $note | $status |"
 }
 $fails += $inputFails
 $inputTable = if ($inputRows.Count -gt 0) { $inputRows } else { @('| none | - | no scripts in docs/workflow/input-scripts |') }
