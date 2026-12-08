@@ -42,6 +42,7 @@ pub mod settings;
 pub mod sky_look;
 pub mod sound;
 pub mod sprites;
+pub mod stairs;
 pub mod start_error;
 pub mod stats;
 pub mod theme;
