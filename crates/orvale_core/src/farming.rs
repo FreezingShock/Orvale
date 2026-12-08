@@ -6,8 +6,11 @@
 //! `HYDRATION_RADIUS` blocks, in the same layer or one below, keeps it wet. The world thread re-checks it whenever water
 //! or the tilled block changes near it (`terrane_app::worker`).
 use crate::blocks;
+use crate::gameplay::inventory::Stack;
+use crate::gameplay::item::Layer;
 use std::sync::OnceLock;
 use terrane_core::block::is_water;
+use terrane_core::registry::Tool;
 
 /// The dry tilled block. Its top is shaved to `SHAVED_TOP` sixteenths.
 pub const TILLED: &str = "tilled_dirt";
@@ -135,10 +138,15 @@ pub fn is_fertilizer(key: &str) -> bool {
     key == FERTILIZER
 }
 
-/// The one place that says which held tools till. A hoe of any tier (ids `orvale:hoe_<tier>`, being built in a
-/// separate PR) and, until those land, a shovel stands in for it.
-pub fn is_till_tool(key: &str) -> bool {
-    key.starts_with("orvale:hoe_") || key.ends_with("_shovel")
+/// The one place that says which held tools till: a hoe of any tier (`Tool::Hoe`, the forge's hoes, PR #609).
+pub fn is_till_tool(stack: &Stack) -> bool {
+    matches!(
+        stack,
+        Stack::Gear(gear) if matches!(
+            gear.def().map(|d| d.layer),
+            Some(Layer::Break(Tool::Hoe))
+        )
+    )
 }
 
 #[cfg(test)]
@@ -176,11 +184,16 @@ mod tests {
     }
 
     #[test]
-    fn a_shovel_tills_until_the_hoes_land_and_nothing_else_does() {
-        assert!(is_till_tool("orvale:iron_shovel"));
-        assert!(is_till_tool("orvale:hoe_3"));
-        assert!(!is_till_tool("orvale:iron_pickaxe"));
-        assert!(!is_till_tool(BUCKET));
+    fn only_a_hoe_tills() {
+        use crate::gameplay::item::Gear;
+        let gear = |item: &'static str| Stack::Gear(Gear::new(item));
+        assert!(is_till_tool(&gear("orvale:iron_hoe")));
+        assert!(!is_till_tool(&gear("orvale:iron_shovel")));
+        assert!(!is_till_tool(&gear("orvale:iron_pickaxe")));
+        assert!(!is_till_tool(&Stack::Material {
+            key: BUCKET,
+            count: 1
+        }));
     }
 
     #[test]

@@ -1,0 +1,56 @@
+# Farming, part 3b: till with a hoe, sow wheat seeds, fertilize the sprout up to ripe wheat, then harvest it.
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# The same spawn and grass cell as farming_till.input. Hotbar: 1 hoe (given by /give), 2 seeds, 3 fertilizer.
+# Fertilizer moves a crop 1 to 3 stages, so 7 uses reach ripe wheat from any stage.
+# Bugs this catches: seeds that do not sow on tilled dirt, fertilizer that does nothing, a ripe crop that drops no seeds.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+chat open
+chat type /give iron_hoe 1
+chat send
+wait 20
+give orvale:wheat_seeds 4
+give orvale:fertilizer 8
+wait 10
+stand -4 56 -14 0 -1.2
+wait_ms 4000
+key tap Digit1
+wait 10
+click right
+wait_ms 1500
+expect aimed tilled_dirt
+shot crops_0_tilled
+key tap Digit2
+wait 10
+click right
+wait_ms 1500
+shot crops_1_sown
+key tap Digit3
+wait 10
+click right
+wait_ms 800
+shot crops_2_fertilized_once
+click right
+wait_ms 800
+click right
+wait_ms 800
+click right
+wait_ms 800
+click right
+wait_ms 800
+click right
+wait_ms 800
+click right
+wait_ms 800
+shot crops_3_fertilized_seven_times
+key tap Digit4
+wait 10
+click left
+wait_ms 1500
+shot crops_4_harvested
+quit

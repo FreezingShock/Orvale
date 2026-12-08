@@ -1703,3 +1703,55 @@ fn chunk_dist(p: ChunkPos, cam: [i32; 3]) -> f32 {
     let dz = p.z as i64 * s + s / 2 - cam[2] as i64;
     ((dx * dx + dz * dz) as f64).sqrt() as f32
 }
+
+#[cfg(test)]
+mod hydration_tests {
+    use super::*;
+
+    /// A tilled cell high above the terrain, so no generated block is in the way.
+    const T: [i32; 3] = [10, 150, 10];
+
+    fn water() -> u8 {
+        Block::Water as u8
+    }
+
+    #[test]
+    fn water_in_reach_turns_tilled_dirt_wet_and_removing_it_dries_it_again() {
+        let mut world = World::new(7, 1 << 28, None);
+        let mut sent = HashSet::new();
+        let (dry, wet) = orvale_core::farming::ids();
+        world.set_block(T[0], T[1], T[2], dry);
+        // Three blocks east, in the same layer: inside the four-block reach.
+        let w = [13, 150, 10];
+        world.set_block(w[0], w[1], w[2], water());
+        assert!(
+            rehydrate(&mut world, &mut sent, w),
+            "the tilled cell changed"
+        );
+        assert_eq!(
+            world.get_block(T[0], T[1], T[2]),
+            wet,
+            "water in reach wets it"
+        );
+        // The water goes: the tilled cell dries.
+        world.set_block(w[0], w[1], w[2], AIR);
+        rehydrate(&mut world, &mut sent, w);
+        assert_eq!(
+            world.get_block(T[0], T[1], T[2]),
+            dry,
+            "no water in reach dries it"
+        );
+    }
+
+    #[test]
+    fn water_five_blocks_away_leaves_tilled_dirt_dry() {
+        let mut world = World::new(7, 1 << 28, None);
+        let mut sent = HashSet::new();
+        let (dry, _) = orvale_core::farming::ids();
+        world.set_block(T[0], T[1], T[2], dry);
+        let w = [15, 150, 10];
+        world.set_block(w[0], w[1], w[2], water());
+        rehydrate(&mut world, &mut sent, w);
+        assert_eq!(world.get_block(T[0], T[1], T[2]), dry);
+    }
+}
