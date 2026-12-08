@@ -658,6 +658,12 @@ impl App {
                     if p.name == "hud_tip_sword" {
                         crate::hud::sword_demo(&mut self.profile);
                     }
+                    if p.name == "hud_tip_chest" {
+                        crate::hud::chest_demo(&mut self.profile);
+                    }
+                    if p.name == "hud_tip_verdant" {
+                        crate::hud::verdant_demo(&mut self.profile);
+                    }
                     if p.name.starts_with("hud_icons_") {
                         crate::hud::icons_demo(&mut self.profile, p.name.as_str());
                     }
@@ -694,6 +700,9 @@ impl App {
                                 | "hud_tip_tool"
                                 | "hud_tip_armour"
                                 | "hud_tip_sword"
+                                | "hud_tip_chest"
+                                | "hud_tip_stats"
+                                | "hud_tip_verdant"
                                 | "hud_icons_ore"
                                 | "hud_icons_armour"
                         );
@@ -740,6 +749,9 @@ impl App {
                         "hud_tip_tool" => Some(crate::hud::Demo::TipTool),
                         "hud_tip_armour" => Some(crate::hud::Demo::TipArmour),
                         "hud_tip_sword" => Some(crate::hud::Demo::TipSword),
+                        "hud_tip_chest" => Some(crate::hud::Demo::TipChest),
+                        "hud_tip_stats" => Some(crate::hud::Demo::TipStats),
+                        "hud_tip_verdant" => Some(crate::hud::Demo::TipVerdant),
                         _ => None,
                     };
                     // A capture shows the window settled, not partway through its slide.

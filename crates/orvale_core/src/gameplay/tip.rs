@@ -218,3 +218,73 @@ mod tests {
         assert!((total - (item.value + reforge.value)).abs() < 1e-3);
     }
 }
+
+/// A sample tooltip with six stat lines and their breakdowns, for the HUD's side-by-side capture. It is not an item:
+/// it shows the layout of a piece with many attributes. Each line's parts add up to its total.
+pub fn sample_content() -> Content {
+    use crate::stats::{Part, Source, Stat};
+    let part = |stat: Stat, source: Source, value: f32, label: &str| Part {
+        stat,
+        source,
+        value,
+        label: label.to_string(),
+    };
+    let stat_lines = vec![
+        (Stat::Strength, 75.0),
+        (Stat::MiningSpeed, 3260.0),
+        (Stat::CritChance, 5.0),
+        (Stat::MiningFortune, 445.0),
+        (Stat::Health, 150.0),
+        (Stat::Intelligence, 110.0),
+    ];
+    let stat_parts = vec![
+        part(Stat::Strength, Source::Base, 50.0, "base"),
+        part(Stat::Strength, Source::Item, 15.0, "item"),
+        part(Stat::Strength, Source::Reforge, 10.0, "Swift"),
+        part(Stat::MiningSpeed, Source::Base, 2500.0, "base"),
+        part(Stat::MiningSpeed, Source::Item, 500.0, "item"),
+        part(Stat::MiningSpeed, Source::Reforge, 260.0, "Swift"),
+        part(Stat::CritChance, Source::Base, 3.0, "base"),
+        part(Stat::CritChance, Source::Reforge, 2.0, "Keen"),
+        part(Stat::MiningFortune, Source::Base, 400.0, "base"),
+        part(Stat::MiningFortune, Source::Item, 25.0, "item"),
+        part(Stat::MiningFortune, Source::Reforge, 20.0, "Lucky"),
+        part(Stat::Health, Source::Base, 100.0, "base"),
+        part(Stat::Health, Source::Item, 50.0, "item"),
+        part(Stat::Intelligence, Source::Base, 100.0, "base"),
+        part(Stat::Intelligence, Source::Item, 10.0, "item"),
+    ];
+    Content {
+        name: "Sample Tool".to_string(),
+        lines: Vec::new(),
+        stat_lines: stat_lines.into_iter().collect(),
+        stat_parts,
+        set: None,
+        tags: Vec::new(),
+        footer: String::new(),
+    }
+}
+
+#[cfg(test)]
+mod sample_tests {
+    use super::sample_content;
+
+    /// Every sample stat's parts add up to its total, so the breakdown the HUD shows never disagrees with the total.
+    #[test]
+    fn sample_parts_add_up_to_each_total() {
+        let c = sample_content();
+        for (stat, total) in &c.stat_lines {
+            let parts: f32 = c
+                .stat_parts
+                .iter()
+                .filter(|p| p.stat == *stat)
+                .map(|p| p.value)
+                .sum();
+            assert!(
+                (parts - total).abs() < 1e-3,
+                "{stat:?}: parts {parts} != total {total}"
+            );
+        }
+        assert_eq!(c.stat_lines.len(), 6, "the sample shows six stat lines");
+    }
+}

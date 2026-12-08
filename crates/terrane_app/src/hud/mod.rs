@@ -18,7 +18,7 @@ pub mod readout;
 
 use crate::actor::Frame;
 use crate::menu::look;
-use crate::menu::tooltip::{follow_pos, shadow_of, sparkle, stat_row};
+use crate::menu::tooltip::{follow_pos, sparkle, stat_row};
 use egui::{
     pos2, vec2, Align2, Color32, Context, FontFamily, FontId, Id, LayerId, Order, Painter, Pos2,
     Rect, Sense, Stroke, Vec2,
@@ -239,6 +239,8 @@ pub struct Hud {
     pub tip: Option<Stack>,
     /// Where a demo tooltip sits, for a capture. Unset, the tooltip sits at the pointer.
     pub tip_at: Option<egui::Pos2>,
+    /// Draw the sample tooltip (six stat lines with breakdowns) instead of the stack's own, for the side-by-side capture.
+    pub tip_sample: bool,
     /// A demo drag or tooltip a capture asked for. Set by the capture script, started by `drag::arm_demo`.
     pub demo: Option<Demo>,
     /// True while the hotbar is drawn under the glass (the Pack is open and glass is on). Set by the app each frame.
@@ -1164,7 +1166,17 @@ pub fn show(
             .take()
             .or_else(|| ctx.input(|i| i.pointer.latest_pos()));
         if let Some(at) = at {
-            show_tip(ctx, &stack, at, Some(profile));
+            if hud.tip_sample {
+                draw_tip(
+                    ctx,
+                    &stack,
+                    &orvale_core::gameplay::tip::sample_content(),
+                    at,
+                    Some(profile),
+                );
+            } else {
+                show_tip(ctx, &stack, at, Some(profile));
+            }
         }
     }
 }
@@ -1247,6 +1259,12 @@ pub enum Demo {
     TipArmour,
     /// The tooltip of the Azure Sword in bag slot 4: its rarity, its kind and its stat rows.
     TipSword,
+    /// The Azure Chestplate in bag slot 4: the longest kind name and a two-piece set section.
+    TipChest,
+    /// The sample tooltip (six stat lines with breakdowns) on the axe in bag slot 4.
+    TipStats,
+    /// The Verdant helmet in bag slot 6: a set row whose name and value must not run together.
+    TipVerdant,
 }
 
 /// Whether a slot is drawn empty because a drag is taking its stack (or, while a drop lands, the target's).
@@ -1519,6 +1537,20 @@ pub fn sword_demo(profile: &mut Profile) {
         .set_slot(4, Some(Stack::Gear(Gear::new("orvale:azure_sword"))));
 }
 
+/// Puts the Azure Chestplate in bag slot 4: the longest kind name, and its set section.
+pub fn chest_demo(profile: &mut Profile) {
+    profile
+        .inventory
+        .set_slot(4, Some(Stack::Gear(Gear::new("orvale:azure_chestplate"))));
+}
+
+/// Puts the Verdant helmet in bag slot 6, where its set section is measured.
+pub fn verdant_demo(profile: &mut Profile) {
+    profile
+        .inventory
+        .set_slot(6, Some(Stack::Gear(Gear::new("orvale:verdant_helmet"))));
+}
+
 /// Clears the bag and fills it with one set of items for an icon sheet: `hud_icons_ore` shows the ore chain's
 /// ingots and pickaxes (tiers 3 to 8), `hud_icons_armour` every armour piece from wood to tier 8.
 pub fn icons_demo(profile: &mut Profile, preset: &str) {
@@ -1590,6 +1622,12 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
         Some(Demo::TipTool) => show_demo_tip(hud, profile, screen, 6),
         Some(Demo::TipArmour) => show_demo_tip(hud, profile, screen, 6),
         Some(Demo::TipSword) => show_demo_tip(hud, profile, screen, 4),
+        Some(Demo::TipStats) => {
+            hud.tip_sample = true;
+            show_demo_tip(hud, profile, screen, 4);
+        }
+        Some(Demo::TipChest) => show_demo_tip(hud, profile, screen, 4),
+        Some(Demo::TipVerdant) => show_demo_tip(hud, profile, screen, 6),
         _ => {}
     }
 }
@@ -1786,8 +1824,6 @@ const TIP_LINE_SIZE: f32 = crate::menu::tooltip::LINE_SIZE;
 const TIP_LINE_H: f32 = 20.0;
 /// A stat row: tall enough for its 2x icon (14 cells at 2 points, with the outline) and its text.
 const STAT_ROW_H: f32 = crate::menu::tooltip::ROW_H;
-/// The width of the tooltip's stats section: the content width, from its left edge to the amounts' right edge.
-const TIP_STAT_W: f32 = TIP_WIDTH - 2.0 * TIP_PAD;
 /// The tooltip header: the preview square, the name's size, and the pills' height and text size.
 const TIP_HEAD_ICON: f32 = 48.0;
 /// The header labels' text size.
@@ -1836,8 +1872,23 @@ pub fn show_empty_tip(ctx: &Context, name: &str, pointer: Pos2) {
 /// Draws the tooltip for `stack` beside `pointer`, kept on the screen.
 pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Profile>) {
     let Some(c) = tip::content(stack) else { return };
+    draw_tip(ctx, stack, &c, pointer, profile);
+}
+
+/// Draws the tooltip for `c`, the content of `stack`, beside `pointer`. The stack gives the header's rarity and kind.
+fn draw_tip(
+    ctx: &Context,
+    stack: &Stack,
+    c: &orvale_core::gameplay::tip::Content,
+    pointer: Pos2,
+    profile: Option<&Profile>,
+) {
     let rar = rarity::of(stack).colour();
     let screen = ctx.screen_rect();
+    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_tip")));
+    // The panel grows to hold the header row (the name, and the rarity and kind pills beside each other) and any
+    // set row that runs wider than the standard width, so nothing spills past the plate's right edge.
+    let width = tip_width(&p, stack, c);
 
     let stats_h = if c.stat_lines.is_empty() {
         0.0
@@ -1853,14 +1904,14 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
     let height = TIP_PAD + TIP_HEAD_H + head_gap + lines_h + TIP_PAD;
 
     let mut at = pointer + vec2(TIP_OFFSET, TIP_OFFSET);
-    if at.x + TIP_WIDTH > screen.right() {
-        at.x = pointer.x - TIP_OFFSET - TIP_WIDTH;
+    if at.x + width > screen.right() {
+        at.x = pointer.x - TIP_OFFSET - width;
     }
     if at.y + height > screen.bottom() {
         at.y = pointer.y - TIP_OFFSET - height;
     }
-    let r = Rect::from_min_size(at, vec2(TIP_WIDTH, height));
-    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_tip")));
+    let r = Rect::from_min_size(at, vec2(width, height));
+    let stat_w = width - 2.0 * TIP_PAD;
 
     // The shared tooltip plate (the shrine tooltip's style), with the outline and inner border in the rarity colour.
     crate::menu::plate::tooltip_plate(&p, r, 1.0, rar, rar);
@@ -1872,7 +1923,7 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
     y += TIP_HEAD_H + if lines_h > 0.0 { 10.0 } else { 0.0 };
     if !c.stat_lines.is_empty() {
         p.line_segment(
-            [pos2(x, y + 2.0), pos2(x + TIP_STAT_W, y + 2.0)],
+            [pos2(x, y + 2.0), pos2(x + stat_w, y + 2.0)],
             Stroke::new(1.0_f32, colour(theme::RULE)),
         );
         y += 8.0;
@@ -1895,7 +1946,7 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
             info.name,
             colour(orvale_core::profile_page::tint(info.name)),
             &amount,
-            x + TIP_STAT_W,
+            x + stat_w,
         );
         y += STAT_ROW_H;
     }
@@ -1913,7 +1964,7 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
     // gold on every set, and the attribute it raises shows in that attribute's colour, with its icon.
     if let Some(section) = &c.set {
         p.line_segment(
-            [pos2(x, y + 3.0), pos2(x + TIP_STAT_W, y + 3.0)],
+            [pos2(x, y + 3.0), pos2(x + stat_w, y + 3.0)],
             Stroke::new(1.0_f32, colour(theme::RULE)),
         );
         y += 10.0;
@@ -1951,7 +2002,7 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
                 info.name,
                 stat_colour,
                 &amount,
-                x + TIP_STAT_W,
+                x + stat_w,
             );
             y += STAT_ROW_H;
         }
@@ -2021,6 +2072,58 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
         [232, 234, 242],
         [58, 61, 76],
     );
+}
+
+/// The tooltip's width: the standard width, or wider when the header row or a set row needs more room. The header row
+/// is the preview, the name, and the rarity and kind pills beside each other. A set row is its label column, its icon,
+/// its name and its amount.
+fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content) -> f32 {
+    let rar = rarity::of(stack);
+    let label = rar.name().to_uppercase();
+    let stars = rar >= Rarity::Legendary;
+    let kind = orvale_core::gameplay::kind::kind(stack);
+    let name_w = p
+        .layout_no_wrap(c.name.clone(), display(TIP_HEAD_NAME), Color32::WHITE)
+        .size()
+        .x;
+    let pills_w = header_pill_width(p, &label, stars) + 6.0 + header_pill_width(p, kind, false);
+    let head_w = TIP_PAD + TIP_HEAD_ICON + 10.0 + name_w.max(pills_w) + TIP_PAD;
+    let mut need = head_w;
+    // A stat row is its icon, its name, a short leader of dots, and its amount (the breakdown included).
+    let text_w = |text: &str| {
+        p.layout_no_wrap(text.to_string(), body(TIP_LINE_SIZE), Color32::WHITE)
+            .size()
+            .x
+    };
+    for (stat, value) in &c.stat_lines {
+        let parts: Vec<_> = c
+            .stat_parts
+            .iter()
+            .filter(|part| part.stat == *stat)
+            .collect();
+        let amount_w: f32 = amount_segments(*stat, *value, &parts)
+            .iter()
+            .map(|(text, _)| text_w(text))
+            .sum();
+        let row_w = TIP_PAD + 32.0 + text_w(stat.info().name) + 36.0 + amount_w + TIP_PAD;
+        need = need.max(row_w);
+    }
+    if let Some(section) = &c.set {
+        for row in section.rows {
+            let amount = orvale_core::stats::amount_text(row.stat, row.amount);
+            // The name, then at least a short leader of dots, then the amount: a row never runs into its value.
+            let row_w = TIP_PAD
+                + SET_LABEL_COL
+                + 4.0
+                + 32.0
+                + text_w(row.stat.info().name)
+                + 36.0
+                + text_w(&amount)
+                + TIP_PAD;
+            need = need.max(row_w);
+        }
+    }
+    need.max(TIP_WIDTH).ceil()
 }
 
 /// The width of a header label: its text at the label size, the padding, and room for a sparkle each side if starred.
@@ -2824,21 +2927,23 @@ fn amount_segments(
     value: f32,
     parts: &[&orvale_core::stats::Part],
 ) -> Vec<(String, Color32)> {
+    use orvale_core::stats::{amount_text, source_colour, Source};
     let tint = colour(orvale_core::profile_page::tint(stat.info().name));
-    let total = orvale_core::stats::amount_text(stat, value);
-    // Each reforge bonus sits inline before the total as `(+1)`, in the reforge's colour.
-    let rgb = orvale_core::stats::source_colour(orvale_core::stats::Source::Reforge);
-    let reforge_c = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
-    let mut out: Vec<(String, Color32)> = parts
-        .iter()
-        .filter(|part| part.source == orvale_core::stats::Source::Reforge)
-        .map(|part| {
-            (
-                format!("({}) ", orvale_core::stats::amount_text(stat, part.value)),
-                reforge_c,
-            )
-        })
-        .collect();
+    let total = amount_text(stat, value);
+    let mut out: Vec<(String, Color32)> = Vec::new();
+    // A stat with more than one part shows each part before the total, in its source's colour: a base or item line in
+    // square brackets, a reforge bonus in round brackets. A stat with one part shows its total alone.
+    if parts.len() > 1 {
+        for part in parts {
+            let rgb = source_colour(part.source);
+            let c = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+            let text = match part.source {
+                Source::Reforge => format!("({}) ", amount_text(stat, part.value)),
+                _ => format!("[{}] ", amount_text(stat, part.value)),
+            };
+            out.push((text, c));
+        }
+    }
     out.push((total, tint));
     out
 }
