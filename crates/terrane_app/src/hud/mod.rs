@@ -554,6 +554,18 @@ impl Hud {
                 now,
             );
         }
+        // Ripe wheat's seeds scatter the other way from its wheat.
+        if let Some((key, n)) = loot::seeds_for_block(block, cell) {
+            self.spawn_from(
+                Stack::Material {
+                    key,
+                    count: u32::from(n),
+                },
+                ground,
+                ground - off,
+                now,
+            );
+        }
     }
 
     /// Puts an item on the ground at `ground`, sliding out to it from `from` as it lands.

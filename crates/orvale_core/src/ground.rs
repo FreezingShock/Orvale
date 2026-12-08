@@ -148,11 +148,15 @@ impl PlantContent for GroundPlants {
         } else {
             sprites().get(crate::item_look::plant_sprite(block)?, None, 1)?
         };
-        let place = if crate::models::sprite_of(block).is_some() {
+        let mut place = if crate::models::sprite_of(block).is_some() {
             terrane_core::fine::Place::IDENTITY
         } else {
             placement::jitter(plan.seed, x, z)
         };
+        // Ripe wheat stands at its own height, deterministic per cell (`crops::wheat_height`).
+        if block == terrane_core::block::Block::Wheat as u8 {
+            place.scale = crate::crops::wheat_height([x, y, z]);
+        }
         Some(Prop {
             place,
             ..Prop::at(x, y, z, found)

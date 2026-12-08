@@ -45,6 +45,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Iron,
     },
     MaterialDef {
+        key: "orvale:wheat_seeds",
+        name: "Wheat Seeds",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:fertilizer",
+        name: "Fertilizer",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:gem_dust",
         name: "Glowstone Dust",
         family: Family::Gems,
@@ -927,6 +937,15 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 1,
         },
         ingredients: &[("orvale:iron_bars", 3)],
+    },
+    Recipe {
+        key: "orvale:fertilizer",
+        name: "Fertilizer",
+        makes: Makes::Items {
+            key: "orvale:fertilizer",
+            count: 2,
+        },
+        ingredients: &[("orvale:sap", 2), ("dirt", 1)],
     },
     Recipe {
         key: "glass",

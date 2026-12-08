@@ -250,7 +250,7 @@ impl App {
                         }
                     }
                 }
-                Ok(Msg::Used(kind, _cell, slot)) => {
+                Ok(Msg::Used(kind, cell, slot)) => {
                     // A bucket trades itself for its partner once the world has done the work: an empty bucket
                     // that scooped water becomes a water bucket, and a water bucket that poured becomes empty.
                     use crate::worker::UseKind;
@@ -263,10 +263,25 @@ impl App {
                             orvale_core::farming::WATER_BUCKET,
                             orvale_core::farming::BUCKET,
                         )),
-                        UseKind::Till => None,
+                        UseKind::Till | UseKind::Plant | UseKind::Fertilize => None,
                     };
                     if let (Some(slot), Some((from, to))) = (slot, swap) {
                         swap_bucket_in(&mut self.profile.inventory, slot, from, to);
+                    }
+                    // A seed or a fertilizer is used up once the world has taken it (survival only: `slot` is None
+                    // in creative). A fertilized crop puts up green motes.
+                    if matches!(kind, UseKind::Plant | UseKind::Fertilize) {
+                        if let Some(slot) = slot {
+                            let _ = self.profile.inventory.take_one(slot);
+                        }
+                    }
+                    if kind == UseKind::Fertilize {
+                        let at = Vec3::new(
+                            cell[0] as f32 + 0.5,
+                            cell[1] as f32 + 0.3,
+                            cell[2] as f32 + 0.5,
+                        );
+                        self.character.sprout(at, 10);
                     }
                 }
                 Ok(Msg::Broke(block, cell)) => {
@@ -290,6 +305,10 @@ impl App {
                         orvale_core::gameplay::loot::bonus_drop(block, cell, mods.ore_luck)
                     {
                         self.profile.collections.record(key, 1);
+                    }
+                    // Ripe wheat also gives its seeds (1 to 3), counted the same way the world spawns them.
+                    if let Some((key, n)) = orvale_core::gameplay::loot::seeds_for_block(block, cell) {
+                        self.profile.collections.record(key, u32::from(n));
                     }
                     self.hud.broke_n(block, cell, count, mods.ore_luck, now);
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
@@ -1115,6 +1134,10 @@ impl App {
             UseKind::Pour
         } else if orvale_core::farming::is_till_tool(key) {
             UseKind::Till
+        } else if orvale_core::farming::is_seed(key) {
+            UseKind::Plant
+        } else if orvale_core::farming::is_fertilizer(key) {
+            UseKind::Fertilize
         } else {
             return None;
         };

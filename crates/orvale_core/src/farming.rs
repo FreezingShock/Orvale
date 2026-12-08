@@ -1,5 +1,5 @@
-//! Farming, part 1 (the plan is `docs/plans/farming.md`): tilled dirt, whether it is wet, and the buckets that carry
-//! water. Seeds, crop stages and fertilizer come in part 3.
+//! Farming (the plan is `docs/plans/farming.md`): tilled dirt, whether it is wet, the buckets that carry water, and
+//! the seeds and fertilizer that make a crop. The growth rules are in `crops`; this file names the blocks and items.
 //!
 //! Tilled dirt is a full cell with its top shaved to 15 sixteenths, so the mesher draws it as a cut block
 //! (`terrane_core::block::mark_shaved_block`). It has two ids, dry and wet, so the look says which it is. Water within
@@ -21,8 +21,32 @@ pub const HYDRATION_RADIUS: i32 = 4;
 pub const BUCKET: &str = "orvale:bucket";
 /// A bucket of water. Right-click water with a bucket to fill it; right-click a block to pour it out.
 pub const WATER_BUCKET: &str = "orvale:water_bucket";
+/// Wheat seeds. Right-click tilled dirt to sow one: a sprout stands in the cell above.
+pub const SEEDS: &str = "orvale:wheat_seeds";
+/// Fertilizer. Right-click tilled dirt with a crop in it to move the crop on by 1 to 3 stages.
+pub const FERTILIZER: &str = "orvale:fertilizer";
 
 static IDS: OnceLock<(u8, u8)> = OnceLock::new();
+static CROPS: OnceLock<Vec<(u8, u8)>> = OnceLock::new();
+
+/// The block id of a crop at `stage` (see `crops::stage_block`), or `None` past the last stage.
+pub fn crop_id(stage: u8) -> Option<u8> {
+    let name = crate::crops::stage_block(stage)?;
+    blocks::REGISTRY.id_of(name)
+}
+
+/// The stage a crop block stands for, `(block id, stage)` for every crop block. `None` for any other block.
+pub fn crop_stage(id: u8) -> Option<u8> {
+    CROPS
+        .get_or_init(|| {
+            (0..=crate::crops::RIPE)
+                .filter_map(|s| Some((crop_id(s)?, s)))
+                .collect()
+        })
+        .iter()
+        .find(|(b, _)| *b == id)
+        .map(|&(_, s)| s)
+}
 
 /// The ids of the dry and the wet tilled block, `(dry, wet)`.
 pub fn ids() -> (u8, u8) {
@@ -101,6 +125,16 @@ pub fn water(id: u8) -> bool {
     is_water(id)
 }
 
+/// Whether a held item key sows a seed on tilled dirt.
+pub fn is_seed(key: &str) -> bool {
+    key == SEEDS
+}
+
+/// Whether a held item key is fertilizer.
+pub fn is_fertilizer(key: &str) -> bool {
+    key == FERTILIZER
+}
+
 /// The one place that says which held tools till. A hoe of any tier (ids `orvale:hoe_<tier>`, being built in a
 /// separate PR) and, until those land, a shovel stands in for it.
 pub fn is_till_tool(key: &str) -> bool {
@@ -147,6 +181,17 @@ mod tests {
         assert!(is_till_tool("orvale:hoe_3"));
         assert!(!is_till_tool("orvale:iron_pickaxe"));
         assert!(!is_till_tool(BUCKET));
+    }
+
+    #[test]
+    fn every_crop_stage_is_a_crop_block_and_back() {
+        for stage in 0..=crate::crops::RIPE {
+            let id = crop_id(stage).expect("a block per stage");
+            assert_eq!(crop_stage(id), Some(stage));
+        }
+        assert_eq!(crop_stage(blocks::REGISTRY.id_of("grass_tuft").unwrap()), None);
+        assert!(is_seed(SEEDS) && !is_seed(FERTILIZER));
+        assert!(is_fertilizer(FERTILIZER) && !is_fertilizer(BUCKET));
     }
 
     #[test]

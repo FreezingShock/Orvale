@@ -111,6 +111,16 @@ pub fn fortune_extra(block: u8, cell: [i32; 3], fortune: f32) -> u32 {
     u32::from(is_mining_block(block) && roll(cell, 0x3c6e_f372) < fortune.max(0.0))
 }
 
+/// The seeds a broken ripe wheat cell gives on top of its wheat: 1 to 3, from the cell, so a field always gives the same
+/// seeds. `None` for any other block, and for a crop that is not ripe (it is not a block that gives seeds).
+pub fn seeds_for_block(block: u8, cell: [i32; 3]) -> Option<(&'static str, u8)> {
+    if block != Block::Wheat as u8 {
+        return None;
+    }
+    let (_, seeds) = crate::crops::harvest(crate::crops::RIPE, cell);
+    Some((crate::farming::SEEDS, seeds))
+}
+
 /// The material a broken block drops, or `None` for no drop. `cell` is the block's world cell: leaves drop a
 /// sapling in one of four cells, chosen from the cell so the same block always gives the same answer.
 pub fn material_for_block(block: u8, cell: [i32; 3]) -> Option<&'static str> {
@@ -149,6 +159,16 @@ mod tests {
             material_for_block(Block::Stone as u8, [1, 2, 3]),
             Some("stone")
         );
+    }
+
+    #[test]
+    fn ripe_wheat_gives_one_to_three_seeds_and_nothing_else_does() {
+        for x in 0..40 {
+            let (key, n) = seeds_for_block(Block::Wheat as u8, [x, 4, 9]).expect("wheat gives seeds");
+            assert_eq!(key, crate::farming::SEEDS);
+            assert!((1..=3).contains(&n), "{n} seeds");
+        }
+        assert_eq!(seeds_for_block(Block::Path as u8, [1, 2, 3]), None);
     }
 
     #[test]
