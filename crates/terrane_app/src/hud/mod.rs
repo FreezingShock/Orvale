@@ -18,7 +18,7 @@ pub mod readout;
 
 use crate::actor::Frame;
 use crate::menu::look;
-use crate::menu::tooltip::{follow_pos, pill, pill_width, shadow_of, sparkle, stat_row};
+use crate::menu::tooltip::{follow_pos, shadow_of, sparkle, stat_row};
 use egui::{
     pos2, vec2, Align2, Color32, Context, FontFamily, FontId, Id, LayerId, Order, Painter, Pos2,
     Rect, Sense, Stroke, Vec2,
@@ -1780,14 +1780,14 @@ const STAT_ROW_H: f32 = crate::menu::tooltip::ROW_H;
 const TIP_STAT_W: f32 = TIP_WIDTH - 2.0 * TIP_PAD;
 /// The tooltip header: the preview square, the name's size, and the pills' height and text size.
 const TIP_HEAD_ICON: f32 = 48.0;
+/// The header labels' text size.
+const PILL_TEXT: f32 = 12.0;
 const TIP_HEAD_H: f32 = TIP_HEAD_ICON;
 /// The set bonus label's column (centred "2 PIECES" / "4 PIECES") and the set labels' text size.
 const SET_LABEL_COL: f32 = 76.0;
 const TIP_SET_SIZE: f32 = 12.5;
 const TIP_HEAD_NAME: f32 = 16.0;
-const TIP_PILL_H: f32 = 16.0;
 const TIP_HEAD_CUT: f32 = 6.0;
-const TIP_PILL_SIZE: f32 = 10.0;
 /// How far the tooltip sits from the pointer.
 const TIP_OFFSET: f32 = 18.0;
 
@@ -1976,20 +1976,15 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
         display(TIP_HEAD_NAME),
         colour(light),
     );
-    // The pills sit under the title, to the right of the preview.
+    // The pills sit under the title and run down to the preview's bottom edge, so the two labels and the preview read
+    // as one block.
     let py = y + TIP_HEAD_NAME + 9.0;
+    let pill_h = (y + TIP_HEAD_ICON) - py;
     let label = rar.name().to_uppercase();
     let stars = rar >= Rarity::Legendary;
-    let rarity_w = pill_width(p, &label, stars);
-    let rarity_rect = Rect::from_min_size(pos2(tx, py), vec2(rarity_w, TIP_PILL_H));
-    pill(
-        p,
-        rarity_rect,
-        &label,
-        colour(dark),
-        colour(light),
-        colour(light),
-    );
+    let rarity_w = header_pill_width(p, &label, stars);
+    let rarity_rect = Rect::from_min_size(pos2(tx, py), vec2(rarity_w, pill_h));
+    header_pill(p, rarity_rect, &label, base_rgb, light, dark);
     if stars {
         sparkle(
             p,
@@ -2004,18 +1999,47 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     }
 
     let kind = orvale_core::gameplay::kind::kind(stack);
-    let kind_w = pill_width(p, kind, false);
-    let kind_rect = Rect::from_min_size(
-        pos2(rarity_rect.right() + 6.0, py),
-        vec2(kind_w, TIP_PILL_H),
+    let kind_w = header_pill_width(p, kind, false);
+    let kind_rect = Rect::from_min_size(pos2(rarity_rect.right() + 6.0, py), vec2(kind_w, pill_h));
+    let grey = [96, 100, 116];
+    header_pill(p, kind_rect, kind, [44, 46, 58], grey, [132, 136, 150]);
+}
+
+/// The width of a header label: its text at the label size, the padding, and room for a sparkle each side if starred.
+fn header_pill_width(p: &Painter, text: &str, stars: bool) -> f32 {
+    let galley = p.layout_no_wrap(text.to_string(), body(PILL_TEXT), Color32::WHITE);
+    galley.size().x + 18.0 + if stars { 2.0 * 14.0 } else { 0.0 }
+}
+
+/// A header label: a bevelled, shaded pill that fills its rectangle. A gloss lies on its top half, a darker foot
+/// sits along its bottom, a light outline runs round the bevel, a base-colour line sits inside it, and the label
+/// is drawn with a drop shadow.
+fn header_pill(p: &Painter, r: Rect, text: &str, base: Rgb, light_rgb: Rgb, dark_rgb: Rgb) {
+    let cut = 3.0;
+    crate::menu::plate::fill_bevel(p, r, cut, colour(dark_rgb));
+    let top = Rect::from_min_max(r.min + vec2(2.0, 2.0), pos2(r.right() - 2.0, r.center().y));
+    p.rect_filled(top, 0.0, Color32::from_white_alpha(22));
+    let foot = Rect::from_min_max(
+        pos2(r.left() + 2.0, r.bottom() - 4.0),
+        r.max - vec2(2.0, 2.0),
     );
-    pill(
-        p,
-        kind_rect,
-        kind,
-        colour([44, 46, 58]),
-        colour([132, 136, 150]),
-        colour([210, 214, 224]),
+    p.rect_filled(foot, 0.0, Color32::from_black_alpha(46));
+    crate::menu::plate::stroke_bevel(p, r, cut, colour(light_rgb));
+    crate::menu::plate::stroke_bevel(p, r.shrink(2.0), cut - 1.0, colour(base));
+    let ink = colour(light_rgb);
+    p.text(
+        r.center() + vec2(0.0, 1.0),
+        Align2::CENTER_CENTER,
+        text,
+        body(PILL_TEXT),
+        shadow_of(ink),
+    );
+    p.text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        text,
+        body(PILL_TEXT),
+        ink,
     );
 }
 
