@@ -1113,6 +1113,19 @@ impl Terrain {
         // a multiple of the same colour, so the leaves that share it still match the ground.
         let patch = fbm(seed ^ salt::GRASS_SHADE, xf * 0.03, zf * 0.03, 3) - 0.5;
         let fine = fbm(seed ^ salt::GRASS_FINE, xf * 0.11, zf * 0.11, 2) - 0.5;
+        // The desert's bare patches (they were the fixed olive block, so the blend never touched them) keep the straw
+        // colour: where the desert meets meadow the blend would turn them green. A wide, soft field, so the step between
+        // neighbouring blocks stays inside the grass-gradient limit.
+        {
+            let w = smoothstep(
+                0.36,
+                0.76,
+                fbm(seed ^ salt::DESERT_PATCH, xf * 0.012, zf * 0.012, 1),
+            ) * f32::from(biome == Biome::Desert);
+            for (m, &v) in mix.iter_mut().zip(DRY_GRASS.iter()) {
+                *m += w * (v as f32 - *m);
+            }
+        }
         // Autumn grass also carries a lighter olive where a slow field is high: the old olive shade block, now as tint
         // noise on the one grass block. It is weighted by the autumn part of the blend (`autumn_w`), so meadow away from
         // the autumn biome gets nothing, and the step is a constant olive difference, not a pull toward the light colour,

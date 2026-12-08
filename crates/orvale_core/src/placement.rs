@@ -358,6 +358,18 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
     if c.height <= c.water + 1 || c.top != grass_for(c.biome) {
         return None;
     }
+    // The desert's olive patches were bare ground before they became grass (8 Dec 2026): keep them bare, so the
+    // desert does not turn green. The same field the terrain uses picks them.
+    if c.biome == Biome::Desert
+        && fbm(
+            seed ^ terrane_core::salt::DESERT_PATCH,
+            x as f32 * 0.06,
+            z as f32 * 0.06,
+            2,
+        ) > 0.56
+    {
+        return None;
+    }
     let rules = rules(c.biome)?;
     // Trees shade the ground: fewer plants under them.
     let density = rules.density * (1.0 - 0.6 * c.tree_density.clamp(0.0, 1.0));
