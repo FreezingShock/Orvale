@@ -57,3 +57,8 @@
 - Sunbrass: rounded ember blade with a glowing core. Azure: forked blade with cyan tips. Glow Steel: narrow gunmetal blade with lime veins. Rime: scalloped ice blade. Verdant: leafed blade with a mint core.
 - Verified: item_forge tests pass (4). Headless Xvfb captures of the 8-hoe icon row, dwarf lineup and iron hold. Software renderer, not the PC GPU.
 - Not verified: CI on this commit; the PC GPU look; Azure and Glow Steel heads are rough at icon size.
+
+## Hands-only mirror (8 Dec, Nate: held hoe faces the wrong way)
+- Held hoes swing the blade to the other side of the handle (item_look::holds_mirrored, hud/model.rs mirror_about_handle). Icons and bag are unchanged.
+- Verified: build passes; forge tests pass; Xvfb hold and icon captures. Software renderer, not the PC GPU.
+- Not verified: which side Nate wants; the third-person blade now runs near the frame edge for the left dwarf.

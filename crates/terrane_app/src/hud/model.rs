@@ -693,15 +693,42 @@ pub fn held_mesh(stack: &Stack) -> Rc<HeldMesh> {
     })
 }
 
+/// Turns a tool's boxes and grip across the handle, so its head swings to the other side of the hand. The axis is
+/// the middle of the handle: the pieces in the lowest part of the model, which are handle alone.
+fn mirror_about_handle(look: &Look, boxes: &mut [Bx], grip: &mut Vec3) {
+    let (lo, hi) = item_look::bounds(&look.pieces);
+    let cut = lo[1] + 0.4 * (hi[1] - lo[1]);
+    let xs: Vec<f32> = look
+        .pieces
+        .iter()
+        .filter(|p| (p.min[1] + p.max[1]) * 0.5 < cut)
+        .map(|p| (p.min[0] + p.max[0]) * 0.5)
+        .collect();
+    if xs.is_empty() {
+        return;
+    }
+    let axis = xs.iter().sum::<f32>() / xs.len() as f32;
+    for b in boxes.iter_mut() {
+        let (a, c) = (b.min[0], b.max[0]);
+        b.min[0] = 2.0 * axis - c;
+        b.max[0] = 2.0 * axis - a;
+    }
+    grip.x = 2.0 * axis - grip.x;
+}
+
 fn build_held(stack: &Stack) -> HeldMesh {
     let look = item_look::of(stack);
-    let boxes = boxes(&look);
+    let mut boxes = boxes(&look);
+    let mut grip = grip_point(&look);
+    if item_look::holds_mirrored(stack) {
+        mirror_about_handle(&look, &mut boxes, &mut grip);
+    }
     let mut faces = vec![0x3Fu8; boxes.len()];
     if look.form == Form::Block {
         hide_shell_faces(&boxes, &mut faces);
     }
     HeldMesh {
-        grip: grip_point(&look),
+        grip,
         form: look.form,
         boxes,
         faces,
