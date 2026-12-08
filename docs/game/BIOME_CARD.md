@@ -17,14 +17,16 @@ Code:
   `BiomeEntry::observe`.
 - The first sample sets the starting biome and shows nothing. A new world does not announce its spawn.
 - A new biome must be stood in for `DWELL` (2 s) before it counts. Walking along a border and back shows nothing.
-- A biome cannot show again within `COOLDOWN` (90 s) of its last card.
-- No two cards are closer than `GAP` (6 s). A biome that counts inside the gap is recorded as entered, with no card.
+- A biome cannot show again within `COOLDOWN` (15 s) of its last card. It was 90 s, which stopped a second visit to
+  a biome from showing in a normal walk. Dwell still stops a border flicker from ever counting.
+- Every new entry that passes dwell and cooldown shows. A card that starts while another is on screen replaces it
+  and restarts (there is no gap or queue).
 - Captures never count entries. Their presets set the card directly.
 
 ## Timing
 
-Fade in 0.25 s, the name reveals over 0.55 s, the lines reach full length from 0.15 s to 0.85 s, hold 2.4 s, fade out
-0.6 s. About 3.65 s in all.
+Fade in 0.25 s, the name reveals over 0.55 s, the lines reach full length from 0.15 s to 0.85 s, hold 3.4 s, fade out
+0.6 s. About 4.25 s in all (it was 3.25 s, too short to read at a walk).
 
 ## Colours
 
@@ -41,7 +43,7 @@ Output goes to `./captures/`. Linux needs `libasound2-dev` and the xkb X11 libra
 
 ## Not yet
 
-- Only one card shows at a time. A card that would show during another is dropped, not queued.
+- Only one card shows at a time. A new entry replaces the card on screen; a card is never queued.
 - The name reveal is a clip that wipes from the centre, so letters are cut at the edge mid-reveal. A softer mask would
   look better; not done.
 - Not seen on a GPU. The captures are from Xvfb on Linux (software rendering).

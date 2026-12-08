@@ -1398,7 +1398,9 @@ impl Hud {
             .filter(|(k, _)| *k == item)
             .map(|(_, c)| *c)
             .sum();
-        let held = match self.drag.as_ref().map(|d| &d.stack) {
+        // Only a stack held by click has left the bag. A dragged stack is a ghost: its move was applied at the release,
+        // so while it flies into its slot the items are already counted in the bag or the cells.
+        let held = match self.drag.as_ref().filter(|d| d.held).map(|d| &d.stack) {
             Some(Stack::Material { key, count }) if *key == item => *count,
             _ => 0,
         };
@@ -1425,6 +1427,12 @@ pub fn hand_click(
 ) -> bool {
     if let Some(mut d) = hud.drag.take() {
         if !d.held {
+            // A drag that has been dropped (flying into its slot, or back to where it came from) is only a ghost: its
+            // move was applied at the release. A click then settles it at once and acts as a click on a free hand, so a
+            // quick second click is never swallowed by the animation. A drag still being carried keeps the click.
+            if matches!(d.phase, Phase::Land(_) | Phase::Return) {
+                return hand_click(ctx, hud, profile, slot, rect, one);
+            }
             hud.drag = Some(d);
             return true;
         }
@@ -2701,6 +2709,62 @@ mod tests {
             head(&later).abs() > head(&first).abs(),
             "the head keeps turning"
         );
+    }
+
+    #[test]
+    fn a_dragged_ghost_is_not_counted_twice_but_a_held_stack_is() {
+        let ctx = Context::default();
+        let (mut hud, profile) = bag_with_axe();
+        let log = "orvale:oak_log";
+        assert_eq!(hud.owned(&profile, log), 5);
+        // A drop has landed in cell 3 (the bag slot is empty and the cell holds 5), the ghost is still flying.
+        let mut profile = profile;
+        profile.inventory.set_slot(0, None);
+        hud.grid[3] = Some((log, 5));
+        let mut ghost = new_drag(&ctx, Slot::Bag(0), oak_log(5), rect(), false);
+        ghost.phase = Phase::Land(Slot::Craft(3));
+        hud.drag = Some(ghost);
+        assert_eq!(hud.owned(&profile, log), 5, "the ghost must not add 5 more");
+        // A stack held by click is out of the bag, so it counts.
+        hud.grid[3] = None;
+        hud.drag = Some(new_drag(&ctx, Slot::Bag(0), oak_log(5), rect(), true));
+        assert_eq!(hud.owned(&profile, log), 5);
+    }
+
+    #[test]
+    fn a_click_during_a_landing_drag_is_not_swallowed() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        // The drop has landed in cell 0; the ghost is still flying.
+        profile.inventory.set_slot(0, None);
+        hud.grid[0] = Some(("orvale:oak_log", 10));
+        let mut ghost = new_drag(&ctx, Slot::Bag(0), oak_log(10), rect(), false);
+        ghost.phase = Phase::Land(Slot::Craft(0));
+        hud.drag = Some(ghost);
+        // A right click on the cell takes one log at once.
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Craft(0),
+            rect(),
+            true
+        ));
+        assert_eq!(hud.grid[0], Some(("orvale:oak_log", 9)));
+        let d = hud.drag.as_ref().expect("one log is in the hand");
+        assert!(d.held);
+        assert_eq!(d.stack, oak_log(1));
+        // A drag still being carried keeps swallowing clicks.
+        hud.drag = Some(new_drag(&ctx, Slot::Bag(1), oak_log(2), rect(), false));
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Craft(0),
+            rect(),
+            true
+        ));
+        assert_eq!(hud.grid[0], Some(("orvale:oak_log", 9)));
     }
 }
 

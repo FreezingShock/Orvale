@@ -1,0 +1,85 @@
+# Biome card: stand the player at points 250 blocks apart (seed 7). Each stop lands in some biome; a new biome should show
+# the card for about 4 s after 2 s of dwell. Shots 3.5 s and 5.5 s after each stop: a card should show in the shots after
+# a biome change. Needs cheats = true (XDG_CONFIG_HOME pointed at a folder that holds it). Shots: biome_stop_NN_a / _b.
+wait_ms 4000
+click left 640 466
+wait_ms 20000
+say /gamemode creative
+wait_ms 500
+key tap KeyF
+wait_ms 500
+hold
+stand -375 110 -250 0 -0.3
+wait_ms 3500
+shot biome_stop_00_a
+wait_ms 2000
+shot biome_stop_00_b
+wait_ms 500
+stand -125 110 -250 0 -0.3
+wait_ms 3500
+shot biome_stop_01_a
+wait_ms 2000
+shot biome_stop_01_b
+wait_ms 500
+stand 125 110 -250 0 -0.3
+wait_ms 3500
+shot biome_stop_02_a
+wait_ms 2000
+shot biome_stop_02_b
+wait_ms 500
+stand 375 110 -250 0 -0.3
+wait_ms 3500
+shot biome_stop_03_a
+wait_ms 2000
+shot biome_stop_03_b
+wait_ms 500
+stand -375 110 0 0 -0.3
+wait_ms 3500
+shot biome_stop_04_a
+wait_ms 2000
+shot biome_stop_04_b
+wait_ms 500
+stand -125 110 0 0 -0.3
+wait_ms 3500
+shot biome_stop_05_a
+wait_ms 2000
+shot biome_stop_05_b
+wait_ms 500
+stand 125 110 0 0 -0.3
+wait_ms 3500
+shot biome_stop_06_a
+wait_ms 2000
+shot biome_stop_06_b
+wait_ms 500
+stand 375 110 0 0 -0.3
+wait_ms 3500
+shot biome_stop_07_a
+wait_ms 2000
+shot biome_stop_07_b
+wait_ms 500
+stand -375 110 250 0 -0.3
+wait_ms 3500
+shot biome_stop_08_a
+wait_ms 2000
+shot biome_stop_08_b
+wait_ms 500
+stand -125 110 250 0 -0.3
+wait_ms 3500
+shot biome_stop_09_a
+wait_ms 2000
+shot biome_stop_09_b
+wait_ms 500
+stand 125 110 250 0 -0.3
+wait_ms 3500
+shot biome_stop_10_a
+wait_ms 2000
+shot biome_stop_10_b
+wait_ms 500
+stand 375 110 250 0 -0.3
+wait_ms 3500
+shot biome_stop_11_a
+wait_ms 2000
+shot biome_stop_11_b
+wait_ms 500
+log end
+quit
