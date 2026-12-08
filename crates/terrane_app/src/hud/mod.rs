@@ -1387,6 +1387,25 @@ fn new_drag(ctx: &Context, from: Slot, stack: Stack, rect: Rect, held: bool) -> 
     }
 }
 
+/// How many of `item` the player has across the bag, the crafting cells and a stack held on the pointer. A script
+/// check uses it to see that nothing was lost or copied.
+impl Hud {
+    pub fn owned(&self, profile: &Profile, item: &str) -> u32 {
+        let in_cells: u32 = self
+            .grid
+            .iter()
+            .flatten()
+            .filter(|(k, _)| *k == item)
+            .map(|(_, c)| *c)
+            .sum();
+        let held = match self.drag.as_ref().map(|d| &d.stack) {
+            Some(Stack::Material { key, count }) if *key == item => *count,
+            _ => 0,
+        };
+        profile.inventory.count(item) + in_cells + held
+    }
+}
+
 /// Whether a stack is held by click (on the pointer, from an earlier click).
 pub fn hand_held(hud: &Hud) -> bool {
     hud.drag.as_ref().is_some_and(|d| d.held)

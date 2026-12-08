@@ -63,7 +63,7 @@ pub enum Check {
     Grid {
         cell: usize,
         item: String,
-        /// How many the cell holds, when the script says (`expect grid 0 orvale:oak_log 7`).
+        /// How many the cell holds, when the script says (`expect grid 0 oak_log 7`).
         count: Option<u32>,
     },
     /// The item is held in all of the bag, the crafting cells and the hand, adding to `n`: nothing was lost or copied.

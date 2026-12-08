@@ -236,20 +236,7 @@ impl App {
                 )
             }
             Check::Owned { item, n } => {
-                use orvale_core::gameplay::inventory::Stack;
-                let in_cells: u32 = self
-                    .hud
-                    .grid
-                    .iter()
-                    .flatten()
-                    .filter(|(k, _)| k == item)
-                    .map(|(_, c)| *c)
-                    .sum();
-                let held = match self.hud.drag.as_ref().map(|d| &d.stack) {
-                    Some(Stack::Material { key, count }) if key == item => *count,
-                    _ => 0,
-                };
-                let got = self.profile.inventory.count(item) + in_cells + held;
+                let got = self.hud.owned(&self.profile, item);
                 (
                     got == *n,
                     format!("expect owned {item} {n} (bag + grid + hand = {got})"),
