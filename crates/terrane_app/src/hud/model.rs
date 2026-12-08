@@ -568,11 +568,41 @@ pub fn grip_preset(name: &str) -> Option<(&'static str, Pick)> {
         _ => return None,
     };
     let (item, pick) = match class {
-        "hand" => ("iron_sword", Pick { hand: option, ..PICK }),
-        "sword" => ("iron_sword", Pick { sword: option, ..PICK }),
-        "tool" => ("iron_pickaxe", Pick { tool: option, ..PICK }),
-        "block" => ("block", Pick { block: option, ..PICK }),
-        "material" => ("sunbrass_ingot", Pick { block: option, ..PICK }),
+        "hand" => (
+            "iron_sword",
+            Pick {
+                hand: option,
+                ..PICK
+            },
+        ),
+        "sword" => (
+            "iron_sword",
+            Pick {
+                sword: option,
+                ..PICK
+            },
+        ),
+        "tool" => (
+            "iron_pickaxe",
+            Pick {
+                tool: option,
+                ..PICK
+            },
+        ),
+        "block" => (
+            "block",
+            Pick {
+                block: option,
+                ..PICK
+            },
+        ),
+        "material" => (
+            "sunbrass_ingot",
+            Pick {
+                block: option,
+                ..PICK
+            },
+        ),
         _ => return None,
     };
     Some((item, pick))
@@ -632,25 +662,37 @@ fn grip_first(held: &HeldMesh, to_arm: Mat4) -> Mat4 {
         // A sword's blade goes up and forward from the fist; a tool's head goes forward. Both are as large as a forearm.
         Form::Tool if held.sword => match p.sword {
             // A: leaning up, forward and a little left, flat side turned off the view (as before).
-            0 => aim(Vec3::new(-0.35, 0.85, 0.45), Vec3::new(-0.71, -0.54, 0.46))
-                * Mat4::from_scale(Vec3::splat(1.05)),
+            0 => {
+                aim(Vec3::new(-0.35, 0.85, 0.45), Vec3::new(-0.71, -0.54, 0.46))
+                    * Mat4::from_scale(Vec3::splat(1.05))
+            }
             // B: blade straight up and forward, its edge toward the viewer.
-            1 => aim(Vec3::new(-0.1, 1.0, 0.7), Vec3::new(1.0, 0.0, 0.0))
-                * Mat4::from_scale(Vec3::splat(1.0)),
+            1 => {
+                aim(Vec3::new(-0.1, 1.0, 0.7), Vec3::new(1.0, 0.0, 0.0))
+                    * Mat4::from_scale(Vec3::splat(1.0))
+            }
             // C: blade up and out to the right, flat side square to the view.
-            _ => aim(Vec3::new(0.25, 0.9, 0.5), Vec3::new(0.0, 0.0, 1.0))
-                * Mat4::from_scale(Vec3::splat(1.0)),
+            _ => {
+                aim(Vec3::new(0.25, 0.9, 0.5), Vec3::new(0.0, 0.0, 1.0))
+                    * Mat4::from_scale(Vec3::splat(1.0))
+            }
         },
         Form::Tool => match p.tool {
             // A: as before.
-            0 => aim(Vec3::new(-0.35, 0.85, 0.45), Vec3::new(-0.71, -0.54, 0.46))
-                * Mat4::from_scale(Vec3::splat(1.05)),
+            0 => {
+                aim(Vec3::new(-0.35, 0.85, 0.45), Vec3::new(-0.71, -0.54, 0.46))
+                    * Mat4::from_scale(Vec3::splat(1.05))
+            }
             // B: the head forward and up, the handle back into the fist.
-            1 => aim(Vec3::new(-0.25, 0.7, 0.8), Vec3::new(1.0, 0.0, 0.2))
-                * Mat4::from_scale(Vec3::splat(0.95)),
+            1 => {
+                aim(Vec3::new(-0.25, 0.7, 0.8), Vec3::new(1.0, 0.0, 0.2))
+                    * Mat4::from_scale(Vec3::splat(0.95))
+            }
             // C: lying across the body, the head out to the right, flat side turned off the view.
-            _ => aim(Vec3::new(-0.5, 0.6, 0.62), Vec3::new(0.0, 0.0, 1.0))
-                * Mat4::from_scale(Vec3::splat(0.95)),
+            _ => {
+                aim(Vec3::new(-0.5, 0.6, 0.62), Vec3::new(0.0, 0.0, 1.0))
+                    * Mat4::from_scale(Vec3::splat(0.95))
+            }
         },
     };
     to_arm * view
