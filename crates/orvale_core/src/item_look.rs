@@ -723,10 +723,13 @@ fn tool_pieces(action: Action, tier: u8) -> Vec<Piece> {
     }
 }
 
-/// Whether a held hoe is drawn with its blade on the other side of the handle. Only the hand changes: the icon and
-/// the bag keep the blade as the forge draws it (Nate, 8 Dec: the held hoe faced the wrong way).
+/// Whether a held hoe or axe is drawn with its head on the other side of the handle. Only the hand changes: the icon
+/// and the bag keep the head as the forge draws it (Nate, 8 Dec: the held hoe and axe faced the wrong way).
 pub fn holds_mirrored(stack: &Stack) -> bool {
-    matches!(stack, Stack::Gear(gear) if matches!(gear.def().map(|d| d.layer), Some(Layer::Break(Tool::Hoe))))
+    matches!(stack, Stack::Gear(gear) if matches!(
+        gear.def().map(|d| d.layer),
+        Some(Layer::Break(Tool::Hoe | Tool::Axe)) | Some(Layer::Tool(Action::Chop))
+    ))
 }
 
 /// The model of any bag stack.
