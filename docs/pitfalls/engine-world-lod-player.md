@@ -37,3 +37,7 @@ threads. The always-read rules are in `PITFALLS.md`. How the code works: `docs/k
   the ground, air above, plus trees and landmarks. Measured on seed 7 at four cameras, a flood-fill walk through air
   kept 100.0% of quads. Underground stone already meshes to zero quads. What hides geometry is the view: use the
   frustum (`crates/terrane_app/src/cull.rs`). Revisit cave culling only after the generator makes enclosed air.
+
+- **Game words in engine files.** A first door hook put a game crate path in terrane_app/src/app/input.rs and the boundary guard failed; the file had never named the game. Instead: Put a plain flag on the engine's data (Aimed.swings) and keep the game call in the worker or orvale_core.
+
+- **Limits left after a type widening.** After the u8 to u16 id change the registry check still capped the table at 256 and tests indexed 255 as the last id. Instead: After widening a type, grep for the old limit (256, one byte) in checks and tests, not just the type.
