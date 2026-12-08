@@ -103,12 +103,7 @@ pub fn stat_row(
         }
         job
     };
-    let name_w = p
-        .layout_no_wrap(name.to_string(), font.clone(), Color32::WHITE)
-        .size()
-        .x;
     // The amount is one line: any reforge bonus sits inline before the total, so there is no second line to drop to.
-    let _ = name_w;
     let width = p.layout_job(job_of(amount, false)).size().x;
     let amount_left = (right - width).round();
     for shadow in [true, false] {
