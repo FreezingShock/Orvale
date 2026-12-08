@@ -473,7 +473,68 @@ pub fn surface(dx: i32, dz: i32, seed: u64) -> Option<B> {
 /// The trodden verge beside a village road (`WornGrass`), per spawn biome. The grass verge is green, so on a
 /// biome whose ground is not green it reads as a stripe. A biome listed here swaps that verge for its own ground.
 /// Only snow is set so far (Nathan to pick the rest from the palette sheet in `docs/game/VILLAGE_PALETTE.md`).
-const VERGE: [(Biome, B); 1] = [(Biome::Snow, B::Snow)];
+const VERGE: [(Biome, B); 2] = [(Biome::Snow, B::Snow), (Biome::Desert, B::Sand)];
+
+/// Building and road materials per spawn biome. Each row remaps the blocks the village is authored in
+/// (`from`, the plain timber village) to what that biome builds with (`to`). A block not listed stays. Timber
+/// frames (`Trunk`), glass and lanterns are never remapped, so every village keeps its windows and posts.
+/// Biomes without a row (Meadow, Forest, Autumn, Beach, Ocean) keep the plain village.
+/// New blocks (coarse dirt, granite, andesite, slate...) are one-line drops: change a `to` in this table.
+struct Theme {
+    biome: Biome,
+    /// Pairs of (authored block, block used in this biome).
+    map: &'static [(B, B)],
+}
+
+const THEMES: [Theme; 5] = [
+    // Desert: sand-coloured plaster walls and thatch roofs on timber; no red tile, nothing green.
+    Theme {
+        biome: Biome::Desert,
+        map: &[
+            (B::Birch, B::Sand),
+            (B::Tile, B::Thatch),
+            (B::Cobble, B::Sand),
+        ],
+    },
+    // Snow and highland: stone walls, dark slate roofs, timber kept for frames.
+    Theme {
+        biome: Biome::Snow,
+        map: &[
+            (B::Birch, B::Stone),
+            (B::Plank, B::Stone),
+            (B::Tile, B::DarkStone),
+            (B::Thatch, B::DarkStone),
+        ],
+    },
+    Theme {
+        biome: Biome::Highland,
+        map: &[
+            (B::Birch, B::Stone),
+            (B::Tile, B::DarkStone),
+            (B::Thatch, B::DarkStone),
+        ],
+    },
+    // Steppe: thatch and plank, no red tile.
+    Theme {
+        biome: Biome::Steppe,
+        map: &[(B::Tile, B::Thatch), (B::Birch, B::Plank)],
+    },
+    // Pine forest: dark roofs, timber walls.
+    Theme {
+        biome: Biome::PineForest,
+        map: &[(B::Tile, B::DarkStone), (B::Birch, B::Plank)],
+    },
+];
+
+/// Remaps one authored block for the spawn biome of `seed`.
+fn themed(seed: u64, b: B) -> B {
+    let biome = terrane_core::terrain::spawn_biome(seed);
+    THEMES
+        .iter()
+        .find(|t| t.biome == biome)
+        .and_then(|t| t.map.iter().find(|(from, _)| *from == b))
+        .map_or(b, |(_, to)| *to)
+}
 
 /// The verge block for `biome`, or None where the village keeps the plain trodden grass.
 pub fn verge_for(biome: Biome) -> Option<B> {
@@ -505,7 +566,7 @@ pub fn block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     }
     for h in HOUSES.iter() {
         if let Some(b) = house(h, dx, dy, dz) {
-            return Some(b);
+            return Some(themed(seed, b));
         }
     }
     if let Some(b) = lone_tree(dx, dy, dz, seed) {
@@ -1148,13 +1209,22 @@ fn path_core(stone: bool, dx: i32, dz: i32, seed: u64) -> B {
         dx.wrapping_add(4001),
         dz.wrapping_sub(2003),
     );
-    match (stone, r) {
+    let b = match (stone, r) {
         (true, r) if r < 0.55 => B::Cobble,
         (true, r) if r < 0.8 => B::Stone,
         (true, _) => B::Gravel,
         (false, r) if r < 0.55 => B::Path,
         (false, r) if r < 0.8 => B::Dirt,
         (false, _) => B::Gravel,
+    };
+    themed_road(seed, b)
+}
+
+/// Road core blocks per biome: a desert road is sand and gravel, not cobble.
+fn themed_road(seed: u64, b: B) -> B {
+    match (terrane_core::terrain::spawn_biome(seed), b) {
+        (Biome::Desert, B::Cobble | B::Path) => B::Sand,
+        _ => b,
     }
 }
 
