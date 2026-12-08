@@ -341,6 +341,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The axis strip of the log lab: one close pose per axis, so the grain can be checked on each.
+        if base == "log_axis" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::logs::axis_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         // Natural logs lying sideways in the seed 7 world, two views (`logs::NATURAL_LOGS`).
         if base == "log_natural" {
             for (i, (log, eye)) in orvale_core::logs::NATURAL_LOGS.iter().enumerate() {
