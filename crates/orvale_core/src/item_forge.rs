@@ -353,12 +353,10 @@ pub fn shovel(tier: u8) -> Vec<Piece> {
     extrude(SHOVEL[(t.min(3) - 1) as usize], swatch(t))
 }
 
-/// A hoe of a tier, 1 to 8: a flat blade on the left of the handle's top, as an axe's blade, so the head points
-/// the same way on an icon. Wood, stone and iron have their own heads; the alloys use the iron head in their metal
-/// with a glowing blade edge, so they glow from tier four as the others do.
+/// A hoe of a tier, 1 to 8: a flat blade swept out from the top of the handle, hooked at the cutting end, so the head points the same way on an icon as the axe. Each tier has its own blade shape echoing its pickaxe and sword: plain wood, stone and iron, then a rounded ember blade (Sunbrass), a forked blade with cyan tips (Azure), a narrow lime-veined blade (Glow Steel), a scalloped ice blade (Rime) and a leafed blade (Verdant).
 pub fn hoe(tier: u8) -> Vec<Piece> {
     let t = tier.clamp(1, 8);
-    extrude(HOE[(t.min(4) - 1) as usize], swatch(t))
+    extrude(HOE[(t - 1) as usize], swatch(t))
 }
 
 /// A sickle in iron: a crescent blade on a wrapped handle.
@@ -910,7 +908,7 @@ const SHOVEL: [&[&str; 16]; 3] = [
 
 /// Hoe patterns by tier, upright, row 0 at the top. Wood, stone and iron (indices 0 to 2) are plain; index 3 is the
 /// iron head of the alloys (tiers 4 to 8) with a glowing `G` edge on its blade.
-const HOE: [&[&str; 16]; 4] = [
+const HOE: [&[&str; 16]; 8] = [
     &[
         "................",
         "................",
@@ -968,12 +966,84 @@ const HOE: [&[&str; 16]; 4] = [
     &[
         "................",
         "................",
-        "..SSSSSSS.......",
-        ".SMMMMMMMS......",
-        "SMMMMMMMMS......",
-        ".SGGS..HH.......",
-        "..SG...HH.......",
+        "..AAAAAAAAS.....",
+        ".AMMMMGGMMAS....",
+        "AMMMMGGGGMMAS...",
+        "SMMMMGGHHMS.....",
+        ".SAMM..HHS......",
+        "..SS...HH.......",
         ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+    ],
+    &[
+        "................",
+        "..SS............",
+        ".SGMS...........",
+        "SGMMMMMMMMS.....",
+        "SMMMMMMMMMS.....",
+        ".SMMMMMMHHS.....",
+        "..SGGMM.HH......",
+        "..SS..HH........",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+    ],
+    &[
+        "................",
+        "................",
+        "..KKKKKKKKKS....",
+        ".KGGGGGMMKKS....",
+        "KGGMMMMMMHHKS...",
+        "SKMMMMMMHHKS....",
+        ".SKKKGG.HHS.....",
+        "..SS...HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+    ],
+    &[
+        "................",
+        "..SSSSSSS.......",
+        ".SMMGMMMMMS.....",
+        "SMGMMMMMGMMS....",
+        "SMMMMMMMMHHS....",
+        ".SGMMMMMHHS.....",
+        "..SSSGGHH.......",
+        "........HH......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+    ],
+    &[
+        "................",
+        ".LL.............",
+        "LLMMS...........",
+        "LMGGMMMMS.......",
+        "SMGMMMMHHS......",
+        ".SMMGGMHHL......",
+        "..LLLSSHH.......",
+        ".....LHH........",
         ".......HH.......",
         ".......HH.......",
         ".......HH.......",
