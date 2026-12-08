@@ -210,6 +210,27 @@ impl TrailIndex {
     }
 }
 
+/// Chaikin corner cutting: each pass replaces every corner with two points a quarter and three quarters along its
+/// legs. The first and last points stay where they are, so a trail still starts and ends at its landmarks.
+fn chaikin(line: &[(f32, f32)], passes: u32) -> Vec<(f32, f32)> {
+    let mut pts = line.to_vec();
+    for _ in 0..passes {
+        if pts.len() < 3 {
+            break;
+        }
+        let mut next = Vec::with_capacity(pts.len() * 2);
+        next.push(pts[0]);
+        for w in pts.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            next.push((0.75 * a.0 + 0.25 * b.0, 0.75 * a.1 + 0.25 * b.1));
+            next.push((0.25 * a.0 + 0.75 * b.0, 0.25 * a.1 + 0.75 * b.1));
+        }
+        next.push(*pts.last().unwrap());
+        pts = next;
+    }
+    pts
+}
+
 /// Cuts each steep step of a fallback route into switchbacks: legs that zig-zag across the slope, so each one is
 /// under the grade cap. A step is only cut when every turn of the zig-zag is land, and only when the lateral room
 /// needed is at most `ROUTE_SWITCHBACK_WIDTH`; otherwise the step is kept as it was.
@@ -603,6 +624,13 @@ impl WorldPlan {
                     line
                 }
             })
+            .collect();
+        // Corners at the route's joints are rounded, so a trail turns the way a path does. Steep fallback routes keep
+        // their switchbacks: rounding them would cut the corners and put the path on the steep ground.
+        let trails: Vec<Vec<(f32, f32)>> = trails
+            .into_iter()
+            .zip(steep.iter())
+            .map(|(line, &steep)| if steep { line } else { chaikin(&line, 2) })
             .collect();
         let trail_index = TrailIndex::new(&trails);
         Self {
