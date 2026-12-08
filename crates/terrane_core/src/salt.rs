@@ -11,6 +11,8 @@ pub const WARP_Z: u64 = 6;
 pub const HILLS: u64 = 1;
 pub const RIDGE: u64 = 2;
 pub const MOUNTAIN_DETAIL: u64 = 3;
+/// Crags and gullies on the high mountains (added 8 Dec 2026, replaces stepped benches there).
+pub const MOUNTAIN_CRAG: u64 = 0x5BA;
 pub const SEA_FLOOR: u64 = 20;
 // --- terrain.rs: seabed and shore ---
 pub const SEABED_PATCH: u64 = 50;
