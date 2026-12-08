@@ -53,3 +53,5 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
   across the meadow and a dither over the water and far hill look new. Both were already on main (b5250f9, and
   the same frames from #237). Build the baseline from the same commit, then judge. The rendering thread owns the
   ribbon and the dither. Both were seen only on llvmpipe under Xvfb, so check the PC before calling either a bug.
+
+- **Area background takes clicks and lifts the layer.** A full-size egui Area is clickable on its empty background. A click there moved the Pack above the Hearthbook, which then stopped taking clicks. Instead: Set .interactable(false) on a background Area whose children have their own widgets, and test the click on empty space.

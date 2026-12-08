@@ -253,10 +253,14 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: super::Bo
         liquid::clear_layer(ctx);
     }
 
+    // Not interactable: the Area's own background would otherwise take a click on any empty part of the sheet (the gap
+    // above the bag) and bring the whole Pack to the front, over the Hearthbook, which then stops taking clicks. Its
+    // slots and buttons still get their clicks, because they are widgets of their own.
     egui::Area::new(Id::new("hud_pack"))
         .fixed_pos(top_o)
         .order(Order::Middle)
         .fade_in(false)
+        .interactable(false)
         .show(ctx, |ui| {
             ui.set_min_size(rect.size());
             let mut p = ui.painter().clone();
