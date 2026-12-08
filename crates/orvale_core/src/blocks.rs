@@ -241,12 +241,24 @@ const FARM_DEFS: [BlockDef; 2] = [
     BlockDef::cube("tilled_dirt", [122, 92, 66], 0.6, Material::Earth),
     BlockDef::cube("wet_tilled_dirt", [34, 18, 22], 0.6, Material::Earth),
 ];
+/// The growing stages of a planted seed, 0 (just sown) to 6. Stage 7 is the `wheat` plant block itself: the last
+/// stage of a crop is wheat (`crops::RIPE`). Plants: walk-through, one hit, drawn as crossed quads.
+const CROP_DEFS: [BlockDef; 7] = [
+    plant("wheat_sprout", [120, 150, 70]),
+    plant("wheat_seedling", [128, 156, 72]),
+    plant("wheat_shoot", [136, 162, 74]),
+    plant("wheat_stalk", [150, 166, 76]),
+    plant("wheat_joint", [176, 172, 80]),
+    plant("wheat_boot", [200, 178, 84]),
+    plant("wheat_flower", [218, 184, 88]),
+];
 const TOTAL: usize = BASE_DEFS.len()
     + SLABS.len() * 2
     + FENCES.len()
     + WOOD_DEFS.len()
     + AXIS_LOGS.len() * 2
-    + FARM_DEFS.len();
+    + FARM_DEFS.len()
+    + CROP_DEFS.len();
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -349,6 +361,12 @@ const fn build() -> [BlockDef; TOTAL] {
         out[at] = FARM_DEFS[h];
         at += 1;
         h += 1;
+    }
+    let mut c = 0;
+    while c < CROP_DEFS.len() {
+        out[at] = CROP_DEFS[c];
+        at += 1;
+        c += 1;
     }
     out
 }
@@ -486,13 +504,18 @@ mod tests {
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2
                 + FARM_DEFS.len()
+                + CROP_DEFS.len()
         );
-        // The farming blocks come after the logs, last.
-        assert_eq!(DEFS[DEFS.len() - 2].name, "tilled_dirt");
-        assert_eq!(DEFS[DEFS.len() - 1].name, "wet_tilled_dirt");
+        // The farming blocks come after the logs, and the crop stages after them, last of all.
+        assert_eq!(DEFS[DEFS.len() - CROP_DEFS.len() - 2].name, "tilled_dirt");
+        assert_eq!(
+            DEFS[DEFS.len() - CROP_DEFS.len() - 1].name,
+            "wet_tilled_dirt"
+        );
+        assert_eq!(DEFS[DEFS.len() - 1].name, "wheat_flower");
         // The log variants come last: `trunk_x` is the first of them.
         assert_eq!(
-            DEFS[DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
+            DEFS[DEFS.len() - CROP_DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
             "trunk_x"
         );
         // The first carpentry set keeps its ids: 20 slab pairs, then 3 fences, then the species woods, then the rest.

@@ -120,6 +120,26 @@ impl Character {
         }
     }
 
+    /// Debris when a block breaks: a small burst in the block's own colour (and a darker shade), thrown out from
+    /// the cell's centre and falling back. It is the cue the break sound alone did not give.
+    pub(crate) fn break_burst(&mut self, centre: Vec3, rgb: [u8; 3]) {
+        let dark = rgb.map(|c| (c as u16 * 3 / 4) as u8);
+        for (i, d) in fx::ring(&mut self.spin, 12).into_iter().enumerate() {
+            let k = 0.7 + 0.3 * ((i * 7 % 5) as f32 / 4.0);
+            self.particles.add(Particle {
+                pos: centre + Vec3::from_array(d) * 0.3,
+                vel: Vec3::from_array(d) * 2.2 * k + Vec3::Y * 1.6,
+                life: 0.6 * k,
+                max: 0.6 * k,
+                size: 0.09,
+                rgb: if i % 3 == 0 { dark } else { rgb },
+                gravity: 14.0,
+                drag: 2.5,
+                glow: false,
+            });
+        }
+    }
+
     fn sparks(&mut self, at: Vec3, n: usize) {
         for spec in fx::sparks(&mut self.spin, at.to_array(), n) {
             self.particles.add(spec.into());
