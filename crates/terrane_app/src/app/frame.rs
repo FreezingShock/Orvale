@@ -980,6 +980,8 @@ impl App {
         input.speed = self.character.speed * self.cheat_speed;
         self.switcher_step(dt);
         self.collision.unloaded_air = self.player.flying();
+        self.player.head_bob = self.settings.head_bob;
+        self.player.flush_look(dt, self.settings.smooth_look);
         if !self.mode.mode().uses_stamina() {
             self.player.body.stamina = 1.0;
             self.player.body.exhausted = false;
