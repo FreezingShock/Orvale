@@ -435,14 +435,110 @@ const fn fence_def(f: usize) -> BlockDef {
 /// Doors: one row per wood, the plank whose colour it takes and the eight shapes of a door (`terrane_core::door`). Shape 0
 /// is the base: the item, and what a broken door drops. Each shape is a block of its own, last of all.
 pub const DOORS: [(&str, [&str; 8]); 8] = [
-    ("plank", ["oak_door", "oak_door_1", "oak_door_2", "oak_door_3", "oak_door_4", "oak_door_5", "oak_door_6", "oak_door_7"]),
-    ("birch_plank", ["birch_door", "birch_door_1", "birch_door_2", "birch_door_3", "birch_door_4", "birch_door_5", "birch_door_6", "birch_door_7"]),
-    ("dark_plank", ["dark_oak_door", "dark_oak_door_1", "dark_oak_door_2", "dark_oak_door_3", "dark_oak_door_4", "dark_oak_door_5", "dark_oak_door_6", "dark_oak_door_7"]),
-    ("spruce_plank", ["spruce_door", "spruce_door_1", "spruce_door_2", "spruce_door_3", "spruce_door_4", "spruce_door_5", "spruce_door_6", "spruce_door_7"]),
-    ("maple_plank", ["maple_door", "maple_door_1", "maple_door_2", "maple_door_3", "maple_door_4", "maple_door_5", "maple_door_6", "maple_door_7"]),
-    ("acacia_plank", ["acacia_door", "acacia_door_1", "acacia_door_2", "acacia_door_3", "acacia_door_4", "acacia_door_5", "acacia_door_6", "acacia_door_7"]),
-    ("willow_plank", ["willow_door", "willow_door_1", "willow_door_2", "willow_door_3", "willow_door_4", "willow_door_5", "willow_door_6", "willow_door_7"]),
-    ("palm_plank", ["palm_door", "palm_door_1", "palm_door_2", "palm_door_3", "palm_door_4", "palm_door_5", "palm_door_6", "palm_door_7"]),
+    (
+        "plank",
+        [
+            "oak_door",
+            "oak_door_1",
+            "oak_door_2",
+            "oak_door_3",
+            "oak_door_4",
+            "oak_door_5",
+            "oak_door_6",
+            "oak_door_7",
+        ],
+    ),
+    (
+        "birch_plank",
+        [
+            "birch_door",
+            "birch_door_1",
+            "birch_door_2",
+            "birch_door_3",
+            "birch_door_4",
+            "birch_door_5",
+            "birch_door_6",
+            "birch_door_7",
+        ],
+    ),
+    (
+        "dark_plank",
+        [
+            "dark_oak_door",
+            "dark_oak_door_1",
+            "dark_oak_door_2",
+            "dark_oak_door_3",
+            "dark_oak_door_4",
+            "dark_oak_door_5",
+            "dark_oak_door_6",
+            "dark_oak_door_7",
+        ],
+    ),
+    (
+        "spruce_plank",
+        [
+            "spruce_door",
+            "spruce_door_1",
+            "spruce_door_2",
+            "spruce_door_3",
+            "spruce_door_4",
+            "spruce_door_5",
+            "spruce_door_6",
+            "spruce_door_7",
+        ],
+    ),
+    (
+        "maple_plank",
+        [
+            "maple_door",
+            "maple_door_1",
+            "maple_door_2",
+            "maple_door_3",
+            "maple_door_4",
+            "maple_door_5",
+            "maple_door_6",
+            "maple_door_7",
+        ],
+    ),
+    (
+        "acacia_plank",
+        [
+            "acacia_door",
+            "acacia_door_1",
+            "acacia_door_2",
+            "acacia_door_3",
+            "acacia_door_4",
+            "acacia_door_5",
+            "acacia_door_6",
+            "acacia_door_7",
+        ],
+    ),
+    (
+        "willow_plank",
+        [
+            "willow_door",
+            "willow_door_1",
+            "willow_door_2",
+            "willow_door_3",
+            "willow_door_4",
+            "willow_door_5",
+            "willow_door_6",
+            "willow_door_7",
+        ],
+    ),
+    (
+        "palm_plank",
+        [
+            "palm_door",
+            "palm_door_1",
+            "palm_door_2",
+            "palm_door_3",
+            "palm_door_4",
+            "palm_door_5",
+            "palm_door_6",
+            "palm_door_7",
+        ],
+    ),
 ];
 
 const fn door_def(w: usize, i: usize) -> BlockDef {
@@ -590,10 +686,7 @@ mod tests {
         assert_eq!(DEFS[end - 1].name, "slate_slab_top");
         assert_eq!(DEFS[end - tail - 1].name, "wheat_flower");
         // The farming blocks come after the logs, and the crop stages after them.
-        assert_eq!(
-            DEFS[end - tail - CROP_DEFS.len() - 2].name,
-            "tilled_dirt"
-        );
+        assert_eq!(DEFS[end - tail - CROP_DEFS.len() - 2].name, "tilled_dirt");
         assert_eq!(
             DEFS[end - tail - CROP_DEFS.len() - 1].name,
             "wet_tilled_dirt"

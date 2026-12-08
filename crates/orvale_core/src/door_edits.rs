@@ -30,7 +30,11 @@ pub fn place(
     // Where along the cell's edge the aim fell (0 to 1), for which side it hangs on, and a neighbouring door whose
     // handle points here so the two meet as a pair.
     let along = |x: f32| (x - x.floor()).clamp(0.0, 1.0);
-    let frac = if dir[0].abs() > dir[2].abs() { along(hit_at[2]) } else { along(hit_at[0]) };
+    let frac = if dir[0].abs() > dir[2].abs() {
+        along(hit_at[2])
+    } else {
+        along(hit_at[0])
+    };
     let neighbour = |e: Dir| {
         let [dx, dz] = e.opposite().step();
         // The neighbour on side `e.opposite()` is the one whose handle would point at `e`.
@@ -61,11 +65,7 @@ pub fn clear(world: &mut World, remesh: Remesh, other: [i32; 3]) {
 
 /// After the block at `cell` went: a door standing on it (bottom half) falls with both halves. Returns its base id
 /// and cell for the drop.
-pub fn fall(
-    world: &mut World,
-    remesh: Remesh,
-    cell: [i32; 3],
-) -> Option<(BlockId, [i32; 3])> {
+pub fn fall(world: &mut World, remesh: Remesh, cell: [i32; 3]) -> Option<(BlockId, [i32; 3])> {
     let up = [cell[0], cell[1] + 1, cell[2]];
     let b = world.get_block(up[0], up[1], up[2]);
     let (wood, _) = doors::door_of(b)?;
@@ -73,7 +73,10 @@ pub fn fall(
     if doors::is_top(wood, world.get_block(cell[0], cell[1], cell[2])) {
         return None;
     }
-    if crate::models::supports(world.get_block(cell[0], cell[1], cell[2]), terrane_core::model::Attach::Floor) {
+    if crate::models::supports(
+        world.get_block(cell[0], cell[1], cell[2]),
+        terrane_core::model::Attach::Floor,
+    ) {
         return None;
     }
     let top = partner_of(world, up);
@@ -85,11 +88,7 @@ pub fn fall(
 }
 
 /// Swings the door at `cell` (both halves, and the pair when there is one). Returns the cell, or `None`.
-pub fn toggle(
-    world: &mut World,
-    remesh: Remesh,
-    cell: [i32; 3],
-) -> Option<[i32; 3]> {
+pub fn toggle(world: &mut World, remesh: Remesh, cell: [i32; 3]) -> Option<[i32; 3]> {
     let changes = {
         let w = RefCell::new(&mut *world);
         doors::toggle(cell, &|p| w.borrow_mut().get_block(p[0], p[1], p[2]))

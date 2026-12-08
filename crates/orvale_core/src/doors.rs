@@ -191,7 +191,11 @@ fn face(wood: usize) -> Face {
     for y in [3, 13, 19, 29] {
         rect(&mut f, 0, y, 0, y + 1, Some(IRON));
     }
-    let handle = if matches!(style, Style::Panels | Style::Diamond) { BRASS } else { IRON };
+    let handle = if matches!(style, Style::Panels | Style::Diamond) {
+        BRASS
+    } else {
+        IRON
+    };
     rect(&mut f, 13, 22, 14, 23, Some(handle));
     f
 }
@@ -208,7 +212,11 @@ fn edge_px(wood: usize, hinge: bool, t: i32, v: usize) -> Rgb {
         return IRON;
     }
     if !hinge && (22..=23).contains(&v) {
-        return if matches!(style, Style::Panels | Style::Diamond) { BRASS } else { IRON };
+        return if matches!(style, Style::Panels | Style::Diamond) {
+            BRASS
+        } else {
+            IRON
+        };
     }
     match t {
         0 => light,
@@ -266,7 +274,12 @@ fn half_voxels(wood: usize, door: Door, top: bool) -> Vec<Voxel> {
                     None
                 };
                 if let Some(rgb) = c {
-                    out.push(Voxel { x: x as u8, y: y as u8, z: z as u8, rgb });
+                    out.push(Voxel {
+                        x: x as u8,
+                        y: y as u8,
+                        z: z as u8,
+                        rgb,
+                    });
                 }
             }
         }
@@ -282,7 +295,9 @@ fn sprite_name(wood: usize, shape: usize, top: bool) -> &'static str {
         for w in 0..DOORS.len() {
             for s in 0..8 {
                 for half in ["bottom", "top"] {
-                    v.push(&*Box::leak(format!("model_{}_{half}", DOORS[w].1[s]).into_boxed_str()));
+                    v.push(&*Box::leak(
+                        format!("model_{}_{half}", DOORS[w].1[s]).into_boxed_str(),
+                    ));
                 }
             }
         }
@@ -296,7 +311,10 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
     for w in 0..DOORS.len() {
         for s in 0..8 {
             for top in [false, true] {
-                out.push((sprite_name(w, s, top), half_voxels(w, Door::from_index(s).unwrap(), top)));
+                out.push((
+                    sprite_name(w, s, top),
+                    half_voxels(w, Door::from_index(s).unwrap(), top),
+                ));
             }
         }
     }
@@ -340,7 +358,12 @@ pub fn item_voxels(wood: usize) -> Vec<Voxel> {
     let mut out = Vec::new();
     for (top, lift) in [(false, 0), (true, 16)] {
         for v in half_voxels(wood, d, top) {
-            out.push(Voxel { x: v.x + 8, y: v.y + lift, z: v.z + 8, rgb: v.rgb });
+            out.push(Voxel {
+                x: v.x + 8,
+                y: v.y + lift,
+                z: v.z + 8,
+                rgb: v.rgb,
+            });
         }
     }
     out
@@ -350,7 +373,10 @@ pub fn item_voxels(wood: usize) -> Vec<Voxel> {
 pub fn other_half(cell: [i32; 3], block_at: &dyn Fn([i32; 3]) -> BlockId) -> Option<[i32; 3]> {
     let (wood, door) = door_of(block_at(cell))?;
     let same = |p: [i32; 3]| door_of(block_at(p)).is_some_and(|(w, d)| w == wood && d == door);
-    let (up, down) = ([cell[0], cell[1] + 1, cell[2]], [cell[0], cell[1] - 1, cell[2]]);
+    let (up, down) = (
+        [cell[0], cell[1] + 1, cell[2]],
+        [cell[0], cell[1] - 1, cell[2]],
+    );
     if same(down) {
         Some(down)
     } else if same(up) {
@@ -390,7 +416,9 @@ pub fn toggle(cell: [i32; 3], block_at: &dyn Fn([i32; 3]) -> BlockId) -> Vec<([i
 pub fn can_place(cell: [i32; 3], block_at: &dyn Fn([i32; 3]) -> BlockId) -> bool {
     let free = |p: [i32; 3]| {
         let b = block_at(p);
-        b == AIR || blocks::def(b).is_some_and(|d| !d.solid && !is_door(b) && d.hardness.is_some_and(|h| h <= 0.0))
+        b == AIR
+            || blocks::def(b)
+                .is_some_and(|d| !d.solid && !is_door(b) && d.hardness.is_some_and(|h| h <= 0.0))
     };
     let below = block_at([cell[0], cell[1] - 1, cell[2]]);
     free(cell)
@@ -414,7 +442,9 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
             out.push((at(x, 0, z), stone));
         }
     }
-    let door = |wood: usize, edge: Dir, toward: Dir| door_id(wood, Door::new(edge, toward).unwrap().index());
+    let door = |wood: usize, edge: Dir, toward: Dir| {
+        door_id(wood, Door::new(edge, toward).unwrap().index())
+    };
     // The eight woods in a row, facing south, each hung from the east.
     for w in 0..8 {
         let id = door(w, Dir::North, Dir::East);
@@ -478,7 +508,9 @@ mod tests {
 
     #[test]
     fn the_eight_woods_are_drawn_differently() {
-        let a: Vec<_> = (0..8).map(|w| format!("{:?}", face(w).iter().flatten().collect::<Vec<_>>())).collect();
+        let a: Vec<_> = (0..8)
+            .map(|w| format!("{:?}", face(w).iter().flatten().collect::<Vec<_>>()))
+            .collect();
         let mut b = a.clone();
         b.sort();
         b.dedup();
@@ -487,7 +519,18 @@ mod tests {
 
     #[test]
     fn a_toggle_turns_both_halves_and_the_partner() {
-        let (a, b) = (Door::new(terrane_core::model::Dir::North, terrane_core::model::Dir::East).unwrap(), Door::new(terrane_core::model::Dir::North, terrane_core::model::Dir::West).unwrap());
+        let (a, b) = (
+            Door::new(
+                terrane_core::model::Dir::North,
+                terrane_core::model::Dir::East,
+            )
+            .unwrap(),
+            Door::new(
+                terrane_core::model::Dir::North,
+                terrane_core::model::Dir::West,
+            )
+            .unwrap(),
+        );
         let world = |p: [i32; 3]| match p {
             [0, 5, 0] | [0, 6, 0] => door_id(0, a.index()),
             [1, 5, 0] | [1, 6, 0] => door_id(0, b.index()),

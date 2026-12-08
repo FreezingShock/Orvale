@@ -46,7 +46,10 @@ impl Door {
 
     pub fn from_index(i: usize) -> Option<Door> {
         let edge = *Dir::ALL.get(i / 2)?;
-        let toward = *Dir::ALL.iter().filter(|&&d| perpendicular(edge, d)).nth(i % 2)?;
+        let toward = *Dir::ALL
+            .iter()
+            .filter(|&&d| perpendicular(edge, d))
+            .nth(i % 2)?;
         Some(Door { edge, toward })
     }
 
@@ -102,13 +105,21 @@ impl Door {
     /// its handle toward the new cell makes the new door its mirror, so the pair meets in the middle.
     pub fn placed(look: [f32; 3], frac: f32, neighbour_toward: impl Fn(Dir) -> bool) -> Door {
         let edge = if look[0].abs() > look[2].abs() {
-            if look[0] > 0.0 { Dir::West } else { Dir::East }
+            if look[0] > 0.0 {
+                Dir::West
+            } else {
+                Dir::East
+            }
         } else if look[2] > 0.0 {
             Dir::North
         } else {
             Dir::South
         };
-        let ends: Vec<Dir> = Dir::ALL.iter().copied().filter(|&d| perpendicular(edge, d)).collect();
+        let ends: Vec<Dir> = Dir::ALL
+            .iter()
+            .copied()
+            .filter(|&d| perpendicular(edge, d))
+            .collect();
         // A door beside this cell whose handle points here: take the end that points at it, so ours points back.
         for &e in &ends {
             if neighbour_toward(e) {
@@ -144,7 +155,10 @@ mod tests {
             assert_eq!(d.index(), i);
             assert!(perpendicular(d.edge, d.toward));
         }
-        assert_eq!(all.iter().collect::<std::collections::HashSet<_>>().len(), 8);
+        assert_eq!(
+            all.iter().collect::<std::collections::HashSet<_>>().len(),
+            8
+        );
     }
 
     #[test]
@@ -174,7 +188,11 @@ mod tests {
         for d in (0..8).map(|i| Door::from_index(i).unwrap()) {
             for (off, m) in d.partners() {
                 let back = m.partners();
-                assert!(back.iter().any(|(o, x)| *x == d && *o == [-off[0], -off[1]]), "{d:?}");
+                assert!(
+                    back.iter()
+                        .any(|(o, x)| *x == d && *o == [-off[0], -off[1]]),
+                    "{d:?}"
+                );
             }
         }
     }

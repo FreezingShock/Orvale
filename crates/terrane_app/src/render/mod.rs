@@ -397,7 +397,11 @@ impl Gpu {
     /// Show the outline of `block` (whose id is `id`), or hide it with `None`. The edges are rebuilt each frame by
     /// `build_outline`, so their width stays the same on screen at any distance. A model block (a lantern) is outlined
     /// round its own box, not its cell.
-    pub(crate) fn set_outline(&mut self, block: Option<([i32; 3], BlockId)>, other: Option<[i32; 3]>) {
+    pub(crate) fn set_outline(
+        &mut self,
+        block: Option<([i32; 3], BlockId)>,
+        other: Option<[i32; 3]>,
+    ) {
         self.outline_block = block;
         self.outline_other = other;
         if block.is_none() {

@@ -241,7 +241,10 @@ impl App {
                 }
                 Ok(Msg::Target(target)) => {
                     self.aimed = target;
-                    gpu.set_outline(target.map(|a| (a.block, a.id)), target.and_then(|a| a.other));
+                    gpu.set_outline(
+                        target.map(|a| (a.block, a.id)),
+                        target.and_then(|a| a.other),
+                    );
                 }
                 Ok(Msg::Stats(stats)) => self.world_stats = stats,
                 Ok(Msg::Placed(block, _cell, slot)) => {

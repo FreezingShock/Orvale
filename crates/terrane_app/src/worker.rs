@@ -886,7 +886,9 @@ fn break_block(
     let [x, y, z] = hit.block;
     let was = world.get_block(x, y, z);
     // A door takes its other half with it, and drops once.
-    let other = orvale_core::doors::is_door(was).then(|| orvale_core::door_edits::partner_of(world, hit.block)).flatten();
+    let other = orvale_core::doors::is_door(was)
+        .then(|| orvale_core::door_edits::partner_of(world, hit.block))
+        .flatten();
     world.set_block(x, y, z, AIR);
     remesh(sent, hit.block);
     if let Some(o) = other {
@@ -944,7 +946,14 @@ fn place_block(
         if overlaps_player(cell, eye) {
             return None;
         }
-        return orvale_core::door_edits::place(world, &mut |c| remesh(sent, c), cell, block, dir, at);
+        return orvale_core::door_edits::place(
+            world,
+            &mut |c| remesh(sent, c),
+            cell,
+            block,
+            dir,
+            at,
+        );
     }
     // A slab goes in as the half the aim asks for, or joins a slab of its kind into the whole block.
     if let Some((base, _)) = orvale_core::carpentry::slab_of(block) {
