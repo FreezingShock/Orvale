@@ -12,3 +12,11 @@ Repro box: 4-core cloud, lavapipe (software Vulkan). It shows logic, not GPU tim
 
 Repro for 1: `TERRANE_INPUT` script `/tp 300 60 110` on seed 7 with shots at 0, 0.5, 2, 5 and 15 s. Before: frames 0 to 2 are cyan. After: frames 0 to 2 are sky colour until ground arrives, and the settled frame is identical.
 Pictures: `/mnt/project-files/render-audit/gate_before_after.png`.
+
+## Leaves (added the same day, from Nate's report of hollow trees and LOD leaves cutting through the map)
+
+| # | Glitch | Cause | Status |
+| --- | --- | --- | --- |
+| 5 | Coarse leaf blocks stand in the middle of near trees. | `lod::rings` keeps a coarse chunk across the whole band under the finer ring (one coarse chunk wide, 64 to 256 blocks). Terrain picks one ring per pixel (`ring_keep`), but `fs_leaf` had no ring test, so both levels drew their leaves there. | Fixed: `leaf_ring_keep` in `shader.wgsl`. Leaves switch whole at the middle of the band, each fragment drawn once. |
+| 6 | Big canopies look hollow at coarse levels. | Only level 0 meshes the inner leaf layer (`inner_leaves`), so at level 1 and up a hole in the outer face shows the far side or the sky. Holes were 47% everywhere. | Mitigated: holes halved at level 1 and up; inner layer holes 40% to 30%. |
+| 7 | Canopies deeper than two leaf layers are still empty inside at level 0. | The mesher keeps one inner layer. A deeper one needs two more mesher layers and a third look-ahead row (and padding past the chunk edge). | Open; waits on the block-id widening thread, which is changing the mesher tables. |
