@@ -1,9 +1,10 @@
-//! The worlds saved next to the game: `saves/seed_<n>/`, each with a `time.txt` the game writes (`terrane_app`, `app/sky.rs`).
-//! The launcher only lists the folders, for the "Your worlds" panel, and does not show the clock. A world has
+//! The worlds saved next to the game: `saves/seed_<n>/`, each with a `time.txt` holding the world's clock. The game
+//! writes these (`terrane_app`, `app/sky.rs`); the launcher only reads them, for the "Your worlds" panel. A world has
 //! no name of its own yet, so it is shown by its seed.
 //!
 //! The launcher starts the game in its own working folder, so the saves are read from the same place.
 
+use orvale_core::seasons;
 use std::time::{Duration, SystemTime};
 
 /// The folder the game keeps its worlds in, relative to the working folder.
@@ -14,6 +15,8 @@ const SAVES: &str = "saves";
 pub struct World {
     /// The seed the game starts this world with (the number in its folder name).
     pub seed: u64,
+    /// The world's clock as chat reads it, e.g. "Autumn, Day 13, 4:48 PM". None if the clock file is missing.
+    pub when: Option<String>,
     /// When the world was last written, if the file system says.
     pub played: Option<SystemTime>,
 }
@@ -34,11 +37,14 @@ pub fn load() -> Vec<World> {
                 .ok()?;
             let dir = entry.path();
             let clock = dir.join("time.txt");
+            let when = std::fs::read_to_string(&clock)
+                .ok()
+                .and_then(|text| seasons::saved_reading(&text));
             let played = std::fs::metadata(&clock)
                 .or_else(|_| std::fs::metadata(&dir))
                 .and_then(|m| m.modified())
                 .ok();
-            Some(World { seed, played })
+            Some(World { seed, when, played })
         })
         .collect();
     // Newest first; a world with no known time goes last. Ties fall back to the seed, so the order is stable.
