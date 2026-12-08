@@ -674,8 +674,25 @@ impl App {
                     if p.name == "hud_tip_armour" {
                         crate::hud::armour_demo(&mut self.hud, &mut self.profile);
                     }
+                    if p.name == "hud_tip_sword" {
+                        crate::hud::sword_demo(&mut self.profile);
+                    }
+                    if p.name == "hud_tip_chest" {
+                        crate::hud::chest_demo(&mut self.profile);
+                    }
+                    if p.name == "hud_tip_verdant" {
+                        crate::hud::verdant_demo(&mut self.profile);
+                    }
                     if p.name.starts_with("hud_icons_") {
                         crate::hud::icons_demo(&mut self.profile, p.name.as_str());
+                    }
+                    // The rarity captures fill the bag and hotbar with one item of each rarity, and force the treatment
+                    // named in the preset (`hud_rarity_pack_glow`). Every other capture draws the game's own look.
+                    crate::hud::set_rarity_preview(crate::hud::rarity_capture_look(
+                        p.name.as_str(),
+                    ));
+                    if p.name.starts_with("hud_rarity_") {
+                        crate::hud::rarity_demo(&mut self.profile);
                     }
                     self.hud.demo_pointer = crate::hud::demo_look(p.name.as_str());
                     let base = p.name.split('+').next().unwrap_or("");
@@ -693,6 +710,8 @@ impl App {
                     self.item_title
                         .hold((p.name == "hud_title_rise").then_some(0.45));
                     let pack_on = book_shot
+                        || p.name.starts_with("hud_rarity_pack")
+                        || p.name.starts_with("hud_rarity_creative")
                         || crate::hud::demo_look(p.name.as_str()).is_some()
                         || matches!(
                             p.name.as_str(),
@@ -709,6 +728,10 @@ impl App {
                                 | "hud_tools"
                                 | "hud_tip_tool"
                                 | "hud_tip_armour"
+                                | "hud_tip_sword"
+                                | "hud_tip_chest"
+                                | "hud_tip_stats"
+                                | "hud_tip_verdant"
                                 | "hud_icons_ore"
                                 | "hud_icons_armour"
                         );
@@ -729,7 +752,8 @@ impl App {
                     self.hud.craft_open = p.name == "hud_craft";
                     // The creative window opens on All, with nothing typed in its search.
                     self.hud.creative_open =
-                        matches!(p.name.as_str(), "hud_creative" | "hud_creative_search");
+                        matches!(p.name.as_str(), "hud_creative" | "hud_creative_search")
+                            || p.name.starts_with("hud_rarity_creative");
                     // The capture shows the window settled: no rise, no turn.
                     self.hud
                         .creative_t
@@ -754,6 +778,10 @@ impl App {
                         "hud_tip_gear" => Some(crate::hud::Demo::TipGear),
                         "hud_tip_tool" => Some(crate::hud::Demo::TipTool),
                         "hud_tip_armour" => Some(crate::hud::Demo::TipArmour),
+                        "hud_tip_sword" => Some(crate::hud::Demo::TipSword),
+                        "hud_tip_chest" => Some(crate::hud::Demo::TipChest),
+                        "hud_tip_stats" => Some(crate::hud::Demo::TipStats),
+                        "hud_tip_verdant" => Some(crate::hud::Demo::TipVerdant),
                         _ => None,
                     };
                     // A capture shows the window settled, not partway through its slide.
@@ -787,6 +815,7 @@ impl App {
                     "hud_creative" | "hud_creative_pack" | "hud_creative_search" => {
                         GameMode::Creative
                     }
+                    rarity if rarity.starts_with("hud_rarity_creative") => GameMode::Creative,
                     _ => GameMode::default(),
                 };
                 self.mode.reset(want);
