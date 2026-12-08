@@ -3,8 +3,9 @@
 # a digit picks its hotbar slot, and Ctrl+digit does nothing.
 # Coordinates are for 1280x720: Options on the title screen, the Controls tab, then the list scrolled by its
 # scrollbar so the Walk forward row shows (the search box and the headings sit above it, so it starts off-screen).
-# Note: the Unbind button of the Walk forward row answers a click at y 238 but not at y 226 under
-# the headless renderer (an unexplained hit-area offset), so the unbind clicks there.
+# Note: the Walk forward buttons are clicked at y 244, the middle of the button as the PC GPU run measured it (about
+# y 237 to 289 at 1280x720). A click at y 226 missed on the PC: 9 of 11 PASS there on main 94c91e2, with both bind
+# clicks not taking. Headless 1280x800 passes 11 of 11 at y 244; a click at y 262 did not take headless.
 # Bug this catches: a modifier bind firing without its modifier, a clash that moves the other bind, or a
 # reset or unbind that does not stick.
 wait_ms 3000
@@ -26,9 +27,9 @@ mouse move 1012 262
 wait 5
 drag 1012 262 1012 250 20
 wait 30
-mouse move 731 226
+mouse move 731 244
 wait 30
-click left 731 226
+click left 731 244
 wait 10
 key down ControlLeft
 wait 3
@@ -38,9 +39,9 @@ key up ControlLeft
 wait 10
 expect bind forward Ctrl+KeyP
 shot forward_ctrl_p
-mouse move 731 226
+mouse move 731 244
 wait 30
-click left 731 226
+click left 731 244
 wait 30
 key tap KeyD
 wait 10
@@ -49,15 +50,15 @@ expect bind right KeyD
 mouse move 200 690
 wait 20
 shot forward_clash_d
-mouse move 866 226
+mouse move 866 244
 wait 30
-click left 866 226
+click left 866 244
 wait 10
 expect bind forward KeyW
 shot forward_reset
-mouse move 940 238
+mouse move 940 244
 wait 30
-click left 940 238
+click left 940 244
 wait 30
 wait 10
 expect bind forward none
