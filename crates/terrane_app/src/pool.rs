@@ -544,7 +544,10 @@ impl Pool {
             return Some(instance_code(pos.lod as u32, 0, 0));
         }
         for dy in 1..=WATER_GATE_DEPTH {
-            if let Some(e) = self.chunks.get(&ChunkPos::new(pos.lod, pos.x, pos.y - dy, pos.z)) {
+            if let Some(e) = self
+                .chunks
+                .get(&ChunkPos::new(pos.lod, pos.x, pos.y - dy, pos.z))
+            {
                 return code(e);
             }
         }
