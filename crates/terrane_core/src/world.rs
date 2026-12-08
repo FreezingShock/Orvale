@@ -810,8 +810,30 @@ impl Shared {
         // Neighbouring leaf faces are kept in the finest ring only, where the canopy is seen through.
         let mut m = mesh_padded_opts(p, &depth, pos.lod == 0 && self.inner_leaves);
         mark_seam_walls(&mut m.quads, open);
+        if pos.lod != 0 {
+            keep_water_tops(&mut m);
+        }
         m
     }
+}
+
+/// Drops the side and underside faces of a coarse chunk's water, keeping only the surface (face 2, +y).
+/// A coarse cell takes one block for its whole span, so a coarse water cell often stands beside a cell that rounded
+/// to air where the real shore is land: the wall between them is not real, and it draws as a see-through slab
+/// standing up from the sea. Real waterfalls and river banks are too small to show at these levels.
+pub fn keep_water_tops(m: &mut Mesh) {
+    let mut at = 0;
+    let keep = |q: u64| (q >> 28) & 7 == 2;
+    m.water_corners.retain(|_| {
+        at += 1;
+        keep(m.water[at - 1])
+    });
+    let mut at = 0;
+    m.water_depths.retain(|_| {
+        at += 1;
+        keep(m.water[at - 1])
+    });
+    m.water.retain(|&q| keep(q));
 }
 
 /// Marks every solid quad that lies on a walled chunk face (`open`) with `SEAM_WALL_BIT`. Those walls stand
@@ -851,6 +873,26 @@ impl crate::fluid::Cells for World {
 #[cfg(test)]
 mod border_tests {
     use super::*;
+
+    #[test]
+    fn coarse_water_keeps_only_its_top_faces() {
+        use crate::mesh::{mesh_padded_depth, pidx, P, WATER};
+        // A stone floor with a single water column: top plus four side faces, all against air.
+        let mut p = vec![0 as crate::block::BlockId; P * P * P];
+        for z in 0..P {
+            for x in 0..P {
+                p[pidx(x, 1, z)] = crate::block::Block::Stone as crate::block::BlockId;
+            }
+        }
+        p[pidx(5, 2, 5)] = WATER;
+        let mut m = mesh_padded_depth(&p, &[]);
+        assert!(m.water.len() > 1);
+        keep_water_tops(&mut m);
+        assert!(m.water.iter().all(|&q| (q >> 28) & 7 == 2));
+        assert_eq!(m.water.len(), 1);
+        assert_eq!(m.water_corners.len(), 1);
+        assert_eq!(m.water_depths.len(), 1);
+    }
 
     #[test]
     fn chunks_past_the_border_are_air_and_never_generated() {
