@@ -47,3 +47,8 @@
 - Decide the recipe costs. They copy the pickaxes for now.
 - Look at the hoe heads next to the mockups and fix the silhouettes if they read wrong.
 - Check the PC GPU run of `hud_icons_hoe`, `hand_hold_*_hoe` and `dwarf_hold_hoe` after merge.
+
+## Redraw (8 Dec, coordinator note)
+- Hoe heads redrawn as one-sided flat blades at the handle top, hooked at the cutting end (wood, stone, iron, alloy). The hammer-like heads are gone. Alloys (4 to 8) glow on the hook edge.
+- Verified: item_forge tests pass (4). Headless captures under Xvfb: hud_icons_hoe, dwarf_hold_hoe, hand_hold_iron_hoe. Lavapipe, not the PC GPU.
+- Not verified: CI on this commit; the PC GPU look.
