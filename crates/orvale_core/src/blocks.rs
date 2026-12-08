@@ -278,7 +278,8 @@ const TOTAL: usize = BASE_DEFS.len()
     + FARM_DEFS.len()
     + CROP_DEFS.len()
     + TERRAIN_DEFS.len()
-    + TERRAIN_SLABS.len() * 2;
+    + TERRAIN_SLABS.len() * 2
+    + DOORS.len() * 8;
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -409,6 +410,16 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 2;
         ts += 1;
     }
+    let mut w = 0;
+    while w < DOORS.len() {
+        let mut i = 0;
+        while i < 8 {
+            out[at] = door_def(w, i);
+            at += 1;
+            i += 1;
+        }
+        w += 1;
+    }
     out
 }
 
@@ -418,6 +429,28 @@ const fn fence_def(f: usize) -> BlockDef {
         shape: Shape::Model,
         solid: false,
         ..base_def(FENCES[f].0)
+    }
+}
+
+/// Doors: one row per wood, the plank whose colour it takes and the eight shapes of a door (`terrane_core::door`). Shape 0
+/// is the base: the item, and what a broken door drops. Each shape is a block of its own, last of all.
+pub const DOORS: [(&str, [&str; 8]); 8] = [
+    ("plank", ["oak_door", "oak_door_1", "oak_door_2", "oak_door_3", "oak_door_4", "oak_door_5", "oak_door_6", "oak_door_7"]),
+    ("birch_plank", ["birch_door", "birch_door_1", "birch_door_2", "birch_door_3", "birch_door_4", "birch_door_5", "birch_door_6", "birch_door_7"]),
+    ("dark_plank", ["dark_oak_door", "dark_oak_door_1", "dark_oak_door_2", "dark_oak_door_3", "dark_oak_door_4", "dark_oak_door_5", "dark_oak_door_6", "dark_oak_door_7"]),
+    ("spruce_plank", ["spruce_door", "spruce_door_1", "spruce_door_2", "spruce_door_3", "spruce_door_4", "spruce_door_5", "spruce_door_6", "spruce_door_7"]),
+    ("maple_plank", ["maple_door", "maple_door_1", "maple_door_2", "maple_door_3", "maple_door_4", "maple_door_5", "maple_door_6", "maple_door_7"]),
+    ("acacia_plank", ["acacia_door", "acacia_door_1", "acacia_door_2", "acacia_door_3", "acacia_door_4", "acacia_door_5", "acacia_door_6", "acacia_door_7"]),
+    ("willow_plank", ["willow_door", "willow_door_1", "willow_door_2", "willow_door_3", "willow_door_4", "willow_door_5", "willow_door_6", "willow_door_7"]),
+    ("palm_plank", ["palm_door", "palm_door_1", "palm_door_2", "palm_door_3", "palm_door_4", "palm_door_5", "palm_door_6", "palm_door_7"]),
+];
+
+const fn door_def(w: usize, i: usize) -> BlockDef {
+    BlockDef {
+        name: DOORS[w].1[i],
+        shape: Shape::Model,
+        solid: false,
+        ..base_def(DOORS[w].0)
     }
 }
 
@@ -548,24 +581,26 @@ mod tests {
                 + CROP_DEFS.len()
                 + TERRAIN_DEFS.len()
                 + TERRAIN_SLABS.len() * 2
+                + DOORS.len() * 8
         );
+        let end = DEFS.len() - DOORS.len() * 8;
         // The terrain set is the last block of all: its slabs end the table.
         let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2;
-        assert_eq!(DEFS[DEFS.len() - tail].name, "coarse_dirt");
-        assert_eq!(DEFS[DEFS.len() - 1].name, "slate_slab_top");
-        assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");
+        assert_eq!(DEFS[end - tail].name, "coarse_dirt");
+        assert_eq!(DEFS[end - 1].name, "slate_slab_top");
+        assert_eq!(DEFS[end - tail - 1].name, "wheat_flower");
         // The farming blocks come after the logs, and the crop stages after them.
         assert_eq!(
-            DEFS[DEFS.len() - tail - CROP_DEFS.len() - 2].name,
+            DEFS[end - tail - CROP_DEFS.len() - 2].name,
             "tilled_dirt"
         );
         assert_eq!(
-            DEFS[DEFS.len() - tail - CROP_DEFS.len() - 1].name,
+            DEFS[end - tail - CROP_DEFS.len() - 1].name,
             "wet_tilled_dirt"
         );
         // The log variants come before the farming blocks: `trunk_x` is the first of them.
         assert_eq!(
-            DEFS[DEFS.len() - tail - CROP_DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
+            DEFS[end - tail - CROP_DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
             "trunk_x"
         );
         // The first carpentry set keeps its ids: 20 slab pairs, then 3 fences, then the species woods, then the rest.
@@ -590,7 +625,7 @@ mod tests {
         assert_eq!((coal.power, coal.tool), (1, Tool::Pick));
         assert!(coal.hardness.is_some());
         assert_eq!(color(0), [0, 0, 0]);
-        assert_eq!(color(200), [255, 0, 255]);
+        assert_eq!(color(60000), [255, 0, 255]);
     }
 }
 

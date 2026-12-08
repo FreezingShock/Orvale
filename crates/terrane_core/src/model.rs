@@ -152,6 +152,9 @@ pub struct StateDef {
     /// Joins its neighbours (a fence): the aim also covers an arm toward each side that holds the same model group or
     /// a whole solid block, so a rail can be pointed at.
     pub joins: bool,
+    /// Names another block as this state's base (what it drops and what its item is), for a shape that is its own
+    /// group but belongs to a family (a door's eight shapes). `None`: the first id of the group.
+    pub base_override: Option<BlockId>,
 }
 
 impl StateDef {
@@ -165,6 +168,7 @@ impl StateDef {
             free: false,
             prop: true,
             joins: false,
+            base_override: None,
         }
     }
 }
@@ -183,7 +187,7 @@ pub struct Info {
 }
 
 struct Table {
-    by_id: [Option<Info>; 256],
+    by_id: Vec<Option<Info>>,
     /// For each group (by base id), the id of each state, in `Attach::index` order.
     states: Vec<(BlockId, [Option<BlockId>; 6])>,
 }
@@ -197,11 +201,12 @@ static TABLE: OnceLock<Table> = OnceLock::new();
 pub fn register(groups: &[&[StateDef]]) {
     TABLE.get_or_init(|| {
         let mut table = Table {
-            by_id: [None; 256],
+            by_id: vec![None; crate::block::ID_SPACE],
             states: Vec::new(),
         };
         for group in groups {
-            let base = group.first().expect("a model group needs a state").id;
+            let first = group.first().expect("a model group needs a state");
+            let base = first.base_override.unwrap_or(first.id);
             let mut states = [None; 6];
             for s in group.iter() {
                 assert!(
