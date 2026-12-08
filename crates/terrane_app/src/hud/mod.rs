@@ -858,11 +858,13 @@ fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
     model::paint_icon(p, icon.expand(2.0 * scale), stack);
     if let Stack::Material { count, .. } = stack {
         if *count > 1 {
-            p.text(
+            // The count sits on whole pixels and inside the slot's bottom-right corner.
+            look::paint_digits(
+                p,
                 r.right_bottom() + vec2(-4.0, -2.0),
                 Align2::RIGHT_BOTTOM,
-                count.to_string(),
-                body(14.0),
+                &count.to_string(),
+                14.0,
                 colour(theme::CREAM),
             );
         }
