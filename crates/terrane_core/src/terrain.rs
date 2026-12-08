@@ -107,12 +107,17 @@ thread_local! {
 pub fn grass_color(biome: Biome) -> [u8; 3] {
     match biome {
         Biome::Desert => DRY_GRASS,
+        Biome::Autumn | Biome::Steppe => OLIVE_GRASS,
         _ => COLORS[grass_for(biome) as usize],
     }
 }
 
 /// The desert's grass colour: dry straw (the old desert ground colour).
 pub const DRY_GRASS: [u8; 3] = [214, 182, 98];
+
+/// The autumn and steppe grass colour: olive. These biomes lay down the one grass block (`Block::Grass`) in this
+/// colour, so there is no separate olive block (`OliveGrass` and `OliveLight` are retired, see `Block`).
+pub const OLIVE_GRASS: [u8; 3] = [166, 150, 62];
 
 /// The ground block of a biome. Trees take their leaf color from `grass_color`, so a forest's
 /// leaves match the grass beside them.
@@ -121,7 +126,7 @@ pub fn grass_for(biome: Biome) -> Block {
         Biome::Ocean | Biome::Beach => Block::Sand,
         Biome::Snow => Block::Snow,
         Biome::Forest => Block::ForestGrass,
-        Biome::Autumn => Block::OliveGrass,
+        Biome::Autumn => Block::Grass,
         // Dry inland ground is grass in a straw colour (`grass_color`), not sand: sand belongs to the shore only.
         // It was the wheat block until 7 Dec 2026; wheat is a crop, not ground.
         Biome::Desert => Block::Grass,
@@ -129,7 +134,7 @@ pub fn grass_for(biome: Biome) -> Block {
         Biome::Meadow => Block::Grass,
         Biome::Highland => Block::WornGrass,
         Biome::Marsh => Block::PineGrass,
-        Biome::Steppe => Block::OliveGrass,
+        Biome::Steppe => Block::Grass,
     }
 }
 
@@ -147,7 +152,7 @@ pub enum Biome {
     Highland,
     /// Low wet ground just above the water: dark reed-green with clay mud and willows.
     Marsh,
-    /// Dry open grass between meadow and desert: olive grass with wheat patches and sparse acacias.
+    /// Dry open grass between meadow and desert: olive-tinted grass with sparse acacias.
     Steppe,
 }
 
@@ -954,23 +959,13 @@ impl Terrain {
                     }
                 }
                 Biome::Steppe => {
-                    // Light patches of grass, so the steppe is not one flat colour (they were wheat blocks).
-                    if fbm(seed ^ salt::STEPPE_WHEAT, xf * 0.05, zf * 0.05, 2) > 0.56 {
-                        Block::OliveLight
-                    } else {
-                        Block::OliveGrass
-                    }
+                    // Grass everywhere: the steppe's tint comes from `grass_color`, not from a second block.
+                    grass_for(biome)
                 }
                 // Beach ground that the sand rule left out is grass, not sand.
                 Biome::Beach => Block::Grass,
-                // Dry ground is straw, with olive patches so it reads as grass, not as a flat floor.
-                Biome::Desert => {
-                    if fbm(seed ^ salt::DESERT_PATCH, xf * 0.06, zf * 0.06, 2) > 0.56 {
-                        Block::OliveLight
-                    } else {
-                        Block::Grass
-                    }
-                }
+                // Dry ground is straw: the grass block in the desert's straw colour.
+                Biome::Desert => Block::Grass,
                 _ => grass_for(biome),
             }
         };

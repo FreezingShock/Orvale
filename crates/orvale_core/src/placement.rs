@@ -15,7 +15,7 @@ use terrane_core::{
     fine::{Place, Prop},
     noise::{fbm, hash, rand, smoothstep},
     plan::WorldPlan,
-    terrain::{grass_for, Biome, Column},
+    terrain::{grass_color, grass_for, Biome, Column},
     CS,
 };
 
@@ -80,9 +80,13 @@ pub const BIOMES: [Biome; 10] = [
     Biome::Snow,
 ];
 
-/// The colour a biome's tinted plants take: its ground block's colour.
+/// The colour a biome's tinted plants take: its grass colour, the same one its ground and leaves take. The desert
+/// keeps the meadow green its plants have always had (its ground is straw, and its tufts are not).
 pub fn ground_tint(biome: Biome) -> [u8; 3] {
-    COLORS[grass_for(biome) as usize]
+    match biome {
+        Biome::Desert => COLORS[grass_for(biome) as usize],
+        _ => grass_color(biome),
+    }
 }
 
 /// The distinct ground colours of `BIOMES`, in a fixed order.

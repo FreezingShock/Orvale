@@ -43,8 +43,7 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
     }
     match name {
         // Turf: the top is the grass colour itself, the sides hang a fringe of it over soil.
-        "grass" | "forest_grass" | "forest_light" | "olive_grass" | "olive_light"
-        | "pine_grass" | "pine_light" => {
+        "grass" | "forest_grass" | "forest_light" | "pine_grass" | "pine_light" => {
             Art::faces(P::Turf, P::TurfSide, P::UnderSoil, color, SOIL, SOIL_PEBBLE)
         }
         "worn_grass" => {
@@ -277,7 +276,6 @@ pub const GALLERY: &[&str] = &[
     "peat",
     "lantern",
     "forest_grass",
-    "olive_grass",
     "pine_grass",
 ];
 
@@ -348,13 +346,7 @@ mod tests {
     #[test]
     fn grass_keeps_its_biome_colour() {
         // Leaves and ground grass share one colour per biome: the art must not change the grass colour.
-        for name in [
-            "grass",
-            "forest_grass",
-            "olive_grass",
-            "pine_grass",
-            "forest_light",
-        ] {
+        for name in ["grass", "forest_grass", "pine_grass", "forest_light"] {
             let id = blocks::REGISTRY.id_of(name).unwrap();
             assert_eq!(art(id).base, blocks::DEFS[id as usize].color, "{name}");
         }

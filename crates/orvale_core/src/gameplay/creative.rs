@@ -119,6 +119,8 @@ pub fn items() -> Vec<Listing> {
         .iter()
         .filter_map(|entry| match entry.kind {
             // Air and water are not items: `item_block` refuses them, so they are not in the menu.
+            // Retired blocks (olive grass) stay in the table for saves but are not on offer.
+            Kind::Block if crate::ids::is_retired(entry.name) => None,
             Kind::Block => item_block(entry.name)
                 .filter(|&id| is_item_state(id))
                 .map(|_| Listing {
@@ -231,6 +233,8 @@ mod tests {
         let listed = items();
         for entry in catalog::all() {
             let is_item = match entry.kind {
+                // Retired blocks are kept for saves, not offered (see `ids::RETIRED_BLOCKS`).
+                Kind::Block if crate::ids::is_retired(entry.name) => false,
                 Kind::Block => item_block(entry.name).is_some_and(is_item_state),
                 Kind::Material | Kind::Gear => true,
                 _ => false,
