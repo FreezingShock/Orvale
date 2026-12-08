@@ -1766,23 +1766,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         return;
     };
     let who = Id::new((&page_key, index)).value();
-    let now = ctx.input(|i| i.time);
-    let since = ctx.data_mut(|d| {
-        let e = d.get_temp_mut_or_insert_with(key, || (who, now));
-        if e.0 != who {
-            *e = (who, now);
-        }
-        e.1
-    });
-    let k = if forced {
-        1.0
-    } else {
-        ((now - since) as f32 / TIP_TIME).min(1.0)
-    };
-    if k < 1.0 {
-        ctx.request_repaint();
-    }
-    let e = motion::out_cubic(k);
+    let e = terrane_app::menu::tooltip::timed_reveal(ctx, key, who, forced, TIP_TIME);
     let lay = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("hub_tip_layer")));
     let blurb = lay.layout(
         t.blurb.clone(),
@@ -1863,15 +1847,14 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         theme::GLOW,
         a,
     );
-    plate::text(
-        &p,
-        Pos2::new(x0 + s + 6.0, cy + 28.0),
-        Align2::LEFT_CENTER,
-        &t.tag.to_uppercase(),
-        display_font(12.0),
-        acc,
-        a,
-    );
+    // The kind label is the toolkit's bevelled pill, the same as the rarity and kind pills on every tooltip.
+    let tag = t.tag.to_uppercase();
+    let pill_w = terrane_app::menu::tooltip::pill_width(&p, &tag, false);
+    let pill_rect =
+        Rect::from_min_size(Pos2::new(x0 + s + 6.0, cy + 20.0), Vec2::new(pill_w, 17.0));
+    let ink = terrane_app::menu::tooltip::mix(acc, [255, 255, 255], 0.9);
+    let dark = terrane_app::menu::tooltip::mix(acc, [0, 0, 0], 0.6);
+    terrane_app::menu::tooltip::pill(&p, pill_rect, &tag, acc, ink, dark);
     cy += 34.0 + 6.0;
     p.rect_filled(
         Rect::from_min_size(Pos2::new(x0, cy), Vec2::new(theme::ORNAMENT_RULE_W, 2.0)),
