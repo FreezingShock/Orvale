@@ -582,7 +582,7 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
             },
         ),
     ));
-    // A pitched roof (x = 14..22): two slopes meeting at a ridge at z = 5, stone walls beneath.
+    // A pitched roof (x = 14..22): two slopes meeting at a ridge at z = 5, in the air (stairs need no support).
     for x in 14..=22 {
         for h in 0..=3 {
             // North slope: low side north, rising south to the ridge.
@@ -607,8 +607,6 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
                     },
                 ),
             ));
-            out.push((at(x, h, 2 - h), stone_block));
-            out.push((at(x, h, 8 + h), stone_block));
         }
     }
     out
@@ -623,10 +621,10 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
     };
     vec![
-        look("stair_lab_facings", [1.0, 3.2, -4.0], [3.0, 1.5, 1.5]),
-        look("stair_lab_corners", [9.0, 3.6, 2.0], [11.0, 1.0, 7.0]),
-        look("stair_lab_roof", [18.0, 4.5, -6.0], [18.0, 3.0, 5.0]),
-        look("stair_lab_roof_side", [25.0, 3.5, 5.0], [18.0, 3.0, 5.0]),
+        look("stair_lab_facings", [2.0, 6.0, -9.0], [3.0, 1.5, 1.5]),
+        look("stair_lab_corners", [9.0, 7.0, -4.0], [11.0, 1.0, 7.0]),
+        look("stair_lab_roof", [18.0, 6.5, -14.0], [18.0, 3.5, 5.0]),
+        look("stair_lab_roof_side", [30.0, 5.0, 5.0], [18.0, 3.5, 5.0]),
     ]
 }
 
