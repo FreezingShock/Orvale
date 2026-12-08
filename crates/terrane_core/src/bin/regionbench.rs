@@ -2,6 +2,7 @@
 //! every chunk of a region changes. Also checks that the saves read back the same after a reopen.
 //! Usage: cargo run --release -p terrane_core --bin regionbench -- [rounds]
 use std::{fs, path::PathBuf, time::Instant};
+use terrane_core::block::BlockId;
 use terrane_core::{edit::Overrides, region::RegionStore, ChunkPos};
 
 /// Chunks in the test region: an 8 x 8 x 8 block of them, all inside one 16 x 16 x 16 region.
@@ -14,7 +15,7 @@ fn edits_for(k: usize, round: usize) -> Overrides {
     let mut ov = Overrides::default();
     for c in 0..EDITS {
         let i = (k * 37 + c * 7 + round * 13) % 4096;
-        ov.set(i, 1 + ((k + c + round) % 50) as u8);
+        ov.set(i, 1 + ((k + c + round) % 50) as BlockId);
     }
     ov
 }

@@ -21,6 +21,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 use std::rc::Rc;
+use terrane_core::block::BlockId;
 
 /// Pixels along each edge of a baked icon. Drawn at about 34 points, so it stays sharp on a 2x screen.
 pub const ICON_PX: usize = 64;

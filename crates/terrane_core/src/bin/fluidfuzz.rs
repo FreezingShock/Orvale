@@ -2,19 +2,20 @@
 //! a step cap. A grid that never settles keeps the world thread busy on a fixed camera (the app spins while the
 //! fluid has pending cells), so it is printed with its seed. Usage: fluidfuzz [trials] [cap_ticks]
 use std::collections::HashMap;
+use terrane_core::block::BlockId;
 use terrane_core::block::{Block, AIR};
 use terrane_core::fluid::{Cells, Fluid};
 
-struct Grid(HashMap<[i32; 3], u8>);
+struct Grid(HashMap<[i32; 3], BlockId>);
 
 impl Cells for Grid {
-    fn block(&mut self, p: [i32; 3]) -> u8 {
+    fn block(&mut self, p: [i32; 3]) -> BlockId {
         if p[1] == 0 {
-            return Block::Stone as u8;
+            return Block::Stone as BlockId;
         }
         *self.0.get(&p).unwrap_or(&AIR)
     }
-    fn put(&mut self, p: [i32; 3], block: u8) {
+    fn put(&mut self, p: [i32; 3], block: BlockId) {
         self.0.insert(p, block);
     }
 }
@@ -39,9 +40,9 @@ fn main() {
                 for y in 1..=4 {
                     let r = next() % 100;
                     let b = if r < 12 {
-                        Block::Water as u8
+                        Block::Water as BlockId
                     } else if r < 30 {
-                        Block::Stone as u8
+                        Block::Stone as BlockId
                     } else {
                         AIR
                     };
