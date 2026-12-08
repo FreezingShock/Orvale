@@ -89,3 +89,10 @@ Tests: `spawn_pad_is_flat_inside_its_circle`, `village_survives_every_level_of_d
 - Open question for Nathan: should the marble ring and the marble walls be unbreakable? He has not decided.
 - Moves to `crates/orvale_core` (the crate exists now). It is on the list of known breaks in `CLAUDE.md`, with the move
   still to do.
+
+## Ring road (village overhaul V2, 8 Dec 2026)
+
+A closed cobbled ring (`RING_R` 21.5, half width 1.2, wobbled like the other roads) runs round the village in front of every door. House paths,
+field roads and two short spokes (`SPOKES`) meet it, so every building connects to every other. It is closed on purpose: a world trail runs in towards
+the plaza from a direction only the plan knows, and a closed ring is crossed by it wherever it comes from, so the outward road joins without the village
+knowing the bearing. Test: `the_ring_road_is_paved_nearly_all_the_way_round`.

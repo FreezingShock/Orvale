@@ -463,6 +463,15 @@ const ROADS: [(&[(f32, f32)], bool); 6] = [
     (&[(0.0, -13.0), (0.0, -22.0), (0.0, -34.0)], true),
 ];
 
+/// The ring road: its radius from the cairn (outside the disc, in front of every door) and its half width.
+const RING_R: f32 = 21.5;
+const RING_HALF: f32 = 1.2;
+/// Short cobbled spokes from the plaza's edge to the ring, where no house path or field road already does it.
+const SPOKES: [(&[(f32, f32)], bool); 2] = [
+    (&[(-13.0, 0.0), (-21.5, 0.0)], true),
+    (&[(0.0, 13.0), (0.0, 21.5)], true),
+];
+
 /// The block that tops the spawn plaza's flat ground at a column, or None where the plaza leaves it alone.
 /// `dx` and `dz` are offsets from spawn. The landmark pass and the column top both use this, so the paving
 /// shows at every level of detail: the coarse levels never sample the ground layer (`dy` 0) on their own.
@@ -1251,6 +1260,16 @@ fn path_edge(dx: i32, dz: i32, seed: u64) -> Option<(f32, bool)> {
         consider(d - 1.0, h.stone_path);
     }
     for (pts, stone) in ROADS.iter() {
+        let (e, s) = polyline_edge(px, pz, pts, *stone);
+        consider(e, s);
+    }
+    // The ring road round the village: every house path, spoke and field road meets it, and so does any trail that
+    // runs in from the wild towards the plaza, whichever way it comes (the ring is closed, so it cannot miss).
+    consider(
+        ((px * px + pz * pz).sqrt() - RING_R).abs() - RING_HALF,
+        true,
+    );
+    for (pts, stone) in SPOKES.iter() {
         let (e, s) = polyline_edge(px, pz, pts, *stone);
         consider(e, s);
     }

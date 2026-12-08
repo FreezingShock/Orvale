@@ -302,3 +302,27 @@ fn village_materials_follow_the_spawn_biome() {
         );
     }
 }
+
+#[test]
+fn the_ring_road_is_paved_nearly_all_the_way_round() {
+    use orvale_core::village::surface;
+    // The road wobbles by a few blocks, so look for paving anywhere in a band round the ring's radius.
+    for seed in [7u64, 2, 2026] {
+        let mut paved = 0;
+        for a in 0..360 {
+            let t = (a as f32).to_radians();
+            let hit = (190..=240).step_by(5).any(|r| {
+                let r = r as f32 / 10.0;
+                let (x, z) = ((r * t.cos()).round() as i32, (r * t.sin()).round() as i32);
+                surface(x, z, seed).is_some()
+            });
+            if hit {
+                paved += 1;
+            }
+        }
+        assert!(
+            paved >= 340,
+            "seed {seed}: only {paved} of 360 bearings have paving at the ring"
+        );
+    }
+}
