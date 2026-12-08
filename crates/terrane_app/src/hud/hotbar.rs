@@ -85,6 +85,11 @@ pub enum RarityLook {
     InnerRing,
 }
 
+/// How far the outside treatments (Halo, Glow) reach past a cell's bevel. Slots sit 6 points apart in the Pack and the
+/// creative grid, so a reach of 2 leaves 2 clear points between neighbours' rings. Grids that clip their cells add this
+/// much room (see `creative.rs`).
+pub const HALO_REACH: f32 = 2.0;
+
 /// The treatment the game draws. Change this constant to switch the look.
 pub const RARITY_LOOK: RarityLook = RarityLook::Halo;
 
@@ -246,14 +251,13 @@ fn paint_rarity(p: &Painter, r: Rect, rgb: Rgb, alpha: f32, look: RarityLook) {
     let full = c(rgb, alpha);
     match look {
         RarityLook::Halo => {
-            // Two one-point rings, 3 and 4 points out, cut to the same corner as the bevel.
-            for grow in [3.0, 4.0] {
-                plate::stroke_bevel(p, r.expand(grow), CELL_CUT + grow, full);
-            }
+            // One point ring, HALO_REACH out, cut to the same corner as the bevel.
+            plate::stroke_bevel(p, r.expand(HALO_REACH), CELL_CUT + HALO_REACH, full);
         }
         RarityLook::Glow => {
-            plate::stroke_bevel(p, r.expand(3.0), CELL_CUT + 3.0, full);
-            plate::stroke_bevel(p, r.expand(5.0), CELL_CUT + 5.0, c(rgb, alpha * 0.35));
+            plate::stroke_bevel(p, r.expand(HALO_REACH), CELL_CUT + HALO_REACH, full);
+            let spill = HALO_REACH + 1.0;
+            plate::stroke_bevel(p, r.expand(spill), CELL_CUT + spill, c(rgb, alpha * 0.35));
         }
         RarityLook::Tint => {
             // Six bands from the top of the well, each fainter than the last, so the wash steps down like pixel art.
