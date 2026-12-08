@@ -55,3 +55,5 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
   ribbon and the dither. Both were seen only on llvmpipe under Xvfb, so check the PC before calling either a bug.
 
 - **Area background takes clicks and lifts the layer.** A full-size egui Area is clickable on its empty background. A click there moved the Pack above the Hearthbook, which then stopped taking clicks. Instead: Set .interactable(false) on a background Area whose children have their own widgets, and test the click on empty space.
+
+- **Held tool facing needs a side-by-side.** The held hoe faced the wrong way, which was only seen in the first-person and third-person captures, not in the icons. Instead: Render the axe hold in the same run and compare the two side by side before merging. Use a software render only as a first check.
