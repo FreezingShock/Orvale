@@ -474,6 +474,7 @@ mod tests {
                 dz: 0.75,
                 turn: 1.5,
                 scale: 0.8,
+                dy: 0.0,
             },
             ..Prop::at(7, 0, 9, 0)
         };
@@ -483,6 +484,7 @@ mod tests {
                 dz: 0.5,
                 turn: 0.0,
                 scale: -1.0,
+                dy: 0.0,
             },
             ..Prop::at(7, 0, 9, 0)
         };

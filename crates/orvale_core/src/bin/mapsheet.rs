@@ -3,6 +3,7 @@
 //! walked path seen, the rest under cloud) and `map_far.png` (one level coarser), and prints the timings.
 //! Usage: cargo run --release -p orvale_core --bin mapsheet -- [seed] [output folder] [radius in chunks]
 use std::{fs, path::PathBuf, sync::Arc, time::Instant};
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::{is_leaf, is_prop_block, Block as B},
     map::{self, Look, MapStore, TILE, TILE_PX},
@@ -22,7 +23,7 @@ pub const LOOK: Look = Look {
 };
 
 /// The blocks whose top takes the blended biome colour (grass tops and broadleaf foliage), as in the renderer.
-fn blended(b: u8) -> bool {
+fn blended(b: BlockId) -> bool {
     [
         B::Grass,
         B::ForestGrass,
@@ -34,7 +35,7 @@ fn blended(b: u8) -> bool {
         B::LeafPine,
     ]
     .iter()
-    .any(|&k| k as u8 == b)
+    .any(|&k| k as BlockId == b)
 }
 
 fn main() -> std::io::Result<()> {
@@ -68,14 +69,14 @@ fn main() -> std::io::Result<()> {
     // 2. Summarise each chunk column into map cells, and file them in the store.
     let t = Instant::now();
     let mut store = MapStore::new();
-    let water = B::Water as u8;
+    let water = B::Water as BlockId;
     for cz in -r..r {
         for cx in -r..r {
             let chunks: Vec<_> = (0..WORLD_CHUNKS_Y)
                 .map(|cy| shared.loaded(ChunkPos::new(0, cx, cy, cz)))
                 .collect();
             let cols = shared.gen().columns(0, cx, cz);
-            let color = |b: u8, x: i32, z: i32| {
+            let color = |b: BlockId, x: i32, z: i32| {
                 if blended(b) {
                     let (lx, lz) = (x.rem_euclid(CS as i32), z.rem_euclid(CS as i32));
                     cols[(lx + lz * CS as i32) as usize].grass
