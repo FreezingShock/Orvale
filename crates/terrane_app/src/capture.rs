@@ -104,8 +104,10 @@ impl Capture {
             >= hold
     }
 
+    /// The pose being drawn. Once every pose is done this is the last one, not an index past the end: callers still
+    /// read it after the final shot (the window's last frame), and that used to panic and exit with status 101.
     pub fn current(&self) -> &Pose {
-        &self.poses[self.next]
+        &self.poses[self.next.min(self.poses.len() - 1)]
     }
 
     /// The night of the pose being drawn, or None to keep the game's own time of day.
@@ -963,4 +965,34 @@ fn nums<'a>(t: &mut impl Iterator<Item = &'a str>, count: usize) -> Result<Vec<f
                 .map_err(|_| format!("'{tok}' is not a number"))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pose(name: &str) -> Pose {
+        Pose {
+            name: name.to_string(),
+            pos: Vec3::ZERO,
+            yaw: 0.0,
+            pitch: 0.0,
+            seed: None,
+            sun: None,
+            night: None,
+        }
+    }
+
+    #[test]
+    fn current_stays_on_the_last_pose_after_the_final_shot() {
+        let mut c = Capture::new(vec![pose("a"), pose("b")], PathBuf::from("/tmp/unused"));
+        assert_eq!(c.current().name, "a");
+        c.skip();
+        assert_eq!(c.current().name, "b");
+        c.skip();
+        assert!(c.done);
+        // Past the end must not panic, and it names the last pose.
+        assert_eq!(c.current().name, "b");
+        assert_eq!(c.night(), None);
+    }
 }
