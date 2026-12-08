@@ -862,7 +862,7 @@ fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
                 r.right_bottom() + vec2(-4.0, -2.0),
                 Align2::RIGHT_BOTTOM,
                 count.to_string(),
-                body(14.0),
+                look::number_font(14.0),
                 colour(theme::CREAM),
             );
         }

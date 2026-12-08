@@ -129,7 +129,11 @@ fn paint_bar(p: &Painter, panel: Rect, bar: &Bar) {
     );
     let label = format!("{:.0}/{:.0}", bar.current, bar.max);
     let label_w = p
-        .layout_no_wrap(label.clone(), body(13.0), rgb(LABEL))
+        .layout_no_wrap(
+            label.clone(),
+            crate::menu::look::number_font(13.0),
+            rgb(LABEL),
+        )
         .size()
         .x;
     let bar_left = inner.left() + 26.0;
@@ -186,7 +190,11 @@ fn paint_counter(p: &Painter, panel: Rect, counter: &Counter) {
     let gap = 6.0;
     let text = format!("{:.0}", counter.value);
     let text_w = p
-        .layout_no_wrap(text.clone(), body(COUNT_SIZE), Color32::WHITE)
+        .layout_no_wrap(
+            text.clone(),
+            crate::menu::look::number_font(COUNT_SIZE),
+            Color32::WHITE,
+        )
         .size()
         .x;
     let x0 = c.x - (icon_w + gap + text_w) / 2.0;
@@ -201,7 +209,7 @@ fn paint_counter(p: &Painter, panel: Rect, counter: &Counter) {
         pos2(x0 + icon_w + gap, c.y),
         Align2::LEFT_CENTER,
         text,
-        body(COUNT_SIZE),
+        crate::menu::look::number_font(COUNT_SIZE),
         rgb(counter.colour),
     );
 }

@@ -34,6 +34,33 @@ pub fn body_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
 }
 
+/// The face that draws numbers: the hotbar counts, the health and mana bars, and the tooltip's stat amounts. Names stay
+/// in Spectral. `TERRANE_NUMBER_FONT` picks one for mockups (`pixelify`, `vt323`); unset or `spectral` keeps the current
+/// look. A draft until Nate picks a face.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NumberFace {
+    Spectral,
+    Pixelify,
+    Vt323,
+}
+
+pub fn number_face() -> NumberFace {
+    static FACE: std::sync::OnceLock<NumberFace> = std::sync::OnceLock::new();
+    *FACE.get_or_init(|| match std::env::var("TERRANE_NUMBER_FONT").as_deref() {
+        Ok("pixelify") => NumberFace::Pixelify,
+        Ok("vt323") => NumberFace::Vt323,
+        _ => NumberFace::Spectral,
+    })
+}
+
+/// A number font at `size`: the chosen number face, or Spectral when the face is the current look.
+pub fn number_font(size: f32) -> FontId {
+    match number_face() {
+        NumberFace::Spectral => body_font(size),
+        _ => FontId::new(size, FontFamily::Name("numbers".into())),
+    }
+}
+
 /// Marcellus at `size`, in `c`. Used for titles, buttons and values.
 pub fn display(text: &str, size: f32, c: Rgb) -> RichText {
     RichText::new(text).font(display_font(size)).color(color(c))
@@ -54,9 +81,27 @@ pub fn apply(ctx: &Context) {
         "spectral-bold".into(),
         Arc::new(FontData::from_static(theme::FONT_TEXT_BOLD)),
     );
+    fonts.font_data.insert(
+        "pixelify".into(),
+        Arc::new(FontData::from_static(theme::FONT_NUMBERS_PIXELIFY)),
+    );
+    fonts.font_data.insert(
+        "vt323".into(),
+        Arc::new(FontData::from_static(theme::FONT_NUMBERS_VT323)),
+    );
     fonts
         .families
         .insert(FontFamily::Name("display".into()), vec!["marcellus".into()]);
+    // Numbers fall back to Spectral for any glyph the pixel face lacks.
+    let number_key = match number_face() {
+        NumberFace::Pixelify => "pixelify",
+        NumberFace::Vt323 => "vt323",
+        NumberFace::Spectral => "spectral",
+    };
+    fonts.families.insert(
+        FontFamily::Name("numbers".into()),
+        vec![number_key.into(), "spectral".into()],
+    );
     let text = fonts.families.entry(FontFamily::Proportional).or_default();
     text.insert(0, "spectral".into());
     text.insert(1, "spectral-bold".into());

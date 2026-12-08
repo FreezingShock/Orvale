@@ -82,6 +82,8 @@ pub fn stat_row(
     let main = [name_colour.r(), name_colour.g(), name_colour.b()];
     crate::menu::sprite::draw_mono(p, icon, main, icon_at, 2.0);
     let font = body(LINE_SIZE);
+    // Only the amount is set in the number face; the name stays in Spectral.
+    let number = crate::menu::look::number_font(LINE_SIZE);
     let shadowed = |at: Pos2, anchor: Align2, text: &str, c: Color32| {
         p.text(
             at + vec2(1.0, 1.0),
@@ -99,7 +101,7 @@ pub fn stat_row(
         let mut job = egui::text::LayoutJob::default();
         for (text, c) in segs {
             let c = if shadow { shadow_of(*c) } else { *c };
-            job.append(text, 0.0, egui::text::TextFormat::simple(font.clone(), c));
+            job.append(text, 0.0, egui::text::TextFormat::simple(number.clone(), c));
         }
         job
     };
