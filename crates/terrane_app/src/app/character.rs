@@ -145,6 +145,13 @@ impl Character {
             self.particles.add(spec.into());
         }
     }
+
+    /// Green motes over a crop that fertilizer just moved on.
+    pub(super) fn sprout(&mut self, at: Vec3, n: usize) {
+        for spec in fx::sprout(&mut self.spin, at.to_array(), n) {
+            self.particles.add(spec.into());
+        }
+    }
 }
 
 impl App {

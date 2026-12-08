@@ -471,6 +471,7 @@ pub fn jitter(seed: u64, x: i32, z: i32) -> Place {
         dz: off(S_JITTER_Z),
         turn: rand(seed ^ S_TURN, x, z) * std::f32::consts::TAU,
         scale: 1.0,
+        dy: 0.0,
     }
 }
 

@@ -148,11 +148,20 @@ impl PlantContent for GroundPlants {
         } else {
             sprites().get(crate::item_look::plant_sprite(block)?, None, 1)?
         };
-        let place = if crate::models::sprite_of(block).is_some() {
+        let mut place = if crate::models::sprite_of(block).is_some() {
             terrane_core::fine::Place::IDENTITY
         } else {
             placement::jitter(plan.seed, x, z)
         };
+        // Crops are drawn smaller than a block tall, and sink 1/16 into the tilled dirt under them (the tilled
+        // top is 15/16). Ripe wheat also takes its own random height, deterministic per cell.
+        if crate::farming::crop_stage(block).is_some() {
+            place.scale = crate::crops::CROP_SCALE;
+            place.dy = -1.0 / 16.0;
+            if block == terrane_core::block::Block::Wheat as u8 {
+                place.scale *= crate::crops::wheat_height([x, y, z]);
+            }
+        }
         Some(Prop {
             place,
             ..Prop::at(x, y, z, found)
