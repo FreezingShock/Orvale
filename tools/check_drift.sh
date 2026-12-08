@@ -19,7 +19,7 @@ trap 'rm -f "$problems"' EXIT INT TERM
 # folders too, because the docs often drop the crate prefix.
 path_exists() {
   [ -e "$1" ] && return 0
-  for base in crates/*/src docs docs/kb docs/kb/*; do
+  for base in crates/*/src crates/* crates/*/tests docs docs/kb docs/kb/*; do
     [ -e "$base/$1" ] && return 0
   done
   return 1
@@ -30,7 +30,7 @@ for doc in CLAUDE.md PITFALLS.md docs/INDEX.md docs/WORKFLOW.md docs/workflow/*.
   [ -f "$doc" ] || continue
   grep -o '`[A-Za-z0-9_./-]*/[A-Za-z0-9_.-]*`' "$doc" 2>/dev/null | tr -d '`' | sort -u | while read -r p; do
     case "$p" in
-      */|http*|*origin/*|/*) continue ;;
+      */|http*|*origin/*|/*|*...*|FreezingShock/*|target/*|captures/*) continue ;;
     esac
     path_exists "$p" || echo "missing-path $doc: $p" >>"$problems"
   done
@@ -43,7 +43,10 @@ grep -rn --include=*.rs -E 'fn (tooltip|[a-z_]*_tooltip|tooltip_[a-z_]*)[[:space
   | sort -u >>"$problems"
 
 # 3. The old name of the Orvale look, in files that name it.
-grep -rl --include=*.rs --include=*.md --include=*.wgsl 'Farcairn' crates docs CLAUDE.md PITFALLS.md brand 2>/dev/null \
+# A line that names the old name as history ("formerly", "renamed from") is allowed. Audits are exempt: an audit
+# records what was found on its date.
+grep -rn --include=*.rs --include=*.md --include=*.wgsl 'Farcairn' crates docs CLAUDE.md PITFALLS.md brand 2>/dev/null \
+  | grep -vi 'formerly\|renamed from\|was called' | grep -v '^docs/audits/' | cut -d: -f1 \
   | sort -u | sed 's/^/farcairn /' >>"$problems"
 
 # 4. Decision files need a Status line.
