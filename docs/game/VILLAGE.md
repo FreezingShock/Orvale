@@ -103,3 +103,9 @@ The disc has a marble inlay: the four axes out from the cairn (from r 7) and a r
 six shrines read as one arm of the square. The pad's rim is now two-block marble dashes between cobble (solid marble only at the far end), and its west mouth
 flares to meet the disc (`PAD_MOUTH_Z`). The shrine geometry and the `buttons::layout` API are unchanged. Moving the shrines onto an arc
 inside the disc would need rotated shrines (plates, hit boxes and models are axis-aligned), so it is not done.
+
+## Interiors (V5, 8 Dec 2026)
+
+`interior` in `village.rs` furnishes each house by `use_of` (inferred from its build): cottage (hay bed, table with a lantern, cupboard, hearth), tavern (a bar, tables, stools, upstairs beds),
+smithy (bench, stump, ingot rack), barn (hay bales, stall rails), chapel (pews either side of an aisle, altar and lantern). The way in
+(door column, two cells deep) stays clear (test `every_house_has_furniture_and_a_clear_way_in`). Pieces are plain blocks for now. Still to do: a staircase to the tavern's upper floor, and slab/stair furniture once the stairs API is used here.
