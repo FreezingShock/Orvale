@@ -1401,7 +1401,7 @@ fn key_row(ui: &mut egui::Ui, key: &str, action: &str) {
     });
 }
 
-/// One saved world in the "Your worlds" card: its seed and when it was last played, then its clock.
+/// One saved world in the "Your worlds" card: its seed and when it was last played.
 fn world_row(ui: &mut egui::Ui, world: &worlds::World) {
     ui.horizontal(|ui| {
         ui.label(
@@ -1418,8 +1418,6 @@ fn world_row(ui: &mut egui::Ui, world: &worlds::World) {
             );
         });
     });
-    let clock = world.when.as_deref().unwrap_or("No clock saved yet");
-    ui.label(RichText::new(clock).size(14.0).color(color(theme::MUTED)));
     ui.add_space(4.0);
 }
 
