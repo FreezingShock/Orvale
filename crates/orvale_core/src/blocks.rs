@@ -253,13 +253,32 @@ const CROP_DEFS: [BlockDef; 7] = [
     plant("wheat_boot", [200, 178, 84]),
     plant("wheat_flower", [218, 184, 88]),
 ];
+/// The first terrain set (ground and rock): coarse dirt, forest floor, granite, andesite and slate. Added last, after
+/// the crops, so no id above moves. Their slabs follow them, bottom then top, in `TERRAIN_SLABS` order.
+const TERRAIN_DEFS: [BlockDef; 5] = [
+    BlockDef::cube("coarse_dirt", [136, 104, 76], 0.6, Material::Earth),
+    BlockDef::cube("forest_floor", [84, 60, 48], 0.6, Material::Earth),
+    BlockDef::cube("granite", [176, 150, 146], 2.0, Material::Stone),
+    BlockDef::cube("andesite", [120, 118, 124], 2.0, Material::Stone),
+    BlockDef::cube("slate", [96, 102, 118], 2.0, Material::Stone),
+];
+/// The terrain blocks' slabs: the block, its bottom slab name and its top slab name, in `TERRAIN_DEFS` order.
+pub const TERRAIN_SLABS: [(&str, &str, &str); 5] = [
+    ("coarse_dirt", "coarse_dirt_slab", "coarse_dirt_slab_top"),
+    ("forest_floor", "forest_floor_slab", "forest_floor_slab_top"),
+    ("granite", "granite_slab", "granite_slab_top"),
+    ("andesite", "andesite_slab", "andesite_slab_top"),
+    ("slate", "slate_slab", "slate_slab_top"),
+];
 const TOTAL_BEFORE_STAIRS: usize = BASE_DEFS.len()
     + SLABS.len() * 2
     + FENCES.len()
     + WOOD_DEFS.len()
     + AXIS_LOGS.len() * 2
     + FARM_DEFS.len()
-    + CROP_DEFS.len();
+    + CROP_DEFS.len()
+    + TERRAIN_DEFS.len()
+    + TERRAIN_SLABS.len() * 2;
 /// The stairs: 10 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
 /// times half (bottom, then top = upside down). The first state of each material is the item: a bag holds the south
 /// bottom stair, and a break drops it. The corner shape is not an id: it comes from the neighbours (`stairs`).
@@ -472,6 +491,27 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         c += 1;
     }
+    let mut t = 0;
+    while t < TERRAIN_DEFS.len() {
+        out[at] = TERRAIN_DEFS[t];
+        at += 1;
+        t += 1;
+    }
+    let mut ts = 0;
+    while ts < TERRAIN_SLABS.len() {
+        out[at] = BlockDef {
+            name: TERRAIN_SLABS[ts].1,
+            shape: Shape::Slab { top: false },
+            ..TERRAIN_DEFS[ts]
+        };
+        out[at + 1] = BlockDef {
+            name: TERRAIN_SLABS[ts].2,
+            shape: Shape::Slab { top: true },
+            ..TERRAIN_DEFS[ts]
+        };
+        at += 2;
+        ts += 1;
+    }
     // The stairs, last: a model the body walks through, drawn by the prop layer, solid for nothing.
     let mut k = 0;
     while k < STAIR_NAMES.len() {
@@ -621,22 +661,29 @@ mod tests {
                 + AXIS_LOGS.len() * 2
                 + FARM_DEFS.len()
                 + CROP_DEFS.len()
+                + TERRAIN_DEFS.len()
+                + TERRAIN_SLABS.len() * 2
                 + STAIR_BASES.len() * STAIR_STATES
         );
-        // The farming blocks come after the logs, the crop stages after them, and the stairs last of all.
+        // The terrain set, then the stairs: the stairs are the last blocks of all.
         let stairs = STAIR_BASES.len() * STAIR_STATES;
+        let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + stairs;
+        assert_eq!(DEFS[DEFS.len() - tail].name, "coarse_dirt");
+        assert_eq!(DEFS[DEFS.len() - stairs - 1].name, "slate_slab_top");
+        assert_eq!(DEFS[DEFS.len() - 1].name, "stone_stair_west_top");
+        assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");
+        // The farming blocks come after the logs, and the crop stages after them.
         assert_eq!(
-            DEFS[DEFS.len() - stairs - CROP_DEFS.len() - 2].name,
+            DEFS[DEFS.len() - tail - CROP_DEFS.len() - 2].name,
             "tilled_dirt"
         );
         assert_eq!(
-            DEFS[DEFS.len() - stairs - CROP_DEFS.len() - 1].name,
+            DEFS[DEFS.len() - tail - CROP_DEFS.len() - 1].name,
             "wet_tilled_dirt"
         );
-        // The log variants come after the fences, before the farming blocks: `trunk_x` is the first of them.
+        // The log variants come before the farming blocks: `trunk_x` is the first of them.
         assert_eq!(
-            DEFS[DEFS.len() - stairs - CROP_DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2]
-                .name,
+            DEFS[DEFS.len() - tail - CROP_DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
             "trunk_x"
         );
         // The first carpentry set keeps its ids: 20 slab pairs, then 3 fences, then the species woods, then the rest.

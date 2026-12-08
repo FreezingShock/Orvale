@@ -29,7 +29,11 @@ fn log(bark: [u8; 3], bark_dark: [u8; 3], rings: [u8; 3]) -> Art {
 /// it (the biome greens, plants) and for anything this list does not name.
 pub fn art_for(name: &str, color: [u8; 3]) -> Art {
     // A slab is cut from its block and a fence is made of its plank: both wear that block's art.
-    if let Some(&(base, _, _)) = blocks::SLABS.iter().find(|s| s.1 == name || s.2 == name) {
+    if let Some(&(base, _, _)) = blocks::SLABS
+        .iter()
+        .chain(blocks::TERRAIN_SLABS.iter())
+        .find(|s| s.1 == name || s.2 == name)
+    {
         return art_for(base, color);
     }
     if let Some(&(plank, _)) = blocks::FENCES.iter().find(|f| f.1 == name) {
@@ -51,6 +55,12 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
             Art::faces(P::Turf, P::TurfSide, P::UnderSoil, color, SOIL, SOIL_PEBBLE).contrast(104)
         }
         "dirt" => Art::same(P::Soil, SOIL, [94, 66, 58], SOIL_PEBBLE),
+        // The first terrain set: gravel-heavy steppe ground, rust-flecked needle litter, and three rocks.
+        "coarse_dirt" => Art::same(P::Pebbles, [136, 104, 76], [104, 80, 64], [176, 146, 110]),
+        "forest_floor" => Art::same(P::Soil, [84, 60, 48], [150, 92, 56], [56, 40, 40]),
+        "granite" => Art::same(P::Rock, [176, 150, 146], [212, 180, 170], [120, 108, 118]),
+        "andesite" => Art::same(P::Rock, [120, 118, 124], [132, 134, 140], [84, 84, 96]),
+        "slate" => Art::same(P::Layers, [96, 102, 118], [118, 126, 146], [70, 72, 92]),
         // Tilled dirt: the same soil, turned. Dry is lighter and drier; wet is darker, the same grain.
         "tilled_dirt" => Art::same(P::Soil, [122, 92, 66], [94, 70, 50], [146, 112, 82]).seed(5),
         "wet_tilled_dirt" => Art::same(P::Soil, [34, 18, 22], [22, 10, 14], [52, 30, 34]).seed(5),
@@ -278,6 +288,11 @@ pub const GALLERY: &[&str] = &[
     "lantern",
     "forest_grass",
     "pine_grass",
+    "coarse_dirt",
+    "forest_floor",
+    "granite",
+    "andesite",
+    "slate",
 ];
 
 /// Where the gallery stands: its north-west corner, high over open ground so nothing hides it.
