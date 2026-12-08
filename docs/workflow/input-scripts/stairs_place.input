@@ -1,0 +1,37 @@
+# Stair placement: a stair takes the half the aim asks for (the underside gives an upside-down one), faces the player,
+# and a break gives the bag its stair back. Run in the stair lab, on a machine where the game is not open to the user:
+#   TERRANE_STAIR_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# The lab is a platform at x, z about 1200, y 180 (orvale_core::stairs::lab_cells). Coordinates below are lab cells:
+# x 1200 + rx, y 180 + ry, z 1200 + rz. `stand` puts the feet and the view (yaw = atan2(dz, dx), radians).
+# Bugs this catches: a click on the top face that gives an upside-down stair, a stair that faces away from the player,
+# a stair that does not take the corner shape of its neighbour, and a break that drops a state instead of the item.
+wait_ms 3500
+click left 640 466
+wait_ms 3000
+click left 640 360
+wait 10
+give plank_stair_south 8
+wait 5
+key tap KeyR
+wait_ms 1500
+log before
+# 1. The platform top at rx 1, rz -4: a click on the top face gives a bottom stair.
+stand 1201.5 181 1196.5 1.5708 -0.9
+wait_ms 9000
+click right
+wait_ms 800
+expect held plank_stair_south
+shot stairs_place_1_bottom
+# 2. The lab's stone step at rx 0, rz 3 (ry 1): aim at its underside to get an upside-down stair above it.
+stand 1200.5 179 1204.5 -1.5708 0.9
+wait_ms 2500
+click right
+wait_ms 800
+shot stairs_place_2_upside_down
+# 3. Break the stair from shot 1. Two were placed (8 given, 6 left), so a break that returns its item gives 7.
+stand 1201.5 181 1196.5 1.5708 -0.9
+wait_ms 2000
+click left
+wait_ms 800
+expect count plank_stair_south 7
+shot stairs_place_3_break

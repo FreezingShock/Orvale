@@ -148,24 +148,46 @@ fn sprite_index(m: usize, s: Stair, shape: Shape) -> usize {
     (m * STAIR_STATES + k) * SHAPES.len() + shape_index(shape)
 }
 
+/// The colours of material `m`'s stairs: the block's base, the lit tread and the shaded riser.
+fn palette(m: usize) -> ([u8; 3], [u8; 3], [u8; 3]) {
+    let id = crate::blocks::REGISTRY
+        .id_of(STAIR_BASES[m])
+        .expect("stair material block");
+    let base = crate::block_art::art(id).base;
+    (
+        base,
+        mix(base, [255, 236, 200], 0.22),
+        mix(base, [0x26, 0x2E, 0x4A], 0.3),
+    )
+}
+
+/// The item's voxels: the material's south-facing bottom stair, straight (the bag's form, held and in the icon).
+pub fn item_voxels(m: usize) -> Vec<Voxel> {
+    let (base, top, front) = palette(m);
+    voxels(
+        Stair {
+            facing: Dir::South,
+            half: Half::Bottom,
+        },
+        Shape::Straight,
+        base,
+        top,
+        front,
+    )
+}
+
 /// Every stair sprite, for the sprite index (`sprites::all`).
 pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
     let names = sprite_names();
     let mut out = Vec::with_capacity(names.len());
-    for (m, &base) in STAIR_BASES.iter().enumerate() {
-        let id = crate::blocks::REGISTRY
-            .id_of(base)
-            .expect("stair material block");
-        let art = crate::block_art::art(id);
-        let top = mix(art.base, [255, 236, 200], 0.22);
-        let front = mix(art.base, [0x26, 0x2E, 0x4A], 0.3);
+    for m in 0..STAIR_BASES.len() {
+        let (base, top, front) = palette(m);
         for f in FACES {
             for half in [Half::Bottom, Half::Top] {
                 let me = Stair { facing: f, half };
                 for shape in SHAPES {
                     let k = sprite_index(m, me, shape);
-                    let v = voxels(me, shape, art.base, top, front);
-                    out.push((names[k], v));
+                    out.push((names[k], voxels(me, shape, base, top, front)));
                 }
             }
         }
@@ -451,6 +473,161 @@ pub fn place_from(normal: [i32; 3], hit_y_frac: f32, look: Dir) -> Stair {
         facing: look.opposite(),
         half,
     }
+}
+
+/// Where the stair lab is built: a platform clear of the other labs (`carpentry::LAB_BASE` is 1024, 180, 1024).
+pub const LAB_BASE: [i32; 3] = [1200, 180, 1200];
+
+/// The stair lab (`TERRANE_STAIR_LAB=1`): every facing, both halves, the corner shapes, and a pitched roof. Stone
+/// under them, so each stair sits on something solid.
+pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
+    let [bx, by, bz] = LAB_BASE;
+    let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
+    let id = |n: &str| crate::blocks::REGISTRY.id_of(n).expect(n);
+    let plank = 0usize;
+    let stone_block = id("stone");
+    let mut out: Vec<([i32; 3], BlockId)> = Vec::new();
+    for x in -4..=24 {
+        for z in -6..=12 {
+            out.push((at(x, 0, z), id("cobble")));
+        }
+    }
+    // Row 1: the four facings, bottom halves. Row 2 (z = 3): the four facings, upside down, on a stone step.
+    for (i, f) in FACES.into_iter().enumerate() {
+        let x = i as i32 * 2;
+        out.push((
+            at(x, 1, 0),
+            stair_id(
+                plank,
+                Stair {
+                    facing: f,
+                    half: Half::Bottom,
+                },
+            ),
+        ));
+        out.push((at(x, 1, 3), stone_block));
+        out.push((
+            at(x, 2, 3),
+            stair_id(
+                plank,
+                Stair {
+                    facing: f,
+                    half: Half::Top,
+                },
+            ),
+        ));
+    }
+    // Outer corners (z = 6..8): a stair facing south, with a perpendicular one behind it.
+    for (k, x) in [10, 12].into_iter().enumerate() {
+        let f = if k == 0 { Dir::South } else { Dir::North };
+        out.push((
+            at(x, 1, 6),
+            stair_id(
+                plank,
+                Stair {
+                    facing: f,
+                    half: Half::Bottom,
+                },
+            ),
+        ));
+        out.push((
+            at(x, 1, 5),
+            stair_id(
+                plank,
+                Stair {
+                    facing: Dir::East,
+                    half: Half::Bottom,
+                },
+            ),
+        ));
+        out.push((
+            at(x + 1, 1, 5),
+            stair_id(
+                plank,
+                Stair {
+                    facing: Dir::West,
+                    half: Half::Bottom,
+                },
+            ),
+        ));
+    }
+    // Inner corners (z = 9..11): a stair facing east, with a perpendicular stair in front of it.
+    out.push((
+        at(10, 1, 9),
+        stair_id(
+            plank,
+            Stair {
+                facing: Dir::East,
+                half: Half::Bottom,
+            },
+        ),
+    ));
+    out.push((
+        at(11, 1, 9),
+        stair_id(
+            plank,
+            Stair {
+                facing: Dir::South,
+                half: Half::Bottom,
+            },
+        ),
+    ));
+    out.push((
+        at(10, 1, 10),
+        stair_id(
+            plank,
+            Stair {
+                facing: Dir::North,
+                half: Half::Bottom,
+            },
+        ),
+    ));
+    // A pitched roof (x = 14..22): two slopes meeting at a ridge at z = 5, stone walls beneath.
+    for x in 14..=22 {
+        for h in 0..=3 {
+            // North slope: low side north, rising south to the ridge.
+            out.push((
+                at(x, 1 + h, 2 - h),
+                stair_id(
+                    plank,
+                    Stair {
+                        facing: Dir::North,
+                        half: Half::Bottom,
+                    },
+                ),
+            ));
+            // South slope: low side south, rising north to the ridge.
+            out.push((
+                at(x, 1 + h, 8 + h),
+                stair_id(
+                    plank,
+                    Stair {
+                        facing: Dir::South,
+                        half: Half::Bottom,
+                    },
+                ),
+            ));
+            out.push((at(x, h, 2 - h), stone_block));
+            out.push((at(x, h, 8 + h), stone_block));
+        }
+    }
+    out
+}
+
+/// Camera views of the stair lab: a name, the eye, and the target.
+pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = LAB_BASE;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    vec![
+        look("stair_lab_facings", [1.0, 3.2, -4.0], [3.0, 1.5, 1.5]),
+        look("stair_lab_corners", [9.0, 3.6, 2.0], [11.0, 1.0, 7.0]),
+        look("stair_lab_roof", [18.0, 4.5, -6.0], [18.0, 3.0, 5.0]),
+        look("stair_lab_roof_side", [25.0, 3.5, 5.0], [18.0, 3.0, 5.0]),
+    ]
 }
 
 #[cfg(test)]

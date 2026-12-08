@@ -442,6 +442,14 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if let Some((m, _)) = crate::stairs::stair_of(id) {
+        // A stair is its bag form (the straight south-facing bottom step), held upright like a fence.
+        return Look {
+            pieces: voxel_pieces(&crate::stairs::item_voxels(m), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
     if let Some(i) = crate::carpentry::fence_index(id) {
         // A fence is its post with a rail either side, held upright like a plant.
         return Look {
