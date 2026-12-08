@@ -179,7 +179,7 @@ pub const MINING_ITEMS: &[MiningItem] = &[
 ];
 
 /// The count an item needs for each tier, I to V. The tier shown on a collection is how many of these it has reached.
-pub const COLLECTION_TIERS: [u32; 5] = [10, 50, 200, 500, 1500];
+pub const COLLECTION_TIERS: [u32; 5] = [10, 40, 150, 400, 1000];
 
 /// The tier reached for `count`, and the count the next tier needs (None at the top).
 pub fn collection_tier(count: u32) -> (u32, Option<u32>) {

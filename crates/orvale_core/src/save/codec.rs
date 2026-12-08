@@ -1182,7 +1182,7 @@ pub(crate) mod tests {
     #[test]
     fn collections_round_trip_with_their_tiers_and_unlocks() {
         let mut snap = sample();
-        snap.profile.collections.restore("orvale:oak_log", 1234, 4);
+        snap.profile.collections.restore("orvale:oak_log", 1234, 5);
         snap.profile.collections.unlock_recipe("wood_plank");
         snap.profile.collections.unlock_buff("keen_eye");
         let back = decode(&frame(&encode_body(&snap))).unwrap();
@@ -1192,7 +1192,7 @@ pub(crate) mod tests {
                 .profile
                 .collections
                 .claimed_tier("orvale:oak_log"),
-            4
+            5
         );
         assert!(back
             .snapshot
