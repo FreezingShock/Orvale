@@ -1373,6 +1373,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The doors: every wood, shape and half, on the same grid.
+    .chain(
+        crate::doors::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     .collect()
 }
 
@@ -1517,7 +1528,7 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 136);
+        assert_eq!(all.len(), 264);
     }
 
     #[test]
