@@ -68,7 +68,7 @@ Sound request -> `limit` says yes or no -> `synth` clip (made once, cached) -> `
 
 ## How to test
 
-- `cargo test --release -p orvale_core` covers `character_fx` (`tests/character_fx.rs`), `sound` and `sound/limit` tests, and
+- `cargo test --release -p orvale_core` covers `character_fx` (`tests/character_fx.rs`), `sound` and the `limit` sound tests, and
   the `sound_wavs` example (`cargo run --release -p orvale_core --example sound_wavs`) writes clips for listening.
 - The animation tests live in `crates/terrane_core/src/anim.rs` (find them with `grep -n "#\[test\]"`).
 - Look: `dwarf_third_person`, `dwarf_lineup`-style, `dwarf_flight`, `dwarf_fly_chase`, `dwarf_walk` and `dwarf_run` (eight

@@ -1,5 +1,7 @@
 # Sound: procedural clips, one playback crate, in the app only
 
+Status: Superseded in part by 2026-12-04-sound-in-game-crate (the pure sample functions)
+
 **Decided** (4 Dec 2026, coordinator call for Nathan's block sound request).
 
 **Why:** blocks need place, break, step and land sounds per material, with no asset files to license.

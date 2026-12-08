@@ -13,7 +13,7 @@ How the player grows. Two systems exist in `crates/orvale_core`. The first is ca
    Pack, the HUD and the player save, so it stays until those are moved off it. Do not add new stats or tiers to it.
 
 Coordinator decision (5 Dec 2026): the button line with six skills is the stat model. PR #95 (the 50-stat design) is
-closed and must not be reopened. The `gameplay` module doc still points at `docs/game/STAT_GEAR_LOOP.md`, a file that is
+closed and must not be reopened. The `gameplay` module doc still points at the stat-gear loop doc (removed with PR #95), a file that is
 not in the repository. Treat that reference as stale.
 
 ## Key files and entry points

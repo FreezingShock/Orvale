@@ -1,5 +1,7 @@
 # Lantern light is blocked by walls through an occupancy grid in the shader
 
+Status: Decided
+
 ## Decided
 - Nate chose "Shader occupancy grid" (4 Dec 2026) over a light-volume flood fill and a shadow map for lanterns.
 - Lantern light is tested against the blocks between the lantern and the surface. Each lantern is sampled

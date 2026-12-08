@@ -76,6 +76,8 @@ jobs:
           fi
       - name: World map from seed 7 runs
         run: cargo run --release -p terrane_core --bin worldmap -- 7 ci-maps
+      - name: Docs and convention drift check (ratchet, see docs/workflow/drift-baseline.txt)
+        run: sh tools/check_drift.sh --strict
 
   app-windows:
     name: app-windows
