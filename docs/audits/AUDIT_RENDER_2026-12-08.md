@@ -20,3 +20,11 @@ Pictures: `/mnt/project-files/render-audit/gate_before_after.png`.
 | 5 | Coarse leaf blocks stand in the middle of near trees. | `lod::rings` keeps a coarse chunk across the whole band under the finer ring (one coarse chunk wide, 64 to 256 blocks). Terrain picks one ring per pixel (`ring_keep`), but `fs_leaf` had no ring test, so both levels drew their leaves there. | Fixed: `leaf_ring_keep` in `shader.wgsl`. Leaves switch whole at the middle of the band, each fragment drawn once. |
 | 6 | Big canopies look hollow at coarse levels. | Only level 0 meshes the inner leaf layer (`inner_leaves`), so at level 1 and up a hole in the outer face shows the far side or the sky. Holes were 47% everywhere. | Mitigated: holes halved at level 1 and up; inner layer holes 40% to 30%. |
 | 7 | Canopies deeper than two leaf layers are still empty inside at level 0. | The mesher keeps one inner layer. A deeper one needs two more mesher layers and a third look-ahead row (and padding past the chunk edge). | Open; waits on the block-id widening thread, which is changing the mesher tables. |
+
+## Streaming and coarse water (second pass)
+
+| # | Glitch | Cause | Status |
+| --- | --- | --- | --- |
+| 8 | After a teleport or fast flight, chunks from the old place appear and then vanish. | The world thread meshes a batch prepared before the jump, and `send_batch` sent every chunk in it, wanted or not. The jump's `Msg::Drop` had already gone out, so they arrived as orphans. | Fixed: `send_batch` skips chunks no longer in `wanted`. |
+| 9 | See-through slabs standing up from the sea at coarse levels. | A coarse water cell beside a cell that rounded to air kept its side and bottom faces (they are drawn when the neighbour is air). The wall is a rounding artefact, drawn at 50 to 93% alpha. | Fixed: levels 1 and up keep only the water surface (`keep_water_tops`). Not seen in a picture. |
+| 10 | Fly-up on the software renderer. | `stream_fly_up` ran with no holes and no replayed reveals, but this box barely moves in flight (3 fps), so it cannot stress streaming. | Needs the PC run. |
