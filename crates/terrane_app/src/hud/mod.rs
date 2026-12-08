@@ -515,6 +515,9 @@ impl Hud {
         self.creative_open = false;
         self.creative_t.go(false);
         self.set_pack_open(false);
+        // The book is a face of the Pack. Closing the Pack closes it too, or the flag stays set and the next M
+        // reopens the Pack already showing the book (Escape hid both, so the book flag was the only stale state).
+        self.set_book_open(false);
         self.craft_open = false;
         self.craft_t.pose(0.0);
     }
@@ -874,8 +877,8 @@ fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
 /// The hotbar's cell size, gap and lift, from `hotbar`. The bar and the chat's layout both read them, so the chat can
 /// keep clear of the bar.
 pub use hotbar::{
-    set_preview as set_rarity_preview, RarityLook, BAR_GAP, BAR_LIFT, BAR_SLOT, RARITY_LOOK,
-    RARITY_LOOKS,
+    set_preview as set_rarity_preview, RarityLook, BAR_GAP, BAR_LIFT, BAR_SLOT, HALO_REACH,
+    RARITY_LOOK, RARITY_LOOKS,
 };
 /// The bar's keys and the bag's hotbar must be the same size.
 const _: () = assert!(hotbar::KEYS == HOTBAR_SIZE);
