@@ -109,6 +109,60 @@ pub fn paint_digits(p: &Painter, at: Pos2, anchor: Align2, text: &str, size: f32
     }
 }
 
+/// The width of coloured runs set by `paint_digit_runs`: digits on the fixed advance, other glyphs at their own width.
+pub fn digit_runs_width(p: &Painter, runs: &[(String, Color32)], size: f32) -> f32 {
+    let font = number_font(size);
+    let zero = p
+        .layout_no_wrap("0".to_owned(), font.clone(), Color32::WHITE)
+        .size()
+        .x;
+    runs.iter()
+        .flat_map(|(text, c)| text.chars().map(move |ch| (ch, *c)))
+        .map(|(ch, c)| {
+            if ch.is_ascii_digit() {
+                zero
+            } else {
+                p.layout_no_wrap(ch.to_string(), font.clone(), c).size().x
+            }
+        })
+        .sum()
+}
+
+/// Paints coloured runs of a number in the number face, left to right from `left`, every digit on the fixed advance
+/// and centred on `left.y`. `shadow` paints the same glyphs in a darker tone for a 1 px drop shadow.
+pub fn paint_digit_runs(
+    p: &Painter,
+    left: Pos2,
+    runs: &[(String, Color32)],
+    size: f32,
+    shadow: Option<Color32>,
+) {
+    let font = number_font(size);
+    let zero = p
+        .layout_no_wrap("0".to_owned(), font.clone(), Color32::WHITE)
+        .size()
+        .x;
+    let mut x = left.x;
+    for (text, c) in runs {
+        let c = shadow.unwrap_or(*c);
+        for ch in text.chars() {
+            let advance = if ch.is_ascii_digit() {
+                zero
+            } else {
+                p.layout_no_wrap(ch.to_string(), font.clone(), c).size().x
+            };
+            p.text(
+                pos2(x + advance / 2.0, left.y),
+                Align2::CENTER_CENTER,
+                ch,
+                font.clone(),
+                c,
+            );
+            x += advance;
+        }
+    }
+}
+
 /// Fonts and colours from the Orvale look. Call once, when the UI is made.
 pub fn apply(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
