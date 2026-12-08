@@ -1,3 +1,4 @@
+use terrane_core::block::BlockId;
 use std::collections::BTreeMap;
 use terrane_core::{chunk::idx, world::World, ChunkPos, CS};
 
@@ -39,7 +40,7 @@ fn coarse_cells_are_water_wherever_fine_water_is() {
                                 continue;
                             }
                             let fb = w.get_block(x, ft - 1, z);
-                            let water = |b: u8| b == terrane_core::block::Block::Water as u8;
+                            let water = |b: BlockId| b == terrane_core::block::Block::Water as BlockId;
                             let key = match (water(cb), water(fb)) {
                                 (false, true) => "coarse solid over fine water",
                                 (true, true) => "water over water",

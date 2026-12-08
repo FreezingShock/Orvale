@@ -1,6 +1,7 @@
 //! What a broken block gives. A trunk gives a log and leaves may give a sapling (their loot tables). Any other
 //! block that can be put down drops itself, as an item in its own name, so what you dig you can hold and place.
 
+use terrane_core::block::BlockId;
 use crate::blocks;
 use crate::gameplay::inventory::item_block;
 use terrane_core::block::Block;
@@ -9,8 +10,8 @@ use terrane_core::registry::Material;
 /// A second, rarer drop from a broken block: a trunk sometimes gives sap (one break in four), and glow stone
 /// sometimes crumbles to gem dust (one in three). Chosen from the cell, so a block always gives the same answer.
 /// Sap and gem dust are the ingredients of the oak axe and the charms, so these two are how the chain starts.
-pub fn bonus_for_block(block: u8, cell: [i32; 3]) -> Option<&'static str> {
-    if block == Block::Trunk as u8 {
+pub fn bonus_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str> {
+    if block == Block::Trunk as BlockId {
         return one_in(cell, 4, 0x5bd1_e995).then_some("orvale:sap");
     }
     if blocks::REGISTRY.id_of("glow_stone") == Some(block) {
@@ -38,7 +39,7 @@ fn roll(cell: [i32; 3], salt: u32) -> f32 {
 }
 
 /// Whether `block` is the registry block called `name`.
-fn named(block: u8, name: &str) -> bool {
+fn named(block: BlockId, name: &str) -> bool {
     blocks::REGISTRY.id_of(name) == Some(block)
 }
 
@@ -81,18 +82,18 @@ const MINING_BONUS: &[(&str, &str, u32, u32)] = &[
 ];
 
 /// Whether `block` is an ore (Breaking Power reaches only these).
-pub fn is_ore(block: u8) -> bool {
+pub fn is_ore(block: BlockId) -> bool {
     ORE_DROPS.iter().any(|(name, _)| named(block, name))
 }
 
 /// Whether `block` is worked by the Mining skill (see `MINING_BLOCKS`).
-pub fn is_mining_block(block: u8) -> bool {
+pub fn is_mining_block(block: BlockId) -> bool {
     MINING_BLOCKS.iter().any(|name| named(block, name))
 }
 
 /// The rare Mining bonus a broken block gives, or `None`. Ore Luck is a fraction that scales each row's chance
 /// (0.2 means 20% more often). Chosen from the cell, so the same break always gives the same answer.
-pub fn mining_bonus_for_block(block: u8, cell: [i32; 3], ore_luck: f32) -> Option<&'static str> {
+pub fn mining_bonus_for_block(block: BlockId, cell: [i32; 3], ore_luck: f32) -> Option<&'static str> {
     MINING_BONUS.iter().find_map(|&(name, key, n, salt)| {
         let chance = (1.0 / n as f32) * (1.0 + ore_luck.max(0.0));
         (named(block, name) && roll(cell, salt) < chance).then_some(key)
@@ -101,30 +102,30 @@ pub fn mining_bonus_for_block(block: u8, cell: [i32; 3], ore_luck: f32) -> Optio
 
 /// The one bonus a broken block gives, if any: the old bonuses (sap, glowstone dust) first, then the rare Mining
 /// bonuses. Both the world drop and the Collections count read this, so they always agree.
-pub fn bonus_drop(block: u8, cell: [i32; 3], ore_luck: f32) -> Option<&'static str> {
+pub fn bonus_drop(block: BlockId, cell: [i32; 3], ore_luck: f32) -> Option<&'static str> {
     bonus_for_block(block, cell).or_else(|| mining_bonus_for_block(block, cell, ore_luck))
 }
 
 /// How many extra copies of a Mining block's main drop Mining Fortune gives: 1 or 0, for a chance in `fortune`
 /// (a fraction, 0.04 means 4%).
-pub fn fortune_extra(block: u8, cell: [i32; 3], fortune: f32) -> u32 {
+pub fn fortune_extra(block: BlockId, cell: [i32; 3], fortune: f32) -> u32 {
     u32::from(is_mining_block(block) && roll(cell, 0x3c6e_f372) < fortune.max(0.0))
 }
 
 /// The seeds a broken ripe wheat cell gives on top of its wheat: 1 to 3, from the cell, so a field always gives the same
 /// seeds. `None` for any other block, and for a crop that is not ripe (it is not a block that gives seeds).
-pub fn seeds_for_block(block: u8, cell: [i32; 3]) -> Option<(&'static str, u8)> {
-    if block != Block::Wheat as u8 {
+pub fn seeds_for_block(block: BlockId, cell: [i32; 3]) -> Option<(&'static str, BlockId)> {
+    if block != Block::Wheat as BlockId {
         return None;
     }
     let (_, seeds) = crate::crops::harvest(crate::crops::RIPE, cell);
-    Some((crate::farming::SEEDS, seeds))
+    Some((crate::farming::SEEDS, seeds as BlockId))
 }
 
 /// The material a broken block drops, or `None` for no drop. `cell` is the block's world cell: leaves drop a
 /// sapling in one of four cells, chosen from the cell so the same block always gives the same answer.
-pub fn material_for_block(block: u8, cell: [i32; 3]) -> Option<&'static str> {
-    if block == Block::Trunk as u8 {
+pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str> {
+    if block == Block::Trunk as BlockId {
         return Some("orvale:oak_log");
     }
     if let Some((_, key)) = ORE_DROPS.iter().find(|(name, _)| named(block, name)) {
@@ -152,11 +153,11 @@ mod tests {
     #[test]
     fn wood_gives_logs_and_stone_gives_itself() {
         assert_eq!(
-            material_for_block(Block::Trunk as u8, [1, 2, 3]),
+            material_for_block(Block::Trunk as BlockId, [1, 2, 3]),
             Some("orvale:oak_log")
         );
         assert_eq!(
-            material_for_block(Block::Stone as u8, [1, 2, 3]),
+            material_for_block(Block::Stone as BlockId, [1, 2, 3]),
             Some("stone")
         );
     }
@@ -165,22 +166,22 @@ mod tests {
     fn ripe_wheat_gives_one_to_three_seeds_and_nothing_else_does() {
         for x in 0..40 {
             let (key, n) =
-                seeds_for_block(Block::Wheat as u8, [x, 4, 9]).expect("wheat gives seeds");
+                seeds_for_block(Block::Wheat as BlockId, [x, 4, 9]).expect("wheat gives seeds");
             assert_eq!(key, crate::farming::SEEDS);
             assert!((1..=3).contains(&n), "{n} seeds");
         }
-        assert_eq!(seeds_for_block(Block::Path as u8, [1, 2, 3]), None);
+        assert_eq!(seeds_for_block(Block::Path as BlockId, [1, 2, 3]), None);
     }
 
     #[test]
     fn a_path_drops_a_path_and_never_wheat() {
         assert_eq!(
-            material_for_block(Block::Path as u8, [1, 2, 3]),
+            material_for_block(Block::Path as BlockId, [1, 2, 3]),
             Some("path")
         );
         assert_ne!(
-            material_for_block(Block::Path as u8, [1, 2, 3]),
-            material_for_block(Block::Wheat as u8, [1, 2, 3])
+            material_for_block(Block::Path as BlockId, [1, 2, 3]),
+            material_for_block(Block::Wheat as BlockId, [1, 2, 3])
         );
     }
 
@@ -189,10 +190,10 @@ mod tests {
     #[test]
     fn every_block_drops_its_own_family_of_item() {
         use terrane_core::registry::Material;
-        for id in 1..blocks::DEFS.len() as u8 {
+        for id in 1..blocks::DEFS.len() as BlockId {
             let def = blocks::def(id).expect("the table has this id");
             let drop = material_for_block(id, [0, 5, 0]);
-            if id == Block::Trunk as u8 {
+            if id == Block::Trunk as BlockId {
                 assert_eq!(drop, Some("orvale:oak_log"), "{} gives its log", def.name);
             } else if let Some((_, key)) = ORE_DROPS.iter().find(|(n, _)| *n == def.name) {
                 assert_eq!(drop, Some(*key), "{} gives its bars or coal", def.name);
@@ -223,14 +224,14 @@ mod tests {
 
     #[test]
     fn air_and_water_give_nothing() {
-        assert_eq!(material_for_block(Block::Air as u8, [1, 2, 3]), None);
-        assert_eq!(material_for_block(Block::Water as u8, [1, 2, 3]), None);
+        assert_eq!(material_for_block(Block::Air as BlockId, [1, 2, 3]), None);
+        assert_eq!(material_for_block(Block::Water as BlockId, [1, 2, 3]), None);
     }
 
     #[test]
     fn trunks_give_sap_and_glow_stone_gives_gem_dust_some_of_the_time() {
         let sap = (0..400)
-            .filter(|&x| bonus_for_block(Block::Trunk as u8, [x, 5, 9]).is_some())
+            .filter(|&x| bonus_for_block(Block::Trunk as BlockId, [x, 5, 9]).is_some())
             .count();
         // About one in four: far from none and far from all.
         assert!(
@@ -245,7 +246,7 @@ mod tests {
             (80..200).contains(&dust),
             "gem dust came from {dust} of 400 stones"
         );
-        assert_eq!(bonus_for_block(Block::Stone as u8, [1, 2, 3]), None);
+        assert_eq!(bonus_for_block(Block::Stone as BlockId, [1, 2, 3]), None);
     }
 
     #[test]
@@ -266,7 +267,7 @@ mod tests {
     }
 
     /// Counts the cells in a 2000-cell sample that give `key` as a Mining bonus, at the given Ore Luck.
-    fn bonus_hits(block: u8, key: &str, ore_luck: f32) -> usize {
+    fn bonus_hits(block: BlockId, key: &str, ore_luck: f32) -> usize {
         (0..2000)
             .filter(|&x| mining_bonus_for_block(block, [x, 7, -x / 3], ore_luck) == Some(key))
             .count()
@@ -282,13 +283,13 @@ mod tests {
         let lucky = bonus_hits(gravel, "orvale:lapis_lazuli", 1.0);
         assert!(lucky > base + 100, "luck gave {lucky}, base {base}");
         // A block with no bonus table gives none.
-        let stone = Block::Stone as u8;
+        let stone = Block::Stone as BlockId;
         assert_eq!(mining_bonus_for_block(stone, [1, 2, 3], 9.0), None);
     }
 
     #[test]
     fn fortune_adds_copies_only_on_mining_blocks() {
-        let stone = Block::Stone as u8;
+        let stone = Block::Stone as BlockId;
         let extra: u32 = (0..2000)
             .map(|x| fortune_extra(stone, [x, 3, 5], 0.1))
             .sum();
@@ -298,7 +299,7 @@ mod tests {
         );
         assert_eq!(
             (0..2000)
-                .map(|x| fortune_extra(Block::Trunk as u8, [x, 3, 5], 1.0))
+                .map(|x| fortune_extra(Block::Trunk as BlockId, [x, 3, 5], 1.0))
                 .sum::<u32>(),
             0,
             "wood is not a mining block"
@@ -307,7 +308,7 @@ mod tests {
 
     #[test]
     fn leaves_are_deterministic_per_cell() {
-        let a = material_for_block(Block::Leaf as u8, [10, 20, 30]);
-        assert_eq!(a, material_for_block(Block::Leaf as u8, [10, 20, 30]));
+        let a = material_for_block(Block::Leaf as BlockId, [10, 20, 30]);
+        assert_eq!(a, material_for_block(Block::Leaf as BlockId, [10, 20, 30]));
     }
 }

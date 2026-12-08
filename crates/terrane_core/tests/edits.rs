@@ -1,4 +1,5 @@
 //! Player edits as a delta over the seed: what is saved, what is loaded back, and what the mesher must redo.
+use terrane_core::block::BlockId;
 use std::{fs, path::PathBuf};
 use terrane_core::{
     block::{Block as B, AIR},
@@ -47,7 +48,7 @@ fn a_break_and_a_placement_survive_a_restart() {
             "the break must hit something solid"
         );
         w.set_block(x, under, z, AIR);
-        w.set_block(x, above, z, B::Marble as u8);
+        w.set_block(x, above, z, B::Marble as BlockId);
         assert!(w.flush().unwrap() > 0);
     }
     let mut w = World::new(5, 1 << 26, Some(RegionStore::open(&dir).unwrap()));
@@ -56,7 +57,7 @@ fn a_break_and_a_placement_survive_a_restart() {
         w.get_block(x + dx, under, z);
     }
     assert_eq!(w.get_block(x, under, z), AIR);
-    assert_eq!(w.get_block(x, above, z), B::Marble as u8);
+    assert_eq!(w.get_block(x, above, z), B::Marble as BlockId);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -67,12 +68,12 @@ fn the_delta_holds_only_the_changed_voxels() {
     let pos = chunk_of(x, y, z);
     let mut w = World::new(5, 1 << 28, None);
     let base = w.chunk(pos).to_dense();
-    w.set_block(x, y, z, B::Marble as u8);
-    w.set_block(x + 1, y, z, B::Lantern as u8);
+    w.set_block(x, y, z, B::Marble as BlockId);
+    w.set_block(x + 1, y, z, B::Lantern as BlockId);
     let now = w.chunk(pos).to_dense();
     let ours = [local(x, y, z), local(x + 1, y, z)];
-    assert_eq!(now[ours[0]], B::Marble as u8);
-    assert_eq!(now[ours[1]], B::Lantern as u8);
+    assert_eq!(now[ours[0]], B::Marble as BlockId);
+    assert_eq!(now[ours[1]], B::Lantern as BlockId);
     let changed: Vec<usize> = (0..CS3).filter(|&i| base[i] != now[i]).collect();
     assert!(!changed.is_empty());
     assert!(
@@ -88,20 +89,20 @@ fn the_same_edits_give_the_same_chunk_in_any_load_order() {
     let pos = chunk_of(x, y, z);
 
     let mut a = World::new(5, 1 << 28, None);
-    a.set_block(x, y, z, B::Marble as u8);
+    a.set_block(x, y, z, B::Marble as BlockId);
     let da = a.chunk(pos).to_dense();
 
     let mut b = World::new(5, 1 << 28, None);
     for dz in -2..=2 {
         b.get_block(x, y, z + dz * CS as i32);
     }
-    b.set_block(x, y, z, B::Marble as u8);
+    b.set_block(x, y, z, B::Marble as BlockId);
     assert_eq!(b.chunk(pos).to_dense(), da);
 
     // Evicted and loaded again: the edit comes back over the regenerated chunk.
     // A small budget, and neighbouring chunks at the same height, so the edited chunk leaves memory.
     let mut c = World::new(5, 6_000, None);
-    c.set_block(x, y, z, B::Marble as u8);
+    c.set_block(x, y, z, B::Marble as BlockId);
     for k in 1..=40 {
         c.get_block((pos.x + k) * CS as i32, y, pos.z * CS as i32);
     }
@@ -137,8 +138,8 @@ fn a_break_on_a_chunk_face_meshes_the_neighbour_again() {
             }
         }
     }
-    w.set_block(-1, 250, 0, B::Marble as u8);
-    w.set_block(0, 250, 0, B::Marble as u8);
+    w.set_block(-1, 250, 0, B::Marble as BlockId);
+    w.set_block(0, 250, 0, B::Marble as BlockId);
     let neighbour = ChunkPos::new(0, -1, 7, 0);
     assert!(
         touched(0, 250, 0).contains(&neighbour),
@@ -183,16 +184,16 @@ fn an_edit_delta_round_trips_and_rejects_damage() {
     ov.set(5, 3);
     ov.set(32000, 9);
     let bytes = ov.encode();
-    assert_eq!(bytes.len(), 6);
+    assert_eq!(bytes.len(), 8);
     assert_eq!(Overrides::decode(&bytes), Some(ov.clone()));
-    assert_eq!(Overrides::decode(&bytes[..5]), None, "a cut-short delta");
+    assert_eq!(Overrides::decode(&bytes[..7]), None, "a cut-short delta");
     assert_eq!(
-        Overrides::decode(&[0xff, 0xff, 1]),
+        Overrides::decode(&[0xff, 0xff, 1, 0]),
         None,
         "an index past the chunk"
     );
 
-    let mut dense = vec![0u8; CS3];
+    let mut dense = vec![0 as BlockId; CS3];
     let mut chunk = terrane_core::chunk::Chunk::from_dense(&dense);
     ov.apply(&mut chunk);
     dense[5] = 3;

@@ -1,6 +1,7 @@
 //! The world thread. It owns the `World`, follows the camera, meshes the chunks in view and sends them to
 //! the render side. Commands come in on a channel (`Cmd`); finished chunks go back as `Msg`.
 //! Breaking and placing blocks happen here too, because the world is only ever changed on this thread.
+use terrane_core::block::BlockId;
 use crate::mesh::Vertex;
 use crate::pool::Ranges;
 use crate::{memory, mesher, water};
@@ -19,7 +20,7 @@ const CS_I: i32 = terrane_core::CS as i32;
 
 /// The block a placement puts down when the command names none (tests use it). The app sends the block it
 /// picked from the build palette (`orvale_core::palette`).
-pub(crate) const PLACE_BLOCK: u8 = Block::Cobble as u8;
+pub(crate) const PLACE_BLOCK: BlockId = Block::Cobble as BlockId;
 
 pub(crate) type Aim = ([f32; 3], [f32; 3]);
 
@@ -38,7 +39,7 @@ pub(crate) struct WorldStats {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Aimed {
     pub(crate) block: [i32; 3],
-    pub(crate) id: u8,
+    pub(crate) id: BlockId,
 }
 
 /// What a right-click with a held tool or bucket does to the cell it meets (see `Cmd::Use`).
@@ -75,7 +76,7 @@ pub(crate) enum Cmd {
     Place {
         eye: [f32; 3],
         dir: [f32; 3],
-        block: u8,
+        block: BlockId,
         slot: Option<usize>,
     },
     /// Use the held tool or bucket on what the eye's ray meets. `slot` is the bag slot of the bucket, so the app can
@@ -124,9 +125,9 @@ pub(crate) enum Msg {
     /// The ring footprints of the selection now fully on screen, for the crossfade in the shaders.
     Rings(Vec<terrane_core::lod::Bounds>),
     /// A block was broken: its id and cell. The HUD turns it into a drop.
-    Broke(u8, [i32; 3]),
+    Broke(BlockId, [i32; 3]),
     /// A block was put down: its id, its cell, and the bag slot its stack came from (see `Cmd::Place`).
-    Placed(u8, [i32; 3], Option<usize>),
+    Placed(BlockId, [i32; 3], Option<usize>),
     /// A tool or bucket was used on a cell (see `Cmd::Use`): what it did, the cell that changed, and its bag slot.
     Used(UseKind, [i32; 3], Option<usize>),
     /// A save of the world failed. The changes stay in memory, and the next attempt writes them again.
@@ -183,7 +184,7 @@ pub(crate) fn start_world(
         Some(std::path::PathBuf::from(format!("saves/seed_{seed}/map"))),
         crate::map::Palette {
             color: orvale_core::blocks::color,
-            water: Block::Water as u8,
+            water: Block::Water as BlockId,
             look: MAP_LOOK,
         },
     );
@@ -823,7 +824,7 @@ fn aim_target(
     eye: [f32; 3],
     dir: [f32; 3],
     reach_max: f32,
-) -> Option<([i32; 3], u8)> {
+) -> Option<([i32; 3], BlockId)> {
     let cast = ray::cast(world, eye, dir, reach_max);
     if matches!(cast, Some(h) if h.normal == [0; 3]) {
         return None;
@@ -845,7 +846,7 @@ fn break_block(
     dir: [f32; 3],
     expect: Option<[i32; 3]>,
     reach: f32,
-) -> Option<(u8, [i32; 3])> {
+) -> Option<(BlockId, [i32; 3])> {
     let (cell, id) = aim_target(world, eye, dir, reach)?;
     if expect.is_some_and(|e| e != cell) {
         return None;
@@ -878,7 +879,7 @@ fn drop_unsupported(
     world: &mut World,
     sent: &mut HashSet<ChunkPos>,
     cell: [i32; 3],
-) -> Vec<(u8, [i32; 3])> {
+) -> Vec<(BlockId, [i32; 3])> {
     let leaning = model::dependents(cell, |p| world.get_block(p[0], p[1], p[2]));
     let mut fell = Vec::new();
     for (at, id) in leaning {
@@ -904,7 +905,7 @@ fn place_block(
     sent: &mut HashSet<ChunkPos>,
     eye: [f32; 3],
     dir: [f32; 3],
-    block: u8,
+    block: BlockId,
     reach: f32,
 ) -> Option<[i32; 3]> {
     let hit = edit_hit(world, eye, dir, reach)?;
@@ -1033,7 +1034,7 @@ fn use_on(
             sent,
             eye,
             dir,
-            terrane_core::block::Block::Water as u8,
+            terrane_core::block::Block::Water as BlockId,
             reach,
         ),
     }
@@ -1261,7 +1262,7 @@ fn place_slab(
     dir: [f32; 3],
     hit: &Hit,
     cell: [i32; 3],
-    base: u8,
+    base: BlockId,
 ) -> Option<[i32; 3]> {
     use terrane_core::block::SlabHalf::{Bottom, Top};
     let carp = orvale_core::carpentry::slab_of;
@@ -1312,7 +1313,7 @@ fn place_slab(
 /// Whether `block` may go into `cell`. A cube goes into air or water. A plant (a cross-shaped block) goes into air
 /// only, and only on ground: the block under the cell must be earth (grass, dirt, path and the like), so a flower
 /// never hangs in the air, floats on water or stands on stone. An id past the block table is never placed.
-fn may_place(world: &mut World, cell: [i32; 3], block: u8) -> bool {
+fn may_place(world: &mut World, cell: [i32; 3], block: BlockId) -> bool {
     let Some(def) = orvale_core::blocks::def(block) else {
         return false;
     };
@@ -1455,11 +1456,11 @@ mod edit_tests {
                 clear(&mut world, x + dx, z + dz);
             }
         }
-        world.set_block(x, 250, z, Block::Stone as u8);
+        world.set_block(x, 250, z, Block::Stone as BlockId);
         world
     }
 
-    fn lantern_id(name: &str) -> u8 {
+    fn lantern_id(name: &str) -> BlockId {
         orvale_core::blocks::REGISTRY.id_of(name).expect(name)
     }
 
@@ -1532,8 +1533,8 @@ mod edit_tests {
         );
         assert_eq!(world.get_block(x, 252, z), AIR);
         // And it never goes into water or over a block.
-        world.set_block(x + 2, 250, z, Block::Water as u8);
-        world.set_block(x + 2, 249, z, Block::Stone as u8);
+        world.set_block(x + 2, 250, z, Block::Water as BlockId);
+        world.set_block(x + 2, 249, z, Block::Stone as BlockId);
         let eye = [x as f32 + 2.5, 252.5, z as f32 + 0.5];
         assert!(place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], base, reach()).is_none());
     }
@@ -1568,7 +1569,7 @@ mod edit_tests {
         }
         assert_eq!(
             world.get_block(x, 250, z),
-            Block::Stone as u8,
+            Block::Stone as BlockId,
             "the stone is untouched"
         );
     }
@@ -1578,7 +1579,7 @@ mod edit_tests {
         let (x, z) = (100, 100);
         let mut world = lantern_scene(x, z);
         // A hanging lantern in the cell below the stone: a ray down the cell's edge misses its box and meets the floor.
-        world.set_block(x + 3, 249, z, Block::Stone as u8);
+        world.set_block(x + 3, 249, z, Block::Stone as BlockId);
         world.set_block(x + 3, 250, z, lantern_id("lantern"));
         let edge = ray::cast(
             &mut world,
@@ -1587,7 +1588,7 @@ mod edit_tests {
             8.0,
         )
         .unwrap();
-        assert_eq!((edge.block, edge.id), ([x + 3, 249, z], Block::Stone as u8));
+        assert_eq!((edge.block, edge.id), ([x + 3, 249, z], Block::Stone as BlockId));
         let middle = ray::cast(
             &mut world,
             [x as f32 + 3.5, 253.0, z as f32 + 0.5],
@@ -1620,7 +1621,7 @@ mod edit_tests {
             world.set_block(c[0], c[1], c[2], lantern_id(state));
         }
         world.set_block(x + 3, 250, z, lantern_id("lantern"));
-        world.set_block(x + 3, 249, z, Block::Stone as u8);
+        world.set_block(x + 3, 249, z, Block::Stone as BlockId);
         // A lantern leaning on something else is not touched.
         world.set_block(x, 250, z, AIR);
         let mut fell = drop_unsupported(&mut world, &mut sent, [x, 250, z]);
@@ -1665,8 +1666,8 @@ mod edit_tests {
         let mut world = World::new(5, 1 << 28, None);
         let (x, z) = (5, 5);
         clear(&mut world, x, z);
-        world.set_block(x, 250, z, Block::Stone as u8);
-        world.set_block(x, 249, z, Block::Stone as u8);
+        world.set_block(x, 250, z, Block::Stone as BlockId);
+        world.set_block(x, 249, z, Block::Stone as BlockId);
         let mut sent: HashSet<ChunkPos> = HashSet::new();
         let chunk = ChunkPos::new(0, 0, 7, 0);
         sent.insert(chunk);
@@ -1675,7 +1676,7 @@ mod edit_tests {
         assert_eq!(world.get_block(x, 250, z), AIR, "the aimed block is gone");
         assert_eq!(
             world.get_block(x, 249, z),
-            Block::Stone as u8,
+            Block::Stone as BlockId,
             "only one block"
         );
         assert!(!sent.contains(&chunk), "its chunk is meshed again");
@@ -1695,7 +1696,7 @@ mod edit_tests {
             &mut sent,
             eye,
             [0.0, 1.0, 0.0],
-            Block::Stone as u8,
+            Block::Stone as BlockId,
             reach(),
         );
         assert_eq!(placed, None);
@@ -1707,7 +1708,7 @@ mod edit_tests {
         let mut world = World::new(5, 1 << 28, None);
         let (x, z) = (7, 7);
         clear(&mut world, x, z);
-        world.set_block(x, 250, z, Block::Stone as u8);
+        world.set_block(x, 250, z, Block::Stone as BlockId);
         let mut sent = HashSet::new();
         // Eye 5.5 blocks above the marble's top (y = 251), so the body (feet at 255.0) is clear of the cell at 251.
         let eye = [x as f32 + 0.5, 256.5, z as f32 + 0.5];
@@ -1723,7 +1724,7 @@ mod edit_tests {
         assert_eq!(world.get_block(x, 251, z), PLACE_BLOCK);
         assert_eq!(
             world.get_block(x, 250, z),
-            Block::Stone as u8,
+            Block::Stone as BlockId,
             "the aimed block stays"
         );
     }
@@ -1812,7 +1813,7 @@ mod edit_tests {
         let (dry, wet) = orvale_core::farming::ids();
         // The water changes at x = 31. The near tile is one block from it, the far tile four, both in its reach.
         let changed = [31, 250, 30];
-        world.set_block(changed[0], changed[1], changed[2], Block::Water as u8);
+        world.set_block(changed[0], changed[1], changed[2], Block::Water as BlockId);
         world.set_block(32, 250, 30, dry);
         world.set_block(35, 250, 30, dry);
         let mut jobs: WetJobs = HashMap::new();
@@ -1939,7 +1940,7 @@ mod edit_tests {
         let tuft = orvale_core::blocks::REGISTRY.id_of("grass_tuft").unwrap();
         // Eye 6.5 above the top of the block at 250, so the cell at 251 is in reach and clear of the body.
         let eye = [x as f32 + 0.5, 256.5, z as f32 + 0.5];
-        world.set_block(x, 250, z, Block::Stone as u8);
+        world.set_block(x, 250, z, Block::Stone as BlockId);
         assert_eq!(
             place_block(
                 &mut world,
@@ -1953,7 +1954,7 @@ mod edit_tests {
             "stone is not ground for a plant"
         );
         assert_eq!(world.get_block(x, 251, z), AIR, "nothing was placed");
-        world.set_block(x, 250, z, Block::Grass as u8);
+        world.set_block(x, 250, z, Block::Grass as BlockId);
         assert_eq!(
             place_block(
                 &mut world,
@@ -1973,7 +1974,7 @@ mod edit_tests {
         let mut world = World::new(5, 1 << 28, None);
         let (x, z) = (9, 9);
         clear(&mut world, x, z);
-        world.set_block(x, 250, z, Block::Stone as u8);
+        world.set_block(x, 250, z, Block::Stone as BlockId);
         let mut sent = HashSet::new();
         // Eye at 252: the feet (1.5 below) reach 250.5, inside the cell at 251, so the placement is refused.
         let eye = [x as f32 + 0.5, 252.0, z as f32 + 0.5];
@@ -1996,7 +1997,7 @@ mod edit_tests {
         let mut world = World::new(5, 1 << 28, None);
         let (x, z) = (13, 13);
         clear(&mut world, x, z);
-        world.set_block(x, 250, z, Block::Stone as u8);
+        world.set_block(x, 250, z, Block::Stone as BlockId);
         // Eye at 250.5 is inside the marble: no face is entered, so nothing is aimed at and nothing breaks.
         let eye = [x as f32 + 0.5, 250.5, z as f32 + 0.5];
         assert!(edit_hit(&mut world, eye, [0.0, 1.0, 0.0], reach()).is_none());
@@ -2009,7 +2010,7 @@ mod edit_tests {
             reach()
         )
         .is_none());
-        assert_eq!(world.get_block(x, 250, z), Block::Stone as u8);
+        assert_eq!(world.get_block(x, 250, z), Block::Stone as BlockId);
     }
 
     #[test]
@@ -2017,7 +2018,7 @@ mod edit_tests {
         let mut world = World::new(5, 1 << 28, None);
         let (x, z) = (11, 11);
         clear(&mut world, x, z);
-        world.set_block(x, 250, z, Block::Stone as u8);
+        world.set_block(x, 250, z, Block::Stone as BlockId);
         let down = [0.0, -1.0, 0.0];
         // Top of the marble is y = 251. Eye at 256.5 is 5.5 away, in reach; eye at 259.0 is 8 away, past the base
         // Reach (7.5), so not.
@@ -2047,7 +2048,7 @@ mod edit_tests {
         let (x, z) = (31, 4);
         clear(&mut world, x, z);
         clear(&mut world, x + 1, z);
-        world.set_block(x, 250, z, Block::Stone as u8);
+        world.set_block(x, 250, z, Block::Stone as BlockId);
         let mut sent: HashSet<ChunkPos> = HashSet::new();
         let neighbour = ChunkPos::new(0, 1, 7, 0);
         sent.insert(neighbour);
@@ -2065,13 +2066,13 @@ mod edit_tests {
         let mut world = World::new(5, 1 << 28, None);
         let (x, z) = (5, 5);
         clear(&mut world, x, z);
-        world.set_block(x, 250, z, Block::Marble as u8);
+        world.set_block(x, 250, z, Block::Marble as BlockId);
         let mut sent: HashSet<ChunkPos> = HashSet::new();
         let eye = [x as f32 + 0.5, 252.5, z as f32 + 0.5];
         assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], None, reach()).is_none());
         assert_eq!(
             world.get_block(x, 250, z),
-            Block::Marble as u8,
+            Block::Marble as BlockId,
             "marble stays"
         );
         assert!(sent.is_empty(), "nothing changed, so nothing is remeshed");
@@ -2094,8 +2095,8 @@ mod hydration_tests {
     /// A tilled cell high above the terrain, so no generated block is in the way.
     const T: [i32; 3] = [10, 150, 10];
 
-    fn water() -> u8 {
-        Block::Water as u8
+    fn water() -> BlockId {
+        Block::Water as BlockId
     }
 
     #[test]

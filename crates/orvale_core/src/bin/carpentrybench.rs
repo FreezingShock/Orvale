@@ -2,6 +2,7 @@
 //! the fence props of a dense grid (post and rails, with diagonals), the placed-prop scan of a chunk with no state
 //! blocks in it, and the slab lookups. A dev tool: no window, no GPU.
 //! Usage: cargo run --release -p orvale_core --bin carpentrybench
+use terrane_core::block::BlockId;
 use std::time::Instant;
 use terrane_core::{chunk::Chunk, CS};
 
@@ -15,7 +16,7 @@ fn main() {
 
     // 1. A dense fence field: a chequerboard of two woods, so every post has diagonal neighbours and rails.
     const N: i32 = 18;
-    let cell = |x: i32, z: i32| -> u8 {
+    let cell = |x: i32, z: i32| -> BlockId {
         if (0..N).contains(&x) && (0..N).contains(&z) {
             if (x + z) % 2 == 0 {
                 fence

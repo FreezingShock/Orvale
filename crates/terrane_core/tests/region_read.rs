@@ -1,5 +1,6 @@
 //! A save file that exists but cannot be read must not be rewritten over its saved edits. Before, a failed read
 //! counted as an empty file, so the next save replaced every edit in that region with this session's few.
+use terrane_core::block::BlockId;
 use std::fs;
 use terrane_core::{edit::Overrides, region::RegionStore, ChunkPos};
 
@@ -19,7 +20,7 @@ fn chunk(x: i32) -> ChunkPos {
     }
 }
 
-fn one_edit(block: u8) -> Overrides {
+fn one_edit(block: BlockId) -> Overrides {
     let mut o = Overrides::default();
     o.set(0, block);
     o

@@ -5,6 +5,7 @@
 //! The numbers are plain functions (`block_of`, `chunk_of`, `speed`, `coords`, `rows`), so they are tested without a
 //! window. The plates use the shared sharp plate style (`menu/plate.rs`). Colours and type sizes come in through
 //! `fps::Look`, so this file names no game look. Options > Interface turns the whole readout off (`show_fps`).
+use terrane_core::block::BlockId;
 use crate::hud::fps::{self, FpsMeter, Look};
 use crate::menu::look::body_font;
 use crate::menu::plate;
@@ -37,7 +38,7 @@ const GAP: f32 = 6.0;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Target {
     pub cell: [i32; 3],
-    pub id: u8,
+    pub id: BlockId,
     pub name: String,
 }
 

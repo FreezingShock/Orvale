@@ -6,15 +6,16 @@
 //! - The same entries over the same unedited chunk always give the same chunk, whatever order chunks loaded in.
 //! - When the generator changes, an edit still sits on the new terrain. A whole-chunk save would keep the old
 //!   terrain around the edit.
+use crate::block::BlockId;
 use crate::{chunk::Chunk, ChunkPos, CS, CS3};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Bytes per entry in an encoded delta: a u16 voxel index, then the block id (or `PLANT_GONE`).
-const ENTRY: usize = 3;
+const ENTRY: usize = 4;
 
 /// The marker that says a generated plant at this voxel was removed, rather than a block. Never a block id: the
 /// block table is far shorter than 255 entries.
-pub const PLANT_GONE: u8 = 255;
+pub const PLANT_GONE: BlockId = BlockId::MAX;
 
 /// The blocks a player has put in one chunk, and the generated plants the player has removed from it. Keyed by
 /// voxel index (see `chunk::idx`), so each voxel has one block entry and the last edit to it wins.
@@ -23,7 +24,7 @@ pub const PLANT_GONE: u8 = 255;
 /// breaking it again leaves the plant gone.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Overrides {
-    cells: BTreeMap<u16, u8>,
+    cells: BTreeMap<u16, BlockId>,
     plants: BTreeSet<u16>,
 }
 
@@ -37,7 +38,7 @@ impl Overrides {
     }
 
     /// Record that voxel `i` of the chunk is now `block`.
-    pub fn set(&mut self, i: usize, block: u8) {
+    pub fn set(&mut self, i: usize, block: BlockId) {
         debug_assert!(i < CS3);
         debug_assert!(block != PLANT_GONE, "PLANT_GONE is a marker, not a block");
         self.cells.insert(i as u16, block);
@@ -55,12 +56,12 @@ impl Overrides {
     }
 
     /// The edited block at voxel `i`, if the player changed it.
-    pub fn get(&self, i: usize) -> Option<u8> {
+    pub fn get(&self, i: usize) -> Option<BlockId> {
         self.cells.get(&(i as u16)).copied()
     }
 
     /// The block entries as (voxel index, block), in index order. Removed plants are not included.
-    pub fn cells(&self) -> impl Iterator<Item = (usize, u8)> + '_ {
+    pub fn cells(&self) -> impl Iterator<Item = (usize, BlockId)> + '_ {
         self.cells.iter().map(|(&i, &b)| (i as usize, b))
     }
 
@@ -86,11 +87,11 @@ impl Overrides {
         let mut o = Vec::with_capacity(self.len() * ENTRY);
         for (&i, &b) in &self.cells {
             o.extend(i.to_le_bytes());
-            o.push(b);
+            o.extend(b.to_le_bytes());
         }
         for &i in &self.plants {
             o.extend(i.to_le_bytes());
-            o.push(PLANT_GONE);
+            o.extend(PLANT_GONE.to_le_bytes());
         }
         o
     }
@@ -107,10 +108,10 @@ impl Overrides {
             if i as usize >= CS3 {
                 return None;
             }
-            if e[2] == PLANT_GONE {
+            if u16::from_le_bytes([e[2], e[3]]) == PLANT_GONE {
                 plants.insert(i);
             } else {
-                cells.insert(i, e[2]);
+                cells.insert(i, u16::from_le_bytes([e[2], e[3]]));
             }
         }
         Some(Self { cells, plants })
@@ -171,8 +172,8 @@ mod plant_tests {
 
     #[test]
     fn a_save_with_no_plant_records_still_decodes() {
-        // The format before plant removals: index 1 (little endian), block 3.
-        let ov = Overrides::decode(&[1, 0, 3]).expect("decodes");
+        // Index 1 and block 3, each a little-endian u16 (the entry is 4 bytes).
+        let ov = Overrides::decode(&[1, 0, 3, 0]).expect("decodes");
         assert_eq!(ov.get(1), Some(3));
         assert!(!ov.plant_removed(1));
     }

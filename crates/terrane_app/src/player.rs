@@ -5,6 +5,7 @@
 //! (`Msg::Solid`), and the body steps against those bits here. That keeps the physics off the world thread and
 //! adds no round trip per frame. A chunk the body has not received yet counts as solid, and the body waits
 //! until the chunk under its feet has arrived (see `App::update_player`).
+use terrane_core::block::BlockId;
 use glam::Vec3;
 use std::collections::HashMap;
 use terrane_core::{
@@ -33,8 +34,8 @@ const PITCH_LIMIT: f32 = 1.5;
 
 /// `u64` words in one chunk's bit array: one bit per cell.
 const WORDS: usize = CS3 / 64;
-const STONE: u8 = Block::Stone as u8;
-const WATER: u8 = Block::Water as u8;
+const STONE: BlockId = Block::Stone as BlockId;
+const WATER: BlockId = Block::Water as BlockId;
 
 /// Which cells of one finest-level chunk are solid, which are water and which block lantern light, one bit per
 /// cell in `idx` order. `occ` is the mesher's occlusion rule (see `terrane_core::mesh::occludes`): leaves, glass
@@ -46,7 +47,7 @@ pub(crate) struct Bits {
     /// Cells whose block has a collision box of its own (a slab, a fence): a bit per cell, and the block ids in cell
     /// order, so the body reads the real block there and collides with its box (`block::collider`).
     part: [u64; WORDS],
-    parts: Vec<(u16, u8)>,
+    parts: Vec<(u16, BlockId)>,
 }
 
 impl Bits {
@@ -177,7 +178,7 @@ fn locate(x: i32, y: i32, z: i32) -> (ChunkPos, usize) {
 impl Blocks for Collision {
     /// The core only asks whether a block is solid, water or neither, so the answer is one stone or water
     /// block id, or air. A chunk that has not arrived is stone: the body does not fall into unloaded ground.
-    fn block(&mut self, x: i32, y: i32, z: i32) -> u8 {
+    fn block(&mut self, x: i32, y: i32, z: i32) -> BlockId {
         let (pos, i) = locate(x, y, z);
         match self.chunks.get(&pos) {
             // Above the world's top nothing is ever generated: open sky, so flight has no ceiling.

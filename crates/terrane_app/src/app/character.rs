@@ -3,6 +3,7 @@
 //!
 //! Movement itself is `terrane_core::player`; the pose is `terrane_core::anim`; the camera is
 //! `terrane_core::camera`. This file turns their events into effects and builds the frame's figure triangles.
+use terrane_core::block::BlockId;
 use super::hand::Hand;
 use super::App;
 use crate::actor::{Frame, Model, Particle, Particles};
@@ -204,7 +205,7 @@ impl App {
     }
 
     /// The block the feet stand on, or air when there is none.
-    fn ground_block(&mut self) -> u8 {
+    fn ground_block(&mut self) -> BlockId {
         let f = self.player.body.feet;
         // The feet rest on the top of the block below, so look just under them.
         terrane_core::player::Blocks::block(
@@ -1602,7 +1603,7 @@ impl App {
 pub(super) fn skill_drop_count(
     line: &mut ButtonLine,
     ledger: &btn::Ledger,
-    block: u8,
+    block: BlockId,
     cell: [i32; 3],
 ) -> u32 {
     let Some(perk) =

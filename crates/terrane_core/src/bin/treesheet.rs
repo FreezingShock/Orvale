@@ -2,6 +2,7 @@
 //! A dev tool, like `worldmap`: no window, no input, no GPU. It is a stand-in for a game screenshot
 //! and shows the blocks as the generator makes them, with plain flat shading.
 //! Usage: cargo run --release -p terrane_core --bin treesheet -- [seed] [output folder]
+use terrane_core::block::BlockId;
 use std::{collections::HashMap, fs, path::PathBuf};
 use terrane_core::png;
 use terrane_core::{
@@ -26,23 +27,23 @@ struct Vox {
     c: [u8; 3],
 }
 
-const LEAVES: [u8; 16] = [
-    B::ForestGrass as u8,
-    B::ForestLight as u8,
-    B::OliveGrass as u8,
-    B::OliveLight as u8,
-    B::Leaf as u8,
-    B::LightLeaf as u8,
-    B::PineGrass as u8,
-    B::LeafMeadow as u8,
-    B::LeafForest as u8,
-    B::LeafForestLight as u8,
-    B::LeafOlive as u8,
-    B::LeafOliveLight as u8,
-    B::LeafPine as u8,
-    B::LeafPineLight as u8,
-    B::AutumnLeaf as u8,
-    B::GoldLeaf as u8,
+const LEAVES: [BlockId; 16] = [
+    B::ForestGrass as BlockId,
+    B::ForestLight as BlockId,
+    B::OliveGrass as BlockId,
+    B::OliveLight as BlockId,
+    B::Leaf as BlockId,
+    B::LightLeaf as BlockId,
+    B::PineGrass as BlockId,
+    B::LeafMeadow as BlockId,
+    B::LeafForest as BlockId,
+    B::LeafForestLight as BlockId,
+    B::LeafOlive as BlockId,
+    B::LeafOliveLight as BlockId,
+    B::LeafPine as BlockId,
+    B::LeafPineLight as BlockId,
+    B::AutumnLeaf as BlockId,
+    B::GoldLeaf as BlockId,
 ];
 
 fn main() -> std::io::Result<()> {
@@ -163,7 +164,7 @@ fn cubes(
     out: &mut Vec<Vox>,
 ) {
     let cell = 1i32 << lod;
-    let mut map: HashMap<(i32, i32, i32), u8> = HashMap::new();
+    let mut map: HashMap<(i32, i32, i32), BlockId> = HashMap::new();
     for &(cx, cy, cz) in chunks {
         let p = ChunkPos::new(lod, cx, cy, cz);
         let dense = g.generate(p).to_dense();

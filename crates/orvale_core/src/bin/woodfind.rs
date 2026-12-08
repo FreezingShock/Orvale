@@ -1,6 +1,7 @@
 //! Finds where each species log grows in the generated world, to aim capture shots at a real forest of each wood.
 //! A dev tool: no window, no GPU. Prints, for each log, the chunk column with the most of it and its ground height.
 //! Usage: cargo run --release -p orvale_core --bin woodfind -- [seed] [radius in chunks]
+use terrane_core::block::BlockId;
 use std::sync::Arc;
 use terrane_core::{plan::WorldPlan, world::World, ChunkPos, CS, WORLD_CHUNKS_Y};
 
@@ -25,7 +26,7 @@ fn main() {
     }
     world.prepare(&positions, threads);
     let shared = world.shared_for(&positions);
-    let logs: Vec<(&str, u8)> = orvale_core::blocks::WOODS
+    let logs: Vec<(&str, BlockId)> = orvale_core::blocks::WOODS
         .iter()
         .map(|w| w.0)
         .chain(["trunk", "birch"])

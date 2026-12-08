@@ -12,6 +12,7 @@ mod script;
 mod sky;
 mod switcher;
 
+use terrane_core::block::BlockId;
 use crate::capture::Capture;
 
 /// The title intro's time in a capture when TERRANE_INTRO_AT is not set: the finished intro.

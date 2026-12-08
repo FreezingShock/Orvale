@@ -35,6 +35,7 @@ pub(crate) fn switch_mode() -> SwitchMode {
 mod setup;
 pub(crate) mod shadow;
 
+use terrane_core::block::BlockId;
 use crate::{gpu_cull, gpu_time, pacing, pool, water};
 use std::sync::Arc;
 use terrane_ui::glass::Glass;
@@ -356,7 +357,7 @@ pub(crate) struct Gpu {
     pub(crate) outline_count: u32,
     pub(crate) outline_halo_count: u32,
     /// The block the outline is round, from the last `set_outline`. `build_outline` rebuilds the quads each frame.
-    pub(crate) outline_block: Option<([i32; 3], u8)>,
+    pub(crate) outline_block: Option<([i32; 3], BlockId)>,
     /// The crack lines on a block being broken: a line list in a dark shade, drawn after the outline.
     pub(crate) crack: wgpu::RenderPipeline,
     pub(crate) crack_buf: wgpu::Buffer,
@@ -394,7 +395,7 @@ impl Gpu {
     /// Show the outline of `block` (whose id is `id`), or hide it with `None`. The edges are rebuilt each frame by
     /// `build_outline`, so their width stays the same on screen at any distance. A model block (a lantern) is outlined
     /// round its own box, not its cell.
-    pub(crate) fn set_outline(&mut self, block: Option<([i32; 3], u8)>) {
+    pub(crate) fn set_outline(&mut self, block: Option<([i32; 3], BlockId)>) {
         self.outline_block = block;
         if block.is_none() {
             self.outline_count = 0;

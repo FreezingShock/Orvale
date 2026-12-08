@@ -1,5 +1,6 @@
 //! `RegionStore::load_edits_in`: the saved edits of the finest chunks inside a box. A coarse chunk reads this box
 //! (`World::apply_coarse_edits`), so negative positions, region edges and the exclusive upper bound must all hold.
+use terrane_core::block::BlockId;
 use std::fs;
 use terrane_core::{edit::Overrides, region::RegionStore, ChunkPos};
 
@@ -14,7 +15,7 @@ fn pos(x: i32, y: i32, z: i32) -> ChunkPos {
     ChunkPos::new(0, x, y, z)
 }
 
-fn edit(block: u8) -> Overrides {
+fn edit(block: BlockId) -> Overrides {
     let mut o = Overrides::default();
     o.set(0, block);
     o

@@ -3,6 +3,7 @@
 //!
 //! Each registry entry lands in exactly one category. The match below is exhaustive on `Layer`, so a new kind of gear
 //! fails to build until it is given a category. The test at the bottom fails if any registered item is missing.
+use terrane_core::block::BlockId;
 use crate::catalog::{self, Kind};
 use crate::gameplay::data;
 use crate::gameplay::inventory::{item_block, Stack};
@@ -56,7 +57,7 @@ pub struct Listing {
 
 /// Whether a block is the form of its model that the bag holds. The other states (a top slab, a hanging or wall
 /// lantern) are what a placement picks, so they are not items of their own.
-pub fn is_item_state(id: u8) -> bool {
+pub fn is_item_state(id: BlockId) -> bool {
     use terrane_core::{block::SlabHalf, model::Attach};
     // A log lying along an axis is the upright log's other state: the bag holds the upright one.
     if terrane_core::block::axis_info(id).is_some() {

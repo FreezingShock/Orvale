@@ -5,6 +5,7 @@
 //! natural branch takes the axis it runs along (`tree::grow_axes`), and the block shader draws the cut ends in rings
 //! on the axis faces and the bark on the others (`art_for`, and the grain bits in `block_art::table`). Breaking any
 //! variant drops the upright log.
+use terrane_core::block::BlockId;
 use crate::blocks::{self, AXIS_LOGS};
 use terrane_core::block::{mark_axis_block, Axis};
 
@@ -171,7 +172,7 @@ pub const LAB_BASE: [i32; 3] = [1024, 180, 1152];
 /// The log lab: a cobble platform with every log in three placements, each as `worker` would set it down for a face
 /// with that normal: a top face (upright), an x face (lying along x) and a z face (lying along z). The blocks come from
 /// `block::oriented`, the function placement uses.
-pub fn lab_cells() -> Vec<([i32; 3], u8)> {
+pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
     let [bx, by, bz] = LAB_BASE;
     let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];

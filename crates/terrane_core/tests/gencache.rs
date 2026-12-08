@@ -1,5 +1,6 @@
 //! The generated-chunk cache must return exactly what generation returns, must notice when the
 //! generator's code changes, and must survive damaged or oversized folders without changing a mesh.
+use terrane_core::block::BlockId;
 use std::{
     collections::HashSet,
     fs,
@@ -110,18 +111,18 @@ fn a_player_edit_still_wins_over_the_cache() {
     {
         let mut w = World::new(seed, 1 << 28, Some(RegionStore::open(&saves).unwrap()))
             .with_gen_cache(Some(GenCache::open(dir.join("cache"), seed, "").unwrap()));
-        w.set_block(3, ground + 20, 4, B::Marble as u8);
+        w.set_block(3, ground + 20, 4, B::Marble as BlockId);
         assert!(w.flush().unwrap() > 0);
     }
     // With the saves: the edit is what the world shows.
     let mut w = World::new(seed, 1 << 28, Some(RegionStore::open(&saves).unwrap()))
         .with_gen_cache(Some(GenCache::open(dir.join("cache"), seed, "").unwrap()));
-    assert_eq!(w.get_block(3, ground + 20, 4), B::Marble as u8);
+    assert_eq!(w.get_block(3, ground + 20, 4), B::Marble as BlockId);
     drop(w);
     // Without the saves but with the cache: the cache holds the unedited terrain, never the edit.
     let mut w = World::new(seed, 1 << 28, None)
         .with_gen_cache(Some(GenCache::open(dir.join("cache"), seed, "").unwrap()));
-    assert_ne!(w.get_block(3, ground + 20, 4), B::Marble as u8);
+    assert_ne!(w.get_block(3, ground + 20, 4), B::Marble as BlockId);
     let _ = fs::remove_dir_all(&dir);
 }
 

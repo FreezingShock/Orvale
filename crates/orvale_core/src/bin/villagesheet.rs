@@ -1,6 +1,7 @@
 //! Draws the spawn village from the generator's own output, to PNG files: an oblique view and a top-down map.
 //! A dev tool, like `treesheet`: no window, no input, no GPU. Flat shading, no textures.
 //! Usage: cargo run --release -p terrane_core --bin villagesheet -- [seed] [output folder] [half-width in blocks]
+use terrane_core::block::BlockId;
 use std::{fs, path::PathBuf, sync::Arc};
 use terrane_core::png;
 /// Four corners of a face, in blocks.
@@ -36,12 +37,12 @@ fn main() -> std::io::Result<()> {
     // which is every face the oblique view can see.
     let (y0, y1) = (ground - BELOW, ground + ABOVE);
     let n = (2 * half) as usize;
-    let mut cols = vec![0u8; n * n]; // top block per column, for the top-down map
+    let mut cols = vec![0 as BlockId; n * n]; // top block per column, for the top-down map
     let mut vox: Vec<(i32, i32, i32, [u8; 3])> = Vec::new();
     // One extra row and column so the +x and +z neighbours of the last column are sampled too.
     let m = n + 1;
     let h = (y1 - y0 + 2) as usize;
-    let mut grid = vec![0u8; m * m * h];
+    let mut grid = vec![0 as BlockId; m * m * h];
     let at = |x: i32, y: i32, z: i32| {
         ((x + half) as usize * m + (z + half) as usize) * h + (y - y0) as usize
     };
@@ -54,10 +55,10 @@ fn main() -> std::io::Result<()> {
     }
     for z in -half..half {
         for x in -half..half {
-            let mut top = B::Air as u8;
+            let mut top = B::Air as BlockId;
             for y in (y0..=y1).rev() {
                 let b = grid[at(x, y, z)];
-                if b != B::Air as u8 {
+                if b != B::Air as BlockId {
                     top = b;
                     break;
                 }
@@ -65,7 +66,7 @@ fn main() -> std::io::Result<()> {
             cols[(x + half) as usize * n + (z + half) as usize] = top;
             for y in y0..=y1 {
                 let b = grid[at(x, y, z)];
-                if b == B::Air as u8 {
+                if b == B::Air as BlockId {
                     continue;
                 }
                 let exposed = grid[at(x + 1, y, z)] == 0

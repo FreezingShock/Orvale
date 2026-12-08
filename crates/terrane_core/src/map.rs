@@ -10,6 +10,7 @@
 //! - `downsample` builds the coarser map levels from four finer tiles, so a zoomed-out map draws few, small images.
 //!
 //! Everything here is pure CPU work with no dependencies, so the app can run it on its own thread and test it here.
+use crate::block::BlockId;
 use crate::{chunk::Chunk, CS, SEA};
 use std::{
     collections::HashMap,
@@ -80,10 +81,10 @@ impl Cell {
 
 /// How `summarize` reads blocks: which it looks through, which are water and foliage, and each block's top colour.
 pub struct Reader<'a> {
-    pub skip: &'a dyn Fn(u8) -> bool,
-    pub is_water: &'a dyn Fn(u8) -> bool,
-    pub is_leaf: &'a dyn Fn(u8) -> bool,
-    pub color: &'a dyn Fn(u8, i32, i32) -> [u8; 3],
+    pub skip: &'a dyn Fn(BlockId) -> bool,
+    pub is_water: &'a dyn Fn(BlockId) -> bool,
+    pub is_leaf: &'a dyn Fn(BlockId) -> bool,
+    pub color: &'a dyn Fn(BlockId, i32, i32) -> [u8; 3],
 }
 
 /// The highest block of each of the 32 x 32 columns of one chunk column, at level of detail `lod`.
@@ -113,7 +114,7 @@ pub fn summarize(lod: u8, cx: i32, cz: i32, column: &[Option<&Chunk>], read: &Re
                 (cz * cs as i32 + lz as i32) * cell,
             );
             let mut water_top: Option<i32> = None;
-            let mut found: Option<(i32, u8)> = None;
+            let mut found: Option<(i32, BlockId)> = None;
             'down: for cy in (0..column.len()).rev() {
                 if empty[cy] {
                     continue;
@@ -954,12 +955,12 @@ mod tests {
         cloud: [[246, 240, 246], [226, 222, 236], [196, 192, 216]],
     };
 
-    fn col(b: u8, _x: i32, _z: i32) -> [u8; 3] {
-        [b * 10, 100, 100]
+    fn col(b: BlockId, _x: i32, _z: i32) -> [u8; 3] {
+        [(b * 10) as u8, 100, 100]
     }
 
-    fn column_with(blocks: &[(usize, u8)]) -> Chunk {
-        let mut d = vec![0u8; crate::CS3];
+    fn column_with(blocks: &[(usize, BlockId)]) -> Chunk {
+        let mut d = vec![0 as BlockId; crate::CS3];
         for &(y, b) in blocks {
             for z in 0..CS {
                 for x in 0..CS {

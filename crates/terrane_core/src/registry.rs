@@ -12,6 +12,8 @@
 //!   for the lighting pass that reads it.
 //! - `material`: the sound and break particles. Sound files and particles come in a later pass.
 
+use crate::block::BlockId;
+
 /// The shape a block fills its cell with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
@@ -126,7 +128,7 @@ impl Registry {
     }
 
     /// The definition for a block id, or `None` for an id past the table.
-    pub fn get(&self, id: u8) -> Option<&'static BlockDef> {
+    pub fn get(&self, id: BlockId) -> Option<&'static BlockDef> {
         self.defs.get(id as usize)
     }
 
@@ -140,11 +142,11 @@ impl Registry {
     }
 
     /// The id of the block with this name, if any.
-    pub fn id_of(&self, name: &str) -> Option<u8> {
+    pub fn id_of(&self, name: &str) -> Option<BlockId> {
         self.defs
             .iter()
             .position(|d| d.name == name)
-            .and_then(|i| u8::try_from(i).ok())
+            .and_then(|i| BlockId::try_from(i).ok())
     }
 
     /// Checks the table: at most 256 entries, every name a valid key and unique, and no shape that the mesher

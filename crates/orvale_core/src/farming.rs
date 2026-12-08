@@ -5,6 +5,7 @@
 //! (`terrane_core::block::mark_shaved_block`). It has two ids, dry and wet, so the look says which it is. Water within
 //! `HYDRATION_RADIUS` blocks, in the same layer or one below, keeps it wet. The world thread re-checks it whenever water
 //! or the tilled block changes near it (`terrane_app::worker`).
+use terrane_core::block::BlockId;
 use crate::blocks;
 use crate::gameplay::inventory::Stack;
 use crate::gameplay::item::Layer;
@@ -29,17 +30,17 @@ pub const SEEDS: &str = "orvale:wheat_seeds";
 /// Fertilizer. Right-click tilled dirt with a crop in it to move the crop on by 1 to 3 stages.
 pub const FERTILIZER: &str = "orvale:fertilizer";
 
-static IDS: OnceLock<(u8, u8)> = OnceLock::new();
-static CROPS: OnceLock<Vec<(u8, u8)>> = OnceLock::new();
+static IDS: OnceLock<(BlockId, BlockId)> = OnceLock::new();
+static CROPS: OnceLock<Vec<(BlockId, u8)>> = OnceLock::new();
 
 /// The block id of a crop at `stage` (see `crops::stage_block`), or `None` past the last stage.
-pub fn crop_id(stage: u8) -> Option<u8> {
+pub fn crop_id(stage: u8) -> Option<BlockId> {
     let name = crate::crops::stage_block(stage)?;
     blocks::REGISTRY.id_of(name)
 }
 
 /// The stage a crop block stands for, `(block id, stage)` for every crop block. `None` for any other block.
-pub fn crop_stage(id: u8) -> Option<u8> {
+pub fn crop_stage(id: BlockId) -> Option<u8> {
     CROPS
         .get_or_init(|| {
             (0..=crate::crops::RIPE)
@@ -52,7 +53,7 @@ pub fn crop_stage(id: u8) -> Option<u8> {
 }
 
 /// The ids of the dry and the wet tilled block, `(dry, wet)`.
-pub fn ids() -> (u8, u8) {
+pub fn ids() -> (BlockId, BlockId) {
     *IDS.get_or_init(|| {
         let id = |name: &str| {
             blocks::REGISTRY
@@ -75,13 +76,13 @@ pub fn register() {
 }
 
 /// Whether a block id is tilled dirt, dry or wet.
-pub fn is_tilled(id: u8) -> bool {
+pub fn is_tilled(id: BlockId) -> bool {
     let (dry, wet) = ids();
     id == dry || id == wet
 }
 
 /// The tilled block for a cell: wet or dry.
-pub fn tilled_for(wet: bool) -> u8 {
+pub fn tilled_for(wet: bool) -> BlockId {
     let (dry, wet_id) = ids();
     if wet {
         wet_id
@@ -122,7 +123,7 @@ pub fn hydrated(cell: [i32; 3], mut water_at: impl FnMut([i32; 3]) -> bool) -> b
 }
 
 /// Whether a block id is water (the source or a flowing level). Used by the hydration check.
-pub fn water(id: u8) -> bool {
+pub fn water(id: BlockId) -> bool {
     is_water(id)
 }
 
@@ -159,9 +160,9 @@ pub const LAB_BASE: [i32; 3] = [1536, 180, 1024];
 
 /// The blocks of the farm lab, by world cell. A stone platform, a water channel of six cells, and tilled rows on the
 /// top layer: wet on the rows beside the channel, dry on the rows six blocks away (outside the four-block reach).
-pub fn lab_cells() -> Vec<([i32; 3], u8)> {
+pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
-    let (stone, water) = (id("stone"), terrane_core::block::Block::Water as u8);
+    let (stone, water) = (id("stone"), terrane_core::block::Block::Water as BlockId);
     let (dry, wet) = ids();
     let [bx, by, bz] = LAB_BASE;
     let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
@@ -294,7 +295,7 @@ mod tests {
             Some(dry),
             "a dry row six blocks from the channel"
         );
-        assert_eq!(at(-3, 0), Some(terrane_core::block::Block::Water as u8));
+        assert_eq!(at(-3, 0), Some(terrane_core::block::Block::Water as BlockId));
     }
 
     #[test]
