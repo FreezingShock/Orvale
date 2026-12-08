@@ -7,7 +7,7 @@
 use crate::model::Dir;
 
 /// Slab thickness in blocks.
-pub const THICK: f32 = 3.0 / 16.0;
+pub const THICK: f32 = 4.0 / 16.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub struct Door {
