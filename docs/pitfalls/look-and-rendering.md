@@ -55,3 +55,5 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
   ribbon and the dither. Both were seen only on llvmpipe under Xvfb, so check the PC before calling either a bug.
 
 - **Area background takes clicks and lifts the layer.** A full-size egui Area is clickable on its empty background. A click there moved the Pack above the Hearthbook, which then stopped taking clicks. Instead: Set .interactable(false) on a background Area whose children have their own widgets, and test the click on empty space.
+
+- **Measure and draw a label in the same font.** The health bar value was measured in the number face but drawn in Spectral, so the label's width and its paint did not match. Caught by eye in the 3x capture, not by a test. Instead: Measure and paint with one font call (look::number_font / paint_digits). Check the 3x crop of every label you touch.
