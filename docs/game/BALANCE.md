@@ -23,7 +23,7 @@ For comparison, the old curve (`40 L²`, cap 99) needed 4,000 XP for level 10 an
 
 Heirloom seeds (`hub/mod.rs`, one per 10 levels above 20) still work. With the cap at 50, the top earns 3 per skill, not 7.
 
-## 2. Armour Health and Defense (already in code; correction)
+## 2. Armour Health and Defense (live: current numbers kept, Nate, 8 Dec)
 
 Health and Defense on armour are already wired, not missing. Each piece gives them in `stats.rs` (`gear_lines`), and each armour set's two- and four-piece bonuses are rows in `stats.rs` (`set_rows`). Current per-piece values:
 
@@ -33,7 +33,7 @@ Health and Defense on armour are already wired, not missing. Each piece gives th
 | 4 | 25 | 10 |
 | 8 | 45 | 18 |
 
-Base Health is 100 (`stats.rs`). The earlier table in this doc proposed 5 × tier and 2 × tier per piece, with a flat +4 Health and +8 Defense per tier for the 2- and 4-piece bonuses. Those would replace the current numbers, and the per-set rows already differ by set. Nate decides whether to keep the current numbers or to adopt that table. Nothing has been changed yet.
+Base Health is 100 (`stats.rs`). These are the live numbers: Nate chose to keep them (8 Dec). The proposed table this doc used to carry (5 × tier and 2 × tier per piece, +4 Health and +8 Defense per tier for the set bonuses) is dropped, and the per-set rows in `stats.rs` stand as they are.
 
 ## 3. Sword power per tier (kept)
 
