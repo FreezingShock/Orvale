@@ -327,6 +327,9 @@ pub fn glow_at(age: f32) -> u32 {
 const MAX_REVEALS: usize = 20_000;
 const REVEAL_KEEP_BLOCKS: f32 = 1500.0;
 
+/// How many chunks down `Pool::chunk_gate` looks for the ground under a water-only chunk.
+const WATER_GATE_DEPTH: i32 = 4;
+
 /// Coarsest level `Pool::on_screen` looks for.
 const MAX_LOD: u8 = 7;
 
@@ -523,6 +526,32 @@ impl Pool {
             }
         }
         self.assembling.retain(|p| !done.contains(p));
+    }
+
+    /// The instance code (see `instance_code`) to draw a chunk's water or glass with, or `None` while that chunk is
+    /// still hidden. Water and glass are drawn outside the pool, so they must follow the ground's reveal: without
+    /// this a hidden chunk's sea sheet shows over missing seabed, and it does not rise with the terrain.
+    ///
+    /// A chunk with solid faces uses its own entry. A chunk with none (open water or glass only) follows the chunk
+    /// below it in the same column, which holds the seabed or floor, and shows at once when ground over it is already
+    /// on screen (a level swap). With nothing below it in the pool it shows: there is no ground to wait for.
+    pub fn chunk_gate(&self, pos: ChunkPos) -> Option<u32> {
+        let code = |e: &Entry| (!e.hidden).then(|| instance_code(pos.lod as u32, e.rise, e.glow));
+        if let Some(e) = self.chunks.get(&pos) {
+            return code(e);
+        }
+        if self.instant || self.plain || self.on_screen(pos) {
+            return Some(instance_code(pos.lod as u32, 0, 0));
+        }
+        for dy in 1..=WATER_GATE_DEPTH {
+            if let Some(e) = self
+                .chunks
+                .get(&ChunkPos::new(pos.lod, pos.x, pos.y - dy, pos.z))
+            {
+                return code(e);
+            }
+        }
+        Some(instance_code(pos.lod as u32, 0, 0))
     }
 
     /// True when ground that `pos` covers is already drawn by a revealed chunk of any level: the chunk itself (a
@@ -897,6 +926,23 @@ mod tests {
         assert!(pool.on_screen(ChunkPos::new(1, 2, 0, 3))); // a remesh of itself
         assert!(!pool.on_screen(ChunkPos::new(0, 6, 0, 7))); // beside it
         assert!(!pool.on_screen(ChunkPos::new(0, 18, 1, 19))); // over a chunk that is still hidden
+    }
+
+    #[test]
+    fn water_and_glass_follow_the_ground_they_sit_on() {
+        let mut pool = Pool::new();
+        let hidden = ChunkPos::new(0, 4, 0, 4);
+        let shown = ChunkPos::new(0, 8, 0, 8);
+        pool.chunks.insert(hidden, shown_entry(hidden, false, true));
+        pool.chunks.insert(shown, shown_entry(shown, true, false));
+        // A chunk with solid faces uses its own state.
+        assert_eq!(pool.chunk_gate(hidden), None);
+        assert!(pool.chunk_gate(shown).is_some());
+        // A water-only chunk above hidden seabed waits; above revealed seabed it shows.
+        assert_eq!(pool.chunk_gate(ChunkPos::new(0, 4, 1, 4)), None);
+        assert!(pool.chunk_gate(ChunkPos::new(0, 8, 2, 8)).is_some());
+        // With no ground under it in the pool there is nothing to wait for.
+        assert!(pool.chunk_gate(ChunkPos::new(0, 30, 1, 30)).is_some());
     }
 
     #[test]
