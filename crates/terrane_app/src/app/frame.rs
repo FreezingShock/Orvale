@@ -294,6 +294,13 @@ impl App {
                         self.profile.collections.record(key, 1);
                     }
                     self.hud.broke_n(block, cell, count, mods.ore_luck, now);
+                    let centre = Vec3::new(
+                        cell[0] as f32 + 0.5,
+                        cell[1] as f32 + 0.5,
+                        cell[2] as f32 + 0.5,
+                    );
+                    self.character
+                        .break_burst(centre, orvale_core::blocks::color(block));
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
                     if self.capture.is_none() {
                         if let Some(sound) = orvale_core::sound::broke(block) {
