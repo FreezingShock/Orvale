@@ -969,7 +969,7 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
                     hovered: hovered == Some(k),
                     key: Some(k + 1),
                     edge: shown.and_then(rarity_edge),
-                    edge_alpha: hotbar::edge_alpha(hud.hotbar_motion.slide(), k),
+                    edge_alpha: 1.0,
                     look: &look,
                 };
                 hotbar::paint_cell(&p, r, &cell, |p, r, sel| {

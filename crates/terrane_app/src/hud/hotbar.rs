@@ -138,7 +138,7 @@ pub struct Cell<'a> {
     pub hovered: bool,
     pub key: Option<usize>,
     pub edge: Option<Rgb>,
-    /// How strongly the rarity edge shows, 0 to 1. The slide hides it while the outline passes over the cell.
+    /// How strongly the rarity edge shows, 0 to 1. Every key shows its rarity at full strength.
     pub edge_alpha: f32,
     pub look: &'a Look,
 }
@@ -210,17 +210,6 @@ impl Motion {
         }
         moving
     }
-}
-
-/// How much cell `k`'s rarity edge shows while the slide is at `slide`: full when the outline has arrived on it,
-/// gone once the slide is a fifth of a key away, so the edges do not fight the outline as it passes.
-pub fn edge_alpha(slide: f32, k: usize) -> f32 {
-    // A rarity capture shows every cell's rarity at once, so the mockups compare all the treatments on the bar.
-    if PREVIEW.load(Ordering::Relaxed) != u8::MAX {
-        return 1.0;
-    }
-    let d = (slide - k as f32).abs();
-    1.0 - ((d - 0.05) / 0.15).clamp(0.0, 1.0)
 }
 
 /// The cell's rectangle for key `k`: laid out along the bar, lifted by `lift` and by its hover.
@@ -539,13 +528,6 @@ mod tests {
         let glass = back_rect(b);
         let lifted = cell_rect(b, 4, LIFT, 0.0);
         assert!(lifted.top() < glass.top());
-    }
-
-    #[test]
-    fn the_rarity_edge_shows_on_arrival_and_fades_out_mid_slide() {
-        assert!((edge_alpha(4.0, 4) - 1.0).abs() < 1e-6);
-        assert!(edge_alpha(4.5, 4) < 1e-6);
-        assert!(edge_alpha(4.1, 4) > 0.0 && edge_alpha(4.1, 4) < 1.0);
     }
 
     #[test]
