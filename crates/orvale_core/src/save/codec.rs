@@ -137,7 +137,15 @@ fn to_canonical_keys(lines: &mut Vec<String>) {
 
 /// Keys that were renamed: the old key, then the key it became. Reading maps the old one to the new.
 /// Redstone was renamed Redspark (7 Dec): saves naming `orvale:redstone_dust` read as `orvale:redspark_dust`.
-const ALIASES: &[(&str, &str)] = &[("redstone_dust", "redspark_dust")];
+/// Olive grass was retired on 8 Dec 2026: saves naming it read as the grass block (the same list as
+/// `ids::RETIRED_BLOCKS`, kept here for the bag and drops).
+const ALIASES: &[(&str, &str)] = &[
+    ("redstone_dust", "redspark_dust"),
+    ("olive_grass", "grass"),
+    ("olive_light", "grass"),
+    ("olive_grass_slab", "grass_slab"),
+    ("olive_grass_slab_top", "grass_slab_top"),
+];
 
 /// Most bag slots a save may name, so a damaged header cannot ask for a huge bag.
 const MAX_SLOTS: usize = 512;

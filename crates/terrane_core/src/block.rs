@@ -24,7 +24,10 @@ pub enum Block {
     Birch,
     ForestGrass,
     ForestLight,
+    /// Retired (7 Dec 2026): the olive ground was the grass block in autumn and steppe colour. Nothing generates it
+    /// now; the id stays so saves and caches keep their numbers, and `BlockIds` reads it as `Grass`.
     OliveGrass,
+    /// Retired, see `OliveGrass`.
     OliveLight,
     PineGrass,
     PineLight,
