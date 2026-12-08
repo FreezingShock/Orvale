@@ -242,7 +242,10 @@ impl App {
                 }
                 Ok(Msg::Target(target)) => {
                     self.aimed = target;
-                    gpu.set_outline(target.map(|a| (a.block, a.id)));
+                    gpu.set_outline(
+                        target.map(|a| (a.block, a.id)),
+                        target.and_then(|a| a.other),
+                    );
                 }
                 Ok(Msg::Stats(stats)) => self.world_stats = stats,
                 Ok(Msg::Placed(block, _cell, slot)) => {
@@ -278,7 +281,7 @@ impl App {
                             orvale_core::farming::WATER_BUCKET,
                             orvale_core::farming::BUCKET,
                         )),
-                        UseKind::Till | UseKind::Plant | UseKind::Fertilize => None,
+                        UseKind::Till | UseKind::Plant | UseKind::Fertilize | UseKind::Door => None,
                     };
                     if let (Some(slot), Some((from, to))) = (slot, swap) {
                         swap_bucket_in(&mut self.profile.inventory, slot, from, to);
