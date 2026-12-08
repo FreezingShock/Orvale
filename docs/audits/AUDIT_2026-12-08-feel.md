@@ -12,7 +12,7 @@ Sizes: S is under half a day, M is one PR with a test or capture, L is several P
 
 | # | Item | Size | Status |
 |---|------|------|--------|
-| 1 | Mining gives no per-hit feedback: the crack stage advances in silence, and the only sound is the final break | S | Shipped in PR, see below |
+| 1 | Mining gives no per-hit feedback: the crack stage advances in silence, and the only sound is the final break | S | In progress: next PR on this branch |
 | 2 | A block break has no debris: the block vanishes with a sound, no puff of its material | M | Next |
 | 3 | A hard landing has no camera response: the eye does not dip, so a 10-block fall reads the same as a step | S | Next |
 | 4 | Mouse look is raw: `Player::look` applies the delta with no smoothing or acceleration curve, so a flick stops dead | S | Ask Nate (taste) |
@@ -28,9 +28,9 @@ Sizes: S is under half a day, M is one PR with a test or capture, L is several P
 | 14 | The title panorama camera has no ease-in from the title's first frame | S | Read from code only |
 | 15 | Render: the shadow map is redrawn every frame even when the sun has not moved (sky.rs keeps it stepped, so a cache is possible) | M | Needs a perf bench |
 
-## Shipped in this thread
+## Planned from this audit
 
-- **Item 1, mining hit tick (PR, see the thread).** Each crack stage change plays one soft tap of the block's own material, at a third of the world volume. It uses the existing `Sound::Place` voice, so no new sound file or synth part is needed.
+- **Item 1, mining hit tick (next PR).** Each crack stage change plays one soft tap of the block's own material, at a third of the world volume. It uses the existing `Sound::Place` voice, so no new sound file or synth part is needed.
 
 ## Not verified
 
