@@ -2,7 +2,7 @@
 # A click on a hotbar cell places the hand there (all of it on a left click, one on a right click). The grid shows
 # each item as one, with no count. Needs cheats on (see docs/REFERENCE.md) for /gamemode creative.
 # Coordinates at 1280x720 with the creative window open: first grid cell (406,282), grid pitch 56 px, hotbar row at
-# y 570, hotbar cell 1 at (406,570) and cell 2 at (462,570).
+# y 596, hotbar cell 1 at (416,596) and cell 2 at (472,596).
 wait_ms 3000
 click left 640 466
 wait_ms 2500
@@ -19,17 +19,17 @@ click left 406 282
 wait 10
 shot creative_grabbed_stack
 # Left click on hotbar cell 1 places the whole stack there.
-click left 406 570
+click left 416 596
 wait 10
 shot creative_placed_stack
 # Right click on the second item takes one; right click on hotbar cell 2 places it.
 click right 462 282
 wait 10
-click right 462 570
+click right 472 596
 wait 10
 shot creative_placed_one
 # Right click on hotbar cell 1 takes one of its 99: the cell keeps showing the rest (98), not an empty slot.
-click right 406 570
+click right 416 596
 wait 10
 shot hotbar_right_pick_keeps_rest
 log done

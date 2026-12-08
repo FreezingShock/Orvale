@@ -135,54 +135,83 @@ pub enum SlabHalf {
     Top,
 }
 
-/// A slab block: a half-height cube drawn by the mesher, not by the prop layer. `base` is the full block it is cut
-/// from: the slab takes that block's art, colour and season, so it matches the world block. The game marks its slabs
-/// once at start (`mark_slab_block`). Nothing is marked by default.
+/// A vertical span in sixteenths of a cell: `lo` is the bottom, `hi` the top, `0 <= lo < hi <= 16`. A slab is a
+/// span of 8 (bottom `0..8`, top `8..16`). A tilled dirt block is `0..15`: the top sixteenth is shaved off.
+pub const SPAN_FULL: u8 = 16;
+
+/// A slab-style block: a cut cell drawn by the mesher, not by the prop layer. `base` is the full block it is cut from:
+/// it takes that block's art, colour and season, so it matches the world block. `lo` and `hi` are its span in
+/// sixteenths (see `SPAN_FULL`); `half` is the slab half, kept for the slab callers (for a shaved block it is `Bottom`).
+/// The game marks these once at start (`mark_slab_block`, `mark_shaved_block`). Nothing is marked by default.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SlabInfo {
     pub base: u8,
     pub half: SlabHalf,
+    pub lo: u8,
+    pub hi: u8,
 }
 
-/// One word per block id: 0 when the block is not a slab, else `1 | half << 1 | base << 8`.
-static SLABS: [std::sync::atomic::AtomicU16; 256] =
-    [const { std::sync::atomic::AtomicU16::new(0) }; 256];
+/// One word per block id: bit 0 marked, bits 1-5 `lo`, bits 6-10 `hi`, bits 16-23 `base`. 0 when not a slab.
+static SLABS: [std::sync::atomic::AtomicU32; 256] =
+    [const { std::sync::atomic::AtomicU32::new(0) }; 256];
 
-/// Marks `id` as a slab of block `base` filling `half` of its cell. A slab collides as its half cell
-/// (`mark_collider` is called for it). Air cannot be marked.
-pub fn mark_slab_block(id: u8, base: u8, half: SlabHalf) {
-    if id == AIR {
+/// Marks `id` as a cut block of block `base` filling the span `lo..hi` (sixteenths) of its cell. It collides as that
+/// span (`mark_collider`). Air cannot be marked. Returns nothing; an out-of-range span is ignored.
+pub fn mark_span_block(id: u8, base: u8, lo: u8, hi: u8) {
+    if id == AIR || lo >= hi || hi > SPAN_FULL {
         return;
     }
-    let h = u16::from(half == SlabHalf::Top);
     SLABS[id as usize].store(
-        1 | h << 1 | (base as u16) << 8,
+        1 | u32::from(lo) << 1 | u32::from(hi) << 6 | u32::from(base) << 16,
         std::sync::atomic::Ordering::Relaxed,
     );
     mark_collider(
         id,
-        match half {
-            SlabHalf::Bottom => [0.0, 0.0, 0.0, 1.0, 0.5, 1.0],
-            SlabHalf::Top => [0.0, 0.5, 0.0, 1.0, 1.0, 1.0],
-        },
+        [
+            0.0,
+            f32::from(lo) / 16.0,
+            0.0,
+            1.0,
+            f32::from(hi) / 16.0,
+            1.0,
+        ],
     );
 }
 
-/// The slab facts of block `b`, or `None` when it is not a slab.
+/// Marks `id` as a slab of block `base` filling `half` of its cell (the span 0..8 or 8..16).
+pub fn mark_slab_block(id: u8, base: u8, half: SlabHalf) {
+    match half {
+        SlabHalf::Bottom => mark_span_block(id, base, 0, 8),
+        SlabHalf::Top => mark_span_block(id, base, 8, 16),
+    }
+}
+
+/// Marks `id` as a full cell of block `base` with its top shaved to `top` sixteenths (tilled dirt is 15).
+pub fn mark_shaved_block(id: u8, base: u8, top: u8) {
+    mark_span_block(id, base, 0, top);
+}
+
+/// The slab facts of block `b`, or `None` when it is not a slab (nor a shaved block).
 #[inline]
 pub fn slab_info(b: u8) -> Option<SlabInfo> {
     let w = SLABS[b as usize].load(std::sync::atomic::Ordering::Relaxed);
-    (w & 1 != 0).then(|| SlabInfo {
-        base: (w >> 8) as u8,
-        half: if w & 2 != 0 {
-            SlabHalf::Top
-        } else {
-            SlabHalf::Bottom
-        },
+    (w & 1 != 0).then(|| {
+        let lo = ((w >> 1) & 31) as u8;
+        let hi = ((w >> 6) & 31) as u8;
+        SlabInfo {
+            base: (w >> 16) as u8,
+            half: if lo >= 8 {
+                SlabHalf::Top
+            } else {
+                SlabHalf::Bottom
+            },
+            lo,
+            hi,
+        }
     })
 }
 
-/// Whether block `b` is a slab.
+/// Whether block `b` is a slab or a shaved block: a cut cell that the mesher draws, not a whole cube.
 #[inline]
 pub fn is_slab(b: u8) -> bool {
     SLABS[b as usize].load(std::sync::atomic::Ordering::Relaxed) & 1 != 0
