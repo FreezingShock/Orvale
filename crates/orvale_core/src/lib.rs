@@ -17,6 +17,8 @@ pub mod character_fx;
 pub mod commands;
 pub mod containers;
 pub mod crops;
+pub mod door_edits;
+pub mod doors;
 pub mod farming;
 pub mod gameplay;
 pub mod ground;
