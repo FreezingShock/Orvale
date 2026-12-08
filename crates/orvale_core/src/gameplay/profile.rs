@@ -117,6 +117,16 @@ impl Profile {
         }
     }
 
+    /// The item key of the bag slot's stack (a material's key, or a piece of gear's item), or `""` when the slot is
+    /// empty. Scripted checks read the bag through this.
+    pub fn bag_key(&self, slot: usize) -> &'static str {
+        match self.inventory.get(slot) {
+            Some(super::inventory::Stack::Material { key, .. }) => key,
+            Some(super::inventory::Stack::Gear(g)) => g.item,
+            None => "",
+        }
+    }
+
     /// The name of the block a block id stands for, as the blocks table names it (its model base for a model
     /// state). `none` when the id is not a block.
     pub fn block_name(&self, block: u8) -> &'static str {
