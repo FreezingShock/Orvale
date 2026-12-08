@@ -17,6 +17,7 @@ mod synth;
 mod ui;
 
 use synth::{render, Part, Rng};
+use terrane_core::block::BlockId;
 use terrane_core::block::AIR;
 use terrane_core::registry::Material;
 
@@ -227,18 +228,18 @@ pub fn clip(sound: Sound, seed: u64) -> Vec<f32> {
 }
 
 /// The sound of putting down `block`, or None for air and for an id the table does not have.
-pub fn placed(block: u8) -> Option<Sound> {
+pub fn placed(block: BlockId) -> Option<Sound> {
     Some(Sound::Place(material_of(block)?))
 }
 
 /// The sound of breaking `block`, or None for air and for an id the table does not have.
-pub fn broke(block: u8) -> Option<Sound> {
+pub fn broke(block: BlockId) -> Option<Sound> {
     Some(Sound::Break(material_of(block)?))
 }
 
 /// A footstep on `block` (the block under the feet), at `loud` from 0 (walk) to 1 (sprint). None for air, water and
 /// unknown ids: nothing is heard stepping in water.
-pub fn stepped(block: u8, loud: f32) -> Option<Sound> {
+pub fn stepped(block: BlockId, loud: f32) -> Option<Sound> {
     Some(Sound::Step {
         surface: surface_of(block)?,
         loud: loud.clamp(0.0, 1.0),
@@ -246,7 +247,7 @@ pub fn stepped(block: u8, loud: f32) -> Option<Sound> {
 }
 
 /// A landing on `block`, at `force` from 0 (a short drop) to 1 (a long fall). None as for `stepped`.
-pub fn landed(block: u8, force: f32) -> Option<Sound> {
+pub fn landed(block: BlockId, force: f32) -> Option<Sound> {
     Some(Sound::Land {
         surface: surface_of(block)?,
         force: force.clamp(0.0, 1.0),
@@ -255,7 +256,7 @@ pub fn landed(block: u8, force: f32) -> Option<Sound> {
 
 /// The surface a block gives under a foot. Named blocks take their own surface, and the rest follow their material.
 /// Water gives none.
-pub fn surface_of(block: u8) -> Option<Surface> {
+pub fn surface_of(block: BlockId) -> Option<Surface> {
     if block == AIR {
         return None;
     }
@@ -279,7 +280,7 @@ pub fn surface_of(block: u8) -> Option<Surface> {
     })
 }
 
-fn material_of(block: u8) -> Option<Material> {
+fn material_of(block: BlockId) -> Option<Material> {
     if block == AIR {
         return None;
     }
@@ -675,10 +676,10 @@ mod tests {
     }
 
     /// The id of a block in the game's table, by its name.
-    fn id(name: &str) -> u8 {
+    fn id(name: &str) -> BlockId {
         DEFS.iter()
             .position(|d| d.name == name)
-            .expect("a block of this name") as u8
+            .expect("a block of this name") as BlockId
     }
 
     #[test]

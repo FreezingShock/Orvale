@@ -1,20 +1,21 @@
 //! Flowing water: settles to one state from the sources and the edits, drains when its supply goes, and the
 //! result does not depend on how many cells a tick may check.
 use std::collections::HashMap;
+use terrane_core::block::BlockId;
 use terrane_core::block::{flow_amount, Block, AIR};
 use terrane_core::fluid::{Cells, Fluid};
 
-const STONE: u8 = Block::Stone as u8;
-const WATER: u8 = Block::Water as u8;
+const STONE: BlockId = Block::Stone as BlockId;
+const WATER: BlockId = Block::Water as BlockId;
 
 #[derive(Default, Clone)]
-struct Grid(HashMap<[i32; 3], u8>);
+struct Grid(HashMap<[i32; 3], BlockId>);
 
 impl Cells for Grid {
-    fn block(&mut self, p: [i32; 3]) -> u8 {
+    fn block(&mut self, p: [i32; 3]) -> BlockId {
         self.0.get(&p).copied().unwrap_or(AIR)
     }
-    fn put(&mut self, p: [i32; 3], b: u8) {
+    fn put(&mut self, p: [i32; 3], b: BlockId) {
         if b == AIR {
             self.0.remove(&p);
         } else {

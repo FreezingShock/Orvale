@@ -2,6 +2,7 @@
 //! generator's own chunks. A dev tool, like `villagesheet`: no window, no GPU. Flat shading, oblique view.
 //! Usage: cargo run --release -p terrane_core --bin lodsheet -- [seed] [output folder] [level] [half-width in blocks]
 use std::{collections::HashMap, fs, path::PathBuf};
+use terrane_core::block::BlockId;
 use terrane_core::png;
 use terrane_core::{
     block::{Block as B, COLORS},
@@ -29,9 +30,9 @@ fn main() -> std::io::Result<()> {
     let g = Generator::new(std::sync::Arc::new(plan));
     let cell = 1i32 << lod;
     let span = CS as i32 * cell;
-    let mut chunks: HashMap<ChunkPos, Vec<u8>> = HashMap::new();
+    let mut chunks: HashMap<ChunkPos, Vec<BlockId>> = HashMap::new();
     // The block a level shows at world position (x, y, z): its cell's value, from the level's own chunk.
-    let mut sample = |x: i32, y: i32, z: i32| -> u8 {
+    let mut sample = |x: i32, y: i32, z: i32| -> BlockId {
         let p = ChunkPos::new(
             lod,
             x.div_euclid(span),
@@ -59,7 +60,7 @@ fn main() -> std::io::Result<()> {
             for yc in y0..=y1 {
                 let (x, y, z) = (xc * cell, yc * cell, zc * cell);
                 let b = sample(x, y, z);
-                if b == B::Air as u8 {
+                if b == B::Air as BlockId {
                     continue;
                 }
                 let exposed = sample(x + cell, y, z) == 0

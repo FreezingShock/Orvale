@@ -1,5 +1,6 @@
 //! The world as the game sees it: ask for any chunk or block and it is loaded from disk,
 //! taken from memory, or generated. Memory stays under a budget by dropping the chunks used longest ago.
+use crate::block::BlockId;
 use crate::{
     block::AIR,
     chunk::{idx, Chunk},
@@ -68,7 +69,7 @@ fn coarse_overlay(pos: ChunkPos, chunk: &mut Chunk, sources: &[(ChunkPos, &Overr
     let (ox, oy, oz) = pos.origin();
     let cs = CS as i32;
     let span = cs * cell;
-    let mut dense: Option<Vec<u8>> = None;
+    let mut dense: Option<Vec<BlockId>> = None;
     for (p, ov) in sources {
         for (i, block) in ov.cells() {
             // The voxel's place in its finest chunk: `chunk::idx` is x + z * CS + y * CS * CS.
@@ -134,7 +135,7 @@ mod coarse_tests {
         let mut chunk = Chunk::uniform(3);
         let outside = [(ChunkPos::new(0, 2, 0, 0), &ov)];
         assert!(!coarse_overlay(pos, &mut chunk, &outside));
-        assert_eq!(chunk.to_dense(), vec![3u8; CS * CS * CS]);
+        assert_eq!(chunk.to_dense(), vec![3; CS * CS * CS]);
     }
 
     /// The two ways of finding edits in a box give the same set: the per-position lookup for a small box, and the
@@ -420,14 +421,14 @@ impl World {
         )
     }
 
-    pub fn get_block(&mut self, x: i32, y: i32, z: i32) -> u8 {
+    pub fn get_block(&mut self, x: i32, y: i32, z: i32) -> BlockId {
         let (p, i) = Self::locate(x, y, z);
         self.chunk(p).get(i)
     }
 
     /// Change one block (a break is `block` = air). The change is kept as an edit, written to the saves on
     /// `flush`, and survives eviction and restarts.
-    pub fn set_block(&mut self, x: i32, y: i32, z: i32, block: u8) {
+    pub fn set_block(&mut self, x: i32, y: i32, z: i32, block: BlockId) {
         let (p, i) = Self::locate(x, y, z);
         self.ensure(p);
         let s = self.slots.get_mut(&p).unwrap();
@@ -583,7 +584,7 @@ impl World {
     /// The chunk plus a one-cell border from its six neighbours, which is what the mesher needs.
     /// `open[f]` (faces in -x, +x, -y, +y, -z, +z order) treats that neighbour as empty, so the chunk
     /// gets a wall on that face. Use it on faces where the neighbour is drawn at another level.
-    pub fn padded(&mut self, pos: ChunkPos, open: [bool; 6]) -> Vec<u8> {
+    pub fn padded(&mut self, pos: ChunkPos, open: [bool; 6]) -> Vec<BlockId> {
         let reads = Self::padding_positions(pos, open);
         self.prepare(&reads, 1);
         // Only the chunks the mesh reads: `shared()` would copy every loaded chunk's handle on each call.
@@ -683,8 +684,8 @@ impl Shared {
     }
 
     /// `World::padded` for shared reads.
-    pub fn padded(&self, pos: ChunkPos, open: [bool; 6]) -> Vec<u8> {
-        let mut p = vec![0u8; P * P * P];
+    pub fn padded(&self, pos: ChunkPos, open: [bool; 6]) -> Vec<BlockId> {
+        let mut p = vec![0 as BlockId; P * P * P];
         let dense = self.chunk(pos).to_dense();
         for y in 0..CS {
             for z in 0..CS {
@@ -734,7 +735,7 @@ impl Shared {
     /// lantern across a chunk border reaches this chunk's cells. Only meaningful for the finest level.
     /// Returns `None` when none of the 27 chunks holds a lantern: their light is all zero, and the caller skips the
     /// flood. Each neighbour is read once, and its rows are copied in runs of `CS` cells.
-    pub fn wide_padded(&self, pos: ChunkPos) -> Option<Vec<u8>> {
+    pub fn wide_padded(&self, pos: ChunkPos) -> Option<Vec<BlockId>> {
         let m = crate::light::REACH;
         let n = CS + 2 * m;
         // The palettes say whether a lantern can be there at all, which is the usual case: then no dense copy is made.
@@ -751,11 +752,11 @@ impl Shared {
         {
             return None;
         }
-        let dense: Vec<(i32, i32, i32, Vec<u8>)> = chunks
+        let dense: Vec<(i32, i32, i32, Vec<BlockId>)> = chunks
             .iter()
             .map(|(dx, dy, dz, c)| (*dx, *dy, *dz, c.to_dense()))
             .collect();
-        let mut w = vec![0u8; n * n * n];
+        let mut w = vec![0 as BlockId; n * n * n];
         for (dx, dy, dz, d) in &dense {
             // This neighbour's cell (0, 0, 0) sits at window offset (dx * CS + m) on each axis.
             let ox = *dx as isize * CS as isize + m as isize;
@@ -788,7 +789,7 @@ impl Shared {
 
     /// The mesh of `pos` from its padded blocks `p` (as `padded` returns them), so a caller that also needs the
     /// padded blocks, for block light, reads them once.
-    pub fn mesh_from(&self, pos: ChunkPos, open: [bool; 6], p: &[u8]) -> Mesh {
+    pub fn mesh_from(&self, pos: ChunkPos, open: [bool; 6], p: &[BlockId]) -> Mesh {
         // Only water quads read the seabed depth, so a chunk with no water skips the sampling.
         let depth = if p.iter().any(|&b| crate::block::is_water(b)) {
             seabed::water_depths(&self.gen, pos)
@@ -801,7 +802,7 @@ impl Shared {
             whole = p
                 .iter()
                 .map(|&b| crate::block::look_of(b))
-                .collect::<Vec<u8>>();
+                .collect::<Vec<BlockId>>();
             &whole[..]
         } else {
             p
@@ -860,11 +861,11 @@ pub fn mark_seam_walls(quads: &mut [u64], open: [bool; 6]) {
 pub const SEAM_WALL_BIT: u32 = 56;
 
 impl crate::fluid::Cells for World {
-    fn block(&mut self, p: [i32; 3]) -> u8 {
+    fn block(&mut self, p: [i32; 3]) -> BlockId {
         self.get_block(p[0], p[1], p[2])
     }
 
-    fn put(&mut self, p: [i32; 3], block: u8) {
+    fn put(&mut self, p: [i32; 3], block: BlockId) {
         self.set_block(p[0], p[1], p[2], block);
     }
 }
