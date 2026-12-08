@@ -1,8 +1,8 @@
 //! Turns the mesher's quads into the vertices the GPU draws. The world worker calls `expand`
 //! for every chunk it meshes; the renderer reads the `Vertex` layout that `pool` expects.
-use terrane_core::block::BlockId;
 use crate::ground_color;
 use crate::pool::{self, Ranges};
+use terrane_core::block::BlockId;
 use terrane_core::{mesh::Mesh, ChunkPos};
 
 #[repr(C)]

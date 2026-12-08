@@ -16,8 +16,8 @@ pub mod playback;
 mod synth;
 mod ui;
 
-use terrane_core::block::BlockId;
 use synth::{render, Part, Rng};
+use terrane_core::block::BlockId;
 use terrane_core::block::AIR;
 use terrane_core::registry::Material;
 

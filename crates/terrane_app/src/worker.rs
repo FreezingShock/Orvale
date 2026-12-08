@@ -1,13 +1,13 @@
 //! The world thread. It owns the `World`, follows the camera, meshes the chunks in view and sends them to
 //! the render side. Commands come in on a channel (`Cmd`); finished chunks go back as `Msg`.
 //! Breaking and placing blocks happen here too, because the world is only ever changed on this thread.
-use terrane_core::block::BlockId;
 use crate::mesh::Vertex;
 use crate::pool::Ranges;
 use crate::{memory, mesher, water};
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+use terrane_core::block::BlockId;
 use terrane_core::block::{Block, AIR};
 use terrane_core::model::{self, Attach};
 use terrane_core::player::{EYE_HEIGHT, HALF_WIDTH, HEIGHT};
@@ -1588,7 +1588,10 @@ mod edit_tests {
             8.0,
         )
         .unwrap();
-        assert_eq!((edge.block, edge.id), ([x + 3, 249, z], Block::Stone as BlockId));
+        assert_eq!(
+            (edge.block, edge.id),
+            ([x + 3, 249, z], Block::Stone as BlockId)
+        );
         let middle = ray::cast(
             &mut world,
             [x as f32 + 3.5, 253.0, z as f32 + 0.5],

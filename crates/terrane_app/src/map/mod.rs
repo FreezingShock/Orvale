@@ -7,7 +7,6 @@
 //! those. The frame thread only uploads finished images, a few per frame.
 pub mod draw;
 
-use terrane_core::block::BlockId;
 use egui::{ColorImage, Context, TextureFilter, TextureHandle, TextureOptions};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -15,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
+use terrane_core::block::BlockId;
 use terrane_core::map::{self, Look, MapStore, LEVELS, TILE_PX};
 use terrane_core::world::Shared;
 use terrane_core::{ChunkPos, CS, WORLD_CHUNKS_Y};

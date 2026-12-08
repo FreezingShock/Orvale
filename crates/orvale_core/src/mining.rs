@@ -6,10 +6,10 @@
 //! it repeats at the rest interval for as long as the button is held. Moving the aim to another block resets the
 //! progress, and releasing the button or aiming at nothing stops the run. The game's rules (hardness, modes) stay
 //! in `breaking`; this module only decides when a break happens.
-use terrane_core::block::BlockId;
 use crate::blocks;
 use crate::breaking::{break_seconds, Held};
 use crate::mode::GameMode;
+use terrane_core::block::BlockId;
 
 /// The rest after a break before the next target starts, in Survival (seconds).
 pub const SURVIVAL_REST: f32 = 0.25;

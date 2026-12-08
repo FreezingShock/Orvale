@@ -239,7 +239,11 @@ fn the_spawn_world_has_the_plaza_cobble_and_the_lantern() {
         let g = WorldPlan::new(seed).landmarks[0].ground as i32;
         assert_eq!(w.get_block(10, g, 3), B::Cobble as BlockId, "seed {seed}");
         assert_eq!(w.get_block(10, g + 2, 3), B::Air as BlockId, "seed {seed}");
-        assert_eq!(w.get_block(0, g + 10, 0), B::Lantern as BlockId, "seed {seed}");
+        assert_eq!(
+            w.get_block(0, g + 10, 0),
+            B::Lantern as BlockId,
+            "seed {seed}"
+        );
     }
 }
 

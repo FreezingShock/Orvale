@@ -9,7 +9,6 @@
 //!   in its own colour outside that, and a pool of its own colour on the ground under it.
 //! - A held item hangs from the fist of the right arm, first person and third, by a grip per kind of item.
 
-use terrane_core::block::BlockId;
 use crate::actor::{Bx, Frame, Layer};
 use crate::icon_bake::{self, View};
 use egui::{Color32, Context, Mesh, Painter, Pos2, Rect, TextureHandle, TextureOptions};
@@ -22,6 +21,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 use std::rc::Rc;
+use terrane_core::block::BlockId;
 
 /// Pixels along each edge of a baked icon. Drawn at about 34 points, so it stays sharp on a 2x screen.
 pub const ICON_PX: usize = 64;

@@ -1,6 +1,6 @@
 //! Player edits as a delta over the seed: what is saved, what is loaded back, and what the mesher must redo.
-use terrane_core::block::BlockId;
 use std::{fs, path::PathBuf};
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::{Block as B, AIR},
     chunk::idx,

@@ -14,7 +14,9 @@ use terrane_core::{
 
 #[test]
 fn palette_chunk_round_trips() {
-    let dense: Vec<BlockId> = (0..CS3).map(|i| ((i * 7 + i / 1000) % 11) as BlockId).collect();
+    let dense: Vec<BlockId> = (0..CS3)
+        .map(|i| ((i * 7 + i / 1000) % 11) as BlockId)
+        .collect();
     let c = Chunk::from_dense(&dense);
     assert_eq!(c.to_dense(), dense);
     assert_eq!(c.bits, 4);

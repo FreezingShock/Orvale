@@ -5,9 +5,9 @@
 //! (`Msg::Solid`), and the body steps against those bits here. That keeps the physics off the world thread and
 //! adds no round trip per frame. A chunk the body has not received yet counts as solid, and the body waits
 //! until the chunk under its feet has arrived (see `App::update_player`).
-use terrane_core::block::BlockId;
 use glam::Vec3;
 use std::collections::HashMap;
+use terrane_core::block::BlockId;
 use terrane_core::{
     anim::{Animator, Motion, Pose},
     block::{Block, AIR},

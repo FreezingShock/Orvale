@@ -7,11 +7,11 @@
 //!
 //! Pure logic: no graphics. Every craft is all or nothing: a short recipe, or a full bag, leaves the bag as it was.
 
-use terrane_core::block::BlockId;
 use super::data;
 use super::inventory::{InvError, Inventory, Stack};
 use super::item::{self, Cost, Gear};
 use crate::blocks;
+use terrane_core::block::BlockId;
 use terrane_core::block::AIR;
 
 /// What a recipe makes.

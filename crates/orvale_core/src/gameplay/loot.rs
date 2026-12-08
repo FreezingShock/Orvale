@@ -1,10 +1,10 @@
 //! What a broken block gives. A trunk gives a log and leaves may give a sapling (their loot tables). Any other
 //! block that can be put down drops itself, as an item in its own name, so what you dig you can hold and place.
 
-use terrane_core::block::BlockId;
 use crate::blocks;
 use crate::gameplay::inventory::item_block;
 use terrane_core::block::Block;
+use terrane_core::block::BlockId;
 use terrane_core::registry::Material;
 
 /// A second, rarer drop from a broken block: a trunk sometimes gives sap (one break in four), and glow stone
@@ -93,7 +93,11 @@ pub fn is_mining_block(block: BlockId) -> bool {
 
 /// The rare Mining bonus a broken block gives, or `None`. Ore Luck is a fraction that scales each row's chance
 /// (0.2 means 20% more often). Chosen from the cell, so the same break always gives the same answer.
-pub fn mining_bonus_for_block(block: BlockId, cell: [i32; 3], ore_luck: f32) -> Option<&'static str> {
+pub fn mining_bonus_for_block(
+    block: BlockId,
+    cell: [i32; 3],
+    ore_luck: f32,
+) -> Option<&'static str> {
     MINING_BONUS.iter().find_map(|&(name, key, n, salt)| {
         let chance = (1.0 / n as f32) * (1.0 + ore_luck.max(0.0));
         (named(block, name) && roll(cell, salt) < chance).then_some(key)

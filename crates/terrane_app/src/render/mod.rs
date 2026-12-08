@@ -35,9 +35,9 @@ pub(crate) fn switch_mode() -> SwitchMode {
 mod setup;
 pub(crate) mod shadow;
 
-use terrane_core::block::BlockId;
 use crate::{gpu_cull, gpu_time, pacing, pool, water};
 use std::sync::Arc;
+use terrane_core::block::BlockId;
 use terrane_ui::glass::Glass;
 use winit::window::Window;
 

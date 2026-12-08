@@ -917,7 +917,10 @@ mod tests {
         // 4 side faces x 3 high + top + bottom = 14 unit faces.
         assert_eq!(total(&m.cutout), 14);
         assert_eq!(m.faces, 14);
-        assert!(m.cutout.iter().all(|&q| is_leaf(((q >> 32) & 0xffff) as BlockId)));
+        assert!(m
+            .cutout
+            .iter()
+            .all(|&q| is_leaf(((q >> 32) & 0xffff) as BlockId)));
         // The top face (+y, face 2) exists once.
         assert_eq!(m.cutout.iter().filter(|&&q| face(q) == 2).count(), 1);
     }

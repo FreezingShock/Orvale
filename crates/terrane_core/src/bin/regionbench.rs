@@ -1,8 +1,8 @@
 //! Region save cost: how long one flush takes, and how many bytes it writes, when a player changes one chunk and when
 //! every chunk of a region changes. Also checks that the saves read back the same after a reopen.
 //! Usage: cargo run --release -p terrane_core --bin regionbench -- [rounds]
-use terrane_core::block::BlockId;
 use std::{fs, path::PathBuf, time::Instant};
+use terrane_core::block::BlockId;
 use terrane_core::{edit::Overrides, region::RegionStore, ChunkPos};
 
 /// Chunks in the test region: an 8 x 8 x 8 block of them, all inside one 16 x 16 x 16 region.

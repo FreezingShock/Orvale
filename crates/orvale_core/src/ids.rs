@@ -3,9 +3,9 @@
 //! The namespace of every game id is `orvale`, so `orvale:grass` and the bare `grass` are the same block. The
 //! engine's rules are in `terrane_core::ids`. Blocks are numbered by their index in `blocks::DEFS`, and saves and
 //! caches keep those numbers, so the block table only grows at the end.
-use terrane_core::block::BlockId;
 use crate::blocks;
 use crate::gameplay::data;
+use terrane_core::block::BlockId;
 use terrane_core::ids::Names;
 use terrane_core::region::BlockIds;
 use terrane_core::registry::BlockDef;

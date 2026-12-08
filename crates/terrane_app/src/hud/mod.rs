@@ -17,7 +17,6 @@ pub(crate) mod preview;
 pub mod readout;
 pub mod stack;
 
-use terrane_core::block::BlockId;
 use crate::actor::Frame;
 use crate::menu::look;
 use egui::{
@@ -32,6 +31,7 @@ use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::rarity::{self, Rarity};
 use orvale_core::gameplay::slots::{self, Slot};
 use orvale_core::theme::{self, Rgb};
+use terrane_core::block::BlockId;
 use terrane_core::noise::smoothstep;
 use terrane_core::spring;
 use terrane_ui::motion::{self, Tween};
@@ -2426,7 +2426,11 @@ mod tests {
     #[test]
     fn breaking_a_trunk_drops_a_log_on_its_cell() {
         let mut hud = Hud::default();
-        hud.broke(terrane_core::block::Block::Trunk as BlockId, [4, 9, -2], 1.0);
+        hud.broke(
+            terrane_core::block::Block::Trunk as BlockId,
+            [4, 9, -2],
+            1.0,
+        );
         assert_eq!(hud.drops.len(), 1);
         assert_eq!(hud.drops[0].stack, oak_log(1));
         // It pops out of the cell's centre and comes to rest a little off it, on the same floor.

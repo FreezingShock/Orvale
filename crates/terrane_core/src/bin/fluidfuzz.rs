@@ -1,8 +1,8 @@
 //! Checks that flowing water settles on small random grids: every cell is checked until nothing is pending, within
 //! a step cap. A grid that never settles keeps the world thread busy on a fixed camera (the app spins while the
 //! fluid has pending cells), so it is printed with its seed. Usage: fluidfuzz [trials] [cap_ticks]
-use terrane_core::block::BlockId;
 use std::collections::HashMap;
+use terrane_core::block::BlockId;
 use terrane_core::block::{Block, AIR};
 use terrane_core::fluid::{Cells, Fluid};
 

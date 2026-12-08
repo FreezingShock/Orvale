@@ -1,8 +1,8 @@
 //! Draws the spawn village from the generator's own output, to PNG files: an oblique view and a top-down map.
 //! A dev tool, like `treesheet`: no window, no input, no GPU. Flat shading, no textures.
 //! Usage: cargo run --release -p terrane_core --bin villagesheet -- [seed] [output folder] [half-width in blocks]
-use terrane_core::block::BlockId;
 use std::{fs, path::PathBuf, sync::Arc};
+use terrane_core::block::BlockId;
 use terrane_core::png;
 /// Four corners of a face, in blocks.
 type Quad = [(f32, f32, f32); 4];

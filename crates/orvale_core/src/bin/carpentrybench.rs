@@ -2,8 +2,8 @@
 //! the fence props of a dense grid (post and rails, with diagonals), the placed-prop scan of a chunk with no state
 //! blocks in it, and the slab lookups. A dev tool: no window, no GPU.
 //! Usage: cargo run --release -p orvale_core --bin carpentrybench
-use terrane_core::block::BlockId;
 use std::time::Instant;
+use terrane_core::block::BlockId;
 use terrane_core::{chunk::Chunk, CS};
 
 fn main() {

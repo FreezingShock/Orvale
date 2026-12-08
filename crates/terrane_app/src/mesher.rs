@@ -1,11 +1,11 @@
 //! Builds the meshes of a batch of chunks on several threads. The world thread first prepares every chunk the
 //! batch reads (saved edits, the disk cache, generation: `World::prepare`). Then each chunk is meshed, expanded
 //! and packed on its own thread, against the same shared world. Results come back in the batch's order.
-use terrane_core::block::BlockId;
 use crate::mesh::{block_light_on, expand, lamp_points, Vertex};
 use crate::pool::Ranges;
 use crate::{player, water};
 use std::sync::Arc;
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::{prop_block_marks, AIR},
     chunk::{idx, Chunk},

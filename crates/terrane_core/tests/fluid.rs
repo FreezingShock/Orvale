@@ -1,7 +1,7 @@
 //! Flowing water: settles to one state from the sources and the edits, drains when its supply goes, and the
 //! result does not depend on how many cells a tick may check.
-use terrane_core::block::BlockId;
 use std::collections::HashMap;
+use terrane_core::block::BlockId;
 use terrane_core::block::{flow_amount, Block, AIR};
 use terrane_core::fluid::{Cells, Fluid};
 

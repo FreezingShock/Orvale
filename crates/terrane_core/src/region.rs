@@ -80,7 +80,9 @@ impl BlockIds {
             .iter()
             .find(|(old, _)| *old == bare)
             .map_or(name, |(_, new)| *new);
-        self.table.id_of(name).and_then(|i| BlockId::try_from(i).ok())
+        self.table
+            .id_of(name)
+            .and_then(|i| BlockId::try_from(i).ok())
     }
 
     /// The name an old `TRN2` file gave block number `b`.

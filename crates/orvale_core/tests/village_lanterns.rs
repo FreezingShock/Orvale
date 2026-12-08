@@ -1,8 +1,8 @@
 //! The spawn village's lanterns are model blocks (`orvale_core::models`): each one must lean on something that can hold it,
 //! stand in a clear cell, and come out the same on every call. Lanterns belong on the sides and overhangs of buildings and
 //! on lampposts, never inside a wall or on top of a log.
-use terrane_core::block::BlockId;
 use orvale_core::{blocks, carpentry, models, village};
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::Block,
     model::{Attach, Dir},
@@ -74,8 +74,16 @@ fn no_lantern_sits_on_top_of_a_log() {
             continue;
         }
         let below = id_at(cell[0], cell[1] - 1, cell[2]);
-        assert_ne!(below, Block::Trunk as BlockId, "a lantern on a log at {cell:?}");
-        assert_ne!(below, Block::Birch as BlockId, "a lantern on a log at {cell:?}");
+        assert_ne!(
+            below,
+            Block::Trunk as BlockId,
+            "a lantern on a log at {cell:?}"
+        );
+        assert_ne!(
+            below,
+            Block::Birch as BlockId,
+            "a lantern on a log at {cell:?}"
+        );
     }
 }
 

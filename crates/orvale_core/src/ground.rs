@@ -1,9 +1,9 @@
 //! The game's ground plants, handed to the engine's mesher through `terrane_core::content::PlantContent`. The rules
 //! themselves are in `placement`; this module only holds the sprite index they share and the entry point.
-use terrane_core::block::BlockId;
 use crate::blocks::DEFS;
 use crate::placement::{self, SpriteIndex};
 use std::sync::OnceLock;
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::AIR, content::PlantContent, fine::Prop, plan::WorldPlan, seabed, terrain::Column,
     world::World, ChunkPos, CS,
@@ -43,7 +43,9 @@ pub fn plant_block(sprite: &str) -> Option<BlockId> {
         "rose" => "rose",
         _ => return None,
     };
-    DEFS.iter().position(|d| d.name == name).map(|i| i as BlockId)
+    DEFS.iter()
+        .position(|d| d.name == name)
+        .map(|i| i as BlockId)
 }
 
 /// The generated plant the player can meet in cell (x, y, z), as its registry id. It is the same rule the mesher

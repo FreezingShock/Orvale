@@ -3,12 +3,12 @@
 //!
 //! Each registry entry lands in exactly one category. The match below is exhaustive on `Layer`, so a new kind of gear
 //! fails to build until it is given a category. The test at the bottom fails if any registered item is missing.
-use terrane_core::block::BlockId;
 use crate::catalog::{self, Kind};
 use crate::gameplay::data;
 use crate::gameplay::inventory::{item_block, Stack};
 use crate::gameplay::item::{Gear, Layer};
 use crate::ids;
+use terrane_core::block::BlockId;
 
 /// A creative menu category: one slot on the top row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

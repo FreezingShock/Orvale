@@ -2,10 +2,10 @@
 //! translucent sheet. Seabed rocks and seagrass are not here: they are fine-voxel props, drawn by the prop layer
 //! like plants (see `PlantContent::seabed`). Shaders live in water.wgsl. The mesher's water quads come in through
 //! `water_vertices`; the chunk's solid faces stay in `Vertex` as before.
-use terrane_core::block::BlockId;
 use crate::mesh::Vertex;
 use crate::render::make_pipeline;
 use std::collections::BTreeMap;
+use terrane_core::block::BlockId;
 use terrane_core::{ChunkPos, CS, SEA};
 use wgpu::util::DeviceExt;
 

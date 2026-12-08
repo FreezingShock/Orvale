@@ -1,7 +1,7 @@
 //! Flowing water on generated rivers: a river loaded and then settled by the fluid rule does not change, and the
 //! settled result does not depend on the order its chunks were loaded in.
-use terrane_core::block::BlockId;
 use std::sync::Arc;
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::{is_flow, is_water},
     fluid::Fluid,

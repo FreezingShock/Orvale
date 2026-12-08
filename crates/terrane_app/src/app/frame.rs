@@ -1,6 +1,5 @@
 //! One frame of the app: the capture script's pose, the pause menu, the player, the world's finished
 //! chunks, the camera and sun matrices, the draw, and the capture save and title bar.
-use terrane_core::block::BlockId;
 use super::App;
 use crate::capture::Shot;
 use crate::cull;
@@ -10,6 +9,7 @@ use crate::worker::{Cmd, Msg};
 use glam::{Mat4, Vec3};
 use orvale_core::mode::GameMode;
 use std::time::Instant;
+use terrane_core::block::BlockId;
 
 /// How fast the title screen's camera turns, in radians per second (about one turn in a minute).
 const TITLE_TURN_RATE: f32 = 0.105;

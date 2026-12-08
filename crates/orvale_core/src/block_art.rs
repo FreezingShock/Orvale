@@ -7,9 +7,9 @@
 //! The palette follows the Orvale look: warm lights, blue-purple shade, never black. Stone leans lavender, soil
 //! leans plum, wood leans amber. Grass and leaf greens are not set here: they are the biome colours
 //! (`blocks::DEFS` and the biome blend), so a block of grass always matches the leaves of its biome.
-use terrane_core::block::BlockId;
 use crate::blocks::{self, DEFS};
 use terrane_core::art::{Art, Pattern as P};
+use terrane_core::block::BlockId;
 
 // Shared tones, so stone, cobble and the ores sit in one family.
 const STONE: [u8; 3] = [138, 135, 140];

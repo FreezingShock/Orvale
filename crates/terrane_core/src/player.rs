@@ -1679,7 +1679,11 @@ mod tests {
         assert!(!p.submerged, "eye in air must not be submerged");
         // Deep: a source fills the eye's cell, eye at 11.62 is below its top at 12.
         let mut q = Player::new([0.5, 10.0, 0.5]);
-        q.step(&mut Grid(grid(Block::Water as BlockId)), Input::default(), 0.01);
+        q.step(
+            &mut Grid(grid(Block::Water as BlockId)),
+            Input::default(),
+            0.01,
+        );
         assert!(q.submerged);
     }
     // Block ids for the collision-box tests. The marks are global, so these ids are the ones nothing else uses.

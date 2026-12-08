@@ -12,7 +12,6 @@
 //!
 //! No textures: every box is one palette colour, made in code from the block art, and the shade side comes from the
 //! lighting, as in the world.
-use terrane_core::block::BlockId;
 use crate::blocks;
 use crate::gameplay::action::Action;
 use crate::gameplay::inventory::{item_block, Stack};
@@ -22,6 +21,7 @@ use crate::sprites;
 use std::sync::OnceLock;
 use terrane_core::art::{Art, Pattern, TEXELS};
 use terrane_core::art_paint;
+use terrane_core::block::BlockId;
 use terrane_core::registry::Tool;
 use terrane_core::registry::{Material, Shape};
 

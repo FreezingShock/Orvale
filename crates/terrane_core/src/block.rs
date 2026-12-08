@@ -280,7 +280,8 @@ pub fn collider(b: BlockId) -> Option<[f32; 6]> {
 /// state of a lantern model is its own id) with `mark_lamp_block`.
 static LAMP_BLOCKS: [std::sync::atomic::AtomicU64; ID_WORDS] = {
     let mut w = [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
-    w[(Block::Lantern as usize) >> 6] = std::sync::atomic::AtomicU64::new(1 << (Block::Lantern as u64 & 63));
+    w[(Block::Lantern as usize) >> 6] =
+        std::sync::atomic::AtomicU64::new(1 << (Block::Lantern as u64 & 63));
     w
 };
 
@@ -318,7 +319,9 @@ pub fn is_leaf(b: BlockId) -> bool {
 pub fn is_tree(b: BlockId) -> bool {
     let b = unvariant(b);
     let (w, m) = bit_of(b);
-    is_leaf(b) || b == Block::Trunk as BlockId || TREE_WOODS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
+    is_leaf(b)
+        || b == Block::Trunk as BlockId
+        || TREE_WOODS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
 }
 
 static TREE_WOODS: [std::sync::atomic::AtomicU64; ID_WORDS] =
@@ -353,7 +356,9 @@ pub fn is_flow(b: BlockId) -> bool {
 /// The flowing-water id for amount `a` (1 to 8), or `None` outside that range.
 #[inline]
 pub fn flow_block(a: u8) -> Option<BlockId> {
-    (1..=FLOW_LEVELS).contains(&a).then(|| FLOW_BASE + BlockId::from(a) - 1)
+    (1..=FLOW_LEVELS)
+        .contains(&a)
+        .then(|| FLOW_BASE + BlockId::from(a) - 1)
 }
 
 /// The amount of flowing water in `b` (1 to 8), or `None` when `b` is not flowing water.

@@ -2,8 +2,8 @@
 //! A dev tool, like `worldmap`: no window, no input, no GPU. It is a stand-in for a game screenshot
 //! and shows the blocks as the generator makes them, with plain flat shading.
 //! Usage: cargo run --release -p terrane_core --bin treesheet -- [seed] [output folder]
-use terrane_core::block::BlockId;
 use std::{collections::HashMap, fs, path::PathBuf};
+use terrane_core::block::BlockId;
 use terrane_core::png;
 use terrane_core::{
     block::{Block as B, COLORS},

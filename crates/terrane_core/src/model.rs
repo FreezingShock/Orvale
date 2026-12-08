@@ -294,7 +294,10 @@ pub fn choose(
 /// The state blocks next to `cell` that lean on it: for each of the six neighbours, the neighbour's cell and its
 /// state, when `block_at` says that neighbour is a model state whose support cell is `cell`. A break of `cell` calls
 /// this to find what must fall (`block_at` reads the world).
-pub fn dependents(cell: [i32; 3], mut block_at: impl FnMut([i32; 3]) -> BlockId) -> Vec<([i32; 3], BlockId)> {
+pub fn dependents(
+    cell: [i32; 3],
+    mut block_at: impl FnMut([i32; 3]) -> BlockId,
+) -> Vec<([i32; 3], BlockId)> {
     let mut out = Vec::new();
     for o in [
         [1, 0, 0],

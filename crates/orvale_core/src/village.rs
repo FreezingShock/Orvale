@@ -10,8 +10,8 @@
 //!
 //! This is Orvale content: the spawn plaza that the engine gives its ground. The engine receives it through
 //! `terrane_core::content::SpawnContent` (`WorldPlan::with_spawn`), so the engine never names it (docs/game/GAME.md).
-use terrane_core::block::BlockId;
 use crate::models::lantern_id;
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::Block as B,
     content::SpawnContent,

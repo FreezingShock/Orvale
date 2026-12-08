@@ -5,8 +5,8 @@
 //! natural branch takes the axis it runs along (`tree::grow_axes`), and the block shader draws the cut ends in rings
 //! on the axis faces and the bark on the others (`art_for`, and the grain bits in `block_art::table`). Breaking any
 //! variant drops the upright log.
-use terrane_core::block::BlockId;
 use crate::blocks::{self, AXIS_LOGS};
+use terrane_core::block::BlockId;
 use terrane_core::block::{mark_axis_block, Axis};
 
 /// Tells the engine which ids are the `x` and `z` variants of each log. Called with `ground::mark_prop_blocks`, before

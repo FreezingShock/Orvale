@@ -1,12 +1,12 @@
 //! The bag and the hotbar. The bag holds material stacks and gear. The hotbar points at bag slots, so the
 //! player can select a stack with a number key.
 
-use terrane_core::block::BlockId;
 use super::creative;
 use super::data;
 use super::item::{Cost, Gear};
 use crate::blocks;
 use std::sync::OnceLock;
+use terrane_core::block::BlockId;
 use terrane_core::block::AIR;
 use terrane_core::registry::Material;
 

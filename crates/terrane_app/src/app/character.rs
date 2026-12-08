@@ -3,7 +3,6 @@
 //!
 //! Movement itself is `terrane_core::player`; the pose is `terrane_core::anim`; the camera is
 //! `terrane_core::camera`. This file turns their events into effects and builds the frame's figure triangles.
-use terrane_core::block::BlockId;
 use super::hand::Hand;
 use super::App;
 use crate::actor::{Frame, Model, Particle, Particles};
@@ -15,6 +14,7 @@ use orvale_core::character::{dwarf, Kind};
 use orvale_core::character_fx as fx;
 use orvale_core::theme;
 use terrane_core::anim::{Animator, Motion, Pose};
+use terrane_core::block::BlockId;
 use terrane_core::color::mix_rgb;
 use terrane_core::player::{
     EV_AIR_JUMP, EV_EXHAUSTED, EV_HARD_LAND, EV_JUMP, EV_LAND, EV_MANTLE, EV_SLIDE_START,

@@ -2,7 +2,6 @@
 //! a block would come between it and the body. It also carries the camera's feel: a wider view at speed, and a
 //! shake on hard landings. Pure math over `player::Blocks`, so it is testable without a window.
 
-use crate::block::BlockId;
 use crate::player::{is_solid, Blocks};
 
 /// Distance from the pivot, in blocks, standing and at full speed.

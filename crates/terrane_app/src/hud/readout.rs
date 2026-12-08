@@ -5,12 +5,12 @@
 //! The numbers are plain functions (`block_of`, `chunk_of`, `speed`, `coords`, `rows`), so they are tested without a
 //! window. The plates use the shared sharp plate style (`menu/plate.rs`). Colours and type sizes come in through
 //! `fps::Look`, so this file names no game look. Options > Interface turns the whole readout off (`show_fps`).
-use terrane_core::block::BlockId;
 use crate::hud::fps::{self, FpsMeter, Look};
 use crate::menu::look::body_font;
 use crate::menu::plate;
 use crate::ram::RamUse;
 use egui::{Align2, Context, Id, LayerId, Order, Painter, Pos2, Rect, Stroke, Vec2};
+use terrane_core::block::BlockId;
 use terrane_core::CS;
 use terrane_ui::motion;
 

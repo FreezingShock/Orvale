@@ -463,7 +463,15 @@ impl Generator {
 
     /// Levels 3 and up are too coarse for single trees and too many to plant one by one. Each forest
     /// column is drawn as a short stack of its species' main leaf instead, so the far forest keeps its colour.
-    fn far_carpet(&self, d: &mut [BlockId], pos: ChunkPos, cols: &[Column], ox: i32, oy: i32, oz: i32) {
+    fn far_carpet(
+        &self,
+        d: &mut [BlockId],
+        pos: ChunkPos,
+        cols: &[Column],
+        ox: i32,
+        oy: i32,
+        oz: i32,
+    ) {
         let cell = pos.cell();
         let seed = self.terrain.plan.seed;
         let tall = (8 / cell).max(1);

@@ -1,6 +1,5 @@
 //! The player's state: stat XP, the bag and hotbar, what is equipped, and the press that ties them together.
 
-use terrane_core::block::BlockId;
 use super::action::{judge_offset, Action, Judge, Streak};
 use super::data;
 use super::effect::Effect;
@@ -9,6 +8,7 @@ use super::item::Gear;
 use super::pipeline::{derive, Derived};
 use super::rng::Rng;
 use super::stat::{self, TrainedBy};
+use terrane_core::block::BlockId;
 
 /// What is worn or held. One tool per action, one piece per armour slot, one trinket per trinket slot.
 #[derive(Clone, Debug, Default, PartialEq)]

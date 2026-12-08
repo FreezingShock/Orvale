@@ -1,7 +1,7 @@
 //! `RegionStore::load_edits_in`: the saved edits of the finest chunks inside a box. A coarse chunk reads this box
 //! (`World::apply_coarse_edits`), so negative positions, region edges and the exclusive upper bound must all hold.
-use terrane_core::block::BlockId;
 use std::fs;
+use terrane_core::block::BlockId;
 use terrane_core::{edit::Overrides, region::RegionStore, ChunkPos};
 
 fn scratch(name: &str) -> std::path::PathBuf {

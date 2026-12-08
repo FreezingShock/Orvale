@@ -1,7 +1,7 @@
 //! A save file that exists but cannot be read must not be rewritten over its saved edits. Before, a failed read
 //! counted as an empty file, so the next save replaced every edit in that region with this session's few.
-use terrane_core::block::BlockId;
 use std::fs;
+use terrane_core::block::BlockId;
 use terrane_core::{edit::Overrides, region::RegionStore, ChunkPos};
 
 fn scratch(name: &str) -> std::path::PathBuf {

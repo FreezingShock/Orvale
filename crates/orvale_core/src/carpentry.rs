@@ -16,9 +16,9 @@
 //!
 //! The engine's part is generic (`terrane_core::block` slabs and colliders, `terrane_core::model` states): nothing
 //! there names a block.
-use terrane_core::block::BlockId;
 use crate::blocks::{self, FENCES, SLABS};
 use crate::models::GRID;
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::{is_leaf, is_water, mark_slab_block, SlabHalf, GLASS},
     fine::{Prop, Voxel},

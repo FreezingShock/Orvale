@@ -1,11 +1,11 @@
 //! The generated-chunk cache must return exactly what generation returns, must notice when the
 //! generator's code changes, and must survive damaged or oversized folders without changing a mesh.
-use terrane_core::block::BlockId;
 use std::{
     collections::HashSet,
     fs,
     path::{Path, PathBuf},
 };
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::Block as B,
     gen::Generator,

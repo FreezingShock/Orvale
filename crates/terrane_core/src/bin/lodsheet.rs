@@ -1,8 +1,8 @@
 //! Draws the spawn area as one level of detail sees it: each sampled block at its level's cell size, from the
 //! generator's own chunks. A dev tool, like `villagesheet`: no window, no GPU. Flat shading, oblique view.
 //! Usage: cargo run --release -p terrane_core --bin lodsheet -- [seed] [output folder] [level] [half-width in blocks]
-use terrane_core::block::BlockId;
 use std::{collections::HashMap, fs, path::PathBuf};
+use terrane_core::block::BlockId;
 use terrane_core::png;
 use terrane_core::{
     block::{Block as B, COLORS},

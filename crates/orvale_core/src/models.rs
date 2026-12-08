@@ -10,9 +10,9 @@
 //! copper stepped cap, orange glass with a pale-gold core. No textures.
 //!
 //! Pictures: the `lantern_*` presets (`docs/REFERENCE.md`) and `cargo run --release -p orvale_core --bin spritesheet`.
-use terrane_core::block::BlockId;
 use crate::blocks;
 use std::collections::BTreeMap;
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::{is_leaf, is_water, GLASS},
     fine::Voxel,

@@ -2,8 +2,8 @@
 //! A dev tool: no window, no GPU. Writes `map_full.png` (everything around spawn seen), `map_explored.png` (only a
 //! walked path seen, the rest under cloud) and `map_far.png` (one level coarser), and prints the timings.
 //! Usage: cargo run --release -p orvale_core --bin mapsheet -- [seed] [output folder] [radius in chunks]
-use terrane_core::block::BlockId;
 use std::{fs, path::PathBuf, sync::Arc, time::Instant};
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::{is_leaf, is_prop_block, Block as B},
     map::{self, Look, MapStore, TILE, TILE_PX},

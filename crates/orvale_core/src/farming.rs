@@ -5,12 +5,12 @@
 //! (`terrane_core::block::mark_shaved_block`). It has two ids, dry and wet, so the look says which it is. Water within
 //! `HYDRATION_RADIUS` blocks, in the same layer or one below, keeps it wet. The world thread re-checks it whenever water
 //! or the tilled block changes near it (`terrane_app::worker`).
-use terrane_core::block::BlockId;
 use crate::blocks;
 use crate::gameplay::inventory::Stack;
 use crate::gameplay::item::Layer;
 use std::sync::OnceLock;
 use terrane_core::block::is_water;
+use terrane_core::block::BlockId;
 use terrane_core::registry::Tool;
 
 /// The dry tilled block. Its top is shaved to `SHAVED_TOP` sixteenths.
@@ -295,7 +295,10 @@ mod tests {
             Some(dry),
             "a dry row six blocks from the channel"
         );
-        assert_eq!(at(-3, 0), Some(terrane_core::block::Block::Water as BlockId));
+        assert_eq!(
+            at(-3, 0),
+            Some(terrane_core::block::Block::Water as BlockId)
+        );
     }
 
     #[test]
