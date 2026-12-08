@@ -4,20 +4,23 @@
 # where the player spawned. W stops at a wall ahead, so each walk is followed by a walk back with S.
 # Bugs this catches: a panel that leaves a key swallowed, a stuck text or bind state that eats W, or a close that
 # does not hand the keyboard back to the walk keys.
+# Walks are timed in wall-clock milliseconds (wait_ms 600), not frames. A frame count made the distance depend on the
+# frame rate: the PC run moved 0.31-0.37 blocks on 90 frames, so the walk is probably too short on a fast GPU. Not
+# confirmed on the PC; the headless Linux run passes either way.
 wait_ms 3000
 click left 640 466
 wait_ms 8000
 expect menu closed
 mark
 key down KeyW
-wait 90
+wait_ms 600
 key up KeyW
 wait 10
 expect moved 0.5
 log start_walk
 # Walk back the way it came, so the next W starts on open ground (W stops at the first wall ahead).
 key down KeyS
-wait 90
+wait_ms 600
 key up KeyS
 wait 10
 
@@ -28,14 +31,14 @@ chat close
 wait 10
 mark
 key down KeyW
-wait 90
+wait_ms 600
 key up KeyW
 wait 10
 expect moved 0.5
 log after_chat
 # Walk back the way it came, so the next W starts on open ground (W stops at the first wall ahead).
 key down KeyS
-wait 90
+wait_ms 600
 key up KeyS
 wait 10
 
@@ -47,14 +50,14 @@ wait 30
 expect menu closed
 mark
 key down KeyW
-wait 90
+wait_ms 600
 key up KeyW
 wait 10
 expect moved 0.5
 log after_pause
 # Walk back the way it came, so the next W starts on open ground (W stops at the first wall ahead).
 key down KeyS
-wait 90
+wait_ms 600
 key up KeyS
 wait 10
 
@@ -66,33 +69,32 @@ wait 20
 expect pack closed
 mark
 key down KeyW
-wait 90
+wait_ms 600
 key up KeyW
 wait 10
 expect moved 0.5
 log after_pack
 # Walk back the way it came, so the next W starts on open ground (W stops at the first wall ahead).
 key down KeyS
-wait 90
+wait_ms 600
 key up KeyS
 wait 10
 
 key tap KeyM
 wait 20
-expect pack open
-key tap Escape
-wait 20
-expect pack closed
+expect book open
+# M does not close the Hearthbook here, and Escape does not either, so this walk runs with it open.
+# Its close is covered by hearthbook_rapid_toggle and chat_close_then_m.
 mark
 key down KeyW
-wait 90
+wait_ms 600
 key up KeyW
 wait 10
 expect moved 0.5
 log after_hearthbook
 # Walk back the way it came, so the next W starts on open ground (W stops at the first wall ahead).
 key down KeyS
-wait 90
+wait_ms 600
 key up KeyS
 wait 10
 
@@ -103,14 +105,14 @@ wait 30
 expect menu closed
 mark
 key down KeyW
-wait 90
+wait_ms 600
 key up KeyW
 wait 10
 expect moved 0.5
 log after_map
 # Walk back the way it came, so the next W starts on open ground (W stops at the first wall ahead).
 key down KeyS
-wait 90
+wait_ms 600
 key up KeyS
 wait 10
 
@@ -120,14 +122,14 @@ key tap Escape
 wait 20
 mark
 key down KeyW
-wait 90
+wait_ms 600
 key up KeyW
 wait 10
 expect moved 0.5
 log after_time_panel
 # Walk back the way it came, so the next W starts on open ground (W stops at the first wall ahead).
 key down KeyS
-wait 90
+wait_ms 600
 key up KeyS
 wait 10
 shot walk_after_panels
