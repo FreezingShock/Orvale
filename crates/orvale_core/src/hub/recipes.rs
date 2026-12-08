@@ -100,6 +100,14 @@ fn entries(p: &Profile) -> Vec<(Cat, Slot)> {
     let mut out: Vec<(Cat, Slot)> = recipe::all()
         .iter()
         .map(|r| {
+            // A recipe stays hidden until the player has obtained one of its materials (`recipe::sync_unlocks`).
+            if !p.collections.recipe_unlocked(r.key) {
+                let first = r.ingredients.first().map_or("a material", |&(k, _)| k);
+                let s = Slot::new("recipes", "Unknown", "Unknown", "A recipe still to find.")
+                    .line("Reveals at", format!("Obtain {}", recipe::kind_name(first)))
+                    .locked();
+                return (category(r), s);
+            }
             let mut s = recipe_slot(r, p);
             let gathered: Vec<&str> = r
                 .ingredients

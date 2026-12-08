@@ -1,0 +1,53 @@
+# Crafting from the Pack's grid takes exactly what the recipe asks and leaves the rest (8 Dec). One log makes four
+# planks. A click on the output crafts once; a shift-click on the output crafts as many as the cell holds. Then
+# shift-click moves stacks the way Minecraft does: bag to hotbar and back, a cell back to the bag, never into the grid.
+# Window pixels at 1280x720: grid cell 0 (673,205); output (863,233); hotbar 0 (416,585); bag row 1 (416,402).
+give orvale:oak_log 10
+wait_ms 8000
+click left 640 466
+wait_ms 6000
+key tap KeyE
+wait 40
+click left 416 585
+wait 10
+click left 673 205
+wait 10
+expect grid 0 orvale:oak_log 10
+# One click on the output: one log is used, four planks arrive, nine logs stay in the cell.
+click left 863 233
+wait 10
+expect grid 0 orvale:oak_log 9
+expect count plank 4
+shot craft_once
+# A second click crafts again: eight logs left, eight planks.
+click left 863 233
+wait 10
+expect grid 0 orvale:oak_log 8
+expect count plank 8
+# Shift-click on the output crafts the other eight logs at once: 32 more planks, the cell is empty.
+key down ShiftLeft
+wait 5
+click left 863 233
+wait 10
+key up ShiftLeft
+wait 5
+expect grid 0 none
+expect count plank 40
+expect count orvale:oak_log 0
+shot craft_max
+# Shift-click moves the planks from the hotbar row to the bag rows, and back. The grid never takes them.
+key down ShiftLeft
+wait 5
+click left 416 585
+wait 10
+expect slot hot 0 none
+expect grid 0 none
+click left 416 402
+wait 10
+key up ShiftLeft
+wait 5
+expect count plank 40
+expect slot hot 0 plank
+expect grid 0 none
+shot shift_moved
+quit

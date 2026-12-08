@@ -80,18 +80,19 @@ click left 416 584
 wait 10
 expect hand empty
 expect slot hot 0 orvale:oak_log
-# The hand is empty and the selected hotbar cell (8) holds the creative acacia, so the grid takes that kind.
-click left 673 204
-wait 10
-expect grid 0 acacia_log
-click right 673 204
-wait 10
-expect grid 0 none
+# The grid's cells are real slots: pick the log stack up from hotbar cell 0, put it in cell 0, and take it back.
 click left 416 584
 wait 10
 click left 673 204
 wait 10
-expect grid 0 orvale:oak_log
+expect hand empty
+expect grid 0 orvale:oak_log 3
+click left 673 204
+wait 10
+click left 416 584
+wait 10
+expect grid 0 none
+expect slot hot 0 orvale:oak_log
 shot survival_again
 key tap KeyE
 wait 20
