@@ -273,3 +273,37 @@ fn roses_stand_in_grass_only() {
         "the village should still have roses: {roses}"
     );
 }
+
+#[test]
+fn village_materials_follow_the_spawn_biome() {
+    use orvale_core::village::{block, HEIGHT};
+    use terrane_core::terrain::{spawn_biome, Biome};
+    let tiles = |seed: u64| {
+        let mut n = 0;
+        for dx in -36..=36 {
+            for dz in -36..=36 {
+                for dy in 1..=HEIGHT {
+                    if block(dx, dy, dz, seed) == Some(B::Tile) {
+                        n += 1;
+                    }
+                }
+            }
+        }
+        n
+    };
+    let find = |want| {
+        (0u64..200)
+            .find(|s| spawn_biome(*s) == want)
+            .expect("a seed for the biome")
+    };
+    // The market awning keeps a little tile everywhere; the houses' roofs are the bulk of it.
+    let plain = tiles(find(Biome::Meadow));
+    assert!(plain > 200, "the plain village has {plain} tile blocks");
+    for want in [Biome::Desert, Biome::Snow] {
+        let n = tiles(find(want));
+        assert!(
+            n * 4 < plain,
+            "{want:?} village still has {n} tile blocks (plain {plain})"
+        );
+    }
+}
