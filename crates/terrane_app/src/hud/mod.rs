@@ -1268,6 +1268,14 @@ pub enum Demo {
     TipGear,
     /// The tooltip of the stone pickaxe in bag slot 6: a break tool's speed on its blocks.
     TipTool,
+    /// The tooltip of a prefixed sword in bag slot 4: the reforge's attribute row, with its rarity.
+    TipPrefix,
+    /// The tooltip of the prefixed piece in bag slot 5 (the `hud_tip_prefix_helmet` capture).
+    TipPrefixHelmet,
+    /// The tooltip of the prefixed piece in bag slot 6 (the `hud_tip_prefix_tool` capture).
+    TipPrefixTool,
+    /// The tooltip of the prefixed piece in bag slot 7 (the `hud_tip_prefix_cloak` capture).
+    TipPrefixCloak,
     /// The tooltip of the Glow Steel helmet in bag slot 6: its set, its piece stat and the set bonus.
     TipArmour,
     /// The tooltip of the Azure Sword in bag slot 4: its rarity, its kind and its stat rows.
@@ -1550,6 +1558,25 @@ pub fn sword_demo(profile: &mut Profile) {
         .set_slot(4, Some(Stack::Gear(Gear::new("orvale:azure_sword"))));
 }
 
+/// Fills bag slots 4 to 8 with prefixed gear, one per category: a sword (slot 4, shown), a helmet, a break tool, an
+/// accessory and a press tool. Only the `hud_tip_prefix` capture calls this.
+pub fn prefix_demo(profile: &mut Profile) {
+    let pieces = [
+        ("orvale:azure_sword", "orvale:cinder"),
+        ("orvale:forgeplate_helmet", "orvale:hearty"),
+        ("orvale:iron_pickaxe", "orvale:cragged"),
+        ("orvale:hearth_cloak", "orvale:dusk"),
+        ("orvale:oak_axe", "orvale:wildwood"),
+    ];
+    for (slot, (item, prefix)) in pieces.into_iter().enumerate() {
+        let mut gear = Gear::new(item);
+        gear.prefix = Some(prefix);
+        profile
+            .inventory
+            .set_slot(4 + slot, Some(Stack::Gear(gear)));
+    }
+}
+
 /// Puts the Azure Chestplate in bag slot 4: the longest kind name, and its set section.
 pub fn chest_demo(profile: &mut Profile) {
     profile
@@ -1679,6 +1706,10 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
         Some(Demo::Tip) => show_demo_tip(hud, profile, screen, 3),
         Some(Demo::TipGear) => show_demo_tip(hud, profile, screen, 4),
         Some(Demo::TipTool) => show_demo_tip(hud, profile, screen, 6),
+        Some(Demo::TipPrefix) => show_demo_tip(hud, profile, screen, 4),
+        Some(Demo::TipPrefixHelmet) => show_demo_tip(hud, profile, screen, 5),
+        Some(Demo::TipPrefixTool) => show_demo_tip(hud, profile, screen, 6),
+        Some(Demo::TipPrefixCloak) => show_demo_tip(hud, profile, screen, 7),
         Some(Demo::TipArmour) => show_demo_tip(hud, profile, screen, 6),
         Some(Demo::TipSword) => show_demo_tip(hud, profile, screen, 4),
         Some(Demo::TipStats) => {

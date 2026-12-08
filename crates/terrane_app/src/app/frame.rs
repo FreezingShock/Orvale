@@ -708,6 +708,9 @@ impl App {
                     if p.name == "hud_tip_armour" {
                         crate::hud::armour_demo(&mut self.hud, &mut self.profile);
                     }
+                    if p.name.starts_with("hud_tip_prefix") {
+                        crate::hud::prefix_demo(&mut self.profile);
+                    }
                     if p.name == "hud_tip_sword" {
                         crate::hud::sword_demo(&mut self.profile);
                     }
@@ -761,6 +764,10 @@ impl App {
                                 | "hud_tip_gear"
                                 | "hud_tools"
                                 | "hud_tip_tool"
+                                | "hud_tip_prefix"
+                                | "hud_tip_prefix_helmet"
+                                | "hud_tip_prefix_tool"
+                                | "hud_tip_prefix_cloak"
                                 | "hud_tip_armour"
                                 | "hud_tip_sword"
                                 | "hud_tip_chest"
@@ -812,6 +819,10 @@ impl App {
                         "hud_tip" => Some(crate::hud::Demo::Tip),
                         "hud_tip_gear" => Some(crate::hud::Demo::TipGear),
                         "hud_tip_tool" => Some(crate::hud::Demo::TipTool),
+                        "hud_tip_prefix" => Some(crate::hud::Demo::TipPrefix),
+                        "hud_tip_prefix_helmet" => Some(crate::hud::Demo::TipPrefixHelmet),
+                        "hud_tip_prefix_tool" => Some(crate::hud::Demo::TipPrefixTool),
+                        "hud_tip_prefix_cloak" => Some(crate::hud::Demo::TipPrefixCloak),
                         "hud_tip_armour" => Some(crate::hud::Demo::TipArmour),
                         "hud_tip_sword" => Some(crate::hud::Demo::TipSword),
                         "hud_tip_chest" => Some(crate::hud::Demo::TipChest),
