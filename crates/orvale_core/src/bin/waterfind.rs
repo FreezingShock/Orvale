@@ -25,8 +25,8 @@ fn main() {
     }
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     world.prepare(&positions, threads);
-    let water = Block::Water as u8;
-    let air = Block::Air as u8;
+    let water = Block::Water as u16;
+    let air = Block::Air as u16;
     let mut hits: Vec<(i32, i32, i32)> = Vec::new();
     let mut z = -r;
     while z <= r {
