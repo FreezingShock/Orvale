@@ -654,8 +654,8 @@ impl App {
                 // The grip_ presets hold one item and show one pick of the first-person poses (see hud::model::grip_preset).
                 let grip = crate::hud::model::grip_preset(&p.name);
                 crate::hud::model::set_pick_override(grip.map(|(_, pick)| pick));
-                let held = p
-                    .name
+                let held = crate::hud::model::split_swing(&p.name)
+                    .0
                     .strip_prefix("hand_hold_")
                     .or(grip.map(|(item, _)| item))
                     .or((p.name.starts_with("night_") && p.name.ends_with("_block"))

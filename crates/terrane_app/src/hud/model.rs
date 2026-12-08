@@ -555,11 +555,22 @@ pub fn set_pick_override(p: Option<Pick>) {
     PICK_OVERRIDE.with(|c| c.set(p));
 }
 
+/// A capture preset name with an optional `_s<NN>` suffix: the name without it, and the swing to pin (NN per cent of
+/// one swing, 0 = just started, 45 = the hit, 100 = rest). `hand_hold_iron_axe_s45` is the axe at the hit.
+pub fn split_swing(name: &str) -> (&str, Option<f32>) {
+    if let Some((head, tail)) = name.rsplit_once("_s") {
+        if let Ok(n) = tail.parse::<u32>() {
+            return (head, Some(n as f32 / 100.0));
+        }
+    }
+    (name, None)
+}
+
 /// A `grip_<class>_<X>` capture preset: the item it holds in hotbar key 1, and the pick it shows. `class` is `hand`
 /// (all three hand poses, holding a sword), `sword`, `tool`, `block` (a cobble block) or `material` (an iron ingot).
 /// `X` is A, B or C. None for any other name.
 pub fn grip_preset(name: &str) -> Option<(&'static str, Pick)> {
-    let rest = name.strip_prefix("grip_")?;
+    let rest = split_swing(name).0.strip_prefix("grip_")?;
     let (class, letter) = rest.rsplit_once('_')?;
     let option = match letter {
         "A" => 0,
@@ -677,10 +688,11 @@ fn grip_first(held: &HeldMesh, to_arm: Mat4) -> Mat4 {
                 aim(Vec3::new(-0.1, 1.0, 0.7), Vec3::new(1.0, 0.0, 0.0))
                     * Mat4::from_scale(Vec3::splat(1.0))
             }
-            // C: the blade lies along the forearm, from the fist on, and dips a little, as in a downward swing.
+            // C: the blade follows the forearm, up and forward to the left, its flat side turned up to the eye, so the
+            // whole blade shows. The swing brings it down across the body.
             _ => {
-                aim(Vec3::new(-0.5, 0.1, 0.85), Vec3::new(1.0, 0.0, 0.0))
-                    * Mat4::from_scale(Vec3::splat(1.0))
+                aim(Vec3::new(-0.62, 0.62, 0.5), Vec3::new(-0.8, -0.3, -0.5))
+                    * Mat4::from_scale(Vec3::splat(1.15))
             }
         },
         Form::Tool => match p.tool {
@@ -704,12 +716,68 @@ fn grip_first(held: &HeldMesh, to_arm: Mat4) -> Mat4 {
     to_arm * view
 }
 
+/// How the held item turns in a swing, in the hand's view axes (x right, y up, z forward), about the fist. `arc` is
+/// the swing's progress (0 at rest, 1 at the hit). A tool chops: its head pitches forward and down toward the
+/// crosshair. A sword sweeps: it pitches forward and slashes across from right to left.
+fn swing_turn(held: &HeldMesh, arc: f32) -> Mat4 {
+    if held.form != Form::Tool {
+        return Mat4::IDENTITY;
+    }
+    if held.sword {
+        Mat4::from_rotation_z(0.3 * arc) * Mat4::from_rotation_x(0.4 * arc)
+    } else {
+        Mat4::from_rotation_x(0.55 * arc)
+    }
+}
+
+/// A closed fist round a tool's handle, in arm model units, in a frame whose y runs along the handle and whose z faces
+/// the viewer: the palm, four fingers side by side along the handle with a seam between them, and the thumb over
+/// the far side. The handle passes through the middle, so it shows above and below the fist and nowhere inside it.
+fn fist_boxes(rgb: [u8; 3]) -> Vec<Bx> {
+    let shade = |k: f32| {
+        [
+            (rgb[0] as f32 * k) as u8,
+            (rgb[1] as f32 * k) as u8,
+            (rgb[2] as f32 * k) as u8,
+        ]
+    };
+    let b = |min: [f32; 3], max: [f32; 3], rgb| Bx {
+        min,
+        max,
+        rgb,
+        glow: false,
+    };
+    let mut out = vec![b([-1.7, -2.0, -1.7], [1.7, 2.0, 0.8], shade(0.92))];
+    // Four fingers, front side, each a little over a unit along the handle, darker at the seams.
+    for i in 0..4 {
+        let y0 = -2.0 + i as f32 * 1.0;
+        out.push(b([-1.7, y0 + 0.06, 0.8], [1.7, y0 + 0.94, 1.9], rgb));
+    }
+    // The thumb folds over the handle on the side toward the body, pointing along it.
+    out.push(b([1.0, -0.6, -0.5], [1.9, 1.5, 1.3], shade(1.05)));
+    out
+}
+
 /// Draws a held item. `arm` is the right arm's matrix (arm model units in, world blocks out) and `unit` blocks per
-/// model unit. `first` is `Some(view_to_arm)` for the first-person hand (its own pass), `None` for a figure.
-pub fn draw_held(frame: &mut Frame, stack: &Stack, arm: Mat4, unit: f32, first: Option<Mat4>) {
+/// model unit. `first` is `Some(view_to_arm)` for the first-person hand (its own pass), `None` for a figure. `fist` is
+/// the colour of the hand closed on a tool, and `arc` how far into a swing it is (0 at rest, 1 at the hit).
+pub fn draw_held(
+    frame: &mut Frame,
+    stack: &Stack,
+    arm: Mat4,
+    unit: f32,
+    first: Option<Mat4>,
+    fist: [u8; 3],
+    arc: f32,
+) {
     let held = held_mesh(stack);
     let grip = match first {
-        Some(to_arm) => grip_first(&held, to_arm),
+        Some(to_arm) => {
+            // The swing turns the item in view axes before the view is turned into the arm's.
+            let g = grip_first(&held, to_arm);
+            let turn = to_arm * swing_turn(&held, arc) * to_arm.inverse();
+            turn * g
+        }
         None => grip_third(held.form),
     };
     // A tool's handle goes through the fist. In first person anything else rests on the knuckles (posed from GRIP);
@@ -730,6 +798,14 @@ pub fn draw_held(frame: &mut Frame, stack: &Stack, arm: Mat4, unit: f32, first: 
         Layer::World
     };
     frame.boxes_faces(layer, m, &held.boxes, Some(&held.faces), 255);
+    if held.form == Form::Tool {
+        // The fist closes on the handle, turned with it: y along the handle, thumb toward the body (+x of the arm).
+        let dir = grip.transform_vector3(Vec3::Y);
+        let frame_of_fist = aim(dir, Vec3::X);
+        let m =
+            arm * Mat4::from_translation(at) * frame_of_fist * Mat4::from_scale(Vec3::splat(0.8));
+        frame.boxes_faces(layer, m, &fist_boxes(fist), None, 255);
+    }
 }
 
 /// A held item's model as the hand draws it, built once per item and kept (as `DropMesh` is for drops): the boxes,
@@ -923,7 +999,15 @@ mod tests {
             let n = 200;
             for _ in 0..n {
                 frame.clear();
-                draw_held(&mut frame, &stack, Mat4::IDENTITY, 1.0, None);
+                draw_held(
+                    &mut frame,
+                    &stack,
+                    Mat4::IDENTITY,
+                    1.0,
+                    None,
+                    [200, 150, 120],
+                    0.0,
+                );
             }
             let per = t.elapsed().as_secs_f64() * 1e3 / n as f64;
             eprintln!(

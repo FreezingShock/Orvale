@@ -306,7 +306,9 @@ impl App {
                 return;
             }
             self.character.hand.settle();
-            if name.starts_with("hand_swing") || name.starts_with("item_") {
+            if let Some(t) = crate::hud::model::split_swing(name).1 {
+                self.character.hand.pin(t);
+            } else if name.starts_with("hand_swing") || name.starts_with("item_") {
                 self.character.hand.pin(0.45);
             }
         }
@@ -333,7 +335,15 @@ impl App {
                 self.player.view_basis(),
                 tan,
             );
-            crate::hud::model::draw_held(frame, stack, arm, unit, Some(super::hand::view_to_arm()));
+            crate::hud::model::draw_held(
+                frame,
+                stack,
+                arm,
+                unit,
+                Some(super::hand::view_to_arm()),
+                kind.hand_rgb(),
+                self.character.hand.swing_arc(),
+            );
         }
     }
 
@@ -376,7 +386,15 @@ impl App {
                     if let Some(stack) = s.holds.as_ref() {
                         let model = self.character.model_worn(s.kind, s.armour);
                         let arm = model.joints(&pose, feet)[terrane_core::anim::ARM_R];
-                        crate::hud::model::draw_held(&mut frame, stack, arm, model.unit(), None);
+                        crate::hud::model::draw_held(
+                            &mut frame,
+                            stack,
+                            arm,
+                            model.unit(),
+                            None,
+                            s.kind.hand_rgb(),
+                            0.0,
+                        );
                     }
                     if !high {
                         frame.blob(Vec3::new(feet.x, ground, feet.z), 0.55, 0.45);
@@ -402,7 +420,15 @@ impl App {
                     if let Some(stack) = held {
                         let model = self.character.model_worn(self.character.kind, worn);
                         let arm = model.joints(&pose, feet)[terrane_core::anim::ARM_R];
-                        crate::hud::model::draw_held(&mut frame, stack, arm, model.unit(), None);
+                        crate::hud::model::draw_held(
+                            &mut frame,
+                            stack,
+                            arm,
+                            model.unit(),
+                            None,
+                            self.character.kind.hand_rgb(),
+                            0.0,
+                        );
                     }
                     if let Some(g) = self.collision.ground_under(body.feet) {
                         let h = (feet.y - g).max(0.0);

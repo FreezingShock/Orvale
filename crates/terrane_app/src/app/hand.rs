@@ -121,6 +121,11 @@ impl Hand {
         self.walk * (1.0 - (1.0 - SPRINT_CALM) * self.run)
     }
 
+    /// How far the current swing has turned: 0 at rest, 1 at the hit.
+    pub(crate) fn swing_arc(&self) -> f32 {
+        strike_arc((self.swing / SWING_SECONDS).clamp(0.0, 1.0))
+    }
+
     /// The view copy of the arm for `kind`.
     fn arm(&self, kind: Kind) -> &Model {
         &self
