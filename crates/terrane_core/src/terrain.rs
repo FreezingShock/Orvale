@@ -159,6 +159,12 @@ pub enum Biome {
 /// Raw land height before landmarks touch it. Continents, climate-shaped hills, ridged mountains and the rare
 /// landforms (tors, buttes, spires, lakes). Rivers come later (`Terrain::shape`), so the plan's trail routes can
 /// ford them.
+/// Blocks of gentle bump on open plains (peak to trough, before the `open` mask). Tunable: raise for livelier meadows.
+pub const PLAIN_ROUGH_BLOCKS: f32 = 6.0;
+/// Steepest height step per block (`Column` slope) that still wears grass. At or above it the bank is stone, so
+/// cliffs and steep sides show rock while flat tops keep their grass. Tunable: lower it for more exposed rock.
+pub const CLIFF_SLOPE: i32 = 3;
+
 pub fn base_height(seed: u64, x: f32, z: f32) -> f32 {
     let b = base_parts(seed, x, z);
     b.h + b.extra
@@ -194,10 +200,18 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     } else {
         0.0
     };
+    // Open plains get gentle bumps a few blocks high, so meadows read as rolling ground, not stepped benches.
+    // Faded out near the coast, gated on the broad height (as the wet flats are), so the bumps never cut the shore.
+    let inland = smoothstep(sea + 14.0, sea + 30.0, sea + (cont - 0.43) * 130.0);
+    let plain_rough = (fbm(seed ^ salt::PLAIN_ROUGH, x * 0.02, z * 0.02, 2) - 0.5)
+        * PLAIN_ROUGH_BLOCKS
+        * open
+        * inland;
     let mut h = sea
         + (cont - 0.43) * 130.0
         + (hills - 0.5) * amp
         + swell
+        + plain_rough
         + mountains * ridge * 165.0
         + (fbm(seed ^ salt::MOUNTAIN_DETAIL, x * 0.035, z * 0.035, 2) - 0.5)
             * 5.0
@@ -948,7 +962,7 @@ impl Terrain {
         // A trail is only land: the trail smoothing can drop a column under the sea, and that column stays seabed.
         let top = if on_trail && dry >= 0 {
             Block::Path
-        } else if slope >= 3 && !(biome == Biome::Snow && slope < 5 && above > 30) {
+        } else if slope >= CLIFF_SLOPE && !(biome == Biome::Snow && slope < 5 && above > 30) {
             // A steep bank is stone at the shore, and stone or dark stone further up. Snow holds on the
             // moderate slopes of cold high ground, so peaks wear caps instead of bare grey.
             if above > 90 {
