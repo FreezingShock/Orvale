@@ -120,6 +120,10 @@ pub fn material_for_block(block: u8, cell: [i32; 3]) -> Option<&'static str> {
     if let Some((_, key)) = ORE_DROPS.iter().find(|(name, _)| named(block, name)) {
         return Some(key);
     }
+    // Tilled dirt, dry or wet, drops the dirt it was turned from.
+    if crate::farming::is_tilled(block) {
+        return Some("dirt");
+    }
     let def = blocks::def(block)?;
     if def.material == Material::Leaf {
         let h = cell[0].wrapping_mul(73_856_093)
@@ -175,6 +179,13 @@ mod tests {
                 assert!(
                     matches!(drop, None | Some("orvale:sapling")),
                     "{} gives a sapling or nothing, not {drop:?}",
+                    def.name
+                );
+            } else if crate::farming::is_tilled(id) {
+                assert_eq!(
+                    drop,
+                    Some("dirt"),
+                    "{} gives the dirt it was turned from",
                     def.name
                 );
             } else if item_block(def.name).is_some() {
