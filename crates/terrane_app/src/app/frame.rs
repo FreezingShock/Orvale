@@ -1101,11 +1101,11 @@ impl App {
     pub(super) fn held_use(&self) -> Option<(usize, crate::worker::UseKind)> {
         use crate::worker::UseKind;
         let slot = self.profile.hotbar.selected();
-        let key = match self
+        let stack = self
             .profile
             .hotbar
-            .selected_stack(&self.profile.inventory)?
-        {
+            .selected_stack(&self.profile.inventory)?;
+        let key = match stack {
             orvale_core::gameplay::inventory::Stack::Material { key, .. } => *key,
             orvale_core::gameplay::inventory::Stack::Gear(gear) => gear.item,
         };
@@ -1113,7 +1113,7 @@ impl App {
             UseKind::Scoop
         } else if key == orvale_core::farming::WATER_BUCKET {
             UseKind::Pour
-        } else if orvale_core::farming::is_till_tool(key) {
+        } else if orvale_core::farming::is_till_tool(stack) {
             UseKind::Till
         } else {
             return None;
