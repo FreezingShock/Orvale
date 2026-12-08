@@ -176,6 +176,15 @@ pub fn lab_cells() -> Vec<([i32; 3], u8)> {
             out.push((at(x, 0, z), dry));
         }
     }
+    // The stage row: one crop per growth stage, 0 (sprout) to ripe, in a wet row at z = 3. Stage `s` stands at
+    // x = -6 + s, so the seven growing stages and the ripe wheat read left to right.
+    for stage in 0..=crate::crops::RIPE {
+        let x = -6 + i32::from(stage);
+        out.push((at(x, 0, 3), wet));
+        if let Some(crop) = crop_id(stage) {
+            out.push((at(x, 1, 3), crop));
+        }
+    }
     out
 }
 
@@ -190,6 +199,8 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
     vec![
         look("farm_lab_rows", [6.5, 3.5, -3.0], [-3.5, 0.0, 0.0]),
         look("farm_lab_channel", [2.5, 1.8, -3.5], [-3.5, 0.0, 0.0]),
+        // The stage row at z = 3, seen from its front edge so all eight crops fit the frame.
+        look("farm_lab_stages", [-2.0, 3.2, -4.5], [-2.0, 1.0, 3.0]),
     ]
 }
 
