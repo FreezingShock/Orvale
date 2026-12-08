@@ -718,9 +718,10 @@ fn grip_first(held: &HeldMesh, to_arm: Mat4) -> Mat4 {
             }
         },
         Form::Tool => match p.tool {
-            // A: the head straight up, so the swing reads as a pickaxing stroke.
+            // A: the head straight up and turned a quarter so its tips point along the swing (forward), not across it:
+            // the hit drives a tip into the ground.
             0 => {
-                aim(Vec3::new(-0.1, 1.0, 0.3), Vec3::new(-1.0, 0.0, 0.0))
+                aim(Vec3::new(-0.1, 1.0, 0.3), Vec3::new(0.0, 0.0, 1.0))
                     * Mat4::from_scale(Vec3::splat(1.05))
             }
             // B: the head forward and up, the handle back into the fist.
