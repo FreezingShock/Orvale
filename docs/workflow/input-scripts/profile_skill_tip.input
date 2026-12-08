@@ -1,0 +1,13 @@
+# The Your Profile skill tile hover card ("Farming Attributes"). Opens the Hearthbook, shows the profile page, then
+# hovers the Farming tile (second row, middle) so its attribute card shows. Coordinates at 1280x720.
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+key tap KeyM
+wait 40
+click left 640 145
+wait 60
+mouse move 739 275
+wait 90
+shot profile_skill_tip
+quit

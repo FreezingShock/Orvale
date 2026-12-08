@@ -18,6 +18,7 @@ pub mod readout;
 
 use crate::actor::Frame;
 use crate::menu::look;
+use crate::menu::tooltip::{follow_pos, pill, pill_width, shadow_of, sparkle, stat_row};
 use egui::{
     pos2, vec2, Align2, Color32, Context, FontFamily, FontId, Id, LayerId, Order, Painter, Pos2,
     Rect, Sense, Stroke, Vec2,
@@ -1771,10 +1772,10 @@ fn paint_ghost(ctx: &Context, d: &Drag) {
 const TIP_WIDTH: f32 = 264.0;
 const TIP_PAD: f32 = 14.0;
 const TIP_NAME_SIZE: f32 = 22.0;
-const TIP_LINE_SIZE: f32 = 15.0;
+const TIP_LINE_SIZE: f32 = crate::menu::tooltip::LINE_SIZE;
 const TIP_LINE_H: f32 = 20.0;
 /// A stat row: tall enough for its 2x icon (14 cells at 2 points, with the outline) and its text.
-const STAT_ROW_H: f32 = 30.0;
+const STAT_ROW_H: f32 = crate::menu::tooltip::ROW_H;
 /// The width of the tooltip's stats section: the content width, from its left edge to the amounts' right edge.
 const TIP_STAT_W: f32 = TIP_WIDTH - 2.0 * TIP_PAD;
 /// The tooltip header: the preview square, the name's size, and the pills' height and text size.
@@ -1823,45 +1824,6 @@ pub fn show_empty_tip(ctx: &Context, name: &str, pointer: Pos2) {
 }
 
 /// Draws the tooltip for `stack` beside `pointer`, kept on the screen.
-/// Where a tooltip of `size` goes for the pointer at `pointer`: `offset` down and to the right of it, flipped to the
-/// left or up when it would leave the screen, and clamped inside the screen edge. The drawn spot eases to that target
-/// within a couple of frames, so it trails the pointer without a visible lag, and it snaps when the tooltip first
-/// appears or jumps far. `key` keeps the spot for one tooltip between frames.
-pub fn follow_pos(ctx: &Context, key: Id, pointer: Pos2, size: Vec2, offset: Vec2) -> Pos2 {
-    const EDGE: f32 = 8.0;
-    let screen = ctx.screen_rect();
-    let mut want = pointer + offset;
-    if want.x + size.x > screen.right() - EDGE {
-        want.x = pointer.x - offset.x - size.x;
-    }
-    if want.y + size.y > screen.bottom() - EDGE {
-        want.y = pointer.y - offset.y - size.y;
-    }
-    want.x = want.x.clamp(
-        screen.left() + EDGE,
-        (screen.right() - size.x - EDGE).max(screen.left() + EDGE),
-    );
-    want.y = want.y.clamp(
-        screen.top() + EDGE,
-        (screen.bottom() - size.y - EDGE).max(screen.top() + EDGE),
-    );
-    let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
-    // About 40 per second: a tooltip reaches the pointer within two frames at 60 fps.
-    let ease = 1.0 - (-dt * 40.0).exp();
-    let shown = ctx.data_mut(|d| {
-        let next = match d.get_temp::<Pos2>(key) {
-            Some(prev) if (prev - want).length() < 240.0 => prev + (want - prev) * ease,
-            _ => want,
-        };
-        d.insert_temp(key, next);
-        next
-    });
-    if (shown - want).length() > 0.25 {
-        ctx.request_repaint();
-    }
-    shown
-}
-
 pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Profile>) {
     let Some(c) = tip::content(stack) else { return };
     let rar = rarity::of(stack).colour();
@@ -2052,40 +2014,6 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
         colour([44, 46, 58]),
         colour([132, 136, 150]),
         colour([210, 214, 224]),
-    );
-}
-
-/// The width of a pill: its text, the padding, and room for a sparkle on each side when it has them.
-fn pill_width(p: &Painter, text: &str, stars: bool) -> f32 {
-    let galley = p.layout_no_wrap(text.to_string(), body(TIP_PILL_SIZE), Color32::WHITE);
-    galley.size().x + 16.0 + if stars { 2.0 * 14.0 } else { 0.0 }
-}
-
-/// A sharp pill with its label centred.
-fn pill(p: &Painter, r: Rect, text: &str, fill: Color32, edge: Color32, ink: Color32) {
-    p.rect_filled(r, 0.0, fill);
-    p.rect_stroke(r, 0.0, Stroke::new(1.0_f32, edge), egui::StrokeKind::Inside);
-    p.text(
-        r.center(),
-        Align2::CENTER_CENTER,
-        text,
-        body(TIP_PILL_SIZE),
-        ink,
-    );
-}
-
-/// A four-point sparkle: a long cross with short diagonals. Drawn as lines, so it stays sharp at any size.
-fn sparkle(p: &Painter, c: Pos2, ink: Color32) {
-    let stroke = Stroke::new(1.5_f32, ink);
-    p.line_segment([c - vec2(4.0, 0.0), c + vec2(4.0, 0.0)], stroke);
-    p.line_segment([c - vec2(0.0, 4.0), c + vec2(0.0, 4.0)], stroke);
-    p.line_segment(
-        [c - vec2(2.0, 2.0), c + vec2(2.0, 2.0)],
-        Stroke::new(1.0_f32, ink),
-    );
-    p.line_segment(
-        [c - vec2(2.0, -2.0), c + vec2(2.0, -2.0)],
-        Stroke::new(1.0_f32, ink),
     );
 }
 
@@ -2830,101 +2758,6 @@ mod hotbar_bench {
 }
 
 /// Dark version of a colour, for the 1 px drop shadow under text and icons.
-fn shadow_of(c: Color32) -> Color32 {
-    Color32::from_rgb(c.r() / 4, c.g() / 4, c.b() / 4)
-}
-
-/// One stat row in a tooltip. The icon, the name, the dots and the amount sit on whole pixels, and each has a 1 px
-/// dark shadow. The dots are light grey, one every 6 px on the text's baseline, and run from the name to the amount.
-#[allow(clippy::too_many_arguments)]
-fn stat_row(
-    p: &Painter,
-    x: f32,
-    y: f32,
-    icon: &crate::menu::sprite::Grid,
-    name_x: f32,
-    name: &str,
-    name_colour: Color32,
-    amount: &[(String, Color32)],
-    right: f32,
-) {
-    let (x, y) = (x.round(), y.round());
-    let name_x = name_x.round();
-    let right = right.round();
-    // The icon is drawn at 2 points a cell, an integer scale, so every cell is a crisp 2x2 block.
-    let icon_at = pos2(x, y + 1.0);
-    let main = [name_colour.r(), name_colour.g(), name_colour.b()];
-    crate::menu::sprite::draw_mono(p, icon, main, icon_at, 2.0);
-    let font = body(TIP_LINE_SIZE);
-    let shadowed = |at: Pos2, anchor: Align2, text: &str, c: Color32| {
-        p.text(
-            at + vec2(1.0, 1.0),
-            anchor,
-            text,
-            font.clone(),
-            shadow_of(c),
-        );
-        p.text(at, anchor, text, font.clone(), c)
-    };
-    let name_rect = shadowed(pos2(name_x, y), Align2::LEFT_TOP, name, name_colour);
-    // The amount is a line of coloured segments, right-aligned, each with the same 1 px shadow. When the name and the
-    // whole line will not fit side by side, the total stays on the row and the bracketed parts drop to a second line.
-    let job_of = |segs: &[(String, Color32)], shadow: bool| {
-        let mut job = egui::text::LayoutJob::default();
-        for (text, c) in segs {
-            let c = if shadow { shadow_of(*c) } else { *c };
-            job.append(text, 0.0, egui::text::TextFormat::simple(font.clone(), c));
-        }
-        job
-    };
-    let name_w = p
-        .layout_no_wrap(name.to_string(), font.clone(), Color32::WHITE)
-        .size()
-        .x;
-    let full_w = p.layout_job(job_of(amount, false)).size().x;
-    let split = amount.len() > 1 && name_x + name_w + 12.0 + full_w > right;
-    let (row_segs, sub_segs): (&[(String, Color32)], &[(String, Color32)]) = if split {
-        (&amount[..1], &amount[1..])
-    } else {
-        (amount, &[])
-    };
-    let width = p.layout_job(job_of(row_segs, false)).size().x;
-    let amount_left = (right - width).round();
-    for shadow in [true, false] {
-        let at = if shadow {
-            pos2(amount_left + 1.0, y + 1.0)
-        } else {
-            pos2(amount_left, y)
-        };
-        let galley = p.layout_job(job_of(row_segs, shadow));
-        p.galley(at, galley, Color32::WHITE);
-    }
-    if !sub_segs.is_empty() {
-        let sub_y = (y + 14.0).round();
-        for shadow in [true, false] {
-            let at = if shadow {
-                pos2(name_x + 1.0, sub_y + 1.0)
-            } else {
-                pos2(name_x, sub_y)
-            };
-            let galley = p.layout_job(job_of(sub_segs, shadow));
-            p.galley(at, galley, Color32::WHITE);
-        }
-    }
-    let amount_rect = Rect::from_min_size(pos2(amount_left, y), vec2(width, STAT_ROW_H));
-    let baseline = (y + TIP_LINE_SIZE * 0.85).round();
-    let mut dx = (name_rect.right() + 6.0).round();
-    while dx < amount_rect.left() - 6.0 {
-        // A round dot of 0.9 points: a 1 point square is snapped away by egui at some positions.
-        p.circle_filled(
-            pos2(dx + 0.5, baseline + 0.5),
-            0.9,
-            Color32::from_rgb(168, 176, 196),
-        );
-        dx += 6.0;
-    }
-}
-
 /// The set's header: its name, and the worn count when the tooltip knows the profile, e.g. `SLATE (2/4)`.
 fn set_title(section: &orvale_core::stats::SetSection, profile: Option<&Profile>) -> String {
     let name = section.name.to_uppercase();

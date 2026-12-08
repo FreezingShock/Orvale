@@ -1655,21 +1655,25 @@ fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
     let w = 330.0;
     let rows = 8.0 + tip.perks.len() as f32;
     let h = 26.0 + rows * 22.0;
-    let mut at = screen.center() + Vec2::new(24.0, -h * 0.35);
-    if at.x + w > screen.right() - 8.0 {
-        at.x = screen.center().x - 24.0 - w;
-    }
-    at.y = at.y.clamp(screen.top() + 8.0, screen.bottom() - h - 8.0);
-    let r = Rect::from_min_size(at + Vec2::new(0.0, 6.0 * (1.0 - a)), Vec2::new(w, h));
+    // The shared toolkit places it: it follows the pointer, flips and clamps at the screen edge. With no pointer it
+    // sits at the screen centre.
+    let pointer = ctx
+        .input(|i| i.pointer.latest_pos())
+        .unwrap_or(screen.center());
+    let origin = crate::menu::tooltip::follow_pos(
+        ctx,
+        Id::new("button_tip_pos"),
+        pointer,
+        Vec2::new(w, h),
+        Vec2::new(16.0, 16.0),
+    );
+    let r = Rect::from_min_size(origin + Vec2::new(0.0, 6.0 * (1.0 - a)), Vec2::new(w, h));
     crate::menu::plate::tooltip_plate(&p, r, a, theme::STROKE, theme::EMBER);
     let left = r.left() + 16.0;
     let right = r.right() - 16.0;
     let mut y = r.top() + 22.0;
     let line = |y: f32| {
-        p.line_segment(
-            [Pos2::new(left, y), Pos2::new(right, y)],
-            Stroke::new(1.0_f32, alpha(theme::RULE, a)),
-        );
+        crate::menu::tooltip::rule(&p, left, y, right - left, alpha(theme::RULE, a));
     };
     p.text(
         Pos2::new(left, y),
