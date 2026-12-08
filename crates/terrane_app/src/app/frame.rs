@@ -11,6 +11,11 @@ use orvale_core::mode::GameMode;
 use std::time::Instant;
 
 /// How fast the title screen's camera turns, in radians per second (about one turn in a minute).
+/// Most messages taken from the world thread in one frame, and the time (seconds) after which a frame stops taking
+/// more than the first 48. See the receive loop in `App::frame`.
+const UPLOAD_MAX_MSGS: u32 = 1024;
+const UPLOAD_BUDGET_SECS: f32 = 0.004;
+
 const TITLE_TURN_RATE: f32 = 0.105;
 /// The title camera: the middle of the plaza, this many blocks above the ground. The cairn's lantern is 10 blocks up,
 /// so the eye sits about 5 blocks above the cairn top.
@@ -146,7 +151,13 @@ impl App {
         crate::startup::mark("chunks_in");
         let t_recv = Instant::now();
         let mut msgs = 0u32;
-        for _ in 0..48 {
+        // At least 48 messages a frame, as before. While the frame is still cheap (under UPLOAD_BUDGET_SECS spent
+        // here) take more, up to UPLOAD_MAX_MSGS, so a backlog after a teleport clears in a few frames, not seconds.
+        // A slow machine stops at 48 or the first message past the budget, so frames stay even.
+        for n in 0..UPLOAD_MAX_MSGS {
+            if n >= 48 && t_recv.elapsed().as_secs_f32() > UPLOAD_BUDGET_SECS {
+                break;
+            }
             let received = self.from_world.try_recv();
             // Only streaming work counts toward the settle gate. The stats heartbeat, the aim target and the
             // pending count are not chunk work, so a still camera with nothing to load can still settle.

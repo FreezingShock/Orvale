@@ -21,7 +21,7 @@ Needs `fonttools`, `cairosvg` and `Pillow`.
 | `orvale-lockup-horizontal.svg` | Horizontal lockup (mark beside wordmark). **Pause menu and launcher.** |
 | `png/` | PNG exports: mark 64 to 1024, small mark 32 and 64, lockups at 1600 px wide, wordmark at 1200 px wide. |
 | `logo-options.png` | Review sheet: before and after, both lockups, the icon at sizes. |
-| `../icon/orvale-icon.svg` | The app icon (1024 px source). |
+| `../icon/png/orvale-icon-1024.png` | The app icon (1024 px master; sizes and ICO/ICNS are built from it). |
 | `../icon/png/` | Icon PNGs at 16, 24, 32, 48, 64, 128, 256, 512, 1024 px. |
 | `../icon/orvale.ico` | Windows icon (16 to 256 px). |
 | `../icon/orvale.icns` | macOS icon. |
