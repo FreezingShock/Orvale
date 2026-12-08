@@ -1317,7 +1317,7 @@ impl App {
     /// The view basis turned by the hit's shake, for drawing only. Movement and aim use the player's own basis.
     fn shaken(&self, fwd: Vec3, right: Vec3, up: Vec3) -> (Vec3, Vec3, Vec3) {
         let a = self.vitals.shake;
-        if a <= 0.0 {
+        if a <= 0.0 || !self.settings.screen_shake {
             return (fwd, right, up);
         }
         let t = self.wave_clock();
