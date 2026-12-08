@@ -38,3 +38,7 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **Headless capture needs more system packages.** xvfb-run capture failed on missing libxkbcommon-x11 after installing only libasound2-dev and mesa-vulkan-drivers. A capture also needs the seed's own camera poses; plant presets are seed 7 positions and show sky on seed 6947. Instead: Install xvfb, mesa-vulkan-drivers, libasound2-dev, libxkbcommon-x11-0 and libxkbcommon0 before a capture. Write seed-specific poses before comparing another seed.
 
 - **Fresh apt index before the Xvfb packages.** apt-get install of libxkbcommon-x11-0 failed with 'Unable to locate package' on a fresh image (launcher capture, 8 Dec 2026). Instead: Run apt-get update first, then install libxkbcommon-x11-0 libxkbcommon0 mesa-vulkan-drivers libvulkan1.
+
+- **A terrane_app build does not relink the game.** cargo build -p terrane_app builds the library only. The game binary is the orvale_game package's terrane_app bin, so captures ran a stale binary for an hour. Instead: Build the game with cargo build --release -p orvale_game --locked before any capture, and check the binary's timestamp.
+
+- **Linux needs the ALSA headers before cargo check.** A fresh container failed cargo check on alsa-sys: libasound2-dev was missing and apt had no package list. Instead: Run sh tools/setup_linux.sh first, as docs/WORKFLOW.md says. It runs apt-get update before installing.
