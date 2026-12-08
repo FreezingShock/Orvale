@@ -65,6 +65,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `drag <x0> <y0> <x1> <y1> <n>` | Left button from x0,y0 to x1,y1 over n frames, then released. |
 | `stand <x> <y> <z> <yaw> <pitch>` | Puts the feet and the view at a place (yaw = atan2(dz, dx), radians; pitch up positive) and zeroes the velocity. For placing and breaking at an exact aim. |
 | `hold` | Turns on flight for the rest of the run: no gravity and no collision, so a `stand` view stays where it was put. Use it before any capture that must hold a fixed pose (for example the farm lab's `farm_lab_wet_rows` overhead). |
+| `nobody` | Keeps the player's own figure out of the frame for the rest of the run, so an overhead view shows only the world. |
 | `scroll <lines>` | Wheel up (positive) or down (negative). It steps the hotbar in play. |
 | `look <dx> <dy>` | Raw mouse motion, as for turning the view. It turns the view only while the pointer is captured. |
 | `chat open\|close` | The chat box, as T and Escape. |

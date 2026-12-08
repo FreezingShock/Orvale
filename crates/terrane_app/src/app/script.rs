@@ -75,6 +75,7 @@ impl App {
                 }
             }
             Act::Look(dx, dy) => self.on_look(dx, dy),
+            Act::NoBody => self.hide_body = true,
             Act::Hold => {
                 // Flight: no gravity, no collision, so the camera stays where a `stand` put it.
                 self.player.body.fly = true;

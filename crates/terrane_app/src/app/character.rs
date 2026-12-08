@@ -429,6 +429,7 @@ impl App {
                 // Capture shots are free-camera views: the player's own figure is never in them.
                 let visible = self.player.figure_visible()
                     && self.capture.is_none()
+                    && !self.hide_body
                     && self.mode.mode().shows_body();
                 if visible {
                     let feet = Vec3::from_array(body.feet);
