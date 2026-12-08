@@ -48,6 +48,9 @@ impl SpawnContent for Spawn {
             _ => Some(plain),
         }
     }
+    fn approaches(&self, seed: u64, bearings: &[f32]) {
+        set_approaches(seed, bearings);
+    }
     fn source(&self) -> &'static str {
         // The button pad's paving and plinths are generated here too, so its layout is part of the hash.
         concat!(
@@ -464,6 +467,76 @@ const ROADS: [(&[(f32, f32)], bool); 6] = [
     (&[(0.0, -13.0), (0.0, -22.0), (0.0, -34.0)], true),
 ];
 
+// ---- Where the world's trails arrive ----
+// The plan tells the village, once per seed and before any block is asked for (`SpawnContent::approaches`), at which
+// bearings trails cross a circle of `APPROACH_RADIUS` blocks. The village lays a cobbled road from the ring out to
+// each one, with a gate of two timber posts, so the outward road meets the village in a place built for it.
+
+/// Per seed, the bearings (radians) of the arriving trails.
+static APPROACHES: std::sync::RwLock<Vec<(u64, std::sync::Arc<Vec<f32>>)>> =
+    std::sync::RwLock::new(Vec::new());
+
+fn set_approaches(seed: u64, bearings: &[f32]) {
+    let mut all = APPROACHES.write().unwrap();
+    all.retain(|(s, _)| *s != seed);
+    // A few seeds at a time (the world and the title screen's) is all that is ever live.
+    if all.len() >= 8 {
+        all.remove(0);
+    }
+    all.push((seed, std::sync::Arc::new(bearings.to_vec())));
+}
+
+thread_local! {
+    static LAST_APPROACHES: std::cell::RefCell<Option<(u64, std::sync::Arc<Vec<f32>>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The arriving trails' bearings for `seed`, or none when the plan has not said (a world with no trails, or tools
+/// that build the village without a plan). Cached per thread, so a column costs no lock.
+fn approaches(seed: u64) -> std::sync::Arc<Vec<f32>> {
+    LAST_APPROACHES.with(|c| {
+        if let Some((s, a)) = &*c.borrow() {
+            if *s == seed {
+                return a.clone();
+            }
+        }
+        let found = APPROACHES
+            .read()
+            .unwrap()
+            .iter()
+            .find(|(s, _)| *s == seed)
+            .map(|(_, a)| a.clone())
+            .unwrap_or_default();
+        // Only remember a real answer: an empty one may just be "not told yet".
+        if !found.is_empty() {
+            *c.borrow_mut() = Some((seed, found.clone()));
+        }
+        found
+    })
+}
+
+/// Road from the ring out past the gate to where the trail takes over, along bearing `a`.
+const GATE_R: f32 = 39.0;
+const GATE_ROAD_END: f32 = 50.0;
+
+/// The gate's two posts and their lanterns: timber posts three high either side of the road at `GATE_R` (39 blocks, past the fields).
+fn gate_post(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
+    let r2 = (dx * dx + dz * dz) as f32;
+    if !(1..=4).contains(&dy) || !(36.0 * 36.0..43.0 * 43.0).contains(&r2) {
+        return None;
+    }
+    for &a in approaches(seed).iter() {
+        let (c, s) = (a.cos(), a.sin());
+        for side in [-2.6f32, 2.6] {
+            let (px, pz) = (GATE_R * c - side * s, GATE_R * s + side * c);
+            if (px.round() as i32, pz.round() as i32) == (dx, dz) {
+                return Some(if dy == 4 { B::Lantern } else { B::Trunk });
+            }
+        }
+    }
+    None
+}
+
 /// How far south the avenue's mouth reaches past the pad's last row.
 const PAD_MOUTH_Z: i32 = 7;
 
@@ -575,6 +648,9 @@ pub fn block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         return Some(b);
     }
     if let Some(b) = well(dx, dy, dz) {
+        return Some(b);
+    }
+    if let Some(b) = gate_post(dx, dy, dz, seed) {
         return Some(b);
     }
     for h in HOUSES.iter() {
@@ -1287,6 +1363,18 @@ fn path_edge(dx: i32, dz: i32, seed: u64) -> Option<(f32, bool)> {
     for (pts, stone) in SPOKES.iter() {
         let (e, s) = polyline_edge(px, pz, pts, *stone);
         consider(e, s);
+    }
+    // The roads to the gates, one along each bearing a world trail arrives by.
+    for &a in approaches(seed).iter() {
+        let (c, s) = (a.cos(), a.sin());
+        let pts = [
+            (RING_R * c, RING_R * s),
+            (GATE_R * c, GATE_R * s),
+            (GATE_ROAD_END * c, GATE_ROAD_END * s),
+        ];
+        // Straight, not wobbled: the gate's posts stand square to it.
+        let (e, stone) = polyline_edge(x, z, &pts, true);
+        consider(e, stone);
     }
     best
 }
