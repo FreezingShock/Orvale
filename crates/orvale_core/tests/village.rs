@@ -331,3 +331,47 @@ fn the_ring_road_is_paved_nearly_all_the_way_round() {
         );
     }
 }
+
+#[test]
+fn every_arriving_trail_gets_a_paved_road_and_a_gate() {
+    use orvale_core::village::{block, surface, SPAWN};
+    use terrane_core::{content::APPROACH_RADIUS, plan::WorldPlan};
+    let mut with_trails = 0;
+    for seed in [7u64, 2, 12, 13, 2026, 5, 31] {
+        let plan = WorldPlan::with_spawn(seed, &SPAWN);
+        let bearings = plan.trail_bearings(APPROACH_RADIUS);
+        let ground = plan.landmarks[0].ground as i32;
+        let _ = ground;
+        for a in bearings {
+            with_trails += 1;
+            // The road: paved at 25 and 28 blocks out along the bearing.
+            for r in [25.0f32, 28.0, 36.0] {
+                let (x, z) = ((r * a.cos()).round() as i32, (r * a.sin()).round() as i32);
+                assert!(
+                    surface(x, z, seed).is_some(),
+                    "seed {seed}: no road at r {r} on bearing {a}"
+                );
+            }
+            // The gate: a timber post and a lantern on the side of the road, at 39 blocks.
+            let side = 2.6f32;
+            let (px, pz) = (
+                (39.0 * a.cos() - side * a.sin()).round() as i32,
+                (39.0 * a.sin() + side * a.cos()).round() as i32,
+            );
+            assert_eq!(
+                block(px, 1, pz, seed),
+                Some(B::Trunk),
+                "seed {seed}: gate post"
+            );
+            assert_eq!(
+                block(px, 4, pz, seed),
+                Some(B::Lantern),
+                "seed {seed}: gate lantern"
+            );
+        }
+    }
+    assert!(
+        with_trails >= 5,
+        "only {with_trails} arriving trails across the seeds"
+    );
+}

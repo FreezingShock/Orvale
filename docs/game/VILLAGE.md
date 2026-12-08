@@ -103,3 +103,13 @@ The disc has a marble inlay: the four axes out from the cairn (from r 7) and a r
 six shrines read as one arm of the square. The pad's rim is now two-block marble dashes between cobble (solid marble only at the far end), and its west mouth
 flares to meet the disc (`PAD_MOUTH_Z`). The shrine geometry and the `buttons::layout` API are unchanged. Moving the shrines onto an arc
 inside the disc would need rotated shrines (plates, hit boxes and models are axis-aligned), so it is not done.
+
+## The trail gate (V2b, 8 Dec 2026)
+
+World trails arrive from a bearing only the plan knows. `WorldPlan::with_spawn` measures where each trail's centre line crosses a circle of
+`APPROACH_RADIUS` (34) blocks round the plaza (`WorldPlan::trail_bearings`) and hands the bearings to the content once per seed
+(`SpawnContent::approaches`, default no-op). The village keeps them per seed (`APPROACHES`, a thread-cached read) and lays a cobbled road from
+the ring road out along each bearing to 50 blocks, with a gate of two timber posts (`gate_post`, lanterns on top) at 39 blocks, past the fields.
+The road is straight (not wobbled) so the posts stand square to it. Test: `every_arriving_trail_gets_a_paved_road_and_a_gate`.
+Pictures: `/mnt/project-files/village-overhaul/gate/`. Limit: the road leaves the ring on the bearing measured at 34 blocks, and a trail's last stretch can
+bend away, so the road and the trail can meet at a slight angle.
