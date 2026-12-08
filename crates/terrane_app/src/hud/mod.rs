@@ -874,8 +874,8 @@ fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
 /// The hotbar's cell size, gap and lift, from `hotbar`. The bar and the chat's layout both read them, so the chat can
 /// keep clear of the bar.
 pub use hotbar::{
-    set_preview as set_rarity_preview, RarityLook, BAR_GAP, BAR_LIFT, BAR_SLOT, RARITY_LOOK,
-    RARITY_LOOKS,
+    set_preview as set_rarity_preview, RarityLook, BAR_GAP, BAR_LIFT, BAR_SLOT, HALO_REACH,
+    RARITY_LOOK, RARITY_LOOKS,
 };
 /// The bar's keys and the bag's hotbar must be the same size.
 const _: () = assert!(hotbar::KEYS == HOTBAR_SIZE);
