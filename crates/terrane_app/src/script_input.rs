@@ -63,6 +63,13 @@ pub enum Check {
     Grid {
         cell: usize,
         item: String,
+        /// How many the cell holds, when the script says (`expect grid 0 oak_log 7`).
+        count: Option<u32>,
+    },
+    /// The item is held in all of the bag, the crafting cells and the hand, adding to `n`: nothing was lost or copied.
+    Owned {
+        item: String,
+        n: u32,
     },
     /// The hand holds a stack (`true`: a stack held by click or dragged) or is empty (`false`).
     Hand(bool),
@@ -452,14 +459,26 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
                 item: none_or(item),
             })));
         }
-        ["expect", "grid", cell, item] => {
+        ["expect", "grid", cell, item, rest @ ..] => {
             let cell: usize = num(cell)?;
             if cell > 3 {
                 return Err("the crafting grid has cells 0 to 3".into());
             }
+            let count = match rest {
+                [] => None,
+                [n] => Some(num(n)?),
+                _ => return Err("expect grid <cell> <item> [count]".into()),
+            };
             ops.push(Op::Act(Act::Expect(Check::Grid {
                 cell,
                 item: none_or(item),
+                count,
+            })));
+        }
+        ["expect", "owned", item, n] => {
+            ops.push(Op::Act(Act::Expect(Check::Owned {
+                item: item.to_string(),
+                n: num(n)?,
             })));
         }
         ["expect", "hand", "held"] => ops.push(Op::Act(Act::Expect(Check::Hand(true)))),
