@@ -17,6 +17,8 @@ sequence every thread follows. Detail is in `docs/workflow/`.
 
 ## 2. Build and test
 
+On a fresh Linux container, run `sh tools/setup_linux.sh` first (ALSA, udev, X11, Vulkan and Xvfb packages).
+
 | What changed | Run |
 | --- | --- |
 | Any Rust | `cargo fmt --all -- --check`; `cargo test --release -p terrane_core` (includes the boundary guard) |
