@@ -18,7 +18,7 @@ pub mod readout;
 
 use crate::actor::Frame;
 use crate::menu::look;
-use crate::menu::tooltip::{follow_pos, sparkle, stat_row};
+use crate::menu::tooltip::{follow_pos, mix, pill, pill_width, sparkle, stat_row};
 use egui::{
     pos2, vec2, Align2, Color32, Context, FontFamily, FontId, Id, LayerId, Order, Painter, Pos2,
     Rect, Sense, Stroke, Vec2,
@@ -1892,8 +1892,6 @@ const TIP_LINE_H: f32 = 20.0;
 const STAT_ROW_H: f32 = crate::menu::tooltip::ROW_H;
 /// The tooltip header: the preview square, the name's size, and the pills' height and text size.
 const TIP_HEAD_ICON: f32 = 48.0;
-/// The header labels' text size.
-const PILL_TEXT: f32 = 13.0;
 const TIP_HEAD_H: f32 = TIP_HEAD_ICON;
 /// The set bonus label's column (centred "2 PIECES" / "4 PIECES") and the set labels' text size.
 const SET_LABEL_COL: f32 = 76.0;
@@ -2109,11 +2107,11 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     let pill_h = (y + TIP_HEAD_ICON) - py;
     let label = rar.name().to_uppercase();
     let stars = rar >= Rarity::Legendary;
-    let rarity_w = header_pill_width(p, &label, stars);
+    let rarity_w = pill_width(p, &label, stars);
     let rarity_rect = Rect::from_min_size(pos2(tx, py), vec2(rarity_w, pill_h));
     // Rarity ink is near-white with a dark drop shadow, so it stays legible on every rarity fill.
     let ink = mix(base_rgb, [255, 255, 255], 0.9);
-    header_pill(p, rarity_rect, &label, base_rgb, ink, dark);
+    pill(p, rarity_rect, &label, base_rgb, ink, dark);
     if stars {
         sparkle(
             p,
@@ -2128,9 +2126,9 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     }
 
     let kind = orvale_core::gameplay::kind::kind(stack);
-    let kind_w = header_pill_width(p, kind, false);
+    let kind_w = pill_width(p, kind, false);
     let kind_rect = Rect::from_min_size(pos2(rarity_rect.right() + 6.0, py), vec2(kind_w, pill_h));
-    header_pill(
+    pill(
         p,
         kind_rect,
         kind,
@@ -2152,7 +2150,7 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
         .layout_no_wrap(c.name.clone(), display(TIP_HEAD_NAME), Color32::WHITE)
         .size()
         .x;
-    let pills_w = header_pill_width(p, &label, stars) + 6.0 + header_pill_width(p, kind, false);
+    let pills_w = pill_width(p, &label, stars) + 6.0 + pill_width(p, kind, false);
     let head_w = TIP_PAD + TIP_HEAD_ICON + 10.0 + name_w.max(pills_w) + TIP_PAD;
     let mut need = head_w;
     // A stat row is its icon, its name, a short leader of dots, and its amount (the breakdown included).
@@ -2193,54 +2191,6 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
 }
 
 /// The width of a header label: its text at the label size, the padding, and room for a sparkle each side if starred.
-fn header_pill_width(p: &Painter, text: &str, stars: bool) -> f32 {
-    let galley = p.layout_no_wrap(text.to_string(), body(PILL_TEXT), Color32::WHITE);
-    galley.size().x + 18.0 + if stars { 2.0 * 14.0 } else { 0.0 }
-}
-
-/// A header label: a bevelled, shaded pill that fills its rectangle. A gloss lies on its top half, a darker foot
-/// sits along its bottom, a light outline runs round the bevel, a base-colour line sits inside it, and the label
-/// is drawn with a drop shadow.
-fn header_pill(p: &Painter, r: Rect, text: &str, base: Rgb, ink_rgb: Rgb, dark_rgb: Rgb) {
-    let cut = 3.0;
-    crate::menu::plate::fill_bevel(p, r, cut, colour(dark_rgb));
-    let top = Rect::from_min_max(r.min + vec2(2.0, 2.0), pos2(r.right() - 2.0, r.center().y));
-    p.rect_filled(top, 0.0, Color32::from_white_alpha(22));
-    let foot = Rect::from_min_max(
-        pos2(r.left() + 2.0, r.bottom() - 4.0),
-        r.max - vec2(2.0, 2.0),
-    );
-    p.rect_filled(foot, 0.0, Color32::from_black_alpha(46));
-    let outline = mix(base, ink_rgb, 0.5);
-    crate::menu::plate::stroke_bevel(p, r, cut, colour(outline));
-    crate::menu::plate::stroke_bevel(p, r.shrink(2.0), cut - 1.0, colour(base));
-    let ink = colour(ink_rgb);
-    // A dark shadow one pixel down keeps the label readable on light fills.
-    p.text(
-        r.center() + vec2(0.0, 1.0),
-        Align2::CENTER_CENTER,
-        text,
-        body(PILL_TEXT),
-        Color32::from_black_alpha(200),
-    );
-    p.text(
-        r.center(),
-        Align2::CENTER_CENTER,
-        text,
-        body(PILL_TEXT),
-        ink,
-    );
-}
-
-/// Mixes a colour toward `target` by `t` (0 keeps `base`, 1 is `target`).
-fn mix(base: Rgb, target: Rgb, t: f32) -> Rgb {
-    let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
-    [
-        m(base[0], target[0]),
-        m(base[1], target[1]),
-        m(base[2], target[2]),
-    ]
-}
 
 #[cfg(test)]
 mod tests {
