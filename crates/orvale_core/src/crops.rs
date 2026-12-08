@@ -24,6 +24,10 @@ pub const TICKS_PER_STAGE: u64 = 20 * 60;
 /// large next to the tilled patch.
 pub const CROP_SCALE: f32 = 0.9;
 
+/// Dry tilled dirt with no crop in it turns back to dirt. Each one-second check gives this chance, so a dry cell
+/// lasts about a minute on average, and each one's roll is its own (see `world` checks in `terrane_app::worker`).
+pub const DRY_REVERT_CHANCE: f32 = 1.0 / 60.0;
+
 /// The world checks its crops once every this many ticks (one second). Each check covers the ticks since the last one,
 /// so no crop skips a stage period however often the check runs.
 pub const SCAN_TICKS: u64 = 20;

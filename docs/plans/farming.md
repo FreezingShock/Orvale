@@ -30,3 +30,13 @@ Status: Decided by Nate (8 Dec 2026, thread "Add farming with tilling, seeds and
 - Each PR: core tests, captures under /mnt/project-files/farming/, a TERRANE_INPUT script for till, plant, fertilize and harvest.
 - Worldgen touched means a chunk-load bench before and after.
 - Headless Linux captures miss GPU-only bugs. Mark GPU checks as pending until the PC run.
+
+## Follow-up (8 Dec, after #633): wetness, drying, trampling
+
+- Wetness spreads from water tile by tile. When water changes, each tilled cell in reach that would change state gets a
+  job due after `60 ms x (blocks from the change + 1)` plus up to 110 ms of random jitter per cell. A job already waiting
+  keeps its time. Jobs are applied by the worker's loop, which wakes every 4 ms while any are waiting.
+- Dry tilled dirt with no crop above it turns back to dirt. Each one-second check gives `DRY_REVERT_CHANCE` = 1/60, so
+  a dry cell lasts about a minute on average. A cell with a crop in it never reverts this way.
+- Trampling: a footstep on tilled dirt has a 3% chance (walking) to 6% (sprinting); a landing has 35% scaled by the force
+  of the landing. A trampled cell goes back to dirt and a crop above it is uprooted (no drop). Each step is its own roll.

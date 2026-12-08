@@ -126,6 +126,12 @@ pub fn water(id: u8) -> bool {
     is_water(id)
 }
 
+/// One draw in `0..1` for a use of tilled dirt at `cell`: `roll` tells one step or landing from the next. Used by
+/// trampling; the wetness and drying rolls use `crops::unit` directly.
+pub fn crop_draw(cell: [i32; 3], roll: u64) -> f32 {
+    crate::crops::unit(cell[0], cell[1], cell[2], roll, 0x7A)
+}
+
 /// Whether a held item key sows a seed on tilled dirt.
 pub fn is_seed(key: &str) -> bool {
     key == SEEDS
@@ -174,6 +180,9 @@ pub fn lab_cells() -> Vec<([i32; 3], u8)> {
             out.push((at(x, 0, z), dry));
         }
     }
+    // A water source beside the dry rows: a pool one cell in from the dry row at z = -6, in reach of all six of its tiles.
+    // Wetness spreads from it when the player first comes near the lab (see `terrane_app::worker`).
+    out.push((at(-3, 0, -5), water));
     // The stage row: one crop per growth stage, 0 (sprout) to ripe, in a wet row at z = 3. Stage `s` stands at
     // x = -6 + s, so the seven growing stages and the ripe wheat read left to right.
     for stage in 0..=crate::crops::RIPE {
@@ -184,6 +193,12 @@ pub fn lab_cells() -> Vec<([i32; 3], u8)> {
         }
     }
     out
+}
+
+/// The lab's water source (its cell) as the wetness spreads from it.
+pub fn lab_water() -> [i32; 3] {
+    let [bx, by, bz] = LAB_BASE;
+    [bx - 3, by, bz - 5]
 }
 
 /// The views of the farm lab for captures: name, eye (world position), yaw and pitch, as `capture` wants them.
@@ -199,6 +214,8 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("farm_lab_channel", [2.5, 1.8, -3.5], [-3.5, 0.0, 0.0]),
         // The stage row at z = 3, seen from its front edge so all eight crops fit the frame.
         look("farm_lab_stages", [-2.0, 3.2, -4.5], [-2.0, 1.0, 3.0]),
+        // Both dry rows and the water pool from above, for every farming capture: 12 blocks up, looking down at the rows.
+        look("farm_lab_wet_rows", [-3.5, 12.0, -3.0], [-3.5, 0.0, 0.0]),
     ]
 }
 

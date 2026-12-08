@@ -8,6 +8,7 @@ use super::App;
 use crate::actor::{Frame, Model, Particle, Particles};
 use crate::keys::Action;
 use crate::player::Perspective;
+use crate::worker::Cmd;
 use glam::{Vec2, Vec3};
 use orvale_core::character::{dwarf, Kind};
 use orvale_core::character_fx as fx;
@@ -170,6 +171,8 @@ impl App {
             let force = (b.land_speed / LAND_FULL).clamp(0.1, 1.0);
             let block = self.ground_block();
             self.play_sound(orvale_core::sound::landed(block, force));
+            // A landing on tilled dirt may trample it; a hard landing is more likely to.
+            self.trample_under_feet(0.35 * force);
         }
         let speed = Vec3::new(b.vel[0], 0.0, b.vel[2]).length();
         if b.on_ground && !flying && speed > 0.8 {
@@ -181,10 +184,23 @@ impl App {
                 self.walked -= stride;
                 let block = self.ground_block();
                 self.play_sound(orvale_core::sound::stepped(block, t));
+                // Each footstep on tilled dirt has a small chance to trample it; running is harder on it.
+                self.trample_under_feet(0.03 + 0.03 * t);
             }
         } else {
             self.walked = 0.0;
         }
+    }
+
+    /// Asks the world to trample the tilled dirt the feet stand on, with odds `chance` (see `Cmd::Trample`).
+    fn trample_under_feet(&mut self, chance: f32) {
+        let f = self.player.body.feet;
+        let cell = [
+            f[0].floor() as i32,
+            (f[1] - 0.05).floor() as i32,
+            f[2].floor() as i32,
+        ];
+        let _ = self.to_world.send(Cmd::Trample { cell, chance });
     }
 
     /// The block the feet stand on, or air when there is none.
@@ -413,6 +429,7 @@ impl App {
                 // Capture shots are free-camera views: the player's own figure is never in them.
                 let visible = self.player.figure_visible()
                     && self.capture.is_none()
+                    && !self.hide_body
                     && self.mode.mode().shows_body();
                 if visible {
                     let feet = Vec3::from_array(body.feet);
