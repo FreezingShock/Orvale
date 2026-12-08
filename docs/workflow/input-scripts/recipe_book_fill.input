@@ -1,0 +1,48 @@
+# The Recipe Book (8 Dec): the Pack's anvil button opens a grid of unlocked recipes. A click on a recipe fills the 2 by
+# 2 grid from the bag, one batch of each ingredient; shift-click fills as many batches as the bag holds. The output then
+# crafts it. Craftable shows only what can be made now; the search bar narrows the grid. Nothing is lost: the bag and the
+# grid always add up. Window pixels at 1280x720: book button (866,88); Craftable chip (1004,232); All chip (1104,232);
+# first recipe slot (984,280); grid cell 0 (673,205); output (863,233).
+give orvale:oak_log 30
+wait_ms 8000
+click left 640 466
+wait_ms 6000
+key tap KeyE
+wait 60
+click left 866 88
+wait 90
+shot book_all
+# Craftable shows only what the bag can make now: with logs alone that is the plank recipe, first in the grid.
+click left 1004 232
+wait 20
+shot book_craftable
+mouse move 984 280
+wait 30
+shot book_search_hover
+# Click the plank recipe: one log moves from the bag into cell 0, and the output shows planks.
+click left 984 280
+wait 20
+expect grid 0 orvale:oak_log 1
+expect count orvale:oak_log 29
+expect owned orvale:oak_log 30
+# Craft it from the output: four planks, the cell empties, and the book fills again with a click.
+click left 863 233
+wait 20
+expect count plank 4
+expect grid 0 none
+expect owned orvale:oak_log 29
+# Shift-click on the recipe puts every log the bag holds into the cell; the output crafts them all with a shift-click.
+key down ShiftLeft
+wait 5
+click left 984 280
+wait 20
+expect grid 0 orvale:oak_log 29
+expect count orvale:oak_log 0
+shot book_filled_max
+click left 863 233
+wait 20
+key up ShiftLeft
+wait 5
+expect grid 0 none
+expect count plank 120
+quit

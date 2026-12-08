@@ -21,8 +21,10 @@ Everything here is pure data and rules in `crates/orvale_core/src/gameplay/` plu
   a sapling.
 - `gameplay/inventory.rs`: the bag and hotbar (`Stack`, `Inventory`, the nine hotbar keys, `Hotbar`). The bag is 36 slots:
   hotbar keys 0 to 8, then storage 9 to 35 (project notes; confirm in `inventory.rs`).
-- `gameplay/slots.rs`: the rules for moving a stack between slots (bag, hotbar, four gear slots, the 2 by 2 grid).
-  `apply`, `source_stack`, `bag_of`. Pure; the HUD asks what a drop may do.
+- `gameplay/slots.rs`: the rules for moving a stack between slots (bag, hotbar, gear slots, the 2 by 2 grid, whose cells
+  are real slots that hold items). `apply`, `pick`, `place_held`, `shift_move` (Minecraft's shift-click), `return_grid`.
+  Pure; the HUD asks what a drop may do. Crafting from the grid: `recipe::craft_cells`; the Recipe Book fills it with
+  `recipe::fill_cells`; recipes unlock through `recipe::sync_unlocks` (decision 2026-12-08-real-crafting-grid).
 - `gameplay/rarity.rs`: `MATERIAL_RARITY` (a row for every material, checked by a test), the name colour and glow.
 - `gameplay/tip.rs`: the tooltip text. `gameplay/kind.rs`: the caps footer (a material is a BLOCK, a tool names its job,
   armour its piece, an accessory is a CHARM).

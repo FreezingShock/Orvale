@@ -1,0 +1,49 @@
+# The Pack's 2 by 2 crafting grid is real slots (8 Dec). A stack held on the cursor and put in a cell stays there: it
+# never jumps to a random bag slot, and nothing is copied or lost. Window pixels at 1280x720: grid cells (673,205)
+# (729,205) (673,261) (729,261); output (863,233); hotbar 0 at (416,585); bag row 1 starts at (416,402), 56 px steps.
+give orvale:oak_log 10
+wait_ms 8000
+click left 640 466
+wait_ms 6000
+key tap KeyE
+wait 40
+expect pack open
+expect owned orvale:oak_log 10
+# Pick the stack up by click, then put it down on grid cell 0: it stays there and the hand is empty.
+click left 416 585
+wait 10
+expect hand held
+expect owned orvale:oak_log 10
+click left 673 205
+wait 10
+expect hand empty
+expect grid 0 orvale:oak_log 10
+expect count orvale:oak_log 0
+expect owned orvale:oak_log 10
+shot grid_logs_in_cell
+# A click on the cell takes it back up, a click on the fifth slot of bag row 1 puts it there.
+click left 673 205
+wait 10
+expect grid 0 none
+click left 640 402
+wait 10
+expect slot bag 13 orvale:oak_log
+expect owned orvale:oak_log 10
+# A drag from the bag into cell 3 moves the stack out of the bag.
+drag 640 402 729 261 12
+wait 40
+expect grid 3 orvale:oak_log 10
+expect count orvale:oak_log 0
+expect owned orvale:oak_log 10
+# A right click on the cell with an empty hand takes one item up; a right click on cell 0 puts it down.
+click right 729 261
+wait 10
+expect grid 3 orvale:oak_log 9
+click right 673 205
+wait 10
+expect grid 0 orvale:oak_log 1
+expect grid 3 orvale:oak_log 9
+expect hand empty
+expect owned orvale:oak_log 10
+shot grid_split
+quit
