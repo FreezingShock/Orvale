@@ -606,7 +606,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_tip_stats"
             | "hud_tip_verdant"
             | "hud_icons_ore"
-            | "hud_icons_armour" => (
+            | "hud_icons_armour"
+            | "hud_icons_hoe" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,
@@ -646,7 +647,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -0.14,
             ),
             // The lineup east of the plaza tree, each dwarf holding a forged tool or material.
-            "dwarf_hold_forge" | "dwarf_hold_forge2" => (
+            "dwarf_hold_forge" | "dwarf_hold_forge2" | "dwarf_hold_hoe" => (
                 Vec3::new(5.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
