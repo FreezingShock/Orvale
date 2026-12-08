@@ -41,3 +41,4 @@ pub mod startup;
 pub mod toast;
 pub mod water;
 pub mod worker;
+mod door_ops;

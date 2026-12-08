@@ -277,7 +277,7 @@ impl App {
                             orvale_core::farming::WATER_BUCKET,
                             orvale_core::farming::BUCKET,
                         )),
-                        UseKind::Till | UseKind::Plant | UseKind::Fertilize => None,
+                        UseKind::Till | UseKind::Plant | UseKind::Fertilize | UseKind::Door => None,
                     };
                     if let (Some(slot), Some((from, to))) = (slot, swap) {
                         swap_bucket_in(&mut self.profile.inventory, slot, from, to);

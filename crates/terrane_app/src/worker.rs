@@ -55,6 +55,8 @@ pub(crate) enum UseKind {
     Plant,
     /// Moves the crop above tilled dirt on by a few stages (see `crops::fertilize`).
     Fertilize,
+    /// Swings the door the aim meets, with its other half and its double-door partner.
+    Door,
 }
 
 pub(crate) enum Cmd {
@@ -865,8 +867,13 @@ fn break_block(
     }
     let [x, y, z] = hit.block;
     let was = world.get_block(x, y, z);
+    // A door takes its other half with it, and drops once.
+    let other = orvale_core::doors::is_door(was).then(|| crate::door_ops::partner_of(world, hit.block)).flatten();
     world.set_block(x, y, z, AIR);
     remesh(sent, hit.block);
+    if let Some(o) = other {
+        crate::door_ops::clear(world, sent, o);
+    }
     // A model block (a lantern in any state) breaks as its base item, whichever state it was in. A log lying along an
     // axis breaks as the upright log it is a copy of.
     Some((model::base(terrane_core::block::unvariant(was)), hit.block))
@@ -882,6 +889,9 @@ fn drop_unsupported(
 ) -> Vec<(BlockId, [i32; 3])> {
     let leaning = model::dependents(cell, |p| world.get_block(p[0], p[1], p[2]));
     let mut fell = Vec::new();
+    if let Some(door) = crate::door_ops::fall(world, sent, cell) {
+        fell.push(door);
+    }
     for (at, id) in leaning {
         let attach = model::info(id).map(|i| i.attach);
         let held = attach.is_some_and(|a| {
@@ -910,6 +920,14 @@ fn place_block(
 ) -> Option<[i32; 3]> {
     let hit = edit_hit(world, eye, dir, reach)?;
     let cell = hit.cell_in_front()?;
+    // A door is two cells tall: its bottom half goes in front of the face, and a hinge side and facing come from the aim.
+    if orvale_core::doors::is_door(block) {
+        let at = [0, 1, 2].map(|a| eye[a] + dir[a] * hit.distance);
+        if overlaps_player(cell, eye) {
+            return None;
+        }
+        return crate::door_ops::place(world, sent, cell, block, dir, at);
+    }
     // A slab goes in as the half the aim asks for, or joins a slab of its kind into the whole block.
     if let Some((base, _)) = orvale_core::carpentry::slab_of(block) {
         return place_slab(world, sent, eye, dir, &hit, cell, base);
@@ -1028,6 +1046,10 @@ fn use_on(
                 t += 0.05;
             }
             None
+        }
+        UseKind::Door => {
+            let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3])?;
+            crate::door_ops::toggle(world, sent, hit.block)
         }
         UseKind::Pour => place_block(
             world,
@@ -1349,7 +1371,7 @@ fn overlaps_player(cell: [i32; 3], eye: [f32; 3]) -> bool {
 /// `fluid` tests in terrane_core); a larger one settles water sooner and spends more of the worker's time on it.
 const FLUID_BUDGET: usize = 4096;
 
-fn remesh(sent: &mut HashSet<ChunkPos>, block: [i32; 3]) {
+pub(crate) fn remesh(sent: &mut HashSet<ChunkPos>, block: [i32; 3]) {
     for p in edit::touched(block[0], block[1], block[2]) {
         sent.remove(&p);
     }
