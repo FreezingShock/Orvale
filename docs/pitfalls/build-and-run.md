@@ -30,3 +30,5 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **`xvfb-run` can drop the app's stderr when called directly.** Wrap it: `xvfb-run -a sh -c "app 7 2>file"`. Otherwise `TERRANE_GPU_TIME` prints nothing, and the run looks silent rather than broken.
 - **`Cargo.lock` lists wgpu 30 next to wgpu 24.** Optional dependencies get locked even when nothing builds them.
   Check what is built with `cargo tree -p terrane_app -i wgpu` (must show 24.0.5 only), not with the lock.
+
+- **Game build needs ALSA headers on Linux.** orvale_game and orvale_launcher failed in alsa-sys until libasound2-dev was installed; the no-default-features route only covers terrane_app. Instead: Install libasound2-dev (and libxkbcommon-x11-0 and mesa-vulkan-drivers to capture under xvfb-run), or check terrane_app alone with --no-default-features.

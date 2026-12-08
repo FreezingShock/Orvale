@@ -57,3 +57,5 @@ a landmark or the spawn plaza's ground. The always-read rules are in `PITFALLS.m
 - **A high-ground rule must not override the moisture rule.** Highland was "above 70", which turned forested hills
   into bare grey stone (about 10% of seed 7). It now needs dry ground too. Check a rule's share with `worldmap`
   before merging.
+
+- **Digest only covers the spawn area.** Seed digests (±3 chunks around spawn) stayed equal after a change that altered tree wood ids; the change was real (36 sideways-log palette entries within ±10 chunks of origin, seed 7). Checked by a test that counts ids outside the digest area. Instead: After a block-id change, add a test that counts the new ids in a wider area as well as running digest.
