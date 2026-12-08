@@ -454,6 +454,19 @@ impl App {
         if self.button_click() || !self.mode.mode().can_place() {
             return;
         }
+        // A door under the aim swings, whatever is held. Every click swings it once, with no timer, so it can be
+        // clicked as fast as the player likes.
+        if self.aimed.is_some_and(|a| a.swings) {
+            self.character.hand.strike();
+            let (eye, dir) = self.aim();
+            let _ = self.to_world.send(Cmd::Use {
+                eye,
+                dir,
+                kind: crate::worker::UseKind::Door,
+                slot: None,
+            });
+            return;
+        }
         // A held bucket or till tool works on the cell the aim meets, instead of putting a block down.
         if let Some((slot, kind)) = self.held_use() {
             // A scoop needs room in the bag for the water bucket, or the water would be lost.

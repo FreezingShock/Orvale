@@ -358,6 +358,8 @@ pub(crate) struct Gpu {
     pub(crate) outline_halo_count: u32,
     /// The block the outline is round, from the last `set_outline`. `build_outline` rebuilds the quads each frame.
     pub(crate) outline_block: Option<([i32; 3], BlockId)>,
+    /// The second cell of a two-cell block (a door), which the outline wraps with the first.
+    pub(crate) outline_other: Option<[i32; 3]>,
     /// The crack lines on a block being broken: a line list in a dark shade, drawn after the outline.
     pub(crate) crack: wgpu::RenderPipeline,
     pub(crate) crack_buf: wgpu::Buffer,
@@ -395,8 +397,13 @@ impl Gpu {
     /// Show the outline of `block` (whose id is `id`), or hide it with `None`. The edges are rebuilt each frame by
     /// `build_outline`, so their width stays the same on screen at any distance. A model block (a lantern) is outlined
     /// round its own box, not its cell.
-    pub(crate) fn set_outline(&mut self, block: Option<([i32; 3], BlockId)>) {
+    pub(crate) fn set_outline(
+        &mut self,
+        block: Option<([i32; 3], BlockId)>,
+        other: Option<[i32; 3]>,
+    ) {
         self.outline_block = block;
+        self.outline_other = other;
         if block.is_none() {
             self.outline_count = 0;
             self.outline_halo_count = 0;
@@ -419,8 +426,14 @@ impl Gpu {
             2.0 * (OUTLINE_FOV_DEG.to_radians() * 0.5).tan() / self.config.height.max(1) as f32;
         let bounds =
             terrane_core::model::info(id).map_or([0.0, 0.0, 0.0, 1.0, 1.0, 1.0], |i| i.bounds);
-        let lo = [0, 1, 2].map(|a| b[a] as f32 + bounds[a] - GROW);
-        let hi = [0, 1, 2].map(|a| b[a] as f32 + bounds[a + 3] + GROW);
+        let mut lo = [0, 1, 2].map(|a| b[a] as f32 + bounds[a] - GROW);
+        let mut hi = [0, 1, 2].map(|a| b[a] as f32 + bounds[a + 3] + GROW);
+        if let Some(o) = self.outline_other {
+            for a in 0..3 {
+                lo[a] = lo[a].min(o[a] as f32 + bounds[a] - GROW);
+                hi[a] = hi[a].max(o[a] as f32 + bounds[a + 3] + GROW);
+            }
+        }
         let corner = |i: usize| [0, 1, 2].map(|a| if (i >> a) & 1 == 1 { hi[a] } else { lo[a] });
         let mut halo: Vec<[f32; 3]> = Vec::with_capacity(72);
         let mut line: Vec<[f32; 3]> = Vec::with_capacity(72);

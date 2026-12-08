@@ -66,6 +66,10 @@ pub fn is_item_state(id: BlockId) -> bool {
     if let Some((_, half)) = crate::carpentry::slab_of(id) {
         return half == SlabHalf::Bottom;
     }
+    // A door is its first shape; the other seven are what a swing or a placement makes.
+    if let Some((_, d)) = crate::doors::door_of(id) {
+        return d.index() == 0;
+    }
     crate::models::attach_of(id).is_none_or(|a| a == Attach::Floor)
 }
 
