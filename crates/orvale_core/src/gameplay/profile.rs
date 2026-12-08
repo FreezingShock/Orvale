@@ -425,7 +425,7 @@ mod tests {
     #[test]
     fn knot_upgrades_good_presses_at_about_its_chance() {
         let mut p = Profile::new();
-        p.set_level("knot", 99);
+        p.set_level("knot", crate::gameplay::stat::MAX_LEVEL);
         let mut rng = Rng::new(11);
         let mut perfect = 0;
         let total = 10_000;
@@ -438,7 +438,8 @@ mod tests {
             p.inventory = Inventory::new(DEFAULT_SLOTS);
         }
         let share = f64::from(perfect) / f64::from(total);
-        assert!((0.45..0.55).contains(&share), "share was {share}");
+        // At the cap of 50, Knot adds 25% of Good presses as Perfect.
+        assert!((0.22..0.28).contains(&share), "share was {share}");
     }
 
     #[test]
