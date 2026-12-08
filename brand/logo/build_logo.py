@@ -8,7 +8,7 @@ so every SVG renders the same with no font installed.
 Outputs:
   brand/logo/*.svg            mark, wordmark and the two lockups (sources)
   brand/logo/png/             PNG exports of each of them
-  brand/icon/orvale-icon.svg  the app icon (sources)
+  brand/icon/png/orvale-icon-1024.png  the app icon master (source for every icon size)
   brand/icon/png/             icon PNGs from 16 to 1024 px
   brand/icon/orvale.ico       Windows icon (16 to 256 px)
   brand/icon/orvale.icns      macOS icon
