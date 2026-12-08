@@ -523,36 +523,135 @@ fn grip_third(form: Form) -> Mat4 {
     }
 }
 
+/// The first-person pick: which pose option (0 = A, 1 = B, 2 = C) the hand, the sword, the tool, and the block and
+/// material grips use. `PICK` is the one-line choice once Nate picks; the `grip_*` capture presets override it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pick {
+    pub hand: u8,
+    pub sword: u8,
+    pub tool: u8,
+    pub block: u8,
+}
+
+/// The chosen first-person poses (all 0 = A, the pose as it stood before this rework).
+pub const PICK: Pick = Pick {
+    hand: 0,
+    sword: 0,
+    tool: 0,
+    block: 0,
+};
+
+thread_local! {
+    static PICK_OVERRIDE: std::cell::Cell<Option<Pick>> = const { std::cell::Cell::new(None) };
+}
+
+/// The pick in force: the capture override if one is set, else `PICK`.
+pub fn pick() -> Pick {
+    PICK_OVERRIDE.with(|c| c.get()).unwrap_or(PICK)
+}
+
+/// Sets (or with `None` clears) the capture override of `pick`.
+pub fn set_pick_override(p: Option<Pick>) {
+    PICK_OVERRIDE.with(|c| c.set(p));
+}
+
+/// A `grip_<class>_<X>` capture preset: the item it holds in hotbar key 1, and the pick it shows. `class` is `hand`
+/// (all three hand poses, holding a sword), `sword`, `tool`, `block` (a cobble block) or `material` (an iron ingot).
+/// `X` is A, B or C. None for any other name.
+pub fn grip_preset(name: &str) -> Option<(&'static str, Pick)> {
+    let rest = name.strip_prefix("grip_")?;
+    let (class, letter) = rest.rsplit_once('_')?;
+    let option = match letter {
+        "A" => 0,
+        "B" => 1,
+        "C" => 2,
+        _ => return None,
+    };
+    let (item, pick) = match class {
+        "hand" => ("iron_sword", Pick { hand: option, ..PICK }),
+        "sword" => ("iron_sword", Pick { sword: option, ..PICK }),
+        "tool" => ("iron_pickaxe", Pick { tool: option, ..PICK }),
+        "block" => ("block", Pick { block: option, ..PICK }),
+        "material" => ("sunbrass_ingot", Pick { block: option, ..PICK }),
+        _ => return None,
+    };
+    Some((item, pick))
+}
+
 /// How an item sits in the first-person fist, posed in the hand's view axes (x right, y up, z forward), in blocks.
-/// `to_arm` turns view axes into the arm's (`hand::view_to_arm`).
-fn grip_first(form: Form, to_arm: Mat4) -> Mat4 {
-    let view = match form {
-        // A block sits on the knuckles, turned so its top and two sides show.
-        Form::Block => {
-            Mat4::from_translation(Vec3::new(-0.06, 0.24, 0.16))
-                * aim(Vec3::new(0.1, 1.0, -0.35), Vec3::new(1.0, 0.0, 0.7))
-                * Mat4::from_scale(Vec3::splat(0.3))
-        }
+/// `to_arm` turns view axes into the arm's (`hand::view_to_arm`). Each class has three options (A, B, C); the pick
+/// (`pick()`) chooses one.
+fn grip_first(held: &HeldMesh, to_arm: Mat4) -> Mat4 {
+    let p = pick();
+    let view = match held.form {
+        // A block sits in the palm (or on the knuckles), turned so its top and two sides show. Materials share it.
+        Form::Block | Form::Small => match p.block {
+            // A: on the knuckles, as before.
+            0 => {
+                if held.form == Form::Block {
+                    Mat4::from_translation(Vec3::new(-0.06, 0.24, 0.16))
+                        * aim(Vec3::new(0.1, 1.0, -0.35), Vec3::new(1.0, 0.0, 0.7))
+                        * Mat4::from_scale(Vec3::splat(0.3))
+                } else {
+                    Mat4::from_translation(Vec3::new(-0.1, 0.3, 0.16))
+                        * aim(Vec3::new(0.1, 1.0, -0.35), Vec3::new(1.0, 0.0, 0.7))
+                        * Mat4::from_scale(Vec3::splat(1.15))
+                }
+            }
+            // B: lower and turned toward the view, so the top and the near side both show, wider than the fist.
+            1 => {
+                if held.form == Form::Block {
+                    Mat4::from_translation(Vec3::new(-0.1, 0.14, 0.2))
+                        * aim(Vec3::new(0.25, 1.0, -0.2), Vec3::new(1.0, 0.0, 0.2))
+                        * Mat4::from_scale(Vec3::splat(0.42))
+                } else {
+                    Mat4::from_translation(Vec3::new(-0.12, 0.16, 0.2))
+                        * aim(Vec3::new(0.25, 1.0, -0.2), Vec3::new(1.0, 0.0, 0.2))
+                        * Mat4::from_scale(Vec3::splat(1.3))
+                }
+            }
+            // C: square to the view, upright, held a little higher, so the front face reads.
+            _ => {
+                if held.form == Form::Block {
+                    Mat4::from_translation(Vec3::new(0.0, 0.2, 0.24))
+                        * aim(Vec3::new(0.0, 1.0, -0.6), Vec3::new(1.0, 0.0, 0.0))
+                        * Mat4::from_scale(Vec3::splat(0.36))
+                } else {
+                    Mat4::from_translation(Vec3::new(0.0, 0.26, 0.22))
+                        * aim(Vec3::new(0.0, 1.0, -0.6), Vec3::new(1.0, 0.0, 0.0))
+                        * Mat4::from_scale(Vec3::splat(1.2))
+                }
+            }
+        },
         // A plant stands up out of the fist, leaning away and a little to the left.
         Form::Plant => {
             aim(Vec3::new(-0.25, 1.0, 0.35), Vec3::new(1.0, 0.0, 0.3))
                 * Mat4::from_translation(Vec3::new(0.0, 0.17, 0.0))
                 * Mat4::from_scale(Vec3::splat(0.4))
         }
-        // A tool is gripped at the end of its handle and leans up, forward into the scene and a little left. Its flat
-        // side is turned about fifty degrees off the camera, toward the left, so it reads as held in the hand with
-        // its edge and bevel showing, not as a picture laid flat to the view. As large as a forearm.
-        Form::Tool => {
-            aim(Vec3::new(-0.35, 0.85, 0.45), Vec3::new(-0.71, -0.54, 0.46))
-                * Mat4::from_scale(Vec3::splat(1.05))
-        }
-        // A small thing rests on the knuckles like a block, so it shows above the fist rather than inside it (an
-        // ingot, a gem or a pile of dust would otherwise hide in the hand), wider than the fist so it reads.
-        Form::Small => {
-            Mat4::from_translation(Vec3::new(-0.1, 0.3, 0.16))
-                * aim(Vec3::new(0.1, 1.0, -0.35), Vec3::new(1.0, 0.0, 0.7))
-                * Mat4::from_scale(Vec3::splat(1.15))
-        }
+        // A sword's blade goes up and forward from the fist; a tool's head goes forward. Both are as large as a forearm.
+        Form::Tool if held.sword => match p.sword {
+            // A: leaning up, forward and a little left, flat side turned off the view (as before).
+            0 => aim(Vec3::new(-0.35, 0.85, 0.45), Vec3::new(-0.71, -0.54, 0.46))
+                * Mat4::from_scale(Vec3::splat(1.05)),
+            // B: blade straight up and forward, its edge toward the viewer.
+            1 => aim(Vec3::new(-0.1, 1.0, 0.7), Vec3::new(1.0, 0.0, 0.0))
+                * Mat4::from_scale(Vec3::splat(1.0)),
+            // C: blade up and out to the right, flat side square to the view.
+            _ => aim(Vec3::new(0.25, 0.9, 0.5), Vec3::new(0.0, 0.0, 1.0))
+                * Mat4::from_scale(Vec3::splat(1.0)),
+        },
+        Form::Tool => match p.tool {
+            // A: as before.
+            0 => aim(Vec3::new(-0.35, 0.85, 0.45), Vec3::new(-0.71, -0.54, 0.46))
+                * Mat4::from_scale(Vec3::splat(1.05)),
+            // B: the head forward and up, the handle back into the fist.
+            1 => aim(Vec3::new(-0.25, 0.7, 0.8), Vec3::new(1.0, 0.0, 0.2))
+                * Mat4::from_scale(Vec3::splat(0.95)),
+            // C: lying across the body, the head out to the right, flat side turned off the view.
+            _ => aim(Vec3::new(-0.5, 0.6, 0.62), Vec3::new(0.0, 0.0, 1.0))
+                * Mat4::from_scale(Vec3::splat(0.95)),
+        },
     };
     to_arm * view
 }
@@ -562,7 +661,7 @@ fn grip_first(form: Form, to_arm: Mat4) -> Mat4 {
 pub fn draw_held(frame: &mut Frame, stack: &Stack, arm: Mat4, unit: f32, first: Option<Mat4>) {
     let held = held_mesh(stack);
     let grip = match first {
-        Some(to_arm) => grip_first(held.form, to_arm),
+        Some(to_arm) => grip_first(&held, to_arm),
         None => grip_third(held.form),
     };
     // A tool's handle goes through the fist. In first person anything else rests on the knuckles (posed from GRIP);
@@ -594,6 +693,8 @@ pub struct HeldMesh {
     /// draw the face inside the block, which nothing outside can see.
     pub faces: Vec<u8>,
     pub form: Form,
+    /// A sword (a tool that fights), which holds a different first-person grip from the other tools.
+    pub sword: bool,
     pub grip: Vec3,
 }
 
@@ -703,8 +804,22 @@ fn build_held(stack: &Stack) -> HeldMesh {
     HeldMesh {
         grip: grip_point(&look),
         form: look.form,
+        sword: is_sword(stack),
         boxes,
         faces,
+    }
+}
+
+/// Is the stack a sword: a gear piece whose tool layer is the fight action.
+fn is_sword(stack: &Stack) -> bool {
+    match stack {
+        Stack::Gear(gear) => matches!(
+            gear.def().map(|d| d.layer),
+            Some(orvale_core::gameplay::item::Layer::Tool(
+                orvale_core::gameplay::action::Action::Fight
+            ))
+        ),
+        _ => false,
     }
 }
 

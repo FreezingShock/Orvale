@@ -299,7 +299,7 @@ impl App {
             .filter(|c| !c.done)
             .map(|c| c.current().name.clone());
         if let Some(name) = &shot {
-            if !(name.starts_with("hand_") || name.starts_with("item_")) {
+            if !(name.starts_with("hand_") || name.starts_with("grip_") || name.starts_with("item_")) {
                 return;
             }
             self.character.hand.settle();
