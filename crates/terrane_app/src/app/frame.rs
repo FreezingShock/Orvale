@@ -1057,6 +1057,9 @@ impl App {
         }
         // The body holds still while the pause menu is open, during a capture run (which puts the camera on its
         // own poses), until it is set down on the spawn ground, and until the chunk under its feet has arrived.
+        // Where the body rests before this step: a fall starts from here (see `Fall::rest_at`).
+        self.fall
+            .rest_at(self.player.body.feet[1], self.player.body.on_ground);
         let frozen = self.game.menu_open()
             || self.capture.is_some()
             || self.spawn_settle
