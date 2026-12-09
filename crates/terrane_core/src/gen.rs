@@ -128,6 +128,7 @@ impl Generator {
             h: 0.0,
             on_trail: false,
             trail_coarse: false,
+            trail_near: false,
             water: SEA,
             water_near: SEA,
         };
