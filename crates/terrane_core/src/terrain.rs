@@ -423,9 +423,10 @@ fn lake_site(seed: u64, x: f32, z: f32) -> (f32, f32) {
         static SITES: std::cell::RefCell<[Slot; SLOTS]> = const { std::cell::RefCell::new([None; SLOTS]) };
     }
     let (xb, zb) = (x.to_bits(), z.to_bits());
-    let h = (seed ^ (xb as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+    let h = (seed
+        ^ (xb as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ (zb as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F))
-        .wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    .wrapping_mul(0xBF58_476D_1CE4_E5B9);
     let slot = (h >> 56) as usize % SLOTS;
     SITES.with(|t| {
         let mut t = t.borrow_mut();
