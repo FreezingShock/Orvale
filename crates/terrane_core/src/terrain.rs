@@ -1076,6 +1076,8 @@ impl Terrain {
                         (0.24 - 0.12 * open)
                             + 0.55 * grove()
                             + 0.25 * copse()
+                            // Low grass above the beach band gets lone trees and bushes, so the coast is not bare.
+                            + 0.30 * smoothstep(1.0, 6.0, (height - crate::SEA) as f32)
                             + 0.10 * smoothstep(0.34, 0.45, moist)
                     }
                     Biome::Snow => 0.20,
@@ -1084,6 +1086,10 @@ impl Terrain {
                     Biome::Steppe => 0.04 + 0.16 * grove(),
                     Biome::Beach if top == Block::Sand => {
                         (0.05 + 0.25 * grove()) * smoothstep(0.40, 0.50, temp)
+                    }
+                    // Beach-biome grass above the sand band (the coastal flats) gets lone trees and bushes too.
+                    Biome::Beach => {
+                        0.10 * grove() + 0.25 * smoothstep(1.0, 6.0, (height - crate::SEA) as f32)
                     }
                     _ => 0.0,
                 };
