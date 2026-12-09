@@ -66,3 +66,5 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
 - **Side bar anchored to the screen centre fell off-screen.** Placing the beside-hotbar bar centred on the hotbar's middle put its bottom 18 px below a 720 px screen. Unit tests passed; only the capture showed it. Instead: Anchor a side element to a screen edge it hangs from (here the hotbar's bottom), and assert it is inside the screen in a unit test.
 
 - **Capture run exits 101 after its last shot.** capture.rs current() indexes past the last pose once the list is done, so every run saves its PNGs and then panics with exit 101 (seen 8 Dec, seed 7 run). Instead: Read the captures and treat a 101 after 'saved' as a capture-only exit, or fix the index guard in capture.rs.
+
+- **Repro needs the exact item.** A close-up capture of the sample drops had no plank in it, so it could not reproduce a streak on a dropped plank. Nate's object was not in the preset. Instead: Before debugging a visual report, check that the preset draws the exact item. Add it to the preset (hud_drops_plank does this). Headless shows the lines, but only a PC GPU check confirms the look.

@@ -50,3 +50,5 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **Fresh container needs ALSA headers first.** cargo build of orvale_game failed in alsa-sys (pkg-config: alsa not found) on a new container. Instead: Run sh tools/setup_linux.sh before the first build (WORKFLOW section 2).
 
 - **Headless frame waits drift on slow boxes.** Headless runs cost about 0.8 s a frame on this box, so a wait of N frames is not a fixed time. Keybinds and creative checks failed some steps at different points in two runs (9 Dec). Instead: After opening a menu, use wait_ms (wall clock), not wait N. Compare a failing run against clean main before blaming the branch.
+
+- **Linux game build needs ALSA headers.** cargo build -p orvale_game failed in alsa-sys (pkg-config alsa missing). --no-default-features did not avoid it, because orvale_game still pulls alsa-sys. Instead: Install libasound2-dev and pkg-config first. Headless captures also need libxkbcommon-x11-0, or terrane_app panics at start (Linux, Xvfb).
