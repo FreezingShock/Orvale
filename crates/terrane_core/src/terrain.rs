@@ -190,12 +190,11 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
         * (0.4 + mountains)
         * (1.0 + 0.35 * st.woods + 0.4 * st.cold + 0.5 * st.arid - 0.72 * open);
     // Long low swells keep the plains from being a table: the ground rises and falls a few blocks over hundreds.
-    // Rolling hills sit on top: a middle-sized layer (about 50 blocks across), so open country has relief
-    // at the scale a player walks over, not a flat sheet with one-block steps.
-    // The rolling layer fades out toward the sea, so the coastline does not move.
-    let inland = smoothstep(sea + 12.0, sea + 26.0, sea + (cont - 0.43) * 130.0);
+    // Rolling hills sit on top: raise-only, band-limited to one value-noise octave about 130 blocks across, so the
+    // coarse LOD rings sample them about as well as the fine ones (tests/lod_match.rs). They fade out toward the sea.
+    let inland = smoothstep(sea + 8.0, sea + 40.0, sea + (cont - 0.43) * 130.0);
     let roll = if open > 0.0 {
-        (fbm(seed ^ salt::PLAIN_ROLL, x * 0.014, z * 0.014, 2) - 0.5).max(0.0) * 220.0 * open * inland
+        (value(seed ^ salt::PLAIN_ROLL, x * 0.008, z * 0.008) - 0.5).max(0.0) * 48.0 * open * inland
     } else {
         0.0
     };
@@ -212,9 +211,6 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
         + (fbm(seed ^ salt::MOUNTAIN_DETAIL, x * 0.035, z * 0.035, 2) - 0.5)
             * 5.0
             * (0.25 + mountains + 0.25 * st.cold);
-    // The rolling dips may not take open ground below the sea's shore band: a dip stops at sea + 2.
-    let base_h = h - roll;
-    h = h.max(base_h.min(sea + 2.0));
     let land = smoothstep(sea + 2.0, sea + 8.0, h);
     // The broad height: continents and mountains, without the hills. The wet flats and lakes are gated on it, not
     // on the local height, because a gate on the height it changes would fold the ground into steps.
