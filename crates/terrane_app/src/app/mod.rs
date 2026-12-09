@@ -9,6 +9,7 @@ mod hand;
 mod input;
 mod notify;
 mod script;
+mod splash;
 mod sky;
 mod swings;
 mod switcher;
@@ -88,6 +89,8 @@ struct App {
     started: Instant,
     /// Whether the game window has been shown. A game window starts hidden and shows after its first frame.
     window_shown: bool,
+    /// The launch splash's clock (see `splash.rs`).
+    splash: splash::Splash,
     pacer: pacing::Pacer,
     vsync: bool,
     hz: f32,
@@ -267,6 +270,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         last: Instant::now(),
         started: Instant::now(),
         window_shown: false,
+        splash: splash::Splash::default(),
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
         hz: pacing::FALLBACK_HZ,
         sent_centre: [i32::MAX; 3],
@@ -538,23 +542,33 @@ impl App {
 
     /// Run the menus for this frame and act on what the player chose.
     fn menu_frame(&mut self) {
-        if !self.game.menu_open() {
+        // The launch splash covers the window while the spawn loads; captures and scripted runs never show it.
+        let splash = if self.headless() {
+            None
+        } else {
+            let now = std::time::Instant::now();
+            self.splash.look(now, self.started, self.startup_logged, self.startup_settled)
+        };
+        let open = self.game.menu_open();
+        if !open && splash.is_none() {
             return;
         }
-        // The title's intro runs on real time in the game. A capture uses a fixed time: TERRANE_INTRO_AT (seconds)
-        // picks a point in the intro, and the default is the finished intro.
-        let intro = self.capture.is_some().then(|| {
-            std::env::var("TERRANE_INTRO_AT")
-                .ok()
-                .and_then(|v| v.trim().parse::<f32>().ok())
-                .unwrap_or(CAPTURE_INTRO_TIME)
-        });
-        // The pause chips show the live clock: the nearest time choice, and the season.
-        let clock = (
-            orvale_core::seasons::choice(self.sky.time.hour()),
-            orvale_core::seasons::season_name(&self.sky.time),
-        );
-        self.game.tick(std::time::Instant::now(), intro, clock);
+        if open {
+            // The title's intro runs on real time in the game. A capture uses a fixed time: TERRANE_INTRO_AT (seconds)
+            // picks a point in the intro, and the default is the finished intro.
+            let intro = self.capture.is_some().then(|| {
+                std::env::var("TERRANE_INTRO_AT")
+                    .ok()
+                    .and_then(|v| v.trim().parse::<f32>().ok())
+                    .unwrap_or(CAPTURE_INTRO_TIME)
+            });
+            // The pause chips show the live clock: the nearest time choice, and the season.
+            let clock = (
+                orvale_core::seasons::choice(self.sky.time.hour()),
+                orvale_core::seasons::season_name(&self.sky.time),
+            );
+            self.game.tick(std::time::Instant::now(), intro, clock);
+        }
         let before = self.settings.clone();
         let seed = self.seed;
         let scale = self.settings.gui_scale;
@@ -564,6 +578,12 @@ impl App {
         let lend = self.capture.is_none();
         let acts = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
+            if let Some(look) = splash {
+                self.game.splash(ctx, look);
+            }
+            if !open {
+                return Vec::new();
+            }
             let io = MenuIo {
                 seed,
                 settings: &mut self.settings,
