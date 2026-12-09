@@ -11,7 +11,6 @@ use super::data;
 use super::inventory::{InvError, Inventory, Stack};
 use super::item::{self, Cost, Gear};
 use crate::blocks;
-use terrane_core::block::BlockId;
 use terrane_core::block::AIR;
 
 /// What a recipe makes.
