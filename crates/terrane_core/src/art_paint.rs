@@ -564,7 +564,7 @@ const LEAF_HOLES_INNER: f32 = 0.30;
 
 /// The shader's `hash3` (shader.wgsl), ported exactly.
 fn hash3(p: [f32; 3]) -> f32 {
-    let q = |x: f32| (x * 0.318_309_9 + 0.1).rem_euclid(1.0) * 17.0;
+    let q = |x: f32| (x * std::f32::consts::FRAC_1_PI + 0.1).rem_euclid(1.0) * 17.0;
     let (x, y, z) = (q(p[0]), q(p[1]), q(p[2]));
     (x * y * z * (x + y + z)).rem_euclid(1.0)
 }
