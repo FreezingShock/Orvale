@@ -124,8 +124,10 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # One build of the binaries and the test binaries. The test step then runs without compiling again.
       - name: Build terrane_app and the test binaries (release)
+        shell: powershell
         run: cargo build --release -p orvale_game -p orvale_launcher -p orvale_core -p terrane_app --locked --bins --tests
       - name: Test orvale, the game UI, terrane_app and the launcher (no GPU)
+        shell: powershell
         run: cargo test --release -p orvale_core -p orvale_game -p terrane_app -p orvale_launcher --locked
 
   app-macos:
