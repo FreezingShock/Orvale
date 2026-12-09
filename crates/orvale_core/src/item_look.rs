@@ -304,7 +304,17 @@ fn is_patterned(art: &Art) -> bool {
 /// A cube block as its world art: each face is a grid of texels, each painted by `terrane_core::art_paint` exactly as
 /// the block shader paints it. Runs of one colour are merged into one plate, first along a row, then down the
 /// column, so a flat stretch costs one box.
-fn texel_pieces(id: BlockId, glass: bool) -> Vec<Piece> {
+/// Which texel plates a cube shows: its solid art, a glass pane, or one leaf layer (the outer leaves, or the inner
+/// layer behind their holes).
+#[derive(Clone, Copy, PartialEq)]
+enum TexelLayer {
+    Solid,
+    Glass,
+    LeafOuter,
+    LeafInner,
+}
+
+fn texel_pieces(id: BlockId, layer: TexelLayer) -> Vec<Piece> {
     let art = crate::block_art::art(id);
     let mut out = Vec::new();
     for face in 0..6u8 {
@@ -318,17 +328,24 @@ fn texel_pieces(id: BlockId, glass: bool) -> Vec<Piece> {
         } else {
             (0, TEXELS)
         };
-        let mut grid = [[([0u8; 3], false); 16]; 16];
+        // None is a hole: no plate there, so what lies behind shows through.
+        let mut grid: [[Option<(Rgb, bool)>; 16]; 16] = [[None; 16]; 16];
         for v in row0..row1 {
             for u in col0..col1 {
-                let (rgb, glow) = if glass {
-                    (art_paint::glass(art.base, u, v), 0.0)
-                } else {
-                    let t = art_paint::paint(&art, face, u, v);
-                    (t.rgb, t.glow)
+                let texel = match layer {
+                    TexelLayer::Glass => Some((art_paint::glass(art.base, u, v), 0.0)),
+                    TexelLayer::Solid => {
+                        let t = art_paint::paint(&art, face, u, v);
+                        Some((t.rgb, t.glow))
+                    }
+                    TexelLayer::LeafOuter | TexelLayer::LeafInner => {
+                        let inner = layer == TexelLayer::LeafInner;
+                        art_paint::leaf(art.base, face, u, v, inner).map(|c| (c, 0.0))
+                    }
                 };
                 let q = |x: f32| (x * 255.0).round().clamp(0.0, 255.0) as u8;
-                grid[v as usize][u as usize] = ([q(rgb[0]), q(rgb[1]), q(rgb[2])], glow >= 0.5);
+                grid[v as usize][u as usize] =
+                    texel.map(|(rgb, glow)| ([q(rgb[0]), q(rgb[1]), q(rgb[2])], glow >= 0.5));
             }
         }
         // Row runs, then extend each run down while the row below has the same run.
@@ -337,9 +354,12 @@ fn texel_pieces(id: BlockId, glass: bool) -> Vec<Piece> {
             let mut runs: Vec<(u32, u32, Rgb, bool)> = Vec::new();
             let mut u = col0;
             while u < col1 {
-                let (c, g) = grid[v as usize][u as usize];
+                let Some((c, g)) = grid[v as usize][u as usize] else {
+                    u += 1;
+                    continue;
+                };
                 let mut e = u + 1;
-                while e < col1 && grid[v as usize][e as usize] == (c, g) {
+                while e < col1 && grid[v as usize][e as usize] == Some((c, g)) {
                     e += 1;
                 }
                 runs.push((u, e, c, g));
@@ -383,7 +403,7 @@ fn texel_pieces(id: BlockId, glass: bool) -> Vec<Piece> {
 }
 
 /// The model of a cube block, a whole block in size. A patterned block is its world art, texel by texel (see
-/// `texel_pieces`); leaves keep their tufts (the leaf pass draws the holes in the world); anything else is one box in
+/// `texel_pieces`); a leaf block is its leaf texels with holes (see `art_paint::leaf`); anything else is one box in
 /// its flat colour.
 fn cube_pieces(id: BlockId) -> Vec<Piece> {
     let Some(def) = blocks::def(id) else {
@@ -392,22 +412,23 @@ fn cube_pieces(id: BlockId) -> Vec<Piece> {
     // The block palette (block_art), so a held or dropped block matches the placed one.
     let c = crate::block_art::base(id);
     if def.material == Material::Leaf {
-        // A leaf block: the colour, with lighter tufts poking out of the top and sides.
-        let light = scale(c, 1.18);
-        let mut v = vec![piece([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5], c)];
-        for &(a, b) in &[(-0.3, 0.2), (0.25, -0.25), (0.1, 0.3)] {
-            v.push(boxed([a, 0.52, b], [0.2, 0.06, 0.2], light));
-            v.push(boxed([0.52, a, b], [0.06, 0.2, 0.2], light));
-            v.push(boxed([a, b, 0.52], [0.2, 0.2, 0.06], light));
+        // A leaf block is its leaf texels on the outside, with a second, darker layer set inside, so the holes show
+        // depth as they do in the world. The inner layer sits at 0.84 of the block's half size.
+        let mut v = texel_pieces(id, TexelLayer::LeafOuter);
+        let mut inner = texel_pieces(id, TexelLayer::LeafInner);
+        for p in &mut inner {
+            p.min = p.min.map(|x| x * 0.84);
+            p.max = p.max.map(|x| x * 0.84);
         }
+        v.append(&mut inner);
         return v;
     }
     let art = crate::block_art::art(id);
     if def.material == Material::Glass {
-        return texel_pieces(id, true);
+        return texel_pieces(id, TexelLayer::Glass);
     }
     if is_patterned(&art) {
-        return texel_pieces(id, false);
+        return texel_pieces(id, TexelLayer::Solid);
     }
     vec![piece([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5], c)]
 }
