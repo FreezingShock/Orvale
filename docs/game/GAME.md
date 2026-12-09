@@ -108,7 +108,7 @@ Graphics, Sound, Controls and Interface, and the built UI says ORVALE. The compa
 
 - Voxel Style Lab: browser study of the whole look. Copy in `reference/style-lab/`.
 - Voxel Engine Blueprint: long-form engine design. Short form in `docs/engine/ENGINE_NOTES.md`.
-- Voxel game brand directions: the three boards. Copies in `brand/`.
+- Voxel game brand directions: the three boards. Copies in `brand/boards/`.
 
 ## Awaiting Nate's numbers
 

@@ -44,7 +44,7 @@ Repository root:
   `TERRANE_NOPAUSE=1` for automated runs).
 - `tools/memory_index.sh decisions|sessions <keyword>`: lists decision and session logs, one line each, so you find the few
   that touch your area. `tools/make_shortcut.ps1`: a Windows shortcut helper.
-- `brand/`: logos and the look mockups (`Orvale-look.dc.html`, `Terrane.dc.html`, icon sets).
+- `brand/`: logos and the look mockups (`brand/boards/Orvale-look.dc.html`, `brand/boards/Terrane.dc.html`, icon sets).
 - `reference/`, `Cargo.lock`, `README.md`.
 
 Developer binaries (run with `cargo run --release -p <crate> --bin <name> -- <args>`):
