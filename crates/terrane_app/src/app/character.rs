@@ -357,7 +357,8 @@ impl App {
             }
         }
         let first = self.player.view == Perspective::First && self.player.blend >= 0.7;
-        if !first || self.game.menu_open() || !self.mode.mode().shows_body() {
+        // The F1 hide takes the held item away with the HUD (instant, it has no edge to slide to).
+        if !first || self.game.menu_open() || !self.mode.mode().shows_body() || self.ui_hidden {
             return;
         }
         let fov = self.settings.fov_rad() * self.player.fov;
@@ -556,7 +557,7 @@ impl App {
                 self.character.time,
                 egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(screen[0], screen[1]) / ppp),
             );
-            if self.player.third() && self.input.grabbed {
+            if self.player.third() && self.input.grabbed && !self.ui_hidden {
                 crosshair(&mut frame, screen);
             }
         }
