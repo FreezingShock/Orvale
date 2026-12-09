@@ -183,6 +183,7 @@ impl App {
                         bytemuck::cast_slice(&verts),
                         ranges,
                         lamps,
+                        &extra.fringe,
                     );
                 }
                 Ok(Msg::Drop(p)) => {
