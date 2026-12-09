@@ -2,7 +2,11 @@
 //! is godrays.wgsl. It reads the depth buffer, so it runs after the water and before the first-person hand and HUD.
 //!
 //! `TERRANE_GODRAYS` picks the quality: `off` (no pass), `low` (16 samples a pixel) or `high` (32, the default).
+//! Clouds block the rays through their cover along each sample's direction, and underwater the pass draws animated caustic
+//! shafts instead of sky rays.
 //! Nothing is built per light ray or per chunk, so the cost does not grow with the size of the ocean.
+
+use glam::Mat4;
 
 /// Samples per pixel for a `TERRANE_GODRAYS` value. Anything unknown means the default, high.
 pub fn samples_for(setting: &str) -> u32 {
@@ -13,8 +17,19 @@ pub fn samples_for(setting: &str) -> u32 {
     }
 }
 
+/// The pass's uniform: four floats of settings, then the inverse view-projection matrix (godrays.wgsl `Params`).
+const PARAMS_BYTES: u64 = 16 + 64;
+
 /// The light's strength in the shader's units. Tuned by eye on the capture presets; see the session log.
 const STRENGTH: f32 = 0.22;
+
+/// The uniform the shader reads. Matches `Params` in godrays.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Params {
+    p: [f32; 4],
+    inv_vp: [[f32; 4]; 4],
+}
 
 pub struct Pass {
     pipeline: wgpu::RenderPipeline,
@@ -108,7 +123,7 @@ impl Pass {
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("godrays params"),
-            size: 16,
+            size: PARAMS_BYTES,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -146,12 +161,14 @@ impl Pass {
     }
 
     /// Add the rays to the frame. The caller has begun a pass with the frame's colour view and no depth attachment,
-    /// and `globals` is the frame's group 0. `time` is the sky clock in seconds, for the slow drift of the streaks.
+    /// and `globals` is the frame's group 0. `view_proj` is the frame's matrix (the same one the world uses), `time`
+    /// is the sky clock in seconds, for the slow drift of the streaks.
     pub fn draw(
         &self,
         queue: &wgpu::Queue,
         pass: &mut wgpu::RenderPass<'_>,
         globals: &wgpu::BindGroup,
+        view_proj: [[f32; 4]; 4],
         underwater: bool,
         time: f32,
     ) {
@@ -159,13 +176,17 @@ impl Pass {
         if !self.enabled() {
             return;
         }
-        let p: [f32; 4] = [
-            self.samples as f32,
-            if underwater { 1.0 } else { 0.0 },
-            time,
-            STRENGTH,
-        ];
-        queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
+        let inv = Mat4::from_cols_array_2d(&view_proj).inverse();
+        let uniform = Params {
+            p: [
+                self.samples as f32,
+                if underwater { 1.0 } else { 0.0 },
+                time,
+                STRENGTH,
+            ],
+            inv_vp: inv.to_cols_array_2d(),
+        };
+        queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&uniform));
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, globals, &[]);
         pass.set_bind_group(1, bind, &[]);
