@@ -91,8 +91,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - name: Build terrane_app (release)
-        run: cargo build --release -p orvale_game -p orvale_launcher --locked
+      # One build of the binaries and the test harnesses. The test step then runs without compiling again.
+      - name: Build terrane_app and the test binaries (release)
+        run: cargo build --release -p orvale_game -p orvale_launcher -p orvale_core -p terrane_app --locked --bins --tests
       - name: Test orvale, the game UI, terrane_app and the launcher (no GPU)
         run: cargo test --release -p orvale_core -p orvale_game -p terrane_app -p orvale_launcher --locked
 
@@ -108,13 +109,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - name: Build terrane_app (release)
-        run: cargo build --release -p orvale_game -p orvale_launcher --locked
+      # One build of the binaries and the test harnesses. The test step then runs without compiling again.
+      - name: Build terrane_app and the test binaries (release)
+        run: cargo build --release -p orvale_game -p orvale_launcher -p orvale_core -p terrane_app --locked --bins --tests
       - name: Test orvale, the game UI, terrane_app and the launcher (no GPU)
         run: cargo test --release -p orvale_core -p orvale_game -p terrane_app -p orvale_launcher --locked
 
   lint:
     name: lint
+    # Runs on pushes to main only, so PRs do not queue an informational job. It stays informational.
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     continue-on-error: true
