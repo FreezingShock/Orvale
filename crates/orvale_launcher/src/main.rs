@@ -1575,16 +1575,20 @@ fn modal_panel(
     let mut close = false;
     let width = modal_width(screen);
     let height = (screen.height() - 48.0).min(MODAL_MAX_HEIGHT);
+    // Ease the timer so the panel slows into place rather than moving at a constant speed.
+    let e = 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3);
     let pos = Pos2::new(
         screen.center().x - width / 2.0,
-        screen.center().y - height / 2.0 + (1.0 - t) * 16.0,
+        screen.center().y - height / 2.0 + (1.0 - e) * 24.0,
     );
     egui::Area::new(id)
         .fixed_pos(pos)
         .order(Order::Foreground)
         .show(ctx, |ui| {
-            ui.set_opacity(t);
+            ui.set_opacity(e);
+            // The dusk tint warms the panel toward the sunset palette, still clear of the window behind it.
             let framed = ui::raised_frame(8, 0)
+                .fill(color(theme::DUSK))
                 .inner_margin(egui::Margin {
                     left: 24,
                     right: 24,
@@ -1604,6 +1608,15 @@ fn modal_panel(
                             }
                         });
                     });
+                    // A sunset-coloured rule under the title ties each dialog to the Orvale look.
+                    // Two-tone rule: ember fading into rose, so the sunset shows under every title.
+                    let (rule, _) =
+                        ui.allocate_exact_size(Vec2::new(ui.available_width(), 3.0), Sense::hover());
+                    let mid = rule.center().x;
+                    let left = egui::Rect::from_min_max(rule.min, Pos2::new(mid, rule.max.y));
+                    let right = egui::Rect::from_min_max(Pos2::new(mid, rule.min.y), rule.max);
+                    ui.painter().rect_filled(left, 1.0, color(theme::EMBER));
+                    ui.painter().rect_filled(right, 1.0, color(theme::ROSE));
                     ui.add_space(12.0);
                     body(ui, height - 80.0);
                 });
@@ -1798,6 +1811,7 @@ impl Launcher {
 /// Returns true when a setting changed, so it can be saved.
 fn settings_body(ui: &mut egui::Ui, s: &mut Settings, ram: Option<Ram>, height: f32) -> bool {
     let mut changed = false;
+    ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
     egui::ScrollArea::vertical()
         .max_height(height)
         .auto_shrink([false, false])
@@ -1924,6 +1938,7 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
     };
     ui.label(RichText::new(latest).size(14.0).color(color(theme::FAINT)));
     ui.add_space(10.0);
+    ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
     let out = egui::ScrollArea::vertical()
         .max_height(height - 24.0)
         .auto_shrink([false, false])
@@ -1974,9 +1989,49 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, open: bool) {
     let accent = color(group.theme.accent);
     let id = ui.make_persistent_id(("milestone", group.minor));
     ui::plate_card(ui, 12.0, group.theme.accent, |ui| {
-        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)
-            .show_header(ui, |ui| milestone_header(ui, group, accent))
-            .body(|ui| milestone_patches(ui, group, accent));
+        let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
+            ui.ctx(),
+            id,
+            open,
+        );
+        let lx = ui.max_rect().left();
+        let header = ui.horizontal_top(|ui| {
+            // Our own toggle: an accent triangle that turns from pointing right to pointing down as the patches open.
+            let toggle = state.show_toggle_button(ui, move |ui, openness, resp| {
+                let c = resp.rect.center();
+                let turn = openness * std::f32::consts::FRAC_PI_2;
+                let (sin, cos) = turn.sin_cos();
+                let pts = [(-2.5, -4.5), (4.5, 0.0), (-2.5, 4.5)].map(|(x, y): (f32, f32)| {
+                    c + Vec2::new(x * cos - y * sin, x * sin + y * cos)
+                });
+                ui.painter().add(egui::Shape::convex_polygon(
+                    pts.to_vec(),
+                    accent,
+                    Stroke::NONE,
+                ));
+            });
+            milestone_header(ui, group, accent);
+            toggle
+        });
+        // The patches hang from the triangle on one tree line, so the body is laid out here rather than by egui's
+        // indent (which would draw its own line in a different place).
+        let toggle = header.inner.rect;
+        let cx = toggle.center().x;
+        let open = state.is_open();
+        state.show_body_unindented(ui, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.add_space(cx - lx + 12.0);
+                ui.vertical(|ui| milestone_patches(ui, group, accent));
+            });
+        });
+        if open {
+            let bottom = ui.min_rect().bottom() - 6.0;
+            ui.painter().line_segment(
+                [Pos2::new(cx, toggle.bottom() + 2.0), Pos2::new(cx, bottom)],
+                Stroke::new(1.5, ui::with_alpha(theme::STROKE, 0.8)),
+            );
+        }
+        state.store(ui.ctx());
     });
 }
 
@@ -1990,12 +2045,26 @@ fn milestone_header(ui: &mut egui::Ui, group: &updates::Group, accent: Color32) 
                 Some(v) => format!("v{v}"),
                 None => "Unreleased".to_string(),
             };
-            ui.label(
-                RichText::new(name)
-                    .family(FontFamily::Name("text-bold".into()))
-                    .size(20.0)
-                    .color(accent),
-            );
+            // The version and the release name share one line: "v0.6.0 | Ember".
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(name)
+                        .family(FontFamily::Name("text-bold".into()))
+                        .size(20.0)
+                        .color(accent),
+                );
+                ui.label(
+                    RichText::new("|")
+                        .size(18.0)
+                        .color(color(theme::FAINT)),
+                );
+                ui.label(
+                    RichText::new(group.theme.name)
+                        .family(FontFamily::Name("text-bold".into()))
+                        .size(18.0)
+                        .color(accent),
+                );
+            });
             ui.label(
                 RichText::new(&group.headline)
                     .size(15.0)
@@ -2004,9 +2073,8 @@ fn milestone_header(ui: &mut egui::Ui, group: &updates::Group, accent: Color32) 
             let changes: usize = group.patches.iter().map(|p| p.changes.len()).sum();
             ui.label(
                 RichText::new(format!(
-                    "{}  ·  {}  ·  {} {}",
+                    "{}  ·  {} {}",
                     group.date,
-                    group.theme.name,
                     changes,
                     if changes == 1 { "change" } else { "changes" }
                 ))
