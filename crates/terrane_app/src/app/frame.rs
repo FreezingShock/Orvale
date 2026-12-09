@@ -366,9 +366,15 @@ impl App {
         if self.capture.as_ref().is_none_or(|c| c.synced) {
             if let Some((eye, forward)) = self.hud.demo_drops.take() {
                 let collision = &self.collision;
+                let plank = std::mem::take(&mut self.hud.demo_plank);
                 crate::hud::spawn_demo(&mut self.hud, eye, forward, |spot| {
                     floor_of(collision, spot)
                 });
+                if plank {
+                    crate::hud::spawn_plank_demo(&mut self.hud, eye, forward, |spot| {
+                        floor_of(collision, spot)
+                    });
+                }
             }
         }
         // Prop buffers upload on a time budget, so a burst of chunks cannot stall one frame.
@@ -737,6 +743,7 @@ impl App {
                         forward,
                         p.name.starts_with("hud_drops"),
                     );
+                    self.hud.demo_plank = p.name == "hud_drops_plank";
                     if matches!(p.name.as_str(), "hud_tools" | "hud_tip_tool") {
                         crate::hud::tools_demo(&mut self.hud, &mut self.profile);
                     }
