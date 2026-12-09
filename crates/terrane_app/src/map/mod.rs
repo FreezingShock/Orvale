@@ -15,7 +15,7 @@ use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 use terrane_core::block::BlockId;
-use terrane_core::map::{self, Look, MapStore, LEVELS, TILE_PX};
+use terrane_core::map::{self, raster_many, Look, MapStore, LEVELS, TILE_PX};
 use terrane_core::world::Shared;
 use terrane_core::{ChunkPos, CS, WORLD_CHUNKS_Y};
 
@@ -46,6 +46,8 @@ pub const REVEAL_SECS: f64 = 0.45;
 const REVEALS: usize = 48;
 /// The map thread spends at most this long drawing before it reads its messages again.
 const DRAW_SLICE: Duration = Duration::from_millis(12);
+/// Most level-0 tiles drawn in one parallel round, so a feed waiting behind a round waits about this long at most.
+const PREFETCH_LEAVES: usize = 48;
 /// The store is saved this often, and when the world closes.
 const SAVE_EVERY: Duration = Duration::from_secs(30);
 
@@ -69,6 +71,15 @@ pub enum Feed {
     },
     Save,
     Quit,
+}
+
+/// Threads that draw map tiles: `TERRANE_MAP_THREADS` if set (1 turns the parallel draw off), else the machine's cores,
+/// at most 8.
+fn map_threads() -> usize {
+    match std::env::var("TERRANE_MAP_THREADS").ok().and_then(|v| v.parse::<usize>().ok()) {
+        Some(n) => n.max(1),
+        None => std::thread::available_parallelism().map_or(1, |n| n.get()).min(8),
+    }
 }
 
 /// Whether a tile overlaps the world border (see `worker::world_limit`).
@@ -150,6 +161,8 @@ pub struct Link {
 struct Worker {
     dir: Option<PathBuf>,
     pal: Palette,
+    /// Threads that draw tiles together (`TERRANE_MAP_THREADS`; 1 draws one tile at a time, as before).
+    threads: usize,
     out: mpsc::Sender<Image>,
     /// Shared with the views (`MapView::surface_at`), which read it on a click. Held only for one tile at a time.
     store: Arc<Mutex<MapStore>>,
@@ -222,6 +235,15 @@ impl Log {
             self.lags += 1;
             self.lag_worst = self.lag_worst.max(waited);
             self.lag_last = waited;
+        }
+    }
+
+    /// A parallel round: how many tiles it drew and how long it took.
+    fn tiles_at_once(&mut self, n: usize, took: Duration) {
+        if self.on {
+            self.tiles += n as u32;
+            self.total += took;
+            self.worst = self.worst.max(took);
         }
     }
 
@@ -298,6 +320,7 @@ impl Worker {
         let mut w = Self {
             dir,
             pal,
+            threads: map_threads(),
             out,
             store,
             occupied: HashSet::new(),
@@ -387,6 +410,9 @@ impl Worker {
             let mut todo: Vec<Key> = self.wanted().collect();
             // Coarse first: one coarse tile covers a lot of screen, so a zoom step has something to show at once.
             todo.sort_by_key(|k| std::cmp::Reverse(k.0));
+            if self.threads > 1 {
+                self.prefetch(&todo);
+            }
             for k in todo {
                 if start.elapsed() > DRAW_SLICE {
                     break;
@@ -479,6 +505,62 @@ impl Worker {
         }
     }
 
+    /// Draws the level-0 tiles that `todo` needs and lacks, on `self.threads` threads, and keeps them. A coarse tile is
+    /// built from its level-0 tiles, so those are the work; `image` then finds them kept and only combines them.
+    fn prefetch(&mut self, todo: &[Key]) {
+        let mut seen = HashSet::new();
+        let mut leaves: Vec<Key> = Vec::new();
+        'tiles: for &k in todo {
+            if !self.near_ground(k) {
+                continue;
+            }
+            let (l, x, z) = (k.0 as i32, k.1, k.2);
+            let side = 1 << l;
+            for j in 0..side {
+                for i in 0..side {
+                    let leaf = (0, (x << l) + i, (z << l) + j);
+                    if self.images.contains_key(&leaf) || !self.near_ground(leaf) || !seen.insert(leaf) {
+                        continue;
+                    }
+                    leaves.push(leaf);
+                    if leaves.len() >= PREFETCH_LEAVES {
+                        break 'tiles;
+                    }
+                }
+            }
+        }
+        if leaves.is_empty() {
+            return;
+        }
+        let t = Instant::now();
+        let look = self.pal.look;
+        let rgba = {
+            let store = self.store();
+            let xz: Vec<(i32, i32)> = leaves.iter().map(|k| (k.1, k.2)).collect();
+            raster_many(&store, &xz, &look, self.threads)
+        };
+        self.log.tiles_at_once(leaves.len(), t.elapsed());
+        for (k, img) in leaves.into_iter().zip(rgba) {
+            self.tick += 1;
+            self.images.insert(k, (img, self.tick));
+        }
+        self.trim_images();
+    }
+
+    /// Drops the least recently used images that no view shows, until the cache is within `THREAD_IMAGES`.
+    fn trim_images(&mut self) {
+        while self.images.len() > THREAD_IMAGES {
+            let old = self
+                .images
+                .iter()
+                .filter(|(k, _)| !self.shown[0].contains(*k) && !self.shown[1].contains(*k))
+                .min_by_key(|(_, (_, t))| *t)
+                .map(|(k, _)| *k);
+            let Some(old) = old else { break };
+            self.images.remove(&old);
+        }
+    }
+
     /// Whether tile `k` or any tile beside it holds explored ground.
     fn near_ground(&self, k: Key) -> bool {
         (-1..=1).any(|dz| (-1..=1).any(|dx| self.occupied.contains(&(k.0, k.1 + dx, k.2 + dz))))
@@ -504,19 +586,8 @@ impl Worker {
                 map::downsample([&kids[0], &kids[1], &kids[2], &kids[3]], &mut out);
                 out
             };
-            if self.images.len() >= THREAD_IMAGES {
-                // Drop the least recently used image that no view shows.
-                let old = self
-                    .images
-                    .iter()
-                    .filter(|(k, _)| !self.shown[0].contains(*k) && !self.shown[1].contains(*k))
-                    .min_by_key(|(_, (_, t))| *t)
-                    .map(|(k, _)| *k);
-                if let Some(old) = old {
-                    self.images.remove(&old);
-                }
-            }
             self.images.insert(k, (img, self.tick));
+            self.trim_images();
         }
         let e = self.images.get_mut(&k).expect("just inserted");
         e.1 = self.tick;
