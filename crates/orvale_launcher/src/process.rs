@@ -148,6 +148,7 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
             // The version is read at run time, so it is written before the build decision: a docs-only pull shows
             // its new tag and hash with no rebuild.
             write_version_file(&root)?;
+            write_history_file(&root)?;
             if let Some(changed) = built_before.and_then(|b| changed_paths(&root, &b, &head)) {
                 if update::docs_only(&changed.iter().map(String::as_str).collect::<Vec<_>>()) {
                     stage(
@@ -198,6 +199,32 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
 fn changed_paths(root: &Path, from: &str, to: &str) -> Option<Vec<String>> {
     let out = git(root, &["diff", "--name-only", from, to]).ok()?;
     Some(out.lines().map(str::to_string).collect())
+}
+
+/// Write `target/release/updates.tsv`: the update history of HEAD, in the format the game reads. Written only when the
+/// checkout has full history and tags (the same test the build used), so a shallow checkout keeps the build-time copy.
+fn write_history_file(root: &Path) -> Result<(), String> {
+    let log = git(
+        root,
+        &[
+            "log",
+            "-n",
+            "1000",
+            "--no-merges",
+            "--date=format:%Y-%m-%d %H:%M",
+            "--format=%h%x09%ad%x09%s%x09%D",
+        ],
+    )?;
+    if log.lines().count() < 50 || !log.contains("tag: v") {
+        return Ok(());
+    }
+    let dir = root.join("target").join("release");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
+    std::fs::write(
+        dir.join(orvale_core::history::HISTORY_FILE),
+        format!("{log}\n"),
+    )
+    .map_err(|e| format!("Could not write the update history: {e}"))
 }
 
 /// Write `target/release/version.txt`: the newest tag and the short hash of HEAD. The game and the launcher read it at

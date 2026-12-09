@@ -164,7 +164,7 @@ pub fn groups(commits: &[Commit]) -> Vec<Group> {
 /// with `groups` instead.
 pub fn bundled() -> &'static [Group] {
     static GROUPS: std::sync::OnceLock<Vec<Group>> = std::sync::OnceLock::new();
-    GROUPS.get_or_init(|| groups(&crate::history::parse_log(crate::history::BUNDLED)))
+    GROUPS.get_or_init(|| groups(&crate::history::parse_log(&crate::history::bundled_text())))
 }
 
 /// The newest commit on the history, for the Updates screens' "latest update" line. `None` when there are no commits.
