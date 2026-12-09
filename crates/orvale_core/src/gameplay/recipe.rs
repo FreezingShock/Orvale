@@ -441,10 +441,10 @@ fn block_name(key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use terrane_core::block::BlockId;
     use super::*;
     use crate::gameplay::inventory::{item_block, DEFAULT_SLOTS};
     use std::collections::HashSet;
+    use terrane_core::block::BlockId;
 
     fn bag_with(items: &[(&'static str, u32)]) -> Inventory {
         let mut bag = Inventory::new(DEFAULT_SLOTS);
