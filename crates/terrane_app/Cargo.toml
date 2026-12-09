@@ -15,7 +15,7 @@ egui = "0.31.1"
 wgpu = "24.0"
 winit = "0.30"
 pollster = "0.4"
-glam = "0.29"
+glam = "0.34"
 bytemuck = { version = "1", features = ["derive"] }
 png = "0.18.1"
 sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
