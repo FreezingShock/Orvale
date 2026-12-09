@@ -29,10 +29,19 @@ pub const MAX_LOD: u8 = 1;
 const THREAD_IMAGES: usize = 192;
 /// The most cloud images kept (each 256 KB). Clouds are not repeated, so each unexplored tile has its own.
 const CLOUD_IMAGES: usize = 256;
-/// The most tile textures the views keep on the GPU (each 256 KB).
+/// The most tile textures the views keep on the GPU (each 256 KB). `TERRANE_MAP_TEXTURES` sets it.
 const TEXTURES: usize = 160;
-/// Tile images uploaded per frame at most, so a burst of tiles never stalls a frame.
+/// Tile images uploaded per frame at most, so a burst of tiles never stalls a frame. `TERRANE_MAP_UPLOADS` sets it.
 const UPLOADS_PER_FRAME: usize = 6;
+
+/// `TERRANE_MAP_TEXTURES` / `TERRANE_MAP_UPLOADS` as a number, or the default.
+fn env_or(name: &str, default: usize) -> usize {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or(default)
+}
 /// The fade of a tile revealed at `start`, at time `now` (seconds): None once it has finished.
 pub fn reveal_amount(start: f64, now: f64) -> Option<f32> {
     let t = ((now - start) / REVEAL_SECS).clamp(0.0, 1.0) as f32;
@@ -215,6 +224,9 @@ struct Log {
     /// Worst time inside `columns` for one feed, and the worst save, since the last print (what a waiting feed sits behind).
     cols_worst: Duration,
     save_worst: Duration,
+    /// Tiles dropped from the cache since the last print, and when the current view request began.
+    evicted: u32,
+    view_since: Option<Instant>,
 }
 
 impl Log {
@@ -233,6 +245,8 @@ impl Log {
             lag_last: Duration::ZERO,
             cols_worst: Duration::ZERO,
             save_worst: Duration::ZERO,
+            evicted: 0,
+            view_since: None,
         }
     }
 
@@ -253,6 +267,31 @@ impl Log {
             self.lags += 1;
             self.lag_worst = self.lag_worst.max(waited);
             self.lag_last = waited;
+        }
+    }
+
+    /// A tile dropped from the cache.
+    fn evict(&mut self) {
+        if self.on {
+            self.evicted += 1;
+        }
+    }
+
+    /// A view asked for tiles: the time from here to the last of them is the view's completion time.
+    fn view_asked(&mut self) {
+        if self.on && self.view_since.is_none() {
+            self.view_since = Some(Instant::now());
+        }
+    }
+
+    /// Every tile the views ask for is sent. Prints how long the view took, once per request.
+    fn view_done(&mut self, tiles: usize) {
+        if let Some(t) = self.view_since.take() {
+            eprintln!(
+                "map: view complete at {:.0} ms, {} tiles",
+                t.elapsed().as_secs_f64() * 1e3,
+                tiles
+            );
         }
     }
 
@@ -296,6 +335,10 @@ impl Log {
             self.save_worst = Duration::ZERO;
             self.lags = 0;
             self.lag_worst = Duration::ZERO;
+        }
+        if self.evicted > 0 {
+            eprintln!("map: {} tiles dropped from the cache", self.evicted);
+            self.evicted = 0;
         }
         if self.tiles > 0 || self.saves > 0 {
             eprintln!(
@@ -416,6 +459,9 @@ impl Worker {
                         keys,
                         missing,
                     } => {
+                        if !keys.is_empty() {
+                            self.log.view_asked();
+                        }
                         for m in missing {
                             self.sent.remove(&m);
                         }
@@ -459,6 +505,10 @@ impl Worker {
                 {
                     return;
                 }
+            }
+            if self.log.view_since.is_some() && self.wanted().next().is_none() {
+                let n = self.shown[0].union(&self.shown[1]).count();
+                self.log.view_done(n);
             }
         }
     }
@@ -675,6 +725,7 @@ impl Worker {
                 .map(|(k, _)| *k);
             let Some(old) = old else { break };
             self.images.remove(&old);
+            self.log.evict();
         }
     }
 
@@ -760,6 +811,12 @@ pub struct MapView {
     /// Tiles revealed from cloud: when each started, and whether it is still running (see `reveal`).
     reveals: HashMap<Key, f64>,
     frame: u64,
+    /// Texture cap and upload budget per frame (see `TEXTURES`, `UPLOADS_PER_FRAME`).
+    texture_cap: usize,
+    upload_budget: usize,
+    /// Textures dropped since the last report, and the report switch (`TERRANE_MAP_LOG`).
+    dropped: u64,
+    log_on: bool,
     shown: [Vec<Key>; 2],
     asked: [u64; 2],
     /// The fullscreen map's state.
@@ -779,6 +836,10 @@ impl MapView {
             textures: HashMap::new(),
             reveals: HashMap::new(),
             frame: 0,
+            texture_cap: env_or("TERRANE_MAP_TEXTURES", TEXTURES),
+            upload_budget: env_or("TERRANE_MAP_UPLOADS", UPLOADS_PER_FRAME),
+            dropped: 0,
+            log_on: std::env::var_os("TERRANE_MAP_LOG").is_some(),
             shown: Default::default(),
             asked: [0; 2],
             full: draw::Full::default(),
@@ -827,7 +888,7 @@ impl MapView {
             minification: TextureFilter::Linear,
             ..TextureOptions::LINEAR
         };
-        for img in self.rx.try_iter().take(UPLOADS_PER_FRAME) {
+        for img in self.rx.try_iter().take(self.upload_budget) {
             let image = ColorImage::from_rgba_unmultiplied([TILE_PX, TILE_PX], &img.rgba);
             match self.textures.get_mut(&img.key) {
                 Some((t, used)) => {
@@ -844,15 +905,28 @@ impl MapView {
                 }
             }
         }
-        if self.textures.len() > TEXTURES {
+        if self.textures.len() > self.texture_cap {
             let mut by_age: Vec<(Key, u64)> =
                 self.textures.iter().map(|(k, (_, t))| (*k, *t)).collect();
             by_age.sort_by_key(|e| e.1);
-            for (k, t) in by_age.into_iter().take(self.textures.len() - TEXTURES) {
+            let over = self.textures.len() - self.texture_cap;
+            for (k, t) in by_age.into_iter().take(over) {
                 if t + 2 < self.frame {
                     self.textures.remove(&k);
+                    self.dropped += 1;
                 }
             }
+        }
+        // Every 2 s at 60 fps: how many textures were dropped, and how many are held, when `TERRANE_MAP_LOG` is set.
+        if self.log_on && self.frame % 120 == 0 {
+            eprintln!(
+                "map view: {} textures held (cap {}), {} dropped since last report, upload budget {}",
+                self.textures.len(),
+                self.texture_cap,
+                self.dropped,
+                self.upload_budget
+            );
+            self.dropped = 0;
         }
     }
 
