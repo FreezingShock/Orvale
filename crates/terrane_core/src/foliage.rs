@@ -88,9 +88,15 @@ pub fn spot(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<S
     }
     let (fx, fz) = (x as f32, z as f32);
     // Patches: the field is near 0.5 on average, so only its high parts become grass.
+    // Meadow takes a wider share of the field, so open country is grassed in drifts and not bare between them.
+    let (lo, hi) = if c.biome == Biome::Meadow {
+        (0.42, 0.56)
+    } else {
+        (0.50, 0.62)
+    };
     let patch = smoothstep(
-        0.50,
-        0.62,
+        lo,
+        hi,
         fbm(seed ^ salt::FOLIAGE_PATCH, fx * 0.045, fz * 0.045, 3),
     );
     if rand(seed ^ salt::FOLIAGE_ROLL, x, z) >= base * patch {
