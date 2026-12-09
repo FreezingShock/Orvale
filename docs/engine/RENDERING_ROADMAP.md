@@ -11,7 +11,7 @@ headless or under software Vulkan (Xvfb and lavapipe in capture mode), or not at
 | S6 detailed sprites | Built and wired (#151, #155): templates and placement in `crates/orvale_core` (`sprites.rs`, `placement.rs`), `PropLayer` created in `render/setup.rs`, drawn with `PROP_LOD` (28 and 64 blocks). Not seen on the PC GPU. |
 | S11 seabed props | Not started. `water.rs` still has its own `PropVertex` pipeline. Open PR #59 is the attempt. |
 | U1 underwater fog and tint | Built: `under_mix` in `shader.wgsl` and `water.wgsl`, the `cam.w` flag. Not seen on the PC GPU. |
-| U2 light shafts | Built (#146, merged): `water.rs` `shaft_vertices`, 12 per chunk at LOD 0 and 1, drawn only under water. Tuned after a PC capture (#149). Not seen running on the PC GPU. See `memory/decisions/2026/2026-12-04-light-shafts.md`. |
+| U2 light shafts | Replaced 9 Dec by screen-space god rays (`godrays.rs`, `godrays.wgsl`): one pass, no per-chunk shaft meshes. The old 12-per-chunk shafts are gone. See `memory/decisions/2026/2026-12-09-screen-godrays.md`. |
 | U3 caustics | First cut in `water.wgsl` (`CAUSTIC` 0.3), on the shallow floor near the coast, quantized to quarter blocks. Not the `shader.wgsl` `fs_main` spec. Not seen on the PC GPU. |
 | U4 surface from below | First cut in `water.wgsl` (`fs_surface`, the Snell window, `cos = 1 / 1.33`). Not seen on the PC GPU. |
 | Smooth lighting (not a roadmap section; #150, #157) | Ambient occlusion per face corner in `terrane_core` `mesh.rs` (bits 48 to 55 of the quad; vertex alpha bits 6 and 7 in the app). Lantern light from up to 16 lanterns (`shader.wgsl` `lamp_light`). Not seen on the PC GPU. |

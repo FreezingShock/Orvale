@@ -240,7 +240,7 @@ fn make_depth(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgp
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         })
         .create_view(&wgpu::TextureViewDescriptor::default())
@@ -329,8 +329,10 @@ pub(crate) struct Gpu {
     /// The seabed's rocks and seagrass (props at or below sea level). A layer of their own, so they can reach
     /// farther than plants: see `SEA_PROP_LOD`.
     pub(crate) sea_props: terrane_props::PropLayer,
-    /// Translucent water surface, light shafts and glass, drawn after the solid world.
+    /// Translucent water surface and glass, drawn after the solid world.
     pub(crate) water: water::Renderer,
+    /// Screen-space god rays, added over the frame after the water (godrays.rs).
+    pub(crate) godrays: crate::godrays::Pass,
     /// Figures, particles and the HUD's flat shapes, drawn after the water (see `actor.rs`).
     pub(crate) actors: crate::actor::Renderer,
     /// The egui layer for the pause menu, drawn over the world.
@@ -534,6 +536,7 @@ impl Gpu {
         self.config.height = h;
         self.surface.configure(&self.device, &self.config);
         self.depth = make_depth(&self.device, &self.config);
+        self.godrays.set_depth(&self.device, &self.depth);
     }
 }
 
