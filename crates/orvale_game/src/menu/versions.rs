@@ -44,9 +44,9 @@ pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
             terrane_app::menu::scroll::NOTCH_PX,
             &super::scroll_look(),
             |ui| {
-                for group in groups {
-                    milestone(ui, group);
-                    ui.add_space(theme::SPACE_M);
+                for (i, group) in groups.iter().enumerate() {
+                    milestone(ui, group, i == 0);
+                    ui.add_space(theme::SPACE_S);
                 }
             },
         );
@@ -60,8 +60,22 @@ pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
     });
 }
 
-/// One milestone: the themed header, then each patch with its changes.
-fn milestone(ui: &mut egui::Ui, group: &Group) {
+/// One milestone: a header that folds its patches away, then each patch with its changes. The newest milestone opens
+/// by default, the rest start folded. Same behaviour as the launcher's Update log.
+fn milestone(ui: &mut egui::Ui, group: &Group, open: bool) {
+    let accent = color(group.theme.accent);
+    let id = ui.make_persistent_id(("milestone", group.minor));
+    let w = ui.available_width();
+    look::panel_frame(ui, w, 12.0, |ui| {
+        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)
+            .show_header(ui, |ui| header(ui, group))
+            .body(|ui| patches(ui, group, accent));
+    });
+    ui.add_space(theme::SPACE_XS);
+    look::rule(ui, theme::RULE);
+}
+
+fn header(ui: &mut egui::Ui, group: &Group) {
     let accent = color(group.theme.accent);
     ui.horizontal_top(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(MOTIF), Sense::hover());
@@ -92,23 +106,24 @@ fn milestone(ui: &mut egui::Ui, group: &Group) {
             );
         });
     });
-    ui.add_space(theme::SPACE_XS);
-    look::rule(ui, group.theme.accent);
+}
+
+fn patches(ui: &mut egui::Ui, group: &Group, accent: Color32) {
     ui.add_space(theme::SPACE_XS);
     for patch in &group.patches {
-        let label = match &patch.version {
-            Some(v) => format!("v{v}"),
-            None => "Not tagged yet".to_string(),
-        };
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(label).size(theme::SIZE_BODY).color(accent));
-            ui.label(
-                RichText::new(&patch.date)
-                    .size(theme::SIZE_CAPTION)
-                    .color(color(theme::FAINT)),
-            );
-        });
-        for commit in &patch.changes {
+        // An untagged patch sits under the Unreleased header already, so it gets no label of its own.
+        if let Some(v) = &patch.version {
+            ui.label(display(
+                &format!("v{v}"),
+                theme::SIZE_BODY,
+                patch_accent(group),
+            ));
+        }
+        for commit in patch
+            .changes
+            .iter()
+            .filter(|c| updates::player_facing(&c.title))
+        {
             ui.horizontal_top(|ui| {
                 ui.label(RichText::new("•").size(theme::SIZE_BODY).color(accent));
                 ui.vertical(|ui| {
@@ -125,7 +140,7 @@ fn milestone(ui: &mut egui::Ui, group: &Group) {
                         .map(|n| format!("  ·  PR#{n}"))
                         .unwrap_or_default();
                     ui.label(
-                        RichText::new(format!("{}  ·  {}{pr}", commit.hash, commit.date))
+                        RichText::new(format!("{}{pr}", commit.hash))
                             .size(theme::SIZE_CAPTION)
                             .color(color(theme::FAINT)),
                     );
@@ -183,10 +198,12 @@ fn motif(painter: &Painter, rect: Rect, icon: Icon, c: Color32) {
 /// The caption under the title: the newest update's time, then the rule of the list.
 fn latest_line(groups: &[Group]) -> String {
     match updates::latest(groups) {
-        Some(commit) => format!(
-            "Latest update: {}  ·  {}. Newest first.",
-            commit.date, commit.hash
-        ),
+        Some(_) => "Newest first. Works offline.".to_string(),
         None => "No update history yet.".to_string(),
     }
+}
+
+/// The accent for a milestone's patch labels, as a theme colour.
+fn patch_accent(group: &Group) -> theme::Rgb {
+    group.theme.accent
 }
