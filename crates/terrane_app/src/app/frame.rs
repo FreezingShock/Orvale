@@ -97,6 +97,8 @@ impl App {
         self.fps.tick((now - self.last).as_secs_f32());
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
         let dt = self.pacer.step((now - self.last).as_secs_f32());
+        // The HUD's hide move eases with the frame time, so a hold or a repaint never skips the middle of it.
+        self.ui_shown.step(dt);
         self.last = now;
         // The equipped-item title follows the selected hotbar key and the item in it.
         {
@@ -160,6 +162,11 @@ impl App {
                 break;
             }
             let received = self.from_world.try_recv();
+            // The world counted each mesh, solid and prop it sent (see `worker::send_batch`); this one is taken.
+            if let Ok(Msg::Mesh(..) | Msg::Solid(..) | Msg::Props(..)) = &received {
+                self.backlog
+                    .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            }
             // Only streaming work counts toward the settle gate. The stats heartbeat, the aim target and the
             // pending count are not chunk work, so a still camera with nothing to load can still settle.
             msgs += (received.is_ok()
@@ -181,6 +188,7 @@ impl App {
                         bytemuck::cast_slice(&verts),
                         ranges,
                         lamps,
+                        &extra.fringe,
                     );
                 }
                 Ok(Msg::Drop(p)) => {
@@ -383,8 +391,8 @@ impl App {
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
         let fov = self.settings.fov_rad() * self.player.fov;
         let tan = (fov / 2.0).tan();
-        let view_proj =
-            Mat4::perspective_rh(fov, aspect, NEAR, 9000.0) * Mat4::look_to_rh(eye, fwd, Vec3::Y);
+        let view_proj = glam::camera::rh::proj::directx::perspective(fov, aspect, NEAR, 9000.0)
+            * glam::camera::rh::view::look_to_mat4(eye, fwd.normalize(), Vec3::Y);
         // A capture pose may carry its own sun (the sea presets); otherwise the game's sun applies. A pose
         // with its own sun redraws the sun's depth map every frame, since the map is keyed on the box alone.
         // The light comes from the sun by day and the moon by night (see app/sky.rs).
@@ -475,8 +483,17 @@ impl App {
             gpu.config.format,
             wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
         );
-        let shot =
-            shooting.then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
+        // A launch-splash picture, if `TERRANE_SPLASH_AT` asks for one now (see `app/splash.rs`).
+        let captured = self.capture.is_some() || self.script.is_some();
+        // Only once the first frame has drawn, so a picture shows the window's real contents.
+        let splash_name = if captured || !self.first_drawn {
+            None
+        } else {
+            self.splash
+                .shot_due(std::time::Instant::now(), self.started)
+        };
+        let shot = (shooting || splash_name.is_some())
+            .then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
         lap.end(crate::frame_stats::UNIFORMS);
         // The glass panels of this frame's menu, if the menu is open.
         let panels: &[Panel] = if self.game.menu_open() {
@@ -525,8 +542,31 @@ impl App {
                 }
             }
         }
+        if let (Some(shot), Some(name)) = (shot.as_ref(), splash_name) {
+            let rgba = shot.read(&gpu.device);
+            let dir = std::env::var_os("TERRANE_SPLASH_OUT").map_or_else(
+                || std::path::PathBuf::from("splash-shots"),
+                std::path::PathBuf::from,
+            );
+            let path = dir.join(format!("{name}.png"));
+            let saved = std::fs::create_dir_all(&dir)
+                .and_then(|()| crate::capture::write_png(&path, &rgba, shot.width, shot.height));
+            match saved {
+                Ok(()) => eprintln!("splash: saved {}", path.display()),
+                Err(e) => eprintln!("splash: picture failed: {e}"),
+            }
+        }
         lap.end(crate::frame_stats::READBACK);
         spans[crate::frame_stats::READBACK] += lap.ms[crate::frame_stats::READBACK];
+        // The first frame is on screen: show the game window and tell the splash. This runs with or without frame
+        // stats. Captures and scripted runs keep their window hidden.
+        if !self.first_drawn {
+            self.first_drawn = true;
+            if !self.window_shown && self.capture.is_none() && self.script.is_none() {
+                self.window_shown = true;
+                gpu.window.set_visible(true);
+            }
+        }
         self.frames += 1;
         if let Some(fs) = self.frame_stats.as_mut() {
             let [acquire, submit, present] = gpu.waits;

@@ -555,6 +555,61 @@ pub fn glass(base: [u8; 3], u: u32, v: u32) -> [f32; 3] {
     mix(rgb01(base), [0.96, 0.95, 1.0], mark)
 }
 
+/// The hole shares of the leaf pass (`HOLES_OUTER` and `HOLES_INNER` in shader.wgsl): the fraction of texels cut away.
+const LEAF_HOLES_OUTER: f32 = 0.47;
+const LEAF_HOLES_INNER: f32 = 0.30;
+
+/// The shader's `hash3` (shader.wgsl), ported exactly.
+fn hash3(p: [f32; 3]) -> f32 {
+    let q = |x: f32| (x * std::f32::consts::FRAC_1_PI + 0.1).rem_euclid(1.0) * 17.0;
+    let (x, y, z) = (q(p[0]), q(p[1]), q(p[2]));
+    (x * y * z * (x + y + z)).rem_euclid(1.0)
+}
+
+/// A leaf block's texel on one face, as the leaf pass draws it at close range (`fs_leaf` in shader.wgsl): `None` is a
+/// hole, otherwise the biome colour in one of three or four shades. `inner` is the layer behind the outer one, which
+/// the holes show. The world's texels sit on a fixed world grid, so an icon's holes fall in other places than a
+/// particular leaf's, but they come from the same mask and shade rules.
+pub fn leaf(base: [u8; 3], face: u8, u: u32, v: u32, inner: bool) -> Option<[f32; 3]> {
+    let (kind, share) = if inner {
+        (2.0_f32, LEAF_HOLES_INNER)
+    } else {
+        (1.0_f32, LEAF_HOLES_OUTER)
+    };
+    let f = face as f32;
+    let seed = [kind * 7.31 + f * 1.7, kind * 3.17, f * 5.3];
+    let cell = [u as f32, v as f32, 0.0];
+    let add = |a: [f32; 3], b: [f32; 3]| [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+    // Coarse cells of four texels, so holes come in small ragged clusters.
+    let coarse = cell.map(|c| (c / 4.0).floor());
+    let h = hash3(add(cell, seed)) * 0.6 + hash3(add(add(coarse, seed), [3.7; 3])) * 0.4;
+    if h < share {
+        return None;
+    }
+    let hs = hash3(add(add(cell.map(|c| c * 1.37), seed), [11.0; 3]));
+    let mut s = 0.80 + 0.12 * (hs * 4.0).floor();
+    if hs > 0.955 {
+        s = 1.30;
+    }
+    if hs < 0.045 {
+        s = 0.58;
+    }
+    let mut tint = [
+        (1.0 + 0.06 * (s - 0.98)) * s,
+        s,
+        (1.0 - 0.10 * (s - 0.98)) * s,
+    ];
+    if inner {
+        tint = tint.map(|t| t * 0.84);
+    }
+    let b = rgb01(base);
+    Some([
+        (b[0] * tint[0]).clamp(0.0, 1.0),
+        (b[1] * tint[1]).clamp(0.0, 1.0),
+        (b[2] * tint[2]).clamp(0.0, 1.0),
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

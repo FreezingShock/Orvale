@@ -1,7 +1,7 @@
 name: CI
 
 # Required checks for main (set in the branch ruleset, names must match exactly):
-#   core-tests, app-windows, app-macos
+#   core-tests, app-windows. app-macos runs on pushes to main and by hand, so it is not required (9 Dec 2026).
 # lint is informational until the existing rustfmt and clippy debt is cleared.
 #
 # Docs-only pull requests skip the two app builds. A skipped job reports as passing for a
@@ -65,6 +65,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test terrane_core (must stay green, no dependencies, no graphics)
         run: cargo test --release -p terrane_core
       - name: Test orvale (settings file and version; no graphics)
@@ -83,23 +84,57 @@ jobs:
     name: app-windows
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: windows-latest
+    # Self-hosted only when the repo variable WINDOWS_SELF_HOSTED is "true" (see docs/workflow/self-hosted-runner.md).
+    # Pull requests from forks always use GitHub's machine, never the PC.
+    runs-on: ${{ (vars.WINDOWS_SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","Windows","X64"]') || 'windows-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      # Self-hosted only: keep the PC responsive while a build runs. Lower the runner's priority so the game and
+      # the desktop win the CPU, and cap cargo's parallel jobs (12 of 24 threads). GitHub's machine skips both.
+      - name: Keep the PC responsive (self-hosted only)
+        if: ${{ vars.WINDOWS_SELF_HOSTED == 'true' }}
+        # Windows PowerShell (always installed on Windows), not pwsh, and never fails the job: a missed priority only
+        # costs responsiveness, not a result.
+        shell: powershell
+        run: |
+          try {
+            Get-Process -Name 'Runner.Worker' -ErrorAction SilentlyContinue | ForEach-Object { $_.PriorityClass = 'BelowNormal' }
+          } catch {
+            Write-Host "Could not lower the runner priority: $_"
+          }
+          "CARGO_BUILD_JOBS=12" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        continue-on-error: true
+      # Self-hosted only: the toolchain action runs bash. Git for Windows provides bash, so put its bin folder on PATH
+      # for the steps after this one, and stop with a clear message if it isn't installed.
+      - name: Put Git for Windows bash on PATH (self-hosted only)
+        if: ${{ vars.WINDOWS_SELF_HOSTED == 'true' }}
+        shell: powershell
+        run: |
+          $gitBin = 'C:\Program Files\Git\bin'
+          if (-not (Test-Path (Join-Path $gitBin 'bash.exe'))) {
+            Write-Error "bash.exe not found in $gitBin. Install Git for Windows on the PC."
+            exit 1
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $gitBin
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - name: Build terrane_app (release)
-        run: cargo build --release -p orvale_game -p orvale_launcher --locked
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # One build of the binaries and the test binaries. The test step then runs without compiling again.
+      - name: Build terrane_app and the test binaries (release)
+        shell: powershell
+        run: cargo build --release -p orvale_game -p orvale_launcher -p orvale_core -p terrane_app --locked --bins --tests
       - name: Test orvale, the game UI, terrane_app and the launcher (no GPU)
+        shell: powershell
         run: cargo test --release -p orvale_core -p orvale_game -p terrane_app -p orvale_launcher --locked
 
   app-macos:
     name: app-macos
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    # Not on pull requests: macOS is checked on each push to main and by hand (workflow_dispatch).
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' && github.event_name != 'pull_request' }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -108,13 +143,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - name: Build terrane_app (release)
-        run: cargo build --release -p orvale_game -p orvale_launcher --locked
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # One build of the binaries and the test binaries. The test step then runs without compiling again.
+      - name: Build terrane_app and the test binaries (release)
+        run: cargo build --release -p orvale_game -p orvale_launcher -p orvale_core -p terrane_app --locked --bins --tests
       - name: Test orvale, the game UI, terrane_app and the launcher (no GPU)
         run: cargo test --release -p orvale_core -p orvale_game -p terrane_app -p orvale_launcher --locked
 
   lint:
     name: lint
+    # Runs on pushes to main only, so PRs do not queue an informational job. It stays informational.
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     continue-on-error: true
@@ -126,6 +165,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: rustfmt
         run: cargo fmt --all -- --check
       - name: clippy (terrane_core only; the app needs a GPU stack only for running, not linting)
