@@ -268,6 +268,12 @@ impl App {
                         }
                     }
                 }
+                Ok(Msg::Swung(list)) => {
+                    let now = self.started.elapsed().as_secs_f32();
+                    for s in list {
+                        self.swings.start(s, now);
+                    }
+                }
                 Ok(Msg::Used(kind, cell, slot)) => {
                     // A bucket trades itself for its partner once the world has done the work: an empty bucket
                     // that scooped water becomes a water bucket, and a water bucket that poured becomes empty.

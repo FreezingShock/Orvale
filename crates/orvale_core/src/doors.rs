@@ -369,6 +369,76 @@ pub fn item_voxels(wood: usize) -> Vec<Voxel> {
     out
 }
 
+/// The swing of the door whose bottom half is at `cell` and which is `block` now: the whole door as it is, turning
+/// about its hinge corner to where a toggle puts it. `None` when `block` is no door.
+pub fn swing(cell: [i32; 3], block: BlockId) -> Option<terrane_core::swing::Swing> {
+    use std::collections::HashSet;
+    use terrane_core::swing::{Swing, SwingBox};
+    let (wood, door) = door_of(block)?;
+    let [ex, ez] = door.edge.step();
+    let [hx, hz] = door.toward.opposite().step();
+    // The hinge is the corner where the door's edge meets the end opposite its handle.
+    // It is the middle of the slab's thickness at that corner, so the slab turns onto the new edge exactly.
+    let half = terrane_core::door::THICK / 2.0;
+    let corner = |v: i32| if v > 0 { 1.0 - half } else { half };
+    let pivot = [corner(ex + hx), corner(ez + hz)];
+    // The handle end of the slab swings round to the cell's middle: a quarter turn about +y takes (x, z) to (z, -x), and
+    // the right one takes the way to the handle onto the way back from the old edge.
+    let [tx, tz] = door.toward.step();
+    let angle = if (tz, -tx) == (-ex, -ez) {
+        std::f32::consts::FRAC_PI_2
+    } else {
+        -std::f32::consts::FRAC_PI_2
+    };
+    let mut voxels = Vec::new();
+    for (top, lift) in [(false, 0u8), (true, 16u8)] {
+        for v in half_voxels(wood, door, top) {
+            voxels.push(Voxel { y: v.y + lift, ..v });
+        }
+    }
+    let at: HashSet<[i32; 3]> = voxels
+        .iter()
+        .map(|v| [v.x as i32, v.y as i32, v.z as i32])
+        .collect();
+    let u = 1.0 / G as f32;
+    let boxes = voxels
+        .iter()
+        .map(|v| {
+            let p = [v.x as i32, v.y as i32, v.z as i32];
+            // Faces against another voxel of the door are never seen.
+            let mut faces = 0u8;
+            for (f, n) in [
+                [1, 0, 0],
+                [-1, 0, 0],
+                [0, 1, 0],
+                [0, -1, 0],
+                [0, 0, 1],
+                [0, 0, -1],
+            ]
+            .iter()
+            .enumerate()
+            {
+                if !at.contains(&[p[0] + n[0], p[1] + n[1], p[2] + n[2]]) {
+                    faces |= 1 << f;
+                }
+            }
+            let min = [p[0] as f32 * u, p[1] as f32 * u, p[2] as f32 * u];
+            SwingBox {
+                min,
+                max: [min[0] + u, min[1] + u, min[2] + u],
+                rgb: v.rgb,
+                faces,
+            }
+        })
+        .collect();
+    Some(Swing {
+        cell,
+        pivot,
+        angle,
+        boxes,
+    })
+}
+
 /// The cell of the other half of the door at `cell`, given `block_at` for the world.
 pub fn other_half(cell: [i32; 3], block_at: &dyn Fn([i32; 3]) -> BlockId) -> Option<[i32; 3]> {
     let (wood, door) = door_of(block_at(cell))?;
@@ -540,5 +610,32 @@ mod tests {
         assert_eq!(t.len(), 4);
         assert!(t.contains(&([0, 5, 0], door_id(0, a.toggled().index()))));
         assert!(t.contains(&([1, 6, 0], door_id(0, b.toggled().index()))));
+    }
+
+    #[test]
+    fn a_swing_turns_the_old_slab_onto_the_new_one() {
+        for s in 0..8 {
+            let d = Door::from_index(s).unwrap();
+            let sw = swing([0, 5, 0], door_id(0, s)).unwrap();
+            let [x0, _, z0, x1, _, z1] = d.bounds();
+            let n = d.toggled().bounds();
+            let (cx, cz) = ((x0 + x1) / 2.0 - sw.pivot[0], (z0 + z1) / 2.0 - sw.pivot[1]);
+            let (c, sn) = (sw.angle.cos(), sw.angle.sin());
+            // glam's rotation about +y: x' = x cos + z sin, z' = -x sin + z cos.
+            let (rx, rz) = (
+                cx * c + cz * sn + sw.pivot[0],
+                -cx * sn + cz * c + sw.pivot[1],
+            );
+            assert!(
+                (rx - (n[0] + n[3]) / 2.0).abs() < 1e-4,
+                "shape {s}: x {rx} want {} edge {:?} toward {:?} pivot {:?} ang {}",
+                (n[0] + n[3]) / 2.0,
+                d.edge,
+                d.toward,
+                sw.pivot,
+                sw.angle
+            );
+            assert!((rz - (n[2] + n[5]) / 2.0).abs() < 1e-4, "shape {s}: z {rz}");
+        }
     }
 }

@@ -1,0 +1,88 @@
+//! Plays hinged shapes turning (see `terrane_core::swing`): a shape swings about its hinge in the actor frame while the
+//! mesh leaves its cells out, so the turn is smooth and a second use mid-turn reverses it from where it is.
+use crate::actor::{Frame, Layer};
+use crate::icon_bake::Bx;
+use glam::{Mat4, Vec3};
+use terrane_core::swing::{ease, Swing, SECS};
+
+/// How long a shape stays drawn at rest after its turn, so the fresh mesh is in before it goes.
+const LINGER: f32 = 0.2;
+
+struct Active {
+    swing: Swing,
+    boxes: Vec<Bx>,
+    faces: Vec<u8>,
+    /// The turn runs from `from` to `to` (radians), starting at `start` seconds.
+    from: f32,
+    to: f32,
+    start: f32,
+}
+
+impl Active {
+    /// The angle at `now`, with the windup and settle of `ease`.
+    fn angle(&self, now: f32) -> f32 {
+        let k = ease((now - self.start) / SECS);
+        self.from + (self.to - self.from) * k
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Swings {
+    active: Vec<Active>,
+}
+
+impl Swings {
+    /// Starts a turn at `now`. A turn of a cell already turning picks up from the angle it has reached and goes back.
+    pub(super) fn start(&mut self, swing: Swing, now: f32) {
+        if let Some(i) = self.active.iter().position(|a| {
+            a.swing.cell == swing.cell
+                && a.swing.pivot == swing.pivot
+                && (now - a.start) < SECS + LINGER
+        }) {
+            let old = self.active.remove(i);
+            let at = old.angle(now);
+            let back = old.from;
+            self.active.push(Active {
+                from: at,
+                to: back,
+                start: now,
+                ..old
+            });
+            return;
+        }
+        let boxes = swing
+            .boxes
+            .iter()
+            .map(|b| Bx {
+                min: b.min,
+                max: b.max,
+                rgb: b.rgb,
+                glow: false,
+            })
+            .collect();
+        let faces = swing.boxes.iter().map(|b| b.faces).collect();
+        self.active.push(Active {
+            to: swing.angle,
+            swing,
+            boxes,
+            faces,
+            from: 0.0,
+            start: now,
+        });
+    }
+
+    /// Draws every turning shape for this frame and drops the ones that are done.
+    pub(super) fn draw(&mut self, frame: &mut Frame, now: f32) {
+        self.active.retain(|a| now - a.start < SECS + LINGER);
+        for a in &self.active {
+            let [px, pz] = a.swing.pivot;
+            let c = a.swing.cell;
+            let pivot = Vec3::new(px, 0.0, pz);
+            let m =
+                Mat4::from_translation(Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32) + pivot)
+                    * Mat4::from_rotation_y(a.angle(now))
+                    * Mat4::from_translation(-pivot);
+            frame.boxes_faces(Layer::World, m, &a.boxes, Some(&a.faces), 255);
+        }
+    }
+}

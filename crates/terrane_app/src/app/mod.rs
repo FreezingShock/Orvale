@@ -10,6 +10,7 @@ mod input;
 mod notify;
 mod script;
 mod sky;
+mod swings;
 mod switcher;
 
 use crate::capture::Capture;
@@ -104,6 +105,8 @@ struct App {
     world_stats: crate::worker::WorldStats,
     /// The equipped-item title above the hotbar, and how far the sprint bar has lifted for it (see `hud/item_title.rs`).
     item_title: crate::hud::item_title::ItemTitle,
+    /// Hinged shapes turning right now (see `swings`).
+    swings: swings::Swings,
     triangles: u32,
     /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
     capture: Option<Capture>,
@@ -272,6 +275,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         readout_next: 0.0,
         world_stats: Default::default(),
         item_title: Default::default(),
+        swings: Default::default(),
         triangles: 0,
         capture,
         scripted: script.is_some(),

@@ -337,6 +337,32 @@ pub fn has_soft_colliders() -> bool {
     ANY_SOFT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+static HELD_PROPS: std::sync::RwLock<Vec<[i32; 3]>> = std::sync::RwLock::new(Vec::new());
+static ANY_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Holds back the prop drawn at `cell` (the block stays; the mesher just leaves its prop out) while something else
+/// draws it moving. Release it with `release_prop`, and re-mesh the chunk after each.
+pub fn hold_prop(cell: [i32; 3]) {
+    let mut v = HELD_PROPS.write().unwrap();
+    if !v.contains(&cell) {
+        v.push(cell);
+    }
+    ANY_HELD.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn release_prop(cell: [i32; 3]) {
+    let mut v = HELD_PROPS.write().unwrap();
+    v.retain(|c| *c != cell);
+    ANY_HELD.store(!v.is_empty(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the prop at the cell is held back. One atomic read when nothing is held.
+#[inline]
+pub fn prop_held(x: i32, y: i32, z: i32) -> bool {
+    ANY_HELD.load(std::sync::atomic::Ordering::Relaxed)
+        && HELD_PROPS.read().unwrap().contains(&[x, y, z])
+}
+
 /// The collision box of block `b`, when it has one of its own. A block with none collides as a whole cell if it is
 /// solid (the body's own rule), and not at all otherwise.
 #[inline]
