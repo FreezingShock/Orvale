@@ -97,6 +97,8 @@ impl App {
         self.fps.tick((now - self.last).as_secs_f32());
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
         let dt = self.pacer.step((now - self.last).as_secs_f32());
+        // The HUD's hide move eases with the frame time, so a hold or a repaint never skips the middle of it.
+        self.ui_shown.step(dt);
         self.last = now;
         // The equipped-item title follows the selected hotbar key and the item in it.
         {
@@ -186,6 +188,7 @@ impl App {
                         bytemuck::cast_slice(&verts),
                         ranges,
                         lamps,
+                        &extra.fringe,
                     );
                 }
                 Ok(Msg::Drop(p)) => {

@@ -159,6 +159,10 @@ struct App {
     save: orvale_core::save::Saver,
     /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
     hud_panels: Vec<terrane_ui::glass::Panel>,
+    /// The HUD's show and hide move (the hide bind, F1 by default). At rest it reads 1 when the HUD is shown.
+    ui_shown: terrane_ui::motion::Tween,
+    /// Whether the player has hidden the HUD with the hide bind. The move in `ui_shown` follows it.
+    ui_hidden: bool,
     /// When Space was last pressed, for the double tap that toggles flight.
     last_space: Option<std::time::Instant>,
     /// The chat lines and the command box (see `chat.rs` and `chat_keys.rs`).
@@ -305,6 +309,13 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         profile: crate::hud::fresh_profile(),
         save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
         hud_panels: Vec::new(),
+        ui_hidden: false,
+        ui_shown: {
+            let mut t =
+                terrane_ui::motion::Tween::new(terrane_ui::motion::BASE, terrane_ui::motion::BASE);
+            t.pose(1.0);
+            t
+        },
         last_space: None,
         chat: Default::default(),
         sky: Default::default(),
