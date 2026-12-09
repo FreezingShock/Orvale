@@ -174,10 +174,11 @@ impl App {
     /// The name of the block the aim meets, as the blocks table names it (`none` when nothing is aimed at).
     fn aimed_name(&self) -> &'static str {
         // A stair reports its own state (`plank_stair_south_top`), where `block_name` gives its drop name for every state.
-        self.aimed.map_or("none", |a| match orvale_core::stairs::stair_of(a.id) {
-            Some(_) => orvale_core::blocks::def(a.id).map_or("none", |d| d.name),
-            None => self.profile.block_name(a.id),
-        })
+        self.aimed
+            .map_or("none", |a| match orvale_core::stairs::stair_of(a.id) {
+                Some(_) => orvale_core::blocks::def(a.id).map_or("none", |d| d.name),
+                None => self.profile.block_name(a.id),
+            })
     }
 
     fn script_check(&self, check: &Check) -> (bool, String) {
