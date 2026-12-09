@@ -628,10 +628,11 @@ impl Generator {
                 });
             }
         }
-        if cell > 1 {
+        if cell > 2 {
             // A coarse cell takes a tree's leaf if any block of it lands there, so a canopy used to swell by up to a
-            // cell on every side: big cubes that hid the ground behind them. A leaf cell now needs a quarter of its
-            // blocks to be leaf. Wood is kept as it is. Every tree that reaches the cell is counted, so the result
+            // cell on every side: big cubes that hid the ground behind them. From level 2 up, a leaf cell now needs
+            // a quarter of its blocks to be leaf. Level 1 (2-block cells) keeps every hit: it swells by one block at
+            // most, and the far-level test needs every near leaf to have a cell above it. Wood is kept as it is. Every tree that reaches the cell is counted, so the result
             // depends only on the seed and the cell, never on which chunk loaded first.
             let need = ((cell * cell * cell) as u16 / COARSE_LEAF_SHARE_DIV).max(2);
             for a in 0..CS3 {
