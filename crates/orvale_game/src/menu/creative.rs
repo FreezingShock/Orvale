@@ -140,6 +140,12 @@ pub fn rect(screen: Rect, open: f32) -> Rect {
 
 /// Draws the creative window. `open` is its visibility, 0 hidden to 1 shown, eased.
 pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, open: f32) {
+    // The search box takes the keyboard while the window is open (Nate, 9 Dec): typing goes straight in. Focus did not
+    // stick from one request on the opening frame (the headless run lost it the next frame), so the request is made
+    // each frame the window has no focus. The window has no other text field, so nothing else loses it.
+    if hud.creative_open && ctx.memory(|m| m.focused().is_none()) {
+        ctx.memory_mut(|m| m.request_focus(Id::new("creative_search")));
+    }
     let r = rect(ctx.screen_rect(), open);
     let glass = liquid::on(ctx);
     if glass {
@@ -214,11 +220,17 @@ fn label_tip(ctx: &Context, title: &str, line: &str, edge: [u8; 3], at: egui::Po
 fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
     let ctx = ui.ctx().clone();
     let row_x = o.x + PANEL_X + (PANEL_W - TAB_ROW_W) / 2.0;
+    let rects: Vec<Rect> = (0..TABS.len())
+        .map(|i| {
+            let x = row_x + i as f32 * (TAB_W + GAP);
+            Rect::from_min_size(pos2(x, o.y + TAB_ROW_Y), vec2(TAB_W, SLOT))
+        })
+        .collect();
+    let clicked_tab = tab_click(&ctx, &rects);
     for (i, tab) in TABS.iter().enumerate() {
-        let x = row_x + i as f32 * (TAB_W + GAP);
-        let r = Rect::from_min_size(pos2(x, o.y + TAB_ROW_Y), vec2(TAB_W, SLOT));
+        let r = rects[i];
         let resp = ui.interact(r, Id::new(("creative_tab", i)), Sense::click());
-        if resp.clicked() && hud.creative_tab != i {
+        if (resp.clicked() || clicked_tab == Some(i)) && hud.creative_tab != i {
             switch_tab(hud, i);
         }
         let selected = hud.creative_tab == i;
@@ -253,6 +265,34 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
             );
         }
     }
+}
+
+/// The tab a click lands on this frame, if any. egui's own click needs its press and release to pair up on one
+/// widget, and in the headless run a press on a tab sometimes went nowhere (9 Dec: `creative_tabs_all.input`). So the
+/// press is armed on the tab under the pointer and the release decides, from the pointer's own positions.
+fn tab_click(ctx: &Context, rects: &[Rect]) -> Option<usize> {
+    let (pressed, released, at) = ctx.input(|i| {
+        (
+            i.pointer.primary_pressed(),
+            i.pointer.primary_released(),
+            i.pointer.latest_pos(),
+        )
+    });
+    let id = Id::new("creative_tab_press");
+    let mut armed = ctx.data(|d| d.get_temp::<Option<usize>>(id)).flatten();
+    let under = |at: Option<egui::Pos2>| at.and_then(|p| rects.iter().position(|r| r.contains(p)));
+    if pressed {
+        armed = under(at);
+    }
+    let mut hit = None;
+    if released {
+        if armed.is_some() && under(at) == armed {
+            hit = armed;
+        }
+        armed = None;
+    }
+    ctx.data_mut(|d| d.insert_temp(id, armed));
+    hit
 }
 
 /// The label size that fits `max_w`: 11 points, or smaller when the text is wider than that.
@@ -302,8 +342,9 @@ fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
         if focused { 1.0 } else { 0.4 * hover },
     );
     let edge = colour(edge);
-    p.rect_filled(r, 0.0, colour(theme::SHADE));
-    p.rect_stroke(r, 0.0, Stroke::new(1.0_f32, edge), egui::StrokeKind::Inside);
+    // The same chamfered plate and outline as the tabs (Nate, 9 Dec): the shared bevel helpers, no rounded corners.
+    plate::fill_bevel(p, r, TAB_CUT, colour(theme::SHADE));
+    plate::stroke_bevel(p, r, TAB_CUT, edge);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
     let edit = TextEdit::singleline(&mut hud.creative_search)
         .id(id)
