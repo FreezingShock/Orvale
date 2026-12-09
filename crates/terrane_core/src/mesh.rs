@@ -121,6 +121,13 @@ pub fn mesh_padded(p: &[BlockId]) -> Mesh {
 pub fn mesh_padded_depth(p: &[BlockId], depth: &[u8]) -> Mesh {
     mesh_padded_opts(p, depth, false)
 }
+/// Whether the inner leaf layers go three cells deep (the default) or two. `TERRANE_INNER_DEPTH=2` turns the third
+/// layer off, so a GPU run can compare the fill cost of the two.
+fn inner_depth_three() -> bool {
+    static DEEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DEEP.get_or_init(|| std::env::var("TERRANE_INNER_DEPTH").map_or(true, |v| v.trim() != "2"))
+}
+
 /// Block classes for the bit-mask mesher. Each padded voxel has exactly one (see `class_of`).
 const C_AIR: usize = 0;
 const C_WATER: usize = 1;
@@ -213,6 +220,7 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
     slab_quads(p, &mut quads, &mut faces);
     // One cell per face position in a slice. Every cell is zero between slices: `greedy` clears the cells it
     // consumes, and a layer is only merged when some cell in it is set.
+    let deep = inner_depth_three();
     let mut cells = [[0u32; 8]; CS * CS];
     // Bit `a` of `occ[layer][b]` is set when `cells[a + b * CS][layer]` is set, so `greedy` visits only those.
     let mut occ = [[0u32; CS]; 8];
@@ -230,6 +238,17 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                 let r = rows[s * P + t];
                 let n_up = rows[(s + 1) * P + t];
                 let n_dn = rows[(s - 1) * P + t];
+                // Two cells out: the shallow canopy depth (`TERRANE_INNER_DEPTH=2`), kept to compare fill cost.
+                let n_up2 = if s + 2 < P {
+                    rows[(s + 2) * P + t]
+                } else {
+                    [0; 5]
+                };
+                let n_dn2 = if s >= 2 {
+                    rows[(s - 2) * P + t]
+                } else {
+                    [0; 5]
+                };
                 // Three cells out, for the inner-leaf test: a leaf face keeps its inner copy while a leaf lies one cell out and none
                 // three cells out, so the canopy shows its second and third layers. Past the padding it counts as air.
                 let n_up3 = if s + 3 < P {
@@ -261,8 +280,12 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                     + glass_dn.count_ones();
                 let (in_up, in_dn) = if inner_leaves {
                     (
-                        leaf & n_up[C_LEAF] & !n_up3[C_LEAF] & INTERIOR,
-                        leaf & n_dn[C_LEAF] & !n_dn3[C_LEAF] & INTERIOR,
+                        leaf & n_up[C_LEAF]
+                            & !(if deep { n_up3 } else { n_up2 })[C_LEAF]
+                            & INTERIOR,
+                        leaf & n_dn[C_LEAF]
+                            & !(if deep { n_dn3 } else { n_dn2 })[C_LEAF]
+                            & INTERIOR,
                     )
                 } else {
                     (0, 0)
