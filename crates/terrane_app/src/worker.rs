@@ -44,6 +44,17 @@ pub(crate) struct Aimed {
     pub(crate) other: Option<[i32; 3]>,
     /// A right-click on it swings it (a door) instead of placing a block against it.
     pub(crate) swings: bool,
+    /// Its name for the script checks: a stair's own state, else the name its drop goes by.
+    pub(crate) name: &'static str,
+}
+
+fn aim_name(id: BlockId) -> &'static str {
+    let named = if orvale_core::stairs::stair_of(id).is_some() {
+        id
+    } else {
+        model::base(id)
+    };
+    orvale_core::blocks::def(named).map_or("none", |d| d.name)
 }
 
 /// What a right-click with a held tool or bucket does to the cell it meets (see `Cmd::Use`).
@@ -545,6 +556,7 @@ fn worker(
                 aim_target(&mut world, eye, dir, reach).map(|(cell, id)| Aimed {
                     block: cell,
                     id,
+                    name: aim_name(id),
                     swings: orvale_core::doors::is_door(id),
                     other: orvale_core::doors::is_door(id)
                         .then(|| orvale_core::door_edits::partner_of(&mut world, cell))
