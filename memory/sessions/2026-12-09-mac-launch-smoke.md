@@ -1,6 +1,14 @@
 # Session: Mac launch smoke test in CI (9 Dec 2026)
 
-## Made
+## Outcome (later the same day)
+- The job was DROPPED from this PR: `.github/workflows/ci.yml` is back to origin/main. Three runs on hosted macOS
+  all failed at the same point (see below), so per the coordinator's rule it was not kept red. The script stays.
+- Run 3 (head 7adc5f7, 640x360, TERRANE_MEMORY_MB=1024, TERRANE_RING=off): same wgpu Out of Memory. So neither the
+  window size nor the world budget nor the far ring is the cause. The cause is somewhere in startup allocation.
+- To revive: a macOS run with a trace of the failing allocation (wgpu_core.rs:1965 is the failing call), then the job
+  can go back in the form described under Made.
+
+## Made (as first pushed, job later removed)
 - `.github/workflows/ci.yml`: the `changes` job gets a `render` output (true when a rendering, UI or app crate, the
   smoke script or ci.yml changes). New job `launch-smoke-macos` on `macos-latest` builds `orvale_game` in release,
   runs the game with `TERRANE_INPUT=docs/workflow/input-scripts/launch_smoke.input` and uploads the pictures and report.

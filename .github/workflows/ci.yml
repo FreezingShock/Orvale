@@ -35,8 +35,6 @@ jobs:
       # "false" only when every changed file is documentation. Any other value, including an
       # empty one from a failed lookup, means "build everything".
       code: ${{ steps.filter.outputs.code }}
-      # "true" when the change touches rendering, UI or the app crates. Gates the macOS launch smoke test.
-      render: ${{ steps.filter.outputs.render }}
     steps:
       - name: Decide whether code changed
         id: filter
@@ -54,15 +52,8 @@ jobs:
               if [ -z "$code_files" ]; then code=false; fi
             fi
           fi
-          render=true
-          if [ "$EVENT" = "pull_request" ] && [ -n "$files" ]; then
-            render_files=$(printf '%s\n' "$files" | grep -E '^(crates/(terrane_app|terrane_ui|terrane_props|orvale_game|orvale_launcher)/|docs/workflow/input-scripts/launch_smoke\.input$|\.github/workflows/ci\.yml$)' || true)
-            if [ -z "$render_files" ]; then render=false; fi
-          fi
           echo "build app jobs: $code"
-          echo "launch smoke: $render"
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "render=$render" >> "$GITHUB_OUTPUT"
 
   core-tests:
     name: core-tests
@@ -114,49 +105,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: app-macos
           cache-on-failure: true
       - name: Build terrane_app (release)
         run: cargo build --release -p orvale_game -p orvale_launcher --locked
       - name: Test orvale and the launcher (no GPU; the platform code only runs its own tests here)
         run: cargo test --release -p orvale_core -p orvale_launcher --locked
-
-  # Not a required check: it only flags. A crash at launch shows as a red X here, and merges are not held up.
-  # Runs on GitHub's hosted Mac, so nothing runs on Nathan's laptop. The game draws with the Metal backend
-  # with its window hidden, the same as scripted input on Linux (see docs/workflow/scripted-input.md).
-  launch-smoke-macos:
-    name: launch-smoke-macos
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.render != 'false' }}
-    runs-on: macos-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: app-macos
-          cache-on-failure: true
-      - name: Build the game (release)
-        run: cargo build --release -p orvale_game --locked
-      - name: Start the game, open the menu and the Pack, quit (fails on a panic or a failed check)
-        env:
-          TERRANE_INPUT: docs/workflow/input-scripts/launch_smoke.input
-          TERRANE_INPUT_OUT: ${{ runner.temp }}/smoke
-          # A small window: the hosted Mac runner ran out of GPU memory at 1280x720 (run 48355954851).
-          TERRANE_CAPTURE_SIZE: 640x360
-          # Try 2: a smaller chunk budget (the setting's minimum is 1024 MB) and the far ring off, to test whether
-          # the world's memory use is the cause. This smoke job then covers less of the world than a full run.
-          TERRANE_MEMORY_MB: 1024
-          TERRANE_RING: off
-        run: ./target/release/terrane_app 7
-      - name: Keep the pictures and the report
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: launch-smoke-macos
-          path: ${{ runner.temp }}/smoke
-          if-no-files-found: warn
 
   lint:
     name: lint
