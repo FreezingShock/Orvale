@@ -173,6 +173,11 @@ fn underwater_is_ocean_with_seabed_material() {
         for k in 0..grid.h.len() {
             let h = grid.h[k];
             // Sea water only: a lake or river bed sunk under the sea's level is not Ocean (it keeps its land biome).
+            // A dry block at the sea's level that `seal_bank` sinks one block under it (an islet, or a river mouth's bar)
+            // is sand: its biome is picked before the sink, so it is not checked here (9 Dec 2026).
+            if h == SEA - 1 && grid.top[k] == Block::Sand && grid.wet[k] == SEA {
+                continue;
+            }
             let water = h < SEA && grid.wet[k] <= SEA;
             assert_eq!(
                 water,

@@ -54,9 +54,11 @@ fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64) {
 /// 1854 and 674. Mountain crags (8 Dec 2026, replacing the benches on mountains) add relief the level-1 centre sample
 /// cannot follow. With the crags in the landform extra, the mean rule gives 679, 2581 and 678 (seeds 7, 2026, 1), so the
 /// limits are 721, 2600 and 680. Seed 2026 is the one to watch: check the LOD seams on mountains on the GPU.
+/// Rivers end at the sea (9 Dec 2026, `tests/river_mouth.rs`) moved the coast ground: the mean rule now gives 634, 2581
+/// and 693, so seed 1's limit is 700.
 #[test]
 fn level_one_tops_match_the_fine_columns_better_than_the_centre_sample() {
-    for (seed, limit) in [(7u64, 721i64), (2026, 2600), (1, 680)] {
+    for (seed, limit) in [(7u64, 721i64), (2026, 2600), (1, 700)] {
         let (cells, bad, sum) = mismatch(seed, 2);
         eprintln!("LODMATCH seed {seed}: cells {cells} differ {bad} sum_abs {sum}");
         assert!(

@@ -396,9 +396,10 @@ fn reach(mountains: f32, great: bool) -> f32 {
     }
 }
 
-/// Rivers only change ground between these heights (blocks relative to the sea), so the caller can skip the
-/// river fields everywhere else: the deep sea and the high peaks.
-pub const RIVER_SPAN: (f32, f32) = (-8.0, 140.0);
+/// Rivers only change land between these heights (blocks relative to the sea), so the caller can skip the river
+/// fields everywhere else: the sea floor, which no river touches (a bank or levee on it walled rivers out into the sea,
+/// `tests/river_mouth.rs`), and the high peaks.
+pub const RIVER_SPAN: (f32, f32) = (0.0, 140.0);
 /// How high a river's banks stand over its water, in blocks.
 pub const BANK: f32 = 1.5;
 

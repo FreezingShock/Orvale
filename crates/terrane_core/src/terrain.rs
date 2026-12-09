@@ -583,6 +583,9 @@ pub fn shore_profile(h: f32) -> f32 {
     SEA as f32 + a + (0.5 * a - a) * w
 }
 
+/// Blocks over the sea within which a river's water drops to the sea's level where its ground falls under it.
+pub const MOUTH_BAND: f32 = 4.0;
+
 /// Blocks past the spawn plaza's flat pad that the spawn biome covers in full: the village and the ground around it.
 pub const SPAWN_ZONE: f32 = 56.0;
 /// Blocks over which the spawn biome thins out past `SPAWN_ZONE`. A per-column dither decides, so no edge shows.
@@ -667,6 +670,14 @@ impl Terrain {
     /// The ground height and water level. `trails` is false for the shore search, which only needs to know where
     /// the water is; the trail levelling is a small change near paths and costs a lot to compute.
     fn shape(&self, x: f32, z: f32, trails: bool) -> Surface {
+        self.shape_with(x, z, trails, true)
+    }
+    /// `surface` with the trails and the rivers each optional. The guard compares the river-free ground with and
+    /// without rivers, both with trails off (`tests/river_mouth.rs`); the game never asks for it.
+    pub fn surface_flags(&self, x: f32, z: f32, trails: bool, rivers: bool) -> Surface {
+        self.shape_with(x, z, trails, rivers)
+    }
+    fn shape_with(&self, x: f32, z: f32, trails: bool, rivers: bool) -> Surface {
         let seed = self.plan.seed;
         let BaseParts {
             h: base,
@@ -685,9 +696,10 @@ impl Terrain {
         let keep = smoothstep(3.0, 12.0, td);
         let mut h = base + extra * keep;
         h = offshore(seed, x, z, h);
-        let a = h - SEA as f32;
-        let in_span = a > landform::RIVER_SPAN.0 && a < landform::RIVER_SPAN.1;
-        let cut = in_span.then(|| landform::river(seed, x, z));
+        // The shore: the land within 6 blocks of the sea is pulled down to a gentle slope, so the beach is a long
+        // gradual band instead of a cliff. It runs before the rivers, which then cut only ground that is land after the beach is
+        // made, so no bank rises over the sea floor (`tests/river_mouth.rs`).
+        h = shore_profile(h);
         // Water stands only where a river's channel or a lake holds it. Everywhere else the water level is the sea's,
         // so a dip in a valley's side stays dry instead of filling to the river's level.
         let mut water = SEA;
@@ -713,7 +725,11 @@ impl Terrain {
                 }
             }
         }
-        // Rivers run down the drainage network, stepping down from the hills to the sea or a lake.
+        // Rivers run down the drainage network, stepping down from the hills to the sea or a lake. They cut only land
+        // left after the lake: a lake basin sunk under the sea must not take a river's bank (`tests/river_mouth.rs`).
+        let a = h - SEA as f32;
+        let in_span = a > landform::RIVER_SPAN.0 && a < landform::RIVER_SPAN.1;
+        let cut = (rivers && in_span).then(|| landform::river(seed, x, z));
         if let Some(mut cut) = cut {
             // A river running into a lake comes down to the lake's level inside it, so its channel meets the lake.
             if let Some(lake) = lake_top {
@@ -736,9 +752,6 @@ impl Terrain {
             let ford = carved.max(h.min(water as f32 + 1.5));
             h = ford + (carved - ford) * smoothstep(2.5, 9.0, td);
         }
-        // Shore: the land within 6 blocks of the sea is pulled down to a gentle slope, so the beach
-        // is a long gradual band instead of a cliff. Water and the coastline itself do not move.
-        h = shore_profile(h);
         // Trails: level the small bumps so a path is walkable. The big shape of the land stays.
         let cover = crate::trail::cover(seed, x, z, td);
         let on_trail = cover == crate::trail::Cover::Path && h > water as f32 + 0.5;
@@ -770,6 +783,18 @@ impl Terrain {
                 h += spawn_ring_relief(seed, x, z, rim, pad, end)
                     * smoothstep(SEA as f32 + 1.0, SEA as f32 + 6.0, h);
             }
+        }
+        // A river whose ground falls under its water within the shore band runs into the sea at the sea's level, so
+        // no river water hangs a step over the ocean at its mouth (`tests/river_mouth.rs`).
+        if lake_top.is_none() && water > SEA && h < water as f32 && h < SEA as f32 + MOUTH_BAND {
+            water = SEA;
+            water_near = water_near.min(SEA);
+        }
+        // Water above the sea never stands over ground the sea covers: a river that comes down under the sea at its
+        // mouth ends at the sea's level, so no river water hangs over the ocean (`tests/river_mouth.rs`).
+        if lake_top.is_none() && h < SEA as f32 {
+            water = SEA;
+            water_near = water_near.min(SEA);
         }
         Surface {
             h,
