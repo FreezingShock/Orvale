@@ -34,6 +34,18 @@ fn actor_fog(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fs_actor(in: AOut) -> @location(0) vec4<f32> {
     let k = in.kind;
+    // The face normal from the screen derivatives, taken before any branch (they need uniform control flow).
+    var fn_ = normalize(cross(dpdx(in.world), dpdy(in.world)));
+    if (dot(fn_, g.cam.xyz - in.world) < 0.0) { fn_ = -fn_; }
+    if (k > 3.5) {
+        // A block's own picture turning (a door swinging): lit as the prop layer lights that block when it stands
+        // still, so the turn and the rest match. The shadow and lanterns are read at the cell's centre (in.nrm).
+        let up = vec3<f32>(0.0, 1.0, 0.0);
+        let amb = mix(ambient_ground(), ambient_sky(), fn_.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(fn_.x) - 0.15 * abs(fn_.z));
+        let sun = light_color() * max(dot(fn_, g.sun.xyz), 0.0) * 0.85 * shadow(in.nrm, up);
+        let lit = in.color.rgb * (amb + sun + lamp_light(in.nrm, up));
+        return vec4<f32>(actor_fog(lit, in.world), in.color.a);
+    }
     if (k > 1.5 && k < 2.5) {
         return in.color;
     }
