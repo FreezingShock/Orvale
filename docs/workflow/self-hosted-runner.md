@@ -37,7 +37,7 @@ one item.
 
 ## 2. Tools the job needs on the PC
 
-- Rust, stable, with the MSVC toolchain. The workflow's `dtolnay/rust-toolchain` step installs it on each run, so it is
+- Rust, stable, with the MSVC toolchain. The Rust toolchain step in the workflow installs it on each run, so it is
   not required in advance, but first run is slower.
 - Visual Studio Build Tools with "Desktop development with C++" (the MSVC linker). Rust on Windows needs it. GitHub's
   machine has it already, so a fresh PC may fail the first build with "link.exe not found". Install the Build Tools
