@@ -19,3 +19,8 @@
 - GPU check of the art table and crack overlay on the PC (one job at a time, Nate's game closed).
 - Explain the regionbench size result.
 - Stairs and doors can now take new ids.
+
+## Follow-up (9 Dec)
+- Merged as PR #681 (8cc3efd). Two CI fixes went in before merge: rustfmt, and a camera.rs import.
+- regionbench byte counts: the pre-widening commit (0e271b0) gives the same numbers as the new build (310985 bytes, 804 per flush). The bench does not measure entry width, so the region size comparison is void. Lessons in PITFALLS.md.
+- drift check: one pre-existing problem (painter in crates/orvale_game/src/menu/book.rs:tooltip), not from this change.
