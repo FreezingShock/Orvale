@@ -17,22 +17,46 @@ struct Piece {
 fn pieces() -> Vec<Piece> {
     let mut v = vec![
         // The hotbar is an egui area, so its layer is the area's (Middle order, same id).
-        Piece { layer: LayerId::new(Order::Middle, Id::new("hud_hotbar")), dir: Vec2::new(0.0, 1.0) },
-        Piece { layer: LayerId::new(Order::Foreground, Id::new("item-title")), dir: Vec2::new(0.0, 1.0) },
-        Piece { layer: LayerId::new(Order::Foreground, Id::new("readout")), dir: Vec2::new(-1.0, -1.0) },
-        Piece { layer: LayerId::new(Order::Foreground, Id::new("sky-hud")), dir: Vec2::new(0.0, -1.0) },
-        Piece { layer: LayerId::new(Order::Background, Id::new("button-line")), dir: Vec2::new(0.0, 1.0) },
-        Piece { layer: LayerId::new(Order::Background, Id::new("button-side-bg")), dir: Vec2::new(1.0, 0.0) },
-        Piece { layer: LayerId::new(Order::Foreground, Id::new("button-side")), dir: Vec2::new(1.0, 0.0) },
+        Piece {
+            layer: LayerId::new(Order::Middle, Id::new("hud_hotbar")),
+            dir: Vec2::new(0.0, 1.0),
+        },
+        Piece {
+            layer: LayerId::new(Order::Foreground, Id::new("item-title")),
+            dir: Vec2::new(0.0, 1.0),
+        },
+        Piece {
+            layer: LayerId::new(Order::Foreground, Id::new("readout")),
+            dir: Vec2::new(-1.0, -1.0),
+        },
+        Piece {
+            layer: LayerId::new(Order::Foreground, Id::new("sky-hud")),
+            dir: Vec2::new(0.0, -1.0),
+        },
+        Piece {
+            layer: LayerId::new(Order::Background, Id::new("button-line")),
+            dir: Vec2::new(0.0, 1.0),
+        },
+        Piece {
+            layer: LayerId::new(Order::Background, Id::new("button-side-bg")),
+            dir: Vec2::new(1.0, 0.0),
+        },
+        Piece {
+            layer: LayerId::new(Order::Foreground, Id::new("button-side")),
+            dir: Vec2::new(1.0, 0.0),
+        },
         // The minimap sits top right.
-        Piece { layer: LayerId::new(Order::Background, Id::new("world_map_mini")), dir: Vec2::new(0.0, -1.0) },
+        Piece {
+            layer: LayerId::new(Order::Background, Id::new("world_map_mini")),
+            dir: Vec2::new(0.0, -1.0),
+        },
     ];
     // The vitals row (health, armour and the rest) above the hotbar: an area of its own.
     v.push(Piece {
         layer: LayerId::new(Order::Middle, Id::new("hud_vitals")),
         dir: Vec2::new(0.0, 1.0),
     });
-    // The four bottom-right buttons (map, Hearthbook, Pack, pause) are four areas, each with its own id.
+    // The four bottom-right buttons (map, book, Pack, pause) are four areas, each with its own id.
     for i in 0..4usize {
         v.push(Piece {
             layer: LayerId::new(Order::Middle, Id::new(("hud_button", i))),
@@ -45,7 +69,11 @@ fn pieces() -> Vec<Piece> {
 /// The glass slide for a group of HUD pieces this frame, in points: `dir` times the screen span it moves across.
 pub fn glass_offset(screen: egui::Rect, dir: Vec2, shown: f32) -> Vec2 {
     let away = away(shown);
-    let span = if dir.x != 0.0 { screen.width() } else { screen.height() };
+    let span = if dir.x != 0.0 {
+        screen.width()
+    } else {
+        screen.height()
+    };
     dir * span * away
 }
 
@@ -64,7 +92,11 @@ pub fn apply(ctx: &Context, shown: f32) {
     let screen = ctx.screen_rect();
     for piece in pieces() {
         // A piece moves its own span: a horizontal piece its width of the screen, a vertical one its height.
-        let span = if piece.dir.x != 0.0 { screen.width() } else { screen.height() };
+        let span = if piece.dir.x != 0.0 {
+            screen.width()
+        } else {
+            screen.height()
+        };
         let offset = piece.dir * span * away;
         ctx.transform_layer_shapes(piece.layer, TSTransform::from_translation(offset));
     }

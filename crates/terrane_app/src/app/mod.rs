@@ -306,7 +306,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         hud_panels: Vec::new(),
         ui_hidden: false,
         ui_shown: {
-            let mut t = terrane_ui::motion::Tween::new(terrane_ui::motion::BASE, terrane_ui::motion::BASE);
+            let mut t =
+                terrane_ui::motion::Tween::new(terrane_ui::motion::BASE, terrane_ui::motion::BASE);
             t.pose(1.0);
             t
         },

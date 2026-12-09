@@ -638,7 +638,11 @@ impl App {
                 // The minimap's glass slides up with its plate on the hide move.
                 crate::menu::liquid::set_slide(
                     ctx,
-                    crate::hud::hide::glass_offset(ctx.screen_rect(), egui::vec2(0.0, -1.0), ui_shown),
+                    crate::hud::hide::glass_offset(
+                        ctx.screen_rect(),
+                        egui::vec2(0.0, -1.0),
+                        ui_shown,
+                    ),
                 );
                 crate::map::draw::minimap(ctx, map, &map_style, &info, &map_markers);
                 crate::menu::liquid::set_slide(ctx, egui::Vec2::ZERO);
@@ -675,7 +679,11 @@ impl App {
                 // The bottom group (the hotbar and its glass) slides down with the hide move.
                 crate::menu::liquid::set_slide(
                     ctx,
-                    crate::hud::hide::glass_offset(ctx.screen_rect(), egui::vec2(0.0, 1.0), ui_shown),
+                    crate::hud::hide::glass_offset(
+                        ctx.screen_rect(),
+                        egui::vec2(0.0, 1.0),
+                        ui_shown,
+                    ),
                 );
                 crate::hud::show(
                     ctx,
@@ -687,7 +695,11 @@ impl App {
                 );
                 crate::menu::liquid::set_slide(
                     ctx,
-                    crate::hud::hide::glass_offset(ctx.screen_rect(), egui::vec2(1.0, 0.0), ui_shown),
+                    crate::hud::hide::glass_offset(
+                        ctx.screen_rect(),
+                        egui::vec2(1.0, 0.0),
+                        ui_shown,
+                    ),
                 );
                 super::character::buttons_sidebar(ctx, line, &profile.buttons, line_t);
                 crate::menu::liquid::set_slide(ctx, egui::Vec2::ZERO);
