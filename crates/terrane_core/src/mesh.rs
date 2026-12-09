@@ -230,14 +230,15 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                 let r = rows[s * P + t];
                 let n_up = rows[(s + 1) * P + t];
                 let n_dn = rows[(s - 1) * P + t];
-                // Two cells out along d, for the inner-leaf test. Past the padding it counts as air.
-                let n_up2 = if s + 2 < P {
-                    rows[(s + 2) * P + t]
+                // Three cells out, for the inner-leaf test: a leaf face keeps its inner copy while a leaf lies one cell out and none
+                // three cells out, so the canopy shows its second and third layers. Past the padding it counts as air.
+                let n_up3 = if s + 3 < P {
+                    rows[(s + 3) * P + t]
                 } else {
                     [0; 5]
                 };
-                let n_dn2 = if s >= 2 {
-                    rows[(s - 2) * P + t]
+                let n_dn3 = if s >= 3 {
+                    rows[(s - 3) * P + t]
                 } else {
                     [0; 5]
                 };
@@ -260,8 +261,8 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                     + glass_dn.count_ones();
                 let (in_up, in_dn) = if inner_leaves {
                     (
-                        leaf & n_up[C_LEAF] & !n_up2[C_LEAF] & INTERIOR,
-                        leaf & n_dn[C_LEAF] & !n_dn2[C_LEAF] & INTERIOR,
+                        leaf & n_up[C_LEAF] & !n_up3[C_LEAF] & INTERIOR,
+                        leaf & n_dn[C_LEAF] & !n_dn3[C_LEAF] & INTERIOR,
                     )
                 } else {
                     (0, 0)
@@ -991,10 +992,10 @@ mod tests {
         let plain = mesh_padded(&p);
         assert!(plain.inner.is_empty());
         let m = mesh_padded_opts(&p, &[], true);
-        // The outer shell is unchanged. Only the first two layers keep inner faces: of the four faces on the two
-        // planes between layers, the two that look at a leaf with air beyond it stay (2 per axis, each 3x3).
+        // The outer shell is unchanged. Inner faces look at a leaf one cell out with no leaf three cells out: in a
+        // block three thick that is two layers each way, each 3x3, on three axes.
         assert_eq!(total(&m.cutout), total(&plain.cutout));
-        assert_eq!(total(&m.inner), 3 * 2 * 9);
+        assert_eq!(total(&m.inner), 3 * 4 * 9);
         assert!(m.quads.is_empty());
     }
 
