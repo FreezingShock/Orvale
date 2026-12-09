@@ -113,7 +113,7 @@ fn backdrop(ctx: &Context, layers: &[Layer]) {
         liquid::scrim(ctx, liquid::DIM_TOP, liquid::DIM_BOTTOM);
     } else {
         let screen = ctx.content_rect();
-        egui::Area::new(Id::new("dim_backdrop"))
+        egui::Area::new(Id::unique("dim_backdrop"))
             .fixed_pos(screen.min)
             .order(Order::Middle)
             .interactable(false)
@@ -135,7 +135,7 @@ pub(super) fn panel(
     add: impl FnOnce(&mut Ui),
 ) {
     let (_, scale) = liquid::layer(ctx);
-    let shown = Area::new(Id::new(id))
+    let shown = Area::new(Id::unique(id))
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
         .order(Order::Foreground)
         .show(ctx, |ui| {

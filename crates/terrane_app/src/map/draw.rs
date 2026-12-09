@@ -768,7 +768,7 @@ pub fn fullscreen(
     // Input works as soon as the map is opening, so a click or a key is never dropped. A close during the open
     // reverses from wherever the animation has got to.
     let live = view.full.open;
-    egui::Area::new(Id::new("world_map_full"))
+    egui::Area::new(Id::unique("world_map_full"))
         .fixed_pos(screen.min)
         .order(Order::Foreground)
         .show(ctx, |ui| {
@@ -867,7 +867,7 @@ pub fn fullscreen(
                 }
             }
             if let (Some(px), Some(at)) = (view.full.menu_px, view.full.menu_at) {
-                let (action, rect) = egui::Area::new(Id::new("world_map_menu"))
+                let (action, rect) = egui::Area::new(Id::unique("world_map_menu"))
                     .fixed_pos(px)
                     .order(Order::Tooltip)
                     .show(ctx, |ui| menu_body(ui, at))
@@ -975,7 +975,7 @@ fn bars(
             style.muted,
         );
     }
-    let resp = ui.interact(close_rect, Id::new("world_map_close"), Sense::click());
+    let resp = ui.interact(close_rect, Id::unique("world_map_close"), Sense::click());
     let hot = resp.hovered();
     let k = 6.0;
     let r = close_rect;
@@ -1104,7 +1104,7 @@ pub fn minimap(
         turn: if info.rotate { -player } else { 0.0 },
     };
     let mut used = rect;
-    egui::Area::new(Id::new("world_map_mini"))
+    egui::Area::new(Id::unique("world_map_mini"))
         .fixed_pos(screen.min)
         .order(Order::Background)
         .interactable(false)

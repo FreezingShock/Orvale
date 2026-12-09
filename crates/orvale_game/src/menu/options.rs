@@ -57,7 +57,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, s: &mut Settings, opacity: f32, acti
     let width = PAGE_WIDTH.min(screen.width() - 64.0);
     let page =
         egui::Rect::from_center_size(screen.center(), egui::vec2(width, screen.height() - 64.0));
-    let shown = egui::Area::new(egui::Id::new("options_page"))
+    let shown = egui::Area::new(egui::Id::unique("options_page"))
         .fixed_pos(page.min)
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
@@ -94,7 +94,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, s: &mut Settings, opacity: f32, acti
                             // Each tab keeps its own scroll: a tab chosen again starts from its own offset.
                             terrane_app::menu::scroll::area(
                                 ui,
-                                egui::Id::new(("options_tab", tab as u8)),
+                                egui::Id::unique(("options_tab", tab as u8)),
                                 body_h,
                                 terrane_app::menu::scroll::NOTCH_PX,
                                 &super::scroll_look(),

@@ -40,21 +40,21 @@ pub fn wanted_by_env() -> bool {
 
 /// True when the menus are drawn as glass this frame.
 pub fn on(ctx: &Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(Id::new(ON)))
+    ctx.data(|d| d.get_temp::<bool>(Id::unique(ON)))
         .unwrap_or(false)
 }
 
 /// Start a frame: say whether it is glass, and clear the panels recorded last frame.
 pub fn begin(ctx: &Context, glass: bool) {
     ctx.data_mut(|d| {
-        d.insert_temp(Id::new(ON), glass);
-        d.insert_temp(Id::new(SINK), Vec::<Panel>::new());
+        d.insert_temp(Id::unique(ON), glass);
+        d.insert_temp(Id::unique(SINK), Vec::<Panel>::new());
     });
 }
 
 /// End a frame: the panels recorded this frame, in the order they were recorded.
 pub fn end(ctx: &Context) -> Vec<Panel> {
-    ctx.data_mut(|d| d.remove_temp::<Vec<Panel>>(Id::new(SINK)))
+    ctx.data_mut(|d| d.remove_temp::<Vec<Panel>>(Id::unique(SINK)))
         .unwrap_or_default()
 }
 
@@ -63,7 +63,7 @@ const SLIDE: &str = "liquid_slide";
 
 /// Move the next glass panels by `offset` points, as the HUD's hide move does. `Vec2::ZERO` clears it.
 pub fn set_slide(ctx: &Context, offset: egui::Vec2) {
-    ctx.data_mut(|d| d.insert_temp(Id::new(SLIDE), offset));
+    ctx.data_mut(|d| d.insert_temp(Id::unique(SLIDE), offset));
 }
 
 /// Draw the next panels as one page layer: `opacity` fades their tint, and `scale` shrinks or grows them about the
@@ -71,7 +71,7 @@ pub fn set_slide(ctx: &Context, offset: egui::Vec2) {
 /// are 1. The blur itself cannot be faded from the menu side, so a fading glass panel loses its tint and size but
 /// keeps a faint blur until it is gone.
 pub fn set_layer(ctx: &Context, opacity: f32, scale: f32) {
-    ctx.data_mut(|d| d.insert_temp(Id::new(LAYER), (opacity, scale)));
+    ctx.data_mut(|d| d.insert_temp(Id::unique(LAYER), (opacity, scale)));
 }
 
 /// Leave the page layer: panels draw as they always did.
@@ -88,29 +88,29 @@ const LAST_SHEET: &str = "liquid_last_sheet";
 /// Set which glass the next page layer may draw. `sheets` is the big panel behind a page; `small` is the glass
 /// under its buttons, bars and tabs. A morph draws one sheet only, so the page that is leaving draws neither.
 pub fn set_gate(ctx: &Context, sheets: bool, small: bool) {
-    ctx.data_mut(|d| d.insert_temp(Id::new(GATE), (sheets, small)));
+    ctx.data_mut(|d| d.insert_temp(Id::unique(GATE), (sheets, small)));
 }
 
 /// Which glass the current layer may draw, as (sheets, small). Everything is allowed outside a layer.
 fn gate(ctx: &Context) -> (bool, bool) {
-    ctx.data(|d| d.get_temp::<(bool, bool)>(Id::new(GATE)))
+    ctx.data(|d| d.get_temp::<(bool, bool)>(Id::unique(GATE)))
         .unwrap_or((true, true))
 }
 
 /// The morph's progress while one page replaces another, 0 at the old page and 1 at the new one. None when the
 /// layers are not morphing, so each sheet is drawn where it is.
 pub fn set_morph(ctx: &Context, progress: Option<f32>) {
-    ctx.data_mut(|d| d.insert_temp(Id::new(MORPH), progress));
+    ctx.data_mut(|d| d.insert_temp(Id::unique(MORPH), progress));
 }
 
 fn morph(ctx: &Context) -> Option<f32> {
-    ctx.data(|d| d.get_temp::<Option<f32>>(Id::new(MORPH)))
+    ctx.data(|d| d.get_temp::<Option<f32>>(Id::unique(MORPH)))
         .flatten()
 }
 
 /// The last sheet that was drawn while nothing was morphing. A morph starts from it.
 fn last_sheet(ctx: &Context) -> Option<Rect> {
-    ctx.data(|d| d.get_temp::<Option<Rect>>(Id::new(LAST_SHEET)))
+    ctx.data(|d| d.get_temp::<Option<Rect>>(Id::unique(LAST_SHEET)))
         .flatten()
 }
 
@@ -129,7 +129,7 @@ fn sheet_rect(ctx: &Context, rect: Rect) -> Rect {
             None => rect,
         },
         None => {
-            ctx.data_mut(|d| d.insert_temp(Id::new(LAST_SHEET), Some(rect)));
+            ctx.data_mut(|d| d.insert_temp(Id::unique(LAST_SHEET), Some(rect)));
             rect
         }
     }
@@ -137,7 +137,7 @@ fn sheet_rect(ctx: &Context, rect: Rect) -> Rect {
 
 /// The page layer's (opacity, scale), set by `set_layer`.
 pub fn layer(ctx: &Context) -> (f32, f32) {
-    ctx.data(|d| d.get_temp::<(f32, f32)>(Id::new(LAYER)))
+    ctx.data(|d| d.get_temp::<(f32, f32)>(Id::unique(LAYER)))
         .unwrap_or((1.0, 1.0))
 }
 
@@ -146,7 +146,7 @@ fn in_layer(ctx: &Context, mut p: Panel) -> Panel {
     let (opacity, scale) = layer(ctx);
     // The HUD's hide move slides its glass with its pieces (see `set_slide`). Scrims cover the screen and stay put.
     let slide = ctx
-        .data(|d| d.get_temp::<egui::Vec2>(Id::new(SLIDE)))
+        .data(|d| d.get_temp::<egui::Vec2>(Id::unique(SLIDE)))
         .unwrap_or(egui::Vec2::ZERO);
     if slide != egui::Vec2::ZERO && !p.scrim {
         let ppp = ctx.pixels_per_point();
@@ -173,7 +173,7 @@ fn in_layer(ctx: &Context, mut p: Panel) -> Panel {
 fn push(ctx: &Context, panel: Panel) {
     let panel = in_layer(ctx, panel);
     ctx.data_mut(|d| {
-        d.get_temp_mut_or_default::<Vec<Panel>>(Id::new(SINK))
+        d.get_temp_mut_or_default::<Vec<Panel>>(Id::unique(SINK))
             .push(panel)
     });
 }
@@ -259,7 +259,7 @@ pub fn scrim(ctx: &Context, top: Tint, bottom: Tint) {
 /// out. Glass must sit behind the content, so the place is taken first. `sheet_at` fills it in.
 pub fn reserve(ctx: &Context) -> usize {
     ctx.data_mut(|d| {
-        let v = d.get_temp_mut_or_default::<Vec<Panel>>(Id::new(SINK));
+        let v = d.get_temp_mut_or_default::<Vec<Panel>>(Id::unique(SINK));
         v.push(Panel {
             rect: [0.0; 4],
             radius: 0.0,
@@ -303,7 +303,7 @@ pub fn sheet_at(ctx: &Context, index: usize, rect: Rect) {
     );
     ctx.data_mut(|d| {
         if let Some(p) = d
-            .get_temp_mut_or_default::<Vec<Panel>>(Id::new(SINK))
+            .get_temp_mut_or_default::<Vec<Panel>>(Id::unique(SINK))
             .get_mut(index)
         {
             *p = fitted;

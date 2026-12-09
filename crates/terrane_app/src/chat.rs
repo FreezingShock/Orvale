@@ -114,11 +114,11 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
         0.12
     };
     // Eased from 0 (closed) to 1 (open): ease-out, cubic.
-    let t = ctx.animate_bool_with_time(Id::new("chat-box"), target, secs);
+    let t = ctx.animate_bool_with_time(Id::unique("chat-box"), target, secs);
     let e = 1.0 - (1.0 - t).powi(3);
 
     let screen = ctx.content_rect();
-    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("chat")));
+    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("chat")));
     // The box rests beside the hotbar, never over it. It slides up into place as it opens.
     let rest = rest_rect(screen);
     // The lines and the suggestions stack above the box, and above the hotbar's row too, so they keep the full

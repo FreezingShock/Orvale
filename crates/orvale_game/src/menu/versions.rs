@@ -39,7 +39,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
         ui.add_space(theme::SPACE_XS);
         terrane_app::menu::scroll::area(
             ui,
-            egui::Id::new("versions_list"),
+            egui::Id::unique("versions_list"),
             list_h,
             terrane_app::menu::scroll::NOTCH_PX,
             &super::scroll_look(),

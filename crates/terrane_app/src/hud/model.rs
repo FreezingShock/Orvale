@@ -92,7 +92,7 @@ pub fn icon_pixels(stack: &Stack) -> Vec<u8> {
 /// different texture in another.
 pub fn texture(ctx: &Context, stack: &Stack) -> TextureHandle {
     let k = key(stack);
-    let id = egui::Id::new(("item-icon", k.as_str()));
+    let id = egui::Id::unique(("item-icon", k.as_str()));
     if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return t;
     }

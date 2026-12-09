@@ -980,7 +980,7 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
     let selected = profile.hotbar.selected();
     let look = hotbar_look();
-    egui::Area::new(Id::new("hud_hotbar"))
+    egui::Area::new(Id::unique("hud_hotbar"))
         .anchor(
             Align2::CENTER_BOTTOM,
             [0.0, -(BAR_LIFT + hotbar::PANEL_PAD_Y)],
@@ -1054,7 +1054,7 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
 pub fn hotbar_under(ctx: &Context, profile: &Profile) {
     let look = hotbar_look();
     let selected = profile.hotbar.selected();
-    egui::Area::new(Id::new("hud_hotbar"))
+    egui::Area::new(Id::unique("hud_hotbar"))
         .anchor(
             Align2::CENTER_BOTTOM,
             [0.0, -(BAR_LIFT + hotbar::PANEL_PAD_Y)],
@@ -1201,7 +1201,7 @@ pub fn show(
         let alpha = ((1.0 - t) * 255.0) as u8;
         ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
-            egui::Id::new("damage_label"),
+            egui::Id::unique("damage_label"),
         ))
         .text(
             pos,
@@ -2002,7 +2002,7 @@ fn spring(pos: &mut Vec2, vel: &mut Vec2, goal: Vec2, k: f32, zeta: f32, dt: f32
 /// Draws the ghost: the slot's own bevelled plate and gold outline, lifted off the Pack with a slab edge and a hard
 /// shadow, the icon on it turned slightly by the lean. It sits above the Pack and its tooltip.
 fn paint_ghost(ctx: &Context, d: &Drag) {
-    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_drag")));
+    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("hud_drag")));
     // A stack held by click is drawn bare, with no plate, so the slot under the pointer still shows its own count.
     if d.held {
         paint_held_stack(&p, d.pos.to_pos2(), &d.stack);
