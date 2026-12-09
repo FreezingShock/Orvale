@@ -343,3 +343,10 @@ mod tests {
         assert!(milestones.iter().all(|&(major, _)| major < 1000));
     }
 }
+
+/// Whether a commit is a change a player would read. Session logs, retros, docs and formatting commits stay in the
+/// feed for the record, but the update log and the Updates page do not show them.
+pub fn player_facing(title: &str) -> bool {
+    const DEV_PREFIXES: [&str; 5] = ["Session log", "Retro", "Docs:", "Merge", "Format "];
+    !DEV_PREFIXES.iter().any(|p| title.starts_with(p))
+}

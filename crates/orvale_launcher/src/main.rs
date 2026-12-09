@@ -1634,7 +1634,11 @@ fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> bool)
 impl Launcher {
     /// The latest-update card, with a button to the full feed.
     fn latest(&mut self, ui: &mut egui::Ui, tight: bool) {
-        let latest = self.feed.first().cloned();
+        let latest = self
+            .feed
+            .iter()
+            .find(|c| updates::player_facing(&c.title))
+            .cloned();
         let (margin, gap) = if tight { (12.0, 6.0) } else { (16.0, 10.0) };
         let (button_rect, card) = ui::plate_card(ui, margin, theme::STROKE, |ui| {
             ui.label(
@@ -1915,15 +1919,11 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
     let visible = (*shown).min(total);
     let groups = updates::groups(&feed[..visible]);
     let latest = match updates::latest(&groups) {
-        Some(_) => "Newest first. Kept on this PC, so it still shows offline.".to_string(),
+        Some(_) => "Kept on this PC. Works offline.".to_string(),
         None => "No update history yet.".to_string(),
     };
     ui.label(RichText::new(latest).size(14.0).color(color(theme::FAINT)));
     ui.add_space(10.0);
-    if let Some(current) = feed.first() {
-        latest_hero(ui, current);
-        ui.add_space(12.0);
-    }
     let out = egui::ScrollArea::vertical()
         .max_height(height - 24.0)
         .auto_shrink([false, false])
@@ -1966,33 +1966,6 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
         *shown = (visible + PAGE).min(total);
         ui.ctx().request_repaint();
     }
-}
-
-/// The newest release, shown once at the top of the update log, on a bevelled plate.
-fn latest_hero(ui: &mut egui::Ui, current: &Commit) {
-    ui::plate_card(ui, 14.0, theme::STROKE, |ui| {
-        ui.label(
-            RichText::new("LATEST RELEASE")
-                .size(13.0)
-                .color(color(ui::UPDATE_GREEN)),
-        );
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(&current.title)
-                .family(FontFamily::Name("text-bold".into()))
-                .size(18.0)
-                .color(color(theme::CREAM)),
-        );
-        ui.label(
-            RichText::new(format!(
-                "{}  ·  PR#{}",
-                current.hash,
-                current.pr.unwrap_or(0)
-            ))
-            .size(14.0)
-            .color(color(theme::FAINT)),
-        );
-    });
 }
 
 /// One milestone: a header that folds its patches away, then each patch tag with the changes it carries. The newest
@@ -2047,17 +2020,28 @@ fn milestone_header(ui: &mut egui::Ui, group: &updates::Group, accent: Color32) 
 fn milestone_patches(ui: &mut egui::Ui, group: &updates::Group, accent: Color32) {
     ui.add_space(8.0);
     for patch in &group.patches {
-        let label = match &patch.version {
-            Some(v) => format!("v{v}"),
-            None => "Not tagged yet".to_string(),
-        };
-        ui.label(
-            RichText::new(label)
-                .family(FontFamily::Name("text-bold".into()))
-                .size(15.0)
-                .color(accent),
-        );
-        for commit in &patch.changes {
+        // A patch with only dev commits (session logs, retros) has nothing to show, so it is left out.
+        if !patch
+            .changes
+            .iter()
+            .any(|c| updates::player_facing(&c.title))
+        {
+            continue;
+        }
+        // An untagged patch sits under the Unreleased header already, so it gets no label of its own.
+        if let Some(v) = &patch.version {
+            ui.label(
+                RichText::new(format!("v{v}"))
+                    .family(FontFamily::Name("text-bold".into()))
+                    .size(15.0)
+                    .color(accent),
+            );
+        }
+        for commit in patch
+            .changes
+            .iter()
+            .filter(|c| updates::player_facing(&c.title))
+        {
             ui.horizontal_top(|ui| {
                 ui.label(RichText::new("•").size(15.0).color(accent));
                 ui.vertical(|ui| {
@@ -2068,15 +2052,6 @@ fn milestone_patches(ui: &mut egui::Ui, group: &updates::Group, accent: Color32)
                                 .color(color(theme::CREAM)),
                         )
                         .wrap(),
-                    );
-                    let pr = commit
-                        .pr
-                        .map(|n| format!("  ·  PR#{n}"))
-                        .unwrap_or_default();
-                    ui.label(
-                        RichText::new(format!("{}{pr}", commit.hash))
-                            .size(13.0)
-                            .color(color(theme::FAINT)),
                     );
                 });
             });
