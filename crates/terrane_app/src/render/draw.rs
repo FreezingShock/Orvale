@@ -232,6 +232,7 @@ impl Gpu {
                 &self.queue,
                 &mut pass,
                 &self.bind,
+                g.view_proj,
                 g.cam[3] > 0.5,
                 g.sky_time[2],
             );
