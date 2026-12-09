@@ -137,7 +137,7 @@ fn first_line(text: &str) -> String {
 /// Windows does not let a running exe be overwritten.
 pub fn update(root: PathBuf, tx: Sender<Event>) {
     thread::spawn(move || {
-        let result = (|| -> Result<(), String> {
+        let result = (|| -> Result<bool, String> {
             stage(&tx, "Switching to main", 0.0);
             run_streamed(&root, "git", &["switch", "main"], &tx, 0.0, 0.0)?;
             // The commit the last good build was made from, read before the pull moves HEAD.
@@ -149,14 +149,17 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
             // its new tag and hash with no rebuild.
             write_version_file(&root)?;
             write_history_file(&root)?;
+            // Unknown changes count as a launcher change, so the launcher is rebuilt when we cannot tell.
+            let mut launcher_changed = true;
             if let Some(changed) = built_before.and_then(|b| changed_paths(&root, &b, &head)) {
+                launcher_changed = changed.iter().any(|p| affects_launcher(p));
                 if update::docs_only(&changed.iter().map(String::as_str).collect::<Vec<_>>()) {
                     stage(
                         &tx,
                         "Only docs changed, so the game does not need a rebuild",
                         1.0,
                     );
-                    return Ok(());
+                    return Ok(false);
                 }
             }
             stage(&tx, "Building the game", 0.1);
@@ -168,7 +171,7 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
                 0.1,
                 0.8,
             )?;
-            Ok(())
+            Ok(launcher_changed)
         })();
         // Record the outcome against the commit now checked out, so a failed build keeps Play locked
         // (`fetch_and_count` reads these files), and a good build clears the failure.
@@ -177,9 +180,17 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
             let target = root.join("target");
             let _ = std::fs::create_dir_all(&target);
             match result {
-                Ok(()) => {
-                    let _ =
-                        std::fs::write(target.join(update::BUILT_HEAD_FILE), format!("{head}\n"));
+                Ok(launcher_changed) => {
+                    // When the launcher's own code changed, the stamp is left out. The start script then sees no
+                    // matching build and rebuilds the launcher too, instead of starting the old launcher.
+                    if launcher_changed {
+                        let _ = std::fs::remove_file(target.join(update::BUILT_HEAD_FILE));
+                    } else {
+                        let _ = std::fs::write(
+                            target.join(update::BUILT_HEAD_FILE),
+                            format!("{head}\n"),
+                        );
+                    }
                     let _ = std::fs::remove_file(target.join(update::FAILED_HEAD_FILE));
                 }
                 Err(_) => {
@@ -189,10 +200,20 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
             }
         }
         let _ = tx.send(match result {
-            Ok(()) => Event::Updated,
+            Ok(_) => Event::Updated,
             Err(e) => Event::Failed(e),
         });
     });
+}
+
+/// Whether a changed file is part of the launcher's own build: its crate, the shared core crate, the workspace
+/// manifests or the start scripts.
+fn affects_launcher(path: &str) -> bool {
+    path.starts_with("crates/orvale_launcher/")
+        || path.starts_with("crates/orvale_core/")
+        || path.starts_with("scripts/")
+        || path == "Cargo.toml"
+        || path == "Cargo.lock"
 }
 
 /// The files that differ between two commits, or None when git cannot say (a commit it does not have).
