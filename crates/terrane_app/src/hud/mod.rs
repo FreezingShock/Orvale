@@ -467,6 +467,8 @@ impl Hud {
             // invisible until a tab is clicked. Start the turn here, as a tab click does.
             self.creative_turn.pose(0.0);
             self.creative_turn.go(true);
+            // Each opening starts with nothing typed, so the empty search's close key works (Nate, 9 Dec).
+            self.creative_search.clear();
         }
         self.creative_open = true;
         self.creative_t.go(true);
