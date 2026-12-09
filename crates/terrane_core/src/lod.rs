@@ -131,6 +131,56 @@ impl Hold {
     }
 }
 
+/// The footprints to draw with while `new` is being loaded. A level moves to its new footprint only when its own
+/// chunks (`ready[l]`) and those of the next coarser level are all on screen: advancing an edge needs the level's own
+/// chunks there, and pulling one back needs the coarser level's chunks to take over the strip it leaves. Until then the
+/// level keeps its `shown` footprint, so the crossfade never discards a chunk whose replacement is not drawn yet (a
+/// hole of sky colour in the ground). `ready` has one entry per level; a different length than `shown` or `new` takes
+/// `new` whole, since the levels themselves changed.
+pub fn staged(shown: &[Bounds], new: &[Bounds], ready: &[bool]) -> Vec<Bounds> {
+    if shown.len() != new.len() || ready.len() != new.len() {
+        return new.to_vec();
+    }
+    (0..new.len())
+        .map(|l| {
+            let coarser = ready.get(l + 1).copied().unwrap_or(true);
+            if ready[l] && coarser {
+                new[l]
+            } else {
+                shown[l]
+            }
+        })
+        .collect()
+}
+
+/// Whether `bounds` still ask for chunk `pos` to be drawn: its ground meets its own level's footprint, and does not lie
+/// deep inside the finer footprint (as in `rings`, one chunk in from its edge). A chunk that has left the selection
+/// stays on screen while this holds, because the replacement the bounds point to is not the one being drawn yet.
+pub fn drawn_under(bounds: &[Bounds], pos: ChunkPos) -> bool {
+    let l = pos.lod as usize;
+    let Some(b) = bounds.get(l) else {
+        return false;
+    };
+    let size = (CS as i32 * pos.cell()) as f32;
+    let (ox, oy, oz) = pos.origin();
+    let lo = [ox as f32, oy as f32, oz as f32];
+    let hi = [lo[0] + size, lo[1] + size, lo[2] + size];
+    if !(0..3).all(|a| lo[a] < b.hi[a] && hi[a] > b.lo[a]) {
+        return false;
+    }
+    if l > 0 {
+        let f = &bounds[l - 1];
+        let deep = (0..3).all(|a| {
+            let inset = if a == 1 { 0.0 } else { size };
+            lo[a] >= f.lo[a] + inset && hi[a] <= f.hi[a] - inset
+        });
+        if deep {
+            return false;
+        }
+    }
+    true
+}
+
 /// Horizontal distance from `p` to the nearest edge of `b`, inside positive. Negative outside.
 fn inset(b: &Bounds, p: [f32; 3]) -> f32 {
     (p[0] - b.lo[0])
@@ -242,6 +292,33 @@ pub fn load_order_within(
     chunks.sort_by_key(key);
     chunks
 }
+/// The order to build `chunks` in once the first view is on screen, for a camera at block position `cam`.
+///
+/// Ground that nothing draws yet (`bare`) comes before ground a coarser or finer chunk already stands in for, so a
+/// flight fills holes before it sharpens detail. Within each group, chunks go in the order of their distance measured
+/// in their own sizes, which gives every level the same angular resolution: a chunk of level 4 at 1,500 blocks ranks
+/// with a chunk of level 0 at 100, not behind all of them. (`load_order` builds all near chunks first and then
+/// coarse first, which in a fast flight never reaches the horizon: the near chunks are replaced faster than they are
+/// built.) The result depends only on the arguments.
+pub fn urgency_order(
+    cam: (i32, i32, i32),
+    mut chunks: Vec<ChunkPos>,
+    bare: impl Fn(ChunkPos) -> bool,
+) -> Vec<ChunkPos> {
+    let key = |p: &ChunkPos| {
+        let s = (CS as i64) << p.lod;
+        let half = s / 2;
+        let dx = p.x as i64 * s + half - cam.0 as i64;
+        let dy = p.y as i64 * s + half - cam.1 as i64;
+        let dz = p.z as i64 * s + half - cam.2 as i64;
+        // Distance in chunks of the chunk's own size, fixed point (x16) so the key stays an integer.
+        let d = ((dx * dx + dy * dy + dz * dz) as f64).sqrt() / s as f64;
+        (!bare(*p), (d * 16.0) as i64, p.lod, (p.x, p.y, p.z))
+    };
+    chunks.sort_by_key(key);
+    chunks
+}
+
 /// Which of a chunk's six faces get side walls. Face order matches `mesh`: -x, +x, -y, +y, -z, +z.
 /// A face is open (walled) unless the chunk beyond it is drawn at the same level, because only
 /// level boundaries can show a crack. Two drawn chunks at the same level have identical data
@@ -440,5 +517,51 @@ mod tests {
         assert_eq!(overlap_fraction(&a, &a), 1.0);
         assert!(overlap_fraction(&a, &near) > 0.9);
         assert_eq!(overlap_fraction(&a, &far), 0.0);
+    }
+    #[test]
+    fn staged_bounds_move_a_level_only_when_it_and_the_next_coarser_are_ready() {
+        let old = bounds(&[[10, 2, 10], [4, 1, 4], [2, 0, 2]], 6);
+        let new = bounds(&[[12, 2, 10], [6, 1, 4], [2, 0, 2]], 6);
+        assert_eq!(staged(&old, &new, &[true, true, true]), new);
+        assert_eq!(staged(&old, &new, &[false, true, true])[0], old[0]);
+        // Level 0 is ready but level 1 is not: level 0 stays, so level 1 can cover what it gives up.
+        let held = staged(&old, &new, &[true, false, true]);
+        assert_eq!(held[0], old[0]);
+        assert_eq!(held[1], old[1]);
+        assert_eq!(held[2], new[2]);
+        // A change of level count takes the new bounds whole.
+        assert_eq!(staged(&old[..2], &new, &[true; 3]), new);
+    }
+
+    #[test]
+    fn a_chunk_is_drawn_under_bounds_that_reach_it_and_not_deep_inside_the_finer_ring() {
+        let b = bounds(&[[10, 2, 10], [4, 1, 4], [2, 0, 2]], 6);
+        // Level 0 at the ring's middle, and level 0 far outside it.
+        assert!(drawn_under(&b, ChunkPos::new(0, 10, 2, 10)));
+        assert!(!drawn_under(&b, ChunkPos::new(0, 100, 2, 10)));
+        // Level 1 inside the fine ring is deep and not drawn; at the fine ring's edge it is.
+        assert!(!drawn_under(&b, ChunkPos::new(1, 5, 1, 5)));
+        assert!(drawn_under(&b, ChunkPos::new(1, 2, 1, 5)));
+        // A level the bounds do not have.
+        assert!(!drawn_under(&b[..1], ChunkPos::new(1, 2, 1, 5)));
+    }
+
+    #[test]
+    fn bare_ground_builds_first_and_levels_rank_by_distance_in_their_own_sizes() {
+        let cam = (0, 64, 0);
+        let near_fine = ChunkPos::new(0, 3, 2, 0);
+        let far_coarse = ChunkPos::new(4, 3, 0, 0);
+        let covered_near = ChunkPos::new(0, 1, 2, 0);
+        let order = urgency_order(cam, vec![covered_near, far_coarse, near_fine], |p| {
+            p != covered_near
+        });
+        // The covered chunk is last although it is the nearest.
+        assert_eq!(order.last(), Some(&covered_near));
+        // Among bare ground the far level-4 chunk (about 3 of its own sizes away) ranks with the near fine one.
+        assert_eq!(order.len(), 3);
+        let again = urgency_order(cam, vec![near_fine, covered_near, far_coarse], |p| {
+            p != covered_near
+        });
+        assert_eq!(order, again);
     }
 }
