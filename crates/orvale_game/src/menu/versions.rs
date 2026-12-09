@@ -171,7 +171,7 @@ fn motif(painter: &Painter, rect: Rect, icon: Icon, c: Color32) {
                 }
             }
             Prim::Line([x0, y0, x1, y1]) => {
-                painter.line_segment([at([x0, y0]), at([x1, y1])], Stroke::new(2.0, c));
+                painter.line_segment([at([x0, y0]), at([x1, y1])], Stroke::new(2.0_f32, c));
             }
             Prim::Dot([x, y, r]) => {
                 painter.circle_filled(at([x, y]), r * rect.width(), c);
