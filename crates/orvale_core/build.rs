@@ -8,10 +8,6 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
-    println!("cargo:rerun-if-changed=../../.git/HEAD");
-    println!("cargo:rerun-if-changed=../../.git/index");
-    println!("cargo:rerun-if-changed=../../.git/packed-refs");
-    println!("cargo:rerun-if-changed=../../.git/refs/tags");
     let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
     let git = |args: &[&str]| {
         Command::new("git")
@@ -38,9 +34,9 @@ fn main() {
         .unwrap_or_default();
     println!("cargo:rustc-env=ORVALE_TAG_VERSION={tag}");
 
-    // The update history. Commits in `history::LOG_FORMAT` (hash, date, subject, ref decorations), newest first.
-    println!("cargo:rerun-if-changed=../../.git/logs/HEAD");
-    println!("cargo:rerun-if-changed=../../.git/refs/heads");
+    // The update history: the fallback for a build with no `updates.tsv` beside it. It is not rebuilt on each commit
+    // (git's refs are not watched), so a code change does not relink for a new commit or tag. The launcher writes the
+    // live history at run time (`history::bundled_text`).
     println!("cargo:rerun-if-changed=data/updates.tsv");
     let bundled =
         std::fs::read_to_string(PathBuf::from(&dir).join("data/updates.tsv")).unwrap_or_default();
