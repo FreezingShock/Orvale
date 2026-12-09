@@ -38,6 +38,7 @@ fn plain(v: Vec3) -> [f64; 3] {
 /// the chat box, the toasts, the biome entry card, the hotbar and the Pack. They all sit in that one pass, which
 /// `chat_frame` returns from before drawing when this is false. A clean capture (TERRANE_CAPTURE_CLEAN) never draws
 /// them, and neither does an open game menu.
+#[cfg(test)]
 pub(crate) const OVERLAY_LAYERS: [&str; 10] = [
     "readout",
     "time panel",
