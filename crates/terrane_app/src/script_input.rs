@@ -6,6 +6,7 @@
 //! Script lines ('#' starts a comment; blank lines are skipped). Lines run in order. Only the waits take time:
 //!   wait <frames>                 do nothing for N frames
 //!   wait_ms <milliseconds>        do nothing for this long (wall clock)
+//!   wait_landed <timeout ms>      wait for the body to fall and land (fails at the timeout)
 //!   key down|up|tap <Key>         a key pressed, released, or pressed and released on the next frame
 //!   mouse move <x> <y>            the pointer at window pixels x, y (menus and hover see it)
 //!   mouse down|up left|right      a button pressed or released where the pointer is
@@ -163,6 +164,8 @@ pub enum Op {
     Act(Act),
     Frames(u32),
     Millis(u64),
+    /// Holds the script until the body has left the ground and come back down, or until the timeout (ms).
+    Landed(u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -172,6 +175,8 @@ enum Wait {
     Until(Instant),
     /// A shot was asked for and has not been saved yet.
     Shot,
+    /// Waiting for a landing. `airborne` is set once the feet have left the ground.
+    Landed { deadline: Instant, airborne: bool },
 }
 
 /// Replays a parsed script one frame at a time, and keeps the report.
@@ -218,7 +223,7 @@ impl Runner {
             Wait::Frames(_) => self.wait = Wait::Idle,
             Wait::Until(t) if now < t => return due,
             Wait::Until(_) => self.wait = Wait::Idle,
-            Wait::Shot => return due,
+            Wait::Shot | Wait::Landed { .. } => return due,
             Wait::Idle => {}
         }
         while self.wait == Wait::Idle && self.pc < self.ops.len() && !self.quit {
@@ -234,6 +239,12 @@ impl Runner {
                 Op::Act(act) => due.push(act),
                 Op::Frames(n) => self.wait = Wait::Frames(n),
                 Op::Millis(ms) => self.wait = Wait::Until(now + Duration::from_millis(ms)),
+                Op::Landed(ms) => {
+                    self.wait = Wait::Landed {
+                        deadline: now + Duration::from_millis(ms),
+                        airborne: false,
+                    }
+                }
             }
         }
         due
@@ -259,6 +270,25 @@ impl Runner {
         self.report
             .push(format!("shot {name} -> {}", path.display()));
         Ok(path)
+    }
+
+    /// Called once per frame with the body's ground state, before `advance`. A `wait_landed` ends on the first
+    /// ground contact after the body has been in the air, so the health read follows the landing's damage and
+    /// comes before regeneration starts. It fails at its timeout.
+    pub fn landed_frame(&mut self, on_ground: bool, now: Instant) {
+        if let Wait::Landed { deadline, airborne } = self.wait {
+            if !on_ground {
+                self.wait = Wait::Landed { deadline, airborne: true };
+            } else if airborne {
+                self.wait = Wait::Idle;
+                self.report.push("wait_landed: back on the ground".to_string());
+            }
+            if now >= deadline && matches!(self.wait, Wait::Landed { .. }) {
+                self.wait = Wait::Idle;
+                self.failed += 1;
+                self.report.push("FAIL wait_landed: no landing before the timeout".to_string());
+            }
+        }
     }
 
     /// Record a shot that could not be saved, and let the script go on.
@@ -331,6 +361,7 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             }
         }
         ["wait_ms", ms] => ops.push(Op::Millis(num(ms)?)),
+        ["wait_landed", ms] => ops.push(Op::Landed(num(ms)?)),
         ["key", state, name] => {
             let code = key_code(name).ok_or_else(|| format!("unknown key {name}"))?;
             match *state {

@@ -12,7 +12,9 @@ impl App {
         let Some(mut run) = self.script.take() else {
             return;
         };
-        for act in run.advance(Instant::now()) {
+        let now = Instant::now();
+        run.landed_frame(self.player.body.on_ground, now);
+        for act in run.advance(now) {
             self.script_act(&mut run, act);
         }
         self.script = Some(run);
