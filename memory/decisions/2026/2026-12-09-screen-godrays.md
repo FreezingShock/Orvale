@@ -13,7 +13,8 @@ does not depend on the ocean size. It also follows the camera and the sun, and i
 **Removed:** `shaft_vertices`, `ShaftVertex`, the shaft pipeline and buffers in `water.rs`, `vs_shaft`/`fs_shaft` in
 `water.wgsl`, the sky's `sun_shafts` and `cloud_occ` in `atmosphere.wgsl`, and the `TERRANE_SHAFTS` toggle.
 
-**Known gap:** clouds are not in the depth buffer, so they do not block the new rays. The old sky shafts that faded at
-cloud edges are gone with them. A later change can write cloud coverage for the pass to read.
+**Clouds (follow-up, same day):** each sky sample of the march also takes the cloud cover along its view direction
+(`cloud_cover` in godrays.wgsl, a copy of the old cheap slab test), so clouds break up the shafts at their edges.
+Underwater the streaks are replaced by animated caustic bands along the sun's screen direction.
 
 **Unverified:** the look is tuned on lavapipe captures only (no GPU here). Cost is not measured on a GPU yet.

@@ -26,6 +26,12 @@ Thread: "Replace light ray props with screen godrays". Branch `claude/project-th
 - Clouds do not block the rays (see the decision). Underwater is a streak approximation, not real caustics.
 - Only the sun's own direction is used; the moon has no rays.
 
+## Follow-up (same thread)
+- Cloud cover per sky sample in the march, so clouds break the shafts (`cloud_cover`, `pixel_dir`, `inv_vp` in the uniform).
+- Underwater: animated caustic bands along the sun's screen direction instead of radial streaks.
+- Lavapipe captures: `sunset_clouds_on.png` and `underwater_caustics_on.png` in /mnt/project-files/godrays/. The underwater bands are faint on the preset; the PC look decides their strength.
+- Cost of the per-sample cloud test is not measured. It adds two slab evaluations per sky sample, so the PC bench must compare off/low/high.
+
 ## Next
 - PC bench before and after (main vs this branch, `TERRANE_GODRAYS=off|low|high`), one job at a time through the coordinator queue.
 - Give the pass a GPU timer slot if the bench needs it per pass.
