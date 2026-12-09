@@ -113,7 +113,7 @@ const HOUSES: [House; 9] = [
         cx: -22,
         cz: -8,
         w: 9,
-        steep: true,
+        steep: false,
         d: 7,
         wall: 7,
         walls: B::Plank,
@@ -151,7 +151,7 @@ const HOUSES: [House; 9] = [
         cx: 24,
         cz: -14,
         w: 6,
-        steep: true,
+        steep: false,
         d: 8,
         wall: 6,
         walls: B::Marble,
@@ -170,7 +170,7 @@ const HOUSES: [House; 9] = [
         cx: 16,
         cz: 16,
         w: 5,
-        steep: true,
+        steep: false,
         d: 6,
         wall: 4,
         walls: B::Birch,
@@ -189,7 +189,7 @@ const HOUSES: [House; 9] = [
         cx: -14,
         cz: 20,
         w: 6,
-        steep: true,
+        steep: false,
         d: 5,
         wall: 4,
         walls: B::Plank,
@@ -208,7 +208,7 @@ const HOUSES: [House; 9] = [
         cx: -30,
         cz: 12,
         w: 4,
-        steep: true,
+        steep: false,
         d: 5,
         wall: 3,
         walls: B::Birch,
@@ -246,7 +246,7 @@ const HOUSES: [House; 9] = [
         cx: -35,
         cz: -8,
         w: 5,
-        steep: true,
+        steep: false,
         d: 5,
         wall: 4,
         walls: B::Plank,
@@ -265,7 +265,7 @@ const HOUSES: [House; 9] = [
         cx: 34,
         cz: -20,
         w: 5,
-        steep: true,
+        steep: false,
         d: 5,
         wall: 5,
         walls: B::Birch,
@@ -1235,6 +1235,79 @@ fn lamp_spot(seed: u64, x: i32, z: i32) -> (i32, i32) {
 /// The market's lantern: hung from the ridge beam (at dy 3) behind the counter.
 const MARKET_LANTERN: (i32, i32, i32) = (-1, 3, 17);
 
+/// The stair material of a roof block: an index into `blocks::STAIR_BASES`, or none where the roof has no stairs.
+fn roof_stair_material(b: B) -> Option<usize> {
+    let name = match b {
+        B::Tile => "tile",
+        B::Thatch => "thatch",
+        B::DarkStone => "dark_stone",
+        B::Plank => "plank",
+        B::Stone => "stone",
+        B::Cobble => "cobble",
+        _ => return None,
+    };
+    crate::blocks::STAIR_BASES.iter().position(|&n| n == name)
+}
+
+/// The stair that stands where `house` puts a roof block on a slope, if (`dx`, `dy`, `dz`) is such a cell. A roof is one
+/// block thick and rises one block for each block in from the eaves, so a bottom stair facing down the slope smooths each
+/// step into a half step. The ridge (where the two sides meet on one row) stays a whole block. `house` keeps the roof
+/// block in this cell too, which is what a coarse level of detail draws; at the finest level the stair takes it over.
+fn roof_stair(h: &House, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
+    use crate::stairs::{stair_id, Half, Stair};
+    if dy <= h.wall {
+        return None;
+    }
+    let (u, v) = turn(dx - h.cx, dz - h.cz, (4 - h.rot) % 4);
+    let (lx, lz) = (u + h.w / 2, v + h.d / 2);
+    if lx < -1 || lx > h.w || lz < -1 || lz > h.d {
+        return None;
+    }
+    let roof = themed(seed, h.roof);
+    if house(h, dx, dy, dz) != Some(h.roof) {
+        return None;
+    }
+    // The way the roof rises from this cell, in the house's own turn: the sides that are closest give the slope.
+    let sides: [(i32, (i32, i32)); 4] = if h.gable {
+        [
+            (lz + 1, (0, 1)),
+            (h.d - lz, (0, -1)),
+            (i32::MAX, (1, 0)),
+            (i32::MAX, (-1, 0)),
+        ]
+    } else {
+        [
+            (lz + 1, (0, 1)),
+            (h.d - lz, (0, -1)),
+            (lx + 1, (1, 0)),
+            (h.w - lx, (-1, 0)),
+        ]
+    };
+    let t = sides.iter().map(|s| s.0).min()?;
+    if dy != h.wall + 1 + t {
+        return None;
+    }
+    let near: Vec<(i32, i32)> = sides.iter().filter(|s| s.0 == t).map(|s| s.1).collect();
+    // Two opposite sides equally close: the ridge, a whole block.
+    if near.len() > 1
+        && near
+            .iter()
+            .any(|a| near.iter().any(|b| a.0 == -b.0 && a.1 == -b.1))
+    {
+        return None;
+    }
+    let (hx, hz) = near[0];
+    let (wx, wz) = turn(hx, hz, h.rot);
+    let material = roof_stair_material(roof)?;
+    Some(stair_id(
+        material,
+        Stair {
+            facing: dir_of(-wx, -wz),
+            half: Half::Bottom,
+        },
+    ))
+}
+
 /// The lanterns of one house, as state blocks, if (`dx`, `dy`, `dz`) is one of their cells.
 ///
 /// Every house hangs a lantern under its front eave, over the door. A lit house also mounts one on its front wall on
@@ -1309,6 +1382,9 @@ pub fn state_block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
     }
     for h in HOUSES.iter() {
         if let Some(b) = house_lantern(h, dx, dy, dz) {
+            return Some(b);
+        }
+        if let Some(b) = roof_stair(h, dx, dy, dz, seed) {
             return Some(b);
         }
     }

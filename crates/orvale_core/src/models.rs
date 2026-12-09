@@ -316,6 +316,14 @@ pub fn supports(support: BlockId, attach: Attach) -> bool {
     if crate::carpentry::is_fence(support) {
         return matches!(attach, Attach::Floor | Attach::Ceiling);
     }
+    // A stair has one whole flat face: the underside of a bottom stair and the top of a top one (the rest is stepped).
+    if let Some((_, stair)) = crate::stairs::stair_of(support) {
+        return matches!(
+            (attach, stair.half),
+            (Attach::Ceiling, crate::stairs::Half::Bottom)
+                | (Attach::Floor, crate::stairs::Half::Top)
+        );
+    }
     blocks::def(support).is_some_and(|d| {
         d.solid
             && d.shape == terrane_core::registry::Shape::Cube
