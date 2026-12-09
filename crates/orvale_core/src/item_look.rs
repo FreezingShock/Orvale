@@ -21,6 +21,7 @@ use crate::sprites;
 use std::sync::OnceLock;
 use terrane_core::art::{Art, Pattern, TEXELS};
 use terrane_core::art_paint;
+use terrane_core::block::BlockId;
 use terrane_core::registry::Tool;
 use terrane_core::registry::{Material, Shape};
 
@@ -102,7 +103,7 @@ fn scale(c: Rgb, k: f32) -> Rgb {
 
 /// The sprite a plant block is drawn with, in the world when placed and as its item. Every cross-shaped block in
 /// `blocks::DEFS` has one (a test checks).
-pub fn plant_sprite(block: u8) -> Option<&'static str> {
+pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
     let name = blocks::def(block)?.name;
     Some(match name {
         "grass_tuft" => "grass_short",
@@ -128,7 +129,7 @@ pub fn plant_sprite(block: u8) -> Option<&'static str> {
 
 /// The sprite an item model uses for a plant block. Usually the placed sprite; grass uses a fuller tuft for its icon
 /// and drop so it reads as grass at 32 pixels, where the sparse short tuft looks like a few green specks.
-fn item_sprite(block: u8) -> Option<&'static str> {
+fn item_sprite(block: BlockId) -> Option<&'static str> {
     match blocks::def(block)?.name {
         "grass_tuft" => Some("grass_tuft_item"),
         _ => plant_sprite(block),
@@ -303,7 +304,7 @@ fn is_patterned(art: &Art) -> bool {
 /// A cube block as its world art: each face is a grid of texels, each painted by `terrane_core::art_paint` exactly as
 /// the block shader paints it. Runs of one colour are merged into one plate, first along a row, then down the
 /// column, so a flat stretch costs one box.
-fn texel_pieces(id: u8, glass: bool) -> Vec<Piece> {
+fn texel_pieces(id: BlockId, glass: bool) -> Vec<Piece> {
     let art = crate::block_art::art(id);
     let mut out = Vec::new();
     for face in 0..6u8 {
@@ -384,7 +385,7 @@ fn texel_pieces(id: u8, glass: bool) -> Vec<Piece> {
 /// The model of a cube block, a whole block in size. A patterned block is its world art, texel by texel (see
 /// `texel_pieces`); leaves keep their tufts (the leaf pass draws the holes in the world); anything else is one box in
 /// its flat colour.
-fn cube_pieces(id: u8) -> Vec<Piece> {
+fn cube_pieces(id: BlockId) -> Vec<Piece> {
     let Some(def) = blocks::def(id) else {
         return vec![boxed([0.0; 3], [1.0; 3], [255, 0, 255])];
     };
@@ -412,7 +413,7 @@ fn cube_pieces(id: u8) -> Vec<Piece> {
 }
 
 /// The model of a block item, a whole block in size.
-pub fn block_look(id: u8) -> Look {
+pub fn block_look(id: BlockId) -> Look {
     let shape = blocks::shape(id);
     let glow = blocks::color(id);
     if shape == Shape::Cross {
@@ -438,6 +439,22 @@ pub fn block_look(id: u8) -> Look {
         return Look {
             pieces,
             form: Form::Block,
+            glow,
+        };
+    }
+    if let Some((m, _)) = crate::stairs::stair_of(id) {
+        // A stair is its bag form (the straight south-facing bottom step), held upright like a fence.
+        return Look {
+            pieces: voxel_pieces(&crate::stairs::item_voxels(m), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
+    if let Some((wood, _)) = crate::doors::door_of(id) {
+        // A door item is the whole door, held upright.
+        return Look {
+            pieces: voxel_pieces(&crate::doors::item_voxels(wood), 32),
+            form: Form::Plant,
             glow,
         };
     }
@@ -577,6 +594,32 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Tool,
             glow: [0xA8, 0x7B, 0x4B],
         },
+        "orvale:wheat_seeds" => small(
+            forge::lump(
+                7,
+                [
+                    [0x8A, 0x62, 0x2E],
+                    [0xC8, 0xA0, 0x52],
+                    [0xE2, 0xC2, 0x78],
+                    [0xFA, 0xEC, 0xB4],
+                ],
+                None,
+            ),
+            [0xC8, 0xA0, 0x52],
+        ),
+        "orvale:fertilizer" => small(
+            forge::lump(
+                11,
+                [
+                    [0x2E, 0x4A, 0x22],
+                    [0x46, 0x6C, 0x32],
+                    [0x66, 0x8E, 0x48],
+                    [0xB8, 0xD8, 0x86],
+                ],
+                None,
+            ),
+            [0x66, 0x8E, 0x48],
+        ),
         "orvale:sap" => small(
             forge::drop_of([SAP_DEEP, SAP, SAP_LIGHT, [0xFF, 0xF0, 0xC0]]),
             SAP,
@@ -697,10 +740,13 @@ fn tool_pieces(action: Action, tier: u8) -> Vec<Piece> {
     }
 }
 
-/// Whether a held hoe is drawn with its blade on the other side of the handle. Only the hand changes: the icon and
-/// the bag keep the blade as the forge draws it (Nate, 8 Dec: the held hoe faced the wrong way).
+/// Whether a held hoe or axe is drawn with its head on the other side of the handle. Only the hand changes: the icon
+/// and the bag keep the head as the forge draws it (Nate, 8 Dec: the held hoe and axe faced the wrong way).
 pub fn holds_mirrored(stack: &Stack) -> bool {
-    matches!(stack, Stack::Gear(gear) if matches!(gear.def().map(|d| d.layer), Some(Layer::Break(Tool::Hoe))))
+    matches!(stack, Stack::Gear(gear) if matches!(
+        gear.def().map(|d| d.layer),
+        Some(Layer::Break(Tool::Hoe | Tool::Axe)) | Some(Layer::Tool(Action::Chop))
+    ))
 }
 
 /// The model of any bag stack.
@@ -833,7 +879,7 @@ mod tests {
             if item_block(def.name).is_none() {
                 continue;
             }
-            let look = block_look(id as u8);
+            let look = block_look(id as BlockId);
             assert!(!look.pieces.is_empty(), "{} has no model", def.name);
             let (lo, hi) = bounds(&look.pieces);
             for i in 0..3 {
@@ -848,7 +894,7 @@ mod tests {
     fn a_patterned_block_icon_is_its_world_art() {
         let mut checked = 0;
         for (id, def) in blocks::DEFS.iter().enumerate() {
-            let id = id as u8;
+            let id = id as BlockId;
             if def.shape != Shape::Cube {
                 continue;
             }
@@ -948,12 +994,12 @@ mod tests {
                 continue;
             }
             let sprite =
-                plant_sprite(id as u8).unwrap_or_else(|| panic!("{} has no sprite", def.name));
+                plant_sprite(id as BlockId).unwrap_or_else(|| panic!("{} has no sprite", def.name));
             assert!(
                 sprite_table().iter().any(|s| s.name == sprite),
                 "{sprite} is not a sprite"
             );
-            assert_eq!(block_look(id as u8).form, Form::Plant, "{}", def.name);
+            assert_eq!(block_look(id as BlockId).form, Form::Plant, "{}", def.name);
         }
     }
 
@@ -975,6 +1021,8 @@ mod tests {
             "orvale:stick",
             "orvale:bucket",
             "orvale:water_bucket",
+            "orvale:wheat_seeds",
+            "orvale:fertilizer",
             "orvale:sap",
             "orvale:gem_dust",
             "orvale:sapling",

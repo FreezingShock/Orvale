@@ -9,11 +9,12 @@
 //! Icons: each stat has a 12 by 12 pixel icon drawn in code (`ICONS`), in front of its line on the profile and in the
 //! item tooltips. Font glyphs were tried first, but Marcellus and Spectral lack most symbols, so they were dropped.
 
-use crate::buttons::Attribute;
+use crate::buttons::{Attribute, Skill};
 use crate::gameplay::action::Action;
 use crate::gameplay::data;
 use crate::gameplay::item::{Gear, Layer};
 use crate::gameplay::profile::Profile;
+use crate::gameplay::rarity;
 use crate::gameplay::reforge::PrefixKind;
 use crate::gameplay::sets;
 use crate::hub::sprites::Sprite;
@@ -28,6 +29,7 @@ pub enum Stat {
     Intelligence,
     Strength,
     Speed,
+    Reach,
     CritChance,
     CritDamage,
     AttackSpeed,
@@ -97,6 +99,13 @@ pub const REGISTRY: &[Info] = &[
         group: Group::Body,
         text: "How fast you move. 100 is the base.",
         keep: "Wiki Speed (base 100). Kept as the movement number.",
+    },
+    Info {
+        stat: Stat::Reach,
+        name: "Reach",
+        group: Group::Body,
+        text: "How far you can break, place and use blocks, in blocks.",
+        keep: "Orvale's own stat. Base is the Reach attribute; gear and prefixes add to it.",
     },
     Info {
         stat: Stat::CritChance,
@@ -233,6 +242,7 @@ impl Stat {
         match self {
             Stat::Health => Some(Attribute::Health),
             Stat::Speed => Some(Attribute::Speed),
+            Stat::Reach => Some(Attribute::Reach),
             Stat::Strength => Some(Attribute::Strength),
             Stat::Defense => Some(Attribute::Defense),
             _ => None,
@@ -274,6 +284,8 @@ pub fn amount_text(stat: Stat, value: f32) -> String {
     let sign = if value < 0.0 { "-" } else { "+" };
     if is_percent(stat) {
         format!("{sign}{:.0}%", value.abs())
+    } else if stat == Stat::Reach {
+        format!("{sign}{:.1}", value.abs())
     } else {
         format!("{sign}{}", grouped(value))
     }
@@ -283,6 +295,8 @@ pub fn amount_text(stat: Stat, value: f32) -> String {
 pub fn total_text(stat: Stat, value: f32) -> String {
     if is_percent(stat) {
         format!("{value:.0}%")
+    } else if stat == Stat::Reach {
+        format!("{value:.1}")
     } else {
         format!("{value:.0}")
     }
@@ -292,7 +306,12 @@ pub fn total_text(stat: Stat, value: f32) -> String {
 /// Example: `+12 Health`.
 pub fn line_text(stat: Stat, value: f32) -> String {
     let sign = if value < 0.0 { "-" } else { "+" };
-    format!("{sign}{} {}", grouped(value), stat.name())
+    let number = if stat == Stat::Reach {
+        format!("{:.1}", value.abs())
+    } else {
+        grouped(value)
+    };
+    format!("{sign}{number} {}", stat.name())
 }
 
 /// Where a part of a stat's total comes from: the stat's base, the item's own line, its reforge prefix, or a set bonus.
@@ -347,6 +366,21 @@ pub fn piece_parts(gear: &Gear) -> Vec<Part> {
                     value: line.value * share,
                     label: prefix.name.to_string(),
                 });
+            }
+        }
+        PrefixKind::Attribute { bonuses, .. } => {
+            // The piece's rarity sets the value: a prefixed piece is at least Uncommon (see `rarity::of_gear`).
+            let rarity = rarity::of_gear(gear) as usize;
+            for bonus in bonuses {
+                let value = bonus.by_rarity[rarity];
+                if value != 0.0 {
+                    out.push(Part {
+                        stat: bonus.stat,
+                        source: Source::Reforge,
+                        value,
+                        label: prefix.name.to_string(),
+                    });
+                }
             }
         }
     }
@@ -567,6 +601,22 @@ const GLYPH_PICKAXE: Sprite = [
     "Xd..........",
     "d...........",
 ];
+/// A double-headed arrow across the middle: the distance a player can reach.
+const GLYPH_REACH: Sprite = [
+    "............",
+    "............",
+    "...X....X...",
+    "..X......X..",
+    ".X........X.",
+    "XXXXXXXXXXXX",
+    ".X........X.",
+    "..X......X..",
+    "...X....X...",
+    "............",
+    "............",
+    "............",
+];
+
 const GLYPH_ROD: Sprite = [
     "...........X",
     "..........XX",
@@ -689,6 +739,7 @@ pub const ICONS: &[(Stat, Sprite)] = &[
     (Stat::Intelligence, GLYPH_PENCIL),
     (Stat::Strength, GLYPH_SWORD),
     (Stat::Speed, GLYPH_BOOT),
+    (Stat::Reach, GLYPH_REACH),
     (Stat::CritChance, GLYPH_TARGET),
     (Stat::CritDamage, GLYPH_SKULL),
     (Stat::AttackSpeed, GLYPH_LIGHTNING_ROD),
@@ -713,6 +764,7 @@ pub fn colour(stat: Stat) -> Rgb {
         Stat::Defense => [0x55, 0xFF, 0x55],
         Stat::Intelligence => [0x55, 0xFF, 0xFF],
         Stat::Speed => [0xFF, 0xFF, 0xFF],
+        Stat::Reach => [0xFF, 0x33, 0x33],
         Stat::CritChance | Stat::CritDamage => [0x55, 0x55, 0xFF],
         Stat::AttackSpeed | Stat::FarmingFortune => [0xFF, 0xFF, 0x55],
         Stat::MiningSpeed | Stat::BreakingPower | Stat::MiningFortune => [0xFF, 0xAA, 0x00],
@@ -913,6 +965,50 @@ impl Totals {
     pub fn effective_health(&self) -> f32 {
         self.get(Stat::Health) * (1.0 + self.get(Stat::Defense) / 100.0)
     }
+
+    /// A hash of every total, so a cache can tell when the stats changed and rebuild only then.
+    pub fn fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for v in &self.values {
+            v.to_bits().hash(&mut h);
+        }
+        h.finish()
+    }
+}
+
+/// The stats one category lists, in registry order: the Your Profile slot's hover card, its attribute subpage and the
+/// header's tooltip all read this one list, so they always show the same stats. General is the body and bonus stats;
+/// a skill is its own group.
+pub fn page_stats(skill: Skill) -> Vec<Stat> {
+    let groups: &[Group] = match skill {
+        Skill::General => &[Group::Body, Group::Bonus],
+        Skill::Combat => &[Group::Combat],
+        Skill::Mining => &[Group::Mining],
+        Skill::Foraging => &[Group::Foraging],
+        Skill::Farming => &[Group::Farming],
+        Skill::Fishing => &[Group::Fishing],
+    };
+    REGISTRY
+        .iter()
+        .filter(|row| groups.contains(&row.group))
+        .map(|row| row.stat)
+        .collect()
+}
+
+/// Every category with the stats it lists, in the order the header tooltip shows them: General first, then the skills.
+pub fn all_categories() -> Vec<(Skill, Vec<Stat>)> {
+    [
+        Skill::General,
+        Skill::Combat,
+        Skill::Mining,
+        Skill::Foraging,
+        Skill::Farming,
+        Skill::Fishing,
+    ]
+    .into_iter()
+    .map(|skill| (skill, page_stats(skill)))
+    .collect()
 }
 
 /// How many armour pieces of one set are worn: the `n` in the set's `(n/4)`.
@@ -1001,6 +1097,30 @@ pub fn armour_keys() -> impl Iterator<Item = &'static str> {
 mod tests {
     use super::*;
     use crate::gameplay::item::Gear;
+
+    #[test]
+    fn every_stat_is_listed_by_exactly_one_category() {
+        let listed: Vec<Stat> = all_categories()
+            .into_iter()
+            .flat_map(|(_, list)| list)
+            .collect();
+        assert_eq!(listed.len(), REGISTRY.len());
+        for row in REGISTRY {
+            assert_eq!(
+                listed.iter().filter(|s| **s == row.stat).count(),
+                1,
+                "{}",
+                row.name
+            );
+        }
+    }
+
+    #[test]
+    fn reach_is_a_body_stat_with_the_attribute_base() {
+        assert_eq!(Stat::Reach.base(), 7.5);
+        assert!(page_stats(Skill::General).contains(&Stat::Reach));
+        assert_eq!(total_text(Stat::Reach, 7.5), "7.5");
+    }
 
     #[test]
     fn every_stat_has_one_row_and_an_icon() {

@@ -379,13 +379,15 @@ fn origin_values(
             let light = baked.map_or(0.0, |l| (l as f32 + 1.0) / 16.0);
             let place = p.place;
             debug_assert!(place.scale != 0.0, "a prop needs a non-zero scale");
+            // `dy` moves the anchor, so the shader needs no new field for it.
+            let anchor_y = p.y as f32 + place.dy;
             let xf = if place == Place::IDENTITY {
                 [0.0; 4]
             } else {
                 [place.dx, place.dz, place.turn, place.scale]
             };
             Origin {
-                p: [p.x as f32, p.y as f32, p.z as f32],
+                p: [p.x as f32, anchor_y, p.z as f32],
                 traits: traits.get(p.prop as usize).copied().unwrap_or(0.0),
                 xf,
                 light,
@@ -472,6 +474,7 @@ mod tests {
                 dz: 0.75,
                 turn: 1.5,
                 scale: 0.8,
+                dy: 0.0,
             },
             ..Prop::at(7, 0, 9, 0)
         };
@@ -481,6 +484,7 @@ mod tests {
                 dz: 0.5,
                 turn: 0.0,
                 scale: -1.0,
+                dy: 0.0,
             },
             ..Prop::at(7, 0, 9, 0)
         };

@@ -2,6 +2,7 @@
 //! a block would come between it and the body. It also carries the camera's feel: a wider view at speed, and a
 //! shake on hard landings. Pure math over `player::Blocks`, so it is testable without a window.
 
+use crate::block::BlockId;
 use crate::player::{is_solid, Blocks};
 
 /// Distance from the pivot, in blocks, standing and at full speed.
@@ -153,13 +154,13 @@ mod tests {
     use super::*;
     use crate::block::{Block, AIR};
 
-    struct Grid<F: Fn(i32, i32, i32) -> u8>(F);
-    impl<F: Fn(i32, i32, i32) -> u8> Blocks for Grid<F> {
-        fn block(&mut self, x: i32, y: i32, z: i32) -> u8 {
+    struct Grid<F: Fn(i32, i32, i32) -> BlockId>(F);
+    impl<F: Fn(i32, i32, i32) -> BlockId> Blocks for Grid<F> {
+        fn block(&mut self, x: i32, y: i32, z: i32) -> BlockId {
             (self.0)(x, y, z)
         }
     }
-    const STONE: u8 = Block::Stone as u8;
+    const STONE: BlockId = Block::Stone as BlockId;
 
     fn follow() -> Follow {
         Follow {

@@ -40,8 +40,9 @@ const MAGIC: &[u8; 4] = b"GEN1";
 const SIDE: i32 = 8;
 /// Set on the slot of a column set. Chunk slots are 0..512, so the top bit is free.
 const COLUMN_SLOT: u16 = 0x8000;
-/// Bytes of one column before run-length coding: height, water, fall, low, top, biome, tree density, grass.
-const COLUMN_BYTES: usize = 22;
+/// Bytes of one column before run-length coding: height, water, fall, low, top, biome, tree density, grass, then
+/// the terrain blocks cover, rock and deep (u16 each).
+const COLUMN_BYTES: usize = 28;
 /// The columns under one chunk footprint.
 const SET_LEN: usize = CS * CS;
 /// The cache folder stays under this many bytes. Oldest-written files are deleted first.
@@ -69,6 +70,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("noise.rs", include_str!("noise.rs")),
     ("plan.rs", include_str!("plan.rs")),
     ("terrain.rs", include_str!("terrain.rs")),
+    ("trail.rs", include_str!("trail.rs")),
     ("landform.rs", include_str!("landform.rs")),
     ("model.rs", include_str!("model.rs")),
     ("rivernet.rs", include_str!("rivernet.rs")),
@@ -326,6 +328,9 @@ fn encode_columns(cols: &[Column]) -> Vec<u8> {
         raw.push(c.biome as u8);
         raw.extend(c.tree_density.to_bits().to_le_bytes());
         raw.extend(c.grass);
+        raw.extend(c.cover.to_le_bytes());
+        raw.extend(c.rock.to_le_bytes());
+        raw.extend(c.deep.to_le_bytes());
     }
     rle(&raw)
 }
@@ -355,6 +360,9 @@ fn decode_columns(b: &[u8]) -> Option<Vec<Column>> {
             biome: *BIOMES.get(c[14] as usize)?,
             tree_density: f32::from_bits(u32::from_le_bytes(c[15..19].try_into().ok()?)),
             grass: [c[19], c[20], c[21]],
+            cover: u16::from_le_bytes([c[22], c[23]]),
+            rock: u16::from_le_bytes([c[24], c[25]]),
+            deep: u16::from_le_bytes([c[26], c[27]]),
         });
     }
     Some(cols)
@@ -795,6 +803,9 @@ mod tests {
                 biome: BIOMES[i % BIOMES.len()],
                 tree_density: (i % 7) as f32 / 7.0,
                 grass: [i as u8, (i * 3) as u8, 7],
+                cover: (i * 7) as u16,
+                rock: (i * 11 + 1) as u16 | 0x100,
+                deep: u16::MAX - i as u16,
             })
             .collect();
         assert_eq!(decode_columns(&encode_columns(&cols)).unwrap(), cols);

@@ -1,5 +1,6 @@
 //! Turns the world plan into blocks, one chunk at a time, at any level of detail.
 //! A chunk never looks at another chunk, so chunks can be generated in any order or in parallel.
+use crate::block::BlockId;
 use crate::{
     block::{Axis, Block as B},
     chunk::{idx, Chunk},
@@ -11,6 +12,9 @@ use crate::{
     tree::{self, Tree, MAX_HEIGHT, MAX_REACH},
     ChunkPos, CS, CS3, SEA,
 };
+
+/// A coarse leaf cell needs at least 1 / this share of its blocks to be leaf (see `plant_trees`).
+const COARSE_LEAF_SHARE_DIV: u16 = 4;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard},
@@ -41,7 +45,7 @@ fn window_low(hs: &[Surface], n: usize, i: usize, k: usize) -> i32 {
 /// on the lower side, full blocks with amount 7 on top, so the step reads as a short fall instead of a wall of
 /// still water. These are exactly the blocks the fluid rule settles to (`fluid.rs`), so an edit beside a fall changes
 /// nothing it does not touch (`tests/river_fluid.rs`). Level 0 only; `cols` holds each column's `fall`.
-fn add_falls(d: &mut [u8], cols: &[Column], oy: i32) {
+fn add_falls(d: &mut [BlockId], cols: &[Column], oy: i32) {
     for (c_idx, c) in cols.iter().enumerate() {
         if c.fall == 0 {
             continue;
@@ -54,10 +58,10 @@ fn add_falls(d: &mut [u8], cols: &[Column], oy: i32) {
                 continue;
             }
             let cell = &mut d[idx(i, j as usize, k)];
-            if *cell == B::Air as u8 {
+            if *cell == B::Air as BlockId {
                 // What the fluid rule settles to: 7 beside the upper source, 8 under water.
                 let amount = if y == top { 7 } else { 8 };
-                *cell = crate::block::flow_block(amount).unwrap_or(B::Water as u8);
+                *cell = crate::block::flow_block(amount).unwrap_or(B::Water as BlockId);
             }
         }
     }
@@ -114,6 +118,7 @@ impl Generator {
         let blank = Surface {
             h: 0.0,
             on_trail: false,
+            trail_coarse: false,
             water: SEA,
             water_near: SEA,
         };
@@ -306,7 +311,7 @@ impl Generator {
     }
     pub fn generate(&self, pos: ChunkPos) -> Chunk {
         if self.outside(pos) {
-            return Chunk::uniform(B::Air as u8);
+            return Chunk::uniform(B::Air as BlockId);
         }
         self.build(pos, true)
     }
@@ -339,10 +344,11 @@ impl Generator {
         if exits && near.is_empty() {
             // cheap exits: all sky, or all deep rock
             if oy > hi + 16 {
-                return Chunk::uniform(B::Air as u8);
+                return Chunk::uniform(B::Air as BlockId);
             }
-            if oy + span < lo - 4 * cell {
-                return Chunk::uniform(B::Stone as u8);
+            // Deep rock is plain stone only where the columns hold no rock or slate variant (`build` fills those).
+            if oy + span < lo - 4 * cell && cols.iter().all(|c| c.rock == 0 && c.deep == 0) {
+                return Chunk::uniform(B::Stone as BlockId);
             }
         }
         // Filled one layer (one height `j`) at a time, so each layer is a contiguous run of the buffer and the
@@ -350,23 +356,36 @@ impl Generator {
         // the order of writes does not change the result. The per-column values are split into flat arrays
         // first, so the inner loop is plain selects over arrays and can run as SIMD.
         let mut low = [0i32; CS * CS];
-        let mut top = [0u8; CS * CS];
-        let mut under = [0u8; CS * CS];
+        let mut top = [0 as BlockId; CS * CS];
+        let mut under = [0 as BlockId; CS * CS];
+        let mut rock = [0 as BlockId; CS * CS];
+        let mut deep = [0 as BlockId; CS * CS];
         let mut height = [0i32; CS * CS];
         let mut wet = [0i32; CS * CS];
+        let stone_id = B::Stone as BlockId;
         for (c_idx, c) in cols.iter().enumerate() {
             low[c_idx] = c.low;
             wet[c_idx] = c.water;
             height[c_idx] = c.height;
-            top[c_idx] = c.top as u8;
+            // A cover (forest floor, coarse dirt, exposed rock) shows on the top; `top` still says what the column is.
+            top[c_idx] = if c.cover != 0 {
+                c.cover
+            } else {
+                c.top as BlockId
+            };
+            let band = if c.rock != 0 { c.rock } else { stone_id };
+            rock[c_idx] = band;
+            deep[c_idx] = if c.deep != 0 { c.deep } else { band };
             under[c_idx] = match c.top {
-                B::Sand => B::Sand,
-                B::Stone | B::DarkStone => c.top,
-                _ => B::Dirt,
-            } as u8;
+                B::Sand => B::Sand as BlockId,
+                B::Stone | B::DarkStone => band,
+                _ => B::Dirt as BlockId,
+            };
         }
-        let (water, air, stone) = (B::Water as u8, B::Air as u8, B::Stone as u8);
-        let mut d = vec![0u8; CS3];
+        let (water, air) = (B::Water as BlockId, B::Air as BlockId);
+        // The stone band: slate below `SLATE_DEPTH`, otherwise the column's own rock (plain stone by default).
+        let slate_y = crate::terrain::SLATE_DEPTH;
+        let mut d = vec![0 as BlockId; CS3];
         for (j, layer) in d.chunks_exact_mut(CS * CS).enumerate() {
             let y = oy + j as i32 * cell;
             let columns = layer
@@ -374,7 +393,10 @@ impl Generator {
                 .zip(low.iter())
                 .zip(height.iter())
                 .zip(wet.iter());
-            for ((((out, &lo), &hi), &w), (&t, &u)) in columns.zip(top.iter().zip(under.iter())) {
+            let bands = rock.iter().zip(deep.iter());
+            for (((((out, &lo), &hi), &w), (&t, &u)), (&r, &dp)) in
+                columns.zip(top.iter().zip(under.iter())).zip(bands)
+            {
                 *out = if y <= w && y + cell - 1 > lo {
                     water
                 } else if y > hi {
@@ -383,8 +405,10 @@ impl Generator {
                     t
                 } else if y + 4 * cell > hi {
                     u
+                } else if y < slate_y {
+                    dp
                 } else {
-                    stone
+                    r
                 };
             }
         }
@@ -462,7 +486,15 @@ impl Generator {
 
     /// Levels 3 and up are too coarse for single trees and too many to plant one by one. Each forest
     /// column is drawn as a short stack of its species' main leaf instead, so the far forest keeps its colour.
-    fn far_carpet(&self, d: &mut [u8], pos: ChunkPos, cols: &[Column], ox: i32, oy: i32, oz: i32) {
+    fn far_carpet(
+        &self,
+        d: &mut [BlockId],
+        pos: ChunkPos,
+        cols: &[Column],
+        ox: i32,
+        oy: i32,
+        oz: i32,
+    ) {
         let cell = pos.cell();
         let seed = self.terrain.plan.seed;
         let tall = (8 / cell).max(1);
@@ -500,7 +532,7 @@ impl Generator {
                 for j in 0..CS {
                     let y = oy + j as i32 * cell;
                     if y > c.height && y <= c.height + tall * cell {
-                        d[idx(i, j, k)] = leaf as u8;
+                        d[idx(i, j, k)] = leaf as BlockId;
                     }
                 }
             }
@@ -511,7 +543,7 @@ impl Generator {
     /// hash, so a tree that straddles two chunks comes out identical from both sides.
     /// At level 0 the trees are placed block for block. At a coarser level the same trees are drawn
     /// into the coarse cells they cover, so a far forest has the silhouette of the near one.
-    fn plant_trees(&self, d: &mut [u8], pos: ChunkPos, ox: i32, oy: i32, oz: i32) {
+    fn plant_trees(&self, d: &mut [BlockId], pos: ChunkPos, ox: i32, oy: i32, oz: i32) {
         const G: i32 = 7;
         let cell = pos.cell();
         let span = CS as i32 * cell;
@@ -520,7 +552,9 @@ impl Generator {
         // Coarse cells of this chunk, filled by trees. Merged into the air of `d` at the end.
         let mut over = vec![B::Air; CS3];
         // The species wood id of each coarse cell that holds wood (0 elsewhere): the cell keeps its own tree's log colour.
-        let mut over_wood = vec![0u8; CS3];
+        let mut over_wood = vec![0 as BlockId; CS3];
+        // Leaf blocks that fall in each coarse cell, so a cell the canopy only grazes can be left empty (see below).
+        let mut leaf_hits = vec![0u16; CS3];
         for gz in (oz - MAX_REACH).div_euclid(G)..=(oz + span + MAX_REACH).div_euclid(G) {
             for gx in (ox - MAX_REACH).div_euclid(G)..=(ox + span + MAX_REACH).div_euclid(G) {
                 let (tx, tz) = (
@@ -589,12 +623,15 @@ impl Generator {
                     ) else {
                         return;
                     };
+                    if cell > 1 && !tree::is_wood(b) {
+                        leaf_hits[a] = leaf_hits[a].saturating_add(1);
+                    }
                     if cell == 1 {
                         if d[a] == 0 || tree::is_wood(b) {
                             d[a] = if tree::is_wood(b) {
                                 tree.species.wood_id_along(axis)
                             } else {
-                                b as u8
+                                b as BlockId
                             };
                         }
                     } else if over[a] == B::Air || (!tree::is_wood(b) && tree::is_wood(over[a])) {
@@ -608,6 +645,19 @@ impl Generator {
                         };
                     }
                 });
+            }
+        }
+        if cell > 2 {
+            // A coarse cell takes a tree's leaf if any block of it lands there, so a canopy used to swell by up to a
+            // cell on every side: big cubes that hid the ground behind them. From level 2 up, a leaf cell now needs
+            // a quarter of its blocks to be leaf. Level 1 (2-block cells) keeps every hit: it swells by one block at
+            // most, and the far-level test needs every near leaf to have a cell above it. Wood is kept as it is. Every tree that reaches the cell is counted, so the result
+            // depends only on the seed and the cell, never on which chunk loaded first.
+            let need = ((cell * cell * cell) as u16 / COARSE_LEAF_SHARE_DIV).max(2);
+            for a in 0..CS3 {
+                if !tree::is_wood(over[a]) && over[a] != B::Air && leaf_hits[a] < need {
+                    over[a] = B::Air;
+                }
             }
         }
         if cell > 1 {
@@ -663,7 +713,7 @@ impl Generator {
                     d[a] = if tree::is_wood(b) && over_wood[a] != 0 {
                         over_wood[a]
                     } else {
-                        b as u8
+                        b as BlockId
                     };
                 }
             }
@@ -683,7 +733,7 @@ fn landmark_cell(
     cell: i32,
     seed: u64,
     spawn: &dyn SpawnContent,
-) -> Option<u8> {
+) -> Option<BlockId> {
     for dy in (y0..y0 + cell).rev() {
         for dz in z0..z0 + cell {
             for dx in x0..x0 + cell {
@@ -692,7 +742,7 @@ fn landmark_cell(
                 let found = if cell == 1 {
                     landmark_id(kind, dx, dy, dz, seed, spawn)
                 } else {
-                    landmark_block(kind, dx, dy, dz, seed, spawn).map(|b| b as u8)
+                    landmark_block(kind, dx, dy, dz, seed, spawn).map(|b| b as BlockId)
                 };
                 if let Some(b) = found {
                     return Some(b);
@@ -712,13 +762,13 @@ fn landmark_id(
     dz: i32,
     seed: u64,
     spawn: &dyn SpawnContent,
-) -> Option<u8> {
+) -> Option<BlockId> {
     if matches!(kind, Kind::SpawnPlaza) {
         if let Some(id) = spawn.state_block(dx, dy, dz, seed) {
             return Some(id);
         }
     }
-    landmark_block(kind, dx, dy, dz, seed, spawn).map(|b| b as u8)
+    landmark_block(kind, dx, dy, dz, seed, spawn).map(|b| b as BlockId)
 }
 
 /// The shape of each landmark as a function: given an offset from its centre at ground level,

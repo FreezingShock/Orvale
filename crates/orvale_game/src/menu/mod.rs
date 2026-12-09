@@ -370,6 +370,8 @@ impl Builtin {
     /// The title screen opens first, except in capture mode, where the preset picks the screen. The menus are liquid
     /// glass unless TERRANE_MENU_THEME=stone asks for the stone theme.
     pub fn new() -> Builtin {
+        // The item tooltips the engine HUD draws (hotbar and empty gear slots) come from this crate.
+        terrane_app::hud::set_tip_source(&crate::hud_tip::ITEM_TIPS);
         let capture_on = std::env::var_os("TERRANE_CAPTURE").is_some();
         let mut menu = if capture_on {
             let mut m = Menu::default();

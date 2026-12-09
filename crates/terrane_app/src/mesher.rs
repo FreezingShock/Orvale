@@ -5,6 +5,7 @@ use crate::mesh::{block_light_on, expand, lamp_points, Vertex};
 use crate::pool::Ranges;
 use crate::{player, water};
 use std::sync::Arc;
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::{prop_block_marks, AIR},
     chunk::{idx, Chunk},
@@ -76,7 +77,7 @@ pub(crate) fn start(
     leaf: u8,
     threads: usize,
     plants: &'static dyn PlantContent,
-    colors: fn(u8) -> [u8; 3],
+    colors: fn(BlockId) -> [u8; 3],
 ) -> Pending {
     let mut reads: Vec<ChunkPos> = jobs
         .iter()
@@ -118,7 +119,7 @@ pub(crate) fn start(
 
 /// The padded block light of a chunk (`PADDED_LEN`, the mesher's layout). The finest level reads its 26 neighbours
 /// so a lantern across a border lights this chunk; coarser levels flood their own padding.
-fn block_light(world: &Shared, pos: ChunkPos, padded: &[u8]) -> Vec<u8> {
+fn block_light(world: &Shared, pos: ChunkPos, padded: &[BlockId]) -> Vec<u8> {
     use terrane_core::light::{crop, flood, flood_n, REACH};
     if pos.lod != 0 {
         let mut l = vec![0u8; padded.len()];
@@ -150,7 +151,7 @@ fn build_one(
     open: [bool; 6],
     leaf: u8,
     plants: &dyn PlantContent,
-    colors: fn(u8) -> [u8; 3],
+    colors: fn(BlockId) -> [u8; 3],
 ) -> Built {
     // The padded blocks are read once: the mesh and, when block light is on, the flood fill both use them.
     let padded = world.padded(pos, open);
@@ -217,7 +218,7 @@ fn ground_props(
     p: ChunkPos,
     chunk: &Chunk,
     plants: &dyn PlantContent,
-    padded: &[u8],
+    padded: &[BlockId],
 ) -> Vec<Prop> {
     let cs = CS as i32;
     let gen = world.gen();
@@ -238,7 +239,7 @@ fn ground_props(
     // Plants the player put down are blocks the game draws by the prop layer: one prop in each such cell. With no
     // marked blocks (an engine without a game's plants) the scan is skipped.
     let marks = prop_block_marks();
-    if marks == [0; 4] {
+    if marks.iter().all(|&m| m == 0) {
         return props;
     }
     // A chunk whose palette holds no marked block has nothing to scan: the common case, skipped without reading a cell.
@@ -277,6 +278,10 @@ fn ground_props(
                     let at = |l: usize, d: i32| (l as i32 + 1 + d.clamp(-1, 1)) as usize;
                     padded[terrane_core::mesh::pidx(at(lx, dx), at(ly, dy), at(lz, dz))]
                 };
+                // A prop held back while something else draws it moving is left out.
+                if terrane_core::block::prop_held(x, y, z) {
+                    continue;
+                }
                 if let Some(prop) = plants.placed(plan, x, y, z, &cols[lx + lz * CS], b, &near) {
                     props.push(prop);
                 }

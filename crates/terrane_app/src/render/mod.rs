@@ -37,6 +37,7 @@ pub(crate) mod shadow;
 
 use crate::{gpu_cull, gpu_time, pacing, pool, water};
 use std::sync::Arc;
+use terrane_core::block::BlockId;
 use terrane_ui::glass::Glass;
 use winit::window::Window;
 
@@ -356,7 +357,9 @@ pub(crate) struct Gpu {
     pub(crate) outline_count: u32,
     pub(crate) outline_halo_count: u32,
     /// The block the outline is round, from the last `set_outline`. `build_outline` rebuilds the quads each frame.
-    pub(crate) outline_block: Option<([i32; 3], u8)>,
+    pub(crate) outline_block: Option<([i32; 3], BlockId)>,
+    /// The second cell of a two-cell block (a door), which the outline wraps with the first.
+    pub(crate) outline_other: Option<[i32; 3]>,
     /// The crack lines on a block being broken: a line list in a dark shade, drawn after the outline.
     pub(crate) crack: wgpu::RenderPipeline,
     pub(crate) crack_buf: wgpu::Buffer,
@@ -394,8 +397,13 @@ impl Gpu {
     /// Show the outline of `block` (whose id is `id`), or hide it with `None`. The edges are rebuilt each frame by
     /// `build_outline`, so their width stays the same on screen at any distance. A model block (a lantern) is outlined
     /// round its own box, not its cell.
-    pub(crate) fn set_outline(&mut self, block: Option<([i32; 3], u8)>) {
+    pub(crate) fn set_outline(
+        &mut self,
+        block: Option<([i32; 3], BlockId)>,
+        other: Option<[i32; 3]>,
+    ) {
         self.outline_block = block;
+        self.outline_other = other;
         if block.is_none() {
             self.outline_count = 0;
             self.outline_halo_count = 0;
@@ -418,8 +426,14 @@ impl Gpu {
             2.0 * (OUTLINE_FOV_DEG.to_radians() * 0.5).tan() / self.config.height.max(1) as f32;
         let bounds =
             terrane_core::model::info(id).map_or([0.0, 0.0, 0.0, 1.0, 1.0, 1.0], |i| i.bounds);
-        let lo = [0, 1, 2].map(|a| b[a] as f32 + bounds[a] - GROW);
-        let hi = [0, 1, 2].map(|a| b[a] as f32 + bounds[a + 3] + GROW);
+        let mut lo = [0, 1, 2].map(|a| b[a] as f32 + bounds[a] - GROW);
+        let mut hi = [0, 1, 2].map(|a| b[a] as f32 + bounds[a + 3] + GROW);
+        if let Some(o) = self.outline_other {
+            for a in 0..3 {
+                lo[a] = lo[a].min(o[a] as f32 + bounds[a] - GROW);
+                hi[a] = hi[a].max(o[a] as f32 + bounds[a + 3] + GROW);
+            }
+        }
         let corner = |i: usize| [0, 1, 2].map(|a| if (i >> a) & 1 == 1 { hi[a] } else { lo[a] });
         let mut halo: Vec<[f32; 3]> = Vec::with_capacity(72);
         let mut line: Vec<[f32; 3]> = Vec::with_capacity(72);
@@ -456,8 +470,8 @@ impl Gpu {
 
     /// Draw the cracks of a break in progress on every face of `block`: `stage` 0 to 9 shows more of them. Each
     /// crack is a fixed set of lines in the face's own square, so the same stage always looks the same.
-    pub(crate) fn set_cracks(&mut self, crack: Option<([i32; 3], u8, [f32; 2])>) {
-        let Some((b, stage, [y0, y1])) = crack else {
+    pub(crate) fn set_cracks(&mut self, crack: Option<([i32; 3], u8, [f32; 6])>) {
+        let Some((b, stage, bx)) = crack else {
             self.crack_count = 0;
             return;
         };
@@ -487,9 +501,9 @@ impl Gpu {
         for axis in 0..3 {
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
             for side in [0.0f32, 1.0] {
-                // The face sits a hair outside the block on the side it faces.
-                // (A slab's flat faces sit at its own top and bottom, `y0` and `y1`.)
-                let (lo, hi) = if axis == 1 { (y0, y1) } else { (0.0, 1.0) };
+                // The face sits a hair outside the block on the side it faces. The cracks cover the block's own box
+                // (a slab's half, a door's thin slab), not always the whole cell.
+                let (lo, hi) = (bx[axis], bx[axis + 3]);
                 let plane = if side == 0.0 {
                     b[axis] as f32 + lo - GROW
                 } else {
@@ -499,15 +513,9 @@ impl Gpu {
                     for k in [0usize, 2] {
                         let mut p = [0.0f32; 3];
                         p[axis] = plane;
-                        p[u] = b[u] as f32 + seg[k];
-                        p[v] = b[v] as f32 + seg[k + 1];
-                        // On a side face the vertical coordinate runs over the slab's half, not the whole cell.
-                        if u == 1 {
-                            p[u] = b[u] as f32 + y0 + seg[k] * (y1 - y0);
-                        }
-                        if v == 1 {
-                            p[v] = b[v] as f32 + y0 + seg[k + 1] * (y1 - y0);
-                        }
+                        // Along each in-face axis the segment runs over the box's extent.
+                        p[u] = b[u] as f32 + bx[u] + seg[k] * (bx[u + 3] - bx[u]);
+                        p[v] = b[v] as f32 + bx[v] + seg[k + 1] * (bx[v + 3] - bx[v]);
                         points.push(p);
                     }
                 }

@@ -11,6 +11,8 @@ pub const WARP_Z: u64 = 6;
 pub const HILLS: u64 = 1;
 pub const RIDGE: u64 = 2;
 pub const MOUNTAIN_DETAIL: u64 = 3;
+/// Crags and gullies on the high mountains (added 8 Dec 2026, replaces stepped benches there).
+pub const MOUNTAIN_CRAG: u64 = 0x5BA;
 pub const SEA_FLOOR: u64 = 20;
 // --- terrain.rs: seabed and shore ---
 pub const SEABED_PATCH: u64 = 50;
@@ -37,6 +39,8 @@ pub const ISLAND_SIZE: u64 = 0x63;
 pub const ISLAND_PEAK: u64 = 0x64;
 pub const ISLAND_HILLS: u64 = 0x60;
 pub const ISLAND_WARP_Z: u64 = 0x5E;
+/// Autumn ground: the field that mixes the lighter olive into the grass, so autumn reads as patches of shade.
+pub const AUTUMN_SHADE: u64 = 0x5F;
 pub const WOOD: u64 = 0x90D;
 pub const GROVE: u64 = 0x90E;
 // --- terrain.rs: spawn ring relief (rolling ground past the spawn pad) ---
@@ -56,6 +60,9 @@ pub const LANDMARK_RING_ANGLE: u64 = 0xA11;
 pub const LANDMARK_RING_DIST: u64 = 0xB22;
 pub const TRAIL_WARP_X: u64 = 0x77;
 pub const TRAIL_WARP_Z: u64 = 0x78;
+pub const TRAIL_WIDTH: u64 = 0x79;
+pub const TRAIL_EDGE: u64 = 0x7A;
+pub const TRAIL_EDGE_CLUMP: u64 = 0x7B;
 // --- gen.rs: trees and landmarks ---
 pub const TREE_CELL_X: u64 = 0x51;
 pub const TREE_CELL_Z: u64 = 0x52;
@@ -114,3 +121,9 @@ pub const GLADE: u64 = 0xC230;
 // --- rivernet.rs: drainage nodes and river bends (natural water rework, 7 Dec 2026) ---
 pub const RIVER_NODE: u64 = 0xC240;
 pub const RIVER_BEND: u64 = 0xC250;
+// --- terrain blocks (ground covers and rock variants, 9 Dec 2026): forest floor, coarse dirt, granite, andesite, slate ---
+pub const FOREST_FLOOR: u64 = 0xC300;
+pub const COARSE_PATCH: u64 = 0xC310;
+pub const ROCK_MIX: u64 = 0xC320;
+pub const ROCK_KIND: u64 = 0xC330;
+pub const ROCK_DEEP: u64 = 0xC340;

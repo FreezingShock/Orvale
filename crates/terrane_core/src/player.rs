@@ -8,6 +8,7 @@
 //! Fly mode drops gravity. It still collides with blocks unless `noclip` is set, which makes a free camera that
 //! passes through them.
 
+use crate::block::BlockId;
 use crate::block::AIR;
 use crate::world::World;
 
@@ -122,7 +123,7 @@ const MAX_SUBSTEP: f32 = 1.0 / 60.0;
 const UNSTICK_STEPS: u32 = 400;
 
 #[cfg(test)]
-const WATER: u8 = crate::block::Block::Water as u8;
+const WATER: BlockId = crate::block::Block::Water as BlockId;
 
 /// Jump launch speed that reaches `JUMP_HEIGHT` under `GRAVITY` (v = sqrt(2gh)).
 pub fn jump_speed() -> f32 {
@@ -145,18 +146,18 @@ pub fn gravity_step(vy: f32, h: f32) -> f32 {
 
 /// What the body reads from the world. `World` implements it; tests use their own grid.
 pub trait Blocks {
-    fn block(&mut self, x: i32, y: i32, z: i32) -> u8;
+    fn block(&mut self, x: i32, y: i32, z: i32) -> BlockId;
 }
 
 impl Blocks for World {
-    fn block(&mut self, x: i32, y: i32, z: i32) -> u8 {
+    fn block(&mut self, x: i32, y: i32, z: i32) -> BlockId {
         self.get_block(x, y, z)
     }
 }
 
 /// Air, water and the walk-through plants the game draws as props (`block::is_prop_block`) are passable. Every
 /// other block is solid.
-pub fn is_solid(b: u8) -> bool {
+pub fn is_solid(b: BlockId) -> bool {
     b != AIR && !crate::block::is_water(b) && !crate::block::is_prop_block(b)
 }
 
@@ -315,6 +316,7 @@ impl Player {
     /// `events` holds what happened during this call.
     pub fn step(&mut self, world: &mut impl Blocks, input: Input, dt: f32) {
         self.events = 0;
+        free_soft_cells(world, self.feet);
         let mut left = dt.max(0.0);
         while left > 0.0 {
             let h = left.min(MAX_SUBSTEP);
@@ -680,6 +682,10 @@ fn bounds(feet: [f32; 3]) -> ([f32; 3], [f32; 3]) {
 
 /// Inclusive range of block cells the body overlaps. The edges are shrunk by `EPS`, so a body that
 /// touches a face does not count as inside the block beyond it.
+fn cells_of(feet: [f32; 3]) -> ([i32; 3], [i32; 3]) {
+    cells(feet)
+}
+
 fn cells(feet: [f32; 3]) -> ([i32; 3], [i32; 3]) {
     let (lo, hi) = bounds(feet);
     let a = lo.map(|v| (v + EPS).floor() as i32);
@@ -687,11 +693,41 @@ fn cells(feet: [f32; 3]) -> ([i32; 3], [i32; 3]) {
     (a, b)
 }
 
+thread_local! {
+    /// Cells holding a soft collider the body was already inside at the start of the step (see
+    /// `block::mark_soft_collider`): they do not block until the body is out of them.
+    static FREED: std::cell::RefCell<Vec<[i32; 3]>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Works out the cells a door has shut on, for this step.
+fn free_soft_cells(world: &mut impl Blocks, feet: [f32; 3]) {
+    let mut cells = Vec::new();
+    if crate::block::has_soft_colliders() {
+        let (a, b) = cells_of(feet);
+        for x in a[0]..=b[0] {
+            for y in a[1]..=b[1] {
+                for z in a[2]..=b[2] {
+                    let id = world.block(x, y, z);
+                    if crate::block::is_soft_collider(id) {
+                        if let Some(bx) = crate::block::collider(id) {
+                            let (lo, hi) = bounds(feet);
+                            if overlaps(lo, hi, [x, y, z], bx) {
+                                cells.push([x, y, z]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    FREED.with(|f| *f.borrow_mut() = cells);
+}
+
 const FULL: [f32; 6] = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
 
 /// The box a block fills in its cell: the whole cell when it is solid, its own collider when it has one (a slab, a
 /// fence), nothing otherwise. Water and air are nothing.
-fn cell_box(b: u8) -> Option<[f32; 6]> {
+fn cell_box(b: BlockId) -> Option<[f32; 6]> {
     if let Some(c) = crate::block::collider(b) {
         return Some(c);
     }
@@ -704,6 +740,9 @@ fn cell_box(b: u8) -> Option<[f32; 6]> {
 fn box_at(world: &mut impl Blocks, x: i32, y: i32, z: i32) -> Option<[f32; 6]> {
     if y < 0 {
         return Some(FULL);
+    }
+    if crate::block::has_soft_colliders() && FREED.with(|f| f.borrow().contains(&[x, y, z])) {
+        return None;
     }
     let own = cell_box(world.block(x, y, z));
     if y == 0 || !crate::block::has_tall_colliders() {
@@ -726,6 +765,28 @@ fn box_at(world: &mut impl Blocks, x: i32, y: i32, z: i32) -> Option<[f32; 6]> {
 }
 
 /// Is a cell a whole solid cube? Mantling and ledges only count whole cubes. Everything below the floor is.
+/// Every collision box of cell (x, y, z): a shaped block's (a stair's, from its neighbours), else the one `box_at`
+/// gives. Boxes are for the cell's own block only; a tall collider's spill comes in through `box_at`.
+fn boxes_at(world: &mut impl Blocks, x: i32, y: i32, z: i32) -> crate::block::Boxes {
+    if y >= 0 {
+        let b = world.block(x, y, z);
+        let shaped =
+            crate::block::shaped_boxes(b, &mut |dx, dy, dz| world.block(x + dx, y + dy, z + dz));
+        if let Some(bx) = shaped {
+            return bx;
+        }
+    }
+    let mut out = crate::block::Boxes {
+        boxes: [[0.0; 6]; crate::block::MAX_BOXES],
+        n: 0,
+    };
+    if let Some(c) = box_at(world, x, y, z) {
+        out.boxes[0] = c;
+        out.n = 1;
+    }
+    out
+}
+
 fn solid_at(world: &mut impl Blocks, x: i32, y: i32, z: i32) -> bool {
     box_at(world, x, y, z) == Some(FULL)
 }
@@ -760,7 +821,10 @@ fn touches(world: &mut impl Blocks, feet: [f32; 3], water: bool) -> bool {
                 let hit = if water {
                     crate::block::is_water(world.block(x, y, z))
                 } else {
-                    box_at(world, x, y, z).is_some_and(|bx| overlaps(lo, hi, [x, y, z], bx))
+                    boxes_at(world, x, y, z)
+                        .list()
+                        .iter()
+                        .any(|&bx| overlaps(lo, hi, [x, y, z], bx))
                 };
                 if hit {
                     return true;
@@ -798,31 +862,31 @@ fn sweep(world: &mut impl Blocks, feet: [f32; 3], axis: usize, d: f32) -> (f32, 
     for x in r[0].0..=r[0].1 {
         for y in r[1].0..=r[1].1 {
             for z in r[2].0..=r[2].1 {
-                let Some(bx) = box_at(world, x, y, z) else {
-                    continue;
-                };
-                let c = [x, y, z];
-                // Across the move the box must lie under the body's footprint; along it, the box must be ahead.
-                let mut across = true;
-                for o in 0..3 {
-                    if o != axis {
-                        let (bl, bh) = (c[o] as f32 + bx[o], c[o] as f32 + bx[o + 3]);
-                        across &= lo[o] < bh - EPS && hi[o] > bl + EPS;
+                let boxes = boxes_at(world, x, y, z);
+                for &bx in boxes.list() {
+                    let c = [x, y, z];
+                    // Across the move the box must lie under the body's footprint; along it, the box must be ahead.
+                    let mut across = true;
+                    for o in 0..3 {
+                        if o != axis {
+                            let (bl, bh) = (c[o] as f32 + bx[o], c[o] as f32 + bx[o + 3]);
+                            across &= lo[o] < bh - EPS && hi[o] > bl + EPS;
+                        }
                     }
+                    if !across {
+                        continue;
+                    }
+                    let gap = if sign > 0.0 {
+                        c[axis] as f32 + bx[axis] - hi[axis]
+                    } else {
+                        lo[axis] - (c[axis] as f32 + bx[axis + 3])
+                    };
+                    // A part box that lies wholly behind the leading face does not stop the move.
+                    if bx != FULL && gap < -EPS {
+                        continue;
+                    }
+                    best = best.min(gap.max(0.0));
                 }
-                if !across {
-                    continue;
-                }
-                let gap = if sign > 0.0 {
-                    c[axis] as f32 + bx[axis] - hi[axis]
-                } else {
-                    lo[axis] - (c[axis] as f32 + bx[axis + 3])
-                };
-                // A part box that lies wholly behind the leading face does not stop the move.
-                if bx != FULL && gap < -EPS {
-                    continue;
-                }
-                best = best.min(gap.max(0.0));
             }
         }
     }
@@ -892,19 +956,19 @@ mod tests {
     use crate::block::Block;
 
     const DT: f32 = 1.0 / 60.0;
-    const STONE: u8 = Block::Stone as u8;
+    const STONE: BlockId = Block::Stone as BlockId;
 
     /// A block grid made from a function of the cell position.
-    struct Grid<F: Fn(i32, i32, i32) -> u8>(F);
+    struct Grid<F: Fn(i32, i32, i32) -> BlockId>(F);
 
-    impl<F: Fn(i32, i32, i32) -> u8> Blocks for Grid<F> {
-        fn block(&mut self, x: i32, y: i32, z: i32) -> u8 {
+    impl<F: Fn(i32, i32, i32) -> BlockId> Blocks for Grid<F> {
+        fn block(&mut self, x: i32, y: i32, z: i32) -> BlockId {
             (self.0)(x, y, z)
         }
     }
 
     /// Stone floor whose top is at y = 10 (cells with y < 10 are stone), air above.
-    fn floor() -> Grid<impl Fn(i32, i32, i32) -> u8> {
+    fn floor() -> Grid<impl Fn(i32, i32, i32) -> BlockId> {
         Grid(|_, y, _| if y < 10 { STONE } else { AIR })
     }
 
@@ -1658,10 +1722,10 @@ mod tests {
         // Floor at y <= 9 (top 10). A flow of amount 4 (surface 10.5) in the cell y = 10 under the body, and the
         // eye at height 10.2 (in the cell y = 10, below its surface 10.5): submerged.
         let water = flow_block(4).unwrap();
-        let grid = |eye_water: u8| {
+        let grid = |eye_water: BlockId| {
             move |x: i32, y: i32, _z: i32| {
                 if y < 0 || y <= 9 {
-                    Block::Stone as u8
+                    Block::Stone as BlockId
                 } else if y == 10 && x == 0 {
                     water
                 } else if y == 11 && x == 0 {
@@ -1678,19 +1742,46 @@ mod tests {
         assert!(!p.submerged, "eye in air must not be submerged");
         // Deep: a source fills the eye's cell, eye at 11.62 is below its top at 12.
         let mut q = Player::new([0.5, 10.0, 0.5]);
-        q.step(&mut Grid(grid(Block::Water as u8)), Input::default(), 0.01);
+        q.step(
+            &mut Grid(grid(Block::Water as BlockId)),
+            Input::default(),
+            0.01,
+        );
         assert!(q.submerged);
     }
     // Block ids for the collision-box tests. The marks are global, so these ids are the ones nothing else uses.
-    const SLAB_LOW: u8 = 250;
-    const SLAB_HIGH: u8 = 251;
-    const FENCE: u8 = 252;
+    const SLAB_LOW: BlockId = 250;
+    const SLAB_HIGH: BlockId = 251;
+    const FENCE: BlockId = 252;
 
     fn mark_shapes() {
         crate::block::mark_slab_block(SLAB_LOW, STONE, crate::block::SlabHalf::Bottom);
         crate::block::mark_slab_block(SLAB_HIGH, STONE, crate::block::SlabHalf::Top);
         crate::block::mark_prop_block(FENCE);
         crate::block::mark_collider(FENCE, [0.2, 0.0, 0.2, 0.8, 1.5, 0.8]);
+    }
+
+    const SOFT_DOOR: BlockId = 253;
+
+    #[test]
+    fn a_soft_collider_blocks_a_body_outside_but_lets_one_inside_walk_out() {
+        crate::block::mark_collider(SOFT_DOOR, [0.0, 0.0, 0.0, 1.0, 1.0, 0.25]);
+        crate::block::mark_soft_collider(SOFT_DOOR);
+        let mut w = Grid(|x, y, z| match (x, y, z) {
+            (_, y, _) if y < 10 => STONE,
+            (0, 10..=11, 0) => SOFT_DOOR,
+            _ => AIR,
+        });
+        // Outside, walking into it: stopped.
+        let mut p = walk(0.5, 10.0, -1.0);
+        run(&mut p, &mut w, forward(0.0, 1.0), 1.5);
+        assert!(p.feet[2] < 0.0, "stopped at the door, z {}", p.feet[2]);
+        // Inside it when it shut: walks straight out the far side, and it is solid again behind them.
+        let mut q = walk(0.5, 10.0, 0.1);
+        run(&mut q, &mut w, forward(0.0, 1.0), 1.5);
+        assert!(q.feet[2] > 1.0, "walked out, z {}", q.feet[2]);
+        run(&mut q, &mut w, forward(0.0, -1.0), 1.5);
+        assert!(q.feet[2] > 0.25, "blocked coming back, z {}", q.feet[2]);
     }
 
     #[test]

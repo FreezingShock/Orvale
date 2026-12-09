@@ -12,7 +12,9 @@ impl App {
         let Some(mut run) = self.script.take() else {
             return;
         };
-        for act in run.advance(Instant::now()) {
+        let now = Instant::now();
+        run.landed_frame(self.player.body.on_ground, now);
+        for act in run.advance(now) {
             self.script_act(&mut run, act);
         }
         self.script = Some(run);
@@ -59,7 +61,12 @@ impl App {
                     self.on_mouse_release(key);
                 }
             }
-            Act::Scroll(lines) => self.on_scroll(MouseScrollDelta::LineDelta(0.0, lines)),
+            Act::Scroll(lines) => {
+                if let Some(gpu) = self.gpu.as_mut() {
+                    gpu.ui.inject_wheel(lines);
+                }
+                self.on_scroll(MouseScrollDelta::LineDelta(0.0, lines));
+            }
             Act::Give { item, n, prefix } => {
                 let given = match &prefix {
                     Some(p) => self.give_prefixed(&item, n, p),
@@ -75,6 +82,12 @@ impl App {
                 }
             }
             Act::Look(dx, dy) => self.on_look(dx, dy),
+            Act::NoBody => self.hide_body = true,
+            Act::Hold => {
+                // Flight: no gravity, no collision, so the camera stays where a `stand` put it.
+                self.player.body.fly = true;
+                self.player.body.vel = [0.0; 3];
+            }
             Act::Stand { at, yaw, pitch } => {
                 // No settle at the spawn: the script puts the body where it means it to be.
                 self.spawn_settle = false;
@@ -110,7 +123,7 @@ impl App {
             Act::Shot(_) => {}
             Act::Log(label) => {
                 let line = format!(
-                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2}",
+                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2} hp {:.1}",
                     self.mode.mode(),
                     open_word(self.hud.pack_open),
                     open_word(self.hud.book_open),
@@ -127,6 +140,7 @@ impl App {
                     self.player.body.feet[0],
                     self.player.body.feet[1],
                     self.player.body.feet[2],
+                    self.vitals.hp,
                 );
                 let text = if label.is_empty() {
                     line
@@ -161,7 +175,7 @@ impl App {
     /// Whether a checked state holds right now, and the line the report shows for it.
     /// The name of the block the aim meets, as the blocks table names it (`none` when nothing is aimed at).
     fn aimed_name(&self) -> &'static str {
-        self.aimed.map_or("none", |a| self.profile.block_name(a.id))
+        self.aimed.map_or("none", |a| a.name)
     }
 
     fn script_check(&self, check: &Check) -> (bool, String) {
@@ -198,6 +212,56 @@ impl App {
                     format!("expect menu {} (got {})", open_word(*want), open_word(got)),
                 )
             }
+            Check::SlotBag { n, item } => {
+                let got = self.profile.bag_key(*n);
+                (
+                    got == item,
+                    format!("expect slot bag {n} {} (got {got})", shown(item)),
+                )
+            }
+            Check::SlotHot { col, item } => {
+                let got = self
+                    .profile
+                    .hotbar
+                    .binding(*col)
+                    .map_or("", |b| self.profile.bag_key(b));
+                (
+                    got == item,
+                    format!("expect slot hot {col} {} (got {got})", shown(item)),
+                )
+            }
+            Check::Grid { cell, item, count } => {
+                let (got, n) = self.hud.grid[*cell].map_or(("", 0), |(k, n)| (k, n));
+                let counted = count.is_none_or(|c| c == n);
+                (
+                    got == item && counted,
+                    format!(
+                        "expect grid {cell} {} {} (got {} x{n})",
+                        shown(item),
+                        count.map_or(String::new(), |c| format!("x{c}")),
+                        shown(got)
+                    ),
+                )
+            }
+            Check::Owned { item, n } => {
+                let got = self.hud.owned(&self.profile, item);
+                (
+                    got == *n,
+                    format!("expect owned {item} {n} (bag + grid + hand = {got})"),
+                )
+            }
+            Check::Hand(held) => {
+                // A stack in the hand: one held by click or dragged from the bag, or one taken from the creative grid.
+                let got = self.hud.drag.is_some() || self.hud.creative_hand.is_some();
+                (
+                    got == *held,
+                    format!(
+                        "expect hand {} (got {})",
+                        if *held { "held" } else { "empty" },
+                        if got { "held" } else { "empty" }
+                    ),
+                )
+            }
             Check::Held(item) => {
                 let got = self.profile.held_key();
                 (got == item, format!("expect held {item} (got {got})"))
@@ -227,6 +291,13 @@ impl App {
                 (
                     got == item,
                     format!("expect gear {slot} {want} (got {shown})"),
+                )
+            }
+            Check::Health { min, max } => {
+                let hp = self.vitals.hp;
+                (
+                    (*min..=*max).contains(&hp),
+                    format!("expect health {min} to {max} (got {hp:.1})"),
                 )
             }
             Check::Pos { at, tol } => {
@@ -267,6 +338,15 @@ impl App {
         if run.failed > 0 {
             eprintln!("script: {} check(s) failed", run.failed);
         }
+    }
+}
+
+/// How a key shows in a report: `none` for an empty one.
+fn shown(item: &str) -> &str {
+    if item.is_empty() {
+        "none"
+    } else {
+        item
     }
 }
 

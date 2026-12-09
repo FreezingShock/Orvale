@@ -13,6 +13,7 @@
 //! `TRN5` on the next flush. An older build reads a `TRN5` file as damaged and keeps a copy of it before it rewrites.
 //!
 //! Also holds the whole-chunk codec (`encode` / `decode`) that the generated-chunk cache uses for its records.
+use crate::block::{BlockId, ID_SPACE};
 use crate::{chunk::Chunk, edit::Overrides, ids::Names, ChunkPos, CS3};
 use std::{
     collections::{HashMap, HashSet},
@@ -26,7 +27,7 @@ type RKey = (i32, i32, i32);
 type RegionChunks = HashMap<(u8, u8, u8), Vec<u8>>;
 
 /// The format this build writes: the magic, then batches of block names and chunk records (see the module docs).
-const MAGIC: &[u8; 4] = b"TRN5";
+const MAGIC: &[u8; 4] = b"TRN6";
 /// One batch of canonical block names (`namespace:name`), then the chunk records. Read, and rewritten as `MAGIC` on the
 /// next flush.
 const NAMES_MAGIC: &[u8; 4] = b"TRN4";
@@ -45,17 +46,21 @@ pub struct BlockIds {
     pub table: Names,
     /// Names of the blocks in an old `TRN2` file, by the number it wrote. Empty means the numbers are the ids.
     pub legacy: &'static [&'static str],
+    /// Retired names and the name each reads as now: a save that names the first reads the second, so a block that
+    /// no longer generates still loads. Empty when nothing is retired.
+    pub retired: &'static [(&'static str, &'static str)],
 }
 
 impl BlockIds {
     pub const UNNAMED: BlockIds = BlockIds {
         table: Names::new("unnamed", &[]),
         legacy: &[],
+        retired: &[],
     };
 
     /// The name a block is written under: its canonical table name (`namespace:name`), or `#<number>` when the table
     /// has no such entry. Reading takes either form.
-    pub fn name_for(&self, id: u8) -> String {
+    pub fn name_for(&self, id: BlockId) -> String {
         match self.table.canonical_of(id as usize) {
             Some(name) => name,
             None if self.table.names.is_empty() => format!("#{id}"),
@@ -64,15 +69,24 @@ impl BlockIds {
     }
 
     /// The block id a written name stands for, or None when this table has no such block.
-    pub fn id_for(&self, name: &str) -> Option<u8> {
+    pub fn id_for(&self, name: &str) -> Option<BlockId> {
         if self.table.names.is_empty() {
             return name.strip_prefix('#')?.parse().ok();
         }
-        self.table.id_of(name).and_then(|i| u8::try_from(i).ok())
+        // A retired name reads as the name it became. Keys may carry a namespace (`ns:name`).
+        let bare = name.rsplit(':').next().unwrap_or(name);
+        let name = self
+            .retired
+            .iter()
+            .find(|(old, _)| *old == bare)
+            .map_or(name, |(_, new)| *new);
+        self.table
+            .id_of(name)
+            .and_then(|i| BlockId::try_from(i).ok())
     }
 
     /// The name an old `TRN2` file gave block number `b`.
-    fn legacy_name(&self, b: u8) -> Option<String> {
+    fn legacy_name(&self, b: BlockId) -> Option<String> {
         if self.legacy.is_empty() {
             return Some(format!("#{b}"));
         }
@@ -126,7 +140,7 @@ fn split(p: ChunkPos) -> (RKey, (u8, u8, u8)) {
 pub fn encode(c: &Chunk) -> Vec<u8> {
     let mut o = vec![c.bits];
     o.extend((c.palette.len() as u16).to_le_bytes());
-    o.extend(&c.palette);
+    o.extend(c.palette.iter().flat_map(|b| b.to_le_bytes()));
     o.extend((c.data.len() as u32).to_le_bytes());
     let mut i = 0;
     while i < c.data.len() {
@@ -146,8 +160,12 @@ pub fn encode(c: &Chunk) -> Vec<u8> {
 pub fn decode(b: &[u8]) -> Option<Chunk> {
     let bits = *b.first()?;
     let np = u16::from_le_bytes(b.get(1..3)?.try_into().ok()?) as usize;
-    let palette = b.get(3..3 + np)?.to_vec();
-    let mut at = 3 + np;
+    let palette: Vec<BlockId> = b
+        .get(3..3 + 2 * np)?
+        .chunks_exact(2)
+        .map(|e| BlockId::from_le_bytes([e[0], e[1]]))
+        .collect();
+    let mut at = 3 + 2 * np;
     let words = u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?) as usize;
     at += 4;
     // Each run is 10 bytes and holds at most 65535 words, so a header that promises more words than the
@@ -174,7 +192,7 @@ pub fn decode(b: &[u8]) -> Option<Chunk> {
 const PLANT_SLOT: u8 = 255;
 
 /// The palette slot of each block id in the file being written (None: not in the palette yet).
-type Slots = [Option<u8>; 256];
+type Slots = Vec<Option<u8>>;
 
 /// The file form of one chunk's delta: each block becomes a palette slot, named by the table. The palette grows as
 /// new blocks appear. None when a block has no name in the table, or the palette would be full.
@@ -214,7 +232,7 @@ fn to_file_body(
 
 /// The in-memory form of one chunk's file record. None when it is cut short, has an index outside the chunk, or
 /// uses a slot the palette does not have. A block the table no longer has is left out.
-fn from_file_body(body: &[u8], slots: &[Option<u8>]) -> Option<Vec<u8>> {
+fn from_file_body(body: &[u8], slots: &[Option<BlockId>]) -> Option<Vec<u8>> {
     if !body.len().is_multiple_of(3) {
         return None;
     }
@@ -329,7 +347,7 @@ fn resolve(
     whole: bool,
     ids: &BlockIds,
 ) -> (RegionChunks, bool) {
-    let slots: Vec<Option<u8>> = names.iter().map(|n| ids.id_for(n)).collect();
+    let slots: Vec<Option<BlockId>> = names.iter().map(|n| ids.id_for(n)).collect();
     convert(raw, whole, |body| from_file_body(body, &slots))
 }
 
@@ -386,7 +404,7 @@ fn read_file(bytes: &[u8], ids: &BlockIds) -> (RegionChunks, bool, Log) {
 /// be full.
 fn encode_batch(map: &RegionChunks, keys: &[(u8, u8, u8)], ids: &BlockIds) -> Option<Vec<u8>> {
     let mut palette: Vec<String> = Vec::new();
-    let mut slot_of: Slots = [None; 256];
+    let mut slot_of: Slots = vec![None; ID_SPACE];
     let mut records: Vec<Record> = Vec::with_capacity(keys.len());
     for &k in keys {
         let body = match map.get(&k) {
@@ -706,7 +724,7 @@ mod tests {
     }
 
     /// A voxel edit that sets index 0 to `block`, as `Overrides::encode` writes it.
-    fn one_voxel(block: u8) -> Vec<u8> {
+    fn one_voxel(block: BlockId) -> Vec<u8> {
         let mut e = Overrides::default();
         e.set(0, block);
         e.encode()
@@ -832,10 +850,12 @@ mod tests {
         let before = BlockIds {
             table: Names::new("demo", &NAMES),
             legacy: &[],
+            retired: &[],
         };
         let after = BlockIds {
             table: Names::new("demo", &REORDERED),
             legacy: &[],
+            retired: &[],
         };
         let pos = ChunkPos::new(0, 1, 0, 0);
         let mut ov = Overrides::default();
@@ -859,10 +879,12 @@ mod tests {
         let before = BlockIds {
             table: Names::new("demo", &NAMES),
             legacy: &[],
+            retired: &[],
         };
         let after = BlockIds {
             table: Names::new("demo", &["air", "stone", "dirt"]),
             legacy: &[],
+            retired: &[],
         };
         let pos = ChunkPos::new(0, 1, 0, 0);
         let mut ov = Overrides::default();
@@ -875,6 +897,32 @@ mod tests {
         let back = again.load_edits(pos).expect("the chunk reads");
         assert_eq!(back.get(0), None);
         assert_eq!(back.get(1), Some(1));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_retired_name_reads_as_the_name_it_became() {
+        let dir = scratch("retired");
+        let before = BlockIds {
+            table: Names::new("demo", &["air", "stone", "moss"]),
+            legacy: &[],
+            retired: &[],
+        };
+        // `moss` is retired into `grass`, which the new table holds at id 2.
+        let after = BlockIds {
+            table: Names::new("demo", &["air", "stone", "grass", "moss"]),
+            legacy: &[],
+            retired: &[("moss", "grass")],
+        };
+        let pos = ChunkPos::new(0, 1, 0, 0);
+        let mut ov = Overrides::default();
+        ov.set(0, 2); // moss
+        let mut store = RegionStore::open_with(&dir, before).unwrap();
+        store.save_edits(pos, &ov);
+        store.flush().unwrap();
+        let mut again = RegionStore::open_with(&dir, after).unwrap();
+        let back = again.load_edits(pos).expect("the chunk reads");
+        assert_eq!(back.get(0), Some(2), "moss loads as grass");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -896,6 +944,7 @@ mod tests {
         let ids = BlockIds {
             table: Names::new("demo", &["air", "stone", "dirt", "grass"]),
             legacy: &OLD,
+            retired: &[],
         };
         let pos = ChunkPos::new(0, 1, 0, 0);
         let mut store = RegionStore::open_with(&dir, ids).unwrap();
@@ -930,6 +979,7 @@ mod tests {
         let ids = BlockIds {
             table: Names::new("demo", &["air", "stone", "dirt", "grass"]),
             legacy: &OLD,
+            retired: &[],
         };
         let pos = ChunkPos::new(0, 1, 0, 0);
         let mut store = RegionStore::open_with(&dir, ids).unwrap();
@@ -949,7 +999,7 @@ mod tests {
     }
 
     /// Edits that set voxel `i` to `block`, and nothing else.
-    fn voxel(i: usize, block: u8) -> Overrides {
+    fn voxel(i: usize, block: BlockId) -> Overrides {
         let mut o = Overrides::default();
         o.set(i, block);
         o
@@ -961,7 +1011,7 @@ mod tests {
         let file = dir.join("d.0.0.0.trn");
         let mut store = RegionStore::open(&dir).unwrap();
         for x in 0..10 {
-            store.save_edits(ChunkPos::new(0, x, 0, 0), &voxel(0, 1 + x as u8));
+            store.save_edits(ChunkPos::new(0, x, 0, 0), &voxel(0, 1 + x as BlockId));
         }
         store.flush().unwrap();
         let before = fs::read(&file).unwrap();
@@ -992,7 +1042,7 @@ mod tests {
                     "the new edit replaces the chunk's edits"
                 );
             } else {
-                assert_eq!(loaded.get(0), Some(1 + x as u8));
+                assert_eq!(loaded.get(0), Some(1 + x as BlockId));
             }
         }
         let _ = fs::remove_dir_all(&dir);
@@ -1030,7 +1080,7 @@ mod tests {
         let pos = ChunkPos::new(0, 1, 0, 0);
         let mut store = RegionStore::open(&dir).unwrap();
         for round in 0..300u32 {
-            store.save_edits(pos, &voxel(0, 1 + (round % 40) as u8));
+            store.save_edits(pos, &voxel(0, 1 + (round % 40) as BlockId));
             store.flush().unwrap();
         }
         // Each batch of this chunk is about 25 bytes. Without compaction 300 of them would be about 7,500 bytes.
@@ -1039,7 +1089,7 @@ mod tests {
         let mut again = RegionStore::open(&dir).unwrap();
         assert_eq!(
             again.load_edits(pos).and_then(|o| o.get(0)),
-            Some(1 + (299 % 40) as u8)
+            Some(1 + (299 % 40) as BlockId)
         );
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1063,6 +1113,7 @@ mod tests {
         let ids = BlockIds {
             table: Names::new("demo", &["air", "stone", "dirt", "grass"]),
             legacy: &OLD,
+            retired: &[],
         };
         let pos = ChunkPos::new(0, 1, 0, 0);
         let mut store = RegionStore::open_with(&dir, ids).unwrap();

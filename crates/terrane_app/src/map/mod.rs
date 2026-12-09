@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
+use terrane_core::block::BlockId;
 use terrane_core::map::{self, Look, MapStore, LEVELS, TILE_PX};
 use terrane_core::world::Shared;
 use terrane_core::{ChunkPos, CS, WORLD_CHUNKS_Y};
@@ -88,8 +89,8 @@ pub struct Image {
 /// and the map's own colours.
 #[derive(Clone, Copy)]
 pub struct Palette {
-    pub color: fn(u8) -> [u8; 3],
-    pub water: u8,
+    pub color: fn(BlockId) -> [u8; 3],
+    pub water: BlockId,
     pub look: Look,
 }
 
@@ -441,7 +442,7 @@ impl Worker {
                 continue;
             }
             let ground = view.gen().columns(lod, cx, cz);
-            let blend = |b: u8, x: i32, z: i32| {
+            let blend = |b: BlockId, x: i32, z: i32| {
                 if crate::ground_color::is_blended(b as usize) {
                     let lx = (x >> lod) - cx * CS as i32;
                     let lz = (z >> lod) - cz * CS as i32;

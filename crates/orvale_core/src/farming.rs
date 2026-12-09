@@ -1,5 +1,5 @@
-//! Farming, part 1 (the plan is `docs/plans/farming.md`): tilled dirt, whether it is wet, and the buckets that carry
-//! water. Seeds, crop stages and fertilizer come in part 3.
+//! Farming (the plan is `docs/plans/farming.md`): tilled dirt, whether it is wet, the buckets that carry water, and
+//! the seeds and fertilizer that make a crop. The growth rules are in `crops`; this file names the blocks and items.
 //!
 //! Tilled dirt is a full cell with its top shaved to 15 sixteenths, so the mesher draws it as a cut block
 //! (`terrane_core::block::mark_shaved_block`). It has two ids, dry and wet, so the look says which it is. Water within
@@ -10,6 +10,7 @@ use crate::gameplay::inventory::Stack;
 use crate::gameplay::item::Layer;
 use std::sync::OnceLock;
 use terrane_core::block::is_water;
+use terrane_core::block::BlockId;
 use terrane_core::registry::Tool;
 
 /// The dry tilled block. Its top is shaved to `SHAVED_TOP` sixteenths.
@@ -24,11 +25,35 @@ pub const HYDRATION_RADIUS: i32 = 4;
 pub const BUCKET: &str = "orvale:bucket";
 /// A bucket of water. Right-click water with a bucket to fill it; right-click a block to pour it out.
 pub const WATER_BUCKET: &str = "orvale:water_bucket";
+/// Wheat seeds. Right-click tilled dirt to sow one: a sprout stands in the cell above.
+pub const SEEDS: &str = "orvale:wheat_seeds";
+/// Fertilizer. Right-click tilled dirt with a crop in it to move the crop on by 1 to 3 stages.
+pub const FERTILIZER: &str = "orvale:fertilizer";
 
-static IDS: OnceLock<(u8, u8)> = OnceLock::new();
+static IDS: OnceLock<(BlockId, BlockId)> = OnceLock::new();
+static CROPS: OnceLock<Vec<(BlockId, u8)>> = OnceLock::new();
+
+/// The block id of a crop at `stage` (see `crops::stage_block`), or `None` past the last stage.
+pub fn crop_id(stage: u8) -> Option<BlockId> {
+    let name = crate::crops::stage_block(stage)?;
+    blocks::REGISTRY.id_of(name)
+}
+
+/// The stage a crop block stands for, `(block id, stage)` for every crop block. `None` for any other block.
+pub fn crop_stage(id: BlockId) -> Option<u8> {
+    CROPS
+        .get_or_init(|| {
+            (0..=crate::crops::RIPE)
+                .filter_map(|s| Some((crop_id(s)?, s)))
+                .collect()
+        })
+        .iter()
+        .find(|(b, _)| *b == id)
+        .map(|&(_, s)| s)
+}
 
 /// The ids of the dry and the wet tilled block, `(dry, wet)`.
-pub fn ids() -> (u8, u8) {
+pub fn ids() -> (BlockId, BlockId) {
     *IDS.get_or_init(|| {
         let id = |name: &str| {
             blocks::REGISTRY
@@ -51,13 +76,13 @@ pub fn register() {
 }
 
 /// Whether a block id is tilled dirt, dry or wet.
-pub fn is_tilled(id: u8) -> bool {
+pub fn is_tilled(id: BlockId) -> bool {
     let (dry, wet) = ids();
     id == dry || id == wet
 }
 
 /// The tilled block for a cell: wet or dry.
-pub fn tilled_for(wet: bool) -> u8 {
+pub fn tilled_for(wet: bool) -> BlockId {
     let (dry, wet_id) = ids();
     if wet {
         wet_id
@@ -74,8 +99,6 @@ pub fn tillable(name: &str) -> bool {
             | "grass"
             | "forest_grass"
             | "forest_light"
-            | "olive_grass"
-            | "olive_light"
             | "pine_grass"
             | "pine_light"
             | "worn_grass"
@@ -100,8 +123,24 @@ pub fn hydrated(cell: [i32; 3], mut water_at: impl FnMut([i32; 3]) -> bool) -> b
 }
 
 /// Whether a block id is water (the source or a flowing level). Used by the hydration check.
-pub fn water(id: u8) -> bool {
+pub fn water(id: BlockId) -> bool {
     is_water(id)
+}
+
+/// One draw in `0..1` for a use of tilled dirt at `cell`: `roll` tells one step or landing from the next. Used by
+/// trampling; the wetness and drying rolls use `crops::unit` directly.
+pub fn crop_draw(cell: [i32; 3], roll: u64) -> f32 {
+    crate::crops::unit(cell[0], cell[1], cell[2], roll, 0x7A)
+}
+
+/// Whether a held item key sows a seed on tilled dirt.
+pub fn is_seed(key: &str) -> bool {
+    key == SEEDS
+}
+
+/// Whether a held item key is fertilizer.
+pub fn is_fertilizer(key: &str) -> bool {
+    key == FERTILIZER
 }
 
 /// The one place that says which held tools till: a hoe of any tier (`Tool::Hoe`, the forge's hoes, PR #609).
@@ -121,9 +160,9 @@ pub const LAB_BASE: [i32; 3] = [1536, 180, 1024];
 
 /// The blocks of the farm lab, by world cell. A stone platform, a water channel of six cells, and tilled rows on the
 /// top layer: wet on the rows beside the channel, dry on the rows six blocks away (outside the four-block reach).
-pub fn lab_cells() -> Vec<([i32; 3], u8)> {
+pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
-    let (stone, water) = (id("stone"), terrane_core::block::Block::Water as u8);
+    let (stone, water) = (id("stone"), terrane_core::block::Block::Water as BlockId);
     let (dry, wet) = ids();
     let [bx, by, bz] = LAB_BASE;
     let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
@@ -142,7 +181,25 @@ pub fn lab_cells() -> Vec<([i32; 3], u8)> {
             out.push((at(x, 0, z), dry));
         }
     }
+    // A water source beside the dry rows: a pool one cell in from the dry row at z = -6, in reach of all six of its tiles.
+    // Wetness spreads from it when the player first comes near the lab (see `terrane_app::worker`).
+    out.push((at(-3, 0, -5), water));
+    // The stage row: one crop per growth stage, 0 (sprout) to ripe, in a wet row at z = 3. Stage `s` stands at
+    // x = -6 + s, so the seven growing stages and the ripe wheat read left to right.
+    for stage in 0..=crate::crops::RIPE {
+        let x = -6 + i32::from(stage);
+        out.push((at(x, 0, 3), wet));
+        if let Some(crop) = crop_id(stage) {
+            out.push((at(x, 1, 3), crop));
+        }
+    }
     out
+}
+
+/// The lab's water source (its cell) as the wetness spreads from it.
+pub fn lab_water() -> [i32; 3] {
+    let [bx, by, bz] = LAB_BASE;
+    [bx - 3, by, bz - 5]
 }
 
 /// The views of the farm lab for captures: name, eye (world position), yaw and pitch, as `capture` wants them.
@@ -156,6 +213,10 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
     vec![
         look("farm_lab_rows", [6.5, 3.5, -3.0], [-3.5, 0.0, 0.0]),
         look("farm_lab_channel", [2.5, 1.8, -3.5], [-3.5, 0.0, 0.0]),
+        // The stage row at z = 3, seen from its front edge so all eight crops fit the frame.
+        look("farm_lab_stages", [-2.0, 3.2, -4.5], [-2.0, 1.0, 3.0]),
+        // Both dry rows and the water pool from above, for every farming capture: 12 blocks up, looking down at the rows.
+        look("farm_lab_wet_rows", [-3.5, 12.0, -3.0], [-3.5, 0.0, 0.0]),
     ]
 }
 
@@ -207,6 +268,20 @@ mod tests {
     }
 
     #[test]
+    fn every_crop_stage_is_a_crop_block_and_back() {
+        for stage in 0..=crate::crops::RIPE {
+            let id = crop_id(stage).expect("a block per stage");
+            assert_eq!(crop_stage(id), Some(stage));
+        }
+        assert_eq!(
+            crop_stage(blocks::REGISTRY.id_of("grass_tuft").unwrap()),
+            None
+        );
+        assert!(is_seed(SEEDS) && !is_seed(FERTILIZER));
+        assert!(is_fertilizer(FERTILIZER) && !is_fertilizer(BUCKET));
+    }
+
+    #[test]
     fn the_farm_lab_has_wet_rows_beside_the_channel_and_dry_rows_out_of_reach() {
         let (dry, wet) = ids();
         let cells = lab_cells();
@@ -220,7 +295,10 @@ mod tests {
             Some(dry),
             "a dry row six blocks from the channel"
         );
-        assert_eq!(at(-3, 0), Some(terrane_core::block::Block::Water as u8));
+        assert_eq!(
+            at(-3, 0),
+            Some(terrane_core::block::Block::Water as BlockId)
+        );
     }
 
     #[test]

@@ -5,6 +5,7 @@
 //! caches keep those numbers, so the block table only grows at the end.
 use crate::blocks;
 use crate::gameplay::data;
+use terrane_core::block::BlockId;
 use terrane_core::ids::Names;
 use terrane_core::region::BlockIds;
 use terrane_core::registry::BlockDef;
@@ -38,6 +39,7 @@ pub const LEGACY_BLOCKS_V1: [&str; 66] = [
     "birch",
     "forest_grass",
     "forest_light",
+    // Retired 8 Dec 2026 (see `RETIRED_BLOCKS`): kept so the numbers hold.
     "olive_grass",
     "olive_light",
     "pine_grass",
@@ -101,6 +103,23 @@ pub const BLOCK_NAMES: [&str; blocks::DEFS.len()] = names_of(&blocks::DEFS);
 /// The game's blocks as a name table: `BLOCKS.id_of("grass")` and `BLOCKS.canonical_of(id)`.
 pub const BLOCKS: Names = Names::new(NAMESPACE, &BLOCK_NAMES);
 
+/// The terrain blocks the generator places (forest floor, coarse dirt, granite, andesite, slate), looked up by name.
+/// A name the table lacks gives a zero id, which the generator reads as "none".
+pub fn terrain_palette() -> terrane_core::content::Palette {
+    let id = |name: &str| {
+        BLOCKS
+            .id_of(name)
+            .map_or(0, |i| i as terrane_core::block::BlockId)
+    };
+    terrane_core::content::Palette {
+        forest_floor: id("forest_floor"),
+        coarse_dirt: id("coarse_dirt"),
+        granite: id("granite"),
+        andesite: id("andesite"),
+        slate: id("slate"),
+    }
+}
+
 /// The block table as text: every name in id order, one per line. The gencache folds it into its version, so a
 /// change to the table (a reorder, a rename or a new block) starts a new cache folder, and old cached chunks are
 /// never read with new numbers. The worker passes it in with the spawn content's source.
@@ -113,10 +132,27 @@ pub fn table_source() -> String {
     text
 }
 
+/// Retired blocks and the block each one reads as now. The olive grass blocks went on 8 Dec 2026: the autumn and
+/// steppe ground is the one grass block (`grass`) in an olive colour. Their table entries stay, so the numbers of
+/// every later block hold; nothing generates them, the creative menu hides them, and a save that names one loads
+/// as its grass.
+pub const RETIRED_BLOCKS: [(&str, &str); 4] = [
+    ("olive_grass", "grass"),
+    ("olive_light", "grass"),
+    ("olive_grass_slab", "grass_slab"),
+    ("olive_grass_slab_top", "grass_slab_top"),
+];
+
+/// Whether a block name is retired (see `RETIRED_BLOCKS`).
+pub fn is_retired(name: &str) -> bool {
+    RETIRED_BLOCKS.iter().any(|(old, _)| *old == bare(name))
+}
+
 /// How the game's saves name their blocks: this table, and the names old `TRN2` region files number.
 pub const BLOCK_IDS: BlockIds = BlockIds {
     table: BLOCKS,
     legacy: &LEGACY_BLOCKS_V1,
+    retired: &RETIRED_BLOCKS,
 };
 
 /// A key without its namespace: `orvale:oak_log` gives `oak_log`, and a bare name gives itself.
@@ -151,8 +187,10 @@ mod tests {
     }
 
     #[test]
-    fn block_names_are_valid_unique_and_fit_one_byte() {
-        BLOCKS.validate(256).expect("the block table is valid");
+    fn block_names_are_valid_unique_and_fit_the_id_space() {
+        BLOCKS
+            .validate(terrane_core::block::ID_SPACE)
+            .expect("the block table is valid");
     }
 
     #[test]
@@ -190,14 +228,14 @@ mod tests {
         for (_, key) in data::YIELDS {
             assert!(resolves(key), "a yield names {key:?}");
         }
-        for id in 0..BLOCK_NAMES.len() as u8 {
+        for id in 0..BLOCK_NAMES.len() as BlockId {
             for cell in [[0, 0, 0], [1, 2, 3], [9, -4, 17]] {
                 if let Some(key) = loot::material_for_block(id, cell) {
                     assert!(resolves(key), "block {id} drops {key:?}");
                 }
             }
         }
-        let trunk = terrane_core::block::Block::Trunk as u8;
+        let trunk = terrane_core::block::Block::Trunk as BlockId;
         let glow = blocks::REGISTRY
             .id_of("glow_stone")
             .expect("glow stone is in the table");

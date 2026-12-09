@@ -135,7 +135,12 @@ impl Pass {
     }
 
     /// Draws every chunk's glass, farthest chunk first, from the camera at `cam`.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, cam: [f32; 3]) {
+    pub fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        cam: [f32; 3],
+        gate: &dyn Fn(ChunkPos) -> Option<u32>,
+    ) {
         if self.chunks.is_empty() {
             return;
         }
@@ -143,13 +148,16 @@ impl Pass {
             let c = centre(*p);
             (c[0] - cam[0]).powi(2) + (c[1] - cam[1]).powi(2) + (c[2] - cam[2]).powi(2)
         };
-        let mut order: Vec<(f32, &(wgpu::Buffer, u32))> =
-            self.chunks.iter().map(|(p, b)| (dist2(p), b)).collect();
+        let mut order: Vec<(f32, u32, &(wgpu::Buffer, u32))> = self
+            .chunks
+            .iter()
+            .filter_map(|(p, b)| Some((dist2(p), gate(*p)?, b)))
+            .collect();
         order.sort_by(|a, b| b.0.total_cmp(&a.0));
         pass.set_pipeline(&self.pipeline);
-        for (_, (buffer, count)) in order {
+        for (_, code, (buffer, count)) in order {
             pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..*count, 0..1);
+            pass.draw(0..*count, code..code + 1);
         }
     }
 }

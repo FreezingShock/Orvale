@@ -23,6 +23,8 @@ pub(crate) struct Input {
     pub(crate) mouse_left: bool,
     /// The mouse button that is breaking, so releasing that button (and no other) stops it.
     pub(crate) mouse_break: Option<MouseKey>,
+    /// A door was swung by the press that is still down, so holding the button swings it once.
+    pub(crate) door_held: bool,
     /// A modifier pressed alone on the Controls tab, waiting to see whether a key follows it.
     pub(crate) pending_mod: Option<KeyCode>,
     pub(crate) map: Map,
@@ -193,10 +195,19 @@ impl App {
             return;
         }
         // While the crafting search has the keyboard, keys are typed into it and do not play: only Escape acts.
-        // Modifiers still count while a menu has the keyboard, so Shift-click works in the creative window.
+        // Modifiers still count while a menu has the keyboard, so Shift-click works in the creative window. The Pack
+        // key still closes the creative window while its search is empty (Nate, 8 Dec): nothing is being typed.
+        let pack_closes_creative = self.hud.creative_open
+            && self.hud.creative_search.is_empty()
+            && self
+                .input
+                .map
+                .key_action(code, Mods::from_keys(&self.input.keys))
+                == Some(Action::Pack);
         if (self.hud.craft_open || self.hud.creative_open)
             && code != KeyCode::Escape
             && !keys::is_modifier(code)
+            && !pack_closes_creative
         {
             self.input.keys.remove(&code);
             return;
@@ -399,6 +410,7 @@ impl App {
 
     /// A mouse button went up. Releasing the button that breaks stops the breaking.
     pub(super) fn on_mouse_release(&mut self, button: MouseKey) {
+        self.input.door_held = false;
         if self.input.mouse_break == Some(button) {
             self.input.mouse_break = None;
             self.input.mouse_left = false;
@@ -443,6 +455,23 @@ impl App {
         }
         // A button under the aim takes the click: it presses, and nothing is placed.
         if self.button_click() || !self.mode.mode().can_place() {
+            return;
+        }
+        // A door under the aim swings, whatever is held. Every click swings it once, with no timer, so it can be
+        // clicked as fast as the player likes.
+        if self.aimed.is_some_and(|a| a.swings) {
+            // One swing per press: a held button, or a press the system repeats, never swings it again.
+            if std::mem::replace(&mut self.input.door_held, true) {
+                return;
+            }
+            self.character.hand.strike();
+            let (eye, dir) = self.aim();
+            let _ = self.to_world.send(Cmd::Use {
+                eye,
+                dir,
+                kind: crate::worker::UseKind::Door,
+                slot: None,
+            });
             return;
         }
         // A held bucket or till tool works on the cell the aim meets, instead of putting a block down.
@@ -593,6 +622,21 @@ impl App {
                 MouseScrollDelta::PixelDelta(_) => y / 40.0,
             };
             return;
+        }
+        // With the chat's suggestion list showing, the wheel moves the list: one row a notch up or down. A pixel
+        // delta (a trackpad) counts about 40 pixels a notch, as the map's zoom does.
+        if self.chat.open && y != 0.0 {
+            let rows = self.chat.suggestions().len();
+            if rows > 0 {
+                let notches = match delta {
+                    MouseScrollDelta::LineDelta(..) => y,
+                    MouseScrollDelta::PixelDelta(_) => y / 40.0,
+                };
+                self.chat
+                    .typing
+                    .scroll_selection(-(notches.round() as i32), rows);
+                return;
+            }
         }
         if self.game.menu_open() || self.hud.pack_open {
             return;

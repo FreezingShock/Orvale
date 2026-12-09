@@ -6,3 +6,12 @@ rules are in `PITFALLS.md`. How the code works: `docs/kb/game/items-recipes-loot
 - **A recipe is only real if its ingredients drop in play (4 Dec 2026).** The oak axe, cloak and charm needed sap and gem
   dust, and nothing in the world gave either, so the Pack could not craft them without the demo bag. Before adding a
   recipe, check each ingredient has a source in `loot.rs` (or a press), and check it in a real run.
+
+- **Icon sheet before auto-merge.** PR #609 went to a ready PR with auto-merge on before anyone looked at the icons. The heads read as hammers, and the fix took three more commits. Instead: Look at the icon sheet and held captures first, then turn auto-merge on. Pause it while a change is still open.
+- **Walk checks depend on frame rate.** move_after_menus walked 90 frames. The PC moved 0.31-0.37 blocks against 0.5 (8 Dec). Headless passed, so only the PC run showed it. Instead: Time walks with wait_ms and set expect moved from that. Check any frame wait that feeds a distance.
+
+- **Escape left the Hearthbook flag set.** Escape hid the Pack and the book but kept book_open. The next M needed a third press, and the script expected the Pack, not the book (8 Dec, found headless). Instead: Close the book in shut_pack. Assert book closed in the script after every close key.
+
+- **A crafting cell that copies a kind loses and duplicates items.** The Pack's grid kept the bag's stack and only named a kind, so a drop looked like it jumped and a craft never used the materials up (8 Dec). Instead: a cell is a real slot, so what goes in leaves the bag; test with a conserving fuzz (`inventory_fuzz`, `drag_state`) and `expect owned` in an input script.
+
+- **Scripted scroll must reach egui.** Act::Scroll only called on_scroll, which returns early while a menu is open, so wheel scrolling in menus could not be scripted or seen in captures. Instead: Use the script's scroll step (now injects egui::Event::MouseWheel via Ui::inject_wheel) and capture after it.

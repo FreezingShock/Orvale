@@ -7,9 +7,10 @@ use super::action::Action;
 use super::effect::{Effect, Target};
 use super::item::{Armour, Cost, ItemDef, Layer, MaterialDef, Trinket};
 use super::recipe::{Makes, Recipe};
-use super::reforge::{Prefix, PrefixKind};
+use super::reforge::{Bonus, Category, Prefix, PrefixKind};
 use super::stat::{Family, StatDef, TrainedBy};
 use crate::ids::same_key;
+use crate::stats::Stat;
 use terrane_core::registry::Tool;
 
 /// Materials. The family is the stat line the material belongs to.
@@ -43,6 +44,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         key: "orvale:water_bucket",
         name: "Water Bucket",
         family: Family::Iron,
+    },
+    MaterialDef {
+        key: "orvale:wheat_seeds",
+        name: "Wheat Seeds",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:fertilizer",
+        name: "Fertilizer",
+        family: Family::Oak,
     },
     MaterialDef {
         key: "orvale:gem_dust",
@@ -153,10 +164,10 @@ pub const STATS: &[StatDef] = &[
         name: "Knot",
         family: Family::Oak,
         trained_by: TrainedBy::Press(Action::Chop),
-        text: "+0.5% chance per level that a Good press becomes Perfect.",
+        text: "+1% chance per level that a Good press becomes Perfect.",
         effects: &[Effect::ScalePerLevel {
             target: Target::PerfectChance,
-            per_level: 0.005,
+            per_level: 0.01,
             cap: None,
         }],
     },
@@ -222,7 +233,7 @@ const fn breaker(
         tier,
         power: 0.0,
         recipe,
-        // A break tool cannot be reforged yet: it has no prefix that acts on blocks (see `reforge`).
+        // Break tools roll attribute prefixes (Tool category). Their reforge cost is empty: see the Nate question in the PR.
         reforge_cost: &[],
         effects: &[],
     }
@@ -876,7 +887,9 @@ const fn trinket(key: &'static str, name: &'static str, slot: Trinket) -> ItemDe
     }
 }
 
-/// Reforge prefixes. Two of the nine in the design doc, the two the Oak chain needs.
+/// Reforge prefixes. Swift and Keen are the two the Oak chain needs. The rest are attribute prefixes: each adds a
+/// stat bonus on some gear categories, scaled by rarity (`Bonus::by_rarity`, index 1 Uncommon to 6 Divine). Weights
+/// are relative per category wheel; a category's wheel is the sum of the prefixes that list it.
 pub const PREFIXES: &[Prefix] = &[
     Prefix {
         key: "orvale:swift",
@@ -893,6 +906,294 @@ pub const PREFIXES: &[Prefix] = &[
         kind: PrefixKind::PerfectChance,
         tier1: 0.04,
         tier3: 0.08,
+    },
+    // Attribute prefixes. Values by rarity: [Common (unused), Uncommon, Rare, Epic, Legendary, Mythic, Divine].
+    // Percent stats (Crit Chance, Crit Damage, XP Gain, Perfect Yield) are written in points: 2.0 is +2%.
+    Prefix {
+        key: "orvale:cinder",
+        name: "Cinder",
+        weight: 10,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon],
+            bonuses: &[Bonus {
+                stat: Stat::Strength,
+                by_rarity: [0.0, 3.0, 6.0, 9.0, 13.0, 18.0, 24.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:ardent",
+        name: "Ardent",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon],
+            bonuses: &[Bonus {
+                stat: Stat::CritDamage,
+                by_rarity: [0.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:flintedge",
+        name: "Flintedge",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon],
+            bonuses: &[Bonus {
+                stat: Stat::CritChance,
+                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:quick",
+        name: "Quick",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon, Category::Tool],
+            bonuses: &[Bonus {
+                stat: Stat::AttackSpeed,
+                by_rarity: [0.0, 3.0, 5.0, 7.0, 10.0, 13.0, 16.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:hearty",
+        name: "Hearty",
+        weight: 10,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour],
+            bonuses: &[Bonus {
+                stat: Stat::Health,
+                by_rarity: [0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:stoneheart",
+        name: "Stoneheart",
+        weight: 10,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour],
+            bonuses: &[Bonus {
+                stat: Stat::Defense,
+                by_rarity: [0.0, 2.0, 3.0, 5.0, 7.0, 9.0, 11.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:ironbark",
+        name: "Ironbark",
+        weight: 6,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Health,
+                    by_rarity: [0.0, 3.0, 5.0, 8.0, 10.0, 13.0, 15.0],
+                },
+                Bonus {
+                    stat: Stat::Defense,
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:mossy",
+        name: "Mossy",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour, Category::Accessory],
+            bonuses: &[Bonus {
+                stat: Stat::Regeneration,
+                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:sunlit",
+        name: "Sunlit",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour, Category::Accessory],
+            bonuses: &[Bonus {
+                stat: Stat::Speed,
+                by_rarity: [0.0, 2.0, 3.0, 5.0, 7.0, 9.0, 11.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:thrifty",
+        name: "Thrifty",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Accessory],
+            bonuses: &[Bonus {
+                stat: Stat::XpGain,
+                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:brassleaf",
+        name: "Brassleaf",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Accessory],
+            bonuses: &[Bonus {
+                stat: Stat::PerfectYield,
+                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:trefoil",
+        name: "Trefoil",
+        weight: 12,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Accessory],
+            bonuses: &[Bonus {
+                stat: Stat::ForagingFortune,
+                by_rarity: [0.0, 3.0, 5.0, 8.0, 10.0, 12.0, 15.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:dusk",
+        name: "Dusk",
+        weight: 6,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Accessory],
+            bonuses: &[Bonus {
+                stat: Stat::Intelligence,
+                by_rarity: [0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:wildwood",
+        name: "Wildwood",
+        weight: 10,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool],
+            bonuses: &[Bonus {
+                stat: Stat::ChopPower,
+                by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 15.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:cragged",
+        name: "Cragged",
+        weight: 10,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool],
+            bonuses: &[Bonus {
+                stat: Stat::MiningSpeed,
+                by_rarity: [0.0, 3.0, 6.0, 9.0, 12.0, 15.0, 18.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:verge",
+        name: "Verge",
+        weight: 6,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool],
+            bonuses: &[Bonus {
+                stat: Stat::BreakingPower,
+                by_rarity: [0.0, 1.0, 2.0, 2.0, 3.0, 4.0, 5.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:furrowed",
+        name: "Furrowed",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool],
+            bonuses: &[Bonus {
+                stat: Stat::FarmingFortune,
+                by_rarity: [0.0, 2.0, 3.0, 5.0, 6.0, 8.0, 10.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:tidewise",
+        name: "Tidewise",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool],
+            bonuses: &[Bonus {
+                stat: Stat::FishingSpeed,
+                by_rarity: [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:greenway",
+        name: "Greenway",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool],
+            bonuses: &[Bonus {
+                stat: Stat::ForagingFortune,
+                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:glimmer",
+        name: "Glimmer",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool, Category::Accessory],
+            bonuses: &[Bonus {
+                stat: Stat::MiningFortune,
+                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
     },
 ];
 
@@ -927,6 +1228,15 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 1,
         },
         ingredients: &[("orvale:iron_bars", 3)],
+    },
+    Recipe {
+        key: "orvale:fertilizer",
+        name: "Fertilizer",
+        makes: Makes::Items {
+            key: "orvale:fertilizer",
+            count: 2,
+        },
+        ingredients: &[("orvale:sap", 2), ("dirt", 1)],
     },
     Recipe {
         key: "glass",
@@ -1017,15 +1327,6 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 6,
         },
         ingredients: &[("forest_grass", 3)],
-    },
-    Recipe {
-        key: "olive_grass_slab",
-        name: "Olive Grass Slab",
-        makes: Makes::Items {
-            key: "olive_grass_slab",
-            count: 6,
-        },
-        ingredients: &[("olive_grass", 3)],
     },
     Recipe {
         key: "pine_grass_slab",

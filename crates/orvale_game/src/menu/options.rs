@@ -320,8 +320,8 @@ fn controls(ui: &mut Ui, s: &mut Settings, menu: &mut Menu, p: f32) {
         .filter(|sec| shown.iter().any(|a| a.section() == *sec))
         .collect();
     // Heading, sensitivity, invert, Keys heading, caption, search, one heading per section and one row per bind,
-    // then Reset all.
-    let rows = Rows::new(p, 9 + sections.len() + shown.len());
+    // then Reset all. The camera toggles (smooth look, head bob, screen shake) come first, so they add three.
+    let rows = Rows::new(p, 12 + sections.len() + shown.len());
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Controls"));
     if let Some(v) = reveal::element(ui, rows.next(), |ui| {
         widgets::slider(
@@ -345,6 +345,9 @@ fn controls(ui: &mut Ui, s: &mut Settings, menu: &mut Menu, p: f32) {
     });
     reveal::element(ui, rows.next(), |ui| {
         widgets::toggle(ui, "Head bob and landing dip", &mut s.head_bob, None)
+    });
+    reveal::element(ui, rows.next(), |ui| {
+        widgets::toggle(ui, "Screen shake on a hit", &mut s.screen_shake, None)
     });
     ui.add_space(18.0);
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Keys"));
@@ -473,7 +476,7 @@ fn bind_row(ui: &mut Ui, beat: Beat, s: &mut Settings, map: &Map, menu: &mut Men
 }
 
 fn interface(ui: &mut Ui, s: &mut Settings, p: f32) {
-    let rows = Rows::new(p, 9);
+    let rows = Rows::new(p, 10);
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Interface"));
     if let Some(v) = reveal::element(ui, rows.next(), |ui| {
         widgets::slider(
@@ -492,6 +495,16 @@ fn interface(ui: &mut Ui, s: &mut Settings, p: f32) {
     reveal::element(ui, rows.next(), |ui| {
         widgets::toggle(ui, "FPS counter", &mut s.show_fps, None)
     });
+    if let Some(i) = reveal::element(ui, rows.next(), |ui| {
+        choice(
+            ui,
+            "Shift bar",
+            &["Stack", "Beside"],
+            usize::from(s.shift_bar),
+        )
+    }) {
+        s.shift_bar = i as u8;
+    }
     ui.add_space(18.0);
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Minimap"));
     reveal::element(ui, rows.next(), |ui| {

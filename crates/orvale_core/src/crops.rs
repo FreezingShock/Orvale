@@ -20,6 +20,18 @@ pub const FERTILIZER_MAX: u8 = 3;
 /// Ticks a crop needs at each stage before it can advance. The world's tick is in game ticks (20 a second).
 pub const TICKS_PER_STAGE: u64 = 20 * 60;
 
+/// How big a crop is drawn, as a fraction of a full sprite. Set by eye on the 7 Dec captures: full size read too
+/// large next to the tilled patch.
+pub const CROP_SCALE: f32 = 0.9;
+
+/// Dry tilled dirt with no crop in it turns back to dirt. Each one-second check gives this chance, so a dry cell
+/// lasts about a minute on average, and each one's roll is its own (see `world` checks in `terrane_app::worker`).
+pub const DRY_REVERT_CHANCE: f32 = 1.0 / 60.0;
+
+/// The world checks its crops once every this many ticks (one second). Each check covers the ticks since the last one,
+/// so no crop skips a stage period however often the check runs.
+pub const SCAN_TICKS: u64 = 20;
+
 /// The block name of each growing stage, 0 to 6 (sprout to flower). Stage `RIPE` is the `wheat` plant block itself.
 pub const STAGE_BLOCKS: [&str; 7] = [
     "wheat_sprout",
@@ -91,14 +103,17 @@ pub fn hydrated(pos: [i32; 3], is_water: impl Fn([i32; 3]) -> bool) -> bool {
     false
 }
 
-/// The stage of a crop at `tick` after one growth check. A hydrated crop advances one stage each `TICKS_PER_STAGE`
-/// ticks; a dry one waits. Each crop's check falls at its own phase, so a field does not step in one frame.
-pub fn grow(stage: u8, pos: [i32; 3], tick: u64, hydrated: bool) -> u8 {
-    if !hydrated || stage >= RIPE {
+/// The stage of a crop after the ticks `from` (exclusive) to `to` (inclusive). A hydrated crop advances one stage when a
+/// stage period ends inside that window; a dry one waits. Each crop's periods start at its own phase, so a field does
+/// not step in one frame. The answer depends on the position and the two ticks alone, never on which chunk loaded
+/// first. With `SCAN_TICKS` windows a crop moves at most one stage per check.
+pub fn grow(stage: u8, pos: [i32; 3], from: u64, to: u64, hydrated: bool) -> u8 {
+    if !hydrated || stage >= RIPE || to <= from {
         return stage;
     }
     let phase = hash(pos[0], pos[1], pos[2], 0, 0x51) % TICKS_PER_STAGE;
-    if (tick.wrapping_add(phase)) % TICKS_PER_STAGE == 0 {
+    let period = |t: u64| (t + phase) / TICKS_PER_STAGE;
+    if period(to) > period(from) {
         stage + 1
     } else {
         stage
@@ -139,22 +154,38 @@ pub fn harvest(stage: u8, pos: [i32; 3]) -> (u8, u8) {
 mod tests {
     use super::*;
 
+    /// Runs `grow` over the checks from tick 0 to `ticks`, one per `SCAN_TICKS`, the way the world does.
+    fn run(pos: [i32; 3], ticks: u64, hydrated: bool) -> u8 {
+        let mut s = 0;
+        let mut t = 0;
+        while t < ticks {
+            s = grow(s, pos, t, t + SCAN_TICKS, hydrated);
+            t += SCAN_TICKS;
+        }
+        s
+    }
+
     #[test]
     fn a_dry_crop_never_grows() {
-        let mut s = 0;
-        for tick in 0..(TICKS_PER_STAGE * 20) {
-            s = grow(s, [1, 2, 3], tick, false);
-        }
-        assert_eq!(s, 0);
+        assert_eq!(run([1, 2, 3], TICKS_PER_STAGE * 20, false), 0);
     }
 
     #[test]
     fn a_hydrated_crop_grows_once_per_stage_period_and_stops_at_ripe() {
-        let mut s = 0;
-        for tick in 0..(TICKS_PER_STAGE * 20) {
-            s = grow(s, [1, 2, 3], tick, true);
-        }
-        assert_eq!(s, RIPE);
+        assert_eq!(run([1, 2, 3], TICKS_PER_STAGE * 20, true), RIPE);
+        // One period in: it has moved on at most one stage, whatever its phase.
+        let one = run([1, 2, 3], TICKS_PER_STAGE + SCAN_TICKS, true);
+        assert!((1..=2).contains(&one), "{one}");
+    }
+
+    #[test]
+    fn a_window_without_a_period_end_moves_nothing() {
+        // Find a crop whose first period ends at some tick p, then check a window that stops just short of p.
+        let pos = [7, 0, 7];
+        let phase = hash(pos[0], pos[1], pos[2], 0, 0x51) % TICKS_PER_STAGE;
+        let end = TICKS_PER_STAGE - phase;
+        assert_eq!(grow(0, pos, 0, end - 1, true), 0);
+        assert_eq!(grow(0, pos, 0, end, true), 1);
     }
 
     #[test]
@@ -224,9 +255,9 @@ mod tests {
 
     #[test]
     fn results_do_not_depend_on_call_order() {
-        let a = grow(2, [9, 9, 9], 777, true);
+        let a = grow(2, [9, 9, 9], 760, 780, true);
         let _ = harvest(RIPE, [1, 1, 1]);
         let _ = fertilize(0, [8, 8, 8], 3, 4);
-        assert_eq!(a, grow(2, [9, 9, 9], 777, true));
+        assert_eq!(a, grow(2, [9, 9, 9], 760, 780, true));
     }
 }

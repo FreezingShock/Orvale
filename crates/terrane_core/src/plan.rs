@@ -210,6 +210,27 @@ impl TrailIndex {
     }
 }
 
+/// Chaikin corner cutting: each pass replaces every corner with two points a quarter and three quarters along its
+/// legs. The first and last points stay where they are, so a trail still starts and ends at its landmarks.
+fn chaikin(line: &[(f32, f32)], passes: u32) -> Vec<(f32, f32)> {
+    let mut pts = line.to_vec();
+    for _ in 0..passes {
+        if pts.len() < 3 {
+            break;
+        }
+        let mut next = Vec::with_capacity(pts.len() * 2);
+        next.push(pts[0]);
+        for w in pts.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            next.push((0.75 * a.0 + 0.25 * b.0, 0.75 * a.1 + 0.25 * b.1));
+            next.push((0.25 * a.0 + 0.75 * b.0, 0.25 * a.1 + 0.75 * b.1));
+        }
+        next.push(*pts.last().unwrap());
+        pts = next;
+    }
+    pts
+}
+
 /// Cuts each steep step of a fallback route into switchbacks: legs that zig-zag across the slope, so each one is
 /// under the grade cap. A step is only cut when every turn of the zig-zag is land, and only when the lateral room
 /// needed is at most `ROUTE_SWITCHBACK_WIDTH`; otherwise the step is kept as it was.
@@ -604,6 +625,13 @@ impl WorldPlan {
                 }
             })
             .collect();
+        // Corners at the route's joints are rounded, so a trail turns the way a path does. Steep fallback routes keep
+        // their switchbacks: rounding them would cut the corners and put the path on the steep ground.
+        let trails: Vec<Vec<(f32, f32)>> = trails
+            .into_iter()
+            .zip(steep.iter())
+            .map(|(line, &steep)| if steep { line } else { chaikin(&line, 2) })
+            .collect();
         let trail_index = TrailIndex::new(&trails);
         Self {
             seed,
@@ -626,10 +654,59 @@ impl WorldPlan {
     }
     /// The same plan with the game's spawn content. The plan itself does not depend on the content.
     pub fn with_spawn(seed: u64, spawn: &'static dyn SpawnContent) -> Self {
-        Self {
+        let plan = Self {
             spawn,
             ..Self::new(seed)
+        };
+        spawn.approaches(seed, &plan.trail_bearings(crate::content::APPROACH_RADIUS));
+        plan
+    }
+    /// The bearings (radians, `atan2(dz, dx)`) at which a trail's centre line crosses the circle of `radius` blocks
+    /// round the spawn landmark, in increasing order. Crossings within 8 degrees of each other count as one.
+    pub fn trail_bearings(&self, radius: f32) -> Vec<f32> {
+        const STEPS: usize = 720;
+        let (cx, cz) = (self.landmarks[0].x as f32, self.landmarks[0].z as f32);
+        let td: Vec<f32> = (0..STEPS)
+            .map(|i| {
+                let a = i as f32 / STEPS as f32 * std::f32::consts::TAU;
+                self.trail_distance(cx + radius * a.cos(), cz + radius * a.sin())
+            })
+            .collect();
+        let mut found: Vec<(f32, f32)> = Vec::new();
+        for i in 0..STEPS {
+            let (prev, next) = (td[(i + STEPS - 1) % STEPS], td[(i + 1) % STEPS]);
+            if td[i] < 2.5 && td[i] <= prev && td[i] < next {
+                found.push((i as f32 / STEPS as f32 * std::f32::consts::TAU, td[i]));
+            }
         }
+        // Keep the nearer of two crossings less than 8 degrees apart.
+        let min_gap = 8.0f32.to_radians();
+        let mut out: Vec<(f32, f32)> = Vec::new();
+        for (a, d) in found {
+            match out.last_mut() {
+                Some(last) if a - last.0 < min_gap => {
+                    if d < last.1 {
+                        *last = (a, d);
+                    }
+                }
+                _ => out.push((a, d)),
+            }
+        }
+        if out.len() > 1 && out[0].0 + std::f32::consts::TAU - out[out.len() - 1].0 < min_gap {
+            out.pop();
+        }
+        let mut bearings: Vec<f32> = out
+            .into_iter()
+            .map(|(a, _)| {
+                if a > std::f32::consts::PI {
+                    a - std::f32::consts::TAU
+                } else {
+                    a
+                }
+            })
+            .collect();
+        bearings.sort_by(f32::total_cmp);
+        bearings
     }
     /// `trail_distance`, answered only where it can matter: the exact value when it is under `limit`,
     /// and `f32::MAX` otherwise. The wander moves a point by at most `WANDER_REACH` blocks, so a point

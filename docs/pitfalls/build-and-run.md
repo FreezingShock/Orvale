@@ -30,3 +30,21 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **`xvfb-run` can drop the app's stderr when called directly.** Wrap it: `xvfb-run -a sh -c "app 7 2>file"`. Otherwise `TERRANE_GPU_TIME` prints nothing, and the run looks silent rather than broken.
 - **`Cargo.lock` lists wgpu 30 next to wgpu 24.** Optional dependencies get locked even when nothing builds them.
   Check what is built with `cargo tree -p terrane_app -i wgpu` (must show 24.0.5 only), not with the lock.
+
+- **The game binary also needs ALSA headers on Linux.** The no-default-features note covers terrane_app only. cargo build -p orvale_game still failed in alsa-sys until libasound2-dev and pkg-config were installed. Instead: On a Linux container run: apt-get install -y libasound2-dev pkg-config, then cargo build --release -p orvale_game --locked. Then run captures under xvfb-run with libxkbcommon-x11-0 and mesa-vulkan-drivers.
+
+- **Linux game build needs ALSA headers; headless capture needs X11 libs.** orvale_game failed in alsa-sys with no pkg-config. --no-default-features on orvale_game does not turn audio off (terrane_app defaults it on). Capture then panicked on libxkbcommon-x11. Checked on the cloud box. Instead: Install libasound2-dev and pkg-config first. For Xvfb capture also install libxkbcommon-x11-0, libxkbcommon0, mesa-vulkan-drivers and libgl1 (sudo apt-get install).
+
+- **Headless capture needs more system packages.** xvfb-run capture failed on missing libxkbcommon-x11 after installing only libasound2-dev and mesa-vulkan-drivers. A capture also needs the seed's own camera poses; plant presets are seed 7 positions and show sky on seed 6947. Instead: Install xvfb, mesa-vulkan-drivers, libasound2-dev, libxkbcommon-x11-0 and libxkbcommon0 before a capture. Write seed-specific poses before comparing another seed.
+
+- **Fresh apt index before the Xvfb packages.** apt-get install of libxkbcommon-x11-0 failed with 'Unable to locate package' on a fresh image (launcher capture, 8 Dec 2026). Instead: Run apt-get update first, then install libxkbcommon-x11-0 libxkbcommon0 mesa-vulkan-drivers libvulkan1.
+
+- **A terrane_app build does not relink the game.** cargo build -p terrane_app builds the library only. The game binary is the orvale_game package's terrane_app bin, so captures ran a stale binary for an hour. Instead: Build the game with cargo build --release -p orvale_game --locked before any capture, and check the binary's timestamp.
+
+- **Linux needs the ALSA headers before cargo check.** A fresh container failed cargo check on alsa-sys: libasound2-dev was missing and apt had no package list. Instead: Run sh tools/setup_linux.sh first, as docs/WORKFLOW.md says. It runs apt-get update before installing.
+
+- **Linux build needs libasound2-dev first.** A fresh Linux box fails the release build in alsa-sys (pkg-config cannot find alsa). Instead: Install libasound2-dev, libxkbcommon-x11-0, libwayland-dev, pkg-config, mesa-vulkan-drivers and xvfb before cargo build. Checked on a fresh box, 8 Dec: build then passes.
+
+- **Build the game binary with -p orvale_game.** The binary terrane_app lives in package orvale_game; cargo build -p terrane_app printed Finished but left the old binary, so three captures showed stale code and a debug print never ran. Instead: Build with cargo build --release -p orvale_game --locked, and check target/release/terrane_app's timestamp before trusting a capture.
+
+- **Fresh container needs ALSA headers first.** cargo build of orvale_game failed in alsa-sys (pkg-config: alsa not found) on a new container. Instead: Run sh tools/setup_linux.sh before the first build (WORKFLOW section 2).

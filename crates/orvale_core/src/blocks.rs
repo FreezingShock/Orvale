@@ -7,10 +7,11 @@
 //!
 //! Hardness is in seconds by hand, as the break rules have always been: stone 2.0, wood 1.2, soft ground 0.6.
 //! `None` means the block cannot be broken (marble, water, air).
+use terrane_core::block::BlockId;
 use terrane_core::registry::{BlockDef, Material, Registry, Shape, Tool};
 
 /// The first id of a block that is not in the world's original palette. Ids below this are the legacy blocks.
-pub const FIRST_NEW_ID: u8 = 42;
+pub const FIRST_NEW_ID: BlockId = 42;
 
 /// The hand-written blocks, ids 0 to 84. `DEFS` is these, then the carpentry set built from them (`SLABS`, `FENCES`).
 const BASE_DEFS: [BlockDef; 85] = [
@@ -51,6 +52,7 @@ const BASE_DEFS: [BlockDef; 85] = [
     BlockDef::cube("birch", [236, 231, 216], 1.2, Material::Wood),
     BlockDef::cube("forest_grass", [52, 130, 60], 0.6, Material::Earth),
     BlockDef::cube("forest_light", [74, 150, 72], 0.6, Material::Earth),
+    // Retired 8 Dec 2026 (see `ids::RETIRED_BLOCKS`): kept for the numbers, never generated or offered.
     BlockDef::cube("olive_grass", [166, 150, 62], 0.6, Material::Earth),
     BlockDef::cube("olive_light", [188, 172, 84], 0.6, Material::Earth),
     BlockDef::cube("pine_grass", [34, 84, 64], 0.6, Material::Earth),
@@ -251,13 +253,136 @@ const CROP_DEFS: [BlockDef; 7] = [
     plant("wheat_boot", [200, 178, 84]),
     plant("wheat_flower", [218, 184, 88]),
 ];
-const TOTAL: usize = BASE_DEFS.len()
+/// The first terrain set (ground and rock): coarse dirt, forest floor, granite, andesite and slate. Added last, after
+/// the crops, so no id above moves. Their slabs follow them, bottom then top, in `TERRAIN_SLABS` order.
+const TERRAIN_DEFS: [BlockDef; 5] = [
+    BlockDef::cube("coarse_dirt", [136, 104, 76], 0.6, Material::Earth),
+    BlockDef::cube("forest_floor", [84, 60, 48], 0.6, Material::Earth),
+    BlockDef::cube("granite", [176, 150, 146], 2.0, Material::Stone),
+    BlockDef::cube("andesite", [120, 118, 124], 2.0, Material::Stone),
+    BlockDef::cube("slate", [96, 102, 118], 2.0, Material::Stone),
+];
+/// The terrain blocks' slabs: the block, its bottom slab name and its top slab name, in `TERRAIN_DEFS` order.
+pub const TERRAIN_SLABS: [(&str, &str, &str); 5] = [
+    ("coarse_dirt", "coarse_dirt_slab", "coarse_dirt_slab_top"),
+    ("forest_floor", "forest_floor_slab", "forest_floor_slab_top"),
+    ("granite", "granite_slab", "granite_slab_top"),
+    ("andesite", "andesite_slab", "andesite_slab_top"),
+    ("slate", "slate_slab", "slate_slab_top"),
+];
+const TOTAL_BEFORE_STAIRS: usize = BASE_DEFS.len()
     + SLABS.len() * 2
     + FENCES.len()
     + WOOD_DEFS.len()
     + AXIS_LOGS.len() * 2
     + FARM_DEFS.len()
-    + CROP_DEFS.len();
+    + CROP_DEFS.len()
+    + TERRAIN_DEFS.len()
+    + TERRAIN_SLABS.len() * 2
+    + DOORS.len() * 8;
+/// The stairs: 10 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
+/// times half (bottom, then top = upside down). The first state of each material is the item: a bag holds the south
+/// bottom stair, and a break drops it. The corner shape is not an id: it comes from the neighbours (`stairs`).
+pub const STAIR_BASES: [&str; 10] = [
+    "plank",
+    "birch_plank",
+    "dark_plank",
+    "spruce_plank",
+    "maple_plank",
+    "acacia_plank",
+    "willow_plank",
+    "palm_plank",
+    "cobble",
+    "stone",
+];
+/// Stair block names, `STAIR_STATES` per material in the order of `STAIR_BASES`.
+const STAIR_NAMES: [&str; 80] = [
+    "plank_stair_south",
+    "plank_stair_south_top",
+    "plank_stair_north",
+    "plank_stair_north_top",
+    "plank_stair_east",
+    "plank_stair_east_top",
+    "plank_stair_west",
+    "plank_stair_west_top",
+    "birch_plank_stair_south",
+    "birch_plank_stair_south_top",
+    "birch_plank_stair_north",
+    "birch_plank_stair_north_top",
+    "birch_plank_stair_east",
+    "birch_plank_stair_east_top",
+    "birch_plank_stair_west",
+    "birch_plank_stair_west_top",
+    "dark_plank_stair_south",
+    "dark_plank_stair_south_top",
+    "dark_plank_stair_north",
+    "dark_plank_stair_north_top",
+    "dark_plank_stair_east",
+    "dark_plank_stair_east_top",
+    "dark_plank_stair_west",
+    "dark_plank_stair_west_top",
+    "spruce_plank_stair_south",
+    "spruce_plank_stair_south_top",
+    "spruce_plank_stair_north",
+    "spruce_plank_stair_north_top",
+    "spruce_plank_stair_east",
+    "spruce_plank_stair_east_top",
+    "spruce_plank_stair_west",
+    "spruce_plank_stair_west_top",
+    "maple_plank_stair_south",
+    "maple_plank_stair_south_top",
+    "maple_plank_stair_north",
+    "maple_plank_stair_north_top",
+    "maple_plank_stair_east",
+    "maple_plank_stair_east_top",
+    "maple_plank_stair_west",
+    "maple_plank_stair_west_top",
+    "acacia_plank_stair_south",
+    "acacia_plank_stair_south_top",
+    "acacia_plank_stair_north",
+    "acacia_plank_stair_north_top",
+    "acacia_plank_stair_east",
+    "acacia_plank_stair_east_top",
+    "acacia_plank_stair_west",
+    "acacia_plank_stair_west_top",
+    "willow_plank_stair_south",
+    "willow_plank_stair_south_top",
+    "willow_plank_stair_north",
+    "willow_plank_stair_north_top",
+    "willow_plank_stair_east",
+    "willow_plank_stair_east_top",
+    "willow_plank_stair_west",
+    "willow_plank_stair_west_top",
+    "palm_plank_stair_south",
+    "palm_plank_stair_south_top",
+    "palm_plank_stair_north",
+    "palm_plank_stair_north_top",
+    "palm_plank_stair_east",
+    "palm_plank_stair_east_top",
+    "palm_plank_stair_west",
+    "palm_plank_stair_west_top",
+    "cobble_stair_south",
+    "cobble_stair_south_top",
+    "cobble_stair_north",
+    "cobble_stair_north_top",
+    "cobble_stair_east",
+    "cobble_stair_east_top",
+    "cobble_stair_west",
+    "cobble_stair_west_top",
+    "stone_stair_south",
+    "stone_stair_south_top",
+    "stone_stair_north",
+    "stone_stair_north_top",
+    "stone_stair_east",
+    "stone_stair_east_top",
+    "stone_stair_west",
+    "stone_stair_west_top",
+];
+/// How many states a material's stairs have.
+pub const STAIR_STATES: usize = 8;
+/// The first stair id: the stairs are the last block ids (`build` appends them after the crops).
+pub const FIRST_STAIR_ID: usize = TOTAL_BEFORE_STAIRS;
+const TOTAL: usize = TOTAL_BEFORE_STAIRS + STAIR_BASES.len() * STAIR_STATES;
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -367,6 +492,49 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         c += 1;
     }
+    let mut t = 0;
+    while t < TERRAIN_DEFS.len() {
+        out[at] = TERRAIN_DEFS[t];
+        at += 1;
+        t += 1;
+    }
+    let mut ts = 0;
+    while ts < TERRAIN_SLABS.len() {
+        out[at] = BlockDef {
+            name: TERRAIN_SLABS[ts].1,
+            shape: Shape::Slab { top: false },
+            ..TERRAIN_DEFS[ts]
+        };
+        out[at + 1] = BlockDef {
+            name: TERRAIN_SLABS[ts].2,
+            shape: Shape::Slab { top: true },
+            ..TERRAIN_DEFS[ts]
+        };
+        at += 2;
+        ts += 1;
+    }
+    let mut w = 0;
+    while w < DOORS.len() {
+        let mut i = 0;
+        while i < 8 {
+            out[at] = door_def(w, i);
+            at += 1;
+            i += 1;
+        }
+        w += 1;
+    }
+    // The stairs, last: a model the body walks through, drawn by the prop layer, solid for nothing.
+    let mut k = 0;
+    while k < STAIR_NAMES.len() {
+        out[at] = BlockDef {
+            name: STAIR_NAMES[k],
+            shape: Shape::Model,
+            solid: false,
+            ..base_def(STAIR_BASES[k / STAIR_STATES])
+        };
+        at += 1;
+        k += 1;
+    }
     out
 }
 
@@ -376,6 +544,124 @@ const fn fence_def(f: usize) -> BlockDef {
         shape: Shape::Model,
         solid: false,
         ..base_def(FENCES[f].0)
+    }
+}
+
+/// Doors: one row per wood, the plank whose colour it takes and the eight shapes of a door (`terrane_core::door`). Shape 0
+/// is the base: the item, and what a broken door drops. Each shape is a block of its own, last of all.
+pub const DOORS: [(&str, [&str; 8]); 8] = [
+    (
+        "plank",
+        [
+            "oak_door",
+            "oak_door_1",
+            "oak_door_2",
+            "oak_door_3",
+            "oak_door_4",
+            "oak_door_5",
+            "oak_door_6",
+            "oak_door_7",
+        ],
+    ),
+    (
+        "birch_plank",
+        [
+            "birch_door",
+            "birch_door_1",
+            "birch_door_2",
+            "birch_door_3",
+            "birch_door_4",
+            "birch_door_5",
+            "birch_door_6",
+            "birch_door_7",
+        ],
+    ),
+    (
+        "dark_plank",
+        [
+            "dark_oak_door",
+            "dark_oak_door_1",
+            "dark_oak_door_2",
+            "dark_oak_door_3",
+            "dark_oak_door_4",
+            "dark_oak_door_5",
+            "dark_oak_door_6",
+            "dark_oak_door_7",
+        ],
+    ),
+    (
+        "spruce_plank",
+        [
+            "spruce_door",
+            "spruce_door_1",
+            "spruce_door_2",
+            "spruce_door_3",
+            "spruce_door_4",
+            "spruce_door_5",
+            "spruce_door_6",
+            "spruce_door_7",
+        ],
+    ),
+    (
+        "maple_plank",
+        [
+            "maple_door",
+            "maple_door_1",
+            "maple_door_2",
+            "maple_door_3",
+            "maple_door_4",
+            "maple_door_5",
+            "maple_door_6",
+            "maple_door_7",
+        ],
+    ),
+    (
+        "acacia_plank",
+        [
+            "acacia_door",
+            "acacia_door_1",
+            "acacia_door_2",
+            "acacia_door_3",
+            "acacia_door_4",
+            "acacia_door_5",
+            "acacia_door_6",
+            "acacia_door_7",
+        ],
+    ),
+    (
+        "willow_plank",
+        [
+            "willow_door",
+            "willow_door_1",
+            "willow_door_2",
+            "willow_door_3",
+            "willow_door_4",
+            "willow_door_5",
+            "willow_door_6",
+            "willow_door_7",
+        ],
+    ),
+    (
+        "palm_plank",
+        [
+            "palm_door",
+            "palm_door_1",
+            "palm_door_2",
+            "palm_door_3",
+            "palm_door_4",
+            "palm_door_5",
+            "palm_door_6",
+            "palm_door_7",
+        ],
+    ),
+];
+
+const fn door_def(w: usize, i: usize) -> BlockDef {
+    BlockDef {
+        name: DOORS[w].1[i],
+        shape: Shape::Model,
+        solid: false,
+        ..base_def(DOORS[w].0)
     }
 }
 
@@ -425,17 +711,17 @@ const fn plant(name: &'static str, color: [u8; 3]) -> BlockDef {
 pub const REGISTRY: Registry = Registry::new(&DEFS);
 
 /// The definition for a block id, or `None` past the table.
-pub fn def(id: u8) -> Option<&'static BlockDef> {
+pub fn def(id: BlockId) -> Option<&'static BlockDef> {
     REGISTRY.get(id)
 }
 
 /// The flat colour a block is drawn in. An id past the table draws magenta, so a missing block is easy to spot.
-pub fn color(id: u8) -> [u8; 3] {
+pub fn color(id: BlockId) -> [u8; 3] {
     def(id).map_or([255, 0, 255], |d| d.color)
 }
 
 /// The shape a block fills its cell with. Only cubes are drawn so far.
-pub fn shape(id: u8) -> Shape {
+pub fn shape(id: BlockId) -> Shape {
     def(id).map_or(Shape::Cube, |d| d.shape)
 }
 
@@ -504,17 +790,31 @@ mod tests {
                 + AXIS_LOGS.len() * 2
                 + FARM_DEFS.len()
                 + CROP_DEFS.len()
+                + TERRAIN_DEFS.len()
+                + TERRAIN_SLABS.len() * 2
+                + DOORS.len() * 8
+                + STAIR_BASES.len() * STAIR_STATES
         );
-        // The farming blocks come after the logs, and the crop stages after them, last of all.
-        assert_eq!(DEFS[DEFS.len() - CROP_DEFS.len() - 2].name, "tilled_dirt");
+        // The terrain set, the doors, then the stairs: the stairs are the last blocks of all.
+        let stairs = STAIR_BASES.len() * STAIR_STATES;
+        let doors = DOORS.len() * 8;
+        let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs;
+        assert_eq!(DEFS[DEFS.len() - tail].name, "coarse_dirt");
+        assert_eq!(DEFS[DEFS.len() - stairs - doors - 1].name, "slate_slab_top");
+        assert_eq!(DEFS[DEFS.len() - 1].name, "stone_stair_west_top");
+        assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");
+        // The farming blocks come after the logs, and the crop stages after them.
         assert_eq!(
-            DEFS[DEFS.len() - CROP_DEFS.len() - 1].name,
+            DEFS[DEFS.len() - tail - CROP_DEFS.len() - 2].name,
+            "tilled_dirt"
+        );
+        assert_eq!(
+            DEFS[DEFS.len() - tail - CROP_DEFS.len() - 1].name,
             "wet_tilled_dirt"
         );
-        assert_eq!(DEFS[DEFS.len() - 1].name, "wheat_flower");
-        // The log variants come last: `trunk_x` is the first of them.
+        // The log variants come before the farming blocks: `trunk_x` is the first of them.
         assert_eq!(
-            DEFS[DEFS.len() - CROP_DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
+            DEFS[DEFS.len() - tail - CROP_DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
             "trunk_x"
         );
         // The first carpentry set keeps its ids: 20 slab pairs, then 3 fences, then the species woods, then the rest.
@@ -539,7 +839,7 @@ mod tests {
         assert_eq!((coal.power, coal.tool), (1, Tool::Pick));
         assert!(coal.hardness.is_some());
         assert_eq!(color(0), [0, 0, 0]);
-        assert_eq!(color(200), [255, 0, 255]);
+        assert_eq!(color(u16::MAX), [255, 0, 255]);
     }
 }
 
@@ -551,13 +851,13 @@ mod flow_tests {
     #[test]
     fn every_flow_id_has_its_amount_name_and_water_rules() {
         for a in 1..=FLOW_LEVELS {
-            let id = FLOW_BASE + a - 1;
+            let id = FLOW_BASE + BlockId::from(a) - 1;
             let d = &DEFS[id as usize];
             assert_eq!(d.name, format!("flowing_water_{a}"));
             assert!(!d.solid && d.hardness.is_none(), "{}", d.name);
             assert_eq!(flow_amount(id), Some(a));
         }
-        assert!(is_flow(FLOW_BASE) && !is_flow(FLOW_BASE + FLOW_LEVELS));
+        assert!(is_flow(FLOW_BASE) && !is_flow(FLOW_BASE + BlockId::from(FLOW_LEVELS)));
         assert_eq!(REGISTRY.len(), DEFS.len());
     }
 }

@@ -10,9 +10,11 @@ mod input;
 mod notify;
 mod script;
 mod sky;
+mod swings;
 mod switcher;
 
 use crate::capture::Capture;
+use terrane_core::block::BlockId;
 
 /// The title intro's time in a capture when TERRANE_INTRO_AT is not set: the finished intro.
 const CAPTURE_INTRO_TIME: f32 = 9.0;
@@ -103,6 +105,8 @@ struct App {
     world_stats: crate::worker::WorldStats,
     /// The equipped-item title above the hotbar, and how far the sprint bar has lifted for it (see `hud/item_title.rs`).
     item_title: crate::hud::item_title::ItemTitle,
+    /// Hinged shapes turning right now (see `swings`).
+    swings: swings::Swings,
     triangles: u32,
     /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
     capture: Option<Capture>,
@@ -110,6 +114,8 @@ struct App {
     script: Option<crate::script_input::Runner>,
     /// Set for the whole run of a scripted-input run. `script` is taken out while a step runs, so it cannot tell.
     scripted: bool,
+    /// Set by the `nobody` script line: the player's own figure is kept out of the frame, for overhead captures.
+    pub hide_body: bool,
     /// What is drawn over the world and what the player asks for in it (see `game`).
     game: Box<dyn Game<Settings = Settings, Profile = Profile>>,
     /// Set when a scripted-input run failed an expect: the process exits with status 1 after the report.
@@ -139,6 +145,10 @@ struct App {
     switcher: switcher::Switcher,
     /// Dropped items and the Pack's open state (see `hud`).
     hud: crate::hud::Hud,
+    /// The player's health and its timers (`orvale_core::health`).
+    vitals: orvale_core::health::Vitals,
+    /// The body's fall since it last left the ground.
+    fall: orvale_core::health::Fall,
     /// The bag, hotbar and equipment the HUD and the Pack use.
     profile: orvale_core::gameplay::profile::Profile,
     /// Writes the player's save for the open world (see `persist.rs`).
@@ -265,9 +275,11 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         readout_next: 0.0,
         world_stats: Default::default(),
         item_title: Default::default(),
+        swings: Default::default(),
         triangles: 0,
         capture,
         scripted: script.is_some(),
+        hide_body: false,
         script,
         script_failed: false,
         game,
@@ -283,6 +295,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         last_hit: None,
         switcher: switcher::Switcher::default(),
         hud: Default::default(),
+        vitals: Default::default(),
+        fall: Default::default(),
         profile: crate::hud::fresh_profile(),
         save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
         hud_panels: Vec::new(),

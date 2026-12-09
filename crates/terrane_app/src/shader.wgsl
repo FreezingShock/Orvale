@@ -188,12 +188,14 @@ fn vs_main(@builtin(instance_index) inst: u32, @location(0) pos: vec3<f32>, @loc
     // In art mode green's bits 1-4 are the baked block light level, turned into the warm gain of mesh.rs `lit`.
     out.bake = vec3<f32>(1.0);
     if ((g8 & 1u) == 0u) {
-        out.art_id = u32(color.r * 255.0 + 0.5);
+        // The block id: red's byte, and the high byte in blue's top six bits and green's bits 5-6 (mesh.rs `by_id`).
+        let hi = ((g8 >> 5u) & 3u) | (((u32(color.b * 255.0 + 0.5) >> 2u) & 63u) << 2u);
+        out.art_id = u32(color.r * 255.0 + 0.5) + hi * 256u;
         let f = f32((g8 >> 1u) & 15u) / 15.0;
         out.bake = vec3<f32>(1.0) + 1.2 * f * vec3<f32>(1.0, 0.74, 0.5);
         out.color = art_rgb(art[out.art_id].x) * out.bake;
     } else {
-        out.art_id = 256u;
+        out.art_id = 65536u;
         out.color = color.rgb;
     }
     out.face = color.a;
@@ -266,7 +268,7 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
 // 0 solid, 1 outer face, 2 inner face, 3 near shell, 4 far shell.
 // A hole is a fine texel hash mixed with a coarse one, so holes come in small ragged clusters, not static.
 const HOLES_OUTER = 0.47;
-const HOLES_INNER = 0.40;
+const HOLES_INNER = 0.30;
 const HOLES_SHELL = 0.53;
 const HOLES_SHELL2 = 0.57;
 
@@ -285,8 +287,23 @@ fn leaf_texels(dist: f32) -> f32 {
 const CARD_CLOSE = 4.0;
 const CARD_NEAR = 48.0;
 
+// Leaves take no dither crossfade (decision 2026-12-04), but both rings still draw them across the band where two
+// levels meet, so coarse leaf cells (up to 8 blocks wide) stood in the middle of the finer ring's trees. Instead the
+// leaves switch whole at the middle of the band: the finer ring's leaves win where the ground is more than half a
+// coarse chunk inside its edge, the coarser ring's leaves win everywhere else. Each fragment is drawn exactly once.
+fn leaf_ring_keep(lod: u32, p: vec3<f32>) -> bool {
+    if (lod > 0u && ring_inside(lod - 1u, p) && ring_inset(lod - 1u, p) >= 0.5 * ring_size(lod)) {
+        return false;
+    }
+    if (lod + 1u < RINGS && ring_inside(lod + 1u, p) && ring_inset(lod, p) < 0.5 * ring_size(lod + 1u)) {
+        return false;
+    }
+    return true;
+}
+
 @fragment
 fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
+    if (!leaf_ring_keep(u32(in.lod + 0.5), in.world)) { discard; }
     // Bits 0-5 only: the leaf face and kind. Bits 6-7 are the occlusion level.
     let code = u32(in.face * 255.0 + 0.5) & 63u;
     let face = code & 7u;
@@ -305,7 +322,7 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
     if (kind != 0u) {
         // Inner faces and shells are only seen close up; past these distances they are dropped, which saves
         // the stacked-layer fill that weak GPUs pay for.
-        if (kind == 2u && dist > 70.0) { discard; }
+        if (kind == 2u && dist > 50.0) { discard; }
         if (kind >= 3u && dist > 110.0) { discard; }
         let tx = leaf_texels(dist);
         // Texel on the face's plane: round along the normal axis (the plane sits on a texel line), floor across.
@@ -325,6 +342,9 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         if (kind == 4u) { share = HOLES_SHELL2; }
         // Far canopies keep their holes but fewer, so a distant forest still reads as a mass.
         share = share - 0.12 * smoothstep(120.0, 400.0, dist);
+        // Coarse levels have no inner layer behind the holes, so a hole there is a see-through gap in the canopy:
+        // keep few of them, and the tree reads as a mass instead of a hollow shell.
+        if (in.lod > 0.5) { share = share * 0.7; }
         // Cards close to the eye are mostly holes (see CARD_CLOSE).
         if (is_card) { share = share + 0.45 * (1.0 - smoothstep(1.0, CARD_CLOSE, dist)); }
         // Oak and birch thin out in winter: bare branches show through.
@@ -415,7 +435,7 @@ fn fs_crack() -> @location(0) vec4<f32> {
 // the art of TINT_ART). The patterns are fixed in world space, so a patch of blocks tiles with no seams and the
 // same block never repeats exactly. Past the distance where a texel is about a pixel the pattern fades to the
 // block's base colour, so far ground does not shimmer.
-@group(1) @binding(2) var<uniform> art: array<vec4<u32>, 256>;
+@group(1) @binding(2) var<storage, read> art: array<vec4<u32>>;
 // The art used for biome-blended ground: the grass block's id (Block::Grass, checked by the game's block-art tests).
 const TINT_ART: u32 = 1u;
 const P_FLAT: u32 = 0u;
@@ -765,11 +785,11 @@ fn pattern_mean(kind: u32, base: vec3<f32>, a1: vec3<f32>, a2: vec3<f32>) -> Sur
 }
 
 // The colour, glow and turf share of one fragment of a block face, from the art table. `art_id` is the block id in
-// the low byte, with bit 8 set for tint mode (the vertex colour is the base). `turf` is how much of the texel is
+// the low 16 bits, with bit 16 set for tint mode (the vertex colour is the base). `turf` is how much of the texel is
 // grass, which is the part the seasons recolour (soil under the fringe keeps its colour).
 fn surface(in: VOut, face: u32, low: bool) -> Surf {
-    let id = in.art_id & 255u;
-    let tint = (in.art_id & 256u) != 0u;
+    let id = in.art_id & 65535u;
+    let tint = (in.art_id & 65536u) != 0u;
     let w = art[select(id, TINT_ART, tint)];
     // Art mode: the table colour, times the baked block light (1 when off). Tint mode: the vertex colour, lit already.
     let base = select(art_rgb(w.x) * in.bake, in.color, tint);

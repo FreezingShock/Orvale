@@ -1,5 +1,6 @@
 //! The spawn village's tests: the plaza's paving, its height bound, and every level of detail. Moved from
 //! terrane_core/tests/core.rs with the village content (S1 of the engine/game split).
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::Block as B,
     chunk::idx,
@@ -54,7 +55,7 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
             );
             assert_eq!(
                 b,
-                B::Air as u8,
+                B::Air as BlockId,
                 "seed {seed}: block {b} at {p:?} blocks the spawn view"
             );
         }
@@ -110,13 +111,13 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
                     let got = dense[idx(i, j, k)];
                     if pure {
                         assert!(
-                            got == B::Cobble as u8 || got == B::Marble as u8,
+                            got == B::Cobble as BlockId || got == B::Marble as BlockId,
                             "seed {seed}: the plaza paving cell at ({x0}, {z0}) is {got} at level {lod}"
                         );
                         checked += 1;
                     } else {
                         assert!(
-                            blocks.iter().any(|&b| b as u8 == got),
+                            blocks.iter().any(|&b| b as BlockId == got),
                             "seed {seed}: the mixed paving cell at ({x0}, {z0}) is {got} at level {lod}, not a village block there"
                         );
                         mixed += 1;
@@ -187,7 +188,7 @@ fn village_survives_every_level_of_detail() {
         for lod in 1u8..=3 {
             let cell = 1i32 << lod;
             let span = CS as i32 * cell;
-            let mut chunks: HashMap<(i32, i32, i32), Vec<u8>> = HashMap::new();
+            let mut chunks: HashMap<(i32, i32, i32), Vec<BlockId>> = HashMap::new();
             let mut lost = Vec::new();
             for dz in -40..=40 {
                 for dx in -40..=40 {
@@ -208,7 +209,7 @@ fn village_survives_every_level_of_detail() {
                         let i = (wx - key.0 * span).div_euclid(cell) as usize;
                         let j = (wy - key.1 * span).div_euclid(cell) as usize;
                         let k = (wz - key.2 * span).div_euclid(cell) as usize;
-                        if dense[idx(i, j, k)] == B::Air as u8 {
+                        if dense[idx(i, j, k)] == B::Air as BlockId {
                             lost.push((dx, dy, dz));
                         }
                     }
@@ -236,9 +237,13 @@ fn the_spawn_world_has_the_plaza_cobble_and_the_lantern() {
             None,
         );
         let g = WorldPlan::new(seed).landmarks[0].ground as i32;
-        assert_eq!(w.get_block(10, g, 3), B::Cobble as u8, "seed {seed}");
-        assert_eq!(w.get_block(10, g + 2, 3), B::Air as u8, "seed {seed}");
-        assert_eq!(w.get_block(0, g + 10, 0), B::Lantern as u8, "seed {seed}");
+        assert_eq!(w.get_block(10, g, 3), B::Cobble as BlockId, "seed {seed}");
+        assert_eq!(w.get_block(10, g + 2, 3), B::Air as BlockId, "seed {seed}");
+        assert_eq!(
+            w.get_block(0, g + 10, 0),
+            B::Lantern as BlockId,
+            "seed {seed}"
+        );
     }
 }
 
@@ -266,5 +271,107 @@ fn roses_stand_in_grass_only() {
     assert!(
         roses > 24 * 10,
         "the village should still have roses: {roses}"
+    );
+}
+
+#[test]
+fn village_materials_follow_the_spawn_biome() {
+    use orvale_core::village::{block, HEIGHT};
+    use terrane_core::terrain::{spawn_biome, Biome};
+    let tiles = |seed: u64| {
+        let mut n = 0;
+        for dx in -36..=36 {
+            for dz in -36..=36 {
+                for dy in 1..=HEIGHT {
+                    if block(dx, dy, dz, seed) == Some(B::Tile) {
+                        n += 1;
+                    }
+                }
+            }
+        }
+        n
+    };
+    let find = |want| {
+        (0u64..200)
+            .find(|s| spawn_biome(*s) == want)
+            .expect("a seed for the biome")
+    };
+    // The market awning keeps a little tile everywhere; the houses' roofs are the bulk of it.
+    let plain = tiles(find(Biome::Meadow));
+    assert!(plain > 200, "the plain village has {plain} tile blocks");
+    for want in [Biome::Desert, Biome::Snow] {
+        let n = tiles(find(want));
+        assert!(
+            n * 4 < plain,
+            "{want:?} village still has {n} tile blocks (plain {plain})"
+        );
+    }
+}
+
+#[test]
+fn the_ring_road_is_paved_nearly_all_the_way_round() {
+    use orvale_core::village::surface;
+    // The road wobbles by a few blocks, so look for paving anywhere in a band round the ring's radius.
+    for seed in [7u64, 2, 2026] {
+        let mut paved = 0;
+        for a in 0..360 {
+            let t = (a as f32).to_radians();
+            let hit = (190..=240).step_by(5).any(|r| {
+                let r = r as f32 / 10.0;
+                let (x, z) = ((r * t.cos()).round() as i32, (r * t.sin()).round() as i32);
+                surface(x, z, seed).is_some()
+            });
+            if hit {
+                paved += 1;
+            }
+        }
+        assert!(
+            paved >= 340,
+            "seed {seed}: only {paved} of 360 bearings have paving at the ring"
+        );
+    }
+}
+
+#[test]
+fn every_arriving_trail_gets_a_paved_road_and_a_gate() {
+    use orvale_core::village::{block, surface, SPAWN};
+    use terrane_core::{content::APPROACH_RADIUS, plan::WorldPlan};
+    let mut with_trails = 0;
+    for seed in [7u64, 2, 12, 13, 2026, 5, 31] {
+        let plan = WorldPlan::with_spawn(seed, &SPAWN);
+        let bearings = plan.trail_bearings(APPROACH_RADIUS);
+        let ground = plan.landmarks[0].ground as i32;
+        let _ = ground;
+        for a in bearings {
+            with_trails += 1;
+            // The road: paved at 25 and 28 blocks out along the bearing.
+            for r in [25.0f32, 28.0, 36.0] {
+                let (x, z) = ((r * a.cos()).round() as i32, (r * a.sin()).round() as i32);
+                assert!(
+                    surface(x, z, seed).is_some(),
+                    "seed {seed}: no road at r {r} on bearing {a}"
+                );
+            }
+            // The gate: a timber post and a lantern on the side of the road, at 39 blocks.
+            let side = 2.6f32;
+            let (px, pz) = (
+                (39.0 * a.cos() - side * a.sin()).round() as i32,
+                (39.0 * a.sin() + side * a.cos()).round() as i32,
+            );
+            assert_eq!(
+                block(px, 1, pz, seed),
+                Some(B::Trunk),
+                "seed {seed}: gate post"
+            );
+            assert_eq!(
+                block(px, 4, pz, seed),
+                Some(B::Lantern),
+                "seed {seed}: gate lantern"
+            );
+        }
+    }
+    assert!(
+        with_trails >= 5,
+        "only {with_trails} arriving trails across the seeds"
     );
 }

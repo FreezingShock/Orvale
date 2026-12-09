@@ -1,0 +1,47 @@
+# Door polish: a door goes in the cell the player stands in, walking out works, and a swing is a turn with a windup.
+# Run like door_swing.input. Spam-safe: the second click mid-turn reverses from where the door is.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+give oak_door 4
+wait 10
+expect count oak_door 4
+# 1. Aim straight down at the block under the feet: the door goes in the player's own cell.
+stand -6.6 55 0.5 -1.5708 -1.5
+wait_ms 3000
+click right
+wait_ms 800
+expect count oak_door 3
+# 2. Walk out of it: a body inside the slab ignores it until it is clear.
+stand -6.6 55 0.5 -1.5708 0
+wait_ms 500
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 500
+expect pos -6.6 55 -0.5 3.0
+# 3. Swing it from outside and capture the turn in steps: windup, mid-turn, rest.
+stand -6.6 55 2.6 -1.5708 -0.1
+wait_ms 1500
+shot door_anim_0_rest
+click right
+shot door_anim_1_a
+shot door_anim_2_b
+wait_ms 120
+shot door_anim_3_c
+wait_ms 120
+shot door_anim_4_d
+wait_ms 800
+shot door_anim_5_open
+# 4. Spam: three clicks in quick succession and a settle.
+click right
+wait_ms 100
+click right
+wait_ms 100
+click right
+wait_ms 1200
+shot door_anim_6_spam

@@ -255,14 +255,14 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: super::Bo
         liquid::clear_layer(ctx);
     }
 
-    // Not interactable: the Area's own background would otherwise take a click on any empty part of the sheet (the gap
-    // above the bag) and bring the whole Pack to the front, over the Hearthbook, which then stops taking clicks. Its
-    // slots and buttons still get their clicks, because they are widgets of their own.
+    // The Area's background senses hover only. A click sensed by the background would bring the whole Pack to the front,
+    // over the Hearthbook, which then stops taking clicks (#635). Making the Area non-interactable instead (#635's first
+    // fix) also made the bag rows ignore clicks, so the slots and buttons (widgets of their own) keep their clicks here.
     egui::Area::new(Id::new("hud_pack"))
         .fixed_pos(top_o)
         .order(Order::Middle)
         .fade_in(false)
-        .interactable(false)
+        .sense(Sense::hover())
         .show(ctx, |ui| {
             ui.set_min_size(rect.size());
             let mut p = ui.painter().clone();
@@ -496,7 +496,9 @@ fn gear_face(
             if resp.drag_started() {
                 super::start(ui.ctx(), hud, profile, Slot::Gear(slot), r);
             } else if resp.clicked() {
-                super::hand_click(ui.ctx(), hud, profile, Slot::Gear(slot), r, false);
+                if !super::shift_click(ui.ctx(), hud, profile, Slot::Gear(slot)) {
+                    super::hand_click(ui.ctx(), hud, profile, Slot::Gear(slot), r, false);
+                }
             } else if resp.secondary_clicked() {
                 super::hand_click(ui.ctx(), hud, profile, Slot::Gear(slot), r, true);
             }
@@ -546,21 +548,13 @@ fn gear_face(
             Id::new(("craft_cell", i)),
             click(Sense::click_and_drag()),
         );
-        // A click puts the selected material in the cell as one, or adds one more of the same kind, up to
-        // GRID_MAX. The grid's counts are what the recipe is matched on.
-        if resp.clicked() && !super::hand_click(ui.ctx(), hud, profile, Slot::Craft(i), r, false) {
-            if let Some(Stack::Material { key, .. }) = profile.inventory.get(hud.selected) {
-                hud.grid[i] = Some(match hud.grid[i] {
-                    Some((k, n)) if k == *key => (k, (n + 1).min(GRID_MAX)),
-                    _ => (*key, 1),
-                });
-            }
+        // A cell is a real slot: a click picks its stack up or puts the held one down (a right click moves one item),
+        // and shift-click sends it back to the bag. Nothing is copied: what is in a cell has left the bag.
+        if resp.clicked() && !super::shift_click(ui.ctx(), hud, profile, Slot::Craft(i)) {
+            super::hand_click(ui.ctx(), hud, profile, Slot::Craft(i), r, false);
         }
-        // A right click places one held item in the cell, or clears the cell when the hand is empty.
-        if resp.secondary_clicked()
-            && !super::hand_click(ui.ctx(), hud, profile, Slot::Craft(i), r, true)
-        {
-            hud.grid[i] = None;
+        if resp.secondary_clicked() {
+            super::hand_click(ui.ctx(), hud, profile, Slot::Craft(i), r, true);
         }
         if resp.drag_started() {
             super::start(ui.ctx(), hud, profile, Slot::Craft(i), r);
@@ -578,13 +572,13 @@ fn gear_face(
             resp.hovered() && live,
         );
     }
-    let cells: Vec<(&str, u32)> = hud.grid.iter().flatten().copied().collect();
-    let made = recipe::from_grid(&cells, &profile.inventory);
+    let made = recipe::match_cells(&hud.grid, hud.grid_prefer);
     // The arrow from the grid to the output, centred on the grid.
     let mid = CRAFT_Y + (SLOT + GAP + SLOT) * 0.5;
     arrow(p, o + vec2(ARROW_X + ARROW_W / 2.0, mid));
     let out = Rect::from_min_size(o + vec2(OUT_X, mid - SLOT * 0.5), vec2(SLOT, SLOT));
     let out_resp = ui.interact(out, Id::new("craft_out"), click(Sense::click()));
+    // The output shows what one click makes: the recipe's items, or one piece of gear.
     let out_stack = made.map(|r| r.output());
     paint_slot(
         p,
@@ -594,9 +588,25 @@ fn gear_face(
         None,
         out_resp.hovered() && live,
     );
-    if out_resp.clicked() {
-        if let Some(r) = made {
-            hud.craft_failed = recipe::craft(&r, &mut profile.inventory).is_err();
+    if out_resp.clicked() && made.is_some() {
+        // A click crafts once; shift-click crafts as many as the cells hold and the bag has room for. The output goes
+        // to the bag, exactly the recipe's count per craft, and each craft takes exactly the recipe's counts from the
+        // cells, so the leftovers stay where they are.
+        let shift = hud.shift_held || ui.ctx().input(|i| i.modifiers.shift);
+        let result = recipe::craft_cells(
+            &mut hud.grid,
+            &mut profile.inventory,
+            shift,
+            hud.grid_prefer,
+        );
+        hud.craft_failed = result.is_err();
+        if let Ok(done) = result {
+            hud.pops.push((Slot::Craft(0), 0.0));
+            hud.cues.push(orvale_core::sound::Event::SlotClick);
+            // What was made can open more recipes (planks open sticks).
+            let held: Vec<&str> = hud.grid.iter().flatten().map(|&(k, _)| k).collect();
+            recipe::sync_unlocks(profile, &held);
+            let _ = done;
         }
     }
     if out_resp.hovered() && live && hud.drag.is_none() {
@@ -772,8 +782,8 @@ fn bag_grid_with(
                 let resp = ui.interact(r, Id::new(("bag", i)), sense);
                 // Shift-click puts gear on; a right click does the same. A click picks the stack up (or puts the
                 // held one down); an empty slot just selects.
-                if resp.clicked() && super::shift_equip(ui.ctx(), hud, profile, i) {
-                    // Equipped: the piece went to its slot, so nothing else happens on this click.
+                if resp.clicked() && super::shift_click(ui.ctx(), hud, profile, Slot::Bag(i)) {
+                    // Shift-click: gear went on, or the stack moved between the hotbar and the storage rows.
                 } else if resp.clicked()
                     && !super::shift_clear(ui.ctx(), hud, profile, Slot::Bag(i))
                     && !(g.drag
@@ -830,7 +840,8 @@ fn bag_grid_with(
                 // A hotbar cell is a bag slot, so shift-click and right click put its gear on, as in the bag.
                 let bag = profile.hotbar.binding(col);
                 let worn = resp.clicked()
-                    && bag.is_some_and(|a| super::shift_equip(ui.ctx(), hud, profile, a));
+                    && bag.is_some()
+                    && super::shift_click(ui.ctx(), hud, profile, Slot::Hotbar(col));
                 if resp.secondary_clicked() {
                     if super::hand_held(hud) {
                         super::hand_click(ui.ctx(), hud, profile, Slot::Hotbar(col), r, true);
@@ -876,16 +887,6 @@ fn bag_grid_with(
         }
     }
     hovered_bag
-}
-
-/// The bag's tooltip for the slot under the pointer, drawn where the pointer is. Public so a page that draws
-/// `bag_grid` can show the same tooltip.
-pub fn bag_tooltip(ctx: &Context, profile: &Profile, slot: Option<usize>) {
-    if let Some(stack) = slot.and_then(|s| profile.inventory.get(s)) {
-        if let Some(at) = ctx.input(|i| i.pointer.hover_pos()) {
-            super::show_tip(ctx, stack, at, Some(profile));
-        }
-    }
 }
 
 /// The panel drawn solid, for when there is no glass: a chamfered fill in the panel colour, a stroke outline, a hard

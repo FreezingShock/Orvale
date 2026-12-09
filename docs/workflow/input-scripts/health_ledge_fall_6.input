@@ -1,0 +1,21 @@
+# Health: a fall of 6 blocks costs about 15 health (3 blocks are safe, each block past that costs 5, and Defense
+# is 0 with no gear). Starts at full health (100). The plaza ground is at feet y 55 (seed 7). The click starts
+# the game from the title, and the script waits until the menu has closed before it drops the body. The wait after
+# the drop is long because the body falls slowly on a software renderer.
+wait_ms 5000
+click left 640 466
+wait_ms 4000
+expect menu closed
+expect health 99.5 100.5
+# Put the body on the plaza at a known spot first, then check it is there before lifting it. A run that
+# starts elsewhere (the PC did) fails here instead of measuring a drop from the wrong ground.
+stand -4 55 -4 0 0
+wait_ms 2500
+expect pos -4 55 -4 0.5
+log before_drop
+stand -4 61 -4 0 0
+wait_landed 9000
+log after_drop
+expect health 84.5 85.5
+shot health_after_6_block_fall
+quit

@@ -16,6 +16,7 @@
 //!   it as air (`block::is_prop_block`), and the body walks through it.
 //!
 //! Pure data and functions. No dependencies, no graphics, and nothing here names a game or a block.
+use crate::block::BlockId;
 use std::sync::OnceLock;
 
 /// One of the four horizontal directions. `East` is +x and `South` is +z, the way the world's axes run.
@@ -138,7 +139,7 @@ impl Attach {
 /// (`[min x, min y, min z, max x, max y, max z]`), which is what the aim hits.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct StateDef {
-    pub id: u8,
+    pub id: BlockId,
     pub attach: Attach,
     pub bounds: [f32; 6],
     /// The box the body collides with, when the model is not walk-through (a fence). `None` walks through.
@@ -151,11 +152,14 @@ pub struct StateDef {
     /// Joins its neighbours (a fence): the aim also covers an arm toward each side that holds the same model group or
     /// a whole solid block, so a rail can be pointed at.
     pub joins: bool,
+    /// Names another block as this state's base (what it drops and what its item is), for a shape that is its own
+    /// group but belongs to a family (a door's eight shapes). `None`: the first id of the group.
+    pub base_override: Option<BlockId>,
 }
 
 impl StateDef {
     /// A walk-through prop state that needs a support: the lantern's kind.
-    pub const fn held(id: u8, attach: Attach, bounds: [f32; 6]) -> StateDef {
+    pub const fn held(id: BlockId, attach: Attach, bounds: [f32; 6]) -> StateDef {
         StateDef {
             id,
             attach,
@@ -164,6 +168,7 @@ impl StateDef {
             free: false,
             prop: true,
             joins: false,
+            base_override: None,
         }
     }
 }
@@ -172,7 +177,7 @@ impl StateDef {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Info {
     /// The base id of the model's group.
-    pub base: u8,
+    pub base: BlockId,
     pub attach: Attach,
     pub bounds: [f32; 6],
     /// Needs no support (see `StateDef::free`).
@@ -182,9 +187,9 @@ pub struct Info {
 }
 
 struct Table {
-    by_id: [Option<Info>; 256],
+    by_id: Vec<Option<Info>>,
     /// For each group (by base id), the id of each state, in `Attach::index` order.
-    states: Vec<(u8, [Option<u8>; 6])>,
+    states: Vec<(BlockId, [Option<BlockId>; 6])>,
 }
 
 static TABLE: OnceLock<Table> = OnceLock::new();
@@ -196,11 +201,12 @@ static TABLE: OnceLock<Table> = OnceLock::new();
 pub fn register(groups: &[&[StateDef]]) {
     TABLE.get_or_init(|| {
         let mut table = Table {
-            by_id: [None; 256],
+            by_id: vec![None; crate::block::ID_SPACE],
             states: Vec::new(),
         };
         for group in groups {
-            let base = group.first().expect("a model group needs a state").id;
+            let first = group.first().expect("a model group needs a state");
+            let base = first.base_override.unwrap_or(first.id);
             let mut states = [None; 6];
             for s in group.iter() {
                 assert!(
@@ -236,23 +242,45 @@ pub fn register(groups: &[&[StateDef]]) {
 
 /// The table's entry for a block, or `None` when the block is not a model state (or nothing is registered).
 #[inline]
-pub fn info(id: u8) -> Option<Info> {
+pub fn info(id: BlockId) -> Option<Info> {
     TABLE.get().and_then(|t| t.by_id[id as usize])
 }
 
 #[inline]
-pub fn is_model(id: u8) -> bool {
+pub fn is_model(id: BlockId) -> bool {
     info(id).is_some()
 }
 
-/// The base id of a block's group: the block itself when it is not a model state.
+/// Blocks that are not model states but break, and drop, as another block: `mark_drop_base`.
+static DROP_BASES: std::sync::RwLock<Option<std::collections::HashMap<BlockId, BlockId>>> =
+    std::sync::RwLock::new(None);
+
+/// Makes block `id` break as (and drop) block `base`, for a block that is not a model state (a stair's states all
+/// drop the one stair the bag holds). Nothing is marked by default.
+pub fn mark_drop_base(id: BlockId, base: BlockId) {
+    DROP_BASES
+        .write()
+        .unwrap()
+        .get_or_insert_with(Default::default)
+        .insert(id, base);
+}
+
+/// The base id of a block's group: the block itself when it is not a model state (or a marked drop block).
 #[inline]
-pub fn base(id: u8) -> u8 {
-    info(id).map_or(id, |i| i.base)
+pub fn base(id: BlockId) -> BlockId {
+    if let Some(i) = info(id) {
+        return i.base;
+    }
+    DROP_BASES
+        .read()
+        .unwrap()
+        .as_ref()
+        .and_then(|m| m.get(&id).copied())
+        .unwrap_or(id)
 }
 
 /// The id of the state `attach` in the group of `id`, if the group has that state.
-pub fn state_id(id: u8, attach: Attach) -> Option<u8> {
+pub fn state_id(id: BlockId, attach: Attach) -> Option<BlockId> {
     let b = base(id);
     TABLE
         .get()?
@@ -267,11 +295,11 @@ pub fn state_id(id: u8, attach: Attach) -> Option<u8> {
 /// The clicked face's own state wins when the group has it and it is supported. Otherwise the others are tried:
 /// floor, then ceiling, then the walls, nearest to the way the player faces first. `None` when nothing holds it.
 pub fn choose(
-    id: u8,
+    id: BlockId,
     normal: [i32; 3],
     look: [f32; 3],
     supported: impl Fn(Attach) -> bool,
-) -> Option<u8> {
+) -> Option<BlockId> {
     let mut order: Vec<Attach> = Vec::with_capacity(7);
     order.extend(Attach::from_face(normal));
     order.extend([Attach::Floor, Attach::Ceiling]);
@@ -293,7 +321,10 @@ pub fn choose(
 /// The state blocks next to `cell` that lean on it: for each of the six neighbours, the neighbour's cell and its
 /// state, when `block_at` says that neighbour is a model state whose support cell is `cell`. A break of `cell` calls
 /// this to find what must fall (`block_at` reads the world).
-pub fn dependents(cell: [i32; 3], mut block_at: impl FnMut([i32; 3]) -> u8) -> Vec<([i32; 3], u8)> {
+pub fn dependents(
+    cell: [i32; 3],
+    mut block_at: impl FnMut([i32; 3]) -> BlockId,
+) -> Vec<([i32; 3], BlockId)> {
     let mut out = Vec::new();
     for o in [
         [1, 0, 0],

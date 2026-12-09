@@ -158,7 +158,7 @@ impl Gpu {
                     binding: 2,
                     visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
                         has_dynamic_offset: false,
                         min_binding_size: None,
                     },
@@ -519,6 +519,7 @@ impl Gpu {
             outline_count: 0,
             outline_halo_count: 0,
             outline_block: None,
+            outline_other: None,
             crack,
             crack_buf,
             crack_count: 0,

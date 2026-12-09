@@ -3,6 +3,7 @@
 //! own cell, so a tree that crosses a chunk edge comes out the same from both chunks.
 //! Generic on purpose: no landmark, UI or story names here. The look (which species sit where, and
 //! their colors) is the theme described in `docs/game/TREES.md`.
+use crate::block::BlockId;
 use crate::{
     block::{self, Axis, Block as B},
     noise::rand,
@@ -46,11 +47,11 @@ pub const SPECIES: [Species; 9] = [
 /// The block id a species' wood is placed as, when the game gave it one (`set_wood_id`); 0 means "none, use
 /// `Species::wood`". The id is only what lands in a level-0 chunk: the coarse levels keep the plain wood block, which
 /// is hidden under the leaves anyway.
-static WOOD_IDS: [std::sync::atomic::AtomicU8; 9] =
-    [const { std::sync::atomic::AtomicU8::new(0) }; 9];
+static WOOD_IDS: [std::sync::atomic::AtomicU16; 9] =
+    [const { std::sync::atomic::AtomicU16::new(0) }; 9];
 
 /// Gives a species its own wood block id. Called once at start, before any chunk is generated.
-pub fn set_wood_id(species: Species, id: u8) {
+pub fn set_wood_id(species: Species, id: BlockId) {
     if let Some(i) = SPECIES.iter().position(|&s| s == species) {
         WOOD_IDS[i].store(id, std::sync::atomic::Ordering::Relaxed);
     }
@@ -59,19 +60,19 @@ pub fn set_wood_id(species: Species, id: u8) {
 impl Species {
     /// The wood block id of the trunk and branches as the world stores it: the game's own block for this species
     /// when it set one, else `wood()`.
-    pub fn wood_id(self) -> u8 {
+    pub fn wood_id(self) -> BlockId {
         let set = SPECIES.iter().position(|&s| s == self).map_or(0, |i| {
             WOOD_IDS[i].load(std::sync::atomic::Ordering::Relaxed)
         });
         if set != 0 {
             set
         } else {
-            self.wood() as u8
+            self.wood() as BlockId
         }
     }
     /// The wood id of a trunk or branch that lies along `axis` (`block::axis_variant`); the upright id when the wood
     /// has no variant for that axis.
-    pub fn wood_id_along(self, axis: Axis) -> u8 {
+    pub fn wood_id_along(self, axis: Axis) -> BlockId {
         let id = self.wood_id();
         block::axis_variant(id, axis).unwrap_or(id)
     }
@@ -90,7 +91,8 @@ impl Species {
             (Species::Spruce, _) => [B::LeafPine, B::LeafPineLight],
             (Species::Palm, _) => [B::Palm, B::Palm],
             (_, Biome::Forest) => [B::LeafForest, B::LeafForestLight],
-            (_, Biome::Autumn) => [B::LeafOlive, B::LeafOliveLight],
+            // Autumn leaves are the one blended leaf: they take the autumn grass colour, shade and all.
+            (_, Biome::Autumn) => [B::LeafOlive, B::LeafOlive],
             (_, Biome::Marsh) => [B::LeafPine, B::LeafPineLight],
             _ => [B::LeafMeadow, B::LightLeaf],
         }
