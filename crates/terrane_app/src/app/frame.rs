@@ -160,6 +160,11 @@ impl App {
                 break;
             }
             let received = self.from_world.try_recv();
+            // The world counted each mesh, solid and prop it sent (see `worker::send_batch`); this one is taken.
+            if let Ok(Msg::Mesh(..) | Msg::Solid(..) | Msg::Props(..)) = &received {
+                self.backlog
+                    .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            }
             // Only streaming work counts toward the settle gate. The stats heartbeat, the aim target and the
             // pending count are not chunk work, so a still camera with nothing to load can still settle.
             msgs += (received.is_ok()
