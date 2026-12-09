@@ -441,6 +441,7 @@ fn block_name(key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use terrane_core::block::BlockId;
     use super::*;
     use crate::gameplay::inventory::{item_block, DEFAULT_SLOTS};
     use std::collections::HashSet;
