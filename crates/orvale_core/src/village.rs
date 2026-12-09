@@ -611,6 +611,22 @@ const THEMES: [Theme; 5] = [
     },
 ];
 
+/// The village's broadleaf foliage for `seed`: the base leaf and a shade, the same two blocks the world's own broadleaf
+/// trees use in the spawn biome, so a hedge, a planter or a bush matches the trees and the grass beside it.
+fn leaves(seed: u64) -> [B; 2] {
+    terrane_core::tree::Species::Oak.leaves(terrane_core::terrain::spawn_biome(seed))
+}
+
+/// A leaf block of the village's foliage: the shade on `shade` of the cells, the base on the rest.
+fn leaf_of(seed: u64, dx: i32, dz: i32, shade: f32) -> B {
+    let [base, light] = leaves(seed);
+    if rand(seed ^ salt::VILLAGE_ROCK, dx, dz) < shade {
+        light
+    } else {
+        base
+    }
+}
+
 /// Remaps one authored block for the spawn biome of `seed`.
 fn themed(seed: u64, b: B) -> B {
     let biome = terrane_core::terrain::spawn_biome(seed);
@@ -938,11 +954,7 @@ fn field(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         if f.rect.ring(dx, dz) && dy >= 1 && (dx, dz) != f.gate {
             if f.hedge {
                 return if dy <= 2 {
-                    Some(if rand(seed ^ salt::VILLAGE_ROCK, dx, dz) < 0.5 {
-                        B::Leaf
-                    } else {
-                        B::AutumnLeaf
-                    })
+                    Some(leaf_of(seed, dx, dz, 0.4))
                 } else {
                     None
                 };
@@ -1008,11 +1020,7 @@ fn orchard(r: Rect, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if ox.abs() > 1 || oz.abs() > 1 {
         return None;
     }
-    let leaf = if rand(seed ^ salt::VILLAGE_ROCK, dx, dz) < 0.5 {
-        B::AutumnLeaf
-    } else {
-        B::GoldLeaf
-    };
+    let leaf = leaf_of(seed, dx, dz, 0.4);
     match dy {
         4 => Some(leaf),
         5 if ox.abs() + oz.abs() <= 1 => Some(leaf),
@@ -1085,7 +1093,7 @@ fn planter(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     let r = rand(seed ^ salt::VILLAGE_ROCK, dx, dz);
     match (m, dy) {
         (6, 1) => Some(B::Stone),
-        (6, 2) if r < 0.6 => Some(if r < 0.3 { B::GoldLeaf } else { B::AutumnLeaf }),
+        (6, 2) if r < 0.6 => Some(leaf_of(seed, dx, dz, 0.5)),
         (5, 1) if r < 0.3 => Some(B::Rose),
         _ => None,
     }
@@ -1276,10 +1284,11 @@ fn bush(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
             continue;
         }
         if dy == 1 {
-            return (rand(seed ^ salt::VILLAGE_ROCK, dx, dz) < 0.85).then_some(B::LightLeaf);
+            return (rand(seed ^ salt::VILLAGE_ROCK, dx, dz) < 0.85)
+                .then_some(leaf_of(seed, dx, dz, 0.5));
         }
         if dy == 2 && (dx, dz) == (bx, bz) {
-            return Some(B::LightLeaf);
+            return Some(leaves(seed)[1]);
         }
     }
     None
