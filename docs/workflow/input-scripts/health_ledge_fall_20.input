@@ -6,8 +6,11 @@ click left 640 466
 wait_ms 4000
 expect menu closed
 expect health 99.5 100.5
-# The spawn must have settled on the plaza before the drop, or its settle puts the body back with no fall.
-expect pos -4 55 -4 1
+# Put the body on the plaza at a known spot first, then check it is there before lifting it. A run that
+# starts elsewhere (the PC did) fails here instead of measuring a drop from the wrong ground.
+stand -4 55 -4 0 0
+wait_ms 2500
+expect pos -4 55 -4 0.5
 stand -4 75 -4 0 0
 wait_ms 20000
 log after_drop
