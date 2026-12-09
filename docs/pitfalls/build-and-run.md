@@ -48,3 +48,7 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **Build the game binary with -p orvale_game.** The binary terrane_app lives in package orvale_game; cargo build -p terrane_app printed Finished but left the old binary, so three captures showed stale code and a debug print never ran. Instead: Build with cargo build --release -p orvale_game --locked, and check target/release/terrane_app's timestamp before trusting a capture.
 
 - **Fresh container needs ALSA headers first.** cargo build of orvale_game failed in alsa-sys (pkg-config: alsa not found) on a new container. Instead: Run sh tools/setup_linux.sh before the first build (WORKFLOW section 2).
+
+- **Headless frame waits drift on slow boxes.** Headless runs cost about 0.8 s a frame on this box, so a wait of N frames is not a fixed time. Keybinds and creative checks failed some steps at different points in two runs (9 Dec). Instead: After opening a menu, use wait_ms (wall clock), not wait N. Compare a failing run against clean main before blaming the branch.
+
+- **A lab script needs its lab variable.** door_double passed locally with TERRANE_DOOR_LAB=1 but failed all aim checks on the PC, where the check never set it. Instead: Put '# env: NAME=VALUE' header lines in the script; scripts/gpu_check.ps1 sets them for that run.
