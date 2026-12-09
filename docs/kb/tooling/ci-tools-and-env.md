@@ -21,7 +21,7 @@ Required checks for `main` (the ruleset): `core-tests`, `app-windows`, `app-maco
   Clippy and rustfmt debt is still being cleared, so a red lint does not block merge. Run both yourself before a PR.
 - Never add `paths-ignore` to the whole workflow: the required checks would never report (PITFALLS, "Repo and parallel threads").
 
-## The auto-update workflow (`.github/workflows/update-open-prs.yml`)
+## The auto-update workflow (removed 9 Dec 2026)
 
 After each push to `main`, merges `main` into every open, non-draft PR with auto-merge on, using the `UPDATE_BRANCH_TOKEN`
 secret (a fine-grained token; `GITHUB_TOKEN` cannot start new runs). A PR that conflicts cannot be updated and reports an error
