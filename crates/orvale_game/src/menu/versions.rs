@@ -44,9 +44,9 @@ pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
             terrane_app::menu::scroll::NOTCH_PX,
             &super::scroll_look(),
             |ui| {
-                for group in groups {
-                    milestone(ui, group);
-                    ui.add_space(theme::SPACE_M);
+                for (i, group) in groups.iter().enumerate() {
+                    milestone(ui, group, i == 0);
+                    ui.add_space(theme::SPACE_S);
                 }
             },
         );
@@ -60,8 +60,19 @@ pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
     });
 }
 
-/// One milestone: the themed header, then each patch with its changes.
-fn milestone(ui: &mut egui::Ui, group: &Group) {
+/// One milestone: a header that folds its patches away, then each patch with its changes. The newest milestone opens
+/// by default, the rest start folded. Same behaviour as the launcher's Update log.
+fn milestone(ui: &mut egui::Ui, group: &Group, open: bool) {
+    let accent = color(group.theme.accent);
+    let id = ui.make_persistent_id(("milestone", group.minor));
+    egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)
+        .show_header(ui, |ui| header(ui, group))
+        .body(|ui| patches(ui, group, accent));
+    ui.add_space(theme::SPACE_XS);
+    look::rule(ui, theme::RULE);
+}
+
+fn header(ui: &mut egui::Ui, group: &Group) {
     let accent = color(group.theme.accent);
     ui.horizontal_top(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(MOTIF), Sense::hover());
@@ -92,8 +103,9 @@ fn milestone(ui: &mut egui::Ui, group: &Group) {
             );
         });
     });
-    ui.add_space(theme::SPACE_XS);
-    look::rule(ui, group.theme.accent);
+}
+
+fn patches(ui: &mut egui::Ui, group: &Group, accent: Color32) {
     ui.add_space(theme::SPACE_XS);
     for patch in &group.patches {
         let label = match &patch.version {
