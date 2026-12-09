@@ -53,3 +53,29 @@ bytes follow the view. A longer flight on the PC is needed to confirm the platea
 - PC run with `TERRANE_MEM_LOG` on main (through the coordinator's queue), same flight script, same seed, to split the
   1.7 GB into pool, chunk, cache and the rest.
 - Then pick one cut from the list above, measured before and after in its PR.
+
+## PC run of #789 (coordinator, 9 Dec, seed 7, about 345 s flight, 4096 MB budget)
+
+Last log line: rss 1,302 MB, 8,652 chunks, chunk memory 35.3 MB, pool 292.8 MB of GPU buffers (107.2 MB live),
+column sets 63.8 MB, tree 2.0 MB. Private bytes 5 MB at start, 1,486 MB at 30 s, 1,697 MB at 170 s, 1,743 MB at 331 s.
+Whole-GPU memory rose from 1,677 to about 2,080 MiB and then held.
+
+Reading: the counted parts on the PC add up to about 440 MB (pool buffers, chunks, caches). About 1.3 GB of resident
+memory is not counted. The app creates only three textures (depth, shadow map and the seed-reveal backdrop) and 19
+buffer sites in total, and all of them are small at this resolution. So the uncounted memory is not GPU resources the
+app creates directly.
+
+Candidates, not yet proven:
+- Heap memory freed but not returned to the OS. On the Linux box, `MALLOC_MMAP_THRESHOLD_=131072` with
+  `MALLOC_TRIM_THRESHOLD_=65536` lowered resident memory from 1,233 MB to 1,022 MB on the same capture (one run each,
+  so noisy). `MALLOC_ARENA_MAX=1` gave 1,184 MB. This is a Linux result; Windows allocates differently.
+- Driver and wgpu staging memory for `queue.write_buffer` (one copy per uploaded chunk).
+- CPU copies of mesh data in flight between the mesher and the pool.
+
+Tried and dropped: halving the pool page to 16 MB (2^20 vertices). On the headless run it gave the same live use
+(253.6 MB) with more pages (264.5 MB allocated), so it is not a cut. The slack on the PC (107 of 293 MB live) is more
+likely holes between chunks inside pages than unused tails of pages; that is not yet measured.
+
+Next experiment: log the allocator's in-use bytes next to resident bytes (glibc `mallinfo2` on Linux; no equivalent
+yet on Windows), then run the PC once with the same flight. If in-use is near the counted total, the rest is retained
+allocator memory, and the cut is in how large per-frame buffers are reused.
