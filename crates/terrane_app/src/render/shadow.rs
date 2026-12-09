@@ -22,12 +22,12 @@ pub(crate) const SUN: [f32; 3] = [0.74, 0.34, 0.42];
 /// lines in the world for every frame, so shadows do not shimmer as the camera moves. The key
 /// changes only when the box moves, and the map is redrawn only then.
 pub(crate) fn shadow_matrix(cam: Vec3, sun: Vec3) -> (Mat4, [i32; 3]) {
-    let frame = Mat4::look_at_rh(Vec3::ZERO, -sun, Vec3::Y);
+    let frame = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, -sun, Vec3::Y);
     let step = SHADOW_TEXEL * SHADOW_STEP as f32;
     let k = (frame.transform_point3(cam) / step).round();
     let s = k * step;
     let view = Mat4::from_translation(Vec3::new(-s.x, -s.y, -s.z - SHADOW_DEPTH)) * frame;
-    let proj = Mat4::orthographic_rh(
+    let proj = glam::camera::rh::proj::directx::orthographic(
         -SHADOW_REACH,
         SHADOW_REACH,
         -SHADOW_REACH,
