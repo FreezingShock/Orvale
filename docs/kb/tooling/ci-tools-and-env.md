@@ -84,7 +84,7 @@ Set on the command line or by the launcher. Grouped by use. The capture variable
 | `TERRANE_CULL` | `gpu_cull.rs` | `off`, `cpu`, or the default GPU frustum cull |
 | `TERRANE_CROSSFADE` | `render/mod.rs` | `off` disables the LOD crossfade (diagnostic) |
 | `TERRANE_SORT_OPAQUE` | `pool.rs` | `1` or `on` for nearest-first opaque draws (off by default) |
-| `TERRANE_SHAFTS` | `water.rs` | `off` or `0` disables the underwater light shafts |
+| `TERRANE_GODRAYS` | `godrays.rs` | `off` disables the screen-space god rays; `low` or `high` (default) sets the samples a pixel |
 | `TERRANE_MENU_THEME` | `menu/liquid.rs` | `glass` for liquid-glass menus (default stone) |
 | `TERRANE_ICON_SHEET` | `hud/model.rs` | File path; writes all item icons into one sheet |
 | `TERRANE_TITLE_YAW`, `TERRANE_INTRO_AT`, `TERRANE_MORPH_AT`, `TERRANE_MORPH_FROM` | menu and title code | Timing and angle for title and menu captures (read the source for units) |
