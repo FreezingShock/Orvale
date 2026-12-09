@@ -137,3 +137,15 @@ Also counted: map images are capped (192 + 256 + 160 tiles, 256 KB each, so up t
 
 - The dhat numbers are headless (software GPU, 4 cores). The PC heap has to be named by a PC `heap-profile` run.
 - The channel backlog is the likely cause of the 221 MB, not yet proven by a log of the channel's length.
+
+## Named next: the generation cache (headless, dhat)
+
+Two of the named sites come from `gencache.rs`, the disk cache of generated chunks and column sets:
+- `GenCache::put_columns` (45 MB at peak) and `region::encode` (18 MB) hold the encoded column sets and chunks of the
+  regions kept in memory.
+- Memory is capped by region count (`LOADED_CAP = 48`), not by bytes. A region holds up to 64 chunk records plus its
+  column records, so the cap can allow tens of megabytes whatever the sizes are.
+
+Candidate cut: cap the loaded regions by bytes. A miss reloads the region from disk, so output does not change; the
+cost is more disk reads, so it must be benched before and after on the PC (the load times) before it lands. Not done
+yet.
