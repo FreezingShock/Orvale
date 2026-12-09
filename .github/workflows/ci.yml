@@ -65,6 +65,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test terrane_core (must stay green, no dependencies, no graphics)
         run: cargo test --release -p terrane_core
       - name: Test orvale (settings file and version; no graphics)
@@ -91,6 +92,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build terrane_app (release)
         run: cargo build --release -p orvale_game -p orvale_launcher --locked
       - name: Test orvale, the game UI, terrane_app and the launcher (no GPU)
@@ -108,6 +110,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build terrane_app (release)
         run: cargo build --release -p orvale_game -p orvale_launcher --locked
       - name: Test orvale, the game UI, terrane_app and the launcher (no GPU)
@@ -126,6 +129,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: rustfmt
         run: cargo fmt --all -- --check
       - name: clippy (terrane_core only; the app needs a GPU stack only for running, not linting)
