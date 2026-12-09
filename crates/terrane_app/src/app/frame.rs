@@ -383,8 +383,8 @@ impl App {
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
         let fov = self.settings.fov_rad() * self.player.fov;
         let tan = (fov / 2.0).tan();
-        let view_proj =
-            Mat4::perspective_rh(fov, aspect, NEAR, 9000.0) * Mat4::look_to_rh(eye, fwd, Vec3::Y);
+        let view_proj = glam::camera::rh::proj::directx::perspective(fov, aspect, NEAR, 9000.0)
+            * glam::camera::rh::view::look_to_mat4(eye, fwd.normalize(), Vec3::Y);
         // A capture pose may carry its own sun (the sea presets); otherwise the game's sun applies. A pose
         // with its own sun redraws the sun's depth map every frame, since the map is keyed on the box alone.
         // The light comes from the sun by day and the moon by night (see app/sky.rs).

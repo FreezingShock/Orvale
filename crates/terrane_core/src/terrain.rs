@@ -190,16 +190,23 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
         * (0.4 + mountains)
         * (1.0 + 0.35 * st.woods + 0.4 * st.cold + 0.5 * st.arid - 0.72 * open);
     // Long low swells keep the plains from being a table: the ground rises and falls a few blocks over hundreds.
-    // Rolling hills sit on top: a middle-sized layer (about 50 blocks across), so open country has relief
-    // at the scale a player walks over, not a flat sheet with one-block steps.
-    // The rolling layer fades out within a few blocks of the sea, so the coastline does not move.
-    let inland = smoothstep(sea + 14.0, sea + 30.0, sea + (cont - 0.43) * 130.0);
-    let swell = if open > 0.0 {
-        (fbm(seed ^ salt::SWELL, x * 0.0032, z * 0.0032, 2) - 0.5) * 18.0 * open
-            + (fbm(seed ^ salt::PLAIN_ROLL, x * 0.02, z * 0.02, 3) - 0.5) * 60.0 * open * inland
+    // Rolling hills sit on top: raise-only, band-limited to one value-noise octave about 130 blocks across, so the
+    // coarse LOD rings sample them about as well as the fine ones (tests/lod_match.rs). They fade out toward the sea.
+    let inland = smoothstep(sea + 2.0, sea + 14.0, sea + (cont - 0.43) * 130.0);
+    let far = smoothstep(sea + 30.0, sea + 80.0, sea + (cont - 0.43) * 130.0);
+    let roll = if open > 0.0 {
+        (value(seed ^ salt::PLAIN_ROLL, x * 0.008, z * 0.008) - 0.5).max(0.0)
+            * (48.0 + 110.0 * far)
+            * open
+            * inland
     } else {
         0.0
     };
+    let swell = if open > 0.0 {
+        (fbm(seed ^ salt::SWELL, x * 0.0032, z * 0.0032, 2) - 0.5) * 18.0 * open
+    } else {
+        0.0
+    } + roll;
     let mut h = sea
         + (cont - 0.43) * 130.0
         + (hills - 0.5) * amp
@@ -1071,9 +1078,11 @@ impl Terrain {
                     Biome::Autumn => (0.20 + 0.65 * wood()) * rim * glade(),
                     Biome::PineForest => (0.80 + 0.15 * wood()) * rim * glade(),
                     Biome::Meadow => {
-                        (0.16 - 0.11 * open)
-                            + 0.40 * grove()
-                            + 0.15 * copse()
+                        (0.24 - 0.12 * open)
+                            + 0.55 * grove()
+                            + 0.25 * copse()
+                            // Low grass above the beach band gets lone trees and bushes, so the coast is not bare.
+                            + 0.30 * smoothstep(1.0, 6.0, (height - crate::SEA) as f32)
                             + 0.10 * smoothstep(0.34, 0.45, moist)
                     }
                     Biome::Snow => 0.20,
@@ -1082,6 +1091,10 @@ impl Terrain {
                     Biome::Steppe => 0.04 + 0.16 * grove(),
                     Biome::Beach if top == Block::Sand => {
                         (0.05 + 0.25 * grove()) * smoothstep(0.40, 0.50, temp)
+                    }
+                    // Beach-biome grass above the sand band (the coastal flats) gets lone trees and bushes too.
+                    Biome::Beach => {
+                        0.12 * grove() + 0.36 * smoothstep(1.0, 6.0, (height - crate::SEA) as f32)
                     }
                     _ => 0.0,
                 };
