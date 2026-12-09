@@ -483,8 +483,17 @@ impl App {
             gpu.config.format,
             wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
         );
-        let shot =
-            shooting.then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
+        // A launch-splash picture, if `TERRANE_SPLASH_AT` asks for one now (see `app/splash.rs`).
+        let captured = self.capture.is_some() || self.script.is_some();
+        // Only once the first frame has drawn, so a picture shows the window's real contents.
+        let splash_name = if captured || !self.first_drawn {
+            None
+        } else {
+            self.splash
+                .shot_due(std::time::Instant::now(), self.started)
+        };
+        let shot = (shooting || splash_name.is_some())
+            .then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
         lap.end(crate::frame_stats::UNIFORMS);
         // The glass panels of this frame's menu, if the menu is open.
         let panels: &[Panel] = if self.game.menu_open() {
@@ -533,8 +542,31 @@ impl App {
                 }
             }
         }
+        if let (Some(shot), Some(name)) = (shot.as_ref(), splash_name) {
+            let rgba = shot.read(&gpu.device);
+            let dir = std::env::var_os("TERRANE_SPLASH_OUT").map_or_else(
+                || std::path::PathBuf::from("splash-shots"),
+                std::path::PathBuf::from,
+            );
+            let path = dir.join(format!("{name}.png"));
+            let saved = std::fs::create_dir_all(&dir)
+                .and_then(|()| crate::capture::write_png(&path, &rgba, shot.width, shot.height));
+            match saved {
+                Ok(()) => eprintln!("splash: saved {}", path.display()),
+                Err(e) => eprintln!("splash: picture failed: {e}"),
+            }
+        }
         lap.end(crate::frame_stats::READBACK);
         spans[crate::frame_stats::READBACK] += lap.ms[crate::frame_stats::READBACK];
+        // The first frame is on screen: show the game window and tell the splash. This runs with or without frame
+        // stats. Captures and scripted runs keep their window hidden.
+        if !self.first_drawn {
+            self.first_drawn = true;
+            if !self.window_shown && self.capture.is_none() && self.script.is_none() {
+                self.window_shown = true;
+                gpu.window.set_visible(true);
+            }
+        }
         self.frames += 1;
         if let Some(fs) = self.frame_stats.as_mut() {
             let [acquire, submit, present] = gpu.waits;

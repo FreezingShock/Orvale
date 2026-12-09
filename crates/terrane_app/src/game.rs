@@ -143,6 +143,10 @@ pub trait Game {
     /// Capture presets only: show the menu page a preset name asks for, or close the menus when it asks for none.
     fn capture_menu(&mut self, name: &str);
 
+    /// Draw the launch splash over everything in the egui pass, while the window holds it (see `app/splash.rs`).
+    /// Default: nothing, so a game without a splash needs no code here.
+    fn splash(&self, _ctx: &Context, _look: SplashLook) {}
+
     /// The biome under the player, sampled about every half second by the sky (see `app/sky.rs`). `now` is on the
     /// app's clock. Default: nothing.
     fn biome_sampled(&mut self, _biome: terrane_core::terrain::Biome, _now: f32) {}
@@ -152,4 +156,13 @@ pub trait Game {
 
     /// Draws the biome card under the season pill, in the chat's egui pass. Default: nothing.
     fn biome_card_ui(&self, _ctx: &Context, _now: f32) {}
+}
+
+/// The launch splash for one frame: how far it has faded out (1 is fully shown), how far the start has got
+/// (0 to 1), and the line under the bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SplashLook {
+    pub alpha: f32,
+    pub progress: f32,
+    pub status: &'static str,
 }
