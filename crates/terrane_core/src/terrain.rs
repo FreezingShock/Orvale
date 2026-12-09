@@ -1089,7 +1089,7 @@ impl Terrain {
                     }
                     // Beach-biome grass above the sand band (the coastal flats) gets lone trees and bushes too.
                     Biome::Beach => {
-                        0.10 * grove() + 0.25 * smoothstep(1.0, 6.0, (height - crate::SEA) as f32)
+                        0.12 * grove() + 0.36 * smoothstep(1.0, 6.0, (height - crate::SEA) as f32)
                     }
                     _ => 0.0,
                 };
