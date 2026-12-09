@@ -344,7 +344,7 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         share = share - 0.12 * smoothstep(120.0, 400.0, dist);
         // Coarse levels have no inner layer behind the holes, so a hole there is a see-through gap in the canopy:
         // keep few of them, and the tree reads as a mass instead of a hollow shell.
-        if (in.lod > 0.5) { share = share * 0.5; }
+        if (in.lod > 0.5) { share = share * 0.7; }
         // Cards close to the eye are mostly holes (see CARD_CLOSE).
         if (is_card) { share = share + 0.45 * (1.0 - smoothstep(1.0, CARD_CLOSE, dist)); }
         // Oak and birch thin out in winter: bare branches show through.

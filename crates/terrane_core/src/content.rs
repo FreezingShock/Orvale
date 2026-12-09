@@ -40,9 +40,35 @@ pub trait SpawnContent: Sync {
     /// block is asked for, so the content can lay a gate and a road where each trail arrives. Pure in `seed`: the
     /// same seed always gets the same bearings. The default ignores them.
     fn approaches(&self, _seed: u64, _bearings: &[f32]) {}
+    /// The ids of the game's terrain blocks (forest floor, coarse dirt, granite, andesite, slate). The engine places
+    /// them where the ground and rock rules say; a zero id means the game has none, and the plain blocks stay.
+    fn palette(&self) -> Palette {
+        Palette::NONE
+    }
     /// The content's own source text. It is hashed into the generated-chunk cache's version, so changing the
     /// content clears the cache. Content with no source returns an empty string.
     fn source(&self) -> &'static str;
+}
+
+/// The game's terrain block ids, read by the generator. Ids, not names: the engine never names a game block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Palette {
+    pub forest_floor: BlockId,
+    pub coarse_dirt: BlockId,
+    pub granite: BlockId,
+    pub andesite: BlockId,
+    pub slate: BlockId,
+}
+
+impl Palette {
+    /// No terrain blocks: the generator keeps grass, dirt and stone everywhere.
+    pub const NONE: Palette = Palette {
+        forest_floor: 0,
+        coarse_dirt: 0,
+        granite: 0,
+        andesite: 0,
+        slate: 0,
+    };
 }
 
 /// The radius, in blocks from the plaza centre, at which `SpawnContent::approaches` measures where trails come in.

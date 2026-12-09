@@ -121,3 +121,9 @@ pub const GLADE: u64 = 0xC230;
 // --- rivernet.rs: drainage nodes and river bends (natural water rework, 7 Dec 2026) ---
 pub const RIVER_NODE: u64 = 0xC240;
 pub const RIVER_BEND: u64 = 0xC250;
+// --- terrain blocks (ground covers and rock variants, 9 Dec 2026): forest floor, coarse dirt, granite, andesite, slate ---
+pub const FOREST_FLOOR: u64 = 0xC300;
+pub const COARSE_PATCH: u64 = 0xC310;
+pub const ROCK_MIX: u64 = 0xC320;
+pub const ROCK_KIND: u64 = 0xC330;
+pub const ROCK_DEEP: u64 = 0xC340;

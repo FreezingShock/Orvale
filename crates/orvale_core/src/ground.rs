@@ -126,6 +126,7 @@ impl PlantContent for GroundPlants {
         out: &mut Vec<Prop>,
     ) {
         crate::carpentry::rail_props(block, x, y, z, near, out);
+        crate::panes::props(block, x, y, z, near, out);
     }
 
     fn placed(
@@ -212,6 +213,9 @@ mod tests {
             low: terrane_core::SEA + 10,
             top: terrane_core::terrain::grass_for(terrane_core::terrain::Biome::Meadow),
             biome: terrane_core::terrain::Biome::Meadow,
+            cover: 0,
+            rock: 0,
+            deep: 0,
             tree_density: 0.0,
             grass: [0; 3],
         };
