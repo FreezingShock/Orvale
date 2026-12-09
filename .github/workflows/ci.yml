@@ -94,10 +94,29 @@ jobs:
       # the desktop win the CPU, and cap cargo's parallel jobs (12 of 24 threads). GitHub's machine skips both.
       - name: Keep the PC responsive (self-hosted only)
         if: ${{ vars.WINDOWS_SELF_HOSTED == 'true' }}
-        shell: pwsh
+        # Windows PowerShell (always installed on Windows), not pwsh, and never fails the job: a missed priority only
+        # costs responsiveness, not a result.
+        shell: powershell
         run: |
-          Get-Process -Name 'Runner.Worker' -ErrorAction SilentlyContinue | ForEach-Object { $_.PriorityClass = 'BelowNormal' }
+          try {
+            Get-Process -Name 'Runner.Worker' -ErrorAction SilentlyContinue | ForEach-Object { $_.PriorityClass = 'BelowNormal' }
+          } catch {
+            Write-Host "Could not lower the runner priority: $_"
+          }
           "CARGO_BUILD_JOBS=12" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        continue-on-error: true
+      # Self-hosted only: the toolchain action runs bash. Git for Windows provides bash, so put its bin folder on PATH
+      # for the steps after this one, and stop with a clear message if it isn't installed.
+      - name: Put Git for Windows bash on PATH (self-hosted only)
+        if: ${{ vars.WINDOWS_SELF_HOSTED == 'true' }}
+        shell: powershell
+        run: |
+          $gitBin = 'C:\Program Files\Git\bin'
+          if (-not (Test-Path (Join-Path $gitBin 'bash.exe'))) {
+            Write-Error "bash.exe not found in $gitBin. Install Git for Windows on the PC."
+            exit 1
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $gitBin
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -105,8 +124,10 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # One build of the binaries and the test binaries. The test step then runs without compiling again.
       - name: Build terrane_app and the test binaries (release)
+        shell: powershell
         run: cargo build --release -p orvale_game -p orvale_launcher -p orvale_core -p terrane_app --locked --bins --tests
       - name: Test orvale, the game UI, terrane_app and the launcher (no GPU)
+        shell: powershell
         run: cargo test --release -p orvale_core -p orvale_game -p terrane_app -p orvale_launcher --locked
 
   app-macos:
