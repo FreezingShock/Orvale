@@ -145,6 +145,10 @@ jobs:
           TERRANE_INPUT_OUT: ${{ runner.temp }}/smoke
           # A small window: the hosted Mac runner ran out of GPU memory at 1280x720 (run 48355954851).
           TERRANE_CAPTURE_SIZE: 640x360
+          # Try 2: a smaller chunk budget (the setting's minimum is 1024 MB) and the far ring off, to test whether
+          # the world's memory use is the cause. This smoke job then covers less of the world than a full run.
+          TERRANE_MEMORY_MB: 1024
+          TERRANE_RING: off
         run: ./target/release/terrane_app 7
       - name: Keep the pictures and the report
         if: ${{ always() }}

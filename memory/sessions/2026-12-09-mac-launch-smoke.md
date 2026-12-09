@@ -32,3 +32,5 @@
 - Fix tried: TERRANE_CAPTURE_SIZE=640x360 for the smoke step (hidden-window mode reads it). Passes on Linux at that size.
   Not yet confirmed on a macOS run.
 - app-macos shows "skipped" on PRs by design (coordinator, 9 Dec): it runs on main only since PR 798.
+- Run 2 (head 67c7824, 640x360): same wgpu Out of Memory. So window size is not the cause.
+- Try 3: TERRANE_MEMORY_MB=1024 (minimum) and TERRANE_RING=off. Passes on Linux. If it still fails on a Mac, drop the job from PR 823 (coordinator's rule: no always-red job).
