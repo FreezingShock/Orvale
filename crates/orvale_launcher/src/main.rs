@@ -1575,15 +1575,17 @@ fn modal_panel(
     let mut close = false;
     let width = modal_width(screen);
     let height = (screen.height() - 48.0).min(MODAL_MAX_HEIGHT);
+    // Ease the timer so the panel slows into place rather than moving at a constant speed.
+    let e = 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3);
     let pos = Pos2::new(
         screen.center().x - width / 2.0,
-        screen.center().y - height / 2.0 + (1.0 - t) * 16.0,
+        screen.center().y - height / 2.0 + (1.0 - e) * 24.0,
     );
     egui::Area::new(id)
         .fixed_pos(pos)
         .order(Order::Foreground)
         .show(ctx, |ui| {
-            ui.set_opacity(t);
+            ui.set_opacity(e);
             let framed = ui::raised_frame(8, 0)
                 .inner_margin(egui::Margin {
                     left: 24,
@@ -1604,6 +1606,10 @@ fn modal_panel(
                             }
                         });
                     });
+                    // A sunset-coloured rule under the title ties each dialog to the Orvale look.
+                    let (rule, _) =
+                        ui.allocate_exact_size(Vec2::new(ui.available_width(), 2.0), Sense::hover());
+                    ui.painter().rect_filled(rule, 1.0, color(theme::EMBER));
                     ui.add_space(12.0);
                     body(ui, height - 80.0);
                 });
@@ -1798,6 +1804,7 @@ impl Launcher {
 /// Returns true when a setting changed, so it can be saved.
 fn settings_body(ui: &mut egui::Ui, s: &mut Settings, ram: Option<Ram>, height: f32) -> bool {
     let mut changed = false;
+    ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
     egui::ScrollArea::vertical()
         .max_height(height)
         .auto_shrink([false, false])
@@ -1924,6 +1931,7 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
     };
     ui.label(RichText::new(latest).size(14.0).color(color(theme::FAINT)));
     ui.add_space(10.0);
+    ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
     let out = egui::ScrollArea::vertical()
         .max_height(height - 24.0)
         .auto_shrink([false, false])
