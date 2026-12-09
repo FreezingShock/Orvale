@@ -60,8 +60,10 @@ const HANDOVER_GRACE: Duration = Duration::from_secs(15);
 const REPO: &str = "https://github.com/FreezingShock/Orvale";
 /// Commits added to the update feed each time the user scrolls near its end.
 const PAGE: usize = 20;
-const SHEET_WIDTH: f32 = 380.0;
 const SHEET_TIME: f32 = 0.28;
+/// Modal dialogs: the width, and the most height they take on a tall window.
+const MODAL_WIDTH: f32 = 680.0;
+const MODAL_MAX_HEIGHT: f32 = 720.0;
 /// The left column: where it starts and how wide it is. It sits below the top strip.
 const COLUMN_X: f32 = 26.0;
 const COLUMN_W: f32 = 320.0;
@@ -180,7 +182,6 @@ fn main() -> eframe::Result {
 enum Sheet {
     Settings,
     Updates,
-    Latest,
     Help,
 }
 
@@ -1556,36 +1557,45 @@ fn apply_theme(ctx: &egui::Context) {
     ctx.set_visuals(visuals);
 }
 
-/// A slide-in panel from the right edge. `body` gets the height it may scroll to. Returns true when its
-/// close button was pressed.
-fn sheet_panel(
+/// Width of a centred modal: 680 px, or the window less a margin when the window is narrower.
+fn modal_width(screen: Rect) -> f32 {
+    MODAL_WIDTH.min(screen.width() - 48.0)
+}
+
+/// A centred modal dialog: one titled panel over the dimmed window, fading and rising in as `t` goes from 0 to 1.
+/// Closes on its close button, the backdrop or Escape (the caller handles the backdrop and Escape).
+fn modal_panel(
     ctx: &egui::Context,
     id: Id,
     screen: Rect,
-    width: f32,
     t: f32,
     title: &str,
     body: impl FnOnce(&mut egui::Ui, f32),
 ) -> bool {
     let mut close = false;
-    let pos = Pos2::new(screen.right() - width * t, screen.top());
-    let inner_h = screen.height() - 36.0;
+    let width = modal_width(screen);
+    let height = (screen.height() - 48.0).min(MODAL_MAX_HEIGHT);
+    let pos = Pos2::new(
+        screen.center().x - width / 2.0,
+        screen.center().y - height / 2.0 + (1.0 - t) * 16.0,
+    );
     egui::Area::new(id)
         .fixed_pos(pos)
         .order(Order::Foreground)
         .show(ctx, |ui| {
+            ui.set_opacity(t);
             let framed = ui::raised_frame(8, 0)
                 .inner_margin(egui::Margin {
-                    left: 20,
-                    right: 20,
-                    top: 18,
-                    bottom: 18,
+                    left: 24,
+                    right: 24,
+                    top: 20,
+                    bottom: 20,
                 })
                 .show(ui, |ui| {
-                    ui.set_width(width - 40.0);
-                    ui.set_min_height(inner_h);
+                    ui.set_width(width - 48.0);
+                    ui.set_min_height(height - 40.0);
                     ui.horizontal(|ui| {
-                        ui.label(label(title, 24.0, theme::CREAM));
+                        ui.label(label(title, 26.0, theme::CREAM));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let (rect, _) =
                                 ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
@@ -1594,8 +1604,8 @@ fn sheet_panel(
                             }
                         });
                     });
-                    ui.add_space(10.0);
-                    body(ui, inner_h - 60.0);
+                    ui.add_space(12.0);
+                    body(ui, height - 80.0);
                 });
             ui::inner_frame(ui.painter(), framed.response.rect);
         });
@@ -1684,7 +1694,7 @@ impl Launcher {
                 egui::StrokeKind::Inside,
             );
             if ui.input(|i| i.pointer.primary_clicked()) {
-                self.sheet = Some(Sheet::Latest);
+                self.sheet = Some(Sheet::Updates);
             }
         }
     }
@@ -1701,24 +1711,18 @@ impl Launcher {
             self.sheet == Some(Sheet::Updates),
             SHEET_TIME,
         );
-        let t_latest = ctx.animate_bool_with_time(
-            Id::unique("sheet_latest"),
-            self.sheet == Some(Sheet::Latest),
-            SHEET_TIME,
-        );
         let t_help = ctx.animate_bool_with_time(
             Id::unique("sheet_help"),
             self.sheet == Some(Sheet::Help),
             SHEET_TIME,
         );
-        let t = t_settings.max(t_updates).max(t_latest).max(t_help);
+        let t = t_settings.max(t_updates).max(t_help);
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.sheet = None;
         }
         if t <= 0.0 {
             return;
         }
-        let width = SHEET_WIDTH.min(screen.width() - 24.0);
         let mut close = false;
 
         egui::Area::new(Id::unique("sheet_dim"))
@@ -1736,11 +1740,10 @@ impl Launcher {
         if t_settings > 0.0 {
             let mut changed = false;
             let ram = self.ram;
-            if sheet_panel(
+            if modal_panel(
                 ctx,
-                Id::unique("settings_sheet"),
+                Id::unique("settings_modal"),
                 screen,
-                width,
                 t_settings,
                 "Settings",
                 |ui, h| {
@@ -1756,13 +1759,12 @@ impl Launcher {
         if t_updates > 0.0 {
             let feed = &self.feed;
             let shown = &mut self.feed_shown;
-            if sheet_panel(
+            if modal_panel(
                 ctx,
-                Id::unique("updates_sheet"),
+                Id::unique("updates_modal"),
                 screen,
-                width,
                 t_updates,
-                "Updates",
+                "Update log",
                 |ui, h| {
                     updates_body(ui, feed, shown, h);
                 },
@@ -1770,26 +1772,11 @@ impl Launcher {
                 close = true;
             }
         }
-        if t_latest > 0.0 {
-            let feed = &self.feed;
-            if sheet_panel(
-                ctx,
-                Id::unique("latest_sheet"),
-                screen,
-                width,
-                t_latest,
-                "Latest update",
-                |ui, h| latest_body(ui, feed, h),
-            ) {
-                close = true;
-            }
-        }
         if t_help > 0.0
-            && sheet_panel(
+            && modal_panel(
                 ctx,
-                Id::unique("help_sheet"),
+                Id::unique("help_modal"),
                 screen,
-                width,
                 t_help,
                 "How to play",
                 |ui, _| help_body(ui),
@@ -1921,66 +1908,6 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, ram: Option<Ram>, height: 
 
 /// The Latest update sheet: the newest update in full, then the changelog, one line per commit on origin/main,
 /// with the PR number where the subject has one. The titles are commit subjects, which on this repository are PR titles.
-fn latest_body(ui: &mut egui::Ui, feed: &[Commit], height: f32) {
-    let Some(current) = feed.first() else {
-        ui.label(
-            RichText::new("No update history yet. Open the launcher while online to load it.")
-                .size(14.0)
-                .color(color(theme::FAINT)),
-        );
-        return;
-    };
-    ui.label(
-        RichText::new(meta_line(current))
-            .size(14.0)
-            .color(color(theme::FAINT)),
-    );
-    ui.add_space(4.0);
-    ui.label(
-        RichText::new(&current.title)
-            .family(FontFamily::Name("text-bold".into()))
-            .size(18.0)
-            .color(color(theme::CREAM)),
-    );
-    if let Some(pr) = current.pr {
-        ui.label(
-            RichText::new(format!("PR#{pr}"))
-                .size(14.0)
-                .color(color(ui::UPDATE_GREEN)),
-        );
-    }
-    ui.add_space(14.0);
-    ui.label(
-        RichText::new("CHANGELOG")
-            .size(14.0)
-            .color(color(ui::UPDATE_GREEN)),
-    );
-    ui.add_space(4.0);
-    egui::ScrollArea::vertical()
-        .max_height(height - 110.0)
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.set_max_width(ui.available_width() - 12.0);
-            for commit in feed.iter().take(40) {
-                ui.label(
-                    RichText::new(format!("•  {}", commit.title))
-                        .size(15.0)
-                        .color(color(theme::CREAM)),
-                );
-                let pr = commit
-                    .pr
-                    .map(|n| format!("  ·  PR #{n}"))
-                    .unwrap_or_default();
-                ui.label(
-                    RichText::new(format!("{}  ·  {}{pr}", commit.date, commit.hash))
-                        .size(14.0)
-                        .color(color(theme::FAINT)),
-                );
-                ui.add_space(6.0);
-            }
-        });
-}
-
 /// The Updates sheet: the cached feed grouped into milestones, newest first, drawn with the same theme and layout as
 /// the game's Updates screen (see `orvale_core::updates`). More commits load as the user nears the bottom.
 fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f32) {
@@ -1995,16 +1922,20 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
         None => "No update history yet.".to_string(),
     };
     ui.label(RichText::new(latest).size(14.0).color(color(theme::FAINT)));
-    ui.add_space(8.0);
+    ui.add_space(10.0);
+    if let Some(current) = feed.first() {
+        latest_hero(ui, current);
+        ui.add_space(12.0);
+    }
     let out = egui::ScrollArea::vertical()
         .max_height(height - 24.0)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             // Keep the text clear of the scrollbar.
             ui.set_max_width(ui.available_width() - 12.0);
-            for group in &groups {
-                milestone_block(ui, group);
-                ui.add_space(14.0);
+            for (i, group) in groups.iter().enumerate() {
+                milestone_block(ui, group, i == 0);
+                ui.add_space(10.0);
             }
             if total == 0 {
                 ui.label(
@@ -2040,9 +1971,50 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
     }
 }
 
-/// One milestone: its themed header, then each patch tag with the changes it carries.
-fn milestone_block(ui: &mut egui::Ui, group: &updates::Group) {
+/// The newest release, shown once at the top of the update log.
+fn latest_hero(ui: &mut egui::Ui, current: &Commit) {
+    egui::Frame::new()
+        .fill(color(theme::SHADE))
+        .stroke(Stroke::new(1.0, color(theme::STROKE)))
+        .corner_radius(theme::CONTROL_RADIUS)
+        .inner_margin(egui::Margin::same(14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new("LATEST")
+                    .size(13.0)
+                    .color(color(ui::UPDATE_GREEN)),
+            );
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(&current.title)
+                    .family(FontFamily::Name("text-bold".into()))
+                    .size(18.0)
+                    .color(color(theme::CREAM)),
+            );
+            ui.label(
+                RichText::new(meta_line(current))
+                    .size(14.0)
+                    .color(color(theme::FAINT)),
+            );
+        });
+}
+
+/// One milestone: a header that folds its patches away, then each patch tag with the changes it carries. The newest
+/// milestone opens by default; the rest start folded so the log is short to scan.
+fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, open: bool) {
     let accent = color(group.theme.accent);
+    let id = ui.make_persistent_id(("milestone", group.minor));
+    egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)
+        .show_header(ui, |ui| milestone_header(ui, group, accent))
+        .body(|ui| milestone_patches(ui, group, accent));
+    ui.add_space(4.0);
+    let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+    ui.painter()
+        .rect_filled(line, 0.0, color(theme::STROKE));
+}
+
+fn milestone_header(ui: &mut egui::Ui, group: &updates::Group, accent: Color32) {
     ui.horizontal_top(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::hover());
         motif(ui.painter(), rect, group.theme.icon, accent);
@@ -2077,10 +2049,9 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group) {
             );
         });
     });
-    ui.add_space(6.0);
-    let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 2.0), Sense::hover());
-    ui.painter()
-        .rect_filled(line, 0.0, color(group.theme.accent));
+}
+
+fn milestone_patches(ui: &mut egui::Ui, group: &updates::Group, accent: Color32) {
     ui.add_space(8.0);
     for patch in &group.patches {
         let label = match &patch.version {
