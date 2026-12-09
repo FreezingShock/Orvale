@@ -311,7 +311,7 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
     let seasonal = in.seasonal;
     var tint = vec3<f32>(1.0);
     let dist = length(in.world - g.cam.xyz);
-    // Kind 6 in the leaf pass is a soft card (`TERRANE_CARD_STYLE=soft`): a card with no extra holes close to the eye.
+    // Kind 6 in the leaf pass is a soft card (the default style; `TERRANE_CARD_STYLE=classic` uses kind 7): a card with no extra holes close to the eye.
     let is_card = kind == 7u;
     if (kind == 5u) {
         if (dist < CARD_NEAR) { discard; }
