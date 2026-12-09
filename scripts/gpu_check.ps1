@@ -225,12 +225,16 @@ foreach ($script in Get-ChildItem (Join-Path $Repo 'docs\workflow\input-scripts'
     $env:TERRANE_INPUT = $script.FullName
     $env:TERRANE_INPUT_OUT = $outDir
     $env:APPDATA = $scriptAppData
+    # A script can ask for environment variables with header lines `# env: NAME=VALUE` (a lab such as TERRANE_DOOR_LAB).
+    $scriptEnv = @(Select-String -Path $script.FullName -Pattern '^# env: ([A-Za-z0-9_]+)=(.*)$')
+    foreach ($m in $scriptEnv) { Set-Item -Path ("Env:" + $m.Matches[0].Groups[1].Value) -Value $m.Matches[0].Groups[2].Value.Trim() }
     try {
         $run = Start-Process -FilePath $exe -ArgumentList "$Seed" -WorkingDirectory $Repo -WindowStyle Hidden -PassThru
         $finished = (Wait-Exit $run ($RunTimeoutMin * 60 * 1000))
         if (-not $finished) { $run.Kill() }
     } finally {
         Remove-Item Env:TERRANE_INPUT, Env:TERRANE_INPUT_OUT -ErrorAction SilentlyContinue
+        foreach ($m in $scriptEnv) { Remove-Item -Path ("Env:" + $m.Matches[0].Groups[1].Value) -ErrorAction SilentlyContinue }
         $env:APPDATA = $realAppData
     }
     if (-not $finished) { $inputRows += "| $name | timed out | FAIL |"; $inputFails++; continue }
