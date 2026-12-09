@@ -625,6 +625,8 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("stair_lab_corners", [9.0, 7.0, -4.0], [11.0, 1.0, 7.0]),
         look("stair_lab_roof", [18.0, 6.5, -14.0], [18.0, 3.5, 5.0]),
         look("stair_lab_roof_side", [30.0, 5.0, 5.0], [18.0, 3.5, 5.0]),
+        // The upside-down row (z 3, y 2) from the front, close, so the open lower front shows.
+        look("stair_lab_upside", [2.5, 3.2, -1.5], [3.0, 2.0, 3.0]),
     ]
 }
 

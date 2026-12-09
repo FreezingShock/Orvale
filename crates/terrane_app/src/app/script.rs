@@ -173,7 +173,7 @@ impl App {
     /// Whether a checked state holds right now, and the line the report shows for it.
     /// The name of the block the aim meets, as the blocks table names it (`none` when nothing is aimed at).
     fn aimed_name(&self) -> &'static str {
-        self.aimed.map_or("none", |a| self.profile.block_name(a.id))
+        self.aimed.map_or("none", |a| a.name)
     }
 
     fn script_check(&self, check: &Check) -> (bool, String) {
