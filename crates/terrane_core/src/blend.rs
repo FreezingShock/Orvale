@@ -2,7 +2,7 @@
 //! it, so a patch of grass reads as one surface meeting sand or dirt. This module only finds where the fringe goes:
 //! the mesher packs the result per quad, and the shader draws it. The ranks come from the game (one byte per block
 //! id, 0 = never blends); with an all-zero table nothing spills, so the engine's output is unchanged.
-use crate::block::BlockId;
+use crate::block::{Block, BlockId};
 use crate::mesh::pidx;
 
 /// Bits 0-3 of a fringe mask: the side the spilling neighbour is on. 0 = +x, 1 = -x, 2 = +z, 3 = -z.
@@ -36,6 +36,19 @@ impl Fringe {
 const U_AXIS: [usize; 3] = [2, 0, 0];
 const V_AXIS: [usize; 3] = [1, 2, 1];
 
+/// The grass-type blocks: their sides carry dirt along the bottom edge, so they never spill down a side face.
+fn is_grass(id: BlockId) -> bool {
+    [
+        Block::Grass,
+        Block::ForestGrass,
+        Block::OliveGrass,
+        Block::PineGrass,
+        Block::WornGrass,
+    ]
+    .iter()
+    .any(|&b| b as BlockId == id)
+}
+
 /// The fringe on the top face of the block at padded cell (x, y, z) (see `mesh::pidx`). The caller only asks for
 /// exposed top faces. `rank[id]` is the block's blend rank: a neighbour spills when its rank is strictly higher than the
 /// block's own, so equal ranks never fight and the top-ranked block always keeps its surface.
@@ -60,8 +73,9 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
         p[pidx(q[0] as usize, q[1] as usize, q[2] as usize)]
     };
     let spills = |id: BlockId| rank[id as usize] > own_rank;
-    // A side face takes spill only from the blocks beside it, never from the block above or below. A grass side has
-    // dirt along its bottom edge, so grass above a dirt side must not spill green down the face.
+    // A side face takes no grass spill from the block above or below: a grass side has dirt along its bottom edge, so
+    // green from above would sit on the dirt with nothing under it. Other blocks above or below do spill, since their
+    // side at the shared edge is what the face shows (a path above gravel shows the path's side pattern).
     let beside_only = d != 1;
     let mut mask = 0u8;
     let mut from: Option<(u8, BlockId)> = None;
@@ -78,10 +92,10 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
         (0, -1, SIDE_NZ),
     ];
     for &(du, dv, bit) in &sides {
-        if beside_only && dv != 0 {
+        let id = at(du, dv);
+        if beside_only && dv != 0 && is_grass(id) {
             continue;
         }
-        let id = at(du, dv);
         if spills(id) {
             mask |= bit;
             note(id, rank[id as usize], &mut from);
@@ -95,10 +109,10 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
         (-1, -1, CORNER_NXNZ, SIDE_NX | SIDE_NZ),
     ];
     for &(du, dv, bit, sides_bit) in &corners {
-        if beside_only && dv != 0 {
+        let id = at(du, dv);
+        if beside_only && dv != 0 && is_grass(id) {
             continue;
         }
-        let id = at(du, dv);
         if spills(id) && mask & sides_bit == 0 {
             mask |= bit;
             note(id, rank[id as usize], &mut from);
@@ -123,6 +137,8 @@ mod tests {
         let mut r = vec![0u8; ID_SPACE];
         r[Block::Stone as usize] = STONE;
         r[Block::Grass as usize] = GRASS;
+        r[Block::Gravel as usize] = 2;
+        r[Block::Path as usize] = 5;
         r
     }
 
@@ -210,5 +226,15 @@ mod tests {
         let mut r = vec![Block::Stone as BlockId; P * P * P];
         r[pidx(4, 3, 4)] = Block::Grass as BlockId;
         assert_eq!(face_fringe(&r, &rank_table(), [4, 4, 4], 0).mask, 0);
+    }
+
+    #[test]
+    fn a_path_above_gravel_spills_down_the_side_face() {
+        // A stepped edge: the path stands one block above the gravel. Its side is the shared edge, so it spills.
+        let mut q = vec![Block::Gravel as BlockId; P * P * P];
+        q[pidx(4, 5, 4)] = Block::Path as BlockId;
+        let f = face_fringe(&q, &rank_table(), [4, 4, 4], 0);
+        assert_ne!(f.mask, 0);
+        assert_eq!(f.from, Block::Path as BlockId);
     }
 }
