@@ -192,14 +192,18 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     // Long low swells keep the plains from being a table: the ground rises and falls a few blocks over hundreds.
     // Rolling hills sit on top: a middle-sized layer (about 50 blocks across), so open country has relief
     // at the scale a player walks over, not a flat sheet with one-block steps.
-    // The rolling layer fades out within a few blocks of the sea, so the coastline does not move.
-    let inland = smoothstep(sea + 14.0, sea + 30.0, sea + (cont - 0.43) * 130.0);
-    let swell = if open > 0.0 {
-        (fbm(seed ^ salt::SWELL, x * 0.0032, z * 0.0032, 2) - 0.5) * 18.0 * open
-            + (fbm(seed ^ salt::PLAIN_ROLL, x * 0.02, z * 0.02, 3) - 0.5) * 60.0 * open * inland
+    // The rolling layer fades out toward the sea, so the coastline does not move.
+    let inland = smoothstep(sea + 12.0, sea + 26.0, sea + (cont - 0.43) * 130.0);
+    let roll = if open > 0.0 {
+        (fbm(seed ^ salt::PLAIN_ROLL, x * 0.014, z * 0.014, 2) - 0.5).max(0.0) * 220.0 * open * inland
     } else {
         0.0
     };
+    let swell = if open > 0.0 {
+        (fbm(seed ^ salt::SWELL, x * 0.0032, z * 0.0032, 2) - 0.5) * 18.0 * open
+    } else {
+        0.0
+    } + roll;
     let mut h = sea
         + (cont - 0.43) * 130.0
         + (hills - 0.5) * amp
@@ -208,6 +212,9 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
         + (fbm(seed ^ salt::MOUNTAIN_DETAIL, x * 0.035, z * 0.035, 2) - 0.5)
             * 5.0
             * (0.25 + mountains + 0.25 * st.cold);
+    // The rolling dips may not take open ground below the sea's shore band: a dip stops at sea + 2.
+    let base_h = h - roll;
+    h = h.max(base_h.min(sea + 2.0));
     let land = smoothstep(sea + 2.0, sea + 8.0, h);
     // The broad height: continents and mountains, without the hills. The wet flats and lakes are gated on it, not
     // on the local height, because a gate on the height it changes would fold the ground into steps.
