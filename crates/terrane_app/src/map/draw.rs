@@ -667,7 +667,7 @@ fn menu_body(ui: &mut egui::Ui, at: [f32; 2]) -> (Option<MenuAction>, Rect) {
             Pos2::new(rect.left() + 12.0, rect.top() + MENU_HEAD),
             Pos2::new(rect.right() - 12.0, rect.top() + MENU_HEAD),
         ],
-        egui::Stroke::new(1.0, plate::col(theme::RULE, 1.0)),
+        egui::Stroke::new(1.0_f32, plate::col(theme::RULE, 1.0)),
     );
     let mut action = None;
     let mut picked = None;
@@ -778,7 +778,7 @@ pub fn fullscreen(
             painter.rect_stroke(
                 shown,
                 0.0,
-                Stroke::new(2.0, style.shade.gamma_multiply(0.8)),
+                Stroke::new(2.0_f32, style.shade.gamma_multiply(0.8)),
                 egui::StrokeKind::Inside,
             );
             if view.full.follow {
@@ -1028,7 +1028,7 @@ fn paint_border(painter: &egui::Painter, cam: &Camera, style: &Style) {
     painter.rect_stroke(
         Rect::from_two_pos(a, b),
         0.0,
-        Stroke::new(2.0, style.shade),
+        Stroke::new(2.0_f32, style.shade),
         egui::StrokeKind::Middle,
     );
 }
