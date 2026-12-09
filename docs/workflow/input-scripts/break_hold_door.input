@@ -1,0 +1,46 @@
+# Break-in-progress check on a high-id block: a door, which sits far above the old byte ceiling (block ids are u16 now).
+# Places an oak door in the plaza where door_anim.input does, aims at it from outside, then holds the left button and
+# captures the crack overlay mid-break (not after the break). Run like door_anim.input, from an empty folder:
+#   TERRANE_INPUT=docs/workflow/input-scripts/break_hold_door.input TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Bugs this catches: a crack overlay that does not show on a door (the id's art or the crack pattern lost above 255).
+# Checks: the door is placed, the aim meets the door during the hold, and the shots show cracks on it. The break
+# itself is not asserted: its time is the game's, so the mid-break shots are taken while the aim still meets the door.
+wait_ms 8000
+click left 640 466
+wait_ms 15000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+give oak_door 1
+wait 10
+expect count oak_door 1
+# 1. Place the door in the player's own cell, as door_anim.input step 1 does.
+stand -6.6 55 0.5 -1.5708 -1.5
+wait_ms 3000
+click right
+wait_ms 800
+expect count oak_door 0
+# 2. Walk out of the door, then aim at it from outside.
+stand -6.6 55 0.5 -1.5708 0
+wait_ms 500
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 500
+stand -6.6 55 2.6 -1.5708 -0.1
+wait_ms 2000
+expect aimed oak_door
+shot break_door_0_aim
+# 3. Hold the left button. The crack stages show on the door as the break runs; the mid-break shots are taken
+#    while the aim still meets it.
+mouse down left
+wait_ms 350
+shot break_door_1_mid_a
+wait_ms 350
+shot break_door_2_mid_b
+expect aimed oak_door
+mouse up left
+wait_ms 800
+log after_release
+quit
