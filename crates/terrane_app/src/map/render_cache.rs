@@ -47,6 +47,23 @@ pub fn encode(key: u64, rgba: &[u8]) -> Vec<u8> {
     out
 }
 
+/// `encode` for many tiles at once, on `threads` threads (the map thread waits for them, so this keeps a round short).
+pub fn encode_many(key: u64, rgba: &[Vec<u8>], threads: usize) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = vec![Vec::new(); rgba.len()];
+    let threads = threads.clamp(1, rgba.len().max(1));
+    let work = std::sync::Mutex::new(rgba.iter().zip(out.iter_mut()));
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| loop {
+                let item = work.lock().unwrap_or_else(|e| e.into_inner()).next();
+                let Some((img, slot)) = item else { break };
+                *slot = encode(key, img);
+            });
+        }
+    });
+    out
+}
+
 /// The tile image in `bytes`, if they are a file of `key` and decode to a whole tile.
 pub fn decode(key: u64, bytes: &[u8]) -> Option<Vec<u8>> {
     if bytes.len() < 12 || &bytes[..4] != MAGIC {

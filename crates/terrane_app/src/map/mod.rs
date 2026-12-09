@@ -7,6 +7,8 @@
 //! those. The frame thread only uploads finished images, a few per frame.
 pub mod draw;
 mod render_cache;
+#[cfg(test)]
+mod stress;
 
 use egui::{ColorImage, Context, TextureFilter, TextureHandle, TextureOptions};
 use std::collections::{HashMap, HashSet};
@@ -47,8 +49,9 @@ pub const REVEAL_SECS: f64 = 0.45;
 const REVEALS: usize = 48;
 /// The map thread spends at most this long drawing before it reads its messages again.
 const DRAW_SLICE: Duration = Duration::from_millis(12);
-/// Most level-0 tiles drawn in one parallel round, so a feed waiting behind a round waits about this long at most.
-const PREFETCH_LEAVES: usize = 48;
+/// Most new level-0 tiles drawn in one parallel round, so a feed waiting behind a round waits about this long at most.
+/// A round always finishes its first requested tile, even when that tile alone is larger than this.
+const PREFETCH_LEAVES: usize = 256;
 /// The store is saved this often, and when the world closes.
 const SAVE_EVERY: Duration = Duration::from_secs(30);
 
@@ -543,64 +546,131 @@ impl Worker {
         }
     }
 
-    /// Draws the level-0 tiles that `todo` needs and lacks, on `self.threads` threads, and keeps them. A coarse tile is
-    /// built from its level-0 tiles, so those are the work; `image` then finds them kept and only combines them.
+    /// Builds the tiles `todo` needs, bottom-up, on `self.threads` threads, and keeps them. A coarse tile is built from
+    /// its four children, down to level 0. Each requested tile brings its whole set of children with it, so a round
+    /// always finishes at least one tile: the cache can never drop a child before its parent is built (that was a
+    /// livelock: the same leaves drawn again every round). A round stops after `PREFETCH_LEAVES` new level-0 tiles.
     fn prefetch(&mut self, todo: &[Key]) {
-        let mut seen = HashSet::new();
-        let mut leaves: Vec<Key> = Vec::new();
-        'tiles: for &k in todo {
-            if !self.near_ground(k) {
+        let mut planned: HashSet<Key> = HashSet::new();
+        let mut plan: Vec<Vec<Key>> = vec![Vec::new(); LEVELS as usize];
+        let mut built: HashMap<Key, Vec<u8>> = HashMap::new();
+        let mut leaves = 0usize;
+        let mut chosen = 0usize;
+        for &k in todo {
+            let mut need = Vec::new();
+            let mut loaded = HashMap::new();
+            let mut seen = HashSet::new();
+            self.need(k, &mut need, &mut seen, &mut loaded);
+            if need.is_empty() && loaded.is_empty() {
                 continue;
             }
-            let (l, x, z) = (k.0 as i32, k.1, k.2);
-            let side = 1 << l;
-            for j in 0..side {
-                for i in 0..side {
-                    let leaf = (0, (x << l) + i, (z << l) + j);
-                    if self.images.contains_key(&leaf)
-                        || !self.near_ground(leaf)
-                        || !seen.insert(leaf)
-                    {
-                        continue;
-                    }
-                    if let Some(img) = self.cached(leaf) {
-                        self.tick += 1;
-                        self.images.insert(leaf, (img, self.tick));
-                        continue;
-                    }
-                    leaves.push(leaf);
-                    if leaves.len() >= PREFETCH_LEAVES {
-                        break 'tiles;
-                    }
+            let new_leaves = need
+                .iter()
+                .filter(|t| t.0 == 0 && !planned.contains(*t))
+                .count();
+            if chosen > 0 && leaves + new_leaves > PREFETCH_LEAVES {
+                break;
+            }
+            leaves += new_leaves;
+            chosen += 1;
+            built.extend(loaded);
+            for t in need {
+                if planned.insert(t) {
+                    plan[t.0 as usize].push(t);
                 }
             }
         }
-        if leaves.is_empty() {
+        if planned.is_empty() && built.is_empty() {
             return;
         }
         let t = Instant::now();
         let look = self.pal.look;
-        let rgba = {
-            let store = self.store();
-            let xz: Vec<(i32, i32)> = leaves.iter().map(|k| (k.1, k.2)).collect();
-            raster_many(&store, &xz, &look, self.threads)
-        };
-        self.log.tiles_at_once(leaves.len(), t.elapsed());
-        for (k, img) in leaves.into_iter().zip(rgba) {
-            self.keep(k, &img);
+        // Tiles drawn here (not read from disk), to be compressed and kept for the next run.
+        let mut fresh: Vec<Key> = Vec::new();
+        if !plan[0].is_empty() {
+            let xz: Vec<(i32, i32)> = plan[0].iter().map(|k| (k.1, k.2)).collect();
+            let rgba = {
+                let store = self.store();
+                raster_many(&store, &xz, &look, self.threads)
+            };
+            for (k, img) in plan[0].iter().zip(rgba) {
+                built.insert(*k, img);
+                fresh.push(*k);
+            }
+        }
+        // Coarser levels: each tile from its four children, which are built, read from disk, or (not near ground) cloud.
+        for level in 1..LEVELS as usize {
+            for &k in &plan[level] {
+                let l = (level - 1) as u8;
+                let kids = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dz)| {
+                    let c = (l, k.1 * 2 + dx, k.2 * 2 + dz);
+                    match built.get(&c) {
+                        Some(img) => img.clone(),
+                        None => self.image(c).to_vec(),
+                    }
+                });
+                let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
+                map::downsample([&kids[0], &kids[1], &kids[2], &kids[3]], &mut out);
+                built.insert(k, out);
+                fresh.push(k);
+            }
+        }
+        // Compression on the same number of threads, then the pending writes (see `keep`).
+        if self.render_dir.is_some() && !fresh.is_empty() {
+            let imgs: Vec<Vec<u8>> = fresh.iter().map(|k| built[k].clone()).collect();
+            let packed = render_cache::encode_many(self.render_key, &imgs, self.threads);
+            for (k, bytes) in fresh.iter().zip(packed) {
+                self.pending.insert(*k, bytes);
+            }
+        }
+        self.log.tiles_at_once(fresh.len(), t.elapsed());
+        for (k, img) in built {
             self.tick += 1;
             self.images.insert(k, (img, self.tick));
         }
-        self.trim_images();
+        self.trim_images(None);
     }
 
-    /// Drops the least recently used images that no view shows, until the cache is within `THREAD_IMAGES`.
-    fn trim_images(&mut self) {
-        while self.images.len() > THREAD_IMAGES {
+    /// The tiles `k` needs that are not kept yet: `k` itself and, down to level 0, its children that hold ground. A
+    /// tile already on disk for this look is read into `loaded` and its children are not needed.
+    fn need(
+        &self,
+        k: Key,
+        out: &mut Vec<Key>,
+        seen: &mut HashSet<Key>,
+        loaded: &mut HashMap<Key, Vec<u8>>,
+    ) {
+        if self.images.contains_key(&k) || !self.near_ground(k) || !seen.insert(k) {
+            return;
+        }
+        if let Some(img) = self.cached(k) {
+            loaded.insert(k, img);
+            return;
+        }
+        out.push(k);
+        if k.0 > 0 {
+            let l = k.0 - 1;
+            for (dx, dz) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                self.need((l, k.1 * 2 + dx, k.2 * 2 + dz), out, seen, loaded);
+            }
+        }
+    }
+
+    /// Drops the least recently used images that no view shows, until the cache is within its limit. `keep` is never
+    /// dropped: it is the image just drawn, which the caller is about to read.
+    fn trim_images(&mut self, keep: impl Into<Option<Key>>) {
+        let keep = keep.into();
+        // A view can ask for more tiles than the cache holds (the fullscreen map zoomed in). The limit then grows with
+        // what the views show, so the tiles on screen are never dropped and drawn again every frame.
+        let shown = self.shown[0].len() + self.shown[1].len();
+        let limit = THREAD_IMAGES.max(2 * shown + 64);
+        while self.images.len() > limit {
             let old = self
                 .images
                 .iter()
-                .filter(|(k, _)| !self.shown[0].contains(*k) && !self.shown[1].contains(*k))
+                .filter(|(k, _)| {
+                    Some(**k) != keep && !self.shown[0].contains(*k) && !self.shown[1].contains(*k)
+                })
                 .min_by_key(|(_, (_, t))| *t)
                 .map(|(k, _)| *k);
             let Some(old) = old else { break };
@@ -638,9 +708,9 @@ impl Worker {
                 out
             };
             self.images.insert(k, (img, self.tick));
-            self.trim_images();
+            self.trim_images(k);
         }
-        let e = self.images.get_mut(&k).expect("just inserted");
+        let e = self.images.get_mut(&k).expect("kept by trim_images");
         e.1 = self.tick;
         &e.0
     }

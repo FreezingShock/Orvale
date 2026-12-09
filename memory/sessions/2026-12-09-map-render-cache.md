@@ -22,3 +22,10 @@
 ## Next
 - PC: cold open vs reopen with TERRANE_MAP_RENDER_CACHE=0 and the default, on a saved world with explored ground.
 - Rebase on main once #742 merges.
+
+## Later the same day: audit and stress (see docs/audits/AUDIT_MAP_2026-12-09.md)
+- Stress test `map::stress` (ignored) runs the real map thread on a saved store: zoom sweep, pan sweep, reopen.
+- Fixed: map-thread panic when cache eviction dropped the tile just drawn (keep + limit grows with shown tiles).
+- Fixed: coarse prefetch livelock on main (#742) with the cache off: prefetch now builds each requested tile's children
+  bottom-up in one round. Reopen with the cache: 12 to 48 ms per level.
+- Not fixed: coarse levels still draw every underlying tile on a cold zoom out (needs stored summaries, next PR).
