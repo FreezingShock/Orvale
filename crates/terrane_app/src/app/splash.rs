@@ -135,7 +135,7 @@ impl Splash {
         };
         let (progress, status) = if !first_frame {
             (0.05, "Starting up")
-        } else if loaded >= 1.0 {
+        } else if loaded >= 1.0 || self.fade_from.is_some() {
             (1.0, "Ready")
         } else {
             (0.1 + 0.9 * loaded, "Loading the spawn plaza")

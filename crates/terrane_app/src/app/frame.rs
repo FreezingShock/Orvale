@@ -471,7 +471,8 @@ impl App {
         );
         // A launch-splash picture, if `TERRANE_SPLASH_AT` asks for one now (see `app/splash.rs`).
         let captured = self.capture.is_some() || self.script.is_some();
-        let splash_name = if captured {
+        // Only once the first frame has drawn, so a picture shows the window's real contents.
+        let splash_name = if captured || !self.first_drawn {
             None
         } else {
             self.splash

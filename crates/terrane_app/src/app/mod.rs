@@ -585,7 +585,8 @@ impl App {
             if let Some(look) = splash {
                 self.game.splash(ctx, look);
             }
-            if !open {
+            // The title waits behind the splash: it is drawn once the splash has faded out, so the two never overlap.
+            if !open || splash.is_some() {
                 return Vec::new();
             }
             let io = MenuIo {
