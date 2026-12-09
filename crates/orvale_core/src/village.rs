@@ -694,36 +694,36 @@ impl House {
     }
 }
 
-/// The stacked stone cairn at the centre. Its lantern on top is the landmark's marker.
-/// The cairn's six stepped tiers (layers 4 to 9), bottom to top: (half-width in blocks, largest |dx| + |dz|).
-/// The corner limit cuts the corners of the wide tiers, and leaves the top tiers as full squares: a cut top
-/// tier would stick out single-block arms, which read as spikes. See `cairn`.
-const CAIRN_TIERS: [(i32, i32); 6] = [(3, 5), (3, 5), (2, 3), (2, 3), (1, 2), (1, 2)];
-
+/// The plaza's fountain, at the centre where the cairn stood. Its stone spire is the cairn's descendant and its
+/// lantern on top is still the landmark's marker. From the ground up: a round basin of water in a marble kerb, a
+/// pedestal of cairn stone, an upper bowl that holds water too, and a slim spire. Every part is round (a disc of
+/// radius r), so it reads as one fountain from every side, and nothing is wider than the old cairn's base.
 fn cairn(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     let r = ((dx * dx + dz * dz) as f32).sqrt();
-    if (1..=3).contains(&dy) && r < 4.5 {
-        return Some(B::Marble);
-    }
-    if (4..=9).contains(&dy) {
-        // Each pair of layers steps in by one block, so every step is a flat ledge. The wide tiers have their
-        // corners cut, so the diagonal sight lines into the plaza stay open. The old round tiers left
-        // single-block spikes at the rim.
-        let (half, corner) = CAIRN_TIERS[(dy - 4) as usize];
-        if dx.abs().max(dz.abs()) <= half && dx.abs() + dz.abs() <= corner {
-            return Some(
-                if rand(seed ^ salt::VILLAGE_CAIRN, dx + dy * 7, dz - dy * 5) < 0.5 {
-                    B::Stone
-                } else {
-                    B::Cobble
-                },
-            );
+    let stone = || {
+        if rand(seed ^ salt::VILLAGE_CAIRN, dx + dy * 7, dz - dy * 5) < 0.5 {
+            B::Stone
+        } else {
+            B::Cobble
         }
+    };
+    match dy {
+        // The basin: water in the middle, a marble kerb round it that stands a block above the paving.
+        0 if r < 3.5 => Some(B::Water),
+        0 | 1 if (3.5..4.7).contains(&r) => Some(B::Marble),
+        // The pedestal.
+        1..=3 if r < 1.5 => Some(stone()),
+        // The upper bowl: a marble floor with a water pool and a rim.
+        4 if r < 2.7 => Some(B::Marble),
+        5 if r < 2.0 => Some(B::Water),
+        5 if r < 2.7 => Some(B::Marble),
+        // The spire, a single column with a cap, and the lantern.
+        5..=7 if r < 1.0 => Some(stone()),
+        8 if r < 1.5 => Some(B::Marble),
+        9 if r < 1.0 => Some(stone()),
+        10 if r < 1.0 => Some(B::Lantern),
+        _ => None,
     }
-    if dy == 10 && r < 1.0 {
-        return Some(B::Lantern);
-    }
-    None
 }
 
 /// The well: a square kerb of stone with cut corners round a three by three pool, two fence posts on its east and
