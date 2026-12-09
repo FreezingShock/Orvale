@@ -9,6 +9,7 @@ mod icons;
 mod morph;
 mod options;
 mod pause;
+mod splash;
 mod title;
 mod versions;
 
@@ -502,6 +503,10 @@ impl terrane_app::game::Game for Builtin {
 
     fn set_hub_time(&mut self, time: terrane_core::sky::WorldTime) {
         self.book.get_mut().time = time;
+    }
+
+    fn splash(&self, ctx: &egui::Context, look: terrane_app::game::SplashLook) {
+        splash::paint(ctx, look);
     }
 
     fn frame(
