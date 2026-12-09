@@ -1,6 +1,8 @@
 # Stair placement: a stair takes the half the aim asks for (the underside gives an upside-down one), faces the player,
 # and a break gives the bag its stair back. Run in the stair lab, on a machine where the game is not open to the user:
 #   TERRANE_STAIR_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Run it from an EMPTY folder. The game reads saves/seed_<n> next to the working directory; an old seed_7 save made
+# the PC run report damaged edits, and its aim checks then saw sand. Start from a fresh folder so no save is read.
 # The lab is a platform at x, z about 1200, y 180 (orvale_core::stairs::lab_cells). Coordinates below are lab cells:
 # x 1200 + rx, y 180 + ry, z 1200 + rz. `stand` puts the feet and the view (yaw = atan2(dz, dx), radians).
 # Bugs this catches: a click on the top face that gives an upside-down stair, a stair that faces away from the player,
