@@ -45,7 +45,7 @@ impl Ui {
             Some(device.limits().max_texture_dimension_2d as usize),
         );
         // No depth buffer: the UI is drawn after the world, on top of it.
-        let renderer = egui_wgpu::Renderer::new(device, format, None, 1, false);
+        let renderer = egui_wgpu::Renderer::new(device, format, egui_wgpu::RendererOptions { msaa_samples: 1, depth_stencil_format: None, dithering: false, ..Default::default() });
         Ui {
             ctx,
             input,
@@ -72,7 +72,7 @@ impl Ui {
     /// Holds or lets go of Shift for the next frames, so a scripted shift-click reads as one (`ui.input(|i|
     /// i.modifiers.shift)`). The window sets this from its own modifier events; scripted input has none.
     pub fn set_shift(&mut self, held: bool) {
-        self.input.egui_input_mut().modifiers.shift = held;
+        self.input.egui_input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers { shift: held, ..Default::default() }));
     }
 
     /// Move the pointer to `px` (window pixels), as if the mouse had moved there. Scripted input uses this, so
@@ -116,7 +116,9 @@ impl Ui {
             .push(egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Line,
                 delta: egui::vec2(0.0, lines),
+                phase: egui::TouchPhase::Move,
                 modifiers: egui::Modifiers::default(),
+                source: egui::MouseWheelSource::Wheel,
             });
     }
 
@@ -141,9 +143,9 @@ impl Ui {
         let raw = self.input.take_egui_input(window);
         let mut f = Some(f);
         let mut result = None;
-        let out: FullOutput = self.ctx.run(raw, |ctx| {
+        let out: FullOutput = self.ctx.run_ui(raw, |ui| {
             if let Some(f) = f.take() {
-                result = Some(f(ctx));
+                result = Some(f(ui.ctx()));
             }
         });
         self.input
@@ -192,7 +194,7 @@ impl Under {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Under {
         Under {
             ctx: Context::default(),
-            renderer: egui_wgpu::Renderer::new(device, format, None, 1, false),
+            renderer: egui_wgpu::Renderer::new(device, format, egui_wgpu::RendererOptions { msaa_samples: 1, depth_stencil_format: None, dithering: false, ..Default::default() }),
             pending: None,
         }
     }
@@ -213,9 +215,9 @@ impl Under {
             .or_default()
             .native_pixels_per_point = Some(pixels_per_point);
         let mut f = Some(f);
-        let out: FullOutput = self.ctx.run(raw, |ctx| {
+        let out: FullOutput = self.ctx.run_ui(raw, |ui| {
             if let Some(f) = f.take() {
-                f(ctx);
+                f(ui.ctx());
             }
         });
         let primitives = self.ctx.tessellate(out.shapes, out.pixels_per_point);
@@ -267,7 +269,9 @@ fn paint_pending(
         return Vec::new();
     };
     for (id, delta) in &pending.textures.set {
-        renderer.update_texture(device, queue, *id, delta);
+        for image in delta {
+            renderer.update_texture(device, queue, *id, image);
+        }
     }
     let screen = ScreenDescriptor {
         size_in_pixels: size,
@@ -281,11 +285,13 @@ fn paint_pending(
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
                     },
                 })],
+                multiview_mask: None,
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,

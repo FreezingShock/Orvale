@@ -287,7 +287,7 @@ pub(crate) fn make_pipeline(
             bias: Default::default(),
         }),
         multisample: wgpu::MultisampleState::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     })
 }

@@ -189,12 +189,12 @@ impl Gpu {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: None,
                 bind_group_layouts: &[&layout],
-                push_constant_ranges: &[],
+                immediate_size: 0,
             });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[&layout, &shadow_layout],
-            push_constant_ranges: &[],
+            immediate_size: 0,
         });
         let targets = [Some(wgpu::ColorTargetState {
             format: config.format,
@@ -230,7 +230,7 @@ impl Gpu {
                 },
             }),
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
         startup::mark("shadow_pipe");
@@ -278,7 +278,7 @@ impl Gpu {
                     bias: Default::default(),
                 }),
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache: None,
             })
         };

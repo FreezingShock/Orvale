@@ -218,7 +218,7 @@ impl Renderer {
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("water"),
             bind_group_layouts: &[globals, shadow, &clock_layout],
-            push_constant_ranges: &[],
+            immediate_size: 0,
         });
         let clock = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("water clock"),
