@@ -181,6 +181,10 @@ fn build_one(
         // Two words per 6 vertices: the solid quads come first in `verts`, six vertices each, so slot k is quad k.
         extra.fringe = fringe.iter().flatten().copied().collect();
         extra.fringe.resize(verts.len().div_ceil(6) * 2, 0);
+        log_fringe(
+            fringe.len(),
+            fringe.iter().filter(|w| w[0] & 255 != 0).count(),
+        );
     }
     let lamps = lamp_points(pos, &mesh.lamps);
     let (bits, props, prop_light) = if pos.lod == 0 {
@@ -304,4 +308,22 @@ fn ground_props(
         }
     }
     props
+}
+
+/// Connected ground log (TERRANE_BLEND=1): chunks meshed, solid quads and quads that carry a fringe. Printed every 64
+/// chunks, so a run shows whether the fringe reaches the GPU path at all.
+fn log_fringe(quads: usize, fringed: usize) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static CHUNKS: AtomicUsize = AtomicUsize::new(0);
+    static QUADS: AtomicUsize = AtomicUsize::new(0);
+    static FRINGED: AtomicUsize = AtomicUsize::new(0);
+    let n = CHUNKS.fetch_add(1, Ordering::Relaxed) + 1;
+    let q = QUADS.fetch_add(quads, Ordering::Relaxed) + quads;
+    let f = FRINGED.fetch_add(fringed, Ordering::Relaxed) + fringed;
+    if n % 64 == 0 {
+        eprintln!(
+            "connected ground: {n} chunks meshed, {:.1} fringed quads per chunk ({f} of {q} solid quads)",
+            f as f64 / n as f64
+        );
+    }
 }

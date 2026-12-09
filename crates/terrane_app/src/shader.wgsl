@@ -313,7 +313,8 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     // the tint path with the biome colour from the tint word), lit and textured exactly as a plain face would be.
     var s2 = in;
     s2.seasonal = 1u;
-    if (((in.fringe >> 24u) & 1u) == 1u) {
+    // A grass spill takes the tint path only on a top face. On a side it takes the grass side's own pattern (the drip).
+    if (((in.fringe >> 24u) & 1u) == 1u && face == 2u) {
         s2.art_id = 65536u;
         s2.color = art_rgb(in.tint);
     } else {
@@ -842,10 +843,9 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
                 out.glow = 1.0;
             }
         }
-        case 22u: { // crystal: facets between base and the light accent, bright seams
+        case 22u: { // crystal: facets between base and the light accent (no bright seams: they streak on drops)
             let c = cells(t, 4.0, 1.0, s + 201u);
             out.rgb = mix(base, a2, steps(c.z, 4.0, 0.0, 0.9));
-            if (c.y - c.x < 0.7) { out.rgb = a2 * 1.05; }
             if (c.x < 0.8 && c.z < 0.3) { out.rgb = a1; }
             out.glow = 1.0;
         }

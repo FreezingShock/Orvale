@@ -34,6 +34,10 @@ pub(crate) struct WorldStats {
     pub(crate) biome: Option<terrane_core::terrain::Biome>,
     /// The app's resident memory and the machine's total RAM (see `ram::RamMeter`).
     pub(crate) ram: crate::ram::RamUse,
+    /// Chunks held in memory by the world (the budget counts these).
+    pub(crate) chunks: usize,
+    /// Entry counts of the generator's caches (for the memory log).
+    pub(crate) caches: terrane_core::gen::CacheCounts,
 }
 
 /// The block the aim meets: where it is, and its id, which the game's hardness rules read.
@@ -330,6 +334,19 @@ fn worker(
     if crate::block_art::blend_enabled() {
         world.blend_rank = Some(std::sync::Arc::new(orvale_core::blocks::blend_ranks()));
     }
+    eprintln!(
+        "connected ground: {} (TERRANE_BLEND), blend lab {}",
+        if crate::block_art::blend_enabled() {
+            "on"
+        } else {
+            "off"
+        },
+        if std::env::var_os("TERRANE_BLEND_LAB").is_some() {
+            "on"
+        } else {
+            "off"
+        }
+    );
     if gallery {
         for ([x, y, z], id) in orvale_core::block_art::gallery_cells() {
             world.set_block(x, y, z, id);
@@ -689,6 +706,8 @@ fn worker(
                 queued: queue.len(),
                 biome: column.get(lz * terrane_core::CS + lx).map(|c| c.biome),
                 ram: ram.read(),
+                chunks: world.loaded(),
+                caches: world.shared_for(&[]).gen().cache_counts(),
             };
             if tx.send(Msg::Stats(stats)).is_err() {
                 return;
