@@ -113,14 +113,14 @@ const MAIN: [Entry; 13] = [
 /// How many main-page entries sit on each row under the Profile slot.
 const MAIN_ROWS: [usize; 3] = [7, 3, 3];
 /// The gap above the main page's first row (the Pack's header already names the book), and before the last row.
-const MAIN_TOP: f32 = 4.0;
+const MAIN_TOP: f32 = 2.0;
 /// The open space under the Workbench row, before Options, Resume and Waystones. It sets that row apart from the rest,
 /// and is kept small so the rows still read as one even grid.
-const BLANK_H: f32 = 10.0;
+const BLANK_H: f32 = 4.0;
 /// The name band under each main-page icon (one line, like the Skills labels but without the tag).
 const LABEL_H: f32 = 13.0;
 /// The bounds the row gap may take. Below the minimum the rows touch; above the maximum they float apart.
-const GAP_MIN: f32 = 4.0;
+const GAP_MIN: f32 = 3.0;
 const GAP_MAX: f32 = 40.0;
 
 /// One page of the book.
@@ -1328,8 +1328,9 @@ fn page_view(
     // A scrolling page shows only the rows that fit between its crumb and its footer.
     let (first_row, shown_rows) = if spec.scrolls && rows > 0 {
         let top_of_grid = inner.top() + HEAD_STACK_H + HEAD_GAP + crumb_h;
-        // The footer buttons sit 5 below the top of their strip, so the grid may use that margin.
-        let fit = ((inner.bottom() - FOOT_H + 5.0 - top_of_grid + GAP) / row_pitch).floor();
+        // The footer slots start 3 below the top of their strip. The grid stops 4 above them, so its last label band
+        // never runs under Back and Close.
+        let fit = ((inner.bottom() - FOOT_H - 1.0 - top_of_grid + GAP) / row_pitch).floor();
         let fit = (fit.max(1.0) as usize).min(rows);
         book.scroll_max.set(rows - fit);
         let first = book.scroll.get().min(rows - fit);
@@ -2211,6 +2212,23 @@ mod tests {
 
     fn inner_of(frame: BookFrame) -> Rect {
         frame.rect.shrink2(Vec2::new(PAD_X, PAD_Y))
+    }
+
+    #[test]
+    fn the_main_labels_stay_inside_the_well() {
+        for height in [262.0, 280.0, 300.0] {
+            let inner = inner_of(room(height));
+            let (_, cells) = main_layout(inner);
+            let last = cells.last().unwrap();
+            // The name is centred LABEL_H / 2 + 1 below the slot, at 11 points; half its line height (about 6) reaches
+            // further down.
+            let text_bottom = last.bottom() + LABEL_H / 2.0 + 1.0 + 6.0;
+            assert!(
+                text_bottom <= inner.bottom(),
+                "{height}: label at {text_bottom}, well ends {}",
+                inner.bottom()
+            );
+        }
     }
 
     #[test]
