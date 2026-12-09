@@ -1539,7 +1539,9 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 264 + 400);
+        // Stair sprites: 40 per material (4 facings, 2 halves, 5 shapes). Five materials were added with diorite
+        // and calcite's stairs, so 200 more than before.
+        assert_eq!(all.len(), 264 + 400 + 200);
     }
 
     #[test]

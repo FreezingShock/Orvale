@@ -280,10 +280,20 @@ const TOTAL_BEFORE_STAIRS: usize = BASE_DEFS.len()
     + TERRAIN_DEFS.len()
     + TERRAIN_SLABS.len() * 2
     + DOORS.len() * 8;
-/// The stairs: 10 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
+/// The second terrain set: diorite (salt-and-pepper speckle) and calcite (pale, veined). Their ids come last of all,
+/// after the stairs, so no id above moves. Their slabs follow, bottom then top, in `TERRAIN2_SLABS` order.
+const TERRAIN2_DEFS: [BlockDef; 2] = [
+    BlockDef::cube("diorite", [196, 192, 198], 2.0, Material::Stone),
+    BlockDef::cube("calcite", [226, 220, 206], 1.6, Material::Stone),
+];
+pub const TERRAIN2_SLABS: [(&str, &str, &str); 2] = [
+    ("diorite", "diorite_slab", "diorite_slab_top"),
+    ("calcite", "calcite_slab", "calcite_slab_top"),
+];
+/// The stairs: 15 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
 /// times half (bottom, then top = upside down). The first state of each material is the item: a bag holds the south
 /// bottom stair, and a break drops it. The corner shape is not an id: it comes from the neighbours (`stairs`).
-pub const STAIR_BASES: [&str; 10] = [
+pub const STAIR_BASES: [&str; 15] = [
     "plank",
     "birch_plank",
     "dark_plank",
@@ -294,9 +304,14 @@ pub const STAIR_BASES: [&str; 10] = [
     "palm_plank",
     "cobble",
     "stone",
+    "granite",
+    "andesite",
+    "slate",
+    "diorite",
+    "calcite",
 ];
 /// Stair block names, `STAIR_STATES` per material in the order of `STAIR_BASES`.
-const STAIR_NAMES: [&str; 80] = [
+const STAIR_NAMES: [&str; 120] = [
     "plank_stair_south",
     "plank_stair_south_top",
     "plank_stair_north",
@@ -377,12 +392,55 @@ const STAIR_NAMES: [&str; 80] = [
     "stone_stair_east_top",
     "stone_stair_west",
     "stone_stair_west_top",
+    "granite_stair_south",
+    "granite_stair_south_top",
+    "granite_stair_north",
+    "granite_stair_north_top",
+    "granite_stair_east",
+    "granite_stair_east_top",
+    "granite_stair_west",
+    "granite_stair_west_top",
+    "andesite_stair_south",
+    "andesite_stair_south_top",
+    "andesite_stair_north",
+    "andesite_stair_north_top",
+    "andesite_stair_east",
+    "andesite_stair_east_top",
+    "andesite_stair_west",
+    "andesite_stair_west_top",
+    "slate_stair_south",
+    "slate_stair_south_top",
+    "slate_stair_north",
+    "slate_stair_north_top",
+    "slate_stair_east",
+    "slate_stair_east_top",
+    "slate_stair_west",
+    "slate_stair_west_top",
+    "diorite_stair_south",
+    "diorite_stair_south_top",
+    "diorite_stair_north",
+    "diorite_stair_north_top",
+    "diorite_stair_east",
+    "diorite_stair_east_top",
+    "diorite_stair_west",
+    "diorite_stair_west_top",
+    "calcite_stair_south",
+    "calcite_stair_south_top",
+    "calcite_stair_north",
+    "calcite_stair_north_top",
+    "calcite_stair_east",
+    "calcite_stair_east_top",
+    "calcite_stair_west",
+    "calcite_stair_west_top",
 ];
 /// How many states a material's stairs have.
 pub const STAIR_STATES: usize = 8;
 /// The first stair id: the stairs are the last block ids (`build` appends them after the crops).
 pub const FIRST_STAIR_ID: usize = TOTAL_BEFORE_STAIRS;
-const TOTAL: usize = TOTAL_BEFORE_STAIRS + STAIR_BASES.len() * STAIR_STATES;
+const TOTAL: usize = TOTAL_BEFORE_STAIRS
+    + STAIR_BASES.len() * STAIR_STATES
+    + TERRAIN2_DEFS.len()
+    + TERRAIN2_SLABS.len() * 2;
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -416,7 +474,21 @@ const fn base_def(name: &str) -> BlockDef {
         }
         i += 1;
     }
-    panic!("a slab or fence names a block that is not in the table")
+    let mut i = 0;
+    while i < TERRAIN_DEFS.len() {
+        if same_name(TERRAIN_DEFS[i].name, name) {
+            return TERRAIN_DEFS[i];
+        }
+        i += 1;
+    }
+    let mut i = 0;
+    while i < TERRAIN2_DEFS.len() {
+        if same_name(TERRAIN2_DEFS[i].name, name) {
+            return TERRAIN2_DEFS[i];
+        }
+        i += 1;
+    }
+    panic!("a slab, fence or stair names a block that is not in the table")
 }
 
 /// The table's layout (ids only ever grow at the end): the base blocks, the first set's slabs and fences, the
@@ -534,6 +606,27 @@ const fn build() -> [BlockDef; TOTAL] {
         };
         at += 1;
         k += 1;
+    }
+    let mut t = 0;
+    while t < TERRAIN2_DEFS.len() {
+        out[at] = TERRAIN2_DEFS[t];
+        at += 1;
+        t += 1;
+    }
+    let mut ts = 0;
+    while ts < TERRAIN2_SLABS.len() {
+        out[at] = BlockDef {
+            name: TERRAIN2_SLABS[ts].1,
+            shape: Shape::Slab { top: false },
+            ..TERRAIN2_DEFS[ts]
+        };
+        out[at + 1] = BlockDef {
+            name: TERRAIN2_SLABS[ts].2,
+            shape: Shape::Slab { top: true },
+            ..TERRAIN2_DEFS[ts]
+        };
+        at += 2;
+        ts += 1;
     }
     out
 }
@@ -794,14 +887,21 @@ mod tests {
                 + TERRAIN_SLABS.len() * 2
                 + DOORS.len() * 8
                 + STAIR_BASES.len() * STAIR_STATES
+                + TERRAIN2_DEFS.len()
+                + TERRAIN2_SLABS.len() * 2
         );
-        // The terrain set, the doors, then the stairs: the stairs are the last blocks of all.
+        // The terrain set, the doors, the stairs, then the second terrain set (diorite and calcite) last of all.
         let stairs = STAIR_BASES.len() * STAIR_STATES;
         let doors = DOORS.len() * 8;
-        let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs;
+        let t2 = TERRAIN2_DEFS.len() + TERRAIN2_SLABS.len() * 2;
+        let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + t2;
         assert_eq!(DEFS[DEFS.len() - tail].name, "coarse_dirt");
-        assert_eq!(DEFS[DEFS.len() - stairs - doors - 1].name, "slate_slab_top");
-        assert_eq!(DEFS[DEFS.len() - 1].name, "stone_stair_west_top");
+        assert_eq!(
+            DEFS[DEFS.len() - t2 - stairs - doors - 1].name,
+            "slate_slab_top"
+        );
+        assert_eq!(DEFS[DEFS.len() - t2 - 1].name, "calcite_stair_west_top");
+        assert_eq!(DEFS[DEFS.len() - 1].name, "calcite_slab_top");
         assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");
         // The farming blocks come after the logs, and the crop stages after them.
         assert_eq!(
