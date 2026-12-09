@@ -542,6 +542,11 @@ impl App {
                 self.startup_logged = true;
                 crate::startup::mark("first_frame");
                 fs.note(&crate::startup::line());
+                // Show the game window now that a frame is on screen (captures and scripted runs stay hidden).
+                if !self.window_shown && self.capture.is_none() && self.script.is_none() {
+                    self.window_shown = true;
+                    gpu.window.set_visible(true);
+                }
             } else if !self.startup_settled && fs.settled() {
                 self.startup_settled = true;
                 crate::startup::mark("settled");

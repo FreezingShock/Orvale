@@ -86,6 +86,8 @@ struct App {
     last: Instant,
     /// When the app started; the wave clock counts from here (see `wave_clock`).
     started: Instant,
+    /// Whether the game window has been shown. A game window starts hidden and shows after its first frame.
+    window_shown: bool,
     pacer: pacing::Pacer,
     vsync: bool,
     hz: f32,
@@ -264,6 +266,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         cheat_speed: 1.0,
         last: Instant::now(),
         started: Instant::now(),
+        window_shown: false,
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
         hz: pacing::FALLBACK_HZ,
         sent_centre: [i32::MAX; 3],
@@ -643,7 +646,9 @@ impl ApplicationHandler for App {
             )
             .with_inner_size(size)
             .with_fullscreen(fullscreen)
-            .with_visible(!capturing)
+            // Hidden until the first frame is drawn (see `show_window`). A window shown before its first paint
+            // is blank on Windows, which is the white-and-black start the player saw.
+            .with_visible(false)
             // A capture window is created inactive, so it never takes keyboard focus from the desktop.
             .with_active(!capturing);
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
@@ -762,14 +767,8 @@ impl ApplicationHandler for App {
         // The window is created hidden (see `resumed`). A hidden window gets no paint events, so until its first frame
         // is drawn, this loop draws from here. If nothing has drawn after 3 seconds, show the window anyway, so a
         // stalled start never leaves an invisible window. Captures never show their window.
-        if !self.headless()
-            && !self.window_shown
-            && self.started.elapsed() > std::time::Duration::from_secs(3)
-        {
-            self.window_shown = true;
-            if let Some(gpu) = &self.gpu {
-                gpu.window.set_visible(true);
-            }
+        if self.started.elapsed() > std::time::Duration::from_secs(3) {
+            self.show_window();
         }
         let pumping = self.headless() || !self.window_shown;
         event_loop.set_control_flow(if pumping {
@@ -1088,4 +1087,18 @@ pub(super) fn pins_for(list: &Waypoints) -> Vec<Pin> {
             }
         })
         .collect()
+}
+
+impl App {
+    /// Show the game window once, if it is not a capture or scripted run. Called after the first frame is drawn,
+    /// and after 3 seconds at most, so a stalled start never leaves an invisible window.
+    pub(super) fn show_window(&mut self) {
+        if self.headless() || self.window_shown {
+            return;
+        }
+        self.window_shown = true;
+        if let Some(gpu) = &self.gpu {
+            gpu.window.set_visible(true);
+        }
+    }
 }
