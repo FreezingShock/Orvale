@@ -112,14 +112,7 @@ fn patches(ui: &mut egui::Ui, group: &Group, accent: Color32) {
             Some(v) => format!("v{v}"),
             None => "Not tagged yet".to_string(),
         };
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(label).size(theme::SIZE_BODY).color(accent));
-            ui.label(
-                RichText::new(&patch.date)
-                    .size(theme::SIZE_CAPTION)
-                    .color(color(theme::FAINT)),
-            );
-        });
+        ui.label(display(&label, theme::SIZE_BODY, patch_accent(group)));
         for commit in &patch.changes {
             ui.horizontal_top(|ui| {
                 ui.label(RichText::new("•").size(theme::SIZE_BODY).color(accent));
@@ -137,7 +130,7 @@ fn patches(ui: &mut egui::Ui, group: &Group, accent: Color32) {
                         .map(|n| format!("  ·  PR#{n}"))
                         .unwrap_or_default();
                     ui.label(
-                        RichText::new(format!("{}  ·  {}{pr}", commit.hash, commit.date))
+                        RichText::new(format!("{}{pr}", commit.hash))
                             .size(theme::SIZE_CAPTION)
                             .color(color(theme::FAINT)),
                     );
@@ -201,4 +194,9 @@ fn latest_line(groups: &[Group]) -> String {
         ),
         None => "No update history yet.".to_string(),
     }
+}
+
+/// The accent for a milestone's patch labels, as a theme colour.
+fn patch_accent(group: &Group) -> theme::Rgb {
+    group.theme.accent
 }
