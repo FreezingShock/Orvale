@@ -175,6 +175,8 @@ struct App {
     /// Whether the launch timeline was written after the first frame, and after the window first settled.
     startup_logged: bool,
     startup_settled: bool,
+    /// Whether a frame has been drawn to the window (set after the first `gpu.draw`, with or without frame stats).
+    first_drawn: bool,
     /// The world map: its thread's link, the tile textures and the fullscreen map's state (see `map`).
     map: crate::map::MapView,
 }
@@ -270,7 +272,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         last: Instant::now(),
         started: Instant::now(),
         window_shown: false,
-        splash: splash::Splash::default(),
+        splash: splash::Splash::from_env(),
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
         hz: pacing::FALLBACK_HZ,
         sent_centre: [i32::MAX; 3],
@@ -315,6 +317,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         buttons: Default::default(),
         startup_logged: false,
         startup_settled: false,
+        first_drawn: false,
         map: crate::map::MapView::new(map_link),
     };
     // The player saved for this world (a capture run keeps its sample player and writes nothing).
@@ -548,9 +551,7 @@ impl App {
         } else {
             let now = std::time::Instant::now();
             let near = self.gpu.as_ref().map_or(0, |g| self.loaded_near(g));
-            let loaded = near as f32 / splash::NEAR_TARGET as f32;
-            self.splash
-                .look(now, self.started, self.startup_logged, loaded)
+            self.splash.look(now, self.started, self.first_drawn, near)
         };
         let open = self.game.menu_open();
         if !open && splash.is_none() {
