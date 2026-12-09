@@ -24,12 +24,23 @@ pub struct Ui {
     renderer: egui_wgpu::Renderer,
     /// The last `run`'s output, waiting for `paint` in the same frame.
     pending: Option<Pending>,
+    /// Texture changes from every `run` that `paint` has not applied yet. See `carry`.
+    owed: TexturesDelta,
 }
 
 struct Pending {
     primitives: Vec<ClippedPrimitive>,
-    textures: TexturesDelta,
     pixels_per_point: f32,
+}
+
+/// Keep texture changes until a `paint` applies them. egui sends each texture's full upload once, so a frame
+/// that never reaches `paint` (the surface was lost, or the under layer was cleared) must not drop its
+/// changes: the next partial update would then target a texture the renderer never made.
+fn carry(owed: &mut TexturesDelta, mut new: TexturesDelta) {
+    for (id, deltas) in std::mem::take(&mut new.set) {
+        owed.set.entry(id).or_default().extend(deltas);
+    }
+    owed.free.extend(std::mem::take(&mut new.free));
 }
 
 impl Ui {
@@ -60,6 +71,7 @@ impl Ui {
             input,
             renderer,
             pending: None,
+            owed: TexturesDelta::default(),
         }
     }
 
@@ -166,9 +178,9 @@ impl Ui {
         self.input
             .handle_platform_output(window, out.platform_output);
         let primitives = self.ctx.tessellate(out.shapes, out.pixels_per_point);
+        carry(&mut self.owed, out.textures_delta);
         self.pending = Some(Pending {
             primitives,
-            textures: out.textures_delta,
             pixels_per_point: out.pixels_per_point,
         });
         result.expect("egui ran the frame's closure")
@@ -187,6 +199,7 @@ impl Ui {
         paint_pending(
             &mut self.renderer,
             self.pending.take(),
+            &mut self.owed,
             device,
             queue,
             encoder,
@@ -202,6 +215,7 @@ pub struct Under {
     ctx: Context,
     renderer: egui_wgpu::Renderer,
     pending: Option<Pending>,
+    owed: TexturesDelta,
 }
 
 impl Under {
@@ -220,6 +234,7 @@ impl Under {
                 },
             ),
             pending: None,
+            owed: TexturesDelta::default(),
         }
     }
 
@@ -245,9 +260,9 @@ impl Under {
             }
         });
         let primitives = self.ctx.tessellate(out.shapes, out.pixels_per_point);
+        carry(&mut self.owed, out.textures_delta);
         self.pending = Some(Pending {
             primitives,
-            textures: out.textures_delta,
             pixels_per_point: out.pixels_per_point,
         });
     }
@@ -270,6 +285,7 @@ impl Under {
         paint_pending(
             &mut self.renderer,
             self.pending.take(),
+            &mut self.owed,
             device,
             queue,
             encoder,
@@ -279,24 +295,31 @@ impl Under {
     }
 }
 
-/// Draw one tessellated layer into `view` with `renderer`. Shared by `Ui` and `Under`.
+/// Draw one tessellated layer into `view` with `renderer`. Shared by `Ui` and `Under`. Applies the texture
+/// changes in `owed` even when there is nothing to draw, so no texture is left behind.
+#[allow(clippy::too_many_arguments)]
 fn paint_pending(
     renderer: &mut egui_wgpu::Renderer,
     pending: Option<Pending>,
+    owed: &mut TexturesDelta,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     encoder: &mut wgpu::CommandEncoder,
     view: &wgpu::TextureView,
     size: [u32; 2],
 ) -> Vec<wgpu::CommandBuffer> {
-    let Some(pending) = pending else {
-        return Vec::new();
-    };
-    for (id, delta) in &pending.textures.set {
+    let textures = std::mem::take(owed);
+    for (id, delta) in &textures.set {
         for image in delta {
             renderer.update_texture(device, queue, *id, image);
         }
     }
+    let Some(pending) = pending else {
+        for id in &textures.free {
+            renderer.free_texture(id);
+        }
+        return Vec::new();
+    };
     let screen = ScreenDescriptor {
         size_in_pixels: size,
         pixels_per_point: pending.pixels_per_point,
@@ -323,8 +346,35 @@ fn paint_pending(
             .forget_lifetime();
         renderer.render(&mut pass, &pending.primitives, &screen);
     }
-    for id in &pending.textures.free {
+    for id in &textures.free {
         renderer.free_texture(id);
     }
     extra
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A frame that is never painted must keep the first full upload of the font atlas, so the next
+    /// frame's partial updates have a texture to land on.
+    #[test]
+    fn unpainted_frames_keep_the_first_texture_upload() {
+        let ctx = Context::default();
+        let mut owed = TexturesDelta::default();
+        for _ in 0..2 {
+            let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                egui::Window::new("test").show(ui.ctx(), |ui| {
+                    ui.label("hello");
+                });
+            });
+            carry(&mut owed, out.textures_delta);
+        }
+        assert!(
+            owed.set.values().flatten().any(|delta| delta.pos.is_none()),
+            "the first frame's full font upload was dropped"
+        );
+        // egui panics in debug builds when a delta is dropped unapplied; the test has no renderer to apply it.
+        owed.clear();
+    }
 }
