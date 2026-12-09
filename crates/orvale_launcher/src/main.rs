@@ -1586,7 +1586,9 @@ fn modal_panel(
         .order(Order::Foreground)
         .show(ctx, |ui| {
             ui.set_opacity(e);
+            // The dusk tint warms the panel toward the sunset palette, still clear of the window behind it.
             let framed = ui::raised_frame(8, 0)
+                .fill(color(theme::DUSK))
                 .inner_margin(egui::Margin {
                     left: 24,
                     right: 24,
@@ -1607,9 +1609,14 @@ fn modal_panel(
                         });
                     });
                     // A sunset-coloured rule under the title ties each dialog to the Orvale look.
+                    // Two-tone rule: ember fading into rose, so the sunset shows under every title.
                     let (rule, _) =
-                        ui.allocate_exact_size(Vec2::new(ui.available_width(), 2.0), Sense::hover());
-                    ui.painter().rect_filled(rule, 1.0, color(theme::EMBER));
+                        ui.allocate_exact_size(Vec2::new(ui.available_width(), 3.0), Sense::hover());
+                    let mid = rule.center().x;
+                    let left = egui::Rect::from_min_max(rule.min, Pos2::new(mid, rule.max.y));
+                    let right = egui::Rect::from_min_max(Pos2::new(mid, rule.min.y), rule.max);
+                    ui.painter().rect_filled(left, 1.0, color(theme::EMBER));
+                    ui.painter().rect_filled(right, 1.0, color(theme::ROSE));
                     ui.add_space(12.0);
                     body(ui, height - 80.0);
                 });
