@@ -740,9 +740,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.9,
             ),
+            // hud_drops_plank: the close-up drops plus a plank and a glow stone on the paving, for the streaky-plank check.
             // The sample drops close up: the same open spot as hud_drops, with the view lowered so the drops sit mid-frame
             // on the paving, to judge the models and their glow (seed 7).
-            "hud_drops_close" => (
+            "hud_drops_close" | "hud_drops_plank" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.3,
