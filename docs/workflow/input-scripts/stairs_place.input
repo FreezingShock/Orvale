@@ -15,9 +15,15 @@ wait 5
 key tap KeyR
 wait_ms 1500
 log before
+# 0. The lab must be loaded before any aim. Looking at the cobble of the platform (rx 1, rz -4 is in view) should give
+#    cobble; sand or nothing means the lab is not there yet, so the steps below would aim at the wrong ground.
+stand 1201.5 181 1194.5 1.5708 -0.9
+wait_ms 12000
+expect aimed cobble
+shot stairs_lab_loaded
 # 1. The platform top at rx 1, rz -4: a click on the top face gives a bottom stair.
 stand 1201.5 181 1196.5 1.5708 -0.9
-wait_ms 9000
+wait_ms 5000
 click right
 wait_ms 800
 expect held plank_stair_south
