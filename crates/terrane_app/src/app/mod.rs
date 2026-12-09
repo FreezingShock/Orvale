@@ -547,8 +547,10 @@ impl App {
             None
         } else {
             let now = std::time::Instant::now();
+            let near = self.gpu.as_ref().map_or(0, |g| self.loaded_near(g));
+            let loaded = near as f32 / splash::NEAR_TARGET as f32;
             self.splash
-                .look(now, self.started, self.startup_logged, self.startup_settled)
+                .look(now, self.started, self.startup_logged, loaded)
         };
         let open = self.game.menu_open();
         if !open && splash.is_none() {
@@ -1121,5 +1123,18 @@ impl App {
         if let Some(gpu) = &self.gpu {
             gpu.window.set_visible(true);
         }
+    }
+}
+
+impl App {
+    /// Finest chunks loaded within `splash::NEAR_BLOCKS` of the player, for the splash's bar.
+    fn loaded_near(&self, gpu: &Gpu) -> usize {
+        let cam = [self.player.pos.x, self.player.pos.y, self.player.pos.z];
+        let r2 = splash::NEAR_BLOCKS * splash::NEAR_BLOCKS;
+        gpu.pool
+            .chunks
+            .keys()
+            .filter(|p| p.lod == 0 && crate::pool::chunk_dist2(p, cam) <= r2)
+            .count()
     }
 }
