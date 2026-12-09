@@ -49,7 +49,7 @@ Game benches (`crates/orvale_core/src/bin/`): `digest`, `placebench`, `spriteben
 | `TERRANE_MENU_THEME` | `glass` for the liquid-glass menus (default stone) |
 | `TERRANE_NOPAUSE` | Skip the `pause` at the end of `scripts/run.bat` (for automated runs) |
 | `TERRANE_TITLE_YAW`, `TERRANE_INTRO_AT`, `TERRANE_MORPH_AT`, `TERRANE_MORPH_FROM` | Title and menu timing (names only here; read the source for the units) |
-| `TERRANE_SHAFTS` | `off` or `0` turns the underwater light shafts off, for comparing captures (`water.rs`) |
+| `TERRANE_GODRAYS` | `off` turns the god rays off, `low` or `high` (default) sets the samples a pixel, for comparing captures (`godrays.rs`) |
 | `TERRANE_ICON_SHEET` | A file path; writes every item's icon into one sheet there (`hud/model.rs`) |
 
 The full list is in `docs/REFERENCE.md`, with every preset and script line. Keep this table and that file in step.
@@ -59,7 +59,7 @@ The full list is in `docs/REFERENCE.md`, with every preset and script line. Keep
 Some names below are game views (village, dwarf, button, HUD). The code that lists them is `terrane_app`, which is on `KNOWN_BREAKS`. Grouped by what they check: spawn and village views (`spawn`, `plaza`, `stand_plaza`, `village_aerial`, `village_fields`,
 `village_orchard`, `village_windows`); far and ring views (`far_view`, `ring_band`, `ring_water`, `ring_spawn`, `island_close`,
 `terraces`, `shelf_high`); plants (`plants_meadow`, `plants_pine`, `plants_desert`, `plants_highland`, `plants_snow`,
-`plants_steppe`, `plants_winter`, `plants_night`); sea and water (`waterline`, `underwater`, `underwater_shafts`,
+`plants_steppe`, `plants_winter`, `plants_night`); sea and water (`waterline`, `underwater`, `underwater_godrays`,
 `underwater_up`, `sea_low`, `sea_high_noon`, `sea_high_back`, `shore_band`); sky (`sky_rays`, `sky_night`, `sky_aurora`,
 `night_sky_up`, `night_village`); character and hand (`dwarf_third_person`, `dwarf_flight`, `dwarf_fly_chase`,
 `dwarf_hold`, `hand_hold_axe`, `hand_swing`, `spectator_inside`); HUD and menus (`fps_debug`, `fps_aim`,

@@ -457,9 +457,6 @@ fn pattern(
         Pattern::Crystal => {
             let c = cells(t, 4.0, 1.0, s + 201);
             out.rgb = mix(base, a2, steps(c[2], 4.0, 0.0, 0.9));
-            if c[1] - c[0] < 0.7 {
-                out.rgb = scale(a2, 1.05);
-            }
             if c[0] < 0.8 && c[2] < 0.3 {
                 out.rgb = a1;
             }

@@ -501,6 +501,13 @@ impl Gpu {
         props.set_traits(&traits);
         sea_props.set_traits(&traits);
         let depth = make_depth(&device, &config);
+        let mut godrays = crate::godrays::Pass::new(
+            &device,
+            config.format,
+            &layout,
+            &std::env::var("TERRANE_GODRAYS").unwrap_or_default(),
+        );
+        godrays.set_depth(&device, &depth);
         let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
         let ui = terrane_ui::Ui::new(&window, &device, config.format);
@@ -516,6 +523,7 @@ impl Gpu {
             queue,
             config,
             depth,
+            godrays,
             world_pipeline,
             leaf_pipeline,
             sky_pipeline,
