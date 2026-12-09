@@ -1994,6 +1994,7 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, open: bool) {
             id,
             open,
         );
+        let lx = ui.max_rect().left();
         let header = ui.horizontal_top(|ui| {
             // Our own toggle: an accent triangle that turns from pointing right to pointing down as the patches open.
             let toggle = state.show_toggle_button(ui, move |ui, openness, resp| {
@@ -2012,7 +2013,24 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, open: bool) {
             milestone_header(ui, group, accent);
             toggle
         });
-        state.show_body_indented(&header.inner, ui, |ui| milestone_patches(ui, group, accent));
+        // The patches hang from the triangle on one tree line, so the body is laid out here rather than by egui's
+        // indent (which would draw its own line in a different place).
+        let toggle = header.inner.rect;
+        let cx = toggle.center().x;
+        let open = state.is_open();
+        state.show_body_unindented(ui, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.add_space(cx - lx + 12.0);
+                ui.vertical(|ui| milestone_patches(ui, group, accent));
+            });
+        });
+        if open {
+            let bottom = ui.min_rect().bottom() - 6.0;
+            ui.painter().line_segment(
+                [Pos2::new(cx, toggle.bottom() + 2.0), Pos2::new(cx, bottom)],
+                Stroke::new(1.5, ui::with_alpha(theme::STROKE, 0.8)),
+            );
+        }
         state.store(ui.ctx());
     });
 }
