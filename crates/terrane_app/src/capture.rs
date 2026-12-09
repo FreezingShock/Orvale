@@ -328,12 +328,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             continue;
         }
         // The terrain lab: the five terrain blocks and their slabs. Run with TERRANE_TERRAIN_LAB=1.
-        if base == "blend_lab" || base == "blend_side" {
+        if base == "blend_lab" || base == "blend_side" || base == "blend_top" {
             let rest = &name[base.len()..];
-            let views = if base == "blend_side" {
-                orvale_core::blocks::blend_lab_side_views()
-            } else {
-                orvale_core::blocks::blend_lab_views()
+            let views = match base {
+                "blend_side" => orvale_core::blocks::blend_lab_side_views(),
+                "blend_top" => orvale_core::blocks::blend_lab_top_views(),
+                _ => orvale_core::blocks::blend_lab_views(),
             };
             for (view, eye, yaw, pitch) in views {
                 out.push(Pose {
