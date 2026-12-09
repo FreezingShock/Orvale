@@ -24,6 +24,19 @@ pub const LOG_FORMAT: &str = "--format=%h%x09%ad%x09%s%x09%D";
 /// the committed snapshot `data/updates.tsv`. `build.rs` picks one; `scripts/write_updates.sh` refreshes the snapshot.
 pub const BUNDLED: &str = include_str!(concat!(env!("OUT_DIR"), "/updates.tsv"));
 
+/// Name of the run-time history file, next to the running program. The launcher writes it after each pull.
+pub const HISTORY_FILE: &str = "updates.tsv";
+
+/// The update history for this run: `updates.tsv` next to the running program when there is one, else `BUNDLED`.
+pub fn bundled_text() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(HISTORY_FILE)))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .filter(|text| !text.trim().is_empty())
+        .unwrap_or_else(|| BUNDLED.to_string())
+}
+
 /// Parse text in `LOG_FORMAT` (with `--date=format:%Y-%m-%d %H:%M`, the time in the author's zone, 24-hour). Lines that do not fit are skipped. A line without the
 /// decorations column (an older cache) parses with no tag.
 pub fn parse_log(text: &str) -> Vec<Commit> {
