@@ -92,7 +92,9 @@ mod tests {
     };
 
     fn sample() -> Vec<u8> {
-        (0..LEN).map(|i| if (i / 4) % 7 == 0 { 200 } else { 90 }).collect()
+        (0..LEN)
+            .map(|i| if (i / 4) % 7 == 0 { 200 } else { 90 })
+            .collect()
     }
 
     #[test]
@@ -142,7 +144,9 @@ mod bench {
                 let cells: Vec<Cell> = (0..cs * cs)
                     .map(|k| {
                         let (x, z) = (tx * cs + k % cs, tz * cs + k / cs);
-                        let h = 40 + ((x * 7 + z * 3).rem_euclid(23) + (x / 5 + z / 7).rem_euclid(9)) as u16;
+                        let h = 40
+                            + ((x * 7 + z * 3).rem_euclid(23) + (x / 5 + z / 7).rem_euclid(9))
+                                as u16;
                         Cell {
                             h,
                             rgb: [(60 + (x & 15) * 4) as u8, (120 + (z & 15) * 3) as u8, 70],
