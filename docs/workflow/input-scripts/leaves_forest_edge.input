@@ -1,16 +1,20 @@
 # Leaves across the LOD band: stand at a forest edge on seed 7 (the forest_edge_wide pose), look four ways, then fly
 # forward through the canopy line and up past a big canopy. Check by eye: no coarse leaf blocks standing inside
 # near trees, no see-through gaps in distant canopies, no popping leaf layer when a ring edge passes.
+# The run starts at the fixed pose, not the spawn, so frame timings compare across commits.
 # Needs cheats = true in the settings file (XDG_CONFIG_HOME at a folder with settings.txt). Shots: leaf_*.
 wait_ms 4000
 click left 640 466
-wait_ms 20000
-say /gamemode creative
-wait_ms 500
+# Go to the fixed pose at once, so the 20 s load and every later frame are at the forest edge and the timings do not
+# depend on where the game spawns (the spawn moved in #708). `hold` is flight with no gravity.
 hold
 nobody
 stand -40 105 -262 0 -0.22
-wait_ms 12000
+wait_ms 20000
+say /gamemode creative
+wait_ms 500
+stand -40 105 -262 0 -0.22
+wait_ms 4000
 shot leaf_0_yaw0
 stand -40 105 -262 1.5708 -0.22
 wait_ms 8000
