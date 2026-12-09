@@ -12,7 +12,7 @@ someone came this way."
 - Seven unique landmarks in two rings: three about 600 blocks out and four about 1,300 out, joined by trails. The
   shapes in code are stand-ins.
 - Eleven biomes, seven tree species (`TREES.md`), ground plants in clumps (`FOLIAGE.md`), water with a sea floor of
-  rocks and seagrass, and underwater light shafts.
+  rocks and seagrass, and screen-space god rays.
 - Walking, flying in Creative, a third-person dwarf (R cycles its views), and saves.
 - Breaking and placing blocks at block scale (see Controls).
 - Four game modes: Survival (the normal game), Creative (builds freely and flies), Adventure (no breaking or
