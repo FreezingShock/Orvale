@@ -316,6 +316,10 @@ fn worker(
         ),
     ));
     world.inner_leaves = leaf >= 3;
+    // Connected ground (terrane_core::blend), behind TERRANE_BLEND=1 while it is being checked on the PC.
+    if crate::block_art::blend_enabled() {
+        world.blend_rank = Some(std::sync::Arc::new(orvale_core::blocks::blend_ranks()));
+    }
     if gallery {
         for ([x, y, z], id) in orvale_core::block_art::gallery_cells() {
             world.set_block(x, y, z, id);
@@ -335,6 +339,11 @@ fn worker(
     let mut lab_wet_pending = farm;
     if logs {
         for ([x, y, z], id) in orvale_core::logs::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if std::env::var_os("TERRANE_BLEND_LAB").is_some() {
+        for ([x, y, z], id) in orvale_core::blocks::blend_lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -1510,6 +1519,7 @@ fn trample(
 /// Tilled dirt near the changed cell `at` turns wet or dry as the water around it changes. Every tilled cell in reach
 /// of `at` (its layer and the one above, within `HYDRATION_RADIUS`) is checked, and the ones whose state changed are
 /// re-meshed. Returns whether any changed.
+#[cfg(test)]
 fn rehydrate(world: &mut World, sent: &mut HashSet<ChunkPos>, at: [i32; 3]) -> bool {
     let r = orvale_core::farming::HYDRATION_RADIUS;
     let mut changed = false;

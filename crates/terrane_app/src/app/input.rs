@@ -325,6 +325,11 @@ impl App {
                 self.last_space = Some(now);
             }
         }
+        // The hide bind (F1 by default) plays the HUD away or back in one move. Only the move is kept: nothing else reacts.
+        if is(Action::HideUi) && !repeat {
+            self.ui_hidden = !self.ui_hidden;
+            self.ui_shown.go(!self.ui_hidden);
+        }
         // The Hearthbook bind opens the Pack on its book; with the Pack open it swaps to the book, and again closes.
         if is(Action::Hub) && !repeat && !self.game.menu_open() && self.mode.mode().can_interact() {
             self.toggle_book();
