@@ -1,6 +1,6 @@
 //! Plays hinged shapes turning (see `terrane_core::swing`): a shape swings about its hinge in the actor frame while the
 //! mesh leaves its cells out, so the turn is smooth and a second use mid-turn reverses it from where it is.
-use crate::actor::{Frame, Layer};
+use crate::actor::Frame;
 use crate::icon_bake::Bx;
 use glam::{Mat4, Vec3};
 use terrane_core::swing::{ease, Swing, SECS};
@@ -82,7 +82,11 @@ impl Swings {
                 Mat4::from_translation(Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32) + pivot)
                     * Mat4::from_rotation_y(a.angle(now))
                     * Mat4::from_translation(-pivot);
-            frame.boxes_faces(Layer::World, m, &a.boxes, Some(&a.faces), 255);
+            // Each half is lit at its own cell's centre, as the prop layer does at rest.
+            let origin = Vec3::new(c[0] as f32 + 0.5, c[1] as f32 + 0.5, c[2] as f32 + 0.5);
+            frame.boxes_prop(m, &a.boxes, &a.faces, &|b: &Bx| {
+                origin + Vec3::Y * (b.min[1].floor())
+            });
         }
     }
 }
