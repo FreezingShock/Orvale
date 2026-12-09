@@ -29,8 +29,8 @@ pub const MAX_LOD: u8 = 1;
 const THREAD_IMAGES: usize = 192;
 /// The most cloud images kept (each 256 KB). Clouds are not repeated, so each unexplored tile has its own.
 const CLOUD_IMAGES: usize = 256;
-/// The most tile textures the views keep on the GPU (each 256 KB). `TERRANE_MAP_TEXTURES` sets it.
-const TEXTURES: usize = 160;
+/// The most tile textures the views keep on the GPU (each 256 KB; 320 after the PC bench on 9 Dec, 0 drops against 8 at 160). `TERRANE_MAP_TEXTURES` sets it.
+const TEXTURES: usize = 320;
 /// Tile images uploaded per frame at most, so a burst of tiles never stalls a frame. `TERRANE_MAP_UPLOADS` sets it.
 const UPLOADS_PER_FRAME: usize = 6;
 
