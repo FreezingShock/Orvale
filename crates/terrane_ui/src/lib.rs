@@ -45,7 +45,16 @@ impl Ui {
             Some(device.limits().max_texture_dimension_2d as usize),
         );
         // No depth buffer: the UI is drawn after the world, on top of it.
-        let renderer = egui_wgpu::Renderer::new(device, format, egui_wgpu::RendererOptions { msaa_samples: 1, depth_stencil_format: None, dithering: false, ..Default::default() });
+        let renderer = egui_wgpu::Renderer::new(
+            device,
+            format,
+            egui_wgpu::RendererOptions {
+                msaa_samples: 1,
+                depth_stencil_format: None,
+                dithering: false,
+                ..Default::default()
+            },
+        );
         Ui {
             ctx,
             input,
@@ -72,7 +81,13 @@ impl Ui {
     /// Holds or lets go of Shift for the next frames, so a scripted shift-click reads as one (`ui.input(|i|
     /// i.modifiers.shift)`). The window sets this from its own modifier events; scripted input has none.
     pub fn set_shift(&mut self, held: bool) {
-        self.input.egui_input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers { shift: held, ..Default::default() }));
+        self.input
+            .egui_input_mut()
+            .events
+            .push(egui::Event::ModifiersChanged(egui::Modifiers {
+                shift: held,
+                ..Default::default()
+            }));
     }
 
     /// Move the pointer to `px` (window pixels), as if the mouse had moved there. Scripted input uses this, so
@@ -194,7 +209,16 @@ impl Under {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Under {
         Under {
             ctx: Context::default(),
-            renderer: egui_wgpu::Renderer::new(device, format, egui_wgpu::RendererOptions { msaa_samples: 1, depth_stencil_format: None, dithering: false, ..Default::default() }),
+            renderer: egui_wgpu::Renderer::new(
+                device,
+                format,
+                egui_wgpu::RendererOptions {
+                    msaa_samples: 1,
+                    depth_stencil_format: None,
+                    dithering: false,
+                    ..Default::default()
+                },
+            ),
             pending: None,
         }
     }

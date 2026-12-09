@@ -48,7 +48,7 @@ const PANEL_PAD: f32 = 24.0;
 /// The title as a layer of the menu morph (see `pause::show`): its content sits over the panorama and fades and
 /// grows with the layer. Clicking the version plate opens the Versions cards.
 pub fn page(ctx: &Context, menu: &mut Menu, acts: &mut Vec<Act>, opacity: f32, active: bool) {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let shown = egui::Area::new(egui::Id::new("title_page"))
         .fixed_pos(screen.min)
         .order(egui::Order::Foreground)
@@ -58,7 +58,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, acts: &mut Vec<Act>, opacity: f32, a
             if !active {
                 ui.disable();
             }
-            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(screen), |ui| {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(screen), |ui| {
                 content(ui, menu, acts, screen);
             });
         });
@@ -73,7 +73,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, acts: &mut Vec<Act>, opacity: f32, a
 
 /// The panorama over the whole screen, at `opacity`. It sits behind the morph's pages.
 pub fn backdrop(ctx: &Context, opacity: f32) {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     egui::Area::new(egui::Id::new("title_panorama"))
         .fixed_pos(screen.min)
         .order(egui::Order::Background)
@@ -291,7 +291,7 @@ fn icon_column(ui: &mut egui::Ui, rect: Rect, menu: &mut Menu) {
         ),
         Vec2::new(SIDE, slot_h),
     );
-    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(column), |ui| {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| {
         if icons::icon_button(ui, Icon::Scroll).clicked() {
             menu.open_credits(Page::Title);
         }
@@ -334,7 +334,7 @@ fn typed_word(ui: &egui::Ui, word: Rect, intro: f32) {
         .clamp(0.0, count as f32) as usize;
     let shown: String = WORD.chars().take(typed).collect();
     let width = |text: &str| {
-        ui.fonts(|f| {
+        ui.fonts_mut(|f| {
             f.layout_no_wrap(text.to_owned(), font.clone(), color(theme::CREAM))
                 .size()
                 .x
@@ -428,7 +428,7 @@ fn layout(
     font: &egui::FontId,
     ink: theme::Rgb,
 ) -> std::sync::Arc<egui::Galley> {
-    ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font.clone(), color(ink)))
+    ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font.clone(), color(ink)))
 }
 
 /// Draw `icon` at the left of a title button's face, centred on its height, so it reads before the label.

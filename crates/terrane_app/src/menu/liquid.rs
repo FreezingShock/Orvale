@@ -143,7 +143,7 @@ fn in_layer(ctx: &Context, mut p: Panel) -> Panel {
     p.fade *= opacity;
     if scale != 1.0 && !p.scrim {
         let ppp = ctx.pixels_per_point();
-        let c = ctx.screen_rect().center();
+        let c = ctx.content_rect().center();
         let (cx, cy) = (c.x * ppp, c.y * ppp);
         p.rect[0] = cx + (p.rect[0] - cx) * scale;
         p.rect[1] = cy + (p.rect[1] - cy) * scale;
@@ -219,7 +219,7 @@ fn tint4(t: Tint) -> [f32; 4] {
 /// The whole screen, blurred and tinted from `top` to `bottom`. Draw this first on a screen.
 pub fn scrim(ctx: &Context, top: Tint, bottom: Tint) {
     let ppp = ctx.pixels_per_point();
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     push(
         ctx,
         Panel {

@@ -209,7 +209,7 @@ fn faces(base: Rect, extra: f32, swap: f32) -> (Rect, Rect, Rect) {
 }
 
 pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: super::BookDraw) {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     // The Pack's open motion, 0 shut to 1 open, eased. It rises into place and its glass and rows fade in.
     let open = hud.pack_motion.eased(motion::out_cubic);
     let lift = vec2(0.0, (1.0 - open) * PACK_RISE);

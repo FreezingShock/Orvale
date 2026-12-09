@@ -13,7 +13,7 @@ impl Gpu {
         // The sprite library is meshed while the adapter, device and shaders are set up (see below).
         let lib_job = std::thread::spawn(orvale_core::sprites::world_library);
         let size = window.inner_size();
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance
             .create_surface(window.clone())
             .expect("Orvale could not create a window surface for the GPU. Update the graphics driver and try again.");
@@ -22,6 +22,7 @@ impl Gpu {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 compatible_surface: Some(&surface),
                 force_fallback_adapter: false,
+                apply_limit_buckets: false,
             })
             .await
             .expect("No graphics adapter found. Orvale needs a GPU with Vulkan, Direct3D 12 or Metal, and an up-to-date driver.");
@@ -30,9 +31,12 @@ impl Gpu {
         // Multi-draw is an optional feature. Ask for it only where the culler will use it.
         let cull_mode = gpu_cull::Mode::from_env();
         // Indirect draws also need a non-zero first instance, which carries the level of detail.
+        // wgpu 30 dropped Features::MULTI_DRAW_INDIRECT: multi_draw_indirect is now gated by the
+        // INDIRECT_EXECUTION downlevel flag, so that flag decides instead.
         let indirect = adapter
-            .features()
-            .contains(wgpu::Features::MULTI_DRAW_INDIRECT)
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION)
             && adapter
                 .features()
                 .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE);
@@ -40,7 +44,7 @@ impl Gpu {
         let timing =
             gpu_time::enabled(adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY));
         let mut features = if gpu_cull {
-            wgpu::Features::MULTI_DRAW_INDIRECT | wgpu::Features::INDIRECT_FIRST_INSTANCE
+            wgpu::Features::INDIRECT_FIRST_INSTANCE
         } else {
             wgpu::Features::empty()
         };
@@ -53,7 +57,6 @@ impl Gpu {
                     required_features: features,
                     ..Default::default()
                 },
-                None,
             )
             .await
             .expect("The GPU refused Orvale's device request. Update the graphics driver and try again.");
@@ -188,12 +191,12 @@ impl Gpu {
         let shadow_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: None,
-                bind_group_layouts: &[&layout],
+                bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
             });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[&layout, &shadow_layout],
+            bind_group_layouts: &[Some(&layout), Some(&shadow_layout)],
             immediate_size: 0,
         });
         let targets = [Some(wgpu::ColorTargetState {
@@ -213,15 +216,15 @@ impl Gpu {
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_shadow"),
-                buffers: &[vertex_layout.clone()],
+                buffers: &[Some(vertex_layout.clone())],
                 compilation_options: Default::default(),
             },
             fragment: None,
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::LessEqual,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: Default::default(),
                 bias: wgpu::DepthBiasState {
                     constant: 2,
@@ -253,11 +256,11 @@ impl Gpu {
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_outline"),
-                    buffers: &[wgpu::VertexBufferLayout {
+                    buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: 12,
                         step_mode: wgpu::VertexStepMode::Vertex,
                         attributes: &outline_attrs,
-                    }],
+                    })],
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -272,8 +275,8 @@ impl Gpu {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::LessEqual,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),

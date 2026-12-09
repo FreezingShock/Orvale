@@ -634,7 +634,7 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
     let tint = stats::colour(stat);
     let parts = stats::breakdown(profile, stat);
     let inner_w = W - 2.0 * PAD;
-    let desc = ctx.fonts(|f| {
+    let desc = ctx.fonts_mut(|f| {
         f.layout(
             info.text.to_string(),
             body_font(11.0),

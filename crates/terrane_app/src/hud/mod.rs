@@ -1106,7 +1106,7 @@ pub fn show(
     creative: CreativeDraw,
     strip: StripDraw,
 ) {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     hud.pointer = match hud.demo_pointer {
         Some([fx, fy]) => Some(egui::pos2(
             screen.min.x + fx * screen.width(),
@@ -1210,7 +1210,7 @@ pub fn show(
             pack::show(ctx, hud, profile, book);
             // In Creative mode the Pack's gear face carries the creative tabs, so one click goes back to the grid.
             if hud.creative_mode && hud.pack_motion.shown() && !hud.book_open {
-                let panel = pack::panel_rect(ctx.screen_rect());
+                let panel = pack::panel_rect(ctx.content_rect());
                 strip(ctx, pack::tab_strip(panel), hud, profile);
             }
         }
@@ -2828,7 +2828,7 @@ mod hotbar_bench {
                 ..Default::default()
             };
             let t0 = std::time::Instant::now();
-            let out = ctx.run(input, |c| show_hotbar(c, &mut hud, &profile));
+            let out = ctx.run_ui(input, |ui| show_hotbar(ui.ctx(), &mut hud, &profile));
             let t1 = std::time::Instant::now();
             let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
             let t2 = std::time::Instant::now();

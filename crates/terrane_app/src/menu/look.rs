@@ -506,5 +506,5 @@ pub fn panel_box(ui: &mut egui::Ui, size: egui::Vec2, pad: f32, add: impl FnOnce
     } else {
         ui.painter().extend(panel_shapes(r));
     }
-    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(r.shrink(pad)), |ui| add(ui));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(r.shrink(pad)), |ui| add(ui));
 }

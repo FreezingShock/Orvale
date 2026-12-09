@@ -1642,7 +1642,7 @@ pub(super) fn skill_drop_count(
 pub(super) fn buttons_ui(ctx: &egui::Context, line: &ButtonLine, ledger: &btn::Ledger, t: f32) {
     use egui::{Align2, Color32, FontFamily, FontId, Id, LayerId, Order, Pos2, Vec2};
     let painter = ctx.layer_painter(LayerId::new(Order::Background, Id::new("button-line")));
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let display = |s: f32| FontId::new(s, FontFamily::Name("display".into()));
     for p in &line.popups {
         let age = (t - p.born) / POPUP_LIFE;
@@ -1704,7 +1704,7 @@ fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
     use crate::menu::look::{alpha, body_font, display_font};
     use egui::{Align2, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
     let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("button-tip")));
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let skill_c = blook::colour(tip.skill);
     let w = 330.0;
     let rows = 8.0 + tip.perks.len() as f32;
@@ -1925,7 +1925,7 @@ pub(super) fn buttons_sidebar(
         return;
     }
     let ease = 1.0 - (1.0 - line.side).powi(3);
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let below = ctx
         .data(|d| d.get_temp::<f32>(Id::new(TOP_LEFT_BOTTOM)))
         .map_or(screen.top() + 16.0, |b| b + 12.0);

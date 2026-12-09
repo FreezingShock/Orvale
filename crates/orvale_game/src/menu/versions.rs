@@ -19,7 +19,7 @@ const MOTIF: f32 = 46.0;
 pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
     let groups = updates::bundled();
     // The list scrolls inside what is left of the screen, so Back stays on screen.
-    let list_h = (ctx.screen_rect().height() - 330.0).max(160.0);
+    let list_h = (ctx.content_rect().height() - 330.0).max(160.0);
     let cas = Cascade::new(menu.page_reveal, 3, RISE);
     pause::panel(ctx, "updates_panel", PANEL_WIDTH, opacity, active, |ui| {
         reveal::element(ui, cas.at(0), |ui| {

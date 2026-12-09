@@ -31,8 +31,9 @@ impl Gpu {
         let mut lap = crate::frame_stats::Lap::start();
         let t_acquire = Instant::now();
         let frame = match self.surface.get_current_texture() {
-            Ok(f) => f,
-            Err(_) => {
+            wgpu::CurrentSurfaceTexture::Success(f)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+            _ => {
                 self.surface.configure(&self.device, &self.config);
                 self.shadow_key = None; // this frame's shadow pass never ran: draw it next time
                 return None;
@@ -375,7 +376,7 @@ impl Gpu {
         }
         gpu_time::slow("timer", t_timer);
         let t_present = Instant::now();
-        frame.present();
+        self.queue.present(frame);
         gpu_time::slow("present", t_present);
         self.waits[2] = t_present.elapsed().as_secs_f32() * 1e3;
         Some(triangles)
