@@ -140,8 +140,24 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
         let result = (|| -> Result<(), String> {
             stage(&tx, "Switching to main", 0.0);
             run_streamed(&root, "git", &["switch", "main"], &tx, 0.0, 0.0)?;
+            // The commit the last good build was made from, read before the pull moves HEAD.
+            let built_before = read_target(&root, update::BUILT_HEAD_FILE);
             stage(&tx, "Pulling the latest main", 0.05);
             run_streamed(&root, "git", &["pull", "--ff-only"], &tx, 0.05, 0.0)?;
+            let head = git(&root, &["rev-parse", "HEAD"])?.trim().to_string();
+            // The version is read at run time, so it is written before the build decision: a docs-only pull shows
+            // its new tag and hash with no rebuild.
+            write_version_file(&root)?;
+            if let Some(changed) = built_before.and_then(|b| changed_paths(&root, &b, &head)) {
+                if update::docs_only(&changed.iter().map(String::as_str).collect::<Vec<_>>()) {
+                    stage(
+                        &tx,
+                        "Only docs changed, so the game does not need a rebuild",
+                        1.0,
+                    );
+                    return Ok(());
+                }
+            }
             stage(&tx, "Building the game", 0.1);
             run_streamed(
                 &root,
@@ -176,6 +192,33 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
             Err(e) => Event::Failed(e),
         });
     });
+}
+
+/// The files that differ between two commits, or None when git cannot say (a commit it does not have).
+fn changed_paths(root: &Path, from: &str, to: &str) -> Option<Vec<String>> {
+    let out = git(root, &["diff", "--name-only", from, to]).ok()?;
+    Some(out.lines().map(str::to_string).collect())
+}
+
+/// Write `target/release/version.txt`: the newest tag and the short hash of HEAD. The game and the launcher read it at
+/// run time (`orvale_core::version`), so the version they show follows the checkout without a rebuild.
+fn write_version_file(root: &Path) -> Result<(), String> {
+    let tag = git(
+        root,
+        &["describe", "--tags", "--match", "v[0-9]*", "--abbrev=0"],
+    )
+    .map(|t| t.trim().trim_start_matches('v').to_string())
+    .unwrap_or_default();
+    let hash = git(root, &["rev-parse", "--short=7", "HEAD"])?
+        .trim()
+        .to_string();
+    let dir = root.join("target").join("release");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
+    std::fs::write(
+        dir.join(orvale_core::version::VERSION_FILE),
+        orvale_core::version::file_text(&tag, &hash),
+    )
+    .map_err(|e| format!("Could not write the version file: {e}"))
 }
 
 /// Read a small text file under `target/`, trimmed. Missing files give None.
