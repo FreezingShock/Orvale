@@ -34,15 +34,16 @@ const LEAF_CARD_SOFT: u8 = 6;
 /// `CARD_HALF` blocks from its centre (a 0.6-block square), and its centre stands `CARD_OUT` off the face. The
 /// holes come from the shader's texel mask, as on leaf faces.
 const CARDS_PER_CELL: u32 = 4;
-/// Cards per cell and the tilt range (radians) of `TERRANE_CARD_STYLE=soft`: more, flatter cards read as a mass of
+/// Cards per cell and the tilt range (radians) of more, flatter cards read as a mass of
 /// leaves instead of sheared shards, and there are no extra holes near the eye.
 const SOFT_CARDS_PER_CELL: u32 = 6;
 const SOFT_TILT: (f32, f32) = (0.2, 0.4);
 
-/// `TERRANE_CARD_STYLE=soft` switches the leaf cards to the soft style. Read once.
+/// The soft style is the default (Nate's pick, 9 Dec); `TERRANE_CARD_STYLE=classic` brings back the earlier cards
+/// (4 per cell, tilt 0.5 to 1.1 rad, extra holes near the eye). Read once.
 fn card_soft() -> bool {
     static SOFT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *SOFT.get_or_init(|| std::env::var("TERRANE_CARD_STYLE").is_ok_and(|v| v == "soft"))
+    *SOFT.get_or_init(|| std::env::var("TERRANE_CARD_STYLE").map_or(true, |v| v != "classic"))
 }
 const CARD_HALF: f32 = 0.30;
 const CARD_OUT: f32 = 0.15;
