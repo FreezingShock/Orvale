@@ -102,7 +102,7 @@ fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
     return g.light_vp * vec4<f32>(pos, 1.0);
 }
 
-struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32, @location(5) @interpolate(flat) lod: f32, @location(6) @interpolate(flat) glow: f32, @location(7) @interpolate(flat) art_id: u32, @location(8) bake: vec3<f32> };
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32, @location(5) @interpolate(flat) lod: f32, @location(6) @interpolate(flat) glow: f32, @location(7) @interpolate(flat) art_id: u32, @location(8) bake: vec3<f32>, @location(9) @interpolate(flat) fringe: u32, @location(10) @interpolate(flat) tint: u32 };
 
 // 1.0 when the block cell at `cell` (in world block units) stops lantern light, 0.0 when it is open. Cells
 // outside the occupancy cube are open: lanterns past its edge light as they did before the cube existed.
@@ -172,8 +172,13 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 const ASSEMBLE_RISE: f32 = 24.0;
 
 @vertex
-fn vs_main(@builtin(instance_index) inst: u32, @location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
+fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
     var out: VOut;
+    if (blend_on()) {
+        let slot = vi / 6u;
+        out.fringe = fringe_words[2u * slot];
+        out.tint = fringe_words[2u * slot + 1u];
+    }
     // The draw's instance: the level of detail in the low four bits, the chunk's rise in bits 4 to 11, and its rim
     // glow in bits 12 to 19 (pool.rs `instance_code`). A chunk that is still rising sits higher, and its lighting
     // follows its position.
@@ -242,6 +247,88 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     return vec4<f32>(sky_fog(lit, in.world), 1.0);
 }
 
+// ---------------------------------------------------------------- connected ground
+// A solid top face where a higher-ranked ground block touches it carries a fringe word (`Vertex::fringe`, from
+// terrane_core::blend): the side and corner mask in bits 0-7, the spilling block in bits 8-23. Along each named side a
+// ragged band 2 to 4 texels deep takes that block's colour, so a patch of grass runs over the sand, dirt or stone next
+// to it. Texels are the block's 16-per-edge grid, so the band stays on the pixel grid, and the band is drawn only where
+// a texel is about a pixel or more, as the patterns are.
+const FR_SIDE_PX: u32 = 1u;
+const FR_SIDE_NX: u32 = 2u;
+const FR_SIDE_PZ: u32 = 4u;
+const FR_SIDE_NZ: u32 = 8u;
+const FR_CORNER_PXPZ: u32 = 16u;
+const FR_CORNER_NXPZ: u32 = 32u;
+const FR_CORNER_PXNZ: u32 = 64u;
+const FR_CORNER_NXNZ: u32 = 128u;
+
+fn fringe_hash(p: vec2<f32>) -> f32 {
+    return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
+}
+
+// The two in-plane axes of a face's band, as blend.rs names them: PX/NX run along U_AXIS, PZ/NZ along V_AXIS.
+fn fr_axis(d: u32, v_axis: bool) -> u32 {
+    if (v_axis) { return select(select(1u, 2u, d == 1u), 1u, d == 2u); }
+    return select(select(2u, 0u, d == 1u), 0u, d == 2u);
+}
+
+fn fr_comp(p: vec3<f32>, a: u32) -> f32 {
+    return select(select(p.x, p.y, a == 1u), p.z, a == 2u);
+}
+
+// Any face. The band is drawn in the face's own plane, on its 16-texel grid, and its colour is the colour the
+// spilling block takes on this face: a grass spill takes the plain grass tint (tint word, `VOut::tint`) through the
+// same `surface` path as a plain grass face, so the season and biome match; any other spill takes its own art on
+// this face (top, side or bottom), so a side texture meets a side texture.
+fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
+    let mask = in.fringe & 255u;
+    if (mask == 0u) { return surf; }
+    let dist = length(in.world - g.cam.xyz);
+    let px = px_per_rad() / (16.0 * max(dist, 0.05));
+    if (smoothstep(0.55, 1.4, px) <= 0.0) { return surf; }
+    let d = face / 2u;
+    let pu = fr_comp(in.world, fr_axis(d, false));
+    let pv = fr_comp(in.world, fr_axis(d, true));
+    // The texel of this fragment on the face, and its block, as `surface` finds them.
+    let tu = i32(floor(pu * 16.0));
+    let tv = i32(floor(pv * 16.0));
+    let lu = clamp(tu - i32(floor(pu)) * 16, 0, 15);
+    let lv = clamp(tv - i32(floor(pv)) * 16, 0, 15);
+    let fx = f32(lu);
+    let fz = f32(lv);
+    // Each texel line gets its own depth of 3 or 4 texels: the ragged edge.
+    let dx = 3.0 + floor(fringe_hash(vec2<f32>(f32(tv), 7.0)) * 2.0);
+    let dz = 3.0 + floor(fringe_hash(vec2<f32>(f32(tu), 13.0)) * 2.0);
+    let px_band = (mask & FR_SIDE_PX) != 0u && fx >= 16.0 - dx;
+    let nx_band = (mask & FR_SIDE_NX) != 0u && fx < dx;
+    let pz_band = (mask & FR_SIDE_PZ) != 0u && fz >= 16.0 - dz;
+    let nz_band = (mask & FR_SIDE_NZ) != 0u && fz < dz;
+    let pxpz = (mask & FR_CORNER_PXPZ) != 0u && fx >= 16.0 - dx && fz >= 16.0 - dz;
+    let nxpz = (mask & FR_CORNER_NXPZ) != 0u && fx < dx && fz >= 16.0 - dz;
+    let pxnz = (mask & FR_CORNER_PXNZ) != 0u && fx >= 16.0 - dx && fz < dz;
+    let nxnz = (mask & FR_CORNER_NXNZ) != 0u && fx < dx && fz < dz;
+    if (!(px_band || nx_band || pz_band || nz_band || pxpz || nxpz || pxnz || nxnz)) { return surf; }
+    let spill = (in.fringe >> 8u) & 65535u;
+    // The spill's own surface on this face: a copy of the fragment that names the spilling block (or, for grass,
+    // the tint path with the biome colour from the tint word), lit and textured exactly as a plain face would be.
+    var s2 = in;
+    s2.seasonal = 1u;
+    // A grass spill takes the tint path only on a top face. On a side it takes the grass side's own pattern (the drip).
+    if (((in.fringe >> 24u) & 1u) == 1u && face == 2u) {
+        s2.art_id = 65536u;
+        s2.color = art_rgb(in.tint);
+    } else {
+        s2.art_id = spill;
+    }
+    let sf = surface(s2, face, low);
+    var c = sf.rgb;
+    // Dither: some texels take the block's own colour, so the edge is ragged in colour as well as shape.
+    let grain = fringe_hash(vec2<f32>(fx + 0.5, fz + 7.5) + vec2<f32>(pu, pv) * 16.0);
+    c = mix(c, surf.rgb, 0.22 * step(0.5, grain));
+    // The band is flat: no turf, no glow, so the seasons leave it alone.
+    return Surf(c, 0.0, 0.0);
+}
+
 // The vertex alpha byte: face in bits 0-2, leaf kind in bits 3-5, and the season mode in bits 6-7.
 @fragment
 fn fs_main(in: VOut) -> @location(0) vec4<f32> {
@@ -255,7 +342,7 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     let face = select(raw & 7u, 2u, ((raw >> 3u) & 7u) == 6u);
     // Mode 7 marks a side face of a bottom slab (mesh.rs SLAB_SIDE_MODE): its turf fringe hangs from the slab's own top.
     let low = ((raw >> 3u) & 7u) == 7u;
-    let base = shade(in, face, vec3<f32>(1.0), in.seasonal, 0.0, surface(in, face, low));
+    let base = shade(in, face, vec3<f32>(1.0), in.seasonal, 0.0, fringe_over(in, raw & 7u, low, surface(in, face, low)));
     // The seed-switch front's rim: an ember glow that fades out behind the front (pool.rs `glow_at`).
     let ember = vec3<f32>(0.969, 0.706, 0.353);
     return vec4<f32>(mix(base.rgb, ember, in.glow * 0.55), base.a);
@@ -311,7 +398,7 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
     let seasonal = in.seasonal;
     var tint = vec3<f32>(1.0);
     let dist = length(in.world - g.cam.xyz);
-    // Kind 6 in the leaf pass is a soft card (`TERRANE_CARD_STYLE=soft`): a card with no extra holes close to the eye.
+    // Kind 6 in the leaf pass is a soft card (the default style; `TERRANE_CARD_STYLE=classic` uses kind 7): a card with no extra holes close to the eye.
     let is_card = kind == 7u;
     if (kind == 5u) {
         if (dist < CARD_NEAR) { discard; }
@@ -437,6 +524,10 @@ fn fs_crack() -> @location(0) vec4<f32> {
 // same block never repeats exactly. Past the distance where a texel is about a pixel the pattern fades to the
 // block's base colour, so far ground does not shimmer.
 @group(1) @binding(2) var<storage, read> art: array<vec4<u32>>;
+// Connected ground: two words per 6 vertices of the page (mask, then tint; group 2, pool.rs `Page::fringe`), read in vs_main.
+@group(2) @binding(0) var<storage, read> fringe_words: array<u32>;
+// Connected ground is on when bit 25 of the air entry's last word is set (TERRANE_BLEND, block_art.rs).
+fn blend_on() -> bool { return (art[0].w & 0x2000000u) != 0u; }
 // The art used for biome-blended ground: the grass block's id (Block::Grass, checked by the game's block-art tests).
 const TINT_ART: u32 = 1u;
 const P_FLAT: u32 = 0u;
@@ -752,10 +843,9 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
                 out.glow = 1.0;
             }
         }
-        case 22u: { // crystal: facets between base and the light accent, bright seams
+        case 22u: { // crystal: facets between base and the light accent (no bright seams: they streak on drops)
             let c = cells(t, 4.0, 1.0, s + 201u);
             out.rgb = mix(base, a2, steps(c.z, 4.0, 0.0, 0.9));
-            if (c.y - c.x < 0.7) { out.rgb = a2 * 1.05; }
             if (c.x < 0.8 && c.z < 0.3) { out.rgb = a1; }
             out.glow = 1.0;
         }

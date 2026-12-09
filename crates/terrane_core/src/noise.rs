@@ -1,5 +1,6 @@
 //! Seeded value noise. Same seed and coordinates always give the same number, on every machine.
 #[inline]
+#[inline(always)]
 pub fn hash(seed: u64, x: i32, z: i32) -> u32 {
     let mut h = seed
         ^ (x as u32 as u64).wrapping_mul(0x9E3779B97F4A7C15)
@@ -11,7 +12,7 @@ pub fn hash(seed: u64, x: i32, z: i32) -> u32 {
     (h >> 32) as u32
 }
 /// 0.0 ..= 1.0
-#[inline]
+#[inline(always)]
 pub fn rand(seed: u64, x: i32, z: i32) -> f32 {
     hash(seed, x, z) as f32 / u32::MAX as f32
 }
@@ -31,6 +32,7 @@ fn floor_split(x: f32) -> (f32, i32) {
     }
 }
 
+#[inline(always)]
 pub fn value(seed: u64, x: f32, z: f32) -> f32 {
     let ((xf, xi), (zf, zi)) = (floor_split(x), floor_split(z));
     let (mut fx, mut fz) = (x - xf, z - zf);

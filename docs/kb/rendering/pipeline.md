@@ -31,7 +31,7 @@ per-frame uniforms (camera, sun, fog, light), records the passes, and presents. 
 3. **Main** (label `main`): opaque chunks, nearest first when `TERRANE_SORT_OPAQUE` is on. Then leaves (after opaque, so
    holes reject against depth). Then ground plants (own pipeline). Then seabed props. Then the sky, last, so its depth test
    keeps it to empty pixels.
-4. **Water**: the translucent surface, then glass, then light shafts when the eye is under water (`cam[3]` = 1).
+4. **Water**: the translucent surface, then glass. Then the god rays (`godrays.rs`, `godrays.wgsl`): one additive fullscreen pass that reads the depth buffer and marches toward the sun; underwater (`cam[3]` = 1) it draws radial streaks instead.
 5. **Figures and particles**, falling snow, then flat screen shapes (sprint bar, crosshair).
 6. **Hand** (label `hand`): the first-person arm with depth cleared, so it never clips into a wall. Same globals and shadow.
 7. **Screen** (label `screen`) and **preview** (label `preview`): HUD shapes and the Pack's figure.

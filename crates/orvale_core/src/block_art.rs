@@ -29,9 +29,14 @@ fn log(bark: [u8; 3], bark_dark: [u8; 3], rings: [u8; 3]) -> Art {
 /// it (the biome greens, plants) and for anything this list does not name.
 pub fn art_for(name: &str, color: [u8; 3]) -> Art {
     // A slab is cut from its block and a fence is made of its plank: both wear that block's art.
+    // A stair wears its material's art, as a slab does: `birch_plank_stair_south_top` is birch planks.
+    if let Some(at) = name.find("_stair_") {
+        return art_for(&name[..at], color);
+    }
     if let Some(&(base, _, _)) = blocks::SLABS
         .iter()
         .chain(blocks::TERRAIN_SLABS.iter())
+        .chain(blocks::TERRAIN2_SLABS.iter())
         .find(|s| s.1 == name || s.2 == name)
     {
         return art_for(base, color);
@@ -68,6 +73,9 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         "granite" => Art::same(P::Rock, [176, 150, 146], [212, 180, 170], [120, 108, 118]),
         "andesite" => Art::same(P::Rock, [120, 118, 124], [132, 134, 140], [84, 84, 96]),
         "slate" => Art::same(P::Layers, [96, 102, 118], [118, 126, 146], [70, 72, 92]),
+        // Diorite: salt-and-pepper speckle, light and dark grains. Calcite: pale, with faint veins.
+        "diorite" => Art::same(P::Grain, [196, 192, 198], [60, 58, 70], [236, 234, 240]),
+        "calcite" => Art::same(P::Veined, [226, 220, 206], [206, 198, 184], [196, 186, 174]),
         // Tilled dirt: the same soil, turned. Dry is lighter and drier; wet is darker, the same grain.
         "tilled_dirt" => Art::same(P::Soil, [122, 92, 66], [94, 70, 50], [146, 112, 82]).seed(5),
         "wet_tilled_dirt" => Art::same(P::Soil, [34, 18, 22], [22, 10, 14], [52, 30, 34]).seed(5),
@@ -300,6 +308,8 @@ pub const GALLERY: &[&str] = &[
     "granite",
     "andesite",
     "slate",
+    "diorite",
+    "calcite",
 ];
 
 /// Where the gallery stands: its north-west corner, high over open ground so nothing hides it.
@@ -342,12 +352,16 @@ pub fn terrain_lab_cells() -> Vec<([i32; 3], BlockId)> {
     let at = |x: i32, y: i32, z: i32| [x0 + x, y0 + y, z0 + z];
     let stone = blocks::REGISTRY.id_of("stone").unwrap_or(0);
     let mut out = Vec::new();
-    for x in 0..=15 {
-        for z in -1..=8 {
+    for x in 0..=22 {
+        for z in -1..=11 {
             out.push((at(x, -1, z), stone));
         }
     }
-    for (i, &(base, bottom, top)) in blocks::TERRAIN_SLABS.iter().enumerate() {
+    for (i, &(base, bottom, top)) in blocks::TERRAIN_SLABS
+        .iter()
+        .chain(blocks::TERRAIN2_SLABS.iter())
+        .enumerate()
+    {
         let x = 1 + i as i32 * 3;
         if let Some(id) = blocks::REGISTRY.id_of(base) {
             out.push((at(x, 0, 1), id));
@@ -357,6 +371,15 @@ pub fn terrain_lab_cells() -> Vec<([i32; 3], BlockId)> {
         }
         if let Some(id) = blocks::REGISTRY.id_of(top) {
             out.push((at(x, 0, 7), id));
+        }
+    }
+    // The stairs of the five stair materials (granite to calcite), a south-facing bottom stair each, one row back.
+    for (i, base) in ["granite", "andesite", "slate", "diorite", "calcite"]
+        .iter()
+        .enumerate()
+    {
+        if let Some(id) = blocks::REGISTRY.id_of(&format!("{base}_stair_south")) {
+            out.push((at(1 + i as i32 * 3, 0, 10), id));
         }
     }
     out
@@ -371,7 +394,7 @@ pub fn terrain_lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
     };
     vec![
-        look("terrain_lab_front", [8.0, 4.0, -7.0], [8.0, 0.5, 4.0]),
+        look("terrain_lab_front", [11.0, 4.5, -7.0], [11.0, 0.5, 4.0]),
         look("terrain_lab_close", [4.0, 1.9, -2.5], [6.0, 0.5, 3.0]),
     ]
 }

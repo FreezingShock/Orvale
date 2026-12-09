@@ -76,7 +76,8 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_TERRAIN_LAB` | `terrane_app/src/worker.rs` | Any value builds the terrain lab (`orvale_core::block_art::terrain_lab_cells`: coarse dirt, forest floor, granite, andesite, slate as cubes, bottom slabs and top slabs on a stone platform at 1100, 180, 1100) into a world with no saves. Use with the `terrain_lab` presets. |
 | `TERRANE_BLOCK_GALLERY` | `terrane_app/src/worker.rs` | Any value builds the block-art gallery (every block of `orvale_core::block_art::GALLERY` as a 4 by 4 patch, at x 300, y 180, z 300) into a world with no saves. Use with the `block_gallery` presets. |
 | `TERRANE_INNER_DEPTH` | `terrane_core/src/mesh.rs` | Set to `2` to keep the inner leaf faces two cells deep, as before #702. Default is 3. For comparing the GPU fill cost of the third layer. |
-| `TERRANE_SHAFTS` | `terrane_app/src/water.rs` | Set to `off` or `0` to leave out the underwater light shafts, so two captures of the same commit can be compared. On by default. |
+| `TERRANE_GODRAYS` | `terrane_app/src/godrays.rs` | God ray quality: `off` (no rays, for comparing captures), `low` (16 samples a pixel) or `high` (32, the default). Screen-space, one pass after the water. |
+| `TERRANE_CARD_STYLE` | `terrane_app/src/mesh.rs` | Set to `classic` for the earlier leaf cards (4 per cell, tilt 0.5 to 1.1 rad, extra holes near the eye). Default is the soft style: 6 cards, tilt 0.2 to 0.6 rad, no extra holes. |
 | `TERRANE_NO_GEN_CACHE` | `terrane_core/src/gencache.rs` | Turns off the generated-chunk cache under `cache/gen`. Use it to time cold generation. |
 | `TERRANE_NOPAUSE` | `scripts/run.bat` | Set to `1` so `scripts/run.bat` does not wait at its `pause` line. Needed for automated runs. |
 | `TERRANE_MEMORY_MB` | `terrane_app/src/memory.rs` | Chunk memory budget in MiB, set by the launcher from its Memory setting (clamped to 1024 to 32768). Without it, the machine's own budget applies, and on Windows and Linux that is always the full budget. |
@@ -137,7 +138,7 @@ Built-in presets (from `presets()` and the lists in `capture.rs`):
 | Edit and breaking | `edit_target`, `edit_break`, `edit_place`, `edit_adventure`, `crack_<n>` (the list has `crack_2`, `crack_5` and `crack_8`; the number sets the break stage, capped at 9) |
 | Far terrain | `far_view`, `desert_far`, `terraces`, `ring_water` |
 | Forest edge | `forest_edge` (close, the rim of a wood at seed 7 near (-70, -226)), `forest_edge_wide` (the same rim from higher up) |
-| Sea and water | `shore_band`, `waterline`, `sea_high`, `sea_high_noon`, `sea_high_back`, `sea_low`, `shelf_high`, `underwater`, `underwater_up`, `underwater_shafts` |
+| Sea and water | `shore_band`, `waterline`, `sea_high`, `sea_high_noon`, `sea_high_back`, `sea_low`, `shelf_high`, `underwater`, `underwater_up`, `underwater_godrays` |
 | Plants | `plants_meadow`, `plants_forest`, `plants_autumn`, `plants_pine`, `plants_highland`, `plants_steppe`, `plants_desert`, `plants_snow` |
 
 Rule (from `docs/WORKFLOW.md`): a PR that changes how the game looks adds a preset for that feature, runs the

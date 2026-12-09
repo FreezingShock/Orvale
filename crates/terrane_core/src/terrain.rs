@@ -190,16 +190,23 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
         * (0.4 + mountains)
         * (1.0 + 0.35 * st.woods + 0.4 * st.cold + 0.5 * st.arid - 0.72 * open);
     // Long low swells keep the plains from being a table: the ground rises and falls a few blocks over hundreds.
-    // Rolling hills sit on top: a middle-sized layer (about 50 blocks across), so open country has relief
-    // at the scale a player walks over, not a flat sheet with one-block steps.
-    // The rolling layer fades out within a few blocks of the sea, so the coastline does not move.
-    let inland = smoothstep(sea + 14.0, sea + 30.0, sea + (cont - 0.43) * 130.0);
-    let swell = if open > 0.0 {
-        (fbm(seed ^ salt::SWELL, x * 0.0032, z * 0.0032, 2) - 0.5) * 18.0 * open
-            + (fbm(seed ^ salt::PLAIN_ROLL, x * 0.02, z * 0.02, 3) - 0.5) * 60.0 * open * inland
+    // Rolling hills sit on top: raise-only, band-limited to one value-noise octave about 130 blocks across, so the
+    // coarse LOD rings sample them about as well as the fine ones (tests/lod_match.rs). They fade out toward the sea.
+    let inland = smoothstep(sea + 2.0, sea + 14.0, sea + (cont - 0.43) * 130.0);
+    let far = smoothstep(sea + 30.0, sea + 80.0, sea + (cont - 0.43) * 130.0);
+    let roll = if open > 0.0 {
+        (value(seed ^ salt::PLAIN_ROLL, x * 0.008, z * 0.008) - 0.5).max(0.0)
+            * (48.0 + 110.0 * far)
+            * open
+            * inland
     } else {
         0.0
     };
+    let swell = if open > 0.0 {
+        (fbm(seed ^ salt::SWELL, x * 0.0032, z * 0.0032, 2) - 0.5) * 18.0 * open
+    } else {
+        0.0
+    } + roll;
     let mut h = sea
         + (cont - 0.43) * 130.0
         + (hills - 0.5) * amp
@@ -402,13 +409,40 @@ pub fn lake_level(_seed: u64, lake: &landform::Lake) -> f32 {
 /// hills alike, but not up in the high ranges, and seldom in dry country. Decided once for the whole lake, at its
 /// centre, so a lake is either there in full or not at all.
 pub fn lake_allowed(seed: u64, x: f32, z: f32, roll: f32) -> bool {
-    let (wx, wz) = (
-        x + (fbm(seed ^ salt::WARP_X, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
-        z + (fbm(seed ^ salt::WARP_Z, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
-    );
-    let mountains = smoothstep(0.52, 0.70, fbm(seed, wx * 0.0011, wz * 0.0011, 4));
-    let arid = landform::styles(landform::climate(seed, x, z)).arid;
+    let (mountains, arid) = lake_site(seed, x, z);
     roll < (1.0 - smoothstep(0.45, 0.8, mountains)) * (1.0 - 0.8 * arid)
+}
+
+/// The mountain mask and aridity at a lake centre. `rivernet::pit_lake` asks about the same few centres again for every
+/// point it searches, so the last 256 answers are kept in a direct-mapped table keyed by the exact bits of (seed, x, z).
+/// The values are a pure function of those bits, so the table never changes an answer.
+fn lake_site(seed: u64, x: f32, z: f32) -> (f32, f32) {
+    const SLOTS: usize = 256;
+    type Slot = Option<(u64, u32, u32, f32, f32)>;
+    thread_local! {
+        static SITES: std::cell::RefCell<[Slot; SLOTS]> = const { std::cell::RefCell::new([None; SLOTS]) };
+    }
+    let (xb, zb) = (x.to_bits(), z.to_bits());
+    let h = (seed ^ (xb as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ (zb as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F))
+        .wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    let slot = (h >> 56) as usize % SLOTS;
+    SITES.with(|t| {
+        let mut t = t.borrow_mut();
+        if let Some((s, a, b, m, ar)) = t[slot] {
+            if s == seed && a == xb && b == zb {
+                return (m, ar);
+            }
+        }
+        let (wx, wz) = (
+            x + (fbm(seed ^ salt::WARP_X, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
+            z + (fbm(seed ^ salt::WARP_Z, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
+        );
+        let mountains = smoothstep(0.52, 0.70, fbm(seed, wx * 0.0011, wz * 0.0011, 4));
+        let arid = landform::styles(landform::climate(seed, x, z)).arid;
+        t[slot] = Some((seed, xb, zb, mountains, arid));
+        (mountains, arid)
+    })
 }
 
 /// Rivers and lakes stand at whole multiples of this many blocks over the sea, so a river runs flat for a stretch
@@ -484,6 +518,8 @@ pub struct Surface {
     pub on_trail: bool,
     /// True in a trail's fade, where coarse dirt breaks the path up into the grass.
     pub trail_coarse: bool,
+    /// True within `trail::CLEAR` blocks of a trail's edge, where steppe coarse-dirt patches are left out.
+    pub trail_near: bool,
     /// The highest block that holds water at this column (`SEA` for the sea). Water fills every block above the
     /// ground up to and including this one.
     pub water: i32,
@@ -759,6 +795,7 @@ impl Terrain {
         let cover = crate::trail::cover(seed, x, z, td);
         let on_trail = cover == crate::trail::Cover::Path && h > water as f32 + 0.5;
         let trail_coarse = cover == crate::trail::Cover::Coarse && h > water as f32 + 0.5;
+        let trail_near = td < crate::trail::EDGE_REACH && crate::trail::near_path(seed, x, z, td);
         if td < 12.0 {
             let smooth = h - (hills - fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, 1)) * amp;
             h += (smooth - h) * (1.0 - smoothstep(2.0, 12.0, td));
@@ -791,6 +828,7 @@ impl Terrain {
             h,
             on_trail,
             trail_coarse,
+            trail_near,
             water,
             water_near,
         }
@@ -897,6 +935,7 @@ impl Terrain {
             h,
             on_trail,
             trail_coarse,
+            trail_near,
             water,
             ..
         } = surface;
@@ -1066,9 +1105,11 @@ impl Terrain {
                     Biome::Autumn => (0.20 + 0.65 * wood()) * rim * glade(),
                     Biome::PineForest => (0.80 + 0.15 * wood()) * rim * glade(),
                     Biome::Meadow => {
-                        (0.16 - 0.11 * open)
-                            + 0.40 * grove()
-                            + 0.15 * copse()
+                        (0.24 - 0.12 * open)
+                            + 0.55 * grove()
+                            + 0.25 * copse()
+                            // Low grass above the beach band gets lone trees and bushes, so the coast is not bare.
+                            + 0.30 * smoothstep(1.0, 6.0, (height - crate::SEA) as f32)
                             + 0.10 * smoothstep(0.34, 0.45, moist)
                     }
                     Biome::Snow => 0.20,
@@ -1077,6 +1118,10 @@ impl Terrain {
                     Biome::Steppe => 0.04 + 0.16 * grove(),
                     Biome::Beach if top == Block::Sand => {
                         (0.05 + 0.25 * grove()) * smoothstep(0.40, 0.50, temp)
+                    }
+                    // Beach-biome grass above the sand band (the coastal flats) gets lone trees and bushes too.
+                    Biome::Beach => {
+                        0.12 * grove() + 0.36 * smoothstep(1.0, 6.0, (height - crate::SEA) as f32)
                     }
                     _ => 0.0,
                 };
@@ -1123,7 +1168,8 @@ impl Terrain {
                 && ((trail_coarse && top == Block::Dirt)
                     || (matches!(biome, Biome::Steppe | Biome::Desert)
                         && top == Block::Grass
-                        && patch > 0.58))
+                        && patch > 0.58
+                        && !trail_near))
             {
                 cover = pal.coarse_dirt;
             } else if pal.forest_floor != 0

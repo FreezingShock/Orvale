@@ -8,6 +8,7 @@
 mod craft;
 pub mod fps;
 pub mod health;
+pub mod hide;
 pub mod hotbar;
 pub mod icons;
 pub mod item_title;
@@ -190,6 +191,8 @@ pub struct Hud {
     merge_at: f32,
     /// Sample drops a capture asked for, as (eye, forward), waiting until the terrain under them has arrived.
     pub demo_drops: Option<(Vec3, Vec3)>,
+    /// The `hud_drops_plank` capture also drops a plank and a glow stone beside the sample drops (see `spawn_plank_demo`).
+    pub demo_plank: bool,
     /// The crafting window is open (from the Pack's crafting button).
     pub craft_open: bool,
     /// How far the crafting window has slid in: a shared `motion::Tween`, 0 just opened to 1 in place.
@@ -393,6 +396,31 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
             count: 1,
         },
         at(3.6, 0.8),
+        0.0,
+    );
+}
+
+/// Drops a plank and a glow stone on the ground ahead of the eye, for the `hud_drops_plank` capture: the plank is the
+/// item from the report of a streaky drop, the glow stone a glowing block beside it. Same spots as `spawn_demo` uses.
+pub fn spawn_plank_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) -> Vec3) {
+    let ahead = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
+    let side = Vec3::new(-ahead.z, 0.0, ahead.x);
+    let ground = Vec3::new(eye.x, eye.y - terrane_core::player::EYE_HEIGHT, eye.z);
+    let at = |along: f32, across: f32| floor(ground + ahead * along + side * across);
+    hud.spawn(
+        Stack::Material {
+            key: "plank",
+            count: 1,
+        },
+        at(2.6, 0.2),
+        0.0,
+    );
+    hud.spawn(
+        Stack::Material {
+            key: "glow_stone",
+            count: 1,
+        },
+        at(3.0, 1.0),
         0.0,
     );
 }
