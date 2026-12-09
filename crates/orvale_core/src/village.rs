@@ -1,4 +1,4 @@
-//! The spawn village: the content of the landmark at the origin. A stone disc with a cairn and a well,
+//! The spawn village: the content of the landmark at the origin. A stone disc with a fountain,
 //! nine buildings of five kinds (cottages, a tavern, a smithy, a chapel with a spire, a barn, a farmhouse and
 //! a miller's house), a market, three wheat fields, an orchard, a pasture with haystacks, a pond, tapering
 //! roads that run out to the fields, lanterns along the roads, fences and hedges.
@@ -278,8 +278,6 @@ const HOUSES: [House; 9] = [
     },
 ];
 
-/// The well, in the plaza's north-west half.
-const WELL: (i32, i32) = (-5, 10);
 /// Lampposts: a post of four fences with a fence arm at the top that reaches toward the plaza, and a lantern hanging
 /// from the arm (`lamppost_fence`, `lamppost_lantern`). Some stand along the roads.
 const LANTERNS: [(i32, i32); 13] = [
@@ -320,8 +318,6 @@ const LONE_TREES: [(i32, i32); 15] = [
 /// Bushes: 2 by 2 cushions of light leaves a block high, with one leaf on top of the north-west corner. Each
 /// is named by that corner. They fill the gaps by the cottages and the tavern.
 const BUSHES: [(i32, i32); 3] = [(8, 14), (-27, -2), (30, -14)];
-/// Barrels: a trunk two blocks high.
-const BARRELS: [(i32, i32); 5] = [(-16, -4), (-15, -4), (-5, -26), (-4, -25), (2, 17)];
 /// Flower beds, inclusive rectangles at dy 1: x0, x1, z0, z1. Both sit in open grass for every seed checked
 /// (0 to 39): the old spots, (12, 13, 13, 15) and (-18, -16, 13, 14), lay across a winding road (7 Dec 2026).
 const FLOWER_BEDS: [(i32, i32, i32, i32); 2] = [(5, 7, 15, 16), (-18, -16, 1, 2)];
@@ -628,9 +624,9 @@ pub fn verge_for(biome: Biome) -> Option<B> {
 }
 
 /// Where the spawn camera starts: standing on the west spoke just inside the ring road, at eye height, looking up
-/// the spoke at the cairn and its lantern, with the plaza's inlay, the well and the houses fanning out on either side. It
+/// the spoke at the cairn and its lantern, with the plaza's inlay and the houses fanning out on either side. It
 /// is a walk-in view, not a drop from the sky: the first sight is the village as someone arriving sees it. The eye stands
-/// three blocks off the spoke's axis so the banner post on it (`BANNER_POSTS`) is not in the way. Returns the eye
+/// three blocks off the spoke's axis. Returns the eye
 /// position, and the yaw and pitch (radians) that look at the cairn.
 pub fn spawn_view(ground: f32) -> ([f32; 3], f32, f32) {
     // Standing feet at `ground + 1` (on top of the paving), a 1.62 block eye.
@@ -649,9 +645,6 @@ pub fn block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         return None;
     }
     if let Some(b) = cairn(dx, dy, dz, seed) {
-        return Some(b);
-    }
-    if let Some(b) = well(dx, dy, dz, seed) {
         return Some(b);
     }
     if let Some(b) = gate_post(dx, dy, dz, seed) {
@@ -725,41 +718,6 @@ fn cairn(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         _ => None,
     }
 }
-
-/// The well: a square kerb of stone with cut corners round a three by three pool, two fence posts on its east and
-/// west sides, and a gabled roof over the pool with a lantern hanging from it (`WELL_LANTERN`, a state block).
-/// The kerb is a step up from the paving, capped in cobble, so it reads as built, not dropped.
-fn well(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
-    let (x, z) = (dx - WELL.0, dz - WELL.1);
-    let ring = x.abs().max(z.abs());
-    if ring <= 1 && dy == 0 {
-        return Some(B::Water);
-    }
-    if ring == 2 && x.abs() + z.abs() <= 3 {
-        match dy {
-            0 => return Some(B::Stone),
-            1 => return Some(B::Cobble),
-            _ => {}
-        }
-    }
-    // The roof: five long and three wide at the eaves, a ridge of three along it, on the posts.
-    if dy == 4 && x.abs() <= 2 && z.abs() <= 1 {
-        return Some(themed(seed, B::Tile));
-    }
-    if dy == 5 && x.abs() <= 1 && z == 0 {
-        return Some(themed(seed, B::Tile));
-    }
-    None
-}
-
-/// The two posts of the well, fences standing on the kerb's east and west cells (`state_block`: a fence is a model).
-fn well_post(dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
-    let (x, z) = (dx - WELL.0, dz - WELL.1);
-    (x.abs() == 2 && z == 0 && (2..=3).contains(&dy)).then(|| crate::carpentry::fence_id(0))
-}
-
-/// The lantern over the well's pool, hung from the roof.
-const WELL_LANTERN: (i32, i32, i32) = (WELL.0, 3, WELL.1);
 
 /// One house: floor, walls, windows and door, then its roof. Returns None for air.
 fn house(h: &House, dx: i32, dy: i32, dz: i32) -> Option<B> {
@@ -890,28 +848,62 @@ fn tower(wall: i32, dy: i32, x: i32, z: i32) -> Option<B> {
     }
 }
 
-/// The lone trees: a trunk of three under a round canopy of autumn leaves, one per entry of `LONE_TREES`.
-fn lone_tree(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
-    for &(cx, cz) in LONE_TREES.iter() {
-        let (ox, oz) = (dx - cx, dz - cz);
-        if ox.abs() > 1 || oz.abs() > 1 {
-            continue;
+thread_local! {
+    static TREES: std::cell::RefCell<Option<(u64, std::sync::Arc<std::collections::HashMap<(i32, i32, i32), B>>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Every block of the village's trees for `seed`, by offset from spawn. They are grown by the world's own tree
+/// generator (`terrane_core::tree`), the species the spawn biome grows, so they look like the forest's trees and carry
+/// the biome's leaf colours. Cached per thread: a seed's trees are a pure function of the seed.
+fn tree_cells(seed: u64) -> std::sync::Arc<std::collections::HashMap<(i32, i32, i32), B>> {
+    TREES.with(|c| {
+        if let Some((s, cells)) = &*c.borrow() {
+            if *s == seed {
+                return cells.clone();
+            }
         }
-        if ox == 0 && oz == 0 && (1..=3).contains(&dy) {
-            return Some(B::Trunk);
+        let biome = terrane_core::terrain::spawn_biome(seed);
+        let mut cells = std::collections::HashMap::new();
+        for &(cx, cz) in LONE_TREES.iter() {
+            let roll = rand(seed ^ salt::TREE_SPECIES, cx, cz);
+            let species = terrane_core::tree::choose(biome, 50, roll);
+            let tree = terrane_core::tree::Tree {
+                species,
+                x: cx,
+                base: 0,
+                z: cz,
+                biome,
+                snowy: biome == Biome::Snow,
+                seed: seed ^ salt::TREE_SUBSEED,
+            };
+            terrane_core::tree::grow(&tree, &mut |x, y, z, b| {
+                if (1..=HEIGHT).contains(&y) {
+                    // Wood overwrites leaves, leaves only fill air, as in the forest.
+                    let old = cells.get(&(x, y, z)).copied();
+                    if old.is_none() || terrane_core::tree::is_wood(b) {
+                        cells.insert((x, y, z), b);
+                    }
+                }
+            });
         }
-        let leaf = match rand(seed ^ salt::VILLAGE_ROCK, dx, dz) {
-            r if r < 0.4 => B::AutumnLeaf,
-            r if r < 0.8 => B::GoldLeaf,
-            _ => B::LightLeaf,
-        };
-        match dy {
-            4 => return Some(leaf),
-            5 if ox.abs() + oz.abs() <= 1 => return Some(leaf),
-            _ => {}
-        }
+        let cells = std::sync::Arc::new(cells);
+        *c.borrow_mut() = Some((seed, cells.clone()));
+        cells
+    })
+}
+
+/// The lone trees: one grown tree at each entry of `LONE_TREES`. Ragged like the forest's own, so a coarse level of
+/// detail keeps what it samples of them, not every cell.
+pub fn lone_tree(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
+    let near = LONE_TREES.iter().any(|&(cx, cz)| {
+        (dx - cx).abs() <= terrane_core::tree::MAX_REACH
+            && (dz - cz).abs() <= terrane_core::tree::MAX_REACH
+    });
+    if !near || dy < 1 {
+        return None;
     }
-    None
+    tree_cells(seed).get(&(dx, dy, dz)).copied()
 }
 
 /// The market: a striped awning on four posts, with a plank counter. A lantern hangs from the awning over it
@@ -1048,24 +1040,16 @@ fn props(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if let Some(b) = planter(dx, dy, dz, seed) {
         return Some(b);
     }
-    if let Some(b) = plaza_post(dx, dy, dz) {
-        return Some(b);
-    }
     if let Some(b) = bush(dx, dy, dz, seed) {
         return Some(b);
     }
-    for &(x, z) in BARRELS.iter() {
-        if (dx, dz) == (x, z) && (1..=2).contains(&dy) {
-            return Some(B::Trunk);
-        }
-    }
-    // Bench: a plank seat on two trunk legs.
+    // Bench: a plank seat on two stone legs.
     if dz == -14 && (-9..=-7).contains(&dx) {
         if dy == 1 {
             return Some(B::Plank);
         }
         if dy == 0 && (dx == -9 || dx == -7) {
-            return Some(B::Trunk);
+            return Some(B::Stone);
         }
     }
     // Hay stack: a two-block square with one block on top.
@@ -1104,22 +1088,8 @@ fn planter(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     }
 }
 
-/// The plaza's posts: four corner lampposts (fences, in `state_block`) and four banners, each on a trunk of four
-/// blocks. A banner hangs a cloth of Tile on its east side, at dy 2 and 3.
+/// The plaza's four corner lampposts (fences, in `state_block`).
 const CORNER_POSTS: [(i32, i32); 4] = [(9, -8), (-9, -8), (9, 8), (-9, 8)];
-const BANNER_POSTS: [(i32, i32); 4] = [(0, -9), (9, 0), (0, 9), (-9, 0)];
-
-fn plaza_post(dx: i32, dy: i32, dz: i32) -> Option<B> {
-    for &(x, z) in BANNER_POSTS.iter() {
-        if (dx, dz) == (x, z) && (1..=4).contains(&dy) {
-            return Some(B::Trunk);
-        }
-        if (dx, dz) == (x + 1, z) && (2..=3).contains(&dy) {
-            return Some(B::Tile);
-        }
-    }
-    None
-}
 
 /// Which way a lamppost's arm reaches: one block toward the plaza along the axis it is farther out on, so the lantern
 /// hangs over the way in.
@@ -1269,12 +1239,6 @@ fn dir_of(x: i32, z: i32) -> Dir {
 pub fn state_block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
     if !(1..=9).contains(&dy) {
         return None;
-    }
-    if let Some(b) = well_post(dx, dy, dz) {
-        return Some(b);
-    }
-    if (dx, dy, dz) == WELL_LANTERN {
-        return Some(lantern_id(Attach::Ceiling));
     }
     // Only cells near a lamppost need its (cached) place.
     let near = LANTERNS
