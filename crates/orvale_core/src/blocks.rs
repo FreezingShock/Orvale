@@ -988,15 +988,19 @@ mod flow_tests {
 pub fn blend_ranks() -> Vec<u8> {
     use terrane_core::block::Block;
     let mut r = vec![0u8; terrane_core::block::ID_SPACE];
-    let ranks: [(Block, u8); 10] = [
-        (Block::Grass, 7),
-        (Block::ForestGrass, 6),
-        (Block::OliveGrass, 6),
-        (Block::PineGrass, 6),
-        (Block::WornGrass, 5),
-        (Block::Dirt, 4),
+    // Every ground block has its own rank, so any two different ground blocks at the same height blend one way or the
+    // other. Higher spills onto lower. Grass is on top, the grass variants run down in biome order, and the path sits
+    // just under dirt, so a worn path takes a soft dirt edge.
+    let ranks: [(Block, u8); 11] = [
+        (Block::Grass, 11),
+        (Block::ForestGrass, 10),
+        (Block::OliveGrass, 9),
+        (Block::PineGrass, 8),
+        (Block::WornGrass, 7),
+        (Block::Dirt, 6),
+        (Block::Path, 5),
+        (Block::Clay, 4),
         (Block::Sand, 3),
-        (Block::Path, 2),
         (Block::Gravel, 2),
         (Block::Stone, 1),
     ];
@@ -1015,9 +1019,15 @@ mod blend_rank_tests {
     fn grass_tops_the_ground_order_and_snow_never_blends() {
         let r = blend_ranks();
         assert!(r[Block::Grass as usize] > r[Block::ForestGrass as usize]);
-        assert!(r[Block::Dirt as usize] > r[Block::Sand as usize]);
-        assert!(r[Block::Sand as usize] > r[Block::Path as usize]);
-        assert!(r[Block::Path as usize] > r[Block::Stone as usize]);
+        assert!(r[Block::ForestGrass as usize] > r[Block::OliveGrass as usize]);
+        assert!(r[Block::OliveGrass as usize] > r[Block::PineGrass as usize]);
+        assert!(r[Block::PineGrass as usize] > r[Block::WornGrass as usize]);
+        assert!(r[Block::WornGrass as usize] > r[Block::Dirt as usize]);
+        assert!(r[Block::Dirt as usize] > r[Block::Path as usize]);
+        assert!(r[Block::Path as usize] > r[Block::Sand as usize]);
+        assert!(r[Block::Sand as usize] > r[Block::Gravel as usize]);
+        assert!(r[Block::Gravel as usize] > r[Block::Stone as usize]);
+        assert!(r[Block::Stone as usize] > 0);
         assert_eq!(r[Block::Snow as usize], 0);
         assert_eq!(r[Block::Air as usize], 0);
     }
@@ -1034,9 +1044,16 @@ pub fn blend_lab_cells() -> Vec<([i32; 3], BlockId)> {
     let [x0, y0, z0] = BLEND_LAB_AT;
     let at = |x: i32, y: i32, z: i32| [x0 + x, y0 + y, z0 + z];
     let mut out = Vec::new();
+    // Under each strip a layer of the block that sits beside it, over the same span as the top. Their front faces
+    // (z = 0) are exposed, and the top strip above them is the in-plane neighbour that spills onto those side faces.
     for x in 0..=23 {
-        for z in -1..=12 {
-            out.push((at(x, -1, z), Block::Stone as BlockId));
+        for z in 0..=11 {
+            let under = match x {
+                0..=7 => Block::Dirt,
+                16..=19 => Block::Dirt,
+                _ => Block::Stone,
+            };
+            out.push((at(x, -1, z), under as BlockId));
         }
     }
     for x in 0..=23 {
@@ -1070,5 +1087,37 @@ pub fn blend_lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
     vec![
         look("blend_lab_front", [11.0, 6.0, -7.0], [11.0, 0.5, 5.0]),
         look("blend_lab_close", [5.0, 2.4, -3.0], [8.5, 0.5, 3.0]),
+    ]
+}
+
+/// Close top-down views of the blend lab's two edges that matter most on real ground: the forest floor patch
+/// against the grass (`blend_forest_close`), and the path strip against the dirt (`blend_path_close`). Run with the
+/// `blend_top` preset.
+pub fn blend_lab_top_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = BLEND_LAB_AT;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    vec![
+        look("blend_forest_close", [3.5, 3.5, 2.5], [3.5, 0.5, 6.0]),
+        look("blend_path_close", [17.5, 3.5, -1.5], [17.5, 0.5, 4.0]),
+    ]
+}
+
+/// Side-face views of the blend lab, about 4 blocks out and level with the top layer's underside, so the front faces
+/// of the dirt and stone layers fill the frame. `blend_lab_side_grass` looks at the grass strip over dirt,
+/// `blend_lab_side_path` at the path strip over dirt. Run with the `blend_side` preset.
+pub fn blend_lab_side_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = BLEND_LAB_AT;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    vec![
+        look("blend_lab_side_grass", [4.0, 0.0, -4.0], [4.0, -0.5, 0.0]),
+        look("blend_lab_side_path", [17.5, 0.0, -4.0], [17.5, -0.5, 0.0]),
     ]
 }
