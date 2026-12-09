@@ -5,7 +5,7 @@
 use crate::noise::{fbm, rand, smoothstep};
 use crate::salt;
 
-/// Blocks over which a trail's ground fades out past its core. Inside the fade, path, coarse dirt and grass mix.
+/// Blocks over which a trail's ground fades out past its core. Inside the fade, path and grass mix.
 pub const EDGE_FADE: f32 = 4.0;
 /// Farthest from the centre line a trail column can be and still differ from grass. Terrain asks the plan for
 /// trail distances up to this value.
@@ -15,8 +15,6 @@ pub const EDGE_REACH: f32 = 12.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cover {
     Grass,
-    /// Coarse dirt in the fade: the path breaking up into the grass.
-    Coarse,
     Path,
 }
 
@@ -31,8 +29,9 @@ pub fn half_width(seed: u64, x: f32, z: f32) -> f32 {
 
 /// The cover of (x, z) at distance `td` from the centre line (`f32::MAX` when there is no trail near).
 /// Inside 45% of the half width it is path. Past the core the path thins out over `EDGE_FADE` blocks: the chance
-/// of path falls from certain to none, and coarse dirt takes half of what path leaves. A blend of per-block noise
-/// and a 2-block noise field decides each column, so the edge breaks into clumps, not a hard line or speckle.
+/// of path falls from certain to none. A blend of per-block noise and a 2-block noise field decides each column, so
+/// the edge breaks into clumps, not a hard line or speckle. The fade is path and grass only: coarse dirt in the
+/// fade made the path blend into the dirt patches on flat ground.
 pub fn cover(seed: u64, x: f32, z: f32, td: f32) -> Cover {
     if td >= EDGE_REACH {
         return Cover::Grass;
@@ -52,8 +51,6 @@ pub fn cover(seed: u64, x: f32, z: f32, td: f32) -> Cover {
         + 0.4 * fbm(seed ^ salt::TRAIL_EDGE_CLUMP, x * 0.5, z * 0.5, 1);
     if clump < path_p {
         Cover::Path
-    } else if clump < path_p + (1.0 - path_p) * 0.5 {
-        Cover::Coarse
     } else {
         Cover::Grass
     }
@@ -73,8 +70,8 @@ mod tests {
     }
 
     #[test]
-    fn fade_mixes_all_three_covers_and_is_deterministic() {
-        let (mut path, mut coarse, mut grass) = (0, 0, 0);
+    fn fade_mixes_path_and_grass_and_is_deterministic() {
+        let (mut path, mut grass) = (0, 0);
         for i in 0..4000 {
             let (x, z) = ((i % 200) as f32 * 1.3, (i / 200) as f32 * 1.3 + 500.0);
             let hw = half_width(7, x, z);
@@ -83,14 +80,10 @@ mod tests {
             assert_eq!(c, cover(7, x, z, td));
             match c {
                 Cover::Path => path += 1,
-                Cover::Coarse => coarse += 1,
                 Cover::Grass => grass += 1,
             }
         }
-        assert!(
-            path > 0 && coarse > 0 && grass > 0,
-            "{path} {coarse} {grass}"
-        );
+        assert!(path > 0 && grass > 0, "{path} {grass}");
     }
 
     #[test]
