@@ -31,6 +31,9 @@ impl SpawnContent for Spawn {
     fn height(&self) -> i32 {
         HEIGHT
     }
+    fn palette(&self) -> terrane_core::content::Palette {
+        crate::ids::terrain_palette()
+    }
     fn block(&self, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         block(dx, dy, dz, seed)
     }
