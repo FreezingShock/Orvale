@@ -301,6 +301,83 @@ fn is_patterned(art: &Art) -> bool {
         .any(|&p| p != Pattern::Flat)
 }
 
+/// A stair as its material's art: every box face of the bag's form is painted texel by texel with the same painter
+/// as a cube face (`art_paint::paint`), one run of texels per plate. A face's texels are its place in the cube, so the
+/// step's boards line up with a full block of the same material.
+fn stair_pieces(m: usize) -> Vec<Piece> {
+    let base = blocks::REGISTRY
+        .id_of(crate::blocks::STAIR_BASES[m])
+        .expect("stair material");
+    let art = crate::block_art::art(base);
+    let mut out = Vec::new();
+    for bx in crate::stairs::item_boxes() {
+        for d in 0..3usize {
+            for sign in 0..2usize {
+                let face = (2 * d + sign) as u8;
+                let at = if sign == 0 { bx[d + 3] } else { bx[d] };
+                let (a, b) = match d {
+                    0 => (2, 1),
+                    1 => (0, 2),
+                    _ => (0, 1),
+                };
+                let (lo_a, hi_a) = (
+                    (bx[a] * 16.0).round() as u32,
+                    (bx[a + 3] * 16.0).round() as u32,
+                );
+                let (lo_b, hi_b) = (
+                    (bx[b] * 16.0).round() as u32,
+                    (bx[b + 3] * 16.0).round() as u32,
+                );
+                if hi_a <= lo_a || hi_b <= lo_b || bx[d] == bx[d + 3] {
+                    continue;
+                }
+                let (fixed_lo, fixed_hi) = if sign == 0 {
+                    (at - PLATE, at)
+                } else {
+                    (at, at + PLATE)
+                };
+                for tv in lo_b..hi_b {
+                    let mut tu = lo_a;
+                    while tu < hi_a {
+                        let paint = |u: u32| {
+                            let t = art_paint::paint(&art, face, u, tv);
+                            (
+                                [
+                                    (t.rgb[0] * 255.0).round().clamp(0.0, 255.0) as u8,
+                                    (t.rgb[1] * 255.0).round().clamp(0.0, 255.0) as u8,
+                                    (t.rgb[2] * 255.0).round().clamp(0.0, 255.0) as u8,
+                                ],
+                                t.glow >= 0.5,
+                            )
+                        };
+                        let first = paint(tu);
+                        let mut e = tu + 1;
+                        while e < hi_a && paint(e) == first {
+                            e += 1;
+                        }
+                        let mut min = [0.0f32; 3];
+                        let mut max = [0.0f32; 3];
+                        min[d] = fixed_lo - 0.5;
+                        max[d] = fixed_hi - 0.5;
+                        min[a] = tu as f32 / 16.0 - 0.5;
+                        max[a] = e as f32 / 16.0 - 0.5;
+                        min[b] = tv as f32 / 16.0 - 0.5;
+                        max[b] = (tv + 1) as f32 / 16.0 - 0.5;
+                        out.push(Piece {
+                            min,
+                            max,
+                            rgb: first.0,
+                            glow: first.1,
+                        });
+                        tu = e;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// A cube block as its world art: each face is a grid of texels, each painted by `terrane_core::art_paint` exactly as
 /// the block shader paints it. Runs of one colour are merged into one plate, first along a row, then down the
 /// column, so a flat stretch costs one box.
@@ -443,10 +520,10 @@ pub fn block_look(id: BlockId) -> Look {
         };
     }
     if let Some((m, _)) = crate::stairs::stair_of(id) {
-        // A stair is its bag form (the straight south-facing bottom step), held upright like a fence.
+        // A stair is its bag form (the straight south-facing bottom step), painted with its material's art.
         return Look {
-            pieces: voxel_pieces(&crate::stairs::item_voxels(m), crate::models::GRID),
-            form: Form::Plant,
+            pieces: stair_pieces(m),
+            form: Form::Block,
             glow,
         };
     }
