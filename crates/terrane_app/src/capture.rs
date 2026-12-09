@@ -104,8 +104,10 @@ impl Capture {
             >= hold
     }
 
+    /// The pose being drawn. Once every pose is done this is the last one, not an index past the end: callers still
+    /// read it after the final shot (the window's last frame), and that used to panic and exit with status 101.
     pub fn current(&self) -> &Pose {
-        &self.poses[self.next]
+        &self.poses[self.next.min(self.poses.len() - 1)]
     }
 
     /// The night of the pose being drawn, or None to keep the game's own time of day.
@@ -325,10 +327,58 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The terrain lab: the five terrain blocks and their slabs. Run with TERRANE_TERRAIN_LAB=1.
+        if base == "terrain_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::block_art::terrain_lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The stair lab: every facing, the corners and a roof. Run with TERRANE_STAIR_LAB=1.
+        if base == "stair_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::stairs::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         // The carpentry lab: fences and slabs, one shot per group. Run with TERRANE_CARPENTRY_LAB=1.
         if base == "carpentry_lab" {
             let rest = &name[base.len()..];
             for (view, eye, yaw, pitch) in orvale_core::carpentry::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The door lab (TERRANE_DOOR_LAB=1): the eight woods, a double door and an open door.
+        if base == "door_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::doors::lab_views() {
                 out.push(Pose {
                     name: format!("{view}{rest}"),
                     pos: Vec3::from_array(eye),
@@ -428,9 +478,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "spawn" | "mode_switcher" | "mode_toast" | "pause_menu" | "pause" | "title"
             | "options" | "options_controls" | "options_keys" | "options_sound"
             | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
-            | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "biome_card"
-            | "biome_card_enter" | "night_village" | "noon_village" | "time" | "season"
-            | "versions" | "fps_counter" | "fps_debug" | "fps_ram" => {
+            | "chat_box" | "chat_tp" | "chat_give" | "chat_give_later" | "chat_give_scrolled"
+            | "toast_stack" | "toast_burst" | "biome_card" | "biome_card_enter"
+            | "night_village" | "noon_village" | "time" | "season" | "versions" | "fps_counter"
+            | "fps_debug" | "fps_ram" => {
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
@@ -545,7 +596,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // The first-person hand, standing on the plaza: idle, and mid-swing (the swing is pinned in the app).
             // Holding grass, a cobble block and the axe from hotbar key 1, west of the plaza tree.
             // `hand_hold_<item>` holds any catalogue item on hotbar key 1 (see `demo_hold`).
-            hold if hold.starts_with("hand_hold_") => (
+            // `grip_<class>_<A|B|C>` holds the class's item at the same spot, with that pick (see hud::model::grip_preset).
+            hold if hold.starts_with("hand_hold_") || hold.starts_with("grip_") => (
                 Vec3::new(-5.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.3,
@@ -614,7 +666,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // the old spot at z 12 had a dark pavilion wall across the right half of the frame (seed 7).
             "hud_drops" | "hud_hotbar" | "hud_hotbar_slide" | "hud_title" | "hud_title_rise"
             | "hud_chat_box" | "hud_stamina_full" | "hud_stamina_half" | "hud_stamina_empty"
-            | "hud_stamina_refuse" => (
+            | "hud_health_full" | "hud_health_low" | "hud_health_hit" | "hud_stamina_refuse"
+            | "hud_shift_stack" | "hud_shift_beside" | "hud_stack_all" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
@@ -636,6 +689,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_tip_gear"
             | "hud_tools"
             | "hud_tip_tool"
+            | "hud_tip_prefix"
+            | "hud_tip_prefix_helmet"
+            | "hud_tip_prefix_tool"
+            | "hud_tip_prefix_cloak"
             | "hud_tip_armour"
             | "hud_tip_sword"
             | "hud_tip_chest"
@@ -795,6 +852,23 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,
             ),
+            // Ground-level looks along a trail, a few blocks out from spawn, on three seeds. Each preset starts its own
+            // world (`seed` below), at a point on the trail's centre line: eye height, looking along the path.
+            "trail_s7" => (
+                Vec3::new(16.0, 61.4, 94.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.14,
+            ),
+            "trail_s2026" => (
+                Vec3::new(-437.0, 56.4, -141.0),
+                std::f32::consts::FRAC_PI_4,
+                -0.14,
+            ),
+            "trail_s1" => (
+                Vec3::new(-110.0, 53.4, 170.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.14,
+            ),
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {
@@ -802,7 +876,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             pos,
             yaw,
             pitch,
-            seed: None,
+            seed: match base {
+                "trail_s7" => Some(7),
+                "trail_s2026" => Some(2026),
+                "trail_s1" => Some(1),
+                _ => None,
+            },
             sun: sea_sun(base),
             night: night_of(name),
         });
@@ -928,4 +1007,34 @@ fn nums<'a>(t: &mut impl Iterator<Item = &'a str>, count: usize) -> Result<Vec<f
                 .map_err(|_| format!("'{tok}' is not a number"))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pose(name: &str) -> Pose {
+        Pose {
+            name: name.to_string(),
+            pos: Vec3::ZERO,
+            yaw: 0.0,
+            pitch: 0.0,
+            seed: None,
+            sun: None,
+            night: None,
+        }
+    }
+
+    #[test]
+    fn current_stays_on_the_last_pose_after_the_final_shot() {
+        let mut c = Capture::new(vec![pose("a"), pose("b")], PathBuf::from("/tmp/unused"));
+        assert_eq!(c.current().name, "a");
+        c.skip();
+        assert_eq!(c.current().name, "b");
+        c.skip();
+        assert!(c.done);
+        // Past the end must not panic, and it names the last pose.
+        assert_eq!(c.current().name, "b");
+        assert_eq!(c.night(), None);
+    }
 }
