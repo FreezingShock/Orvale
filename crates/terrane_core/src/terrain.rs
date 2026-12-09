@@ -491,6 +491,8 @@ pub struct Surface {
     pub on_trail: bool,
     /// True in a trail's fade, where coarse dirt breaks the path up into the grass.
     pub trail_coarse: bool,
+    /// True within `trail::CLEAR` blocks of a trail's edge, where steppe coarse-dirt patches are left out.
+    pub trail_near: bool,
     /// The highest block that holds water at this column (`SEA` for the sea). Water fills every block above the
     /// ground up to and including this one.
     pub water: i32,
@@ -766,6 +768,7 @@ impl Terrain {
         let cover = crate::trail::cover(seed, x, z, td);
         let on_trail = cover == crate::trail::Cover::Path && h > water as f32 + 0.5;
         let trail_coarse = cover == crate::trail::Cover::Coarse && h > water as f32 + 0.5;
+        let trail_near = td < crate::trail::EDGE_REACH && crate::trail::near_path(seed, x, z, td);
         if td < 12.0 {
             let smooth = h - (hills - fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, 1)) * amp;
             h += (smooth - h) * (1.0 - smoothstep(2.0, 12.0, td));
@@ -798,6 +801,7 @@ impl Terrain {
             h,
             on_trail,
             trail_coarse,
+            trail_near,
             water,
             water_near,
         }
@@ -904,6 +908,7 @@ impl Terrain {
             h,
             on_trail,
             trail_coarse,
+            trail_near,
             water,
             ..
         } = surface;
@@ -1136,7 +1141,8 @@ impl Terrain {
                 && ((trail_coarse && top == Block::Dirt)
                     || (matches!(biome, Biome::Steppe | Biome::Desert)
                         && top == Block::Grass
-                        && patch > 0.58))
+                        && patch > 0.58
+                        && !trail_near))
             {
                 cover = pal.coarse_dirt;
             } else if pal.forest_floor != 0
