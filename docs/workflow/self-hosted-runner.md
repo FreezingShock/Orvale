@@ -13,20 +13,27 @@ What changed in `.github/workflows/ci.yml`:
 ## 1. Install the runner (once)
 
 1. On GitHub: repo Settings, then Actions, then Runners, then "New self-hosted runner", then Windows x64.
-   GitHub shows the download and a token. The token expires in an hour, so do step 2 straight after.
-2. Make a folder outside the checkout, for example `C:\actions-runner`. Do not use `C:\dev\Orvale`.
-   In PowerShell, run the commands GitHub shows, in that folder. The configure command looks like this:
+   GitHub shows the download and a token. The token expires in about an hour, so do steps 2 and 3 straight after.
+2. Make a folder outside the checkout, for example `C:\actions-runner`. Do not use `C:\dev\Orvale`. Unpack the zip GitHub
+   gives you there.
+3. In PowerShell, in that folder, run the configure command GitHub shows, with the token it gives you:
    ```
    .\config.cmd --url https://github.com/FreezingShock/Orvale --token <TOKEN-FROM-GITHUB> --name nate-pc --unattended --runnergroup Default
    ```
-   The labels `self-hosted`, `Windows` and `X64` are added automatically.
-3. Install it as a Windows service, so it runs when the PC is on, without a window:
-   ```
-   .\svc.cmd install
-   .\svc.cmd start
-   ```
-   Check with `.\svc.cmd status`. It should say running. The runner also shows Idle or Active under Settings, Actions,
-   Runners.
+   Labels `self-hosted`, `Windows` and `X64` are added automatically.
+4. Run the service question with the prompts, not a separate script. Run `.\config.cmd` once more if needed. The configure
+   step asks whether to run the runner as a service. Answer **Y**. When it asks which account the service runs as, enter
+   **your own Windows user account** (for example `natea`), not `NETWORK SERVICE`. Your account has rustup and cargo on
+   its PATH (under `C:\Users\natea`). Enter the account password when Windows asks.
+   If you already set it up without the service, run `.\config.cmd remove` first, then configure again.
+   If your copy of the runner does have `svc.cmd`, you can also run `.\svc.cmd status` to check it. The prompt is the
+   reliable route.
+5. Check: the runner shows Idle under Settings, Actions, Runners. The Windows service "actions.runner.*" is Running in
+   `services.msc`.
+
+If the service can't find cargo (a job fails with `cargo: command not found`), set machine-wide variables and restart the
+service: `setx /M CARGO_HOME C:\Users\natea\.cargo` and `setx /M RUSTUP_HOME C:\Users\natea\.rustup`, then add
+`C:\Users\natea\.cargo\bin` to the system PATH.
 
 ## 2. Tools the job needs on the PC
 
@@ -60,5 +67,6 @@ Settings, Rules, Rulesets, `main`: under "Require status checks to pass", remove
 
 ## Unverified
 
-- The runner has not been installed or run yet. Steps 1 to 4 are untested until Nathan runs them.
+- The runner has not been installed or run yet. The Windows service steps are untested until Nathan runs them.
+- Whether the Windows runner package ships `svc.cmd`: not confirmed. The steps above use the configure prompt.
 - Build time on the PC compared with GitHub's machine: not measured.
