@@ -5,7 +5,7 @@ machine that matters and don't wait in GitHub's queue. The runner only builds an
 game, so it does not touch the GPU-check queue. Builds do use the CPU, so don't start a PC benchmark while a build runs.
 
 What changed in `.github/workflows/ci.yml`:
-- A `pick-runner` job checks whether runner `nate-pc` is online (REST `actions/runners`, using the repo secret
+- A `pick-runner` job checks whether runner `nate-pc` is online (the REST runners list, using the repo secret
   `RUNNER_STATUS_TOKEN`). `app-windows` runs on the PC when it is online, otherwise on GitHub's `windows-latest`.
 - Manual override, repo variable `WINDOWS_SELF_HOSTED`: `true` forces the PC, `false` forces GitHub's machine, unset means
   automatic. Setting it to `false` is the quick way to stop using the PC.
