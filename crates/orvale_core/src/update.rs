@@ -132,3 +132,35 @@ mod tests {
         assert!(!is_compiling_line("    Finished `release` profile"));
     }
 }
+
+/// Whether every changed path is documentation or memory, so a pull of them needs no rebuild: a `.md` file or
+/// anything under `docs/`, `memory/` or `tools/`. An empty list counts as docs-only, since nothing changed.
+pub fn docs_only(paths: &[&str]) -> bool {
+    paths.iter().all(|p| {
+        p.ends_with(".md")
+            || p.starts_with("docs/")
+            || p.starts_with("memory/")
+            || p.starts_with("tools/")
+    })
+}
+
+#[cfg(test)]
+mod docs_only_tests {
+    use super::docs_only;
+
+    #[test]
+    fn docs_and_memory_skip_the_build_and_code_does_not() {
+        assert!(docs_only(&[
+            "docs/INDEX.md",
+            "memory/sessions/x.md",
+            "PITFALLS.md"
+        ]));
+        assert!(docs_only(&[]));
+        assert!(!docs_only(&[
+            "docs/INDEX.md",
+            "crates/orvale_game/src/main.rs"
+        ]));
+        assert!(!docs_only(&["Cargo.lock"]));
+        assert!(!docs_only(&["crates/orvale_core/data/updates.tsv"]));
+    }
+}
