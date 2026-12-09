@@ -1,6 +1,8 @@
 # Stair placement: a stair takes the half the aim asks for (the underside gives an upside-down one), faces the player,
 # and a break gives the bag its stair back. Run in the stair lab, on a machine where the game is not open to the user:
 #   TERRANE_STAIR_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# It needs TERRANE_STAIR_LAB=1 in the environment. The PC check did not set it, so the lab was never built and every aim read
+# sand or nothing. The `# env:` header that sets it per script is in PR #748.
 # Run it from an EMPTY folder. The game reads saves/seed_<n> next to the working directory; an old seed_7 save made
 # the PC run report damaged edits, and its aim checks then saw sand. Start from a fresh folder so no save is read.
 # The lab is a platform at x, z about 1200, y 180 (orvale_core::stairs::lab_cells). Coordinates below are lab cells:
@@ -21,6 +23,9 @@ log before
 #    cobble; sand or nothing means the lab is not there yet, so the steps below would aim at the wrong ground.
 stand 1201.5 181 1194.5 1.5708 -0.9
 wait_ms 12000
+# The lab's chunks may load after the first stand, and the body then falls through air. Pose it again on loaded ground.
+stand 1201.5 181 1194.5 1.5708 -0.9
+wait_ms 1500
 expect aimed cobble
 shot stairs_lab_loaded
 # 1. The platform top at rx 1, rz -4: a click on the top face gives a bottom stair.
