@@ -14,6 +14,7 @@ impl App {
         };
         let now = Instant::now();
         run.landed_frame(self.player.body.on_ground, now);
+        run.aim_frame(self.aimed_name(), now);
         for act in run.advance(now) {
             self.script_act(&mut run, act);
         }
