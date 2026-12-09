@@ -13,6 +13,7 @@ pub fn is_blended(block: usize) -> bool {
     [
         Block::Grass,
         Block::ForestGrass,
+        Block::OliveGrass,
         Block::PineGrass,
         Block::LeafMeadow,
         Block::LeafForest,
