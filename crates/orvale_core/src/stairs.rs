@@ -261,10 +261,6 @@ pub fn left_of(d: Dir) -> [i32; 2] {
     [dz, -dx]
 }
 
-fn add(a: [i32; 2], b: [i32; 2]) -> [i32; 2] {
-    [a[0] + b[0], a[1] + b[1]]
-}
-
 fn perpendicular(a: Dir, b: Dir) -> bool {
     let [ax, az] = a.step();
     let [bx, bz] = b.step();
