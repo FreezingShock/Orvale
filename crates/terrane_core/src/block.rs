@@ -245,6 +245,56 @@ static COLLIDER_BOXES: std::sync::RwLock<[[f32; 6]; ID_SPACE]> =
     std::sync::RwLock::new([[0.0; 6]; ID_SPACE]);
 static TALL_COLLIDERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Most collision boxes one cell can have from a shape rule (a stair with an inner corner has three).
+pub const MAX_BOXES: usize = 4;
+
+/// The collision boxes of one cell, from a shape rule: `n` of the `MAX_BOXES` are used.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Boxes {
+    pub boxes: [[f32; 6]; MAX_BOXES],
+    pub n: usize,
+}
+
+/// A shape rule: the boxes of a block whose shape depends on its neighbours. `near(dx, dy, dz)` gives the id of the
+/// block at that offset from the cell. Returns `None` for a block the rule does not cover. The game sets one rule
+/// (`set_shape_rule`) and marks its blocks (`mark_shaped`); the engine does not know what the blocks are.
+impl Boxes {
+    /// The boxes in use.
+    pub fn list(&self) -> &[[f32; 6]] {
+        &self.boxes[..self.n]
+    }
+}
+
+pub type ShapeRule = fn(BlockId, &mut dyn FnMut(i32, i32, i32) -> BlockId) -> Option<Boxes>;
+
+static SHAPED_MARKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
+static SHAPE_RULE: std::sync::RwLock<Option<ShapeRule>> = std::sync::RwLock::new(None);
+
+/// Sets the shape rule for every block marked with `mark_shaped`.
+pub fn set_shape_rule(rule: ShapeRule) {
+    *SHAPE_RULE.write().unwrap() = Some(rule);
+}
+
+/// Marks `b` as a block whose collision comes from the shape rule, not from its one box.
+pub fn mark_shaped(b: BlockId) {
+    if b != AIR {
+        let (w, m) = bit_of(b);
+        SHAPED_MARKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// The boxes of block `b` from the shape rule, when it is a shaped block and the rule covers it.
+#[inline]
+pub fn shaped_boxes(b: BlockId, near: &mut dyn FnMut(i32, i32, i32) -> BlockId) -> Option<Boxes> {
+    let (w, m) = bit_of(b);
+    if SHAPED_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m == 0 {
+        return None;
+    }
+    let rule = (*SHAPE_RULE.read().unwrap())?;
+    rule(b, near)
+}
+
 /// Whether any collider reaches above its cell (so a lookup must read the cell below too).
 #[inline]
 pub fn has_tall_colliders() -> bool {
