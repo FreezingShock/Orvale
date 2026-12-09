@@ -174,7 +174,10 @@ fn build_one(
         // Two words per 6 vertices: the solid quads come first in `verts`, six vertices each, so slot k is quad k.
         extra.fringe = fringe.iter().flatten().copied().collect();
         extra.fringe.resize(verts.len().div_ceil(6) * 2, 0);
-        log_fringe(fringe.len(), fringe.iter().filter(|w| w[0] & 255 != 0).count());
+        log_fringe(
+            fringe.len(),
+            fringe.iter().filter(|w| w[0] & 255 != 0).count(),
+        );
     }
     let lamps = lamp_points(pos, &mesh.lamps);
     let (bits, props, prop_light) = if pos.lod == 0 {

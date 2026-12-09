@@ -311,8 +311,16 @@ fn worker(
     }
     eprintln!(
         "connected ground: {} (TERRANE_BLEND), blend lab {}",
-        if crate::block_art::blend_enabled() { "on" } else { "off" },
-        if std::env::var_os("TERRANE_BLEND_LAB").is_some() { "on" } else { "off" }
+        if crate::block_art::blend_enabled() {
+            "on"
+        } else {
+            "off"
+        },
+        if std::env::var_os("TERRANE_BLEND_LAB").is_some() {
+            "on"
+        } else {
+            "off"
+        }
     );
     if gallery {
         for ([x, y, z], id) in orvale_core::block_art::gallery_cells() {
