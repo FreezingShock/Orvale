@@ -77,6 +77,7 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_BLOCK_GALLERY` | `terrane_app/src/worker.rs` | Any value builds the block-art gallery (every block of `orvale_core::block_art::GALLERY` as a 4 by 4 patch, at x 300, y 180, z 300) into a world with no saves. Use with the `block_gallery` presets. |
 | `TERRANE_INNER_DEPTH` | `terrane_core/src/mesh.rs` | Set to `2` to keep the inner leaf faces two cells deep, as before #702. Default is 3. For comparing the GPU fill cost of the third layer. |
 | `TERRANE_GODRAYS` | `terrane_app/src/godrays.rs` | God ray quality: `off` (no rays, for comparing captures), `low` (16 samples a pixel) or `high` (32, the default). Screen-space, one pass after the water. |
+| `TERRANE_CARD_STYLE` | `terrane_app/src/mesh.rs` | Set to `classic` for the earlier leaf cards (4 per cell, tilt 0.5 to 1.1 rad, extra holes near the eye). Default is the soft style: 6 cards, tilt 0.2 to 0.6 rad, no extra holes. |
 | `TERRANE_NO_GEN_CACHE` | `terrane_core/src/gencache.rs` | Turns off the generated-chunk cache under `cache/gen`. Use it to time cold generation. |
 | `TERRANE_NOPAUSE` | `scripts/run.bat` | Set to `1` so `scripts/run.bat` does not wait at its `pause` line. Needed for automated runs. |
 | `TERRANE_MEMORY_MB` | `terrane_app/src/memory.rs` | Chunk memory budget in MiB, set by the launcher from its Memory setting (clamped to 1024 to 32768). Without it, the machine's own budget applies, and on Windows and Linux that is always the full budget. |
