@@ -230,8 +230,23 @@ pub(crate) fn world_limit() -> terrane_core::bounds::Limit {
     terrane_core::bounds::Limit::square(orvale_core::WORLD_HALF)
 }
 
-/// Longest the ring bounds wait for the queue to empty before they are sent anyway.
-const RINGS_WAIT: Duration = Duration::from_millis(500);
+/// Longest the shown ring bounds trail the newest ones before they are sent whole anyway. Staging (`lod::staged`) keeps
+/// them back level by level while chunks load; this only bounds the memory of old chunks kept for them in a flight
+/// the loader cannot keep up with.
+const RINGS_WAIT: Duration = Duration::from_secs(6);
+/// Sums over one 2 s window of the stream log (see `win` in `worker`).
+#[derive(Default)]
+struct StreamWindow {
+    batches: u32,
+    chunks: usize,
+    prepare: f32,
+    wait: f32,
+    select: f32,
+    selects: u32,
+}
+
+/// A camera step of this many blocks in one message is a teleport (see `teleported`).
+const TELEPORT_STEP: i32 = 96;
 
 fn worker(
     seed: u64,
@@ -355,8 +370,11 @@ fn worker(
     // `TERRANE_STREAM_LOG=1`: the wait from a chunk first being wanted to its batch starting, printed every 2 s.
     let stream_log = std::env::var_os("TERRANE_STREAM_LOG").is_some();
     let mut wanted_at: HashMap<ChunkPos, Instant> = HashMap::new();
-    let mut lag_ms: Vec<(u8, f32)> = Vec::new();
+    let mut lag_ms: Vec<(u8, f32, bool)> = Vec::new(); // level, wait in ms, ground bare when its batch started
     let mut lag_print = Instant::now();
+    // `TERRANE_STREAM_LOG` timings of the 2 s window: batches started, chunks in them, seconds spent preparing batches
+    // (`mesher::start`, serial on this thread), waiting for meshes (`send_batch`), and in the reselect.
+    let mut win = StreamWindow::default();
     let mut sel_cam = [i32::MIN / 2; 3]; // the camera the current selection was made for
                                          // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
     let mut fluid = terrane_core::fluid::Fluid::new();
@@ -373,8 +391,17 @@ fn worker(
                                          // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
                                          // crossfade never switches while the old chunks it was drawn against are still the ones shown.
     let mut rings_due: Option<(Vec<lod::Bounds>, Instant)> = None;
-    // The finest ring's footprint last sent to the render side, to tell a jump (teleport, fast flight) from a step.
-    let mut rings_sent: Option<lod::Bounds> = None;
+    // The footprints the render side draws with now (empty until the first send). They trail `rings_due` while chunks
+    // load, level by level (`lod::staged`).
+    let mut rings_shown: Vec<lod::Bounds> = Vec::new();
+    // Chunks of the batch being meshed. They are no longer queued and not yet on screen.
+    #[allow(unused_assignments)]
+    let mut inflight_pos: Vec<ChunkPos> = Vec::new();
+    // A single camera step this long is a teleport, not flight: at 300 blocks/s and 25 fps a step is 12 blocks.
+    let mut teleported = false;
+    // False until the first view is fully on screen. Then the build order is coarse-first beyond `NEAR_BLOCKS`, so a
+    // fast flight fills the horizon ahead; before it, every chunk builds nearest-first so a new world grows outwards.
+    let mut settled = false;
     let mut last_save = Instant::now();
     let mut last_stats = Instant::now();
     let mut ram = crate::ram::RamMeter::new();
@@ -460,11 +487,15 @@ fn worker(
                 if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
                     return;
                 }
+                inflight_pos.clear();
             }
         }
         for c in cmds {
             match c {
                 Cmd::Camera(p) => {
+                    if (0..3).any(|a| (p[a] - cam[a]).abs() >= TELEPORT_STEP) {
+                        teleported = true;
+                    }
                     cam = p;
                     if lab_wet_pending {
                         let [bx, _, bz] = orvale_core::farming::LAB_BASE;
@@ -633,6 +664,7 @@ fn worker(
             let _ = save_world(&mut world, &tx, &mut failing);
         }
         if dirty {
+            let select_t = Instant::now();
             dirty = false;
             sel_cam = cam;
             // Past the world border nothing is wanted: no chunk is queued, generated or meshed there.
@@ -646,10 +678,14 @@ fn worker(
             // A jump: the new finest ring barely meets the one on screen. Nothing on screen stands for the new ground,
             // so the old chunks leave at once and the new ring's bounds go out now. Waiting would draw the old
             // chunks against bounds that no longer describe them (coarse meshes beside the player, a dither ghost).
-            let jumped = match (rings_sent, bounds.first()) {
-                (Some(old), Some(new)) => lod::overlap_fraction(&old, new) < 0.25,
-                _ => false,
-            };
+            // Only a teleport counts. Fast flight also leaves the shown footprint far behind, but the old chunks still
+            // stand for the ground ahead, and dropping them early left holes the size of the finest ring.
+            let jumped = teleported
+                && match (rings_shown.first(), bounds.first()) {
+                    (Some(old), Some(new)) => lod::overlap_fraction(old, new) < 0.25,
+                    _ => false,
+                };
+            teleported = false;
             rings_due = match rings_due.take() {
                 Some((_, since)) => Some((bounds.clone(), since)),
                 None => Some((bounds.clone(), Instant::now())),
@@ -685,7 +721,7 @@ fn worker(
                     let _ = tx.send(Msg::Drop(s));
                 }
                 if let Some((b, _)) = rings_due.take() {
-                    rings_sent = b.first().copied();
+                    rings_shown = b.clone();
                     if tx.send(Msg::Rings(b)).is_err() {
                         return;
                     }
@@ -709,9 +745,18 @@ fn worker(
                 .into_iter()
                 .filter(|p| !sent.contains(p))
                 .collect();
-            queue = lod::load_order_within((cam[0], cam[1], cam[2]), pending, 1 << 30);
+            queue = if settled {
+                let levels = view.1;
+                lod::urgency_order((cam[0], cam[1], cam[2]), pending, |p| {
+                    ground_is_bare(p, &masks, levels)
+                })
+            } else {
+                lod::load_order_within((cam[0], cam[1], cam[2]), pending, 1 << 30)
+            };
             queue.reverse();
             queued = queue.iter().copied().collect();
+            win.select += select_t.elapsed().as_secs_f32();
+            win.selects += 1;
         }
         // Batches are prepared on this thread and meshed on the pool. The next batch is prepared while the one in
         // flight is meshed, then the one in flight is sent. Batches go out in the order they were taken.
@@ -724,19 +769,45 @@ fn worker(
         if stream_log {
             for (p, _) in &batch {
                 if let Some(t) = wanted_at.remove(p) {
-                    lag_ms.push((p.lod, t.elapsed().as_secs_f32() * 1000.0));
+                    lag_ms.push((
+                        p.lod,
+                        t.elapsed().as_secs_f32() * 1000.0,
+                        ground_is_bare(*p, &masks, view.1),
+                    ));
                 }
             }
-            if lag_print.elapsed() >= Duration::from_secs(2) && !lag_ms.is_empty() {
+            if lag_print.elapsed() >= Duration::from_secs(2) {
                 lag_print = Instant::now();
-                for lod in 0..3u8 {
-                    let v: Vec<f32> = lag_ms.iter().filter(|l| l.0 == lod).map(|l| l.1).collect();
-                    if !v.is_empty() {
+                eprintln!(
+                    "stream loop: {} batches, {} chunks, prepare {:.0} ms, mesh wait {:.0} ms, reselect {:.0} ms ({}x), queue {}, on screen {}, stale {}",
+                    win.batches,
+                    win.chunks,
+                    win.prepare * 1000.0,
+                    win.wait * 1000.0,
+                    win.select * 1000.0,
+                    win.selects,
+                    queue.len(),
+                    masks.len(),
+                    stale.len()
+                );
+                win = StreamWindow::default();
+                for lod in 0..view.1 {
+                    let stat = |bare: Option<bool>| {
+                        let v: Vec<f32> = lag_ms
+                            .iter()
+                            .filter(|l| l.0 == lod && bare.is_none_or(|b| b == l.2))
+                            .map(|l| l.1)
+                            .collect();
                         let max = v.iter().cloned().fold(0.0, f32::max);
-                        let mean = v.iter().sum::<f32>() / v.len() as f32;
+                        let mean = v.iter().sum::<f32>() / v.len().max(1) as f32;
+                        (v.len(), mean, max)
+                    };
+                    let (n, mean, max) = stat(None);
+                    if n > 0 {
+                        // `bare`: chunks whose ground nothing drew when they started. Only these were holes.
+                        let (bn, bmean, bmax) = stat(Some(true));
                         eprintln!(
-                            "stream lod{lod}: {} chunks, wait mean {mean:.0} ms, max {max:.0} ms, queued {}",
-                            v.len(),
+                            "stream lod{lod}: {n} chunks, wait mean {mean:.0} ms, max {max:.0} ms; bare {bn}, mean {bmean:.0} ms, max {bmax:.0} ms; queued {}",
                             queue.len()
                         );
                     }
@@ -781,38 +852,99 @@ fn worker(
                 });
             }
         };
+        let batch_pos: Vec<ChunkPos> = batch.iter().map(|(p, _)| *p).collect();
         let next = match (inflight.take(), batch.is_empty()) {
             (Some(cur), false) => {
+                let t = Instant::now();
+                win.chunks += batch.len();
+                win.batches += 1;
                 let nxt = start(&mut world, batch);
                 feed_map(&world, map_cols);
+                win.prepare += t.elapsed().as_secs_f32();
+                let t = Instant::now();
                 if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
                     return;
                 }
+                win.wait += t.elapsed().as_secs_f32();
                 Some(nxt)
             }
             (Some(cur), true) => {
+                let t = Instant::now();
                 if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
                     return;
                 }
+                win.wait += t.elapsed().as_secs_f32();
                 None
             }
             (None, false) => {
+                let t = Instant::now();
+                win.chunks += batch.len();
+                win.batches += 1;
                 let nxt = start(&mut world, batch);
                 feed_map(&world, map_cols);
+                win.prepare += t.elapsed().as_secs_f32();
                 Some(nxt)
             }
             (None, true) => None,
         };
         inflight = next;
-        if inflight.is_some() {
-            // The housekeeping below needs every chunk of this round sent, so it waits for the batch in flight.
-            continue;
+        inflight_pos = if inflight.is_some() {
+            batch_pos
+        } else {
+            Vec::new()
+        };
+        // Housekeeping runs on every pass, also while batches keep coming. It used to wait for a pass with no batch in
+        // flight, which a long flight never gave: the stale chunks and the new bounds were left until a jump rule
+        // dropped them all at once. The chunks of the batch in flight count as queued here.
+        //
+        // Which levels are fully on screen: no chunk of the level is queued or in flight that is not already drawn.
+        let levels = rings_due
+            .as_ref()
+            .map_or(rings_shown.len(), |(b, _)| b.len());
+        let mut waiting = vec![0u32; levels];
+        for p in queued.iter().chain(inflight_pos.iter()) {
+            if !masks.contains_key(p) {
+                if let Some(n) = waiting.get_mut(p.lod as usize) {
+                    *n += 1;
+                }
+            }
+        }
+        let level_ready: Vec<bool> = waiting.iter().map(|n| *n == 0).collect();
+        if let Some((latest, since)) = rings_due.as_ref() {
+            let next = if rings_shown.is_empty() {
+                // Nothing has been sent yet: every level draws whole until the first view is on screen.
+                if level_ready.iter().all(|r| *r) {
+                    latest.clone()
+                } else {
+                    Vec::new()
+                }
+            } else if since.elapsed() >= RINGS_WAIT {
+                latest.clone()
+            } else {
+                lod::staged(&rings_shown, latest, &level_ready)
+            };
+            if !next.is_empty() && next != rings_shown {
+                rings_shown = next;
+                if tx.send(Msg::Rings(rings_shown.clone())).is_err() {
+                    return;
+                }
+                if rings_due.as_ref().is_some_and(|(l, _)| *l == rings_shown) {
+                    rings_due = None;
+                }
+            }
         }
         if !stale.is_empty() {
-            let top = queued.iter().map(|p| p.lod).max();
+            let top = queued
+                .iter()
+                .chain(inflight_pos.iter())
+                .map(|p| p.lod)
+                .max();
             let mut dropped: Vec<ChunkPos> = Vec::new();
             stale.retain(|s| {
-                if top.is_some_and(|t| covered(*s, &queued, t)) {
+                // Kept while a replacement is still to come, and while the bounds on screen still ask for this chunk.
+                let waiting = top.is_some_and(|t| covered(*s, &queued, t))
+                    || inflight_pos.iter().any(|q| covers_ground(s, q));
+                if waiting || lod::drawn_under(&rings_shown, *s) {
                     true
                 } else {
                     dropped.push(*s);
@@ -824,23 +956,12 @@ fn worker(
                 let _ = tx.send(Msg::Drop(s));
             }
         }
-        // The bounds go out once the selection is on screen. In a long flight the queue never empties, so they also go
-        // out after `RINGS_WAIT`: a late update leaves ghosts of the old rings, an early one only brief seams.
-        let ready = queue.is_empty() && stale.is_empty();
-        if ready
-            || rings_due
-                .as_ref()
-                .is_some_and(|(_, t)| t.elapsed() >= RINGS_WAIT)
-        {
-            if let Some((b, _)) = rings_due.take() {
-                rings_sent = b.first().copied();
-                if tx.send(Msg::Rings(b)).is_err() {
-                    return;
-                }
-            }
+        let on_screen = queue.is_empty() && inflight.is_none() && stale.is_empty() && !dirty;
+        if on_screen {
+            settled = true;
         }
         if let Some(id) = sync {
-            if queue.is_empty() && stale.is_empty() && !dirty {
+            if on_screen {
                 let _ = tx.send(Msg::Synced(id));
                 sync = None;
             }
@@ -1523,6 +1644,32 @@ fn covered(s: ChunkPos, queued: &HashSet<ChunkPos>, top: u8) -> bool {
         }
     }
     false
+}
+
+/// True when no chunk on screen (`masks` holds every one sent and not dropped, of any level up to `levels`) draws the
+/// middle of `p`'s ground. Such a chunk is a hole until it arrives, so it builds before a refinement.
+fn ground_is_bare(p: ChunkPos, masks: &HashMap<ChunkPos, [bool; 6]>, levels: u8) -> bool {
+    let (ox, oy, oz) = p.origin();
+    let h = terrane_core::CS as i32 * p.cell() / 2;
+    let c = [ox + h, oy + h, oz + h];
+    !(0..levels).any(|l| {
+        let s = (terrane_core::CS as i32) << l;
+        masks.contains_key(&ChunkPos::new(
+            l,
+            c[0].div_euclid(s),
+            c[1].div_euclid(s),
+            c[2].div_euclid(s),
+        ))
+    })
+}
+
+/// True when the chunks `a` and `b` cover some of the same ground (the box test `covered` replaces for a short list).
+fn covers_ground(a: &ChunkPos, b: &ChunkPos) -> bool {
+    let (ax, ay, az) = a.origin();
+    let s = terrane_core::CS as i32 * a.cell();
+    let (bx, by, bz) = b.origin();
+    let t = terrane_core::CS as i32 * b.cell();
+    ax < bx + t && bx < ax + s && ay < by + t && by < ay + s && az < bz + t && bz < az + s
 }
 
 /// The base Reach a new player has, in blocks: the value the tests break, place and use from.

@@ -1000,6 +1000,9 @@ impl App {
         } else {
             Some(self.aim())
         };
+        // The reach stat (base plus worn gear) every frame; the worker only re-aims when it changes.
+        let reach = orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::Reach);
+        let _ = self.to_world.send(Cmd::Reach(reach));
         let _ = self.to_world.send(Cmd::Aim(aim));
     }
 

@@ -35,7 +35,7 @@ pub fn category(r: &Recipe) -> Cat {
             "orvale:fertilizer" => Cat::Farming,
             "brick" | "chiselled_stone" | "glass" => Cat::Mining,
             "orvale:bucket" => Cat::General,
-            "plank" | "orvale:stick" | "lantern" => Cat::Carpentry,
+            "plank" | "orvale:stick" | "lantern" | "glass_pane" => Cat::Carpentry,
             k if k.ends_with("_plank") || k.ends_with("_slab") || k.ends_with("_fence") => {
                 Cat::Carpentry
             }
@@ -51,6 +51,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:sap" => "Trunks (one break in four)",
         "orvale:gem_dust" => "Glow stone (one break in three)",
         "orvale:stick" | "plank" | "glass" => "Crafted in the 2 by 2 grid",
+        "glass_pane" => "Crafted in the 2 by 2 grid",
         "stone" | "cobble" => "Break stone",
         "iron_ore" => "Mine iron ore in the first ring",
         "sand" => "Break sand",
