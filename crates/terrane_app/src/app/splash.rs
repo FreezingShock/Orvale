@@ -24,6 +24,9 @@ pub const NEAR_TARGET: usize = 14;
 const READY_SHARE: f32 = 0.9;
 /// How far into the fade a `fade` shot is taken, in seconds.
 const FADE_SHOT: f32 = 0.3;
+/// The bar eases toward the chunk count at this rate, in bar lengths a second, so it reads as motion. A jump
+/// from 0 to 13 chunks in one frame would otherwise sit still on screen until the hold ends.
+const BAR_RATE: f32 = 1.0;
 
 /// One scheduled picture of the splash.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,6 +47,9 @@ pub struct Splash {
     seen_frame: bool,
     last_near: Option<usize>,
     hold: &'static str,
+    /// The bar's shown length (0 to 1), eased toward its target, and the time of the last frame.
+    shown: f32,
+    last: Option<Instant>,
 }
 
 impl Default for Splash {
@@ -69,6 +75,8 @@ impl Splash {
             seen_frame: false,
             last_near: None,
             hold: "",
+            shown: 0.0,
+            last: None,
         }
     }
 
@@ -133,16 +141,26 @@ impl Splash {
                 left
             }
         };
-        let (progress, status) = if !first_frame {
+        let (target, status) = if !first_frame {
             (0.05, "Starting up")
         } else if loaded >= 1.0 || self.fade_from.is_some() {
             (1.0, "Ready")
         } else {
             (0.1 + 0.9 * loaded, "Loading the spawn plaza")
         };
+        // Ease the bar toward its target. It fills at BAR_RATE, and drops at once if the target falls.
+        let dt = self
+            .last
+            .map_or(0.0, |t| now.duration_since(t).as_secs_f32());
+        self.last = Some(now);
+        self.shown = if target > self.shown {
+            (self.shown + BAR_RATE * dt).min(target)
+        } else {
+            target
+        };
         Some(SplashLook {
             alpha,
-            progress,
+            progress: self.shown,
             status,
         })
     }
