@@ -199,7 +199,7 @@ fn map_thread_sweeps_and_reopen() {
 #[test]
 #[ignore]
 fn summary_parity() {
-    use terrane_core::map::{downsample, raster, summary_store, TILE_PX};
+    use terrane_core::map::{downsample, raster, raster_smooth, summary_store, TILE_PX};
     let dir = std::env::temp_dir().join("terrane-map-parity");
     saved_store(&dir, 4);
     let mut store = MapStore::load(&dir);
@@ -239,7 +239,7 @@ fn summary_parity() {
             for tx in 0..2 {
                 let key = (tx, ty);
                 let mut summary = vec![0u8; n];
-                raster(&summary_store(&store, key, level), key, &LOOK, &mut summary);
+                raster_smooth(&summary_store(&store, key, level), key, &LOOK, &mut summary);
                 // The downsampled reference: four children of the level below, each drawn from its own level-0 tiles.
                 let child = |l: u8, x: i32, z: i32| -> Vec<u8> {
                     let mut out = vec![0u8; n];
@@ -358,7 +358,7 @@ fn coarse_has_pixels() {
                 terrane_core::map::raster(&store, (key.1, key.2), &LOOK, &mut out);
             } else {
                 let sum = terrane_core::map::summary_store(&store, (key.1, key.2), level);
-                terrane_core::map::raster(&sum, (key.1, key.2), &LOOK, &mut out);
+                terrane_core::map::raster_smooth(&sum, (key.1, key.2), &LOOK, &mut out);
             }
             out
         };
@@ -378,7 +378,7 @@ fn coarse_has_pixels() {
 #[test]
 #[ignore]
 fn summary_pictures() {
-    use terrane_core::map::{raster, summary_store};
+    use terrane_core::map::{raster, raster_smooth, summary_store};
     let dir = std::env::temp_dir().join("terrane-map-pictures");
     saved_store(&dir, 8);
     let mut store = MapStore::load(&dir);
@@ -414,7 +414,7 @@ fn summary_pictures() {
     for level in 1..4u8 {
         let key = (0, 0);
         let mut summary = vec![0u8; TILE_PX * TILE_PX * 4];
-        raster(&summary_store(&store, key, level), key, &LOOK, &mut summary);
+        raster_smooth(&summary_store(&store, key, level), key, &LOOK, &mut summary);
         let reference = recur_draw(&store, (level, key.0, key.1));
         let mut img = vec![40u8; w * TILE_PX * 4];
         for y in 0..TILE_PX {

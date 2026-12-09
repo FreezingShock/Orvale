@@ -514,7 +514,7 @@ impl Window {
 
     /// Pixels column `c` at (x, z) is raised: its height over the ground around it, capped at `MAX_RISE`.
     #[inline]
-    fn lift(&self, x: i32, z: i32, c: Cell) -> i32 {
+    fn lift(&self, x: i32, z: i32, c: Cell, k: i32) -> i32 {
         let (i, j) = (x - self.x0, z - self.z0);
         if i < 0 || j < 0 || i >= self.w || j >= self.h {
             return 0;
@@ -525,7 +525,7 @@ impl Window {
         } else {
             MAX_RISE
         };
-        ((c.surface() as f32 - g).round() as i32).clamp(0, cap) * LIFT
+        ((c.surface() as f32 - g).round() as i32).clamp(0, cap) * LIFT * k
     }
 
     #[inline]
@@ -721,7 +721,7 @@ pub fn raster_summaries(
                 };
                 let sum = summary_store(store, (x, z), level);
                 let mut buf = vec![0u8; TILE_PX * TILE_PX * 4];
-                raster(&sum, (x, z), look, &mut buf);
+                raster_smooth(&sum, (x, z), look, &mut buf);
                 *slot = buf;
             });
         }
@@ -796,7 +796,40 @@ fn summary_cell(src: &MapStore, sx: i32, sz: i32, level: u8) -> Cell {
 }
 
 pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
+    raster_scaled(store, key, look, out, 1);
+}
+
+/// `raster` drawn at twice the resolution and averaged 2 x 2 down to `TILE_PX`. Block edges and the coast fall between
+/// pixels, so the stair-steps that a single sample leaves are softened. Used for the coarse summaries, where a cell is
+/// a mean and the edges show most.
+pub fn raster_smooth(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
     debug_assert_eq!(out.len(), TILE_PX * TILE_PX * 4);
+    const K: usize = 2;
+    let side = TILE_PX * K;
+    let mut big = vec![0u8; side * side * 4];
+    raster_scaled(store, key, look, &mut big, K);
+    for y in 0..TILE_PX {
+        for x in 0..TILE_PX {
+            let mut s = [0u32; 4];
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let i = ((2 * x + dx) + (2 * y + dy) * side) * 4;
+                for k in 0..4 {
+                    s[k] += big[i + k] as u32;
+                }
+            }
+            let o = (x + y * TILE_PX) * 4;
+            for k in 0..4 {
+                out[o + k] = ((s[k] + 2) / 4) as u8;
+            }
+        }
+    }
+}
+
+/// `raster` at `k` times the pixels: the tile is `TILE_PX * k` square, and every pixel size (cell, lift, band) scales with
+/// `k`, so the picture is the same map at a finer grain.
+fn raster_scaled(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8], k: usize) {
+    let side = TILE_PX * k;
+    debug_assert_eq!(out.len(), side * side * 4);
     let (x0, z0) = (key.0 * TILE, key.1 * TILE);
     // The window: the tile, the rows south of it whose tall columns rise into it, and a border to the north-west
     // for shadows and the faces' neighbours.
@@ -809,10 +842,11 @@ pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
         TILE + 2 * pad + RISE_ROWS,
     );
     // Terrain, with alpha 0 where nothing was drawn.
-    let mut rgb = vec![[0f32; 3]; TILE_PX * TILE_PX];
-    let mut drawn = vec![false; TILE_PX * TILE_PX];
-    let px = PX;
-    let tp = TILE_PX as i32;
+    let mut rgb = vec![[0f32; 3]; side * side];
+    let mut drawn = vec![false; side * side];
+    let px = PX * k as i32;
+    let tp = side as i32;
+    let kk = k as i32;
     let mut fill = |x0p: i32, y0: i32, y1: i32, w: i32, c: [f32; 3], rgb: &mut Vec<[f32; 3]>| {
         let (ya, yb) = (y0.max(0), y1.min(tp));
         for y in ya..yb {
@@ -831,7 +865,7 @@ pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
             if !c.known() {
                 continue;
             }
-            let l = win.lift(x, z, c);
+            let l = win.lift(x, z, c, kk);
             let top = row_y - l;
             if top >= tp || row_y + px <= 0 {
                 continue;
@@ -904,7 +938,7 @@ pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
                 let front = win.get(x, z + 1);
                 // Unknown ground in front: draw no face, rather than a wall down to nothing.
                 let front_top = if front.known() {
-                    (z + 1 - z0) * px - win.lift(x, z + 1, front)
+                    (z + 1 - z0) * px - win.lift(x, z + 1, front, kk)
                 } else {
                     top + px
                 };
@@ -916,7 +950,7 @@ pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
                     let mut y = y_a;
                     let mut k = 0;
                     while y < y_b {
-                        let band = (y + LIFT).min(y_b);
+                        let band = (y + LIFT * kk).min(y_b);
                         let j = 0.96 + 0.06 * hash(x, z * 131 + k, 11);
                         fill(xp, y, band, px, scale(base, j), &mut rgb);
                         y = band;
@@ -1332,6 +1366,27 @@ mod tests {
                 .count()
         };
         assert_eq!(edges(&out), edges(&flat));
+    }
+
+    #[test]
+    fn smooth_keeps_the_picture_and_is_opaque() {
+        // The smoothed raster averages a 2 x 2 block of a doubled raster: on a plain cloud tile it must still match the
+        // plain raster closely, and every pixel stays opaque.
+        let s = MapStore::new();
+        let mut plain = vec![0u8; TILE_PX * TILE_PX * 4];
+        let mut smooth = vec![0u8; TILE_PX * TILE_PX * 4];
+        raster(&s, (5, 2), &LOOK, &mut plain);
+        raster_smooth(&s, (5, 2), &LOOK, &mut smooth);
+        assert!(smooth.chunks(4).all(|p| p[3] == 255));
+        let worst = plain
+            .iter()
+            .zip(&smooth)
+            .enumerate()
+            .filter(|(i, _)| i % 4 != 3)
+            .map(|(_, (a, b))| (*a as i32 - *b as i32).abs())
+            .max()
+            .unwrap_or(0);
+        assert!(worst <= 8, "smoothed cloud differs by {worst} levels");
     }
 
     #[test]

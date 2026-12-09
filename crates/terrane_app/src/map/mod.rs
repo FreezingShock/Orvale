@@ -683,7 +683,7 @@ impl Worker {
                 if self.summary {
                     let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
                     let sum = map::summary_store(&self.store(), (k.1, k.2), k.0);
-                    map::raster(&sum, (k.1, k.2), &look, &mut out);
+                    map::raster_smooth(&sum, (k.1, k.2), &look, &mut out);
                     built.insert(k, out);
                     fresh.push(k);
                     continue;
@@ -793,7 +793,7 @@ impl Worker {
             } else if self.summary {
                 let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
                 let sum = map::summary_store(&self.store(), (k.1, k.2), k.0);
-                map::raster(&sum, (k.1, k.2), &self.pal.look, &mut out);
+                map::raster_smooth(&sum, (k.1, k.2), &self.pal.look, &mut out);
                 self.keep(k, &out);
                 out
             } else {
