@@ -176,7 +176,10 @@ enum Wait {
     /// A shot was asked for and has not been saved yet.
     Shot,
     /// Waiting for a landing. `airborne` is set once the feet have left the ground.
-    Landed { deadline: Instant, airborne: bool },
+    Landed {
+        deadline: Instant,
+        airborne: bool,
+    },
 }
 
 /// Replays a parsed script one frame at a time, and keeps the report.
@@ -278,15 +281,20 @@ impl Runner {
     pub fn landed_frame(&mut self, on_ground: bool, now: Instant) {
         if let Wait::Landed { deadline, airborne } = self.wait {
             if !on_ground {
-                self.wait = Wait::Landed { deadline, airborne: true };
+                self.wait = Wait::Landed {
+                    deadline,
+                    airborne: true,
+                };
             } else if airborne {
                 self.wait = Wait::Idle;
-                self.report.push("wait_landed: back on the ground".to_string());
+                self.report
+                    .push("wait_landed: back on the ground".to_string());
             }
             if now >= deadline && matches!(self.wait, Wait::Landed { .. }) {
                 self.wait = Wait::Idle;
                 self.failed += 1;
-                self.report.push("FAIL wait_landed: no landing before the timeout".to_string());
+                self.report
+                    .push("FAIL wait_landed: no landing before the timeout".to_string());
             }
         }
     }
