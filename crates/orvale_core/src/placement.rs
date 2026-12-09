@@ -133,7 +133,7 @@ fn rules(biome: Biome) -> Option<Rules> {
     Some(match biome {
         Biome::Meadow => Rules {
             density: 1.0,
-            patch_lo: 0.39,
+            patch_lo: 0.30,
             flower_lo: 0.44,
             lush: 0.10,
             fill: (0.45, 0.95),
@@ -354,8 +354,19 @@ fn sparse(name: &'static str) -> &'static str {
 ///
 /// Plants come in clumps: a cover field decides where grass grows at all, a jittered grid of clumps (6 blocks)
 /// gives each its own fill, kind and lightness, and thin variants sit at clump edges and in sparse clumps.
+/// The biome whose plant rules apply to a column. Beach-biome ground that the sand rule left as grass is coastal
+/// meadow, so it takes the meadow rules; the beach rules stay for the sand's own (grass_dry) edge.
+fn plant_biome(c: &Column) -> Biome {
+    if c.biome == Biome::Beach && c.top == terrane_core::block::Block::Grass {
+        Biome::Meadow
+    } else {
+        c.biome
+    }
+}
+
 pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<Placed> {
-    if c.height <= c.water + 1 || c.top != grass_for(c.biome) {
+    let biome = plant_biome(c);
+    if c.height <= c.water + 1 || c.top != grass_for(biome) {
         return None;
     }
     // The desert's olive patches were bare ground before they became grass (8 Dec 2026): keep them bare, so the
@@ -370,7 +381,7 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
     {
         return None;
     }
-    let rules = rules(c.biome)?;
+    let rules = rules(biome)?;
     // Trees shade the ground: fewer plants under them.
     let density = rules.density * (1.0 - 0.6 * c.tree_density.clamp(0.0, 1.0));
     // The cheapest test first: one hash decides most columns before any noise is read.

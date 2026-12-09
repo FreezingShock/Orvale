@@ -15,10 +15,12 @@ egui = "0.31.1"
 wgpu = "24.0"
 winit = "0.30"
 pollster = "0.4"
-glam = "0.29"
+glam = "0.34"
 bytemuck = { version = "1", features = ["derive"] }
 png = "0.18.1"
 sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
+# LZ4 for the map's rendered tile cache (pure Rust, no unsafe by default). Checked: latest 0.14.2 on crates.io, 9 Dec 2026.
+lz4_flex = "0.14"
 
 [features]
 # Game sound through the output device (rodio, which needs ALSA on Linux). On by default. A headless build (capture,
