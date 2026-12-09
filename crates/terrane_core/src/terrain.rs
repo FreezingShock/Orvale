@@ -190,8 +190,13 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
         * (0.4 + mountains)
         * (1.0 + 0.35 * st.woods + 0.4 * st.cold + 0.5 * st.arid - 0.72 * open);
     // Long low swells keep the plains from being a table: the ground rises and falls a few blocks over hundreds.
+    // Rolling hills sit on top: a middle-sized layer (about 50 blocks across), so open country has relief
+    // at the scale a player walks over, not a flat sheet with one-block steps.
+    // The rolling layer fades out within a few blocks of the sea, so the coastline does not move.
+    let inland = smoothstep(sea + 14.0, sea + 30.0, sea + (cont - 0.43) * 130.0);
     let swell = if open > 0.0 {
         (fbm(seed ^ salt::SWELL, x * 0.0032, z * 0.0032, 2) - 0.5) * 18.0 * open
+            + (fbm(seed ^ salt::PLAIN_ROLL, x * 0.02, z * 0.02, 3) - 0.5) * 60.0 * open * inland
     } else {
         0.0
     };
