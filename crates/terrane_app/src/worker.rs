@@ -309,6 +309,11 @@ fn worker(
     if crate::block_art::blend_enabled() {
         world.blend_rank = Some(std::sync::Arc::new(orvale_core::blocks::blend_ranks()));
     }
+    eprintln!(
+        "connected ground: {} (TERRANE_BLEND), blend lab {}",
+        if crate::block_art::blend_enabled() { "on" } else { "off" },
+        if std::env::var_os("TERRANE_BLEND_LAB").is_some() { "on" } else { "off" }
+    );
     if gallery {
         for ([x, y, z], id) in orvale_core::block_art::gallery_cells() {
             world.set_block(x, y, z, id);

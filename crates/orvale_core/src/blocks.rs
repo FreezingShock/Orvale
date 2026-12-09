@@ -935,9 +935,16 @@ pub fn blend_lab_cells() -> Vec<([i32; 3], BlockId)> {
     let [x0, y0, z0] = BLEND_LAB_AT;
     let at = |x: i32, y: i32, z: i32| [x0 + x, y0 + y, z0 + z];
     let mut out = Vec::new();
+    // Under each strip a layer of the block that sits beside it, over the same span as the top. Their front faces
+    // (z = 0) are exposed, and the top strip above them is the in-plane neighbour that spills onto those side faces.
     for x in 0..=23 {
-        for z in -1..=12 {
-            out.push((at(x, -1, z), Block::Stone as BlockId));
+        for z in 0..=11 {
+            let under = match x {
+                0..=7 => Block::Dirt,
+                16..=19 => Block::Dirt,
+                _ => Block::Stone,
+            };
+            out.push((at(x, -1, z), under as BlockId));
         }
     }
     for x in 0..=23 {
@@ -971,5 +978,21 @@ pub fn blend_lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
     vec![
         look("blend_lab_front", [11.0, 6.0, -7.0], [11.0, 0.5, 5.0]),
         look("blend_lab_close", [5.0, 2.4, -3.0], [8.5, 0.5, 3.0]),
+    ]
+}
+
+/// Side-face views of the blend lab, about 4 blocks out and level with the top layer's underside, so the front faces
+/// of the dirt and stone layers fill the frame. `blend_lab_side_grass` looks at the grass strip over dirt,
+/// `blend_lab_side_path` at the path strip over dirt. Run with the `blend_side` preset.
+pub fn blend_lab_side_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = BLEND_LAB_AT;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    vec![
+        look("blend_lab_side_grass", [4.0, 0.0, -4.0], [4.0, -0.5, 0.0]),
+        look("blend_lab_side_path", [17.5, 0.0, -4.0], [17.5, -0.5, 0.0]),
     ]
 }
