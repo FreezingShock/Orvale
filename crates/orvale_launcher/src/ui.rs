@@ -6,8 +6,6 @@ use eframe::egui::{
 use orvale_core::theme;
 use terrane_core::chamfer::chamfer_corners;
 
-/// The Update button's green: a muted leaf green. The shared palette has no green, so it lives here, next to its use.
-pub const UPDATE_GREEN: theme::Rgb = [0x7F, 0xB0, 0x69];
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 pub fn color(c: theme::Rgb) -> Color32 {
