@@ -1915,10 +1915,7 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
     let visible = (*shown).min(total);
     let groups = updates::groups(&feed[..visible]);
     let latest = match updates::latest(&groups) {
-        Some(commit) => format!(
-            "Latest update: {}  ·  {}. Newest first. Kept on this PC, so it still shows offline.",
-            commit.date, commit.hash
-        ),
+        Some(_) => "Newest first. Kept on this PC, so it still shows offline.".to_string(),
         None => "No update history yet.".to_string(),
     };
     ui.label(RichText::new(latest).size(14.0).color(color(theme::FAINT)));
@@ -1971,33 +1968,31 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
     }
 }
 
-/// The newest release, shown once at the top of the update log.
+/// The newest release, shown once at the top of the update log, on a bevelled plate.
 fn latest_hero(ui: &mut egui::Ui, current: &Commit) {
-    egui::Frame::new()
-        .fill(color(theme::SHADE))
-        .stroke(Stroke::new(1.0, color(theme::STROKE)))
-        .corner_radius(theme::CONTROL_RADIUS)
-        .inner_margin(egui::Margin::same(14))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new("LATEST")
-                    .size(13.0)
-                    .color(color(ui::UPDATE_GREEN)),
-            );
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(&current.title)
-                    .family(FontFamily::Name("text-bold".into()))
-                    .size(18.0)
-                    .color(color(theme::CREAM)),
-            );
-            ui.label(
-                RichText::new(meta_line(current))
-                    .size(14.0)
-                    .color(color(theme::FAINT)),
-            );
-        });
+    ui::plate_card(ui, 14.0, theme::STROKE, |ui| {
+        ui.label(
+            RichText::new("LATEST RELEASE")
+                .size(13.0)
+                .color(color(ui::UPDATE_GREEN)),
+        );
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(&current.title)
+                .family(FontFamily::Name("text-bold".into()))
+                .size(18.0)
+                .color(color(theme::CREAM)),
+        );
+        ui.label(
+            RichText::new(format!(
+                "{}  ·  PR#{}",
+                current.hash,
+                current.pr.unwrap_or(0)
+            ))
+            .size(14.0)
+            .color(color(theme::FAINT)),
+        );
+    });
 }
 
 /// One milestone: a header that folds its patches away, then each patch tag with the changes it carries. The newest
@@ -2005,12 +2000,11 @@ fn latest_hero(ui: &mut egui::Ui, current: &Commit) {
 fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, open: bool) {
     let accent = color(group.theme.accent);
     let id = ui.make_persistent_id(("milestone", group.minor));
-    egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)
-        .show_header(ui, |ui| milestone_header(ui, group, accent))
-        .body(|ui| milestone_patches(ui, group, accent));
-    ui.add_space(4.0);
-    let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().rect_filled(line, 0.0, color(theme::STROKE));
+    ui::plate_card(ui, 12.0, group.theme.accent, |ui| {
+        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)
+            .show_header(ui, |ui| milestone_header(ui, group, accent))
+            .body(|ui| milestone_patches(ui, group, accent));
+    });
 }
 
 fn milestone_header(ui: &mut egui::Ui, group: &updates::Group, accent: Color32) {
@@ -2057,14 +2051,12 @@ fn milestone_patches(ui: &mut egui::Ui, group: &updates::Group, accent: Color32)
             Some(v) => format!("v{v}"),
             None => "Not tagged yet".to_string(),
         };
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(label).size(15.0).color(accent));
-            ui.label(
-                RichText::new(&patch.date)
-                    .size(13.0)
-                    .color(color(theme::FAINT)),
-            );
-        });
+        ui.label(
+            RichText::new(label)
+                .family(FontFamily::Name("text-bold".into()))
+                .size(15.0)
+                .color(accent),
+        );
         for commit in &patch.changes {
             ui.horizontal_top(|ui| {
                 ui.label(RichText::new("•").size(15.0).color(accent));
@@ -2082,7 +2074,7 @@ fn milestone_patches(ui: &mut egui::Ui, group: &updates::Group, accent: Color32)
                         .map(|n| format!("  ·  PR#{n}"))
                         .unwrap_or_default();
                     ui.label(
-                        RichText::new(format!("{}  ·  {}{pr}", commit.hash, commit.date))
+                        RichText::new(format!("{}{pr}", commit.hash))
                             .size(13.0)
                             .color(color(theme::FAINT)),
                     );
