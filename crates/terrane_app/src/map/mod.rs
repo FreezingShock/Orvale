@@ -185,6 +185,9 @@ struct Worker {
     render_dir: Option<PathBuf>,
     /// The key of the look the cached tiles were drawn with (`render_cache::key_for`).
     render_key: u64,
+    /// Coarse tiles drawn from the saved cells at their own scale, not from their children
+    /// (`terrane_core::map::summary_store`). `TERRANE_MAP_SUMMARY=1`; off by default until the PC bench.
+    summary: bool,
     /// Tiles drawn since the last save, compressed and ready to write. They are written after the store that
     /// they were drawn from, so a crash never leaves a rendered tile ahead of its cells.
     pending: HashMap<Key, Vec<u8>>,
@@ -388,6 +391,7 @@ impl Worker {
             threads: map_threads(),
             render_dir,
             render_key,
+            summary: std::env::var("TERRANE_MAP_SUMMARY").as_deref() == Ok("1"),
             pending: HashMap::new(),
             stale: HashSet::new(),
             out,
@@ -601,6 +605,7 @@ impl Worker {
     /// always finishes at least one tile: the cache can never drop a child before its parent is built (that was a
     /// livelock: the same leaves drawn again every round). A round stops after `PREFETCH_LEAVES` new level-0 tiles.
     fn prefetch(&mut self, todo: &[Key]) {
+        let requested: HashSet<Key> = todo.iter().copied().collect();
         let mut planned: HashSet<Key> = HashSet::new();
         let mut plan: Vec<Vec<Key>> = vec![Vec::new(); LEVELS as usize];
         let mut built: HashMap<Key, Vec<u8>> = HashMap::new();
@@ -651,6 +656,14 @@ impl Worker {
         // Coarser levels: each tile from its four children, which are built, read from disk, or (not near ground) cloud.
         for level in 1..LEVELS as usize {
             for &k in &plan[level] {
+                if self.summary {
+                    let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
+                    let sum = map::summary_store(&self.store(), (k.1, k.2), k.0);
+                    map::raster(&sum, (k.1, k.2), &look, &mut out);
+                    built.insert(k, out);
+                    fresh.push(k);
+                    continue;
+                }
                 let l = (level - 1) as u8;
                 let kids = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dz)| {
                     let c = (l, k.1 * 2 + dx, k.2 * 2 + dz);
@@ -674,7 +687,13 @@ impl Worker {
             }
         }
         self.log.tiles_at_once(fresh.len(), t.elapsed());
+        // Only the requested tiles are kept in the view cache. The children built on the way up are dropped here: with
+        // the render cache on they are on disk after the save (see `keep`), otherwise they are drawn again if needed.
+        // Keeping them pushed out tiles the views show (1,856 drops in one cold stress run before this).
         for (k, img) in built {
+            if !requested.contains(&k) {
+                continue;
+            }
             self.tick += 1;
             self.images.insert(k, (img, self.tick));
         }
@@ -698,7 +717,7 @@ impl Worker {
             return;
         }
         out.push(k);
-        if k.0 > 0 {
+        if k.0 > 0 && !self.summary {
             let l = k.0 - 1;
             for (dx, dz) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 self.need((l, k.1 * 2 + dx, k.2 * 2 + dz), out, seen, loaded);
@@ -745,6 +764,12 @@ impl Worker {
             } else if k.0 == 0 {
                 let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
                 map::raster(&self.store(), (k.1, k.2), &self.pal.look, &mut out);
+                self.keep(k, &out);
+                out
+            } else if self.summary {
+                let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
+                let sum = map::summary_store(&self.store(), (k.1, k.2), k.0);
+                map::raster(&sum, (k.1, k.2), &self.pal.look, &mut out);
                 self.keep(k, &out);
                 out
             } else {

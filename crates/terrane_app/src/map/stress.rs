@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use terrane_core::block::BlockId;
-use terrane_core::map::{Cell, Look, MapStore, TILE};
+use terrane_core::map::{Cell, Look, MapStore, TILE, TILE_PX};
 use terrane_core::CS;
 
 const LOOK: Look = Look {
@@ -182,4 +182,72 @@ fn map_thread_sweeps_and_reopen() {
     run_sweeps(&dir, "first open");
     run_sweeps(&dir, "reopen");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// How far the summary tiles are from the downsampled tiles, per level: mean and worst colour difference per channel.
+/// Ignored by default; `cargo test --release -p terrane_app map::stress::summary_parity -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn summary_parity() {
+    use terrane_core::map::{downsample, raster, summary_store, TILE_PX};
+    let dir = std::env::temp_dir().join("terrane-map-parity");
+    saved_store(&dir, 4);
+    let store = MapStore::load(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    let n = TILE_PX * TILE_PX * 4;
+    for level in 1..terrane_core::map::LEVELS {
+        let (mut sum_abs, mut worst, mut count) = (0f64, 0u32, 0u64);
+        for ty in 0..2 {
+            for tx in 0..2 {
+                let key = (tx, ty);
+                let mut summary = vec![0u8; n];
+                raster(&summary_store(&store, key, level), key, &LOOK, &mut summary);
+                // The downsampled reference: four children of the level below, each drawn from its own level-0 tiles.
+                let child = |l: u8, x: i32, z: i32| -> Vec<u8> {
+                    let mut out = vec![0u8; n];
+                    if l == 0 {
+                        raster(&store, (x, z), &LOOK, &mut out);
+                    }
+                    out
+                };
+                let _ = child;
+                let mut kids: Vec<Vec<u8>> = Vec::new();
+                for (dx, dz) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let c = (level - 1, key.0 * 2 + dx, key.1 * 2 + dz);
+                    kids.push(recur_draw(&store, c));
+                }
+                let mut reference = vec![0u8; n];
+                downsample([&kids[0], &kids[1], &kids[2], &kids[3]], &mut reference);
+                for (a, b) in summary.chunks(4).zip(reference.chunks(4)) {
+                    for c in 0..3 {
+                        let d = (a[c] as i32 - b[c] as i32).unsigned_abs();
+                        sum_abs += d as f64;
+                        worst = worst.max(d);
+                        count += 1;
+                    }
+                }
+            }
+        }
+        println!(
+            "level {level}: summary vs downsample, mean colour difference {:.2}, worst {}",
+            sum_abs / count as f64,
+            worst
+        );
+    }
+}
+
+/// A tile at any level, drawn the way the map does without a cache: level 0 from the store, coarser from children.
+fn recur_draw(store: &MapStore, k: (u8, i32, i32)) -> Vec<u8> {
+    let n = TILE_PX * TILE_PX * 4;
+    let mut out = vec![0u8; n];
+    if k.0 == 0 {
+        terrane_core::map::raster(store, (k.1, k.2), &LOOK, &mut out);
+        return out;
+    }
+    let kids: Vec<Vec<u8>> = [(0, 0), (1, 0), (0, 1), (1, 1)]
+        .iter()
+        .map(|&(dx, dz)| recur_draw(store, (k.0 - 1, k.1 * 2 + dx, k.2 * 2 + dz)))
+        .collect();
+    terrane_core::map::downsample([&kids[0], &kids[1], &kids[2], &kids[3]], &mut out);
+    out
 }

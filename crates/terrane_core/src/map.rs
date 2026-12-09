@@ -701,6 +701,35 @@ pub fn raster_many(
     out
 }
 
+/// The cells of the coarse level `level` around tile `key`, as a store that `raster` can draw. Each summary cell is one
+/// sample of the block cell at its centre, so a tile at level `level` is 64 summary cells across (the same 256 px as a
+/// level-0 tile, covering `TILE << level` blocks). The 3 x 3 tiles around `key` are included, as `raster` reads its
+/// neighbours for shadows. Derived from the saved cells, so nothing is stored or migrated.
+pub fn summary_store(src: &MapStore, key: (i32, i32), level: u8) -> MapStore {
+    let mut out = MapStore::new();
+    let cs = CS as i32;
+    let per = TILE_CHUNKS; // chunk columns per tile side
+    let step = 1i32 << level;
+    for dz in -1..=1 {
+        for dx in -1..=1 {
+            let (tx, tz) = (key.0 + dx, key.1 + dz);
+            for j in 0..per {
+                for i in 0..per {
+                    let (cx, cz) = (tx * per + i, tz * per + j);
+                    let cells: Vec<Cell> = (0..cs * cs)
+                        .map(|n| {
+                            let (sx, sz) = (cx * cs + n % cs, cz * cs + n / cs);
+                            src.cell(sx * step + step / 2, sz * step + step / 2)
+                        })
+                        .collect();
+                    out.put(0, cx, cz, &cells);
+                }
+            }
+        }
+    }
+    out
+}
+
 pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
     debug_assert_eq!(out.len(), TILE_PX * TILE_PX * 4);
     let (x0, z0) = (key.0 * TILE, key.1 * TILE);
