@@ -68,6 +68,11 @@ impl App {
                 }
                 self.on_scroll(MouseScrollDelta::LineDelta(0.0, lines));
             }
+            Act::MenuType(text) => {
+                if let Some(gpu) = self.gpu.as_mut() {
+                    gpu.ui.inject_text(&text);
+                }
+            }
             Act::Give { item, n, prefix } => {
                 let given = match &prefix {
                     Some(p) => self.give_prefixed(&item, n, p),
@@ -274,6 +279,17 @@ impl App {
             Check::Selected(n) => {
                 let got = self.profile.hotbar.selected();
                 (got == *n, format!("expect selected {n} (got {got})"))
+            }
+            Check::CreativeSearch(text) => {
+                let got = self.hud.creative_search.clone();
+                (
+                    got == *text,
+                    format!("expect creative search {text} (got {got:?})"),
+                )
+            }
+            Check::CreativeTab(n) => {
+                let got = self.hud.creative_tab;
+                (got == *n, format!("expect creative tab {n} (got {got})"))
             }
             Check::Gear { slot, index, item } => {
                 let got = self

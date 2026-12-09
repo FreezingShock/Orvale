@@ -80,6 +80,10 @@ pub enum Check {
     Chat(bool),
     Menu(bool),
     Selected(usize),
+    /// The creative window's selected tab: 0 is All, then the categories in order.
+    CreativeTab(usize),
+    /// The creative window's search text (one word, so `expect creative search stone`).
+    CreativeSearch(String),
     /// The bag key of the stack in the selected hotbar slot (`none` when the hand is empty).
     Held(String),
     /// The name of the block the aim meets (`none` when nothing is aimed at).
@@ -148,6 +152,8 @@ pub enum Act {
     Chat(bool),
     /// Types this text into the open chat box, as keys would.
     ChatType(String),
+    /// Types this text into the focused menu field (egui text), as the window's text input would.
+    MenuType(String),
     /// Sends the open chat box's line, as Enter does.
     ChatSend,
     Shot(String),
@@ -386,6 +392,15 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ops.push(Op::Act(Act::ChatType(text.to_string())));
         return Ok(());
     }
+    // `menu type <text>` types into the focused menu field, such as the creative search box.
+    if let Some(text) = code
+        .trim_start()
+        .trim_end_matches('\r')
+        .strip_prefix("menu type ")
+    {
+        ops.push(Op::Act(Act::MenuType(text.to_string())));
+        return Ok(());
+    }
     // `say <line>` opens the chat box, types the line and sends it, as a player would. A line that starts with a
     // slash runs as a command, for example `say /tp 0 80 0`.
     if let Some(text) = line.trim().strip_prefix("say ") {
@@ -568,6 +583,15 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "hand", "empty"] => ops.push(Op::Act(Act::Expect(Check::Hand(false)))),
         ["expect", "held", item] => ops.push(Op::Act(Act::Expect(Check::Held(item.to_string())))),
         ["expect", "aimed", name] => ops.push(Op::Act(Act::Expect(Check::Aimed(name.to_string())))),
+        ["expect", "creative", "tab", n] => {
+            ops.push(Op::Act(Act::Expect(Check::CreativeTab(num(n)?))))
+        }
+        ["expect", "creative", "search"] => {
+            ops.push(Op::Act(Act::Expect(Check::CreativeSearch(String::new()))))
+        }
+        ["expect", "creative", "search", text] => ops.push(Op::Act(Act::Expect(
+            Check::CreativeSearch(text.to_string()),
+        ))),
         ["expect", "selected", n] => {
             let n: usize = num(n)?;
             if n > 8 {
