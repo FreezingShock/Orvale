@@ -297,8 +297,12 @@ mod tests {
         let (eye, basis) = camera();
         let tan_main = (70f32.to_radians() / 2.0).tan();
         let mat = hand.matrix(m, 0.0, eye, basis, tan_main);
-        let vp = Mat4::perspective_rh(70f32.to_radians(), 16.0 / 9.0, 0.1, 9000.0)
-            * Mat4::look_to_rh(eye, basis.0, Vec3::Y);
+        let vp = glam::camera::rh::proj::directx::perspective(
+            70f32.to_radians(),
+            16.0 / 9.0,
+            0.1,
+            9000.0,
+        ) * glam::camera::rh::view::look_to_mat4(eye, basis.0.normalize(), Vec3::Y);
         // The fist is the arm's lowest voxels, a little below the pivot's height in model units.
         let fist = mat.transform_point3(Vec3::new(-5.5, 4.0, 0.5));
         let (x, y, w) = to_ndc(vp, fist);
@@ -318,10 +322,15 @@ mod tests {
         let tan_main = (70f32.to_radians() / 2.0).tan();
         let mat = hand.matrix(m, 0.4, eye, basis, tan_main);
         let aspect = 16.0 / 9.0;
-        let main_vp = Mat4::perspective_rh(70f32.to_radians(), aspect, 0.1, 9000.0)
-            * Mat4::look_to_rh(eye, basis.0, Vec3::Y);
-        let narrow_vp = Mat4::perspective_rh(HAND_FOV_DEG.to_radians(), aspect, 0.1, 9000.0)
-            * Mat4::look_to_rh(eye, basis.0, Vec3::Y);
+        let main_vp =
+            glam::camera::rh::proj::directx::perspective(70f32.to_radians(), aspect, 0.1, 9000.0)
+                * glam::camera::rh::view::look_to_mat4(eye, basis.0.normalize(), Vec3::Y);
+        let narrow_vp = glam::camera::rh::proj::directx::perspective(
+            HAND_FOV_DEG.to_radians(),
+            aspect,
+            0.1,
+            9000.0,
+        ) * glam::camera::rh::view::look_to_mat4(eye, basis.0.normalize(), Vec3::Y);
         let narrow_local = Mat4::from_translation(eye)
             * Mat4::from_cols(
                 basis.1.extend(0.0),
