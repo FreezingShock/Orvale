@@ -50,3 +50,11 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **Fresh container needs ALSA headers first.** cargo build of orvale_game failed in alsa-sys (pkg-config: alsa not found) on a new container. Instead: Run sh tools/setup_linux.sh before the first build (WORKFLOW section 2).
 
 - **Headless frame waits drift on slow boxes.** Headless runs cost about 0.8 s a frame on this box, so a wait of N frames is not a fixed time. Keybinds and creative checks failed some steps at different points in two runs (9 Dec). Instead: After opening a menu, use wait_ms (wall clock), not wait N. Compare a failing run against clean main before blaming the branch.
+
+- **Panorama sets are reused by milestone only.** The launcher kept baked carousel stills with the season panel because complete() only checked the files and the milestone, so a recipe change never reached a machine that had a set. Instead: Stamp each baked set with a recipe revision (bake.txt, BAKE_REV) and count a set complete only when the stamp matches.
+
+- **Untagged builds show the Cargo milestone.** A build with no tag fell back to Cargo.toml 0.2.0, which read as the current release (badge fixed in #680). Instead: Show dev plus the hash when no tag is reachable. Keep the milestone only for code that needs it.
+
+- **Bare fetch does not update origin/main.** In a single-branch clone, git fetch origin main leaves origin/main missing or stale, so the updater said Up to date 86 commits behind (fixed in #665). Instead: Fetch with an explicit refspec: +refs/heads/main:refs/remotes/origin/main.
+
+- **Headless launcher clicks need xdotool.** Icon and sheet captures of the launcher could not be taken with import alone (no clicks). Instead: apt-get install xdotool under xvfb-run, then xdotool mousemove and click, then import -window root.
