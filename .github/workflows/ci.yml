@@ -98,6 +98,18 @@ jobs:
         run: |
           Get-Process -Name 'Runner.Worker' -ErrorAction SilentlyContinue | ForEach-Object { $_.PriorityClass = 'BelowNormal' }
           "CARGO_BUILD_JOBS=12" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      # Self-hosted only: the toolchain action runs bash. Git for Windows provides bash, so put its bin folder on PATH
+      # for the steps after this one, and stop with a clear message if it isn't installed.
+      - name: Put Git for Windows bash on PATH (self-hosted only)
+        if: ${{ vars.WINDOWS_SELF_HOSTED == 'true' }}
+        shell: powershell
+        run: |
+          $gitBin = 'C:\Program Files\Git\bin'
+          if (-not (Test-Path (Join-Path $gitBin 'bash.exe'))) {
+            Write-Error "bash.exe not found in $gitBin. Install Git for Windows on the PC."
+            exit 1
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $gitBin
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
