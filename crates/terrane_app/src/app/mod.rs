@@ -18,6 +18,8 @@ use terrane_core::block::BlockId;
 
 /// The title intro's time in a capture when TERRANE_INTRO_AT is not set: the finished intro.
 const CAPTURE_INTRO_TIME: f32 = 9.0;
+/// Frames a second while a menu is open and the player set no frame cap (see `about_to_wait`).
+const MENU_FRAME_CAP: u32 = 60;
 use crate::game::{Act, Game, MenuIo};
 use crate::player::Player;
 use crate::render::Gpu;
@@ -155,6 +157,10 @@ struct App {
     save: orvale_core::save::Saver,
     /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
     hud_panels: Vec<terrane_ui::glass::Panel>,
+    /// The HUD's show and hide move (the hide bind, F1 by default). At rest it reads 1 when the HUD is shown.
+    ui_shown: terrane_ui::motion::Tween,
+    /// Whether the player has hidden the HUD with the hide bind. The move in `ui_shown` follows it.
+    ui_hidden: bool,
     /// When Space was last pressed, for the double tap that toggles flight.
     last_space: Option<std::time::Instant>,
     /// The chat lines and the command box (see `chat.rs` and `chat_keys.rs`).
@@ -300,6 +306,13 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         profile: crate::hud::fresh_profile(),
         save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
         hud_panels: Vec::new(),
+        ui_hidden: false,
+        ui_shown: {
+            let mut t =
+                terrane_ui::motion::Tween::new(terrane_ui::motion::BASE, terrane_ui::motion::BASE);
+            t.pose(1.0);
+            t
+        },
         last_space: None,
         chat: Default::default(),
         sky: Default::default(),
@@ -767,7 +780,13 @@ impl ApplicationHandler for App {
         self.recheck_power();
         if !self.headless() {
             // The frame cap: wait for the next slot instead of asking for a frame now.
-            if let Some(fps) = self.settings.effective_frame_cap(self.saver()) {
+            // A menu with no cap set still repaints uncapped and spends about 4.4 ms a frame doing nothing new
+            // (PC baseline, 3dc96a08). Menus get 60 a second; the player's own cap wins when it is set.
+            let cap = self
+                .settings
+                .effective_frame_cap(self.saver())
+                .or_else(|| self.game.menu_open().then_some(MENU_FRAME_CAP));
+            if let Some(fps) = cap {
                 let now = std::time::Instant::now();
                 let interval = std::time::Duration::from_secs_f64(1.0 / f64::from(fps));
                 if let Some(due) = self
