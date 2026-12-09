@@ -925,23 +925,58 @@ pub fn lone_tree(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     tree_cells(seed).get(&(dx, dy, dz)).copied()
 }
 
-/// The market: a striped awning on four posts, with a plank counter. A lantern hangs from the awning over it
-/// (`MARKET_LANTERN`).
+/// The market stall: a pitched awning of striped stairs on four fence posts, a plank counter at the front, bales of
+/// hay and a shelf behind it. The solid parts are here; the awning, posts and shelf are state blocks
+/// (`market_state`), and a lantern hangs from the ridge (`MARKET_LANTERN`).
 fn market(dx: i32, dy: i32, dz: i32) -> Option<B> {
-    if (-5..=2).contains(&dx) && (14..=20).contains(&dz) && dy == 3 {
-        return Some(if dx.rem_euclid(2) == 0 {
-            B::Tile
-        } else {
-            B::Birch
-        });
-    }
-    if [(-4, 15), (1, 15), (-4, 19), (1, 19)].contains(&(dx, dz)) && (1..=2).contains(&dy) {
-        return Some(B::Trunk);
-    }
-    if (-3..=0).contains(&dx) && dz == 17 && dy == 1 {
+    // The counter, with a plank on top of it at its ends so it reads as a bench, not a wall.
+    if (-3..=0).contains(&dx) && dz == 16 && dy == 1 {
         return Some(B::Plank);
     }
+    // The ridge beam under the awning's cap.
+    if (-5..=2).contains(&dx) && dz == 17 && dy == 4 {
+        return Some(B::Plank);
+    }
+    // Goods: hay bales at the back, on the ground.
+    if (dx == -3 || dx == -2) && dz == 18 && dy == 1 {
+        return Some(B::Thatch);
+    }
     None
+}
+
+/// The awning's stair materials, by stripe (an index into `blocks::STAIR_BASES`): plank and birch plank.
+const AWNING_STRIPES: [usize; 2] = [0, 1];
+
+/// The stall's state blocks: the stair awning (an eave row of stairs at the first and last of five rows, then a
+/// second row stepping up, then the ridge slab), and a fence post at each corner.
+fn market_state(dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
+    use crate::stairs::{stair_id, Half, Stair};
+    if [-4, 1].contains(&dx) && [15, 19].contains(&dz) && (1..=2).contains(&dy) {
+        return Some(crate::carpentry::fence_id(0));
+    }
+    if !(-5..=2).contains(&dx) {
+        return None;
+    }
+    let stripe = AWNING_STRIPES[dx.rem_euclid(2) as usize];
+    // A stair's high side is the one away from its facing: the north slope faces north and climbs to the south.
+    let stair = |facing| {
+        stair_id(
+            stripe,
+            Stair {
+                facing,
+                half: Half::Bottom,
+            },
+        )
+    };
+    match (dy, dz) {
+        (3, 15) | (4, 16) => Some(stair(Dir::North)),
+        (3, 19) | (4, 18) => Some(stair(Dir::South)),
+        (5, 17) => {
+            let plank = crate::blocks::REGISTRY.id_of("plank")?;
+            crate::carpentry::slab_id(plank, terrane_core::block::SlabHalf::Bottom)
+        }
+        _ => None,
+    }
 }
 
 /// Blocks above the ground in and round the fields: fences and hedges on each ring, crop rows, orchard trees
@@ -1197,8 +1232,8 @@ fn lamp_spot(seed: u64, x: i32, z: i32) -> (i32, i32) {
     (x, z)
 }
 
-/// The market's lantern: hung from the awning (at dy 3) over the counter.
-const MARKET_LANTERN: (i32, i32, i32) = (-1, 2, 16);
+/// The market's lantern: hung from the ridge beam (at dy 3) behind the counter.
+const MARKET_LANTERN: (i32, i32, i32) = (-1, 3, 17);
 
 /// The lanterns of one house, as state blocks, if (`dx`, `dy`, `dz`) is one of their cells.
 ///
@@ -1265,6 +1300,9 @@ pub fn state_block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
                 return Some(b);
             }
         }
+    }
+    if let Some(b) = market_state(dx, dy, dz) {
+        return Some(b);
     }
     if (dx, dy, dz) == (MARKET_LANTERN.0, MARKET_LANTERN.1, MARKET_LANTERN.2) {
         return Some(lantern_id(Attach::Ceiling));
