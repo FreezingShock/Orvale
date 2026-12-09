@@ -79,3 +79,22 @@ likely holes between chunks inside pages than unused tails of pages; that is not
 Next experiment: log the allocator's in-use bytes next to resident bytes (glibc `mallinfo2` on Linux; no equivalent
 yet on Windows), then run the PC once with the same flight. If in-use is near the counted total, the rest is retained
 allocator memory, and the cut is in how large per-frame buffers are reused.
+
+## Heap counter (added after the PC run)
+
+`TERRANE_MEM_LOG` now reports the program's own heap: `heap_live_mb` (bytes the program holds now) and
+`heap_peak_mb` (the most it has held), from a counting global allocator (`mem_log.rs`). It counts on every OS.
+On Windows the line also gives `os_private_mb` (committed private bytes, Task Manager's "Commit") and `os_working_mb`
+(the working set), from `K32GetProcessMemoryInfo`.
+
+Headless run (Linux, same capture as above, 12 s): rss 1,062 MB; heap live 252 MB; heap peak 457 MB; pool GPU 260 MB.
+
+Reading: heap live is about 252 MB, so about 200 MB of the resident figure is heap the program has freed but not
+returned to the OS (peak minus live, from transient spikes), and the rest is driver memory on this software GPU.
+The 252 MB of live heap is not yet broken down; it is larger than the chunk data (22 MB) and the caches (39 MB), so
+something else holds it: candidates are the mesh batches being built, the sprite and icon bake, and the world's
+region data. That breakdown is the next measurement.
+
+Windows: the code path type-checks for `x86_64-pc-windows-gnu` (`cargo check`). It is not linked or run there.
+The counter test checks the counts on Linux only. Overhead of the counter (two atomic adds per allocation) is not
+measured.
