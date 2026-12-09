@@ -14,7 +14,6 @@ mod swings;
 mod switcher;
 
 use crate::capture::Capture;
-use terrane_core::block::BlockId;
 
 /// The title intro's time in a capture when TERRANE_INTRO_AT is not set: the finished intro.
 const CAPTURE_INTRO_TIME: f32 = 9.0;

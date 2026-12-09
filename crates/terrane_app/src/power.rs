@@ -3,13 +3,12 @@
 //! macOS only, through `pmset -g batt`, which names the source on its first line ("Now drawing from 'Battery
 //! Power'" or "'AC Power'"). Other platforms report plugged in, so the automatic mode does nothing there.
 
-use std::process::Command;
-
 /// Whether the machine is drawing from its battery now. A failed check counts as plugged in, so a missing tool
 /// never turns the saver on by surprise.
 pub fn on_battery() -> bool {
     #[cfg(target_os = "macos")]
     {
+        use std::process::Command;
         Command::new("pmset")
             .args(["-g", "batt"])
             .output()
