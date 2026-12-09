@@ -8,6 +8,7 @@
 mod craft;
 pub mod fps;
 pub mod health;
+pub mod hide;
 pub mod hotbar;
 pub mod icons;
 pub mod item_title;
