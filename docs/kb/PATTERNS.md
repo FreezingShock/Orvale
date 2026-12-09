@@ -12,6 +12,7 @@ Paths are as of `main` on 8 Dec 2026. Grep for the name to confirm before you re
 | --- | --- | --- |
 | Any tooltip: where it goes | `crates/terrane_app/src/menu/tooltip.rs` `follow_pos` | A second placement rule that lags or snaps |
 | Any tooltip: the plate | `menu/plate.rs` `tooltip_plate`, `fill_bevel`, `stroke_bevel` | A second bevel or outline |
+| Eight-point chamfered outline of a box | `terrane_core/src/chamfer.rs` `chamfer_corners` | A second corner-cut list (`map/draw.rs` now uses it; the launcher's `bevel_points` still has its own copy, see the 9 Dec audit) |
 | Tooltip rows: header, rule, pill, stat row | `menu/tooltip.rs` `header`, `rule`, `pill`, `stat_row`, `sparkle` | A second stat layout |
 | Panel fill with no glass, or with glass | `menu/plate.rs` `panel`, `well`; `menu/look.rs` `panel_frame`, `panel_box`, `chamfer_fill` | A second chamfer maths |
 | Buttons, toggles, sliders, tabs, headings | `menu/widgets.rs` `button`, `toggle`, `slider`, `tab`, `heading` | A button with its own hover |
