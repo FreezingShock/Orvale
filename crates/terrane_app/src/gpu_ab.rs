@@ -19,3 +19,32 @@ pub fn memory_usage_hint() -> bool {
 pub fn no_indirect() -> bool {
     std::env::var("TERRANE_AB_NO_INDIRECT").is_ok_and(|v| v == "1")
 }
+
+/// True when the UI pass timer is on (`TERRANE_AB_UI_TIMING=1`). Read once.
+pub fn ui_timing() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_AB_UI_TIMING").is_ok_and(|v| v == "1"))
+}
+
+/// Adds one UI pass time in milliseconds to its name's running mean, and prints the mean every 300 frames.
+/// Costs nothing unless `ui_timing` is on.
+pub fn record_ui(name: &'static str, ms: f32) {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static STATS: Mutex<Option<HashMap<&'static str, (f64, u32)>>> = Mutex::new(None);
+    if !ui_timing() {
+        return;
+    }
+    let mut guard = STATS.lock().unwrap_or_else(|e| e.into_inner());
+    let map = guard.get_or_insert_with(HashMap::new);
+    let entry = map.entry(name).or_insert((0.0, 0));
+    entry.0 += ms as f64;
+    entry.1 += 1;
+    if entry.1 % 300 == 0 {
+        eprintln!(
+            "ui timing {name}: mean {:.3} ms over {} frames",
+            entry.0 / entry.1 as f64,
+            entry.1
+        );
+    }
+}

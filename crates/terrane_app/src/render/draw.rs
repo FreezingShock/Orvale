@@ -292,6 +292,7 @@ impl Gpu {
             });
         // The under layer (the hotbar while the Pack is open) is drawn before the glass, so the glass blurs it
         // with the world. Its command buffers go to the queue ahead of the encoder, like the UI's.
+        let under_t = Instant::now();
         let under_cmds = self.under.paint(
             &self.device,
             &self.queue,
@@ -299,6 +300,7 @@ impl Gpu {
             &view,
             [self.config.width, self.config.height],
         );
+        crate::gpu_ab::record_ui("under paint", under_t.elapsed().as_secs_f32() * 1e3);
         // Seed-switch reveal: keep the world-only frame for the next switch, then draw the ring over the new world.
         let size = [self.config.width, self.config.height];
         self.ring
@@ -348,6 +350,7 @@ impl Gpu {
             self.actors.draw_preview(&mut pass);
         }
         // The pause menu, drawn over the world (and over any glass). Nothing happens when it is closed.
+        let ui_t = Instant::now();
         let ui_cmds = self.ui.paint(
             &self.device,
             &self.queue,
@@ -355,6 +358,7 @@ impl Gpu {
             &view,
             [self.config.width, self.config.height],
         );
+        crate::gpu_ab::record_ui("ui paint", ui_t.elapsed().as_secs_f32() * 1e3);
         if let Some(shot) = shot {
             shot.record(&mut encoder, &frame.texture);
         }
