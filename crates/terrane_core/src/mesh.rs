@@ -316,11 +316,7 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
                     b,
                     |a1| {
                         let ci = voxel(a1);
-                        // Only the +y faces (d = 1, side 0) are top faces.
-                        let fr = match rank {
-                            Some(r) if d == 1 => fringe_word(p, r, t, s, a1),
-                            _ => 0,
-                        };
+                        let fr = rank.map_or(0, |r| fringe_word(p, r, d, s, t, a1));
                         p[ci] as u64 | (ao(p, ci, up, su_i, sv_i) as u64) << 8 | fr << 24
                     },
                 );
@@ -333,7 +329,8 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
                     b,
                     |a1| {
                         let ci = voxel(a1);
-                        p[ci] as u64 | (ao(p, ci, dn, su_i, sv_i) as u64) << 8
+                        let fr = rank.map_or(0, |r| fringe_word(p, r, d, s, t, a1));
+                        p[ci] as u64 | (ao(p, ci, dn, su_i, sv_i) as u64) << 8 | fr << 24
                     },
                 );
                 set_bits(
@@ -461,8 +458,15 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
 /// The fringe word of the solid top face at padded cell (x, y, z), in cell bits 24-47: the mask in bits 0-7 and the
 /// spilling block in bits 8-23. Zero when the face is plain (see `blend::top_fringe`).
 #[inline]
-fn fringe_word(p: &[BlockId], rank: &[u8], x: usize, y: usize, z: usize) -> u64 {
-    let f = crate::blend::top_fringe(p, rank, x, y, z);
+fn fringe_word(p: &[BlockId], rank: &[u8], d: usize, s: usize, t: usize, a1: usize) -> u64 {
+    // The cell of this face in padded coordinates: `s` along the face's normal axis `d`, `a1` along `u` and `t` along
+    // `v` (the mesher's axes, see `voxel` in `mesh_padded_core`).
+    let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+    let mut c = [0usize; 3];
+    c[d] = s;
+    c[u] = a1;
+    c[v] = t;
+    let f = crate::blend::face_fringe(p, rank, c, d);
     if f.mask == 0 {
         0
     } else {

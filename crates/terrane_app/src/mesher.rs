@@ -168,16 +168,12 @@ fn build_one(
         glass: crate::glass::vertices(pos, &mesh.glass, light.as_deref()),
         fringe: Vec::new(),
     };
-    let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf, colors, light.as_deref());
+    let (verts, ranges, fringe) = expand(pos, &mesh, world.gen(), leaf, colors, light.as_deref());
     let mut extra = extra;
     if crate::block_art::blend_enabled() {
-        // One word per 6 vertices: the solid quads come first in `verts`, six vertices each, so word k is quad k.
-        extra.fringe = mesh
-            .fringe
-            .iter()
-            .map(|&f| crate::mesh::fringe_flags(f))
-            .collect();
-        extra.fringe.resize(verts.len().div_ceil(6), 0);
+        // Two words per 6 vertices: the solid quads come first in `verts`, six vertices each, so slot k is quad k.
+        extra.fringe = fringe.iter().flatten().copied().collect();
+        extra.fringe.resize(verts.len().div_ceil(6) * 2, 0);
     }
     let lamps = lamp_points(pos, &mesh.lamps);
     let (bits, props, prop_light) = if pos.lod == 0 {

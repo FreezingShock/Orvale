@@ -193,8 +193,9 @@ pub struct Page {
     pub args: wgpu::Buffer,
     /// Per kind, the draw position of each slot (see `draw_rank`), read by the culling pass.
     pub order: wgpu::Buffer,
-    /// Connected-ground fringe words, one u32 per 6 vertices (quad k of a chunk sits at vertex 6k of its span). Only
-    /// written when `TERRANE_BLEND=1`; otherwise it is four bytes and unused. Bound as group 2 for the chunk draws.
+    /// Connected-ground fringe table: two u32 per 6 vertices (quad k of a chunk sits at vertex 6k of its span). Word
+    /// 2k is the mask and spill word, 2k+1 the grass tint (mesh.rs `expand`). Only written when `TERRANE_BLEND=1`;
+    /// otherwise it is eight bytes and unused. Bound as group 2 for the chunk draws.
     pub fringe: wgpu::Buffer,
     pub fringe_bind: wgpu::BindGroup,
     ranges: RangeAlloc,
@@ -229,10 +230,11 @@ impl Page {
             contents: bytemuck::cast_slice(&identity_order()),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
-        let fringe_words = if blend { vertices as u64 / 6 } else { 1 };
+        // Two words (mask and tint) per 6-vertex slot.
+        let fringe_slots = if blend { vertices as u64 / 6 } else { 1 };
         let fringe = buffer(
             "chunk fringe",
-            fringe_words * 4,
+            fringe_slots * 8,
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         );
         let fringe_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -707,7 +709,7 @@ impl Pool {
         if self.blend && !fringe.is_empty() {
             queue.write_buffer(
                 &p.fringe,
-                (first / 6) as u64 * 4,
+                (first / 6) as u64 * 8,
                 bytemuck::cast_slice(fringe),
             );
         }

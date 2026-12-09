@@ -30,20 +30,34 @@ impl Fringe {
     pub const NONE: Fringe = Fringe { mask: 0, from: 0 };
 }
 
+/// In-plane axes of a face with normal along axis `d` (0 = x, 1 = y, 2 = z): the first axis is `u`, the second `v`.
+/// They match the shader's texel grid (shader.wgsl `fringe_over`): x faces run along z and y, y faces along x and z,
+/// z faces along x and y.
+const U_AXIS: [usize; 3] = [2, 0, 0];
+const V_AXIS: [usize; 3] = [1, 2, 1];
+
 /// The fringe on the top face of the block at padded cell (x, y, z) (see `mesh::pidx`). The caller only asks for
 /// exposed top faces. `rank[id]` is the block's blend rank: a neighbour spills when its rank is strictly higher than the
 /// block's own, so equal ranks never fight and the top-ranked block always keeps its surface.
 pub fn top_fringe(p: &[BlockId], rank: &[u8], x: usize, y: usize, z: usize) -> Fringe {
-    let own = p[pidx(x, y, z)];
+    face_fringe(p, rank, [x, y, z], 1)
+}
+
+/// The fringe on the exposed face of the block at padded cell `c` whose normal is along axis `d`. Its neighbours are the
+/// cells beside it in the face's own plane, so a side or bottom face blends with the blocks next to it as a top does.
+pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fringe {
+    let own = p[pidx(c[0], c[1], c[2])];
     let own_rank = rank[own as usize];
     if own_rank == 0 {
         return Fringe::NONE;
     }
-    // Rank of the neighbour at (x + dx, z + dz) on the same level, and its id.
-    let at = |dx: isize, dz: isize| {
-        let nx = (x as isize + dx) as usize;
-        let nz = (z as isize + dz) as usize;
-        p[pidx(nx, y, nz)]
+    let (ua, va) = (U_AXIS[d], V_AXIS[d]);
+    // The cell at (du, dv) in the face's plane.
+    let at = |du: isize, dv: isize| {
+        let mut q = [c[0] as isize, c[1] as isize, c[2] as isize];
+        q[ua] += du;
+        q[va] += dv;
+        p[pidx(q[0] as usize, q[1] as usize, q[2] as usize)]
     };
     let spills = |id: BlockId| rank[id as usize] > own_rank;
     let mut mask = 0u8;
@@ -60,8 +74,8 @@ pub fn top_fringe(p: &[BlockId], rank: &[u8], x: usize, y: usize, z: usize) -> F
         (0, 1, SIDE_PZ),
         (0, -1, SIDE_NZ),
     ];
-    for &(dx, dz, bit) in &sides {
-        let id = at(dx, dz);
+    for &(du, dv, bit) in &sides {
+        let id = at(du, dv);
         if spills(id) {
             mask |= bit;
             note(id, rank[id as usize], &mut from);
@@ -74,8 +88,8 @@ pub fn top_fringe(p: &[BlockId], rank: &[u8], x: usize, y: usize, z: usize) -> F
         (1, -1, CORNER_PXNZ, SIDE_PX | SIDE_NZ),
         (-1, -1, CORNER_NXNZ, SIDE_NX | SIDE_NZ),
     ];
-    for &(dx, dz, bit, sides_bit) in &corners {
-        let id = at(dx, dz);
+    for &(du, dv, bit, sides_bit) in &corners {
+        let id = at(du, dv);
         if spills(id) && mask & sides_bit == 0 {
             mask |= bit;
             note(id, rank[id as usize], &mut from);
@@ -162,5 +176,18 @@ mod tests {
         let f = top_fringe(&q, &r, 4, 4, 4);
         assert_eq!(f.from, Block::Grass as BlockId);
         assert_eq!(f.mask, SIDE_PX | SIDE_NX);
+    }
+
+    #[test]
+    fn a_side_face_takes_its_in_plane_neighbours() {
+        // A stone x-face: its plane runs along z and y, so grass at +z is the +u side (SIDE_PX).
+        let mut q = vec![Block::Stone as BlockId; P * P * P];
+        q[pidx(4, 4, 5)] = Block::Grass as BlockId;
+        let f = face_fringe(&q, &rank_table(), [4, 4, 4], 0);
+        assert_eq!(f.mask, SIDE_PX);
+        assert_eq!(f.from, Block::Grass as BlockId);
+        // The same grass seen from the x-face direction only counts when it lies in that plane.
+        let g = face_fringe(&q, &rank_table(), [4, 4, 4], 2);
+        assert_eq!(g.mask, 0);
     }
 }
