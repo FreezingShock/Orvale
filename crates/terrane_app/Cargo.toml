@@ -9,10 +9,10 @@ terrane_core = { path = "../terrane_core" }
 orvale_core = { path = "../orvale_core" }
 terrane_ui = { path = "../terrane_ui" }
 terrane_props = { path = "../terrane_props" }
-egui = "0.31.1"
+egui = "0.38"
 # Pinned to the wgpu 24 API on purpose: this file was written without a compiler to check it,
 # and 24 is the version its calls are written against. Upgrade to 30 once it runs.
-wgpu = "24.0"
+wgpu = "30"
 winit = "0.30"
 pollster = "0.4"
 glam = "0.29"
