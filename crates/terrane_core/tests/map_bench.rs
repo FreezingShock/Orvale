@@ -54,7 +54,9 @@ fn tile_timings() {
     println!("raster: {per:.2} ms per tile ({n} tiles)");
 
     let keys: Vec<(i32, i32)> = (0..n as i32).map(|k| (k % side, k / side)).collect();
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(8);
     let t = Instant::now();
     let one = terrane_core::map::raster_many(&store, &keys, &LOOK, 1);
     let serial = t.elapsed().as_secs_f64() * 1e3;
@@ -68,9 +70,16 @@ fn tile_timings() {
     let _ = std::fs::remove_dir_all(&dir);
     let t = Instant::now();
     let saved = store.save(&dir).unwrap();
-    println!("save: {:.1} ms for {saved} tiles", t.elapsed().as_secs_f64() * 1e3);
+    println!(
+        "save: {:.1} ms for {saved} tiles",
+        t.elapsed().as_secs_f64() * 1e3
+    );
     let t = Instant::now();
     let back = MapStore::load(&dir);
-    println!("load: {:.1} ms for {} tiles", t.elapsed().as_secs_f64() * 1e3, back.len());
+    println!(
+        "load: {:.1} ms for {} tiles",
+        t.elapsed().as_secs_f64() * 1e3,
+        back.len()
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
