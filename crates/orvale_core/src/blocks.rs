@@ -149,7 +149,7 @@ const BASE_DEFS: [BlockDef; 85] = [
 /// same colour, hardness, tool and material, and the same art (`block_art`, looked up by the base). Ground slabs
 /// (turf, soil, sand, snow, trails, rock) pave paths; the wood ones follow the planks. A bottom slab is the item: it
 /// is what the bag holds, what a break drops and what the creative menu lists. The top slab is its other state.
-pub const SLABS: [(&str, &str, &str); 25] = [
+pub const SLABS: [(&str, &str, &str); 27] = [
     ("plank", "plank_slab", "plank_slab_top"),
     ("birch_plank", "birch_plank_slab", "birch_plank_slab_top"),
     ("dark_plank", "dark_plank_slab", "dark_plank_slab_top"),
@@ -176,6 +176,8 @@ pub const SLABS: [(&str, &str, &str); 25] = [
     ("acacia_plank", "acacia_plank_slab", "acacia_plank_slab_top"),
     ("willow_plank", "willow_plank_slab", "willow_plank_slab_top"),
     ("palm_plank", "palm_plank_slab", "palm_plank_slab_top"),
+    ("tile", "tile_slab", "tile_slab_top"),
+    ("thatch", "thatch_slab", "thatch_slab_top"),
 ];
 
 /// The fences: the plank each is made of, and the fence's name. A fence is one block id; the posts and rails it draws
@@ -293,7 +295,7 @@ pub const TERRAIN2_SLABS: [(&str, &str, &str); 2] = [
 /// The stairs: 15 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
 /// times half (bottom, then top = upside down). The first state of each material is the item: a bag holds the south
 /// bottom stair, and a break drops it. The corner shape is not an id: it comes from the neighbours (`stairs`).
-pub const STAIR_BASES: [&str; 15] = [
+pub const STAIR_BASES: [&str; 18] = [
     "plank",
     "birch_plank",
     "dark_plank",
@@ -304,6 +306,9 @@ pub const STAIR_BASES: [&str; 15] = [
     "palm_plank",
     "cobble",
     "stone",
+    "tile",
+    "thatch",
+    "dark_stone",
     "granite",
     "andesite",
     "slate",
@@ -311,7 +316,7 @@ pub const STAIR_BASES: [&str; 15] = [
     "calcite",
 ];
 /// Stair block names, `STAIR_STATES` per material in the order of `STAIR_BASES`.
-const STAIR_NAMES: [&str; 120] = [
+const STAIR_NAMES: [&str; 144] = [
     "plank_stair_south",
     "plank_stair_south_top",
     "plank_stair_north",
@@ -392,6 +397,30 @@ const STAIR_NAMES: [&str; 120] = [
     "stone_stair_east_top",
     "stone_stair_west",
     "stone_stair_west_top",
+    "tile_stair_south",
+    "tile_stair_south_top",
+    "tile_stair_north",
+    "tile_stair_north_top",
+    "tile_stair_east",
+    "tile_stair_east_top",
+    "tile_stair_west",
+    "tile_stair_west_top",
+    "thatch_stair_south",
+    "thatch_stair_south_top",
+    "thatch_stair_north",
+    "thatch_stair_north_top",
+    "thatch_stair_east",
+    "thatch_stair_east_top",
+    "thatch_stair_west",
+    "thatch_stair_west_top",
+    "dark_stone_stair_south",
+    "dark_stone_stair_south_top",
+    "dark_stone_stair_north",
+    "dark_stone_stair_north_top",
+    "dark_stone_stair_east",
+    "dark_stone_stair_east_top",
+    "dark_stone_stair_west",
+    "dark_stone_stair_west_top",
     "granite_stair_south",
     "granite_stair_south_top",
     "granite_stair_north",
