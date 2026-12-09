@@ -1362,6 +1362,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The glass pane pieces (`panes`), on the same grid.
+    .chain(
+        crate::panes::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     // The fences' posts and rails (`carpentry`), on the same grid.
     .chain(
         crate::carpentry::sprites()
@@ -1540,8 +1551,8 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), all.len());
         // Stair sprites: 40 per material (4 facings, 2 halves, 5 shapes). Five materials were added with diorite
-        // and calcite's stairs, so 200 more than before.
-        assert_eq!(all.len(), 264 + 400 + 200);
+        // and calcite's stairs, so 200 more than before. The glass pane adds 25.
+        assert_eq!(all.len(), 264 + 400 + 25 + 200);
     }
 
     #[test]
@@ -1579,6 +1590,8 @@ mod tests {
                 && s.name != "model_lantern_hanging"
                 // rails and the corner rails run beside the post, at rail height
                 && !(s.name.starts_with("model_fence_") && !s.name.ends_with("_post"))
+                // a pane is cut off at its top and bottom rows; `panes` tests those rows
+                && !s.name.starts_with("glass_pane_")
             {
                 assert!(s.voxels.iter().any(|v| v.y == 0), "{} floats", s.name);
             }

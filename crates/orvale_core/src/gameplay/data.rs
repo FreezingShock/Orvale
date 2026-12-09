@@ -1266,6 +1266,15 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         ingredients: &[("stone", 2)],
     },
     Recipe {
+        key: "glass_pane",
+        name: "Glass Pane",
+        makes: Makes::Items {
+            key: "glass_pane",
+            count: 16,
+        },
+        ingredients: &[("glass", 6)],
+    },
+    Recipe {
         key: "lantern",
         name: "Lantern",
         makes: Makes::Items {

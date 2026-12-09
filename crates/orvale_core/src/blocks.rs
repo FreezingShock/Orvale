@@ -437,8 +437,12 @@ const STAIR_NAMES: [&str; 120] = [
 pub const STAIR_STATES: usize = 8;
 /// The first stair id: the stairs are the last block ids (`build` appends them after the crops).
 pub const FIRST_STAIR_ID: usize = TOTAL_BEFORE_STAIRS;
+/// The glass pane, last of all (`panes`): one id.
+pub const PANE: &str = "glass_pane";
+
 const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + STAIR_BASES.len() * STAIR_STATES
+    + 1
     + TERRAIN2_DEFS.len()
     + TERRAIN2_SLABS.len() * 2;
 
@@ -607,6 +611,8 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         k += 1;
     }
+    out[at] = pane_def();
+    at += 1;
     let mut t = 0;
     while t < TERRAIN2_DEFS.len() {
         out[at] = TERRAIN2_DEFS[t];
@@ -629,6 +635,16 @@ const fn build() -> [BlockDef; TOTAL] {
         ts += 1;
     }
     out
+}
+
+/// The glass pane: a model the body walks through; it joins its neighbours in the prop layer (`panes`).
+const fn pane_def() -> BlockDef {
+    BlockDef {
+        name: PANE,
+        shape: Shape::Model,
+        solid: false,
+        ..base_def("glass")
+    }
 }
 
 const fn fence_def(f: usize) -> BlockDef {
@@ -887,20 +903,24 @@ mod tests {
                 + TERRAIN_SLABS.len() * 2
                 + DOORS.len() * 8
                 + STAIR_BASES.len() * STAIR_STATES
+                + 1 // the glass pane, after the stairs
                 + TERRAIN2_DEFS.len()
                 + TERRAIN2_SLABS.len() * 2
         );
         // The terrain set, the doors, the stairs, then the second terrain set (diorite and calcite) last of all.
         let stairs = STAIR_BASES.len() * STAIR_STATES;
         let doors = DOORS.len() * 8;
+        // The glass pane comes after the stairs; the second terrain set is last of all.
+        let pane = 1;
         let t2 = TERRAIN2_DEFS.len() + TERRAIN2_SLABS.len() * 2;
-        let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + t2;
+        let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + pane + t2;
         assert_eq!(DEFS[DEFS.len() - tail].name, "coarse_dirt");
         assert_eq!(
-            DEFS[DEFS.len() - t2 - stairs - doors - 1].name,
+            DEFS[DEFS.len() - t2 - pane - stairs - doors - 1].name,
             "slate_slab_top"
         );
-        assert_eq!(DEFS[DEFS.len() - t2 - 1].name, "calcite_stair_west_top");
+        assert_eq!(DEFS[DEFS.len() - t2 - 1].name, "glass_pane");
+        assert_eq!(DEFS[DEFS.len() - t2 - 2].name, "calcite_stair_west_top");
         assert_eq!(DEFS[DEFS.len() - 1].name, "calcite_slab_top");
         assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");
         // The farming blocks come after the logs, and the crop stages after them.
