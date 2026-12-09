@@ -94,7 +94,7 @@ jobs:
       # the desktop win the CPU, and cap cargo's parallel jobs (12 of 24 threads). GitHub's machine skips both.
       - name: Keep the PC responsive (self-hosted only)
         if: ${{ vars.WINDOWS_SELF_HOSTED == 'true' }}
-        shell: pwsh
+        shell: powershell
         run: |
           Get-Process -Name 'Runner.Worker' -ErrorAction SilentlyContinue | ForEach-Object { $_.PriorityClass = 'BelowNormal' }
           "CARGO_BUILD_JOBS=12" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
