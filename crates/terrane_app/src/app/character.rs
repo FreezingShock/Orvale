@@ -1703,7 +1703,7 @@ fn spans(
 /// The shrine tooltip: style 2 (sharp chamfered plate, lined border, gold accents), right of the crosshair.
 fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
     use crate::menu::look::{alpha, body_font, display_font};
-    use egui::{Align2, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
+    use egui::{Align2, Id, LayerId, Order, Pos2, Rect, Vec2};
     let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("button-tip")));
     let screen = ctx.screen_rect();
     let skill_c = blook::colour(tip.skill);
