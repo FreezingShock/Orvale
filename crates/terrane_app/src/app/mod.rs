@@ -60,6 +60,8 @@ struct App {
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
+    /// Mesh, solid and prop messages the world has sent and the app has not yet taken (see `worker::MESH_BACKLOG`).
+    backlog: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     world_thread: Option<std::thread::JoinHandle<()>>,
     /// Worker threads of worlds that were replaced by a seed change. Each one saves its chunks in the
     /// background; they are joined when the app closes.
@@ -207,7 +209,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
     let on_battery = crate::power::on_battery();
-    let (to_world, from_world, world_thread, map_link) = worker::start_world(
+    let (to_world, from_world, world_thread, map_link, backlog) = worker::start_world(
         seed,
         view,
         settings.effective_leaf_quality(settings.saver_on(on_battery)),
@@ -252,6 +254,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         gpu: None,
         to_world,
         from_world,
+        backlog,
         world_thread: Some(world_thread),
         retired: Vec::new(),
         player: Player::new(pos, start_yaw, start_pitch),
@@ -480,7 +483,7 @@ impl App {
         // The new world's own player (a new world starts a new player at its spawn).
         self.load_player(seed);
         let view = (self.settings.view_distance, self.settings.detail_levels);
-        let (to_world, from_world, thread, map_link) = worker::start_world(
+        let (to_world, from_world, thread, map_link, backlog) = worker::start_world(
             seed,
             view,
             self.settings.effective_leaf_quality(self.saver()),
@@ -493,6 +496,7 @@ impl App {
         ]));
         self.to_world = to_world;
         self.from_world = from_world;
+        self.backlog = backlog;
         self.world_thread = Some(thread);
         self.sent_centre = [i32::MAX; 3];
         if let Some(gpu) = self.gpu.as_mut() {
