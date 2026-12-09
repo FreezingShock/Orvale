@@ -905,6 +905,9 @@ impl Pool {
                 continue;
             }
             pass.set_vertex_buffer(0, self.pages[e.page].vertices.slice(..));
+            // The world pipeline reads the page's fringe group at index 2. draw_indirect binds it per page,
+            // and this CPU path must too, or TERRANE_AB_NO_INDIRECT=1 panics on the first frame.
+            pass.set_bind_group(2, &self.pages[e.page].fringe_bind, &[]);
             if e.hidden {
                 continue;
             }
