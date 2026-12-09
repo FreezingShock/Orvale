@@ -1,0 +1,32 @@
+# Creative search box: it takes the keyboard as the window opens (no click), typed text goes straight into it, and
+# the keys still work. Escape closes the window with text in the search. With an empty search the Pack key (E) closes
+# it. Window at 1280x720 in the 1280x800 screen. Needs `cheats = true` in the settings file for /gamemode.
+# Bug this catches: the box not focused on open (the typed text goes nowhere, so the expect fails), or the empty-search
+# close key stops working.
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+chat open
+chat type /gamemode creative
+chat send
+wait 10
+key tap KeyE
+wait 8
+expect pack open
+expect creative search
+menu type stone
+wait 8
+expect creative search stone
+shot creative_search_typed
+key tap Escape
+wait 8
+expect pack closed
+key tap KeyE
+wait 8
+expect pack open
+expect creative search
+key tap KeyE
+wait 8
+expect pack closed
+log done
+quit
