@@ -1362,17 +1362,6 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
-    // The glass pane pieces (`panes`), on the same grid.
-    .chain(
-        crate::panes::sprites()
-            .into_iter()
-            .map(|(name, voxels)| Sprite {
-                name,
-                kind: Prop,
-                grid: crate::models::GRID,
-                voxels,
-            }),
-    )
     // The fences' posts and rails (`carpentry`), on the same grid.
     .chain(
         crate::carpentry::sprites()
@@ -1539,7 +1528,7 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 264 + 25);
+        assert_eq!(all.len(), 264);
     }
 
     #[test]

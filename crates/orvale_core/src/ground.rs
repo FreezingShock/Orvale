@@ -126,7 +126,6 @@ impl PlantContent for GroundPlants {
         out: &mut Vec<Prop>,
     ) {
         crate::carpentry::rail_props(block, x, y, z, near, out);
-        crate::panes::props(block, x, y, z, near, out);
     }
 
     fn placed(

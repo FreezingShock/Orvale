@@ -246,7 +246,7 @@ static COLLIDER_BOXES: std::sync::RwLock<[[f32; 6]; ID_SPACE]> =
 static TALL_COLLIDERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Most collision boxes one cell can have from a shape rule (a stair with an inner corner has three).
-pub const MAX_BOXES: usize = 4;
+pub const MAX_BOXES: usize = 8;
 
 /// The collision boxes of one cell, from a shape rule: `n` of the `MAX_BOXES` are used.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -269,11 +269,29 @@ pub type ShapeRule = fn(BlockId, &mut dyn FnMut(i32, i32, i32) -> BlockId) -> Op
 
 static SHAPED_MARKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
     [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
-static SHAPE_RULE: std::sync::RwLock<Option<ShapeRule>> = std::sync::RwLock::new(None);
+static SHAPE_RULES: std::sync::RwLock<Vec<ShapeRule>> = std::sync::RwLock::new(Vec::new());
+static TRANSLUCENT_MARKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
 
-/// Sets the shape rule for every block marked with `mark_shaped`.
+/// Adds a shape rule. Each rule is asked in turn for the blocks it covers (`shaped_boxes`), so a game can register
+/// several (stairs, panes) and none replaces another.
 pub fn set_shape_rule(rule: ShapeRule) {
-    *SHAPE_RULE.write().unwrap() = Some(rule);
+    SHAPE_RULES.write().unwrap().push(rule);
+}
+
+/// Marks `b` as translucent: its shaped faces go to the glass pass (`Mesh::shaped_glass`) and are drawn see-through.
+pub fn mark_translucent(b: BlockId) {
+    if b != AIR {
+        let (w, m) = bit_of(b);
+        TRANSLUCENT_MARKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Whether `b` is a translucent block (`mark_translucent`).
+#[inline]
+pub fn is_translucent(b: BlockId) -> bool {
+    let (w, m) = bit_of(b);
+    TRANSLUCENT_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
 }
 
 /// Marks `b` as a block whose collision comes from the shape rule, not from its one box.
@@ -291,8 +309,8 @@ pub fn shaped_boxes(b: BlockId, near: &mut dyn FnMut(i32, i32, i32) -> BlockId) 
     if SHAPED_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m == 0 {
         return None;
     }
-    let rule = (*SHAPE_RULE.read().unwrap())?;
-    rule(b, near)
+    let rules = SHAPE_RULES.read().unwrap();
+    rules.iter().find_map(|rule| rule(b, near))
 }
 
 /// Whether any collider reaches above its cell (so a lookup must read the cell below too).
