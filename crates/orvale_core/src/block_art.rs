@@ -39,6 +39,13 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
     if let Some(&(plank, _)) = blocks::FENCES.iter().find(|f| f.1 == name) {
         return art_for(plank, color);
     }
+    // A stair wears its material's art, as its slab and fence do: the name starts with the base's name.
+    if let Some(base) = blocks::STAIR_BASES
+        .iter()
+        .find(|b| name.starts_with(&format!("{b}_stair_")))
+    {
+        return art_for(base, color);
+    }
     // A log lying along an axis wears its upright log's art. The grain (which faces show the rings) is set in `table`.
     if let Some(&(base, _, _)) = blocks::AXIS_LOGS
         .iter()
