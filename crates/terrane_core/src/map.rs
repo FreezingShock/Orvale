@@ -701,6 +701,34 @@ pub fn raster_many(
     out
 }
 
+/// `summary_store` and `raster` for many coarse tiles at once, on `threads` threads (as `raster_many`). `keys` are
+/// (level, x, z); each tile is drawn from its own summary, so the tiles do not depend on each other.
+pub fn raster_summaries(
+    store: &MapStore,
+    keys: &[(u8, i32, i32)],
+    look: &Look,
+    threads: usize,
+) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = vec![Vec::new(); keys.len()];
+    let threads = threads.clamp(1, keys.len().max(1));
+    let work = std::sync::Mutex::new(keys.iter().zip(out.iter_mut()));
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| loop {
+                let item = work.lock().unwrap_or_else(|e| e.into_inner()).next();
+                let Some((&(level, x, z), slot)) = item else {
+                    break;
+                };
+                let sum = summary_store(store, (x, z), level);
+                let mut buf = vec![0u8; TILE_PX * TILE_PX * 4];
+                raster(&sum, (x, z), look, &mut buf);
+                *slot = buf;
+            });
+        }
+    });
+    out
+}
+
 /// The cells of the coarse level `level` around tile `key`, as a store that `raster` can draw. Each summary cell is one
 /// sample of the block cell at its centre, so a tile at level `level` is 64 summary cells across (the same 256 px as a
 /// level-0 tile, covering `TILE << level` blocks). The 3 x 3 tiles around `key` are included, as `raster` reads its

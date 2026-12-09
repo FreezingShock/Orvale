@@ -619,10 +619,17 @@ impl Worker {
             if need.is_empty() && loaded.is_empty() {
                 continue;
             }
-            let new_leaves = need
+            // A level-0 tile is one unit of work. A coarse summary is about 16 (a 2 x 2 block of level-0 costs,
+            // plus the 3 x 3 sampling), so a round with summaries holds fewer coarse tiles.
+            let new_leaves: usize = need
                 .iter()
-                .filter(|t| t.0 == 0 && !planned.contains(*t))
-                .count();
+                .filter(|t| !planned.contains(*t))
+                .map(|t| match (t.0, self.summary) {
+                    (0, _) => 1,
+                    (_, true) => 16,
+                    _ => 0,
+                })
+                .sum();
             if chosen > 0 && leaves + new_leaves > PREFETCH_LEAVES {
                 break;
             }
@@ -653,8 +660,25 @@ impl Worker {
                 fresh.push(*k);
             }
         }
+        // Summaries: every coarse tile of the round at once, on the draw threads (they do not depend on each other).
+        if self.summary {
+            let coarse: Vec<Key> = plan[1..].iter().flatten().copied().collect();
+            if !coarse.is_empty() {
+                let rgba = {
+                    let store = self.store();
+                    terrane_core::map::raster_summaries(&store, &coarse, &look, self.threads)
+                };
+                for (k, img) in coarse.into_iter().zip(rgba) {
+                    built.insert(k, img);
+                    fresh.push(k);
+                }
+            }
+        }
         // Coarser levels: each tile from its four children, which are built, read from disk, or (not near ground) cloud.
         for level in 1..LEVELS as usize {
+            if self.summary {
+                break;
+            }
             for &k in &plan[level] {
                 if self.summary {
                     let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
