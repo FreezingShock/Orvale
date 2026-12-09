@@ -94,10 +94,17 @@ jobs:
       # the desktop win the CPU, and cap cargo's parallel jobs (12 of 24 threads). GitHub's machine skips both.
       - name: Keep the PC responsive (self-hosted only)
         if: ${{ vars.WINDOWS_SELF_HOSTED == 'true' }}
-        shell: pwsh
+        # Windows PowerShell (always installed on Windows), not pwsh, and never fails the job: a missed priority only
+        # costs responsiveness, not a result.
+        shell: powershell
         run: |
-          Get-Process -Name 'Runner.Worker' -ErrorAction SilentlyContinue | ForEach-Object { $_.PriorityClass = 'BelowNormal' }
+          try {
+            Get-Process -Name 'Runner.Worker' -ErrorAction SilentlyContinue | ForEach-Object { $_.PriorityClass = 'BelowNormal' }
+          } catch {
+            Write-Host "Could not lower the runner priority: $_"
+          }
           "CARGO_BUILD_JOBS=12" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        continue-on-error: true
       # Self-hosted only: the toolchain action runs bash. Git for Windows provides bash, so put its bin folder on PATH
       # for the steps after this one, and stop with a clear message if it isn't installed.
       - name: Put Git for Windows bash on PATH (self-hosted only)
