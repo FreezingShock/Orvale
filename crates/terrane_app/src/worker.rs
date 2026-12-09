@@ -234,6 +234,17 @@ pub(crate) fn world_limit() -> terrane_core::bounds::Limit {
 /// them back level by level while chunks load; this only bounds the memory of old chunks kept for them in a flight
 /// the loader cannot keep up with.
 const RINGS_WAIT: Duration = Duration::from_secs(6);
+/// Sums over one 2 s window of the stream log (see `win` in `worker`).
+#[derive(Default)]
+struct StreamWindow {
+    batches: u32,
+    chunks: usize,
+    prepare: f32,
+    wait: f32,
+    select: f32,
+    selects: u32,
+}
+
 /// A camera step of this many blocks in one message is a teleport (see `teleported`).
 const TELEPORT_STEP: i32 = 96;
 
@@ -359,8 +370,11 @@ fn worker(
     // `TERRANE_STREAM_LOG=1`: the wait from a chunk first being wanted to its batch starting, printed every 2 s.
     let stream_log = std::env::var_os("TERRANE_STREAM_LOG").is_some();
     let mut wanted_at: HashMap<ChunkPos, Instant> = HashMap::new();
-    let mut lag_ms: Vec<(u8, f32)> = Vec::new();
+    let mut lag_ms: Vec<(u8, f32, bool)> = Vec::new(); // level, wait in ms, ground bare when its batch started
     let mut lag_print = Instant::now();
+    // `TERRANE_STREAM_LOG` timings of the 2 s window: batches started, chunks in them, seconds spent preparing batches
+    // (`mesher::start`, serial on this thread), waiting for meshes (`send_batch`), and in the reselect.
+    let mut win = StreamWindow::default();
     let mut sel_cam = [i32::MIN / 2; 3]; // the camera the current selection was made for
                                          // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
     let mut fluid = terrane_core::fluid::Fluid::new();
@@ -650,6 +664,7 @@ fn worker(
             let _ = save_world(&mut world, &tx, &mut failing);
         }
         if dirty {
+            let select_t = Instant::now();
             dirty = false;
             sel_cam = cam;
             // Past the world border nothing is wanted: no chunk is queued, generated or meshed there.
@@ -740,6 +755,8 @@ fn worker(
             };
             queue.reverse();
             queued = queue.iter().copied().collect();
+            win.select += select_t.elapsed().as_secs_f32();
+            win.selects += 1;
         }
         // Batches are prepared on this thread and meshed on the pool. The next batch is prepared while the one in
         // flight is meshed, then the one in flight is sent. Batches go out in the order they were taken.
@@ -752,19 +769,45 @@ fn worker(
         if stream_log {
             for (p, _) in &batch {
                 if let Some(t) = wanted_at.remove(p) {
-                    lag_ms.push((p.lod, t.elapsed().as_secs_f32() * 1000.0));
+                    lag_ms.push((
+                        p.lod,
+                        t.elapsed().as_secs_f32() * 1000.0,
+                        ground_is_bare(*p, &masks, view.1),
+                    ));
                 }
             }
-            if lag_print.elapsed() >= Duration::from_secs(2) && !lag_ms.is_empty() {
+            if lag_print.elapsed() >= Duration::from_secs(2) {
                 lag_print = Instant::now();
-                for lod in 0..3u8 {
-                    let v: Vec<f32> = lag_ms.iter().filter(|l| l.0 == lod).map(|l| l.1).collect();
-                    if !v.is_empty() {
+                eprintln!(
+                    "stream loop: {} batches, {} chunks, prepare {:.0} ms, mesh wait {:.0} ms, reselect {:.0} ms ({}x), queue {}, on screen {}, stale {}",
+                    win.batches,
+                    win.chunks,
+                    win.prepare * 1000.0,
+                    win.wait * 1000.0,
+                    win.select * 1000.0,
+                    win.selects,
+                    queue.len(),
+                    masks.len(),
+                    stale.len()
+                );
+                win = StreamWindow::default();
+                for lod in 0..view.1 {
+                    let stat = |bare: Option<bool>| {
+                        let v: Vec<f32> = lag_ms
+                            .iter()
+                            .filter(|l| l.0 == lod && bare.is_none_or(|b| b == l.2))
+                            .map(|l| l.1)
+                            .collect();
                         let max = v.iter().cloned().fold(0.0, f32::max);
-                        let mean = v.iter().sum::<f32>() / v.len() as f32;
+                        let mean = v.iter().sum::<f32>() / v.len().max(1) as f32;
+                        (v.len(), mean, max)
+                    };
+                    let (n, mean, max) = stat(None);
+                    if n > 0 {
+                        // `bare`: chunks whose ground nothing drew when they started. Only these were holes.
+                        let (bn, bmean, bmax) = stat(Some(true));
                         eprintln!(
-                            "stream lod{lod}: {} chunks, wait mean {mean:.0} ms, max {max:.0} ms, queued {}",
-                            v.len(),
+                            "stream lod{lod}: {n} chunks, wait mean {mean:.0} ms, max {max:.0} ms; bare {bn}, mean {bmean:.0} ms, max {bmax:.0} ms; queued {}",
                             queue.len()
                         );
                     }
@@ -812,22 +855,34 @@ fn worker(
         let batch_pos: Vec<ChunkPos> = batch.iter().map(|(p, _)| *p).collect();
         let next = match (inflight.take(), batch.is_empty()) {
             (Some(cur), false) => {
+                let t = Instant::now();
+                win.chunks += batch.len();
+                win.batches += 1;
                 let nxt = start(&mut world, batch);
                 feed_map(&world, map_cols);
+                win.prepare += t.elapsed().as_secs_f32();
+                let t = Instant::now();
                 if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
                     return;
                 }
+                win.wait += t.elapsed().as_secs_f32();
                 Some(nxt)
             }
             (Some(cur), true) => {
+                let t = Instant::now();
                 if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
                     return;
                 }
+                win.wait += t.elapsed().as_secs_f32();
                 None
             }
             (None, false) => {
+                let t = Instant::now();
+                win.chunks += batch.len();
+                win.batches += 1;
                 let nxt = start(&mut world, batch);
                 feed_map(&world, map_cols);
+                win.prepare += t.elapsed().as_secs_f32();
                 Some(nxt)
             }
             (None, true) => None,
