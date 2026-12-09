@@ -257,7 +257,7 @@ pub fn area<R>(
             add(ui)
         });
     let inner = out.inner_rect;
-    let mut offset = out.state.offset().y;
+    let mut offset = out.state.clamped_offset().y;
     let track = Rect::from_min_max(
         pos2(inner.right() - BAR_W - 4.0, inner.top()),
         pos2(inner.right() - 4.0, inner.bottom()),
