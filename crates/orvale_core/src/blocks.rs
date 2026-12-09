@@ -270,7 +270,7 @@ pub const TERRAIN_SLABS: [(&str, &str, &str); 5] = [
     ("andesite", "andesite_slab", "andesite_slab_top"),
     ("slate", "slate_slab", "slate_slab_top"),
 ];
-const TOTAL: usize = BASE_DEFS.len()
+const TOTAL_BEFORE_STAIRS: usize = BASE_DEFS.len()
     + SLABS.len() * 2
     + FENCES.len()
     + WOOD_DEFS.len()
@@ -280,6 +280,109 @@ const TOTAL: usize = BASE_DEFS.len()
     + TERRAIN_DEFS.len()
     + TERRAIN_SLABS.len() * 2
     + DOORS.len() * 8;
+/// The stairs: 10 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
+/// times half (bottom, then top = upside down). The first state of each material is the item: a bag holds the south
+/// bottom stair, and a break drops it. The corner shape is not an id: it comes from the neighbours (`stairs`).
+pub const STAIR_BASES: [&str; 10] = [
+    "plank",
+    "birch_plank",
+    "dark_plank",
+    "spruce_plank",
+    "maple_plank",
+    "acacia_plank",
+    "willow_plank",
+    "palm_plank",
+    "cobble",
+    "stone",
+];
+/// Stair block names, `STAIR_STATES` per material in the order of `STAIR_BASES`.
+const STAIR_NAMES: [&str; 80] = [
+    "plank_stair_south",
+    "plank_stair_south_top",
+    "plank_stair_north",
+    "plank_stair_north_top",
+    "plank_stair_east",
+    "plank_stair_east_top",
+    "plank_stair_west",
+    "plank_stair_west_top",
+    "birch_plank_stair_south",
+    "birch_plank_stair_south_top",
+    "birch_plank_stair_north",
+    "birch_plank_stair_north_top",
+    "birch_plank_stair_east",
+    "birch_plank_stair_east_top",
+    "birch_plank_stair_west",
+    "birch_plank_stair_west_top",
+    "dark_plank_stair_south",
+    "dark_plank_stair_south_top",
+    "dark_plank_stair_north",
+    "dark_plank_stair_north_top",
+    "dark_plank_stair_east",
+    "dark_plank_stair_east_top",
+    "dark_plank_stair_west",
+    "dark_plank_stair_west_top",
+    "spruce_plank_stair_south",
+    "spruce_plank_stair_south_top",
+    "spruce_plank_stair_north",
+    "spruce_plank_stair_north_top",
+    "spruce_plank_stair_east",
+    "spruce_plank_stair_east_top",
+    "spruce_plank_stair_west",
+    "spruce_plank_stair_west_top",
+    "maple_plank_stair_south",
+    "maple_plank_stair_south_top",
+    "maple_plank_stair_north",
+    "maple_plank_stair_north_top",
+    "maple_plank_stair_east",
+    "maple_plank_stair_east_top",
+    "maple_plank_stair_west",
+    "maple_plank_stair_west_top",
+    "acacia_plank_stair_south",
+    "acacia_plank_stair_south_top",
+    "acacia_plank_stair_north",
+    "acacia_plank_stair_north_top",
+    "acacia_plank_stair_east",
+    "acacia_plank_stair_east_top",
+    "acacia_plank_stair_west",
+    "acacia_plank_stair_west_top",
+    "willow_plank_stair_south",
+    "willow_plank_stair_south_top",
+    "willow_plank_stair_north",
+    "willow_plank_stair_north_top",
+    "willow_plank_stair_east",
+    "willow_plank_stair_east_top",
+    "willow_plank_stair_west",
+    "willow_plank_stair_west_top",
+    "palm_plank_stair_south",
+    "palm_plank_stair_south_top",
+    "palm_plank_stair_north",
+    "palm_plank_stair_north_top",
+    "palm_plank_stair_east",
+    "palm_plank_stair_east_top",
+    "palm_plank_stair_west",
+    "palm_plank_stair_west_top",
+    "cobble_stair_south",
+    "cobble_stair_south_top",
+    "cobble_stair_north",
+    "cobble_stair_north_top",
+    "cobble_stair_east",
+    "cobble_stair_east_top",
+    "cobble_stair_west",
+    "cobble_stair_west_top",
+    "stone_stair_south",
+    "stone_stair_south_top",
+    "stone_stair_north",
+    "stone_stair_north_top",
+    "stone_stair_east",
+    "stone_stair_east_top",
+    "stone_stair_west",
+    "stone_stair_west_top",
+];
+/// How many states a material's stairs have.
+pub const STAIR_STATES: usize = 8;
+/// The first stair id: the stairs are the last block ids (`build` appends them after the crops).
+pub const FIRST_STAIR_ID: usize = TOTAL_BEFORE_STAIRS;
+const TOTAL: usize = TOTAL_BEFORE_STAIRS + STAIR_BASES.len() * STAIR_STATES;
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -419,6 +522,18 @@ const fn build() -> [BlockDef; TOTAL] {
             i += 1;
         }
         w += 1;
+    }
+    // The stairs, last: a model the body walks through, drawn by the prop layer, solid for nothing.
+    let mut k = 0;
+    while k < STAIR_NAMES.len() {
+        out[at] = BlockDef {
+            name: STAIR_NAMES[k],
+            shape: Shape::Model,
+            solid: false,
+            ..base_def(STAIR_BASES[k / STAIR_STATES])
+        };
+        at += 1;
+        k += 1;
     }
     out
 }
@@ -678,22 +793,28 @@ mod tests {
                 + TERRAIN_DEFS.len()
                 + TERRAIN_SLABS.len() * 2
                 + DOORS.len() * 8
+                + STAIR_BASES.len() * STAIR_STATES
         );
-        let end = DEFS.len() - DOORS.len() * 8;
-        // The terrain set is the last block of all: its slabs end the table.
-        let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2;
-        assert_eq!(DEFS[end - tail].name, "coarse_dirt");
-        assert_eq!(DEFS[end - 1].name, "slate_slab_top");
-        assert_eq!(DEFS[end - tail - 1].name, "wheat_flower");
+        // The terrain set, the doors, then the stairs: the stairs are the last blocks of all.
+        let stairs = STAIR_BASES.len() * STAIR_STATES;
+        let doors = DOORS.len() * 8;
+        let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs;
+        assert_eq!(DEFS[DEFS.len() - tail].name, "coarse_dirt");
+        assert_eq!(DEFS[DEFS.len() - stairs - doors - 1].name, "slate_slab_top");
+        assert_eq!(DEFS[DEFS.len() - 1].name, "stone_stair_west_top");
+        assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");
         // The farming blocks come after the logs, and the crop stages after them.
-        assert_eq!(DEFS[end - tail - CROP_DEFS.len() - 2].name, "tilled_dirt");
         assert_eq!(
-            DEFS[end - tail - CROP_DEFS.len() - 1].name,
+            DEFS[DEFS.len() - tail - CROP_DEFS.len() - 2].name,
+            "tilled_dirt"
+        );
+        assert_eq!(
+            DEFS[DEFS.len() - tail - CROP_DEFS.len() - 1].name,
             "wet_tilled_dirt"
         );
         // The log variants come before the farming blocks: `trunk_x` is the first of them.
         assert_eq!(
-            DEFS[end - tail - CROP_DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
+            DEFS[DEFS.len() - tail - CROP_DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
             "trunk_x"
         );
         // The first carpentry set keeps its ids: 20 slab pairs, then 3 fences, then the species woods, then the rest.
@@ -718,7 +839,7 @@ mod tests {
         assert_eq!((coal.power, coal.tool), (1, Tool::Pick));
         assert!(coal.hardness.is_some());
         assert_eq!(color(0), [0, 0, 0]);
-        assert_eq!(color(60000), [255, 0, 255]);
+        assert_eq!(color(u16::MAX), [255, 0, 255]);
     }
 }
 

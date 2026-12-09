@@ -241,9 +241,11 @@ fn worker(
     let door_lab = std::env::var_os("TERRANE_DOOR_LAB").is_some();
     // The log lab (TERRANE_LOG_LAB): every log in its three placements (`orvale_core::logs::lab_cells`).
     let logs = std::env::var_os("TERRANE_LOG_LAB").is_some();
+    // The stair lab (TERRANE_STAIR_LAB): every stair facing, half and corner, and a pitched roof (`stairs::lab_cells`).
+    let stair_lab = std::env::var_os("TERRANE_STAIR_LAB").is_some();
     // The farm lab (TERRANE_FARM_LAB): wet and dry tilled rows beside a water channel (`orvale_core::farming::lab_cells`).
     let farm = std::env::var_os("TERRANE_FARM_LAB").is_some();
-    let store = if gallery || lab || carpentry || door_lab || logs || farm || terrain {
+    let store = if gallery || lab || carpentry || door_lab || logs || farm || terrain || stair_lab {
         None
     } else {
         RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok()
@@ -299,6 +301,11 @@ fn worker(
     }
     if terrain {
         for ([x, y, z], id) in orvale_core::block_art::terrain_lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if stair_lab {
+        for ([x, y, z], id) in orvale_core::stairs::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -972,6 +979,18 @@ fn place_block(
     // A slab goes in as the half the aim asks for, or joins a slab of its kind into the whole block.
     if let Some((base, _)) = orvale_core::carpentry::slab_of(block) {
         return place_slab(world, sent, eye, dir, &hit, cell, base);
+    }
+    // A stair takes the half the hit asks for and faces the player. It stands in any open cell, like a fence.
+    if let Some((material, _)) = orvale_core::stairs::stair_of(block) {
+        let at_y = eye[1] + dir[1] * hit.distance - hit.block[1] as f32;
+        let stair = orvale_core::stairs::place_from_aim(hit.normal, at_y, dir);
+        let placed = orvale_core::stairs::stair_id(material, stair);
+        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
     }
     // A fence stands in any open cell: it needs nothing under it.
     if orvale_core::carpentry::is_fence(block) {
