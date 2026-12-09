@@ -166,6 +166,8 @@ pub enum Op {
     Millis(u64),
     /// Holds the script until the body has left the ground and come back down, or until the timeout (ms).
     Landed(u64),
+    /// Holds the script until the aim no longer meets this block, or until the timeout (ms).
+    AimOff(String, u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -175,6 +177,10 @@ enum Wait {
     Until(Instant),
     /// A shot was asked for and has not been saved yet.
     Shot,
+    /// Waiting for the aim to leave the block named in `Runner::aim_wait`, until the deadline.
+    AimOff {
+        deadline: Instant,
+    },
     /// Waiting for a landing. `airborne` is set once the feet have left the ground.
     Landed {
         deadline: Instant,
@@ -187,6 +193,8 @@ pub struct Runner {
     ops: Vec<Op>,
     pc: usize,
     wait: Wait,
+    /// The block the aim must leave, for a `wait_aim_off`.
+    aim_wait: String,
     /// The name of the shot the app must take this frame, while one is asked for.
     shot: Option<String>,
     /// The pointer as the script last moved it, in window pixels.
@@ -205,6 +213,7 @@ impl Runner {
             ops,
             pc: 0,
             wait: Wait::Idle,
+            aim_wait: String::new(),
             shot: None,
             pointer: [0.0, 0.0],
             mark: None,
@@ -226,7 +235,7 @@ impl Runner {
             Wait::Frames(_) => self.wait = Wait::Idle,
             Wait::Until(t) if now < t => return due,
             Wait::Until(_) => self.wait = Wait::Idle,
-            Wait::Shot | Wait::Landed { .. } => return due,
+            Wait::Shot | Wait::Landed { .. } | Wait::AimOff { .. } => return due,
             Wait::Idle => {}
         }
         while self.wait == Wait::Idle && self.pc < self.ops.len() && !self.quit {
@@ -242,6 +251,12 @@ impl Runner {
                 Op::Act(act) => due.push(act),
                 Op::Frames(n) => self.wait = Wait::Frames(n),
                 Op::Millis(ms) => self.wait = Wait::Until(now + Duration::from_millis(ms)),
+                Op::AimOff(name, ms) => {
+                    self.aim_wait = name;
+                    self.wait = Wait::AimOff {
+                        deadline: now + Duration::from_millis(ms),
+                    };
+                }
                 Op::Landed(ms) => {
                     self.wait = Wait::Landed {
                         deadline: now + Duration::from_millis(ms),
@@ -278,6 +293,25 @@ impl Runner {
     /// Called once per frame with the body's ground state, before `advance`. A `wait_landed` ends on the first
     /// ground contact after the body has been in the air, so the health read follows the landing's damage and
     /// comes before regeneration starts. It fails at its timeout.
+    /// Called once per frame with the name of the block the aim meets. A `wait_aim_off` ends once the aim no longer
+    /// meets the block it waits on; it fails at its timeout.
+    pub fn aim_frame(&mut self, aimed: &str, now: Instant) {
+        if let Wait::AimOff { deadline } = self.wait {
+            if aimed != self.aim_wait {
+                self.wait = Wait::Idle;
+                self.report
+                    .push(format!("wait_aim_off: the aim left {}", self.aim_wait));
+            } else if now >= deadline {
+                self.wait = Wait::Idle;
+                self.failed += 1;
+                self.report.push(format!(
+                    "FAIL wait_aim_off: still on {} at the timeout",
+                    self.aim_wait
+                ));
+            }
+        }
+    }
+
     pub fn landed_frame(&mut self, on_ground: bool, now: Instant) {
         if let Wait::Landed { deadline, airborne } = self.wait {
             if !on_ground {
@@ -370,6 +404,7 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         }
         ["wait_ms", ms] => ops.push(Op::Millis(num(ms)?)),
         ["wait_landed", ms] => ops.push(Op::Landed(num(ms)?)),
+        ["wait_aim_off", name, ms] => ops.push(Op::AimOff(name.to_string(), num(ms)?)),
         ["key", state, name] => {
             let code = key_code(name).ok_or_else(|| format!("unknown key {name}"))?;
             match *state {

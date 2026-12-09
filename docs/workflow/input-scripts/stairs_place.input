@@ -42,10 +42,13 @@ shot stairs_place_2_upside_down
 # 3. Break the stair from shot 1. The aim should then no longer meet a stair.
 stand 1201.5 181 1196.5 1.5708 -0.9
 wait_ms 2000
-# Survival breaks over time, so the button is held for a while.
+# Survival breaks over time. Hold the button only until the aim leaves the stair: a fixed hold also breaks the cobble
+# under it once the stair is gone, and the aim then finds nothing (the PC run got none). `/gamemode` does not change the
+# mode in this build, so the break stays in Survival.
 mouse down left
-wait_ms 6000
+wait_aim_off plank_stair_north 8000
 mouse up left
+wait_ms 800
 wait_ms 800
 expect aimed cobble
 shot stairs_place_3_break
