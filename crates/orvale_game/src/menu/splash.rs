@@ -52,7 +52,10 @@ pub fn paint(ctx: &Context, look: SplashLook) {
             );
             let bar = Rect::from_center_size(Pos2::new(c.x, c.y + 134.0), Vec2::new(BAR_W, BAR_H));
             p.rect_filled(bar, 0.0, color(theme::PANEL_HI));
-            let fill = Rect::from_min_size(bar.min, Vec2::new(BAR_W * look.progress.clamp(0.0, 1.0), BAR_H));
+            let fill = Rect::from_min_size(
+                bar.min,
+                Vec2::new(BAR_W * look.progress.clamp(0.0, 1.0), BAR_H),
+            );
             p.rect_filled(fill, 0.0, color(theme::EMBER));
         });
 }

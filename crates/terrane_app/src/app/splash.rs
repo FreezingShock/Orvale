@@ -20,7 +20,13 @@ pub struct Splash {
 impl Splash {
     /// The splash for this frame, or None once it has faded out. `first_frame` is whether a frame has been drawn,
     /// and `settled` whether the window has settled (see `frame.rs`).
-    pub fn look(&mut self, now: Instant, started: Instant, first_frame: bool, settled: bool) -> Option<SplashLook> {
+    pub fn look(
+        &mut self,
+        now: Instant,
+        started: Instant,
+        first_frame: bool,
+        settled: bool,
+    ) -> Option<SplashLook> {
         if self.done {
             return None;
         }
@@ -48,6 +54,10 @@ impl Splash {
         } else {
             (0.2, "Starting up")
         };
-        Some(SplashLook { alpha, progress, status })
+        Some(SplashLook {
+            alpha,
+            progress,
+            status,
+        })
     }
 }

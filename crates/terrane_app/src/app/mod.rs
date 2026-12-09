@@ -9,8 +9,8 @@ mod hand;
 mod input;
 mod notify;
 mod script;
-mod splash;
 mod sky;
+mod splash;
 mod swings;
 mod switcher;
 
@@ -547,7 +547,8 @@ impl App {
             None
         } else {
             let now = std::time::Instant::now();
-            self.splash.look(now, self.started, self.startup_logged, self.startup_settled)
+            self.splash
+                .look(now, self.started, self.startup_logged, self.startup_settled)
         };
         let open = self.game.menu_open();
         if !open && splash.is_none() {
