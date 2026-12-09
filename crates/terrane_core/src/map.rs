@@ -675,6 +675,32 @@ fn band_rgb(look: &Look, d: f32) -> [f32; 3] {
 
 /// Draws tile `key` of `store` at the finest level into `out` (`TILE_PX` square, RGBA, row by row). Ground not yet
 /// seen is drawn as cloud, with a soft rim where it meets explored ground.
+/// Draws every tile in `keys` (see `raster`) on `threads` threads and returns the images in the same order. The store
+/// is only read, so the threads share it. With `threads` 1 this is the same as calling `raster` for each tile.
+pub fn raster_many(
+    store: &MapStore,
+    keys: &[(i32, i32)],
+    look: &Look,
+    threads: usize,
+) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = vec![Vec::new(); keys.len()];
+    let threads = threads.clamp(1, keys.len().max(1));
+    // Each thread takes the next unclaimed tile, so a slow tile does not hold up the rest.
+    let work = std::sync::Mutex::new(keys.iter().zip(out.iter_mut()));
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| loop {
+                let item = work.lock().unwrap_or_else(|e| e.into_inner()).next();
+                let Some((&key, slot)) = item else { break };
+                let mut buf = vec![0u8; TILE_PX * TILE_PX * 4];
+                raster(store, key, look, &mut buf);
+                *slot = buf;
+            });
+        }
+    });
+    out
+}
+
 pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
     debug_assert_eq!(out.len(), TILE_PX * TILE_PX * 4);
     let (x0, z0) = (key.0 * TILE, key.1 * TILE);

@@ -80,6 +80,10 @@ pub enum Check {
     Chat(bool),
     Menu(bool),
     Selected(usize),
+    /// The creative window's selected tab: 0 is All, then the categories in order.
+    CreativeTab(usize),
+    /// The creative window's search text (one word, so `expect creative search stone`).
+    CreativeSearch(String),
     /// The bag key of the stack in the selected hotbar slot (`none` when the hand is empty).
     Held(String),
     /// The name of the block the aim meets (`none` when nothing is aimed at).
@@ -148,6 +152,8 @@ pub enum Act {
     Chat(bool),
     /// Types this text into the open chat box, as keys would.
     ChatType(String),
+    /// Types this text into the focused menu field (egui text), as the window's text input would.
+    MenuType(String),
     /// Sends the open chat box's line, as Enter does.
     ChatSend,
     Shot(String),
@@ -166,6 +172,8 @@ pub enum Op {
     Millis(u64),
     /// Holds the script until the body has left the ground and come back down, or until the timeout (ms).
     Landed(u64),
+    /// Holds the script until the aim no longer meets this block, or until the timeout (ms).
+    AimOff(String, u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -175,6 +183,10 @@ enum Wait {
     Until(Instant),
     /// A shot was asked for and has not been saved yet.
     Shot,
+    /// Waiting for the aim to leave the block named in `Runner::aim_wait`, until the deadline.
+    AimOff {
+        deadline: Instant,
+    },
     /// Waiting for a landing. `airborne` is set once the feet have left the ground.
     Landed {
         deadline: Instant,
@@ -187,6 +199,8 @@ pub struct Runner {
     ops: Vec<Op>,
     pc: usize,
     wait: Wait,
+    /// The block the aim must leave, for a `wait_aim_off`.
+    aim_wait: String,
     /// The name of the shot the app must take this frame, while one is asked for.
     shot: Option<String>,
     /// The pointer as the script last moved it, in window pixels.
@@ -205,6 +219,7 @@ impl Runner {
             ops,
             pc: 0,
             wait: Wait::Idle,
+            aim_wait: String::new(),
             shot: None,
             pointer: [0.0, 0.0],
             mark: None,
@@ -226,7 +241,7 @@ impl Runner {
             Wait::Frames(_) => self.wait = Wait::Idle,
             Wait::Until(t) if now < t => return due,
             Wait::Until(_) => self.wait = Wait::Idle,
-            Wait::Shot | Wait::Landed { .. } => return due,
+            Wait::Shot | Wait::Landed { .. } | Wait::AimOff { .. } => return due,
             Wait::Idle => {}
         }
         while self.wait == Wait::Idle && self.pc < self.ops.len() && !self.quit {
@@ -242,6 +257,12 @@ impl Runner {
                 Op::Act(act) => due.push(act),
                 Op::Frames(n) => self.wait = Wait::Frames(n),
                 Op::Millis(ms) => self.wait = Wait::Until(now + Duration::from_millis(ms)),
+                Op::AimOff(name, ms) => {
+                    self.aim_wait = name;
+                    self.wait = Wait::AimOff {
+                        deadline: now + Duration::from_millis(ms),
+                    };
+                }
                 Op::Landed(ms) => {
                     self.wait = Wait::Landed {
                         deadline: now + Duration::from_millis(ms),
@@ -278,6 +299,25 @@ impl Runner {
     /// Called once per frame with the body's ground state, before `advance`. A `wait_landed` ends on the first
     /// ground contact after the body has been in the air, so the health read follows the landing's damage and
     /// comes before regeneration starts. It fails at its timeout.
+    /// Called once per frame with the name of the block the aim meets. A `wait_aim_off` ends once the aim no longer
+    /// meets the block it waits on; it fails at its timeout.
+    pub fn aim_frame(&mut self, aimed: &str, now: Instant) {
+        if let Wait::AimOff { deadline } = self.wait {
+            if aimed != self.aim_wait {
+                self.wait = Wait::Idle;
+                self.report
+                    .push(format!("wait_aim_off: the aim left {}", self.aim_wait));
+            } else if now >= deadline {
+                self.wait = Wait::Idle;
+                self.failed += 1;
+                self.report.push(format!(
+                    "FAIL wait_aim_off: still on {} at the timeout",
+                    self.aim_wait
+                ));
+            }
+        }
+    }
+
     pub fn landed_frame(&mut self, on_ground: bool, now: Instant) {
         if let Wait::Landed { deadline, airborne } = self.wait {
             if !on_ground {
@@ -352,6 +392,15 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ops.push(Op::Act(Act::ChatType(text.to_string())));
         return Ok(());
     }
+    // `menu type <text>` types into the focused menu field, such as the creative search box.
+    if let Some(text) = code
+        .trim_start()
+        .trim_end_matches('\r')
+        .strip_prefix("menu type ")
+    {
+        ops.push(Op::Act(Act::MenuType(text.to_string())));
+        return Ok(());
+    }
     // `say <line>` opens the chat box, types the line and sends it, as a player would. A line that starts with a
     // slash runs as a command, for example `say /tp 0 80 0`.
     if let Some(text) = line.trim().strip_prefix("say ") {
@@ -370,6 +419,7 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         }
         ["wait_ms", ms] => ops.push(Op::Millis(num(ms)?)),
         ["wait_landed", ms] => ops.push(Op::Landed(num(ms)?)),
+        ["wait_aim_off", name, ms] => ops.push(Op::AimOff(name.to_string(), num(ms)?)),
         ["key", state, name] => {
             let code = key_code(name).ok_or_else(|| format!("unknown key {name}"))?;
             match *state {
@@ -533,6 +583,15 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "hand", "empty"] => ops.push(Op::Act(Act::Expect(Check::Hand(false)))),
         ["expect", "held", item] => ops.push(Op::Act(Act::Expect(Check::Held(item.to_string())))),
         ["expect", "aimed", name] => ops.push(Op::Act(Act::Expect(Check::Aimed(name.to_string())))),
+        ["expect", "creative", "tab", n] => {
+            ops.push(Op::Act(Act::Expect(Check::CreativeTab(num(n)?))))
+        }
+        ["expect", "creative", "search"] => {
+            ops.push(Op::Act(Act::Expect(Check::CreativeSearch(String::new()))))
+        }
+        ["expect", "creative", "search", text] => ops.push(Op::Act(Act::Expect(
+            Check::CreativeSearch(text.to_string()),
+        ))),
         ["expect", "selected", n] => {
             let n: usize = num(n)?;
             if n > 8 {

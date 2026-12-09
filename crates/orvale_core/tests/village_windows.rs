@@ -12,7 +12,7 @@ fn village_has_glass_windows_and_lanterns() {
                 if village::block(dx, dy, dz, seed) == Some(Block::Glass) {
                     glass += 1;
                 }
-                if village::state_block(dx, dy, dz).is_some() {
+                if village::state_block(dx, dy, dz, 7).is_some() {
                     lantern += 1;
                 }
             }

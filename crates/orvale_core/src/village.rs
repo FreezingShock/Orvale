@@ -31,11 +31,14 @@ impl SpawnContent for Spawn {
     fn height(&self) -> i32 {
         HEIGHT
     }
+    fn palette(&self) -> terrane_core::content::Palette {
+        crate::ids::terrain_palette()
+    }
     fn block(&self, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         block(dx, dy, dz, seed)
     }
-    fn state_block(&self, dx: i32, dy: i32, dz: i32, _seed: u64) -> Option<BlockId> {
-        state_block(dx, dy, dz)
+    fn state_block(&self, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
+        state_block(dx, dy, dz, seed)
     }
     fn surface(&self, dx: i32, dz: i32, seed: u64) -> Option<B> {
         surface(dx, dz, seed)
@@ -279,7 +282,7 @@ const HOUSES: [House; 9] = [
 ];
 
 /// The well, in the plaza's north-west half.
-const WELL: (i32, i32) = (-7, 6);
+const WELL: (i32, i32) = (-5, 10);
 /// Lampposts: a post of four fences with a fence arm at the top that reaches toward the plaza, and a lantern hanging
 /// from the arm (`lamppost_fence`, `lamppost_lantern`). Some stand along the roads.
 const LANTERNS: [(i32, i32); 13] = [
@@ -651,7 +654,7 @@ pub fn block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if let Some(b) = cairn(dx, dy, dz, seed) {
         return Some(b);
     }
-    if let Some(b) = well(dx, dy, dz) {
+    if let Some(b) = well(dx, dy, dz, seed) {
         return Some(b);
     }
     if let Some(b) = gate_post(dx, dy, dz, seed) {
@@ -694,56 +697,72 @@ impl House {
     }
 }
 
-/// The stacked stone cairn at the centre. Its lantern on top is the landmark's marker.
-/// The cairn's six stepped tiers (layers 4 to 9), bottom to top: (half-width in blocks, largest |dx| + |dz|).
-/// The corner limit cuts the corners of the wide tiers, and leaves the top tiers as full squares: a cut top
-/// tier would stick out single-block arms, which read as spikes. See `cairn`.
-const CAIRN_TIERS: [(i32, i32); 6] = [(3, 5), (3, 5), (2, 3), (2, 3), (1, 2), (1, 2)];
-
+/// The plaza's fountain, at the centre where the cairn stood. Its stone spire is the cairn's descendant and its
+/// lantern on top is still the landmark's marker. From the ground up: a round basin of water in a marble kerb, a
+/// pedestal of cairn stone, an upper bowl that holds water too, and a slim spire. Every part is round (a disc of
+/// radius r), so it reads as one fountain from every side, and nothing is wider than the old cairn's base.
 fn cairn(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     let r = ((dx * dx + dz * dz) as f32).sqrt();
-    if (1..=3).contains(&dy) && r < 4.5 {
-        return Some(B::Marble);
+    let stone = || {
+        if rand(seed ^ salt::VILLAGE_CAIRN, dx + dy * 7, dz - dy * 5) < 0.5 {
+            B::Stone
+        } else {
+            B::Cobble
+        }
+    };
+    match dy {
+        // The basin: water in the middle, a marble kerb round it that stands a block above the paving.
+        0 if r < 3.5 => Some(B::Water),
+        0 | 1 if (3.5..4.7).contains(&r) => Some(B::Marble),
+        // The pedestal.
+        1..=3 if r < 1.5 => Some(stone()),
+        // The upper bowl: a marble floor with a water pool and a rim.
+        4 if r < 2.7 => Some(B::Marble),
+        5 if r < 2.0 => Some(B::Water),
+        5 if r < 2.7 => Some(B::Marble),
+        // The spire, a single column with a cap, and the lantern.
+        5..=7 if r < 1.0 => Some(stone()),
+        8 if r < 1.5 => Some(B::Marble),
+        9 if r < 1.0 => Some(stone()),
+        10 if r < 1.0 => Some(B::Lantern),
+        _ => None,
     }
-    if (4..=9).contains(&dy) {
-        // Each pair of layers steps in by one block, so every step is a flat ledge. The wide tiers have their
-        // corners cut, so the diagonal sight lines into the plaza stay open. The old round tiers left
-        // single-block spikes at the rim.
-        let (half, corner) = CAIRN_TIERS[(dy - 4) as usize];
-        if dx.abs().max(dz.abs()) <= half && dx.abs() + dz.abs() <= corner {
-            return Some(
-                if rand(seed ^ salt::VILLAGE_CAIRN, dx + dy * 7, dz - dy * 5) < 0.5 {
-                    B::Stone
-                } else {
-                    B::Cobble
-                },
-            );
+}
+
+/// The well: a square kerb of stone with cut corners round a three by three pool, two fence posts on its east and
+/// west sides, and a gabled roof over the pool with a lantern hanging from it (`WELL_LANTERN`, a state block).
+/// The kerb is a step up from the paving, capped in cobble, so it reads as built, not dropped.
+fn well(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
+    let (x, z) = (dx - WELL.0, dz - WELL.1);
+    let ring = x.abs().max(z.abs());
+    if ring <= 1 && dy == 0 {
+        return Some(B::Water);
+    }
+    if ring == 2 && x.abs() + z.abs() <= 3 {
+        match dy {
+            0 => return Some(B::Stone),
+            1 => return Some(B::Cobble),
+            _ => {}
         }
     }
-    if dy == 10 && r < 1.0 {
-        return Some(B::Lantern);
+    // The roof: five long and three wide at the eaves, a ridge of three along it, on the posts.
+    if dy == 4 && x.abs() <= 2 && z.abs() <= 1 {
+        return Some(themed(seed, B::Tile));
+    }
+    if dy == 5 && x.abs() <= 1 && z == 0 {
+        return Some(themed(seed, B::Tile));
     }
     None
 }
 
-/// A well with a stone ring, a water pool, two posts and a small plank roof.
-fn well(dx: i32, dy: i32, dz: i32) -> Option<B> {
+/// The two posts of the well, fences standing on the kerb's east and west cells (`state_block`: a fence is a model).
+fn well_post(dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
     let (x, z) = (dx - WELL.0, dz - WELL.1);
-    let r2 = x * x + z * z;
-    if r2 <= 1 && dy == 0 {
-        return Some(B::Water);
-    }
-    if (2..=4).contains(&r2) && (dy == 0 || dy == 1) {
-        return Some(B::Stone);
-    }
-    if r2 == 4 && (x == 0 || z == 0) && (2..=3).contains(&dy) {
-        return Some(B::Trunk);
-    }
-    if r2 <= 5 && dy == 4 {
-        return Some(B::Plank);
-    }
-    None
+    (x.abs() == 2 && z == 0 && (2..=3).contains(&dy)).then(|| crate::carpentry::fence_id(0))
 }
+
+/// The lantern over the well's pool, hung from the roof.
+const WELL_LANTERN: (i32, i32, i32) = (WELL.0, 3, WELL.1);
 
 /// One house: floor, walls, windows and door, then its roof. Returns None for air.
 fn house(h: &House, dx: i32, dy: i32, dz: i32) -> Option<B> {
@@ -1124,15 +1143,80 @@ fn lamppost_fence(x: i32, z: i32, dx: i32, dy: i32, dz: i32) -> Option<BlockId> 
         return Some(fence);
     }
     let (ax, az) = lamppost_arm(x, z);
-    // The corner post beside the well has its arm under the well's roof already: the lantern hangs from the roof there,
-    // and a fence would cut a hole in it.
-    ((dx, dz) == (x + ax, z + az) && dy == 4 && well(dx, dy, dz).is_none()).then_some(fence)
+    ((dx, dz) == (x + ax, z + az) && dy == 4).then_some(fence)
 }
 
 /// The lantern under the arm of the lamppost at (`x`, `z`), if (`dx`, `dy`, `dz`) is its cell.
 fn lamppost_lantern(x: i32, z: i32, dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
     let (ax, az) = lamppost_arm(x, z);
     ((dx, dz) == (x + ax, z + az) && dy == 3).then_some(lantern_id(Attach::Ceiling))
+}
+
+/// How far a lamppost may move off a walkway, in blocks.
+const LAMP_SHIFT: i32 = 4;
+const LAMP_COUNT: usize = LANTERNS.len() + CORNER_POSTS.len();
+
+thread_local! {
+    static LAMP_CACHE: std::cell::RefCell<Option<(u64, Vec<u32>, [(i32, i32); LAMP_COUNT])>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Where the lampposts of `seed` stand. A post listed in `LANTERNS` that lands on a road's paving (the roads wind
+/// differently per seed) steps aside to the nearest cell beside the road, where its post, arm and lantern are clear.
+/// The ones on the plaza's paving stay where they are. Cached per thread: it depends on the seed and the arriving trails.
+fn lamp_spots(seed: u64) -> [(i32, i32); LAMP_COUNT] {
+    let key: Vec<u32> = approaches(seed).iter().map(|a| a.to_bits()).collect();
+    if let Some(found) = LAMP_CACHE.with(|c| match &*c.borrow() {
+        Some((s, k, spots)) if *s == seed && *k == key => Some(*spots),
+        _ => None,
+    }) {
+        return found;
+    }
+    let mut spots = [(0, 0); LAMP_COUNT];
+    for (i, &(x, z)) in LANTERNS.iter().chain(CORNER_POSTS.iter()).enumerate() {
+        spots[i] = lamp_spot(seed, x, z);
+    }
+    LAMP_CACHE.with(|c| *c.borrow_mut() = Some((seed, key, spots)));
+    spots
+}
+
+/// Whether a lamppost may stand at (`x`, `z`): outside the plaza's paving the cell must be beside a road, not on it,
+/// and the post, its arm and the lantern must stand in clear air with ground under the post.
+fn lamp_fits(seed: u64, x: i32, z: i32) -> bool {
+    let r = ((x * x + z * z) as f32).sqrt();
+    let plaza = r < disc_edge(x, z, seed) - 1.0;
+    if !plaza {
+        if crate::buttons::layout::ground(x, z).is_some() || field_ground(x, z).is_some() {
+            return false;
+        }
+        match path_edge(x, z, seed) {
+            Some((e, _)) if e < 0.6 => return false,
+            _ => {}
+        }
+    }
+    let (ax, az) = lamppost_arm(x, z);
+    (1..=4).all(|dy| block(x, dy, z, seed).is_none() && block(x + ax, dy, z + az, seed).is_none())
+}
+
+fn lamp_spot(seed: u64, x: i32, z: i32) -> (i32, i32) {
+    if lamp_fits(seed, x, z) {
+        return (x, z);
+    }
+    for d in 1..=LAMP_SHIFT {
+        for ox in -d..=d {
+            for oz in -d..=d {
+                if ox.abs().max(oz.abs()) != d {
+                    continue;
+                }
+                // Beside a road, not far from it: the verge, where a lamp belongs.
+                let near_road = path_edge(x + ox, z + oz, seed).is_some_and(|(e, _)| e < 2.2);
+                if near_road && lamp_fits(seed, x + ox, z + oz) {
+                    return (x + ox, z + oz);
+                }
+            }
+        }
+    }
+    (x, z)
 }
 
 /// The market's lantern: hung from the awning (at dy 3) over the counter.
@@ -1185,16 +1269,29 @@ fn dir_of(x: i32, z: i32) -> Dir {
 /// spawn. They lean on blocks that `block` describes, so the two together are the village; the lantern cell itself
 /// is clear in `block`. Standing lanterns (the cairn, the bell tower tip, the forge) are plain `Block::Lantern`,
 /// which is the lantern's floor state.
-pub fn state_block(dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
+pub fn state_block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
     if !(1..=9).contains(&dy) {
         return None;
     }
-    for &(x, z) in LANTERNS.iter().chain(CORNER_POSTS.iter()) {
-        if let Some(b) = lamppost_fence(x, z, dx, dy, dz) {
-            return Some(b);
-        }
-        if let Some(b) = lamppost_lantern(x, z, dx, dy, dz) {
-            return Some(b);
+    if let Some(b) = well_post(dx, dy, dz) {
+        return Some(b);
+    }
+    if (dx, dy, dz) == WELL_LANTERN {
+        return Some(lantern_id(Attach::Ceiling));
+    }
+    // Only cells near a lamppost need its (cached) place.
+    let near = LANTERNS
+        .iter()
+        .chain(CORNER_POSTS.iter())
+        .any(|&(x, z)| (dx - x).abs() <= LAMP_SHIFT + 1 && (dz - z).abs() <= LAMP_SHIFT + 1);
+    if near {
+        for (x, z) in lamp_spots(seed) {
+            if let Some(b) = lamppost_fence(x, z, dx, dy, dz) {
+                return Some(b);
+            }
+            if let Some(b) = lamppost_lantern(x, z, dx, dy, dz) {
+                return Some(b);
+            }
         }
     }
     if (dx, dy, dz) == (MARKET_LANTERN.0, MARKET_LANTERN.1, MARKET_LANTERN.2) {
