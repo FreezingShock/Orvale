@@ -18,3 +18,7 @@ Older plans in `docs/plans/` still write `orvale/src/...`; read that as `crates/
 | Tooling, CI, docs | `.github/`, `tools/`, `docs/`, `memory/`, `PITFALLS.md`, `CLAUDE.md` | `ci.yml`, `CLAUDE.md`, `PITFALLS.md` |
 
 The module-level map (key files and entry points per area) is `docs/kb/MODULE_MAP.md`.
+
+## Lesson: check file ownership before editing a shared file (9 Dec 2026)
+
+A thread edit to `crates/orvale_core/src/village.rs`, a file the village thread owns, was denied by the permission check. The change needed was one line there. Check the lane above first. If the change belongs to another thread, ask the coordinator for it instead of editing the file.
