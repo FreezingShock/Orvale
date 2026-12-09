@@ -18,6 +18,7 @@ pollster = "1.0"
 glam = "0.34"
 bytemuck = { version = "1", features = ["derive"] }
 png = "0.18.1"
+dhat = { version = "0.3.3", optional = true }
 sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
 # LZ4 for the map's rendered tile cache (pure Rust, no unsafe by default). Checked: latest 0.14.2 on crates.io, 9 Dec 2026.
 lz4_flex = "0.14"
@@ -27,6 +28,9 @@ lz4_flex = "0.14"
 # a CI container without ALSA) uses `--no-default-features`: the game then runs with no sound and no audio library.
 default = ["audio"]
 audio = ["orvale_core/playback"]
+# Heap profile (dhat): replaces the counting allocator with dhat's, which writes dhat-heap.json when the game quits.
+# Build with `--features heap-profile` for a run only; it is slower and not for play.
+heap-profile = ["dep:dhat"]
 
 [dev-dependencies]
 # Parses and validates the figure shader with the same naga that wgpu 24 uses, so the test runs without a GPU.

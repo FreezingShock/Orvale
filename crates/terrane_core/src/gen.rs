@@ -86,6 +86,15 @@ impl<T> LockCache<T> for Mutex<T> {
     }
 }
 
+/// Entry counts of the generator's caches (see `Generator::cache_counts`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CacheCounts {
+    pub column_sets: usize,
+    pub columns_per_set: usize,
+    pub tree_cells: usize,
+    pub column_bytes: usize,
+}
+
 pub struct Generator {
     pub terrain: Terrain,
     columns: Mutex<ColumnMap>,
@@ -307,6 +316,21 @@ impl Generator {
             map.clear();
         }
         map.insert((lod, cx, cz), cols);
+    }
+    /// How many column sets and tree-candidate cells the caches hold now, and the bytes of one entry of each. For the
+    /// memory log (`TERRANE_MEM_LOG`). Each cache is capped (see `put_columns` and `tree_column`).
+    pub fn cache_counts(&self) -> CacheCounts {
+        let sets = self.columns.lock_cache();
+        let column_sets = sets.len();
+        let columns_per_set: usize = sets.values().next().map_or(0, |v| v.len());
+        drop(sets);
+        let tree_cells = self.tree_cols.iter().map(|s| s.lock_cache().len()).sum();
+        CacheCounts {
+            column_sets,
+            columns_per_set,
+            tree_cells,
+            column_bytes: std::mem::size_of::<Column>(),
+        }
     }
     /// Whether the column set under chunk footprint (`lod`, `cx`, `cz`) is already in memory.
     pub fn has_columns(&self, lod: u8, cx: i32, cz: i32) -> bool {
