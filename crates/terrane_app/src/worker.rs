@@ -370,7 +370,7 @@ fn worker(
     // `TERRANE_STREAM_LOG=1`: the wait from a chunk first being wanted to its batch starting, printed every 2 s.
     let stream_log = std::env::var_os("TERRANE_STREAM_LOG").is_some();
     let mut wanted_at: HashMap<ChunkPos, Instant> = HashMap::new();
-    let mut lag_ms: Vec<(u8, f32, bool)> = Vec::new(); // level, wait in ms, ground bare when its batch started
+    let mut lag_ms: Vec<(u8, f32, bool, bool)> = Vec::new(); // level, wait in ms, bare ground, remesh of a chunk on screen
     let mut lag_print = Instant::now();
     // `TERRANE_STREAM_LOG` timings of the 2 s window: batches started, chunks in them, seconds spent preparing batches
     // (`mesher::start`, serial on this thread), waiting for meshes (`send_batch`), and in the reselect.
@@ -691,12 +691,6 @@ fn worker(
                 None => Some((bounds.clone(), Instant::now())),
             };
             wanted = selection.iter().copied().collect();
-            if stream_log {
-                wanted_at.retain(|p, _| wanted.contains(p));
-                for p in &wanted {
-                    wanted_at.entry(*p).or_insert_with(Instant::now);
-                }
-            }
             // Nothing is removed from the screen the moment it leaves the view. It waits in `stale`
             // until every chunk that covers the same ground has been meshed and sent, so no holes open.
             sent.retain(|p| {
@@ -755,6 +749,14 @@ fn worker(
             };
             queue.reverse();
             queued = queue.iter().copied().collect();
+            if stream_log {
+                // The wait clock runs while a chunk is in the queue, not while it is merely wanted: a chunk that is
+                // on screen and later remeshed would otherwise report the time since it was first wanted.
+                wanted_at.retain(|p, _| queued.contains(p));
+                for p in &queued {
+                    wanted_at.entry(*p).or_insert_with(Instant::now);
+                }
+            }
             win.select += select_t.elapsed().as_secs_f32();
             win.selects += 1;
         }
@@ -773,6 +775,7 @@ fn worker(
                         p.lod,
                         t.elapsed().as_secs_f32() * 1000.0,
                         ground_is_bare(*p, &masks, view.1),
+                        masks.contains_key(p),
                     ));
                 }
             }
@@ -792,22 +795,26 @@ fn worker(
                 );
                 win = StreamWindow::default();
                 for lod in 0..view.1 {
-                    let stat = |bare: Option<bool>| {
+                    // (count, mean ms, max ms) of the window's chunks of this level that pass `pick`.
+                    let stat = |pick: &dyn Fn(&(u8, f32, bool, bool)) -> bool| {
                         let v: Vec<f32> = lag_ms
                             .iter()
-                            .filter(|l| l.0 == lod && bare.is_none_or(|b| b == l.2))
+                            .filter(|l| l.0 == lod && pick(l))
                             .map(|l| l.1)
                             .collect();
                         let max = v.iter().cloned().fold(0.0, f32::max);
                         let mean = v.iter().sum::<f32>() / v.len().max(1) as f32;
                         (v.len(), mean, max)
                     };
-                    let (n, mean, max) = stat(None);
-                    if n > 0 {
-                        // `bare`: chunks whose ground nothing drew when they started. Only these were holes.
-                        let (bn, bmean, bmax) = stat(Some(true));
+                    let (n, mean, max) = stat(&|l| !l.3);
+                    let (bn, bmean, bmax) = stat(&|l| !l.3 && l.2);
+                    let (rn, rmean, rmax) = stat(&|l| l.3);
+                    if n + rn > 0 {
+                        // `new`: chunks not yet on screen, waiting in the queue. `bare`: of those, the ones whose
+                        // ground nothing drew when they started (the holes). `remesh`: chunks already on screen,
+                        // meshed again (wall changes at a level boundary, edits, fluid).
                         eprintln!(
-                            "stream lod{lod}: {n} chunks, wait mean {mean:.0} ms, max {max:.0} ms; bare {bn}, mean {bmean:.0} ms, max {bmax:.0} ms; queued {}",
+                            "stream lod{lod}: new {n}, wait mean {mean:.0} ms, max {max:.0} ms; bare {bn}, mean {bmean:.0} ms, max {bmax:.0} ms; remesh {rn}, mean {rmean:.0} ms, max {rmax:.0} ms; queued {}",
                             queue.len()
                         );
                     }
