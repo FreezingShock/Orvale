@@ -409,13 +409,40 @@ pub fn lake_level(_seed: u64, lake: &landform::Lake) -> f32 {
 /// hills alike, but not up in the high ranges, and seldom in dry country. Decided once for the whole lake, at its
 /// centre, so a lake is either there in full or not at all.
 pub fn lake_allowed(seed: u64, x: f32, z: f32, roll: f32) -> bool {
-    let (wx, wz) = (
-        x + (fbm(seed ^ salt::WARP_X, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
-        z + (fbm(seed ^ salt::WARP_Z, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
-    );
-    let mountains = smoothstep(0.52, 0.70, fbm(seed, wx * 0.0011, wz * 0.0011, 4));
-    let arid = landform::styles(landform::climate(seed, x, z)).arid;
+    let (mountains, arid) = lake_site(seed, x, z);
     roll < (1.0 - smoothstep(0.45, 0.8, mountains)) * (1.0 - 0.8 * arid)
+}
+
+/// The mountain mask and aridity at a lake centre. `rivernet::pit_lake` asks about the same few centres again for every
+/// point it searches, so the last 256 answers are kept in a direct-mapped table keyed by the exact bits of (seed, x, z).
+/// The values are a pure function of those bits, so the table never changes an answer.
+fn lake_site(seed: u64, x: f32, z: f32) -> (f32, f32) {
+    const SLOTS: usize = 256;
+    type Slot = Option<(u64, u32, u32, f32, f32)>;
+    thread_local! {
+        static SITES: std::cell::RefCell<[Slot; SLOTS]> = const { std::cell::RefCell::new([None; SLOTS]) };
+    }
+    let (xb, zb) = (x.to_bits(), z.to_bits());
+    let h = (seed ^ (xb as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ (zb as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F))
+        .wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    let slot = (h >> 56) as usize % SLOTS;
+    SITES.with(|t| {
+        let mut t = t.borrow_mut();
+        if let Some((s, a, b, m, ar)) = t[slot] {
+            if s == seed && a == xb && b == zb {
+                return (m, ar);
+            }
+        }
+        let (wx, wz) = (
+            x + (fbm(seed ^ salt::WARP_X, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
+            z + (fbm(seed ^ salt::WARP_Z, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
+        );
+        let mountains = smoothstep(0.52, 0.70, fbm(seed, wx * 0.0011, wz * 0.0011, 4));
+        let arid = landform::styles(landform::climate(seed, x, z)).arid;
+        t[slot] = Some((seed, xb, zb, mountains, arid));
+        (mountains, arid)
+    })
 }
 
 /// Rivers and lakes stand at whole multiples of this many blocks over the sea, so a river runs flat for a stretch
