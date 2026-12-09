@@ -149,7 +149,9 @@ const BASE_DEFS: [BlockDef; 85] = [
 /// same colour, hardness, tool and material, and the same art (`block_art`, looked up by the base). Ground slabs
 /// (turf, soil, sand, snow, trails, rock) pave paths; the wood ones follow the planks. A bottom slab is the item: it
 /// is what the bag holds, what a break drops and what the creative menu lists. The top slab is its other state.
-pub const SLABS: [(&str, &str, &str); 25] = [
+pub const SLABS: [(&str, &str, &str); 27] = [
+    ("tile", "tile_slab", "tile_slab_top"),
+    ("thatch", "thatch_slab", "thatch_slab_top"),
     ("plank", "plank_slab", "plank_slab_top"),
     ("birch_plank", "birch_plank_slab", "birch_plank_slab_top"),
     ("dark_plank", "dark_plank_slab", "dark_plank_slab_top"),
@@ -283,7 +285,7 @@ const TOTAL_BEFORE_STAIRS: usize = BASE_DEFS.len()
 /// The stairs: 10 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
 /// times half (bottom, then top = upside down). The first state of each material is the item: a bag holds the south
 /// bottom stair, and a break drops it. The corner shape is not an id: it comes from the neighbours (`stairs`).
-pub const STAIR_BASES: [&str; 10] = [
+pub const STAIR_BASES: [&str; 16] = [
     "plank",
     "birch_plank",
     "dark_plank",
@@ -294,9 +296,15 @@ pub const STAIR_BASES: [&str; 10] = [
     "palm_plank",
     "cobble",
     "stone",
+    "tile",
+    "thatch",
+    "dark_stone",
+    "granite",
+    "andesite",
+    "slate",
 ];
 /// Stair block names, `STAIR_STATES` per material in the order of `STAIR_BASES`.
-const STAIR_NAMES: [&str; 80] = [
+const STAIR_NAMES: [&str; 128] = [
     "plank_stair_south",
     "plank_stair_south_top",
     "plank_stair_north",
@@ -377,6 +385,54 @@ const STAIR_NAMES: [&str; 80] = [
     "stone_stair_east_top",
     "stone_stair_west",
     "stone_stair_west_top",
+    "tile_stair_south",
+    "tile_stair_south_top",
+    "tile_stair_north",
+    "tile_stair_north_top",
+    "tile_stair_east",
+    "tile_stair_east_top",
+    "tile_stair_west",
+    "tile_stair_west_top",
+    "thatch_stair_south",
+    "thatch_stair_south_top",
+    "thatch_stair_north",
+    "thatch_stair_north_top",
+    "thatch_stair_east",
+    "thatch_stair_east_top",
+    "thatch_stair_west",
+    "thatch_stair_west_top",
+    "dark_stone_stair_south",
+    "dark_stone_stair_south_top",
+    "dark_stone_stair_north",
+    "dark_stone_stair_north_top",
+    "dark_stone_stair_east",
+    "dark_stone_stair_east_top",
+    "dark_stone_stair_west",
+    "dark_stone_stair_west_top",
+    "granite_stair_south",
+    "granite_stair_south_top",
+    "granite_stair_north",
+    "granite_stair_north_top",
+    "granite_stair_east",
+    "granite_stair_east_top",
+    "granite_stair_west",
+    "granite_stair_west_top",
+    "andesite_stair_south",
+    "andesite_stair_south_top",
+    "andesite_stair_north",
+    "andesite_stair_north_top",
+    "andesite_stair_east",
+    "andesite_stair_east_top",
+    "andesite_stair_west",
+    "andesite_stair_west_top",
+    "slate_stair_south",
+    "slate_stair_south_top",
+    "slate_stair_north",
+    "slate_stair_north_top",
+    "slate_stair_east",
+    "slate_stair_east_top",
+    "slate_stair_west",
+    "slate_stair_west_top",
 ];
 /// How many states a material's stairs have.
 pub const STAIR_STATES: usize = 8;
@@ -416,6 +472,13 @@ const fn base_def(name: &str) -> BlockDef {
     while i < WOOD_DEFS.len() {
         if same_name(WOOD_DEFS[i].name, name) {
             return WOOD_DEFS[i];
+        }
+        i += 1;
+    }
+    let mut i = 0;
+    while i < TERRAIN_DEFS.len() {
+        if same_name(TERRAIN_DEFS[i].name, name) {
+            return TERRAIN_DEFS[i];
         }
         i += 1;
     }
@@ -821,7 +884,7 @@ mod tests {
             DEFS[DEFS.len() - stairs - doors - pane - 1].name,
             "slate_slab_top"
         );
-        assert_eq!(DEFS[DEFS.len() - pane - 1].name, "stone_stair_west_top");
+        assert_eq!(DEFS[DEFS.len() - pane - 1].name, "slate_stair_west_top");
         assert_eq!(DEFS[DEFS.len() - 1].name, "glass_pane");
         assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");
         // The farming blocks come after the logs, and the crop stages after them.
