@@ -12,6 +12,9 @@ use crate::{
     tree::{self, Tree, MAX_HEIGHT, MAX_REACH},
     ChunkPos, CS, CS3, SEA,
 };
+
+/// A coarse leaf cell needs at least 1 / this share of its blocks to be leaf (see `plant_trees`).
+const COARSE_LEAF_SHARE_DIV: u16 = 4;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard},
@@ -531,6 +534,8 @@ impl Generator {
         let mut over = vec![B::Air; CS3];
         // The species wood id of each coarse cell that holds wood (0 elsewhere): the cell keeps its own tree's log colour.
         let mut over_wood = vec![0 as BlockId; CS3];
+        // Leaf blocks that fall in each coarse cell, so a cell the canopy only grazes can be left empty (see below).
+        let mut leaf_hits = vec![0u16; CS3];
         for gz in (oz - MAX_REACH).div_euclid(G)..=(oz + span + MAX_REACH).div_euclid(G) {
             for gx in (ox - MAX_REACH).div_euclid(G)..=(ox + span + MAX_REACH).div_euclid(G) {
                 let (tx, tz) = (
@@ -599,6 +604,9 @@ impl Generator {
                     ) else {
                         return;
                     };
+                    if cell > 1 && !tree::is_wood(b) {
+                        leaf_hits[a] = leaf_hits[a].saturating_add(1);
+                    }
                     if cell == 1 {
                         if d[a] == 0 || tree::is_wood(b) {
                             d[a] = if tree::is_wood(b) {
@@ -618,6 +626,18 @@ impl Generator {
                         };
                     }
                 });
+            }
+        }
+        if cell > 1 {
+            // A coarse cell takes a tree's leaf if any block of it lands there, so a canopy used to swell by up to a
+            // cell on every side: big cubes that hid the ground behind them. A leaf cell now needs a quarter of its
+            // blocks to be leaf. Wood is kept as it is. Every tree that reaches the cell is counted, so the result
+            // depends only on the seed and the cell, never on which chunk loaded first.
+            let need = ((cell * cell * cell) as u16 / COARSE_LEAF_SHARE_DIV).max(2);
+            for a in 0..CS3 {
+                if !tree::is_wood(over[a]) && over[a] != B::Air && leaf_hits[a] < need {
+                    over[a] = B::Air;
+                }
             }
         }
         if cell > 1 {
