@@ -9,6 +9,13 @@
 const ART_ON: u32 = 1 << 24;
 /// Bit 25 of the same word: connected ground is on, so the vertex stage reads the fringe table.
 const BLEND_ON: u32 = 1 << 25;
+/// Bit 26 of the same word: the Voronoi patterns use the pruned search (`cells_fast` in shader.wgsl). Same pixels.
+const ART_FAST: u32 = 1 << 26;
+
+/// Whether the pruned Voronoi search is on (off unless `TERRANE_BLOCK_ART_FAST=1`). Only matters with patterns on.
+pub fn fast_enabled() -> bool {
+    std::env::var("TERRANE_BLOCK_ART_FAST").is_ok_and(|v| v == "1")
+}
 
 /// Whether connected ground is on (`TERRANE_BLEND=1`): the shader reads the fringe table only then.
 pub fn blend_enabled() -> bool {
@@ -37,6 +44,9 @@ pub fn upload(device: &wgpu::Device, table: Vec<[u32; 4]>) -> wgpu::Buffer {
     let mut data = words(table, on);
     if blend_enabled() {
         data[3] |= BLEND_ON;
+    }
+    if fast_enabled() {
+        data[3] |= ART_FAST;
     }
     let buf = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("block art"),
@@ -84,5 +94,18 @@ mod tests {
         assert!(src.contains("var<storage, read> art: array<vec4<u32>>;"));
         assert!(src.contains("0x1000000u"));
         assert_eq!(ART_ON, 0x100_0000);
+    }
+
+    /// The block shader with the pruned Voronoi search must still parse and validate, since no GPU runs in CI.
+    #[test]
+    fn block_shader_with_fast_cells_parses_and_validates() {
+        let module = wgpu::naga::front::wgsl::parse_str(crate::with_atmosphere!("shader.wgsl"))
+            .expect("shader.wgsl does not parse");
+        wgpu::naga::valid::Validator::new(
+            wgpu::naga::valid::ValidationFlags::all(),
+            wgpu::naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .expect("shader.wgsl does not validate");
     }
 }
