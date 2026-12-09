@@ -75,7 +75,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
     let mut fill: Option<(Recipe, bool)> = None;
     let mut hovered: Option<(Recipe, u32)> = None;
 
-    egui::Area::new(Id::new("hud_craft"))
+    egui::Area::new(Id::unique("hud_craft"))
         .fixed_pos(o)
         .order(Order::Middle)
         .fade_in(false)
@@ -119,7 +119,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
                     o + vec2(PAD + n as f32 * 100.0, TOGGLE_TOP),
                     vec2(94.0, 28.0),
                 );
-                let resp = ui.interact(chip, Id::new(("book_toggle", n)), Sense::click());
+                let resp = ui.interact(chip, Id::unique(("book_toggle", n)), Sense::click());
                 let on = hud.craft_craftable != all;
                 look::chamfer_fill(
                     &p,
@@ -201,7 +201,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
                 }
                 let resp = ui.interact(
                     cell.intersect(list),
-                    Id::new(("book_slot", r.key)),
+                    Id::unique(("book_slot", r.key)),
                     Sense::click(),
                 );
                 let stack = slot_stack(r);

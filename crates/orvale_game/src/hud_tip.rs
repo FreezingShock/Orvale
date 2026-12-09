@@ -56,13 +56,13 @@ pub fn empty_tip(ctx: &Context, name: &str, pointer: Pos2) {
     let height = TIP_PAD + TIP_NAME_SIZE + 8.0 + TIP_LINE_H + TIP_PAD;
     let at = follow_pos(
         ctx,
-        Id::new("hud_tip_pos"),
+        Id::unique("hud_tip_pos"),
         pointer,
         vec2(TIP_WIDTH, height),
         vec2(TIP_OFFSET, TIP_OFFSET),
     );
     let r = Rect::from_min_size(at, vec2(TIP_WIDTH, height));
-    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_tip")));
+    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("hud_tip")));
     terrane_app::menu::plate::tooltip_plate(&p, r, 1.0, theme::STROKE, theme::STROKE);
     let x = r.left() + TIP_PAD;
     let y = r.top() + TIP_PAD;
@@ -98,7 +98,7 @@ fn draw_tip(
 ) {
     let rar = rarity::of(stack).colour();
     let screen = ctx.content_rect();
-    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_tip")));
+    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("hud_tip")));
     // The panel grows to hold the header row (the name, and the rarity and kind pills beside each other) and any
     // set row that runs wider than the standard width, so nothing spills past the plate's right edge.
     let width = tip_width(&p, stack, c);

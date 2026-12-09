@@ -30,7 +30,7 @@ pub fn show(ctx: &Context, stack: &Stack, now: f32) {
         return;
     }
     let screen = ctx.content_rect();
-    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("toasts")));
+    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("toasts")));
     for view in stack.views(now) {
         draw_one(&painter, screen, view);
     }

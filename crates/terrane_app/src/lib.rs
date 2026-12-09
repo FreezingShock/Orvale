@@ -44,3 +44,19 @@ pub mod startup;
 pub mod toast;
 pub mod water;
 pub mod worker;
+
+#[cfg(test)]
+mod id_stability_tests {
+    /// egui 0.38 hashes `Id::unique` with fixed seeds, and `Id::new` only calls it. The ids must
+    /// stay the same across calls, so saved window and collapse state keeps its key.
+    #[test]
+    fn unique_ids_are_stable_and_match_the_old_new() {
+        #[allow(deprecated)]
+        let old = egui::Id::new("stability-sample");
+        let a = egui::Id::unique("stability-sample");
+        let b = egui::Id::unique("stability-sample");
+        assert_eq!(a, b, "Id::unique must give the same id on every call");
+        assert_eq!(a, old, "Id::unique must equal the old Id::new hash");
+        assert_ne!(a, egui::Id::unique("stability-other"));
+    }
+}

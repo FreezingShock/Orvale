@@ -104,7 +104,7 @@ pub fn show(ctx: &Context, title: &ItemTitle, look: &Look) {
     if title.show < 0.01 || title.shown.is_empty() {
         return;
     }
-    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("item-title")));
+    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("item-title")));
     let font = display_font(look.size);
     let text_w = plate::measure(&painter, &title.shown, font.clone());
     let w = text_w + PAD * 2.0;

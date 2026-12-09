@@ -22,7 +22,7 @@ const BAR_CUT: f32 = 4.0;
 
 /// The icon as a texture, made once per context and kept in its temporary data.
 fn icon_texture(ctx: &Context) -> TextureHandle {
-    let id = Id::new("launch_splash_icon");
+    let id = Id::unique("launch_splash_icon");
     if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return t;
     }
@@ -37,7 +37,7 @@ fn icon_texture(ctx: &Context) -> TextureHandle {
 pub fn paint(ctx: &Context, look: SplashLook) {
     let screen = ctx.content_rect();
     let icon = icon_texture(ctx);
-    Area::new(Id::new("launch_splash"))
+    Area::new(Id::unique("launch_splash"))
         .fixed_pos(screen.min)
         .order(Order::Debug)
         .interactable(false)

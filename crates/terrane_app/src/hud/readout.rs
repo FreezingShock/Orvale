@@ -296,7 +296,7 @@ pub const BOTTOM_ID: &str = "hud.top_left_bottom";
 
 /// Publish `bottom` (in points) as the readout's bottom edge for this frame.
 fn publish_bottom(ctx: &Context, bottom: f32) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new(BOTTOM_ID), bottom));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(BOTTOM_ID), bottom));
 }
 
 /// Publish that the readout is off: nothing sits in the top left, so a HUD piece below it may sit at the top.
@@ -308,7 +308,7 @@ pub fn clear_bottom(ctx: &Context) {
 /// panel under that while it is open or opening. Nothing is drawn while the readout is off (the caller checks
 /// `fps_shown`).
 pub fn show(ctx: &Context, meter: &FpsMeter, look: &Look, info: &Info) {
-    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("readout")));
+    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("readout")));
     let screen = ctx.content_rect();
     let left = screen.left() + INSET;
     let mut top = screen.top() + INSET;

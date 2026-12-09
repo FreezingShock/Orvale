@@ -277,7 +277,7 @@ type Tips = Option<(Rect, usize, Tip)>;
 /// Whether the book takes clicks this frame (the Pack sets it; it is off while the faces swap).
 fn live(ui: &Ui) -> bool {
     ui.ctx()
-        .data(|d| d.get_temp::<bool>(Id::new("book_live")))
+        .data(|d| d.get_temp::<bool>(Id::unique("book_live")))
         .unwrap_or(true)
 }
 
@@ -757,7 +757,7 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             FootSlot::Close => "Close",
             FootSlot::Switch(_, _) => "Switch",
         };
-        let (resp, hot, on) = hover(ui, Id::new(("book_foot", key, i)), rect, false);
+        let (resp, hot, on) = hover(ui, Id::unique(("book_foot", key, i)), rect, false);
         let face = raised(
             &p,
             rect,
@@ -872,7 +872,7 @@ fn head(
     let icon_p = faded(&p, icon_beat);
     let (_, ihot, ion) = hover(
         ui,
-        Id::new("book_head_icon"),
+        Id::unique("book_head_icon"),
         icon,
         book.tip == Some(HEAD_ICON),
     );
@@ -1031,7 +1031,7 @@ fn main_view(
     let big_beat = cas.at(0);
     let big = profile_rect.translate(Vec2::new(0.0, big_beat.rise));
     let bp = faded(&p, big_beat);
-    let (resp, hot, on) = hover(ui, Id::new("book_profile"), big, book.tip == Some(0));
+    let (resp, hot, on) = hover(ui, Id::unique("book_profile"), big, book.tip == Some(0));
     let face = raised(
         &bp,
         big,
@@ -1081,7 +1081,7 @@ fn main_view(
             let rect = cells[i];
             let index = i + 1;
             let forced = book.tip == Some(index);
-            let id = Id::new(("book_cell", index));
+            let id = Id::unique(("book_cell", index));
             let beat = cas.at(index);
             let (resp, on) = match e {
                 Entry::Tile(Tile::Level) => hearth_ring(
@@ -1485,7 +1485,7 @@ fn page_view(
             let (resp, on) = slot(
                 ui,
                 rect,
-                Id::new(("book_slot", spec.id.as_str(), i)),
+                Id::unique(("book_slot", spec.id.as_str(), i)),
                 s.sprite,
                 if s.pips.is_some() { "" } else { &s.tag },
                 s.pips,
@@ -1649,7 +1649,7 @@ fn track_view(
         let rect = base.translate(Vec2::new(0.0, beat.rise));
         let (resp, hot, on) = hover(
             ui,
-            Id::new(("book_lv", skill.key(), idx)),
+            Id::unique(("book_lv", skill.key(), idx)),
             rect,
             book.tip == Some(idx),
         );
@@ -1808,7 +1808,7 @@ impl Book {
             }
         }
         hub::set_now(self.time);
-        ctx.data_mut(|d| d.insert_temp(Id::new("book_live"), frame.live));
+        ctx.data_mut(|d| d.insert_temp(Id::unique("book_live"), frame.live));
         let rp = reveal_p(self, frame.alpha);
         let inner = frame.rect.shrink2(Vec2::new(PAD_X, PAD_Y));
         let mut nav = Nav::default();
@@ -1832,7 +1832,7 @@ impl Book {
         let book: &Book = self;
         // The Your Profile page gives the Pack a cutout for the player figure; every other page gives none.
         let mut figure = None;
-        egui::Area::new(Id::new("hud_book"))
+        egui::Area::new(Id::unique("hud_book"))
             .fixed_pos(frame.rect.min)
             .order(Order::Middle)
             .fade_in(false)
@@ -1893,14 +1893,17 @@ impl Book {
 /// gold bar down its left side. It unrolls from the top, fades in and slides toward the slot. The reveal
 /// restarts whenever the hovered slot changes.
 fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
-    let key = Id::new("hub_tip_state");
+    let key = Id::unique("hub_tip_state");
     let Some((anchor, index, t)) = tip else {
         ctx.data_mut(|d| d.remove::<(u64, f64)>(key));
         return;
     };
-    let who = Id::new((&page_key, index)).value();
+    let who = Id::unique((&page_key, index)).value();
     let e = terrane_app::menu::tooltip::timed_reveal(ctx, key, who, forced, TIP_TIME);
-    let lay = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("hub_tip_layer")));
+    let lay = ctx.layer_painter(egui::LayerId::new(
+        Order::Tooltip,
+        Id::unique("hub_tip_layer"),
+    ));
     let blurb = lay.layout(
         t.blurb.clone(),
         body_font(14.5),
@@ -1928,7 +1931,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             // Follows the pointer with the shared easing, flipped and clamped at the screen edge.
             let at = terrane_app::menu::tooltip::follow_pos(
                 ctx,
-                Id::new("hub_tip_pos"),
+                Id::unique("hub_tip_pos"),
                 m,
                 Vec2::new(TIP_W, h),
                 TIP_CURSOR,
@@ -1961,7 +1964,10 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         Pos2::new(full.right() + 2.0, full.top() + (h + DROP) * e + 1.0),
     );
     let p = ctx
-        .layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("hub_tip_layer")))
+        .layer_painter(egui::LayerId::new(
+            Order::Tooltip,
+            Id::unique("hub_tip_layer"),
+        ))
         .with_clip_rect(shown);
     let a = e;
     let acc = t.accent.unwrap_or(theme::EMBER);
@@ -2067,7 +2073,7 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
             Pos2::new(left + i as f32 * (SIZE + GAP), top),
             Vec2::splat(SIZE),
         );
-        let id = Id::new(("hud_button", i));
+        let id = Id::unique(("hud_button", i));
         egui::Area::new(id)
             .fixed_pos(Pos2::ZERO)
             .order(Order::Middle)

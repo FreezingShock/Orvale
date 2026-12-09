@@ -18,48 +18,48 @@ fn pieces() -> Vec<Piece> {
     let mut v = vec![
         // The hotbar is an egui area, so its layer is the area's (Middle order, same id).
         Piece {
-            layer: LayerId::new(Order::Middle, Id::new("hud_hotbar")),
+            layer: LayerId::new(Order::Middle, Id::unique("hud_hotbar")),
             dir: Vec2::new(0.0, 1.0),
         },
         Piece {
-            layer: LayerId::new(Order::Foreground, Id::new("item-title")),
+            layer: LayerId::new(Order::Foreground, Id::unique("item-title")),
             dir: Vec2::new(0.0, 1.0),
         },
         Piece {
-            layer: LayerId::new(Order::Foreground, Id::new("readout")),
+            layer: LayerId::new(Order::Foreground, Id::unique("readout")),
             dir: Vec2::new(-1.0, -1.0),
         },
         Piece {
-            layer: LayerId::new(Order::Foreground, Id::new("sky-hud")),
+            layer: LayerId::new(Order::Foreground, Id::unique("sky-hud")),
             dir: Vec2::new(0.0, -1.0),
         },
         Piece {
-            layer: LayerId::new(Order::Background, Id::new("button-line")),
+            layer: LayerId::new(Order::Background, Id::unique("button-line")),
             dir: Vec2::new(0.0, 1.0),
         },
         Piece {
-            layer: LayerId::new(Order::Background, Id::new("button-side-bg")),
+            layer: LayerId::new(Order::Background, Id::unique("button-side-bg")),
             dir: Vec2::new(1.0, 0.0),
         },
         Piece {
-            layer: LayerId::new(Order::Foreground, Id::new("button-side")),
+            layer: LayerId::new(Order::Foreground, Id::unique("button-side")),
             dir: Vec2::new(1.0, 0.0),
         },
         // The minimap sits top right.
         Piece {
-            layer: LayerId::new(Order::Background, Id::new("world_map_mini")),
+            layer: LayerId::new(Order::Background, Id::unique("world_map_mini")),
             dir: Vec2::new(0.0, -1.0),
         },
     ];
     // The vitals row (health, armour and the rest) above the hotbar: an area of its own.
     v.push(Piece {
-        layer: LayerId::new(Order::Middle, Id::new("hud_vitals")),
+        layer: LayerId::new(Order::Middle, Id::unique("hud_vitals")),
         dir: Vec2::new(0.0, 1.0),
     });
     // The four bottom-right buttons (map, book, Pack, pause) are four areas, each with its own id.
     for i in 0..4usize {
         v.push(Piece {
-            layer: LayerId::new(Order::Middle, Id::new(("hud_button", i))),
+            layer: LayerId::new(Order::Middle, Id::unique(("hud_button", i))),
             dir: Vec2::new(0.0, 1.0),
         });
     }

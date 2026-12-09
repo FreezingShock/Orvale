@@ -256,7 +256,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: super::Bo
     // The Area's background senses hover only. A click sensed by the background would bring the whole Pack to the front,
     // over the Hearthbook, which then stops taking clicks (#635). Making the Area non-interactable instead (#635's first
     // fix) also made the bag rows ignore clicks, so the slots and buttons (widgets of their own) keep their clicks here.
-    egui::Area::new(Id::new("hud_pack"))
+    egui::Area::new(Id::unique("hud_pack"))
         .fixed_pos(top_o)
         .order(Order::Middle)
         .fade_in(false)
@@ -288,7 +288,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: super::Bo
                 } else {
                     Sense::hover()
                 };
-                let resp = ui.interact(craft_r, Id::new("pack_craft"), sense);
+                let resp = ui.interact(craft_r, Id::unique("pack_craft"), sense);
                 if resp.clicked() {
                     hud.craft_open = !hud.craft_open;
                 }
@@ -414,13 +414,13 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, swap: f32, open: f32, hud: &m
     // Beside the crafting button on the gear face; at the far right once that button has gone with the swap.
     let right = o.x + W - MARGIN - (CRAFT_BUTTON + 12.0) * (1.0 - swap);
     let chip = Rect::from_min_size(pos2(right - w, o.y + 14.0), vec2(w, 36.0));
-    let resp = ui.interact(chip, Id::new("pack_switch"), Sense::click());
+    let resp = ui.interact(chip, Id::unique("pack_switch"), Sense::click());
     if resp.clicked() {
         hud.set_book_open(!hud.book_open);
     }
     let hot = ui
         .ctx()
-        .animate_bool_with_time(Id::new("pack_switch_hot"), resp.hovered(), 0.12);
+        .animate_bool_with_time(Id::unique("pack_switch_hot"), resp.hovered(), 0.12);
     let mut q = p.clone();
     q.multiply_opacity(open);
     q.rect_filled(
@@ -490,7 +490,11 @@ fn gear_face(
                 o + vec2(x, TOP_Y + row as f32 * (GEAR_SLOT + GAP)),
                 vec2(GEAR_SLOT, GEAR_SLOT),
             );
-            let resp = ui.interact(r, Id::new(("gear", slot)), click(Sense::click_and_drag()));
+            let resp = ui.interact(
+                r,
+                Id::unique(("gear", slot)),
+                click(Sense::click_and_drag()),
+            );
             if resp.drag_started() {
                 super::start(ui.ctx(), hud, profile, Slot::Gear(slot), r);
             } else if resp.clicked() {
@@ -543,7 +547,7 @@ fn gear_face(
         );
         let resp = ui.interact(
             r,
-            Id::new(("craft_cell", i)),
+            Id::unique(("craft_cell", i)),
             click(Sense::click_and_drag()),
         );
         // A cell is a real slot: a click picks its stack up or puts the held one down (a right click moves one item),
@@ -575,7 +579,7 @@ fn gear_face(
     let mid = CRAFT_Y + (SLOT + GAP + SLOT) * 0.5;
     arrow(p, o + vec2(ARROW_X + ARROW_W / 2.0, mid));
     let out = Rect::from_min_size(o + vec2(OUT_X, mid - SLOT * 0.5), vec2(SLOT, SLOT));
-    let out_resp = ui.interact(out, Id::new("craft_out"), click(Sense::click()));
+    let out_resp = ui.interact(out, Id::unique("craft_out"), click(Sense::click()));
     // The output shows what one click makes: the recipe's items, or one piece of gear.
     let out_stack = made.map(|r| r.output());
     paint_slot(
@@ -777,7 +781,7 @@ fn bag_grid_with(
                 } else {
                     Sense::click()
                 };
-                let resp = ui.interact(r, Id::new(("bag", i)), sense);
+                let resp = ui.interact(r, Id::unique(("bag", i)), sense);
                 // Shift-click puts gear on; a right click does the same. A click picks the stack up (or puts the
                 // held one down); an empty slot just selects.
                 if resp.clicked() && super::shift_click(ui.ctx(), hud, profile, Slot::Bag(i)) {
@@ -834,7 +838,7 @@ fn bag_grid_with(
                 } else {
                     Sense::click()
                 };
-                let resp = ui.interact(r, Id::new(("hot", col)), sense);
+                let resp = ui.interact(r, Id::unique(("hot", col)), sense);
                 // A hotbar cell is a bag slot, so shift-click and right click put its gear on, as in the bag.
                 let bag = profile.hotbar.binding(col);
                 let worn = resp.clicked()

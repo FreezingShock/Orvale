@@ -49,7 +49,7 @@ const PANEL_PAD: f32 = 24.0;
 /// grows with the layer. Clicking the version plate opens the Versions cards.
 pub fn page(ctx: &Context, menu: &mut Menu, acts: &mut Vec<Act>, opacity: f32, active: bool) {
     let screen = ctx.content_rect();
-    let shown = egui::Area::new(egui::Id::new("title_page"))
+    let shown = egui::Area::new(egui::Id::unique("title_page"))
         .fixed_pos(screen.min)
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
@@ -74,7 +74,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, acts: &mut Vec<Act>, opacity: f32, a
 /// The panorama over the whole screen, at `opacity`. It sits behind the morph's pages.
 pub fn backdrop(ctx: &Context, opacity: f32) {
     let screen = ctx.content_rect();
-    egui::Area::new(egui::Id::new("title_panorama"))
+    egui::Area::new(egui::Id::unique("title_panorama"))
         .fixed_pos(screen.min)
         .order(egui::Order::Background)
         .interactable(false)
@@ -384,7 +384,7 @@ fn version_plate(ui: &mut egui::Ui, rect: Rect, menu: &mut Menu) {
         Pos2::new(rect.left() + 18.0, rect.bottom() - 14.0 - PLATE_H),
         Vec2::new(width + 2.0 * PLATE_PAD, PLATE_H),
     );
-    let hit = ui.interact(plate, egui::Id::new("version_plate"), Sense::click());
+    let hit = ui.interact(plate, egui::Id::unique("version_plate"), Sense::click());
     if hit.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }

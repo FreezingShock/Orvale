@@ -84,7 +84,7 @@ pub fn show(
 ) {
     let [lr, mr, rr] = row_rects(hotbar_panel);
     let area = Rect::from_min_max(lr.min, rr.max);
-    Area::new(Id::new("hud_vitals"))
+    Area::new(Id::unique("hud_vitals"))
         .fixed_pos(area.min)
         .interactable(false)
         .fade_in(false)
