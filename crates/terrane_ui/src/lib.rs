@@ -99,6 +99,15 @@ impl Ui {
             });
     }
 
+    /// Text typed into whichever egui field has focus (the creative search, say), as the window's text events give it.
+    /// Takes effect at the next `run`.
+    pub fn inject_text(&mut self, text: &str) {
+        self.input
+            .egui_input_mut()
+            .events
+            .push(egui::Event::Text(text.to_string()));
+    }
+
     /// A mouse wheel turned by `lines` notches (positive up) at the pointer. Takes effect at the next `run`.
     pub fn inject_wheel(&mut self, lines: f32) {
         self.input
