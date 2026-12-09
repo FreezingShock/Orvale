@@ -1382,7 +1382,10 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         // Marble inlay on the square: the four axes run out from the cairn (the east one is the button avenue's edge)
         // and one ring circles it, so the paving reads as laid out, not as one grey disc.
         let inlay = (r >= 7.0 && (dx == 0 || dz == 0)) || (8.0..9.0).contains(&r);
-        return Some(if r > edge - 1.4 || inlay {
+        // Where a road comes in, the marble rim gives way to its cobble, so the road runs on into the plaza and the
+        // marble edges it on both sides, instead of the road ending against a marble wall.
+        let mouth = r > edge - 1.4 && path_edge(dx, dz, seed).is_some_and(|(e, _)| e < 0.4);
+        return Some(if (r > edge - 1.4 && !mouth) || inlay {
             B::Marble
         } else {
             B::Cobble
@@ -1398,12 +1401,21 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if let Some(b) = field_ground(dx, dz) {
         return Some(b);
     }
-    let (e, stone) = path_edge(dx, dz, seed)?;
+    let road = path_edge(dx, dz, seed);
     // `e` is the signed distance to a road's edge: negative inside the core.
-    if e < 0.0 {
-        return Some(path_core(stone, dx, dz, seed));
+    if let Some((e, stone)) = road {
+        if e < 0.0 {
+            return Some(path_core(stone, dx, dz, seed));
+        }
     }
     let roll = rand(seed ^ salt::VILLAGE_STONE_EDGE, dx, dz);
+    // The apron: past the marble rim a band of worn cobble, thinning outward, so the marble does not stop against turf.
+    // The roads cross it as their own cores (above).
+    let past_rim = r - edge;
+    if past_rim < 2.0 && roll < 0.8 - 0.35 * past_rim {
+        return Some(themed_road(seed, B::Cobble));
+    }
+    let (e, _) = road?;
     if e < 0.8 && roll < 0.55 {
         return Some(B::Gravel);
     }

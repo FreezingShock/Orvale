@@ -3,6 +3,7 @@
 pub mod anim;
 pub mod art;
 pub mod art_paint;
+pub mod blend;
 pub mod block;
 pub mod bounds;
 pub mod camera;

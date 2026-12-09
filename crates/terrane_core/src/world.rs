@@ -7,7 +7,7 @@ use crate::{
     edit::Overrides,
     gen::Generator,
     gencache::{self, GenCache},
-    mesh::{mesh_padded_opts, pidx, Mesh, P},
+    mesh::{mesh_padded_blend, mesh_padded_opts, pidx, Mesh, P},
     par::par_map,
     plan::WorldPlan,
     region::RegionStore,
@@ -211,6 +211,9 @@ pub struct World {
     pub stats: Stats,
     /// Keep the faces between neighbouring leaf blocks (finest ring), for see-through canopies. Costs quads.
     pub inner_leaves: bool,
+    /// Blend rank per block id (see `blend`): when set, level-0 top faces get connected-ground fringes. Off by default;
+    /// the game turns it on with `TERRANE_BLEND`.
+    pub blend_rank: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 impl World {
@@ -237,6 +240,7 @@ impl World {
             edit_dirty: HashSet::new(),
             stats: Stats::default(),
             inner_leaves: true,
+            blend_rank: None,
         }
     }
 
@@ -578,6 +582,7 @@ impl World {
             chunks,
             edits,
             inner_leaves: self.inner_leaves,
+            blend_rank: self.blend_rank.clone(),
         }
     }
 
@@ -646,6 +651,7 @@ pub struct Shared {
     chunks: HashMap<ChunkPos, Arc<Chunk>>,
     edits: HashMap<ChunkPos, Arc<Overrides>>,
     inner_leaves: bool,
+    blend_rank: Option<Arc<Vec<u8>>>,
 }
 
 impl Shared {
@@ -808,7 +814,12 @@ impl Shared {
             p
         };
         // Neighbouring leaf faces are kept in the finest ring only, where the canopy is seen through.
-        let mut m = mesh_padded_opts(p, &depth, pos.lod == 0 && self.inner_leaves);
+        let inner = pos.lod == 0 && self.inner_leaves;
+        // Connected ground is for the finest level only: distant rings skip it.
+        let mut m = match &self.blend_rank {
+            Some(rank) if pos.lod == 0 => mesh_padded_blend(p, &depth, inner, rank),
+            _ => mesh_padded_opts(p, &depth, inner),
+        };
         mark_seam_walls(&mut m.quads, open);
         if pos.lod != 0 {
             keep_water_tops(&mut m);
@@ -903,5 +914,66 @@ mod border_tests {
         // Inside the border a chunk is generated as before.
         let _ = w.get_block(0, 10, 0);
         assert_eq!(w.stats.generated, 1);
+    }
+}
+
+#[cfg(test)]
+mod blend_world_bench {
+    use super::*;
+
+    /// Mesh cost on real generated terrain, with and without connected ground. Run by hand:
+    /// `cargo test --release -p terrane_core blend_world_bench -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn blend_world_mesh_cost() {
+        use crate::block::Block;
+        let mut rank = vec![0u8; crate::block::ID_SPACE];
+        for (b, r) in [
+            (Block::Grass, 7u8),
+            (Block::ForestGrass, 6),
+            (Block::Dirt, 4),
+            (Block::Sand, 3),
+            (Block::Path, 2),
+            (Block::Stone, 1),
+        ] {
+            rank[b as usize] = r;
+        }
+        let mut world = World::new(7, 1 << 30, None);
+        let mut pos = Vec::new();
+        for x in -6..6 {
+            for z in -6..6 {
+                for y in -1..3 {
+                    pos.push(ChunkPos::new(0, x, y, z));
+                }
+            }
+        }
+        // Generate and mesh once so the timings are of meshing only.
+        for &p in &pos {
+            let _ = world.mesh_seams(p, [false; 6]);
+        }
+        let n = 3;
+        let t0 = std::time::Instant::now();
+        let mut quads_plain = 0usize;
+        for _ in 0..n {
+            quads_plain = pos
+                .iter()
+                .map(|&p| world.mesh_seams(p, [false; 6]).quads.len())
+                .sum();
+        }
+        let plain = t0.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        world.blend_rank = Some(std::sync::Arc::new(rank));
+        let t1 = std::time::Instant::now();
+        let mut quads_blend = 0usize;
+        for _ in 0..n {
+            quads_blend = pos
+                .iter()
+                .map(|&p| world.mesh_seams(p, [false; 6]).quads.len())
+                .sum();
+        }
+        let blend = t1.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        eprintln!(
+            "real terrain, {} chunks: mesh plain {plain:.1} ms ({quads_plain} quads), blend {blend:.1} ms ({quads_blend} quads)",
+            pos.len()
+        );
     }
 }
