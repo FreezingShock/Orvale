@@ -111,7 +111,7 @@ pub(crate) fn expand(
     leaf: u8,
     color_of: fn(BlockId) -> [u8; 3],
     light: Option<&[u8]>,
-) -> (Vec<Vertex>, Ranges) {
+) -> (Vec<Vertex>, Ranges, Vec<[u32; 2]>) {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
@@ -123,6 +123,23 @@ pub(crate) fn expand(
     let shells = pos.lod == 0 && leaf >= 3;
     let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len() * 2) * 6);
     let mut ground = ground_color::GroundColor::new(gen, pos);
+    // Per solid quad, the fringe's two table words (see `Page::fringe`): the mask word and the grass tint. The tint is
+    // the same biome colour the plain grass tops take, sampled at the quad's centre, so a blended grass edge matches.
+    // Computed before `emit` borrows `ground`, so the two uses never overlap.
+    let fringe_words: Vec<[u32; 2]> = mesh
+        .quads
+        .iter()
+        .enumerate()
+        .map(|(i, &q)| {
+            let word = fringe_flags(mesh.fringe[i]);
+            let tint = if word & (1 << 24) != 0 {
+                quad_tint(&mut ground, q)
+            } else {
+                0
+            };
+            [word, tint]
+        })
+        .collect();
     // One rectangle as two triangles. `mode` 0 is a plain face; `out_by` pushes it out along its normal and
     // `grow` widens it on all sides (both in blocks, for bushy shells). The colour is taken at the face's
     // own corners, so shells match the leaf blocks and the biome blend exactly.
@@ -290,7 +307,29 @@ pub(crate) fn expand(
             shadow,
             total,
         },
+        fringe_words,
     )
+}
+
+/// The biome grass colour (packed 0xBBGGRR) at the centre of a solid quad's face, as the grass tops take it.
+fn quad_tint(ground: &mut ground_color::GroundColor, q: u64) -> u32 {
+    let mut base = [
+        (q & 63) as f32,
+        ((q >> 6) & 63) as f32,
+        ((q >> 12) & 63) as f32,
+    ];
+    let (w, h) = ((((q >> 18) & 31) + 1) as f32, (((q >> 23) & 31) + 1) as f32);
+    let face = ((q >> 28) & 7) as usize;
+    let d = face / 2;
+    let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+    if face % 2 == 0 {
+        base[d] += 1.0;
+    }
+    base[u] += w * 0.5;
+    base[v] += h * 0.5;
+    // The same bytes a plain grass top takes in `expand` (`tinted`), so the blended edge matches it.
+    let c = tinted(ground.corner_rgb(base));
+    c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16
 }
 
 /// Leaf cards for one merged leaf rectangle: `CARDS_PER_CELL` quads per cell, each placed and tilted from the cell's
@@ -416,6 +455,20 @@ pub(crate) fn by_id(block: terrane_core::block::BlockId, light: u8) -> [u8; 3] {
         (light.min(terrane_core::light::LIGHT_MAX) << 1) | ((hi & 3) << 5),
         (hi >> 2) << 2,
     ]
+}
+
+/// A fringe word with bit 24 set when the spilling block follows the seasons (grass), so the shader recolours the
+/// fringe with the season like the grass it stands for. Zero stays zero.
+pub(crate) fn fringe_flags(fr: u32) -> u32 {
+    if fr & 255 == 0 {
+        return 0;
+    }
+    let spill = ((fr >> 8) & 0xffff) as usize;
+    if season_mode(spill) == 1 {
+        fr | 1 << 24
+    } else {
+        fr
+    }
 }
 
 /// How a block takes the seasons: 1 for green grass (meadow, forest, pine wood and marsh) and the leaves of the

@@ -38,6 +38,7 @@ fn plain(v: Vec3) -> [f64; 3] {
 /// the chat box, the toasts, the biome entry card, the hotbar and the Pack. They all sit in that one pass, which
 /// `chat_frame` returns from before drawing when this is false. A clean capture (TERRANE_CAPTURE_CLEAN) never draws
 /// them, and neither does an open game menu.
+#[cfg(test)]
 pub(crate) const OVERLAY_LAYERS: [&str; 10] = [
     "readout",
     "time panel",
@@ -573,6 +574,7 @@ impl App {
         let game = &*self.game;
         let line = &self.buttons;
         let line_t = self.started.elapsed().as_secs_f32();
+        let ui_shown = self.ui_shown.linear();
         let line_show = hud_on || self.capture.is_some();
         let mut hud_click = None;
         // The world map: the player's place and facing, the light of the hour, and the words on its bars.
@@ -634,7 +636,17 @@ impl App {
                     rotate: mini_rotate,
                     pins: &map_pins,
                 };
+                // The minimap's glass slides up with its plate on the hide move.
+                crate::menu::liquid::set_slide(
+                    ctx,
+                    crate::hud::hide::glass_offset(
+                        ctx.screen_rect(),
+                        egui::vec2(0.0, -1.0),
+                        ui_shown,
+                    ),
+                );
                 crate::map::draw::minimap(ctx, map, &map_style, &info, &map_markers);
+                crate::menu::liquid::set_slide(ctx, egui::Vec2::ZERO);
             } else {
                 map.hide(0);
             }
@@ -665,6 +677,15 @@ impl App {
                 crate::menu::liquid::clear_layer(ctx);
                 hud.creative_mode = creative_mode;
                 hud.shift_held = crate::keys::Mods::from_keys(&self.input.keys).shift;
+                // The bottom group (the hotbar and its glass) slides down with the hide move.
+                crate::menu::liquid::set_slide(
+                    ctx,
+                    crate::hud::hide::glass_offset(
+                        ctx.screen_rect(),
+                        egui::vec2(0.0, 1.0),
+                        ui_shown,
+                    ),
+                );
                 crate::hud::show(
                     ctx,
                     hud,
@@ -673,7 +694,16 @@ impl App {
                     &|ctx, hud, profile, open| game.creative(ctx, hud, profile, open),
                     &|ctx, rect, hud, profile| game.creative_strip(ctx, rect, hud, profile),
                 );
+                crate::menu::liquid::set_slide(
+                    ctx,
+                    crate::hud::hide::glass_offset(
+                        ctx.screen_rect(),
+                        egui::vec2(1.0, 0.0),
+                        ui_shown,
+                    ),
+                );
                 super::character::buttons_sidebar(ctx, line, &profile.buttons, line_t);
+                crate::menu::liquid::set_slide(ctx, egui::Vec2::ZERO);
                 if title_on {
                     crate::hud::item_title::show(ctx, title, &title_look);
                 }
@@ -685,6 +715,8 @@ impl App {
                 super::character::buttons_sidebar(ctx, line, &profile.buttons, line_t);
                 panels = crate::menu::liquid::end(ctx);
             }
+            // The F1 hide move: the HUD pieces slide toward their own edges (see `hud::hide`).
+            crate::hud::hide::apply(ctx, ui_shown);
             panels.extend(super::switcher::show(ctx, &switcher, glass));
             panels
         });

@@ -97,6 +97,8 @@ impl App {
         self.fps.tick((now - self.last).as_secs_f32());
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
         let dt = self.pacer.step((now - self.last).as_secs_f32());
+        // The HUD's hide move eases with the frame time, so a hold or a repaint never skips the middle of it.
+        self.ui_shown.step(dt);
         self.last = now;
         // The equipped-item title follows the selected hotbar key and the item in it.
         {
@@ -160,6 +162,11 @@ impl App {
                 break;
             }
             let received = self.from_world.try_recv();
+            // The world counted each mesh, solid and prop it sent (see `worker::send_batch`); this one is taken.
+            if let Ok(Msg::Mesh(..) | Msg::Solid(..) | Msg::Props(..)) = &received {
+                self.backlog
+                    .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            }
             // Only streaming work counts toward the settle gate. The stats heartbeat, the aim target and the
             // pending count are not chunk work, so a still camera with nothing to load can still settle.
             msgs += (received.is_ok()
@@ -181,6 +188,7 @@ impl App {
                         bytemuck::cast_slice(&verts),
                         ranges,
                         lamps,
+                        &extra.fringe,
                     );
                 }
                 Ok(Msg::Drop(p)) => {
@@ -358,9 +366,15 @@ impl App {
         if self.capture.as_ref().is_none_or(|c| c.synced) {
             if let Some((eye, forward)) = self.hud.demo_drops.take() {
                 let collision = &self.collision;
+                let plank = std::mem::take(&mut self.hud.demo_plank);
                 crate::hud::spawn_demo(&mut self.hud, eye, forward, |spot| {
                     floor_of(collision, spot)
                 });
+                if plank {
+                    crate::hud::spawn_plank_demo(&mut self.hud, eye, forward, |spot| {
+                        floor_of(collision, spot)
+                    });
+                }
             }
         }
         // Prop buffers upload on a time budget, so a burst of chunks cannot stall one frame.
@@ -732,6 +746,7 @@ impl App {
                         forward,
                         p.name.starts_with("hud_drops"),
                     );
+                    self.hud.demo_plank = p.name == "hud_drops_plank";
                     if matches!(p.name.as_str(), "hud_tools" | "hud_tip_tool") {
                         crate::hud::tools_demo(&mut self.hud, &mut self.profile);
                     }

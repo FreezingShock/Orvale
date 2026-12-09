@@ -14,7 +14,6 @@ mod swings;
 mod switcher;
 
 use crate::capture::Capture;
-use terrane_core::block::BlockId;
 
 /// The title intro's time in a capture when TERRANE_INTRO_AT is not set: the finished intro.
 const CAPTURE_INTRO_TIME: f32 = 9.0;
@@ -61,6 +60,8 @@ struct App {
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
+    /// Mesh, solid and prop messages the world has sent and the app has not yet taken (see `worker::MESH_BACKLOG`).
+    backlog: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     world_thread: Option<std::thread::JoinHandle<()>>,
     /// Worker threads of worlds that were replaced by a seed change. Each one saves its chunks in the
     /// background; they are joined when the app closes.
@@ -159,6 +160,10 @@ struct App {
     save: orvale_core::save::Saver,
     /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
     hud_panels: Vec<terrane_ui::glass::Panel>,
+    /// The HUD's show and hide move (the hide bind, F1 by default). At rest it reads 1 when the HUD is shown.
+    ui_shown: terrane_ui::motion::Tween,
+    /// Whether the player has hidden the HUD with the hide bind. The move in `ui_shown` follows it.
+    ui_hidden: bool,
     /// When Space was last pressed, for the double tap that toggles flight.
     last_space: Option<std::time::Instant>,
     /// The chat lines and the command box (see `chat.rs` and `chat_keys.rs`).
@@ -206,7 +211,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
     let on_battery = crate::power::on_battery();
-    let (to_world, from_world, world_thread, map_link) = worker::start_world(
+    let (to_world, from_world, world_thread, map_link, backlog) = worker::start_world(
         seed,
         view,
         settings.effective_leaf_quality(settings.saver_on(on_battery)),
@@ -251,6 +256,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         gpu: None,
         to_world,
         from_world,
+        backlog,
         world_thread: Some(world_thread),
         retired: Vec::new(),
         player: Player::new(pos, start_yaw, start_pitch),
@@ -305,6 +311,13 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         profile: crate::hud::fresh_profile(),
         save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
         hud_panels: Vec::new(),
+        ui_hidden: false,
+        ui_shown: {
+            let mut t =
+                terrane_ui::motion::Tween::new(terrane_ui::motion::BASE, terrane_ui::motion::BASE);
+            t.pose(1.0);
+            t
+        },
         last_space: None,
         chat: Default::default(),
         sky: Default::default(),
@@ -473,7 +486,7 @@ impl App {
         // The new world's own player (a new world starts a new player at its spawn).
         self.load_player(seed);
         let view = (self.settings.view_distance, self.settings.detail_levels);
-        let (to_world, from_world, thread, map_link) = worker::start_world(
+        let (to_world, from_world, thread, map_link, backlog) = worker::start_world(
             seed,
             view,
             self.settings.effective_leaf_quality(self.saver()),
@@ -486,6 +499,7 @@ impl App {
         ]));
         self.to_world = to_world;
         self.from_world = from_world;
+        self.backlog = backlog;
         self.world_thread = Some(thread);
         self.sent_centre = [i32::MAX; 3];
         if let Some(gpu) = self.gpu.as_mut() {

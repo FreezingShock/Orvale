@@ -1,7 +1,6 @@
 //! Drawing the map: the tile meshes, clipped to any convex frame and turned with the player, the markers, the
 //! fullscreen map and the minimap. Colours and type come in as a `Style`, so this file names no game.
 use super::{Key, MapView};
-use crate::menu::widgets::{self, Tone};
 use egui::epaint::{Mesh, Vertex};
 use egui::{Align2, Color32, Context, FontId, Id, Order, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use terrane_core::map::{LEVELS, PX, TILE};
@@ -668,7 +667,7 @@ fn menu_body(ui: &mut egui::Ui, at: [f32; 2]) -> (Option<MenuAction>, Rect) {
             Pos2::new(rect.left() + 12.0, rect.top() + MENU_HEAD),
             Pos2::new(rect.right() - 12.0, rect.top() + MENU_HEAD),
         ],
-        egui::Stroke::new(1.0, plate::col(theme::RULE, 1.0)),
+        egui::Stroke::new(1.0_f32, plate::col(theme::RULE, 1.0)),
     );
     let mut action = None;
     let mut picked = None;
@@ -779,7 +778,7 @@ pub fn fullscreen(
             painter.rect_stroke(
                 shown,
                 0.0,
-                Stroke::new(2.0, style.shade.gamma_multiply(0.8)),
+                Stroke::new(2.0_f32, style.shade.gamma_multiply(0.8)),
                 egui::StrokeKind::Inside,
             );
             if view.full.follow {
@@ -1029,7 +1028,7 @@ fn paint_border(painter: &egui::Painter, cam: &Camera, style: &Style) {
     painter.rect_stroke(
         Rect::from_two_pos(a, b),
         0.0,
-        Stroke::new(2.0, style.shade),
+        Stroke::new(2.0_f32, style.shade),
         egui::StrokeKind::Middle,
     );
 }
@@ -1054,17 +1053,12 @@ pub struct MiniInfo<'a> {
 const MINI_EDGE: f32 = 16.0;
 
 /// A chamfered rectangle, clockwise: the plate style's cut corners.
+/// The eight-point chamfered outline of `r`, cut `k` at each corner. Shared geometry: `terrane_core::chamfer`.
 fn chamfer(r: Rect, k: f32) -> Vec<Pos2> {
-    vec![
-        Pos2::new(r.left() + k, r.top()),
-        Pos2::new(r.right() - k, r.top()),
-        Pos2::new(r.right(), r.top() + k),
-        Pos2::new(r.right(), r.bottom() - k),
-        Pos2::new(r.right() - k, r.bottom()),
-        Pos2::new(r.left() + k, r.bottom()),
-        Pos2::new(r.left(), r.bottom() - k),
-        Pos2::new(r.left(), r.top() + k),
-    ]
+    terrane_core::chamfer::chamfer_corners([r.left(), r.top()], [r.right(), r.bottom()], k)
+        .iter()
+        .map(|p| Pos2::new(p[0], p[1]))
+        .collect()
 }
 
 /// Where the minimap's frame goes: its square, moved in so the whole outline (rim included) stays `MINI_EDGE` from

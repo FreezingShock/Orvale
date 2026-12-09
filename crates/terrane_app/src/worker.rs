@@ -5,7 +5,8 @@ use crate::mesh::Vertex;
 use crate::pool::Ranges;
 use crate::{memory, mesher, water};
 use std::collections::{HashMap, HashSet};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use terrane_core::block::BlockId;
 use terrane_core::block::{Block, AIR};
@@ -126,6 +127,11 @@ pub(crate) enum Cmd {
     Quit,
 }
 
+/// Most mesh, solid and prop messages the world may have sent that the app has not yet taken. While the count is above
+/// this, the world starts no new batch: meshes are built only as fast as they are uploaded, so a slow frame does not
+/// let expanded vertex data pile up in the channel (see `send_batch`). Each mesh is a few hundred kilobytes.
+pub(crate) const MESH_BACKLOG: usize = 256;
+
 pub(crate) enum Msg {
     /// A meshed chunk: vertices, their ranges, water and props, and the world positions of its lanterns.
     Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 3]>),
@@ -198,11 +204,14 @@ pub(crate) fn start_world(
     mpsc::Receiver<Msg>,
     std::thread::JoinHandle<()>,
     crate::map::Link,
+    Arc<AtomicUsize>,
 ) {
     // Placed plants are sprites you walk through: tell the engine which blocks they are before anything is meshed.
     orvale_core::ground::mark_prop_blocks();
     let (to_world, world_rx) = mpsc::channel();
     let (world_tx, from_world) = mpsc::channel();
+    let backlog = Arc::new(AtomicUsize::new(0));
+    let world_backlog = backlog.clone();
     let (link, map_thread) = crate::map::start(
         Some(std::path::PathBuf::from(format!("saves/seed_{seed}/map"))),
         crate::map::Palette {
@@ -215,13 +224,13 @@ pub(crate) fn start_world(
     let thread = std::thread::Builder::new()
         .name("world".into())
         .spawn(move || {
-            worker(seed, view, leaf, world_rx, world_tx, &feed);
+            worker(seed, view, leaf, world_rx, world_tx, &feed, world_backlog);
             // The map saves its tiles on the way out; wait for it, so a quit that joins this thread finds them saved.
             let _ = feed.send(crate::map::Feed::Quit);
             let _ = map_thread.join();
         })
         .expect("start world thread");
-    (to_world, from_world, thread, link)
+    (to_world, from_world, thread, link, backlog)
 }
 
 /// The world thread: follows the camera, meshes what comes into view, drops what leaves it.
@@ -259,6 +268,7 @@ fn worker(
     rx: mpsc::Receiver<Cmd>,
     tx: mpsc::Sender<Msg>,
     map: &mpsc::Sender<crate::map::Feed>,
+    backlog: Arc<AtomicUsize>,
 ) {
     // The block-art gallery (TERRANE_BLOCK_GALLERY, for captures) builds into a world with no saves, so it never
     // lands in a real save.
@@ -309,6 +319,10 @@ fn worker(
         ),
     ));
     world.inner_leaves = leaf >= 3;
+    // Connected ground (terrane_core::blend), behind TERRANE_BLEND=1 while it is being checked on the PC.
+    if crate::block_art::blend_enabled() {
+        world.blend_rank = Some(std::sync::Arc::new(orvale_core::blocks::blend_ranks()));
+    }
     if gallery {
         for ([x, y, z], id) in orvale_core::block_art::gallery_cells() {
             world.set_block(x, y, z, id);
@@ -328,6 +342,11 @@ fn worker(
     let mut lab_wet_pending = farm;
     if logs {
         for ([x, y, z], id) in orvale_core::logs::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if std::env::var_os("TERRANE_BLEND_LAB").is_some() {
+        for ([x, y, z], id) in orvale_core::blocks::blend_lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -488,7 +507,7 @@ fn worker(
         // A command can change the world, and the batch in flight was prepared before it: send that batch first.
         if !cmds.is_empty() || fluid_changed {
             if let Some(cur) = inflight.take() {
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
+                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
                     return;
                 }
                 inflight_pos.clear();
@@ -769,10 +788,15 @@ fn worker(
         // Batches are prepared on this thread and meshed on the pool. The next batch is prepared while the one in
         // flight is meshed, then the one in flight is sent. Batches go out in the order they were taken.
         let mut batch: Vec<(ChunkPos, [bool; 6])> = Vec::new();
-        while batch.len() < mesher::batch_size(threads) {
+        // Back-pressure: no new batch while the app is far behind (see `MESH_BACKLOG`). The in-flight batch still goes.
+        let behind = backlog.load(Ordering::Relaxed) > MESH_BACKLOG;
+        while !behind && batch.len() < mesher::batch_size(threads) {
             let Some(p) = queue.pop() else { break };
             queued.remove(&p);
             batch.push((p, lod::open_faces(&wanted, p)));
+        }
+        if behind && batch.is_empty() && inflight.is_none() {
+            std::thread::sleep(Duration::from_millis(2));
         }
         if stream_log {
             for (p, _) in &batch {
@@ -875,7 +899,7 @@ fn worker(
                 feed_map(&world, map_cols);
                 win.prepare += t.elapsed().as_secs_f32();
                 let t = Instant::now();
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
+                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
                     return;
                 }
                 win.wait += t.elapsed().as_secs_f32();
@@ -883,7 +907,7 @@ fn worker(
             }
             (Some(cur), true) => {
                 let t = Instant::now();
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
+                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
                     return;
                 }
                 win.wait += t.elapsed().as_secs_f32();
@@ -990,6 +1014,7 @@ fn send_batch(
     sent: &mut HashSet<ChunkPos>,
     masks: &mut HashMap<ChunkPos, [bool; 6]>,
     tx: &mpsc::Sender<Msg>,
+    backlog: &AtomicUsize,
 ) -> bool {
     for built in batch.wait() {
         // A batch is prepared before it is meshed, so after a jump or a long step some of its chunks are no longer in
@@ -1002,11 +1027,13 @@ fn send_batch(
         masks.insert(built.pos, built.open);
         // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
         if let Some(bits) = built.bits {
+            backlog.fetch_add(1, Ordering::Relaxed);
             if tx.send(Msg::Solid(built.pos, bits)).is_err() {
                 return false;
             }
         }
         if let Some(props) = built.props {
+            backlog.fetch_add(1, Ordering::Relaxed);
             if tx
                 .send(Msg::Props(built.pos, props, built.prop_light))
                 .is_err()
@@ -1014,6 +1041,7 @@ fn send_batch(
                 return false;
             }
         }
+        backlog.fetch_add(1, Ordering::Relaxed);
         if tx
             .send(Msg::Mesh(
                 built.pos,
@@ -1500,6 +1528,7 @@ fn trample(
 /// Tilled dirt near the changed cell `at` turns wet or dry as the water around it changes. Every tilled cell in reach
 /// of `at` (its layer and the one above, within `HYDRATION_RADIUS`) is checked, and the ones whose state changed are
 /// re-meshed. Returns whether any changed.
+#[cfg(test)]
 fn rehydrate(world: &mut World, sent: &mut HashSet<ChunkPos>, at: [i32; 3]) -> bool {
     let r = orvale_core::farming::HYDRATION_RADIUS;
     let mut changed = false;

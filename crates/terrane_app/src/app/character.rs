@@ -357,7 +357,8 @@ impl App {
             }
         }
         let first = self.player.view == Perspective::First && self.player.blend >= 0.7;
-        if !first || self.game.menu_open() || !self.mode.mode().shows_body() {
+        // The F1 hide takes the held item away with the HUD (instant, it has no edge to slide to).
+        if !first || self.game.menu_open() || !self.mode.mode().shows_body() || self.ui_hidden {
             return;
         }
         let fov = self.settings.fov_rad() * self.player.fov;
@@ -556,7 +557,7 @@ impl App {
                 self.character.time,
                 egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(screen[0], screen[1]) / ppp),
             );
-            if self.player.third() && self.input.grabbed {
+            if self.player.third() && self.input.grabbed && !self.ui_hidden {
                 crosshair(&mut frame, screen);
             }
         }
@@ -1702,7 +1703,7 @@ fn spans(
 /// The shrine tooltip: style 2 (sharp chamfered plate, lined border, gold accents), right of the crosshair.
 fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
     use crate::menu::look::{alpha, body_font, display_font};
-    use egui::{Align2, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
+    use egui::{Align2, Id, LayerId, Order, Pos2, Rect, Vec2};
     let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("button-tip")));
     let screen = ctx.screen_rect();
     let skill_c = blook::colour(tip.skill);
