@@ -365,7 +365,11 @@ impl Generator {
             wet[c_idx] = c.water;
             height[c_idx] = c.height;
             // A cover (forest floor, coarse dirt, exposed rock) shows on the top; `top` still says what the column is.
-            top[c_idx] = if c.cover != 0 { c.cover } else { c.top as BlockId };
+            top[c_idx] = if c.cover != 0 {
+                c.cover
+            } else {
+                c.top as BlockId
+            };
             let band = if c.rock != 0 { c.rock } else { stone_id };
             rock[c_idx] = band;
             deep[c_idx] = if c.deep != 0 { c.deep } else { band };
@@ -387,9 +391,8 @@ impl Generator {
                 .zip(height.iter())
                 .zip(wet.iter());
             let bands = rock.iter().zip(deep.iter());
-            for (((((out, &lo), &hi), &w), (&t, &u)), (&r, &dp)) in columns
-                .zip(top.iter().zip(under.iter()))
-                .zip(bands)
+            for (((((out, &lo), &hi), &w), (&t, &u)), (&r, &dp)) in
+                columns.zip(top.iter().zip(under.iter())).zip(bands)
             {
                 *out = if y <= w && y + cell - 1 > lo {
                     water

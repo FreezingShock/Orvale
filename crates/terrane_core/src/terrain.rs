@@ -1096,11 +1096,16 @@ impl Terrain {
         if pal != Palette::NONE && dry >= 0 && !on_trail {
             // Rock: high ground and steep banks are stony, so their stone band turns to granite or andesite. The
             // mountain term makes most high columns rocky while low land keeps only the odd lump.
-            let mount = smoothstep(30.0, 80.0, above as f32).max(smoothstep(2.0, 4.0, slope as f32));
+            let mount =
+                smoothstep(30.0, 80.0, above as f32).max(smoothstep(2.0, 4.0, slope as f32));
             let mix = fbm(seed ^ salt::ROCK_MIX, xf * 0.02, zf * 0.02, 3);
             if pal.granite != 0 && mix + 0.45 * mount > 0.62 {
                 let kind = fbm(seed ^ salt::ROCK_KIND, xf * 0.03, zf * 0.03, 2);
-                rock = if kind < 0.5 { pal.granite } else { pal.andesite };
+                rock = if kind < 0.5 {
+                    pal.granite
+                } else {
+                    pal.andesite
+                };
             }
             // Slate: lumps of it deeper down, under any ground (`SLATE_DEPTH`).
             if pal.slate != 0 && fbm(seed ^ salt::ROCK_DEEP, xf * 0.02, zf * 0.02, 2) > 0.5 {
