@@ -251,3 +251,85 @@ fn recur_draw(store: &MapStore, k: (u8, i32, i32)) -> Vec<u8> {
     terrane_core::map::downsample([&kids[0], &kids[1], &kids[2], &kids[3]], &mut out);
     out
 }
+
+/// The whole path a view takes, with no window: `MapView::show` asks, `MapView::pump` uploads (egui's context works
+/// without a GPU), `MapView::texture` is what the view draws. Each zoom level is asked for the way the fullscreen map
+/// asks (the tiles it shows, plus the parents), and the test reports how many of the shown tiles have a texture.
+/// Ignored by default; `cargo test --release -p terrane_app map::stress::view_outer_zoom -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn view_outer_zoom() {
+    use super::MapView;
+    let dir = std::env::temp_dir().join("terrane-map-view");
+    saved_store(&dir, 16);
+    let ctx = egui::Context::default();
+    let pal = Palette {
+        color,
+        water: 0,
+        look: LOOK,
+    };
+    let (link, _handle) = start(Some(dir.clone()), pal);
+    let mut view = MapView::new(link);
+    for level in (0..terrane_core::map::LEVELS).rev() {
+        let (w, h) = (8, 5);
+        let keys = view_keys(level, 4 >> level, 4 >> level, w, h);
+        let shown: Vec<Key> = keys.clone();
+        let t = Instant::now();
+        view.show(1, keys);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut have = 0;
+        loop {
+            ctx.run(Default::default(), |_| {
+                view.pump(&ctx);
+            });
+            have = shown
+                .iter()
+                .filter(|k| view.texture(**k).is_some_and(|(src, _)| src == **k))
+                .count();
+            if have == shown.len() || Instant::now() > deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        println!(
+            "view level {level}: {have} of {} shown tiles have their own texture after {:.0} ms (view holds {})",
+            shown.len(),
+            t.elapsed().as_secs_f64() * 1e3,
+            view.textures()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Whether the coarse tiles hold any drawn pixel (alpha above 0). A tile with none looks like the empty background.
+/// Ignored by default; `cargo test --release -p terrane_app map::stress::coarse_has_pixels -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn coarse_has_pixels() {
+    let dir = std::env::temp_dir().join("terrane-map-pixels");
+    saved_store(&dir, 16);
+    let store = MapStore::load(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    let opaque = |img: &[u8]| img.chunks(4).filter(|p| p[3] > 0).count();
+    for level in 0..terrane_core::map::LEVELS {
+        let key = (level, 4 >> level, 4 >> level);
+        let by_children = recur_draw(&store, key);
+        let by_summary = {
+            let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
+            if level == 0 {
+                terrane_core::map::raster(&store, (key.1, key.2), &LOOK, &mut out);
+            } else {
+                let sum = terrane_core::map::summary_store(&store, (key.1, key.2), level);
+                terrane_core::map::raster(&sum, (key.1, key.2), &LOOK, &mut out);
+            }
+            out
+        };
+        println!(
+            "level {level}: drawn pixels, from children {} of {}, summary {} of {}",
+            opaque(&by_children),
+            TILE_PX * TILE_PX,
+            opaque(&by_summary),
+            TILE_PX * TILE_PX
+        );
+    }
+}
