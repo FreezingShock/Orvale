@@ -8,6 +8,7 @@
 pub fn on_battery() -> bool {
     #[cfg(target_os = "macos")]
     {
+        use std::process::Command;
         Command::new("pmset")
             .args(["-g", "batt"])
             .output()

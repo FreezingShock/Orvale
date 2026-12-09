@@ -173,6 +173,7 @@ pub fn resolves(key: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use terrane_core::block::BlockId;
     use super::*;
     use crate::gameplay::{loot, recipe};
     use terrane_core::ids::append_only;
