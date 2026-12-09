@@ -1569,47 +1569,71 @@ fn track_view(
     // Items: the two switcher chips (0, 1), then each level.
     let cas = Cascade::new(rp, 3 + range.len(), RISE);
 
-    // The switcher: levels 1 to 25, then 26 to 50.
+    // The switcher: one toggle that flips between levels 1 to 25 and 26 to 50, with Close just to its right. It
+    // replaces the two chips and the Back and Close footer, so nothing sits over the bottom row of levels.
     let sw_top = inner.top() + HEAD_H + HEAD_GAP;
-    let total_w = 2.0 * SWITCH_W + 10.0;
-    for hh in 0..2u8 {
-        let x = inner.center().x - total_w / 2.0 + hh as f32 * (SWITCH_W + 10.0);
-        let beat = cas.at(hh as usize);
-        let rect = Rect::from_min_size(
-            Pos2::new(x, sw_top + beat.rise),
-            Vec2::new(SWITCH_W, SWITCH_H),
-        );
-        let (resp, hot, _) = hover(
-            ui,
-            Id::new(("book_half", skill.key(), hh)),
-            rect,
-            book.tip == Some(100 + hh as usize),
-        );
-        let active = hh == half;
-        let cp = faded(&p, beat);
-        let chip = raised(
-            &cp,
-            rect,
-            Look {
-                hot,
-                press: resp.is_pointer_button_down_on(),
-                gold: active,
-                small: true,
-                ..Look::default()
-            },
-        );
-        plate::text(
-            &cp,
-            chip.center(),
-            Align2::CENTER_CENTER,
-            skills::HALVES[hh as usize],
-            display_font(13.5),
-            if active { theme::GLOW } else { theme::CREAM },
-            1.0,
-        );
-        if resp.clicked() && !active {
-            nav.to = Some(BookPage::Track(skill, hh));
-        }
+    const CLOSE_GAP: f32 = 10.0;
+    let total_w = SWITCH_W + CLOSE_GAP + FOOT_SLOT;
+    let left = inner.center().x - total_w / 2.0;
+    let toggle = Rect::from_min_size(Pos2::new(left, sw_top), Vec2::new(SWITCH_W, SWITCH_H));
+    let (resp, hot, _) = hover(
+        ui,
+        Id::new(("book_half_toggle", skill.key())),
+        toggle,
+        book.tip == Some(100),
+    );
+    let tp = faded(&p, cas.at(0));
+    let chip = raised(
+        &tp,
+        toggle,
+        Look {
+            hot,
+            press: resp.is_pointer_button_down_on(),
+            gold: true,
+            small: true,
+            ..Look::default()
+        },
+    );
+    plate::text(
+        &tp,
+        chip.center(),
+        Align2::CENTER_CENTER,
+        skills::HALVES[half as usize],
+        display_font(13.5),
+        theme::GLOW,
+        1.0,
+    );
+    if resp.clicked() {
+        nav.to = Some(BookPage::Track(skill, 1 - half));
+    }
+    let close = Rect::from_min_size(
+        Pos2::new(
+            toggle.right() + CLOSE_GAP,
+            sw_top + (SWITCH_H - FOOT_SLOT) / 2.0,
+        ),
+        Vec2::splat(FOOT_SLOT),
+    );
+    let (resp, hot, on) = hover(ui, Id::new(("book_track_close", skill.key())), close, false);
+    let cp = faded(&p, cas.at(1));
+    let face = raised(
+        &cp,
+        close,
+        Look {
+            hot,
+            press: resp.is_pointer_button_down_on(),
+            gold: true,
+            ..Look::default()
+        },
+    );
+    let c = face.center();
+    let stroke = Stroke::new(
+        3.0_f32,
+        col(if on { theme::GLOW } else { theme::CREAM }, 1.0),
+    );
+    cp.line_segment([c + Vec2::new(-7.0, -7.0), c + Vec2::new(7.0, 7.0)], stroke);
+    cp.line_segment([c + Vec2::new(-7.0, 7.0), c + Vec2::new(7.0, -7.0)], stroke);
+    if resp.clicked() {
+        nav.act = Some(BookAct::Close);
     }
 
     // The snake: levels in order, row by row, each row running the other way from the one above.
@@ -1769,13 +1793,6 @@ fn track_view(
             ));
         }
     }
-    footer(
-        ui,
-        inner,
-        BookPage::Tile(Tile::Skills),
-        nav,
-        cas.at(2 + range.len()),
-    );
 }
 
 impl Book {
