@@ -90,6 +90,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      # Self-hosted only: keep the PC responsive while a build runs. Lower the runner's priority so the game and
+      # the desktop win the CPU, and cap cargo's parallel jobs (12 of 24 threads). GitHub's machine skips both.
+      - name: Keep the PC responsive (self-hosted only)
+        if: ${{ vars.WINDOWS_SELF_HOSTED == 'true' }}
+        shell: pwsh
+        run: |
+          Get-Process -Name 'Runner.Worker' -ErrorAction SilentlyContinue | ForEach-Object { $_.PriorityClass = 'BelowNormal' }
+          "CARGO_BUILD_JOBS=12" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:

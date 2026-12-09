@@ -10,30 +10,30 @@ What changed in `.github/workflows/ci.yml`:
 - Pull requests from forks always use GitHub's machine, never the PC.
 - `app-macos` no longer runs on pull requests. It runs on pushes to `main` and by hand.
 
-## 1. Install the runner (once)
+## 1. Set up (done by the PC thread, no clicks)
 
-1. On GitHub: repo Settings, then Actions, then Runners, then "New self-hosted runner", then Windows x64.
-   GitHub shows the download and a token. The token expires in about an hour, so do steps 2 and 3 straight after.
-2. Make a folder outside the checkout, for example `C:\actions-runner`. Do not use `C:\dev\Orvale`. Unpack the zip GitHub
-   gives you there.
-3. In PowerShell, in that folder, run the configure command GitHub shows, with the token it gives you:
-   ```
-   .\config.cmd --url https://github.com/FreezingShock/Orvale --token <TOKEN-FROM-GITHUB> --name nate-pc --unattended --runnergroup Default
-   ```
-   Labels `self-hosted`, `Windows` and `X64` are added automatically.
-4. Run the service question with the prompts, not a separate script. Run `.\config.cmd` once more if needed. The configure
-   step asks whether to run the runner as a service. Answer **Y**. When it asks which account the service runs as, enter
-   **your own Windows user account** (for example `natea`), not `NETWORK SERVICE`. Your account has rustup and cargo on
-   its PATH (under `C:\Users\natea`). Enter the account password when Windows asks.
-   If you already set it up without the service, run `.\config.cmd remove` first, then configure again.
-   If your copy of the runner does have `svc.cmd`, you can also run `.\svc.cmd status` to check it. The prompt is the
-   reliable route.
-5. Check: the runner shows Idle under Settings, Actions, Runners. The Windows service "actions.runner.*" is Running in
-   `services.msc`.
+The PC coordinator thread installs the runner, sets the repo variable and edits the ruleset through `gh`. Nathan does not
+click through GitHub's settings. The steps it runs, in order:
 
-If the service can't find cargo (a job fails with `cargo: command not found`), set machine-wide variables and restart the
-service: `setx /M CARGO_HOME C:\Users\natea\.cargo` and `setx /M RUSTUP_HOME C:\Users\natea\.rustup`, then add
-`C:\Users\natea\.cargo\bin` to the system PATH.
+1. Download the Windows x64 runner into `C:\actions-runner` (outside `C:\dev\Orvale`) and configure it for this repo
+   with a fresh registration token, labels `self-hosted,Windows,X64`, name `nate-pc`, unattended.
+2. Install it as a service that runs as Nathan's own Windows account (not NETWORK SERVICE), so rustup and cargo under
+   `C:\Users\natea` are on PATH. If the service can't find cargo, set `CARGO_HOME` and `RUSTUP_HOME` machine-wide and
+   restart the service.
+3. Remove `app-macos` from the required checks of the `main` ruleset (`gh api` on the ruleset). This must happen before
+   #798 merges, or PRs wait on a check that no longer runs on them.
+4. Set the repo variable `WINDOWS_SELF_HOSTED` to `true`.
+5. Turn on squash auto-merge for #798 once step 3 is confirmed.
+
+If `gh` refuses a step (a token without repo admin rights), the PC thread reports that one step, and Nathan clicks just that
+one item.
+
+## 1b. How it stays out of the way while Nathan plays
+
+- The runner service runs at BelowNormal priority. The `app-windows` job also lowers `Runner.Worker` to BelowNormal before
+  any build step, so cargo and rustc inherit it.
+- On the self-hosted job, `CARGO_BUILD_JOBS=12` caps cargo at 12 of the 24 threads.
+- GitHub's machine is used for fork PRs and whenever `WINDOWS_SELF_HOSTED` is not `true`.
 
 ## 2. Tools the job needs on the PC
 
@@ -67,6 +67,7 @@ Settings, Rules, Rulesets, `main`: under "Require status checks to pass", remove
 
 ## Unverified
 
-- The runner has not been installed or run yet. The Windows service steps are untested until Nathan runs them.
-- Whether the Windows runner package ships `svc.cmd`: not confirmed. The steps above use the configure prompt.
+- The runner has not been installed or run yet. The service steps are untested until the PC thread runs them.
+- Whether the Windows runner package ships `svc.cmd`: not confirmed. The setup uses the configure prompt.
+- BelowNormal priority and the 12-job cap: not measured against a playtest yet.
 - Build time on the PC compared with GitHub's machine: not measured.
