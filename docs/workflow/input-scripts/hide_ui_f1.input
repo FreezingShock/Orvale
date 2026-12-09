@@ -1,0 +1,18 @@
+# F1 hides the HUD with a move and brings it back with the same move. Captures catch the move in the middle.
+# Bug this catches: the HUD jumping instead of sliding, a bind that does nothing, or the move never coming back.
+# Play (640, 466 at 1280x720) starts the sample world first, as in pack_move_item_count.
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+shot hide_ui_0_shown
+key tap F1
+wait 6
+shot hide_ui_1_moving
+wait_ms 400
+shot hide_ui_2_hidden
+key tap F1
+wait 6
+shot hide_ui_3_returning
+wait_ms 400
+shot hide_ui_4_shown
+quit
