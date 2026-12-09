@@ -15,3 +15,5 @@ rules are in `PITFALLS.md`. How the code works: `docs/kb/game/items-recipes-loot
 - **A crafting cell that copies a kind loses and duplicates items.** The Pack's grid kept the bag's stack and only named a kind, so a drop looked like it jumped and a craft never used the materials up (8 Dec). Instead: a cell is a real slot, so what goes in leaves the bag; test with a conserving fuzz (`inventory_fuzz`, `drag_state`) and `expect owned` in an input script.
 
 - **Scripted scroll must reach egui.** Act::Scroll only called on_scroll, which returns early while a menu is open, so wheel scrolling in menus could not be scripted or seen in captures. Instead: Use the script's scroll step (now injects egui::Event::MouseWheel via Ui::inject_wheel) and capture after it.
+
+- **Early return skips the new art path.** Leaf blocks returned a solid box before the textured-block path in item_look cube_pieces, so the leaf art never reached icons or the hand (PR #726). Instead: Before adding an art path, read the early returns above it in that function and in its caller, and capture a block of each material.
