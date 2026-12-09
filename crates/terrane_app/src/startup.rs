@@ -18,6 +18,11 @@ pub fn begin() {
     START.get_or_init(Instant::now);
 }
 
+/// Milliseconds since `begin`, or zero before it.
+pub fn elapsed_ms() -> f32 {
+    START.get().map_or(0.0, |s| s.elapsed().as_secs_f32() * 1e3)
+}
+
 /// Records that step `name` has finished, now. Does nothing before `begin`. Only the first time a name is marked
 /// counts, so a step inside the frame loop is timed for the first frame and later frames add nothing.
 pub fn mark(name: &'static str) {

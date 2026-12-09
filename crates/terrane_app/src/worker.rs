@@ -888,6 +888,15 @@ fn worker(
             .chain(batch.iter().map(|(p, _)| p))
             .map(|p| chunk_dist(*p, cam))
             .fold(f32::INFINITY, f32::min);
+        // `TERRANE_LOAD_LOG` timestamps (see `load_log`): the nearby chunks are all sent, then every chunk in view is.
+        if crate::load_log::enabled() {
+            if nearest >= (terrane_core::CS * 4) as f32 {
+                crate::load_log::mark("near_done");
+            }
+            if queue.is_empty() && batch.is_empty() && inflight.is_none() {
+                crate::load_log::mark("all_done");
+            }
+        }
         // Sent only when the value changes. On a still camera with nothing queued this used to go out on every
         // 100 ms wake-up, so the render side never saw the world go quiet.
         if last_pending != Some(nearest) {
