@@ -525,6 +525,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "shadow_close" => (Vec3::new(-18.0, ground + 7.0, -18.0), FRAC_PI_4, -0.35),
             // Inland, looking east over the sea (seed 7): the near and far rings meet over the water.
             "ring_water" => (Vec3::new(150.0, 100.0, 96.0), 0.0, -0.25),
+            // Seed 6947, over the lake at x -360, z 120: a lake at one level beside a flush rim, and overlapping water
+            // at other levels (water-6947 captures). Run with the seed 6947 argument.
+            "lake_6947" => (Vec3::new(-336.0, 62.0, 120.0), -1.57, -0.30),
+            "lake_6947_high" => (Vec3::new(-330.0, 84.0, 96.0), -1.2, -0.55),
             // Close to the shore, looking out over the beach band and the foam line (seed 7).
             "shore_band" => (Vec3::new(248.0, 56.0, 96.0), 0.0, -0.40),
             // Along the beach, looking out at the foam line and the waves (seed 7).
