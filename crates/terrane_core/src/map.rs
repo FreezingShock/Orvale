@@ -677,7 +677,12 @@ fn band_rgb(look: &Look, d: f32) -> [f32; 3] {
 /// seen is drawn as cloud, with a soft rim where it meets explored ground.
 /// Draws every tile in `keys` (see `raster`) on `threads` threads and returns the images in the same order. The store
 /// is only read, so the threads share it. With `threads` 1 this is the same as calling `raster` for each tile.
-pub fn raster_many(store: &MapStore, keys: &[(i32, i32)], look: &Look, threads: usize) -> Vec<Vec<u8>> {
+pub fn raster_many(
+    store: &MapStore,
+    keys: &[(i32, i32)],
+    look: &Look,
+    threads: usize,
+) -> Vec<Vec<u8>> {
     let mut out: Vec<Vec<u8>> = vec![Vec::new(); keys.len()];
     let threads = threads.clamp(1, keys.len().max(1));
     // Each thread takes the next unclaimed tile, so a slow tile does not hold up the rest.

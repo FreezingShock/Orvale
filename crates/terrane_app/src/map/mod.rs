@@ -77,9 +77,14 @@ pub enum Feed {
 /// Threads that draw map tiles: `TERRANE_MAP_THREADS` if set (1 turns the parallel draw off), else the machine's cores,
 /// at most 8.
 fn map_threads() -> usize {
-    match std::env::var("TERRANE_MAP_THREADS").ok().and_then(|v| v.parse::<usize>().ok()) {
+    match std::env::var("TERRANE_MAP_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+    {
         Some(n) => n.max(1),
-        None => std::thread::available_parallelism().map_or(1, |n| n.get()).min(8),
+        None => std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(8),
     }
 }
 
@@ -552,7 +557,10 @@ impl Worker {
             for j in 0..side {
                 for i in 0..side {
                     let leaf = (0, (x << l) + i, (z << l) + j);
-                    if self.images.contains_key(&leaf) || !self.near_ground(leaf) || !seen.insert(leaf) {
+                    if self.images.contains_key(&leaf)
+                        || !self.near_ground(leaf)
+                        || !seen.insert(leaf)
+                    {
                         continue;
                     }
                     if let Some(img) = self.cached(leaf) {
