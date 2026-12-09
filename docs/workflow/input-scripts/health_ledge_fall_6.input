@@ -7,10 +7,12 @@ click left 640 466
 wait_ms 4000
 expect menu closed
 expect health 99.5 100.5
+# The spawn must have settled on the plaza before the drop, or its settle puts the body back with no fall.
+expect pos -4 55 -4 1
 log before_drop
 stand -4 61 -4 0 0
 wait_ms 7000
 log after_drop
-expect health 84 86
+expect health 84.5 85.5
 shot health_after_6_block_fall
 quit
