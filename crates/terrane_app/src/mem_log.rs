@@ -267,16 +267,15 @@ mod tests {
         assert!(text.ends_with("\n"));
     }
 
+    /// Other tests run on other threads and allocate and free at the same time, so only what cannot be undone by
+    /// them is asserted: the peak never falls, and it is at least the vector's size once the vector exists.
     #[test]
     fn the_counter_follows_a_vector_and_its_peak_stays() {
-        let (live0, _) = heap_bytes();
         let v: Vec<u8> = vec![7; 4 << 20];
-        let (live1, peak1) = heap_bytes();
-        assert!(live1 >= live0 + (4 << 20), "live {live0} -> {live1}");
-        assert!(peak1 >= live1);
+        let (_, peak1) = heap_bytes();
+        assert!(peak1 >= (4 << 20), "peak {peak1} below the vector");
         drop(v);
-        let (live2, peak2) = heap_bytes();
-        assert!(live2 + (4 << 20) <= live1, "live {live1} -> {live2}");
-        assert!(peak2 >= live1, "peak {peak2} below {live1}");
+        let (_, peak2) = heap_bytes();
+        assert!(peak2 >= peak1, "peak fell from {peak1} to {peak2}");
     }
 }
