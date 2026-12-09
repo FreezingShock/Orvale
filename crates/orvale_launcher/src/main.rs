@@ -1989,9 +1989,31 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, open: bool) {
     let accent = color(group.theme.accent);
     let id = ui.make_persistent_id(("milestone", group.minor));
     ui::plate_card(ui, 12.0, group.theme.accent, |ui| {
-        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)
-            .show_header(ui, |ui| milestone_header(ui, group, accent))
-            .body(|ui| milestone_patches(ui, group, accent));
+        let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
+            ui.ctx(),
+            id,
+            open,
+        );
+        let header = ui.horizontal_top(|ui| {
+            // Our own toggle: an accent triangle that turns from pointing right to pointing down as the patches open.
+            let toggle = state.show_toggle_button(ui, move |ui, openness, resp| {
+                let c = resp.rect.center();
+                let turn = openness * std::f32::consts::FRAC_PI_2;
+                let (sin, cos) = turn.sin_cos();
+                let pts = [(-2.5, -4.5), (4.5, 0.0), (-2.5, 4.5)].map(|(x, y): (f32, f32)| {
+                    c + Vec2::new(x * cos - y * sin, x * sin + y * cos)
+                });
+                ui.painter().add(egui::Shape::convex_polygon(
+                    pts.to_vec(),
+                    accent,
+                    Stroke::NONE,
+                ));
+            });
+            milestone_header(ui, group, accent);
+            toggle
+        });
+        state.show_body_indented(&header.inner, ui, |ui| milestone_patches(ui, group, accent));
+        state.store(ui.ctx());
     });
 }
 
@@ -2005,12 +2027,26 @@ fn milestone_header(ui: &mut egui::Ui, group: &updates::Group, accent: Color32) 
                 Some(v) => format!("v{v}"),
                 None => "Unreleased".to_string(),
             };
-            ui.label(
-                RichText::new(name)
-                    .family(FontFamily::Name("text-bold".into()))
-                    .size(20.0)
-                    .color(accent),
-            );
+            // The version and the release name share one line: "v0.6.0 | Ember".
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(name)
+                        .family(FontFamily::Name("text-bold".into()))
+                        .size(20.0)
+                        .color(accent),
+                );
+                ui.label(
+                    RichText::new("|")
+                        .size(18.0)
+                        .color(color(theme::FAINT)),
+                );
+                ui.label(
+                    RichText::new(group.theme.name)
+                        .family(FontFamily::Name("text-bold".into()))
+                        .size(18.0)
+                        .color(accent),
+                );
+            });
             ui.label(
                 RichText::new(&group.headline)
                     .size(15.0)
@@ -2019,9 +2055,8 @@ fn milestone_header(ui: &mut egui::Ui, group: &updates::Group, accent: Color32) 
             let changes: usize = group.patches.iter().map(|p| p.changes.len()).sum();
             ui.label(
                 RichText::new(format!(
-                    "{}  ·  {}  ·  {} {}",
+                    "{}  ·  {} {}",
                     group.date,
-                    group.theme.name,
                     changes,
                     if changes == 1 { "change" } else { "changes" }
                 ))
