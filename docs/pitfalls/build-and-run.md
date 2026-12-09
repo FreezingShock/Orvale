@@ -50,3 +50,5 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **Fresh container needs ALSA headers first.** cargo build of orvale_game failed in alsa-sys (pkg-config: alsa not found) on a new container. Instead: Run sh tools/setup_linux.sh before the first build (WORKFLOW section 2).
 
 - **Headless frame waits drift on slow boxes.** Headless runs cost about 0.8 s a frame on this box, so a wait of N frames is not a fixed time. Keybinds and creative checks failed some steps at different points in two runs (9 Dec). Instead: After opening a menu, use wait_ms (wall clock), not wait N. Compare a failing run against clean main before blaming the branch.
+
+- **Headless keybinds check hangs.** docs/workflow/input-scripts/keybinds_rebind_check.input stops after forward_unbound on origin/main too (9 Dec), with no report, until the timeout. Not caused by a feature branch. Instead: Do not read a hang as a PR failure. Check the same script on main first, then tell the owner of the script. The script has no quit line, so add quit to a temp copy when you need a report.
