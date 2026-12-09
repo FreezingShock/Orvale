@@ -1074,8 +1074,8 @@ impl Terrain {
                     Biome::PineForest => (0.80 + 0.15 * wood()) * rim * glade(),
                     Biome::Meadow => {
                         (0.24 - 0.12 * open)
-                            + 0.40 * grove()
-                            + 0.15 * copse()
+                            + 0.55 * grove()
+                            + 0.25 * copse()
                             + 0.10 * smoothstep(0.34, 0.45, moist)
                     }
                     Biome::Snow => 0.20,
