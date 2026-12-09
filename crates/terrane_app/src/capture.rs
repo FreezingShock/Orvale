@@ -328,9 +328,30 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             continue;
         }
         // The terrain lab: the five terrain blocks and their slabs. Run with TERRANE_TERRAIN_LAB=1.
-        if base == "blend_lab" {
+        // Real terrain for connected ground: a grass-type border and a path meeting gravel or clay, found on seed 7.
+        if base == "blend_biome" {
             let rest = &name[base.len()..];
-            for (view, eye, yaw, pitch) in orvale_core::blocks::blend_lab_views() {
+            for (view, eye, yaw, pitch) in blend_spots() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        if base == "blend_lab" || base == "blend_side" || base == "blend_top" {
+            let rest = &name[base.len()..];
+            let views = match base {
+                "blend_side" => orvale_core::blocks::blend_lab_side_views(),
+                "blend_top" => orvale_core::blocks::blend_lab_top_views(),
+                _ => orvale_core::blocks::blend_lab_views(),
+            };
+            for (view, eye, yaw, pitch) in views {
                 out.push(Pose {
                     name: format!("{view}{rest}"),
                     pos: Vec3::from_array(eye),
@@ -1054,4 +1075,89 @@ mod tests {
         assert_eq!(c.current().name, "b");
         assert_eq!(c.night(), None);
     }
+}
+
+/// Views of the two real-terrain spots connected ground needs to show, for the `blend_biome` preset. The world is
+/// generated for seed 7 (the default world) and scanned near the origin; a spot is a pair of neighbouring columns at
+/// the same height whose visible tops are the two blocks. Each view stands about 4 blocks out, looking at the border.
+/// A spot that is not found is left out and logged.
+fn blend_spots() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    use std::sync::Arc;
+    use terrane_core::block::{Block, BlockId};
+    use terrane_core::gen::Generator;
+    use terrane_core::plan::WorldPlan;
+    use terrane_core::terrain::Column;
+    use terrane_core::CS;
+    let g = Generator::new(Arc::new(WorldPlan::new(7)));
+    let column = |x: i32, z: i32| -> Column {
+        let s = CS as i32;
+        let cols = g.columns(0, x.div_euclid(s), z.div_euclid(s));
+        cols[(x.rem_euclid(s) + z.rem_euclid(s) * s) as usize]
+    };
+    // The block a viewer sees on top of a column.
+    let shown = |c: &Column| -> BlockId {
+        if c.cover != 0 {
+            c.cover
+        } else {
+            c.top as BlockId
+        }
+    };
+    let grass: Vec<BlockId> = [
+        Block::Grass,
+        Block::ForestGrass,
+        Block::OliveGrass,
+        Block::PineGrass,
+        Block::WornGrass,
+    ]
+    .map(|b| b as BlockId)
+    .to_vec();
+    let path = Block::Path as BlockId;
+    let loose = [Block::Gravel as BlockId, Block::Clay as BlockId];
+    let (mut border, mut path_edge) = (None, None);
+    let (mut paths, mut gravels, mut clays) = (0u32, 0u32, 0u32);
+    'scan: for x in -640..640 {
+        for z in -640..640 {
+            let (a, b) = (column(x, z), column(x + 1, z));
+            // Clay lies on river and lake beds, so the path-and-clay pair may be under water; the grass border must be dry.
+            if (a.height - b.height).abs() > 1 {
+                continue;
+            }
+            let dry = a.water <= a.height && b.water <= b.height;
+            let (sa, sb) = (shown(&a), shown(&b));
+            paths += u32::from(sa == path);
+            gravels += u32::from(sa == Block::Gravel as BlockId);
+            clays += u32::from(sa == Block::Clay as BlockId);
+            if dry && border.is_none() && sa != sb && grass.contains(&sa) && grass.contains(&sb) {
+                border = Some((x, z, a.height.max(b.height)));
+            }
+            if path_edge.is_none()
+                && ((sa == path && loose.contains(&sb)) || (sb == path && loose.contains(&sa)))
+            {
+                path_edge = Some((x, z, a.height.max(b.height)));
+            }
+            if border.is_some() && path_edge.is_some() {
+                break 'scan;
+            }
+        }
+    }
+    // A view from the south, about 4 blocks out and 4 up, looking at the edge between x and x + 1.
+    let look = |name, (x, z, h): (i32, i32, i32)| {
+        let eye = [x as f32 + 0.5, h as f32 + 4.0, z as f32 - 3.5];
+        let target = [x as f32 + 1.0, h as f32 + 1.0, z as f32 + 0.5];
+        let (dx, dy, dz) = (target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]);
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    eprintln!("blend_biome: scan saw {paths} path, {gravels} gravel and {clays} clay tops");
+    let mut out = Vec::new();
+    match border {
+        Some(s) => out.push(look("blend_biome_border", s)),
+        None => eprintln!("blend_biome: no grass-type border found near the origin on seed 7"),
+    }
+    match path_edge {
+        Some(s) => out.push(look("blend_path_gravel", s)),
+        None => {
+            eprintln!("blend_biome: no path against gravel or clay found near the origin on seed 7")
+        }
+    }
+    out
 }
