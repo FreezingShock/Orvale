@@ -12,7 +12,7 @@ const SEED: u64 = 7;
 
 /// The block of the village at an offset, as an id. Air is 0. A state block wins over the plain block, as in the generator.
 fn id_at(dx: i32, dy: i32, dz: i32) -> BlockId {
-    if let Some(s) = village::state_block(dx, dy, dz) {
+    if let Some(s) = village::state_block(dx, dy, dz, SEED) {
         return s;
     }
     village::block(dx, dy, dz, SEED).map_or(0, |b| b as BlockId)
@@ -55,7 +55,7 @@ fn a_lantern_never_replaces_a_wall_or_a_log() {
     for dx in -90..=90 {
         for dz in -90..=90 {
             for dy in 0..=village::HEIGHT {
-                if village::state_block(dx, dy, dz).is_some() {
+                if village::state_block(dx, dy, dz, SEED).is_some() {
                     assert_eq!(
                         village::block(dx, dy, dz, SEED),
                         None,
@@ -120,15 +120,19 @@ fn a_lamppost_is_a_fence_post_an_arm_and_a_hanging_lantern() {
     // The lamppost at (-4, -10) reaches toward the plaza: its arm is at (-4, 4, -9) and the lantern hangs under it.
     let fence = Some(carpentry::fence_id(0));
     for dy in 1..=4 {
-        assert_eq!(village::state_block(-4, dy, -10), fence, "post at {dy}");
+        assert_eq!(
+            village::state_block(-4, dy, -10, SEED),
+            fence,
+            "post at {dy}"
+        );
     }
-    assert_eq!(village::state_block(-4, 4, -9), fence, "the arm");
+    assert_eq!(village::state_block(-4, 4, -9, SEED), fence, "the arm");
     assert_eq!(
-        village::state_block(-4, 3, -9),
+        village::state_block(-4, 3, -9, SEED),
         Some(models::lantern_id(Attach::Ceiling))
     );
     assert_eq!(
-        village::state_block(-4, 5, -10),
+        village::state_block(-4, 5, -10, SEED),
         None,
         "nothing on top of the post"
     );

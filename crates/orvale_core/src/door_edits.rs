@@ -143,3 +143,75 @@ pub fn release(remesh: Remesh, cells: &[[i32; 3]]) {
         remesh(c);
     }
 }
+
+/// A double door standing open leaves a gap between its leaves. This is the hit area of that gap: when the aim passes
+/// through the doorway (the plane the two leaves close in) within `max` blocks, it returns the cell of one leaf, so a
+/// use there swings both shut. `None` when the aim crosses no such doorway.
+pub fn seam_hit(world: &mut World, eye: [f32; 3], dir: [f32; 3], max: f32) -> Option<[i32; 3]> {
+    const STEP: f32 = 0.35;
+    let mut t = 0.0;
+    let mut last = [i32::MIN; 3];
+    while t <= max {
+        let p = [0, 1, 2].map(|a| eye[a] + dir[a] * t);
+        let c = p.map(|v| v.floor() as i32);
+        t += STEP;
+        if c == last {
+            continue;
+        }
+        last = c;
+        if !doors::is_door(world.get_block(c[0], c[1], c[2])) {
+            continue;
+        }
+        if let Some(leaf) = seam_of(world, c, eye, dir, max) {
+            return Some(leaf);
+        }
+    }
+    None
+}
+
+/// The seam test for the door at `c`: is it one leaf of an open pair whose closing plane the aim crosses?
+fn seam_of(
+    world: &mut World,
+    c: [i32; 3],
+    eye: [f32; 3],
+    dir: [f32; 3],
+    max: f32,
+) -> Option<[i32; 3]> {
+    let changes = {
+        let w = RefCell::new(&mut *world);
+        doors::toggle(c, &|p| w.borrow_mut().get_block(p[0], p[1], p[2]))
+    };
+    let low = changes.iter().map(|(at, _)| at[1]).min()?;
+    let bottoms: Vec<([i32; 3], Door)> = changes
+        .iter()
+        .filter(|(at, _)| at[1] == low)
+        .filter_map(|&(at, id)| doors::door_of(id).map(|(_, d)| (at, d)))
+        .collect();
+    // A pair has two leaves; once toggled they are closed when both lie on the same edge.
+    if bottoms.len() != 2 || bottoms[0].1.edge != bottoms[1].1.edge {
+        return None;
+    }
+    // The closing plane: both leaves' slabs, two cells tall. The aim must cross it.
+    let mut lo = [f32::MAX; 3];
+    let mut hi = [f32::MIN; 3];
+    for (at, d) in &bottoms {
+        let b = d.bounds();
+        for a in 0..3 {
+            lo[a] = lo[a].min(at[a] as f32 + b[a]);
+            hi[a] = hi[a].max(at[a] as f32 + b[a + 3] + if a == 1 { 1.0 } else { 0.0 });
+        }
+    }
+    let (mut t0, mut t1) = (0.0f32, max);
+    for a in 0..3 {
+        if dir[a].abs() < 1e-6 {
+            if eye[a] < lo[a] || eye[a] > hi[a] {
+                return None;
+            }
+            continue;
+        }
+        let (u, v) = ((lo[a] - eye[a]) / dir[a], (hi[a] - eye[a]) / dir[a]);
+        t0 = t0.max(u.min(v));
+        t1 = t1.min(u.max(v));
+    }
+    (t0 <= t1).then_some(bottoms[0].0)
+}
