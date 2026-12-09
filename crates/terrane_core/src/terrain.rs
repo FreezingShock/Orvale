@@ -164,6 +164,18 @@ pub fn base_height(seed: u64, x: f32, z: f32) -> f32 {
     let b = base_parts(seed, x, z);
     b.h + b.extra
 }
+/// Octaves of the hill noise in `base_parts`. The default is 4, the output the world has always had. `TERRANE_FAST_HILLS=1`
+/// drops the finest octave (about one sixth of the hill term's instructions), which changes the land, so it is a
+/// separate mode with its own digests. Read once.
+fn hill_octaves() -> u32 {
+    static FAST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *FAST.get_or_init(|| std::env::var_os("TERRANE_FAST_HILLS").is_some_and(|v| v == "1")) {
+        3
+    } else {
+        4
+    }
+}
+
 /// Raw height, the hill noise it is built from, that noise's height scale, and the mountain mask. `shape` reuses the hill noise to
 /// level trails instead of computing it twice.
 pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
@@ -175,7 +187,7 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     );
     let cont = fbm(seed, wx * 0.0011, wz * 0.0011, 4);
     let st = landform::styles(landform::climate(seed, x, z));
-    let hills = fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, 4);
+    let hills = fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, hill_octaves());
     let mountains = smoothstep(0.52, 0.70, cont);
     // Ridged mountains: sharp crests and spurs with smooth valleys between, instead of round domes.
     let ridge = if mountains > 0.0 {
