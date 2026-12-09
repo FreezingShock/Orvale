@@ -343,3 +343,46 @@ mod tests {
         assert!(milestones.iter().all(|&(major, _)| major < 1000));
     }
 }
+
+/// Whether a commit is a change a player would read. Session logs, retros, docs, formatting, merges and tooling
+/// (scripts, benches, labs, CI, the GPU check, stream logs) stay in the feed for the record, but the update log and
+/// the Updates page do not show them.
+pub fn player_facing(title: &str) -> bool {
+    const DEV_PREFIXES: [&str; 5] = ["Session log", "Retro", "Docs:", "Merge", "Format "];
+    const DEV_WORDS: [&str; 10] = [
+        "script", "scripts", "bench", "lab", "CI", "GPU", "check", "stream", "env", "tooling",
+    ];
+    if DEV_PREFIXES.iter().any(|p| title.starts_with(p)) {
+        return false;
+    }
+    let words: Vec<&str> = title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    !words
+        .iter()
+        .any(|w| DEV_WORDS.iter().any(|d| w.eq_ignore_ascii_case(d)))
+}
+
+#[cfg(test)]
+mod player_facing_tests {
+    use super::player_facing;
+
+    #[test]
+    fn tooling_is_hidden_and_player_changes_show() {
+        assert!(!player_facing(
+            "GPU check: env header for scripts, fix door_double on the PC"
+        ));
+        assert!(!player_facing("Stream log: wait clock runs in the queue"));
+        assert!(!player_facing(
+            "Stair script: set up the lab before the aims"
+        ));
+        assert!(!player_facing("Session log: seed 6947 water work"));
+        assert!(player_facing(
+            "Hold the stair break until the aim leaves the stair"
+        ));
+        assert!(player_facing(
+            "Add glass panes (thin glass block that joins neighbours)"
+        ));
+    }
+}
