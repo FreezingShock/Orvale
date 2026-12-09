@@ -916,3 +916,64 @@ mod border_tests {
         assert_eq!(w.stats.generated, 1);
     }
 }
+
+#[cfg(test)]
+mod blend_world_bench {
+    use super::*;
+
+    /// Mesh cost on real generated terrain, with and without connected ground. Run by hand:
+    /// `cargo test --release -p terrane_core blend_world_bench -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn blend_world_mesh_cost() {
+        use crate::block::Block;
+        let mut rank = vec![0u8; crate::block::ID_SPACE];
+        for (b, r) in [
+            (Block::Grass, 7u8),
+            (Block::ForestGrass, 6),
+            (Block::Dirt, 4),
+            (Block::Sand, 3),
+            (Block::Path, 2),
+            (Block::Stone, 1),
+        ] {
+            rank[b as usize] = r;
+        }
+        let mut world = World::new(7, 1 << 30, None);
+        let mut pos = Vec::new();
+        for x in -6..6 {
+            for z in -6..6 {
+                for y in -1..3 {
+                    pos.push(ChunkPos::new(0, x, y, z));
+                }
+            }
+        }
+        // Generate and mesh once so the timings are of meshing only.
+        for &p in &pos {
+            let _ = world.mesh_seams(p, [false; 6]);
+        }
+        let n = 3;
+        let t0 = std::time::Instant::now();
+        let mut quads_plain = 0usize;
+        for _ in 0..n {
+            quads_plain = pos
+                .iter()
+                .map(|&p| world.mesh_seams(p, [false; 6]).quads.len())
+                .sum();
+        }
+        let plain = t0.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        world.blend_rank = Some(std::sync::Arc::new(rank));
+        let t1 = std::time::Instant::now();
+        let mut quads_blend = 0usize;
+        for _ in 0..n {
+            quads_blend = pos
+                .iter()
+                .map(|&p| world.mesh_seams(p, [false; 6]).quads.len())
+                .sum();
+        }
+        let blend = t1.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        eprintln!(
+            "real terrain, {} chunks: mesh plain {plain:.1} ms ({quads_plain} quads), blend {blend:.1} ms ({quads_blend} quads)",
+            pos.len()
+        );
+    }
+}

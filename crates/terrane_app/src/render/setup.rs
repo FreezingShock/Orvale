@@ -196,12 +196,31 @@ impl Gpu {
             bind_group_layouts: &[&layout, &shadow_layout],
             push_constant_ranges: &[],
         });
+        // The chunk pipelines also read the fringe table of their page (group 2, see `pool::Page`).
+        let fringe_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("chunk fringe"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let chunk_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[&layout, &shadow_layout, &fringe_layout],
+            push_constant_ranges: &[],
+        });
         let targets = [Some(wgpu::ColorTargetState {
             format: config.format,
             blend: Some(wgpu::BlendState::REPLACE),
             write_mask: wgpu::ColorWrites::ALL,
         })];
-        let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Uint32];
+        let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -298,7 +317,7 @@ impl Gpu {
             let world = s.spawn(|| {
                 let p = make_pipeline(
                     &device,
-                    &pipeline_layout,
+                    &chunk_layout,
                     &shader,
                     &targets,
                     "world",
@@ -317,7 +336,7 @@ impl Gpu {
             let leaf = s.spawn(|| {
                 let p = make_pipeline(
                     &device,
-                    &pipeline_layout,
+                    &chunk_layout,
                     &shader,
                     &targets,
                     "leaf",
@@ -494,7 +513,7 @@ impl Gpu {
             shadow_view,
             shadow_bind,
             shadow_pipeline,
-            pool: pool::Pool::new(),
+            pool: pool::Pool::configured(fringe_layout.clone(), crate::block_art::blend_enabled()),
             culler,
             cull_mode,
             calls: 0,

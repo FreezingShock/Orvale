@@ -11,8 +11,8 @@ use std::sync::OnceLock;
 use terrane_core::{ChunkPos, CS};
 use wgpu::util::DeviceExt;
 
-/// Bytes per vertex: `Vertex` in mesh.rs (`Float32x3`, `Unorm8x4`, then the `Uint32` fringe word).
-pub const VERTEX_BYTES: u64 = 20;
+/// Bytes per vertex: `Vertex` in mesh.rs (`Float32x3` then `Unorm8x4`).
+pub const VERTEX_BYTES: u64 = 16;
 /// Bytes per record on the GPU (see `Record` in gpu_cull.wgsl).
 pub const RECORD_BYTES: u64 = 48;
 /// Vertices in a page: 2^21 vertices is 32 MiB.
@@ -193,12 +193,23 @@ pub struct Page {
     pub args: wgpu::Buffer,
     /// Per kind, the draw position of each slot (see `draw_rank`), read by the culling pass.
     pub order: wgpu::Buffer,
+    /// Connected-ground fringe words, one u32 per 6 vertices (quad k of a chunk sits at vertex 6k of its span). Only
+    /// written when `TERRANE_BLEND=1`; otherwise it is four bytes and unused. Bound as group 2 for the chunk draws.
+    pub fringe: wgpu::Buffer,
+    pub fringe_bind: wgpu::BindGroup,
     ranges: RangeAlloc,
     slots: [SlotAlloc; 2],
 }
 
 impl Page {
-    fn new(device: &wgpu::Device, vertices: u32) -> Page {
+    fn new(
+        device: &wgpu::Device,
+        fringe_layout: &wgpu::BindGroupLayout,
+        vertices: u32,
+        blend: bool,
+    ) -> Page {
+        // Vertices come in whole quads (6 each), so a page's size and every chunk's span are multiples of 6.
+        let vertices = vertices.div_ceil(6) * 6;
         let buffer = |label: &str, size: u64, usage: wgpu::BufferUsages| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -218,8 +229,24 @@ impl Page {
             contents: bytemuck::cast_slice(&identity_order()),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
+        let fringe_words = if blend { vertices as u64 / 6 } else { 1 };
+        let fringe = buffer(
+            "chunk fringe",
+            fringe_words * 4,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        );
+        let fringe_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("chunk fringe"),
+            layout: fringe_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: fringe.as_entire_binding(),
+            }],
+        });
         Page {
             order,
+            fringe,
+            fringe_bind,
             vertices: buffer(
                 "chunk pool",
                 vertices as u64 * VERTEX_BYTES,
@@ -256,6 +283,8 @@ pub struct Entry {
     pub pos: ChunkPos,
     pub page: usize,
     pub first: u32,
+    /// Vertices taken from the page: `ranges.total` rounded up to whole quads.
+    pub span: u32,
     pub ranges: Ranges,
     /// World positions of the chunk's lanterns (finest level only). The frame picks the nearest for the light.
     pub lamps: Vec<[f32; 3]>,
@@ -342,6 +371,10 @@ pub fn instance_code(lod: u32, rise: u32, glow: u32) -> u32 {
 /// Every page, and the chunks on them.
 #[derive(Default)]
 pub struct Pool {
+    /// Connected ground on: pages carry real fringe words and chunks write them (`TERRANE_BLEND=1`).
+    blend: bool,
+    /// The layout of a page's fringe bind group (group 2 of the chunk pipelines). Set by `configured`.
+    fringe_layout: Option<wgpu::BindGroupLayout>,
     pub pages: Vec<Page>,
     pub chunks: BTreeMap<ChunkPos, Entry>,
     /// Seconds this pool has run, from `advance`. Used to age the chunks that are assembling.
@@ -374,8 +407,18 @@ pub struct Pool {
 }
 
 impl Pool {
+    /// A pool whose pages bind the fringe table with `layout`. `blend` turns the table's writes on.
+    pub fn configured(layout: wgpu::BindGroupLayout, blend: bool) -> Pool {
+        let mut p = Pool::new();
+        p.blend = blend;
+        p.fringe_layout = Some(layout);
+        p
+    }
+
     pub fn new() -> Pool {
         Pool {
+            blend: false,
+            fringe_layout: None,
             front: true,
             pending: f32::INFINITY,
             ..Pool::default()
@@ -594,6 +637,7 @@ impl Pool {
         vertices: &[u8],
         ranges: Ranges,
         lamps: Vec<[f32; 3]>,
+        fringe: &[u32],
     ) {
         if self.reveals.len() > MAX_REVEALS {
             // Footprints far from the player are forgotten: their chunks are long gone, and one that comes back
@@ -610,7 +654,8 @@ impl Pool {
         }
         let opaque = ranges.solid > 0;
         let leaves = ranges.total > ranges.solid;
-        let (page, first) = self.place(device, ranges.total, opaque, leaves);
+        let span = ranges.total.div_ceil(6) * 6;
+        let (page, first) = self.place(device, span, opaque, leaves);
         let (ox, oy, oz) = pos.origin();
         let size = (CS as i32 * pos.cell()) as f32;
         let min = [ox as f32, oy as f32, oz as f32];
@@ -659,6 +704,13 @@ impl Pool {
         let counts = [ranges.solid, ranges.total - ranges.solid];
         let p = &mut self.pages[page];
         queue.write_buffer(&p.vertices, first as u64 * VERTEX_BYTES, vertices);
+        if self.blend && !fringe.is_empty() {
+            queue.write_buffer(
+                &p.fringe,
+                (first / 6) as u64 * 4,
+                bytemuck::cast_slice(fringe),
+            );
+        }
         let mut slots = [None, None];
         let parts = [
             (OPAQUE, opaque, first, ranges.solid),
@@ -699,6 +751,7 @@ impl Pool {
                 pos,
                 page,
                 first,
+                span,
                 ranges,
                 lamps,
                 slots,
@@ -719,7 +772,7 @@ impl Pool {
             return;
         };
         let p = &mut self.pages[e.page];
-        p.ranges.free(e.first, e.ranges.total);
+        p.ranges.free(e.first, e.span);
         for (kind, slot) in e.slots.iter().enumerate() {
             let Some(slot) = *slot else { continue };
             p.slots[kind].release(slot);
@@ -758,8 +811,16 @@ impl Pool {
                 }
             }
         }
-        self.pages
-            .push(Page::new(device, PAGE_VERTICES.max(vertices)));
+        let layout = self
+            .fringe_layout
+            .as_ref()
+            .expect("Pool::configured sets the fringe layout");
+        self.pages.push(Page::new(
+            device,
+            layout,
+            PAGE_VERTICES.max(vertices),
+            self.blend,
+        ));
         let i = self.pages.len() - 1;
         let first = self.pages[i]
             .ranges
@@ -864,6 +925,7 @@ impl Pool {
                 continue;
             }
             pass.set_vertex_buffer(0, page.vertices.slice(..));
+            pass.set_bind_group(2, &page.fringe_bind, &[]);
             pass.multi_draw_indirect(&page.args, kind as u64 * PAGE_SLOTS as u64 * 16, n);
             calls += 1;
         }
@@ -892,6 +954,7 @@ mod tests {
             pos,
             page: 0,
             first: 0,
+            span: 0,
             ranges: Ranges {
                 solid: 0,
                 shadow: 0,

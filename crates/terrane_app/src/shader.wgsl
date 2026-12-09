@@ -172,9 +172,9 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 const ASSEMBLE_RISE: f32 = 24.0;
 
 @vertex
-fn vs_main(@builtin(instance_index) inst: u32, @location(0) pos: vec3<f32>, @location(1) color: vec4<f32>, @location(2) fringe: u32) -> VOut {
+fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
     var out: VOut;
-    out.fringe = fringe;
+    if (blend_on()) { out.fringe = fringe_words[vi / 6u]; }
     // The draw's instance: the level of detail in the low four bits, the chunk's rise in bits 4 to 11, and its rim
     // glow in bits 12 to 19 (pool.rs `instance_code`). A chunk that is still rising sits higher, and its lighting
     // follows its position.
@@ -495,6 +495,10 @@ fn fs_crack() -> @location(0) vec4<f32> {
 // same block never repeats exactly. Past the distance where a texel is about a pixel the pattern fades to the
 // block's base colour, so far ground does not shimmer.
 @group(1) @binding(2) var<storage, read> art: array<vec4<u32>>;
+// Connected ground: one fringe word per 6 vertices of the page (group 2, pool.rs `Page::fringe`), read in vs_main.
+@group(2) @binding(0) var<storage, read> fringe_words: array<u32>;
+// Connected ground is on when bit 25 of the air entry's last word is set (TERRANE_BLEND, block_art.rs).
+fn blend_on() -> bool { return (art[0].w & 0x2000000u) != 0u; }
 // The art used for biome-blended ground: the grass block's id (Block::Grass, checked by the game's block-art tests).
 const TINT_ART: u32 = 1u;
 const P_FLAT: u32 = 0u;

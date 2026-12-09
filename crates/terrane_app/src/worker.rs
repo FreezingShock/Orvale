@@ -306,7 +306,7 @@ fn worker(
     ));
     world.inner_leaves = leaf >= 3;
     // Connected ground (terrane_core::blend), behind TERRANE_BLEND=1 while it is being checked on the PC.
-    if std::env::var("TERRANE_BLEND").map_or(false, |v| v == "1") {
+    if crate::block_art::blend_enabled() {
         world.blend_rank = Some(std::sync::Arc::new(orvale_core::blocks::blend_ranks()));
     }
     if gallery {

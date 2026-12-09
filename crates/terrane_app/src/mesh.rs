@@ -10,9 +10,6 @@ use terrane_core::{mesh::Mesh, ChunkPos};
 pub struct Vertex {
     pub(crate) pos: [f32; 3],
     pub(crate) color: [u8; 4],
-    /// Connected ground (solid top faces only, else 0): bits 0-7 the fringe mask, bits 8-23 the spilling block id
-    /// (`terrane_core::blend`). Read by `fringe_over` in shader.wgsl.
-    pub(crate) fringe: u32,
 } // color.a: bits 0-2 the face direction 0..5, bits 3-5 the leaf mode, bits 6-7 the ambient occlusion level 0..3
 const _: () = assert!(std::mem::size_of::<Vertex>() as u64 == pool::VERTEX_BYTES);
 
@@ -128,7 +125,7 @@ pub(crate) fn expand(
     // One rectangle as two triangles. `mode` 0 is a plain face; `out_by` pushes it out along its normal and
     // `grow` widens it on all sides (both in blocks, for bushy shells). The colour is taken at the face's
     // own corners, so shells match the leaf blocks and the biome blend exactly.
-    let mut emit = |out: &mut Vec<Vertex>, q: u64, fr: u32, mode: u8, out_by: f32, grow: f32| {
+    let mut emit = |out: &mut Vec<Vertex>, q: u64, mode: u8, out_by: f32, grow: f32| {
         // A seam wall (a solid side quad on a walled LOD edge) takes mode 6, which the shader shades as ground.
         let mode = if mode == 0 && (q >> terrane_core::world::SEAM_WALL_BIT) & 1 == 1 {
             SEAM_WALL_MODE
@@ -217,7 +214,6 @@ pub(crate) fn expand(
                     origin[2] + p[2] * cell,
                 ],
                 color,
-                fringe: fr,
             }
         };
         // Two triangles per rectangle. Split along the diagonal whose corners are darker in sum, so the
@@ -252,8 +248,8 @@ pub(crate) fn expand(
             }
         }
     };
-    for (i, &q) in mesh.quads.iter().enumerate() {
-        emit(&mut out, q, fringe_flags(mesh.fringe[i]), 0, 0.0, 0.0);
+    for &q in &mesh.quads {
+        emit(&mut out, q, 0, 0.0, 0.0);
     }
     let solid = out.len() as u32;
     let outer_mode = if cards {
@@ -264,11 +260,11 @@ pub(crate) fn expand(
         0
     };
     for &q in &mesh.cutout {
-        emit(&mut out, q, 0, outer_mode, 0.0, 0.0);
+        emit(&mut out, q, outer_mode, 0.0, 0.0);
     }
     let shadow = out.len() as u32;
     for &q in &mesh.inner {
-        emit(&mut out, q, 0, LEAF_INNER, 0.0, 0.0);
+        emit(&mut out, q, LEAF_INNER, 0.0, 0.0);
     }
     if cards {
         for &q in &mesh.cutout {
@@ -278,11 +274,11 @@ pub(crate) fn expand(
     if shells {
         // Never under the canopy: nobody sees a shell hanging below a face that looks down.
         for &q in mesh.cutout.iter().filter(|&&q| (q >> 28) & 7 != 3) {
-            emit(&mut out, q, 0, LEAF_SHELL, SHELL_OUT, SHELL_GROW);
+            emit(&mut out, q, LEAF_SHELL, SHELL_OUT, SHELL_GROW);
         }
         // The sparser outer shell goes on the sun-facing and side faces only (not under the canopy).
         for &q in mesh.cutout.iter().filter(|&&q| shell2_wanted(q)) {
-            emit(&mut out, q, 0, LEAF_SHELL2, SHELL2_OUT, SHELL2_GROW);
+            emit(&mut out, q, LEAF_SHELL2, SHELL2_OUT, SHELL2_GROW);
         }
     }
     let total = out.len() as u32;
@@ -393,7 +389,6 @@ fn push_cards(
                             let t = tinted(rgb);
                             [t[0], t[1], (t[2] & !3) | seasonal, alpha]
                         },
-                        fringe: 0,
                     });
                 }
             }

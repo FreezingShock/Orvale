@@ -47,7 +47,6 @@ pub fn vertices(pos: ChunkPos, quads: &[u64], light: Option<&[u8]>) -> Vec<Verte
                     origin[2] + p[2] * cell,
                 ],
                 color: [rgb[0], rgb[1], rgb[2], face as u8],
-                fringe: 0,
             }
         };
         out.extend_from_slice(&[

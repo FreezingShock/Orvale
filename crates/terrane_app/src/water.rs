@@ -82,6 +82,9 @@ pub struct Extra {
     pub water: Vec<Vertex>,
     /// Glass panes (roadmap S5), built from the mesher's glass quads. Drawn by `glass::Pass`.
     pub glass: Vec<Vertex>,
+    /// Connected-ground fringe words, one per 6 vertices of the chunk's solid part (see `pool::Pool::insert`).
+    /// Empty unless `TERRANE_BLEND=1`.
+    pub fringe: Vec<u32>,
 }
 
 /// Unpack the water quads of a chunk. `corners` has one packed u32 per quad, from the mesher, and
@@ -162,7 +165,6 @@ pub fn water_vertices(
                     origin[2] + p[2] * cell,
                 ],
                 color,
-                fringe: 0,
             }
         };
         out.extend_from_slice(&[
