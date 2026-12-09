@@ -679,7 +679,7 @@ fn menu_body(ui: &mut egui::Ui, at: [f32; 2]) -> (Option<MenuAction>, Rect) {
             ),
             Vec2::new(rect.width() - 12.0, plate::ROW - 4.0),
         );
-        let resp = ui.interact(row, ui.id().with(("map_menu_row", i)), Sense::click());
+        let resp = ui.interact(row, ui.scope_id().with(("map_menu_row", i)), Sense::click());
         let hot = resp.hovered();
         if hot {
             p.rect_filled(row, 0.0, plate::col(theme::HAZE, 1.0));
