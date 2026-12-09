@@ -24,13 +24,17 @@ use std::time::{Duration, Instant};
 const EVERY: Duration = Duration::from_secs(2);
 const MIB: f64 = (1 << 20) as f64;
 
+#[cfg(not(feature = "heap-profile"))]
 static HEAP_LIVE: AtomicUsize = AtomicUsize::new(0);
+#[cfg(not(feature = "heap-profile"))]
 static HEAP_PEAK: AtomicUsize = AtomicUsize::new(0);
 
 /// The system allocator, counting the bytes it hands out and takes back. Only atomics are used inside, so it never
 /// allocates itself.
+#[cfg(not(feature = "heap-profile"))]
 pub struct CountingAlloc;
 
+#[cfg(not(feature = "heap-profile"))]
 // SAFETY: every call is forwarded to the system allocator unchanged; the counters are separate atomics.
 unsafe impl GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
@@ -61,15 +65,30 @@ unsafe impl GlobalAlloc for CountingAlloc {
     }
 }
 
+#[cfg(not(feature = "heap-profile"))]
 fn add(bytes: usize) {
     let live = HEAP_LIVE.fetch_add(bytes, Ordering::Relaxed) + bytes;
     HEAP_PEAK.fetch_max(live, Ordering::Relaxed);
 }
 
+#[cfg(not(feature = "heap-profile"))]
 #[global_allocator]
 static GLOBAL: CountingAlloc = CountingAlloc;
 
+/// With `heap-profile`, dhat counts and records every allocation site instead (see the Cargo feature).
+#[cfg(feature = "heap-profile")]
+#[global_allocator]
+static GLOBAL: dhat::Alloc = dhat::Alloc;
+
+/// (live, peak) heap bytes the program has requested and not yet freed. Zero under `heap-profile`, where dhat keeps
+/// the numbers instead.
+#[cfg(feature = "heap-profile")]
+pub fn heap_bytes() -> (u64, u64) {
+    (0, 0)
+}
+
 /// (live, peak) heap bytes the program has requested and not yet freed.
+#[cfg(not(feature = "heap-profile"))]
 pub fn heap_bytes() -> (u64, u64) {
     (
         HEAP_LIVE.load(Ordering::Relaxed) as u64,

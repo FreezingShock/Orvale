@@ -98,3 +98,42 @@ region data. That breakdown is the next measurement.
 Windows: the code path type-checks for `x86_64-pc-windows-gnu` (`cargo check`). It is not linked or run there.
 The counter test checks the counts on Linux only. Overhead of the counter (two atomic adds per allocation) is not
 measured.
+
+## PC run 2 (coordinator, 9 Dec, #789 at 2ab2cdb, 345 s flight)
+
+Last line: rss 1,333 MB, os private 1,774 MB, working set 1,333 MB, heap live 893.9 MB, heap peak 924.4 MB,
+pool 292.8 MB of GPU buffers (107.3 MB live), column sets 63.8 MB, tree 2.0 MB, chunk memory 35.3 MB.
+Private bytes climbed 5 MB, 1,711 MB at 165 s, 1,774 MB at 330 s.
+
+Reading: the heap is the big part. About 894 MB is live heap, and only about 100 MB of it is in a counted part.
+Outside the heap there is about 880 MB of private memory (driver and GPU mappings), which is harder to cut from our side.
+
+## Named heap: dhat run (headless, Linux)
+
+Built with `cargo build --release -p orvale_game --features heap-profile` (dhat, opt-in; the default build is unchanged).
+dhat writes `dhat-heap.json` when the game quits. Bytes alive at the peak, by allocation site (headless, capture preset):
+
+| Bytes at peak | Site |
+| --- | --- |
+| 221 MB | `mesh::expand` (mesher output: 16-byte vertices, 6 per quad), inside `mesher::build_one` |
+| 45 MB | `GenCache::put_columns` (column sets kept in memory) |
+| 23 MB | `Chunk::from_dense` (chunk data) |
+| 21 MB | `Generator::columns` (column sets) |
+| 18 MB | `region::encode` (encoded chunks for the cache) |
+| 13 MB | `water::water_vertices` (water verts) |
+| 13 MB | `mesher::build_one` (other mesh data) |
+| 13 MB | `rivernet::cell` (river data) |
+| 6 MB each | map tile images (`MapStore::put`), hash tables for rivers and heights |
+
+Reading: the largest single item is the expanded mesh held before upload. The world thread sends meshed chunks to the
+app over an unbounded `mpsc::channel` (`worker.rs`, `world_tx`/`from_world`). The app takes a limited number of
+messages a frame (48 minimum), so meshes can wait in that channel holding their full vertex data. That is the first
+cut to test: give the mesh results a bound (the world waits for the app to take the previous batch), measured before
+and after. It changes when chunks appear, so it needs the streaming checks and a PC GPU check.
+
+Also counted: map images are capped (192 + 256 + 160 tiles, 256 KB each, so up to about 160 MB with GPU copies).
+
+## Not verified
+
+- The dhat numbers are headless (software GPU, 4 cores). The PC heap has to be named by a PC `heap-profile` run.
+- The channel backlog is the likely cause of the 221 MB, not yet proven by a log of the channel's length.

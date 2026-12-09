@@ -10,11 +10,16 @@ path = "src/main.rs"
 
 [dependencies]
 terrane_app = { path = "../terrane_app" }
+dhat = { version = "0.3.3", optional = true }
 terrane_core = { path = "../terrane_core" }
 terrane_ui = { path = "../terrane_ui" }
 orvale_core = { path = "../orvale_core" }
 # Must match terrane_app: the menus pass egui contexts across the crate boundary.
 egui = "0.31.1"
+
+# Heap profile for one run: `cargo build --release -p orvale_game --features heap-profile` (see terrane_app).
+[features]
+heap-profile = ["terrane_app/heap-profile", "dep:dhat"]
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1.12"
