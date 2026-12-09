@@ -6,6 +6,7 @@
 //! saves the store beside the world. The views tell it which tiles they show; it sends back RGBA images, and only for
 //! those. The frame thread only uploads finished images, a few per frame.
 pub mod draw;
+mod render_cache;
 
 use egui::{ColorImage, Context, TextureFilter, TextureHandle, TextureOptions};
 use std::collections::{HashMap, HashSet};
@@ -163,6 +164,15 @@ struct Worker {
     pal: Palette,
     /// Threads that draw tiles together (`TERRANE_MAP_THREADS`; 1 draws one tile at a time, as before).
     threads: usize,
+    /// Where rendered tiles are kept between runs (`render/` beside the store), or None (`TERRANE_MAP_RENDER_CACHE=0`).
+    render_dir: Option<PathBuf>,
+    /// The key of the look the cached tiles were drawn with (`render_cache::key_for`).
+    render_key: u64,
+    /// Tiles drawn since the last save, compressed and ready to write. They are written after the store that
+    /// they were drawn from, so a crash never leaves a rendered tile ahead of its cells.
+    pending: HashMap<Key, Vec<u8>>,
+    /// Tiles whose cells changed since the last save: their cached files are deleted at the next save.
+    stale: HashSet<Key>,
     out: mpsc::Sender<Image>,
     /// Shared with the views (`MapView::surface_at`), which read it on a click. Held only for one tile at a time.
     store: Arc<Mutex<MapStore>>,
@@ -317,10 +327,18 @@ impl Worker {
                 t.elapsed().as_secs_f64() * 1e3
             );
         }
+        let render_dir = (std::env::var("TERRANE_MAP_RENDER_CACHE").as_deref() != Ok("0"))
+            .then(|| dir.as_ref().map(|d| d.join("render")))
+            .flatten();
+        let render_key = render_cache::key_for(&pal.look);
         let mut w = Self {
             dir,
             pal,
             threads: map_threads(),
+            render_dir,
+            render_key,
+            pending: HashMap::new(),
+            stale: HashSet::new(),
             out,
             store,
             occupied: HashSet::new(),
@@ -447,12 +465,25 @@ impl Worker {
 
     fn save(&mut self) {
         self.last_save = Instant::now();
+        if let Some(rd) = self.render_dir.clone() {
+            for k in self.stale.drain() {
+                render_cache::remove(&rd, k);
+            }
+        }
         if let Some(dir) = &self.dir {
             let t = Instant::now();
             if let Err(e) = self.store().save(dir) {
                 eprintln!("map: could not save to {}: {e}", dir.display());
             }
             self.log.save(t.elapsed());
+        }
+        if let Some(rd) = self.render_dir.clone() {
+            for (k, bytes) in self.pending.drain() {
+                if let Err(e) = render_cache::write(&rd, k, &bytes) {
+                    eprintln!("map: could not write tile cache: {e}");
+                    break;
+                }
+            }
         }
     }
 
@@ -500,6 +531,8 @@ impl Worker {
                     let key = (l, d.0 >> l, d.1 >> l);
                     self.images.remove(&key);
                     self.sent.remove(&key);
+                    self.pending.remove(&key);
+                    self.stale.insert(key);
                 }
             }
         }
@@ -522,6 +555,11 @@ impl Worker {
                     if self.images.contains_key(&leaf) || !self.near_ground(leaf) || !seen.insert(leaf) {
                         continue;
                     }
+                    if let Some(img) = self.cached(leaf) {
+                        self.tick += 1;
+                        self.images.insert(leaf, (img, self.tick));
+                        continue;
+                    }
                     leaves.push(leaf);
                     if leaves.len() >= PREFETCH_LEAVES {
                         break 'tiles;
@@ -541,6 +579,7 @@ impl Worker {
         };
         self.log.tiles_at_once(leaves.len(), t.elapsed());
         for (k, img) in leaves.into_iter().zip(rgba) {
+            self.keep(k, &img);
             self.tick += 1;
             self.images.insert(k, (img, self.tick));
         }
@@ -572,9 +611,12 @@ impl Worker {
         if !self.images.contains_key(&k) {
             let img = if !self.near_ground(k) {
                 self.cloud(k)
+            } else if let Some(img) = self.cached(k) {
+                img
             } else if k.0 == 0 {
                 let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
                 map::raster(&self.store(), (k.1, k.2), &self.pal.look, &mut out);
+                self.keep(k, &out);
                 out
             } else {
                 let l = k.0 - 1;
@@ -584,6 +626,7 @@ impl Worker {
                 });
                 let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
                 map::downsample([&kids[0], &kids[1], &kids[2], &kids[3]], &mut out);
+                self.keep(k, &out);
                 out
             };
             self.images.insert(k, (img, self.tick));
@@ -592,6 +635,23 @@ impl Worker {
         let e = self.images.get_mut(&k).expect("just inserted");
         e.1 = self.tick;
         &e.0
+    }
+
+    /// A tile drawn before, from the pending writes or the cache on disk, if it is still valid for this look.
+    fn cached(&self, k: Key) -> Option<Vec<u8>> {
+        if let Some(bytes) = self.pending.get(&k) {
+            return render_cache::decode(self.render_key, bytes);
+        }
+        let dir = self.render_dir.as_ref()?;
+        render_cache::read(dir, k, self.render_key)
+    }
+
+    /// Keeps a tile just drawn, to be written at the next save (see `pending`).
+    fn keep(&mut self, k: Key, rgba: &[u8]) {
+        if self.render_dir.is_some() {
+            self.pending
+                .insert(k, render_cache::encode(self.render_key, rgba));
+        }
     }
 
     /// Plain cloud for a tile far from any explored ground. The cloud is procedural and does not repeat, so each tile
