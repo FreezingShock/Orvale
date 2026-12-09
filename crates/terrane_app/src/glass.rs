@@ -7,6 +7,47 @@ use std::collections::BTreeMap;
 use terrane_core::{block::COLORS, block::GLASS, ChunkPos, CS};
 use wgpu::util::DeviceExt;
 
+/// The translucent shaped faces of one chunk (glass panes): one rectangle per box face, in world space, in the glass
+/// pass's layout. Each vertex's alpha is its face, as for the quads above. Colour is the block's own.
+pub fn shaped_vertices(pos: ChunkPos, faces: &[terrane_core::mesh::ShapeFace]) -> Vec<Vertex> {
+    let cell = pos.cell() as f32;
+    let (ox, oy, oz) = pos.origin();
+    let origin = [ox as f32, oy as f32, oz as f32];
+    let mut out = Vec::with_capacity(faces.len() * 6);
+    for f in faces {
+        let rgb = COLORS[f.block as usize];
+        let d = usize::from(f.face / 2);
+        let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+        let corner = |a: f32, b: f32| {
+            let mut p = [
+                f32::from(f.cell[0]),
+                f32::from(f.cell[1]),
+                f32::from(f.cell[2]),
+            ];
+            p[d] += f32::from(f.at) / 16.0;
+            p[u] += (f32::from(f.rect[0]) + a * f32::from(f.rect[2] - f.rect[0])) / 16.0;
+            p[v] += (f32::from(f.rect[1]) + b * f32::from(f.rect[3] - f.rect[1])) / 16.0;
+            Vertex {
+                pos: [
+                    origin[0] + p[0] * cell,
+                    origin[1] + p[1] * cell,
+                    origin[2] + p[2] * cell,
+                ],
+                color: [rgb[0], rgb[1], rgb[2], f.face],
+            }
+        };
+        out.extend_from_slice(&[
+            corner(0.0, 0.0),
+            corner(1.0, 0.0),
+            corner(1.0, 1.0),
+            corner(0.0, 0.0),
+            corner(1.0, 1.0),
+            corner(0.0, 1.0),
+        ]);
+    }
+    out
+}
+
 /// Glass quads of one chunk as triangles in world space. Each quad is packed like the mesher's other quads.
 /// The alpha of a vertex is its face (0 to 5), as in the solid vertices; the colour is the glass block's colour.
 pub fn vertices(pos: ChunkPos, quads: &[u64], light: Option<&[u8]>) -> Vec<Vertex> {

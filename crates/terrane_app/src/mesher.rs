@@ -165,7 +165,14 @@ fn build_one(
             &mesh.water_depths,
             light.as_deref(),
         ),
-        glass: crate::glass::vertices(pos, &mesh.glass, light.as_deref()),
+        glass: {
+            // Shaped translucent blocks (panes) draw at the finest ring only, like the other shaped faces.
+            let mut g = crate::glass::vertices(pos, &mesh.glass, light.as_deref());
+            if pos.lod == 0 {
+                g.extend(crate::glass::shaped_vertices(pos, &mesh.shaped_glass));
+            }
+            g
+        },
     };
     let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf, colors, light.as_deref());
     let lamps = lamp_points(pos, &mesh.lamps);

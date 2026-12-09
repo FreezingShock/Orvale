@@ -4,7 +4,7 @@
 //! Water is meshed apart from solid blocks. Solid faces are kept where they meet air or water, so the
 //! seabed shows through the water. Water faces are kept where they meet air. They are not merged,
 //! because each one carries the depth of the seabed under it, and depth changes from column to column.
-use crate::block::BlockId;
+use crate::block::{is_translucent, BlockId, AIR};
 use crate::{
     block::{is_leaf, is_water, Block, GLASS},
     CS,
@@ -37,6 +37,8 @@ pub struct ShapeFace {
 pub struct Mesh {
     /// Faces of shaped blocks (stairs), cut to their boxes. Not greedy-merged; drawn with the solid faces.
     pub shaped: Vec<ShapeFace>,
+    /// Faces of translucent shaped blocks (panes), cut to their boxes. Drawn by the glass pass, after the opaque world.
+    pub shaped_glass: Vec<ShapeFace>,
     /// Opaque solid faces, greedy-merged. Drawn opaque. Each carries its ambient occlusion key (bits 48-55).
     pub quads: Vec<u64>,
     /// Leaf faces, greedy-merged, same packing as `quads`. Leaves merge only with the same leaf block.
@@ -68,9 +70,45 @@ pub struct Mesh {
 pub const SLAB_BIT: u32 = 58;
 pub const SLAB_TOP_BIT: u32 = 59;
 
-/// The faces of every shaped block in the chunk (stairs): one rectangle per box face. A box face on the cell's edge
+/// Whether the neighbour of a translucent block at `off` is the same block with a box face on the shared plane that
+/// covers `rect` exactly. `d` is the axis, `sign` 0 for the + side (the neighbour's face is its low plane) and 1 for the
+/// - side (its high plane). `at` in the caller is the shared plane, so only a face on that plane counts.
+fn coincident(
+    p: &[BlockId],
+    at: [i32; 3],
+    b: BlockId,
+    off: [i32; 3],
+    d: usize,
+    sign: usize,
+    rect: [u8; 4],
+) -> bool {
+    let n = [at[0] + off[0], at[1] + off[1], at[2] + off[2]];
+    let padded = |x: i32, y: i32, z: i32| -> BlockId {
+        let r = 0..P as i32;
+        if r.contains(&x) && r.contains(&y) && r.contains(&z) {
+            p[pidx(x as usize, y as usize, z as usize)]
+        } else {
+            AIR
+        }
+    };
+    if padded(n[0], n[1], n[2]) != b {
+        return false;
+    }
+    let mut near = |dx: i32, dy: i32, dz: i32| padded(n[0] + dx, n[1] + dy, n[2] + dz);
+    let Some(boxes) = crate::block::shaped_boxes(b, &mut near) else {
+        return false;
+    };
+    let (u, w) = ((d + 1) % 3, (d + 2) % 3);
+    boxes.list().iter().any(|bx| {
+        let g: [u8; 6] = bx.map(|c| (c * 16.0).round().clamp(0.0, 16.0) as u8);
+        let plane = if sign == 0 { g[d] == 0 } else { g[d + 3] == 16 };
+        plane && [g[u], g[w], g[u + 3], g[w + 3]] == rect
+    })
+}
+
+/// The faces of every shaped block in the chunk (stairs and panes): one rectangle per box face. A box face on the cell's edge
 /// is dropped only when a whole cube covers it. Faces that meet another part of the same block stay.
-fn shaped_faces(p: &[BlockId], out: &mut Vec<ShapeFace>) {
+fn shaped_faces(p: &[BlockId], out: &mut Vec<ShapeFace>, glass: &mut Vec<ShapeFace>) {
     for y in 0..CS {
         for z in 0..CS {
             for x in 0..CS {
@@ -97,6 +135,15 @@ fn shaped_faces(p: &[BlockId], out: &mut Vec<ShapeFace>) {
                             let at = if sign == 0 { g[d + 3] } else { g[d] };
                             // A face on the cell's edge is hidden by a whole cube on the far side of it.
                             let outward = if sign == 0 { 16 } else { 0 };
+                            // A translucent face on the cell's edge that a same-block neighbour has exactly (its
+                            // opposite face, same rectangle) is inside the stack: both are dropped, so no seam shows.
+                            if at == outward && is_translucent(b) {
+                                let mut off = [0i32; 3];
+                                off[d] = if sign == 0 { 1 } else { -1 };
+                                if coincident(p, [px, py, pz], b, off, d, sign, rect) {
+                                    continue;
+                                }
+                            }
                             if at == outward && rect == [0, 0, 16, 16] {
                                 let mut off = [0i32; 3];
                                 off[d] = if sign == 0 { 1 } else { -1 };
@@ -104,7 +151,12 @@ fn shaped_faces(p: &[BlockId], out: &mut Vec<ShapeFace>) {
                                     continue;
                                 }
                             }
-                            out.push(ShapeFace {
+                            let dst = if is_translucent(b) {
+                                &mut *glass
+                            } else {
+                                &mut *out
+                            };
+                            dst.push(ShapeFace {
                                 cell: [x as u8, y as u8, z as u8],
                                 face: (2 * d + sign) as u8,
                                 at,
@@ -285,7 +337,8 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
     }
     slab_quads(p, &mut quads, &mut faces);
     let mut shaped = Vec::new();
-    shaped_faces(p, &mut shaped);
+    let mut shaped_glass = Vec::new();
+    shaped_faces(p, &mut shaped, &mut shaped_glass);
     // One cell per face position in a slice. Every cell is zero between slices: `greedy` clears the cells it
     // consumes, and a layer is only merged when some cell in it is set.
     let deep = inner_depth_three();
@@ -490,6 +543,7 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
     let (water, water_corners, water_depths) = water_quads(p, depth);
     Mesh {
         shaped,
+        shaped_glass,
         quads,
         cutout,
         inner,
