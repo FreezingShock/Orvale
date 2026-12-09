@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use terrane_core::block::BlockId;
-use terrane_core::map::{Cell, Look, MapStore, TILE, TILE_PX};
+use terrane_core::map::{Cell, Look, MapStore, KIND_LEAF, TILE, TILE_PX};
 use terrane_core::CS;
 
 const LOOK: Look = Look {
@@ -27,6 +27,16 @@ fn color(b: BlockId) -> [u8; 3] {
 }
 
 /// A saved explored area of `side` x `side` level-0 tiles, the size of a long session (about 2,700 tiles).
+fn cell(x: i32, z: i32) -> Cell {
+    let h = 40 + ((x * 7 + z * 3).rem_euclid(23) + (x / 5 + z / 7).rem_euclid(9)) as u16;
+    Cell {
+        h,
+        rgb: [(60 + (x & 15) * 4) as u8, (120 + (z & 15) * 3) as u8, 70],
+        water: if h < 46 { (47 - h) as u8 } else { 0 },
+        kind: u8::from((x + z) % 11 == 0),
+    }
+}
+
 fn saved_store(dir: &PathBuf, side: i32) {
     let cs = CS as i32;
     let per = TILE / cs;
@@ -192,8 +202,36 @@ fn summary_parity() {
     use terrane_core::map::{downsample, raster, summary_store, TILE_PX};
     let dir = std::env::temp_dir().join("terrane-map-parity");
     saved_store(&dir, 4);
-    let store = MapStore::load(&dir);
+    let mut store = MapStore::load(&dir);
     let _ = std::fs::remove_dir_all(&dir);
+    // Tall single-block features, like trees and walls, on every fifth chunk column: the case that made thin streaks.
+    if std::env::var_os("TERRANE_PARITY_SPIKES").is_some() {
+        let cs = CS as i32;
+        for cz in 0..8 * 2 {
+            for cx in 0..8 * 2 {
+                if (cx + cz) % 5 != 0 {
+                    continue;
+                }
+                let cells: Vec<Cell> = (0..cs * cs)
+                    .map(|k| {
+                        let (x, z) = (cx * cs + k % cs, cz * cs + k / cs);
+                        let base = cell(x, z);
+                        if (x + z) % 3 == 0 {
+                            Cell {
+                                h: base.h + 36,
+                                rgb: [40, 110, 40],
+                                water: 0,
+                                kind: KIND_LEAF,
+                            }
+                        } else {
+                            base
+                        }
+                    })
+                    .collect();
+                store.put(0, cx, cz, &cells);
+            }
+        }
+    }
     let n = TILE_PX * TILE_PX * 4;
     for level in 1..terrane_core::map::LEVELS {
         let (mut sum_abs, mut worst, mut count) = (0f64, 0u32, 0u64);
@@ -331,5 +369,76 @@ fn coarse_has_pixels() {
             opaque(&by_summary),
             TILE_PX * TILE_PX
         );
+    }
+}
+
+/// Writes side-by-side PNGs of a coarse tile drawn from the summary and from its children (the downsample), for
+/// looking at. Ignored by default; set `TERRANE_PARITY_SPIKES=1` for the tall-feature store.
+/// `cargo test --release -p terrane_app map::stress::summary_pictures -- --ignored --nocapture` writes /tmp/summary_L<level>.png.
+#[test]
+#[ignore]
+fn summary_pictures() {
+    use terrane_core::map::{raster, summary_store};
+    let dir = std::env::temp_dir().join("terrane-map-pictures");
+    saved_store(&dir, 8);
+    let mut store = MapStore::load(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    if std::env::var_os("TERRANE_PARITY_SPIKES").is_some() {
+        let cs = CS as i32;
+        for cz in 0..16 {
+            for cx in 0..16 {
+                if (cx + cz) % 5 != 0 {
+                    continue;
+                }
+                let cells: Vec<Cell> = (0..cs * cs)
+                    .map(|k| {
+                        let (x, z) = (cx * cs + k % cs, cz * cs + k / cs);
+                        let base = cell(x, z);
+                        if (x + z) % 3 == 0 {
+                            Cell {
+                                h: base.h + 36,
+                                rgb: [40, 110, 40],
+                                water: 0,
+                                kind: KIND_LEAF,
+                            }
+                        } else {
+                            base
+                        }
+                    })
+                    .collect();
+                store.put(0, cx, cz, &cells);
+            }
+        }
+    }
+    let w = TILE_PX * 2 + 8;
+    for level in 1..4u8 {
+        let key = (0, 0);
+        let mut summary = vec![0u8; TILE_PX * TILE_PX * 4];
+        raster(&summary_store(&store, key, level), key, &LOOK, &mut summary);
+        let reference = recur_draw(&store, (level, key.0, key.1));
+        let mut img = vec![40u8; w * TILE_PX * 4];
+        for y in 0..TILE_PX {
+            for x in 0..TILE_PX {
+                let s = (y * TILE_PX + x) * 4;
+                let d = (y * w + x) * 4;
+                img[d..d + 4].copy_from_slice(&reference[s..s + 4]);
+                let d2 = (y * w + x + TILE_PX + 8) * 4;
+                img[d2..d2 + 4].copy_from_slice(&summary[s..s + 4]);
+            }
+        }
+        let path = format!(
+            "/tmp/summary_L{level}{}.png",
+            if std::env::var_os("TERRANE_PARITY_SPIKES").is_some() {
+                "_spikes"
+            } else {
+                ""
+            }
+        );
+        let file = std::fs::File::create(&path).unwrap();
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, TILE_PX as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&img).unwrap();
+        println!("wrote {path}: left downsample, right summary");
     }
 }

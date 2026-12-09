@@ -737,7 +737,6 @@ pub fn summary_store(src: &MapStore, key: (i32, i32), level: u8) -> MapStore {
     let mut out = MapStore::new();
     let cs = CS as i32;
     let per = TILE_CHUNKS; // chunk columns per tile side
-    let step = 1i32 << level;
     for dz in -1..=1 {
         for dx in -1..=1 {
             let (tx, tz) = (key.0 + dx, key.1 + dz);
@@ -747,7 +746,7 @@ pub fn summary_store(src: &MapStore, key: (i32, i32), level: u8) -> MapStore {
                     let cells: Vec<Cell> = (0..cs * cs)
                         .map(|n| {
                             let (sx, sz) = (cx * cs + n % cs, cz * cs + n / cs);
-                            src.cell(sx * step + step / 2, sz * step + step / 2)
+                            summary_cell(src, sx, sz, level)
                         })
                         .collect();
                     out.put(0, cx, cz, &cells);
@@ -756,6 +755,44 @@ pub fn summary_store(src: &MapStore, key: (i32, i32), level: u8) -> MapStore {
         }
     }
     out
+}
+
+/// One summary cell: the mean of up to 2 x 2 samples across its footprint of `2^level` blocks (1 x 1 at level 1 and
+/// below, where the footprint is 2 or 4 blocks). A single sample made one tree or wall block a tall thin column at
+/// coarse scale; the mean spreads it, and the colour is the mean too (a sample gave the saturated colour of one block).
+fn summary_cell(src: &MapStore, sx: i32, sz: i32, level: u8) -> Cell {
+    let step = 1i32 << level;
+    // Samples per side inside the footprint: 2, or 1 at level 0 (no summary is drawn there).
+    let per = if step >= 2 { 2 } else { 1 };
+    let (mut h, mut n) = (0u32, 0u32);
+    let (mut rgb, mut water, mut leaves) = ([0u32; 3], 0u32, 0u32);
+    for j in 0..per {
+        for i in 0..per {
+            // The centres of the per x per samples: (2i + 1) / (2 per) of the footprint.
+            let bx = sx * step + (2 * i + 1) * step / (2 * per);
+            let bz = sz * step + (2 * j + 1) * step / (2 * per);
+            let c = src.cell(bx, bz);
+            if !c.known() {
+                continue;
+            }
+            n += 1;
+            h += c.h as u32;
+            for k in 0..3 {
+                rgb[k] += c.rgb[k] as u32;
+            }
+            water += c.water as u32;
+            leaves += u32::from(c.kind == KIND_LEAF);
+        }
+    }
+    if n == 0 {
+        return UNKNOWN;
+    }
+    Cell {
+        h: (h / n) as u16,
+        rgb: rgb.map(|v| (v / n) as u8),
+        water: (water / n) as u8,
+        kind: if leaves * 2 >= n { KIND_LEAF } else { 0 },
+    }
 }
 
 pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
