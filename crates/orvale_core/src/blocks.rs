@@ -882,3 +882,94 @@ mod flow_tests {
         assert_eq!(REGISTRY.len(), DEFS.len());
     }
 }
+
+/// Connected ground (see `terrane_core::blend`): one rank per block id, higher spills over lower. Grass tops the list,
+/// then the forest and olive and pine floors, worn grass (coarse ground), dirt, sand, path, gravel and stone. Blocks not
+/// listed are 0 and never blend. This is the Orvale look's order, from Nate's list of 9 Dec.
+pub fn blend_ranks() -> Vec<u8> {
+    use terrane_core::block::Block;
+    let mut r = vec![0u8; terrane_core::block::ID_SPACE];
+    let ranks: [(Block, u8); 10] = [
+        (Block::Grass, 7),
+        (Block::ForestGrass, 6),
+        (Block::OliveGrass, 6),
+        (Block::PineGrass, 6),
+        (Block::WornGrass, 5),
+        (Block::Dirt, 4),
+        (Block::Sand, 3),
+        (Block::Path, 2),
+        (Block::Gravel, 2),
+        (Block::Stone, 1),
+    ];
+    for (b, rank) in ranks {
+        r[b as usize] = rank;
+    }
+    r
+}
+
+#[cfg(test)]
+mod blend_rank_tests {
+    use super::*;
+    use terrane_core::block::Block;
+
+    #[test]
+    fn grass_tops_the_ground_order_and_snow_never_blends() {
+        let r = blend_ranks();
+        assert!(r[Block::Grass as usize] > r[Block::ForestGrass as usize]);
+        assert!(r[Block::Dirt as usize] > r[Block::Sand as usize]);
+        assert!(r[Block::Sand as usize] > r[Block::Path as usize]);
+        assert!(r[Block::Path as usize] > r[Block::Stone as usize]);
+        assert_eq!(r[Block::Snow as usize], 0);
+        assert_eq!(r[Block::Air as usize], 0);
+    }
+}
+
+/// Where the blend lab stands: a stone floor with a strip of each ground block, for the connected-ground captures
+/// (`TERRANE_BLEND_LAB=1`, preset `blend_lab`). Away from the terrain lab.
+pub const BLEND_LAB_AT: [i32; 3] = [1200, 180, 1100];
+
+/// The blend lab's blocks, relative to `BLEND_LAB_AT`: grass on the left, a forest floor patch inside it, then sand,
+/// dirt, path and stone strips running on to the right, each 4 blocks wide.
+pub fn blend_lab_cells() -> Vec<([i32; 3], BlockId)> {
+    use terrane_core::block::Block;
+    let [x0, y0, z0] = BLEND_LAB_AT;
+    let at = |x: i32, y: i32, z: i32| [x0 + x, y0 + y, z0 + z];
+    let mut out = Vec::new();
+    for x in 0..=23 {
+        for z in -1..=12 {
+            out.push((at(x, -1, z), Block::Stone as BlockId));
+        }
+    }
+    for x in 0..=23 {
+        for z in 0..=11 {
+            let id = match x {
+                0..=7 => Block::Grass,
+                8..=11 => Block::Sand,
+                12..=15 => Block::Dirt,
+                16..=19 => Block::Path,
+                _ => Block::Stone,
+            };
+            let id = if (2..=5).contains(&x) && (6..=9).contains(&z) {
+                Block::ForestGrass
+            } else {
+                id
+            };
+            out.push((at(x, 0, z), id as BlockId));
+        }
+    }
+    out
+}
+
+/// Camera views of the blend lab: (preset name, eye, yaw, pitch), as `block_art::terrain_lab_views`.
+pub fn blend_lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = BLEND_LAB_AT;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    vec![
+        look("blend_lab_front", [11.0, 6.0, -7.0], [11.0, 0.5, 5.0]),
+        look("blend_lab_close", [5.0, 2.4, -3.0], [8.5, 0.5, 3.0]),
+    ]
+}
