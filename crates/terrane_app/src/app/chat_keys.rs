@@ -640,7 +640,7 @@ impl App {
                 crate::menu::liquid::set_slide(
                     ctx,
                     crate::hud::hide::glass_offset(
-                        ctx.screen_rect(),
+                        ctx.content_rect(),
                         egui::vec2(0.0, -1.0),
                         ui_shown,
                     ),
@@ -681,7 +681,7 @@ impl App {
                 crate::menu::liquid::set_slide(
                     ctx,
                     crate::hud::hide::glass_offset(
-                        ctx.screen_rect(),
+                        ctx.content_rect(),
                         egui::vec2(0.0, 1.0),
                         ui_shown,
                     ),
@@ -697,7 +697,7 @@ impl App {
                 crate::menu::liquid::set_slide(
                     ctx,
                     crate::hud::hide::glass_offset(
-                        ctx.screen_rect(),
+                        ctx.content_rect(),
                         egui::vec2(1.0, 0.0),
                         ui_shown,
                     ),
