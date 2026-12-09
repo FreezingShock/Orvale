@@ -364,8 +364,8 @@ mod tests {
         let mut owed = TexturesDelta::default();
         for _ in 0..2 {
             let out = ctx.run_ui(egui::RawInput::default(), |ui| {
-                egui::Window::new("orvale").show(ui.ctx(), |ui| {
-                    ui.label("Orvale");
+                egui::Window::new("test").show(ui.ctx(), |ui| {
+                    ui.label("hello");
                 });
             });
             carry(&mut owed, out.textures_delta);
