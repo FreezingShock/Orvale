@@ -1,7 +1,7 @@
 //! Timing of the map's tile path: drawing one tile, saving the store, and loading it back. Ignored by default;
 //! run with `cargo test --release -p terrane_core --test map_bench -- --ignored --nocapture`.
 use std::time::Instant;
-use terrane_core::map::{raster, Cell, Look, MapStore, TILE, TILE_PX};
+use terrane_core::map::{raster, raster_smooth, Cell, Look, MapStore, TILE, TILE_PX};
 use terrane_core::CS;
 
 const LOOK: Look = Look {
@@ -52,6 +52,15 @@ fn tile_timings() {
     }
     let per = t.elapsed().as_secs_f64() * 1e3 / n as f64;
     println!("raster: {per:.2} ms per tile ({n} tiles)");
+    let t = Instant::now();
+    for k in 0..n {
+        raster_smooth(&store, (k as i32 % side, k as i32 / side), &LOOK, &mut out);
+    }
+    let per_s = t.elapsed().as_secs_f64() * 1e3 / n as f64;
+    println!(
+        "raster_smooth: {per_s:.2} ms per tile ({:.1}x plain)",
+        per_s / per
+    );
 
     let keys: Vec<(i32, i32)> = (0..n as i32).map(|k| (k % side, k / side)).collect();
     let threads = std::thread::available_parallelism()
