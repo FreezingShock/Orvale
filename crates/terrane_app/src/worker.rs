@@ -147,6 +147,8 @@ pub(crate) enum Msg {
     Placed(BlockId, [i32; 3], Option<usize>),
     /// A tool or bucket was used on a cell (see `Cmd::Use`): what it did, the cell that changed, and its bag slot.
     Used(UseKind, [i32; 3], Option<usize>),
+    /// Hinged shapes that started turning (a door swung): the picture of the turn, for the renderer to play.
+    Swung(Vec<terrane_core::swing::Swing>),
     /// A save of the world failed. The changes stay in memory, and the next attempt writes them again.
     SaveFailed(String),
     /// A save that had failed has now written. The app says so once.
@@ -386,12 +388,16 @@ fn worker(
                                // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
     let mut inflight: Option<mesher::Pending> = None;
     let mut last_pending: Option<f32> = None; // the last `Msg::Pending` sent
+                                              // Cells held back from the mesh while a swing plays, and when each shows again (just before the swing ends, so the
+                                              // fresh mesh is there as it rests).
+    let mut held: Vec<(Instant, [i32; 3])> = Vec::new();
     loop {
         let first = if queue.is_empty()
             && !dirty
             && inflight.is_none()
             && fluid.pending() == 0
             && wet_jobs.is_empty()
+            && held.is_empty()
         {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(c) => Some(c),
@@ -400,7 +406,8 @@ fn worker(
             }
         } else {
             // Wetness is animated: a tile due in a few tens of milliseconds must not wait for the 100 ms receive.
-            if queue.is_empty() && inflight.is_none() && !wet_jobs.is_empty() {
+            if queue.is_empty() && inflight.is_none() && (!wet_jobs.is_empty() || !held.is_empty())
+            {
                 std::thread::sleep(Duration::from_millis(4));
             }
             None
@@ -419,6 +426,20 @@ fn worker(
         };
         if fluid_changed {
             dirty = true;
+        }
+        // Swinging cells whose turn is nearly over show in the mesh again.
+        if !held.is_empty() {
+            let now = Instant::now();
+            let due: Vec<[i32; 3]> = held
+                .iter()
+                .filter(|(at, _)| *at <= now)
+                .map(|&(_, c)| c)
+                .collect();
+            if !due.is_empty() {
+                held.retain(|(at, _)| *at > now);
+                orvale_core::door_edits::release(&mut |c| remesh(&mut sent, c), &due);
+                dirty = true;
+            }
         }
         // Tilled cells whose wetness is due now turn over, one at a time (see `schedule_wetness`).
         if apply_wetness(&mut world, &mut sent, &mut wet_jobs, Instant::now()) {
@@ -534,6 +555,18 @@ fn worker(
                         schedule_wetness(&mut world, &mut wet_jobs, cell, clock);
                         dirty = true;
                         aim_moved = true;
+                        if kind == UseKind::Door {
+                            let swings = orvale_core::door_edits::take_swings();
+                            let at = Instant::now()
+                                + Duration::from_secs_f32(terrane_core::swing::SECS - 0.06);
+                            for c in orvale_core::door_edits::take_held() {
+                                held.retain(|(_, h)| *h != c);
+                                held.push((at, c));
+                            }
+                            if !swings.is_empty() {
+                                let _ = tx.send(Msg::Swung(swings));
+                            }
+                        }
                         let _ = tx.send(Msg::Used(kind, cell, slot));
                     }
                 }
@@ -976,9 +1009,7 @@ fn place_block(
     // A door is two cells tall: its bottom half goes in front of the face, and a hinge side and facing come from the aim.
     if orvale_core::doors::is_door(block) {
         let at = [0, 1, 2].map(|a| eye[a] + dir[a] * hit.distance);
-        if overlaps_player(cell, eye) {
-            return None;
-        }
+        // A door may go where the player stands: soft colliders let a body inside it walk out.
         return orvale_core::door_edits::place(
             world,
             &mut |c| remesh(sent, c),

@@ -87,7 +87,9 @@ pub fn fall(world: &mut World, remesh: Remesh, cell: [i32; 3]) -> Option<(BlockI
     Some((doors::base_of(wood), up))
 }
 
-/// Swings the door at `cell` (both halves, and the pair when there is one). Returns the cell, or `None`.
+/// Swings the door at `cell` (both halves, and the pair when there is one). Returns the cell, or `None`. Each door
+/// that turns leaves a `Swing` for the picture of it (take them with `take_swings`), and its cells are held back from
+/// the mesh until `release` so the picture can turn in their place.
 pub fn toggle(world: &mut World, remesh: Remesh, cell: [i32; 3]) -> Option<[i32; 3]> {
     let changes = {
         let w = RefCell::new(&mut *world);
@@ -96,9 +98,48 @@ pub fn toggle(world: &mut World, remesh: Remesh, cell: [i32; 3]) -> Option<[i32;
     if changes.is_empty() {
         return None;
     }
-    for (at, id) in changes {
+    for &(at, id) in &changes {
+        let old = world.get_block(at[0], at[1], at[2]);
+        // The bottom half carries the whole door's picture.
+        let below = world.get_block(at[0], at[1] - 1, at[2]);
+        if let Some((wood, _)) = doors::door_of(old) {
+            if !doors::is_top(wood, below) {
+                if let Some(s) = doors::swing(at, old) {
+                    SWINGS.with(|q| q.borrow_mut().push(s));
+                }
+            }
+        }
+        terrane_core::block::hold_prop(at);
+        HELD.with(|q| q.borrow_mut().push(at));
         world.set_block(at[0], at[1], at[2], id);
         remesh(at);
     }
     Some(cell)
+}
+
+thread_local! {
+    static SWINGS: RefCell<Vec<terrane_core::swing::Swing>> = const { RefCell::new(Vec::new()) };
+}
+
+thread_local! {
+    static HELD: RefCell<Vec<[i32; 3]>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The cells a toggle on this thread has held back from the mesh since the last call; give them to `release` once the
+/// swing is over.
+pub fn take_held() -> Vec<[i32; 3]> {
+    HELD.with(|q| std::mem::take(&mut *q.borrow_mut()))
+}
+
+/// The swings left by toggles on this thread since the last call.
+pub fn take_swings() -> Vec<terrane_core::swing::Swing> {
+    SWINGS.with(|q| std::mem::take(&mut *q.borrow_mut()))
+}
+
+/// Lets the mesh show the door cells again once its picture has turned, and re-meshes them.
+pub fn release(remesh: Remesh, cells: &[[i32; 3]]) {
+    for &c in cells {
+        terrane_core::block::release_prop(c);
+        remesh(c);
+    }
 }
