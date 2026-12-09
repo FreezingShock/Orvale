@@ -50,3 +50,5 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **Fresh container needs ALSA headers first.** cargo build of orvale_game failed in alsa-sys (pkg-config: alsa not found) on a new container. Instead: Run sh tools/setup_linux.sh before the first build (WORKFLOW section 2).
 
 - **Headless frame waits drift on slow boxes.** Headless runs cost about 0.8 s a frame on this box, so a wait of N frames is not a fixed time. Keybinds and creative checks failed some steps at different points in two runs (9 Dec). Instead: After opening a menu, use wait_ms (wall clock), not wait N. Compare a failing run against clean main before blaming the branch.
+
+- **Reused quiet.sh label hides the real log.** Two runs used the same label, so the log file was the older run. A pass looked like a fail and the test error was missed behind a tail -2. Instead: Give each run its own label, or read the command's own output with grep for '^error' and '^test result'.
