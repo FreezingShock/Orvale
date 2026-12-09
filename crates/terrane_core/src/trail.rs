@@ -7,6 +7,9 @@ use crate::salt;
 
 /// Blocks over which a trail's ground fades out past its core. Inside the fade, path, coarse dirt and grass mix.
 pub const EDGE_FADE: f32 = 4.0;
+/// Blocks past a trail's edge within which steppe and desert coarse-dirt patches are left out, so the grass frames
+/// the path instead of a brown patch matching its colour.
+pub const CLEAR: f32 = 3.0;
 /// Farthest from the centre line a trail column can be and still differ from grass. Terrain asks the plan for
 /// trail distances up to this value.
 pub const EDGE_REACH: f32 = 12.0;
@@ -59,9 +62,22 @@ pub fn cover(seed: u64, x: f32, z: f32, td: f32) -> Cover {
     }
 }
 
+/// True within `CLEAR` blocks of the path's edge at distance `td` from the centre line.
+pub fn near_path(seed: u64, x: f32, z: f32, td: f32) -> bool {
+    td < half_width(seed, x, z) + CLEAR
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clear_zone_stops_three_blocks_past_the_edge() {
+        let hw = half_width(7, 300.0, -200.0);
+        assert!(near_path(7, 300.0, -200.0, hw));
+        assert!(near_path(7, 300.0, -200.0, hw + CLEAR - 0.1));
+        assert!(!near_path(7, 300.0, -200.0, hw + CLEAR + 0.1));
+    }
 
     #[test]
     fn core_is_path_and_far_is_grass() {
