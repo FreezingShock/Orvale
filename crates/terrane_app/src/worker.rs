@@ -305,6 +305,10 @@ fn worker(
         ),
     ));
     world.inner_leaves = leaf >= 3;
+    // Connected ground (terrane_core::blend), behind TERRANE_BLEND=1 while it is being checked on the PC.
+    if std::env::var("TERRANE_BLEND").map_or(false, |v| v == "1") {
+        world.blend_rank = Some(std::sync::Arc::new(orvale_core::blocks::blend_ranks()));
+    }
     if gallery {
         for ([x, y, z], id) in orvale_core::block_art::gallery_cells() {
             world.set_block(x, y, z, id);
@@ -324,6 +328,11 @@ fn worker(
     let mut lab_wet_pending = farm;
     if logs {
         for ([x, y, z], id) in orvale_core::logs::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if std::env::var_os("TERRANE_BLEND_LAB").is_some() {
+        for ([x, y, z], id) in orvale_core::blocks::blend_lab_cells() {
             world.set_block(x, y, z, id);
         }
     }

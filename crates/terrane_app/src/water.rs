@@ -162,6 +162,7 @@ pub fn water_vertices(
                     origin[2] + p[2] * cell,
                 ],
                 color,
+                fringe: 0,
             }
         };
         out.extend_from_slice(&[

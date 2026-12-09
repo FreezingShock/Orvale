@@ -7,7 +7,7 @@ use crate::{
     edit::Overrides,
     gen::Generator,
     gencache::{self, GenCache},
-    mesh::{mesh_padded_opts, pidx, Mesh, P},
+    mesh::{mesh_padded_blend, mesh_padded_opts, pidx, Mesh, P},
     par::par_map,
     plan::WorldPlan,
     region::RegionStore,
@@ -211,6 +211,9 @@ pub struct World {
     pub stats: Stats,
     /// Keep the faces between neighbouring leaf blocks (finest ring), for see-through canopies. Costs quads.
     pub inner_leaves: bool,
+    /// Blend rank per block id (see `blend`): when set, level-0 top faces get connected-ground fringes. Off by default;
+    /// the game turns it on with `TERRANE_BLEND`.
+    pub blend_rank: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 impl World {
@@ -237,6 +240,7 @@ impl World {
             edit_dirty: HashSet::new(),
             stats: Stats::default(),
             inner_leaves: true,
+            blend_rank: None,
         }
     }
 
@@ -578,6 +582,7 @@ impl World {
             chunks,
             edits,
             inner_leaves: self.inner_leaves,
+            blend_rank: self.blend_rank.clone(),
         }
     }
 
@@ -646,6 +651,7 @@ pub struct Shared {
     chunks: HashMap<ChunkPos, Arc<Chunk>>,
     edits: HashMap<ChunkPos, Arc<Overrides>>,
     inner_leaves: bool,
+    blend_rank: Option<Arc<Vec<u8>>>,
 }
 
 impl Shared {
@@ -808,7 +814,12 @@ impl Shared {
             p
         };
         // Neighbouring leaf faces are kept in the finest ring only, where the canopy is seen through.
-        let mut m = mesh_padded_opts(p, &depth, pos.lod == 0 && self.inner_leaves);
+        let inner = pos.lod == 0 && self.inner_leaves;
+        // Connected ground is for the finest level only: distant rings skip it.
+        let mut m = match &self.blend_rank {
+            Some(rank) if pos.lod == 0 => mesh_padded_blend(p, &depth, inner, rank),
+            _ => mesh_padded_opts(p, &depth, inner),
+        };
         mark_seam_walls(&mut m.quads, open);
         if pos.lod != 0 {
             keep_water_tops(&mut m);

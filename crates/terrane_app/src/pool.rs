@@ -11,8 +11,8 @@ use std::sync::OnceLock;
 use terrane_core::{ChunkPos, CS};
 use wgpu::util::DeviceExt;
 
-/// Bytes per vertex: `Vertex` in mesh.rs (`Float32x3` then `Unorm8x4`).
-pub const VERTEX_BYTES: u64 = 16;
+/// Bytes per vertex: `Vertex` in mesh.rs (`Float32x3`, `Unorm8x4`, then the `Uint32` fringe word).
+pub const VERTEX_BYTES: u64 = 20;
 /// Bytes per record on the GPU (see `Record` in gpu_cull.wgsl).
 pub const RECORD_BYTES: u64 = 48;
 /// Vertices in a page: 2^21 vertices is 32 MiB.
