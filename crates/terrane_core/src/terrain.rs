@@ -1,6 +1,7 @@
 //! Height, climate and biome for any column in the world, with landmarks and trails blended in.
 use crate::{
-    block::{Block, COLORS},
+    block::{Block, BlockId, COLORS},
+    content::Palette,
     landform,
     noise::*,
     plan::{Kind, WorldPlan},
@@ -520,7 +521,17 @@ pub struct Column {
     pub tree_density: f32,
     /// Grass color of this column, blended softly between biomes. Renderers use it for grass tops.
     pub grass: [u8; 3],
+    /// A terrain block that shows on the top instead of `top` (forest floor, coarse dirt, exposed rock). 0: `top`.
+    /// Game ids from `content::Palette`; it never changes what the column is (trees, water and plants read `top`).
+    pub cover: BlockId,
+    /// The stone band's block above `SLATE_DEPTH` (granite or andesite in rocky ground). 0: plain stone.
+    pub rock: BlockId,
+    /// The stone band's block below `SLATE_DEPTH` (slate). 0: the same as `rock`, or plain stone.
+    pub deep: BlockId,
 }
+
+/// Below this world height the stone of a column can turn to slate (`Column::deep`).
+pub const SLATE_DEPTH: i32 = 20;
 
 /// Raises a dry column beside water that stands higher than its ground to that water's top, so a river held up above
 /// the sea never spills sideways when the fluid rule looks at it (`tests/river_fluid.rs`): where a river steps down,
@@ -1078,6 +1089,44 @@ impl Terrain {
                 };
                 ((stand + bank) * steep * line).min(MAX_TREE_DENSITY)
             };
+        // Terrain blocks from the game's palette (`content::Palette`). Each pick is a function of the seed and (x, z),
+        // so every chunk agrees. Trails, water and the shore keep their own tops; these only change what shows.
+        let pal = self.plan.spawn.palette();
+        let (mut cover, mut rock, mut deep) = (0 as BlockId, 0 as BlockId, 0 as BlockId);
+        if pal != Palette::NONE && dry >= 0 && !on_trail {
+            // Rock: high ground and steep banks are stony, so their stone band turns to granite or andesite. The
+            // mountain term makes most high columns rocky while low land keeps only the odd lump.
+            let mount = smoothstep(30.0, 80.0, above as f32).max(smoothstep(2.0, 4.0, slope as f32));
+            let mix = fbm(seed ^ salt::ROCK_MIX, xf * 0.02, zf * 0.02, 3);
+            if pal.granite != 0 && mix + 0.45 * mount > 0.62 {
+                let kind = fbm(seed ^ salt::ROCK_KIND, xf * 0.03, zf * 0.03, 2);
+                rock = if kind < 0.5 { pal.granite } else { pal.andesite };
+            }
+            // Slate: lumps of it deeper down, under any ground (`SLATE_DEPTH`).
+            if pal.slate != 0 && fbm(seed ^ salt::ROCK_DEEP, xf * 0.02, zf * 0.02, 2) > 0.5 {
+                deep = pal.slate;
+            }
+            // Cover: the ground block that shows on the top.
+            let patch = fbm(seed ^ salt::COARSE_PATCH, xf * 0.04, zf * 0.04, 2);
+            let floor = fbm(seed ^ salt::FOREST_FLOOR, xf * 0.02, zf * 0.02, 2);
+            if pal.coarse_dirt != 0
+                && ((trail_coarse && top == Block::Dirt)
+                    || (matches!(biome, Biome::Steppe | Biome::Desert)
+                        && top == Block::Grass
+                        && patch > 0.58))
+            {
+                cover = pal.coarse_dirt;
+            } else if pal.forest_floor != 0
+                && matches!(top, Block::Grass | Block::ForestGrass | Block::PineGrass)
+                && tree_density >= 0.35
+                && floor > 0.40
+            {
+                // Forest floor shows under the canopy in patches, so the woods keep some grass in the gaps.
+                cover = pal.forest_floor;
+            } else if rock != 0 && matches!(top, Block::Stone | Block::DarkStone) {
+                cover = rock;
+            }
+        }
         // Soft weights from the same fields that pick the biome, so the grass color changes gradually.
         let wet = smoothstep(0.42, 0.48, moist);
         let pine = 1.0 - smoothstep(0.36, 0.44, temp);
@@ -1187,6 +1236,9 @@ impl Terrain {
             biome,
             tree_density,
             grass: mix.map(|v| (v * shade).round().clamp(0.0, 255.0) as u8),
+            cover,
+            rock,
+            deep,
         }
     }
 }
