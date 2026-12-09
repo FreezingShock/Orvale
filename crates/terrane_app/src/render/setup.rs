@@ -33,10 +33,11 @@ impl Gpu {
         // Indirect draws also need a non-zero first instance, which carries the level of detail.
         // wgpu 30 dropped Features::MULTI_DRAW_INDIRECT: multi_draw_indirect is now gated by the
         // INDIRECT_EXECUTION downlevel flag, so that flag decides instead.
-        let indirect = adapter
-            .get_downlevel_capabilities()
-            .flags
-            .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION)
+        let indirect = !crate::gpu_ab::no_indirect()
+            && adapter
+                .get_downlevel_capabilities()
+                .flags
+                .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION)
             && adapter
                 .features()
                 .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE);
@@ -55,6 +56,11 @@ impl Gpu {
             .request_device(
                 &wgpu::DeviceDescriptor {
                     required_features: features,
+                    memory_hints: if crate::gpu_ab::memory_usage_hint() {
+                        wgpu::MemoryHints::MemoryUsage
+                    } else {
+                        Default::default()
+                    },
                     ..Default::default()
                 },
             )
@@ -79,6 +85,9 @@ impl Gpu {
         }
         // Vsync on by default: each frame waits for the monitor's refresh, so nothing tears.
         config.present_mode = pacing::present_mode(true, &caps.present_modes);
+        if let Some(n) = crate::gpu_ab::frame_latency() {
+            config.desired_maximum_frame_latency = n;
+        }
         surface.configure(&device, &config);
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
