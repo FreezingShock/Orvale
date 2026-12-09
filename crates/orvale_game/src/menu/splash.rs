@@ -35,7 +35,7 @@ fn icon_texture(ctx: &Context) -> TextureHandle {
 
 /// Paint the splash over the whole screen at `look.alpha`.
 pub fn paint(ctx: &Context, look: SplashLook) {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let icon = icon_texture(ctx);
     Area::new(Id::new("launch_splash"))
         .fixed_pos(screen.min)

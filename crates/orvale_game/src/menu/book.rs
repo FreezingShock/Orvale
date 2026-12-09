@@ -1819,7 +1819,7 @@ impl Book {
                 .pointer_hover_pos()
                 .is_some_and(|pos| frame.rect.contains(pos));
             if over {
-                let acc = self.scroll_acc.get() + ctx.input(|i| i.raw_scroll_delta.y);
+                let acc = self.scroll_acc.get() + ctx.input(|i| i.smooth_scroll_delta.y);
                 let steps = (acc / SCROLL_STEP).trunc();
                 self.scroll_acc.set(acc - steps * SCROLL_STEP);
                 if steps != 0.0 {
@@ -1915,7 +1915,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         + 10.0
         + rows * 26.0
         + if t.hint.is_empty() { 10.0 } else { 38.0 };
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     // Follow the cursor, below and to its right; flip to the left or above near an edge. A capture has no
     // cursor, so it sits beside the slot.
     let pointer = if forced {
@@ -2051,7 +2051,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
 pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
     const SIZE: f32 = 52.0;
     const GAP: f32 = 12.0;
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let total = 4.0 * SIZE + 3.0 * GAP;
     let left = screen.right() - total - 24.0;
     let top = screen.bottom() - SIZE - DROP_BIG - 28.0 - 24.0;
@@ -2206,7 +2206,8 @@ mod tests {
                     });
                 }
             }
-            let _ = ctx.run(input, |ctx| {
+            let _ = ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx();
                 let a = book.draw(ctx, frame, &mut hud, &mut profile);
                 if a != BookAct::None {
                     act = a;

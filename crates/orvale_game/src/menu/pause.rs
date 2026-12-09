@@ -112,7 +112,7 @@ fn backdrop(ctx: &Context, layers: &[Layer]) {
         liquid::set_layer(ctx, dim, 1.0);
         liquid::scrim(ctx, liquid::DIM_TOP, liquid::DIM_BOTTOM);
     } else {
-        let screen = ctx.screen_rect();
+        let screen = ctx.content_rect();
         egui::Area::new(Id::new("dim_backdrop"))
             .fixed_pos(screen.min)
             .order(Order::Middle)
@@ -147,7 +147,7 @@ pub(super) fn panel(
             look::panel_frame(ui, width, 24.0, add);
         });
     // The panel is centred, so it scales about the screen's centre.
-    let centre = ctx.screen_rect().center();
+    let centre = ctx.content_rect().center();
     ctx.set_transform_layer(
         shown.response.layer_id,
         TSTransform::new(centre.to_vec2() * (1.0 - scale), scale),
@@ -545,7 +545,7 @@ fn seed_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts: &
                             .hint_text(RichText::new("Seed").color(color(theme::FAINT)))
                             .font(body_font(theme::SIZE_BODY))
                             .text_color(color(theme::CREAM))
-                            .frame(false)
+                            .frame(egui::Frame::NONE)
                             .desired_width(ui.available_width()),
                     )
                 })

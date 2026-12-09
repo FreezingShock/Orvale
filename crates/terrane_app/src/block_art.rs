@@ -46,6 +46,7 @@ pub fn upload(device: &wgpu::Device, table: Vec<[u32; 4]>) -> wgpu::Buffer {
     });
     buf.slice(..)
         .get_mapped_range_mut()
+        .expect("mapped range")
         .copy_from_slice(bytemuck::cast_slice(&data));
     buf.unmap();
     buf

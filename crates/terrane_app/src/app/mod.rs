@@ -599,6 +599,7 @@ impl App {
         let glass_ok = gpu.glass_ok;
         // The Hearthbook's profile and bag are lent to the game, except in captures, which keep their sample profile.
         let lend = self.capture.is_none();
+        let ui_t = std::time::Instant::now();
         let acts = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
             if let Some(look) = splash {
@@ -618,6 +619,7 @@ impl App {
             };
             self.game.frame(ctx, io)
         });
+        crate::gpu_ab::record_ui("egui run", ui_t.elapsed().as_secs_f32() * 1e3);
         for act in acts {
             match act {
                 Act::Resume => self.resume(),

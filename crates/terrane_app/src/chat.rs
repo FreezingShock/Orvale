@@ -117,7 +117,7 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
     let t = ctx.animate_bool_with_time(Id::new("chat-box"), target, secs);
     let e = 1.0 - (1.0 - t).powi(3);
 
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("chat")));
     // The box rests beside the hotbar, never over it. It slides up into place as it opens.
     let rest = rest_rect(screen);
@@ -462,7 +462,7 @@ mod bench {
                     ..Default::default()
                 };
                 let t0 = Instant::now();
-                let out = ctx.run(input, |ctx| show(ctx, &chat, now, true));
+                let out = ctx.run_ui(input, |ui| show(ui.ctx(), &chat, now, true));
                 let t1 = Instant::now();
                 let _ = ctx.tessellate(out.shapes, out.pixels_per_point);
                 let t2 = Instant::now();

@@ -74,6 +74,7 @@ pub fn wheel_rows(ctx: &Context, id: Id, hovered: bool) -> i32 {
                 unit,
                 delta,
                 modifiers,
+                ..
             } = ev
             {
                 if modifiers.ctrl || modifiers.command {
@@ -211,6 +212,7 @@ pub fn wheel_px(ctx: &Context, hovered: bool, px_per_notch: f32) -> f32 {
                 unit,
                 delta,
                 modifiers,
+                ..
             } = ev
             {
                 if modifiers.ctrl || modifiers.command {
@@ -247,7 +249,7 @@ pub fn area<R>(
         .id_salt(id)
         .max_height(max_h)
         .auto_shrink([false, false])
-        .enable_scrolling(false)
+        .scroll_source(egui::scroll_area::ScrollSource::NONE)
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .vertical_scroll_offset(offset)
         .show(ui, |ui| {
@@ -255,7 +257,7 @@ pub fn area<R>(
             add(ui)
         });
     let inner = out.inner_rect;
-    let mut offset = out.state.offset.y;
+    let mut offset = out.state.offset().y;
     let track = Rect::from_min_max(
         pos2(inner.right() - BAR_W - 4.0, inner.top()),
         pos2(inner.right() - 4.0, inner.bottom()),

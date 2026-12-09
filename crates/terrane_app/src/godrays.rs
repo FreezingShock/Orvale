@@ -79,8 +79,8 @@ impl Pass {
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("godrays"),
-            bind_group_layouts: &[globals, &layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(globals), Some(&layout)],
+            immediate_size: 0,
         });
         // Additive colour, and the destination alpha is kept: the frame's own alpha is not changed.
         let additive = wgpu::BlendState {
@@ -118,7 +118,7 @@ impl Pass {
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
