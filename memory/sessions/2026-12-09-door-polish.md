@@ -14,3 +14,9 @@
 
 ## Next
 - GPU check of the animation feel; Nathan's call on thin oak and maple windows.
+
+## Round 2 (Nate's lighting, hold and double-door report)
+- Swing boxes use a new actor kind (PROP) that lights like the prop layer (face normal from derivatives, shadow and lamps read at the cell centre), instead of figure lighting.
+- A held right button swings once (`door_held`, cleared on any release). The code had no auto-repeat I could find, so this guards a repeat I could not reproduce.
+- `door_edits::seam_hit`: the closing plane of an open double door is aimable and swings both leaves. door_double.input (lab) passes 4 of 4.
+- Not verified: the lighting match on a real GPU. In the lab run an open leaf shows lighter in one frame than in an earlier frame of the same state; cause unknown.
