@@ -102,6 +102,9 @@ pub struct Generator {
     tree_cols: [Mutex<HashMap<(i32, i32), Column>>; TREE_SHARDS],
     /// The world border, if the game sets one. A chunk that does not overlap it is never generated: it is air.
     pub limit: Option<crate::bounds::Limit>,
+    /// Levels 2 and up take the lowest fine ground near the sea exactly, so no coarse cell hides fine water
+    /// (`TERRANE_FINE_WATER=1`). Off by default: terrain stays as it was, and the exact search costs load time.
+    pub exact_near_sea: bool,
 }
 impl Generator {
     pub fn new(plan: Arc<WorldPlan>) -> Self {
@@ -110,6 +113,7 @@ impl Generator {
             columns: Mutex::new(HashMap::new()),
             tree_cols: std::array::from_fn(|_| Mutex::new(HashMap::new())),
             limit: None,
+            exact_near_sea: std::env::var("TERRANE_FINE_WATER").is_ok_and(|v| v == "1"),
         }
     }
     /// Whether `pos` lies wholly past the world border, so it is not generated and reads as air.
@@ -286,6 +290,45 @@ impl Generator {
                 for i in 1..=CS {
                     let c = &mut cols[(i - 1) + (k - 1) * CS];
                     c.low = window_low(&hs, n, i, k);
+                    if self.exact_near_sea && (SEA - 12..=SEA + 12).contains(&c.low) {
+                        // Levels 2 and up: the 3x3 centre window misses dips inside the cell (up to 5 blocks at
+                        // level 4), so a cell could show solid ground where a fine column under it is under water.
+                        // Only this cell's own fine columns count, as at level 1. Sparse samples first; the full scan
+                        // only where a dip between the samples could reach under the sea.
+                        let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
+                        let offs = |c: i32| -> Vec<i32> {
+                            let mut v: Vec<i32> = (0..c).filter(|&o| c <= 4 || o % (c / 4) == 0).collect();
+                            if c > 4 && v.last() != Some(&(c - 1)) {
+                                v.push(c - 1);
+                            }
+                            v
+                        };
+                        let (sx, sz) = (offs(cell), offs(cell));
+                        let mut sparse = i32::MAX;
+                        'sparse: for &b in &sz {
+                            for &a in &sx {
+                                let (hf, _) = self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
+                                sparse = sparse.min(hf.floor() as i32);
+                                if sparse < SEA {
+                                    break 'sparse;
+                                }
+                            }
+                        }
+                        let mut low = sparse;
+                        if sparse >= SEA && sparse < SEA + 4 {
+                            low = i32::MAX;
+                            'scan: for b in 0..cell {
+                                for a in 0..cell {
+                                    let (hf, _) = self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
+                                    low = low.min(hf.floor() as i32);
+                                    if low < SEA {
+                                        break 'scan;
+                                    }
+                                }
+                            }
+                        }
+                        c.low = low;
+                    }
                     // The lowest water over the wet columns of the window. The highest would lift a river's upstream
                     // level over the cells downstream of it, and a lake's over the slope below it: a flat sheet
                     // floating over the ground. Too low only trims a cell's top, which the next level in shows.
