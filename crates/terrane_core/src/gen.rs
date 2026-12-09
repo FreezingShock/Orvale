@@ -276,14 +276,20 @@ impl Generator {
                 for i in 1..=CS {
                     let c = &mut cols[(i - 1) + (k - 1) * CS];
                     c.low = window_low(&hs, n, i, k);
-                    // The highest water over any wet column in the window, as for level 1.
+                    // The lowest water over the wet columns of the window. The highest would lift a river's upstream
+                    // level over the cells downstream of it, and a lake's over the slope below it: a flat sheet
+                    // floating over the ground. Too low only trims a cell's top, which the next level in shows.
+                    let mut wet_low = i32::MAX;
                     for b in k - 1..=k + 1 {
                         for a in i - 1..=i + 1 {
                             let f = hs[a + b * n];
                             if (f.h.floor() as i32) < f.water {
-                                c.water = c.water.max(f.water);
+                                wet_low = wet_low.min(f.water);
                             }
                         }
+                    }
+                    if wet_low != i32::MAX {
+                        c.water = wet_low;
                     }
                 }
             }

@@ -1,0 +1,32 @@
+# Double doors in the door lab (TERRANE_DOOR_LAB=1): the gap between open leaves is a hit area, a held button swings
+# once, and the turn is lit like the mesh. The pair is at x 1031 and 1032 (seam x = 1032.0), z 1102, y 181.
+# env: TERRANE_DOOR_LAB=1
+# (The GPU check reads the `# env:` line above and sets it; by hand run: TERRANE_DOOR_LAB=1 XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+stand 1032.0 181 1104.6 -1.5708 -0.05
+wait_ms 15000
+stand 1032.0 181 1104.6 -1.5708 -0.05
+wait_ms 4000
+expect aimed oak_door
+shot door_double_1_shut
+# One click on the seam swings both open. The gap between the open leaves is still aimable.
+click right
+wait_ms 1500
+expect aimed oak_door
+shot door_double_2_open
+# Click in the gap: both close again.
+click right
+wait_ms 1500
+expect aimed oak_door
+shot door_double_3_shut_again
+# Hold the button for a second: one swing only, so the pair ends open and the gap is still a target.
+mouse down right
+wait_ms 1200
+mouse up right
+wait_ms 1500
+expect aimed oak_door
+shot door_double_4_held
