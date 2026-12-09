@@ -916,6 +916,13 @@ fn aim_target(
         return None;
     }
     let along = cast.map_or(reach_max, |h| h.distance);
+    // The doorway of an open double door is aimable: a use there swings both leaves.
+    if !cast.is_some_and(|h| orvale_core::doors::is_door(h.id)) {
+        if let Some(leaf) = orvale_core::door_edits::seam_hit(world, eye, dir, along) {
+            let id = world.get_block(leaf[0], leaf[1], leaf[2]);
+            return Some((leaf, id));
+        }
+    }
     if let Some(plant) = orvale_core::ground::plant_along(world, eye, dir, along) {
         return Some(plant);
     }
@@ -1151,8 +1158,18 @@ fn use_on(
             None
         }
         UseKind::Door => {
-            let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3])?;
-            orvale_core::door_edits::toggle(world, &mut |c| remesh(sent, c), hit.block)
+            let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3]);
+            let cell = match hit {
+                Some(h) if orvale_core::doors::is_door(h.id) => h.block,
+                // The gap between an open double door's leaves is a hit area of its own.
+                other => orvale_core::door_edits::seam_hit(
+                    world,
+                    eye,
+                    dir,
+                    other.map_or(reach, |h| h.distance),
+                )?,
+            };
+            orvale_core::door_edits::toggle(world, &mut |c| remesh(sent, c), cell)
         }
         UseKind::Pour => place_block(
             world,
