@@ -2010,8 +2010,7 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, open: bool) {
         .body(|ui| milestone_patches(ui, group, accent));
     ui.add_space(4.0);
     let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
-    ui.painter()
-        .rect_filled(line, 0.0, color(theme::STROKE));
+    ui.painter().rect_filled(line, 0.0, color(theme::STROKE));
 }
 
 fn milestone_header(ui: &mut egui::Ui, group: &updates::Group, accent: Color32) {
