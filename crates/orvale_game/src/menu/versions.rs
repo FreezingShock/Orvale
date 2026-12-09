@@ -65,9 +65,12 @@ pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
 fn milestone(ui: &mut egui::Ui, group: &Group, open: bool) {
     let accent = color(group.theme.accent);
     let id = ui.make_persistent_id(("milestone", group.minor));
-    egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)
-        .show_header(ui, |ui| header(ui, group))
-        .body(|ui| patches(ui, group, accent));
+    let w = ui.available_width();
+    look::panel_frame(ui, w, 12.0, |ui| {
+        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)
+            .show_header(ui, |ui| header(ui, group))
+            .body(|ui| patches(ui, group, accent));
+    });
     ui.add_space(theme::SPACE_XS);
     look::rule(ui, theme::RULE);
 }
@@ -108,12 +111,19 @@ fn header(ui: &mut egui::Ui, group: &Group) {
 fn patches(ui: &mut egui::Ui, group: &Group, accent: Color32) {
     ui.add_space(theme::SPACE_XS);
     for patch in &group.patches {
-        let label = match &patch.version {
-            Some(v) => format!("v{v}"),
-            None => "Not tagged yet".to_string(),
-        };
-        ui.label(display(&label, theme::SIZE_BODY, patch_accent(group)));
-        for commit in &patch.changes {
+        // An untagged patch sits under the Unreleased header already, so it gets no label of its own.
+        if let Some(v) = &patch.version {
+            ui.label(display(
+                &format!("v{v}"),
+                theme::SIZE_BODY,
+                patch_accent(group),
+            ));
+        }
+        for commit in patch
+            .changes
+            .iter()
+            .filter(|c| updates::player_facing(&c.title))
+        {
             ui.horizontal_top(|ui| {
                 ui.label(RichText::new("•").size(theme::SIZE_BODY).color(accent));
                 ui.vertical(|ui| {
@@ -188,10 +198,7 @@ fn motif(painter: &Painter, rect: Rect, icon: Icon, c: Color32) {
 /// The caption under the title: the newest update's time, then the rule of the list.
 fn latest_line(groups: &[Group]) -> String {
     match updates::latest(groups) {
-        Some(commit) => format!(
-            "Latest update: {}  ·  {}. Newest first.",
-            commit.date, commit.hash
-        ),
+        Some(_) => "Newest first. Works offline.".to_string(),
         None => "No update history yet.".to_string(),
     }
 }
