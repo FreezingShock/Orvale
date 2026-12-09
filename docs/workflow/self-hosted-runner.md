@@ -53,14 +53,14 @@ Anyone can open a pull request from a fork, and a workflow from a fork would run
 
 Do not add the runner to a repo-level or organisation-level group that other repos use.
 
-## 4. Switch it on
+## 4. Switch it on (fallback, if the PC thread cannot)
 
 1. Run the `app-windows` job on the PC once, from any PR. Check that it runs on "nate-pc" in the job log.
 2. Settings, Secrets and variables, Actions, Variables tab, New repository variable:
    name `WINDOWS_SELF_HOSTED`, value `true`.
 3. To switch back to GitHub's machine: change the value to `false`. Nothing else needs changing.
 
-## 5. Required checks
+## 5. Required checks (fallback, if the PC thread cannot)
 
 Settings, Rules, Rulesets, `main`: under "Require status checks to pass", remove `app-macos`. Keep `core-tests` and
 `app-windows`. On GitHub `app-macos` runs on pushes to main, so a macOS break still shows on main after the merge.
