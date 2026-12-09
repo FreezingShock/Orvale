@@ -19,7 +19,7 @@ Pictures: `/mnt/project-files/render-audit/gate_before_after.png`.
 | --- | --- | --- | --- |
 | 5 | Coarse leaf blocks stand in the middle of near trees. | `lod::rings` keeps a coarse chunk across the whole band under the finer ring (one coarse chunk wide, 64 to 256 blocks). Terrain picks one ring per pixel (`ring_keep`), but `fs_leaf` had no ring test, so both levels drew their leaves there. | Fixed: `leaf_ring_keep` in `shader.wgsl`. Leaves switch whole at the middle of the band, each fragment drawn once. |
 | 6 | Big canopies look hollow at coarse levels. | Only level 0 meshes the inner leaf layer (`inner_leaves`), so at level 1 and up a hole in the outer face shows the far side or the sky. Holes were 47% everywhere. | Mitigated: holes halved at level 1 and up; inner layer holes 40% to 30%. |
-| 7 | Canopies deeper than two leaf layers are still empty inside at level 0. | The mesher keeps one inner layer. A deeper one needs two more mesher layers and a third look-ahead row (and padding past the chunk edge). | Open; waits on the block-id widening thread, which is changing the mesher tables. |
+| 7 | Canopies deeper than two leaf layers are still empty inside at level 0. | The inner list kept leaf faces that look at a leaf with no leaf two cells out, so only the second layer. | Fixed: the test now looks three cells out (`n_up3`), so the second and third layers keep inner faces. No new mesher layer. Bench seed 7, fancy quality: inner 138,699 to 189,453, all quads 1,883,970 to 1,934,724 (+2.7%). |
 
 ## Streaming and coarse water (second pass)
 
