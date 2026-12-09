@@ -276,8 +276,8 @@ fn fringe_over(in: VOut, face: u32, surf: Surf) -> Surf {
     let fx = f32(lt.x);
     let fz = f32(lt.y);
     // Each texel line gets its own depth of 2, 3 or 4 texels: the ragged edge.
-    let dx = 2.0 + floor(fringe_hash(vec2<f32>(f32(t.y), 7.0)) * 3.0);
-    let dz = 2.0 + floor(fringe_hash(vec2<f32>(f32(t.x), 13.0)) * 3.0);
+    let dx = 3.0 + floor(fringe_hash(vec2<f32>(f32(t.y), 7.0)) * 2.0);
+    let dz = 3.0 + floor(fringe_hash(vec2<f32>(f32(t.x), 13.0)) * 2.0);
     let px_band = (mask & FR_SIDE_PX) != 0u && fx >= 16.0 - dx;
     let nx_band = (mask & FR_SIDE_NX) != 0u && fx < dx;
     let pz_band = (mask & FR_SIDE_PZ) != 0u && fz >= 16.0 - dz;
