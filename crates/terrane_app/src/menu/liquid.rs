@@ -59,6 +59,12 @@ pub fn end(ctx: &Context) -> Vec<Panel> {
 }
 
 const LAYER: &str = "liquid_layer";
+const SLIDE: &str = "liquid_slide";
+
+/// Move the next glass panels by `offset` points, as the HUD's hide move does. `Vec2::ZERO` clears it.
+pub fn set_slide(ctx: &Context, offset: egui::Vec2) {
+    ctx.data_mut(|d| d.insert_temp(Id::new(SLIDE), offset));
+}
 
 /// Draw the next panels as one page layer: `opacity` fades their tint, and `scale` shrinks or grows them about the
 /// centre of the screen, the same way the layer's egui content is scaled (see `pause::panel`). Outside a layer both
@@ -138,6 +144,15 @@ pub fn layer(ctx: &Context) -> (f32, f32) {
 /// Fit a panel to the page layer it is drawn in. The scale is about the screen's centre, in pixels.
 fn in_layer(ctx: &Context, mut p: Panel) -> Panel {
     let (opacity, scale) = layer(ctx);
+    // The HUD's hide move slides its glass with its pieces (see `set_slide`). Scrims cover the screen and stay put.
+    let slide = ctx
+        .data(|d| d.get_temp::<egui::Vec2>(Id::new(SLIDE)))
+        .unwrap_or(egui::Vec2::ZERO);
+    if slide != egui::Vec2::ZERO && !p.scrim {
+        let ppp = ctx.pixels_per_point();
+        p.rect[0] += slide.x * ppp;
+        p.rect[1] += slide.y * ppp;
+    }
     p.tint_top[3] *= opacity;
     p.tint_bottom[3] *= opacity;
     p.fade *= opacity;

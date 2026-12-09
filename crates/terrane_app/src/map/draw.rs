@@ -1,7 +1,6 @@
 //! Drawing the map: the tile meshes, clipped to any convex frame and turned with the player, the markers, the
 //! fullscreen map and the minimap. Colours and type come in as a `Style`, so this file names no game.
 use super::{Key, MapView};
-use crate::menu::widgets::{self, Tone};
 use egui::epaint::{Mesh, Vertex};
 use egui::{Align2, Color32, Context, FontId, Id, Order, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use terrane_core::map::{LEVELS, PX, TILE};
@@ -1054,17 +1053,12 @@ pub struct MiniInfo<'a> {
 const MINI_EDGE: f32 = 16.0;
 
 /// A chamfered rectangle, clockwise: the plate style's cut corners.
+/// The eight-point chamfered outline of `r`, cut `k` at each corner. Shared geometry: `terrane_core::chamfer`.
 fn chamfer(r: Rect, k: f32) -> Vec<Pos2> {
-    vec![
-        Pos2::new(r.left() + k, r.top()),
-        Pos2::new(r.right() - k, r.top()),
-        Pos2::new(r.right(), r.top() + k),
-        Pos2::new(r.right(), r.bottom() - k),
-        Pos2::new(r.right() - k, r.bottom()),
-        Pos2::new(r.left() + k, r.bottom()),
-        Pos2::new(r.left(), r.bottom() - k),
-        Pos2::new(r.left(), r.top() + k),
-    ]
+    terrane_core::chamfer::chamfer_corners([r.left(), r.top()], [r.right(), r.bottom()], k)
+        .iter()
+        .map(|p| Pos2::new(p[0], p[1]))
+        .collect()
 }
 
 /// Where the minimap's frame goes: its square, moved in so the whole outline (rim included) stays `MINI_EDGE` from

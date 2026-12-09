@@ -77,9 +77,6 @@ const TIP_W: f32 = 300.0;
 const BANNER_H: f32 = 44.0;
 const BANNER_GAP: f32 = 8.0;
 /// The track's switcher chips.
-const SWITCH_H: f32 = 26.0;
-const SWITCH_W: f32 = 132.0;
-const SWITCH_GAP: f32 = 8.0;
 /// The snake's cell colours, by state.
 const LEVEL_DONE: Rgb = [0x7C, 0xC4, 0x6A];
 const LEVEL_NOW: Rgb = [0xF6, 0xCB, 0x52];
@@ -113,14 +110,14 @@ const MAIN: [Entry; 13] = [
 /// How many main-page entries sit on each row under the Profile slot.
 const MAIN_ROWS: [usize; 3] = [7, 3, 3];
 /// The gap above the main page's first row (the Pack's header already names the book), and before the last row.
-const MAIN_TOP: f32 = 4.0;
+const MAIN_TOP: f32 = 2.0;
 /// The open space under the Workbench row, before Options, Resume and Waystones. It sets that row apart from the rest,
 /// and is kept small so the rows still read as one even grid.
-const BLANK_H: f32 = 10.0;
+const BLANK_H: f32 = 4.0;
 /// The name band under each main-page icon (one line, like the Skills labels but without the tag).
 const LABEL_H: f32 = 13.0;
 /// The bounds the row gap may take. Below the minimum the rows touch; above the maximum they float apart.
-const GAP_MIN: f32 = 4.0;
+const GAP_MIN: f32 = 3.0;
 const GAP_MAX: f32 = 40.0;
 
 /// One page of the book.
@@ -723,16 +720,44 @@ const FOOT_GAP: f32 = 14.0;
 /// The two slots at the foot of a page, in the same raised-slot style as the HUD's buttons: Close (an X) in the centre,
 /// which shuts the whole Pack, and Back (an arrow) in the slot to its left, which goes up one page, to `back`. They
 /// rise in with the page's last beat.
+/// One slot at the foot of a book page.
+#[derive(Clone, Copy)]
+enum FootSlot {
+    /// An arrow that goes to the page it names.
+    Back(BookPage),
+    /// An X that shuts the whole Pack.
+    Close,
+    /// A switch icon that goes to another page; its hover label names that page.
+    Switch(BookPage, &'static str),
+}
+
+/// The two slots at the foot of a page: Back (an arrow) and Close (an X), centred as a pair.
 fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
+    footer_slots(
+        ui,
+        inner,
+        &[FootSlot::Back(back), FootSlot::Close],
+        nav,
+        beat,
+    );
+}
+
+/// The slots at the foot of a page, centred as a row in the same raised style as the HUD's buttons. They rise in
+/// with the page's last beat.
+fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, beat: Beat) {
     let p = faded(ui.painter(), beat);
     let top = inner.bottom() - FOOT_H + (FOOT_H - FOOT_SLOT) / 2.0 + beat.rise;
-    // The pair is centred as a whole: Back and Close with one gap between them, on the body's centre line.
-    let pair = 2.0 * FOOT_SLOT + FOOT_GAP;
-    let start = inner.center().x - pair / 2.0;
-    for (i, label) in ["Back", "Close"].into_iter().enumerate() {
+    let row = slots.len() as f32 * FOOT_SLOT + (slots.len() as f32 - 1.0) * FOOT_GAP;
+    let start = inner.center().x - row / 2.0;
+    for (i, slot) in slots.iter().enumerate() {
         let left = start + i as f32 * (FOOT_SLOT + FOOT_GAP);
         let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::splat(FOOT_SLOT));
-        let (resp, hot, on) = hover(ui, Id::new(("book_foot", label)), rect, false);
+        let key = match slot {
+            FootSlot::Back(_) => "Back",
+            FootSlot::Close => "Close",
+            FootSlot::Switch(_, _) => "Switch",
+        };
+        let (resp, hot, on) = hover(ui, Id::new(("book_foot", key, i)), rect, false);
         let face = raised(
             &p,
             rect,
@@ -746,7 +771,7 @@ fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
         let c = face.center();
         let ink = col(if on { theme::GLOW } else { theme::CREAM }, 1.0);
         let stroke = Stroke::new(3.0_f32, ink);
-        if i == 0 {
+        if matches!(slot, FootSlot::Back(_)) {
             // An arrow pointing left.
             p.line_segment([c + Vec2::new(8.0, 0.0), c + Vec2::new(-8.0, 0.0)], stroke);
             p.line_segment(
@@ -754,11 +779,28 @@ fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
                 stroke,
             );
             p.line_segment([c + Vec2::new(-8.0, 0.0), c + Vec2::new(-1.0, 7.0)], stroke);
-        } else {
+        } else if matches!(slot, FootSlot::Close) {
             // An X.
             p.line_segment([c + Vec2::new(-7.0, -7.0), c + Vec2::new(7.0, 7.0)], stroke);
             p.line_segment([c + Vec2::new(-7.0, 7.0), c + Vec2::new(7.0, -7.0)], stroke);
         }
+        if matches!(slot, FootSlot::Switch(_, _)) {
+            // Two arrows, one pointing each way: switch between the two halves.
+            p.line_segment(
+                [c + Vec2::new(-8.0, -4.0), c + Vec2::new(8.0, -4.0)],
+                stroke,
+            );
+            p.line_segment([c + Vec2::new(5.0, -7.0), c + Vec2::new(8.0, -4.0)], stroke);
+            p.line_segment([c + Vec2::new(5.0, -1.0), c + Vec2::new(8.0, -4.0)], stroke);
+            p.line_segment([c + Vec2::new(8.0, 4.0), c + Vec2::new(-8.0, 4.0)], stroke);
+            p.line_segment([c + Vec2::new(-5.0, 1.0), c + Vec2::new(-8.0, 4.0)], stroke);
+            p.line_segment([c + Vec2::new(-5.0, 7.0), c + Vec2::new(-8.0, 4.0)], stroke);
+        }
+        let label = match slot {
+            FootSlot::Back(_) => "Back",
+            FootSlot::Close => "Close",
+            FootSlot::Switch(_, l) => l,
+        };
         if on {
             plate::text(
                 &p,
@@ -771,10 +813,9 @@ fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
             );
         }
         if resp.clicked() {
-            if i == 0 {
-                nav.to = Some(back);
-            } else {
-                nav.act = Some(BookAct::Close);
+            match slot {
+                FootSlot::Back(to) | FootSlot::Switch(to, _) => nav.to = Some(*to),
+                FootSlot::Close => nav.act = Some(BookAct::Close),
             }
         }
     }
@@ -1328,8 +1369,9 @@ fn page_view(
     // A scrolling page shows only the rows that fit between its crumb and its footer.
     let (first_row, shown_rows) = if spec.scrolls && rows > 0 {
         let top_of_grid = inner.top() + HEAD_STACK_H + HEAD_GAP + crumb_h;
-        // The footer buttons sit 5 below the top of their strip, so the grid may use that margin.
-        let fit = ((inner.bottom() - FOOT_H + 5.0 - top_of_grid + GAP) / row_pitch).floor();
+        // The footer slots start 3 below the top of their strip. The grid stops 4 above them, so its last label band
+        // never runs under Back and Close.
+        let fit = ((inner.bottom() - FOOT_H - 1.0 - top_of_grid + GAP) / row_pitch).floor();
         let fit = (fit.max(1.0) as usize).min(rows);
         book.scroll_max.set(rows - fit);
         let first = book.scroll.get().min(rows - fit);
@@ -1568,53 +1610,10 @@ fn track_view(
     // Items: the two switcher chips (0, 1), then each level.
     let cas = Cascade::new(rp, 3 + range.len(), RISE);
 
-    // The switcher: levels 1 to 25, then 26 to 50.
-    let sw_top = inner.top() + HEAD_H + HEAD_GAP;
-    let total_w = 2.0 * SWITCH_W + 10.0;
-    for hh in 0..2u8 {
-        let x = inner.center().x - total_w / 2.0 + hh as f32 * (SWITCH_W + 10.0);
-        let beat = cas.at(hh as usize);
-        let rect = Rect::from_min_size(
-            Pos2::new(x, sw_top + beat.rise),
-            Vec2::new(SWITCH_W, SWITCH_H),
-        );
-        let (resp, hot, _) = hover(
-            ui,
-            Id::new(("book_half", skill.key(), hh)),
-            rect,
-            book.tip == Some(100 + hh as usize),
-        );
-        let active = hh == half;
-        let cp = faded(&p, beat);
-        let chip = raised(
-            &cp,
-            rect,
-            Look {
-                hot,
-                press: resp.is_pointer_button_down_on(),
-                gold: active,
-                small: true,
-                ..Look::default()
-            },
-        );
-        plate::text(
-            &cp,
-            chip.center(),
-            Align2::CENTER_CENTER,
-            skills::HALVES[hh as usize],
-            display_font(13.5),
-            if active { theme::GLOW } else { theme::CREAM },
-            1.0,
-        );
-        if resp.clicked() && !active {
-            nav.to = Some(BookPage::Track(skill, hh));
-        }
-    }
-
     // The snake: levels in order, row by row, each row running the other way from the one above.
     let row_w = COLS as f32 * S + (COLS as f32 - 1.0) * GAP;
     let x0 = inner.center().x - row_w / 2.0;
-    let top = sw_top + SWITCH_H + SWITCH_GAP + 4.0;
+    let top = inner.top() + HEAD_H + HEAD_GAP + 4.0;
     let track = skills::track(&profile.buttons, skill);
     let cells: Vec<Rect> = (0..range.len())
         .map(|i| {
@@ -1768,10 +1767,18 @@ fn track_view(
             ));
         }
     }
-    footer(
+    let other = 1 - half;
+    footer_slots(
         ui,
         inner,
-        BookPage::Tile(Tile::Skills),
+        &[
+            FootSlot::Back(BookPage::Tile(Tile::Skills)),
+            FootSlot::Close,
+            FootSlot::Switch(
+                BookPage::Track(skill, other),
+                skills::HALVES[other as usize],
+            ),
+        ],
         nav,
         cas.at(2 + range.len()),
     );
@@ -2212,6 +2219,23 @@ mod tests {
 
     fn inner_of(frame: BookFrame) -> Rect {
         frame.rect.shrink2(Vec2::new(PAD_X, PAD_Y))
+    }
+
+    #[test]
+    fn the_main_labels_stay_inside_the_well() {
+        for height in [262.0, 280.0, 300.0] {
+            let inner = inner_of(room(height));
+            let (_, cells) = main_layout(inner);
+            let last = cells.last().unwrap();
+            // The name is centred LABEL_H / 2 + 1 below the slot, at 11 points; half its line height (about 6) reaches
+            // further down.
+            let text_bottom = last.bottom() + LABEL_H / 2.0 + 1.0 + 6.0;
+            assert!(
+                text_bottom <= inner.bottom(),
+                "{height}: label at {text_bottom}, well ends {}",
+                inner.bottom()
+            );
+        }
     }
 
     #[test]

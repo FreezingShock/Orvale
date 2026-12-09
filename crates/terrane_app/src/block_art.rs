@@ -7,6 +7,13 @@
 
 /// Bit 24 of the air entry's last word: patterns on. Air is never drawn, so its entry is free for the flag.
 const ART_ON: u32 = 1 << 24;
+/// Bit 25 of the same word: connected ground is on, so the vertex stage reads the fringe table.
+const BLEND_ON: u32 = 1 << 25;
+
+/// Whether connected ground is on (`TERRANE_BLEND=1`): the shader reads the fringe table only then.
+pub fn blend_enabled() -> bool {
+    std::env::var("TERRANE_BLEND").is_ok_and(|v| v == "1")
+}
 
 /// Whether the block patterns are on (on unless `TERRANE_BLOCK_ART` is `0` or `off`).
 pub fn enabled() -> bool {
@@ -27,7 +34,10 @@ pub fn words(mut table: Vec<[u32; 4]>, on: bool) -> Vec<u32> {
 pub fn upload(device: &wgpu::Device, table: Vec<[u32; 4]>) -> wgpu::Buffer {
     let on = enabled();
     eprintln!("block art: {}", if on { "patterns" } else { "flat" });
-    let data = words(table, on);
+    let mut data = words(table, on);
+    if blend_enabled() {
+        data[3] |= BLEND_ON;
+    }
     let buf = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("block art"),
         size: (data.len() * 4) as u64,

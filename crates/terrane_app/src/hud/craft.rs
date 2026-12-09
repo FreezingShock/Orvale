@@ -10,8 +10,7 @@ use super::pack::panel;
 use super::{body, colour, display, Hud};
 use crate::menu::{liquid, look};
 use egui::{
-    pos2, vec2, Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke,
-    StrokeKind, TextEdit,
+    pos2, vec2, Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke, TextEdit,
 };
 use orvale_core::gameplay::inventory::Stack;
 use orvale_core::gameplay::profile::Profile;

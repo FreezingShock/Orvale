@@ -30,8 +30,6 @@ const BOTTOM_PAD: f32 = 20.0;
 const H: f32 = BAG_Y + 3.0 * (SLOT + GAP) + HOTBAR_GAP + SLOT + BOTTOM_PAD;
 const SLOT: f32 = 50.0;
 const GAP: f32 = 6.0;
-/// The most of one kind a crafting cell can hold, one stack's worth.
-const GRID_MAX: u32 = 64;
 /// How far the Pack rises into place as it opens, and how far each bag row sits low before its turn, in points.
 pub const PACK_RISE: f32 = 28.0;
 const ROW_RISE: f32 = 10.0;
