@@ -5,8 +5,10 @@ machine that matters and don't wait in GitHub's queue. The runner only builds an
 game, so it does not touch the GPU-check queue. Builds do use the CPU, so don't start a PC benchmark while a build runs.
 
 What changed in `.github/workflows/ci.yml`:
-- `app-windows` runs on the PC only when the repo variable `WINDOWS_SELF_HOSTED` is `true`. Otherwise it runs on GitHub's
-  `windows-latest`, so the switch is safe to leave off.
+- A `pick-runner` job checks whether runner `nate-pc` is online (REST `actions/runners`, using the repo secret
+  `RUNNER_STATUS_TOKEN`). `app-windows` runs on the PC when it is online, otherwise on GitHub's `windows-latest`.
+- Manual override, repo variable `WINDOWS_SELF_HOSTED`: `true` forces the PC, `false` forces GitHub's machine, unset means
+  automatic. Setting it to `false` is the quick way to stop using the PC.
 - Pull requests from forks always use GitHub's machine, never the PC.
 - `app-macos` no longer runs on pull requests. It runs on pushes to `main` and by hand.
 
@@ -53,7 +55,14 @@ Anyone can open a pull request from a fork, and a workflow from a fork would run
 
 Do not add the runner to a repo-level or organisation-level group that other repos use.
 
-## 4. Switch it on (fallback, if the PC thread cannot)
+## 3b. Automatic choice (no clicks after setup)
+
+The token is a fine-grained personal access token saved as the repo secret `RUNNER_STATUS_TOKEN`. Its only permission is
+repository Administration: read, for this repo. If the secret is missing, the API call fails, or the PC is off, the job uses
+GitHub's machine. Known gap: if the PC goes offline after the pick, the job waits in GitHub's queue, and GitHub does not
+time out queued jobs against `timeout-minutes`. Cancel it by hand, or set `WINDOWS_SELF_HOSTED` to `false`.
+
+## 4. Switch it on (fallback, if the PC thread cannot; superseded by 3b)
 
 1. Run the `app-windows` job on the PC once, from any PR. Check that it runs on "nate-pc" in the job log.
 2. Settings, Secrets and variables, Actions, Variables tab, New repository variable:
