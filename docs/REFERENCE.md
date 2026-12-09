@@ -38,7 +38,7 @@ disagrees with the code, the code is right: fix this file in your PR.
 - Stat and gear loop: https://claude.ai/artifact/14qsSTzbUFaatDso8SLWkm (design doc PR #95 is a draft for Nathan).
 - Voxel Style Lab (browser study of the full look): source copy in `reference/style-lab/`.
 - Voxel Engine Blueprint (the long-form design doc): short form in `docs/engine/ENGINE_NOTES.md`.
-- Voxel game brand directions: copies in `brand/`.
+- Voxel game brand directions: copies in `brand/boards/`.
 - Missing from the reference pack (30 Nov, not re-checked): the clips "Download (8)" and "Download (9)", including the water wheel.
 
 ## Environment variables
