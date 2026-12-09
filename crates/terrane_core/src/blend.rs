@@ -60,6 +60,9 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
         p[pidx(q[0] as usize, q[1] as usize, q[2] as usize)]
     };
     let spills = |id: BlockId| rank[id as usize] > own_rank;
+    // A side face takes spill only from the blocks beside it, never from the block above or below. A grass side has
+    // dirt along its bottom edge, so grass above a dirt side must not spill green down the face.
+    let beside_only = d != 1;
     let mut mask = 0u8;
     let mut from: Option<(u8, BlockId)> = None;
     let note = |id: BlockId, r: u8, from: &mut Option<(u8, BlockId)>| {
@@ -75,6 +78,9 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
         (0, -1, SIDE_NZ),
     ];
     for &(du, dv, bit) in &sides {
+        if beside_only && dv != 0 {
+            continue;
+        }
         let id = at(du, dv);
         if spills(id) {
             mask |= bit;
@@ -89,6 +95,9 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
         (-1, -1, CORNER_NXNZ, SIDE_NX | SIDE_NZ),
     ];
     for &(du, dv, bit, sides_bit) in &corners {
+        if beside_only && dv != 0 {
+            continue;
+        }
         let id = at(du, dv);
         if spills(id) && mask & sides_bit == 0 {
             mask |= bit;
@@ -189,5 +198,17 @@ mod tests {
         // The same grass seen from the x-face direction only counts when it lies in that plane.
         let g = face_fringe(&q, &rank_table(), [4, 4, 4], 2);
         assert_eq!(g.mask, 0);
+    }
+
+    #[test]
+    fn a_side_face_takes_no_spill_from_the_block_above_or_below() {
+        // Grass above a stone x-face: the grass sits in the face's plane along y, so it must not spill down the side.
+        let mut q = vec![Block::Stone as BlockId; P * P * P];
+        q[pidx(4, 5, 4)] = Block::Grass as BlockId;
+        let above = face_fringe(&q, &rank_table(), [4, 4, 4], 0);
+        assert_eq!(above.mask, 0);
+        let mut r = vec![Block::Stone as BlockId; P * P * P];
+        r[pidx(4, 3, 4)] = Block::Grass as BlockId;
+        assert_eq!(face_fringe(&r, &rank_table(), [4, 4, 4], 0).mask, 0);
     }
 }
