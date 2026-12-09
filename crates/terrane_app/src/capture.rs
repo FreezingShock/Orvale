@@ -375,6 +375,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The pane lab (TERRANE_PANE_LAB=1): a three-high stack, a row and a pane against a wall, one shot per view.
+        if base == "pane_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::panes::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         // The door lab (TERRANE_DOOR_LAB=1): the eight woods, a double door and an open door.
         if base == "door_lab" {
             let rest = &name[base.len()..];

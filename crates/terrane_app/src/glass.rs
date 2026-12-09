@@ -15,7 +15,7 @@ pub fn shaped_vertices(pos: ChunkPos, faces: &[terrane_core::mesh::ShapeFace]) -
     let origin = [ox as f32, oy as f32, oz as f32];
     let mut out = Vec::with_capacity(faces.len() * 6);
     for f in faces {
-        let rgb = COLORS[f.block as usize];
+        let rgb = COLORS[GLASS as usize];
         let d = usize::from(f.face / 2);
         let (u, v) = ((d + 1) % 3, (d + 2) % 3);
         let corner = |a: f32, b: f32| {

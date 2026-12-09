@@ -89,6 +89,64 @@ pub fn register_shapes() {
     terrane_core::block::set_shape_rule(pane_rule);
 }
 
+/// The pane lab (`TERRANE_PANE_LAB`): a floating platform with a stone floor and wall, a three-high stack, a row and
+/// a pane against the wall, for captures and scripted placement. It is built into a world that never saves.
+pub const LAB_BASE: [i32; 3] = [1100, 180, 1024];
+
+/// The blocks of the pane lab, by world cell.
+pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
+    let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
+    let stone = id("stone");
+    let pane = pane_id().expect("pane block");
+    let [bx, by, bz] = LAB_BASE;
+    let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
+    let mut out = Vec::new();
+    // Floor: stone cubes, x -4..=4 and z -2..=4, one layer below the panes.
+    for x in -4..=4 {
+        for z in -2..=4 {
+            out.push((at(x, 0, z), stone));
+        }
+    }
+    // A wall of stone at x -4, to show a pane joining a solid cube.
+    for y in 1..=3 {
+        for z in -2..=4 {
+            out.push((at(-4, y, z), stone));
+        }
+    }
+    // The three-high stack, a row of three going east, and one pane against the wall.
+    for y in 1..=3 {
+        out.push((at(0, y, 0), pane));
+    }
+    for x in 2..=4 {
+        out.push((at(x, 1, 0), pane));
+    }
+    out.push((at(-3, 2, 0), pane));
+    out
+}
+
+/// The views of the pane lab: name, eye, yaw and pitch, the same form as the other labs (`carpentry::lab_views`).
+pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = LAB_BASE.map(|v| v as f32);
+    vec![
+        // Looking east at the stack and the row: the stack's three panes show whether they meet with no seam.
+        ("pane_stack", [bx - 2.0, by + 2.5, bz + 0.5], 0.0, -0.1),
+        // Looking north at the row from its end.
+        (
+            "pane_row",
+            [bx + 2.5, by + 2.5, bz + 5.0],
+            -std::f32::consts::FRAC_PI_2,
+            -0.1,
+        ),
+        // Looking at the pane against the stone wall.
+        (
+            "pane_wall",
+            [bx - 0.5, by + 2.5, bz - 3.5],
+            std::f32::consts::FRAC_PI_2,
+            -0.1,
+        ),
+    ]
+}
+
 /// The pane as an item shows it: the post with an arm either side, in the glass colour, on the 16 grid.
 pub fn item_voxels() -> Vec<Voxel> {
     let rgb = glass_colour();
