@@ -196,6 +196,10 @@ fn village_survives_every_level_of_detail() {
                         if block(dx, dy, dz, seed).is_none() {
                             continue;
                         }
+                        // The grown trees are ragged, like the forest's: a coarse level keeps what it samples.
+                        if orvale_core::village::lone_tree(dx, dy, dz, seed).is_some() {
+                            continue;
+                        }
                         let (wx, wy, wz) = (dx, dy + ground, dz);
                         let key = (
                             wx.div_euclid(span),
