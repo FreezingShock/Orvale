@@ -551,6 +551,9 @@ mod tests {
             biome,
             tree_density: 0.0,
             grass: ground_tint(biome),
+            cover: 0,
+            rock: 0,
+            deep: 0,
         }
     }
 
@@ -763,6 +766,9 @@ mod cover_report {
                 biome: b,
                 tree_density: 0.0,
                 grass: ground_tint(b),
+                cover: 0,
+                rock: 0,
+                deep: 0,
             };
             let n = (4000..4300)
                 .flat_map(|z| (4000..4300).map(move |x| (x, z)))
