@@ -27,11 +27,23 @@ const LEAF_SHELL: u8 = 3;
 const LEAF_SHELL2: u8 = 4;
 const LEAF_BLOCK: u8 = 5;
 const LEAF_CARD: u8 = 7;
+/// A card of the soft style (`card_soft`): drawn like a card but without the extra close-range holes (`fs_leaf`).
+const LEAF_CARD_SOFT: u8 = 6;
 /// Leaf cards: `CARDS_PER_CELL` small quads per exposed leaf cell, each offset within the cell and tilted about the
 /// face's tangent axis, so a cell becomes a loose cluster of leaves that sticks out past its edges. A card is
 /// `CARD_HALF` blocks from its centre (a 0.6-block square), and its centre stands `CARD_OUT` off the face. The
 /// holes come from the shader's texel mask, as on leaf faces.
 const CARDS_PER_CELL: u32 = 4;
+/// Cards per cell and the tilt range (radians) of `TERRANE_CARD_STYLE=soft`: more, flatter cards read as a mass of
+/// leaves instead of sheared shards, and there are no extra holes near the eye.
+const SOFT_CARDS_PER_CELL: u32 = 6;
+const SOFT_TILT: (f32, f32) = (0.2, 0.4);
+
+/// `TERRANE_CARD_STYLE=soft` switches the leaf cards to the soft style. Read once.
+fn card_soft() -> bool {
+    static SOFT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SOFT.get_or_init(|| std::env::var("TERRANE_CARD_STYLE").is_ok_and(|v| v == "soft"))
+}
 const CARD_HALF: f32 = 0.30;
 const CARD_OUT: f32 = 0.15;
 
@@ -315,7 +327,8 @@ fn push_cards(
     let rgb = color_of(block as BlockId);
     let seasonal = season_mode(block);
     // Level 3 in the alpha byte: no occlusion on cards (they are thin and sit in open air).
-    let alpha = face as u8 | (LEAF_CARD << 3) | (3 << 6);
+    let soft = card_soft();
+    let alpha = face as u8 | ((if soft { LEAF_CARD_SOFT } else { LEAF_CARD }) << 3) | (3 << 6);
     for j in 0..h {
         for i in 0..w {
             let mut cc = base;
@@ -327,13 +340,22 @@ fn push_cards(
                 origin[1] as i32 + cc[1].floor() as i32,
                 origin[2] as i32 + cc[2].floor() as i32,
             ];
-            for k in 0..CARDS_PER_CELL {
+            for k in 0..(if soft {
+                SOFT_CARDS_PER_CELL
+            } else {
+                CARDS_PER_CELL
+            }) {
                 let salt = k * 4 + d as u32 * 16;
                 let du = (unit_hash(key, salt) - 0.5) * 0.7;
                 let dv = (unit_hash(key, salt + 1) - 0.5) * 0.7;
                 // Tilt 0.5 to 1.1 radians, alternating sides, so the cards fan out in both directions.
+                let (lo, span) = if soft {
+                    (SOFT_TILT.0, SOFT_TILT.1)
+                } else {
+                    (0.5, 0.6)
+                };
                 let tilt =
-                    (0.5 + 0.6 * unit_hash(key, salt + 2)) * if k % 2 == 0 { 1.0 } else { -1.0 };
+                    (lo + span * unit_hash(key, salt + 2)) * if k % 2 == 0 { 1.0 } else { -1.0 };
                 let mut c = cc;
                 c[u] += du;
                 c[v] += dv;
