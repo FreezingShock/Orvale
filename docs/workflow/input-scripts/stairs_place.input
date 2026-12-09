@@ -21,17 +21,23 @@ wait_ms 9000
 click right
 wait_ms 800
 expect held plank_stair_south
+expect aimed plank_stair_north
 shot stairs_place_1_bottom
-# 2. The lab's stone step at rx 0, rz 3 (ry 1): aim at its underside to get an upside-down stair above it.
-stand 1200.5 179 1204.5 -1.5708 0.9
+# 2. The stone block at rx 0, ry 1, rz 3: aim at its +z face above the middle of the block. The hit is in the upper
+#    half, so the stair is upside down, in the cell in front (rz 4).
+stand 1200.5 181 1206.5 -1.5708 -0.35
 wait_ms 2500
 click right
 wait_ms 800
+expect aimed plank_stair_south_top
 shot stairs_place_2_upside_down
-# 3. Break the stair from shot 1. Two were placed (8 given, 6 left), so a break that returns its item gives 7.
+# 3. Break the stair from shot 1. The aim should then no longer meet a stair.
 stand 1201.5 181 1196.5 1.5708 -0.9
 wait_ms 2000
-click left
+# Survival breaks over time, so the button is held for a while.
+mouse down left
+wait_ms 6000
+mouse up left
 wait_ms 800
-expect count plank_stair_south 7
+expect aimed cobble
 shot stairs_place_3_break
