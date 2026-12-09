@@ -278,6 +278,10 @@ fn ground_props(
                     let at = |l: usize, d: i32| (l as i32 + 1 + d.clamp(-1, 1)) as usize;
                     padded[terrane_core::mesh::pidx(at(lx, dx), at(ly, dy), at(lz, dz))]
                 };
+                // A prop held back while something else draws it moving is left out.
+                if terrane_core::block::prop_held(x, y, z) {
+                    continue;
+                }
                 if let Some(prop) = plants.placed(plan, x, y, z, &cols[lx + lz * CS], b, &near) {
                     props.push(prop);
                 }

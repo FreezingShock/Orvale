@@ -560,6 +560,10 @@ impl App {
                 crosshair(&mut frame, screen);
             }
         }
+        {
+            let now = self.started.elapsed().as_secs_f32();
+            self.swings.draw(&mut frame, now);
+        }
         // The HUD's drops and preview go in before the upload, so they reach the GPU this frame.
         if !self.capture_clean() {
             self.hud_draw(&mut frame);

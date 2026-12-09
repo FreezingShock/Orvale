@@ -40,6 +40,7 @@ pub mod salt;
 pub mod seabed;
 pub mod sky;
 pub mod spring;
+pub mod swing;
 pub mod terrain;
 pub mod toast;
 pub mod trail;
