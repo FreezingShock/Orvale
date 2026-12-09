@@ -192,9 +192,13 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     // Long low swells keep the plains from being a table: the ground rises and falls a few blocks over hundreds.
     // Rolling hills sit on top: raise-only, band-limited to one value-noise octave about 130 blocks across, so the
     // coarse LOD rings sample them about as well as the fine ones (tests/lod_match.rs). They fade out toward the sea.
-    let inland = smoothstep(sea + 8.0, sea + 40.0, sea + (cont - 0.43) * 130.0);
+    let inland = smoothstep(sea + 2.0, sea + 14.0, sea + (cont - 0.43) * 130.0);
+    let far = smoothstep(sea + 30.0, sea + 80.0, sea + (cont - 0.43) * 130.0);
     let roll = if open > 0.0 {
-        (value(seed ^ salt::PLAIN_ROLL, x * 0.008, z * 0.008) - 0.5).max(0.0) * 48.0 * open * inland
+        (value(seed ^ salt::PLAIN_ROLL, x * 0.008, z * 0.008) - 0.5).max(0.0)
+            * (48.0 + 110.0 * far)
+            * open
+            * inland
     } else {
         0.0
     };
@@ -1069,7 +1073,7 @@ impl Terrain {
                     Biome::Autumn => (0.20 + 0.65 * wood()) * rim * glade(),
                     Biome::PineForest => (0.80 + 0.15 * wood()) * rim * glade(),
                     Biome::Meadow => {
-                        (0.16 - 0.11 * open)
+                        (0.24 - 0.12 * open)
                             + 0.40 * grove()
                             + 0.15 * copse()
                             + 0.10 * smoothstep(0.34, 0.45, moist)
