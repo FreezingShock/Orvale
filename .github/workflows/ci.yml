@@ -143,6 +143,8 @@ jobs:
         env:
           TERRANE_INPUT: docs/workflow/input-scripts/launch_smoke.input
           TERRANE_INPUT_OUT: ${{ runner.temp }}/smoke
+          # A small window: the hosted Mac runner ran out of GPU memory at 1280x720 (run 48355954851).
+          TERRANE_CAPTURE_SIZE: 640x360
         run: ./target/release/terrane_app 7
       - name: Keep the pictures and the report
         if: ${{ always() }}

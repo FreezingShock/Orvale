@@ -25,3 +25,10 @@
 - Watch the first `launch-smoke-macos` run on the PR. If the Metal surface fails on the hosted runner, pick the
   capture route instead (`TERRANE_CAPTURE=preset:spawn` with `TERRANE_CAPTURE_SIZE`) and say so in the PR.
 - Find out why the second Escape does not close the menu in scripted input, then add a close check.
+
+## First GitHub run (9 Dec, PR #823, head dd50bef)
+- launch-smoke-macos FAILED: the game started and created its surface at 1280x720, then wgpu panicked
+  "Out of Memory" (wgpu_core.rs:1965). So a hosted Mac can create the window and surface, but runs out of GPU memory.
+- Fix tried: TERRANE_CAPTURE_SIZE=640x360 for the smoke step (hidden-window mode reads it). Passes on Linux at that size.
+  Not yet confirmed on a macOS run.
+- app-macos shows "skipped" on PRs by design (coordinator, 9 Dec): it runs on main only since PR 798.
