@@ -12,7 +12,7 @@ stand -4 55 -4 0 0
 wait_ms 2500
 expect pos -4 55 -4 0.5
 stand -4 75 -4 0 0
-wait_ms 20000
+wait_landed 30000
 log after_drop
 expect health 14.5 15.5
 shot health_after_20_block_fall
