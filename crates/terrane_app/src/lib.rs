@@ -25,6 +25,7 @@ pub mod icon_bake;
 pub mod keys;
 pub mod light_grid;
 pub mod map;
+pub mod mem_log;
 pub mod memory;
 pub mod menu;
 pub mod mesh;
