@@ -346,7 +346,8 @@ impl Generator {
             if oy > hi + 16 {
                 return Chunk::uniform(B::Air as BlockId);
             }
-            if oy + span < lo - 4 * cell {
+            // Deep rock is plain stone only where the columns hold no rock or slate variant (`build` fills those).
+            if oy + span < lo - 4 * cell && cols.iter().all(|c| c.rock == 0 && c.deep == 0) {
                 return Chunk::uniform(B::Stone as BlockId);
             }
         }
@@ -357,20 +358,33 @@ impl Generator {
         let mut low = [0i32; CS * CS];
         let mut top = [0 as BlockId; CS * CS];
         let mut under = [0 as BlockId; CS * CS];
+        let mut rock = [0 as BlockId; CS * CS];
+        let mut deep = [0 as BlockId; CS * CS];
         let mut height = [0i32; CS * CS];
         let mut wet = [0i32; CS * CS];
+        let stone_id = B::Stone as BlockId;
         for (c_idx, c) in cols.iter().enumerate() {
             low[c_idx] = c.low;
             wet[c_idx] = c.water;
             height[c_idx] = c.height;
-            top[c_idx] = c.top as BlockId;
+            // A cover (forest floor, coarse dirt, exposed rock) shows on the top; `top` still says what the column is.
+            top[c_idx] = if c.cover != 0 {
+                c.cover
+            } else {
+                c.top as BlockId
+            };
+            let band = if c.rock != 0 { c.rock } else { stone_id };
+            rock[c_idx] = band;
+            deep[c_idx] = if c.deep != 0 { c.deep } else { band };
             under[c_idx] = match c.top {
-                B::Sand => B::Sand,
-                B::Stone | B::DarkStone => c.top,
-                _ => B::Dirt,
-            } as BlockId;
+                B::Sand => B::Sand as BlockId,
+                B::Stone | B::DarkStone => band,
+                _ => B::Dirt as BlockId,
+            };
         }
-        let (water, air, stone) = (B::Water as BlockId, B::Air as BlockId, B::Stone as BlockId);
+        let (water, air) = (B::Water as BlockId, B::Air as BlockId);
+        // The stone band: slate below `SLATE_DEPTH`, otherwise the column's own rock (plain stone by default).
+        let slate_y = crate::terrain::SLATE_DEPTH;
         let mut d = vec![0 as BlockId; CS3];
         for (j, layer) in d.chunks_exact_mut(CS * CS).enumerate() {
             let y = oy + j as i32 * cell;
@@ -379,7 +393,10 @@ impl Generator {
                 .zip(low.iter())
                 .zip(height.iter())
                 .zip(wet.iter());
-            for ((((out, &lo), &hi), &w), (&t, &u)) in columns.zip(top.iter().zip(under.iter())) {
+            let bands = rock.iter().zip(deep.iter());
+            for (((((out, &lo), &hi), &w), (&t, &u)), (&r, &dp)) in
+                columns.zip(top.iter().zip(under.iter())).zip(bands)
+            {
                 *out = if y <= w && y + cell - 1 > lo {
                     water
                 } else if y > hi {
@@ -388,8 +405,10 @@ impl Generator {
                     t
                 } else if y + 4 * cell > hi {
                     u
+                } else if y < slate_y {
+                    dp
                 } else {
-                    stone
+                    r
                 };
             }
         }
