@@ -59,11 +59,13 @@ expect aimed none
 stand -6.6 55 0.5 -1.84 0
 wait_ms 800
 shot door_play_4_spam
-# 5. Hold the break button on it: the cracks cover the door's own cell, and an id past 255 breaks like any other.
+# 5. Hold the break button on it: the cracks draw on the door's own slab (model blocks crack like any block), and an id past 255 breaks like any other.
 mouse down left
 wait_ms 1500
 shot door_play_5_crack
-wait_ms 5000
+wait_ms 2500
+shot door_play_5b_crack_late
+wait_ms 2500
 mouse up left
 wait_ms 800
 stand -6.6 55 0.5 -1.5708 -0.9
