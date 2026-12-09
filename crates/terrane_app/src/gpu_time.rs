@@ -203,14 +203,18 @@ impl GpuTimer {
 
     /// Reads back every slot the GPU has finished. Never waits. Prints the medians every `WINDOW` samples.
     pub fn collect(&mut self, device: &wgpu::Device) {
-        let _ = device.poll(wgpu::Maintain::Poll);
+        let _ = device.poll(wgpu::PollType::Poll);
         let mut due = false;
         for slot in self.slots.iter_mut() {
             if !slot.busy || !slot.ready.load(Ordering::SeqCst) {
                 continue;
             }
             let ms = {
-                let view = slot.buf.slice(..).get_mapped_range();
+                let view = slot
+                    .buf
+                    .slice(..)
+                    .get_mapped_range()
+                    .expect("timing buffer is mapped");
                 let t: &[u64] = bytemuck::cast_slice(&view);
                 pass_ms(slot.ran, t, self.period_ns)
             };

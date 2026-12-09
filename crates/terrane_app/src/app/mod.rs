@@ -103,6 +103,8 @@ struct App {
     fps_at: Instant,
     /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
     frame_stats: Option<frame_stats::FrameStats>,
+    /// Set when TERRANE_MEM_LOG is set: the memory breakdown goes to that file (see `mem_log.rs`).
+    mem_log: Option<crate::mem_log::MemLog>,
     /// The FPS counter's smoothed frame time (see `hud/fps.rs`).
     fps: crate::hud::fps::FpsMeter,
     /// The top right readout as of the last sample, and when the next one is due (see `chat_keys.rs`). Sampled four
@@ -287,6 +289,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         frames: 0,
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),
+        mem_log: crate::mem_log::MemLog::from_env(),
         fps: Default::default(),
         readout_shown: Default::default(),
         readout_next: 0.0,
@@ -596,6 +599,7 @@ impl App {
         let glass_ok = gpu.glass_ok;
         // The Hearthbook's profile and bag are lent to the game, except in captures, which keep their sample profile.
         let lend = self.capture.is_none();
+        let ui_t = std::time::Instant::now();
         let acts = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
             if let Some(look) = splash {
@@ -615,6 +619,7 @@ impl App {
             };
             self.game.frame(ctx, io)
         });
+        crate::gpu_ab::record_ui("egui run", ui_t.elapsed().as_secs_f32() * 1e3);
         for act in acts {
             match act {
                 Act::Resume => self.resume(),

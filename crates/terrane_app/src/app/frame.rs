@@ -568,6 +568,9 @@ impl App {
             }
         }
         self.frames += 1;
+        if let Some(ml) = self.mem_log.as_mut() {
+            ml.tick(now, &gpu.pool, &self.world_stats);
+        }
         if let Some(fs) = self.frame_stats.as_mut() {
             let [acquire, submit, present] = gpu.waits;
             let total = t_frame.elapsed().as_secs_f32() * 1e3;

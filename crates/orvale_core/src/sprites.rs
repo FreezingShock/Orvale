@@ -1362,31 +1362,9 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
-    // The glass pane pieces (`panes`), on the same grid.
-    .chain(
-        crate::panes::sprites()
-            .into_iter()
-            .map(|(name, voxels)| Sprite {
-                name,
-                kind: Prop,
-                grid: crate::models::GRID,
-                voxels,
-            }),
-    )
     // The fences' posts and rails (`carpentry`), on the same grid.
     .chain(
         crate::carpentry::sprites()
-            .into_iter()
-            .map(|(name, voxels)| Sprite {
-                name,
-                kind: Prop,
-                grid: crate::models::GRID,
-                voxels,
-            }),
-    )
-    // The stairs, one sprite per material, state and shape (`stairs`).
-    .chain(
-        crate::stairs::sprites()
             .into_iter()
             .map(|(name, voxels)| Sprite {
                 name,
@@ -1550,9 +1528,7 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        // Stair sprites: 40 per material (4 facings, 2 halves, 5 shapes). Five materials were added with diorite
-        // and calcite's stairs, so 200 more than before. The glass pane adds 25.
-        assert_eq!(all.len(), 264 + 400 + 25 + 200);
+        assert_eq!(all.len(), 264);
     }
 
     #[test]

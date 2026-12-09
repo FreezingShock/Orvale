@@ -750,7 +750,7 @@ pub fn fullscreen(
     info: &FullInfo,
     markers: &[Marker],
 ) -> FullOut {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let mut out = FullOut::default();
     // The map unravels out of the middle of the screen when it opens and folds back into it when it closes. Input
     // works only once it has fully opened, so a closing map ignores keys and drags.
@@ -1091,7 +1091,7 @@ pub fn minimap(
     info: &MiniInfo,
     markers: &[Marker],
 ) -> Rect {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let rect = mini_rect(screen, info.frame, info.size);
     let player = markers
         .iter()

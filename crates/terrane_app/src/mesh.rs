@@ -269,6 +269,13 @@ pub(crate) fn expand(
     for &q in &mesh.quads {
         emit(&mut out, q, 0, 0.0, 0.0);
     }
+    // Stairs and other shaped blocks: their faces wear the block's own art, cut to their boxes. Only the finest ring
+    // draws them; a coarse ring samples the stair as one block of its own cells, so it gets no step.
+    if pos.lod == 0 {
+        for f in &mesh.shaped {
+            push_shape_face(&mut out, origin, cell, f);
+        }
+    }
     let solid = out.len() as u32;
     let outer_mode = if cards {
         LEAF_BLOCK
@@ -438,6 +445,55 @@ fn push_cards(
 
 /// The colour bytes of a vertex that carries its own colour (tint mode): the low bit of green is set, so the shader
 /// knows to use the colour as it is. At most 1/255 off the colour.
+/// One rectangle of a shaped block's face (see `terrane_core::mesh::ShapeFace`). It takes the block's id, so the
+/// shader draws its art from the world position, as it does for a full face. Light is not baked into it, and it
+/// keeps the full-light occlusion level, so it reads like an unshadowed face of the same block.
+fn push_shape_face(
+    out: &mut Vec<Vertex>,
+    origin: [f32; 3],
+    cell: f32,
+    f: &terrane_core::mesh::ShapeFace,
+) {
+    let block = f.block as usize;
+    let d = usize::from(f.face / 2);
+    let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+    let rgb = by_id(f.block, 0);
+    let seasonal = season_mode(block);
+    let corner = |a: f32, b: f32| {
+        let mut p = [
+            f32::from(f.cell[0]),
+            f32::from(f.cell[1]),
+            f32::from(f.cell[2]),
+        ];
+        p[d] += f32::from(f.at) / 16.0;
+        p[u] += (f32::from(f.rect[0]) + a * f32::from(f.rect[2] - f.rect[0])) / 16.0;
+        p[v] += (f32::from(f.rect[1]) + b * f32::from(f.rect[3] - f.rect[1])) / 16.0;
+        Vertex {
+            pos: [
+                origin[0] + p[0] * cell,
+                origin[1] + p[1] * cell,
+                origin[2] + p[2] * cell,
+            ],
+            color: [rgb[0], rgb[1], (rgb[2] & !3) | seasonal, f.face | (3 << 6)],
+        }
+    };
+    let first = out.len();
+    out.extend_from_slice(&[
+        corner(0.0, 0.0),
+        corner(1.0, 0.0),
+        corner(1.0, 1.0),
+        corner(0.0, 0.0),
+        corner(1.0, 1.0),
+        corner(0.0, 1.0),
+    ]);
+    // A minus face is wound the other way, as in `expand`, so back-face culling keeps the side a viewer sees.
+    if f.face % 2 == 1 {
+        for tri in out[first..].chunks_exact_mut(3) {
+            tri.swap(1, 2);
+        }
+    }
+}
+
 pub(crate) fn tinted(rgb: [u8; 3]) -> [u8; 3] {
     [rgb[0], rgb[1] | 1, rgb[2]]
 }

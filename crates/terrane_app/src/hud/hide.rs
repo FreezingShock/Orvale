@@ -89,7 +89,7 @@ pub fn apply(ctx: &Context, shown: f32) {
     if away <= 0.0005 {
         return;
     }
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     for piece in pieces() {
         // A piece moves its own span: a horizontal piece its width of the screen, a vertical one its height.
         let span = if piece.dir.x != 0.0 {

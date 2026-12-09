@@ -31,8 +31,9 @@ impl Gpu {
         let mut lap = crate::frame_stats::Lap::start();
         let t_acquire = Instant::now();
         let frame = match self.surface.get_current_texture() {
-            Ok(f) => f,
-            Err(_) => {
+            wgpu::CurrentSurfaceTexture::Success(f)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+            _ => {
                 self.surface.configure(&self.device, &self.config);
                 self.shadow_key = None; // this frame's shadow pass never ran: draw it next time
                 return None;
@@ -56,6 +57,7 @@ impl Gpu {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shadow"),
                 color_attachments: &[],
+                multiview_mask: None,
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.shadow_view,
                     depth_ops: Some(wgpu::Operations {
@@ -98,11 +100,13 @@ impl Gpu {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
+                multiview_mask: None,
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.depth,
                     depth_ops: Some(wgpu::Operations {
@@ -165,11 +169,13 @@ impl Gpu {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
                     },
                 })],
+                multiview_mask: None,
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.depth,
                     depth_ops: Some(wgpu::Operations {
@@ -183,12 +189,10 @@ impl Gpu {
             });
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
-            // cam[3] is 1 while the eye is under the water surface (main.rs sets it), which turns on the light shafts.
             self.water.draw(
                 &self.queue,
                 &mut pass,
                 self.clock,
-                g.cam[3] > 0.5,
                 [g.cam[0], g.cam[1], g.cam[2]],
                 &|p| self.pool.chunk_gate(p),
             );
@@ -213,6 +217,34 @@ impl Gpu {
             }
         }
         lap.end(crate::frame_stats::WATER);
+        // Screen-space god rays over the water (godrays.rs). The pass reads the depth buffer and has none of its own,
+        // so it runs after the water and before the hand and the HUD. cam[3] is 1 while the eye is under the water.
+        if self.godrays.enabled() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("godrays"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            self.godrays.draw(
+                &self.queue,
+                &mut pass,
+                &self.bind,
+                g.view_proj,
+                g.cam[3] > 0.5,
+                g.sky_time[2],
+            );
+        }
         // The first-person hand: its own pass, with the depth cleared, so it draws over the finished world and never
         // clips into a wall. It is lit and fogged like the world (same globals and shadow map).
         if self.actors.has_hand() {
@@ -221,11 +253,13 @@ impl Gpu {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
                     },
                 })],
+                multiview_mask: None,
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.depth,
                     depth_ops: Some(wgpu::Operations {
@@ -249,11 +283,13 @@ impl Gpu {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
                     },
                 })],
+                multiview_mask: None,
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.depth,
                     depth_ops: Some(wgpu::Operations {
@@ -282,6 +318,7 @@ impl Gpu {
             });
         // The under layer (the hotbar while the Pack is open) is drawn before the glass, so the glass blurs it
         // with the world. Its command buffers go to the queue ahead of the encoder, like the UI's.
+        let under_t = Instant::now();
         let under_cmds = self.under.paint(
             &self.device,
             &self.queue,
@@ -289,6 +326,7 @@ impl Gpu {
             &view,
             [self.config.width, self.config.height],
         );
+        crate::gpu_ab::record_ui("under paint", under_t.elapsed().as_secs_f32() * 1e3);
         // Seed-switch reveal: keep the world-only frame for the next switch, then draw the ring over the new world.
         let size = [self.config.width, self.config.height];
         self.ring
@@ -315,11 +353,13 @@ impl Gpu {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
                     },
                 })],
+                multiview_mask: None,
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.depth,
                     depth_ops: Some(wgpu::Operations {
@@ -336,6 +376,7 @@ impl Gpu {
             self.actors.draw_preview(&mut pass);
         }
         // The pause menu, drawn over the world (and over any glass). Nothing happens when it is closed.
+        let ui_t = Instant::now();
         let ui_cmds = self.ui.paint(
             &self.device,
             &self.queue,
@@ -343,6 +384,7 @@ impl Gpu {
             &view,
             [self.config.width, self.config.height],
         );
+        crate::gpu_ab::record_ui("ui paint", ui_t.elapsed().as_secs_f32() * 1e3);
         if let Some(shot) = shot {
             shot.record(&mut encoder, &frame.texture);
         }
@@ -364,7 +406,7 @@ impl Gpu {
         }
         gpu_time::slow("timer", t_timer);
         let t_present = Instant::now();
-        frame.present();
+        self.queue.present(frame);
         gpu_time::slow("present", t_present);
         self.waits[2] = t_present.elapsed().as_secs_f32() * 1e3;
         Some(triangles)

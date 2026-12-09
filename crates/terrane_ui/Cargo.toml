@@ -6,10 +6,10 @@ description = "Engine UI layer: draws egui windows over the wgpu frame. No game 
 
 [dependencies]
 # egui 0.31 is the release that uses wgpu 24, the version Terrane is pinned to. egui-wgpu 0.31.1 depends on wgpu ^24.0.0.
-egui = "0.31.1"
-egui-winit = "0.31.1"
-egui-wgpu = "0.31.1"
+egui = "0.38"
+egui-winit = "0.38"
+egui-wgpu = "0.38"
 # Same wgpu as terrane_app (24). Checked with `cargo tree -i wgpu`: one wgpu 24 only.
-wgpu = "24.0"
+wgpu = "30"
 winit = "0.30"
 bytemuck = { version = "1", features = ["derive"] }

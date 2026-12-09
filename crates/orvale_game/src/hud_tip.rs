@@ -97,7 +97,7 @@ fn draw_tip(
     profile: Option<&Profile>,
 ) {
     let rar = rarity::of(stack).colour();
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_tip")));
     // The panel grows to hold the header row (the name, and the rarity and kind pills beside each other) and any
     // set row that runs wider than the standard width, so nothing spills past the plate's right edge.

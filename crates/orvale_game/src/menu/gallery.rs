@@ -20,42 +20,49 @@ pub enum Part {
 }
 
 pub fn show(ctx: &Context, part: Part) {
-    egui::CentralPanel::default()
-        .frame(egui::Frame::NONE)
-        .show(ctx, |ui| {
-            look::dim(ui.painter(), ui.max_rect(), 0.94);
-            ui.add_space(14.0);
-            ui.horizontal_top(|ui| {
-                ui.add_space(40.0);
-                match part {
-                    Part::Basics => {
-                        ui.vertical(|ui| {
-                            ui.set_width(560.0);
-                            ui.label(display("Control states", theme::SIZE_HEADING, theme::CREAM));
-                            look::rule(ui, theme::RULE);
-                            ui.add_space(8.0);
-                            buttons(ui);
-                            tabs(ui);
-                        });
-                        ui.add_space(40.0);
-                        ui.vertical(|ui| {
-                            ui.set_width(560.0);
-                            ui.add_space(46.0);
-                            switches(ui);
-                        });
+    // egui 0.38 panels draw inside a Ui, so this page builds the full-screen Ui itself.
+    ctx.root_ui(|root| {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(root, |ui| {
+                look::dim(ui.painter(), ui.max_rect(), 0.94);
+                ui.add_space(14.0);
+                ui.horizontal_top(|ui| {
+                    ui.add_space(40.0);
+                    match part {
+                        Part::Basics => {
+                            ui.vertical(|ui| {
+                                ui.set_width(560.0);
+                                ui.label(display(
+                                    "Control states",
+                                    theme::SIZE_HEADING,
+                                    theme::CREAM,
+                                ));
+                                look::rule(ui, theme::RULE);
+                                ui.add_space(8.0);
+                                buttons(ui);
+                                tabs(ui);
+                            });
+                            ui.add_space(40.0);
+                            ui.vertical(|ui| {
+                                ui.set_width(560.0);
+                                ui.add_space(46.0);
+                                switches(ui);
+                            });
+                        }
+                        Part::Sliders => {
+                            ui.vertical(|ui| {
+                                ui.set_width(560.0);
+                                ui.label(display("Sliders", theme::SIZE_HEADING, theme::CREAM));
+                                look::rule(ui, theme::RULE);
+                                ui.add_space(8.0);
+                                sliders(ui);
+                            });
+                        }
                     }
-                    Part::Sliders => {
-                        ui.vertical(|ui| {
-                            ui.set_width(560.0);
-                            ui.label(display("Sliders", theme::SIZE_HEADING, theme::CREAM));
-                            look::rule(ui, theme::RULE);
-                            ui.add_space(8.0);
-                            sliders(ui);
-                        });
-                    }
-                }
+                });
             });
-        });
+    });
 }
 
 fn caption(ui: &mut Ui, text: &str) {

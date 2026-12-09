@@ -26,7 +26,7 @@ const HEAD_SIZE: f32 = 16.0;
 /// appears or jumps far. `key` keeps the spot for one tooltip between frames.
 pub fn follow_pos(ctx: &Context, key: Id, pointer: Pos2, size: Vec2, offset: Vec2) -> Pos2 {
     const EDGE: f32 = 8.0;
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let mut want = pointer + offset;
     if want.x + size.x > screen.right() - EDGE {
         want.x = pointer.x - offset.x - size.x;

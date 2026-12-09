@@ -223,11 +223,14 @@ impl Shot {
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv()
             .expect("map callback")
             .expect("map capture buffer");
-        let data = slice.get_mapped_range();
+        let data = slice.get_mapped_range().expect("capture buffer is mapped");
         let line = (self.width * 4) as usize;
         let mut out = Vec::with_capacity(line * self.height as usize);
         for y in 0..self.height as usize {
@@ -399,6 +402,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
         if base == "carpentry_lab" {
             let rest = &name[base.len()..];
             for (view, eye, yaw, pitch) in orvale_core::carpentry::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The pane lab (TERRANE_PANE_LAB=1): a three-high stack, a row and a pane against a wall, one shot per view.
+        if base == "pane_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::panes::lab_views() {
                 out.push(Pose {
                     name: format!("{view}{rest}"),
                     pos: Vec3::from_array(eye),
@@ -589,9 +608,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "underwater" => (Vec3::new(300.0, 46.0, 110.0), 0.0, -0.05),
             // Under the sea, looking up at the surface (seed 7).
             "underwater_up" => (Vec3::new(330.0, 44.5, 110.0), 0.0, 0.7),
-            // Under the sea in shallow water, looking up and a little ahead, where the light shafts reach down
-            // from the surface (seed 7). Shafts only draw underwater, so this view is the check for U2.
-            "underwater_shafts" => (Vec3::new(300.0, 44.5, 110.0), 0.0, 0.25),
+            // Under the sea in shallow water, looking up and a little ahead, where the sun's streaks reach down from
+            // the surface (seed 7). The underwater god ray variant of godrays.rs is the check.
+            "underwater_godrays" => (Vec3::new(300.0, 44.5, 110.0), 0.0, 0.25),
             // The cottage east of the plaza (house at x 8, z -24, door toward the plaza), seen from the plaza side
             // so its front windows show their glass (seed 7). Checks the dark windows and the build palette's glass.
             "village_windows" => (
@@ -855,7 +874,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // as the ground opens to the east (`terrain.rs`, the forest rim). Eye 12 blocks above the ground.
             "forest_edge" => (Vec3::new(-70.0, 91.6, -226.0), 0.0, -0.15),
             // The same rim from higher and further back, so the thinning reads across the whole edge.
-            "forest_edge_wide" => (Vec3::new(-40.0, 105.0, -262.0), 0.35, -0.22),
+            // The same view also serves as the forest check for the god rays (godrays.rs): the sun comes through the gaps.
+            "forest_edge_wide" | "godrays_forest" => (Vec3::new(-40.0, 105.0, -262.0), 0.35, -0.22),
             "plants_meadow" => (Vec3::new(-229.0, 133.0, -229.0), FRAC_PI_4, -0.7),
             "plants_forest" | "plants_winter" => (Vec3::new(91.0, 68.0, -101.0), FRAC_PI_4, -0.75),
             "plants_autumn" | "plants_night" => (Vec3::new(-101.0, 72.0, -101.0), FRAC_PI_4, -0.75),

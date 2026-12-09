@@ -34,6 +34,10 @@ pub(crate) struct WorldStats {
     pub(crate) biome: Option<terrane_core::terrain::Biome>,
     /// The app's resident memory and the machine's total RAM (see `ram::RamMeter`).
     pub(crate) ram: crate::ram::RamUse,
+    /// Chunks held in memory by the world (the budget counts these).
+    pub(crate) chunks: usize,
+    /// Entry counts of the generator's caches (for the memory log).
+    pub(crate) caches: terrane_core::gen::CacheCounts,
 }
 
 /// The block the aim meets: where it is, and its id, which the game's hardness rules read.
@@ -277,13 +281,24 @@ fn worker(
     let terrain = std::env::var_os("TERRANE_TERRAIN_LAB").is_some();
     // The door lab (TERRANE_DOOR_LAB): all eight woods, a double door and an open door on a platform.
     let door_lab = std::env::var_os("TERRANE_DOOR_LAB").is_some();
+    // The pane lab (TERRANE_PANE_LAB): a stack, a row and a pane against a wall of stone (`panes::lab_cells`).
+    let pane_lab = std::env::var_os("TERRANE_PANE_LAB").is_some();
     // The log lab (TERRANE_LOG_LAB): every log in its three placements (`orvale_core::logs::lab_cells`).
     let logs = std::env::var_os("TERRANE_LOG_LAB").is_some();
     // The stair lab (TERRANE_STAIR_LAB): every stair facing, half and corner, and a pitched roof (`stairs::lab_cells`).
     let stair_lab = std::env::var_os("TERRANE_STAIR_LAB").is_some();
     // The farm lab (TERRANE_FARM_LAB): wet and dry tilled rows beside a water channel (`orvale_core::farming::lab_cells`).
     let farm = std::env::var_os("TERRANE_FARM_LAB").is_some();
-    let store = if gallery || lab || carpentry || door_lab || logs || farm || terrain || stair_lab {
+    let store = if gallery
+        || lab
+        || carpentry
+        || door_lab
+        || logs
+        || farm
+        || terrain
+        || stair_lab
+        || pane_lab
+    {
         None
     } else {
         RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok()
@@ -366,6 +381,11 @@ fn worker(
     }
     if stair_lab {
         for ([x, y, z], id) in orvale_core::stairs::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if pane_lab {
+        for ([x, y, z], id) in orvale_core::panes::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -686,6 +706,8 @@ fn worker(
                 queued: queue.len(),
                 biome: column.get(lz * terrane_core::CS + lx).map(|c| c.biome),
                 ram: ram.read(),
+                chunks: world.loaded(),
+                caches: world.shared_for(&[]).gen().cache_counts(),
             };
             if tx.send(Msg::Stats(stats)).is_err() {
                 return;
