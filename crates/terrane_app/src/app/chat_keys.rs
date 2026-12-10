@@ -338,7 +338,7 @@ impl App {
                 None => self.say(now, "Nowhere to go back to yet."),
             },
             Action::Spawn => {
-                let ground = terrane_core::plan::WorldPlan::new(self.seed).landmarks[0].ground;
+                let ground = self.terrain.plan.landmarks[0].ground;
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
                 self.back = Some(self.player.body.feet);
                 self.player.yaw = yaw;

@@ -67,6 +67,9 @@ struct App {
     /// Worker threads of worlds that were replaced by a seed change. Each one saves its chunks in the
     /// background; they are joined when the app closes.
     retired: Vec<std::thread::JoinHandle<()>>,
+    /// A seed switch whose plan is still being built off the main thread (`TERRANE_SWITCH_FAST`). The old world keeps
+    /// running until the plan arrives, then `poll_switch` swaps.
+    pending_switch: Option<(u64, mpsc::Receiver<Arc<WorldPlan>>)>,
     /// Where the eye is and which way it looks.
     player: Player,
     /// The keys held down and whether the mouse is captured.
@@ -224,6 +227,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         seed,
         view,
         settings.effective_leaf_quality(settings.saver_on(on_battery)),
+        None,
     );
     crate::startup::mark("world_thread");
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
@@ -268,6 +272,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         backlog,
         world_thread: Some(world_thread),
         retired: Vec::new(),
+        pending_switch: None,
         player: Player::new(pos, start_yaw, start_pitch),
         input: Input {
             map: keymap,
@@ -465,19 +470,60 @@ impl App {
         }
     }
 
-    /// Start a new world for `seed` at the plaza. The old world is saved first. If it cannot be saved, the seed
-    /// does not change, so no edit is dropped.
+    /// Whether a seed switch builds its plan off the main thread and skips the blocking save (`TERRANE_SWITCH_FAST`,
+    /// on unless set to 0). Captures and a switch to the same seed keep the synchronous path, so they stay in order.
+    fn fast_switch(&self, seed: u64) -> bool {
+        self.capture.is_none()
+            && seed != self.seed
+            && std::env::var("TERRANE_SWITCH_FAST").map_or(true, |v| v != "0")
+    }
+
+    /// Start a new world for `seed` at the plaza. The fast path builds the new plan on a thread and swaps when it is
+    /// ready, so no frame waits on it; the old world keeps drawing meanwhile.
     fn set_seed(&mut self, seed: u64) {
-        // Each phase is timed into the chunk log (`TERRANE_CHUNK_LOG`), so a PC run shows which one stalls a frame.
-        let t0 = std::time::Instant::now();
+        if self.fast_switch(seed) {
+            let (tx, rx) = mpsc::channel();
+            let _ = std::thread::Builder::new()
+                .name("switch-plan".into())
+                .spawn(move || {
+                    let _ = tx.send(Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN)));
+                });
+            // A newer request replaces an older one still waiting; the older plan is dropped when it arrives.
+            self.pending_switch = Some((seed, rx));
+            return;
+        }
+        self.pending_switch = None;
+        let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN));
+        self.finish_switch(seed, plan, true);
+    }
+
+    /// Swaps to a finished switch plan, if one is ready. Called once per frame.
+    pub(super) fn poll_switch(&mut self) {
+        let Some((seed, rx)) = self.pending_switch.as_ref() else {
+            return;
+        };
+        let Ok(plan) = rx.try_recv() else {
+            return;
+        };
+        let seed = *seed;
+        self.pending_switch = None;
+        self.finish_switch(seed, plan, false);
+    }
+
+    /// The switch itself. With `sync_save` the old world is saved first and a failed save cancels the switch so no
+    /// edit is dropped. Without it the old thread saves on its way out (`Cmd::Quit` saves), off the main thread.
+    fn finish_switch(&mut self, seed: u64, plan: Arc<WorldPlan>, sync_save: bool) {
+        let t0 = Instant::now();
         // The old world's player is saved before the seed changes.
         self.save_player();
-        if let Err(e) = self.save_world_now() {
-            self.world_not_saved(
-                &e,
-                "The seed did not change, and your changes stay in memory.",
-            );
-            return;
+        if sync_save {
+            if let Err(e) = self.save_world_now() {
+                self.world_not_saved(
+                    &e,
+                    "The seed did not change, and your changes stay in memory.",
+                );
+                return;
+            }
         }
         crate::pool::log_mark(&format!("switch: save {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
         self.retire_world();
@@ -487,11 +533,8 @@ impl App {
         }
         self.seed = seed;
         // One plan serves both the terrain and the spawn's ground height. Building it twice cost a second full pass.
-        let plan = WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN);
         let ground = plan.landmarks[0].ground;
-        self.terrain = terrane_core::terrain::Terrain {
-            plan: Arc::new(plan),
-        };
+        self.terrain = terrane_core::terrain::Terrain { plan: plan.clone() };
         crate::pool::log_mark(&format!("switch: plan {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
         let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
         self.player.set_eye(Vec3::new(eye[0], eye[1], eye[2]));
@@ -512,6 +555,7 @@ impl App {
             seed,
             view,
             self.settings.effective_leaf_quality(self.saver()),
+            Some(plan),
         );
         self.map.reset(map_link);
         crate::pool::log_mark(&format!("switch: map reset {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));

@@ -1257,7 +1257,7 @@ impl App {
             return;
         }
         // The ledger itself comes from the player save (`load_player`); only the world's place changes here.
-        let ground = terrane_core::plan::WorldPlan::new(self.seed).landmarks[0].ground;
+        let ground = self.terrain.plan.landmarks[0].ground;
         let line = &mut self.buttons;
         line.seed = Some(self.seed);
         line.ground = ground;
