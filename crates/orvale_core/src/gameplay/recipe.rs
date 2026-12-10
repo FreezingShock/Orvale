@@ -9,7 +9,7 @@
 
 use super::data;
 use super::inventory::{InvError, Inventory, Stack};
-use super::item::{self, Cost, Gear};
+use super::item::{Cost, Gear};
 use crate::blocks;
 use terrane_core::block::AIR;
 
@@ -136,7 +136,14 @@ pub fn from_grid(cells: &[(&str, u32)], bag: &Inventory) -> Option<Recipe> {
 /// a result that does not fit leaves the ingredients in the bag.
 pub fn craft(recipe: &Recipe, inventory: &mut Inventory) -> Result<(), InvError> {
     match recipe.makes {
-        Makes::Gear(key) => item::craft(key, inventory).map(|_| ()),
+        // A second way to a piece (the wood tools from another log) takes its own ingredients, not the item's.
+        Makes::Gear(key) => {
+            let mut trial = inventory.clone();
+            trial.take_all(recipe.ingredients)?;
+            trial.add_gear(Gear::new(key))?;
+            *inventory = trial;
+            Ok(())
+        }
         Makes::Items { key, count } => {
             let mut trial = inventory.clone();
             trial.take_all(recipe.ingredients)?;
@@ -547,7 +554,14 @@ mod tests {
     #[test]
     fn the_gear_recipes_are_the_items_with_a_recipe() {
         let gear_items = data::ITEMS.iter().filter(|i| !i.recipe.is_empty()).count();
-        assert_eq!(gear().len(), gear_items);
+        // Each item's own recipe, under its own key; the other ways (wood tools from other logs) come on top.
+        assert_eq!(
+            gear()
+                .iter()
+                .filter(|r| data::item(r.key).is_some())
+                .count(),
+            gear_items
+        );
         assert_eq!(
             recipe("orvale:oak_axe").makes,
             Makes::Gear("orvale:oak_axe")
