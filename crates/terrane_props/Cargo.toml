@@ -11,5 +11,6 @@ wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
-# Parses and validates the shader with the same naga that wgpu 24 uses, so the test runs without a GPU.
+# Parses and validates the shader with a naga close to the one wgpu uses, so the test runs without a GPU.
+# TODO: naga 24 here, wgpu 30 above. Move naga to the wgpu 30 release and re-run the test (not done here, no build).
 naga = { version = "24.0", features = ["wgsl-in"] }
