@@ -20,3 +20,5 @@ rules are in `PITFALLS.md`. How the code works: `docs/kb/game/items-recipes-loot
 
 - **Two recipes with the same ingredients can never both be made.** The grid is shapeless, so the wood sword and the wood shovel (and every pickaxe and hoe) took the same kinds and counts, and the grid always picked one (10 Dec). Instead: give each recipe its own set; `no_two_recipes_take_the_same_ingredients` guards it.
 - **An ore block is not a drop.** Iron tools asked for `iron_ore`, but breaking ore gives bars, so nothing could make them, and the source line hid it (10 Dec). Instead: name what `loot.rs` gives (`orvale:iron_bars`), and check the key against `ORES` before using an ore in a recipe.
+
+- **A second way to a piece of gear.** recipe::craft built gear from the item's own recipe and ignored the recipe it was given, so a wood axe from birch took oak logs; the inventory fuzz caught it (10 Dec, #883). Instead: Craft from recipe.ingredients for every Makes; add a test that crafts each alternate recipe from a bag holding only its own ingredients.
