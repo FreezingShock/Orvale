@@ -29,14 +29,14 @@ mouse up left
 wait 8
 shot cm_mining
 # Hover the Cobblestone slot: icon, Milestone 3 label and the gold bar to 150.
-mouse move 416 238
+mouse move 472 224
 wait 12
 shot cm_mining_tip
 # Open Cobblestone: its five milestones.
 mouse down left
 mouse up left
 wait 8
-mouse move 560 238
+mouse move 583 238
 wait 12
 shot cm_material_tip
 quit

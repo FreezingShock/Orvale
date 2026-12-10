@@ -2306,8 +2306,21 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         ))
         .with_clip_rect(shown);
     let a = e;
-    let acc = t.accent.unwrap_or(theme::EMBER);
+    // A Collections tooltip (its item has a bar or rewards) takes its item's rarity: the frame, the corner ornaments and
+    // the title, as the item's own tooltip draws them.
+    let rarity = t
+        .item
+        .as_ref()
+        .filter(|_| t.bar.is_some() || !t.rewards.is_empty())
+        .map(orvale_core::gameplay::rarity::of);
+    let acc = rarity.map_or(t.accent.unwrap_or(theme::EMBER), |r| r.colour());
+    let title_rgb = rarity.map_or(theme::GLOW, |r| {
+        terrane_app::menu::tooltip::mix(r.colour(), [255, 255, 255], 0.38)
+    });
     terrane_app::menu::plate::tooltip_plate(&p, full, a, acc, acc);
+    if let Some(r) = rarity {
+        crate::hud_tip_frame::ornaments(&p, full, r);
+    }
     // No side bar: the bevelled border in the tooltip's hue carries the accent, and the title's own rule marks the head.
     let x0 = full.left() + 22.0;
     let mut cy = full.top() + 18.0;
@@ -2345,7 +2358,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         Align2::LEFT_CENTER,
         &t.name,
         display_font(19.0),
-        theme::GLOW,
+        title_rgb,
         a,
     );
     // The kind label is the toolkit's bevelled pill, the same as the rarity and kind pills on every tooltip.

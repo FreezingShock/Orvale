@@ -122,7 +122,12 @@ fn fill(p: &Painter, poly: Vec<Pos2>, c: Color32) {
 
 fn diamond(p: &Painter, c: Pos2, r: f32, col: Color32) {
     p.add(Shape::convex_polygon(
-        vec![c + vec2(0.0, -r), c + vec2(r, 0.0), c + vec2(0.0, r), c + vec2(-r, 0.0)],
+        vec![
+            c + vec2(0.0, -r),
+            c + vec2(r, 0.0),
+            c + vec2(0.0, r),
+            c + vec2(-r, 0.0),
+        ],
         col,
         Stroke::NONE,
     ));
@@ -140,7 +145,10 @@ fn divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
         for i in 0..steps {
             let (t0, t1) = (i as f32 / steps as f32, (i + 1) as f32 / steps as f32);
             p.line_segment(
-                [pos2(cx + side * (gap + reach * t0), y), pos2(cx + side * (gap + reach * t1), y)],
+                [
+                    pos2(cx + side * (gap + reach * t0), y),
+                    pos2(cx + side * (gap + reach * t1), y),
+                ],
                 Stroke::new(1.0_f32, colour(rule).gamma_multiply((1.0 - t0).powf(1.3))),
             );
         }
