@@ -108,7 +108,9 @@ pub(crate) fn expand(
     // the inner faces (the second layer behind a hole) and the flat shells. The coarser rings keep the holed faces.
     // `leaf` is the leaf quality: 0 solid, 1 holes, 2 fins, 3 adds inner faces and shells.
     let cards = pos.lod == 0 && leaf >= 2;
-    let shells = pos.lod == 0 && leaf >= 3;
+    // The shells are copies of the leaf face pushed 0.3 and 0.6 block out: with fins they made the canopy look
+    // fat and flat (Nate, 10 Dec), so they only come back with TERRANE_LEAF_FINS=0.
+    let shells = pos.lod == 0 && leaf >= 3 && !fins_on();
     let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len() * 2) * 6);
     let mut ground = ground_color::GroundColor::new(gen, pos);
     // Per solid quad, the fringe's two table words (see `Page::fringe`): the mask word and the grass tint. The tint is
@@ -333,18 +335,19 @@ fn quad_tint(ground: &mut ground_color::GroundColor, q: u64) -> u32 {
 const FIN_REACH: f32 = 0.5;
 const FIN_IN: f32 = 0.25;
 const FIN_TALL: f32 = 0.15;
+/// The most a fin leans about its own length, either way (radians, 35 degrees).
+const FIN_ROLL: f32 = 0.61;
 
 /// Bushy fins for one merged leaf rectangle, after the "bushy leaves" resource packs (Optimized Bushy Leaves'
-/// `base_bushy_leaves1..4` models: a full leaf cube plus eight double-sided "bush" planes, each culled with the face
-/// it grows from). Per exposed cell:
-/// - a side face grows two vertical fins (the packs use one; two break the face outline better), a spoke from half a block to a full block out from the cell's centre, turned
-///   12.5 to 22.5 degrees off the face normal about the vertical (the packs turn theirs -22.5, -67.5 and -77.5);
-/// - a top face grows two crossed vertical planes through the centre, half a block tall, about 100 degrees apart
-///   (the packs' 22.5 and -77.5), stretched by 1/cos(22.5) so they span the cell as the packs' `rescale` does;
-/// - a bottom face hangs the same pair below.
-/// The angles come from the cell's world coordinates (`unit_hash`), as the packs' four random variants do, so every
-/// chunk and load order gives the same fins. Colour and season are the leaf's own, as on the faces; the shader cuts the
-/// holes and thins each fin toward its tip (`fs_leaf`, kind 7). Fins are double-sided (the leaf pipeline draws without culling).
+/// `base_bushy_leaves1..4`: a full leaf cube plus double-sided "bush" planes, each culled with the face it grows
+/// from). Per exposed cell:
+/// - a side face grows two spokes, half a block past the face, each at a random yaw (8 to 40 degrees either way off
+///   the normal) and a random roll about its length (up to FIN_ROLL);
+/// - a top face grows two crossed planes half a block tall at a random yaw, 65 to 115 degrees apart, each leaning
+///   up to FIN_ROLL; a bottom face hangs the same below.
+/// The angles come from the cell's world coordinates (`unit_hash`), so every chunk and load order gives the same
+/// fins. Colour and season are the leaf's own; the shader cuts the holes and thins each fin toward its tip
+/// (`fs_leaf`, kind 7). Fins are double-sided (the leaf pipeline draws without culling).
 fn push_fins(
     out: &mut Vec<Vertex>,
     q: u64,
@@ -399,44 +402,62 @@ fn push_fins(
                 origin[1] as i32 + cc[1].floor() as i32,
                 origin[2] as i32 + cc[2].floor() as i32,
             ];
-            // One of four variants per cell, as the packs' blockstates pick one of four models at random.
-            let variant = (unit_hash(key, 101) * 4.0) as usize & 3;
+            // Every fin takes its own random yaw and roll from the cell's world coordinates, so no two cells match
+            // and the canopy reads as loose leaves, not a pattern (the packs pick one of four fixed variants).
+            let rnd = |salt: u32| unit_hash(key, salt + 16 * face as u32);
+            // A quad from its centre and two half-extent vectors.
+            let mut quad = |c: [f32; 3], a: [f32; 3], b: [f32; 3]| {
+                let at = |sa: f32, sb: f32| {
+                    [
+                        c[0] + sa * a[0] + sb * b[0],
+                        c[1] + sa * a[1] + sb * b[1],
+                        c[2] + sa * a[2] + sb * b[2],
+                    ]
+                };
+                push([at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)]);
+            };
             if d == 1 {
-                // Top or bottom: two crossed vertical planes, from the face out FIN_REACH.
+                // Top or bottom: two crossed planes rising FIN_REACH from the face, at a random yaw about 90
+                // degrees apart, each leaning up to FIN_ROLL off the vertical.
                 let y0 = cc[1] + sign * 0.5;
-                let y1 = y0 + sign * FIN_REACH;
-                let a0 = [22.5f32, 67.5, -22.5, -67.5][variant] * DEG;
-                for a in [a0, a0 - 100.0 * DEG] {
-                    let (s, c) = a.sin_cos();
-                    let (dx, dz) = (c * span, s * span);
-                    push([
-                        [cc[0] - dx, y0, cc[2] - dz],
-                        [cc[0] + dx, y0, cc[2] + dz],
-                        [cc[0] + dx, y1, cc[2] + dz],
-                        [cc[0] - dx, y1, cc[2] - dz],
-                    ]);
+                let yaw0 = rnd(101) * 180.0 * DEG;
+                for (k, yaw) in [yaw0, yaw0 + (65.0 + 50.0 * rnd(102)) * DEG]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let (sy, cy) = yaw.sin_cos();
+                    let roll = (rnd(103 + k as u32) * 2.0 - 1.0) * FIN_ROLL;
+                    let (sr, cr) = roll.sin_cos();
+                    let half = 0.5 * FIN_REACH;
+                    let up = [-sy * sr * half, sign * cr * half, cy * sr * half];
+                    quad(
+                        [cc[0] + up[0], y0 + up[1], cc[2] + up[2]],
+                        [cy * span, 0.0, sy * span],
+                        up,
+                    );
                 }
             } else {
-                // Side: two vertical spokes from FIN_IN to 0.5 + FIN_REACH from the centre, a little taller than
-                // the cell, turned either way off the face normal by the variant's angle, so the face's outline
-                // is broken on both halves.
-                let base_turn = [12.5f32, 17.5, 22.5, 27.5][(variant + face) & 3] * DEG;
+                // Side: two spokes from FIN_IN to 0.5 + FIN_REACH from the centre, each at a random yaw either way
+                // off the face normal and a random roll about its own length, so they stick out at loose angles.
                 let nx = if d == 0 { [sign, 0.0] } else { [0.0, sign] }; // (x, z)
-                let (ylo, yhi) = (cc[1] - 0.5 - FIN_TALL, cc[1] + 0.5 + FIN_TALL);
-                for turn in [base_turn, -base_turn - 10.0 * DEG] {
+                for k in 0..2u32 {
+                    let side = if k == 0 { 1.0 } else { -1.0 };
+                    let turn = side * (8.0 + 32.0 * rnd(110 + k)) * DEG;
                     let (s, c) = turn.sin_cos();
                     let dir = [nx[0] * c - nx[1] * s, nx[0] * s + nx[1] * c];
                     let r1 = (0.5 + FIN_REACH) / c;
-                    let (p0, p1) = (
-                        [cc[0] + dir[0] * FIN_IN, cc[2] + dir[1] * FIN_IN],
-                        [cc[0] + dir[0] * r1, cc[2] + dir[1] * r1],
+                    let mid = 0.5 * (FIN_IN + r1);
+                    let len = 0.5 * (r1 - FIN_IN);
+                    let roll = (rnd(120 + k) * 2.0 - 1.0) * FIN_ROLL;
+                    let (sr, cr) = roll.sin_cos();
+                    let half = 0.5 + FIN_TALL;
+                    // Up, leaned about the spoke: toward the horizontal perpendicular (-dir.z, dir.x).
+                    let up = [-dir[1] * sr * half, cr * half, dir[0] * sr * half];
+                    quad(
+                        [cc[0] + dir[0] * mid, cc[1], cc[2] + dir[1] * mid],
+                        [dir[0] * len, 0.0, dir[1] * len],
+                        up,
                     );
-                    push([
-                        [p0[0], ylo, p0[1]],
-                        [p1[0], ylo, p1[1]],
-                        [p1[0], yhi, p1[1]],
-                        [p0[0], yhi, p0[1]],
-                    ]);
                 }
             }
         }
