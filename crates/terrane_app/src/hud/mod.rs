@@ -51,6 +51,8 @@ const TOSS_LIFT: f32 = 2.0;
 const TOSS_SPREAD: f32 = 0.6;
 /// Height of a thrown item's hand point below the eye, in blocks.
 const TOSS_HAND: f32 = 0.3;
+/// How many blocks down the shadow of a thrown item looks for the ground under it.
+const SHADOW_SEARCH: i32 = 48;
 /// Seconds a thrown item's born time is pushed back once it lands, so no landing or scatter animation replays.
 const TOSS_SETTLED_AGE: f32 = 60.0;
 /// How near (across the ground, in blocks) the player must be for a drop to fly to them. Was 2.5: a drop two and a
@@ -118,6 +120,8 @@ pub struct Drop {
     toss: Option<Toss>,
     /// The app clock time the throw began, so the flight is simulated up to `now - toss_start`.
     toss_start: f32,
+    /// The height of the real ground under the item (the top of the solid block below it), for its shadow.
+    shadow_y: f32,
 }
 
 /// A drop that has joined another: drawn sliding from where it lay into `to`, shrinking, then removed.
@@ -144,6 +148,22 @@ impl Flight {
         let arc = ARC_HEIGHT * (std::f32::consts::PI * t).sin();
         self.from.lerp(self.to, pull) + Vec3::Y * arc
     }
+}
+
+/// The height of the real ground under `pos`: the top of the first solid block below it, found by stepping down the
+/// column. Looks at most `SHADOW_SEARCH` blocks down; past that, or at the world floor, it is y = 0.
+fn floor_below(pos: [f32; 3], solid: &impl Fn(i32, i32, i32) -> bool) -> f32 {
+    let (x, z) = (pos[0].floor() as i32, pos[2].floor() as i32);
+    let top = pos[1].floor() as i32;
+    for y in (top - SHADOW_SEARCH..=top).rev() {
+        if y < 0 {
+            return 0.0;
+        }
+        if solid(x, y, z) {
+            return (y + 1) as f32;
+        }
+    }
+    0.0
 }
 
 /// A deterministic value in [0, 1) from a seed and an index (a small integer hash), for a throw's spread.
@@ -764,6 +784,7 @@ impl Hud {
             pickup_at: now + PICKUP_DELAY,
             toss: None,
             toss_start: now,
+            shadow_y: ground.y,
         });
     }
 
@@ -817,6 +838,7 @@ impl Hud {
                     pickup_at: now + TOSS_PICKUP_DELAY,
                     toss: Some(toss),
                     toss_start: now,
+                    shadow_y: pos.y,
                 });
             }
             None => {
@@ -837,6 +859,7 @@ impl Hud {
             toss.run(now - d.toss_start, &solid);
             d.ground = Vec3::from_array(toss.pos);
             d.from = d.ground;
+            d.shadow_y = floor_below(toss.pos, &solid);
             if toss.done {
                 d.toss = None;
                 d.born = now - TOSS_SETTLED_AGE;
@@ -917,7 +940,8 @@ impl Hud {
         for (dist, i) in shown {
             let d = &self.drops[i];
             let bob = (now * 2.4 + d.phase).sin();
-            let hover = HOVER + 0.09 * bob;
+            // A slow, shallow bob (0.05 blocks) around the hover, so a resting item floats rather than jumps.
+            let hover = HOVER + 0.05 * bob;
             let spin = now * 1.8 + d.phase;
             let age = now - d.born;
             // A new drop falls onto its hover and bounces there (`landing_height`), sliding out from where it came
@@ -948,7 +972,13 @@ impl Hud {
                 model::Detail::Far
             };
             if detail != model::Detail::Far {
-                frame.blob(rest, 0.22 - 0.03 * (hover - 0.5), 0.4);
+                // The shadow lies on the real ground under the item. The higher it is above that ground, the smaller
+                // and fainter it gets, so a thrown item in the air casts a small, light shadow far below it.
+                let height = (d.ground.y - d.shadow_y).max(0.0);
+                let fall = 1.0 / (1.0 + height * 0.6);
+                let radius = (0.22 - 0.03 * (hover - 0.5)) * fall.max(0.35);
+                let ground_at = Vec3::new(d.ground.x, d.shadow_y, d.ground.z);
+                frame.blob(ground_at, radius, 0.4 * fall);
             }
             let copies = match d.stack {
                 Stack::Material { count, .. } if count >= 16 => 3,
@@ -2897,6 +2927,16 @@ mod tests {
         assert_eq!(hud.drops.len(), 1, "a full bag must keep the drop");
         assert!(hud.drops[0].flight.is_none());
         assert!(hud.drops[0].retry_at > 5.0 + FLY_TIME);
+    }
+
+    #[test]
+    fn the_shadow_of_a_thrown_item_is_on_the_ground_below_it() {
+        // A floor whose top is y = 5 under a column at x 0, z 0. An item at y 9.3 above it casts on y = 5.
+        let floor = |_: i32, y: i32, _: i32| y <= 4;
+        assert_eq!(floor_below([0.5, 9.3, 0.5], &floor), 5.0);
+        assert_eq!(floor_below([0.5, 4.2, 0.5], &floor), 5.0);
+        // Open air to the world floor: y 0.
+        assert_eq!(floor_below([0.5, 9.3, 0.5], &|_, _, _| false), 0.0);
     }
 
     #[test]
