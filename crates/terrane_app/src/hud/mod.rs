@@ -150,6 +150,16 @@ fn landing_height(age: f32) -> f32 {
     0.0
 }
 
+/// The Pack's faces. One panel holds them: each is a well above the bag, and a switch shrinks one while the next
+/// grows. From the top: the book, the creative grid, then gear and crafting just above the bag.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Face {
+    #[default]
+    Gear,
+    Book,
+    Creative,
+}
+
 /// The HUD's state. The bag, hotbar and equipment are in the `Profile`, which the app owns.
 #[derive(Default)]
 pub struct Hud {
@@ -167,7 +177,14 @@ pub struct Hud {
     pub pack_key: String,
     /// How far the Pack has opened: a shared `motion::Tween`, 0 shut to 1 open. It plays toward `pack_open`.
     pub pack_motion: Tween,
-    /// The Pack shows its book (M) rather than gear and crafting (E). The flag and `book_t` change together.
+    /// The Pack's face: gear and crafting, the Hearthbook or the creative grid. It stays set while the Pack closes, so
+    /// the closing panel keeps the face it had. `book_open` and `creative_open` say which face is open now.
+    pub face: Face,
+    /// How much of the Pack's room each face holds: gear (`gear_t`), book (`book_t`) and creative (`creative_t`).
+    /// Each plays toward 1 for the face showing and 0 for the others; `pack::weights` shares the room between them, so
+    /// a switch shrinks one well while the next grows, and a quick second switch turns round from where it is.
+    pub gear_t: Tween,
+    /// The Pack is open on its book (M). Set with `face`; false once the Pack closes.
     pub book_open: bool,
     /// How far the book has replaced gear and crafting: a shared `motion::Tween`, 0 gear to 1 book. Gear and crafting
     /// shrink away and the book grows in, both vertically (see `pack::show`).
@@ -206,7 +223,7 @@ pub struct Hud {
     pub craft_pick: Option<&'static str>,
     /// Seconds until recipes are unlocked from what the player holds again.
     unlock_in: f32,
-    /// The creative window is open (E in Creative mode). It is a face of the Pack: `pack_open` is true too.
+    /// The Pack is open on its creative face (E in Creative mode). Set with `face`; false once the Pack closes.
     pub creative_open: bool,
     /// The creative window's selected tab: 0 is All, then the categories in order.
     pub creative_tab: usize,
@@ -222,7 +239,7 @@ pub struct Hud {
     pub creative_scroll: usize,
     /// The grid's scroll as it eases toward `creative_scroll`, in rows.
     pub creative_scroll_pos: f32,
-    /// The creative window's visibility: 0 hidden, 1 shown. It fades and rises in and out, as the Pack does.
+    /// The creative face's share of the Pack's room (see `gear_t`).
     pub creative_t: Tween,
     /// A tab change: 0 at the switch, 1 once the new tab has settled.
     pub creative_turn: Tween,
@@ -242,8 +259,9 @@ pub struct Hud {
     pub craft_failed: bool,
     /// How far the crafting window's recipe list is scrolled, in points from its top.
     pub craft_scroll: f32,
-    /// The 2 by 2 crafting grid: the materials really held in each cell (they left the bag), `None` when empty.
-    pub grid: [Option<(&'static str, u32)>; 4],
+    /// Every crafting cell: the Pack's 2 by 2 grid (cells 0 to 3), then the Hearthbook Workbench's 3 by 3 grid
+    /// (from `slots::BENCH`). Each holds the materials really in it (they left the bag), `None` when empty.
+    pub grid: slots::AllCells,
     /// The recipe the recipe book filled the grid for. It wins when two recipes fit the cells; cleared when the grid empties.
     pub grid_prefer: Option<&'static str>,
     /// The screen this frame, in egui points. Set by `show`.
@@ -296,12 +314,9 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
         .add_gear(Gear::new("orvale:seedling_charm"));
     // The axe sits in bag slot 4: hotbar key 3 points there. The cloak and charm are worn.
     // Eight logs and two sap in the 2 by 2 grid, the axe's real counts, so the output shows the axe the bag can make.
-    hud.grid = [
-        Some(("orvale:oak_log", 8)),
-        Some(("orvale:sap", 2)),
-        None,
-        None,
-    ];
+    hud.grid = [None; slots::CELLS];
+    hud.grid[0] = Some(("orvale:oak_log", 8));
+    hud.grid[1] = Some(("orvale:sap", 2));
     profile.hotbar.bind(2, 4);
     profile.hotbar.select(2);
     hud.selected = 4;
@@ -433,19 +448,27 @@ pub fn spawn_plank_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(
 }
 
 impl Hud {
-    /// Advance the Pack's open motion and the book swap by `dt`. The swap must not outlive its own time on the wall
-    /// clock: the step moves a little per frame, so at a low frame rate a swap could run for seconds and keep the
-    /// book's clicks off. Past its longest span it lands, at any frame rate.
+    /// Advance the Pack's open motion and the face weights by `dt`. A face switch must not outlive its own time on the
+    /// wall clock: the step moves a little per frame, so at a low frame rate a switch could run for seconds and keep
+    /// the new face's clicks off. Past its longest span it lands, at any frame rate.
     pub fn step_pack_motion(&mut self, dt: f32) {
         self.pack_motion.step(dt);
+        self.gear_t.step(dt);
         self.book_t.step(dt);
-        if self.book_t.moving()
+        self.creative_t.step(dt);
+        let moving = self.gear_t.moving() || self.book_t.moving() || self.creative_t.moving();
+        if moving
             && self
                 .book_since
                 .is_some_and(|t| t.elapsed().as_secs_f32() > pack::BOOK_SWAP_MAX_SECS)
         {
-            self.book_t.pose(if self.book_open { 1.0 } else { 0.0 });
+            self.pose_face();
         }
+    }
+
+    /// Whether a face switch is still playing.
+    pub fn face_moving(&self) -> bool {
+        self.gear_t.moving() || self.book_t.moving() || self.creative_t.moving()
     }
 
     /// Open or close the Pack. The flag and its open motion change together, so the Pack plays its own open or close.
@@ -461,111 +484,120 @@ impl Hud {
         self.pack_motion.go(open);
     }
 
-    /// Show the book (`true`) or gear and crafting (`false`) in the Pack. The swap plays from where it is, so a quick
-    /// second press turns it round without a jump. The crafting window closes: it belongs to the gear face.
-    pub fn set_book_open(&mut self, open: bool) {
-        if open != self.book_open {
+    /// Turns the open Pack to `face`. The face showing shrinks toward its edge while the new one grows in the same
+    /// panel (`pack::show`); the bag and the hotbar never move. The switch plays from where it is, so a quick second
+    /// press turns it round without a jump. The crafting window closes away from the gear face.
+    pub fn set_face(&mut self, face: Face) {
+        if face != self.face && self.pack_open {
             self.cues.push(orvale_core::sound::Event::PageTurn);
         }
-        if !self.book_t.moving() {
-            // At rest the tween takes the book's own timings (longer than a menu's, it is a bigger move).
-            let at = self.book_t.linear();
-            self.book_t = Tween::new(pack::BOOK_OPEN_SECS, pack::BOOK_CLOSE_SECS);
-            self.book_t.pose(at);
+        if face == Face::Creative && !self.creative_open {
+            // The grid comes in with its own turn, and each opening starts with nothing typed, so the empty
+            // search's close key works (Nate, 9 Dec).
+            self.creative_turn.pose(0.0);
+            self.creative_turn.go(true);
+            self.creative_search.clear();
+        }
+        for t in [&mut self.gear_t, &mut self.book_t, &mut self.creative_t] {
+            if !t.moving() {
+                // At rest each takes the face timings (longer than a menu's: it is a bigger move).
+                let at = t.linear();
+                *t = Tween::new(pack::BOOK_OPEN_SECS, pack::BOOK_CLOSE_SECS);
+                t.pose(at);
+            }
         }
         self.book_since = Some(std::time::Instant::now());
-        self.book_open = open;
-        self.book_t.go(open);
-        if open {
+        self.face = face;
+        self.book_open = face == Face::Book;
+        self.creative_open = face == Face::Creative;
+        self.gear_t.go(face == Face::Gear);
+        self.book_t.go(face == Face::Book);
+        self.creative_t.go(face == Face::Creative);
+        if face != Face::Gear {
             self.craft_open = false;
         }
     }
 
-    /// E: opens the Pack on gear and crafting; with the book showing it swaps back to gear; with gear showing it
-    /// closes the Pack. Returns what the app must do besides: `Some(true)` to take the mouse (Pack opened), `Some(false)`
-    /// to give it back (Pack closed), `None` for neither.
-    /// E in Creative mode: opens the creative window, or closes whatever face of the Pack is open.
-    pub fn press_creative(&mut self) -> Option<bool> {
-        if self.pack_open {
-            self.shut_pack();
-            Some(false)
-        } else {
-            self.open_creative();
-            Some(true)
-        }
+    /// Puts every face weight at rest where `face` says: the face showing full, the others gone.
+    pub fn pose_face(&mut self) {
+        self.gear_t
+            .pose(f32::from(u8::from(self.face == Face::Gear)));
+        self.book_t
+            .pose(f32::from(u8::from(self.face == Face::Book)));
+        self.creative_t
+            .pose(f32::from(u8::from(self.face == Face::Creative)));
     }
 
-    /// Opens the creative window on its current tab. It rises and fades in, as the Pack does.
-    pub fn open_creative(&mut self) {
-        if !self.creative_open {
-            // The grid's turn tween starts at 0 (hidden). Nothing else starts it on open, so without this the grid stays
-            // invisible until a tab is clicked. Start the turn here, as a tab click does.
-            self.creative_turn.pose(0.0);
-            self.creative_turn.go(true);
-            // Each opening starts with nothing typed, so the empty search's close key works (Nate, 9 Dec).
-            self.creative_search.clear();
-        }
-        self.creative_open = true;
-        self.creative_t.go(true);
+    /// Opens the Pack on `face`. When the Pack is already on screen (open, or still fading out) the face morphs in
+    /// place; from closed the Pack rises in already showing that face.
+    pub fn open_face(&mut self, face: Face) {
+        let on_screen = self.pack_open || !self.pack_motion.hidden();
         self.set_pack_open(true);
-        self.set_book_open(false);
-        self.book_t.pose(0.0);
+        self.set_face(face);
+        if !on_screen {
+            self.pose_face();
+        }
     }
 
+    /// Show the book (`true`) or gear and crafting (`false`) in the open Pack.
+    pub fn set_book_open(&mut self, open: bool) {
+        self.set_face(if open { Face::Book } else { Face::Gear });
+    }
+
+    /// E in Creative mode: opens the Pack on its creative face, turns to it from another face, or closes the Pack when
+    /// it is already showing. Returns what `press_pack` returns.
+    pub fn press_creative(&mut self) -> Option<bool> {
+        self.press_face(Face::Creative)
+    }
+
+    /// Opens the Pack on its creative face (or turns to it), with the grid on its current tab.
+    pub fn open_creative(&mut self) {
+        self.open_face(Face::Creative);
+    }
+
+    /// E: opens the Pack on gear and crafting; from another face it turns to gear; with gear showing it closes the
+    /// Pack. Returns what the app must do besides: `Some(true)` to take the mouse (Pack opened), `Some(false)` to give
+    /// it back (Pack closed), `None` for neither.
     pub fn press_pack(&mut self) -> Option<bool> {
+        self.press_face(Face::Gear)
+    }
+
+    /// The key for `face`: open the Pack on it, turn to it, or close the Pack when it is the face showing.
+    fn press_face(&mut self, face: Face) -> Option<bool> {
         if self.pack_open {
-            if self.book_open {
-                self.set_book_open(false);
-                None
-            } else {
+            if self.face == face {
                 self.shut_pack();
                 Some(false)
+            } else {
+                self.set_face(face);
+                None
             }
         } else {
-            self.show_pack(false);
+            self.open_face(face);
             Some(true)
         }
     }
 
-    /// M: opens the Pack on the book, swaps to the book from gear, or closes the Pack when the book is showing. The
-    /// second value is true when the book must start from its first page.
+    /// M: opens the Pack on the book, turns to the book from another face, or closes the Pack when the book is
+    /// showing. The second value is true when the book must start from its first page.
     pub fn press_book(&mut self) -> (Option<bool>, bool) {
-        if self.creative_open {
-            self.show_pack(true);
-            return (None, true);
+        if self.pack_open && self.face == Face::Book {
+            self.shut_pack();
+            return (Some(false), false);
         }
-        if self.pack_open {
-            if self.book_open {
-                self.shut_pack();
-                (Some(false), false)
-            } else {
-                self.set_book_open(true);
-                (None, true)
-            }
-        } else {
-            self.show_pack(true);
-            (Some(true), true)
-        }
+        (self.press_face(Face::Book), true)
     }
 
-    /// Opens the Pack already on its book (`book`) or on gear and crafting.
+    /// Opens the Pack already on its book (`book`) or on gear and crafting, or turns the open Pack to that face.
     pub fn show_pack(&mut self, book: bool) {
-        // Leaving the creative window fades it out; the Pack takes over once that has finished.
-        self.creative_open = false;
-        self.creative_t.go(false);
-        self.set_pack_open(true);
-        self.set_book_open(book);
-        self.book_t.pose(if book { 1.0 } else { 0.0 });
+        self.open_face(if book { Face::Book } else { Face::Gear });
     }
 
-    /// Closes the Pack and the crafting window.
+    /// Closes the Pack and the crafting window. The face stays as it was, so the panel fades out showing it.
     pub fn shut_pack(&mut self) {
-        self.creative_open = false;
-        self.creative_t.go(false);
         self.set_pack_open(false);
-        // The book is a face of the Pack. Closing the Pack closes it too, or the flag stays set and the next M
-        // reopens the Pack already showing the book (Escape hid both, so the book flag was the only stale state).
-        self.set_book_open(false);
+        self.book_open = false;
+        self.creative_open = false;
         self.craft_open = false;
         self.craft_t.pose(0.0);
     }
@@ -1132,11 +1164,8 @@ pub fn demo_look(name: &str) -> Option<[f32; 2]> {
 /// The game's book, as the Pack calls it: draw it in the room `BookFrame` gives and say what the player asked for.
 pub type BookDraw<'a> =
     &'a dyn Fn(&Context, crate::game::BookFrame, &mut Hud, &mut Profile) -> crate::game::BookAct;
-/// The game's creative window, drawn in the Pack's place while `Hud::creative_open` is set. The last argument is the
-/// Pack's open motion (0 shut to 1 open).
-pub type CreativeDraw<'a> = &'a dyn Fn(&Context, &mut Hud, &mut Profile, f32);
-/// The creative tab strip in the Pack's gear face: the rectangle it sits in, then the Hud and the profile.
-pub type StripDraw<'a> = &'a dyn Fn(&Context, Rect, &mut Hud, &mut Profile);
+/// The game's creative face, drawn into its well of the Pack (see `BookFrame`, which it shares with the book).
+pub type CreativeDraw<'a> = &'a dyn Fn(&Context, crate::game::BookFrame, &mut Hud, &mut Profile);
 
 pub fn show(
     ctx: &Context,
@@ -1144,7 +1173,6 @@ pub fn show(
     profile: &mut Profile,
     book: BookDraw,
     creative: CreativeDraw,
-    strip: StripDraw,
 ) {
     let screen = ctx.content_rect();
     hud.pointer = match hud.demo_pointer {
@@ -1226,7 +1254,6 @@ pub fn show(
     // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
     hud.step_pack_motion(dt);
-    hud.creative_t.step(dt);
     hud.creative_turn.step(dt);
     // The grid's scroll eases toward its target: about a tenth of the gap per frame at 60 fps.
     let k = (dt * 14.0).min(1.0);
@@ -1234,26 +1261,13 @@ pub fn show(
     if (hud.creative_scroll as f32 - hud.creative_scroll_pos).abs() > 0.001 {
         ctx.request_repaint();
     }
-    if hud.pack_motion.moving()
-        || hud.book_t.moving()
-        || hud.creative_t.moving()
-        || hud.creative_turn.moving()
-    {
+    if hud.pack_motion.moving() || hud.face_moving() || hud.creative_turn.moving() {
         ctx.request_repaint();
     }
-    if hud.pack_open || hud.pack_motion.moving() || hud.creative_open || !hud.creative_t.hidden() {
-        // The creative window shows while it is open and while it fades out, so a close never flashes the Pack.
-        if hud.creative_open || !hud.creative_t.hidden() {
-            let open = hud.creative_t.eased(terrane_ui::motion::out_cubic);
-            creative(ctx, hud, profile, open);
-        } else {
-            pack::show(ctx, hud, profile, book);
-            // In Creative mode the Pack's gear face carries the creative tabs, so one click goes back to the grid.
-            if hud.creative_mode && hud.pack_motion.shown() && !hud.book_open {
-                let panel = pack::panel_rect(ctx.content_rect());
-                strip(ctx, pack::tab_strip(panel), hud, profile);
-            }
-        }
+    // The Pack plays its open and close, so it is drawn while that runs. Its faces (gear, book, creative) are wells
+    // of the one panel.
+    if hud.pack_open || hud.pack_motion.moving() {
+        pack::show(ctx, hud, profile, book, creative);
     }
     update(ctx, hud, profile);
     // The tooltip follows the pointer, or the demo's place for a capture. None while a drag carries its stack.
@@ -1495,6 +1509,18 @@ pub fn hand_click(
     rect: Rect,
     one: bool,
 ) -> bool {
+    // A stack taken from the creative grid is held outside every slot; any slot of the Pack takes it (the creative
+    // grid is a face of the Pack now, so its bag and hotbar are the Pack's own).
+    if hud.creative_hand.is_some() && hud.drag.is_none() {
+        let mut hand = hud.creative_hand.take();
+        let placed = slots::place_held(&mut hud.grid, profile, &mut hand, slot, one);
+        hud.creative_hand = hand;
+        if placed {
+            hud.pops.push((slot, 0.0));
+            hud.cues.push(orvale_core::sound::Event::SlotClick);
+        }
+        return true;
+    }
     if let Some(mut d) = hud.drag.take() {
         if !d.held {
             // A drag that has been dropped (flying into its slot, or back to where it came from) is only a ghost: its
@@ -2399,11 +2425,13 @@ mod tests {
             hud.pack_motion.shown() || hud.pack_motion.hidden(),
             "Pack stuck part-way"
         );
-        assert_eq!(
-            hud.book_open,
-            hud.book_t.shown(),
-            "the swap must end on the face that is open"
-        );
+        if hud.pack_open {
+            assert_eq!(
+                hud.book_open,
+                hud.book_t.shown(),
+                "the swap must end on the face that is open"
+            );
+        }
     }
 
     /// After any run of E, M and switch-chip presses at any pace, the Pack settles: open and fully shown with its face

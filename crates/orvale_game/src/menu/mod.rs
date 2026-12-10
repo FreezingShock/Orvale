@@ -448,24 +448,14 @@ impl terrane_app::game::Game for Builtin {
         self.book.borrow_mut().draw(ctx, frame, hud, profile)
     }
 
-    fn creative_strip(
-        &self,
-        ctx: &egui::Context,
-        rect: egui::Rect,
-        hud: &mut terrane_app::hud::Hud,
-        profile: &mut Self::Profile,
-    ) {
-        creative::strip(ctx, rect, hud, profile);
-    }
-
     fn creative(
         &self,
         ctx: &egui::Context,
+        frame: terrane_app::game::BookFrame,
         hud: &mut terrane_app::hud::Hud,
         profile: &mut Self::Profile,
-        open: f32,
     ) {
-        creative::show(ctx, hud, profile, open);
+        creative::show(ctx, frame, hud, profile);
     }
 
     fn book_back(&self) -> bool {

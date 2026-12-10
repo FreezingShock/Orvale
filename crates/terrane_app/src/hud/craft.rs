@@ -9,9 +9,7 @@
 use super::pack::panel;
 use super::{body, colour, display, Hud};
 use crate::menu::{liquid, look};
-use egui::{
-    pos2, vec2, Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke, TextEdit,
-};
+use egui::{pos2, vec2, Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, TextEdit};
 use orvale_core::gameplay::inventory::Stack;
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::recipe::{self, Recipe};
@@ -68,7 +66,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
     let rows = recipe::book(
         profile,
         hud.creative_mode,
-        &hud.grid,
+        orvale_core::gameplay::slots::pack_cells(&hud.grid),
         &hud.craft_search,
         hud.craft_craftable,
     );
@@ -338,7 +336,12 @@ pub fn item_key(r: &Recipe) -> &'static str {
 /// Returns the batches the grid now holds; 0 leaves the grid as it was and shows the window's short-of note.
 pub fn fill_pack(hud: &mut Hud, profile: &mut Profile, r: &Recipe, max: bool) -> u32 {
     hud.craft_pick = Some(r.key);
-    let times = recipe::fill_cells(r, &mut hud.grid, &mut profile.inventory, max);
+    let times = recipe::fill_cells(
+        r,
+        orvale_core::gameplay::slots::pack_cells_mut(&mut hud.grid),
+        &mut profile.inventory,
+        max,
+    );
     hud.craft_failed = times == 0;
     if times > 0 {
         hud.grid_prefer = Some(r.key);
@@ -347,35 +350,11 @@ pub fn fill_pack(hud: &mut Hud, profile: &mut Profile, r: &Recipe, max: bool) ->
     times
 }
 
-/// The crafting button: an anvil in ember on a well. It is lit while hovered or while the window is open.
-pub fn paint_button(p: &Painter, r: Rect, hovered: bool, open: bool) {
-    // The same sharp, chamfered stone face as the Hearthbook's raised tiles: cut corners, a lit top edge, a
-    // shaded foot, and a double frame (outer line, inner rule).
-    let fill = if hovered || open {
-        theme::HAZE
-    } else {
-        theme::PANEL
-    };
-    let cut = 6.0;
-    look::chamfer_fill(p, r, cut, colour(fill));
-    look::bevel(
-        p,
-        r,
-        cut,
-        colour(theme::STROKE),
-        if open { 0.4 } else { 0.22 },
-    );
-    look::chamfer_line(
-        p,
-        r.shrink(theme::PANEL_FRAME_INSET),
-        (cut - theme::PANEL_FRAME_INSET).max(1.0),
-        Stroke::new(1.0_f32, colour(theme::RULE)),
-    );
-    // The anvil: a 12 by 12 sprite drawn like the Hearthbook's icons. Each pixel is a palette colour, with a dark
-    // outline and light from the top left, so the anvil has the same edges and depth as the book's sprites.
-    let (ox, oy) = (r.left() + 1.0, r.top() + 1.0);
-    let px = (r.width() - 2.0) / 14.0;
-    draw_anvil(p, pos2(ox, oy), px);
+/// The crafting icon: the anvil sprite centred on `at`, `px` points a pixel, the same size as the Pack's face icons
+/// (12 pixels across). The header's crafting button draws it on the face buttons' stone square.
+pub fn anvil_icon(p: &Painter, at: Pos2, px: f32) {
+    // `draw_anvil` takes the top-left of its 14-pixel box (the sprite and its one-pixel outline).
+    draw_anvil(p, at - vec2(7.0 * px, 7.0 * px), px);
 }
 
 /// The anvil sprite: 12 by 12, `.` is clear. `G` and `g` are the ember top, `S` and `s` the iron body.

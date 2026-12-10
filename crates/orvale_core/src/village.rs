@@ -780,11 +780,10 @@ fn house(h: &House, dx: i32, dy: i32, dz: i32) -> Option<B> {
         if lx == 0 || lx == h.w - 1 || lz == 0 || lz == h.d - 1 {
             return wall(h, lx, lz, dy);
         }
-        return if h.two && dy == 4 {
-            Some(h.floor)
-        } else {
-            None
-        };
+        if h.two && dy == 4 {
+            return Some(h.floor);
+        }
+        return interior(h, lx, lz, dy);
     }
     if dy == rh {
         return Some(h.roof);
@@ -800,6 +799,97 @@ fn house(h: &House, dx: i32, dy: i32, dz: i32) -> Option<B> {
         return Some(h.walls);
     }
     None
+}
+
+/// What a house is furnished as. Inferred from its build so the nine house literals stay as they are.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Use {
+    Tavern,
+    Smithy,
+    Chapel,
+    Barn,
+    Cottage,
+}
+
+fn use_of(h: &House) -> Use {
+    if h.smithy {
+        Use::Smithy
+    } else if h.tower {
+        Use::Chapel
+    } else if h.two {
+        Use::Tavern
+    } else if h.wall >= 6 {
+        Use::Barn
+    } else {
+        Use::Cottage
+    }
+}
+
+/// Furniture inside a house, at local cell (`lx`, `lz`) (`lz` 0 is the front wall, the door at `w / 2`) and height `dy`
+/// (1 up to the wall top, above the floor at 0, and above the upper floor at 4 in a two-storey house). Blocks only
+/// until slabs and stairs are placed here (see docs/game/VILLAGE.md); each piece is a plain block so a later pass can
+/// swap it for a model. The way in from the door (the column `lx == w / 2`, two cells deep) is always clear.
+fn interior(h: &House, lx: i32, lz: i32, dy: i32) -> Option<B> {
+    let (w, d) = (h.w, h.d);
+    let mid = w / 2;
+    if lx == mid && lz <= 2 {
+        return None;
+    }
+    // The floor level this block stands on: 1 on the ground floor, 5 on the upper floor.
+    let level = if h.two && dy >= 5 { dy - 4 } else { dy };
+    if h.two && dy == 4 {
+        return None;
+    }
+    let (ex, ez) = (w - 2, d - 2); // the far inside corner
+    match use_of(h) {
+        Use::Cottage => match (level, lx, lz) {
+            // A bed of hay with a plank headboard in the back corner.
+            (1, 1, z) | (1, 2, z) if z == ez => Some(B::Thatch),
+            (2, 1, z) if z == ez => Some(B::Plank),
+            // A table with a lantern on it, a cupboard, and a hearth by the front wall.
+            (1, x, 2) if x == mid - 1 => Some(B::Plank),
+            (2, x, 2) if x == mid - 1 && h.lit => Some(B::Lantern),
+            (1 | 2, x, z) if x == ex && z == ez => Some(B::Plank),
+            (1 | 2, x, 1) if x == ex => Some(B::Cobble),
+            _ => None,
+        },
+        Use::Tavern => match (level, lx, lz) {
+            // Upstairs: two beds against the back wall. Downstairs: a long bar across the room, two tables and stools.
+            (1, x, z) if dy >= 5 && z == ez && (x == 1 || x == ex) => Some(B::Thatch),
+            (2, x, z) if dy >= 5 && z == ez && (x == 1 || x == ex) => Some(B::Plank),
+            (1, x, z) if dy < 4 && z == ez - 1 && (1..=ex - 2).contains(&x) => Some(B::Plank),
+            (2, x, z) if dy < 4 && z == ez - 1 && (x == 1 || x == ex - 2) => Some(B::Lantern),
+            (1, x, 2) if dy < 4 && (x == 2 || x == ex - 1) => Some(B::Plank),
+            (1, x, 3) if dy < 4 && (x == 1 || x == ex) => Some(B::Trunk),
+            _ => None,
+        },
+        Use::Smithy => match (level, lx, lz) {
+            // The hearth and anvil are placed in `house`; add a work bench and a rack of stone ingots.
+            (1, 1, z) if z == ez => Some(B::Plank),
+            (1, x, z) if x == ex - 1 && z == ez => Some(B::Stone),
+            (2, 1, z) if z == ez => Some(B::Lantern),
+            // A tool bench along the side wall and a stump for hammering.
+            (1, 1, z) if z == ez - 1 || z == ez - 2 => Some(B::Plank),
+            (1, x, 1) if x == ex - 2 => Some(B::Trunk),
+            _ => None,
+        },
+        Use::Barn => match (level, lx, lz) {
+            // Hay bales stacked in the back corners and plank stall rails down one side.
+            (1 | 2, 1, z) | (1 | 2, 2, z) if z == ez => Some(B::Thatch),
+            (1, 1, z) if z == ez - 1 => Some(B::Thatch),
+            (1, x, z) if x == ex - 1 && (2..=ez - 1).contains(&z) && z % 2 == 0 => Some(B::Plank),
+            _ => None,
+        },
+        Use::Chapel => match (level, lx, lz) {
+            // Pews in rows either side of a clear aisle, and an altar with a lantern at the back.
+            (1, x, z) if x != mid && z >= 2 && z <= ez - 2 && z % 2 == 0 && x != 0 => {
+                Some(B::Plank)
+            }
+            (1, x, z) if x == mid && z == ez => Some(B::Marble),
+            (2, x, z) if x == mid && z == ez => Some(B::Lantern),
+            _ => None,
+        },
+    }
 }
 
 /// One wall block at height `dy` (1 to the wall top). Door, windows, plinth, timber and belts.
@@ -1610,4 +1700,36 @@ fn segment_distance(px: f32, pz: f32, ax: f32, az: f32, bx: f32, bz: f32) -> (f3
     let t = (((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz)).clamp(0.0, 1.0);
     let (cx, cz) = (ax + dx * t - px, az + dz * t - pz);
     ((cx * cx + cz * cz).sqrt(), t)
+}
+
+#[cfg(test)]
+mod interior_tests {
+    use super::*;
+
+    #[test]
+    fn every_house_has_furniture_and_a_clear_way_in() {
+        for (i, h) in HOUSES.iter().enumerate() {
+            let mid = h.w / 2;
+            for lz in 1..=2 {
+                for dy in 1..=2 {
+                    assert!(
+                        interior(h, mid, lz, dy).is_none(),
+                        "house {i}: the way in is blocked at lz {lz}, dy {dy}"
+                    );
+                }
+            }
+            let mut n = 0;
+            for lx in 1..h.w - 1 {
+                for lz in 1..h.d - 1 {
+                    for dy in 1..=h.wall {
+                        if h.two && dy == 4 {
+                            continue;
+                        }
+                        n += interior(h, lx, lz, dy).is_some() as i32;
+                    }
+                }
+            }
+            assert!(n >= 4, "house {i} has only {n} pieces of furniture");
+        }
+    }
 }

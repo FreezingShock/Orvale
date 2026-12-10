@@ -99,14 +99,12 @@ pub trait Game {
         hud: &mut Hud,
         profile: &mut Self::Profile,
     ) -> BookAct;
-    /// Draw the creative window in the Pack's place (E in Creative mode). `open` is the Pack's open motion, 0 to 1.
-    /// The default draws nothing, so a game without a creative window needs no code here.
-    fn creative(&self, _ctx: &Context, _hud: &mut Hud, _profile: &mut Self::Profile, _open: f32) {}
-    /// Draw the creative tab strip in the Pack's gear face, in `rect` (Creative mode only). The default draws nothing.
-    fn creative_strip(
+    /// Draw the creative grid into its well of the Pack (Creative mode; see `BookFrame`, which it shares with the book).
+    /// The default draws nothing, so a game without a creative grid needs no code here.
+    fn creative(
         &self,
         _ctx: &Context,
-        _rect: egui::Rect,
+        _frame: BookFrame,
         _hud: &mut Hud,
         _profile: &mut Self::Profile,
     ) {
