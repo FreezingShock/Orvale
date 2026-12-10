@@ -53,3 +53,16 @@ The digest check for any change that must not alter the world:
 
 None yet. Nate asked that every perf change carry PC before and after numbers (RTX 3060 Ti, i7-13700). The run spec for
 the first real change goes to the coordinator for the "Run pending GPU checks on the PC" queue.
+
+## Result of target 1 (10 Dec 2026): bucket grid for `rivernet::nearest` is slower, rejected
+
+- Tried: each cell keeps an 8 by 8 grid of segment indices (in index order) and `nearest` tests only the bucket under the query.
+  Digests for seeds 7, 2026 and 1 matched main, so the output was identical.
+- Callgrind on `bench 7`, same machine, both binaries built from the same main (`66e08bd` base, change on top):
+  total 334.88G to 336.66G Ir; `nearest` 33.05G to 33.80G. The grid adds per-cell build cost, and the cells hold few
+  segments, so the bucket test saves less than the build costs. Reverted; no code change landed.
+- Base total is 334.9G, not the 300.9G above: main has moved since 3dc96a0, so do not compare the two totals.
+- Next for `nearest`: count calls per column rather than segments per call. The cost is the number of queries, so
+  caching the nearest result per column (not per query) is the test to run first.
+- `mesh_padded_core` is now the largest self cost (83.2G, 24.8%). Profile it by line with a `debug = 1` build before
+  any change (the blend lane owns the fringe code).
