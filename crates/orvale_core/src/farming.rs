@@ -91,11 +91,14 @@ pub fn tilled_for(wet: bool) -> BlockId {
     }
 }
 
-/// Whether a block can be tilled: dirt and the grounds that are dirt under their turf.
+/// Whether a block can be tilled: dirt and the grounds that are dirt under their turf. Forest floor and coarse dirt
+/// are worldgen covers that replace grass in patches, so they till like the grass they stand in for.
 pub fn tillable(name: &str) -> bool {
     matches!(
         name,
         "dirt"
+            | "coarse_dirt"
+            | "forest_floor"
             | "grass"
             | "forest_grass"
             | "forest_light"
@@ -246,6 +249,7 @@ mod tests {
     fn only_dirt_and_its_turf_till() {
         assert!(tillable("dirt") && tillable("grass") && tillable("worn_grass"));
         assert!(tillable("pine_light"));
+        assert!(tillable("forest_floor") && tillable("coarse_dirt"));
         assert!(
             !tillable("stone")
                 && !tillable("sand")
