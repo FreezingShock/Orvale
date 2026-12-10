@@ -181,6 +181,6 @@ Timing numbers depend on the machine. Record the core count and the seed with an
 | `cargo test --release -p terrane_app` | Renderer and menus, including headless menu tests and the naga shader parse. |
 | `cargo build --release -p orvale_game -p orvale_launcher --locked` | Builds the game exe (`terrane_app.exe`) and the launcher. This is CI's command. `-p terrane_app` alone builds only the library. |
 | `cargo test --release -p terrane_core --test boundaries` | The engine boundary guard (also part of the test above). Lists the engine files that name the game |
-| `cargo tree -p terrane_app -i wgpu` | Must show wgpu 24.0.5 only. `Cargo.lock` can list 30 as well. |
+| `cargo tree -p terrane_app -i wgpu` | Must show wgpu 30.0.2 only. `Cargo.lock` can list other versions as well. |
 | `cargo fmt --all -- --check` | Formatting. Clean on `main`. |
 | `cargo clippy --release -p terrane_core --all-targets` | Lints for the core. Two warnings in `anim.rs` on 4 Dec 2026. Keep it from growing. |
