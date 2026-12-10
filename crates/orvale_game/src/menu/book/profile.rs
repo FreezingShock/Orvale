@@ -604,8 +604,8 @@ pub(super) fn attrs_view(
                 accent: Some(stats::colour(*stat)),
             },
         );
-        // The stat's own 14 pixel icon, three points a pixel, centred in the slot.
-        let px = 3.0;
+        // The stat's own 14 pixel icon, two points a pixel, centred in the slot.
+        let px = 2.0;
         let s = stat.icon().len() as f32 * px;
         terrane_app::menu::sprite::draw_mono(
             &slot_p,
