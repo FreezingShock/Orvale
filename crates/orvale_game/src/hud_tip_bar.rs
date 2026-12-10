@@ -30,9 +30,17 @@ const FOOTER_H: f32 = 18.0;
 pub fn tip_progress_height(bar: &TipBar) -> f32 {
     DIVIDER_H
         + BAR_H
-        + if bar.label.is_some() { PLATE_H + PLATE_GAP } else { 0.0 }
+        + if bar.label.is_some() {
+            PLATE_H + PLATE_GAP
+        } else {
+            0.0
+        }
         + if bar.percent { PERCENT_H } else { 0.0 }
-        + if bar.footer.is_some() { DIVIDER_H + FOOTER_H } else { 0.0 }
+        + if bar.footer.is_some() {
+            DIVIDER_H + FOOTER_H
+        } else {
+            0.0
+        }
 }
 
 /// A number with thousands commas: `52704` -> `52,704`.
@@ -114,7 +122,12 @@ fn fill(p: &Painter, poly: Vec<Pos2>, c: Color32) {
 
 fn diamond(p: &Painter, c: Pos2, r: f32, col: Color32) {
     p.add(Shape::convex_polygon(
-        vec![c + vec2(0.0, -r), c + vec2(r, 0.0), c + vec2(0.0, r), c + vec2(-r, 0.0)],
+        vec![
+            c + vec2(0.0, -r),
+            c + vec2(r, 0.0),
+            c + vec2(0.0, r),
+            c + vec2(-r, 0.0),
+        ],
         col,
         Stroke::NONE,
     ));
@@ -132,7 +145,10 @@ fn divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
         for i in 0..steps {
             let (t0, t1) = (i as f32 / steps as f32, (i + 1) as f32 / steps as f32);
             p.line_segment(
-                [pos2(cx + side * (gap + reach * t0), y), pos2(cx + side * (gap + reach * t1), y)],
+                [
+                    pos2(cx + side * (gap + reach * t0), y),
+                    pos2(cx + side * (gap + reach * t1), y),
+                ],
                 Stroke::new(1.0_f32, colour(rule).gamma_multiply((1.0 - t0).powf(1.3))),
             );
         }
@@ -153,14 +169,7 @@ fn divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
 
 /// Draws the bar with its top-left at `at`, `width` wide, and returns the height used. `id` names the bar for the
 /// animation: draw the same `id` every frame the tip is open.
-pub fn tip_progress(
-    p: &Painter,
-    ctx: &Context,
-    id: Id,
-    at: Pos2,
-    width: f32,
-    bar: &TipBar,
-) -> f32 {
+pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, bar: &TipBar) -> f32 {
     let k = reveal(ctx, id);
     let rgb = bar.rgb;
     let frac = if bar.need == 0 {
@@ -187,7 +196,14 @@ pub fn tip_progress(
         let mid = y + PERCENT_H / 2.0 - 1.0;
         p.galley(pos2(x0, mid - head.size().y / 2.0), head, Color32::WHITE);
         let c = colour(mix(rgb, [255, 255, 255], 0.2));
-        paint_digits(p, pos2(x0 + hw, mid + 1.0), Align2::LEFT_CENTER, &num, NUM_SIZE, c);
+        paint_digits(
+            p,
+            pos2(x0 + hw, mid + 1.0),
+            Align2::LEFT_CENTER,
+            &num,
+            NUM_SIZE,
+            c,
+        );
         y += PERCENT_H;
     }
 
@@ -207,7 +223,12 @@ pub fn tip_progress(
         let w = g.size().x + nw + 44.0;
         let (l, r) = (cx - w / 2.0, cx + w / 2.0);
         let s = 7.0;
-        let outer = [pos2(l + s, y), pos2(r - s, y), pos2(r, y + PLATE_H), pos2(l, y + PLATE_H)];
+        let outer = [
+            pos2(l + s, y),
+            pos2(r - s, y),
+            pos2(r, y + PLATE_H),
+            pos2(l, y + PLATE_H),
+        ];
         fill(p, outer.to_vec(), colour(mix(rgb, [0, 0, 0], 0.55)));
         let slope = s / PLATE_H;
         let side = 2.0 * (1.0 + slope * slope).sqrt();
@@ -221,16 +242,32 @@ pub fn tip_progress(
         fill(p, inner.to_vec(), colour([20, 22, 36]));
         let x0 = cx - (g.size().x + nw) / 2.0;
         let gw = g.size().x;
-        p.galley(pos2(x0, y + (PLATE_H - g.size().y) / 2.0), g, Color32::WHITE);
+        p.galley(
+            pos2(x0, y + (PLATE_H - g.size().y) / 2.0),
+            g,
+            Color32::WHITE,
+        );
         if !num.is_empty() {
-            paint_digits(p, pos2(x0 + gw, y + PLATE_H / 2.0), Align2::LEFT_CENTER, &num, NUM_SIZE, cream);
+            paint_digits(
+                p,
+                pos2(x0 + gw, y + PLATE_H / 2.0),
+                Align2::LEFT_CENTER,
+                &num,
+                NUM_SIZE,
+                cream,
+            );
         }
         y += PLATE_H + PLATE_GAP;
     }
 
     // Track: a trapezoid, wide at the top and slanted in at the bottom, in a bevelled rim.
     let (l, r) = (at.x, at.x + width);
-    let rim = [pos2(l, y), pos2(r, y), pos2(r - SLANT, y + BAR_H), pos2(l + SLANT, y + BAR_H)];
+    let rim = [
+        pos2(l, y),
+        pos2(r, y),
+        pos2(r - SLANT, y + BAR_H),
+        pos2(l + SLANT, y + BAR_H),
+    ];
     fill(p, rim.to_vec(), colour(mix(rgb, [0, 0, 0], 0.45)));
     // The inner track is the rim moved in by `m` along its slanted sides, so the rim keeps one even width.
     let m = 2.0;
@@ -273,7 +310,14 @@ pub fn tip_progress(
     ] {
         // Right-aligned in its slot: the count grows leftward and stays against the slash.
         let (ax, anchor) = (x + w, Align2::RIGHT_CENTER);
-        paint_digits(p, pos2(ax + 2.0, row_y + 2.0), anchor, &text, NUM_SIZE, Color32::from_black_alpha(190));
+        paint_digits(
+            p,
+            pos2(ax + 2.0, row_y + 2.0),
+            anchor,
+            &text,
+            NUM_SIZE,
+            Color32::from_black_alpha(190),
+        );
         paint_digits(p, pos2(ax, row_y), anchor, &text, NUM_SIZE, c);
         x += w;
     }
