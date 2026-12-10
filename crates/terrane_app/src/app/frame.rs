@@ -427,7 +427,8 @@ impl App {
         let lantern = 0.2 + 0.8 * night;
         // w: leaf texel dissolve (shader.wgsl leaf_texels_ramped). Off unless TERRANE_LEAF_RAMP=1.
         static LEAF_RAMP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let leaf_ramp = *LEAF_RAMP.get_or_init(|| std::env::var("TERRANE_LEAF_RAMP").as_deref() == Ok("1"));
+        let leaf_ramp =
+            *LEAF_RAMP.get_or_init(|| std::env::var("TERRANE_LEAF_RAMP").as_deref() == Ok("1"));
         let env = [lantern, night, smooth, if leaf_ramp { 1.0 } else { 0.0 }];
         let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
