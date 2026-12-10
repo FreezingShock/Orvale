@@ -330,24 +330,18 @@ fn quad_tint(ground: &mut ground_color::GroundColor, q: u64) -> u32 {
     c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16
 }
 
-/// How far a fin reaches past its face, where a side fin starts from the cell's centre, and how far a side fin
-/// overhangs the cell above and below (blocks). The packs' fins reach 0.5 from 0.5; these start nearer the centre and are taller.
-const FIN_REACH: f32 = 0.5;
-const FIN_IN: f32 = 0.25;
-const FIN_TALL: f32 = 0.15;
-/// The most a fin leans about its own length, either way (radians, 35 degrees).
-const FIN_ROLL: f32 = 0.61;
+/// How far a tuft sits off its face before it is hinged (Bushy Leaves Enhanced: 1.75/16 block).
+const TUFT_LIFT: f32 = 0.109;
 
-/// Bushy fins for one merged leaf rectangle, after the "bushy leaves" resource packs (Optimized Bushy Leaves'
-/// `base_bushy_leaves1..4`: a full leaf cube plus double-sided "bush" planes, each culled with the face it grows
-/// from). Per exposed cell:
-/// - a side face grows two spokes, half a block past the face, each at a random yaw (8 to 40 degrees either way off
-///   the normal) and a random roll about its length (up to FIN_ROLL);
-/// - a top face grows two crossed planes half a block tall at a random yaw, 65 to 115 degrees apart, each leaning
-///   up to FIN_ROLL; a bottom face hangs the same below.
-/// The angles come from the cell's world coordinates (`unit_hash`), so every chunk and load order gives the same
-/// fins. Colour and season are the leaf's own; the shader cuts the holes and thins each fin toward its tip
-/// (`fs_leaf`, kind 7). Fins are double-sided (the leaf pipeline draws without culling).
+/// Leaf tufts for one merged leaf rectangle, after Bushy Leaves Enhanced (Doomed_Artemis, MIT; models
+/// `broad_0..2` etc. in github.com/DoomedArtemis/ResourcePacksManager). That pack keeps the full leaf cube and gives each
+/// face two tufts. A tuft is a panel about 11/16 block square plus a 2/16 strip along one edge (so its outline is
+/// stepped, not square), set 1.75/16 off the face and hinged 45 degrees about a line on the face, one tuft about each
+/// of the face's two axes. Half of each panel dips into the block and half sticks out, so the face gets loose leafy
+/// flaps instead of a flat copy of itself. Each face here takes two tufts with its own random spot, size (0.55 to
+/// 0.75), hinge angle (30 to 55 degrees, either way) and strip side, from the cell's world coordinates (`unit_hash`),
+/// so every chunk and load order gives the same tufts and no two cells match. Colour and season are the leaf's own;
+/// the shader cuts the holes and thins each tuft toward its tip (`fs_leaf`, kind 7). Double-sided, as in the pack.
 fn push_fins(
     out: &mut Vec<Vertex>,
     q: u64,
@@ -388,8 +382,6 @@ fn push_fins(
         }
     };
     const DEG: f32 = std::f32::consts::PI / 180.0;
-    // Stretch of a crossed top plane so it spans the cell at 22.5 degrees (the packs' `rescale`).
-    let span = 0.5 / (22.5 * DEG).cos();
     for j in 0..h {
         for i in 0..w {
             // The cell's centre in chunk block units (the rectangle's base sits on the cell's low corner).
@@ -402,8 +394,6 @@ fn push_fins(
                 origin[1] as i32 + cc[1].floor() as i32,
                 origin[2] as i32 + cc[2].floor() as i32,
             ];
-            // Every fin takes its own random yaw and roll from the cell's world coordinates, so no two cells match
-            // and the canopy reads as loose leaves, not a pattern (the packs pick one of four fixed variants).
             let rnd = |salt: u32| unit_hash(key, salt + 16 * face as u32);
             // A quad from its centre and two half-extent vectors.
             let mut quad = |c: [f32; 3], a: [f32; 3], b: [f32; 3]| {
@@ -416,49 +406,58 @@ fn push_fins(
                 };
                 push([at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)]);
             };
-            if d == 1 {
-                // Top or bottom: two crossed planes rising FIN_REACH from the face, at a random yaw about 90
-                // degrees apart, each leaning up to FIN_ROLL off the vertical.
-                let y0 = cc[1] + sign * 0.5;
-                let yaw0 = rnd(101) * 180.0 * DEG;
-                for (k, yaw) in [yaw0, yaw0 + (65.0 + 50.0 * rnd(102)) * DEG]
-                    .into_iter()
-                    .enumerate()
-                {
-                    let (sy, cy) = yaw.sin_cos();
-                    let roll = (rnd(103 + k as u32) * 2.0 - 1.0) * FIN_ROLL;
-                    let (sr, cr) = roll.sin_cos();
-                    let half = 0.5 * FIN_REACH;
-                    let up = [-sy * sr * half, sign * cr * half, cy * sr * half];
-                    quad(
-                        [cc[0] + up[0], y0 + up[1], cc[2] + up[2]],
-                        [cy * span, 0.0, sy * span],
-                        up,
-                    );
-                }
-            } else {
-                // Side: two spokes from FIN_IN to 0.5 + FIN_REACH from the centre, each at a random yaw either way
-                // off the face normal and a random roll about its own length, so they stick out at loose angles.
-                let nx = if d == 0 { [sign, 0.0] } else { [0.0, sign] }; // (x, z)
-                for k in 0..2u32 {
-                    let side = if k == 0 { 1.0 } else { -1.0 };
-                    let turn = side * (8.0 + 32.0 * rnd(110 + k)) * DEG;
-                    let (s, c) = turn.sin_cos();
-                    let dir = [nx[0] * c - nx[1] * s, nx[0] * s + nx[1] * c];
-                    let r1 = (0.5 + FIN_REACH) / c;
-                    let mid = 0.5 * (FIN_IN + r1);
-                    let len = 0.5 * (r1 - FIN_IN);
-                    let roll = (rnd(120 + k) * 2.0 - 1.0) * FIN_ROLL;
-                    let (sr, cr) = roll.sin_cos();
-                    let half = 0.5 + FIN_TALL;
-                    // Up, leaned about the spoke: toward the horizontal perpendicular (-dir.z, dir.x).
-                    let up = [-dir[1] * sr * half, cr * half, dir[0] * sr * half];
-                    quad(
-                        [cc[0] + dir[0] * mid, cc[1], cc[2] + dir[1] * mid],
-                        [dir[0] * len, 0.0, dir[1] * len],
-                        up,
-                    );
-                }
+            // Face-local frame: n out of the face, the two face axes u and v.
+            let mut n = [0.0f32; 3];
+            n[d] = sign;
+            let mut eu = [0.0f32; 3];
+            eu[u] = 1.0;
+            let mut ev = [0.0f32; 3];
+            ev[v] = 1.0;
+            // The face's centre.
+            let fc = [cc[0] + n[0] * 0.5, cc[1] + n[1] * 0.5, cc[2] + n[2] * 0.5];
+            for k in 0..2u32 {
+                // Tuft k hinges about the face's v axis (k 0) or u axis (k 1), as the pack's pair does.
+                let (hinge, across) = if k == 0 { (ev, eu) } else { (eu, ev) };
+                let size = 0.55 + 0.20 * rnd(130 + k);
+                let half = 0.5 * size;
+                // The hinge line's spot on the face, kept inside it.
+                let ph = (rnd(132 + k) - 0.5) * (1.0 - size);
+                let pa = (rnd(134 + k) - 0.5) * 0.5;
+                let angle = (30.0 + 25.0 * rnd(136 + k))
+                    * DEG
+                    * if rnd(138 + k) < 0.5 { 1.0 } else { -1.0 };
+                let (sa, ca) = angle.sin_cos();
+                // The panel's direction across the hinge, tilted out of the face, and its lift (1.75/16).
+                let tilt = [
+                    across[0] * ca + n[0] * sa,
+                    across[1] * ca + n[1] * sa,
+                    across[2] * ca + n[2] * sa,
+                ];
+                let lift = TUFT_LIFT;
+                let pivot = [
+                    fc[0] + hinge[0] * ph + across[0] * pa + n[0] * lift,
+                    fc[1] + hinge[1] * ph + across[1] * pa + n[1] * lift,
+                    fc[2] + hinge[2] * ph + across[2] * pa + n[2] * lift,
+                ];
+                let ha = [hinge[0] * half, hinge[1] * half, hinge[2] * half];
+                let ta = [tilt[0] * half, tilt[1] * half, tilt[2] * half];
+                quad(pivot, ha, ta);
+                // The strip: 2/16 wide along one hinge-side edge, 0.6 of the panel long, so the outline steps.
+                let es = if rnd(140 + k) < 0.5 { 1.0 } else { -1.0 };
+                let sw = 0.0625;
+                let sl = 0.6 * half;
+                let off = es * (half + sw);
+                let shift = (rnd(142 + k) - 0.5) * (half - sl);
+                let sc = [
+                    pivot[0] + hinge[0] * off + tilt[0] * shift,
+                    pivot[1] + hinge[1] * off + tilt[1] * shift,
+                    pivot[2] + hinge[2] * off + tilt[2] * shift,
+                ];
+                quad(
+                    sc,
+                    [hinge[0] * sw, hinge[1] * sw, hinge[2] * sw],
+                    [tilt[0] * sl, tilt[1] * sl, tilt[2] * sl],
+                );
             }
         }
     }

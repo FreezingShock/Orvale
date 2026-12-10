@@ -460,7 +460,9 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         if (kind == 2u) { share = HOLES_INNER; }
         if (kind == 3u) { share = HOLES_SHELL; }
         if (kind == 4u) { share = HOLES_SHELL2; }
-        if (dense) { share = mix(FACE_HOLES, HOLES_OUTER, smoothstep(0.6 * FIN_FAR, FIN_FAR, dist)); }
+        // Dense only near the eye: by 24 blocks the face has the usual holes again, so the canopy outline breaks
+        // up at the middle distance instead of reading as block-scale clumps (PC read, 10 Dec).
+        if (dense) { share = mix(FACE_HOLES, HOLES_OUTER, smoothstep(8.0, 24.0, dist)); }
         // Far canopies keep their holes but fewer, so a distant forest still reads as a mass.
         share = share - 0.12 * smoothstep(120.0, 400.0, dist);
         // Coarse levels have no inner layer behind the holes, so a hole there is a see-through gap in the canopy:
