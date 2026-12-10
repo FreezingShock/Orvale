@@ -116,6 +116,8 @@ pub fn terrain_palette() -> terrane_core::content::Palette {
         granite: id("granite"),
         andesite: id("andesite"),
         slate: id("slate"),
+        diorite: id("diorite"),
+        calcite: id("calcite"),
     }
 }
 
@@ -147,10 +149,9 @@ pub fn is_retired(name: &str) -> bool {
     RETIRED_BLOCKS.iter().any(|(old, _)| *old == bare(name))
 }
 
-/// How the game's saves name their blocks: this table, and the names old `TRN2` region files number.
+/// How the game's saves name their blocks: this table,.
 pub const BLOCK_IDS: BlockIds = BlockIds {
     table: BLOCKS,
-    legacy: &LEGACY_BLOCKS_V1,
     retired: &RETIRED_BLOCKS,
 };
 
@@ -166,7 +167,8 @@ pub fn same_key(table: &str, asked: &str) -> bool {
 
 /// Whether a key names something a recipe, a yield or a drop can use: a material, an item, or a block.
 pub fn resolves(key: &str) -> bool {
-    data::material(key).is_some()
+    key == crate::gameplay::inventory::ANY_LOG
+        || data::material(key).is_some()
         || data::item(key).is_some()
         || blocks::REGISTRY.id_of(key).is_some()
 }

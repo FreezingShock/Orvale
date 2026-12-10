@@ -135,6 +135,20 @@ impl Ui {
             .push(egui::Event::Text(text.to_string()));
     }
 
+    /// A key pressed and released in whichever egui field has focus (Enter in a search bar, say). Takes effect at the
+    /// next `run`. Scripted input uses it, since scripted keys do not pass through egui.
+    pub fn inject_key(&mut self, key: egui::Key) {
+        for pressed in [true, false] {
+            self.input.egui_input_mut().events.push(egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+    }
+
     /// A mouse wheel turned by `lines` notches (positive up) at the pointer. Takes effect at the next `run`.
     pub fn inject_wheel(&mut self, lines: f32) {
         self.input

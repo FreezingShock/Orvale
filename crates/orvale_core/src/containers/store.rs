@@ -9,7 +9,7 @@
 //! slot 0 cobble 99
 //! slot 5 orvale:oak_log 3
 //! block furnace 4 64 7 120 300 35
-//! slot 0 orvale:iron_ore 8
+//! slot 0 orvale:iron_bars 8
 //! end
 //! ```
 //!
@@ -228,5 +228,77 @@ mod tests {
         let text = encode(&Containers::new());
         assert_eq!(text, "ORVALE-CONTAINERS 1\nend\n");
         assert!(decode(&text).unwrap().is_empty());
+    }
+}
+
+/// Writes a world's containers only when they changed since the last write, the same way the player's `Saver` does.
+/// Pure: the caller passes the folder and the contents. A world that must not be written (a capture run, or a save
+/// from a newer Orvale) is opened with `writable` false, and nothing is written for it.
+#[derive(Default)]
+pub struct ContainerSaver {
+    writable: bool,
+    last: Option<(std::path::PathBuf, String)>,
+}
+
+impl ContainerSaver {
+    /// Starts a world. Forgets the last write, so the first `save` writes whatever is there.
+    pub fn open(&mut self, writable: bool) {
+        self.writable = writable;
+        self.last = None;
+    }
+
+    /// Writes `containers` into `world_folder` if they differ from the last write. Returns whether a file was written.
+    pub fn save(&mut self, world_folder: &Path, containers: &Containers) -> io::Result<bool> {
+        if !self.writable {
+            return Ok(false);
+        }
+        let body = encode(containers);
+        if self
+            .last
+            .as_ref()
+            .is_some_and(|(dir, last)| dir == world_folder && *last == body)
+        {
+            return Ok(false);
+        }
+        write_atomic(&world_folder.join(FILE), body.as_bytes())?;
+        self.last = Some((world_folder.to_path_buf(), body));
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod saver_tests {
+    use super::*;
+
+    fn dir(name: &str) -> std::path::PathBuf {
+        let d =
+            std::env::temp_dir().join(format!("orvale-containers-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn writes_once_then_only_when_contents_change() {
+        let folder = dir("once");
+        let mut saver = ContainerSaver::default();
+        saver.open(true);
+        let mut c = Containers::new();
+        assert!(saver.save(&folder, &c).unwrap(), "first write");
+        assert!(!saver.save(&folder, &c).unwrap(), "unchanged, no write");
+        c.insert([1, 2, 3], Container::new(Kind::Chest));
+        assert!(saver.save(&folder, &c).unwrap(), "changed, write");
+        assert_eq!(read(&folder).unwrap(), c);
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_read_only_world_is_never_written() {
+        let folder = dir("readonly");
+        let mut saver = ContainerSaver::default();
+        saver.open(false);
+        assert!(!saver.save(&folder, &Containers::new()).unwrap());
+        assert!(!folder.join(FILE).exists());
+        let _ = fs::remove_dir_all(&folder);
     }
 }

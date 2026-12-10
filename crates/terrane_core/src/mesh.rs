@@ -64,9 +64,10 @@ pub struct Mesh {
     /// per corner (corner c in bits 8c..8c+7, with c = dx + 2 dz). The corners are grid points, so each level
     /// reads the same depth where two levels meet.
     pub water_depths: Vec<u32>,
-    /// One u32 per quad of `quads`, same order: bits 0-7 the fringe side and corner mask, bits 8-23 the block whose
-    /// pattern spills over the top face (see `blend::top_fringe`). Zero everywhere when no rank table is given.
-    pub fringe: Vec<u32>,
+    /// One u64 per quad of `quads`, same order: bits 0-7 the fringe side and corner mask, bits 8-23 the block whose
+    /// pattern the U-axis edges and corners show, bits 24-39 the block for the V-axis edges (see `blend::face_fringe`).
+    /// Zero everywhere when no rank table is given.
+    pub fringe: Vec<u64>,
 }
 /// A slab quad: bit 58 is set, and bit 59 when the slab is the top half. The quad is one face of one cell (width and
 /// height 1) and the expander cuts it to the half cell. The block bits hold the slab's own id.
@@ -353,7 +354,7 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
     let mut shaped_glass = Vec::new();
     shaped_faces(p, &mut shaped, &mut shaped_glass);
     // One fringe word per quad, kept in step with `quads`: slabs have none, solid quads take theirs from the cell.
-    let mut fringe: Vec<u32> = vec![0; quads.len()];
+    let mut fringe: Vec<u64> = vec![0; quads.len()];
     // One cell per face position in a slice. Every cell is zero between slices: `greedy` clears the cells it
     // consumes, and a layer is only merged when some cell in it is set.
     let deep = inner_depth_three();
@@ -578,8 +579,8 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
     }
 }
 
-/// The fringe word of the solid top face at padded cell (x, y, z), in cell bits 24-47: the mask in bits 0-7 and the
-/// spilling block in bits 8-23. Zero when the face is plain (see `blend::top_fringe`).
+/// The fringe word of the solid face at padded cell (x, y, z), in cell bits 24-63: the mask in bits 0-7, the U-axis
+/// spilling block in bits 8-23 and the V-axis one in bits 24-39. Zero when the face is plain (see `blend::face_fringe`).
 #[inline]
 fn fringe_word(p: &[BlockId], rank: &[u8], d: usize, s: usize, t: usize, a1: usize) -> u64 {
     // The cell of this face in padded coordinates: `s` along the face's normal axis `d`, `a1` along `u` and `t` along
@@ -593,7 +594,7 @@ fn fringe_word(p: &[BlockId], rank: &[u8], d: usize, s: usize, t: usize, a1: usi
     if f.mask == 0 {
         0
     } else {
-        f.mask as u64 | (f.from as u64) << 8
+        f.mask as u64 | (f.from as u64) << 8 | (f.from_v as u64) << 24
     }
 }
 
@@ -609,7 +610,7 @@ fn greedy(
     i: usize,
     side: usize,
     out: &mut Vec<u64>,
-    mut fr: Option<&mut Vec<u32>>,
+    mut fr: Option<&mut Vec<u64>>,
 ) {
     let [d, u, v] = axes;
     for b in 0..CS {
@@ -647,7 +648,7 @@ fn greedy(
             let key = (m >> 16) & 0xff;
             out.push(pack(o[0], o[1], o[2], w, h, d * 2 + side, block) | key << 48);
             if let Some(f) = fr.as_deref_mut() {
-                f.push(((m >> 24) & 0xff_ffff) as u32);
+                f.push((m >> 24) & 0xff_ffff_ffff);
             }
         }
     }
@@ -1374,7 +1375,7 @@ mod blend_mesh_tests {
         let m = mesh_padded_blend(&p, &[], false, &rank());
         assert_eq!(m.fringe.len(), m.quads.len());
         // A top quad of stone with the grass on its +x side: mask SIDE_PX, spilling block Grass.
-        let want = SIDE_PX as u32 | (Block::Grass as u32) << 8;
+        let want = SIDE_PX as u64 | (Block::Grass as u64) << 8;
         let hits: Vec<usize> = (0..m.quads.len())
             .filter(|&i| m.fringe[i] == want && (m.quads[i] >> 28) & 7 == 2)
             .collect();

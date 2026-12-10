@@ -5,7 +5,6 @@
 
 use super::collections::Cat;
 use super::skills::HubSkill;
-use crate::buttons::Skill;
 use crate::theme::Rgb;
 
 /// The neutral for anything that is not a skill (the page chrome, the Hearth tile).
@@ -26,15 +25,6 @@ pub const fn of(s: HubSkill) -> Rgb {
 
 /// The Special category's gold: not a skill, so it gets the gold of the Hearth rather than a hue of its own.
 pub const SPECIAL: Rgb = [246, 206, 110];
-
-/// The accent of a button skill, for the Profile's skill slots. General has no Skills-page slot, so it stays
-/// neutral (None).
-pub fn of_button(s: Skill) -> Option<Rgb> {
-    HubSkill::ALL
-        .iter()
-        .find(|h| h.button() == Some(s))
-        .map(|&h| of(h))
-}
 
 /// The accent of a Collections or Recipe Book category: its skill's hue. General stays neutral (None), and
 /// Special is gold.

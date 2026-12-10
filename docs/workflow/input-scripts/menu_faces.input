@@ -1,0 +1,168 @@
+# Menu overhaul check (1280x720): the Workbench takes real items, the face buttons morph the Pack between
+# Inventory, Hearthbook and Creative, and a bag click no longer greys the book. Needs cheats = true for /gamemode.
+wait_ms 6000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 4000
+give orvale:oak_log 12
+give orvale:sap 4
+give orvale:plank 8
+key tap KeyM
+wait 12
+expect book open
+shot mo_01_book
+# A press on a bag slot used to lift the Pack's layer over the book and grey it.
+mouse move 416 403
+wait 3
+mouse down left
+mouse up left
+wait 4
+shot mo_02_book_after_bag_click
+mouse move 640 255
+wait 3
+mouse down left
+mouse up left
+wait 12
+shot mo_03_workbench
+# Workbench: pick up the logs from hotbar slot 1, put them in the first cell, craft once, then clear.
+mouse move 415 584
+wait 3
+mouse down left
+mouse up left
+wait 3
+mouse move 461 179
+wait 3
+mouse down left
+mouse up left
+wait 6
+expect count orvale:oak_log 0
+shot mo_04_bench_logs
+mouse move 631 223
+wait 3
+mouse down left
+mouse up left
+wait 6
+log bench_crafted
+shot mo_05_bench_crafted
+mouse move 631 223
+wait 3
+mouse down right
+mouse up right
+wait 6
+expect count orvale:oak_log 11
+shot mo_06_bench_cleared
+# Drag planks from hotbar slot 3 into the middle cell.
+drag 527 584 505 223 10
+wait 8
+shot mo_07_bench_drag
+log bench_drag
+mouse move 631 223
+wait 3
+mouse down right
+mouse up right
+wait 4
+# Face buttons: Inventory, then back to the Hearthbook, with frames part-way.
+mouse move 815 88
+wait 3
+mouse down left
+mouse up left
+wait 1
+shot mo_08_to_gear_mid
+wait 12
+expect book closed
+expect pack open
+shot mo_09_gear
+mouse move 867 88
+wait 3
+mouse down left
+mouse up left
+wait 1
+shot mo_10_to_book_mid
+wait 12
+expect book open
+shot mo_11_book_back
+key tap KeyE
+wait 12
+expect book closed
+expect pack open
+key tap KeyE
+wait 10
+expect pack closed
+# Creative: E opens the creative face; tabs, search, and the switch to the Hearthbook and back.
+chat open
+chat type /gamemode creative
+chat send
+wait 10
+key tap KeyE
+wait 1
+shot mo_12_creative_open_mid
+wait 12
+expect pack open
+expect creative tab 0
+shot mo_13_creative
+mouse move 489 142
+wait 3
+mouse down left
+mouse up left
+wait 8
+expect creative tab 2
+shot mo_14_creative_tab
+mouse move 409 142
+wait 3
+mouse down left
+mouse up left
+wait 4
+menu type log
+wait 8
+shot mo_15_creative_search
+mouse move 815 88
+wait 3
+mouse down left
+mouse up left
+wait 1
+shot mo_16_creative_to_book_mid
+wait 1
+shot mo_17_creative_to_book_mid2
+wait 12
+expect book open
+shot mo_18_book_from_creative
+mouse move 867 88
+wait 3
+mouse down left
+mouse up left
+wait 12
+shot mo_19_creative_again
+mouse move 763 88
+wait 3
+mouse down left
+mouse up left
+wait 1
+shot mo_20_creative_to_gear_mid
+wait 12
+expect book closed
+shot mo_21_gear_in_creative
+mouse move 867 88
+wait 3
+mouse down left
+mouse up left
+wait 12
+# A click on the first grid item takes a stack; a click on an empty bag slot puts it there.
+mouse move 416 197
+wait 3
+mouse down left
+mouse up left
+wait 3
+mouse move 472 403
+wait 3
+mouse down left
+mouse up left
+wait 6
+shot mo_22_creative_took
+log creative_took
+key tap KeyE
+wait 10
+expect pack closed
+shot mo_23_closed
+quit

@@ -96,11 +96,6 @@ fn boxed(c: [f32; 3], s: [f32; 3], rgb: Rgb) -> Piece {
     )
 }
 
-fn scale(c: Rgb, k: f32) -> Rgb {
-    let m = |v: u8| (v as f32 * k).round().clamp(0.0, 255.0) as u8;
-    [m(c[0]), m(c[1]), m(c[2])]
-}
-
 /// The sprite a plant block is drawn with, in the world when placed and as its item. Every cross-shaped block in
 /// `blocks::DEFS` has one (a test checks).
 pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
@@ -599,6 +594,8 @@ pub fn block_look(id: BlockId) -> Look {
 /// The model of an ingredient material that is not a block.
 fn material_look(key: &str) -> Option<Look> {
     Some(match key {
+        "orvale:iron_ingot" => ingot_look(3),
+        "orvale:gold_ingot" => small(forge::ingot(&forge::GOLD), GOLD),
         "orvale:sunbrass_ingot" => ingot_look(4),
         "orvale:azure_steel_ingot" => ingot_look(5),
         "orvale:glow_steel_ingot" => ingot_look(6),

@@ -24,6 +24,8 @@
 //!   expect pack|chat|menu open|closed
 //!   expect selected <slot>        the hotbar slot picked, 0 to 8
 //!   give <item> <n>               put n of <item> in the bag, as a pickup would (setup for a check)
+//!   collect <item> <n>            count n of <item> in the Collections, as a break would (a tier claimed shows its card)
+//!   expect card open|closed       the collection unlock card is on screen and armed for a click or the book key
 //!   quit                          end the run here
 //!
 //! Key names are winit's KeyCode names: KeyA to KeyZ, Digit0 to Digit9, Escape, Tab, Space, Enter, Backspace,
@@ -79,6 +81,10 @@ pub enum Check {
     Book(bool),
     Chat(bool),
     Menu(bool),
+    /// The collection unlock card is on screen and armed.
+    Card(bool),
+    /// The debug plate's preset: `fps`, `compact` or `full` (F3 steps through them).
+    Debug(String),
     Selected(usize),
     /// The creative window's selected tab: 0 is All, then the categories in order.
     CreativeTab(usize),
@@ -149,11 +155,18 @@ pub enum Act {
         /// A reforge prefix's bare name, e.g. `swift`, for gear.
         prefix: Option<String>,
     },
+    /// Counts `n` of the item in the Collections, as breaking its block would.
+    Collect {
+        item: String,
+        n: u32,
+    },
     Chat(bool),
     /// Types this text into the open chat box, as keys would.
     ChatType(String),
     /// Types this text into the focused menu field (egui text), as the window's text input would.
     MenuType(String),
+    /// A key for the focused menu field: `enter`, `up` or `down` (`menu key enter`).
+    MenuKey(egui::Key),
     /// Sends the open chat box's line, as Enter does.
     ChatSend,
     Shot(String),
@@ -401,6 +414,21 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ops.push(Op::Act(Act::MenuType(text.to_string())));
         return Ok(());
     }
+    // `menu key <enter|up|down>` presses that key in the focused menu field, such as a search bar.
+    if let Some(name) = code
+        .trim_start()
+        .trim_end_matches('\r')
+        .strip_prefix("menu key ")
+    {
+        let key = match name.trim() {
+            "enter" => egui::Key::Enter,
+            "up" => egui::Key::ArrowUp,
+            "down" => egui::Key::ArrowDown,
+            other => return Err(format!("menu key: unknown key `{other}` (enter, up, down)")),
+        };
+        ops.push(Op::Act(Act::MenuKey(key)));
+        return Ok(());
+    }
     // `say <line>` opens the chat box, types the line and sends it, as a player would. A line that starts with a
     // slash runs as a command, for example `say /tp 0 80 0`.
     if let Some(text) = line.trim().strip_prefix("say ") {
@@ -508,7 +536,12 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "pack", s] => ops.push(Op::Act(Act::Expect(Check::Pack(open(s)?)))),
         ["expect", "book", s] => ops.push(Op::Act(Act::Expect(Check::Book(open(s)?)))),
         ["expect", "chat", s] => ops.push(Op::Act(Act::Expect(Check::Chat(open(s)?)))),
+        ["expect", "card", s] => ops.push(Op::Act(Act::Expect(Check::Card(open(s)?)))),
         ["expect", "menu", s] => ops.push(Op::Act(Act::Expect(Check::Menu(open(s)?)))),
+        ["expect", "debug", s] if matches!(*s, "fps" | "compact" | "full") => {
+            ops.push(Op::Act(Act::Expect(Check::Debug(s.to_string()))))
+        }
+        ["expect", "debug", _] => return Err("say fps, compact or full".into()),
         ["expect", "bind", action, text] => ops.push(Op::Act(Act::Expect(Check::Bind {
             action: action.to_string(),
             text: text.to_string(),
@@ -608,6 +641,10 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             item: item.to_string(),
             n: num(n)?,
             prefix: Some(prefix.to_string()),
+        })),
+        ["collect", item, n] => ops.push(Op::Act(Act::Collect {
+            item: item.to_string(),
+            n: num(n)?,
         })),
         ["quit"] => ops.push(Op::Act(Act::Quit)),
         _ => return Err("unknown line".into()),
@@ -891,5 +928,17 @@ mod tests {
         assert_eq!(r.shot_request(), Some("a"));
         assert!(r.advance(now).is_empty()); // held until the shot is saved
         assert!(!r.done());
+    }
+}
+
+#[cfg(test)]
+mod pan_script_tests {
+    #[test]
+    fn fast_pan_script_parses() {
+        let text = include_str!("../../../docs/workflow/input-scripts/pan_fast_turns.input");
+        assert!(
+            super::parse(text).is_ok(),
+            "pan_fast_turns.input does not parse"
+        );
     }
 }

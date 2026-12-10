@@ -9,6 +9,8 @@ mod icons;
 mod morph;
 mod options;
 mod pause;
+pub mod recipe_hits;
+pub mod search;
 mod splash;
 mod title;
 mod versions;
@@ -85,6 +87,12 @@ pub struct Menu {
     pub listening: Option<usize>,
     /// The Controls tab's search text: it filters the binds by name, bind or section.
     pub bind_query: String,
+    /// The options search: one bar for every setting, with room for other menus to add hits.
+    pub search: search::Search,
+    /// The row the search just jumped to (its label and the time it was reached, NaN until drawn); it glows briefly.
+    pub focus: Option<(String, f64)>,
+    /// A search hit that belongs to another menu (a recipe, a Hearthbook page): the menu that owns it takes it from here.
+    pub pending_jump: Option<search::Hit>,
     /// Seconds since the title screen came up. It drives the title's opening animation; the app sets it
     /// each frame (real time in the game, a fixed time in captures).
     pub intro: f32,
@@ -170,7 +178,12 @@ impl Menu {
                 true
             }
             Page::Options => {
-                self.go(self.back);
+                // Esc clears the search first, then leaves.
+                if self.search.active() {
+                    self.search.clear();
+                } else {
+                    self.go(self.back);
+                }
                 false
             }
             Page::Seed | Page::Time | Page::Season => {
@@ -363,8 +376,12 @@ pub struct Builtin {
     menu: Menu,
     /// The biome entry card: the rules and the card on screen (see `biome_card.rs`).
     biome: crate::biome_card::BiomeCard,
+    /// The collection unlock card (see `tier_card.rs`).
+    tier: crate::tier_card::TierCard,
     /// The Pack's book (M). The window draws the HUD through a shared reference, so the book sits in a cell.
     book: std::cell::RefCell<book::Book>,
+    /// The items the options search can name, for its recipe hits.
+    recipe_items: recipe_hits::Items,
 }
 
 impl Builtin {
@@ -373,6 +390,7 @@ impl Builtin {
     pub fn new() -> Builtin {
         // The item tooltips the engine HUD draws (hotbar and empty gear slots) come from this crate.
         terrane_app::hud::set_tip_source(&crate::hud_tip::ITEM_TIPS);
+        terrane_app::hud::set_label_tips(&crate::hud_label_tip::LABEL_TIPS);
         let capture_on = std::env::var_os("TERRANE_CAPTURE").is_some();
         let mut menu = if capture_on {
             let mut m = Menu::default();
@@ -382,10 +400,14 @@ impl Builtin {
             Menu::title()
         };
         menu.glass = wanted_by_env();
+        let recipe_items = recipe_hits::Items::default();
+        menu.search.register(recipe_items.provider());
         Builtin {
             menu,
             biome: Default::default(),
+            tier: Default::default(),
             book: Default::default(),
+            recipe_items,
         }
     }
 }
@@ -406,6 +428,33 @@ impl terrane_app::game::Game for Builtin {
 
     fn biome_preset(&mut self, name: &str, now: f32) {
         self.biome.preset(name, now);
+    }
+
+    fn tier_up(&mut self, key: &str, tier: u32, now: f32) {
+        self.tier.tier_up(key, tier, now);
+    }
+
+    fn tier_card_preset(&mut self, name: &str, now: f32) {
+        self.tier.preset(name, now);
+    }
+
+    fn tier_card_ui(&self, ctx: &Context, now: f32, hub_key: &str) {
+        self.tier.ui(ctx, now, hub_key);
+    }
+
+    fn tier_card_answerable(&self, now: f32) -> bool {
+        self.tier.answerable(now)
+    }
+
+    fn tier_card_dismiss(&mut self, now: f32) -> bool {
+        self.tier.dismiss(now)
+    }
+
+    fn book_show_collections(&self) {
+        use orvale_core::hub::{collections::Cat, Tile};
+        self.book
+            .borrow_mut()
+            .go(book::BookPage::Category(Tile::Collections, Cat::Mining));
     }
 
     fn biome_card_ui(&self, ctx: &Context, now: f32) {
@@ -430,24 +479,14 @@ impl terrane_app::game::Game for Builtin {
         self.book.borrow_mut().draw(ctx, frame, hud, profile)
     }
 
-    fn creative_strip(
-        &self,
-        ctx: &egui::Context,
-        rect: egui::Rect,
-        hud: &mut terrane_app::hud::Hud,
-        profile: &mut Self::Profile,
-    ) {
-        creative::strip(ctx, rect, hud, profile);
-    }
-
     fn creative(
         &self,
         ctx: &egui::Context,
+        frame: terrane_app::game::BookFrame,
         hud: &mut terrane_app::hud::Hud,
         profile: &mut Self::Profile,
-        open: f32,
     ) {
-        creative::show(ctx, hud, profile, open);
+        creative::show(ctx, frame, hud, profile);
     }
 
     fn book_back(&self) -> bool {
@@ -517,7 +556,26 @@ impl terrane_app::game::Game for Builtin {
         if !io.glass_ok {
             self.menu.glass = false;
         }
-        show(ctx, &mut self.menu, io.settings, io.seed)
+        // A search for an item name also lists its recipes (in a world, not on the title); the list of known items is
+        // kept fresh while one is typed.
+        if self.menu.on_title_backdrop() {
+            self.recipe_items.clear();
+        } else if self.menu.search.active() {
+            self.recipe_items.refresh(io.profile, io.hud.creative_mode);
+        }
+        let mut acts = show(ctx, &mut self.menu, io.settings, io.seed);
+        // A chosen recipe hit opens the Hearthbook on that item. Hits for other owners stay where the search left them.
+        if let Some(item) = self
+            .menu
+            .pending_jump
+            .as_ref()
+            .and_then(|hit| recipe_hits::item_of(&hit.target))
+        {
+            self.menu.pending_jump = None;
+            self.book.get_mut().land_on(item);
+            acts.push(Act::OpenBook);
+        }
+        acts
     }
 
     fn hud_buttons(
@@ -554,6 +612,9 @@ impl terrane_app::game::Game for Builtin {
                 n => n.parse().ok(),
             });
             book.page = book::page_named(rest.trim_start_matches('_'));
+            // The recipe viewer's presets: `+q=iron` types a search, `+stars` opens the star list, `+tab=used` or
+            // `+tab=raw` picks an item page's tab, `+card=1` its second card.
+            book.capture_viewer(name);
             return;
         }
         match preset_page(name) {
@@ -563,6 +624,17 @@ impl terrane_app::game::Game for Builtin {
                 self.menu.hover_button = name.split('+').any(|s| s == "hover").then_some("Options");
                 self.menu.tab = preset.tab;
                 self.menu.tab_reveal.pose(1.0);
+                // `find_<words>` types into the options search and `jump_<label>` lights a row, with `_` for a space,
+                // so a capture can show the results list or a row after a jump.
+                self.menu.search.clear();
+                self.menu.focus = None;
+                for part in name.split('+') {
+                    if let Some(t) = part.strip_prefix("find_") {
+                        self.menu.search.text = t.replace('_', " ");
+                    } else if let Some(t) = part.strip_prefix("jump_") {
+                        self.menu.focus = Some((t.replace('_', " "), f64::NAN));
+                    }
+                }
                 self.menu.glass = preset.glass;
                 // The morph is held still in a capture: at rest, or at TERRANE_MORPH_AT seconds into a change
                 // from TERRANE_MORPH_FROM (`title` or `pause`, default pause).

@@ -90,11 +90,19 @@ impl Gpu {
         let mut calls = 0;
         if let Some(c) = self.culler.as_mut() {
             c.write_params(&self.queue, frustum);
-            let timing = self.timer.as_ref().map(|t| t.compute(gpu_time::CULL_A));
+            let timing = self
+                .timer
+                .as_ref()
+                .filter(|t| t.armed())
+                .map(|t| t.compute(gpu_time::CULL_A));
             c.cull(&self.device, &mut encoder, &self.pool, timing);
         }
         {
-            let timing = self.timer.as_ref().map(|t| t.render(gpu_time::MAIN));
+            let timing = self
+                .timer
+                .as_ref()
+                .filter(|t| t.armed())
+                .map(|t| t.render(gpu_time::MAIN));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -155,15 +163,26 @@ impl Gpu {
                 &self.shadow_bind,
             );
             // The sky last, behind everything: its depth test keeps it to the pixels the world left empty.
-            pass.set_bind_group(0, &self.bind, &[]);
-            pass.set_bind_group(1, &self.shadow_bind, &[]);
-            pass.set_pipeline(&self.sky_pipeline);
-            pass.draw(0..3, 0..1);
+            // With TERRANE_SKY_HALF the sky is drawn after this pass instead (sky_half.rs).
+            if self.sky_half.is_none() {
+                pass.set_bind_group(0, &self.bind, &[]);
+                pass.set_bind_group(1, &self.shadow_bind, &[]);
+                pass.set_pipeline(&self.sky_pipeline);
+                pass.draw(0..3, 0..1);
+            }
+        }
+        if let Some(sky) = self.sky_half.as_ref() {
+            sky.draw_half(&mut encoder, &self.bind);
+            sky.draw_composite(&mut encoder, &view, &self.bind);
         }
         lap.end(crate::frame_stats::WORLD_DRAW);
         // Water comes last so it blends over all the opaque world.
         {
-            let timing = self.timer.as_ref().map(|t| t.render(gpu_time::WATER));
+            let timing = self
+                .timer
+                .as_ref()
+                .filter(|t| t.armed())
+                .map(|t| t.render(gpu_time::WATER));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main 2"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -219,32 +238,16 @@ impl Gpu {
         lap.end(crate::frame_stats::WATER);
         // Screen-space god rays over the water (godrays.rs). The pass reads the depth buffer and has none of its own,
         // so it runs after the water and before the hand and the HUD. cam[3] is 1 while the eye is under the water.
-        if self.godrays.enabled() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("godrays"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            self.godrays.draw(
-                &self.queue,
-                &mut pass,
-                &self.bind,
-                g.view_proj,
-                g.cam[3] > 0.5,
-                g.sky_time[2],
-            );
-        }
+        self.godrays.run(
+            &self.queue,
+            &mut encoder,
+            &view,
+            &self.bind,
+            g.view_proj,
+            [g.sky_sun[0], g.sky_sun[1], g.sky_sun[2]],
+            g.cam[3] > 0.5,
+            g.sky_time[2],
+        );
         // The first-person hand: its own pass, with the depth cleared, so it draws over the finished world and never
         // clips into a wall. It is lit and fogged like the world (same globals and shadow map).
         if self.actors.has_hand() {
@@ -400,7 +403,7 @@ impl Gpu {
         gpu_time::slow("submit", t_submit);
         self.waits[1] = t_submit.elapsed().as_secs_f32() * 1e3;
         let t_timer = Instant::now();
-        if let Some(t) = self.timer.as_mut() {
+        if let Some(t) = self.timer.as_mut().filter(|t| t.busy()) {
             t.after_submit();
             t.collect(&self.device);
         }

@@ -33,8 +33,8 @@ be rebound in Options. Esc opens the pause menu (Esc again closes it: Resume, Se
 | Folder | What is in it |
 | --- | --- |
 | `crates/terrane_core` | World generation, chunk storage, meshing, level of detail, cache, saves. No dependencies. Tested. |
-| `crates/terrane_app` | Window, renderer and menus (wgpu 24, winit 0.30), capture mode. |
-| `crates/terrane_ui` | Engine UI layer: egui drawn over the wgpu frame (egui 0.31, the release for wgpu 24). |
+| `crates/terrane_app` | Window, renderer and menus (wgpu 30, winit 0.30), capture mode. |
+| `crates/terrane_ui` | Engine UI layer: egui drawn over the wgpu frame (egui 0.38, with egui-wgpu 0.38). |
 | `crates/terrane_props` | Instanced fine-voxel props (plants and other small meshes) drawn with wgpu. |
 | `crates/orvale_core` | Orvale game code: version, settings file, Orvale look tokens, build palette, Hearthbook data and sprites, plant placement, breaking, game modes. Depends on `terrane_core`. |
 | `crates/orvale_launcher` | The launcher window (eframe, glow): version, settings, Play. |

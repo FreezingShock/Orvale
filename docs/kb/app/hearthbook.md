@@ -56,3 +56,5 @@ for the Calendar page.
 - `memory/decisions/2026/2026-12-06-hearthbook-in-the-pack.md`: this design.
 - `memory/decisions/2026/2026-12-06-hearthbook-main-layout.md`: the tile order (Storage and the blank row changed).
 - `docs/game/HEARTHBOOK.md`: the design note (game content).
+- Recipe viewer (10 Dec): `BookPage::Item(key)`, `Book.viewer: viewer::State` (query, stars, tab, card, trail), pages in `menu/book/viewer.rs`, data in `orvale_core::hub::viewer`. `go()` keeps the item trail; `back()` pops it. Stars set through `Nav.star`. A search hit from the options menu lands via `Book::land_on` and `Act::OpenBook` (`menu/recipe_hits.rs`). `Hud.menu_typing` makes the app swallow keys while the book's search box has the keyboard. Decision: `memory/decisions/2026/2026-12-10-recipe-viewer.md`.
+

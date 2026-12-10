@@ -6,7 +6,7 @@ use crate::cull;
 use crate::render::shadow::shadow_matrix;
 use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 use orvale_core::mode::GameMode;
 use std::time::Instant;
 use terrane_core::block::BlockId;
@@ -115,6 +115,10 @@ impl App {
         {
             let now = self.started.elapsed().as_secs_f32();
             let feet = Vec3::from_array(self.player.body.feet);
+            // Thrown items fly and slide on the blocks before anything else looks at them.
+            let collision = &self.collision;
+            self.hud
+                .step_tosses(now, |x, y, z| collision.solid_at(x, y, z));
             // Spectator walks over drops without taking them.
             if self.mode.mode().can_interact() {
                 self.hud.pick_up(&mut self.profile, feet, now);
@@ -329,20 +333,33 @@ impl App {
                     let count = count
                         + orvale_core::gameplay::loot::fortune_extra(block, cell, mods.fortune);
                     // Collections count what the break gives, the same drops the world spawns.
+                    let mut tiers: Vec<(&str, Vec<u32>)> = Vec::new();
                     if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
                     {
-                        self.profile.collections.record(key, count);
+                        tiers.push((key, self.profile.collections.record(key, count)));
                     }
                     if let Some(key) =
                         orvale_core::gameplay::loot::bonus_drop(block, cell, mods.ore_luck)
                     {
-                        self.profile.collections.record(key, 1);
+                        tiers.push((key, self.profile.collections.record(key, 1)));
                     }
                     // Ripe wheat also gives its seeds (1 to 3), counted the same way the world spawns them.
                     if let Some((key, n)) =
                         orvale_core::gameplay::loot::seeds_for_block(block, cell)
                     {
-                        self.profile.collections.record(key, u32::from(n));
+                        tiers.push((key, self.profile.collections.record(key, u32::from(n))));
+                    }
+                    for (key, claimed) in tiers {
+                        for tier in claimed {
+                            super::notify::tier_up_effects(
+                                &mut self.profile.collections,
+                                &mut *self.game,
+                                key,
+                                tier,
+                                now,
+                                self.capture.is_none(),
+                            );
+                        }
                     }
                     self.hud.broke_n(block, cell, count, mods.ore_luck, now);
                     let centre = Vec3::new(
@@ -518,10 +535,21 @@ impl App {
             .set_origin([self.player.pos.x, self.player.pos.y, self.player.pos.z]);
         gpu.pool.instant = self.capture.is_some();
         gpu.advance_pool(dt, self.spawn_settle);
+        // With TERRANE_GPU_TIME=f3, GPU pass timing runs while F3 shows the compact or full preset (see `gpu_time.rs`).
+        if let Some(t) = gpu.timer.as_mut() {
+            t.arm(self.fps.expanded());
+        }
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
         };
         self.triangles = triangles;
+        // What this frame cost the CPU (its own work, not the waits on the display) feeds the debug plate.
+        {
+            let [acquire, _, present] = gpu.waits;
+            let total = t_frame.elapsed().as_secs_f32() * 1e3;
+            self.fps
+                .record_work(dt, (total - acquire - present).max(0.0), acquire + present);
+        }
         // The draw's own spans come from inside `draw`; the time since the last mark is the draw's share.
         let mut spans = lap.ms;
         for (s, &d) in spans.iter_mut().zip(gpu.spans.iter()) {
@@ -599,6 +627,7 @@ impl App {
             } else if !self.startup_settled && fs.settled() {
                 self.startup_settled = true;
                 crate::startup::mark("settled");
+                crate::test_fault::fire(&gpu.device);
                 fs.note(&crate::startup::line());
             }
         }
@@ -751,7 +780,7 @@ impl App {
                 self.hud.hidden = !(p.name.starts_with("hud_") || p.name.starts_with("item_"));
                 crate::gpu_time::set_label(&p.name);
                 self.fps.capture_on = p.name.starts_with("fps_");
-                self.fps.expanded = matches!(p.name.as_str(), "fps_debug" | "fps_aim" | "fps_ram");
+                self.fps.preset = crate::hud::fps::Preset::for_capture(&p.name);
                 self.item_title.pin(
                     p.name.starts_with("hud_title")
                         || p.name.starts_with("hud_shift")
@@ -853,6 +882,7 @@ impl App {
                                 | "hud_tip_armour"
                                 | "hud_tip_sword"
                                 | "hud_tip_chest"
+                                | "hud_tip_bar"
                                 | "hud_tip_stats"
                                 | "hud_tip_verdant"
                                 | "hud_icons_ore"
@@ -861,27 +891,38 @@ impl App {
                         );
                     self.hud.set_pack_open(pack_on);
                     self.hud.pack_motion.pose(if pack_on { 1.0 } else { 0.0 });
-                    self.hud.set_book_open(book_shot);
-                    self.hud
-                        .book_t
-                        .pose(swap.unwrap_or(if book_shot { 1.0 } else { 0.0 }));
+                    // The creative grid shows on All, with nothing typed in its search, settled: no rise, no turn.
+                    let creative_shot =
+                        matches!(p.name.as_str(), "hud_creative" | "hud_creative_search")
+                            || p.name.starts_with("hud_rarity_creative");
+                    let face = if creative_shot {
+                        crate::hud::Face::Creative
+                    } else if book_shot {
+                        crate::hud::Face::Book
+                    } else {
+                        crate::hud::Face::Gear
+                    };
+                    self.hud.set_face(face);
+                    self.hud.pose_face();
+                    if let Some(swap) = swap {
+                        // A swap held part-way: gear to book.
+                        self.hud.gear_t.pose(1.0 - swap);
+                        self.hud.book_t.pose(swap);
+                    }
+                    if !pack_on {
+                        self.hud.book_open = false;
+                        self.hud.creative_open = false;
+                    }
                     if book_shot {
                         // The book reads the player's button progress, so the shot carries some.
                         self.profile.buttons = orvale_core::hub::sample_profile().buttons;
                     }
                     // The grid preset holds one log in the first cell, so the output shows the plank recipe.
                     if p.name == "hud_grid" {
-                        self.hud.grid = [Some(("orvale:oak_log", 1)), None, None, None];
+                        self.hud.grid = [None; orvale_core::gameplay::slots::CELLS];
+                        self.hud.grid[0] = Some(("orvale:oak_log", 1));
                     }
                     self.hud.craft_open = p.name == "hud_craft";
-                    // The creative window opens on All, with nothing typed in its search.
-                    self.hud.creative_open =
-                        matches!(p.name.as_str(), "hud_creative" | "hud_creative_search")
-                            || p.name.starts_with("hud_rarity_creative");
-                    // The capture shows the window settled: no rise, no turn.
-                    self.hud
-                        .creative_t
-                        .pose(if self.hud.creative_open { 1.0 } else { 0.0 });
                     self.hud.creative_turn.pose(1.0);
                     if self.hud.creative_open {
                         self.hud.creative_tab = 0;
@@ -908,6 +949,7 @@ impl App {
                         "hud_tip_armour" => Some(crate::hud::Demo::TipArmour),
                         "hud_tip_sword" => Some(crate::hud::Demo::TipSword),
                         "hud_tip_chest" => Some(crate::hud::Demo::TipChest),
+                        "hud_tip_bar" => Some(crate::hud::Demo::TipBar),
                         "hud_tip_stats" => Some(crate::hud::Demo::TipStats),
                         "hud_tip_verdant" => Some(crate::hud::Demo::TipVerdant),
                         _ => None,
@@ -921,6 +963,7 @@ impl App {
                 self.chat_preset(p.name.as_str());
                 self.toast_preset(p.name.as_str());
                 self.biome_preset(p.name.as_str());
+                self.tier_card_preset(p.name.as_str());
                 self.sky_preset(p.name.as_str());
                 self.mode_toast_preset(p.name.as_str());
                 let _ = self.to_world.send(Cmd::Camera([

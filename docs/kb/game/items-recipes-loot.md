@@ -16,6 +16,11 @@ Everything here is pure data and rules in `crates/orvale_core/src/gameplay/` plu
   search), `from_grid(cells, bag)` (what the Pack's 2 by 2 grid makes), `craft(recipe, inventory)` (takes the ingredients,
   puts the output in the bag; `Result` error if short), `kind_name`. The Pack, the crafting window and the Hearthbook's
   Recipe Book read the same list.
+- `gameplay/recipe_sets.rs`: the recipe families built from the block tables (slabs, slab to block, stairs, doors, sticks and
+  chests for every plank). `recipe::list()` builds gear + `BLOCK_RECIPES` + these once. No two recipes may share an
+  ingredient set (the grid is shapeless). Decision 2026-12-10-recipe-links-and-sets.
+- `gameplay/smelting.rs`: furnace smelts, alloys and fuels. There is no furnace menu in play yet (10 Dec), so the recipe
+  viewer shows these as Furnace cards and the grid makes the same metals with coal (`BLOCK_RECIPES`, "The forge").
 - `gameplay/loot.rs`: `material_for_block(block, cell)`, `bonus_for_block(block, cell)` (a second, rarer drop). Any block
   that can be put down and has no table drops itself, as an item in its own name. A trunk gives a log, leaves may give
   a sapling.
@@ -31,7 +36,7 @@ Everything here is pure data and rules in `crates/orvale_core/src/gameplay/` plu
 - `gameplay/reforge.rs`: prefixes. A reforge pays a cost and rerolls the one prefix by weight.
 - `gameplay/rng.rs`: `Rng`, SplitMix64. Seeded, cloneable, so a drop or a reforge replays exactly.
 - `gameplay/effect.rs`: what a numeric effect changes. A new kind of effect needs a variant here and a line in `Modifiers::apply`.
-- `item_look.rs` (about 700 lines): one model per item (flat-coloured boxes on a grid), used for the icon, the drop, and
+- `item_look.rs` (about 1,150 lines): one model per item (flat-coloured boxes on a grid), used for the icon, the drop, and
   the held item. Blocks, armour and trinkets are drawn here.
 - `item_forge.rs`: the forge style for tools, swords and materials. Pixel patterns per tier, eight metal swatches, and
   material shapes (ingots, bars, gems, lumps, dust piles), all fine voxels a sixteenth of a unit. `item_look` calls it.

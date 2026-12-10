@@ -536,6 +536,11 @@ fn clump(
                 if e > 0.55 && e <= 1.0 && roll < 0.15 + 0.35 * (e - 0.55) / 0.45 {
                     continue;
                 }
+                // The core: about a third of the cells go, so the crown has air pockets inside and light and sky
+                // show through its holes instead of landing on the next leaf face (Nate, 10 Dec: see-through).
+                if e <= 0.55 && roll < 0.33 {
+                    continue;
+                }
                 out.push((x, c.1 + dy, z, leaf_at(r)));
             }
         }

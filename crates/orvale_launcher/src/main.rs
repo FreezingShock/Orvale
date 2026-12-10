@@ -7,6 +7,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod crash;
+mod graphics;
 mod panorama;
 mod process;
 mod single;
@@ -63,6 +64,8 @@ const REPO: &str = "https://github.com/FreezingShock/Orvale";
 /// Commits added to the update feed each time the user scrolls near its end.
 const PAGE: usize = 20;
 const SHEET_TIME: f32 = 0.28;
+/// The buttons in the icon row under the worlds: Settings, Graphics, Update history, GitHub, Check origin.
+const ICONS: usize = 5;
 /// Modal dialogs: the width, and the most height they take on a tall window.
 const MODAL_WIDTH: f32 = 680.0;
 const MODAL_MAX_HEIGHT: f32 = 720.0;
@@ -185,6 +188,7 @@ enum Sheet {
     Settings,
     Updates,
     Help,
+    Graphics,
 }
 
 /// An update in progress: the stage label, the ring, and the last few lines of output.
@@ -372,11 +376,13 @@ struct Launcher {
     /// How many feed entries are shown. Grows by `PAGE` as the user scrolls down.
     feed_shown: usize,
     sheet: Option<Sheet>,
+    /// The Graphics sheet: preset cards and the "Test this PC" run (see `graphics.rs`).
+    graphics: graphics::State,
     carousel: Carousel,
     /// A baked set that finished, to show on the next frame (see `panorama`).
     pending_set: Option<PathBuf>,
     /// How far each icon-row pill is open, 0 closed to 1 open, eased frame by frame.
-    icon_open: [f32; 4],
+    icon_open: [f32; ICONS],
     /// Set once the launcher has started an update by itself, so a failed update is not retried on a loop.
     auto_started: bool,
     /// Set after Play starts the game with the launcher left open.
@@ -441,7 +447,8 @@ impl Launcher {
             notes: patch_notes::load(),
             feed_shown: PAGE,
             sheet: None,
-            icon_open: [0.0; 4],
+            graphics: graphics::State::new(),
+            icon_open: [0.0; ICONS],
             auto_started: false,
             game_started: false,
             game_child: None,
@@ -494,6 +501,11 @@ impl Launcher {
     /// Start the game, then close the launcher if the settings say so. The game gets the launcher's memory, thread
     /// and cheat settings as environment variables, and the launch arguments on its command line.
     fn play(&mut self, ctx: &egui::Context, seed: Option<u64>) {
+        if self.graphics.busy() {
+            self.update_error =
+                Some("A graphics test is running. Wait for it, or cancel it.".into());
+            return;
+        }
         let Some(exe) = game_path(&self.settings.game_folder) else {
             self.update_error = Some("Could not find the game folder.".into());
             return;
@@ -922,14 +934,20 @@ impl Launcher {
     /// The icon row: four buttons in one fixed row, no wrap. Hovering one eases it open into a pill with its label
     /// beside the icon. The pill is drawn over its neighbours, so no button moves.
     fn icon_row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        const LABELS: [&str; 4] = ["Settings", "Update history", "GitHub", "Check origin"];
-        let icons: [fn(&egui::Painter, Pos2, f32, theme::Rgb); 4] =
-            [ui::gear, ui::list, ui::link, ui::refresh];
+        const LABELS: [&str; ICONS] = [
+            "Settings",
+            "Graphics",
+            "Update history",
+            "GitHub",
+            "Check origin",
+        ];
+        let icons: [fn(&egui::Painter, Pos2, f32, theme::Rgb); ICONS] =
+            [ui::gear, graphics::icon, ui::list, ui::link, ui::refresh];
         const SIZE: f32 = 40.0;
         const GAP: f32 = 8.0;
         let font = egui::FontId::new(theme::SIZE_LABEL, FontFamily::Name("text-bold".into()));
         // The pill's full width: the icon, then the label with room to breathe.
-        let open_w: [f32; 4] = std::array::from_fn(|i| {
+        let open_w: [f32; ICONS] = std::array::from_fn(|i| {
             let text = ui.painter().layout_no_wrap(
                 LABELS[i].to_owned(),
                 font.clone(),
@@ -937,12 +955,14 @@ impl Launcher {
             );
             SIZE + 8.0 + text.size().x + 12.0
         });
-        // The row is as wide as three closed icons plus the widest open pill, so it never wraps.
+        // The row is as wide as four closed icons plus the widest open pill, so it never wraps.
         let max_w = open_w.iter().copied().fold(0.0, f32::max);
-        let (row, _) =
-            ui.allocate_exact_size(Vec2::new(3.0 * (SIZE + GAP) + max_w, SIZE), Sense::hover());
+        let (row, _) = ui.allocate_exact_size(
+            Vec2::new((ICONS as f32 - 1.0) * (SIZE + GAP) + max_w, SIZE),
+            Sense::hover(),
+        );
         // Each icon's left edge is set by the pills before it, so an open pill pushes its neighbours right.
-        let layout = |open: &[f32; 4]| -> [f32; 4] {
+        let layout = |open: &[f32; ICONS]| -> [f32; ICONS] {
             let mut x = row.left();
             std::array::from_fn(|i| {
                 let at = x;
@@ -959,11 +979,12 @@ impl Launcher {
         // The first button, in order, whose current reach holds the pointer. It is the one drawn on top.
         let pointer = ui.input(|i| i.pointer.hover_pos());
         let lefts_now = layout(&self.icon_open);
-        let hovered = pointer
-            .and_then(|p| (0..4).find(|&i| reach(i, lefts_now[i], self.icon_open[i]).contains(p)));
+        let hovered = pointer.and_then(|p| {
+            (0..ICONS).find(|&i| reach(i, lefts_now[i], self.icon_open[i]).contains(p))
+        });
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
         let mut animating = false;
-        for i in 0..4 {
+        for i in 0..ICONS {
             let target = if hovered == Some(i) { 1.0 } else { 0.0 };
             self.icon_open[i] += (target - self.icon_open[i]) * (1.0 - (-dt * 16.0).exp());
             if (target - self.icon_open[i]).abs() > 0.005 {
@@ -977,17 +998,17 @@ impl Launcher {
         }
         // This frame's positions, after easing. The closed squares sit at these left edges.
         let lefts = layout(&self.icon_open);
-        let base: [Rect; 4] = std::array::from_fn(|i| {
+        let base: [Rect; ICONS] = std::array::from_fn(|i| {
             Rect::from_min_size(Pos2::new(lefts[i], row.top()), Vec2::splat(SIZE))
         });
         // Hit areas: each icon's square first, then any open pill on top of them.
-        let mut clicked = [false; 4];
+        let mut clicked = [false; ICONS];
         for (i, rect) in base.iter().enumerate() {
             clicked[i] |= ui
                 .interact(*rect, Id::unique(("icon", i)), Sense::click())
                 .clicked();
         }
-        for i in 0..4 {
+        for i in 0..ICONS {
             if self.icon_open[i] > 0.02 {
                 let hit = reach(i, lefts[i], self.icon_open[i]);
                 clicked[i] |= ui
@@ -996,7 +1017,7 @@ impl Launcher {
             }
         }
         // Closed buttons first, the hovered pill last so it sits over its neighbours.
-        let mut order: Vec<usize> = (0..4).filter(|&i| hovered != Some(i)).collect();
+        let mut order: Vec<usize> = (0..ICONS).filter(|&i| hovered != Some(i)).collect();
         order.extend(hovered);
         for i in order {
             let t = self.icon_open[i];
@@ -1042,12 +1063,15 @@ impl Launcher {
             };
         }
         if clicked[1] {
-            self.sheet = Some(Sheet::Updates);
+            self.sheet = Some(Sheet::Graphics);
         }
         if clicked[2] {
+            self.sheet = Some(Sheet::Updates);
+        }
+        if clicked[3] {
             ctx.open_url(egui::OpenUrl::new_tab(REPO));
         }
-        if clicked[3] && !matches!(self.update, Status::Checking) {
+        if clicked[4] && !matches!(self.update, Status::Checking) {
             self.start_check();
         }
     }
@@ -1271,6 +1295,7 @@ fn pager_arrow(ui: &mut egui::Ui, id: Id, left: bool) -> egui::Response {
 impl eframe::App for Launcher {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain_events();
+        self.graphics.poll();
         let ctx = ui.ctx().clone();
         self.finish_confirmation();
         self.check_handover(&ctx);
@@ -1738,7 +1763,12 @@ impl Launcher {
             self.sheet == Some(Sheet::Help),
             SHEET_TIME,
         );
-        let t = t_settings.max(t_updates).max(t_help);
+        let t_graphics = ctx.animate_bool_with_time(
+            Id::unique("sheet_graphics"),
+            self.sheet == Some(Sheet::Graphics),
+            SHEET_TIME,
+        );
+        let t = t_settings.max(t_updates).max(t_help).max(t_graphics);
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.sheet = None;
         }
@@ -1771,6 +1801,23 @@ impl Launcher {
                 |ui, h| {
                     changed = settings_body(ui, &mut self.settings, ram, h);
                 },
+            ) {
+                close = true;
+            }
+            if changed {
+                self.save();
+            }
+        }
+        if t_graphics > 0.0 {
+            let mut changed = false;
+            let mut body = |ui: &mut egui::Ui, h: f32| changed = self.graphics_body(ui, h);
+            if modal_panel(
+                ctx,
+                Id::unique("graphics_modal"),
+                screen,
+                t_graphics,
+                "Graphics",
+                &mut body,
             ) {
                 close = true;
             }

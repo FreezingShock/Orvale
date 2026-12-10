@@ -19,6 +19,30 @@ fn main() {
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
     };
     let hash = git(&["rev-parse", "--short=7", "HEAD"]).unwrap_or_default();
+    // Rebuild the label when HEAD moves. Without this, a checkout to another commit keeps the hash of the first
+    // build in that tree (the PC's worktree showed a stale label for this reason). `--git-path` finds the real file
+    // in a worktree, where .git is a file, and is relative to `dir`.
+    // On a branch, HEAD names a ref file that moves on each commit; watch it too when it is a loose file (a
+    // packed ref has no file, and a missing path would make cargo rerun this script on every build).
+    let mut watch = Vec::new();
+    if let Some(head) = git(&["rev-parse", "--git-path", "HEAD"]) {
+        watch.push(head);
+    }
+    // The index changes on `git add` and checkout, so the '+' dirty mark is rechecked when it does.
+    if let Some(index) = git(&["rev-parse", "--git-path", "index"]) {
+        watch.push(index);
+    }
+    if let Some(r) = git(&["symbolic-ref", "-q", "HEAD"]) {
+        if let Some(path) = git(&["rev-parse", "--git-path", &r]) {
+            watch.push(path);
+        }
+    }
+    for p in watch {
+        let full = PathBuf::from(&dir).join(&p);
+        if full.exists() {
+            println!("cargo:rerun-if-changed={}", full.display());
+        }
+    }
     let dirty = git(&["status", "--porcelain"]).is_some_and(|s| !s.is_empty());
     let label = match (hash.is_empty(), dirty) {
         (true, _) => String::new(),

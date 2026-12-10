@@ -534,9 +534,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "options" | "options_controls" | "options_keys" | "options_sound"
             | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
             | "chat_box" | "chat_tp" | "chat_give" | "chat_give_later" | "chat_give_scrolled"
-            | "toast_stack" | "toast_burst" | "biome_card" | "biome_card_enter"
-            | "night_village" | "noon_village" | "time" | "season" | "versions" | "fps_counter"
-            | "fps_debug" | "fps_ram" => {
+            | "toast_stack" | "toast_burst" | "biome_card" | "biome_card_enter" | "tier_card"
+            | "tier_card_wind" | "tier_card_open" | "tier_card_rows" | "tier_card_exit"
+            | "tier_card_iron" | "night_village" | "noon_village" | "time" | "season"
+            | "versions" | "fps_counter" | "fps_debug" | "fps_ram" | "fps_compact" | "fps_full" => {
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
@@ -644,6 +645,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             "leaves_edge" => (Vec3::new(-210.0, 74.0, 84.0), 0.5, 0.15),
             "leaves_under" => (Vec3::new(-210.0, 72.0, 80.0), 0.0, 0.5),
+            // Fins A/B spots (10 Dec): the same canopy as `leaves` (-205, 80, 85), seen along the leaves_mid direction
+            // from 30 and from 80 blocks back, at eye level 88 (seed 7).
+            "leaves_30" => (Vec3::new(-183.8, 88.0, 63.8), 0.45, -0.12),
+            "leaves_80" => (Vec3::new(-148.4, 88.0, 28.4), 0.45, -0.12),
             // On the plaza at eye height, looking steeply down at the paving about 3 blocks ahead, inside reach: the
             // target outline.
             // edit_break breaks the aimed block and edit_place puts one back on the face it looks at, once the camera
@@ -751,6 +756,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_tip_armour"
             | "hud_tip_sword"
             | "hud_tip_chest"
+            | "hud_tip_bar"
             | "hud_tip_stats"
             | "hud_tip_verdant"
             | "hud_icons_ore"
@@ -862,6 +868,42 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Straight down over the spawn village from 60 blocks up (seed 7 has grass round it). For the LOD seam
             // stripes use `plaza` on seed 2026, where the plateau shows them at the level rings.
             "spawn_top" => (Vec3::new(-6.0, ground + 60.0, -6.0), FRAC_PI_4, -1.35),
+            // Standing inside each village building, a step past its door, to judge the furniture (seed 7).
+            // The roofs hide the rooms from outside, so the camera is placed in the room.
+            "interior_cottage" => (
+                Vec3::new(-13.5, ground + 2.4, 19.4),
+                std::f32::consts::FRAC_PI_2,
+                -0.2,
+            ),
+            "interior_tavern" => (
+                Vec3::new(-19.6, ground + 2.4, -8.0),
+                std::f32::consts::PI,
+                -0.25,
+            ),
+            "interior_tavern_up" => (
+                Vec3::new(-19.6, ground + 6.4, -8.0),
+                std::f32::consts::PI,
+                -0.25,
+            ),
+            "interior_smithy" => (
+                Vec3::new(8.0, ground + 2.4, -21.6),
+                -std::f32::consts::FRAC_PI_2,
+                -0.2,
+            ),
+            "interior_chapel" => (Vec3::new(21.6, ground + 2.4, -14.0), 0.0, -0.2),
+            "interior_barn" => (Vec3::new(25.6, ground + 2.6, 14.0), 0.0, -0.2),
+            // A river meeting the sea on seed 7 at x 472, z -380: before the coastal settle rule its water stood 2 blocks
+            // over the sea in a step (`mouthprobe point 7 472 -380`). Wide, then close.
+            "river_mouth" => (
+                Vec3::new(452.0, 60.0, -350.0),
+                (-32.0f32).atan2(22.0),
+                (-13.0f32 / 38.8).atan(),
+            ),
+            "river_mouth_close" => (
+                Vec3::new(462.0, 52.0, -366.0),
+                (-14.0f32).atan2(10.0),
+                (-5.0f32 / 17.2).atan(),
+            ),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),

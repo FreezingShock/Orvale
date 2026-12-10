@@ -28,6 +28,7 @@ impl Gpu {
             .expect("No graphics adapter found. Orvale needs a GPU with Vulkan, Direct3D 12 or Metal, and an up-to-date driver.");
         startup::mark("adapter");
         startup::set_backend(&format!("{:?}", adapter.get_info().backend));
+        startup::set_adapter(&adapter.get_info().name);
         // Multi-draw is an optional feature. Ask for it only where the culler will use it.
         let cull_mode = gpu_cull::Mode::from_env();
         // Indirect draws also need a non-zero first instance, which carries the level of detail.
@@ -506,8 +507,21 @@ impl Gpu {
             config.format,
             &layout,
             &std::env::var("TERRANE_GODRAYS").unwrap_or_default(),
+            crate::godrays::half_for(&std::env::var("TERRANE_GODRAYS_HALF").unwrap_or_default()),
         );
-        godrays.set_depth(&device, &depth);
+        godrays.set_depth(&device, &depth, config.width, config.height);
+        let sky_half =
+            crate::sky_half::enabled_for(&std::env::var("TERRANE_SKY_HALF").unwrap_or_default())
+                .then(|| {
+                    crate::sky_half::Pass::new(
+                        &device,
+                        config.format,
+                        &layout,
+                        &depth,
+                        config.width,
+                        config.height,
+                    )
+                });
         let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
         let ui = terrane_ui::Ui::new(&window, &device, config.format);
@@ -524,6 +538,7 @@ impl Gpu {
             config,
             depth,
             godrays,
+            sky_half,
             world_pipeline,
             leaf_pipeline,
             sky_pipeline,

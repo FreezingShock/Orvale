@@ -28,8 +28,8 @@ Read when you build, run or capture the game or the launcher. The always-read ru
   start) and `mesa-vulkan-drivers` (or the game fails at surface creation). Run under `xvfb-run` and take the
   shot with `import -window root`. Software Vulkan is not the PC's GPU, so judge looks only roughly.
 - **`xvfb-run` can drop the app's stderr when called directly.** Wrap it: `xvfb-run -a sh -c "app 7 2>file"`. Otherwise `TERRANE_GPU_TIME` prints nothing, and the run looks silent rather than broken.
-- **`Cargo.lock` lists wgpu 30 next to wgpu 24.** Optional dependencies get locked even when nothing builds them.
-  Check what is built with `cargo tree -p terrane_app -i wgpu` (must show 24.0.5 only), not with the lock.
+- **`Cargo.lock` can list more than one version of a crate.** Optional dependencies get locked even when nothing builds them.
+  Check what is built with `cargo tree -p terrane_app -i wgpu` (must show 30.0.2 only), not with the lock.
 
 - **The game binary also needs ALSA headers on Linux.** The no-default-features note covers terrane_app only. cargo build -p orvale_game still failed in alsa-sys until libasound2-dev and pkg-config were installed. Instead: On a Linux container run: apt-get install -y libasound2-dev pkg-config, then cargo build --release -p orvale_game --locked. Then run captures under xvfb-run with libxkbcommon-x11-0 and mesa-vulkan-drivers.
 
@@ -51,6 +51,7 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 
 - **Headless frame waits drift on slow boxes.** Headless runs cost about 0.8 s a frame on this box, so a wait of N frames is not a fixed time. Keybinds and creative checks failed some steps at different points in two runs (9 Dec). Instead: After opening a menu, use wait_ms (wall clock), not wait N. Compare a failing run against clean main before blaming the branch.
 
+- **Headless keybinds check hangs.** docs/workflow/input-scripts/keybinds_rebind_check.input stops after forward_unbound on origin/main too (9 Dec), with no report, until the timeout. Not caused by a feature branch. Instead: Do not read a hang as a PR failure. Check the same script on main first, then tell the owner of the script. The script has no quit line, so add quit to a temp copy when you need a report.
 - **Reused quiet.sh label hides the real log.** Two runs used the same label, so the log file was the older run. A pass looked like a fail and the test error was missed behind a tail -2. Instead: Give each run its own label, or read the command's own output with grep for '^error' and '^test result'.
 - **egui-wgpu must match the wgpu major, and egui 0.36 is the first that uses wgpu 30.** Checking the crates.io index showed egui-wgpu 0.33 and 0.34 use wgpu 27 and 29, and 0.36 to 0.38 use wgpu 30. So wgpu 30 cannot be bumped alone. egui 0.31 to 0.38 is a large API change (Context::run became run_ui, RendererOptions, RawInput modifiers, MouseWheel phase and source). Instead: Before bumping wgpu, read each egui-wgpu version's wgpu requirement from the crates.io index (https://index.crates.io). Plan the wgpu and egui bump as one branch, and count compile errors per crate first.
 - **Linux game build needs ALSA headers.** cargo build -p orvale_game failed in alsa-sys (pkg-config alsa missing). --no-default-features did not avoid it, because orvale_game still pulls alsa-sys. Instead: Install libasound2-dev and pkg-config first. Headless captures also need libxkbcommon-x11-0, or terrane_app panics at start (Linux, Xvfb).
@@ -63,3 +64,10 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **Stills kept old art after a change.** The panorama bake was reused because only the file's presence was checked (bake.txt was added, 9 Dec). Instead: Bump BAKE_REV in orvale_launcher panorama.rs whenever the bake's look changes. Not yet seen on a PC: verify the new stills on the PC run.
 
 - **Headless launcher capture.** The launcher panicked on 'libxkbcommon-x11.so could not be loaded' under Xvfb until the packages were installed, and the launcher has no capture preset. Instead: Run tools/setup_linux.sh first, then LIBGL_ALWAYS_SOFTWARE=1 xvfb-run, XDG_CONFIG_HOME pointing at a scratch folder (seeds history.tsv and notes.tsv), and xdotool mousemove then click to open a sheet, then import -window root. Seen on Linux software GL only, not on the PC.
+- **cargo fmt --all rewrites other threads' files.** Running cargo fmt --all on a branch also reformatted crates/terrane_core/src/tree.rs, which main had left unformatted, and the diff grew by a file nobody asked for. Instead: Run cargo fmt on your own files (rustfmt <file>) or revert unrelated files with git checkout before you commit.
+
+- **A benchmark shares the card with the launcher's own game runs.** The launcher bakes its panorama pictures by running the game headless at start. A graphics test during a bake would have measured both. The test now waits on panorama::BAKING. Instead: Before timing the game from the launcher, check for other game runs the launcher started (panorama bake, a play in progress).
+
+- **egui Id::new is deprecated in the launcher's eframe.** Id::new warns in eframe 0.37 and the launcher uses Id::unique everywhere. Warnings do not fail CI, so it only shows in the build log. Instead: Use egui::Id::unique(("name", key)) for ids in the launcher.
+
+- **rustfmt on new code fails the lint check.** A new Rust change passed the build and the headless runs, then the lint job failed on rustfmt line wrapping. Instead: Run cargo fmt --all -- --check before pushing, and run cargo fmt on the files you changed.

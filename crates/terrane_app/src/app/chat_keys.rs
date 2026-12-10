@@ -487,6 +487,18 @@ impl App {
             queued: self.world_stats.queued,
             ram: self.world_stats.ram,
             budget_mb: crate::memory::memory_mb_from_env(),
+            gpu_timer: self.gpu.as_ref().is_some_and(|g| g.timer.is_some()),
+            gpu_ms: self
+                .gpu
+                .as_ref()
+                .and_then(|g| g.timer.as_ref())
+                .and_then(|t| t.last_ms()),
+            daylight: self.sky.time.daylight(&self.sky.cal),
+            chunks_loaded: self.world_stats.chunks,
+            cores: std::thread::available_parallelism().map_or(0, |n| n.get()),
+            mesh_threads: crate::mesher::threads(),
+            adapter: crate::startup::adapter(),
+            backend: crate::startup::backend(),
         }
     }
 
@@ -511,15 +523,26 @@ impl App {
         if self.capture.is_some() || now >= self.readout_next {
             self.readout_next = now + READOUT_INTERVAL;
             self.readout_shown = self.sample_readout();
+            self.fps.refresh_stats();
+            self.readout_layout
+                .build(self.fps.preset, &self.readout_shown, &self.fps);
+        } else if self.fps.expanded() && self.readout_layout.built_for != self.fps.preset {
+            // F3 was pressed between samples: build the new preset's rows now, so it opens at once.
+            self.fps.refresh_stats();
+            self.readout_layout
+                .build(self.fps.preset, &self.readout_shown, &self.fps);
         }
         let readout = &self.readout_shown;
         self.fps.animate(now);
+        self.readout_layout
+            .step(now, self.fps.reveal.linear() == 0.0, instant);
         let Some(gpu) = self.gpu.as_mut() else { return };
         let chat: &Chat = &self.chat;
         let glass = gpu.glass_ok;
         // The toasts share this egui pass: a second `run` in one frame sends its font uploads to the wrong pass.
         let toasts = &self.toasts;
         let fps = &self.fps;
+        let layout = &self.readout_layout;
         let title = &self.item_title;
         let title_look = crate::hud::item_title::Look {
             text: theme::CREAM,
@@ -531,6 +554,11 @@ impl App {
             numeral: theme::GLOW,
             accent: theme::EMBER,
             muted: theme::MUTED,
+            faint: theme::FAINT,
+            // The graph's bars: a moss green, the sunset gold, and a warm red that stays clear of the sky's colours.
+            good: theme::RARITY_UNCOMMON,
+            slow: theme::EMBER,
+            hitch: [0xE2, 0x6B, 0x5C],
             numeral_size: 16.0,
             label_size: 15.0,
         };
@@ -654,10 +682,11 @@ impl App {
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
             game.biome_card_ui(ctx, now);
+            game.tier_card_ui(ctx, now, &hub_key);
             // The fullscreen map covers the screen, so the corner readouts and the date wait under it.
             let map_open = map.full.open;
             if fps_on && !map_open {
-                crate::hud::readout::show(ctx, fps, &fps_look, readout);
+                crate::hud::readout::show(ctx, fps, layout, &fps_look, readout);
             } else {
                 crate::hud::readout::clear_bottom(ctx);
             }
@@ -691,8 +720,7 @@ impl App {
                     hud,
                     profile,
                     &|ctx, frame, hud, profile| game.book(ctx, frame, hud, profile),
-                    &|ctx, hud, profile, open| game.creative(ctx, hud, profile, open),
-                    &|ctx, rect, hud, profile| game.creative_strip(ctx, rect, hud, profile),
+                    &|ctx, frame, hud, profile| game.creative(ctx, frame, hud, profile),
                 );
                 crate::menu::liquid::set_slide(
                     ctx,

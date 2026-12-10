@@ -57,12 +57,12 @@ The full list is in `docs/REFERENCE.md`, with every preset and script line. Keep
 ## Preset names (from `presets` in `capture.rs`)
 
 Some names below are game views (village, dwarf, button, HUD). The code that lists them is `terrane_app`, which is on `KNOWN_BREAKS`. Grouped by what they check: spawn and village views (`spawn`, `plaza`, `stand_plaza`, `village_aerial`, `village_fields`,
-`village_orchard`, `village_windows`); far and ring views (`far_view`, `ring_band`, `ring_water`, `ring_spawn`, `island_close`,
+`village_orchard`, `village_windows`); far and ring views (`far_view`, `ring_band`, `ring_water`, `island_close`,
 `terraces`, `shelf_high`); plants (`plants_meadow`, `plants_pine`, `plants_desert`, `plants_highland`, `plants_snow`,
 `plants_steppe`, `plants_winter`, `plants_night`); sea and water (`waterline`, `underwater`, `underwater_godrays`,
 `underwater_up`, `sea_low`, `sea_high_noon`, `sea_high_back`, `shore_band`); sky (`sky_rays`, `sky_night`, `sky_aurora`,
 `night_sky_up`, `night_village`); character and hand (`dwarf_third_person`, `dwarf_flight`, `dwarf_fly_chase`,
-`dwarf_hold`, `hand_hold_axe`, `hand_swing`, `spectator_inside`); HUD and menus (`fps_debug`, `fps_aim`,
+`dwarf_hold`, `hand_hold_<item>` (for example `hand_hold_iron_axe`), `hand_swing`, `spectator_inside`); HUD and menus (`fps_debug`, `fps_aim`,
 `hud_chat_box`, `hud_drops_close`, `hud_tip_tool`, `button_plaza`, `button_close`, `button_line`); and the timed sets
 `dwarf_walk` and `dwarf_run` (eight frames each), `near_far` (four frames), and `spawn_relief`.
 
@@ -81,7 +81,7 @@ Some names below are game views (village, dwarf, button, HUD). The code that lis
 
 - Read-back of a frame only on capture frames (`Shot`), not every frame.
 - The frame log's settled mode keeps streaming bursts out of the numbers.
-- `TERRANE_GPU_TIME` costs a little per frame; leave it off for FPS numbers.
+- `TERRANE_GPU_TIME=1` arms the pass timer all run; `=f3` only while F3 shows Compact or Full. A PC run (10 Dec, 3060 Ti) saw p50 unchanged but p99 of 24 to 34 ms against 5.5 ms with `=1`, before the stderr print moved to its own thread: re-measure p99 before trusting FPS numbers taken with the timer on.
 - Benches run the same view as the app (radius and levels), so numbers match what the game does.
 
 ## How to test (the capture loop)

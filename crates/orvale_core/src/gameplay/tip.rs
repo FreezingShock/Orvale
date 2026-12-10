@@ -19,8 +19,26 @@ pub struct Content {
     pub set: Option<crate::stats::SetSection>,
     /// Small tags above the footer. Each has its text and whether it is a highlight (drawn in the rarity colour).
     pub tags: Vec<String>,
-    /// The bottom line: rarity and kind, in caps.
+    /// The bottom line: rarity and kind, in caps. The tooltip does not draw it (the header already says both).
     pub footer: String,
+    /// Gem sockets, one per slot: the gem's colour when it is filled, None when empty. Empty list = no sockets section.
+    pub gems: Vec<Option<crate::theme::Rgb>>,
+    /// The item's ability, when it has one. None for every item until abilities exist.
+    pub ability: Option<Ability>,
+    /// A flavour line under the ability. None = no lore.
+    pub lore: Option<String>,
+}
+
+/// An item ability: a name with its trigger, a description, and an optional cooldown and cost. Text uses the chat
+/// colour tags of `chat_palette` ("hits &c30% &7of your &cStrength").
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ability {
+    pub name: String,
+    /// The trigger tag beside the name, e.g. "RIGHT CLICK" or "PASSIVE".
+    pub trigger: String,
+    pub text: String,
+    pub cooldown_s: Option<f32>,
+    pub cost: Option<u32>,
 }
 
 /// The content of a stack's tooltip. Pure, so it can be tested.
@@ -41,6 +59,9 @@ pub fn content(stack: &Stack) -> Option<Content> {
                 set: None,
                 tags,
                 footer,
+                gems: Vec::new(),
+                ability: None,
+                lore: None,
             })
         }
         Stack::Gear(gear) => gear_content(gear, footer),
@@ -105,6 +126,9 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         set,
         tags,
         footer,
+        gems: Vec::new(),
+        ability: None,
+        lore: None,
     })
 }
 
@@ -268,6 +292,26 @@ pub fn sample_content() -> Content {
         set: None,
         tags: Vec::new(),
         footer: String::new(),
+        gems: Vec::new(),
+        ability: None,
+        lore: None,
+    }
+}
+
+#[cfg(test)]
+mod section_tests {
+    use super::super::item::Gear;
+    use super::*;
+
+    /// No item has gem sockets, an ability or lore yet (Nate, 10 Dec): the tooltip shows none of those sections.
+    #[test]
+    fn no_item_has_sockets_abilities_or_lore_yet() {
+        for def in super::data::ITEMS {
+            let Some(c) = content(&Stack::Gear(Gear::new(def.key))) else {
+                continue;
+            };
+            assert!(c.gems.is_empty() && c.ability.is_none() && c.lore.is_none());
+        }
     }
 }
 

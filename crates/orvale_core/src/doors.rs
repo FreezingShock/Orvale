@@ -92,7 +92,7 @@ fn face(wood: usize) -> Face {
     let (b, l, d, glass, style) = LOOKS[wood];
     let (base, light, dark, glass) = (hx(b), hx(l), hx(d), hx(glass));
     let mut f: Face = [[Some(base); 16]; 32];
-    let mut rect = |f: &mut Face, x0: usize, y0: usize, x1: usize, y1: usize, c: Option<Rgb>| {
+    let rect = |f: &mut Face, x0: usize, y0: usize, x1: usize, y1: usize, c: Option<Rgb>| {
         for y in y0..=y1 {
             for x in x0..=x1 {
                 f[y][x] = c;

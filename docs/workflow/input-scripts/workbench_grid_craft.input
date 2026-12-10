@@ -1,8 +1,8 @@
-# Workbench grid: open the Hearthbook's Workbench (anvil tile, row 2), click the first recommendation (Plank, the
-# bag-sized slot on the right) to lay its ingredient into the grid, craft once, then shift-click the output to craft
-# the rest of the bag, and check the bag's counts. Then right-click the grid to clear it.
-# Coordinates are window pixels at 1280x720: Workbench tile (640, 262); first recommendation slot (702, 231);
-# grid cell 0 (461, 180); output (631, 224). Bag: 8 oak logs, 2 sap.
+# Workbench grid (10 Dec: real slots): open the Hearthbook's Workbench (anvil tile, row 2), click the first
+# recommendation (Plank) to move one log from the bag into the grid, craft once, shift-click the recommendation to lay
+# out every log the bag holds, shift-click the output to craft them all, then right-click the output to clear.
+# Coordinates are window pixels at 1280x720: Workbench tile (640, 255); first recommendation slot (702, 231);
+# grid cell 0 (461, 180); output (631, 224). Bag: 8 oak logs, 2 sap. Clicks are move, wait, down, up.
 give orvale:oak_log 8
 give orvale:sap 2
 wait_ms 3000
@@ -10,35 +10,74 @@ click left 640 466
 wait_ms 2500
 key tap KeyM
 wait 40
-click left 640 262
+mouse move 640 255
+wait 3
+mouse down left
+mouse up left
 wait 40
 expect count orvale:oak_log 8
 shot wb_empty
-# Click the Plank recommendation: the grid holds one oak log. The bag keeps its logs: the grid is a plan.
+# Click the Plank recommendation: one log leaves the bag for the grid (the cells are real slots).
 mouse move 702 231
 wait 6
-click left 702 231
+mouse down left
+mouse up left
 wait 20
 shot wb_plank_laid_out
-expect count orvale:oak_log 8
-# Plain click on the output: one craft, one log for four planks.
-click left 631 224
+expect count orvale:oak_log 7
+# Plain click on the output: one craft, the log in the grid for four planks.
+mouse move 631 224
+wait 3
+mouse down left
+mouse up left
 wait 20
 expect count orvale:oak_log 7
 expect count plank 4
 shot wb_one_craft
-# Shift-click on the output: the rest of the bag, seven more crafts (28 planks), all 8 logs gone.
+# Shift-click the recommendation: all seven logs move into the grid.
 key down ShiftLeft
 wait 4
-click left 631 224
+mouse move 702 231
+wait 3
+mouse down left
+mouse up left
+wait 20
+expect count orvale:oak_log 0
+# Shift-click on the output: seven more crafts (28 planks).
+mouse move 631 224
+wait 3
+mouse down left
+mouse up left
 wait 20
 key up ShiftLeft
 wait 10
 expect count orvale:oak_log 0
 expect count plank 32
 shot wb_shift_craft
-# Right-click the grid to clear it. The bag is unchanged.
-click right 461 180
+# Put two planks back in the grid by hand (right-click places one at a time), then right-click the output to clear.
+mouse move 527 584
+wait 3
+mouse down left
+mouse up left
+wait 4
+mouse move 461 180
+wait 3
+mouse down right
+mouse up right
+wait 3
+mouse down right
+mouse up right
+wait 3
+mouse move 527 584
+wait 3
+mouse down left
+mouse up left
+wait 6
+expect count plank 30
+mouse move 631 224
+wait 3
+mouse down right
+mouse up right
 wait 20
 expect count plank 32
 shot wb_cleared

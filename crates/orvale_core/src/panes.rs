@@ -180,10 +180,6 @@ fn glass_colour() -> Rgb {
 mod tests {
     use super::*;
 
-    fn none(_: i32, _: i32, _: i32) -> BlockId {
-        0
-    }
-
     fn pane() -> BlockId {
         pane_id().expect("pane block")
     }

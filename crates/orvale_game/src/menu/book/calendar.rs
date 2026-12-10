@@ -45,6 +45,8 @@ fn event_tip(e: &Event, ahead: Option<u64>) -> Tip {
         hint: String::new(),
         accent: Some(e.kind.colour()),
         item: None,
+        bar: None,
+        rewards: Vec::new(),
     }
 }
 
@@ -81,6 +83,8 @@ fn day_tip(day: &data::Day) -> Tip {
         hint: String::new(),
         accent: day.events.first().map(|e| e.kind.colour()),
         item: None,
+        bar: None,
+        rewards: Vec::new(),
     }
 }
 
@@ -185,7 +189,11 @@ fn body(ui: &mut Ui, inner: Rect, book: &Book, cas: &Cascade, tips: &mut Tips) {
             Align2::CENTER_CENTER,
             &day.number.to_string(),
             body_font(13.0),
-            if day.today { theme::CREAM } else { theme::FAINT },
+            if day.today {
+                theme::CREAM
+            } else {
+                theme::FAINT
+            },
             1.0,
         );
         // One dot per event kind along the bottom edge.
