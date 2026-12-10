@@ -3,7 +3,7 @@
 //! else with a goal can use it. On hover-open the fill eases in and the left number counts up; the numbers are set
 //! in Micro 5 (whole-pixel size) with a shadow so they read on both the fill and the empty track.
 
-use egui::{pos2, vec2, Align2, Color32, Context, Id, Painter, Pos2, Shape, Stroke};
+use egui::{pos2, vec2, Color32, Context, Id, Painter, Pos2, Shape, Stroke};
 use orvale_core::theme;
 use terrane_app::hud::{colour, TipBar};
 use terrane_app::menu::look::{digits_width, paint_digits};
@@ -30,17 +30,9 @@ const FOOTER_H: f32 = 18.0;
 pub fn tip_progress_height(bar: &TipBar) -> f32 {
     DIVIDER_H
         + BAR_H
-        + if bar.label.is_some() {
-            PLATE_H + PLATE_GAP
-        } else {
-            0.0
-        }
+        + if bar.label.is_some() { PLATE_H + PLATE_GAP } else { 0.0 }
         + if bar.percent { PERCENT_H } else { 0.0 }
-        + if bar.footer.is_some() {
-            DIVIDER_H + FOOTER_H
-        } else {
-            0.0
-        }
+        + if bar.footer.is_some() { DIVIDER_H + FOOTER_H } else { 0.0 }
 }
 
 /// A number with thousands commas: `52704` -> `52,704`.
@@ -120,65 +112,25 @@ fn fill(p: &Painter, poly: Vec<Pos2>, c: Color32) {
     }
 }
 
-fn diamond(p: &Painter, c: Pos2, r: f32, col: Color32) {
-    p.add(Shape::convex_polygon(
-        vec![
-            c + vec2(0.0, -r),
-            c + vec2(r, 0.0),
-            c + vec2(0.0, r),
-            c + vec2(-r, 0.0),
-        ],
-        col,
-        Stroke::NONE,
-    ));
-}
-
-/// The royal divider: a gold diamond with a lit core and a small diamond either side, and two rules that end in a
-/// small cap beside the ornament and fade out toward the outer edges.
-fn royal_divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
-    // Snapped to pixel centres so the 1 px rules and every diamond share one exact middle line.
-    let cx = (at.x + width / 2.0).floor() + 0.5;
+/// A plain divider: one thin rule across the width, pixel-snapped.
+fn divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
     let y = (at.y + 6.0).floor() + 0.5;
-    let rule = mix(rgb, theme::RULE, 0.3);
-    let steps = 24;
-    let inner = 20.0;
-    let reach = width / 2.0 - inner;
-    for side in [-1.0_f32, 1.0] {
-        for i in 0..steps {
-            let (t0, t1) = (i as f32 / steps as f32, (i + 1) as f32 / steps as f32);
-            let fade = (1.0 - t0).powf(1.3);
-            p.line_segment(
-                [
-                    pos2(cx + side * (inner + reach * t0), y),
-                    pos2(cx + side * (inner + reach * t1), y),
-                ],
-                Stroke::new(1.0_f32, colour(rule).gamma_multiply(fade)),
-            );
-        }
-        // The end cap: a short upright tick with a dot beyond it, toward the ornament.
-        p.line_segment(
-            [
-                pos2(cx + side * inner, y - 3.0),
-                pos2(cx + side * inner, y + 3.0),
-            ],
-            Stroke::new(1.0_f32, colour(rgb)),
-        );
-        diamond(p, pos2(cx + side * (inner - 4.0), y), 1.5, colour(rgb));
-        diamond(
-            p,
-            pos2(cx + side * 12.0, y),
-            2.5,
-            colour(mix(rgb, [0, 0, 0], 0.2)),
-        );
-    }
-    diamond(p, pos2(cx, y), 5.5, colour(mix(rgb, [0, 0, 0], 0.45)));
-    diamond(p, pos2(cx, y), 4.5, colour(rgb));
-    diamond(p, pos2(cx, y), 2.5, colour(mix(rgb, [255, 255, 255], 0.55)));
+    p.line_segment(
+        [pos2(at.x, y), pos2(at.x + width, y)],
+        Stroke::new(1.0_f32, colour(mix(rgb, theme::RULE, 0.55))),
+    );
 }
 
 /// Draws the bar with its top-left at `at`, `width` wide, and returns the height used. `id` names the bar for the
 /// animation: draw the same `id` every frame the tip is open.
-pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, bar: &TipBar) -> f32 {
+pub fn tip_progress(
+    p: &Painter,
+    ctx: &Context,
+    id: Id,
+    at: Pos2,
+    width: f32,
+    bar: &TipBar,
+) -> f32 {
     let k = reveal(ctx, id);
     let rgb = bar.rgb;
     let frac = if bar.need == 0 {
@@ -188,7 +140,7 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
     };
 
     let cx = at.x + width / 2.0;
-    royal_divider(p, at, width, rgb);
+    divider(p, at, width, rgb);
     let mut y = at.y + DIVIDER_H;
 
     if bar.percent {
@@ -205,14 +157,7 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
         let mid = y + PERCENT_H / 2.0 - 1.0;
         p.galley(pos2(x0, mid - head.size().y / 2.0), head, Color32::WHITE);
         let c = colour(mix(rgb, [255, 255, 255], 0.2));
-        paint_digits(
-            p,
-            pos2(x0 + hw, mid + 1.0),
-            Align2::LEFT_CENTER,
-            &num,
-            NUM_SIZE,
-            c,
-        );
+        paint_digits(p, pos2(x0 + hw, mid + 1.0), Align2::LEFT_CENTER, &num, NUM_SIZE, c);
         y += PERCENT_H;
     }
 
@@ -226,12 +171,7 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
         let w = g.size().x + 44.0;
         let (l, r) = (cx - w / 2.0, cx + w / 2.0);
         let s = 7.0;
-        let outer = [
-            pos2(l + s, y),
-            pos2(r - s, y),
-            pos2(r, y + PLATE_H),
-            pos2(l, y + PLATE_H),
-        ];
+        let outer = [pos2(l + s, y), pos2(r - s, y), pos2(r, y + PLATE_H), pos2(l, y + PLATE_H)];
         fill(p, outer.to_vec(), colour(mix(rgb, [0, 0, 0], 0.55)));
         let inner = [
             pos2(l + s + 1.5, y + 2.0),
@@ -250,12 +190,7 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
 
     // Track: a trapezoid, wide at the top and slanted in at the bottom, in a bevelled rim.
     let (l, r) = (at.x, at.x + width);
-    let rim = [
-        pos2(l, y),
-        pos2(r, y),
-        pos2(r - SLANT, y + BAR_H),
-        pos2(l + SLANT, y + BAR_H),
-    ];
+    let rim = [pos2(l, y), pos2(r, y), pos2(r - SLANT, y + BAR_H), pos2(l + SLANT, y + BAR_H)];
     fill(p, rim.to_vec(), colour(mix(rgb, [0, 0, 0], 0.45)));
     let m = 2.0;
     let track = [
@@ -293,31 +228,20 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
     ] {
         // Right-aligned in its slot: the count grows leftward and stays against the slash.
         let (ax, anchor) = (x + w, Align2::RIGHT_CENTER);
-        paint_digits(
-            p,
-            pos2(ax + 2.0, row_y + 2.0),
-            anchor,
-            &text,
-            NUM_SIZE,
-            Color32::from_black_alpha(190),
-        );
+        paint_digits(p, pos2(ax + 2.0, row_y + 2.0), anchor, &text, NUM_SIZE, Color32::from_black_alpha(190));
         paint_digits(p, pos2(ax, row_y), anchor, &text, NUM_SIZE, c);
         x += w;
     }
 
     y += BAR_H;
     if let Some(text) = bar.footer {
-        royal_divider(p, pos2(at.x, y), width, rgb);
+        divider(p, pos2(at.x, y), width, rgb);
         let g = p.layout_no_wrap(
             text.to_owned(),
             terrane_app::hud::body_bold(14.0),
             colour([0xFF, 0xFF, 0x55]),
         );
-        p.galley(
-            pos2(cx - g.size().x / 2.0, y + DIVIDER_H + 1.0),
-            g,
-            Color32::WHITE,
-        );
+        p.galley(pos2(at.x, y + DIVIDER_H + 1.0), g, Color32::WHITE);
     }
     tip_progress_height(bar)
 }
