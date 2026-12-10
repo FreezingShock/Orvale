@@ -360,6 +360,9 @@ const HOLES_SHELL = 0.53;
 const HOLES_SHELL2 = 0.57;
 
 fn leaf_texels(dist: f32) -> f32 {
+    // Within LEAF_FINE blocks a leaf texel is 1/32 block, so a canopy at arm's length reads as many small leaves
+    // instead of a few big squares.
+    if (dist < LEAF_FINE) { return 32.0; }
     if (dist < 36.0) { return 16.0; }
     if (dist < 80.0) { return 8.0; }
     if (dist < 180.0) { return 4.0; }
@@ -367,12 +370,15 @@ fn leaf_texels(dist: f32) -> f32 {
     return 1.0;
 }
 
-// Leaf cards (kind 7) stand in for each leaf block's own face (kind 5): the faces are dropped and the cards drawn.
-// Past CARD_NEAR (blocks) the cards are dropped and the faces come back, so the distant canopy stays a solid mass of
-// holed faces. Within CARD_CLOSE of the camera a card is mostly holes, so a close card reads as a few loose pixels
-// instead of a hard-edged slab. Both use the texel holes below.
-const CARD_CLOSE = 4.0;
-const CARD_NEAR = 48.0;
+// A face under fins keeps only FACE_HOLES of its texels as holes near the eye, so the canopy reads as a mass.
+const FACE_HOLES = 0.12;
+// Bushy fins (kind 7) drop past FIN_FAR blocks, where they are a pixel or two of silhouette. FIN_TIP is the extra
+// hole share at a fin's outer edge.
+const FIN_FAR = 110.0;
+const LEAF_FINE = 5.0;
+const FIN_TIP = 0.45;
+// A fin is dense at its root, like the packs' "bush" texture.
+const FIN_HOLES = 0.15;
 
 // Leaves take no dither crossfade (decision 2026-12-04), but both rings still draw them across the band where two
 // levels meet, so coarse leaf cells (up to 8 blocks wide) stood in the middle of the finer ring's trees. Instead the
@@ -413,13 +419,14 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
     let seasonal = in.seasonal;
     var tint = vec3<f32>(1.0);
     let dist = length(in.world - g.cam.xyz);
-    // Kind 6 in the leaf pass is a soft card (the default style; `TERRANE_CARD_STYLE=classic` uses kind 7): a card with no extra holes close to the eye.
-    let is_card = kind == 7u;
-    if (kind == 5u) {
-        if (dist < CARD_NEAR) { discard; }
+    // Kind 5 is a leaf block's face under fins: dense like the bushy packs' solid cube (FACE_HOLES near, the
+    // usual holes from FIN_FAR on, where the fins are gone). Kind 7 is a bushy fin (mesh.rs push_fins).
+    let is_fin = kind == 7u;
+    let dense = kind == 5u;
+    if (dense) {
         kind = 1u;
-    } else if (kind == 7u || kind == 6u) {
-        if (dist >= CARD_NEAR) { discard; }
+    } else if (is_fin) {
+        if (dist >= FIN_FAR) { discard; }
         kind = 1u;
     }
     if (kind != 0u) {
@@ -431,6 +438,13 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         // switching whole. Pixels in the band pick the finer or coarser grid by a per-pixel threshold.
         var tx = leaf_texels(dist);
         if (g.env.w > 0.5) { tx = leaf_texels_ramped(dist, dither_t(in.clip)); }
+        // The fine close-range grid (LEAF_FINE) always dissolves into the 1/16 grid over a band either side of
+        // its line, so the step never shows as a seam.
+        let fine_lo = LEAF_FINE * 0.7;
+        let fine_hi = LEAF_FINE * 1.4;
+        if (dist >= fine_lo && dist < fine_hi) {
+            tx = select(32.0, 16.0, (dist - fine_lo) / (fine_hi - fine_lo) > dither_t(in.clip));
+        }
         // Texel on the face's plane: round along the normal axis (the plane sits on a texel line), floor across.
         let axis = face / 2u;
         let t = in.world * tx;
@@ -446,13 +460,20 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         if (kind == 2u) { share = HOLES_INNER; }
         if (kind == 3u) { share = HOLES_SHELL; }
         if (kind == 4u) { share = HOLES_SHELL2; }
+        if (dense) { share = mix(FACE_HOLES, HOLES_OUTER, smoothstep(0.6 * FIN_FAR, FIN_FAR, dist)); }
         // Far canopies keep their holes but fewer, so a distant forest still reads as a mass.
         share = share - 0.12 * smoothstep(120.0, 400.0, dist);
         // Coarse levels have no inner layer behind the holes, so a hole there is a see-through gap in the canopy:
         // keep few of them, and the tree reads as a mass instead of a hollow shell.
         if (in.lod > 0.5) { share = share * 0.7; }
-        // Cards close to the eye are mostly holes (see CARD_CLOSE).
-        if (is_card) { share = share + 0.45 * (1.0 - smoothstep(1.0, CARD_CLOSE, dist)); }
+        // A fin thins toward its tip, as the packs' "bush" texture is solid at the block and ragged at the edge.
+        // Its tip lies up to half a block out along the face axis, so the distance to the nearest block line
+        // along that axis is how far out the texel is (0 at the face, 0.5 at the tip).
+        if (is_fin) {
+            let along = in.world[axis];
+            let out_d = abs(along - round(along));
+            share = FIN_HOLES + FIN_TIP * smoothstep(0.1, 0.5, out_d);
+        }
         // Oak and birch thin out in winter: bare branches show through.
         if (seasonal == 1u) { share = share + winter_thin(); }
         if (h < share) { discard; }
