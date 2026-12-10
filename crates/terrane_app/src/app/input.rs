@@ -464,7 +464,22 @@ impl App {
             return;
         }
         // A button under the aim takes the click: it presses, and nothing is placed.
-        if self.button_click() || !self.mode.mode().can_place() {
+        if self.button_click() {
+            return;
+        }
+        // A block with a menu of its own (a chest, say) opens it instead of taking a block. Spectator has no menus.
+        if self.mode.mode().can_interact() {
+            if let Some(a) = self.aimed {
+                if self
+                    .game
+                    .use_block(a.block, a.name, &mut self.hud, &mut self.profile)
+                {
+                    self.grab(false);
+                    return;
+                }
+            }
+        }
+        if !self.mode.mode().can_place() {
             return;
         }
         // A door under the aim swings, whatever is held. Every click swings it once, with no timer, so it can be

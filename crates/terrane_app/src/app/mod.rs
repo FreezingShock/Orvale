@@ -920,6 +920,20 @@ impl App {
         self.refresh_builtin_waypoints();
         let start = orvale_core::save::start(std::path::Path::new(orvale_core::save::SAVES), seed);
         self.save.open(!matches!(start, Start::Newer { .. }));
+        let blocks_dir = orvale_core::save::store::world_dir(
+            std::path::Path::new(orvale_core::save::SAVES),
+            seed,
+        );
+        if let Some(note) = self
+            .game
+            .load_blocks(&blocks_dir, !matches!(start, Start::Newer { .. }))
+        {
+            self.notify(
+                Kind::Announcement,
+                "Chests and furnaces could not be read",
+                Some(&note),
+            );
+        }
         // A world with no player save yet may still have an old buttons file (from before player saves).
         let legacy_new = if matches!(start, Start::New) {
             orvale_core::buttons::save::load_legacy(seed)
@@ -1052,6 +1066,7 @@ impl App {
     /// Writes the player for the open world if anything changed. A failed write is shown once, and the next
     /// autosave tries again.
     pub(super) fn save_player(&mut self) {
+        self.game.save_blocks(&self.hud);
         if !self.save.writable() {
             return;
         }

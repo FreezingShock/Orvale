@@ -721,6 +721,7 @@ impl App {
                     &|ctx, frame, hud, profile| game.book(ctx, frame, hud, profile),
                     &|ctx, frame, hud, profile| game.creative(ctx, frame, hud, profile),
                 );
+                game.block_menu(ctx, hud, profile);
                 crate::menu::liquid::set_slide(
                     ctx,
                     crate::hud::hide::glass_offset(

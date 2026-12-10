@@ -171,6 +171,10 @@ pub struct Hud {
     pub cues: Vec<orvale_core::sound::Event>,
     /// The Pack is open (E). While it is, the mouse is free and the world does not dig.
     pub pack_open: bool,
+    /// A menu of the game is open above the Pack and takes shift-clicks from the bag and hotbar. Those clicks are then
+    /// queued in `shift_requests` (as bag slot indexes) for the game to apply.
+    pub menu_takes_shift: bool,
+    pub shift_requests: Vec<usize>,
     /// The label of the key bound to the Hearthbook and to the Pack, as the player set them in Settings (for example
     /// "M" or "Ctrl + Z"). The app writes these each frame, so a rebind shows at once. Empty until the first frame.
     pub hub_key: String,
@@ -1608,6 +1612,13 @@ pub fn shift_click(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Sl
     let shift = hud.shift_held || ctx.input(|i| i.modifiers.shift);
     if !shift || hud.drag.is_some() {
         return false;
+    }
+    // A game menu that takes items (a chest, say) gets the shift-click as a request: it moves the stack itself.
+    if hud.menu_takes_shift {
+        if let Some(bag) = slots::bag_of(slot, profile) {
+            hud.shift_requests.push(bag);
+            return true;
+        }
     }
     if let Some(a) = slots::bag_of(slot, profile) {
         if shift_equip(ctx, hud, profile, a) {

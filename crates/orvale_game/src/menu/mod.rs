@@ -378,6 +378,8 @@ pub struct Builtin {
     biome: crate::biome_card::BiomeCard,
     /// The Pack's book (M). The window draws the HUD through a shared reference, so the book sits in a cell.
     book: std::cell::RefCell<book::Book>,
+    /// The block menus (the chest and the furnace), in a cell for the same reason as the book.
+    blocks: crate::blocks::Cell,
     /// The items the options search can name, for its recipe hits.
     recipe_items: recipe_hits::Items,
 }
@@ -403,6 +405,7 @@ impl Builtin {
             menu,
             biome: Default::default(),
             book: Default::default(),
+            blocks: Default::default(),
             recipe_items,
         }
     }
@@ -417,6 +420,37 @@ impl Default for Builtin {
 impl terrane_app::game::Game for Builtin {
     type Settings = orvale_core::settings::Settings;
     type Profile = orvale_core::gameplay::profile::Profile;
+
+    fn use_block(
+        &self,
+        pos: [i32; 3],
+        name: &'static str,
+        hud: &mut terrane_app::hud::Hud,
+        _profile: &mut Self::Profile,
+    ) -> bool {
+        self.blocks.borrow_mut().open(pos, name, hud)
+    }
+
+    fn block_menu(
+        &self,
+        ctx: &egui::Context,
+        hud: &mut terrane_app::hud::Hud,
+        profile: &mut Self::Profile,
+    ) {
+        self.blocks.borrow_mut().draw(ctx, hud, profile);
+    }
+
+    fn tick_blocks(&self, dt: f32, hud: &terrane_app::hud::Hud) {
+        self.blocks.borrow_mut().tick(dt, hud);
+    }
+
+    fn load_blocks(&self, dir: &std::path::Path, writable: bool) -> Option<String> {
+        self.blocks.borrow_mut().load(dir, writable)
+    }
+
+    fn save_blocks(&self, _hud: &terrane_app::hud::Hud) {
+        self.blocks.borrow_mut().save();
+    }
 
     fn biome_sampled(&mut self, biome: terrane_core::terrain::Biome, now: f32) {
         self.biome.sampled(biome, now);

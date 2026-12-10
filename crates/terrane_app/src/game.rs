@@ -109,6 +109,30 @@ pub trait Game {
         _profile: &mut Self::Profile,
     ) {
     }
+    /// The player used a block that has a menu of its own (right-click on it). Returns true when the game opened the
+    /// menu, so the window does not place a block. The game keeps its menus in a cell, as it does the book.
+    fn use_block(
+        &self,
+        _pos: [i32; 3],
+        _name: &'static str,
+        _hud: &mut Hud,
+        _profile: &mut Self::Profile,
+    ) -> bool {
+        false
+    }
+    /// Draws the game's open block menu above the Pack, and applies the bag shift-clicks it was sent. The default draws
+    /// nothing.
+    fn block_menu(&self, _ctx: &Context, _hud: &mut Hud, _profile: &mut Self::Profile) {}
+    /// Advances the blocks that run on their own by `dt` seconds of game time, and closes a menu once the Pack has
+    /// closed. The default does nothing.
+    fn tick_blocks(&self, _dt: f32, _hud: &Hud) {}
+    /// Reads the blocks' contents for the world whose save folder is `dir`, when a world starts. `writable` is false
+    /// for a save that must be left alone. Returns a note for the chat when the contents could not be read.
+    fn load_blocks(&self, _dir: &std::path::Path, _writable: bool) -> Option<String> {
+        None
+    }
+    /// Writes the blocks' contents if they changed since the last write.
+    fn save_blocks(&self, _hud: &Hud) {}
     /// Esc inside the book: go back one page. Returns true when it did, false when the book is on its first page.
     fn book_back(&self) -> bool;
     /// The book opens on its first page (called when the Pack opens on the book, and when the book is left).
