@@ -445,7 +445,8 @@ fn lerp(a: Rgb, b: Rgb, t: f32) -> Rgb {
 
 /// The pixel size of a sprite drawn `px` wide, outline included.
 /// The Profile skill icon keys and their skills, for the colour of a glyph.
-const SKILL_KEYS: [(&str, Skill); 5] = [
+const SKILL_KEYS: [(&str, Skill); 6] = [
+    ("skill_general", Skill::General),
     ("skill_combat", Skill::Combat),
     ("skill_farming", Skill::Farming),
     ("skill_fishing", Skill::Fishing),
