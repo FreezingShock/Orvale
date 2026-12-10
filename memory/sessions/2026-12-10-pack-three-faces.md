@@ -23,6 +23,12 @@
 - Headless (xvfb + lavapipe, 1280x720): `menu_faces.input` 15 of 15 checks pass. Shots: the book no longer greys after a
   bag click; logs dragged and clicked into the Workbench, crafted, cleared; face buttons morph Inventory <-> Hearthbook
   and Creative <-> Hearthbook <-> Inventory; a creative click lands a stack in the bag.
+- After merging main (#881): all 12 older scripts pass headless (creative_menu, creative_trash, creative_tabs_all,
+  creative_first_open, creative_drop_delete, creative_tabs, creative_search_focus, creative_grab_place,
+  workbench_grid_craft, inventory_gamemodes, recipe_viewer, hearthbook_rapid_toggle). Their clicks are now move, wait,
+  down, up; the first creative item is acacia_door now, so those expects name it. creative_search_focus caught a real bug
+  (reopening by key kept the old search); `set_face` now clears it whenever the creative face was not live.
+- The book tests' frame helper now clears egui's texture uploads (epaint 0.38 panics when they are dropped).
 - Captures `hud_creative`, `hud_book`, `hud_pack` at 1920x1080: creative shows six rows, labels clear of the edge.
 
 ## Not verified
