@@ -371,7 +371,7 @@ fn leaf_texels(dist: f32) -> f32 {
 }
 
 // A face under fins keeps only FACE_HOLES of its texels as holes near the eye, so the canopy reads as a mass.
-const FACE_HOLES = 0.12;
+const FACE_HOLES = 0.30;
 // Bushy fins (kind 7) drop past FIN_FAR blocks, where they are a pixel or two of silhouette. FIN_TIP is the extra
 // hole share at a fin's outer edge.
 const FIN_FAR = 64.0;
