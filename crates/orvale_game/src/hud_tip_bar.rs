@@ -1,5 +1,5 @@
 //! The tooltip progress bar (Nate, 10 Dec): a beveled trapezoid track with a label plate above it and a divider with
-//! a small chain link, in the tooltip's palette. It takes any `have` and `need`, so collections, skills or anything
+//! a royal divider, in the tooltip's palette. It takes any `have` and `need`, so collections, skills or anything
 //! else with a goal can use it. On hover-open the fill eases in and the left number counts up; the numbers are set
 //! in Micro 5 (whole-pixel size) with a shadow so they read on both the fill and the empty track.
 
@@ -109,22 +109,40 @@ fn fill(p: &Painter, poly: Vec<Pos2>, c: Color32) {
     }
 }
 
-/// The chain-link ornament in the divider: two small rings, one across the other.
-fn chain_link(p: &Painter, c: Pos2, rgb: [u8; 3]) {
-    let col = colour(mix(rgb, [255, 255, 255], 0.2));
-    let s = Stroke::new(1.0_f32, col);
-    p.rect_stroke(
-        egui::Rect::from_center_size(c + vec2(-2.0, 0.0), vec2(6.0, 4.0)),
-        0.0,
-        s,
-        egui::StrokeKind::Inside,
-    );
-    p.rect_stroke(
-        egui::Rect::from_center_size(c + vec2(2.0, 0.0), vec2(6.0, 4.0)),
-        0.0,
-        s,
-        egui::StrokeKind::Inside,
-    );
+fn diamond(p: &Painter, c: Pos2, r: f32, col: Color32) {
+    p.add(Shape::convex_polygon(
+        vec![c + vec2(0.0, -r), c + vec2(r, 0.0), c + vec2(0.0, r), c + vec2(-r, 0.0)],
+        col,
+        Stroke::NONE,
+    ));
+}
+
+/// The royal divider: a gold diamond with a lit core and a small diamond either side, and two rules that end in a
+/// small cap beside the ornament and fade out toward the outer edges.
+fn royal_divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
+    let cx = at.x + width / 2.0;
+    let y = at.y + 6.0;
+    let rule = mix(rgb, theme::RULE, 0.3);
+    let steps = 24;
+    let inner = 20.0;
+    let reach = width / 2.0 - inner;
+    for side in [-1.0_f32, 1.0] {
+        for i in 0..steps {
+            let (t0, t1) = (i as f32 / steps as f32, (i + 1) as f32 / steps as f32);
+            let fade = (1.0 - t0).powf(1.3);
+            p.line_segment(
+                [pos2(cx + side * (inner + reach * t0), y), pos2(cx + side * (inner + reach * t1), y)],
+                Stroke::new(1.0_f32, colour(rule).gamma_multiply(fade)),
+            );
+        }
+        // The end cap: a short upright tick with a dot beyond it, toward the ornament.
+        p.line_segment([pos2(cx + side * inner, y - 3.0), pos2(cx + side * inner, y + 3.0)], Stroke::new(1.0_f32, colour(rgb)));
+        diamond(p, pos2(cx + side * (inner - 4.0), y), 1.5, colour(rgb));
+        diamond(p, pos2(cx + side * 12.0, y), 2.5, colour(mix(rgb, [0, 0, 0], 0.2)));
+    }
+    diamond(p, pos2(cx, y), 5.5, colour(mix(rgb, [0, 0, 0], 0.45)));
+    diamond(p, pos2(cx, y), 4.5, colour(rgb));
+    diamond(p, pos2(cx, y), 2.5, colour(mix(rgb, [255, 255, 255], 0.55)));
 }
 
 /// Draws the bar with its top-left at `at`, `width` wide, and returns the height used. `id` names the bar for the
@@ -144,14 +162,9 @@ pub fn tip_progress(
     } else {
         (bar.have as f64 / bar.need as f64).clamp(0.0, 1.0) as f32
     };
-    let rule = colour(mix(rgb, theme::RULE, 0.65));
 
-    // Divider with the chain link in the middle.
     let cx = at.x + width / 2.0;
-    let ry = at.y + 5.0;
-    p.line_segment([pos2(at.x, ry), pos2(cx - 9.0, ry)], Stroke::new(1.0_f32, rule));
-    p.line_segment([pos2(cx + 9.0, ry), pos2(at.x + width, ry)], Stroke::new(1.0_f32, rule));
-    chain_link(p, pos2(cx, ry), rgb);
+    royal_divider(p, at, width, rgb);
     let mut y = at.y + DIVIDER_H;
 
     if bar.percent {
