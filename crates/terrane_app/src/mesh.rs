@@ -286,7 +286,9 @@ pub(crate) fn expand(
         }
     }
     let solid = out.len() as u32;
-    let outer_mode = if cards {
+    // The leaf block's own face stays drawn under the cards (ordinary holes), so Fancy shows the leaf cube like Fast
+    // with the cards on top (Nate, 10 Dec). TERRANE_LEAF_HIDE_FACE=1 brings back the old hidden face near the eye.
+    let outer_mode = if cards && std::env::var("TERRANE_LEAF_HIDE_FACE").as_deref() == Ok("1") {
         LEAF_BLOCK
     } else if leaf >= 1 {
         LEAF_HOLES
