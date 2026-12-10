@@ -8,13 +8,12 @@
 //! The grass-like sprites (`TINTED`) are drawn in the colour of the ground block of their biome, so the plants
 //! read as the ground under them (the same colour the ground and the leaves share).
 use std::collections::HashMap;
-#[cfg(test)]
-use terrane_core::SEA;
 use terrane_core::{
     block::COLORS,
     fine::{Place, Prop},
     noise::{fbm, hash, rand, smoothstep},
     plan::WorldPlan,
+    SEA,
     terrain::{grass_color, grass_for, Biome, Column},
     CS,
 };
@@ -366,7 +365,10 @@ fn plant_biome(c: &Column) -> Biome {
 
 pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<Placed> {
     let biome = plant_biome(c);
-    if c.height <= c.water + 1 || c.top != grass_for(biome) {
+    // Standing water (a river, lake or the sea under the ground) keeps plants off its edge. Dry ground at the sea's
+    // level is not water: the default water level is the sea, so it is not counted as wet (10 Dec 2026).
+    let wet = c.height <= c.water + 1 && (c.water > SEA || c.height <= SEA);
+    if wet || c.top != grass_for(biome) {
         return None;
     }
     // The desert's olive patches were bare ground before they became grass (8 Dec 2026): keep them bare, so the
