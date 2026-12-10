@@ -31,7 +31,7 @@ const LEAF_FIN: u8 = 7;
 
 /// Bushy fins on the finest ring at leaf quality 2 and up (the default). `TERRANE_LEAF_FINS=0` turns them off for an
 /// A/B: the leaf faces then keep the plain holes of quality 1. Read once.
-fn fins_on() -> bool {
+pub(crate) fn fins_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("TERRANE_LEAF_FINS").as_deref() != Ok("0"))
 }
@@ -105,7 +105,8 @@ pub(crate) fn expand(
     let origin = [ox as f32, oy as f32, oz as f32];
     // Holes apply at every level. On the finest ring, quality 2 and up draws bushy fins for every exposed leaf cell
     // (see `push_fins`) and draws the leaf block's own face dense (`fs_leaf`, kind 5). Quality 3 adds
-    // the inner faces (the second layer behind a hole) and the flat shells. The coarser rings keep the holed faces.
+    // the inner faces and flat shells only with TERRANE_LEAF_FINS=0: with fins they made Fancy leaves read as solid
+    // walls between leaf blocks (Nate, 10 Dec). The coarser rings keep the holed faces.
     // `leaf` is the leaf quality: 0 solid, 1 holes, 2 fins, 3 adds inner faces and shells.
     let cards = pos.lod == 0 && leaf >= 2;
     // The shells are copies of the leaf face pushed 0.3 and 0.6 block out: with fins they made the canopy look
