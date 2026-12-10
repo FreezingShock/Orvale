@@ -209,12 +209,24 @@ fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @
     // point outside the view) skips its rasterising and fragment work. The margin keeps a card that straddles the
     // line from losing a corner (perf pass, 10 Dec). Only own-colour vertices (green bit 0) of kind 6 or 7.
     let card_kind = (u32(color.a * 255.0 + 0.5) >> 3u) & 7u;
-    if ((g8 & 1u) == 1u && (card_kind == 6u || card_kind == 7u) && length(at - g.cam.xyz) > CARD_NEAR + 1.0) {
+    let is_card = (g8 & 1u) == 1u && (card_kind == 6u || card_kind == 7u);
+    let cam_d = length(at - g.cam.xyz);
+    if (is_card && cam_d > CARD_NEAR + 1.0) {
         out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    }
+    // Odd ("extra") cards carry occlusion level 2 (mesh.rs push_cards). Past CARD_LOD, plus a per-card spread of
+    // CARD_LOD_BAND so they thin out instead of all at once, they collapse too. Cards have no occlusion, so `ao` is 1.
+    if (is_card) {
+        let extra = ((u32(color.a * 255.0 + 0.5) >> 6u) & 3u) == 2u;
+        let r = fract(sin(f32(vi / 6u) * 12.9898) * 43758.5453);
+        if (extra && cam_d > CARD_LOD + CARD_LOD_BAND * r) {
+            out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        }
     }
     out.lod = f32(inst & 15u);
     // Bits 6-7 of the alpha byte hold the occlusion level of this corner, 0 to 3 (see terrane_app::mesh).
     out.ao = f32((u32(color.a * 255.0 + 0.5) >> 6u) & 3u) / 3.0;
+    if (is_card) { out.ao = 1.0; }
     // The low two bits of blue hold the season mode (see terrane_app::mesh): 0 none, 1 full, 2 winter snow only.
     out.seasonal = u32(color.b * 255.0 + 0.5) & 3u;
     return out;
@@ -399,6 +411,9 @@ fn leaf_texels(dist: f32) -> f32 {
 // instead of a hard-edged slab. Both use the texel holes below.
 const CARD_CLOSE = 4.0;
 const CARD_NEAR = 48.0;
+// Past CARD_LOD (+ up to CARD_LOD_BAND) half the cards are dropped (vs_main).
+const CARD_LOD = 20.0;
+const CARD_LOD_BAND = 10.0;
 
 // Leaves take no dither crossfade (decision 2026-12-04), but both rings still draw them across the band where two
 // levels meet, so coarse leaf cells (up to 8 blocks wide) stood in the middle of the finer ring's trees. Instead the
