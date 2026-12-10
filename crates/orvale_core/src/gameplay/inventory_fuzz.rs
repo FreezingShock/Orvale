@@ -16,7 +16,9 @@
 use std::collections::BTreeMap;
 
 use super::data;
-use super::inventory::{item_block, Stack, DEFAULT_SLOTS, HOTBAR_SIZE, STACK_LIMIT};
+use super::inventory::{
+    item_block, Stack, ANY_LOG, DEFAULT_SLOTS, HOTBAR_SIZE, LOG_KINDS, STACK_LIMIT,
+};
 use super::item::Gear;
 use super::profile::Profile;
 use super::recipe::{self, Makes, Recipe};
@@ -95,6 +97,12 @@ fn tally(world: &World) -> Tally {
     for stack in stacks {
         match stack {
             Stack::Material { key, count } => {
+                // Every log kind is one bucket here: a recipe that takes any log takes it from whichever kind.
+                let key = if LOG_KINDS.contains(&key) {
+                    ANY_LOG
+                } else {
+                    key
+                };
                 *materials.entry(key).or_insert(0) += i64::from(count);
             }
             Stack::Gear(_) => gear += 1,
@@ -109,6 +117,12 @@ fn tally(world: &World) -> Tally {
 fn expected(before: &Tally, delta: &Delta) -> Tally {
     let mut materials = before.materials.clone();
     for &(key, n) in &delta.mats {
+        // Same bucket as `tally`: a log kind counts as any log.
+        let key = if LOG_KINDS.contains(&key) {
+            ANY_LOG
+        } else {
+            key
+        };
         *materials.entry(key).or_insert(0) += n;
     }
     materials.retain(|_, n| *n != 0);

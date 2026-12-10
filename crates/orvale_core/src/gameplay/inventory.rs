@@ -97,6 +97,30 @@ pub fn find_giveable(text: &str) -> Option<&'static Giveable> {
 }
 
 pub const STACK_LIMIT: u32 = 99;
+
+/// A recipe ingredient that takes any log kind (the wood tools): the bag counts and takes every log below as one.
+/// It is never held as a stack of its own.
+pub const ANY_LOG: &str = "orvale:any_log";
+
+/// Every log kind the bag holds, the oak first, as the bag's material keys (a log block drops itself).
+pub const LOG_KINDS: [&str; 7] = [
+    "orvale:oak_log",
+    "birch",
+    "spruce_log",
+    "maple_log",
+    "acacia_log",
+    "willow_log",
+    "palm_log",
+];
+
+/// The bag keys one recipe ingredient stands for: `ANY_LOG` is each log kind, anything else is itself.
+pub fn kinds_of(key: &'static str) -> Vec<&'static str> {
+    if key == ANY_LOG {
+        LOG_KINDS.to_vec()
+    } else {
+        vec![key]
+    }
+}
 /// Number of hotbar keys. The hotbar's stacks live in the first `HOTBAR_SIZE` bag slots.
 pub const HOTBAR_SIZE: usize = 9;
 /// The storage slots: three rows of nine, as the Pack shows them below the hotbar's own slots.
@@ -154,8 +178,11 @@ impl Inventory {
         self.slots.iter().filter(|s| s.is_none()).count()
     }
 
-    /// Total of material `key` across all stacks.
+    /// Total of material `key` across all stacks. `ANY_LOG` is every log kind together.
     pub fn count(&self, key: &str) -> u32 {
+        if key == ANY_LOG {
+            return LOG_KINDS.iter().map(|k| self.count(k)).sum();
+        }
         self.slots
             .iter()
             .flatten()
@@ -217,6 +244,18 @@ impl Inventory {
     pub fn take_material(&mut self, key: &'static str, count: u32) -> Result<(), InvError> {
         if self.count(key) < count {
             return Err(InvError::NotEnough(key));
+        }
+        if key == ANY_LOG {
+            // Any log kind: the oak first, then the others in list order, until the count is met.
+            let mut left = count;
+            for &kind in LOG_KINDS.iter() {
+                let take = self.count(kind).min(left);
+                if take > 0 {
+                    self.take_material(kind, take)?;
+                    left -= take;
+                }
+            }
+            return Ok(());
         }
         let mut left = count;
         for slot in self.slots.iter_mut() {
