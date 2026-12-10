@@ -587,6 +587,14 @@ impl App {
                     swapped.elapsed().as_secs_f32() * 1e3
                 ));
                 self.switch_swapped = None;
+            } else if swapped.elapsed().as_secs_f32() > 5.0 {
+                let total = gpu.pool.chunks.len();
+                let finest = gpu.pool.chunks.keys().filter(|p| p.lod == 0).count();
+                crate::pool::log_mark(&format!(
+                    "switch: plaza NOT filled after 5 s: {near} finest chunks within 48 blocks, {finest} finest and {total} in all, eye {:.0} {:.0} {:.0}",
+                    self.player.pos.x, self.player.pos.y, self.player.pos.z
+                ));
+                self.switch_swapped = None;
             }
         }
         let ready = self.staged.as_ref().is_some_and(|st| {
