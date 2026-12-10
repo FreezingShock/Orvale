@@ -126,7 +126,7 @@ fn divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
     let cx = (at.x + width / 2.0).floor() + 0.5;
     let y = (at.y + 6.0).floor() + 0.5;
     let rule = mix(rgb, theme::RULE, 0.3);
-    let (gap, steps) = (9.0, 24);
+    let (gap, steps) = (13.0, 24);
     let reach = width / 2.0 - gap;
     for side in [-1.0_f32, 1.0] {
         for i in 0..steps {
@@ -135,6 +135,15 @@ fn divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
                 [pos2(cx + side * (gap + reach * t0), y), pos2(cx + side * (gap + reach * t1), y)],
                 Stroke::new(1.0_f32, colour(rule).gamma_multiply((1.0 - t0).powf(1.3))),
             );
+        }
+    }
+    // A bracket at each line's inner end, framing the diamond: `[ <> ]`.
+    let ink = Stroke::new(1.0_f32, colour(rgb));
+    for side in [-1.0_f32, 1.0] {
+        let bx = cx + side * gap;
+        p.line_segment([pos2(bx, y - 4.0), pos2(bx, y + 4.0)], ink);
+        for dy in [-4.0_f32, 4.0] {
+            p.line_segment([pos2(bx, y + dy), pos2(bx - side * 3.0, y + dy)], ink);
         }
     }
     diamond(p, pos2(cx, y), 5.5, colour(mix(rgb, [0, 0, 0], 0.45)));
@@ -184,12 +193,18 @@ pub fn tip_progress(
 
     // Label plate: a trapezoid, narrow at the top and wide at the bottom, over the middle of the bar.
     if let Some(label) = bar.label {
-        let g = p.layout_no_wrap(
-            label.to_uppercase(),
-            terrane_app::hud::display(15.0),
-            colour([0xFF, 0xF4, 0xCC]),
-        );
-        let w = g.size().x + 44.0;
+        // The last word of a numeral (VIII, 12) is set in the pixel face, the rest in the display face.
+        let upper = label.to_uppercase();
+        let (words, num) = match upper.rsplit_once(' ') {
+            Some((a, b)) if !b.is_empty() && b.chars().all(|c| "IVXLCDM0123456789".contains(c)) => {
+                (format!("{a} "), b.to_owned())
+            }
+            _ => (upper.clone(), String::new()),
+        };
+        let cream = colour([0xFF, 0xF4, 0xCC]);
+        let g = p.layout_no_wrap(words, terrane_app::hud::display(15.0), cream);
+        let nw = digits_width(p, &num, NUM_SIZE, cream);
+        let w = g.size().x + nw + 44.0;
         let (l, r) = (cx - w / 2.0, cx + w / 2.0);
         let s = 7.0;
         let outer = [pos2(l + s, y), pos2(r - s, y), pos2(r, y + PLATE_H), pos2(l, y + PLATE_H)];
@@ -204,11 +219,12 @@ pub fn tip_progress(
             pos2(l + ed(PLATE_H - 2.0) + side, y + PLATE_H - 2.0),
         ];
         fill(p, inner.to_vec(), colour([20, 22, 36]));
-        p.galley(
-            pos2(cx - g.size().x / 2.0, y + (PLATE_H - g.size().y) / 2.0),
-            g,
-            Color32::WHITE,
-        );
+        let x0 = cx - (g.size().x + nw) / 2.0;
+        let gw = g.size().x;
+        p.galley(pos2(x0, y + (PLATE_H - g.size().y) / 2.0), g, Color32::WHITE);
+        if !num.is_empty() {
+            paint_digits(p, pos2(x0 + gw, y + PLATE_H / 2.0), Align2::LEFT_CENTER, &num, NUM_SIZE, cream);
+        }
         y += PLATE_H + PLATE_GAP;
     }
 
