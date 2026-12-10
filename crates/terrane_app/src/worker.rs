@@ -247,6 +247,19 @@ pub(crate) fn world_limit() -> terrane_core::bounds::Limit {
 /// them back level by level while chunks load; this only bounds the memory of old chunks kept for them in a flight
 /// the loader cannot keep up with.
 const RINGS_WAIT: Duration = Duration::from_secs(6);
+
+/// The ring wait: `TERRANE_RINGS_WAIT=<seconds>` overrides `RINGS_WAIT` for an A/B run. Read once. Off means the
+/// default, so nothing changes without the variable.
+fn rings_wait() -> Duration {
+    static WAIT: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *WAIT.get_or_init(|| {
+        std::env::var("TERRANE_RINGS_WAIT")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+            .filter(|s| s.is_finite() && (0.0..=3600.0).contains(s))
+            .map_or(RINGS_WAIT, Duration::from_secs_f32)
+    })
+}
 /// Sums over one 2 s window of the stream log (see `win` in `worker`).
 #[derive(Default)]
 struct StreamWindow {
@@ -1009,7 +1022,7 @@ fn worker(
                 } else {
                     Vec::new()
                 }
-            } else if since.elapsed() >= RINGS_WAIT {
+            } else if since.elapsed() >= rings_wait() {
                 latest.clone()
             } else {
                 lod::staged(&rings_shown, latest, &level_ready)
