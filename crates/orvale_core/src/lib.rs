@@ -23,6 +23,7 @@ pub mod door_edits;
 pub mod doors;
 pub mod farming;
 pub mod gameplay;
+pub mod graphics_preset;
 pub mod ground;
 pub mod health;
 pub mod history;

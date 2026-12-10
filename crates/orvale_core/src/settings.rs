@@ -543,12 +543,17 @@ fn finite_or(value: f32, fallback: f32) -> f32 {
 /// The user's config folder for Orvale, created by nobody here; callers create it when they write.
 /// Windows: `%APPDATA%\Orvale`. macOS: `~/Library/Application Support/Orvale`.
 /// Elsewhere: `$XDG_CONFIG_HOME/orvale`, or `~/.config/orvale`.
+/// `ORVALE_CONFIG_DIR`, when set and not empty, replaces all three (the launcher sets it for a graphics test).
 pub fn config_dir() -> Option<PathBuf> {
     let var = |key: &str| {
         std::env::var_os(key)
             .map(PathBuf::from)
             .filter(|p| !p.as_os_str().is_empty())
     };
+    // A benchmark run points the game at its own folder, so it never reads or writes the player's settings.
+    if let Some(dir) = var("ORVALE_CONFIG_DIR") {
+        return Some(dir);
+    }
     if cfg!(windows) {
         Some(var("APPDATA")?.join("Orvale"))
     } else if cfg!(target_os = "macos") {
