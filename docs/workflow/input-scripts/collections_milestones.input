@@ -1,11 +1,10 @@
 # Collections: collect some cobble and logs, open the Hearthbook, walk Collections > Mining > Cobblestone, and read the
-# milestone page (slots 1 and 2 reached, the rest dim). Each click is move, wait, mouse down, mouse up (see
+# milestone page (slot 1 reached, the rest dim). Each click is move, wait, mouse down, mouse up (see
 # recipe_viewer.input). Coordinates are for a 1280x720 window.
 wait_ms 6000
 click left 640 466
 wait_ms 5000
-collect cobble 45
-collect orvale:oak_log 12
+collect cobble 25
 wait_ms 3500
 expect card open
 click left
