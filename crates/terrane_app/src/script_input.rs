@@ -930,3 +930,12 @@ mod tests {
         assert!(!r.done());
     }
 }
+
+#[cfg(test)]
+mod pan_script_tests {
+    #[test]
+    fn fast_pan_script_parses() {
+        let text = include_str!("../../../docs/workflow/input-scripts/pan_fast_turns.input");
+        assert!(super::parse(text).is_ok(), "pan_fast_turns.input does not parse");
+    }
+}

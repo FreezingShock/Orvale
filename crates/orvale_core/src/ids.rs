@@ -168,7 +168,8 @@ pub fn same_key(table: &str, asked: &str) -> bool {
 
 /// Whether a key names something a recipe, a yield or a drop can use: a material, an item, or a block.
 pub fn resolves(key: &str) -> bool {
-    data::material(key).is_some()
+    key == crate::gameplay::inventory::ANY_LOG
+        || data::material(key).is_some()
         || data::item(key).is_some()
         || blocks::REGISTRY.id_of(key).is_some()
 }

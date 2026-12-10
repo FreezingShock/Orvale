@@ -36,10 +36,25 @@ use orvale_core::theme::{self, Rgb};
 use terrane_core::block::BlockId;
 use terrane_core::noise::smoothstep;
 use terrane_core::spring;
+use terrane_core::toss::Toss;
 use terrane_ui::motion::{self, Tween};
 
 /// A dropped item cannot be picked up for this long after it lands, so a drop is not taken straight back.
 pub const PICKUP_DELAY: f32 = 0.6;
+/// A thrown item (Q) waits this long before it can be picked up, so the one thrown is not taken straight back.
+pub const TOSS_PICKUP_DELAY: f32 = 2.0;
+/// Sideways speed of a thrown item along the look direction, in blocks per second.
+const TOSS_SPEED: f32 = 6.0;
+/// Upward kick added to a thrown item, in blocks per second.
+const TOSS_LIFT: f32 = 2.0;
+/// Random spread of a thrown item's velocity, per axis, in blocks per second (deterministic from the throw).
+const TOSS_SPREAD: f32 = 0.6;
+/// Height of a thrown item's hand point below the eye, in blocks.
+const TOSS_HAND: f32 = 0.3;
+/// How many blocks down the shadow of a thrown item looks for the ground under it.
+const SHADOW_SEARCH: i32 = 48;
+/// Seconds a thrown item's born time is pushed back once it lands, so no landing or scatter animation replays.
+const TOSS_SETTLED_AGE: f32 = 60.0;
 /// How near (across the ground, in blocks) the player must be for a drop to fly to them. Was 2.5: a drop two and a
 /// half blocks off flew across the room. Two blocks is the reach a player walks past without stopping.
 pub const ATTRACT_RANGE: f32 = 2.0;
@@ -99,6 +114,14 @@ pub struct Drop {
     pop: f32,
     /// Set on a drop that merged into another: it slides into that drop and is gone. It is only drawn, never taken.
     ghost: Option<Ghost>,
+    /// The app clock time from which the drop may be picked up.
+    pickup_at: f32,
+    /// Set on a thrown item while it is in the air or sliding: its physics. `ground` follows it each step.
+    toss: Option<Toss>,
+    /// The app clock time the throw began, so the flight is simulated up to `now - toss_start`.
+    toss_start: f32,
+    /// The height of the real ground under the item (the top of the solid block below it), for its shadow.
+    shadow_y: f32,
 }
 
 /// A drop that has joined another: drawn sliding from where it lay into `to`, shrinking, then removed.
@@ -125,6 +148,33 @@ impl Flight {
         let arc = ARC_HEIGHT * (std::f32::consts::PI * t).sin();
         self.from.lerp(self.to, pull) + Vec3::Y * arc
     }
+}
+
+/// The height of the real ground under `pos`: the top of the first solid block below it, found by stepping down the
+/// column. Looks at most `SHADOW_SEARCH` blocks down; past that, or at the world floor, it is y = 0.
+fn floor_below(pos: [f32; 3], solid: &impl Fn(i32, i32, i32) -> bool) -> f32 {
+    let (x, z) = (pos[0].floor() as i32, pos[2].floor() as i32);
+    let top = pos[1].floor() as i32;
+    for y in (top - SHADOW_SEARCH..=top).rev() {
+        if y < 0 {
+            return 0.0;
+        }
+        if solid(x, y, z) {
+            return (y + 1) as f32;
+        }
+    }
+    0.0
+}
+
+/// A deterministic value in [0, 1) from a seed and an index (a small integer hash), for a throw's spread.
+fn unit_noise(seed: u32, k: u32) -> f32 {
+    let mut h = seed ^ k.wrapping_mul(0x85EB_CA6B);
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7FEB_352D);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x846C_A68B);
+    h ^= h >> 16;
+    (h >> 8) as f32 / 16_777_216.0
 }
 
 /// How far above its hover a drop is `age` seconds after it spawned, in blocks. It starts `DROP_FALL` up, falls onto
@@ -668,7 +718,10 @@ impl Hud {
         }
         self.merge_at = now + MERGE_EVERY;
         let resting = |d: &Drop| {
-            d.flight.is_none() && d.ghost.is_none() && now - d.born >= SCATTER_TIME + 0.2
+            d.flight.is_none()
+                && d.ghost.is_none()
+                && d.toss.is_none()
+                && now - d.born >= SCATTER_TIME + 0.2
         };
         let n = self.drops.len();
         for i in 0..n {
@@ -718,38 +771,99 @@ impl Hud {
 
     /// Puts an item on the ground at `ground`.
     pub fn spawn(&mut self, stack: Stack, ground: Vec3, now: f32) {
-        if self.drops.len() >= DROP_CAP {
-            self.drops.remove(0);
-        }
-        let phase = self.drops.len() as f32 * 1.7 + ground.x * 0.9 + ground.z * 0.6;
-        self.drops.push(Drop {
+        self.push(Drop {
             stack,
             ground,
             born: now,
-            phase,
+            phase: 0.0,
             flight: None,
             retry_at: 0.0,
             from: ground,
             pop: f32::NEG_INFINITY,
             ghost: None,
+            pickup_at: now + PICKUP_DELAY,
+            toss: None,
+            toss_start: now,
+            shadow_y: ground.y,
         });
     }
 
-    /// Drops one unit of bag slot `slot` at `feet`, a step ahead along `forward` (the horizontal part). `floor`
-    /// gives the ground under that step, so the drop lands on the terrain.
-    pub fn drop_slot(
+    /// Adds a drop, keeping at most `DROP_CAP` (the oldest goes first).
+    fn push(&mut self, mut d: Drop) {
+        if self.drops.len() >= DROP_CAP {
+            self.drops.remove(0);
+        }
+        d.phase = self.drops.len() as f32 * 1.7 + d.ground.x * 0.9 + d.ground.z * 0.6;
+        self.drops.push(d);
+    }
+
+    /// Throws one unit of bag slot `slot` out of the player's hand along `look` (the unit look direction), as
+    /// Minecraft does: it leaves the hand moving forward with a kick up and a little spread, and falls, bounces and
+    /// slides under `toss`. `solid` tells whether a block cell is solid. When the hand is inside a block, the item is
+    /// set down a step ahead of the feet instead, as a dropped item was before.
+    pub fn throw_slot(
         &mut self,
         profile: &mut Profile,
         slot: usize,
-        feet: Vec3,
-        forward: Vec3,
+        eye: Vec3,
+        look: Vec3,
         now: f32,
+        solid: impl Fn(i32, i32, i32) -> bool,
         floor: impl Fn(Vec3) -> Vec3,
     ) {
-        if let Some(stack) = profile.inventory.take_one(slot) {
-            self.cues.push(orvale_core::sound::Event::ItemDrop);
-            let step = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero() * 1.1;
-            self.spawn(stack, floor(feet + step), now);
+        let Some(stack) = profile.inventory.take_one(slot) else {
+            return;
+        };
+        self.cues.push(orvale_core::sound::Event::ItemDrop);
+        let hand = eye - Vec3::Y * TOSS_HAND + look * 0.3;
+        let seed = (slot as u32)
+            .wrapping_mul(0x9E37_79B1)
+            .wrapping_add(now.to_bits());
+        let spread = |k: u32| (unit_noise(seed, k) * 2.0 - 1.0) * TOSS_SPREAD;
+        let vel = look * TOSS_SPEED + Vec3::new(spread(1), TOSS_LIFT + spread(2) * 0.5, spread(3));
+        let origin = [hand.x, hand.y, hand.z];
+        match Toss::launch(origin, vel.to_array(), &solid) {
+            Some(toss) => {
+                let pos = Vec3::from_array(toss.pos);
+                self.push(Drop {
+                    stack,
+                    ground: pos,
+                    born: now,
+                    phase: 0.0,
+                    flight: None,
+                    retry_at: 0.0,
+                    from: pos,
+                    pop: f32::NEG_INFINITY,
+                    ghost: None,
+                    pickup_at: now + TOSS_PICKUP_DELAY,
+                    toss: Some(toss),
+                    toss_start: now,
+                    shadow_y: pos.y,
+                });
+            }
+            None => {
+                let feet = eye - Vec3::Y * terrane_core::player::EYE_HEIGHT;
+                let step = Vec3::new(look.x, 0.0, look.z).normalize_or_zero() * 1.1;
+                self.spawn(stack, floor(feet + step), now);
+            }
+        }
+    }
+
+    /// Advances every thrown item in the air or sliding to `now`, in fixed ticks (`toss::TICK`), so a throw lands in
+    /// the same place at any frame rate. A body that comes to rest becomes a plain resting drop.
+    pub fn step_tosses(&mut self, now: f32, solid: impl Fn(i32, i32, i32) -> bool) {
+        for d in &mut self.drops {
+            let Some(toss) = d.toss.as_mut() else {
+                continue;
+            };
+            toss.run(now - d.toss_start, &solid);
+            d.ground = Vec3::from_array(toss.pos);
+            d.from = d.ground;
+            d.shadow_y = floor_below(toss.pos, &solid);
+            if toss.done {
+                d.toss = None;
+                d.born = now - TOSS_SETTLED_AGE;
+            }
         }
     }
 
@@ -763,7 +877,8 @@ impl Hud {
             if let Some(g) = d.ghost {
                 return now - g.start < MERGE_TIME;
             }
-            if now - d.born < PICKUP_DELAY {
+            // A thrown item is in the air or sliding: it is not taken until it rests.
+            if now < d.pickup_at || d.toss.is_some() {
                 return true;
             }
             if let Some(flight) = d.flight.as_mut() {
@@ -825,7 +940,8 @@ impl Hud {
         for (dist, i) in shown {
             let d = &self.drops[i];
             let bob = (now * 2.4 + d.phase).sin();
-            let hover = HOVER + 0.09 * bob;
+            // A slow, shallow bob (0.05 blocks) around the hover, so a resting item floats rather than jumps.
+            let hover = HOVER + 0.05 * bob;
             let spin = now * 1.8 + d.phase;
             let age = now - d.born;
             // A new drop falls onto its hover and bounces there (`landing_height`), sliding out from where it came
@@ -839,6 +955,8 @@ impl Hud {
                     (p, 1.0 - 0.7 * t)
                 }
                 (None, Some(f)) => (f.position(now), 1.0),
+                // A thrown item is drawn at its flight, with no landing bounce; a dropped one bounces on landing.
+                (None, None) if d.toss.is_some() => (d.ground + Vec3::Y * hover, 1.0),
                 (None, None) => (rest + Vec3::Y * (hover + landing_height(age)), 1.0),
             };
             // The drop that took in another swells and settles back.
@@ -854,7 +972,13 @@ impl Hud {
                 model::Detail::Far
             };
             if detail != model::Detail::Far {
-                frame.blob(rest, 0.22 - 0.03 * (hover - 0.5), 0.4);
+                // The shadow lies on the real ground under the item. The higher it is above that ground, the smaller
+                // and fainter it gets, so a thrown item in the air casts a small, light shadow far below it.
+                let height = (d.ground.y - d.shadow_y).max(0.0);
+                let fall = 1.0 / (1.0 + height * 0.6);
+                let radius = (0.22 - 0.03 * (hover - 0.5)) * fall.max(0.35);
+                let ground_at = Vec3::new(d.ground.x, d.shadow_y, d.ground.z);
+                frame.blob(ground_at, radius, 0.4 * fall);
             }
             let copies = match d.stack {
                 Stack::Material { count, .. } if count >= 16 => 3,
@@ -1270,6 +1394,28 @@ pub fn show(
         pack::show(ctx, hud, profile, book, creative);
     }
     update(ctx, hud, profile);
+    if matches!(hud.demo, Some(Demo::TipBar)) {
+        let at = pack::bag_centre(ctx.content_rect(), 3) + vec2(22.0, 18.0);
+        show_label_tip(
+            ctx,
+            &LabelTip {
+                title: "Coal",
+                title_rgb: [0xFF, 0xAA, 0x00],
+                key: None,
+                lines: &["&7Mined from stone and ore veins."],
+                accent: [0xFF, 0xAA, 0x00],
+                bar: Some(TipBar {
+                    label: Some("Milestone VIII"),
+                    have: 52_704,
+                    need: 100_000,
+                    rgb: [0xFF, 0xAA, 0x00],
+                    percent: true,
+                    footer: Some("Click to view!"),
+                }),
+            },
+            at,
+        );
+    }
     // The tooltip follows the pointer, or the demo's place for a capture. None while a drag carries its stack.
     if let (Some(stack), None) = (hud.tip.take(), hud.drag.as_ref()) {
         let at = hud
@@ -1378,6 +1524,8 @@ pub enum Demo {
     TipStats,
     /// The Verdant helmet in bag slot 6: a set row whose name and value must not run together.
     TipVerdant,
+    /// A label tooltip carrying a gold progress bar (and a second one, filled to the brim).
+    TipBar,
 }
 
 /// Whether a slot is drawn empty because a drag is taking its stack (or, while a drop lands, the target's).
@@ -2105,6 +2253,21 @@ pub struct LabelTip<'a> {
     pub key: Option<&'a str>,
     pub lines: &'a [&'a str],
     pub accent: [u8; 3],
+    /// An optional progress bar under the lines (a collection's milestone, a skill's level).
+    pub bar: Option<TipBar<'a>>,
+}
+
+/// A tooltip progress bar's data: `have` of `need` in the colour `rgb`, under an optional label such as
+/// "MILESTONE 1". Drawn by the game's `tip_progress`; any tooltip can carry one.
+pub struct TipBar<'a> {
+    pub label: Option<&'a str>,
+    pub have: u64,
+    pub need: u64,
+    pub rgb: [u8; 3],
+    /// Adds a `Progress: 52%` line above the bar.
+    pub percent: bool,
+    /// A yellow line under a second divider, such as `Click to view!` (the Collections menu only).
+    pub footer: Option<&'a str>,
 }
 
 /// The game's painter for label tooltips; registered once at start (`set_label_tips`).
@@ -2806,21 +2969,71 @@ mod tests {
     }
 
     #[test]
-    fn dropping_a_slot_takes_one_unit_and_places_it_ahead() {
+    fn the_shadow_of_a_thrown_item_is_on_the_ground_below_it() {
+        // A floor whose top is y = 5 under a column at x 0, z 0. An item at y 9.3 above it casts on y = 5.
+        let floor = |_: i32, y: i32, _: i32| y <= 4;
+        assert_eq!(floor_below([0.5, 9.3, 0.5], &floor), 5.0);
+        assert_eq!(floor_below([0.5, 4.2, 0.5], &floor), 5.0);
+        // Open air to the world floor: y 0.
+        assert_eq!(floor_below([0.5, 9.3, 0.5], &|_, _, _| false), 0.0);
+    }
+
+    #[test]
+    fn throwing_a_slot_takes_one_unit_and_launches_it_along_the_look() {
         let mut hud = Hud::default();
         let mut profile = fresh_profile();
         profile.inventory.add_material("orvale:oak_log", 5).unwrap();
-        hud.drop_slot(
+        let eye = Vec3::new(0.0, 2.0, 0.0);
+        // Open air: nothing is solid, so the item leaves the hand and flies.
+        hud.throw_slot(
             &mut profile,
             0,
-            Vec3::new(0.0, 2.0, 0.0),
-            Vec3::new(0.0, 0.3, 1.0),
+            eye,
+            Vec3::new(0.0, 0.0, 1.0),
             3.0,
+            |_, _, _| false,
             |spot| spot,
         );
         assert_eq!(profile.inventory.count("orvale:oak_log"), 4);
         assert_eq!(hud.drops.len(), 1);
-        assert_eq!(hud.drops[0].ground, Vec3::new(0.0, 2.0, 1.1));
+        let d = &hud.drops[0];
+        assert!(d.toss.is_some(), "it is in the air");
+        assert_eq!(
+            d.pickup_at,
+            3.0 + TOSS_PICKUP_DELAY,
+            "a thrown item waits 2 s"
+        );
+        assert!(d.toss.unwrap().vel[2] > 4.0, "it moves along the look");
+        // A floor whose top is y = 1: the item flies, lands and comes to rest on it, ahead of the hand.
+        hud.step_tosses(6.0, |_, y, _| y <= 0);
+        let d = &hud.drops[0];
+        assert!(d.toss.is_none(), "it has come to rest");
+        assert!(
+            (d.ground.y - 1.0).abs() < 1e-3,
+            "on the floor: {}",
+            d.ground.y
+        );
+        assert!(d.ground.z > 1.0, "it went forward: {}", d.ground.z);
+    }
+
+    #[test]
+    fn a_throw_from_inside_a_block_is_set_down_a_step_ahead() {
+        let mut hud = Hud::default();
+        let mut profile = fresh_profile();
+        profile.inventory.add_material("orvale:oak_log", 2).unwrap();
+        // Every cell is solid: the hand is inside a block, so no flight starts and the item lies on the floor.
+        hud.throw_slot(
+            &mut profile,
+            0,
+            Vec3::new(0.0, 2.0, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+            3.0,
+            |_, _, _| true,
+            |spot| spot,
+        );
+        assert_eq!(profile.inventory.count("orvale:oak_log"), 1);
+        assert!(hud.drops[0].toss.is_none());
+        assert!(hud.drops[0].ground.z > 0.0);
     }
 
     #[test]
