@@ -387,6 +387,9 @@ fn push_cards(
     // Level 3 in the alpha byte: no occlusion on cards (they are thin and sit in open air).
     let soft = card_soft();
     let alpha = face as u8 | ((if soft { LEAF_CARD_SOFT } else { LEAF_CARD }) << 3) | (3 << 6);
+    // Odd cards carry occlusion level 2 instead of 3: vs_main reads that as "extra card" (cards have no occlusion
+    // anyway) and drops it past about 24 blocks, so far crowns draw half the cards (perf pass 2, 10 Dec).
+    let extra = alpha & !(1 << 6);
     for j in 0..h {
         for i in 0..w {
             let mut cc = base;
@@ -445,7 +448,7 @@ fn push_cards(
                         ],
                         color: {
                             let t = tinted(rgb);
-                            [t[0], t[1], (t[2] & !3) | seasonal, alpha]
+                            [t[0], t[1], (t[2] & !3) | seasonal, if k % 2 == 1 { extra } else { alpha }]
                         },
                     });
                 }
