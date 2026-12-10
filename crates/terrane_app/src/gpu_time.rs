@@ -1,10 +1,13 @@
 //! GPU timing for the chunk passes, and a check for slow frame phases.
 //!
-//! The timer exists whenever the adapter has timestamp queries, but it only records while it is armed (`arm`): the
-//! debug plate arms it while F3 shows the compact or full preset, so the GPU row has a reading, and with F3 on the
-//! FPS plate alone no pass writes a timestamp. The PC bench (10 Dec, 3060 Ti) found no cost: p50 4.83 ms against
-//! 4.82 ms. `TERRANE_GPU_TIME=1` arms it for the whole run and turns on the stderr medians and the slow-phase check
-//! (`slow`). `TERRANE_GPU_TIME=0` keeps the timer out of the device altogether.
+//! `TERRANE_GPU_TIME` picks the mode (`Mode`): unset or `0`, no timer; `f3`, the timer records only while it is armed
+//! (`arm`), which the debug plate does while F3 shows Compact or Full, so the GPU row has a reading; `1`, it records
+//! all run, prints medians and runs the slow-phase check (`slow`). Everything that writes to stderr goes through a
+//! thread of its own (`log_line`), so the frame loop never waits on a console.
+//!
+//! The PC bench (10 Dec, 3060 Ti) reported p50 unchanged but p99 of 24 to 34 ms against 5.5 ms with `=1`. The stderr
+//! print every 60 samples is the first suspect; the readback itself is a ring of 8 slots mapped without waiting.
+//! `f3` stays opt-in until a PC run shows its p99 clean.
 //!
 //! GPU timing needs the TIMESTAMP_QUERY feature. Each timed pass writes a timestamp when it starts and when
 //! it ends. At the end of the frame the values are copied into a small ring of staging buffers. They are read
@@ -55,40 +58,74 @@ pub fn label() -> String {
 /// Phases slower than this are printed by `slow`.
 const SLOW_MS: f64 = 50.0;
 
+/// How `TERRANE_GPU_TIME` asks the timer to run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    /// No timer. The default until the PC shows the F3 mode is smooth (10 Dec: a PC rerun saw 24 to 34 ms p99 spikes
+    /// with the timer on).
+    Off,
+    /// `f3`: the timer exists and records only while the debug plate shows Compact or Full. Nothing is printed.
+    WithF3,
+    /// Any other value (`1`): the timer records all run, the medians go to stderr, and `slow` prints stalled phases.
+    Always,
+}
+
+fn mode_of(value: Option<&str>) -> Mode {
+    match value {
+        None | Some("") | Some("0") => Mode::Off,
+        Some("f3") => Mode::WithF3,
+        Some(_) => Mode::Always,
+    }
+}
+
+fn mode() -> Mode {
+    static MODE: OnceLock<Mode> = OnceLock::new();
+    *MODE.get_or_init(|| mode_of(std::env::var("TERRANE_GPU_TIME").ok().as_deref()))
+}
+
 fn requested() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("TERRANE_GPU_TIME").is_ok_and(|v| v != "0"))
+    mode() == Mode::Always
 }
 
-/// True when `TERRANE_GPU_TIME=0` keeps the timer out of the device.
-fn switched_off() -> bool {
-    static OFF: OnceLock<bool> = OnceLock::new();
-    *OFF.get_or_init(|| std::env::var("TERRANE_GPU_TIME").is_ok_and(|v| v == "0"))
+/// Writes `line` to stderr from a thread of its own. A write to a console can take tens of milliseconds on Windows,
+/// so the frame loop never does it itself.
+fn log_line(line: String) {
+    static TX: OnceLock<std::sync::mpsc::Sender<String>> = OnceLock::new();
+    let tx = TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            for line in rx {
+                log_line(line);
+            }
+        });
+        tx
+    });
+    let _ = tx.send(line);
 }
 
-/// True when the timer should be made: the adapter has timestamp queries and `TERRANE_GPU_TIME=0` is not set.
-/// Prints a note when the environment asks for timing but the adapter cannot.
+/// True when the timer should be made: the adapter has timestamp queries and `TERRANE_GPU_TIME` asks for one
+/// (`f3` or any other value except `0`). Prints a note when the environment asks but the adapter cannot.
 pub fn enabled(adapter_has_timestamps: bool) -> bool {
-    if switched_off() {
+    if mode() == Mode::Off {
         return false;
     }
     if !adapter_has_timestamps {
-        if requested() {
-            eprintln!("TERRANE_GPU_TIME: this adapter has no timestamp queries; timing is off");
-        }
+        log_line(
+            "TERRANE_GPU_TIME: this adapter has no timestamp queries; timing is off".to_string(),
+        );
         return false;
     }
     true
 }
 
-/// Prints `phase` when it took longer than 50 ms. Does nothing unless `TERRANE_GPU_TIME` is set.
+/// Prints `phase` when it took longer than 50 ms. Does nothing unless `TERRANE_GPU_TIME=1` (or any value but `f3` and `0`).
 pub fn slow(phase: &str, since: Instant) {
     if !requested() {
         return;
     }
     let ms = since.elapsed().as_secs_f64() * 1e3;
     if ms > SLOW_MS {
-        eprintln!("frame phase '{phase}' took {ms:.0} ms");
+        log_line(format!("frame phase '{phase}' took {ms:.0} ms"));
     }
 }
 
@@ -166,7 +203,11 @@ impl GpuTimer {
     /// Arm or disarm the timer for the next frame. `TERRANE_GPU_TIME=1` keeps it armed. A timer that was off starts
     /// with no reading, so a stale one is not shown.
     pub fn arm(&mut self, on: bool) {
-        let on = on || requested();
+        let on = match mode() {
+            Mode::Off => false,
+            Mode::WithF3 => on,
+            Mode::Always => true,
+        };
         if on && !self.armed {
             self.last_ms = None;
         }
@@ -304,7 +345,7 @@ impl GpuTimer {
             line.push_str(&format!(" ({} frames not timed)", self.skipped));
             self.skipped = 0;
         }
-        eprintln!("{line}");
+        log_line(line);
         for s in self.samples.iter_mut() {
             s.clear();
         }
@@ -361,6 +402,16 @@ fn median(v: &mut [f64]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_environment_picks_a_mode() {
+        assert_eq!(mode_of(None), Mode::Off);
+        assert_eq!(mode_of(Some("")), Mode::Off);
+        assert_eq!(mode_of(Some("0")), Mode::Off);
+        assert_eq!(mode_of(Some("f3")), Mode::WithF3);
+        assert_eq!(mode_of(Some("1")), Mode::Always);
+        assert_eq!(mode_of(Some("yes")), Mode::Always);
+    }
 
     #[test]
     fn median_of_odd_and_even_counts() {
