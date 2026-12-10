@@ -719,8 +719,7 @@ impl App {
                     hud,
                     profile,
                     &|ctx, frame, hud, profile| game.book(ctx, frame, hud, profile),
-                    &|ctx, hud, profile, open| game.creative(ctx, hud, profile, open),
-                    &|ctx, rect, hud, profile| game.creative_strip(ctx, rect, hud, profile),
+                    &|ctx, frame, hud, profile| game.creative(ctx, frame, hud, profile),
                 );
                 crate::menu::liquid::set_slide(
                     ctx,

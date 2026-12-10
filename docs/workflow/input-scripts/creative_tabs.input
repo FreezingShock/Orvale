@@ -1,8 +1,13 @@
+# 10 Dec: coordinates moved to the creative face of the Pack (grid row 1 at y 197, hotbar row at y 584, tabs at
+# x 409 + 40 per tab and y 142, the Inventory face button at (763,88)); clicks are move, wait, down, up.
 # Creative tabs check: open the creative window (E in Creative mode), click the Armour tab, then the Special tab,
 # and shoot each. Window at 1280x720 in the 1280x800 screen: the tab row sits at y 144, Armour at x 630 and Special at x 852.
 # Needs `cheats = true` in the settings file for /gamemode (see docs/workflow/scripted-input.md).
 wait_ms 3000
-click left 640 466
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
 wait_ms 2500
 chat open
 chat type /gamemode creative
@@ -11,14 +16,20 @@ wait 10
 key tap KeyE
 wait 8
 expect pack open
-mouse move 630 144
+mouse move 529 142
 wait 4
-click left 630 144
+mouse move 529 142
+wait 3
+mouse down left
+mouse up left
 wait 10
 shot creative_armour_tab
-mouse move 852 144
+mouse move 689 142
 wait 4
-click left 852 144
+mouse move 689 142
+wait 3
+mouse down left
+mouse up left
 wait 10
 shot creative_special_tab
 key tap Escape
