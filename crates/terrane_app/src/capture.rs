@@ -644,6 +644,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             "leaves_edge" => (Vec3::new(-210.0, 74.0, 84.0), 0.5, 0.15),
             "leaves_under" => (Vec3::new(-210.0, 72.0, 80.0), 0.0, 0.5),
+            // Fins A/B spots (10 Dec): the same canopy as `leaves` (-205, 80, 85), seen along the leaves_mid direction
+            // from 30 and from 80 blocks back, at eye level 88 (seed 7).
+            "leaves_30" => (Vec3::new(-183.8, 88.0, 63.8), 0.45, -0.12),
+            "leaves_80" => (Vec3::new(-148.4, 88.0, 28.4), 0.45, -0.12),
             // On the plaza at eye height, looking steeply down at the paving about 3 blocks ahead, inside reach: the
             // target outline.
             // edit_break breaks the aimed block and edit_place puts one back on the face it looks at, once the camera
