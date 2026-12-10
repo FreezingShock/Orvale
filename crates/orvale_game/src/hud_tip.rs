@@ -37,7 +37,7 @@ const TIP_PAD: f32 = 14.0;
 const TIP_NAME_SIZE: f32 = 22.0;
 const TIP_LINE_SIZE: f32 = terrane_app::menu::tooltip::LINE_SIZE;
 const TIP_LINE_H: f32 = 20.0;
-/// A stat row: tall enough for its 2x icon (14 cells at 2 points, with the outline) and its text.
+/// A stat row: tall enough for its icon (14 cells at 1.5 points, with the outline) and its text.
 const STAT_ROW_H: f32 = terrane_app::menu::tooltip::ROW_H;
 /// The tooltip header: the preview square, the name's size, and the pills' height and text size.
 const TIP_HEAD_ICON: f32 = 48.0;
@@ -182,7 +182,7 @@ fn draw_tip(
             x,
             y,
             stat.icon(),
-            x + 36.0,
+            x + 30.0,
             info.name,
             colour(orvale_core::profile_page::tint(info.name)),
             &amount,
@@ -238,7 +238,7 @@ fn draw_tip(
                 icon_x,
                 y,
                 row.stat.icon(),
-                icon_x + 36.0,
+                icon_x + 30.0,
                 info.name,
                 stat_colour,
                 &amount,
@@ -350,7 +350,7 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
             .iter()
             .map(|(text, _)| text_w(text))
             .sum();
-        let row_w = TIP_PAD + 36.0 + text_w(stat.info().name) + 36.0 + amount_w + TIP_PAD;
+        let row_w = TIP_PAD + 30.0 + text_w(stat.info().name) + 36.0 + amount_w + TIP_PAD;
         need = need.max(row_w);
     }
     if let Some(section) = &c.set {
@@ -360,9 +360,9 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
             let row_w = TIP_PAD
                 + SET_LABEL_COL
                 + 4.0
-                + 36.0
+                + 30.0
                 + text_w(row.stat.info().name)
-                + 36.0
+                + 30.0
                 + text_w(&amount)
                 + TIP_PAD;
             need = need.max(row_w);
