@@ -367,7 +367,7 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
     let biome = plant_biome(c);
     // Standing water (a river, lake or the sea under the ground) keeps plants off its edge. Dry ground at the sea's
     // level is not water: the default water level is the sea, so it is not counted as wet (10 Dec 2026).
-    let wet = c.height <= c.water + 1 && (c.water > SEA || c.height <= SEA);
+    let wet = c.height <= c.water + 1 && (c.water > SEA || c.height < SEA);
     if wet || c.top != grass_for(biome) {
         return None;
     }
@@ -652,8 +652,9 @@ mod tests {
     #[test]
     fn nothing_grows_on_water_paths_or_inside_a_landmark() {
         let plan = WorldPlan::new(7);
+        // Ground under the sea stays bare. Ground exactly at the sea's level with no standing water is dry (10 Dec 2026).
         let mut c = column(Biome::Meadow);
-        c.height = SEA;
+        c.height = SEA - 1;
         assert!((0..2000).all(|x| place(7, &plan, x + 4000, 4000, &c).is_none()));
         let mut c = column(Biome::Meadow);
         c.top = Block::Stone;
