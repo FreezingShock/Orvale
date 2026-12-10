@@ -91,6 +91,9 @@ struct App {
     switch_gate: switch_gate::SwitchGate,
     /// The next world, started and generating at its spawn while the old one still runs (`TERRANE_SWITCH_PREFETCH`).
     staged: Option<Staged>,
+    /// When the latest switch was asked for, and when it swapped: for the click-to-filled log line.
+    switch_asked: Option<Instant>,
+    switch_swapped: Option<Instant>,
     /// Where the eye is and which way it looks.
     player: Player,
     /// The keys held down and whether the mouse is captured.
@@ -296,6 +299,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         pending_switch: None,
         switch_gate: Default::default(),
         staged: None,
+        switch_asked: None,
+        switch_swapped: None,
         player: Player::new(pos, start_yaw, start_pitch),
         input: Input {
             map: keymap,
@@ -521,6 +526,7 @@ impl App {
     /// ready, so no frame waits on it; the old world keeps drawing meanwhile. Spammed requests (F6 held down) keep
     /// one build running and swap to the newest seed (`SwitchGate`).
     fn set_seed(&mut self, seed: u64) {
+        self.switch_asked = Some(Instant::now());
         if self.fast_switch(seed) {
             if self.switch_gate.request(seed) {
                 self.start_plan_build(seed);
@@ -569,6 +575,18 @@ impl App {
                     switch_gate::Done::Swap(_) | switch_gate::Done::Drop => {}
                     switch_gate::Done::Rebuild(q) => self.start_plan_build(q),
                 }
+            }
+        }
+        // The plaza counts as filled once 24 full-detail chunks are in the pool near the player.
+        if let (Some(swapped), Some(gpu)) = (self.switch_swapped, self.gpu.as_ref()) {
+            let near = self.loaded_near(gpu);
+            if near >= 24 {
+                let asked = self.switch_asked.map_or(0.0, |a| a.elapsed().as_secs_f32() * 1e3);
+                crate::pool::log_mark(&format!(
+                    "switch: plaza filled {:.0} ms after the swap, {asked:.0} ms after the request ({near} chunks)",
+                    swapped.elapsed().as_secs_f32() * 1e3
+                ));
+                self.switch_swapped = None;
             }
         }
         let ready = self.staged.as_ref().is_some_and(|st| {
@@ -688,6 +706,7 @@ impl App {
             }
         }
         crate::pool::log_mark(&format!("switch: gpu reset {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
+        self.switch_swapped = Some(Instant::now());
     }
 
     /// Save the settings file and apply the changes the menu made.
