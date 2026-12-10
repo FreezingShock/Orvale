@@ -119,7 +119,7 @@ impl Search {
                     .inner_margin(Margin::symmetric(12, 7))
                     .show(ui, |ui| {
                         ui.set_width(width - 24.0);
-                        ui.add(
+                        let edit = ui.add(
                             egui::TextEdit::singleline(&mut self.text)
                                 .id(id)
                                 .hint_text(
@@ -131,6 +131,14 @@ impl Search {
                                 .frame(egui::Frame::NONE)
                                 .desired_width(ui.available_width()),
                         );
+                        // A single-line field gives up focus on Enter. With no hit to jump to, keep it, so the
+                        // next typed word still reaches the bar.
+                        if edit.lost_focus()
+                            && count == 0
+                            && ctx.input(|i| i.key_pressed(Key::Enter))
+                        {
+                            self.want_focus = true;
+                        }
                     });
             },
         );
