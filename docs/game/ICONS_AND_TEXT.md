@@ -31,6 +31,9 @@ This covers three things that every menu and tooltip now shares: Nate's pixel ic
 | Tooltip header preview | 1 | 14 pt | `crates/terrane_app/src/menu/tooltip.rs` `HEAD_PX` (line 20) |
 | Profile stat slots | 2 | 28 pt | `crates/orvale_game/src/menu/book/profile.rs` (around line 607) |
 
+- **Skill glyphs** (#918): `glyphs::skill_glyph(key)` maps the five Profile skills to `E050` (combat), `E051` (farming),
+  `E052` (fishing), `E053` (mining) and `E054` (foraging). General has no glyph and keeps its cairn.
+
 **Mismatches to know about (the code wins):**
 
 - The commit that set these sizes (f719ed0, #912) said "3 pt in profile slots", and its PR body said "1.5 pt" for the

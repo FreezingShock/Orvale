@@ -21,7 +21,7 @@ threads; this one did not run benchmarks.
 
 ## Not verified
 - Nothing was seen on a GPU or a Mac. Every visual claim is from code only.
-- Ability, gem and lore tooltip sections: not found in code. The docs say so.
+- Ability, gem and lore tooltip sections: rechecked after #918 (they exist in code, empty for every item). The tooltip doc is updated.
 - Profile slot size: code says 2 pt; commit f719ed0 says 3 pt. Code is the source.
 - Ingot and alloy recipes ("metal forge") and furnace use: not found in code.
 - Ground blend: memory says sides and bottoms carry the blend; `blend.rs` says grass-type blocks never spill down a side.
@@ -29,9 +29,15 @@ threads; this one did not run benchmarks.
 
 ## Mismatches found (left for code PRs)
 - `crates/terrane_app/src/menu/tooltip.rs` line 19 comment says "two points a cell"; `HEAD_PX` is 1.0.
-- `tip::Content.footer` is built but not drawn (the drawn tooltip uses header pills).
+- `tip::Content.footer` is built but not drawn (the drawn tooltip uses header pills). Kept for the tests.
 - `profile_page.rs` attribute names and values are placeholders until Nate sets the attribute model.
 - `collection.rs`: no recipe reward is authored yet.
+
+## Recheck after #918 (merged to main 06:34 UTC, after this branch was cut)
+- #918 added the rarity corner ornaments (`hud_tip_frame.rs`), optional gem, ability and lore sections (empty for every
+  item, a test checks it), the removal of the LEVEL line, and skill glyphs E050 to E054 on the profile tiles.
+- The first draft of the tooltip doc said those sections were missing. That was wrong for `main` at 2f394e2. The doc is
+  updated in this PR (merged `main` into the branch).
 
 ## Next
 - Decide the ground blend default with a PC GPU run (`blend-ground` captures are the reference).

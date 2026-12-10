@@ -27,21 +27,28 @@ This is what an item tooltip shows, what it does not show, and where the attribu
 4. **Set section** (only on a worn armour set): a rule, the set's name in the set's colour, then one row per bonus.
    The piece count comes from `stats::worn_in_set`.
 5. **Frame:** the outline and inner border take the rarity colour (`rar` in `item_tip`). The plate is the shared bevelled
-   plate, with sharp corners, from `menu/plate.rs`.
+   plate, with sharp corners, from `menu/plate.rs`. On top of it, the rarity frame (`crates/orvale_game/src/hud_tip_frame.rs`,
+   PR #918) draws corner ornaments per rarity: higher rarity gets bigger corners, a crest on the top edge from Epic, and a
+   crest on the bottom edge from Legendary. The ornaments sit on the plate's 2 pt grid and skip the two cells the chamfer cuts.
+6. **Optional sections** (PR #918), each shown only when the item has the data: gem sockets (one per slot, filled with the gem's
+   colour), an ability (a name, a trigger tag such as RIGHT CLICK or PASSIVE, its text, an optional cooldown and cost), and a
+   lore line. No item has any of this yet: a test (`section_tests` in `tip.rs`) checks that no item has sockets, an ability or
+   lore. `TERRANE_TIP_DEMO=1` fills stand-in text for captures only (`hud_tip.rs`, around line 129).
 
 **Rarity** (`rarity.rs`, from its module comment): gear climbs with its tier. Tier 1 is Common, tier 2 Rare, tier 3 Epic.
 A reforge prefix adds one step, so a tier 1 piece with a prefix is Uncommon, and a tier 3 piece with a prefix is Legendary.
 Materials have their own rarity in `MATERIAL_RARITY`; a material not listed is Common. A test checks every material has a row.
 
-## What the drawn tooltip does not show (checked, and where it differs from the brief)
+## What the drawn tooltip does not show
 
 - **No click hints.** No such text is in `hud_tip.rs`, `menu/tooltip.rs` or `tip.rs`.
 - **No rarity footer on the drawn tooltip.** `tip::Content` still builds a `footer` string (rarity then kind, in capitals,
-  for example `UNCOMMON AXE`, tested in `tip.rs`). The drawn tooltip does not draw that footer; it shows the same two words
-  as header pills. Decide whether to delete the `footer` field. It is dead for drawing, but the tests use it.
-- **Ability, gem and lore sections: not found.** I searched `hud_tip.rs`, `menu/tooltip.rs` and `tip.rs` for them and
-  found none. The tooltip has lines, tags, a stats section and a set section, and nothing else. If Nate wants these
-  sections, the data for them does not exist yet, so they need a data pass before they need a drawing pass.
+  for example `UNCOMMON AXE`, tested in `tip.rs`). The drawn tooltip does not draw it, because the header pills already say
+  both words (the field's comment says so). The field is kept for the tests.
+- **No LEVEL line** on the attribute category tooltips (removed in #918).
+- Ability, gem and lore sections exist in code now (#918), but are empty for every item. See item 6 above.
+
+These were first recorded as missing, from a read of `main` before #918 merged. Rechecked after #918 landed on `main` (2f394e2).
 
 ## Attributes
 
@@ -59,7 +66,10 @@ Materials have their own rarity in `MATERIAL_RARITY`; a material not listed is C
 
 - Each stat on the profile is a slot 28 pt square (its 14 cell glyph at 2 pt a cell), centred in the slot
   (`crates/orvale_game/src/menu/book/profile.rs`, around line 607). Hovering a slot opens `stat_tip` with the stat's totals.
-- Skill and gear slots use the 12 by 12 Hearthbook sprites (`profile_page::icon(key)`).
+- Skill tiles (Combat, Mining, Foraging, Farming, Fishing) use the skill glyphs `E050` to `E054` through
+  `glyphs::skill_glyph` (#918), at whole-number scale. Each tile and icon takes its skill's attribute-group colour from the
+  chat palette: Combat red, Mining gold, Foraging dark green, Farming yellow, Fishing aqua. General keeps its cairn.
+- Gear slots and the rest use the 12 by 12 Hearthbook sprites (`profile_page::icon(key)`).
 
 ## How to add a stat or an attribute
 
@@ -72,7 +82,9 @@ Materials have their own rarity in `MATERIAL_RARITY`; a material not listed is C
 ## Next improvements
 
 - Get the attribute model from Nate, then replace the placeholder numbers in `profile_page.rs`.
-- Decide on the ability, gem and lore sections: data first, then drawing.
-- Remove or keep the unused `footer` field in `tip.rs`.
+- Author the first gem, ability and lore data. The sections are already drawn, so an item with data shows them with no
+  drawing change. Check the layout on the PC with `TERRANE_TIP_DEMO=1` first.
+- Decide whether the `footer` field should go. It is only used by the tests now.
+- Look at the rarity corners and crests on the PC (GPU) and the Mac. The PR says they were checked only on headless captures.
 - Fix the stale header comment in `menu/tooltip.rs` (see `ICONS_AND_TEXT.md`).
 - Look at the tooltip and profile on the PC and the Mac (not checked on a GPU).
