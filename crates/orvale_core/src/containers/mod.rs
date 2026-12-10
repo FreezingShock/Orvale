@@ -131,6 +131,15 @@ pub const FURNACE_LAYOUT: Layout = Layout {
 };
 
 impl Kind {
+    /// The menu kind of a block, by its name. `None` for every other block.
+    pub fn for_block(name: &str) -> Option<Kind> {
+        match name {
+            "chest" => Some(Kind::Chest),
+            "furnace" => Some(Kind::Furnace),
+            _ => None,
+        }
+    }
+
     pub fn layout(self) -> &'static Layout {
         match self {
             Kind::Chest => &CHEST_LAYOUT,
@@ -313,6 +322,13 @@ mod tests {
             })
         );
         assert!(f.smelting.is_some());
+    }
+
+    #[test]
+    fn menu_blocks_map_to_their_kind() {
+        assert_eq!(Kind::for_block("chest"), Some(Kind::Chest));
+        assert_eq!(Kind::for_block("furnace"), Some(Kind::Furnace));
+        assert_eq!(Kind::for_block("cobble"), None);
     }
 
     #[test]

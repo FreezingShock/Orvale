@@ -112,6 +112,7 @@ impl App {
             self.item_title.update(dt, sel, name.as_deref());
         }
         self.update_player(dt);
+        self.game.tick_blocks(dt, &self.hud);
         {
             let now = self.started.elapsed().as_secs_f32();
             let feet = Vec3::from_array(self.player.body.feet);
