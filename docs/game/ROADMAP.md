@@ -123,3 +123,12 @@ Process
 - [S3] Create mod, community wiki overview: https://create.fandom.com/wiki/Overview
 - Repo: `Cargo.toml` pins in `crates/terrane_app/Cargo.toml` and `crates/terrane_ui/Cargo.toml`; `docs/game/VISION.md`.
 - Project memory (rendering-perf, streaming-lod, game-design, open-questions), read 10 Dec 2026.
+
+## Known, parked: torn region files on a kill mid-write (9 Dec 2026)
+
+- `crates/terrane_core/src/region.rs`: a normal save appends a batch to the `.trn` file in place. A kill during that write
+  can leave a partial batch at the end. The reader keeps the readable part and sets the damaged copy aside, so the game
+  loads partly. The whole-file rewrite path uses temp-then-rename but does not `sync_all` before the rename.
+- Parked by Nathan's decision: saves don't matter for now. Not redesigned. The fix would be an fsync on the rewrite path and
+  a per-batch checksum on the append path, or a rewrite on load when the tail is damaged.
+- Verified by reading the code (9 Dec). Not reproduced with a kill test.
