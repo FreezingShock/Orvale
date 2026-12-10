@@ -45,6 +45,7 @@ fn event_tip(e: &Event, ahead: Option<u64>) -> Tip {
         hint: String::new(),
         accent: Some(e.kind.colour()),
         item: None,
+        bar: None,
     }
 }
 
@@ -81,6 +82,7 @@ fn day_tip(day: &data::Day) -> Tip {
         hint: String::new(),
         accent: day.events.first().map(|e| e.kind.colour()),
         item: None,
+        bar: None,
     }
 }
 

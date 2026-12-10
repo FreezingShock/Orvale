@@ -74,6 +74,8 @@ pub const RING_DELAY: f32 = 0.12;
 const TIP_CURSOR: Vec2 = Vec2::new(18.0, 20.0);
 const TIP_TIME: f32 = 0.2;
 const TIP_W: f32 = 300.0;
+/// The room a tooltip's progress bar takes (label row, bar and gaps).
+const BAR_ROOM: f32 = 50.0;
 /// The one-line banner under a page's header.
 const BANNER_H: f32 = 44.0;
 const BANNER_GAP: f32 = 8.0;
@@ -136,6 +138,8 @@ pub enum BookPage {
     Attrs(Skill),
     /// One item in the recipe viewer: how it is made, what it is used in, what it costs raw.
     Item(&'static str),
+    /// One Collections material: its five milestones.
+    Material(&'static str),
 }
 
 /// The book's own state: the page it is on, its page change and its ring. The Pack draws it each frame it shows.
@@ -287,6 +291,11 @@ impl Book {
                 self.go(BookPage::Tile(Tile::Profile));
                 true
             }
+            BookPage::Material(key) => {
+                let cat = orvale_core::hub::collections::cat_of(key).unwrap_or(Cat::Mining);
+                self.go(BookPage::Category(Tile::Collections, cat));
+                true
+            }
         }
     }
 }
@@ -318,6 +327,12 @@ pub fn page_named(name: &str) -> BookPage {
             (Some(t), Some(c)) => BookPage::Category(t, c),
             _ => BookPage::Main,
         };
+    }
+    if let Some(rest) = name.strip_prefix("material_") {
+        // `material_coal`: one Collections material's milestone page.
+        return orvale_core::hub::viewer::resolve(rest)
+            .filter(|k| orvale_core::hub::collections::cat_of(k).is_some())
+            .map_or(BookPage::Main, BookPage::Material);
     }
     if let Some(rest) = name.strip_prefix("item_") {
         // `item_iron_ingot`: one item in the recipe viewer (the `orvale:` name is added when the key has none).
@@ -398,6 +413,8 @@ struct Tip {
     accent: Option<Rgb>,
     /// A real item drawn in place of the sprite (a recipe's output).
     item: Option<Stack>,
+    /// A progress bar under the lines: label, amount held, amount for the next step (gold).
+    bar: Option<(String, u64, u64)>,
 }
 
 /// `p` with `beat`'s fade applied: everything painted through it fades by `beat.alpha`.
@@ -797,6 +814,7 @@ fn tile_tip(t: Tile, profile: &Profile) -> Tip {
         hint: "Click to open".into(),
         accent: None,
         item: None,
+        bar: None,
     }
 }
 
@@ -804,23 +822,30 @@ fn slot_tip(s: &Slot) -> Tip {
     Tip {
         sprite: s.sprite,
         name: s.name.clone(),
-        tag: if s.locked {
+        tag: if s.locked && s.hint.is_some() {
+            "Not reached".into()
+        } else if s.locked {
             "Locked".into()
         } else {
             s.tag.clone()
         },
         blurb: s.blurb.clone(),
         lines: s.lines.clone(),
-        hint: if s.locked {
+        hint: if let Some(h) = s.hint {
+            h
+        } else if s.locked {
             "Not open yet"
         } else if s.opens.is_some() {
             "Click to see every level"
+        } else if s.opens_material.is_some() {
+            "Click to see every milestone"
         } else {
             ""
         }
         .into(),
         accent: accent::of_sprite(s.sprite),
         item: s.stack.clone(),
+        bar: s.progress.clone(),
     }
 }
 
@@ -1284,6 +1309,7 @@ fn main_view(
                         hint: "Click to open".into(),
                         accent: None,
                         item: None,
+                        bar: None,
                     },
                     Entry::Resume => Tip {
                         sprite: "resume",
@@ -1294,6 +1320,7 @@ fn main_view(
                         hint: format!("Click, or press {}", hub_key),
                         accent: None,
                         item: None,
+                        bar: None,
                     },
                 };
                 *tips = Some((rect, index, tip));
@@ -1380,6 +1407,7 @@ fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
         hint: "You are on this page".into(),
         accent: None,
         item: None,
+        bar: None,
     };
     PageSpec {
         tile,
@@ -1396,6 +1424,39 @@ fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
         align_left: true,
         scrolls: tile == Tile::Recipes,
         id: format!("{}_{}", tile.key(), cat.key()),
+    }
+}
+
+/// One Collections material's page: its five milestones in a single row, Back to the skill's materials.
+fn material_spec(key: &'static str) -> PageSpec {
+    let cat = orvale_core::hub::collections::cat_of(key).unwrap_or(Cat::Mining);
+    let name = orvale_core::gameplay::collection::ladder_for(key).map_or(key, |(n, _)| n);
+    let tip = Tip {
+        sprite: cat.sprite(),
+        name: name.into(),
+        tag: String::new(),
+        blurb: format!("Every milestone of {name}."),
+        lines: Vec::new(),
+        hint: "You are on this page".into(),
+        accent: None,
+        item: orvale_core::hub::viewer::resolve(key).map(orvale_core::hub::viewer::stack_of),
+        bar: None,
+    };
+    PageSpec {
+        tile: Tile::Collections,
+        title: name.into(),
+        key: cat.sprite(),
+        icon_tip: Some(tip),
+        crumb: Some(format!("Collections > {} > {name}", cat.name())),
+        hue: accent::of_cat(cat),
+        back: BookPage::Category(Tile::Collections, cat),
+        banner: None,
+        label_h: 28.0,
+        spread: false,
+        rows: Some(vec![5]),
+        align_left: false,
+        scrolls: false,
+        id: format!("material_{key}"),
     }
 }
 
@@ -1645,6 +1706,8 @@ fn page_view(
             if resp.clicked() && !s.locked {
                 if let Some(skill) = s.opens {
                     nav.to = Some(BookPage::Track(skill, 0));
+                } else if let Some(key) = s.opens_material {
+                    nav.to = Some(BookPage::Material(key));
                 } else if let Some(cat) = s.opens_category {
                     nav.to = Some(BookPage::Category(spec.tile, cat));
                 } else if let (Tile::Recipes, Some(stack)) = (spec.tile, &s.stack) {
@@ -1888,6 +1951,7 @@ fn track_view(
                     hint: "".into(),
                     accent: Some(state_c),
                     item: None,
+                    bar: None,
                 },
             ));
         }
@@ -2031,6 +2095,15 @@ impl Book {
                     BookPage::Track(s, h) => {
                         track_view(ui, inner, book, profile, s, h, rp, &mut nav, &mut tips)
                     }
+                    BookPage::Material(key) => match hub::material_page(key, profile) {
+                        Some(view) => {
+                            let spec = material_spec(key);
+                            page_view(
+                                ui, inner, book, profile, spec, view, rp, &mut nav, &mut tips,
+                            )
+                        }
+                        None => nav.to = Some(BookPage::Main),
+                    },
                     BookPage::Category(t, c) => {
                         let spec = category_spec(t, c, profile);
                         let view = hub::category_page(t, c, profile);
@@ -2098,6 +2171,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         + blurb.size().y
         + 10.0
         + rows * 26.0
+        + if t.bar.is_some() { BAR_ROOM } else { 0.0 }
         + if t.hint.is_empty() { 10.0 } else { 38.0 };
     let screen = ctx.content_rect();
     // Follow the cursor, below and to its right; flip to the left or above near an edge. A capture has no
@@ -2202,16 +2276,29 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             theme::MUTED,
             a,
         );
-        let gold = v.starts_with(|c: char| c.is_ascii_digit() || c == '+');
-        plate::text(
-            &p,
-            Pos2::new(full.right() - 22.0, cy + 13.0),
-            Align2::RIGHT_CENTER,
-            v,
-            body_font(terrane_app::menu::tooltip::LINE_SIZE),
-            if gold { theme::EMBER } else { theme::CREAM },
-            a,
-        );
+        if v.contains('&') {
+            // Chat colour codes (`&8+&b5 Hearth XP`): drawn tagged, right-aligned.
+            let g = crate::hud_tip::tagged_galley(
+                &p,
+                v,
+                terrane_app::menu::tooltip::LINE_SIZE,
+                f32::INFINITY,
+                theme::CREAM,
+            );
+            let at = Pos2::new(full.right() - 22.0 - g.size().x, cy + 13.0 - g.size().y / 2.0);
+            p.galley_with_override_text_color(at, g, Color32::WHITE);
+        } else {
+            let gold = v.starts_with(|c: char| c.is_ascii_digit() || c == '+');
+            plate::text(
+                &p,
+                Pos2::new(full.right() - 22.0, cy + 13.0),
+                Align2::RIGHT_CENTER,
+                v,
+                body_font(terrane_app::menu::tooltip::LINE_SIZE),
+                if gold { theme::EMBER } else { theme::CREAM },
+                a,
+            );
+        }
         cy += 26.0;
     }
     if !t.hint.is_empty() {
@@ -2480,6 +2567,9 @@ mod tests {
         let mut pages: Vec<BookPage> = Tile::ALL.iter().map(|&t| BookPage::Tile(t)).collect();
         for cat in Cat::ALL {
             pages.push(BookPage::Category(Tile::Collections, cat));
+        }
+        for key in ["cobble", "orvale:oak_log", "orvale:wool", "orvale:pearl"] {
+            pages.push(BookPage::Material(orvale_core::hub::viewer::resolve(key).unwrap()));
         }
         for cat in Cat::RECIPES {
             pages.push(BookPage::Category(Tile::Recipes, cat));

@@ -599,6 +599,7 @@ pub fn item(
                 hint: "You are on this page".into(),
                 accent: None,
                 item: None,
+                bar: None,
             },
         ));
     }
@@ -798,6 +799,7 @@ fn left_column(
                 .into(),
                 accent: None,
                 item: None,
+                bar: None,
             },
         ));
     }

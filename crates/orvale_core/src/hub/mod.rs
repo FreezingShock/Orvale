@@ -168,6 +168,12 @@ pub struct Slot {
     pub opens: Option<skills::HubSkill>,
     /// Clicking opens this category's page (the Collections grid).
     pub opens_category: Option<collections::Cat>,
+    /// Clicking opens this material's milestone page (a Collections item), by its key.
+    pub opens_material: Option<&'static str>,
+    /// A progress bar in the tooltip: milestone label, amount held, amount for the next milestone.
+    pub progress: Option<(String, u64, u64)>,
+    /// The tooltip's last line, when the slot has its own ("Click to view rewards").
+    pub hint: Option<&'static str>,
     /// The real item the slot shows instead of its sprite (a recipe's output), when it has one.
     pub stack: Option<crate::gameplay::inventory::Stack>,
 }
@@ -190,6 +196,9 @@ impl Slot {
             pips: None,
             opens: None,
             opens_category: None,
+            opens_material: None,
+            progress: None,
+            hint: None,
             stack: None,
         }
     }
@@ -199,6 +208,18 @@ impl Slot {
     }
     fn opens_category(mut self, c: collections::Cat) -> Slot {
         self.opens_category = Some(c);
+        self
+    }
+    fn opens_material(mut self, key: &'static str) -> Slot {
+        self.opens_material = Some(key);
+        self
+    }
+    fn hint(mut self, h: &'static str) -> Slot {
+        self.hint = Some(h);
+        self
+    }
+    fn progress(mut self, label: impl Into<String>, have: u64, need: u64) -> Slot {
+        self.progress = Some((label.into(), have, need));
         self
     }
     fn locked_if(mut self, on: bool) -> Slot {
@@ -232,6 +253,11 @@ pub struct PageView {
     pub note: Option<&'static str>,
 }
 
+/// One material's page: its milestones as slots, in order.
+pub fn material_page(key: &str, p: &Profile) -> Option<PageView> {
+    collections::material(p, key)
+}
+
 /// A category's page (a Collections or Recipe Book category): its chips and its items, in grid order.
 pub fn category_page(tile: Tile, cat: collections::Cat, p: &Profile) -> PageView {
     match tile {
@@ -240,7 +266,7 @@ pub fn category_page(tile: Tile, cat: collections::Cat, p: &Profile) -> PageView
             PageView {
                 chips: vec![
                     ("Found", format!("{found} / {total}")),
-                    ("Tiers", COLLECTION_TIERS.len().to_string()),
+                    ("Milestones", COLLECTION_TIERS.len().to_string()),
                 ],
                 slots: collections::items(p, cat),
                 note: None,
@@ -308,7 +334,12 @@ fn hearth_sources(p: &Profile) -> [(&'static str, &'static str, &'static str, u3
             "5 per new material",
             found * 5,
         ),
-        ("log", "Collection tiers", "15 per tier reached", tiers * 15),
+        (
+            "log",
+            "Collection milestones",
+            "5 per milestone reached",
+            tiers * crate::gameplay::collection::HEARTH_XP_PER_MILESTONE,
+        ),
         ("profile", "Gear worn", "20 per piece equipped", gear * 20),
     ]
 }
@@ -489,7 +520,7 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
                 v("Skills", "6".into()),
             ]
         }
-        Tile::Collections => vec![v("Tiers", COLLECTION_TIERS.len().to_string())],
+        Tile::Collections => vec![v("Milestones", COLLECTION_TIERS.len().to_string())],
         Tile::Recipes => vec![v(
             "Known",
             format!(
