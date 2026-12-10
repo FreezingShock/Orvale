@@ -607,6 +607,19 @@ impl App {
         if let Some(fs) = self.frame_stats.as_mut() {
             let [acquire, submit, present] = gpu.waits;
             let total = t_frame.elapsed().as_secs_f32() * 1e3;
+            // A frame over 50 ms goes to the chunk log with each span, so a stall names the span that took it.
+            if total > 50.0 {
+                let shown: Vec<String> = spans
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, ms)| **ms >= 1.0)
+                    .map(|(i, ms)| format!("{}={ms:.0}", crate::frame_stats::SPAN_NAMES[i]))
+                    .collect();
+                crate::pool::log_mark(&format!(
+                    "slow frame {total:.0} ms: recv {recv_ms:.0} pump {pump_ms:.0} acquire {acquire:.0} present {present:.0} [{}]",
+                    shown.join(" ")
+                ));
+            }
             let parts = crate::frame_stats::Parts {
                 cpu: (total - acquire - present).max(0.0),
                 recv: recv_ms,
