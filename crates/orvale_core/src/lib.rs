@@ -39,6 +39,7 @@ pub mod models;
 pub mod notice;
 pub mod palette;
 pub mod panes;
+pub mod patch_notes;
 pub mod placement;
 pub mod profile_page;
 pub mod save;

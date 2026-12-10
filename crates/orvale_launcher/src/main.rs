@@ -19,6 +19,7 @@ use eframe::egui::{
 };
 use orvale_core::history::{self, Commit};
 use orvale_core::memory as sizing;
+use orvale_core::patch_notes::{self, Notes};
 use orvale_core::settings::Settings;
 use orvale_core::update::{self, Status};
 use orvale_core::updates;
@@ -366,6 +367,8 @@ struct Launcher {
     crash: Option<crash::Crash>,
     /// Update feed, newest first: the cache at start, replaced when origin answers.
     feed: Vec<Commit>,
+    /// Player notes from PR bodies (cache plus the bundled snapshot), keyed by short hash.
+    notes: Notes,
     /// How many feed entries are shown. Grows by `PAGE` as the user scrolls down.
     feed_shown: usize,
     sheet: Option<Sheet>,
@@ -435,6 +438,7 @@ impl Launcher {
             update_error: None,
             crash: crash::Crash::leftover(),
             feed: history::load_cache(),
+            notes: patch_notes::load(),
             feed_shown: PAGE,
             sheet: None,
             icon_open: [0.0; 4],
@@ -577,6 +581,7 @@ impl Launcher {
                     }
                 }
                 Event::History(commits) => self.feed = commits,
+                Event::Notes(fetched) => self.notes.extend(fetched),
                 Event::Panoramas(Ok(dir)) => self.pending_set = Some(dir),
                 Event::Panoramas(Err(message)) => eprintln!("{message}"),
                 Event::Stage { label, progress } => {
@@ -1642,11 +1647,13 @@ fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> bool)
 impl Launcher {
     /// The latest-update card, with a button to the full feed.
     fn latest(&mut self, ui: &mut egui::Ui, tight: bool) {
+        // The newest merge that reads as a player change, with its player-language lines.
         let latest = self
             .feed
             .iter()
-            .find(|c| updates::player_facing(&c.title))
-            .cloned();
+            .map(|c| (c, patch_notes::lines(&c.title, &c.hash, &self.notes)))
+            .find(|(_, lines)| !lines.is_empty())
+            .map(|(c, lines)| (c.clone(), lines));
         let (margin, gap) = if tight { (12.0, 6.0) } else { (16.0, 10.0) };
         let (button_rect, card) = ui::plate_card(ui, margin, theme::STROKE, |ui| {
             ui.label(
@@ -1655,13 +1662,16 @@ impl Launcher {
                     .color(color(theme::EMBER)),
             );
             match &latest {
-                Some(commit) => {
+                Some((commit, lines)) => {
                     ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(&commit.title)
-                            .family(FontFamily::Name("text-bold".into()))
-                            .size(15.0)
-                            .color(color(theme::CREAM)),
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&lines[0])
+                                .family(FontFamily::Name("text-bold".into()))
+                                .size(15.0)
+                                .color(color(theme::CREAM)),
+                        )
+                        .wrap(),
                     );
                     ui.label(
                         RichText::new(meta_line(commit))
@@ -1770,6 +1780,7 @@ impl Launcher {
         }
         if t_updates > 0.0 {
             let feed = &self.feed;
+            let notes = &self.notes;
             let shown = &mut self.feed_shown;
             if modal_panel(
                 ctx,
@@ -1778,7 +1789,7 @@ impl Launcher {
                 t_updates,
                 "Update log",
                 |ui, h| {
-                    updates_body(ui, feed, shown, h);
+                    updates_body(ui, feed, notes, shown, h);
                 },
             ) {
                 close = true;
@@ -1923,7 +1934,7 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, ram: Option<Ram>, height: 
 /// with the PR number where the subject has one. The titles are commit subjects, which on this repository are PR titles.
 /// The Updates sheet: the cached feed grouped into milestones, newest first, drawn with the same theme and layout as
 /// the game's Updates screen (see `orvale_core::updates`). More commits load as the user nears the bottom.
-fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f32) {
+fn updates_body(ui: &mut egui::Ui, feed: &[Commit], notes: &Notes, shown: &mut usize, height: f32) {
     let total = feed.len();
     let visible = (*shown).min(total);
     let groups = updates::groups(&feed[..visible]);
@@ -1941,7 +1952,7 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
             // Keep the text clear of the scrollbar.
             ui.set_max_width(ui.available_width() - 12.0);
             for (i, group) in groups.iter().enumerate() {
-                milestone_block(ui, group, i == 0);
+                milestone_block(ui, group, notes, i == 0);
                 ui.add_space(10.0);
             }
             if total == 0 {
@@ -1980,7 +1991,7 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
 
 /// One milestone: a header that folds its patches away, then each patch tag with the changes it carries. The newest
 /// milestone opens by default; the rest start folded so the log is short to scan.
-fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, open: bool) {
+fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, open: bool) {
     let accent = color(group.theme.accent);
     let id = ui.make_persistent_id(("milestone", group.minor));
     ui::plate_card(ui, 12.0, group.theme.accent, |ui| {
@@ -2012,7 +2023,7 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, open: bool) {
         state.show_body_unindented(ui, |ui| {
             ui.horizontal_top(|ui| {
                 ui.add_space(cx - lx + 12.0);
-                ui.vertical(|ui| milestone_patches(ui, group, accent));
+                ui.vertical(|ui| milestone_patches(ui, group, notes, accent));
             });
         });
         if open {
@@ -2072,41 +2083,45 @@ fn milestone_header(ui: &mut egui::Ui, group: &updates::Group, accent: Color32) 
     });
 }
 
-fn milestone_patches(ui: &mut egui::Ui, group: &updates::Group, accent: Color32) {
+fn milestone_patches(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, accent: Color32) {
     ui.add_space(8.0);
     for patch in &group.patches {
-        // A patch with only dev commits (session logs, retros) has nothing to show, so it is left out.
-        if !patch
-            .changes
-            .iter()
-            .any(|c| updates::player_facing(&c.title))
-        {
+        // Player-language lines for every change in the patch. A patch with only dev commits (session logs,
+        // retros, tooling) has nothing to show, so it is left out.
+        let mut lines: Vec<String> = Vec::new();
+        for commit in &patch.changes {
+            for line in patch_notes::lines(&commit.title, &commit.hash, notes) {
+                if !lines.contains(&line) {
+                    lines.push(line);
+                }
+            }
+        }
+        if lines.is_empty() {
             continue;
         }
         // An untagged patch sits under the Unreleased header already, so it gets no label of its own.
         if let Some(v) = &patch.version {
-            ui.label(
-                RichText::new(format!("v{v}"))
-                    .family(FontFamily::Name("text-bold".into()))
-                    .size(15.0)
-                    .color(accent),
-            );
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("v{v}"))
+                        .family(FontFamily::Name("text-bold".into()))
+                        .size(15.0)
+                        .color(accent),
+                );
+                ui.label(
+                    RichText::new(&patch.date)
+                        .size(13.0)
+                        .color(color(theme::FAINT)),
+                );
+            });
         }
-        for commit in patch
-            .changes
-            .iter()
-            .filter(|c| updates::player_facing(&c.title))
-        {
+        for line in &lines {
             ui.horizontal_top(|ui| {
                 ui.label(RichText::new("•").size(15.0).color(accent));
                 ui.vertical(|ui| {
                     ui.add(
-                        egui::Label::new(
-                            RichText::new(&commit.title)
-                                .size(15.0)
-                                .color(color(theme::CREAM)),
-                        )
-                        .wrap(),
+                        egui::Label::new(RichText::new(line).size(15.0).color(color(theme::CREAM)))
+                            .wrap(),
                     );
                 });
             });
