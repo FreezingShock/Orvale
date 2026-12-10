@@ -37,6 +37,17 @@ pub fn mark(name: &'static str) {
     }
 }
 
+/// How many of `names` have been marked so far, counting from the first (stops at the first one still missing),
+/// so the launch splash can show real progress.
+pub fn reached(names: &[&str]) -> usize {
+    MARKS.lock().map_or(0, |m| {
+        names
+            .iter()
+            .take_while(|n| m.iter().any(|(k, _)| k == *n))
+            .count()
+    })
+}
+
 /// Notes which graphics backend the device runs on (Vulkan, Metal or DX12), for the launch line.
 pub fn set_backend(name: &str) {
     if let Ok(mut b) = BACKEND.lock() {
