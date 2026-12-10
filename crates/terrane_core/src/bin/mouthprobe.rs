@@ -6,6 +6,10 @@ use terrane_core::{terrain::Terrain, world::World, SEA};
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let seeds: Vec<u64> = a[1..].iter().filter_map(|s| s.parse().ok()).collect();
+    if a.get(1).map(String::as_str) == Some("notocean") {
+        notocean(a[2].parse().unwrap_or(1));
+        return;
+    }
     if a.get(1).map(String::as_str) == Some("mouths") {
         mouths(a[2].parse().unwrap_or(7));
         return;
@@ -122,4 +126,29 @@ pub fn mouths(seed: u64) {
             }
         }
     }
+}
+
+/// Columns under the sea's level that are not Ocean: `mouthprobe notocean <seed>`.
+#[allow(dead_code)]
+pub fn notocean(seed: u64) {
+    let world = World::new(seed, 8 << 20, None);
+    let t = Terrain {
+        plan: world.plan.clone(),
+    };
+    let mut n = 0;
+    for z in (-900..=900).step_by(6) {
+        for x in (-900..=900).step_by(6) {
+            let c = t.column(x, z, 0);
+            if c.height < SEA && c.water <= SEA && c.biome != terrane_core::terrain::Biome::Ocean {
+                if n < 5 {
+                    println!(
+                        "at {x},{z}: height {} water {} biome {:?} top {:?}",
+                        c.height, c.water, c.biome, c.top
+                    );
+                }
+                n += 1;
+            }
+        }
+    }
+    println!("total {n}");
 }
