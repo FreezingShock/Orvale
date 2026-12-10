@@ -294,6 +294,9 @@ pub fn encode_body(s: &Snapshot) -> String {
     for key in s.profile.collections.recipes() {
         let _ = writeln!(o, "unlock recipe {key}");
     }
+    for key in s.profile.collections.favourites() {
+        let _ = writeln!(o, "favourite {key}");
+    }
     for key in s.profile.collections.buffs() {
         let _ = writeln!(o, "unlock buff {key}");
     }
@@ -630,6 +633,12 @@ impl Reader {
             },
             ["unlock", "recipe", key] => {
                 self.profile.collections.unlock_recipe(key);
+                true
+            }
+            ["favourite", key] => {
+                if !self.profile.collections.is_favourite(key) {
+                    self.profile.collections.toggle_favourite(key);
+                }
                 true
             }
             ["unlock", "buff", key] => {
@@ -1235,8 +1244,16 @@ pub(crate) mod tests {
         snap.profile.collections.restore("orvale:oak_log", 1234, 5);
         snap.profile.collections.unlock_recipe("wood_plank");
         snap.profile.collections.unlock_buff("keen_eye");
+        snap.profile
+            .collections
+            .toggle_favourite("orvale:iron_ingot");
         let back = decode(&frame(&encode_body(&snap))).unwrap();
         assert_eq!(back.snapshot.profile.collections, snap.profile.collections);
+        assert!(back
+            .snapshot
+            .profile
+            .collections
+            .is_favourite("orvale:iron_ingot"));
         assert_eq!(
             back.snapshot
                 .profile

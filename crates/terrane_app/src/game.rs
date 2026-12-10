@@ -29,6 +29,9 @@ pub enum Act {
     Save,
     /// Leave the game. The world is saved on the way out.
     Quit,
+    /// Close the menus and open the Pack on its book, where the game has set the page it should land on (a search
+    /// hit that names a book page, such as an item's recipes).
+    OpenBook,
 }
 
 /// Where the Pack lends the game room for its book (the second face of the Pack, beside Gear), for one frame.

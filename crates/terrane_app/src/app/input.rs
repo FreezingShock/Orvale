@@ -204,7 +204,10 @@ impl App {
                 .map
                 .key_action(code, Mods::from_keys(&self.input.keys))
                 == Some(Action::Pack);
-        if (self.hud.craft_open || self.hud.creative_open)
+        // The same while a search box in the book (the recipe viewer's) has the keyboard.
+        if (self.hud.craft_open
+            || self.hud.creative_open
+            || (self.hud.book_open && self.hud.menu_typing))
             && code != KeyCode::Escape
             && !keys::is_modifier(code)
             && !pack_closes_creative

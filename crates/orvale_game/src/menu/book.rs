@@ -30,6 +30,7 @@ use terrane_ui::motion::{self, Tween};
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
 
 mod profile;
+mod viewer;
 
 /// The slot index `Book::tip` uses for the page icon in the header.
 pub const HEAD_ICON: usize = usize::MAX;
@@ -131,6 +132,8 @@ pub enum BookPage {
     Category(Tile, Cat),
     /// One attribute group on Your Profile: General, or one skill's stats (its own subpage, not the Skills page).
     Attrs(Skill),
+    /// One item in the recipe viewer: how it is made, what it is used in, what it costs raw.
+    Item(&'static str),
 }
 
 /// The book's own state: the page it is on, its page change and its ring. The Pack draws it each frame it shows.
@@ -150,6 +153,10 @@ pub struct Book {
     pub pose: Option<f32>,
     /// The Workbench's grid and tab. It keeps what the player laid out while the book is open.
     bench: workbench::Bench,
+    /// The recipe viewer's search, tab, card and trail.
+    viewer: viewer::State,
+    /// The item page the book opens on the next time it opens (a search hit from the options menu chose it).
+    landing: Option<&'static str>,
     /// A scrolling category's first shown row, the most it can scroll (set by the page as it draws), and the wheel's
     /// leftover distance between steps.
     scroll: std::cell::Cell<usize>,
@@ -172,6 +179,8 @@ impl Default for Book {
             turned: false,
             pose: None,
             bench: Default::default(),
+            viewer: Default::default(),
+            landing: None,
             scroll: Default::default(),
             scroll_max: Default::default(),
             scroll_acc: Default::default(),
@@ -183,16 +192,50 @@ impl Book {
     /// The book opens on its main page, its items rising in and its ring filling from empty.
     pub fn reset(&mut self) {
         self.page = BookPage::Main;
+        self.viewer = Default::default();
         self.turned = false;
         self.slide = Tween::new(motion::BASE, motion::CLOSE);
         self.slide.pose(0.0);
         self.slide.go(true);
         self.ring = Tween::new(RING_TIME, RING_TIME).delayed(RING_DELAY);
         self.ring.go(true);
+        if let Some(key) = self.landing.take() {
+            self.go(BookPage::Item(key));
+        }
+    }
+
+    /// The next time the book opens it lands on this item's page, with Back leading to the Recipes page.
+    pub fn land_on(&mut self, key: &'static str) {
+        self.landing = Some(key);
     }
 
     /// Move to `page`: it rises into place, the old one gone at once.
     pub fn go(&mut self, page: BookPage) {
+        // Walking from item to item keeps a trail, so Back climbs the chain; any other page forgets it.
+        match (self.page, page) {
+            (BookPage::Item(a), BookPage::Item(b)) if a == b => return,
+            (
+                from @ (BookPage::Item(_)
+                | BookPage::Category(Tile::Recipes, _)
+                | BookPage::Tile(Tile::Recipes)),
+                BookPage::Item(_),
+            ) => {
+                self.viewer.trail.push(from);
+                if self.viewer.trail.len() > 40 {
+                    self.viewer.trail.remove(0);
+                }
+            }
+            (_, BookPage::Item(_)) => {}
+            _ => self.viewer.trail.clear(),
+        }
+        if matches!(page, BookPage::Item(_)) {
+            self.viewer.open_item();
+        }
+        self.show(page);
+    }
+
+    /// The page change itself: the new page rises into place.
+    fn show(&mut self, page: BookPage) {
         self.page = page;
         self.scroll.set(0);
         self.scroll_max.set(0);
@@ -206,6 +249,26 @@ impl Book {
     pub fn back(&mut self) -> bool {
         match self.page {
             BookPage::Main => false,
+            // Esc in the Recipes page's search first clears what was typed, then leaves the page.
+            BookPage::Tile(Tile::Recipes)
+                if !self.viewer.query.borrow().is_empty() || self.viewer.stars.get() =>
+            {
+                self.viewer.query.borrow_mut().clear();
+                self.viewer.stars.set(false);
+                self.scroll.set(0);
+                self.viewer.changed();
+                true
+            }
+            BookPage::Item(_) => {
+                // Back climbs the trail one page; with none left it returns to the Recipes page.
+                let to = self
+                    .viewer
+                    .trail
+                    .pop()
+                    .unwrap_or(BookPage::Tile(Tile::Recipes));
+                self.show(to);
+                true
+            }
             BookPage::Tile(_) => {
                 self.go(BookPage::Main);
                 true
@@ -226,6 +289,23 @@ impl Book {
     }
 }
 
+impl Book {
+    /// Capture presets only: set the recipe viewer's search, star list, tab and card from the `+` parts of a preset name.
+    pub fn capture_viewer(&mut self, name: &str) {
+        for part in name.split('+').skip(1) {
+            if let Some(q) = part.strip_prefix("q=") {
+                *self.viewer.query.borrow_mut() = q.replace('_', " ");
+            } else if part == "stars" {
+                self.viewer.stars.set(true);
+            } else if let Some(t) = part.strip_prefix("tab=").and_then(viewer::Tab::from_key) {
+                self.viewer.tab.set(t);
+            } else if let Some(c) = part.strip_prefix("card=").and_then(|c| c.parse().ok()) {
+                self.viewer.card.set(c);
+            }
+        }
+    }
+}
+
 /// The page a capture preset name asks for: empty is the main page, a tile's key is its page, and `track_<skill>`
 /// (with `_2` for levels 26 to 50) is a skill's levels. Anything else falls back to the main page.
 pub fn page_named(name: &str) -> BookPage {
@@ -236,6 +316,10 @@ pub fn page_named(name: &str) -> BookPage {
             (Some(t), Some(c)) => BookPage::Category(t, c),
             _ => BookPage::Main,
         };
+    }
+    if let Some(rest) = name.strip_prefix("item_") {
+        // `item_iron_ingot`: one item in the recipe viewer (the `orvale:` name is added when the key has none).
+        return viewer::resolve_page(rest);
     }
     if let Some(rest) = name.strip_prefix("attrs_") {
         // `attrs_combat`: one attribute group on Your Profile.
@@ -267,6 +351,8 @@ struct Nav {
     act: Option<BookAct>,
     /// A Workbench control was pressed; applied to the Workbench state after the page is drawn.
     bench: Option<workbench::Act>,
+    /// An item's star was pressed in the recipe viewer; applied to the profile after the page is drawn.
+    star: Option<(&'static str, bool)>,
 }
 
 mod calendar;
@@ -1531,6 +1617,9 @@ fn page_view(
                     nav.to = Some(BookPage::Track(skill, 0));
                 } else if let Some(cat) = s.opens_category {
                     nav.to = Some(BookPage::Category(spec.tile, cat));
+                } else if let (Tile::Recipes, Some(stack)) = (spec.tile, &s.stack) {
+                    // A recipe in the Recipe Book opens in the viewer.
+                    nav.to = Some(BookPage::Item(viewer::key_of(stack)));
                 }
             }
         }
@@ -1820,7 +1909,12 @@ impl Book {
         let mut nav = Nav::default();
         let mut tips: Tips = None;
         // The wheel steps a category with more rows than fit, one row a notch.
-        if frame.live && matches!(self.page, BookPage::Category(Tile::Recipes, _)) {
+        if frame.live
+            && matches!(
+                self.page,
+                BookPage::Category(Tile::Recipes, _) | BookPage::Tile(Tile::Recipes)
+            )
+        {
             let over = ctx
                 .pointer_hover_pos()
                 .is_some_and(|pos| frame.rect.contains(pos));
@@ -1835,9 +1929,28 @@ impl Book {
                 }
             }
         }
+        // On an item page the wheel turns the recipe cards, one a notch.
+        if frame.live && matches!(self.page, BookPage::Item(_)) {
+            let over = ctx
+                .pointer_hover_pos()
+                .is_some_and(|pos| frame.rect.contains(pos));
+            if over {
+                let acc = self.scroll_acc.get() + ctx.input(|i| i.smooth_scroll_delta.y);
+                let steps = (acc / SCROLL_STEP).trunc();
+                self.scroll_acc.set(acc - steps * SCROLL_STEP);
+                if steps != 0.0 {
+                    let next = (self.viewer.card.get() as f32 - steps).max(0.0) as usize;
+                    self.viewer.card.set(next);
+                    self.viewer.changed();
+                }
+            }
+        }
         let book: &Book = self;
         // The Your Profile page gives the Pack a cutout for the player figure; every other page gives none.
         let mut figure = None;
+        // The search box has the keyboard: the game must not also play the keys typed into it.
+        let mut typing = false;
+        let creative = hud.creative_mode;
         egui::Area::new(Id::unique("hud_book"))
             .fixed_pos(frame.rect.min)
             .order(Order::Middle)
@@ -1862,6 +1975,16 @@ impl Book {
                     BookPage::Tile(Tile::Calendar) => {
                         calendar::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
                     }
+                    BookPage::Tile(Tile::Recipes) => {
+                        typing = viewer::home(
+                            ui, inner, book, profile, creative, rp, &mut nav, &mut tips,
+                        );
+                    }
+                    BookPage::Item(key) => {
+                        viewer::item(
+                            ui, inner, book, profile, creative, key, rp, &mut nav, &mut tips,
+                        );
+                    }
                     BookPage::Tile(t) => {
                         let spec = tile_spec(t, profile);
                         let view = hub::page(t, profile);
@@ -1883,6 +2006,7 @@ impl Book {
             });
         // The figure is drawn only with liquid glass, as the Pack's own cutout is: the solid panel would cover it.
         hud.preview_rect = figure.filter(|_| terrane_app::menu::liquid::on(ctx));
+        hud.menu_typing = typing && frame.live;
         if frame.live {
             tooltip(ctx, self.tip.is_some(), format!("{:?}", self.page), tips);
         } else {
@@ -1890,6 +2014,9 @@ impl Book {
         }
         if let Some(act) = nav.bench.take() {
             self.bench.apply(act, profile);
+        }
+        if let Some((key, on)) = nav.star.take() {
+            profile.collections.set_favourite(key, on);
         }
         if let Some(page) = nav.to {
             self.go(page);
@@ -2314,9 +2441,30 @@ mod tests {
             pages.push(BookPage::Track(skill, 0));
             pages.push(BookPage::Track(skill, 1));
         }
+        // The recipe viewer: an item with one recipe, a many-use material, a furnace smelt and a block with none.
+        for key in ["orvale:oak_axe", "orvale:oak_log", "glass", "grass"] {
+            pages.push(BookPage::Item(key));
+        }
         for page in pages {
             let mut book = Book::default();
             book.page = page;
+            // The item pages are drawn on every tab, so the tooltips of cards and raw slots are swept too.
+            if matches!(page, BookPage::Item(_)) {
+                for tab in [viewer::Tab::Used, viewer::Tab::Raw, viewer::Tab::Made] {
+                    book.viewer.tab.set(tab);
+                    for y in (frame.rect.top() as i32..frame.rect.bottom() as i32).step_by(23) {
+                        for x in (frame.rect.left() as i32..frame.rect.right() as i32).step_by(23) {
+                            run(
+                                &ctx,
+                                &mut book,
+                                frame,
+                                Some(Pos2::new(x as f32, y as f32)),
+                                false,
+                            );
+                        }
+                    }
+                }
+            }
             // Sweep the pointer across the well so every slot's tooltip is drawn at least once.
             for y in (frame.rect.top() as i32..frame.rect.bottom() as i32).step_by(14) {
                 for x in (frame.rect.left() as i32..frame.rect.right() as i32).step_by(14) {
@@ -2331,6 +2479,105 @@ mod tests {
             }
             assert_eq!(book.page, page, "hovering never changes the page");
         }
+    }
+
+    #[test]
+    fn back_climbs_the_item_trail_then_the_recipes_page_then_the_main_page() {
+        let mut book = Book::default();
+        book.go(BookPage::Tile(Tile::Recipes));
+        book.go(BookPage::Item("plank"));
+        book.go(BookPage::Item("plank"));
+        book.go(BookPage::Item("orvale:oak_log"));
+        assert_eq!(
+            book.viewer.trail.len(),
+            2,
+            "the same item twice is one step"
+        );
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Item("plank"));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Tile(Tile::Recipes));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Main);
+        assert!(book.viewer.trail.is_empty());
+    }
+
+    #[test]
+    fn an_item_opened_from_a_recipe_category_goes_back_to_that_category() {
+        let mut book = Book::default();
+        book.go(BookPage::Category(Tile::Recipes, Cat::Mining));
+        book.go(BookPage::Item("orvale:oak_axe"));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Category(Tile::Recipes, Cat::Mining));
+    }
+
+    #[test]
+    fn escape_in_the_search_clears_it_before_leaving_the_page() {
+        let mut book = Book::default();
+        book.go(BookPage::Tile(Tile::Recipes));
+        *book.viewer.query.borrow_mut() = "oak".into();
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Tile(Tile::Recipes));
+        assert!(book.viewer.query.borrow().is_empty());
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Main);
+    }
+
+    #[test]
+    fn opening_the_book_forgets_the_search_and_the_trail() {
+        let mut book = Book::default();
+        book.go(BookPage::Tile(Tile::Recipes));
+        *book.viewer.query.borrow_mut() = "oak".into();
+        book.go(BookPage::Item("plank"));
+        book.reset();
+        assert!(book.viewer.query.borrow().is_empty());
+        assert!(book.viewer.trail.is_empty());
+        assert_eq!(book.page, BookPage::Main);
+    }
+
+    #[test]
+    fn a_search_hit_lands_the_book_on_the_item_and_back_leads_to_the_recipes_page() {
+        let mut book = Book::default();
+        book.land_on("orvale:oak_axe");
+        book.reset();
+        assert_eq!(book.page, BookPage::Item("orvale:oak_axe"));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Tile(Tile::Recipes));
+        // The landing is used once: the next opening starts on the main page.
+        book.reset();
+        assert_eq!(book.page, BookPage::Main);
+    }
+
+    #[test]
+    fn the_search_lists_results_and_scrolls_by_the_rows_it_cannot_show() {
+        let ctx = new_ctx();
+        let frame = room(300.0);
+        let mut book = Book::default();
+        book.go(BookPage::Tile(Tile::Recipes));
+        // The test profile is a survival one, so it knows a few dozen items: count what the search finds.
+        *book.viewer.query.borrow_mut() = "e".into();
+        let found = orvale_core::hub::viewer::search(&sample_profile(), false, "e").len();
+        assert!(found > 0);
+        run(&ctx, &mut book, frame, None, false);
+        run(&ctx, &mut book, frame, None, false);
+        assert_eq!(
+            book.scroll_max.get(),
+            found.div_ceil(COLS).saturating_sub(2),
+            "{found} results, nine to a row, two rows shown"
+        );
+    }
+
+    #[test]
+    fn a_capture_name_picks_an_item_page_and_its_tab() {
+        assert_eq!(page_named("item_plank"), BookPage::Item("plank"));
+        assert_eq!(page_named("item_oak_axe"), BookPage::Item("orvale:oak_axe"));
+        assert_eq!(page_named("item_nothing_like_it"), BookPage::Main);
+        let mut book = Book::default();
+        book.capture_viewer("hud_book_item_plank+tab=raw+card=2");
+        assert_eq!(book.viewer.tab.get(), viewer::Tab::Raw);
+        assert_eq!(book.viewer.card.get(), 2);
+        book.capture_viewer("hud_book_recipes+q=oak_axe");
+        assert_eq!(*book.viewer.query.borrow(), "oak axe");
     }
 
     #[test]
