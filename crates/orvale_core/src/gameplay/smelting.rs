@@ -1,9 +1,9 @@
 //! Smelting and alloy recipes, and fuel values, as tables. The furnace block, its menu and its slot rules belong
 //! to the block-menus work and are not here. This file only says what can be made and what burns.
 //!
-//! Keys are materials as the catalogue names them. Ingots the chain needs but the catalogue does not yet register
-//! are listed too; `every_key_is_registered` in `data.rs` must allow them when they land (stage 1 of
-//! `docs/plans/ore-progression.md`).
+//! Keys are materials as the catalogue names them (a test checks every one is registered). An ore drops its bars
+//! (`loot.rs`), so the bars are what the furnace refines into ingots. Until the furnace has a menu, the same metals
+//! are also made at the crafting grid with coal (`data::BLOCK_RECIPES`, "The forge").
 
 /// One single-input smelt: an input material, what it makes, and how many ticks the furnace takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,12 +33,12 @@ pub struct Fuel {
 /// Single-input smelts, the first two metals.
 pub const SMELTS: &[Smelt] = &[
     Smelt {
-        input: "orvale:iron_ore",
+        input: "orvale:iron_bars",
         output: "orvale:iron_ingot",
         ticks: 200,
     },
     Smelt {
-        input: "orvale:gold_ore",
+        input: "orvale:gold_bars",
         output: "orvale:gold_ingot",
         ticks: 240,
     },
@@ -51,6 +51,11 @@ pub const SMELTS: &[Smelt] = &[
     Smelt {
         input: "cobble",
         output: "stone",
+        ticks: 160,
+    },
+    Smelt {
+        input: "clay",
+        output: "brick",
         ticks: 160,
     },
 ];
@@ -67,17 +72,14 @@ pub const ALLOYS: &[Alloy] = &[
     },
     // Tier 5: iron plus lapis, fuelled with Sunbrass.
     Alloy {
-        inputs: &[("orvale:iron_ingot", 1), ("orvale:lapis_gem", 1)],
+        inputs: &[("orvale:iron_ingot", 1), ("orvale:lapis_lazuli", 1)],
         output: "orvale:azure_steel_ingot",
         ticks: 400,
         fuel: Some("orvale:sunbrass_ingot"),
     },
     // Tier 6: Azure Steel plus glowstone dust, fuelled with Sunbrass.
     Alloy {
-        inputs: &[
-            ("orvale:azure_steel_ingot", 1),
-            ("orvale:glowstone_dust", 1),
-        ],
+        inputs: &[("orvale:azure_steel_ingot", 1), ("orvale:gem_dust", 1)],
         output: "orvale:glow_steel_ingot",
         ticks: 480,
         fuel: Some("orvale:sunbrass_ingot"),
@@ -104,7 +106,7 @@ pub const TOP_ALLOYS: &[Alloy] = &[
 /// Fuels. Coal and oak are the first two; the ore plan adds Sunbrass for the alloys above.
 pub const FUELS: &[Fuel] = &[
     Fuel {
-        key: "orvale:coal_lump",
+        key: "orvale:coal",
         ticks: 800,
     },
     Fuel {
@@ -183,11 +185,30 @@ mod tests {
     #[test]
     fn sunbrass_fuels_the_later_alloys_and_burns_longest() {
         let sb = fuel_for("orvale:sunbrass_ingot").expect("sunbrass burns");
-        assert!(sb.ticks > fuel_for("orvale:coal_lump").unwrap().ticks);
+        assert!(sb.ticks > fuel_for("orvale:coal").unwrap().ticks);
         assert_eq!(
             alloy_for("orvale:azure_steel_ingot").unwrap().fuel,
             Some("orvale:sunbrass_ingot")
         );
+    }
+
+    #[test]
+    fn every_key_is_registered() {
+        use crate::gameplay::{data, inventory::item_block};
+        let real = |k: &str| data::material(k).is_some() || item_block(k).is_some();
+        let mut keys: Vec<&str> = Vec::new();
+        for s in SMELTS {
+            keys.extend([s.input, s.output]);
+        }
+        for a in ALLOYS.iter().chain(TOP_ALLOYS.iter()) {
+            keys.push(a.output);
+            keys.extend(a.inputs.iter().map(|(k, _)| *k));
+            keys.extend(a.fuel);
+        }
+        keys.extend(FUELS.iter().map(|f| f.key));
+        for k in keys {
+            assert!(real(k), "{k} is not a registered material or block");
+        }
     }
 
     #[test]

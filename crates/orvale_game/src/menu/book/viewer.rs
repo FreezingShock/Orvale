@@ -646,7 +646,8 @@ pub fn item(
         ),
         _ => card_view(ui, br, book, &cards[card_i], key, b, nav, tips),
     }
-    // How many recipes are still hidden, in a line along the foot of the box.
+    // How many recipes are still hidden, short and to the right along the foot of the box, so it never runs into a
+    // card's note (a smelt's time sits at the foot's left).
     let hidden = match tab {
         Tab::Made => view.hidden_made,
         Tab::Used => view.hidden_used,
@@ -655,10 +656,10 @@ pub fn item(
     if hidden > 0 {
         plate::text(
             &faded(ui.painter(), b),
-            Pos2::new(br.left() + 12.0, br.bottom() - 11.0 + b.rise - cb.rise),
-            Align2::LEFT_CENTER,
+            Pos2::new(br.right() - 12.0, br.bottom() - 11.0 + b.rise - cb.rise),
+            Align2::RIGHT_CENTER,
             &format!(
-                "{hidden} more {} to find as you gather their materials.",
+                "{hidden} more {} to find",
                 if hidden == 1 { "recipe" } else { "recipes" }
             ),
             body_font(12.0),
@@ -1118,11 +1119,16 @@ fn card_view(
     }
     // The station and its note, left, and the Workbench button, right.
     let ly = r.top() + 12.0 + S + 28.0;
+    // With both buttons shown they name the stations, so the label is the short "Crafting" and never runs under them.
+    let both = card
+        .craft_key
+        .and_then(orvale_core::gameplay::recipe::by_key)
+        .is_some_and(|r| orvale_core::gameplay::recipe::fits_pack(&r));
     plate::text(
         &p,
         Pos2::new(r.left() + pad, ly),
         Align2::LEFT_CENTER,
-        card.station,
+        if both { "Crafting" } else { card.station },
         display_font(14.0),
         theme::GLOW,
         1.0,
@@ -1158,6 +1164,29 @@ fn card_view(
         if resp.clicked() {
             nav.bench = Some(workbench::Act::Fill(key));
             nav.to = Some(BookPage::Tile(Tile::Crafting));
+        }
+        // The Pack's 2 by 2 grid takes any recipe with four kinds or fewer: fill it and turn back to the Pack.
+        if both {
+            let pw = 104.0;
+            let prect = Rect::from_min_size(
+                Pos2::new(rect.left() - 8.0 - pw, rect.top()),
+                Vec2::new(pw, 24.0),
+            );
+            let (resp, _) = chip(
+                ui,
+                &p,
+                prect,
+                Id::unique("book_to_pack"),
+                "Fill Pack grid",
+                "",
+                card.ready,
+                display_font(12.5),
+                false,
+            );
+            if resp.clicked() {
+                let shift = ui.input(|i| i.modifiers.shift);
+                nav.pack_fill = Some((key, shift));
+            }
         }
     }
 }
