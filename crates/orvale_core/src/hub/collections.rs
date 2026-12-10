@@ -280,6 +280,12 @@ pub fn material(p: &Profile, key: &str) -> Option<super::PageView> {
             .lit(done && i + 1 == reached as usize);
             s.rewards = rows;
             // The rewards page under each milestone comes later; the hint is ready for it.
+            // Status colours (chat palette): reached green, the one being worked on yellow, the rest red.
+            s.status = Some(match (done, i as u32 == reached) {
+                (true, _) => crate::chat_palette::Chat::Green.rgb(),
+                (_, true) => crate::chat_palette::Chat::Yellow.rgb(),
+                _ => crate::chat_palette::Chat::Red.rgb(),
+            });
             s = s.hint("Click to view!").ghost();
             if let Some(st) = stack.clone() {
                 s = s.item(st);
@@ -297,7 +303,7 @@ pub fn material(p: &Profile, key: &str) -> Option<super::PageView> {
             ),
         ],
         slots,
-        note: Some("Each milestone grants its rewards for good."),
+        note: None,
     })
 }
 

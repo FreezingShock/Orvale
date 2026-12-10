@@ -532,6 +532,8 @@ struct Look {
     ghost: bool,
     /// A number in the bottom-right corner (Micro 5, with a drop shadow).
     badge: Option<u32>,
+    /// An edge colour shown even on a locked slot (a milestone's status).
+    status: Option<Rgb>,
     /// The smaller cut a header chip uses.
     small: bool,
     /// The bigger slot the HUD's own buttons keep.
@@ -558,7 +560,9 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
         cut,
         col(theme::SHADE, 0.95),
     );
-    let edge = if let (true, Some(rar)) = (l.ghost, l.accent) {
+    let edge = if let Some(c) = l.status {
+        lerp(c, theme::GLOW, l.hot)
+    } else if let (true, Some(rar)) = (l.ghost && !l.locked, l.accent) {
         // A Collections slot's edge is its item's rarity colour.
         lerp(rar, theme::GLOW, l.hot)
     } else if l.gold {
@@ -1739,7 +1743,9 @@ fn page_view(
                 locked: s.locked,
                 ghost: s.ghost,
                 badge: s.badge,
+                status: s.status,
                 accent: collection_rarity(s)
+                    .filter(|_| s.opens_material.is_some())
                     .map(|r| r.colour())
                     .or_else(|| accent::of_sprite(s.sprite)),
                 ..Look::default()
