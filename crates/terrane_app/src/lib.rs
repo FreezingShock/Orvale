@@ -18,6 +18,7 @@ pub mod frame_stats;
 pub mod game;
 pub mod glass;
 pub mod godrays;
+pub mod sky_half;
 pub mod gpu_ab;
 pub mod gpu_cull;
 pub mod gpu_time;

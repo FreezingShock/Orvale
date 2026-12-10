@@ -115,6 +115,10 @@ impl App {
         {
             let now = self.started.elapsed().as_secs_f32();
             let feet = Vec3::from_array(self.player.body.feet);
+            // Thrown items fly and slide on the blocks before anything else looks at them.
+            let collision = &self.collision;
+            self.hud
+                .step_tosses(now, |x, y, z| collision.solid_at(x, y, z));
             // Spectator walks over drops without taking them.
             if self.mode.mode().can_interact() {
                 self.hud.pick_up(&mut self.profile, feet, now);
@@ -878,6 +882,7 @@ impl App {
                                 | "hud_tip_armour"
                                 | "hud_tip_sword"
                                 | "hud_tip_chest"
+                                | "hud_tip_bar"
                                 | "hud_tip_stats"
                                 | "hud_tip_verdant"
                                 | "hud_icons_ore"
@@ -944,6 +949,7 @@ impl App {
                         "hud_tip_armour" => Some(crate::hud::Demo::TipArmour),
                         "hud_tip_sword" => Some(crate::hud::Demo::TipSword),
                         "hud_tip_chest" => Some(crate::hud::Demo::TipChest),
+                        "hud_tip_bar" => Some(crate::hud::Demo::TipBar),
                         "hud_tip_stats" => Some(crate::hud::Demo::TipStats),
                         "hud_tip_verdant" => Some(crate::hud::Demo::TipVerdant),
                         _ => None,

@@ -1,13 +1,12 @@
 //! Recipe families built from the block tables, the way modded games fill out a block set: every slab, stair and door
 //! the game registers gets its recipe, every slab turns back into its block, every plank makes sticks and a chest, and
-//! every log makes the wood tools.
+//! the wood tools take any log through `ANY_LOG` (their own entry in `data::ITEMS`), not through a family here.
 //! A new wood or stone added to `blocks::SLABS`, `STAIR_BASES`, `DOORS` or `FENCES` gets its recipes with no other
 //! change.
 //!
 //! A family recipe never replaces a hand-written one: a key already in `data::BLOCK_RECIPES` (the oak slab, say) is
 //! skipped. Retired blocks (`ids::RETIRED_BLOCKS`) get no recipe. Built once, on first use (`recipe::all`).
 
-use super::data;
 use super::item::Cost;
 use super::recipe::{Makes, Recipe};
 use crate::blocks::{self, DOORS, FENCES, FIRST_STAIR_ID, SLABS, STAIR_BASES, STAIR_STATES};
@@ -133,46 +132,13 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
             ingredients: keep_costs(vec![(plank, 8)]),
         });
     }
-    // The wood tools from every log, not only oak: the oak recipe with the oak log swapped for another (10 Dec, Nate).
-    // Holding that log unlocks them (`recipe::sync_unlocks` opens a recipe once any ingredient is held).
-    for item in data::ITEMS
-        .iter()
-        .filter(|i| i.key.starts_with("orvale:wood_"))
-        .filter(|i| i.recipe.iter().any(|(k, _)| *k == OAK_LOG))
-    {
-        for &log in OTHER_LOGS.iter() {
-            let costs = item
-                .recipe
-                .iter()
-                .map(|&(k, n)| (if k == OAK_LOG { log } else { k }, n))
-                .collect();
-            push(Recipe {
-                key: keep(format!("{}_from_{log}", item.key)),
-                name: item.name,
-                makes: Makes::Gear(item.key),
-                ingredients: keep_costs(costs),
-            });
-        }
-    }
     out
 }
-
-/// The oak log, as the gear recipes name it.
-const OAK_LOG: &str = "orvale:oak_log";
-
-/// The other woods' logs, as the bag holds them (a log block drops itself).
-pub const OTHER_LOGS: [&str; 6] = [
-    "birch",
-    "spruce_log",
-    "maple_log",
-    "acacia_log",
-    "willow_log",
-    "palm_log",
-];
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gameplay::data;
     use crate::gameplay::inventory::item_block;
 
     fn hand_keys() -> Vec<Recipe> {
@@ -228,7 +194,8 @@ mod tests {
     }
 
     #[test]
-    fn every_log_makes_every_wood_tool_and_holding_it_unlocks_them() {
+    fn each_wood_tool_is_one_recipe_that_takes_any_log() {
+        use crate::gameplay::inventory::ANY_LOG;
         use crate::gameplay::profile::Profile;
         use crate::gameplay::recipe::{self, Makes};
         let all = recipe::all();
@@ -237,20 +204,17 @@ mod tests {
             "orvale:wood_axe",
             "orvale:wood_shovel",
         ] {
-            for log in OTHER_LOGS {
-                assert!(
-                    all.iter().any(|r| r.makes == Makes::Gear(tool)
-                        && r.ingredients.iter().any(|(k, _)| *k == log)),
-                    "no {tool} from {log}"
-                );
-            }
+            let made: Vec<_> = all
+                .iter()
+                .filter(|r| r.makes == Makes::Gear(tool))
+                .collect();
+            assert_eq!(made.len(), 1, "{tool} has {} recipes", made.len());
+            assert!(made[0].ingredients.iter().any(|(k, _)| *k == ANY_LOG));
         }
         let mut p = Profile::default();
         p.inventory.add_material("spruce_log", 3).unwrap();
         recipe::sync_unlocks(&mut p, &[]);
-        assert!(p
-            .collections
-            .recipe_unlocked("orvale:wood_pickaxe_from_spruce_log"));
+        assert!(p.collections.recipe_unlocked("orvale:wood_pickaxe"));
     }
 
     #[test]

@@ -184,3 +184,7 @@ Timing numbers depend on the machine. Record the core count and the seed with an
 | `cargo tree -p terrane_app -i wgpu` | Must show wgpu 30.0.2 only. `Cargo.lock` can list other versions as well. |
 | `cargo fmt --all -- --check` | Formatting. Clean on `main`. |
 | `cargo clippy --release -p terrane_core --all-targets` | Lints for the core. Two warnings in `anim.rs` on 4 Dec 2026. Keep it from growing. |
+
+## Idea sources
+
+- **Continuity** (github.com/PepperCode1/Continuity, LGPL-3.0). The idea of a grainy, distance-faded edge between connected textures came from it. No code or assets were copied. The shader in `terrane_app` is our own.
