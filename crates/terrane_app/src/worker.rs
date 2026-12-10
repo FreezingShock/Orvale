@@ -273,6 +273,12 @@ struct StreamWindow {
     selects: u32,
 }
 
+/// Whether a teleport builds the horizon coarse first. Off until the PC A/B (`wait_near`, `wait_settled`) says to turn
+/// it on: `TERRANE_TELEPORT_FILL=coarse` enables it.
+fn teleport_fill() -> bool {
+    std::env::var("TERRANE_TELEPORT_FILL").as_deref() == Ok("coarse")
+}
+
 /// A camera step of this many blocks in one message is a teleport (see `teleported`).
 const TELEPORT_STEP: i32 = 96;
 
@@ -471,6 +477,7 @@ fn worker(
     let mut inflight_pos: Vec<ChunkPos> = Vec::new();
     // A single camera step this long is a teleport, not flight: at 300 blocks/s and 25 fps a step is 12 blocks.
     let mut teleported = false;
+    let mut fill_after_jump = false; // after a teleport: build the horizon coarse first (`lod::teleport_order`)
     let mut on_screen = false; // the last pass left nothing queued, in flight or stale
     let mut holes: u32 = 0; // see `WorldStats::holes`
                             // False until the first view is fully on screen. Then the build order is coarse-first beyond `NEAR_BLOCKS`, so a
@@ -788,6 +795,7 @@ fn worker(
                 }
             });
             if jumped {
+                fill_after_jump = teleport_fill();
                 for s in stale.drain(..) {
                     masks.remove(&s);
                     let _ = tx.send(Msg::Drop(s));
@@ -817,7 +825,12 @@ fn worker(
                 .into_iter()
                 .filter(|p| !sent.contains(p))
                 .collect();
-            queue = if settled {
+            queue = if fill_after_jump {
+                let levels = view.1;
+                lod::teleport_order((cam[0], cam[1], cam[2]), pending, 64, |p| {
+                    ground_is_bare(p, &masks, levels)
+                })
+            } else if settled {
                 let levels = view.1;
                 lod::urgency_order((cam[0], cam[1], cam[2]), pending, |p| {
                     ground_is_bare(p, &masks, levels)
@@ -1077,6 +1090,9 @@ fn worker(
             }
         }
         on_screen = queue.is_empty() && inflight.is_none() && stale.is_empty() && !dirty;
+        if on_screen {
+            fill_after_jump = false;
+        }
         if on_screen {
             settled = true;
         }
