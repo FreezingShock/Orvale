@@ -53,8 +53,19 @@ fi
 if ! git switch main; then
   fail "Could not switch to main. Commit or stash local changes first."
 fi
-if ! git pull --ff-only; then
-  fail "git pull failed. Local main has diverged from GitHub; ask Claude to sort it out."
+# Say what actually went wrong. A failed download (no network, GitHub unreachable) is not a diverged branch, so check
+# that first. Quotes are stripped from git's text because it goes into the AppleScript alert below.
+if ! PULL_ERR="$(git pull --ff-only 2>&1)"; then
+  if ! git fetch --quiet origin main >/dev/null 2>&1; then
+    fail "Could not reach GitHub to update main. Check the internet connection, then open Orvale again."
+  fi
+  AHEAD="$(git rev-list --count origin/main..HEAD 2>/dev/null)"
+  if [ "${AHEAD:-0}" -gt 0 ]; then
+    fail "Local main has $AHEAD commit(s) that are not on GitHub, so it cannot update. Ask Claude to sort it out."
+  fi
+  REASON="$(printf '%s\n' "$PULL_ERR" | grep -E 'error|fatal|Aborting' | head -n 1)"
+  [ -n "$REASON" ] || REASON="$(printf '%s' "$PULL_ERR" | tail -n 1)"
+  fail "git pull failed: $(printf '%s' "$REASON" | tr -d '"')"
 fi
 
 HEAD_NOW="$(git rev-parse HEAD)"
