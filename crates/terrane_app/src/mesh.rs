@@ -31,12 +31,12 @@ const LEAF_CARD: u8 = 7;
 const LEAF_CARD_SOFT: u8 = 6;
 /// Leaf cards: `CARDS_PER_CELL` small quads per exposed leaf cell, each offset within the cell and tilted about the
 /// face's tangent axis, so a cell becomes a loose cluster of leaves that sticks out past its edges. A card is
-/// `CARD_HALF` blocks from its centre (a 0.6-block square), and its centre stands `CARD_OUT` off the face. The
+/// `CARD_HALF` blocks from its centre (a 0.32-block square), and its centre stands `CARD_OUT` off the face. The
 /// holes come from the shader's texel mask, as on leaf faces.
 const CARDS_PER_CELL: u32 = 4;
 /// Cards per cell and the tilt range (radians) of more, flatter cards read as a mass of
 /// leaves instead of sheared shards, and there are no extra holes near the eye.
-const SOFT_CARDS_PER_CELL: u32 = 6;
+const SOFT_CARDS_PER_CELL: u32 = 8;
 const SOFT_TILT: (f32, f32) = (0.2, 0.4);
 
 /// The soft style is the default (Nate's pick, 9 Dec); `TERRANE_CARD_STYLE=classic` brings back the earlier cards
@@ -45,8 +45,8 @@ fn card_soft() -> bool {
     static SOFT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *SOFT.get_or_init(|| std::env::var("TERRANE_CARD_STYLE").map_or(true, |v| v != "classic"))
 }
-const CARD_HALF: f32 = 0.30;
-const CARD_OUT: f32 = 0.15;
+const CARD_HALF: f32 = 0.16;
+const CARD_OUT: f32 = 0.18;
 
 /// The inner leaf faces and offset shells of quality 3: off by default because they made Fancy canopies read as
 /// solid walls and flat plates (Nate, 10 Dec). `TERRANE_LEAF_SHELLS=1` brings both back.
@@ -402,8 +402,8 @@ fn push_cards(
                 CARDS_PER_CELL
             }) {
                 let salt = k * 4 + d as u32 * 16;
-                let du = (unit_hash(key, salt) - 0.5) * 0.7;
-                let dv = (unit_hash(key, salt + 1) - 0.5) * 0.7;
+                let du = (unit_hash(key, salt) - 0.5) * 0.9;
+                let dv = (unit_hash(key, salt + 1) - 0.5) * 0.9;
                 // Tilt 0.5 to 1.1 radians, alternating sides, so the cards fan out in both directions.
                 let (lo, span) = if soft {
                     (SOFT_TILT.0, SOFT_TILT.1)
