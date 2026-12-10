@@ -16,6 +16,21 @@ pub fn glyph(code: &str) -> &'static Glyph {
         .map_or(&GLYPHS[0].2, |(_, _, g)| g)
 }
 
+/// The glyph for a Profile skill (`skill_combat` and the like, see `profile_page::icon`), or None for General and any
+/// other key, which keep their own art. The codes are the skill range of the font: `E050` combat, `E051` farming,
+/// `E052` fishing, `E053` mining, `E054` foraging.
+pub fn skill_glyph(key: &str) -> Option<&'static Glyph> {
+    let code = match key {
+        "skill_combat" => "E050",
+        "skill_farming" => "E051",
+        "skill_fishing" => "E052",
+        "skill_mining" => "E053",
+        "skill_foraging" => "E054",
+        _ => return None,
+    };
+    Some(glyph(code))
+}
+
 /// Every glyph: its code, a short name, and its pixels.
 pub const GLYPHS: &[(&str, &str, Glyph)] = &[
     (
