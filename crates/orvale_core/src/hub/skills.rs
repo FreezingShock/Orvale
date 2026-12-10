@@ -72,16 +72,16 @@ impl HubSkill {
         }
     }
 
-    /// The skill's own icon. Each is unique: the five button skills use their tool, the two new ones their own sprite.
+    /// The skill's own icon: Nate's skill glyph (`glyphs::skill_glyph`), one per skill, each unique.
     pub const fn sprite(self) -> &'static str {
         match self {
-            HubSkill::Combat => "blade",
-            HubSkill::Mining => "pick",
-            HubSkill::Foraging => "axe",
-            HubSkill::Farming => "sickle",
-            HubSkill::Fishing => "rod",
-            HubSkill::Enchanting => "tome",
-            HubSkill::Carpentry => "hammer",
+            HubSkill::Combat => "skill_combat",
+            HubSkill::Mining => "skill_mining",
+            HubSkill::Foraging => "skill_foraging",
+            HubSkill::Farming => "skill_farming",
+            HubSkill::Fishing => "skill_fishing",
+            HubSkill::Enchanting => "skill_enchanting",
+            HubSkill::Carpentry => "skill_carpentry",
         }
     }
 
@@ -260,7 +260,7 @@ pub fn overview(ledger: &Ledger) -> Vec<Slot> {
     HubSkill::ALL
         .iter()
         .map(|&s| {
-            let (lv, fill, label) = progress(ledger, s);
+            let (lv, _, label) = progress(ledger, s);
             let mut slot = Slot::new(
                 s.sprite(),
                 s.name(),
@@ -272,8 +272,7 @@ pub fn overview(ledger: &Ledger) -> Vec<Slot> {
                 format!("{} of {LEVEL_CAP}", buttons::shown_level(lv)),
             )
             .line("XP to next", label)
-            .line("Bonus per level", s.bonus())
-            .pips((fill * 5.0) as u32);
+            .line("Bonus per level", s.bonus());
             match s.button() {
                 Some(b) => {
                     slot = slot.line(
@@ -294,15 +293,14 @@ pub fn overview(ledger: &Ledger) -> Vec<Slot> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hub::sprites;
 
     #[test]
     fn every_skill_has_a_unique_sprite_and_key() {
         for s in HubSkill::ALL {
             assert_eq!(HubSkill::from_key(s.key()), Some(s));
             assert!(
-                sprites::SPRITES.iter().any(|(k, _)| *k == s.sprite()),
-                "{s:?}"
+                crate::glyphs::skill_glyph(s.sprite()).is_some(),
+                "{s:?} has no skill glyph"
             );
         }
         for (i, a) in HubSkill::ALL.iter().enumerate() {
