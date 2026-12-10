@@ -8,7 +8,7 @@
 //! is in an unlocked recipe, or was collected or held, or is in a furnace chain they have started. Creative knows all.
 use crate::gameplay::creative;
 use crate::gameplay::data;
-use crate::gameplay::inventory::{item_block, Stack};
+use crate::gameplay::inventory::{item_block, Stack, ANY_LOG};
 use crate::gameplay::item::{Gear, Layer};
 use crate::gameplay::profile::Profile;
 use crate::gameplay::rarity::{self, Rarity};
@@ -110,6 +110,12 @@ pub fn resolve(key: &str) -> Option<&'static str> {
 
 /// The bag stack that draws an item's icon.
 pub fn stack_of(key: &'static str) -> Stack {
+    // A log group shows as the oak log, the kind the book's icon has always been.
+    let key = if key == ANY_LOG {
+        "orvale:oak_log"
+    } else {
+        key
+    };
     if data::item(key).is_some() {
         Stack::Gear(Gear::new(key))
     } else {
@@ -602,7 +608,11 @@ mod tests {
         for r in recipe::all() {
             assert!(resolve(out_key(&r)).is_some(), "output of {}", r.key);
             for &(k, _) in r.ingredients {
-                assert!(resolve(k).is_some(), "ingredient {k} of {}", r.key);
+                assert!(
+                    resolve(k).is_some() || k == ANY_LOG,
+                    "ingredient {k} of {}",
+                    r.key
+                );
             }
         }
     }
@@ -666,7 +676,7 @@ mod tests {
             for c in v.made.iter().chain(v.used.iter()) {
                 for part in c.inputs.iter().chain(c.output.iter()) {
                     assert!(
-                        resolve(part.key).is_some(),
+                        resolve(part.key).is_some() || part.key == ANY_LOG,
                         "{} on a card for {key}",
                         part.key
                     );

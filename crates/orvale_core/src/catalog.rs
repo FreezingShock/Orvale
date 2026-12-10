@@ -285,7 +285,7 @@ mod tests {
             );
             for (key, _) in r.ingredients {
                 assert!(
-                    kinds(key),
+                    *key == crate::gameplay::inventory::ANY_LOG || kinds(key),
                     "recipe {} needs {key}, which the catalogue lacks",
                     r.key
                 );

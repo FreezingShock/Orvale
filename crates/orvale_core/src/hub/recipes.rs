@@ -209,6 +209,12 @@ mod tests {
     fn every_recipe_ingredient_has_a_drop_source() {
         for r in recipe::all() {
             for &(key, _) in r.ingredients {
+                // Any log is the oak log's source: every log kind drops the same way.
+                let key = if key == crate::gameplay::inventory::ANY_LOG {
+                    "orvale:oak_log"
+                } else {
+                    key
+                };
                 assert!(
                     source(key).is_some(),
                     "{} needs {key}, which has no source",
