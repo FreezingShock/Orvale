@@ -13,11 +13,11 @@ use terrane_ui::motion;
 pub const LINE_SIZE: f32 = 15.0;
 /// The stat amounts: Micro 5 (`look::number_font`) at the name size, on the name's middle line.
 pub const AMOUNT_SIZE: f32 = 15.0;
-pub const ROW_H: f32 = 24.0;
+pub const ROW_H: f32 = 20.0;
 /// A pill's label size. Pills are the bevelled header labels (rarity and kind) every tooltip shares.
 pub const PILL_SIZE: f32 = 13.0;
 /// The header's icon scale (two points a cell) and its title size.
-const HEAD_PX: f32 = 1.5;
+const HEAD_PX: f32 = 1.0;
 const HEAD_SIZE: f32 = 16.0;
 
 /// Where a tooltip of `size` goes for the pointer at `pointer`: `offset` down and to the right of it, flipped to the
@@ -63,8 +63,8 @@ pub fn shadow_of(c: Color32) -> Color32 {
     Color32::from_rgb(c.r() / 4, c.g() / 4, c.b() / 4)
 }
 
-/// A stat icon's box: a 14 cell sprite at 1.5 points a cell.
-pub const ICON_BOX: f32 = 22.0;
+/// A stat icon's box: a 14 cell sprite at 1 point a cell.
+pub const ICON_BOX: f32 = 14.0;
 /// The least gap between a stat icon's box and its label. Callers may pass a closer label x; `stat_row` moves it out.
 pub const ICON_GAP: f32 = 8.0;
 
@@ -86,10 +86,10 @@ pub fn stat_row(
     // The label never sits closer than `ICON_GAP` to the icon's box, whatever the caller passed.
     let name_x = name_x.max(x + ICON_BOX + ICON_GAP).round();
     let right = right.round();
-    // The icon is drawn at 1.5 points a cell (21 points square).
-    let icon_at = pos2(x, y + 1.0);
+    // The icon is drawn at 1 point a cell (14 points square).
+    let icon_at = pos2(x, y + 3.0);
     let main = [name_colour.r(), name_colour.g(), name_colour.b()];
-    crate::menu::sprite::draw_mono(p, icon, main, icon_at, 1.5);
+    crate::menu::sprite::draw_mono(p, icon, main, icon_at, 1.0);
     let font = body(LINE_SIZE);
     let shadowed = |at: Pos2, anchor: Align2, text: &str, c: Color32| {
         p.text(

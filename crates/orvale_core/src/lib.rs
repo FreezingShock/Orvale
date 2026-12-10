@@ -25,7 +25,6 @@ pub mod doors;
 pub mod farming;
 pub mod gameplay;
 pub mod glyphs;
-pub mod glyphs_hi;
 pub mod graphics_preset;
 pub mod ground;
 pub mod health;

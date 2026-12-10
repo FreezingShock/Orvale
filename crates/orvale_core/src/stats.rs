@@ -236,15 +236,6 @@ impl Stat {
             .expect("every Stat has an icon")
     }
 
-    /// The 28 by 28 version of the icon, for big displays (profile slots). Inline rows use `icon`.
-    pub fn icon_hi(self) -> &'static crate::glyphs_hi::GlyphHi {
-        ICONS
-            .iter()
-            .find(|(s, _)| *s == self)
-            .map(|(_, code)| crate::glyphs_hi::glyph_hi(code))
-            .expect("every Stat has an icon")
-    }
-
     /// The body attribute this stat starts from, for the four that have one. Its base value is the body's number.
     fn body(self) -> Option<Attribute> {
         match self {

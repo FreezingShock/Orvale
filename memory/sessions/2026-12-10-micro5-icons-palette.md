@@ -19,4 +19,4 @@
 
 ## Follow-up (same day)
 - Nate: tooltips too big. Icons now 14 cells at 1.5 pt (21 pt), ROW_H 24, header icon 1.5 pt a cell.
-- Plain 4x upscale vs smoothed 28x28 compared on Hearthbook > Your Profile > Combat; smoothed recommended for big icons (sheet in /mnt/project-files/tooltip-icons/).
+- Nate chose the plain pixel upscale: the 28x28 set and its generator are removed. Tooltip icons are 14x14 at 1 pt a cell (ROW_H 20), profile slots 3 pt a cell.
