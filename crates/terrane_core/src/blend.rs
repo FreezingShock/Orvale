@@ -49,6 +49,12 @@ fn is_grass(id: BlockId) -> bool {
     .any(|&b| b as BlockId == id)
 }
 
+/// The two in-plane axes of a face with normal along `d`, in blend's own naming: the `PX`/`NX` bits run along the
+/// first, `PZ`/`NZ` along the second. The app samples the spilling cell's colour along these axes.
+pub fn spill_axes(d: usize) -> (usize, usize) {
+    (U_AXIS[d], V_AXIS[d])
+}
+
 /// The fringe on the top face of the block at padded cell (x, y, z) (see `mesh::pidx`). The caller only asks for
 /// exposed top faces. `rank[id]` is the block's blend rank: a neighbour spills when its rank is strictly higher than the
 /// block's own, so equal ranks never fight and the top-ranked block always keeps its surface.
