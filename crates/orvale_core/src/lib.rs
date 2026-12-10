@@ -50,6 +50,7 @@ pub mod sea_props;
 pub mod seasons;
 pub mod settings;
 pub mod sky_look;
+pub mod taskbar;
 pub mod sound;
 pub mod sprites;
 pub mod stairs;
