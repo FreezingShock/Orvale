@@ -354,6 +354,13 @@ pub fn glow_at(age: f32) -> u32 {
     ((1.0 - t) * 255.0).round() as u32
 }
 
+/// Whether a reveal that comes due over ground already drawn is skipped (the default). `TERRANE_REPLAY_SKIP=off` plays
+/// it, for an A/B against the old behaviour.
+fn skip_replays() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_REPLAY_SKIP").as_deref() != Ok("off"))
+}
+
 /// Revealed footprints kept before far ones are forgotten, and how near to the player they must be to stay.
 const MAX_REVEALS: usize = 20_000;
 const REVEAL_KEEP_BLOCKS: f32 = 1500.0;
@@ -396,6 +403,13 @@ pub struct Pool {
     /// When each chunk footprint (by its block origin) starts to rise in this switch. Kept, so a chunk that is
     /// remeshed or swaps level of detail keeps its place and does not play again.
     reveals: HashMap<[i32; 3], Reveal>,
+    /// Drawn chunks by the coarser cells around them (see `shown_index`), for `on_screen`.
+    shown: crate::shown_index::ShownIndex,
+    /// Reveals that came due over ground already drawn. Skipped unless `TERRANE_REPLAY_SKIP=off`; `expect replays`
+    /// counts only the ones that played, so it must stay 0.
+    pub replays: u32,
+    /// Those skipped (informational).
+    pub skipped: u32,
     /// Whether the reveal clock was held on the last `advance_held` (for the chunk log).
     holding: bool,
     /// True after a screen-ring switch: no chunk plays a reveal of its own.
@@ -425,6 +439,42 @@ impl Pool {
             pending: f32::INFINITY,
             ..Pool::default()
         }
+    }
+
+    /// The distance in blocks to the nearest chunk the world thread still has queued (infinite when none).
+    pub fn nearest_queued(&self) -> f32 {
+        self.pending
+    }
+
+    /// True when no chunk is still held back or rising and the world thread has none queued: every reveal is over.
+    pub fn reveal_idle(&self) -> bool {
+        self.assembling.is_empty() && self.pending.is_infinite()
+    }
+
+    /// What keeps `reveal_idle` false, for the scripted report: chunks still revealing, those hidden, the pending distance.
+    pub fn reveal_state(&self) -> String {
+        let hidden = self.chunks.values().filter(|e| e.hidden).count();
+        let first: Vec<String> = self
+            .chunks
+            .values()
+            .filter(|e| e.hidden)
+            .take(3)
+            .map(|e| {
+                format!(
+                    "{:?} start {:.2} blocked {:.2} released {}",
+                    e.pos, e.start, e.blocked, e.released
+                )
+            })
+            .collect();
+        format!(
+            "{} assembling, {} hidden, nearest queued {:.0} blocks, clock {:.2}, front {} [{}]",
+            self.assembling.len(),
+            hidden,
+            self.pending,
+            self.clock,
+            self.front,
+            first.join("; ")
+        )
     }
 
     /// The distance to the nearest chunk still queued in the world thread (see `Msg::Pending`).
@@ -516,8 +566,15 @@ impl Pool {
             }
         }
         let mut done = Vec::new();
+        let mut shown_now = Vec::new();
         for pos in self.assembling.iter().copied() {
             let dist = self.distance(pos);
+            // A chunk that reveals over ground another chunk already draws is a replay.
+            let over_seen = self
+                .chunks
+                .get(&pos)
+                .is_some_and(|e| !e.released && now >= e.start)
+                && self.on_screen(pos);
             let Some(e) = self.chunks.get_mut(&pos) else {
                 done.push(pos);
                 continue;
@@ -526,8 +583,26 @@ impl Pool {
                 if dist <= frontier + GATE_RING_BLOCKS || e.blocked >= GATE_TIMEOUT_SECS {
                     let forced = e.blocked >= GATE_TIMEOUT_SECS;
                     log_release(now, pos, dist, frontier, forced);
+                    // Ground another chunk already draws (a finer or coarser level of the crossfade band, or a
+                    // neighbour that came first): this chunk takes its place without a second reveal.
+                    let skip = over_seen && skip_replays();
+                    if over_seen {
+                        if skip {
+                            self.skipped += 1;
+                        } else {
+                            self.replays += 1;
+                        }
+                        log_mark(&format!(
+                            "REPLAY {},{},{} lod={} {}",
+                            pos.x,
+                            pos.y,
+                            pos.z,
+                            pos.lod,
+                            if skip { "skipped" } else { "played" }
+                        ));
+                    }
                     e.released = true;
-                    e.start = now;
+                    e.start = if skip { now - 100.0 } else { now };
                     let (ox, oy, oz) = pos.origin();
                     self.reveals.insert(
                         [ox, oy, oz],
@@ -541,6 +616,9 @@ impl Pool {
                 }
             }
             let hidden = !e.released;
+            if e.hidden && !hidden {
+                shown_now.push(pos);
+            }
             let age = now - e.start;
             let (rise, glow) = if hidden {
                 (255, 0)
@@ -569,6 +647,9 @@ impl Pool {
             if !hidden && rise == 0 && glow == 0 {
                 done.push(pos);
             }
+        }
+        for pos in shown_now {
+            self.shown.add(pos);
         }
         self.assembling.retain(|p| !done.contains(p));
     }
@@ -613,18 +694,8 @@ impl Pool {
                 return true;
             }
         }
-        for lod in 0..pos.lod {
-            let f = 1i32 << (pos.lod - lod);
-            let (h, ox, oy, oz) = (f / 2, pos.x * f, pos.y * f, pos.z * f);
-            for dx in [h - 1, h] {
-                for dy in [h - 1, h] {
-                    for dz in [h - 1, h] {
-                        if shown(ChunkPos::new(lod, ox + dx, oy + dy, oz + dz)) {
-                            return true;
-                        }
-                    }
-                }
-            }
+        if self.shown.finer_inside(pos) {
+            return true;
         }
         false
     }
@@ -648,6 +719,9 @@ impl Pool {
             self.reveals.retain(|k, r| {
                 !r.released || (k[0] as f32 - o[0]).hypot(k[2] as f32 - o[2]) < REVEAL_KEEP_BLOCKS
             });
+        }
+        if self.chunks.is_empty() {
+            self.shown.clear();
         }
         let seen = self.on_screen(pos);
         self.remove(queue, pos);
@@ -747,6 +821,9 @@ impl Pool {
         if !self.instant && (!released || rise > 0 || glow > 0) {
             self.assembling.push(pos);
         }
+        if released && !hidden {
+            self.shown.add(pos);
+        }
         self.chunks.insert(
             pos,
             Entry {
@@ -773,6 +850,9 @@ impl Pool {
         let Some(e) = self.chunks.remove(&pos) else {
             return;
         };
+        if e.released && !e.hidden {
+            self.shown.remove(pos);
+        }
         let p = &mut self.pages[e.page];
         p.ranges.free(e.first, e.span);
         for (kind, slot) in e.slots.iter().enumerate() {
@@ -789,6 +869,7 @@ impl Pool {
 
     /// Forgets every chunk. Records are left as they are: slots above the high-water marks are never read.
     pub fn clear(&mut self) {
+        self.shown.clear();
         // A big map is freed on another thread: dropping tens of thousands of entries cost the main thread milliseconds.
         let old = std::mem::take(&mut self.chunks);
         if old.len() > 256 {
@@ -991,6 +1072,7 @@ mod tests {
             ChunkPos::new(1, 2, 0, 3),
             shown_entry(ChunkPos::new(1, 2, 0, 3), true, false),
         );
+        pool.shown.add(ChunkPos::new(1, 2, 0, 3));
         pool.chunks.insert(
             ChunkPos::new(1, 9, 0, 9),
             shown_entry(ChunkPos::new(1, 9, 0, 9), false, true),
@@ -1000,6 +1082,17 @@ mod tests {
         assert!(pool.on_screen(ChunkPos::new(1, 2, 0, 3))); // a remesh of itself
         assert!(!pool.on_screen(ChunkPos::new(0, 6, 0, 7))); // beside it
         assert!(!pool.on_screen(ChunkPos::new(0, 18, 1, 19))); // over a chunk that is still hidden
+    }
+
+    #[test]
+    fn a_coarse_chunk_over_any_shown_finer_chunk_is_not_revealed_again() {
+        // Level-0 chunk at the corner of a level-2 cell, where the old spot check of the middle cells never looked.
+        let mut pool = Pool::new();
+        let fine = ChunkPos::new(0, 3, 3, 0);
+        pool.chunks.insert(fine, shown_entry(fine, true, false));
+        pool.shown.add(fine);
+        assert!(pool.on_screen(ChunkPos::new(2, 0, 0, 0)));
+        assert!(!pool.on_screen(ChunkPos::new(2, 1, 0, 0)));
     }
 
     #[test]

@@ -14,6 +14,32 @@ impl App {
         };
         let now = Instant::now();
         run.landed_frame(self.player.body.on_ground, now);
+        // The world thread's stats are sent between its passes, and a pass can block on a mesh batch for seconds, so
+        // "on screen" in them can predate a teleport. Ask it directly: it answers once it has caught up.
+        if run.settle_ask(now) {
+            if self.settle_sync.is_none() {
+                self.settle_serial += 1;
+                let id = (1u64 << 40) + self.settle_serial;
+                self.settle_sync = Some((id, false));
+                let _ = self.to_world.send(crate::worker::Cmd::Sync(id));
+            }
+        } else {
+            self.settle_sync = None;
+        }
+        let why = || {
+            let pool = self
+                .gpu
+                .as_ref()
+                .map_or(String::new(), |g| g.pool.reveal_state());
+            format!("world synced {:?}, {pool}", self.settle_sync)
+        };
+        run.near_frame(
+            self.gpu
+                .as_ref()
+                .map_or(f32::INFINITY, |g| g.pool.nearest_queued()),
+            now,
+        );
+        run.settled_frame(self.world_settled(), why, now);
         run.aim_frame(self.aimed_name(), now);
         for act in run.advance(now) {
             let what = match &act {
@@ -28,6 +54,12 @@ impl App {
             }
         }
         self.script = Some(run);
+    }
+
+    /// The world is fully streamed in: the world thread has nothing queued, and no chunk is still revealing.
+    fn world_settled(&self) -> bool {
+        self.settle_sync.is_some_and(|(_, done)| done)
+            && self.gpu.as_ref().is_some_and(|g| g.pool.reveal_idle())
     }
 
     fn script_act(&mut self, run: &mut Runner, act: Act) {
@@ -360,7 +392,13 @@ impl App {
             }
             Check::SwitchIdle => {
                 let idle = self.switch_idle();
-                (idle, format!("expect switch_idle (got {})", if idle { "idle" } else { "busy" }))
+                (
+                    idle,
+                    format!(
+                        "expect switch_idle (got {})",
+                        if idle { "idle" } else { "busy" }
+                    ),
+                )
             }
             Check::Chunks(min) => {
                 let n = self.gpu.as_ref().map_or(0, |g| g.pool.chunks.len());
@@ -382,6 +420,20 @@ impl App {
                         "expect pos {} {} {} within {tol} (got {:.1} {:.1} {:.1})",
                         at[0], at[1], at[2], p[0], p[1], p[2]
                     ),
+                )
+            }
+            Check::Replays { max } => {
+                let got = self.gpu.as_ref().map_or(0, |g| g.pool.replays);
+                (
+                    got <= *max,
+                    format!("expect replays {max} or fewer (got {got})"),
+                )
+            }
+            Check::Holes { max } => {
+                let got = self.world_stats.holes;
+                (
+                    got <= *max,
+                    format!("expect holes {max} or fewer (got {got})"),
                 )
             }
             Check::Bind { action, text } => {

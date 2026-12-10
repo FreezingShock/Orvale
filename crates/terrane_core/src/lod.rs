@@ -319,6 +319,36 @@ pub fn urgency_order(
     chunks
 }
 
+/// The order to build `chunks` in right after a teleport: the ground around the camera (level 0 within `near` blocks)
+/// first, then the coarsest level to the finest, nearest first within a level. The horizon fills in a few batches
+/// instead of arriving last, which is how `urgency_order` ranks it when the view is mostly bare. Ground that nothing draws
+/// (`bare`) still goes before ground already covered. The result depends only on the arguments.
+pub fn teleport_order(
+    cam: (i32, i32, i32),
+    mut chunks: Vec<ChunkPos>,
+    near: i32,
+    bare: impl Fn(ChunkPos) -> bool,
+) -> Vec<ChunkPos> {
+    let key = |p: &ChunkPos| {
+        let s = (CS as i64) << p.lod;
+        let half = s / 2;
+        let dx = p.x as i64 * s + half - cam.0 as i64;
+        let dy = p.y as i64 * s + half - cam.1 as i64;
+        let dz = p.z as i64 * s + half - cam.2 as i64;
+        let d = dx * dx + dy * dy + dz * dz;
+        let close = p.lod == 0 && d <= (near as i64) * (near as i64);
+        (
+            !bare(*p),
+            !close,
+            std::cmp::Reverse(if close { 0 } else { p.lod }),
+            d,
+            (p.x, p.y, p.z),
+        )
+    };
+    chunks.sort_by_key(key);
+    chunks
+}
+
 /// Which of a chunk's six faces get side walls. Face order matches `mesh`: -x, +x, -y, +y, -z, +z.
 /// A face is open (walled) unless the chunk beyond it is drawn at the same level, because only
 /// level boundaries can show a crack. Two drawn chunks at the same level have identical data
@@ -367,6 +397,21 @@ mod tests {
             }
         }
         (covering, drawn)
+    }
+
+    #[test]
+    fn teleport_order_fills_the_ground_around_the_camera_then_coarse_to_fine() {
+        let chunks = vec![
+            ChunkPos::new(0, 40, 0, 0),
+            ChunkPos::new(3, 2, 0, 0),
+            ChunkPos::new(0, 1, 0, 0),
+            ChunkPos::new(5, 1, 0, 0),
+            ChunkPos::new(1, 4, 0, 0),
+        ];
+        let got = teleport_order((8, 0, 8), chunks, 64, |_| true);
+        assert_eq!(got[0], ChunkPos::new(0, 1, 0, 0));
+        let lods: Vec<u8> = got.iter().map(|p| p.lod).collect();
+        assert_eq!(lods, vec![0, 5, 3, 1, 0]);
     }
 
     /// For a fragment at `p` and any threshold, exactly one selected chunk draws it. Checked at the

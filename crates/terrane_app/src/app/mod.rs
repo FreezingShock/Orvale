@@ -145,6 +145,9 @@ struct App {
     readout_layout: crate::hud::readout::Layout,
     /// The world thread's numbers for the overlay: memory, mesh queue and biome (see `worker::WorldStats`).
     world_stats: crate::worker::WorldStats,
+    /// A scripted `wait_settled`: the sync asked of the world thread and whether it has answered.
+    settle_sync: Option<(u64, bool)>,
+    settle_serial: u64,
     /// The equipped-item title above the hotbar, and how far the sprint bar has lifted for it (see `hud/item_title.rs`).
     item_title: crate::hud::item_title::ItemTitle,
     /// Hinged shapes turning right now (see `swings`).
@@ -333,6 +336,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         readout_next: 0.0,
         readout_layout: Default::default(),
         world_stats: Default::default(),
+        settle_sync: None,
+        settle_serial: 0,
         item_title: Default::default(),
         swings: Default::default(),
         triangles: 0,
@@ -591,7 +596,9 @@ impl App {
         if let (Some(swapped), Some(gpu)) = (self.switch_swapped, self.gpu.as_ref()) {
             let near = self.loaded_near(gpu);
             if near >= PLAZA_FILLED_CHUNKS {
-                let asked = self.switch_asked.map_or(0.0, |a| a.elapsed().as_secs_f32() * 1e3);
+                let asked = self
+                    .switch_asked
+                    .map_or(0.0, |a| a.elapsed().as_secs_f32() * 1e3);
                 crate::pool::log_mark(&format!(
                     "switch: plaza filled {:.0} ms after the swap, {asked:.0} ms after the request ({near} chunks)",
                     swapped.elapsed().as_secs_f32() * 1e3
@@ -664,7 +671,10 @@ impl App {
                 return;
             }
         }
-        crate::pool::log_mark(&format!("switch: save {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
+        crate::pool::log_mark(&format!(
+            "switch: save {:.1} ms",
+            t0.elapsed().as_secs_f32() * 1e3
+        ));
         self.retire_world();
         // The next launch opens this world. Capture mode changes seeds for its presets and keeps the saved one.
         if self.capture.is_none() {
@@ -674,7 +684,10 @@ impl App {
         // One plan serves both the terrain and the spawn's ground height. Building it twice cost a second full pass.
         let ground = plan.landmarks[0].ground;
         self.terrain = terrane_core::terrain::Terrain { plan: plan.clone() };
-        crate::pool::log_mark(&format!("switch: plan {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
+        crate::pool::log_mark(&format!(
+            "switch: plan {:.1} ms",
+            t0.elapsed().as_secs_f32() * 1e3
+        ));
         let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
         self.player.set_eye(Vec3::new(eye[0], eye[1], eye[2]));
         self.player.yaw = yaw;
@@ -688,7 +701,10 @@ impl App {
         }
         // The new world's own player (a new world starts a new player at its spawn).
         self.load_player(seed);
-        crate::pool::log_mark(&format!("switch: load_player {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
+        crate::pool::log_mark(&format!(
+            "switch: load_player {:.1} ms",
+            t0.elapsed().as_secs_f32() * 1e3
+        ));
         let (to_world, from_world, thread, map_link, backlog) = match staged {
             Some(st) => (st.to_world, st.from_world, st.thread, st.link, st.backlog),
             None => {
@@ -702,7 +718,10 @@ impl App {
             }
         };
         self.map.reset(map_link);
-        crate::pool::log_mark(&format!("switch: map reset {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
+        crate::pool::log_mark(&format!(
+            "switch: map reset {:.1} ms",
+            t0.elapsed().as_secs_f32() * 1e3
+        ));
         let _ = to_world.send(Cmd::Camera([
             self.player.pos.x as i32,
             self.player.pos.y as i32,
@@ -723,7 +742,10 @@ impl App {
                 crate::render::SwitchMode::Screen => gpu.pool.begin_plain(origin),
             }
         }
-        crate::pool::log_mark(&format!("switch: gpu reset {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
+        crate::pool::log_mark(&format!(
+            "switch: gpu reset {:.1} ms",
+            t0.elapsed().as_secs_f32() * 1e3
+        ));
         self.switch_swapped = Some(Instant::now());
     }
 

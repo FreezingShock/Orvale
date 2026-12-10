@@ -41,6 +41,7 @@ pub mod ram;
 pub mod render;
 pub mod script_input;
 pub mod seed;
+mod shown_index;
 pub mod sky_half;
 pub mod startup;
 pub mod test_fault;
