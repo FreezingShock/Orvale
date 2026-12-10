@@ -9,9 +9,10 @@
 //! from the samples so far which preset to try next or which one to recommend. Nothing here starts a process or
 //! reads a file except `BenchReport::load` and `save`; the launcher owns the process.
 //!
-//! The numbers in `Preset::values` are a first guess, chosen from the cost notes in `docs/pitfalls/look-and-rendering.md`
-//! and the leaf and cloud settings' own docs. They have not been tuned on a GPU yet (see
-//! `memory/sessions/2026-12-10-launcher-graphics-presets.md`).
+//! The numbers in `Preset::values` come from PC runs (RTX 3060 Ti, 1080p, 10 Dec; see
+//! `memory/decisions/2026-12-10-graphics-preset-values.md`). On the benchmark's slowest view (the forest), clouds are the
+//! biggest cost (High to Off about 18%, to Low about 8%), leaf quality is next (Fancy to Fast about 12%), and render
+//! distance, detail levels and smooth lighting are within noise. So the presets differ mainly in clouds and leaves.
 
 use crate::settings::{self, Settings};
 use std::{fs, io, path::PathBuf};
@@ -98,8 +99,8 @@ impl Preset {
     pub fn blurb(self) -> &'static str {
         match self {
             Preset::Low => "For integrated graphics and older laptops. Shorter view, plainer leaves, no clouds.",
-            Preset::Medium => "The balanced look the game starts with on a desktop PC.",
-            Preset::High => "Longer view, fuller leaves and the most detail. Wants a recent graphics card.",
+            Preset::Medium => "The balanced look: full leaves, soft clouds. Also the Mac default.",
+            Preset::High => "Longest view, fuller leaves and the best clouds. Wants a recent graphics card.",
         }
     }
 
@@ -112,16 +113,16 @@ impl Preset {
                 cloud_quality: 0,
                 smooth_lighting: false,
             },
-            // The same as `Settings::default()` on Windows and Linux, so a fresh install reads as Medium there.
+            // The Mac default (clouds Low). The same on Windows and Linux except that their default clouds are High.
             Preset::Medium => Values {
                 view_distance: 6,
                 detail_levels: 5,
                 leaf_quality: 2,
-                cloud_quality: 2,
+                cloud_quality: 1,
                 smooth_lighting: true,
             },
             Preset::High => Values {
-                view_distance: 8,
+                view_distance: 10,
                 detail_levels: 6,
                 leaf_quality: 3,
                 cloud_quality: 2,
@@ -511,9 +512,9 @@ mod tests {
     }
 
     #[test]
-    fn medium_is_the_windows_default_and_presets_do_not_overlap() {
+    fn medium_is_the_mac_default_and_presets_do_not_overlap() {
         let mut s = Settings::default();
-        s.cloud_quality = 2;
+        s.cloud_quality = 1;
         assert_eq!(detect(&s), Some(Preset::Medium));
         for p in PRESETS {
             let mut t = Settings::default();
@@ -539,7 +540,7 @@ mod tests {
         assert_eq!(s.master_volume, 33);
         assert!(!s.vsync);
         assert_eq!(s.keys, before.keys);
-        assert_eq!(s.view_distance, 8);
+        assert_eq!(s.view_distance, 10);
         assert_eq!(s.leaf_quality, 3);
     }
 
@@ -563,9 +564,10 @@ mod tests {
         assert_eq!(c[0].to, "4 chunks");
         assert_eq!(c[2].from, "Balanced");
         assert_eq!(c[2].to, "Fast");
-        // High over Medium leaves clouds and lighting alone.
+        // High over Medium leaves smooth lighting alone.
         let c = Preset::High.changes(&s);
-        assert_eq!(c.len(), 3);
+        assert_eq!(c.len(), 4);
+        assert!(c.iter().all(|c| c.label != "Smooth lighting"));
     }
 
     #[test]
@@ -628,13 +630,14 @@ mod tests {
         assert!(!sample_min(95.0, 74.0, 12.0).comfortable());
     }
 
-    /// The first PC numbers (RTX 3060 Ti, 1080p, 8 Dec build): Medium 85 to 106 fps, High 74 to 98. Medium clears the
-    /// comfort bar and High falls just under it in its heaviest view, so the recommendation is Medium.
+    /// PC numbers (RTX 3060 Ti, 1080p, 10 Dec), the forest view being the slowest: Medium with Low clouds 93 to 95 fps,
+    /// High (view 10, Fancy leaves, High clouds) 73. Medium clears the comfort bar and High falls two frames under it,
+    /// so the recommendation is Medium, with High a clear step (about 20%) above.
     #[test]
     fn the_3060_ti_numbers_recommend_medium() {
         use Preset::*;
-        let medium = sample_min(95.0, 85.0, 9.0);
-        let high = sample_min(86.0, 74.0, 11.0);
+        let medium = sample_min(103.0, 93.0, 9.0);
+        let high = sample_min(88.0, 73.0, 12.0);
         assert_eq!(next_step(&[(Medium, medium)]), Step::Test(High));
         assert_eq!(
             next_step(&[(Medium, medium), (High, high)]),
@@ -642,8 +645,8 @@ mod tests {
         );
         let r = BenchReport::from_runs(1, vec![(Medium, medium), (High, high)]).unwrap();
         let why = r.reason();
-        assert!(why.contains("held 85 fps in its slowest view"), "{why}");
-        assert!(why.contains("fell to 74 fps"), "{why}");
+        assert!(why.contains("held 93 fps in its slowest view"), "{why}");
+        assert!(why.contains("fell to 73 fps"), "{why}");
     }
 
     #[test]
