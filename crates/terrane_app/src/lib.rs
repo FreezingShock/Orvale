@@ -42,6 +42,7 @@ pub mod render;
 pub mod script_input;
 pub mod seed;
 pub mod startup;
+pub mod test_fault;
 pub mod toast;
 pub mod water;
 pub mod worker;
