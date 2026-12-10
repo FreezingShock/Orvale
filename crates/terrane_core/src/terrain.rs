@@ -1195,11 +1195,22 @@ impl Terrain {
             let mix = fbm(seed ^ salt::ROCK_MIX, xf * 0.02, zf * 0.02, 3);
             if pal.granite != 0 && mix + 0.45 * mount > 0.62 {
                 let kind = fbm(seed ^ salt::ROCK_KIND, xf * 0.03, zf * 0.03, 2);
-                rock = if kind < 0.5 {
+                // Diorite fills the third share of the mountain rock, so high peaks read as speckled diorite.
+                rock = if kind < 0.34 {
                     pal.granite
-                } else {
+                } else if kind < 0.67 || pal.diorite == 0 {
                     pal.andesite
+                } else {
+                    pal.diorite
                 };
+            }
+            // Calcite: pale cover on dry cliffs and plateaus (bare stone on highland and dry steppe ground).
+            if pal.calcite != 0
+                && matches!(biome, Biome::Highland | Biome::Steppe | Biome::Desert)
+                && matches!(top, Block::Stone | Block::DarkStone)
+                && fbm(seed ^ salt::ROCK_CALCITE, xf * 0.025, zf * 0.025, 2) > 0.5
+            {
+                cover = pal.calcite;
             }
             // Slate: lumps of it deeper down, under any ground (`SLATE_DEPTH`).
             if pal.slate != 0 && fbm(seed ^ salt::ROCK_DEEP, xf * 0.02, zf * 0.02, 2) > 0.5 {

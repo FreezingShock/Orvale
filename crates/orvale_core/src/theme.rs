@@ -59,22 +59,22 @@ pub const SLATE: Rgb = [0x6B, 0x5A, 0x6E];
 /// Rose stone, for a caption accent. Text on `NIGHT` only at large sizes (3.7:1).
 pub const ROSE: Rgb = [0x9A, 0x6F, 0x7A];
 
-// ---- Rarity: the name colour and glow of an item. Common is a stone; the rest keep the blue-purple shade behind them ----
+// ---- Rarity: the name colour and glow of an item. the 16 chat-palette colours (`chat_palette.rs`, one source) ----
 
-/// Common items: the light stone.
-pub const RARITY_COMMON: Rgb = STONE_LIGHT;
-/// Uncommon: a moss green.
-pub const RARITY_UNCOMMON: Rgb = [0x9C, 0xC2, 0x7E];
-/// Rare: a sky blue.
-pub const RARITY_RARE: Rgb = [0x7F, 0xB8, 0xE0];
-/// Epic: a lilac.
-pub const RARITY_EPIC: Rgb = [0xC4, 0x9A, 0xE0];
-/// Legendary: the ember accent.
-pub const RARITY_LEGENDARY: Rgb = EMBER;
-/// Mythic: a hot magenta, above Legendary.
-pub const RARITY_MYTHIC: Rgb = [0xE8, 0x5C, 0xD6];
-/// Divine: a pale aqua with a bright edge, the top rung.
-pub const RARITY_DIVINE: Rgb = [0x7F, 0xF2, 0xE4];
+/// Common items: chat white (`f`).
+pub const RARITY_COMMON: Rgb = crate::chat_palette::Chat::White.rgb();
+/// Uncommon: chat green (`a`).
+pub const RARITY_UNCOMMON: Rgb = crate::chat_palette::Chat::Green.rgb();
+/// Rare: chat blue (`9`).
+pub const RARITY_RARE: Rgb = crate::chat_palette::Chat::Blue.rgb();
+/// Epic: chat dark purple (`5`).
+pub const RARITY_EPIC: Rgb = crate::chat_palette::Chat::DarkPurple.rgb();
+/// Legendary: chat gold (`6`).
+pub const RARITY_LEGENDARY: Rgb = crate::chat_palette::Chat::Gold.rgb();
+/// Mythic: chat light purple (`d`).
+pub const RARITY_MYTHIC: Rgb = crate::chat_palette::Chat::LightPurple.rgb();
+/// Divine: chat aqua (`b`), the top rung.
+pub const RARITY_DIVINE: Rgb = crate::chat_palette::Chat::Aqua.rgb();
 
 // ---- Type: sizes in pixels ----
 // Marcellus for titles, buttons and labels. Spectral for everything else. Nothing on screen is smaller
@@ -235,9 +235,9 @@ pub const FONT_DISPLAY: &[u8] = include_bytes!("../assets/fonts/Marcellus-Regula
 pub const FONT_TEXT: &[u8] = include_bytes!("../assets/fonts/Spectral-Regular.ttf");
 /// Spectral SemiBold, for emphasis.
 pub const FONT_TEXT_BOLD: &[u8] = include_bytes!("../assets/fonts/Spectral-SemiBold.ttf");
-/// Pixelify Sans, for numbers only: hotbar counts, bar values and tooltip amounts. Names stay in Spectral.
-/// SIL Open Font License, see `assets/fonts/OFL-PixelifySans.txt`.
-pub const FONT_NUMBERS: &[u8] = include_bytes!("../assets/fonts/PixelifySans-Variable.ttf");
+/// Micro 5, for numbers only: hotbar counts, bar values and tooltip amounts. Names stay in Spectral.
+/// SIL Open Font License, see `assets/fonts/OFL-Micro5.txt`.
+pub const FONT_NUMBERS: &[u8] = include_bytes!("../assets/fonts/Micro5-Regular.ttf");
 
 #[cfg(test)]
 mod tests {

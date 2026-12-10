@@ -129,3 +129,4 @@ pub const COARSE_PATCH: u64 = 0xC310;
 pub const ROCK_MIX: u64 = 0xC320;
 pub const ROCK_KIND: u64 = 0xC330;
 pub const ROCK_DEEP: u64 = 0xC340;
+pub const ROCK_CALCITE: u64 = 0xC350;
