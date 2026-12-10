@@ -497,12 +497,7 @@ fn clump(
     let lobes: [(f32, f32, f32, f32); 2] = [0, 1].map(|_| {
         let ang = r.f() * std::f32::consts::TAU;
         let off = 0.35 * rh;
-        (
-            off * ang.cos(),
-            (r.f() - 0.3) * 0.5 * rv,
-            off * ang.sin(),
-            0.65 + 0.15 * r.f(),
-        )
+        (off * ang.cos(), (r.f() - 0.3) * 0.5 * rv, off * ang.sin(), 0.65 + 0.15 * r.f())
     });
     // The blob's "distance": the smallest of the body's and the lobes' scaled ellipsoid distances.
     let blob = |dx: f32, dy: f32, dz: f32| {
