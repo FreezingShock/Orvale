@@ -269,6 +269,7 @@ struct Nav {
     bench: Option<workbench::Act>,
 }
 
+mod calendar;
 mod workbench;
 
 /// What the tooltip is for this frame: the slot's rectangle, its index and what it says.
@@ -1857,6 +1858,9 @@ impl Book {
                     }
                     BookPage::Tile(Tile::Crafting) => {
                         workbench::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Tile(Tile::Calendar) => {
+                        calendar::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
                     }
                     BookPage::Tile(t) => {
                         let spec = tile_spec(t, profile);
