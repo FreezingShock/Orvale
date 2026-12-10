@@ -95,6 +95,21 @@ pub struct CacheCounts {
     pub column_bytes: usize,
 }
 
+/// Whether `TERRANE_DRY_MEMO=1` caches `cell_is_dry` per cell. Off by default. The answer is the same either way.
+fn dry_memo_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_DRY_MEMO").is_some_and(|v| v == "1"))
+}
+
+/// Cells kept per thread by `cell_is_dry` when the memo is on.
+const DRY_MEMO_MAX: usize = 1 << 16;
+
+thread_local! {
+    /// `cell_is_dry` answers by (aligned x, aligned z, cell size, seed).
+    static DRY_CELLS: std::cell::RefCell<HashMap<(i32, i32, i32, u64), bool>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
 pub struct Generator {
     pub terrain: Terrain,
     columns: Mutex<ColumnMap>,
@@ -531,6 +546,28 @@ impl Generator {
     /// aligned to the level's grid, so each level asks the same question about the same ground.
     fn cell_is_dry(&self, x: i32, z: i32, cell: i32) -> bool {
         let (x0, z0) = (x.div_euclid(cell) * cell, z.div_euclid(cell) * cell);
+        if !dry_memo_on() {
+            return self.cell_is_dry_exact(x0, z0, cell);
+        }
+        // The same cell is asked for by every column under it, and a far cell has cell² surface reads. The answer
+        // is a pure function of the seed and the cell, so the memo cannot change it.
+        let key = (x0, z0, cell, self.terrain.plan.seed);
+        if let Some(v) = DRY_CELLS.with(|m| m.borrow().get(&key).copied()) {
+            return v;
+        }
+        let v = self.cell_is_dry_exact(x0, z0, cell);
+        DRY_CELLS.with(|m| {
+            let mut m = m.borrow_mut();
+            if m.len() >= DRY_MEMO_MAX {
+                m.clear();
+            }
+            m.insert(key, v);
+        });
+        v
+    }
+
+    /// `cell_is_dry` for an aligned cell, computed from the terrain.
+    fn cell_is_dry_exact(&self, x0: i32, z0: i32, cell: i32) -> bool {
         // Only the ground height is needed. A column's height is the floor of `terrain.height` at its
         // position, so this answers exactly as the full column did, without building biome and colour.
         (0..cell).all(|a| {
