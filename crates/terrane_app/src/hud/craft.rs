@@ -73,6 +73,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
         hud.craft_craftable,
     );
     let mut fill: Option<(Recipe, bool)> = None;
+    let mut jump: Option<&'static str> = None;
     let mut hovered: Option<(Recipe, u32)> = None;
 
     egui::Area::new(Id::unique("hud_craft"))
@@ -239,6 +240,10 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
                     let shift = hud.shift_held || ctx.input(|i| i.modifiers.shift);
                     fill = Some((*r, shift));
                 }
+                if resp.secondary_clicked() {
+                    // Right-click: the recipe's item page in the Hearthbook (made, used in, raw cost).
+                    jump = Some(item_key(r));
+                }
             }
 
             // The footer: the hovered recipe, else the last one picked, with what it takes against what the bag holds.
@@ -293,7 +298,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
                 ("Not enough materials in the bag.", colour(theme::EMBER))
             } else {
                 (
-                    "Click fills the grid. Shift-click, the most.",
+                    "Click: fill. Shift: most. Right-click: page.",
                     colour(theme::FAINT),
                 )
             };
@@ -313,19 +318,38 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
         }
     }
     if let Some((r, max)) = fill {
-        hud.craft_pick = Some(r.key);
-        let times = recipe::fill_cells(
-            &r,
-            orvale_core::gameplay::slots::pack_cells_mut(&mut hud.grid),
-            &mut profile.inventory,
-            max,
-        );
-        hud.craft_failed = times == 0;
-        if times > 0 {
-            hud.grid_prefer = Some(r.key);
-            hud.cues.push(orvale_core::sound::Event::SlotClick);
-        }
+        fill_pack(hud, profile, &r, max);
     }
+    if let Some(key) = jump {
+        hud.book_jump = Some(key);
+        hud.set_book_open(true);
+    }
+}
+
+/// The key of the item a recipe makes: the page the Hearthbook's recipe viewer shows for it.
+pub fn item_key(r: &Recipe) -> &'static str {
+    match r.makes {
+        recipe::Makes::Gear(key) | recipe::Makes::Items { key, .. } => key,
+    }
+}
+
+/// Fills the Pack's 2 by 2 grid for `r` from the bag (`max`: as many batches as it holds) and marks it picked, so the
+/// window shows its needs and the output crafts it. Shared by a click here and the Hearthbook's "Fill the Pack grid".
+/// Returns the batches the grid now holds; 0 leaves the grid as it was and shows the window's short-of note.
+pub fn fill_pack(hud: &mut Hud, profile: &mut Profile, r: &Recipe, max: bool) -> u32 {
+    hud.craft_pick = Some(r.key);
+    let times = recipe::fill_cells(
+        r,
+        orvale_core::gameplay::slots::pack_cells_mut(&mut hud.grid),
+        &mut profile.inventory,
+        max,
+    );
+    hud.craft_failed = times == 0;
+    if times > 0 {
+        hud.grid_prefer = Some(r.key);
+        hud.cues.push(orvale_core::sound::Event::SlotClick);
+    }
+    times
 }
 
 /// The crafting button: an anvil in ember on a well. It is lit while hovered or while the window is open.

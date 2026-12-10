@@ -28,12 +28,15 @@ pub const BENCH_HOLD_SECS: u32 = 6;
 /// The picture size the benchmark draws at. A fixed size, so two PCs are measured on the same number of pixels.
 pub const BENCH_SIZE: &str = "1920x1080";
 
-/// The frame rate a preset must average to count as smooth.
+/// The frame rate a player should get in play. A preset below this in its slowest view is not smooth.
 pub const TARGET_FPS: f32 = 60.0;
 /// The slowest ordinary frame (the 95th percentile) a smooth preset may have, in milliseconds. 25 ms is 40 fps.
 pub const MAX_P95_MS: f32 = 25.0;
-/// A preset has headroom when it averages this much over the target. Only then is the next one up worth a test.
-pub const HEADROOM: f32 = 1.25;
+/// The rate the benchmark's slowest view must reach for Medium or High to be recommended. The benchmark holds still
+/// poses with nothing loading, so play costs more (chunks streaming in, creatures, the HUD, edits). A quarter over the
+/// target leaves room for that. A first PC run (RTX 3060 Ti, 1080p) read 85 to 106 fps at Medium and 74 to 98 at High,
+/// which this bar splits: Medium comfortable, High just under it.
+pub const COMFORT_FPS: f32 = 75.0;
 /// Fewest quiet frame-log windows a run needs for its numbers to be trusted.
 pub const MIN_WINDOWS: u32 = 2;
 
@@ -242,6 +245,8 @@ pub fn bench_settings(base: &Settings, preset: Preset) -> Settings {
 pub struct Sample {
     /// Mean frames a second over the quiet windows.
     pub fps: f32,
+    /// Frames a second in the slowest quiet window. Each window is three seconds, so this is the heaviest view.
+    pub fps_min: f32,
     /// Mean of the windows' 95th-percentile frame times, in milliseconds.
     pub p95_ms: f32,
     /// The worst 99th-percentile frame time of any window, in milliseconds.
@@ -251,14 +256,14 @@ pub struct Sample {
 }
 
 impl Sample {
-    /// Averages at least the target frame rate with no long slow frames.
+    /// Holds the target frame rate in its slowest view, with no long slow frames.
     pub fn smooth(&self) -> bool {
-        self.fps >= TARGET_FPS && self.p95_ms <= MAX_P95_MS
+        self.fps_min >= TARGET_FPS && self.p95_ms <= MAX_P95_MS
     }
 
-    /// Smooth with room to spare, so the next preset up may also be smooth.
-    pub fn has_headroom(&self) -> bool {
-        self.smooth() && self.fps >= TARGET_FPS * HEADROOM
+    /// Holds `COMFORT_FPS` in its slowest view, so play (which costs more than the still poses) should stay smooth.
+    pub fn comfortable(&self) -> bool {
+        self.fps_min >= COMFORT_FPS && self.p95_ms <= MAX_P95_MS
     }
 }
 
@@ -266,7 +271,8 @@ impl Sample {
 /// nothing before its first quiet window, and a window where chunks were still arriving would measure the loading,
 /// not the drawing. None when fewer than `MIN_WINDOWS` quiet windows were logged.
 pub fn summarize(log: &str) -> Option<Sample> {
-    let (mut fps, mut p95, mut p99, mut n) = (0.0_f32, 0.0_f32, 0.0_f32, 0_u32);
+    let (mut fps, mut fps_min, mut p95, mut p99, mut n) =
+        (0.0_f32, f32::MAX, 0.0_f32, 0.0_f32, 0_u32);
     for line in log.lines() {
         if !line.starts_with("t=") {
             continue;
@@ -287,12 +293,14 @@ pub fn summarize(log: &str) -> Option<Sample> {
             continue;
         }
         fps += f;
+        fps_min = fps_min.min(f);
         p95 += a;
         p99 = p99.max(b);
         n += 1;
     }
     (n >= MIN_WINDOWS).then(|| Sample {
         fps: fps / n as f32,
+        fps_min,
         p95_ms: p95 / n as f32,
         p99_ms: p99,
         windows: n,
@@ -311,18 +319,18 @@ pub enum Step {
 /// The next step, given the runs so far in the order they ran. It starts at Medium, so a PC that suits the middle
 /// takes two runs and never three:
 ///
-/// - Medium smooth with headroom: try High. High smooth: High. Otherwise Medium.
-/// - Medium smooth without headroom: Medium.
+/// - Medium comfortable: try High. High comfortable: High. Otherwise Medium.
+/// - Medium smooth but not comfortable: Medium.
 /// - Medium not smooth: try Low, and recommend Low whatever it measures (it is the lightest there is).
 pub fn next_step(runs: &[(Preset, Sample)]) -> Step {
     let Some(&(last, sample)) = runs.last() else {
         return Step::Test(Preset::Medium);
     };
     match last {
-        Preset::Medium if sample.has_headroom() => Step::Test(Preset::High),
+        Preset::Medium if sample.comfortable() => Step::Test(Preset::High),
         Preset::Medium if sample.smooth() => Step::Done(Preset::Medium),
         Preset::Medium => Step::Test(Preset::Low),
-        Preset::High if sample.smooth() => Step::Done(Preset::High),
+        Preset::High if sample.comfortable() => Step::Done(Preset::High),
         Preset::High => Step::Done(Preset::Medium),
         Preset::Low => Step::Done(Preset::Low),
     }
@@ -364,10 +372,10 @@ impl BenchReport {
             );
         };
         let held = format!(
-            "{} averaged {:.0} fps, with slow frames at {:.0} ms",
+            "{} averaged {:.0} fps and held {:.0} fps in its slowest view",
             self.recommended.name(),
             s.fps,
-            s.p95_ms
+            s.fps_min
         );
         match self.recommended {
             Preset::Low if !s.smooth() => {
@@ -381,13 +389,12 @@ impl BenchReport {
                 };
                 match self.sample(up) {
                     Some(u) => format!(
-                        "{held}. {} averaged {:.0} fps, below the {TARGET_FPS:.0} fps target.",
+                        "{held}. {} averaged {:.0} fps but fell to {:.0} fps in its slowest view, under the {COMFORT_FPS:.0} fps bar.",
                         up.name(),
-                        u.fps
+                        u.fps,
+                        u.fps_min
                     ),
-                    None => {
-                        format!("{held}, with room to spare of the {TARGET_FPS:.0} fps target.")
-                    }
+                    None => format!("{held}, enough to stay above {TARGET_FPS:.0} fps in play."),
                 }
             }
         }
@@ -401,12 +408,13 @@ impl BenchReport {
         );
         for (p, s) in &self.runs {
             t.push_str(&format!(
-                "run = {} {:.2} {:.2} {:.2} {}\n",
+                "run = {} {:.2} {:.2} {:.2} {} {:.2}\n",
                 p.key(),
                 s.fps,
                 s.p95_ms,
                 s.p99_ms,
-                s.windows
+                s.windows,
+                s.fps_min
             ));
         }
         t
@@ -425,18 +433,21 @@ impl BenchReport {
                 "recommended" => recommended = Preset::from_key(value),
                 "run" => {
                     let p: Vec<&str> = value.split_whitespace().collect();
-                    if let [name, fps, p95, p99, windows] = p[..] {
+                    // The slowest-window rate was added later; an older report counts its average as the slowest.
+                    if let [name, fps, p95, p99, windows, rest @ ..] = &p[..] {
                         if let (Some(preset), Ok(fps), Ok(p95_ms), Ok(p99_ms), Ok(windows)) = (
                             Preset::from_key(name),
-                            fps.parse(),
+                            fps.parse::<f32>(),
                             p95.parse(),
                             p99.parse(),
                             windows.parse(),
                         ) {
+                            let fps_min = rest.first().and_then(|v| v.parse().ok()).unwrap_or(fps);
                             runs.push((
                                 preset,
                                 Sample {
                                     fps,
+                                    fps_min,
                                     p95_ms,
                                     p99_ms,
                                     windows,
@@ -480,8 +491,13 @@ mod tests {
     use super::*;
 
     fn sample(fps: f32, p95_ms: f32) -> Sample {
+        sample_min(fps, fps, p95_ms)
+    }
+
+    fn sample_min(fps: f32, fps_min: f32, p95_ms: f32) -> Sample {
         Sample {
             fps,
+            fps_min,
             p95_ms,
             p99_ms: p95_ms * 1.5,
             windows: 4,
@@ -578,6 +594,7 @@ mod tests {
         let s = summarize(&log).expect("two quiet windows");
         assert_eq!(s.windows, 2);
         assert!((s.fps - 110.0).abs() < 0.01);
+        assert_eq!(s.fps_min, 100.0);
         assert!((s.p95_ms - 11.0).abs() < 0.01);
         assert_eq!(s.p99_ms, 20.0);
     }
@@ -601,10 +618,42 @@ mod tests {
             "stutter fails a high average"
         );
         assert!(
-            sample(75.0, 20.0).has_headroom(),
-            "exactly 1.25 x the target counts"
+            sample(75.0, 20.0).comfortable(),
+            "exactly the comfort bar counts"
         );
-        assert!(!sample(70.0, 12.0).has_headroom());
+        assert!(!sample(70.0, 12.0).comfortable());
+        // The slowest view decides, not the average.
+        assert!(!sample_min(95.0, 55.0, 12.0).smooth());
+        assert!(sample_min(95.0, 80.0, 12.0).comfortable());
+        assert!(!sample_min(95.0, 74.0, 12.0).comfortable());
+    }
+
+    /// The first PC numbers (RTX 3060 Ti, 1080p, 8 Dec build): Medium 85 to 106 fps, High 74 to 98. Medium clears the
+    /// comfort bar and High falls just under it in its heaviest view, so the recommendation is Medium.
+    #[test]
+    fn the_3060_ti_numbers_recommend_medium() {
+        use Preset::*;
+        let medium = sample_min(95.0, 85.0, 9.0);
+        let high = sample_min(86.0, 74.0, 11.0);
+        assert_eq!(next_step(&[(Medium, medium)]), Step::Test(High));
+        assert_eq!(
+            next_step(&[(Medium, medium), (High, high)]),
+            Step::Done(Medium)
+        );
+        let r = BenchReport::from_runs(1, vec![(Medium, medium), (High, high)]).unwrap();
+        let why = r.reason();
+        assert!(why.contains("held 85 fps in its slowest view"), "{why}");
+        assert!(why.contains("fell to 74 fps"), "{why}");
+    }
+
+    #[test]
+    fn an_old_report_without_the_slowest_rate_still_loads() {
+        let r = BenchReport::from_text(
+            "when = 5\nrecommended = high\nrun = high 96.40 13.80 19.00 5\n",
+        )
+        .expect("parses");
+        let s = r.sample(Preset::High).unwrap();
+        assert_eq!(s.fps_min, 96.4);
     }
 
     #[test]

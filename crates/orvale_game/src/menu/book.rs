@@ -355,6 +355,8 @@ struct Nav {
     bench: Option<workbench::Act>,
     /// An item's star was pressed in the recipe viewer; applied to the profile after the page is drawn.
     star: Option<(&'static str, bool)>,
+    /// A recipe card's "Fill the Pack grid" was pressed: the recipe's key, and whether shift was held (fill the most).
+    pack_fill: Option<(&'static str, bool)>,
 }
 
 mod calendar;
@@ -1898,6 +1900,12 @@ impl Book {
     ) -> BookAct {
         // The key that opens the book, as the player bound it (Settings). The Resume tip names it.
         let hub_key = hud.hub_key.clone();
+        // A right-click on a recipe in the crafting window turns the book to that item's page.
+        if let Some(key) = hud.book_jump.take() {
+            if let Some(key) = orvale_core::hub::viewer::resolve(key) {
+                self.go(BookPage::Item(key));
+            }
+        }
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
         if self.pose.is_none() {
             self.slide.step(dt);
@@ -2024,6 +2032,15 @@ impl Book {
         }
         if let Some((key, on)) = nav.star.take() {
             profile.collections.set_favourite(key, on);
+        }
+        // "Fill the Pack grid": the Pack turns back to its gear face with the crafting window open and the grid filled
+        // for the recipe (or, when the bag is short, the recipe picked so the window shows what is missing).
+        if let Some((key, max)) = nav.pack_fill.take() {
+            if let Some(r) = orvale_core::gameplay::recipe::by_key(key) {
+                terrane_app::hud::craft::fill_pack(hud, profile, &r, max);
+                hud.craft_open = true;
+                hud.set_book_open(false);
+            }
         }
         if let Some(page) = nav.to {
             self.go(page);
@@ -2355,13 +2372,15 @@ mod tests {
                     });
                 }
             }
-            let _ = ctx.run_ui(input, |ui| {
+            let mut out = ctx.run_ui(input, |ui| {
                 let ctx = ui.ctx();
                 let a = book.draw(ctx, frame, &mut hud, &mut profile);
                 if a != BookAct::None {
                     act = a;
                 }
             });
+            // No renderer takes the texture uploads here; epaint 0.38 panics if they are dropped unhandled.
+            out.textures_delta.clear();
         }
         act
     }

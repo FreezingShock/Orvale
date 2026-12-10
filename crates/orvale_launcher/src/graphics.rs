@@ -542,10 +542,10 @@ fn body(
                     for (p, sample) in &report.runs {
                         ui.label(
                             RichText::new(format!(
-                                "{}: {:.0} fps on average, slow frames {:.0} ms",
+                                "{}: {:.0} fps on average, {:.0} in the slowest view",
                                 p.name(),
                                 sample.fps,
-                                sample.p95_ms
+                                sample.fps_min
                             ))
                             .size(14.0)
                             .color(color(theme::MUTED)),

@@ -1,6 +1,6 @@
 # Launcher graphics presets and "Test this PC"
 
-Status: Decided (Nate chose the feature on 10 Dec; the preset values and thresholds are a first guess, to be tuned on a GPU)
+Status: Decided (the thresholds part is superseded by 2026-12-10-graphics-test-thresholds.md)
 
 ## Decision
 The launcher gets a Graphics sheet (second icon in the icon row) with three presets, Low, Medium and High, and a

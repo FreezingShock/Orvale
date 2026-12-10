@@ -412,9 +412,6 @@ fn arc(center: Pos2, radius: f32, start: f32, sweep: f32) -> Vec<Pos2> {
         .collect()
 }
 
-/// The big action button: Play, Update. A stepped stone rectangle, the same shape as the game's menu buttons: a hard
-/// `SHADE` shadow under it, an ember rim as its thickness, and a lit top edge. It lifts 2 px on hover with a soft
-/// halo, sinks 3 px while pressed, and `pulse` adds a slow ring to draw the eye (used for Update).
 /// The bevel: a sharp plate with its corners cut at 45 degrees, as in the game's hotbar and menus. `cut` is the depth
 /// of each corner in pixels.
 pub fn bevel_points(rect: Rect, cut: f32) -> Vec<Pos2> {

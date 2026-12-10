@@ -16,6 +16,11 @@ Everything here is pure data and rules in `crates/orvale_core/src/gameplay/` plu
   search), `from_grid(cells, bag)` (what the Pack's 2 by 2 grid makes), `craft(recipe, inventory)` (takes the ingredients,
   puts the output in the bag; `Result` error if short), `kind_name`. The Pack, the crafting window and the Hearthbook's
   Recipe Book read the same list.
+- `gameplay/recipe_sets.rs`: the recipe families built from the block tables (slabs, slab to block, stairs, doors, sticks and
+  chests for every plank). `recipe::list()` builds gear + `BLOCK_RECIPES` + these once. No two recipes may share an
+  ingredient set (the grid is shapeless). Decision 2026-12-10-recipe-links-and-sets.
+- `gameplay/smelting.rs`: furnace smelts, alloys and fuels. There is no furnace menu in play yet (10 Dec), so the recipe
+  viewer shows these as Furnace cards and the grid makes the same metals with coal (`BLOCK_RECIPES`, "The forge").
 - `gameplay/loot.rs`: `material_for_block(block, cell)`, `bonus_for_block(block, cell)` (a second, rarer drop). Any block
   that can be put down and has no table drops itself, as an item in its own name. A trunk gives a log, leaves may give
   a sapling.

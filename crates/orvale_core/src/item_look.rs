@@ -599,6 +599,8 @@ pub fn block_look(id: BlockId) -> Look {
 /// The model of an ingredient material that is not a block.
 fn material_look(key: &str) -> Option<Look> {
     Some(match key {
+        "orvale:iron_ingot" => ingot_look(3),
+        "orvale:gold_ingot" => small(forge::ingot(&forge::GOLD), GOLD),
         "orvale:sunbrass_ingot" => ingot_look(4),
         "orvale:azure_steel_ingot" => ingot_look(5),
         "orvale:glow_steel_ingot" => ingot_look(6),

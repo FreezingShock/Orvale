@@ -166,4 +166,6 @@ pub struct SplashLook {
     pub alpha: f32,
     pub progress: f32,
     pub status: &'static str,
+    /// How many of the launch steps in `app::splash::STEPS` have finished (0 to `STEPS.len()`).
+    pub steps: usize,
 }
