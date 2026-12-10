@@ -1,0 +1,264 @@
+//! The tooltip progress bar (Nate, 10 Dec): a beveled trapezoid track with a label plate above it and a divider with
+//! a small chain link, in the tooltip's palette. It takes any `have` and `need`, so collections, skills or anything
+//! else with a goal can use it. On hover-open the fill eases in and the left number counts up; the numbers are set
+//! in Micro 5 (whole-pixel size) with a shadow so they read on both the fill and the empty track.
+
+use egui::{pos2, Align2, vec2, Color32, Context, Id, Painter, Pos2, Shape, Stroke};
+use orvale_core::theme;
+use terrane_app::hud::{colour, TipBar};
+use terrane_app::menu::look::{digits_width, paint_digits};
+use terrane_app::menu::tooltip::mix;
+use terrane_ui::motion;
+
+/// Seconds the fill and the count take to settle.
+const TIME: f32 = 0.9;
+/// A gap longer than this between two draws means the tip was closed, so the animation starts again.
+const REOPEN_GAP: f64 = 0.25;
+const DIVIDER_H: f32 = 12.0;
+const PLATE_H: f32 = 20.0;
+const PLATE_GAP: f32 = 2.0;
+const BAR_H: f32 = 24.0;
+/// How far each end of the bar slants in.
+const SLANT: f32 = 8.0;
+const NUM_SIZE: f32 = 22.0;
+/// The optional `Progress: 52%` line above the label.
+const PERCENT_H: f32 = 20.0;
+
+/// The height `tip_progress` uses, so a tooltip can size itself before drawing.
+pub fn tip_progress_height(bar: &TipBar) -> f32 {
+    DIVIDER_H
+        + BAR_H
+        + if bar.label.is_some() { PLATE_H + PLATE_GAP } else { 0.0 }
+        + if bar.percent { PERCENT_H } else { 0.0 }
+}
+
+/// A number with thousands commas: `52704` -> `52,704`.
+pub fn commas(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Compact form for a total: `5,000`, `100K`, `1.7M`, `2B`.
+pub fn compact(n: u64) -> String {
+    fn scaled(n: u64, unit: u64, suffix: &str) -> String {
+        let tenths = n * 10 / unit;
+        if tenths % 10 == 0 {
+            format!("{}{suffix}", tenths / 10)
+        } else {
+            format!("{}.{}{suffix}", tenths / 10, tenths % 10)
+        }
+    }
+    match n {
+        1_000_000_000.. => scaled(n, 1_000_000_000, "B"),
+        1_000_000.. => scaled(n, 1_000_000, "M"),
+        10_000.. => scaled(n, 1_000, "K"),
+        _ => commas(n),
+    }
+}
+
+/// Eased 0 to 1 since the tip opened. Restarts when `id` is drawn after a gap, which means the tip had closed.
+fn reveal(ctx: &Context, id: Id) -> f32 {
+    let now = ctx.input(|i| i.time);
+    let start = ctx.data_mut(|d| {
+        let e = d.get_temp_mut_or_insert_with::<(f64, f64)>(id, || (now, now));
+        if now - e.1 > REOPEN_GAP {
+            e.0 = now;
+        }
+        e.1 = now;
+        e.0
+    });
+    // A capture has no hover to open the tip with, so it shows the settled bar.
+    let k = if std::env::var_os("TERRANE_CAPTURE").is_some() {
+        1.0
+    } else {
+        ((now - start) as f32 / TIME).clamp(0.0, 1.0)
+    };
+    if k < 1.0 {
+        ctx.request_repaint();
+    }
+    motion::out_cubic(k)
+}
+
+/// Keeps the part of the convex polygon where `a*x + b*y <= c`.
+fn clip(poly: &[Pos2], a: f32, b: f32, c: f32) -> Vec<Pos2> {
+    let side = |p: Pos2| a * p.x + b * p.y - c;
+    let mut out = Vec::new();
+    for i in 0..poly.len() {
+        let (p, q) = (poly[i], poly[(i + 1) % poly.len()]);
+        let (sp, sq) = (side(p), side(q));
+        if sp <= 0.0 {
+            out.push(p);
+        }
+        if (sp < 0.0) != (sq < 0.0) && (sp - sq).abs() > f32::EPSILON {
+            out.push(p + (q - p) * (sp / (sp - sq)));
+        }
+    }
+    out
+}
+
+fn fill(p: &Painter, poly: Vec<Pos2>, c: Color32) {
+    if poly.len() >= 3 {
+        p.add(Shape::convex_polygon(poly, c, Stroke::NONE));
+    }
+}
+
+/// The chain-link ornament in the divider: two small rings, one across the other.
+fn chain_link(p: &Painter, c: Pos2, rgb: [u8; 3]) {
+    let col = colour(mix(rgb, [255, 255, 255], 0.2));
+    let s = Stroke::new(1.0_f32, col);
+    p.rect_stroke(
+        egui::Rect::from_center_size(c + vec2(-2.0, 0.0), vec2(6.0, 4.0)),
+        0.0,
+        s,
+        egui::StrokeKind::Inside,
+    );
+    p.rect_stroke(
+        egui::Rect::from_center_size(c + vec2(2.0, 0.0), vec2(6.0, 4.0)),
+        0.0,
+        s,
+        egui::StrokeKind::Inside,
+    );
+}
+
+/// Draws the bar with its top-left at `at`, `width` wide, and returns the height used. `id` names the bar for the
+/// animation: draw the same `id` every frame the tip is open.
+pub fn tip_progress(
+    p: &Painter,
+    ctx: &Context,
+    id: Id,
+    at: Pos2,
+    width: f32,
+    bar: &TipBar,
+) -> f32 {
+    let k = reveal(ctx, id);
+    let rgb = bar.rgb;
+    let frac = if bar.need == 0 {
+        1.0
+    } else {
+        (bar.have as f64 / bar.need as f64).clamp(0.0, 1.0) as f32
+    };
+    let rule = colour(mix(rgb, theme::RULE, 0.65));
+
+    // Divider with the chain link in the middle.
+    let cx = at.x + width / 2.0;
+    let ry = at.y + 5.0;
+    p.line_segment([pos2(at.x, ry), pos2(cx - 9.0, ry)], Stroke::new(1.0_f32, rule));
+    p.line_segment([pos2(cx + 9.0, ry), pos2(at.x + width, ry)], Stroke::new(1.0_f32, rule));
+    chain_link(p, pos2(cx, ry), rgb);
+    let mut y = at.y + DIVIDER_H;
+
+    if bar.percent {
+        let shown = (frac * 100.0 * k).floor() as u32;
+        let head = p.layout_no_wrap(
+            "Progress: ".to_owned(),
+            terrane_app::hud::body(14.0),
+            colour(theme::FAINT),
+        );
+        let hw = head.size().x;
+        let num = format!("{shown}%");
+        let nw = digits_width(p, &num, NUM_SIZE, Color32::WHITE);
+        let x0 = at.x;
+        let mid = y + PERCENT_H / 2.0 - 1.0;
+        p.galley(pos2(x0, mid - head.size().y / 2.0), head, Color32::WHITE);
+        let c = colour(mix(rgb, [255, 255, 255], 0.2));
+        paint_digits(p, pos2(x0 + hw, mid + 1.0), Align2::LEFT_CENTER, &num, NUM_SIZE, c);
+        let _ = nw;
+        y += PERCENT_H;
+    }
+
+    // Label plate: a trapezoid, narrow at the top and wide at the bottom, over the middle of the bar.
+    if let Some(label) = bar.label {
+        let g = p.layout_no_wrap(
+            label.to_uppercase(),
+            terrane_app::hud::display(15.0),
+            colour(mix(rgb, [255, 255, 255], 0.35)),
+        );
+        let w = g.size().x + 44.0;
+        let (l, r) = (cx - w / 2.0, cx + w / 2.0);
+        let s = 7.0;
+        let outer = [pos2(l + s, y), pos2(r - s, y), pos2(r, y + PLATE_H), pos2(l, y + PLATE_H)];
+        fill(p, outer.to_vec(), colour(mix(rgb, [0, 0, 0], 0.55)));
+        let inner = [
+            pos2(l + s + 1.5, y + 2.0),
+            pos2(r - s - 1.5, y + 2.0),
+            pos2(r - 2.5, y + PLATE_H - 2.0),
+            pos2(l + 2.5, y + PLATE_H - 2.0),
+        ];
+        fill(p, inner.to_vec(), colour([20, 22, 36]));
+        p.galley(
+            pos2(cx - g.size().x / 2.0, y + (PLATE_H - g.size().y) / 2.0),
+            g,
+            Color32::WHITE,
+        );
+        y += PLATE_H + PLATE_GAP;
+    }
+
+    // Track: a trapezoid, wide at the top and slanted in at the bottom, in a bevelled rim.
+    let (l, r) = (at.x, at.x + width);
+    let rim = [pos2(l, y), pos2(r, y), pos2(r - SLANT, y + BAR_H), pos2(l + SLANT, y + BAR_H)];
+    fill(p, rim.to_vec(), colour(mix(rgb, [0, 0, 0], 0.45)));
+    let m = 2.0;
+    let track = [
+        pos2(l + m + 1.0, y + m),
+        pos2(r - m - 1.0, y + m),
+        pos2(r - SLANT - m + 1.0, y + BAR_H - m),
+        pos2(l + SLANT + m - 1.0, y + BAR_H - m),
+    ];
+    fill(p, track.to_vec(), colour([22, 24, 38]));
+    // The fill reaches `frac` of the track's width, eased in by `k`.
+    let fx = track[0].x + (track[1].x - track[0].x) * frac * k;
+    if frac * k > 0.0 {
+        let body = clip(&track, 1.0, 0.0, fx);
+        fill(p, body.clone(), colour(mix(rgb, [0, 0, 0], 0.25)));
+        let lit = clip(&body, 0.0, 1.0, y + m + 4.0);
+        fill(p, lit, colour(mix(rgb, [255, 255, 255], 0.12)));
+        let top = clip(&body, 0.0, 1.0, y + m + 1.5);
+        fill(p, top, colour(mix(rgb, [255, 255, 255], 0.4)));
+    }
+
+    // The numbers, centred as they will end up, so the count grows inside a fixed slot and nothing shifts.
+    let have = (bar.have as f64 * k as f64).round() as u64;
+    let pale = |t: f32| colour(mix(rgb, [255, 255, 255], t));
+    let (sep, total) = (" / ".to_owned(), compact(bar.need));
+    let final_left = commas(bar.have);
+    let wl = digits_width(p, &final_left, NUM_SIZE, Color32::WHITE);
+    let ws = digits_width(p, &sep, NUM_SIZE, Color32::WHITE);
+    let wt = digits_width(p, &total, NUM_SIZE, Color32::WHITE);
+    let mut x = cx - (wl + ws + wt) / 2.0;
+    let row_y = y + BAR_H / 2.0;
+    for (text, w, c) in [
+        (commas(have), wl, Color32::WHITE),
+        (sep, ws, pale(0.9)),
+        (total, wt, pale(0.75)),
+    ] {
+        // Right-aligned in its slot: the count grows leftward and stays against the slash.
+        let (ax, anchor) = (x + w, Align2::RIGHT_CENTER);
+        paint_digits(p, pos2(ax + 2.0, row_y + 2.0), anchor, &text, NUM_SIZE, Color32::from_black_alpha(190));
+        paint_digits(p, pos2(ax, row_y), anchor, &text, NUM_SIZE, c);
+        x += w;
+    }
+
+    tip_progress_height(bar)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_numbers() {
+        assert_eq!(commas(52704), "52,704");
+        assert_eq!(commas(7), "7");
+        assert_eq!(compact(100_000), "100K");
+        assert_eq!(compact(1_700_000), "1.7M");
+        assert_eq!(compact(5_000), "5,000");
+        assert_eq!(compact(2_000_000_000), "2B");
+    }
+}
