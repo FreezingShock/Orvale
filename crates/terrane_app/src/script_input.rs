@@ -79,6 +79,8 @@ pub enum Check {
     Book(bool),
     Chat(bool),
     Menu(bool),
+    /// The debug plate's preset: `fps`, `compact` or `full` (F3 steps through them).
+    Debug(String),
     Selected(usize),
     /// The creative window's selected tab: 0 is All, then the categories in order.
     CreativeTab(usize),
@@ -509,6 +511,10 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "book", s] => ops.push(Op::Act(Act::Expect(Check::Book(open(s)?)))),
         ["expect", "chat", s] => ops.push(Op::Act(Act::Expect(Check::Chat(open(s)?)))),
         ["expect", "menu", s] => ops.push(Op::Act(Act::Expect(Check::Menu(open(s)?)))),
+        ["expect", "debug", s] if matches!(*s, "fps" | "compact" | "full") => {
+            ops.push(Op::Act(Act::Expect(Check::Debug(s.to_string()))))
+        }
+        ["expect", "debug", _] => return Err("say fps, compact or full".into()),
         ["expect", "bind", action, text] => ops.push(Op::Act(Act::Expect(Check::Bind {
             action: action.to_string(),
             text: text.to_string(),

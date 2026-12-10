@@ -28,6 +28,7 @@ impl Gpu {
             .expect("No graphics adapter found. Orvale needs a GPU with Vulkan, Direct3D 12 or Metal, and an up-to-date driver.");
         startup::mark("adapter");
         startup::set_backend(&format!("{:?}", adapter.get_info().backend));
+        startup::set_adapter(&adapter.get_info().name);
         // Multi-draw is an optional feature. Ask for it only where the culler will use it.
         let cull_mode = gpu_cull::Mode::from_env();
         // Indirect draws also need a non-zero first instance, which carries the level of detail.

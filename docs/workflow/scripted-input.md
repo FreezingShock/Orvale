@@ -80,6 +80,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect creative tab <n>` | The creative window's category tab, 0 is All, then the categories in order. |
 | `expect creative search [text]` | The creative window's search text (one word; leave it out for an empty search). |
 | `menu type <text>` | Types into the focused menu field (egui text), such as the creative search. Use `chat type` for the chat box. |
+| `expect debug fps\|compact\|full` | The debug plate's preset (F3 steps through them). |
 | `expect held <item>` | The bag key of the stack in the selected hotbar slot, or `none`. |
 | `expect aimed <name>` | The block the aim meets, by its block name (`gold_leaf`, `cobble`), or `none`. |
 | `expect gear <slot> <item>` | The armour slot `helmet`, `chestplate` (or `chest`), `leggings` or `boots` holds the item key, such as `orvale:wood_helmet`. `none` means the slot is empty. |
@@ -110,6 +111,7 @@ before, and each checks what it can:
 | `chat_suggest_scroll.input` | Chat suggestions: `/give ` list scrolls with the wheel, the hotbar does not move, a later-argument row shows the whole command | Three checks (box open, hotbar still slot 0, box open again). Shots of the first-argument list, the scrolled list and the third-argument rows. |
 | `creative_tabs_all.input` | Every creative category tab clicked in turn, each checked for the switch | Eight checks on the tab index. Lost clicks in headless runs were the bug. |
 | `creative_search_focus.input` | Creative search takes typing on open; Escape and the empty-search Pack key still close | Four checks on the search text and the window state. |
+| `debug_plate_presets.input` | F3 steps the debug plate: FPS only, compact, full, back; F3 is ignored with a menu open | Seven checks on the preset and the menu. Shots of each preset. |
 | `keybinds_rebind_check.input` | Rebind a key to a combo, a clash, a reset and an unbind; then check the defaults still answer | Eleven checks on the bind text and the game state. Shots of the Controls tab. |
 
 The coordinates in the scripts are window pixels at the default 1280x720. They were read from the screenshots

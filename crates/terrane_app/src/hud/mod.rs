@@ -7,6 +7,7 @@
 
 mod craft;
 pub mod fps;
+pub mod frame_graph;
 pub mod health;
 pub mod hide;
 pub mod hotbar;

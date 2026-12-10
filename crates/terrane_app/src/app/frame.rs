@@ -521,6 +521,13 @@ impl App {
             return;
         };
         self.triangles = triangles;
+        // What this frame cost the CPU (its own work, not the waits on the display) feeds the debug plate.
+        {
+            let [acquire, _, present] = gpu.waits;
+            let total = t_frame.elapsed().as_secs_f32() * 1e3;
+            self.fps
+                .record_work(dt, (total - acquire - present).max(0.0), acquire + present);
+        }
         // The draw's own spans come from inside `draw`; the time since the last mark is the draw's share.
         let mut spans = lap.ms;
         for (s, &d) in spans.iter_mut().zip(gpu.spans.iter()) {
@@ -750,7 +757,7 @@ impl App {
                 self.hud.hidden = !(p.name.starts_with("hud_") || p.name.starts_with("item_"));
                 crate::gpu_time::set_label(&p.name);
                 self.fps.capture_on = p.name.starts_with("fps_");
-                self.fps.expanded = matches!(p.name.as_str(), "fps_debug" | "fps_aim" | "fps_ram");
+                self.fps.preset = crate::hud::fps::Preset::for_capture(&p.name);
                 self.item_title.pin(
                     p.name.starts_with("hud_title")
                         || p.name.starts_with("hud_shift")

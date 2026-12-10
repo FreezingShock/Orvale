@@ -211,6 +211,10 @@ impl App {
                     format!("expect chat {} (got {})", open_word(*want), open_word(got)),
                 )
             }
+            Check::Debug(want) => {
+                let got = self.fps.preset.name().to_lowercase();
+                (got == *want, format!("expect debug {want} (got {got})"))
+            }
             Check::Menu(want) => {
                 let got = self.game.menu_open();
                 (

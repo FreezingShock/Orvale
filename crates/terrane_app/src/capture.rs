@@ -536,7 +536,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "chat_box" | "chat_tp" | "chat_give" | "chat_give_later" | "chat_give_scrolled"
             | "toast_stack" | "toast_burst" | "biome_card" | "biome_card_enter"
             | "night_village" | "noon_village" | "time" | "season" | "versions" | "fps_counter"
-            | "fps_debug" | "fps_ram" => {
+            | "fps_debug" | "fps_ram" | "fps_compact" | "fps_full" => {
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }

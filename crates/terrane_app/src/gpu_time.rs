@@ -102,6 +102,8 @@ pub struct GpuTimer {
     samples: [Vec<f64>; PASSES + 1],
     /// Frames whose timestamps could not be taken because every staging slot was still in use.
     skipped: u32,
+    /// The last whole-frame GPU time read back, in milliseconds (cull start to water end), for the debug plate.
+    last_ms: Option<f32>,
     /// Passes that were recorded with timestamps this frame (bit `p` for pass `p`). Cleared by `resolve`.
     ran: AtomicU32,
 }
@@ -140,6 +142,7 @@ impl GpuTimer {
             pending: None,
             samples: std::array::from_fn(|_| Vec::with_capacity(WINDOW)),
             skipped: 0,
+            last_ms: None,
             ran: AtomicU32::new(0),
         }
     }
@@ -201,6 +204,11 @@ impl GpuTimer {
         });
     }
 
+    /// The last whole-frame GPU time read back, in milliseconds, or None before the first one.
+    pub fn last_ms(&self) -> Option<f32> {
+        self.last_ms
+    }
+
     /// Reads back every slot the GPU has finished. Never waits. Prints the medians every `WINDOW` samples.
     pub fn collect(&mut self, device: &wgpu::Device) {
         let _ = device.poll(wgpu::PollType::Poll);
@@ -221,6 +229,9 @@ impl GpuTimer {
             slot.buf.unmap();
             slot.busy = false;
             slot.ready.store(false, Ordering::SeqCst);
+            if let Some(&total) = ms.get(PASSES).filter(|m| !m.is_nan()) {
+                self.last_ms = Some(total as f32);
+            }
             for (p, &m) in ms.iter().enumerate() {
                 // A pass that did not run this frame has no timestamps, so it adds no sample.
                 if !m.is_nan() {

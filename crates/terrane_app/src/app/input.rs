@@ -295,9 +295,9 @@ impl App {
             self.game.open_seed();
             self.grab(false);
         }
-        // The info bind (F3 by default) opens and closes the debug panel in the top right.
+        // The info bind (F3 by default) steps the debug plate in the top left: FPS only, compact, full.
         if is(Action::Info) && !repeat && !self.game.menu_open() {
-            self.fps.toggle_expanded();
+            self.fps.cycle();
         }
         if is(Action::NewSeed) && !repeat {
             self.set_seed(seed::random());
