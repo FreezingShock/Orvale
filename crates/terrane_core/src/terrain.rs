@@ -98,6 +98,13 @@ impl std::hash::Hasher for MemoHasher {
 
 type MemoMap = HashMap<(i32, i32, u64), (f32, i32), std::hash::BuildHasherDefault<MemoHasher>>;
 
+/// Whether `TERRANE_SURFACE_MEMO=1` turns on the per-thread surface memo in `Terrain::surface`. Off by default:
+/// on the PC (3060 Ti, 24 cores) it made the load 4 to 7% slower, so it stays opt-in until that is understood.
+fn surface_memo_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_SURFACE_MEMO").is_some_and(|v| v == "1"))
+}
+
 /// Surfaces kept per thread by `Terrain::surface` (see there).
 const SURFACE_MEMO_MAX: usize = 1 << 16;
 
@@ -735,6 +742,9 @@ impl Terrain {
     }
     /// The ground height, whether it is a trail, and the water level over it.
     pub fn surface(&self, x: f32, z: f32) -> Surface {
+        if !surface_memo_on() {
+            return self.shape(x, z, true);
+        }
         // A pure function of the seed and the point, so the memo changes speed, never results (as `shore_height`).
         let key = (x.to_bits() as i32, z.to_bits() as i32, self.plan.seed);
         if let Some(s) = SURFACES.with(|m| m.borrow().get(&key).copied()) {
