@@ -176,6 +176,8 @@ pub struct Slot {
     pub hint: Option<&'static str>,
     /// A locked slot still draws its real item, dimmed (Collections), instead of the "unknown" silhouette.
     pub ghost: bool,
+    /// A number in the slot's bottom-right corner (a material's milestone), in the number face.
+    pub badge: Option<u32>,
     /// The real item the slot shows instead of its sprite (a recipe's output), when it has one.
     pub stack: Option<crate::gameplay::inventory::Stack>,
 }
@@ -202,6 +204,7 @@ impl Slot {
             progress: None,
             hint: None,
             ghost: false,
+            badge: None,
             stack: None,
         }
     }
@@ -215,6 +218,10 @@ impl Slot {
     }
     fn opens_material(mut self, key: &'static str) -> Slot {
         self.opens_material = Some(key);
+        self
+    }
+    fn badge(mut self, n: u32) -> Slot {
+        self.badge = Some(n);
         self
     }
     fn ghost(mut self) -> Slot {

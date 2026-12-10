@@ -74,6 +74,8 @@ pub const RING_DELAY: f32 = 0.12;
 const TIP_CURSOR: Vec2 = Vec2::new(18.0, 20.0);
 const TIP_TIME: f32 = 0.2;
 const TIP_W: f32 = 300.0;
+/// The tooltip header's preview frame, as the item tooltips draw it.
+const FRAME: f32 = 42.0;
 /// A collection's progress bar for the shared tooltip helper: gold, with its milestone label.
 fn collection_bar(label: &str, have: u64, need: u64) -> terrane_app::hud::TipBar<'_> {
     terrane_app::hud::TipBar {
@@ -526,6 +528,8 @@ struct Look {
     locked: bool,
     /// A locked slot still shows its item, dimmed.
     ghost: bool,
+    /// A number in the bottom-right corner (Micro 5, with a drop shadow).
+    badge: Option<u32>,
     /// The smaller cut a header chip uses.
     small: bool,
     /// The bigger slot the HUD's own buttons keep.
@@ -692,7 +696,7 @@ fn slot(
             ..look_
         },
     );
-    let has_small = !small.is_empty() || pips.is_some();
+    let has_small = (!small.is_empty() || pips.is_some()) && look_.badge.is_none();
     let s = sprite_size(PX);
     let top = if has_small {
         face.top() + 2.0
@@ -724,7 +728,28 @@ fn slot(
         ),
     }
     let fade = if look_.locked { 0.55 } else { 1.0 };
-    if let Some(n) = pips {
+    if let Some(n) = look_.badge {
+        // The corner number reads like a bag stack's count: Micro 5 in cream over a dark drop shadow.
+        let font = terrane_app::menu::look::number_font(22.0);
+        let text = n.to_string();
+        let at = Pos2::new(face.right() - 4.0, face.bottom() - 3.0);
+        let ink = col(
+            if look_.locked {
+                theme::MUTED
+            } else {
+                theme::CREAM
+            },
+            1.0,
+        );
+        p.text(
+            at + Vec2::new(1.5, 1.5),
+            Align2::RIGHT_BOTTOM,
+            &text,
+            font.clone(),
+            col(theme::SHADE, 1.0),
+        );
+        p.text(at, Align2::RIGHT_BOTTOM, &text, font, ink);
+    } else if let Some(n) = pips {
         let y = face.bottom() - 6.0;
         for i in 0..5 {
             let r = Rect::from_center_size(
@@ -1447,8 +1472,15 @@ fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
         banner: None,
         label_h: 0.0,
         spread: false,
-        rows: None,
-        align_left: true,
+        rows: (tile == Tile::Collections).then(|| {
+            let n = hub::category_page(tile, cat, profile).slots.len();
+            let mut rows = vec![7; n / 7];
+            if n % 7 > 0 {
+                rows.push(n % 7);
+            }
+            rows
+        }),
+        align_left: tile != Tile::Collections,
         scrolls: tile == Tile::Recipes,
         id: format!("{}_{}", tile.key(), cat.key()),
     }
@@ -1690,6 +1722,7 @@ fn page_view(
                 gold: s.lit,
                 locked: s.locked,
                 ghost: s.ghost,
+                badge: s.badge,
                 accent: accent::of_sprite(s.sprite),
                 ..Look::default()
             };
@@ -2194,8 +2227,8 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     );
     let rows = t.lines.len() as f32;
     let h = 20.0
-        + 34.0
-        + 22.0
+        + FRAME
+        + 28.0
         + blurb.size().y
         + 10.0
         + rows * 26.0
@@ -2264,18 +2297,37 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     // No side bar: the bevelled border in the tooltip's hue carries the accent, and the title's own rule marks the head.
     let x0 = full.left() + 22.0;
     let mut cy = full.top() + 18.0;
-    let s = sprite_size(PX_TIP);
+    // The preview is the item tooltips' frame: a dark fill, a gloss, a light outline and an inner accent line.
+    let s = FRAME;
+    let frame = Rect::from_min_size(Pos2::new(x0 - 3.0, cy - 2.0), Vec2::splat(FRAME));
+    {
+        let dark = terrane_app::menu::tooltip::mix(acc, [0, 0, 0], 0.62);
+        let light = terrane_app::menu::tooltip::mix(acc, [255, 255, 255], 0.38);
+        terrane_app::menu::plate::fill_bevel(&p, frame, 6.0, col(dark, a));
+        p.rect_filled(
+            Rect::from_min_max(
+                frame.min + Vec2::splat(3.0),
+                Pos2::new(frame.right() - 3.0, frame.center().y),
+            ),
+            0.0,
+            Color32::from_white_alpha((20.0 * a) as u8),
+        );
+        terrane_app::menu::plate::stroke_bevel(&p, frame, 6.0, col(light, a));
+        terrane_app::menu::plate::stroke_bevel(&p, frame.shrink(3.0), 4.0, col(acc, a));
+    }
     match &t.item {
-        Some(stack) => paint_icon(
+        Some(stack) => paint_icon(&p, frame.shrink(7.0), stack),
+        None => sprite(
             &p,
-            Rect::from_min_size(Pos2::new(x0 - 3.0, cy - 2.0), Vec2::splat(s)),
-            stack,
+            t.sprite,
+            frame.center() - Vec2::splat(sprite_size(PX_TIP) / 2.0),
+            PX_TIP,
+            false,
         ),
-        None => sprite(&p, t.sprite, Pos2::new(x0 - 3.0, cy - 2.0), PX_TIP, false),
     }
     plate::text(
         &p,
-        Pos2::new(x0 + s + 6.0, cy + 9.0),
+        Pos2::new(x0 + s + 4.0, cy + 11.0),
         Align2::LEFT_CENTER,
         &t.name,
         display_font(19.0),
@@ -2286,11 +2338,11 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     let tag = t.tag.to_uppercase();
     let pill_w = terrane_app::menu::tooltip::pill_width(&p, &tag, false);
     let pill_rect =
-        Rect::from_min_size(Pos2::new(x0 + s + 6.0, cy + 20.0), Vec2::new(pill_w, 17.0));
+        Rect::from_min_size(Pos2::new(x0 + s + 4.0, cy + 24.0), Vec2::new(pill_w, 17.0));
     let ink = terrane_app::menu::tooltip::mix(acc, [255, 255, 255], 0.9);
     let dark = terrane_app::menu::tooltip::mix(acc, [0, 0, 0], 0.6);
     terrane_app::menu::tooltip::pill(&p, pill_rect, &tag, acc, ink, dark);
-    cy += 34.0 + 6.0;
+    cy += FRAME + 8.0;
     terrane_app::menu::tooltip::rule(&p, x0, cy, theme::ORNAMENT_RULE_W, col(theme::EMBER, a));
     cy += 12.0;
     let bh = blurb.size().y;

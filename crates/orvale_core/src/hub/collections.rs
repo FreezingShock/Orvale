@@ -175,7 +175,7 @@ fn slot(r: &Row) -> Slot {
         blurb,
     )
     .line("Collected", r.count.to_string())
-    .pips(reached)
+    .badge(reached)
     .locked_if(!found)
     .lit(next.is_none())
     .opens_material(r.key);
@@ -248,10 +248,11 @@ pub fn material(p: &Profile, key: &str) -> Option<super::PageView> {
             let mut s = Slot::new(
                 "dust",
                 format!("Milestone {}", i + 1),
-                (i + 1).to_string(),
+                String::new(),
                 format!("Gather {need} {}.", r.name),
             )
             .line("Collected", format!("{} / {need}", r.count.min(need)))
+            .badge(i as u32 + 1)
             .locked_if(!done)
             .lit(done && i + 1 == reached as usize);
             for (n, l) in lines.into_iter().enumerate() {
