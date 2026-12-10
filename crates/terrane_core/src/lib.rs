@@ -44,6 +44,7 @@ pub mod spring;
 pub mod swing;
 pub mod terrain;
 pub mod toast;
+pub mod toss;
 pub mod trail;
 pub mod tree;
 pub mod world;

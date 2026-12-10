@@ -109,6 +109,15 @@ impl Collision {
             .is_some_and(|bits| Bits::bit(&bits.occ, i))
     }
 
+    /// Is the block at (x, y, z) solid? A chunk that has not arrived counts as air, so a thrown item falls through
+    /// unknown terrain until it arrives rather than stopping on it. Used by thrown items (`terrane_core::toss`).
+    pub(crate) fn solid_at(&self, x: i32, y: i32, z: i32) -> bool {
+        let (pos, i) = locate(x, y, z);
+        self.chunks
+            .get(&pos)
+            .is_some_and(|bits| Bits::bit(&bits.solid, i))
+    }
+
     /// Has the finest-level chunk that holds `feet` arrived, and the one `reach` blocks below it? The body does not
     /// move until both have. `reach` is how far a fall can carry the feet in this frame. Without the second check a
     /// fast fall steps into a chunk that has not arrived, which reads as stone, and lands on it at the chunk's top.
