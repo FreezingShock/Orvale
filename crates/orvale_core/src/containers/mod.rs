@@ -18,7 +18,7 @@
 pub mod furnace;
 pub mod store;
 
-use crate::gameplay::inventory::{item_block, Inventory, Stack, STACK_LIMIT};
+use crate::gameplay::inventory::{Inventory, Stack, STACK_LIMIT};
 use std::collections::BTreeMap;
 
 /// A block's position in the world, in whole blocks.
@@ -266,16 +266,6 @@ impl Container {
         };
         n
     }
-}
-
-/// The static key a material stack names, for a key read from outside (a save or a test).
-pub fn static_key(key: &str) -> Option<&'static str> {
-    crate::save::codec::stack_key(key)
-}
-
-/// Whether a block name is an item that can be stored (any block item or material). Air and water are not.
-pub fn is_storable(key: &str) -> bool {
-    item_block(key).is_some() || crate::gameplay::data::material(key).is_some()
 }
 
 #[cfg(test)]
