@@ -17,9 +17,10 @@ pub fn fast_enabled() -> bool {
     std::env::var("TERRANE_BLOCK_ART_FAST").is_ok_and(|v| v == "1")
 }
 
-/// Whether connected ground is on (`TERRANE_BLEND=1`): the shader reads the fringe table only then.
+/// Whether connected ground is on (on by default; `TERRANE_BLEND=0` or `off` turns it off). The shader reads the
+/// fringe table only when this is on.
 pub fn blend_enabled() -> bool {
-    std::env::var("TERRANE_BLEND").is_ok_and(|v| v == "1")
+    !std::env::var("TERRANE_BLEND").is_ok_and(|v| v == "0" || v == "off")
 }
 
 /// Whether the block patterns are on (on unless `TERRANE_BLOCK_ART` is `0` or `off`).

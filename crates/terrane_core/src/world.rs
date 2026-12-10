@@ -211,8 +211,8 @@ pub struct World {
     pub stats: Stats,
     /// Keep the faces between neighbouring leaf blocks (finest ring), for see-through canopies. Costs quads.
     pub inner_leaves: bool,
-    /// Blend rank per block id (see `blend`): when set, level-0 top faces get connected-ground fringes. Off by default;
-    /// the game turns it on with `TERRANE_BLEND`.
+    /// Blend rank per block id (see `blend`): when set, level-0 top faces get connected-ground fringes. Off in the
+    /// engine by default; the game sets it unless `TERRANE_BLEND=0`.
     pub blend_rank: Option<std::sync::Arc<Vec<u8>>>,
 }
 
