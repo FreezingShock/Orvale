@@ -22,3 +22,8 @@
 ## Next
 - PC A/B (TERRANE_LEAF_FINS=0 vs default) through the PC queue. If close-up still reads cubic: add fins on cell
   edges/corners, or round outer cube corners with a corner hole mask.
+
+## Round 3 (same day)
+- Corner fins (a third side fin at 45 deg) tried and dropped: no visible gain in captures, +1 quad per side face.
+- Leaf texels are 1/32 block within LEAF_FINE (5 blocks) of the eye, 1/16 out to 36 as before. Close canopies read as
+  small leaves instead of big squares (v5_*.png). A visible density step at 5 blocks; TERRANE_LEAF_RAMP does not cover it yet.

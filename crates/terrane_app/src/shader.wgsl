@@ -360,6 +360,9 @@ const HOLES_SHELL = 0.53;
 const HOLES_SHELL2 = 0.57;
 
 fn leaf_texels(dist: f32) -> f32 {
+    // Within LEAF_FINE blocks a leaf texel is 1/32 block, so a canopy at arm's length reads as many small leaves
+    // instead of a few big squares.
+    if (dist < LEAF_FINE) { return 32.0; }
     if (dist < 36.0) { return 16.0; }
     if (dist < 80.0) { return 8.0; }
     if (dist < 180.0) { return 4.0; }
@@ -372,6 +375,7 @@ const FACE_HOLES = 0.12;
 // Bushy fins (kind 7) drop past FIN_FAR blocks, where they are a pixel or two of silhouette. FIN_TIP is the extra
 // hole share at a fin's outer edge.
 const FIN_FAR = 110.0;
+const LEAF_FINE = 5.0;
 const FIN_TIP = 0.45;
 // A fin is dense at its root, like the packs' "bush" texture.
 const FIN_HOLES = 0.15;
