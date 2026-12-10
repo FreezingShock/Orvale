@@ -516,6 +516,9 @@ impl World {
         }
         // Generated chunks are encoded for the cache on the threads too, so the world thread only stores bytes.
         let encode = self.gcache.is_some();
+        // `TERRANE_PREP_PAR_COLS=1`: the column records for the cache are made on the threads too, not one by one on this
+        // thread after the batch (same values: the generator is deterministic).
+        let par_cols = prep_par_cols_on() && encode;
         let made = par_map(&to_make, threads, |&p| {
             let c = self.gen.generate(p);
             let bytes = if encode && !self.gen.outside(p) {
@@ -523,14 +526,22 @@ impl World {
             } else {
                 Vec::new()
             };
-            (c, bytes)
+            let cols = if par_cols && !self.gen.outside(p) {
+                Some(self.gen.columns(p.lod, p.x, p.z))
+            } else {
+                None
+            };
+            (c, bytes, cols)
         });
-        for (p, (c, bytes)) in to_make.into_iter().zip(made) {
+        for (p, (c, bytes, cols)) in to_make.into_iter().zip(made) {
             self.stats.generated += 1;
             if let Some(gc) = self.gcache.as_mut().filter(|_| !self.gen.outside(p)) {
                 // The cache holds the unedited chunk, so it is written before the edits go over it.
                 gc.put_encoded(p, bytes);
-                let cols = self.gen.columns(p.lod, p.x, p.z);
+                let cols = match cols {
+                    Some(cols) => cols,
+                    None => self.gen.columns(p.lod, p.x, p.z),
+                };
                 gc.put_columns(p.lod, p.x, p.z, &cols);
             }
             ready.push((p, c));
@@ -832,6 +843,12 @@ impl Shared {
 /// A coarse cell takes one block for its whole span, so a coarse water cell often stands beside a cell that rounded
 /// to air where the real shore is land: the wall between them is not real, and it draws as a see-through slab
 /// standing up from the sea. Real waterfalls and river banks are too small to show at these levels.
+/// `TERRANE_PREP_PAR_COLS=1` turns on the parallel column records in `World::prepare` (off by default).
+fn prep_par_cols_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_PREP_PAR_COLS").is_some_and(|v| v == "1"))
+}
+
 pub fn keep_water_tops(m: &mut Mesh) {
     let mut at = 0;
     let keep = |q: u64| (q >> 28) & 7 == 2;
