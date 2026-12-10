@@ -175,7 +175,6 @@ pub(super) fn view(
                 r.right_top(),
                 *skill,
                 name,
-                level,
                 &tip_rows(*skill, profile),
             );
         }
@@ -301,7 +300,7 @@ fn skill_slot(
     if resp.hovered() {
         // The card sits beside the tile, not over it, so a click on the card cannot reach the tile and open Skills.
         let at = Pos2::new(rect.right() + 8.0, rect.top());
-        attribute_tip(ui.ctx(), at, skill, name, level, &tip_rows(skill, profile));
+        attribute_tip(ui.ctx(), at, skill, name, &tip_rows(skill, profile));
     }
 }
 
@@ -443,7 +442,7 @@ fn all_tip(ctx: &Context, at: Pos2, cats: &[(Skill, Vec<(stats::Stat, String)>)]
     }
 }
 
-/// The hover card for a skill: a header with the skill's mark, the level, then each attribute as a stat row (its
+/// The hover card for a skill: a header with the skill's mark, then each attribute as a stat row (its
 /// icon, its name in its colour, the value with a `+`), and a footer hint. It uses the shared tooltip toolkit and
 /// follows the pointer.
 fn attribute_tip(
@@ -451,14 +450,13 @@ fn attribute_tip(
     at: Pos2,
     skill: Skill,
     name: &str,
-    level: u32,
     rows: &[(stats::Stat, String)],
 ) {
     const W: f32 = 268.0;
     const PAD: f32 = 14.0;
     let hue = profile_page::skill_hue(skill);
     let inner_w = W - 2.0 * PAD;
-    let rows_top = PAD + 62.0;
+    let rows_top = PAD + 50.0;
     let rows_end = rows_top + rows.len() as f32 * tooltip::ROW_H;
     let hint_rule = rows_end + 6.0;
     let h = hint_rule + 34.0;
@@ -489,19 +487,10 @@ fn attribute_tip(
         plate::col(hue, 1.0),
         None,
     );
-    plate::text(
-        &p,
-        Pos2::new(left, rect.top() + PAD + 36.0),
-        Align2::LEFT_CENTER,
-        &format!("LEVEL {level}"),
-        display_font(10.5),
-        theme::STONE_LIGHT,
-        1.0,
-    );
     tooltip::rule(
         &p,
         left,
-        rect.top() + PAD + 52.0,
+        rect.top() + PAD + 40.0,
         inner_w,
         plate::col(hue, 0.5),
     );

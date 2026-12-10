@@ -24,6 +24,8 @@
 //!   expect pack|chat|menu open|closed
 //!   expect selected <slot>        the hotbar slot picked, 0 to 8
 //!   give <item> <n>               put n of <item> in the bag, as a pickup would (setup for a check)
+//!   collect <item> <n>            count n of <item> in the Collections, as a break would (a tier claimed shows its card)
+//!   expect card open|closed       the collection unlock card is on screen and armed for a click or the book key
 //!   quit                          end the run here
 //!
 //! Key names are winit's KeyCode names: KeyA to KeyZ, Digit0 to Digit9, Escape, Tab, Space, Enter, Backspace,
@@ -79,6 +81,8 @@ pub enum Check {
     Book(bool),
     Chat(bool),
     Menu(bool),
+    /// The collection unlock card is on screen and armed.
+    Card(bool),
     /// The debug plate's preset: `fps`, `compact` or `full` (F3 steps through them).
     Debug(String),
     Selected(usize),
@@ -150,6 +154,11 @@ pub enum Act {
         n: u32,
         /// A reforge prefix's bare name, e.g. `swift`, for gear.
         prefix: Option<String>,
+    },
+    /// Counts `n` of the item in the Collections, as breaking its block would.
+    Collect {
+        item: String,
+        n: u32,
     },
     Chat(bool),
     /// Types this text into the open chat box, as keys would.
@@ -527,6 +536,7 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "pack", s] => ops.push(Op::Act(Act::Expect(Check::Pack(open(s)?)))),
         ["expect", "book", s] => ops.push(Op::Act(Act::Expect(Check::Book(open(s)?)))),
         ["expect", "chat", s] => ops.push(Op::Act(Act::Expect(Check::Chat(open(s)?)))),
+        ["expect", "card", s] => ops.push(Op::Act(Act::Expect(Check::Card(open(s)?)))),
         ["expect", "menu", s] => ops.push(Op::Act(Act::Expect(Check::Menu(open(s)?)))),
         ["expect", "debug", s] if matches!(*s, "fps" | "compact" | "full") => {
             ops.push(Op::Act(Act::Expect(Check::Debug(s.to_string()))))
@@ -631,6 +641,10 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             item: item.to_string(),
             n: num(n)?,
             prefix: Some(prefix.to_string()),
+        })),
+        ["collect", item, n] => ops.push(Op::Act(Act::Collect {
+            item: item.to_string(),
+            n: num(n)?,
         })),
         ["quit"] => ops.push(Op::Act(Act::Quit)),
         _ => return Err("unknown line".into()),

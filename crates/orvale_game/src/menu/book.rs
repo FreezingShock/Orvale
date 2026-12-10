@@ -414,6 +414,15 @@ fn lerp(a: Rgb, b: Rgb, t: f32) -> Rgb {
 }
 
 /// The pixel size of a sprite drawn `px` wide, outline included.
+/// The Profile skill icon keys and their skills, for the colour of a glyph.
+const SKILL_KEYS: [(&str, Skill); 5] = [
+    ("skill_combat", Skill::Combat),
+    ("skill_farming", Skill::Farming),
+    ("skill_fishing", Skill::Fishing),
+    ("skill_mining", Skill::Mining),
+    ("skill_foraging", Skill::Foraging),
+];
+
 fn sprite_size(px: f32) -> f32 {
     14.0 * px
 }
@@ -421,6 +430,18 @@ fn sprite_size(px: f32) -> f32 {
 /// Draw a sprite with its outline at `at` (top-left), each pixel `px` points. Grey for locked slots. The art is the
 /// one the Pack's gear slots draw too (`terrane_app::menu::sprite`), so an empty slot looks the same in both.
 fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
+    // The skill icons are Nate's own glyphs (14 by 14), drawn flat in the skill's colour at a whole-number scale, in
+    // the same footprint as the 12 pixel sprite with its outline.
+    if let Some(g) = orvale_core::glyphs::skill_glyph(key) {
+        let skill = SKILL_KEYS.iter().find(|(k, _)| *k == key).map(|(_, s)| *s);
+        let hue = skill.map_or(theme::STONE, profile_page::skill_hue);
+        let tint = if grey { [110, 108, 120] } else { hue };
+        let cell = px.floor().max(1.0);
+        // Centre the glyph and its one cell drop shadow in the sprite's footprint.
+        let off = (14.0 * px - 15.0 * cell) / 2.0;
+        terrane_app::menu::sprite::draw_mono(p, g, tint, at + Vec2::splat(off), cell);
+        return;
+    }
     let s = profile_page::icon(key).unwrap_or_else(|| sprites::get(key));
     terrane_app::menu::sprite::draw(p, s, sprites::color, at, px, grey);
 }

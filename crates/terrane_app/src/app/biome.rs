@@ -19,4 +19,10 @@ impl App {
         let now = self.wave_clock();
         self.game.biome_preset(name, now);
     }
+
+    /// Hands a capture preset for the collection unlock card to the game.
+    pub(super) fn tier_card_preset(&mut self, name: &str) {
+        let now = self.wave_clock();
+        self.game.tier_card_preset(name, now);
+    }
 }
