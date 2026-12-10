@@ -16,3 +16,7 @@
 ## Next
 - Footer hint line and ability block (tooltip frame A/B/C still unpicked).
 - Convert remaining theme-coloured tooltip text to chat codes; check the menu-rebuild thread's files before touching book pages beyond profile.rs.
+
+## Follow-up (same day)
+- Nate: tooltips too big. Icons now 14 cells at 1.5 pt (21 pt), ROW_H 24, header icon 1.5 pt a cell.
+- Plain 4x upscale vs smoothed 28x28 compared on Hearthbook > Your Profile > Combat; smoothed recommended for big icons (sheet in /mnt/project-files/tooltip-icons/).
