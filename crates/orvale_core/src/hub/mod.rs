@@ -178,6 +178,8 @@ pub struct Slot {
     pub ghost: bool,
     /// A number in the slot's bottom-right corner (a material's milestone), in the number face.
     pub badge: Option<u32>,
+    /// A status colour for the slot's edge (a milestone: yellow now, red locked, green reached), locked or not.
+    pub status: Option<crate::theme::Rgb>,
     /// What a milestone grants, as attribute rows with inline icons in its tooltip.
     pub rewards: Vec<SlotReward>,
     /// The real item the slot shows instead of its sprite (a recipe's output), when it has one.
@@ -207,6 +209,7 @@ impl Slot {
             hint: None,
             ghost: false,
             badge: None,
+            status: None,
             rewards: Vec::new(),
             stack: None,
         }
@@ -438,7 +441,7 @@ fn perk_text(perk: Perk) -> &'static str {
 /// The sprite of a button skill.
 pub const fn skill_sprite(s: Skill) -> &'static str {
     match s {
-        Skill::General => "dust",
+        Skill::General => "skill_general",
         Skill::Farming => "sickle",
         Skill::Foraging => "axe",
         Skill::Mining => "pick",
@@ -1287,8 +1290,10 @@ mod tests {
             let v = page(t, &p);
             assert!(v.slots.len() >= 3, "{t:?} has {} slots", v.slots.len());
             for s in &v.slots {
+                // A slot icon is a hub sprite, or one of Nate's skill glyphs (drawn by key in the book).
                 assert!(
-                    sprites::SPRITES.iter().any(|(k, _)| *k == s.sprite),
+                    sprites::SPRITES.iter().any(|(k, _)| *k == s.sprite)
+                        || crate::glyphs::skill_glyph(s.sprite).is_some(),
                     "{} sprite {}",
                     s.name,
                     s.sprite

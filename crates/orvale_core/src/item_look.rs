@@ -96,11 +96,6 @@ fn boxed(c: [f32; 3], s: [f32; 3], rgb: Rgb) -> Piece {
     )
 }
 
-fn scale(c: Rgb, k: f32) -> Rgb {
-    let m = |v: u8| (v as f32 * k).round().clamp(0.0, 255.0) as u8;
-    [m(c[0]), m(c[1]), m(c[2])]
-}
-
 /// The sprite a plant block is drawn with, in the world when placed and as its item. Every cross-shaped block in
 /// `blocks::DEFS` has one (a test checks).
 pub fn plant_sprite(block: BlockId) -> Option<&'static str> {

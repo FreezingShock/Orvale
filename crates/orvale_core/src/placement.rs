@@ -13,9 +13,8 @@ use terrane_core::{
     fine::{Place, Prop},
     noise::{fbm, hash, rand, smoothstep},
     plan::WorldPlan,
-    SEA,
     terrain::{grass_color, grass_for, Biome, Column},
-    CS,
+    CS, SEA,
 };
 
 // Salts for this module. Any value that no other salt uses; changing one re-rolls that choice for every seed.

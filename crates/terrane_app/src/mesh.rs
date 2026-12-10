@@ -118,7 +118,7 @@ pub(crate) fn expand(
     leaf: u8,
     color_of: fn(BlockId) -> [u8; 3],
     light: Option<&[u8]>,
-) -> (Vec<Vertex>, Ranges, Vec<[u32; 2]>) {
+) -> (Vec<Vertex>, Ranges, Vec<[u32; 3]>) {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
@@ -132,21 +132,25 @@ pub(crate) fn expand(
     let shells = pos.lod == 0 && leaf >= 3 && legacy_layers();
     let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len() * 2) * 6);
     let mut ground = ground_color::GroundColor::new(gen, pos);
-    // Per solid quad, the fringe's two table words (see `Page::fringe`): the mask word and the grass tint. The tint is
-    // the same biome colour the plain grass tops take, sampled at the quad's centre, so a blended grass edge matches.
-    // Computed before `emit` borrows `ground`, so the two uses never overlap.
-    let fringe_words: Vec<[u32; 2]> = mesh
+    // Per solid quad, the fringe's three table words (see `Page::fringe`): the mask and U-axis word, the grass tint, and
+    // the V-axis word. The tint is the same biome colour the plain grass tops take, sampled at the quad's centre, so a
+    // blended grass edge matches. Computed before `emit` borrows `ground`, so the uses never overlap.
+    let fringe_words: Vec<[u32; 3]> = mesh
         .quads
         .iter()
         .enumerate()
         .map(|(i, &q)| {
-            let word = fringe_flags(mesh.fringe[i]);
+            let fr = mesh.fringe[i];
+            let word = fringe_flags((fr & 0xff_ffff) as u32);
             let tint = if word & (1 << 24) != 0 {
-                quad_tint(&mut ground, q, mesh.fringe[i] as u8)
+                quad_tint(&mut ground, q, fr as u8)
             } else {
                 0
             };
-            [word, tint]
+            // The V word: the V-axis block, with bit 16 set when that block follows the seasons (grass).
+            let fv = ((fr >> 24) & 0xffff) as u32;
+            let v = if fv != 0 && season_mode(fv as usize) == 1 { fv | 1 << 16 } else { fv };
+            [word, tint, v]
         })
         .collect();
     // One rectangle as two triangles. `mode` 0 is a plain face; `out_by` pushes it out along its normal and
