@@ -720,7 +720,10 @@ fn slot(
             ..look_
         },
     );
-    let has_small = (!small.is_empty() || pips.is_some()) && look_.badge.is_none();
+    // A skill glyph tile is icon only: its name and level sit in the caption under it, so the icon is centred in the
+    // tile with no text or pips inside.
+    let glyph = orvale_core::glyphs::skill_glyph(key).is_some();
+    let has_small = !glyph && (!small.is_empty() || pips.is_some()) && look_.badge.is_none();
     let s = sprite_size(PX);
     let top = if has_small {
         face.top() + 2.0
@@ -773,7 +776,7 @@ fn slot(
             col(theme::SHADE, 1.0),
         );
         p.text(at, Align2::RIGHT_BOTTOM, &text, font, ink);
-    } else if let Some(n) = pips {
+    } else if let Some(n) = pips.filter(|_| !glyph) {
         let y = face.bottom() - 6.0;
         for i in 0..5 {
             let r = Rect::from_center_size(
@@ -792,7 +795,7 @@ fn slot(
                 );
             }
         }
-    } else if !small.is_empty() {
+    } else if !small.is_empty() && !glyph {
         // The tag shrinks to fit the slot.
         let size = 10.5;
         let w = plate::measure(p, small, body_font(size));

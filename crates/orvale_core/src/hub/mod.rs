@@ -258,10 +258,6 @@ impl Slot {
         self.lit = on;
         self
     }
-    fn pips(mut self, n: u32) -> Slot {
-        self.pips = Some(n.min(5) as u8);
-        self
-    }
 }
 
 /// One reward line in a milestone's tooltip.
