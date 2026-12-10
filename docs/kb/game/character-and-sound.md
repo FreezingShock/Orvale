@@ -19,7 +19,7 @@ Effects (`crates/orvale_core/src/character_fx.rs`): dust and spark particle spec
 particles (`From<Spec> for Particle` in `terrane_app`), so this file needs no graphics.
 
 App (`crates/terrane_app/src/`):
-- `app/character.rs` (about 1,290 lines): the figure on screen, its movement effects, camera kicks, the sprint bar, the
+- `app/character.rs` (about 2,300 lines): the figure on screen, its movement effects, camera kicks, the sprint bar, the
   button line's draw (`draw_buttons`, see `game/stats-and-buttons.md`), and the capture showcases that stand dwarves on the
   plaza for mockup shots.
 - `app/hand.rs`: the first-person hand. The same arm the third-person figure wears, posed on its own: a raise when the view
