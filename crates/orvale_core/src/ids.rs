@@ -149,10 +149,9 @@ pub fn is_retired(name: &str) -> bool {
     RETIRED_BLOCKS.iter().any(|(old, _)| *old == bare(name))
 }
 
-/// How the game's saves name their blocks: this table, and the names old `TRN2` region files number.
+/// How the game's saves name their blocks: this table,.
 pub const BLOCK_IDS: BlockIds = BlockIds {
     table: BLOCKS,
-    legacy: &LEGACY_BLOCKS_V1,
     retired: &RETIRED_BLOCKS,
 };
 
