@@ -245,6 +245,6 @@ pub fn axis_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
 /// the search in this file's tests (`the_world_grows_logs_that_lie_sideways`). The coordinates are the world's own,
 /// and the test checks that each one still holds a sideways log, so a change to generation says so.
 pub const NATURAL_LOGS: [([i32; 3], [f32; 3]); 2] = [
-    ([85, 63, -170], [79.0, 65.0, -164.0]),
+    ([65, 78, -254], [59.0, 80.0, -248.0]),
     ([62, 76, -213], [56.0, 78.0, -207.0]),
 ];

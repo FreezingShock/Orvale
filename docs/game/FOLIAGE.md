@@ -65,6 +65,11 @@ Measured cover on seed 7, flat grass, from the 4 Dec 2026 session notes (not re-
 the repo): meadow 24.4%, marsh 35.2%, forest and autumn 17.8%, steppe 18.1%, pine 11.8%, highland 7.5%, desert, snow
 and beach 2.9%. The clump spec that proposed these rules is in the project's grass-research notes, not in the repo.
 
+Current meadow cover (10 Dec 2026, the `desert_snow_and_beach_are_mostly_bare_and_meadow_is_not` test grid): 0.61, with
+the test cap at 0.65. The clump fill floor is 0.60 (was 0.45). Dry ground exactly at sea level (height 47) takes
+plants now; only ground under the sea and columns with standing water stay bare. This replaces the 22 to 28 percent target in the grass
+spec: Nathan dropped it on 5 Dec (see G1 below) and asked for lots of grass at Minecraft-like density.
+
 ## Look rules
 
 - Flat palette colours, no textures. Shade is by height and a small per-blade jitter.

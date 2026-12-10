@@ -114,6 +114,8 @@ pub const RIVER_WIDTH: u64 = 0xC1C0;
 pub const SWELL: u64 = 0xC1D0;
 /// Rolling hills in open country: a middle-sized layer over the long swells, so the plains have relief you can walk up.
 pub const PLAIN_ROLL: u64 = 0xC3A0;
+/// Gentle rolls and dips on inland low ground, kept above the sea (10 Dec 2026).
+pub const LOW_RELIEF: u64 = 0xC3A1;
 pub const POND: u64 = 0xC1E0;
 pub const RIDGE_FINE: u64 = 0xC1F0;
 pub const RIVER_GREAT: u64 = 0xC200;
