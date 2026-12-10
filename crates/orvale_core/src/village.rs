@@ -1325,9 +1325,9 @@ fn lamp_spot(seed: u64, x: i32, z: i32) -> (i32, i32) {
 /// The market's lantern: hung from the ridge beam (at dy 3) behind the counter.
 const MARKET_LANTERN: (i32, i32, i32) = (-1, 3, 17);
 
-/// The stair material of a roof block: an index into `blocks::STAIR_BASES`, or none where the roof has no stairs.
-fn roof_stair_material(b: B) -> Option<usize> {
-    let name = match b {
+/// The block-table name of a roof block that has stairs and slabs, or none where the roof has neither.
+fn roof_name(b: B) -> Option<&'static str> {
+    Some(match b {
         B::Tile => "tile",
         B::Thatch => "thatch",
         B::DarkStone => "dark_stone",
@@ -1335,7 +1335,12 @@ fn roof_stair_material(b: B) -> Option<usize> {
         B::Stone => "stone",
         B::Cobble => "cobble",
         _ => return None,
-    };
+    })
+}
+
+/// The stair material of a roof block: an index into `blocks::STAIR_BASES`.
+fn roof_stair_material(b: B) -> Option<usize> {
+    let name = roof_name(b)?;
     crate::blocks::STAIR_BASES.iter().position(|&n| n == name)
 }
 
@@ -1386,6 +1391,11 @@ fn roof_stair(h: &House, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId
     {
         return None;
     }
+    // The eave's tip (no roof above it on its side) is a thin slab, so the roof ends in an edge, not a thick step.
+    if t == 0 {
+        let base = crate::blocks::REGISTRY.id_of(roof_name(roof)?)?;
+        return crate::carpentry::slab_id(base, terrane_core::block::SlabHalf::Bottom);
+    }
     let (hx, hz) = near[0];
     let (wx, wz) = turn(hx, hz, h.rot);
     let material = roof_stair_material(roof)?;
@@ -1396,6 +1406,20 @@ fn roof_stair(h: &House, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId
             half: Half::Bottom,
         },
     ))
+}
+
+/// The doorstep: a stoop of three cobble slabs, one deep, in front of the door, a half block up from the path.
+fn door_stoop(h: &House, dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
+    if dy != 1 || h.smithy {
+        return None;
+    }
+    let (u, v) = turn(dx - h.cx, dz - h.cz, (4 - h.rot) % 4);
+    let (lx, lz) = (u + h.w / 2, v + h.d / 2);
+    if lz != -1 || (lx - h.w / 2).abs() > 1 {
+        return None;
+    }
+    let cobble = crate::blocks::REGISTRY.id_of("cobble")?;
+    crate::carpentry::slab_id(cobble, terrane_core::block::SlabHalf::Bottom)
 }
 
 /// The lanterns of one house, as state blocks, if (`dx`, `dy`, `dz`) is one of their cells.
@@ -1475,6 +1499,9 @@ pub fn state_block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
             return Some(b);
         }
         if let Some(b) = roof_stair(h, dx, dy, dz, seed) {
+            return Some(b);
+        }
+        if let Some(b) = door_stoop(h, dx, dy, dz) {
             return Some(b);
         }
     }
