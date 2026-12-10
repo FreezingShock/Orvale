@@ -19,8 +19,8 @@ sheet is one panel; the faces are its contents.
   `crates/orvale_core/src/gameplay/creative.rs`.
 - **Hearthbook:** the Book face. Its pages are in `crates/orvale_game/src/menu/book/` (see `HEARTHBOOK.md`).
 
-The two Hearthbook tooltip painters are a known duplicate (`docs/kb/PATTERNS.md` lists them: `book.rs` `tooltip` and
-`pack.rs` `bag_tooltip`). Do not add a third; use `menu/tooltip.rs`.
+The Hearthbook hub's `book.rs` `tooltip` is the one known duplicate painter (`docs/kb/PATTERNS.md`). Do not add another;
+use `menu/tooltip.rs`.
 
 ## Block menus (chests and furnaces)
 

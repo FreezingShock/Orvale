@@ -638,11 +638,6 @@ impl Hud {
         (self.press_face(Face::Book), true)
     }
 
-    /// Opens the Pack already on its book (`book`) or on gear and crafting, or turns the open Pack to that face.
-    pub fn show_pack(&mut self, book: bool) {
-        self.open_face(if book { Face::Book } else { Face::Gear });
-    }
-
     /// Closes the Pack and the crafting window. The face stays as it was, so the panel fades out showing it.
     pub fn shut_pack(&mut self) {
         self.set_pack_open(false);

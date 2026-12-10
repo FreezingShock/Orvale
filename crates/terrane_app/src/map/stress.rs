@@ -378,7 +378,7 @@ fn coarse_has_pixels() {
 #[test]
 #[ignore]
 fn summary_pictures() {
-    use terrane_core::map::{raster, raster_smooth, summary_store};
+    use terrane_core::map::{raster_smooth, summary_store};
     let dir = std::env::temp_dir().join("terrane-map-pictures");
     saved_store(&dir, 8);
     let mut store = MapStore::load(&dir);
