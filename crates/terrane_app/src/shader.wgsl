@@ -204,6 +204,13 @@ fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @
         out.color = color.rgb;
     }
     out.face = color.a;
+    // A leaf card past CARD_NEAR is discarded per pixel in fs_leaf anyway; collapsing it here (all its corners to one
+    // point outside the view) skips its rasterising and fragment work. The margin keeps a card that straddles the
+    // line from losing a corner (perf pass, 10 Dec). Only own-colour vertices (green bit 0) of kind 6 or 7.
+    let card_kind = (u32(color.a * 255.0 + 0.5) >> 3u) & 7u;
+    if ((g8 & 1u) == 1u && (card_kind == 6u || card_kind == 7u) && length(at - g.cam.xyz) > CARD_NEAR + 1.0) {
+        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    }
     out.lod = f32(inst & 15u);
     // Bits 6-7 of the alpha byte hold the occlusion level of this corner, 0 to 3 (see terrane_app::mesh).
     out.ao = f32((u32(color.a * 255.0 + 0.5) >> 6u) & 3u) / 3.0;
@@ -296,25 +303,34 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     let lv = clamp(tv - i32(floor(pv)) * 16, 0, 15);
     let fx = f32(lu);
     let fz = f32(lv);
-    // Each texel line gets its own depth of 3 or 4 texels: the ragged edge.
-    let dx = 3.0 + floor(fringe_hash(vec2<f32>(f32(tv), 7.0)) * 2.0);
-    let dz = 3.0 + floor(fringe_hash(vec2<f32>(f32(tu), 13.0)) * 2.0);
-    let px_band = (mask & FR_SIDE_PX) != 0u && fx >= 16.0 - dx;
-    let nx_band = (mask & FR_SIDE_NX) != 0u && fx < dx;
-    let pz_band = (mask & FR_SIDE_PZ) != 0u && fz >= 16.0 - dz;
-    let nz_band = (mask & FR_SIDE_NZ) != 0u && fz < dz;
-    let pxpz = (mask & FR_CORNER_PXPZ) != 0u && fx >= 16.0 - dx && fz >= 16.0 - dz;
-    let nxpz = (mask & FR_CORNER_NXPZ) != 0u && fx < dx && fz >= 16.0 - dz;
-    let pxnz = (mask & FR_CORNER_PXNZ) != 0u && fx >= 16.0 - dx && fz < dz;
-    let nxnz = (mask & FR_CORNER_NXNZ) != 0u && fx < dx && fz < dz;
-    if (!(px_band || nx_band || pz_band || nz_band || pxpz || nxpz || pxnz || nxnz)) { return surf; }
+    // The band is 4 to 6 texels deep, varying per texel line, so its outer edge is ragged.
+    let depth = 4.0 + floor(fringe_hash(vec2<f32>(f32(tv), 7.0)) * 3.0);
+    // Distance in texels from this texel to the nearest named side or corner.
+    let du_pos = 15.0 - fx;
+    let du_neg = fx;
+    let dv_pos = 15.0 - fz;
+    let dv_neg = fz;
+    var edge = 99.0;
+    if ((mask & FR_SIDE_PX) != 0u) { edge = min(edge, du_pos); }
+    if ((mask & FR_SIDE_NX) != 0u) { edge = min(edge, du_neg); }
+    if ((mask & FR_SIDE_PZ) != 0u) { edge = min(edge, dv_pos); }
+    if ((mask & FR_SIDE_NZ) != 0u) { edge = min(edge, dv_neg); }
+    if ((mask & FR_CORNER_PXPZ) != 0u) { edge = min(edge, length(vec2<f32>(du_pos, dv_pos))); }
+    if ((mask & FR_CORNER_NXPZ) != 0u) { edge = min(edge, length(vec2<f32>(du_neg, dv_pos))); }
+    if ((mask & FR_CORNER_PXNZ) != 0u) { edge = min(edge, length(vec2<f32>(du_pos, dv_neg))); }
+    if ((mask & FR_CORNER_NXNZ) != 0u) { edge = min(edge, length(vec2<f32>(du_neg, dv_neg))); }
+    // Coverage falls with edgeance: the border texels are always the spill's, and deeper ones are kept at random, so the
+    // edge is grainy rather than a band. A texel's own speckle decides it, so the same texel gives the same answer.
+    let speck = fringe_hash(vec2<f32>(f32(tu) + 0.25, f32(tv) + 0.75));
+    let keep = edge < depth && speck > edge / depth;
+    if (!keep) { return surf; }
     let spill = (in.fringe >> 8u) & 65535u;
     // The spill's own surface on this face: a copy of the fragment that names the spilling block (or, for grass,
     // the tint path with the biome colour from the tint word), lit and textured exactly as a plain face would be.
     var s2 = in;
     s2.seasonal = 1u;
-    // A grass spill takes the tint path only on a top face. On a side it takes the grass side's own pattern (the drip).
-    if (((in.fringe >> 24u) & 1u) == 1u && face == 2u) {
+    // A grass spill takes the biome tint on every face, as the plain grass tops do, so the colour matches the grass.
+    if (((in.fringe >> 24u) & 1u) == 1u) {
         s2.art_id = 65536u;
         s2.color = art_rgb(in.tint);
     } else {
@@ -322,8 +338,13 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     }
     let sf = surface(s2, face, low);
     var c = sf.rgb;
-    // Dither: some texels take the block's own colour, so the edge is ragged in colour as well as shape.
     let grain = fringe_hash(vec2<f32>(fx + 0.5, fz + 7.5) + vec2<f32>(pu, pv) * 16.0);
+    // A grass side spill is the grass side's drip pattern, which is hard-edged on a dirt side. Half of it is blended
+    // into the block's own colour, so the edge reads as a soft fade rather than a dark outline.
+    if (((in.fringe >> 24u) & 1u) == 1u && face != 2u) {
+        c = mix(c, surf.rgb, 0.5);
+    }
+    // Dither: some texels take the block's own colour, so the edge is ragged in colour as well as shape.
     c = mix(c, surf.rgb, 0.22 * step(0.5, grain));
     // The band is flat: no turf, no glow, so the seasons leave it alone.
     return Surf(c, 0.0, 0.0);

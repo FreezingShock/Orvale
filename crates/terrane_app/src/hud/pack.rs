@@ -8,7 +8,7 @@
 //! to the selected hotbar key; a right click equips gear; a click on a hotbar cell selects that key.
 
 use super::craft;
-use super::{colour, display, paint_slot, Hud};
+use super::{colour, display, paint_slot, Face, Hud};
 use crate::menu::liquid;
 use egui::{
     pos2, vec2, Align2, Context, Id, Order, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
@@ -17,7 +17,7 @@ use orvale_core::gameplay::inventory::{Stack, HOTBAR_SIZE};
 use orvale_core::gameplay::item::Gear;
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::recipe;
-use orvale_core::gameplay::slots::Slot;
+use orvale_core::gameplay::slots::{self, Slot};
 use orvale_core::profile_page;
 use orvale_core::theme;
 use terrane_ui::motion;
@@ -29,7 +29,7 @@ const W: f32 = 546.0;
 const BOTTOM_PAD: f32 = 20.0;
 const H: f32 = BAG_Y + 3.0 * (SLOT + GAP) + HOTBAR_GAP + SLOT + BOTTOM_PAD;
 const SLOT: f32 = 50.0;
-const GAP: f32 = 6.0;
+pub const GAP: f32 = 6.0;
 /// How far the Pack rises into place as it opens, and how far each bag row sits low before its turn, in points.
 pub const PACK_RISE: f32 = 28.0;
 const ROW_RISE: f32 = 10.0;
@@ -48,13 +48,13 @@ const TOP_Y: f32 = 90.0;
 /// The gear column: four slots down the left.
 const GEAR_X: f32 = MARGIN;
 /// The armour and equipment slot. Smaller than the bag slot, to match the Hearthbook slot size.
-const GEAR_SLOT: f32 = 40.0;
+pub const GEAR_SLOT: f32 = 40.0;
 /// The dwarf's cutout: as tall as the gear column, between the gear and the crafting grid.
 /// The preview is wider than before (about 2.5 slots) and sits `PREVIEW_GAP` right of the armour column. The trinket
 /// column stands right of the preview and touches it. The gutters share what is left, between trinkets, crafting
 /// grid, arrow zone and output (the output slot takes one slot of the width).
-const PREVIEW_W: f32 = 128.0;
-const PREVIEW_GAP: f32 = 12.0;
+pub const PREVIEW_W: f32 = 128.0;
+pub const PREVIEW_GAP: f32 = 12.0;
 const GUTTER: f32 = (W
     - 2.0 * MARGIN
     - (2.0 * GEAR_SLOT + SLOT)
@@ -67,7 +67,7 @@ const PREVIEW_X: f32 = GEAR_X + GEAR_SLOT + PREVIEW_GAP;
 /// The equipment column (the Pack calls the trinket slots Equipment): four slots down, with the same gap to the
 /// preview as the gear column has on the other side, so the dwarf sits centred between the two columns.
 const TRINKET_X: f32 = PREVIEW_X + PREVIEW_W + PREVIEW_GAP;
-const PREVIEW_H: f32 = 4.0 * GEAR_SLOT + 3.0 * GAP;
+pub const PREVIEW_H: f32 = 4.0 * GEAR_SLOT + 3.0 * GAP;
 /// The crafting grid, its arrow and the output, to the right.
 const CRAFT_W: f32 = 2.0 * SLOT + GAP;
 const ARROW_W: f32 = 34.0;
@@ -125,18 +125,6 @@ pub fn panel_rect(screen: Rect) -> Rect {
     Rect::from_min_size(pos2(left, top), vec2(W, H))
 }
 
-/// The height of the creative tab strip in the Pack's gear face.
-pub const TAB_STRIP_H: f32 = 25.0;
-
-/// The strip of creative tabs in the Pack's gear face (Creative mode only): the room beside the crafting grid and
-/// above the bag, from the crafting column to the panel's right margin. `panel` is the Pack's rectangle.
-pub fn tab_strip(panel: Rect) -> Rect {
-    let left = panel.left() + CRAFT_X;
-    let right = panel.right() - MARGIN;
-    let top = panel.top() + BAG_Y - 12.0 - TAB_STRIP_H;
-    Rect::from_min_max(pos2(left, top), pos2(right, top + TAB_STRIP_H))
-}
-
 /// The centre of bag slot `i` (0 to 26) in the Pack, on a screen (egui points). Used by the capture demo.
 pub fn bag_centre(screen: Rect, i: usize) -> egui::Pos2 {
     let pitch = SLOT + GAP;
@@ -187,46 +175,106 @@ fn well(p: &Painter, r: Rect, alpha: f32) {
     );
 }
 
-/// The sheet and the two wells for a swap `swap` (0 gear to 1 book) of a Pack whose resting rectangle is `base`, which
-/// may grow `extra` taller. The sheet grows upward, so the bag keeps its place. The gear well shrinks toward the bag
-/// from its top edge while the book's well grows down from the sheet's top, and the two always fill the room between
-/// the header and the bag with nothing between them.
-fn faces(base: Rect, extra: f32, swap: f32) -> (Rect, Rect, Rect) {
-    let rect = Rect::from_min_max(
-        pos2(base.left(), base.top() - extra * swap),
-        base.right_bottom(),
-    );
+/// The sheet and the three wells for the face weights `w` (gear, book, creative; they sum to 1) of a Pack whose
+/// resting rectangle is `base`. Each face may make the sheet taller by its own `extra` (gear's is 0). The sheet grows
+/// upward, so the bag keeps its place. From the top the wells are the book, the creative grid and gear, and they
+/// always fill the room between the header and the bag with nothing between them: a switch shrinks one toward its
+/// edge while the next grows.
+fn faces(base: Rect, extra: [f32; 3], w: [f32; 3]) -> (Rect, [Rect; 3]) {
+    let grow: f32 = (0..3).map(|i| w[i] * extra[i]).sum();
+    let rect = Rect::from_min_max(pos2(base.left(), base.top() - grow), base.right_bottom());
     let x0 = base.left() + WELL_SIDE;
     let x1 = base.right() - WELL_SIDE;
+    let h = |i: usize| w[i] * (GEAR_H + extra[i]);
     let bottom = base.top() + WELL_BOTTOM;
-    let gear_h = GEAR_H * (1.0 - swap);
-    let gear = Rect::from_min_max(pos2(x0, bottom - gear_h), pos2(x1, bottom));
-    let top = rect.top() + WELL_TOP;
-    let book = Rect::from_min_max(pos2(x0, top), pos2(x1, top + (bottom - top) - gear_h));
-    (rect, gear, book)
+    let gear = Rect::from_min_max(pos2(x0, bottom - h(0)), pos2(x1, bottom));
+    let creative = Rect::from_min_max(pos2(x0, gear.top() - h(2)), pos2(x1, gear.top()));
+    let book = Rect::from_min_max(pos2(x0, creative.top() - h(1)), pos2(x1, creative.top()));
+    (rect, [gear, book, creative])
 }
 
-pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: super::BookDraw) {
+/// Each face's share of the Pack's room this frame (gear, book, creative), eased, summing to 1. The three tweens
+/// play on their own, so a switch that is turned round mid-way can leave them summing to a little more or less than
+/// 1; sharing them out keeps the wells filling the room exactly.
+pub fn weights(hud: &Hud) -> [f32; 3] {
+    let raw = [
+        hud.gear_t.eased(motion::smooth),
+        hud.book_t.eased(motion::smooth),
+        hud.creative_t.eased(motion::smooth),
+    ];
+    let sum: f32 = raw.iter().sum();
+    if sum < 1e-4 {
+        let mut w = [0.0; 3];
+        w[face_index(hud.face)] = 1.0;
+        return w;
+    }
+    raw.map(|x| x / sum)
+}
+
+fn face_index(face: Face) -> usize {
+    match face {
+        Face::Gear => 0,
+        Face::Book => 1,
+        Face::Creative => 2,
+    }
+}
+
+/// How much taller than the gear face the creative face may grow, room allowing: enough that its grid shows six rows
+/// (the game's creative face lays out its tab row, then as many rows as fit; three fit the gear face's height).
+pub const CREATIVE_EXTRA: f32 = 148.0;
+
+/// The room a face's content is laid out in: the well at full size, glued to the well's bottom edge, so it slides
+/// down into view as the well grows. `extra` is the face's growth over the gear face.
+/// How far the gear face moves down from its laid-out place so its groups (section labels down to the last gear row)
+/// sit centred in the gear well at rest, with even room above and below (Nate, 10 Dec).
+fn gear_drop(base: Rect, extra: [f32; 3]) -> f32 {
+    let (_, [rest, _, _]) = faces(base, extra, [1.0, 0.0, 0.0]);
+    let o = base.min;
+    let top = o.y + TOP_Y - SECTION_TITLE_H;
+    let bottom = o.y + TOP_Y + 4.0 * GEAR_SLOT + 3.0 * GAP;
+    (rest.center().y - (top + bottom) / 2.0).max(0.0)
+}
+
+fn face_room(well: Rect, extra: f32) -> Rect {
+    Rect::from_min_max(
+        pos2(well.left(), well.bottom() - (GEAR_H + extra)),
+        well.right_bottom(),
+    )
+}
+
+/// How far a face's content has faded in for its weight `w`: nothing until a fifth of the way, then in step.
+fn face_alpha(w: f32) -> f32 {
+    ((w - 0.2) / 0.8).clamp(0.0, 1.0)
+}
+
+pub fn show(
+    ctx: &Context,
+    hud: &mut Hud,
+    profile: &mut Profile,
+    book: super::BookDraw,
+    creative: super::CreativeDraw,
+) {
     let screen = ctx.content_rect();
     // The Pack's open motion, 0 shut to 1 open, eased. It rises into place and its glass and rows fade in.
     let open = hud.pack_motion.eased(motion::out_cubic);
     let lift = vec2(0.0, (1.0 - open) * PACK_RISE);
     let base = panel_rect(screen).translate(lift);
-    // The book swap, 0 gear to 1 book. The sheet grows upward by `extra`, so the bag and hotbar keep their place; the
-    // gear well shrinks toward the bag while the book's well grows from the top, and the two always fill the room.
-    let swap = hud.book_t.eased(motion::smooth);
-    let extra = BOOK_EXTRA.min((panel_rect(screen).top() - screen.top() - TOP_CLEAR).max(0.0));
-    let (rect, gear_well, book_well) = faces(base, extra, swap);
+    // The faces' shares of the room. The sheet grows upward for a taller face, so the bag and hotbar keep their place.
+    let w = weights(hud);
+    let room = (panel_rect(screen).top() - screen.top() - TOP_CLEAR).max(0.0);
+    let extra = [0.0, BOOK_EXTRA.min(room), CREATIVE_EXTRA.min(room)];
+    let (rect, wells) = faces(base, extra, w);
+    let [gear_well, book_well, creative_well] = wells;
     let o = base.min;
     let top_o = rect.min;
-    let book_h = book_well.height();
-    let gear_h = gear_well.height();
-    let gear_alpha = (1.0 - swap).powi(2);
-    let book_alpha = ((swap - 0.2) / 0.8).clamp(0.0, 1.0);
-    let live_gear = swap <= 0.001;
-    let live_book = swap >= 0.999;
+    // Gear: how far it has gone (0 shown, 1 gone), its fade, and whether it takes clicks.
+    let swap = 1.0 - w[0];
+    let gear_alpha = w[0].powi(2);
+    let pack_open = hud.pack_open;
+    let live = move |i: usize| w[i] >= 0.999 && pack_open;
+    let live_gear = live(0);
     // Gear sinks with the shrinking well, at `GEAR_SINK` of its speed; its face is laid out as at rest, from `g`.
-    let sink = GEAR_H * swap * GEAR_SINK;
+    let sink = GEAR_H * swap * GEAR_SINK + gear_drop(base, extra);
     let g = o + vec2(0.0, sink);
     let glass = liquid::on(ctx);
     // The dwarf's cutout shrinks about its centre as the gear face leaves, and is gone before the well is.
@@ -268,67 +316,64 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: super::Bo
             if !glass {
                 panel(&p, top_o, W, rect.height());
             }
-            header(ui, &p, top_o, swap, open, hud);
+            header(ui, &p, top_o, w, open, hud);
             if glass && cut_on {
                 let mut fp = p.clone();
                 fp.multiply_opacity(gear_alpha);
                 super::hotbar::paint_window_frame(&fp, cut, &super::hotbar_look());
             }
 
-            // The crafting button: opens or closes the crafting window beside the Pack. It goes with the gear face.
-            if swap < 0.5 {
-                let mut bp = p.clone();
-                bp.multiply_opacity((1.0 - swap * 2.0).powi(2));
-                let craft_r = Rect::from_min_size(
-                    top_o + vec2(W - CRAFT_BUTTON - MARGIN, 12.0),
-                    vec2(CRAFT_BUTTON, CRAFT_BUTTON),
-                );
-                let sense = if live_gear {
-                    Sense::click()
-                } else {
-                    Sense::hover()
-                };
-                let resp = ui.interact(craft_r, Id::unique("pack_craft"), sense);
-                if resp.clicked() {
-                    hud.craft_open = !hud.craft_open;
-                }
-                craft::paint_button(&bp, craft_r, resp.hovered() && live_gear, hud.craft_open);
-                if live_gear {
-                    resp.on_hover_text("Crafting");
-                }
+            // The three wells. Gear and crafting sit in the first; the book and the creative grid are drawn into
+            // theirs by the game.
+            for (i, r) in wells.iter().enumerate() {
+                well(&p, *r, open * face_alpha(w[i]).max(0.25));
             }
 
-            // The two wells. Gear and crafting sit in the first; the book is drawn into the second by the game.
-            well(&p, gear_well, open * gear_alpha.max(0.25));
-            well(&p, book_well, open * book_alpha.max(0.25));
-
-            if gear_h > 1.0 {
+            if gear_well.height() > 1.0 {
                 let gp = p.with_clip_rect(gear_well.intersect(p.clip_rect()));
                 let mut gp = gp;
                 gp.multiply_opacity(gear_alpha);
-                gear_face(ui, &gp, g, hud, profile, open, cut, live_gear);
+                // Gear's groups come in one after another as its well grows.
+                let reveal_p = w[0].min(open);
+                gear_face(ui, &gp, g, hud, profile, open, cut, live_gear, reveal_p);
             }
 
             bag_grid_with(ui, o + vec2(MARGIN, BAG_Y), hud, profile, PACK_GRID, open);
         });
 
-    // The book, in its own well. It is laid out at full size, glued to the well's bottom edge, and clipped to the well,
-    // so it slides down into view as the well grows. It takes clicks only once the swap has finished.
-    if swap > 0.001 && book_h > 1.0 {
-        let full = Rect::from_min_max(
-            pos2(book_well.left(), book_well.bottom() - (GEAR_H + extra)),
-            book_well.right_bottom(),
-        );
+    // The book and the creative grid, each in its own well. Each is laid out at full size, glued to its well's bottom
+    // edge, and clipped to the well, so it slides down into view as the well grows. Each takes clicks only once the
+    // switch has finished. Their layers go on top of the Pack's every frame: a click on a bag slot lifts the Pack's
+    // layer (egui moves a pressed layer to the top), and the wells' dim fill then sat over the face, grey and dead to
+    // clicks, until the Pack was opened again.
+    if w[1] > 0.001 && book_well.height() > 1.0 {
         let frame = crate::game::BookFrame {
-            rect: full,
+            rect: face_room(book_well, extra[1]),
             clip: book_well,
-            alpha: open * book_alpha,
-            live: live_book && hud.pack_open,
+            alpha: open * face_alpha(w[1]),
+            live: live(1),
         };
         let act = book(ctx, frame, hud, profile);
         if act != crate::game::BookAct::None {
             hud.book_act = Some(act);
         }
+        ctx.move_to_top(egui::LayerId::new(Order::Middle, Id::unique("hud_book")));
+    }
+    if w[2] > 0.001 && creative_well.height() > 1.0 {
+        let frame = crate::game::BookFrame {
+            rect: face_room(creative_well, extra[2]),
+            clip: creative_well,
+            alpha: open * face_alpha(w[2]),
+            live: live(2),
+        };
+        creative(ctx, frame, hud, profile);
+        ctx.move_to_top(egui::LayerId::new(
+            Order::Middle,
+            Id::unique("hud_creative"),
+        ));
+    }
+    if !live(2) {
+        hud.creative_trash = None;
     }
 
     // The crafting window is always asked: it slides in when open, and sits still while the Pack is open. It is
@@ -340,33 +385,87 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: super::Bo
 const HEAD_ICON_PX: f32 = 3.0;
 /// How far a title and its icon travel as they slide out and in, in points.
 const HEAD_SLIDE: f32 = 18.0;
+/// The face buttons at the top right: square slots, the crafting button's size, with a gap between them.
+const FACE_BUTTON: f32 = CRAFT_BUTTON;
+const FACE_GAP: f32 = 8.0;
+/// The gap between the crafting button and the face buttons.
+const CRAFT_GAP: f32 = 16.0;
 
-/// The Pack's header: one title and one icon for the face showing, "Inventory" (the bag) or "Hearthbook" (the flame).
-/// On a swap the old pair slides up and fades while the new pair rises into its place from below (and the reverse
-/// back), on the same `swap` as the wells. The pair is a button, and a chip at the right names the other face and its
-/// key, so there is always one clear place to click to switch.
-fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, swap: f32, open: f32, hud: &mut Hud) {
-    let faces: [(&str, fn(&Painter, Pos2, f32), f32, f32); 2] = [
-        (
+/// What a face is called, its icon, and the line its button's tooltip gives.
+fn face_info(face: Face) -> (&'static str, fn(&Painter, Pos2, f32), &'static str) {
+    match face {
+        Face::Gear => (
             "Inventory",
             super::icons::bag,
-            1.0 - swap,
-            -swap * HEAD_SLIDE,
+            "&7Your &egear&7, &ecrafting &7and &ebag&7.",
         ),
-        (
+        Face::Book => (
             "Hearthbook",
             super::icons::flame,
-            swap,
-            (1.0 - swap) * HEAD_SLIDE,
+            "&7Skills, recipes, the &eWorkbench &7and more.",
         ),
-    ];
+        Face::Creative => (
+            "Creative",
+            super::icons::creative,
+            "&7Every item, by category. &aTake as many as you like&7.",
+        ),
+    }
+}
+
+/// The faces the switcher offers: gear and the book always, the creative grid in Creative mode.
+fn face_list(hud: &Hud) -> Vec<Face> {
+    let mut v = vec![Face::Gear, Face::Book];
+    if hud.creative_mode {
+        v.push(Face::Creative);
+    }
+    v
+}
+
+/// The key that opens a face, as the player bound it. In Creative mode the Pack key opens the creative grid, so the
+/// gear face has no key of its own there.
+fn face_key(hud: &Hud, face: Face) -> String {
+    match face {
+        Face::Gear if hud.creative_mode => String::new(),
+        Face::Gear | Face::Creative => hud.pack_key.clone(),
+        Face::Book => hud.hub_key.clone(),
+    }
+}
+
+/// The face buttons' squares, left to right, for a header whose sheet starts at `o`.
+fn face_buttons(o: Pos2, n: usize) -> Vec<Rect> {
+    let right = o.x + W - MARGIN;
+    let left = right - n as f32 * FACE_BUTTON - (n as f32 - 1.0) * FACE_GAP;
+    (0..n)
+        .map(|i| {
+            Rect::from_min_size(
+                pos2(left + i as f32 * (FACE_BUTTON + FACE_GAP), o.y + 12.0),
+                vec2(FACE_BUTTON, FACE_BUTTON),
+            )
+        })
+        .collect()
+}
+
+/// The Pack's header: one title and one icon for the face showing ("Inventory", "Hearthbook" or "Creative"). On a
+/// switch the old pair slides up and fades while the new pair rises into its place from below, on the same weights
+/// as the wells. At the right, one square button per face (the crafting button's shape, with the face's icon and its
+/// key in the corner) switches the Pack to that face; the face showing is lit gold, and a gold bar under the row
+/// glides to it as the faces change. The crafting button sits left of them on the gear face.
+fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: &mut Hud) {
     let title_font = display(26.0);
-    for (name, icon, weight, dy) in faces {
-        // Each pair is gone by the middle of the swap, so the two never overlap.
+    for face in [Face::Gear, Face::Book, Face::Creative] {
+        let (name, icon, _) = face_info(face);
+        let weight = w[face_index(face)];
+        // Each pair is gone by the middle of the switch, so two never overlap.
         let a = ((weight - 0.5) / 0.5).clamp(0.0, 1.0);
         if a <= 0.0 {
             continue;
         }
+        // The face coming in rises from below; the one leaving slides up.
+        let dy = if face == hud.face {
+            (1.0 - weight) * HEAD_SLIDE
+        } else {
+            -(1.0 - weight) * HEAD_SLIDE
+        };
         let mut q = p.clone();
         q.multiply_opacity(a * open);
         let y = o.y + 32.0 + dy;
@@ -380,84 +479,209 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, swap: f32, open: f32, hud: &m
             title_font.clone(),
             colour(theme::CREAM),
         );
-        let w = p
+        let tw = p
             .layout_no_wrap(name.to_string(), title_font.clone(), egui::Color32::WHITE)
             .size()
             .x;
         q.rect_filled(
-            Rect::from_min_size(pos2(tx, y + 18.0), vec2(40.0_f32.min(w), 3.0)),
+            Rect::from_min_size(pos2(tx, y + 18.0), vec2(40.0_f32.min(tw), 3.0)),
             0.0,
             colour(theme::EMBER),
         );
     }
-    // The switch: a chip left of the crafting button's place, naming the other face and the key that goes there.
-    // The key is the player's own bind (Settings), so a rebind shows here at once.
-    let (label, key) = if hud.book_open {
-        ("Inventory", hud.pack_key.clone())
-    } else {
-        ("Hearthbook", hud.hub_key.clone())
-    };
-    let cap = display(15.0);
-    let lw = p
-        .layout_no_wrap(label.to_string(), cap.clone(), egui::Color32::WHITE)
-        .size()
-        .x;
-    // The key box is at least 26 wide, and grows for a longer label such as "Ctrl + Z" or "no key".
-    let kw = (p
-        .layout_no_wrap(key.clone(), display(14.0), egui::Color32::WHITE)
-        .size()
-        .x
-        + 12.0)
-        .max(26.0);
-    // Chip: 6 pt margin, key box, 8 pt, label, 10 pt margin (the same margins as before a longer key was allowed).
-    let w = 6.0 + kw + 8.0 + lw + 10.0;
-    // Beside the crafting button on the gear face; at the far right once that button has gone with the swap.
-    let right = o.x + W - MARGIN - (CRAFT_BUTTON + 12.0) * (1.0 - swap);
-    let chip = Rect::from_min_size(pos2(right - w, o.y + 14.0), vec2(w, 36.0));
-    let resp = ui.interact(chip, Id::unique("pack_switch"), Sense::click());
-    if resp.clicked() {
-        hud.set_book_open(!hud.book_open);
-    }
-    let hot = ui
-        .ctx()
-        .animate_bool_with_time(Id::unique("pack_switch_hot"), resp.hovered(), 0.12);
+
+    // The face buttons. They take clicks only while the Pack is open; a click on the face showing does nothing.
+    let list = face_list(hud);
+    let rects = face_buttons(o, list.len());
     let mut q = p.clone();
     q.multiply_opacity(open);
-    q.rect_filled(
-        chip,
-        2.0,
-        colour(theme::SHADE).gamma_multiply(0.5 + 0.2 * hot),
-    );
-    q.rect_stroke(
-        chip,
-        2.0,
+    let mut tip: Option<(Face, Rect)> = None;
+    for (face, r) in list.iter().zip(&rects) {
+        let resp = ui.interact(
+            *r,
+            Id::unique(("pack_face", face_index(*face))),
+            Sense::click(),
+        );
+        if resp.clicked() && hud.pack_open && *face != hud.face {
+            hud.set_face(*face);
+        }
+        let hot = ui.ctx().animate_bool_with_time(
+            Id::unique(("pack_face_hot", face_index(*face))),
+            resp.hovered(),
+            theme::MOTION_HOVER_MS as f32 / 1000.0,
+        );
+        let active = w[face_index(*face)];
+        let (_, icon, _) = face_info(*face);
+        let key = face_key(hud, *face);
+        face_button(&q, *r, hot, active, icon, &key);
+        if resp.hovered() {
+            tip = Some((*face, *r));
+        }
+    }
+    // The gold bar under the row glides to the face showing, carried by the same weights as the wells.
+    let (mut bx, mut sum) = (0.0, 0.0);
+    for (face, r) in list.iter().zip(&rects) {
+        let k = w[face_index(*face)];
+        bx += k * r.center().x;
+        sum += k;
+    }
+    if sum > 1e-3 {
+        let bx = bx / sum;
+        q.rect_filled(
+            Rect::from_center_size(
+                pos2(bx, rects[0].bottom() + 5.0),
+                vec2(FACE_BUTTON - 16.0, 3.0),
+            ),
+            0.0,
+            colour(theme::GLOW),
+        );
+    }
+    if let Some((face, _)) = tip {
+        face_tip(ui.ctx(), face, &face_key(hud, face));
+    }
+
+    // The crafting button: the face buttons' square with an anvil, left of them. It opens or closes the crafting
+    // window beside the Pack and goes with the gear face: as the gear face comes in it slides out from behind the
+    // face buttons and fades up; it warms on hover like they do, and turns gold with a gold bar under it while the
+    // window is open.
+    let gear = w[0];
+    let ctx = ui.ctx().clone();
+    let shown = motion::smooth(((gear - 0.35) / 0.65).clamp(0.0, 1.0));
+    if shown > 0.0 {
+        let slide = (1.0 - shown) * (CRAFT_GAP + CRAFT_BUTTON * 0.5);
+        let craft_r = Rect::from_min_size(
+            pos2(
+                rects[0].left() - CRAFT_GAP - CRAFT_BUTTON + slide,
+                o.y + 12.0,
+            ),
+            vec2(CRAFT_BUTTON, CRAFT_BUTTON),
+        );
+        let live = gear >= 0.999 && hud.pack_open;
+        let resp = ui.interact(
+            craft_r,
+            Id::unique("pack_craft"),
+            if live { Sense::click() } else { Sense::hover() },
+        );
+        if resp.clicked() {
+            hud.craft_open = !hud.craft_open;
+            hud.cues.push(orvale_core::sound::Event::SlotClick);
+        }
+        let hot = ctx.animate_bool_with_time(
+            Id::unique("pack_craft_hot"),
+            live && resp.hovered(),
+            theme::MOTION_HOVER_MS as f32 / 1000.0,
+        );
+        let on = ctx.animate_bool_with_time(
+            Id::unique("pack_craft_on"),
+            hud.craft_open,
+            BOOK_OPEN_SECS * 0.5,
+        );
+        let mut bp = p.clone();
+        bp.multiply_opacity(open * shown);
+        face_button(&bp, craft_r, hot, on, craft::anvil_icon, "");
+        if on > 0.01 {
+            // The open window's bar: it grows from the middle, as the face bar sits under the face showing.
+            bp.rect_filled(
+                Rect::from_center_size(
+                    pos2(craft_r.center().x, craft_r.bottom() + 5.0),
+                    vec2((FACE_BUTTON - 16.0) * motion::out_cubic(on), 3.0),
+                ),
+                0.0,
+                colour(theme::GLOW),
+            );
+        }
+        if live && resp.hovered() {
+            let line = if hud.craft_open {
+                "&7Close the crafting window."
+            } else {
+                "&7Every recipe you know. &eClick &7one to fill the grid."
+            };
+            label_tip(&ctx, "Crafting", line, "", theme::EMBER);
+        }
+    }
+}
+
+/// One face button: the crafting button's chamfered stone face with the face's icon. `hot` is the hover (0 to 1) and
+/// `active` how much the face is showing (0 to 1): the frame warms to orange on hover and turns gold as the face
+/// comes in. The face's key sits small in the bottom-right corner, as a hotbar key's number does.
+fn face_button(
+    p: &Painter,
+    r: Rect,
+    hot: f32,
+    active: f32,
+    icon: fn(&Painter, Pos2, f32),
+    key: &str,
+) {
+    let cut = 6.0;
+    let fill = lerp3(theme::PANEL, theme::HAZE, hot.max(active * 0.6));
+    crate::menu::look::chamfer_fill(p, r, cut, colour(fill));
+    let edge = if active > 0.5 {
+        theme::GLOW
+    } else if hot > 0.01 {
+        lerp3(theme::STROKE, theme::EMBER, hot)
+    } else {
+        theme::STROKE
+    };
+    crate::menu::look::bevel(p, r, cut, colour(edge), 0.22 + 0.2 * active.max(hot));
+    crate::menu::look::chamfer_line(
+        p,
+        r.shrink(theme::PANEL_FRAME_INSET),
+        (cut - theme::PANEL_FRAME_INSET).max(1.0),
         Stroke::new(
             1.0_f32,
-            colour(if hot > 0.5 { theme::EMBER } else { theme::RULE }),
+            colour(lerp3(theme::RULE, theme::EMBER, active * 0.8)),
         ),
-        StrokeKind::Inside,
     );
-    let keybox = Rect::from_min_size(chip.min + vec2(6.0, 6.0), vec2(kw, 24.0));
-    q.rect_filled(keybox, 3.0, colour(theme::NIGHT));
-    q.rect_stroke(
-        keybox,
-        3.0,
-        Stroke::new(1.0_f32, colour(theme::STROKE)),
-        StrokeKind::Inside,
-    );
-    q.text(
-        keybox.center(),
-        Align2::CENTER_CENTER,
-        key,
-        display(14.0),
-        colour(theme::CREAM),
-    );
-    q.text(
-        pos2(keybox.right() + 8.0, chip.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        cap,
-        colour(if hot > 0.5 { theme::GLOW } else { theme::FAINT }),
+    // The icon lifts a point on hover, as a pressed-in slot would rise to meet the pointer.
+    icon(p, r.center() - vec2(0.0, 2.0 + hot * 1.5), 2.5);
+    if !key.is_empty() && key.chars().count() <= 3 {
+        p.text(
+            r.right_bottom() - vec2(6.0, 4.0),
+            Align2::RIGHT_BOTTOM,
+            key,
+            display(12.0),
+            colour(if active > 0.5 {
+                theme::GLOW
+            } else {
+                theme::FAINT
+            }),
+        );
+    }
+}
+
+fn lerp3(a: theme::Rgb, b: theme::Rgb, t: f32) -> theme::Rgb {
+    let t = t.clamp(0.0, 1.0);
+    let m = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
+    [m(0), m(1), m(2)]
+}
+
+/// A face button's tooltip: its name in the face's colour, its key, and what the face holds.
+fn face_tip(ctx: &Context, face: Face, key: &str) {
+    let (name, _, line) = face_info(face);
+    let accent = match face {
+        Face::Gear => theme::EMBER,
+        Face::Book => theme::GLOW,
+        Face::Creative => [0x55, 0xFF, 0xFF],
+    };
+    label_tip(ctx, name, line, key, accent);
+}
+
+/// A header button's tooltip, drawn at the pointer by the game's label tips (the item tooltips' look).
+fn label_tip(ctx: &Context, title: &str, line: &str, key: &str, accent: theme::Rgb) {
+    let Some(at) = ctx.input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
+    super::show_label_tip(
+        ctx,
+        &super::LabelTip {
+            title,
+            title_rgb: accent,
+            key: (!key.is_empty()).then_some(key),
+            lines: &[line],
+            accent,
+            bar: None,
+        },
+        at,
     );
 }
 
@@ -473,17 +697,43 @@ fn gear_face(
     open: f32,
     cut: Rect,
     live: bool,
+    reveal_p: f32,
 ) {
-    let o = g;
     let click = |s: Sense| if live { s } else { Sense::hover() };
+    // The face's four groups (gear, equipment, the dwarf's frame, crafting) come in one after another as its well
+    // grows: each fades in and rises a few points into place on the shared reveal rule.
+    let cas = reveal::Cascade::new(reveal_p, 4, reveal::RISE);
+    let group = |i: usize| {
+        let b = cas.at(i);
+        let mut q = p.clone();
+        q.multiply_opacity(b.alpha);
+        (q, g + vec2(0.0, b.rise))
+    };
     // Gear: two columns of four. The left column is the armour (gear slots 0 to 3), the right one the trinkets
     // (gear slots 4 to 7, in `Trinket::ALL` order). Both use the same slot size and gap.
-    section_label(p, o + vec2(GEAR_X, TOP_Y - 28.0), "Gear", open);
-    section_label(p, o + vec2(TRINKET_X, TOP_Y - 28.0), "Equipment", open);
     let armour: [Option<Gear>; 4] = profile.equipment.armour.clone();
     let trinkets: [Option<Gear>; 4] = profile.equipment.accessories.clone();
-    let columns = [(GEAR_X, 0usize, armour), (TRINKET_X, 4usize, trinkets)];
-    for (x, base, pieces) in columns {
+    let columns = [
+        // "Gear" spans the armour and the dwarf's frame; "Equipment" its own column up to the crafting group.
+        (
+            GEAR_X,
+            0usize,
+            armour,
+            "Gear",
+            TRINKET_X - PREVIEW_GAP - GEAR_X,
+        ),
+        (
+            TRINKET_X,
+            4usize,
+            trinkets,
+            "Equipment",
+            CRAFT_X - GUTTER - TRINKET_X,
+        ),
+    ];
+    for (ci, (x, base, pieces, label, width)) in columns.into_iter().enumerate() {
+        let (q, o) = group(ci);
+        let p = &q;
+        section_title(p, o + vec2(x, TOP_Y - SECTION_TITLE_H), width, label, open);
         for (row, piece) in pieces.into_iter().enumerate() {
             let slot = base + row;
             let r = Rect::from_min_size(
@@ -531,11 +781,19 @@ fn gear_face(
     }
 
     // The dwarf's cutout: a sharp frame. The glass inside it is clear, and the dwarf is drawn over it.
-    cutout_frame(p, cut);
+    cutout_frame(&group(2).0, cut);
+    let (q, o) = group(3);
+    let p = &q;
 
     // The 2 by 2 crafting grid. Pick a bag material, then click a cell to place its kind there; a right
     // click clears the cell. The output shows the recipe the cells make from the bag, and a click crafts it.
-    section_label(p, o + vec2(CRAFT_X, CRAFT_Y - 28.0), "Crafting", open);
+    section_title(
+        p,
+        o + vec2(CRAFT_X, CRAFT_Y - SECTION_TITLE_H),
+        OUT_X + SLOT - CRAFT_X,
+        "Crafting",
+        open,
+    );
     for i in 0..4 {
         let (col, row) = (i % 2, i / 2);
         let r = Rect::from_min_size(
@@ -574,7 +832,7 @@ fn gear_face(
             resp.hovered() && live,
         );
     }
-    let made = recipe::match_cells(&hud.grid, hud.grid_prefer);
+    let made = recipe::match_cells(slots::pack_cells(&hud.grid), hud.grid_prefer);
     // The arrow from the grid to the output, centred on the grid.
     let mid = CRAFT_Y + (SLOT + GAP + SLOT) * 0.5;
     arrow(p, o + vec2(ARROW_X + ARROW_W / 2.0, mid));
@@ -596,7 +854,7 @@ fn gear_face(
         // cells, so the leftovers stay where they are.
         let shift = hud.shift_held || ui.ctx().input(|i| i.modifiers.shift);
         let result = recipe::craft_cells(
-            &mut hud.grid,
+            slots::pack_cells_mut(&mut hud.grid),
             &mut profile.inventory,
             shift,
             hud.grid_prefer,
@@ -644,7 +902,8 @@ const GEAR_NAMES: [&str; 8] = [
 /// Draws the empty silhouette of gear slot `slot` (0 to 7), with the same shared sprite drawing the Your Profile page
 /// uses. The sprite fills 80 percent of the slot, as it does on the profile page. The Pack's own fade already sits on
 /// the painter, so it is not passed here.
-fn blank_slot(p: &Painter, r: Rect, slot: usize) {
+/// An empty gear slot's silhouette (helmet, chestplate, ...), greyed: the Pack's and the Hearthbook profile's blanks.
+pub fn blank_slot(p: &Painter, r: Rect, slot: usize) {
     let Some(art) = profile_page::icon(GEAR_ART[slot]) else {
         return;
     };
@@ -654,19 +913,43 @@ fn blank_slot(p: &Painter, r: Rect, slot: usize) {
     crate::menu::sprite::draw(p, art, orvale_core::hub::sprites::color, at, px, true);
 }
 
-/// A small faint heading above a group, in Spectral's display face.
-/// Its words come in one after another as the Pack opens (`open`, 0 to 1).
-fn section_label(p: &Painter, at: Pos2, text: &str, open: f32) {
+/// The section title used by the Pack and the Hearthbook's Your Profile page (Nate, 10 Dec: one style for both): the
+/// name in the display face in cream, a short ember bar under its first letters (the header's underline, smaller),
+/// and a hairline rule running on from the name to `width`, so the title spans its group. `at` is the top left; the
+/// title takes `SECTION_TITLE_H` points. Its words come in one after another with `open` (0 to 1).
+pub fn section_title(p: &Painter, at: Pos2, width: f32, text: &str, open: f32) {
+    let font = display(17.0);
     reveal::words(
         p,
         at,
         Align2::LEFT_TOP,
         text,
-        display(18.0),
-        colour(theme::FAINT),
+        font.clone(),
+        colour(theme::CREAM),
         open,
     );
+    let tw = p
+        .layout_no_wrap(text.to_string(), font, egui::Color32::WHITE)
+        .size()
+        .x;
+    let mut q = p.clone();
+    q.multiply_opacity(open.clamp(0.0, 1.0));
+    q.rect_filled(
+        Rect::from_min_size(at + vec2(0.0, 22.0), vec2(tw.min(18.0), 2.0)),
+        0.0,
+        colour(theme::EMBER),
+    );
+    let rule_x = at.x + tw + 10.0;
+    if at.x + width - rule_x > 12.0 {
+        q.line_segment(
+            [pos2(rule_x, at.y + 12.0), pos2(at.x + width, at.y + 12.0)],
+            Stroke::new(1.0_f32, colour(theme::RULE)),
+        );
+    }
 }
+
+/// The height a `section_title` takes above its group, gap included.
+pub const SECTION_TITLE_H: f32 = 28.0;
 
 /// The arrow from the crafting grid to its output, drawn as a pixel arrow on a 3 point grid, in the Hearthbook's
 /// sprite style: ember body, a cream top edge, and a hard shadow down and to the right. `#` is a filled pixel.
@@ -930,23 +1213,117 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_two_wells_always_fill_the_room_and_meet_without_a_gap() {
+    fn the_three_wells_always_fill_the_room_and_meet_without_a_gap() {
         let base = Rect::from_min_size(pos2(100.0, 200.0), vec2(W, H));
-        for extra in [0.0, 24.0, BOOK_EXTRA] {
+        for extra in [
+            [0.0, 0.0, 0.0],
+            [0.0, 24.0, 60.0],
+            [0.0, BOOK_EXTRA, CREATIVE_EXTRA],
+        ] {
+            // Every pair of faces swapping, and a three-way mix part-way through a turned-round switch.
+            let mut mixes = Vec::new();
             for i in 0..=20 {
-                let swap = i as f32 / 20.0;
-                let (sheet, gear, book) = faces(base, extra, swap);
-                assert!((book.bottom() - gear.top()).abs() < 1e-3, "{extra} {swap}");
-                assert!((book.top() - (sheet.top() + WELL_TOP)).abs() < 1e-3);
+                let t = i as f32 / 20.0;
+                mixes.push([1.0 - t, t, 0.0]);
+                mixes.push([1.0 - t, 0.0, t]);
+                mixes.push([0.0, t, 1.0 - t]);
+            }
+            mixes.push([0.2, 0.3, 0.5]);
+            for w in mixes {
+                let (sheet, [gear, book, creative]) = faces(base, extra, w);
+                assert!((book.bottom() - creative.top()).abs() < 1e-3, "{w:?}");
+                assert!((creative.bottom() - gear.top()).abs() < 1e-3, "{w:?}");
+                assert!(
+                    (book.top() - (sheet.top() + WELL_TOP)).abs() < 1e-3,
+                    "{w:?}"
+                );
                 assert!((gear.bottom() - (base.top() + WELL_BOTTOM)).abs() < 1e-3);
-                assert!(gear.height() >= -1e-3 && book.height() >= -1e-3);
+                for r in [gear, book, creative] {
+                    assert!(r.height() >= -1e-3);
+                }
                 // The bag and hotbar never move, so the sheet's bottom is fixed.
                 assert_eq!(sheet.bottom(), base.bottom());
             }
-            let (_, gear, book) = faces(base, extra, 0.0);
-            assert!(book.height().abs() < 1e-3 && (gear.height() - GEAR_H).abs() < 1e-3);
-            let (_, gear, book) = faces(base, extra, 1.0);
-            assert!(gear.height().abs() < 1e-3 && (book.height() - (GEAR_H + extra)).abs() < 1e-3);
+            for (k, want) in [GEAR_H, GEAR_H + extra[1], GEAR_H + extra[2]]
+                .iter()
+                .enumerate()
+            {
+                let mut w = [0.0; 3];
+                w[k] = 1.0;
+                let (_, wells) = faces(base, extra, w);
+                for (i, r) in wells.iter().enumerate() {
+                    let h = if i == k { *want } else { 0.0 };
+                    assert!((r.height() - h).abs() < 1e-3, "face {k}, well {i}");
+                }
+            }
+        }
+    }
+
+    /// Any run of E, M and face-button presses, in or out of Creative mode, settles the Pack on one face with its
+    /// weight whole, and the weights always share the room out exactly.
+    #[test]
+    fn the_faces_always_settle_whatever_the_presses() {
+        let mut seed = 0x9E37_79B9_u32;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        for run in 0..300 {
+            let mut hud = Hud {
+                creative_mode: run % 2 == 0,
+                ..Hud::default()
+            };
+            for _ in 0..(next() % 12 + 1) {
+                match next() % 5 {
+                    0 => {
+                        hud.press_pack();
+                    }
+                    1 => {
+                        hud.press_book();
+                    }
+                    2 => {
+                        hud.press_creative();
+                    }
+                    3 if hud.pack_open => hud.set_face(Face::Gear),
+                    _ if hud.pack_open => hud.set_face(Face::Creative),
+                    _ => {}
+                }
+                for _ in 0..(next() % 30) {
+                    hud.step_pack_motion(1.0 / 60.0);
+                    let w = weights(&hud);
+                    assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-4);
+                }
+            }
+            for _ in 0..120 {
+                hud.step_pack_motion(1.0 / 60.0);
+            }
+            if hud.pack_open {
+                let w = weights(&hud);
+                assert!(
+                    (w[face_index(hud.face)] - 1.0).abs() < 1e-4,
+                    "{:?} {w:?}",
+                    hud.face
+                );
+                assert_eq!(hud.book_open, hud.face == Face::Book);
+                assert_eq!(hud.creative_open, hud.face == Face::Creative);
+            } else {
+                assert!(!hud.book_open && !hud.creative_open);
+            }
+        }
+    }
+
+    #[test]
+    fn the_face_buttons_sit_in_the_header_clear_of_the_title() {
+        let o = pos2(0.0, 0.0);
+        for n in [2, 3] {
+            let r = face_buttons(o, n);
+            assert_eq!(r.len(), n);
+            assert!((r[n - 1].right() - (W - MARGIN)).abs() < 1e-3);
+            // Clear of the crafting button and the widest title ("Hearthbook" at 26 points is about 130 wide).
+            assert!(r[0].left() - CRAFT_GAP - CRAFT_BUTTON > MARGIN + 48.0 + 140.0);
+            assert!(r[0].bottom() < WELL_TOP);
         }
     }
 

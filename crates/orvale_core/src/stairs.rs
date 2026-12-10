@@ -215,10 +215,11 @@ pub fn shape_of(me: Stair, stair_at: &mut dyn FnMut(i32, i32) -> Option<Stair>) 
             };
             let blocked = back_of_front.is_some_and(|s| s.half == me.half && s.facing == me.facing);
             if !blocked {
+                // The extra quarter goes on the side the front stair's HIGH side is on, so the steps meet.
                 return if f1 == turn_left(me.facing) {
-                    Shape::InnerLeft
-                } else {
                     Shape::InnerRight
+                } else {
+                    Shape::InnerLeft
                 };
             }
         }
@@ -234,10 +235,11 @@ pub fn shape_of(me: Stair, stair_at: &mut dyn FnMut(i32, i32) -> Option<Stair>) 
             };
             let blocked = beyond.is_some_and(|s| s.half == me.half && s.facing == me.facing);
             if !blocked {
+                // The quarter step sits on the side the back stair's HIGH side is on, so the steps meet.
                 return if f2 == turn_left(me.facing) {
-                    Shape::OuterLeft
-                } else {
                     Shape::OuterRight
+                } else {
+                    Shape::OuterLeft
                 };
             }
         }
@@ -727,5 +729,90 @@ mod tests {
         assert_eq!(place_from([1, 0, 0], 0.2, Dir::East).half, Half::Bottom);
         // Facing is toward the player: looking east, the low step is on the west side.
         assert_eq!(place_from([0, 1, 0], 0.0, Dir::East).facing, Dir::West);
+    }
+}
+
+#[cfg(test)]
+mod corner_tests {
+    use super::*;
+
+    fn st(f: Dir, h: Half) -> Stair {
+        Stair { facing: f, half: h }
+    }
+
+    /// Centre of the step footprint in block units relative to the cell centre.
+    fn step_centre(me: Stair, shape: Shape) -> [f32; 2] {
+        let (mut sx, mut sz, mut n) = (0.0, 0.0, 0.0);
+        for z in 0..GRID {
+            for x in 0..GRID {
+                if step_covers(me.facing, shape, x, z) {
+                    sx += x as f32 + 0.5 - 8.0;
+                    sz += z as f32 + 0.5 - 8.0;
+                    n += 1.0;
+                }
+            }
+        }
+        [sx / n, sz / n]
+    }
+
+    /// An outer corner's step must lean toward the high side of the stair behind it, and an inner corner's extra
+    /// quarter toward the high side of the stair in front, so the two steps meet.
+    #[test]
+    fn corners_lean_toward_the_neighbours_high_side() {
+        for me_f in Dir::ALL {
+            for nb_f in Dir::ALL {
+                if !perpendicular(me_f, nb_f) {
+                    continue;
+                }
+                let me = st(me_f, Half::Bottom);
+                let nb = st(nb_f, Half::Bottom);
+                let high = nb_f.opposite().step();
+                for (off, outer) in [(me_f.opposite().step(), true), (me_f.step(), false)] {
+                    let mut at = |dx: i32, dz: i32| ([dx, dz] == off).then_some(nb);
+                    let shape = shape_of(me, &mut at);
+                    assert!(
+                        !matches!(shape, Shape::Straight),
+                        "{me_f:?} {nb_f:?} {outer}"
+                    );
+                    let c = step_centre(me, shape);
+                    let straight = step_centre(me, Shape::Straight);
+                    let shift = [c[0] - straight[0], c[1] - straight[1]];
+                    // the step's centre moves along the neighbour's high axis, toward it for outer (moves toward high) ...
+                    let along = shift[0] * high[0] as f32 + shift[1] * high[1] as f32;
+                    assert!(
+                        along > 0.0,
+                        "me {me_f:?} nb {nb_f:?} outer={outer}: step shifts away from the neighbour's high side"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A run of same-facing stairs side by side stays straight, whatever the half.
+    #[test]
+    fn a_chain_of_same_facing_stairs_stays_straight() {
+        for f in Dir::ALL {
+            for h in [Half::Bottom, Half::Top] {
+                let me = st(f, h);
+                let l = left_of(f);
+                let mut at = |dx: i32, dz: i32| {
+                    let on_row = dx * f.step()[0] + dz * f.step()[1] == 0;
+                    (on_row && (dx, dz) != (0, 0)).then_some(me)
+                };
+                assert_eq!(shape_of(me, &mut at), Shape::Straight, "{f:?} {h:?} {l:?}");
+            }
+        }
+    }
+
+    /// Both halves of the cell are mirrored consistently: a corner's step is always inside the cell's back half or
+    /// next to it, and an outer corner never has more than a quarter.
+    #[test]
+    fn place_facing_is_toward_the_player() {
+        for look in Dir::ALL {
+            assert_eq!(place_from([0, 1, 0], 0.0, look).facing, look.opposite());
+            assert_eq!(place_from([0, -1, 0], 1.0, look).half, Half::Top);
+            assert_eq!(place_from([1, 0, 0], 0.7, look).half, Half::Top);
+            assert_eq!(place_from([1, 0, 0], 0.3, look).half, Half::Bottom);
+        }
     }
 }

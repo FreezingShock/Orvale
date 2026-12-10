@@ -31,12 +31,12 @@ const LEAF_CARD: u8 = 7;
 const LEAF_CARD_SOFT: u8 = 6;
 /// Leaf cards: `CARDS_PER_CELL` small quads per exposed leaf cell, each offset within the cell and tilted about the
 /// face's tangent axis, so a cell becomes a loose cluster of leaves that sticks out past its edges. A card is
-/// `CARD_HALF` blocks from its centre (a 0.6-block square), and its centre stands `CARD_OUT` off the face. The
+/// `CARD_HALF` blocks from its centre (a 0.32-block square), and its centre stands `CARD_OUT` off the face. The
 /// holes come from the shader's texel mask, as on leaf faces.
 const CARDS_PER_CELL: u32 = 4;
 /// Cards per cell and the tilt range (radians) of more, flatter cards read as a mass of
 /// leaves instead of sheared shards, and there are no extra holes near the eye.
-const SOFT_CARDS_PER_CELL: u32 = 6;
+const SOFT_CARDS_PER_CELL: u32 = 8;
 const SOFT_TILT: (f32, f32) = (0.2, 0.4);
 
 /// The soft style is the default (Nate's pick, 9 Dec); `TERRANE_CARD_STYLE=classic` brings back the earlier cards
@@ -45,8 +45,8 @@ fn card_soft() -> bool {
     static SOFT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *SOFT.get_or_init(|| std::env::var("TERRANE_CARD_STYLE").map_or(true, |v| v != "classic"))
 }
-const CARD_HALF: f32 = 0.30;
-const CARD_OUT: f32 = 0.15;
+const CARD_HALF: f32 = 0.16;
+const CARD_OUT: f32 = 0.18;
 
 /// The inner leaf faces and offset shells of quality 3: off by default because they made Fancy canopies read as
 /// solid walls and flat plates (Nate, 10 Dec). `TERRANE_LEAF_SHELLS=1` brings both back.
@@ -142,7 +142,7 @@ pub(crate) fn expand(
         .map(|(i, &q)| {
             let word = fringe_flags(mesh.fringe[i]);
             let tint = if word & (1 << 24) != 0 {
-                quad_tint(&mut ground, q)
+                quad_tint(&mut ground, q, mesh.fringe[i] as u8)
             } else {
                 0
             };
@@ -286,7 +286,9 @@ pub(crate) fn expand(
         }
     }
     let solid = out.len() as u32;
-    let outer_mode = if cards {
+    // The leaf block's own face stays drawn under the cards (ordinary holes), so Fancy shows the leaf cube like Fast
+    // with the cards on top (Nate, 10 Dec). TERRANE_LEAF_HIDE_FACE=1 brings back the old hidden face near the eye.
+    let outer_mode = if cards && std::env::var("TERRANE_LEAF_HIDE_FACE").as_deref() == Ok("1") {
         LEAF_BLOCK
     } else if leaf >= 1 {
         LEAF_HOLES
@@ -328,7 +330,14 @@ pub(crate) fn expand(
 }
 
 /// The biome grass colour (packed 0xBBGGRR) at the centre of a solid quad's face, as the grass tops take it.
-fn quad_tint(ground: &mut ground_color::GroundColor, q: u64) -> u32 {
+///
+/// The sample is taken in the spilling neighbour's cell (the side or corner the `mask` names), not the receiving
+/// block's, so the fringe carries the grass colour of the grass it comes from.
+fn quad_tint(ground: &mut ground_color::GroundColor, q: u64, mask: u8) -> u32 {
+    use terrane_core::blend::{
+        spill_axes, CORNER_NXNZ, CORNER_NXPZ, CORNER_PXNZ, CORNER_PXPZ, SIDE_NX, SIDE_NZ, SIDE_PX,
+        SIDE_PZ,
+    };
     let mut base = [
         (q & 63) as f32,
         ((q >> 6) & 63) as f32,
@@ -343,6 +352,46 @@ fn quad_tint(ground: &mut ground_color::GroundColor, q: u64) -> u32 {
     }
     base[u] += w * 0.5;
     base[v] += h * 0.5;
+    // Which way the spilling neighbour lies, along the blend's two axes (sides win over corners).
+    let m = mask;
+    let su: f32 =
+        if m & (SIDE_PX | CORNER_PXPZ | CORNER_PXNZ) != 0 && m & SIDE_PX != 0 || m & SIDE_PX != 0 {
+            1.0
+        } else if m & SIDE_NX != 0 {
+            -1.0
+        } else if m & (CORNER_PXPZ | CORNER_PXNZ) != 0 {
+            1.0
+        } else if m & (CORNER_NXPZ | CORNER_NXNZ) != 0 {
+            -1.0
+        } else {
+            0.0
+        };
+    let sv: f32 = if m & SIDE_PZ != 0 {
+        1.0
+    } else if m & SIDE_NZ != 0 {
+        -1.0
+    } else if m & (CORNER_PXPZ | CORNER_NXPZ) != 0 {
+        1.0
+    } else if m & (CORNER_PXNZ | CORNER_NXNZ) != 0 {
+        -1.0
+    } else {
+        0.0
+    };
+    let (ua, va) = spill_axes(d);
+    // Half a cell past the quad's own edge, so the sample lands in the neighbouring cell.
+    let reach = |ax: usize| {
+        if ax == u {
+            w * 0.5 + 0.5
+        } else {
+            h * 0.5 + 0.5
+        }
+    };
+    if su != 0.0 {
+        base[ua] += su * reach(ua);
+    }
+    if sv != 0.0 {
+        base[va] += sv * reach(va);
+    }
     // The same bytes a plain grass top takes in `expand` (`tinted`), so the blended edge matches it.
     let c = tinted(ground.corner_rgb(base));
     c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16
@@ -402,8 +451,8 @@ fn push_cards(
                 CARDS_PER_CELL
             }) {
                 let salt = k * 4 + d as u32 * 16;
-                let du = (unit_hash(key, salt) - 0.5) * 0.7;
-                let dv = (unit_hash(key, salt + 1) - 0.5) * 0.7;
+                let du = (unit_hash(key, salt) - 0.5) * 0.9;
+                let dv = (unit_hash(key, salt + 1) - 0.5) * 0.9;
                 // Tilt 0.5 to 1.1 radians, alternating sides, so the cards fan out in both directions.
                 let (lo, span) = if soft {
                     (SOFT_TILT.0, SOFT_TILT.1)

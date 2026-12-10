@@ -211,8 +211,8 @@ pub struct World {
     pub stats: Stats,
     /// Keep the faces between neighbouring leaf blocks (finest ring), for see-through canopies. Costs quads.
     pub inner_leaves: bool,
-    /// Blend rank per block id (see `blend`): when set, level-0 top faces get connected-ground fringes. Off by default;
-    /// the game turns it on with `TERRANE_BLEND`.
+    /// Blend rank per block id (see `blend`): when set, level-0 top faces get connected-ground fringes. Off in the
+    /// engine by default; the game sets it unless `TERRANE_BLEND=0`.
     pub blend_rank: Option<std::sync::Arc<Vec<u8>>>,
 }
 
@@ -945,12 +945,21 @@ mod blend_world_bench {
     fn blend_world_mesh_cost() {
         use crate::block::Block;
         let mut rank = vec![0u8; crate::block::ID_SPACE];
+        // The game's ground set as far as the engine enum names it (the game-side ground table, `BLEND_GROUND`), same order.
         for (b, r) in [
-            (Block::Grass, 7u8),
-            (Block::ForestGrass, 6),
-            (Block::Dirt, 4),
+            (Block::Grass, 11u8),
+            (Block::ForestGrass, 10),
+            (Block::OliveGrass, 9),
+            (Block::PineGrass, 8),
+            (Block::WornGrass, 7),
+            (Block::Dirt, 6),
+            (Block::Path, 5),
+            (Block::Clay, 4),
             (Block::Sand, 3),
-            (Block::Path, 2),
+            (Block::Gravel, 2),
+            (Block::Cobble, 19),
+            (Block::Marble, 24),
+            (Block::DarkStone, 13),
             (Block::Stone, 1),
         ] {
             rank[b as usize] = r;

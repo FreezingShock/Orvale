@@ -53,10 +53,22 @@ pub const MINING_ITEMS: &[MiningItem] = &[
         source: "Broken cobblestone blocks.",
         ladder: &[
             &[stat("mining_speed", 1)],
-            &[stat("mining_speed", 1)],
-            &[stat("mining_speed", 2)],
-            &[stat("mining_speed", 2)],
-            &[stat("mining_speed", 3)],
+            &[
+                stat("mining_speed", 1),
+                Reward::Recipe("orvale:slate_boots"),
+            ],
+            &[
+                stat("mining_speed", 2),
+                Reward::Recipe("orvale:slate_helmet"),
+            ],
+            &[
+                stat("mining_speed", 2),
+                Reward::Recipe("orvale:slate_leggings"),
+            ],
+            &[
+                stat("mining_speed", 3),
+                Reward::Recipe("orvale:slate_chestplate"),
+            ],
         ],
     },
     MiningItem {
@@ -92,10 +104,22 @@ pub const MINING_ITEMS: &[MiningItem] = &[
         source: "Broken iron ore.",
         ladder: &[
             &[stat("breaking_power", 1)],
-            &[stat("breaking_power", 2)],
-            &[stat("breaking_power", 2)],
-            &[stat("breaking_power", 3)],
-            &[stat("breaking_power", 3)],
+            &[
+                stat("breaking_power", 2),
+                Reward::Recipe("orvale:forgeplate_boots"),
+            ],
+            &[
+                stat("breaking_power", 2),
+                Reward::Recipe("orvale:forgeplate_helmet"),
+            ],
+            &[
+                stat("breaking_power", 3),
+                Reward::Recipe("orvale:forgeplate_leggings"),
+            ],
+            &[
+                stat("breaking_power", 3),
+                Reward::Recipe("orvale:forgeplate_chestplate"),
+            ],
         ],
     },
     MiningItem {
@@ -177,6 +201,160 @@ pub const MINING_ITEMS: &[MiningItem] = &[
         ],
     },
 ];
+
+/// A collectable that belongs to a skill other than Mining (or to Special): a real item, its source and its ladder.
+/// `skill` is a category key (`foraging`, `farming`, `fishing`, `special`).
+pub struct SkillItem {
+    pub skill: &'static str,
+    pub key: &'static str,
+    pub name: &'static str,
+    pub source: &'static str,
+    pub ladder: Ladder,
+}
+
+const fn recipe(key: &'static str) -> Reward {
+    Reward::Recipe(key)
+}
+
+/// The non-Mining collectables (Nate, 10 Dec: five milestones each). Every key is a real item (`creative::stack_for`
+/// resolves it). The ladder holds only what is specific to the skill: milestone 1's +5 Health and milestone 3's
+/// +1 Intelligence come from `rewards_at` for every item.
+pub const SKILL_ITEMS: &[SkillItem] = &[
+    SkillItem {
+        skill: "foraging",
+        key: "orvale:oak_log",
+        name: "Oak Log",
+        source: "Chopped from trunks.",
+        ladder: &[
+            &[],
+            &[stat("chop_power", 1)],
+            &[],
+            &[stat("chop_power", 2), recipe("orvale:hearth_cloak")],
+            &[stat("chop_power", 3)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "orvale:sap",
+        name: "Sap",
+        source: "Leaves, about one in four.",
+        ladder: &[
+            &[],
+            &[stat("wood_yield", 1)],
+            &[],
+            &[stat("wood_yield", 2), recipe("orvale:seedling_charm")],
+            &[stat("wood_yield", 3)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "orvale:sapling",
+        name: "Sapling",
+        source: "Leaves, now and then.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[stat("sapling_luck", 2)],
+            &[stat("sapling_luck", 3), recipe("orvale:sunbrass_helmet")],
+        ],
+    },
+    SkillItem {
+        skill: "farming",
+        key: "orvale:wheat_seeds",
+        name: "Wheat Seeds",
+        source: "Ripe wheat, one to three.",
+        ladder: &[
+            &[],
+            &[stat("crop_yield", 1)],
+            &[],
+            &[stat("crop_yield", 2), recipe("orvale:verdant_boots")],
+            &[stat("crop_yield", 3), recipe("orvale:verdant_leggings")],
+        ],
+    },
+    SkillItem {
+        skill: "farming",
+        key: "orvale:wool",
+        name: "Wool",
+        source: "Shorn from the flocks.",
+        ladder: &[
+            &[],
+            &[stat("harvest_speed", 1)],
+            &[],
+            &[stat("harvest_speed", 2), recipe("orvale:verdant_helmet")],
+            &[
+                stat("harvest_speed", 3),
+                recipe("orvale:verdant_chestplate"),
+            ],
+        ],
+    },
+    SkillItem {
+        skill: "farming",
+        key: "orvale:honeycomb",
+        name: "Honeycomb",
+        source: "Cut from the hives.",
+        ladder: &[
+            &[],
+            &[stat("seed_luck", 1)],
+            &[],
+            &[stat("seed_luck", 2)],
+            &[stat("seed_luck", 3)],
+        ],
+    },
+    SkillItem {
+        skill: "fishing",
+        key: "orvale:pearl",
+        name: "Pearl",
+        source: "Pulled from the cove.",
+        ladder: &[
+            &[],
+            &[stat("catch_luck", 1)],
+            &[],
+            &[stat("catch_luck", 2), recipe("orvale:azure_boots")],
+            &[stat("catch_luck", 3), recipe("orvale:azure_helmet")],
+        ],
+    },
+    SkillItem {
+        skill: "special",
+        key: "orvale:ember",
+        name: "Ember",
+        source: "A rare drop.",
+        ladder: &[&[], &[], &[], &[], &[]],
+    },
+];
+
+/// The name and ladder of any collectable, by key.
+pub fn ladder_for(key: &str) -> Option<(&'static str, Ladder)> {
+    MINING_ITEMS
+        .iter()
+        .find(|i| i.key == key)
+        .map(|i| (i.name, i.ladder))
+        .or_else(|| {
+            SKILL_ITEMS
+                .iter()
+                .find(|i| i.key == key)
+                .map(|i| (i.name, i.ladder))
+        })
+}
+
+/// Everything milestone `index` (0 for the first) grants: +5 Health at the first, +1 Intelligence at the third, for
+/// every item, then what the item's own ladder adds.
+pub fn rewards_at(key: &str, index: usize) -> Vec<Reward> {
+    let mut out = Vec::new();
+    match index {
+        0 => out.push(stat("health", 5)),
+        2 => out.push(stat("intelligence", 1)),
+        _ => {}
+    }
+    if let Some((_, ladder)) = ladder_for(key) {
+        out.extend(ladder.get(index).copied().unwrap_or(&[]).iter().copied());
+    }
+    out
+}
+
+/// Hearth XP every milestone gives, for every item (Nate, 10 Dec). Shown as a dark gray "+" and an aqua amount; the
+/// Hearth Level adds it up from the milestones reached (`hub::hearth_sources`).
+pub const HEARTH_XP_PER_MILESTONE: u32 = 5;
 
 /// The count an item needs for each tier, I to V. The tier shown on a collection is how many of these it has reached.
 pub const COLLECTION_TIERS: [u32; 5] = [10, 40, 150, 400, 1000];

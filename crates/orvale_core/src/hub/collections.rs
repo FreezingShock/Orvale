@@ -1,10 +1,8 @@
 //! The Hearthbook's Collections: every material the skill buttons and the world give, sorted into seven
 //! categories. Each category is a grid of items; each item has a tier ladder, and each tier can grant recipes,
 //! permanent stat boosts, or both (`Reward`). The rewards are data only: nothing applies them yet.
-use super::{roman, Slot, COLLECTION_TIERS};
-use crate::gameplay::data;
+use super::{roman, Slot, SlotReward, COLLECTION_TIERS};
 use crate::gameplay::profile::Profile;
-use crate::gameplay::stat::Family;
 
 /// One of the seven categories: the five button skills, General (items no one skill owns) and Special (rare
 /// drops, guardians and one-offs).
@@ -105,12 +103,14 @@ impl Cat {
     }
 }
 
-use crate::gameplay::collection::{Ladder, Reward, MINING_ITEMS};
+use crate::gameplay::collection::{
+    ladder_for, rewards_at, Ladder, Reward, MINING_ITEMS, SKILL_ITEMS,
+};
 
-/// One item in a category. `count` is what the player has gathered; `found` is `count > 0`.
+/// One material in a category. `count` is what the player has gathered; `found` is `count > 0`.
 struct Row {
     cat: Cat,
-    sprite: &'static str,
+    key: &'static str,
     name: &'static str,
     family: &'static str,
     blurb: &'static str,
@@ -118,105 +118,187 @@ struct Row {
     ladder: Ladder,
 }
 
-/// The rewards for one item's tiers. Empty until the reward pass fills them in.
-const NO_LADDER: Ladder = &[];
-
-/// Every collectable: the materials first, in table order, then the ones not found yet. Found items show their
-/// real icon and count; unseen items show their icon greyed, so the player can see what is still to find.
+/// Every collectable, Mining first and then each other skill's materials. Each is a real item with its own icon, so
+/// an unseen one shows its icon greyed and the player can see what is still to find.
 fn rows(p: &Profile) -> Vec<Row> {
-    let mut out: Vec<Row> = data::MATERIALS
-        .iter()
-        .filter(|m| !MINING_ITEMS.iter().any(|i| i.key == m.key))
-        .map(|m| {
-            let cat = match m.key {
-                "orvale:pearl" => Cat::Fishing,
-                "orvale:wool" => Cat::Farming,
-                "orvale:ember" => Cat::Special,
-                _ => match m.family {
-                    Family::Gems => Cat::General,
-                    _ => Cat::Foraging,
-                },
-            };
-            let sprite = match m.key {
-                "orvale:oak_log" => "log",
-                "orvale:sap" => "orvale:sap",
-                "orvale:sapling" => "orvale:sapling",
-                "orvale:gem_dust" => "dust",
-                _ => super::family_sprite(m.family),
-            };
-            Row {
-                cat,
-                sprite,
-                name: m.name,
-                family: m.family.name(),
-                blurb: "",
-                count: p.collections.count(m.key),
-                ladder: NO_LADDER,
-            }
-        })
-        .collect();
+    let mut out: Vec<Row> = Vec::new();
     out.extend(MINING_ITEMS.iter().map(|m| Row {
         cat: Cat::Mining,
-        sprite: m.sprite,
+        key: m.key,
         name: m.name,
         family: "Mineral",
         blurb: m.source,
         count: p.collections.count(m.key),
         ladder: m.ladder,
     }));
+    out.extend(SKILL_ITEMS.iter().filter_map(|m| {
+        Some(Row {
+            cat: Cat::from_key(m.skill)?,
+            key: m.key,
+            name: m.name,
+            family: "Material",
+            blurb: m.source,
+            count: p.collections.count(m.key),
+            ladder: m.ladder,
+        })
+    }));
     out
 }
 
-/// The item's slot: its tier from the count, its ladder of tiers, and its family.
+/// The real item an icon draws for a collectable. Falls back to a block item's own name.
+fn stack_of(key: &str) -> Option<crate::gameplay::inventory::Stack> {
+    super::viewer::resolve(key).map(super::viewer::stack_of)
+}
+
+/// The milestone reached for `count` (0 to 5), and what the next one needs (None at the top).
+fn milestone(count: u32) -> (u32, Option<u32>) {
+    crate::gameplay::collection::collection_tier(count)
+}
+
+/// The item's slot: its milestone from the count, a progress bar to the next, and its family.
 fn slot(r: &Row) -> Slot {
     let found = r.count > 0;
-    let tier = COLLECTION_TIERS.iter().filter(|&&n| r.count >= n).count() as u32;
+    let (reached, next) = milestone(r.count);
     let blurb = if r.blurb.is_empty() {
         format!("A {} material.", r.family)
     } else {
         r.blurb.to_string()
     };
     let mut s = Slot::new(
-        r.sprite,
+        "dust",
         r.name,
         if found {
-            format!("Tier {}", roman(tier))
+            format!("Milestone {reached}")
         } else {
             "Not found".to_string()
         },
         blurb,
     )
     .line("Collected", r.count.to_string())
-    .line("Family", r.family)
-    .pips(tier)
+    .badge(reached)
     .locked_if(!found)
-    .lit(tier as usize == COLLECTION_TIERS.len());
-    for (i, &need) in COLLECTION_TIERS.iter().enumerate() {
-        let value = if r.count >= need {
-            "Reached".to_string()
-        } else {
-            format!("{need} needed")
-        };
-        s = s.line(format!("Tier {}", roman(i as u32 + 1)), value);
-        if let Some(rewards) = r.ladder.get(i) {
-            if !rewards.is_empty() {
-                s = s.line("Grants", reward_text(rewards));
-            }
-        }
+    .lit(next.is_none())
+    .opens_material(r.key);
+    s = match next {
+        Some(need) => s.progress(
+            format!("MILESTONE {}", reached + 1),
+            r.count as u64,
+            need as u64,
+        ),
+        None => s.progress("MAXED", r.count as u64, r.count as u64),
+    };
+    if let Some(st) = stack_of(r.key) {
+        s = s.item(st);
     }
-    s
+    s.ghost()
 }
 
-/// A short line for a tier's rewards: recipe names as keys, stat boosts as "+amount stat".
-fn reward_text(rewards: &[Reward]) -> String {
-    rewards
+/// The stat a reward key stands for, so its row shows that stat's icon and colour.
+fn stat_for(key: &str) -> crate::stats::Stat {
+    use crate::stats::Stat;
+    match key {
+        "health" => Stat::Health,
+        "intelligence" => Stat::Intelligence,
+        "mining_speed" => Stat::MiningSpeed,
+        "breaking_power" => Stat::BreakingPower,
+        "mining_fortune" | "ore_luck" => Stat::MiningFortune,
+        "chop_power" => Stat::ChopPower,
+        "wood_yield" | "sapling_luck" => Stat::ForagingFortune,
+        "crop_yield" | "harvest_speed" | "seed_luck" => Stat::FarmingFortune,
+        "catch_luck" => Stat::FishingSpeed,
+        _ => Stat::XpGain,
+    }
+}
+
+/// A milestone's reward rows: stat boosts, then recipes, then Hearth XP.
+fn reward_rows(rewards: &[Reward]) -> Vec<SlotReward> {
+    let mut out: Vec<SlotReward> = rewards
         .iter()
         .map(|r| match r {
-            Reward::Recipe(k) => format!("recipe {k}"),
-            Reward::Stat { stat, amount } => format!("+{amount} {stat}"),
+            Reward::Recipe(k) => SlotReward::Recipe(
+                crate::gameplay::recipe::by_key(k).map_or(k.to_string(), |r| r.name.to_string()),
+            ),
+            Reward::Stat { stat, amount } => SlotReward::Stat {
+                stat: stat_for(stat),
+                name: stat_name(stat),
+                amount: *amount,
+            },
+        })
+        .collect();
+    out.sort_by_key(|r| match r {
+        SlotReward::Stat { .. } => 0,
+        SlotReward::Recipe(_) => 1,
+        SlotReward::HearthXp(_) => 2,
+    });
+    out.push(SlotReward::HearthXp(
+        crate::gameplay::collection::HEARTH_XP_PER_MILESTONE,
+    ));
+    out
+}
+
+/// A stat key as a player reads it: `mining_speed` is "Mining Speed".
+fn stat_name(key: &str) -> String {
+    key.split('_')
+        .map(|w| {
+            let mut c = w.chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect::<String>())
+                .unwrap_or_default()
         })
         .collect::<Vec<_>>()
-        .join(", ")
+        .join(" ")
+}
+
+/// The category a material belongs to.
+pub fn cat_of(key: &str) -> Option<Cat> {
+    rows(&Profile::default())
+        .iter()
+        .find(|r| r.key == key)
+        .map(|r| r.cat)
+}
+
+/// One material's page: a slot for each of its five milestones, with what each grants.
+pub fn material(p: &Profile, key: &str) -> Option<super::PageView> {
+    let r = rows(p).into_iter().find(|r| r.key == key)?;
+    let (reached, _) = milestone(r.count);
+    let stack = stack_of(r.key);
+    let slots = COLLECTION_TIERS
+        .iter()
+        .enumerate()
+        .map(|(i, &need)| {
+            let done = r.count >= need;
+            let rows = reward_rows(&rewards_at(r.key, i));
+            let mut s = Slot::new(
+                "dust",
+                format!("{} {}", r.name, roman(i as u32 + 1)),
+                String::new(),
+                format!("Gather {need} {}.", r.name),
+            )
+            .progress("", r.count.min(need) as u64, need as u64)
+            .badge(i as u32 + 1)
+            .locked_if(!done)
+            .lit(done && i + 1 == reached as usize);
+            s.rewards = rows;
+            // The rewards page under each milestone comes later; the hint is ready for it.
+            s = s.hint("Click to view!").ghost();
+            if let Some(st) = stack.clone() {
+                s = s.item(st);
+            }
+            s
+        })
+        .collect();
+    let _ = ladder_for(key);
+    Some(super::PageView {
+        chips: vec![
+            ("Collected", r.count.to_string()),
+            (
+                "Milestone",
+                format!("{reached} / {}", COLLECTION_TIERS.len()),
+            ),
+        ],
+        slots,
+        note: Some("Each milestone grants its rewards for good."),
+    })
 }
 
 /// The items of one category, in order.
@@ -254,7 +336,7 @@ pub fn grid(p: &Profile) -> (Vec<(&'static str, String)>, Vec<Slot>) {
     (
         vec![
             ("Found", format!("{found} / {total}")),
-            ("Tiers", COLLECTION_TIERS.len().to_string()),
+            ("Milestones", COLLECTION_TIERS.len().to_string()),
         ],
         slots,
     )
@@ -305,6 +387,36 @@ mod tests {
         let rs = rows(&p);
         for r in &rs {
             assert_eq!(slot(r).locked, r.count == 0);
+        }
+    }
+
+    #[test]
+    fn every_material_is_a_real_item_with_five_milestones() {
+        let p = Profile::default();
+        for r in rows(&p) {
+            assert!(stack_of(r.key).is_some(), "{} has no real item", r.key);
+            let page = material(&p, r.key).expect("page");
+            assert_eq!(page.slots.len(), 5);
+            let has =
+                |i: usize, f: &dyn Fn(&SlotReward) -> bool| page.slots[i].rewards.iter().any(f);
+            assert!(has(0, &|r| matches!(
+                r,
+                SlotReward::Stat {
+                    stat: crate::stats::Stat::Health,
+                    amount: 5,
+                    ..
+                }
+            )));
+            assert!(has(2, &|r| matches!(
+                r,
+                SlotReward::Stat {
+                    stat: crate::stats::Stat::Intelligence,
+                    amount: 1,
+                    ..
+                }
+            )));
+            assert!(has(4, &|r| matches!(r, SlotReward::HearthXp(5))));
+            assert!(slot(&r).progress.is_some());
         }
     }
 }

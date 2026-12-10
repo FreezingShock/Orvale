@@ -2,7 +2,7 @@
 
 Checked against `main` at `7a5296f` (4 Dec 2026). The first draft was a plan; the status lines below say what is in the tree.
 
-**Stack:** all Rust, wgpu for graphics, winit for windows. The renderer is pinned to wgpu 24 (`wgpu = "24.0"` in `terrane_app`, `terrane_props` and `terrane_ui`) until the app is confirmed running, then 30. (The first draft said 30.0.1 is current as of Nov 2026; not re-checked.)
+**Stack:** all Rust, wgpu for graphics, winit for windows. The renderer is pinned to wgpu 30 (`wgpu = "30"` in `terrane_app`, `terrane_props` and `terrane_ui`; `cargo tree -p terrane_app -i wgpu` shows 30.0.2). It moved from 24 to 30 on 9 Dec 2026 (#785), with egui 0.38.
 One language. Rust does not use less memory than C++; savings come from data layout.
 
 **Voxel scale:** blocks for terrain, fine voxels (about 1/10 block) for props and critters.
@@ -21,9 +21,9 @@ Level of detail: five levels by default (`detail_levels` 5 and `view_distance` 6
 
 **Crates in use** (see each `Cargo.toml`):
 - `terrane_core`: no dependencies.
-- `terrane_app`: wgpu 24.0, winit 0.30, pollster 0.4, glam 0.29, bytemuck 1, egui 0.31.1, png 0.18.1.
-- `terrane_props`: wgpu 24.0, bytemuck 1.
-- `terrane_ui`: egui 0.31.1, egui-winit, egui-wgpu 0.31.1, wgpu 24.0, winit 0.30.
+- `terrane_app`: wgpu 30, winit 0.30, pollster 0.4, glam 0.29, bytemuck 1, egui 0.38, png 0.18.1.
+- `terrane_props`: wgpu 30, bytemuck 1.
+- `terrane_ui`: egui 0.38, egui-winit 0.38, egui-wgpu 0.38, wgpu 30, winit 0.30.
 - `orvale_launcher`: eframe 0.37.0 (glow backend).
 
 Threads are `std::thread` (`terrane_core/src/par.rs`), not rayon.

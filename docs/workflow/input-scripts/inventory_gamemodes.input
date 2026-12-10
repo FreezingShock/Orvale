@@ -1,10 +1,17 @@
+# 10 Dec: coordinates moved to the creative face of the Pack (grid row 1 at y 197, hotbar row at y 584, tabs at
+# x 409 + 40 per tab and y 142, the Inventory face button at (763,88)); clicks are move, wait, down, up.
 # Gamemode switches: the Pack works in Survival, then in Creative (the creative menu takes the grid's clicks), then in
 # Survival again. Each expect prints PASS or FAIL. Needs `cheats = true` in the settings file for /gamemode (set
 # XDG_CONFIG_HOME to a folder with that line, as docs/workflow/scripted-input.md says).
 # Coordinates at 1280x720: bag cell (416,402); hotbar cell 0 (416,584) and cell 8 (864,584); creative grid first cell
 # (416,292). Crafting cell 0 (673,204).
 wait_ms 6000
-click left 640 466
+mouse move 640 466
+wait 4
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
 wait_ms 2500
 give orvale:oak_log 3
 wait_ms 1500
@@ -12,17 +19,37 @@ key tap KeyE
 wait 30
 expect pack open
 # Survival: move the stack from hotbar 0 to bag slot 9 and back.
-click left 416 584
+mouse move 416 584
+wait 4
+mouse move 416 584
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect hand held
-click left 416 402
+mouse move 416 402
+wait 4
+mouse move 416 402
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect hand empty
 expect slot bag 9 orvale:oak_log
 expect count orvale:oak_log 3
-click left 416 402
+mouse move 416 402
+wait 4
+mouse move 416 402
+wait 3
+mouse down left
+mouse up left
 wait 10
-click left 416 584
+mouse move 416 584
+wait 4
+mouse move 416 584
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect hand empty
 expect slot hot 0 orvale:oak_log
@@ -41,17 +68,23 @@ wait 20
 expect pack open
 shot creative_open
 # A click on a creative grid item takes a stack into the hand; a click on an empty hotbar cell places it there.
-mouse move 416 292
+mouse move 416 197
 wait 4
-click left 416 292
+mouse move 416 197
+wait 3
+mouse down left
+mouse up left
 wait 8
 expect hand held
 mouse move 864 584
 wait 4
-click left 864 584
+mouse move 864 584
+wait 3
+mouse down left
+mouse up left
 wait 8
 expect hand empty
-expect slot hot 8 acacia_log
+expect slot hot 8 acacia_door
 log creative_placed
 # In Creative, E closes the window while its search is empty (Nate, 8 Dec).
 key tap KeyE
@@ -65,31 +98,55 @@ wait 10
 key tap KeyE
 wait 20
 expect pack open
-expect count acacia_log 99
-click left 416 584
+expect count acacia_door 99
+mouse move 416 584
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect hand held
-click left 416 402
+mouse move 416 402
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect hand empty
 expect slot bag 9 orvale:oak_log
 expect count orvale:oak_log 3
-click left 416 402
+mouse move 416 402
+wait 3
+mouse down left
+mouse up left
 wait 10
-click left 416 584
+mouse move 416 584
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect hand empty
 expect slot hot 0 orvale:oak_log
 # The grid's cells are real slots: pick the log stack up from hotbar cell 0, put it in cell 0, and take it back.
-click left 416 584
+mouse move 416 584
+wait 3
+mouse down left
+mouse up left
 wait 10
-click left 673 204
+mouse move 673 204
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect hand empty
 expect grid 0 orvale:oak_log 3
-click left 673 204
+mouse move 673 204
+wait 3
+mouse down left
+mouse up left
 wait 10
-click left 416 584
+mouse move 416 584
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect grid 0 none
 expect slot hot 0 orvale:oak_log

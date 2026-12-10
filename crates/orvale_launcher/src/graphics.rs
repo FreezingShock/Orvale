@@ -719,8 +719,9 @@ done
         // Each run wrote its own settings, with the player's field of view kept, in the test folder only.
         let last = fs::read_to_string(root.join("bench/settings.txt")).unwrap();
         assert!(last.contains("fov_deg = 77"), "{last}");
+        let high_view = Preset::High.values().view_distance;
         assert!(
-            last.contains("view_distance = 8"),
+            last.contains(&format!("view_distance = {high_view}")),
             "last run was High: {last}"
         );
         let _ = fs::remove_dir_all(&root);

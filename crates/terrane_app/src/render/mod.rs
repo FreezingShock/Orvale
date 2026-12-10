@@ -333,6 +333,8 @@ pub(crate) struct Gpu {
     pub(crate) water: water::Renderer,
     /// Screen-space god rays, added over the frame after the water (godrays.rs).
     pub(crate) godrays: crate::godrays::Pass,
+    /// Half-resolution sky (sky_half.rs), when `TERRANE_SKY_HALF` is on. `None` keeps the full-resolution sky pass.
+    pub(crate) sky_half: Option<crate::sky_half::Pass>,
     /// Figures, particles and the HUD's flat shapes, drawn after the water (see `actor.rs`).
     pub(crate) actors: crate::actor::Renderer,
     /// The egui layer for the pause menu, drawn over the world.
@@ -537,6 +539,9 @@ impl Gpu {
         self.surface.configure(&self.device, &self.config);
         self.depth = make_depth(&self.device, &self.config);
         self.godrays.set_depth(&self.device, &self.depth);
+        if let Some(sky) = self.sky_half.as_mut() {
+            sky.set_target(&self.device, &self.depth, w, h);
+        }
     }
 }
 

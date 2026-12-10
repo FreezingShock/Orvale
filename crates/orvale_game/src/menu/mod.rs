@@ -376,6 +376,8 @@ pub struct Builtin {
     menu: Menu,
     /// The biome entry card: the rules and the card on screen (see `biome_card.rs`).
     biome: crate::biome_card::BiomeCard,
+    /// The collection unlock card (see `tier_card.rs`).
+    tier: crate::tier_card::TierCard,
     /// The Pack's book (M). The window draws the HUD through a shared reference, so the book sits in a cell.
     book: std::cell::RefCell<book::Book>,
     /// The items the options search can name, for its recipe hits.
@@ -388,6 +390,7 @@ impl Builtin {
     pub fn new() -> Builtin {
         // The item tooltips the engine HUD draws (hotbar and empty gear slots) come from this crate.
         terrane_app::hud::set_tip_source(&crate::hud_tip::ITEM_TIPS);
+        terrane_app::hud::set_label_tips(&crate::hud_label_tip::LABEL_TIPS);
         let capture_on = std::env::var_os("TERRANE_CAPTURE").is_some();
         let mut menu = if capture_on {
             let mut m = Menu::default();
@@ -402,6 +405,7 @@ impl Builtin {
         Builtin {
             menu,
             biome: Default::default(),
+            tier: Default::default(),
             book: Default::default(),
             recipe_items,
         }
@@ -426,6 +430,33 @@ impl terrane_app::game::Game for Builtin {
         self.biome.preset(name, now);
     }
 
+    fn tier_up(&mut self, key: &str, tier: u32, now: f32) {
+        self.tier.tier_up(key, tier, now);
+    }
+
+    fn tier_card_preset(&mut self, name: &str, now: f32) {
+        self.tier.preset(name, now);
+    }
+
+    fn tier_card_ui(&self, ctx: &Context, now: f32, hub_key: &str) {
+        self.tier.ui(ctx, now, hub_key);
+    }
+
+    fn tier_card_answerable(&self, now: f32) -> bool {
+        self.tier.answerable(now)
+    }
+
+    fn tier_card_dismiss(&mut self, now: f32) -> bool {
+        self.tier.dismiss(now)
+    }
+
+    fn book_show_collections(&self) {
+        use orvale_core::hub::{collections::Cat, Tile};
+        self.book
+            .borrow_mut()
+            .go(book::BookPage::Category(Tile::Collections, Cat::Mining));
+    }
+
     fn biome_card_ui(&self, ctx: &Context, now: f32) {
         self.biome.ui(ctx, now);
     }
@@ -448,24 +479,14 @@ impl terrane_app::game::Game for Builtin {
         self.book.borrow_mut().draw(ctx, frame, hud, profile)
     }
 
-    fn creative_strip(
-        &self,
-        ctx: &egui::Context,
-        rect: egui::Rect,
-        hud: &mut terrane_app::hud::Hud,
-        profile: &mut Self::Profile,
-    ) {
-        creative::strip(ctx, rect, hud, profile);
-    }
-
     fn creative(
         &self,
         ctx: &egui::Context,
+        frame: terrane_app::game::BookFrame,
         hud: &mut terrane_app::hud::Hud,
         profile: &mut Self::Profile,
-        open: f32,
     ) {
-        creative::show(ctx, hud, profile, open);
+        creative::show(ctx, frame, hud, profile);
     }
 
     fn book_back(&self) -> bool {

@@ -4,7 +4,12 @@
 # Bug this catches: the box not focused on open (the typed text goes nowhere, so the expect fails), or the empty-search
 # close key stops working.
 wait_ms 3000
-click left 640 466
+mouse move 640 466
+wait 4
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
 wait_ms 2500
 chat open
 chat type /gamemode creative

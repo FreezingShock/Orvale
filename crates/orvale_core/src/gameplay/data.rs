@@ -5,6 +5,7 @@
 
 use super::action::Action;
 use super::effect::{Effect, Target};
+use super::inventory::ANY_LOG;
 use super::item::{Armour, Cost, ItemDef, Layer, MaterialDef, Trinket};
 use super::recipe::{Makes, Recipe};
 use super::reforge::{Bonus, Category, Prefix, PrefixKind};
@@ -376,7 +377,7 @@ pub const ITEMS: &[ItemDef] = &[
         "Wood Pickaxe",
         Tool::Pick,
         1,
-        &[("orvale:oak_log", 3), ("orvale:sap", 2)],
+        &[(ANY_LOG, 3), ("orvale:sap", 2)],
     ),
     breaker(
         "orvale:stone_pickaxe",
@@ -456,7 +457,7 @@ pub const ITEMS: &[ItemDef] = &[
         "Wood Axe",
         Tool::Axe,
         1,
-        &[("orvale:oak_log", 4), ("orvale:sap", 1)],
+        &[(ANY_LOG, 4), ("orvale:sap", 1)],
     ),
     breaker(
         "orvale:stone_axe",
@@ -481,7 +482,7 @@ pub const ITEMS: &[ItemDef] = &[
         "Wood Shovel",
         Tool::Shovel,
         1,
-        &[("orvale:oak_log", 2), ("orvale:sap", 1)],
+        &[(ANY_LOG, 2), ("orvale:sap", 1)],
     ),
     breaker(
         "orvale:stone_shovel",
@@ -1865,7 +1866,9 @@ mod tests {
         // A cost is a material, or a block item (its key is the block's name, such as `cobble`).
         for &(key, _) in costs {
             assert!(
-                material(key).is_some() || crate::gameplay::inventory::item_block(key).is_some(),
+                material(key).is_some()
+                    || crate::gameplay::inventory::item_block(key).is_some()
+                    || key == ANY_LOG,
                 "unknown material {key}"
             );
         }

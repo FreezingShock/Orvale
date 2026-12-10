@@ -651,6 +651,16 @@ fn seabed_material(seed: u64, x: f32, z: f32, depth: i32) -> Block {
     }
 }
 
+/// True when the real ocean lies within about six blocks of (x, z): one of eight points round it is under the sea.
+/// Only called for the low ground that could be beach, so the eight extra height reads stay rare.
+pub fn near_ocean(seed: u64, x: f32, z: f32) -> bool {
+    const R: f32 = 6.0;
+    let k = std::f32::consts::FRAC_1_SQRT_2 * R;
+    [(R, 0.0), (-R, 0.0), (0.0, R), (0.0, -R), (k, k), (k, -k), (-k, k), (-k, -k)]
+        .iter()
+        .any(|&(dx, dz)| coarse_height(seed, x + dx, z + dz) < SEA as f32)
+}
+
 /// Gentle beach slope. Heights at or below the sea are unchanged, so the coastline stays where it is.
 /// Land above the sea is pulled down to half its height over the first 6 blocks, which spreads the
 /// sand into a wide band. Output is never below the sea when the input is not.
@@ -727,6 +737,13 @@ fn offshore(seed: u64, x: f32, z: f32, mut h: f32) -> f32 {
 /// moves a height across the sea.
 pub fn coarse_height(seed: u64, x: f32, z: f32) -> f32 {
     offshore(seed, x, z, base_parts(seed, x, z).h)
+}
+
+/// The ground height the drainage network reads at (x, z): the land as `shape` sees it before rivers and lakes,
+/// including the landform extra and the shore's slope, so a node near the coast is as high as the coast really is.
+pub fn drain_height(seed: u64, x: f32, z: f32) -> f32 {
+    let b = base_parts(seed, x, z);
+    shore_profile(offshore(seed, x, z, b.h + b.extra))
 }
 
 /// How strongly a river cuts at (x, z), 0..=1, before the height gate in `landform::carve_river`. Exposed for the
@@ -907,6 +924,10 @@ impl Terrain {
         let mut c = self.column_with(x, z, s, slope);
         let side = |dx: i32, dz: i32| self.surface((x + dx) as f32, (z + dz) as f32);
         seal_bank(&mut c, [side(1, 0), side(-1, 0), side(0, 1), side(0, -1)]);
+        // The biome follows the final height: an islet sunk under the sea reads as the sea's own ground, not beach.
+        if c.height < SEA && c.water <= SEA && c.biome == Biome::Beach {
+            c.biome = Biome::Ocean;
+        }
         c
     }
     /// `slope` is the steepest height difference to a neighbouring column, in blocks per block.
@@ -1000,7 +1021,12 @@ impl Terrain {
         // Ocean is the sea's own ground. A lake or river bed sunk under the sea's level keeps the land biome round it.
         let biome = if above < 0 && water <= SEA {
             Biome::Ocean
-        } else if (0..=2).contains(&above) && coarse_height(seed, xf, zf) < (SEA + 4) as f32 {
+        } else if (0..=2).contains(&above)
+            && coarse_height(seed, xf, zf) < (SEA + 4) as f32
+            && near_ocean(seed, xf, zf)
+        {
+            // Beach is the strip where the real ocean is a few blocks away, not any low ground at the sea's level
+            // (10 Dec 2026): the flat inland plain near spawn was labelled beach by its height alone.
             Biome::Beach
         } else if temp < 0.26 {
             Biome::Snow
@@ -1009,6 +1035,10 @@ impl Terrain {
             Biome::Highland
         } else if temp > 0.60 && moist < 0.42 {
             Biome::Desert
+        } else if above < 12 && moist > 0.52 && slope < 2 && water <= SEA {
+            // Low, wet, flat ground with no standing water above the sea is meadow. Marsh is kept for ground with a
+            // river, lake or pond standing over it (10 Dec 2026).
+            Biome::Meadow
         } else if above < 12 && moist > 0.52 && slope < 2 {
             Biome::Marsh
         } else if moist > 0.45 {
@@ -1195,11 +1225,22 @@ impl Terrain {
             let mix = fbm(seed ^ salt::ROCK_MIX, xf * 0.02, zf * 0.02, 3);
             if pal.granite != 0 && mix + 0.45 * mount > 0.62 {
                 let kind = fbm(seed ^ salt::ROCK_KIND, xf * 0.03, zf * 0.03, 2);
-                rock = if kind < 0.5 {
+                // Diorite fills the third share of the mountain rock, so high peaks read as speckled diorite.
+                rock = if kind < 0.34 {
                     pal.granite
-                } else {
+                } else if kind < 0.67 || pal.diorite == 0 {
                     pal.andesite
+                } else {
+                    pal.diorite
                 };
+            }
+            // Calcite: pale cover on dry cliffs and plateaus (bare stone on highland and dry steppe ground).
+            if pal.calcite != 0
+                && matches!(biome, Biome::Highland | Biome::Steppe | Biome::Desert)
+                && matches!(top, Block::Stone | Block::DarkStone)
+                && fbm(seed ^ salt::ROCK_CALCITE, xf * 0.025, zf * 0.025, 2) > 0.5
+            {
+                cover = pal.calcite;
             }
             // Slate: lumps of it deeper down, under any ground (`SLATE_DEPTH`).
             if pal.slate != 0 && fbm(seed ^ salt::ROCK_DEEP, xf * 0.02, zf * 0.02, 2) > 0.5 {

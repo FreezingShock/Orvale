@@ -8,7 +8,7 @@
 //! Pure logic: no graphics. Every craft is all or nothing: a short recipe, or a full bag, leaves the bag as it was.
 
 use super::data;
-use super::inventory::{InvError, Inventory, Stack};
+use super::inventory::{kinds_of, InvError, Inventory, Stack, ANY_LOG, LOG_KINDS};
 use super::item::{Cost, Gear};
 use crate::blocks;
 use terrane_core::block::AIR;
@@ -44,6 +44,11 @@ impl Recipe {
     pub fn ready(&self, bag: &Inventory) -> bool {
         bag.has_all(self.ingredients)
     }
+}
+
+/// Whether a recipe ingredient `ingredient` takes the bag or grid kind `held`: the same key, or `ANY_LOG` and any log.
+pub fn accepts(ingredient: &str, held: &str) -> bool {
+    ingredient == held || (ingredient == ANY_LOG && LOG_KINDS.contains(&held))
 }
 
 /// Every recipe: the gear recipes first, in item order, then the hand-written item recipes, then the families built
@@ -124,11 +129,19 @@ pub fn from_grid(cells: &[(&str, u32)], bag: &Inventory) -> Option<Recipe> {
     if totals.is_empty() {
         return None;
     }
-    totals.sort_unstable();
     all().into_iter().find(|r| {
-        let mut want: Vec<(&str, u32)> = r.ingredients.to_vec();
-        want.sort_unstable();
-        want == totals && r.ready(bag)
+        let every_kind_wanted = totals
+            .iter()
+            .all(|(k, _)| r.ingredients.iter().any(|(ik, _)| accepts(ik, k)));
+        let each_count_exact = r.ingredients.iter().all(|&(ik, need)| {
+            totals
+                .iter()
+                .filter(|(k, _)| accepts(ik, k))
+                .map(|(_, n)| n)
+                .sum::<u32>()
+                == need
+        });
+        every_kind_wanted && each_count_exact && r.ready(bag)
     })
 }
 
@@ -157,13 +170,16 @@ pub fn craft(recipe: &Recipe, inventory: &mut Inventory) -> Result<(), InvError>
 /// The 2 by 2 grid's cells, as the Pack holds them: a material key and how many of it, or empty.
 pub type Cells = [Option<(&'static str, u32)>; 4];
 
+/// One crafting cell. The functions below take any run of cells: the Pack's four or the Workbench's nine.
+pub type Cell = Option<(&'static str, u32)>;
+
 /// The recipe the Pack's 2 by 2 grid makes from what its cells really hold. Every kind in the grid must be one of
 /// the recipe's ingredients, and the grid must hold at least each count (a cell may hold more than one craft's worth;
 /// the rest stays). When several recipes fit, `prefer` (the recipe the book filled the grid for) wins if it fits;
 /// else a recipe whose counts the grid holds exactly, or a whole number of times over, wins (the more demanding
 /// one when two do); else the one that asks for the fewest items, so spare logs never turn a plank craft into an
 /// axe by accident. `None` when no recipe fits.
-pub fn match_cells(cells: &Cells, prefer: Option<&str>) -> Option<Recipe> {
+pub fn match_cells(cells: &[Cell], prefer: Option<&str>) -> Option<Recipe> {
     let mut totals: Vec<(&str, u32)> = Vec::new();
     for &(key, n) in cells.iter().flatten() {
         if n == 0 {
@@ -177,15 +193,20 @@ pub fn match_cells(cells: &Cells, prefer: Option<&str>) -> Option<Recipe> {
     if totals.is_empty() {
         return None;
     }
+    let held = |ik: &str| -> u32 {
+        totals
+            .iter()
+            .filter(|(k, _)| accepts(ik, k))
+            .map(|(_, n)| n)
+            .sum()
+    };
     let fits: Vec<Recipe> = all()
         .into_iter()
         .filter(|r| {
             totals
                 .iter()
-                .all(|(k, _)| r.ingredients.iter().any(|(ik, _)| ik == k))
-                && r.ingredients
-                    .iter()
-                    .all(|&(ik, need)| totals.iter().any(|&(k, have)| k == ik && have >= need))
+                .all(|(k, _)| r.ingredients.iter().any(|(ik, _)| accepts(ik, k)))
+                && r.ingredients.iter().all(|&(ik, need)| held(ik) >= need)
         })
         .collect();
     let items = |r: &Recipe| r.ingredients.iter().map(|&(_, n)| n).sum::<u32>();
@@ -194,17 +215,13 @@ pub fn match_cells(cells: &Cells, prefer: Option<&str>) -> Option<Recipe> {
     }
     // A whole number of times over: every ingredient total is the same multiple of its count.
     let multiple = |r: &Recipe| {
-        let k = totals[0].1
-            / r.ingredients
-                .iter()
-                .find(|(ik, _)| *ik == totals[0].0)
-                .map_or(1, |&(_, n)| n);
-        k > 0
-            && r.ingredients.iter().all(|&(ik, need)| {
-                totals
-                    .iter()
-                    .any(|&(key, have)| key == ik && have == need * k)
-            })
+        let k = r
+            .ingredients
+            .iter()
+            .map(|&(ik, need)| held(ik) / need)
+            .min()
+            .unwrap_or(0);
+        k > 0 && r.ingredients.iter().all(|&(ik, need)| held(ik) == need * k)
     };
     fits.iter()
         .copied()
@@ -214,7 +231,7 @@ pub fn match_cells(cells: &Cells, prefer: Option<&str>) -> Option<Recipe> {
 }
 
 /// How many times the cells hold `recipe` in full: the smallest of each ingredient's total over its count.
-pub fn batches(recipe: &Recipe, cells: &Cells) -> u32 {
+pub fn batches(recipe: &Recipe, cells: &[Cell]) -> u32 {
     recipe
         .ingredients
         .iter()
@@ -222,7 +239,7 @@ pub fn batches(recipe: &Recipe, cells: &Cells) -> u32 {
             let have: u32 = cells
                 .iter()
                 .flatten()
-                .filter(|(k, _)| *k == key)
+                .filter(|(k, _)| accepts(key, k))
                 .map(|(_, n)| *n)
                 .sum();
             if need == 0 {
@@ -258,7 +275,7 @@ impl Made {
 /// leaves the rest where it was; the output goes into the bag. A batch the bag has no room for is not made, and
 /// nothing is taken for it. `prefer` is `match_cells`'s. `Err(InvError::Full)` when not even one batch fits, `Err(NotEnough)` when no recipe fits.
 pub fn craft_cells(
-    cells: &mut Cells,
+    cells: &mut [Cell],
     bag: &mut Inventory,
     max: bool,
     prefer: Option<&str>,
@@ -290,7 +307,7 @@ pub fn craft_cells(
                 break;
             }
             if let Some((k, n)) = *cell {
-                if k == key {
+                if accepts(key, k) {
                     let take = n.min(left);
                     left -= take;
                     *cell = (n > take).then_some((k, n - take));
@@ -309,12 +326,12 @@ pub fn craft_cells(
 /// `max` set, the cells take as many batches as the bag holds, up to one stack per cell. All or nothing: a recipe
 /// the bag cannot fill in full, or that has more kinds than cells, changes nothing. Returns how many batches the
 /// grid holds.
-pub fn fill_cells(recipe: &Recipe, cells: &mut Cells, bag: &mut Inventory, max: bool) -> u32 {
+pub fn fill_cells(recipe: &Recipe, cells: &mut [Cell], bag: &mut Inventory, max: bool) -> u32 {
     if recipe.ingredients.len() > cells.len() {
         return 0;
     }
     let mut trial_bag = bag.clone();
-    let mut trial_cells = *cells;
+    let mut trial_cells = cells.to_vec();
     for cell in trial_cells.iter_mut() {
         if let Some((key, n)) = *cell {
             if trial_bag.add_material(key, n).is_err() {
@@ -323,10 +340,22 @@ pub fn fill_cells(recipe: &Recipe, cells: &mut Cells, bag: &mut Inventory, max: 
             *cell = None;
         }
     }
+    // An ingredient that takes any log fills its cell with the one log kind the bag holds the most of.
+    let concrete: Vec<&'static str> = recipe
+        .ingredients
+        .iter()
+        .map(|&(key, _)| {
+            kinds_of(key)
+                .into_iter()
+                .max_by_key(|k| trial_bag.count(k))
+                .unwrap_or(key)
+        })
+        .collect();
     let mut times = recipe
         .ingredients
         .iter()
-        .map(|&(key, need)| trial_bag.count(key).checked_div(need).unwrap_or(0))
+        .zip(&concrete)
+        .map(|(&(_, need), &kind)| trial_bag.count(kind).checked_div(need).unwrap_or(0))
         .min()
         .unwrap_or(0);
     if !max {
@@ -338,14 +367,15 @@ pub fn fill_cells(recipe: &Recipe, cells: &mut Cells, bag: &mut Inventory, max: 
     if times == 0 {
         return 0;
     }
-    for (i, &(key, need)) in recipe.ingredients.iter().enumerate() {
-        if trial_bag.take_material(key, need * times).is_err() {
+    for (i, &(_, need)) in recipe.ingredients.iter().enumerate() {
+        let kind = concrete[i];
+        if trial_bag.take_material(kind, need * times).is_err() {
             return 0;
         }
-        trial_cells[i] = Some((key, need * times));
+        trial_cells[i] = Some((kind, need * times));
     }
     *bag = trial_bag;
-    *cells = trial_cells;
+    cells.copy_from_slice(&trial_cells);
     times
 }
 
@@ -359,9 +389,11 @@ pub fn sync_unlocks(profile: &mut super::profile::Profile, extra: &[&str]) -> Ve
             continue;
         }
         let owned = r.ingredients.iter().any(|&(key, _)| {
-            profile.collections.count(key) > 0
-                || profile.inventory.count(key) > 0
-                || extra.contains(&key)
+            kinds_of(key).into_iter().any(|kind| {
+                profile.collections.count(kind) > 0
+                    || profile.inventory.count(kind) > 0
+                    || extra.contains(&kind)
+            })
         });
         if owned && profile.collections.unlock_recipe(r.key) {
             fresh.push(r.key);
@@ -395,7 +427,7 @@ pub fn craftable_with(recipe: &Recipe, bag: &Inventory, cells: &Cells) -> u32 {
             let in_cells: u32 = cells
                 .iter()
                 .flatten()
-                .filter(|(k, _)| *k == key)
+                .filter(|(k, _)| accepts(key, k))
                 .map(|(_, n)| *n)
                 .sum();
             (bag.count(key) + in_cells).checked_div(need).unwrap_or(0)
@@ -431,6 +463,9 @@ pub fn book(
 /// capitalised (`chiselled_stone` is "Chiselled Stone"), or the key itself when neither knows it. A block whose key
 /// is not its display name is in `BLOCK_NAMES`; the key (the save's id) never changes.
 pub fn kind_name(key: &str) -> String {
+    if key == ANY_LOG {
+        return "Any Log".to_string();
+    }
     if let Some(m) = data::material(key) {
         return m.name.to_string();
     }
@@ -528,7 +563,7 @@ mod tests {
             for &(key, n) in r.ingredients {
                 assert!(n > 0, "{} asks for none of {key}", r.key);
                 assert!(
-                    data::material(key).is_some() || item_block(key).is_some(),
+                    data::material(key).is_some() || item_block(key).is_some() || key == ANY_LOG,
                     "{} uses {key}, which is neither a material nor a block",
                     r.key
                 );
@@ -1070,5 +1105,67 @@ mod grid_craft_tests {
         let profile = Profile::new();
         let rows = book(&profile, true, &[None; 4], "", false);
         assert_eq!(rows.len(), all().len());
+    }
+}
+
+#[cfg(test)]
+mod log_group_tests {
+    use super::*;
+
+    fn bag(items: &[(&'static str, u32)]) -> Inventory {
+        let mut bag = Inventory::new(36);
+        for &(key, n) in items {
+            bag.add_material(key, n).unwrap();
+        }
+        bag
+    }
+
+    fn pickaxe(key: &str) -> bool {
+        key == "orvale:wood_pickaxe"
+    }
+
+    #[test]
+    fn the_grid_makes_a_wood_pickaxe_from_any_one_log_kind() {
+        let b = bag(&[("birch", 3), ("orvale:sap", 2)]);
+        let r = from_grid(&[("birch", 3), ("orvale:sap", 2)], &b).unwrap();
+        assert!(pickaxe(r.key));
+    }
+
+    #[test]
+    fn the_grid_adds_different_log_kinds_into_one_count() {
+        let b = bag(&[("birch", 1), ("orvale:oak_log", 2), ("orvale:sap", 2)]);
+        let grid: Cells = [
+            Some(("birch", 1)),
+            Some(("orvale:oak_log", 2)),
+            Some(("orvale:sap", 2)),
+            None,
+        ];
+        let r = match_cells(&grid, None).unwrap();
+        assert!(pickaxe(r.key));
+        assert!(from_grid(
+            &[("birch", 1), ("orvale:oak_log", 2), ("orvale:sap", 2)],
+            &b
+        )
+        .is_some());
+    }
+
+    #[test]
+    fn a_wood_tool_takes_its_log_count_from_the_bag_whatever_the_kind() {
+        let mut b = bag(&[("birch", 2), ("spruce_log", 2), ("orvale:sap", 1)]);
+        // Wood shovel: 2 logs of any kind and 1 sap. The bag's two kinds count as one log total.
+        let shovel = by_key("orvale:wood_shovel").unwrap();
+        assert!(shovel.ready(&b));
+        craft(&shovel, &mut b).unwrap();
+        assert_eq!(b.count(ANY_LOG), 2);
+        assert_eq!(b.count("orvale:sap"), 0);
+    }
+
+    #[test]
+    fn a_grid_of_logs_fills_from_the_kind_the_bag_holds_most() {
+        let mut b = bag(&[("palm_log", 4), ("orvale:sap", 1)]);
+        let recipe = by_key("orvale:wood_axe").unwrap();
+        let mut cells: Cells = [None; 4];
+        assert_eq!(fill_cells(&recipe, &mut cells, &mut b, false), 1);
+        assert_eq!(cells[0], Some(("palm_log", 4)));
     }
 }

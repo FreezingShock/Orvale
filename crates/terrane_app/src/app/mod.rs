@@ -738,8 +738,13 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
-        // egui sees every event first. While the pause menu is open it takes the pointer and keys.
-        if let Some(gpu) = self.gpu.as_mut() {
+        // egui sees every event first. While the pause menu is open it takes the pointer and keys. The press that
+        // opens the Pack by its key is kept from egui, so its letter is not typed into the creative search (10 Dec).
+        let hide_from_egui = match &event {
+            WindowEvent::KeyboardInput { event: key, .. } => self.pack_key_press(key),
+            _ => false,
+        };
+        if let Some(gpu) = self.gpu.as_mut().filter(|_| !hide_from_egui) {
             gpu.ui.on_event(&gpu.window, &event);
         }
         match event {
@@ -971,7 +976,7 @@ impl App {
             None => {
                 self.profile = crate::hud::fresh_profile();
                 self.mode.reset(GameMode::default());
-                self.hud.grid = [None; 4];
+                self.hud.grid = [None; orvale_core::gameplay::slots::CELLS];
             }
         }
         // Button stats from before they moved into the player save (#285) come across once: the save retires the
@@ -994,7 +999,8 @@ impl App {
     fn apply_snapshot(&mut self, s: Snapshot) {
         self.profile = s.profile;
         self.mode.reset(s.mode);
-        self.hud.grid = s.grid;
+        self.hud.grid = [None; orvale_core::gameplay::slots::CELLS];
+        *orvale_core::gameplay::slots::pack_cells_mut(&mut self.hud.grid) = s.grid;
         let now = self.wave_clock();
         for drop in s.drops {
             self.hud.spawn(drop.stack, Vec3::from(drop.at), now);
@@ -1011,6 +1017,17 @@ impl App {
         }
     }
 
+    /// The profile as a save keeps it: what sits in the Workbench's cells goes back into the saved bag, since a save
+    /// keeps only the Pack's four cells.
+    fn saved_profile(&self) -> orvale_core::gameplay::profile::Profile {
+        let mut profile = self.profile.clone();
+        let bench = &self.hud.grid[orvale_core::gameplay::slots::BENCH..];
+        for &(key, count) in bench.iter().flatten() {
+            let _ = profile.inventory.add_material(key, count);
+        }
+        profile
+    }
+
     /// The player as the window holds it now.
     fn player_snapshot(&self) -> Snapshot {
         let p = &self.player;
@@ -1023,8 +1040,8 @@ impl App {
                 pitch: p.pitch,
                 flying: p.flying(),
             }),
-            profile: self.profile.clone(),
-            grid: self.hud.grid,
+            profile: self.saved_profile(),
+            grid: *orvale_core::gameplay::slots::pack_cells(&self.hud.grid),
             drops: self
                 .hud
                 .saved_drops()
