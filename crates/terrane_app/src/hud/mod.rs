@@ -850,6 +850,11 @@ pub fn body(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
 }
 
+/// Spectral Bold at `size`, for the `&l` tag in tagged text.
+pub fn body_bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("bold".into()))
+}
+
 /// Paints one slot: its well, its item (icon, count and rarity border), the selection ring, and its key number.
 pub fn paint_slot(
     p: &Painter,

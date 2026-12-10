@@ -6,14 +6,14 @@
 use egui::{pos2, vec2, Align2, Color32, Context, Id, Painter, Pos2, Rect, Stroke, Vec2};
 
 use crate::hud::{body, display};
-use crate::menu::sprite::{self, Grid};
+use crate::menu::sprite::{self, Mono};
 use terrane_ui::motion;
 
 /// The size of a row's text, and the height one stat row takes.
 pub const LINE_SIZE: f32 = 15.0;
-/// The stat amounts: Pixelify Sans at the name size, so the digits stay distinct (3 and 8) on the name's middle line.
+/// The stat amounts: Micro 5 (`look::number_font`) at the name size, on the name's middle line.
 pub const AMOUNT_SIZE: f32 = 15.0;
-pub const ROW_H: f32 = 26.0;
+pub const ROW_H: f32 = 30.0;
 /// A pill's label size. Pills are the bevelled header labels (rarity and kind) every tooltip shares.
 pub const PILL_SIZE: f32 = 13.0;
 /// The header's icon scale (two points a cell) and its title size.
@@ -75,7 +75,7 @@ pub fn stat_row(
     p: &Painter,
     x: f32,
     y: f32,
-    icon: &crate::menu::sprite::Grid,
+    icon: &Mono,
     name_x: f32,
     name: &str,
     name_colour: Color32,
@@ -236,13 +236,13 @@ pub fn header(
     x: f32,
     y: f32,
     w: f32,
-    icon: Option<&Grid>,
+    icon: Option<&Mono>,
     tint: Color32,
     title: &str,
     title_colour: Color32,
     right: Option<(&str, Color32)>,
 ) -> f32 {
-    let size = HEAD_PX * 12.0;
+    let size = HEAD_PX * icon.map_or(12, |i| i.len()) as f32;
     // With no icon the title starts at the left edge; with one, it sits beside the icon.
     let text_x = match icon {
         Some(icon) => {
