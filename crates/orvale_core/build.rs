@@ -26,6 +26,21 @@ fn main() {
         (false, false) => hash,
     };
     println!("cargo:rustc-env=ORVALE_GIT={label}");
+    // Cargo reruns this script only for the files it names. Naming the data file below alone meant a new commit did
+    // not rerun it, so the build kept the hash and history of the commit it was first built from. Watch git's HEAD,
+    // its index (for the `+` mark) and its refs, resolved with `git rev-parse --git-path` so worktrees work too.
+    for what in ["HEAD", "index", "refs"] {
+        if let Some(path) = git(&["rev-parse", "--git-path", what]) {
+            let path = if std::path::Path::new(&path).is_absolute() {
+                PathBuf::from(&path)
+            } else {
+                PathBuf::from(&dir).join(&path)
+            };
+            if path.exists() {
+                println!("cargo:rerun-if-changed={}", path.display());
+            }
+        }
+    }
 
     // The newest version tag reachable from HEAD (`v0.1.1` becomes `0.1.1`), set by tag-main.yml. Empty when
     // there is no checkout with tags (CI checks out without them), so the version falls back to Cargo.toml.
