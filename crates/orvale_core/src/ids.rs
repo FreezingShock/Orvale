@@ -116,6 +116,8 @@ pub fn terrain_palette() -> terrane_core::content::Palette {
         granite: id("granite"),
         andesite: id("andesite"),
         slate: id("slate"),
+        diorite: id("diorite"),
+        calcite: id("calcite"),
     }
 }
 
