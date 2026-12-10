@@ -3,7 +3,7 @@
 //! else with a goal can use it. On hover-open the fill eases in and the left number counts up; the numbers are set
 //! in Micro 5 (whole-pixel size) with a shadow so they read on both the fill and the empty track.
 
-use egui::{pos2, vec2, Color32, Context, Id, Painter, Pos2, Shape, Stroke};
+use egui::{pos2, vec2, Align2, Color32, Context, Id, Painter, Pos2, Shape, Stroke};
 use orvale_core::theme;
 use terrane_app::hud::{colour, TipBar};
 use terrane_app::menu::look::{digits_width, paint_digits};
@@ -166,18 +166,21 @@ pub fn tip_progress(
         let g = p.layout_no_wrap(
             label.to_uppercase(),
             terrane_app::hud::display(15.0),
-            colour(mix(rgb, [255, 255, 255], 0.35)),
+            colour([0xFF, 0xF4, 0xCC]),
         );
         let w = g.size().x + 44.0;
         let (l, r) = (cx - w / 2.0, cx + w / 2.0);
         let s = 7.0;
         let outer = [pos2(l + s, y), pos2(r - s, y), pos2(r, y + PLATE_H), pos2(l, y + PLATE_H)];
         fill(p, outer.to_vec(), colour(mix(rgb, [0, 0, 0], 0.55)));
+        let slope = s / PLATE_H;
+        let side = 2.0 * (1.0 + slope * slope).sqrt();
+        let ed = |t: f32| s - slope * t; // inset of the slanted side at depth t
         let inner = [
-            pos2(l + s + 1.5, y + 2.0),
-            pos2(r - s - 1.5, y + 2.0),
-            pos2(r - 2.5, y + PLATE_H - 2.0),
-            pos2(l + 2.5, y + PLATE_H - 2.0),
+            pos2(l + ed(2.0) + side, y + 2.0),
+            pos2(r - ed(2.0) - side, y + 2.0),
+            pos2(r - ed(PLATE_H - 2.0) - side, y + PLATE_H - 2.0),
+            pos2(l + ed(PLATE_H - 2.0) + side, y + PLATE_H - 2.0),
         ];
         fill(p, inner.to_vec(), colour([20, 22, 36]));
         p.galley(
@@ -192,12 +195,17 @@ pub fn tip_progress(
     let (l, r) = (at.x, at.x + width);
     let rim = [pos2(l, y), pos2(r, y), pos2(r - SLANT, y + BAR_H), pos2(l + SLANT, y + BAR_H)];
     fill(p, rim.to_vec(), colour(mix(rgb, [0, 0, 0], 0.45)));
+    // The inner track is the rim moved in by `m` along its slanted sides, so the rim keeps one even width.
     let m = 2.0;
+    let slope = SLANT / BAR_H;
+    let side = m * (1.0 + slope * slope).sqrt();
+    let edge = |t: f32| SLANT * t / BAR_H; // how far the slanted side has moved in at depth t
+    let (t0, t1) = (m, BAR_H - m);
     let track = [
-        pos2(l + m + 1.0, y + m),
-        pos2(r - m - 1.0, y + m),
-        pos2(r - SLANT - m + 1.0, y + BAR_H - m),
-        pos2(l + SLANT + m - 1.0, y + BAR_H - m),
+        pos2(l + edge(t0) + side, y + t0),
+        pos2(r - edge(t0) - side, y + t0),
+        pos2(r - edge(t1) - side, y + t1),
+        pos2(l + edge(t1) + side, y + t1),
     ];
     fill(p, track.to_vec(), colour([22, 24, 38]));
     // The fill reaches `frac` of the track's width, eased in by `k`.
