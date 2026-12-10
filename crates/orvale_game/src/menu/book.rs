@@ -1440,7 +1440,8 @@ fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
         title: cat.name().into(),
         key: cat.sprite(),
         icon_tip: Some(tip),
-        crumb: Some(format!("{} > {}", tile.name(), cat.name())),
+        // Collections pages carry no breadcrumb (Nate, 10 Dec); Back and Close navigate.
+        crumb: (tile != Tile::Collections).then(|| format!("{} > {}", tile.name(), cat.name())),
         hue: accent::of_cat(cat),
         back: BookPage::Tile(tile),
         banner: None,
@@ -1473,7 +1474,7 @@ fn material_spec(key: &'static str) -> PageSpec {
         title: name.into(),
         key: cat.sprite(),
         icon_tip: Some(tip),
-        crumb: Some(format!("Collections > {} > {name}", cat.name())),
+        crumb: None,
         hue: accent::of_cat(cat),
         back: BookPage::Category(Tile::Collections, cat),
         banner: None,
