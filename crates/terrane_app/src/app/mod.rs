@@ -468,6 +468,8 @@ impl App {
     /// Start a new world for `seed` at the plaza. The old world is saved first. If it cannot be saved, the seed
     /// does not change, so no edit is dropped.
     fn set_seed(&mut self, seed: u64) {
+        // Each phase is timed into the chunk log (`TERRANE_CHUNK_LOG`), so a PC run shows which one stalls a frame.
+        let t0 = std::time::Instant::now();
         // The old world's player is saved before the seed changes.
         self.save_player();
         if let Err(e) = self.save_world_now() {
@@ -477,16 +479,20 @@ impl App {
             );
             return;
         }
+        crate::pool::log_mark(&format!("switch: save {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
         self.retire_world();
         // The next launch opens this world. Capture mode changes seeds for its presets and keeps the saved one.
         if self.capture.is_none() {
             crate::seed::remember(seed);
         }
         self.seed = seed;
+        // One plan serves both the terrain and the spawn's ground height. Building it twice cost a second full pass.
+        let plan = WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN);
+        let ground = plan.landmarks[0].ground;
         self.terrain = terrane_core::terrain::Terrain {
-            plan: Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN)),
+            plan: Arc::new(plan),
         };
-        let ground = WorldPlan::new(seed).landmarks[0].ground;
+        crate::pool::log_mark(&format!("switch: plan {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
         let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
         self.player.set_eye(Vec3::new(eye[0], eye[1], eye[2]));
         self.player.yaw = yaw;
@@ -500,6 +506,7 @@ impl App {
         }
         // The new world's own player (a new world starts a new player at its spawn).
         self.load_player(seed);
+        crate::pool::log_mark(&format!("switch: load_player {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
         let view = (self.settings.view_distance, self.settings.detail_levels);
         let (to_world, from_world, thread, map_link, backlog) = worker::start_world(
             seed,
@@ -507,6 +514,7 @@ impl App {
             self.settings.effective_leaf_quality(self.saver()),
         );
         self.map.reset(map_link);
+        crate::pool::log_mark(&format!("switch: map reset {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
         let _ = to_world.send(Cmd::Camera([
             self.player.pos.x as i32,
             self.player.pos.y as i32,
@@ -527,6 +535,7 @@ impl App {
                 crate::render::SwitchMode::Screen => gpu.pool.begin_plain(origin),
             }
         }
+        crate::pool::log_mark(&format!("switch: gpu reset {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
     }
 
     /// Save the settings file and apply the changes the menu made.
@@ -1140,8 +1149,9 @@ impl App {
     /// Puts Spawn (the plaza at the seed's first landmark) and Home (if set) into the world's list. Called when a world
     /// opens and when home changes; the player's own waypoints are left as they are.
     fn refresh_builtin_waypoints(&mut self) {
-        let plan = terrane_core::plan::WorldPlan::new(self.seed);
-        let plaza = &plan.landmarks[0];
+        // The window's terrain already holds this seed's plan (built once per switch). Building a new one here cost
+        // tens of milliseconds, and load_player calls this twice per switch.
+        let plaza = &self.terrain.plan.landmarks[0];
         let spawn = [
             plaza.x as f32 + 0.5,
             plaza.ground + 1.0,
