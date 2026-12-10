@@ -50,6 +50,7 @@ behind origin). The game starts with environment variables from the settings: `T
   does not. Before this, a failed build after the pull left the old game exe playable, reported as up to date.
 - The `.bat` moves the running exes to `*.old` before a build. It now moves them back first, and deletes the `.old` copies
   only after a successful build, so an interrupted build keeps a fallback.
+- A game crash shows the crash card (`crash.rs`, words in `orvale_core::crash_report`); other errors show as a line in the status block. `crash_log.txt` (backtrace) is kept next to `last_error.txt`.
 - Errors show in the launcher window, not in a console. `build_log.txt` has the build output (`docs/pitfalls/build-and-run.md`).
 - Only one launcher runs at a time, by the OS lock. Do not replace the lock with a file-existence check.
 - The feed shows even when origin cannot be reached (`history` cache).

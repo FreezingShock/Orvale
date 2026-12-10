@@ -6,6 +6,7 @@
 //! On Windows it is built without a console, so double-clicking it shows only this window.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod crash;
 mod panorama;
 mod process;
 mod single;
@@ -361,6 +362,8 @@ struct Launcher {
     confirmed_at: Option<Instant>,
     /// Failure text from the last update, shown under the status line.
     update_error: Option<String>,
+    /// The crash card, shown when the game stopped with an error (see `crash.rs`).
+    crash: Option<crash::Crash>,
     /// Update feed, newest first: the cache at start, replaced when origin answers.
     feed: Vec<Commit>,
     /// How many feed entries are shown. Grows by `PAGE` as the user scrolls down.
@@ -391,13 +394,6 @@ struct Launcher {
     rx: Receiver<Event>,
 }
 
-/// The reason the game recorded on its last crash, read and deleted (see `orvale_core::start_error`). Shown as the
-/// launcher's error line, so the player sees why the game stopped.
-fn leftover_error() -> Option<String> {
-    let reason = orvale_core::start_error::take_from(&orvale_core::start_error::path()?)?;
-    Some(format!("The game stopped with an error. {reason}"))
-}
-
 impl Launcher {
     /// When the game started by Play has closed with a non-zero exit code, show why: the reason it recorded, or the
     /// exit status. A clean exit clears the handle and shows nothing.
@@ -410,10 +406,7 @@ impl Launcher {
         };
         self.game_child = None;
         if !status.success() {
-            self.update_error = Some(
-                leftover_error()
-                    .unwrap_or_else(|| format!("The game closed with an error ({status}).")),
-            );
+            self.crash = Some(crash::Crash::from_exit(&status.to_string()));
         }
     }
 
@@ -439,7 +432,8 @@ impl Launcher {
             running: None,
             confirmed_at: None,
             // A crash the game recorded on its last run, shown once (see `orvale_core::start_error`).
-            update_error: leftover_error(),
+            update_error: None,
+            crash: crash::Crash::leftover(),
             feed: history::load_cache(),
             feed_shown: PAGE,
             sheet: None,
@@ -1288,6 +1282,7 @@ impl eframe::App for Launcher {
         self.main_screen(ui, &ctx, screen);
         self.play_slot(&ctx, screen);
         self.sheets(&ctx, screen);
+        crash::show(&ctx, screen, &mut self.crash);
         // Last, so the grips sit over everything they touch.
         resize_grips(&ctx, screen);
     }

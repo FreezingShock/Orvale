@@ -33,6 +33,11 @@ pub fn take_from(file: &Path) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// Where the kept detail log is, or None when the platform has no settings folder.
+pub fn log_path() -> Option<PathBuf> {
+    crate::settings::config_dir().map(|dir| dir.join(crate::crash_report::LOG_NAME))
+}
+
 /// Delete the file, after a normal quit. A missing file is fine.
 pub fn clear() {
     if let Some(file) = path() {
@@ -64,6 +69,16 @@ fn install_panic_hook_at(file: PathBuf) {
             |l| format!("{}:{}", l.file(), l.line()),
         );
         write_to(&file, &reason, &place);
+        // The full details stay on disk for "Copy log": version-independent facts the player can send.
+        if let Some(dir) = file.parent() {
+            let thread = std::thread::current();
+            let details = format!(
+                "Thread: {}\nWhere: {place}\n\nBacktrace:\n{}",
+                thread.name().unwrap_or("unnamed"),
+                std::backtrace::Backtrace::force_capture()
+            );
+            crate::crash_report::write_log(&dir.join(crate::crash_report::LOG_NAME), &details);
+        }
         previous(info);
     }));
 }
@@ -108,6 +123,9 @@ mod tests {
             text.contains("start_error.rs"),
             "the place is recorded: {text}"
         );
+        let log =
+            crate::crash_report::read_log(&file.with_file_name(crate::crash_report::LOG_NAME));
+        assert!(log.contains("Backtrace"), "the detail log is kept: {log}");
     }
 
     #[test]
