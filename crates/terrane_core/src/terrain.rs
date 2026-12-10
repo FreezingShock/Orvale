@@ -98,9 +98,17 @@ impl std::hash::Hasher for MemoHasher {
 
 type MemoMap = HashMap<(i32, i32, u64), (f32, i32), std::hash::BuildHasherDefault<MemoHasher>>;
 
+/// Surfaces kept per thread by `Terrain::surface` (see there).
+const SURFACE_MEMO_MAX: usize = 1 << 16;
+
+type SurfaceMemo = HashMap<(i32, i32, u64), Surface, std::hash::BuildHasherDefault<MemoHasher>>;
+
 thread_local! {
     /// Heights and water levels at whole-block points for the shore search, keyed by (x, z, seed).
     static SHORE_HEIGHTS: RefCell<MemoMap> = RefCell::new(MemoMap::default());
+    /// Full surfaces by the bit patterns of (x, z) and the seed. Filled by `Terrain::surface`, which generation
+    /// asks for the same column many times over.
+    static SURFACES: RefCell<SurfaceMemo> = RefCell::new(SurfaceMemo::default());
 }
 
 /// The grass colour of a biome: the colour its grass blocks and its leaves take. The colour of the ground block,
@@ -727,7 +735,20 @@ impl Terrain {
     }
     /// The ground height, whether it is a trail, and the water level over it.
     pub fn surface(&self, x: f32, z: f32) -> Surface {
-        self.shape(x, z, true)
+        // A pure function of the seed and the point, so the memo changes speed, never results (as `shore_height`).
+        let key = (x.to_bits() as i32, z.to_bits() as i32, self.plan.seed);
+        if let Some(s) = SURFACES.with(|m| m.borrow().get(&key).copied()) {
+            return s;
+        }
+        let s = self.shape(x, z, true);
+        SURFACES.with(|m| {
+            let mut m = m.borrow_mut();
+            if m.len() >= SURFACE_MEMO_MAX {
+                m.clear();
+            }
+            m.insert(key, s);
+        });
+        s
     }
     /// The ground height and water level. `trails` is false for the shore search, which only needs to know where
     /// the water is; the trail levelling is a small change near paths and costs a lot to compute.
