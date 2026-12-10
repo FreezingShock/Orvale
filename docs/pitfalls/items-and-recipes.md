@@ -22,3 +22,5 @@ rules are in `PITFALLS.md`. How the code works: `docs/kb/game/items-recipes-loot
 - **An ore block is not a drop.** Iron tools asked for `iron_ore`, but breaking ore gives bars, so nothing could make them, and the source line hid it (10 Dec). Instead: name what `loot.rs` gives (`orvale:iron_bars`), and check the key against `ORES` before using an ore in a recipe.
 
 - **A second way to a piece of gear.** recipe::craft built gear from the item's own recipe and ignored the recipe it was given, so a wood axe from birch took oak logs; the inventory fuzz caught it (10 Dec, #883). Instead: Craft from recipe.ingredients for every Makes; add a test that crafts each alternate recipe from a bag holding only its own ingredients.
+
+- **Stair branch merged a stale main and conflicted again.** Merging an old origin/main into the stair branch conflicted in blocks.rs after #757 had landed, so the merge was redone against the new main. Instead: Fetch origin/main right before a merge and push. If main moved mid-merge, abort and redo the merge, reapplying the branch's table additions to main's copy of the file.
