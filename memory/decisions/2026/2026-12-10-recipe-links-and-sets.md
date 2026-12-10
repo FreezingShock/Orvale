@@ -12,6 +12,10 @@ recipe book and the craftable list and to add many more recipes, modded style).
   (6 to 4), every door (6 planks and a stick to 3), and sticks and a chest from every plank come from `SLABS`,
   `TERRAIN_SLABS`, `TERRAIN2_SLABS`, `STAIR_BASES`, `DOORS` and `FENCES`. A new wood or stone in those tables gets its
   recipes with no other change. A hand-written recipe with the same key or the same ingredients wins.
+- **Every log makes the wood tools** (Nate, 10 Dec). The wood pickaxe, axe and shovel each have a second recipe per
+  log (birch, spruce, maple, acacia, willow, palm) with that log in place of oak. Holding the log unlocks them
+  (`sync_unlocks`). Every log, standing or lying, gives sap one break in four, as the oak trunk did. Sword and hoe
+  already take sticks, which every plank makes.
 - **No two recipes take the same ingredients.** The grid is shapeless, so identical sets can never be told apart
   (wood sword and wood shovel were identical, and so were each pickaxe and hoe). Swords and hoes now take sticks where
   they took logs. A test guards it.
