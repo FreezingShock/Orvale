@@ -28,6 +28,10 @@ fn main() {
     if let Some(head) = git(&["rev-parse", "--git-path", "HEAD"]) {
         watch.push(head);
     }
+    // The index changes on `git add` and checkout, so the '+' dirty mark is rechecked when it does.
+    if let Some(index) = git(&["rev-parse", "--git-path", "index"]) {
+        watch.push(index);
+    }
     if let Some(r) = git(&["symbolic-ref", "-q", "HEAD"]) {
         if let Some(path) = git(&["rev-parse", "--git-path", &r]) {
             watch.push(path);
