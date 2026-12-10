@@ -12,6 +12,7 @@ use std::time::Instant;
 static START: OnceLock<Instant> = OnceLock::new();
 static MARKS: Mutex<Vec<(&'static str, f32)>> = Mutex::new(Vec::new());
 static BACKEND: Mutex<String> = Mutex::new(String::new());
+static ADAPTER: Mutex<String> = Mutex::new(String::new());
 
 /// Starts the clock. The first call wins, so the earliest caller sets the zero.
 pub fn begin() {
@@ -40,6 +41,33 @@ pub fn mark(name: &'static str) {
 pub fn set_backend(name: &str) {
     if let Ok(mut b) = BACKEND.lock() {
         *b = name.to_string();
+    }
+}
+
+/// Notes the graphics adapter's name (such as "NVIDIA GeForce RTX 3060 Ti"), for the debug plate.
+pub fn set_adapter(name: &str) {
+    if let Ok(mut a) = ADAPTER.lock() {
+        *a = name.to_string();
+    }
+}
+
+/// The adapter's name, or "-" before the device is made.
+pub fn adapter() -> String {
+    let name = ADAPTER.lock().map(|a| a.clone()).unwrap_or_default();
+    if name.is_empty() {
+        "-".to_string()
+    } else {
+        name
+    }
+}
+
+/// The graphics backend (Vulkan, Metal or DX12), or "-" before the device is made.
+pub fn backend() -> String {
+    let b = BACKEND.lock().map(|b| b.clone()).unwrap_or_default();
+    if b.is_empty() {
+        "-".to_string()
+    } else {
+        b
     }
 }
 

@@ -90,11 +90,19 @@ impl Gpu {
         let mut calls = 0;
         if let Some(c) = self.culler.as_mut() {
             c.write_params(&self.queue, frustum);
-            let timing = self.timer.as_ref().map(|t| t.compute(gpu_time::CULL_A));
+            let timing = self
+                .timer
+                .as_ref()
+                .filter(|t| t.armed())
+                .map(|t| t.compute(gpu_time::CULL_A));
             c.cull(&self.device, &mut encoder, &self.pool, timing);
         }
         {
-            let timing = self.timer.as_ref().map(|t| t.render(gpu_time::MAIN));
+            let timing = self
+                .timer
+                .as_ref()
+                .filter(|t| t.armed())
+                .map(|t| t.render(gpu_time::MAIN));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -163,7 +171,11 @@ impl Gpu {
         lap.end(crate::frame_stats::WORLD_DRAW);
         // Water comes last so it blends over all the opaque world.
         {
-            let timing = self.timer.as_ref().map(|t| t.render(gpu_time::WATER));
+            let timing = self
+                .timer
+                .as_ref()
+                .filter(|t| t.armed())
+                .map(|t| t.render(gpu_time::WATER));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main 2"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -400,7 +412,7 @@ impl Gpu {
         gpu_time::slow("submit", t_submit);
         self.waits[1] = t_submit.elapsed().as_secs_f32() * 1e3;
         let t_timer = Instant::now();
-        if let Some(t) = self.timer.as_mut() {
+        if let Some(t) = self.timer.as_mut().filter(|t| t.busy()) {
             t.after_submit();
             t.collect(&self.device);
         }

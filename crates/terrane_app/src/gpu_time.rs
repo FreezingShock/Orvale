@@ -1,5 +1,10 @@
-//! GPU timing for the chunk passes, and a check for slow frame phases. Both are off unless `TERRANE_GPU_TIME`
-//! is set. Enable them on the PC with `set TERRANE_GPU_TIME=1` before `terrane_app`.
+//! GPU timing for the chunk passes, and a check for slow frame phases.
+//!
+//! The timer exists whenever the adapter has timestamp queries, but it only records while it is armed (`arm`): the
+//! debug plate arms it while F3 shows the compact or full preset, so the GPU row has a reading, and with F3 on the
+//! FPS plate alone no pass writes a timestamp. The PC bench (10 Dec, 3060 Ti) found no cost: p50 4.83 ms against
+//! 4.82 ms. `TERRANE_GPU_TIME=1` arms it for the whole run and turns on the stderr medians and the slow-phase check
+//! (`slow`). `TERRANE_GPU_TIME=0` keeps the timer out of the device altogether.
 //!
 //! GPU timing needs the TIMESTAMP_QUERY feature. Each timed pass writes a timestamp when it starts and when
 //! it ends. At the end of the frame the values are copied into a small ring of staging buffers. They are read
@@ -52,17 +57,25 @@ const SLOW_MS: f64 = 50.0;
 
 fn requested() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("TERRANE_GPU_TIME").is_some())
+    *ON.get_or_init(|| std::env::var("TERRANE_GPU_TIME").is_ok_and(|v| v != "0"))
 }
 
-/// True when the timer should run: the environment asks for it and the adapter has timestamp queries.
-/// Prints a note when the environment asks for it but the adapter cannot.
+/// True when `TERRANE_GPU_TIME=0` keeps the timer out of the device.
+fn switched_off() -> bool {
+    static OFF: OnceLock<bool> = OnceLock::new();
+    *OFF.get_or_init(|| std::env::var("TERRANE_GPU_TIME").is_ok_and(|v| v == "0"))
+}
+
+/// True when the timer should be made: the adapter has timestamp queries and `TERRANE_GPU_TIME=0` is not set.
+/// Prints a note when the environment asks for timing but the adapter cannot.
 pub fn enabled(adapter_has_timestamps: bool) -> bool {
-    if !requested() {
+    if switched_off() {
         return false;
     }
     if !adapter_has_timestamps {
-        eprintln!("TERRANE_GPU_TIME: this adapter has no timestamp queries; timing is off");
+        if requested() {
+            eprintln!("TERRANE_GPU_TIME: this adapter has no timestamp queries; timing is off");
+        }
         return false;
     }
     true
@@ -102,6 +115,10 @@ pub struct GpuTimer {
     samples: [Vec<f64>; PASSES + 1],
     /// Frames whose timestamps could not be taken because every staging slot was still in use.
     skipped: u32,
+    /// The last whole-frame GPU time read back, in milliseconds (cull start to water end), for the debug plate.
+    last_ms: Option<f32>,
+    /// True while passes record timestamps. See `arm`.
+    armed: bool,
     /// Passes that were recorded with timestamps this frame (bit `p` for pass `p`). Cleared by `resolve`.
     ran: AtomicU32,
 }
@@ -140,8 +157,30 @@ impl GpuTimer {
             pending: None,
             samples: std::array::from_fn(|_| Vec::with_capacity(WINDOW)),
             skipped: 0,
+            last_ms: None,
+            armed: requested(),
             ran: AtomicU32::new(0),
         }
+    }
+
+    /// Arm or disarm the timer for the next frame. `TERRANE_GPU_TIME=1` keeps it armed. A timer that was off starts
+    /// with no reading, so a stale one is not shown.
+    pub fn arm(&mut self, on: bool) {
+        let on = on || requested();
+        if on && !self.armed {
+            self.last_ms = None;
+        }
+        self.armed = on;
+    }
+
+    /// True while passes record timestamps this frame.
+    pub fn armed(&self) -> bool {
+        self.armed
+    }
+
+    /// True while the frame must still resolve, map or read back: armed, or a slot is still in flight.
+    pub fn busy(&self) -> bool {
+        self.armed || self.pending.is_some() || self.slots.iter().any(|s| s.busy)
     }
 
     /// Timestamps for a compute pass `pass` (one of the constants above).
@@ -172,6 +211,9 @@ impl GpuTimer {
     /// Copies this frame's timestamps into a free staging slot. Call once, after the last timed pass and
     /// before the frame's encoder is finished.
     pub fn resolve(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        if !self.armed {
+            return;
+        }
         let ran = self.ran.swap(0, Ordering::Relaxed);
         let Some(i) = self.slots.iter().position(|s| !s.busy) else {
             self.skipped += 1;
@@ -201,6 +243,11 @@ impl GpuTimer {
         });
     }
 
+    /// The last whole-frame GPU time read back, in milliseconds, or None before the first one.
+    pub fn last_ms(&self) -> Option<f32> {
+        self.last_ms
+    }
+
     /// Reads back every slot the GPU has finished. Never waits. Prints the medians every `WINDOW` samples.
     pub fn collect(&mut self, device: &wgpu::Device) {
         let _ = device.poll(wgpu::PollType::Poll);
@@ -221,13 +268,19 @@ impl GpuTimer {
             slot.buf.unmap();
             slot.busy = false;
             slot.ready.store(false, Ordering::SeqCst);
-            for (p, &m) in ms.iter().enumerate() {
-                // A pass that did not run this frame has no timestamps, so it adds no sample.
-                if !m.is_nan() {
-                    self.samples[p].push(m);
-                }
+            if let Some(&total) = ms.get(PASSES).filter(|m| !m.is_nan()) {
+                self.last_ms = Some(total as f32);
             }
-            due |= self.samples[PASSES].len() >= WINDOW;
+            // The stderr medians are for `TERRANE_GPU_TIME=1` runs; the debug plate only needs `last_ms`.
+            if requested() {
+                for (p, &m) in ms.iter().enumerate() {
+                    // A pass that did not run this frame has no timestamps, so it adds no sample.
+                    if !m.is_nan() {
+                        self.samples[p].push(m);
+                    }
+                }
+                due |= self.samples[PASSES].len() >= WINDOW;
+            }
         }
         if due {
             self.report();

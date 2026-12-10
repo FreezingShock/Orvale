@@ -20,9 +20,9 @@ App (`crates/terrane_app/src/hud/`):
 - `craft.rs`: the crafting window. Opened from the Pack's crafting button. A search bar filters `recipe::all()`. A click
   crafts from the bag (`craft`). `show`, `paint_button`.
 - `preview.rs`: the dwarf shown in the Pack. The head follows the pointer; the body turns a little after.
-- `readout.rs`: the top-right debug readout. The coordinate plate is on top by default; F3 opens the larger panel. Pure
-  helpers: `block_of`, `chunk_of`, `speed`, `state`, `coords`, `rows`. `show(ctx, meter, look, info)`.
-- `fps.rs`: the FPS plate (`FpsMeter`), with frame time in milliseconds, in the shared plate style.
+- `readout.rs`: the top-left debug readout. The coordinate plate is on top; under it the FPS plate, which F3 grows into a card or a two-column panel (`fps::Preset`: FPS only, Compact, Full). `Layout::build` makes the rows from an `Info` four times a second and on a preset change; `show(ctx, meter, layout, look, info)` paints them; `Layout::step` eases the size. Pure helpers: `block_of`, `chunk_of`, `speed`, `state`, `coords`, `clip`.
+- `fps.rs`: `Preset`, the FPS plate's `FpsMeter` (smoothed frame time, CPU and display-wait ms, the history and its stats) and `paint_header`, the plate's top row, in the shared plate style.
+- `frame_graph.rs`: the ring of the last 240 frame times: graph bars, the scale steps, the 1% low and the worst frame. No allocation per frame; the sorting stats run on the readout's 4 Hz tick.
 - `item_title.rs`: the name of the selected hotbar item, shown when the selection changes, then faded. `ItemTitle::update`,
   `lift` (moves the sprint bar out of the way), `pin`.
 - `model.rs`: every item's look in three places, from one model per item (`orvale_core::item_look`): the icon (`icon_pixels`,
@@ -46,8 +46,7 @@ the bag. Drawing: egui for the 2D panels; `draw_drops` and the held model use `a
 - Each item has one model; icon, drop and held item come from it, so they always agree (decision 2026-12-04, item models).
 - The item title's lift shares space with the sprint bar; change both together.
 - Items on the ground are not saved (see `game/player-save-and-settings.md`).
-- The F3 readout and the FPS plate are both top-left in Nate's current direction (5 Dec). Check the readout's `show`
-  before you change its placement.
+- The FPS plate and the F3 panel are one plate (10 Dec): the FPS row is its header and F3 steps its preset. Rows are cached in `Layout`; do not format strings in `show`. GPU ms comes from the pass timer, which is armed only while the preset is Compact or Full (`gpu_time::GpuTimer::arm`); `TERRANE_GPU_TIME=1` arms it always, `=0` keeps it out of the device. The coordinates plate stays above in every preset. Decision: `memory/decisions/2026/2026-12-10-debug-plate-presets.md`.
 - Crafting previews should require the real counts (Nate approved 4 Dec). A recipe needs a drop source for each
   ingredient (`docs/pitfalls/items-and-recipes.md`).
 - `hud/` names the game (it is on `KNOWN_BREAKS`). New HUD text and rules go in `orvale` where they can, not here.
@@ -67,7 +66,7 @@ the bag. Drawing: egui for the 2D panels; `draw_drops` and the held model use `a
 - The Pack's open and close is `Hud::pack_motion` (a `motion::Tween`, set with `Hud::set_pack_open`). The Pack rises 28 px and
   fades with its glass layer; the bag rows come in one after another. The Pack is drawn while that motion runs. Its rows
   are recorded where they are drawn, so drops hit the rows the player sees.
-- Look: capture `hud_chat_box`, `hud_drops_close`, `hud_tip_tool`, `fps_debug`, `fps_aim`, `item_feel`
+- Look: capture `hud_chat_box`, `hud_drops_close`, `hud_tip_tool`, `fps_compact`, `fps_debug`, `fps_aim`, `item_feel`
   (`rendering/capture-and-profiling.md`). Drops and feel need a run.
 
 ## Related decisions
