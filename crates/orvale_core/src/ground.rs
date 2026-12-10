@@ -126,7 +126,6 @@ impl PlantContent for GroundPlants {
         out: &mut Vec<Prop>,
     ) {
         crate::carpentry::rail_props(block, x, y, z, near, out);
-        crate::panes::props(block, x, y, z, near, out);
     }
 
     fn placed(
@@ -144,9 +143,6 @@ impl PlantContent for GroundPlants {
         }
         if let Some(post) = crate::carpentry::post_prop(block, x, y, z) {
             return Some(post);
-        }
-        if let Some(stair) = crate::stairs::prop(block, x, y, z, near) {
-            return Some(stair);
         }
         let found = if crate::blocks::def(block)?.name == "grass_tuft" {
             // A placed tuft draws from the generated grass's own variants, tinted and stepped the same way.

@@ -1,7 +1,7 @@
 name: CI
 
 # Required checks for main (set in the branch ruleset, names must match exactly):
-#   core-tests, app-windows, app-macos
+#   core-tests, app-windows. app-macos runs on pushes to main and by hand, so it is not required (9 Dec 2026).
 # lint is informational until the existing rustfmt and clippy debt is cleared.
 #
 # Docs-only pull requests skip the two app builds. A skipped job reports as passing for a
@@ -65,6 +65,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test terrane_core (must stay green, no dependencies, no graphics)
         run: cargo test --release -p terrane_core
       - name: Test orvale (settings file and version; no graphics)
@@ -79,27 +80,104 @@ jobs:
       - name: Docs and convention drift check (ratchet, see docs/workflow/drift-baseline.txt)
         run: sh tools/check_drift.sh --strict
 
-  app-windows:
-    name: app-windows
+  # Picks where app-windows runs: the PC ("nate-pc") when it is online, otherwise GitHub's windows-latest.
+  # Override with the repo variable WINDOWS_SELF_HOSTED: "true" forces the PC, "false" forces GitHub's machine.
+  # Fork pull requests always use GitHub's machine. Needs the repo secret RUNNER_STATUS_TOKEN (a fine-grained
+  # token with Administration: read on this repo). It falls back to the older UPDATE_BRANCH_TOKEN secret, and without
+  # either the job uses GitHub's machine.
+  pick-runner:
+    name: pick-runner
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runner: ${{ steps.pick.outputs.runner }}
+    steps:
+      - name: Choose self-hosted or GitHub's Windows machine
+        id: pick
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN || secrets.UPDATE_BRANCH_TOKEN }}
+          OVERRIDE: ${{ vars.WINDOWS_SELF_HOSTED }}
+          REPO: ${{ github.repository }}
+          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          choose() {
+            echo "runner=$1" >> "$GITHUB_OUTPUT"
+            echo "Windows runner: $1 ($2)"
+          }
+          if [ "$OVERRIDE" = "false" ]; then choose github-hosted "manual override WINDOWS_SELF_HOSTED=false"; exit 0; fi
+          if [ "$FORK" = "true" ]; then choose github-hosted "fork pull request"; exit 0; fi
+          if [ "$OVERRIDE" = "true" ]; then choose self-hosted "manual override WINDOWS_SELF_HOSTED=true"; exit 0; fi
+          if [ -z "$GH_TOKEN" ]; then choose github-hosted "RUNNER_STATUS_TOKEN secret not set"; exit 0; fi
+          # A failed API call stops here with its error text, and the job uses GitHub's machine.
+          if ! out=$(gh api "repos/$REPO/actions/runners?per_page=100" 2>&1); then
+            choose github-hosted "runner API call failed: $(printf '%s' "$out" | head -c 300)"
+            exit 0
+          fi
+          state=$(printf '%s' "$out" | jq -r '.runners[] | select(.name == "nate-pc") | .status' | head -1)
+          if [ "$state" = "online" ]; then
+            choose self-hosted "nate-pc is online"
+          else
+            choose github-hosted "nate-pc is ${state:-missing or the API call failed}"
+          fi
+
+  app-windows:
+    name: app-windows
+    needs: [changes, pick-runner]
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    # See pick-runner above. Self-hosted only when it picked the PC. A queued job waits for the PC; if the PC goes
+    # offline after the pick, the job waits in GitHub's queue until the PC returns (GitHub does not time out queued jobs
+    # against timeout-minutes), so cancel it by hand in that case.
+    runs-on: ${{ needs.pick-runner.outputs.runner == 'self-hosted' && fromJSON('["self-hosted","Windows","X64"]') || 'windows-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      # Self-hosted only: keep the PC responsive while a build runs. Lower the runner's priority so the game and
+      # the desktop win the CPU, and cap cargo's parallel jobs (12 of 24 threads). GitHub's machine skips both.
+      - name: Keep the PC responsive (self-hosted only)
+        if: ${{ needs.pick-runner.outputs.runner == 'self-hosted' }}
+        # Windows PowerShell (always installed on Windows), not pwsh, and never fails the job: a missed priority only
+        # costs responsiveness, not a result.
+        shell: powershell
+        run: |
+          try {
+            Get-Process -Name 'Runner.Worker' -ErrorAction SilentlyContinue | ForEach-Object { $_.PriorityClass = 'BelowNormal' }
+          } catch {
+            Write-Host "Could not lower the runner priority: $_"
+          }
+          "CARGO_BUILD_JOBS=12" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        continue-on-error: true
+      # Self-hosted only: the toolchain action runs bash. Git for Windows provides bash, so put its bin folder on PATH
+      # for the steps after this one, and stop with a clear message if it isn't installed.
+      - name: Put Git for Windows bash on PATH (self-hosted only)
+        if: ${{ needs.pick-runner.outputs.runner == 'self-hosted' }}
+        shell: powershell
+        run: |
+          $gitBin = 'C:\Program Files\Git\bin'
+          if (-not (Test-Path (Join-Path $gitBin 'bash.exe'))) {
+            Write-Error "bash.exe not found in $gitBin. Install Git for Windows on the PC."
+            exit 1
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $gitBin
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - name: Build terrane_app (release)
-        run: cargo build --release -p orvale_game -p orvale_launcher --locked
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # One build of the binaries and the test binaries. The test step then runs without compiling again.
+      - name: Build terrane_app and the test binaries (release)
+        shell: powershell
+        run: cargo build --release -p orvale_game -p orvale_launcher -p orvale_core -p terrane_app --locked --bins --tests
       - name: Test orvale, the game UI, terrane_app and the launcher (no GPU)
+        shell: powershell
         run: cargo test --release -p orvale_core -p orvale_game -p terrane_app -p orvale_launcher --locked
 
   app-macos:
     name: app-macos
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    # Not on pull requests: macOS is checked on each push to main and by hand (workflow_dispatch).
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' && github.event_name != 'pull_request' }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -108,13 +186,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - name: Build terrane_app (release)
-        run: cargo build --release -p orvale_game -p orvale_launcher --locked
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # One build of the binaries and the test binaries. The test step then runs without compiling again.
+      - name: Build terrane_app and the test binaries (release)
+        run: cargo build --release -p orvale_game -p orvale_launcher -p orvale_core -p terrane_app --locked --bins --tests
       - name: Test orvale, the game UI, terrane_app and the launcher (no GPU)
         run: cargo test --release -p orvale_core -p orvale_game -p terrane_app -p orvale_launcher --locked
 
   lint:
     name: lint
+    # Runs on pushes to main only, so PRs do not queue an informational job. It stays informational.
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     continue-on-error: true
@@ -126,6 +208,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: rustfmt
         run: cargo fmt --all -- --check
       - name: clippy (terrane_core only; the app needs a GPU stack only for running, not linting)

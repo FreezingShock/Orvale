@@ -97,6 +97,8 @@ impl App {
         self.fps.tick((now - self.last).as_secs_f32());
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
         let dt = self.pacer.step((now - self.last).as_secs_f32());
+        // The HUD's hide move eases with the frame time, so a hold or a repaint never skips the middle of it.
+        self.ui_shown.step(dt);
         self.last = now;
         // The equipped-item title follows the selected hotbar key and the item in it.
         {
@@ -160,6 +162,11 @@ impl App {
                 break;
             }
             let received = self.from_world.try_recv();
+            // The world counted each mesh, solid and prop it sent (see `worker::send_batch`); this one is taken.
+            if let Ok(Msg::Mesh(..) | Msg::Solid(..) | Msg::Props(..)) = &received {
+                self.backlog
+                    .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            }
             // Only streaming work counts toward the settle gate. The stats heartbeat, the aim target and the
             // pending count are not chunk work, so a still camera with nothing to load can still settle.
             msgs += (received.is_ok()
@@ -181,6 +188,7 @@ impl App {
                         bytemuck::cast_slice(&verts),
                         ranges,
                         lamps,
+                        &extra.fringe,
                     );
                 }
                 Ok(Msg::Drop(p)) => {
@@ -354,13 +362,20 @@ impl App {
                 Err(_) => break,
             }
         }
+        crate::load_log::add(crate::load_log::Stage::Upload, t_recv.elapsed());
         // A capture's sample drops go down once the terrain under them has arrived: the capture waits for `synced`.
         if self.capture.as_ref().is_none_or(|c| c.synced) {
             if let Some((eye, forward)) = self.hud.demo_drops.take() {
                 let collision = &self.collision;
+                let plank = std::mem::take(&mut self.hud.demo_plank);
                 crate::hud::spawn_demo(&mut self.hud, eye, forward, |spot| {
                     floor_of(collision, spot)
                 });
+                if plank {
+                    crate::hud::spawn_plank_demo(&mut self.hud, eye, forward, |spot| {
+                        floor_of(collision, spot)
+                    });
+                }
             }
         }
         // Prop buffers upload on a time budget, so a burst of chunks cannot stall one frame.
@@ -377,8 +392,8 @@ impl App {
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
         let fov = self.settings.fov_rad() * self.player.fov;
         let tan = (fov / 2.0).tan();
-        let view_proj =
-            Mat4::perspective_rh(fov, aspect, NEAR, 9000.0) * Mat4::look_to_rh(eye, fwd, Vec3::Y);
+        let view_proj = glam::camera::rh::proj::directx::perspective(fov, aspect, NEAR, 9000.0)
+            * glam::camera::rh::view::look_to_mat4(eye, fwd.normalize(), Vec3::Y);
         // A capture pose may carry its own sun (the sea presets); otherwise the game's sun applies. A pose
         // with its own sun redraws the sun's depth map every frame, since the map is keyed on the box alone.
         // The light comes from the sun by day and the moon by night (see app/sky.rs).
@@ -411,7 +426,11 @@ impl App {
         // A/B night shots darker and flatter, since the baked corners only add a small warm lift. The baked light
         // then sits on top of the pools, so B is brighter and warmer than A, not a replacement for it.
         let lantern = 0.2 + 0.8 * night;
-        let env = [lantern, night, smooth, 0.0];
+        // w: leaf texel dissolve (shader.wgsl leaf_texels_ramped). Off unless TERRANE_LEAF_RAMP=1.
+        static LEAF_RAMP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let leaf_ramp =
+            *LEAF_RAMP.get_or_init(|| std::env::var("TERRANE_LEAF_RAMP").as_deref() == Ok("1"));
+        let env = [lantern, night, smooth, if leaf_ramp { 1.0 } else { 0.0 }];
         let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
         self.buttons.view_proj = view_proj;
@@ -469,8 +488,17 @@ impl App {
             gpu.config.format,
             wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
         );
-        let shot =
-            shooting.then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
+        // A launch-splash picture, if `TERRANE_SPLASH_AT` asks for one now (see `app/splash.rs`).
+        let captured = self.capture.is_some() || self.script.is_some();
+        // Only once the first frame has drawn, so a picture shows the window's real contents.
+        let splash_name = if captured || !self.first_drawn {
+            None
+        } else {
+            self.splash
+                .shot_due(std::time::Instant::now(), self.started)
+        };
+        let shot = (shooting || splash_name.is_some())
+            .then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
         lap.end(crate::frame_stats::UNIFORMS);
         // The glass panels of this frame's menu, if the menu is open.
         let panels: &[Panel] = if self.game.menu_open() {
@@ -490,10 +518,21 @@ impl App {
             .set_origin([self.player.pos.x, self.player.pos.y, self.player.pos.z]);
         gpu.pool.instant = self.capture.is_some();
         gpu.advance_pool(dt, self.spawn_settle);
+        // With TERRANE_GPU_TIME=f3, GPU pass timing runs while F3 shows the compact or full preset (see `gpu_time.rs`).
+        if let Some(t) = gpu.timer.as_mut() {
+            t.arm(self.fps.expanded());
+        }
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
         };
         self.triangles = triangles;
+        // What this frame cost the CPU (its own work, not the waits on the display) feeds the debug plate.
+        {
+            let [acquire, _, present] = gpu.waits;
+            let total = t_frame.elapsed().as_secs_f32() * 1e3;
+            self.fps
+                .record_work(dt, (total - acquire - present).max(0.0), acquire + present);
+        }
         // The draw's own spans come from inside `draw`; the time since the last mark is the draw's share.
         let mut spans = lap.ms;
         for (s, &d) in spans.iter_mut().zip(gpu.spans.iter()) {
@@ -519,9 +558,35 @@ impl App {
                 }
             }
         }
+        if let (Some(shot), Some(name)) = (shot.as_ref(), splash_name) {
+            let rgba = shot.read(&gpu.device);
+            let dir = std::env::var_os("TERRANE_SPLASH_OUT").map_or_else(
+                || std::path::PathBuf::from("splash-shots"),
+                std::path::PathBuf::from,
+            );
+            let path = dir.join(format!("{name}.png"));
+            let saved = std::fs::create_dir_all(&dir)
+                .and_then(|()| crate::capture::write_png(&path, &rgba, shot.width, shot.height));
+            match saved {
+                Ok(()) => eprintln!("splash: saved {}", path.display()),
+                Err(e) => eprintln!("splash: picture failed: {e}"),
+            }
+        }
         lap.end(crate::frame_stats::READBACK);
         spans[crate::frame_stats::READBACK] += lap.ms[crate::frame_stats::READBACK];
+        // The first frame is on screen: show the game window and tell the splash. This runs with or without frame
+        // stats. Captures and scripted runs keep their window hidden.
+        if !self.first_drawn {
+            self.first_drawn = true;
+            if !self.window_shown && self.capture.is_none() && self.script.is_none() {
+                self.window_shown = true;
+                gpu.window.set_visible(true);
+            }
+        }
         self.frames += 1;
+        if let Some(ml) = self.mem_log.as_mut() {
+            ml.tick(now, &gpu.pool, &self.world_stats);
+        }
         if let Some(fs) = self.frame_stats.as_mut() {
             let [acquire, submit, present] = gpu.waits;
             let total = t_frame.elapsed().as_secs_f32() * 1e3;
@@ -545,6 +610,7 @@ impl App {
             } else if !self.startup_settled && fs.settled() {
                 self.startup_settled = true;
                 crate::startup::mark("settled");
+                crate::test_fault::fire(&gpu.device);
                 fs.note(&crate::startup::line());
             }
         }
@@ -697,7 +763,7 @@ impl App {
                 self.hud.hidden = !(p.name.starts_with("hud_") || p.name.starts_with("item_"));
                 crate::gpu_time::set_label(&p.name);
                 self.fps.capture_on = p.name.starts_with("fps_");
-                self.fps.expanded = matches!(p.name.as_str(), "fps_debug" | "fps_aim" | "fps_ram");
+                self.fps.preset = crate::hud::fps::Preset::for_capture(&p.name);
                 self.item_title.pin(
                     p.name.starts_with("hud_title")
                         || p.name.starts_with("hud_shift")
@@ -729,6 +795,7 @@ impl App {
                         forward,
                         p.name.starts_with("hud_drops"),
                     );
+                    self.hud.demo_plank = p.name == "hud_drops_plank";
                     if matches!(p.name.as_str(), "hud_tools" | "hud_tip_tool") {
                         crate::hud::tools_demo(&mut self.hud, &mut self.profile);
                     }

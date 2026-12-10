@@ -86,6 +86,30 @@ impl<T> LockCache<T> for Mutex<T> {
     }
 }
 
+/// Entry counts of the generator's caches (see `Generator::cache_counts`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CacheCounts {
+    pub column_sets: usize,
+    pub columns_per_set: usize,
+    pub tree_cells: usize,
+    pub column_bytes: usize,
+}
+
+/// Whether `TERRANE_DRY_MEMO=1` caches `cell_is_dry` per cell. Off by default. The answer is the same either way.
+fn dry_memo_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_DRY_MEMO").is_some_and(|v| v == "1"))
+}
+
+/// Cells kept per thread by `cell_is_dry` when the memo is on.
+const DRY_MEMO_MAX: usize = 1 << 16;
+
+thread_local! {
+    /// `cell_is_dry` answers by (aligned x, aligned z, cell size, seed).
+    static DRY_CELLS: std::cell::RefCell<HashMap<(i32, i32, i32, u64), bool>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
 pub struct Generator {
     pub terrain: Terrain,
     columns: Mutex<ColumnMap>,
@@ -93,6 +117,9 @@ pub struct Generator {
     tree_cols: [Mutex<HashMap<(i32, i32), Column>>; TREE_SHARDS],
     /// The world border, if the game sets one. A chunk that does not overlap it is never generated: it is air.
     pub limit: Option<crate::bounds::Limit>,
+    /// Levels 2 and up take the lowest fine ground near the sea exactly, so no coarse cell hides fine water
+    /// (`TERRANE_FINE_WATER=1`). Off by default: terrain stays as it was, and the exact search costs load time.
+    pub exact_near_sea: bool,
 }
 impl Generator {
     pub fn new(plan: Arc<WorldPlan>) -> Self {
@@ -101,6 +128,7 @@ impl Generator {
             columns: Mutex::new(HashMap::new()),
             tree_cols: std::array::from_fn(|_| Mutex::new(HashMap::new())),
             limit: None,
+            exact_near_sea: std::env::var("TERRANE_FINE_WATER").is_ok_and(|v| v == "1"),
         }
     }
     /// Whether `pos` lies wholly past the world border, so it is not generated and reads as air.
@@ -119,6 +147,7 @@ impl Generator {
             h: 0.0,
             on_trail: false,
             trail_coarse: false,
+            trail_near: false,
             water: SEA,
             water_near: SEA,
         };
@@ -276,6 +305,47 @@ impl Generator {
                 for i in 1..=CS {
                     let c = &mut cols[(i - 1) + (k - 1) * CS];
                     c.low = window_low(&hs, n, i, k);
+                    if self.exact_near_sea && (SEA - 12..=SEA + 12).contains(&c.low) {
+                        // Levels 2 and up: the 3x3 centre window misses dips inside the cell (up to 5 blocks at
+                        // level 4), so a cell could show solid ground where a fine column under it is under water.
+                        // Only this cell's own fine columns count, as at level 1. Sparse samples first; the full scan
+                        // only where a dip between the samples could reach under the sea.
+                        let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
+                        let offs = |c: i32| -> Vec<i32> {
+                            let mut v: Vec<i32> =
+                                (0..c).filter(|&o| c <= 4 || o % (c / 4) == 0).collect();
+                            if c > 4 && v.last() != Some(&(c - 1)) {
+                                v.push(c - 1);
+                            }
+                            v
+                        };
+                        let (sx, sz) = (offs(cell), offs(cell));
+                        let mut sparse = i32::MAX;
+                        'sparse: for &b in &sz {
+                            for &a in &sx {
+                                let (hf, _) = self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
+                                sparse = sparse.min(hf.floor() as i32);
+                                if sparse < SEA {
+                                    break 'sparse;
+                                }
+                            }
+                        }
+                        let mut low = sparse;
+                        if (SEA..SEA + 4).contains(&sparse) {
+                            low = i32::MAX;
+                            'scan: for b in 0..cell {
+                                for a in 0..cell {
+                                    let (hf, _) =
+                                        self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
+                                    low = low.min(hf.floor() as i32);
+                                    if low < SEA {
+                                        break 'scan;
+                                    }
+                                }
+                            }
+                        }
+                        c.low = low;
+                    }
                     // The lowest water over the wet columns of the window. The highest would lift a river's upstream
                     // level over the cells downstream of it, and a lake's over the slope below it: a flat sheet
                     // floating over the ground. Too low only trims a cell's top, which the next level in shows.
@@ -306,6 +376,21 @@ impl Generator {
             map.clear();
         }
         map.insert((lod, cx, cz), cols);
+    }
+    /// How many column sets and tree-candidate cells the caches hold now, and the bytes of one entry of each. For the
+    /// memory log (`TERRANE_MEM_LOG`). Each cache is capped (see `put_columns` and `tree_column`).
+    pub fn cache_counts(&self) -> CacheCounts {
+        let sets = self.columns.lock_cache();
+        let column_sets = sets.len();
+        let columns_per_set: usize = sets.values().next().map_or(0, |v| v.len());
+        drop(sets);
+        let tree_cells = self.tree_cols.iter().map(|s| s.lock_cache().len()).sum();
+        CacheCounts {
+            column_sets,
+            columns_per_set,
+            tree_cells,
+            column_bytes: std::mem::size_of::<Column>(),
+        }
     }
     /// Whether the column set under chunk footprint (`lod`, `cx`, `cz`) is already in memory.
     pub fn has_columns(&self, lod: u8, cx: i32, cz: i32) -> bool {
@@ -461,6 +546,28 @@ impl Generator {
     /// aligned to the level's grid, so each level asks the same question about the same ground.
     fn cell_is_dry(&self, x: i32, z: i32, cell: i32) -> bool {
         let (x0, z0) = (x.div_euclid(cell) * cell, z.div_euclid(cell) * cell);
+        if !dry_memo_on() {
+            return self.cell_is_dry_exact(x0, z0, cell);
+        }
+        // The same cell is asked for by every column under it, and a far cell has cell² surface reads. The answer
+        // is a pure function of the seed and the cell, so the memo cannot change it.
+        let key = (x0, z0, cell, self.terrain.plan.seed);
+        if let Some(v) = DRY_CELLS.with(|m| m.borrow().get(&key).copied()) {
+            return v;
+        }
+        let v = self.cell_is_dry_exact(x0, z0, cell);
+        DRY_CELLS.with(|m| {
+            let mut m = m.borrow_mut();
+            if m.len() >= DRY_MEMO_MAX {
+                m.clear();
+            }
+            m.insert(key, v);
+        });
+        v
+    }
+
+    /// `cell_is_dry` for an aligned cell, computed from the terrain.
+    fn cell_is_dry_exact(&self, x0: i32, z0: i32, cell: i32) -> bool {
         // Only the ground height is needed. A column's height is the floor of `terrain.height` at its
         // position, so this answers exactly as the full column did, without building biome and colour.
         (0..cell).all(|a| {

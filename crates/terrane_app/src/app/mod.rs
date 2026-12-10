@@ -10,14 +10,16 @@ mod input;
 mod notify;
 mod script;
 mod sky;
+mod splash;
 mod swings;
 mod switcher;
 
 use crate::capture::Capture;
-use terrane_core::block::BlockId;
 
 /// The title intro's time in a capture when TERRANE_INTRO_AT is not set: the finished intro.
 const CAPTURE_INTRO_TIME: f32 = 9.0;
+/// Frames a second while a menu is open and the player set no frame cap (see `about_to_wait`).
+const MENU_FRAME_CAP: u32 = 60;
 use crate::game::{Act, Game, MenuIo};
 use crate::player::Player;
 use crate::render::Gpu;
@@ -59,6 +61,8 @@ struct App {
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
+    /// Mesh, solid and prop messages the world has sent and the app has not yet taken (see `worker::MESH_BACKLOG`).
+    backlog: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     world_thread: Option<std::thread::JoinHandle<()>>,
     /// Worker threads of worlds that were replaced by a seed change. Each one saves its chunks in the
     /// background; they are joined when the app closes.
@@ -86,6 +90,10 @@ struct App {
     last: Instant,
     /// When the app started; the wave clock counts from here (see `wave_clock`).
     started: Instant,
+    /// Whether the game window has been shown. A game window starts hidden and shows after its first frame.
+    window_shown: bool,
+    /// The launch splash's clock (see `splash.rs`).
+    splash: splash::Splash,
     pacer: pacing::Pacer,
     vsync: bool,
     hz: f32,
@@ -95,12 +103,16 @@ struct App {
     fps_at: Instant,
     /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
     frame_stats: Option<frame_stats::FrameStats>,
+    /// Set when TERRANE_MEM_LOG is set: the memory breakdown goes to that file (see `mem_log.rs`).
+    mem_log: Option<crate::mem_log::MemLog>,
     /// The FPS counter's smoothed frame time (see `hud/fps.rs`).
     fps: crate::hud::fps::FpsMeter,
     /// The top right readout as of the last sample, and when the next one is due (see `chat_keys.rs`). Sampled four
     /// times a second, so the text is not rebuilt every frame.
     readout_shown: crate::hud::readout::Info,
     readout_next: f32,
+    /// The rows of the open debug plate, built from `readout_shown` (see `hud/readout.rs`, `Layout`).
+    readout_layout: crate::hud::readout::Layout,
     /// The world thread's numbers for the overlay: memory, mesh queue and biome (see `worker::WorldStats`).
     world_stats: crate::worker::WorldStats,
     /// The equipped-item title above the hotbar, and how far the sprint bar has lifted for it (see `hud/item_title.rs`).
@@ -155,6 +167,10 @@ struct App {
     save: orvale_core::save::Saver,
     /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
     hud_panels: Vec<terrane_ui::glass::Panel>,
+    /// The HUD's show and hide move (the hide bind, F1 by default). At rest it reads 1 when the HUD is shown.
+    ui_shown: terrane_ui::motion::Tween,
+    /// Whether the player has hidden the HUD with the hide bind. The move in `ui_shown` follows it.
+    ui_hidden: bool,
     /// When Space was last pressed, for the double tap that toggles flight.
     last_space: Option<std::time::Instant>,
     /// The chat lines and the command box (see `chat.rs` and `chat_keys.rs`).
@@ -170,6 +186,8 @@ struct App {
     /// Whether the launch timeline was written after the first frame, and after the window first settled.
     startup_logged: bool,
     startup_settled: bool,
+    /// Whether a frame has been drawn to the window (set after the first `gpu.draw`, with or without frame stats).
+    first_drawn: bool,
     /// The world map: its thread's link, the tile textures and the fullscreen map's state (see `map`).
     map: crate::map::MapView,
 }
@@ -202,7 +220,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
     let on_battery = crate::power::on_battery();
-    let (to_world, from_world, world_thread, map_link) = worker::start_world(
+    let (to_world, from_world, world_thread, map_link, backlog) = worker::start_world(
         seed,
         view,
         settings.effective_leaf_quality(settings.saver_on(on_battery)),
@@ -247,6 +265,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         gpu: None,
         to_world,
         from_world,
+        backlog,
         world_thread: Some(world_thread),
         retired: Vec::new(),
         player: Player::new(pos, start_yaw, start_pitch),
@@ -264,15 +283,19 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         cheat_speed: 1.0,
         last: Instant::now(),
         started: Instant::now(),
+        window_shown: false,
+        splash: splash::Splash::from_env(),
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
         hz: pacing::FALLBACK_HZ,
         sent_centre: [i32::MAX; 3],
         frames: 0,
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),
+        mem_log: crate::mem_log::MemLog::from_env(),
         fps: Default::default(),
         readout_shown: Default::default(),
         readout_next: 0.0,
+        readout_layout: Default::default(),
         world_stats: Default::default(),
         item_title: Default::default(),
         swings: Default::default(),
@@ -300,6 +323,13 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         profile: crate::hud::fresh_profile(),
         save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
         hud_panels: Vec::new(),
+        ui_hidden: false,
+        ui_shown: {
+            let mut t =
+                terrane_ui::motion::Tween::new(terrane_ui::motion::BASE, terrane_ui::motion::BASE);
+            t.pose(1.0);
+            t
+        },
         last_space: None,
         chat: Default::default(),
         sky: Default::default(),
@@ -308,6 +338,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         buttons: Default::default(),
         startup_logged: false,
         startup_settled: false,
+        first_drawn: false,
         map: crate::map::MapView::new(map_link),
     };
     // The player saved for this world (a capture run keeps its sample player and writes nothing).
@@ -349,6 +380,8 @@ fn script_from_env() -> Option<crate::script_input::Runner> {
 impl App {
     /// Leave the pause menu and take the mouse back, as a click does.
     fn resume(&mut self) {
+        // The first Play (or resume) click: the start of the launch-to-playable timing in the frame log.
+        crate::startup::mark("play");
         self.game.close();
         self.grab(true);
     }
@@ -468,7 +501,7 @@ impl App {
         // The new world's own player (a new world starts a new player at its spawn).
         self.load_player(seed);
         let view = (self.settings.view_distance, self.settings.detail_levels);
-        let (to_world, from_world, thread, map_link) = worker::start_world(
+        let (to_world, from_world, thread, map_link, backlog) = worker::start_world(
             seed,
             view,
             self.settings.effective_leaf_quality(self.saver()),
@@ -481,6 +514,7 @@ impl App {
         ]));
         self.to_world = to_world;
         self.from_world = from_world;
+        self.backlog = backlog;
         self.world_thread = Some(thread);
         self.sent_centre = [i32::MAX; 3];
         if let Some(gpu) = self.gpu.as_mut() {
@@ -535,23 +569,34 @@ impl App {
 
     /// Run the menus for this frame and act on what the player chose.
     fn menu_frame(&mut self) {
-        if !self.game.menu_open() {
+        // The launch splash covers the window while the spawn loads; captures and scripted runs never show it.
+        let splash = if self.headless() {
+            None
+        } else {
+            let now = std::time::Instant::now();
+            let near = self.gpu.as_ref().map_or(0, |g| self.loaded_near(g));
+            self.splash.look(now, self.started, self.first_drawn, near)
+        };
+        let open = self.game.menu_open();
+        if !open && splash.is_none() {
             return;
         }
-        // The title's intro runs on real time in the game. A capture uses a fixed time: TERRANE_INTRO_AT (seconds)
-        // picks a point in the intro, and the default is the finished intro.
-        let intro = self.capture.is_some().then(|| {
-            std::env::var("TERRANE_INTRO_AT")
-                .ok()
-                .and_then(|v| v.trim().parse::<f32>().ok())
-                .unwrap_or(CAPTURE_INTRO_TIME)
-        });
-        // The pause chips show the live clock: the nearest time choice, and the season.
-        let clock = (
-            orvale_core::seasons::choice(self.sky.time.hour()),
-            orvale_core::seasons::season_name(&self.sky.time),
-        );
-        self.game.tick(std::time::Instant::now(), intro, clock);
+        if open {
+            // The title's intro runs on real time in the game. A capture uses a fixed time: TERRANE_INTRO_AT (seconds)
+            // picks a point in the intro, and the default is the finished intro.
+            let intro = self.capture.is_some().then(|| {
+                std::env::var("TERRANE_INTRO_AT")
+                    .ok()
+                    .and_then(|v| v.trim().parse::<f32>().ok())
+                    .unwrap_or(CAPTURE_INTRO_TIME)
+            });
+            // The pause chips show the live clock: the nearest time choice, and the season.
+            let clock = (
+                orvale_core::seasons::choice(self.sky.time.hour()),
+                orvale_core::seasons::season_name(&self.sky.time),
+            );
+            self.game.tick(std::time::Instant::now(), intro, clock);
+        }
         let before = self.settings.clone();
         let seed = self.seed;
         let scale = self.settings.gui_scale;
@@ -559,8 +604,16 @@ impl App {
         let glass_ok = gpu.glass_ok;
         // The Hearthbook's profile and bag are lent to the game, except in captures, which keep their sample profile.
         let lend = self.capture.is_none();
+        let ui_t = std::time::Instant::now();
         let acts = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
+            if let Some(look) = splash {
+                self.game.splash(ctx, look);
+            }
+            // The title waits behind the splash: it is drawn once the splash has faded out, so the two never overlap.
+            if !open || splash.is_some() {
+                return Vec::new();
+            }
             let io = MenuIo {
                 seed,
                 settings: &mut self.settings,
@@ -571,9 +624,16 @@ impl App {
             };
             self.game.frame(ctx, io)
         });
+        crate::gpu_ab::record_ui("egui run", ui_t.elapsed().as_secs_f32() * 1e3);
         for act in acts {
             match act {
                 Act::Resume => self.resume(),
+                Act::OpenBook => {
+                    self.resume();
+                    if self.mode.mode().can_interact() && !self.hud.book_open {
+                        self.toggle_book();
+                    }
+                }
                 Act::UseSeed(text) => {
                     self.set_seed(seed::from_text(&text));
                     self.resume();
@@ -643,7 +703,9 @@ impl ApplicationHandler for App {
             )
             .with_inner_size(size)
             .with_fullscreen(fullscreen)
-            .with_visible(!capturing)
+            // Hidden until the first frame is drawn (see `show_window`). A window shown before its first paint
+            // is blank on Windows, which is the white-and-black start the player saw.
+            .with_visible(false)
             // A capture window is created inactive, so it never takes keyboard focus from the desktop.
             .with_active(!capturing);
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
@@ -759,15 +821,31 @@ impl ApplicationHandler for App {
             return;
         }
         self.autosave();
-        if self.headless() {
-            // A hidden window gets no paint events, so capture and scripted-input runs draw from here and keep polling.
-            event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
+        // The window is created hidden (see `resumed`). A hidden window gets no paint events, so until its first frame
+        // is drawn, this loop draws from here. If nothing has drawn after 3 seconds, show the window anyway, so a
+        // stalled start never leaves an invisible window. Captures never show their window.
+        if self.started.elapsed() > std::time::Duration::from_secs(3) {
+            self.show_window();
+        }
+        let pumping = self.headless() || !self.window_shown;
+        event_loop.set_control_flow(if pumping {
+            winit::event_loop::ControlFlow::Poll
+        } else {
+            winit::event_loop::ControlFlow::Wait
+        });
+        if pumping {
             self.frame();
         }
         self.recheck_power();
         if !self.headless() {
             // The frame cap: wait for the next slot instead of asking for a frame now.
-            if let Some(fps) = self.settings.effective_frame_cap(self.saver()) {
+            // A menu with no cap set still repaints uncapped and spends about 4.4 ms a frame doing nothing new
+            // (PC baseline, 3dc96a08). Menus get 60 a second; the player's own cap wins when it is set.
+            let cap = self
+                .settings
+                .effective_frame_cap(self.saver())
+                .or_else(|| self.game.menu_open().then_some(MENU_FRAME_CAP));
+            if let Some(fps) = cap {
                 let now = std::time::Instant::now();
                 let interval = std::time::Duration::from_secs_f64(1.0 / f64::from(fps));
                 if let Some(due) = self
@@ -1072,4 +1150,31 @@ pub(super) fn pins_for(list: &Waypoints) -> Vec<Pin> {
             }
         })
         .collect()
+}
+
+impl App {
+    /// Show the game window once, if it is not a capture or scripted run. Called after the first frame is drawn,
+    /// and after 3 seconds at most, so a stalled start never leaves an invisible window.
+    pub(super) fn show_window(&mut self) {
+        if self.headless() || self.window_shown {
+            return;
+        }
+        self.window_shown = true;
+        if let Some(gpu) = &self.gpu {
+            gpu.window.set_visible(true);
+        }
+    }
+}
+
+impl App {
+    /// Finest chunks loaded within `splash::NEAR_BLOCKS` of the player, for the splash's bar.
+    fn loaded_near(&self, gpu: &Gpu) -> usize {
+        let cam = [self.player.pos.x, self.player.pos.y, self.player.pos.z];
+        let r2 = splash::NEAR_BLOCKS * splash::NEAR_BLOCKS;
+        gpu.pool
+            .chunks
+            .keys()
+            .filter(|p| p.lod == 0 && crate::pool::chunk_dist2(p, cam) <= r2)
+            .count()
+    }
 }

@@ -5,9 +5,11 @@
 //! figures and cubes (`draw_drops`, `draw_preview`). Nothing here touches the world directly: a block that
 //! breaks reaches it through `Msg::Broke`, and a drop leaves the world through pickup.
 
-mod craft;
+pub mod craft;
 pub mod fps;
+pub mod frame_graph;
 pub mod health;
+pub mod hide;
 pub mod hotbar;
 pub mod icons;
 pub mod item_title;
@@ -190,6 +192,8 @@ pub struct Hud {
     merge_at: f32,
     /// Sample drops a capture asked for, as (eye, forward), waiting until the terrain under them has arrived.
     pub demo_drops: Option<(Vec3, Vec3)>,
+    /// The `hud_drops_plank` capture also drops a plank and a glow stone beside the sample drops (see `spawn_plank_demo`).
+    pub demo_plank: bool,
     /// The crafting window is open (from the Pack's crafting button).
     pub craft_open: bool,
     /// How far the crafting window has slid in: a shared `motion::Tween`, 0 just opened to 1 in place.
@@ -208,6 +212,12 @@ pub struct Hud {
     pub creative_tab: usize,
     /// The creative window's search text.
     pub creative_search: String,
+    /// A text field in the book (the recipe viewer's search) has the keyboard. The game then plays no keys but Escape,
+    /// the way it does while the crafting or creative search is open. The book sets it each frame it draws.
+    pub menu_typing: bool,
+    /// An item page the book should turn to the next frame it draws: a right-click on a recipe in the crafting
+    /// window sets it with the book's face, and the game's book takes it.
+    pub book_jump: Option<&'static str>,
     /// The first visible row of the creative grid (the target).
     pub creative_scroll: usize,
     /// The grid's scroll as it eases toward `creative_scroll`, in rows.
@@ -393,6 +403,31 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
             count: 1,
         },
         at(3.6, 0.8),
+        0.0,
+    );
+}
+
+/// Drops a plank and a glow stone on the ground ahead of the eye, for the `hud_drops_plank` capture: the plank is the
+/// item from the report of a streaky drop, the glow stone a glowing block beside it. Same spots as `spawn_demo` uses.
+pub fn spawn_plank_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) -> Vec3) {
+    let ahead = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
+    let side = Vec3::new(-ahead.z, 0.0, ahead.x);
+    let ground = Vec3::new(eye.x, eye.y - terrane_core::player::EYE_HEIGHT, eye.z);
+    let at = |along: f32, across: f32| floor(ground + ahead * along + side * across);
+    hud.spawn(
+        Stack::Material {
+            key: "plank",
+            count: 1,
+        },
+        at(2.6, 0.2),
+        0.0,
+    );
+    hud.spawn(
+        Stack::Material {
+            key: "glow_stone",
+            count: 1,
+        },
+        at(3.0, 1.0),
         0.0,
     );
 }
@@ -952,7 +987,7 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
     let selected = profile.hotbar.selected();
     let look = hotbar_look();
-    egui::Area::new(Id::new("hud_hotbar"))
+    egui::Area::new(Id::unique("hud_hotbar"))
         .anchor(
             Align2::CENTER_BOTTOM,
             [0.0, -(BAR_LIFT + hotbar::PANEL_PAD_Y)],
@@ -1026,7 +1061,7 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
 pub fn hotbar_under(ctx: &Context, profile: &Profile) {
     let look = hotbar_look();
     let selected = profile.hotbar.selected();
-    egui::Area::new(Id::new("hud_hotbar"))
+    egui::Area::new(Id::unique("hud_hotbar"))
         .anchor(
             Align2::CENTER_BOTTOM,
             [0.0, -(BAR_LIFT + hotbar::PANEL_PAD_Y)],
@@ -1106,7 +1141,7 @@ pub fn show(
     creative: CreativeDraw,
     strip: StripDraw,
 ) {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     hud.pointer = match hud.demo_pointer {
         Some([fx, fy]) => Some(egui::pos2(
             screen.min.x + fx * screen.width(),
@@ -1173,7 +1208,7 @@ pub fn show(
         let alpha = ((1.0 - t) * 255.0) as u8;
         ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
-            egui::Id::new("damage_label"),
+            egui::Id::unique("damage_label"),
         ))
         .text(
             pos,
@@ -1210,7 +1245,7 @@ pub fn show(
             pack::show(ctx, hud, profile, book);
             // In Creative mode the Pack's gear face carries the creative tabs, so one click goes back to the grid.
             if hud.creative_mode && hud.pack_motion.shown() && !hud.book_open {
-                let panel = pack::panel_rect(ctx.screen_rect());
+                let panel = pack::panel_rect(ctx.content_rect());
                 strip(ctx, pack::tab_strip(panel), hud, profile);
             }
         }
@@ -1974,7 +2009,7 @@ fn spring(pos: &mut Vec2, vel: &mut Vec2, goal: Vec2, k: f32, zeta: f32, dt: f32
 /// Draws the ghost: the slot's own bevelled plate and gold outline, lifted off the Pack with a slab edge and a hard
 /// shadow, the icon on it turned slightly by the lean. It sits above the Pack and its tooltip.
 fn paint_ghost(ctx: &Context, d: &Drag) {
-    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_drag")));
+    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("hud_drag")));
     // A stack held by click is drawn bare, with no plate, so the slot under the pointer still shows its own count.
     if d.held {
         paint_held_stack(&p, d.pos.to_pos2(), &d.stack);
@@ -2828,7 +2863,7 @@ mod hotbar_bench {
                 ..Default::default()
             };
             let t0 = std::time::Instant::now();
-            let out = ctx.run(input, |c| show_hotbar(c, &mut hud, &profile));
+            let out = ctx.run_ui(input, |ui| show_hotbar(ui.ctx(), &mut hud, &profile));
             let t1 = std::time::Instant::now();
             let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
             let t2 = std::time::Instant::now();

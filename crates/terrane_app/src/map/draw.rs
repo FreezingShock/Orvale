@@ -1,7 +1,6 @@
 //! Drawing the map: the tile meshes, clipped to any convex frame and turned with the player, the markers, the
 //! fullscreen map and the minimap. Colours and type come in as a `Style`, so this file names no game.
 use super::{Key, MapView};
-use crate::menu::widgets::{self, Tone};
 use egui::epaint::{Mesh, Vertex};
 use egui::{Align2, Color32, Context, FontId, Id, Order, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use terrane_core::map::{LEVELS, PX, TILE};
@@ -668,7 +667,7 @@ fn menu_body(ui: &mut egui::Ui, at: [f32; 2]) -> (Option<MenuAction>, Rect) {
             Pos2::new(rect.left() + 12.0, rect.top() + MENU_HEAD),
             Pos2::new(rect.right() - 12.0, rect.top() + MENU_HEAD),
         ],
-        egui::Stroke::new(1.0, plate::col(theme::RULE, 1.0)),
+        egui::Stroke::new(1.0_f32, plate::col(theme::RULE, 1.0)),
     );
     let mut action = None;
     let mut picked = None;
@@ -680,7 +679,7 @@ fn menu_body(ui: &mut egui::Ui, at: [f32; 2]) -> (Option<MenuAction>, Rect) {
             ),
             Vec2::new(rect.width() - 12.0, plate::ROW - 4.0),
         );
-        let resp = ui.interact(row, ui.id().with(("map_menu_row", i)), Sense::click());
+        let resp = ui.interact(row, ui.scope_id().with(("map_menu_row", i)), Sense::click());
         let hot = resp.hovered();
         if hot {
             p.rect_filled(row, 0.0, plate::col(theme::HAZE, 1.0));
@@ -751,7 +750,7 @@ pub fn fullscreen(
     info: &FullInfo,
     markers: &[Marker],
 ) -> FullOut {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let mut out = FullOut::default();
     // The map unravels out of the middle of the screen when it opens and folds back into it when it closes. Input
     // works only once it has fully opened, so a closing map ignores keys and drags.
@@ -769,7 +768,7 @@ pub fn fullscreen(
     // Input works as soon as the map is opening, so a click or a key is never dropped. A close during the open
     // reverses from wherever the animation has got to.
     let live = view.full.open;
-    egui::Area::new(Id::new("world_map_full"))
+    egui::Area::new(Id::unique("world_map_full"))
         .fixed_pos(screen.min)
         .order(Order::Foreground)
         .show(ctx, |ui| {
@@ -779,7 +778,7 @@ pub fn fullscreen(
             painter.rect_stroke(
                 shown,
                 0.0,
-                Stroke::new(2.0, style.shade.gamma_multiply(0.8)),
+                Stroke::new(2.0_f32, style.shade.gamma_multiply(0.8)),
                 egui::StrokeKind::Inside,
             );
             if view.full.follow {
@@ -868,7 +867,7 @@ pub fn fullscreen(
                 }
             }
             if let (Some(px), Some(at)) = (view.full.menu_px, view.full.menu_at) {
-                let (action, rect) = egui::Area::new(Id::new("world_map_menu"))
+                let (action, rect) = egui::Area::new(Id::unique("world_map_menu"))
                     .fixed_pos(px)
                     .order(Order::Tooltip)
                     .show(ctx, |ui| menu_body(ui, at))
@@ -976,7 +975,7 @@ fn bars(
             style.muted,
         );
     }
-    let resp = ui.interact(close_rect, Id::new("world_map_close"), Sense::click());
+    let resp = ui.interact(close_rect, Id::unique("world_map_close"), Sense::click());
     let hot = resp.hovered();
     let k = 6.0;
     let r = close_rect;
@@ -1029,7 +1028,7 @@ fn paint_border(painter: &egui::Painter, cam: &Camera, style: &Style) {
     painter.rect_stroke(
         Rect::from_two_pos(a, b),
         0.0,
-        Stroke::new(2.0, style.shade),
+        Stroke::new(2.0_f32, style.shade),
         egui::StrokeKind::Middle,
     );
 }
@@ -1054,17 +1053,12 @@ pub struct MiniInfo<'a> {
 const MINI_EDGE: f32 = 16.0;
 
 /// A chamfered rectangle, clockwise: the plate style's cut corners.
+/// The eight-point chamfered outline of `r`, cut `k` at each corner. Shared geometry: `terrane_core::chamfer`.
 fn chamfer(r: Rect, k: f32) -> Vec<Pos2> {
-    vec![
-        Pos2::new(r.left() + k, r.top()),
-        Pos2::new(r.right() - k, r.top()),
-        Pos2::new(r.right(), r.top() + k),
-        Pos2::new(r.right(), r.bottom() - k),
-        Pos2::new(r.right() - k, r.bottom()),
-        Pos2::new(r.left() + k, r.bottom()),
-        Pos2::new(r.left(), r.bottom() - k),
-        Pos2::new(r.left(), r.top() + k),
-    ]
+    terrane_core::chamfer::chamfer_corners([r.left(), r.top()], [r.right(), r.bottom()], k)
+        .iter()
+        .map(|p| Pos2::new(p[0], p[1]))
+        .collect()
 }
 
 /// Where the minimap's frame goes: its square, moved in so the whole outline (rim included) stays `MINI_EDGE` from
@@ -1097,7 +1091,7 @@ pub fn minimap(
     info: &MiniInfo,
     markers: &[Marker],
 ) -> Rect {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let rect = mini_rect(screen, info.frame, info.size);
     let player = markers
         .iter()
@@ -1110,7 +1104,7 @@ pub fn minimap(
         turn: if info.rotate { -player } else { 0.0 },
     };
     let mut used = rect;
-    egui::Area::new(Id::new("world_map_mini"))
+    egui::Area::new(Id::unique("world_map_mini"))
         .fixed_pos(screen.min)
         .order(Order::Background)
         .interactable(false)

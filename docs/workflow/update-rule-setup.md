@@ -1,6 +1,6 @@
 # Setup: "Require branches to be up to date" and the update workflow
 
-One-time setup for the rule that every PR contains the latest `main`, and for `.github/workflows/update-open-prs.yml`.
+One-time setup for the rule that every PR contains the latest `main`, and for the update workflow that was removed on 9 Dec 2026 (now history).
 Why the rule exists and what the workflow does is in `docs/WORKFLOW.md`, section 9. This file holds only the steps.
 
 **Setup, once, by Nathan.** Do these in this order. Turning the rule on before the secret exists would leave every open

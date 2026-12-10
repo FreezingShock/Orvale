@@ -5,7 +5,6 @@
 //! caches keep those numbers, so the block table only grows at the end.
 use crate::blocks;
 use crate::gameplay::data;
-use terrane_core::block::BlockId;
 use terrane_core::ids::Names;
 use terrane_core::region::BlockIds;
 use terrane_core::registry::BlockDef;
@@ -176,6 +175,7 @@ pub fn resolves(key: &str) -> bool {
 mod tests {
     use super::*;
     use crate::gameplay::{loot, recipe};
+    use terrane_core::block::BlockId;
     use terrane_core::ids::append_only;
 
     #[test]

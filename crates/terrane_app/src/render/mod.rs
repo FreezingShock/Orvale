@@ -240,7 +240,7 @@ fn make_depth(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgp
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         })
         .create_view(&wgpu::TextureViewDescriptor::default())
@@ -266,7 +266,7 @@ pub(crate) fn make_pipeline(
         vertex: wgpu::VertexState {
             module: shader,
             entry_point: Some(vs),
-            buffers,
+            buffers: &buffers.iter().cloned().map(Some).collect::<Vec<_>>(),
             compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -281,13 +281,13 @@ pub(crate) fn make_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            depth_write_enabled: depth_write,
-            depth_compare: compare,
+            depth_write_enabled: Some(depth_write),
+            depth_compare: Some(compare),
             stencil: Default::default(),
             bias: Default::default(),
         }),
         multisample: wgpu::MultisampleState::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     })
 }
@@ -317,7 +317,7 @@ pub(crate) struct Gpu {
     pub(crate) cull_mode: gpu_cull::Mode,
     /// Draw calls issued for the last frame.
     pub(crate) calls: u32,
-    /// GPU pass timings, from TERRANE_GPU_TIME. None when off or unsupported.
+    /// GPU pass timings. None unless TERRANE_GPU_TIME is `f3` or `1` and the adapter has timestamp queries. Records only while armed.
     pub(crate) timer: Option<gpu_time::GpuTimer>,
     /// Milliseconds of the last draw spent waiting for the display and submitting (acquire, submit, present).
     pub(crate) waits: [f32; 3],
@@ -329,8 +329,10 @@ pub(crate) struct Gpu {
     /// The seabed's rocks and seagrass (props at or below sea level). A layer of their own, so they can reach
     /// farther than plants: see `SEA_PROP_LOD`.
     pub(crate) sea_props: terrane_props::PropLayer,
-    /// Translucent water surface, light shafts and glass, drawn after the solid world.
+    /// Translucent water surface and glass, drawn after the solid world.
     pub(crate) water: water::Renderer,
+    /// Screen-space god rays, added over the frame after the water (godrays.rs).
+    pub(crate) godrays: crate::godrays::Pass,
     /// Figures, particles and the HUD's flat shapes, drawn after the water (see `actor.rs`).
     pub(crate) actors: crate::actor::Renderer,
     /// The egui layer for the pause menu, drawn over the world.
@@ -534,6 +536,7 @@ impl Gpu {
         self.config.height = h;
         self.surface.configure(&self.device, &self.config);
         self.depth = make_depth(&self.device, &self.config);
+        self.godrays.set_depth(&self.device, &self.depth);
     }
 }
 

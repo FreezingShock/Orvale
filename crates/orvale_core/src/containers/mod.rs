@@ -335,7 +335,7 @@ mod tests {
         let f = Container::new(Kind::Furnace);
         assert!(f.accepts(1, "orvale:oak_log"));
         assert!(!f.accepts(1, "cobble"));
-        assert!(f.accepts(0, "orvale:iron_ore"));
+        assert!(f.accepts(0, "orvale:iron_bars"));
         assert!(
             !f.accepts(0, "orvale:oak_log"),
             "fuel is not smeltable, so it stays out of the input"
@@ -397,7 +397,7 @@ mod tests {
         b.set_slot(
             0,
             Some(Stack::Material {
-                key: "orvale:iron_ore",
+                key: "orvale:iron_bars",
                 count: 3,
             }),
         );
@@ -405,7 +405,7 @@ mod tests {
         assert_eq!(
             f.slots[0],
             Some(Stack::Material {
-                key: "orvale:iron_ore",
+                key: "orvale:iron_bars",
                 count: 3
             })
         );

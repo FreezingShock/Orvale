@@ -73,6 +73,11 @@ impl App {
                     gpu.ui.inject_text(&text);
                 }
             }
+            Act::MenuKey(key) => {
+                if let Some(gpu) = self.gpu.as_mut() {
+                    gpu.ui.inject_key(key);
+                }
+            }
             Act::Give { item, n, prefix } => {
                 let given = match &prefix {
                     Some(p) => self.give_prefixed(&item, n, p),
@@ -210,6 +215,10 @@ impl App {
                     got == *want,
                     format!("expect chat {} (got {})", open_word(*want), open_word(got)),
                 )
+            }
+            Check::Debug(want) => {
+                let got = self.fps.preset.name().to_lowercase();
+                (got == *want, format!("expect debug {want} (got {got})"))
             }
             Check::Menu(want) => {
                 let got = self.game.menu_open();

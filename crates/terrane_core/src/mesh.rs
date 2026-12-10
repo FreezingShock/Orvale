@@ -4,7 +4,7 @@
 //! Water is meshed apart from solid blocks. Solid faces are kept where they meet air or water, so the
 //! seabed shows through the water. Water faces are kept where they meet air. They are not merged,
 //! because each one carries the depth of the seabed under it, and depth changes from column to column.
-use crate::block::BlockId;
+use crate::block::{is_translucent, BlockId, AIR};
 use crate::{
     block::{is_leaf, is_water, Block, GLASS},
     CS,
@@ -21,7 +21,24 @@ const LAYER_SOLID: usize = 0;
 const LAYER_LEAF: usize = 2;
 const LAYER_INNER: usize = 4;
 const LAYER_GLASS: usize = 6;
+/// One rectangle of a shaped block's face (a stair's step, its riser or tread): the plane sits `at` sixteenths into
+/// the cell along the face's axis, and the rectangle is `rect` = [u0, v0, u1, v1] in sixteenths along the other two
+/// axes (u = (axis + 1) % 3, v = (axis + 2) % 3). `face` packs the axis and sign as the quads do (2 * axis, plus 1
+/// for the negative side). The expander draws it with the block's own art.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShapeFace {
+    pub cell: [u8; 3],
+    pub face: u8,
+    pub at: u8,
+    pub rect: [u8; 4],
+    pub block: BlockId,
+}
+
 pub struct Mesh {
+    /// Faces of shaped blocks (stairs), cut to their boxes. Not greedy-merged; drawn with the solid faces.
+    pub shaped: Vec<ShapeFace>,
+    /// Faces of translucent shaped blocks (panes), cut to their boxes. Drawn by the glass pass, after the opaque world.
+    pub shaped_glass: Vec<ShapeFace>,
     /// Opaque solid faces, greedy-merged. Drawn opaque. Each carries its ambient occlusion key (bits 48-55).
     pub quads: Vec<u64>,
     /// Leaf faces, greedy-merged, same packing as `quads`. Leaves merge only with the same leaf block.
@@ -47,11 +64,115 @@ pub struct Mesh {
     /// per corner (corner c in bits 8c..8c+7, with c = dx + 2 dz). The corners are grid points, so each level
     /// reads the same depth where two levels meet.
     pub water_depths: Vec<u32>,
+    /// One u32 per quad of `quads`, same order: bits 0-7 the fringe side and corner mask, bits 8-23 the block whose
+    /// pattern spills over the top face (see `blend::top_fringe`). Zero everywhere when no rank table is given.
+    pub fringe: Vec<u32>,
 }
 /// A slab quad: bit 58 is set, and bit 59 when the slab is the top half. The quad is one face of one cell (width and
 /// height 1) and the expander cuts it to the half cell. The block bits hold the slab's own id.
 pub const SLAB_BIT: u32 = 58;
 pub const SLAB_TOP_BIT: u32 = 59;
+
+/// Whether the neighbour of a translucent block at `off` is the same block with a box face on the shared plane that
+/// covers `rect` exactly. `d` is the axis, `sign` 0 for the + side (the neighbour's face is its low plane) and 1 for the
+/// - side (its high plane). `at` in the caller is the shared plane, so only a face on that plane counts.
+fn coincident(
+    p: &[BlockId],
+    at: [i32; 3],
+    b: BlockId,
+    off: [i32; 3],
+    d: usize,
+    sign: usize,
+    rect: [u8; 4],
+) -> bool {
+    let n = [at[0] + off[0], at[1] + off[1], at[2] + off[2]];
+    let padded = |x: i32, y: i32, z: i32| -> BlockId {
+        let r = 0..P as i32;
+        if r.contains(&x) && r.contains(&y) && r.contains(&z) {
+            p[pidx(x as usize, y as usize, z as usize)]
+        } else {
+            AIR
+        }
+    };
+    if padded(n[0], n[1], n[2]) != b {
+        return false;
+    }
+    let mut near = |dx: i32, dy: i32, dz: i32| padded(n[0] + dx, n[1] + dy, n[2] + dz);
+    let Some(boxes) = crate::block::shaped_boxes(b, &mut near) else {
+        return false;
+    };
+    let (u, w) = ((d + 1) % 3, (d + 2) % 3);
+    boxes.list().iter().any(|bx| {
+        let g: [u8; 6] = bx.map(|c| (c * 16.0).round().clamp(0.0, 16.0) as u8);
+        let plane = if sign == 0 { g[d] == 0 } else { g[d + 3] == 16 };
+        plane && [g[u], g[w], g[u + 3], g[w + 3]] == rect
+    })
+}
+
+/// The faces of every shaped block in the chunk (stairs and panes): one rectangle per box face. A box face on the cell's edge
+/// is dropped only when a whole cube covers it. Faces that meet another part of the same block stay.
+fn shaped_faces(p: &[BlockId], out: &mut Vec<ShapeFace>, glass: &mut Vec<ShapeFace>) {
+    for y in 0..CS {
+        for z in 0..CS {
+            for x in 0..CS {
+                let (px, py, pz) = (x as i32 + 1, y as i32 + 1, z as i32 + 1);
+                let b = p[pidx(px as usize, py as usize, pz as usize)];
+                if b == 0 || !crate::block::is_prop_block(b) {
+                    continue;
+                }
+                let mut near = |dx: i32, dy: i32, dz: i32| {
+                    p[pidx((px + dx) as usize, (py + dy) as usize, (pz + dz) as usize)]
+                };
+                let Some(boxes) = crate::block::shaped_boxes(b, &mut near) else {
+                    continue;
+                };
+                for bx in &boxes.boxes[..boxes.n] {
+                    let g: [u8; 6] = bx.map(|v| (v * 16.0).round().clamp(0.0, 16.0) as u8);
+                    for d in 0..3 {
+                        let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+                        if g[u] == g[u + 3] || g[v] == g[v + 3] || g[d] == g[d + 3] {
+                            continue;
+                        }
+                        let rect = [g[u], g[v], g[u + 3], g[v + 3]];
+                        for sign in 0..2usize {
+                            let at = if sign == 0 { g[d + 3] } else { g[d] };
+                            // A face on the cell's edge is hidden by a whole cube on the far side of it.
+                            let outward = if sign == 0 { 16 } else { 0 };
+                            // A translucent face on the cell's edge that a same-block neighbour has exactly (its
+                            // opposite face, same rectangle) is inside the stack: both are dropped, so no seam shows.
+                            if at == outward && is_translucent(b) {
+                                let mut off = [0i32; 3];
+                                off[d] = if sign == 0 { 1 } else { -1 };
+                                if coincident(p, [px, py, pz], b, off, d, sign, rect) {
+                                    continue;
+                                }
+                            }
+                            if at == outward && rect == [0, 0, 16, 16] {
+                                let mut off = [0i32; 3];
+                                off[d] = if sign == 0 { 1 } else { -1 };
+                                if occludes(near(off[0], off[1], off[2])) {
+                                    continue;
+                                }
+                            }
+                            let dst = if is_translucent(b) {
+                                &mut *glass
+                            } else {
+                                &mut *out
+                            };
+                            dst.push(ShapeFace {
+                                cell: [x as u8, y as u8, z as u8],
+                                face: (2 * d + sign) as u8,
+                                at,
+                                rect,
+                                block: b,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// The faces of every slab in the chunk, one quad per face. A face is dropped when a
 /// whole cube (or the same half of another slab) covers it. The top face of a bottom slab, the bottom face of a top
@@ -177,13 +298,13 @@ fn class_rows(p: &[BlockId], d: usize) -> Vec<[u64; 5]> {
 /// to `value(a1)` on `layer`, and marks the layer as used for this slice.
 #[inline]
 fn set_bits(
-    cells: &mut [[u32; 8]; CS * CS],
+    cells: &mut [[u64; 8]; CS * CS],
     occ: &mut [[u32; CS]; 8],
     any: &mut [bool; 8],
     layer: usize,
     bits: u64,
     b: usize,
-    mut value: impl FnMut(usize) -> u32,
+    mut value: impl FnMut(usize) -> u64,
 ) {
     let mut m = bits;
     while m != 0 {
@@ -199,6 +320,16 @@ fn set_bits(
 /// found with bit masks over whole rows (see `class_rows`), then merged by `greedy` in the same order as the
 /// per-voxel rules, so the output is the same.
 pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh {
+    mesh_padded_core(p, depth, inner_leaves, None)
+}
+
+/// `mesh_padded_opts` with connected ground: top faces carry a fringe where a higher-ranked ground block touches them
+/// (see `blend`). `rank` holds one byte per block id, 0 = never blends. Quads split where a fringe changes.
+pub fn mesh_padded_blend(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: &[u8]) -> Mesh {
+    mesh_padded_core(p, depth, inner_leaves, Some(rank))
+}
+
+fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Option<&[u8]>) -> Mesh {
     let mut quads = Vec::new();
     let mut cutout = Vec::new();
     let mut inner = Vec::new();
@@ -218,10 +349,15 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
         }
     }
     slab_quads(p, &mut quads, &mut faces);
+    let mut shaped = Vec::new();
+    let mut shaped_glass = Vec::new();
+    shaped_faces(p, &mut shaped, &mut shaped_glass);
+    // One fringe word per quad, kept in step with `quads`: slabs have none, solid quads take theirs from the cell.
+    let mut fringe: Vec<u32> = vec![0; quads.len()];
     // One cell per face position in a slice. Every cell is zero between slices: `greedy` clears the cells it
     // consumes, and a layer is only merged when some cell in it is set.
     let deep = inner_depth_three();
-    let mut cells = [[0u32; 8]; CS * CS];
+    let mut cells = [[0u64; 8]; CS * CS];
     // Bit `a` of `occ[layer][b]` is set when `cells[a + b * CS][layer]` is set, so `greedy` visits only those.
     let mut occ = [[0u32; CS]; 8];
     for (d, &sd) in STRIDE.iter().enumerate() {
@@ -301,7 +437,8 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                     b,
                     |a1| {
                         let ci = voxel(a1);
-                        p[ci] as u32 | (ao(p, ci, up, su_i, sv_i) as u32) << 8
+                        let fr = rank.map_or(0, |r| fringe_word(p, r, d, s, t, a1));
+                        p[ci] as u64 | (ao(p, ci, up, su_i, sv_i) as u64) << 8 | fr << 24
                     },
                 );
                 set_bits(
@@ -313,7 +450,8 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                     b,
                     |a1| {
                         let ci = voxel(a1);
-                        p[ci] as u32 | (ao(p, ci, dn, su_i, sv_i) as u32) << 8
+                        let fr = rank.map_or(0, |r| fringe_word(p, r, d, s, t, a1));
+                        p[ci] as u64 | (ao(p, ci, dn, su_i, sv_i) as u64) << 8 | fr << 24
                     },
                 );
                 set_bits(
@@ -323,7 +461,7 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                     LAYER_LEAF,
                     leaf_up,
                     b,
-                    |a1| p[voxel(a1)] as u32 | (NO_AO as u32) << 8,
+                    |a1| p[voxel(a1)] as u64 | (NO_AO as u64) << 8,
                 );
                 set_bits(
                     &mut cells,
@@ -332,7 +470,7 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                     LAYER_LEAF + 1,
                     leaf_dn,
                     b,
-                    |a1| p[voxel(a1)] as u32 | (NO_AO as u32) << 8,
+                    |a1| p[voxel(a1)] as u64 | (NO_AO as u64) << 8,
                 );
                 set_bits(
                     &mut cells,
@@ -341,7 +479,7 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                     LAYER_INNER,
                     in_up,
                     b,
-                    |a1| p[voxel(a1)] as u32 | (NO_AO as u32) << 8,
+                    |a1| p[voxel(a1)] as u64 | (NO_AO as u64) << 8,
                 );
                 set_bits(
                     &mut cells,
@@ -350,7 +488,7 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                     LAYER_INNER + 1,
                     in_dn,
                     b,
-                    |a1| p[voxel(a1)] as u32 | (NO_AO as u32) << 8,
+                    |a1| p[voxel(a1)] as u64 | (NO_AO as u64) << 8,
                 );
                 set_bits(
                     &mut cells,
@@ -359,7 +497,7 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                     LAYER_GLASS,
                     glass_up,
                     b,
-                    |a1| p[voxel(a1)] as u32 | (NO_AO as u32) << 8,
+                    |a1| p[voxel(a1)] as u64 | (NO_AO as u64) << 8,
                 );
                 set_bits(
                     &mut cells,
@@ -368,7 +506,7 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                     LAYER_GLASS + 1,
                     glass_dn,
                     b,
-                    |a1| p[voxel(a1)] as u32 | (NO_AO as u32) << 8,
+                    |a1| p[voxel(a1)] as u64 | (NO_AO as u64) << 8,
                 );
             }
             for side in 0..2 {
@@ -381,6 +519,7 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                         i,
                         side,
                         &mut quads,
+                        Some(&mut fringe),
                     );
                 }
                 if any[LAYER_LEAF + side] {
@@ -392,6 +531,7 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                         i,
                         side,
                         &mut cutout,
+                        None,
                     );
                 }
                 if any[LAYER_INNER + side] {
@@ -403,6 +543,7 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                         i,
                         side,
                         &mut inner,
+                        None,
                     );
                 }
                 if any[LAYER_GLASS + side] {
@@ -414,6 +555,7 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
                         i,
                         side,
                         &mut glass,
+                        None,
                     );
                 }
             }
@@ -421,6 +563,9 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
     }
     let (water, water_corners, water_depths) = water_quads(p, depth);
     Mesh {
+        shaped,
+        shaped_glass,
+        fringe,
         quads,
         cutout,
         inner,
@@ -433,16 +578,38 @@ pub fn mesh_padded_opts(p: &[BlockId], depth: &[u8], inner_leaves: bool) -> Mesh
     }
 }
 
+/// The fringe word of the solid top face at padded cell (x, y, z), in cell bits 24-47: the mask in bits 0-7 and the
+/// spilling block in bits 8-23. Zero when the face is plain (see `blend::top_fringe`).
+#[inline]
+fn fringe_word(p: &[BlockId], rank: &[u8], d: usize, s: usize, t: usize, a1: usize) -> u64 {
+    // The cell of this face in padded coordinates: `s` along the face's normal axis `d`, `a1` along `u` and `t` along
+    // `v` (the mesher's axes, see `voxel` in `mesh_padded_core`).
+    let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+    let mut c = [0usize; 3];
+    c[d] = s;
+    c[u] = a1;
+    c[v] = t;
+    let f = crate::blend::face_fringe(p, rank, c, d);
+    if f.mask == 0 {
+        0
+    } else {
+        f.mask as u64 | (f.from as u64) << 8
+    }
+}
+
 /// Merge one layer of a slice into rectangles. `axes` is [d, u, v]; `i` the slice along d; `side` 0 (+d) or 1 (-d).
 /// `layer` is the byte of `cells` to read, which already includes `side`. Consumed cells are cleared.
+// Hot meshing loop: the arguments are the slice cursor, passed flat so the inner loop keeps them in registers.
+#[allow(clippy::too_many_arguments)]
 fn greedy(
-    cells: &mut [[u32; 8]; CS * CS],
+    cells: &mut [[u64; 8]; CS * CS],
     occ: &mut [[u32; CS]; 8],
     layer: usize,
     axes: [usize; 3],
     i: usize,
     side: usize,
     out: &mut Vec<u64>,
+    mut fr: Option<&mut Vec<u32>>,
 ) {
     let [d, u, v] = axes;
     for b in 0..CS {
@@ -477,8 +644,11 @@ fn greedy(
             o[v] = b;
             // The low byte is the block; the high byte is the occlusion key, stored at bits 48-55 of the quad.
             let block = (m & 0xffff) as BlockId;
-            let key = (m >> 16) as u64;
+            let key = (m >> 16) & 0xff;
             out.push(pack(o[0], o[1], o[2], w, h, d * 2 + side, block) | key << 48);
+            if let Some(f) = fr.as_deref_mut() {
+                f.push(((m >> 24) & 0xff_ffff) as u32);
+            }
         }
     }
 }
@@ -1158,6 +1328,135 @@ mod ao_tests {
         assert!(
             covers,
             "two stones with equal occlusion merge into one quad"
+        );
+    }
+}
+
+#[cfg(test)]
+mod blend_mesh_tests {
+    use super::*;
+    use crate::blend::SIDE_PX;
+    use crate::block::Block;
+
+    /// Padded chunk: stone at padded height 5 everywhere, with one grass block at (10, 5, 10). Air above.
+    fn stone_floor_with_grass() -> Vec<BlockId> {
+        let mut p = vec![0 as BlockId; P * P * P];
+        for x in 0..P {
+            for z in 0..P {
+                p[pidx(x, 5, z)] = Block::Stone as BlockId;
+            }
+        }
+        p[pidx(10, 5, 10)] = Block::Grass as BlockId;
+        p
+    }
+
+    fn rank() -> Vec<u8> {
+        let mut r = vec![0u8; crate::block::ID_SPACE];
+        r[Block::Stone as usize] = 1;
+        r[Block::Grass as usize] = 7;
+        r
+    }
+
+    #[test]
+    fn an_all_zero_rank_gives_the_plain_mesh_with_no_fringe() {
+        let p = stone_floor_with_grass();
+        let zero = vec![0u8; crate::block::ID_SPACE];
+        let plain = mesh_padded_opts(&p, &[], false);
+        let blended = mesh_padded_blend(&p, &[], false, &zero);
+        assert_eq!(plain.quads, blended.quads);
+        assert!(blended.fringe.iter().all(|&f| f == 0));
+        assert_eq!(blended.fringe.len(), blended.quads.len());
+    }
+
+    #[test]
+    fn the_stone_beside_grass_carries_grass_as_its_fringe() {
+        let p = stone_floor_with_grass();
+        let m = mesh_padded_blend(&p, &[], false, &rank());
+        assert_eq!(m.fringe.len(), m.quads.len());
+        // A top quad of stone with the grass on its +x side: mask SIDE_PX, spilling block Grass.
+        let want = SIDE_PX as u32 | (Block::Grass as u32) << 8;
+        let hits: Vec<usize> = (0..m.quads.len())
+            .filter(|&i| m.fringe[i] == want && (m.quads[i] >> 28) & 7 == 2)
+            .collect();
+        assert!(
+            !hits.is_empty(),
+            "no stone top quad carries the grass fringe"
+        );
+        // The fringe splits the merged stone top: the grass cell is not inside a quad that claims it.
+        for &i in &hits {
+            let q = m.quads[i];
+            let x = (q & 63) as usize;
+            let w = ((q >> 18) & 31) as usize + 1;
+            assert!(
+                x + w <= 10,
+                "a fringed quad must end before the grass column"
+            );
+        }
+    }
+
+    #[test]
+    fn the_stone_away_from_grass_is_unchanged_by_the_blend() {
+        let p = stone_floor_with_grass();
+        let m = mesh_padded_blend(&p, &[], false, &rank());
+        let plain = mesh_padded_opts(&p, &[], false);
+        // Blending only splits quads; it never adds or removes covered area.
+        let area = |v: &[u64]| -> u64 {
+            v.iter()
+                .map(|q| (((q >> 18) & 31) + 1) * (((q >> 23) & 31) + 1))
+                .sum()
+        };
+        assert_eq!(area(&m.quads), area(&plain.quads));
+    }
+}
+
+#[cfg(test)]
+mod blend_bench {
+    use super::*;
+    use crate::block::Block;
+
+    /// Mesh cost with and without connected ground on a patchwork chunk. Run by hand:
+    /// `cargo test --release -p terrane_core blend_bench -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn blend_mesh_cost() {
+        let mut p = vec![0 as BlockId; P * P * P];
+        for x in 0..P {
+            for z in 0..P {
+                p[pidx(x, 1, z)] = Block::Stone as BlockId;
+                let id = match (x / 6 + z / 5) % 4 {
+                    0 => Block::Grass,
+                    1 => Block::Dirt,
+                    2 => Block::Sand,
+                    _ => Block::Path,
+                };
+                p[pidx(x, 2, z)] = id as BlockId;
+            }
+        }
+        let mut r = vec![0u8; crate::block::ID_SPACE];
+        r[Block::Grass as usize] = 7;
+        r[Block::Dirt as usize] = 4;
+        r[Block::Sand as usize] = 3;
+        r[Block::Path as usize] = 2;
+        r[Block::Stone as usize] = 1;
+        let n = 40;
+        let t0 = std::time::Instant::now();
+        let mut plain = 0;
+        for _ in 0..n {
+            plain = std::hint::black_box(mesh_padded_opts(&p, &[], false))
+                .quads
+                .len();
+        }
+        let plain_ms = t0.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        let t1 = std::time::Instant::now();
+        let mut blended = 0;
+        for _ in 0..n {
+            blended = std::hint::black_box(mesh_padded_blend(&p, &[], false, &r))
+                .quads
+                .len();
+        }
+        let blend_ms = t1.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        eprintln!(
+            "mesh cost per chunk: plain {plain_ms:.3} ms ({plain} quads), blend {blend_ms:.3} ms ({blended} quads)"
         );
     }
 }

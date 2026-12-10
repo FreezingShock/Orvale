@@ -204,7 +204,10 @@ impl App {
                 .map
                 .key_action(code, Mods::from_keys(&self.input.keys))
                 == Some(Action::Pack);
-        if (self.hud.craft_open || self.hud.creative_open)
+        // The same while a search box in the book (the recipe viewer's) has the keyboard.
+        if (self.hud.craft_open
+            || self.hud.creative_open
+            || (self.hud.book_open && self.hud.menu_typing))
             && code != KeyCode::Escape
             && !keys::is_modifier(code)
             && !pack_closes_creative
@@ -295,9 +298,9 @@ impl App {
             self.game.open_seed();
             self.grab(false);
         }
-        // The info bind (F3 by default) opens and closes the debug panel in the top right.
+        // The info bind (F3 by default) steps the debug plate in the top left: FPS only, compact, full.
         if is(Action::Info) && !repeat && !self.game.menu_open() {
-            self.fps.toggle_expanded();
+            self.fps.cycle();
         }
         if is(Action::NewSeed) && !repeat {
             self.set_seed(seed::random());
@@ -324,6 +327,11 @@ impl App {
             } else {
                 self.last_space = Some(now);
             }
+        }
+        // The hide bind (F1 by default) plays the HUD away or back in one move. Only the move is kept: nothing else reacts.
+        if is(Action::HideUi) && !repeat {
+            self.ui_hidden = !self.ui_hidden;
+            self.ui_shown.go(!self.ui_hidden);
         }
         // The Hearthbook bind opens the Pack on its book; with the Pack open it swaps to the book, and again closes.
         if is(Action::Hub) && !repeat && !self.game.menu_open() && self.mode.mode().can_interact() {

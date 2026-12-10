@@ -338,8 +338,8 @@ fn body(size: f32) -> FontId {
 
 /// The little pill in the top right: season icon, season, day and time.
 fn hud(ctx: &Context, sky: &Sky) {
-    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("sky-hud")));
-    let screen = ctx.screen_rect();
+    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("sky-hud")));
+    let screen = ctx.content_rect();
     let (season, day) = sky.date();
     let (clock, ampm) = seasons::clock(sky.time.hour());
     let name = seasons::NAMES[season as usize];
@@ -380,7 +380,7 @@ fn hud(ctx: &Context, sky: &Sky) {
 /// The time panel: a big clock, five quick buttons, the day slider, the seasons and the days.
 fn panel(ctx: &Context, sky: &mut Sky) {
     const W: f32 = 340.0;
-    egui::Area::new(Id::new("time-panel"))
+    egui::Area::new(Id::unique("time-panel"))
         .order(Order::Foreground)
         .anchor(Align2::LEFT_BOTTOM, Vec2::new(16.0, -16.0))
         .show(ctx, |ui| {

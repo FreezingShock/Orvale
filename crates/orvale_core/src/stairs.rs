@@ -14,33 +14,19 @@
 //! makes an outer corner, and a stair of the same facing and half on the far side of the neighbour breaks the rule.
 //! Coordinates are in sixteenths of a cell (`GRID`), the same 16 grid the fine-voxel props use.
 use crate::blocks::{FIRST_STAIR_ID, STAIR_BASES, STAIR_STATES};
-use std::sync::OnceLock;
 use terrane_core::{
     block::{BlockId, Boxes, MAX_BOXES},
-    fine::{Prop, Voxel},
+    fine::Voxel,
     model::Dir,
 };
 
 /// The facing of each stair state, in the order the block names are listed (`blocks::STAIR_NAMES`).
 const FACES: [Dir; 4] = [Dir::South, Dir::North, Dir::East, Dir::West];
-/// The five shapes, in the order of the sprite names.
-const SHAPES: [Shape; 5] = [
-    Shape::Straight,
-    Shape::InnerLeft,
-    Shape::InnerRight,
-    Shape::OuterLeft,
-    Shape::OuterRight,
-];
-
 fn face_index(d: Dir) -> usize {
     FACES
         .iter()
         .position(|&f| f == d)
         .expect("a stair faces a side")
-}
-
-fn shape_index(s: Shape) -> usize {
-    SHAPES.iter().position(|&x| x == s).expect("a known shape")
 }
 
 /// The material and state of a stair block: `None` for any other block.
@@ -127,27 +113,6 @@ pub fn register_shapes() {
     terrane_core::block::set_shape_rule(collision_rule);
 }
 
-/// The sprite names: one per material, stair state and shape, `stair_<material>_<state>_<shape>`.
-fn sprite_names() -> &'static [&'static str] {
-    static NAMES: OnceLock<Vec<&'static str>> = OnceLock::new();
-    NAMES.get_or_init(|| {
-        let mut v = Vec::new();
-        for m in 0..STAIR_BASES.len() {
-            for k in 0..STAIR_STATES {
-                for s in 0..SHAPES.len() {
-                    v.push(&*Box::leak(format!("stair_{m}_{k}_{s}").into_boxed_str()));
-                }
-            }
-        }
-        v
-    })
-}
-
-fn sprite_index(m: usize, s: Stair, shape: Shape) -> usize {
-    let k = face_index(s.facing) * 2 + usize::from(s.half == Half::Top);
-    (m * STAIR_STATES + k) * SHAPES.len() + shape_index(shape)
-}
-
 /// The colours of material `m`'s stairs: the block's base, the lit tread and the shaded riser.
 fn palette(m: usize) -> ([u8; 3], [u8; 3], [u8; 3]) {
     let id = crate::blocks::REGISTRY
@@ -161,7 +126,18 @@ fn palette(m: usize) -> ([u8; 3], [u8; 3], [u8; 3]) {
     )
 }
 
-/// The item's voxels: the material's south-facing bottom stair, straight (the bag's form, held and in the icon).
+/// The boxes of the bag's form: the material's south-facing bottom stair, straight (held and in the icon).
+pub fn item_boxes() -> Vec<[f32; 6]> {
+    boxes(
+        Stair {
+            facing: Dir::South,
+            half: Half::Bottom,
+        },
+        Shape::Straight,
+    )
+}
+
+/// The item's voxels, the old flat-colour form (kept for the fine-voxel check in `stairbench`-era tools).
 pub fn item_voxels(m: usize) -> Vec<Voxel> {
     let (base, top, front) = palette(m);
     voxels(
@@ -176,53 +152,8 @@ pub fn item_voxels(m: usize) -> Vec<Voxel> {
     )
 }
 
-/// Every stair sprite, for the sprite index (`sprites::all`).
-pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
-    let names = sprite_names();
-    let mut out = Vec::with_capacity(names.len());
-    for m in 0..STAIR_BASES.len() {
-        let (base, top, front) = palette(m);
-        for f in FACES {
-            for half in [Half::Bottom, Half::Top] {
-                let me = Stair { facing: f, half };
-                for shape in SHAPES {
-                    let k = sprite_index(m, me, shape);
-                    out.push((names[k], voxels(me, shape, base, top, front)));
-                }
-            }
-        }
-    }
-    out
-}
-
 fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
     std::array::from_fn(|k| (a[k] as f32 + (b[k] as f32 - a[k] as f32) * t).round() as u8)
-}
-
-/// The sprite id of a stair in the sprite index, from a table built once.
-fn sprite_id(m: usize, s: Stair, shape: Shape) -> Option<u32> {
-    static IDS: OnceLock<Vec<Option<u32>>> = OnceLock::new();
-    let ids = IDS.get_or_init(|| {
-        let index = crate::ground::sprites();
-        sprite_names()
-            .iter()
-            .map(|n| index.get(n, None, 1))
-            .collect()
-    });
-    ids[sprite_index(m, s, shape)]
-}
-
-/// The prop a placed stair draws: its sprite for its shape (from its neighbours).
-pub fn prop(
-    block: BlockId,
-    x: i32,
-    y: i32,
-    z: i32,
-    near: &dyn Fn(i32, i32, i32) -> BlockId,
-) -> Option<Prop> {
-    let (m, _) = stair_of(block)?;
-    let (me, shape) = shape_at(block, near)?;
-    Some(Prop::at(x, y, z, sprite_id(m, me, shape)?))
 }
 
 /// The stair a click places: the clicked face and the height of the hit pick the half, the look picks the facing.
@@ -259,10 +190,6 @@ pub struct Stair {
 pub fn left_of(d: Dir) -> [i32; 2] {
     let [dx, dz] = d.step();
     [dz, -dx]
-}
-
-fn add(a: [i32; 2], b: [i32; 2]) -> [i32; 2] {
-    [a[0] + b[0], a[1] + b[1]]
 }
 
 fn perpendicular(a: Dir, b: Dir) -> bool {

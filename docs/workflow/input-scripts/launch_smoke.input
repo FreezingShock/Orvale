@@ -1,0 +1,13 @@
+# Launch smoke test (CI, macOS and Linux): start the game on seed 7, open the Escape menu, check it is open and
+# take a picture, turn the view, take a picture of the world behind it, then quit. Bug this catches: a renderer
+# or UI crash that only shows once the game draws its menus and world (for example the egui-wgpu "texture not
+# allocated" panic, 9 Dec 2026). A panic ends the process with a non-zero status, and a failed expect exits with status 1.
+wait_ms 4000
+key tap Escape
+wait 30
+expect menu open
+shot smoke_menu
+look 300 0
+wait 30
+shot smoke_world
+quit

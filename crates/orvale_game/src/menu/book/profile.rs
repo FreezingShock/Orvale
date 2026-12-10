@@ -186,7 +186,7 @@ fn gear_slot(
     worn: Option<Gear>,
 ) {
     let r = Rect::from_min_size(at, Vec2::splat(s));
-    let (resp, _, _) = hover(ui, Id::new(("pf_gear", index)), r, false);
+    let (resp, _, _) = hover(ui, Id::unique(("pf_gear", index)), r, false);
     let stack = worn.map(orvale_core::gameplay::inventory::Stack::Gear);
     terrane_app::hud::paint(
         hud,
@@ -235,7 +235,7 @@ fn skill_slot(
     profile: &Profile,
     nav: &mut Nav,
 ) {
-    let id = Id::new(("pf_skill", name));
+    let id = Id::unique(("pf_skill", name));
     let (resp, hot, _on) = hover(ui, id, rect, false);
     let face = raised(
         p,
@@ -317,7 +317,7 @@ struct CategoryRows {
 fn category_rows(ctx: &Context, profile: &Profile) -> Vec<(Skill, Vec<(stats::Stat, String)>)> {
     let totals = stats::totals(profile);
     let key = totals.fingerprint();
-    let id = Id::new("profile_category_rows");
+    let id = Id::unique("profile_category_rows");
     if let Some(cached) = ctx.data(|d| d.get_temp::<CategoryRows>(id)) {
         if cached.key == key {
             return cached.categories;
@@ -368,7 +368,7 @@ fn all_tip(ctx: &Context, at: Pos2, cats: &[(Skill, Vec<(stats::Stat, String)>)]
     let pointer = ctx.input(|i| i.pointer.latest_pos()).unwrap_or(at);
     let origin = tooltip::follow_pos(
         ctx,
-        Id::new("profile_all_tip"),
+        Id::unique("profile_all_tip"),
         pointer,
         Vec2::new(W, h),
         Vec2::new(16.0, 16.0),
@@ -376,7 +376,7 @@ fn all_tip(ctx: &Context, at: Pos2, cats: &[(Skill, Vec<(stats::Stat, String)>)]
     let rect = Rect::from_min_size(origin, Vec2::new(W, h));
     let p = ctx.layer_painter(egui::LayerId::new(
         Order::Tooltip,
-        Id::new("profile_all_tip"),
+        Id::unique("profile_all_tip"),
     ));
     plate::tooltip_plate(&p, rect, 1.0, hue, hue);
     let left = rect.left() + PAD;
@@ -456,13 +456,16 @@ fn attribute_tip(
     let pointer = ctx.input(|i| i.pointer.latest_pos()).unwrap_or(at);
     let origin = tooltip::follow_pos(
         ctx,
-        Id::new("profile_attr_tip"),
+        Id::unique("profile_attr_tip"),
         pointer,
         Vec2::new(W, h),
         Vec2::new(16.0, 16.0),
     );
     let rect = Rect::from_min_size(origin, Vec2::new(W, h));
-    let p = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("profile_tip")));
+    let p = ctx.layer_painter(egui::LayerId::new(
+        Order::Tooltip,
+        Id::unique("profile_tip"),
+    ));
     plate::tooltip_plate(&p, rect, 1.0, hue, hue);
     let left = rect.left() + PAD;
     let right = rect.right() - PAD;
@@ -586,7 +589,7 @@ pub(super) fn attrs_view(
         if rect.bottom() > bottom {
             break;
         }
-        let (resp, hot, _) = hover(ui, Id::new(("attr_slot", i)), rect, false);
+        let (resp, hot, _) = hover(ui, Id::unique(("attr_slot", i)), rect, false);
         let face = raised(
             &slot_p,
             rect,
@@ -634,7 +637,7 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
     let tint = stats::colour(stat);
     let parts = stats::breakdown(profile, stat);
     let inner_w = W - 2.0 * PAD;
-    let desc = ctx.fonts(|f| {
+    let desc = ctx.fonts_mut(|f| {
         f.layout(
             info.text.to_string(),
             body_font(11.0),
@@ -652,7 +655,7 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
     let pointer = ctx.input(|i| i.pointer.latest_pos()).unwrap_or(at);
     let origin = tooltip::follow_pos(
         ctx,
-        Id::new("stat_attr_tip"),
+        Id::unique("stat_attr_tip"),
         pointer,
         Vec2::new(W, h),
         Vec2::new(16.0, 16.0),
@@ -660,7 +663,7 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
     let rect = Rect::from_min_size(origin, Vec2::new(W, h));
     let p = ctx.layer_painter(egui::LayerId::new(
         Order::Tooltip,
-        Id::new("stat_tip_layer"),
+        Id::unique("stat_tip_layer"),
     ));
     plate::tooltip_plate(&p, rect, 1.0, tint, tint);
     let left = rect.left() + PAD;

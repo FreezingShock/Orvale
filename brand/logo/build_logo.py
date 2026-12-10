@@ -8,7 +8,7 @@ so every SVG renders the same with no font installed.
 Outputs:
   brand/logo/*.svg            mark, wordmark and the two lockups (sources)
   brand/logo/png/             PNG exports of each of them
-  brand/icon/png/orvale-icon-1024.png  the app icon master (source for every icon size)
+  brand/icon/png/orvale-icon-1024.png  the app icon master, Glow Steel (source for every icon size; not drawn here)
   brand/icon/png/             icon PNGs from 16 to 1024 px
   brand/icon/orvale.ico       Windows icon (16 to 256 px)
   brand/icon/orvale.icns      macOS icon
@@ -16,7 +16,6 @@ Outputs:
 """
 import io
 import os
-import struct
 
 import cairosvg
 from fontTools.pens.svgPathPen import SVGPathPen
@@ -173,35 +172,6 @@ def lockup_horizontal_svg():
 
 # ---- App icon ----
 
-def _octagon(d, s, c):
-    """A square inset by `d` inside a 1024 box, with its corners cut at 45 degrees.
-
-    `c` is the cut on the outer edge. Moving a 45-degree cut inward by d changes its size by (sqrt(2) - 2) * d."""
-    k = c + (2 ** 0.5 - 2) * d
-    a, b = d, s - d
-    pts = [(a + k, a), (b - k, a), (b, a + k), (b, b - k), (b - k, b), (a + k, b), (a, b - k), (a, a + k)]
-    return " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
-
-
-def icon_svg(mini=False, frame=True, mark_px=None):
-    """The app icon at 1024. The mark sits on a chamfered NIGHT tile, the same cut corners as the game's panels.
-
-    mini: the 8 by 8 mark, for sizes under 48 px. frame: the double panel frame (STROKE and RULE lines)."""
-    s = 1024
-    cut = 150
-    if mark_px is None:
-        mark_px = 560 if frame else 600
-    grid = 8 if mini else 16
-    stones = MARK8 if mini else MARK16
-    body = [f'<polygon points="{_octagon(0, s, cut)}" fill="{NIGHT}"/>']
-    if frame:
-        body.append(f'<polygon points="{_octagon(48, s, cut)}" fill="none" stroke="{STROKE}" stroke-width="8"/>')
-        body.append(f'<polygon points="{_octagon(84, s, cut)}" fill="none" stroke="{RULE}" stroke-width="6"/>')
-    x0 = (s - mark_px) / 2
-    body.append(mark_rects(x0, x0, mark_px, grid, stones))
-    return svg_doc(s, s, "\n".join(body))
-
-
 ICON_MASTER = os.path.join(ICON_PNG, "orvale-icon-1024.png")
 
 
@@ -211,15 +181,6 @@ def icon_png_for(px):
     buf = io.BytesIO()
     im.resize((px, px), Image.LANCZOS).save(buf, format="PNG")
     return buf.getvalue()
-
-
-def icon_svg_for(px):
-    """The icon as it should look at `px` pixels: frame and fine mark when large, simpler marks when small."""
-    if px >= 128:
-        return icon_svg(mini=False, frame=True)
-    if px >= 48:
-        return icon_svg(mini=False, frame=False, mark_px=600)
-    return icon_svg(mini=True, frame=False, mark_px=600)
 
 
 def render_png(svg_text, px, path=None):
@@ -238,22 +199,6 @@ def render_width(svg_text, width, path=None):
         with open(path, "wb") as f:
             f.write(data)
     return data
-
-
-def write_ico(path, sizes):
-    """Windows icon with PNG entries. Each size is rendered for its own pixel size."""
-    blobs = [(px, render_png(icon_svg_for(px), px)) for px in sizes]
-    header = struct.pack("<HHH", 0, 1, len(blobs))
-    offset = 6 + 16 * len(blobs)
-    entries = b""
-    data = b""
-    for px, blob in blobs:
-        w = 0 if px >= 256 else px
-        entries += struct.pack("<BBBBHHII", w, w, 0, 0, 1, 32, len(blob), offset)
-        offset += len(blob)
-        data += blob
-    with open(path, "wb") as f:
-        f.write(header + entries + data)
 
 
 def write_text(path, text):
@@ -363,7 +308,7 @@ def build_sheet(path):
     paste_svg(bg, lockup_horizontal_svg(), 640, (850, 790))
 
     # 4. App icon at sizes.
-    draw.text((60, 1190), "4. APP ICON (one family with the mark)", font=font_mid, fill=rgb(EMBER))
+    draw.text((60, 1190), "4. APP ICON (Glow Steel, picked 8 Dec)", font=font_mid, fill=rgb(EMBER))
     paste_png(bg, icon_png_for(512), 260, (60, 1240))
     x = 380
     for px in (128, 64, 48, 32, 24, 16):

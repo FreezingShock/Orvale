@@ -144,9 +144,9 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, open: f32) {
     // stick from one request on the opening frame (the headless run lost it the next frame), so the request is made
     // each frame the window has no focus. The window has no other text field, so nothing else loses it.
     if hud.creative_open && ctx.memory(|m| m.focused().is_none()) {
-        ctx.memory_mut(|m| m.request_focus(Id::new("creative_search")));
+        ctx.memory_mut(|m| m.request_focus(Id::unique("creative_search")));
     }
-    let r = rect(ctx.screen_rect(), open);
+    let r = rect(ctx.content_rect(), open);
     let glass = liquid::on(ctx);
     if glass {
         liquid::set_layer(ctx, open, 1.0);
@@ -154,7 +154,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, open: f32) {
         liquid::sheet(ctx, r);
         liquid::clear_layer(ctx);
     }
-    egui::Area::new(Id::new("hud_creative"))
+    egui::Area::new(Id::unique("hud_creative"))
         .fixed_pos(r.min)
         .order(egui::Order::Middle)
         .fade_in(false)
@@ -183,7 +183,7 @@ fn pointer(ctx: &Context) -> Option<egui::Pos2> {
 
 /// A small tooltip for a tab or the footer: the shared tooltip plate with a title and a line beneath it.
 fn label_tip(ctx: &Context, title: &str, line: &str, edge: [u8; 3], at: egui::Pos2) {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let width = 240.0;
     let height = 60.0;
     let mut o = at + vec2(16.0, 16.0);
@@ -196,7 +196,7 @@ fn label_tip(ctx: &Context, title: &str, line: &str, edge: [u8; 3], at: egui::Po
     let r = Rect::from_min_size(o, vec2(width, height));
     let p = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Tooltip,
-        Id::new("creative_label_tip"),
+        Id::unique("creative_label_tip"),
     ));
     tooltip_plate(&p, r, 1.0, edge, edge);
     p.text(
@@ -229,7 +229,7 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
     let clicked_tab = tab_click(&ctx, &rects);
     for (i, tab) in TABS.iter().enumerate() {
         let r = rects[i];
-        let resp = ui.interact(r, Id::new(("creative_tab", i)), Sense::click());
+        let resp = ui.interact(r, Id::unique(("creative_tab", i)), Sense::click());
         if (resp.clicked() || clicked_tab == Some(i)) && hud.creative_tab != i {
             switch_tab(hud, i);
         }
@@ -278,7 +278,7 @@ fn tab_click(ctx: &Context, rects: &[Rect]) -> Option<usize> {
             i.pointer.latest_pos(),
         )
     });
-    let id = Id::new("creative_tab_press");
+    let id = Id::unique("creative_tab_press");
     let mut armed = ctx.data(|d| d.get_temp::<Option<usize>>(id)).flatten();
     let under = |at: Option<egui::Pos2>| at.and_then(|p| rects.iter().position(|r| r.contains(p)));
     if pressed {
@@ -298,7 +298,7 @@ fn tab_click(ctx: &Context, rects: &[Rect]) -> Option<usize> {
 /// The label size that fits `max_w`: 11 points, or smaller when the text is wider than that.
 fn fit_label(ui: &Ui, text: &str, max_w: f32) -> f32 {
     const BASE: f32 = 11.0;
-    let w = ui.fonts(|f| {
+    let w = ui.fonts_mut(|f| {
         f.layout_no_wrap(
             text.to_string(),
             FontId::proportional(BASE),
@@ -327,7 +327,7 @@ fn switch_tab(hud: &mut Hud, tab: usize) {
 fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
     let r = Rect::from_min_size(pos2(o.x + PANEL_X, o.y + SEARCH_Y), vec2(PANEL_W, SEARCH_H));
     let before = hud.creative_search.clone();
-    let id = Id::new("creative_search");
+    let id = Id::unique("creative_search");
     // The box's fill and edge go down first: the text is drawn over them. (Painting the fill after the field hid
     // the typed text and the caret.)
     let focused = ui.ctx().memory(|m| m.has_focus(id));
@@ -348,9 +348,9 @@ fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
     let edit = TextEdit::singleline(&mut hud.creative_search)
         .id(id)
-        .font(FontId::proportional(15.0))
+        .font(FontId::proportional(theme::SIZE_CAPTION))
         .text_color(colour(theme::CREAM))
-        .frame(false)
+        .frame(egui::Frame::NONE)
         .margin(egui::Margin::symmetric(10, 6))
         .desired_width(r.width());
     child.add_sized(r.size(), edit);
@@ -360,7 +360,7 @@ fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
             r.left_center() + vec2(10.0, 0.0),
             Align2::LEFT_CENTER,
             "Search items",
-            FontId::proportional(15.0),
+            FontId::proportional(theme::SIZE_CAPTION),
             colour(theme::FAINT),
         );
     }
@@ -381,14 +381,14 @@ fn title(p: &Painter, o: egui::Pos2, hud: &Hud) {
         at,
         Align2::LEFT_TOP,
         tab.map_or("All items", Category::label),
-        FontId::proportional(20.0),
+        FontId::proportional(theme::SIZE_BUTTON),
         colour(theme::CREAM),
     );
     p.text(
         pos2(o.x + PANEL_X + PANEL_W, o.y + TITLE_Y + 4.0),
         Align2::RIGHT_TOP,
         format!("{n} items, ordered by id"),
-        FontId::proportional(13.0),
+        FontId::proportional(theme::MIN_TEXT),
         colour(theme::FAINT),
     );
 }
@@ -412,7 +412,7 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, _profile: &mut P
 
     // The wheel moves the grid one row a notch, through the shared scroll module, and the grid snaps to the row.
     let hovering = ui.rect_contains_pointer(whole);
-    let steps = scroll::wheel_rows(&ctx, Id::new("creative_grid"), hovering);
+    let steps = scroll::wheel_rows(&ctx, Id::unique("creative_grid"), hovering);
     hud.creative_scroll = (hud.creative_scroll as i32 + steps).clamp(0, max_scroll as i32) as usize;
     // The grid is snapped to its row: the position follows the target at once, so a notch stops crisply.
     hud.creative_scroll_pos = hud.creative_scroll as f32;
@@ -444,7 +444,7 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, _profile: &mut P
             well.center(),
             Align2::CENTER_CENTER,
             label,
-            FontId::proportional(15.0),
+            FontId::proportional(theme::SIZE_CAPTION),
             colour(theme::FAINT),
         );
         return;
@@ -480,7 +480,7 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, _profile: &mut P
             }
             let resp = ui.interact(
                 r.intersect(clip),
-                Id::new(("creative_item", idx)),
+                Id::unique(("creative_item", idx)),
                 Sense::click_and_drag(),
             );
             let live = pointer_in_well && resp.hovered();
@@ -522,7 +522,7 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, _profile: &mut P
     if scroll::bar(
         ui,
         p,
-        Id::new("creative_bar"),
+        Id::unique("creative_bar"),
         track,
         rows,
         ROWS,
@@ -545,7 +545,7 @@ fn hotbar(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut 
             pos2(hot_x + i as f32 * (SLOT + GAP), o.y + HOT_Y),
             vec2(SLOT, SLOT),
         );
-        let resp = ui.interact(r, Id::new(("creative_hot", i)), Sense::click_and_drag());
+        let resp = ui.interact(r, Id::unique(("creative_hot", i)), Sense::click_and_drag());
         hud.slots.push((Slot::Hotbar(i), r));
         // A drag lifts the slot's stack: dropped on the grid it is thrown away, on an empty hotbar slot it moves.
         if resp.drag_started() {
@@ -640,7 +640,7 @@ fn trash_hint(ctx: &Context, hud: &Hud) {
     }
     let p = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
-        Id::new("creative_trash_hint"),
+        Id::unique("creative_trash_hint"),
     ));
     p.rect_filled(r, 0.0, colour(TRASH_RED).gamma_multiply(0.12));
     p.rect_stroke(
@@ -656,7 +656,7 @@ fn trash_hint(ctx: &Context, hud: &Hud) {
 fn held(ctx: &Context, p: &Painter, hud: &mut Hud) {
     // A stack taken by click from the grid follows the pointer until a slot takes it.
     if let (Some(stack), Some(at)) = (hud.creative_hand.as_ref(), pointer(ctx)) {
-        let layer = egui::LayerId::new(egui::Order::Tooltip, Id::new("creative_hand_ghost"));
+        let layer = egui::LayerId::new(egui::Order::Tooltip, Id::unique("creative_hand_ghost"));
         paint_held_stack(&p.clone().with_layer_id(layer), at, stack);
     }
     let released = ctx.input(|i| i.pointer.any_released());
@@ -668,7 +668,7 @@ fn held(ctx: &Context, p: &Painter, hud: &mut Hud) {
         return;
     };
     let r = Rect::from_center_size(at, vec2(SLOT, SLOT));
-    let layer = egui::LayerId::new(egui::Order::Tooltip, Id::new("creative_ghost"));
+    let layer = egui::LayerId::new(egui::Order::Tooltip, Id::unique("creative_ghost"));
     paint_slot(
         &p.clone().with_layer_id(layer),
         r,
@@ -686,14 +686,14 @@ fn footer(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
         pos2(o.x + PANEL_X, o.y + FOOT_Y + FOOT_H / 2.0),
         Align2::LEFT_CENTER,
         "Click an item to take a stack, right-click for one. Esc closes.",
-        FontId::proportional(13.0),
+        FontId::proportional(theme::MIN_TEXT),
         colour(theme::FAINT),
     );
     let r = Rect::from_min_size(
         pos2(o.x + PANEL_X + PANEL_W - PACK_TAB_W, o.y + FOOT_Y),
         vec2(PACK_TAB_W, FOOT_H),
     );
-    let resp = ui.interact(r, Id::new("creative_pack_tab"), Sense::click());
+    let resp = ui.interact(r, Id::unique("creative_pack_tab"), Sense::click());
     if resp.clicked() {
         hud.show_pack(false);
     }
@@ -705,7 +705,7 @@ fn footer(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
         pos2(cx - 4.0, r.center().y),
         Align2::LEFT_CENTER,
         "Pack",
-        FontId::proportional(15.0),
+        FontId::proportional(theme::SIZE_CAPTION),
         colour(theme::GLOW),
     );
     if resp.hovered() {
@@ -1013,7 +1013,7 @@ pub fn strip(ctx: &Context, rect: Rect, hud: &mut Hud, _profile: &mut Profile) {
     let n = TABS.len() as f32;
     let gap = 4.0;
     let tile = (rect.width() - gap * (n - 1.0)) / n;
-    egui::Area::new(Id::new("creative_strip"))
+    egui::Area::new(Id::unique("creative_strip"))
         .fixed_pos(rect.min)
         .order(egui::Order::Middle)
         .fade_in(false)
@@ -1024,7 +1024,7 @@ pub fn strip(ctx: &Context, rect: Rect, hud: &mut Hud, _profile: &mut Profile) {
                     pos2(rect.left() + i as f32 * (tile + gap), rect.top()),
                     vec2(tile, rect.height()),
                 );
-                let resp = ui.interact(r, Id::new(("creative_strip_tab", i)), Sense::click());
+                let resp = ui.interact(r, Id::unique(("creative_strip_tab", i)), Sense::click());
                 if resp.clicked() {
                     hud.open_creative();
                     switch_tab(hud, i);

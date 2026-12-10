@@ -79,6 +79,8 @@ pub enum Check {
     Book(bool),
     Chat(bool),
     Menu(bool),
+    /// The debug plate's preset: `fps`, `compact` or `full` (F3 steps through them).
+    Debug(String),
     Selected(usize),
     /// The creative window's selected tab: 0 is All, then the categories in order.
     CreativeTab(usize),
@@ -154,6 +156,8 @@ pub enum Act {
     ChatType(String),
     /// Types this text into the focused menu field (egui text), as the window's text input would.
     MenuType(String),
+    /// A key for the focused menu field: `enter`, `up` or `down` (`menu key enter`).
+    MenuKey(egui::Key),
     /// Sends the open chat box's line, as Enter does.
     ChatSend,
     Shot(String),
@@ -401,6 +405,21 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ops.push(Op::Act(Act::MenuType(text.to_string())));
         return Ok(());
     }
+    // `menu key <enter|up|down>` presses that key in the focused menu field, such as a search bar.
+    if let Some(name) = code
+        .trim_start()
+        .trim_end_matches('\r')
+        .strip_prefix("menu key ")
+    {
+        let key = match name.trim() {
+            "enter" => egui::Key::Enter,
+            "up" => egui::Key::ArrowUp,
+            "down" => egui::Key::ArrowDown,
+            other => return Err(format!("menu key: unknown key `{other}` (enter, up, down)")),
+        };
+        ops.push(Op::Act(Act::MenuKey(key)));
+        return Ok(());
+    }
     // `say <line>` opens the chat box, types the line and sends it, as a player would. A line that starts with a
     // slash runs as a command, for example `say /tp 0 80 0`.
     if let Some(text) = line.trim().strip_prefix("say ") {
@@ -509,6 +528,10 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "book", s] => ops.push(Op::Act(Act::Expect(Check::Book(open(s)?)))),
         ["expect", "chat", s] => ops.push(Op::Act(Act::Expect(Check::Chat(open(s)?)))),
         ["expect", "menu", s] => ops.push(Op::Act(Act::Expect(Check::Menu(open(s)?)))),
+        ["expect", "debug", s] if matches!(*s, "fps" | "compact" | "full") => {
+            ops.push(Op::Act(Act::Expect(Check::Debug(s.to_string()))))
+        }
+        ["expect", "debug", _] => return Err("say fps, compact or full".into()),
         ["expect", "bind", action, text] => ops.push(Op::Act(Act::Expect(Check::Bind {
             action: action.to_string(),
             text: text.to_string(),
