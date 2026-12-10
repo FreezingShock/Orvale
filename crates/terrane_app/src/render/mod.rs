@@ -317,7 +317,7 @@ pub(crate) struct Gpu {
     pub(crate) cull_mode: gpu_cull::Mode,
     /// Draw calls issued for the last frame.
     pub(crate) calls: u32,
-    /// GPU pass timings. None when the adapter has no timestamp queries or TERRANE_GPU_TIME=0. Records only while armed.
+    /// GPU pass timings. None unless TERRANE_GPU_TIME is `f3` or `1` and the adapter has timestamp queries. Records only while armed.
     pub(crate) timer: Option<gpu_time::GpuTimer>,
     /// Milliseconds of the last draw spent waiting for the display and submitting (acquire, submit, present).
     pub(crate) waits: [f32; 3],

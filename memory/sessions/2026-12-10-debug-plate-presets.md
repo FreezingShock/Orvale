@@ -13,7 +13,7 @@
 - The graph colours and scale were looked at with synthetic frame times in a temporary patch (not committed). Real headless frames are 500 to 900 ms, so the graph in the committed captures is saturated red.
 
 ## Follow-up (same day)
-- PC GPU check (3060 Ti, 997d6e92, from the coordinator): full panel no measurable cost. GPU timing now arms with Compact or Full (`GpuTimer::arm`, `app/frame.rs`); `TERRANE_GPU_TIME=0` turns it off. Tests pass; not rerun on a GPU after this change.
+- PC GPU check (3060 Ti, 997d6e92, from the coordinator): first run no cost, verified rerun p99 24 to 34 ms with `TERRANE_GPU_TIME=1`. The timer is back off by default; `TERRANE_GPU_TIME=f3` arms it with Compact or Full; stderr output moved to its own thread (`gpu_time::log_line`). The cause is not confirmed: it needs a PC rerun with `=1` and with `=f3`.
 
 ## Not verified
 - On a real GPU: fps in the hundreds, the graph's feel, the opening motion speed, GPU ms with `TERRANE_GPU_TIME=1`. GPU check pending.

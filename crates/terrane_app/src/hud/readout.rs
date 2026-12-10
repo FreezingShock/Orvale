@@ -111,7 +111,7 @@ pub struct Info {
     pub budget_mb: Option<u32>,
     /// Milliseconds the GPU spent on the last frame's passes, or None before the first reading or without a timer.
     pub gpu_ms: Option<f32>,
-    /// True when the adapter has timestamp queries, so `gpu_ms` will arrive.
+    /// True when the GPU timer exists (`TERRANE_GPU_TIME=f3` or `1`, on an adapter with timestamp queries), so `gpu_ms` will arrive.
     pub gpu_timer: bool,
     /// How light the sky is, 0 (deep night) to 1 (full day).
     pub daylight: f32,
@@ -242,7 +242,7 @@ impl Layout {
             (Some(ms), _) => format!("{ms:.1} ms"),
             // The timer starts with the plate; the first reading takes a frame or two.
             (None, true) => "-".to_string(),
-            (None, false) => "not supported here".to_string(),
+            (None, false) => "off, TERRANE_GPU_TIME=f3".to_string(),
         };
         // Under ten frames a second a whole number hides the change, so it gets a decimal.
         let low = match meter.stats.low_fps {
@@ -854,10 +854,10 @@ mod tests {
     }
 
     #[test]
-    fn the_gpu_row_shows_ms_a_dash_before_the_first_reading_and_no_support() {
+    fn the_gpu_row_shows_ms_a_dash_before_the_first_reading_and_how_to_turn_it_on() {
         let mut i = info([0.0, 0.0, 0.0]);
         let none = lines(&built(Preset::Compact, &i));
-        assert!(none.contains(&("GPU", "not supported here".to_string())));
+        assert!(none.contains(&("GPU", "off, TERRANE_GPU_TIME=f3".to_string())));
         i.gpu_timer = true;
         let waiting = lines(&built(Preset::Compact, &i));
         assert!(waiting.contains(&("GPU", "-".to_string())));
