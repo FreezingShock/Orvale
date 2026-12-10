@@ -1,12 +1,14 @@
-//! The launch splash: the sunset over the plaza, the stacked lockup (cairn over the wordmark), rising embers, a
+//! The launch splash: the sunset over the plaza, the stacked lockup (app icon over the wordmark), rising embers, a
 //! glass plate that scrolls status lines in as the start gets further, and a bevelled loading bar with a moving
 //! glint. It holds while the spawn loads, then the window fades it into the title (see `terrane_app::app::splash`).
 use super::look::{
-    alpha, body_font, chamfer_fill, chamfer_line, color, display_font, logo_mark, panel_shapes,
-    sunset,
+    alpha, body_font, chamfer_fill, chamfer_line, color, display_font, panel_shapes, sunset,
 };
-use egui::{Align2, Area, Context, Id, Order, Pos2, Rect, Stroke, Vec2};
-use orvale_core::theme;
+use egui::{
+    Align2, Area, Color32, ColorImage, Context, Id, Order, Pos2, Rect, Stroke, TextureHandle,
+    TextureOptions, Vec2,
+};
+use orvale_core::{icon, theme};
 use terrane_app::game::SplashLook;
 
 /// Where the horizon sits, as a fraction of the screen's height.
@@ -35,7 +37,20 @@ const SHOWN: usize = 3;
 const LINE_H: f32 = 24.0;
 /// Seconds a new line takes to slide up into place.
 const SLIDE: f64 = 0.35;
-const EMBERS: usize = 26;
+const EMBERS: usize = 64;
+
+/// The app icon (the Glow Steel master) as a texture, made once per context and kept in its temporary data.
+fn icon_texture(ctx: &Context) -> TextureHandle {
+    let id = Id::new("launch_splash_icon");
+    if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
+        return t;
+    }
+    let image =
+        ColorImage::from_rgba_unmultiplied([icon::SIZE as usize, icon::SIZE as usize], icon::RGBA);
+    let t = ctx.load_texture("launch_splash_icon", image, TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+    t
+}
 
 /// Cheap deterministic hash to scatter embers, so each ember keeps its lane from frame to frame.
 fn hash(n: u32) -> f32 {
@@ -46,29 +61,106 @@ fn hash(n: u32) -> f32 {
     (x & 0xFFFF) as f32 / 65535.0
 }
 
-/// Sparks that drift up from the horizon and fade out, a few pixels each, snapped to a 3-point grid.
+/// Sparks that drift up from the horizon and fade out, snapped to a 3-point grid. They differ in size, speed and
+/// glow: small dim ones, medium ones, and a few large ones with a soft halo.
 fn embers(p: &egui::Painter, screen: Rect, t: f64) {
     for i in 0..EMBERS as u32 {
-        let life = 5.0 + 4.0 * hash(i * 7 + 1) as f64;
+        let big = hash(i * 13 + 9);
+        let size = if big > 0.9 {
+            9.0
+        } else if big > 0.55 {
+            6.0
+        } else {
+            3.0
+        };
+        let life = 4.0 + 7.0 * hash(i * 7 + 1) as f64;
         let phase = ((t / life) + hash(i * 3 + 2) as f64).fract() as f32;
-        let x = screen.left()
-            + screen.width() * hash(i * 5 + 3)
-            + (phase * 6.0 + i as f32).sin() * 14.0;
+        let sway =
+            (phase * (4.0 + 4.0 * hash(i + 40)) + i as f32).sin() * (10.0 + 18.0 * hash(i + 60));
+        let x = screen.left() + screen.width() * hash(i * 5 + 3) + sway;
         let y0 = screen.top() + screen.height() * HORIZON;
-        let y = y0 - phase * screen.height() * (0.35 + 0.3 * hash(i * 11 + 4));
-        let fade = (1.0 - phase) * (phase * 6.0).min(1.0);
+        let y = y0 + 6.0 - phase * screen.height() * (0.3 + 0.45 * hash(i * 11 + 4));
+        let flicker = 0.75 + 0.25 * ((t as f32 * (2.0 + 3.0 * hash(i + 80)) + i as f32).sin());
+        let fade = (1.0 - phase) * (phase * 6.0).min(1.0) * flicker;
         let g = 3.0;
         let pos = Pos2::new((x / g).round() * g, (y / g).round() * g);
-        let c = if i % 3 == 0 {
-            theme::GLOW
-        } else {
-            theme::EMBER
+        let c = match i % 4 {
+            0 => theme::FIRST_LIGHT,
+            1 | 2 => theme::EMBER,
+            _ => theme::GLOW,
         };
+        if size > 3.0 {
+            p.rect_filled(
+                Rect::from_center_size(pos, Vec2::splat(size * 2.6)),
+                size,
+                alpha(c, 0.10 * fade),
+            );
+        }
         p.rect_filled(
-            Rect::from_center_size(pos, Vec2::splat(g)),
+            Rect::from_center_size(pos, Vec2::splat(size)),
             0.0,
-            alpha(c, 0.8 * fade),
+            alpha(c, 0.85 * fade),
         );
+    }
+}
+
+/// Stars in the upper sky that twinkle, fading out toward the horizon.
+fn stars(p: &egui::Painter, screen: Rect, t: f64) {
+    let limit = screen.height() * HORIZON * 0.7;
+    for i in 0..70u32 {
+        let x = screen.left() + screen.width() * hash(i * 17 + 5);
+        let y = screen.top() + limit * hash(i * 19 + 6);
+        let twinkle = 0.5 + 0.5 * (t as f32 * (0.8 + 1.5 * hash(i + 120)) + i as f32 * 1.7).sin();
+        let height = 1.0 - (y - screen.top()) / limit;
+        let a = (0.15 + 0.5 * twinkle) * (0.3 + 0.7 * height);
+        let size = if i % 9 == 0 { 3.0 } else { 2.0 };
+        p.rect_filled(
+            Rect::from_center_size(Pos2::new(x.round(), y.round()), Vec2::splat(size)),
+            0.0,
+            alpha(theme::CREAM, a),
+        );
+    }
+}
+
+/// One ridge of block-stepped hills along the horizon: columns 8 points wide, a valley in the middle so the sun
+/// and the lockup stay clear, drifting slowly sideways. `peak` is the tallest column as a share of the screen.
+fn ridge(p: &egui::Painter, screen: Rect, t: f64, seed: f32, peak: f32, speed: f32, col: Color32) {
+    let horizon = screen.top() + screen.height() * HORIZON;
+    let w = 8.0;
+    let shift = t as f32 * speed;
+    let mut x = screen.left();
+    while x < screen.right() {
+        let u = (x + shift) * 0.006 + seed;
+        let n = 0.5 + 0.28 * u.sin() + 0.17 * (u * 2.3 + seed * 3.0).sin() + 0.05 * (u * 5.1).sin();
+        let d = ((x + w / 2.0 - screen.center().x).abs() / (screen.width() * 0.5)).clamp(0.0, 1.0);
+        let side = ((d - 0.18) / 0.5).clamp(0.0, 1.0);
+        let h = (n * peak * screen.height() * side).round();
+        let h = (h / 6.0).floor() * 6.0;
+        if h > 0.0 {
+            p.rect_filled(
+                Rect::from_min_max(Pos2::new(x, horizon - h), Pos2::new(x + w, horizon + 1.0)),
+                0.0,
+                col,
+            );
+        }
+        x += w;
+    }
+}
+
+/// Soft horizontal fog bands that slide slowly along the horizon.
+fn fog(p: &egui::Painter, screen: Rect, t: f64) {
+    let horizon = screen.top() + screen.height() * HORIZON;
+    for i in 0..4u32 {
+        let k = i as f32;
+        let drift =
+            ((t as f32 * (0.015 + 0.01 * k) + k * 0.31).fract() * 2.0 - 1.0) * screen.width() * 0.3;
+        let w = screen.width() * (0.8 + 0.2 * hash(i + 200));
+        let y = horizon - 6.0 - k * 14.0 + (t as f32 * 0.3 + k).sin() * 3.0;
+        let band = Rect::from_center_size(
+            Pos2::new(screen.center().x + drift, y),
+            Vec2::new(w, 14.0 + 6.0 * k),
+        );
+        p.rect_filled(band, 7.0, alpha(theme::HAZE_HI, 0.10 - 0.015 * k));
     }
 }
 
@@ -98,6 +190,11 @@ pub fn paint(ctx: &Context, look: SplashLook) {
             let mut p = ui.painter().clone();
             p.set_opacity(look.alpha.clamp(0.0, 1.0));
             sunset(&p, screen, HORIZON, 1.0);
+            stars(&p, screen, now);
+            ridge(&p, screen, now, 1.3, 0.2, 1.5, alpha(theme::HAZE, 0.55));
+            ridge(&p, screen, now, 4.1, 0.14, 3.0, alpha(theme::DUSK, 0.85));
+            ridge(&p, screen, now, 7.7, 0.09, 5.0, color(theme::NIGHT));
+            fog(&p, screen, now);
             embers(&p, screen, now);
             let c = Pos2::new(
                 screen.center().x,
@@ -105,7 +202,12 @@ pub fn paint(ctx: &Context, look: SplashLook) {
             );
             // The stacked lockup: cairn over wordmark, a thin rule, then the studio line.
             let mark = Rect::from_center_size(Pos2::new(c.x, c.y - 120.0), Vec2::splat(MARK));
-            logo_mark(&p, mark);
+            p.image(
+                icon_texture(ctx).id(),
+                mark,
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                Color32::WHITE,
+            );
             let word_pos = Pos2::new(c.x, c.y + 40.0);
             p.text(
                 word_pos,
@@ -122,7 +224,7 @@ pub fn paint(ctx: &Context, look: SplashLook) {
             p.text(
                 Pos2::new(c.x, rule_y + 18.0),
                 Align2::CENTER_CENTER,
-                "A TERRANE GAME",
+                "A BLOCK GAME",
                 display_font(theme::SIZE_LABEL),
                 color(theme::MUTED),
             );

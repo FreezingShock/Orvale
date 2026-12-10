@@ -1,7 +1,7 @@
 # 2026-12-10 Launch splash restyle
 
 ## Made
-- `crates/orvale_game/src/menu/splash.rs`: stacked lockup (cairn over ORVALE), "A TERRANE GAME" line, rising grid-snapped embers, a raised panel that scrolls status lines in as the bar passes thresholds, a bar with a moving glint.
+- `crates/orvale_game/src/menu/splash.rs`: Glow Steel app icon over ORVALE, "A BLOCK GAME" line, twinkling stars, three block-stepped parallax ridges, fog bands, 64 embers of varied size, speed and glow, a raised panel that scrolls status lines in, a bar with a moving glint.
 - Status lines follow real launch marks (`startup::reached`, steps seed, world_thread, window, gpu, first_frame, near_done) via `SplashLook.steps`. Timing and window-visible fix were already on main.
 
 ## Verified (and how)
