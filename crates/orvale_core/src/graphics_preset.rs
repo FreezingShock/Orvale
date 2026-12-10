@@ -99,7 +99,7 @@ impl Preset {
     pub fn blurb(self) -> &'static str {
         match self {
             Preset::Low => "For integrated graphics and older laptops. Shorter view, plainer leaves, no clouds.",
-            Preset::Medium => "The balanced look: full leaves, soft clouds. Also the Mac default.",
+            Preset::Medium => "The balanced look the game starts with: full leaves, soft clouds.",
             Preset::High => "Longest view, fuller leaves and the best clouds. Wants a recent graphics card.",
         }
     }
@@ -113,7 +113,7 @@ impl Preset {
                 cloud_quality: 0,
                 smooth_lighting: false,
             },
-            // The Mac default (clouds Low). The same on Windows and Linux except that their default clouds are High.
+            // The same as `Settings::default()` on every platform, so a fresh install reads as Medium.
             Preset::Medium => Values {
                 view_distance: 6,
                 detail_levels: 5,
@@ -512,10 +512,13 @@ mod tests {
     }
 
     #[test]
-    fn medium_is_the_mac_default_and_presets_do_not_overlap() {
+    fn medium_is_the_default_and_presets_do_not_overlap() {
         let mut s = Settings::default();
-        s.cloud_quality = 1;
-        assert_eq!(detect(&s), Some(Preset::Medium));
+        assert_eq!(
+            detect(&s),
+            Some(Preset::Medium),
+            "a fresh install reads as Medium"
+        );
         for p in PRESETS {
             let mut t = Settings::default();
             p.apply(&mut t);

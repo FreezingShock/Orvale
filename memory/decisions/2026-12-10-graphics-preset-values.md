@@ -19,12 +19,14 @@ Thresholds are unchanged (`2026-12-10-graphics-test-thresholds.md`: smooth 60 fp
 - So clouds cost most (High to Off about 18%, to Low about 8%), leaf quality is second, and the rest are cheap on the GPU.
   Medium takes Low clouds (about 94 fps) and High keeps the expensive settings plus the longer view (about 73 to 77),
   so each step is roughly 20%: Low 117, Medium 94, High 73 to 77 in the forest view.
-- Medium now equals the Mac default (clouds Low), so a fresh Mac reads as Medium. A fresh Windows or Linux install has
-  clouds High, so it reads as "set by hand" until a preset is applied.
+- Medium equals `Settings::default()` on every platform. The Windows and Linux default clouds change from High to Low
+  (coordinator, 10 Dec, so a fresh install reads as Medium; easy to flip back). Saved settings files keep their value:
+  only a new install, or a file with no `cloud_quality` line, gets Low.
 - On this card the test recommends Medium: Medium's slowest view clears 75, High's does not (73).
 
 ## Not decided
-- Whether the Windows and Linux default should become clouds Low too. That changes the game's out-of-box look: Nate's call.
+- Whether the Windows and Linux default clouds should stay Low. It changes the out-of-box look; the coordinator chose it
+  and Nate has not weighed in. To flip it back, set `cloud_quality: 2` in `Settings::default()` and Medium's clouds to 2.
 - Render distance 10 costs only about 5% on the GPU but a lot more streaming and memory. The test measures settled
   frames, so it cannot see that. High at view 10 needs a load and memory check before the preset is called finished.
 - A weaker GPU (to confirm Low and the Low-clouds Medium) and a Mac run.
