@@ -17,3 +17,9 @@
 - Count nearest() calls per column; try caching the result per column.
 - Profile mesh_padded_core by line with `debug = 1`, then decide. Coordinate with the blend thread (mesh fringe lane).
 - noise::value (about a quarter of the cost in the 9 Dec profile) needs a decision: any value change needs the digest check and a coordinator call with the meadows thread.
+
+## Follow-up (same day)
+- Landed a per-thread memo in `Terrain::surface` (surface keyed by the bits of x, z and the seed). Digests for seeds 7, 2026 and 1 identical. Core tests pass. Callgrind on `bench 7`: 334.88G to 306.26G Ir (-8.5%). Generate on the box 3.12 s to 2.72 s (one run each).
+- Debug-info profile: `Terrain::shape` 45% inclusive, `fbm` 21%, `mesh_padded_core` 27%.
+- `cargo fmt --all` also reformatted `orvale_launcher/src/main.rs` and `gen.rs` on main; reverted those two files to keep this PR small. Main is not fmt-clean there; fix in its own PR.
+- Still not verified on the PC. Launch-to-playable time not measured.
