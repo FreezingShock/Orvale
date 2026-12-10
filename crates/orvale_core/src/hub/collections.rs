@@ -83,7 +83,7 @@ impl Cat {
             Cat::Foraging => "axe",
             Cat::Mining => "pick",
             Cat::Farming => "sickle",
-            Cat::General => "dust",
+            Cat::General => "skill_general",
             Cat::Special => "ember",
             Cat::Carpentry => "hammer",
         }
