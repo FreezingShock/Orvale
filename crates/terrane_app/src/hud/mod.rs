@@ -2095,6 +2095,37 @@ pub trait TipSource: Sync {
 
 static TIP_SOURCE: std::sync::OnceLock<&'static dyn TipSource> = std::sync::OnceLock::new();
 
+/// A small label tooltip for a UI control (a tab, a face button, a header button): a title in its own colour, a key
+/// hint, and a few lines of text. Lines may carry the game's colour tags (`&e`, `&7`, `&l`, ...). `accent` colours the
+/// plate's edge and the rule under the title. It is drawn by the game's `LabelTips` source, at the pointer, so every
+/// label tip reads like the item tooltips (Nate, 10 Dec).
+pub struct LabelTip<'a> {
+    pub title: &'a str,
+    pub title_rgb: [u8; 3],
+    pub key: Option<&'a str>,
+    pub lines: &'a [&'a str],
+    pub accent: [u8; 3],
+}
+
+/// The game's painter for label tooltips; registered once at start (`set_label_tips`).
+pub trait LabelTips: Sync {
+    fn label(&self, ctx: &Context, tip: &LabelTip, pointer: Pos2);
+}
+
+static LABEL_TIPS: std::sync::OnceLock<&'static dyn LabelTips> = std::sync::OnceLock::new();
+
+/// Registers the game's label tooltips. Later calls do nothing.
+pub fn set_label_tips(source: &'static dyn LabelTips) {
+    let _ = LABEL_TIPS.set(source);
+}
+
+/// Draws a label tooltip at the pointer through the game's source; with no source registered nothing is drawn.
+pub fn show_label_tip(ctx: &Context, tip: &LabelTip, pointer: Pos2) {
+    if let Some(source) = LABEL_TIPS.get() {
+        source.label(ctx, tip, pointer);
+    }
+}
+
 /// Registers the game's item tooltips. Later calls do nothing: the first source stays.
 pub fn set_tip_source(source: &'static dyn TipSource) {
     let _ = TIP_SOURCE.set(source);
