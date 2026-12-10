@@ -656,9 +656,18 @@ fn seabed_material(seed: u64, x: f32, z: f32, depth: i32) -> Block {
 pub fn near_ocean(seed: u64, x: f32, z: f32) -> bool {
     const R: f32 = 6.0;
     let k = std::f32::consts::FRAC_1_SQRT_2 * R;
-    [(R, 0.0), (-R, 0.0), (0.0, R), (0.0, -R), (k, k), (k, -k), (-k, k), (-k, -k)]
-        .iter()
-        .any(|&(dx, dz)| coarse_height(seed, x + dx, z + dz) < SEA as f32)
+    [
+        (R, 0.0),
+        (-R, 0.0),
+        (0.0, R),
+        (0.0, -R),
+        (k, k),
+        (k, -k),
+        (-k, k),
+        (-k, -k),
+    ]
+    .iter()
+    .any(|&(dx, dz)| coarse_height(seed, x + dx, z + dz) < SEA as f32)
 }
 
 /// Gentle beach slope. Heights at or below the sea are unchanged, so the coastline stays where it is.
