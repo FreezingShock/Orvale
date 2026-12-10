@@ -14,7 +14,9 @@ use terrane_ui::motion;
 const TIME: f32 = 0.9;
 /// A gap longer than this between two draws means the tip was closed, so the animation starts again.
 const REOPEN_GAP: f64 = 0.25;
-const DIVIDER_H: f32 = 12.0;
+const DIVIDER_H: f32 = 18.0;
+/// Space between the bar and the divider under it.
+const BAR_GAP: f32 = 6.0;
 const PLATE_H: f32 = 20.0;
 const PLATE_GAP: f32 = 2.0;
 const BAR_H: f32 = 24.0;
@@ -37,7 +39,7 @@ pub fn tip_progress_height(bar: &TipBar) -> f32 {
         }
         + if bar.percent { PERCENT_H } else { 0.0 }
         + if bar.footer.is_some() {
-            DIVIDER_H + FOOTER_H
+            BAR_GAP + DIVIDER_H + FOOTER_H
         } else {
             0.0
         }
@@ -324,13 +326,13 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
 
     y += BAR_H;
     if let Some(text) = bar.footer {
-        divider(p, pos2(at.x, y), width, rgb);
+        divider(p, pos2(at.x, y + BAR_GAP), width, rgb);
         let g = p.layout_no_wrap(
             text.to_owned(),
             terrane_app::hud::body_bold(14.0),
             colour([0xFF, 0xFF, 0x55]),
         );
-        p.galley(pos2(at.x, y + DIVIDER_H + 1.0), g, Color32::WHITE);
+        p.galley(pos2(at.x, y + BAR_GAP + DIVIDER_H + 1.0), g, Color32::WHITE);
     }
     tip_progress_height(bar)
 }
