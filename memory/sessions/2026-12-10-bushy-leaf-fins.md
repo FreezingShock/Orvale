@@ -26,4 +26,4 @@
 ## Round 3 (same day)
 - Corner fins (a third side fin at 45 deg) tried and dropped: no visible gain in captures, +1 quad per side face.
 - Leaf texels are 1/32 block within LEAF_FINE (5 blocks) of the eye, 1/16 out to 36 as before. Close canopies read as
-  small leaves instead of big squares (v5_*.png). A visible density step at 5 blocks; TERRANE_LEAF_RAMP does not cover it yet.
+  small leaves instead of big squares (v5_*.png). The step at 5 blocks dissolves by screen dither from 3.5 to 7 blocks, always on (v6_leaves_close.png).

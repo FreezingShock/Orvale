@@ -438,6 +438,13 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         // switching whole. Pixels in the band pick the finer or coarser grid by a per-pixel threshold.
         var tx = leaf_texels(dist);
         if (g.env.w > 0.5) { tx = leaf_texels_ramped(dist, dither_t(in.clip)); }
+        // The fine close-range grid (LEAF_FINE) always dissolves into the 1/16 grid over a band either side of
+        // its line, so the step never shows as a seam.
+        let fine_lo = LEAF_FINE * 0.7;
+        let fine_hi = LEAF_FINE * 1.4;
+        if (dist >= fine_lo && dist < fine_hi) {
+            tx = select(32.0, 16.0, (dist - fine_lo) / (fine_hi - fine_lo) > dither_t(in.clip));
+        }
         // Texel on the face's plane: round along the normal axis (the plane sits on a texel line), floor across.
         let axis = face / 2u;
         let t = in.world * tx;
