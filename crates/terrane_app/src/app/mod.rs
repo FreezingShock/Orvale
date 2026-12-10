@@ -738,8 +738,13 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
-        // egui sees every event first. While the pause menu is open it takes the pointer and keys.
-        if let Some(gpu) = self.gpu.as_mut() {
+        // egui sees every event first. While the pause menu is open it takes the pointer and keys. The press that
+        // opens the Pack by its key is kept from egui, so its letter is not typed into the creative search (10 Dec).
+        let hide_from_egui = match &event {
+            WindowEvent::KeyboardInput { event: key, .. } => self.pack_key_press(key),
+            _ => false,
+        };
+        if let Some(gpu) = self.gpu.as_mut().filter(|_| !hide_from_egui) {
             gpu.ui.on_event(&gpu.window, &event);
         }
         match event {

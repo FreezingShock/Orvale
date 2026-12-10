@@ -9,8 +9,8 @@ use crate::worker::Cmd;
 use glam::Vec3;
 use std::collections::HashSet;
 use terrane_core::player::Input as BodyInput;
-use winit::event::MouseScrollDelta;
-use winit::keyboard::KeyCode;
+use winit::event::{ElementState, KeyEvent, MouseScrollDelta};
+use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::CursorGrabMode;
 
 /// The keys held down right now, which key each action uses, and whether the mouse is captured for looking
@@ -148,6 +148,36 @@ impl App {
     }
 
     /// A key went down (`pressed`) or up. `repeat` is the OS auto-repeat of a held key.
+    /// True when this press is the Pack or Hearthbook key and it opens or turns the Pack rather than typing: the
+    /// window then hides the press from egui, so the key's letter never lands in the creative search box (Nate,
+    /// 10 Dec). Egui still gets every other key, and the press is typed normally while a search has the letters
+    /// (the creative search with text, the recipe search, the book's search).
+    pub(super) fn pack_key_press(&self, event: &KeyEvent) -> bool {
+        let PhysicalKey::Code(code) = event.physical_key else {
+            return false;
+        };
+        if event.state != ElementState::Pressed
+            || event.repeat
+            || self.chat.open
+            || self.map.full.open
+            || self.game.listening().is_some()
+        {
+            return false;
+        }
+        let typing = self.hud.craft_open
+            || (self.hud.creative_open && !self.hud.creative_search.is_empty())
+            || (self.hud.book_open && self.hud.menu_typing);
+        if typing {
+            return false;
+        }
+        let mut keys = self.input.keys.clone();
+        keys.insert(code);
+        matches!(
+            self.input.map.key_action(code, Mods::from_keys(&keys)),
+            Some(Action::Pack | Action::Hub)
+        )
+    }
+
     pub(super) fn on_key(&mut self, code: KeyCode, pressed: bool, repeat: bool) {
         if !pressed {
             // A modifier pressed alone on the Controls tab binds itself when let go, if no other key came with it.
