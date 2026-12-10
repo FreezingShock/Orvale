@@ -1,15 +1,15 @@
-# Slab eaves and door stoops (10 Dec 2026)
+# Eaves and doorsteps taken out (10 Dec 2026)
 
 ## Made
-- Eave tips (roof cells with no roof above on their side) are bottom slabs of the roof material (tile, thatch, dark stone slabs from #809), so each roof ends in a thin edge. `roof_stair` returns the slab when `t == 0`.
-- Doorstep: three cobble slabs in front of every door except the smithy's open front (`door_stoop`).
-- Test update: state cells that are stairs or slabs may sit where a block is (`village_lanterns.rs`).
+- PR started as slab eave tips plus a cobble slab stoop. Nathan pinned both on door_cottage.png ("why slabs here"). Both read as weak: the eave slab was a thick flat band with a half-block gap above it, and the stoop was a lone half-block lump in front of a door whose floor is at ground level (no real step up).
+- Removed both. Eaves are plain roof stairs again; no stoop. `roof_name` kept for the stair material.
+- Test exemption for stairs and slabs in `village_lanterns.rs` stays (stairs still overlap roof blocks).
 
 ## Verified
-- `cargo test -p orvale_core` passes. Headless captures (lavapipe, seed 7): /mnt/project-files/village-overhaul/v13/door_cottage.png (eave edge and stoop), eaves_cottage.png.
+- `cargo test -p orvale_core` passes.
 
 ## Not verified
-- Walking up the stoop (half block step) was not tried; no scripted input run. Not benched. Not on a GPU. Only seed 7, and the barn shot missed.
+- Not re-captured after removal, not benched, not on a GPU. Only seed 7.
 
 ## Next
-- New blocks, least new art first: timber beam, hay bale, window shutters, flower box, barrel, hanging sign, well winch.
+- Door steps done properly need the door floor raised or a stair up to a raised sill; decide with the house shell. New blocks, least art first: timber beam, hay bale, window shutters, flower box, barrel, hanging sign, well winch.
