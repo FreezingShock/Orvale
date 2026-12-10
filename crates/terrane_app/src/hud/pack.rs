@@ -225,6 +225,16 @@ pub const CREATIVE_EXTRA: f32 = 148.0;
 
 /// The room a face's content is laid out in: the well at full size, glued to the well's bottom edge, so it slides
 /// down into view as the well grows. `extra` is the face's growth over the gear face.
+/// How far the gear face moves down from its laid-out place so its groups (section labels down to the last gear row)
+/// sit centred in the gear well at rest, with even room above and below (Nate, 10 Dec).
+fn gear_drop(base: Rect, extra: [f32; 3]) -> f32 {
+    let (_, [rest, _, _]) = faces(base, extra, [1.0, 0.0, 0.0]);
+    let o = base.min;
+    let top = o.y + TOP_Y - 28.0;
+    let bottom = o.y + TOP_Y + 4.0 * GEAR_SLOT + 3.0 * GAP;
+    (rest.center().y - (top + bottom) / 2.0).max(0.0)
+}
+
 fn face_room(well: Rect, extra: f32) -> Rect {
     Rect::from_min_max(
         pos2(well.left(), well.bottom() - (GEAR_H + extra)),
@@ -264,7 +274,7 @@ pub fn show(
     let live = move |i: usize| w[i] >= 0.999 && pack_open;
     let live_gear = live(0);
     // Gear sinks with the shrinking well, at `GEAR_SINK` of its speed; its face is laid out as at rest, from `g`.
-    let sink = GEAR_H * swap * GEAR_SINK;
+    let sink = GEAR_H * swap * GEAR_SINK + gear_drop(base, extra);
     let g = o + vec2(0.0, sink);
     let glass = liquid::on(ctx);
     // The dwarf's cutout shrinks about its centre as the gear face leaves, and is gone before the well is.
@@ -530,13 +540,20 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: 
         face_tip(ui.ctx(), face, &face_key(hud, face), r);
     }
 
-    // The crafting button: opens or closes the crafting window beside the Pack. It goes with the gear face.
+    // The crafting button: the face buttons' square with an anvil, left of them. It opens or closes the crafting
+    // window beside the Pack and goes with the gear face: as the gear face comes in it slides out from behind the
+    // face buttons and fades up; it warms on hover like they do, and turns gold with a gold bar under it while the
+    // window is open.
     let gear = w[0];
-    if gear > 0.5 {
-        let mut bp = p.clone();
-        bp.multiply_opacity(open * ((gear - 0.5) * 2.0).powi(2));
+    let ctx = ui.ctx().clone();
+    let shown = motion::smooth(((gear - 0.35) / 0.65).clamp(0.0, 1.0));
+    if shown > 0.0 {
+        let slide = (1.0 - shown) * (CRAFT_GAP + CRAFT_BUTTON * 0.5);
         let craft_r = Rect::from_min_size(
-            pos2(rects[0].left() - CRAFT_GAP - CRAFT_BUTTON, o.y + 12.0),
+            pos2(
+                rects[0].left() - CRAFT_GAP - CRAFT_BUTTON + slide,
+                o.y + 12.0,
+            ),
             vec2(CRAFT_BUTTON, CRAFT_BUTTON),
         );
         let live = gear >= 0.999 && hud.pack_open;
@@ -547,16 +564,39 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: 
         );
         if resp.clicked() {
             hud.craft_open = !hud.craft_open;
+            hud.cues.push(orvale_core::sound::Event::SlotClick);
         }
-        craft::paint_button(&bp, craft_r, resp.hovered() && live, hud.craft_open);
-        if live && resp.hovered() {
-            label_tip(
-                ui.ctx(),
-                "Crafting",
-                "Every recipe you know. Click one to fill the grid.",
-                "",
-                craft_r,
+        let hot = ctx.animate_bool_with_time(
+            Id::unique("pack_craft_hot"),
+            live && resp.hovered(),
+            theme::MOTION_HOVER_MS as f32 / 1000.0,
+        );
+        let on = ctx.animate_bool_with_time(
+            Id::unique("pack_craft_on"),
+            hud.craft_open,
+            BOOK_OPEN_SECS * 0.5,
+        );
+        let mut bp = p.clone();
+        bp.multiply_opacity(open * shown);
+        face_button(&bp, craft_r, hot, on, craft::anvil_icon, "");
+        if on > 0.01 {
+            // The open window's bar: it grows from the middle, as the face bar sits under the face showing.
+            bp.rect_filled(
+                Rect::from_center_size(
+                    pos2(craft_r.center().x, craft_r.bottom() + 5.0),
+                    vec2((FACE_BUTTON - 16.0) * motion::out_cubic(on), 3.0),
+                ),
+                0.0,
+                colour(theme::GLOW),
             );
+        }
+        if live && resp.hovered() {
+            let line = if hud.craft_open {
+                "Close the crafting window."
+            } else {
+                "Every recipe you know. Click one to fill the grid."
+            };
+            label_tip(&ctx, "Crafting", line, "", craft_r);
         }
     }
 }
@@ -624,16 +664,23 @@ fn face_tip(ctx: &Context, face: Face, key: &str, r: Rect) {
 /// A small tooltip under a header button: the shared tooltip plate with a title, the key at the right, and a line.
 fn label_tip(ctx: &Context, title: &str, line: &str, key: &str, r: Rect) {
     let screen = ctx.content_rect();
-    let width = 260.0;
+    // As wide as its longer line needs, so no line runs past the plate.
+    let p = ctx.layer_painter(egui::LayerId::new(
+        Order::Tooltip,
+        Id::unique("pack_header_tip"),
+    ));
+    let measure = |text: &str, font: egui::FontId| {
+        p.layout_no_wrap(text.to_string(), font, egui::Color32::WHITE)
+            .size()
+            .x
+    };
+    let head = measure(title, display(18.0)) + if key.is_empty() { 0.0 } else { 40.0 };
+    let width = (head.max(measure(line, super::body(14.0))) + 28.0).max(200.0);
     let height = 62.0;
     let mut tl = pos2(r.center().x - width / 2.0, r.bottom() + 12.0);
     tl.x =
         tl.x.clamp(screen.left() + 8.0, screen.right() - width - 8.0);
     let t = Rect::from_min_size(tl, vec2(width, height));
-    let p = ctx.layer_painter(egui::LayerId::new(
-        Order::Tooltip,
-        Id::unique("pack_header_tip"),
-    ));
     crate::menu::plate::tooltip_plate(&p, t, 1.0, theme::EMBER, theme::EMBER);
     p.text(
         t.left_top() + vec2(14.0, 10.0),

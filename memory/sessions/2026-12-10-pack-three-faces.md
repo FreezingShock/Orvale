@@ -38,3 +38,9 @@
 ## Next
 - PC check: open each face from its key and from the buttons, spam the buttons mid-switch, click bag slots in the book.
 - If Nate wants the creative search kept when leaving and coming back, drop the clear in `Hud::set_face`.
+
+## Follow-up (Nate, 10 Dec 05:13 UTC)
+- Crafting button restyled as a face button: same stone square, anvil at face-icon size, hover warm-up and lift, gold
+  edge and a growing gold bar while the window is open, slides out from behind the face buttons as the gear face comes
+  in, click cue, tooltip ("Close the crafting window." while open). Header tooltips size to their text.
+- Gear face centred vertically in its well (`gear_drop`). Script `pack_craft_button.input` passes; shots checked.
