@@ -16,7 +16,7 @@ const _: () = assert!(std::mem::size_of::<Vertex>() as u64 == pool::VERTEX_BYTES
 /// How the leaf pass treats a face. Carried in the vertex alpha above the face number (bits 3 and up),
 /// read again by `fs_leaf` in shader.wgsl: 0 solid, 1 holes in the face, 2 holes in an inner face,
 /// 3 a bushy shell standing off the face, 4 a second, sparser shell farther out, 5 a leaf block's own face (hidden
-/// with fins: dense, few holes, like the bushy packs' solid cube), 6 unused, 7 a bushy fin (see `push_fins`).
+/// near the camera, where the leaf cards stand in for it), 6 unused, 7 a leaf card (see `push_cards`).
 /// Alpha mode for a seam wall: the shader reads it and shades the face as ground (shader.wgsl `fs_main`).
 const SEAM_WALL_MODE: u8 = 6;
 /// Mode of a side face of a bottom slab: the shader hangs the turf fringe from the slab's top edge (shader.wgsl `low`).
@@ -26,17 +26,36 @@ const LEAF_INNER: u8 = 2;
 const LEAF_SHELL: u8 = 3;
 const LEAF_SHELL2: u8 = 4;
 const LEAF_BLOCK: u8 = 5;
-/// A bushy fin (`push_fins`): the shader thins it toward its outer edge, as the packs' ragged "bush" texture does.
-const LEAF_FIN: u8 = 7;
+const LEAF_CARD: u8 = 7;
+/// A card of the soft style (`card_soft`): drawn like a card but without the extra close-range holes (`fs_leaf`).
+const LEAF_CARD_SOFT: u8 = 6;
+/// Leaf cards: `CARDS_PER_CELL` small quads per exposed leaf cell, each offset within the cell and tilted about the
+/// face's tangent axis, so a cell becomes a loose cluster of leaves that sticks out past its edges. A card is
+/// `CARD_HALF` blocks from its centre (a 0.6-block square), and its centre stands `CARD_OUT` off the face. The
+/// holes come from the shader's texel mask, as on leaf faces.
+const CARDS_PER_CELL: u32 = 4;
+/// Cards per cell and the tilt range (radians) of more, flatter cards read as a mass of
+/// leaves instead of sheared shards, and there are no extra holes near the eye.
+const SOFT_CARDS_PER_CELL: u32 = 6;
+const SOFT_TILT: (f32, f32) = (0.2, 0.4);
 
-/// Bushy fins on the finest ring at leaf quality 2 and up (the default). `TERRANE_LEAF_FINS=0` turns them off for an
-/// A/B: the leaf faces then keep the plain holes of quality 1. Read once.
-pub(crate) fn fins_on() -> bool {
+/// The soft style is the default (Nate's pick, 9 Dec); `TERRANE_CARD_STYLE=classic` brings back the earlier cards
+/// (4 per cell, tilt 0.5 to 1.1 rad, extra holes near the eye). Read once.
+fn card_soft() -> bool {
+    static SOFT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SOFT.get_or_init(|| std::env::var("TERRANE_CARD_STYLE").map_or(true, |v| v != "classic"))
+}
+const CARD_HALF: f32 = 0.30;
+const CARD_OUT: f32 = 0.15;
+
+/// The inner leaf faces and offset shells of quality 3: off by default because they made Fancy canopies read as
+/// solid walls and flat plates (Nate, 10 Dec). `TERRANE_LEAF_SHELLS=1` brings both back.
+pub(crate) fn legacy_layers() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("TERRANE_LEAF_FINS").as_deref() != Ok("0"))
+    *ON.get_or_init(|| std::env::var("TERRANE_LEAF_SHELLS").as_deref() == Ok("1"))
 }
 
-/// A deterministic 0..1 value from a block's world coordinates and a salt, so a cell gets the same fins from every
+/// A deterministic 0..1 value from a block's world coordinates and a salt, so a cell gets the same cards from every
 /// chunk and every load order (integer hash, no state).
 fn unit_hash(key: [i32; 3], salt: u32) -> f32 {
     let mut h = (key[0] as u32).wrapping_mul(0x9E37_79B1)
@@ -103,15 +122,14 @@ pub(crate) fn expand(
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
-    // Holes apply at every level. On the finest ring, quality 2 and up draws bushy fins for every exposed leaf cell
-    // (see `push_fins`) and draws the leaf block's own face dense (`fs_leaf`, kind 5). Quality 3 adds
-    // the inner faces and flat shells only with TERRANE_LEAF_FINS=0: with fins they made Fancy leaves read as solid
-    // walls between leaf blocks (Nate, 10 Dec). The coarser rings keep the holed faces.
-    // `leaf` is the leaf quality: 0 solid, 1 holes, 2 fins, 3 adds inner faces and shells.
+    // Holes apply at every level. On the finest ring, quality 2 and up draws leaf cards for every exposed leaf cell
+    // (see `push_cards`) and hides the leaf block's own face near the camera (`fs_leaf`, kind 5). Quality 3 adds
+    // the inner faces (the second layer behind a hole) and the flat shells. The coarser rings keep the holed faces.
+    // `leaf` is the leaf quality: 0 solid, 1 holes, 2 cards, 3 adds inner faces and shells.
     let cards = pos.lod == 0 && leaf >= 2;
-    // The shells are copies of the leaf face pushed 0.3 and 0.6 block out: with fins they made the canopy look
-    // fat and flat (Nate, 10 Dec), so they only come back with TERRANE_LEAF_FINS=0.
-    let shells = pos.lod == 0 && leaf >= 3 && !fins_on();
+    // The offset shells (face copies pushed out 0.3 and 0.6 block) made canopies look fat and flat (Nate, 10 Dec):
+    // off unless TERRANE_LEAF_SHELLS=1.
+    let shells = pos.lod == 0 && leaf >= 3 && legacy_layers();
     let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len() * 2) * 6);
     let mut ground = ground_color::GroundColor::new(gen, pos);
     // Per solid quad, the fringe's two table words (see `Page::fringe`): the mask word and the grass tint. The tint is
@@ -268,8 +286,7 @@ pub(crate) fn expand(
         }
     }
     let solid = out.len() as u32;
-    let bushy = cards && fins_on();
-    let outer_mode = if bushy {
+    let outer_mode = if cards {
         LEAF_BLOCK
     } else if leaf >= 1 {
         LEAF_HOLES
@@ -283,10 +300,9 @@ pub(crate) fn expand(
     for &q in &mesh.inner {
         emit(&mut out, q, LEAF_INNER, 0.0, 0.0);
     }
-    if bushy {
-        // No tufts under the canopy (faces looking down): they are rarely seen and cost as much as any other.
-        for &q in mesh.cutout.iter().filter(|&&q| (q >> 28) & 7 != 3) {
-            push_fins(&mut out, q, origin, cell, color_of);
+    if cards {
+        for &q in &mesh.cutout {
+            push_cards(&mut out, q, origin, cell, color_of);
         }
     }
     if shells {
@@ -332,26 +348,18 @@ fn quad_tint(ground: &mut ground_color::GroundColor, q: u64) -> u32 {
     c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16
 }
 
-/// How far a tuft sits off its face before it is hinged (Bushy Leaves Enhanced: 1.75/16 block).
-const TUFT_LIFT: f32 = 0.109;
-
-/// Leaf tufts for one merged leaf rectangle, after Bushy Leaves Enhanced (Doomed_Artemis, MIT; models
-/// `broad_0..2` etc. in github.com/DoomedArtemis/ResourcePacksManager). That pack keeps the full leaf cube and gives each
-/// face two tufts. A tuft is a panel about 11/16 block square plus a 2/16 strip along one edge (so its outline is
-/// stepped, not square), set 1.75/16 off the face and hinged 45 degrees about a line on the face, one tuft about each
-/// of the face's two axes. Half of each panel dips into the block and half sticks out, so the face gets loose leafy
-/// flaps instead of a flat copy of itself. Each face here takes two tufts with its own random spot, size (0.55 to
-/// 0.75), hinge angle (30 to 55 degrees, either way) and strip side, from the cell's world coordinates (`unit_hash`),
-/// so every chunk and load order gives the same tufts and no two cells match. Colour and season are the leaf's own;
-/// the shader cuts the holes and thins each tuft toward its tip (`fs_leaf`, kind 7). Double-sided, as in the pack.
-fn push_fins(
+/// Leaf cards for one merged leaf rectangle: `CARDS_PER_CELL` quads per cell, each placed and tilted from the cell's
+/// block coordinates (see `unit_hash`), so they fan out past the cell's edges and the cube outline is lost. Corners
+/// are in block units and the shader cuts the holes, as on leaf faces. The colour is the leaf's own flat palette colour and the season mode is the
+/// same, so a card matches the biome's leaves. Cards are double-sided (the leaf pipeline draws without culling).
+fn push_cards(
     out: &mut Vec<Vertex>,
     q: u64,
     origin: [f32; 3],
     cell: f32,
     color_of: fn(BlockId) -> [u8; 3],
 ) {
-    let base = [
+    let mut base = [
         (q & 63) as f32,
         ((q >> 6) & 63) as f32,
         ((q >> 12) & 63) as f32,
@@ -364,122 +372,81 @@ fn push_fins(
     let block = ((q >> 32) & 255) as usize;
     let d = face / 2;
     let (u, v) = ((d + 1) % 3, (d + 2) % 3);
-    let sign = if face % 2 == 0 { 1.0f32 } else { -1.0 };
+    let sign = if face % 2 == 0 { 1.0 } else { -1.0 };
+    if face % 2 == 0 {
+        base[d] += 1.0;
+    }
+    let mut n = [0.0f32; 3];
+    n[d] = sign;
+    let mut vdir = [0.0f32; 3];
+    vdir[v] = 1.0;
     let rgb = color_of(block as BlockId);
     let seasonal = season_mode(block);
-    let alpha = face as u8 | (LEAF_FIN << 3) | (3 << 6);
-
-    // Each tuft takes its own shade of the leaf colour (0.86 to 1.08), warmer when lighter and cooler when darker,
-    // as the leaf texels do, so a canopy reads as many leaf clusters catching the light differently.
-    let shade = |k: f32| {
-        let f = |c: u8, m: f32| (c as f32 * k * m).round().clamp(0.0, 255.0) as u8;
-        let c = tinted([
-            f(rgb[0], 1.0 + 0.3 * (k - 1.0)),
-            f(rgb[1], 1.0),
-            f(rgb[2], 1.0 - 0.5 * (k - 1.0)),
-        ]);
-        [c[0], c[1], (c[2] & !3) | seasonal, alpha]
-    };
-    let mut push = |corner: [[f32; 3]; 4], color: [u8; 4]| {
-        for ix in [0usize, 1, 2, 0, 2, 3] {
-            let p = corner[ix];
-            out.push(Vertex {
-                pos: [
-                    origin[0] + p[0] * cell,
-                    origin[1] + p[1] * cell,
-                    origin[2] + p[2] * cell,
-                ],
-                color,
-            });
-        }
-    };
-    const DEG: f32 = std::f32::consts::PI / 180.0;
+    // Level 3 in the alpha byte: no occlusion on cards (they are thin and sit in open air).
+    let soft = card_soft();
+    let alpha = face as u8 | ((if soft { LEAF_CARD_SOFT } else { LEAF_CARD }) << 3) | (3 << 6);
     for j in 0..h {
         for i in 0..w {
-            // The cell's centre in chunk block units (the rectangle's base sits on the cell's low corner).
             let mut cc = base;
             cc[u] += i as f32 + 0.5;
             cc[v] += j as f32 + 0.5;
-            cc[d] += 0.5;
+            // The cell's world block coordinates: the same for every chunk that meshes it, so the cards are too.
             let key = [
                 origin[0] as i32 + cc[0].floor() as i32,
                 origin[1] as i32 + cc[1].floor() as i32,
                 origin[2] as i32 + cc[2].floor() as i32,
             ];
-            let rnd = |salt: u32| unit_hash(key, salt + 16 * face as u32);
-            // A quad from its centre and two half-extent vectors.
-            let mut quad = |c: [f32; 3], a: [f32; 3], b: [f32; 3], color: [u8; 4]| {
-                let at = |sa: f32, sb: f32| {
-                    [
-                        c[0] + sa * a[0] + sb * b[0],
-                        c[1] + sa * a[1] + sb * b[1],
-                        c[2] + sa * a[2] + sb * b[2],
-                    ]
+            for k in 0..(if soft {
+                SOFT_CARDS_PER_CELL
+            } else {
+                CARDS_PER_CELL
+            }) {
+                let salt = k * 4 + d as u32 * 16;
+                let du = (unit_hash(key, salt) - 0.5) * 0.7;
+                let dv = (unit_hash(key, salt + 1) - 0.5) * 0.7;
+                // Tilt 0.5 to 1.1 radians, alternating sides, so the cards fan out in both directions.
+                let (lo, span) = if soft {
+                    (SOFT_TILT.0, SOFT_TILT.1)
+                } else {
+                    (0.5, 0.6)
                 };
-                push(
-                    [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)],
-                    color,
-                );
-            };
-            // Face-local frame: n out of the face, the two face axes u and v.
-            let mut n = [0.0f32; 3];
-            n[d] = sign;
-            let mut eu = [0.0f32; 3];
-            eu[u] = 1.0;
-            let mut ev = [0.0f32; 3];
-            ev[v] = 1.0;
-            // The face's centre.
-            let fc = [cc[0] + n[0] * 0.5, cc[1] + n[1] * 0.5, cc[2] + n[2] * 0.5];
-            for k in 0..2u32 {
-                // Tuft k hinges about the face's v axis (k 0) or u axis (k 1), as the pack's pair does.
-                let (hinge, across) = if k == 0 { (ev, eu) } else { (eu, ev) };
-                let size = 0.55 + 0.20 * rnd(130 + k);
-                let half = 0.5 * size;
-                // The hinge line's spot on the face, kept inside it.
-                let ph = (rnd(132 + k) - 0.5) * (1.0 - size);
-                let pa = (rnd(134 + k) - 0.5) * 0.5;
-                let angle = (30.0 + 25.0 * rnd(136 + k))
-                    * DEG
-                    * if rnd(138 + k) < 0.5 { 1.0 } else { -1.0 };
-                let (sa, ca) = angle.sin_cos();
-                // The panel's direction across the hinge, tilted out of the face, and its lift (1.75/16).
-                let tilt = [
-                    across[0] * ca + n[0] * sa,
-                    across[1] * ca + n[1] * sa,
-                    across[2] * ca + n[2] * sa,
-                ];
-                let lift = TUFT_LIFT;
-                let pivot = [
-                    fc[0] + hinge[0] * ph + across[0] * pa + n[0] * lift,
-                    fc[1] + hinge[1] * ph + across[1] * pa + n[1] * lift,
-                    fc[2] + hinge[2] * ph + across[2] * pa + n[2] * lift,
-                ];
-                let ha = [hinge[0] * half, hinge[1] * half, hinge[2] * half];
-                let ta = [tilt[0] * half, tilt[1] * half, tilt[2] * half];
-                let col = shade(0.86 + 0.22 * rnd(150 + k));
-                quad(pivot, ha, ta, col);
-                // Only the first tuft takes a strip: three quads a face instead of four, and one stepped edge is
-                // enough to break the square outline.
-                if k == 1 {
-                    continue;
+                let tilt =
+                    (lo + span * unit_hash(key, salt + 2)) * if k % 2 == 0 { 1.0 } else { -1.0 };
+                let mut c = cc;
+                c[u] += du;
+                c[v] += dv;
+                let (s, co) = tilt.sin_cos();
+                // The card's in-plane direction that is not along `u`: perpendicular to its normal co*n + s*v.
+                let mut t = [0.0f32; 3];
+                for a in 0..3 {
+                    t[a] = -s * n[a] + co * vdir[a];
                 }
-                // The strip: 2/16 wide along one hinge-side edge, 0.6 of the panel long, so the outline steps.
-                let es = if rnd(140 + k) < 0.5 { 1.0 } else { -1.0 };
-                let sw = 0.0625;
-                let sl = 0.6 * half;
-                let off = es * (half + sw);
-                let shift = (rnd(142 + k) - 0.5) * (half - sl);
-                let sc = [
-                    pivot[0] + hinge[0] * off + tilt[0] * shift,
-                    pivot[1] + hinge[1] * off + tilt[1] * shift,
-                    pivot[2] + hinge[2] * off + tilt[2] * shift,
-                ];
-                quad(
-                    sc,
-                    [hinge[0] * sw, hinge[1] * sw, hinge[2] * sw],
-                    [tilt[0] * sl, tilt[1] * sl, tilt[2] * sl],
-                    col,
-                );
+                let mut corner = [[0.0f32; 3]; 4];
+                for (idx, (su, st)) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let mut p = [0.0f32; 3];
+                    for a in 0..3 {
+                        let along_u = if a == u { su * CARD_HALF } else { 0.0 };
+                        p[a] = c[a] + n[a] * CARD_OUT + along_u + st * CARD_HALF * t[a];
+                    }
+                    corner[idx] = p;
+                }
+                for ix in [0usize, 1, 2, 0, 2, 3] {
+                    let p = corner[ix];
+                    out.push(Vertex {
+                        pos: [
+                            origin[0] + p[0] * cell,
+                            origin[1] + p[1] * cell,
+                            origin[2] + p[2] * cell,
+                        ],
+                        color: {
+                            let t = tinted(rgb);
+                            [t[0], t[1], (t[2] & !3) | seasonal, alpha]
+                        },
+                    });
+                }
             }
         }
     }
