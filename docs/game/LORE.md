@@ -1,20 +1,20 @@
 # Orvale lore: the Veil and the Ore
 
-Status: **draft for Nate, 10 Dec 2026.** Nothing here is built. Source of truth for the story; the browsable version is the Lore Codex artifact (same text). Fixed points this respects: ore always generated (deterministic, independent of load order), landmarks exist once, seven skills, Hearthbook, Deepdelve, sunset palette, blue-purple shade (never black).
-
-## How to read this
-
-Each card is one tooltip. The rarity word is the card's colour in the artifact (the game's 16-colour chat palette). **Recommended** marks the pick where there are options. Names marked placeholder or proposed are not decided.
+Status: **draft for Nate, 10 Dec 2026.** Nothing here is built. This file is the source of truth; the Lore Codex page (same text, Orvale look) is the reading copy. Fixed points it respects: ore is always generated (deterministic, independent of load order), landmarks exist once, seven skills, Hearthbook, Deepdelve, sunset palette, blue-purple shade (never black).
 
 ## The pick in one paragraph
 
-The world was born a single body of ore, the Lode. A Veil (soil, water, weather, seasons) put it to sleep. Orvale means *ore under veil*. The Veil has **Seven Folds**, one per rarity; lifting a Fold reveals a tier of ore and a chapter. The player is the latest of the **Keepers**, a lineage that tends cairns, whose ledger is the Hearthbook. Story is delivered as found text and tooltip lore (Outer Wilds style), not cutscenes. On the surface the Veil is a sleep; underneath it is a mercy: something hunts the Lode, and lifting the Veil draws it.
+The world was born a single body of ore, the Lode (Orvael). Seven patron gods, one per rarity, put it to sleep under a Veil (soil, water, weather, seasons) at the Lode's own request. Orvale means *ore under veil*. The Veil has **Seven Folds**; lifting one reveals a tier of ore and a chapter. The player is the latest of the **Keepers**, a lineage that tends cairns, whose ledger is the Hearthbook. Story is delivered as found text and tooltip lore (Outer Wilds style), not cutscenes. On the surface the Veil is a sleep; underneath it is a mercy: something hunts the Lode, and lifting the Veil draws it.
+
+## How to read this
+
+Each card is one tooltip. The rarity word is the card's colour on the Lore Codex page (the game's 16-colour chat palette). **The pick** marks the recommendation where there are options. Names marked placeholder or proposed are not decided.
 
 
 ## The Premise
 
 
-### Orvale: ore under veil (recommended)
+### Orvale: ore under veil (the pick)
 *Legendary · WORKING CANON*
 
 Before there was ground there was the Lode: a world-sized body of ore, every metal and gem folded into one another, ringing like a struck bell.
@@ -65,7 +65,7 @@ Landmarks exist once, so each Vigil seat exists once. The Veil gives every place
 ## Why a Veil?
 
 
-### The Sleep (recommended)
+### The Sleep (the pick)
 *Legendary · ORIGIN  O1*
 
 The world fell asleep on purpose, and the Veil is the blanket. The ore is its dreaming.
@@ -87,7 +87,7 @@ RECOMMENDED as the surface story. Easy to read from a tooltip.
 
 
 
-### The Mercy (recommended)
+### The Mercy (the pick)
 *Legendary · ORIGIN  O2*
 
 Something hungers for ore. The Veil is the world hiding from it.
@@ -136,7 +136,7 @@ Moody, but it asks you to feel bad for mining. Weakest fit for a cozy loop.
 ## Saga Shapes
 
 
-### S1  The Seven Folds (recommended)
+### S1  The Seven Folds (the pick)
 *Legendary · STRUCTURE*
 
 The Veil has seven layers called Folds. Each hides one tier of ore and one chapter of the story. Folds lift region by region, and lifting one is the saga's main beat.
@@ -154,7 +154,7 @@ RECOMMENDED: the spine of the story.
 
 
 
-### S2  Lineage of Keepers (recommended)
+### S2  Lineage of Keepers (the pick)
 *Legendary · FRAME*
 
 Six generations of Keepers tended the cairns and lifted the Folds before you. You are the latest. Their ledger is your Hearthbook.
@@ -171,7 +171,7 @@ RECOMMENDED as the frame: who you are and why the world is full of their things.
 
 
 
-### S3  The Buried Archive (recommended)
+### S3  The Buried Archive (the pick)
 *Legendary · DELIVERY*
 
 Story is found, not told: seamscript carved in ore, Keeper notes, item lore lines. Read in any order, and each note can unlock a better question.
@@ -217,11 +217,12 @@ No. Orvale is open, incremental and endless. A chain fights that and needs a lot
 
 
 
-### The recommended stack (recommended)
+### The recommended stack (the pick)
 *Mythic · SUMMARY*
 
 - **Spine:** S1 Seven Folds
 - **Frame:** S2 Lineage of Keepers
+- **Gods:** Seven Patrons, one per rarity
 - **Delivery:** S3 Buried Archive
 - **Truth:** O1 Sleep above, O2 Mercy below
 - **Later:** S4 Thinning Cycle
@@ -232,7 +233,7 @@ You are the latest Keeper. You lift the Veil one Fold at a time, read what the K
 
 
 
-## The Seven Folds
+## The Seven Folds and Their Patrons
 
 
 ### The Hem
@@ -244,6 +245,7 @@ Mist and topsoil. The edge of the cloth. Anyone can lift a hem.
 **Ore**
 
 - **Hides:** Coal, stone
+- **Patron:** Ondra, the Hearthmother
 - **Depth ring:** 0 to 60
 - **Lifts when:** Mining Lv 1; no gate
 
@@ -251,7 +253,22 @@ Mist and topsoil. The edge of the cloth. Anyone can lift a hem.
 
 Starting fold. The village sits on it.
 
-> *"Lift one hem and you will want the next."*
+> *"Anyone can lift a hem."*
+
+
+### Ondra, the Hearthmother
+*Common · PATRON OF THE HEM*
+
+The kindest of the seven. She asked for the Veil to be laid softly, so the first thing the Veil made was a village, and the first thing in the village was a hearth.
+
+
+**The patron**
+
+- **Domain:** Fire, thresholds, villages
+- **Ore:** Coal and the first flame
+- **Gift:** Hearth Ember (talisman: keeps a lantern lit in rain)
+- **Sign:** A lit hearth in a place nobody lives.
+> *"Warm the stone before you ask it anything."*
 
 
 ### The Moss
@@ -263,6 +280,7 @@ Roots and green dark. The Veil is thick, damp and alive.
 **Ore**
 
 - **Hides:** Iron, gold, lapis, redspark
+- **Patron:** Brannoch, the Rootfather
 - **Depth ring:** 60 to 150
 - **Lifts when:** Lantern light; a Keeper's cairn nearby
 
@@ -270,7 +288,22 @@ Roots and green dark. The Veil is thick, damp and alive.
 
 First Vigil asks something of you.
 
-> *"Lift one hem and you will want the next."*
+> *"Take a hand of what is green, leave a seed."*
+
+
+### Brannoch, the Rootfather
+*Uncommon · PATRON OF THE MOSS*
+
+He holds the Moss shut with roots, not locks. He is slow, fair and very hard to hurry. He counts what you take against what you plant.
+
+
+**The patron**
+
+- **Domain:** Growth, patience, iron
+- **Ore:** Iron, gold, lapis and the green dark
+- **Gift:** Rootbound Charm (talisman: ore under moss glints for you)
+- **Sign:** Moss growing on one side of a stone only.
+> *"Take a hand, leave a seed."*
 
 
 ### The Mere
@@ -282,6 +315,7 @@ A Veil of still water. Seams drown and surface with the tide.
 **Ore**
 
 - **Hides:** Pearl, gem dust, sunbrass
+- **Patron:** Mereth, Lady of Still Water
 - **Depth ring:** 150 to 300
 - **Lifts when:** Mining tier; dry the seam or dive it
 
@@ -289,7 +323,22 @@ A Veil of still water. Seams drown and surface with the tide.
 
 Flooded seams, tide-timed ore.
 
-> *"Lift one hem and you will want the next."*
+> *"The tide keeps its own count."*
+
+
+### Mereth, Lady of Still Water
+*Rare · PATRON OF THE MERE*
+
+She keeps what water remembers. She lifts the Mere only for those who have crossed water to ask, and she lowers it again when she is bored.
+
+
+**The patron**
+
+- **Domain:** Tides, memory, pearls
+- **Ore:** Pearl, gem dust, sunbrass
+- **Gift:** Tidebell (talisman: warns of a rising seam)
+- **Sign:** A pool that stays still in wind.
+> *"Cross the water first."*
 
 
 ### The Dusk
@@ -301,6 +350,7 @@ The Veil goes violet. It only lifts at sunset, when the world is thinnest.
 **Ore**
 
 - **Hides:** Diamond, emerald, ember, azure steel, glow steel
+- **Patron:** Dathmar, Lord of Thin Hours
 - **Depth ring:** 300 and deeper
 - **Lifts when:** Dusk hour; a Thin Stone talisman
 
@@ -308,7 +358,22 @@ The Veil goes violet. It only lifts at sunset, when the world is thinnest.
 
 Ore shows only at the thin hour.
 
-> *"Lift one hem and you will want the next."*
+> *"Do not wave back."*
+
+
+### Dathmar, Lord of Thin Hours
+*Epic · PATRON OF THE DUSK*
+
+He rules the minute when the Veil is thinnest. He is the only patron who ever lets anything through on purpose, and only for a minute.
+
+
+**The patron**
+
+- **Domain:** Sunset, edges, secrets
+- **Ore:** Diamond, emerald, ember and the dusk steels
+- **Gift:** Thin Stone (talisman: shows Dusk ore at the thin hour)
+- **Sign:** Violet light that stays after the sun is gone.
+> *"Ask at sunset, or not at all."*
 
 
 ### The Gilt
@@ -320,6 +385,7 @@ A Veil of gold light, bright enough to hide in.
 **Ore**
 
 - **Hides:** Rime diamond, verdant ingot
+- **Patron:** Aurenn the Reckoner
 - **Depth ring:** Not depth-gated
 - **Lifts when:** Link cairns across biomes into one circuit
 
@@ -327,7 +393,22 @@ A Veil of gold light, bright enough to hide in.
 
 Cairn circuits across the world.
 
-> *"Lift one hem and you will want the next."*
+> *"One stone short and the whole circuit is silent."*
+
+
+### Aurenn the Reckoner
+*Legendary · PATRON OF THE GILT*
+
+She counts. Every cairn, every stone, every promise. She is not cruel. She is exact, and she remembers every debt, including the world's.
+
+
+**The patron**
+
+- **Domain:** Counting, circuits, bargains
+- **Ore:** Rime diamond and verdant ingots
+- **Gift:** Reeve's Tally (talisman: marks a cairn circuit on the map)
+- **Sign:** Seven stones in a line where you set six.
+> *"Count your stones before you set the last."*
 
 
 ### The Hush
@@ -339,6 +420,7 @@ A Veil that is sound, not sight. Ore here makes no noise at all.
 **Ore**
 
 - **Hides:** Quietstone (proposed)
+- **Patron:** Ysolt the Unspoken
 - **Depth ring:** Not depth-gated
 - **Lifts when:** Wake the Vigils first
 
@@ -346,7 +428,22 @@ A Veil that is sound, not sight. Ore here makes no noise at all.
 
 Proposed. Name and ore are placeholders.
 
-> *"Lift one hem and you will want the next."*
+> *"You will only notice it after it has gone."*
+
+
+### Ysolt the Unspoken
+*Mythic · PATRON OF THE HUSH*
+
+No one has heard her. Her gift is that nothing she touches makes a sound, and that is a mercy, because some things should not be heard.
+
+
+**The patron**
+
+- **Domain:** Silence, loss, endings
+- **Ore:** Quietstone (proposed)
+- **Gift:** Hush Veil (talisman, proposed: quiets nearby creatures)
+- **Sign:** A place where wind makes no sound.
+> *"Be quiet and let it be quiet."*
 
 
 ### The Heart
@@ -357,6 +454,7 @@ There is no Veil here. There never was. The Lode is awake and it is looking back
 
 **Ore**
 
+- **Patron:** Orvael, the Lode
 - **Hides:** The Orvale (the first ore)
 - **Lifts when:** Unknown; maybe none
 
@@ -365,6 +463,36 @@ There is no Veil here. There never was. The Lode is awake and it is looking back
 Endgame and mystery. May stay unlifted on purpose.
 
 > *"The Heart keeps no ledger. You are the entry."*
+
+
+### Orvael, the Lode (the pick)
+*Divine · THE DREAMER*
+
+The world and its god share a name. The Lode asked the other six to put it to sleep, and the rest of the story is what they did to keep that promise.
+
+
+**The patron**
+
+- **Domain:** The first ore, the world itself
+- **Ore:** The Orvale
+- **Gift:** None. Orvael gives nothing; Orvael asks.
+- **Sign:** The feeling of being looked at by the ground.
+> *"(no prayer; it is the one listening)"*
+
+
+### Why seven gods
+*Epic · DESIGN NOTE*
+
+One patron per rarity is the simplest thing to remember and to draw: the card colour, the Fold, the ore and the god all line up.
+
+
+**How it fits**
+
+- **Patron vs Vigil:** The Patron sleeps under its Fold. The Vigil is what it leaves awake on the surface.
+- **Talismans:** Each patron has one talisman family (the Gift line).
+- **Twist:** The seventh patron is the Lode itself, and it is the one that asked for the sleep.
+Names are placeholders. The six patrons below the Heart are an easy place to swap names.
+
 
 
 ## Ores
@@ -745,7 +873,7 @@ Villages sit on the Hem and tend the cairns without knowing why. You arrive at t
 - **Who:** Now
 
 
-### You: the latest Keeper (recommended)
+### You: the latest Keeper (the pick)
 *Divine · CURRENT ENTRY*
 
 The Hearthbook is the Keepers' ledger. Every page you open was written by someone before you, and the last page is blank on purpose.
@@ -775,7 +903,7 @@ A misty region where Veil is thin and loose ore chunks surface from the ground. 
 - **Season:** Wide in autumn, thin in winter
 
 
-### Veiled ore (recommended)
+### Veiled ore (the pick)
 *Legendary · MECHANIC IDEA*
 
 Ore is always generated. A player who has not lifted its Fold sees it as stone. Lifting is per-player state, so world generation stays deterministic.
@@ -818,7 +946,7 @@ Twice a day, at dawn and sunset, the Veil thins. Veiled ore of the next Fold gli
 ### How lore shows in tooltips
 *Uncommon · DELIVERY*
 
-The tooltip already supports optional ability, gem and lore sections (PR #918) and shows each only when an item has data.
+The tooltip already supports optional ability, gem and lore sections (PR 918) and shows each only when an item has data.
 
 
 **Mapping**
@@ -1056,7 +1184,7 @@ The calamity is already over and was a kindness. The protector's seat is yours. 
 ## Open Questions
 
 
-### Questions for Nate (recommended)
+### Questions for Nate (the pick)
 *Legendary · DECISIONS*
 
 - **Fold names:** Hem, Moss, Mere, Dusk, Gilt, Hush, Heart: keep?
@@ -1085,4 +1213,4 @@ The Hex colours match the game's chat palette, but the artifact is not drawn by 
 - Item tooltips: the optional lore, ability and gem sections from PR #918 (`crates/orvale_game/src/hud_tip.rs`, `tip::Content`). A test in `tip.rs` currently requires them to be empty for every item; it must be relaxed when lines go in.
 - Hearthbook: a Lore page that fills as Folds lift (not designed yet).
 - Veiled ore is per-player state. World generation does not change.
-- Colours in the artifact use the chat palette in `crates/orvale_core/src/chat_palette.rs` and the rarity colours in `crates/orvale_core/src/theme.rs`.
+- Colours use the chat palette in `crates/orvale_core/src/chat_palette.rs`, the rarity colours and Orvale tokens in `crates/orvale_core/src/theme.rs`.
