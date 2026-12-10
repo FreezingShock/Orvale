@@ -34,7 +34,7 @@ pub fn body_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
 }
 
-/// Numbers use Pixelify Sans: hotbar counts, the health and mana bar values, and the tooltip's stat amounts. Names stay
+/// Numbers use Micro 5: hotbar counts, the health and mana bar values, and the tooltip's stat amounts. Names stay
 /// in Spectral. `TERRANE_NUMBER_FONT=spectral` switches back to the old face for a before-and-after check.
 pub fn number_font(size: f32) -> FontId {
     static SPECTRAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -43,7 +43,10 @@ pub fn number_font(size: f32) -> FontId {
     if spectral {
         body_font(size)
     } else {
-        FontId::new(size, FontFamily::Name("numbers".into()))
+        // Micro 5 is drawn on an 11-pixel em: it is crisp only when each font pixel covers whole screen pixels, so the
+        // size snaps to a multiple of 11 (2 px per font pixel at the smallest).
+        let snapped = (size / 11.0).round().max(2.0) * 11.0;
+        FontId::new(snapped, FontFamily::Name("numbers".into()))
     }
 }
 
@@ -53,7 +56,7 @@ pub fn display(text: &str, size: f32, c: Rgb) -> RichText {
 }
 
 /// The advance of a digit in the number face: every digit gets this width, so a column of numbers does not jitter as the
-/// values change (Pixelify Sans has no tabular figures of its own).
+/// values change (Micro 5 has no tabular figures of its own).
 fn digit_advance(p: &Painter, size: f32, color: Color32) -> f32 {
     p.layout_no_wrap("0".to_owned(), number_font(size), color)
         .size()
@@ -184,16 +187,20 @@ pub fn apply(ctx: &Context) {
         Arc::new(FontData::from_static(theme::FONT_TEXT_BOLD)),
     );
     fonts.font_data.insert(
-        "pixelify".into(),
+        "micro5".into(),
         Arc::new(FontData::from_static(theme::FONT_NUMBERS)),
     );
     fonts
         .families
         .insert(FontFamily::Name("display".into()), vec!["marcellus".into()]);
-    // Numbers fall back to Spectral for any glyph Pixelify lacks.
+    // Numbers fall back to Spectral for any glyph Micro 5 lacks.
     fonts.families.insert(
         FontFamily::Name("numbers".into()),
-        vec!["pixelify".into(), "spectral".into()],
+        vec!["micro5".into(), "spectral".into()],
+    );
+    fonts.families.insert(
+        FontFamily::Name("bold".into()),
+        vec!["spectral-bold".into(), "spectral".into()],
     );
     let text = fonts.families.entry(FontFamily::Proportional).or_default();
     text.insert(0, "spectral".into());

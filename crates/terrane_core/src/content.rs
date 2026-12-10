@@ -58,6 +58,8 @@ pub struct Palette {
     pub granite: BlockId,
     pub andesite: BlockId,
     pub slate: BlockId,
+    pub diorite: BlockId,
+    pub calcite: BlockId,
 }
 
 impl Palette {
@@ -68,6 +70,8 @@ impl Palette {
         granite: 0,
         andesite: 0,
         slate: 0,
+        diorite: 0,
+        calcite: 0,
     };
 }
 
