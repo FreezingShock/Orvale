@@ -61,3 +61,5 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **Bare fetch in a single-branch clone.** A plain git fetch updated no remote-tracking ref, so the launcher said up to date while 86 commits behind (fixed #665). Checked 9 Dec. Instead: Fetch with the explicit refspec +refs/heads/main:refs/remotes/origin/main.
 
 - **Stills kept old art after a change.** The panorama bake was reused because only the file's presence was checked (bake.txt was added, 9 Dec). Instead: Bump BAKE_REV in orvale_launcher panorama.rs whenever the bake's look changes. Not yet seen on a PC: verify the new stills on the PC run.
+
+- **Headless launcher capture.** The launcher panicked on 'libxkbcommon-x11.so could not be loaded' under Xvfb until the packages were installed, and the launcher has no capture preset. Instead: Run tools/setup_linux.sh first, then LIBGL_ALWAYS_SOFTWARE=1 xvfb-run, XDG_CONFIG_HOME pointing at a scratch folder (seeds history.tsv and notes.tsv), and xdotool mousemove then click to open a sheet, then import -window root. Seen on Linux software GL only, not on the PC.

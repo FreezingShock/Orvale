@@ -12,3 +12,8 @@
 
 ## Next
 - Game Updates screen could use `patch_notes::lines`. Remind threads to write Player notes. Regenerate data/notes.tsv with scripts/write_updates.sh when releasing.
+
+## Retro (after merge of #853)
+- Q1: the launcher capture recipe was not written down: now a build pitfall and xdotool is in setup_linux.sh.
+- Q2: nothing broke; the first lines had measurements in titles, fixed by `plain`.
+- Q3 to Q5: no duplicate pieces, no rule changed.
