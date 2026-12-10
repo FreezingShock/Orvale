@@ -83,7 +83,8 @@ jobs:
   # Picks where app-windows runs: the PC ("nate-pc") when it is online, otherwise GitHub's windows-latest.
   # Override with the repo variable WINDOWS_SELF_HOSTED: "true" forces the PC, "false" forces GitHub's machine.
   # Fork pull requests always use GitHub's machine. Needs the repo secret RUNNER_STATUS_TOKEN (a fine-grained
-  # token with Administration: read on this repo); without it the job falls back to GitHub's machine.
+  # token with Administration: read on this repo). It falls back to the older UPDATE_BRANCH_TOKEN secret, and without
+  # either the job uses GitHub's machine.
   pick-runner:
     name: pick-runner
     needs: changes
@@ -96,7 +97,7 @@ jobs:
       - name: Choose self-hosted or GitHub's Windows machine
         id: pick
         env:
-          GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+          GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN || secrets.UPDATE_BRANCH_TOKEN }}
           OVERRIDE: ${{ vars.WINDOWS_SELF_HOSTED }}
           REPO: ${{ github.repository }}
           FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
@@ -109,8 +110,12 @@ jobs:
           if [ "$FORK" = "true" ]; then choose github-hosted "fork pull request"; exit 0; fi
           if [ "$OVERRIDE" = "true" ]; then choose self-hosted "manual override WINDOWS_SELF_HOSTED=true"; exit 0; fi
           if [ -z "$GH_TOKEN" ]; then choose github-hosted "RUNNER_STATUS_TOKEN secret not set"; exit 0; fi
-          # A failed API call leaves state empty, which falls through to GitHub's machine.
-          state=$(gh api "repos/$REPO/actions/runners?per_page=100" --jq '.runners[] | select(.name == "nate-pc") | .status' 2>/dev/null | head -1) || state=""
+          # A failed API call stops here with its error text, and the job uses GitHub's machine.
+          if ! out=$(gh api "repos/$REPO/actions/runners?per_page=100" 2>&1); then
+            choose github-hosted "runner API call failed: $(printf '%s' "$out" | head -c 300)"
+            exit 0
+          fi
+          state=$(printf '%s' "$out" | jq -r '.runners[] | select(.name == "nate-pc") | .status' | head -1)
           if [ "$state" = "online" ]; then
             choose self-hosted "nate-pc is online"
           else
