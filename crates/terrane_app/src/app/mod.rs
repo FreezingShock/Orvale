@@ -18,6 +18,9 @@ struct Staged {
     since: Instant,
 }
 
+/// Finest-level chunks near the player that count the plaza as filled (a plaza at height has few: 9-14 seen).
+const PLAZA_FILLED_CHUNKS: usize = 8;
+
 /// Mesh, solid and prop messages a staged world must have ready before the swap, and the longest it may take.
 const PREFETCH_READY_MSGS: usize = 64;
 const PREFETCH_MAX_WAIT: Duration = Duration::from_millis(2500);
@@ -527,6 +530,13 @@ impl App {
     /// one build running and swap to the newest seed (`SwitchGate`).
     fn set_seed(&mut self, seed: u64) {
         self.switch_asked = Some(Instant::now());
+        // Asking for the world that is open while a switch away from it is still in flight: stay, and drop the
+        // switch. (Under spam this took the synchronous path: a plan build and a save on the main thread, 80-150 ms.)
+        if seed == self.seed && (self.pending_switch.is_some() || self.staged.is_some()) {
+            self.switch_gate.cancel();
+            self.drop_staged();
+            return;
+        }
         if self.fast_switch(seed) {
             if self.switch_gate.request(seed) {
                 self.start_plan_build(seed);
@@ -577,10 +587,10 @@ impl App {
                 }
             }
         }
-        // The plaza counts as filled once 24 full-detail chunks are in the pool near the player.
+        // The plaza counts as filled once 8 full-detail chunks are in the pool near the player.
         if let (Some(swapped), Some(gpu)) = (self.switch_swapped, self.gpu.as_ref()) {
             let near = self.loaded_near(gpu);
-            if near >= 24 {
+            if near >= PLAZA_FILLED_CHUNKS {
                 let asked = self.switch_asked.map_or(0.0, |a| a.elapsed().as_secs_f32() * 1e3);
                 crate::pool::log_mark(&format!(
                     "switch: plaza filled {:.0} ms after the swap, {asked:.0} ms after the request ({near} chunks)",
