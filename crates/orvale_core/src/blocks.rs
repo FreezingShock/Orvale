@@ -1015,34 +1015,76 @@ mod flow_tests {
 /// then the forest and olive and pine floors, worn grass (coarse ground), dirt, sand, path, gravel and stone. Blocks not
 /// listed are 0 and never blend. This is the Orvale look's order, from Nate's list of 9 Dec.
 pub fn blend_ranks() -> Vec<u8> {
-    use terrane_core::block::Block;
     let mut r = vec![0u8; terrane_core::block::ID_SPACE];
-    // Every ground block has its own rank, so any two different ground blocks at the same height blend one way or the
-    // other. Higher spills onto lower. Grass is on top, the grass variants run down in biome order, and the path sits
-    // just under dirt, so a worn path takes a soft dirt edge.
-    let ranks: [(Block, u8); 11] = [
-        (Block::Grass, 11),
-        (Block::ForestGrass, 10),
-        (Block::OliveGrass, 9),
-        (Block::PineGrass, 8),
-        (Block::WornGrass, 7),
-        (Block::Dirt, 6),
-        (Block::Path, 5),
-        (Block::Clay, 4),
-        (Block::Sand, 3),
-        (Block::Gravel, 2),
-        (Block::Stone, 1),
-    ];
-    for (b, rank) in ranks {
-        r[b as usize] = rank;
+    for (name, rank) in BLEND_GROUND {
+        let id = crate::ids::BLOCK_NAMES
+            .iter()
+            .position(|n| n == name)
+            .unwrap_or_else(|| panic!("blend ground block {name} is not in blocks::DEFS"));
+        r[id] = *rank;
     }
     r
 }
+
+/// Every block that reads as ground and so takes part in connected ground, with its rank: higher spills onto lower, and
+/// no two ground blocks share a rank, so any two that meet at one height blend one way. Grass tops first, then the
+/// soils with path just under dirt, then the stones and paved blocks. Snow and the rest are missing on purpose (rank 0).
+pub const BLEND_GROUND: &[(&str, u8)] = &[
+    ("grass", 40),
+    ("forest_grass", 39),
+    ("olive_grass", 38),
+    ("pine_grass", 37),
+    ("worn_grass", 36),
+    ("forest_floor", 34),
+    ("dirt", 33),
+    ("coarse_dirt", 32),
+    ("peat", 31),
+    ("packed_earth", 30),
+    ("path", 29),
+    ("clay", 28),
+    ("sand", 27),
+    ("gravel", 26),
+    ("sandstone", 25),
+    ("marble", 24),
+    ("whitewash", 23),
+    ("calcite", 22),
+    ("diorite", 21),
+    ("granite", 20),
+    ("cobble", 19),
+    ("mossy_cobble", 18),
+    ("andesite", 17),
+    ("chiselled_stone", 16),
+    ("stone", 15),
+    ("slate", 14),
+    ("dark_stone", 13),
+    ("tile", 12),
+    ("brick", 11),
+    ("dark_brick", 10),
+];
 
 #[cfg(test)]
 mod blend_rank_tests {
     use super::*;
     use terrane_core::block::Block;
+
+    #[test]
+    fn every_ground_block_has_its_own_rank() {
+        let mut seen = std::collections::HashSet::new();
+        for (name, rank) in BLEND_GROUND {
+            assert!(
+                seen.insert(*rank),
+                "rank {rank} is shared, {name} must have its own"
+            );
+        }
+        let r = blend_ranks();
+        for (name, _) in BLEND_GROUND {
+            let id = crate::ids::BLOCK_NAMES
+                .iter()
+                .position(|n| n == name)
+                .unwrap();
+            assert!(r[id] > 0, "{name} does not blend");
+        }
+    }
 
     #[test]
     fn grass_tops_the_ground_order_and_snow_never_blends() {
