@@ -242,6 +242,13 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
         + (fbm(seed ^ salt::MOUNTAIN_DETAIL, x * 0.035, z * 0.035, 2) - 0.5)
             * 5.0
             * (0.25 + mountains + 0.25 * st.cold);
+    // Gentle relief on inland low ground (10 Dec 2026): small rolls and dips, only where the land already stands above
+    // the sea, and never below sea + 1, so the shore band and the ocean keep their places.
+    let low = (1.0 - mountains) * (1.0 - inland) * smoothstep(sea - 1.0, sea + 3.0, h);
+    if low > 0.0 {
+        let dip = (value(seed ^ salt::LOW_RELIEF, x * 0.012, z * 0.012) - 0.5) * 14.0 * low;
+        h = (h + dip).max(sea as f32 + 1.0);
+    }
     let land = smoothstep(sea + 2.0, sea + 8.0, h);
     // The broad height: continents and mountains, without the hills. The wet flats and lakes are gated on it, not
     // on the local height, because a gate on the height it changes would fold the ground into steps.

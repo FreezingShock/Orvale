@@ -53,10 +53,13 @@ fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64) {
 /// network (7 Dec 2026, later) moved the ground once more: the centre sample gives 815, 2500 and 810, the mean rule 721,
 /// 1854 and 674. Mountain crags (8 Dec 2026, replacing the benches on mountains) add relief the level-1 centre sample
 /// cannot follow. With the crags in the landform extra, the mean rule gives 679, 2581 and 678 (seeds 7, 2026, 1), so the
-/// limits are 721, 2600 and 680. Seed 2026 is the one to watch: check the LOD seams on mountains on the GPU.
+/// limits are 721, 2600 and 680.
+/// Inland low ground relief (10 Dec 2026, `low` in base_parts): gentle rolls of up to about 7 blocks, kept above
+/// sea + 1, on the flat land near the sea. It raises the seed 1 total to 689 (seeds 7 and 2026 are 624 and 2589).
+/// The seed 1 limit goes 680 to 695. The extra mismatch is spread over the new rolls, not one edge. Seed 2026 is the one to watch: check the LOD seams on mountains on the GPU.
 #[test]
 fn level_one_tops_match_the_fine_columns_better_than_the_centre_sample() {
-    for (seed, limit) in [(7u64, 721i64), (2026, 2600), (1, 680)] {
+    for (seed, limit) in [(7u64, 721i64), (2026, 2600), (1, 695)] {
         let (cells, bad, sum) = mismatch(seed, 2);
         eprintln!("LODMATCH seed {seed}: cells {cells} differ {bad} sum_abs {sum}");
         assert!(

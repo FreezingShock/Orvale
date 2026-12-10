@@ -411,11 +411,17 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
     // Lusher near the spawn: the cover starts lower there and the effect fades out by LUSH_END blocks.
     let home = 1.0 - smoothstep(LUSH_START, LUSH_END, ((x * x + z * z) as f32).sqrt());
     let patch_lo = rules.patch_lo - rules.lush * home;
-    let cover = smoothstep(
-        patch_lo,
-        patch_lo + 0.16,
-        fbm(seed ^ S_COVER, fx * 0.05, fz * 0.05, 3),
-    );
+    // Low flat meadow near the sea (within 6 blocks of it) has no bare gaps: the cover field only thins the plants
+    // on higher or farther ground (10 Dec 2026, seed 1675 flats).
+    let cover = if c.biome == Biome::Meadow && c.height <= SEA + 6 {
+        1.0
+    } else {
+        smoothstep(
+            patch_lo,
+            patch_lo + 0.16,
+            fbm(seed ^ S_COVER, fx * 0.05, fz * 0.05, 3),
+        )
+    };
     if roll >= density * rules.fill.1 * cover {
         return None;
     }
