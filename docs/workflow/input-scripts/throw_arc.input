@@ -1,0 +1,33 @@
+# Throw (Q): the selected hotbar stack loses one unit to a thrown item. It leaves the hand along the look, arcs,
+# bounces off the floor and slides to rest. It is not picked up during its first 2 s, and it stays on the ground
+# when the player is 2 blocks or more away.
+# Setup: stand above the open spawn plaza, looking slightly down, so the item flies over flat ground and lands on
+# the plaza floor. Shots toss_* are the arc frame by frame (a capture of the flight, see the PR).
+wait_ms 8000
+click left 640 466
+wait_ms 4000
+expect menu closed
+stand 0 75 0 0 -0.5
+wait_landed 20000
+give orvale:oak_log 5
+wait 5
+expect count orvale:oak_log 5
+key tap KeyQ
+wait 2
+expect count orvale:oak_log 4
+shot toss_1_leaves_hand
+wait_ms 350
+shot toss_2_rising
+wait_ms 350
+shot toss_3_apex_or_fall
+wait_ms 600
+shot toss_4_falling
+wait_ms 1500
+shot toss_5_landed
+log after_landing
+expect count orvale:oak_log 4
+wait_ms 4000
+log after_pickup_delay
+expect count orvale:oak_log 4
+shot toss_6_at_rest
+quit

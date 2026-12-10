@@ -617,8 +617,8 @@ impl App {
         self.grab(true);
     }
 
-    /// Q drops one unit of what is selected: the Pack's selected bag slot when it is open, otherwise the bag
-    /// slot the selected hotbar key points at.
+    /// Q throws one unit of what is selected out of the hand, along the look direction: the Pack's selected bag slot
+    /// when it is open, otherwise the bag slot the selected hotbar key points at.
     fn drop_selected(&mut self) {
         let slot = if self.hud.pack_open {
             Some(self.hud.selected)
@@ -626,14 +626,19 @@ impl App {
             self.profile.hotbar.binding(self.profile.hotbar.selected())
         };
         let Some(slot) = slot else { return };
-        let feet = Vec3::from_array(self.player.body.feet);
-        let forward = self.player.forward();
+        let eye = self.player.pos;
+        let look = self.player.forward();
         let now = self.started.elapsed().as_secs_f32();
         let collision = &self.collision;
-        self.hud
-            .drop_slot(&mut self.profile, slot, feet, forward, now, |spot| {
-                super::frame::floor_of(collision, spot)
-            });
+        self.hud.throw_slot(
+            &mut self.profile,
+            slot,
+            eye,
+            look,
+            now,
+            |x, y, z| collision.solid_at(x, y, z),
+            |spot| super::frame::floor_of(collision, spot),
+        );
     }
 
     /// The scroll wheel moves the hotbar selection one key a notch, in play only.

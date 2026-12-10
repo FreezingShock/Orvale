@@ -13,7 +13,7 @@ App (`crates/terrane_app/src/hud/`):
 - `mod.rs` (about 1,700 lines): `Hud` (the per-session HUD state: drops, drags, animations, pick-up), `Drop` (a dropped
   stack on the ground), `show` (per frame), `hotbar` and `hotbar_under`, `hotbar_rect`, `paint_slot`, `paint_slot_scaled`,
   `update` (the animation and input step), `show_tip`, `draw_drops` (3D drops through `actor::Frame`), `broke` and
-  `spawn_from` (what a break leaves), `merge_drops`, `pick_up`, `drop_slot`. `Phase`, `Drag`, `Demo` are its state types.
+  `spawn_from` (what a break leaves), `merge_drops`, `pick_up`, `throw_slot` (Q: a flight in `terrane_core::toss`, stepped by `step_tosses`). `Phase`, `Drag`, `Demo` are its state types.
 - `pack.rs` (about 570 lines): the Pack (E). `show`, `panel_rect`, `bag_centre`, `preview_rect`, `bag_grid` (the grid used
   by the Pack and the Hearthbook's Storage page), `bag_tooltip`, `Grid`. The panel is liquid glass with a clear cutout for
   the dwarf (`preview.rs`).
