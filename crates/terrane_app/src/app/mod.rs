@@ -514,6 +514,7 @@ impl App {
             self.settings.effective_leaf_quality(self.saver()),
         );
         self.map.reset(map_link);
+        crate::pool::log_mark(&format!("switch: map reset {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
         let _ = to_world.send(Cmd::Camera([
             self.player.pos.x as i32,
             self.player.pos.y as i32,
@@ -1148,8 +1149,9 @@ impl App {
     /// Puts Spawn (the plaza at the seed's first landmark) and Home (if set) into the world's list. Called when a world
     /// opens and when home changes; the player's own waypoints are left as they are.
     fn refresh_builtin_waypoints(&mut self) {
-        let plan = terrane_core::plan::WorldPlan::new(self.seed);
-        let plaza = &plan.landmarks[0];
+        // The window's terrain already holds this seed's plan (built once per switch). Building a new one here cost
+        // tens of milliseconds, and load_player calls this twice per switch.
+        let plaza = &self.terrain.plan.landmarks[0];
         let spawn = [
             plaza.x as f32 + 0.5,
             plaza.ground + 1.0,
