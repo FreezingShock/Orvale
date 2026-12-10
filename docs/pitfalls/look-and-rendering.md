@@ -56,6 +56,7 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
 
 - **Area background takes clicks and lifts the layer.** A full-size egui Area is clickable on its empty background. A click there moved the Pack above the Hearthbook, which then stopped taking clicks. Instead: Set .interactable(false) on a background Area whose children have their own widgets, and test the click on empty space.
 
+- **Capture camera inside the scene it shoots.** The first log_natural pose sat inside a tree canopy, and the first log_axis pose stood in the next lab row, so the shot showed leaves or a neighbour row and not the block. Instead: Place capture poses by checking the scene around the target: at least one block of clearance from the lab rows, and aim at the centre of the target block (cell + 0.5).
 - **Held tool facing needs a side-by-side.** The held hoe faced the wrong way, which was only seen in the first-person and third-person captures, not in the icons. Instead: Render the axe hold in the same run and compare the two side by side before merging. Use a software render only as a first check.
 - **Measure and draw a label in the same font.** The health bar value was measured in the number face but drawn in Spectral, so the label's width and its paint did not match. Caught by eye in the 3x capture, not by a test. Instead: Measure and paint with one font call (look::number_font / paint_digits). Check the 3x crop of every label you touch.
 
