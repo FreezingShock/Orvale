@@ -45,3 +45,7 @@ threads. The always-read rules are in `PITFALLS.md`. How the code works: `docs/k
 - **Model groups allow one state per attach.** Stair groups with eight states on floor and ceiling failed model::register (one state per attach per group). The stairs moved to prop blocks with mark_shaped, mark_prop_block and mark_drop_base. Instead: Give each group at most one state per attach. Use a prop block with a shape rule when a block has more states than attaches.
 
 - **Game name in a file the guard did not list.** A one-line path to orvale_core in script.rs failed core-tests (boundaries.rs), found only after CI. Local cargo test ran before the edit. Instead: Run cargo test -p terrane_core --test boundaries after any edit to an app file, not only the engine crates. Route the name through a file already in KNOWN_BREAKS.
+
+- **Wall time from callgrind is not real time.** Bench output run under valgrind printed per-level seconds about 50 times too slow; the table looked like a 17 s horizon. Instead: Read wall time from a plain release run of bench (seconds for 3056 chunks). Use callgrind only for instruction counts (Ir).
+
+- **Compare Ir on the same base.** Main moved between the baseline and the measured build, so the first Ir comparison mixed two code states. Instead: Build the baseline from the exact commit the change branches from, then run both in one session.

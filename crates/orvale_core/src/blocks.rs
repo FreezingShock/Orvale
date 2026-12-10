@@ -149,7 +149,7 @@ const BASE_DEFS: [BlockDef; 85] = [
 /// same colour, hardness, tool and material, and the same art (`block_art`, looked up by the base). Ground slabs
 /// (turf, soil, sand, snow, trails, rock) pave paths; the wood ones follow the planks. A bottom slab is the item: it
 /// is what the bag holds, what a break drops and what the creative menu lists. The top slab is its other state.
-pub const SLABS: [(&str, &str, &str); 25] = [
+pub const SLABS: [(&str, &str, &str); 27] = [
     ("plank", "plank_slab", "plank_slab_top"),
     ("birch_plank", "birch_plank_slab", "birch_plank_slab_top"),
     ("dark_plank", "dark_plank_slab", "dark_plank_slab_top"),
@@ -176,6 +176,8 @@ pub const SLABS: [(&str, &str, &str); 25] = [
     ("acacia_plank", "acacia_plank_slab", "acacia_plank_slab_top"),
     ("willow_plank", "willow_plank_slab", "willow_plank_slab_top"),
     ("palm_plank", "palm_plank_slab", "palm_plank_slab_top"),
+    ("tile", "tile_slab", "tile_slab_top"),
+    ("thatch", "thatch_slab", "thatch_slab_top"),
 ];
 
 /// The fences: the plank each is made of, and the fence's name. A fence is one block id; the posts and rails it draws
@@ -280,10 +282,20 @@ const TOTAL_BEFORE_STAIRS: usize = BASE_DEFS.len()
     + TERRAIN_DEFS.len()
     + TERRAIN_SLABS.len() * 2
     + DOORS.len() * 8;
-/// The stairs: 10 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
+/// The second terrain set: diorite (salt-and-pepper speckle) and calcite (pale, veined). Their ids come last of all,
+/// after the stairs, so no id above moves. Their slabs follow, bottom then top, in `TERRAIN2_SLABS` order.
+const TERRAIN2_DEFS: [BlockDef; 2] = [
+    BlockDef::cube("diorite", [196, 192, 198], 2.0, Material::Stone),
+    BlockDef::cube("calcite", [226, 220, 206], 1.6, Material::Stone),
+];
+pub const TERRAIN2_SLABS: [(&str, &str, &str); 2] = [
+    ("diorite", "diorite_slab", "diorite_slab_top"),
+    ("calcite", "calcite_slab", "calcite_slab_top"),
+];
+/// The stairs: 15 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
 /// times half (bottom, then top = upside down). The first state of each material is the item: a bag holds the south
 /// bottom stair, and a break drops it. The corner shape is not an id: it comes from the neighbours (`stairs`).
-pub const STAIR_BASES: [&str; 10] = [
+pub const STAIR_BASES: [&str; 18] = [
     "plank",
     "birch_plank",
     "dark_plank",
@@ -294,9 +306,17 @@ pub const STAIR_BASES: [&str; 10] = [
     "palm_plank",
     "cobble",
     "stone",
+    "tile",
+    "thatch",
+    "dark_stone",
+    "granite",
+    "andesite",
+    "slate",
+    "diorite",
+    "calcite",
 ];
 /// Stair block names, `STAIR_STATES` per material in the order of `STAIR_BASES`.
-const STAIR_NAMES: [&str; 80] = [
+const STAIR_NAMES: [&str; 144] = [
     "plank_stair_south",
     "plank_stair_south_top",
     "plank_stair_north",
@@ -377,6 +397,70 @@ const STAIR_NAMES: [&str; 80] = [
     "stone_stair_east_top",
     "stone_stair_west",
     "stone_stair_west_top",
+    "tile_stair_south",
+    "tile_stair_south_top",
+    "tile_stair_north",
+    "tile_stair_north_top",
+    "tile_stair_east",
+    "tile_stair_east_top",
+    "tile_stair_west",
+    "tile_stair_west_top",
+    "thatch_stair_south",
+    "thatch_stair_south_top",
+    "thatch_stair_north",
+    "thatch_stair_north_top",
+    "thatch_stair_east",
+    "thatch_stair_east_top",
+    "thatch_stair_west",
+    "thatch_stair_west_top",
+    "dark_stone_stair_south",
+    "dark_stone_stair_south_top",
+    "dark_stone_stair_north",
+    "dark_stone_stair_north_top",
+    "dark_stone_stair_east",
+    "dark_stone_stair_east_top",
+    "dark_stone_stair_west",
+    "dark_stone_stair_west_top",
+    "granite_stair_south",
+    "granite_stair_south_top",
+    "granite_stair_north",
+    "granite_stair_north_top",
+    "granite_stair_east",
+    "granite_stair_east_top",
+    "granite_stair_west",
+    "granite_stair_west_top",
+    "andesite_stair_south",
+    "andesite_stair_south_top",
+    "andesite_stair_north",
+    "andesite_stair_north_top",
+    "andesite_stair_east",
+    "andesite_stair_east_top",
+    "andesite_stair_west",
+    "andesite_stair_west_top",
+    "slate_stair_south",
+    "slate_stair_south_top",
+    "slate_stair_north",
+    "slate_stair_north_top",
+    "slate_stair_east",
+    "slate_stair_east_top",
+    "slate_stair_west",
+    "slate_stair_west_top",
+    "diorite_stair_south",
+    "diorite_stair_south_top",
+    "diorite_stair_north",
+    "diorite_stair_north_top",
+    "diorite_stair_east",
+    "diorite_stair_east_top",
+    "diorite_stair_west",
+    "diorite_stair_west_top",
+    "calcite_stair_south",
+    "calcite_stair_south_top",
+    "calcite_stair_north",
+    "calcite_stair_north_top",
+    "calcite_stair_east",
+    "calcite_stair_east_top",
+    "calcite_stair_west",
+    "calcite_stair_west_top",
 ];
 /// How many states a material's stairs have.
 pub const STAIR_STATES: usize = 8;
@@ -385,7 +469,11 @@ pub const FIRST_STAIR_ID: usize = TOTAL_BEFORE_STAIRS;
 /// The glass pane, last of all (`panes`): one id.
 pub const PANE: &str = "glass_pane";
 
-const TOTAL: usize = TOTAL_BEFORE_STAIRS + STAIR_BASES.len() * STAIR_STATES + 1;
+const TOTAL: usize = TOTAL_BEFORE_STAIRS
+    + STAIR_BASES.len() * STAIR_STATES
+    + 1
+    + TERRAIN2_DEFS.len()
+    + TERRAIN2_SLABS.len() * 2;
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -419,7 +507,21 @@ const fn base_def(name: &str) -> BlockDef {
         }
         i += 1;
     }
-    panic!("a slab or fence names a block that is not in the table")
+    let mut i = 0;
+    while i < TERRAIN_DEFS.len() {
+        if same_name(TERRAIN_DEFS[i].name, name) {
+            return TERRAIN_DEFS[i];
+        }
+        i += 1;
+    }
+    let mut i = 0;
+    while i < TERRAIN2_DEFS.len() {
+        if same_name(TERRAIN2_DEFS[i].name, name) {
+            return TERRAIN2_DEFS[i];
+        }
+        i += 1;
+    }
+    panic!("a slab, fence or stair names a block that is not in the table")
 }
 
 /// The table's layout (ids only ever grow at the end): the base blocks, the first set's slabs and fences, the
@@ -539,6 +641,28 @@ const fn build() -> [BlockDef; TOTAL] {
         k += 1;
     }
     out[at] = pane_def();
+    at += 1;
+    let mut t = 0;
+    while t < TERRAIN2_DEFS.len() {
+        out[at] = TERRAIN2_DEFS[t];
+        at += 1;
+        t += 1;
+    }
+    let mut ts = 0;
+    while ts < TERRAIN2_SLABS.len() {
+        out[at] = BlockDef {
+            name: TERRAIN2_SLABS[ts].1,
+            shape: Shape::Slab { top: false },
+            ..TERRAIN2_DEFS[ts]
+        };
+        out[at + 1] = BlockDef {
+            name: TERRAIN2_SLABS[ts].2,
+            shape: Shape::Slab { top: true },
+            ..TERRAIN2_DEFS[ts]
+        };
+        at += 2;
+        ts += 1;
+    }
     out
 }
 
@@ -809,20 +933,24 @@ mod tests {
                 + DOORS.len() * 8
                 + STAIR_BASES.len() * STAIR_STATES
                 + 1 // the glass pane, after the stairs
+                + TERRAIN2_DEFS.len()
+                + TERRAIN2_SLABS.len() * 2
         );
-        // The terrain set, the doors, then the stairs: the stairs are the last blocks of all.
+        // The terrain set, the doors, the stairs, then the second terrain set (diorite and calcite) last of all.
         let stairs = STAIR_BASES.len() * STAIR_STATES;
         let doors = DOORS.len() * 8;
-        // The glass pane is the very last block, after the stairs.
+        // The glass pane comes after the stairs; the second terrain set is last of all.
         let pane = 1;
-        let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + pane;
+        let t2 = TERRAIN2_DEFS.len() + TERRAIN2_SLABS.len() * 2;
+        let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + pane + t2;
         assert_eq!(DEFS[DEFS.len() - tail].name, "coarse_dirt");
         assert_eq!(
-            DEFS[DEFS.len() - stairs - doors - pane - 1].name,
+            DEFS[DEFS.len() - t2 - pane - stairs - doors - 1].name,
             "slate_slab_top"
         );
-        assert_eq!(DEFS[DEFS.len() - pane - 1].name, "stone_stair_west_top");
-        assert_eq!(DEFS[DEFS.len() - 1].name, "glass_pane");
+        assert_eq!(DEFS[DEFS.len() - t2 - 1].name, "glass_pane");
+        assert_eq!(DEFS[DEFS.len() - t2 - 2].name, "calcite_stair_west_top");
+        assert_eq!(DEFS[DEFS.len() - 1].name, "calcite_slab_top");
         assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");
         // The farming blocks come after the logs, and the crop stages after them.
         assert_eq!(
@@ -881,4 +1009,186 @@ mod flow_tests {
         assert!(is_flow(FLOW_BASE) && !is_flow(FLOW_BASE + BlockId::from(FLOW_LEVELS)));
         assert_eq!(REGISTRY.len(), DEFS.len());
     }
+}
+
+/// Connected ground (see `terrane_core::blend`): one rank per block id, higher spills over lower. Grass tops the list,
+/// then the forest and olive and pine floors, worn grass (coarse ground), dirt, sand, path, gravel and stone. Blocks not
+/// listed are 0 and never blend. This is the Orvale look's order, from Nate's list of 9 Dec.
+pub fn blend_ranks() -> Vec<u8> {
+    let mut r = vec![0u8; terrane_core::block::ID_SPACE];
+    for (name, rank) in BLEND_GROUND {
+        let id = crate::ids::BLOCK_NAMES
+            .iter()
+            .position(|n| n == name)
+            .unwrap_or_else(|| panic!("blend ground block {name} is not in blocks::DEFS"));
+        r[id] = *rank;
+    }
+    r
+}
+
+/// Every block that reads as ground and so takes part in connected ground, with its rank: higher spills onto lower, and
+/// no two ground blocks share a rank, so any two that meet at one height blend one way. Grass tops first, then the
+/// soils with path just under dirt, then the stones and paved blocks. Snow and the rest are missing on purpose (rank 0).
+pub const BLEND_GROUND: &[(&str, u8)] = &[
+    ("grass", 40),
+    ("forest_grass", 39),
+    ("olive_grass", 38),
+    ("pine_grass", 37),
+    ("worn_grass", 36),
+    ("forest_floor", 34),
+    ("dirt", 33),
+    ("coarse_dirt", 32),
+    ("peat", 31),
+    ("packed_earth", 30),
+    ("path", 29),
+    ("clay", 28),
+    ("sand", 27),
+    ("gravel", 26),
+    ("sandstone", 25),
+    ("marble", 24),
+    ("whitewash", 23),
+    ("calcite", 22),
+    ("diorite", 21),
+    ("granite", 20),
+    ("cobble", 19),
+    ("mossy_cobble", 18),
+    ("andesite", 17),
+    ("chiselled_stone", 16),
+    ("stone", 15),
+    ("slate", 14),
+    ("dark_stone", 13),
+    ("tile", 12),
+    ("brick", 11),
+    ("dark_brick", 10),
+];
+
+#[cfg(test)]
+mod blend_rank_tests {
+    use super::*;
+    use terrane_core::block::Block;
+
+    #[test]
+    fn every_ground_block_has_its_own_rank() {
+        let mut seen = std::collections::HashSet::new();
+        for (name, rank) in BLEND_GROUND {
+            assert!(
+                seen.insert(*rank),
+                "rank {rank} is shared, {name} must have its own"
+            );
+        }
+        let r = blend_ranks();
+        for (name, _) in BLEND_GROUND {
+            let id = crate::ids::BLOCK_NAMES
+                .iter()
+                .position(|n| n == name)
+                .unwrap();
+            assert!(r[id] > 0, "{name} does not blend");
+        }
+    }
+
+    #[test]
+    fn grass_tops_the_ground_order_and_snow_never_blends() {
+        let r = blend_ranks();
+        assert!(r[Block::Grass as usize] > r[Block::ForestGrass as usize]);
+        assert!(r[Block::ForestGrass as usize] > r[Block::OliveGrass as usize]);
+        assert!(r[Block::OliveGrass as usize] > r[Block::PineGrass as usize]);
+        assert!(r[Block::PineGrass as usize] > r[Block::WornGrass as usize]);
+        assert!(r[Block::WornGrass as usize] > r[Block::Dirt as usize]);
+        assert!(r[Block::Dirt as usize] > r[Block::Path as usize]);
+        assert!(r[Block::Path as usize] > r[Block::Sand as usize]);
+        assert!(r[Block::Sand as usize] > r[Block::Gravel as usize]);
+        assert!(r[Block::Gravel as usize] > r[Block::Stone as usize]);
+        assert!(r[Block::Stone as usize] > 0);
+        assert_eq!(r[Block::Snow as usize], 0);
+        assert_eq!(r[Block::Air as usize], 0);
+    }
+}
+
+/// Where the blend lab stands: a stone floor with a strip of each ground block, for the connected-ground captures
+/// (`TERRANE_BLEND_LAB=1`, preset `blend_lab`). Away from the terrain lab.
+pub const BLEND_LAB_AT: [i32; 3] = [1200, 180, 1100];
+
+/// The blend lab's blocks, relative to `BLEND_LAB_AT`: grass on the left, a forest floor patch inside it, then sand,
+/// dirt, path and stone strips running on to the right, each 4 blocks wide.
+pub fn blend_lab_cells() -> Vec<([i32; 3], BlockId)> {
+    use terrane_core::block::Block;
+    let [x0, y0, z0] = BLEND_LAB_AT;
+    let at = |x: i32, y: i32, z: i32| [x0 + x, y0 + y, z0 + z];
+    let mut out = Vec::new();
+    // Under each strip a layer of the block that sits beside it, over the same span as the top. Their front faces
+    // (z = 0) are exposed, and the top strip above them is the in-plane neighbour that spills onto those side faces.
+    for x in 0..=23 {
+        for z in 0..=11 {
+            let under = match x {
+                0..=7 => Block::Dirt,
+                16..=19 => Block::Dirt,
+                _ => Block::Stone,
+            };
+            out.push((at(x, -1, z), under as BlockId));
+        }
+    }
+    for x in 0..=23 {
+        for z in 0..=11 {
+            let id = match x {
+                0..=7 => Block::Grass,
+                8..=11 => Block::Sand,
+                12..=15 => Block::Dirt,
+                16..=19 => Block::Path,
+                _ => Block::Stone,
+            };
+            let id = if (2..=5).contains(&x) && (6..=9).contains(&z) {
+                Block::ForestGrass
+            } else {
+                id
+            };
+            out.push((at(x, 0, z), id as BlockId));
+        }
+    }
+    out
+}
+
+/// Camera views of the blend lab: (preset name, eye, yaw, pitch), as `block_art::terrain_lab_views`.
+pub fn blend_lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = BLEND_LAB_AT;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    vec![
+        look("blend_lab_front", [11.0, 6.0, -7.0], [11.0, 0.5, 5.0]),
+        look("blend_lab_close", [5.0, 2.4, -3.0], [8.5, 0.5, 3.0]),
+    ]
+}
+
+/// Close top-down views of the blend lab's two edges that matter most on real ground: the forest floor patch
+/// against the grass (`blend_forest_close`), and the path strip against the dirt (`blend_path_close`). Run with the
+/// `blend_top` preset.
+pub fn blend_lab_top_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = BLEND_LAB_AT;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    vec![
+        look("blend_forest_close", [3.5, 3.5, 2.5], [3.5, 0.5, 6.0]),
+        look("blend_path_close", [17.5, 3.5, -1.5], [17.5, 0.5, 4.0]),
+    ]
+}
+
+/// Side-face views of the blend lab, about 4 blocks out and level with the top layer's underside, so the front faces
+/// of the dirt and stone layers fill the frame. `blend_lab_side_grass` looks at the grass strip over dirt,
+/// `blend_lab_side_path` at the path strip over dirt. Run with the `blend_side` preset.
+pub fn blend_lab_side_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = BLEND_LAB_AT;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    vec![
+        look("blend_lab_side_grass", [4.0, 0.0, -4.0], [4.0, -0.5, 0.0]),
+        look("blend_lab_side_path", [17.5, 0.0, -4.0], [17.5, -0.5, 0.0]),
+    ]
 }

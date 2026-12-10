@@ -1,0 +1,32 @@
+# Options search: open Options from the title, click the search bar, type a word, check the results list, press Enter
+# to jump to the first hit (its tab opens, the search clears and the row glows), then search again and Esc clears the
+# search before it leaves the page. Coordinates are for 1280x720: Options on the title screen, the search bar top right.
+# Does not write the player's settings: nothing here changes a setting.
+# Bug this catches: the bar not taking the keyboard, results that do not match, a jump that lands on the wrong tab, or
+# Esc leaving Options with the search still full.
+wait_ms 3000
+expect menu open
+mouse move 640 537
+wait 30
+click left 640 537
+wait 40
+mouse move 870 88
+wait 10
+click left 870 88
+wait 10
+menu type vsync
+wait 15
+shot options_search_results
+menu key enter
+wait 40
+shot options_search_jumped
+mouse move 870 88
+click left 870 88
+wait 10
+menu type sound
+wait 15
+shot options_search_sound
+key tap Escape
+wait 15
+expect menu open
+shot options_search_esc_cleared

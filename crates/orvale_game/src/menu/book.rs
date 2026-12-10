@@ -30,6 +30,7 @@ use terrane_ui::motion::{self, Tween};
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
 
 mod profile;
+mod viewer;
 
 /// The slot index `Book::tip` uses for the page icon in the header.
 pub const HEAD_ICON: usize = usize::MAX;
@@ -73,13 +74,23 @@ pub const RING_DELAY: f32 = 0.12;
 const TIP_CURSOR: Vec2 = Vec2::new(18.0, 20.0);
 const TIP_TIME: f32 = 0.2;
 const TIP_W: f32 = 300.0;
+/// The tooltip header's preview frame, as the item tooltips draw it.
+const FRAME: f32 = 42.0;
+/// A collection's progress bar for the shared tooltip helper: gold, with its milestone label.
+fn collection_bar(label: &str, have: u64, need: u64) -> terrane_app::hud::TipBar<'_> {
+    terrane_app::hud::TipBar {
+        label: (!label.is_empty()).then_some(label),
+        have,
+        need,
+        rgb: theme::GLOW,
+        percent: false,
+        footer: Some("Click to view!"),
+    }
+}
 /// The one-line banner under a page's header.
 const BANNER_H: f32 = 44.0;
 const BANNER_GAP: f32 = 8.0;
 /// The track's switcher chips.
-const SWITCH_H: f32 = 26.0;
-const SWITCH_W: f32 = 132.0;
-const SWITCH_GAP: f32 = 8.0;
 /// The snake's cell colours, by state.
 const LEVEL_DONE: Rgb = [0x7C, 0xC4, 0x6A];
 const LEVEL_NOW: Rgb = [0xF6, 0xCB, 0x52];
@@ -113,14 +124,16 @@ const MAIN: [Entry; 13] = [
 /// How many main-page entries sit on each row under the Profile slot.
 const MAIN_ROWS: [usize; 3] = [7, 3, 3];
 /// The gap above the main page's first row (the Pack's header already names the book), and before the last row.
-const MAIN_TOP: f32 = 4.0;
+const MAIN_TOP: f32 = 2.0;
+/// The room kept under the bottom row's names, above the well's edge.
+const MAIN_BOTTOM: f32 = 10.0;
 /// The open space under the Workbench row, before Options, Resume and Waystones. It sets that row apart from the rest,
 /// and is kept small so the rows still read as one even grid.
-const BLANK_H: f32 = 10.0;
+const BLANK_H: f32 = 4.0;
 /// The name band under each main-page icon (one line, like the Skills labels but without the tag).
 const LABEL_H: f32 = 13.0;
 /// The bounds the row gap may take. Below the minimum the rows touch; above the maximum they float apart.
-const GAP_MIN: f32 = 4.0;
+const GAP_MIN: f32 = 1.0;
 const GAP_MAX: f32 = 40.0;
 
 /// One page of the book.
@@ -134,6 +147,10 @@ pub enum BookPage {
     Category(Tile, Cat),
     /// One attribute group on Your Profile: General, or one skill's stats (its own subpage, not the Skills page).
     Attrs(Skill),
+    /// One item in the recipe viewer: how it is made, what it is used in, what it costs raw.
+    Item(&'static str),
+    /// One Collections material: its five milestones.
+    Material(&'static str),
 }
 
 /// The book's own state: the page it is on, its page change and its ring. The Pack draws it each frame it shows.
@@ -153,6 +170,10 @@ pub struct Book {
     pub pose: Option<f32>,
     /// The Workbench's grid and tab. It keeps what the player laid out while the book is open.
     bench: workbench::Bench,
+    /// The recipe viewer's search, tab, card and trail.
+    viewer: viewer::State,
+    /// The item page the book opens on the next time it opens (a search hit from the options menu chose it).
+    landing: Option<&'static str>,
     /// A scrolling category's first shown row, the most it can scroll (set by the page as it draws), and the wheel's
     /// leftover distance between steps.
     scroll: std::cell::Cell<usize>,
@@ -175,6 +196,8 @@ impl Default for Book {
             turned: false,
             pose: None,
             bench: Default::default(),
+            viewer: Default::default(),
+            landing: None,
             scroll: Default::default(),
             scroll_max: Default::default(),
             scroll_acc: Default::default(),
@@ -186,16 +209,50 @@ impl Book {
     /// The book opens on its main page, its items rising in and its ring filling from empty.
     pub fn reset(&mut self) {
         self.page = BookPage::Main;
+        self.viewer = Default::default();
         self.turned = false;
         self.slide = Tween::new(motion::BASE, motion::CLOSE);
         self.slide.pose(0.0);
         self.slide.go(true);
         self.ring = Tween::new(RING_TIME, RING_TIME).delayed(RING_DELAY);
         self.ring.go(true);
+        if let Some(key) = self.landing.take() {
+            self.go(BookPage::Item(key));
+        }
+    }
+
+    /// The next time the book opens it lands on this item's page, with Back leading to the Recipes page.
+    pub fn land_on(&mut self, key: &'static str) {
+        self.landing = Some(key);
     }
 
     /// Move to `page`: it rises into place, the old one gone at once.
     pub fn go(&mut self, page: BookPage) {
+        // Walking from item to item keeps a trail, so Back climbs the chain; any other page forgets it.
+        match (self.page, page) {
+            (BookPage::Item(a), BookPage::Item(b)) if a == b => return,
+            (
+                from @ (BookPage::Item(_)
+                | BookPage::Category(Tile::Recipes, _)
+                | BookPage::Tile(Tile::Recipes)),
+                BookPage::Item(_),
+            ) => {
+                self.viewer.trail.push(from);
+                if self.viewer.trail.len() > 40 {
+                    self.viewer.trail.remove(0);
+                }
+            }
+            (_, BookPage::Item(_)) => {}
+            _ => self.viewer.trail.clear(),
+        }
+        if matches!(page, BookPage::Item(_)) {
+            self.viewer.open_item();
+        }
+        self.show(page);
+    }
+
+    /// The page change itself: the new page rises into place.
+    fn show(&mut self, page: BookPage) {
         self.page = page;
         self.scroll.set(0);
         self.scroll_max.set(0);
@@ -209,6 +266,26 @@ impl Book {
     pub fn back(&mut self) -> bool {
         match self.page {
             BookPage::Main => false,
+            // Esc in the Recipes page's search first clears what was typed, then leaves the page.
+            BookPage::Tile(Tile::Recipes)
+                if !self.viewer.query.borrow().is_empty() || self.viewer.stars.get() =>
+            {
+                self.viewer.query.borrow_mut().clear();
+                self.viewer.stars.set(false);
+                self.scroll.set(0);
+                self.viewer.changed();
+                true
+            }
+            BookPage::Item(_) => {
+                // Back climbs the trail one page; with none left it returns to the Recipes page.
+                let to = self
+                    .viewer
+                    .trail
+                    .pop()
+                    .unwrap_or(BookPage::Tile(Tile::Recipes));
+                self.show(to);
+                true
+            }
             BookPage::Tile(_) => {
                 self.go(BookPage::Main);
                 true
@@ -225,6 +302,28 @@ impl Book {
                 self.go(BookPage::Tile(Tile::Profile));
                 true
             }
+            BookPage::Material(key) => {
+                let cat = orvale_core::hub::collections::cat_of(key).unwrap_or(Cat::Mining);
+                self.go(BookPage::Category(Tile::Collections, cat));
+                true
+            }
+        }
+    }
+}
+
+impl Book {
+    /// Capture presets only: set the recipe viewer's search, star list, tab and card from the `+` parts of a preset name.
+    pub fn capture_viewer(&mut self, name: &str) {
+        for part in name.split('+').skip(1) {
+            if let Some(q) = part.strip_prefix("q=") {
+                *self.viewer.query.borrow_mut() = q.replace('_', " ");
+            } else if part == "stars" {
+                self.viewer.stars.set(true);
+            } else if let Some(t) = part.strip_prefix("tab=").and_then(viewer::Tab::from_key) {
+                self.viewer.tab.set(t);
+            } else if let Some(c) = part.strip_prefix("card=").and_then(|c| c.parse().ok()) {
+                self.viewer.card.set(c);
+            }
         }
     }
 }
@@ -239,6 +338,16 @@ pub fn page_named(name: &str) -> BookPage {
             (Some(t), Some(c)) => BookPage::Category(t, c),
             _ => BookPage::Main,
         };
+    }
+    if let Some(rest) = name.strip_prefix("material_") {
+        // `material_coal`: one Collections material's milestone page.
+        return orvale_core::hub::viewer::resolve(rest)
+            .filter(|k| orvale_core::hub::collections::cat_of(k).is_some())
+            .map_or(BookPage::Main, BookPage::Material);
+    }
+    if let Some(rest) = name.strip_prefix("item_") {
+        // `item_iron_ingot`: one item in the recipe viewer (the `orvale:` name is added when the key has none).
+        return viewer::resolve_page(rest);
     }
     if let Some(rest) = name.strip_prefix("attrs_") {
         // `attrs_combat`: one attribute group on Your Profile.
@@ -270,8 +379,13 @@ struct Nav {
     act: Option<BookAct>,
     /// A Workbench control was pressed; applied to the Workbench state after the page is drawn.
     bench: Option<workbench::Act>,
+    /// An item's star was pressed in the recipe viewer; applied to the profile after the page is drawn.
+    star: Option<(&'static str, bool)>,
+    /// A recipe card's "Fill the Pack grid" was pressed: the recipe's key, and whether shift was held (fill the most).
+    pack_fill: Option<(&'static str, bool)>,
 }
 
+mod calendar;
 mod workbench;
 
 /// What the tooltip is for this frame: the slot's rectangle, its index and what it says.
@@ -280,7 +394,7 @@ type Tips = Option<(Rect, usize, Tip)>;
 /// Whether the book takes clicks this frame (the Pack sets it; it is off while the faces swap).
 fn live(ui: &Ui) -> bool {
     ui.ctx()
-        .data(|d| d.get_temp::<bool>(Id::new("book_live")))
+        .data(|d| d.get_temp::<bool>(Id::unique("book_live")))
         .unwrap_or(true)
 }
 
@@ -310,6 +424,10 @@ struct Tip {
     accent: Option<Rgb>,
     /// A real item drawn in place of the sprite (a recipe's output).
     item: Option<Stack>,
+    /// A progress bar under the lines: label, amount held, amount for the next step (gold).
+    bar: Option<(String, u64, u64)>,
+    /// A milestone's rewards: attribute rows with the stat's icon.
+    rewards: Vec<orvale_core::hub::SlotReward>,
 }
 
 /// `p` with `beat`'s fade applied: everything painted through it fades by `beat.alpha`.
@@ -326,6 +444,16 @@ fn lerp(a: Rgb, b: Rgb, t: f32) -> Rgb {
 }
 
 /// The pixel size of a sprite drawn `px` wide, outline included.
+/// The Profile skill icon keys and their skills, for the colour of a glyph.
+const SKILL_KEYS: [(&str, Skill); 6] = [
+    ("skill_general", Skill::General),
+    ("skill_combat", Skill::Combat),
+    ("skill_farming", Skill::Farming),
+    ("skill_fishing", Skill::Fishing),
+    ("skill_mining", Skill::Mining),
+    ("skill_foraging", Skill::Foraging),
+];
+
 fn sprite_size(px: f32) -> f32 {
     14.0 * px
 }
@@ -333,6 +461,18 @@ fn sprite_size(px: f32) -> f32 {
 /// Draw a sprite with its outline at `at` (top-left), each pixel `px` points. Grey for locked slots. The art is the
 /// one the Pack's gear slots draw too (`terrane_app::menu::sprite`), so an empty slot looks the same in both.
 fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
+    // The skill icons are Nate's own glyphs (14 by 14), drawn flat in the skill's colour at a whole-number scale, in
+    // the same footprint as the 12 pixel sprite with its outline.
+    if let Some(g) = orvale_core::glyphs::skill_glyph(key) {
+        let skill = SKILL_KEYS.iter().find(|(k, _)| *k == key).map(|(_, s)| *s);
+        let hue = skill.map_or(theme::STONE, profile_page::skill_hue);
+        let tint = if grey { [110, 108, 120] } else { hue };
+        let cell = px.floor().max(1.0);
+        // Centre the glyph and its one cell drop shadow in the sprite's footprint.
+        let off = (14.0 * px - 15.0 * cell) / 2.0;
+        terrane_app::menu::sprite::draw_mono(p, g, tint, at + Vec2::splat(off), cell);
+        return;
+    }
     let s = profile_page::icon(key).unwrap_or_else(|| sprites::get(key));
     terrane_app::menu::sprite::draw(p, s, sprites::color, at, px, grey);
 }
@@ -389,6 +529,12 @@ struct Look {
     /// Warm face: a reached level.
     warm: bool,
     locked: bool,
+    /// A locked slot still shows its item, dimmed.
+    ghost: bool,
+    /// A number in the bottom-right corner (Micro 5, with a drop shadow).
+    badge: Option<u32>,
+    /// An edge colour shown even on a locked slot (a milestone's status).
+    status: Option<Rgb>,
     /// The smaller cut a header chip uses.
     small: bool,
     /// The bigger slot the HUD's own buttons keep.
@@ -415,7 +561,12 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
         cut,
         col(theme::SHADE, 0.95),
     );
-    let edge = if l.gold {
+    let edge = if let Some(c) = l.status {
+        lerp(c, theme::GLOW, l.hot)
+    } else if let (true, Some(rar)) = (l.ghost && !l.locked, l.accent) {
+        // A Collections slot's edge is its item's rarity colour.
+        lerp(rar, theme::GLOW, l.hot)
+    } else if l.gold {
         lerp(theme::EMBER, theme::GLOW, l.hot)
     } else {
         lerp(theme::STROKE, theme::GLOW, l.hot)
@@ -555,20 +706,29 @@ fn slot(
             ..look_
         },
     );
-    let has_small = !small.is_empty() || pips.is_some();
+    let has_small = (!small.is_empty() || pips.is_some()) && look_.badge.is_none();
     let s = sprite_size(PX);
     let top = if has_small {
         face.top() + 2.0
     } else {
         face.center().y - s / 2.0
     };
-    match item.filter(|_| !look_.locked) {
+    match item.filter(|_| !look_.locked || look_.ghost) {
         // A recipe shows the real item it makes, the same icon the crafting Recipe Book draws.
-        Some(stack) => paint_icon(
-            p,
-            Rect::from_center_size(Pos2::new(face.center().x, top + s / 2.0), Vec2::splat(30.0)),
-            stack,
-        ),
+        Some(stack) => {
+            let mut q = p.clone();
+            if look_.locked {
+                q.multiply_opacity(0.4);
+            }
+            paint_icon(
+                &q,
+                Rect::from_center_size(
+                    Pos2::new(face.center().x, top + s / 2.0),
+                    Vec2::splat(30.0),
+                ),
+                stack,
+            )
+        }
         None => sprite(
             p,
             key,
@@ -578,7 +738,28 @@ fn slot(
         ),
     }
     let fade = if look_.locked { 0.55 } else { 1.0 };
-    if let Some(n) = pips {
+    if let Some(n) = look_.badge {
+        // The corner number reads like a bag stack's count: Micro 5 in cream over a dark drop shadow.
+        let font = terrane_app::menu::look::number_font(22.0);
+        let text = n.to_string();
+        let at = Pos2::new(face.right() - 4.0, face.bottom() - 3.0);
+        let ink = col(
+            if look_.locked {
+                theme::MUTED
+            } else {
+                theme::CREAM
+            },
+            1.0,
+        );
+        p.text(
+            at + Vec2::new(1.5, 1.5),
+            Align2::RIGHT_BOTTOM,
+            &text,
+            font.clone(),
+            col(theme::SHADE, 1.0),
+        );
+        p.text(at, Align2::RIGHT_BOTTOM, &text, font, ink);
+    } else if let Some(n) = pips {
         let y = face.bottom() - 6.0;
         for i in 0..5 {
             let r = Rect::from_center_size(
@@ -688,30 +869,51 @@ fn tile_tip(t: Tile, profile: &Profile) -> Tip {
         hint: "Click to open".into(),
         accent: None,
         item: None,
+        bar: None,
+        rewards: Vec::new(),
     }
+}
+
+/// The rarity of a Collections slot's item (a material, or one of its milestones), None for any other slot.
+fn collection_rarity(s: &Slot) -> Option<orvale_core::gameplay::rarity::Rarity> {
+    s.stack
+        .as_ref()
+        .filter(|_| s.opens_material.is_some() || s.hint.is_some())
+        .map(orvale_core::gameplay::rarity::of)
 }
 
 fn slot_tip(s: &Slot) -> Tip {
     Tip {
         sprite: s.sprite,
         name: s.name.clone(),
-        tag: if s.locked {
+        tag: if let Some(r) = collection_rarity(s) {
+            // A Collections tooltip names its item's rarity in the tag.
+            r.name().into()
+        } else if s.locked {
             "Locked".into()
         } else {
             s.tag.clone()
         },
         blurb: s.blurb.clone(),
         lines: s.lines.clone(),
-        hint: if s.locked {
+        hint: if let Some(h) = s.hint {
+            h
+        } else if s.opens_material.is_some() {
+            "Click to view!"
+        } else if s.locked {
             "Not open yet"
         } else if s.opens.is_some() {
             "Click to see every level"
+        } else if s.opens_material.is_some() {
+            "Click to view!"
         } else {
             ""
         }
         .into(),
         accent: accent::of_sprite(s.sprite),
         item: s.stack.clone(),
+        bar: s.progress.clone(),
+        rewards: s.rewards.clone(),
     }
 }
 
@@ -723,16 +925,44 @@ const FOOT_GAP: f32 = 14.0;
 /// The two slots at the foot of a page, in the same raised-slot style as the HUD's buttons: Close (an X) in the centre,
 /// which shuts the whole Pack, and Back (an arrow) in the slot to its left, which goes up one page, to `back`. They
 /// rise in with the page's last beat.
+/// One slot at the foot of a book page.
+#[derive(Clone, Copy)]
+enum FootSlot {
+    /// An arrow that goes to the page it names.
+    Back(BookPage),
+    /// An X that shuts the whole Pack.
+    Close,
+    /// A switch icon that goes to another page; its hover label names that page.
+    Switch(BookPage, &'static str),
+}
+
+/// The two slots at the foot of a page: Back (an arrow) and Close (an X), centred as a pair.
 fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
+    footer_slots(
+        ui,
+        inner,
+        &[FootSlot::Back(back), FootSlot::Close],
+        nav,
+        beat,
+    );
+}
+
+/// The slots at the foot of a page, centred as a row in the same raised style as the HUD's buttons. They rise in
+/// with the page's last beat.
+fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, beat: Beat) {
     let p = faded(ui.painter(), beat);
     let top = inner.bottom() - FOOT_H + (FOOT_H - FOOT_SLOT) / 2.0 + beat.rise;
-    // The pair is centred as a whole: Back and Close with one gap between them, on the body's centre line.
-    let pair = 2.0 * FOOT_SLOT + FOOT_GAP;
-    let start = inner.center().x - pair / 2.0;
-    for (i, label) in ["Back", "Close"].into_iter().enumerate() {
+    let row = slots.len() as f32 * FOOT_SLOT + (slots.len() as f32 - 1.0) * FOOT_GAP;
+    let start = inner.center().x - row / 2.0;
+    for (i, slot) in slots.iter().enumerate() {
         let left = start + i as f32 * (FOOT_SLOT + FOOT_GAP);
         let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::splat(FOOT_SLOT));
-        let (resp, hot, on) = hover(ui, Id::new(("book_foot", label)), rect, false);
+        let key = match slot {
+            FootSlot::Back(_) => "Back",
+            FootSlot::Close => "Close",
+            FootSlot::Switch(_, _) => "Switch",
+        };
+        let (resp, hot, on) = hover(ui, Id::unique(("book_foot", key, i)), rect, false);
         let face = raised(
             &p,
             rect,
@@ -746,7 +976,7 @@ fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
         let c = face.center();
         let ink = col(if on { theme::GLOW } else { theme::CREAM }, 1.0);
         let stroke = Stroke::new(3.0_f32, ink);
-        if i == 0 {
+        if matches!(slot, FootSlot::Back(_)) {
             // An arrow pointing left.
             p.line_segment([c + Vec2::new(8.0, 0.0), c + Vec2::new(-8.0, 0.0)], stroke);
             p.line_segment(
@@ -754,11 +984,28 @@ fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
                 stroke,
             );
             p.line_segment([c + Vec2::new(-8.0, 0.0), c + Vec2::new(-1.0, 7.0)], stroke);
-        } else {
+        } else if matches!(slot, FootSlot::Close) {
             // An X.
             p.line_segment([c + Vec2::new(-7.0, -7.0), c + Vec2::new(7.0, 7.0)], stroke);
             p.line_segment([c + Vec2::new(-7.0, 7.0), c + Vec2::new(7.0, -7.0)], stroke);
         }
+        if matches!(slot, FootSlot::Switch(_, _)) {
+            // Two arrows, one pointing each way: switch between the two halves.
+            p.line_segment(
+                [c + Vec2::new(-8.0, -4.0), c + Vec2::new(8.0, -4.0)],
+                stroke,
+            );
+            p.line_segment([c + Vec2::new(5.0, -7.0), c + Vec2::new(8.0, -4.0)], stroke);
+            p.line_segment([c + Vec2::new(5.0, -1.0), c + Vec2::new(8.0, -4.0)], stroke);
+            p.line_segment([c + Vec2::new(8.0, 4.0), c + Vec2::new(-8.0, 4.0)], stroke);
+            p.line_segment([c + Vec2::new(-5.0, 1.0), c + Vec2::new(-8.0, 4.0)], stroke);
+            p.line_segment([c + Vec2::new(-5.0, 7.0), c + Vec2::new(-8.0, 4.0)], stroke);
+        }
+        let label = match slot {
+            FootSlot::Back(_) => "Back",
+            FootSlot::Close => "Close",
+            FootSlot::Switch(_, l) => l,
+        };
         if on {
             plate::text(
                 &p,
@@ -771,10 +1018,9 @@ fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
             );
         }
         if resp.clicked() {
-            if i == 0 {
-                nav.to = Some(back);
-            } else {
-                nav.act = Some(BookAct::Close);
+            match slot {
+                FootSlot::Back(to) | FootSlot::Switch(to, _) => nav.to = Some(*to),
+                FootSlot::Close => nav.act = Some(BookAct::Close),
             }
         }
     }
@@ -831,7 +1077,7 @@ fn head(
     let icon_p = faded(&p, icon_beat);
     let (_, ihot, ion) = hover(
         ui,
-        Id::new("book_head_icon"),
+        Id::unique("book_head_icon"),
         icon,
         book.tip == Some(HEAD_ICON),
     );
@@ -923,8 +1169,13 @@ fn head(
 }
 
 /// The name a main-page cell shows under its icon.
+/// The name under a main-page slot. Three tiles use a short form, so each name fits its tile at the 14 px minimum;
+/// their page titles keep the full name.
 fn main_name(e: Entry) -> &'static str {
     match e {
+        Entry::Tile(Tile::Recipes) => "Recipes",
+        Entry::Tile(Tile::Level) => "Level",
+        Entry::Tile(Tile::Pets) => "Pets",
         Entry::Tile(t) => t.name(),
         Entry::Options => "Options",
         Entry::Resume => "Resume",
@@ -939,8 +1190,13 @@ fn main_layout(inner: Rect) -> (Rect, Vec<Rect>) {
     // split across the three gaps. The block is then centred in the well.
     let row_h = S + LABEL_H;
     let content = S + 3.0 * row_h + BLANK_H;
-    let vg = ((inner.height() - content - 2.0 * MAIN_TOP) / 3.0).clamp(GAP_MIN, GAP_MAX);
-    let top = inner.top() + (inner.height() - (content + 3.0 * vg)) / 2.0;
+    // The bottom row's names keep `MAIN_BOTTOM` clear of the well's edge (they sat on it, 10 Dec). When the well is
+    // too short for every gap, the gaps close first and the block starts at the top, so nothing hangs off the bottom.
+    let room = inner.height() - content - MAIN_TOP - MAIN_BOTTOM;
+    let vg = (room / 3.0).clamp(GAP_MIN, GAP_MAX);
+    let used = content + 3.0 * vg;
+    let top =
+        inner.top() + MAIN_TOP + ((inner.height() - MAIN_TOP - MAIN_BOTTOM - used) / 2.0).max(0.0);
     // Seven columns across the full width: the first row fills them, the shorter rows take the middle ones, and the
     // Profile slot spans the middle three. The column gap is the same wherever the row sits.
     let cols = MAIN_ROWS[0];
@@ -990,7 +1246,7 @@ fn main_view(
     let big_beat = cas.at(0);
     let big = profile_rect.translate(Vec2::new(0.0, big_beat.rise));
     let bp = faded(&p, big_beat);
-    let (resp, hot, on) = hover(ui, Id::new("book_profile"), big, book.tip == Some(0));
+    let (resp, hot, on) = hover(ui, Id::unique("book_profile"), big, book.tip == Some(0));
     let face = raised(
         &bp,
         big,
@@ -1040,7 +1296,7 @@ fn main_view(
             let rect = cells[i];
             let index = i + 1;
             let forced = book.tip == Some(index);
-            let id = Id::new(("book_cell", index));
+            let id = Id::unique(("book_cell", index));
             let beat = cas.at(index);
             let (resp, on) = match e {
                 Entry::Tile(Tile::Level) => hearth_ring(
@@ -1105,7 +1361,7 @@ fn main_view(
                 Pos2::new(lr.center().x, lr.bottom() + LABEL_H / 2.0 + 1.0),
                 Align2::CENTER_CENTER,
                 main_name(e),
-                display_font(11.0),
+                display_font(theme::MIN_TEXT),
                 if on { theme::GLOW } else { theme::CREAM },
                 1.0,
             );
@@ -1121,6 +1377,8 @@ fn main_view(
                         hint: "Click to open".into(),
                         accent: None,
                         item: None,
+                        bar: None,
+                        rewards: Vec::new(),
                     },
                     Entry::Resume => Tip {
                         sprite: "resume",
@@ -1131,6 +1389,8 @@ fn main_view(
                         hint: format!("Click, or press {}", hub_key),
                         accent: None,
                         item: None,
+                        bar: None,
+                        rewards: Vec::new(),
                     },
                 };
                 *tips = Some((rect, index, tip));
@@ -1217,22 +1477,66 @@ fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
         hint: "You are on this page".into(),
         accent: None,
         item: None,
+        bar: None,
+        rewards: Vec::new(),
     };
     PageSpec {
         tile,
         title: cat.name().into(),
         key: cat.sprite(),
         icon_tip: Some(tip),
-        crumb: Some(format!("{} > {}", tile.name(), cat.name())),
+        // Collections pages carry no breadcrumb (Nate, 10 Dec); Back and Close navigate.
+        crumb: (tile != Tile::Collections).then(|| format!("{} > {}", tile.name(), cat.name())),
         hue: accent::of_cat(cat),
         back: BookPage::Tile(tile),
         banner: None,
         label_h: 0.0,
         spread: false,
-        rows: None,
-        align_left: true,
+        rows: (tile == Tile::Collections).then(|| {
+            let n = hub::category_page(tile, cat, profile).slots.len();
+            let mut rows = vec![7; n / 7];
+            if n % 7 > 0 {
+                rows.push(n % 7);
+            }
+            rows
+        }),
+        align_left: tile != Tile::Collections,
         scrolls: tile == Tile::Recipes,
         id: format!("{}_{}", tile.key(), cat.key()),
+    }
+}
+
+/// One Collections material's page: its five milestones in a single row, Back to the skill's materials.
+fn material_spec(key: &'static str) -> PageSpec {
+    let cat = orvale_core::hub::collections::cat_of(key).unwrap_or(Cat::Mining);
+    let name = orvale_core::gameplay::collection::ladder_for(key).map_or(key, |(n, _)| n);
+    let tip = Tip {
+        sprite: cat.sprite(),
+        name: name.into(),
+        tag: String::new(),
+        blurb: format!("Every milestone of {name}."),
+        lines: Vec::new(),
+        hint: "You are on this page".into(),
+        accent: None,
+        item: orvale_core::hub::viewer::resolve(key).map(orvale_core::hub::viewer::stack_of),
+        bar: None,
+        rewards: Vec::new(),
+    };
+    PageSpec {
+        tile: Tile::Collections,
+        title: name.into(),
+        key: cat.sprite(),
+        icon_tip: Some(tip),
+        crumb: None,
+        hue: accent::of_cat(cat),
+        back: BookPage::Category(Tile::Collections, cat),
+        banner: None,
+        label_h: 0.0,
+        spread: false,
+        rows: Some(vec![5]),
+        align_left: false,
+        scrolls: false,
+        id: format!("material_{key}"),
     }
 }
 
@@ -1328,8 +1632,9 @@ fn page_view(
     // A scrolling page shows only the rows that fit between its crumb and its footer.
     let (first_row, shown_rows) = if spec.scrolls && rows > 0 {
         let top_of_grid = inner.top() + HEAD_STACK_H + HEAD_GAP + crumb_h;
-        // The footer buttons sit 5 below the top of their strip, so the grid may use that margin.
-        let fit = ((inner.bottom() - FOOT_H + 5.0 - top_of_grid + GAP) / row_pitch).floor();
+        // The footer slots start 3 below the top of their strip. The grid stops 4 above them, so its last label band
+        // never runs under Back and Close.
+        let fit = ((inner.bottom() - FOOT_H - 1.0 - top_of_grid + GAP) / row_pitch).floor();
         let fit = (fit.max(1.0) as usize).min(rows);
         book.scroll_max.set(rows - fit);
         let first = book.scroll.get().min(rows - fit);
@@ -1437,13 +1742,19 @@ fn page_view(
             let look_ = Look {
                 gold: s.lit,
                 locked: s.locked,
-                accent: accent::of_sprite(s.sprite),
+                ghost: s.ghost,
+                badge: s.badge,
+                status: s.status,
+                accent: collection_rarity(s)
+                    .filter(|_| s.opens_material.is_some())
+                    .map(|r| r.colour())
+                    .or_else(|| accent::of_sprite(s.sprite)),
                 ..Look::default()
             };
             let (resp, on) = slot(
                 ui,
                 rect,
-                Id::new(("book_slot", spec.id.as_str(), i)),
+                Id::unique(("book_slot", spec.id.as_str(), i)),
                 s.sprite,
                 if s.pips.is_some() { "" } else { &s.tag },
                 s.pips,
@@ -1478,11 +1789,16 @@ fn page_view(
                     dim,
                 );
             }
-            if resp.clicked() && !s.locked {
+            if resp.clicked() && (!s.locked || s.opens_material.is_some()) {
                 if let Some(skill) = s.opens {
                     nav.to = Some(BookPage::Track(skill, 0));
+                } else if let Some(key) = s.opens_material {
+                    nav.to = Some(BookPage::Material(key));
                 } else if let Some(cat) = s.opens_category {
                     nav.to = Some(BookPage::Category(spec.tile, cat));
+                } else if let (Tile::Recipes, Some(stack)) = (spec.tile, &s.stack) {
+                    // A recipe in the Recipe Book opens in the viewer.
+                    nav.to = Some(BookPage::Item(viewer::key_of(stack)));
                 }
             }
         }
@@ -1568,53 +1884,10 @@ fn track_view(
     // Items: the two switcher chips (0, 1), then each level.
     let cas = Cascade::new(rp, 3 + range.len(), RISE);
 
-    // The switcher: levels 1 to 25, then 26 to 50.
-    let sw_top = inner.top() + HEAD_H + HEAD_GAP;
-    let total_w = 2.0 * SWITCH_W + 10.0;
-    for hh in 0..2u8 {
-        let x = inner.center().x - total_w / 2.0 + hh as f32 * (SWITCH_W + 10.0);
-        let beat = cas.at(hh as usize);
-        let rect = Rect::from_min_size(
-            Pos2::new(x, sw_top + beat.rise),
-            Vec2::new(SWITCH_W, SWITCH_H),
-        );
-        let (resp, hot, _) = hover(
-            ui,
-            Id::new(("book_half", skill.key(), hh)),
-            rect,
-            book.tip == Some(100 + hh as usize),
-        );
-        let active = hh == half;
-        let cp = faded(&p, beat);
-        let chip = raised(
-            &cp,
-            rect,
-            Look {
-                hot,
-                press: resp.is_pointer_button_down_on(),
-                gold: active,
-                small: true,
-                ..Look::default()
-            },
-        );
-        plate::text(
-            &cp,
-            chip.center(),
-            Align2::CENTER_CENTER,
-            skills::HALVES[hh as usize],
-            display_font(13.5),
-            if active { theme::GLOW } else { theme::CREAM },
-            1.0,
-        );
-        if resp.clicked() && !active {
-            nav.to = Some(BookPage::Track(skill, hh));
-        }
-    }
-
     // The snake: levels in order, row by row, each row running the other way from the one above.
     let row_w = COLS as f32 * S + (COLS as f32 - 1.0) * GAP;
     let x0 = inner.center().x - row_w / 2.0;
-    let top = sw_top + SWITCH_H + SWITCH_GAP + 4.0;
+    let top = inner.top() + HEAD_H + HEAD_GAP + 4.0;
     let track = skills::track(&profile.buttons, skill);
     let cells: Vec<Rect> = (0..range.len())
         .map(|i| {
@@ -1650,7 +1923,7 @@ fn track_view(
         let rect = base.translate(Vec2::new(0.0, beat.rise));
         let (resp, hot, on) = hover(
             ui,
-            Id::new(("book_lv", skill.key(), idx)),
+            Id::unique(("book_lv", skill.key(), idx)),
             rect,
             book.tip == Some(idx),
         );
@@ -1764,14 +2037,24 @@ fn track_view(
                     hint: "".into(),
                     accent: Some(state_c),
                     item: None,
+                    bar: None,
+                    rewards: Vec::new(),
                 },
             ));
         }
     }
-    footer(
+    let other = 1 - half;
+    footer_slots(
         ui,
         inner,
-        BookPage::Tile(Tile::Skills),
+        &[
+            FootSlot::Back(BookPage::Tile(Tile::Skills)),
+            FootSlot::Close,
+            FootSlot::Switch(
+                BookPage::Track(skill, other),
+                skills::HALVES[other as usize],
+            ),
+        ],
         nav,
         cas.at(2 + range.len()),
     );
@@ -1789,6 +2072,12 @@ impl Book {
     ) -> BookAct {
         // The key that opens the book, as the player bound it (Settings). The Resume tip names it.
         let hub_key = hud.hub_key.clone();
+        // A right-click on a recipe in the crafting window turns the book to that item's page.
+        if let Some(key) = hud.book_jump.take() {
+            if let Some(key) = orvale_core::hub::viewer::resolve(key) {
+                self.go(BookPage::Item(key));
+            }
+        }
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
         if self.pose.is_none() {
             self.slide.step(dt);
@@ -1801,18 +2090,23 @@ impl Book {
             }
         }
         hub::set_now(self.time);
-        ctx.data_mut(|d| d.insert_temp(Id::new("book_live"), frame.live));
+        ctx.data_mut(|d| d.insert_temp(Id::unique("book_live"), frame.live));
         let rp = reveal_p(self, frame.alpha);
         let inner = frame.rect.shrink2(Vec2::new(PAD_X, PAD_Y));
         let mut nav = Nav::default();
         let mut tips: Tips = None;
         // The wheel steps a category with more rows than fit, one row a notch.
-        if frame.live && matches!(self.page, BookPage::Category(Tile::Recipes, _)) {
+        if frame.live
+            && matches!(
+                self.page,
+                BookPage::Category(Tile::Recipes, _) | BookPage::Tile(Tile::Recipes)
+            )
+        {
             let over = ctx
                 .pointer_hover_pos()
                 .is_some_and(|pos| frame.rect.contains(pos));
             if over {
-                let acc = self.scroll_acc.get() + ctx.input(|i| i.raw_scroll_delta.y);
+                let acc = self.scroll_acc.get() + ctx.input(|i| i.smooth_scroll_delta.y);
                 let steps = (acc / SCROLL_STEP).trunc();
                 self.scroll_acc.set(acc - steps * SCROLL_STEP);
                 if steps != 0.0 {
@@ -1822,10 +2116,29 @@ impl Book {
                 }
             }
         }
+        // On an item page the wheel turns the recipe cards, one a notch.
+        if frame.live && matches!(self.page, BookPage::Item(_)) {
+            let over = ctx
+                .pointer_hover_pos()
+                .is_some_and(|pos| frame.rect.contains(pos));
+            if over {
+                let acc = self.scroll_acc.get() + ctx.input(|i| i.smooth_scroll_delta.y);
+                let steps = (acc / SCROLL_STEP).trunc();
+                self.scroll_acc.set(acc - steps * SCROLL_STEP);
+                if steps != 0.0 {
+                    let next = (self.viewer.card.get() as f32 - steps).max(0.0) as usize;
+                    self.viewer.card.set(next);
+                    self.viewer.changed();
+                }
+            }
+        }
         let book: &Book = self;
         // The Your Profile page gives the Pack a cutout for the player figure; every other page gives none.
         let mut figure = None;
-        egui::Area::new(Id::new("hud_book"))
+        // The search box has the keyboard: the game must not also play the keys typed into it.
+        let mut typing = false;
+        let creative = hud.creative_mode;
+        egui::Area::new(Id::unique("hud_book"))
             .fixed_pos(frame.rect.min)
             .order(Order::Middle)
             .fade_in(false)
@@ -1844,7 +2157,20 @@ impl Book {
                         profile::attrs_view(ui, inner, book, profile, skill, rp, &mut nav);
                     }
                     BookPage::Tile(Tile::Crafting) => {
-                        workbench::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                        workbench::view(ui, inner, book, hud, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Tile(Tile::Calendar) => {
+                        calendar::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Tile(Tile::Recipes) => {
+                        typing = viewer::home(
+                            ui, inner, book, profile, creative, rp, &mut nav, &mut tips,
+                        );
+                    }
+                    BookPage::Item(key) => {
+                        viewer::item(
+                            ui, inner, book, profile, creative, key, rp, &mut nav, &mut tips,
+                        );
                     }
                     BookPage::Tile(t) => {
                         let spec = tile_spec(t, profile);
@@ -1856,6 +2182,15 @@ impl Book {
                     BookPage::Track(s, h) => {
                         track_view(ui, inner, book, profile, s, h, rp, &mut nav, &mut tips)
                     }
+                    BookPage::Material(key) => match hub::material_page(key, profile) {
+                        Some(view) => {
+                            let spec = material_spec(key);
+                            page_view(
+                                ui, inner, book, profile, spec, view, rp, &mut nav, &mut tips,
+                            )
+                        }
+                        None => nav.to = Some(BookPage::Main),
+                    },
                     BookPage::Category(t, c) => {
                         let spec = category_spec(t, c, profile);
                         let view = hub::category_page(t, c, profile);
@@ -1867,13 +2202,26 @@ impl Book {
             });
         // The figure is drawn only with liquid glass, as the Pack's own cutout is: the solid panel would cover it.
         hud.preview_rect = figure.filter(|_| terrane_app::menu::liquid::on(ctx));
+        hud.menu_typing = typing && frame.live;
         if frame.live {
             tooltip(ctx, self.tip.is_some(), format!("{:?}", self.page), tips);
         } else {
             tooltip(ctx, false, String::new(), None);
         }
         if let Some(act) = nav.bench.take() {
-            self.bench.apply(act, profile);
+            self.bench.apply(act, hud, profile);
+        }
+        if let Some((key, on)) = nav.star.take() {
+            profile.collections.set_favourite(key, on);
+        }
+        // "Fill the Pack grid": the Pack turns back to its gear face with the crafting window open and the grid filled
+        // for the recipe (or, when the bag is short, the recipe picked so the window shows what is missing).
+        if let Some((key, max)) = nav.pack_fill.take() {
+            if let Some(r) = orvale_core::gameplay::recipe::by_key(key) {
+                terrane_app::hud::craft::fill_pack(hud, profile, &r, max);
+                hud.craft_open = true;
+                hud.set_book_open(false);
+            }
         }
         if let Some(page) = nav.to {
             self.go(page);
@@ -1886,14 +2234,17 @@ impl Book {
 /// gold bar down its left side. It unrolls from the top, fades in and slides toward the slot. The reveal
 /// restarts whenever the hovered slot changes.
 fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
-    let key = Id::new("hub_tip_state");
+    let key = Id::unique("hub_tip_state");
     let Some((anchor, index, t)) = tip else {
         ctx.data_mut(|d| d.remove::<(u64, f64)>(key));
         return;
     };
-    let who = Id::new((&page_key, index)).value();
+    let who = Id::unique((&page_key, index)).value();
     let e = terrane_app::menu::tooltip::timed_reveal(ctx, key, who, forced, TIP_TIME);
-    let lay = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("hub_tip_layer")));
+    let lay = ctx.layer_painter(egui::LayerId::new(
+        Order::Tooltip,
+        Id::unique("hub_tip_layer"),
+    ));
     let blurb = lay.layout(
         t.blurb.clone(),
         body_font(14.5),
@@ -1902,13 +2253,25 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     );
     let rows = t.lines.len() as f32;
     let h = 20.0
-        + 34.0
-        + 22.0
+        + FRAME
+        + 28.0
         + blurb.size().y
         + 10.0
         + rows * 26.0
-        + if t.hint.is_empty() { 10.0 } else { 38.0 };
-    let screen = ctx.screen_rect();
+        + if t.rewards.is_empty() {
+            0.0
+        } else {
+            26.0 + 22.0 * t.rewards.len() as f32
+        }
+        + t.bar.as_ref().map_or(0.0, |(l, h, n)| {
+            crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n))
+        })
+        + if t.hint.is_empty() || t.bar.is_some() {
+            10.0
+        } else {
+            38.0
+        };
+    let screen = ctx.content_rect();
     // Follow the cursor, below and to its right; flip to the left or above near an edge. A capture has no
     // cursor, so it sits beside the slot.
     let pointer = if forced {
@@ -1921,7 +2284,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             // Follows the pointer with the shared easing, flipped and clamped at the screen edge.
             let at = terrane_app::menu::tooltip::follow_pos(
                 ctx,
-                Id::new("hub_tip_pos"),
+                Id::unique("hub_tip_pos"),
                 m,
                 Vec2::new(TIP_W, h),
                 TIP_CURSOR,
@@ -1954,51 +2317,88 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         Pos2::new(full.right() + 2.0, full.top() + (h + DROP) * e + 1.0),
     );
     let p = ctx
-        .layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("hub_tip_layer")))
+        .layer_painter(egui::LayerId::new(
+            Order::Tooltip,
+            Id::unique("hub_tip_layer"),
+        ))
         .with_clip_rect(shown);
     let a = e;
-    let acc = t.accent.unwrap_or(theme::EMBER);
+    // A Collections tooltip (its item has a bar or rewards) takes its item's rarity: the frame, the corner ornaments and
+    // the title, as the item's own tooltip draws them.
+    let rarity = t
+        .item
+        .as_ref()
+        .filter(|_| t.bar.is_some() || !t.rewards.is_empty())
+        .map(orvale_core::gameplay::rarity::of);
+    let acc = rarity.map_or(t.accent.unwrap_or(theme::EMBER), |r| r.colour());
+    let title_rgb = rarity.map_or(theme::GLOW, |r| {
+        terrane_app::menu::tooltip::mix(r.colour(), [255, 255, 255], 0.38)
+    });
     terrane_app::menu::plate::tooltip_plate(&p, full, a, acc, acc);
+    if let Some(r) = rarity {
+        crate::hud_tip_frame::ornaments(&p, full, r);
+    }
     // No side bar: the bevelled border in the tooltip's hue carries the accent, and the title's own rule marks the head.
     let x0 = full.left() + 22.0;
     let mut cy = full.top() + 18.0;
-    let s = sprite_size(PX_TIP);
+    // The preview is the item tooltips' frame: a dark fill, a gloss, a light outline and an inner accent line.
+    let s = FRAME;
+    let frame = Rect::from_min_size(Pos2::new(x0 - 3.0, cy - 2.0), Vec2::splat(FRAME));
+    {
+        let dark = terrane_app::menu::tooltip::mix(acc, [0, 0, 0], 0.62);
+        let light = terrane_app::menu::tooltip::mix(acc, [255, 255, 255], 0.38);
+        terrane_app::menu::plate::fill_bevel(&p, frame, 6.0, col(dark, a));
+        p.rect_filled(
+            Rect::from_min_max(
+                frame.min + Vec2::splat(3.0),
+                Pos2::new(frame.right() - 3.0, frame.center().y),
+            ),
+            0.0,
+            Color32::from_white_alpha((20.0 * a) as u8),
+        );
+        terrane_app::menu::plate::stroke_bevel(&p, frame, 6.0, col(light, a));
+        terrane_app::menu::plate::stroke_bevel(&p, frame.shrink(3.0), 4.0, col(acc, a));
+    }
     match &t.item {
-        Some(stack) => paint_icon(
+        Some(stack) => paint_icon(&p, frame.shrink(7.0), stack),
+        None => sprite(
             &p,
-            Rect::from_min_size(Pos2::new(x0 - 3.0, cy - 2.0), Vec2::splat(s)),
-            stack,
+            t.sprite,
+            frame.center() - Vec2::splat(sprite_size(PX_TIP) / 2.0),
+            PX_TIP,
+            false,
         ),
-        None => sprite(&p, t.sprite, Pos2::new(x0 - 3.0, cy - 2.0), PX_TIP, false),
     }
     plate::text(
         &p,
-        Pos2::new(x0 + s + 6.0, cy + 9.0),
+        Pos2::new(x0 + s + 4.0, cy + 11.0),
         Align2::LEFT_CENTER,
         &t.name,
         display_font(19.0),
-        theme::GLOW,
+        title_rgb,
         a,
     );
     // The kind label is the toolkit's bevelled pill, the same as the rarity and kind pills on every tooltip.
     let tag = t.tag.to_uppercase();
     let pill_w = terrane_app::menu::tooltip::pill_width(&p, &tag, false);
     let pill_rect =
-        Rect::from_min_size(Pos2::new(x0 + s + 6.0, cy + 20.0), Vec2::new(pill_w, 17.0));
+        Rect::from_min_size(Pos2::new(x0 + s + 4.0, cy + 24.0), Vec2::new(pill_w, 17.0));
     let ink = terrane_app::menu::tooltip::mix(acc, [255, 255, 255], 0.9);
     let dark = terrane_app::menu::tooltip::mix(acc, [0, 0, 0], 0.6);
     terrane_app::menu::tooltip::pill(&p, pill_rect, &tag, acc, ink, dark);
-    cy += 34.0 + 6.0;
+    cy += FRAME + 8.0;
     terrane_app::menu::tooltip::rule(&p, x0, cy, theme::ORNAMENT_RULE_W, col(theme::EMBER, a));
     cy += 12.0;
     let bh = blurb.size().y;
     p.galley_with_override_text_color(Pos2::new(x0, cy), blurb, col(theme::CREAM, a));
     cy += bh + 8.0;
     for (k_, v) in &t.lines {
-        p.line_segment(
-            [Pos2::new(x0, cy), Pos2::new(full.right() - 22.0, cy)],
-            Stroke::new(1.0_f32, col(theme::RULE, 0.7 * a)),
-        );
+        if !k_.is_empty() {
+            p.line_segment(
+                [Pos2::new(x0, cy), Pos2::new(full.right() - 22.0, cy)],
+                Stroke::new(1.0_f32, col(theme::RULE, 0.7 * a)),
+            );
+        }
         plate::text(
             &p,
             Pos2::new(x0, cy + 13.0),
@@ -2008,19 +2408,113 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             theme::MUTED,
             a,
         );
-        let gold = v.starts_with(|c: char| c.is_ascii_digit() || c == '+');
+        if v.contains('&') {
+            // Chat colour codes (`&8+&b5 Hearth XP`): drawn tagged, right-aligned.
+            let g = crate::hud_tip::tagged_galley(
+                &p,
+                v,
+                terrane_app::menu::tooltip::LINE_SIZE,
+                f32::INFINITY,
+                theme::CREAM,
+            );
+            let at = Pos2::new(
+                full.right() - 22.0 - g.size().x,
+                cy + 13.0 - g.size().y / 2.0,
+            );
+            p.galley(at, g, Color32::WHITE);
+        } else {
+            let gold = v.starts_with(|c: char| c.is_ascii_digit() || c == '+');
+            plate::text(
+                &p,
+                Pos2::new(full.right() - 22.0, cy + 13.0),
+                Align2::RIGHT_CENTER,
+                v,
+                body_font(terrane_app::menu::tooltip::LINE_SIZE),
+                if gold { theme::EMBER } else { theme::CREAM },
+                a,
+            );
+        }
+        cy += 26.0;
+    }
+    if !t.rewards.is_empty() {
+        use orvale_core::hub::SlotReward;
+        let right = full.right() - 22.0;
+        p.line_segment(
+            [Pos2::new(x0, cy), Pos2::new(right, cy)],
+            Stroke::new(1.0_f32, col(theme::RULE, 0.7 * a)),
+        );
         plate::text(
             &p,
-            Pos2::new(full.right() - 22.0, cy + 13.0),
-            Align2::RIGHT_CENTER,
-            v,
+            Pos2::new(x0, cy + 13.0),
+            Align2::LEFT_CENTER,
+            "Rewards",
             body_font(terrane_app::menu::tooltip::LINE_SIZE),
-            if gold { theme::EMBER } else { theme::CREAM },
+            theme::MUTED,
             a,
         );
         cy += 26.0;
+        let dark_plus = Color32::from_rgb(85, 85, 85);
+        for r in &t.rewards {
+            match r {
+                SlotReward::Stat { stat, name, amount } => {
+                    let c = Color32::from_rgb(0, 0, 0);
+                    let rgb = orvale_core::profile_page::tint(stat.info().name);
+                    let _ = c;
+                    terrane_app::menu::tooltip::stat_row(
+                        &p,
+                        x0,
+                        cy,
+                        stat.icon(),
+                        x0 + 22.0,
+                        name,
+                        Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+                        &[
+                            ("+".to_string(), dark_plus),
+                            (
+                                amount.to_string(),
+                                Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+                            ),
+                        ],
+                        right,
+                    );
+                }
+                SlotReward::Recipe(name) => {
+                    let g = crate::hud_tip::tagged_galley(
+                        &p,
+                        &format!("&9{name} &7Recipe"),
+                        terrane_app::menu::tooltip::LINE_SIZE,
+                        f32::INFINITY,
+                        theme::CREAM,
+                    );
+                    p.galley(Pos2::new(x0 + 22.0, cy + 2.0), g, Color32::WHITE);
+                }
+                SlotReward::HearthXp(n) => {
+                    let g = crate::hud_tip::tagged_galley(
+                        &p,
+                        &format!("&8+&b{n} Hearth XP"),
+                        terrane_app::menu::tooltip::LINE_SIZE,
+                        f32::INFINITY,
+                        theme::CREAM,
+                    );
+                    p.galley(Pos2::new(x0 + 22.0, cy + 2.0), g, Color32::WHITE);
+                }
+            }
+            cy += 22.0;
+        }
     }
-    if !t.hint.is_empty() {
+    if let Some((label, have, need)) = &t.bar {
+        let bar = collection_bar(label, *have, *need);
+        let id = Id::unique(("collection_bar", &t.name));
+        cy += crate::hud_tip_bar::tip_progress(
+            &p,
+            ctx,
+            id,
+            Pos2::new(x0, cy),
+            full.width() - 44.0,
+            &bar,
+        );
+    }
+    if !t.hint.is_empty() && t.bar.is_none() {
         cy += 8.0;
         p.line_segment(
             [Pos2::new(x0, cy), Pos2::new(full.right() - 22.0, cy)],
@@ -2032,7 +2526,12 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             Align2::LEFT_CENTER,
             &t.hint,
             body_font(13.0),
-            theme::EMBER_SOFT,
+            // A click hint is yellow (chat code e), as on the label tooltips.
+            if t.hint.starts_with("Click to view") {
+                orvale_core::chat_palette::Chat::Yellow.rgb()
+            } else {
+                theme::EMBER_SOFT
+            },
             a,
         );
     }
@@ -2044,7 +2543,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
 pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
     const SIZE: f32 = 52.0;
     const GAP: f32 = 12.0;
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let total = 4.0 * SIZE + 3.0 * GAP;
     let left = screen.right() - total - 24.0;
     let top = screen.bottom() - SIZE - DROP_BIG - 28.0 - 24.0;
@@ -2060,7 +2559,7 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
             Pos2::new(left + i as f32 * (SIZE + GAP), top),
             Vec2::splat(SIZE),
         );
-        let id = Id::new(("hud_button", i));
+        let id = Id::unique(("hud_button", i));
         egui::Area::new(id)
             .fixed_pos(Pos2::ZERO)
             .order(Order::Middle)
@@ -2199,18 +2698,38 @@ mod tests {
                     });
                 }
             }
-            let _ = ctx.run(input, |ctx| {
+            let mut out = ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx();
                 let a = book.draw(ctx, frame, &mut hud, &mut profile);
                 if a != BookAct::None {
                     act = a;
                 }
             });
+            // No renderer takes the texture uploads here; epaint 0.38 panics if they are dropped unhandled.
+            out.textures_delta.clear();
         }
         act
     }
 
     fn inner_of(frame: BookFrame) -> Rect {
         frame.rect.shrink2(Vec2::new(PAD_X, PAD_Y))
+    }
+
+    #[test]
+    fn the_main_labels_stay_inside_the_well() {
+        for height in [262.0, 280.0, 300.0] {
+            let inner = inner_of(room(height));
+            let (_, cells) = main_layout(inner);
+            let last = cells.last().unwrap();
+            // The name is centred LABEL_H / 2 + 1 below the slot, at 11 points; half its line height (about 6) reaches
+            // further down.
+            let text_bottom = last.bottom() + LABEL_H / 2.0 + 1.0 + 6.0;
+            assert!(
+                text_bottom <= inner.bottom(),
+                "{height}: label at {text_bottom}, well ends {}",
+                inner.bottom()
+            );
+        }
     }
 
     #[test]
@@ -2267,6 +2786,11 @@ mod tests {
         for cat in Cat::ALL {
             pages.push(BookPage::Category(Tile::Collections, cat));
         }
+        for key in ["cobble", "orvale:oak_log", "orvale:wool", "orvale:pearl"] {
+            pages.push(BookPage::Material(
+                orvale_core::hub::viewer::resolve(key).unwrap(),
+            ));
+        }
         for cat in Cat::RECIPES {
             pages.push(BookPage::Category(Tile::Recipes, cat));
         }
@@ -2274,9 +2798,30 @@ mod tests {
             pages.push(BookPage::Track(skill, 0));
             pages.push(BookPage::Track(skill, 1));
         }
+        // The recipe viewer: an item with one recipe, a many-use material, a furnace smelt and a block with none.
+        for key in ["orvale:oak_axe", "orvale:oak_log", "glass", "grass"] {
+            pages.push(BookPage::Item(key));
+        }
         for page in pages {
             let mut book = Book::default();
             book.page = page;
+            // The item pages are drawn on every tab, so the tooltips of cards and raw slots are swept too.
+            if matches!(page, BookPage::Item(_)) {
+                for tab in [viewer::Tab::Used, viewer::Tab::Raw, viewer::Tab::Made] {
+                    book.viewer.tab.set(tab);
+                    for y in (frame.rect.top() as i32..frame.rect.bottom() as i32).step_by(23) {
+                        for x in (frame.rect.left() as i32..frame.rect.right() as i32).step_by(23) {
+                            run(
+                                &ctx,
+                                &mut book,
+                                frame,
+                                Some(Pos2::new(x as f32, y as f32)),
+                                false,
+                            );
+                        }
+                    }
+                }
+            }
             // Sweep the pointer across the well so every slot's tooltip is drawn at least once.
             for y in (frame.rect.top() as i32..frame.rect.bottom() as i32).step_by(14) {
                 for x in (frame.rect.left() as i32..frame.rect.right() as i32).step_by(14) {
@@ -2291,6 +2836,105 @@ mod tests {
             }
             assert_eq!(book.page, page, "hovering never changes the page");
         }
+    }
+
+    #[test]
+    fn back_climbs_the_item_trail_then_the_recipes_page_then_the_main_page() {
+        let mut book = Book::default();
+        book.go(BookPage::Tile(Tile::Recipes));
+        book.go(BookPage::Item("plank"));
+        book.go(BookPage::Item("plank"));
+        book.go(BookPage::Item("orvale:oak_log"));
+        assert_eq!(
+            book.viewer.trail.len(),
+            2,
+            "the same item twice is one step"
+        );
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Item("plank"));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Tile(Tile::Recipes));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Main);
+        assert!(book.viewer.trail.is_empty());
+    }
+
+    #[test]
+    fn an_item_opened_from_a_recipe_category_goes_back_to_that_category() {
+        let mut book = Book::default();
+        book.go(BookPage::Category(Tile::Recipes, Cat::Mining));
+        book.go(BookPage::Item("orvale:oak_axe"));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Category(Tile::Recipes, Cat::Mining));
+    }
+
+    #[test]
+    fn escape_in_the_search_clears_it_before_leaving_the_page() {
+        let mut book = Book::default();
+        book.go(BookPage::Tile(Tile::Recipes));
+        *book.viewer.query.borrow_mut() = "oak".into();
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Tile(Tile::Recipes));
+        assert!(book.viewer.query.borrow().is_empty());
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Main);
+    }
+
+    #[test]
+    fn opening_the_book_forgets_the_search_and_the_trail() {
+        let mut book = Book::default();
+        book.go(BookPage::Tile(Tile::Recipes));
+        *book.viewer.query.borrow_mut() = "oak".into();
+        book.go(BookPage::Item("plank"));
+        book.reset();
+        assert!(book.viewer.query.borrow().is_empty());
+        assert!(book.viewer.trail.is_empty());
+        assert_eq!(book.page, BookPage::Main);
+    }
+
+    #[test]
+    fn a_search_hit_lands_the_book_on_the_item_and_back_leads_to_the_recipes_page() {
+        let mut book = Book::default();
+        book.land_on("orvale:oak_axe");
+        book.reset();
+        assert_eq!(book.page, BookPage::Item("orvale:oak_axe"));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Tile(Tile::Recipes));
+        // The landing is used once: the next opening starts on the main page.
+        book.reset();
+        assert_eq!(book.page, BookPage::Main);
+    }
+
+    #[test]
+    fn the_search_lists_results_and_scrolls_by_the_rows_it_cannot_show() {
+        let ctx = new_ctx();
+        let frame = room(300.0);
+        let mut book = Book::default();
+        book.go(BookPage::Tile(Tile::Recipes));
+        // The test profile is a survival one, so it knows a few dozen items: count what the search finds.
+        *book.viewer.query.borrow_mut() = "e".into();
+        let found = orvale_core::hub::viewer::search(&sample_profile(), false, "e").len();
+        assert!(found > 0);
+        run(&ctx, &mut book, frame, None, false);
+        run(&ctx, &mut book, frame, None, false);
+        assert_eq!(
+            book.scroll_max.get(),
+            found.div_ceil(COLS).saturating_sub(2),
+            "{found} results, nine to a row, two rows shown"
+        );
+    }
+
+    #[test]
+    fn a_capture_name_picks_an_item_page_and_its_tab() {
+        assert_eq!(page_named("item_plank"), BookPage::Item("plank"));
+        assert_eq!(page_named("item_oak_axe"), BookPage::Item("orvale:oak_axe"));
+        assert_eq!(page_named("item_nothing_like_it"), BookPage::Main);
+        let mut book = Book::default();
+        book.capture_viewer("hud_book_item_plank+tab=raw+card=2");
+        assert_eq!(book.viewer.tab.get(), viewer::Tab::Raw);
+        assert_eq!(book.viewer.card.get(), 2);
+        book.capture_viewer("hud_book_recipes+q=oak_axe");
+        assert_eq!(*book.viewer.query.borrow(), "oak axe");
     }
 
     #[test]

@@ -89,7 +89,7 @@ fn node(seed: u64, i: i32, j: i32) -> (f32, f32, f32) {
     }
     let x = (i as f32 + 0.15 + 0.7 * rand(seed ^ salt::RIVER_NODE, i, j)) * NODE;
     let z = (j as f32 + 0.15 + 0.7 * rand(seed ^ salt::RIVER_NODE ^ 1, i, j)) * NODE;
-    let h = terrain::coarse_height(seed, x, z);
+    let h = terrain::drain_height(seed, x, z);
     MEMOS.with(|m| remember(&mut m.borrow_mut().node, key, (x, z, h)))
 }
 
@@ -215,6 +215,26 @@ fn level_for(h: f32) -> f32 {
     SEA as f32 + (0.6 * (h - SEA as f32) - 3.0).max(0.0)
 }
 
+/// Blocks a river may stand over the sea per node of drainage between it and the sea (`sea_cap`).
+const MOUTH_GRADE: f32 = 0.1;
+/// Drainage steps from the sea within which a river's level is capped (`sea_cap`).
+const MOUTH_HOPS: u32 = 32;
+
+/// The highest level node (i, j) may hold so the river reaches the sea at the sea's level: `MOUTH_GRADE` blocks per
+/// drainage step between the node and the sea, for the last `MOUTH_HOPS` steps. A node further off, or draining into
+/// a pit, is not capped.
+fn sea_cap(seed: u64, i: i32, j: i32) -> f32 {
+    let mut cur = (i, j);
+    for hops in 0..=MOUTH_HOPS {
+        match down(seed, cur.0, cur.1) {
+            Down::Sea => return SEA as f32 + MOUTH_GRADE * hops as f32,
+            Down::Pit => return f32::MAX,
+            Down::To(ni, nj) => cur = (ni, nj),
+        }
+    }
+    f32::MAX
+}
+
 /// The water level at node (i, j): its own (`level_for`), but never under the level below it, so water never runs
 /// uphill. A pit's level is its lake's (`pit_level`).
 fn level(seed: u64, i: i32, j: i32) -> f32 {
@@ -238,7 +258,7 @@ fn level(seed: u64, i: i32, j: i32) -> f32 {
         }
     };
     for &(pi, pj) in path.iter().rev() {
-        let own = level_for(node(seed, pi, pj).2);
+        let own = level_for(node(seed, pi, pj).2).min(sea_cap(seed, pi, pj));
         let pit = matches!(down(seed, pi, pj), Down::Pit);
         base = if pit { base } else { own.max(base) };
         MEMOS.with(|m| remember(&mut m.borrow_mut().level, (pi, pj, seed), base));
@@ -250,6 +270,13 @@ fn level(seed: u64, i: i32, j: i32) -> f32 {
 /// pit's own height gives.
 fn pit_level(seed: u64, i: i32, j: i32) -> f32 {
     let h = node(seed, i, j).2;
+    // A pit beside the sea is the sea's own basin: its water is the sea's level, not a lake a block or two over it.
+    if AROUND
+        .iter()
+        .any(|&(di, dj)| node(seed, i + di, j + dj).2 <= SEA as f32)
+    {
+        return SEA as f32;
+    }
     let rim = AROUND
         .iter()
         .map(|&(di, dj)| node(seed, i + di, j + dj).2)

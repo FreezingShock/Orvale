@@ -5,9 +5,11 @@
 //! figures and cubes (`draw_drops`, `draw_preview`). Nothing here touches the world directly: a block that
 //! breaks reaches it through `Msg::Broke`, and a drop leaves the world through pickup.
 
-mod craft;
+pub mod craft;
 pub mod fps;
+pub mod frame_graph;
 pub mod health;
+pub mod hide;
 pub mod hotbar;
 pub mod icons;
 pub mod item_title;
@@ -34,10 +36,25 @@ use orvale_core::theme::{self, Rgb};
 use terrane_core::block::BlockId;
 use terrane_core::noise::smoothstep;
 use terrane_core::spring;
+use terrane_core::toss::Toss;
 use terrane_ui::motion::{self, Tween};
 
 /// A dropped item cannot be picked up for this long after it lands, so a drop is not taken straight back.
 pub const PICKUP_DELAY: f32 = 0.6;
+/// A thrown item (Q) waits this long before it can be picked up, so the one thrown is not taken straight back.
+pub const TOSS_PICKUP_DELAY: f32 = 2.0;
+/// Sideways speed of a thrown item along the look direction, in blocks per second.
+const TOSS_SPEED: f32 = 6.0;
+/// Upward kick added to a thrown item, in blocks per second.
+const TOSS_LIFT: f32 = 2.0;
+/// Random spread of a thrown item's velocity, per axis, in blocks per second (deterministic from the throw).
+const TOSS_SPREAD: f32 = 0.6;
+/// Height of a thrown item's hand point below the eye, in blocks.
+const TOSS_HAND: f32 = 0.3;
+/// How many blocks down the shadow of a thrown item looks for the ground under it.
+const SHADOW_SEARCH: i32 = 48;
+/// Seconds a thrown item's born time is pushed back once it lands, so no landing or scatter animation replays.
+const TOSS_SETTLED_AGE: f32 = 60.0;
 /// How near (across the ground, in blocks) the player must be for a drop to fly to them. Was 2.5: a drop two and a
 /// half blocks off flew across the room. Two blocks is the reach a player walks past without stopping.
 pub const ATTRACT_RANGE: f32 = 2.0;
@@ -97,6 +114,14 @@ pub struct Drop {
     pop: f32,
     /// Set on a drop that merged into another: it slides into that drop and is gone. It is only drawn, never taken.
     ghost: Option<Ghost>,
+    /// The app clock time from which the drop may be picked up.
+    pickup_at: f32,
+    /// Set on a thrown item while it is in the air or sliding: its physics. `ground` follows it each step.
+    toss: Option<Toss>,
+    /// The app clock time the throw began, so the flight is simulated up to `now - toss_start`.
+    toss_start: f32,
+    /// The height of the real ground under the item (the top of the solid block below it), for its shadow.
+    shadow_y: f32,
 }
 
 /// A drop that has joined another: drawn sliding from where it lay into `to`, shrinking, then removed.
@@ -125,6 +150,33 @@ impl Flight {
     }
 }
 
+/// The height of the real ground under `pos`: the top of the first solid block below it, found by stepping down the
+/// column. Looks at most `SHADOW_SEARCH` blocks down; past that, or at the world floor, it is y = 0.
+fn floor_below(pos: [f32; 3], solid: &impl Fn(i32, i32, i32) -> bool) -> f32 {
+    let (x, z) = (pos[0].floor() as i32, pos[2].floor() as i32);
+    let top = pos[1].floor() as i32;
+    for y in (top - SHADOW_SEARCH..=top).rev() {
+        if y < 0 {
+            return 0.0;
+        }
+        if solid(x, y, z) {
+            return (y + 1) as f32;
+        }
+    }
+    0.0
+}
+
+/// A deterministic value in [0, 1) from a seed and an index (a small integer hash), for a throw's spread.
+fn unit_noise(seed: u32, k: u32) -> f32 {
+    let mut h = seed ^ k.wrapping_mul(0x85EB_CA6B);
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7FEB_352D);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x846C_A68B);
+    h ^= h >> 16;
+    (h >> 8) as f32 / 16_777_216.0
+}
+
 /// How far above its hover a drop is `age` seconds after it spawned, in blocks. It starts `DROP_FALL` up, falls onto
 /// the ground under it and bounces `DROP_BOUNCES` times, each bounce lower. It is zero once the landing is over, so
 /// the drop then rests on its hover. Each arc is a parabola that meets the ground at both ends.
@@ -148,6 +200,16 @@ fn landing_height(age: f32) -> f32 {
     0.0
 }
 
+/// The Pack's faces. One panel holds them: each is a well above the bag, and a switch shrinks one while the next
+/// grows. From the top: the book, the creative grid, then gear and crafting just above the bag.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Face {
+    #[default]
+    Gear,
+    Book,
+    Creative,
+}
+
 /// The HUD's state. The bag, hotbar and equipment are in the `Profile`, which the app owns.
 #[derive(Default)]
 pub struct Hud {
@@ -165,7 +227,14 @@ pub struct Hud {
     pub pack_key: String,
     /// How far the Pack has opened: a shared `motion::Tween`, 0 shut to 1 open. It plays toward `pack_open`.
     pub pack_motion: Tween,
-    /// The Pack shows its book (M) rather than gear and crafting (E). The flag and `book_t` change together.
+    /// The Pack's face: gear and crafting, the Hearthbook or the creative grid. It stays set while the Pack closes, so
+    /// the closing panel keeps the face it had. `book_open` and `creative_open` say which face is open now.
+    pub face: Face,
+    /// How much of the Pack's room each face holds: gear (`gear_t`), book (`book_t`) and creative (`creative_t`).
+    /// Each plays toward 1 for the face showing and 0 for the others; `pack::weights` shares the room between them, so
+    /// a switch shrinks one well while the next grows, and a quick second switch turns round from where it is.
+    pub gear_t: Tween,
+    /// The Pack is open on its book (M). Set with `face`; false once the Pack closes.
     pub book_open: bool,
     /// How far the book has replaced gear and crafting: a shared `motion::Tween`, 0 gear to 1 book. Gear and crafting
     /// shrink away and the book grows in, both vertically (see `pack::show`).
@@ -190,6 +259,8 @@ pub struct Hud {
     merge_at: f32,
     /// Sample drops a capture asked for, as (eye, forward), waiting until the terrain under them has arrived.
     pub demo_drops: Option<(Vec3, Vec3)>,
+    /// The `hud_drops_plank` capture also drops a plank and a glow stone beside the sample drops (see `spawn_plank_demo`).
+    pub demo_plank: bool,
     /// The crafting window is open (from the Pack's crafting button).
     pub craft_open: bool,
     /// How far the crafting window has slid in: a shared `motion::Tween`, 0 just opened to 1 in place.
@@ -202,17 +273,23 @@ pub struct Hud {
     pub craft_pick: Option<&'static str>,
     /// Seconds until recipes are unlocked from what the player holds again.
     unlock_in: f32,
-    /// The creative window is open (E in Creative mode). It is a face of the Pack: `pack_open` is true too.
+    /// The Pack is open on its creative face (E in Creative mode). Set with `face`; false once the Pack closes.
     pub creative_open: bool,
     /// The creative window's selected tab: 0 is All, then the categories in order.
     pub creative_tab: usize,
     /// The creative window's search text.
     pub creative_search: String,
+    /// A text field in the book (the recipe viewer's search) has the keyboard. The game then plays no keys but Escape,
+    /// the way it does while the crafting or creative search is open. The book sets it each frame it draws.
+    pub menu_typing: bool,
+    /// An item page the book should turn to the next frame it draws: a right-click on a recipe in the crafting
+    /// window sets it with the book's face, and the game's book takes it.
+    pub book_jump: Option<&'static str>,
     /// The first visible row of the creative grid (the target).
     pub creative_scroll: usize,
     /// The grid's scroll as it eases toward `creative_scroll`, in rows.
     pub creative_scroll_pos: f32,
-    /// The creative window's visibility: 0 hidden, 1 shown. It fades and rises in and out, as the Pack does.
+    /// The creative face's share of the Pack's room (see `gear_t`).
     pub creative_t: Tween,
     /// A tab change: 0 at the switch, 1 once the new tab has settled.
     pub creative_turn: Tween,
@@ -232,8 +309,9 @@ pub struct Hud {
     pub craft_failed: bool,
     /// How far the crafting window's recipe list is scrolled, in points from its top.
     pub craft_scroll: f32,
-    /// The 2 by 2 crafting grid: the materials really held in each cell (they left the bag), `None` when empty.
-    pub grid: [Option<(&'static str, u32)>; 4],
+    /// Every crafting cell: the Pack's 2 by 2 grid (cells 0 to 3), then the Hearthbook Workbench's 3 by 3 grid
+    /// (from `slots::BENCH`). Each holds the materials really in it (they left the bag), `None` when empty.
+    pub grid: slots::AllCells,
     /// The recipe the recipe book filled the grid for. It wins when two recipes fit the cells; cleared when the grid empties.
     pub grid_prefer: Option<&'static str>,
     /// The screen this frame, in egui points. Set by `show`.
@@ -286,12 +364,9 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
         .add_gear(Gear::new("orvale:seedling_charm"));
     // The axe sits in bag slot 4: hotbar key 3 points there. The cloak and charm are worn.
     // Eight logs and two sap in the 2 by 2 grid, the axe's real counts, so the output shows the axe the bag can make.
-    hud.grid = [
-        Some(("orvale:oak_log", 8)),
-        Some(("orvale:sap", 2)),
-        None,
-        None,
-    ];
+    hud.grid = [None; slots::CELLS];
+    hud.grid[0] = Some(("orvale:oak_log", 8));
+    hud.grid[1] = Some(("orvale:sap", 2));
     profile.hotbar.bind(2, 4);
     profile.hotbar.select(2);
     hud.selected = 4;
@@ -397,20 +472,53 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
     );
 }
 
+/// Drops a plank and a glow stone on the ground ahead of the eye, for the `hud_drops_plank` capture: the plank is the
+/// item from the report of a streaky drop, the glow stone a glowing block beside it. Same spots as `spawn_demo` uses.
+pub fn spawn_plank_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) -> Vec3) {
+    let ahead = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
+    let side = Vec3::new(-ahead.z, 0.0, ahead.x);
+    let ground = Vec3::new(eye.x, eye.y - terrane_core::player::EYE_HEIGHT, eye.z);
+    let at = |along: f32, across: f32| floor(ground + ahead * along + side * across);
+    hud.spawn(
+        Stack::Material {
+            key: "plank",
+            count: 1,
+        },
+        at(2.6, 0.2),
+        0.0,
+    );
+    hud.spawn(
+        Stack::Material {
+            key: "glow_stone",
+            count: 1,
+        },
+        at(3.0, 1.0),
+        0.0,
+    );
+}
+
 impl Hud {
-    /// Advance the Pack's open motion and the book swap by `dt`. The swap must not outlive its own time on the wall
-    /// clock: the step moves a little per frame, so at a low frame rate a swap could run for seconds and keep the
-    /// book's clicks off. Past its longest span it lands, at any frame rate.
+    /// Advance the Pack's open motion and the face weights by `dt`. A face switch must not outlive its own time on the
+    /// wall clock: the step moves a little per frame, so at a low frame rate a switch could run for seconds and keep
+    /// the new face's clicks off. Past its longest span it lands, at any frame rate.
     pub fn step_pack_motion(&mut self, dt: f32) {
         self.pack_motion.step(dt);
+        self.gear_t.step(dt);
         self.book_t.step(dt);
-        if self.book_t.moving()
+        self.creative_t.step(dt);
+        let moving = self.gear_t.moving() || self.book_t.moving() || self.creative_t.moving();
+        if moving
             && self
                 .book_since
                 .is_some_and(|t| t.elapsed().as_secs_f32() > pack::BOOK_SWAP_MAX_SECS)
         {
-            self.book_t.pose(if self.book_open { 1.0 } else { 0.0 });
+            self.pose_face();
         }
+    }
+
+    /// Whether a face switch is still playing.
+    pub fn face_moving(&self) -> bool {
+        self.gear_t.moving() || self.book_t.moving() || self.creative_t.moving()
     }
 
     /// Open or close the Pack. The flag and its open motion change together, so the Pack plays its own open or close.
@@ -426,111 +534,115 @@ impl Hud {
         self.pack_motion.go(open);
     }
 
-    /// Show the book (`true`) or gear and crafting (`false`) in the Pack. The swap plays from where it is, so a quick
-    /// second press turns it round without a jump. The crafting window closes: it belongs to the gear face.
-    pub fn set_book_open(&mut self, open: bool) {
-        if open != self.book_open {
+    /// Turns the open Pack to `face`. The face showing shrinks toward its edge while the new one grows in the same
+    /// panel (`pack::show`); the bag and the hotbar never move. The switch plays from where it is, so a quick second
+    /// press turns it round without a jump. The crafting window closes away from the gear face.
+    pub fn set_face(&mut self, face: Face) {
+        if face != self.face && self.pack_open {
             self.cues.push(orvale_core::sound::Event::PageTurn);
         }
-        if !self.book_t.moving() {
-            // At rest the tween takes the book's own timings (longer than a menu's, it is a bigger move).
-            let at = self.book_t.linear();
-            self.book_t = Tween::new(pack::BOOK_OPEN_SECS, pack::BOOK_CLOSE_SECS);
-            self.book_t.pose(at);
+        if face == Face::Creative && !self.creative_open {
+            // The grid comes in with its own turn, and each opening starts with nothing typed, so the empty
+            // search's close key works (Nate, 9 Dec).
+            self.creative_turn.pose(0.0);
+            self.creative_turn.go(true);
+            self.creative_search.clear();
+        }
+        for t in [&mut self.gear_t, &mut self.book_t, &mut self.creative_t] {
+            if !t.moving() {
+                // At rest each takes the face timings (longer than a menu's: it is a bigger move).
+                let at = t.linear();
+                *t = Tween::new(pack::BOOK_OPEN_SECS, pack::BOOK_CLOSE_SECS);
+                t.pose(at);
+            }
         }
         self.book_since = Some(std::time::Instant::now());
-        self.book_open = open;
-        self.book_t.go(open);
-        if open {
+        self.face = face;
+        self.book_open = face == Face::Book;
+        self.creative_open = face == Face::Creative;
+        self.gear_t.go(face == Face::Gear);
+        self.book_t.go(face == Face::Book);
+        self.creative_t.go(face == Face::Creative);
+        if face != Face::Gear {
             self.craft_open = false;
         }
     }
 
-    /// E: opens the Pack on gear and crafting; with the book showing it swaps back to gear; with gear showing it
-    /// closes the Pack. Returns what the app must do besides: `Some(true)` to take the mouse (Pack opened), `Some(false)`
-    /// to give it back (Pack closed), `None` for neither.
-    /// E in Creative mode: opens the creative window, or closes whatever face of the Pack is open.
-    pub fn press_creative(&mut self) -> Option<bool> {
-        if self.pack_open {
-            self.shut_pack();
-            Some(false)
-        } else {
-            self.open_creative();
-            Some(true)
-        }
+    /// Puts every face weight at rest where `face` says: the face showing full, the others gone.
+    pub fn pose_face(&mut self) {
+        self.gear_t
+            .pose(f32::from(u8::from(self.face == Face::Gear)));
+        self.book_t
+            .pose(f32::from(u8::from(self.face == Face::Book)));
+        self.creative_t
+            .pose(f32::from(u8::from(self.face == Face::Creative)));
     }
 
-    /// Opens the creative window on its current tab. It rises and fades in, as the Pack does.
-    pub fn open_creative(&mut self) {
-        if !self.creative_open {
-            // The grid's turn tween starts at 0 (hidden). Nothing else starts it on open, so without this the grid stays
-            // invisible until a tab is clicked. Start the turn here, as a tab click does.
-            self.creative_turn.pose(0.0);
-            self.creative_turn.go(true);
-            // Each opening starts with nothing typed, so the empty search's close key works (Nate, 9 Dec).
-            self.creative_search.clear();
-        }
-        self.creative_open = true;
-        self.creative_t.go(true);
+    /// Opens the Pack on `face`. When the Pack is already on screen (open, or still fading out) the face morphs in
+    /// place; from closed the Pack rises in already showing that face.
+    pub fn open_face(&mut self, face: Face) {
+        let on_screen = self.pack_open || !self.pack_motion.hidden();
         self.set_pack_open(true);
-        self.set_book_open(false);
-        self.book_t.pose(0.0);
+        self.set_face(face);
+        if !on_screen {
+            self.pose_face();
+        }
     }
 
+    /// Show the book (`true`) or gear and crafting (`false`) in the open Pack.
+    pub fn set_book_open(&mut self, open: bool) {
+        self.set_face(if open { Face::Book } else { Face::Gear });
+    }
+
+    /// E in Creative mode: opens the Pack on its creative face, turns to it from another face, or closes the Pack when
+    /// it is already showing. Returns what `press_pack` returns.
+    pub fn press_creative(&mut self) -> Option<bool> {
+        self.press_face(Face::Creative)
+    }
+
+    /// Opens the Pack on its creative face (or turns to it), with the grid on its current tab.
+    pub fn open_creative(&mut self) {
+        self.open_face(Face::Creative);
+    }
+
+    /// E: opens the Pack on gear and crafting; from another face it turns to gear; with gear showing it closes the
+    /// Pack. Returns what the app must do besides: `Some(true)` to take the mouse (Pack opened), `Some(false)` to give
+    /// it back (Pack closed), `None` for neither.
     pub fn press_pack(&mut self) -> Option<bool> {
+        self.press_face(Face::Gear)
+    }
+
+    /// The key for `face`: open the Pack on it, turn to it, or close the Pack when it is the face showing.
+    fn press_face(&mut self, face: Face) -> Option<bool> {
         if self.pack_open {
-            if self.book_open {
-                self.set_book_open(false);
-                None
-            } else {
+            if self.face == face {
                 self.shut_pack();
                 Some(false)
+            } else {
+                self.set_face(face);
+                None
             }
         } else {
-            self.show_pack(false);
+            self.open_face(face);
             Some(true)
         }
     }
 
-    /// M: opens the Pack on the book, swaps to the book from gear, or closes the Pack when the book is showing. The
-    /// second value is true when the book must start from its first page.
+    /// M: opens the Pack on the book, turns to the book from another face, or closes the Pack when the book is
+    /// showing. The second value is true when the book must start from its first page.
     pub fn press_book(&mut self) -> (Option<bool>, bool) {
-        if self.creative_open {
-            self.show_pack(true);
-            return (None, true);
+        if self.pack_open && self.face == Face::Book {
+            self.shut_pack();
+            return (Some(false), false);
         }
-        if self.pack_open {
-            if self.book_open {
-                self.shut_pack();
-                (Some(false), false)
-            } else {
-                self.set_book_open(true);
-                (None, true)
-            }
-        } else {
-            self.show_pack(true);
-            (Some(true), true)
-        }
+        (self.press_face(Face::Book), true)
     }
 
-    /// Opens the Pack already on its book (`book`) or on gear and crafting.
-    pub fn show_pack(&mut self, book: bool) {
-        // Leaving the creative window fades it out; the Pack takes over once that has finished.
-        self.creative_open = false;
-        self.creative_t.go(false);
-        self.set_pack_open(true);
-        self.set_book_open(book);
-        self.book_t.pose(if book { 1.0 } else { 0.0 });
-    }
-
-    /// Closes the Pack and the crafting window.
+    /// Closes the Pack and the crafting window. The face stays as it was, so the panel fades out showing it.
     pub fn shut_pack(&mut self) {
-        self.creative_open = false;
-        self.creative_t.go(false);
         self.set_pack_open(false);
-        // The book is a face of the Pack. Closing the Pack closes it too, or the flag stays set and the next M
-        // reopens the Pack already showing the book (Escape hid both, so the book flag was the only stale state).
-        self.set_book_open(false);
+        self.book_open = false;
+        self.creative_open = false;
         self.craft_open = false;
         self.craft_t.pose(0.0);
     }
@@ -601,7 +713,10 @@ impl Hud {
         }
         self.merge_at = now + MERGE_EVERY;
         let resting = |d: &Drop| {
-            d.flight.is_none() && d.ghost.is_none() && now - d.born >= SCATTER_TIME + 0.2
+            d.flight.is_none()
+                && d.ghost.is_none()
+                && d.toss.is_none()
+                && now - d.born >= SCATTER_TIME + 0.2
         };
         let n = self.drops.len();
         for i in 0..n {
@@ -651,38 +766,99 @@ impl Hud {
 
     /// Puts an item on the ground at `ground`.
     pub fn spawn(&mut self, stack: Stack, ground: Vec3, now: f32) {
-        if self.drops.len() >= DROP_CAP {
-            self.drops.remove(0);
-        }
-        let phase = self.drops.len() as f32 * 1.7 + ground.x * 0.9 + ground.z * 0.6;
-        self.drops.push(Drop {
+        self.push(Drop {
             stack,
             ground,
             born: now,
-            phase,
+            phase: 0.0,
             flight: None,
             retry_at: 0.0,
             from: ground,
             pop: f32::NEG_INFINITY,
             ghost: None,
+            pickup_at: now + PICKUP_DELAY,
+            toss: None,
+            toss_start: now,
+            shadow_y: ground.y,
         });
     }
 
-    /// Drops one unit of bag slot `slot` at `feet`, a step ahead along `forward` (the horizontal part). `floor`
-    /// gives the ground under that step, so the drop lands on the terrain.
-    pub fn drop_slot(
+    /// Adds a drop, keeping at most `DROP_CAP` (the oldest goes first).
+    fn push(&mut self, mut d: Drop) {
+        if self.drops.len() >= DROP_CAP {
+            self.drops.remove(0);
+        }
+        d.phase = self.drops.len() as f32 * 1.7 + d.ground.x * 0.9 + d.ground.z * 0.6;
+        self.drops.push(d);
+    }
+
+    /// Throws one unit of bag slot `slot` out of the player's hand along `look` (the unit look direction), as
+    /// Minecraft does: it leaves the hand moving forward with a kick up and a little spread, and falls, bounces and
+    /// slides under `toss`. `solid` tells whether a block cell is solid. When the hand is inside a block, the item is
+    /// set down a step ahead of the feet instead, as a dropped item was before.
+    pub fn throw_slot(
         &mut self,
         profile: &mut Profile,
         slot: usize,
-        feet: Vec3,
-        forward: Vec3,
+        eye: Vec3,
+        look: Vec3,
         now: f32,
+        solid: impl Fn(i32, i32, i32) -> bool,
         floor: impl Fn(Vec3) -> Vec3,
     ) {
-        if let Some(stack) = profile.inventory.take_one(slot) {
-            self.cues.push(orvale_core::sound::Event::ItemDrop);
-            let step = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero() * 1.1;
-            self.spawn(stack, floor(feet + step), now);
+        let Some(stack) = profile.inventory.take_one(slot) else {
+            return;
+        };
+        self.cues.push(orvale_core::sound::Event::ItemDrop);
+        let hand = eye - Vec3::Y * TOSS_HAND + look * 0.3;
+        let seed = (slot as u32)
+            .wrapping_mul(0x9E37_79B1)
+            .wrapping_add(now.to_bits());
+        let spread = |k: u32| (unit_noise(seed, k) * 2.0 - 1.0) * TOSS_SPREAD;
+        let vel = look * TOSS_SPEED + Vec3::new(spread(1), TOSS_LIFT + spread(2) * 0.5, spread(3));
+        let origin = [hand.x, hand.y, hand.z];
+        match Toss::launch(origin, vel.to_array(), &solid) {
+            Some(toss) => {
+                let pos = Vec3::from_array(toss.pos);
+                self.push(Drop {
+                    stack,
+                    ground: pos,
+                    born: now,
+                    phase: 0.0,
+                    flight: None,
+                    retry_at: 0.0,
+                    from: pos,
+                    pop: f32::NEG_INFINITY,
+                    ghost: None,
+                    pickup_at: now + TOSS_PICKUP_DELAY,
+                    toss: Some(toss),
+                    toss_start: now,
+                    shadow_y: pos.y,
+                });
+            }
+            None => {
+                let feet = eye - Vec3::Y * terrane_core::player::EYE_HEIGHT;
+                let step = Vec3::new(look.x, 0.0, look.z).normalize_or_zero() * 1.1;
+                self.spawn(stack, floor(feet + step), now);
+            }
+        }
+    }
+
+    /// Advances every thrown item in the air or sliding to `now`, in fixed ticks (`toss::TICK`), so a throw lands in
+    /// the same place at any frame rate. A body that comes to rest becomes a plain resting drop.
+    pub fn step_tosses(&mut self, now: f32, solid: impl Fn(i32, i32, i32) -> bool) {
+        for d in &mut self.drops {
+            let Some(toss) = d.toss.as_mut() else {
+                continue;
+            };
+            toss.run(now - d.toss_start, &solid);
+            d.ground = Vec3::from_array(toss.pos);
+            d.from = d.ground;
+            d.shadow_y = floor_below(toss.pos, &solid);
+            if toss.done {
+                d.toss = None;
+                d.born = now - TOSS_SETTLED_AGE;
+            }
         }
     }
 
@@ -696,7 +872,8 @@ impl Hud {
             if let Some(g) = d.ghost {
                 return now - g.start < MERGE_TIME;
             }
-            if now - d.born < PICKUP_DELAY {
+            // A thrown item is in the air or sliding: it is not taken until it rests.
+            if now < d.pickup_at || d.toss.is_some() {
                 return true;
             }
             if let Some(flight) = d.flight.as_mut() {
@@ -758,7 +935,8 @@ impl Hud {
         for (dist, i) in shown {
             let d = &self.drops[i];
             let bob = (now * 2.4 + d.phase).sin();
-            let hover = HOVER + 0.09 * bob;
+            // A slow, shallow bob (0.05 blocks) around the hover, so a resting item floats rather than jumps.
+            let hover = HOVER + 0.05 * bob;
             let spin = now * 1.8 + d.phase;
             let age = now - d.born;
             // A new drop falls onto its hover and bounces there (`landing_height`), sliding out from where it came
@@ -772,6 +950,8 @@ impl Hud {
                     (p, 1.0 - 0.7 * t)
                 }
                 (None, Some(f)) => (f.position(now), 1.0),
+                // A thrown item is drawn at its flight, with no landing bounce; a dropped one bounces on landing.
+                (None, None) if d.toss.is_some() => (d.ground + Vec3::Y * hover, 1.0),
                 (None, None) => (rest + Vec3::Y * (hover + landing_height(age)), 1.0),
             };
             // The drop that took in another swells and settles back.
@@ -787,7 +967,13 @@ impl Hud {
                 model::Detail::Far
             };
             if detail != model::Detail::Far {
-                frame.blob(rest, 0.22 - 0.03 * (hover - 0.5), 0.4);
+                // The shadow lies on the real ground under the item. The higher it is above that ground, the smaller
+                // and fainter it gets, so a thrown item in the air casts a small, light shadow far below it.
+                let height = (d.ground.y - d.shadow_y).max(0.0);
+                let fall = 1.0 / (1.0 + height * 0.6);
+                let radius = (0.22 - 0.03 * (hover - 0.5)) * fall.max(0.35);
+                let ground_at = Vec3::new(d.ground.x, d.shadow_y, d.ground.z);
+                frame.blob(ground_at, radius, 0.4 * fall);
             }
             let copies = match d.stack {
                 Stack::Material { count, .. } if count >= 16 => 3,
@@ -813,6 +999,11 @@ pub fn display(size: f32) -> FontId {
 /// Spectral at `size`, for counts and body text.
 pub fn body(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
+}
+
+/// Spectral Bold at `size`, for the `&l` tag in tagged text.
+pub fn body_bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("bold".into()))
 }
 
 /// Paints one slot: its well, its item (icon, count and rarity border), the selection ring, and its key number.
@@ -952,7 +1143,7 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
     let selected = profile.hotbar.selected();
     let look = hotbar_look();
-    egui::Area::new(Id::new("hud_hotbar"))
+    egui::Area::new(Id::unique("hud_hotbar"))
         .anchor(
             Align2::CENTER_BOTTOM,
             [0.0, -(BAR_LIFT + hotbar::PANEL_PAD_Y)],
@@ -1026,7 +1217,7 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
 pub fn hotbar_under(ctx: &Context, profile: &Profile) {
     let look = hotbar_look();
     let selected = profile.hotbar.selected();
-    egui::Area::new(Id::new("hud_hotbar"))
+    egui::Area::new(Id::unique("hud_hotbar"))
         .anchor(
             Align2::CENTER_BOTTOM,
             [0.0, -(BAR_LIFT + hotbar::PANEL_PAD_Y)],
@@ -1092,11 +1283,8 @@ pub fn demo_look(name: &str) -> Option<[f32; 2]> {
 /// The game's book, as the Pack calls it: draw it in the room `BookFrame` gives and say what the player asked for.
 pub type BookDraw<'a> =
     &'a dyn Fn(&Context, crate::game::BookFrame, &mut Hud, &mut Profile) -> crate::game::BookAct;
-/// The game's creative window, drawn in the Pack's place while `Hud::creative_open` is set. The last argument is the
-/// Pack's open motion (0 shut to 1 open).
-pub type CreativeDraw<'a> = &'a dyn Fn(&Context, &mut Hud, &mut Profile, f32);
-/// The creative tab strip in the Pack's gear face: the rectangle it sits in, then the Hud and the profile.
-pub type StripDraw<'a> = &'a dyn Fn(&Context, Rect, &mut Hud, &mut Profile);
+/// The game's creative face, drawn into its well of the Pack (see `BookFrame`, which it shares with the book).
+pub type CreativeDraw<'a> = &'a dyn Fn(&Context, crate::game::BookFrame, &mut Hud, &mut Profile);
 
 pub fn show(
     ctx: &Context,
@@ -1104,9 +1292,8 @@ pub fn show(
     profile: &mut Profile,
     book: BookDraw,
     creative: CreativeDraw,
-    strip: StripDraw,
 ) {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     hud.pointer = match hud.demo_pointer {
         Some([fx, fy]) => Some(egui::pos2(
             screen.min.x + fx * screen.width(),
@@ -1173,7 +1360,7 @@ pub fn show(
         let alpha = ((1.0 - t) * 255.0) as u8;
         ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
-            egui::Id::new("damage_label"),
+            egui::Id::unique("damage_label"),
         ))
         .text(
             pos,
@@ -1186,7 +1373,6 @@ pub fn show(
     // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
     hud.step_pack_motion(dt);
-    hud.creative_t.step(dt);
     hud.creative_turn.step(dt);
     // The grid's scroll eases toward its target: about a tenth of the gap per frame at 60 fps.
     let k = (dt * 14.0).min(1.0);
@@ -1194,28 +1380,37 @@ pub fn show(
     if (hud.creative_scroll as f32 - hud.creative_scroll_pos).abs() > 0.001 {
         ctx.request_repaint();
     }
-    if hud.pack_motion.moving()
-        || hud.book_t.moving()
-        || hud.creative_t.moving()
-        || hud.creative_turn.moving()
-    {
+    if hud.pack_motion.moving() || hud.face_moving() || hud.creative_turn.moving() {
         ctx.request_repaint();
     }
-    if hud.pack_open || hud.pack_motion.moving() || hud.creative_open || !hud.creative_t.hidden() {
-        // The creative window shows while it is open and while it fades out, so a close never flashes the Pack.
-        if hud.creative_open || !hud.creative_t.hidden() {
-            let open = hud.creative_t.eased(terrane_ui::motion::out_cubic);
-            creative(ctx, hud, profile, open);
-        } else {
-            pack::show(ctx, hud, profile, book);
-            // In Creative mode the Pack's gear face carries the creative tabs, so one click goes back to the grid.
-            if hud.creative_mode && hud.pack_motion.shown() && !hud.book_open {
-                let panel = pack::panel_rect(ctx.screen_rect());
-                strip(ctx, pack::tab_strip(panel), hud, profile);
-            }
-        }
+    // The Pack plays its open and close, so it is drawn while that runs. Its faces (gear, book, creative) are wells
+    // of the one panel.
+    if hud.pack_open || hud.pack_motion.moving() {
+        pack::show(ctx, hud, profile, book, creative);
     }
     update(ctx, hud, profile);
+    if matches!(hud.demo, Some(Demo::TipBar)) {
+        let at = pack::bag_centre(ctx.content_rect(), 3) + vec2(22.0, 18.0);
+        show_label_tip(
+            ctx,
+            &LabelTip {
+                title: "Coal",
+                title_rgb: [0xFF, 0xAA, 0x00],
+                key: None,
+                lines: &["&7Mined from stone and ore veins."],
+                accent: [0xFF, 0xAA, 0x00],
+                bar: Some(TipBar {
+                    label: Some("Milestone VIII"),
+                    have: 52_704,
+                    need: 100_000,
+                    rgb: [0xFF, 0xAA, 0x00],
+                    percent: true,
+                    footer: Some("Click to view!"),
+                }),
+            },
+            at,
+        );
+    }
     // The tooltip follows the pointer, or the demo's place for a capture. None while a drag carries its stack.
     if let (Some(stack), None) = (hud.tip.take(), hud.drag.as_ref()) {
         let at = hud
@@ -1324,6 +1519,8 @@ pub enum Demo {
     TipStats,
     /// The Verdant helmet in bag slot 6: a set row whose name and value must not run together.
     TipVerdant,
+    /// A label tooltip carrying a gold progress bar (and a second one, filled to the brim).
+    TipBar,
 }
 
 /// Whether a slot is drawn empty because a drag is taking its stack (or, while a drop lands, the target's).
@@ -1455,6 +1652,18 @@ pub fn hand_click(
     rect: Rect,
     one: bool,
 ) -> bool {
+    // A stack taken from the creative grid is held outside every slot; any slot of the Pack takes it (the creative
+    // grid is a face of the Pack now, so its bag and hotbar are the Pack's own).
+    if hud.creative_hand.is_some() && hud.drag.is_none() {
+        let mut hand = hud.creative_hand.take();
+        let placed = slots::place_held(&mut hud.grid, profile, &mut hand, slot, one);
+        hud.creative_hand = hand;
+        if placed {
+            hud.pops.push((slot, 0.0));
+            hud.cues.push(orvale_core::sound::Event::SlotClick);
+        }
+        return true;
+    }
     if let Some(mut d) = hud.drag.take() {
         if !d.held {
             // A drag that has been dropped (flying into its slot, or back to where it came from) is only a ghost: its
@@ -1974,7 +2183,7 @@ fn spring(pos: &mut Vec2, vel: &mut Vec2, goal: Vec2, k: f32, zeta: f32, dt: f32
 /// Draws the ghost: the slot's own bevelled plate and gold outline, lifted off the Pack with a slab edge and a hard
 /// shadow, the icon on it turned slightly by the lean. It sits above the Pack and its tooltip.
 fn paint_ghost(ctx: &Context, d: &Drag) {
-    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_drag")));
+    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("hud_drag")));
     // A stack held by click is drawn bare, with no plate, so the slot under the pointer still shows its own count.
     if d.held {
         paint_held_stack(&p, d.pos.to_pos2(), &d.stack);
@@ -2028,6 +2237,52 @@ pub trait TipSource: Sync {
 }
 
 static TIP_SOURCE: std::sync::OnceLock<&'static dyn TipSource> = std::sync::OnceLock::new();
+
+/// A small label tooltip for a UI control (a tab, a face button, a header button): a title in its own colour, a key
+/// hint, and a few lines of text. Lines may carry the game's colour tags (`&e`, `&7`, `&l`, ...). `accent` colours the
+/// plate's edge and the rule under the title. It is drawn by the game's `LabelTips` source, at the pointer, so every
+/// label tip reads like the item tooltips (Nate, 10 Dec).
+pub struct LabelTip<'a> {
+    pub title: &'a str,
+    pub title_rgb: [u8; 3],
+    pub key: Option<&'a str>,
+    pub lines: &'a [&'a str],
+    pub accent: [u8; 3],
+    /// An optional progress bar under the lines (a collection's milestone, a skill's level).
+    pub bar: Option<TipBar<'a>>,
+}
+
+/// A tooltip progress bar's data: `have` of `need` in the colour `rgb`, under an optional label such as
+/// "MILESTONE 1". Drawn by the game's `tip_progress`; any tooltip can carry one.
+pub struct TipBar<'a> {
+    pub label: Option<&'a str>,
+    pub have: u64,
+    pub need: u64,
+    pub rgb: [u8; 3],
+    /// Adds a `Progress: 52%` line above the bar.
+    pub percent: bool,
+    /// A yellow line under a second divider, such as `Click to view!` (the Collections menu only).
+    pub footer: Option<&'a str>,
+}
+
+/// The game's painter for label tooltips; registered once at start (`set_label_tips`).
+pub trait LabelTips: Sync {
+    fn label(&self, ctx: &Context, tip: &LabelTip, pointer: Pos2);
+}
+
+static LABEL_TIPS: std::sync::OnceLock<&'static dyn LabelTips> = std::sync::OnceLock::new();
+
+/// Registers the game's label tooltips. Later calls do nothing.
+pub fn set_label_tips(source: &'static dyn LabelTips) {
+    let _ = LABEL_TIPS.set(source);
+}
+
+/// Draws a label tooltip at the pointer through the game's source; with no source registered nothing is drawn.
+pub fn show_label_tip(ctx: &Context, tip: &LabelTip, pointer: Pos2) {
+    if let Some(source) = LABEL_TIPS.get() {
+        source.label(ctx, tip, pointer);
+    }
+}
 
 /// Registers the game's item tooltips. Later calls do nothing: the first source stays.
 pub fn set_tip_source(source: &'static dyn TipSource) {
@@ -2359,11 +2614,13 @@ mod tests {
             hud.pack_motion.shown() || hud.pack_motion.hidden(),
             "Pack stuck part-way"
         );
-        assert_eq!(
-            hud.book_open,
-            hud.book_t.shown(),
-            "the swap must end on the face that is open"
-        );
+        if hud.pack_open {
+            assert_eq!(
+                hud.book_open,
+                hud.book_t.shown(),
+                "the swap must end on the face that is open"
+            );
+        }
     }
 
     /// After any run of E, M and switch-chip presses at any pace, the Pack settles: open and fully shown with its face
@@ -2707,21 +2964,71 @@ mod tests {
     }
 
     #[test]
-    fn dropping_a_slot_takes_one_unit_and_places_it_ahead() {
+    fn the_shadow_of_a_thrown_item_is_on_the_ground_below_it() {
+        // A floor whose top is y = 5 under a column at x 0, z 0. An item at y 9.3 above it casts on y = 5.
+        let floor = |_: i32, y: i32, _: i32| y <= 4;
+        assert_eq!(floor_below([0.5, 9.3, 0.5], &floor), 5.0);
+        assert_eq!(floor_below([0.5, 4.2, 0.5], &floor), 5.0);
+        // Open air to the world floor: y 0.
+        assert_eq!(floor_below([0.5, 9.3, 0.5], &|_, _, _| false), 0.0);
+    }
+
+    #[test]
+    fn throwing_a_slot_takes_one_unit_and_launches_it_along_the_look() {
         let mut hud = Hud::default();
         let mut profile = fresh_profile();
         profile.inventory.add_material("orvale:oak_log", 5).unwrap();
-        hud.drop_slot(
+        let eye = Vec3::new(0.0, 2.0, 0.0);
+        // Open air: nothing is solid, so the item leaves the hand and flies.
+        hud.throw_slot(
             &mut profile,
             0,
-            Vec3::new(0.0, 2.0, 0.0),
-            Vec3::new(0.0, 0.3, 1.0),
+            eye,
+            Vec3::new(0.0, 0.0, 1.0),
             3.0,
+            |_, _, _| false,
             |spot| spot,
         );
         assert_eq!(profile.inventory.count("orvale:oak_log"), 4);
         assert_eq!(hud.drops.len(), 1);
-        assert_eq!(hud.drops[0].ground, Vec3::new(0.0, 2.0, 1.1));
+        let d = &hud.drops[0];
+        assert!(d.toss.is_some(), "it is in the air");
+        assert_eq!(
+            d.pickup_at,
+            3.0 + TOSS_PICKUP_DELAY,
+            "a thrown item waits 2 s"
+        );
+        assert!(d.toss.unwrap().vel[2] > 4.0, "it moves along the look");
+        // A floor whose top is y = 1: the item flies, lands and comes to rest on it, ahead of the hand.
+        hud.step_tosses(6.0, |_, y, _| y <= 0);
+        let d = &hud.drops[0];
+        assert!(d.toss.is_none(), "it has come to rest");
+        assert!(
+            (d.ground.y - 1.0).abs() < 1e-3,
+            "on the floor: {}",
+            d.ground.y
+        );
+        assert!(d.ground.z > 1.0, "it went forward: {}", d.ground.z);
+    }
+
+    #[test]
+    fn a_throw_from_inside_a_block_is_set_down_a_step_ahead() {
+        let mut hud = Hud::default();
+        let mut profile = fresh_profile();
+        profile.inventory.add_material("orvale:oak_log", 2).unwrap();
+        // Every cell is solid: the hand is inside a block, so no flight starts and the item lies on the floor.
+        hud.throw_slot(
+            &mut profile,
+            0,
+            Vec3::new(0.0, 2.0, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+            3.0,
+            |_, _, _| true,
+            |spot| spot,
+        );
+        assert_eq!(profile.inventory.count("orvale:oak_log"), 1);
+        assert!(hud.drops[0].toss.is_none());
+        assert!(hud.drops[0].ground.z > 0.0);
     }
 
     #[test]
@@ -2828,7 +3135,7 @@ mod hotbar_bench {
                 ..Default::default()
             };
             let t0 = std::time::Instant::now();
-            let out = ctx.run(input, |c| show_hotbar(c, &mut hud, &profile));
+            let out = ctx.run_ui(input, |ui| show_hotbar(ui.ctx(), &mut hud, &profile));
             let t1 = std::time::Instant::now();
             let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
             let t2 = std::time::Instant::now();

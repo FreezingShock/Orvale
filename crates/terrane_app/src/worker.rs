@@ -5,7 +5,8 @@ use crate::mesh::Vertex;
 use crate::pool::Ranges;
 use crate::{memory, mesher, water};
 use std::collections::{HashMap, HashSet};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use terrane_core::block::BlockId;
 use terrane_core::block::{Block, AIR};
@@ -33,6 +34,10 @@ pub(crate) struct WorldStats {
     pub(crate) biome: Option<terrane_core::terrain::Biome>,
     /// The app's resident memory and the machine's total RAM (see `ram::RamMeter`).
     pub(crate) ram: crate::ram::RamUse,
+    /// Chunks held in memory by the world (the budget counts these).
+    pub(crate) chunks: usize,
+    /// Entry counts of the generator's caches (for the memory log).
+    pub(crate) caches: terrane_core::gen::CacheCounts,
 }
 
 /// The block the aim meets: where it is, and its id, which the game's hardness rules read.
@@ -122,6 +127,11 @@ pub(crate) enum Cmd {
     Quit,
 }
 
+/// Most mesh, solid and prop messages the world may have sent that the app has not yet taken. While the count is above
+/// this, the world starts no new batch: meshes are built only as fast as they are uploaded, so a slow frame does not
+/// let expanded vertex data pile up in the channel (see `send_batch`). Each mesh is a few hundred kilobytes.
+pub(crate) const MESH_BACKLOG: usize = 256;
+
 pub(crate) enum Msg {
     /// A meshed chunk: vertices, their ranges, water and props, and the world positions of its lanterns.
     Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 3]>),
@@ -194,11 +204,14 @@ pub(crate) fn start_world(
     mpsc::Receiver<Msg>,
     std::thread::JoinHandle<()>,
     crate::map::Link,
+    Arc<AtomicUsize>,
 ) {
     // Placed plants are sprites you walk through: tell the engine which blocks they are before anything is meshed.
     orvale_core::ground::mark_prop_blocks();
     let (to_world, world_rx) = mpsc::channel();
     let (world_tx, from_world) = mpsc::channel();
+    let backlog = Arc::new(AtomicUsize::new(0));
+    let world_backlog = backlog.clone();
     let (link, map_thread) = crate::map::start(
         Some(std::path::PathBuf::from(format!("saves/seed_{seed}/map"))),
         crate::map::Palette {
@@ -211,13 +224,13 @@ pub(crate) fn start_world(
     let thread = std::thread::Builder::new()
         .name("world".into())
         .spawn(move || {
-            worker(seed, view, leaf, world_rx, world_tx, &feed);
+            worker(seed, view, leaf, world_rx, world_tx, &feed, world_backlog);
             // The map saves its tiles on the way out; wait for it, so a quit that joins this thread finds them saved.
             let _ = feed.send(crate::map::Feed::Quit);
             let _ = map_thread.join();
         })
         .expect("start world thread");
-    (to_world, from_world, thread, link)
+    (to_world, from_world, thread, link, backlog)
 }
 
 /// The world thread: follows the camera, meshes what comes into view, drops what leaves it.
@@ -255,6 +268,7 @@ fn worker(
     rx: mpsc::Receiver<Cmd>,
     tx: mpsc::Sender<Msg>,
     map: &mpsc::Sender<crate::map::Feed>,
+    backlog: Arc<AtomicUsize>,
 ) {
     // The block-art gallery (TERRANE_BLOCK_GALLERY, for captures) builds into a world with no saves, so it never
     // lands in a real save.
@@ -267,13 +281,24 @@ fn worker(
     let terrain = std::env::var_os("TERRANE_TERRAIN_LAB").is_some();
     // The door lab (TERRANE_DOOR_LAB): all eight woods, a double door and an open door on a platform.
     let door_lab = std::env::var_os("TERRANE_DOOR_LAB").is_some();
+    // The pane lab (TERRANE_PANE_LAB): a stack, a row and a pane against a wall of stone (`panes::lab_cells`).
+    let pane_lab = std::env::var_os("TERRANE_PANE_LAB").is_some();
     // The log lab (TERRANE_LOG_LAB): every log in its three placements (`orvale_core::logs::lab_cells`).
     let logs = std::env::var_os("TERRANE_LOG_LAB").is_some();
     // The stair lab (TERRANE_STAIR_LAB): every stair facing, half and corner, and a pitched roof (`stairs::lab_cells`).
     let stair_lab = std::env::var_os("TERRANE_STAIR_LAB").is_some();
     // The farm lab (TERRANE_FARM_LAB): wet and dry tilled rows beside a water channel (`orvale_core::farming::lab_cells`).
     let farm = std::env::var_os("TERRANE_FARM_LAB").is_some();
-    let store = if gallery || lab || carpentry || door_lab || logs || farm || terrain || stair_lab {
+    let store = if gallery
+        || lab
+        || carpentry
+        || door_lab
+        || logs
+        || farm
+        || terrain
+        || stair_lab
+        || pane_lab
+    {
         None
     } else {
         RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok()
@@ -304,7 +329,24 @@ fn worker(
             orvale_core::carpentry::woods_source()
         ),
     ));
-    world.inner_leaves = leaf >= 3;
+    world.inner_leaves = leaf >= 3 && crate::mesh::legacy_layers();
+    // Connected ground (terrane_core::blend), on by default; TERRANE_BLEND=0 turns it off.
+    if crate::block_art::blend_enabled() {
+        world.blend_rank = Some(std::sync::Arc::new(orvale_core::blocks::blend_ranks()));
+    }
+    eprintln!(
+        "connected ground: {} (TERRANE_BLEND=0 turns it off), blend lab {}",
+        if crate::block_art::blend_enabled() {
+            "on"
+        } else {
+            "off"
+        },
+        if std::env::var_os("TERRANE_BLEND_LAB").is_some() {
+            "on"
+        } else {
+            "off"
+        }
+    );
     if gallery {
         for ([x, y, z], id) in orvale_core::block_art::gallery_cells() {
             world.set_block(x, y, z, id);
@@ -327,6 +369,11 @@ fn worker(
             world.set_block(x, y, z, id);
         }
     }
+    if std::env::var_os("TERRANE_BLEND_LAB").is_some() {
+        for ([x, y, z], id) in orvale_core::blocks::blend_lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
     if terrain {
         for ([x, y, z], id) in orvale_core::block_art::terrain_lab_cells() {
             world.set_block(x, y, z, id);
@@ -334,6 +381,11 @@ fn worker(
     }
     if stair_lab {
         for ([x, y, z], id) in orvale_core::stairs::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if pane_lab {
+        for ([x, y, z], id) in orvale_core::panes::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -372,6 +424,7 @@ fn worker(
     let mut wanted_at: HashMap<ChunkPos, Instant> = HashMap::new();
     let mut lag_ms: Vec<(u8, f32, bool, bool)> = Vec::new(); // level, wait in ms, bare ground, remesh of a chunk on screen
     let mut lag_print = Instant::now();
+    let mut near_marked = false;
     // `TERRANE_STREAM_LOG` timings of the 2 s window: batches started, chunks in them, seconds spent preparing batches
     // (`mesher::start`, serial on this thread), waiting for meshes (`send_batch`), and in the reselect.
     let mut win = StreamWindow::default();
@@ -484,7 +537,7 @@ fn worker(
         // A command can change the world, and the batch in flight was prepared before it: send that batch first.
         if !cmds.is_empty() || fluid_changed {
             if let Some(cur) = inflight.take() {
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
+                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
                     return;
                 }
                 inflight_pos.clear();
@@ -521,7 +574,7 @@ fn worker(
                 Cmd::Leaf(q) => {
                     // Every chunk is drawn again with the new leaf quality.
                     leaf = q;
-                    world.inner_leaves = q >= 3;
+                    world.inner_leaves = q >= 3 && crate::mesh::legacy_layers();
                     sent.clear();
                     masks.clear();
                     dirty = true;
@@ -654,6 +707,8 @@ fn worker(
                 queued: queue.len(),
                 biome: column.get(lz * terrane_core::CS + lx).map(|c| c.biome),
                 ram: ram.read(),
+                chunks: world.loaded(),
+                caches: world.shared_for(&[]).gen().cache_counts(),
             };
             if tx.send(Msg::Stats(stats)).is_err() {
                 return;
@@ -758,15 +813,23 @@ fn worker(
                 }
             }
             win.select += select_t.elapsed().as_secs_f32();
+            crate::load_log::add(crate::load_log::Stage::Reselect, select_t.elapsed());
             win.selects += 1;
         }
         // Batches are prepared on this thread and meshed on the pool. The next batch is prepared while the one in
         // flight is meshed, then the one in flight is sent. Batches go out in the order they were taken.
         let mut batch: Vec<(ChunkPos, [bool; 6])> = Vec::new();
-        while batch.len() < mesher::batch_size(threads) {
+        // Back-pressure: no new batch while the app is far behind (see `MESH_BACKLOG`). The in-flight batch still goes.
+        let behind = backlog.load(Ordering::Relaxed) > MESH_BACKLOG;
+        while !behind && batch.len() < mesher::batch_size(threads) {
             let Some(p) = queue.pop() else { break };
             queued.remove(&p);
             batch.push((p, lod::open_faces(&wanted, p)));
+        }
+        if behind && batch.is_empty() && inflight.is_none() {
+            let idle_t = Instant::now();
+            std::thread::sleep(Duration::from_millis(2));
+            crate::load_log::add(crate::load_log::Stage::Idle, idle_t.elapsed());
         }
         if stream_log {
             for (p, _) in &batch {
@@ -822,6 +885,9 @@ fn worker(
                 lag_ms.clear();
             }
         }
+        if let Some(line) = crate::load_log::report_if_due() {
+            eprintln!("{line}");
+        }
         // The nearest chunk not yet sent: the next in the queue, or one of the batch just taken.
         let nearest = queue
             .last()
@@ -829,6 +895,20 @@ fn worker(
             .chain(batch.iter().map(|(p, _)| p))
             .map(|p| chunk_dist(*p, cam))
             .fold(f32::INFINITY, f32::min);
+        // `TERRANE_LOAD_LOG` timestamps (see `load_log`): the nearby chunks are all sent, then every chunk in view is.
+        if crate::load_log::enabled() {
+            if nearest >= (terrane_core::CS * 4) as f32 {
+                crate::load_log::mark("near_done");
+            }
+            if queue.is_empty() && batch.is_empty() && inflight.is_none() {
+                crate::load_log::mark("all_done");
+            }
+        }
+        // The launch-to-playable marks in the frame log: the nearby chunks are all sent (once per launch).
+        if !near_marked && nearest >= (terrane_core::CS * 4) as f32 {
+            near_marked = true;
+            crate::startup::mark("near_done");
+        }
         // Sent only when the value changes. On a still camera with nothing queued this used to go out on every
         // 100 ms wake-up, so the render side never saw the world go quiet.
         if last_pending != Some(nearest) {
@@ -868,19 +948,22 @@ fn worker(
                 let nxt = start(&mut world, batch);
                 feed_map(&world, map_cols);
                 win.prepare += t.elapsed().as_secs_f32();
+                crate::load_log::add(crate::load_log::Stage::Prepare, t.elapsed());
                 let t = Instant::now();
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
+                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
                     return;
                 }
                 win.wait += t.elapsed().as_secs_f32();
+                crate::load_log::add(crate::load_log::Stage::Send, t.elapsed());
                 Some(nxt)
             }
             (Some(cur), true) => {
                 let t = Instant::now();
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
+                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
                     return;
                 }
                 win.wait += t.elapsed().as_secs_f32();
+                crate::load_log::add(crate::load_log::Stage::Send, t.elapsed());
                 None
             }
             (None, false) => {
@@ -890,6 +973,7 @@ fn worker(
                 let nxt = start(&mut world, batch);
                 feed_map(&world, map_cols);
                 win.prepare += t.elapsed().as_secs_f32();
+                crate::load_log::add(crate::load_log::Stage::Prepare, t.elapsed());
                 Some(nxt)
             }
             (None, true) => None,
@@ -984,6 +1068,7 @@ fn send_batch(
     sent: &mut HashSet<ChunkPos>,
     masks: &mut HashMap<ChunkPos, [bool; 6]>,
     tx: &mpsc::Sender<Msg>,
+    backlog: &AtomicUsize,
 ) -> bool {
     for built in batch.wait() {
         // A batch is prepared before it is meshed, so after a jump or a long step some of its chunks are no longer in
@@ -996,11 +1081,13 @@ fn send_batch(
         masks.insert(built.pos, built.open);
         // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
         if let Some(bits) = built.bits {
+            backlog.fetch_add(1, Ordering::Relaxed);
             if tx.send(Msg::Solid(built.pos, bits)).is_err() {
                 return false;
             }
         }
         if let Some(props) = built.props {
+            backlog.fetch_add(1, Ordering::Relaxed);
             if tx
                 .send(Msg::Props(built.pos, props, built.prop_light))
                 .is_err()
@@ -1008,6 +1095,7 @@ fn send_batch(
                 return false;
             }
         }
+        backlog.fetch_add(1, Ordering::Relaxed);
         if tx
             .send(Msg::Mesh(
                 built.pos,
@@ -1494,6 +1582,7 @@ fn trample(
 /// Tilled dirt near the changed cell `at` turns wet or dry as the water around it changes. Every tilled cell in reach
 /// of `at` (its layer and the one above, within `HYDRATION_RADIUS`) is checked, and the ones whose state changed are
 /// re-meshed. Returns whether any changed.
+#[cfg(test)]
 fn rehydrate(world: &mut World, sent: &mut HashSet<ChunkPos>, at: [i32; 3]) -> bool {
     let r = orvale_core::farming::HYDRATION_RADIUS;
     let mut changed = false;

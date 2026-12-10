@@ -64,8 +64,8 @@ impl BiomeCard {
         let Some(t) = timeline(now - card.shown_at) else {
             return;
         };
-        let screen = ctx.screen_rect();
-        let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("biome-card")));
+        let screen = ctx.content_rect();
+        let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("biome-card")));
         let color = biome_names::color(card.biome);
         let name = biome_names::name(card.biome);
         let font = look::display_font(NAME_SIZE);

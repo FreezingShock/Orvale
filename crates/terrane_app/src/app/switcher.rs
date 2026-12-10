@@ -109,8 +109,8 @@ impl Switcher {
 pub(crate) fn show(ctx: &Context, v: &View, glass: bool) -> Vec<Panel> {
     liquid::begin(ctx, glass);
     liquid::clear_layer(ctx);
-    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("mode_switcher")));
-    let screen = ctx.screen_rect();
+    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("mode_switcher")));
+    let screen = ctx.content_rect();
     if v.shown >= 0.01 {
         // Keep drawing while the panel opens or closes, so the close finishes on time even when nothing else asks
         // for a frame. Without this the empty panel could stay on screen until the next input.

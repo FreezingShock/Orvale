@@ -5,6 +5,7 @@
 
 use super::action::Action;
 use super::effect::{Effect, Target};
+use super::inventory::ANY_LOG;
 use super::item::{Armour, Cost, ItemDef, Layer, MaterialDef, Trinket};
 use super::recipe::{Makes, Recipe};
 use super::reforge::{Bonus, Category, Prefix, PrefixKind};
@@ -89,6 +90,18 @@ pub const MATERIALS: &[MaterialDef] = &[
     MaterialDef {
         key: "orvale:diamond",
         name: "Diamond",
+        family: Family::Mineral,
+    },
+    // The first two metals of the ore chain (docs/plans/ore-progression.md, tier 3): refined from the bars an ore
+    // gives, with coal. They feed the alloys below.
+    MaterialDef {
+        key: "orvale:iron_ingot",
+        name: "Iron Ingot",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:gold_ingot",
+        name: "Gold Ingot",
         family: Family::Mineral,
     },
     MaterialDef {
@@ -291,19 +304,23 @@ pub const ITEMS: &[ItemDef] = &[
         "orvale:wood_sword",
         "Wood Sword",
         1,
-        &[("orvale:oak_log", 2), ("orvale:sap", 1)],
+        &[("orvale:stick", 2), ("orvale:sap", 1)],
     ),
     sword(
         "orvale:stone_sword",
         "Stone Sword",
         2,
-        &[("orvale:oak_log", 1), ("orvale:sap", 1), ("cobble", 2)],
+        &[("orvale:stick", 1), ("orvale:sap", 1), ("cobble", 2)],
     ),
     sword(
         "orvale:iron_sword",
         "Iron Sword",
         3,
-        &[("orvale:oak_log", 1), ("orvale:sap", 1), ("iron_ore", 2)],
+        &[
+            ("orvale:stick", 1),
+            ("orvale:sap", 1),
+            ("orvale:iron_bars", 2),
+        ],
     ),
     sword(
         "orvale:sunbrass_sword",
@@ -311,7 +328,7 @@ pub const ITEMS: &[ItemDef] = &[
         4,
         &[
             ("orvale:sunbrass_ingot", 2),
-            ("orvale:oak_log", 1),
+            ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
     ),
@@ -321,7 +338,7 @@ pub const ITEMS: &[ItemDef] = &[
         5,
         &[
             ("orvale:azure_steel_ingot", 2),
-            ("orvale:oak_log", 1),
+            ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
     ),
@@ -331,7 +348,7 @@ pub const ITEMS: &[ItemDef] = &[
         6,
         &[
             ("orvale:glow_steel_ingot", 2),
-            ("orvale:oak_log", 1),
+            ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
     ),
@@ -341,7 +358,7 @@ pub const ITEMS: &[ItemDef] = &[
         7,
         &[
             ("orvale:rime_diamond_ingot", 2),
-            ("orvale:oak_log", 1),
+            ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
     ),
@@ -351,7 +368,7 @@ pub const ITEMS: &[ItemDef] = &[
         8,
         &[
             ("orvale:verdant_ingot", 2),
-            ("orvale:oak_log", 1),
+            ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
     ),
@@ -360,7 +377,7 @@ pub const ITEMS: &[ItemDef] = &[
         "Wood Pickaxe",
         Tool::Pick,
         1,
-        &[("orvale:oak_log", 3), ("orvale:sap", 2)],
+        &[(ANY_LOG, 3), ("orvale:sap", 2)],
     ),
     breaker(
         "orvale:stone_pickaxe",
@@ -429,14 +446,18 @@ pub const ITEMS: &[ItemDef] = &[
         "Iron Pickaxe",
         Tool::Pick,
         3,
-        &[("orvale:oak_log", 2), ("orvale:sap", 2), ("iron_ore", 3)],
+        &[
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+            ("orvale:iron_bars", 3),
+        ],
     ),
     breaker(
         "orvale:wood_axe",
         "Wood Axe",
         Tool::Axe,
         1,
-        &[("orvale:oak_log", 4), ("orvale:sap", 1)],
+        &[(ANY_LOG, 4), ("orvale:sap", 1)],
     ),
     breaker(
         "orvale:stone_axe",
@@ -450,14 +471,18 @@ pub const ITEMS: &[ItemDef] = &[
         "Iron Axe",
         Tool::Axe,
         3,
-        &[("orvale:oak_log", 2), ("orvale:sap", 1), ("iron_ore", 3)],
+        &[
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+            ("orvale:iron_bars", 3),
+        ],
     ),
     breaker(
         "orvale:wood_shovel",
         "Wood Shovel",
         Tool::Shovel,
         1,
-        &[("orvale:oak_log", 2), ("orvale:sap", 1)],
+        &[(ANY_LOG, 2), ("orvale:sap", 1)],
     ),
     breaker(
         "orvale:stone_shovel",
@@ -471,28 +496,36 @@ pub const ITEMS: &[ItemDef] = &[
         "Iron Shovel",
         Tool::Shovel,
         3,
-        &[("orvale:oak_log", 1), ("orvale:sap", 1), ("iron_ore", 2)],
+        &[
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+            ("orvale:iron_bars", 2),
+        ],
     ),
     breaker(
         "orvale:wood_hoe",
         "Wood Hoe",
         Tool::Hoe,
         1,
-        &[("orvale:oak_log", 3), ("orvale:sap", 2)],
+        &[("orvale:stick", 3), ("orvale:sap", 2)],
     ),
     breaker(
         "orvale:stone_hoe",
         "Stone Hoe",
         Tool::Hoe,
         2,
-        &[("orvale:oak_log", 2), ("orvale:sap", 2), ("cobble", 3)],
+        &[("orvale:stick", 2), ("orvale:sap", 2), ("cobble", 3)],
     ),
     breaker(
         "orvale:iron_hoe",
         "Iron Hoe",
         Tool::Hoe,
         3,
-        &[("orvale:oak_log", 2), ("orvale:sap", 2), ("iron_ore", 3)],
+        &[
+            ("orvale:stick", 2),
+            ("orvale:sap", 2),
+            ("orvale:iron_bars", 3),
+        ],
     ),
     breaker(
         "orvale:sunbrass_hoe",
@@ -501,7 +534,7 @@ pub const ITEMS: &[ItemDef] = &[
         4,
         &[
             ("orvale:sunbrass_ingot", 3),
-            ("orvale:oak_log", 2),
+            ("orvale:stick", 2),
             ("orvale:sap", 2),
         ],
     ),
@@ -512,7 +545,7 @@ pub const ITEMS: &[ItemDef] = &[
         5,
         &[
             ("orvale:azure_steel_ingot", 3),
-            ("orvale:oak_log", 2),
+            ("orvale:stick", 2),
             ("orvale:sap", 2),
         ],
     ),
@@ -523,7 +556,7 @@ pub const ITEMS: &[ItemDef] = &[
         6,
         &[
             ("orvale:glow_steel_ingot", 3),
-            ("orvale:oak_log", 2),
+            ("orvale:stick", 2),
             ("orvale:sap", 2),
         ],
     ),
@@ -534,7 +567,7 @@ pub const ITEMS: &[ItemDef] = &[
         7,
         &[
             ("orvale:rime_diamond_ingot", 3),
-            ("orvale:oak_log", 2),
+            ("orvale:stick", 2),
             ("orvale:sap", 2),
         ],
     ),
@@ -545,7 +578,7 @@ pub const ITEMS: &[ItemDef] = &[
         8,
         &[
             ("orvale:verdant_ingot", 3),
-            ("orvale:oak_log", 2),
+            ("orvale:stick", 2),
             ("orvale:sap", 2),
         ],
     ),
@@ -1625,7 +1658,160 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         },
         ingredients: &[("palm_plank", 4), ("orvale:stick", 2)],
     },
+    // The forge (10 Dec 2026). Until the furnace has a menu, the metals are refined at the grid with coal as the
+    // fuel, the way the furnace tables in `smelting.rs` make them. Each step needs the metal before it, so the
+    // ore chain's order holds (docs/plans/ore-progression.md).
+    makes(
+        "orvale:iron_ingot",
+        "Iron Ingot",
+        1,
+        &[("orvale:iron_bars", 1), ("orvale:coal", 1)],
+    ),
+    makes(
+        "orvale:gold_ingot",
+        "Gold Ingot",
+        1,
+        &[("orvale:gold_bars", 1), ("orvale:coal", 1)],
+    ),
+    makes(
+        "orvale:sunbrass_ingot",
+        "Sunbrass Ingot",
+        1,
+        &[
+            ("orvale:iron_ingot", 2),
+            ("orvale:gold_ingot", 1),
+            ("orvale:coal", 1),
+        ],
+    ),
+    makes(
+        "orvale:azure_steel_ingot",
+        "Azure Steel Ingot",
+        1,
+        &[
+            ("orvale:iron_ingot", 1),
+            ("orvale:lapis_lazuli", 1),
+            ("orvale:sunbrass_ingot", 1),
+        ],
+    ),
+    makes(
+        "orvale:glow_steel_ingot",
+        "Glow Steel Ingot",
+        1,
+        &[
+            ("orvale:azure_steel_ingot", 1),
+            ("orvale:gem_dust", 1),
+            ("orvale:sunbrass_ingot", 1),
+        ],
+    ),
+    makes(
+        "orvale:rime_diamond_ingot",
+        "Rime Diamond Ingot",
+        1,
+        &[("orvale:glow_steel_ingot", 1), ("orvale:diamond", 1)],
+    ),
+    makes(
+        "orvale:verdant_ingot",
+        "Verdant Ingot",
+        1,
+        &[("orvale:rime_diamond_ingot", 2), ("orvale:emerald", 1)],
+    ),
+    // Stone and earth.
+    makes("sandstone", "Sandstone", 1, &[("sand", 4)]),
+    makes(
+        "mossy_cobble",
+        "Mossy Cobble",
+        4,
+        &[("cobble", 4), ("orvale:sap", 1)],
+    ),
+    makes(
+        "dark_brick",
+        "Dark Brick",
+        4,
+        &[("brick", 4), ("orvale:coal", 1)],
+    ),
+    makes("tile", "Tile", 2, &[("brick", 2)]),
+    makes("whitewash", "Whitewash", 4, &[("clay", 2), ("sand", 2)]),
+    makes(
+        "packed_earth",
+        "Packed Earth",
+        2,
+        &[("dirt", 2), ("clay", 1)],
+    ),
+    makes(
+        "coarse_dirt",
+        "Coarse Dirt",
+        4,
+        &[("dirt", 2), ("gravel", 2)],
+    ),
+    makes("path", "Path", 2, &[("packed_earth", 2)]),
+    alt(
+        "cobble_from_pebbles",
+        "cobble",
+        "Cobble",
+        1,
+        &[("pebble", 4)],
+    ),
+    makes("glow_stone", "Glow Stone", 1, &[("orvale:gem_dust", 4)]),
+    makes(
+        "furnace",
+        "Furnace",
+        1,
+        &[("cobble", 8), ("orvale:coal", 1)],
+    ),
+    // Wood.
+    makes("dark_plank", "Dark Plank", 4, &[("stripped_trunk", 1)]),
+    makes(
+        "timber_frame",
+        "Timber Frame",
+        2,
+        &[("plank", 2), ("orvale:stick", 2)],
+    ),
+    makes("thatch", "Thatch", 2, &[("wheat", 4)]),
+    // A second way to a lantern: coal for the flame and an iron frame, as mods add.
+    alt(
+        "lantern_iron",
+        "lantern",
+        "Lantern",
+        2,
+        &[("orvale:iron_bars", 1), ("orvale:coal", 1), ("glass", 1)],
+    ),
+    // Farming.
+    makes("orvale:wheat_seeds", "Wheat Seeds", 2, &[("wheat", 1)]),
+    alt(
+        "fertilizer_peat",
+        "orvale:fertilizer",
+        "Fertilizer",
+        3,
+        &[("peat", 1)],
+    ),
 ];
+
+/// A recipe that makes `count` of `key`, under the output's own key.
+const fn makes(
+    key: &'static str,
+    name: &'static str,
+    count: u32,
+    ingredients: &'static [Cost],
+) -> Recipe {
+    alt(key, key, name, count, ingredients)
+}
+
+/// A recipe under a key of its own that makes `count` of `output`: a second way to an item another recipe makes
+/// (`lantern_iron` makes `lantern`). Recipe keys are unique; outputs need not be.
+const fn alt(
+    key: &'static str,
+    output: &'static str,
+    name: &'static str,
+    count: u32,
+    ingredients: &'static [Cost],
+) -> Recipe {
+    Recipe {
+        key,
+        name,
+        makes: Makes::Items { key: output, count },
+        ingredients,
+    }
+}
 
 /// What each action yields per press, before the judge's multiplier. Actions not listed yield nothing yet.
 pub const YIELDS: &[(Action, &str)] = &[(Action::Chop, "orvale:oak_log")];
@@ -1680,7 +1866,9 @@ mod tests {
         // A cost is a material, or a block item (its key is the block's name, such as `cobble`).
         for &(key, _) in costs {
             assert!(
-                material(key).is_some() || crate::gameplay::inventory::item_block(key).is_some(),
+                material(key).is_some()
+                    || crate::gameplay::inventory::item_block(key).is_some()
+                    || key == ANY_LOG,
                 "unknown material {key}"
             );
         }

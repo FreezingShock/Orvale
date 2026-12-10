@@ -8,9 +8,8 @@
 //! its block and means the same block whatever order the table has later. A record with no bytes removes that chunk's
 //! edits. A flush appends one batch with only the chunks that changed, so its cost follows the edits, not the size of
 //! the region. When the file holds many more records than there are chunks, the next flush writes it again as one
-//! batch. Format `TRN4` is one batch of canonical names, `TRN3` one batch of bare names, and `TRN2` (the earliest)
-//! numbered blocks by their index in the old list, read through `BlockIds::legacy`. Those files are rewritten as
-//! `TRN5` on the next flush. An older build reads a `TRN5` file as damaged and keeps a copy of it before it rewrites.
+//! batch. Format `TRN4` is one batch of canonical names, and `TRN3` one batch of bare names. Those files are rewritten as
+//! `TRN5` on the next flush. The earliest format, `TRN2` (numbered blocks), is no longer read. An older build reads a `TRN5` file as damaged and keeps a copy of it before it rewrites.
 //!
 //! Also holds the whole-chunk codec (`encode` / `decode`) that the generated-chunk cache uses for its records.
 use crate::block::{BlockId, ID_SPACE};
@@ -33,8 +32,6 @@ const MAGIC: &[u8; 4] = b"TRN6";
 const NAMES_MAGIC: &[u8; 4] = b"TRN4";
 /// One batch of bare block names. Read, and rewritten as `MAGIC` on the next flush.
 const BARE_NAMES_MAGIC: &[u8; 4] = b"TRN3";
-/// The format before names: each voxel's block is its number in the table.
-const LEGACY_MAGIC: &[u8; 4] = b"TRN2";
 /// Records a batch may add beyond twice the chunks a region holds before the next flush rewrites the file.
 const COMPACT_SLACK: usize = 64;
 
@@ -44,8 +41,6 @@ const COMPACT_SLACK: usize = 64;
 #[derive(Clone, Copy, Debug)]
 pub struct BlockIds {
     pub table: Names,
-    /// Names of the blocks in an old `TRN2` file, by the number it wrote. Empty means the numbers are the ids.
-    pub legacy: &'static [&'static str],
     /// Retired names and the name each reads as now: a save that names the first reads the second, so a block that
     /// no longer generates still loads. Empty when nothing is retired.
     pub retired: &'static [(&'static str, &'static str)],
@@ -54,7 +49,6 @@ pub struct BlockIds {
 impl BlockIds {
     pub const UNNAMED: BlockIds = BlockIds {
         table: Names::new("unnamed", &[]),
-        legacy: &[],
         retired: &[],
     };
 
@@ -85,28 +79,6 @@ impl BlockIds {
             .and_then(|i| BlockId::try_from(i).ok())
     }
 
-    /// The name an old `TRN2` file gave block number `b`.
-    fn legacy_name(&self, b: BlockId) -> Option<String> {
-        if self.legacy.is_empty() {
-            return Some(format!("#{b}"));
-        }
-        self.legacy.get(b as usize).map(|n| (*n).to_owned())
-    }
-}
-
-/// Re-numbers one chunk delta from the old `TRN2` format into the table's ids, in the in-memory form. None when it is
-/// damaged or names a block the table does not have.
-fn translate_legacy(raw: &[u8], ids: &BlockIds) -> Option<Vec<u8>> {
-    let old = Overrides::decode(raw)?;
-    let mut now = Overrides::default();
-    for (i, b) in old.cells() {
-        let name = ids.legacy_name(b)?;
-        now.set(i, ids.id_for(&name)?);
-    }
-    for i in old.removed_plants() {
-        now.remove_plant(i);
-    }
-    Some(now.encode())
 }
 
 pub struct RegionStore {
@@ -365,12 +337,6 @@ struct Log {
 fn read_file(bytes: &[u8], ids: &BlockIds) -> (RegionChunks, bool, Log) {
     let head = bytes.get(0..4);
     let mut log = Log::default();
-    if head == Some(LEGACY_MAGIC) {
-        let (raw, _, whole) = records(bytes, 4);
-        log.records = raw.len();
-        let (map, intact) = convert(raw, whole, |body| translate_legacy(body, ids));
-        return (map, intact, log);
-    }
     if head == Some(NAMES_MAGIC) || head == Some(BARE_NAMES_MAGIC) {
         let (names, raw, _, whole) = batch(bytes, 4);
         log.records = raw.len();
@@ -842,19 +808,16 @@ mod tests {
 
     const NAMES: [&str; 4] = ["air", "stone", "dirt", "oak"];
     const REORDERED: [&str; 4] = ["oak", "dirt", "stone", "air"];
-    const OLD: [&str; 3] = ["air", "stone", "grass"];
 
     #[test]
     fn a_saved_edit_keeps_its_block_after_the_table_is_reordered() {
         let dir = scratch("reorder");
         let before = BlockIds {
             table: Names::new("demo", &NAMES),
-            legacy: &[],
             retired: &[],
         };
         let after = BlockIds {
             table: Names::new("demo", &REORDERED),
-            legacy: &[],
             retired: &[],
         };
         let pos = ChunkPos::new(0, 1, 0, 0);
@@ -878,12 +841,10 @@ mod tests {
         let dir = scratch("gone");
         let before = BlockIds {
             table: Names::new("demo", &NAMES),
-            legacy: &[],
             retired: &[],
         };
         let after = BlockIds {
             table: Names::new("demo", &["air", "stone", "dirt"]),
-            legacy: &[],
             retired: &[],
         };
         let pos = ChunkPos::new(0, 1, 0, 0);
@@ -905,13 +866,11 @@ mod tests {
         let dir = scratch("retired");
         let before = BlockIds {
             table: Names::new("demo", &["air", "stone", "moss"]),
-            legacy: &[],
             retired: &[],
         };
         // `moss` is retired into `grass`, which the new table holds at id 2.
         let after = BlockIds {
             table: Names::new("demo", &["air", "stone", "grass", "moss"]),
-            legacy: &[],
             retired: &[("moss", "grass")],
         };
         let pos = ChunkPos::new(0, 1, 0, 0);
@@ -923,40 +882,6 @@ mod tests {
         let mut again = RegionStore::open_with(&dir, after).unwrap();
         let back = again.load_edits(pos).expect("the chunk reads");
         assert_eq!(back.get(0), Some(2), "moss loads as grass");
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_trn2_file_reads_through_the_legacy_names_and_is_rewritten_as_trn4() {
-        let dir = scratch("legacy");
-        let file = dir.join("d.0.0.0.trn");
-        // One chunk at (1, 0, 0). Voxel 4 holds block number 2, which the old list calls "grass".
-        let mut raw = Overrides::default();
-        raw.set(4, 2);
-        let body = raw.encode();
-        let mut o = LEGACY_MAGIC.to_vec();
-        o.extend(1u32.to_le_bytes());
-        o.extend([1, 0, 0]);
-        o.extend((body.len() as u32).to_le_bytes());
-        o.extend(&body);
-        fs::write(&file, &o).unwrap();
-
-        let ids = BlockIds {
-            table: Names::new("demo", &["air", "stone", "dirt", "grass"]),
-            legacy: &OLD,
-            retired: &[],
-        };
-        let pos = ChunkPos::new(0, 1, 0, 0);
-        let mut store = RegionStore::open_with(&dir, ids).unwrap();
-        let loaded = store.load_edits(pos).expect("the chunk's edit is read");
-        assert_eq!(loaded.get(4), Some(3), "grass is id 3 in this table");
-        store.save_edits(pos, &loaded);
-        store.flush().unwrap();
-
-        let bytes = fs::read(&file).unwrap();
-        assert_eq!(&bytes[0..4], MAGIC, "rewritten in the named format");
-        let mut again = RegionStore::open_with(&dir, ids).unwrap();
-        assert_eq!(again.load_edits(pos).and_then(|e| e.get(4)), Some(3));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -978,7 +903,6 @@ mod tests {
 
         let ids = BlockIds {
             table: Names::new("demo", &["air", "stone", "dirt", "grass"]),
-            legacy: &OLD,
             retired: &[],
         };
         let pos = ChunkPos::new(0, 1, 0, 0);
@@ -1112,7 +1036,6 @@ mod tests {
 
         let ids = BlockIds {
             table: Names::new("demo", &["air", "stone", "dirt", "grass"]),
-            legacy: &OLD,
             retired: &[],
         };
         let pos = ChunkPos::new(0, 1, 0, 0);

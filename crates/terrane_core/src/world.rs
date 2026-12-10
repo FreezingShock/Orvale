@@ -7,7 +7,7 @@ use crate::{
     edit::Overrides,
     gen::Generator,
     gencache::{self, GenCache},
-    mesh::{mesh_padded_opts, pidx, Mesh, P},
+    mesh::{mesh_padded_blend, mesh_padded_opts, pidx, Mesh, P},
     par::par_map,
     plan::WorldPlan,
     region::RegionStore,
@@ -211,6 +211,9 @@ pub struct World {
     pub stats: Stats,
     /// Keep the faces between neighbouring leaf blocks (finest ring), for see-through canopies. Costs quads.
     pub inner_leaves: bool,
+    /// Blend rank per block id (see `blend`): when set, level-0 top faces get connected-ground fringes. Off in the
+    /// engine by default; the game sets it unless `TERRANE_BLEND=0`.
+    pub blend_rank: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 impl World {
@@ -237,6 +240,7 @@ impl World {
             edit_dirty: HashSet::new(),
             stats: Stats::default(),
             inner_leaves: true,
+            blend_rank: None,
         }
     }
 
@@ -512,6 +516,9 @@ impl World {
         }
         // Generated chunks are encoded for the cache on the threads too, so the world thread only stores bytes.
         let encode = self.gcache.is_some();
+        // `TERRANE_PREP_PAR_COLS=1`: the column records for the cache are made on the threads too, not one by one on this
+        // thread after the batch (same values: the generator is deterministic).
+        let par_cols = prep_par_cols_on() && encode;
         let made = par_map(&to_make, threads, |&p| {
             let c = self.gen.generate(p);
             let bytes = if encode && !self.gen.outside(p) {
@@ -519,14 +526,22 @@ impl World {
             } else {
                 Vec::new()
             };
-            (c, bytes)
+            let cols = if par_cols && !self.gen.outside(p) {
+                Some(self.gen.columns(p.lod, p.x, p.z))
+            } else {
+                None
+            };
+            (c, bytes, cols)
         });
-        for (p, (c, bytes)) in to_make.into_iter().zip(made) {
+        for (p, (c, bytes, cols)) in to_make.into_iter().zip(made) {
             self.stats.generated += 1;
             if let Some(gc) = self.gcache.as_mut().filter(|_| !self.gen.outside(p)) {
                 // The cache holds the unedited chunk, so it is written before the edits go over it.
                 gc.put_encoded(p, bytes);
-                let cols = self.gen.columns(p.lod, p.x, p.z);
+                let cols = match cols {
+                    Some(cols) => cols,
+                    None => self.gen.columns(p.lod, p.x, p.z),
+                };
                 gc.put_columns(p.lod, p.x, p.z, &cols);
             }
             ready.push((p, c));
@@ -578,6 +593,7 @@ impl World {
             chunks,
             edits,
             inner_leaves: self.inner_leaves,
+            blend_rank: self.blend_rank.clone(),
         }
     }
 
@@ -646,6 +662,7 @@ pub struct Shared {
     chunks: HashMap<ChunkPos, Arc<Chunk>>,
     edits: HashMap<ChunkPos, Arc<Overrides>>,
     inner_leaves: bool,
+    blend_rank: Option<Arc<Vec<u8>>>,
 }
 
 impl Shared {
@@ -808,7 +825,12 @@ impl Shared {
             p
         };
         // Neighbouring leaf faces are kept in the finest ring only, where the canopy is seen through.
-        let mut m = mesh_padded_opts(p, &depth, pos.lod == 0 && self.inner_leaves);
+        let inner = pos.lod == 0 && self.inner_leaves;
+        // Connected ground is for the finest level only: distant rings skip it.
+        let mut m = match &self.blend_rank {
+            Some(rank) if pos.lod == 0 => mesh_padded_blend(p, &depth, inner, rank),
+            _ => mesh_padded_opts(p, &depth, inner),
+        };
         mark_seam_walls(&mut m.quads, open);
         if pos.lod != 0 {
             keep_water_tops(&mut m);
@@ -821,6 +843,12 @@ impl Shared {
 /// A coarse cell takes one block for its whole span, so a coarse water cell often stands beside a cell that rounded
 /// to air where the real shore is land: the wall between them is not real, and it draws as a see-through slab
 /// standing up from the sea. Real waterfalls and river banks are too small to show at these levels.
+/// `TERRANE_PREP_PAR_COLS=1` turns on the parallel column records in `World::prepare` (off by default).
+fn prep_par_cols_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_PREP_PAR_COLS").is_some_and(|v| v == "1"))
+}
+
 pub fn keep_water_tops(m: &mut Mesh) {
     let mut at = 0;
     let keep = |q: u64| (q >> 28) & 7 == 2;
@@ -903,5 +931,75 @@ mod border_tests {
         // Inside the border a chunk is generated as before.
         let _ = w.get_block(0, 10, 0);
         assert_eq!(w.stats.generated, 1);
+    }
+}
+
+#[cfg(test)]
+mod blend_world_bench {
+    use super::*;
+
+    /// Mesh cost on real generated terrain, with and without connected ground. Run by hand:
+    /// `cargo test --release -p terrane_core blend_world_bench -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn blend_world_mesh_cost() {
+        use crate::block::Block;
+        let mut rank = vec![0u8; crate::block::ID_SPACE];
+        // The game's ground set as far as the engine enum names it (the game-side ground table, `BLEND_GROUND`), same order.
+        for (b, r) in [
+            (Block::Grass, 11u8),
+            (Block::ForestGrass, 10),
+            (Block::OliveGrass, 9),
+            (Block::PineGrass, 8),
+            (Block::WornGrass, 7),
+            (Block::Dirt, 6),
+            (Block::Path, 5),
+            (Block::Clay, 4),
+            (Block::Sand, 3),
+            (Block::Gravel, 2),
+            (Block::Cobble, 19),
+            (Block::Marble, 24),
+            (Block::DarkStone, 13),
+            (Block::Stone, 1),
+        ] {
+            rank[b as usize] = r;
+        }
+        let mut world = World::new(7, 1 << 30, None);
+        let mut pos = Vec::new();
+        for x in -6..6 {
+            for z in -6..6 {
+                for y in -1..3 {
+                    pos.push(ChunkPos::new(0, x, y, z));
+                }
+            }
+        }
+        // Generate and mesh once so the timings are of meshing only.
+        for &p in &pos {
+            let _ = world.mesh_seams(p, [false; 6]);
+        }
+        let n = 3;
+        let t0 = std::time::Instant::now();
+        let mut quads_plain = 0usize;
+        for _ in 0..n {
+            quads_plain = pos
+                .iter()
+                .map(|&p| world.mesh_seams(p, [false; 6]).quads.len())
+                .sum();
+        }
+        let plain = t0.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        world.blend_rank = Some(std::sync::Arc::new(rank));
+        let t1 = std::time::Instant::now();
+        let mut quads_blend = 0usize;
+        for _ in 0..n {
+            quads_blend = pos
+                .iter()
+                .map(|&p| world.mesh_seams(p, [false; 6]).quads.len())
+                .sum();
+        }
+        let blend = t1.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        eprintln!(
+            "real terrain, {} chunks: mesh plain {plain:.1} ms ({quads_plain} quads), blend {blend:.1} ms ({quads_blend} quads)",
+            pos.len()
+        );
     }
 }

@@ -1,0 +1,42 @@
+# Recipe links: the Pack's Recipe Book and the Hearthbook's recipe viewer fill each other's grids.
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+give orvale:oak_log 8
+give orvale:iron_bars 6
+give orvale:coal 6
+wait 3
+key tap KeyE
+wait 8
+mouse move 866 88
+wait 3
+mouse down left
+mouse up left
+wait 10
+shot rl_craft
+# Right-click the Iron Ingot (last slot of the first row): the book turns to its page.
+mouse move 1214 281
+wait 4
+mouse down right
+mouse up right
+wait 12
+expect pack open
+shot rl_book_page
+# The card's "Fill Pack grid": back to the Pack, the grid holds one batch.
+mouse move 696 273
+wait 4
+mouse down left
+mouse up left
+wait 12
+expect count orvale:iron_bars 5
+expect count orvale:coal 5
+shot rl_pack_filled
+# Craft it from the output slot.
+mouse move 863 233
+wait 4
+mouse down left
+mouse up left
+wait 8
+expect count orvale:iron_ingot 1
+shot rl_crafted
+quit

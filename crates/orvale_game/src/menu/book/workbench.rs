@@ -1,16 +1,19 @@
 //! The Workbench page: a 3 by 3 crafting grid, an arrow and the output, centred in the page, with the three recipes the
 //! bag can make first beside it as bag-sized icon slots. Each recommended slot shows how many times the bag can craft
-//! it in its bottom-right corner; its name and details are in the shared tooltip. Clicking a recommendation lays its
-//! ingredients into the grid. Clicking the output crafts once; shift-clicking crafts as many times as the bag allows.
-//! Right-clicking the grid clears it.
+//! it in its bottom-right corner; its name and details are in the shared tooltip.
 //!
-//! The grid is a plan: nothing leaves the bag until a craft, and the output shows only when the bag holds the real
-//! counts. Recipes and their results come from the item registry (`orvale_core::gameplay::recipe`).
+//! The grid's cells are real slots, like the Pack's 2 by 2 grid (they are the HUD's crafting cells from
+//! `slots::BENCH`): drag a stack from the bag onto a cell, click to pick up or put down, right-click for one item,
+//! shift-click to send a cell back to the bag. What sits in a cell has left the bag, and it goes back when the Pack
+//! closes. Clicking a recommendation lays its ingredients out from the bag. Clicking the output crafts once from the
+//! cells; shift-clicking crafts as many as the cells hold. Recipes come from the item registry
+//! (`orvale_core::gameplay::recipe`), the same list the Pack's grid uses.
 
 use super::*;
 use orvale_core::gameplay::inventory::Stack;
 use orvale_core::gameplay::recipe;
-use orvale_core::gameplay::workbench::{self as wb, Craft, Grid, SIDE, SIZE};
+use orvale_core::gameplay::slots::{self, Slot, BENCH, BENCH_CELLS};
+use orvale_core::gameplay::workbench::{self as wb, SIDE};
 use orvale_core::hub::workbench as view;
 use terrane_app::hud::model::paint_icon;
 
@@ -38,58 +41,69 @@ const COMPOSE_W: f32 = GRID_W + ARROW_ROOM + CELL + DIVIDER_GAP + REC_W;
 const NOTE_H: f32 = 12.0;
 const NOTE_GAP: f32 = 8.0;
 /// Tooltip indices: the cells, the output and the recommendations, apart from the slot indices of the other pages.
-const CELL_TIP: usize = 100;
 const OUT_TIP: usize = 200;
 const ROW_TIP: usize = 300;
 
-/// What the page's controls asked for this frame. Applied to the Workbench state after the page is drawn.
+/// What the page's controls asked for this frame. Applied after the page is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
-    /// Lay this recipe's ingredients into the grid, by recipe key.
+    /// Lay this recipe's ingredients into the grid from the bag, by recipe key (shift lays out as many as fit).
     Fill(&'static str),
-    /// Empty one cell.
-    Cell(usize),
-    /// Empty the whole grid.
+    /// Send every cell back to the bag.
     Clear,
-    /// Craft from the grid: once, or as many times as the bag allows.
+    /// Craft from the grid: once, or as many times as the cells hold.
     Craft { max: bool },
 }
 
-/// The Workbench's own state: the grid the player has laid out, and whether the last craft failed.
+/// The Workbench's own state: whether the last craft or fill failed, so the page says why. The cells themselves are
+/// the HUD's (`hud.grid` from `slots::BENCH`), since they are real slots.
 #[derive(Default)]
 pub struct Bench {
-    grid: Grid,
     failed: bool,
 }
 
 impl Bench {
-    /// Applies what the page asked for. A craft takes from the profile's bag.
-    pub fn apply(&mut self, act: Act, profile: &mut Profile) {
+    /// Applies what the page asked for, on the HUD's Workbench cells and the profile's bag.
+    pub fn apply(&mut self, act: Act, hud: &mut Hud, profile: &mut Profile) {
         self.failed = false;
+        let cells = &mut hud.grid[BENCH..];
         match act {
             Act::Fill(key) => {
                 if let Some(r) = recipe::all().into_iter().find(|r| r.key == key) {
-                    self.grid.fill(&r);
+                    let shift = hud.shift_held;
+                    let cells = &mut hud.grid[BENCH..];
+                    self.failed = recipe::fill_cells(&r, cells, &mut profile.inventory, shift) == 0;
+                    if !self.failed {
+                        hud.cues.push(orvale_core::sound::Event::SlotClick);
+                    }
                 }
             }
-            Act::Cell(i) => self.grid.set(i, None),
-            Act::Clear => self.grid.clear(),
+            Act::Clear => {
+                slots::return_grid(cells, profile);
+            }
             Act::Craft { max } => {
-                self.failed = !matches!(
-                    wb::craft(&self.grid, &mut profile.inventory, max),
-                    Craft::Made(_)
-                );
+                match recipe::craft_cells(cells, &mut profile.inventory, max, None) {
+                    Ok(_) => {
+                        hud.pops.push((Slot::Craft(BENCH), 0.0));
+                        hud.cues.push(orvale_core::sound::Event::SlotClick);
+                        let held: Vec<&str> = hud.grid.iter().flatten().map(|&(k, _)| k).collect();
+                        recipe::sync_unlocks(profile, &held);
+                    }
+                    Err(_) => self.failed = true,
+                }
             }
         }
     }
 }
 
 /// Draws the Workbench page: a one-line header, the crafting block and the recommendations, and the foot.
+#[allow(clippy::too_many_arguments)]
 pub fn view(
     ui: &mut Ui,
     inner: Rect,
     book: &Book,
-    profile: &Profile,
+    hud: &mut Hud,
+    profile: &mut Profile,
     rp: f32,
     nav: &mut Nav,
     tips: &mut Tips,
@@ -113,28 +127,36 @@ pub fn view(
             *tips = Some((h.icon, HEAD_ICON, t));
         }
     }
-    craft_body(ui, inner, book, profile, &cas, nav, tips);
+    craft_body(ui, inner, book, hud, profile, &cas, nav, tips);
     footer(ui, inner, BookPage::Main, nav, cas.at(2));
 }
 
 /// The crafting block (grid, arrow, output) and the recommendations, centred side by side in the room under the header,
 /// with a line of advice above the foot.
+#[allow(clippy::too_many_arguments)]
 fn craft_body(
     ui: &mut Ui,
     inner: Rect,
     book: &Book,
-    profile: &Profile,
+    hud: &mut Hud,
+    profile: &mut Profile,
     cas: &Cascade,
     nav: &mut Nav,
     tips: &mut Tips,
 ) {
     let bench = &book.bench;
-    let grid = &bench.grid;
-    let bag = &profile.inventory;
+    let live = live(ui);
     let top0 = inner.top() + HEAD_H + HEAD_GAP;
     let bottom = inner.bottom() - FOOT_H;
     let body_bottom = bottom - NOTE_H - NOTE_GAP;
-    let suggestions = wb::suggest(bag);
+    // The recommendations count what the bag holds with what already sits in the cells, so laying a recipe out does
+    // not make it drop off the list.
+    let mut bag = profile.inventory.clone();
+    for &(k, n) in hud.grid[BENCH..].iter().flatten() {
+        let _ = bag.add_material(k, n);
+    }
+    let suggestions = wb::suggest(&bag);
+    let grid_empty = hud.grid[BENCH..].iter().all(Option::is_none);
 
     // One horizontal composition, centred in the page; its vertical centre sits in the room under the header.
     let x0 = inner.center().x - COMPOSE_W / 2.0;
@@ -142,52 +164,49 @@ fn craft_body(
     let b = cas.at(0);
     let p = faded(ui.painter(), b);
 
-    // The grid: nine cells, each one kind and a count. A click on a filled cell empties it; a right-click empties all.
+    // The grid: nine real slots. A drag from the bag drops a stack in a cell; a click picks a cell up or puts the
+    // held stack down (a right click moves one item); shift-click sends a cell back to the bag.
     let grid_top = cy - GRID_W / 2.0 + b.rise;
-    for i in 0..SIZE {
+    let ctx = ui.ctx().clone();
+    for i in 0..BENCH_CELLS {
         let at = Pos2::new(
             x0 + (i % SIDE) as f32 * PITCH,
             grid_top + (i / SIDE) as f32 * PITCH,
         );
         let rect = Rect::from_min_size(at, Vec2::splat(CELL));
-        let cell = grid.cells()[i];
-        let (resp, hot, on) = hover(
-            ui,
-            Id::new(("bench_cell", i)),
-            rect,
-            book.tip == Some(CELL_TIP + i),
-        );
-        let face = raised(
-            &p,
-            rect,
-            Look {
-                hot,
-                press: resp.is_pointer_button_down_on(),
-                ..Look::default()
-            },
-        );
-        if let Some(c) = cell {
-            paint_icon(
-                &p,
-                Rect::from_center_size(face.center(), Vec2::splat(26.0)),
-                &Stack::Material {
-                    key: c.key,
-                    count: 1,
-                },
-            );
-            if c.count > 1 {
-                count_label(&p, face, c.count, 13.0);
-            }
-            if on {
-                let t = view::cell_slot(c, bag);
-                *tips = Some((rect, CELL_TIP + i, slot_tip(&t)));
-            }
-            if resp.clicked() {
-                nav.bench = Some(Act::Cell(i));
+        let slot = Slot::Craft(BENCH + i);
+        let sense = if live {
+            Sense::click_and_drag()
+        } else {
+            Sense::hover()
+        };
+        let resp = ui.interact(rect, Id::unique(("bench_cell", i)), sense);
+        if live {
+            if resp.clicked() && !terrane_app::hud::shift_click(&ctx, hud, profile, slot) {
+                terrane_app::hud::hand_click(&ctx, hud, profile, slot, rect, false);
             }
             if resp.secondary_clicked() {
-                nav.bench = Some(Act::Clear);
+                terrane_app::hud::hand_click(&ctx, hud, profile, slot, rect, true);
             }
+            if resp.drag_started() {
+                terrane_app::hud::start(&ctx, hud, profile, slot, rect);
+            }
+        }
+        let stack = hud.grid[BENCH + i].map(|(key, count)| Stack::Material { key, count });
+        let hot = live && resp.hovered();
+        terrane_app::hud::paint(
+            hud,
+            profile,
+            &p,
+            rect,
+            slot,
+            stack.as_ref(),
+            false,
+            None,
+            hot,
+        );
+        if hot && hud.drag.is_none() {
+            hud.tip = stack;
         }
     }
 
@@ -220,15 +239,10 @@ fn craft_body(
         Pos2::new(out_x, cy - CELL / 2.0 + b.rise),
         Vec2::splat(CELL),
     );
-    let made = grid.recipe(bag);
-    let max = if made.is_some() {
-        wb::max_crafts(grid, bag)
-    } else {
-        0
-    };
+    let made = recipe::match_cells(&hud.grid[BENCH..], None);
     let (out_resp, out_hot, out_on) = hover(
         ui,
-        Id::new("bench_out"),
+        Id::unique("bench_out"),
         out_rect,
         book.tip == Some(OUT_TIP),
     );
@@ -255,9 +269,9 @@ fn craft_body(
                     count_label(&p, out_face, count, 13.0);
                 }
             }
-            if out_on {
-                let t = view::output_slot(r, profile, max);
-                *tips = Some((out_rect, OUT_TIP, slot_tip(&t)));
+            // The output's tooltip is the item's own, as the Pack's output shows it.
+            if out_on && hud.drag.is_none() {
+                hud.tip = Some(stack.clone());
             }
         }
         None => {
@@ -272,10 +286,14 @@ fn craft_body(
             );
         }
     }
-    if out_resp.clicked() {
-        // Shift-click crafts as many as the bag allows; a plain click crafts once.
-        let shift = ui.input(|i| i.modifiers.shift);
+    if live && out_resp.clicked() && made.is_some() {
+        // Shift-click crafts as many as the cells hold; a plain click crafts once.
+        let shift = hud.shift_held || ui.input(|i| i.modifiers.shift);
         nav.bench = Some(Act::Craft { max: shift });
+    }
+    // A right click on the output sends the whole grid back to the bag.
+    if live && out_resp.secondary_clicked() && !grid_empty {
+        nav.bench = Some(Act::Clear);
     }
 
     // A thin divider, then the recommendations: three bag-sized slots under a label.
@@ -310,7 +328,7 @@ fn craft_body(
         };
         let (resp, hot, on) = hover(
             ui,
-            Id::new(("bench_rec", i)),
+            Id::unique(("bench_rec", i)),
             rect,
             book.tip == Some(ROW_TIP + i),
         );
@@ -333,10 +351,10 @@ fn craft_body(
             count_label(&p, face, s.craftable, 14.0);
         }
         if on {
-            let t = view::suggestion_slot(s, profile);
+            let t = view::suggestion_slot(s, &*profile);
             *tips = Some((rect, ROW_TIP + i, slot_tip(&t)));
         }
-        if resp.clicked() {
+        if live && resp.clicked() {
             nav.bench = Some(Act::Fill(s.recipe.key));
         }
     }
@@ -344,24 +362,24 @@ fn craft_body(
     // One line of advice, or what went wrong, just above the foot.
     let (note, ink) = if bench.failed {
         ("Missing materials, or no room in the bag.", theme::EMBER)
-    } else if suggestions.is_empty() && grid.is_empty() {
+    } else if suggestions.is_empty() && grid_empty {
         (
             "Put materials in your bag to see recipes here.",
             theme::FAINT,
         )
-    } else if grid.is_empty() {
+    } else if grid_empty {
         (
-            "Click a recommendation to lay it out from your bag.",
+            "Drag materials into the grid, or click a recommendation to lay it out.",
             theme::FAINT,
         )
     } else if made.is_some() {
         (
-            "Click the output to craft once. Shift-click for the most. Right-click the grid to clear it.",
+            "Click the output to craft once. Shift-click for the most. Right-click it to clear the grid.",
             theme::FAINT,
         )
     } else {
         (
-            "Nothing matches this grid yet. Click a cell to clear it, or right-click to clear all.",
+            "Nothing matches this grid yet. Right-click the output to clear it.",
             theme::FAINT,
         )
     };

@@ -4,8 +4,8 @@ Status: Decided, 30 Nov 2026. The look was called "Farcairn" until then (`memory
 The values live in `crates/orvale_core/src/theme.rs`. This page says why they are what they are. If the two disagree,
 fix the code and this page together.
 
-Before and after swatches, the control states and the type scale: `brand/orvale-look-before-after.png`.
-The brand board is `brand/Orvale-look.dc.html`; the four UI mockups are in `brand/ui-mockups/`.
+Before and after swatches, the control states and the type scale: `brand/boards/orvale-look-before-after.png`.
+The brand board is `brand/boards/Orvale-look.dc.html`; the four UI mockups are in `brand/ui-mockups/`.
 
 ## Rules
 
@@ -107,7 +107,7 @@ Put the mark on `NIGHT` or `PANEL`. Do not outline it or add a shadow.
 
 Nate asked for a more rustic medieval feel: a detailed mark, a slider that is easier to grab, animation, panel
 borders and ornament, and clearer blank space. The tokens are in `theme.rs`. The pieces are drawn on
-`brand/orvale-look-rustic.png`.
+`brand/boards/orvale-look-rustic.png`.
 
 **Buttons.** Corners are cut at 45 degrees (`BUTTON_CHAMFER`, 4 px), not rounded. Play has a 3 px darker step under
 it (`BUTTON_STEP`, in `EMBER_PRESSED`). A pressed button sinks 2 px (`BUTTON_PRESS_DROP`). A focused button has a

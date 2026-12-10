@@ -152,6 +152,8 @@ pub fn generator_version() -> u64 {
         }
     };
     feed(&FORMAT.to_le_bytes());
+    // The fine-water toggle changes the columns (`Generator::exact_near_sea`), so its state is part of the key.
+    feed(&[std::env::var("TERRANE_FINE_WATER").is_ok_and(|v| v == "1") as u8]);
     for (name, text) in SOURCES {
         feed(name.as_bytes());
         feed(&[0]);

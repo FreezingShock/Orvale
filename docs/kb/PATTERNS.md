@@ -12,7 +12,7 @@ Paths are as of `main` on 8 Dec 2026. Grep for the name to confirm before you re
 | --- | --- | --- |
 | Any tooltip: where it goes | `crates/terrane_app/src/menu/tooltip.rs` `follow_pos` | A second placement rule that lags or snaps |
 | Any tooltip: the plate | `menu/plate.rs` `tooltip_plate`, `fill_bevel`, `stroke_bevel` | A second bevel or outline |
-| Eight-point chamfered outline of a box | `crates/terrane_core/src/chamfer.rs` `chamfer_corners` | A second corner-cut list (`map/draw.rs` now uses it; the launcher's `bevel_points` still has its own copy, see the 9 Dec audit) |
+| Eight-point chamfered outline of a box | `crates/terrane_core/src/chamfer.rs` `chamfer_corners` | A second corner-cut list (`map/draw.rs` and the launcher's `bevel_points` both use it) |
 | Tooltip rows: header, rule, pill, stat row | `menu/tooltip.rs` `header`, `rule`, `pill`, `stat_row`, `sparkle` | A second stat layout |
 | Panel fill with no glass, or with glass | `menu/plate.rs` `panel`, `well`; `menu/look.rs` `panel_frame`, `panel_box`, `chamfer_fill` | A second chamfer maths |
 | Buttons, toggles, sliders, tabs, headings | `menu/widgets.rs` `button`, `toggle`, `slider`, `tab`, `heading` | A button with its own hover |
@@ -23,9 +23,9 @@ Paths are as of `main` on 8 Dec 2026. Grep for the name to confirm before you re
 | Any open, close, slide, reveal timing | `crates/terrane_ui/src/motion.rs` (`FAST`, `BASE`, `SLOW`, `CLOSE`, `Tween`, `stagger`, `spring`) | A new duration per panel |
 | Each element of a surface coming in (fade and rise, word by word) | `crates/terrane_ui/src/reveal.rs` (`Beat`, `words`) | A second fade loop |
 
-Known duplicates still in the tree (in `drift-baseline.txt`, to fold into the shared module later):
-`crates/orvale_game/src/menu/book.rs` `tooltip` (the Hearthbook hub tip) and `crates/terrane_app/src/hud/pack.rs` `bag_tooltip`. Read
-them before you add a third.
+One known duplicate is still in the tree (in `drift-baseline.txt`, to fold into the shared module later):
+`crates/orvale_game/src/menu/book.rs` `tooltip` (the Hearthbook hub tip). `pack.rs` no longer has its own painter. Read it before you
+add another.
 
 ## Game data, items and icons
 
@@ -37,6 +37,13 @@ them before you add a third.
 | Armour model | `crates/orvale_core/src/armour_model.rs` | A second armour shape |
 | Model blocks (lantern and later) | `crates/terrane_core/src/model.rs`, see `memory/decisions/2026-12-07-model-blocks.md` | A special case in meshing |
 | Palette and colour constants | `crates/orvale_core/src/palette.rs`, `crates/terrane_core/src/color.rs` | Duplicate RGB values |
+| Pixel icon from the icon set (14 by 14, one colour, drop shadow) | `crates/orvale_core/src/glyphs.rs` `glyph(code)` drawn by `terrane_app::menu::sprite::draw_mono`; the stat's own icon is `Stat::icon()` in `stats.rs` | A second icon painter or a scaled-up smooth icon. Scale in whole points (`docs/game/ICONS_AND_TEXT.md`) |
+| Number in a menu or tooltip (counts, bar values, stat amounts) | `crates/terrane_app/src/menu/look.rs` `number_font` (Micro 5, whole-pixel size) | A random number size that blurs |
+| Text colour codes (`&a`, `&l`, `&r`) in tooltip text | `crates/orvale_core/src/chat_palette.rs` (16 colours) and `paint_tagged` in `crates/orvale_game/src/hud_tip.rs` | A hex colour typed into a tooltip |
+| Recipe (any craft, grid, book, viewer) | `crates/orvale_core/src/gameplay/recipe.rs` `all()`; families in `gameplay/recipe_sets.rs` | A second recipe list the book and grid can disagree on |
+| Container menu (chest, furnace, any new block menu) | `crates/orvale_core/src/containers/mod.rs` `Kind` and `Layout` | A new shift-click or slot rule per block |
+| Collection reward card (unlock card) | `crates/orvale_core/src/tier_card.rs` (timeline, queue) and `crates/orvale_game/src/tier_card.rs` (drawing) | A second timing list in the drawing |
+| Calendar events (festivals, market, moon) | `crates/orvale_core/src/calendar.rs` | A date rule written in the menu |
 
 ## Engine, world and tests
 

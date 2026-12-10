@@ -58,8 +58,13 @@ mod tests {
 
     /// The app's camera: 70 degrees vertical, 16:9, looking down -Z from the origin.
     fn frustum() -> Frustum {
-        let proj = Mat4::perspective_rh(70f32.to_radians(), 16.0 / 9.0, 0.3, 9000.0);
-        let view = Mat4::look_to_rh(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
+        let proj = glam::camera::rh::proj::directx::perspective(
+            70f32.to_radians(),
+            16.0 / 9.0,
+            0.3,
+            9000.0,
+        );
+        let view = glam::camera::rh::view::look_to_mat4(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
         Frustum::new(proj * view)
     }
 
