@@ -55,10 +55,13 @@ fn a_lantern_never_replaces_a_wall_or_a_log() {
     for dx in -90..=90 {
         for dz in -90..=90 {
             for dy in 0..=village::HEIGHT {
-                // A roof stair deliberately takes over the roof block under it at the finest level (the block stays
+                // A roof stair or eave slab deliberately takes over the roof block under it at the finest level (the block stays
                 // for the coarse levels), so only the other state blocks must stand in clear air.
                 let state = village::state_block(dx, dy, dz, SEED);
-                if state.is_some_and(|id| orvale_core::stairs::stair_of(id).is_none()) {
+                if state.is_some_and(|id| {
+                    orvale_core::stairs::stair_of(id).is_none()
+                        && orvale_core::carpentry::slab_of(id).is_none()
+                }) {
                     assert_eq!(
                         village::block(dx, dy, dz, SEED),
                         None,
