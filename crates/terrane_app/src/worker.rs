@@ -812,6 +812,7 @@ fn worker(
                 }
             }
             win.select += select_t.elapsed().as_secs_f32();
+            crate::load_log::add(crate::load_log::Stage::Reselect, select_t.elapsed());
             win.selects += 1;
         }
         // Batches are prepared on this thread and meshed on the pool. The next batch is prepared while the one in
@@ -825,7 +826,9 @@ fn worker(
             batch.push((p, lod::open_faces(&wanted, p)));
         }
         if behind && batch.is_empty() && inflight.is_none() {
+            let idle_t = Instant::now();
             std::thread::sleep(Duration::from_millis(2));
+            crate::load_log::add(crate::load_log::Stage::Idle, idle_t.elapsed());
         }
         if stream_log {
             for (p, _) in &batch {
@@ -880,6 +883,9 @@ fn worker(
                 }
                 lag_ms.clear();
             }
+        }
+        if let Some(line) = crate::load_log::report_if_due() {
+            eprintln!("{line}");
         }
         // The nearest chunk not yet sent: the next in the queue, or one of the batch just taken.
         let nearest = queue
@@ -936,11 +942,13 @@ fn worker(
                 let nxt = start(&mut world, batch);
                 feed_map(&world, map_cols);
                 win.prepare += t.elapsed().as_secs_f32();
+                crate::load_log::add(crate::load_log::Stage::Prepare, t.elapsed());
                 let t = Instant::now();
                 if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
                     return;
                 }
                 win.wait += t.elapsed().as_secs_f32();
+                crate::load_log::add(crate::load_log::Stage::Send, t.elapsed());
                 Some(nxt)
             }
             (Some(cur), true) => {
@@ -949,6 +957,7 @@ fn worker(
                     return;
                 }
                 win.wait += t.elapsed().as_secs_f32();
+                crate::load_log::add(crate::load_log::Stage::Send, t.elapsed());
                 None
             }
             (None, false) => {
@@ -958,6 +967,7 @@ fn worker(
                 let nxt = start(&mut world, batch);
                 feed_map(&world, map_cols);
                 win.prepare += t.elapsed().as_secs_f32();
+                crate::load_log::add(crate::load_log::Stage::Prepare, t.elapsed());
                 Some(nxt)
             }
             (None, true) => None,

@@ -113,7 +113,10 @@ pub(crate) fn start(
     }
     let shared = Arc::new(world.shared_for(&view));
     spawn_map(jobs, threads, move |&(pos, open)| {
-        build_one(&shared, pos, open, leaf, plants, colors)
+        let t = std::time::Instant::now();
+        let built = build_one(&shared, pos, open, leaf, plants, colors);
+        crate::load_log::add(crate::load_log::Stage::Mesh, t.elapsed());
+        built
     })
 }
 
