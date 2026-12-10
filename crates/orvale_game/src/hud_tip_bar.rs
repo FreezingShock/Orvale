@@ -164,12 +164,11 @@ pub fn tip_progress(
         let hw = head.size().x;
         let num = format!("{shown}%");
         let nw = digits_width(p, &num, NUM_SIZE, Color32::WHITE);
-        let x0 = at.x;
+        let x0 = cx - (hw + nw) / 2.0;
         let mid = y + PERCENT_H / 2.0 - 1.0;
         p.galley(pos2(x0, mid - head.size().y / 2.0), head, Color32::WHITE);
         let c = colour(mix(rgb, [255, 255, 255], 0.2));
         paint_digits(p, pos2(x0 + hw, mid + 1.0), Align2::LEFT_CENTER, &num, NUM_SIZE, c);
-        let _ = nw;
         y += PERCENT_H;
     }
 
