@@ -507,8 +507,9 @@ impl Gpu {
             config.format,
             &layout,
             &std::env::var("TERRANE_GODRAYS").unwrap_or_default(),
+            crate::godrays::half_for(&std::env::var("TERRANE_GODRAYS_HALF").unwrap_or_default()),
         );
-        godrays.set_depth(&device, &depth);
+        godrays.set_depth(&device, &depth, config.width, config.height);
         let sky_half =
             crate::sky_half::enabled_for(&std::env::var("TERRANE_SKY_HALF").unwrap_or_default())
                 .then(|| {
