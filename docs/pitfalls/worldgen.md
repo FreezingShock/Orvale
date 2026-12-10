@@ -69,3 +69,5 @@ a landmark or the spawn plaza's ground. The always-read rules are in `PITFALLS.m
 - **Check formatting before push.** PR 720 went red on lint for rustfmt line breaks in gen.rs and terrain.rs, one push after it was ready. Instead: Run cargo fmt --all -- --check before every push. A lint failure costs a full CI cycle.
 
 - **Callgrind can crash on the cloud box.** valgrind callgrind on the bench binary died with a brk segment overflow, so no instruction count. Timing is noisy (25 to 27 s on one box). Instead: Use wall-clock runs (3 each, alternating before and after) and say so, or fall back to a smaller view if callgrind is needed.
+
+- **Lazy noise saves nothing when the branch always runs.** Moving two palette fbm calls into their branches left Ir unchanged (318.36G vs 318.37G). Instead: Check the branch rate with a count before making a noise call lazy.
