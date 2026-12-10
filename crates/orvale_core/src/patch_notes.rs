@@ -96,6 +96,12 @@ pub fn parse_tsv(text: &str) -> Notes {
     map
 }
 
+/// The bundled notes, parsed once (the game's Updates screen reads this).
+pub fn bundled_static() -> &'static Notes {
+    static NOTES: std::sync::OnceLock<Notes> = std::sync::OnceLock::new();
+    NOTES.get_or_init(bundled)
+}
+
 /// The notes in the bundled snapshot.
 pub fn bundled() -> Notes {
     parse_tsv(BUNDLED)
@@ -205,7 +211,7 @@ fn past_tense(text: &str) -> String {
         ("Stop ", "Stopped "),
         ("Show ", "Now shows "),
         ("Use ", "Now uses "),
-        ("Let ", "Now lets "),
+        ("Let ", "Allowed "),
         ("Hold ", "Now holds "),
         ("Keep ", "Now keeps "),
         ("Give ", "Gave "),
@@ -292,6 +298,10 @@ mod tests {
         assert_eq!(
             plain("Add glass panes (thin, joins neighbours)"),
             "Added glass panes (thin, joins neighbours)."
+        );
+        assert_eq!(
+            plain("Let hoes till forest floor"),
+            "Allowed hoes till forest floor."
         );
         assert_eq!(plain("Show Pack tabs #12"), "Now shows Pack tabs.");
     }
