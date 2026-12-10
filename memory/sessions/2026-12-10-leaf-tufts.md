@@ -17,3 +17,4 @@
 
 ## Next
 - PC A/B through the queue (TERRANE_LEAF_FINS=0 vs default).
+- Dense leaf faces now return to the usual holes between 8 and 24 blocks (was 66-110), after the PC read that fins looked like block-scale clumps at 30 blocks (v9_leaves.png).
