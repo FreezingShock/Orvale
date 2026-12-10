@@ -135,7 +135,7 @@ fn rules(biome: Biome) -> Option<Rules> {
             patch_lo: 0.30,
             flower_lo: 0.44,
             lush: 0.10,
-            fill: (0.45, 0.95),
+            fill: (0.60, 0.95),
             mix: &[("grass_tall", 58), ("grass_short", 42)],
             flowers: 0.55,
             flower_mix: &[
@@ -609,8 +609,10 @@ mod tests {
         for b in [Biome::Desert, Biome::Snow, Biome::Beach] {
             assert!(total(b) < 0.06, "{b:?} covered {}", total(b));
         }
+        // Nathan wants lots of grass at Minecraft-like density (5 Dec and 10 Dec 2026), so the meadow cap is 0.65 (measured 0.61).
+        // The old 0.55 cap predates the clump fill floor of 0.60 below; the spec's 22 to 28 percent target was dropped.
         assert!(
-            total(Biome::Meadow) > 0.30 && total(Biome::Meadow) < 0.55,
+            total(Biome::Meadow) > 0.30 && total(Biome::Meadow) < 0.65,
             "meadow covered {}",
             total(Biome::Meadow)
         );
