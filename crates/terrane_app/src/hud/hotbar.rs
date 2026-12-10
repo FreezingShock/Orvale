@@ -344,7 +344,7 @@ pub fn paint_cell(p: &Painter, r: Rect, cell: &Cell, item: impl FnOnce(&Painter,
             r.left_top() + vec2(5.0, 3.0),
             Align2::LEFT_TOP,
             k.to_string(),
-            FontId::proportional(13.0),
+            FontId::proportional(14.0),
             c(if cell.selected { l.glow } else { l.muted }, 1.0),
         );
     }
