@@ -377,6 +377,8 @@ fn script_from_env() -> Option<crate::script_input::Runner> {
 impl App {
     /// Leave the pause menu and take the mouse back, as a click does.
     fn resume(&mut self) {
+        // The first Play (or resume) click: the start of the launch-to-playable timing in the frame log.
+        crate::startup::mark("play");
         self.game.close();
         self.grab(true);
     }

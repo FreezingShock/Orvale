@@ -424,6 +424,7 @@ fn worker(
     let mut wanted_at: HashMap<ChunkPos, Instant> = HashMap::new();
     let mut lag_ms: Vec<(u8, f32, bool, bool)> = Vec::new(); // level, wait in ms, bare ground, remesh of a chunk on screen
     let mut lag_print = Instant::now();
+    let mut near_marked = false;
     // `TERRANE_STREAM_LOG` timings of the 2 s window: batches started, chunks in them, seconds spent preparing batches
     // (`mesher::start`, serial on this thread), waiting for meshes (`send_batch`), and in the reselect.
     let mut win = StreamWindow::default();
@@ -902,6 +903,11 @@ fn worker(
             if queue.is_empty() && batch.is_empty() && inflight.is_none() {
                 crate::load_log::mark("all_done");
             }
+        }
+        // The launch-to-playable marks in the frame log: the nearby chunks are all sent (once per launch).
+        if !near_marked && nearest >= (terrane_core::CS * 4) as f32 {
+            near_marked = true;
+            crate::startup::mark("near_done");
         }
         // Sent only when the value changes. On a still camera with nothing queued this used to go out on every
         // 100 ms wake-up, so the render side never saw the world go quiet.
