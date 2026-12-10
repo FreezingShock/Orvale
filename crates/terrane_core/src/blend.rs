@@ -80,7 +80,7 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
     let mut mask = 0u8;
     let mut from: Option<(u8, BlockId)> = None;
     let note = |id: BlockId, r: u8, from: &mut Option<(u8, BlockId)>| {
-        if from.map_or(true, |(best, _)| r > best) {
+        if from.is_none_or(|(best, _)| r > best) {
             *from = Some((r, id));
         }
     };

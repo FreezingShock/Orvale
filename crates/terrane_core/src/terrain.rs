@@ -969,7 +969,7 @@ impl Terrain {
         // Ocean is the sea's own ground. A lake or river bed sunk under the sea's level keeps the land biome round it.
         let biome = if above < 0 && water <= SEA {
             Biome::Ocean
-        } else if above >= 0 && above <= 2 && coarse_height(seed, xf, zf) < (SEA + 4) as f32 {
+        } else if (0..=2).contains(&above) && coarse_height(seed, xf, zf) < (SEA + 4) as f32 {
             Biome::Beach
         } else if temp < 0.26 {
             Biome::Snow

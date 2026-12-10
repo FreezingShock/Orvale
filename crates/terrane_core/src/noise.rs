@@ -1,5 +1,4 @@
 //! Seeded value noise. Same seed and coordinates always give the same number, on every machine.
-#[inline]
 #[inline(always)]
 pub fn hash(seed: u64, x: i32, z: i32) -> u32 {
     let mut h = seed

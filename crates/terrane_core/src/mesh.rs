@@ -599,6 +599,8 @@ fn fringe_word(p: &[BlockId], rank: &[u8], d: usize, s: usize, t: usize, a1: usi
 
 /// Merge one layer of a slice into rectangles. `axes` is [d, u, v]; `i` the slice along d; `side` 0 (+d) or 1 (-d).
 /// `layer` is the byte of `cells` to read, which already includes `side`. Consumed cells are cleared.
+// Hot meshing loop: the arguments are the slice cursor, passed flat so the inner loop keeps them in registers.
+#[allow(clippy::too_many_arguments)]
 fn greedy(
     cells: &mut [[u64; 8]; CS * CS],
     occ: &mut [[u32; CS]; 8],
@@ -642,7 +644,7 @@ fn greedy(
             o[v] = b;
             // The low byte is the block; the high byte is the occlusion key, stored at bits 48-55 of the quad.
             let block = (m & 0xffff) as BlockId;
-            let key = ((m >> 16) & 0xff) as u64;
+            let key = (m >> 16) & 0xff;
             out.push(pack(o[0], o[1], o[2], w, h, d * 2 + side, block) | key << 48);
             if let Some(f) = fr.as_deref_mut() {
                 f.push(((m >> 24) & 0xff_ffff) as u32);
