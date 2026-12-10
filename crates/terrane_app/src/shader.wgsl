@@ -371,7 +371,7 @@ fn leaf_texels(dist: f32) -> f32 {
 }
 
 // A face under fins keeps only FACE_HOLES of its texels as holes near the eye, so the canopy reads as a mass.
-const FACE_HOLES = 0.30;
+const FACE_HOLES = 0.45;
 // Bushy fins (kind 7) drop past FIN_FAR blocks, where they are a pixel or two of silhouette. FIN_TIP is the extra
 // hole share at a fin's outer edge.
 const FIN_FAR = 64.0;
@@ -458,7 +458,13 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         // Each kind and side gets its own pattern so the layers do not line up into straight tunnels.
         let seed = vec3<f32>(f32(kind) * 7.31 + f32(face) * 1.7, f32(kind) * 3.17, f32(face) * 5.3);
         let coarse = floor(cell / max(tx * 0.25, 1.0));
-        let h = hash3(cell + seed) * 0.6 + hash3(coarse + seed + vec3<f32>(3.7)) * 0.4;
+        var h = hash3(cell + seed) * 0.6 + hash3(coarse + seed + vec3<f32>(3.7)) * 0.4;
+        // A dense face's holes come in clumps of about 3x3 texels, so a gap is big enough to see past the next
+        // leaf face behind it instead of landing on it (Nate, 10 Dec: "these aren't see-through").
+        if (dense) {
+            let clump = floor(cell / 3.0);
+            h = hash3(cell + seed) * 0.3 + hash3(clump + seed + vec3<f32>(5.1)) * 0.7;
+        }
         var share = HOLES_OUTER;
         if (kind == 2u) { share = HOLES_INNER; }
         if (kind == 3u) { share = HOLES_SHELL; }
