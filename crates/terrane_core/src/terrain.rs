@@ -914,6 +914,10 @@ impl Terrain {
         let mut c = self.column_with(x, z, s, slope);
         let side = |dx: i32, dz: i32| self.surface((x + dx) as f32, (z + dz) as f32);
         seal_bank(&mut c, [side(1, 0), side(-1, 0), side(0, 1), side(0, -1)]);
+        // The biome follows the final height: an islet sunk under the sea reads as the sea's own ground, not beach.
+        if c.height < SEA && c.water <= SEA && c.biome == Biome::Beach {
+            c.biome = Biome::Ocean;
+        }
         c
     }
     /// `slope` is the steepest height difference to a neighbouring column, in blocks per block.
