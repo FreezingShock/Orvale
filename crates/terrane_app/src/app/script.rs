@@ -92,6 +92,21 @@ impl App {
                     Err(e) => run.record(false, format!("{label}: {e}")),
                 }
             }
+            Act::Collect { item, n } => {
+                let now = self.wave_clock();
+                let claimed = self.profile.collections.record(&item, n);
+                for tier in claimed {
+                    super::notify::tier_up_effects(
+                        &mut self.profile.collections,
+                        &mut *self.game,
+                        &item,
+                        tier,
+                        now,
+                        true,
+                    );
+                }
+                run.report.push(format!("collect {item} {n}"));
+            }
             Act::Look(dx, dy) => self.on_look(dx, dy),
             Act::NoBody => self.hide_body = true,
             Act::Hold => {
@@ -219,6 +234,13 @@ impl App {
             Check::Debug(want) => {
                 let got = self.fps.preset.name().to_lowercase();
                 (got == *want, format!("expect debug {want} (got {got})"))
+            }
+            Check::Card(want) => {
+                let got = self.game.tier_card_answerable(self.wave_clock());
+                (
+                    got == *want,
+                    format!("expect card {} (got {})", open_word(*want), open_word(got)),
+                )
             }
             Check::Menu(want) => {
                 let got = self.game.menu_open();

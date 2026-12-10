@@ -2,3 +2,4 @@
 mod biome_card;
 pub mod hud_tip;
 pub mod menu;
+mod tier_card;

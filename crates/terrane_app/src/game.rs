@@ -157,6 +157,30 @@ pub trait Game {
 
     /// Draws the biome card under the season pill, in the chat's egui pass. Default: nothing.
     fn biome_card_ui(&self, _ctx: &Context, _now: f32) {}
+
+    /// A tier of a collection was claimed: `key` is the item, `tier` the tier reached. The game shows its unlock card.
+    /// Default: nothing.
+    fn tier_up(&mut self, _key: &str, _tier: u32, _now: f32) {}
+
+    /// A capture preset that sets the unlock card by hand. Default: nothing.
+    fn tier_card_preset(&mut self, _name: &str, _now: f32) {}
+
+    /// Draws the unlock card at the top middle, in the chat's egui pass. `hub_key` is the label of the book key,
+    /// shown as a hint. Default: nothing.
+    fn tier_card_ui(&self, _ctx: &Context, _now: f32, _hub_key: &str) {}
+
+    /// True while an unlock card is on screen and can be answered by a click or the book key.
+    fn tier_card_answerable(&self, _now: f32) -> bool {
+        false
+    }
+
+    /// Dismisses the unlock card. Returns true when there was one.
+    fn tier_card_dismiss(&mut self, _now: f32) -> bool {
+        false
+    }
+
+    /// Turns the open book to the page the unlock card names, the Collections. Default: nothing.
+    fn book_show_collections(&self) {}
 }
 
 /// The launch splash for one frame: how far it has faded out (1 is fully shown), how far the start has got

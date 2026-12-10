@@ -682,6 +682,7 @@ impl App {
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
             game.biome_card_ui(ctx, now);
+            game.tier_card_ui(ctx, now, &hub_key);
             // The fullscreen map covers the screen, so the corner readouts and the date wait under it.
             let map_open = map.full.open;
             if fps_on && !map_open {

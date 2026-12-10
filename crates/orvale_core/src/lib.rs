@@ -57,6 +57,7 @@ pub mod stairs;
 pub mod start_error;
 pub mod stats;
 pub mod theme;
+pub mod tier_card;
 pub mod update;
 pub mod updates;
 pub mod version;

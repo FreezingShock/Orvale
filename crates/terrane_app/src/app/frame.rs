@@ -329,20 +329,33 @@ impl App {
                     let count = count
                         + orvale_core::gameplay::loot::fortune_extra(block, cell, mods.fortune);
                     // Collections count what the break gives, the same drops the world spawns.
+                    let mut tiers: Vec<(&str, Vec<u32>)> = Vec::new();
                     if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
                     {
-                        self.profile.collections.record(key, count);
+                        tiers.push((key, self.profile.collections.record(key, count)));
                     }
                     if let Some(key) =
                         orvale_core::gameplay::loot::bonus_drop(block, cell, mods.ore_luck)
                     {
-                        self.profile.collections.record(key, 1);
+                        tiers.push((key, self.profile.collections.record(key, 1)));
                     }
                     // Ripe wheat also gives its seeds (1 to 3), counted the same way the world spawns them.
                     if let Some((key, n)) =
                         orvale_core::gameplay::loot::seeds_for_block(block, cell)
                     {
-                        self.profile.collections.record(key, u32::from(n));
+                        tiers.push((key, self.profile.collections.record(key, u32::from(n))));
+                    }
+                    for (key, claimed) in tiers {
+                        for tier in claimed {
+                            super::notify::tier_up_effects(
+                                &mut self.profile.collections,
+                                &mut *self.game,
+                                key,
+                                tier,
+                                now,
+                                self.capture.is_none(),
+                            );
+                        }
                     }
                     self.hud.broke_n(block, cell, count, mods.ore_luck, now);
                     let centre = Vec3::new(
@@ -944,6 +957,7 @@ impl App {
                 self.chat_preset(p.name.as_str());
                 self.toast_preset(p.name.as_str());
                 self.biome_preset(p.name.as_str());
+                self.tier_card_preset(p.name.as_str());
                 self.sky_preset(p.name.as_str());
                 self.mode_toast_preset(p.name.as_str());
                 let _ = self.to_world.send(Cmd::Camera([
