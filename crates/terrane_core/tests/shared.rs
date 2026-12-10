@@ -2,6 +2,7 @@
 //! chunk in turn gives. Checked with player edits, on a world that keeps everything in memory, on a world that
 //! prepares and then reads on several threads, and on a world with a budget so small that nothing it prepares
 //! stays in memory.
+use terrane_core::block::BlockId;
 use terrane_core::{lod, mesh::Mesh, par::par_map, world::World, ChunkPos};
 
 const SEED: u64 = 7;
@@ -16,7 +17,7 @@ fn view() -> Vec<ChunkPos> {
 /// The same edits in every world: a few breaks and placements in level-0 chunks inside the view.
 fn edit(world: &mut World) {
     for (x, y, z, b) in [
-        (3, 50, 3, 0u8),
+        (3, 50, 3, 0 as BlockId),
         (40, 50, 40, 4),
         (-9, 48, 12, 0),
         (-33, 60, 5, 4),

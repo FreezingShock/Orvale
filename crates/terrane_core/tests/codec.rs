@@ -1,4 +1,5 @@
 //! The chunk codec must refuse damaged bytes without panicking or allocating what a bad header asks for.
+use terrane_core::block::BlockId;
 use terrane_core::{
     chunk::Chunk,
     region::{decode, encode},
@@ -6,7 +7,7 @@ use terrane_core::{
 };
 
 fn sample() -> Chunk {
-    let dense: Vec<u8> = (0..CS3).map(|i| ((i / 97) % 9) as u8).collect();
+    let dense: Vec<BlockId> = (0..CS3).map(|i| ((i / 97) % 9) as BlockId).collect();
     Chunk::from_dense(&dense)
 }
 

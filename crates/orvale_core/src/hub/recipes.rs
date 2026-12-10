@@ -1,6 +1,8 @@
-//! The Hearthbook's Recipe Book: every recipe, sorted into the five skills plus General. Each recipe says where
-//! its ingredients come from (`source`), and a test makes sure every ingredient has one. Enchanting and Carpentry
-//! have no recipes yet, so they are not categories.
+//! The Hearthbook's Recipe Book: every recipe in `recipe::all()`, sorted by skill (Combat, Mining, Foraging, Farming,
+//! Fishing, Carpentry) and General. It reads the same recipe table and the same unlock state (`Collections::recipes`)
+//! as the crafting Recipe Book in the Pack, so the two can never disagree, and shows each recipe's real item. Each
+//! recipe says where its ingredients come from (`source`), and a test makes sure every ingredient has one. Enchanting
+//! has no recipes, so it is not a category.
 use super::collections::Cat;
 use super::{recipe_slot, Slot};
 use crate::gameplay::action::Action;
@@ -9,8 +11,9 @@ use crate::gameplay::profile::Profile;
 use crate::gameplay::recipe::{self, Makes, Recipe};
 use terrane_core::registry::Tool;
 
-/// The category a recipe belongs to: a tool goes with its action's skill, a break tool with its block class, and
-/// a block or material with the skill that gathers its ingredients.
+/// The skill a recipe belongs to, so the Recipe Book can sort the one recipe table by skill. A tool goes with the skill
+/// its action trains, a break tool with the work it does, and a building block with Carpentry. Armour, trinkets other
+/// than the farmer's charm, and the bucket have no skill, so they are General. Fishing has no recipe yet.
 pub fn category(r: &Recipe) -> Cat {
     match r.makes {
         Makes::Gear(key) => match crate::gameplay::data::item(key).map(|i| i.layer) {
@@ -19,19 +22,32 @@ pub fn category(r: &Recipe) -> Cat {
                 Action::Mine => Cat::Mining,
                 Action::Fish => Cat::Fishing,
                 Action::Fight => Cat::Combat,
-                Action::Craft => Cat::General,
+                Action::Craft => Cat::Carpentry,
             },
             Some(Layer::Break(Tool::Pick)) => Cat::Mining,
             Some(Layer::Break(Tool::Axe)) => Cat::Foraging,
             Some(Layer::Break(Tool::Hoe)) => Cat::Farming,
             Some(Layer::Break(_)) => Cat::Mining,
-            Some(Layer::Accessory(_)) => Cat::Farming,
-            Some(Layer::Armour(_)) | None => Cat::General,
+            Some(Layer::Accessory(_)) if key == "orvale:seedling_charm" => Cat::Farming,
+            Some(Layer::Accessory(_)) | Some(Layer::Armour(_)) | None => Cat::General,
         },
         Makes::Items { key, .. } => match key {
-            "plank" | "orvale:stick" => Cat::Foraging,
-            k if k.ends_with("_plank") => Cat::Foraging,
-            "brick" | "chiselled_stone" => Cat::Mining,
+            "orvale:fertilizer" | "orvale:wheat_seeds" | "thatch" => Cat::Farming,
+            k if k.ends_with("_ingot") => Cat::Mining,
+            "brick" | "chiselled_stone" | "glass" | "sandstone" | "mossy_cobble" | "dark_brick"
+            | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" => Cat::Mining,
+            "orvale:bucket" => Cat::General,
+            "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame" => {
+                Cat::Carpentry
+            }
+            k if k.ends_with("_plank")
+                || k.ends_with("_slab")
+                || k.ends_with("_fence")
+                || k.ends_with("_stair_south")
+                || k.ends_with("_door") =>
+            {
+                Cat::Carpentry
+            }
             _ => Cat::General,
         },
     }
@@ -44,6 +60,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:sap" => "Trunks (one break in four)",
         "orvale:gem_dust" => "Glow stone (one break in three)",
         "orvale:stick" | "plank" | "glass" => "Crafted in the 2 by 2 grid",
+        "glass_pane" => "Crafted in the 2 by 2 grid",
         "stone" | "cobble" => "Break stone",
         "iron_ore" => "Mine iron ore in the first ring",
         "sand" => "Break sand",
@@ -73,38 +90,45 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:rime_diamond_ingot" => "Cold-forge a Glow Steel Ingot with a Diamond",
         "orvale:verdant_ingot" => "Smelt a Rime Diamond Ingot with an Emerald",
         "orvale:iron_bars" => "Break iron ore",
+        "orvale:gold_bars" => "Break gold ore",
+        "orvale:coal" => "Break coal ore",
+        "orvale:lapis_lazuli" => "Break lapis ore, or sift gravel",
+        "orvale:emerald" => "Break emerald ore (rare in gold ore)",
+        "orvale:iron_ingot" | "orvale:gold_ingot" => "Forge bars with coal",
         "orvale:diamond" => "Rare bonus from gravel and dark stone (Deepdelve floor)",
+        "granite" | "andesite" | "slate" | "diorite" | "calcite" => "Break the stone",
+        "coarse_dirt" | "forest_floor" | "tile" | "thatch" | "brick" => "Break it, or craft it",
+        "pebble" => "Pick up pebbles",
+        "wheat" => "Harvest ripe wheat",
+        "stripped_trunk" => "Break a village building",
+        // Anything a recipe makes is sourced by that recipe (slabs, stairs, planks of every wood).
+        k if crafted(k) => "Crafted at the grid",
         _ => return None,
     })
 }
 
-/// The recipes the player has not found yet: they show greyed, with what reveals them.
-const UNKNOWN: [(&str, &str, Cat, &str); 3] = [
-    (
-        "sickle",
-        "Honey Sickle",
-        Cat::Farming,
-        "Honey collection Tier I",
-    ),
-    ("rod", "Pearl Rod", Cat::Fishing, "Pearl collection Tier I"),
-    (
-        "wool",
-        "Mossweave Vest",
-        Cat::Farming,
-        "Wool collection Tier II",
-    ),
-];
+/// Whether some crafting recipe makes `key`.
+fn crafted(key: &str) -> bool {
+    recipe::list()
+        .iter()
+        .any(|r| matches!(r.makes, Makes::Items { key: k, .. } if k == key))
+}
 
-/// Every recipe as a slot, with its category: the known ones first, then the unknown ones.
+/// Every recipe in the table as a slot with its skill. A recipe the player has not unlocked yet (they unlock when a
+/// material it uses is obtained, `recipe::sync_unlocks`) is a locked slot that says what reveals it. Nothing here is
+/// invented: the slots are exactly `recipe::all()`, the table the crafting Recipe Book and the Pack's grid read.
 fn entries(p: &Profile) -> Vec<(Cat, Slot)> {
-    let mut out: Vec<(Cat, Slot)> = recipe::all()
+    recipe::all()
         .iter()
         .map(|r| {
-            // A recipe stays hidden until the player has obtained one of its materials (`recipe::sync_unlocks`).
             if !p.collections.recipe_unlocked(r.key) {
-                let first = r.ingredients.first().map_or("a material", |&(k, _)| k);
+                let names: Vec<String> = r
+                    .ingredients
+                    .iter()
+                    .map(|&(k, _)| recipe::kind_name(k))
+                    .collect();
                 let s = Slot::new("recipes", "Unknown", "Unknown", "A recipe still to find.")
-                    .line("Reveals at", format!("Obtain {}", recipe::kind_name(first)))
+                    .line("Reveals at", format!("Obtain {}", names.join(" or ")))
                     .locked();
                 return (category(r), s);
             }
@@ -119,16 +143,7 @@ fn entries(p: &Profile) -> Vec<(Cat, Slot)> {
             }
             (category(r), s)
         })
-        .collect();
-    for (sp, n, cat, how) in UNKNOWN {
-        out.push((
-            cat,
-            Slot::new(sp, n, "Unknown", "A recipe still to find.")
-                .line("Reveals at", how)
-                .locked(),
-        ));
-    }
-    out
+        .collect()
 }
 
 /// Known and total recipes in a category.
@@ -144,11 +159,22 @@ pub fn counts(p: &Profile, cat: Cat) -> (usize, usize) {
 
 /// The recipes of one category, in order.
 pub fn items(p: &Profile, cat: Cat) -> Vec<Slot> {
-    entries(p)
+    let mut slots: Vec<Slot> = entries(p)
         .into_iter()
         .filter(|(c, _)| *c == cat)
         .map(|(_, s)| s)
-        .collect()
+        .collect();
+    // The recipes the player can make now come first, then the other known ones, then the locked ones (each in table order).
+    slots.sort_by_key(|s| {
+        if s.locked {
+            2
+        } else if s.lit {
+            0
+        } else {
+            1
+        }
+    });
+    slots
 }
 
 /// The Recipe Book's categories: one slot each, known and total under it.
@@ -160,9 +186,13 @@ pub fn grid(p: &Profile) -> (Vec<(&'static str, String)>, Vec<Slot>) {
         .map(|cat| {
             let (k, t) = counts(p, cat);
             // The counts live in the tooltip's lines, not as a label under the slot.
+            let line = if t == 0 {
+                ("Recipes", "None yet".to_string())
+            } else {
+                ("Known", format!("{k} / {t}"))
+            };
             Slot::new(cat.sprite(), cat.name(), "", cat.blurb())
-                .line("Known", k.to_string())
-                .line("Recipes", t.to_string())
+                .line(line.0, line.1)
                 .lit(t > 0 && k == t)
                 .opens_category(cat)
         })
@@ -195,6 +225,167 @@ mod tests {
         assert_eq!(total, entries(&p).len());
         for (c, _) in entries(&p) {
             assert!(Cat::RECIPES.contains(&c), "{c:?} is not a recipe category");
+        }
+    }
+
+    fn unlock_all(p: &mut Profile) {
+        for r in recipe::all() {
+            p.collections.unlock_recipe(r.key);
+        }
+    }
+
+    #[test]
+    fn the_page_is_exactly_the_recipe_table_with_no_invented_recipes() {
+        let mut p = Profile::default();
+        unlock_all(&mut p);
+        let names: Vec<String> = Cat::RECIPES
+            .iter()
+            .flat_map(|&c| items(&p, c))
+            .map(|s| s.name)
+            .collect();
+        assert_eq!(names.len(), recipe::all().len());
+        for r in recipe::all() {
+            assert!(names.iter().any(|n| n == r.name), "{} is missing", r.name);
+        }
+        for stale in ["Honey Sickle", "Pearl Rod", "Mossweave Vest", "Unknown"] {
+            assert!(!names.iter().any(|n| n == stale), "{stale} is not a recipe");
+        }
+    }
+
+    #[test]
+    fn every_recipe_sits_in_the_skill_its_work_belongs_to() {
+        let of = |key: &str| {
+            category(
+                &recipe::all()
+                    .into_iter()
+                    .find(|r| r.key == key)
+                    .unwrap_or_else(|| panic!("no recipe {key}")),
+            )
+        };
+        assert_eq!(of("orvale:iron_sword"), Cat::Combat);
+        assert_eq!(of("orvale:stone_pickaxe"), Cat::Mining);
+        assert_eq!(of("orvale:wood_shovel"), Cat::Mining);
+        assert_eq!(of("brick"), Cat::Mining);
+        assert_eq!(of("orvale:wood_axe"), Cat::Foraging);
+        assert_eq!(of("orvale:iron_hoe"), Cat::Farming);
+        assert_eq!(of("orvale:fertilizer"), Cat::Farming);
+        assert_eq!(of("orvale:seedling_charm"), Cat::Farming);
+        assert_eq!(of("plank"), Cat::Carpentry);
+        assert_eq!(of("orvale:stick"), Cat::Carpentry);
+        assert_eq!(of("birch_plank_fence"), Cat::Carpentry);
+        assert_eq!(of("stone_slab"), Cat::Carpentry);
+        assert_eq!(of("lantern"), Cat::Carpentry);
+        assert_eq!(of("orvale:slate_helmet"), Cat::General);
+        assert_eq!(of("orvale:bucket"), Cat::General);
+        assert_eq!(of("orvale:hearth_cloak"), Cat::General);
+    }
+
+    #[test]
+    fn a_locked_recipe_shows_what_reveals_it_and_never_its_item() {
+        let p = Profile::default();
+        for c in Cat::RECIPES {
+            for s in items(&p, c) {
+                assert!(s.locked, "{} is open on a new player", s.name);
+                assert!(s.stack.is_none());
+                assert!(s
+                    .lines
+                    .iter()
+                    .any(|(k, v)| k == "Reveals at" && v.starts_with("Obtain ")));
+            }
+        }
+    }
+
+    #[test]
+    fn an_unlocked_recipe_shows_its_real_item_ingredients_and_craftable_count() {
+        let mut p = Profile::default();
+        p.inventory.add_material("orvale:oak_log", 7).unwrap();
+        recipe::sync_unlocks(&mut p, &[]);
+        let planks = items(&p, Cat::Carpentry)
+            .into_iter()
+            .find(|s| s.name == "Plank")
+            .expect("planks");
+        assert!(!planks.locked);
+        assert_eq!(
+            planks.stack,
+            Some(crate::gameplay::inventory::Stack::Material {
+                key: "plank",
+                count: 4
+            })
+        );
+        assert_eq!(planks.tag, "x7", "7 logs make 7 batches");
+        assert!(planks
+            .lines
+            .iter()
+            .any(|(k, v)| k == "Oak Log" && v == "7 / 1"));
+        assert!(planks.lit);
+    }
+
+    #[test]
+    fn the_hearthbook_and_the_crafting_book_agree_on_what_is_unlocked_and_craftable() {
+        let mut p = Profile::default();
+        p.inventory.add_material("orvale:oak_log", 3).unwrap();
+        p.inventory.add_material("orvale:sap", 2).unwrap();
+        recipe::sync_unlocks(&mut p, &[]);
+        let crafting: Vec<&str> = recipe::book(&p, false, &[None; 4], "", false)
+            .into_iter()
+            .map(|(r, _)| r.name)
+            .collect();
+        let mut hearth: Vec<String> = Cat::RECIPES
+            .iter()
+            .flat_map(|&c| items(&p, c))
+            .filter(|s| !s.locked)
+            .map(|s| s.name)
+            .collect();
+        let mut crafting: Vec<String> = crafting.into_iter().map(str::to_owned).collect();
+        hearth.sort();
+        crafting.sort();
+        assert!(!hearth.is_empty());
+        assert_eq!(hearth, crafting);
+        let ready_here = Cat::RECIPES
+            .iter()
+            .flat_map(|&c| items(&p, c))
+            .filter(|s| s.lit)
+            .count();
+        let ready_there = recipe::book(&p, false, &[None; 4], "", true).len();
+        assert_eq!(ready_here, ready_there);
+    }
+
+    #[test]
+    fn known_recipes_come_first_and_the_counts_follow_the_unlocks() {
+        let mut p = Profile::default();
+        assert_eq!(counts(&p, Cat::Carpentry).0, 0);
+        p.inventory.add_material("orvale:oak_log", 1).unwrap();
+        recipe::sync_unlocks(&mut p, &[]);
+        let (known, total) = counts(&p, Cat::Carpentry);
+        assert!(known > 0 && known < total);
+        let slots = items(&p, Cat::Carpentry);
+        let first_locked = slots.iter().position(|s| s.locked).unwrap();
+        assert!(slots[..first_locked].iter().all(|s| !s.locked));
+        assert!(slots[first_locked..].iter().all(|s| s.locked));
+    }
+
+    #[test]
+    fn fishing_has_no_recipe_yet_and_says_so_in_its_count() {
+        let p = Profile::default();
+        assert_eq!(counts(&p, Cat::Fishing), (0, 0));
+        assert!(items(&p, Cat::Fishing).is_empty());
+    }
+
+    #[test]
+    fn the_main_grid_lists_every_skill_category_once() {
+        let (_, slots) = grid(&Profile::default());
+        assert_eq!(slots.len(), Cat::RECIPES.len());
+        let names: Vec<&str> = slots.iter().map(|s| s.name.as_str()).collect();
+        for want in [
+            "Combat",
+            "Mining",
+            "Foraging",
+            "Farming",
+            "Fishing",
+            "Carpentry",
+            "General",
+        ] {
+            assert!(names.contains(&want), "{want} is missing");
         }
     }
 }

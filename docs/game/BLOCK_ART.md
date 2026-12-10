@@ -73,3 +73,20 @@ The bag, hotbar, creative menu and a held or dropped block are not drawn by the 
 1/16-block plates per face, each painted on the CPU by `terrane_core::art_paint` (a port of the shader's pattern code).
 Any cube with patterned art gets this for free. Corner cubes belong to the top and bottom faces, so a side's top and
 bottom texel rows (and a z face's outer columns) are drawn by the neighbour. Decision: `memory/decisions/2026/2026-12-07-block-icons-world-art.md`.
+
+## Audit (10 Dec 2026)
+
+What was checked: every block's three colours in `orvale_core/src/block_art.rs`, the contrast and seed overrides, and
+the item swatches in `item_forge.rs` (density is one 1/16 unit in both, so they match by design).
+
+- Near-black outlier: `wet_tilled_dirt` (base 74, accent 46 in channel sum). Lifted to a plum-dark soil. The guard
+  `no_block_colour_is_near_black` now holds every patterned block to the item floor (channel sum above 90). Flat blocks
+  (air, water, glass, plants) are out of scope for it.
+- Ten dark triplets (all channels under 70) remain. They are deliberate shade tones: wood bark, ore and soil accents.
+- Contrast overrides (104, 88, 110, 100, 80, 70) and seeds are per block on purpose. Seed 5 is shared by three blocks
+  with different patterns, which is harmless.
+- Not done: a single shared palette between item swatches and block tones, and a visual pass for cross-biome
+  consistency. Both need a look from Nate, not a numeric rule.
+- Verified: `cargo test --release -p orvale_core block_art` passes (6 tests). Gallery captured under Xvfb/lavapipe
+  before and after. Run-to-run noise exists in gallery rows 0, 11 and 12, so use a pixel diff, not byte equality.
+  Not verified: GPU look (the PC has not been run for this change).

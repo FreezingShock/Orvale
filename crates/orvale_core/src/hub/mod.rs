@@ -10,6 +10,7 @@ pub mod collections;
 pub mod recipes;
 pub mod skills;
 pub mod sprites;
+pub mod viewer;
 pub mod workbench;
 
 use crate::buttons::Skill;
@@ -167,6 +168,8 @@ pub struct Slot {
     pub opens: Option<skills::HubSkill>,
     /// Clicking opens this category's page (the Collections grid).
     pub opens_category: Option<collections::Cat>,
+    /// The real item the slot shows instead of its sprite (a recipe's output), when it has one.
+    pub stack: Option<crate::gameplay::inventory::Stack>,
 }
 
 impl Slot {
@@ -187,7 +190,12 @@ impl Slot {
             pips: None,
             opens: None,
             opens_category: None,
+            stack: None,
         }
+    }
+    fn item(mut self, stack: crate::gameplay::inventory::Stack) -> Slot {
+        self.stack = Some(stack);
+        self
     }
     fn opens_category(mut self, c: collections::Cat) -> Slot {
         self.opens_category = Some(c);
@@ -433,7 +441,7 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
             "{} ready",
             recipe::all()
                 .iter()
-                .filter(|r| r.ready(&p.inventory))
+                .filter(|r| p.collections.recipe_unlocked(r.key) && r.ready(&p.inventory))
                 .count()
         ),
         Tile::Quests => format!("{} open", quests(p).iter().filter(|q| !q.locked).count()),
@@ -482,7 +490,17 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
             ]
         }
         Tile::Collections => vec![v("Tiers", COLLECTION_TIERS.len().to_string())],
-        Tile::Recipes => vec![v("Known", recipe::all().len().to_string())],
+        Tile::Recipes => vec![v(
+            "Known",
+            format!(
+                "{} / {}",
+                recipe::all()
+                    .iter()
+                    .filter(|r| p.collections.recipe_unlocked(r.key))
+                    .count(),
+                recipe::all().len()
+            ),
+        )],
         Tile::Quests => vec![v("Open", badge(tile, p))],
         Tile::Calendar => {
             let t = now();
@@ -1092,8 +1110,10 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
 
 /// A recipe as a Hearthbook slot: its icon, what it makes, and what it takes from the bag with how much is held.
 fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
-    let ready = r.ready(&p.inventory);
-    let (sprite, tag, text): (&'static str, String, String) = match r.makes {
+    // How many times the bag holds the recipe in full: the number the crafting Recipe Book shows with the stack.
+    let can = recipe::craftable(r, &p.inventory);
+    let ready = can > 0;
+    let (sprite, kind, text): (&'static str, String, String) = match r.makes {
         Makes::Gear(key) => match data::item(key) {
             Some(i) => (
                 match i.layer {
@@ -1102,11 +1122,7 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
                     Layer::Armour(_) => "profile",
                     Layer::Accessory(_) => "charm",
                 },
-                if ready {
-                    "Ready".into()
-                } else {
-                    layer_name(i.layer).into()
-                },
+                layer_name(i.layer).into(),
                 format!(
                     "Tier {} {}.",
                     roman(i.tier as u32),
@@ -1117,15 +1133,17 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
         },
         Makes::Items { key, count } => (
             item_sprite(key),
-            match (ready, item_block(key).is_some()) {
-                (true, _) => "Ready".into(),
-                (false, true) => "Block".into(),
-                (false, false) => "Material".into(),
+            if item_block(key).is_some() {
+                "Block".into()
+            } else {
+                "Material".into()
             },
             format!("Makes {count} {}.", recipe::kind_name(key)),
         ),
     };
-    let mut s = Slot::new(sprite, r.name, tag, text);
+    // The slot's small label is the craftable count, as the stack number is in the crafting book.
+    let tag = if ready { format!("x{can}") } else { kind };
+    let mut s = Slot::new(sprite, r.name, tag, text).item(r.output());
     for &(k, n) in r.ingredients {
         s = s.line(
             recipe::kind_name(k),

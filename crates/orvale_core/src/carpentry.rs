@@ -18,6 +18,7 @@
 //! there names a block.
 use crate::blocks::{self, FENCES, SLABS};
 use crate::models::GRID;
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::{is_leaf, is_water, mark_slab_block, SlabHalf, GLASS},
     fine::{Prop, Voxel},
@@ -100,8 +101,8 @@ const FENCE_COLLIDE: [f32; 6] = [0.2, 0.0, 0.2, 0.8, 1.5, 0.8];
 /// and no string compares or hash lookups. `TERRANE_STATE_TABLES=off` goes back to the lookups by name (the bench's
 /// "before", and a way to compare if a table is ever suspected).
 struct Tables {
-    fence: [u8; 256],
-    joinable: [bool; 256],
+    fence: Vec<u8>,
+    joinable: Vec<bool>,
     props: [[Option<u32>; PIECES]; FENCES.len()],
 }
 
@@ -114,11 +115,11 @@ fn tables() -> Option<&'static Tables> {
             return None;
         }
         let mut t = Tables {
-            fence: [NO_FENCE; 256],
-            joinable: [false; 256],
+            fence: vec![NO_FENCE; terrane_core::block::ID_SPACE],
+            joinable: vec![false; terrane_core::block::ID_SPACE],
             props: [[None; PIECES]; FENCES.len()],
         };
-        for id in 0..=255u8 {
+        for id in 0..=BlockId::MAX {
             t.fence[id as usize] = fence_index_by_name(id).map_or(NO_FENCE, |i| i as u8);
             t.joinable[id as usize] = is_joinable_by_name(id);
         }
@@ -133,14 +134,14 @@ fn tables() -> Option<&'static Tables> {
     .as_ref()
 }
 
-fn fence_index_by_name(id: u8) -> Option<usize> {
+fn fence_index_by_name(id: BlockId) -> Option<usize> {
     let name = blocks::def(id)?.name;
     FENCES.iter().position(|&(_, f)| f == name)
 }
 
 /// Which fence a block id is: its index in `blocks::FENCES`.
 #[inline]
-pub fn fence_index(id: u8) -> Option<usize> {
+pub fn fence_index(id: BlockId) -> Option<usize> {
     match tables() {
         Some(t) => Some(t.fence[id as usize])
             .filter(|&i| i != NO_FENCE)
@@ -150,26 +151,26 @@ pub fn fence_index(id: u8) -> Option<usize> {
 }
 
 /// Whether a block is a fence.
-pub fn is_fence(id: u8) -> bool {
+pub fn is_fence(id: BlockId) -> bool {
     fence_index(id).is_some()
 }
 
 /// The block id of fence number `i` of `FENCES`.
-pub fn fence_id(i: usize) -> u8 {
+pub fn fence_id(i: usize) -> BlockId {
     blocks::REGISTRY.id_of(FENCES[i].1).expect("fence block")
 }
 
 /// A whole solid cube a fence joins: stone, wood, earth. Not water, plants, leaves, glass, slabs, fences or other
 /// models.
 #[inline]
-pub fn is_joinable_cube(id: u8) -> bool {
+pub fn is_joinable_cube(id: BlockId) -> bool {
     match tables() {
         Some(t) => t.joinable[id as usize],
         None => is_joinable_by_name(id),
     }
 }
 
-fn is_joinable_by_name(id: u8) -> bool {
+fn is_joinable_by_name(id: BlockId) -> bool {
     blocks::def(id).is_some_and(|d| {
         d.solid
             && d.shape == terrane_core::registry::Shape::Cube
@@ -180,7 +181,7 @@ fn is_joinable_by_name(id: u8) -> bool {
 }
 
 /// The slab (base id, half) a block id is, from the table (the engine's mark must agree: a test checks).
-pub fn slab_of(id: u8) -> Option<(u8, SlabHalf)> {
+pub fn slab_of(id: BlockId) -> Option<(BlockId, SlabHalf)> {
     let name = blocks::def(id)?.name;
     SLABS.iter().find_map(|&(base, bottom, top)| {
         let half = if name == bottom {
@@ -195,7 +196,7 @@ pub fn slab_of(id: u8) -> Option<(u8, SlabHalf)> {
 }
 
 /// The slab of a base block in a half, if the block has slabs.
-pub fn slab_id(base: u8, half: SlabHalf) -> Option<u8> {
+pub fn slab_id(base: BlockId, half: SlabHalf) -> Option<BlockId> {
     let name = blocks::def(base)?.name;
     SLABS
         .iter()
@@ -209,7 +210,7 @@ pub fn slab_id(base: u8, half: SlabHalf) -> Option<u8> {
 }
 
 /// The block whose art and colour a block is drawn with: a slab's base, a fence's plank, else the block itself.
-pub fn art_block(id: u8) -> u8 {
+pub fn art_block(id: BlockId) -> BlockId {
     if let Some((base, _)) = slab_of(id) {
         return base;
     }
@@ -236,6 +237,7 @@ pub fn groups() -> Vec<Vec<StateDef>> {
             free: true,
             prop: false,
             joins: false,
+            base_override: None,
         };
         out.push(vec![
             state(b, Attach::Floor, [0.0, 0.0, 0.0, 1.0, 0.5, 1.0]),
@@ -251,13 +253,14 @@ pub fn groups() -> Vec<Vec<StateDef>> {
             free: true,
             prop: true,
             joins: true,
+            base_override: None,
         }]);
     }
     out
 }
 
 /// The fence post for a placed fence block, at its cell.
-pub fn post_prop(block: u8, x: i32, y: i32, z: i32) -> Option<Prop> {
+pub fn post_prop(block: BlockId, x: i32, y: i32, z: i32) -> Option<Prop> {
     let i = fence_index(block)?;
     Some(Prop::at(x, y, z, piece_id(i, POST)?))
 }
@@ -272,7 +275,7 @@ fn piece_id(i: usize, piece: usize) -> Option<u32> {
 }
 
 /// Which rails a fence at the centre of `near` draws: a bit per entry of `RAILS` then `DIAGS`.
-pub fn connections(near: &dyn Fn(i32, i32, i32) -> u8) -> u8 {
+pub fn connections(near: &dyn Fn(i32, i32, i32) -> BlockId) -> u8 {
     let mut mask = 0u8;
     for (n, &([dx, dz], _)) in RAILS.iter().enumerate() {
         let b = near(dx, 0, dz);
@@ -291,11 +294,11 @@ pub fn connections(near: &dyn Fn(i32, i32, i32) -> u8) -> u8 {
 
 /// The rail props of a placed fence block, pushed to `out`.
 pub fn rail_props(
-    block: u8,
+    block: BlockId,
     x: i32,
     y: i32,
     z: i32,
-    near: &dyn Fn(i32, i32, i32) -> u8,
+    near: &dyn Fn(i32, i32, i32) -> BlockId,
     out: &mut Vec<Prop>,
 ) {
     let Some(i) = fence_index(block) else {
@@ -488,12 +491,12 @@ pub fn item_voxels(i: usize) -> Vec<Voxel> {
 pub const LAB_BASE: [i32; 3] = [1024, 180, 1024];
 
 /// The blocks of the lab, by world cell.
-pub fn lab_cells() -> Vec<([i32; 3], u8)> {
+pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
     let [bx, by, bz] = LAB_BASE;
     let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
     let slab = |n: &str, top: bool| id(&format!("{n}_slab{}", if top { "_top" } else { "" }));
-    let mut out: Vec<([i32; 3], u8)> = Vec::new();
+    let mut out: Vec<([i32; 3], BlockId)> = Vec::new();
     for x in -10..=10 {
         for z in -10..=10 {
             out.push((at(x, 0, z), id("cobble")));
@@ -585,7 +588,7 @@ pub fn lab_cells() -> Vec<([i32; 3], u8)> {
 /// The stress fixture (`TERRANE_CARPENTRY_LAB=stress`): a 96 by 96 platform with a chequerboard fence grid (every post
 /// has rails and diagonals, across several chunk borders and corners), a field of slabs of mixed kinds and halves, and
 /// lantern posts, all within a few chunks of `LAB_BASE`. It is for timing the mesher (see the carpentry bench).
-pub fn stress_cells() -> Vec<([i32; 3], u8)> {
+pub fn stress_cells() -> Vec<([i32; 3], BlockId)> {
     let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
     let [bx, by, bz] = LAB_BASE;
     let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
@@ -676,15 +679,15 @@ mod tests {
         // Oak, birch and the small shrubs keep the original logs.
         assert_eq!(
             Species::Oak.wood_id(),
-            terrane_core::block::Block::Trunk as u8
+            terrane_core::block::Block::Trunk as BlockId
         );
         assert_eq!(
             Species::Birch.wood_id(),
-            terrane_core::block::Block::Birch as u8
+            terrane_core::block::Block::Birch as BlockId
         );
         assert_eq!(
             Species::Bush.wood_id(),
-            terrane_core::block::Block::Trunk as u8
+            terrane_core::block::Block::Trunk as BlockId
         );
     }
 
@@ -705,7 +708,7 @@ mod tests {
 
     use super::*;
 
-    fn id(n: &str) -> u8 {
+    fn id(n: &str) -> BlockId {
         blocks::REGISTRY.id_of(n).expect(n)
     }
 
@@ -768,7 +771,7 @@ mod tests {
         }
     }
 
-    fn row(pieces: &[(i32, i32, u8)]) -> impl Fn(i32, i32, i32) -> u8 + '_ {
+    fn row(pieces: &[(i32, i32, BlockId)]) -> impl Fn(i32, i32, i32) -> BlockId + '_ {
         move |dx, dy, dz| {
             pieces
                 .iter()

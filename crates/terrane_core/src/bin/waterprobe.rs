@@ -14,7 +14,7 @@ fn main() {
     let x0: i32 = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(-360);
     let z0: i32 = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(120);
     let r: i32 = a.get(4).and_then(|s| s.parse().ok()).unwrap_or(40);
-    let show: bool = a.get(5).map_or(false, |s| s == "show");
+    let show: bool = a.get(5).is_some_and(|s| s == "show");
     let world = World::new(seed, 8 << 20, None);
     let t = Terrain {
         plan: world.plan.clone(),

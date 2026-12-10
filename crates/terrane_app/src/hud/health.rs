@@ -40,6 +40,8 @@ pub struct Bar {
     pub fill_hi: [u8; 3],
     pub fill_lo: [u8; 3],
     pub trough: [u8; 3],
+    /// 0 to 1: how much the fill is lit toward white (a hit just landed).
+    pub flash: f32,
 }
 
 /// A value shown as a number with its icon and no bar, in one colour.
@@ -82,7 +84,7 @@ pub fn show(
 ) {
     let [lr, mr, rr] = row_rects(hotbar_panel);
     let area = Rect::from_min_max(lr.min, rr.max);
-    Area::new(Id::new("hud_vitals"))
+    Area::new(Id::unique("hud_vitals"))
         .fixed_pos(area.min)
         .interactable(false)
         .fade_in(false)
@@ -122,7 +124,7 @@ fn paint_bar(p: &Painter, panel: Rect, bar: &Bar) {
     draw_mono(
         p,
         bar.icon,
-        bar.fill,
+        lit(bar.fill, bar.flash),
         pos2(inner.left(), inner.center().y - 6.0 * ICON_PX),
         ICON_PX,
     );
@@ -199,4 +201,10 @@ fn paint_counter(p: &Painter, panel: Rect, counter: &Counter) {
         COUNT_SIZE,
         rgb(counter.colour),
     );
+}
+
+/// The fill colour lifted toward white by `flash` (0 keeps it, 1 is half white).
+fn lit(c: [u8; 3], flash: f32) -> [u8; 3] {
+    let k = flash.clamp(0.0, 1.0) * 0.5;
+    c.map(|v| (v as f32 + (255.0 - v as f32) * k).round() as u8)
 }

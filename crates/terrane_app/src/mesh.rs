@@ -2,6 +2,7 @@
 //! for every chunk it meshes; the renderer reads the `Vertex` layout that `pool` expects.
 use crate::ground_color;
 use crate::pool::{self, Ranges};
+use terrane_core::block::BlockId;
 use terrane_core::{mesh::Mesh, ChunkPos};
 
 #[repr(C)]
@@ -26,13 +27,33 @@ const LEAF_SHELL: u8 = 3;
 const LEAF_SHELL2: u8 = 4;
 const LEAF_BLOCK: u8 = 5;
 const LEAF_CARD: u8 = 7;
+/// A card of the soft style (`card_soft`): drawn like a card but without the extra close-range holes (`fs_leaf`).
+const LEAF_CARD_SOFT: u8 = 6;
 /// Leaf cards: `CARDS_PER_CELL` small quads per exposed leaf cell, each offset within the cell and tilted about the
 /// face's tangent axis, so a cell becomes a loose cluster of leaves that sticks out past its edges. A card is
 /// `CARD_HALF` blocks from its centre (a 0.6-block square), and its centre stands `CARD_OUT` off the face. The
 /// holes come from the shader's texel mask, as on leaf faces.
 const CARDS_PER_CELL: u32 = 4;
+/// Cards per cell and the tilt range (radians) of more, flatter cards read as a mass of
+/// leaves instead of sheared shards, and there are no extra holes near the eye.
+const SOFT_CARDS_PER_CELL: u32 = 6;
+const SOFT_TILT: (f32, f32) = (0.2, 0.4);
+
+/// The soft style is the default (Nate's pick, 9 Dec); `TERRANE_CARD_STYLE=classic` brings back the earlier cards
+/// (4 per cell, tilt 0.5 to 1.1 rad, extra holes near the eye). Read once.
+fn card_soft() -> bool {
+    static SOFT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SOFT.get_or_init(|| std::env::var("TERRANE_CARD_STYLE").map_or(true, |v| v != "classic"))
+}
 const CARD_HALF: f32 = 0.30;
 const CARD_OUT: f32 = 0.15;
+
+/// The inner leaf faces and offset shells of quality 3: off by default because they made Fancy canopies read as
+/// solid walls and flat plates (Nate, 10 Dec). `TERRANE_LEAF_SHELLS=1` brings both back.
+pub(crate) fn legacy_layers() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_LEAF_SHELLS").as_deref() == Ok("1"))
+}
 
 /// A deterministic 0..1 value from a block's world coordinates and a salt, so a cell gets the same cards from every
 /// chunk and every load order (integer hash, no state).
@@ -95,9 +116,9 @@ pub(crate) fn expand(
     mesh: &Mesh,
     gen: &terrane_core::gen::Generator,
     leaf: u8,
-    color_of: fn(u8) -> [u8; 3],
+    color_of: fn(BlockId) -> [u8; 3],
     light: Option<&[u8]>,
-) -> (Vec<Vertex>, Ranges) {
+) -> (Vec<Vertex>, Ranges, Vec<[u32; 2]>) {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
@@ -106,9 +127,28 @@ pub(crate) fn expand(
     // the inner faces (the second layer behind a hole) and the flat shells. The coarser rings keep the holed faces.
     // `leaf` is the leaf quality: 0 solid, 1 holes, 2 cards, 3 adds inner faces and shells.
     let cards = pos.lod == 0 && leaf >= 2;
-    let shells = pos.lod == 0 && leaf >= 3;
+    // The offset shells (face copies pushed out 0.3 and 0.6 block) made canopies look fat and flat (Nate, 10 Dec):
+    // off unless TERRANE_LEAF_SHELLS=1.
+    let shells = pos.lod == 0 && leaf >= 3 && legacy_layers();
     let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len() * 2) * 6);
     let mut ground = ground_color::GroundColor::new(gen, pos);
+    // Per solid quad, the fringe's two table words (see `Page::fringe`): the mask word and the grass tint. The tint is
+    // the same biome colour the plain grass tops take, sampled at the quad's centre, so a blended grass edge matches.
+    // Computed before `emit` borrows `ground`, so the two uses never overlap.
+    let fringe_words: Vec<[u32; 2]> = mesh
+        .quads
+        .iter()
+        .enumerate()
+        .map(|(i, &q)| {
+            let word = fringe_flags(mesh.fringe[i]);
+            let tint = if word & (1 << 24) != 0 {
+                quad_tint(&mut ground, q)
+            } else {
+                0
+            };
+            [word, tint]
+        })
+        .collect();
     // One rectangle as two triangles. `mode` 0 is a plain face; `out_by` pushes it out along its normal and
     // `grow` widens it on all sides (both in blocks, for bushy shells). The colour is taken at the face's
     // own corners, so shells match the leaf blocks and the biome blend exactly.
@@ -141,12 +181,12 @@ pub(crate) fn expand(
         let slab = (q >> terrane_core::mesh::SLAB_BIT) & 1 == 1;
         // The cut span of a slab-style block, in cell units: `lo` the bottom, `hi` the top (slab 0..0.5 or 0.5..1,
         // a tilled dirt block 0..15/16). A whole cell is 0..1.
-        let (lo, hi) = match terrane_core::block::slab_info(block as u8) {
+        let (lo, hi) = match terrane_core::block::slab_info(block as BlockId) {
             Some(s) if slab => (f32::from(s.lo) / 16.0, f32::from(s.hi) / 16.0),
             _ => (0.0, 1.0),
         };
         if slab {
-            block = terrane_core::block::look_of(block as u8) as usize;
+            block = terrane_core::block::look_of(block as BlockId) as usize;
         }
         // Occlusion key from the mesher: two bits per corner, corner index ca + 2 cb (see mesh::ao in terrane_core).
         let key = ((q >> 48) & 255) as u8;
@@ -181,7 +221,7 @@ pub(crate) fn expand(
                 let c = ground.corner_rgb(p);
                 tinted(glow.map_or(c, |lv| lit(c, lv)))
             } else {
-                by_id(block as u8, glow.unwrap_or(0))
+                by_id(block as BlockId, glow.unwrap_or(0))
             };
             p[u] += grow * (2.0 * a - 1.0);
             p[v] += grow * (2.0 * b - 1.0);
@@ -238,6 +278,13 @@ pub(crate) fn expand(
     for &q in &mesh.quads {
         emit(&mut out, q, 0, 0.0, 0.0);
     }
+    // Stairs and other shaped blocks: their faces wear the block's own art, cut to their boxes. Only the finest ring
+    // draws them; a coarse ring samples the stair as one block of its own cells, so it gets no step.
+    if pos.lod == 0 {
+        for f in &mesh.shaped {
+            push_shape_face(&mut out, origin, cell, f);
+        }
+    }
     let solid = out.len() as u32;
     let outer_mode = if cards {
         LEAF_BLOCK
@@ -276,7 +323,29 @@ pub(crate) fn expand(
             shadow,
             total,
         },
+        fringe_words,
     )
+}
+
+/// The biome grass colour (packed 0xBBGGRR) at the centre of a solid quad's face, as the grass tops take it.
+fn quad_tint(ground: &mut ground_color::GroundColor, q: u64) -> u32 {
+    let mut base = [
+        (q & 63) as f32,
+        ((q >> 6) & 63) as f32,
+        ((q >> 12) & 63) as f32,
+    ];
+    let (w, h) = ((((q >> 18) & 31) + 1) as f32, (((q >> 23) & 31) + 1) as f32);
+    let face = ((q >> 28) & 7) as usize;
+    let d = face / 2;
+    let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+    if face % 2 == 0 {
+        base[d] += 1.0;
+    }
+    base[u] += w * 0.5;
+    base[v] += h * 0.5;
+    // The same bytes a plain grass top takes in `expand` (`tinted`), so the blended edge matches it.
+    let c = tinted(ground.corner_rgb(base));
+    c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16
 }
 
 /// Leaf cards for one merged leaf rectangle: `CARDS_PER_CELL` quads per cell, each placed and tilted from the cell's
@@ -288,7 +357,7 @@ fn push_cards(
     q: u64,
     origin: [f32; 3],
     cell: f32,
-    color_of: fn(u8) -> [u8; 3],
+    color_of: fn(BlockId) -> [u8; 3],
 ) {
     let mut base = [
         (q & 63) as f32,
@@ -311,10 +380,11 @@ fn push_cards(
     n[d] = sign;
     let mut vdir = [0.0f32; 3];
     vdir[v] = 1.0;
-    let rgb = color_of(block as u8);
+    let rgb = color_of(block as BlockId);
     let seasonal = season_mode(block);
     // Level 3 in the alpha byte: no occlusion on cards (they are thin and sit in open air).
-    let alpha = face as u8 | (LEAF_CARD << 3) | (3 << 6);
+    let soft = card_soft();
+    let alpha = face as u8 | ((if soft { LEAF_CARD_SOFT } else { LEAF_CARD }) << 3) | (3 << 6);
     for j in 0..h {
         for i in 0..w {
             let mut cc = base;
@@ -326,13 +396,22 @@ fn push_cards(
                 origin[1] as i32 + cc[1].floor() as i32,
                 origin[2] as i32 + cc[2].floor() as i32,
             ];
-            for k in 0..CARDS_PER_CELL {
+            for k in 0..(if soft {
+                SOFT_CARDS_PER_CELL
+            } else {
+                CARDS_PER_CELL
+            }) {
                 let salt = k * 4 + d as u32 * 16;
                 let du = (unit_hash(key, salt) - 0.5) * 0.7;
                 let dv = (unit_hash(key, salt + 1) - 0.5) * 0.7;
                 // Tilt 0.5 to 1.1 radians, alternating sides, so the cards fan out in both directions.
+                let (lo, span) = if soft {
+                    (SOFT_TILT.0, SOFT_TILT.1)
+                } else {
+                    (0.5, 0.6)
+                };
                 let tilt =
-                    (0.5 + 0.6 * unit_hash(key, salt + 2)) * if k % 2 == 0 { 1.0 } else { -1.0 };
+                    (lo + span * unit_hash(key, salt + 2)) * if k % 2 == 0 { 1.0 } else { -1.0 };
                 let mut c = cc;
                 c[u] += du;
                 c[v] += dv;
@@ -375,6 +454,55 @@ fn push_cards(
 
 /// The colour bytes of a vertex that carries its own colour (tint mode): the low bit of green is set, so the shader
 /// knows to use the colour as it is. At most 1/255 off the colour.
+/// One rectangle of a shaped block's face (see `terrane_core::mesh::ShapeFace`). It takes the block's id, so the
+/// shader draws its art from the world position, as it does for a full face. Light is not baked into it, and it
+/// keeps the full-light occlusion level, so it reads like an unshadowed face of the same block.
+fn push_shape_face(
+    out: &mut Vec<Vertex>,
+    origin: [f32; 3],
+    cell: f32,
+    f: &terrane_core::mesh::ShapeFace,
+) {
+    let block = f.block as usize;
+    let d = usize::from(f.face / 2);
+    let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+    let rgb = by_id(f.block, 0);
+    let seasonal = season_mode(block);
+    let corner = |a: f32, b: f32| {
+        let mut p = [
+            f32::from(f.cell[0]),
+            f32::from(f.cell[1]),
+            f32::from(f.cell[2]),
+        ];
+        p[d] += f32::from(f.at) / 16.0;
+        p[u] += (f32::from(f.rect[0]) + a * f32::from(f.rect[2] - f.rect[0])) / 16.0;
+        p[v] += (f32::from(f.rect[1]) + b * f32::from(f.rect[3] - f.rect[1])) / 16.0;
+        Vertex {
+            pos: [
+                origin[0] + p[0] * cell,
+                origin[1] + p[1] * cell,
+                origin[2] + p[2] * cell,
+            ],
+            color: [rgb[0], rgb[1], (rgb[2] & !3) | seasonal, f.face | (3 << 6)],
+        }
+    };
+    let first = out.len();
+    out.extend_from_slice(&[
+        corner(0.0, 0.0),
+        corner(1.0, 0.0),
+        corner(1.0, 1.0),
+        corner(0.0, 0.0),
+        corner(1.0, 1.0),
+        corner(0.0, 1.0),
+    ]);
+    // A minus face is wound the other way, as in `expand`, so back-face culling keeps the side a viewer sees.
+    if f.face % 2 == 1 {
+        for tri in out[first..].chunks_exact_mut(3) {
+            tri.swap(1, 2);
+        }
+    }
+}
+
 pub(crate) fn tinted(rgb: [u8; 3]) -> [u8; 3] {
     [rgb[0], rgb[1] | 1, rgb[2]]
 }
@@ -383,8 +511,29 @@ pub(crate) fn tinted(rgb: [u8; 3]) -> [u8; 3] {
 /// so the shader reads the block's colours and pattern from the art table. Green's bits 1-4 carry the baked block
 /// light level (0 to LIGHT_MAX), which the shader turns into the same warm gain as `lit`. Blue keeps only the
 /// season bits, which `emit` adds.
-pub(crate) fn by_id(block: u8, light: u8) -> [u8; 3] {
-    [block, light.min(terrane_core::light::LIGHT_MAX) << 1, 0]
+pub(crate) fn by_id(block: terrane_core::block::BlockId, light: u8) -> [u8; 3] {
+    // The id's high byte rides in green's bits 5-6 (its low two bits) and blue's bits 2-7 (the rest). `emit` keeps
+    // blue's bits 2-7 and sets its low two bits to the season mode.
+    let hi = (block >> 8) as u8;
+    [
+        block as u8,
+        (light.min(terrane_core::light::LIGHT_MAX) << 1) | ((hi & 3) << 5),
+        (hi >> 2) << 2,
+    ]
+}
+
+/// A fringe word with bit 24 set when the spilling block follows the seasons (grass), so the shader recolours the
+/// fringe with the season like the grass it stands for. Zero stays zero.
+pub(crate) fn fringe_flags(fr: u32) -> u32 {
+    if fr & 255 == 0 {
+        return 0;
+    }
+    let spill = ((fr >> 8) & 0xffff) as usize;
+    if season_mode(spill) == 1 {
+        fr | 1 << 24
+    } else {
+        fr
+    }
 }
 
 /// How a block takes the seasons: 1 for green grass (meadow, forest, pine wood and marsh) and the leaves of the

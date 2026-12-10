@@ -92,7 +92,7 @@ pub fn icon_pixels(stack: &Stack) -> Vec<u8> {
 /// different texture in another.
 pub fn texture(ctx: &Context, stack: &Stack) -> TextureHandle {
     let k = key(stack);
-    let id = egui::Id::new(("item-icon", k.as_str()));
+    let id = egui::Id::unique(("item-icon", k.as_str()));
     if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return t;
     }
@@ -259,7 +259,9 @@ impl DropMesh {
         // notches and gaps show. A model with too many voxels keeps the old banded outline, so one big model costs a
         // bounded number of quads. The far stand-in always uses the banded outline (a handful of boxes).
         let faces_are_voxels = boxes.len() <= VOXEL_OUTLINE_MAX;
-        let (shell, faces) = if faces_are_voxels {
+        // A block is one shell: its pieces are boards of mixed sizes, which `open_faces` cannot match up, so every piece
+        // face would get its own rim band at the internal seams. The bounding box is the block's shell instead.
+        let (shell, faces) = if faces_are_voxels && look.form != Form::Block {
             (boxes.clone(), open_faces(&boxes))
         } else {
             outline_boxes(&boxes, look.form)

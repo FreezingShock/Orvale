@@ -12,7 +12,10 @@ impl App {
         let Some(mut run) = self.script.take() else {
             return;
         };
-        for act in run.advance(Instant::now()) {
+        let now = Instant::now();
+        run.landed_frame(self.player.body.on_ground, now);
+        run.aim_frame(self.aimed_name(), now);
+        for act in run.advance(now) {
             self.script_act(&mut run, act);
         }
         self.script = Some(run);
@@ -59,7 +62,22 @@ impl App {
                     self.on_mouse_release(key);
                 }
             }
-            Act::Scroll(lines) => self.on_scroll(MouseScrollDelta::LineDelta(0.0, lines)),
+            Act::Scroll(lines) => {
+                if let Some(gpu) = self.gpu.as_mut() {
+                    gpu.ui.inject_wheel(lines);
+                }
+                self.on_scroll(MouseScrollDelta::LineDelta(0.0, lines));
+            }
+            Act::MenuType(text) => {
+                if let Some(gpu) = self.gpu.as_mut() {
+                    gpu.ui.inject_text(&text);
+                }
+            }
+            Act::MenuKey(key) => {
+                if let Some(gpu) = self.gpu.as_mut() {
+                    gpu.ui.inject_key(key);
+                }
+            }
             Act::Give { item, n, prefix } => {
                 let given = match &prefix {
                     Some(p) => self.give_prefixed(&item, n, p),
@@ -116,7 +134,7 @@ impl App {
             Act::Shot(_) => {}
             Act::Log(label) => {
                 let line = format!(
-                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2}",
+                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2} hp {:.1}",
                     self.mode.mode(),
                     open_word(self.hud.pack_open),
                     open_word(self.hud.book_open),
@@ -133,6 +151,7 @@ impl App {
                     self.player.body.feet[0],
                     self.player.body.feet[1],
                     self.player.body.feet[2],
+                    self.vitals.hp,
                 );
                 let text = if label.is_empty() {
                     line
@@ -167,7 +186,7 @@ impl App {
     /// Whether a checked state holds right now, and the line the report shows for it.
     /// The name of the block the aim meets, as the blocks table names it (`none` when nothing is aimed at).
     fn aimed_name(&self) -> &'static str {
-        self.aimed.map_or("none", |a| self.profile.block_name(a.id))
+        self.aimed.map_or("none", |a| a.name)
     }
 
     fn script_check(&self, check: &Check) -> (bool, String) {
@@ -196,6 +215,10 @@ impl App {
                     got == *want,
                     format!("expect chat {} (got {})", open_word(*want), open_word(got)),
                 )
+            }
+            Check::Debug(want) => {
+                let got = self.fps.preset.name().to_lowercase();
+                (got == *want, format!("expect debug {want} (got {got})"))
             }
             Check::Menu(want) => {
                 let got = self.game.menu_open();
@@ -266,6 +289,17 @@ impl App {
                 let got = self.profile.hotbar.selected();
                 (got == *n, format!("expect selected {n} (got {got})"))
             }
+            Check::CreativeSearch(text) => {
+                let got = self.hud.creative_search.clone();
+                (
+                    got == *text,
+                    format!("expect creative search {text} (got {got:?})"),
+                )
+            }
+            Check::CreativeTab(n) => {
+                let got = self.hud.creative_tab;
+                (got == *n, format!("expect creative tab {n} (got {got})"))
+            }
             Check::Gear { slot, index, item } => {
                 let got = self
                     .profile
@@ -283,6 +317,13 @@ impl App {
                 (
                     got == item,
                     format!("expect gear {slot} {want} (got {shown})"),
+                )
+            }
+            Check::Health { min, max } => {
+                let hp = self.vitals.hp;
+                (
+                    (*min..=*max).contains(&hp),
+                    format!("expect health {min} to {max} (got {hp:.1})"),
                 )
             }
             Check::Pos { at, tol } => {

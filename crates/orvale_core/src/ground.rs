@@ -3,6 +3,7 @@
 use crate::blocks::DEFS;
 use crate::placement::{self, SpriteIndex};
 use std::sync::OnceLock;
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::AIR, content::PlantContent, fine::Prop, plan::WorldPlan, seabed, terrain::Column,
     world::World, ChunkPos, CS,
@@ -22,7 +23,7 @@ pub static PLANTS: GroundPlants = GroundPlants;
 
 /// The registry plant a placed sprite breaks as: the plant's own table entry (`blocks::DEFS`). Every sprite the rules
 /// place has one. A sprite with no entry is drawn but cannot be broken.
-pub fn plant_block(sprite: &str) -> Option<u8> {
+pub fn plant_block(sprite: &str) -> Option<BlockId> {
     let name = match sprite {
         "grass_tall" | "grass_tall_sparse" | "fern" | "bracken" | "reeds" => "tall_grass",
         "grass_short" | "grass_short_sparse" | "grass_dry" | "grass_seed" | "leaf_pile" => {
@@ -42,13 +43,15 @@ pub fn plant_block(sprite: &str) -> Option<u8> {
         "rose" => "rose",
         _ => return None,
     };
-    DEFS.iter().position(|d| d.name == name).map(|i| i as u8)
+    DEFS.iter()
+        .position(|d| d.name == name)
+        .map(|i| i as BlockId)
 }
 
 /// The generated plant the player can meet in cell (x, y, z), as its registry id. It is the same rule the mesher
 /// draws by (`ground_props`), read from the one column, so aiming meshes nothing: the plant must be the column's own
 /// candidate, stand in air on something solid, and not have been removed.
-pub fn plant_at(world: &mut World, x: i32, y: i32, z: i32) -> Option<u8> {
+pub fn plant_at(world: &mut World, x: i32, y: i32, z: i32) -> Option<BlockId> {
     let cs = CS as i32;
     let cols = world.gen.columns(0, x.div_euclid(cs), z.div_euclid(cs));
     let c = &cols[(x.rem_euclid(cs) + z.rem_euclid(cs) * cs) as usize];
@@ -74,7 +77,7 @@ pub fn plant_along(
     eye: [f32; 3],
     dir: [f32; 3],
     max: f32,
-) -> Option<([i32; 3], u8)> {
+) -> Option<([i32; 3], BlockId)> {
     const STEP: f32 = 0.05;
     let len = dir.iter().map(|v| v * v).sum::<f32>().sqrt();
     if !(len.is_finite() && len > 0.0 && max.is_finite()) {
@@ -118,8 +121,8 @@ impl PlantContent for GroundPlants {
         x: i32,
         y: i32,
         z: i32,
-        block: u8,
-        near: &dyn Fn(i32, i32, i32) -> u8,
+        block: BlockId,
+        near: &dyn Fn(i32, i32, i32) -> BlockId,
         out: &mut Vec<Prop>,
     ) {
         crate::carpentry::rail_props(block, x, y, z, near, out);
@@ -132,9 +135,12 @@ impl PlantContent for GroundPlants {
         y: i32,
         z: i32,
         c: &Column,
-        block: u8,
-        _near: &dyn Fn(i32, i32, i32) -> u8,
+        block: BlockId,
+        near: &dyn Fn(i32, i32, i32) -> BlockId,
     ) -> Option<Prop> {
+        if let Some(door) = crate::doors::prop(block, x, y, z, near(0, -1, 0)) {
+            return Some(door);
+        }
         if let Some(post) = crate::carpentry::post_prop(block, x, y, z) {
             return Some(post);
         }
@@ -158,7 +164,7 @@ impl PlantContent for GroundPlants {
         if crate::farming::crop_stage(block).is_some() {
             place.scale = crate::crops::CROP_SCALE;
             place.dy = -1.0 / 16.0;
-            if block == terrane_core::block::Block::Wheat as u8 {
+            if block == terrane_core::block::Block::Wheat as BlockId {
                 place.scale *= crate::crops::wheat_height([x, y, z]);
             }
         }
@@ -174,7 +180,7 @@ impl PlantContent for GroundPlants {
 pub fn mark_prop_blocks() {
     for (id, def) in DEFS.iter().enumerate() {
         if def.shape == terrane_core::registry::Shape::Cross {
-            terrane_core::block::mark_prop_block(id as u8);
+            terrane_core::block::mark_prop_block(id as BlockId);
         }
     }
     // The models (the lantern's states) are prop blocks too, with a box to aim at and light to give.
@@ -203,6 +209,9 @@ mod tests {
             low: terrane_core::SEA + 10,
             top: terrane_core::terrain::grass_for(terrane_core::terrain::Biome::Meadow),
             biome: terrane_core::terrain::Biome::Meadow,
+            cover: 0,
+            rock: 0,
+            deep: 0,
             tree_density: 0.0,
             grass: [0; 3],
         };

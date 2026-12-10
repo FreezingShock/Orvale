@@ -1373,6 +1373,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The doors: every wood, shape and half, on the same grid.
+    .chain(
+        crate::doors::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     .collect()
 }
 
@@ -1517,7 +1528,7 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 136);
+        assert_eq!(all.len(), 264);
     }
 
     #[test]
@@ -1555,6 +1566,8 @@ mod tests {
                 && s.name != "model_lantern_hanging"
                 // rails and the corner rails run beside the post, at rail height
                 && !(s.name.starts_with("model_fence_") && !s.name.ends_with("_post"))
+                // a pane is cut off at its top and bottom rows; `panes` tests those rows
+                && !s.name.starts_with("glass_pane_")
             {
                 assert!(s.voxels.iter().any(|v| v.y == 0), "{} floats", s.name);
             }

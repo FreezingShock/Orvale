@@ -30,6 +30,8 @@ pub const LIT: f32 = 0.0;
 pub const SHADOW: f32 = 1.0;
 pub const SCREEN: f32 = 2.0;
 pub const GLOW: f32 = 3.0;
+/// A block's own picture in motion, lit like the prop layer lights it at rest (see `actor.wgsl`).
+pub const PROP: f32 = 4.0;
 
 const NORMALS: [[f32; 3]; 6] = [
     [1.0, 0.0, 0.0],
@@ -332,6 +334,36 @@ impl Frame {
         }
     }
 
+    /// `boxes_faces` for a block's picture in motion: each box is lit as the prop layer lights it, with the sun's shadow
+    /// and the lanterns read at `centre(box)` (the middle of the cell the box belongs to), so it matches the mesh at rest.
+    pub fn boxes_prop(
+        &mut self,
+        m: Mat4,
+        boxes: &[Bx],
+        faces: &[u8],
+        centre: &dyn Fn(&Bx) -> Vec3,
+    ) {
+        let normal = m.inverse().transpose();
+        for (bi, b) in boxes.iter().enumerate() {
+            let at = centre(b);
+            for f in 0..6 {
+                if faces[bi] & (1 << f) == 0 {
+                    continue;
+                }
+                let (n, q) = box_face(b, f, 0.0);
+                let _ = normal.transform_vector3(n);
+                for i in [0, 1, 2, 0, 2, 3] {
+                    let w = m.transform_point3(q[i]);
+                    self.world.push(Vert {
+                        pos: [w.x, w.y, w.z, PROP],
+                        nrm: at.to_array(),
+                        rgba: [b.rgb[0], b.rgb[1], b.rgb[2], 255],
+                    });
+                }
+            }
+        }
+    }
+
     /// An outline round boxes placed by `m`: each box grown by `grow` model units, keeping only the faces that look
     /// away from `eye`. Those sit behind the model, so only a rim shows past its edges: a glowing outline with no
     /// second pass and no face culling. Drawn after the model, in `rgb` at `alpha`.
@@ -560,7 +592,7 @@ impl Renderer {
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_actor"),
-                    buffers: &[vertex.clone()],
+                    buffers: &[Some(vertex.clone())],
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -575,13 +607,13 @@ impl Renderer {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth,
-                    depth_write_enabled: depth_write,
-                    depth_compare: compare,
+                    depth_write_enabled: Some(depth_write),
+                    depth_compare: Some(compare),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache: None,
             })
         };

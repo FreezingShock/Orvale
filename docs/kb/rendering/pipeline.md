@@ -3,7 +3,7 @@
 ## Purpose
 
 Draw the world that `terrane_core` makes. The window thread owns the GPU: it uploads finished chunk meshes, builds the
-per-frame uniforms (camera, sun, fog, light), records the passes, and presents. Graphics is wgpu 24, pinned on purpose
+per-frame uniforms (camera, sun, fog, light), records the passes, and presents. Graphics is wgpu 30 (pinned in the Cargo.toml files; the old wgpu 24 pin is gone)
 (`crates/terrane_app/Cargo.toml`, PITFALLS "Code"). Menus and HUD are egui drawn after the world (`terrane_ui`).
 
 ## Key files and entry points
@@ -31,7 +31,7 @@ per-frame uniforms (camera, sun, fog, light), records the passes, and presents. 
 3. **Main** (label `main`): opaque chunks, nearest first when `TERRANE_SORT_OPAQUE` is on. Then leaves (after opaque, so
    holes reject against depth). Then ground plants (own pipeline). Then seabed props. Then the sky, last, so its depth test
    keeps it to empty pixels.
-4. **Water**: the translucent surface, then glass, then light shafts when the eye is under water (`cam[3]` = 1).
+4. **Water**: the translucent surface, then glass. Then the god rays (`godrays.rs`, `godrays.wgsl`): one additive fullscreen pass that reads the depth buffer and marches toward the sun; underwater (`cam[3]` = 1) it draws radial streaks instead.
 5. **Figures and particles**, falling snow, then flat screen shapes (sprint bar, crosshair).
 6. **Hand** (label `hand`): the first-person arm with depth cleared, so it never clips into a wall. Same globals and shadow.
 7. **Screen** (label `screen`) and **preview** (label `preview`): HUD shapes and the Pack's figure.
@@ -50,7 +50,7 @@ Egui: the UI closure runs in `terrane_ui::run`; `paint` records into the encoder
 - The look is flat colour, grid-snapped shadows, and fog into the sky colour. No textures (fixed points in CLAUDE.md).
 - Headless capture uses the software renderer (Mesa lavapipe). It misses GPU-only bugs. A render change needs a real GPU
   check after merge (WORKFLOW section 3; the LOD crossfade was reverted once for this reason, #142 and #145).
-- Metal: wgpu 24 turns a multi-draw into one draw per entry, so the GPU cull path is off on Metal (`gpu_cull::use_gpu`).
+- Metal: the GPU cull path is off on Metal (`gpu_cull::use_gpu`) (checked on wgpu 24; re-check on 30 before turning it on).
 - The shader reads no chunk data. Lantern light uses an occupancy grid packed into the globals (`light_grid.rs`,
   decision 2026-12-04 lantern occlusion).
 - `terrane_app` depends on `orvale` (the game). Render code that names game things is on `KNOWN_BREAKS`.

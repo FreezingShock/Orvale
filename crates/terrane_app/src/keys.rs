@@ -401,10 +401,11 @@ pub enum Action {
     SeedPrompt,
     Map,
     PickBlock,
+    HideUi,
 }
 
 impl Action {
-    pub const ALL: [Action; 36] = [
+    pub const ALL: [Action; 37] = [
         Action::Forward,
         Action::Left,
         Action::Back,
@@ -441,6 +442,7 @@ impl Action {
         Action::SeedPrompt,
         Action::Map,
         Action::PickBlock,
+        Action::HideUi,
     ];
 
     /// The section this action is listed under.
@@ -452,7 +454,7 @@ impl Action {
             Pack | Drop | HotbarPrev | HotbarNext => Section::Inventory,
             Hotbar1 | Hotbar2 | Hotbar3 | Hotbar4 | Hotbar5 | Hotbar6 | Hotbar7 | Hotbar8
             | Hotbar9 => Section::Hotbar,
-            Hub | Buttons | Time | Map => Section::Interface,
+            Hub | Buttons | Time | Map | HideUi => Section::Interface,
             Chat | ChatCommand => Section::Chat,
             View => Section::Camera,
             Info | Vsync | NewSeed | SeedPrompt => Section::Debug,
@@ -499,6 +501,7 @@ impl Action {
             SeedPrompt => "Enter a seed",
             Map => "Open the world map",
             PickBlock => "Pick block (Creative): middle click",
+            HideUi => "Hide the HUD (animated)",
         }
     }
 
@@ -756,6 +759,50 @@ mod tests {
         assert!(m.held(Action::Forward, &keys), "Ctrl does not stop walking");
         let m = map(&[(Action::Forward.index(), "Shift+KeyW")]);
         assert!(!m.held(Action::Forward, &keys), "a Shift bind needs Shift");
+    }
+
+    #[test]
+    fn rebound_and_unbound_forward_walk_on_their_own_key() {
+        // Walk forward is the first action: a bind set to it must replace W, not sit beside it.
+        let mut keys = HashSet::new();
+        keys.insert(KeyCode::KeyW);
+        let w = map(&[]);
+        assert!(w.held(Action::Forward, &keys), "W walks by default");
+
+        let ctrl_p = map(&[(Action::Forward.index(), "Ctrl+KeyP")]);
+        assert!(
+            !ctrl_p.held(Action::Forward, &keys),
+            "W stops walking once Forward is Ctrl+P"
+        );
+        assert_eq!(
+            ctrl_p.key_action(KeyCode::KeyW, none()),
+            None,
+            "W no longer means Forward"
+        );
+        keys.clear();
+        keys.insert(KeyCode::KeyP);
+        keys.insert(KeyCode::ControlLeft);
+        assert!(ctrl_p.held(Action::Forward, &keys), "Ctrl+P walks");
+        assert_eq!(
+            ctrl_p.key_action(
+                KeyCode::KeyP,
+                Mods {
+                    ctrl: true,
+                    ..none()
+                }
+            ),
+            Some(Action::Forward)
+        );
+
+        let unbound = map(&[(Action::Forward.index(), "none")]);
+        keys.clear();
+        keys.insert(KeyCode::KeyW);
+        assert!(
+            !unbound.held(Action::Forward, &keys),
+            "an unbound Forward does not walk on W"
+        );
+        assert_eq!(unbound.bind(Action::Forward), None);
+        assert_eq!(unbound.key_action(KeyCode::KeyW, none()), None);
     }
 
     #[test]

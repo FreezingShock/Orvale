@@ -195,6 +195,8 @@ pub struct Collections {
     claimed: BTreeMap<String, u32>,
     recipes: BTreeSet<String>,
     buffs: BTreeSet<String>,
+    /// Items the player starred in the Hearthbook's recipe viewer, by key, for a quick list.
+    favourites: BTreeSet<String>,
 }
 
 impl Collections {
@@ -278,6 +280,34 @@ impl Collections {
 
     pub fn buff_unlocked(&self, key: &str) -> bool {
         self.buffs.contains(key)
+    }
+
+    /// Stars an item in the recipe viewer, or takes the star off. Returns true when it is starred now.
+    pub fn toggle_favourite(&mut self, key: &str) -> bool {
+        if self.favourites.remove(key) {
+            false
+        } else {
+            self.favourites.insert(key.to_owned());
+            true
+        }
+    }
+
+    /// Stars an item or takes the star off, so the same request twice leaves the same list.
+    pub fn set_favourite(&mut self, key: &str, on: bool) {
+        if on {
+            self.favourites.insert(key.to_owned());
+        } else {
+            self.favourites.remove(key);
+        }
+    }
+
+    pub fn is_favourite(&self, key: &str) -> bool {
+        self.favourites.contains(key)
+    }
+
+    /// Starred item keys, in key order.
+    pub fn favourites(&self) -> impl Iterator<Item = &str> {
+        self.favourites.iter().map(String::as_str)
     }
 
     /// Unlocked recipe keys, in key order.

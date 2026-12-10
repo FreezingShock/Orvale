@@ -1,8 +1,7 @@
 //! The block registry's shape: what a block definition holds and how a table of them is checked.
 //!
 //! The engine defines the fields. The game supplies the table: a static list where a block's id is its index,
-//! so `defs[id]` is that block. Nothing here names a block or a game. Ids stay one byte each (`block::COLORS`
-//! and the chunk palettes still hold plain bytes), so a table holds at most 256 entries.
+//! so `defs[id]` is that block. Nothing here names a block or a game. Ids are `BlockId` (u16), so a table holds at most `block::ID_SPACE` entries.
 //!
 //! What each field is for, and which pass reads it:
 //! - `color`, `shape`, `solid`: the mesher, the collision and the renderer. Only `Cube` is drawn yet.
@@ -11,6 +10,8 @@
 //! - `light`: how much light the block gives, 0 to 15. Lanterns still light through the occlusion grid; this field is
 //!   for the lighting pass that reads it.
 //! - `material`: the sound and break particles. Sound files and particles come in a later pass.
+
+use crate::block::BlockId;
 
 /// The shape a block fills its cell with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,7 +127,7 @@ impl Registry {
     }
 
     /// The definition for a block id, or `None` for an id past the table.
-    pub fn get(&self, id: u8) -> Option<&'static BlockDef> {
+    pub fn get(&self, id: BlockId) -> Option<&'static BlockDef> {
         self.defs.get(id as usize)
     }
 
@@ -140,20 +141,21 @@ impl Registry {
     }
 
     /// The id of the block with this name, if any.
-    pub fn id_of(&self, name: &str) -> Option<u8> {
+    pub fn id_of(&self, name: &str) -> Option<BlockId> {
         self.defs
             .iter()
             .position(|d| d.name == name)
-            .and_then(|i| u8::try_from(i).ok())
+            .and_then(|i| BlockId::try_from(i).ok())
     }
 
-    /// Checks the table: at most 256 entries, every name a valid key and unique, and no shape that the mesher
+    /// Checks the table: at most `ID_SPACE` entries, every name a valid key and unique, and no shape that the mesher
     /// cannot draw yet. Returns the first problem found, naming the id.
     pub fn validate(&self) -> Result<(), String> {
-        if self.defs.len() > 256 {
+        if self.defs.len() > crate::block::ID_SPACE {
             return Err(format!(
-                "{} blocks, but ids are one byte (max 256)",
-                self.defs.len()
+                "{} blocks, but ids are two bytes (max {})",
+                self.defs.len(),
+                crate::block::ID_SPACE
             ));
         }
         for (i, d) in self.defs.iter().enumerate() {

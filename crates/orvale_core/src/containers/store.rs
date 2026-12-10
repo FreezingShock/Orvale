@@ -9,7 +9,7 @@
 //! slot 0 cobble 99
 //! slot 5 orvale:oak_log 3
 //! block furnace 4 64 7 120 300 35
-//! slot 0 orvale:iron_ore 8
+//! slot 0 orvale:iron_bars 8
 //! end
 //! ```
 //!

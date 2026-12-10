@@ -5,6 +5,7 @@ use crate::mesh::{block_light_on, expand, lamp_points, Vertex};
 use crate::pool::Ranges;
 use crate::{player, water};
 use std::sync::Arc;
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::{prop_block_marks, AIR},
     chunk::{idx, Chunk},
@@ -76,7 +77,7 @@ pub(crate) fn start(
     leaf: u8,
     threads: usize,
     plants: &'static dyn PlantContent,
-    colors: fn(u8) -> [u8; 3],
+    colors: fn(BlockId) -> [u8; 3],
 ) -> Pending {
     let mut reads: Vec<ChunkPos> = jobs
         .iter()
@@ -112,13 +113,16 @@ pub(crate) fn start(
     }
     let shared = Arc::new(world.shared_for(&view));
     spawn_map(jobs, threads, move |&(pos, open)| {
-        build_one(&shared, pos, open, leaf, plants, colors)
+        let t = std::time::Instant::now();
+        let built = build_one(&shared, pos, open, leaf, plants, colors);
+        crate::load_log::add(crate::load_log::Stage::Mesh, t.elapsed());
+        built
     })
 }
 
 /// The padded block light of a chunk (`PADDED_LEN`, the mesher's layout). The finest level reads its 26 neighbours
 /// so a lantern across a border lights this chunk; coarser levels flood their own padding.
-fn block_light(world: &Shared, pos: ChunkPos, padded: &[u8]) -> Vec<u8> {
+fn block_light(world: &Shared, pos: ChunkPos, padded: &[BlockId]) -> Vec<u8> {
     use terrane_core::light::{crop, flood, flood_n, REACH};
     if pos.lod != 0 {
         let mut l = vec![0u8; padded.len()];
@@ -150,7 +154,7 @@ fn build_one(
     open: [bool; 6],
     leaf: u8,
     plants: &dyn PlantContent,
-    colors: fn(u8) -> [u8; 3],
+    colors: fn(BlockId) -> [u8; 3],
 ) -> Built {
     // The padded blocks are read once: the mesh and, when block light is on, the flood fill both use them.
     let padded = world.padded(pos, open);
@@ -164,9 +168,27 @@ fn build_one(
             &mesh.water_depths,
             light.as_deref(),
         ),
-        glass: crate::glass::vertices(pos, &mesh.glass, light.as_deref()),
+        glass: {
+            // Shaped translucent blocks (panes) draw at the finest ring only, like the other shaped faces.
+            let mut g = crate::glass::vertices(pos, &mesh.glass, light.as_deref());
+            if pos.lod == 0 {
+                g.extend(crate::glass::shaped_vertices(pos, &mesh.shaped_glass));
+            }
+            g
+        },
+        fringe: Vec::new(),
     };
-    let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf, colors, light.as_deref());
+    let (verts, ranges, fringe) = expand(pos, &mesh, world.gen(), leaf, colors, light.as_deref());
+    let mut extra = extra;
+    if crate::block_art::blend_enabled() {
+        // Two words per 6 vertices: the solid quads come first in `verts`, six vertices each, so slot k is quad k.
+        extra.fringe = fringe.iter().flatten().copied().collect();
+        extra.fringe.resize(verts.len().div_ceil(6) * 2, 0);
+        log_fringe(
+            fringe.len(),
+            fringe.iter().filter(|w| w[0] & 255 != 0).count(),
+        );
+    }
     let lamps = lamp_points(pos, &mesh.lamps);
     let (bits, props, prop_light) = if pos.lod == 0 {
         let chunk = world.chunk(pos);
@@ -217,7 +239,7 @@ fn ground_props(
     p: ChunkPos,
     chunk: &Chunk,
     plants: &dyn PlantContent,
-    padded: &[u8],
+    padded: &[BlockId],
 ) -> Vec<Prop> {
     let cs = CS as i32;
     let gen = world.gen();
@@ -238,7 +260,7 @@ fn ground_props(
     // Plants the player put down are blocks the game draws by the prop layer: one prop in each such cell. With no
     // marked blocks (an engine without a game's plants) the scan is skipped.
     let marks = prop_block_marks();
-    if marks == [0; 4] {
+    if marks.iter().all(|&m| m == 0) {
         return props;
     }
     // A chunk whose palette holds no marked block has nothing to scan: the common case, skipped without reading a cell.
@@ -277,6 +299,10 @@ fn ground_props(
                     let at = |l: usize, d: i32| (l as i32 + 1 + d.clamp(-1, 1)) as usize;
                     padded[terrane_core::mesh::pidx(at(lx, dx), at(ly, dy), at(lz, dz))]
                 };
+                // A prop held back while something else draws it moving is left out.
+                if terrane_core::block::prop_held(x, y, z) {
+                    continue;
+                }
                 if let Some(prop) = plants.placed(plan, x, y, z, &cols[lx + lz * CS], b, &near) {
                     props.push(prop);
                 }
@@ -285,4 +311,22 @@ fn ground_props(
         }
     }
     props
+}
+
+/// Connected ground log (TERRANE_BLEND=1): chunks meshed, solid quads and quads that carry a fringe. Printed every 64
+/// chunks, so a run shows whether the fringe reaches the GPU path at all.
+fn log_fringe(quads: usize, fringed: usize) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static CHUNKS: AtomicUsize = AtomicUsize::new(0);
+    static QUADS: AtomicUsize = AtomicUsize::new(0);
+    static FRINGED: AtomicUsize = AtomicUsize::new(0);
+    let n = CHUNKS.fetch_add(1, Ordering::Relaxed) + 1;
+    let q = QUADS.fetch_add(quads, Ordering::Relaxed) + quads;
+    let f = FRINGED.fetch_add(fringed, Ordering::Relaxed) + fringed;
+    if n % 64 == 0 {
+        eprintln!(
+            "connected ground: {n} chunks meshed, {:.1} fringed quads per chunk ({f} of {q} solid quads)",
+            f as f64 / n as f64
+        );
+    }
 }

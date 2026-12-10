@@ -60,6 +60,9 @@ pub const LANDMARK_RING_ANGLE: u64 = 0xA11;
 pub const LANDMARK_RING_DIST: u64 = 0xB22;
 pub const TRAIL_WARP_X: u64 = 0x77;
 pub const TRAIL_WARP_Z: u64 = 0x78;
+pub const TRAIL_WIDTH: u64 = 0x79;
+pub const TRAIL_EDGE: u64 = 0x7A;
+pub const TRAIL_EDGE_CLUMP: u64 = 0x7B;
 // --- gen.rs: trees and landmarks ---
 pub const TREE_CELL_X: u64 = 0x51;
 pub const TREE_CELL_Z: u64 = 0x52;
@@ -109,6 +112,8 @@ pub const RIVER_WARP_X: u64 = 0xC1A0;
 pub const RIVER_WARP_Z: u64 = 0xC1B0;
 pub const RIVER_WIDTH: u64 = 0xC1C0;
 pub const SWELL: u64 = 0xC1D0;
+/// Rolling hills in open country: a middle-sized layer over the long swells, so the plains have relief you can walk up.
+pub const PLAIN_ROLL: u64 = 0xC3A0;
 pub const POND: u64 = 0xC1E0;
 pub const RIDGE_FINE: u64 = 0xC1F0;
 pub const RIVER_GREAT: u64 = 0xC200;
@@ -118,6 +123,12 @@ pub const GLADE: u64 = 0xC230;
 // --- rivernet.rs: drainage nodes and river bends (natural water rework, 7 Dec 2026) ---
 pub const RIVER_NODE: u64 = 0xC240;
 pub const RIVER_BEND: u64 = 0xC250;
+// --- terrain blocks (ground covers and rock variants, 9 Dec 2026): forest floor, coarse dirt, granite, andesite, slate ---
+pub const FOREST_FLOOR: u64 = 0xC300;
+pub const COARSE_PATCH: u64 = 0xC310;
+pub const ROCK_MIX: u64 = 0xC320;
+pub const ROCK_KIND: u64 = 0xC330;
+pub const ROCK_DEEP: u64 = 0xC340;
 // --- terrain refine (organic terrain pass, 8 Dec 2026): rough meadow relief, rock cap ---
 pub const PLAIN_ROUGH: u64 = 0xC260;
 pub const ROCK_CAP: u64 = 0xC270;

@@ -5,9 +5,11 @@
 //! figures and cubes (`draw_drops`, `draw_preview`). Nothing here touches the world directly: a block that
 //! breaks reaches it through `Msg::Broke`, and a drop leaves the world through pickup.
 
-mod craft;
+pub mod craft;
 pub mod fps;
+pub mod frame_graph;
 pub mod health;
+pub mod hide;
 pub mod hotbar;
 pub mod icons;
 pub mod item_title;
@@ -31,6 +33,7 @@ use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::rarity::{self, Rarity};
 use orvale_core::gameplay::slots::{self, Slot};
 use orvale_core::theme::{self, Rgb};
+use terrane_core::block::BlockId;
 use terrane_core::noise::smoothstep;
 use terrane_core::spring;
 use terrane_ui::motion::{self, Tween};
@@ -150,6 +153,9 @@ fn landing_height(age: f32) -> f32 {
 /// The HUD's state. The bag, hotbar and equipment are in the `Profile`, which the app owns.
 #[derive(Default)]
 pub struct Hud {
+    /// The player's health, copied in by the app each frame (see `orvale_core::health`). The bar and the red
+    /// screen edge read it.
+    pub vitals: orvale_core::health::Vitals,
     /// Sounds the Hud asks for this frame (a pickup, a drop, a Pack or book change). The app drains them each frame and
     /// plays them, so the Hud itself never touches audio.
     pub cues: Vec<orvale_core::sound::Event>,
@@ -186,6 +192,8 @@ pub struct Hud {
     merge_at: f32,
     /// Sample drops a capture asked for, as (eye, forward), waiting until the terrain under them has arrived.
     pub demo_drops: Option<(Vec3, Vec3)>,
+    /// The `hud_drops_plank` capture also drops a plank and a glow stone beside the sample drops (see `spawn_plank_demo`).
+    pub demo_plank: bool,
     /// The crafting window is open (from the Pack's crafting button).
     pub craft_open: bool,
     /// How far the crafting window has slid in: a shared `motion::Tween`, 0 just opened to 1 in place.
@@ -204,6 +212,12 @@ pub struct Hud {
     pub creative_tab: usize,
     /// The creative window's search text.
     pub creative_search: String,
+    /// A text field in the book (the recipe viewer's search) has the keyboard. The game then plays no keys but Escape,
+    /// the way it does while the crafting or creative search is open. The book sets it each frame it draws.
+    pub menu_typing: bool,
+    /// An item page the book should turn to the next frame it draws: a right-click on a recipe in the crafting
+    /// window sets it with the book's face, and the game's book takes it.
+    pub book_jump: Option<&'static str>,
     /// The first visible row of the creative grid (the target).
     pub creative_scroll: usize,
     /// The grid's scroll as it eases toward `creative_scroll`, in rows.
@@ -393,6 +407,31 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
     );
 }
 
+/// Drops a plank and a glow stone on the ground ahead of the eye, for the `hud_drops_plank` capture: the plank is the
+/// item from the report of a streaky drop, the glow stone a glowing block beside it. Same spots as `spawn_demo` uses.
+pub fn spawn_plank_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) -> Vec3) {
+    let ahead = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
+    let side = Vec3::new(-ahead.z, 0.0, ahead.x);
+    let ground = Vec3::new(eye.x, eye.y - terrane_core::player::EYE_HEIGHT, eye.z);
+    let at = |along: f32, across: f32| floor(ground + ahead * along + side * across);
+    hud.spawn(
+        Stack::Material {
+            key: "plank",
+            count: 1,
+        },
+        at(2.6, 0.2),
+        0.0,
+    );
+    hud.spawn(
+        Stack::Material {
+            key: "glow_stone",
+            count: 1,
+        },
+        at(3.0, 1.0),
+        0.0,
+    );
+}
+
 impl Hud {
     /// Advance the Pack's open motion and the book swap by `dt`. The swap must not outlive its own time on the wall
     /// clock: the step moves a little per frame, so at a low frame rate a swap could run for seconds and keep the
@@ -463,6 +502,8 @@ impl Hud {
             // invisible until a tab is clicked. Start the turn here, as a tab click does.
             self.creative_turn.pose(0.0);
             self.creative_turn.go(true);
+            // Each opening starts with nothing typed, so the empty search's close key works (Nate, 9 Dec).
+            self.creative_search.clear();
         }
         self.creative_open = true;
         self.creative_t.go(true);
@@ -530,13 +571,13 @@ impl Hud {
     }
 
     /// A block was broken at `cell`. The material it gives (if any) lands where it was, with any bonus beside it.
-    pub fn broke(&mut self, block: u8, cell: [i32; 3], now: f32) {
+    pub fn broke(&mut self, block: BlockId, cell: [i32; 3], now: f32) {
         self.broke_n(block, cell, 1, 0.0, now);
     }
 
     /// `broke`, with `count` of the main drop (Mining Fortune can make it more than 1) and `ore_luck`,
     /// the Ore Luck fraction that raises the rare bonus rolls (see `loot::bonus_drop`).
-    pub fn broke_n(&mut self, block: u8, cell: [i32; 3], count: u32, ore_luck: f32, now: f32) {
+    pub fn broke_n(&mut self, block: BlockId, cell: [i32; 3], count: u32, ore_luck: f32, now: f32) {
         let ground = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32, cell[2] as f32 + 0.5);
         // Each drop pops out of the block's centre and slides to a spot a little off it, picked from the cell so the
         // same break always scatters the same way. A bonus drop (sap, gem dust) goes the other way.
@@ -946,7 +987,7 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
     let selected = profile.hotbar.selected();
     let look = hotbar_look();
-    egui::Area::new(Id::new("hud_hotbar"))
+    egui::Area::new(Id::unique("hud_hotbar"))
         .anchor(
             Align2::CENTER_BOTTOM,
             [0.0, -(BAR_LIFT + hotbar::PANEL_PAD_Y)],
@@ -1020,7 +1061,7 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
 pub fn hotbar_under(ctx: &Context, profile: &Profile) {
     let look = hotbar_look();
     let selected = profile.hotbar.selected();
-    egui::Area::new(Id::new("hud_hotbar"))
+    egui::Area::new(Id::unique("hud_hotbar"))
         .anchor(
             Align2::CENTER_BOTTOM,
             [0.0, -(BAR_LIFT + hotbar::PANEL_PAD_Y)],
@@ -1100,7 +1141,7 @@ pub fn show(
     creative: CreativeDraw,
     strip: StripDraw,
 ) {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     hud.pointer = match hud.demo_pointer {
         Some([fx, fy]) => Some(egui::pos2(
             screen.min.x + fx * screen.width(),
@@ -1116,11 +1157,12 @@ pub fn show(
     arm_demo(hud, profile, screen);
     if !hud.under_glass {
         show_hotbar(ctx, hud, profile);
-        // Current health and mana are not tracked yet, so both bars read full at their totals.
+        // Health is the app's Vitals; mana is not tracked yet, so its bar reads full at its total.
         use orvale_core::stats::{colour as stat_colour, totals, Stat};
         let t = totals(profile);
+        let max = orvale_core::health::max_health(&t);
         let (health, defence, mana) = (
-            t.get(Stat::Health).max(0.0),
+            hud.vitals.hp.clamp(0.0, max),
             t.get(Stat::Defense),
             t.get(Stat::Intelligence).max(0.0),
         );
@@ -1129,12 +1171,13 @@ pub fn show(
             hotbar_rect(screen),
             health::Bar {
                 current: health,
-                max: health,
+                max,
                 icon: Stat::Health.icon(),
                 fill: stat_colour(Stat::Health),
                 fill_hi: [0xF0, 0x7A, 0x6A],
                 fill_lo: [0x9A, 0x20, 0x22],
                 trough: [0x2A, 0x08, 0x0C],
+                flash: hud.vitals.flash,
             },
             health::Counter {
                 value: defence,
@@ -1149,8 +1192,30 @@ pub fn show(
                 fill_hi: [0x9A, 0xF6, 0xFA],
                 fill_lo: [0x1A, 0x80, 0x8C],
                 trough: [0x0E, 0x2A, 0x33],
+                flash: 0.0,
             },
             &hotbar_look(),
+        );
+    }
+    // The damage label: the health lost in the latest hit, rising from the bar and fading.
+    if hud.vitals.label > 0.0
+        && hud.vitals.label_age < orvale_core::health::LABEL_TIME
+        && !hud.under_glass
+    {
+        let t = (hud.vitals.label_age / orvale_core::health::LABEL_TIME).clamp(0.0, 1.0);
+        let bar = health::row_rects(hotbar_rect(screen))[0];
+        let pos = egui::pos2(bar.center().x, bar.top() - 4.0 - 18.0 * t);
+        let alpha = ((1.0 - t) * 255.0) as u8;
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("damage_label"),
+        ))
+        .text(
+            pos,
+            egui::Align2::CENTER_BOTTOM,
+            format!("-{:.0}", hud.vitals.label),
+            egui::FontId::proportional(15.0),
+            egui::Color32::from_rgba_unmultiplied(0xFF, 0x7A, 0x6A, alpha),
         );
     }
     // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
@@ -1180,7 +1245,7 @@ pub fn show(
             pack::show(ctx, hud, profile, book);
             // In Creative mode the Pack's gear face carries the creative tabs, so one click goes back to the grid.
             if hud.creative_mode && hud.pack_motion.shown() && !hud.book_open {
-                let panel = pack::panel_rect(ctx.screen_rect());
+                let panel = pack::panel_rect(ctx.content_rect());
                 strip(ctx, pack::tab_strip(panel), hud, profile);
             }
         }
@@ -1944,7 +2009,7 @@ fn spring(pos: &mut Vec2, vel: &mut Vec2, goal: Vec2, k: f32, zeta: f32, dt: f32
 /// Draws the ghost: the slot's own bevelled plate and gold outline, lifted off the Pack with a slab edge and a hard
 /// shadow, the icon on it turned slightly by the lean. It sits above the Pack and its tooltip.
 fn paint_ghost(ctx: &Context, d: &Drag) {
-    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_drag")));
+    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("hud_drag")));
     // A stack held by click is drawn bare, with no plate, so the slot under the pointer still shows its own count.
     if d.held {
         paint_held_stack(&p, d.pos.to_pos2(), &d.stack);
@@ -2425,7 +2490,11 @@ mod tests {
     #[test]
     fn breaking_a_trunk_drops_a_log_on_its_cell() {
         let mut hud = Hud::default();
-        hud.broke(terrane_core::block::Block::Trunk as u8, [4, 9, -2], 1.0);
+        hud.broke(
+            terrane_core::block::Block::Trunk as BlockId,
+            [4, 9, -2],
+            1.0,
+        );
         assert_eq!(hud.drops.len(), 1);
         assert_eq!(hud.drops[0].stack, oak_log(1));
         // It pops out of the cell's centre and comes to rest a little off it, on the same floor.
@@ -2553,7 +2622,7 @@ mod tests {
     #[test]
     fn breaking_stone_drops_stone() {
         let mut hud = Hud::default();
-        hud.broke(terrane_core::block::Block::Stone as u8, [0, 5, 0], 1.0);
+        hud.broke(terrane_core::block::Block::Stone as BlockId, [0, 5, 0], 1.0);
         assert_eq!(hud.drops.len(), 1);
         assert_eq!(
             hud.drops[0].stack,
@@ -2794,7 +2863,7 @@ mod hotbar_bench {
                 ..Default::default()
             };
             let t0 = std::time::Instant::now();
-            let out = ctx.run(input, |c| show_hotbar(c, &mut hud, &profile));
+            let out = ctx.run_ui(input, |ui| show_hotbar(ui.ctx(), &mut hud, &profile));
             let t1 = std::time::Instant::now();
             let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
             let t2 = std::time::Instant::now();

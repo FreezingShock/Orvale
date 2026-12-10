@@ -29,8 +29,8 @@ pub fn show(ctx: &Context, stack: &Stack, now: f32) {
     if stack.is_empty() {
         return;
     }
-    let screen = ctx.screen_rect();
-    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("toasts")));
+    let screen = ctx.content_rect();
+    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("toasts")));
     for view in stack.views(now) {
         draw_one(&painter, screen, view);
     }
@@ -168,7 +168,7 @@ mod bench {
                 ..Default::default()
             };
             let t0 = Instant::now();
-            let out = ctx.run(input, |ctx| show(ctx, &stack, now));
+            let out = ctx.run_ui(input, |ui| show(ui.ctx(), &stack, now));
             let t1 = Instant::now();
             let _ = ctx.tessellate(out.shapes, out.pixels_per_point);
             let t2 = Instant::now();

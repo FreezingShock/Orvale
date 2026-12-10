@@ -9,8 +9,14 @@ use crate::worker::{Cmd, Msg};
 use glam::{Mat4, Vec3};
 use orvale_core::mode::GameMode;
 use std::time::Instant;
+use terrane_core::block::BlockId;
 
 /// How fast the title screen's camera turns, in radians per second (about one turn in a minute).
+/// Most messages taken from the world thread in one frame, and the time (seconds) after which a frame stops taking
+/// more than the first 48. See the receive loop in `App::frame`.
+const UPLOAD_MAX_MSGS: u32 = 1024;
+const UPLOAD_BUDGET_SECS: f32 = 0.004;
+
 const TITLE_TURN_RATE: f32 = 0.105;
 /// The title camera: the middle of the plaza, this many blocks above the ground. The cairn's lantern is 10 blocks up,
 /// so the eye sits about 5 blocks above the cairn top.
@@ -91,6 +97,8 @@ impl App {
         self.fps.tick((now - self.last).as_secs_f32());
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
         let dt = self.pacer.step((now - self.last).as_secs_f32());
+        // The HUD's hide move eases with the frame time, so a hold or a repaint never skips the middle of it.
+        self.ui_shown.step(dt);
         self.last = now;
         // The equipped-item title follows the selected hotbar key and the item in it.
         {
@@ -119,6 +127,7 @@ impl App {
         let crack = self.update_mining(dt);
         lap.end(crate::frame_stats::AIM);
         let (fwd, right, up) = self.frame_view();
+        let (fwd, right, up) = self.shaken(fwd, right, up);
         self.build_character_frame();
         let clock = self.wave_clock();
         let eye = self.camera_eye();
@@ -145,8 +154,19 @@ impl App {
         crate::startup::mark("chunks_in");
         let t_recv = Instant::now();
         let mut msgs = 0u32;
-        for _ in 0..48 {
+        // At least 48 messages a frame, as before. While the frame is still cheap (under UPLOAD_BUDGET_SECS spent
+        // here) take more, up to UPLOAD_MAX_MSGS, so a backlog after a teleport clears in a few frames, not seconds.
+        // A slow machine stops at 48 or the first message past the budget, so frames stay even.
+        for n in 0..UPLOAD_MAX_MSGS {
+            if n >= 48 && t_recv.elapsed().as_secs_f32() > UPLOAD_BUDGET_SECS {
+                break;
+            }
             let received = self.from_world.try_recv();
+            // The world counted each mesh, solid and prop it sent (see `worker::send_batch`); this one is taken.
+            if let Ok(Msg::Mesh(..) | Msg::Solid(..) | Msg::Props(..)) = &received {
+                self.backlog
+                    .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            }
             // Only streaming work counts toward the settle gate. The stats heartbeat, the aim target and the
             // pending count are not chunk work, so a still camera with nothing to load can still settle.
             msgs += (received.is_ok()
@@ -168,6 +188,7 @@ impl App {
                         bytemuck::cast_slice(&verts),
                         ranges,
                         lamps,
+                        &extra.fringe,
                     );
                 }
                 Ok(Msg::Drop(p)) => {
@@ -229,7 +250,10 @@ impl App {
                 }
                 Ok(Msg::Target(target)) => {
                     self.aimed = target;
-                    gpu.set_outline(target.map(|a| (a.block, a.id)));
+                    gpu.set_outline(
+                        target.map(|a| (a.block, a.id)),
+                        target.and_then(|a| a.other),
+                    );
                 }
                 Ok(Msg::Stats(stats)) => self.world_stats = stats,
                 Ok(Msg::Placed(block, _cell, slot)) => {
@@ -252,6 +276,12 @@ impl App {
                         }
                     }
                 }
+                Ok(Msg::Swung(list)) => {
+                    let now = self.started.elapsed().as_secs_f32();
+                    for s in list {
+                        self.swings.start(s, now);
+                    }
+                }
                 Ok(Msg::Used(kind, cell, slot)) => {
                     // A bucket trades itself for its partner once the world has done the work: an empty bucket
                     // that scooped water becomes a water bucket, and a water bucket that poured becomes empty.
@@ -265,7 +295,7 @@ impl App {
                             orvale_core::farming::WATER_BUCKET,
                             orvale_core::farming::BUCKET,
                         )),
-                        UseKind::Till | UseKind::Plant | UseKind::Fertilize => None,
+                        UseKind::Till | UseKind::Plant | UseKind::Fertilize | UseKind::Door => None,
                     };
                     if let (Some(slot), Some((from, to))) = (slot, swap) {
                         swap_bucket_in(&mut self.profile.inventory, slot, from, to);
@@ -332,13 +362,20 @@ impl App {
                 Err(_) => break,
             }
         }
+        crate::load_log::add(crate::load_log::Stage::Upload, t_recv.elapsed());
         // A capture's sample drops go down once the terrain under them has arrived: the capture waits for `synced`.
         if self.capture.as_ref().is_none_or(|c| c.synced) {
             if let Some((eye, forward)) = self.hud.demo_drops.take() {
                 let collision = &self.collision;
+                let plank = std::mem::take(&mut self.hud.demo_plank);
                 crate::hud::spawn_demo(&mut self.hud, eye, forward, |spot| {
                     floor_of(collision, spot)
                 });
+                if plank {
+                    crate::hud::spawn_plank_demo(&mut self.hud, eye, forward, |spot| {
+                        floor_of(collision, spot)
+                    });
+                }
             }
         }
         // Prop buffers upload on a time budget, so a burst of chunks cannot stall one frame.
@@ -355,8 +392,8 @@ impl App {
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
         let fov = self.settings.fov_rad() * self.player.fov;
         let tan = (fov / 2.0).tan();
-        let view_proj =
-            Mat4::perspective_rh(fov, aspect, NEAR, 9000.0) * Mat4::look_to_rh(eye, fwd, Vec3::Y);
+        let view_proj = glam::camera::rh::proj::directx::perspective(fov, aspect, NEAR, 9000.0)
+            * glam::camera::rh::view::look_to_mat4(eye, fwd.normalize(), Vec3::Y);
         // A capture pose may carry its own sun (the sea presets); otherwise the game's sun applies. A pose
         // with its own sun redraws the sun's depth map every frame, since the map is keyed on the box alone.
         // The light comes from the sun by day and the moon by night (see app/sky.rs).
@@ -389,7 +426,11 @@ impl App {
         // A/B night shots darker and flatter, since the baked corners only add a small warm lift. The baked light
         // then sits on top of the pools, so B is brighter and warmer than A, not a replacement for it.
         let lantern = 0.2 + 0.8 * night;
-        let env = [lantern, night, smooth, 0.0];
+        // w: leaf texel dissolve (shader.wgsl leaf_texels_ramped). Off unless TERRANE_LEAF_RAMP=1.
+        static LEAF_RAMP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let leaf_ramp =
+            *LEAF_RAMP.get_or_init(|| std::env::var("TERRANE_LEAF_RAMP").as_deref() == Ok("1"));
+        let env = [lantern, night, smooth, if leaf_ramp { 1.0 } else { 0.0 }];
         let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
         self.buttons.view_proj = view_proj;
@@ -447,8 +488,17 @@ impl App {
             gpu.config.format,
             wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
         );
-        let shot =
-            shooting.then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
+        // A launch-splash picture, if `TERRANE_SPLASH_AT` asks for one now (see `app/splash.rs`).
+        let captured = self.capture.is_some() || self.script.is_some();
+        // Only once the first frame has drawn, so a picture shows the window's real contents.
+        let splash_name = if captured || !self.first_drawn {
+            None
+        } else {
+            self.splash
+                .shot_due(std::time::Instant::now(), self.started)
+        };
+        let shot = (shooting || splash_name.is_some())
+            .then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
         lap.end(crate::frame_stats::UNIFORMS);
         // The glass panels of this frame's menu, if the menu is open.
         let panels: &[Panel] = if self.game.menu_open() {
@@ -468,10 +518,21 @@ impl App {
             .set_origin([self.player.pos.x, self.player.pos.y, self.player.pos.z]);
         gpu.pool.instant = self.capture.is_some();
         gpu.advance_pool(dt, self.spawn_settle);
+        // With TERRANE_GPU_TIME=f3, GPU pass timing runs while F3 shows the compact or full preset (see `gpu_time.rs`).
+        if let Some(t) = gpu.timer.as_mut() {
+            t.arm(self.fps.expanded());
+        }
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
         };
         self.triangles = triangles;
+        // What this frame cost the CPU (its own work, not the waits on the display) feeds the debug plate.
+        {
+            let [acquire, _, present] = gpu.waits;
+            let total = t_frame.elapsed().as_secs_f32() * 1e3;
+            self.fps
+                .record_work(dt, (total - acquire - present).max(0.0), acquire + present);
+        }
         // The draw's own spans come from inside `draw`; the time since the last mark is the draw's share.
         let mut spans = lap.ms;
         for (s, &d) in spans.iter_mut().zip(gpu.spans.iter()) {
@@ -497,9 +558,35 @@ impl App {
                 }
             }
         }
+        if let (Some(shot), Some(name)) = (shot.as_ref(), splash_name) {
+            let rgba = shot.read(&gpu.device);
+            let dir = std::env::var_os("TERRANE_SPLASH_OUT").map_or_else(
+                || std::path::PathBuf::from("splash-shots"),
+                std::path::PathBuf::from,
+            );
+            let path = dir.join(format!("{name}.png"));
+            let saved = std::fs::create_dir_all(&dir)
+                .and_then(|()| crate::capture::write_png(&path, &rgba, shot.width, shot.height));
+            match saved {
+                Ok(()) => eprintln!("splash: saved {}", path.display()),
+                Err(e) => eprintln!("splash: picture failed: {e}"),
+            }
+        }
         lap.end(crate::frame_stats::READBACK);
         spans[crate::frame_stats::READBACK] += lap.ms[crate::frame_stats::READBACK];
+        // The first frame is on screen: show the game window and tell the splash. This runs with or without frame
+        // stats. Captures and scripted runs keep their window hidden.
+        if !self.first_drawn {
+            self.first_drawn = true;
+            if !self.window_shown && self.capture.is_none() && self.script.is_none() {
+                self.window_shown = true;
+                gpu.window.set_visible(true);
+            }
+        }
         self.frames += 1;
+        if let Some(ml) = self.mem_log.as_mut() {
+            ml.tick(now, &gpu.pool, &self.world_stats);
+        }
         if let Some(fs) = self.frame_stats.as_mut() {
             let [acquire, submit, present] = gpu.waits;
             let total = t_frame.elapsed().as_secs_f32() * 1e3;
@@ -523,6 +610,7 @@ impl App {
             } else if !self.startup_settled && fs.settled() {
                 self.startup_settled = true;
                 crate::startup::mark("settled");
+                crate::test_fault::fire(&gpu.device);
                 fs.note(&crate::startup::line());
             }
         }
@@ -675,7 +763,7 @@ impl App {
                 self.hud.hidden = !(p.name.starts_with("hud_") || p.name.starts_with("item_"));
                 crate::gpu_time::set_label(&p.name);
                 self.fps.capture_on = p.name.starts_with("fps_");
-                self.fps.expanded = matches!(p.name.as_str(), "fps_debug" | "fps_aim" | "fps_ram");
+                self.fps.preset = crate::hud::fps::Preset::for_capture(&p.name);
                 self.item_title.pin(
                     p.name.starts_with("hud_title")
                         || p.name.starts_with("hud_shift")
@@ -707,6 +795,7 @@ impl App {
                         forward,
                         p.name.starts_with("hud_drops"),
                     );
+                    self.hud.demo_plank = p.name == "hud_drops_plank";
                     if matches!(p.name.as_str(), "hud_tools" | "hud_tip_tool") {
                         crate::hud::tools_demo(&mut self.hud, &mut self.profile);
                     }
@@ -946,6 +1035,9 @@ impl App {
         } else {
             Some(self.aim())
         };
+        // The reach stat (base plus worn gear) every frame; the worker only re-aims when it changes.
+        let reach = orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::Reach);
+        let _ = self.to_world.send(Cmd::Reach(reach));
         let _ = self.to_world.send(Cmd::Aim(aim));
     }
 
@@ -953,7 +1045,7 @@ impl App {
     /// seconds, then the held button goes on to the next block after a short rest, and Creative repeats at a
     /// steady pace. Returns the crack stage to show on the aimed block, or None when no break is in progress. A
     /// capture preset can show a stage without breaking anything.
-    fn update_mining(&mut self, dt: f32) -> Option<([i32; 3], u8, [f32; 2])> {
+    fn update_mining(&mut self, dt: f32) -> Option<([i32; 3], u8, [f32; 6])> {
         use orvale_core::mining::Step;
         let mode = self.mode.mode();
         let holding = self.input.mouse_left
@@ -982,15 +1074,9 @@ impl App {
                 self.break_aimed();
                 None
             }
-            // A model block (a lantern) has no cube faces to crack: it shows the break as its own timing only.
-            // A slab is a cube face cut at the half, so its cracks cover its half of the cell.
+            // The cracks cover the block's own box: a slab's half, a door's slab, a lantern's body.
             Step::Crack(stage) => {
-                let shown = aimed
-                    .filter(|&(_, id)| {
-                        !terrane_core::model::is_model(id)
-                            || terrane_core::block::slab_info(id).is_some()
-                    })
-                    .map(|(cell, id)| (cell, stage, crack_span(id)));
+                let shown = aimed.map(|(cell, id)| (cell, stage, crack_span(id)));
                 if let (Some((cell, id)), Some(_)) = (aimed, shown) {
                     self.hit_tick(cell, id, stage);
                 }
@@ -1006,7 +1092,7 @@ impl App {
     /// A soft tap of the block's own material each time a crack stage starts, so a hold-to-mine has a beat from
     /// the first touch to the break. It reuses the placing voice at a third of the world volume, and plays once
     /// per (cell, stage), so a held button does not repeat it between stages.
-    fn hit_tick(&mut self, cell: [i32; 3], id: u8, stage: u8) {
+    fn hit_tick(&mut self, cell: [i32; 3], id: BlockId, stage: u8) {
         if self.last_hit == Some((cell, stage)) {
             return;
         }
@@ -1044,9 +1130,13 @@ impl App {
         }
         // The body holds still while the pause menu is open, during a capture run (which puts the camera on its
         // own poses), until it is set down on the spawn ground, and until the chunk under its feet has arrived.
+        // Where the body rests before this step: a fall starts from here (see `Fall::rest_at`).
+        self.fall
+            .rest_at(self.player.body.feet[1], self.player.body.on_ground);
         let frozen = self.game.menu_open()
             || self.capture.is_some()
             || self.spawn_settle
+            || self.vitals.dead
             || !self
                 .collision
                 .loaded(self.player.body.feet, self.player.fall_reach(dt));
@@ -1056,6 +1146,7 @@ impl App {
             self.movement_effects(dt);
             self.walk_sounds(dt);
         }
+        self.update_health(dt);
         // Sounds the Hud asked for this frame, and a hotbar change (the slot is read here, so every way of changing it
         // plays the same sound).
         let slot = self.profile.hotbar.selected();
@@ -1166,12 +1257,20 @@ mod held_name_tests {
     }
 }
 
-/// The part of its cell a block's cracks cover, bottom and top: its span for a slab or shaved block, else the whole cell.
-fn crack_span(id: u8) -> [f32; 2] {
-    match terrane_core::block::slab_info(id) {
-        Some(s) => [f32::from(s.lo) / 16.0, f32::from(s.hi) / 16.0],
-        None => [0.0, 1.0],
+/// The box of its cell a block's cracks cover: a slab or shaved block's span, a model's own box (a door's slab, a lantern),
+/// else the whole cell.
+fn crack_span(id: BlockId) -> [f32; 6] {
+    if let Some(s) = terrane_core::block::slab_info(id) {
+        return [
+            0.0,
+            f32::from(s.lo) / 16.0,
+            0.0,
+            1.0,
+            f32::from(s.hi) / 16.0,
+            1.0,
+        ];
     }
+    terrane_core::model::info(id).map_or([0.0, 0.0, 0.0, 1.0, 1.0, 1.0], |i| i.bounds)
 }
 
 impl App {
@@ -1228,5 +1327,88 @@ pub(super) fn swap_bucket_in(
     };
     if inventory.give(&Giveable { key: to, name }, 1).is_ok() {
         let _ = inventory.take_one(slot);
+    }
+}
+
+impl App {
+    /// Health for this frame: a landing hurts (survival only), regeneration and the hit timers run, and a body
+    /// that has been dead for the death screen's time respawns at the plaza with full health.
+    fn update_health(&mut self, dt: f32) {
+        use orvale_core::health;
+        use orvale_core::stats::{totals, Stat};
+        let t = totals(&self.profile);
+        let max = health::max_health(&t);
+        let body = &self.player.body;
+        // The spawn is set down on the plaza with no fall, and a menu or the title holds the body still: while any
+        // of those is up, the fall tracker is kept empty so it cannot count them as a drop.
+        let settling = self.spawn_settle
+            || self.game.menu_open()
+            || self.title_showing()
+            || self.capture.is_some();
+        let landed = if settling {
+            self.fall = Default::default();
+            None
+        } else {
+            self.fall.update(
+                body.feet[1],
+                body.on_ground,
+                body.in_water,
+                self.player.flying(),
+            )
+        };
+        if let Some(blocks) = landed {
+            if !self.mode.mode().is_creative() {
+                let loss = health::fall_damage(blocks);
+                if loss > 0.0 {
+                    self.hurt(loss, t.get(Stat::Defense), max);
+                }
+            }
+        }
+        if self.vitals.dead && self.vitals.dead_for == 0.0 {
+            self.notify(
+                orvale_core::notice::Kind::Announcement,
+                "You were knocked out.",
+                Some("Back at the plaza, with full health. Nothing was lost."),
+            );
+        }
+        self.vitals.tick(dt, t.get(Stat::Regeneration), max);
+        if self.vitals.dead && self.vitals.dead_for >= health::DEATH_SCREEN {
+            self.respawn_at_plaza(max);
+        }
+        self.hud.vitals = self.vitals;
+    }
+
+    /// Put the body back on the plaza with full health. Uses the same view as the first spawn.
+    fn respawn_at_plaza(&mut self, max: f32) {
+        let ground = self
+            .collision
+            .ground_under(self.player.body.feet)
+            .unwrap_or(self.player.body.feet[1]);
+        let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+        self.player = crate::player::Player::new(glam::Vec3::from_array(eye), yaw, pitch);
+        self.vitals.respawn(max);
+        self.fall = Default::default();
+    }
+}
+
+impl App {
+    /// A hit: the health loss, the hurt sound, and the screen shake that goes with it.
+    fn hurt(&mut self, amount: f32, defense: f32, max: f32) {
+        if self.vitals.hurt(amount, defense, max) > 0.0 {
+            self.play_event(orvale_core::sound::Event::Hurt);
+        }
+    }
+
+    /// The view basis turned by the hit's shake, for drawing only. Movement and aim use the player's own basis.
+    fn shaken(&self, fwd: Vec3, right: Vec3, up: Vec3) -> (Vec3, Vec3, Vec3) {
+        let a = self.vitals.shake;
+        if a <= 0.0 || !self.settings.screen_shake {
+            return (fwd, right, up);
+        }
+        let t = self.wave_clock();
+        let turned = (fwd + right * a * (t * 61.0).sin() + up * a * (t * 53.0).cos()).normalize();
+        let r = (right - turned * turned.dot(right)).normalize();
+        let u = (up - turned * turned.dot(up)).normalize();
+        (turned, r, u)
     }
 }

@@ -153,7 +153,7 @@ fn craft_body(
         let cell = grid.cells()[i];
         let (resp, hot, on) = hover(
             ui,
-            Id::new(("bench_cell", i)),
+            Id::unique(("bench_cell", i)),
             rect,
             book.tip == Some(CELL_TIP + i),
         );
@@ -228,7 +228,7 @@ fn craft_body(
     };
     let (out_resp, out_hot, out_on) = hover(
         ui,
-        Id::new("bench_out"),
+        Id::unique("bench_out"),
         out_rect,
         book.tip == Some(OUT_TIP),
     );
@@ -310,7 +310,7 @@ fn craft_body(
         };
         let (resp, hot, on) = hover(
             ui,
-            Id::new(("bench_rec", i)),
+            Id::unique(("bench_rec", i)),
             rect,
             book.tip == Some(ROW_TIP + i),
         );

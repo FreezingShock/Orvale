@@ -9,7 +9,7 @@
 
 use super::data;
 use super::inventory::{InvError, Inventory, Stack};
-use super::item::{self, Cost, Gear};
+use super::item::{Cost, Gear};
 use crate::blocks;
 use terrane_core::block::AIR;
 
@@ -46,18 +46,41 @@ impl Recipe {
     }
 }
 
-/// Every recipe: the gear recipes first, in item order, then the item recipes.
+/// Every recipe: the gear recipes first, in item order, then the hand-written item recipes, then the families built
+/// from the block tables (`recipe_sets`: slabs, stairs, doors, sticks and chests for every wood and stone). Built once.
+/// The Pack's book, the Workbench, the Hearthbook's Recipe Book and its recipe viewer all read this list.
 pub fn all() -> Vec<Recipe> {
-    let gear = data::ITEMS
-        .iter()
-        .filter(|item| !item.recipe.is_empty())
-        .map(|item| Recipe {
-            key: item.key,
-            name: item.name,
-            makes: Makes::Gear(item.key),
-            ingredients: item.recipe,
-        });
-    gear.chain(data::BLOCK_RECIPES.iter().copied()).collect()
+    list().to_vec()
+}
+
+/// The recipe list itself, built on first use.
+pub fn list() -> &'static [Recipe] {
+    static ALL: std::sync::OnceLock<Vec<Recipe>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let gear = data::ITEMS
+            .iter()
+            .filter(|item| !item.recipe.is_empty())
+            .map(|item| Recipe {
+                key: item.key,
+                name: item.name,
+                makes: Makes::Gear(item.key),
+                ingredients: item.recipe,
+            });
+        let mut out: Vec<Recipe> = gear.chain(data::BLOCK_RECIPES.iter().copied()).collect();
+        let family = super::recipe_sets::build(&out);
+        out.extend(family);
+        out
+    })
+}
+
+/// The recipe with this key, if any.
+pub fn by_key(key: &str) -> Option<Recipe> {
+    list().iter().find(|r| r.key == key).copied()
+}
+
+/// Whether `recipe` fits the Pack's 2 by 2 grid (one ingredient kind per cell). Every recipe fits the Workbench's 3 by 3.
+pub fn fits_pack(recipe: &Recipe) -> bool {
+    recipe.ingredients.len() <= 4
 }
 
 /// The recipes that make gear: the Workbench's list.
@@ -113,7 +136,14 @@ pub fn from_grid(cells: &[(&str, u32)], bag: &Inventory) -> Option<Recipe> {
 /// a result that does not fit leaves the ingredients in the bag.
 pub fn craft(recipe: &Recipe, inventory: &mut Inventory) -> Result<(), InvError> {
     match recipe.makes {
-        Makes::Gear(key) => item::craft(key, inventory).map(|_| ()),
+        // A second way to a piece (the wood tools from another log) takes its own ingredients, not the item's.
+        Makes::Gear(key) => {
+            let mut trial = inventory.clone();
+            trial.take_all(recipe.ingredients)?;
+            trial.add_gear(Gear::new(key))?;
+            *inventory = trial;
+            Ok(())
+        }
         Makes::Items { key, count } => {
             let mut trial = inventory.clone();
             trial.take_all(recipe.ingredients)?;
@@ -421,6 +451,11 @@ fn block_name(key: &str) -> String {
     if let Some((_, name)) = BLOCK_NAMES.iter().find(|(k, _)| *k == key) {
         return name.to_string();
     }
+    // A door shape (`oak_door_3`) reads as its door.
+    let key = key
+        .rsplit_once('_')
+        .filter(|(head, n)| head.ends_with("_door") && n.chars().all(|c| c.is_ascii_digit()))
+        .map_or(key, |(head, _)| head);
     key.split('_')
         .filter(|w| !w.is_empty())
         .map(|w| {
@@ -439,6 +474,7 @@ mod tests {
     use super::*;
     use crate::gameplay::inventory::{item_block, DEFAULT_SLOTS};
     use std::collections::HashSet;
+    use terrane_core::block::BlockId;
 
     fn bag_with(items: &[(&'static str, u32)]) -> Inventory {
         let mut bag = Inventory::new(DEFAULT_SLOTS);
@@ -457,6 +493,32 @@ mod tests {
         let recipes = all();
         let keys: HashSet<&str> = recipes.iter().map(|r| r.key).collect();
         assert_eq!(keys.len(), recipes.len());
+    }
+
+    #[test]
+    fn no_two_recipes_take_the_same_ingredients() {
+        // The grid is shapeless: two recipes with the same kinds and counts could never be told apart.
+        let recipes = all();
+        let mut seen: Vec<(Vec<(&str, u32)>, &str)> = Vec::new();
+        for r in &recipes {
+            let mut want = r.ingredients.to_vec();
+            want.sort_unstable();
+            if let Some((_, other)) = seen.iter().find(|(w, _)| *w == want) {
+                panic!("{} and {other} take the same ingredients", r.key);
+            }
+            seen.push((want, r.key));
+        }
+    }
+
+    #[test]
+    fn every_recipe_fits_the_pack_grid() {
+        for r in all() {
+            assert!(
+                fits_pack(&r),
+                "{} has more kinds than the Pack has cells",
+                r.key
+            );
+        }
     }
 
     #[test]
@@ -492,7 +554,14 @@ mod tests {
     #[test]
     fn the_gear_recipes_are_the_items_with_a_recipe() {
         let gear_items = data::ITEMS.iter().filter(|i| !i.recipe.is_empty()).count();
-        assert_eq!(gear().len(), gear_items);
+        // Each item's own recipe, under its own key; the other ways (wood tools from other logs) come on top.
+        assert_eq!(
+            gear()
+                .iter()
+                .filter(|r| data::item(r.key).is_some())
+                .count(),
+            gear_items
+        );
         assert_eq!(
             recipe("orvale:oak_axe").makes,
             Makes::Gear("orvale:oak_axe")
@@ -634,7 +703,7 @@ mod tests {
         names.extend(data::BLOCK_RECIPES.iter().map(|r| r.name.to_string()));
         for (id, def) in blocks::DEFS.iter().enumerate().skip(1) {
             // Flowing water is a level of the water, not an item a player holds, so it has no name to show.
-            if terrane_core::block::flow_amount(id as u8).is_some() {
+            if terrane_core::block::flow_amount(id as BlockId).is_some() {
                 continue;
             }
             names.push(kind_name(def.name));

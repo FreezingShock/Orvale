@@ -19,7 +19,7 @@ read them, never append. Older session logs are in `memory/sessions/archive/`.
 ## Fixed points (Nathan changes these, nobody else)
 
 - Owner: Nathan. Lead with the answer, then reasoning. Be direct about what is weak.
-- One language: Rust. No C++ interop. Graphics through wgpu, pinned to 24 until the app is confirmed running, then 30.
+- One language: Rust. No C++ interop. Graphics through wgpu, pinned to 30 (the app runs on it since #785; egui 0.38 needs egui-wgpu 0.36 or newer).
 - `terrane_core` stays free of graphics and of dependencies, and keeps passing `cargo test`.
 - No image textures. Block faces are pixel art made in code from the world position (`docs/game/BLOCK_ART.md`, Nathan,
   7 Dec 2026). Flat palette colors, grid-snapped shadows, fog into sky color.

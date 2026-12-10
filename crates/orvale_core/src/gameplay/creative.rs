@@ -8,6 +8,7 @@ use crate::gameplay::data;
 use crate::gameplay::inventory::{item_block, Stack};
 use crate::gameplay::item::{Gear, Layer};
 use crate::ids;
+use terrane_core::block::BlockId;
 
 /// A creative menu category: one slot on the top row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,7 +57,7 @@ pub struct Listing {
 
 /// Whether a block is the form of its model that the bag holds. The other states (a top slab, a hanging or wall
 /// lantern) are what a placement picks, so they are not items of their own.
-pub fn is_item_state(id: u8) -> bool {
+pub fn is_item_state(id: BlockId) -> bool {
     use terrane_core::{block::SlabHalf, model::Attach};
     // A log lying along an axis is the upright log's other state: the bag holds the upright one.
     if terrane_core::block::axis_info(id).is_some() {
@@ -64,6 +65,15 @@ pub fn is_item_state(id: u8) -> bool {
     }
     if let Some((_, half)) = crate::carpentry::slab_of(id) {
         return half == SlabHalf::Bottom;
+    }
+    // A stair is one item: the south-facing bottom state, which is the first of its group.
+    if let Some((_, s)) = crate::stairs::stair_of(id) {
+        return s.facing == terrane_core::model::Dir::South
+            && s.half == crate::stairs::Half::Bottom;
+    }
+    // A door is its first shape; the other seven are what a swing or a placement makes.
+    if let Some((_, d)) = crate::doors::door_of(id) {
+        return d.index() == 0;
     }
     crate::models::attach_of(id).is_none_or(|a| a == Attach::Floor)
 }

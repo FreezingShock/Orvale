@@ -8,7 +8,7 @@ use std::path::PathBuf;
 /// The actions that have a rebindable bind, in the order of `Settings::keys`. The file names them `key_<action>`.
 /// The game's `keys` module holds the matching `Action` enum; keep the two lists in the same order.
 /// `debug` is the F3 info key (its name predates the rest and is kept so old files still work).
-pub const KEY_ACTIONS: [&str; 36] = [
+pub const KEY_ACTIONS: [&str; 37] = [
     "forward",
     "left",
     "back",
@@ -45,12 +45,13 @@ pub const KEY_ACTIONS: [&str; 36] = [
     "seed_prompt",
     "map",
     "pick_block",
+    "hide_ui",
 ];
 
 /// The bind each action starts with, as text: a winit key name ("KeyW", "Space"), a modifier chord
 /// ("Ctrl+KeyS"), a mouse button ("MouseLeft"), or "none" for an action with no bind. Read by the game's `keys`
 /// module.
-pub const DEFAULT_KEYS: [&str; 36] = [
+pub const DEFAULT_KEYS: [&str; 37] = [
     "KeyW",
     "KeyA",
     "KeyS",
@@ -87,6 +88,7 @@ pub const DEFAULT_KEYS: [&str; 36] = [
     "F7",
     "KeyN",
     "MouseMiddle",
+    "F1",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,6 +112,8 @@ pub struct Settings {
     pub smooth_look: bool,
     /// Head bob while walking, and a small dip of the eye when landing from a fall. Off keeps the camera still.
     pub head_bob: bool,
+    /// A small view shake when the player takes damage. Off keeps the view still.
+    pub screen_shake: bool,
     /// Scale of the menus and the HUD, 0.75 to 1.5. 1.0 is the normal size.
     pub gui_scale: f32,
     /// Sound levels, 0 to 100 percent. Master scales everything. `effects_volume` is the World slider (blocks, feet,
@@ -129,7 +133,7 @@ pub struct Settings {
     /// Leaf quality: 0 solid cubes, 1 holes only, 2 holes and bushy edge (default), 3 fancy (adds inner leaves
     /// and a second bushy layer). Lower is faster on weak GPUs.
     pub leaf_quality: u8,
-    /// Cloud quality: 0 off, 1 low (the default on macOS), 2 high. The volumetric clouds are the most
+    /// Cloud quality: 0 off, 1 low (the default everywhere since 10 Dec; it is the Medium graphics preset), 2 high. The volumetric clouds are the most
     /// expensive part of the sky.
     pub cloud_quality: u8,
     /// Smooth lighting: soft darkening in the corners and creases where blocks meet (ambient occlusion), in the
@@ -196,6 +200,7 @@ impl Default for Settings {
             invert_y: false,
             smooth_look: false,
             head_bob: true,
+            screen_shake: true,
             gui_scale: 1.0,
             master_volume: 80,
             music_volume: 60,
@@ -205,7 +210,7 @@ impl Default for Settings {
             keys: DEFAULT_KEYS.iter().map(|k| k.to_string()).collect(),
             check_updates: true,
             leaf_quality: 2,
-            cloud_quality: if cfg!(target_os = "macos") { 1 } else { 2 },
+            cloud_quality: 1,
             smooth_lighting: true,
             seed_switch: 0,
             memory_mb: 0,
@@ -289,6 +294,7 @@ impl Settings {
                 "invert_y" => s.invert_y = parse_bool(value).unwrap_or(s.invert_y),
                 "smooth_look" => s.smooth_look = parse_bool(value).unwrap_or(s.smooth_look),
                 "head_bob" => s.head_bob = parse_bool(value).unwrap_or(s.head_bob),
+                "screen_shake" => s.screen_shake = parse_bool(value).unwrap_or(s.screen_shake),
                 "gui_scale" => s.gui_scale = value.parse().unwrap_or(s.gui_scale),
                 "master_volume" => s.master_volume = value.parse().unwrap_or(s.master_volume),
                 "music_volume" => s.music_volume = value.parse().unwrap_or(s.music_volume),
@@ -336,6 +342,7 @@ impl Settings {
              invert_y = {}\n\
              smooth_look = {}\n\
              head_bob = {}\n\
+             screen_shake = {}\n\
              gui_scale = {}\n\
              master_volume = {}\n\
              music_volume = {}\n\
@@ -374,6 +381,7 @@ impl Settings {
             self.invert_y,
             self.smooth_look,
             self.head_bob,
+            self.screen_shake,
             self.gui_scale,
             self.master_volume,
             self.music_volume,
@@ -535,12 +543,17 @@ fn finite_or(value: f32, fallback: f32) -> f32 {
 /// The user's config folder for Orvale, created by nobody here; callers create it when they write.
 /// Windows: `%APPDATA%\Orvale`. macOS: `~/Library/Application Support/Orvale`.
 /// Elsewhere: `$XDG_CONFIG_HOME/orvale`, or `~/.config/orvale`.
+/// `ORVALE_CONFIG_DIR`, when set and not empty, replaces all three (the launcher sets it for a graphics test).
 pub fn config_dir() -> Option<PathBuf> {
     let var = |key: &str| {
         std::env::var_os(key)
             .map(PathBuf::from)
             .filter(|p| !p.as_os_str().is_empty())
     };
+    // A benchmark run points the game at its own folder, so it never reads or writes the player's settings.
+    if let Some(dir) = var("ORVALE_CONFIG_DIR") {
+        return Some(dir);
+    }
     if cfg!(windows) {
         Some(var("APPDATA")?.join("Orvale"))
     } else if cfg!(target_os = "macos") {
@@ -765,5 +778,16 @@ mod tests {
             (2, true, false)
         );
         assert_eq!(Settings::from_text("frame_cap = 9").clamped().frame_cap, 2);
+    }
+
+    #[test]
+    fn screen_shake_is_on_by_default_and_round_trips() {
+        assert!(Settings::default().screen_shake);
+        let off = Settings {
+            screen_shake: false,
+            ..Settings::default()
+        };
+        assert!(!Settings::from_text(&off.to_text()).screen_shake);
+        assert!(Settings::from_text(&Settings::default().to_text()).screen_shake);
     }
 }

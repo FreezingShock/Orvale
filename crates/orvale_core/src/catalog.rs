@@ -274,9 +274,13 @@ mod tests {
                 .any(|e| matches!(e.kind, Kind::Block | Kind::Material | Kind::Gear))
         };
         for r in recipe::all() {
+            // A recipe's own key may be a second way's name (`lantern_iron`); what it makes must be real.
+            let made = match r.makes {
+                recipe::Makes::Gear(k) | recipe::Makes::Items { key: k, .. } => k,
+            };
             assert!(
-                kinds(r.key),
-                "recipe {} names nothing in the catalogue",
+                kinds(made),
+                "recipe {} makes {made}, which the catalogue lacks",
                 r.key
             );
             for (key, _) in r.ingredients {

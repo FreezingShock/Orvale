@@ -14,6 +14,7 @@ use orvale_core::character::{dwarf, Kind};
 use orvale_core::character_fx as fx;
 use orvale_core::theme;
 use terrane_core::anim::{Animator, Motion, Pose};
+use terrane_core::block::BlockId;
 use terrane_core::color::mix_rgb;
 use terrane_core::player::{
     EV_AIR_JUMP, EV_EXHAUSTED, EV_HARD_LAND, EV_JUMP, EV_LAND, EV_MANTLE, EV_SLIDE_START,
@@ -204,7 +205,7 @@ impl App {
     }
 
     /// The block the feet stand on, or air when there is none.
-    fn ground_block(&mut self) -> u8 {
+    fn ground_block(&mut self) -> BlockId {
         let f = self.player.body.feet;
         // The feet rest on the top of the block below, so look just under them.
         terrane_core::player::Blocks::block(
@@ -356,7 +357,8 @@ impl App {
             }
         }
         let first = self.player.view == Perspective::First && self.player.blend >= 0.7;
-        if !first || self.game.menu_open() || !self.mode.mode().shows_body() {
+        // The F1 hide takes the held item away with the HUD (instant, it has no edge to slide to).
+        if !first || self.game.menu_open() || !self.mode.mode().shows_body() || self.ui_hidden {
             return;
         }
         let fov = self.settings.fov_rad() * self.player.fov;
@@ -555,9 +557,13 @@ impl App {
                 self.character.time,
                 egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(screen[0], screen[1]) / ppp),
             );
-            if self.player.third() && self.input.grabbed {
+            if self.player.third() && self.input.grabbed && !self.ui_hidden {
                 crosshair(&mut frame, screen);
             }
+        }
+        {
+            let now = self.started.elapsed().as_secs_f32();
+            self.swings.draw(&mut frame, now);
         }
         // The HUD's drops and preview go in before the upload, so they reach the GPU this frame.
         if !self.capture_clean() {
@@ -586,6 +592,16 @@ fn stamina_shot(name: &str) -> Option<f32> {
         "hud_stamina_half" => Some(0.5),
         "hud_stamina_empty" => Some(0.0),
         "hud_stamina_refuse" => Some(0.2),
+        _ => None,
+    }
+}
+
+/// The health a `hud_health_*` capture preset pins the bar to, and the damage label it shows: full, low, or a fresh hit.
+fn health_shot(name: &str) -> Option<(f32, f32)> {
+    match name.split('+').next().unwrap_or("") {
+        "hud_health_full" => Some((1.0, 0.0)),
+        "hud_health_low" => Some((0.3, 0.0)),
+        "hud_health_hit" => Some((0.6, 12.0)),
         _ => None,
     }
 }
@@ -1450,6 +1466,15 @@ impl App {
     /// The line's UI state each frame: the aimed shrine, the sidebar's slide, rolling numbers and old ghosts.
     fn ui_frame(&mut self, now: f64, dt: f32, feet: Vec3, live: bool, shot: Option<&str>) {
         let t = self.started.elapsed().as_secs_f32();
+        // Health presets pin the bar and a damage label, so each one captures the same state every time.
+        if let Some((fraction, label)) = shot.and_then(health_shot) {
+            let max = orvale_core::health::max_health(&orvale_core::stats::totals(&self.profile));
+            self.vitals.hp = max * fraction;
+            self.vitals.label = label;
+            self.vitals.label_age = 0.2;
+            self.vitals.flash = if label > 0.0 { 1.0 } else { 0.0 };
+            self.hud.vitals = self.vitals;
+        }
         let blocked = self.game.menu_open() || self.chat.open || self.hud.pack_open;
         let aimed = if live { self.aimed_button() } else { None };
         // The tooltip and sidebar presets: a sample ledger, Foraging aimed, the sidebar pinned and in.
@@ -1602,7 +1627,7 @@ impl App {
 pub(super) fn skill_drop_count(
     line: &mut ButtonLine,
     ledger: &btn::Ledger,
-    block: u8,
+    block: BlockId,
     cell: [i32; 3],
 ) -> u32 {
     let Some(perk) =
@@ -1617,8 +1642,8 @@ pub(super) fn skill_drop_count(
 /// The floating press text and, near the pad, the stat panel. Drawn in the HUD's egui pass.
 pub(super) fn buttons_ui(ctx: &egui::Context, line: &ButtonLine, ledger: &btn::Ledger, t: f32) {
     use egui::{Align2, Color32, FontFamily, FontId, Id, LayerId, Order, Pos2, Vec2};
-    let painter = ctx.layer_painter(LayerId::new(Order::Background, Id::new("button-line")));
-    let screen = ctx.screen_rect();
+    let painter = ctx.layer_painter(LayerId::new(Order::Background, Id::unique("button-line")));
+    let screen = ctx.content_rect();
     let display = |s: f32| FontId::new(s, FontFamily::Name("display".into()));
     for p in &line.popups {
         let age = (t - p.born) / POPUP_LIFE;
@@ -1678,9 +1703,9 @@ fn spans(
 /// The shrine tooltip: style 2 (sharp chamfered plate, lined border, gold accents), right of the crosshair.
 fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
     use crate::menu::look::{alpha, body_font, display_font};
-    use egui::{Align2, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
-    let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("button-tip")));
-    let screen = ctx.screen_rect();
+    use egui::{Align2, Id, LayerId, Order, Pos2, Rect, Vec2};
+    let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("button-tip")));
+    let screen = ctx.content_rect();
     let skill_c = blook::colour(tip.skill);
     let w = 330.0;
     let rows = 8.0 + tip.perks.len() as f32;
@@ -1692,7 +1717,7 @@ fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
         .unwrap_or(screen.center());
     let origin = crate::menu::tooltip::follow_pos(
         ctx,
-        Id::new("button_tip_pos"),
+        Id::unique("button_tip_pos"),
         pointer,
         Vec2::new(w, h),
         Vec2::new(16.0, 16.0),
@@ -1901,9 +1926,9 @@ pub(super) fn buttons_sidebar(
         return;
     }
     let ease = 1.0 - (1.0 - line.side).powi(3);
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let below = ctx
-        .data(|d| d.get_temp::<f32>(Id::new(TOP_LEFT_BOTTOM)))
+        .data(|d| d.get_temp::<f32>(Id::unique(TOP_LEFT_BOTTOM)))
         .map_or(screen.top() + 16.0, |b| b + 12.0);
     let w = 300.0;
     let x0 = screen.left() + 16.0 - (1.0 - ease) * (w + 20.0);
@@ -1928,11 +1953,14 @@ pub(super) fn buttons_sidebar(
     if crate::menu::liquid::on(ctx) {
         crate::menu::liquid::sheet(ctx, r);
     } else {
-        ctx.layer_painter(LayerId::new(Order::Background, Id::new("button-side-bg")))
-            .extend(look::panel_shapes(r));
+        ctx.layer_painter(LayerId::new(
+            Order::Background,
+            Id::unique("button-side-bg"),
+        ))
+        .extend(look::panel_shapes(r));
     }
     let p = ctx
-        .layer_painter(LayerId::new(Order::Foreground, Id::new("button-side")))
+        .layer_painter(LayerId::new(Order::Foreground, Id::unique("button-side")))
         .with_clip_rect(r);
     let a = ease;
     let left = r.left() + 18.0;
