@@ -66,3 +66,15 @@ the first real change goes to the coordinator for the "Run pending GPU checks on
   caching the nearest result per column (not per query) is the test to run first.
 - `mesh_padded_core` is now the largest self cost (83.2G, 24.8%). Profile it by line with a `debug = 1` build before
   any change (the blend lane owns the fringe code).
+
+## Result of the line profile and the surface memo (10 Dec 2026)
+
+- Debug-info callgrind on `bench 7` (main at 66e08bd): `Terrain::shape` is 45% inclusive (150G), `fbm` 21%,
+  `rivernet::nearest` 11%, `terrain::offshore` 3.5%, `mesh_padded_core` 27% inclusive, of which its self time is spread
+  over several lines (block.rs, range.rs, cmp.rs). `noise::value` is already inlined and uses a truncating floor, so a
+  cut there means fewer calls, not a faster call.
+- Landed: `Terrain::surface` keeps a per-thread memo of full surfaces keyed by the bit pattern of (x, z) and the seed,
+  as the shore memo already does. A pure function, so output is identical: digests for seeds 7, 2026 and 1 match.
+  Callgrind on `bench 7`: 334.88G to 306.26G Ir (-8.5%). Wall clock on the 4-core box: generate 3.12 s to 2.72 s
+  (one run each, box swings about 30%).
+- Not done: the mesh self time and a PC run. The PC run waits on the coordinator.
