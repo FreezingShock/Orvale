@@ -77,6 +77,32 @@ fn grey_of(c: Rgb) -> Rgb {
 /// Draws a one-colour glyph: `X` is `main`, `x` a light edge toward white, `d` a shade. Under it, the same glyph in a
 /// dark version of `main` sits one cell down and right: a hard 1 cell drop shadow. Every cell is a whole number of
 /// points at an integer `px`, with no outline and no smoothing, so the edges stay crisp.
+/// Draws `s` so the centre of its ink (the set pixels, not the whole 14 by 14 grid) sits on `centre`. A glyph whose
+/// art sits to one side of its grid (General's figure, Foraging's axe) then looks centred in its slot. The offset is
+/// in whole cells, so the pixels stay crisp; the one-cell drop shadow is not counted.
+pub fn draw_mono_centred(p: &Painter, s: &Mono, main: Rgb, centre: Pos2, px: f32) {
+    let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0usize, 0usize);
+    for (y, row) in s.iter().enumerate() {
+        for (x, ch) in row.bytes().enumerate() {
+            if ch != b'.' {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x);
+                y1 = y1.max(y);
+            }
+        }
+    }
+    if x0 > x1 || y0 > y1 {
+        return draw_mono(p, s, main, centre, px);
+    }
+    // Ink centre in cells from the grid's top left: the middle of the lit range, edges included.
+    let cx = (x0 + x1 + 1) as f32 / 2.0;
+    let cy = (y0 + y1 + 1) as f32 / 2.0;
+    let origin = centre - Vec2::new(cx * px, cy * px);
+    let origin = Pos2::new(origin.x.round(), origin.y.round());
+    draw_mono(p, s, main, origin, px);
+}
+
 pub fn draw_mono(p: &Painter, s: &Mono, main: Rgb, at: Pos2, px: f32) {
     let light = lerp(main, [255, 255, 255], 0.35);
     let shade = lerp(main, [0, 0, 0], 0.55);

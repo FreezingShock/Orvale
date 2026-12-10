@@ -444,7 +444,7 @@ fn lerp(a: Rgb, b: Rgb, t: f32) -> Rgb {
 }
 
 /// The pixel size of a sprite drawn `px` wide, outline included.
-/// The Profile skill icon keys and their skills, for the colour of a glyph.
+/// The skill glyph keys that have a profile skill, and their skills, for the colour of a glyph.
 const SKILL_KEYS: [(&str, Skill); 6] = [
     ("skill_general", Skill::General),
     ("skill_combat", Skill::Combat),
@@ -453,6 +453,21 @@ const SKILL_KEYS: [(&str, Skill); 6] = [
     ("skill_mining", Skill::Mining),
     ("skill_foraging", Skill::Foraging),
 ];
+
+/// The colour of a skill glyph: its skill's chat colour (the profile tiles' colour). Enchanting, Carpentry and Special
+/// are not profile skills yet, so each gets its own chat colour.
+fn glyph_hue(key: &str) -> Rgb {
+    use orvale_core::chat_palette::Chat;
+    match key {
+        "skill_enchanting" => Chat::LightPurple.rgb(),
+        "skill_carpentry" => Chat::Blue.rgb(),
+        "skill_special" => Chat::Gold.rgb(),
+        _ => SKILL_KEYS
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map_or(theme::STONE, |(_, s)| profile_page::skill_hue(*s)),
+    }
+}
 
 fn sprite_size(px: f32) -> f32 {
     14.0 * px
@@ -464,13 +479,12 @@ fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
     // The skill icons are Nate's own glyphs (14 by 14), drawn flat in the skill's colour at a whole-number scale, in
     // the same footprint as the 12 pixel sprite with its outline.
     if let Some(g) = orvale_core::glyphs::skill_glyph(key) {
-        let skill = SKILL_KEYS.iter().find(|(k, _)| *k == key).map(|(_, s)| *s);
-        let hue = skill.map_or(theme::STONE, profile_page::skill_hue);
+        let hue = glyph_hue(key);
         let tint = if grey { [110, 108, 120] } else { hue };
         let cell = px.floor().max(1.0);
-        // Centre the glyph and its one cell drop shadow in the sprite's footprint.
-        let off = (14.0 * px - 15.0 * cell) / 2.0;
-        terrane_app::menu::sprite::draw_mono(p, g, tint, at + Vec2::splat(off), cell);
+        // Centre the glyph's ink in the sprite's footprint (the shared helper, not a per-slot offset).
+        let centre = at + Vec2::splat(sprite_size(px) / 2.0);
+        terrane_app::menu::sprite::draw_mono_centred(p, g, tint, centre, cell);
         return;
     }
     let s = profile_page::icon(key).unwrap_or_else(|| sprites::get(key));
@@ -706,7 +720,10 @@ fn slot(
             ..look_
         },
     );
-    let has_small = (!small.is_empty() || pips.is_some()) && look_.badge.is_none();
+    // A skill glyph tile is icon only: its name and level sit in the caption under it, so the icon is centred in the
+    // tile with no text or pips inside.
+    let glyph = orvale_core::glyphs::skill_glyph(key).is_some();
+    let has_small = !glyph && (!small.is_empty() || pips.is_some()) && look_.badge.is_none();
     let s = sprite_size(PX);
     let top = if has_small {
         face.top() + 2.0
@@ -759,7 +776,7 @@ fn slot(
             col(theme::SHADE, 1.0),
         );
         p.text(at, Align2::RIGHT_BOTTOM, &text, font, ink);
-    } else if let Some(n) = pips {
+    } else if let Some(n) = pips.filter(|_| !glyph) {
         let y = face.bottom() - 6.0;
         for i in 0..5 {
             let r = Rect::from_center_size(
@@ -778,7 +795,7 @@ fn slot(
                 );
             }
         }
-    } else if !small.is_empty() {
+    } else if !small.is_empty() && !glyph {
         // The tag shrinks to fit the slot.
         let size = 10.5;
         let w = plate::measure(p, small, body_font(size));

@@ -28,6 +28,18 @@ pub const RANDOM_MAX: u64 = 10_000;
 /// A random seed in 0 to `RANDOM_MAX`: the clock, a counter, and a mix step so two picks in a row differ.
 pub fn random() -> u64 {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
+    // TERRANE_SWITCH_SEEDS=5,2026,99: each random pick takes the next seed of the list, then starts over. For
+    // repeatable switch checks (the F6 key and the Random seed button both come here).
+    if let Ok(list) = std::env::var("TERRANE_SWITCH_SEEDS") {
+        let seeds: Vec<u64> = list
+            .split(',')
+            .filter_map(|t| t.trim().parse().ok())
+            .collect();
+        if !seeds.is_empty() {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            return seeds[NEXT.fetch_add(1, Ordering::Relaxed) as usize % seeds.len()];
+        }
+    }
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)

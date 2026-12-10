@@ -129,6 +129,8 @@ const CONTROLS: [(&str, &str); 9] = [
 ];
 
 fn main() -> eframe::Result {
+    // Group this window with the pinned Orvale shortcut on the taskbar (see orvale_core::taskbar).
+    orvale_core::taskbar::set_app_id();
     // `orvale_launcher --refresh-panoramas`: bake the carousel's pictures now, with no window, then exit.
     if std::env::args().any(|arg| arg == "--refresh-panoramas") {
         let settings = Settings::load();

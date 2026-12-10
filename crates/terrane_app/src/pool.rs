@@ -193,9 +193,9 @@ pub struct Page {
     pub args: wgpu::Buffer,
     /// Per kind, the draw position of each slot (see `draw_rank`), read by the culling pass.
     pub order: wgpu::Buffer,
-    /// Connected-ground fringe table: three u32 per 6 vertices (quad k of a chunk sits at vertex 6k of its span). Word
-    /// 3k is the mask and U-axis spill word, 3k+1 the grass tint, 3k+2 the V-axis spill word (mesh.rs `expand`). Only
-    /// written when `TERRANE_BLEND=1`; otherwise it is twelve bytes and unused. Bound as group 2 for the chunk draws.
+    /// Connected-ground fringe table: four u32 per 6 vertices (quad k of a chunk sits at vertex 6k of its span). Word
+    /// 4k is the mask and U-axis spill word, 4k+1 its grass tint, 4k+2 the V-axis spill word, 4k+3 its grass tint
+    /// (mesh.rs `expand`). Only written when `TERRANE_BLEND=1`; otherwise it is sixteen bytes and unused. Bound as group 2 for the chunk draws.
     pub fringe: wgpu::Buffer,
     pub fringe_bind: wgpu::BindGroup,
     ranges: RangeAlloc,
@@ -234,7 +234,7 @@ impl Page {
         let fringe_slots = if blend { vertices as u64 / 6 } else { 1 };
         let fringe = buffer(
             "chunk fringe",
-            fringe_slots * 12,
+            fringe_slots * 16,
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         );
         let fringe_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -783,7 +783,7 @@ impl Pool {
         if self.blend && !fringe.is_empty() {
             queue.write_buffer(
                 &p.fringe,
-                (first / 6) as u64 * 12,
+                (first / 6) as u64 * 16,
                 bytemuck::cast_slice(fringe),
             );
         }
@@ -869,8 +869,14 @@ impl Pool {
 
     /// Forgets every chunk. Records are left as they are: slots above the high-water marks are never read.
     pub fn clear(&mut self) {
-        self.chunks.clear();
         self.shown.clear();
+        // A big map is freed on another thread: dropping tens of thousands of entries cost the main thread milliseconds.
+        let old = std::mem::take(&mut self.chunks);
+        if old.len() > 256 {
+            let _ = std::thread::Builder::new()
+                .name("pool-free".into())
+                .spawn(move || drop(old));
+        }
         for p in &mut self.pages {
             p.ranges.reset();
             for s in &mut p.slots {

@@ -75,17 +75,17 @@ impl Cat {
         }
     }
 
-    /// The category's icon. The five skills reuse their skill icons; General and Special have their own.
+    /// The category's icon: Nate's glyph for it (`glyphs::skill_glyph`), in the skill's chat colour.
     pub const fn sprite(self) -> &'static str {
         match self {
-            Cat::Combat => "blade",
-            Cat::Fishing => "rod",
-            Cat::Foraging => "axe",
-            Cat::Mining => "pick",
-            Cat::Farming => "sickle",
+            Cat::Combat => "skill_combat",
+            Cat::Fishing => "skill_fishing",
+            Cat::Foraging => "skill_foraging",
+            Cat::Mining => "skill_mining",
+            Cat::Farming => "skill_farming",
             Cat::General => "skill_general",
-            Cat::Special => "ember",
-            Cat::Carpentry => "hammer",
+            Cat::Special => "skill_special",
+            Cat::Carpentry => "skill_carpentry",
         }
     }
 

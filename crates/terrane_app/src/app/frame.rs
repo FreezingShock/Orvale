@@ -80,10 +80,16 @@ impl App {
         let t_frame = Instant::now();
         let mut lap = crate::frame_stats::Lap::start();
         crate::startup::mark("frame_start");
+        self.poll_switch();
         self.capture_pose();
+        // The menu span splits into the script step and the menu step, so a slow frame names which one took the time.
+        let t_script = Instant::now();
         self.script_frame();
+        let script_ms = t_script.elapsed().as_secs_f32() * 1e3;
         self.game.set_hub_time(self.sky.time);
+        let t_menu = Instant::now();
         self.menu_frame();
+        let menu_ms = t_menu.elapsed().as_secs_f32() * 1e3;
         lap.end(crate::frame_stats::MENU);
         crate::startup::mark("menu_frame");
         self.sync_world_view();
@@ -126,10 +132,15 @@ impl App {
         }
         self.sky_step(dt);
         lap.end(crate::frame_stats::PLAYER);
+        let t_aim = Instant::now();
         self.update_aim();
+        let aim_ms = t_aim.elapsed().as_secs_f32() * 1e3;
         self.button_frame();
+        let t_mine = Instant::now();
         let crack = self.update_mining(dt);
+        let mine_ms = t_mine.elapsed().as_secs_f32() * 1e3;
         lap.end(crate::frame_stats::AIM);
+        let aim_split = (aim_ms, mine_ms);
         let (fwd, right, up) = self.frame_view();
         let (fwd, right, up) = self.shaken(fwd, right, up);
         self.build_character_frame();
@@ -612,6 +623,22 @@ impl App {
         if let Some(fs) = self.frame_stats.as_mut() {
             let [acquire, submit, present] = gpu.waits;
             let total = t_frame.elapsed().as_secs_f32() * 1e3;
+            // A frame over 50 ms goes to the chunk log with each span, so a stall names the span that took it.
+            if total > 50.0 {
+                let shown: Vec<String> = spans
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, ms)| **ms >= 1.0)
+                    .map(|(i, ms)| format!("{}={ms:.0}", crate::frame_stats::SPAN_NAMES[i]))
+                    .collect();
+                crate::pool::log_mark(&format!(
+                    "slow frame {total:.0} ms: recv {recv_ms:.0} pump {pump_ms:.0} acquire {acquire:.0} present {present:.0} script {script_ms:.0} menu {menu_ms:.0} (open {}) aim {:.0} mining {:.0} [{}]",
+                    self.game.menu_open(),
+                    aim_split.0,
+                    aim_split.1,
+                    shown.join(" ")
+                ));
+            }
             let parts = crate::frame_stats::Parts {
                 cpu: (total - acquire - present).max(0.0),
                 recv: recv_ms,

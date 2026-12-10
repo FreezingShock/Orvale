@@ -119,6 +119,12 @@ pub enum Check {
     Holes {
         max: u32,
     },
+    /// At most `max` world threads are alive: the current one and any retired one still saving.
+    WorldThreads(usize),
+    /// No seed switch is building or waiting (`expect switch_idle`).
+    SwitchIdle,
+    /// At least `0` chunks are in the pool (`expect chunks 500`): the world has loaded.
+    Chunks(usize),
     /// The player's health is within `min` and `max` (inclusive).
     Health {
         min: f32,
@@ -675,6 +681,11 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             min: num(min)?,
             max: num(max)?,
         }))),
+        ["expect", "world_threads", n] => {
+            ops.push(Op::Act(Act::Expect(Check::WorldThreads(num::<usize>(n)?))))
+        }
+        ["expect", "switch_idle"] => ops.push(Op::Act(Act::Expect(Check::SwitchIdle))),
+        ["expect", "chunks", n] => ops.push(Op::Act(Act::Expect(Check::Chunks(num::<usize>(n)?)))),
         ["expect", "pos", x, y, z] => ops.push(Op::Act(Act::Expect(Check::Pos {
             at: [num(x)?, num(y)?, num(z)?],
             tol: 0.5,

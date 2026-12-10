@@ -204,6 +204,7 @@ pub(crate) fn start_world(
     seed: u64,
     view: (i32, u8),
     leaf: u8,
+    plan: Option<Arc<terrane_core::plan::WorldPlan>>,
 ) -> (
     mpsc::Sender<Cmd>,
     mpsc::Receiver<Msg>,
@@ -229,7 +230,16 @@ pub(crate) fn start_world(
     let thread = std::thread::Builder::new()
         .name("world".into())
         .spawn(move || {
-            worker(seed, view, leaf, world_rx, world_tx, &feed, world_backlog);
+            worker(
+                seed,
+                view,
+                leaf,
+                plan,
+                world_rx,
+                world_tx,
+                &feed,
+                world_backlog,
+            );
             // The map saves its tiles on the way out; wait for it, so a quit that joins this thread finds them saved.
             let _ = feed.send(crate::map::Feed::Quit);
             let _ = map_thread.join();
@@ -270,6 +280,7 @@ fn worker(
     seed: u64,
     mut view: (i32, u8),
     mut leaf: u8,
+    plan: Option<Arc<terrane_core::plan::WorldPlan>>,
     rx: mpsc::Receiver<Cmd>,
     tx: mpsc::Sender<Msg>,
     map: &mpsc::Sender<crate::map::Feed>,
@@ -316,10 +327,13 @@ fn worker(
         );
     }
     let mut world = World::with_plan(
-        std::sync::Arc::new(terrane_core::plan::WorldPlan::with_spawn(
-            seed,
-            &orvale_core::village::SPAWN,
-        )),
+        // A seed switch hands over the plan the window already built; a first start builds its own here.
+        plan.unwrap_or_else(|| {
+            std::sync::Arc::new(terrane_core::plan::WorldPlan::with_spawn(
+                seed,
+                &orvale_core::village::SPAWN,
+            ))
+        }),
         budget.world_bytes,
         store,
     )

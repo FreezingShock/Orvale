@@ -42,7 +42,16 @@ impl App {
         run.settled_frame(self.world_settled(), why, now);
         run.aim_frame(self.aimed_name(), now);
         for act in run.advance(now) {
+            let what = match &act {
+                Act::Key { code, pressed } => format!("key {code:?} {pressed}"),
+                _ => "other".to_string(),
+            };
+            let t_act = Instant::now();
             self.script_act(&mut run, act);
+            let ms = t_act.elapsed().as_secs_f32() * 1e3;
+            if ms > 15.0 {
+                crate::pool::log_mark(&format!("script act {what} took {ms:.0} ms"));
+            }
         }
         self.script = Some(run);
     }
@@ -372,6 +381,28 @@ impl App {
                     got == item,
                     format!("expect gear {slot} {want} (got {shown})"),
                 )
+            }
+            Check::WorldThreads(max) => {
+                let alive = self.retired.iter().filter(|t| !t.is_finished()).count()
+                    + usize::from(self.world_thread.is_some());
+                (
+                    alive <= *max,
+                    format!("expect world_threads at most {max} (got {alive})"),
+                )
+            }
+            Check::SwitchIdle => {
+                let idle = self.switch_idle();
+                (
+                    idle,
+                    format!(
+                        "expect switch_idle (got {})",
+                        if idle { "idle" } else { "busy" }
+                    ),
+                )
+            }
+            Check::Chunks(min) => {
+                let n = self.gpu.as_ref().map_or(0, |g| g.pool.chunks.len());
+                (n >= *min, format!("expect chunks at least {min} (got {n})"))
             }
             Check::Health { min, max } => {
                 let hp = self.vitals.hp;
