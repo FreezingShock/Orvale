@@ -1286,6 +1286,7 @@ pub fn show(
                     need: 100_000,
                     rgb: [0xFF, 0xAA, 0x00],
                     percent: true,
+                    footer: Some("Click to view!"),
                 }),
             },
             at,
@@ -2141,6 +2142,8 @@ pub struct TipBar<'a> {
     pub rgb: [u8; 3],
     /// Adds a `Progress: 52%` line above the bar.
     pub percent: bool,
+    /// A yellow line under a second divider, such as `Click to view!` (the Collections menu only).
+    pub footer: Option<&'a str>,
 }
 
 /// The game's painter for label tooltips; registered once at start (`set_label_tips`).

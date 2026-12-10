@@ -82,6 +82,7 @@ fn collection_bar(label: &str, have: u64, need: u64) -> terrane_app::hud::TipBar
         need,
         rgb: theme::GLOW,
         percent: false,
+        footer: Some("Click to view!"),
     }
 }
 /// The one-line banner under a page's header.
@@ -2200,7 +2201,11 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         + t.bar.as_ref().map_or(0.0, |(l, h, n)| {
             crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n))
         })
-        + if t.hint.is_empty() { 10.0 } else { 38.0 };
+        + if t.hint.is_empty() || t.bar.is_some() {
+            10.0
+        } else {
+            38.0
+        };
     let screen = ctx.content_rect();
     // Follow the cursor, below and to its right; flip to the left or above near an edge. A capture has no
     // cursor, so it sits beside the slot.
@@ -2346,7 +2351,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             &bar,
         );
     }
-    if !t.hint.is_empty() {
+    if !t.hint.is_empty() && t.bar.is_none() {
         cy += 8.0;
         p.line_segment(
             [Pos2::new(x0, cy), Pos2::new(full.right() - 22.0, cy)],
