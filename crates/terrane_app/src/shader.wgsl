@@ -367,14 +367,14 @@ fn leaf_texels(dist: f32) -> f32 {
     return 1.0;
 }
 
-// Leaf cards (kind 7) stand in for each leaf block's own face (kind 5): the faces are dropped and the cards drawn.
-// Past CARD_NEAR (blocks) the cards are dropped and the faces come back, so the distant canopy stays a solid mass of
-// holed faces. Both use the texel holes below.
-const CARD_NEAR = 48.0;
+// A face under fins keeps only FACE_HOLES of its texels as holes near the eye, so the canopy reads as a mass.
+const FACE_HOLES = 0.12;
 // Bushy fins (kind 7) drop past FIN_FAR blocks, where they are a pixel or two of silhouette. FIN_TIP is the extra
 // hole share at a fin's outer edge.
 const FIN_FAR = 110.0;
-const FIN_TIP = 0.4;
+const FIN_TIP = 0.45;
+// A fin is dense at its root, like the packs' "bush" texture.
+const FIN_HOLES = 0.15;
 
 // Leaves take no dither crossfade (decision 2026-12-04), but both rings still draw them across the band where two
 // levels meet, so coarse leaf cells (up to 8 blocks wide) stood in the middle of the finer ring's trees. Instead the
@@ -400,14 +400,11 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
     let seasonal = in.seasonal;
     var tint = vec3<f32>(1.0);
     let dist = length(in.world - g.cam.xyz);
-    // Kind 6 is a leaf card (TERRANE_CARD_STYLE=soft or classic). Kind 7 is a bushy fin (the default, mesh.rs
-    // push_fins): it grows out of a face that stays drawn, so it can drop at a longer range than a card.
+    // Kind 5 is a leaf block's face under fins: dense like the bushy packs' solid cube (FACE_HOLES near, the
+    // usual holes from FIN_FAR on, where the fins are gone). Kind 7 is a bushy fin (mesh.rs push_fins).
     let is_fin = kind == 7u;
-    if (kind == 5u) {
-        if (dist < CARD_NEAR) { discard; }
-        kind = 1u;
-    } else if (kind == 6u) {
-        if (dist >= CARD_NEAR) { discard; }
+    let dense = kind == 5u;
+    if (dense) {
         kind = 1u;
     } else if (is_fin) {
         if (dist >= FIN_FAR) { discard; }
@@ -434,6 +431,7 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         if (kind == 2u) { share = HOLES_INNER; }
         if (kind == 3u) { share = HOLES_SHELL; }
         if (kind == 4u) { share = HOLES_SHELL2; }
+        if (dense) { share = mix(FACE_HOLES, HOLES_OUTER, smoothstep(0.6 * FIN_FAR, FIN_FAR, dist)); }
         // Far canopies keep their holes but fewer, so a distant forest still reads as a mass.
         share = share - 0.12 * smoothstep(120.0, 400.0, dist);
         // Coarse levels have no inner layer behind the holes, so a hole there is a see-through gap in the canopy:
@@ -445,7 +443,7 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         if (is_fin) {
             let along = in.world[axis];
             let out_d = abs(along - round(along));
-            share = share + FIN_TIP * smoothstep(0.1, 0.5, out_d);
+            share = FIN_HOLES + FIN_TIP * smoothstep(0.1, 0.5, out_d);
         }
         // Oak and birch thin out in winter: bare branches show through.
         if (seasonal == 1u) { share = share + winter_thin(); }
