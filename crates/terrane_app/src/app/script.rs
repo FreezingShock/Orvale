@@ -16,7 +16,16 @@ impl App {
         run.landed_frame(self.player.body.on_ground, now);
         run.aim_frame(self.aimed_name(), now);
         for act in run.advance(now) {
+            let what = match &act {
+                Act::Key { code, pressed } => format!("key {code:?} {pressed}"),
+                _ => "other".to_string(),
+            };
+            let t_act = Instant::now();
             self.script_act(&mut run, act);
+            let ms = t_act.elapsed().as_secs_f32() * 1e3;
+            if ms > 15.0 {
+                crate::pool::log_mark(&format!("script act {what} took {ms:.0} ms"));
+            }
         }
         self.script = Some(run);
     }

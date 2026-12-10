@@ -627,7 +627,8 @@ impl App {
                     .map(|(i, ms)| format!("{}={ms:.0}", crate::frame_stats::SPAN_NAMES[i]))
                     .collect();
                 crate::pool::log_mark(&format!(
-                    "slow frame {total:.0} ms: recv {recv_ms:.0} pump {pump_ms:.0} acquire {acquire:.0} present {present:.0} script {script_ms:.0} menu {menu_ms:.0} aim {:.0} mining {:.0} [{}]",
+                    "slow frame {total:.0} ms: recv {recv_ms:.0} pump {pump_ms:.0} acquire {acquire:.0} present {present:.0} script {script_ms:.0} menu {menu_ms:.0} (open {}) aim {:.0} mining {:.0} [{}]",
+                    self.game.menu_open(),
                     aim_split.0,
                     aim_split.1,
                     shown.join(" ")

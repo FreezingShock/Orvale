@@ -5,6 +5,25 @@ mod biome;
 mod character;
 mod chat_keys;
 mod switch_gate;
+
+/// A world started ahead of a seed switch. It generates around its spawn until enough of it has arrived to swap.
+struct Staged {
+    seed: u64,
+    plan: Arc<WorldPlan>,
+    to_world: mpsc::Sender<Cmd>,
+    from_world: mpsc::Receiver<Msg>,
+    thread: std::thread::JoinHandle<()>,
+    link: crate::map::Link,
+    backlog: Arc<std::sync::atomic::AtomicUsize>,
+    since: Instant,
+}
+
+/// Finest-level chunks near the player that count the plaza as filled (a plaza at height has few: 9-14 seen).
+const PLAZA_FILLED_CHUNKS: usize = 8;
+
+/// Mesh, solid and prop messages a staged world must have ready before the swap, and the longest it may take.
+const PREFETCH_READY_MSGS: usize = 64;
+const PREFETCH_MAX_WAIT: Duration = Duration::from_millis(2500);
 mod frame;
 mod hand;
 mod input;
@@ -73,6 +92,11 @@ struct App {
     pending_switch: Option<mpsc::Receiver<(u64, Arc<WorldPlan>)>>,
     /// Keeps spammed switch requests to one running plan build and the newest target.
     switch_gate: switch_gate::SwitchGate,
+    /// The next world, started and generating at its spawn while the old one still runs (`TERRANE_SWITCH_PREFETCH`).
+    staged: Option<Staged>,
+    /// When the latest switch was asked for, and when it swapped: for the click-to-filled log line.
+    switch_asked: Option<Instant>,
+    switch_swapped: Option<Instant>,
     /// Where the eye is and which way it looks.
     player: Player,
     /// The keys held down and whether the mouse is captured.
@@ -277,6 +301,9 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         retired: Vec::new(),
         pending_switch: None,
         switch_gate: Default::default(),
+        staged: None,
+        switch_asked: None,
+        switch_swapped: None,
         player: Player::new(pos, start_yaw, start_pitch),
         input: Input {
             map: keymap,
@@ -362,6 +389,10 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     if let Some(t) = app.world_thread.take() {
         let _ = app.to_world.send(Cmd::Quit);
         let _ = t.join();
+    }
+    if let Some(st) = app.staged.take() {
+        let _ = st.to_world.send(Cmd::Quit);
+        let _ = st.thread.join();
     }
     for t in app.retired.drain(..) {
         let _ = t.join();
@@ -498,6 +529,14 @@ impl App {
     /// ready, so no frame waits on it; the old world keeps drawing meanwhile. Spammed requests (F6 held down) keep
     /// one build running and swap to the newest seed (`SwitchGate`).
     fn set_seed(&mut self, seed: u64) {
+        self.switch_asked = Some(Instant::now());
+        // Asking for the world that is open while a switch away from it is still in flight: stay, and drop the
+        // switch. (Under spam this took the synchronous path: a plan build and a save on the main thread, 80-150 ms.)
+        if seed == self.seed && (self.pending_switch.is_some() || self.staged.is_some()) {
+            self.switch_gate.cancel();
+            self.drop_staged();
+            return;
+        }
         if self.fast_switch(seed) {
             if self.switch_gate.request(seed) {
                 self.start_plan_build(seed);
@@ -507,33 +546,112 @@ impl App {
         // A synchronous switch (capture, same seed, fast path off) wins over anything still being built.
         self.switch_gate.cancel();
         let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN));
-        self.finish_switch(seed, plan, true);
+        self.drop_staged();
+        self.finish_switch(seed, plan, true, None);
     }
 
-    /// True when no seed switch is building or waiting.
+    /// True when no seed switch is building, waiting or staged.
     pub(super) fn switch_idle(&self) -> bool {
-        self.pending_switch.is_none()
+        self.pending_switch.is_none() && self.staged.is_none()
     }
 
-    /// Swaps to a finished switch plan, if one is ready. Called once per frame.
-    pub(super) fn poll_switch(&mut self) {
-        let Some(rx) = self.pending_switch.as_ref() else {
-            return;
-        };
-        let Ok((seed, plan)) = rx.try_recv() else {
-            return;
-        };
-        self.pending_switch = None;
-        match self.switch_gate.done(seed) {
-            switch_gate::Done::Swap(s) if s != self.seed => self.finish_switch(s, plan, false),
-            switch_gate::Done::Swap(_) | switch_gate::Done::Drop => {}
-            switch_gate::Done::Rebuild(q) => self.start_plan_build(q),
+    /// Whether switches start the new world early (`TERRANE_SWITCH_PREFETCH`, on unless set to 0).
+    fn prefetch_on() -> bool {
+        std::env::var("TERRANE_SWITCH_PREFETCH").map_or(true, |v| v != "0")
+    }
+
+    /// Throws a staged world away: it is asked to quit, and joined at exit like any retired one.
+    fn drop_staged(&mut self) {
+        if let Some(st) = self.staged.take() {
+            let _ = st.to_world.send(Cmd::Quit);
+            self.retired.push(st.thread);
         }
+    }
+
+    /// Takes a finished plan (starting that world early), and swaps to a staged world once enough of it has loaded.
+    /// Called once per frame.
+    pub(super) fn poll_switch(&mut self) {
+        if let Some(rx) = self.pending_switch.as_ref() {
+            if let Ok((seed, plan)) = rx.try_recv() {
+                self.pending_switch = None;
+                match self.switch_gate.done(seed) {
+                    switch_gate::Done::Swap(s) if s != self.seed => {
+                        if Self::prefetch_on() {
+                            self.stage_world(s, plan);
+                        } else {
+                            self.finish_switch(s, plan, false, None);
+                        }
+                    }
+                    switch_gate::Done::Swap(_) | switch_gate::Done::Drop => {}
+                    switch_gate::Done::Rebuild(q) => self.start_plan_build(q),
+                }
+            }
+        }
+        // The plaza counts as filled once 8 full-detail chunks are in the pool near the player.
+        if let (Some(swapped), Some(gpu)) = (self.switch_swapped, self.gpu.as_ref()) {
+            let near = self.loaded_near(gpu);
+            if near >= PLAZA_FILLED_CHUNKS {
+                let asked = self.switch_asked.map_or(0.0, |a| a.elapsed().as_secs_f32() * 1e3);
+                crate::pool::log_mark(&format!(
+                    "switch: plaza filled {:.0} ms after the swap, {asked:.0} ms after the request ({near} chunks)",
+                    swapped.elapsed().as_secs_f32() * 1e3
+                ));
+                self.switch_swapped = None;
+            } else if swapped.elapsed().as_secs_f32() > 5.0 {
+                let total = gpu.pool.chunks.len();
+                let finest = gpu.pool.chunks.keys().filter(|p| p.lod == 0).count();
+                crate::pool::log_mark(&format!(
+                    "switch: plaza NOT filled after 5 s: {near} finest chunks within 48 blocks, {finest} finest and {total} in all, eye {:.0} {:.0} {:.0}",
+                    self.player.pos.x, self.player.pos.y, self.player.pos.z
+                ));
+                self.switch_swapped = None;
+            }
+        }
+        let ready = self.staged.as_ref().is_some_and(|st| {
+            st.backlog.load(std::sync::atomic::Ordering::Relaxed) >= PREFETCH_READY_MSGS
+                || st.since.elapsed() >= PREFETCH_MAX_WAIT
+        });
+        if ready {
+            if let Some(st) = self.staged.take() {
+                let (seed, plan) = (st.seed, st.plan.clone());
+                self.finish_switch(seed, plan, false, Some(st));
+            }
+        }
+    }
+
+    /// Starts the world for `seed` generating around its spawn, while the old world keeps running.
+    fn stage_world(&mut self, seed: u64, plan: Arc<WorldPlan>) {
+        self.drop_staged();
+        let view = (self.settings.view_distance, self.settings.detail_levels);
+        let (to_world, from_world, thread, link, backlog) = worker::start_world(
+            seed,
+            view,
+            self.settings.effective_leaf_quality(self.saver()),
+            Some(plan.clone()),
+        );
+        let (eye, _, _) = orvale_core::village::spawn_view(plan.landmarks[0].ground);
+        let _ = to_world.send(Cmd::Camera([eye[0] as i32, eye[1] as i32, eye[2] as i32]));
+        self.staged = Some(Staged {
+            seed,
+            plan,
+            to_world,
+            from_world,
+            thread,
+            link,
+            backlog,
+            since: Instant::now(),
+        });
     }
 
     /// The switch itself. With `sync_save` the old world is saved first and a failed save cancels the switch so no
     /// edit is dropped. Without it the old thread saves on its way out (`Cmd::Quit` saves), off the main thread.
-    fn finish_switch(&mut self, seed: u64, plan: Arc<WorldPlan>, sync_save: bool) {
+    fn finish_switch(
+        &mut self,
+        seed: u64,
+        plan: Arc<WorldPlan>,
+        sync_save: bool,
+        staged: Option<Staged>,
+    ) {
         let t0 = Instant::now();
         // The old world's player is saved before the seed changes.
         self.save_player();
@@ -571,13 +689,18 @@ impl App {
         // The new world's own player (a new world starts a new player at its spawn).
         self.load_player(seed);
         crate::pool::log_mark(&format!("switch: load_player {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
-        let view = (self.settings.view_distance, self.settings.detail_levels);
-        let (to_world, from_world, thread, map_link, backlog) = worker::start_world(
-            seed,
-            view,
-            self.settings.effective_leaf_quality(self.saver()),
-            Some(plan),
-        );
+        let (to_world, from_world, thread, map_link, backlog) = match staged {
+            Some(st) => (st.to_world, st.from_world, st.thread, st.link, st.backlog),
+            None => {
+                let view = (self.settings.view_distance, self.settings.detail_levels);
+                worker::start_world(
+                    seed,
+                    view,
+                    self.settings.effective_leaf_quality(self.saver()),
+                    Some(plan),
+                )
+            }
+        };
         self.map.reset(map_link);
         crate::pool::log_mark(&format!("switch: map reset {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
         let _ = to_world.send(Cmd::Camera([
@@ -601,6 +724,7 @@ impl App {
             }
         }
         crate::pool::log_mark(&format!("switch: gpu reset {:.1} ms", t0.elapsed().as_secs_f32() * 1e3));
+        self.switch_swapped = Some(Instant::now());
     }
 
     /// Save the settings file and apply the changes the menu made.
