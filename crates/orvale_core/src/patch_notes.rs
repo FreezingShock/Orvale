@@ -201,7 +201,7 @@ fn past_tense(text: &str) -> String {
         None => return String::new(),
     };
     let text = capital.as_str();
-    const VERBS: [(&str, &str); 22] = [
+    const VERBS: [(&str, &str); 21] = [
         ("Add ", "Added "),
         ("Fix ", "Fixed "),
         ("Remove ", "Removed "),
@@ -211,7 +211,6 @@ fn past_tense(text: &str) -> String {
         ("Stop ", "Stopped "),
         ("Show ", "Now shows "),
         ("Use ", "Now uses "),
-        ("Let ", "Allowed "),
         ("Hold ", "Now holds "),
         ("Keep ", "Now keeps "),
         ("Give ", "Gave "),
@@ -225,12 +224,33 @@ fn past_tense(text: &str) -> String {
         ("Build ", "Built "),
         ("Draw ", "Now draws "),
     ];
+    if let Some(rest) = text.strip_prefix("Let ") {
+        return let_clause(rest);
+    }
     for (from, to) in VERBS {
         if let Some(rest) = text.strip_prefix(from) {
             return format!("{to}{rest}");
         }
     }
     text.to_string()
+}
+
+/// "hoes till forest floor" (from "Let hoes till forest floor") to "Hoes can now till forest floor". The subject ends
+/// at the first word that is a known action; with none, the line falls back to "Now lets ...".
+fn let_clause(rest: &str) -> String {
+    const ACTIONS: [&str; 16] = [
+        "till", "break", "mine", "place", "drop", "plant", "craft", "carry", "wear", "equip",
+        "pick", "open", "swim", "climb", "dig", "stack",
+    ];
+    let words: Vec<&str> = rest.split(' ').collect();
+    match words.iter().skip(1).position(|w| ACTIONS.contains(w)) {
+        Some(i) => format!(
+            "{} can now {}",
+            words[..=i].join(" "),
+            words[i + 1..].join(" ")
+        ),
+        None => format!("Now lets {rest}"),
+    }
 }
 
 /// Drop a closing parenthetical that holds measurements or machine notes: "(PC: 4 to 7% slower)", "(-8.5% Ir)".
@@ -301,8 +321,13 @@ mod tests {
         );
         assert_eq!(
             plain("Let hoes till forest floor"),
-            "Allowed hoes till forest floor."
+            "Hoes can now till forest floor."
         );
+        assert_eq!(
+            plain("Let players carry two tools"),
+            "Players can now carry two tools."
+        );
+        assert_eq!(plain("Let the sun set"), "Now lets the sun set.");
         assert_eq!(plain("Show Pack tabs #12"), "Now shows Pack tabs.");
     }
 
