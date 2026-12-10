@@ -4,6 +4,7 @@
 mod biome;
 mod character;
 mod chat_keys;
+mod switch_gate;
 mod frame;
 mod hand;
 mod input;
@@ -69,7 +70,9 @@ struct App {
     retired: Vec<std::thread::JoinHandle<()>>,
     /// A seed switch whose plan is still being built off the main thread (`TERRANE_SWITCH_FAST`). The old world keeps
     /// running until the plan arrives, then `poll_switch` swaps.
-    pending_switch: Option<(u64, mpsc::Receiver<Arc<WorldPlan>>)>,
+    pending_switch: Option<mpsc::Receiver<(u64, Arc<WorldPlan>)>>,
+    /// Keeps spammed switch requests to one running plan build and the newest target.
+    switch_gate: switch_gate::SwitchGate,
     /// Where the eye is and which way it looks.
     player: Player,
     /// The keys held down and whether the mouse is captured.
@@ -273,6 +276,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         world_thread: Some(world_thread),
         retired: Vec::new(),
         pending_switch: None,
+        switch_gate: Default::default(),
         player: Player::new(pos, start_yaw, start_pitch),
         input: Input {
             map: keymap,
@@ -478,36 +482,48 @@ impl App {
             && std::env::var("TERRANE_SWITCH_FAST").map_or(true, |v| v != "0")
     }
 
+    /// Builds the plan for `seed` on a thread; `poll_switch` takes the result.
+    fn start_plan_build(&mut self, seed: u64) {
+        let (tx, rx) = mpsc::channel();
+        let _ = std::thread::Builder::new()
+            .name("switch-plan".into())
+            .spawn(move || {
+                let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN));
+                let _ = tx.send((seed, plan));
+            });
+        self.pending_switch = Some(rx);
+    }
+
     /// Start a new world for `seed` at the plaza. The fast path builds the new plan on a thread and swaps when it is
-    /// ready, so no frame waits on it; the old world keeps drawing meanwhile.
+    /// ready, so no frame waits on it; the old world keeps drawing meanwhile. Spammed requests (F6 held down) keep
+    /// one build running and swap to the newest seed (`SwitchGate`).
     fn set_seed(&mut self, seed: u64) {
         if self.fast_switch(seed) {
-            let (tx, rx) = mpsc::channel();
-            let _ = std::thread::Builder::new()
-                .name("switch-plan".into())
-                .spawn(move || {
-                    let _ = tx.send(Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN)));
-                });
-            // A newer request replaces an older one still waiting; the older plan is dropped when it arrives.
-            self.pending_switch = Some((seed, rx));
+            if self.switch_gate.request(seed) {
+                self.start_plan_build(seed);
+            }
             return;
         }
-        self.pending_switch = None;
+        // A synchronous switch (capture, same seed, fast path off) wins over anything still being built.
+        self.switch_gate.cancel();
         let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN));
         self.finish_switch(seed, plan, true);
     }
 
     /// Swaps to a finished switch plan, if one is ready. Called once per frame.
     pub(super) fn poll_switch(&mut self) {
-        let Some((seed, rx)) = self.pending_switch.as_ref() else {
+        let Some(rx) = self.pending_switch.as_ref() else {
             return;
         };
-        let Ok(plan) = rx.try_recv() else {
+        let Ok((seed, plan)) = rx.try_recv() else {
             return;
         };
-        let seed = *seed;
         self.pending_switch = None;
-        self.finish_switch(seed, plan, false);
+        match self.switch_gate.done(seed) {
+            switch_gate::Done::Swap(s) if s != self.seed => self.finish_switch(s, plan, false),
+            switch_gate::Done::Swap(_) | switch_gate::Done::Drop => {}
+            switch_gate::Done::Rebuild(q) => self.start_plan_build(q),
+        }
     }
 
     /// The switch itself. With `sync_save` the old world is saved first and a failed save cancels the switch so no

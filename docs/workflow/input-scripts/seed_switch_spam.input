@@ -1,0 +1,66 @@
+# Spam the seed switch: 24 F6 presses 40 ms apart, then settle. Run with TERRANE_SWITCH_SEEDS=5,2026,99,7 so the
+# final world is known (the 24th pick). Pass: no panic, one reveal, the world settles with ground under the player,
+# the chunk log shows no chunk inserted twice hidden after the last "seed switch" marker.
+wait_ms 4000
+click left 640 466
+wait_ms 3000
+shot spam_0_start
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+key tap F6
+wait_ms 40
+wait_ms 8000
+shot spam_1_settled
+key tap F6
+wait_ms 20
+key tap F6
+wait_ms 20
+key tap F6
+wait_ms 8000
+shot spam_2_settled
+log end
+quit
