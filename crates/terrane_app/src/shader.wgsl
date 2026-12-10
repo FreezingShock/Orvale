@@ -313,8 +313,8 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     // the tint path with the biome colour from the tint word), lit and textured exactly as a plain face would be.
     var s2 = in;
     s2.seasonal = 1u;
-    // A grass spill takes the tint path only on a top face. On a side it takes the grass side's own pattern (the drip).
-    if (((in.fringe >> 24u) & 1u) == 1u && face == 2u) {
+    // A grass spill takes the biome tint on every face, as the plain grass tops do, so the colour matches the grass.
+    if (((in.fringe >> 24u) & 1u) == 1u) {
         s2.art_id = 65536u;
         s2.color = art_rgb(in.tint);
     } else {
