@@ -28,6 +28,10 @@ pub fn skill_glyph(key: &str) -> Option<&'static Glyph> {
         "skill_foraging" => "E054",
         // General has no skill of its own; Nate picked the Social glyph for its icon (10 Dec). It is still "General".
         "skill_general" => "E05A",
+        "skill_enchanting" => "E055",
+        "skill_carpentry" => "E057",
+        // Special is not a skill: Nate's pick for the Collections category (10 Dec).
+        "skill_special" => "E01A",
         _ => return None,
     };
     Some(glyph(code))

@@ -442,11 +442,11 @@ fn perk_text(perk: Perk) -> &'static str {
 pub const fn skill_sprite(s: Skill) -> &'static str {
     match s {
         Skill::General => "skill_general",
-        Skill::Farming => "sickle",
-        Skill::Foraging => "axe",
-        Skill::Mining => "pick",
-        Skill::Combat => "blade",
-        Skill::Fishing => "rod",
+        Skill::Farming => "skill_farming",
+        Skill::Foraging => "skill_foraging",
+        Skill::Mining => "skill_mining",
+        Skill::Combat => "skill_combat",
+        Skill::Fishing => "skill_fishing",
     }
 }
 
