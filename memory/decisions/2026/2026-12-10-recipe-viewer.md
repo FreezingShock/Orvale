@@ -8,6 +8,7 @@ Status: Decided (10 Dec 2026, "Add a JEI-style recipe viewer" thread; Nate picke
 - Survival shows only items the player has met (the existing unlock set `Collections::recipes`); locked crafts are counted, not shown. Creative shows all. Smelt, alloy and fuel ways whose keys are not registered items yet (iron_ingot, gold_ingot and others) are left out so a card never names an item with no page.
 - "To the Workbench" lays the recipe out on the Workbench grid (the existing `Act::Fill`).
 - The options search (#861) lists items under "Recipes"; Enter closes the menus and opens the book on that item. Not offered on the title (no Pack to open there). The list of known items is refreshed at most every 2 s while a search has text.
+- The item page's left column is an item card: large icon, rarity pips, skill chip (the skill of the first crafting recipe that makes or uses it), star, and a generated summary line. There is no per-item description text in the game, so the summary is built from the recipes.
 - Counts and other numerals use the body font: Marcellus draws 1 as I and 0 as O.
 
 ## Engine seams (generic, no game names)
@@ -18,4 +19,4 @@ Status: Decided (10 Dec 2026, "Add a JEI-style recipe viewer" thread; Nate picke
 JEI and EMI make recipes a lookup (type an item, see how, see uses). The old page was a fixed list per skill, with no way to ask "what is this used for".
 
 ## Not decided
-Ways whose output has no page (unregistered items) need those items added before they show. Item-page left column has spare room: a place for a 3D preview or the item's tooltip later.
+Ways whose output has no page (unregistered items) need those items added before they show. The item card could take a 3D preview later.

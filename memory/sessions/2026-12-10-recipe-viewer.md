@@ -19,4 +19,4 @@
 ## Next
 - PC GPU check of the Recipes pages and the options jump (via the coordinator).
 - Register unlisted smelt materials (iron_ingot and others) so their cards show.
-- Use the item page's empty left column (preview or tooltip).
+- A 3D preview in the item card (the card itself is done: big icon, rarity pips, skill chip, summary).

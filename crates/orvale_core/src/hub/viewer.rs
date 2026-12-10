@@ -66,6 +66,11 @@ pub struct ItemView {
     pub rarity: Rarity,
     /// Where it comes from in the world (`recipes::source`), when it has a source line.
     pub gathered: Option<&'static str>,
+    /// The skill its work belongs to: that of the first crafting recipe that makes it, else the first that uses it.
+    /// General when no recipe names it.
+    pub skill: super::collections::Cat,
+    /// One or two plain sentences for the item card: how it is made or found, and how much it is used.
+    pub summary: String,
     pub made: Vec<Card>,
     pub used: Vec<Card>,
     /// Crafting recipes hidden because the player has not unlocked them yet.
@@ -387,8 +392,19 @@ pub fn item_view(p: &Profile, creative: bool, key: &'static str) -> ItemView {
         raw_keys.into_iter().map(|(k, n)| part(p, k, n)).collect()
     };
     let stack = stack_of(key);
+    let skill = made
+        .iter()
+        .chain(used.iter())
+        .find_map(|w| match w {
+            Way::Craft(r) => Some(super::recipes::category(r)),
+            _ => None,
+        })
+        .unwrap_or(super::collections::Cat::General);
+    let summary = summary_of(&made, used.len() + hidden_used, super::recipes::source(key));
     ItemView {
         key,
+        skill,
+        summary,
         name: name_of(key),
         kind: kind_of(key),
         rarity: rarity::of(&stack),
@@ -400,6 +416,37 @@ pub fn item_view(p: &Profile, creative: bool, key: &'static str) -> ItemView {
         hidden_used,
         raw,
     }
+}
+
+/// The item card's sentences. The first says how to get it (the first way of making it, else where it is found), the
+/// second how much use it has.
+fn summary_of(made: &[Way], used: usize, found: Option<&str>) -> String {
+    let names = |keys: Vec<&str>| -> String {
+        let n: Vec<String> = keys.into_iter().map(name_of).collect();
+        match n.len() {
+            0 => String::new(),
+            1 => n[0].clone(),
+            _ => format!("{} and {}", n[..n.len() - 1].join(", "), n[n.len() - 1]),
+        }
+    };
+    let mut text = match made.first() {
+        Some(Way::Craft(r)) => format!(
+            "Crafted from {}.",
+            names(r.ingredients.iter().map(|&(k, _)| k).collect())
+        ),
+        Some(Way::Smelt(s)) => format!("Smelted from {}.", names(vec![s.input])),
+        Some(Way::Alloy(_)) => "Alloyed in a furnace.".to_string(),
+        Some(Way::Fuel(_)) | None => match found {
+            Some(src) => format!("{src}."),
+            None => "A raw material.".to_string(),
+        },
+    };
+    match used {
+        0 => {}
+        1 => text.push_str(" Used in 1 recipe."),
+        n => text.push_str(&format!(" Used in {n} recipes.")),
+    }
+    text
 }
 
 /// Whether the player has met an item: collected it, or holds it.
@@ -533,6 +580,18 @@ pub fn search(p: &Profile, creative: bool, query: &str) -> Vec<Hit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_item_card_names_its_skill_and_says_how_to_get_it() {
+        let p = Profile::default();
+        let axe = item_view(&p, true, "orvale:oak_axe");
+        assert_eq!(axe.skill, super::super::collections::Cat::Foraging);
+        assert!(axe.summary.starts_with("Crafted from "), "{}", axe.summary);
+        let log = item_view(&p, true, "orvale:oak_log");
+        assert!(log.summary.starts_with("Chop trees."), "{}", log.summary);
+        assert!(log.summary.contains("Used in"), "{}", log.summary);
+        assert_ne!(log.skill, super::super::collections::Cat::General);
+    }
 
     fn profile() -> Profile {
         Profile::default()

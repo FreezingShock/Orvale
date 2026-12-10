@@ -91,6 +91,8 @@ const RES_TIP: usize = 400;
 const FAV_TIP: usize = 399;
 /// The item page's left column, and the gap before the cards.
 const LEFT_W: f32 = 150.0;
+/// The item card's big icon plate.
+const BIG: f32 = 64.0;
 const LEFT_GAP: f32 = 18.0;
 const TAB_H: f32 = 24.0;
 const BOX_TOP: f32 = 34.0;
@@ -699,7 +701,7 @@ fn left_column(
     let p = faded(ui.painter(), beat);
     let slot_rect = Rect::from_min_size(
         Pos2::new(inner.left() + 2.0, top + 8.0 + beat.rise),
-        Vec2::splat(S),
+        Vec2::splat(BIG),
     );
     let face = raised(
         &p,
@@ -711,14 +713,14 @@ fn left_column(
     );
     paint_icon(
         &p,
-        Rect::from_center_size(face.center(), Vec2::splat(34.0)),
+        Rect::from_center_size(face.center(), Vec2::splat(BIG - 16.0)),
         &view.stack,
     );
     let tint = view.rarity.colour();
     let tx = slot_rect.right() + 10.0;
     plate::text(
         &p,
-        Pos2::new(tx, slot_rect.top() + 12.0),
+        Pos2::new(tx, slot_rect.top() + 10.0),
         Align2::LEFT_CENTER,
         view.rarity.name(),
         display_font(14.0),
@@ -727,17 +729,29 @@ fn left_column(
     );
     plate::text(
         &p,
-        Pos2::new(tx, slot_rect.top() + 32.0),
+        Pos2::new(tx, slot_rect.top() + 28.0),
         Align2::LEFT_CENTER,
         view.kind,
         body_font(13.0),
         theme::FAINT,
         1.0,
     );
+    // Seven pips, one per rarity tier: filled up to this item's.
+    for i in 0..7 {
+        let c = Pos2::new(tx + 4.0 + i as f32 * 10.0, slot_rect.top() + 46.0);
+        let on = i <= view.rarity as usize;
+        if on {
+            p.circle_filled(c, 3.5, col(tint, 1.0));
+        } else {
+            p.circle_stroke(c, 3.0, Stroke::new(1.0_f32, col(theme::FAINT, 0.8)));
+        }
+    }
+    // The skill chip and the star share the row under the icon.
+    let row_y = slot_rect.bottom() + 8.0;
     // The star: gold when the item is on the list, a ring when it is not.
     let on_list = profile.collections.is_favourite(view.key);
     let star_rect = Rect::from_center_size(
-        Pos2::new(inner.left() + LEFT_W - 12.0, slot_rect.top() + 12.0),
+        Pos2::new(inner.left() + LEFT_W - 12.0, row_y + 11.0),
         Vec2::splat(24.0),
     );
     let (resp, hot, hovered) = hover(
@@ -789,30 +803,42 @@ fn left_column(
     if resp.clicked() {
         nav.star = Some((view.key, !on_list));
     }
-    // Where it comes from in the world, wrapped to the column.
-    if let Some(src) = view.gathered {
-        let y = slot_rect.bottom() + 10.0;
-        plate::text(
-            &p,
-            Pos2::new(inner.left() + 2.0, y),
-            Align2::LEFT_TOP,
-            "SOURCE",
-            display_font(10.5),
-            theme::FAINT,
-            1.0,
-        );
-        let galley = p.layout(
-            src.to_string(),
-            body_font(13.0),
-            col(theme::CREAM, 1.0),
-            LEFT_W - 4.0,
-        );
-        p.galley(
-            Pos2::new(inner.left() + 2.0, y + 14.0),
-            galley,
-            col(theme::CREAM, 1.0),
-        );
-    }
+    // The skill: a sharp pill in its hue (General stays neutral).
+    let hue = accent::of_cat(view.skill).unwrap_or(accent::NEUTRAL);
+    let label = view.skill.name();
+    let chip_w = (label.len() as f32 * 7.2 + 18.0).min(LEFT_W - 36.0);
+    let chip = Rect::from_min_size(
+        Pos2::new(inner.left() + 2.0, row_y),
+        Vec2::new(chip_w, 22.0),
+    );
+    p.rect_filled(chip, 0.0, col(hue, 0.22));
+    p.rect_stroke(
+        chip,
+        0.0,
+        Stroke::new(1.0_f32, col(hue, 0.9)),
+        egui::StrokeKind::Inside,
+    );
+    plate::text(
+        &p,
+        chip.center(),
+        Align2::CENTER_CENTER,
+        label,
+        display_font(12.0),
+        theme::CREAM,
+        1.0,
+    );
+    // How to get it and how much it is used, wrapped to the column.
+    let galley = p.layout(
+        view.summary.clone(),
+        body_font(12.5),
+        col(theme::CREAM, 1.0),
+        LEFT_W - 4.0,
+    );
+    p.galley(
+        Pos2::new(inner.left() + 2.0, row_y + 30.0),
+        galley,
+        col(theme::CREAM, 1.0),
+    );
 }
 
 /// A five-point star centred on `c`: filled gold when on, an outline when off.
