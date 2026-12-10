@@ -26,18 +26,6 @@ fn covers(a: &ChunkPos, b: &ChunkPos) -> bool {
     ax < bx + t && bx < ax + s && ay < by + t && by < ay + s && az < bz + t && bz < az + s
 }
 
-/// Whether `pos` holds the point `p`.
-fn holds(pos: &ChunkPos, p: [f32; 3]) -> bool {
-    let (ox, oy, oz) = pos.origin();
-    let s = (CS as i32 * pos.cell()) as f32;
-    p[0] >= ox as f32
-        && p[0] < ox as f32 + s
-        && p[1] >= oy as f32
-        && p[1] < oy as f32 + s
-        && p[2] >= oz as f32
-        && p[2] < oz as f32 + s
-}
-
 /// The chunk of level `l` that holds `p`.
 fn chunk_at(l: u8, p: [f32; 3]) -> ChunkPos {
     let s = (CS as i32 * (1 << l)) as f32;

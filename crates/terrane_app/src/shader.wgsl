@@ -390,6 +390,21 @@ fn leaf_ring_keep(lod: u32, p: vec3<f32>) -> bool {
     return true;
 }
 
+// Texel count with a dissolve across each step band (only used when g.env.w is set). Band is +-12% around
+// 36, 80, 180 and 400 blocks; the share of pixels on the coarser grid rises from 0 to 1 across it.
+fn leaf_texels_ramped(dist: f32, t: f32) -> f32 {
+    let steps = array<f32, 4>(36.0, 80.0, 180.0, 400.0);
+    for (var i = 0u; i < 4u; i = i + 1u) {
+        let lo = steps[i] * 0.88;
+        let hi = steps[i] * 1.12;
+        if (dist >= lo && dist < hi) {
+            let u = (dist - lo) / (hi - lo);
+            return select(leaf_texels(lo), leaf_texels(hi), u > t);
+        }
+    }
+    return leaf_texels(dist);
+}
+
 @fragment
 fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
     if (!leaf_ring_keep(u32(in.lod + 0.5), in.world)) { discard; }
@@ -415,7 +430,10 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         // the stacked-layer fill that weak GPUs pay for.
         if (kind == 2u && dist > 50.0) { discard; }
         if (kind >= 3u && dist > 110.0) { discard; }
-        let tx = leaf_texels(dist);
+        // With TERRANE_LEAF_RAMP=1 (g.env.w) the texel grid changes by a dissolve across each band instead of
+        // switching whole. Pixels in the band pick the finer or coarser grid by a per-pixel threshold.
+        var tx = leaf_texels(dist);
+        if (g.env.w > 0.5) { tx = leaf_texels_ramped(dist, dither_t(in.clip)); }
         // Texel on the face's plane: round along the normal axis (the plane sits on a texel line), floor across.
         let axis = face / 2u;
         let t = in.world * tx;

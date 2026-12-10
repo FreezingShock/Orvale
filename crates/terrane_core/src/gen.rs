@@ -297,7 +297,8 @@ impl Generator {
                         // only where a dip between the samples could reach under the sea.
                         let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
                         let offs = |c: i32| -> Vec<i32> {
-                            let mut v: Vec<i32> = (0..c).filter(|&o| c <= 4 || o % (c / 4) == 0).collect();
+                            let mut v: Vec<i32> =
+                                (0..c).filter(|&o| c <= 4 || o % (c / 4) == 0).collect();
                             if c > 4 && v.last() != Some(&(c - 1)) {
                                 v.push(c - 1);
                             }
@@ -315,11 +316,12 @@ impl Generator {
                             }
                         }
                         let mut low = sparse;
-                        if sparse >= SEA && sparse < SEA + 4 {
+                        if (SEA..SEA + 4).contains(&sparse) {
                             low = i32::MAX;
                             'scan: for b in 0..cell {
                                 for a in 0..cell {
-                                    let (hf, _) = self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
+                                    let (hf, _) =
+                                        self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
                                     low = low.min(hf.floor() as i32);
                                     if low < SEA {
                                         break 'scan;
