@@ -367,9 +367,19 @@ fn push_fins(
     let rgb = color_of(block as BlockId);
     let seasonal = season_mode(block);
     let alpha = face as u8 | (LEAF_FIN << 3) | (3 << 6);
-    let t = tinted(rgb);
-    let color = [t[0], t[1], (t[2] & !3) | seasonal, alpha];
-    let mut push = |corner: [[f32; 3]; 4]| {
+
+    // Each tuft takes its own shade of the leaf colour (0.86 to 1.08), warmer when lighter and cooler when darker,
+    // as the leaf texels do, so a canopy reads as many leaf clusters catching the light differently.
+    let shade = |k: f32| {
+        let f = |c: u8, m: f32| (c as f32 * k * m).round().clamp(0.0, 255.0) as u8;
+        let c = tinted([
+            f(rgb[0], 1.0 + 0.3 * (k - 1.0)),
+            f(rgb[1], 1.0),
+            f(rgb[2], 1.0 - 0.5 * (k - 1.0)),
+        ]);
+        [c[0], c[1], (c[2] & !3) | seasonal, alpha]
+    };
+    let mut push = |corner: [[f32; 3]; 4], color: [u8; 4]| {
         for ix in [0usize, 1, 2, 0, 2, 3] {
             let p = corner[ix];
             out.push(Vertex {
@@ -397,7 +407,7 @@ fn push_fins(
             ];
             let rnd = |salt: u32| unit_hash(key, salt + 16 * face as u32);
             // A quad from its centre and two half-extent vectors.
-            let mut quad = |c: [f32; 3], a: [f32; 3], b: [f32; 3]| {
+            let mut quad = |c: [f32; 3], a: [f32; 3], b: [f32; 3], color: [u8; 4]| {
                 let at = |sa: f32, sb: f32| {
                     [
                         c[0] + sa * a[0] + sb * b[0],
@@ -405,7 +415,10 @@ fn push_fins(
                         c[2] + sa * a[2] + sb * b[2],
                     ]
                 };
-                push([at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)]);
+                push(
+                    [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)],
+                    color,
+                );
             };
             // Face-local frame: n out of the face, the two face axes u and v.
             let mut n = [0.0f32; 3];
@@ -442,7 +455,8 @@ fn push_fins(
                 ];
                 let ha = [hinge[0] * half, hinge[1] * half, hinge[2] * half];
                 let ta = [tilt[0] * half, tilt[1] * half, tilt[2] * half];
-                quad(pivot, ha, ta);
+                let col = shade(0.86 + 0.22 * rnd(150 + k));
+                quad(pivot, ha, ta, col);
                 // Only the first tuft takes a strip: three quads a face instead of four, and one stepped edge is
                 // enough to break the square outline.
                 if k == 1 {
@@ -463,6 +477,7 @@ fn push_fins(
                     sc,
                     [hinge[0] * sw, hinge[1] * sw, hinge[2] * sw],
                     [tilt[0] * sl, tilt[1] * sl, tilt[2] * sl],
+                    col,
                 );
             }
         }
