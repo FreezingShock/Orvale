@@ -78,3 +78,10 @@ the first real change goes to the coordinator for the "Run pending GPU checks on
   Callgrind on `bench 7`: 334.88G to 306.26G Ir (-8.5%). Wall clock on the 4-core box: generate 3.12 s to 2.72 s
   (one run each, box swings about 30%).
 - Not done: the mesh self time and a PC run. The PC run waits on the coordinator.
+
+## Surface memo: PC result and the toggle (10 Dec 2026)
+
+- PC GPU run of the memo (3 runs each, 24 cores, seed 7): cold all_done 5,963 ms to 6,213 ms, warm 3,220 ms to 3,452 ms (4 to 7% slower). near_done unchanged. The memo cut Ir on the 4-core bench but not wall time on the PC.
+- Likely causes, not yet proven: each pool thread has its own memo, so a column generated on one thread is a miss on the next, and the parallel load hits the memo far less than the single-thread bench does; the memo adds about 3 to 4 MB per thread at the cap, which competes for cache with the mesher; and clearing at the cap frees and refills the table. No locks are involved (thread_local).
+- Now behind `TERRANE_SURFACE_MEMO=1`, off by default. Digests for seeds 7, 2026 and 1 are identical with the toggle off and on.
+- To settle it: a PC pair with `TERRANE_SURFACE_MEMO` unset and set, three runs each, and a per-thread hit count if the number is still in doubt.
