@@ -71,3 +71,5 @@ a landmark or the spawn plaza's ground. The always-read rules are in `PITFALLS.m
 - **Callgrind can crash on the cloud box.** valgrind callgrind on the bench binary died with a brk segment overflow, so no instruction count. Timing is noisy (25 to 27 s on one box). Instead: Use wall-clock runs (3 each, alternating before and after) and say so, or fall back to a smaller view if callgrind is needed.
 
 - **Lazy noise saves nothing when the branch always runs.** Moving two palette fbm calls into their branches left Ir unchanged (318.36G vs 318.37G). Instead: Check the branch rate with a count before making a noise call lazy.
+
+- **Village state blocks and the coarse fallback.** A roof stair is a state block: at the finest level it takes the cell over, but a coarse level reads only village.rs block(), so a cell with no block there vanishes at distance (the market awning did when it became stairs, only its counter stayed). Instead: Keep the plain block in block() under a state block that matters at a distance, and let the test that checks state cells sit in clear air skip stair cells. Checked: orvale_core tests, headless captures on seed 7.
