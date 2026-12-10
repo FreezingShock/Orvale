@@ -322,8 +322,13 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     }
     let sf = surface(s2, face, low);
     var c = sf.rgb;
-    // Dither: some texels take the block's own colour, so the edge is ragged in colour as well as shape.
     let grain = fringe_hash(vec2<f32>(fx + 0.5, fz + 7.5) + vec2<f32>(pu, pv) * 16.0);
+    // A grass side spill is the grass side's drip pattern, which is hard-edged on a dirt side. Half of it is blended
+    // into the block's own colour, so the edge reads as a soft fade rather than a dark outline.
+    if (((in.fringe >> 24u) & 1u) == 1u && face != 2u) {
+        c = mix(c, surf.rgb, 0.5);
+    }
+    // Dither: some texels take the block's own colour, so the edge is ragged in colour as well as shape.
     c = mix(c, surf.rgb, 0.22 * step(0.5, grain));
     // The band is flat: no turf, no glow, so the seasons leave it alone.
     return Surf(c, 0.0, 0.0);
