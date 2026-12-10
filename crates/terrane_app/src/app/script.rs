@@ -341,6 +341,22 @@ impl App {
                     format!("expect gear {slot} {want} (got {shown})"),
                 )
             }
+            Check::WorldThreads(max) => {
+                let alive = self.retired.iter().filter(|t| !t.is_finished()).count()
+                    + usize::from(self.world_thread.is_some());
+                (
+                    alive <= *max,
+                    format!("expect world_threads at most {max} (got {alive})"),
+                )
+            }
+            Check::SwitchIdle => {
+                let idle = self.switch_idle();
+                (idle, format!("expect switch_idle (got {})", if idle { "idle" } else { "busy" }))
+            }
+            Check::Chunks(min) => {
+                let n = self.gpu.as_ref().map_or(0, |g| g.pool.chunks.len());
+                (n >= *min, format!("expect chunks at least {min} (got {n})"))
+            }
             Check::Health { min, max } => {
                 let hp = self.vitals.hp;
                 (

@@ -80,6 +80,7 @@ impl App {
         let t_frame = Instant::now();
         let mut lap = crate::frame_stats::Lap::start();
         crate::startup::mark("frame_start");
+        self.poll_switch();
         self.capture_pose();
         // The menu span splits into the script step and the menu step, so a slow frame names which one took the time.
         let t_script = Instant::now();

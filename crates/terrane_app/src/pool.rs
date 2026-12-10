@@ -789,7 +789,13 @@ impl Pool {
 
     /// Forgets every chunk. Records are left as they are: slots above the high-water marks are never read.
     pub fn clear(&mut self) {
-        self.chunks.clear();
+        // A big map is freed on another thread: dropping tens of thousands of entries cost the main thread milliseconds.
+        let old = std::mem::take(&mut self.chunks);
+        if old.len() > 256 {
+            let _ = std::thread::Builder::new()
+                .name("pool-free".into())
+                .spawn(move || drop(old));
+        }
         for p in &mut self.pages {
             p.ranges.reset();
             for s in &mut p.slots {
