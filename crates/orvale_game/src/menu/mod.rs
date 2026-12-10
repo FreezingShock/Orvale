@@ -9,6 +9,7 @@ mod icons;
 mod morph;
 mod options;
 mod pause;
+pub mod recipe_hits;
 pub mod search;
 mod splash;
 mod title;
@@ -377,6 +378,8 @@ pub struct Builtin {
     biome: crate::biome_card::BiomeCard,
     /// The Pack's book (M). The window draws the HUD through a shared reference, so the book sits in a cell.
     book: std::cell::RefCell<book::Book>,
+    /// The items the options search can name, for its recipe hits.
+    recipe_items: recipe_hits::Items,
 }
 
 impl Builtin {
@@ -394,10 +397,13 @@ impl Builtin {
             Menu::title()
         };
         menu.glass = wanted_by_env();
+        let recipe_items = recipe_hits::Items::default();
+        menu.search.register(recipe_items.provider());
         Builtin {
             menu,
             biome: Default::default(),
             book: Default::default(),
+            recipe_items,
         }
     }
 }
@@ -529,7 +535,26 @@ impl terrane_app::game::Game for Builtin {
         if !io.glass_ok {
             self.menu.glass = false;
         }
-        show(ctx, &mut self.menu, io.settings, io.seed)
+        // A search for an item name also lists its recipes (in a world, not on the title); the list of known items is
+        // kept fresh while one is typed.
+        if self.menu.on_title_backdrop() {
+            self.recipe_items.clear();
+        } else if self.menu.search.active() {
+            self.recipe_items.refresh(io.profile, io.hud.creative_mode);
+        }
+        let mut acts = show(ctx, &mut self.menu, io.settings, io.seed);
+        // A chosen recipe hit opens the Hearthbook on that item. Hits for other owners stay where the search left them.
+        if let Some(item) = self
+            .menu
+            .pending_jump
+            .as_ref()
+            .and_then(|hit| recipe_hits::item_of(&hit.target))
+        {
+            self.menu.pending_jump = None;
+            self.book.get_mut().land_on(item);
+            acts.push(Act::OpenBook);
+        }
+        acts
     }
 
     fn hud_buttons(
@@ -566,6 +591,9 @@ impl terrane_app::game::Game for Builtin {
                 n => n.parse().ok(),
             });
             book.page = book::page_named(rest.trim_start_matches('_'));
+            // The recipe viewer's presets: `+q=iron` types a search, `+stars` opens the star list, `+tab=used` or
+            // `+tab=raw` picks an item page's tab, `+card=1` its second card.
+            book.capture_viewer(name);
             return;
         }
         match preset_page(name) {

@@ -628,6 +628,12 @@ impl App {
         for act in acts {
             match act {
                 Act::Resume => self.resume(),
+                Act::OpenBook => {
+                    self.resume();
+                    if self.mode.mode().can_interact() && !self.hud.book_open {
+                        self.toggle_book();
+                    }
+                }
                 Act::UseSeed(text) => {
                     self.set_seed(seed::from_text(&text));
                     self.resume();

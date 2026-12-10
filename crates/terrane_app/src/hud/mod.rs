@@ -212,6 +212,9 @@ pub struct Hud {
     pub creative_tab: usize,
     /// The creative window's search text.
     pub creative_search: String,
+    /// A text field in the book (the recipe viewer's search) has the keyboard. The game then plays no keys but Escape,
+    /// the way it does while the crafting or creative search is open. The book sets it each frame it draws.
+    pub menu_typing: bool,
     /// The first visible row of the creative grid (the target).
     pub creative_scroll: usize,
     /// The grid's scroll as it eases toward `creative_scroll`, in rows.
