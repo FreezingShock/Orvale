@@ -16,6 +16,17 @@ use terrane_core::block::BlockId;
 /// more than the first 48. See the receive loop in `App::frame`.
 const UPLOAD_MAX_MSGS: u32 = 1024;
 const UPLOAD_BUDGET_SECS: f32 = 0.004;
+/// With `TERRANE_LOAD_DRAIN=1`, the receive loop takes this many messages a frame before the budget applies, and
+/// spends up to `LOAD_DRAIN_BUDGET_SECS`. The world thread stops building batches once 256 messages wait (see
+/// `MESH_BACKLOG`), so on a cold load the frame's drain sets the pace; this widens it. Off by default.
+const LOAD_DRAIN_MIN_MSGS: u32 = 128;
+const LOAD_DRAIN_BUDGET_SECS: f32 = 0.008;
+
+/// Whether `TERRANE_LOAD_DRAIN=1` is set, read once.
+fn load_drain_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_LOAD_DRAIN").is_some_and(|v| v == "1"))
+}
 
 const TITLE_TURN_RATE: f32 = 0.105;
 /// The title camera: the middle of the plaza, this many blocks above the ground. The cairn's lantern is 10 blocks up,
@@ -157,8 +168,13 @@ impl App {
         // At least 48 messages a frame, as before. While the frame is still cheap (under UPLOAD_BUDGET_SECS spent
         // here) take more, up to UPLOAD_MAX_MSGS, so a backlog after a teleport clears in a few frames, not seconds.
         // A slow machine stops at 48 or the first message past the budget, so frames stay even.
+        let (min_msgs, budget) = if load_drain_on() {
+            (LOAD_DRAIN_MIN_MSGS, LOAD_DRAIN_BUDGET_SECS)
+        } else {
+            (48, UPLOAD_BUDGET_SECS)
+        };
         for n in 0..UPLOAD_MAX_MSGS {
-            if n >= 48 && t_recv.elapsed().as_secs_f32() > UPLOAD_BUDGET_SECS {
+            if n >= min_msgs && t_recv.elapsed().as_secs_f32() > budget {
                 break;
             }
             let received = self.from_world.try_recv();
