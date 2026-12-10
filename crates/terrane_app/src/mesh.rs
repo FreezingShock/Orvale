@@ -283,7 +283,8 @@ pub(crate) fn expand(
         emit(&mut out, q, LEAF_INNER, 0.0, 0.0);
     }
     if bushy {
-        for &q in &mesh.cutout {
+        // No tufts under the canopy (faces looking down): they are rarely seen and cost as much as any other.
+        for &q in mesh.cutout.iter().filter(|&&q| (q >> 28) & 7 != 3) {
             push_fins(&mut out, q, origin, cell, color_of);
         }
     }
@@ -442,6 +443,11 @@ fn push_fins(
                 let ha = [hinge[0] * half, hinge[1] * half, hinge[2] * half];
                 let ta = [tilt[0] * half, tilt[1] * half, tilt[2] * half];
                 quad(pivot, ha, ta);
+                // Only the first tuft takes a strip: three quads a face instead of four, and one stepped edge is
+                // enough to break the square outline.
+                if k == 1 {
+                    continue;
+                }
                 // The strip: 2/16 wide along one hinge-side edge, 0.6 of the panel long, so the outline steps.
                 let es = if rnd(140 + k) < 0.5 { 1.0 } else { -1.0 };
                 let sw = 0.0625;

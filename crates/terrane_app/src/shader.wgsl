@@ -374,7 +374,9 @@ fn leaf_texels(dist: f32) -> f32 {
 const FACE_HOLES = 0.12;
 // Bushy fins (kind 7) drop past FIN_FAR blocks, where they are a pixel or two of silhouette. FIN_TIP is the extra
 // hole share at a fin's outer edge.
-const FIN_FAR = 110.0;
+const FIN_FAR = 64.0;
+// Tufts dissolve out by screen dither over the last FIN_FADE blocks before FIN_FAR, so they do not pop.
+const FIN_FADE = 16.0;
 const LEAF_FINE = 5.0;
 const FIN_TIP = 0.45;
 // A fin is dense at its root, like the packs' "bush" texture.
@@ -427,6 +429,7 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         kind = 1u;
     } else if (is_fin) {
         if (dist >= FIN_FAR) { discard; }
+        if ((dist - (FIN_FAR - FIN_FADE)) / FIN_FADE > dither_t(in.clip)) { discard; }
         kind = 1u;
     }
     if (kind != 0u) {
