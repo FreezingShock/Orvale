@@ -78,7 +78,7 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         "calcite" => Art::same(P::Veined, [226, 220, 206], [206, 198, 184], [196, 186, 174]),
         // Tilled dirt: the same soil, turned. Dry is lighter and drier; wet is darker, the same grain.
         "tilled_dirt" => Art::same(P::Soil, [122, 92, 66], [94, 70, 50], [146, 112, 82]).seed(5),
-        "wet_tilled_dirt" => Art::same(P::Soil, [34, 18, 22], [22, 10, 14], [52, 30, 34]).seed(5),
+        "wet_tilled_dirt" => Art::same(P::Soil, [74, 50, 60], [58, 38, 50], [96, 68, 80]).seed(5),
         "path" => Art::same(P::Plaster, [150, 124, 100], [118, 96, 80], [176, 152, 126]).seed(3),
         "packed_earth" => {
             Art::same(P::Plaster, [128, 98, 76], [100, 76, 64], [150, 124, 100]).seed(7)
@@ -453,6 +453,23 @@ mod tests {
         // Shade is blue-purple, never black: the dark tones of the stone family have more blue than red or green.
         for c in [STONE, STONE_DARK, MORTAR] {
             assert!(c[2] > c[0] && c[2] > c[1], "{c:?}");
+        }
+    }
+
+    #[test]
+    fn no_block_colour_is_near_black() {
+        // Same floor as the item swatches (item_forge.rs): a colour's channels must sum to more than 90. Shade is
+        // blue-purple, never black, so a block tone darker than this is an outlier to lift, not a style.
+        for (i, d) in DEFS.iter().enumerate() {
+            let a = art(i as BlockId);
+            // Flat blocks keep their table colour (air, water, glass, plants): that is not block art to tune here.
+            if a.top == P::Flat && a.side == P::Flat && a.bottom == P::Flat {
+                continue;
+            }
+            for c in [a.base, a.accent, a.accent2] {
+                let sum: u32 = c.iter().map(|&v| v as u32).sum();
+                assert!(sum > 90, "{} has a near-black colour {c:?}", d.name);
+            }
         }
     }
 
