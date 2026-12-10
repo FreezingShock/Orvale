@@ -1,0 +1,24 @@
+# Pane placement: a pane joins the panes and the stone around it, and a stack of three meets with no seam.
+# Run in the pane lab: TERRANE_PANE_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Lab cells: x 1100 + rx, y 180 + ry, z 1024 + rz (orvale_core::panes::lab_cells). `stand` puts the feet and the view.
+# Bugs this catches: a pane that does not join its neighbours, a stack with a frame line between panes, a pane that
+# does not give the body a wall to stop at.
+wait_ms 3500
+click left 640 466
+wait_ms 3000
+click left 640 360
+wait 10
+give glass_pane 8
+wait 5
+key tap KeyR
+wait_ms 1500
+# 1. The stack (rx 0, ry 1 to 3): look at it from the west and check the join between panes.
+stand 1098 182.5 1024.5 0 -0.1
+wait_ms 9000
+shot pane_place_1_stack
+# 2. Place a pane on the stone floor east of the stack (rx 1, ry 1): it should join the stack's arm.
+stand 1098 182.5 1024.5 0 -0.5
+wait_ms 2500
+click right
+wait_ms 800
+shot pane_place_2_joins

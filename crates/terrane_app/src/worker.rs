@@ -5,7 +5,8 @@ use crate::mesh::Vertex;
 use crate::pool::Ranges;
 use crate::{memory, mesher, water};
 use std::collections::{HashMap, HashSet};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use terrane_core::block::BlockId;
 use terrane_core::block::{Block, AIR};
@@ -33,6 +34,10 @@ pub(crate) struct WorldStats {
     pub(crate) biome: Option<terrane_core::terrain::Biome>,
     /// The app's resident memory and the machine's total RAM (see `ram::RamMeter`).
     pub(crate) ram: crate::ram::RamUse,
+    /// Chunks held in memory by the world (the budget counts these).
+    pub(crate) chunks: usize,
+    /// Entry counts of the generator's caches (for the memory log).
+    pub(crate) caches: terrane_core::gen::CacheCounts,
 }
 
 /// The block the aim meets: where it is, and its id, which the game's hardness rules read.
@@ -44,6 +49,17 @@ pub(crate) struct Aimed {
     pub(crate) other: Option<[i32; 3]>,
     /// A right-click on it swings it (a door) instead of placing a block against it.
     pub(crate) swings: bool,
+    /// Its name for the script checks: a stair's own state, else the name its drop goes by.
+    pub(crate) name: &'static str,
+}
+
+fn aim_name(id: BlockId) -> &'static str {
+    let named = if orvale_core::stairs::stair_of(id).is_some() {
+        id
+    } else {
+        model::base(id)
+    };
+    orvale_core::blocks::def(named).map_or("none", |d| d.name)
 }
 
 /// What a right-click with a held tool or bucket does to the cell it meets (see `Cmd::Use`).
@@ -111,6 +127,11 @@ pub(crate) enum Cmd {
     Quit,
 }
 
+/// Most mesh, solid and prop messages the world may have sent that the app has not yet taken. While the count is above
+/// this, the world starts no new batch: meshes are built only as fast as they are uploaded, so a slow frame does not
+/// let expanded vertex data pile up in the channel (see `send_batch`). Each mesh is a few hundred kilobytes.
+pub(crate) const MESH_BACKLOG: usize = 256;
+
 pub(crate) enum Msg {
     /// A meshed chunk: vertices, their ranges, water and props, and the world positions of its lanterns.
     Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 3]>),
@@ -136,6 +157,8 @@ pub(crate) enum Msg {
     Placed(BlockId, [i32; 3], Option<usize>),
     /// A tool or bucket was used on a cell (see `Cmd::Use`): what it did, the cell that changed, and its bag slot.
     Used(UseKind, [i32; 3], Option<usize>),
+    /// Hinged shapes that started turning (a door swung): the picture of the turn, for the renderer to play.
+    Swung(Vec<terrane_core::swing::Swing>),
     /// A save of the world failed. The changes stay in memory, and the next attempt writes them again.
     SaveFailed(String),
     /// A save that had failed has now written. The app says so once.
@@ -181,11 +204,14 @@ pub(crate) fn start_world(
     mpsc::Receiver<Msg>,
     std::thread::JoinHandle<()>,
     crate::map::Link,
+    Arc<AtomicUsize>,
 ) {
     // Placed plants are sprites you walk through: tell the engine which blocks they are before anything is meshed.
     orvale_core::ground::mark_prop_blocks();
     let (to_world, world_rx) = mpsc::channel();
     let (world_tx, from_world) = mpsc::channel();
+    let backlog = Arc::new(AtomicUsize::new(0));
+    let world_backlog = backlog.clone();
     let (link, map_thread) = crate::map::start(
         Some(std::path::PathBuf::from(format!("saves/seed_{seed}/map"))),
         crate::map::Palette {
@@ -198,13 +224,13 @@ pub(crate) fn start_world(
     let thread = std::thread::Builder::new()
         .name("world".into())
         .spawn(move || {
-            worker(seed, view, leaf, world_rx, world_tx, &feed);
+            worker(seed, view, leaf, world_rx, world_tx, &feed, world_backlog);
             // The map saves its tiles on the way out; wait for it, so a quit that joins this thread finds them saved.
             let _ = feed.send(crate::map::Feed::Quit);
             let _ = map_thread.join();
         })
         .expect("start world thread");
-    (to_world, from_world, thread, link)
+    (to_world, from_world, thread, link, backlog)
 }
 
 /// The world thread: follows the camera, meshes what comes into view, drops what leaves it.
@@ -217,8 +243,23 @@ pub(crate) fn world_limit() -> terrane_core::bounds::Limit {
     terrane_core::bounds::Limit::square(orvale_core::WORLD_HALF)
 }
 
-/// Longest the ring bounds wait for the queue to empty before they are sent anyway.
-const RINGS_WAIT: Duration = Duration::from_millis(500);
+/// Longest the shown ring bounds trail the newest ones before they are sent whole anyway. Staging (`lod::staged`) keeps
+/// them back level by level while chunks load; this only bounds the memory of old chunks kept for them in a flight
+/// the loader cannot keep up with.
+const RINGS_WAIT: Duration = Duration::from_secs(6);
+/// Sums over one 2 s window of the stream log (see `win` in `worker`).
+#[derive(Default)]
+struct StreamWindow {
+    batches: u32,
+    chunks: usize,
+    prepare: f32,
+    wait: f32,
+    select: f32,
+    selects: u32,
+}
+
+/// A camera step of this many blocks in one message is a teleport (see `teleported`).
+const TELEPORT_STEP: i32 = 96;
 
 fn worker(
     seed: u64,
@@ -227,6 +268,7 @@ fn worker(
     rx: mpsc::Receiver<Cmd>,
     tx: mpsc::Sender<Msg>,
     map: &mpsc::Sender<crate::map::Feed>,
+    backlog: Arc<AtomicUsize>,
 ) {
     // The block-art gallery (TERRANE_BLOCK_GALLERY, for captures) builds into a world with no saves, so it never
     // lands in a real save.
@@ -235,13 +277,28 @@ fn worker(
     let lab = std::env::var_os("TERRANE_LANTERN_LAB").is_some();
     // The carpentry lab (TERRANE_CARPENTRY_LAB): a platform of fences and slabs, built the same way.
     let carpentry = std::env::var_os("TERRANE_CARPENTRY_LAB").is_some();
+    // The terrain lab (TERRANE_TERRAIN_LAB): the five terrain blocks and their slabs on a platform (`block_art`).
+    let terrain = std::env::var_os("TERRANE_TERRAIN_LAB").is_some();
     // The door lab (TERRANE_DOOR_LAB): all eight woods, a double door and an open door on a platform.
     let door_lab = std::env::var_os("TERRANE_DOOR_LAB").is_some();
+    // The pane lab (TERRANE_PANE_LAB): a stack, a row and a pane against a wall of stone (`panes::lab_cells`).
+    let pane_lab = std::env::var_os("TERRANE_PANE_LAB").is_some();
     // The log lab (TERRANE_LOG_LAB): every log in its three placements (`orvale_core::logs::lab_cells`).
     let logs = std::env::var_os("TERRANE_LOG_LAB").is_some();
+    // The stair lab (TERRANE_STAIR_LAB): every stair facing, half and corner, and a pitched roof (`stairs::lab_cells`).
+    let stair_lab = std::env::var_os("TERRANE_STAIR_LAB").is_some();
     // The farm lab (TERRANE_FARM_LAB): wet and dry tilled rows beside a water channel (`orvale_core::farming::lab_cells`).
     let farm = std::env::var_os("TERRANE_FARM_LAB").is_some();
-    let store = if gallery || lab || carpentry || door_lab || logs || farm {
+    let store = if gallery
+        || lab
+        || carpentry
+        || door_lab
+        || logs
+        || farm
+        || terrain
+        || stair_lab
+        || pane_lab
+    {
         None
     } else {
         RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok()
@@ -272,7 +329,24 @@ fn worker(
             orvale_core::carpentry::woods_source()
         ),
     ));
-    world.inner_leaves = leaf >= 3;
+    world.inner_leaves = leaf >= 3 && crate::mesh::legacy_layers();
+    // Connected ground (terrane_core::blend), behind TERRANE_BLEND=1 while it is being checked on the PC.
+    if crate::block_art::blend_enabled() {
+        world.blend_rank = Some(std::sync::Arc::new(orvale_core::blocks::blend_ranks()));
+    }
+    eprintln!(
+        "connected ground: {} (TERRANE_BLEND), blend lab {}",
+        if crate::block_art::blend_enabled() {
+            "on"
+        } else {
+            "off"
+        },
+        if std::env::var_os("TERRANE_BLEND_LAB").is_some() {
+            "on"
+        } else {
+            "off"
+        }
+    );
     if gallery {
         for ([x, y, z], id) in orvale_core::block_art::gallery_cells() {
             world.set_block(x, y, z, id);
@@ -292,6 +366,26 @@ fn worker(
     let mut lab_wet_pending = farm;
     if logs {
         for ([x, y, z], id) in orvale_core::logs::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if std::env::var_os("TERRANE_BLEND_LAB").is_some() {
+        for ([x, y, z], id) in orvale_core::blocks::blend_lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if terrain {
+        for ([x, y, z], id) in orvale_core::block_art::terrain_lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if stair_lab {
+        for ([x, y, z], id) in orvale_core::stairs::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if pane_lab {
+        for ([x, y, z], id) in orvale_core::panes::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -328,8 +422,12 @@ fn worker(
     // `TERRANE_STREAM_LOG=1`: the wait from a chunk first being wanted to its batch starting, printed every 2 s.
     let stream_log = std::env::var_os("TERRANE_STREAM_LOG").is_some();
     let mut wanted_at: HashMap<ChunkPos, Instant> = HashMap::new();
-    let mut lag_ms: Vec<(u8, f32)> = Vec::new();
+    let mut lag_ms: Vec<(u8, f32, bool, bool)> = Vec::new(); // level, wait in ms, bare ground, remesh of a chunk on screen
     let mut lag_print = Instant::now();
+    let mut near_marked = false;
+    // `TERRANE_STREAM_LOG` timings of the 2 s window: batches started, chunks in them, seconds spent preparing batches
+    // (`mesher::start`, serial on this thread), waiting for meshes (`send_batch`), and in the reselect.
+    let mut win = StreamWindow::default();
     let mut sel_cam = [i32::MIN / 2; 3]; // the camera the current selection was made for
                                          // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
     let mut fluid = terrane_core::fluid::Fluid::new();
@@ -346,8 +444,17 @@ fn worker(
                                          // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
                                          // crossfade never switches while the old chunks it was drawn against are still the ones shown.
     let mut rings_due: Option<(Vec<lod::Bounds>, Instant)> = None;
-    // The finest ring's footprint last sent to the render side, to tell a jump (teleport, fast flight) from a step.
-    let mut rings_sent: Option<lod::Bounds> = None;
+    // The footprints the render side draws with now (empty until the first send). They trail `rings_due` while chunks
+    // load, level by level (`lod::staged`).
+    let mut rings_shown: Vec<lod::Bounds> = Vec::new();
+    // Chunks of the batch being meshed. They are no longer queued and not yet on screen.
+    #[allow(unused_assignments)]
+    let mut inflight_pos: Vec<ChunkPos> = Vec::new();
+    // A single camera step this long is a teleport, not flight: at 300 blocks/s and 25 fps a step is 12 blocks.
+    let mut teleported = false;
+    // False until the first view is fully on screen. Then the build order is coarse-first beyond `NEAR_BLOCKS`, so a
+    // fast flight fills the horizon ahead; before it, every chunk builds nearest-first so a new world grows outwards.
+    let mut settled = false;
     let mut last_save = Instant::now();
     let mut last_stats = Instant::now();
     let mut ram = crate::ram::RamMeter::new();
@@ -361,12 +468,16 @@ fn worker(
                                // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
     let mut inflight: Option<mesher::Pending> = None;
     let mut last_pending: Option<f32> = None; // the last `Msg::Pending` sent
+                                              // Cells held back from the mesh while a swing plays, and when each shows again (just before the swing ends, so the
+                                              // fresh mesh is there as it rests).
+    let mut held: Vec<(Instant, [i32; 3])> = Vec::new();
     loop {
         let first = if queue.is_empty()
             && !dirty
             && inflight.is_none()
             && fluid.pending() == 0
             && wet_jobs.is_empty()
+            && held.is_empty()
         {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(c) => Some(c),
@@ -375,7 +486,8 @@ fn worker(
             }
         } else {
             // Wetness is animated: a tile due in a few tens of milliseconds must not wait for the 100 ms receive.
-            if queue.is_empty() && inflight.is_none() && !wet_jobs.is_empty() {
+            if queue.is_empty() && inflight.is_none() && (!wet_jobs.is_empty() || !held.is_empty())
+            {
                 std::thread::sleep(Duration::from_millis(4));
             }
             None
@@ -395,6 +507,20 @@ fn worker(
         if fluid_changed {
             dirty = true;
         }
+        // Swinging cells whose turn is nearly over show in the mesh again.
+        if !held.is_empty() {
+            let now = Instant::now();
+            let due: Vec<[i32; 3]> = held
+                .iter()
+                .filter(|(at, _)| *at <= now)
+                .map(|&(_, c)| c)
+                .collect();
+            if !due.is_empty() {
+                held.retain(|(at, _)| *at > now);
+                orvale_core::door_edits::release(&mut |c| remesh(&mut sent, c), &due);
+                dirty = true;
+            }
+        }
         // Tilled cells whose wetness is due now turn over, one at a time (see `schedule_wetness`).
         if apply_wetness(&mut world, &mut sent, &mut wet_jobs, Instant::now()) {
             dirty = true;
@@ -411,14 +537,18 @@ fn worker(
         // A command can change the world, and the batch in flight was prepared before it: send that batch first.
         if !cmds.is_empty() || fluid_changed {
             if let Some(cur) = inflight.take() {
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
+                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
                     return;
                 }
+                inflight_pos.clear();
             }
         }
         for c in cmds {
             match c {
                 Cmd::Camera(p) => {
+                    if (0..3).any(|a| (p[a] - cam[a]).abs() >= TELEPORT_STEP) {
+                        teleported = true;
+                    }
                     cam = p;
                     if lab_wet_pending {
                         let [bx, _, bz] = orvale_core::farming::LAB_BASE;
@@ -444,7 +574,7 @@ fn worker(
                 Cmd::Leaf(q) => {
                     // Every chunk is drawn again with the new leaf quality.
                     leaf = q;
-                    world.inner_leaves = q >= 3;
+                    world.inner_leaves = q >= 3 && crate::mesh::legacy_layers();
                     sent.clear();
                     masks.clear();
                     dirty = true;
@@ -509,6 +639,18 @@ fn worker(
                         schedule_wetness(&mut world, &mut wet_jobs, cell, clock);
                         dirty = true;
                         aim_moved = true;
+                        if kind == UseKind::Door {
+                            let swings = orvale_core::door_edits::take_swings();
+                            let at = Instant::now()
+                                + Duration::from_secs_f32(terrane_core::swing::SECS - 0.06);
+                            for c in orvale_core::door_edits::take_held() {
+                                held.retain(|(_, h)| *h != c);
+                                held.push((at, c));
+                            }
+                            if !swings.is_empty() {
+                                let _ = tx.send(Msg::Swung(swings));
+                            }
+                        }
                         let _ = tx.send(Msg::Used(kind, cell, slot));
                     }
                 }
@@ -531,6 +673,7 @@ fn worker(
                 aim_target(&mut world, eye, dir, reach).map(|(cell, id)| Aimed {
                     block: cell,
                     id,
+                    name: aim_name(id),
                     swings: orvale_core::doors::is_door(id),
                     other: orvale_core::doors::is_door(id)
                         .then(|| orvale_core::door_edits::partner_of(&mut world, cell))
@@ -564,6 +707,8 @@ fn worker(
                 queued: queue.len(),
                 biome: column.get(lz * terrane_core::CS + lx).map(|c| c.biome),
                 ram: ram.read(),
+                chunks: world.loaded(),
+                caches: world.shared_for(&[]).gen().cache_counts(),
             };
             if tx.send(Msg::Stats(stats)).is_err() {
                 return;
@@ -574,6 +719,7 @@ fn worker(
             let _ = save_world(&mut world, &tx, &mut failing);
         }
         if dirty {
+            let select_t = Instant::now();
             dirty = false;
             sel_cam = cam;
             // Past the world border nothing is wanted: no chunk is queued, generated or meshed there.
@@ -587,21 +733,19 @@ fn worker(
             // A jump: the new finest ring barely meets the one on screen. Nothing on screen stands for the new ground,
             // so the old chunks leave at once and the new ring's bounds go out now. Waiting would draw the old
             // chunks against bounds that no longer describe them (coarse meshes beside the player, a dither ghost).
-            let jumped = match (rings_sent, bounds.first()) {
-                (Some(old), Some(new)) => lod::overlap_fraction(&old, new) < 0.25,
-                _ => false,
-            };
+            // Only a teleport counts. Fast flight also leaves the shown footprint far behind, but the old chunks still
+            // stand for the ground ahead, and dropping them early left holes the size of the finest ring.
+            let jumped = teleported
+                && match (rings_shown.first(), bounds.first()) {
+                    (Some(old), Some(new)) => lod::overlap_fraction(old, new) < 0.25,
+                    _ => false,
+                };
+            teleported = false;
             rings_due = match rings_due.take() {
                 Some((_, since)) => Some((bounds.clone(), since)),
                 None => Some((bounds.clone(), Instant::now())),
             };
             wanted = selection.iter().copied().collect();
-            if stream_log {
-                wanted_at.retain(|p, _| wanted.contains(p));
-                for p in &wanted {
-                    wanted_at.entry(*p).or_insert_with(Instant::now);
-                }
-            }
             // Nothing is removed from the screen the moment it leaves the view. It waits in `stale`
             // until every chunk that covers the same ground has been meshed and sent, so no holes open.
             sent.retain(|p| {
@@ -626,7 +770,7 @@ fn worker(
                     let _ = tx.send(Msg::Drop(s));
                 }
                 if let Some((b, _)) = rings_due.take() {
-                    rings_sent = b.first().copied();
+                    rings_shown = b.clone();
                     if tx.send(Msg::Rings(b)).is_err() {
                         return;
                     }
@@ -650,40 +794,99 @@ fn worker(
                 .into_iter()
                 .filter(|p| !sent.contains(p))
                 .collect();
-            queue = lod::load_order_within((cam[0], cam[1], cam[2]), pending, 1 << 30);
+            queue = if settled {
+                let levels = view.1;
+                lod::urgency_order((cam[0], cam[1], cam[2]), pending, |p| {
+                    ground_is_bare(p, &masks, levels)
+                })
+            } else {
+                lod::load_order_within((cam[0], cam[1], cam[2]), pending, 1 << 30)
+            };
             queue.reverse();
             queued = queue.iter().copied().collect();
+            if stream_log {
+                // The wait clock runs while a chunk is in the queue, not while it is merely wanted: a chunk that is
+                // on screen and later remeshed would otherwise report the time since it was first wanted.
+                wanted_at.retain(|p, _| queued.contains(p));
+                for p in &queued {
+                    wanted_at.entry(*p).or_insert_with(Instant::now);
+                }
+            }
+            win.select += select_t.elapsed().as_secs_f32();
+            crate::load_log::add(crate::load_log::Stage::Reselect, select_t.elapsed());
+            win.selects += 1;
         }
         // Batches are prepared on this thread and meshed on the pool. The next batch is prepared while the one in
         // flight is meshed, then the one in flight is sent. Batches go out in the order they were taken.
         let mut batch: Vec<(ChunkPos, [bool; 6])> = Vec::new();
-        while batch.len() < mesher::batch_size(threads) {
+        // Back-pressure: no new batch while the app is far behind (see `MESH_BACKLOG`). The in-flight batch still goes.
+        let behind = backlog.load(Ordering::Relaxed) > MESH_BACKLOG;
+        while !behind && batch.len() < mesher::batch_size(threads) {
             let Some(p) = queue.pop() else { break };
             queued.remove(&p);
             batch.push((p, lod::open_faces(&wanted, p)));
         }
+        if behind && batch.is_empty() && inflight.is_none() {
+            let idle_t = Instant::now();
+            std::thread::sleep(Duration::from_millis(2));
+            crate::load_log::add(crate::load_log::Stage::Idle, idle_t.elapsed());
+        }
         if stream_log {
             for (p, _) in &batch {
                 if let Some(t) = wanted_at.remove(p) {
-                    lag_ms.push((p.lod, t.elapsed().as_secs_f32() * 1000.0));
+                    lag_ms.push((
+                        p.lod,
+                        t.elapsed().as_secs_f32() * 1000.0,
+                        ground_is_bare(*p, &masks, view.1),
+                        masks.contains_key(p),
+                    ));
                 }
             }
-            if lag_print.elapsed() >= Duration::from_secs(2) && !lag_ms.is_empty() {
+            if lag_print.elapsed() >= Duration::from_secs(2) {
                 lag_print = Instant::now();
-                for lod in 0..3u8 {
-                    let v: Vec<f32> = lag_ms.iter().filter(|l| l.0 == lod).map(|l| l.1).collect();
-                    if !v.is_empty() {
+                eprintln!(
+                    "stream loop: {} batches, {} chunks, prepare {:.0} ms, mesh wait {:.0} ms, reselect {:.0} ms ({}x), queue {}, on screen {}, stale {}",
+                    win.batches,
+                    win.chunks,
+                    win.prepare * 1000.0,
+                    win.wait * 1000.0,
+                    win.select * 1000.0,
+                    win.selects,
+                    queue.len(),
+                    masks.len(),
+                    stale.len()
+                );
+                win = StreamWindow::default();
+                for lod in 0..view.1 {
+                    // (count, mean ms, max ms) of the window's chunks of this level that pass `pick`.
+                    let stat = |pick: &dyn Fn(&(u8, f32, bool, bool)) -> bool| {
+                        let v: Vec<f32> = lag_ms
+                            .iter()
+                            .filter(|l| l.0 == lod && pick(l))
+                            .map(|l| l.1)
+                            .collect();
                         let max = v.iter().cloned().fold(0.0, f32::max);
-                        let mean = v.iter().sum::<f32>() / v.len() as f32;
+                        let mean = v.iter().sum::<f32>() / v.len().max(1) as f32;
+                        (v.len(), mean, max)
+                    };
+                    let (n, mean, max) = stat(&|l| !l.3);
+                    let (bn, bmean, bmax) = stat(&|l| !l.3 && l.2);
+                    let (rn, rmean, rmax) = stat(&|l| l.3);
+                    if n + rn > 0 {
+                        // `new`: chunks not yet on screen, waiting in the queue. `bare`: of those, the ones whose
+                        // ground nothing drew when they started (the holes). `remesh`: chunks already on screen,
+                        // meshed again (wall changes at a level boundary, edits, fluid).
                         eprintln!(
-                            "stream lod{lod}: {} chunks, wait mean {mean:.0} ms, max {max:.0} ms, queued {}",
-                            v.len(),
+                            "stream lod{lod}: new {n}, wait mean {mean:.0} ms, max {max:.0} ms; bare {bn}, mean {bmean:.0} ms, max {bmax:.0} ms; remesh {rn}, mean {rmean:.0} ms, max {rmax:.0} ms; queued {}",
                             queue.len()
                         );
                     }
                 }
                 lag_ms.clear();
             }
+        }
+        if let Some(line) = crate::load_log::report_if_due() {
+            eprintln!("{line}");
         }
         // The nearest chunk not yet sent: the next in the queue, or one of the batch just taken.
         let nearest = queue
@@ -692,6 +895,20 @@ fn worker(
             .chain(batch.iter().map(|(p, _)| p))
             .map(|p| chunk_dist(*p, cam))
             .fold(f32::INFINITY, f32::min);
+        // `TERRANE_LOAD_LOG` timestamps (see `load_log`): the nearby chunks are all sent, then every chunk in view is.
+        if crate::load_log::enabled() {
+            if nearest >= (terrane_core::CS * 4) as f32 {
+                crate::load_log::mark("near_done");
+            }
+            if queue.is_empty() && batch.is_empty() && inflight.is_none() {
+                crate::load_log::mark("all_done");
+            }
+        }
+        // The launch-to-playable marks in the frame log: the nearby chunks are all sent (once per launch).
+        if !near_marked && nearest >= (terrane_core::CS * 4) as f32 {
+            near_marked = true;
+            crate::startup::mark("near_done");
+        }
         // Sent only when the value changes. On a still camera with nothing queued this used to go out on every
         // 100 ms wake-up, so the render side never saw the world go quiet.
         if last_pending != Some(nearest) {
@@ -722,38 +939,103 @@ fn worker(
                 });
             }
         };
+        let batch_pos: Vec<ChunkPos> = batch.iter().map(|(p, _)| *p).collect();
         let next = match (inflight.take(), batch.is_empty()) {
             (Some(cur), false) => {
+                let t = Instant::now();
+                win.chunks += batch.len();
+                win.batches += 1;
                 let nxt = start(&mut world, batch);
                 feed_map(&world, map_cols);
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
+                win.prepare += t.elapsed().as_secs_f32();
+                crate::load_log::add(crate::load_log::Stage::Prepare, t.elapsed());
+                let t = Instant::now();
+                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
                     return;
                 }
+                win.wait += t.elapsed().as_secs_f32();
+                crate::load_log::add(crate::load_log::Stage::Send, t.elapsed());
                 Some(nxt)
             }
             (Some(cur), true) => {
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
+                let t = Instant::now();
+                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
                     return;
                 }
+                win.wait += t.elapsed().as_secs_f32();
+                crate::load_log::add(crate::load_log::Stage::Send, t.elapsed());
                 None
             }
             (None, false) => {
+                let t = Instant::now();
+                win.chunks += batch.len();
+                win.batches += 1;
                 let nxt = start(&mut world, batch);
                 feed_map(&world, map_cols);
+                win.prepare += t.elapsed().as_secs_f32();
+                crate::load_log::add(crate::load_log::Stage::Prepare, t.elapsed());
                 Some(nxt)
             }
             (None, true) => None,
         };
         inflight = next;
-        if inflight.is_some() {
-            // The housekeeping below needs every chunk of this round sent, so it waits for the batch in flight.
-            continue;
+        inflight_pos = if inflight.is_some() {
+            batch_pos
+        } else {
+            Vec::new()
+        };
+        // Housekeeping runs on every pass, also while batches keep coming. It used to wait for a pass with no batch in
+        // flight, which a long flight never gave: the stale chunks and the new bounds were left until a jump rule
+        // dropped them all at once. The chunks of the batch in flight count as queued here.
+        //
+        // Which levels are fully on screen: no chunk of the level is queued or in flight that is not already drawn.
+        let levels = rings_due
+            .as_ref()
+            .map_or(rings_shown.len(), |(b, _)| b.len());
+        let mut waiting = vec![0u32; levels];
+        for p in queued.iter().chain(inflight_pos.iter()) {
+            if !masks.contains_key(p) {
+                if let Some(n) = waiting.get_mut(p.lod as usize) {
+                    *n += 1;
+                }
+            }
+        }
+        let level_ready: Vec<bool> = waiting.iter().map(|n| *n == 0).collect();
+        if let Some((latest, since)) = rings_due.as_ref() {
+            let next = if rings_shown.is_empty() {
+                // Nothing has been sent yet: every level draws whole until the first view is on screen.
+                if level_ready.iter().all(|r| *r) {
+                    latest.clone()
+                } else {
+                    Vec::new()
+                }
+            } else if since.elapsed() >= RINGS_WAIT {
+                latest.clone()
+            } else {
+                lod::staged(&rings_shown, latest, &level_ready)
+            };
+            if !next.is_empty() && next != rings_shown {
+                rings_shown = next;
+                if tx.send(Msg::Rings(rings_shown.clone())).is_err() {
+                    return;
+                }
+                if rings_due.as_ref().is_some_and(|(l, _)| *l == rings_shown) {
+                    rings_due = None;
+                }
+            }
         }
         if !stale.is_empty() {
-            let top = queued.iter().map(|p| p.lod).max();
+            let top = queued
+                .iter()
+                .chain(inflight_pos.iter())
+                .map(|p| p.lod)
+                .max();
             let mut dropped: Vec<ChunkPos> = Vec::new();
             stale.retain(|s| {
-                if top.is_some_and(|t| covered(*s, &queued, t)) {
+                // Kept while a replacement is still to come, and while the bounds on screen still ask for this chunk.
+                let waiting = top.is_some_and(|t| covered(*s, &queued, t))
+                    || inflight_pos.iter().any(|q| covers_ground(s, q));
+                if waiting || lod::drawn_under(&rings_shown, *s) {
                     true
                 } else {
                     dropped.push(*s);
@@ -765,23 +1047,12 @@ fn worker(
                 let _ = tx.send(Msg::Drop(s));
             }
         }
-        // The bounds go out once the selection is on screen. In a long flight the queue never empties, so they also go
-        // out after `RINGS_WAIT`: a late update leaves ghosts of the old rings, an early one only brief seams.
-        let ready = queue.is_empty() && stale.is_empty();
-        if ready
-            || rings_due
-                .as_ref()
-                .is_some_and(|(_, t)| t.elapsed() >= RINGS_WAIT)
-        {
-            if let Some((b, _)) = rings_due.take() {
-                rings_sent = b.first().copied();
-                if tx.send(Msg::Rings(b)).is_err() {
-                    return;
-                }
-            }
+        let on_screen = queue.is_empty() && inflight.is_none() && stale.is_empty() && !dirty;
+        if on_screen {
+            settled = true;
         }
         if let Some(id) = sync {
-            if queue.is_empty() && stale.is_empty() && !dirty {
+            if on_screen {
                 let _ = tx.send(Msg::Synced(id));
                 sync = None;
             }
@@ -797,6 +1068,7 @@ fn send_batch(
     sent: &mut HashSet<ChunkPos>,
     masks: &mut HashMap<ChunkPos, [bool; 6]>,
     tx: &mpsc::Sender<Msg>,
+    backlog: &AtomicUsize,
 ) -> bool {
     for built in batch.wait() {
         // A batch is prepared before it is meshed, so after a jump or a long step some of its chunks are no longer in
@@ -809,11 +1081,13 @@ fn send_batch(
         masks.insert(built.pos, built.open);
         // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
         if let Some(bits) = built.bits {
+            backlog.fetch_add(1, Ordering::Relaxed);
             if tx.send(Msg::Solid(built.pos, bits)).is_err() {
                 return false;
             }
         }
         if let Some(props) = built.props {
+            backlog.fetch_add(1, Ordering::Relaxed);
             if tx
                 .send(Msg::Props(built.pos, props, built.prop_light))
                 .is_err()
@@ -821,6 +1095,7 @@ fn send_batch(
                 return false;
             }
         }
+        backlog.fetch_add(1, Ordering::Relaxed);
         if tx
             .send(Msg::Mesh(
                 built.pos,
@@ -857,6 +1132,13 @@ fn aim_target(
         return None;
     }
     let along = cast.map_or(reach_max, |h| h.distance);
+    // The doorway of an open double door is aimable: a use there swings both leaves.
+    if !cast.is_some_and(|h| orvale_core::doors::is_door(h.id)) {
+        if let Some(leaf) = orvale_core::door_edits::seam_hit(world, eye, dir, along) {
+            let id = world.get_block(leaf[0], leaf[1], leaf[2]);
+            return Some((leaf, id));
+        }
+    }
     if let Some(plant) = orvale_core::ground::plant_along(world, eye, dir, along) {
         return Some(plant);
     }
@@ -950,9 +1232,7 @@ fn place_block(
     // A door is two cells tall: its bottom half goes in front of the face, and a hinge side and facing come from the aim.
     if orvale_core::doors::is_door(block) {
         let at = [0, 1, 2].map(|a| eye[a] + dir[a] * hit.distance);
-        if overlaps_player(cell, eye) {
-            return None;
-        }
+        // A door may go where the player stands: soft colliders let a body inside it walk out.
         return orvale_core::door_edits::place(
             world,
             &mut |c| remesh(sent, c),
@@ -965,6 +1245,18 @@ fn place_block(
     // A slab goes in as the half the aim asks for, or joins a slab of its kind into the whole block.
     if let Some((base, _)) = orvale_core::carpentry::slab_of(block) {
         return place_slab(world, sent, eye, dir, &hit, cell, base);
+    }
+    // A stair takes the half the hit asks for and faces the player. It stands in any open cell, like a fence.
+    if let Some((material, _)) = orvale_core::stairs::stair_of(block) {
+        let at_y = eye[1] + dir[1] * hit.distance - hit.block[1] as f32;
+        let stair = orvale_core::stairs::place_from_aim(hit.normal, at_y, dir);
+        let placed = orvale_core::stairs::stair_id(material, stair);
+        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
     }
     // A fence stands in any open cell: it needs nothing under it.
     if orvale_core::carpentry::is_fence(block) {
@@ -1082,8 +1374,18 @@ fn use_on(
             None
         }
         UseKind::Door => {
-            let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3])?;
-            orvale_core::door_edits::toggle(world, &mut |c| remesh(sent, c), hit.block)
+            let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3]);
+            let cell = match hit {
+                Some(h) if orvale_core::doors::is_door(h.id) => h.block,
+                // The gap between an open double door's leaves is a hit area of its own.
+                other => orvale_core::door_edits::seam_hit(
+                    world,
+                    eye,
+                    dir,
+                    other.map_or(reach, |h| h.distance),
+                )?,
+            };
+            orvale_core::door_edits::toggle(world, &mut |c| remesh(sent, c), cell)
         }
         UseKind::Pour => place_block(
             world,
@@ -1280,6 +1582,7 @@ fn trample(
 /// Tilled dirt near the changed cell `at` turns wet or dry as the water around it changes. Every tilled cell in reach
 /// of `at` (its layer and the one above, within `HYDRATION_RADIUS`) is checked, and the ones whose state changed are
 /// re-meshed. Returns whether any changed.
+#[cfg(test)]
 fn rehydrate(world: &mut World, sent: &mut HashSet<ChunkPos>, at: [i32; 3]) -> bool {
     let r = orvale_core::farming::HYDRATION_RADIUS;
     let mut changed = false;
@@ -1437,6 +1740,32 @@ fn covered(s: ChunkPos, queued: &HashSet<ChunkPos>, top: u8) -> bool {
         }
     }
     false
+}
+
+/// True when no chunk on screen (`masks` holds every one sent and not dropped, of any level up to `levels`) draws the
+/// middle of `p`'s ground. Such a chunk is a hole until it arrives, so it builds before a refinement.
+fn ground_is_bare(p: ChunkPos, masks: &HashMap<ChunkPos, [bool; 6]>, levels: u8) -> bool {
+    let (ox, oy, oz) = p.origin();
+    let h = terrane_core::CS as i32 * p.cell() / 2;
+    let c = [ox + h, oy + h, oz + h];
+    !(0..levels).any(|l| {
+        let s = (terrane_core::CS as i32) << l;
+        masks.contains_key(&ChunkPos::new(
+            l,
+            c[0].div_euclid(s),
+            c[1].div_euclid(s),
+            c[2].div_euclid(s),
+        ))
+    })
+}
+
+/// True when the chunks `a` and `b` cover some of the same ground (the box test `covered` replaces for a short list).
+fn covers_ground(a: &ChunkPos, b: &ChunkPos) -> bool {
+    let (ax, ay, az) = a.origin();
+    let s = terrane_core::CS as i32 * a.cell();
+    let (bx, by, bz) = b.origin();
+    let t = terrane_core::CS as i32 * b.cell();
+    ax < bx + t && bx < ax + s && ay < by + t && by < ay + s && az < bz + t && bz < az + s
 }
 
 /// The base Reach a new player has, in blocks: the value the tests break, place and use from.

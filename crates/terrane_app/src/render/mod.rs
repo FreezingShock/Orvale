@@ -240,7 +240,7 @@ fn make_depth(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgp
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         })
         .create_view(&wgpu::TextureViewDescriptor::default())
@@ -266,7 +266,7 @@ pub(crate) fn make_pipeline(
         vertex: wgpu::VertexState {
             module: shader,
             entry_point: Some(vs),
-            buffers,
+            buffers: &buffers.iter().cloned().map(Some).collect::<Vec<_>>(),
             compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -281,13 +281,13 @@ pub(crate) fn make_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            depth_write_enabled: depth_write,
-            depth_compare: compare,
+            depth_write_enabled: Some(depth_write),
+            depth_compare: Some(compare),
             stencil: Default::default(),
             bias: Default::default(),
         }),
         multisample: wgpu::MultisampleState::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     })
 }
@@ -317,7 +317,7 @@ pub(crate) struct Gpu {
     pub(crate) cull_mode: gpu_cull::Mode,
     /// Draw calls issued for the last frame.
     pub(crate) calls: u32,
-    /// GPU pass timings, from TERRANE_GPU_TIME. None when off or unsupported.
+    /// GPU pass timings. None unless TERRANE_GPU_TIME is `f3` or `1` and the adapter has timestamp queries. Records only while armed.
     pub(crate) timer: Option<gpu_time::GpuTimer>,
     /// Milliseconds of the last draw spent waiting for the display and submitting (acquire, submit, present).
     pub(crate) waits: [f32; 3],
@@ -329,8 +329,10 @@ pub(crate) struct Gpu {
     /// The seabed's rocks and seagrass (props at or below sea level). A layer of their own, so they can reach
     /// farther than plants: see `SEA_PROP_LOD`.
     pub(crate) sea_props: terrane_props::PropLayer,
-    /// Translucent water surface, light shafts and glass, drawn after the solid world.
+    /// Translucent water surface and glass, drawn after the solid world.
     pub(crate) water: water::Renderer,
+    /// Screen-space god rays, added over the frame after the water (godrays.rs).
+    pub(crate) godrays: crate::godrays::Pass,
     /// Figures, particles and the HUD's flat shapes, drawn after the water (see `actor.rs`).
     pub(crate) actors: crate::actor::Renderer,
     /// The egui layer for the pause menu, drawn over the world.
@@ -470,8 +472,8 @@ impl Gpu {
 
     /// Draw the cracks of a break in progress on every face of `block`: `stage` 0 to 9 shows more of them. Each
     /// crack is a fixed set of lines in the face's own square, so the same stage always looks the same.
-    pub(crate) fn set_cracks(&mut self, crack: Option<([i32; 3], u8, [f32; 2])>) {
-        let Some((b, stage, [y0, y1])) = crack else {
+    pub(crate) fn set_cracks(&mut self, crack: Option<([i32; 3], u8, [f32; 6])>) {
+        let Some((b, stage, bx)) = crack else {
             self.crack_count = 0;
             return;
         };
@@ -501,9 +503,9 @@ impl Gpu {
         for axis in 0..3 {
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
             for side in [0.0f32, 1.0] {
-                // The face sits a hair outside the block on the side it faces.
-                // (A slab's flat faces sit at its own top and bottom, `y0` and `y1`.)
-                let (lo, hi) = if axis == 1 { (y0, y1) } else { (0.0, 1.0) };
+                // The face sits a hair outside the block on the side it faces. The cracks cover the block's own box
+                // (a slab's half, a door's thin slab), not always the whole cell.
+                let (lo, hi) = (bx[axis], bx[axis + 3]);
                 let plane = if side == 0.0 {
                     b[axis] as f32 + lo - GROW
                 } else {
@@ -513,15 +515,9 @@ impl Gpu {
                     for k in [0usize, 2] {
                         let mut p = [0.0f32; 3];
                         p[axis] = plane;
-                        p[u] = b[u] as f32 + seg[k];
-                        p[v] = b[v] as f32 + seg[k + 1];
-                        // On a side face the vertical coordinate runs over the slab's half, not the whole cell.
-                        if u == 1 {
-                            p[u] = b[u] as f32 + y0 + seg[k] * (y1 - y0);
-                        }
-                        if v == 1 {
-                            p[v] = b[v] as f32 + y0 + seg[k + 1] * (y1 - y0);
-                        }
+                        // Along each in-face axis the segment runs over the box's extent.
+                        p[u] = b[u] as f32 + bx[u] + seg[k] * (bx[u + 3] - bx[u]);
+                        p[v] = b[v] as f32 + bx[v] + seg[k + 1] * (bx[v + 3] - bx[v]);
                         points.push(p);
                     }
                 }
@@ -540,6 +536,7 @@ impl Gpu {
         self.config.height = h;
         self.surface.configure(&self.device, &self.config);
         self.depth = make_depth(&self.device, &self.config);
+        self.godrays.set_depth(&self.device, &self.depth);
     }
 }
 

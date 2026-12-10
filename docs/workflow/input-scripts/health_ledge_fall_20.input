@@ -6,9 +6,14 @@ click left 640 466
 wait_ms 4000
 expect menu closed
 expect health 99.5 100.5
+# Put the body on the plaza at a known spot first, then check it is there before lifting it. A run that
+# starts elsewhere (the PC did) fails here instead of measuring a drop from the wrong ground.
+stand -4 55 -4 0 0
+wait_ms 2500
+expect pos -4 55 -4 0.5
 stand -4 75 -4 0 0
-wait_ms 9000
+wait_landed 30000
 log after_drop
-expect health 13 17
+expect health 14.5 15.5
 shot health_after_20_block_fall
 quit

@@ -41,3 +41,7 @@ threads. The always-read rules are in `PITFALLS.md`. How the code works: `docs/k
 - **Game words in engine files.** A first door hook put a game crate path in terrane_app/src/app/input.rs and the boundary guard failed; the file had never named the game. Instead: Put a plain flag on the engine's data (Aimed.swings) and keep the game call in the worker or orvale_core.
 
 - **Limits left after a type widening.** After the u8 to u16 id change the registry check still capped the table at 256 and tests indexed 255 as the last id. Instead: After widening a type, grep for the old limit (256, one byte) in checks and tests, not just the type.
+
+- **Model groups allow one state per attach.** Stair groups with eight states on floor and ceiling failed model::register (one state per attach per group). The stairs moved to prop blocks with mark_shaped, mark_prop_block and mark_drop_base. Instead: Give each group at most one state per attach. Use a prop block with a shape rule when a block has more states than attaches.
+
+- **Game name in a file the guard did not list.** A one-line path to orvale_core in script.rs failed core-tests (boundaries.rs), found only after CI. Local cargo test ran before the edit. Instead: Run cargo test -p terrane_core --test boundaries after any edit to an app file, not only the engine crates. Route the name through a file already in KNOWN_BREAKS.

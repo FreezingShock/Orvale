@@ -43,3 +43,14 @@ calendar clock) show their designed content as locked slots. There is no live pl
 game shows a fresh one; captures use a sample. Capture presets: `hud_book`, `hud_book_<page>`,
 `hud_book_track_<skill>` (and `_2` for levels 26 to 50), `hud_book_swap_<percent>`, with `+tipN` to open slot N's tooltip or `+tiphead` for the header icon (see
 `docs/REFERENCE.md`).
+
+## Recipe viewer (10 Dec 2026)
+
+- **Home:** the Recipe Book tile opens a search box, a "Starred" chip, and the skill categories. Typing swaps the categories for a results grid (nine across, two rows; the wheel scrolls). Enter opens the first hit.
+- **Item page:** an item card on the left (a large icon, rarity with seven tier pips, kind, a skill chip in the skill's hue, a star, and a one-line summary: how it is made or found, and how many recipes use it). Tabs: **Made** (how it is crafted, smelted or alloyed, with a pager when there are several ways), **Used** (what it goes into), **Raw** (the raw materials of the whole tree, whole runs). Ingredients are slots: click one to open its page. "N in bag" is green when you have enough, red when not. "To the Workbench" lays the recipe out on the Workbench grid.
+- **Back** climbs the trail of items you followed, then the Recipes page; Esc clears a typed search first. A recipe slot in a skill category also opens its page.
+- **Survival vs Creative:** survival lists only items the player has met (the same unlock set as the Recipes categories); a craft the player cannot see yet is counted ("N more recipes to find as you gather their materials"), not shown. Creative lists everything.
+- **Stars:** saved as `favourite <key>` lines in the player file (no version bump).
+- **Options search:** a search for an item name in the pause menu's Options lists it under "Recipes"; Enter closes the menus and opens the book on that item (`recipe_hits.rs`, `Act::OpenBook`). Not offered on the title.
+- Code: data in `orvale_core::hub::viewer`, pages in `menu/book/viewer.rs`. Decision: `memory/decisions/2026/2026-12-10-recipe-viewer.md`.
+

@@ -5,6 +5,12 @@ members = ["crates/terrane_core", "crates/terrane_app", "crates/terrane_ui", "cr
 [profile.release]
 opt-level = 3
 
+# Release speed with line tables, for the heap profile (`--profile heap-profile --features heap-profile`): dhat
+# reports file and line only when the binary has them. Same optimisation as release.
+[profile.heap-profile]
+inherits = "release"
+debug = "line-tables-only"
+
 # The world generator is far too slow unoptimized, so optimize it even in debug builds.
 [profile.dev.package.terrane_core]
 opt-level = 3

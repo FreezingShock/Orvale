@@ -1,0 +1,59 @@
+# Stair placement: a stair takes the half the aim asks for (the underside gives an upside-down one), faces the player,
+# and a break gives the bag its stair back. Run in the stair lab, on a machine where the game is not open to the user:
+#   TERRANE_STAIR_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# It needs TERRANE_STAIR_LAB=1 in the environment. The PC check did not set it, so the lab was never built and every aim read
+# sand or nothing. The `# env:` header that sets it per script is in PR #748.
+# Run it from an EMPTY folder. The game reads saves/seed_<n> next to the working directory; an old seed_7 save made
+# the PC run report damaged edits, and its aim checks then saw sand. Start from a fresh folder so no save is read.
+# The lab is a platform at x, z about 1200, y 180 (orvale_core::stairs::lab_cells). Coordinates below are lab cells:
+# x 1200 + rx, y 180 + ry, z 1200 + rz. `stand` puts the feet and the view (yaw = atan2(dz, dx), radians).
+# Bugs this catches: a click on the top face that gives an upside-down stair, a stair that faces away from the player,
+# a stair that does not take the corner shape of its neighbour, and a break that drops a state instead of the item.
+wait_ms 3500
+click left 640 466
+wait_ms 3000
+click left 640 360
+wait 10
+give plank_stair_south 8
+wait 5
+key tap KeyR
+wait_ms 1500
+log before
+# 0. The lab must be loaded before any aim. Looking at the cobble of the platform (rx 1, rz -4 is in view) should give
+#    cobble; sand or nothing means the lab is not there yet, so the steps below would aim at the wrong ground.
+stand 1201.5 181 1194.5 1.5708 -0.9
+wait_ms 12000
+# The lab's chunks may load after the first stand, and the body then falls through air. Pose it again on loaded ground.
+stand 1201.5 181 1194.5 1.5708 -0.9
+wait_ms 1500
+expect aimed cobble
+shot stairs_lab_loaded
+# 1. The platform top at rx 1, rz -4: a click on the top face gives a bottom stair.
+stand 1201.5 181 1196.5 1.5708 -0.9
+wait_ms 5000
+click right
+wait_ms 800
+expect held plank_stair_south
+expect aimed plank_stair_north
+shot stairs_place_1_bottom
+# 2. The stone block at rx 0, ry 1, rz 3: aim at its +z face above the middle of the block. The hit is in the upper
+#    half, so the stair is upside down, in the cell in front (rz 4).
+stand 1200.5 181 1206.5 -1.5708 -0.35
+wait_ms 2500
+click right
+wait_ms 800
+expect aimed plank_stair_south_top
+shot stairs_place_2_upside_down
+# 3. Break the stair from shot 1. The aim should then no longer meet a stair.
+stand 1201.5 181 1196.5 1.5708 -0.9
+wait_ms 2000
+# Survival breaks over time. Hold the button only until the aim leaves the stair: a fixed hold also breaks the cobble
+# under it once the stair is gone, and the aim then finds nothing (the PC run got none). `/gamemode` does not change the
+# mode in this build, so the break stays in Survival.
+mouse down left
+wait_aim_off plank_stair_north 8000
+mouse up left
+wait_ms 800
+wait_ms 800
+expect aimed cobble
+shot stairs_place_3_break

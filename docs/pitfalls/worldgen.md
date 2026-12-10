@@ -63,3 +63,9 @@ a landmark or the spawn plaza's ground. The always-read rules are in `PITFALLS.m
 - **LOD seam limits move with terrain detail.** Crags on mountains raised the seed 2026 level-1 mismatch from 1854 to 2581 (seeds 7 and 1 stayed under limit). The limit was moved in tests/lod_match.rs. Instead: Record the new per-seed numbers in the test comment, move the limit with a reason, and check LOD seams on the GPU (the headless run cannot see them).
 
 - **Per-block noise steps can break the gradient test.** A 0.07-frequency fbm changes about 0.1 per block; a smoothstep on it jumped 95 units between neighbours and failed the grass-gradient test. The test caught it before merge. Instead: Keep a colour field's frequency at 0.025 or lower, or ramp it over 0.3 or more, and run the grass gradient test (core.rs) after any colour noise change.
+
+- **Wider sink under lake water breaks river settling.** Sinking every dry block beside any wet cell changed 9 cells in a_loaded_river_is_already_settled (seed 7): seal_bank and the fluid rule must agree, so a generation change needs the settle test run first. Instead: Test the sink rule with tests/river_fluid.rs before pushing; keep the four-sided rule unless the fluid fixed point is changed too.
+
+- **Check formatting before push.** PR 720 went red on lint for rustfmt line breaks in gen.rs and terrain.rs, one push after it was ready. Instead: Run cargo fmt --all -- --check before every push. A lint failure costs a full CI cycle.
+
+- **Callgrind can crash on the cloud box.** valgrind callgrind on the bench binary died with a brk segment overflow, so no instruction count. Timing is noisy (25 to 27 s on one box). Instead: Use wall-clock runs (3 each, alternating before and after) and say so, or fall back to a smaller view if callgrind is needed.

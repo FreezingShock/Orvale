@@ -12,6 +12,9 @@ use crate::{
     tree::{self, Tree, MAX_HEIGHT, MAX_REACH},
     ChunkPos, CS, CS3, SEA,
 };
+
+/// A coarse leaf cell needs at least 1 / this share of its blocks to be leaf (see `plant_trees`).
+const COARSE_LEAF_SHARE_DIV: u16 = 4;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard},
@@ -83,6 +86,30 @@ impl<T> LockCache<T> for Mutex<T> {
     }
 }
 
+/// Entry counts of the generator's caches (see `Generator::cache_counts`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CacheCounts {
+    pub column_sets: usize,
+    pub columns_per_set: usize,
+    pub tree_cells: usize,
+    pub column_bytes: usize,
+}
+
+/// Whether `TERRANE_DRY_MEMO=1` caches `cell_is_dry` per cell. Off by default. The answer is the same either way.
+fn dry_memo_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_DRY_MEMO").is_some_and(|v| v == "1"))
+}
+
+/// Cells kept per thread by `cell_is_dry` when the memo is on.
+const DRY_MEMO_MAX: usize = 1 << 16;
+
+thread_local! {
+    /// `cell_is_dry` answers by (aligned x, aligned z, cell size, seed).
+    static DRY_CELLS: std::cell::RefCell<HashMap<(i32, i32, i32, u64), bool>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
 pub struct Generator {
     pub terrain: Terrain,
     columns: Mutex<ColumnMap>,
@@ -90,6 +117,9 @@ pub struct Generator {
     tree_cols: [Mutex<HashMap<(i32, i32), Column>>; TREE_SHARDS],
     /// The world border, if the game sets one. A chunk that does not overlap it is never generated: it is air.
     pub limit: Option<crate::bounds::Limit>,
+    /// Levels 2 and up take the lowest fine ground near the sea exactly, so no coarse cell hides fine water
+    /// (`TERRANE_FINE_WATER=1`). Off by default: terrain stays as it was, and the exact search costs load time.
+    pub exact_near_sea: bool,
 }
 impl Generator {
     pub fn new(plan: Arc<WorldPlan>) -> Self {
@@ -98,6 +128,7 @@ impl Generator {
             columns: Mutex::new(HashMap::new()),
             tree_cols: std::array::from_fn(|_| Mutex::new(HashMap::new())),
             limit: None,
+            exact_near_sea: std::env::var("TERRANE_FINE_WATER").is_ok_and(|v| v == "1"),
         }
     }
     /// Whether `pos` lies wholly past the world border, so it is not generated and reads as air.
@@ -116,6 +147,7 @@ impl Generator {
             h: 0.0,
             on_trail: false,
             trail_coarse: false,
+            trail_near: false,
             water: SEA,
             water_near: SEA,
         };
@@ -273,14 +305,61 @@ impl Generator {
                 for i in 1..=CS {
                     let c = &mut cols[(i - 1) + (k - 1) * CS];
                     c.low = window_low(&hs, n, i, k);
-                    // The highest water over any wet column in the window, as for level 1.
+                    if self.exact_near_sea && (SEA - 12..=SEA + 12).contains(&c.low) {
+                        // Levels 2 and up: the 3x3 centre window misses dips inside the cell (up to 5 blocks at
+                        // level 4), so a cell could show solid ground where a fine column under it is under water.
+                        // Only this cell's own fine columns count, as at level 1. Sparse samples first; the full scan
+                        // only where a dip between the samples could reach under the sea.
+                        let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
+                        let offs = |c: i32| -> Vec<i32> {
+                            let mut v: Vec<i32> =
+                                (0..c).filter(|&o| c <= 4 || o % (c / 4) == 0).collect();
+                            if c > 4 && v.last() != Some(&(c - 1)) {
+                                v.push(c - 1);
+                            }
+                            v
+                        };
+                        let (sx, sz) = (offs(cell), offs(cell));
+                        let mut sparse = i32::MAX;
+                        'sparse: for &b in &sz {
+                            for &a in &sx {
+                                let (hf, _) = self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
+                                sparse = sparse.min(hf.floor() as i32);
+                                if sparse < SEA {
+                                    break 'sparse;
+                                }
+                            }
+                        }
+                        let mut low = sparse;
+                        if (SEA..SEA + 4).contains(&sparse) {
+                            low = i32::MAX;
+                            'scan: for b in 0..cell {
+                                for a in 0..cell {
+                                    let (hf, _) =
+                                        self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
+                                    low = low.min(hf.floor() as i32);
+                                    if low < SEA {
+                                        break 'scan;
+                                    }
+                                }
+                            }
+                        }
+                        c.low = low;
+                    }
+                    // The lowest water over the wet columns of the window. The highest would lift a river's upstream
+                    // level over the cells downstream of it, and a lake's over the slope below it: a flat sheet
+                    // floating over the ground. Too low only trims a cell's top, which the next level in shows.
+                    let mut wet_low = i32::MAX;
                     for b in k - 1..=k + 1 {
                         for a in i - 1..=i + 1 {
                             let f = hs[a + b * n];
                             if (f.h.floor() as i32) < f.water {
-                                c.water = c.water.max(f.water);
+                                wet_low = wet_low.min(f.water);
                             }
                         }
+                    }
+                    if wet_low != i32::MAX {
+                        c.water = wet_low;
                     }
                 }
             }
@@ -297,6 +376,21 @@ impl Generator {
             map.clear();
         }
         map.insert((lod, cx, cz), cols);
+    }
+    /// How many column sets and tree-candidate cells the caches hold now, and the bytes of one entry of each. For the
+    /// memory log (`TERRANE_MEM_LOG`). Each cache is capped (see `put_columns` and `tree_column`).
+    pub fn cache_counts(&self) -> CacheCounts {
+        let sets = self.columns.lock_cache();
+        let column_sets = sets.len();
+        let columns_per_set: usize = sets.values().next().map_or(0, |v| v.len());
+        drop(sets);
+        let tree_cells = self.tree_cols.iter().map(|s| s.lock_cache().len()).sum();
+        CacheCounts {
+            column_sets,
+            columns_per_set,
+            tree_cells,
+            column_bytes: std::mem::size_of::<Column>(),
+        }
     }
     /// Whether the column set under chunk footprint (`lod`, `cx`, `cz`) is already in memory.
     pub fn has_columns(&self, lod: u8, cx: i32, cz: i32) -> bool {
@@ -343,7 +437,8 @@ impl Generator {
             if oy > hi + 16 {
                 return Chunk::uniform(B::Air as BlockId);
             }
-            if oy + span < lo - 4 * cell {
+            // Deep rock is plain stone only where the columns hold no rock or slate variant (`build` fills those).
+            if oy + span < lo - 4 * cell && cols.iter().all(|c| c.rock == 0 && c.deep == 0) {
                 return Chunk::uniform(B::Stone as BlockId);
             }
         }
@@ -354,20 +449,33 @@ impl Generator {
         let mut low = [0i32; CS * CS];
         let mut top = [0 as BlockId; CS * CS];
         let mut under = [0 as BlockId; CS * CS];
+        let mut rock = [0 as BlockId; CS * CS];
+        let mut deep = [0 as BlockId; CS * CS];
         let mut height = [0i32; CS * CS];
         let mut wet = [0i32; CS * CS];
+        let stone_id = B::Stone as BlockId;
         for (c_idx, c) in cols.iter().enumerate() {
             low[c_idx] = c.low;
             wet[c_idx] = c.water;
             height[c_idx] = c.height;
-            top[c_idx] = c.top as BlockId;
+            // A cover (forest floor, coarse dirt, exposed rock) shows on the top; `top` still says what the column is.
+            top[c_idx] = if c.cover != 0 {
+                c.cover
+            } else {
+                c.top as BlockId
+            };
+            let band = if c.rock != 0 { c.rock } else { stone_id };
+            rock[c_idx] = band;
+            deep[c_idx] = if c.deep != 0 { c.deep } else { band };
             under[c_idx] = match c.top {
-                B::Sand => B::Sand,
-                B::Stone | B::DarkStone => c.top,
-                _ => B::Dirt,
-            } as BlockId;
+                B::Sand => B::Sand as BlockId,
+                B::Stone | B::DarkStone => band,
+                _ => B::Dirt as BlockId,
+            };
         }
-        let (water, air, stone) = (B::Water as BlockId, B::Air as BlockId, B::Stone as BlockId);
+        let (water, air) = (B::Water as BlockId, B::Air as BlockId);
+        // The stone band: slate below `SLATE_DEPTH`, otherwise the column's own rock (plain stone by default).
+        let slate_y = crate::terrain::SLATE_DEPTH;
         let mut d = vec![0 as BlockId; CS3];
         for (j, layer) in d.chunks_exact_mut(CS * CS).enumerate() {
             let y = oy + j as i32 * cell;
@@ -376,7 +484,10 @@ impl Generator {
                 .zip(low.iter())
                 .zip(height.iter())
                 .zip(wet.iter());
-            for ((((out, &lo), &hi), &w), (&t, &u)) in columns.zip(top.iter().zip(under.iter())) {
+            let bands = rock.iter().zip(deep.iter());
+            for (((((out, &lo), &hi), &w), (&t, &u)), (&r, &dp)) in
+                columns.zip(top.iter().zip(under.iter())).zip(bands)
+            {
                 *out = if y <= w && y + cell - 1 > lo {
                     water
                 } else if y > hi {
@@ -385,8 +496,10 @@ impl Generator {
                     t
                 } else if y + 4 * cell > hi {
                     u
+                } else if y < slate_y {
+                    dp
                 } else {
-                    stone
+                    r
                 };
             }
         }
@@ -433,6 +546,28 @@ impl Generator {
     /// aligned to the level's grid, so each level asks the same question about the same ground.
     fn cell_is_dry(&self, x: i32, z: i32, cell: i32) -> bool {
         let (x0, z0) = (x.div_euclid(cell) * cell, z.div_euclid(cell) * cell);
+        if !dry_memo_on() {
+            return self.cell_is_dry_exact(x0, z0, cell);
+        }
+        // The same cell is asked for by every column under it, and a far cell has cell² surface reads. The answer
+        // is a pure function of the seed and the cell, so the memo cannot change it.
+        let key = (x0, z0, cell, self.terrain.plan.seed);
+        if let Some(v) = DRY_CELLS.with(|m| m.borrow().get(&key).copied()) {
+            return v;
+        }
+        let v = self.cell_is_dry_exact(x0, z0, cell);
+        DRY_CELLS.with(|m| {
+            let mut m = m.borrow_mut();
+            if m.len() >= DRY_MEMO_MAX {
+                m.clear();
+            }
+            m.insert(key, v);
+        });
+        v
+    }
+
+    /// `cell_is_dry` for an aligned cell, computed from the terrain.
+    fn cell_is_dry_exact(&self, x0: i32, z0: i32, cell: i32) -> bool {
         // Only the ground height is needed. A column's height is the floor of `terrain.height` at its
         // position, so this answers exactly as the full column did, without building biome and colour.
         (0..cell).all(|a| {
@@ -531,6 +666,8 @@ impl Generator {
         let mut over = vec![B::Air; CS3];
         // The species wood id of each coarse cell that holds wood (0 elsewhere): the cell keeps its own tree's log colour.
         let mut over_wood = vec![0 as BlockId; CS3];
+        // Leaf blocks that fall in each coarse cell, so a cell the canopy only grazes can be left empty (see below).
+        let mut leaf_hits = vec![0u16; CS3];
         for gz in (oz - MAX_REACH).div_euclid(G)..=(oz + span + MAX_REACH).div_euclid(G) {
             for gx in (ox - MAX_REACH).div_euclid(G)..=(ox + span + MAX_REACH).div_euclid(G) {
                 let (tx, tz) = (
@@ -599,6 +736,9 @@ impl Generator {
                     ) else {
                         return;
                     };
+                    if cell > 1 && !tree::is_wood(b) {
+                        leaf_hits[a] = leaf_hits[a].saturating_add(1);
+                    }
                     if cell == 1 {
                         if d[a] == 0 || tree::is_wood(b) {
                             d[a] = if tree::is_wood(b) {
@@ -618,6 +758,19 @@ impl Generator {
                         };
                     }
                 });
+            }
+        }
+        if cell > 2 {
+            // A coarse cell takes a tree's leaf if any block of it lands there, so a canopy used to swell by up to a
+            // cell on every side: big cubes that hid the ground behind them. From level 2 up, a leaf cell now needs
+            // a quarter of its blocks to be leaf. Level 1 (2-block cells) keeps every hit: it swells by one block at
+            // most, and the far-level test needs every near leaf to have a cell above it. Wood is kept as it is. Every tree that reaches the cell is counted, so the result
+            // depends only on the seed and the cell, never on which chunk loaded first.
+            let need = ((cell * cell * cell) as u16 / COARSE_LEAF_SHARE_DIV).max(2);
+            for a in 0..CS3 {
+                if !tree::is_wood(over[a]) && over[a] != B::Air && leaf_hits[a] < need {
+                    over[a] = B::Air;
+                }
             }
         }
         if cell > 1 {

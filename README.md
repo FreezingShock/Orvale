@@ -41,7 +41,7 @@ be rebound in Options. Esc opens the pause menu (Esc again closes it: Resume, Se
 | `docs/` | Engine notes, reference dissection, brand directions, GitHub and CI setup. |
 | `memory/` | Decisions, session log, handoff and project instructions, so a new Claude session can pick up where the last one stopped. |
 | `reference/` | Palettes and the browser style lab. The @cezoram_ frames and contact sheets are kept locally only (see below). |
-| `brand/` | The three brand boards and `ui-mockups/`, the Orvale look UI first pass (title, HUD, map and journal, settings). |
+| `brand/` | The brand guide (`brand/README.md`), logo and icon sources, the boards in `brand/boards/` and the Orvale look UI mockups in `brand/ui-mockups/`. |
 | `.github/` | CI workflow and Dependabot for actions. |
 | `CLAUDE.md` | Standing instructions for Claude when working in this folder. |
 

@@ -6,6 +6,9 @@
 //! prints nothing to a terminal; capture output is in `captures/` and the panic log is in `last_error.txt`.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 fn main() {
+    // Heap profile for one run (`--features heap-profile`): the report is written when `main` returns.
+    #[cfg(feature = "heap-profile")]
+    let _heap_profile = dhat::Profiler::new_heap();
     orvale_core::start_error::install_panic_hook();
     terrane_app::app::start_from_args(Box::new(orvale_game::menu::Builtin::new()));
     // A normal quit reaches here. Only a crash that ended the game leaves its reason on disk.

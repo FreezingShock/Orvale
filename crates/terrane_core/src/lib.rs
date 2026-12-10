@@ -3,6 +3,7 @@
 pub mod anim;
 pub mod art;
 pub mod art_paint;
+pub mod blend;
 pub mod block;
 pub mod bounds;
 pub mod camera;
@@ -40,6 +41,7 @@ pub mod salt;
 pub mod seabed;
 pub mod sky;
 pub mod spring;
+pub mod swing;
 pub mod terrain;
 pub mod toast;
 pub mod trail;

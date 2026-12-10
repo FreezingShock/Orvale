@@ -146,9 +146,20 @@ impl Default for Vitals {
 pub struct Fall {
     airborne: bool,
     peak: f32,
+    /// The feet height on the last frame the body was on the ground. A fall starts from here, not from the first
+    /// airborne frame, which has already dropped one physics step (that step was lost at low frame rates).
+    ground: f32,
 }
 
 impl Fall {
+    /// Mark where the body is resting before the physics step: a body on the ground at `feet_y` is where a fall
+    /// starts, even if the step moves it (the spawn settle or a teleport). Does nothing while airborne.
+    pub fn rest_at(&mut self, feet_y: f32, on_ground: bool) {
+        if on_ground && !self.airborne {
+            self.ground = feet_y;
+        }
+    }
+
     /// Feed the body's state each frame. Returns the fall in blocks when the body lands, and `None` otherwise.
     /// Water and flight cancel a fall in progress.
     pub fn update(
@@ -162,12 +173,15 @@ impl Fall {
             let landed = self.airborne && on_ground && !in_water && !flying;
             let blocks = if landed { self.peak - feet_y } else { 0.0 };
             self.airborne = false;
+            if on_ground {
+                self.ground = feet_y;
+            }
             self.peak = feet_y;
             return (blocks > 0.0).then_some(blocks);
         }
         if !self.airborne {
             self.airborne = true;
-            self.peak = feet_y;
+            self.peak = self.ground.max(feet_y);
         }
         self.peak = self.peak.max(feet_y);
         None
@@ -290,6 +304,33 @@ mod tests {
             f.update(9.0, true, false, false),
             Some(3.0),
             "land: peak 12 to feet 9"
+        );
+    }
+
+    #[test]
+    fn a_fall_starts_from_the_last_ground_height_not_the_first_airborne_frame() {
+        // Standing at 12 (a ledge top), then the first airborne frame has already dropped to 11.84.
+        let mut f = Fall::default();
+        f.update(12.0, true, false, false);
+        assert_eq!(f.update(11.84, false, false, false), None);
+        let blocks = f.update(6.0, true, false, false).expect("a landing");
+        assert!(
+            (blocks - 6.0).abs() < 1e-4,
+            "the full 6 blocks count: {blocks}"
+        );
+    }
+
+    #[test]
+    fn a_body_set_down_in_the_air_counts_from_where_it_was_put() {
+        // Grounded at 61 (a teleport keeps on_ground), the first airborne frame is already at 60.84.
+        let mut f = Fall::default();
+        f.update(55.0, true, false, false);
+        f.update(61.0, true, false, false);
+        assert_eq!(f.update(60.84, false, false, false), None);
+        let blocks = f.update(55.0, true, false, false).expect("a landing");
+        assert!(
+            (blocks - 6.0).abs() < 1e-4,
+            "the full 6 blocks count: {blocks}"
         );
     }
 

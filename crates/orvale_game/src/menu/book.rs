@@ -30,6 +30,7 @@ use terrane_ui::motion::{self, Tween};
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
 
 mod profile;
+mod viewer;
 
 /// The slot index `Book::tip` uses for the page icon in the header.
 pub const HEAD_ICON: usize = usize::MAX;
@@ -77,9 +78,6 @@ const TIP_W: f32 = 300.0;
 const BANNER_H: f32 = 44.0;
 const BANNER_GAP: f32 = 8.0;
 /// The track's switcher chips.
-const SWITCH_H: f32 = 26.0;
-const SWITCH_W: f32 = 132.0;
-const SWITCH_GAP: f32 = 8.0;
 /// The snake's cell colours, by state.
 const LEVEL_DONE: Rgb = [0x7C, 0xC4, 0x6A];
 const LEVEL_NOW: Rgb = [0xF6, 0xCB, 0x52];
@@ -113,14 +111,14 @@ const MAIN: [Entry; 13] = [
 /// How many main-page entries sit on each row under the Profile slot.
 const MAIN_ROWS: [usize; 3] = [7, 3, 3];
 /// The gap above the main page's first row (the Pack's header already names the book), and before the last row.
-const MAIN_TOP: f32 = 4.0;
+const MAIN_TOP: f32 = 2.0;
 /// The open space under the Workbench row, before Options, Resume and Waystones. It sets that row apart from the rest,
 /// and is kept small so the rows still read as one even grid.
-const BLANK_H: f32 = 10.0;
+const BLANK_H: f32 = 4.0;
 /// The name band under each main-page icon (one line, like the Skills labels but without the tag).
 const LABEL_H: f32 = 13.0;
 /// The bounds the row gap may take. Below the minimum the rows touch; above the maximum they float apart.
-const GAP_MIN: f32 = 4.0;
+const GAP_MIN: f32 = 3.0;
 const GAP_MAX: f32 = 40.0;
 
 /// One page of the book.
@@ -134,6 +132,8 @@ pub enum BookPage {
     Category(Tile, Cat),
     /// One attribute group on Your Profile: General, or one skill's stats (its own subpage, not the Skills page).
     Attrs(Skill),
+    /// One item in the recipe viewer: how it is made, what it is used in, what it costs raw.
+    Item(&'static str),
 }
 
 /// The book's own state: the page it is on, its page change and its ring. The Pack draws it each frame it shows.
@@ -153,6 +153,10 @@ pub struct Book {
     pub pose: Option<f32>,
     /// The Workbench's grid and tab. It keeps what the player laid out while the book is open.
     bench: workbench::Bench,
+    /// The recipe viewer's search, tab, card and trail.
+    viewer: viewer::State,
+    /// The item page the book opens on the next time it opens (a search hit from the options menu chose it).
+    landing: Option<&'static str>,
     /// A scrolling category's first shown row, the most it can scroll (set by the page as it draws), and the wheel's
     /// leftover distance between steps.
     scroll: std::cell::Cell<usize>,
@@ -175,6 +179,8 @@ impl Default for Book {
             turned: false,
             pose: None,
             bench: Default::default(),
+            viewer: Default::default(),
+            landing: None,
             scroll: Default::default(),
             scroll_max: Default::default(),
             scroll_acc: Default::default(),
@@ -186,16 +192,50 @@ impl Book {
     /// The book opens on its main page, its items rising in and its ring filling from empty.
     pub fn reset(&mut self) {
         self.page = BookPage::Main;
+        self.viewer = Default::default();
         self.turned = false;
         self.slide = Tween::new(motion::BASE, motion::CLOSE);
         self.slide.pose(0.0);
         self.slide.go(true);
         self.ring = Tween::new(RING_TIME, RING_TIME).delayed(RING_DELAY);
         self.ring.go(true);
+        if let Some(key) = self.landing.take() {
+            self.go(BookPage::Item(key));
+        }
+    }
+
+    /// The next time the book opens it lands on this item's page, with Back leading to the Recipes page.
+    pub fn land_on(&mut self, key: &'static str) {
+        self.landing = Some(key);
     }
 
     /// Move to `page`: it rises into place, the old one gone at once.
     pub fn go(&mut self, page: BookPage) {
+        // Walking from item to item keeps a trail, so Back climbs the chain; any other page forgets it.
+        match (self.page, page) {
+            (BookPage::Item(a), BookPage::Item(b)) if a == b => return,
+            (
+                from @ (BookPage::Item(_)
+                | BookPage::Category(Tile::Recipes, _)
+                | BookPage::Tile(Tile::Recipes)),
+                BookPage::Item(_),
+            ) => {
+                self.viewer.trail.push(from);
+                if self.viewer.trail.len() > 40 {
+                    self.viewer.trail.remove(0);
+                }
+            }
+            (_, BookPage::Item(_)) => {}
+            _ => self.viewer.trail.clear(),
+        }
+        if matches!(page, BookPage::Item(_)) {
+            self.viewer.open_item();
+        }
+        self.show(page);
+    }
+
+    /// The page change itself: the new page rises into place.
+    fn show(&mut self, page: BookPage) {
         self.page = page;
         self.scroll.set(0);
         self.scroll_max.set(0);
@@ -209,6 +249,26 @@ impl Book {
     pub fn back(&mut self) -> bool {
         match self.page {
             BookPage::Main => false,
+            // Esc in the Recipes page's search first clears what was typed, then leaves the page.
+            BookPage::Tile(Tile::Recipes)
+                if !self.viewer.query.borrow().is_empty() || self.viewer.stars.get() =>
+            {
+                self.viewer.query.borrow_mut().clear();
+                self.viewer.stars.set(false);
+                self.scroll.set(0);
+                self.viewer.changed();
+                true
+            }
+            BookPage::Item(_) => {
+                // Back climbs the trail one page; with none left it returns to the Recipes page.
+                let to = self
+                    .viewer
+                    .trail
+                    .pop()
+                    .unwrap_or(BookPage::Tile(Tile::Recipes));
+                self.show(to);
+                true
+            }
             BookPage::Tile(_) => {
                 self.go(BookPage::Main);
                 true
@@ -229,6 +289,23 @@ impl Book {
     }
 }
 
+impl Book {
+    /// Capture presets only: set the recipe viewer's search, star list, tab and card from the `+` parts of a preset name.
+    pub fn capture_viewer(&mut self, name: &str) {
+        for part in name.split('+').skip(1) {
+            if let Some(q) = part.strip_prefix("q=") {
+                *self.viewer.query.borrow_mut() = q.replace('_', " ");
+            } else if part == "stars" {
+                self.viewer.stars.set(true);
+            } else if let Some(t) = part.strip_prefix("tab=").and_then(viewer::Tab::from_key) {
+                self.viewer.tab.set(t);
+            } else if let Some(c) = part.strip_prefix("card=").and_then(|c| c.parse().ok()) {
+                self.viewer.card.set(c);
+            }
+        }
+    }
+}
+
 /// The page a capture preset name asks for: empty is the main page, a tile's key is its page, and `track_<skill>`
 /// (with `_2` for levels 26 to 50) is a skill's levels. Anything else falls back to the main page.
 pub fn page_named(name: &str) -> BookPage {
@@ -239,6 +316,10 @@ pub fn page_named(name: &str) -> BookPage {
             (Some(t), Some(c)) => BookPage::Category(t, c),
             _ => BookPage::Main,
         };
+    }
+    if let Some(rest) = name.strip_prefix("item_") {
+        // `item_iron_ingot`: one item in the recipe viewer (the `orvale:` name is added when the key has none).
+        return viewer::resolve_page(rest);
     }
     if let Some(rest) = name.strip_prefix("attrs_") {
         // `attrs_combat`: one attribute group on Your Profile.
@@ -270,8 +351,13 @@ struct Nav {
     act: Option<BookAct>,
     /// A Workbench control was pressed; applied to the Workbench state after the page is drawn.
     bench: Option<workbench::Act>,
+    /// An item's star was pressed in the recipe viewer; applied to the profile after the page is drawn.
+    star: Option<(&'static str, bool)>,
+    /// A recipe card's "Fill the Pack grid" was pressed: the recipe's key, and whether shift was held (fill the most).
+    pack_fill: Option<(&'static str, bool)>,
 }
 
+mod calendar;
 mod workbench;
 
 /// What the tooltip is for this frame: the slot's rectangle, its index and what it says.
@@ -280,7 +366,7 @@ type Tips = Option<(Rect, usize, Tip)>;
 /// Whether the book takes clicks this frame (the Pack sets it; it is off while the faces swap).
 fn live(ui: &Ui) -> bool {
     ui.ctx()
-        .data(|d| d.get_temp::<bool>(Id::new("book_live")))
+        .data(|d| d.get_temp::<bool>(Id::unique("book_live")))
         .unwrap_or(true)
 }
 
@@ -723,16 +809,44 @@ const FOOT_GAP: f32 = 14.0;
 /// The two slots at the foot of a page, in the same raised-slot style as the HUD's buttons: Close (an X) in the centre,
 /// which shuts the whole Pack, and Back (an arrow) in the slot to its left, which goes up one page, to `back`. They
 /// rise in with the page's last beat.
+/// One slot at the foot of a book page.
+#[derive(Clone, Copy)]
+enum FootSlot {
+    /// An arrow that goes to the page it names.
+    Back(BookPage),
+    /// An X that shuts the whole Pack.
+    Close,
+    /// A switch icon that goes to another page; its hover label names that page.
+    Switch(BookPage, &'static str),
+}
+
+/// The two slots at the foot of a page: Back (an arrow) and Close (an X), centred as a pair.
 fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
+    footer_slots(
+        ui,
+        inner,
+        &[FootSlot::Back(back), FootSlot::Close],
+        nav,
+        beat,
+    );
+}
+
+/// The slots at the foot of a page, centred as a row in the same raised style as the HUD's buttons. They rise in
+/// with the page's last beat.
+fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, beat: Beat) {
     let p = faded(ui.painter(), beat);
     let top = inner.bottom() - FOOT_H + (FOOT_H - FOOT_SLOT) / 2.0 + beat.rise;
-    // The pair is centred as a whole: Back and Close with one gap between them, on the body's centre line.
-    let pair = 2.0 * FOOT_SLOT + FOOT_GAP;
-    let start = inner.center().x - pair / 2.0;
-    for (i, label) in ["Back", "Close"].into_iter().enumerate() {
+    let row = slots.len() as f32 * FOOT_SLOT + (slots.len() as f32 - 1.0) * FOOT_GAP;
+    let start = inner.center().x - row / 2.0;
+    for (i, slot) in slots.iter().enumerate() {
         let left = start + i as f32 * (FOOT_SLOT + FOOT_GAP);
         let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::splat(FOOT_SLOT));
-        let (resp, hot, on) = hover(ui, Id::new(("book_foot", label)), rect, false);
+        let key = match slot {
+            FootSlot::Back(_) => "Back",
+            FootSlot::Close => "Close",
+            FootSlot::Switch(_, _) => "Switch",
+        };
+        let (resp, hot, on) = hover(ui, Id::unique(("book_foot", key, i)), rect, false);
         let face = raised(
             &p,
             rect,
@@ -746,7 +860,7 @@ fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
         let c = face.center();
         let ink = col(if on { theme::GLOW } else { theme::CREAM }, 1.0);
         let stroke = Stroke::new(3.0_f32, ink);
-        if i == 0 {
+        if matches!(slot, FootSlot::Back(_)) {
             // An arrow pointing left.
             p.line_segment([c + Vec2::new(8.0, 0.0), c + Vec2::new(-8.0, 0.0)], stroke);
             p.line_segment(
@@ -754,11 +868,28 @@ fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
                 stroke,
             );
             p.line_segment([c + Vec2::new(-8.0, 0.0), c + Vec2::new(-1.0, 7.0)], stroke);
-        } else {
+        } else if matches!(slot, FootSlot::Close) {
             // An X.
             p.line_segment([c + Vec2::new(-7.0, -7.0), c + Vec2::new(7.0, 7.0)], stroke);
             p.line_segment([c + Vec2::new(-7.0, 7.0), c + Vec2::new(7.0, -7.0)], stroke);
         }
+        if matches!(slot, FootSlot::Switch(_, _)) {
+            // Two arrows, one pointing each way: switch between the two halves.
+            p.line_segment(
+                [c + Vec2::new(-8.0, -4.0), c + Vec2::new(8.0, -4.0)],
+                stroke,
+            );
+            p.line_segment([c + Vec2::new(5.0, -7.0), c + Vec2::new(8.0, -4.0)], stroke);
+            p.line_segment([c + Vec2::new(5.0, -1.0), c + Vec2::new(8.0, -4.0)], stroke);
+            p.line_segment([c + Vec2::new(8.0, 4.0), c + Vec2::new(-8.0, 4.0)], stroke);
+            p.line_segment([c + Vec2::new(-5.0, 1.0), c + Vec2::new(-8.0, 4.0)], stroke);
+            p.line_segment([c + Vec2::new(-5.0, 7.0), c + Vec2::new(-8.0, 4.0)], stroke);
+        }
+        let label = match slot {
+            FootSlot::Back(_) => "Back",
+            FootSlot::Close => "Close",
+            FootSlot::Switch(_, l) => l,
+        };
         if on {
             plate::text(
                 &p,
@@ -771,10 +902,9 @@ fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
             );
         }
         if resp.clicked() {
-            if i == 0 {
-                nav.to = Some(back);
-            } else {
-                nav.act = Some(BookAct::Close);
+            match slot {
+                FootSlot::Back(to) | FootSlot::Switch(to, _) => nav.to = Some(*to),
+                FootSlot::Close => nav.act = Some(BookAct::Close),
             }
         }
     }
@@ -831,7 +961,7 @@ fn head(
     let icon_p = faded(&p, icon_beat);
     let (_, ihot, ion) = hover(
         ui,
-        Id::new("book_head_icon"),
+        Id::unique("book_head_icon"),
         icon,
         book.tip == Some(HEAD_ICON),
     );
@@ -923,8 +1053,13 @@ fn head(
 }
 
 /// The name a main-page cell shows under its icon.
+/// The name under a main-page slot. Three tiles use a short form, so each name fits its tile at the 14 px minimum;
+/// their page titles keep the full name.
 fn main_name(e: Entry) -> &'static str {
     match e {
+        Entry::Tile(Tile::Recipes) => "Recipes",
+        Entry::Tile(Tile::Level) => "Level",
+        Entry::Tile(Tile::Pets) => "Pets",
         Entry::Tile(t) => t.name(),
         Entry::Options => "Options",
         Entry::Resume => "Resume",
@@ -990,7 +1125,7 @@ fn main_view(
     let big_beat = cas.at(0);
     let big = profile_rect.translate(Vec2::new(0.0, big_beat.rise));
     let bp = faded(&p, big_beat);
-    let (resp, hot, on) = hover(ui, Id::new("book_profile"), big, book.tip == Some(0));
+    let (resp, hot, on) = hover(ui, Id::unique("book_profile"), big, book.tip == Some(0));
     let face = raised(
         &bp,
         big,
@@ -1040,7 +1175,7 @@ fn main_view(
             let rect = cells[i];
             let index = i + 1;
             let forced = book.tip == Some(index);
-            let id = Id::new(("book_cell", index));
+            let id = Id::unique(("book_cell", index));
             let beat = cas.at(index);
             let (resp, on) = match e {
                 Entry::Tile(Tile::Level) => hearth_ring(
@@ -1105,7 +1240,7 @@ fn main_view(
                 Pos2::new(lr.center().x, lr.bottom() + LABEL_H / 2.0 + 1.0),
                 Align2::CENTER_CENTER,
                 main_name(e),
-                display_font(11.0),
+                display_font(theme::MIN_TEXT),
                 if on { theme::GLOW } else { theme::CREAM },
                 1.0,
             );
@@ -1328,8 +1463,9 @@ fn page_view(
     // A scrolling page shows only the rows that fit between its crumb and its footer.
     let (first_row, shown_rows) = if spec.scrolls && rows > 0 {
         let top_of_grid = inner.top() + HEAD_STACK_H + HEAD_GAP + crumb_h;
-        // The footer buttons sit 5 below the top of their strip, so the grid may use that margin.
-        let fit = ((inner.bottom() - FOOT_H + 5.0 - top_of_grid + GAP) / row_pitch).floor();
+        // The footer slots start 3 below the top of their strip. The grid stops 4 above them, so its last label band
+        // never runs under Back and Close.
+        let fit = ((inner.bottom() - FOOT_H - 1.0 - top_of_grid + GAP) / row_pitch).floor();
         let fit = (fit.max(1.0) as usize).min(rows);
         book.scroll_max.set(rows - fit);
         let first = book.scroll.get().min(rows - fit);
@@ -1443,7 +1579,7 @@ fn page_view(
             let (resp, on) = slot(
                 ui,
                 rect,
-                Id::new(("book_slot", spec.id.as_str(), i)),
+                Id::unique(("book_slot", spec.id.as_str(), i)),
                 s.sprite,
                 if s.pips.is_some() { "" } else { &s.tag },
                 s.pips,
@@ -1483,6 +1619,9 @@ fn page_view(
                     nav.to = Some(BookPage::Track(skill, 0));
                 } else if let Some(cat) = s.opens_category {
                     nav.to = Some(BookPage::Category(spec.tile, cat));
+                } else if let (Tile::Recipes, Some(stack)) = (spec.tile, &s.stack) {
+                    // A recipe in the Recipe Book opens in the viewer.
+                    nav.to = Some(BookPage::Item(viewer::key_of(stack)));
                 }
             }
         }
@@ -1568,53 +1707,10 @@ fn track_view(
     // Items: the two switcher chips (0, 1), then each level.
     let cas = Cascade::new(rp, 3 + range.len(), RISE);
 
-    // The switcher: levels 1 to 25, then 26 to 50.
-    let sw_top = inner.top() + HEAD_H + HEAD_GAP;
-    let total_w = 2.0 * SWITCH_W + 10.0;
-    for hh in 0..2u8 {
-        let x = inner.center().x - total_w / 2.0 + hh as f32 * (SWITCH_W + 10.0);
-        let beat = cas.at(hh as usize);
-        let rect = Rect::from_min_size(
-            Pos2::new(x, sw_top + beat.rise),
-            Vec2::new(SWITCH_W, SWITCH_H),
-        );
-        let (resp, hot, _) = hover(
-            ui,
-            Id::new(("book_half", skill.key(), hh)),
-            rect,
-            book.tip == Some(100 + hh as usize),
-        );
-        let active = hh == half;
-        let cp = faded(&p, beat);
-        let chip = raised(
-            &cp,
-            rect,
-            Look {
-                hot,
-                press: resp.is_pointer_button_down_on(),
-                gold: active,
-                small: true,
-                ..Look::default()
-            },
-        );
-        plate::text(
-            &cp,
-            chip.center(),
-            Align2::CENTER_CENTER,
-            skills::HALVES[hh as usize],
-            display_font(13.5),
-            if active { theme::GLOW } else { theme::CREAM },
-            1.0,
-        );
-        if resp.clicked() && !active {
-            nav.to = Some(BookPage::Track(skill, hh));
-        }
-    }
-
     // The snake: levels in order, row by row, each row running the other way from the one above.
     let row_w = COLS as f32 * S + (COLS as f32 - 1.0) * GAP;
     let x0 = inner.center().x - row_w / 2.0;
-    let top = sw_top + SWITCH_H + SWITCH_GAP + 4.0;
+    let top = inner.top() + HEAD_H + HEAD_GAP + 4.0;
     let track = skills::track(&profile.buttons, skill);
     let cells: Vec<Rect> = (0..range.len())
         .map(|i| {
@@ -1650,7 +1746,7 @@ fn track_view(
         let rect = base.translate(Vec2::new(0.0, beat.rise));
         let (resp, hot, on) = hover(
             ui,
-            Id::new(("book_lv", skill.key(), idx)),
+            Id::unique(("book_lv", skill.key(), idx)),
             rect,
             book.tip == Some(idx),
         );
@@ -1768,10 +1864,18 @@ fn track_view(
             ));
         }
     }
-    footer(
+    let other = 1 - half;
+    footer_slots(
         ui,
         inner,
-        BookPage::Tile(Tile::Skills),
+        &[
+            FootSlot::Back(BookPage::Tile(Tile::Skills)),
+            FootSlot::Close,
+            FootSlot::Switch(
+                BookPage::Track(skill, other),
+                skills::HALVES[other as usize],
+            ),
+        ],
         nav,
         cas.at(2 + range.len()),
     );
@@ -1789,6 +1893,12 @@ impl Book {
     ) -> BookAct {
         // The key that opens the book, as the player bound it (Settings). The Resume tip names it.
         let hub_key = hud.hub_key.clone();
+        // A right-click on a recipe in the crafting window turns the book to that item's page.
+        if let Some(key) = hud.book_jump.take() {
+            if let Some(key) = orvale_core::hub::viewer::resolve(key) {
+                self.go(BookPage::Item(key));
+            }
+        }
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
         if self.pose.is_none() {
             self.slide.step(dt);
@@ -1801,18 +1911,23 @@ impl Book {
             }
         }
         hub::set_now(self.time);
-        ctx.data_mut(|d| d.insert_temp(Id::new("book_live"), frame.live));
+        ctx.data_mut(|d| d.insert_temp(Id::unique("book_live"), frame.live));
         let rp = reveal_p(self, frame.alpha);
         let inner = frame.rect.shrink2(Vec2::new(PAD_X, PAD_Y));
         let mut nav = Nav::default();
         let mut tips: Tips = None;
         // The wheel steps a category with more rows than fit, one row a notch.
-        if frame.live && matches!(self.page, BookPage::Category(Tile::Recipes, _)) {
+        if frame.live
+            && matches!(
+                self.page,
+                BookPage::Category(Tile::Recipes, _) | BookPage::Tile(Tile::Recipes)
+            )
+        {
             let over = ctx
                 .pointer_hover_pos()
                 .is_some_and(|pos| frame.rect.contains(pos));
             if over {
-                let acc = self.scroll_acc.get() + ctx.input(|i| i.raw_scroll_delta.y);
+                let acc = self.scroll_acc.get() + ctx.input(|i| i.smooth_scroll_delta.y);
                 let steps = (acc / SCROLL_STEP).trunc();
                 self.scroll_acc.set(acc - steps * SCROLL_STEP);
                 if steps != 0.0 {
@@ -1822,10 +1937,29 @@ impl Book {
                 }
             }
         }
+        // On an item page the wheel turns the recipe cards, one a notch.
+        if frame.live && matches!(self.page, BookPage::Item(_)) {
+            let over = ctx
+                .pointer_hover_pos()
+                .is_some_and(|pos| frame.rect.contains(pos));
+            if over {
+                let acc = self.scroll_acc.get() + ctx.input(|i| i.smooth_scroll_delta.y);
+                let steps = (acc / SCROLL_STEP).trunc();
+                self.scroll_acc.set(acc - steps * SCROLL_STEP);
+                if steps != 0.0 {
+                    let next = (self.viewer.card.get() as f32 - steps).max(0.0) as usize;
+                    self.viewer.card.set(next);
+                    self.viewer.changed();
+                }
+            }
+        }
         let book: &Book = self;
         // The Your Profile page gives the Pack a cutout for the player figure; every other page gives none.
         let mut figure = None;
-        egui::Area::new(Id::new("hud_book"))
+        // The search box has the keyboard: the game must not also play the keys typed into it.
+        let mut typing = false;
+        let creative = hud.creative_mode;
+        egui::Area::new(Id::unique("hud_book"))
             .fixed_pos(frame.rect.min)
             .order(Order::Middle)
             .fade_in(false)
@@ -1845,6 +1979,19 @@ impl Book {
                     }
                     BookPage::Tile(Tile::Crafting) => {
                         workbench::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Tile(Tile::Calendar) => {
+                        calendar::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Tile(Tile::Recipes) => {
+                        typing = viewer::home(
+                            ui, inner, book, profile, creative, rp, &mut nav, &mut tips,
+                        );
+                    }
+                    BookPage::Item(key) => {
+                        viewer::item(
+                            ui, inner, book, profile, creative, key, rp, &mut nav, &mut tips,
+                        );
                     }
                     BookPage::Tile(t) => {
                         let spec = tile_spec(t, profile);
@@ -1867,6 +2014,7 @@ impl Book {
             });
         // The figure is drawn only with liquid glass, as the Pack's own cutout is: the solid panel would cover it.
         hud.preview_rect = figure.filter(|_| terrane_app::menu::liquid::on(ctx));
+        hud.menu_typing = typing && frame.live;
         if frame.live {
             tooltip(ctx, self.tip.is_some(), format!("{:?}", self.page), tips);
         } else {
@@ -1874,6 +2022,18 @@ impl Book {
         }
         if let Some(act) = nav.bench.take() {
             self.bench.apply(act, profile);
+        }
+        if let Some((key, on)) = nav.star.take() {
+            profile.collections.set_favourite(key, on);
+        }
+        // "Fill the Pack grid": the Pack turns back to its gear face with the crafting window open and the grid filled
+        // for the recipe (or, when the bag is short, the recipe picked so the window shows what is missing).
+        if let Some((key, max)) = nav.pack_fill.take() {
+            if let Some(r) = orvale_core::gameplay::recipe::by_key(key) {
+                terrane_app::hud::craft::fill_pack(hud, profile, &r, max);
+                hud.craft_open = true;
+                hud.set_book_open(false);
+            }
         }
         if let Some(page) = nav.to {
             self.go(page);
@@ -1886,14 +2046,17 @@ impl Book {
 /// gold bar down its left side. It unrolls from the top, fades in and slides toward the slot. The reveal
 /// restarts whenever the hovered slot changes.
 fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
-    let key = Id::new("hub_tip_state");
+    let key = Id::unique("hub_tip_state");
     let Some((anchor, index, t)) = tip else {
         ctx.data_mut(|d| d.remove::<(u64, f64)>(key));
         return;
     };
-    let who = Id::new((&page_key, index)).value();
+    let who = Id::unique((&page_key, index)).value();
     let e = terrane_app::menu::tooltip::timed_reveal(ctx, key, who, forced, TIP_TIME);
-    let lay = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("hub_tip_layer")));
+    let lay = ctx.layer_painter(egui::LayerId::new(
+        Order::Tooltip,
+        Id::unique("hub_tip_layer"),
+    ));
     let blurb = lay.layout(
         t.blurb.clone(),
         body_font(14.5),
@@ -1908,7 +2071,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         + 10.0
         + rows * 26.0
         + if t.hint.is_empty() { 10.0 } else { 38.0 };
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     // Follow the cursor, below and to its right; flip to the left or above near an edge. A capture has no
     // cursor, so it sits beside the slot.
     let pointer = if forced {
@@ -1921,7 +2084,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             // Follows the pointer with the shared easing, flipped and clamped at the screen edge.
             let at = terrane_app::menu::tooltip::follow_pos(
                 ctx,
-                Id::new("hub_tip_pos"),
+                Id::unique("hub_tip_pos"),
                 m,
                 Vec2::new(TIP_W, h),
                 TIP_CURSOR,
@@ -1954,7 +2117,10 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         Pos2::new(full.right() + 2.0, full.top() + (h + DROP) * e + 1.0),
     );
     let p = ctx
-        .layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("hub_tip_layer")))
+        .layer_painter(egui::LayerId::new(
+            Order::Tooltip,
+            Id::unique("hub_tip_layer"),
+        ))
         .with_clip_rect(shown);
     let a = e;
     let acc = t.accent.unwrap_or(theme::EMBER);
@@ -2044,7 +2210,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
 pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
     const SIZE: f32 = 52.0;
     const GAP: f32 = 12.0;
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let total = 4.0 * SIZE + 3.0 * GAP;
     let left = screen.right() - total - 24.0;
     let top = screen.bottom() - SIZE - DROP_BIG - 28.0 - 24.0;
@@ -2060,7 +2226,7 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
             Pos2::new(left + i as f32 * (SIZE + GAP), top),
             Vec2::splat(SIZE),
         );
-        let id = Id::new(("hud_button", i));
+        let id = Id::unique(("hud_button", i));
         egui::Area::new(id)
             .fixed_pos(Pos2::ZERO)
             .order(Order::Middle)
@@ -2199,7 +2365,8 @@ mod tests {
                     });
                 }
             }
-            let _ = ctx.run(input, |ctx| {
+            let _ = ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx();
                 let a = book.draw(ctx, frame, &mut hud, &mut profile);
                 if a != BookAct::None {
                     act = a;
@@ -2211,6 +2378,23 @@ mod tests {
 
     fn inner_of(frame: BookFrame) -> Rect {
         frame.rect.shrink2(Vec2::new(PAD_X, PAD_Y))
+    }
+
+    #[test]
+    fn the_main_labels_stay_inside_the_well() {
+        for height in [262.0, 280.0, 300.0] {
+            let inner = inner_of(room(height));
+            let (_, cells) = main_layout(inner);
+            let last = cells.last().unwrap();
+            // The name is centred LABEL_H / 2 + 1 below the slot, at 11 points; half its line height (about 6) reaches
+            // further down.
+            let text_bottom = last.bottom() + LABEL_H / 2.0 + 1.0 + 6.0;
+            assert!(
+                text_bottom <= inner.bottom(),
+                "{height}: label at {text_bottom}, well ends {}",
+                inner.bottom()
+            );
+        }
     }
 
     #[test]
@@ -2274,9 +2458,30 @@ mod tests {
             pages.push(BookPage::Track(skill, 0));
             pages.push(BookPage::Track(skill, 1));
         }
+        // The recipe viewer: an item with one recipe, a many-use material, a furnace smelt and a block with none.
+        for key in ["orvale:oak_axe", "orvale:oak_log", "glass", "grass"] {
+            pages.push(BookPage::Item(key));
+        }
         for page in pages {
             let mut book = Book::default();
             book.page = page;
+            // The item pages are drawn on every tab, so the tooltips of cards and raw slots are swept too.
+            if matches!(page, BookPage::Item(_)) {
+                for tab in [viewer::Tab::Used, viewer::Tab::Raw, viewer::Tab::Made] {
+                    book.viewer.tab.set(tab);
+                    for y in (frame.rect.top() as i32..frame.rect.bottom() as i32).step_by(23) {
+                        for x in (frame.rect.left() as i32..frame.rect.right() as i32).step_by(23) {
+                            run(
+                                &ctx,
+                                &mut book,
+                                frame,
+                                Some(Pos2::new(x as f32, y as f32)),
+                                false,
+                            );
+                        }
+                    }
+                }
+            }
             // Sweep the pointer across the well so every slot's tooltip is drawn at least once.
             for y in (frame.rect.top() as i32..frame.rect.bottom() as i32).step_by(14) {
                 for x in (frame.rect.left() as i32..frame.rect.right() as i32).step_by(14) {
@@ -2291,6 +2496,105 @@ mod tests {
             }
             assert_eq!(book.page, page, "hovering never changes the page");
         }
+    }
+
+    #[test]
+    fn back_climbs_the_item_trail_then_the_recipes_page_then_the_main_page() {
+        let mut book = Book::default();
+        book.go(BookPage::Tile(Tile::Recipes));
+        book.go(BookPage::Item("plank"));
+        book.go(BookPage::Item("plank"));
+        book.go(BookPage::Item("orvale:oak_log"));
+        assert_eq!(
+            book.viewer.trail.len(),
+            2,
+            "the same item twice is one step"
+        );
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Item("plank"));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Tile(Tile::Recipes));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Main);
+        assert!(book.viewer.trail.is_empty());
+    }
+
+    #[test]
+    fn an_item_opened_from_a_recipe_category_goes_back_to_that_category() {
+        let mut book = Book::default();
+        book.go(BookPage::Category(Tile::Recipes, Cat::Mining));
+        book.go(BookPage::Item("orvale:oak_axe"));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Category(Tile::Recipes, Cat::Mining));
+    }
+
+    #[test]
+    fn escape_in_the_search_clears_it_before_leaving_the_page() {
+        let mut book = Book::default();
+        book.go(BookPage::Tile(Tile::Recipes));
+        *book.viewer.query.borrow_mut() = "oak".into();
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Tile(Tile::Recipes));
+        assert!(book.viewer.query.borrow().is_empty());
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Main);
+    }
+
+    #[test]
+    fn opening_the_book_forgets_the_search_and_the_trail() {
+        let mut book = Book::default();
+        book.go(BookPage::Tile(Tile::Recipes));
+        *book.viewer.query.borrow_mut() = "oak".into();
+        book.go(BookPage::Item("plank"));
+        book.reset();
+        assert!(book.viewer.query.borrow().is_empty());
+        assert!(book.viewer.trail.is_empty());
+        assert_eq!(book.page, BookPage::Main);
+    }
+
+    #[test]
+    fn a_search_hit_lands_the_book_on_the_item_and_back_leads_to_the_recipes_page() {
+        let mut book = Book::default();
+        book.land_on("orvale:oak_axe");
+        book.reset();
+        assert_eq!(book.page, BookPage::Item("orvale:oak_axe"));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Tile(Tile::Recipes));
+        // The landing is used once: the next opening starts on the main page.
+        book.reset();
+        assert_eq!(book.page, BookPage::Main);
+    }
+
+    #[test]
+    fn the_search_lists_results_and_scrolls_by_the_rows_it_cannot_show() {
+        let ctx = new_ctx();
+        let frame = room(300.0);
+        let mut book = Book::default();
+        book.go(BookPage::Tile(Tile::Recipes));
+        // The test profile is a survival one, so it knows a few dozen items: count what the search finds.
+        *book.viewer.query.borrow_mut() = "e".into();
+        let found = orvale_core::hub::viewer::search(&sample_profile(), false, "e").len();
+        assert!(found > 0);
+        run(&ctx, &mut book, frame, None, false);
+        run(&ctx, &mut book, frame, None, false);
+        assert_eq!(
+            book.scroll_max.get(),
+            found.div_ceil(COLS).saturating_sub(2),
+            "{found} results, nine to a row, two rows shown"
+        );
+    }
+
+    #[test]
+    fn a_capture_name_picks_an_item_page_and_its_tab() {
+        assert_eq!(page_named("item_plank"), BookPage::Item("plank"));
+        assert_eq!(page_named("item_oak_axe"), BookPage::Item("orvale:oak_axe"));
+        assert_eq!(page_named("item_nothing_like_it"), BookPage::Main);
+        let mut book = Book::default();
+        book.capture_viewer("hud_book_item_plank+tab=raw+card=2");
+        assert_eq!(book.viewer.tab.get(), viewer::Tab::Raw);
+        assert_eq!(book.viewer.card.get(), 2);
+        book.capture_viewer("hud_book_recipes+q=oak_axe");
+        assert_eq!(*book.viewer.query.borrow(), "oak axe");
     }
 
     #[test]

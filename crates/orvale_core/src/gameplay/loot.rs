@@ -11,13 +11,22 @@ use terrane_core::registry::Material;
 /// sometimes crumbles to gem dust (one in three). Chosen from the cell, so a block always gives the same answer.
 /// Sap and gem dust are the ingredients of the oak axe and the charms, so these two are how the chain starts.
 pub fn bonus_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str> {
-    if block == Block::Trunk as BlockId {
+    // Every log gives sap, whichever way it lies (10 Dec: every wood makes the wood tools, which need sap).
+    if block == Block::Trunk as BlockId || is_log(block) {
         return one_in(cell, 4, 0x5bd1_e995).then_some("orvale:sap");
     }
     if blocks::REGISTRY.id_of("glow_stone") == Some(block) {
         return one_in(cell, 3, 0x2545_f491).then_some("orvale:gem_dust");
     }
     None
+}
+
+/// Whether `block` is a log of any wood, standing or lying (`blocks::AXIS_LOGS`), stripped ones aside.
+fn is_log(block: BlockId) -> bool {
+    blocks::AXIS_LOGS
+        .iter()
+        .filter(|(base, _, _)| *base != "stripped_trunk")
+        .any(|&(base, x, z)| named(block, base) || named(block, x) || named(block, z))
 }
 
 /// True for one cell in `n`, by a hash of the cell and a salt. The high bits are used, which vary across cells.

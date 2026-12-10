@@ -44,10 +44,12 @@ a hay stack, two flower beds (roses and wheat), and low fences (birch posts, pla
 
 ## Spawn view
 
-The player starts at `village::spawn_view`: 4 blocks west and 4 blocks north of the cairn (x -4, z -4), 14 blocks above
-the plaza's ground, looking at the cairn 4 blocks up. The comment at `crates/orvale_core/src/village.rs` line 216 says south-west; the numbers
-are the truth. The sight line is inside the flat plaza, and a test walks it to make sure no block is in the way
-(`spawn_view_is_clear_and_the_paving_shows_at_every_level`). The title screen uses a different camera (`GAME.md`).
+The player starts at `village::spawn_view` (V6, 8 Dec 2026): standing on the plaza's west spoke at (-19, 4), eye height (feet on the paving, eye 1.62 above),
+looking at the cairn. It is a walk-in view: lampposts, the well's roof, a cottage and the cairn with its lantern fan out in front of you, and there is no
+drop from the sky. (Before, the eye was 14 blocks up at (-4, -4) and the body fell to the ground.) The sight line is clear of blocks, and a test walks it
+(`spawn_view_is_clear_and_the_paving_shows_at_every_level`); another stands the body there and checks it stays on the ground
+(`the_body_falls_onto_the_real_ground_at_spawn`, name kept). The south road is the market's awning, the north has the pad's lantern row and the east the button avenue, so the west
+spoke is the one with a clear view. The title screen uses a different camera (`GAME.md`).
 
 ## Paving at every level
 
@@ -111,3 +113,13 @@ smithy (bench, stump, ingot rack), barn (hay bales, stall rails), chapel (pews e
 (door column, two cells deep) stays clear (test `every_house_has_furniture_and_a_clear_way_in`). Pieces are plain blocks for now. Still to do: a staircase to the tavern's upper floor, and slab/stair furniture once the stairs API is used here.
 
 Capture the rooms with `TERRANE_CAPTURE=preset:interior_cottage,interior_tavern,interior_tavern_up,interior_smithy,interior_chapel,interior_barn` (seed 7; the camera stands inside, so the roof does not matter). Shots: `/mnt/project-files/village-overhaul/v5/`.
+
+## The trail gate (V2b, 8 Dec 2026)
+
+World trails arrive from a bearing only the plan knows. `WorldPlan::with_spawn` measures where each trail's centre line crosses a circle of
+`APPROACH_RADIUS` (34) blocks round the plaza (`WorldPlan::trail_bearings`) and hands the bearings to the content once per seed
+(`SpawnContent::approaches`, default no-op). The village keeps them per seed (`APPROACHES`, a thread-cached read) and lays a cobbled road from
+the ring road out along each bearing to 50 blocks, with a gate of two timber posts (`gate_post`, lanterns on top) at 39 blocks, past the fields.
+The road is straight (not wobbled) so the posts stand square to it. Test: `every_arriving_trail_gets_a_paved_road_and_a_gate`.
+Pictures: `/mnt/project-files/village-overhaul/gate/`. Limit: the road leaves the ring on the bearing measured at 34 blocks, and a trail's last stretch can
+bend away, so the road and the trail can meet at a slight angle.

@@ -112,6 +112,8 @@ pub const RIVER_WARP_X: u64 = 0xC1A0;
 pub const RIVER_WARP_Z: u64 = 0xC1B0;
 pub const RIVER_WIDTH: u64 = 0xC1C0;
 pub const SWELL: u64 = 0xC1D0;
+/// Rolling hills in open country: a middle-sized layer over the long swells, so the plains have relief you can walk up.
+pub const PLAIN_ROLL: u64 = 0xC3A0;
 pub const POND: u64 = 0xC1E0;
 pub const RIDGE_FINE: u64 = 0xC1F0;
 pub const RIVER_GREAT: u64 = 0xC200;
@@ -121,3 +123,9 @@ pub const GLADE: u64 = 0xC230;
 // --- rivernet.rs: drainage nodes and river bends (natural water rework, 7 Dec 2026) ---
 pub const RIVER_NODE: u64 = 0xC240;
 pub const RIVER_BEND: u64 = 0xC250;
+// --- terrain blocks (ground covers and rock variants, 9 Dec 2026): forest floor, coarse dirt, granite, andesite, slate ---
+pub const FOREST_FLOOR: u64 = 0xC300;
+pub const COARSE_PATCH: u64 = 0xC310;
+pub const ROCK_MIX: u64 = 0xC320;
+pub const ROCK_KIND: u64 = 0xC330;
+pub const ROCK_DEEP: u64 = 0xC340;

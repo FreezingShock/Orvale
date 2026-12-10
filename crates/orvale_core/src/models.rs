@@ -289,6 +289,9 @@ pub fn register() {
     crate::farming::register();
     let mut groups: Vec<&[StateDef]> = vec![&lantern];
     groups.extend(carpentry.iter().map(|g| g.as_slice()));
+    // The stairs: prop blocks with a collision rule, and each state drops the bag's stair (not a model group).
+    crate::stairs::register_shapes();
+    crate::panes::register_shapes();
     groups.extend(doors.iter().map(|g| g.as_slice()));
     model::register(&groups);
     for d in &lantern {
@@ -311,6 +314,14 @@ pub fn supports(support: BlockId, attach: Attach) -> bool {
     }
     if crate::carpentry::is_fence(support) {
         return matches!(attach, Attach::Floor | Attach::Ceiling);
+    }
+    // A stair has one whole flat face: the underside of a bottom stair and the top of a top one (the rest is stepped).
+    if let Some((_, stair)) = crate::stairs::stair_of(support) {
+        return matches!(
+            (attach, stair.half),
+            (Attach::Ceiling, crate::stairs::Half::Bottom)
+                | (Attach::Floor, crate::stairs::Half::Top)
+        );
     }
     blocks::def(support).is_some_and(|d| {
         d.solid

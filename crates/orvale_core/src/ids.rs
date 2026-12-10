@@ -5,7 +5,6 @@
 //! caches keep those numbers, so the block table only grows at the end.
 use crate::blocks;
 use crate::gameplay::data;
-use terrane_core::block::BlockId;
 use terrane_core::ids::Names;
 use terrane_core::region::BlockIds;
 use terrane_core::registry::BlockDef;
@@ -103,6 +102,23 @@ pub const BLOCK_NAMES: [&str; blocks::DEFS.len()] = names_of(&blocks::DEFS);
 /// The game's blocks as a name table: `BLOCKS.id_of("grass")` and `BLOCKS.canonical_of(id)`.
 pub const BLOCKS: Names = Names::new(NAMESPACE, &BLOCK_NAMES);
 
+/// The terrain blocks the generator places (forest floor, coarse dirt, granite, andesite, slate), looked up by name.
+/// A name the table lacks gives a zero id, which the generator reads as "none".
+pub fn terrain_palette() -> terrane_core::content::Palette {
+    let id = |name: &str| {
+        BLOCKS
+            .id_of(name)
+            .map_or(0, |i| i as terrane_core::block::BlockId)
+    };
+    terrane_core::content::Palette {
+        forest_floor: id("forest_floor"),
+        coarse_dirt: id("coarse_dirt"),
+        granite: id("granite"),
+        andesite: id("andesite"),
+        slate: id("slate"),
+    }
+}
+
 /// The block table as text: every name in id order, one per line. The gencache folds it into its version, so a
 /// change to the table (a reorder, a rename or a new block) starts a new cache folder, and old cached chunks are
 /// never read with new numbers. The worker passes it in with the spawn content's source.
@@ -159,6 +175,7 @@ pub fn resolves(key: &str) -> bool {
 mod tests {
     use super::*;
     use crate::gameplay::{loot, recipe};
+    use terrane_core::block::BlockId;
     use terrane_core::ids::append_only;
 
     #[test]

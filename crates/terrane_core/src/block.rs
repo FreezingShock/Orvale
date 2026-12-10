@@ -245,6 +245,74 @@ static COLLIDER_BOXES: std::sync::RwLock<[[f32; 6]; ID_SPACE]> =
     std::sync::RwLock::new([[0.0; 6]; ID_SPACE]);
 static TALL_COLLIDERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Most collision boxes one cell can have from a shape rule (a stair with an inner corner has three).
+pub const MAX_BOXES: usize = 8;
+
+/// The collision boxes of one cell, from a shape rule: `n` of the `MAX_BOXES` are used.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Boxes {
+    pub boxes: [[f32; 6]; MAX_BOXES],
+    pub n: usize,
+}
+
+/// A shape rule: the boxes of a block whose shape depends on its neighbours. `near(dx, dy, dz)` gives the id of the
+/// block at that offset from the cell. Returns `None` for a block the rule does not cover. The game sets one rule
+/// (`set_shape_rule`) and marks its blocks (`mark_shaped`); the engine does not know what the blocks are.
+impl Boxes {
+    /// The boxes in use.
+    pub fn list(&self) -> &[[f32; 6]] {
+        &self.boxes[..self.n]
+    }
+}
+
+pub type ShapeRule = fn(BlockId, &mut dyn FnMut(i32, i32, i32) -> BlockId) -> Option<Boxes>;
+
+static SHAPED_MARKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
+static SHAPE_RULES: std::sync::RwLock<Vec<ShapeRule>> = std::sync::RwLock::new(Vec::new());
+static TRANSLUCENT_MARKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
+
+/// Adds a shape rule. Each rule is asked in turn for the blocks it covers (`shaped_boxes`), so a game can register
+/// several (stairs, panes) and none replaces another.
+pub fn set_shape_rule(rule: ShapeRule) {
+    SHAPE_RULES.write().unwrap().push(rule);
+}
+
+/// Marks `b` as translucent: its shaped faces go to the glass pass (`Mesh::shaped_glass`) and are drawn see-through.
+pub fn mark_translucent(b: BlockId) {
+    if b != AIR {
+        let (w, m) = bit_of(b);
+        TRANSLUCENT_MARKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Whether `b` is a translucent block (`mark_translucent`).
+#[inline]
+pub fn is_translucent(b: BlockId) -> bool {
+    let (w, m) = bit_of(b);
+    TRANSLUCENT_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
+}
+
+/// Marks `b` as a block whose collision comes from the shape rule, not from its one box.
+pub fn mark_shaped(b: BlockId) {
+    if b != AIR {
+        let (w, m) = bit_of(b);
+        SHAPED_MARKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// The boxes of block `b` from the shape rule, when it is a shaped block and the rule covers it.
+#[inline]
+pub fn shaped_boxes(b: BlockId, near: &mut dyn FnMut(i32, i32, i32) -> BlockId) -> Option<Boxes> {
+    let (w, m) = bit_of(b);
+    if SHAPED_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m == 0 {
+        return None;
+    }
+    let rules = SHAPE_RULES.read().unwrap();
+    rules.iter().find_map(|rule| rule(b, near))
+}
+
 /// Whether any collider reaches above its cell (so a lookup must read the cell below too).
 #[inline]
 pub fn has_tall_colliders() -> bool {
@@ -285,6 +353,32 @@ pub fn is_soft_collider(b: BlockId) -> bool {
 #[inline]
 pub fn has_soft_colliders() -> bool {
     ANY_SOFT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static HELD_PROPS: std::sync::RwLock<Vec<[i32; 3]>> = std::sync::RwLock::new(Vec::new());
+static ANY_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Holds back the prop drawn at `cell` (the block stays; the mesher just leaves its prop out) while something else
+/// draws it moving. Release it with `release_prop`, and re-mesh the chunk after each.
+pub fn hold_prop(cell: [i32; 3]) {
+    let mut v = HELD_PROPS.write().unwrap();
+    if !v.contains(&cell) {
+        v.push(cell);
+    }
+    ANY_HELD.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn release_prop(cell: [i32; 3]) {
+    let mut v = HELD_PROPS.write().unwrap();
+    v.retain(|c| *c != cell);
+    ANY_HELD.store(!v.is_empty(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the prop at the cell is held back. One atomic read when nothing is held.
+#[inline]
+pub fn prop_held(x: i32, y: i32, z: i32) -> bool {
+    ANY_HELD.load(std::sync::atomic::Ordering::Relaxed)
+        && HELD_PROPS.read().unwrap().contains(&[x, y, z])
 }
 
 /// The collision box of block `b`, when it has one of its own. A block with none collides as a whole cell if it is
