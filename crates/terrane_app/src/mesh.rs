@@ -118,7 +118,7 @@ pub(crate) fn expand(
     leaf: u8,
     color_of: fn(BlockId) -> [u8; 3],
     light: Option<&[u8]>,
-) -> (Vec<Vertex>, Ranges, Vec<[u32; 3]>) {
+) -> (Vec<Vertex>, Ranges, Vec<[u32; 4]>) {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
@@ -132,25 +132,35 @@ pub(crate) fn expand(
     let shells = pos.lod == 0 && leaf >= 3 && legacy_layers();
     let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len() * 2) * 6);
     let mut ground = ground_color::GroundColor::new(gen, pos);
-    // Per solid quad, the fringe's three table words (see `Page::fringe`): the mask and U-axis word, the grass tint, and
-    // the V-axis word. The tint is the same biome colour the plain grass tops take, sampled at the quad's centre, so a
-    // blended grass edge matches. Computed before `emit` borrows `ground`, so the uses never overlap.
-    let fringe_words: Vec<[u32; 3]> = mesh
+    // Per solid quad, the fringe's four table words (see `Page::fringe`): the U-axis mask and spill word, its grass
+    // tint, the V-axis spill word, and its grass tint. Each tint is the biome colour the plain grass takes at the
+    // neighbour that edge borrows from, so a blended edge matches its own neighbour's shade. Computed before `emit`
+    // borrows `ground`, so the uses never overlap.
+    use terrane_core::blend::{CORNER_NXNZ, CORNER_NXPZ, CORNER_PXNZ, CORNER_PXPZ, SIDE_NX, SIDE_NZ, SIDE_PX, SIDE_PZ};
+    let u_bits = SIDE_PX | SIDE_NX | CORNER_PXPZ | CORNER_NXPZ | CORNER_PXNZ | CORNER_NXNZ;
+    let v_bits = SIDE_PZ | SIDE_NZ;
+    let fringe_words: Vec<[u32; 4]> = mesh
         .quads
         .iter()
         .enumerate()
         .map(|(i, &q)| {
             let fr = mesh.fringe[i];
+            let mask = fr as u8;
             let word = fringe_flags((fr & 0xff_ffff) as u32);
-            let tint = if word & (1 << 24) != 0 {
-                quad_tint(&mut ground, q, fr as u8)
+            let tint = if word & (1 << 24) != 0 && mask & u_bits != 0 {
+                quad_tint(&mut ground, q, mask & u_bits)
             } else {
                 0
             };
             // The V word: the V-axis block, with bit 16 set when that block follows the seasons (grass).
             let fv = ((fr >> 24) & 0xffff) as u32;
             let v = if fv != 0 && season_mode(fv as usize) == 1 { fv | 1 << 16 } else { fv };
-            [word, tint, v]
+            let vtint = if v & (1 << 16) != 0 && mask & v_bits != 0 {
+                quad_tint(&mut ground, q, mask & v_bits)
+            } else {
+                0
+            };
+            [word, tint, v, vtint]
         })
         .collect();
     // One rectangle as two triangles. `mode` 0 is a plain face; `out_by` pushes it out along its normal and

@@ -102,7 +102,7 @@ fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
     return g.light_vp * vec4<f32>(pos, 1.0);
 }
 
-struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32, @location(5) @interpolate(flat) lod: f32, @location(6) @interpolate(flat) glow: f32, @location(7) @interpolate(flat) art_id: u32, @location(8) bake: vec3<f32>, @location(9) @interpolate(flat) fringe: u32, @location(10) @interpolate(flat) tint: u32, @location(11) @interpolate(flat) fringe2: u32 };
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32, @location(5) @interpolate(flat) lod: f32, @location(6) @interpolate(flat) glow: f32, @location(7) @interpolate(flat) art_id: u32, @location(8) bake: vec3<f32>, @location(9) @interpolate(flat) fringe: u32, @location(10) @interpolate(flat) tint: u32, @location(11) @interpolate(flat) fringe2: u32, @location(12) @interpolate(flat) tint2: u32 };
 
 // 1.0 when the block cell at `cell` (in world block units) stops lantern light, 0.0 when it is open. Cells
 // outside the occupancy cube are open: lanterns past its edge light as they did before the cube existed.
@@ -176,9 +176,10 @@ fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @
     var out: VOut;
     if (blend_on()) {
         let slot = vi / 6u;
-        out.fringe = fringe_words[3u * slot];
-        out.tint = fringe_words[3u * slot + 1u];
-        out.fringe2 = fringe_words[3u * slot + 2u];
+        out.fringe = fringe_words[4u * slot];
+        out.tint = fringe_words[4u * slot + 1u];
+        out.fringe2 = fringe_words[4u * slot + 2u];
+        out.tint2 = fringe_words[4u * slot + 3u];
     }
     // The draw's instance: the level of detail in the low four bits, the chunk's rise in bits 4 to 11, and its rim
     // glow in bits 12 to 19 (pool.rs `instance_code`). A chunk that is still rising sits higher, and its lighting
@@ -342,6 +343,7 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     // The source of the nearest edge: its grass flag and block id, from the U word or the V word.
     let spill = select((in.fringe >> 8u) & 65535u, in.fringe2 & 65535u, pick_v);
     let src_grass = select((in.fringe >> 24u) & 1u, (in.fringe2 >> 16u) & 1u, pick_v) == 1u;
+    let src_tint = select(in.tint, in.tint2, pick_v);
     // The spill's own surface on this face: a copy of the fragment that names the spilling block (or, for grass,
     // the tint path with the biome colour from the tint word), lit and textured exactly as a plain face would be.
     var s2 = in;
@@ -349,7 +351,7 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     // A grass spill takes the biome tint on every face, as the plain grass tops do, so the colour matches the grass.
     if (src_grass) {
         s2.art_id = 65536u;
-        s2.color = art_rgb(in.tint);
+        s2.color = art_rgb(src_tint);
     } else {
         s2.art_id = spill;
     }
@@ -583,8 +585,8 @@ fn fs_crack() -> @location(0) vec4<f32> {
 // same block never repeats exactly. Past the distance where a texel is about a pixel the pattern fades to the
 // block's base colour, so far ground does not shimmer.
 @group(1) @binding(2) var<storage, read> art: array<vec4<u32>>;
-// Connected ground: three words per 6 vertices of the page (U-axis mask and spill, tint, V-axis spill; group 2, pool.rs
-// `Page::fringe`), read in vs_main.
+// Connected ground: four words per 6 vertices of the page (U-axis mask and spill, its tint, V-axis spill, its tint;
+// group 2, pool.rs `Page::fringe`), read in vs_main.
 @group(2) @binding(0) var<storage, read> fringe_words: array<u32>;
 // Connected ground is on when bit 25 of the air entry's last word is set (TERRANE_BLEND, block_art.rs).
 fn blend_on() -> bool { return (art[0].w & 0x2000000u) != 0u; }
