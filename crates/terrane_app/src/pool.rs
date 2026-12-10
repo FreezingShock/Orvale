@@ -193,12 +193,24 @@ pub struct Page {
     pub args: wgpu::Buffer,
     /// Per kind, the draw position of each slot (see `draw_rank`), read by the culling pass.
     pub order: wgpu::Buffer,
+    /// Connected-ground fringe table: three u32 per 6 vertices (quad k of a chunk sits at vertex 6k of its span). Word
+    /// 3k is the mask and U-axis spill word, 3k+1 the grass tint, 3k+2 the V-axis spill word (mesh.rs `expand`). Only
+    /// written when `TERRANE_BLEND=1`; otherwise it is twelve bytes and unused. Bound as group 2 for the chunk draws.
+    pub fringe: wgpu::Buffer,
+    pub fringe_bind: wgpu::BindGroup,
     ranges: RangeAlloc,
     slots: [SlotAlloc; 2],
 }
 
 impl Page {
-    fn new(device: &wgpu::Device, vertices: u32) -> Page {
+    fn new(
+        device: &wgpu::Device,
+        fringe_layout: &wgpu::BindGroupLayout,
+        vertices: u32,
+        blend: bool,
+    ) -> Page {
+        // Vertices come in whole quads (6 each), so a page's size and every chunk's span are multiples of 6.
+        let vertices = vertices.div_ceil(6) * 6;
         let buffer = |label: &str, size: u64, usage: wgpu::BufferUsages| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -218,8 +230,25 @@ impl Page {
             contents: bytemuck::cast_slice(&identity_order()),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
+        // Two words (mask and tint) per 6-vertex slot.
+        let fringe_slots = if blend { vertices as u64 / 6 } else { 1 };
+        let fringe = buffer(
+            "chunk fringe",
+            fringe_slots * 12,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        );
+        let fringe_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("chunk fringe"),
+            layout: fringe_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: fringe.as_entire_binding(),
+            }],
+        });
         Page {
             order,
+            fringe,
+            fringe_bind,
             vertices: buffer(
                 "chunk pool",
                 vertices as u64 * VERTEX_BYTES,
@@ -256,6 +285,8 @@ pub struct Entry {
     pub pos: ChunkPos,
     pub page: usize,
     pub first: u32,
+    /// Vertices taken from the page: `ranges.total` rounded up to whole quads.
+    pub span: u32,
     pub ranges: Ranges,
     /// World positions of the chunk's lanterns (finest level only). The frame picks the nearest for the light.
     pub lamps: Vec<[f32; 3]>,
@@ -327,6 +358,9 @@ pub fn glow_at(age: f32) -> u32 {
 const MAX_REVEALS: usize = 20_000;
 const REVEAL_KEEP_BLOCKS: f32 = 1500.0;
 
+/// How many chunks down `Pool::chunk_gate` looks for the ground under a water-only chunk.
+const WATER_GATE_DEPTH: i32 = 4;
+
 /// Coarsest level `Pool::on_screen` looks for.
 const MAX_LOD: u8 = 7;
 
@@ -339,6 +373,10 @@ pub fn instance_code(lod: u32, rise: u32, glow: u32) -> u32 {
 /// Every page, and the chunks on them.
 #[derive(Default)]
 pub struct Pool {
+    /// Connected ground on: pages carry real fringe words and chunks write them (`TERRANE_BLEND=1`).
+    blend: bool,
+    /// The layout of a page's fringe bind group (group 2 of the chunk pipelines). Set by `configured`.
+    fringe_layout: Option<wgpu::BindGroupLayout>,
     pub pages: Vec<Page>,
     pub chunks: BTreeMap<ChunkPos, Entry>,
     /// Seconds this pool has run, from `advance`. Used to age the chunks that are assembling.
@@ -371,8 +409,18 @@ pub struct Pool {
 }
 
 impl Pool {
+    /// A pool whose pages bind the fringe table with `layout`. `blend` turns the table's writes on.
+    pub fn configured(layout: wgpu::BindGroupLayout, blend: bool) -> Pool {
+        let mut p = Pool::new();
+        p.blend = blend;
+        p.fringe_layout = Some(layout);
+        p
+    }
+
     pub fn new() -> Pool {
         Pool {
+            blend: false,
+            fringe_layout: None,
             front: true,
             pending: f32::INFINITY,
             ..Pool::default()
@@ -525,6 +573,32 @@ impl Pool {
         self.assembling.retain(|p| !done.contains(p));
     }
 
+    /// The instance code (see `instance_code`) to draw a chunk's water or glass with, or `None` while that chunk is
+    /// still hidden. Water and glass are drawn outside the pool, so they must follow the ground's reveal: without
+    /// this a hidden chunk's sea sheet shows over missing seabed, and it does not rise with the terrain.
+    ///
+    /// A chunk with solid faces uses its own entry. A chunk with none (open water or glass only) follows the chunk
+    /// below it in the same column, which holds the seabed or floor, and shows at once when ground over it is already
+    /// on screen (a level swap). With nothing below it in the pool it shows: there is no ground to wait for.
+    pub fn chunk_gate(&self, pos: ChunkPos) -> Option<u32> {
+        let code = |e: &Entry| (!e.hidden).then(|| instance_code(pos.lod as u32, e.rise, e.glow));
+        if let Some(e) = self.chunks.get(&pos) {
+            return code(e);
+        }
+        if self.instant || self.plain || self.on_screen(pos) {
+            return Some(instance_code(pos.lod as u32, 0, 0));
+        }
+        for dy in 1..=WATER_GATE_DEPTH {
+            if let Some(e) = self
+                .chunks
+                .get(&ChunkPos::new(pos.lod, pos.x, pos.y - dy, pos.z))
+            {
+                return code(e);
+            }
+        }
+        Some(instance_code(pos.lod as u32, 0, 0))
+    }
+
     /// True when ground that `pos` covers is already drawn by a revealed chunk of any level: the chunk itself (a
     /// remesh), a coarser chunk that contains it, or finer chunks inside it. Such a chunk only swaps what is on
     /// screen (a level change, a remesh), so it shows at once and never plays a reveal.
@@ -565,6 +639,7 @@ impl Pool {
         vertices: &[u8],
         ranges: Ranges,
         lamps: Vec<[f32; 3]>,
+        fringe: &[u32],
     ) {
         if self.reveals.len() > MAX_REVEALS {
             // Footprints far from the player are forgotten: their chunks are long gone, and one that comes back
@@ -581,7 +656,8 @@ impl Pool {
         }
         let opaque = ranges.solid > 0;
         let leaves = ranges.total > ranges.solid;
-        let (page, first) = self.place(device, ranges.total, opaque, leaves);
+        let span = ranges.total.div_ceil(6) * 6;
+        let (page, first) = self.place(device, span, opaque, leaves);
         let (ox, oy, oz) = pos.origin();
         let size = (CS as i32 * pos.cell()) as f32;
         let min = [ox as f32, oy as f32, oz as f32];
@@ -630,6 +706,13 @@ impl Pool {
         let counts = [ranges.solid, ranges.total - ranges.solid];
         let p = &mut self.pages[page];
         queue.write_buffer(&p.vertices, first as u64 * VERTEX_BYTES, vertices);
+        if self.blend && !fringe.is_empty() {
+            queue.write_buffer(
+                &p.fringe,
+                (first / 6) as u64 * 12,
+                bytemuck::cast_slice(fringe),
+            );
+        }
         let mut slots = [None, None];
         let parts = [
             (OPAQUE, opaque, first, ranges.solid),
@@ -670,6 +753,7 @@ impl Pool {
                 pos,
                 page,
                 first,
+                span,
                 ranges,
                 lamps,
                 slots,
@@ -690,7 +774,7 @@ impl Pool {
             return;
         };
         let p = &mut self.pages[e.page];
-        p.ranges.free(e.first, e.ranges.total);
+        p.ranges.free(e.first, e.span);
         for (kind, slot) in e.slots.iter().enumerate() {
             let Some(slot) = *slot else { continue };
             p.slots[kind].release(slot);
@@ -729,8 +813,16 @@ impl Pool {
                 }
             }
         }
-        self.pages
-            .push(Page::new(device, PAGE_VERTICES.max(vertices)));
+        let layout = self
+            .fringe_layout
+            .as_ref()
+            .expect("Pool::configured sets the fringe layout");
+        self.pages.push(Page::new(
+            device,
+            layout,
+            PAGE_VERTICES.max(vertices),
+            self.blend,
+        ));
         let i = self.pages.len() - 1;
         let first = self.pages[i]
             .ranges
@@ -813,6 +905,9 @@ impl Pool {
                 continue;
             }
             pass.set_vertex_buffer(0, self.pages[e.page].vertices.slice(..));
+            // The world pipeline reads the page's fringe group at index 2. draw_indirect binds it per page,
+            // and this CPU path must too, or TERRANE_AB_NO_INDIRECT=1 panics on the first frame.
+            pass.set_bind_group(2, &self.pages[e.page].fringe_bind, &[]);
             if e.hidden {
                 continue;
             }
@@ -835,6 +930,7 @@ impl Pool {
                 continue;
             }
             pass.set_vertex_buffer(0, page.vertices.slice(..));
+            pass.set_bind_group(2, &page.fringe_bind, &[]);
             pass.multi_draw_indirect(&page.args, kind as u64 * PAGE_SLOTS as u64 * 16, n);
             calls += 1;
         }
@@ -863,6 +959,7 @@ mod tests {
             pos,
             page: 0,
             first: 0,
+            span: 0,
             ranges: Ranges {
                 solid: 0,
                 shadow: 0,
@@ -897,6 +994,23 @@ mod tests {
         assert!(pool.on_screen(ChunkPos::new(1, 2, 0, 3))); // a remesh of itself
         assert!(!pool.on_screen(ChunkPos::new(0, 6, 0, 7))); // beside it
         assert!(!pool.on_screen(ChunkPos::new(0, 18, 1, 19))); // over a chunk that is still hidden
+    }
+
+    #[test]
+    fn water_and_glass_follow_the_ground_they_sit_on() {
+        let mut pool = Pool::new();
+        let hidden = ChunkPos::new(0, 4, 0, 4);
+        let shown = ChunkPos::new(0, 8, 0, 8);
+        pool.chunks.insert(hidden, shown_entry(hidden, false, true));
+        pool.chunks.insert(shown, shown_entry(shown, true, false));
+        // A chunk with solid faces uses its own state.
+        assert_eq!(pool.chunk_gate(hidden), None);
+        assert!(pool.chunk_gate(shown).is_some());
+        // A water-only chunk above hidden seabed waits; above revealed seabed it shows.
+        assert_eq!(pool.chunk_gate(ChunkPos::new(0, 4, 1, 4)), None);
+        assert!(pool.chunk_gate(ChunkPos::new(0, 8, 2, 8)).is_some());
+        // With no ground under it in the pool there is nothing to wait for.
+        assert!(pool.chunk_gate(ChunkPos::new(0, 30, 1, 30)).is_some());
     }
 
     #[test]

@@ -27,8 +27,12 @@ pub const INSET: f32 = 16.0;
 pub const BAR: f32 = 3.0;
 /// How far the lined border sits inside a panel's edge, in points.
 pub const LINE_INSET: f32 = 4.0;
-/// The most rows a list shows at once. Longer lists scroll to keep the chosen row in view.
-pub const MAX_ROWS: usize = 6;
+/// The most rows a list shows at once. Longer lists scroll to keep the chosen row in view, and a bar
+/// on the right shows where the window sits.
+pub const LIST_ROWS: usize = 8;
+/// Width of a list's scroll bar, in points, and the gap between it and the rows.
+pub const SCROLL_W: f32 = 4.0;
+pub const SCROLL_GAP: f32 = 4.0;
 
 /// One row of a list: the label on the left, a short hint on the right.
 #[derive(Clone, Copy, Debug)]
@@ -120,9 +124,9 @@ pub fn well(painter: &Painter, rect: Rect, fade: f32) {
     stroke_bevel(painter, rect, BEVEL_SMALL, col(theme::STROKE, fade));
 }
 
-/// The first row a list shows, so that row `selected` is in view. Lists longer than `MAX_ROWS` scroll.
-pub fn window_start(selected: usize, len: usize) -> usize {
-    let rows = len.min(MAX_ROWS);
+/// The first row a list shows, so that row `selected` is in view. Lists longer than `visible` scroll.
+pub fn window_start(selected: usize, len: usize, visible: usize) -> usize {
+    let rows = len.min(visible);
     if rows == 0 || selected < rows {
         0
     } else {
@@ -131,9 +135,10 @@ pub fn window_start(selected: usize, len: usize) -> usize {
 }
 
 /// The rows of a list, from the top of `rect`. The chosen row (`selected`, an index into `items`) is
-/// filled in Haze and marked with the gold bar. Pass the window `window_start` gives for a long list.
+/// filled in Haze and marked with the gold bar. Pass only the visible window (`window_start` gives its
+/// first row), so only those rows are laid out and drawn.
 pub fn rows(painter: &Painter, rect: Rect, items: &[Item], selected: usize, fade: f32) {
-    for (i, item) in items.iter().take(MAX_ROWS).enumerate() {
+    for (i, item) in items.iter().enumerate() {
         let row = Rect::from_min_size(
             Pos2::new(rect.left(), rect.top() + i as f32 * ROW),
             Vec2::new(rect.width(), ROW),
@@ -167,6 +172,32 @@ pub fn rows(painter: &Painter, rect: Rect, items: &[Item], selected: usize, fade
             fade,
         );
     }
+}
+
+/// A thin scroll bar on the right of a list of `len` rows, showing rows `start..start + visible`.
+/// Draws nothing when the whole list fits. `rect` is the list's rows, not its footer.
+pub fn scrollbar(
+    painter: &Painter,
+    rect: Rect,
+    start: usize,
+    visible: usize,
+    len: usize,
+    fade: f32,
+) {
+    if len <= visible || visible == 0 {
+        return;
+    }
+    let track = Rect::from_min_size(
+        Pos2::new(rect.right() - SCROLL_GAP - SCROLL_W, rect.top() + 2.0),
+        Vec2::new(SCROLL_W, visible as f32 * ROW - 4.0),
+    );
+    painter.rect_filled(track, 0.0, col(theme::RULE, fade));
+    let thumb_h = (track.height() * visible as f32 / len as f32).max(12.0);
+    let travel = track.height() - thumb_h;
+    let max_start = (len - visible) as f32;
+    let y = track.top() + travel * start as f32 / max_start;
+    let thumb = Rect::from_min_size(Pos2::new(track.left(), y), Vec2::new(SCROLL_W, thumb_h));
+    painter.rect_filled(thumb, 0.0, col(theme::EMBER, fade));
 }
 
 /// The footer under a list: a rule across the top of `rect`, then the key hints.

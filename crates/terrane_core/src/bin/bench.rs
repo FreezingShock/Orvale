@@ -200,6 +200,18 @@ fn main() {
                     secs * 1000.0 / (*n).max(1) as f64
                 );
             }
+            println!("\nsplit by stage, ms per chunk (columns | build | padded | mesh):");
+            for (lod, st) in t.stages.iter().enumerate() {
+                let n = t.per_level[lod].0.max(1) as f64;
+                println!(
+                    "  level {lod}: {:>7.2} | {:>7.2} | {:>7.2} | {:>7.2}   (mesh share {:>3.0}%)",
+                    st[0] * 1000.0 / n,
+                    st[1] * 1000.0 / n,
+                    st[2] * 1000.0 / n,
+                    st[3] * 1000.0 / n,
+                    100.0 * st[3] / (st.iter().sum::<f64>()).max(1e-12)
+                );
+            }
         }
     }
     println!(
@@ -227,6 +239,8 @@ fn legacy_order(cam: (i32, i32, i32), chunks: &[ChunkPos]) -> Vec<ChunkPos> {
 }
 
 struct Timing {
+    /// Seconds per level for each stage (columns, build, padded, mesh).
+    stages: [[f64; 4]; 5],
     /// Seconds until every chunk centred within NEAR_BLOCKS of the camera is built.
     gap: f64,
     /// Seconds until level 3 and up are all built.
@@ -259,11 +273,39 @@ fn time_order(
     let mut mid_left = order.iter().filter(|p| p.lod >= 2).count();
     let (mut gap_t, mut horizon_t, mut mid_t) = (0.0, 0.0, 0.0);
     let mut per_level = vec![(0usize, 0.0f64); 5];
+    // Seconds per level for each stage: columns, build (prepare), padded, mesh. The stages are the steps of
+    // `mesh_seams` run in turn, so their sum is the chunk's cost; the split is for reading, not for timing a real run.
+    let mut stages = [[0.0f64; 4]; 5];
     let t0 = std::time::Instant::now();
     for &p in order {
+        let open = lod::open_faces(drawn, p);
+        let reads = World::padding_positions(p, open);
         let c = std::time::Instant::now();
-        let _ = world.mesh_seams(p, lod::open_faces(drawn, p));
-        let dt = c.elapsed().as_secs_f64();
+        // 1. Columns: generate the height columns under every chunk the mesh reads.
+        for r in &reads {
+            let _ = world.gen.columns(r.lod, r.x, r.z);
+        }
+        let t_col = c.elapsed().as_secs_f64();
+        // 2. Build: generate the blocks from the columns and convert them (prepare). Columns are cached, so this is
+        //    what prepare adds on top.
+        let c = std::time::Instant::now();
+        world.prepare(&reads, 1);
+        let t_build = c.elapsed().as_secs_f64();
+        // 3. Padded: copy the chunk and its one-cell border into one array.
+        let c = std::time::Instant::now();
+        let shared = world.shared_for(&reads);
+        let padded = shared.padded(p, open);
+        let t_pad = c.elapsed().as_secs_f64();
+        // 4. Mesh: faces, AO, greedy merge, water and collision from the padded array.
+        let c = std::time::Instant::now();
+        let _ = shared.mesh_from(p, open, &padded);
+        let t_mesh = c.elapsed().as_secs_f64();
+        let dt = t_col + t_build + t_pad + t_mesh;
+        let st = &mut stages[p.lod as usize];
+        st[0] += t_col;
+        st[1] += t_build;
+        st[2] += t_pad;
+        st[3] += t_mesh;
         let slot = &mut per_level[p.lod as usize];
         slot.0 += 1;
         slot.1 += dt;
@@ -288,6 +330,7 @@ fn time_order(
         }
     }
     Timing {
+        stages,
         gap: gap_t,
         horizon: horizon_t,
         mid: mid_t,

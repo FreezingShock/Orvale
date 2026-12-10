@@ -9,8 +9,8 @@ use crate::worker::Cmd;
 use glam::Vec3;
 use std::collections::HashSet;
 use terrane_core::player::Input as BodyInput;
-use winit::event::MouseScrollDelta;
-use winit::keyboard::KeyCode;
+use winit::event::{ElementState, KeyEvent, MouseScrollDelta};
+use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::CursorGrabMode;
 
 /// The keys held down right now, which key each action uses, and whether the mouse is captured for looking
@@ -23,6 +23,8 @@ pub(crate) struct Input {
     pub(crate) mouse_left: bool,
     /// The mouse button that is breaking, so releasing that button (and no other) stops it.
     pub(crate) mouse_break: Option<MouseKey>,
+    /// A door was swung by the press that is still down, so holding the button swings it once.
+    pub(crate) door_held: bool,
     /// A modifier pressed alone on the Controls tab, waiting to see whether a key follows it.
     pub(crate) pending_mod: Option<KeyCode>,
     pub(crate) map: Map,
@@ -146,6 +148,36 @@ impl App {
     }
 
     /// A key went down (`pressed`) or up. `repeat` is the OS auto-repeat of a held key.
+    /// True when this press is the Pack or Hearthbook key and it opens or turns the Pack rather than typing: the
+    /// window then hides the press from egui, so the key's letter never lands in the creative search box (Nate,
+    /// 10 Dec). Egui still gets every other key, and the press is typed normally while a search has the letters
+    /// (the creative search with text, the recipe search, the book's search).
+    pub(super) fn pack_key_press(&self, event: &KeyEvent) -> bool {
+        let PhysicalKey::Code(code) = event.physical_key else {
+            return false;
+        };
+        if event.state != ElementState::Pressed
+            || event.repeat
+            || self.chat.open
+            || self.map.full.open
+            || self.game.listening().is_some()
+        {
+            return false;
+        }
+        let typing = self.hud.craft_open
+            || (self.hud.creative_open && !self.hud.creative_search.is_empty())
+            || (self.hud.book_open && self.hud.menu_typing);
+        if typing {
+            return false;
+        }
+        let mut keys = self.input.keys.clone();
+        keys.insert(code);
+        matches!(
+            self.input.map.key_action(code, Mods::from_keys(&keys)),
+            Some(Action::Pack | Action::Hub)
+        )
+    }
+
     pub(super) fn on_key(&mut self, code: KeyCode, pressed: bool, repeat: bool) {
         if !pressed {
             // A modifier pressed alone on the Controls tab binds itself when let go, if no other key came with it.
@@ -193,10 +225,24 @@ impl App {
             return;
         }
         // While the crafting search has the keyboard, keys are typed into it and do not play: only Escape acts.
-        // Modifiers still count while a menu has the keyboard, so Shift-click works in the creative window.
-        if (self.hud.craft_open || self.hud.creative_open)
+        // Modifiers still count while a menu has the keyboard, so Shift-click works in the creative window. The Pack
+        // key still closes the creative window while its search is empty (Nate, 8 Dec): nothing is being typed.
+        // The Hearthbook key turns the Pack to the book the same way.
+        let pack_closes_creative = self.hud.creative_open
+            && self.hud.creative_search.is_empty()
+            && matches!(
+                self.input
+                    .map
+                    .key_action(code, Mods::from_keys(&self.input.keys)),
+                Some(Action::Pack | Action::Hub)
+            );
+        // The same while a search box in the book (the recipe viewer's) has the keyboard.
+        if (self.hud.craft_open
+            || self.hud.creative_open
+            || (self.hud.book_open && self.hud.menu_typing))
             && code != KeyCode::Escape
             && !keys::is_modifier(code)
+            && !pack_closes_creative
         {
             self.input.keys.remove(&code);
             return;
@@ -284,9 +330,9 @@ impl App {
             self.game.open_seed();
             self.grab(false);
         }
-        // The info bind (F3 by default) opens and closes the debug panel in the top right.
+        // The info bind (F3 by default) steps the debug plate in the top left: FPS only, compact, full.
         if is(Action::Info) && !repeat && !self.game.menu_open() {
-            self.fps.toggle_expanded();
+            self.fps.cycle();
         }
         if is(Action::NewSeed) && !repeat {
             self.set_seed(seed::random());
@@ -314,8 +360,23 @@ impl App {
                 self.last_space = Some(now);
             }
         }
+        // The hide bind (F1 by default) plays the HUD away or back in one move. Only the move is kept: nothing else reacts.
+        if is(Action::HideUi) && !repeat {
+            self.ui_hidden = !self.ui_hidden;
+            self.ui_shown.go(!self.ui_hidden);
+        }
         // The Hearthbook bind opens the Pack on its book; with the Pack open it swaps to the book, and again closes.
         if is(Action::Hub) && !repeat && !self.game.menu_open() && self.mode.mode().can_interact() {
+            // While a collection unlock card is up, the key answers it: the card goes and the book opens on the
+            // Collections (an open book is only turned to them, not closed).
+            let now = self.wave_clock();
+            if self.game.tier_card_dismiss(now) {
+                if !self.hud.book_open {
+                    self.toggle_book();
+                }
+                self.game.book_show_collections();
+                return;
+            }
             self.toggle_book();
             return;
         }
@@ -383,6 +444,13 @@ impl App {
             }
             return;
         }
+        // A click while a collection unlock card is up dismisses it, and does nothing else (it must not break a block).
+        if button == MouseKey::Left {
+            let now = self.wave_clock();
+            if self.game.tier_card_dismiss(now) {
+                return;
+            }
+        }
         let mods = Mods::from_keys(&self.input.keys);
         match self.input.map.mouse_action(button, mods) {
             // The button is held from here. `update_mining` breaks the aimed block, and keeps breaking while it is
@@ -399,6 +467,7 @@ impl App {
 
     /// A mouse button went up. Releasing the button that breaks stops the breaking.
     pub(super) fn on_mouse_release(&mut self, button: MouseKey) {
+        self.input.door_held = false;
         if self.input.mouse_break == Some(button) {
             self.input.mouse_break = None;
             self.input.mouse_left = false;
@@ -443,6 +512,23 @@ impl App {
         }
         // A button under the aim takes the click: it presses, and nothing is placed.
         if self.button_click() || !self.mode.mode().can_place() {
+            return;
+        }
+        // A door under the aim swings, whatever is held. Every click swings it once, with no timer, so it can be
+        // clicked as fast as the player likes.
+        if self.aimed.is_some_and(|a| a.swings) {
+            // One swing per press: a held button, or a press the system repeats, never swings it again.
+            if std::mem::replace(&mut self.input.door_held, true) {
+                return;
+            }
+            self.character.hand.strike();
+            let (eye, dir) = self.aim();
+            let _ = self.to_world.send(Cmd::Use {
+                eye,
+                dir,
+                kind: crate::worker::UseKind::Door,
+                slot: None,
+            });
             return;
         }
         // A held bucket or till tool works on the cell the aim meets, instead of putting a block down.
@@ -561,8 +647,8 @@ impl App {
         self.grab(true);
     }
 
-    /// Q drops one unit of what is selected: the Pack's selected bag slot when it is open, otherwise the bag
-    /// slot the selected hotbar key points at.
+    /// Q throws one unit of what is selected out of the hand, along the look direction: the Pack's selected bag slot
+    /// when it is open, otherwise the bag slot the selected hotbar key points at.
     fn drop_selected(&mut self) {
         let slot = if self.hud.pack_open {
             Some(self.hud.selected)
@@ -570,14 +656,19 @@ impl App {
             self.profile.hotbar.binding(self.profile.hotbar.selected())
         };
         let Some(slot) = slot else { return };
-        let feet = Vec3::from_array(self.player.body.feet);
-        let forward = self.player.forward();
+        let eye = self.player.pos;
+        let look = self.player.forward();
         let now = self.started.elapsed().as_secs_f32();
         let collision = &self.collision;
-        self.hud
-            .drop_slot(&mut self.profile, slot, feet, forward, now, |spot| {
-                super::frame::floor_of(collision, spot)
-            });
+        self.hud.throw_slot(
+            &mut self.profile,
+            slot,
+            eye,
+            look,
+            now,
+            |x, y, z| collision.solid_at(x, y, z),
+            |spot| super::frame::floor_of(collision, spot),
+        );
     }
 
     /// The scroll wheel moves the hotbar selection one key a notch, in play only.
@@ -593,6 +684,21 @@ impl App {
                 MouseScrollDelta::PixelDelta(_) => y / 40.0,
             };
             return;
+        }
+        // With the chat's suggestion list showing, the wheel moves the list: one row a notch up or down. A pixel
+        // delta (a trackpad) counts about 40 pixels a notch, as the map's zoom does.
+        if self.chat.open && y != 0.0 {
+            let rows = self.chat.suggestions().len();
+            if rows > 0 {
+                let notches = match delta {
+                    MouseScrollDelta::LineDelta(..) => y,
+                    MouseScrollDelta::PixelDelta(_) => y / 40.0,
+                };
+                self.chat
+                    .typing
+                    .scroll_selection(-(notches.round() as i32), rows);
+                return;
+            }
         }
         if self.game.menu_open() || self.hud.pack_open {
             return;

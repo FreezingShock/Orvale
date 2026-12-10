@@ -495,36 +495,8 @@ fn flat_clouds(d: vec3<f32>, sky: vec3<f32>, day: f32, w: vec4<f32>) -> vec4<f32
     cov = max(cov, o);
     return vec4<f32>(col, cov);
 }
-// Cheap cloud cover along a direction, for the sun shafts: the same shapes, one sample per slab, no detail.
-fn cloud_occ(d: vec3<f32>, w: vec4<f32>) -> f32 {
-    if (d.y <= 0.015) { return 0.0; }
-    let wd = wind();
-    let lo = slab_density(d * (1.40 / d.y), 1.0, 1.9, 0.16 + 0.30 * w.x + 0.15 * g.season.w, 1.6, wd, false);
-    let mi = slab_density(d * (3.17 / d.y), 3.0, 3.35, 0.10 + 0.32 * w.z, 4.0, wd * 1.6 + 7.0, false);
-    return clamp(max(lo, mi * 0.8) * 2.5 + w.w * 0.8, 0.0, 1.0);
-}
-// Sun shafts: march from this direction toward the sun and count the open sky on the way. Shafts appear
-// only where that path is partly blocked, so they fan out of cloud edges and never shine through a cloud.
-fn sun_shafts(d: vec3<f32>, w: vec4<f32>) -> f32 {
-    let sun = g.sky_sun.xyz;
-    let c = dot(d, sun);
-    if (c < 0.55 || sun.y < -0.06) { return 0.0; }
-    var open = 0.0;
-    var wsum = 0.0;
-    for (var i = 0; i < 12; i++) {
-        let f = (f32(i) + 0.5) / 12.0;
-        let s = normalize(mix(d, sun, f));
-        let wt = 0.6 + 0.4 * f;
-        open += (1.0 - cloud_occ(s, w)) * wt;
-        wsum += wt;
-    }
-    open /= wsum;
-    let edge = open * (1.0 - open) * 4.0;
-    let sun_open = 1.0 - cloud_occ(sun, w);
-    return edge * mix(0.35, 1.0, sun_open) * pow((c - 0.55) / 0.45, 2.2) * (1.0 - smoothstep(0.25, 0.75, sun.y) * 0.6);
-}
-
-// The full sky along d, for the sky pass: gradient, stars, galaxy, aurora, moon, sun, clouds and shafts.
+// The full sky along d, for the sky pass: gradient, stars, galaxy, aurora, moon, sun and clouds. Light shafts are
+// screen-space now (godrays.wgsl), so the sky does not draw them.
 // `px` is pixels per radian; `jitter` breaks up cloud banding (0..1, per pixel).
 fn sky_full(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
     let day = daylight();
@@ -551,17 +523,12 @@ fn sky_full(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
     let w = weather();
     let fl = flat_clouds(d, col, day, w);
     col = fl.xyz;
-    var cov = fl.w;
     if (q > 0.5) {
         var steps = 20;
         var lsteps = 2;
         if (q > 1.5) { steps = 40; lsteps = 3; }
         let v = vol_clouds(d, day, w, steps, lsteps, jitter);
         col = col * (1.0 - v.a) + v.xyz;
-        cov = max(cov, v.a);
-        let rays = sun_shafts(d, w);
-        let ray_c = mix(vec3<f32>(1.0, 0.92, 0.78), vec3<f32>(1.0, 0.74, 0.48), 1.0 - smoothstep(0.0, 0.35, sun.y));
-        col += ray_c * rays * 0.6 * (1.0 - cov);
     }
     // A gentle shoulder so bright cores do not clip, then a floor that keeps the darkest sky off black.
     col = col / (1.0 + col * 0.18) * 1.1;

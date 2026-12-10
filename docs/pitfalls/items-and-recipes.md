@@ -6,3 +6,21 @@ rules are in `PITFALLS.md`. How the code works: `docs/kb/game/items-recipes-loot
 - **A recipe is only real if its ingredients drop in play (4 Dec 2026).** The oak axe, cloak and charm needed sap and gem
   dust, and nothing in the world gave either, so the Pack could not craft them without the demo bag. Before adding a
   recipe, check each ingredient has a source in `loot.rs` (or a press), and check it in a real run.
+
+- **Icon sheet before auto-merge.** PR #609 went to a ready PR with auto-merge on before anyone looked at the icons. The heads read as hammers, and the fix took three more commits. Instead: Look at the icon sheet and held captures first, then turn auto-merge on. Pause it while a change is still open.
+- **Walk checks depend on frame rate.** move_after_menus walked 90 frames. The PC moved 0.31-0.37 blocks against 0.5 (8 Dec). Headless passed, so only the PC run showed it. Instead: Time walks with wait_ms and set expect moved from that. Check any frame wait that feeds a distance.
+
+- **Escape left the Hearthbook flag set.** Escape hid the Pack and the book but kept book_open. The next M needed a third press, and the script expected the Pack, not the book (8 Dec, found headless). Instead: Close the book in shut_pack. Assert book closed in the script after every close key.
+
+- **A crafting cell that copies a kind loses and duplicates items.** The Pack's grid kept the bag's stack and only named a kind, so a drop looked like it jumped and a craft never used the materials up (8 Dec). Instead: a cell is a real slot, so what goes in leaves the bag; test with a conserving fuzz (`inventory_fuzz`, `drag_state`) and `expect owned` in an input script.
+
+- **Scripted scroll must reach egui.** Act::Scroll only called on_scroll, which returns early while a menu is open, so wheel scrolling in menus could not be scripted or seen in captures. Instead: Use the script's scroll step (now injects egui::Event::MouseWheel via Ui::inject_wheel) and capture after it.
+
+- **Early return skips the new art path.** Leaf blocks returned a solid box before the textured-block path in item_look cube_pieces, so the leaf art never reached icons or the hand (PR #726). Instead: Before adding an art path, read the early returns above it in that function and in its caller, and capture a block of each material.
+
+- **Two recipes with the same ingredients can never both be made.** The grid is shapeless, so the wood sword and the wood shovel (and every pickaxe and hoe) took the same kinds and counts, and the grid always picked one (10 Dec). Instead: give each recipe its own set; `no_two_recipes_take_the_same_ingredients` guards it.
+- **An ore block is not a drop.** Iron tools asked for `iron_ore`, but breaking ore gives bars, so nothing could make them, and the source line hid it (10 Dec). Instead: name what `loot.rs` gives (`orvale:iron_bars`), and check the key against `ORES` before using an ore in a recipe.
+
+- **A second way to a piece of gear.** recipe::craft built gear from the item's own recipe and ignored the recipe it was given, so a wood axe from birch took oak logs; the inventory fuzz caught it (10 Dec, #883). Instead: Craft from recipe.ingredients for every Makes; add a test that crafts each alternate recipe from a bag holding only its own ingredients.
+
+- **Stair branch merged a stale main and conflicted again.** Merging an old origin/main into the stair branch conflicted in blocks.rs after #757 had landed, so the merge was redone against the new main. Instead: Fetch origin/main right before a merge and push. If main moved mid-merge, abort and redo the merge, reapplying the branch's table additions to main's copy of the file.

@@ -4,8 +4,8 @@ Status: Decided, 30 Nov 2026. The look was called "Farcairn" until then (`memory
 The values live in `crates/orvale_core/src/theme.rs`. This page says why they are what they are. If the two disagree,
 fix the code and this page together.
 
-Before and after swatches, the control states and the type scale: `brand/orvale-look-before-after.png`.
-The brand board is `brand/Orvale-look.dc.html`; the four UI mockups are in `brand/ui-mockups/`.
+Before and after swatches, the control states and the type scale: `brand/boards/orvale-look-before-after.png`.
+The brand board is `brand/boards/Orvale-look.dc.html`; the four UI mockups are in `brand/ui-mockups/`.
 
 ## Rules
 
@@ -46,7 +46,7 @@ Contrast is against `NIGHT` (#1E2233), the background.
 | `SLATE` | #6B5A6E | Dark stone, shapes only | 2.5:1 (never text) |
 | `ROSE` | #9A6F7A | Caption accent, large sizes only | 3.7:1 |
 
-What changed from the Farcairn tokens (the before and after are in the PNG):
+What changed from the tokens before the 30 Nov rename (the before and after are in the PNG):
 
 - `PANEL` moved from #2A2740 to #2A2F43, the brand board's Dusk. One dusk, not two.
 - `STROKE` is new. Controls were outlined with `RULE`, which is 2.0:1 and fails the 3:1 rule.
@@ -107,7 +107,7 @@ Put the mark on `NIGHT` or `PANEL`. Do not outline it or add a shadow.
 
 Nate asked for a more rustic medieval feel: a detailed mark, a slider that is easier to grab, animation, panel
 borders and ornament, and clearer blank space. The tokens are in `theme.rs`. The pieces are drawn on
-`brand/orvale-look-rustic.png`.
+`brand/boards/orvale-look-rustic.png`.
 
 **Buttons.** Corners are cut at 45 degrees (`BUTTON_CHAMFER`, 4 px), not rounded. Play has a 3 px darker step under
 it (`BUTTON_STEP`, in `EMBER_PRESSED`). A pressed button sinks 2 px (`BUTTON_PRESS_DROP`). A focused button has a
@@ -143,11 +143,9 @@ setting yet; `theme.rs` only has a comment that says so. Do this before calling 
 - Tokens, type sizes, control sizes, the rustic pass and the tests are in `crates/orvale_core/src/theme.rs`. Names from the
   first pass are unchanged, so no code broke.
 - Launcher, adopted: controls are outlined in `STROKE`; no text under 14 px was found in the launcher on this pass; the
-  "Farcairn" comments are gone from `crates/orvale_launcher` and the menus.
+  The comments that named the old look are gone from `crates/orvale_launcher` and the menus.
 - Pressed buttons use `EMBER_PRESSED` (seven references across the app and launcher; not checked button by button).
-- Still open: engine shaders keep "Farcairn golden hour" comments (`crates/terrane_app/src/shader.wgsl` line 13,
-  `crates/terrane_props/src/fine.wgsl` line 7). Those are engine files; they should be reworded to a neutral
-  phrase, since engine code must not carry game names. The old `backups/app_v1/` copy was removed in the repo cleanup; git history has it.
+- Done (8 Dec): the engine shader comments no longer name the old look (`crates/terrane_app/src/shader.wgsl`, `crates/terrane_props/src/fine.wgsl`). The old `backups/app_v1/` copy was removed in the repo cleanup; git history has it.
 - Not seen on the PC GPU: the menus, the Hearthbook and the title screen were checked in headless captures only
   (Linux, lavapipe), so their colours are not judged on the PC. The lighting (#150) was tuned after PC captures.
   Check the title screen and the pause menu on the PC before calling the look final.

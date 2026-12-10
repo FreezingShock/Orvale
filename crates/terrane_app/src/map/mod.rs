@@ -6,6 +6,9 @@
 //! saves the store beside the world. The views tell it which tiles they show; it sends back RGBA images, and only for
 //! those. The frame thread only uploads finished images, a few per frame.
 pub mod draw;
+mod render_cache;
+#[cfg(test)]
+mod stress;
 
 use egui::{ColorImage, Context, TextureFilter, TextureHandle, TextureOptions};
 use std::collections::{HashMap, HashSet};
@@ -14,7 +17,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
-use terrane_core::map::{self, Look, MapStore, LEVELS, TILE_PX};
+use terrane_core::block::BlockId;
+use terrane_core::map::{self, raster_many, Look, MapStore, LEVELS, TILE_PX};
 use terrane_core::world::Shared;
 use terrane_core::{ChunkPos, CS, WORLD_CHUNKS_Y};
 
@@ -25,10 +29,19 @@ pub const MAX_LOD: u8 = 1;
 const THREAD_IMAGES: usize = 192;
 /// The most cloud images kept (each 256 KB). Clouds are not repeated, so each unexplored tile has its own.
 const CLOUD_IMAGES: usize = 256;
-/// The most tile textures the views keep on the GPU (each 256 KB).
-const TEXTURES: usize = 160;
-/// Tile images uploaded per frame at most, so a burst of tiles never stalls a frame.
+/// The most tile textures the views keep on the GPU (each 256 KB; 320 after the PC bench on 9 Dec, 0 drops against 8 at 160). `TERRANE_MAP_TEXTURES` sets it.
+const TEXTURES: usize = 320;
+/// Tile images uploaded per frame at most, so a burst of tiles never stalls a frame. `TERRANE_MAP_UPLOADS` sets it.
 const UPLOADS_PER_FRAME: usize = 6;
+
+/// `TERRANE_MAP_TEXTURES` / `TERRANE_MAP_UPLOADS` as a number, or the default.
+fn env_or(name: &str, default: usize) -> usize {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or(default)
+}
 /// The fade of a tile revealed at `start`, at time `now` (seconds): None once it has finished.
 pub fn reveal_amount(start: f64, now: f64) -> Option<f32> {
     let t = ((now - start) / REVEAL_SECS).clamp(0.0, 1.0) as f32;
@@ -45,6 +58,9 @@ pub const REVEAL_SECS: f64 = 0.45;
 const REVEALS: usize = 48;
 /// The map thread spends at most this long drawing before it reads its messages again.
 const DRAW_SLICE: Duration = Duration::from_millis(12);
+/// Most new level-0 tiles drawn in one parallel round, so a feed waiting behind a round waits about this long at most.
+/// A round always finishes its first requested tile, even when that tile alone is larger than this.
+const PREFETCH_LEAVES: usize = 256;
 /// The store is saved this often, and when the world closes.
 const SAVE_EVERY: Duration = Duration::from_secs(30);
 
@@ -70,6 +86,20 @@ pub enum Feed {
     Quit,
 }
 
+/// Threads that draw map tiles: `TERRANE_MAP_THREADS` if set (1 turns the parallel draw off), else the machine's cores,
+/// at most 8.
+fn map_threads() -> usize {
+    match std::env::var("TERRANE_MAP_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+    {
+        Some(n) => n.max(1),
+        None => std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(8),
+    }
+}
+
 /// Whether a tile overlaps the world border (see `worker::world_limit`).
 fn tile_inside_border(k: &Key) -> bool {
     let span = (terrane_core::map::TILE << k.0) as f32;
@@ -88,8 +118,8 @@ pub struct Image {
 /// and the map's own colours.
 #[derive(Clone, Copy)]
 pub struct Palette {
-    pub color: fn(u8) -> [u8; 3],
-    pub water: u8,
+    pub color: fn(BlockId) -> [u8; 3],
+    pub water: BlockId,
     pub look: Look,
 }
 
@@ -149,6 +179,20 @@ pub struct Link {
 struct Worker {
     dir: Option<PathBuf>,
     pal: Palette,
+    /// Threads that draw tiles together (`TERRANE_MAP_THREADS`; 1 draws one tile at a time, as before).
+    threads: usize,
+    /// Where rendered tiles are kept between runs (`render/` beside the store), or None (`TERRANE_MAP_RENDER_CACHE=0`).
+    render_dir: Option<PathBuf>,
+    /// The key of the look the cached tiles were drawn with (`render_cache::key_for`).
+    render_key: u64,
+    /// Coarse tiles drawn from the saved cells at their own scale, not from their children
+    /// (`terrane_core::map::summary_store`). `TERRANE_MAP_SUMMARY=1`; off by default until the PC bench.
+    summary: bool,
+    /// Tiles drawn since the last save, compressed and ready to write. They are written after the store that
+    /// they were drawn from, so a crash never leaves a rendered tile ahead of its cells.
+    pending: HashMap<Key, Vec<u8>>,
+    /// Tiles whose cells changed since the last save: their cached files are deleted at the next save.
+    stale: HashSet<Key>,
     out: mpsc::Sender<Image>,
     /// Shared with the views (`MapView::surface_at`), which read it on a click. Held only for one tile at a time.
     store: Arc<Mutex<MapStore>>,
@@ -183,6 +227,9 @@ struct Log {
     /// Worst time inside `columns` for one feed, and the worst save, since the last print (what a waiting feed sits behind).
     cols_worst: Duration,
     save_worst: Duration,
+    /// Tiles dropped from the cache since the last print, and when the current view request began.
+    evicted: u32,
+    view_since: Option<Instant>,
 }
 
 impl Log {
@@ -201,6 +248,8 @@ impl Log {
             lag_last: Duration::ZERO,
             cols_worst: Duration::ZERO,
             save_worst: Duration::ZERO,
+            evicted: 0,
+            view_since: None,
         }
     }
 
@@ -221,6 +270,40 @@ impl Log {
             self.lags += 1;
             self.lag_worst = self.lag_worst.max(waited);
             self.lag_last = waited;
+        }
+    }
+
+    /// A tile dropped from the cache.
+    fn evict(&mut self) {
+        if self.on {
+            self.evicted += 1;
+        }
+    }
+
+    /// A view asked for tiles: the time from here to the last of them is the view's completion time.
+    fn view_asked(&mut self) {
+        if self.on && self.view_since.is_none() {
+            self.view_since = Some(Instant::now());
+        }
+    }
+
+    /// Every tile the views ask for is sent. Prints how long the view took, once per request.
+    fn view_done(&mut self, tiles: usize) {
+        if let Some(t) = self.view_since.take() {
+            eprintln!(
+                "map: view complete at {:.0} ms, {} tiles",
+                t.elapsed().as_secs_f64() * 1e3,
+                tiles
+            );
+        }
+    }
+
+    /// A parallel round: how many tiles it drew and how long it took.
+    fn tiles_at_once(&mut self, n: usize, took: Duration) {
+        if self.on {
+            self.tiles += n as u32;
+            self.total += took;
+            self.worst = self.worst.max(took);
         }
     }
 
@@ -255,6 +338,10 @@ impl Log {
             self.save_worst = Duration::ZERO;
             self.lags = 0;
             self.lag_worst = Duration::ZERO;
+        }
+        if self.evicted > 0 {
+            eprintln!("map: {} tiles dropped from the cache", self.evicted);
+            self.evicted = 0;
         }
         if self.tiles > 0 || self.saves > 0 {
             eprintln!(
@@ -294,9 +381,19 @@ impl Worker {
                 t.elapsed().as_secs_f64() * 1e3
             );
         }
+        let render_dir = (std::env::var("TERRANE_MAP_RENDER_CACHE").as_deref() != Ok("0"))
+            .then(|| dir.as_ref().map(|d| d.join("render")))
+            .flatten();
+        let render_key = render_cache::key_for(&pal.look);
         let mut w = Self {
             dir,
             pal,
+            threads: map_threads(),
+            render_dir,
+            render_key,
+            summary: std::env::var("TERRANE_MAP_SUMMARY").as_deref() == Ok("1"),
+            pending: HashMap::new(),
+            stale: HashSet::new(),
             out,
             store,
             occupied: HashSet::new(),
@@ -366,6 +463,9 @@ impl Worker {
                         keys,
                         missing,
                     } => {
+                        if !keys.is_empty() {
+                            self.log.view_asked();
+                        }
                         for m in missing {
                             self.sent.remove(&m);
                         }
@@ -386,6 +486,9 @@ impl Worker {
             let mut todo: Vec<Key> = self.wanted().collect();
             // Coarse first: one coarse tile covers a lot of screen, so a zoom step has something to show at once.
             todo.sort_by_key(|k| std::cmp::Reverse(k.0));
+            if self.threads > 1 {
+                self.prefetch(&todo);
+            }
             for k in todo {
                 if start.elapsed() > DRAW_SLICE {
                     break;
@@ -407,6 +510,10 @@ impl Worker {
                     return;
                 }
             }
+            if self.log.view_since.is_some() && self.wanted().next().is_none() {
+                let n = self.shown[0].union(&self.shown[1]).count();
+                self.log.view_done(n);
+            }
         }
     }
 
@@ -420,12 +527,25 @@ impl Worker {
 
     fn save(&mut self) {
         self.last_save = Instant::now();
+        if let Some(rd) = self.render_dir.clone() {
+            for k in self.stale.drain() {
+                render_cache::remove(&rd, k);
+            }
+        }
         if let Some(dir) = &self.dir {
             let t = Instant::now();
             if let Err(e) = self.store().save(dir) {
                 eprintln!("map: could not save to {}: {e}", dir.display());
             }
             self.log.save(t.elapsed());
+        }
+        if let Some(rd) = self.render_dir.clone() {
+            for (k, bytes) in self.pending.drain() {
+                if let Err(e) = render_cache::write(&rd, k, &bytes) {
+                    eprintln!("map: could not write tile cache: {e}");
+                    break;
+                }
+            }
         }
     }
 
@@ -441,7 +561,7 @@ impl Worker {
                 continue;
             }
             let ground = view.gen().columns(lod, cx, cz);
-            let blend = |b: u8, x: i32, z: i32| {
+            let blend = |b: BlockId, x: i32, z: i32| {
                 if crate::ground_color::is_blended(b as usize) {
                     let lx = (x >> lod) - cx * CS as i32;
                     let lz = (z >> lod) - cz * CS as i32;
@@ -473,8 +593,182 @@ impl Worker {
                     let key = (l, d.0 >> l, d.1 >> l);
                     self.images.remove(&key);
                     self.sent.remove(&key);
+                    self.pending.remove(&key);
+                    self.stale.insert(key);
                 }
             }
+        }
+    }
+
+    /// Builds the tiles `todo` needs, bottom-up, on `self.threads` threads, and keeps them. A coarse tile is built from
+    /// its four children, down to level 0. Each requested tile brings its whole set of children with it, so a round
+    /// always finishes at least one tile: the cache can never drop a child before its parent is built (that was a
+    /// livelock: the same leaves drawn again every round). A round stops after `PREFETCH_LEAVES` new level-0 tiles.
+    fn prefetch(&mut self, todo: &[Key]) {
+        let requested: HashSet<Key> = todo.iter().copied().collect();
+        let mut planned: HashSet<Key> = HashSet::new();
+        let mut plan: Vec<Vec<Key>> = vec![Vec::new(); LEVELS as usize];
+        let mut built: HashMap<Key, Vec<u8>> = HashMap::new();
+        let mut leaves = 0usize;
+        let mut chosen = 0usize;
+        for &k in todo {
+            let mut need = Vec::new();
+            let mut loaded = HashMap::new();
+            let mut seen = HashSet::new();
+            self.need(k, &mut need, &mut seen, &mut loaded);
+            if need.is_empty() && loaded.is_empty() {
+                continue;
+            }
+            // A level-0 tile is one unit of work. A coarse summary is about 16 (a 2 x 2 block of level-0 costs,
+            // plus the 3 x 3 sampling), so a round with summaries holds fewer coarse tiles.
+            let new_leaves: usize = need
+                .iter()
+                .filter(|t| !planned.contains(*t))
+                .map(|t| match (t.0, self.summary) {
+                    (0, _) => 1,
+                    (_, true) => 16,
+                    _ => 0,
+                })
+                .sum();
+            if chosen > 0 && leaves + new_leaves > PREFETCH_LEAVES {
+                break;
+            }
+            leaves += new_leaves;
+            chosen += 1;
+            built.extend(loaded);
+            for t in need {
+                if planned.insert(t) {
+                    plan[t.0 as usize].push(t);
+                }
+            }
+        }
+        if planned.is_empty() && built.is_empty() {
+            return;
+        }
+        let t = Instant::now();
+        let look = self.pal.look;
+        // Tiles drawn here (not read from disk), to be compressed and kept for the next run.
+        let mut fresh: Vec<Key> = Vec::new();
+        if !plan[0].is_empty() {
+            let xz: Vec<(i32, i32)> = plan[0].iter().map(|k| (k.1, k.2)).collect();
+            let rgba = {
+                let store = self.store();
+                raster_many(&store, &xz, &look, self.threads)
+            };
+            for (k, img) in plan[0].iter().zip(rgba) {
+                built.insert(*k, img);
+                fresh.push(*k);
+            }
+        }
+        // Summaries: every coarse tile of the round at once, on the draw threads (they do not depend on each other).
+        if self.summary {
+            let coarse: Vec<Key> = plan[1..].iter().flatten().copied().collect();
+            if !coarse.is_empty() {
+                let rgba = {
+                    let store = self.store();
+                    terrane_core::map::raster_summaries(&store, &coarse, &look, self.threads)
+                };
+                for (k, img) in coarse.into_iter().zip(rgba) {
+                    built.insert(k, img);
+                    fresh.push(k);
+                }
+            }
+        }
+        // Coarser levels: each tile from its four children, which are built, read from disk, or (not near ground) cloud.
+        for level in 1..LEVELS as usize {
+            if self.summary {
+                break;
+            }
+            for &k in &plan[level] {
+                if self.summary {
+                    let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
+                    let sum = map::summary_store(&self.store(), (k.1, k.2), k.0);
+                    map::raster_smooth(&sum, (k.1, k.2), &look, &mut out);
+                    built.insert(k, out);
+                    fresh.push(k);
+                    continue;
+                }
+                let l = (level - 1) as u8;
+                let kids = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dz)| {
+                    let c = (l, k.1 * 2 + dx, k.2 * 2 + dz);
+                    match built.get(&c) {
+                        Some(img) => img.clone(),
+                        None => self.image(c).to_vec(),
+                    }
+                });
+                let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
+                map::downsample([&kids[0], &kids[1], &kids[2], &kids[3]], &mut out);
+                built.insert(k, out);
+                fresh.push(k);
+            }
+        }
+        // Compression on the same number of threads, then the pending writes (see `keep`).
+        if self.render_dir.is_some() && !fresh.is_empty() {
+            let imgs: Vec<Vec<u8>> = fresh.iter().map(|k| built[k].clone()).collect();
+            let packed = render_cache::encode_many(self.render_key, &imgs, self.threads);
+            for (k, bytes) in fresh.iter().zip(packed) {
+                self.pending.insert(*k, bytes);
+            }
+        }
+        self.log.tiles_at_once(fresh.len(), t.elapsed());
+        // Only the requested tiles are kept in the view cache. The children built on the way up are dropped here: with
+        // the render cache on they are on disk after the save (see `keep`), otherwise they are drawn again if needed.
+        // Keeping them pushed out tiles the views show (1,856 drops in one cold stress run before this).
+        for (k, img) in built {
+            if !requested.contains(&k) {
+                continue;
+            }
+            self.tick += 1;
+            self.images.insert(k, (img, self.tick));
+        }
+        self.trim_images(None);
+    }
+
+    /// The tiles `k` needs that are not kept yet: `k` itself and, down to level 0, its children that hold ground. A
+    /// tile already on disk for this look is read into `loaded` and its children are not needed.
+    fn need(
+        &self,
+        k: Key,
+        out: &mut Vec<Key>,
+        seen: &mut HashSet<Key>,
+        loaded: &mut HashMap<Key, Vec<u8>>,
+    ) {
+        if self.images.contains_key(&k) || !self.near_ground(k) || !seen.insert(k) {
+            return;
+        }
+        if let Some(img) = self.cached(k) {
+            loaded.insert(k, img);
+            return;
+        }
+        out.push(k);
+        if k.0 > 0 && !self.summary {
+            let l = k.0 - 1;
+            for (dx, dz) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                self.need((l, k.1 * 2 + dx, k.2 * 2 + dz), out, seen, loaded);
+            }
+        }
+    }
+
+    /// Drops the least recently used images that no view shows, until the cache is within its limit. `keep` is never
+    /// dropped: it is the image just drawn, which the caller is about to read.
+    fn trim_images(&mut self, keep: impl Into<Option<Key>>) {
+        let keep = keep.into();
+        // A view can ask for more tiles than the cache holds (the fullscreen map zoomed in). The limit then grows with
+        // what the views show, so the tiles on screen are never dropped and drawn again every frame.
+        let shown = self.shown[0].len() + self.shown[1].len();
+        let limit = THREAD_IMAGES.max(2 * shown + 64);
+        while self.images.len() > limit {
+            let old = self
+                .images
+                .iter()
+                .filter(|(k, _)| {
+                    Some(**k) != keep && !self.shown[0].contains(*k) && !self.shown[1].contains(*k)
+                })
+                .min_by_key(|(_, (_, t))| *t)
+                .map(|(k, _)| *k);
+            let Some(old) = old else { break };
+            self.images.remove(&old);
+            self.log.evict();
         }
     }
 
@@ -489,9 +783,18 @@ impl Worker {
         if !self.images.contains_key(&k) {
             let img = if !self.near_ground(k) {
                 self.cloud(k)
+            } else if let Some(img) = self.cached(k) {
+                img
             } else if k.0 == 0 {
                 let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
                 map::raster(&self.store(), (k.1, k.2), &self.pal.look, &mut out);
+                self.keep(k, &out);
+                out
+            } else if self.summary {
+                let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
+                let sum = map::summary_store(&self.store(), (k.1, k.2), k.0);
+                map::raster_smooth(&sum, (k.1, k.2), &self.pal.look, &mut out);
+                self.keep(k, &out);
                 out
             } else {
                 let l = k.0 - 1;
@@ -501,25 +804,32 @@ impl Worker {
                 });
                 let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
                 map::downsample([&kids[0], &kids[1], &kids[2], &kids[3]], &mut out);
+                self.keep(k, &out);
                 out
             };
-            if self.images.len() >= THREAD_IMAGES {
-                // Drop the least recently used image that no view shows.
-                let old = self
-                    .images
-                    .iter()
-                    .filter(|(k, _)| !self.shown[0].contains(*k) && !self.shown[1].contains(*k))
-                    .min_by_key(|(_, (_, t))| *t)
-                    .map(|(k, _)| *k);
-                if let Some(old) = old {
-                    self.images.remove(&old);
-                }
-            }
             self.images.insert(k, (img, self.tick));
+            self.trim_images(k);
         }
-        let e = self.images.get_mut(&k).expect("just inserted");
+        let e = self.images.get_mut(&k).expect("kept by trim_images");
         e.1 = self.tick;
         &e.0
+    }
+
+    /// A tile drawn before, from the pending writes or the cache on disk, if it is still valid for this look.
+    fn cached(&self, k: Key) -> Option<Vec<u8>> {
+        if let Some(bytes) = self.pending.get(&k) {
+            return render_cache::decode(self.render_key, bytes);
+        }
+        let dir = self.render_dir.as_ref()?;
+        render_cache::read(dir, k, self.render_key)
+    }
+
+    /// Keeps a tile just drawn, to be written at the next save (see `pending`).
+    fn keep(&mut self, k: Key, rgba: &[u8]) {
+        if self.render_dir.is_some() {
+            self.pending
+                .insert(k, render_cache::encode(self.render_key, rgba));
+        }
     }
 
     /// Plain cloud for a tile far from any explored ground. The cloud is procedural and does not repeat, so each tile
@@ -550,6 +860,12 @@ pub struct MapView {
     /// Tiles revealed from cloud: when each started, and whether it is still running (see `reveal`).
     reveals: HashMap<Key, f64>,
     frame: u64,
+    /// Texture cap and upload budget per frame (see `TEXTURES`, `UPLOADS_PER_FRAME`).
+    texture_cap: usize,
+    upload_budget: usize,
+    /// Textures dropped since the last report, and the report switch (`TERRANE_MAP_LOG`).
+    dropped: u64,
+    log_on: bool,
     shown: [Vec<Key>; 2],
     asked: [u64; 2],
     /// The fullscreen map's state.
@@ -569,6 +885,10 @@ impl MapView {
             textures: HashMap::new(),
             reveals: HashMap::new(),
             frame: 0,
+            texture_cap: env_or("TERRANE_MAP_TEXTURES", TEXTURES),
+            upload_budget: env_or("TERRANE_MAP_UPLOADS", UPLOADS_PER_FRAME),
+            dropped: 0,
+            log_on: std::env::var_os("TERRANE_MAP_LOG").is_some(),
             shown: Default::default(),
             asked: [0; 2],
             full: draw::Full::default(),
@@ -617,7 +937,7 @@ impl MapView {
             minification: TextureFilter::Linear,
             ..TextureOptions::LINEAR
         };
-        for img in self.rx.try_iter().take(UPLOADS_PER_FRAME) {
+        for img in self.rx.try_iter().take(self.upload_budget) {
             let image = ColorImage::from_rgba_unmultiplied([TILE_PX, TILE_PX], &img.rgba);
             match self.textures.get_mut(&img.key) {
                 Some((t, used)) => {
@@ -634,15 +954,28 @@ impl MapView {
                 }
             }
         }
-        if self.textures.len() > TEXTURES {
+        if self.textures.len() > self.texture_cap {
             let mut by_age: Vec<(Key, u64)> =
                 self.textures.iter().map(|(k, (_, t))| (*k, *t)).collect();
             by_age.sort_by_key(|e| e.1);
-            for (k, t) in by_age.into_iter().take(self.textures.len() - TEXTURES) {
+            let over = self.textures.len() - self.texture_cap;
+            for (k, t) in by_age.into_iter().take(over) {
                 if t + 2 < self.frame {
                     self.textures.remove(&k);
+                    self.dropped += 1;
                 }
             }
+        }
+        // Every 2 s at 60 fps: how many textures were dropped, and how many are held, when `TERRANE_MAP_LOG` is set.
+        if self.log_on && self.frame % 120 == 0 {
+            eprintln!(
+                "map view: {} textures held (cap {}), {} dropped since last report, upload budget {}",
+                self.textures.len(),
+                self.texture_cap,
+                self.dropped,
+                self.upload_budget
+            );
+            self.dropped = 0;
         }
     }
 

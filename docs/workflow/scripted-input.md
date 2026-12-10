@@ -17,6 +17,9 @@ key. Scripted input (`TERRANE_INPUT`) replays timed input inside the app and che
 
 ## Run it
 
+Linux needs these packages before `cargo build` (Debian or Ubuntu): `libasound2-dev libudev-dev libxkbcommon-dev
+libxkbcommon-x11-0 libwayland-dev pkg-config mesa-vulkan-drivers xvfb`. Without ALSA the build fails in `alsa-sys`.
+
 Linux (CI and cloud containers), under a virtual display:
 
 ```sh
@@ -61,6 +64,8 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `click left\|right\|middle [x y]` | Moves to x y if given, presses, releases on the next frame. |
 | `drag <x0> <y0> <x1> <y1> <n>` | Left button from x0,y0 to x1,y1 over n frames, then released. |
 | `stand <x> <y> <z> <yaw> <pitch>` | Puts the feet and the view at a place (yaw = atan2(dz, dx), radians; pitch up positive) and zeroes the velocity. For placing and breaking at an exact aim. |
+| `hold` | Turns on flight for the rest of the run: no gravity and no collision, so a `stand` view stays where it was put. Use it before any capture that must hold a fixed pose (for example the farm lab's `farm_lab_wet_rows` overhead). |
+| `nobody` | Keeps the player's own figure out of the frame for the rest of the run, so an overhead view shows only the world. |
 | `scroll <lines>` | Wheel up (positive) or down (negative). It steps the hotbar in play. |
 | `look <dx> <dy>` | Raw mouse motion, as for turning the view. It turns the view only while the pointer is captured. |
 | `chat open\|close` | The chat box, as T and Escape. |
@@ -72,6 +77,11 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect count <item> <n>` | The bag holds exactly n of the item. |
 | `expect pack\|chat\|menu open\|closed` | The state of that panel. |
 | `expect selected <slot>` | The hotbar slot picked, 0 to 8. |
+| `expect creative tab <n>` | The creative window's category tab, 0 is All, then the categories in order. |
+| `expect creative search [text]` | The creative window's search text (one word; leave it out for an empty search). |
+| `menu key <enter\|up\|down>` | Presses that key in the focused menu field (scripted keys skip egui, so Enter in a search bar needs this). |
+| `menu type <text>` | Types into the focused menu field (egui text), such as the creative search. Use `chat type` for the chat box. |
+| `expect debug fps\|compact\|full` | The debug plate's preset (F3 steps through them). |
 | `expect held <item>` | The bag key of the stack in the selected hotbar slot, or `none`. |
 | `expect aimed <name>` | The block the aim meets, by its block name (`gold_leaf`, `cobble`), or `none`. |
 | `expect gear <slot> <item>` | The armour slot `helmet`, `chestplate` (or `chest`), `leggings` or `boots` holds the item key, such as `orvale:wood_helmet`. `none` means the slot is empty. |
@@ -99,6 +109,14 @@ before, and each checks what it can:
 | `chat_commands.input` | Chat commands: /help, /home, /sethome, /give, /speed, /clear | The bag holds 16 oak logs after `/give`. Shots of the help list, the errors and the cleared log. Needs `cheats = true` in the settings file (`XDG_CONFIG_HOME` pointed at a folder with `settings.txt`). |
 | `sprint_while_empty.input` | Sprint with an empty stamina bar | Holds Shift and W for about two seconds with shots. The stamina bar is checked by eye, because the game does not expose stamina to `expect` yet. |
 | `workbench_grid_craft.input` | Workbench grid: fill from a recommendation, craft once, shift-craft the bag, right-click to clear | Eight checks on the bag's counts after each craft. Holding `key down ShiftLeft` makes the next click a shift-click. |
+| `chat_suggest_scroll.input` | Chat suggestions: `/give ` list scrolls with the wheel, the hotbar does not move, a later-argument row shows the whole command | Three checks (box open, hotbar still slot 0, box open again). Shots of the first-argument list, the scrolled list and the third-argument rows. |
+| `creative_tabs_all.input` | Every creative category tab clicked in turn, each checked for the switch | Eight checks on the tab index. Lost clicks in headless runs were the bug. |
+| `options_search.input` | Options search: type, results list, Enter jumps to the row, Esc clears before leaving | Shots only (no expects on the list yet); coordinates for 1280x720. |
+| `recipe_viewer.input` | Hearthbook recipe viewer: search box takes typing (E and a digit do nothing), open an item, Made/Used/Raw tabs, star, follow an ingredient, Back up the trail, hand a recipe to the Workbench | Six checks (pack open, selected slot 0, pack open after Back). Shots rv_*. Clicks are `mouse move`, `wait 3`, `mouse down left`, `mouse up left` (see the click lesson below). |
+| `recipe_links.input` | Recipe links: right-click a recipe in the Pack's Recipe Book opens its Hearthbook page; the card's "Fill Pack grid" fills the Pack grid; the output crafts it | Four checks (pack open, bars 5, coal 5, iron ingot 1). Shots rl_*. Coordinates for 1280x720. |
+| `options_search_recipe.input` | Pause > Options search finds a recipe; Enter closes the menus and opens the book on that item | Three checks (pack open, book open, pack open after Back). Opens the Pack once so recipes unlock. |
+| `creative_search_focus.input` | Creative search takes typing on open; Escape and the empty-search Pack key still close | Four checks on the search text and the window state. |
+| `debug_plate_presets.input` | F3 steps the debug plate: FPS only, compact, full, back; F3 is ignored with a menu open | Seven checks on the preset and the menu. Shots of each preset. |
 | `keybinds_rebind_check.input` | Rebind a key to a combo, a clash, a reset and an unbind; then check the defaults still answer | Eleven checks on the bind text and the game state. Shots of the Controls tab. |
 
 The coordinates in the scripts are window pixels at the default 1280x720. They were read from the screenshots
@@ -109,6 +127,8 @@ layout change, run the script once, open the shot, and move the coordinates.
 
 1. Start the game and take a shot of the state before the step, with `shot`.
 2. Write the steps. Put a `wait` or `wait_ms` after any step that needs the app to react.
+   Time a walk or any motion with `wait_ms`, never `wait`: a frame count moves a different distance on each machine.
+   `expect moved <blocks>` needs a `wait_ms` walk (move_after_menus, 8 Dec: 90 frames gave 0.31-0.37 blocks on the PC).
 3. Add `expect` lines for every state that can be checked. A check the game exposes (`pack`, `chat`, `menu`,
    `selected`, `count`) is better than a look at a picture.
 4. Run it, read `report.txt`, and look at the PNGs. A FAIL is either the bug or a wrong coordinate. The
@@ -141,3 +161,8 @@ layout change, run the script once, open the shot, and move the coordinates.
 - `crates/terrane_app/src/app/mod.rs`: `headless()`, `give_material`, and the exit status.
 
 Tests: `cargo test --release -p terrane_app script_input` (the parser, the key names, the wait logic).
+
+## Click lesson: a slow frame turns `click` into no click (10 Dec)
+
+egui drops a press held longer than 0.8 s as a click. A software-GPU (lavapipe) frame takes about 0.8 s, so a scripted `click` (which holds the button across a frame) often does nothing in a headless run. Use `mouse move X Y`, `wait 3`, then `mouse down left` and `mouse up left` on consecutive lines: both land in one frame. Hover first, as a real mouse does.
+

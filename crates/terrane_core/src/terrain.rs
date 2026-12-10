@@ -1,6 +1,7 @@
 //! Height, climate and biome for any column in the world, with landmarks and trails blended in.
 use crate::{
-    block::{Block, COLORS},
+    block::{Block, BlockId, COLORS},
+    content::Palette,
     landform,
     noise::*,
     plan::{Kind, WorldPlan},
@@ -97,9 +98,24 @@ impl std::hash::Hasher for MemoHasher {
 
 type MemoMap = HashMap<(i32, i32, u64), (f32, i32), std::hash::BuildHasherDefault<MemoHasher>>;
 
+/// Whether `TERRANE_SURFACE_MEMO=1` turns on the per-thread surface memo in `Terrain::surface`. Off by default:
+/// on the PC (3060 Ti, 24 cores) it made the load 4 to 7% slower, so it stays opt-in until that is understood.
+fn surface_memo_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_SURFACE_MEMO").is_some_and(|v| v == "1"))
+}
+
+/// Surfaces kept per thread by `Terrain::surface` (see there).
+const SURFACE_MEMO_MAX: usize = 1 << 16;
+
+type SurfaceMemo = HashMap<(i32, i32, u64), Surface, std::hash::BuildHasherDefault<MemoHasher>>;
+
 thread_local! {
     /// Heights and water levels at whole-block points for the shore search, keyed by (x, z, seed).
     static SHORE_HEIGHTS: RefCell<MemoMap> = RefCell::new(MemoMap::default());
+    /// Full surfaces by the bit patterns of (x, z) and the seed. Filled by `Terrain::surface`, which generation
+    /// asks for the same column many times over.
+    static SURFACES: RefCell<SurfaceMemo> = RefCell::new(SurfaceMemo::default());
 }
 
 /// The grass colour of a biome: the colour its grass blocks and its leaves take. The colour of the ground block,
@@ -107,12 +123,17 @@ thread_local! {
 pub fn grass_color(biome: Biome) -> [u8; 3] {
     match biome {
         Biome::Desert => DRY_GRASS,
+        Biome::Autumn | Biome::Steppe => OLIVE_GRASS,
         _ => COLORS[grass_for(biome) as usize],
     }
 }
 
 /// The desert's grass colour: dry straw (the old desert ground colour).
 pub const DRY_GRASS: [u8; 3] = [214, 182, 98];
+
+/// The autumn and steppe grass colour: olive. These biomes lay down the one grass block (`Block::Grass`) in this
+/// colour, so there is no separate olive block (`OliveGrass` and `OliveLight` are retired, see `Block`).
+pub const OLIVE_GRASS: [u8; 3] = [166, 150, 62];
 
 /// The ground block of a biome. Trees take their leaf color from `grass_color`, so a forest's
 /// leaves match the grass beside them.
@@ -121,7 +142,7 @@ pub fn grass_for(biome: Biome) -> Block {
         Biome::Ocean | Biome::Beach => Block::Sand,
         Biome::Snow => Block::Snow,
         Biome::Forest => Block::ForestGrass,
-        Biome::Autumn => Block::OliveGrass,
+        Biome::Autumn => Block::Grass,
         // Dry inland ground is grass in a straw colour (`grass_color`), not sand: sand belongs to the shore only.
         // It was the wheat block until 7 Dec 2026; wheat is a crop, not ground.
         Biome::Desert => Block::Grass,
@@ -129,7 +150,7 @@ pub fn grass_for(biome: Biome) -> Block {
         Biome::Meadow => Block::Grass,
         Biome::Highland => Block::WornGrass,
         Biome::Marsh => Block::PineGrass,
-        Biome::Steppe => Block::OliveGrass,
+        Biome::Steppe => Block::Grass,
     }
 }
 
@@ -147,17 +168,35 @@ pub enum Biome {
     Highland,
     /// Low wet ground just above the water: dark reed-green with clay mud and willows.
     Marsh,
-    /// Dry open grass between meadow and desert: olive grass with wheat patches and sparse acacias.
+    /// Dry open grass between meadow and desert: olive-tinted grass with sparse acacias.
     Steppe,
 }
 
 /// Raw land height before landmarks touch it. Continents, climate-shaped hills, ridged mountains and the rare
 /// landforms (tors, buttes, spires, lakes). Rivers come later (`Terrain::shape`), so the plan's trail routes can
 /// ford them.
+/// Blocks of gentle bump on open plains (peak to trough, before the `open` mask). Tunable: raise for livelier meadows.
+pub const PLAIN_ROUGH_BLOCKS: f32 = 6.0;
+/// Steepest height step per block (`Column` slope) that still wears grass. At or above it the bank is stone, so
+/// cliffs and steep sides show rock while flat tops keep their grass. Tunable: lower it for more exposed rock.
+pub const CLIFF_SLOPE: i32 = 3;
+
 pub fn base_height(seed: u64, x: f32, z: f32) -> f32 {
     let b = base_parts(seed, x, z);
     b.h + b.extra
 }
+/// Octaves of the hill noise in `base_parts`. The default is 4, the output the world has always had. `TERRANE_FAST_HILLS=1`
+/// drops the finest octave (about one sixth of the hill term's instructions), which changes the land, so it is a
+/// separate mode with its own digests. Read once.
+fn hill_octaves() -> u32 {
+    static FAST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *FAST.get_or_init(|| std::env::var_os("TERRANE_FAST_HILLS").is_some_and(|v| v == "1")) {
+        3
+    } else {
+        4
+    }
+}
+
 /// Raw height, the hill noise it is built from, that noise's height scale, and the mountain mask. `shape` reuses the hill noise to
 /// level trails instead of computing it twice.
 pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
@@ -169,7 +208,7 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     );
     let cont = fbm(seed, wx * 0.0011, wz * 0.0011, 4);
     let st = landform::styles(landform::climate(seed, x, z));
-    let hills = fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, 4);
+    let hills = fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, hill_octaves());
     let mountains = smoothstep(0.52, 0.70, cont);
     // Ridged mountains: sharp crests and spurs with smooth valleys between, instead of round domes.
     let ridge = if mountains > 0.0 {
@@ -184,8 +223,29 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
         * (0.4 + mountains)
         * (1.0 + 0.35 * st.woods + 0.4 * st.cold + 0.5 * st.arid - 0.72 * open);
     // Long low swells keep the plains from being a table: the ground rises and falls a few blocks over hundreds.
+    // Rolling hills sit on top: raise-only, band-limited to one value-noise octave about 130 blocks across, so the
+    // coarse LOD rings sample them about as well as the fine ones (tests/lod_match.rs). They fade out toward the sea.
+    let inland = smoothstep(sea + 2.0, sea + 14.0, sea + (cont - 0.43) * 130.0);
+    let far = smoothstep(sea + 30.0, sea + 80.0, sea + (cont - 0.43) * 130.0);
+    let roll = if open > 0.0 {
+        (value(seed ^ salt::PLAIN_ROLL, x * 0.008, z * 0.008) - 0.5).max(0.0)
+            * (48.0 + 110.0 * far)
+            * open
+            * inland
+    } else {
+        0.0
+    };
     let swell = if open > 0.0 {
         (fbm(seed ^ salt::SWELL, x * 0.0032, z * 0.0032, 2) - 0.5) * 18.0 * open
+    } else {
+        0.0
+    } + roll;
+    // Open plains get gentle bumps a few blocks high, so meadows read as rolling ground, not stepped benches.
+    // Faded out near the coast, gated on the broad height (as the wet flats are), so the bumps never cut the shore.
+    // Skipped where the plains mask is zero (most of the map), so the noise is only computed where it is used.
+    let inland = smoothstep(sea + 14.0, sea + 30.0, sea + (cont - 0.43) * 130.0);
+    let plain_rough = if open * inland > 0.0 {
+        (fbm(seed ^ salt::PLAIN_ROUGH, x * 0.02, z * 0.02, 2) - 0.5) * PLAIN_ROUGH_BLOCKS * open * inland
     } else {
         0.0
     };
@@ -193,10 +253,18 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
         + (cont - 0.43) * 130.0
         + (hills - 0.5) * amp
         + swell
+        + plain_rough
         + mountains * ridge * 165.0
         + (fbm(seed ^ salt::MOUNTAIN_DETAIL, x * 0.035, z * 0.035, 2) - 0.5)
             * 5.0
             * (0.25 + mountains + 0.25 * st.cold);
+    // Gentle relief on inland low ground (10 Dec 2026): small rolls and dips, only where the land already stands above
+    // the sea, and never below sea + 1, so the shore band and the ocean keep their places.
+    let low = (1.0 - mountains) * (1.0 - inland) * smoothstep(sea - 1.0, sea + 3.0, h);
+    if low > 0.0 {
+        let dip = (value(seed ^ salt::LOW_RELIEF, x * 0.012, z * 0.012) - 0.5) * 14.0 * low;
+        h = (h + dip).max(sea as f32 + 1.0);
+    }
     let land = smoothstep(sea + 2.0, sea + 8.0, h);
     // The broad height: continents and mountains, without the hills. The wet flats and lakes are gated on it, not
     // on the local height, because a gate on the height it changes would fold the ground into steps.
@@ -216,9 +284,19 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     // routes trails over the ground without them, and `shape` lowers them where a trail passes.
     let mut extra = 0.0;
     // Dry country is stepped: flat benches with short risers, which turn to stone where they are steep.
-    if st.arid > 0.0 && h > sea + 3.0 {
+    // Mountains are left out: the benches stay on the highlands only.
+    let bench_w = st.arid * (1.0 - smoothstep(0.2, 0.6, mountains));
+    if bench_w > 0.0 && h > sea + 3.0 {
         let a = h - sea;
-        extra += (sea + landform::terrace(a, 6.0) - h) * st.arid * 0.85;
+        extra += (sea + landform::terrace(a, 6.0) - h) * bench_w * 0.85;
+    }
+    // Mountains get crags and gullies instead of benches: ridged noise, more relief the higher the ground. It sits
+    // with the landforms, so trails route over the smooth ground and `shape` levels them where they pass.
+    if mountains > 0.0 {
+        let altitude = smoothstep(sea + 8.0, sea + 50.0, h);
+        let crag = landform::ridged(seed ^ salt::MOUNTAIN_CRAG, x * 0.047, z * 0.047, 4) - 0.42;
+        let scree = landform::ridged(seed ^ salt::MOUNTAIN_CRAG ^ 1, x * 0.13, z * 0.13, 2) - 0.45;
+        extra += (crag * 16.0 + scree * 3.0) * mountains * altitude;
     }
     let tor_w = (st.plains * 0.9 + st.woods * 0.3 + st.cold * 0.5).min(1.0) * land;
     if tor_w > 0.05 {
@@ -381,13 +459,41 @@ pub fn lake_level(_seed: u64, lake: &landform::Lake) -> f32 {
 /// hills alike, but not up in the high ranges, and seldom in dry country. Decided once for the whole lake, at its
 /// centre, so a lake is either there in full or not at all.
 pub fn lake_allowed(seed: u64, x: f32, z: f32, roll: f32) -> bool {
-    let (wx, wz) = (
-        x + (fbm(seed ^ salt::WARP_X, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
-        z + (fbm(seed ^ salt::WARP_Z, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
-    );
-    let mountains = smoothstep(0.52, 0.70, fbm(seed, wx * 0.0011, wz * 0.0011, 4));
-    let arid = landform::styles(landform::climate(seed, x, z)).arid;
+    let (mountains, arid) = lake_site(seed, x, z);
     roll < (1.0 - smoothstep(0.45, 0.8, mountains)) * (1.0 - 0.8 * arid)
+}
+
+/// The mountain mask and aridity at a lake centre. `rivernet::pit_lake` asks about the same few centres again for every
+/// point it searches, so the last 256 answers are kept in a direct-mapped table keyed by the exact bits of (seed, x, z).
+/// The values are a pure function of those bits, so the table never changes an answer.
+fn lake_site(seed: u64, x: f32, z: f32) -> (f32, f32) {
+    const SLOTS: usize = 256;
+    type Slot = Option<(u64, u32, u32, f32, f32)>;
+    thread_local! {
+        static SITES: std::cell::RefCell<[Slot; SLOTS]> = const { std::cell::RefCell::new([None; SLOTS]) };
+    }
+    let (xb, zb) = (x.to_bits(), z.to_bits());
+    let h = (seed
+        ^ (xb as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ (zb as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F))
+    .wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    let slot = (h >> 56) as usize % SLOTS;
+    SITES.with(|t| {
+        let mut t = t.borrow_mut();
+        if let Some((s, a, b, m, ar)) = t[slot] {
+            if s == seed && a == xb && b == zb {
+                return (m, ar);
+            }
+        }
+        let (wx, wz) = (
+            x + (fbm(seed ^ salt::WARP_X, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
+            z + (fbm(seed ^ salt::WARP_Z, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
+        );
+        let mountains = smoothstep(0.52, 0.70, fbm(seed, wx * 0.0011, wz * 0.0011, 4));
+        let arid = landform::styles(landform::climate(seed, x, z)).arid;
+        t[slot] = Some((seed, xb, zb, mountains, arid));
+        (mountains, arid)
+    })
 }
 
 /// Rivers and lakes stand at whole multiples of this many blocks over the sea, so a river runs flat for a stretch
@@ -461,6 +567,10 @@ impl<'a> WaterSearch<'a> {
 pub struct Surface {
     pub h: f32,
     pub on_trail: bool,
+    /// True in a trail's fade, where coarse dirt breaks the path up into the grass.
+    pub trail_coarse: bool,
+    /// True within `trail::CLEAR` blocks of a trail's edge, where steppe coarse-dirt patches are left out.
+    pub trail_near: bool,
     /// The highest block that holds water at this column (`SEA` for the sea). Water fills every block above the
     /// ground up to and including this one.
     pub water: i32,
@@ -503,7 +613,17 @@ pub struct Column {
     pub tree_density: f32,
     /// Grass color of this column, blended softly between biomes. Renderers use it for grass tops.
     pub grass: [u8; 3],
+    /// A terrain block that shows on the top instead of `top` (forest floor, coarse dirt, exposed rock). 0: `top`.
+    /// Game ids from `content::Palette`; it never changes what the column is (trees, water and plants read `top`).
+    pub cover: BlockId,
+    /// The stone band's block above `SLATE_DEPTH` (granite or andesite in rocky ground). 0: plain stone.
+    pub rock: BlockId,
+    /// The stone band's block below `SLATE_DEPTH` (slate). 0: the same as `rock`, or plain stone.
+    pub deep: BlockId,
 }
+
+/// Below this world height the stone of a column can turn to slate (`Column::deep`).
+pub const SLATE_DEPTH: i32 = 20;
 
 /// Raises a dry column beside water that stands higher than its ground to that water's top, so a river held up above
 /// the sea never spills sideways when the fluid rule looks at it (`tests/river_fluid.rs`): where a river steps down,
@@ -511,6 +631,19 @@ pub struct Column {
 /// of the four columns that share a face with this one. Level 0 only.
 pub fn seal_bank(c: &mut Column, beside: [Surface; 4]) {
     if c.height < c.water {
+        return;
+    }
+    // A dry column exactly at a lake's or river's water top is a block poking up flush with the surface, a ring of
+    // them round every pond. Sink it one block under that water, as lake bed sand, so the surface stays one level.
+    // At the sea's level only a dry block with water on all four sides is an islet top poking through the sea: a
+    // shore keeps its beach, so the coastline does not move.
+    let wet = |o: &Surface| (o.h.floor() as i32) < o.water && o.water == c.water;
+    let rim = c.water > SEA && beside.iter().all(wet);
+    let islet = c.water == SEA && beside.iter().all(wet);
+    if c.height == c.water && (rim || islet) {
+        c.height -= 1;
+        c.low = c.height;
+        c.top = Block::Sand;
         return;
     }
     for o in beside {
@@ -541,6 +674,25 @@ fn seabed_material(seed: u64, x: f32, z: f32, depth: i32) -> Block {
     }
 }
 
+/// True when the real ocean lies within about six blocks of (x, z): one of eight points round it is under the sea.
+/// Only called for the low ground that could be beach, so the eight extra height reads stay rare.
+pub fn near_ocean(seed: u64, x: f32, z: f32) -> bool {
+    const R: f32 = 6.0;
+    let k = std::f32::consts::FRAC_1_SQRT_2 * R;
+    [
+        (R, 0.0),
+        (-R, 0.0),
+        (0.0, R),
+        (0.0, -R),
+        (k, k),
+        (k, -k),
+        (-k, k),
+        (-k, -k),
+    ]
+    .iter()
+    .any(|&(dx, dz)| coarse_height(seed, x + dx, z + dz) < SEA as f32)
+}
+
 /// Gentle beach slope. Heights at or below the sea are unchanged, so the coastline stays where it is.
 /// Land above the sea is pulled down to half its height over the first 6 blocks, which spreads the
 /// sand into a wide band. Output is never below the sea when the input is not.
@@ -551,13 +703,6 @@ pub fn shore_profile(h: f32) -> f32 {
     }
     let w = 1.0 - smoothstep(0.0, 6.0, a);
     SEA as f32 + a + (0.5 * a - a) * w
-}
-
-/// Half the width of a landmark trail at (x, z), in blocks. Trails narrow to about 2 blocks near spawn, so
-/// the roads into the spawn village are not wide grey bands, and widen to 5 blocks by 130 blocks out.
-fn trail_half_width(x: f32, z: f32) -> f32 {
-    let d = (x * x + z * z).sqrt();
-    1.0 + 1.5 * smoothstep(60.0, 130.0, d)
 }
 
 /// Blocks past the spawn plaza's flat pad that the spawn biome covers in full: the village and the ground around it.
@@ -626,6 +771,13 @@ pub fn coarse_height(seed: u64, x: f32, z: f32) -> f32 {
     offshore(seed, x, z, base_parts(seed, x, z).h)
 }
 
+/// The ground height the drainage network reads at (x, z): the land as `shape` sees it before rivers and lakes,
+/// including the landform extra and the shore's slope, so a node near the coast is as high as the coast really is.
+pub fn drain_height(seed: u64, x: f32, z: f32) -> f32 {
+    let b = base_parts(seed, x, z);
+    shore_profile(offshore(seed, x, z, b.h + b.extra))
+}
+
 /// How strongly a river cuts at (x, z), 0..=1, before the height gate in `landform::carve_river`. Exposed for the
 /// vegetation: willows and reeds follow the banks.
 pub fn river_strength(seed: u64, x: f32, z: f32) -> f32 {
@@ -639,7 +791,23 @@ impl Terrain {
     }
     /// The ground height, whether it is a trail, and the water level over it.
     pub fn surface(&self, x: f32, z: f32) -> Surface {
-        self.shape(x, z, true)
+        if !surface_memo_on() {
+            return self.shape(x, z, true);
+        }
+        // A pure function of the seed and the point, so the memo changes speed, never results (as `shore_height`).
+        let key = (x.to_bits() as i32, z.to_bits() as i32, self.plan.seed);
+        if let Some(s) = SURFACES.with(|m| m.borrow().get(&key).copied()) {
+            return s;
+        }
+        let s = self.shape(x, z, true);
+        SURFACES.with(|m| {
+            let mut m = m.borrow_mut();
+            if m.len() >= SURFACE_MEMO_MAX {
+                m.clear();
+            }
+            m.insert(key, s);
+        });
+        s
     }
     /// The ground height and water level. `trails` is false for the shore search, which only needs to know where
     /// the water is; the trail levelling is a small change near paths and costs a lot to compute.
@@ -717,7 +885,10 @@ impl Terrain {
         // is a long gradual band instead of a cliff. Water and the coastline itself do not move.
         h = shore_profile(h);
         // Trails: level the small bumps so a path is walkable. The big shape of the land stays.
-        let on_trail = td < trail_half_width(x, z) && h > water as f32 + 0.5;
+        let cover = crate::trail::cover(seed, x, z, td);
+        let on_trail = cover == crate::trail::Cover::Path && h > water as f32 + 0.5;
+        let trail_coarse = cover == crate::trail::Cover::Coarse && h > water as f32 + 0.5;
+        let trail_near = td < crate::trail::EDGE_REACH && crate::trail::near_path(seed, x, z, td);
         if td < 12.0 {
             let smooth = h - (hills - fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, 1)) * amp;
             h += (smooth - h) * (1.0 - smoothstep(2.0, 12.0, td));
@@ -749,6 +920,8 @@ impl Terrain {
         Surface {
             h,
             on_trail,
+            trail_coarse,
+            trail_near,
             water,
             water_near,
         }
@@ -783,6 +956,10 @@ impl Terrain {
         let mut c = self.column_with(x, z, s, slope);
         let side = |dx: i32, dz: i32| self.surface((x + dx) as f32, (z + dz) as f32);
         seal_bank(&mut c, [side(1, 0), side(-1, 0), side(0, 1), side(0, -1)]);
+        // The biome follows the final height: an islet sunk under the sea reads as the sea's own ground, not beach.
+        if c.height < SEA && c.water <= SEA && c.biome == Biome::Beach {
+            c.biome = Biome::Ocean;
+        }
         c
     }
     /// `slope` is the steepest height difference to a neighbouring column, in blocks per block.
@@ -852,7 +1029,12 @@ impl Terrain {
         exact_top: bool,
     ) -> Column {
         let Surface {
-            h, on_trail, water, ..
+            h,
+            on_trail,
+            trail_coarse,
+            trail_near,
+            water,
+            ..
         } = surface;
         let search = WaterSearch::new(self, x, z, near);
         let seed = self.plan.seed;
@@ -868,9 +1050,15 @@ impl Terrain {
         let autumn = autumn_f > 0.63;
         // Low ground is beach only on a real coast: a river bank sits low too, but the land it was cut from is
         // high, so it keeps the biome of the country round it.
-        let biome = if above < 0 {
+        // Ocean is the sea's own ground. A lake or river bed sunk under the sea's level keeps the land biome round it.
+        let biome = if above < 0 && water <= SEA {
             Biome::Ocean
-        } else if above <= 2 && coarse_height(seed, xf, zf) < (SEA + 4) as f32 {
+        } else if (0..=2).contains(&above)
+            && coarse_height(seed, xf, zf) < (SEA + 4) as f32
+            && near_ocean(seed, xf, zf)
+        {
+            // Beach is the strip where the real ocean is a few blocks away, not any low ground at the sea's level
+            // (10 Dec 2026): the flat inland plain near spawn was labelled beach by its height alone.
             Biome::Beach
         } else if temp < 0.26 {
             Biome::Snow
@@ -879,6 +1067,10 @@ impl Terrain {
             Biome::Highland
         } else if temp > 0.60 && moist < 0.42 {
             Biome::Desert
+        } else if above < 12 && moist > 0.52 && slope < 2 && water <= SEA {
+            // Low, wet, flat ground with no standing water above the sea is meadow. Marsh is kept for ground with a
+            // river, lake or pond standing over it (10 Dec 2026).
+            Biome::Meadow
         } else if above < 12 && moist > 0.52 && slope < 2 {
             Biome::Marsh
         } else if moist > 0.45 {
@@ -919,7 +1111,9 @@ impl Terrain {
         // A trail is only land: the trail smoothing can drop a column under the sea, and that column stays seabed.
         let top = if on_trail && dry >= 0 {
             Block::Path
-        } else if slope >= 3 && !(biome == Biome::Snow && slope < 5 && above > 30) {
+        } else if trail_coarse && dry >= 0 {
+            Block::Dirt
+        } else if slope >= CLIFF_SLOPE && !(biome == Biome::Snow && slope < 5 && above > 30) {
             // A steep bank is stone at the shore, and stone or dark stone further up. Snow holds on the
             // moderate slopes of cold high ground, so peaks wear caps instead of bare grey.
             if above > 90 {
@@ -954,114 +1148,167 @@ impl Terrain {
                     }
                 }
                 Biome::Steppe => {
-                    // Light patches of grass, so the steppe is not one flat colour (they were wheat blocks).
-                    if fbm(seed ^ salt::STEPPE_WHEAT, xf * 0.05, zf * 0.05, 2) > 0.56 {
-                        Block::OliveLight
-                    } else {
-                        Block::OliveGrass
-                    }
+                    // Grass everywhere: the steppe's tint comes from `grass_color`, not from a second block.
+                    grass_for(biome)
                 }
                 // Beach ground that the sand rule left out is grass, not sand.
                 Biome::Beach => Block::Grass,
-                // Dry ground is straw, with olive patches so it reads as grass, not as a flat floor.
-                Biome::Desert => {
-                    if fbm(seed ^ salt::DESERT_PATCH, xf * 0.06, zf * 0.06, 2) > 0.56 {
-                        Block::OliveLight
-                    } else {
-                        Block::Grass
-                    }
-                }
+                // Dry ground is straw: the grass block in the desert's straw colour.
+                Biome::Desert => Block::Grass,
                 _ => grass_for(biome),
             }
         };
         // The spawn plaza's paving and paths, set on the column itself so every level of detail shows them.
         let top = self.village_top(x, z, height, top, biome);
         // Only the biomes that plant trees sample the stand fields, so underwater and bare ground skip them.
-        let tree_density = if on_trail || slope >= 3 || biome == Biome::Ocean || dry < 0 {
-            0.0
-        } else {
-            // Two slow noise fields decide the stands: `wood` makes thick woods and `grove` makes
-            // scattered groves in open meadow. Both are functions of (x, z) only, so every chunk agrees.
-            let wood = || {
-                smoothstep(
-                    0.42,
-                    0.60,
-                    fbm(seed ^ salt::WOOD, xf * 0.0045, zf * 0.0045, 3),
-                )
-            };
-            let grove = || {
-                smoothstep(
-                    0.50,
-                    0.62,
-                    fbm(seed ^ salt::GROVE, xf * 0.009, zf * 0.009, 2),
-                )
-            };
-            // The rim of a wood. Moisture draws the forest line, so the stands thin out across a band of
-            // moisture instead of stopping at the biome edge. Inside the band the trees turn into bushes and
-            // saplings (`tree::small_share`), so the edge reads as a thinning wood, not a wall.
-            let rim = smoothstep(0.445, 0.50, moist);
-            // Copses: small blobs (about 20 blocks across) where a few trees stand close together, so open
-            // meadow has clumps and gaps instead of an even scatter. Only meadow reads it.
-            let copse = || {
-                smoothstep(
-                    0.64,
-                    0.72,
-                    fbm(seed ^ salt::COPSE, xf * 0.055, zf * 0.055, 2),
-                )
-            };
-            // Glades: open clearings inside the woods, a few dozen blocks across, so a forest has meadows in it.
-            let glade = || {
-                1.0 - 0.9
-                    * smoothstep(
+        let tree_density =
+            if on_trail || trail_coarse || slope >= 3 || biome == Biome::Ocean || dry < 0 {
+                0.0
+            } else {
+                // Two slow noise fields decide the stands: `wood` makes thick woods and `grove` makes
+                // scattered groves in open meadow. Both are functions of (x, z) only, so every chunk agrees.
+                let wood = || {
+                    smoothstep(
+                        0.42,
+                        0.60,
+                        fbm(seed ^ salt::WOOD, xf * 0.0045, zf * 0.0045, 3),
+                    )
+                };
+                let grove = || {
+                    smoothstep(
+                        0.50,
+                        0.62,
+                        fbm(seed ^ salt::GROVE, xf * 0.009, zf * 0.009, 2),
+                    )
+                };
+                // The rim of a wood. Moisture draws the forest line, so the stands thin out across a band of
+                // moisture instead of stopping at the biome edge. Inside the band the trees turn into bushes and
+                // saplings (`tree::small_share`), so the edge reads as a thinning wood, not a wall.
+                let rim = smoothstep(0.445, 0.50, moist);
+                // Copses: small blobs (about 20 blocks across) where a few trees stand close together, so open
+                // meadow has clumps and gaps instead of an even scatter. Only meadow reads it.
+                let copse = || {
+                    smoothstep(
                         0.64,
                         0.72,
-                        fbm(seed ^ salt::GLADE, xf * 0.011, zf * 0.011, 2),
+                        fbm(seed ^ salt::COPSE, xf * 0.055, zf * 0.055, 2),
                     )
+                };
+                // Glades: open clearings inside the woods, a few dozen blocks across, so a forest has meadows in it.
+                let glade = || {
+                    1.0 - 0.9
+                        * smoothstep(
+                            0.64,
+                            0.72,
+                            fbm(seed ^ salt::GLADE, xf * 0.011, zf * 0.011, 2),
+                        )
+                };
+                // Open plains keep only a light scatter, so meadows read as wide open country between the groves.
+                let open = landform::styles(clim).plains;
+                let stand = match biome {
+                    Biome::Forest => (0.60 + 0.35 * wood()) * rim * glade(),
+                    // Autumn is patchier: open glades between thick woods.
+                    Biome::Autumn => (0.20 + 0.65 * wood()) * rim * glade(),
+                    Biome::PineForest => (0.80 + 0.15 * wood()) * rim * glade(),
+                    Biome::Meadow => {
+                        (0.24 - 0.12 * open)
+                            + 0.55 * grove()
+                            + 0.25 * copse()
+                            // Low grass above the beach band gets lone trees and bushes, so the coast is not bare.
+                            + 0.30 * smoothstep(1.0, 6.0, (height - crate::SEA) as f32)
+                            + 0.10 * smoothstep(0.34, 0.45, moist)
+                    }
+                    Biome::Snow => 0.20,
+                    Biome::Highland => 0.05 + 0.15 * grove(),
+                    Biome::Marsh => 0.30 + 0.30 * wood(),
+                    Biome::Steppe => 0.04 + 0.16 * grove(),
+                    Biome::Beach if top == Block::Sand => {
+                        (0.05 + 0.25 * grove()) * smoothstep(0.40, 0.50, temp)
+                    }
+                    // Beach-biome grass above the sand band (the coastal flats) gets lone trees and bushes too.
+                    Biome::Beach => {
+                        0.12 * grove() + 0.36 * smoothstep(1.0, 6.0, (height - crate::SEA) as f32)
+                    }
+                    _ => 0.0,
+                };
+                // The ground shapes every stand: trees thin on steep ground and stop at a tree line high up, and
+                // low banks beside water grow a fringe of trees (gallery woods along rivers and lakes).
+                let steep = 1.0 - 0.5 * smoothstep(0.5, 2.5, slope as f32);
+                let line = 1.0 - smoothstep(95.0, 135.0, above as f32);
+                let bank = if (1..=5).contains(&dry)
+                    && !matches!(biome, Biome::Desert | Biome::Beach | Biome::Snow)
+                    && top != Block::Sand
+                {
+                    0.25 * stand.max(0.3) * f32::from(search.within(5.0))
+                } else {
+                    0.0
+                };
+                ((stand + bank) * steep * line).min(MAX_TREE_DENSITY)
             };
-            // Open plains keep only a light scatter, so meadows read as wide open country between the groves.
-            let open = landform::styles(clim).plains;
-            let stand = match biome {
-                Biome::Forest => (0.60 + 0.35 * wood()) * rim * glade(),
-                // Autumn is patchier: open glades between thick woods.
-                Biome::Autumn => (0.20 + 0.65 * wood()) * rim * glade(),
-                Biome::PineForest => (0.80 + 0.15 * wood()) * rim * glade(),
-                Biome::Meadow => {
-                    (0.16 - 0.11 * open)
-                        + 0.40 * grove()
-                        + 0.15 * copse()
-                        + 0.10 * smoothstep(0.34, 0.45, moist)
-                }
-                Biome::Snow => 0.20,
-                Biome::Highland => 0.05 + 0.15 * grove(),
-                Biome::Marsh => 0.30 + 0.30 * wood(),
-                Biome::Steppe => 0.04 + 0.16 * grove(),
-                Biome::Beach if top == Block::Sand => {
-                    (0.05 + 0.25 * grove()) * smoothstep(0.40, 0.50, temp)
-                }
-                _ => 0.0,
-            };
-            // The ground shapes every stand: trees thin on steep ground and stop at a tree line high up, and
-            // low banks beside water grow a fringe of trees (gallery woods along rivers and lakes).
-            let steep = 1.0 - 0.5 * smoothstep(0.5, 2.5, slope as f32);
-            let line = 1.0 - smoothstep(95.0, 135.0, above as f32);
-            let bank = if (1..=5).contains(&dry)
-                && !matches!(biome, Biome::Desert | Biome::Beach | Biome::Snow)
-                && top != Block::Sand
+        // Terrain blocks from the game's palette (`content::Palette`). Each pick is a function of the seed and (x, z),
+        // so every chunk agrees. Trails, water and the shore keep their own tops; these only change what shows.
+        let pal = self.plan.spawn.palette();
+        let (mut cover, mut rock, mut deep) = (0 as BlockId, 0 as BlockId, 0 as BlockId);
+        if pal != Palette::NONE && dry >= 0 && !on_trail {
+            // Rock: high ground and steep banks are stony, so their stone band turns to granite or andesite. The
+            // mountain term makes most high columns rocky while low land keeps only the odd lump.
+            let mount =
+                smoothstep(30.0, 80.0, above as f32).max(smoothstep(2.0, 4.0, slope as f32));
+            let mix = fbm(seed ^ salt::ROCK_MIX, xf * 0.02, zf * 0.02, 3);
+            if pal.granite != 0 && mix + 0.45 * mount > 0.62 {
+                let kind = fbm(seed ^ salt::ROCK_KIND, xf * 0.03, zf * 0.03, 2);
+                // Diorite fills the third share of the mountain rock, so high peaks read as speckled diorite.
+                rock = if kind < 0.34 {
+                    pal.granite
+                } else if kind < 0.67 || pal.diorite == 0 {
+                    pal.andesite
+                } else {
+                    pal.diorite
+                };
+            }
+            // Calcite: pale cover on dry cliffs and plateaus (bare stone on highland and dry steppe ground).
+            if pal.calcite != 0
+                && matches!(biome, Biome::Highland | Biome::Steppe | Biome::Desert)
+                && matches!(top, Block::Stone | Block::DarkStone)
+                && fbm(seed ^ salt::ROCK_CALCITE, xf * 0.025, zf * 0.025, 2) > 0.5
             {
-                0.25 * stand.max(0.3) * f32::from(search.within(5.0))
-            } else {
-                0.0
-            };
-            ((stand + bank) * steep * line).min(MAX_TREE_DENSITY)
-        };
+                cover = pal.calcite;
+            }
+            // Slate: lumps of it deeper down, under any ground (`SLATE_DEPTH`).
+            if pal.slate != 0 && fbm(seed ^ salt::ROCK_DEEP, xf * 0.02, zf * 0.02, 2) > 0.5 {
+                deep = pal.slate;
+            }
+            // Cover: the ground block that shows on the top.
+            let patch = fbm(seed ^ salt::COARSE_PATCH, xf * 0.04, zf * 0.04, 2);
+            let floor = fbm(seed ^ salt::FOREST_FLOOR, xf * 0.02, zf * 0.02, 2);
+            if pal.coarse_dirt != 0
+                && ((trail_coarse && top == Block::Dirt)
+                    || (matches!(biome, Biome::Steppe | Biome::Desert)
+                        && top == Block::Grass
+                        && patch > 0.58
+                        && !trail_near))
+            {
+                cover = pal.coarse_dirt;
+            } else if pal.forest_floor != 0
+                && matches!(top, Block::Grass | Block::ForestGrass | Block::PineGrass)
+                && tree_density >= 0.35
+                && floor > 0.40
+            {
+                // Forest floor shows under the canopy in patches, so the woods keep some grass in the gaps.
+                cover = pal.forest_floor;
+            } else if rock != 0 && matches!(top, Block::Stone | Block::DarkStone) {
+                cover = rock;
+            }
+        }
         // Soft weights from the same fields that pick the biome, so the grass color changes gradually.
         let wet = smoothstep(0.42, 0.48, moist);
         let pine = 1.0 - smoothstep(0.36, 0.44, temp);
         let aut = smoothstep(0.58, 0.68, autumn_f);
+        let autumn_w = wet * (1.0 - pine) * aut;
         let weights = [
             (Biome::Meadow, 1.0 - wet),
             (Biome::PineForest, wet * pine),
-            (Biome::Autumn, wet * (1.0 - pine) * aut),
+            (Biome::Autumn, autumn_w),
             (Biome::Forest, wet * (1.0 - pine) * (1.0 - aut)),
         ];
         let mut mix = [0f32; 3];
@@ -1117,6 +1364,40 @@ impl Terrain {
         // a multiple of the same colour, so the leaves that share it still match the ground.
         let patch = fbm(seed ^ salt::GRASS_SHADE, xf * 0.03, zf * 0.03, 3) - 0.5;
         let fine = fbm(seed ^ salt::GRASS_FINE, xf * 0.11, zf * 0.11, 2) - 0.5;
+        // The desert's bare patches (they were the fixed olive block, so the blend never touched them) keep the straw
+        // colour: where the desert meets meadow the blend would turn them green. A wide, soft field, so the step between
+        // neighbouring blocks stays inside the grass-gradient limit.
+        {
+            let w = smoothstep(
+                0.36,
+                0.76,
+                fbm(seed ^ salt::DESERT_PATCH, xf * 0.012, zf * 0.012, 1),
+            ) * f32::from(biome == Biome::Desert);
+            for (m, &v) in mix.iter_mut().zip(DRY_GRASS.iter()) {
+                *m += w * (v as f32 - *m);
+            }
+        }
+        // Autumn grass also carries a lighter olive where a slow field is high: the old olive shade block, now as tint
+        // noise on the one grass block. It is weighted by the autumn part of the blend (`autumn_w`), so meadow away from
+        // the autumn biome gets nothing, and the step is a constant olive difference, not a pull toward the light colour,
+        // so the border stays as soft as the blend's own. Leaves take the same colour, so the trees match the ground.
+        {
+            let olive_light = [188.0, 172.0, 84.0];
+            let t = autumn_w
+                * smoothstep(
+                    0.45,
+                    0.75,
+                    fbm(seed ^ salt::AUTUMN_SHADE, xf * 0.025, zf * 0.025, 2),
+                )
+                * 0.5;
+            for ((m, &v), &o) in mix
+                .iter_mut()
+                .zip(olive_light.iter())
+                .zip(OLIVE_GRASS.iter())
+            {
+                *m += t * (v - o as f32);
+            }
+        }
         let litter = 0.06 * tree_density.clamp(0.0, 1.0);
         let shade = 1.0 + patch * 0.70 + fine * 0.12 - litter;
         Column {
@@ -1128,6 +1409,9 @@ impl Terrain {
             biome,
             tree_density,
             grass: mix.map(|v| (v * shade).round().clamp(0.0, 255.0) as u8),
+            cover,
+            rock,
+            deep,
         }
     }
 }

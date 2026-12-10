@@ -192,6 +192,8 @@ pub struct Suggestion {
 /// The suggestions for a line that is still being typed. Empty unless the line starts with a slash.
 /// Command names are offered until a space is typed; after that, the arguments of the command
 /// are offered in turn. An argument with no list shows its usage as one row.
+/// A row's label is the whole command as it would be written, so the second or later argument
+/// shows `/tp Alice 10 64`, not just the value.
 pub fn suggest(line: &str, specs: &'static [Spec]) -> Vec<Suggestion> {
     let Some(body) = line.strip_prefix('/') else {
         return Vec::new();
@@ -227,7 +229,7 @@ pub fn suggest(line: &str, specs: &'static [Spec]) -> Vec<Suggestion> {
             for c in list.iter().filter(|c| starts_with_ci(c.value, partial)) {
                 out.push(Suggestion {
                     insert: format!("{before} {}{next_sep}", c.value),
-                    label: format!("/{} {}", spec.name, c.value),
+                    label: format!("{before} {}", c.value),
                     hint: c.blurb.to_string(),
                 });
             }
@@ -241,7 +243,7 @@ pub fn suggest(line: &str, specs: &'static [Spec]) -> Vec<Suggestion> {
             {
                 out.push(Suggestion {
                     insert: format!("{before} {example}"),
-                    label: format!("/{} {example}", spec.name),
+                    label: format!("{before} {example}"),
                     hint: blurb.to_string(),
                 });
             }
@@ -250,7 +252,7 @@ pub fn suggest(line: &str, specs: &'static [Spec]) -> Vec<Suggestion> {
             for s in specs.iter().filter(|s| starts_with_ci(s.name, partial)) {
                 out.push(Suggestion {
                     insert: format!("{before} {}", s.name),
-                    label: format!("/{} {}", spec.name, s.name),
+                    label: format!("{before} {}", s.name),
                     hint: s.summary.to_string(),
                 });
             }
@@ -687,6 +689,35 @@ mod tests {
         let s = suggest("/help t", SPECS);
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].insert, "/help tp");
+    }
+
+    #[test]
+    fn a_later_argument_row_shows_the_whole_command() {
+        const MODE_ARGS: &[ArgSpec] = &[
+            ArgSpec {
+                name: "who",
+                kind: Arg::Word,
+                optional: false,
+            },
+            ArgSpec {
+                name: "mode",
+                kind: Arg::Choice(MODES),
+                optional: false,
+            },
+        ];
+        const MODE_SPECS: &[Spec] = &[Spec {
+            name: "give_mode",
+            summary: "Set a player's mode",
+            args: MODE_ARGS,
+        }];
+        let s = suggest("/give_mode Alice s", MODE_SPECS);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].label, "/give_mode Alice survival");
+        assert_eq!(s[0].insert, "/give_mode Alice survival");
+        assert_eq!(s[0].hint, "Gather and craft");
+        let s = suggest("/give_mode Alice ", MODE_SPECS);
+        assert_eq!(s[0].label, "/give_mode Alice creative");
+        assert_eq!(s.len(), 3);
     }
 
     #[test]

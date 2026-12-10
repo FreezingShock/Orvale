@@ -5,11 +5,13 @@
 
 use super::action::Action;
 use super::effect::{Effect, Target};
+use super::inventory::ANY_LOG;
 use super::item::{Armour, Cost, ItemDef, Layer, MaterialDef, Trinket};
 use super::recipe::{Makes, Recipe};
-use super::reforge::{Prefix, PrefixKind};
+use super::reforge::{Bonus, Category, Prefix, PrefixKind};
 use super::stat::{Family, StatDef, TrainedBy};
 use crate::ids::same_key;
+use crate::stats::Stat;
 use terrane_core::registry::Tool;
 
 /// Materials. The family is the stat line the material belongs to.
@@ -45,6 +47,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Iron,
     },
     MaterialDef {
+        key: "orvale:wheat_seeds",
+        name: "Wheat Seeds",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:fertilizer",
+        name: "Fertilizer",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:gem_dust",
         name: "Glowstone Dust",
         family: Family::Gems,
@@ -78,6 +90,18 @@ pub const MATERIALS: &[MaterialDef] = &[
     MaterialDef {
         key: "orvale:diamond",
         name: "Diamond",
+        family: Family::Mineral,
+    },
+    // The first two metals of the ore chain (docs/plans/ore-progression.md, tier 3): refined from the bars an ore
+    // gives, with coal. They feed the alloys below.
+    MaterialDef {
+        key: "orvale:iron_ingot",
+        name: "Iron Ingot",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:gold_ingot",
+        name: "Gold Ingot",
         family: Family::Mineral,
     },
     MaterialDef {
@@ -153,10 +177,10 @@ pub const STATS: &[StatDef] = &[
         name: "Knot",
         family: Family::Oak,
         trained_by: TrainedBy::Press(Action::Chop),
-        text: "+0.5% chance per level that a Good press becomes Perfect.",
+        text: "+1% chance per level that a Good press becomes Perfect.",
         effects: &[Effect::ScalePerLevel {
             target: Target::PerfectChance,
-            per_level: 0.005,
+            per_level: 0.01,
             cap: None,
         }],
     },
@@ -222,7 +246,7 @@ const fn breaker(
         tier,
         power: 0.0,
         recipe,
-        // A break tool cannot be reforged yet: it has no prefix that acts on blocks (see `reforge`).
+        // Break tools roll attribute prefixes (Tool category). Their reforge cost is empty: see the Nate question in the PR.
         reforge_cost: &[],
         effects: &[],
     }
@@ -280,19 +304,23 @@ pub const ITEMS: &[ItemDef] = &[
         "orvale:wood_sword",
         "Wood Sword",
         1,
-        &[("orvale:oak_log", 2), ("orvale:sap", 1)],
+        &[("orvale:stick", 2), ("orvale:sap", 1)],
     ),
     sword(
         "orvale:stone_sword",
         "Stone Sword",
         2,
-        &[("orvale:oak_log", 1), ("orvale:sap", 1), ("cobble", 2)],
+        &[("orvale:stick", 1), ("orvale:sap", 1), ("cobble", 2)],
     ),
     sword(
         "orvale:iron_sword",
         "Iron Sword",
         3,
-        &[("orvale:oak_log", 1), ("orvale:sap", 1), ("iron_ore", 2)],
+        &[
+            ("orvale:stick", 1),
+            ("orvale:sap", 1),
+            ("orvale:iron_bars", 2),
+        ],
     ),
     sword(
         "orvale:sunbrass_sword",
@@ -300,7 +328,7 @@ pub const ITEMS: &[ItemDef] = &[
         4,
         &[
             ("orvale:sunbrass_ingot", 2),
-            ("orvale:oak_log", 1),
+            ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
     ),
@@ -310,7 +338,7 @@ pub const ITEMS: &[ItemDef] = &[
         5,
         &[
             ("orvale:azure_steel_ingot", 2),
-            ("orvale:oak_log", 1),
+            ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
     ),
@@ -320,7 +348,7 @@ pub const ITEMS: &[ItemDef] = &[
         6,
         &[
             ("orvale:glow_steel_ingot", 2),
-            ("orvale:oak_log", 1),
+            ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
     ),
@@ -330,7 +358,7 @@ pub const ITEMS: &[ItemDef] = &[
         7,
         &[
             ("orvale:rime_diamond_ingot", 2),
-            ("orvale:oak_log", 1),
+            ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
     ),
@@ -340,7 +368,7 @@ pub const ITEMS: &[ItemDef] = &[
         8,
         &[
             ("orvale:verdant_ingot", 2),
-            ("orvale:oak_log", 1),
+            ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
     ),
@@ -349,7 +377,7 @@ pub const ITEMS: &[ItemDef] = &[
         "Wood Pickaxe",
         Tool::Pick,
         1,
-        &[("orvale:oak_log", 3), ("orvale:sap", 2)],
+        &[(ANY_LOG, 3), ("orvale:sap", 2)],
     ),
     breaker(
         "orvale:stone_pickaxe",
@@ -418,14 +446,18 @@ pub const ITEMS: &[ItemDef] = &[
         "Iron Pickaxe",
         Tool::Pick,
         3,
-        &[("orvale:oak_log", 2), ("orvale:sap", 2), ("iron_ore", 3)],
+        &[
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+            ("orvale:iron_bars", 3),
+        ],
     ),
     breaker(
         "orvale:wood_axe",
         "Wood Axe",
         Tool::Axe,
         1,
-        &[("orvale:oak_log", 4), ("orvale:sap", 1)],
+        &[(ANY_LOG, 4), ("orvale:sap", 1)],
     ),
     breaker(
         "orvale:stone_axe",
@@ -439,14 +471,18 @@ pub const ITEMS: &[ItemDef] = &[
         "Iron Axe",
         Tool::Axe,
         3,
-        &[("orvale:oak_log", 2), ("orvale:sap", 1), ("iron_ore", 3)],
+        &[
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+            ("orvale:iron_bars", 3),
+        ],
     ),
     breaker(
         "orvale:wood_shovel",
         "Wood Shovel",
         Tool::Shovel,
         1,
-        &[("orvale:oak_log", 2), ("orvale:sap", 1)],
+        &[(ANY_LOG, 2), ("orvale:sap", 1)],
     ),
     breaker(
         "orvale:stone_shovel",
@@ -460,28 +496,36 @@ pub const ITEMS: &[ItemDef] = &[
         "Iron Shovel",
         Tool::Shovel,
         3,
-        &[("orvale:oak_log", 1), ("orvale:sap", 1), ("iron_ore", 2)],
+        &[
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+            ("orvale:iron_bars", 2),
+        ],
     ),
     breaker(
         "orvale:wood_hoe",
         "Wood Hoe",
         Tool::Hoe,
         1,
-        &[("orvale:oak_log", 3), ("orvale:sap", 2)],
+        &[("orvale:stick", 3), ("orvale:sap", 2)],
     ),
     breaker(
         "orvale:stone_hoe",
         "Stone Hoe",
         Tool::Hoe,
         2,
-        &[("orvale:oak_log", 2), ("orvale:sap", 2), ("cobble", 3)],
+        &[("orvale:stick", 2), ("orvale:sap", 2), ("cobble", 3)],
     ),
     breaker(
         "orvale:iron_hoe",
         "Iron Hoe",
         Tool::Hoe,
         3,
-        &[("orvale:oak_log", 2), ("orvale:sap", 2), ("iron_ore", 3)],
+        &[
+            ("orvale:stick", 2),
+            ("orvale:sap", 2),
+            ("orvale:iron_bars", 3),
+        ],
     ),
     breaker(
         "orvale:sunbrass_hoe",
@@ -490,7 +534,7 @@ pub const ITEMS: &[ItemDef] = &[
         4,
         &[
             ("orvale:sunbrass_ingot", 3),
-            ("orvale:oak_log", 2),
+            ("orvale:stick", 2),
             ("orvale:sap", 2),
         ],
     ),
@@ -501,7 +545,7 @@ pub const ITEMS: &[ItemDef] = &[
         5,
         &[
             ("orvale:azure_steel_ingot", 3),
-            ("orvale:oak_log", 2),
+            ("orvale:stick", 2),
             ("orvale:sap", 2),
         ],
     ),
@@ -512,7 +556,7 @@ pub const ITEMS: &[ItemDef] = &[
         6,
         &[
             ("orvale:glow_steel_ingot", 3),
-            ("orvale:oak_log", 2),
+            ("orvale:stick", 2),
             ("orvale:sap", 2),
         ],
     ),
@@ -523,7 +567,7 @@ pub const ITEMS: &[ItemDef] = &[
         7,
         &[
             ("orvale:rime_diamond_ingot", 3),
-            ("orvale:oak_log", 2),
+            ("orvale:stick", 2),
             ("orvale:sap", 2),
         ],
     ),
@@ -534,7 +578,7 @@ pub const ITEMS: &[ItemDef] = &[
         8,
         &[
             ("orvale:verdant_ingot", 3),
-            ("orvale:oak_log", 2),
+            ("orvale:stick", 2),
             ("orvale:sap", 2),
         ],
     ),
@@ -876,7 +920,9 @@ const fn trinket(key: &'static str, name: &'static str, slot: Trinket) -> ItemDe
     }
 }
 
-/// Reforge prefixes. Two of the nine in the design doc, the two the Oak chain needs.
+/// Reforge prefixes. Swift and Keen are the two the Oak chain needs. The rest are attribute prefixes: each adds a
+/// stat bonus on some gear categories, scaled by rarity (`Bonus::by_rarity`, index 1 Uncommon to 6 Divine). Weights
+/// are relative per category wheel; a category's wheel is the sum of the prefixes that list it.
 pub const PREFIXES: &[Prefix] = &[
     Prefix {
         key: "orvale:swift",
@@ -893,6 +939,294 @@ pub const PREFIXES: &[Prefix] = &[
         kind: PrefixKind::PerfectChance,
         tier1: 0.04,
         tier3: 0.08,
+    },
+    // Attribute prefixes. Values by rarity: [Common (unused), Uncommon, Rare, Epic, Legendary, Mythic, Divine].
+    // Percent stats (Crit Chance, Crit Damage, XP Gain, Perfect Yield) are written in points: 2.0 is +2%.
+    Prefix {
+        key: "orvale:cinder",
+        name: "Cinder",
+        weight: 10,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon],
+            bonuses: &[Bonus {
+                stat: Stat::Strength,
+                by_rarity: [0.0, 3.0, 6.0, 9.0, 13.0, 18.0, 24.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:ardent",
+        name: "Ardent",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon],
+            bonuses: &[Bonus {
+                stat: Stat::CritDamage,
+                by_rarity: [0.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:flintedge",
+        name: "Flintedge",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon],
+            bonuses: &[Bonus {
+                stat: Stat::CritChance,
+                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:quick",
+        name: "Quick",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon, Category::Tool],
+            bonuses: &[Bonus {
+                stat: Stat::AttackSpeed,
+                by_rarity: [0.0, 3.0, 5.0, 7.0, 10.0, 13.0, 16.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:hearty",
+        name: "Hearty",
+        weight: 10,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour],
+            bonuses: &[Bonus {
+                stat: Stat::Health,
+                by_rarity: [0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:stoneheart",
+        name: "Stoneheart",
+        weight: 10,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour],
+            bonuses: &[Bonus {
+                stat: Stat::Defense,
+                by_rarity: [0.0, 2.0, 3.0, 5.0, 7.0, 9.0, 11.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:ironbark",
+        name: "Ironbark",
+        weight: 6,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Health,
+                    by_rarity: [0.0, 3.0, 5.0, 8.0, 10.0, 13.0, 15.0],
+                },
+                Bonus {
+                    stat: Stat::Defense,
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:mossy",
+        name: "Mossy",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour, Category::Accessory],
+            bonuses: &[Bonus {
+                stat: Stat::Regeneration,
+                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:sunlit",
+        name: "Sunlit",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour, Category::Accessory],
+            bonuses: &[Bonus {
+                stat: Stat::Speed,
+                by_rarity: [0.0, 2.0, 3.0, 5.0, 7.0, 9.0, 11.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:thrifty",
+        name: "Thrifty",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Accessory],
+            bonuses: &[Bonus {
+                stat: Stat::XpGain,
+                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:brassleaf",
+        name: "Brassleaf",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Accessory],
+            bonuses: &[Bonus {
+                stat: Stat::PerfectYield,
+                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:trefoil",
+        name: "Trefoil",
+        weight: 12,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Accessory],
+            bonuses: &[Bonus {
+                stat: Stat::ForagingFortune,
+                by_rarity: [0.0, 3.0, 5.0, 8.0, 10.0, 12.0, 15.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:dusk",
+        name: "Dusk",
+        weight: 6,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Accessory],
+            bonuses: &[Bonus {
+                stat: Stat::Intelligence,
+                by_rarity: [0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:wildwood",
+        name: "Wildwood",
+        weight: 10,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool],
+            bonuses: &[Bonus {
+                stat: Stat::ChopPower,
+                by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 15.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:cragged",
+        name: "Cragged",
+        weight: 10,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool],
+            bonuses: &[Bonus {
+                stat: Stat::MiningSpeed,
+                by_rarity: [0.0, 3.0, 6.0, 9.0, 12.0, 15.0, 18.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:verge",
+        name: "Verge",
+        weight: 6,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool],
+            bonuses: &[Bonus {
+                stat: Stat::BreakingPower,
+                by_rarity: [0.0, 1.0, 2.0, 2.0, 3.0, 4.0, 5.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:furrowed",
+        name: "Furrowed",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool],
+            bonuses: &[Bonus {
+                stat: Stat::FarmingFortune,
+                by_rarity: [0.0, 2.0, 3.0, 5.0, 6.0, 8.0, 10.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:tidewise",
+        name: "Tidewise",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool],
+            bonuses: &[Bonus {
+                stat: Stat::FishingSpeed,
+                by_rarity: [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:greenway",
+        name: "Greenway",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool],
+            bonuses: &[Bonus {
+                stat: Stat::ForagingFortune,
+                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:glimmer",
+        name: "Glimmer",
+        weight: 8,
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool, Category::Accessory],
+            bonuses: &[Bonus {
+                stat: Stat::MiningFortune,
+                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
     },
 ];
 
@@ -929,6 +1263,15 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         ingredients: &[("orvale:iron_bars", 3)],
     },
     Recipe {
+        key: "orvale:fertilizer",
+        name: "Fertilizer",
+        makes: Makes::Items {
+            key: "orvale:fertilizer",
+            count: 2,
+        },
+        ingredients: &[("orvale:sap", 2), ("dirt", 1)],
+    },
+    Recipe {
         key: "glass",
         name: "Glass",
         makes: Makes::Items {
@@ -954,6 +1297,15 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 2,
         },
         ingredients: &[("stone", 2)],
+    },
+    Recipe {
+        key: "glass_pane",
+        name: "Glass Pane",
+        makes: Makes::Items {
+            key: "glass_pane",
+            count: 16,
+        },
+        ingredients: &[("glass", 6)],
     },
     Recipe {
         key: "lantern",
@@ -1017,15 +1369,6 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 6,
         },
         ingredients: &[("forest_grass", 3)],
-    },
-    Recipe {
-        key: "olive_grass_slab",
-        name: "Olive Grass Slab",
-        makes: Makes::Items {
-            key: "olive_grass_slab",
-            count: 6,
-        },
-        ingredients: &[("olive_grass", 3)],
     },
     Recipe {
         key: "pine_grass_slab",
@@ -1315,7 +1658,160 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         },
         ingredients: &[("palm_plank", 4), ("orvale:stick", 2)],
     },
+    // The forge (10 Dec 2026). Until the furnace has a menu, the metals are refined at the grid with coal as the
+    // fuel, the way the furnace tables in `smelting.rs` make them. Each step needs the metal before it, so the
+    // ore chain's order holds (docs/plans/ore-progression.md).
+    makes(
+        "orvale:iron_ingot",
+        "Iron Ingot",
+        1,
+        &[("orvale:iron_bars", 1), ("orvale:coal", 1)],
+    ),
+    makes(
+        "orvale:gold_ingot",
+        "Gold Ingot",
+        1,
+        &[("orvale:gold_bars", 1), ("orvale:coal", 1)],
+    ),
+    makes(
+        "orvale:sunbrass_ingot",
+        "Sunbrass Ingot",
+        1,
+        &[
+            ("orvale:iron_ingot", 2),
+            ("orvale:gold_ingot", 1),
+            ("orvale:coal", 1),
+        ],
+    ),
+    makes(
+        "orvale:azure_steel_ingot",
+        "Azure Steel Ingot",
+        1,
+        &[
+            ("orvale:iron_ingot", 1),
+            ("orvale:lapis_lazuli", 1),
+            ("orvale:sunbrass_ingot", 1),
+        ],
+    ),
+    makes(
+        "orvale:glow_steel_ingot",
+        "Glow Steel Ingot",
+        1,
+        &[
+            ("orvale:azure_steel_ingot", 1),
+            ("orvale:gem_dust", 1),
+            ("orvale:sunbrass_ingot", 1),
+        ],
+    ),
+    makes(
+        "orvale:rime_diamond_ingot",
+        "Rime Diamond Ingot",
+        1,
+        &[("orvale:glow_steel_ingot", 1), ("orvale:diamond", 1)],
+    ),
+    makes(
+        "orvale:verdant_ingot",
+        "Verdant Ingot",
+        1,
+        &[("orvale:rime_diamond_ingot", 2), ("orvale:emerald", 1)],
+    ),
+    // Stone and earth.
+    makes("sandstone", "Sandstone", 1, &[("sand", 4)]),
+    makes(
+        "mossy_cobble",
+        "Mossy Cobble",
+        4,
+        &[("cobble", 4), ("orvale:sap", 1)],
+    ),
+    makes(
+        "dark_brick",
+        "Dark Brick",
+        4,
+        &[("brick", 4), ("orvale:coal", 1)],
+    ),
+    makes("tile", "Tile", 2, &[("brick", 2)]),
+    makes("whitewash", "Whitewash", 4, &[("clay", 2), ("sand", 2)]),
+    makes(
+        "packed_earth",
+        "Packed Earth",
+        2,
+        &[("dirt", 2), ("clay", 1)],
+    ),
+    makes(
+        "coarse_dirt",
+        "Coarse Dirt",
+        4,
+        &[("dirt", 2), ("gravel", 2)],
+    ),
+    makes("path", "Path", 2, &[("packed_earth", 2)]),
+    alt(
+        "cobble_from_pebbles",
+        "cobble",
+        "Cobble",
+        1,
+        &[("pebble", 4)],
+    ),
+    makes("glow_stone", "Glow Stone", 1, &[("orvale:gem_dust", 4)]),
+    makes(
+        "furnace",
+        "Furnace",
+        1,
+        &[("cobble", 8), ("orvale:coal", 1)],
+    ),
+    // Wood.
+    makes("dark_plank", "Dark Plank", 4, &[("stripped_trunk", 1)]),
+    makes(
+        "timber_frame",
+        "Timber Frame",
+        2,
+        &[("plank", 2), ("orvale:stick", 2)],
+    ),
+    makes("thatch", "Thatch", 2, &[("wheat", 4)]),
+    // A second way to a lantern: coal for the flame and an iron frame, as mods add.
+    alt(
+        "lantern_iron",
+        "lantern",
+        "Lantern",
+        2,
+        &[("orvale:iron_bars", 1), ("orvale:coal", 1), ("glass", 1)],
+    ),
+    // Farming.
+    makes("orvale:wheat_seeds", "Wheat Seeds", 2, &[("wheat", 1)]),
+    alt(
+        "fertilizer_peat",
+        "orvale:fertilizer",
+        "Fertilizer",
+        3,
+        &[("peat", 1)],
+    ),
 ];
+
+/// A recipe that makes `count` of `key`, under the output's own key.
+const fn makes(
+    key: &'static str,
+    name: &'static str,
+    count: u32,
+    ingredients: &'static [Cost],
+) -> Recipe {
+    alt(key, key, name, count, ingredients)
+}
+
+/// A recipe under a key of its own that makes `count` of `output`: a second way to an item another recipe makes
+/// (`lantern_iron` makes `lantern`). Recipe keys are unique; outputs need not be.
+const fn alt(
+    key: &'static str,
+    output: &'static str,
+    name: &'static str,
+    count: u32,
+    ingredients: &'static [Cost],
+) -> Recipe {
+    Recipe {
+        key,
+        name,
+        makes: Makes::Items { key: output, count },
+        ingredients,
+    }
+}
 
 /// What each action yields per press, before the judge's multiplier. Actions not listed yield nothing yet.
 pub const YIELDS: &[(Action, &str)] = &[(Action::Chop, "orvale:oak_log")];
@@ -1370,7 +1866,9 @@ mod tests {
         // A cost is a material, or a block item (its key is the block's name, such as `cobble`).
         for &(key, _) in costs {
             assert!(
-                material(key).is_some() || crate::gameplay::inventory::item_block(key).is_some(),
+                material(key).is_some()
+                    || crate::gameplay::inventory::item_block(key).is_some()
+                    || key == ANY_LOG,
                 "unknown material {key}"
             );
         }

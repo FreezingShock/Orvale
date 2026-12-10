@@ -10,6 +10,8 @@ use crate::menu::look::{body_font, display_font};
 use crate::menu::plate::{self, col, Item};
 use egui::{Align2, Color32, Context, Id, LayerId, Order, Pos2, Rect, Vec2};
 use orvale_core::theme::{self, Rgb};
+use std::cell::RefCell;
+use std::rc::Rc;
 use terrane_core::chat::{alpha, Kind, Line, Log, Typing};
 use terrane_core::command::{self, Suggestion};
 
@@ -20,6 +22,33 @@ pub struct Chat {
     pub open: bool,
     pub log: Log,
     pub typing: Typing,
+    /// The suggestions for the line last asked about. Rebuilt only when the line changes.
+    cache: RefCell<SuggestCache>,
+}
+
+#[derive(Default)]
+struct SuggestCache {
+    line: Option<String>,
+    list: Rc<Vec<Suggestion>>,
+}
+
+impl Chat {
+    /// The suggestions for the line being typed: every match, not only the rows on screen. Empty while the box
+    /// is closed. The list is built once per change to the line, so each frame and each key reads the same copy.
+    pub fn suggestions(&self) -> Rc<Vec<Suggestion>> {
+        if !self.open {
+            return Rc::default();
+        }
+        let mut cache = self.cache.borrow_mut();
+        if cache.line.as_deref() != Some(self.typing.text.as_str()) {
+            cache.list = Rc::new(command::suggest(
+                &self.typing.text,
+                orvale_core::commands::SPECS,
+            ));
+            cache.line = Some(self.typing.text.clone());
+        }
+        Rc::clone(&cache.list)
+    }
 }
 
 /// Sizes of the tag and the message, in points.
@@ -85,11 +114,11 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
         0.12
     };
     // Eased from 0 (closed) to 1 (open): ease-out, cubic.
-    let t = ctx.animate_bool_with_time(Id::new("chat-box"), target, secs);
+    let t = ctx.animate_bool_with_time(Id::unique("chat-box"), target, secs);
     let e = 1.0 - (1.0 - t).powi(3);
 
-    let screen = ctx.screen_rect();
-    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("chat")));
+    let screen = ctx.content_rect();
+    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("chat")));
     // The box rests beside the hotbar, never over it. It slides up into place as it opens.
     let rest = rest_rect(screen);
     // The lines and the suggestions stack above the box, and above the hotbar's row too, so they keep the full
@@ -97,14 +126,10 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
     let width = stack_width(screen);
     let box_rect = rest.translate(Vec2::new(0.0, (1.0 - e) * GAP));
 
-    let suggestions = if chat.open {
-        command::suggest(&chat.typing.text, orvale_core::commands::SPECS)
-    } else {
-        Vec::new()
-    };
+    let suggestions = chat.suggestions();
     let mut above = rest.top() - GAP;
     if !suggestions.is_empty() && e > 0.0 {
-        let rows = suggestions.len().min(plate::MAX_ROWS);
+        let rows = suggestions.len().min(plate::LIST_ROWS);
         let h = rows as f32 * plate::ROW + plate::FOOTER;
         let panel = Rect::from_min_size(Pos2::new(EDGE, above - h), Vec2::new(width, h));
         draw_suggestions(&painter, panel, &suggestions, chat.typing.selected, e);
@@ -281,8 +306,9 @@ fn draw_box(
     }
 }
 
-/// The suggestion list above the box: one row per suggestion, the chosen row in Haze with the gold bar,
-/// then the key hints. Long lists scroll to keep the chosen row in view.
+/// The suggestion list above the box: one row per visible suggestion, the chosen row in Haze with the gold bar,
+/// a scroll bar when the list is longer than the window, then the key hints and the chosen row's place.
+/// The list scrolls to keep the chosen row in view. Only the window's rows are laid out.
 fn draw_suggestions(
     painter: &egui::Painter,
     rect: Rect,
@@ -290,9 +316,10 @@ fn draw_suggestions(
     selected: usize,
     e: f32,
 ) {
-    let selected = selected.min(suggestions.len() - 1);
-    let start = plate::window_start(selected, suggestions.len());
-    let shown = suggestions.len().min(plate::MAX_ROWS);
+    let len = suggestions.len();
+    let selected = selected.min(len - 1);
+    let shown = len.min(plate::LIST_ROWS);
+    let start = plate::window_start(selected, len, plate::LIST_ROWS);
     let items: Vec<Item> = suggestions[start..start + shown]
         .iter()
         .map(|s| Item {
@@ -303,16 +330,17 @@ fn draw_suggestions(
 
     plate::panel(painter, rect, e);
     plate::rows(painter, rect, &items, selected - start, e);
+    plate::scrollbar(painter, rect, start, shown, len, e);
     let footer = Rect::from_min_size(
         Pos2::new(rect.left(), rect.top() + shown as f32 * plate::ROW),
         Vec2::new(rect.width(), plate::FOOTER),
     );
-    plate::footer(
-        painter,
-        footer,
-        "Tab complete · ↑ ↓ choose · Enter run · Esc close",
-        e,
+    let hints = format!(
+        "Tab complete · ↑ ↓ choose · Enter run · Esc close · {} of {}",
+        selected + 1,
+        len
     );
+    plate::footer(painter, footer, &hints, e);
 }
 
 #[cfg(test)]
@@ -417,9 +445,10 @@ mod bench {
         for (i, (kind, text)) in lines.iter().enumerate() {
             chat.log.push(*kind, *text, i as f32);
         }
-        let scenes: [(&str, bool, &str); 2] = [
+        let scenes: [(&str, bool, &str); 3] = [
             ("lines fading", false, ""),
             ("box open with suggestions", true, "/tp ~"),
+            ("box open, the full item list", true, "/give "),
         ];
         for (name, open, typed) in scenes {
             chat.open = open;
@@ -433,7 +462,7 @@ mod bench {
                     ..Default::default()
                 };
                 let t0 = Instant::now();
-                let out = ctx.run(input, |ctx| show(ctx, &chat, now, true));
+                let out = ctx.run_ui(input, |ui| show(ui.ctx(), &chat, now, true));
                 let t1 = Instant::now();
                 let _ = ctx.tessellate(out.shapes, out.pixels_per_point);
                 let t2 = Instant::now();

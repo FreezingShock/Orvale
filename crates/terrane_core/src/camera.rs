@@ -151,15 +151,15 @@ fn near_solid(blocks: &mut impl Blocks, p: [f32; 3]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::block::{Block, AIR};
+    use crate::block::{Block, BlockId, AIR};
 
-    struct Grid<F: Fn(i32, i32, i32) -> u8>(F);
-    impl<F: Fn(i32, i32, i32) -> u8> Blocks for Grid<F> {
-        fn block(&mut self, x: i32, y: i32, z: i32) -> u8 {
+    struct Grid<F: Fn(i32, i32, i32) -> BlockId>(F);
+    impl<F: Fn(i32, i32, i32) -> BlockId> Blocks for Grid<F> {
+        fn block(&mut self, x: i32, y: i32, z: i32) -> BlockId {
             (self.0)(x, y, z)
         }
     }
-    const STONE: u8 = Block::Stone as u8;
+    const STONE: BlockId = Block::Stone as BlockId;
 
     fn follow() -> Follow {
         Follow {

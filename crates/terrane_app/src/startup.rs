@@ -12,10 +12,16 @@ use std::time::Instant;
 static START: OnceLock<Instant> = OnceLock::new();
 static MARKS: Mutex<Vec<(&'static str, f32)>> = Mutex::new(Vec::new());
 static BACKEND: Mutex<String> = Mutex::new(String::new());
+static ADAPTER: Mutex<String> = Mutex::new(String::new());
 
 /// Starts the clock. The first call wins, so the earliest caller sets the zero.
 pub fn begin() {
     START.get_or_init(Instant::now);
+}
+
+/// Milliseconds since `begin`, or zero before it.
+pub fn elapsed_ms() -> f32 {
+    START.get().map_or(0.0, |s| s.elapsed().as_secs_f32() * 1e3)
 }
 
 /// Records that step `name` has finished, now. Does nothing before `begin`. Only the first time a name is marked
@@ -31,10 +37,48 @@ pub fn mark(name: &'static str) {
     }
 }
 
+/// How many of `names` have been marked so far, counting from the first (stops at the first one still missing),
+/// so the launch splash can show real progress.
+pub fn reached(names: &[&str]) -> usize {
+    MARKS.lock().map_or(0, |m| {
+        names
+            .iter()
+            .take_while(|n| m.iter().any(|(k, _)| k == *n))
+            .count()
+    })
+}
+
 /// Notes which graphics backend the device runs on (Vulkan, Metal or DX12), for the launch line.
 pub fn set_backend(name: &str) {
     if let Ok(mut b) = BACKEND.lock() {
         *b = name.to_string();
+    }
+}
+
+/// Notes the graphics adapter's name (such as "NVIDIA GeForce RTX 3060 Ti"), for the debug plate.
+pub fn set_adapter(name: &str) {
+    if let Ok(mut a) = ADAPTER.lock() {
+        *a = name.to_string();
+    }
+}
+
+/// The adapter's name, or "-" before the device is made.
+pub fn adapter() -> String {
+    let name = ADAPTER.lock().map(|a| a.clone()).unwrap_or_default();
+    if name.is_empty() {
+        "-".to_string()
+    } else {
+        name
+    }
+}
+
+/// The graphics backend (Vulkan, Metal or DX12), or "-" before the device is made.
+pub fn backend() -> String {
+    let b = BACKEND.lock().map(|b| b.clone()).unwrap_or_default();
+    if b.is_empty() {
+        "-".to_string()
+    } else {
+        b
     }
 }
 

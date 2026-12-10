@@ -24,12 +24,23 @@ pub struct Ui {
     renderer: egui_wgpu::Renderer,
     /// The last `run`'s output, waiting for `paint` in the same frame.
     pending: Option<Pending>,
+    /// Texture changes from every `run` that `paint` has not applied yet. See `carry`.
+    owed: TexturesDelta,
 }
 
 struct Pending {
     primitives: Vec<ClippedPrimitive>,
-    textures: TexturesDelta,
     pixels_per_point: f32,
+}
+
+/// Keep texture changes until a `paint` applies them. egui sends each texture's full upload once, so a frame
+/// that never reaches `paint` (the surface was lost, or the under layer was cleared) must not drop its
+/// changes: the next partial update would then target a texture the renderer never made.
+fn carry(owed: &mut TexturesDelta, mut new: TexturesDelta) {
+    for (id, deltas) in std::mem::take(&mut new.set) {
+        owed.set.entry(id).or_default().extend(deltas);
+    }
+    owed.free.extend(std::mem::take(&mut new.free));
 }
 
 impl Ui {
@@ -45,12 +56,22 @@ impl Ui {
             Some(device.limits().max_texture_dimension_2d as usize),
         );
         // No depth buffer: the UI is drawn after the world, on top of it.
-        let renderer = egui_wgpu::Renderer::new(device, format, None, 1, false);
+        let renderer = egui_wgpu::Renderer::new(
+            device,
+            format,
+            egui_wgpu::RendererOptions {
+                msaa_samples: 1,
+                depth_stencil_format: None,
+                dithering: false,
+                ..Default::default()
+            },
+        );
         Ui {
             ctx,
             input,
             renderer,
             pending: None,
+            owed: TexturesDelta::default(),
         }
     }
 
@@ -72,7 +93,13 @@ impl Ui {
     /// Holds or lets go of Shift for the next frames, so a scripted shift-click reads as one (`ui.input(|i|
     /// i.modifiers.shift)`). The window sets this from its own modifier events; scripted input has none.
     pub fn set_shift(&mut self, held: bool) {
-        self.input.egui_input_mut().modifiers.shift = held;
+        self.input
+            .egui_input_mut()
+            .events
+            .push(egui::Event::ModifiersChanged(egui::Modifiers {
+                shift: held,
+                ..Default::default()
+            }));
     }
 
     /// Move the pointer to `px` (window pixels), as if the mouse had moved there. Scripted input uses this, so
@@ -99,6 +126,43 @@ impl Ui {
             });
     }
 
+    /// Text typed into whichever egui field has focus (the creative search, say), as the window's text events give it.
+    /// Takes effect at the next `run`.
+    pub fn inject_text(&mut self, text: &str) {
+        self.input
+            .egui_input_mut()
+            .events
+            .push(egui::Event::Text(text.to_string()));
+    }
+
+    /// A key pressed and released in whichever egui field has focus (Enter in a search bar, say). Takes effect at the
+    /// next `run`. Scripted input uses it, since scripted keys do not pass through egui.
+    pub fn inject_key(&mut self, key: egui::Key) {
+        for pressed in [true, false] {
+            self.input.egui_input_mut().events.push(egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+    }
+
+    /// A mouse wheel turned by `lines` notches (positive up) at the pointer. Takes effect at the next `run`.
+    pub fn inject_wheel(&mut self, lines: f32) {
+        self.input
+            .egui_input_mut()
+            .events
+            .push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, lines),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::default(),
+                source: egui::MouseWheelSource::Wheel,
+            });
+    }
+
     fn pixel_pos(&self, px: [f32; 2]) -> egui::Pos2 {
         let ppp = self.ctx.pixels_per_point();
         egui::pos2(px[0] / ppp, px[1] / ppp)
@@ -120,17 +184,17 @@ impl Ui {
         let raw = self.input.take_egui_input(window);
         let mut f = Some(f);
         let mut result = None;
-        let out: FullOutput = self.ctx.run(raw, |ctx| {
+        let out: FullOutput = self.ctx.run_ui(raw, |ui| {
             if let Some(f) = f.take() {
-                result = Some(f(ctx));
+                result = Some(f(ui.ctx()));
             }
         });
         self.input
             .handle_platform_output(window, out.platform_output);
         let primitives = self.ctx.tessellate(out.shapes, out.pixels_per_point);
+        carry(&mut self.owed, out.textures_delta);
         self.pending = Some(Pending {
             primitives,
-            textures: out.textures_delta,
             pixels_per_point: out.pixels_per_point,
         });
         result.expect("egui ran the frame's closure")
@@ -149,6 +213,7 @@ impl Ui {
         paint_pending(
             &mut self.renderer,
             self.pending.take(),
+            &mut self.owed,
             device,
             queue,
             encoder,
@@ -164,6 +229,7 @@ pub struct Under {
     ctx: Context,
     renderer: egui_wgpu::Renderer,
     pending: Option<Pending>,
+    owed: TexturesDelta,
 }
 
 impl Under {
@@ -171,8 +237,18 @@ impl Under {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Under {
         Under {
             ctx: Context::default(),
-            renderer: egui_wgpu::Renderer::new(device, format, None, 1, false),
+            renderer: egui_wgpu::Renderer::new(
+                device,
+                format,
+                egui_wgpu::RendererOptions {
+                    msaa_samples: 1,
+                    depth_stencil_format: None,
+                    dithering: false,
+                    ..Default::default()
+                },
+            ),
             pending: None,
+            owed: TexturesDelta::default(),
         }
     }
 
@@ -192,15 +268,15 @@ impl Under {
             .or_default()
             .native_pixels_per_point = Some(pixels_per_point);
         let mut f = Some(f);
-        let out: FullOutput = self.ctx.run(raw, |ctx| {
+        let out: FullOutput = self.ctx.run_ui(raw, |ui| {
             if let Some(f) = f.take() {
-                f(ctx);
+                f(ui.ctx());
             }
         });
         let primitives = self.ctx.tessellate(out.shapes, out.pixels_per_point);
+        carry(&mut self.owed, out.textures_delta);
         self.pending = Some(Pending {
             primitives,
-            textures: out.textures_delta,
             pixels_per_point: out.pixels_per_point,
         });
     }
@@ -223,6 +299,7 @@ impl Under {
         paint_pending(
             &mut self.renderer,
             self.pending.take(),
+            &mut self.owed,
             device,
             queue,
             encoder,
@@ -232,22 +309,31 @@ impl Under {
     }
 }
 
-/// Draw one tessellated layer into `view` with `renderer`. Shared by `Ui` and `Under`.
+/// Draw one tessellated layer into `view` with `renderer`. Shared by `Ui` and `Under`. Applies the texture
+/// changes in `owed` even when there is nothing to draw, so no texture is left behind.
+#[allow(clippy::too_many_arguments)]
 fn paint_pending(
     renderer: &mut egui_wgpu::Renderer,
     pending: Option<Pending>,
+    owed: &mut TexturesDelta,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     encoder: &mut wgpu::CommandEncoder,
     view: &wgpu::TextureView,
     size: [u32; 2],
 ) -> Vec<wgpu::CommandBuffer> {
+    let textures = std::mem::take(owed);
+    for (id, delta) in &textures.set {
+        for image in delta {
+            renderer.update_texture(device, queue, *id, image);
+        }
+    }
     let Some(pending) = pending else {
+        for id in &textures.free {
+            renderer.free_texture(id);
+        }
         return Vec::new();
     };
-    for (id, delta) in &pending.textures.set {
-        renderer.update_texture(device, queue, *id, delta);
-    }
     let screen = ScreenDescriptor {
         size_in_pixels: size,
         pixels_per_point: pending.pixels_per_point,
@@ -260,11 +346,13 @@ fn paint_pending(
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
                     },
                 })],
+                multiview_mask: None,
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
@@ -272,8 +360,35 @@ fn paint_pending(
             .forget_lifetime();
         renderer.render(&mut pass, &pending.primitives, &screen);
     }
-    for id in &pending.textures.free {
+    for id in &textures.free {
         renderer.free_texture(id);
     }
     extra
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A frame that is never painted must keep the first full upload of the font atlas, so the next
+    /// frame's partial updates have a texture to land on.
+    #[test]
+    fn unpainted_frames_keep_the_first_texture_upload() {
+        let ctx = Context::default();
+        let mut owed = TexturesDelta::default();
+        for _ in 0..2 {
+            let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                egui::Window::new("test").show(ui.ctx(), |ui| {
+                    ui.label("hello");
+                });
+            });
+            carry(&mut owed, out.textures_delta);
+        }
+        assert!(
+            owed.set.values().flatten().any(|delta| delta.pos.is_none()),
+            "the first frame's full font upload was dropped"
+        );
+        // egui panics in debug builds when a delta is dropped unapplied; the test has no renderer to apply it.
+        owed.clear();
+    }
 }

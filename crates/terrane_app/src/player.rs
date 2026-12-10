@@ -7,6 +7,7 @@
 //! until the chunk under its feet has arrived (see `App::update_player`).
 use glam::Vec3;
 use std::collections::HashMap;
+use terrane_core::block::BlockId;
 use terrane_core::{
     anim::{Animator, Motion, Pose},
     block::{Block, AIR},
@@ -33,8 +34,8 @@ const PITCH_LIMIT: f32 = 1.5;
 
 /// `u64` words in one chunk's bit array: one bit per cell.
 const WORDS: usize = CS3 / 64;
-const STONE: u8 = Block::Stone as u8;
-const WATER: u8 = Block::Water as u8;
+const STONE: BlockId = Block::Stone as BlockId;
+const WATER: BlockId = Block::Water as BlockId;
 
 /// Which cells of one finest-level chunk are solid, which are water and which block lantern light, one bit per
 /// cell in `idx` order. `occ` is the mesher's occlusion rule (see `terrane_core::mesh::occludes`): leaves, glass
@@ -46,7 +47,7 @@ pub(crate) struct Bits {
     /// Cells whose block has a collision box of its own (a slab, a fence): a bit per cell, and the block ids in cell
     /// order, so the body reads the real block there and collides with its box (`block::collider`).
     part: [u64; WORDS],
-    parts: Vec<(u16, u8)>,
+    parts: Vec<(u16, BlockId)>,
 }
 
 impl Bits {
@@ -106,6 +107,15 @@ impl Collision {
         self.chunks
             .get(&pos)
             .is_some_and(|bits| Bits::bit(&bits.occ, i))
+    }
+
+    /// Is the block at (x, y, z) solid? A chunk that has not arrived counts as air, so a thrown item falls through
+    /// unknown terrain until it arrives rather than stopping on it. Used by thrown items (`terrane_core::toss`).
+    pub(crate) fn solid_at(&self, x: i32, y: i32, z: i32) -> bool {
+        let (pos, i) = locate(x, y, z);
+        self.chunks
+            .get(&pos)
+            .is_some_and(|bits| Bits::bit(&bits.solid, i))
     }
 
     /// Has the finest-level chunk that holds `feet` arrived, and the one `reach` blocks below it? The body does not
@@ -177,7 +187,7 @@ fn locate(x: i32, y: i32, z: i32) -> (ChunkPos, usize) {
 impl Blocks for Collision {
     /// The core only asks whether a block is solid, water or neither, so the answer is one stone or water
     /// block id, or air. A chunk that has not arrived is stone: the body does not fall into unloaded ground.
-    fn block(&mut self, x: i32, y: i32, z: i32) -> u8 {
+    fn block(&mut self, x: i32, y: i32, z: i32) -> BlockId {
         let (pos, i) = locate(x, y, z);
         match self.chunks.get(&pos) {
             // Above the world's top nothing is ever generated: open sky, so flight has no ceiling.
@@ -669,7 +679,12 @@ mod tests {
         let g = ground as i32;
         let (cy_lo, cy_hi) = ((g - 40).max(0).div_euclid(32), (g + 20).div_euclid(32));
         for cy in cy_lo..=cy_hi {
-            let p = ChunkPos::new(0, -1, cy, -1);
+            let p = ChunkPos::new(
+                0,
+                (eye[0].floor() as i32).div_euclid(32),
+                cy,
+                (eye[2].floor() as i32).div_euclid(32),
+            );
             let bits = Bits::from_chunk(world.chunk(p));
             collision.insert(p, bits);
         }
@@ -687,9 +702,11 @@ mod tests {
             "the body did not land: feet at {}",
             p.body.feet[1]
         );
+        // The spawn eye is at standing height over the paving, so the body starts on the ground and stays there:
+        // no drop from the sky, and not sunk into the paving either.
         assert!(
-            start - p.body.feet[1] > 2.0,
-            "the body barely fell: {start} to {}",
+            (start - p.body.feet[1]).abs() < 0.05,
+            "the body moved from {start} to {}: the spawn eye is not at standing height over the ground",
             p.body.feet[1]
         );
         // The height `ground_under` gives for the spawn is where the fall really ends, so the set-down agrees.

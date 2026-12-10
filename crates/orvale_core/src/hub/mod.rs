@@ -10,6 +10,7 @@ pub mod collections;
 pub mod recipes;
 pub mod skills;
 pub mod sprites;
+pub mod viewer;
 pub mod workbench;
 
 use crate::buttons::Skill;
@@ -167,6 +168,22 @@ pub struct Slot {
     pub opens: Option<skills::HubSkill>,
     /// Clicking opens this category's page (the Collections grid).
     pub opens_category: Option<collections::Cat>,
+    /// Clicking opens this material's milestone page (a Collections item), by its key.
+    pub opens_material: Option<&'static str>,
+    /// A progress bar in the tooltip: milestone label, amount held, amount for the next milestone.
+    pub progress: Option<(String, u64, u64)>,
+    /// The tooltip's last line, when the slot has its own ("Click to view rewards").
+    pub hint: Option<&'static str>,
+    /// A locked slot still draws its real item, dimmed (Collections), instead of the "unknown" silhouette.
+    pub ghost: bool,
+    /// A number in the slot's bottom-right corner (a material's milestone), in the number face.
+    pub badge: Option<u32>,
+    /// A status colour for the slot's edge (a milestone: yellow now, red locked, green reached), locked or not.
+    pub status: Option<crate::theme::Rgb>,
+    /// What a milestone grants, as attribute rows with inline icons in its tooltip.
+    pub rewards: Vec<SlotReward>,
+    /// The real item the slot shows instead of its sprite (a recipe's output), when it has one.
+    pub stack: Option<crate::gameplay::inventory::Stack>,
 }
 
 impl Slot {
@@ -187,10 +204,42 @@ impl Slot {
             pips: None,
             opens: None,
             opens_category: None,
+            opens_material: None,
+            progress: None,
+            hint: None,
+            ghost: false,
+            badge: None,
+            status: None,
+            rewards: Vec::new(),
+            stack: None,
         }
+    }
+    fn item(mut self, stack: crate::gameplay::inventory::Stack) -> Slot {
+        self.stack = Some(stack);
+        self
     }
     fn opens_category(mut self, c: collections::Cat) -> Slot {
         self.opens_category = Some(c);
+        self
+    }
+    fn opens_material(mut self, key: &'static str) -> Slot {
+        self.opens_material = Some(key);
+        self
+    }
+    fn badge(mut self, n: u32) -> Slot {
+        self.badge = Some(n);
+        self
+    }
+    fn ghost(mut self) -> Slot {
+        self.ghost = true;
+        self
+    }
+    fn hint(mut self, h: &'static str) -> Slot {
+        self.hint = Some(h);
+        self
+    }
+    fn progress(mut self, label: impl Into<String>, have: u64, need: u64) -> Slot {
+        self.progress = Some((label.into(), have, need));
         self
     }
     fn locked_if(mut self, on: bool) -> Slot {
@@ -215,6 +264,21 @@ impl Slot {
     }
 }
 
+/// One reward line in a milestone's tooltip.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SlotReward {
+    /// A stat boost: drawn as an attribute row with the stat's icon and colour.
+    Stat {
+        stat: crate::stats::Stat,
+        name: String,
+        amount: u32,
+    },
+    /// A recipe it unlocks, by name.
+    Recipe(String),
+    /// Hearth XP (aqua, with a dark gray "+").
+    HearthXp(u32),
+}
+
 /// One page: chips for its header, and its slots in grid order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageView {
@@ -222,6 +286,11 @@ pub struct PageView {
     pub slots: Vec<Slot>,
     /// A line under the grid, when the page has something to explain (such as "click a skill").
     pub note: Option<&'static str>,
+}
+
+/// One material's page: its milestones as slots, in order.
+pub fn material_page(key: &str, p: &Profile) -> Option<PageView> {
+    collections::material(p, key)
 }
 
 /// A category's page (a Collections or Recipe Book category): its chips and its items, in grid order.
@@ -232,7 +301,7 @@ pub fn category_page(tile: Tile, cat: collections::Cat, p: &Profile) -> PageView
             PageView {
                 chips: vec![
                     ("Found", format!("{found} / {total}")),
-                    ("Tiers", COLLECTION_TIERS.len().to_string()),
+                    ("Milestones", COLLECTION_TIERS.len().to_string()),
                 ],
                 slots: collections::items(p, cat),
                 note: None,
@@ -300,7 +369,12 @@ fn hearth_sources(p: &Profile) -> [(&'static str, &'static str, &'static str, u3
             "5 per new material",
             found * 5,
         ),
-        ("log", "Collection tiers", "15 per tier reached", tiers * 15),
+        (
+            "log",
+            "Collection milestones",
+            "5 per milestone reached",
+            tiers * crate::gameplay::collection::HEARTH_XP_PER_MILESTONE,
+        ),
         ("profile", "Gear worn", "20 per piece equipped", gear * 20),
     ]
 }
@@ -367,7 +441,7 @@ fn perk_text(perk: Perk) -> &'static str {
 /// The sprite of a button skill.
 pub const fn skill_sprite(s: Skill) -> &'static str {
     match s {
-        Skill::General => "dust",
+        Skill::General => "skill_general",
         Skill::Farming => "sickle",
         Skill::Foraging => "axe",
         Skill::Mining => "pick",
@@ -433,7 +507,7 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
             "{} ready",
             recipe::all()
                 .iter()
-                .filter(|r| r.ready(&p.inventory))
+                .filter(|r| p.collections.recipe_unlocked(r.key) && r.ready(&p.inventory))
                 .count()
         ),
         Tile::Quests => format!("{} open", quests(p).iter().filter(|q| !q.locked).count()),
@@ -481,8 +555,18 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
                 v("Skills", "6".into()),
             ]
         }
-        Tile::Collections => vec![v("Tiers", COLLECTION_TIERS.len().to_string())],
-        Tile::Recipes => vec![v("Known", recipe::all().len().to_string())],
+        Tile::Collections => vec![v("Milestones", COLLECTION_TIERS.len().to_string())],
+        Tile::Recipes => vec![v(
+            "Known",
+            format!(
+                "{} / {}",
+                recipe::all()
+                    .iter()
+                    .filter(|r| p.collections.recipe_unlocked(r.key))
+                    .count(),
+                recipe::all().len()
+            ),
+        )],
         Tile::Quests => vec![v("Open", badge(tile, p))],
         Tile::Calendar => {
             let t = now();
@@ -1092,8 +1176,10 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
 
 /// A recipe as a Hearthbook slot: its icon, what it makes, and what it takes from the bag with how much is held.
 fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
-    let ready = r.ready(&p.inventory);
-    let (sprite, tag, text): (&'static str, String, String) = match r.makes {
+    // How many times the bag holds the recipe in full: the number the crafting Recipe Book shows with the stack.
+    let can = recipe::craftable(r, &p.inventory);
+    let ready = can > 0;
+    let (sprite, kind, text): (&'static str, String, String) = match r.makes {
         Makes::Gear(key) => match data::item(key) {
             Some(i) => (
                 match i.layer {
@@ -1102,11 +1188,7 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
                     Layer::Armour(_) => "profile",
                     Layer::Accessory(_) => "charm",
                 },
-                if ready {
-                    "Ready".into()
-                } else {
-                    layer_name(i.layer).into()
-                },
+                layer_name(i.layer).into(),
                 format!(
                     "Tier {} {}.",
                     roman(i.tier as u32),
@@ -1117,15 +1199,17 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
         },
         Makes::Items { key, count } => (
             item_sprite(key),
-            match (ready, item_block(key).is_some()) {
-                (true, _) => "Ready".into(),
-                (false, true) => "Block".into(),
-                (false, false) => "Material".into(),
+            if item_block(key).is_some() {
+                "Block".into()
+            } else {
+                "Material".into()
             },
             format!("Makes {count} {}.", recipe::kind_name(key)),
         ),
     };
-    let mut s = Slot::new(sprite, r.name, tag, text);
+    // The slot's small label is the craftable count, as the stack number is in the crafting book.
+    let tag = if ready { format!("x{can}") } else { kind };
+    let mut s = Slot::new(sprite, r.name, tag, text).item(r.output());
     for &(k, n) in r.ingredients {
         s = s.line(
             recipe::kind_name(k),
@@ -1206,8 +1290,10 @@ mod tests {
             let v = page(t, &p);
             assert!(v.slots.len() >= 3, "{t:?} has {} slots", v.slots.len());
             for s in &v.slots {
+                // A slot icon is a hub sprite, or one of Nate's skill glyphs (drawn by key in the book).
                 assert!(
-                    sprites::SPRITES.iter().any(|(k, _)| *k == s.sprite),
+                    sprites::SPRITES.iter().any(|(k, _)| *k == s.sprite)
+                        || crate::glyphs::skill_glyph(s.sprite).is_some(),
                     "{} sprite {}",
                     s.name,
                     s.sprite

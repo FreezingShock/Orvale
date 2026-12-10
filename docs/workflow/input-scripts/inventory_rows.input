@@ -1,0 +1,293 @@
+# Inventory rows, survival (audit for the #635 regression). Every row takes a left click and a right click, the hotbar
+# and the bag trade stacks both ways, shift-click on a material moves it between the hotbar and the bag rows, and the crafting grid holds
+# a material from the hand or from the selected hotbar cell. Each expect prints PASS or FAIL.
+# Coordinates at 1280x720: bag columns at x = 416 + 56*col; bag rows 0, 1, 2 at y = 402, 458, 514 (bag slots 9 to 35);
+# hotbar row at y = 584 (cell k is bag slot k); crafting cells at (673,204), (729,204), (673,260), (729,260).
+# Needs no settings. Run: see docs/workflow/scripted-input.md.
+wait_ms 6000
+mouse move 640 466
+wait 4
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 2500
+give orvale:oak_log 5
+wait_ms 1500
+key tap KeyE
+wait 30
+wait_ms 2000
+expect pack open
+expect slot hot 0 orvale:oak_log
+shot rows_before
+# Left click, hotbar to bag row 0: pick up from hotbar 0, place in bag slot 9.
+mouse move 416 584
+wait 4
+mouse move 416 584
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand held
+mouse move 416 402
+wait 4
+mouse move 416 402
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand empty
+expect slot bag 9 orvale:oak_log
+expect count orvale:oak_log 5
+# Left click, bag row 0 to bag row 1 (slot 26, the last column).
+mouse move 416 402
+wait 4
+mouse move 416 402
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand held
+mouse move 864 458
+wait 4
+mouse move 864 458
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand empty
+expect slot bag 26 orvale:oak_log
+# Left click, bag row 1 to bag row 2 (slot 27, the first column).
+mouse move 864 458
+wait 4
+mouse move 864 458
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand held
+mouse move 416 514
+wait 4
+mouse move 416 514
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand empty
+expect slot bag 27 orvale:oak_log
+# Left click, bag row 2 back to the hotbar's last cell (bag slot 8).
+mouse move 416 514
+wait 4
+mouse move 416 514
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand held
+mouse move 864 584
+wait 4
+mouse move 864 584
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand empty
+expect slot bag 8 orvale:oak_log
+expect slot hot 8 orvale:oak_log
+expect count orvale:oak_log 5
+# Left click, hotbar last cell back to hotbar cell 0, which is the selected key.
+mouse move 864 584
+wait 4
+mouse move 864 584
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand held
+mouse move 416 584
+wait 4
+mouse move 416 584
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand empty
+expect slot hot 0 orvale:oak_log
+expect count orvale:oak_log 5
+shot rows_after_left
+# Right click, hotbar 0 gives one item to the hand, then bag row 2 (slot 35) takes it.
+click right 416 584
+wait 10
+expect hand held
+expect count orvale:oak_log 4
+click right 864 514
+wait 10
+expect hand empty
+expect slot bag 35 orvale:oak_log
+expect count orvale:oak_log 5
+# Right click on bag slot 35 takes one (the hand is empty), and a right click on bag row 0 (slot 10) places it.
+click right 864 514
+wait 10
+expect hand held
+click right 472 402
+wait 10
+expect hand empty
+expect slot bag 10 orvale:oak_log
+expect count orvale:oak_log 5
+# Left click on the stack in slot 10 picks it up, a left click on bag row 1 (slot 19) places it.
+mouse move 472 402
+wait 4
+mouse move 472 402
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand held
+mouse move 472 458
+wait 4
+mouse move 472 458
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand empty
+expect slot bag 19 orvale:oak_log
+expect count orvale:oak_log 5
+# Shift-click on a material moves it the way Minecraft does (8 Dec): from the bag rows to the first free hotbar cell...
+key down ShiftLeft
+wait 4
+mouse move 472 458
+wait 4
+mouse move 472 458
+wait 3
+mouse down left
+mouse up left
+wait 10
+key up ShiftLeft
+wait 4
+expect hand empty
+expect slot bag 19 none
+expect slot hot 0 orvale:oak_log
+expect count orvale:oak_log 5
+# ...and from the hotbar back to the first free cell of the bag rows (slot 9). The crafting grid never takes it.
+key down ShiftLeft
+wait 4
+mouse move 416 584
+wait 4
+mouse move 416 584
+wait 3
+mouse down left
+mouse up left
+wait 10
+key up ShiftLeft
+wait 4
+expect hand empty
+expect slot hot 0 none
+expect slot bag 9 orvale:oak_log
+expect grid 0 none
+expect count orvale:oak_log 5
+# Put it back in bag slot 19 with two plain clicks, as before.
+mouse move 416 402
+wait 4
+mouse move 416 402
+wait 3
+mouse down left
+mouse up left
+wait 10
+mouse move 472 458
+wait 4
+mouse move 472 458
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand empty
+expect slot bag 19 orvale:oak_log
+expect count orvale:oak_log 5
+# Put the stack on hotbar cell 0 for the crafting checks below.
+mouse move 472 458
+wait 4
+mouse move 472 458
+wait 3
+mouse down left
+mouse up left
+wait 10
+mouse move 416 584
+wait 4
+mouse move 416 584
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand empty
+expect slot hot 0 orvale:oak_log
+# Crafting grid (8 Dec: its cells are real slots). Pick the stack up, a left click on cell 0 puts all 5 down there and the
+# hand is empty; nothing stays in the bag.
+mouse move 416 584
+wait 4
+mouse move 416 584
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand held
+mouse move 673 204
+wait 4
+mouse move 673 204
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand empty
+expect grid 0 orvale:oak_log 5
+expect count orvale:oak_log 0
+# A left click on the cell takes the stack back up, and a click on hotbar cell 0 puts it back.
+mouse move 673 204
+wait 4
+mouse move 673 204
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand held
+expect grid 0 none
+mouse move 416 584
+wait 4
+mouse move 416 584
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect hand empty
+expect count orvale:oak_log 5
+# A right click on the hotbar cell with an empty hand takes one log; a right click on cell 2 puts it down there.
+click right 416 584
+wait 10
+click right 673 260
+wait 10
+expect grid 2 orvale:oak_log 1
+expect count orvale:oak_log 4
+expect hand empty
+# A click on the cell and then on the hotbar cell brings it back: five again.
+mouse move 673 260
+wait 4
+mouse move 673 260
+wait 3
+mouse down left
+mouse up left
+wait 10
+mouse move 416 584
+wait 4
+mouse move 416 584
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect grid 2 none
+expect count orvale:oak_log 5
+shot crafting_after
+key tap KeyE
+wait 20
+expect pack closed
+log done
+quit

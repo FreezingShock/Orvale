@@ -9,6 +9,7 @@
 //! (`blocks::DEFS` and the biome blend), so a block of grass always matches the leaves of its biome.
 use crate::blocks::{self, DEFS};
 use terrane_core::art::{Art, Pattern as P};
+use terrane_core::block::BlockId;
 
 // Shared tones, so stone, cobble and the ores sit in one family.
 const STONE: [u8; 3] = [138, 135, 140];
@@ -28,11 +29,27 @@ fn log(bark: [u8; 3], bark_dark: [u8; 3], rings: [u8; 3]) -> Art {
 /// it (the biome greens, plants) and for anything this list does not name.
 pub fn art_for(name: &str, color: [u8; 3]) -> Art {
     // A slab is cut from its block and a fence is made of its plank: both wear that block's art.
-    if let Some(&(base, _, _)) = blocks::SLABS.iter().find(|s| s.1 == name || s.2 == name) {
+    // A stair wears its material's art, as a slab does: `birch_plank_stair_south_top` is birch planks.
+    if let Some(at) = name.find("_stair_") {
+        return art_for(&name[..at], color);
+    }
+    if let Some(&(base, _, _)) = blocks::SLABS
+        .iter()
+        .chain(blocks::TERRAIN_SLABS.iter())
+        .chain(blocks::TERRAIN2_SLABS.iter())
+        .find(|s| s.1 == name || s.2 == name)
+    {
         return art_for(base, color);
     }
     if let Some(&(plank, _)) = blocks::FENCES.iter().find(|f| f.1 == name) {
         return art_for(plank, color);
+    }
+    // A stair wears its material's art, as its slab and fence do: the name starts with the base's name.
+    if let Some(base) = blocks::STAIR_BASES
+        .iter()
+        .find(|b| name.starts_with(&format!("{b}_stair_")))
+    {
+        return art_for(base, color);
     }
     // A log lying along an axis wears its upright log's art. The grain (which faces show the rings) is set in `table`.
     if let Some(&(base, _, _)) = blocks::AXIS_LOGS
@@ -43,17 +60,25 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
     }
     match name {
         // Turf: the top is the grass colour itself, the sides hang a fringe of it over soil.
-        "grass" | "forest_grass" | "forest_light" | "olive_grass" | "olive_light"
-        | "pine_grass" | "pine_light" => {
+        "grass" | "forest_grass" | "forest_light" | "pine_grass" | "pine_light" => {
             Art::faces(P::Turf, P::TurfSide, P::UnderSoil, color, SOIL, SOIL_PEBBLE)
         }
         "worn_grass" => {
             Art::faces(P::Turf, P::TurfSide, P::UnderSoil, color, SOIL, SOIL_PEBBLE).contrast(104)
         }
         "dirt" => Art::same(P::Soil, SOIL, [94, 66, 58], SOIL_PEBBLE),
+        // The first terrain set: gravel-heavy steppe ground, rust-flecked needle litter, and three rocks.
+        "coarse_dirt" => Art::same(P::Pebbles, [136, 104, 76], [104, 80, 64], [176, 146, 110]),
+        "forest_floor" => Art::same(P::Soil, [84, 60, 48], [150, 92, 56], [56, 40, 40]),
+        "granite" => Art::same(P::Rock, [176, 150, 146], [212, 180, 170], [120, 108, 118]),
+        "andesite" => Art::same(P::Rock, [120, 118, 124], [132, 134, 140], [84, 84, 96]),
+        "slate" => Art::same(P::Layers, [96, 102, 118], [118, 126, 146], [70, 72, 92]),
+        // Diorite: salt-and-pepper speckle, light and dark grains. Calcite: pale, with faint veins.
+        "diorite" => Art::same(P::Grain, [196, 192, 198], [60, 58, 70], [236, 234, 240]),
+        "calcite" => Art::same(P::Veined, [226, 220, 206], [206, 198, 184], [196, 186, 174]),
         // Tilled dirt: the same soil, turned. Dry is lighter and drier; wet is darker, the same grain.
         "tilled_dirt" => Art::same(P::Soil, [122, 92, 66], [94, 70, 50], [146, 112, 82]).seed(5),
-        "wet_tilled_dirt" => Art::same(P::Soil, [34, 18, 22], [22, 10, 14], [52, 30, 34]).seed(5),
+        "wet_tilled_dirt" => Art::same(P::Soil, [74, 50, 60], [58, 38, 50], [96, 68, 80]).seed(5),
         "path" => Art::same(P::Plaster, [150, 124, 100], [118, 96, 80], [176, 152, 126]).seed(3),
         "packed_earth" => {
             Art::same(P::Plaster, [128, 98, 76], [100, 76, 64], [150, 124, 100]).seed(7)
@@ -205,23 +230,23 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
 }
 
 /// The art for a block id. An id past the table is flat magenta, as in `blocks::color`.
-pub fn art(id: u8) -> Art {
+pub fn art(id: BlockId) -> Art {
     blocks::def(id).map_or(Art::flat([255, 0, 255]), |d| art_for(d.name, d.color))
 }
 
 /// The packed art of every id, 0 to 255, for the block shader. Ids past the table are flat magenta.
-pub fn table() -> [[u32; 4]; 256] {
-    let mut t = [Art::flat([255, 0, 255]).pack(); 256];
+pub fn table() -> Vec<[u32; 4]> {
+    let mut t = vec![Art::flat([255, 0, 255]).pack(); terrane_core::block::ID_SPACE];
     for (i, slot) in t.iter_mut().enumerate().take(DEFS.len()) {
-        *slot = art(i as u8).pack();
+        *slot = art(i as BlockId).pack();
         // The grain bits (24 and 25 of the last word): which way a log lies, for the shader's ring faces.
-        slot[3] |= u32::from(terrane_core::block::grain_code(i as u8)) << 24;
+        slot[3] |= u32::from(terrane_core::block::grain_code(i as BlockId)) << 24;
     }
     t
 }
 
 /// The block's face colour for icons, drops and anything else drawn flat: the art's base colour.
-pub fn base(id: u8) -> [u8; 3] {
+pub fn base(id: BlockId) -> [u8; 3] {
     art(id).base
 }
 
@@ -277,8 +302,14 @@ pub const GALLERY: &[&str] = &[
     "peat",
     "lantern",
     "forest_grass",
-    "olive_grass",
     "pine_grass",
+    "coarse_dirt",
+    "forest_floor",
+    "granite",
+    "andesite",
+    "slate",
+    "diorite",
+    "calcite",
 ];
 
 /// Where the gallery stands: its north-west corner, high over open ground so nothing hides it.
@@ -290,7 +321,7 @@ const COL_STEP: i32 = 5;
 
 /// The blocks of the gallery: each block in `GALLERY` as a 4 by 4 patch two blocks tall, with one corner stepped down
 /// so a shot shows the top, two sides and an inner corner. Rows of `GALLERY_ROW` patches run along x.
-pub fn gallery_cells() -> Vec<([i32; 3], u8)> {
+pub fn gallery_cells() -> Vec<([i32; 3], BlockId)> {
     let mut out = Vec::new();
     for (i, name) in GALLERY.iter().enumerate() {
         let Some(id) = blocks::REGISTRY.id_of(name) else {
@@ -309,6 +340,63 @@ pub fn gallery_cells() -> Vec<([i32; 3], u8)> {
         }
     }
     out
+}
+
+/// Where the terrain lab stands (`TERRANE_TERRAIN_LAB`): a stone platform far from spawn, in a world that never saves.
+pub const TERRAIN_LAB_AT: [i32; 3] = [1100, 180, 1100];
+
+/// The terrain lab: the five terrain blocks in a row (cubes), their bottom slabs one row over and their top slabs
+/// a row beyond, all on one platform so the shot shows each form and its colour side by side.
+pub fn terrain_lab_cells() -> Vec<([i32; 3], BlockId)> {
+    let [x0, y0, z0] = TERRAIN_LAB_AT;
+    let at = |x: i32, y: i32, z: i32| [x0 + x, y0 + y, z0 + z];
+    let stone = blocks::REGISTRY.id_of("stone").unwrap_or(0);
+    let mut out = Vec::new();
+    for x in 0..=22 {
+        for z in -1..=11 {
+            out.push((at(x, -1, z), stone));
+        }
+    }
+    for (i, &(base, bottom, top)) in blocks::TERRAIN_SLABS
+        .iter()
+        .chain(blocks::TERRAIN2_SLABS.iter())
+        .enumerate()
+    {
+        let x = 1 + i as i32 * 3;
+        if let Some(id) = blocks::REGISTRY.id_of(base) {
+            out.push((at(x, 0, 1), id));
+        }
+        if let Some(id) = blocks::REGISTRY.id_of(bottom) {
+            out.push((at(x, 0, 4), id));
+        }
+        if let Some(id) = blocks::REGISTRY.id_of(top) {
+            out.push((at(x, 0, 7), id));
+        }
+    }
+    // The stairs of the five stair materials (granite to calcite), a south-facing bottom stair each, one row back.
+    for (i, base) in ["granite", "andesite", "slate", "diorite", "calcite"]
+        .iter()
+        .enumerate()
+    {
+        if let Some(id) = blocks::REGISTRY.id_of(&format!("{base}_stair_south")) {
+            out.push((at(1 + i as i32 * 3, 0, 10), id));
+        }
+    }
+    out
+}
+
+/// Camera poses for the terrain lab: eye, yaw and pitch, as the carpentry lab's are.
+pub fn terrain_lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = TERRAIN_LAB_AT;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    vec![
+        look("terrain_lab_front", [11.0, 4.5, -7.0], [11.0, 0.5, 4.0]),
+        look("terrain_lab_close", [4.0, 1.9, -2.5], [6.0, 0.5, 3.0]),
+    ]
 }
 
 /// Camera for gallery row `row`: eye, yaw and pitch, looking north (-z) and down at the row.
@@ -348,13 +436,7 @@ mod tests {
     #[test]
     fn grass_keeps_its_biome_colour() {
         // Leaves and ground grass share one colour per biome: the art must not change the grass colour.
-        for name in [
-            "grass",
-            "forest_grass",
-            "olive_grass",
-            "pine_grass",
-            "forest_light",
-        ] {
+        for name in ["grass", "forest_grass", "pine_grass", "forest_light"] {
             let id = blocks::REGISTRY.id_of(name).unwrap();
             assert_eq!(art(id).base, blocks::DEFS[id as usize].color, "{name}");
         }
@@ -375,9 +457,26 @@ mod tests {
     }
 
     #[test]
+    fn no_block_colour_is_near_black() {
+        // Same floor as the item swatches (item_forge.rs): a colour's channels must sum to more than 90. Shade is
+        // blue-purple, never black, so a block tone darker than this is an outlier to lift, not a style.
+        for (i, d) in DEFS.iter().enumerate() {
+            let a = art(i as BlockId);
+            // Flat blocks keep their table colour (air, water, glass, plants): that is not block art to tune here.
+            if a.top == P::Flat && a.side == P::Flat && a.bottom == P::Flat {
+                continue;
+            }
+            for c in [a.base, a.accent, a.accent2] {
+                let sum: u32 = c.iter().map(|&v| v as u32).sum();
+                assert!(sum > 90, "{} has a near-black colour {c:?}", d.name);
+            }
+        }
+    }
+
+    #[test]
     fn table_is_magenta_past_the_blocks() {
         let t = table();
-        assert_eq!(t[255][0] & 0xff_ffff, 0xff_00ff);
+        assert_eq!(t[t.len() - 1][0] & 0xff_ffff, 0xff_00ff);
         assert_eq!(t[0][3] & 0xff, 128);
     }
 }

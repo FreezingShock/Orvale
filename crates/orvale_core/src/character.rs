@@ -25,6 +25,16 @@ pub enum Kind {
 impl Kind {
     pub const ALL: [Kind; 4] = [Kind::Delver, Kind::Forgewright, Kind::Warden, Kind::Elder];
 
+    /// The colour of this dwarf's hands, for a fist closed on a held tool (the Forgewright wears heavy gloves).
+    pub fn hand_rgb(self) -> Rgb {
+        match self {
+            Kind::Delver => [0xE2, 0xAA, 0x86],
+            Kind::Forgewright => [0x4A, 0x3A, 0x34],
+            Kind::Warden => [0xE6, 0xB4, 0x90],
+            Kind::Elder => [0xE0, 0xAC, 0x90],
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Kind::Delver => "Delver",

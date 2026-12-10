@@ -3,6 +3,7 @@
 //! own cell, so a tree that crosses a chunk edge comes out the same from both chunks.
 //! Generic on purpose: no landmark, UI or story names here. The look (which species sit where, and
 //! their colors) is the theme described in `docs/game/TREES.md`.
+use crate::block::BlockId;
 use crate::{
     block::{self, Axis, Block as B},
     noise::rand,
@@ -46,11 +47,11 @@ pub const SPECIES: [Species; 9] = [
 /// The block id a species' wood is placed as, when the game gave it one (`set_wood_id`); 0 means "none, use
 /// `Species::wood`". The id is only what lands in a level-0 chunk: the coarse levels keep the plain wood block, which
 /// is hidden under the leaves anyway.
-static WOOD_IDS: [std::sync::atomic::AtomicU8; 9] =
-    [const { std::sync::atomic::AtomicU8::new(0) }; 9];
+static WOOD_IDS: [std::sync::atomic::AtomicU16; 9] =
+    [const { std::sync::atomic::AtomicU16::new(0) }; 9];
 
 /// Gives a species its own wood block id. Called once at start, before any chunk is generated.
-pub fn set_wood_id(species: Species, id: u8) {
+pub fn set_wood_id(species: Species, id: BlockId) {
     if let Some(i) = SPECIES.iter().position(|&s| s == species) {
         WOOD_IDS[i].store(id, std::sync::atomic::Ordering::Relaxed);
     }
@@ -59,19 +60,19 @@ pub fn set_wood_id(species: Species, id: u8) {
 impl Species {
     /// The wood block id of the trunk and branches as the world stores it: the game's own block for this species
     /// when it set one, else `wood()`.
-    pub fn wood_id(self) -> u8 {
+    pub fn wood_id(self) -> BlockId {
         let set = SPECIES.iter().position(|&s| s == self).map_or(0, |i| {
             WOOD_IDS[i].load(std::sync::atomic::Ordering::Relaxed)
         });
         if set != 0 {
             set
         } else {
-            self.wood() as u8
+            self.wood() as BlockId
         }
     }
     /// The wood id of a trunk or branch that lies along `axis` (`block::axis_variant`); the upright id when the wood
     /// has no variant for that axis.
-    pub fn wood_id_along(self, axis: Axis) -> u8 {
+    pub fn wood_id_along(self, axis: Axis) -> BlockId {
         let id = self.wood_id();
         block::axis_variant(id, axis).unwrap_or(id)
     }
@@ -90,7 +91,8 @@ impl Species {
             (Species::Spruce, _) => [B::LeafPine, B::LeafPineLight],
             (Species::Palm, _) => [B::Palm, B::Palm],
             (_, Biome::Forest) => [B::LeafForest, B::LeafForestLight],
-            (_, Biome::Autumn) => [B::LeafOlive, B::LeafOliveLight],
+            // Autumn leaves are the one blended leaf: they take the autumn grass colour, shade and all.
+            (_, Biome::Autumn) => [B::LeafOlive, B::LeafOlive],
             (_, Biome::Marsh) => [B::LeafPine, B::LeafPineLight],
             _ => [B::LeafMeadow, B::LightLeaf],
         }
@@ -489,19 +491,57 @@ fn clump(
     rv: f32,
     leaf_at: &mut dyn FnMut(&mut Rolls) -> B,
 ) {
-    let ri = rh.ceil() as i32;
-    let vi = rv.ceil() as i32;
+    // A clump is a blob, not one ellipsoid: the main body plus two smaller lobes pushed off-centre, so the outline
+    // bulges and dents like a modded tree's crown instead of reading as a rounded box. Edge cells drop out more
+    // often near the rim (missing corners), and a few cells just past the rim are kept (stray tufts).
+    let lobes: [(f32, f32, f32, f32); 2] = [0, 1].map(|_| {
+        let ang = r.f() * std::f32::consts::TAU;
+        let off = 0.35 * rh;
+        (
+            off * ang.cos(),
+            (r.f() - 0.3) * 0.5 * rv,
+            off * ang.sin(),
+            0.65 + 0.15 * r.f(),
+        )
+    });
+    // The blob's "distance": the smallest of the body's and the lobes' scaled ellipsoid distances.
+    let blob = |dx: f32, dy: f32, dz: f32| {
+        let mut e = (dx * dx + dz * dz) / (rh * rh) + (dy * dy) / (rv * rv);
+        for &(lx, ly, lz, k) in &lobes {
+            let (ax, ay, az) = (dx - lx, dy - ly, dz - lz);
+            let el = (ax * ax + az * az) / (rh * rh * k * k) + (ay * ay) / (rv * rv * k * k);
+            e = e.min(el);
+        }
+        e
+    };
+    let ri = (rh * 1.2).ceil() as i32;
+    let vi = (rv * 1.2).ceil() as i32;
     for dy in -vi..=vi {
         for dx in -ri..=ri {
             for dz in -ri..=ri {
-                let e = (dx * dx + dz * dz) as f32 / (rh * rh) + (dy * dy) as f32 / (rv * rv);
-                if e > 1.0 {
+                let (x, z) = (c.0 + dx, c.2 + dz);
+                if x.abs() > MAX_REACH || z.abs() > MAX_REACH || c.1 + dy > MAX_HEIGHT {
                     continue;
                 }
-                if e > 0.55 && r.f() < 0.2 {
+                let e = blob(dx as f32, dy as f32, dz as f32);
+                let roll = r.f();
+                if e > 1.3 {
                     continue;
                 }
-                out.push((c.0 + dx, c.1 + dy, c.2 + dz, leaf_at(r)));
+                // Just past the rim: an occasional stray tuft.
+                if e > 1.0 && roll > 0.12 {
+                    continue;
+                }
+                // The rim: drop out more the farther out, so corners go missing.
+                if e > 0.55 && e <= 1.0 && roll < 0.15 + 0.35 * (e - 0.55) / 0.45 {
+                    continue;
+                }
+                // The core: about a third of the cells go, so the crown has air pockets inside and light and sky
+                // show through its holes instead of landing on the next leaf face (Nate, 10 Dec: see-through).
+                if e <= 0.55 && roll < 0.33 {
+                    continue;
+                }
+                out.push((x, c.1 + dy, z, leaf_at(r)));
             }
         }
     }

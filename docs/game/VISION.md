@@ -10,13 +10,13 @@ The area plans say how each part is built. This file says what the game should b
 - A cozy medieval village in autumn, at the origin. The Orvale look: sunset palette, blue-purple shade (never black),
   Marcellus and Spectral type, the cairn mark.
 - Everything is close, and the map feels rich.
-- An incremental loop: six skill buttons train six skills, each skill has many stats, gear multiplies them, and new areas open
-  as skill levels rise.
+- An incremental loop: skill buttons train seven skills (Combat, Mining, Foraging, Farming, Fishing, Enchanting, Carpentry;
+  6 Dec), each skill has many stats, gear multiplies them, and new areas open as skill levels rise.
 
 ## The world
 
-- **Spawn is always the autumn village biome, for every seed** (5 Dec). Today some seeds spawn in marsh, snow or desert, so this
-  changes world generation at spawn.
+- **Spawn biome is picked by the seed, and the spawn village is themed to it** (6 Dec, supersedes the 5 Dec "always autumn" line).
+  Landmarks still exist once.
 - **Rain in spring: yes** (5 Dec). **No snow tint on desert and steppe in winter** (5 Dec).
 - Terrain is endless. Each landmark exists once, on every seed (5 Dec: "unique only").
 - **A huge open mining area.** Mining faces run along its walls. Landmarks sit around it, such as a forge and a castle (5 Dec).
@@ -28,7 +28,7 @@ The area plans say how each part is built. This file says what the game should b
 
 ## Skills and progression
 
-- Six skills, driven by six buttons: Farming, Foraging, Mining, Combat, Fishing and General. Each skill has many stats
+- Seven skills, driven by skill buttons: Combat, Mining, Foraging, Farming, Fishing, Enchanting and Carpentry (6 Dec). Each skill has many stats
   (`docs/plans/skill-stats.md`, PR #335, replaces the old 50-stat design in PR #95).
 - **Unlocks come in groups at low levels**, so a new player learns the processing steps one group at a time. Progression
   should make sense, and every level should be reachable by play (5 Dec).

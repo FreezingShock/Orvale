@@ -2,6 +2,7 @@
 //! The launcher is a windows-subsystem program, so any console child it starts would get a window of its
 //! own unless it is told not to. Every child goes through `quiet`.
 use orvale_core::history::{self, Commit};
+use orvale_core::patch_notes;
 use orvale_core::update::{self, Status};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -27,6 +28,8 @@ pub enum Event {
     Checked(Status),
     /// The update feed: recent commits on origin/main, newest first.
     History(Vec<Commit>),
+    /// Player notes from the PR bodies of the same commits (`orvale_core::patch_notes`).
+    Notes(orvale_core::patch_notes::Notes),
     /// A new stage started, with the overall progress (0 to 1) at its start.
     Stage { label: &'static str, progress: f32 },
     /// One line of output from git or cargo, shown under the bar.
@@ -51,10 +54,15 @@ pub fn check(root: PathBuf, tx: Sender<Event>) {
             let _ = done_tx.send(fetch_and_count(&worker_root));
         });
         match done_rx.recv_timeout(Duration::from_secs(20)) {
-            Ok((status, log)) => {
+            Ok((status, log, bodies)) => {
                 if let Some(text) = log {
                     let _ = history::save_cache(&text);
                     let _ = tx.send(Event::History(history::parse_log(&text)));
+                }
+                if let Some(text) = bodies {
+                    let tsv = patch_notes::tsv_from_log(&text);
+                    let _ = patch_notes::save_cache(&tsv);
+                    let _ = tx.send(Event::Notes(patch_notes::parse_tsv(&tsv)));
                 }
                 let _ = tx.send(Event::Checked(status));
             }
@@ -68,9 +76,12 @@ pub fn check(root: PathBuf, tx: Sender<Event>) {
 }
 
 /// The status against origin/main, and the `git log` text when origin was reached.
-fn fetch_and_count(root: &Path) -> (Status, Option<String>) {
-    if let Err(e) = git(root, &["fetch", "--quiet", "--tags", "origin", "main"]) {
-        return (Status::Offline(first_line(&e)), None);
+fn fetch_and_count(root: &Path) -> (Status, Option<String>, Option<String>) {
+    // An explicit refspec writes refs/remotes/origin/main even in a single-branch clone, where a bare `fetch origin main`
+    // updates only FETCH_HEAD and origin/main is missing or stale (the badge then read "Up to date" 86 commits behind).
+    let main = "+refs/heads/main:refs/remotes/origin/main";
+    if let Err(e) = git(root, &["fetch", "--quiet", "--tags", "origin", main]) {
+        return (Status::Offline(first_line(&e)), None, None);
     }
     let log = git(
         root,
@@ -82,6 +93,19 @@ fn fetch_and_count(root: &Path) -> (Status, Option<String>) {
             history::LOG_FORMAT,
             "--no-merges",
             "--date=format:%Y-%m-%d %H:%M",
+        ],
+    )
+    .ok();
+    // The PR bodies of the same commits, for the author's own player notes.
+    let bodies = git(
+        root,
+        &[
+            "log",
+            "origin/main",
+            "-n",
+            "200",
+            patch_notes::BODY_FORMAT,
+            "--no-merges",
         ],
     )
     .ok();
@@ -102,7 +126,7 @@ fn fetch_and_count(root: &Path) -> (Status, Option<String>) {
         }
         (other, _) => other,
     };
-    (status, log)
+    (status, log, bodies)
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
@@ -134,11 +158,31 @@ fn first_line(text: &str) -> String {
 /// Windows does not let a running exe be overwritten.
 pub fn update(root: PathBuf, tx: Sender<Event>) {
     thread::spawn(move || {
-        let result = (|| -> Result<(), String> {
+        let result = (|| -> Result<bool, String> {
             stage(&tx, "Switching to main", 0.0);
             run_streamed(&root, "git", &["switch", "main"], &tx, 0.0, 0.0)?;
+            // The commit the last good build was made from, read before the pull moves HEAD.
+            let built_before = read_target(&root, update::BUILT_HEAD_FILE);
             stage(&tx, "Pulling the latest main", 0.05);
             run_streamed(&root, "git", &["pull", "--ff-only"], &tx, 0.05, 0.0)?;
+            let head = git(&root, &["rev-parse", "HEAD"])?.trim().to_string();
+            // The version is read at run time, so it is written before the build decision: a docs-only pull shows
+            // its new tag and hash with no rebuild.
+            write_version_file(&root)?;
+            write_history_file(&root)?;
+            // Unknown changes count as a launcher change, so the launcher is rebuilt when we cannot tell.
+            let mut launcher_changed = true;
+            if let Some(changed) = built_before.and_then(|b| changed_paths(&root, &b, &head)) {
+                launcher_changed = changed.iter().any(|p| affects_launcher(p));
+                if update::docs_only(&changed.iter().map(String::as_str).collect::<Vec<_>>()) {
+                    stage(
+                        &tx,
+                        "Only docs changed, so the game does not need a rebuild",
+                        1.0,
+                    );
+                    return Ok(false);
+                }
+            }
             stage(&tx, "Building the game", 0.1);
             run_streamed(
                 &root,
@@ -148,7 +192,7 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
                 0.1,
                 0.8,
             )?;
-            Ok(())
+            Ok(launcher_changed)
         })();
         // Record the outcome against the commit now checked out, so a failed build keeps Play locked
         // (`fetch_and_count` reads these files), and a good build clears the failure.
@@ -157,9 +201,17 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
             let target = root.join("target");
             let _ = std::fs::create_dir_all(&target);
             match result {
-                Ok(()) => {
-                    let _ =
-                        std::fs::write(target.join(update::BUILT_HEAD_FILE), format!("{head}\n"));
+                Ok(launcher_changed) => {
+                    // When the launcher's own code changed, the stamp is left out. The start script then sees no
+                    // matching build and rebuilds the launcher too, instead of starting the old launcher.
+                    if launcher_changed {
+                        let _ = std::fs::remove_file(target.join(update::BUILT_HEAD_FILE));
+                    } else {
+                        let _ = std::fs::write(
+                            target.join(update::BUILT_HEAD_FILE),
+                            format!("{head}\n"),
+                        );
+                    }
                     let _ = std::fs::remove_file(target.join(update::FAILED_HEAD_FILE));
                 }
                 Err(_) => {
@@ -169,10 +221,73 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
             }
         }
         let _ = tx.send(match result {
-            Ok(()) => Event::Updated,
+            Ok(_) => Event::Updated,
             Err(e) => Event::Failed(e),
         });
     });
+}
+
+/// Whether a changed file is part of the launcher's own build: its crate, the shared core crate, the workspace
+/// manifests or the start scripts.
+fn affects_launcher(path: &str) -> bool {
+    path.starts_with("crates/orvale_launcher/")
+        || path.starts_with("crates/orvale_core/")
+        || path.starts_with("scripts/")
+        || path == "Cargo.toml"
+        || path == "Cargo.lock"
+}
+
+/// The files that differ between two commits, or None when git cannot say (a commit it does not have).
+fn changed_paths(root: &Path, from: &str, to: &str) -> Option<Vec<String>> {
+    let out = git(root, &["diff", "--name-only", from, to]).ok()?;
+    Some(out.lines().map(str::to_string).collect())
+}
+
+/// Write `target/release/updates.tsv`: the update history of HEAD, in the format the game reads. Written only when the
+/// checkout has full history and tags (the same test the build used), so a shallow checkout keeps the build-time copy.
+fn write_history_file(root: &Path) -> Result<(), String> {
+    let log = git(
+        root,
+        &[
+            "log",
+            "-n",
+            "1000",
+            "--no-merges",
+            "--date=format:%Y-%m-%d %H:%M",
+            "--format=%h%x09%ad%x09%s%x09%D",
+        ],
+    )?;
+    if log.lines().count() < 50 || !log.contains("tag: v") {
+        return Ok(());
+    }
+    let dir = root.join("target").join("release");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
+    std::fs::write(
+        dir.join(orvale_core::history::HISTORY_FILE),
+        format!("{log}\n"),
+    )
+    .map_err(|e| format!("Could not write the update history: {e}"))
+}
+
+/// Write `target/release/version.txt`: the newest tag and the short hash of HEAD. The game and the launcher read it at
+/// run time (`orvale_core::version`), so the version they show follows the checkout without a rebuild.
+fn write_version_file(root: &Path) -> Result<(), String> {
+    let tag = git(
+        root,
+        &["describe", "--tags", "--match", "v[0-9]*", "--abbrev=0"],
+    )
+    .map(|t| t.trim().trim_start_matches('v').to_string())
+    .unwrap_or_default();
+    let hash = git(root, &["rev-parse", "--short=7", "HEAD"])?
+        .trim()
+        .to_string();
+    let dir = root.join("target").join("release");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
+    std::fs::write(
+        dir.join(orvale_core::version::VERSION_FILE),
+        orvale_core::version::file_text(&tag, &hash),
+    )
+    .map_err(|e| format!("Could not write the version file: {e}"))
 }
 
 /// Read a small text file under `target/`, trimmed. Missing files give None.

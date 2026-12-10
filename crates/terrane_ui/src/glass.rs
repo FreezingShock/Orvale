@@ -168,8 +168,8 @@ impl Glass {
         });
         let pass_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("glass pass"),
-            bind_group_layouts: &[&pass_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&pass_layout)],
+            immediate_size: 0,
         });
         let blur_target = |format| {
             Some(wgpu::ColorTargetState {
@@ -197,7 +197,7 @@ impl Glass {
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache: None,
             })
         };
@@ -207,8 +207,8 @@ impl Glass {
         let panel_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("glass panel"),
-                bind_group_layouts: &[&panel_layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(&panel_layout)],
+                immediate_size: 0,
             });
         let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4];
         let panel = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -217,11 +217,11 @@ impl Glass {
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_panel"),
-                buffers: &[wgpu::VertexBufferLayout {
+                buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Instance>() as wgpu::BufferAddress,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &attrs,
-                }],
+                })],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
@@ -238,7 +238,7 @@ impl Glass {
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
 
@@ -387,11 +387,13 @@ impl Glass {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: dst,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
                     },
                 })],
+                multiview_mask: None,
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
@@ -451,11 +453,13 @@ impl Glass {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view,
                 resolve_target: None,
+                depth_slice: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
                 },
             })],
+            multiview_mask: None,
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,

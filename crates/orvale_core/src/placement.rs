@@ -8,15 +8,13 @@
 //! The grass-like sprites (`TINTED`) are drawn in the colour of the ground block of their biome, so the plants
 //! read as the ground under them (the same colour the ground and the leaves share).
 use std::collections::HashMap;
-#[cfg(test)]
-use terrane_core::SEA;
 use terrane_core::{
     block::COLORS,
     fine::{Place, Prop},
     noise::{fbm, hash, rand, smoothstep},
     plan::WorldPlan,
-    terrain::{grass_for, Biome, Column},
-    CS,
+    terrain::{grass_color, grass_for, Biome, Column},
+    CS, SEA,
 };
 
 // Salts for this module. Any value that no other salt uses; changing one re-rolls that choice for every seed.
@@ -80,9 +78,13 @@ pub const BIOMES: [Biome; 10] = [
     Biome::Snow,
 ];
 
-/// The colour a biome's tinted plants take: its ground block's colour.
+/// The colour a biome's tinted plants take: its grass colour, the same one its ground and leaves take. The desert
+/// keeps the meadow green its plants have always had (its ground is straw, and its tufts are not).
 pub fn ground_tint(biome: Biome) -> [u8; 3] {
-    COLORS[grass_for(biome) as usize]
+    match biome {
+        Biome::Desert => COLORS[grass_for(biome) as usize],
+        _ => grass_color(biome),
+    }
 }
 
 /// The distinct ground colours of `BIOMES`, in a fixed order.
@@ -129,10 +131,10 @@ fn rules(biome: Biome) -> Option<Rules> {
     Some(match biome {
         Biome::Meadow => Rules {
             density: 1.0,
-            patch_lo: 0.39,
+            patch_lo: 0.30,
             flower_lo: 0.44,
             lush: 0.10,
-            fill: (0.45, 0.95),
+            fill: (0.60, 0.95),
             mix: &[("grass_tall", 58), ("grass_short", 42)],
             flowers: 0.55,
             flower_mix: &[
@@ -350,11 +352,37 @@ fn sparse(name: &'static str) -> &'static str {
 ///
 /// Plants come in clumps: a cover field decides where grass grows at all, a jittered grid of clumps (6 blocks)
 /// gives each its own fill, kind and lightness, and thin variants sit at clump edges and in sparse clumps.
+/// The biome whose plant rules apply to a column. Beach-biome ground that the sand rule left as grass is coastal
+/// meadow, so it takes the meadow rules; the beach rules stay for the sand's own (grass_dry) edge.
+fn plant_biome(c: &Column) -> Biome {
+    if c.biome == Biome::Beach && c.top == terrane_core::block::Block::Grass {
+        Biome::Meadow
+    } else {
+        c.biome
+    }
+}
+
 pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<Placed> {
-    if c.height <= c.water + 1 || c.top != grass_for(c.biome) {
+    let biome = plant_biome(c);
+    // Standing water (a river, lake or the sea under the ground) keeps plants off its edge. Dry ground at the sea's
+    // level is not water: the default water level is the sea, so it is not counted as wet (10 Dec 2026).
+    let wet = c.height <= c.water + 1 && (c.water > SEA || c.height < SEA);
+    if wet || c.top != grass_for(biome) {
         return None;
     }
-    let rules = rules(c.biome)?;
+    // The desert's olive patches were bare ground before they became grass (8 Dec 2026): keep them bare, so the
+    // desert does not turn green. The same field the terrain uses picks them.
+    if c.biome == Biome::Desert
+        && fbm(
+            seed ^ terrane_core::salt::DESERT_PATCH,
+            x as f32 * 0.06,
+            z as f32 * 0.06,
+            2,
+        ) > 0.56
+    {
+        return None;
+    }
+    let rules = rules(biome)?;
     // Trees shade the ground: fewer plants under them.
     let density = rules.density * (1.0 - 0.6 * c.tree_density.clamp(0.0, 1.0));
     // The cheapest test first: one hash decides most columns before any noise is read.
@@ -382,11 +410,17 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
     // Lusher near the spawn: the cover starts lower there and the effect fades out by LUSH_END blocks.
     let home = 1.0 - smoothstep(LUSH_START, LUSH_END, ((x * x + z * z) as f32).sqrt());
     let patch_lo = rules.patch_lo - rules.lush * home;
-    let cover = smoothstep(
-        patch_lo,
-        patch_lo + 0.16,
-        fbm(seed ^ S_COVER, fx * 0.05, fz * 0.05, 3),
-    );
+    // Low flat meadow near the sea (within 6 blocks of it) has no bare gaps: the cover field only thins the plants
+    // on higher or farther ground (10 Dec 2026, seed 1675 flats).
+    let cover = if c.biome == Biome::Meadow && c.height <= SEA + 6 {
+        1.0
+    } else {
+        smoothstep(
+            patch_lo,
+            patch_lo + 0.16,
+            fbm(seed ^ S_COVER, fx * 0.05, fz * 0.05, 3),
+        )
+    };
     if roll >= density * rules.fill.1 * cover {
         return None;
     }
@@ -455,6 +489,7 @@ pub fn jitter(seed: u64, x: i32, z: i32) -> Place {
         dz: off(S_JITTER_Z),
         turn: rand(seed ^ S_TURN, x, z) * std::f32::consts::TAU,
         scale: 1.0,
+        dy: 0.0,
     }
 }
 
@@ -534,6 +569,9 @@ mod tests {
             biome,
             tree_density: 0.0,
             grass: ground_tint(biome),
+            cover: 0,
+            rock: 0,
+            deep: 0,
         }
     }
 
@@ -570,8 +608,10 @@ mod tests {
         for b in [Biome::Desert, Biome::Snow, Biome::Beach] {
             assert!(total(b) < 0.06, "{b:?} covered {}", total(b));
         }
+        // Nathan wants lots of grass at Minecraft-like density (5 Dec and 10 Dec 2026), so the meadow cap is 0.65 (measured 0.61).
+        // The old 0.55 cap predates the clump fill floor of 0.60 below; the spec's 22 to 28 percent target was dropped.
         assert!(
-            total(Biome::Meadow) > 0.30 && total(Biome::Meadow) < 0.55,
+            total(Biome::Meadow) > 0.30 && total(Biome::Meadow) < 0.65,
             "meadow covered {}",
             total(Biome::Meadow)
         );
@@ -611,8 +651,9 @@ mod tests {
     #[test]
     fn nothing_grows_on_water_paths_or_inside_a_landmark() {
         let plan = WorldPlan::new(7);
+        // Ground under the sea stays bare. Ground exactly at the sea's level with no standing water is dry (10 Dec 2026).
         let mut c = column(Biome::Meadow);
-        c.height = SEA;
+        c.height = SEA - 1;
         assert!((0..2000).all(|x| place(7, &plan, x + 4000, 4000, &c).is_none()));
         let mut c = column(Biome::Meadow);
         c.top = Block::Stone;
@@ -746,6 +787,9 @@ mod cover_report {
                 biome: b,
                 tree_density: 0.0,
                 grass: ground_tint(b),
+                cover: 0,
+                rock: 0,
+                deep: 0,
             };
             let n = (4000..4300)
                 .flat_map(|z| (4000..4300).map(move |x| (x, z)))

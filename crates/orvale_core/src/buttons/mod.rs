@@ -207,7 +207,8 @@ impl Attribute {
             Attribute::Strength => 10.0,
             Attribute::Defense => 0.0,
             Attribute::Luck => 0.0,
-            Attribute::Reach => 4.5,
+            // Blocks. The break, place and use reach of a new player (was 6 in the world, 4.5 here).
+            Attribute::Reach => 7.5,
         }
     }
 }

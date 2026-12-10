@@ -36,7 +36,8 @@ Engine code only: no Orvale names, UI text or story here (see `CLAUDE.md`).
 | `mesher.rs` | Batch meshing: `threads()`, `batch_size()`, `build`, and `build_one` (one chunk: mesh, expand, water, glass, lamps, collision bits, plants). `Built` is one finished chunk. |
 | `mesh.rs` | `Vertex` (16 bytes; the alpha byte holds face bits 0 to 2, leaf mode bits 3 to 5, occlusion bits 6 and 7), the leaf and shell constants, `expand` (packed quads to triangles, split along the darker diagonal). |
 | `glass.rs` | `vertices` (glass quads to triangles, alpha = face) and `Pass` (the glass draw, chunks farthest first). `water.rs` calls `Pass`. |
-| `water.rs`, `water.wgsl` | Water surface, glass draw, light shafts (`shaft_vertices`, `ShaftVertex`), and the seabed props (their own `PropVertex` pipeline; roadmap S11 is not done). |
+| `godrays.rs`, `godrays.wgsl` | Screen-space god rays: one additive pass after the water, reading the depth buffer. |
+| `water.rs`, `water.wgsl` | Water surface, glass draw, and the seabed props (their own `PropVertex` pipeline; roadmap S11 is not done). |
 | `render/mod.rs` | `Gpu` (device, surface, pipelines, buffers, per-window state), `Globals`, `make_pipeline`, `PROP_LOD`, `pack_lamps`. |
 | `render/setup.rs` | `Gpu::new`: adapter, device, surface, shadow map, every pipeline, the `PropLayer`. Includes `../shader.wgsl`. |
 | `render/draw.rs` | `Gpu::draw`: shadow pass, culling, sky, opaque, leaves, ground plants, water (with glass and shafts), figures and the target outline, the liquid-glass blur for menus, the pause menu, capture copy, present. |

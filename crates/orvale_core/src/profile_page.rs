@@ -23,12 +23,6 @@ const fn line(name: &'static str, per_level: f32, percent: bool) -> Attribute {
     }
 }
 
-const GENERAL: &[Attribute] = &[
-    line("Health", 5.0, false),
-    line("Speed", 0.2, true),
-    line("Crit Chance", 0.1, true),
-    line("Crit Damage", 0.5, true),
-];
 const COMBAT: &[Attribute] = &[
     line("Damage", 0.6, true),
     line("Attack Speed", 0.15, true),
@@ -57,28 +51,6 @@ const FISHING: &[Attribute] = &[
     line("Line Strength", 0.05, false),
 ];
 
-/// The stat an attribute stands for, so its tooltip row can show that stat's icon and colour. Names with no stat yet
-/// return `None` and show the shared fallback icon.
-pub fn stat_of(name: &str) -> Option<crate::stats::Stat> {
-    use crate::stats::Stat;
-    Some(match name {
-        "Health" => Stat::Health,
-        "Speed" => Stat::Speed,
-        "Crit Chance" => Stat::CritChance,
-        "Crit Damage" => Stat::CritDamage,
-        "Damage" => Stat::Strength,
-        "Attack Speed" => Stat::AttackSpeed,
-        "Mining Speed" => Stat::MiningSpeed,
-        "Breaking Power" => Stat::BreakingPower,
-        "Mining Fortune" | "Ore Luck" => Stat::MiningFortune,
-        "Chop Power" => Stat::ChopPower,
-        "Sapling Luck" => Stat::ForagingFortune,
-        "Crop Yield" => Stat::FarmingFortune,
-        "Bite Speed" | "Catch Luck" => Stat::FishingSpeed,
-        _ => return None,
-    })
-}
-
 /// The colour an attribute's name shows in the hover list. Each name has its own hue, from the Orvale palette.
 pub fn tint(name: &str) -> Rgb {
     crate::stats::REGISTRY
@@ -90,7 +62,8 @@ pub fn tint(name: &str) -> Rgb {
 /// The attribute lines a skill's slot lists, in order.
 pub fn lines(skill: Skill) -> &'static [Attribute] {
     match skill {
-        Skill::General => GENERAL,
+        // General lists the body and bonus stats: `stats::page_stats`, the same list its subpage shows.
+        Skill::General => &[],
         Skill::Combat => COMBAT,
         Skill::Mining => MINING,
         Skill::Foraging => FORAGING,
@@ -402,6 +375,11 @@ mod tests {
     #[test]
     fn every_skill_has_lines_and_unique_names() {
         for skill in Skill::ALL {
+            // General's list is `stats::page_stats`, so only the skills have lines here.
+            if skill == Skill::General {
+                assert!(lines(skill).is_empty());
+                continue;
+            }
             let names: Vec<_> = lines(skill).iter().map(|a| a.name).collect();
             assert!(!names.is_empty());
             let mut sorted = names.clone();
@@ -418,15 +396,18 @@ mod tests {
     }
 }
 
-/// One clear, saturated colour per skill for Your Profile: the slot edge, the wash behind the icon and the card's
-/// header. These replace the muted sunset accents on this page, which read too low in contrast.
+/// One colour per skill for Your Profile: the slot edge, the wash behind the icon and the card's header. It is the
+/// colour of the skill's attribute group, from the chat palette (`chat_palette.rs`), so the tile, its icon and the
+/// attribute page behind it all agree (Nate, 10 Dec 2026).
 pub fn skill_hue(skill: Skill) -> Rgb {
+    use crate::chat_palette::Chat;
     match skill {
-        Skill::General => [0xE8, 0xEA, 0xF6],
-        Skill::Combat => [0xFF, 0x4D, 0x4D],
-        Skill::Mining => [0x4D, 0x8B, 0xFF],
-        Skill::Foraging => [0x3D, 0xD6, 0x6B],
-        Skill::Farming => [0xFF, 0xB0, 0x2E],
-        Skill::Fishing => [0x2E, 0xE6, 0xE0],
+        Skill::General => Chat::White,
+        Skill::Combat => Chat::Red,
+        Skill::Mining => Chat::Gold,
+        Skill::Foraging => Chat::DarkGreen,
+        Skill::Farming => Chat::Yellow,
+        Skill::Fishing => Chat::Aqua,
     }
+    .rgb()
 }

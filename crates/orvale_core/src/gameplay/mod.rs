@@ -26,6 +26,7 @@ pub mod pipeline;
 pub mod profile;
 pub mod rarity;
 pub mod recipe;
+pub mod recipe_sets;
 pub mod reforge;
 pub mod rng;
 pub mod sets;

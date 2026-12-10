@@ -1,0 +1,30 @@
+# Farming follow-up: wetness spreads from the lab's water pool across the dry row at z = -6, tile by tile, and the dry
+# row at z = +6 (out of the pool's reach) reverts to dirt after about a minute.
+# Run on the farm lab: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_FARM_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# The stand point is the farm_lab_wet_rows view: the fixed overhead pose, 12 blocks up over both dry rows (feet 1532.5 190.38 1021,
+# yaw 1.5708, pitch -1.3258). Wetness starts when the camera first comes within 24 blocks of the lab, which is this stand.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+stand 1532.5 190.38 1021.0 1.5708 -1.3258
+hold
+nobody
+wait_ms 8000
+shot spread_0
+wait_ms 120
+shot spread_1
+wait_ms 120
+shot spread_2
+wait_ms 120
+shot spread_3
+wait_ms 120
+shot spread_4
+wait_ms 120
+shot spread_5
+wait_ms 1500
+shot spread_settled
+wait_ms 58000
+shot revert_1_about_60s
+wait_ms 60000
+shot revert_2_about_120s
+quit

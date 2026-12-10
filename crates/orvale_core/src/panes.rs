@@ -1,0 +1,258 @@
+//! Glass panes: one block id, a thin see-through sheet that joins its neighbours the way fences do.
+//!
+//! A pane is a post (a two-voxel-square strip, the full height of its cell) plus one arm toward each side that joins
+//! it: a pane or a whole solid cube to the east, west, south or north. The shape comes from the neighbours, through
+//! the engine's shape rule (`terrane_core::block::set_shape_rule`), so one set of boxes does two jobs: the mesher cuts
+//! the faces from them (drawn as translucent glass, `Mesh::shaped_glass`), and the body collides with them. So the
+//! collider follows the arms.
+//!
+//! Stacks join with no seam: every box runs the full height of the cell, so the faces at the top and bottom of a pane
+//! meet the same faces of the pane above or below. The mesher drops a translucent face that a same-block neighbour has
+//! exactly on the shared plane, so a stack shows one sheet and no frame between panes.
+//!
+//! The pane is marked as a prop block (the mesher treats it as air) and as shaped and translucent. It has no prop of
+//! its own: the prop layer draws nothing for it.
+use crate::blocks;
+use crate::carpentry;
+use crate::models::GRID;
+use std::sync::OnceLock;
+use terrane_core::block::{
+    mark_prop_block, mark_shaped, mark_translucent, BlockId, Boxes, GLASS, MAX_BOXES,
+};
+use terrane_core::fine::Voxel;
+
+type Rgb = [u8; 3];
+const G: i32 = GRID as i32;
+
+/// The post: the centre of the cell, 2/16 square, full height.
+const POST: [f32; 6] = [0.4375, 0.0, 0.4375, 0.5625, 1.0, 0.5625];
+/// Each arm, with the neighbour direction it points at: east, west, south, north. Each runs from the post to the cell
+/// edge, full height.
+const ARMS: [([i32; 2], [f32; 6]); 4] = [
+    ([1, 0], [0.5625, 0.0, 0.4375, 1.0, 1.0, 0.5625]),
+    ([-1, 0], [0.0, 0.0, 0.4375, 0.4375, 1.0, 0.5625]),
+    ([0, 1], [0.4375, 0.0, 0.5625, 0.5625, 1.0, 1.0]),
+    ([0, -1], [0.4375, 0.0, 0.0, 0.5625, 1.0, 0.4375]),
+];
+
+/// The glass pane block's id, if the table has it.
+fn pane_id() -> Option<BlockId> {
+    static ID: OnceLock<Option<BlockId>> = OnceLock::new();
+    *ID.get_or_init(|| blocks::REGISTRY.id_of(blocks::PANE))
+}
+
+/// Whether a block id is a glass pane.
+#[inline]
+pub fn is_pane(id: BlockId) -> bool {
+    pane_id() == Some(id)
+}
+
+/// Whether a neighbour joins an arm: a pane or a whole solid cube (the same cubes a fence joins).
+fn joins(id: BlockId) -> bool {
+    is_pane(id) || carpentry::is_joinable_cube(id)
+}
+
+/// The boxes of a pane from its neighbours: the post, and an arm toward each joined side.
+fn pane_boxes(near: &mut dyn FnMut(i32, i32, i32) -> BlockId) -> Boxes {
+    let mut out = Boxes {
+        boxes: [[0.0; 6]; MAX_BOXES],
+        n: 0,
+    };
+    out.boxes[0] = POST;
+    out.n = 1;
+    for (dir, arm) in ARMS.iter() {
+        if joins(near(dir[0], 0, dir[1])) {
+            out.boxes[out.n] = *arm;
+            out.n += 1;
+        }
+    }
+    out
+}
+
+/// The shape rule for panes (`terrane_core::block::set_shape_rule`): the boxes of a pane, or `None` for other blocks.
+fn pane_rule(b: BlockId, near: &mut dyn FnMut(i32, i32, i32) -> BlockId) -> Option<Boxes> {
+    if !is_pane(b) {
+        return None;
+    }
+    Some(pane_boxes(near))
+}
+
+/// Tells the engine about the panes: each is a shaped, translucent prop block, and its shape rule. Called with the
+/// models (`models::register`), after the stairs.
+pub fn register_shapes() {
+    let Some(id) = pane_id() else {
+        return;
+    };
+    mark_shaped(id);
+    mark_prop_block(id);
+    mark_translucent(id);
+    terrane_core::block::set_shape_rule(pane_rule);
+}
+
+/// The pane lab (`TERRANE_PANE_LAB`): a floating platform with a stone floor and wall, a three-high stack, a row and
+/// a pane against the wall, for captures and scripted placement. It is built into a world that never saves.
+pub const LAB_BASE: [i32; 3] = [1100, 180, 1024];
+
+/// The blocks of the pane lab, by world cell.
+pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
+    let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
+    let stone = id("stone");
+    let pane = pane_id().expect("pane block");
+    let [bx, by, bz] = LAB_BASE;
+    let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
+    let mut out = Vec::new();
+    // Floor: stone cubes, x -4..=4 and z -2..=4, one layer below the panes.
+    for x in -4..=4 {
+        for z in -2..=4 {
+            out.push((at(x, 0, z), stone));
+        }
+    }
+    // A wall of stone at x -4, to show a pane joining a solid cube.
+    for y in 1..=3 {
+        for z in -2..=4 {
+            out.push((at(-4, y, z), stone));
+        }
+    }
+    // The three-high stack, a row of three going east, and one pane against the wall.
+    for y in 1..=3 {
+        out.push((at(0, y, 0), pane));
+    }
+    for x in 2..=4 {
+        out.push((at(x, 1, 0), pane));
+    }
+    out.push((at(-3, 2, 0), pane));
+    out
+}
+
+/// The views of the pane lab: name, eye, yaw and pitch, the same form as the other labs (`carpentry::lab_views`).
+pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = LAB_BASE.map(|v| v as f32);
+    vec![
+        // Looking east at the stack and the row: the stack's three panes show whether they meet with no seam.
+        ("pane_stack", [bx - 2.0, by + 2.5, bz + 0.5], 0.0, -0.1),
+        // Looking north at the row from its end.
+        (
+            "pane_row",
+            [bx + 2.5, by + 2.5, bz + 5.0],
+            -std::f32::consts::FRAC_PI_2,
+            -0.1,
+        ),
+        // Looking at the pane against the stone wall.
+        (
+            "pane_wall",
+            [bx - 0.5, by + 2.5, bz - 3.5],
+            std::f32::consts::FRAC_PI_2,
+            -0.1,
+        ),
+    ]
+}
+
+/// The pane as an item shows it: the post with an arm either side, in the glass colour, on the 16 grid.
+pub fn item_voxels() -> Vec<Voxel> {
+    let rgb = glass_colour();
+    let mut v = Vec::new();
+    for bx in [POST, ARMS[0].1, ARMS[1].1] {
+        let lo = |c: f32| (c * G as f32).round() as i32;
+        for x in lo(bx[0])..lo(bx[3]) {
+            for y in lo(bx[1])..lo(bx[4]) {
+                for z in lo(bx[2])..lo(bx[5]) {
+                    if (0..G).contains(&x) && (0..G).contains(&y) && (0..G).contains(&z) {
+                        v.push(Voxel {
+                            x: x as u8,
+                            y: y as u8,
+                            z: z as u8,
+                            rgb,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    v
+}
+
+/// The glass colour: the glass block's art base.
+fn glass_colour() -> Rgb {
+    crate::block_art::art(GLASS).base
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pane() -> BlockId {
+        pane_id().expect("pane block")
+    }
+
+    fn boxes_with(neighbour: BlockId, dirs: &[(i32, i32, i32)]) -> Vec<[f32; 6]> {
+        let mut near = |dx: i32, dy: i32, dz: i32| {
+            if dirs.contains(&(dx, dy, dz)) {
+                neighbour
+            } else {
+                0
+            }
+        };
+        let b = pane_boxes(&mut near);
+        b.list().to_vec()
+    }
+
+    #[test]
+    fn a_lone_pane_is_just_its_post() {
+        assert_eq!(boxes_with(0, &[]), vec![POST]);
+    }
+
+    #[test]
+    fn a_joined_side_adds_its_arm_and_air_adds_nothing() {
+        let east = boxes_with(pane(), &[(1, 0, 0)]);
+        assert_eq!(east, vec![POST, ARMS[0].1]);
+        let stone = blocks::REGISTRY.id_of("stone").expect("stone");
+        let west = boxes_with(stone, &[(-1, 0, 0)]);
+        assert_eq!(west, vec![POST, ARMS[1].1]);
+    }
+
+    #[test]
+    fn every_box_runs_the_full_height_so_stacks_meet_on_one_plane() {
+        for arm in ARMS.iter().map(|a| a.1).chain([POST]) {
+            assert_eq!((arm[1], arm[4]), (0.0, 1.0), "{arm:?}");
+        }
+    }
+
+    #[test]
+    fn all_four_arms_fit_under_the_box_limit() {
+        let all = boxes_with(pane(), &[(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)]);
+        assert_eq!(all.len(), 5);
+        assert!(all.len() <= MAX_BOXES);
+    }
+
+    #[test]
+    fn the_item_icon_has_voxels_on_the_grid() {
+        let v = item_voxels();
+        assert!(!v.is_empty());
+        assert!(v
+            .iter()
+            .all(|x| (x.x as i32) < G && (x.y as i32) < G && (x.z as i32) < G));
+    }
+
+    #[test]
+    fn a_stack_of_three_panes_meets_with_no_seam_between_them() {
+        register_shapes();
+        let id = pane();
+        let p = terrane_core::mesh::P;
+        let mut padded = vec![0 as BlockId; p * p * p];
+        for y in 4..=6 {
+            padded[terrane_core::mesh::pidx(16, y, 16)] = id;
+        }
+        let m = terrane_core::mesh::mesh_padded(&padded);
+        // Each pane has four sides to the air. Only the top of the top pane and the bottom of the bottom pane are
+        // exposed: the faces between the three panes are the same face on both sides, so both are dropped.
+        assert_eq!(m.shaped_glass.len(), 3 * 4 + 2);
+    }
+
+    #[test]
+    fn registration_marks_the_block_for_the_mesher() {
+        register_shapes();
+        let id = pane();
+        assert!(terrane_core::block::is_translucent(id));
+        assert!(terrane_core::block::is_prop_block(id));
+    }
+}

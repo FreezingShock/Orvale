@@ -6,6 +6,7 @@
 //! on the axis faces and the bark on the others (`art_for`, and the grain bits in `block_art::table`). Breaking any
 //! variant drops the upright log.
 use crate::blocks::{self, AXIS_LOGS};
+use terrane_core::block::BlockId;
 use terrane_core::block::{mark_axis_block, Axis};
 
 /// Tells the engine which ids are the `x` and `z` variants of each log. Called with `ground::mark_prop_blocks`, before
@@ -171,7 +172,7 @@ pub const LAB_BASE: [i32; 3] = [1024, 180, 1152];
 /// The log lab: a cobble platform with every log in three placements, each as `worker` would set it down for a face
 /// with that normal: a top face (upright), an x face (lying along x) and a z face (lying along z). The blocks come from
 /// `block::oriented`, the function placement uses.
-pub fn lab_cells() -> Vec<([i32; 3], u8)> {
+pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
     let [bx, by, bz] = LAB_BASE;
     let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
@@ -244,6 +245,6 @@ pub fn axis_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
 /// the search in this file's tests (`the_world_grows_logs_that_lie_sideways`). The coordinates are the world's own,
 /// and the test checks that each one still holds a sideways log, so a change to generation says so.
 pub const NATURAL_LOGS: [([i32; 3], [f32; 3]); 2] = [
-    ([175, 60, 4], [168.0, 60.0, 1.0]),
-    ([146, 58, -83], [140.0, 62.0, -77.0]),
+    ([65, 78, -254], [59.0, 80.0, -248.0]),
+    ([62, 76, -213], [56.0, 78.0, -207.0]),
 ];

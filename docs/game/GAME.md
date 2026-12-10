@@ -12,7 +12,7 @@ someone came this way."
 - Seven unique landmarks in two rings: three about 600 blocks out and four about 1,300 out, joined by trails. The
   shapes in code are stand-ins.
 - Eleven biomes, seven tree species (`TREES.md`), ground plants in clumps (`FOLIAGE.md`), water with a sea floor of
-  rocks and seagrass, and underwater light shafts.
+  rocks and seagrass, and screen-space god rays.
 - Walking, flying in Creative, a third-person dwarf (R cycles its views), and saves.
 - Breaking and placing blocks at block scale (see Controls).
 - Four game modes: Survival (the normal game), Creative (builds freely and flies), Adventure (no breaking or
@@ -108,7 +108,7 @@ Graphics, Sound, Controls and Interface, and the built UI says ORVALE. The compa
 
 - Voxel Style Lab: browser study of the whole look. Copy in `reference/style-lab/`.
 - Voxel Engine Blueprint: long-form engine design. Short form in `docs/engine/ENGINE_NOTES.md`.
-- Voxel game brand directions: the three boards. Copies in `brand/`.
+- Voxel game brand directions: the three boards. Copies in `brand/boards/`.
 
 ## Awaiting Nate's numbers
 

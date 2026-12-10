@@ -17,6 +17,8 @@ sequence every thread follows. Detail is in `docs/workflow/`.
 
 ## 2. Build and test
 
+On a fresh Linux container, run `sh tools/setup_linux.sh` first (ALSA, udev, X11, Vulkan and Xvfb packages).
+
 | What changed | Run |
 | --- | --- |
 | Any Rust | `cargo fmt --all -- --check`; `cargo test --release -p terrane_core` (includes the boundary guard) |
@@ -41,11 +43,14 @@ or "GPU check: differs on <shot>". Give the report path or the pictures. Post at
 ## 4. Commit, push and open the PR
 
 1. Write the session log and any decision file first (section 6), so the PR is complete when it opens.
-2. Commit with a message that says what changed and why. Check `git status` for secrets and captures.
+2. If a player would notice the change, add a `## Player notes` section to the PR body: one `- ` bullet per change, in plain words
+   ("Doors open faster."). The launcher's update feed shows those lines; without them it tidies the PR title.
+   Commit with a message that says what changed and why. Check `git status` for secrets and captures.
 3. `git push -u origin <branch>`. Retry network errors up to four times with backoff.
 4. Open the PR **ready for review, not as a draft**, and turn on squash auto-merge in the same step. Required checks:
    `core-tests`, `app-windows`, `app-macos`. The `main` ruleset also requires the branch to contain the latest `main`;
-   `update-open-prs.yml` keeps that true, so do not merge `main` in by hand (section 9).
+   This rule is off: a PR may merge on checks run against an earlier `main`. `main` runs the same checks on every push, so a
+   break shows there within minutes. Do not merge `main` in by hand unless a PR needs it (section 9).
    - Where `gh` works: `gh pr create --fill`, then `gh pr merge <n> --auto --squash`.
    - Cloud sessions (GraphQL is refused, so use REST):
      ```sh
@@ -53,6 +58,7 @@ or "GPU check: differs on <shot>". Give the report path or the pictures. Post at
      gh api -X PUT repos/FreezingShock/Orvale/pulls/<n>/ccr/auto_merge -f merge_method=squash
      ```
 5. Check auto-merge took: `gh api repos/FreezingShock/Orvale/pulls/<n> --jq '{state, merged, auto_merge: (.auto_merge != null)}'`.
+   To pause auto-merge while a change is still open: `gh api -X DELETE repos/FreezingShock/Orvale/pulls/<n>/ccr/auto_merge`. Check the state again before you re-enable it.
 6. If a required check fails, fix it on the same branch. Never disable or skip a test to get green.
 7. Before you call a PR open or merged, check its number with the call above or `git log origin/main`.
 
@@ -96,9 +102,10 @@ Three or four code threads at once, each in its own lane: a set of folders one t
 
 ## 9. Up to date with main
 
-Auto-merge PRs are merged with `main` after every push to `main` by `.github/workflows/update-open-prs.yml`, so the
-required checks test what will land. A PR that conflicts with `main` needs a rebase by its thread. Why, and the one-time
-setup: `docs/workflow/up-to-date-rule.md`.
+The branch rule "require up to date before merging" is off (Nathan, 9 Dec 2026). Auto-merge lands a PR once its required
+checks pass, even if `main` moved after they started. The workflow that merged `main` into open PRs was removed. `main`
+runs `CI` on every push, so a merge that breaks `main` shows red there. Fix it with a follow-up PR from a fresh
+`origin/main`. Details and the reasons: `docs/audits/2026-12-09-ci-and-build.md`.
 
 ## Branch strategy
 

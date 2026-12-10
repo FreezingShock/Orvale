@@ -13,6 +13,7 @@ use orvale_core::version;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -29,6 +30,9 @@ pub const PRESETS: [(&str, &str); 5] = [
 
 /// Picture size of a baked set. Same 880 by 600 ratio the carousel crops to, at a larger size for sharpness.
 const BAKE_SIZE: &str = "1320x900";
+
+/// True while a bake is running. The graphics test waits for it, so the bake's game does not share the card.
+pub static BAKING: AtomicBool = AtomicBool::new(false);
 
 /// A bake that runs longer than this is stopped, and the last good set stays.
 const BAKE_LIMIT: Duration = Duration::from_secs(15 * 60);
@@ -53,11 +57,17 @@ fn set_dir(base: &Path, (major, minor): (u32, u32)) -> PathBuf {
     base.join(format!("{major}.{minor}"))
 }
 
-/// True when every preset's picture is in `dir`.
+/// The bake's recipe version, written into every set as `bake.txt`. Bump it when the pictures change (for example the
+/// clean capture that hides the season panel). A set without the current number is not complete, so it is rebaked.
+const BAKE_REV: &str = "2";
+const BAKE_MARK: &str = "bake.txt";
+
+/// True when every preset's picture is in `dir` and the set was baked with the current recipe.
 pub fn complete(dir: &Path) -> bool {
-    PRESETS
-        .iter()
-        .all(|(preset, _)| dir.join(format!("{preset}.png")).is_file())
+    fs::read_to_string(dir.join(BAKE_MARK)).is_ok_and(|rev| rev.trim() == BAKE_REV)
+        && PRESETS
+            .iter()
+            .all(|(preset, _)| dir.join(format!("{preset}.png")).is_file())
 }
 
 /// The set to show: the current milestone's if it is complete, otherwise the newest complete one. None when no set
@@ -88,8 +98,10 @@ pub fn ensure(base: PathBuf, game: PathBuf, tx: Sender<Event>) {
     if complete(&set_dir(&base, milestone())) || !game.is_file() {
         return;
     }
+    BAKING.store(true, Ordering::Relaxed);
     thread::spawn(move || {
         let result = bake(&base, &game);
+        BAKING.store(false, Ordering::Relaxed);
         let _ = tx.send(Event::Panoramas(result));
     });
 }
@@ -166,6 +178,8 @@ pub fn bake(base: &Path, game: &Path) -> Result<PathBuf, String> {
             format!("The bake did not make {file}: {e}")
         })?;
     }
+    fs::write(partial.join(BAKE_MARK), BAKE_REV)
+        .map_err(|e| format!("Could not mark the bake: {e}"))?;
     if !complete(&partial) {
         let _ = fs::remove_dir_all(&partial);
         let _ = fs::remove_dir_all(&scratch);
@@ -207,6 +221,7 @@ mod tests {
 
     fn fill(dir: &Path) {
         fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join(BAKE_MARK), BAKE_REV).unwrap();
         for (preset, _) in PRESETS {
             fs::write(dir.join(format!("{preset}.png")), b"x").unwrap();
         }

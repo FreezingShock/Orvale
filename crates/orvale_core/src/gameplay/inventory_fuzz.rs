@@ -16,7 +16,9 @@
 use std::collections::BTreeMap;
 
 use super::data;
-use super::inventory::{item_block, Stack, DEFAULT_SLOTS, HOTBAR_SIZE, STACK_LIMIT};
+use super::inventory::{
+    item_block, Stack, ANY_LOG, DEFAULT_SLOTS, HOTBAR_SIZE, LOG_KINDS, STACK_LIMIT,
+};
 use super::item::Gear;
 use super::profile::Profile;
 use super::recipe::{self, Makes, Recipe};
@@ -83,11 +85,25 @@ fn tally(world: &World) -> Tally {
         .slots()
         .iter()
         .flatten()
-        .chain(world.ground.iter());
+        .chain(world.ground.iter())
+        .cloned()
+        .chain(
+            world
+                .grid
+                .iter()
+                .flatten()
+                .map(|&(key, count)| Stack::Material { key, count }),
+        );
     for stack in stacks {
         match stack {
             Stack::Material { key, count } => {
-                *materials.entry(*key).or_insert(0) += i64::from(*count);
+                // Every log kind is one bucket here: a recipe that takes any log takes it from whichever kind.
+                let key = if LOG_KINDS.contains(&key) {
+                    ANY_LOG
+                } else {
+                    key
+                };
+                *materials.entry(key).or_insert(0) += i64::from(count);
             }
             Stack::Gear(_) => gear += 1,
         }
@@ -101,6 +117,12 @@ fn tally(world: &World) -> Tally {
 fn expected(before: &Tally, delta: &Delta) -> Tally {
     let mut materials = before.materials.clone();
     for &(key, n) in &delta.mats {
+        // Same bucket as `tally`: a log kind counts as any log.
+        let key = if LOG_KINDS.contains(&key) {
+            ANY_LOG
+        } else {
+            key
+        };
         *materials.entry(key).or_insert(0) += n;
     }
     materials.retain(|_, n| *n != 0);
@@ -145,7 +167,7 @@ impl World {
     /// `Some(delta)` for a step that succeeded, `None` for one that was refused (and so changed nothing).
     fn step(&mut self, rng: &mut Rng, keys: &[&'static str]) -> (String, Option<Delta>) {
         let recipes = recipe::all();
-        match rng.below(12) {
+        match rng.below(16) {
             0 => {
                 let key = pick(rng, keys);
                 let n = 1 + rng.below(120);
@@ -259,6 +281,44 @@ impl World {
                     None => (format!("ground_drop {slot} (empty)"), None),
                 }
             }
+            12 => {
+                // Craft from the grid's real cells, one batch or the most they hold.
+                let max = rng.below(2) == 0;
+                let label = format!("craft_cells max={max}");
+                match recipe::craft_cells(&mut self.grid, &mut self.profile.inventory, max, None) {
+                    Ok(made) => {
+                        let mut d = craft_delta(&made.recipe);
+                        for (_, n) in d.mats.iter_mut() {
+                            *n *= i64::from(made.batches);
+                        }
+                        d.gear *= i64::from(made.batches);
+                        (label, Some(d))
+                    }
+                    Err(_) => (label, None),
+                }
+            }
+            13 => {
+                // The recipe book fills the grid from the bag. Nothing is made or lost.
+                let r = &recipes[rng.below(recipes.len() as u32) as usize];
+                let max = rng.below(2) == 0;
+                let label = format!("fill_cells {} max={max}", r.key);
+                let times = recipe::fill_cells(r, &mut self.grid, &mut self.profile.inventory, max);
+                (label, if times > 0 { Delta::none() } else { None })
+            }
+            14 => {
+                let from = random_slot(rng);
+                let ok = slots::shift_move(&mut self.grid, &mut self.profile, from);
+                (
+                    format!("shift_move {from:?}"),
+                    if ok { Delta::none() } else { None },
+                )
+            }
+            15 => {
+                // The Pack closes: the grid goes back to the bag as far as it fits.
+                let had = self.grid.iter().any(Option::is_some);
+                slots::return_grid(&mut self.grid, &mut self.profile);
+                ("return_grid".into(), if had { Delta::none() } else { None })
+            }
             _ => {
                 // Pick up the newest stack on the ground. A refused pickup leaves it there.
                 match self.ground.pop() {
@@ -299,6 +359,20 @@ impl World {
                     gear.item
                 ),
                 None => {}
+            }
+        }
+        for (i, cell) in self.grid.iter().enumerate() {
+            if let Some((key, count)) = cell {
+                assert!(
+                    (1..=STACK_LIMIT).contains(count),
+                    "{}: cell {i} holds {count} of {key}",
+                    at()
+                );
+                assert!(
+                    data::material(key).is_some() || item_block(key).is_some(),
+                    "{}: cell {i} holds unknown key {key}",
+                    at()
+                );
             }
         }
         for key in 0..HOTBAR_SIZE {

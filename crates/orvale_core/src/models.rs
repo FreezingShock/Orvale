@@ -12,6 +12,7 @@
 //! Pictures: the `lantern_*` presets (`docs/REFERENCE.md`) and `cargo run --release -p orvale_core --bin spritesheet`.
 use crate::blocks;
 use std::collections::BTreeMap;
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::{is_leaf, is_water, GLASS},
     fine::Voxel,
@@ -64,7 +65,7 @@ pub const LANTERN: [(&str, Attach, &str); 6] = [
 ];
 
 /// The lantern state a block id is, if it is one.
-pub fn attach_of(id: u8) -> Option<Attach> {
+pub fn attach_of(id: BlockId) -> Option<Attach> {
     let name = blocks::def(id)?.name;
     LANTERN
         .iter()
@@ -73,7 +74,7 @@ pub fn attach_of(id: u8) -> Option<Attach> {
 }
 
 /// The block id of the lantern in a state. These are the ids of `LANTERN`'s entries in `blocks::DEFS` (a test checks).
-pub const fn lantern_id(attach: Attach) -> u8 {
+pub const fn lantern_id(attach: Attach) -> BlockId {
     match attach {
         Attach::Floor => 16,
         Attach::Ceiling => 80,
@@ -240,12 +241,12 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
 }
 
 /// The sprite a model state block is drawn with, by block id. `None` for any other block.
-pub fn sprite_of(block: u8) -> Option<&'static str> {
+pub fn sprite_of(block: BlockId) -> Option<&'static str> {
     // One table read: the lantern's states are looked up by name once (the mesher asks for every placed prop).
-    static TABLE: std::sync::OnceLock<[Option<&'static str>; 256]> = std::sync::OnceLock::new();
+    static TABLE: std::sync::OnceLock<Vec<Option<&'static str>>> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
-        let mut t = [None; 256];
-        for id in 0..=255u8 {
+        let mut t = vec![None; terrane_core::block::ID_SPACE];
+        for id in 0..=BlockId::MAX {
             if let Some(def) = blocks::def(id) {
                 t[id as usize] = LANTERN
                     .iter()
@@ -284,9 +285,14 @@ pub fn register() {
         .collect();
     // The slabs and fences are model groups too (their boxes, their states, what a break drops).
     let carpentry = crate::carpentry::groups();
+    let doors = crate::doors::groups();
     crate::farming::register();
     let mut groups: Vec<&[StateDef]> = vec![&lantern];
     groups.extend(carpentry.iter().map(|g| g.as_slice()));
+    // The stairs: prop blocks with a collision rule, and each state drops the bag's stair (not a model group).
+    crate::stairs::register_shapes();
+    crate::panes::register_shapes();
+    groups.extend(doors.iter().map(|g| g.as_slice()));
     model::register(&groups);
     for d in &lantern {
         terrane_core::block::mark_lamp_block(d.id);
@@ -296,7 +302,7 @@ pub fn register() {
 /// Whether `support` (the block in the cell a model state leans on) can hold it. A whole solid cube can: stone, wood,
 /// earth. Air, water, plants, leaves, glass and other models cannot, so a lantern never hangs from a leaf or stands on
 /// a flower. Fence posts and slabs hold it on their flat faces (below), so a lamppost can hang its lantern from a fence.
-pub fn supports(support: u8, attach: Attach) -> bool {
+pub fn supports(support: BlockId, attach: Attach) -> bool {
     // A slab holds what touches its flat face: a lantern stands on a top slab (its top is the cell's top) and hangs
     // from a bottom slab (its underside is the cell's bottom). A fence post holds a lantern on its top and under it.
     if let Some((_, half)) = crate::carpentry::slab_of(support) {
@@ -308,6 +314,14 @@ pub fn supports(support: u8, attach: Attach) -> bool {
     }
     if crate::carpentry::is_fence(support) {
         return matches!(attach, Attach::Floor | Attach::Ceiling);
+    }
+    // A stair has one whole flat face: the underside of a bottom stair and the top of a top one (the rest is stepped).
+    if let Some((_, stair)) = crate::stairs::stair_of(support) {
+        return matches!(
+            (attach, stair.half),
+            (Attach::Ceiling, crate::stairs::Half::Bottom)
+                | (Attach::Floor, crate::stairs::Half::Top)
+        );
     }
     blocks::def(support).is_some_and(|d| {
         d.solid
@@ -326,13 +340,13 @@ pub const LAB_BASE: [i32; 3] = [512, 180, 512];
 
 /// The blocks of the lab, by world cell: stone platform, a pillar with a wall lantern on every side, floor lanterns, a
 /// beam and a lamppost with hanging lanterns, and a wall under a roof overhang with a hanging lantern and two wall ones.
-pub fn lab_cells() -> Vec<([i32; 3], u8)> {
+pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
     let (stone, cobble, trunk, plank) = (id("stone"), id("cobble"), id("trunk"), id("plank"));
     let l = |a: Attach| lantern_id(a);
     let [bx, by, bz] = LAB_BASE;
     let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
-    let mut out: Vec<([i32; 3], u8)> = Vec::new();
+    let mut out: Vec<([i32; 3], BlockId)> = Vec::new();
     for x in -8..=8 {
         for z in -8..=8 {
             out.push((at(x, 0, z), cobble));

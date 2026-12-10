@@ -328,6 +328,8 @@ pub struct Place {
     pub dz: f32,
     pub turn: f32,
     pub scale: f32,
+    /// Lift (positive) or sink (negative) in blocks, from the prop's anchor. Crops sink 1/16 into tilled dirt.
+    pub dy: f32,
 }
 
 impl Place {
@@ -337,6 +339,7 @@ impl Place {
         dz: 0.0,
         turn: 0.0,
         scale: 1.0,
+        dy: 0.0,
     };
 }
 

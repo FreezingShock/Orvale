@@ -21,6 +21,7 @@ use crate::sprites;
 use std::sync::OnceLock;
 use terrane_core::art::{Art, Pattern, TEXELS};
 use terrane_core::art_paint;
+use terrane_core::block::BlockId;
 use terrane_core::registry::Tool;
 use terrane_core::registry::{Material, Shape};
 
@@ -95,14 +96,9 @@ fn boxed(c: [f32; 3], s: [f32; 3], rgb: Rgb) -> Piece {
     )
 }
 
-fn scale(c: Rgb, k: f32) -> Rgb {
-    let m = |v: u8| (v as f32 * k).round().clamp(0.0, 255.0) as u8;
-    [m(c[0]), m(c[1]), m(c[2])]
-}
-
 /// The sprite a plant block is drawn with, in the world when placed and as its item. Every cross-shaped block in
 /// `blocks::DEFS` has one (a test checks).
-pub fn plant_sprite(block: u8) -> Option<&'static str> {
+pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
     let name = blocks::def(block)?.name;
     Some(match name {
         "grass_tuft" => "grass_short",
@@ -128,7 +124,7 @@ pub fn plant_sprite(block: u8) -> Option<&'static str> {
 
 /// The sprite an item model uses for a plant block. Usually the placed sprite; grass uses a fuller tuft for its icon
 /// and drop so it reads as grass at 32 pixels, where the sparse short tuft looks like a few green specks.
-fn item_sprite(block: u8) -> Option<&'static str> {
+fn item_sprite(block: BlockId) -> Option<&'static str> {
     match blocks::def(block)?.name {
         "grass_tuft" => Some("grass_tuft_item"),
         _ => plant_sprite(block),
@@ -300,10 +296,97 @@ fn is_patterned(art: &Art) -> bool {
         .any(|&p| p != Pattern::Flat)
 }
 
+/// A stair as its material's art: every box face of the bag's form is painted texel by texel with the same painter
+/// as a cube face (`art_paint::paint`), one run of texels per plate. A face's texels are its place in the cube, so the
+/// step's boards line up with a full block of the same material.
+fn stair_pieces(m: usize) -> Vec<Piece> {
+    let base = blocks::REGISTRY
+        .id_of(crate::blocks::STAIR_BASES[m])
+        .expect("stair material");
+    let art = crate::block_art::art(base);
+    let mut out = Vec::new();
+    for bx in crate::stairs::item_boxes() {
+        for d in 0..3usize {
+            for sign in 0..2usize {
+                let face = (2 * d + sign) as u8;
+                let at = if sign == 0 { bx[d + 3] } else { bx[d] };
+                let (a, b) = match d {
+                    0 => (2, 1),
+                    1 => (0, 2),
+                    _ => (0, 1),
+                };
+                let (lo_a, hi_a) = (
+                    (bx[a] * 16.0).round() as u32,
+                    (bx[a + 3] * 16.0).round() as u32,
+                );
+                let (lo_b, hi_b) = (
+                    (bx[b] * 16.0).round() as u32,
+                    (bx[b + 3] * 16.0).round() as u32,
+                );
+                if hi_a <= lo_a || hi_b <= lo_b || bx[d] == bx[d + 3] {
+                    continue;
+                }
+                let (fixed_lo, fixed_hi) = if sign == 0 {
+                    (at - PLATE, at)
+                } else {
+                    (at, at + PLATE)
+                };
+                for tv in lo_b..hi_b {
+                    let mut tu = lo_a;
+                    while tu < hi_a {
+                        let paint = |u: u32| {
+                            let t = art_paint::paint(&art, face, u, tv);
+                            (
+                                [
+                                    (t.rgb[0] * 255.0).round().clamp(0.0, 255.0) as u8,
+                                    (t.rgb[1] * 255.0).round().clamp(0.0, 255.0) as u8,
+                                    (t.rgb[2] * 255.0).round().clamp(0.0, 255.0) as u8,
+                                ],
+                                t.glow >= 0.5,
+                            )
+                        };
+                        let first = paint(tu);
+                        let mut e = tu + 1;
+                        while e < hi_a && paint(e) == first {
+                            e += 1;
+                        }
+                        let mut min = [0.0f32; 3];
+                        let mut max = [0.0f32; 3];
+                        min[d] = fixed_lo - 0.5;
+                        max[d] = fixed_hi - 0.5;
+                        min[a] = tu as f32 / 16.0 - 0.5;
+                        max[a] = e as f32 / 16.0 - 0.5;
+                        min[b] = tv as f32 / 16.0 - 0.5;
+                        max[b] = (tv + 1) as f32 / 16.0 - 0.5;
+                        out.push(Piece {
+                            min,
+                            max,
+                            rgb: first.0,
+                            glow: first.1,
+                        });
+                        tu = e;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// A cube block as its world art: each face is a grid of texels, each painted by `terrane_core::art_paint` exactly as
 /// the block shader paints it. Runs of one colour are merged into one plate, first along a row, then down the
 /// column, so a flat stretch costs one box.
-fn texel_pieces(id: u8, glass: bool) -> Vec<Piece> {
+/// Which texel plates a cube shows: its solid art, a glass pane, or one leaf layer (the outer leaves, or the inner
+/// layer behind their holes).
+#[derive(Clone, Copy, PartialEq)]
+enum TexelLayer {
+    Solid,
+    Glass,
+    LeafOuter,
+    LeafInner,
+}
+
+fn texel_pieces(id: BlockId, layer: TexelLayer) -> Vec<Piece> {
     let art = crate::block_art::art(id);
     let mut out = Vec::new();
     for face in 0..6u8 {
@@ -317,17 +400,24 @@ fn texel_pieces(id: u8, glass: bool) -> Vec<Piece> {
         } else {
             (0, TEXELS)
         };
-        let mut grid = [[([0u8; 3], false); 16]; 16];
+        // None is a hole: no plate there, so what lies behind shows through.
+        let mut grid: [[Option<(Rgb, bool)>; 16]; 16] = [[None; 16]; 16];
         for v in row0..row1 {
             for u in col0..col1 {
-                let (rgb, glow) = if glass {
-                    (art_paint::glass(art.base, u, v), 0.0)
-                } else {
-                    let t = art_paint::paint(&art, face, u, v);
-                    (t.rgb, t.glow)
+                let texel = match layer {
+                    TexelLayer::Glass => Some((art_paint::glass(art.base, u, v), 0.0)),
+                    TexelLayer::Solid => {
+                        let t = art_paint::paint(&art, face, u, v);
+                        Some((t.rgb, t.glow))
+                    }
+                    TexelLayer::LeafOuter | TexelLayer::LeafInner => {
+                        let inner = layer == TexelLayer::LeafInner;
+                        art_paint::leaf(art.base, face, u, v, inner).map(|c| (c, 0.0))
+                    }
                 };
                 let q = |x: f32| (x * 255.0).round().clamp(0.0, 255.0) as u8;
-                grid[v as usize][u as usize] = ([q(rgb[0]), q(rgb[1]), q(rgb[2])], glow >= 0.5);
+                grid[v as usize][u as usize] =
+                    texel.map(|(rgb, glow)| ([q(rgb[0]), q(rgb[1]), q(rgb[2])], glow >= 0.5));
             }
         }
         // Row runs, then extend each run down while the row below has the same run.
@@ -336,9 +426,12 @@ fn texel_pieces(id: u8, glass: bool) -> Vec<Piece> {
             let mut runs: Vec<(u32, u32, Rgb, bool)> = Vec::new();
             let mut u = col0;
             while u < col1 {
-                let (c, g) = grid[v as usize][u as usize];
+                let Some((c, g)) = grid[v as usize][u as usize] else {
+                    u += 1;
+                    continue;
+                };
                 let mut e = u + 1;
-                while e < col1 && grid[v as usize][e as usize] == (c, g) {
+                while e < col1 && grid[v as usize][e as usize] == Some((c, g)) {
                     e += 1;
                 }
                 runs.push((u, e, c, g));
@@ -382,37 +475,38 @@ fn texel_pieces(id: u8, glass: bool) -> Vec<Piece> {
 }
 
 /// The model of a cube block, a whole block in size. A patterned block is its world art, texel by texel (see
-/// `texel_pieces`); leaves keep their tufts (the leaf pass draws the holes in the world); anything else is one box in
+/// `texel_pieces`); a leaf block is its leaf texels with holes (see `art_paint::leaf`); anything else is one box in
 /// its flat colour.
-fn cube_pieces(id: u8) -> Vec<Piece> {
+fn cube_pieces(id: BlockId) -> Vec<Piece> {
     let Some(def) = blocks::def(id) else {
         return vec![boxed([0.0; 3], [1.0; 3], [255, 0, 255])];
     };
     // The block palette (block_art), so a held or dropped block matches the placed one.
     let c = crate::block_art::base(id);
     if def.material == Material::Leaf {
-        // A leaf block: the colour, with lighter tufts poking out of the top and sides.
-        let light = scale(c, 1.18);
-        let mut v = vec![piece([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5], c)];
-        for &(a, b) in &[(-0.3, 0.2), (0.25, -0.25), (0.1, 0.3)] {
-            v.push(boxed([a, 0.52, b], [0.2, 0.06, 0.2], light));
-            v.push(boxed([0.52, a, b], [0.06, 0.2, 0.2], light));
-            v.push(boxed([a, b, 0.52], [0.2, 0.2, 0.06], light));
+        // A leaf block is its leaf texels on the outside, with a second, darker layer set inside, so the holes show
+        // depth as they do in the world. The inner layer sits at 0.84 of the block's half size.
+        let mut v = texel_pieces(id, TexelLayer::LeafOuter);
+        let mut inner = texel_pieces(id, TexelLayer::LeafInner);
+        for p in &mut inner {
+            p.min = p.min.map(|x| x * 0.84);
+            p.max = p.max.map(|x| x * 0.84);
         }
+        v.append(&mut inner);
         return v;
     }
     let art = crate::block_art::art(id);
     if def.material == Material::Glass {
-        return texel_pieces(id, true);
+        return texel_pieces(id, TexelLayer::Glass);
     }
     if is_patterned(&art) {
-        return texel_pieces(id, false);
+        return texel_pieces(id, TexelLayer::Solid);
     }
     vec![piece([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5], c)]
 }
 
 /// The model of a block item, a whole block in size.
-pub fn block_look(id: u8) -> Look {
+pub fn block_look(id: BlockId) -> Look {
     let shape = blocks::shape(id);
     let glow = blocks::color(id);
     if shape == Shape::Cross {
@@ -438,6 +532,30 @@ pub fn block_look(id: u8) -> Look {
         return Look {
             pieces,
             form: Form::Block,
+            glow,
+        };
+    }
+    if let Some((m, _)) = crate::stairs::stair_of(id) {
+        // A stair is its bag form (the straight south-facing bottom step), painted with its material's art.
+        return Look {
+            pieces: stair_pieces(m),
+            form: Form::Block,
+            glow,
+        };
+    }
+    if let Some((wood, _)) = crate::doors::door_of(id) {
+        // A door item is the whole door, held upright.
+        return Look {
+            pieces: voxel_pieces(&crate::doors::item_voxels(wood), 32),
+            form: Form::Plant,
+            glow,
+        };
+    }
+    if crate::panes::is_pane(id) {
+        // A pane is its post with an arm either side, held upright like a fence.
+        return Look {
+            pieces: voxel_pieces(&crate::panes::item_voxels(), crate::models::GRID),
+            form: Form::Plant,
             glow,
         };
     }
@@ -476,6 +594,8 @@ pub fn block_look(id: u8) -> Look {
 /// The model of an ingredient material that is not a block.
 fn material_look(key: &str) -> Option<Look> {
     Some(match key {
+        "orvale:iron_ingot" => ingot_look(3),
+        "orvale:gold_ingot" => small(forge::ingot(&forge::GOLD), GOLD),
         "orvale:sunbrass_ingot" => ingot_look(4),
         "orvale:azure_steel_ingot" => ingot_look(5),
         "orvale:glow_steel_ingot" => ingot_look(6),
@@ -577,6 +697,32 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Tool,
             glow: [0xA8, 0x7B, 0x4B],
         },
+        "orvale:wheat_seeds" => small(
+            forge::lump(
+                7,
+                [
+                    [0x8A, 0x62, 0x2E],
+                    [0xC8, 0xA0, 0x52],
+                    [0xE2, 0xC2, 0x78],
+                    [0xFA, 0xEC, 0xB4],
+                ],
+                None,
+            ),
+            [0xC8, 0xA0, 0x52],
+        ),
+        "orvale:fertilizer" => small(
+            forge::lump(
+                11,
+                [
+                    [0x2E, 0x4A, 0x22],
+                    [0x46, 0x6C, 0x32],
+                    [0x66, 0x8E, 0x48],
+                    [0xB8, 0xD8, 0x86],
+                ],
+                None,
+            ),
+            [0x66, 0x8E, 0x48],
+        ),
         "orvale:sap" => small(
             forge::drop_of([SAP_DEEP, SAP, SAP_LIGHT, [0xFF, 0xF0, 0xC0]]),
             SAP,
@@ -697,10 +843,13 @@ fn tool_pieces(action: Action, tier: u8) -> Vec<Piece> {
     }
 }
 
-/// Whether a held hoe is drawn with its blade on the other side of the handle. Only the hand changes: the icon and
-/// the bag keep the blade as the forge draws it (Nate, 8 Dec: the held hoe faced the wrong way).
+/// Whether a held hoe or axe is drawn with its head on the other side of the handle. Only the hand changes: the icon
+/// and the bag keep the head as the forge draws it (Nate, 8 Dec: the held hoe and axe faced the wrong way).
 pub fn holds_mirrored(stack: &Stack) -> bool {
-    matches!(stack, Stack::Gear(gear) if matches!(gear.def().map(|d| d.layer), Some(Layer::Break(Tool::Hoe))))
+    matches!(stack, Stack::Gear(gear) if matches!(
+        gear.def().map(|d| d.layer),
+        Some(Layer::Break(Tool::Hoe | Tool::Axe)) | Some(Layer::Tool(Action::Chop))
+    ))
 }
 
 /// The model of any bag stack.
@@ -833,7 +982,7 @@ mod tests {
             if item_block(def.name).is_none() {
                 continue;
             }
-            let look = block_look(id as u8);
+            let look = block_look(id as BlockId);
             assert!(!look.pieces.is_empty(), "{} has no model", def.name);
             let (lo, hi) = bounds(&look.pieces);
             for i in 0..3 {
@@ -848,7 +997,7 @@ mod tests {
     fn a_patterned_block_icon_is_its_world_art() {
         let mut checked = 0;
         for (id, def) in blocks::DEFS.iter().enumerate() {
-            let id = id as u8;
+            let id = id as BlockId;
             if def.shape != Shape::Cube {
                 continue;
             }
@@ -948,12 +1097,12 @@ mod tests {
                 continue;
             }
             let sprite =
-                plant_sprite(id as u8).unwrap_or_else(|| panic!("{} has no sprite", def.name));
+                plant_sprite(id as BlockId).unwrap_or_else(|| panic!("{} has no sprite", def.name));
             assert!(
                 sprite_table().iter().any(|s| s.name == sprite),
                 "{sprite} is not a sprite"
             );
-            assert_eq!(block_look(id as u8).form, Form::Plant, "{}", def.name);
+            assert_eq!(block_look(id as BlockId).form, Form::Plant, "{}", def.name);
         }
     }
 
@@ -975,6 +1124,8 @@ mod tests {
             "orvale:stick",
             "orvale:bucket",
             "orvale:water_bucket",
+            "orvale:wheat_seeds",
+            "orvale:fertilizer",
             "orvale:sap",
             "orvale:gem_dust",
             "orvale:sapling",

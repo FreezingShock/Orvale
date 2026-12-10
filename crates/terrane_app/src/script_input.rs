@@ -6,6 +6,7 @@
 //! Script lines ('#' starts a comment; blank lines are skipped). Lines run in order. Only the waits take time:
 //!   wait <frames>                 do nothing for N frames
 //!   wait_ms <milliseconds>        do nothing for this long (wall clock)
+//!   wait_landed <timeout ms>      wait for the body to fall and land (fails at the timeout)
 //!   key down|up|tap <Key>         a key pressed, released, or pressed and released on the next frame
 //!   mouse move <x> <y>            the pointer at window pixels x, y (menus and hover see it)
 //!   mouse down|up left|right      a button pressed or released where the pointer is
@@ -23,6 +24,8 @@
 //!   expect pack|chat|menu open|closed
 //!   expect selected <slot>        the hotbar slot picked, 0 to 8
 //!   give <item> <n>               put n of <item> in the bag, as a pickup would (setup for a check)
+//!   collect <item> <n>            count n of <item> in the Collections, as a break would (a tier claimed shows its card)
+//!   expect card open|closed       the collection unlock card is on screen and armed for a click or the book key
 //!   quit                          end the run here
 //!
 //! Key names are winit's KeyCode names: KeyA to KeyZ, Digit0 to Digit9, Escape, Tab, Space, Enter, Backspace,
@@ -49,12 +52,44 @@ pub enum Check {
         item: String,
         n: u32,
     },
+    /// The bag slot `n` holds the item key (`none` for empty). Bag slots run 0 to 35; 0 to 8 are the hotbar's.
+    SlotBag {
+        n: usize,
+        item: String,
+    },
+    /// The hotbar cell `col` (0 to 8) points at a bag slot that holds the item key (`none` for empty).
+    SlotHot {
+        col: usize,
+        item: String,
+    },
+    /// The crafting grid cell `cell` (0 to 3) holds the item key (`none` for empty).
+    Grid {
+        cell: usize,
+        item: String,
+        /// How many the cell holds, when the script says (`expect grid 0 oak_log 7`).
+        count: Option<u32>,
+    },
+    /// The item is held in all of the bag, the crafting cells and the hand, adding to `n`: nothing was lost or copied.
+    Owned {
+        item: String,
+        n: u32,
+    },
+    /// The hand holds a stack (`true`: a stack held by click or dragged) or is empty (`false`).
+    Hand(bool),
     Pack(bool),
     /// The book face of the Pack (the Pack's second face): open or closed.
     Book(bool),
     Chat(bool),
     Menu(bool),
+    /// The collection unlock card is on screen and armed.
+    Card(bool),
+    /// The debug plate's preset: `fps`, `compact` or `full` (F3 steps through them).
+    Debug(String),
     Selected(usize),
+    /// The creative window's selected tab: 0 is All, then the categories in order.
+    CreativeTab(usize),
+    /// The creative window's search text (one word, so `expect creative search stone`).
+    CreativeSearch(String),
     /// The bag key of the stack in the selected hotbar slot (`none` when the hand is empty).
     Held(String),
     /// The name of the block the aim meets (`none` when nothing is aimed at).
@@ -70,6 +105,11 @@ pub enum Check {
     Pos {
         at: [f32; 3],
         tol: f32,
+    },
+    /// The player's health is within `min` and `max` (inclusive).
+    Health {
+        min: f32,
+        max: f32,
     },
     /// The settings' bind text for an action, by its file name (`key_<name>`), e.g. `pack` = `Ctrl+KeyP`.
     Bind {
@@ -99,6 +139,10 @@ pub enum Act {
     },
     Scroll(f32),
     Look(f64, f64),
+    /// Turns on flight for the rest of the run: no gravity and no falling, so a `stand` view holds still.
+    Hold,
+    /// Keeps the player's own figure out of the frame for the rest of the run (overhead views).
+    NoBody,
     /// Puts the feet at `at` and turns the view to `yaw` and `pitch` (radians, `yaw = atan2(dz, dx)`), with no fall.
     Stand {
         at: [f32; 3],
@@ -111,9 +155,18 @@ pub enum Act {
         /// A reforge prefix's bare name, e.g. `swift`, for gear.
         prefix: Option<String>,
     },
+    /// Counts `n` of the item in the Collections, as breaking its block would.
+    Collect {
+        item: String,
+        n: u32,
+    },
     Chat(bool),
     /// Types this text into the open chat box, as keys would.
     ChatType(String),
+    /// Types this text into the focused menu field (egui text), as the window's text input would.
+    MenuType(String),
+    /// A key for the focused menu field: `enter`, `up` or `down` (`menu key enter`).
+    MenuKey(egui::Key),
     /// Sends the open chat box's line, as Enter does.
     ChatSend,
     Shot(String),
@@ -130,6 +183,10 @@ pub enum Op {
     Act(Act),
     Frames(u32),
     Millis(u64),
+    /// Holds the script until the body has left the ground and come back down, or until the timeout (ms).
+    Landed(u64),
+    /// Holds the script until the aim no longer meets this block, or until the timeout (ms).
+    AimOff(String, u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -139,6 +196,15 @@ enum Wait {
     Until(Instant),
     /// A shot was asked for and has not been saved yet.
     Shot,
+    /// Waiting for the aim to leave the block named in `Runner::aim_wait`, until the deadline.
+    AimOff {
+        deadline: Instant,
+    },
+    /// Waiting for a landing. `airborne` is set once the feet have left the ground.
+    Landed {
+        deadline: Instant,
+        airborne: bool,
+    },
 }
 
 /// Replays a parsed script one frame at a time, and keeps the report.
@@ -146,6 +212,8 @@ pub struct Runner {
     ops: Vec<Op>,
     pc: usize,
     wait: Wait,
+    /// The block the aim must leave, for a `wait_aim_off`.
+    aim_wait: String,
     /// The name of the shot the app must take this frame, while one is asked for.
     shot: Option<String>,
     /// The pointer as the script last moved it, in window pixels.
@@ -164,6 +232,7 @@ impl Runner {
             ops,
             pc: 0,
             wait: Wait::Idle,
+            aim_wait: String::new(),
             shot: None,
             pointer: [0.0, 0.0],
             mark: None,
@@ -185,7 +254,7 @@ impl Runner {
             Wait::Frames(_) => self.wait = Wait::Idle,
             Wait::Until(t) if now < t => return due,
             Wait::Until(_) => self.wait = Wait::Idle,
-            Wait::Shot => return due,
+            Wait::Shot | Wait::Landed { .. } | Wait::AimOff { .. } => return due,
             Wait::Idle => {}
         }
         while self.wait == Wait::Idle && self.pc < self.ops.len() && !self.quit {
@@ -201,6 +270,18 @@ impl Runner {
                 Op::Act(act) => due.push(act),
                 Op::Frames(n) => self.wait = Wait::Frames(n),
                 Op::Millis(ms) => self.wait = Wait::Until(now + Duration::from_millis(ms)),
+                Op::AimOff(name, ms) => {
+                    self.aim_wait = name;
+                    self.wait = Wait::AimOff {
+                        deadline: now + Duration::from_millis(ms),
+                    };
+                }
+                Op::Landed(ms) => {
+                    self.wait = Wait::Landed {
+                        deadline: now + Duration::from_millis(ms),
+                        airborne: false,
+                    }
+                }
             }
         }
         due
@@ -226,6 +307,49 @@ impl Runner {
         self.report
             .push(format!("shot {name} -> {}", path.display()));
         Ok(path)
+    }
+
+    /// Called once per frame with the body's ground state, before `advance`. A `wait_landed` ends on the first
+    /// ground contact after the body has been in the air, so the health read follows the landing's damage and
+    /// comes before regeneration starts. It fails at its timeout.
+    /// Called once per frame with the name of the block the aim meets. A `wait_aim_off` ends once the aim no longer
+    /// meets the block it waits on; it fails at its timeout.
+    pub fn aim_frame(&mut self, aimed: &str, now: Instant) {
+        if let Wait::AimOff { deadline } = self.wait {
+            if aimed != self.aim_wait {
+                self.wait = Wait::Idle;
+                self.report
+                    .push(format!("wait_aim_off: the aim left {}", self.aim_wait));
+            } else if now >= deadline {
+                self.wait = Wait::Idle;
+                self.failed += 1;
+                self.report.push(format!(
+                    "FAIL wait_aim_off: still on {} at the timeout",
+                    self.aim_wait
+                ));
+            }
+        }
+    }
+
+    pub fn landed_frame(&mut self, on_ground: bool, now: Instant) {
+        if let Wait::Landed { deadline, airborne } = self.wait {
+            if !on_ground {
+                self.wait = Wait::Landed {
+                    deadline,
+                    airborne: true,
+                };
+            } else if airborne {
+                self.wait = Wait::Idle;
+                self.report
+                    .push("wait_landed: back on the ground".to_string());
+            }
+            if now >= deadline && matches!(self.wait, Wait::Landed { .. }) {
+                self.wait = Wait::Idle;
+                self.failed += 1;
+                self.report
+                    .push("FAIL wait_landed: no landing before the timeout".to_string());
+            }
+        }
     }
 
     /// Record a shot that could not be saved, and let the script go on.
@@ -258,20 +382,51 @@ impl Runner {
 pub fn parse(text: &str) -> Result<Vec<Op>, String> {
     let mut ops = Vec::new();
     for (i, raw) in text.lines().enumerate() {
-        let line = raw.split('#').next().unwrap_or("").trim();
+        let code = raw.split('#').next().unwrap_or("");
+        let line = code.trim();
         if line.is_empty() {
             continue;
         }
         let at = |msg: String| format!("line {}: {msg} ('{line}')", i + 1);
-        parse_line(line, &mut ops).map_err(at)?;
+        parse_line(line, code, &mut ops).map_err(at)?;
     }
     Ok(ops)
 }
 
-fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
-    // The text of `chat type` keeps its spaces and slashes, so it is taken from the raw line.
-    if let Some(text) = line.trim().strip_prefix("chat type ") {
+/// One script line. `line` is the line without its comment or outer spaces; `code` is the same text with only the
+/// comment cut, so `chat type` keeps a trailing space (`chat type /give ` opens the argument list).
+fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
+    // The text of `chat type` keeps its spaces and slashes, so it is taken from the code.
+    if let Some(text) = code
+        .trim_start()
+        .trim_end_matches('\r')
+        .strip_prefix("chat type ")
+    {
         ops.push(Op::Act(Act::ChatType(text.to_string())));
+        return Ok(());
+    }
+    // `menu type <text>` types into the focused menu field, such as the creative search box.
+    if let Some(text) = code
+        .trim_start()
+        .trim_end_matches('\r')
+        .strip_prefix("menu type ")
+    {
+        ops.push(Op::Act(Act::MenuType(text.to_string())));
+        return Ok(());
+    }
+    // `menu key <enter|up|down>` presses that key in the focused menu field, such as a search bar.
+    if let Some(name) = code
+        .trim_start()
+        .trim_end_matches('\r')
+        .strip_prefix("menu key ")
+    {
+        let key = match name.trim() {
+            "enter" => egui::Key::Enter,
+            "up" => egui::Key::ArrowUp,
+            "down" => egui::Key::ArrowDown,
+            other => return Err(format!("menu key: unknown key `{other}` (enter, up, down)")),
+        };
+        ops.push(Op::Act(Act::MenuKey(key)));
         return Ok(());
     }
     // `say <line>` opens the chat box, types the line and sends it, as a player would. A line that starts with a
@@ -291,6 +446,8 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             }
         }
         ["wait_ms", ms] => ops.push(Op::Millis(num(ms)?)),
+        ["wait_landed", ms] => ops.push(Op::Landed(num(ms)?)),
+        ["wait_aim_off", name, ms] => ops.push(Op::AimOff(name.to_string(), num(ms)?)),
         ["key", state, name] => {
             let code = key_code(name).ok_or_else(|| format!("unknown key {name}"))?;
             match *state {
@@ -362,6 +519,8 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             yaw: num(yaw)?,
             pitch: num(pitch)?,
         })),
+        ["hold"] => ops.push(Op::Act(Act::Hold)),
+        ["nobody"] => ops.push(Op::Act(Act::NoBody)),
         ["chat", "open"] => ops.push(Op::Act(Act::Chat(true))),
         ["chat", "close"] => ops.push(Op::Act(Act::Chat(false))),
         ["chat", "send"] => ops.push(Op::Act(Act::ChatSend)),
@@ -377,7 +536,12 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "pack", s] => ops.push(Op::Act(Act::Expect(Check::Pack(open(s)?)))),
         ["expect", "book", s] => ops.push(Op::Act(Act::Expect(Check::Book(open(s)?)))),
         ["expect", "chat", s] => ops.push(Op::Act(Act::Expect(Check::Chat(open(s)?)))),
+        ["expect", "card", s] => ops.push(Op::Act(Act::Expect(Check::Card(open(s)?)))),
         ["expect", "menu", s] => ops.push(Op::Act(Act::Expect(Check::Menu(open(s)?)))),
+        ["expect", "debug", s] if matches!(*s, "fps" | "compact" | "full") => {
+            ops.push(Op::Act(Act::Expect(Check::Debug(s.to_string()))))
+        }
+        ["expect", "debug", _] => return Err("say fps, compact or full".into()),
         ["expect", "bind", action, text] => ops.push(Op::Act(Act::Expect(Check::Bind {
             action: action.to_string(),
             text: text.to_string(),
@@ -394,6 +558,10 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
                 },
             })));
         }
+        ["expect", "health", min, max] => ops.push(Op::Act(Act::Expect(Check::Health {
+            min: num(min)?,
+            max: num(max)?,
+        }))),
         ["expect", "pos", x, y, z] => ops.push(Op::Act(Act::Expect(Check::Pos {
             at: [num(x)?, num(y)?, num(z)?],
             tol: 0.5,
@@ -402,8 +570,61 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             at: [num(x)?, num(y)?, num(z)?],
             tol: num(tol)?,
         }))),
+        ["expect", "slot", "bag", n, item] => {
+            let n: usize = num(n)?;
+            if n > 35 {
+                return Err("the bag has slots 0 to 35".into());
+            }
+            ops.push(Op::Act(Act::Expect(Check::SlotBag {
+                n,
+                item: none_or(item),
+            })));
+        }
+        ["expect", "slot", "hot", col, item] => {
+            let col: usize = num(col)?;
+            if col > 8 {
+                return Err("the hotbar has cells 0 to 8".into());
+            }
+            ops.push(Op::Act(Act::Expect(Check::SlotHot {
+                col,
+                item: none_or(item),
+            })));
+        }
+        ["expect", "grid", cell, item, rest @ ..] => {
+            let cell: usize = num(cell)?;
+            if cell > 3 {
+                return Err("the crafting grid has cells 0 to 3".into());
+            }
+            let count = match rest {
+                [] => None,
+                [n] => Some(num(n)?),
+                _ => return Err("expect grid <cell> <item> [count]".into()),
+            };
+            ops.push(Op::Act(Act::Expect(Check::Grid {
+                cell,
+                item: none_or(item),
+                count,
+            })));
+        }
+        ["expect", "owned", item, n] => {
+            ops.push(Op::Act(Act::Expect(Check::Owned {
+                item: item.to_string(),
+                n: num(n)?,
+            })));
+        }
+        ["expect", "hand", "held"] => ops.push(Op::Act(Act::Expect(Check::Hand(true)))),
+        ["expect", "hand", "empty"] => ops.push(Op::Act(Act::Expect(Check::Hand(false)))),
         ["expect", "held", item] => ops.push(Op::Act(Act::Expect(Check::Held(item.to_string())))),
         ["expect", "aimed", name] => ops.push(Op::Act(Act::Expect(Check::Aimed(name.to_string())))),
+        ["expect", "creative", "tab", n] => {
+            ops.push(Op::Act(Act::Expect(Check::CreativeTab(num(n)?))))
+        }
+        ["expect", "creative", "search"] => {
+            ops.push(Op::Act(Act::Expect(Check::CreativeSearch(String::new()))))
+        }
+        ["expect", "creative", "search", text] => ops.push(Op::Act(Act::Expect(
+            Check::CreativeSearch(text.to_string()),
+        ))),
         ["expect", "selected", n] => {
             let n: usize = num(n)?;
             if n > 8 {
@@ -420,6 +641,10 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             item: item.to_string(),
             n: num(n)?,
             prefix: Some(prefix.to_string()),
+        })),
+        ["collect", item, n] => ops.push(Op::Act(Act::Collect {
+            item: item.to_string(),
+            n: num(n)?,
         })),
         ["quit"] => ops.push(Op::Act(Act::Quit)),
         _ => return Err("unknown line".into()),
@@ -466,6 +691,15 @@ fn button(s: &str) -> Result<MouseKey, String> {
         "right" => Ok(MouseKey::Right),
         "middle" => Ok(MouseKey::Middle),
         _ => Err("the mouse button is left, right or middle".into()),
+    }
+}
+
+/// An item key from a script, where `none` means empty.
+fn none_or(item: &str) -> String {
+    if item == "none" {
+        String::new()
+    } else {
+        item.to_string()
     }
 }
 
@@ -567,6 +801,13 @@ mod tests {
             Op::Act(Act::Expect(Check::Pos {
                 at: [1.0, 62.0, -3.0],
                 tol: 2.0,
+            }))
+        );
+        assert_eq!(
+            parse("expect health 84 86").unwrap()[0],
+            Op::Act(Act::Expect(Check::Health {
+                min: 84.0,
+                max: 86.0,
             }))
         );
         assert!(
@@ -687,5 +928,17 @@ mod tests {
         assert_eq!(r.shot_request(), Some("a"));
         assert!(r.advance(now).is_empty()); // held until the shot is saved
         assert!(!r.done());
+    }
+}
+
+#[cfg(test)]
+mod pan_script_tests {
+    #[test]
+    fn fast_pan_script_parses() {
+        let text = include_str!("../../../docs/workflow/input-scripts/pan_fast_turns.input");
+        assert!(
+            super::parse(text).is_ok(),
+            "pan_fast_turns.input does not parse"
+        );
     }
 }

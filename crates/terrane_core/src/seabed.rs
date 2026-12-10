@@ -284,10 +284,11 @@ fn seagrass(seed: u32) -> Vec<Voxel> {
         } else {
             Block::PineGrass
         };
+        // The blade tips are green too: the forest and pine light greens (no olive block).
         let tip = if rand(salt ^ 6, 6, 6) < 0.5 {
-            Block::OliveGrass
+            Block::ForestLight
         } else {
-            Block::OliveLight
+            Block::PineLight
         };
         for j in 0..height {
             let t = j as f32 / height as f32;
@@ -382,7 +383,7 @@ mod tests {
                 .all(|v| v.at[1] >= 0 && (0.0..=1.0).contains(&v.sway)));
             assert!(grass.iter().all(|v| matches!(
                 v.block,
-                Block::ForestGrass | Block::PineGrass | Block::OliveGrass | Block::OliveLight
+                Block::ForestGrass | Block::PineGrass | Block::ForestLight | Block::PineLight
             )));
         }
     }

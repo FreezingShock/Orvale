@@ -6,8 +6,6 @@ use eframe::egui::{
 use orvale_core::theme;
 use terrane_core::chamfer::chamfer_corners;
 
-/// The Update button's green: a muted leaf green. The shared palette has no green, so it lives here, next to its use.
-pub const UPDATE_GREEN: theme::Rgb = [0x7F, 0xB0, 0x69];
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 pub fn color(c: theme::Rgb) -> Color32 {
@@ -249,7 +247,7 @@ pub fn stone_slider_marked(
         Pos2::new(row.left() + 6.0, row.top() + 6.0),
         Align2::LEFT_TOP,
         label,
-        FontId::proportional(16.0),
+        FontId::proportional(theme::SIZE_BODY),
         color(theme::CREAM),
     );
     painter.text(
@@ -290,7 +288,7 @@ pub fn stone_slider_marked(
             at,
             anchor,
             "Recommended",
-            FontId::proportional(13.0),
+            FontId::proportional(theme::MIN_TEXT),
             color(theme::EMBER),
         );
     }
@@ -371,7 +369,7 @@ pub fn stone_toggle(ui: &mut egui::Ui, label: &str, value: &mut bool) -> bool {
         Pos2::new(row.left() + 6.0, row.center().y),
         Align2::LEFT_CENTER,
         label,
-        FontId::proportional(16.0),
+        FontId::proportional(theme::SIZE_BODY),
         color(theme::CREAM),
     );
     let track = Rect::from_min_size(
@@ -414,9 +412,6 @@ fn arc(center: Pos2, radius: f32, start: f32, sweep: f32) -> Vec<Pos2> {
         .collect()
 }
 
-/// The big action button: Play, Update. A stepped stone rectangle, the same shape as the game's menu buttons: a hard
-/// `SHADE` shadow under it, an ember rim as its thickness, and a lit top edge. It lifts 2 px on hover with a soft
-/// halo, sinks 3 px while pressed, and `pulse` adds a slow ring to draw the eye (used for Update).
 /// The bevel: a sharp plate with its corners cut at 45 degrees, as in the game's hotbar and menus. `cut` is the depth
 /// of each corner in pixels.
 pub fn bevel_points(rect: Rect, cut: f32) -> Vec<Pos2> {
@@ -932,7 +927,7 @@ pub fn stone_text(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str
             .show(ui, |ui| {
                 let edit = egui::TextEdit::singleline(value)
                     .hint_text(egui::RichText::new(hint).color(color(theme::FAINT)))
-                    .font(egui::FontId::proportional(16.0))
+                    .font(egui::FontId::proportional(theme::SIZE_BODY))
                     .text_color(color(theme::CREAM))
                     .frame(egui::Frame::NONE)
                     .desired_width(ui.available_width());

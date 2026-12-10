@@ -1,79 +1,13 @@
-//! Water surface, light shafts and glass, drawn in their own pass after the solid world. The surface is a
+//! Water surface and glass, drawn in their own pass after the solid world. The surface is a
 //! translucent sheet. Seabed rocks and seagrass are not here: they are fine-voxel props, drawn by the prop layer
 //! like plants (see `PlantContent::seabed`). Shaders live in water.wgsl. The mesher's water quads come in through
 //! `water_vertices`; the chunk's solid faces stay in `Vertex` as before.
 use crate::mesh::Vertex;
 use crate::render::make_pipeline;
 use std::collections::BTreeMap;
-use terrane_core::{ChunkPos, CS, SEA};
+use terrane_core::block::BlockId;
+use terrane_core::ChunkPos;
 use wgpu::util::DeviceExt;
-
-/// Light shafts per chunk (roadmap U2). Twelve quads of six vertices is far under the 64 the roadmap allows.
-const SHAFTS_PER_CHUNK: u32 = 12;
-/// Top of a shaft, a little above the surface (the surface sits near SEA + 0.88, see `main.rs`).
-const SHAFT_TOP: f32 = SEA as f32 + 0.9;
-
-/// One corner of a light shaft. Every corner of a shaft shares `pos`, the centre of its top; `water.wgsl`
-/// offsets the corners along the sun's light direction, so a shaft tilts with the sun.
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct ShaftVertex {
-    pub pos: [f32; 3],
-    /// x: side across the shaft, -1 to 1. y: distance down the shaft, 0 at the top and 1 at the bottom.
-    /// z: brightness, 0.5 to 1. w: unused.
-    pub p: [f32; 4],
-}
-
-/// The six corners of a shaft quad as (side, along), two triangles.
-const SHAFT_CORNERS: [[f32; 2]; 6] = [
-    [-1.0, 0.0],
-    [1.0, 0.0],
-    [1.0, 1.0],
-    [-1.0, 0.0],
-    [1.0, 1.0],
-    [-1.0, 1.0],
-];
-
-/// A 32-bit integer hash (Thomas Mueller's `hash` finaliser). Used only to place shafts.
-fn mix32(mut x: u32) -> u32 {
-    x ^= x >> 16;
-    x = x.wrapping_mul(0x7feb_352d);
-    x ^= x >> 15;
-    x = x.wrapping_mul(0x846c_a68b);
-    x ^= x >> 16;
-    x
-}
-
-/// Light shafts for one chunk. They come only from chunks with water in them, at LOD 0 and 1, so they stay near
-/// the sea. Each position comes from a hash of the chunk's origin and the shaft's index: no neighbour data, and
-/// the same result whatever order chunks load in.
-pub fn shaft_vertices(pos: ChunkPos, wet: bool) -> Vec<ShaftVertex> {
-    if !wet || pos.lod > 1 {
-        return Vec::new();
-    }
-    let (ox, _, oz) = pos.origin();
-    let span = (CS as i32 * pos.cell()) as f32;
-    let mut out = Vec::with_capacity(SHAFTS_PER_CHUNK as usize * 6);
-    for i in 0..SHAFTS_PER_CHUNK {
-        let seed = mix32(
-            (ox as u32).wrapping_mul(0x9e37_79b1)
-                ^ (oz as u32).wrapping_mul(0x85eb_ca77)
-                ^ i.wrapping_mul(0xc2b2_ae3d),
-        );
-        let unit = |h: u32| (h >> 8) as f32 / 16_777_216.0;
-        let fx = unit(mix32(seed));
-        let fz = unit(mix32(seed ^ 0x5bd1_e995));
-        let bright = 0.5 + 0.5 * unit(mix32(seed ^ 0x1b87_3593));
-        let top = [ox as f32 + fx * span, SHAFT_TOP, oz as f32 + fz * span];
-        for [side, along] in SHAFT_CORNERS {
-            out.push(ShaftVertex {
-                pos: top,
-                p: [side, along, bright, 0.0],
-            });
-        }
-    }
-    out
-}
 
 /// What a chunk sends besides its solid faces.
 #[derive(Default)]
@@ -81,6 +15,9 @@ pub struct Extra {
     pub water: Vec<Vertex>,
     /// Glass panes (roadmap S5), built from the mesher's glass quads. Drawn by `glass::Pass`.
     pub glass: Vec<Vertex>,
+    /// Connected-ground fringe words, one per 6 vertices of the chunk's solid part (see `pool::Pool::insert`).
+    /// Empty unless `TERRANE_BLEND=1`.
+    pub fringe: Vec<u32>,
 }
 
 /// Unpack the water quads of a chunk. `corners` has one packed u32 per quad, from the mesher, and
@@ -118,12 +55,12 @@ pub fn water_vertices(
         // Flowing water tops out at its own level: amount `a` reaches `a / 8` of the cell. The source and full
         // cells reach the top, so their quads are unchanged. Only vertices at the top of the cell move.
         let cell_y = base[1] - if d == 1 && face % 2 == 0 { 1.0 } else { 0.0 };
-        let block = ((q >> 32) & 255) as u8;
+        let block = ((q >> 32) & 0xffff) as BlockId;
         let surface = terrane_core::block::water_surface(block);
         // Alpha: the face (0 to 5), plus eight times the level of detail, plus 64 when the cell's own seabed is
         // one block down. That flag marks the outer ring of the shallows for the offshore foam, which must stay
         // on whole cells, so it is not interpolated (see water.wgsl).
-        let ring = if (q >> 40) & 255 == 1 { 64 } else { 0 };
+        let ring = if (q >> 48) & 255 == 1 { 64 } else { 0 };
         // Baked block light at the water cell, in four steps (0 to 3), in alpha bits 4 and 5 (see water.wgsl).
         // Water lets light through, so the cell's own level is the light it sits in.
         let lamp = match light {
@@ -178,14 +115,10 @@ pub fn water_vertices(
 /// Per-chunk buffers and the two pipelines for this pass.
 pub struct Renderer {
     surface: wgpu::RenderPipeline,
-    shafts: wgpu::RenderPipeline,
-    /// False when TERRANE_SHAFTS is off: the light shafts are not drawn (for comparing captures).
-    shafts_on: bool,
     glass: crate::glass::Pass,
     clock: wgpu::Buffer,
     clock_bind: wgpu::BindGroup,
     water_chunks: BTreeMap<ChunkPos, (wgpu::Buffer, u32)>,
-    shaft_chunks: BTreeMap<ChunkPos, (wgpu::Buffer, u32)>,
 }
 
 impl Renderer {
@@ -216,8 +149,8 @@ impl Renderer {
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("water"),
-            bind_group_layouts: &[globals, shadow, &clock_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(globals), Some(shadow), Some(&clock_layout)],
+            immediate_size: 0,
         });
         let clock = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("water clock"),
@@ -259,89 +192,43 @@ impl Renderer {
             None,
         );
 
-        // Light shafts: additive (light adds to what is behind it), depth tested but not written, so the
-        // terrain hides a shaft that goes into it, and shafts never hide each other or the water.
-        let shaft_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4];
-        let shaft_layout = wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<ShaftVertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &shaft_attrs,
-        };
-        let shaft_targets = [Some(wgpu::ColorTargetState {
-            format,
-            blend: Some(wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::One,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                alpha: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Zero,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
-                },
-            }),
-            write_mask: wgpu::ColorWrites::ALL,
-        })];
-        let shafts = make_pipeline(
-            device,
-            &layout,
-            &shader,
-            &shaft_targets,
-            "light shafts",
-            "vs_shaft",
-            "fs_shaft",
-            &[shaft_layout],
-            false,
-            wgpu::CompareFunction::Less,
-            None,
-        );
-
         let glass = crate::glass::Pass::new(device, format, &layout, &shader);
 
         Self {
             surface,
-            shafts,
-            shafts_on: std::env::var("TERRANE_SHAFTS").map_or(true, |v| v != "off" && v != "0"),
             glass,
             clock,
             clock_bind,
             water_chunks: BTreeMap::new(),
-            shaft_chunks: BTreeMap::new(),
         }
     }
 
-    /// Replace a chunk's water, glass and light shafts. An empty list removes that part.
+    /// Replace a chunk's water and glass. An empty list removes that part.
     pub fn upload(&mut self, device: &wgpu::Device, pos: ChunkPos, extra: &Extra) {
         put(device, &mut self.water_chunks, pos, &extra.water);
         self.glass.upload(device, pos, &extra.glass);
-        let shafts = shaft_vertices(pos, !extra.water.is_empty());
-        put(device, &mut self.shaft_chunks, pos, &shafts);
     }
 
     pub fn remove(&mut self, pos: ChunkPos) {
         self.water_chunks.remove(&pos);
         self.glass.remove(pos);
-        self.shaft_chunks.remove(&pos);
     }
 
-    /// Forget every chunk's water, glass and shafts (a new seed).
+    /// Forget every chunk's water and glass (a new seed).
     pub fn clear(&mut self) {
         self.water_chunks.clear();
         self.glass.clear();
-        self.shaft_chunks.clear();
     }
 
-    /// Draw the surface, then glass back to front, then (only when the camera is under water) the
-    /// light shafts. The caller has bound groups 0 (globals) and 1 (shadow). `time` is the wave clock in seconds
+    /// Draw the surface, then glass back to front. The caller has bound groups 0 (globals) and 1 (shadow). `time` is the wave clock in seconds
     /// (see `App::wave_clock`), and `cam` is the eye position, for sorting glass.
     pub fn draw(
         &self,
         queue: &wgpu::Queue,
         pass: &mut wgpu::RenderPass<'_>,
         time: f32,
-        underwater: bool,
         cam: [f32; 3],
+        gate: &dyn Fn(ChunkPos) -> Option<u32>,
     ) {
         queue.write_buffer(
             &self.clock,
@@ -350,19 +237,13 @@ impl Renderer {
         );
         pass.set_bind_group(2, &self.clock_bind, &[]);
         pass.set_pipeline(&self.surface);
-        for (buffer, count) in self.water_chunks.values() {
+        for (pos, (buffer, count)) in self.water_chunks.iter() {
+            // The chunk's reveal state rides in the instance index, like the solid chunks' (see `Pool::chunk_gate`).
+            let Some(code) = gate(*pos) else { continue };
             pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..*count, 0..1);
+            pass.draw(0..*count, code..code + 1);
         }
-        self.glass.draw(pass, cam);
-        // Shafts cost nothing from above the surface: skip them entirely unless the eye is under water.
-        if underwater && self.shafts_on {
-            pass.set_pipeline(&self.shafts);
-            for (buffer, count) in self.shaft_chunks.values() {
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..*count, 0..1);
-            }
-        }
+        self.glass.draw(pass, cam, gate);
     }
 }
 
@@ -386,8 +267,6 @@ fn put<T: bytemuck::Pod>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn water_shader_parses_and_validates() {
         let module = wgpu::naga::front::wgsl::parse_str(crate::with_atmosphere!("water.wgsl"))
@@ -398,45 +277,5 @@ mod tests {
         )
         .validate(&module)
         .expect("water.wgsl does not validate");
-    }
-
-    #[test]
-    fn shafts_only_come_from_wet_near_chunks() {
-        let near = ChunkPos::new(0, 3, 1, -2);
-        let far = ChunkPos::new(2, 3, 1, -2);
-        assert!(
-            shaft_vertices(near, false).is_empty(),
-            "a dry chunk has no shafts"
-        );
-        assert!(
-            shaft_vertices(far, true).is_empty(),
-            "LOD 2 and up have no shafts"
-        );
-        let v = shaft_vertices(near, true);
-        assert_eq!(v.len(), SHAFTS_PER_CHUNK as usize * 6);
-        assert_eq!(v.len() % 6, 0);
-    }
-
-    #[test]
-    fn shafts_start_inside_their_chunk_and_above_the_sea() {
-        for (x, y, z) in [(0, 1, 0), (-1, 1, -1), (5, 1, 7)] {
-            let pos = ChunkPos::new(0, x, y, z);
-            let (ox, _, oz) = pos.origin();
-            let span = CS as f32;
-            for v in shaft_vertices(pos, true) {
-                assert!(v.pos[0] >= ox as f32 && v.pos[0] < ox as f32 + span);
-                assert!(v.pos[2] >= oz as f32 && v.pos[2] < oz as f32 + span);
-                assert_eq!(v.pos[1], SHAFT_TOP);
-                assert!((0.5..=1.0).contains(&v.p[2]), "brightness {}", v.p[2]);
-            }
-        }
-    }
-
-    #[test]
-    fn shafts_are_the_same_every_time() {
-        let pos = ChunkPos::new(1, -4, 1, 9);
-        let a: Vec<[f32; 3]> = shaft_vertices(pos, true).iter().map(|v| v.pos).collect();
-        let b: Vec<[f32; 3]> = shaft_vertices(pos, true).iter().map(|v| v.pos).collect();
-        assert_eq!(a, b);
     }
 }

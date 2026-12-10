@@ -1,12 +1,13 @@
 //! The world as the game sees it: ask for any chunk or block and it is loaded from disk,
 //! taken from memory, or generated. Memory stays under a budget by dropping the chunks used longest ago.
+use crate::block::BlockId;
 use crate::{
     block::AIR,
     chunk::{idx, Chunk},
     edit::Overrides,
     gen::Generator,
     gencache::{self, GenCache},
-    mesh::{mesh_padded_opts, pidx, Mesh, P},
+    mesh::{mesh_padded_blend, mesh_padded_opts, pidx, Mesh, P},
     par::par_map,
     plan::WorldPlan,
     region::RegionStore,
@@ -68,7 +69,7 @@ fn coarse_overlay(pos: ChunkPos, chunk: &mut Chunk, sources: &[(ChunkPos, &Overr
     let (ox, oy, oz) = pos.origin();
     let cs = CS as i32;
     let span = cs * cell;
-    let mut dense: Option<Vec<u8>> = None;
+    let mut dense: Option<Vec<BlockId>> = None;
     for (p, ov) in sources {
         for (i, block) in ov.cells() {
             // The voxel's place in its finest chunk: `chunk::idx` is x + z * CS + y * CS * CS.
@@ -134,7 +135,7 @@ mod coarse_tests {
         let mut chunk = Chunk::uniform(3);
         let outside = [(ChunkPos::new(0, 2, 0, 0), &ov)];
         assert!(!coarse_overlay(pos, &mut chunk, &outside));
-        assert_eq!(chunk.to_dense(), vec![3u8; CS * CS * CS]);
+        assert_eq!(chunk.to_dense(), vec![3; CS * CS * CS]);
     }
 
     /// The two ways of finding edits in a box give the same set: the per-position lookup for a small box, and the
@@ -210,6 +211,9 @@ pub struct World {
     pub stats: Stats,
     /// Keep the faces between neighbouring leaf blocks (finest ring), for see-through canopies. Costs quads.
     pub inner_leaves: bool,
+    /// Blend rank per block id (see `blend`): when set, level-0 top faces get connected-ground fringes. Off in the
+    /// engine by default; the game sets it unless `TERRANE_BLEND=0`.
+    pub blend_rank: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 impl World {
@@ -236,6 +240,7 @@ impl World {
             edit_dirty: HashSet::new(),
             stats: Stats::default(),
             inner_leaves: true,
+            blend_rank: None,
         }
     }
 
@@ -262,6 +267,12 @@ impl World {
 
     pub fn loaded(&self) -> usize {
         self.slots.len()
+    }
+
+    /// Every chunk now in memory, in no fixed order. A caller that needs an order must sort; one that only applies a
+    /// per-cell rule to each chunk does not.
+    pub fn loaded_positions(&self) -> Vec<ChunkPos> {
+        self.slots.keys().copied().collect()
     }
 
     pub fn memory(&self) -> usize {
@@ -414,14 +425,14 @@ impl World {
         )
     }
 
-    pub fn get_block(&mut self, x: i32, y: i32, z: i32) -> u8 {
+    pub fn get_block(&mut self, x: i32, y: i32, z: i32) -> BlockId {
         let (p, i) = Self::locate(x, y, z);
         self.chunk(p).get(i)
     }
 
     /// Change one block (a break is `block` = air). The change is kept as an edit, written to the saves on
     /// `flush`, and survives eviction and restarts.
-    pub fn set_block(&mut self, x: i32, y: i32, z: i32, block: u8) {
+    pub fn set_block(&mut self, x: i32, y: i32, z: i32, block: BlockId) {
         let (p, i) = Self::locate(x, y, z);
         self.ensure(p);
         let s = self.slots.get_mut(&p).unwrap();
@@ -505,6 +516,9 @@ impl World {
         }
         // Generated chunks are encoded for the cache on the threads too, so the world thread only stores bytes.
         let encode = self.gcache.is_some();
+        // `TERRANE_PREP_PAR_COLS=1`: the column records for the cache are made on the threads too, not one by one on this
+        // thread after the batch (same values: the generator is deterministic).
+        let par_cols = prep_par_cols_on() && encode;
         let made = par_map(&to_make, threads, |&p| {
             let c = self.gen.generate(p);
             let bytes = if encode && !self.gen.outside(p) {
@@ -512,14 +526,22 @@ impl World {
             } else {
                 Vec::new()
             };
-            (c, bytes)
+            let cols = if par_cols && !self.gen.outside(p) {
+                Some(self.gen.columns(p.lod, p.x, p.z))
+            } else {
+                None
+            };
+            (c, bytes, cols)
         });
-        for (p, (c, bytes)) in to_make.into_iter().zip(made) {
+        for (p, (c, bytes, cols)) in to_make.into_iter().zip(made) {
             self.stats.generated += 1;
             if let Some(gc) = self.gcache.as_mut().filter(|_| !self.gen.outside(p)) {
                 // The cache holds the unedited chunk, so it is written before the edits go over it.
                 gc.put_encoded(p, bytes);
-                let cols = self.gen.columns(p.lod, p.x, p.z);
+                let cols = match cols {
+                    Some(cols) => cols,
+                    None => self.gen.columns(p.lod, p.x, p.z),
+                };
                 gc.put_columns(p.lod, p.x, p.z, &cols);
             }
             ready.push((p, c));
@@ -571,13 +593,14 @@ impl World {
             chunks,
             edits,
             inner_leaves: self.inner_leaves,
+            blend_rank: self.blend_rank.clone(),
         }
     }
 
     /// The chunk plus a one-cell border from its six neighbours, which is what the mesher needs.
     /// `open[f]` (faces in -x, +x, -y, +y, -z, +z order) treats that neighbour as empty, so the chunk
     /// gets a wall on that face. Use it on faces where the neighbour is drawn at another level.
-    pub fn padded(&mut self, pos: ChunkPos, open: [bool; 6]) -> Vec<u8> {
+    pub fn padded(&mut self, pos: ChunkPos, open: [bool; 6]) -> Vec<BlockId> {
         let reads = Self::padding_positions(pos, open);
         self.prepare(&reads, 1);
         // Only the chunks the mesh reads: `shared()` would copy every loaded chunk's handle on each call.
@@ -639,6 +662,7 @@ pub struct Shared {
     chunks: HashMap<ChunkPos, Arc<Chunk>>,
     edits: HashMap<ChunkPos, Arc<Overrides>>,
     inner_leaves: bool,
+    blend_rank: Option<Arc<Vec<u8>>>,
 }
 
 impl Shared {
@@ -677,8 +701,8 @@ impl Shared {
     }
 
     /// `World::padded` for shared reads.
-    pub fn padded(&self, pos: ChunkPos, open: [bool; 6]) -> Vec<u8> {
-        let mut p = vec![0u8; P * P * P];
+    pub fn padded(&self, pos: ChunkPos, open: [bool; 6]) -> Vec<BlockId> {
+        let mut p = vec![0 as BlockId; P * P * P];
         let dense = self.chunk(pos).to_dense();
         for y in 0..CS {
             for z in 0..CS {
@@ -728,7 +752,7 @@ impl Shared {
     /// lantern across a chunk border reaches this chunk's cells. Only meaningful for the finest level.
     /// Returns `None` when none of the 27 chunks holds a lantern: their light is all zero, and the caller skips the
     /// flood. Each neighbour is read once, and its rows are copied in runs of `CS` cells.
-    pub fn wide_padded(&self, pos: ChunkPos) -> Option<Vec<u8>> {
+    pub fn wide_padded(&self, pos: ChunkPos) -> Option<Vec<BlockId>> {
         let m = crate::light::REACH;
         let n = CS + 2 * m;
         // The palettes say whether a lantern can be there at all, which is the usual case: then no dense copy is made.
@@ -745,11 +769,11 @@ impl Shared {
         {
             return None;
         }
-        let dense: Vec<(i32, i32, i32, Vec<u8>)> = chunks
+        let dense: Vec<(i32, i32, i32, Vec<BlockId>)> = chunks
             .iter()
             .map(|(dx, dy, dz, c)| (*dx, *dy, *dz, c.to_dense()))
             .collect();
-        let mut w = vec![0u8; n * n * n];
+        let mut w = vec![0 as BlockId; n * n * n];
         for (dx, dy, dz, d) in &dense {
             // This neighbour's cell (0, 0, 0) sits at window offset (dx * CS + m) on each axis.
             let ox = *dx as isize * CS as isize + m as isize;
@@ -782,7 +806,7 @@ impl Shared {
 
     /// The mesh of `pos` from its padded blocks `p` (as `padded` returns them), so a caller that also needs the
     /// padded blocks, for block light, reads them once.
-    pub fn mesh_from(&self, pos: ChunkPos, open: [bool; 6], p: &[u8]) -> Mesh {
+    pub fn mesh_from(&self, pos: ChunkPos, open: [bool; 6], p: &[BlockId]) -> Mesh {
         // Only water quads read the seabed depth, so a chunk with no water skips the sampling.
         let depth = if p.iter().any(|&b| crate::block::is_water(b)) {
             seabed::water_depths(&self.gen, pos)
@@ -795,16 +819,49 @@ impl Shared {
             whole = p
                 .iter()
                 .map(|&b| crate::block::look_of(b))
-                .collect::<Vec<u8>>();
+                .collect::<Vec<BlockId>>();
             &whole[..]
         } else {
             p
         };
         // Neighbouring leaf faces are kept in the finest ring only, where the canopy is seen through.
-        let mut m = mesh_padded_opts(p, &depth, pos.lod == 0 && self.inner_leaves);
+        let inner = pos.lod == 0 && self.inner_leaves;
+        // Connected ground is for the finest level only: distant rings skip it.
+        let mut m = match &self.blend_rank {
+            Some(rank) if pos.lod == 0 => mesh_padded_blend(p, &depth, inner, rank),
+            _ => mesh_padded_opts(p, &depth, inner),
+        };
         mark_seam_walls(&mut m.quads, open);
+        if pos.lod != 0 {
+            keep_water_tops(&mut m);
+        }
         m
     }
+}
+
+/// Drops the side and underside faces of a coarse chunk's water, keeping only the surface (face 2, +y).
+/// A coarse cell takes one block for its whole span, so a coarse water cell often stands beside a cell that rounded
+/// to air where the real shore is land: the wall between them is not real, and it draws as a see-through slab
+/// standing up from the sea. Real waterfalls and river banks are too small to show at these levels.
+/// `TERRANE_PREP_PAR_COLS=1` turns on the parallel column records in `World::prepare` (off by default).
+fn prep_par_cols_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_PREP_PAR_COLS").is_some_and(|v| v == "1"))
+}
+
+pub fn keep_water_tops(m: &mut Mesh) {
+    let mut at = 0;
+    let keep = |q: u64| (q >> 28) & 7 == 2;
+    m.water_corners.retain(|_| {
+        at += 1;
+        keep(m.water[at - 1])
+    });
+    let mut at = 0;
+    m.water_depths.retain(|_| {
+        at += 1;
+        keep(m.water[at - 1])
+    });
+    m.water.retain(|&q| keep(q));
 }
 
 /// Marks every solid quad that lies on a walled chunk face (`open`) with `SEAM_WALL_BIT`. Those walls stand
@@ -832,11 +889,11 @@ pub fn mark_seam_walls(quads: &mut [u64], open: [bool; 6]) {
 pub const SEAM_WALL_BIT: u32 = 56;
 
 impl crate::fluid::Cells for World {
-    fn block(&mut self, p: [i32; 3]) -> u8 {
+    fn block(&mut self, p: [i32; 3]) -> BlockId {
         self.get_block(p[0], p[1], p[2])
     }
 
-    fn put(&mut self, p: [i32; 3], block: u8) {
+    fn put(&mut self, p: [i32; 3], block: BlockId) {
         self.set_block(p[0], p[1], p[2], block);
     }
 }
@@ -844,6 +901,26 @@ impl crate::fluid::Cells for World {
 #[cfg(test)]
 mod border_tests {
     use super::*;
+
+    #[test]
+    fn coarse_water_keeps_only_its_top_faces() {
+        use crate::mesh::{mesh_padded_depth, pidx, P, WATER};
+        // A stone floor with a single water column: top plus four side faces, all against air.
+        let mut p = vec![0 as crate::block::BlockId; P * P * P];
+        for z in 0..P {
+            for x in 0..P {
+                p[pidx(x, 1, z)] = crate::block::Block::Stone as crate::block::BlockId;
+            }
+        }
+        p[pidx(5, 2, 5)] = WATER;
+        let mut m = mesh_padded_depth(&p, &[]);
+        assert!(m.water.len() > 1);
+        keep_water_tops(&mut m);
+        assert!(m.water.iter().all(|&q| (q >> 28) & 7 == 2));
+        assert_eq!(m.water.len(), 1);
+        assert_eq!(m.water_corners.len(), 1);
+        assert_eq!(m.water_depths.len(), 1);
+    }
 
     #[test]
     fn chunks_past_the_border_are_air_and_never_generated() {
@@ -854,5 +931,75 @@ mod border_tests {
         // Inside the border a chunk is generated as before.
         let _ = w.get_block(0, 10, 0);
         assert_eq!(w.stats.generated, 1);
+    }
+}
+
+#[cfg(test)]
+mod blend_world_bench {
+    use super::*;
+
+    /// Mesh cost on real generated terrain, with and without connected ground. Run by hand:
+    /// `cargo test --release -p terrane_core blend_world_bench -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn blend_world_mesh_cost() {
+        use crate::block::Block;
+        let mut rank = vec![0u8; crate::block::ID_SPACE];
+        // The game's ground set as far as the engine enum names it (the game-side ground table, `BLEND_GROUND`), same order.
+        for (b, r) in [
+            (Block::Grass, 11u8),
+            (Block::ForestGrass, 10),
+            (Block::OliveGrass, 9),
+            (Block::PineGrass, 8),
+            (Block::WornGrass, 7),
+            (Block::Dirt, 6),
+            (Block::Path, 5),
+            (Block::Clay, 4),
+            (Block::Sand, 3),
+            (Block::Gravel, 2),
+            (Block::Cobble, 19),
+            (Block::Marble, 24),
+            (Block::DarkStone, 13),
+            (Block::Stone, 1),
+        ] {
+            rank[b as usize] = r;
+        }
+        let mut world = World::new(7, 1 << 30, None);
+        let mut pos = Vec::new();
+        for x in -6..6 {
+            for z in -6..6 {
+                for y in -1..3 {
+                    pos.push(ChunkPos::new(0, x, y, z));
+                }
+            }
+        }
+        // Generate and mesh once so the timings are of meshing only.
+        for &p in &pos {
+            let _ = world.mesh_seams(p, [false; 6]);
+        }
+        let n = 3;
+        let t0 = std::time::Instant::now();
+        let mut quads_plain = 0usize;
+        for _ in 0..n {
+            quads_plain = pos
+                .iter()
+                .map(|&p| world.mesh_seams(p, [false; 6]).quads.len())
+                .sum();
+        }
+        let plain = t0.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        world.blend_rank = Some(std::sync::Arc::new(rank));
+        let t1 = std::time::Instant::now();
+        let mut quads_blend = 0usize;
+        for _ in 0..n {
+            quads_blend = pos
+                .iter()
+                .map(|&p| world.mesh_seams(p, [false; 6]).quads.len())
+                .sum();
+        }
+        let blend = t1.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        eprintln!(
+            "real terrain, {} chunks: mesh plain {plain:.1} ms ({quads_plain} quads), blend {blend:.1} ms ({quads_blend} quads)",
+            pos.len()
+        );
     }
 }

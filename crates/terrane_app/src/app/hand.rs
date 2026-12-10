@@ -28,8 +28,16 @@ const SWING_SECONDS: f32 = 0.34;
 const STRIKE_AT: f32 = 0.4;
 /// Seconds for the hand to rise into place when the view switches into first person.
 const RAISE_SECONDS: f32 = 0.32;
-/// Where the shoulder sits, in blocks from the eye: right, up, and forward, in the hand's own narrow view.
-const SHOULDER: Vec3 = Vec3::new(0.38, -0.46, 1.05);
+/// The three first-person hand positions (A, B, C): where the shoulder sits, in blocks from the eye, right, up and
+/// forward, in the hand's own narrow view. `hud::model::PICK.hand` chooses one.
+pub(crate) const HAND_POSES: [Vec3; 3] = [
+    // A: the place the hand has always had.
+    Vec3::new(0.38, -0.46, 1.05),
+    // B: lower, further off and to the right, so less arm shows and more of the world.
+    Vec3::new(0.82, -0.66, 1.2),
+    // C: nearer and higher, so the forearm reads.
+    Vec3::new(0.3, -0.5, 0.96),
+];
 /// Walking speed (blocks a second) at which the walk bob is at full size.
 const WALK_FULL: f32 = 5.0;
 /// How much of the walk bob is left at a full sprint (1 keeps it all).
@@ -113,6 +121,11 @@ impl Hand {
         self.walk * (1.0 - (1.0 - SPRINT_CALM) * self.run)
     }
 
+    /// How far the current swing has turned: 0 at rest, 1 at the hit.
+    pub(crate) fn swing_arc(&self) -> f32 {
+        strike_arc((self.swing / SWING_SECONDS).clamp(0.0, 1.0))
+    }
+
     /// The view copy of the arm for `kind`.
     fn arm(&self, kind: Kind) -> &Model {
         &self
@@ -183,8 +196,9 @@ impl Hand {
         camera * Mat4::from_scale(Vec3::new(k, k, 1.0)) * self.local(model, phase)
     }
 
-    /// The hand in its own narrow view: x right, y up, z forward, in blocks, with the shoulder at `SHOULDER`.
+    /// The hand in its own narrow view: x right, y up, z forward, in blocks, with the shoulder at `HAND_POSES`.
     fn local(&self, model: &Model, phase: f32) -> Mat4 {
+        let shoulder = HAND_POSES[crate::hud::model::pick().hand as usize % HAND_POSES.len()];
         let t = (self.swing / SWING_SECONDS).clamp(0.0, 1.0);
         let arc = strike_arc(t);
         let w = self.bob_scale();
@@ -210,7 +224,7 @@ impl Hand {
         // The model's shoulder pivot goes to the origin, is scaled to blocks (with the view scale) and turned by
         // `hold`, then the turn and the shoulder's place apply.
         let pivot = model.pivot(ARM_R);
-        Mat4::from_translation(SHOULDER + lift + sway + bob)
+        Mat4::from_translation(shoulder + lift + sway + bob)
             * turn
             * hold()
             * Mat4::from_scale(Vec3::splat(model.unit()))
@@ -283,8 +297,12 @@ mod tests {
         let (eye, basis) = camera();
         let tan_main = (70f32.to_radians() / 2.0).tan();
         let mat = hand.matrix(m, 0.0, eye, basis, tan_main);
-        let vp = Mat4::perspective_rh(70f32.to_radians(), 16.0 / 9.0, 0.1, 9000.0)
-            * Mat4::look_to_rh(eye, basis.0, Vec3::Y);
+        let vp = glam::camera::rh::proj::directx::perspective(
+            70f32.to_radians(),
+            16.0 / 9.0,
+            0.1,
+            9000.0,
+        ) * glam::camera::rh::view::look_to_mat4(eye, basis.0.normalize(), Vec3::Y);
         // The fist is the arm's lowest voxels, a little below the pivot's height in model units.
         let fist = mat.transform_point3(Vec3::new(-5.5, 4.0, 0.5));
         let (x, y, w) = to_ndc(vp, fist);
@@ -304,10 +322,15 @@ mod tests {
         let tan_main = (70f32.to_radians() / 2.0).tan();
         let mat = hand.matrix(m, 0.4, eye, basis, tan_main);
         let aspect = 16.0 / 9.0;
-        let main_vp = Mat4::perspective_rh(70f32.to_radians(), aspect, 0.1, 9000.0)
-            * Mat4::look_to_rh(eye, basis.0, Vec3::Y);
-        let narrow_vp = Mat4::perspective_rh(HAND_FOV_DEG.to_radians(), aspect, 0.1, 9000.0)
-            * Mat4::look_to_rh(eye, basis.0, Vec3::Y);
+        let main_vp =
+            glam::camera::rh::proj::directx::perspective(70f32.to_radians(), aspect, 0.1, 9000.0)
+                * glam::camera::rh::view::look_to_mat4(eye, basis.0.normalize(), Vec3::Y);
+        let narrow_vp = glam::camera::rh::proj::directx::perspective(
+            HAND_FOV_DEG.to_radians(),
+            aspect,
+            0.1,
+            9000.0,
+        ) * glam::camera::rh::view::look_to_mat4(eye, basis.0.normalize(), Vec3::Y);
         let narrow_local = Mat4::from_translation(eye)
             * Mat4::from_cols(
                 basis.1.extend(0.0),

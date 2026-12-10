@@ -3,12 +3,42 @@
 //! may do. A drop that is refused changes nothing.
 //!
 //! A drop onto a bag slot merges the same material up to the stack limit, swaps different stacks, and moves into an
-//! empty slot. Gear goes only into the gear slot it fits. A crafting cell takes the kind of a material and never
-//! holds a stack. A hotbar key points at a bag slot, so dragging a hotbar cell moves the bag slot it points at.
+//! empty slot. Gear goes only into the gear slot it fits. A crafting cell is a real slot for materials: what is put in
+//! it leaves the bag (or the hand) and stays there until it is taken back or crafted, so a drop can never be lost or
+//! copied. A cell holds one kind, up to the stack limit, and never gear. A hotbar key points at a bag slot, so
+//! dragging a hotbar cell moves the bag slot it points at.
 
 use super::inventory::{Stack, STACK_LIMIT};
 use super::item::Gear;
 use super::profile::Profile;
+
+/// The 2 by 2 crafting grid: each cell is a material key and how many of it, or empty.
+pub type Grid = [Option<(&'static str, u32)>; 4];
+
+/// One crafting cell: a material key and how many of it, or empty. The rules below take any run of cells, so the
+/// Pack's 2 by 2 grid and the Hearthbook Workbench's 3 by 3 grid share them.
+pub type Cell = Option<(&'static str, u32)>;
+/// The HUD keeps every crafting cell in one row: the Pack's four first (`Slot::Craft(0)` to `Craft(3)`), then the
+/// Workbench's nine (`Slot::Craft(BENCH)` on). Both are real slots: what sits in them has left the bag.
+pub const PACK_CELLS: usize = 4;
+/// The index of the Workbench's first cell.
+pub const BENCH: usize = PACK_CELLS;
+pub const BENCH_CELLS: usize = 9;
+pub const CELLS: usize = PACK_CELLS + BENCH_CELLS;
+/// Every crafting cell the HUD holds.
+pub type AllCells = [Cell; CELLS];
+
+/// The Pack's four cells out of the whole row.
+pub fn pack_cells(all: &AllCells) -> &Grid {
+    all[..PACK_CELLS].try_into().expect("four pack cells")
+}
+
+/// The Pack's four cells out of the whole row, to change.
+pub fn pack_cells_mut(all: &mut AllCells) -> &mut Grid {
+    (&mut all[..PACK_CELLS])
+        .try_into()
+        .expect("four pack cells")
+}
 
 /// A slot in the Pack, the hotbar or the crafting grid. `Bag` and `Hotbar` hold the bag index and the hotbar key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -31,11 +61,7 @@ pub fn bag_of(slot: Slot, profile: &Profile) -> Option<usize> {
 }
 
 /// The stack a slot shows, if any.
-pub fn source_stack(
-    grid: &[Option<(&'static str, u32)>; 4],
-    profile: &Profile,
-    slot: Slot,
-) -> Option<Stack> {
+pub fn source_stack(grid: &[Cell], profile: &Profile, slot: Slot) -> Option<Stack> {
     match slot {
         Slot::Bag(_) | Slot::Hotbar(_) => bag_of(slot, profile)
             .and_then(|a| profile.inventory.get(a))
@@ -109,10 +135,15 @@ fn split(held: Stack, one: bool) -> (Stack, Option<Stack>) {
 }
 
 /// Click pickup. Takes the whole stack from `from`, or one item when `one` is set, and returns it for the hand.
-/// Nothing is taken from a crafting cell (its kind is set by placing), or from an empty slot. The slot keeps the rest.
-pub fn pick(profile: &mut Profile, from: Slot, one: bool) -> Option<Stack> {
+/// Nothing is taken from an empty slot. The slot keeps the rest. A crafting cell gives its material back like a bag slot.
+pub fn pick(grid: &mut [Cell], profile: &mut Profile, from: Slot, one: bool) -> Option<Stack> {
     match from {
-        Slot::Craft(_) => None,
+        Slot::Craft(c) => {
+            let (key, count) = grid[c]?;
+            let take = if one { 1 } else { count };
+            grid[c] = (count > take).then_some((key, count - take));
+            Some(Stack::Material { key, count: take })
+        }
         Slot::Gear(i) => gear_slot_mut(profile, i).take().map(Stack::Gear),
         Slot::Bag(_) | Slot::Hotbar(_) => {
             let a = bag_of(from, profile)?;
@@ -135,7 +166,7 @@ pub fn pick(profile: &mut Profile, from: Slot, one: bool) -> Option<Stack> {
 /// fits, and the piece it replaces comes into the hand. A crafting cell takes the kind of a material, and the hand
 /// keeps it.
 pub fn place_held(
-    grid: &mut [Option<(&'static str, u32)>; 4],
+    grid: &mut [Cell],
     profile: &mut Profile,
     hand: &mut Option<Stack>,
     to: Slot,
@@ -147,9 +178,23 @@ pub fn place_held(
     let held_items = items(&held);
     let (piece, rest) = split(held.clone(), one);
     let new_hand: Option<Option<Stack>> = match (to, piece) {
-        (Slot::Craft(c), Stack::Material { key, .. }) => {
-            grid[c] = Some((key, 1));
-            Some(Some(held))
+        (Slot::Craft(c), piece @ Stack::Material { .. }) => {
+            let cell = cell_stack(grid[c]);
+            let one_of_many = one && held_items > 1;
+            match merge_or_swap(cell, piece) {
+                // A single item never swaps with a different kind: the cell and the hand stay as they were.
+                Some((_, Some(Stack::Material { .. })))
+                    if one_of_many && is_swap(grid[c], &held) =>
+                {
+                    None
+                }
+                Some((new_cell, left)) => {
+                    grid[c] = to_cell(new_cell);
+                    // What the cell gave back or could not take returns to the hand, with the rest of the held stack.
+                    Some(join(rest, left))
+                }
+                None => None,
+            }
         }
         (Slot::Gear(i), Stack::Gear(gear)) if gear_fits(i, &gear) => {
             let displaced = gear_slot_mut(profile, i).replace(gear);
@@ -233,32 +278,44 @@ pub fn stow(profile: &mut Profile, held: Stack) -> Result<(), Stack> {
 }
 
 /// Makes the change a drop asks for. Returns false, and changes nothing, when the stack cannot go there.
-pub fn apply(
-    grid: &mut [Option<(&'static str, u32)>; 4],
-    profile: &mut Profile,
-    from: Slot,
-    to: Slot,
-) -> bool {
+pub fn apply(grid: &mut [Cell], profile: &mut Profile, from: Slot, to: Slot) -> bool {
     if from == to {
         return false;
     }
     let Some(stack) = source_stack(grid, profile, from) else {
         return false;
     };
+    if let (Slot::Craft(s), Slot::Bag(_) | Slot::Hotbar(_)) = (from, to) {
+        return cell_to_bag(grid, profile, s, to, stack);
+    }
     match to {
-        Slot::Craft(c) => match (from, &stack) {
-            // Two crafting cells swap their kinds.
-            (Slot::Craft(s), _) => {
-                grid.swap(s, c);
-                true
+        Slot::Craft(c) => {
+            if !matches!(stack, Stack::Material { .. }) {
+                return false;
             }
-            // A material from the bag is copied into the cell as one. The bag keeps it; the count is set by clicks.
-            (_, Stack::Material { key, .. }) => {
-                grid[c] = Some((key, 1));
-                true
+            match from {
+                Slot::Craft(s) => {
+                    let Some((new_cell, left)) = merge_or_swap(cell_stack(grid[c]), stack) else {
+                        return false;
+                    };
+                    grid[c] = to_cell(new_cell);
+                    grid[s] = left.and_then(|l| to_cell(Some(l)));
+                    true
+                }
+                Slot::Bag(_) | Slot::Hotbar(_) => {
+                    let Some(a) = bag_of(from, profile) else {
+                        return false;
+                    };
+                    let Some((new_cell, left)) = merge_or_swap(cell_stack(grid[c]), stack) else {
+                        return false;
+                    };
+                    grid[c] = to_cell(new_cell);
+                    profile.inventory.set_slot(a, left);
+                    true
+                }
+                Slot::Gear(_) => false,
             }
-            _ => false,
-        },
+        }
         // A hotbar key is its own bag slot, so a drop on it is a drop on that slot.
         Slot::Hotbar(j) => to_bag(profile, from, j, stack),
         Slot::Gear(i) => {
@@ -282,6 +339,7 @@ pub fn apply(
 fn to_bag(profile: &mut Profile, from: Slot, b: usize, stack: Stack) -> bool {
     let target = profile.inventory.get(b).cloned();
     match from {
+        // Craft cells are handled in `apply_from_cell`, which needs the grid.
         Slot::Craft(_) => false,
         Slot::Gear(i) => {
             let Stack::Gear(gear) = stack else {
@@ -362,6 +420,212 @@ fn to_bag(profile: &mut Profile, from: Slot, b: usize, stack: Stack) -> bool {
             }
         }
     }
+}
+
+/// A cell's content as a stack.
+fn cell_stack(cell: Option<(&'static str, u32)>) -> Option<Stack> {
+    cell.map(|(key, count)| Stack::Material { key, count })
+}
+
+/// A stack as a cell's content. Only a material fits, and an empty count is an empty cell.
+fn to_cell(stack: Option<Stack>) -> Option<(&'static str, u32)> {
+    match stack {
+        Some(Stack::Material { key, count }) if count > 0 => Some((key, count)),
+        _ => None,
+    }
+}
+
+/// Puts `moving` onto a slot that holds `target`: into an empty slot, merged into the same material up to the stack
+/// limit, or swapped with a different stack. Returns what the slot holds afterwards and what is left over for the
+/// place `moving` came from (the remainder of a merge, or the swapped-out stack). `None` when a full stack of the
+/// same material leaves no room.
+fn merge_or_swap(target: Option<Stack>, moving: Stack) -> Option<(Option<Stack>, Option<Stack>)> {
+    match (target, moving) {
+        (None, moving) => Some((Some(moving), None)),
+        (Some(Stack::Material { key: tk, count: tc }), Stack::Material { key: mk, count: mc })
+            if tk == mk =>
+        {
+            let moved = STACK_LIMIT.saturating_sub(tc).min(mc);
+            if moved == 0 {
+                return None;
+            }
+            let left = mc - moved;
+            Some((
+                Some(Stack::Material {
+                    key: tk,
+                    count: tc + moved,
+                }),
+                (left > 0).then_some(Stack::Material {
+                    key: mk,
+                    count: left,
+                }),
+            ))
+        }
+        (Some(other), moving) => Some((Some(moving), Some(other))),
+    }
+}
+
+/// Whether putting `held` on a cell holding `cell` would swap (a different kind) and not merge or fill.
+fn is_swap(cell: Option<(&'static str, u32)>, held: &Stack) -> bool {
+    match (cell, held) {
+        (Some((ck, _)), Stack::Material { key, .. }) => ck != *key,
+        _ => false,
+    }
+}
+
+/// The hand after a placement: the rest of the held stack, plus anything the slot gave back, merged when it is the
+/// same material.
+fn join(rest: Option<Stack>, left: Option<Stack>) -> Option<Stack> {
+    match (rest, left) {
+        (None, x) | (x, None) => x,
+        (
+            Some(Stack::Material { key: a, count: ac }),
+            Some(Stack::Material { key: b, count: bc }),
+        ) if a == b => Some(Stack::Material {
+            key: a,
+            count: ac + bc,
+        }),
+        // A different kind cannot join the rest: the swap is only taken for a whole stack, where there is no rest.
+        (Some(r), Some(_)) => Some(r),
+    }
+}
+
+/// A crafting cell's stack dropped on a bag or hotbar slot: moved, merged or swapped. Gear in the target refuses it,
+/// because a cell holds only materials.
+fn cell_to_bag(grid: &mut [Cell], profile: &mut Profile, s: usize, to: Slot, stack: Stack) -> bool {
+    let Some(b) = bag_of(to, profile) else {
+        return false;
+    };
+    let target = profile.inventory.get(b).cloned();
+    if matches!(target, Some(Stack::Gear(_))) {
+        return false;
+    }
+    let Some((new_bag, left)) = merge_or_swap(target, stack) else {
+        return false;
+    };
+    profile.inventory.set_slot(b, new_bag);
+    grid[s] = to_cell(left);
+    true
+}
+
+/// Where a shift-click sends a stack, Minecraft's way: a bag stack moves between the hotbar and the storage rows
+/// (armour goes on instead), a stack in a crafting cell or a gear slot goes back to the bag. The grid is never a
+/// target of a shift-click. Returns true when something moved.
+pub fn shift_move(grid: &mut [Cell], profile: &mut Profile, from: Slot) -> bool {
+    let Some(stack) = source_stack(grid, profile, from) else {
+        return false;
+    };
+    match from {
+        Slot::Craft(c) => {
+            let before = stack.clone();
+            match profile.inventory.add_stack(before) {
+                Ok(()) => {
+                    grid[c] = None;
+                    true
+                }
+                Err(_) => false,
+            }
+        }
+        Slot::Gear(i) => {
+            // Off the gear slot into the first free bag slot.
+            if profile.inventory.free_slots() == 0 {
+                return false;
+            }
+            if let Stack::Gear(g) = stack {
+                gear_slot_mut(profile, i).take();
+                let _ = profile.inventory.add_gear(g);
+                true
+            } else {
+                false
+            }
+        }
+        Slot::Bag(_) | Slot::Hotbar(_) => {
+            let Some(a) = bag_of(from, profile) else {
+                return false;
+            };
+            // The slots a stack may move to: the hotbar's own bag slots when it is in storage, else storage.
+            let hot: Vec<usize> = (0..super::inventory::HOTBAR_SIZE)
+                .filter_map(|k| profile.hotbar.binding(k))
+                .collect();
+            let n = profile.inventory.slots().len();
+            let from_hotbar = hot.contains(&a);
+            let targets: Vec<usize> = (0..n)
+                .filter(|i| hot.contains(i) != from_hotbar && *i != a)
+                .collect();
+            move_into(profile, a, stack, &targets)
+        }
+    }
+}
+
+/// Moves the stack in bag slot `a` into the first of `targets` that merges with it, then the first empty one.
+/// Whatever does not fit stays in `a`. Returns true when anything moved.
+fn move_into(profile: &mut Profile, a: usize, stack: Stack, targets: &[usize]) -> bool {
+    let (key, mut left) = match &stack {
+        Stack::Material { key, count } => (Some(*key), *count),
+        Stack::Gear(_) => (None, 1),
+    };
+    if let Some(key) = key {
+        for &t in targets {
+            if left == 0 {
+                break;
+            }
+            if let Some(Stack::Material { key: tk, count: tc }) = profile.inventory.get(t).cloned()
+            {
+                if tk == key && tc < STACK_LIMIT {
+                    let moved = (STACK_LIMIT - tc).min(left);
+                    profile.inventory.set_slot(
+                        t,
+                        Some(Stack::Material {
+                            key,
+                            count: tc + moved,
+                        }),
+                    );
+                    left -= moved;
+                }
+            }
+        }
+    }
+    if left > 0 {
+        if let Some(&t) = targets
+            .iter()
+            .find(|&&t| profile.inventory.get(t).is_none())
+        {
+            let rest = match key {
+                Some(key) => Stack::Material { key, count: left },
+                None => stack.clone(),
+            };
+            profile.inventory.set_slot(t, Some(rest));
+            left = 0;
+        }
+    }
+    let total = match &stack {
+        Stack::Material { count, .. } => *count,
+        Stack::Gear(_) => 1,
+    };
+    if left == total {
+        return false;
+    }
+    profile.inventory.set_slot(
+        a,
+        match key {
+            Some(key) if left > 0 => Some(Stack::Material { key, count: left }),
+            _ => None,
+        },
+    );
+    true
+}
+
+/// Puts every crafting cell's stack back in the bag when the Pack closes. A cell the bag has no room for keeps its
+/// stack. Returns true when every cell is empty afterwards.
+pub fn return_grid(grid: &mut [Cell], profile: &mut Profile) -> bool {
+    for cell in grid.iter_mut() {
+        if let Some((key, count)) = *cell {
+            if profile.inventory.add_material(key, count).is_ok() {
+                *cell = None;
+            }
+        }
+    }
+    grid.iter().all(Option::is_none)
 }
 
 #[cfg(test)]
@@ -568,14 +832,18 @@ mod tests {
     }
 
     #[test]
-    fn a_crafting_cell_takes_a_material_and_never_gear() {
+    fn a_crafting_cell_takes_a_whole_material_stack_and_never_gear() {
         let (mut grid, mut profile) = setup();
         profile.inventory.set_slot(0, Some(log(9)));
         profile
             .inventory
             .set_slot(1, Some(Stack::Gear(Gear::new("orvale:oak_axe"))));
         assert!(apply(&mut grid, &mut profile, Slot::Bag(0), Slot::Craft(2)));
-        assert_eq!(grid[2], Some(("orvale:oak_log", 1)));
+        assert_eq!(
+            grid[2],
+            Some(("orvale:oak_log", 9)),
+            "the whole stack moves into the cell"
+        );
         assert!(!apply(
             &mut grid,
             &mut profile,
@@ -583,8 +851,8 @@ mod tests {
             Slot::Craft(3)
         ));
         assert_eq!(grid[3], None);
-        // The bag keeps the logs: the cell only copies the kind.
-        assert_eq!(profile.inventory.get(0), Some(&log(9)));
+        // The logs left the bag: the cell holds them for real.
+        assert_eq!(profile.inventory.get(0), None);
     }
 }
 
@@ -655,29 +923,39 @@ mod hand_tests {
 
     #[test]
     fn a_whole_pickup_empties_the_slot() {
-        let (_, mut profile) = setup();
+        let (mut grid, mut profile) = setup();
         profile.inventory.set_slot(20, Some(log(12)));
-        assert_eq!(pick(&mut profile, Slot::Bag(20), false), Some(log(12)));
+        assert_eq!(
+            pick(&mut grid, &mut profile, Slot::Bag(20), false),
+            Some(log(12))
+        );
         assert_eq!(profile.inventory.get(20), None);
     }
 
     #[test]
     fn a_one_pickup_leaves_the_rest_in_the_slot() {
-        let (_, mut profile) = setup();
+        let (mut grid, mut profile) = setup();
         profile.inventory.set_slot(20, Some(log(12)));
-        assert_eq!(pick(&mut profile, Slot::Bag(20), true), Some(log(1)));
+        assert_eq!(
+            pick(&mut grid, &mut profile, Slot::Bag(20), true),
+            Some(log(1))
+        );
         assert_eq!(profile.inventory.get(20), Some(&log(11)));
         // A single item leaves the slot empty.
         profile.inventory.set_slot(21, Some(log(1)));
-        assert_eq!(pick(&mut profile, Slot::Bag(21), true), Some(log(1)));
+        assert_eq!(
+            pick(&mut grid, &mut profile, Slot::Bag(21), true),
+            Some(log(1))
+        );
         assert_eq!(profile.inventory.get(21), None);
     }
 
     #[test]
-    fn nothing_is_picked_from_an_empty_slot_or_a_crafting_cell() {
-        let (_, mut profile) = setup();
-        assert_eq!(pick(&mut profile, Slot::Bag(3), false), None);
-        assert_eq!(pick(&mut profile, Slot::Craft(0), true), None);
+    fn nothing_is_picked_from_an_empty_slot_or_an_empty_cell() {
+        let (mut grid, mut profile) = setup();
+        assert_eq!(pick(&mut grid, &mut profile, Slot::Bag(3), false), None);
+        assert_eq!(pick(&mut grid, &mut profile, Slot::Craft(0), true), None);
+        assert_eq!(pick(&mut grid, &mut profile, Slot::Craft(0), false), None);
     }
 
     #[test]
@@ -811,7 +1089,7 @@ mod hand_tests {
     }
 
     #[test]
-    fn a_crafting_cell_takes_a_material_kind_and_the_hand_keeps_it() {
+    fn a_right_click_puts_one_item_in_a_crafting_cell() {
         let (mut grid, mut profile) = setup();
         let mut hand = Some(log(9));
         assert!(place_held(
@@ -822,7 +1100,11 @@ mod hand_tests {
             true
         ));
         assert_eq!(grid[2], Some(("orvale:oak_log", 1)));
-        assert_eq!(hand, Some(log(9)));
+        assert_eq!(
+            hand,
+            Some(log(8)),
+            "a right click puts one in and the hand keeps the rest"
+        );
         let mut gear_hand = Some(Stack::Gear(Gear::new("orvale:oak_axe")));
         assert!(!place_held(
             &mut grid,
@@ -874,7 +1156,7 @@ mod hand_tests {
         };
         assert_eq!(logs(&profile, &None), 10);
         // Right-click style: one log comes off bag 0 and is placed on the log stack at 10.
-        let mut hand = pick(&mut profile, Slot::Bag(0), true);
+        let mut hand = pick(&mut grid, &mut profile, Slot::Bag(0), true);
         assert_eq!(logs(&profile, &hand), 10);
         assert!(place_held(
             &mut grid,
@@ -886,7 +1168,7 @@ mod hand_tests {
         assert_eq!(profile.inventory.get(10), Some(&log(4)));
         assert_eq!(logs(&profile, &hand), 10);
         // Left-click style: the rest of bag 0 is picked whole, then placed on the sap: a swap, nothing lost.
-        let mut more = pick(&mut profile, Slot::Bag(0), false);
+        let mut more = pick(&mut grid, &mut profile, Slot::Bag(0), false);
         assert_eq!(more, Some(log(6)));
         assert!(place_held(
             &mut grid,
@@ -898,5 +1180,361 @@ mod hand_tests {
         assert_eq!(more, Some(sap(4)));
         assert_eq!(profile.inventory.get(11), Some(&log(6)));
         assert_eq!(logs(&profile, &more), 10);
+    }
+}
+
+#[cfg(test)]
+mod grid_tests {
+    use super::*;
+    use crate::gameplay::inventory::HOTBAR_SIZE;
+
+    const LOG: &str = "orvale:oak_log";
+    const SAP: &str = "orvale:sap";
+
+    fn mat(key: &'static str, count: u32) -> Stack {
+        Stack::Material { key, count }
+    }
+
+    fn setup() -> (Grid, Profile) {
+        let mut profile = Profile::new();
+        for key in 0..HOTBAR_SIZE {
+            profile.hotbar.bind(key, key);
+        }
+        ([None; 4], profile)
+    }
+
+    /// Every item of `key` anywhere: bag, grid and hand.
+    fn total(grid: &[Cell], profile: &Profile, hand: &Option<Stack>, key: &str) -> u32 {
+        let cells: u32 = grid
+            .iter()
+            .flatten()
+            .filter(|(k, _)| *k == key)
+            .map(|(_, n)| *n)
+            .sum();
+        let held = match hand {
+            Some(Stack::Material { key: k, count }) if *k == key => *count,
+            _ => 0,
+        };
+        profile.inventory.count(key) + cells + held
+    }
+
+    #[test]
+    fn a_held_stack_dropped_in_a_cell_stays_there() {
+        let (mut grid, mut profile) = setup();
+        profile.inventory.set_slot(20, Some(mat(LOG, 6)));
+        let mut hand = pick(&mut grid, &mut profile, Slot::Bag(20), false);
+        assert!(place_held(
+            &mut grid,
+            &mut profile,
+            &mut hand,
+            Slot::Craft(1),
+            false
+        ));
+        assert_eq!(hand, None, "the hand is empty once the cell takes it");
+        assert_eq!(grid[1], Some((LOG, 6)));
+        // Nothing came back to a random bag slot.
+        assert_eq!(profile.inventory.count(LOG), 0);
+        assert!(profile.inventory.slots().iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn a_drag_into_a_cell_moves_the_stack_out_of_the_bag() {
+        let (mut grid, mut profile) = setup();
+        profile.inventory.set_slot(12, Some(mat(LOG, 4)));
+        assert!(apply(
+            &mut grid,
+            &mut profile,
+            Slot::Bag(12),
+            Slot::Craft(0)
+        ));
+        assert_eq!(grid[0], Some((LOG, 4)));
+        assert_eq!(profile.inventory.get(12), None);
+    }
+
+    #[test]
+    fn a_drag_from_the_hotbar_into_a_cell_empties_the_bound_bag_slot() {
+        let (mut grid, mut profile) = setup();
+        profile.inventory.set_slot(3, Some(mat(SAP, 2)));
+        assert!(apply(
+            &mut grid,
+            &mut profile,
+            Slot::Hotbar(3),
+            Slot::Craft(3)
+        ));
+        assert_eq!(grid[3], Some((SAP, 2)));
+        assert_eq!(profile.inventory.get(3), None);
+    }
+
+    #[test]
+    fn dropping_more_of_the_same_kind_merges_and_keeps_the_overflow() {
+        let (mut grid, mut profile) = setup();
+        grid[0] = Some((LOG, 95));
+        profile.inventory.set_slot(12, Some(mat(LOG, 10)));
+        assert!(apply(
+            &mut grid,
+            &mut profile,
+            Slot::Bag(12),
+            Slot::Craft(0)
+        ));
+        assert_eq!(grid[0], Some((LOG, STACK_LIMIT)));
+        assert_eq!(profile.inventory.get(12), Some(&mat(LOG, 6)));
+    }
+
+    #[test]
+    fn a_full_cell_refuses_more_and_nothing_moves() {
+        let (mut grid, mut profile) = setup();
+        grid[0] = Some((LOG, STACK_LIMIT));
+        profile.inventory.set_slot(12, Some(mat(LOG, 3)));
+        assert!(!apply(
+            &mut grid,
+            &mut profile,
+            Slot::Bag(12),
+            Slot::Craft(0)
+        ));
+        assert_eq!(grid[0], Some((LOG, STACK_LIMIT)));
+        assert_eq!(profile.inventory.get(12), Some(&mat(LOG, 3)));
+    }
+
+    #[test]
+    fn a_different_kind_swaps_with_the_cell_and_loses_nothing() {
+        let (mut grid, mut profile) = setup();
+        grid[2] = Some((SAP, 5));
+        profile.inventory.set_slot(12, Some(mat(LOG, 4)));
+        assert!(apply(
+            &mut grid,
+            &mut profile,
+            Slot::Bag(12),
+            Slot::Craft(2)
+        ));
+        assert_eq!(grid[2], Some((LOG, 4)));
+        assert_eq!(profile.inventory.get(12), Some(&mat(SAP, 5)));
+    }
+
+    #[test]
+    fn a_cell_dragged_to_an_empty_bag_slot_moves_back() {
+        let (mut grid, mut profile) = setup();
+        grid[1] = Some((LOG, 7));
+        assert!(apply(
+            &mut grid,
+            &mut profile,
+            Slot::Craft(1),
+            Slot::Bag(30)
+        ));
+        assert_eq!(grid[1], None);
+        assert_eq!(profile.inventory.get(30), Some(&mat(LOG, 7)));
+    }
+
+    #[test]
+    fn a_cell_dragged_onto_gear_in_the_bag_is_refused() {
+        let (mut grid, mut profile) = setup();
+        grid[1] = Some((LOG, 7));
+        profile
+            .inventory
+            .set_slot(30, Some(Stack::Gear(Gear::new("orvale:oak_axe"))));
+        assert!(!apply(
+            &mut grid,
+            &mut profile,
+            Slot::Craft(1),
+            Slot::Bag(30)
+        ));
+        assert_eq!(grid[1], Some((LOG, 7)));
+    }
+
+    #[test]
+    fn two_cells_merge_and_swap() {
+        let (mut grid, mut profile) = setup();
+        grid[0] = Some((LOG, 3));
+        grid[1] = Some((LOG, 4));
+        grid[2] = Some((SAP, 1));
+        assert!(apply(
+            &mut grid,
+            &mut profile,
+            Slot::Craft(0),
+            Slot::Craft(1)
+        ));
+        assert_eq!((grid[0], grid[1]), (None, Some((LOG, 7))));
+        assert!(apply(
+            &mut grid,
+            &mut profile,
+            Slot::Craft(1),
+            Slot::Craft(2)
+        ));
+        assert_eq!((grid[1], grid[2]), (Some((SAP, 1)), Some((LOG, 7))));
+    }
+
+    #[test]
+    fn a_click_pickup_from_a_cell_takes_all_or_one() {
+        let (mut grid, mut profile) = setup();
+        grid[0] = Some((LOG, 5));
+        assert_eq!(
+            pick(&mut grid, &mut profile, Slot::Craft(0), true),
+            Some(mat(LOG, 1))
+        );
+        assert_eq!(grid[0], Some((LOG, 4)));
+        assert_eq!(
+            pick(&mut grid, &mut profile, Slot::Craft(0), false),
+            Some(mat(LOG, 4))
+        );
+        assert_eq!(grid[0], None);
+    }
+
+    #[test]
+    fn right_clicks_add_one_at_a_time_and_a_different_kind_is_refused() {
+        let (mut grid, mut profile) = setup();
+        let mut hand = Some(mat(LOG, 3));
+        for expect in [1, 2, 3] {
+            assert!(place_held(
+                &mut grid,
+                &mut profile,
+                &mut hand,
+                Slot::Craft(0),
+                true
+            ));
+            assert_eq!(grid[0], Some((LOG, expect)));
+        }
+        assert_eq!(hand, None);
+        let mut sap = Some(mat(SAP, 4));
+        assert!(!place_held(
+            &mut grid,
+            &mut profile,
+            &mut sap,
+            Slot::Craft(0),
+            true
+        ));
+        assert_eq!(grid[0], Some((LOG, 3)));
+        assert_eq!(sap, Some(mat(SAP, 4)));
+    }
+
+    #[test]
+    fn a_whole_stack_onto_a_different_cell_swaps_into_the_hand() {
+        let (mut grid, mut profile) = setup();
+        grid[0] = Some((LOG, 3));
+        let mut hand = Some(mat(SAP, 4));
+        assert!(place_held(
+            &mut grid,
+            &mut profile,
+            &mut hand,
+            Slot::Craft(0),
+            false
+        ));
+        assert_eq!(grid[0], Some((SAP, 4)));
+        assert_eq!(hand, Some(mat(LOG, 3)));
+    }
+
+    #[test]
+    fn a_bag_stack_never_changes_the_total_through_any_grid_move() {
+        let (mut grid, mut profile) = setup();
+        profile.inventory.set_slot(12, Some(mat(LOG, 60)));
+        profile.inventory.set_slot(13, Some(mat(LOG, 50)));
+        profile.inventory.set_slot(14, Some(mat(SAP, 9)));
+        let none: Option<Stack> = None;
+        let start = total(&grid, &profile, &none, LOG);
+        let moves = [
+            (Slot::Bag(12), Slot::Craft(0)),
+            (Slot::Bag(13), Slot::Craft(0)),
+            (Slot::Bag(14), Slot::Craft(0)),
+            (Slot::Craft(0), Slot::Craft(3)),
+            (Slot::Craft(3), Slot::Bag(12)),
+            (Slot::Craft(0), Slot::Hotbar(2)),
+        ];
+        for (from, to) in moves {
+            apply(&mut grid, &mut profile, from, to);
+            assert_eq!(
+                total(&grid, &profile, &none, LOG),
+                start,
+                "{from:?} to {to:?}"
+            );
+            assert_eq!(total(&grid, &profile, &none, SAP), 9);
+        }
+    }
+
+    #[test]
+    fn shift_click_sends_a_storage_stack_to_the_hotbar_and_back() {
+        let (mut grid, mut profile) = setup();
+        profile.inventory.set_slot(20, Some(mat(LOG, 5)));
+        assert!(shift_move(&mut grid, &mut profile, Slot::Bag(20)));
+        assert_eq!(profile.inventory.get(20), None);
+        assert_eq!(
+            profile.inventory.get(0),
+            Some(&mat(LOG, 5)),
+            "the first free hotbar key"
+        );
+        assert!(shift_move(&mut grid, &mut profile, Slot::Hotbar(0)));
+        assert_eq!(profile.inventory.get(0), None);
+        assert_eq!(
+            profile.inventory.get(9),
+            Some(&mat(LOG, 5)),
+            "the first free storage slot"
+        );
+        assert!(
+            grid.iter().all(Option::is_none),
+            "shift-click never fills the crafting grid"
+        );
+    }
+
+    #[test]
+    fn shift_click_merges_into_a_matching_stack_first() {
+        let (mut grid, mut profile) = setup();
+        profile.inventory.set_slot(4, Some(mat(LOG, 97)));
+        profile.inventory.set_slot(20, Some(mat(LOG, 5)));
+        assert!(shift_move(&mut grid, &mut profile, Slot::Bag(20)));
+        assert_eq!(profile.inventory.get(4), Some(&mat(LOG, STACK_LIMIT)));
+        assert_eq!(
+            profile.inventory.get(0),
+            Some(&mat(LOG, 3)),
+            "the overflow takes a free slot"
+        );
+        assert_eq!(profile.inventory.count(LOG), 102);
+    }
+
+    #[test]
+    fn shift_click_with_no_room_moves_nothing() {
+        let (mut grid, mut profile) = setup();
+        for i in 0..HOTBAR_SIZE {
+            profile.inventory.set_slot(i, Some(mat(SAP, 1)));
+        }
+        profile.inventory.set_slot(20, Some(mat(LOG, 5)));
+        assert!(!shift_move(&mut grid, &mut profile, Slot::Bag(20)));
+        assert_eq!(profile.inventory.get(20), Some(&mat(LOG, 5)));
+    }
+
+    #[test]
+    fn shift_click_on_a_cell_returns_it_to_the_bag() {
+        let (mut grid, mut profile) = setup();
+        grid[2] = Some((LOG, 8));
+        assert!(shift_move(&mut grid, &mut profile, Slot::Craft(2)));
+        assert_eq!(grid[2], None);
+        assert_eq!(profile.inventory.count(LOG), 8);
+    }
+
+    #[test]
+    fn shift_click_on_an_empty_slot_does_nothing() {
+        let (mut grid, mut profile) = setup();
+        assert!(!shift_move(&mut grid, &mut profile, Slot::Bag(20)));
+        assert!(!shift_move(&mut grid, &mut profile, Slot::Craft(0)));
+    }
+
+    #[test]
+    fn closing_the_pack_returns_the_grid_to_the_bag() {
+        let (mut grid, mut profile) = setup();
+        grid[0] = Some((LOG, 8));
+        grid[3] = Some((SAP, 2));
+        assert!(return_grid(&mut grid, &mut profile));
+        assert!(grid.iter().all(Option::is_none));
+        assert_eq!(profile.inventory.count(LOG), 8);
+        assert_eq!(profile.inventory.count(SAP), 2);
+    }
+
+    #[test]
+    fn a_full_bag_keeps_the_grid_stack_in_its_cell() {
+        let (mut grid, mut profile) = setup();
+        for i in 0..profile.inventory.slots().len() {
+            profile
+                .inventory
+                .set_slot(i, Some(mat("orvale:coal", STACK_LIMIT)));
+        }
+        grid[0] = Some((LOG, 8));
+        assert!(!return_grid(&mut grid, &mut profile));
+        assert_eq!(grid[0], Some((LOG, 8)));
     }
 }
