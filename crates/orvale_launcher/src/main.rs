@@ -1610,8 +1610,8 @@ fn modal_panel(
                     });
                     // A sunset-coloured rule under the title ties each dialog to the Orvale look.
                     // Two-tone rule: ember fading into rose, so the sunset shows under every title.
-                    let (rule, _) =
-                        ui.allocate_exact_size(Vec2::new(ui.available_width(), 3.0), Sense::hover());
+                    let (rule, _) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 3.0), Sense::hover());
                     let mid = rule.center().x;
                     let left = egui::Rect::from_min_max(rule.min, Pos2::new(mid, rule.max.y));
                     let right = egui::Rect::from_min_max(Pos2::new(mid, rule.min.y), rule.max);
@@ -1989,11 +1989,8 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, open: bool) {
     let accent = color(group.theme.accent);
     let id = ui.make_persistent_id(("milestone", group.minor));
     ui::plate_card(ui, 12.0, group.theme.accent, |ui| {
-        let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
-            ui.ctx(),
-            id,
-            open,
-        );
+        let mut state =
+            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open);
         let lx = ui.max_rect().left();
         let header = ui.horizontal_top(|ui| {
             // Our own toggle: an accent triangle that turns from pointing right to pointing down as the patches open.
@@ -2001,9 +1998,8 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, open: bool) {
                 let c = resp.rect.center();
                 let turn = openness * std::f32::consts::FRAC_PI_2;
                 let (sin, cos) = turn.sin_cos();
-                let pts = [(-2.5, -4.5), (4.5, 0.0), (-2.5, 4.5)].map(|(x, y): (f32, f32)| {
-                    c + Vec2::new(x * cos - y * sin, x * sin + y * cos)
-                });
+                let pts = [(-2.5, -4.5), (4.5, 0.0), (-2.5, 4.5)]
+                    .map(|(x, y): (f32, f32)| c + Vec2::new(x * cos - y * sin, x * sin + y * cos));
                 ui.painter().add(egui::Shape::convex_polygon(
                     pts.to_vec(),
                     accent,
@@ -2053,11 +2049,7 @@ fn milestone_header(ui: &mut egui::Ui, group: &updates::Group, accent: Color32) 
                         .size(20.0)
                         .color(accent),
                 );
-                ui.label(
-                    RichText::new("|")
-                        .size(18.0)
-                        .color(color(theme::FAINT)),
-                );
+                ui.label(RichText::new("|").size(18.0).color(color(theme::FAINT)));
                 ui.label(
                     RichText::new(group.theme.name)
                         .family(FontFamily::Name("text-bold".into()))
