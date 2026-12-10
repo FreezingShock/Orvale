@@ -204,6 +204,13 @@ fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @
         out.color = color.rgb;
     }
     out.face = color.a;
+    // A leaf card past CARD_NEAR is discarded per pixel in fs_leaf anyway; collapsing it here (all its corners to one
+    // point outside the view) skips its rasterising and fragment work. The margin keeps a card that straddles the
+    // line from losing a corner (perf pass, 10 Dec). Only own-colour vertices (green bit 0) of kind 6 or 7.
+    let card_kind = (u32(color.a * 255.0 + 0.5) >> 3u) & 7u;
+    if ((g8 & 1u) == 1u && (card_kind == 6u || card_kind == 7u) && length(at - g.cam.xyz) > CARD_NEAR + 1.0) {
+        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    }
     out.lod = f32(inst & 15u);
     // Bits 6-7 of the alpha byte hold the occlusion level of this corner, 0 to 3 (see terrane_app::mesh).
     out.ao = f32((u32(color.a * 255.0 + 0.5) >> 6u) & 3u) / 3.0;
