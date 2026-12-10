@@ -28,6 +28,8 @@ const PAD: f32 = 12.0;
 const TAB: f32 = 36.0;
 const TAB_GAP: f32 = 4.0;
 const SEARCH_GAP: f32 = 10.0;
+/// The search text's inset from the box's left edge, for the typed text and the hint alike.
+const SEARCH_INSET: f32 = 16.0;
 /// The gap between the tab row and the grid.
 const ROW_GAP: f32 = 12.0;
 /// The grid's top, from the face's top.
@@ -129,7 +131,7 @@ pub fn show(ctx: &Context, frame: BookFrame, hud: &mut Hud, profile: &mut Profil
                 trash_hint(ui.ctx(), hud);
                 drop_held(ui.ctx(), hud, profile);
             }
-            held(ui.ctx(), &p, hud);
+            held(ui.ctx(), hud);
         });
 }
 
@@ -141,25 +143,66 @@ fn beat_painter(p: &Painter, cas: &Cascade, i: usize) -> (Painter, egui::Vec2) {
     (q, vec2(0.0, b.rise))
 }
 
-/// A stack dragged off the grid and released over an empty bag or hotbar slot of the Pack lands there.
+/// A stack dragged off the grid, or held by click and carried with the button down, lands in the bag or hotbar slot of
+/// the Pack it is released over. An empty slot takes it; the same material tops up to its stack limit; anything else
+/// is swapped, so the old stack is held by click instead (creative is an endless source, so nothing is lost).
 fn drop_held(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
-    if !ctx.input(|i| i.pointer.any_released()) || hud.creative_held.is_none() {
+    if !ctx.input(|i| i.pointer.any_released()) {
+        return;
+    }
+    // A plain click on a slot already placed the click-held stack (the Pack's slots run first); only a drag is left.
+    // A release that could still be a click is that click; the slot handled it.
+    let dragged = ctx.input(|i| !i.pointer.could_any_button_be_click());
+    let carried = hud.creative_held.is_none() && hud.creative_hand.is_some() && dragged;
+    if hud.creative_held.is_none() && !carried {
         return;
     }
     let Some(at) = pointer(ctx) else { return };
-    let target = hud
+    let Some(a) = hud
         .slots
         .iter()
         .find(|(slot, r)| matches!(slot, Slot::Bag(_) | Slot::Hotbar(_)) && r.contains(at))
-        .and_then(|(slot, _)| slots::bag_of(*slot, profile));
-    if let Some(a) = target {
-        if profile.inventory.get(a).is_none() {
-            if let Some(stack) = hud.creative_held.take() {
-                profile.inventory.set_slot(a, Some(stack));
-                hud.cues.push(orvale_core::sound::Event::SlotClick);
-            }
+        .and_then(|(slot, _)| slots::bag_of(*slot, profile))
+    else {
+        return;
+    };
+    let stack = if carried {
+        hud.creative_hand.take()
+    } else {
+        hud.creative_held.take()
+    };
+    let Some(stack) = stack else { return };
+    let placed = match (profile.inventory.get(a).cloned(), stack) {
+        (None, stack) => {
+            profile.inventory.set_slot(a, Some(stack));
+            None
         }
+        (Some(Stack::Material { key, count }), Stack::Material { key: k2, count: c2 })
+            if key == k2 =>
+        {
+            let room = CLICK_STACK.saturating_sub(count);
+            let moved = room.min(c2);
+            profile.inventory.set_slot(
+                a,
+                Some(Stack::Material {
+                    key,
+                    count: count + moved,
+                }),
+            );
+            (c2 > moved).then(|| Stack::Material {
+                key: k2,
+                count: c2 - moved,
+            })
+        }
+        (Some(old), stack) => {
+            profile.inventory.set_slot(a, Some(stack));
+            Some(old)
+        }
+    };
+    if carried || placed.is_some() {
+        hud.creative_hand = placed;
     }
+    hud.cues.push(orvale_core::sound::Event::SlotClick);
 }
 
 /// The pointer's position this frame, if it is over the app.
@@ -334,19 +377,29 @@ fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade,
         colour(theme::FAINT),
     );
     if live {
-        let field = Rect::from_min_max(r.min, r.max - vec2(count_w, 0.0));
+        // The field is one text row tall and centred in the box, so the typed text sits on the box's middle line
+        // (Nate, 10 Dec: it sat at the top); the hint and the text share the same left inset.
+        let font = FontId::proportional(theme::SIZE_CAPTION);
+        let row_h = q
+            .layout_no_wrap("Ag".to_string(), font.clone(), colour(theme::CREAM))
+            .size()
+            .y;
+        let field = Rect::from_min_max(
+            pos2(r.left() + SEARCH_INSET, r.center().y - row_h / 2.0),
+            pos2(r.right() - count_w, r.center().y + row_h / 2.0),
+        );
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(field));
         let edit = TextEdit::singleline(&mut hud.creative_search)
             .id(id)
-            .font(FontId::proportional(theme::SIZE_CAPTION))
+            .font(font)
             .text_color(colour(theme::CREAM))
             .frame(egui::Frame::NONE)
-            .margin(egui::Margin::symmetric(10, 8))
+            .margin(egui::Margin::ZERO)
             .desired_width(field.width());
         child.add_sized(field.size(), edit);
     } else if !hud.creative_search.is_empty() {
         q.text(
-            shown.left_center() + vec2(10.0, 0.0),
+            shown.left_center() + vec2(SEARCH_INSET, 0.0),
             Align2::LEFT_CENTER,
             &hud.creative_search,
             FontId::proportional(theme::SIZE_CAPTION),
@@ -360,7 +413,7 @@ fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade,
             None => "Search all items".to_string(),
         };
         q.text(
-            shown.left_center() + vec2(10.0, 0.0),
+            shown.left_center() + vec2(SEARCH_INSET, 0.0),
             Align2::LEFT_CENTER,
             hint,
             FontId::proportional(theme::SIZE_CAPTION),
@@ -476,8 +529,9 @@ fn grid(
             if !live {
                 continue;
             }
-            if resp.drag_started() {
-                // A drag holds one stack under the pointer; dropping it on an empty bag or hotbar slot puts it there.
+            if resp.drag_started() && hud.creative_hand.is_none() {
+                // A drag holds one stack under the pointer; dropping it on a bag or hotbar slot puts it there. While a
+                // stack is already held by click, a press here only carries that one.
                 hud.creative_held = creative::stack_for(&item.id, CLICK_STACK);
             } else if !threw && pointer_in_well && (resp.clicked() || resp.secondary_clicked()) {
                 // Creative is its own source: a click takes a stack into the hand (all of it on a left click, one on a
@@ -579,11 +633,13 @@ fn trash_hint(ctx: &Context, hud: &Hud) {
 
 /// The stack held under the pointer while a drag from the grid is in flight, drawn as a ghost. A release anywhere
 /// that is not an empty hotbar slot drops it.
-fn held(ctx: &Context, p: &Painter, hud: &mut Hud) {
+fn held(ctx: &Context, hud: &mut Hud) {
     // A stack taken by click from the grid follows the pointer until a slot takes it.
     if let (Some(stack), Some(at)) = (hud.creative_hand.as_ref(), pointer(ctx)) {
+        // Its own top layer with the whole screen as its clip: a painter cloned from the face would keep the well's
+        // clip and cut the stack off as it leaves the grid (Nate, 10 Dec).
         let layer = egui::LayerId::new(egui::Order::Tooltip, Id::unique("creative_hand_ghost"));
-        paint_held_stack(&p.clone().with_layer_id(layer), at, stack);
+        paint_held_stack(&ctx.layer_painter(layer), at, stack);
     }
     let released = ctx.input(|i| i.pointer.any_released());
     if released {
@@ -596,7 +652,7 @@ fn held(ctx: &Context, p: &Painter, hud: &mut Hud) {
     let r = Rect::from_center_size(at, vec2(SLOT, SLOT));
     let layer = egui::LayerId::new(egui::Order::Tooltip, Id::unique("creative_ghost"));
     paint_slot(
-        &p.clone().with_layer_id(layer),
+        &ctx.layer_painter(layer),
         r,
         Some(stack),
         false,
