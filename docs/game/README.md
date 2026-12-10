@@ -12,6 +12,12 @@ Design, look and rules for the game Orvale. Engine notes are in `docs/engine/`. 
 | `HEARTHBOOK.md` | The Hearthbook: the central game menu. |
 | `BLOCK_ART.md`, `FOLIAGE.md`, `TREES.md` | How blocks, plants and trees are drawn. |
 | `VILLAGE.md`, `VILLAGE_PALETTE.md` | The spawn village and its palette per biome. |
+| `ICONS_AND_TEXT.md` | The 14 by 14 icon set, Micro 5 numbers and the 16-colour chat palette (`&` codes). |
+| `TOOLTIPS_AND_ATTRIBUTES.md` | What an item tooltip shows and does not show, the attribute lines and the profile tiles. |
+| `FACES_AND_BLOCK_MENUS.md` | The Pack, Hearthbook and Creative faces of one sheet, and the chest and furnace menus. |
+| `RECIPES.md` | The one recipe table, recipe families, the 13-cell grid, the Recipe Book and the viewer. |
+| `COLLECTIONS_AND_CALENDAR.md` | Collections, the collection unlock card (#920) and the calendar page. |
+| `STAIRS.md` | Stair shapes, corners and where they are wired. |
 | `BALANCE.md`, `SAVES.md` | Numbers and save rules. |
 
 Design docs record the decision as of their date. Check the newest decision in `memory/decisions/` before you act on one.

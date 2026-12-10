@@ -37,6 +37,13 @@ them before you add a third.
 | Armour model | `crates/orvale_core/src/armour_model.rs` | A second armour shape |
 | Model blocks (lantern and later) | `crates/terrane_core/src/model.rs`, see `memory/decisions/2026-12-07-model-blocks.md` | A special case in meshing |
 | Palette and colour constants | `crates/orvale_core/src/palette.rs`, `crates/terrane_core/src/color.rs` | Duplicate RGB values |
+| Pixel icon from the icon set (14 by 14, one colour, drop shadow) | `crates/orvale_core/src/glyphs.rs` `glyph(code)` drawn by `terrane_app::menu::sprite::draw_mono`; the stat's own icon is `Stat::icon()` in `stats.rs` | A second icon painter or a scaled-up smooth icon. Scale in whole points (`docs/game/ICONS_AND_TEXT.md`) |
+| Number in a menu or tooltip (counts, bar values, stat amounts) | `crates/terrane_app/src/menu/look.rs` `number_font` (Micro 5, whole-pixel size) | A random number size that blurs |
+| Text colour codes (`&a`, `&l`, `&r`) in tooltip text | `crates/orvale_core/src/chat_palette.rs` (16 colours) and `paint_tagged` in `crates/orvale_game/src/hud_tip.rs` | A hex colour typed into a tooltip |
+| Recipe (any craft, grid, book, viewer) | `crates/orvale_core/src/gameplay/recipe.rs` `all()`; families in `gameplay/recipe_sets.rs` | A second recipe list the book and grid can disagree on |
+| Container menu (chest, furnace, any new block menu) | `crates/orvale_core/src/containers/mod.rs` `Kind` and `Layout` | A new shift-click or slot rule per block |
+| Collection reward card (unlock card) | `crates/orvale_core/src/tier_card.rs` (timeline, queue) and `crates/orvale_game/src/tier_card.rs` (drawing) | A second timing list in the drawing |
+| Calendar events (festivals, market, moon) | `crates/orvale_core/src/calendar.rs` | A date rule written in the menu |
 
 ## Engine, world and tests
 

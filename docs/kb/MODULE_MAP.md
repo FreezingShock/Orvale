@@ -84,3 +84,27 @@ Boundary guard: `crates/terrane_core/tests/boundaries.rs` (`KNOWN_BREAKS`, 36 fi
 | Launcher | `crates/orvale_launcher/src/` `main.rs`, `ui.rs`, `process.rs`, `single.rs`, `worlds.rs` | `launcher-devtools.md` |
 | CI and workflows | `.github/workflows/ci.yml` (jobs `core-tests`, `app-windows`, `app-macos`, `changes`), `update-open-prs.yml` | none (`docs/WORKFLOW.md` §9) |
 | Scripts | `scripts/run.bat`, `scripts/update_and_run.bat`, `scripts/update_and_run.sh`; `Orvale.vbs`, `Orvale.command` at root | none |
+
+## Added 10 Dec 2026: where the newest systems live
+
+Checked by listing the files on `main` at c7b50cf. Each system's doc says how it works and what is not checked.
+
+| System | Key files | Doc |
+| --- | --- | --- |
+| Connected ground (`TERRANE_BLEND`) | `crates/terrane_core/src/blend.rs` (`top_fringe`, `face_fringe`), `crates/terrane_app/src/block_art.rs` (switch), `mesher.rs`, `pool.rs`, `worker.rs` | `docs/engine/GROUND_BLEND.md` |
+| Icon set (14 by 14 glyphs) | `crates/orvale_core/src/glyphs.rs` (`GLYPHS`, `glyph`), `crates/terrane_app/src/menu/sprite.rs` (`draw_mono`), `stats.rs` (`Stat::icon`) | `docs/game/ICONS_AND_TEXT.md` |
+| Micro 5 numbers | `crates/orvale_core/src/theme.rs` (`FONT_NUMBERS`), `crates/terrane_app/src/menu/look.rs` (`number_font`), `menu/tooltip.rs` (`AMOUNT_SIZE`) | `docs/game/ICONS_AND_TEXT.md` |
+| Chat palette and `&` codes | `crates/orvale_core/src/chat_palette.rs`, `crates/orvale_game/src/hud_tip.rs` (`paint_tagged`) | `docs/game/ICONS_AND_TEXT.md` |
+| Item tooltip (as drawn) | `crates/orvale_game/src/hud_tip.rs` (`item_tip`, `draw_tip`, `header`), `crates/terrane_app/src/menu/tooltip.rs`, `crates/orvale_core/src/gameplay/tip.rs` (data), `gameplay/rarity.rs` | `docs/game/TOOLTIPS_AND_ATTRIBUTES.md` |
+| Attributes and profile tiles | `crates/orvale_core/src/profile_page.rs`, `stats.rs`, `crates/orvale_game/src/menu/book/profile.rs` | `docs/game/TOOLTIPS_AND_ATTRIBUTES.md` |
+| Collections (store, page) | `crates/orvale_core/src/gameplay/collection.rs`, `hub/collections.rs` | `docs/game/COLLECTIONS_AND_CALENDAR.md` |
+| Collection unlock card (#920) | `crates/orvale_core/src/tier_card.rs`, `crates/orvale_game/src/tier_card.rs` | `docs/game/COLLECTIONS_AND_CALENDAR.md` |
+| Calendar | `crates/orvale_core/src/calendar.rs`, `crates/orvale_game/src/menu/book/calendar.rs` | `docs/game/COLLECTIONS_AND_CALENDAR.md` |
+| Recipes, families, grid | `crates/orvale_core/src/gameplay/recipe.rs`, `recipe_sets.rs`, `slots.rs` (`PACK_CELLS`, `BENCH_CELLS`), `hub/recipes.rs` | `docs/game/RECIPES.md` |
+| Recipe viewer and options jump | `crates/orvale_core/src/hub/viewer.rs`, `crates/orvale_game/src/menu/book/viewer.rs`, `menu/recipe_hits.rs`, `crates/terrane_app/src/hud/craft.rs` (`fill_pack`) | `docs/game/RECIPES.md` |
+| Pack, Hearthbook and Creative faces | `crates/terrane_app/src/hud/mod.rs` (`Face`), `hud/pack.rs`, `app/frame.rs`, `crates/orvale_game/src/menu/creative.rs` | `docs/game/FACES_AND_BLOCK_MENUS.md` |
+| Block menus (chest, furnace) | `crates/orvale_core/src/containers/mod.rs` (`Kind`, `Layout`), `store.rs`, `furnace.rs` | `docs/game/FACES_AND_BLOCK_MENUS.md` |
+| Leaves (cards, Fancy, switches) | `crates/terrane_app/src/mesh.rs`, `app/frame.rs` (`TERRANE_LEAF_RAMP`), `crates/orvale_core/src/settings.rs` (`leaf_quality`) | `docs/game/FOLIAGE.md` (Leaves) |
+| Stairs | `crates/orvale_core/src/stairs.rs` | `docs/game/STAIRS.md` |
+| Graphics presets | `crates/orvale_core/src/graphics_preset.rs`, `crates/orvale_launcher/src/graphics.rs` | `docs/kb/tooling/launcher.md` |
+| Launch splash | `crates/terrane_app/src/app/splash.rs` (timing), `crates/orvale_game/src/menu/splash.rs` (drawing) | `docs/kb/app/launch-splash.md` |
