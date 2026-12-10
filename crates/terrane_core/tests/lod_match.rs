@@ -69,7 +69,7 @@ fn level_one_tops_match_the_fine_columns_better_than_the_centre_sample() {
     }
 }
 
-/// Merged the terrain refine (#671, 8 Dec) and the inland relief (#943, 10 Dec) on the same ground. Seed 7 is 736 and
-/// seed 1 is 735, with seed 2026 at 2537. The extra mismatch is spread over many cells (about 500 of 1984 edge cells
-/// differ, most by a block or two), so it is not one bad edge. Limits are set just above the new totals: seed 7 and
-/// seed 1 go to 745; seed 2026 stays at 2600.
+// Merged the terrain refine (#671, 8 Dec) and the inland relief (#943, 10 Dec) on the same ground. Seed 7 is 736 and
+// seed 1 is 735, with seed 2026 at 2537. The extra mismatch is spread over many cells (about 500 of 1984 edge cells
+// differ, most by a block or two), so it is not one bad edge. Limits are set just above the new totals: seed 7 and
+// seed 1 go to 745; seed 2026 stays at 2600.
