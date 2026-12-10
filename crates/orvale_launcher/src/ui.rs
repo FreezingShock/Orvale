@@ -247,7 +247,7 @@ pub fn stone_slider_marked(
         Pos2::new(row.left() + 6.0, row.top() + 6.0),
         Align2::LEFT_TOP,
         label,
-        FontId::proportional(16.0),
+        FontId::proportional(theme::SIZE_BODY),
         color(theme::CREAM),
     );
     painter.text(
@@ -369,7 +369,7 @@ pub fn stone_toggle(ui: &mut egui::Ui, label: &str, value: &mut bool) -> bool {
         Pos2::new(row.left() + 6.0, row.center().y),
         Align2::LEFT_CENTER,
         label,
-        FontId::proportional(16.0),
+        FontId::proportional(theme::SIZE_BODY),
         color(theme::CREAM),
     );
     let track = Rect::from_min_size(
@@ -930,7 +930,7 @@ pub fn stone_text(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str
             .show(ui, |ui| {
                 let edit = egui::TextEdit::singleline(value)
                     .hint_text(egui::RichText::new(hint).color(color(theme::FAINT)))
-                    .font(egui::FontId::proportional(16.0))
+                    .font(egui::FontId::proportional(theme::SIZE_BODY))
                     .text_color(color(theme::CREAM))
                     .frame(egui::Frame::NONE)
                     .desired_width(ui.available_width());

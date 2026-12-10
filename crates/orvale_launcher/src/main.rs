@@ -1475,7 +1475,7 @@ fn status_job(status: &Status) -> egui::text::LayoutJob {
     const BRANCH: &str = "origin/main";
     let (text, tone) = status_line(status);
     let format = |c: theme::Rgb| TextFormat {
-        font_id: egui::FontId::new(16.0, FontFamily::Proportional),
+        font_id: egui::FontId::new(theme::SIZE_BODY, FontFamily::Proportional),
         color: color(c),
         ..Default::default()
     };
