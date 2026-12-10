@@ -427,6 +427,37 @@ impl Pool {
         }
     }
 
+    /// True when no chunk is still held back or rising and the world thread has none queued: every reveal is over.
+    pub fn reveal_idle(&self) -> bool {
+        self.assembling.is_empty() && self.pending.is_infinite()
+    }
+
+    /// What keeps `reveal_idle` false, for the scripted report: chunks still revealing, those hidden, the pending distance.
+    pub fn reveal_state(&self) -> String {
+        let hidden = self.chunks.values().filter(|e| e.hidden).count();
+        let first: Vec<String> = self
+            .chunks
+            .values()
+            .filter(|e| e.hidden)
+            .take(3)
+            .map(|e| {
+                format!(
+                    "{:?} start {:.2} blocked {:.2} released {}",
+                    e.pos, e.start, e.blocked, e.released
+                )
+            })
+            .collect();
+        format!(
+            "{} assembling, {} hidden, nearest queued {:.0} blocks, clock {:.2}, front {} [{}]",
+            self.assembling.len(),
+            hidden,
+            self.pending,
+            self.clock,
+            self.front,
+            first.join("; ")
+        )
+    }
+
     /// The distance to the nearest chunk still queued in the world thread (see `Msg::Pending`).
     pub fn set_pending(&mut self, blocks: f32) {
         self.pending = blocks;

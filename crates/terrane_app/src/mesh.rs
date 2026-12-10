@@ -149,7 +149,11 @@ pub(crate) fn expand(
             };
             // The V word: the V-axis block, with bit 16 set when that block follows the seasons (grass).
             let fv = ((fr >> 24) & 0xffff) as u32;
-            let v = if fv != 0 && season_mode(fv as usize) == 1 { fv | 1 << 16 } else { fv };
+            let v = if fv != 0 && season_mode(fv as usize) == 1 {
+                fv | 1 << 16
+            } else {
+                fv
+            };
             [word, tint, v]
         })
         .collect();
@@ -499,7 +503,12 @@ fn push_cards(
                         ],
                         color: {
                             let t = tinted(rgb);
-                            [t[0], t[1], (t[2] & !3) | seasonal, if k % 2 == 1 { extra } else { alpha }]
+                            [
+                                t[0],
+                                t[1],
+                                (t[2] & !3) | seasonal,
+                                if k % 2 == 1 { extra } else { alpha },
+                            ]
                         },
                     });
                 }

@@ -246,6 +246,11 @@ impl App {
                 Ok(Msg::Rings(bounds)) => gpu.rings = crate::render::pack_rings(&bounds),
                 Ok(m @ (Msg::SaveFailed(_) | Msg::SaveRecovered)) => self.save_news.push(m),
                 Ok(Msg::Synced(id)) => {
+                    if let Some((want, done)) = self.settle_sync.as_mut() {
+                        if *want == id {
+                            *done = true;
+                        }
+                    }
                     if let Some(c) = self.capture.as_mut() {
                         if id == c.sync_id {
                             c.synced = true;

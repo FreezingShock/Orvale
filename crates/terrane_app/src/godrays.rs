@@ -148,7 +148,11 @@ impl Pass {
                     entry_point: Some("fs_godray"),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: Some(if half { wgpu::BlendState::REPLACE } else { additive }),
+                        blend: Some(if half {
+                            wgpu::BlendState::REPLACE
+                        } else {
+                            additive
+                        }),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                     compilation_options: Default::default(),
@@ -247,7 +251,13 @@ impl Pass {
 
     /// Point the pass at the window's depth buffer. Call it at start-up and after every resize, since the buffer is
     /// recreated then.
-    pub fn set_depth(&mut self, device: &wgpu::Device, depth: &wgpu::TextureView, width: u32, height: u32) {
+    pub fn set_depth(
+        &mut self,
+        device: &wgpu::Device,
+        depth: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+    ) {
         if self.half {
             let view = device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -261,7 +271,8 @@ impl Pass {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format: self.format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
                 })
                 .create_view(&wgpu::TextureViewDescriptor::default());
@@ -330,7 +341,9 @@ impl Pass {
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&uniform));
         if self.half {
-            let (Some(ray_view), Some(ray_bind)) = (&self.ray_view, &self.ray_bind) else { return };
+            let (Some(ray_view), Some(ray_bind)) = (&self.ray_view, &self.ray_bind) else {
+                return;
+            };
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("godrays half"),
@@ -435,10 +448,27 @@ mod tests {
     #[test]
     fn sun_test_matches_the_shader_gate() {
         // A view-projection whose w is -z, so a sun at (x, y, -1) lands at ndc (x, y) with w 1.
-        let vp = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -1.0], [0.0, 0.0, 0.0, 0.0]];
-        assert!(sun_contributes(vp, [0.0, 0.5, -1.0]), "sun up in view should contribute");
-        assert!(!sun_contributes(vp, [0.0, -0.5, -1.0]), "sun below the horizon should not");
-        assert!(!sun_contributes(vp, [50.0, 0.3, -1.0]), "sun far off screen should not");
-        assert!(!sun_contributes(vp, [0.0, 0.5, 1.0]), "sun behind the eye should not");
+        let vp = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, -1.0],
+            [0.0, 0.0, 0.0, 0.0],
+        ];
+        assert!(
+            sun_contributes(vp, [0.0, 0.5, -1.0]),
+            "sun up in view should contribute"
+        );
+        assert!(
+            !sun_contributes(vp, [0.0, -0.5, -1.0]),
+            "sun below the horizon should not"
+        );
+        assert!(
+            !sun_contributes(vp, [50.0, 0.3, -1.0]),
+            "sun far off screen should not"
+        );
+        assert!(
+            !sun_contributes(vp, [0.0, 0.5, 1.0]),
+            "sun behind the eye should not"
+        );
     }
 }

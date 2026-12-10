@@ -89,6 +89,8 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect bind <name> <text>` | The bind text in the settings for an action, by its file name (`forward`, `pack`, `hotbar_3`). Text is `Ctrl+KeyP`, `MouseLeft` or `none`. |
 | `mark` | Remembers where the feet are now, for `expect moved`. |
 | `expect moved <blocks>` | The feet moved at least this far across the ground (x and z) since the last `mark`. Use it when a walk may be stopped by a wall, and read the report's `moved` figure. |
+| `wait_settled <ms>` | Waits until the world thread has caught up (it is asked directly, after at least 700 ms) and no chunk is still revealing. The report says how long it took (PASS) or why it did not (FAIL: what is still hidden or queued). Use it after `/tp` or a flight to time streaming. |
+| `expect holes <max>` | At most `max` chunks were dropped so far while the ground they covered was still wanted and nothing else drew it (a hole opened by an unload). Should stay 0. A teleport's deliberate clear is not counted. |
 | `quit` | Ends the run here. |
 
 Two shortcuts expand at parse time: `key tap` and `click` are a press and a release on the next frame, so a

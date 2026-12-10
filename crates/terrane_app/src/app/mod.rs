@@ -115,6 +115,9 @@ struct App {
     readout_layout: crate::hud::readout::Layout,
     /// The world thread's numbers for the overlay: memory, mesh queue and biome (see `worker::WorldStats`).
     world_stats: crate::worker::WorldStats,
+    /// A scripted `wait_settled`: the sync asked of the world thread and whether it has answered.
+    settle_sync: Option<(u64, bool)>,
+    settle_serial: u64,
     /// The equipped-item title above the hotbar, and how far the sprint bar has lifted for it (see `hud/item_title.rs`).
     item_title: crate::hud::item_title::ItemTitle,
     /// Hinged shapes turning right now (see `swings`).
@@ -297,6 +300,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         readout_next: 0.0,
         readout_layout: Default::default(),
         world_stats: Default::default(),
+        settle_sync: None,
+        settle_serial: 0,
         item_title: Default::default(),
         swings: Default::default(),
         triangles: 0,
