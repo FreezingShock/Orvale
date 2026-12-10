@@ -1,0 +1,43 @@
+# Collections: collect some cobble and logs, open the Hearthbook, walk Collections > Mining > Cobblestone, and read the
+# milestone page (slots 1 and 2 reached, the rest dim). Each click is move, wait, mouse down, mouse up (see
+# recipe_viewer.input). Coordinates are for a 1280x720 window.
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+collect cobble 45
+collect orvale:oak_log 12
+wait_ms 3500
+expect card open
+click left
+wait 3
+expect card closed
+key tap KeyM
+wait 8
+expect pack open
+expect book open
+# Collections tile.
+mouse move 490 196
+wait 3
+mouse down left
+mouse up left
+wait 8
+shot cm_collections
+# Mining.
+mouse move 695 222
+wait 3
+mouse down left
+mouse up left
+wait 8
+shot cm_mining
+# Hover the Cobblestone slot: icon, Milestone 3 label and the gold bar to 150.
+mouse move 416 238
+wait 12
+shot cm_mining_tip
+# Open Cobblestone: its five milestones.
+mouse down left
+mouse up left
+wait 8
+mouse move 560 238
+wait 12
+shot cm_material_tip
+quit

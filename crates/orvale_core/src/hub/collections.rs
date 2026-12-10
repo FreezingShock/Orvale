@@ -180,13 +180,17 @@ fn slot(r: &Row) -> Slot {
     .lit(next.is_none())
     .opens_material(r.key);
     s = match next {
-        Some(need) => s.progress(format!("MILESTONE {}", reached + 1), r.count as u64, need as u64),
+        Some(need) => s.progress(
+            format!("MILESTONE {}", reached + 1),
+            r.count as u64,
+            need as u64,
+        ),
         None => s.progress("MAXED", r.count as u64, r.count as u64),
     };
     if let Some(st) = stack_of(r.key) {
         s = s.item(st);
     }
-    s
+    s.ghost()
 }
 
 /// A milestone's reward lines in chat colour codes: a dark gray "+", then the amount and name in the reward's colour.
@@ -224,7 +228,10 @@ fn stat_name(key: &str) -> String {
 
 /// The category a material belongs to.
 pub fn cat_of(key: &str) -> Option<Cat> {
-    rows(&Profile::default()).iter().find(|r| r.key == key).map(|r| r.cat)
+    rows(&Profile::default())
+        .iter()
+        .find(|r| r.key == key)
+        .map(|r| r.cat)
 }
 
 /// One material's page: a slot for each of its five milestones, with what each grants.
@@ -241,11 +248,7 @@ pub fn material(p: &Profile, key: &str) -> Option<super::PageView> {
             let mut s = Slot::new(
                 "dust",
                 format!("Milestone {}", i + 1),
-                if done {
-                    "Reached".to_string()
-                } else {
-                    format!("{need} needed")
-                },
+                (i + 1).to_string(),
                 format!("Gather {need} {}.", r.name),
             )
             .line("Collected", format!("{} / {need}", r.count.min(need)))
@@ -255,7 +258,7 @@ pub fn material(p: &Profile, key: &str) -> Option<super::PageView> {
                 s = s.line(if n == 0 { "Rewards" } else { "" }, l);
             }
             // The rewards page under each milestone comes later; the hint is ready for it.
-            s = s.hint("Click to view rewards");
+            s = s.hint("Click to view!").ghost();
             if let Some(st) = stack.clone() {
                 s = s.item(st);
             }
@@ -266,7 +269,10 @@ pub fn material(p: &Profile, key: &str) -> Option<super::PageView> {
     Some(super::PageView {
         chips: vec![
             ("Collected", r.count.to_string()),
-            ("Milestone", format!("{reached} / {}", COLLECTION_TIERS.len())),
+            (
+                "Milestone",
+                format!("{reached} / {}", COLLECTION_TIERS.len()),
+            ),
         ],
         slots,
         note: Some("Each milestone grants its rewards for good."),
@@ -370,8 +376,14 @@ mod tests {
             let page = material(&p, r.key).expect("page");
             assert_eq!(page.slots.len(), 5);
             assert!(page.slots[0].lines.iter().any(|l| l.1.contains("5 Health")));
-            assert!(page.slots[4].lines.iter().any(|l| l.1.contains("5 Hearth XP")));
-            assert!(page.slots[2].lines.iter().any(|l| l.1.contains("1 Intelligence")));
+            assert!(page.slots[4]
+                .lines
+                .iter()
+                .any(|l| l.1.contains("5 Hearth XP")));
+            assert!(page.slots[2]
+                .lines
+                .iter()
+                .any(|l| l.1.contains("1 Intelligence")));
             assert!(slot(&r).progress.is_some());
         }
     }

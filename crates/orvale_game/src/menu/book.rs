@@ -74,8 +74,16 @@ pub const RING_DELAY: f32 = 0.12;
 const TIP_CURSOR: Vec2 = Vec2::new(18.0, 20.0);
 const TIP_TIME: f32 = 0.2;
 const TIP_W: f32 = 300.0;
-/// The room a tooltip's progress bar takes (label row, bar and gaps).
-const BAR_ROOM: f32 = 50.0;
+/// A collection's progress bar for the shared tooltip helper: gold, with its milestone label.
+fn collection_bar(label: &str, have: u64, need: u64) -> terrane_app::hud::TipBar<'_> {
+    terrane_app::hud::TipBar {
+        label: Some(label),
+        have,
+        need,
+        rgb: theme::GLOW,
+        percent: false,
+    }
+}
 /// The one-line banner under a page's header.
 const BANNER_H: f32 = 44.0;
 const BANNER_GAP: f32 = 8.0;
@@ -515,6 +523,8 @@ struct Look {
     /// Warm face: a reached level.
     warm: bool,
     locked: bool,
+    /// A locked slot still shows its item, dimmed.
+    ghost: bool,
     /// The smaller cut a header chip uses.
     small: bool,
     /// The bigger slot the HUD's own buttons keep.
@@ -688,13 +698,22 @@ fn slot(
     } else {
         face.center().y - s / 2.0
     };
-    match item.filter(|_| !look_.locked) {
+    match item.filter(|_| !look_.locked || look_.ghost) {
         // A recipe shows the real item it makes, the same icon the crafting Recipe Book draws.
-        Some(stack) => paint_icon(
-            p,
-            Rect::from_center_size(Pos2::new(face.center().x, top + s / 2.0), Vec2::splat(30.0)),
-            stack,
-        ),
+        Some(stack) => {
+            let mut q = p.clone();
+            if look_.locked {
+                q.multiply_opacity(0.4);
+            }
+            paint_icon(
+                &q,
+                Rect::from_center_size(
+                    Pos2::new(face.center().x, top + s / 2.0),
+                    Vec2::splat(30.0),
+                ),
+                stack,
+            )
+        }
         None => sprite(
             p,
             key,
@@ -822,7 +841,11 @@ fn slot_tip(s: &Slot) -> Tip {
     Tip {
         sprite: s.sprite,
         name: s.name.clone(),
-        tag: if s.locked && s.hint.is_some() {
+        tag: if s.opens_material.is_some() {
+            s.tag.clone()
+        } else if s.hint.is_some() {
+            if s.locked { "Not reached" } else { "Reached" }.into()
+        } else if false {
             "Not reached".into()
         } else if s.locked {
             "Locked".into()
@@ -833,12 +856,14 @@ fn slot_tip(s: &Slot) -> Tip {
         lines: s.lines.clone(),
         hint: if let Some(h) = s.hint {
             h
+        } else if s.opens_material.is_some() {
+            "Click to view!"
         } else if s.locked {
             "Not open yet"
         } else if s.opens.is_some() {
             "Click to see every level"
         } else if s.opens_material.is_some() {
-            "Click to see every milestone"
+            "Click to view!"
         } else {
             ""
         }
@@ -1451,7 +1476,7 @@ fn material_spec(key: &'static str) -> PageSpec {
         hue: accent::of_cat(cat),
         back: BookPage::Category(Tile::Collections, cat),
         banner: None,
-        label_h: 28.0,
+        label_h: 0.0,
         spread: false,
         rows: Some(vec![5]),
         align_left: false,
@@ -1662,6 +1687,7 @@ fn page_view(
             let look_ = Look {
                 gold: s.lit,
                 locked: s.locked,
+                ghost: s.ghost,
                 accent: accent::of_sprite(s.sprite),
                 ..Look::default()
             };
@@ -1703,7 +1729,7 @@ fn page_view(
                     dim,
                 );
             }
-            if resp.clicked() && !s.locked {
+            if resp.clicked() && (!s.locked || s.opens_material.is_some()) {
                 if let Some(skill) = s.opens {
                     nav.to = Some(BookPage::Track(skill, 0));
                 } else if let Some(key) = s.opens_material {
@@ -2171,7 +2197,9 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         + blurb.size().y
         + 10.0
         + rows * 26.0
-        + if t.bar.is_some() { BAR_ROOM } else { 0.0 }
+        + t.bar.as_ref().map_or(0.0, |(l, h, n)| {
+            crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n))
+        })
         + if t.hint.is_empty() { 10.0 } else { 38.0 };
     let screen = ctx.content_rect();
     // Follow the cursor, below and to its right; flip to the left or above near an edge. A capture has no
@@ -2263,10 +2291,12 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     p.galley_with_override_text_color(Pos2::new(x0, cy), blurb, col(theme::CREAM, a));
     cy += bh + 8.0;
     for (k_, v) in &t.lines {
-        p.line_segment(
-            [Pos2::new(x0, cy), Pos2::new(full.right() - 22.0, cy)],
-            Stroke::new(1.0_f32, col(theme::RULE, 0.7 * a)),
-        );
+        if !k_.is_empty() {
+            p.line_segment(
+                [Pos2::new(x0, cy), Pos2::new(full.right() - 22.0, cy)],
+                Stroke::new(1.0_f32, col(theme::RULE, 0.7 * a)),
+            );
+        }
         plate::text(
             &p,
             Pos2::new(x0, cy + 13.0),
@@ -2285,8 +2315,11 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                 f32::INFINITY,
                 theme::CREAM,
             );
-            let at = Pos2::new(full.right() - 22.0 - g.size().x, cy + 13.0 - g.size().y / 2.0);
-            p.galley_with_override_text_color(at, g, Color32::WHITE);
+            let at = Pos2::new(
+                full.right() - 22.0 - g.size().x,
+                cy + 13.0 - g.size().y / 2.0,
+            );
+            p.galley(at, g, Color32::WHITE);
         } else {
             let gold = v.starts_with(|c: char| c.is_ascii_digit() || c == '+');
             plate::text(
@@ -2301,6 +2334,18 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         }
         cy += 26.0;
     }
+    if let Some((label, have, need)) = &t.bar {
+        let bar = collection_bar(label, *have, *need);
+        let id = Id::unique(("collection_bar", &t.name));
+        cy += crate::hud_tip_bar::tip_progress(
+            &p,
+            ctx,
+            id,
+            Pos2::new(x0, cy),
+            full.width() - 44.0,
+            &bar,
+        );
+    }
     if !t.hint.is_empty() {
         cy += 8.0;
         p.line_segment(
@@ -2313,7 +2358,12 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             Align2::LEFT_CENTER,
             &t.hint,
             body_font(13.0),
-            theme::EMBER_SOFT,
+            // A click hint is yellow (chat code e), as on the label tooltips.
+            if t.hint.starts_with("Click to view") {
+                orvale_core::chat_palette::Chat::Yellow.rgb()
+            } else {
+                theme::EMBER_SOFT
+            },
             a,
         );
     }
@@ -2569,7 +2619,9 @@ mod tests {
             pages.push(BookPage::Category(Tile::Collections, cat));
         }
         for key in ["cobble", "orvale:oak_log", "orvale:wool", "orvale:pearl"] {
-            pages.push(BookPage::Material(orvale_core::hub::viewer::resolve(key).unwrap()));
+            pages.push(BookPage::Material(
+                orvale_core::hub::viewer::resolve(key).unwrap(),
+            ));
         }
         for cat in Cat::RECIPES {
             pages.push(BookPage::Category(Tile::Recipes, cat));

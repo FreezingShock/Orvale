@@ -4,7 +4,9 @@
 //! moment, and `spark` places a particle, so the drawing in `orvale_game` holds no timing of its own.
 //! The look is in `docs/game/TOASTS.md`. No graphics here.
 use crate::chat_palette::Chat;
-use crate::gameplay::collection::{ladder_for, rewards_at, Reward, COLLECTION_TIERS, MINING_ITEMS, SKILL_ITEMS};
+use crate::gameplay::collection::{
+    ladder_for, rewards_at, Reward, COLLECTION_TIERS, MINING_ITEMS, SKILL_ITEMS,
+};
 use crate::stats::Stat;
 use crate::theme::Rgb;
 

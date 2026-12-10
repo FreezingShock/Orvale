@@ -282,7 +282,10 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
             &[stat("harvest_speed", 1)],
             &[],
             &[stat("harvest_speed", 2), recipe("orvale:verdant_helmet")],
-            &[stat("harvest_speed", 3), recipe("orvale:verdant_chestplate")],
+            &[
+                stat("harvest_speed", 3),
+                recipe("orvale:verdant_chestplate"),
+            ],
         ],
     },
     SkillItem {

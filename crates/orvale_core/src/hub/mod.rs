@@ -174,6 +174,8 @@ pub struct Slot {
     pub progress: Option<(String, u64, u64)>,
     /// The tooltip's last line, when the slot has its own ("Click to view rewards").
     pub hint: Option<&'static str>,
+    /// A locked slot still draws its real item, dimmed (Collections), instead of the "unknown" silhouette.
+    pub ghost: bool,
     /// The real item the slot shows instead of its sprite (a recipe's output), when it has one.
     pub stack: Option<crate::gameplay::inventory::Stack>,
 }
@@ -199,6 +201,7 @@ impl Slot {
             opens_material: None,
             progress: None,
             hint: None,
+            ghost: false,
             stack: None,
         }
     }
@@ -212,6 +215,10 @@ impl Slot {
     }
     fn opens_material(mut self, key: &'static str) -> Slot {
         self.opens_material = Some(key);
+        self
+    }
+    fn ghost(mut self) -> Slot {
+        self.ghost = true;
         self
     }
     fn hint(mut self, h: &'static str) -> Slot {
