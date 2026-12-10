@@ -52,8 +52,9 @@ behind origin). The game starts with environment variables from the settings: `T
 - The test runs the game hidden in capture mode: `TERRANE_CAPTURE=preset:spawn,leaves,far_view`,
   `TERRANE_CAPTURE_NOIMAGE=1`, `TERRANE_CAPTURE_HOLD=6`, `TERRANE_CAPTURE_SIZE=1920x1080`, `TERRANE_FRAME_LOG` and
   `TERRANE_FRAME_LOG_SETTLED=1`. Capture mode draws with vsync off, so the numbers show what the card can do.
-- It starts at Medium. Medium smooth with headroom tries High; Medium not smooth tries Low. At most two runs.
-  "Smooth" is an average of 60 fps with the 95th-percentile frame under 25 ms (`graphics_preset::TARGET_FPS`,
+- It starts at Medium. Medium comfortable tries High; Medium smooth but not comfortable stays on Medium; Medium not
+  smooth tries Low. At most two runs. The slowest quiet window (about the heaviest view) decides: "smooth" is 60 fps there
+  with the 95th-percentile frame under 25 ms, "comfortable" is 75 fps (`graphics_preset::TARGET_FPS`, `COMFORT_FPS`,
   `MAX_P95_MS`). Only frame-log windows marked `quiet=1` count.
 - Each run gets its own folder, `<config>/bench/`, with its own `settings.txt`, through `ORVALE_CONFIG_DIR`
   (`settings::config_dir` honours it). The player's real settings file is not read or written by a test.
