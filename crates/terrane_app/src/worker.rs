@@ -273,10 +273,10 @@ struct StreamWindow {
     selects: u32,
 }
 
-/// Whether a teleport builds the horizon coarse first. Off until the PC A/B (`wait_near`, `wait_settled`) says to turn
-/// it on: `TERRANE_TELEPORT_FILL=coarse` enables it.
+/// Whether a teleport builds the horizon coarse first (the default). PC A/B 10 Dec: same settle and near-ground times,
+/// more horizon at 2 s. `TERRANE_TELEPORT_FILL=urgency` keeps the old order.
 fn teleport_fill() -> bool {
-    std::env::var("TERRANE_TELEPORT_FILL").as_deref() == Ok("coarse")
+    std::env::var("TERRANE_TELEPORT_FILL").as_deref() != Ok("urgency")
 }
 
 /// A camera step of this many blocks in one message is a teleport (see `teleported`).

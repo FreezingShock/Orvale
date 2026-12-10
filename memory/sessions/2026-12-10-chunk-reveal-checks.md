@@ -21,3 +21,7 @@
 
 ## Next
 - PC run of stream_checks with TERRANE_STREAM_LOG=1 at view distances 8, 12, 16 and quality Low, Medium, High; read the wait_settled times.
+
+## Addendum: teleport fill
+- `lod::teleport_order` (near ground, then coarse to fine) is the default after a teleport; `TERRANE_TELEPORT_FILL=urgency` restores the old order. PC A/B at VD12: settle and near times equal within noise; one 2 s shot pair showed more horizon with the new order (one pair only).
+- Full far settle is about 9 s at VD12 (generation and meshing throughput). Not touched: a separate perf task if wanted.
