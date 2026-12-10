@@ -964,8 +964,13 @@ fn head(
 }
 
 /// The name a main-page cell shows under its icon.
+/// The name under a main-page slot. Three tiles use a short form, so each name fits its tile at the 14 px minimum;
+/// their page titles keep the full name.
 fn main_name(e: Entry) -> &'static str {
     match e {
+        Entry::Tile(Tile::Recipes) => "Recipes",
+        Entry::Tile(Tile::Level) => "Level",
+        Entry::Tile(Tile::Pets) => "Pets",
         Entry::Tile(t) => t.name(),
         Entry::Options => "Options",
         Entry::Resume => "Resume",
@@ -1146,7 +1151,7 @@ fn main_view(
                 Pos2::new(lr.center().x, lr.bottom() + LABEL_H / 2.0 + 1.0),
                 Align2::CENTER_CENTER,
                 main_name(e),
-                display_font(11.0),
+                display_font(theme::MIN_TEXT),
                 if on { theme::GLOW } else { theme::CREAM },
                 1.0,
             );
