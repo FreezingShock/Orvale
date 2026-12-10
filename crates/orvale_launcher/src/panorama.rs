@@ -34,6 +34,17 @@ const BAKE_SIZE: &str = "1320x900";
 /// True while a bake is running. The graphics test waits for it, so the bake's game does not share the card.
 pub static BAKING: AtomicBool = AtomicBool::new(false);
 
+/// Set when the player presses Play while a bake runs. The bake's game is stopped, so two game windows never share
+/// the card and the memory (on an 8 GB Mac that can freeze the whole machine). The next launch bakes again.
+static STOP: AtomicBool = AtomicBool::new(false);
+
+/// Stop a bake in progress because the game is starting. Does nothing when no bake is running.
+pub fn stop_for_play() {
+    if BAKING.load(Ordering::Relaxed) {
+        STOP.store(true, Ordering::Relaxed);
+    }
+}
+
 /// A bake that runs longer than this is stopped, and the last good set stays.
 const BAKE_LIMIT: Duration = Duration::from_secs(15 * 60);
 
@@ -98,6 +109,7 @@ pub fn ensure(base: PathBuf, game: PathBuf, tx: Sender<Event>) {
     if complete(&set_dir(&base, milestone())) || !game.is_file() {
         return;
     }
+    STOP.store(false, Ordering::Relaxed);
     BAKING.store(true, Ordering::Relaxed);
     thread::spawn(move || {
         let result = bake(&base, &game);
@@ -153,6 +165,12 @@ pub fn bake(base: &Path, game: &Path) -> Result<PathBuf, String> {
                     return Err(format!("The game's capture run ended with {status}"));
                 }
                 break;
+            }
+            Ok(None) if STOP.load(Ordering::Relaxed) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = fs::remove_dir_all(&scratch);
+                return Err("The panorama bake was stopped so the game could start".to_string());
             }
             Ok(None) if started.elapsed() > BAKE_LIMIT => {
                 let _ = child.kill();

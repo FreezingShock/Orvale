@@ -520,6 +520,8 @@ impl Launcher {
             self.ram
                 .map_or(u64::from(sizing::SETTING_MAX_MB), |r| r.total_mb),
         );
+        // A background panorama bake is a second game running in the same memory and on the same card; stop it first.
+        panorama::stop_for_play();
         let mut cmd = Command::new(&exe);
         if let Some(seed) = seed {
             // The game takes the world's seed as its first argument.
