@@ -131,4 +131,7 @@ pub const COARSE_PATCH: u64 = 0xC310;
 pub const ROCK_MIX: u64 = 0xC320;
 pub const ROCK_KIND: u64 = 0xC330;
 pub const ROCK_DEEP: u64 = 0xC340;
+// --- terrain refine (organic terrain pass, 8 Dec 2026): rough meadow relief, rock cap ---
+pub const PLAIN_ROUGH: u64 = 0xC260;
+pub const ROCK_CAP: u64 = 0xC270;
 pub const ROCK_CALCITE: u64 = 0xC350;

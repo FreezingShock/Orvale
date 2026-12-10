@@ -532,6 +532,8 @@ struct Look {
     ghost: bool,
     /// A number in the bottom-right corner (Micro 5, with a drop shadow).
     badge: Option<u32>,
+    /// An edge colour shown even on a locked slot (a milestone's status).
+    status: Option<Rgb>,
     /// The smaller cut a header chip uses.
     small: bool,
     /// The bigger slot the HUD's own buttons keep.
@@ -558,7 +560,12 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
         cut,
         col(theme::SHADE, 0.95),
     );
-    let edge = if l.gold {
+    let edge = if let Some(c) = l.status {
+        lerp(c, theme::GLOW, l.hot)
+    } else if let (true, Some(rar)) = (l.ghost && !l.locked, l.accent) {
+        // A Collections slot's edge is its item's rarity colour.
+        lerp(rar, theme::GLOW, l.hot)
+    } else if l.gold {
         lerp(theme::EMBER, theme::GLOW, l.hot)
     } else {
         lerp(theme::STROKE, theme::GLOW, l.hot)
@@ -866,16 +873,21 @@ fn tile_tip(t: Tile, profile: &Profile) -> Tip {
     }
 }
 
+/// The rarity of a Collections slot's item (a material, or one of its milestones), None for any other slot.
+fn collection_rarity(s: &Slot) -> Option<orvale_core::gameplay::rarity::Rarity> {
+    s.stack
+        .as_ref()
+        .filter(|_| s.opens_material.is_some() || s.hint.is_some())
+        .map(orvale_core::gameplay::rarity::of)
+}
+
 fn slot_tip(s: &Slot) -> Tip {
     Tip {
         sprite: s.sprite,
         name: s.name.clone(),
-        tag: if s.opens_material.is_some() {
-            s.tag.clone()
-        } else if s.hint.is_some() {
-            if s.locked { "Not reached" } else { "Reached" }.into()
-        } else if false {
-            "Not reached".into()
+        tag: if let Some(r) = collection_rarity(s) {
+            // A Collections tooltip names its item's rarity in the tag.
+            r.name().into()
         } else if s.locked {
             "Locked".into()
         } else {
@@ -1731,7 +1743,11 @@ fn page_view(
                 locked: s.locked,
                 ghost: s.ghost,
                 badge: s.badge,
-                accent: accent::of_sprite(s.sprite),
+                status: s.status,
+                accent: collection_rarity(s)
+                    .filter(|_| s.opens_material.is_some())
+                    .map(|r| r.colour())
+                    .or_else(|| accent::of_sprite(s.sprite)),
                 ..Look::default()
             };
             let (resp, on) = slot(
@@ -2464,7 +2480,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                 SlotReward::Recipe(name) => {
                     let g = crate::hud_tip::tagged_galley(
                         &p,
-                        &format!("&9{name} &7recipe"),
+                        &format!("&9{name} &7Recipe"),
                         terrane_app::menu::tooltip::LINE_SIZE,
                         f32::INFINITY,
                         theme::CREAM,

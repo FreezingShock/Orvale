@@ -178,6 +178,8 @@ pub struct Slot {
     pub ghost: bool,
     /// A number in the slot's bottom-right corner (a material's milestone), in the number face.
     pub badge: Option<u32>,
+    /// A status colour for the slot's edge (a milestone: yellow now, red locked, green reached), locked or not.
+    pub status: Option<crate::theme::Rgb>,
     /// What a milestone grants, as attribute rows with inline icons in its tooltip.
     pub rewards: Vec<SlotReward>,
     /// The real item the slot shows instead of its sprite (a recipe's output), when it has one.
@@ -207,6 +209,7 @@ impl Slot {
             hint: None,
             ghost: false,
             badge: None,
+            status: None,
             rewards: Vec::new(),
             stack: None,
         }

@@ -509,9 +509,18 @@ impl Gpu {
             &std::env::var("TERRANE_GODRAYS").unwrap_or_default(),
         );
         godrays.set_depth(&device, &depth);
-        let sky_half = crate::sky_half::enabled_for(&std::env::var("TERRANE_SKY_HALF").unwrap_or_default()).then(|| {
-            crate::sky_half::Pass::new(&device, config.format, &layout, &depth, config.width, config.height)
-        });
+        let sky_half =
+            crate::sky_half::enabled_for(&std::env::var("TERRANE_SKY_HALF").unwrap_or_default())
+                .then(|| {
+                    crate::sky_half::Pass::new(
+                        &device,
+                        config.format,
+                        &layout,
+                        &depth,
+                        config.width,
+                        config.height,
+                    )
+                });
         let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
         let ui = terrane_ui::Ui::new(&window, &device, config.format);

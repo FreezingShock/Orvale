@@ -119,7 +119,14 @@ impl Pass {
             ..Default::default()
         });
         let sky_view = Self::texture(device, format, width, height);
-        let (half_bind, composite_bind) = Self::binds(device, &half_layout, &composite_layout, &sampler, depth, &sky_view);
+        let (half_bind, composite_bind) = Self::binds(
+            device,
+            &half_layout,
+            &composite_layout,
+            &sampler,
+            depth,
+            &sky_view,
+        );
         Self {
             format,
             half_pipeline,
@@ -170,7 +177,12 @@ impl Pass {
         (half, composite)
     }
 
-    fn texture(device: &wgpu::Device, format: wgpu::TextureFormat, width: u32, height: u32) -> wgpu::TextureView {
+    fn texture(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+    ) -> wgpu::TextureView {
         device
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("sky half"),
@@ -183,17 +195,30 @@ impl Pass {
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             })
             .create_view(&wgpu::TextureViewDescriptor::default())
     }
 
     /// Rebuild the half-res target and the bind groups for a new window size and depth buffer.
-    pub fn set_target(&mut self, device: &wgpu::Device, depth: &wgpu::TextureView, width: u32, height: u32) {
+    pub fn set_target(
+        &mut self,
+        device: &wgpu::Device,
+        depth: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+    ) {
         self.sky_view = Self::texture(device, self.format, width, height);
-        let (half, composite) =
-            Self::binds(device, &self.half_layout, &self.composite_layout, &self.sampler, depth, &self.sky_view);
+        let (half, composite) = Self::binds(
+            device,
+            &self.half_layout,
+            &self.composite_layout,
+            &self.sampler,
+            depth,
+            &self.sky_view,
+        );
         self.half_bind = half;
         self.composite_bind = composite;
     }
@@ -223,7 +248,12 @@ impl Pass {
     }
 
     /// Pass 2: composite the half-res sky onto the frame's colour view where the world left the pixel empty.
-    pub fn draw_composite(&self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, globals: &wgpu::BindGroup) {
+    pub fn draw_composite(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        globals: &wgpu::BindGroup,
+    ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sky composite"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
