@@ -160,7 +160,7 @@ fn draw_tip(
     let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("hud_tip")));
     // The panel grows to hold the header row (the name, and the rarity and kind pills beside each other) and any
     // set row that runs wider than the standard width, so nothing spills past the plate's right edge.
-    let width = tip_width(&p, stack, c);
+    let width = cached_tip_width(ctx, &p, stack, c);
 
     let stats_h = if c.stat_lines.is_empty() {
         0.0
@@ -564,6 +564,43 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
         [232, 234, 242],
         [58, 61, 76],
     );
+}
+
+/// `tip_width`, remembered per tooltip. Measuring the width lays out every stat row's text, and a tooltip redraws every
+/// frame while it is open, so the width is kept in egui's temp memory under a hash of everything that sets it (the
+/// item's rarity and kind, its name, stats, parts, set and ability, and the UI scale). The key changes when any of
+/// that changes, so a reforge or a new stack measures again; an unchanged tooltip measures once.
+fn cached_tip_width(
+    ctx: &Context,
+    p: &Painter,
+    stack: &Stack,
+    c: &orvale_core::gameplay::tip::Content,
+) -> f32 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (rarity::of(stack) as u8).hash(&mut h);
+    orvale_core::gameplay::kind::kind(stack).hash(&mut h);
+    c.name.hash(&mut h);
+    ctx.pixels_per_point().to_bits().hash(&mut h);
+    for (stat, value) in &c.stat_lines {
+        (*stat as u8, value.to_bits()).hash(&mut h);
+    }
+    for part in &c.stat_parts {
+        (part.stat as u8, part.source as u8, part.value.to_bits()).hash(&mut h);
+    }
+    if let Some(set) = &c.set {
+        set.key.hash(&mut h);
+    }
+    if let Some(a) = &c.ability {
+        (&a.name, &a.trigger).hash(&mut h);
+    }
+    let id = Id::new(("hud_tip_width", h.finish()));
+    if let Some(w) = ctx.data(|d| d.get_temp::<f32>(id)) {
+        return w;
+    }
+    let w = tip_width(p, stack, c);
+    ctx.data_mut(|d| d.insert_temp(id, w));
+    w
 }
 
 /// The tooltip's width: the standard width, or wider when the header row or a set row needs more room. The header row
