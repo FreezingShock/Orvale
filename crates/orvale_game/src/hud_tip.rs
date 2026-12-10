@@ -83,7 +83,7 @@ pub fn empty_tip(ctx: &Context, name: &str, pointer: Pos2) {
 
 /// Lays out tagged text (`"&a+5 &7Defense"`, see `orvale_core::chat_palette`): colour tags pick one of the 16 chat
 /// colours, `&l` is bold, text with no tag is `base`. It wraps at `wrap_w` (use `f32::INFINITY` for one line).
-fn tagged_galley(
+pub fn tagged_galley(
     p: &Painter,
     src: &str,
     size: f32,
@@ -410,7 +410,7 @@ impl Sections {
 }
 
 /// A divider with a label between two diamonds: `-- * Gemstones * --`.
-fn labelled_rule(p: &Painter, x: f32, y: f32, w: f32, label: &str, rgb: [u8; 3]) {
+pub fn labelled_rule(p: &Painter, x: f32, y: f32, w: f32, label: &str, rgb: [u8; 3]) {
     let rc = colour(mix(rgb, theme::RULE, 0.65));
     let galley = p.layout_no_wrap(
         label.to_string(),
@@ -435,7 +435,7 @@ fn labelled_rule(p: &Painter, x: f32, y: f32, w: f32, label: &str, rgb: [u8; 3])
 }
 
 /// A divider with one diamond in the middle and a small one either side.
-fn diamond_rule(p: &Painter, x: f32, y: f32, w: f32, rgb: [u8; 3], rule: [u8; 3]) {
+pub fn diamond_rule(p: &Painter, x: f32, y: f32, w: f32, rgb: [u8; 3], rule: [u8; 3]) {
     let rc = colour(rule);
     let cx = x + w / 2.0;
     p.line_segment(
@@ -465,7 +465,7 @@ fn diamond(p: &Painter, c: Pos2, r: f32, col: Color32) {
 }
 
 /// One gem socket: a dark bevelled slot with the gem (a lit and shaded diamond) when filled, a dim diamond when empty.
-fn socket(p: &Painter, r: Rect, gem: Option<[u8; 3]>, rgb: [u8; 3]) {
+pub fn socket(p: &Painter, r: Rect, gem: Option<[u8; 3]>, rgb: [u8; 3]) {
     terrane_app::menu::plate::fill_bevel(p, r, 8.0, colour([14, 16, 26]));
     terrane_app::menu::plate::stroke_bevel(p, r, 8.0, colour(mix(rgb, [0, 0, 0], 0.5)));
     terrane_app::menu::plate::stroke_bevel(
