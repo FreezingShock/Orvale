@@ -604,12 +604,12 @@ pub(super) fn attrs_view(
                 accent: Some(stats::colour(*stat)),
             },
         );
-        // The stat's own 28 pixel icon, one and a half points a pixel, centred in the slot.
-        let px = 1.5;
-        let s = stat.icon_hi().len() as f32 * px;
+        // The stat's own 14 pixel icon, two points a pixel, centred in the slot.
+        let px = 2.0;
+        let s = stat.icon().len() as f32 * px;
         terrane_app::menu::sprite::draw_mono(
             &slot_p,
-            stat.icon_hi(),
+            stat.icon(),
             stats::colour(*stat),
             face.center() - Vec2::new(s / 2.0, s / 2.0),
             px,
