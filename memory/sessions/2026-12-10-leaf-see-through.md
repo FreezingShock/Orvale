@@ -14,3 +14,7 @@
 
 ## Next
 - More fins per face at varied angles (reference: isolated bushy block poking out on all sides).
+
+## Follow-up (clumped holes)
+- Nate: the faces still were not see-through. Near holes 0.30 -> 0.45 and grouped into ~3x3 texel clumps on dense
+  faces, so a gap is big enough to look past the next leaf face. Captures: bushy-leaves/clumpholes_*.
