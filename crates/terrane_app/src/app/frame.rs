@@ -379,6 +379,7 @@ impl App {
             }
         }
         crate::load_log::add(crate::load_log::Stage::Upload, t_recv.elapsed());
+        crate::load_log::world_msgs(msgs);
         // A capture's sample drops go down once the terrain under them has arrived: the capture waits for `synced`.
         if self.capture.as_ref().is_none_or(|c| c.synced) {
             if let Some((eye, forward)) = self.hud.demo_drops.take() {

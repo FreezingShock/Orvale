@@ -84,3 +84,26 @@ pub fn report_if_due() -> Option<String> {
     }
     Some(out)
 }
+
+/// Last world message time and the message time a `quiet` line was already printed for (ms from `startup::begin`).
+static STREAM: Mutex<(Option<f32>, Option<f32>)> = Mutex::new((None, None));
+
+/// Called once per frame with the streaming messages taken that frame (`msgs` in the receive loop). Prints one
+/// `load quiet from t=<ms>` line when a second passes with no streaming message, so the last such line is the time
+/// the stream really stopped. The frame-log `settled` mark only has the 3 s window resolution. Off without
+/// `TERRANE_LOAD_LOG=1`.
+pub fn world_msgs(msgs: u32) {
+    if !enabled() {
+        return;
+    }
+    let now = crate::startup::elapsed_ms();
+    let Ok(mut s) = STREAM.lock() else { return };
+    if msgs > 0 {
+        s.0 = Some(now);
+    } else if let Some(last) = s.0 {
+        if now - last >= 1000.0 && s.1 != Some(last) {
+            s.1 = Some(last);
+            eprintln!("load quiet from t={last:.0}ms (1 s without a streaming message)");
+        }
+    }
+}
