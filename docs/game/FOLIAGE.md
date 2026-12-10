@@ -72,6 +72,37 @@ and beach 2.9%. The clump spec that proposed these rules is in the project's gra
 - No sway: the `terrane_app` and `terrane_props` shaders have no wind or wobble for plants (checked by search). A vertex
   wobble is cheap to add later.
 
+## Leaves (10 Dec 2026)
+
+Leaf blocks are drawn as cards (flat leaf sprites) plus a leaf-block face, so a canopy has holes you can see through.
+The current baseline is Nate's pick from 10 Dec (#886): the angled leaf cards are back, the tuft and dense-face work is
+gone, and the inner faces and offset shells are off.
+
+- **Quality levels** (`settings.rs`, `leaf_quality`): 0 Solid (cubes), 1 Fast (holes only), 2 Balanced (default), 3 Fancy
+  (holes, bushy edge, and see-through canopy with no inner walls). The options menu shows them as Solid, Fast, Balanced,
+  Fancy (`menu/options.rs`). The graphics presets set this value (`docs/kb/tooling/launcher.md`).
+- **Fancy** (#876, #879, #882, #910, #919): see-through canopy with no inner walls; clumped holes (about 45%) for
+  see-through crowns; hollow crown cores (#882, a worldgen change); smaller, more scattered cards (#910); the leaf block
+  under the cards (#919).
+- **Switches** (all read in `crates/terrane_app/src/mesh.rs` unless noted):
+  - `TERRANE_LEAF_SHELLS=1` brings back the quality-3 inner faces and the offset shells.
+  - `TERRANE_LEAF_HIDE_FACE=1` brings back the old hidden face near the eye.
+  - `TERRANE_LEAF_RAMP=1` turns on the leaf texel dissolve (`crates/terrane_app/src/app/frame.rs`, around line 442). Off by
+    default.
+  - `TERRANE_LEAF_SHELLS` is listed in `docs/REFERENCE.md`. Check that the other two are listed there before you rely on
+    the table in that file.
+- **Comparison rule** (Nate, 10 Dec): every leaf change must beat a fixed comparison sheet on a written scorecard, and any
+  regression is reverted. The sheet is the capture presets `leaves_close`, `leaves_30` and `leaves_80`
+  (`crates/terrane_app/src/capture.rs`, around lines 633 to 651), compared with the pre-10-Dec main and with Nate's
+  reference shots. Use the sheets in the project files (`bushy-leaves/sheet/`).
+- **Licences:** Universal Bushy Leaves is CC-BY-NC-SA, so do not copy it. Bushy Leaves Enhanced (Doomed_Artemis) is MIT;
+  its method is credited in `docs/REFERENCE.md`. Art stays code-generated (no image textures).
+- **Cost:** a PC A/B on an earlier commit (fins on and off) showed about 0.25 ms more at 80 blocks, which was judged small.
+  That number is from before #886, so measure again.
+
+**Not checked:** the current leaf look on the PC GPU and the Mac. Nate said the leaves were getting worse across several
+PRs; the baseline is the fix to judge against, not a finished look.
+
 ## Not done yet, or not checked
 
 - Not judged on the PC GPU. The plant presets were run on the PC after #155 for frame times, and the hitch question is
