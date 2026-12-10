@@ -390,6 +390,7 @@ impl Builtin {
     pub fn new() -> Builtin {
         // The item tooltips the engine HUD draws (hotbar and empty gear slots) come from this crate.
         terrane_app::hud::set_tip_source(&crate::hud_tip::ITEM_TIPS);
+        terrane_app::hud::set_label_tips(&crate::hud_label_tip::LABEL_TIPS);
         let capture_on = std::env::var_os("TERRANE_CAPTURE").is_some();
         let mut menu = if capture_on {
             let mut m = Menu::default();

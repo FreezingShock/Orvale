@@ -12,7 +12,7 @@ use orvale_core::theme;
 use terrane_app::game::BookFrame;
 use terrane_app::hud::icons::pixel_icon;
 use terrane_app::hud::{colour, paint_held_stack, paint_slot, show_tip, Hud, HALO_REACH};
-use terrane_app::menu::plate::{self, tooltip_plate};
+use terrane_app::menu::plate;
 use terrane_app::menu::scroll;
 use terrane_ui::motion;
 use terrane_ui::reveal::{self, Cascade};
@@ -210,40 +210,6 @@ fn pointer(ctx: &Context) -> Option<egui::Pos2> {
     ctx.input(|i| i.pointer.latest_pos())
 }
 
-/// A small tooltip for a tab: the shared tooltip plate with a title and a line beneath it.
-fn label_tip(ctx: &Context, title: &str, line: &str, edge: [u8; 3], at: egui::Pos2) {
-    let screen = ctx.content_rect();
-    let width = 240.0;
-    let height = 60.0;
-    let mut o = at + vec2(16.0, 16.0);
-    if o.x + width > screen.right() {
-        o.x = at.x - 16.0 - width;
-    }
-    if o.y + height > screen.bottom() {
-        o.y = at.y - 16.0 - height;
-    }
-    let r = Rect::from_min_size(o, vec2(width, height));
-    let p = ctx.layer_painter(egui::LayerId::new(
-        egui::Order::Tooltip,
-        Id::unique("creative_label_tip"),
-    ));
-    tooltip_plate(&p, r, 1.0, edge, edge);
-    p.text(
-        r.left_top() + vec2(14.0, 10.0),
-        Align2::LEFT_TOP,
-        title,
-        terrane_app::hud::display(18.0),
-        colour(theme::CREAM),
-    );
-    p.text(
-        r.left_top() + vec2(14.0, 34.0),
-        Align2::LEFT_TOP,
-        line,
-        terrane_app::hud::body(14.0),
-        colour(theme::MUTED),
-    );
-}
-
 /// The category tabs along the top: square bevelled tabs, each with its code-drawn icon. The selected one is lit in
 /// ember with a gold bar under it that glides from tab to tab; a tab's tooltip names it and counts its items. A click
 /// switches the grid with a short turn.
@@ -278,15 +244,23 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
         );
         draw_tab_icon(&q, face.center(), *tab, tab_ink(*tab), ICON_PX);
         if resp.hovered() && live {
+            // The shared label tip at the pointer, in the tab's own colour, as the item tooltips are drawn.
             let count = creative::shown(*tab, "").len();
-            let title = format!("{} · {count} items", tab_label(*tab));
-            label_tip(
-                &ctx,
-                &title,
-                tab_blurb(*tab),
-                tab_colour(*tab),
-                r.right_top(),
-            );
+            let blurb = format!("&7{}", tab_blurb(*tab));
+            let items = format!("&e{count} &7items");
+            if let Some(at) = pointer(&ctx) {
+                terrane_app::hud::show_label_tip(
+                    &ctx,
+                    &terrane_app::hud::LabelTip {
+                        title: tab_label(*tab),
+                        title_rgb: tab_colour(*tab),
+                        key: None,
+                        lines: &[&blurb, &items],
+                        accent: tab_colour(*tab),
+                    },
+                    at,
+                );
+            }
         }
     }
     // The gold bar under the selected tab eases to each new tab.

@@ -397,17 +397,17 @@ fn face_info(face: Face) -> (&'static str, fn(&Painter, Pos2, f32), &'static str
         Face::Gear => (
             "Inventory",
             super::icons::bag,
-            "Your gear, crafting and bag.",
+            "&7Your &egear&7, &ecrafting &7and &ebag&7.",
         ),
         Face::Book => (
             "Hearthbook",
             super::icons::flame,
-            "Skills, recipes, the Workbench and more.",
+            "&7Skills, recipes, the &eWorkbench &7and more.",
         ),
         Face::Creative => (
             "Creative",
             super::icons::creative,
-            "Every item, by category. Take as many as you like.",
+            "&7Every item, by category. &aTake as many as you like&7.",
         ),
     }
 }
@@ -536,8 +536,8 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: 
             colour(theme::GLOW),
         );
     }
-    if let Some((face, r)) = tip {
-        face_tip(ui.ctx(), face, &face_key(hud, face), r);
+    if let Some((face, _)) = tip {
+        face_tip(ui.ctx(), face, &face_key(hud, face));
     }
 
     // The crafting button: the face buttons' square with an anvil, left of them. It opens or closes the crafting
@@ -592,11 +592,11 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: 
         }
         if live && resp.hovered() {
             let line = if hud.craft_open {
-                "Close the crafting window."
+                "&7Close the crafting window."
             } else {
-                "Every recipe you know. Click one to fill the grid."
+                "&7Every recipe you know. &eClick &7one to fill the grid."
             };
-            label_tip(&ctx, "Crafting", line, "", craft_r);
+            label_tip(&ctx, "Crafting", line, "", theme::EMBER);
         }
     }
 }
@@ -655,55 +655,32 @@ fn lerp3(a: theme::Rgb, b: theme::Rgb, t: f32) -> theme::Rgb {
     [m(0), m(1), m(2)]
 }
 
-/// A face button's tooltip: its name, its key, and what the face holds.
-fn face_tip(ctx: &Context, face: Face, key: &str, r: Rect) {
+/// A face button's tooltip: its name in the face's colour, its key, and what the face holds.
+fn face_tip(ctx: &Context, face: Face, key: &str) {
     let (name, _, line) = face_info(face);
-    label_tip(ctx, name, line, key, r);
+    let accent = match face {
+        Face::Gear => theme::EMBER,
+        Face::Book => theme::GLOW,
+        Face::Creative => [0x55, 0xFF, 0xFF],
+    };
+    label_tip(ctx, name, line, key, accent);
 }
 
-/// A small tooltip under a header button: the shared tooltip plate with a title, the key at the right, and a line.
-fn label_tip(ctx: &Context, title: &str, line: &str, key: &str, r: Rect) {
-    let screen = ctx.content_rect();
-    // As wide as its longer line needs, so no line runs past the plate.
-    let p = ctx.layer_painter(egui::LayerId::new(
-        Order::Tooltip,
-        Id::unique("pack_header_tip"),
-    ));
-    let measure = |text: &str, font: egui::FontId| {
-        p.layout_no_wrap(text.to_string(), font, egui::Color32::WHITE)
-            .size()
-            .x
+/// A header button's tooltip, drawn at the pointer by the game's label tips (the item tooltips' look).
+fn label_tip(ctx: &Context, title: &str, line: &str, key: &str, accent: theme::Rgb) {
+    let Some(at) = ctx.input(|i| i.pointer.hover_pos()) else {
+        return;
     };
-    let head = measure(title, display(18.0)) + if key.is_empty() { 0.0 } else { 40.0 };
-    let width = (head.max(measure(line, super::body(14.0))) + 28.0).max(200.0);
-    let height = 62.0;
-    let mut tl = pos2(r.center().x - width / 2.0, r.bottom() + 12.0);
-    tl.x =
-        tl.x.clamp(screen.left() + 8.0, screen.right() - width - 8.0);
-    let t = Rect::from_min_size(tl, vec2(width, height));
-    crate::menu::plate::tooltip_plate(&p, t, 1.0, theme::EMBER, theme::EMBER);
-    p.text(
-        t.left_top() + vec2(14.0, 10.0),
-        Align2::LEFT_TOP,
-        title,
-        display(18.0),
-        colour(theme::CREAM),
-    );
-    if !key.is_empty() {
-        p.text(
-            t.right_top() + vec2(-14.0, 12.0),
-            Align2::RIGHT_TOP,
-            key,
-            display(14.0),
-            colour(theme::GLOW),
-        );
-    }
-    p.text(
-        t.left_top() + vec2(14.0, 36.0),
-        Align2::LEFT_TOP,
-        line,
-        super::body(14.0),
-        colour(theme::MUTED),
+    super::show_label_tip(
+        ctx,
+        &super::LabelTip {
+            title,
+            title_rgb: accent,
+            key: (!key.is_empty()).then_some(key),
+            lines: &[line],
+            accent,
+        },
+        at,
     );
 }
 
