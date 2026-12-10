@@ -73,6 +73,11 @@ impl App {
                     gpu.ui.inject_text(&text);
                 }
             }
+            Act::MenuKey(key) => {
+                if let Some(gpu) = self.gpu.as_mut() {
+                    gpu.ui.inject_key(key);
+                }
+            }
             Act::Give { item, n, prefix } => {
                 let given = match &prefix {
                     Some(p) => self.give_prefixed(&item, n, p),

@@ -79,6 +79,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect selected <slot>` | The hotbar slot picked, 0 to 8. |
 | `expect creative tab <n>` | The creative window's category tab, 0 is All, then the categories in order. |
 | `expect creative search [text]` | The creative window's search text (one word; leave it out for an empty search). |
+| `menu key <enter\|up\|down>` | Presses that key in the focused menu field (scripted keys skip egui, so Enter in a search bar needs this). |
 | `menu type <text>` | Types into the focused menu field (egui text), such as the creative search. Use `chat type` for the chat box. |
 | `expect debug fps\|compact\|full` | The debug plate's preset (F3 steps through them). |
 | `expect held <item>` | The bag key of the stack in the selected hotbar slot, or `none`. |
@@ -110,6 +111,7 @@ before, and each checks what it can:
 | `workbench_grid_craft.input` | Workbench grid: fill from a recommendation, craft once, shift-craft the bag, right-click to clear | Eight checks on the bag's counts after each craft. Holding `key down ShiftLeft` makes the next click a shift-click. |
 | `chat_suggest_scroll.input` | Chat suggestions: `/give ` list scrolls with the wheel, the hotbar does not move, a later-argument row shows the whole command | Three checks (box open, hotbar still slot 0, box open again). Shots of the first-argument list, the scrolled list and the third-argument rows. |
 | `creative_tabs_all.input` | Every creative category tab clicked in turn, each checked for the switch | Eight checks on the tab index. Lost clicks in headless runs were the bug. |
+| `options_search.input` | Options search: type, results list, Enter jumps to the row, Esc clears before leaving | Shots only (no expects on the list yet); coordinates for 1280x720. |
 | `creative_search_focus.input` | Creative search takes typing on open; Escape and the empty-search Pack key still close | Four checks on the search text and the window state. |
 | `debug_plate_presets.input` | F3 steps the debug plate: FPS only, compact, full, back; F3 is ignored with a menu open | Seven checks on the preset and the menu. Shots of each preset. |
 | `keybinds_rebind_check.input` | Rebind a key to a combo, a clash, a reset and an unbind; then check the defaults still answer | Eleven checks on the bind text and the game state. Shots of the Controls tab. |
