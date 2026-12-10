@@ -1,5 +1,8 @@
 # Orvale: where the game can go next
 
+> **Order of work: see `docs/game/PRIORITIES.md`** (decided by Nate, 10 Dec). The stable render and streaming gate comes
+> first, then entities, then underground. The top-5 ranking below is an older proposal and is superseded where they differ.
+
 Status: **proposal, docs only.** Written 10 Dec 2026 for Nate. Nothing here is decided until Nate says so in a
 `VISION.md` line or a decision file. Each item says what it is, why it matters, what it depends on, and how we would know
 it worked.

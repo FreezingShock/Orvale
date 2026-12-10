@@ -46,4 +46,7 @@ Lead with the answer, then the reasoning. Make technical decisions yourself and 
 what is weak. Give complete code. Say plainly when something was not compiled or not seen running: green CI means it
 compiles, not that it looks right. Check crate versions before naming them.
 
-Priorities are not kept in this file: ask the coordinator, or read the Next section of the newest session log for your area.
+Order of work (Nate, 10 Dec): refine and polish what exists; then the stable render and streaming gate; then entities
+and creatures; then underground. Full order, the gate and the bug list: `docs/game/PRIORITIES.md`. Performance never drops
+when a feature is added: bench before and after, and put perf work behind toggles. Day-to-day tasks: ask the coordinator,
+or read the Next section of the newest session log for your area.

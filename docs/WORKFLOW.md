@@ -6,7 +6,8 @@ sequence every thread follows. Detail is in `docs/workflow/`.
 
 ## 1. Start
 
-1. Read `CLAUDE.md`, your row in `docs/INDEX.md`, and the `PITFALLS.md` sections it names.
+1. Read `CLAUDE.md`, your row in `docs/INDEX.md`, and the `PITFALLS.md` sections it names. Check the order of work in
+   `docs/game/PRIORITIES.md` (stability gate, then entities, then underground) before you pick a task.
 2. Find decisions and sessions by keyword: `tools/memory_index.sh decisions <kw>` and `tools/memory_index.sh sessions <kw>`.
    Read the two or three that match.
 3. `git fetch origin main` and `git log origin/main -1 --oneline`. A stale `origin/main` hides merged work.
