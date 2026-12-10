@@ -23,6 +23,8 @@ const SLANT: f32 = 8.0;
 const NUM_SIZE: f32 = 22.0;
 /// The optional `Progress: 52%` line above the label.
 const PERCENT_H: f32 = 20.0;
+/// The optional footer line under a second divider (`Click to view!`).
+const FOOTER_H: f32 = 18.0;
 
 /// The height `tip_progress` uses, so a tooltip can size itself before drawing.
 pub fn tip_progress_height(bar: &TipBar) -> f32 {
@@ -30,6 +32,7 @@ pub fn tip_progress_height(bar: &TipBar) -> f32 {
         + BAR_H
         + if bar.label.is_some() { PLATE_H + PLATE_GAP } else { 0.0 }
         + if bar.percent { PERCENT_H } else { 0.0 }
+        + if bar.footer.is_some() { DIVIDER_H + FOOTER_H } else { 0.0 }
 }
 
 /// A number with thousands commas: `52704` -> `52,704`.
@@ -120,8 +123,9 @@ fn diamond(p: &Painter, c: Pos2, r: f32, col: Color32) {
 /// The royal divider: a gold diamond with a lit core and a small diamond either side, and two rules that end in a
 /// small cap beside the ornament and fade out toward the outer edges.
 fn royal_divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
-    let cx = at.x + width / 2.0;
-    let y = at.y + 6.0;
+    // Snapped to pixel centres so the 1 px rules and every diamond share one exact middle line.
+    let cx = (at.x + width / 2.0).floor() + 0.5;
+    let y = (at.y + 6.0).floor() + 0.5;
     let rule = mix(rgb, theme::RULE, 0.3);
     let steps = 24;
     let inner = 20.0;
@@ -257,6 +261,16 @@ pub fn tip_progress(
         x += w;
     }
 
+    y += BAR_H;
+    if let Some(text) = bar.footer {
+        royal_divider(p, pos2(at.x, y), width, rgb);
+        let g = p.layout_no_wrap(
+            text.to_owned(),
+            terrane_app::hud::body_bold(14.0),
+            colour([0xFF, 0xFF, 0x55]),
+        );
+        p.galley(pos2(cx - g.size().x / 2.0, y + DIVIDER_H + 1.0), g, Color32::WHITE);
+    }
     tip_progress_height(bar)
 }
 
