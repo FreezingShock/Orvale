@@ -26,8 +26,7 @@ This file holds what every thread needs: **Code** (rules for any change to the R
   `docs/WORKFLOW.md` on that branch before merging. A green run from an older commit says nothing about the new one.
 - **`terrane_core` must have zero dependencies.** CI fails if one is added. Put anything needing a crate
   in `terrane_app` or a new crate.
-- **wgpu is pinned to 24 on purpose.** The renderer was written against the 24 API without a compiler.
-  Do not bump it in passing; it is its own task. Its history is in the frozen `memory/archive/DECISIONS.md`, and the pin is in `Cargo.toml` (`wgpu = "24.0"`).
+- **wgpu is pinned to 30, with egui 0.38.** Moved from 24 to 30 on 9 Dec 2026 (#785). Do not bump either in passing; the pins are in the `Cargo.toml` files (`wgpu = "30"`, `egui = "0.38"`). Check the build with `cargo tree -p terrane_app -i wgpu`.
 - **Generation must not depend on load order.** Never read a neighbouring chunk while generating; derive
   everything from the seed and world position. Landmark shapes are functions for the same reason.
 - **rustfmt is clean on main; keep it that way.** Run `cargo fmt --all` before every PR. Do not mix a
