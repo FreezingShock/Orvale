@@ -31,7 +31,7 @@ const LEAF_FIN: u8 = 7;
 
 /// Bushy fins on the finest ring at leaf quality 2 and up (the default). `TERRANE_LEAF_FINS=0` turns them off for an
 /// A/B: the leaf faces then keep the plain holes of quality 1. Read once.
-fn fins_on() -> bool {
+pub(crate) fn fins_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("TERRANE_LEAF_FINS").as_deref() != Ok("0"))
 }
@@ -105,7 +105,8 @@ pub(crate) fn expand(
     let origin = [ox as f32, oy as f32, oz as f32];
     // Holes apply at every level. On the finest ring, quality 2 and up draws bushy fins for every exposed leaf cell
     // (see `push_fins`) and draws the leaf block's own face dense (`fs_leaf`, kind 5). Quality 3 adds
-    // the inner faces (the second layer behind a hole) and the flat shells. The coarser rings keep the holed faces.
+    // the inner faces and flat shells only with TERRANE_LEAF_FINS=0: with fins they made Fancy leaves read as solid
+    // walls between leaf blocks (Nate, 10 Dec). The coarser rings keep the holed faces.
     // `leaf` is the leaf quality: 0 solid, 1 holes, 2 fins, 3 adds inner faces and shells.
     let cards = pos.lod == 0 && leaf >= 2;
     // The shells are copies of the leaf face pushed 0.3 and 0.6 block out: with fins they made the canopy look
@@ -367,9 +368,19 @@ fn push_fins(
     let rgb = color_of(block as BlockId);
     let seasonal = season_mode(block);
     let alpha = face as u8 | (LEAF_FIN << 3) | (3 << 6);
-    let t = tinted(rgb);
-    let color = [t[0], t[1], (t[2] & !3) | seasonal, alpha];
-    let mut push = |corner: [[f32; 3]; 4]| {
+
+    // Each tuft takes its own shade of the leaf colour (0.86 to 1.08), warmer when lighter and cooler when darker,
+    // as the leaf texels do, so a canopy reads as many leaf clusters catching the light differently.
+    let shade = |k: f32| {
+        let f = |c: u8, m: f32| (c as f32 * k * m).round().clamp(0.0, 255.0) as u8;
+        let c = tinted([
+            f(rgb[0], 1.0 + 0.3 * (k - 1.0)),
+            f(rgb[1], 1.0),
+            f(rgb[2], 1.0 - 0.5 * (k - 1.0)),
+        ]);
+        [c[0], c[1], (c[2] & !3) | seasonal, alpha]
+    };
+    let mut push = |corner: [[f32; 3]; 4], color: [u8; 4]| {
         for ix in [0usize, 1, 2, 0, 2, 3] {
             let p = corner[ix];
             out.push(Vertex {
@@ -397,7 +408,7 @@ fn push_fins(
             ];
             let rnd = |salt: u32| unit_hash(key, salt + 16 * face as u32);
             // A quad from its centre and two half-extent vectors.
-            let mut quad = |c: [f32; 3], a: [f32; 3], b: [f32; 3]| {
+            let mut quad = |c: [f32; 3], a: [f32; 3], b: [f32; 3], color: [u8; 4]| {
                 let at = |sa: f32, sb: f32| {
                     [
                         c[0] + sa * a[0] + sb * b[0],
@@ -405,7 +416,10 @@ fn push_fins(
                         c[2] + sa * a[2] + sb * b[2],
                     ]
                 };
-                push([at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)]);
+                push(
+                    [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)],
+                    color,
+                );
             };
             // Face-local frame: n out of the face, the two face axes u and v.
             let mut n = [0.0f32; 3];
@@ -442,7 +456,8 @@ fn push_fins(
                 ];
                 let ha = [hinge[0] * half, hinge[1] * half, hinge[2] * half];
                 let ta = [tilt[0] * half, tilt[1] * half, tilt[2] * half];
-                quad(pivot, ha, ta);
+                let col = shade(0.86 + 0.22 * rnd(150 + k));
+                quad(pivot, ha, ta, col);
                 // Only the first tuft takes a strip: three quads a face instead of four, and one stepped edge is
                 // enough to break the square outline.
                 if k == 1 {
@@ -463,6 +478,7 @@ fn push_fins(
                     sc,
                     [hinge[0] * sw, hinge[1] * sw, hinge[2] * sw],
                     [tilt[0] * sl, tilt[1] * sl, tilt[2] * sl],
+                    col,
                 );
             }
         }
