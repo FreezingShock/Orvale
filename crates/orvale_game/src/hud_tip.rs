@@ -73,13 +73,40 @@ pub fn empty_tip(ctx: &Context, name: &str, pointer: Pos2) {
         display(TIP_NAME_SIZE),
         colour(theme::MUTED),
     );
-    p.text(
+    paint_tagged(
+        &p,
         pos2(x, y + TIP_NAME_SIZE + 8.0),
-        Align2::LEFT_TOP,
-        "Empty",
-        body(TIP_LINE_SIZE),
-        colour(theme::FAINT),
+        "&7Empty",
+        TIP_LINE_SIZE,
     );
+}
+
+/// Draws tagged text (`"&a+5 &7Defense"`, see `orvale_core::chat_palette`) from `at`: colour tags pick one of the 16
+/// chat colours, `&l` is bold. Text with no tag is the faint grey. Returns the width drawn.
+pub fn paint_tagged(p: &Painter, at: Pos2, src: &str, size: f32) -> f32 {
+    use egui::text::{LayoutJob, TextFormat};
+    let mut job = LayoutJob::default();
+    for run in orvale_core::chat_palette::parse(src) {
+        let c = run.colour.map_or(theme::FAINT, |k| k.rgb());
+        let font = if run.bold {
+            terrane_app::hud::body_bold(size)
+        } else {
+            body(size)
+        };
+        job.append(
+            &run.text,
+            0.0,
+            TextFormat {
+                font_id: font,
+                color: colour(c),
+                ..Default::default()
+            },
+        );
+    }
+    let galley = p.layout_job(job);
+    let w = galley.size().x;
+    p.galley(at, galley, Color32::WHITE);
+    w
 }
 
 /// Draws the tooltip for `stack` beside `pointer`, kept on the screen.
@@ -155,7 +182,7 @@ fn draw_tip(
             x,
             y,
             stat.icon(),
-            x + 32.0,
+            x + 36.0,
             info.name,
             colour(orvale_core::profile_page::tint(info.name)),
             &amount,
@@ -211,7 +238,7 @@ fn draw_tip(
                 icon_x,
                 y,
                 row.stat.icon(),
-                icon_x + 32.0,
+                icon_x + 36.0,
                 info.name,
                 stat_colour,
                 &amount,
@@ -323,7 +350,7 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
             .iter()
             .map(|(text, _)| text_w(text))
             .sum();
-        let row_w = TIP_PAD + 32.0 + text_w(stat.info().name) + 36.0 + amount_w + TIP_PAD;
+        let row_w = TIP_PAD + 36.0 + text_w(stat.info().name) + 36.0 + amount_w + TIP_PAD;
         need = need.max(row_w);
     }
     if let Some(section) = &c.set {
@@ -333,7 +360,7 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
             let row_w = TIP_PAD
                 + SET_LABEL_COL
                 + 4.0
-                + 32.0
+                + 36.0
                 + text_w(row.stat.info().name)
                 + 36.0
                 + text_w(&amount)

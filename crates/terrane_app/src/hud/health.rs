@@ -8,7 +8,7 @@
 use egui::{pos2, vec2, Align2, Area, Color32, Context, Id, Painter, Rect, Sense};
 
 use super::hotbar::{self, back_rect, Look};
-use crate::menu::sprite::{draw_mono, Grid};
+use crate::menu::sprite::{draw_mono, Mono};
 
 /// The row's full height, glass included. The bars sit inside it with the label beside them.
 pub const PANEL_H: f32 = 34.0;
@@ -35,7 +35,7 @@ const COUNT_SIZE: f32 = 15.0;
 pub struct Bar {
     pub current: f32,
     pub max: f32,
-    pub icon: &'static Grid,
+    pub icon: &'static Mono,
     pub fill: [u8; 3],
     pub fill_hi: [u8; 3],
     pub fill_lo: [u8; 3],
@@ -47,7 +47,7 @@ pub struct Bar {
 /// A value shown as a number with its icon and no bar, in one colour.
 pub struct Counter {
     pub value: f32,
-    pub icon: &'static Grid,
+    pub icon: &'static Mono,
     pub colour: [u8; 3],
 }
 
@@ -125,7 +125,10 @@ fn paint_bar(p: &Painter, panel: Rect, bar: &Bar) {
         p,
         bar.icon,
         lit(bar.fill, bar.flash),
-        pos2(inner.left(), inner.center().y - 6.0 * ICON_PX),
+        pos2(
+            inner.left(),
+            inner.center().y - bar.icon.len() as f32 * 0.5 * ICON_PX,
+        ),
         ICON_PX,
     );
     let label = format!("{:.0}/{:.0}", bar.current, bar.max);
@@ -181,7 +184,7 @@ fn paint_bar(p: &Painter, panel: Rect, bar: &Bar) {
 fn paint_counter(p: &Painter, panel: Rect, counter: &Counter) {
     let inner = panel.shrink2(vec2(6.0, 9.0));
     let c = inner.center();
-    let icon_w = 12.0 * ICON_PX;
+    let icon_w = counter.icon.len() as f32 * ICON_PX;
     let gap = 6.0;
     let text = format!("{:.0}", counter.value);
     let text_w = crate::menu::look::digits_width(p, &text, COUNT_SIZE, Color32::WHITE);
@@ -190,7 +193,7 @@ fn paint_counter(p: &Painter, panel: Rect, counter: &Counter) {
         p,
         counter.icon,
         counter.colour,
-        pos2(x0, c.y - 6.0 * ICON_PX),
+        pos2(x0, c.y - counter.icon.len() as f32 * 0.5 * ICON_PX),
         ICON_PX,
     );
     crate::menu::look::paint_digits(
