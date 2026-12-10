@@ -1394,6 +1394,28 @@ pub fn show(
         pack::show(ctx, hud, profile, book, creative);
     }
     update(ctx, hud, profile);
+    if matches!(hud.demo, Some(Demo::TipBar)) {
+        let at = pack::bag_centre(ctx.content_rect(), 3) + vec2(22.0, 18.0);
+        show_label_tip(
+            ctx,
+            &LabelTip {
+                title: "Coal",
+                title_rgb: [0xFF, 0xAA, 0x00],
+                key: None,
+                lines: &["&7Mined from stone and ore veins."],
+                accent: [0xFF, 0xAA, 0x00],
+                bar: Some(TipBar {
+                    label: Some("Milestone VIII"),
+                    have: 52_704,
+                    need: 100_000,
+                    rgb: [0xFF, 0xAA, 0x00],
+                    percent: true,
+                    footer: Some("Click to view!"),
+                }),
+            },
+            at,
+        );
+    }
     // The tooltip follows the pointer, or the demo's place for a capture. None while a drag carries its stack.
     if let (Some(stack), None) = (hud.tip.take(), hud.drag.as_ref()) {
         let at = hud
@@ -1502,6 +1524,8 @@ pub enum Demo {
     TipStats,
     /// The Verdant helmet in bag slot 6: a set row whose name and value must not run together.
     TipVerdant,
+    /// A label tooltip carrying a gold progress bar (and a second one, filled to the brim).
+    TipBar,
 }
 
 /// Whether a slot is drawn empty because a drag is taking its stack (or, while a drop lands, the target's).
@@ -2229,6 +2253,21 @@ pub struct LabelTip<'a> {
     pub key: Option<&'a str>,
     pub lines: &'a [&'a str],
     pub accent: [u8; 3],
+    /// An optional progress bar under the lines (a collection's milestone, a skill's level).
+    pub bar: Option<TipBar<'a>>,
+}
+
+/// A tooltip progress bar's data: `have` of `need` in the colour `rgb`, under an optional label such as
+/// "MILESTONE 1". Drawn by the game's `tip_progress`; any tooltip can carry one.
+pub struct TipBar<'a> {
+    pub label: Option<&'a str>,
+    pub have: u64,
+    pub need: u64,
+    pub rgb: [u8; 3],
+    /// Adds a `Progress: 52%` line above the bar.
+    pub percent: bool,
+    /// A yellow line under a second divider, such as `Click to view!` (the Collections menu only).
+    pub footer: Option<&'a str>,
 }
 
 /// The game's painter for label tooltips; registered once at start (`set_label_tips`).

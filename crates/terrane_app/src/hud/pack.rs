@@ -679,6 +679,7 @@ fn label_tip(ctx: &Context, title: &str, line: &str, key: &str, accent: theme::R
             key: (!key.is_empty()).then_some(key),
             lines: &[line],
             accent,
+            bar: None,
         },
         at,
     );

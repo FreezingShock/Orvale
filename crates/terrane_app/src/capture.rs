@@ -756,6 +756,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_tip_armour"
             | "hud_tip_sword"
             | "hud_tip_chest"
+            | "hud_tip_bar"
             | "hud_tip_stats"
             | "hud_tip_verdant"
             | "hud_icons_ore"

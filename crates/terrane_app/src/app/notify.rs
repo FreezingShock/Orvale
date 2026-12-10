@@ -95,12 +95,10 @@ pub(super) fn tier_up_effects<G: crate::game::Game + ?Sized>(
     now: f32,
     show: bool,
 ) {
-    use orvale_core::gameplay::collection::{Reward, MINING_ITEMS};
-    if let Some(item) = MINING_ITEMS.iter().find(|i| i.key == key) {
-        for reward in item.ladder.get(tier as usize - 1).copied().unwrap_or(&[]) {
-            if let Reward::Recipe(r) = reward {
-                collections.unlock_recipe(r);
-            }
+    use orvale_core::gameplay::collection::{rewards_at, Reward};
+    for reward in rewards_at(key, tier as usize - 1) {
+        if let Reward::Recipe(r) = reward {
+            collections.unlock_recipe(r);
         }
     }
     if show {

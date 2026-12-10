@@ -257,6 +257,7 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
                         key: None,
                         lines: &[&blurb, &items],
                         accent: tab_colour(*tab),
+                        bar: None,
                     },
                     at,
                 );

@@ -4,7 +4,9 @@
 //! moment, and `spark` places a particle, so the drawing in `orvale_game` holds no timing of its own.
 //! The look is in `docs/game/TOASTS.md`. No graphics here.
 use crate::chat_palette::Chat;
-use crate::gameplay::collection::{Reward, COLLECTION_TIERS, MINING_ITEMS};
+use crate::gameplay::collection::{
+    ladder_for, rewards_at, Reward, COLLECTION_TIERS, MINING_ITEMS, SKILL_ITEMS,
+};
 use crate::stats::Stat;
 use crate::theme::Rgb;
 
@@ -63,6 +65,15 @@ fn buff(key: &'static str, amount: u32) -> Buff {
         ),
         "mining_fortune" => ("Mining Fortune", "gem_spread", Some(Stat::MiningFortune)),
         "ore_luck" => ("Ore Luck", "treasure_chance", None),
+        "health" => ("Health", "spark", Some(Stat::Health)),
+        "intelligence" => ("Intelligence", "spark", Some(Stat::Intelligence)),
+        "chop_power" => ("Chop Power", "spark", Some(Stat::ChopPower)),
+        "wood_yield" => ("Wood Yield", "spark", Some(Stat::ForagingFortune)),
+        "sapling_luck" => ("Sapling Luck", "spark", Some(Stat::ForagingFortune)),
+        "crop_yield" => ("Crop Yield", "spark", Some(Stat::FarmingFortune)),
+        "harvest_speed" => ("Harvest Speed", "spark", Some(Stat::FarmingFortune)),
+        "seed_luck" => ("Seed Luck", "spark", Some(Stat::FarmingFortune)),
+        "catch_luck" => ("Catch Luck", "spark", Some(Stat::FishingSpeed)),
         _ => ("Bonus", "spark", None),
     };
     let colour = stat.map_or(Chat::LightPurple.rgb(), crate::stats::colour);
@@ -77,20 +88,25 @@ fn buff(key: &'static str, amount: u32) -> Buff {
 impl Unlock {
     /// The card for tier `tier` of the item `key`. None for an item without a ladder or a tier past the top.
     pub fn for_tier(key: &str, tier: u32) -> Option<Unlock> {
-        let item = MINING_ITEMS.iter().find(|i| i.key == key)?;
+        let (name, _) = ladder_for(key)?;
+        let key = MINING_ITEMS
+            .iter()
+            .map(|i| i.key)
+            .chain(SKILL_ITEMS.iter().map(|i| i.key))
+            .find(|k| *k == key)?;
         if tier == 0 || tier as usize > COLLECTION_TIERS.len() {
             return None;
         }
         let mut u = Unlock {
-            item: item.key,
-            name: item.name,
+            item: key,
+            name,
             tier,
             of: COLLECTION_TIERS.len() as u32,
             buffs: Vec::new(),
             recipes: Vec::new(),
         };
-        for r in item.ladder.get(tier as usize - 1).copied().unwrap_or(&[]) {
-            match *r {
+        for r in rewards_at(key, tier as usize - 1) {
+            match r {
                 Reward::Stat { stat, amount } => u.buffs.push(buff(stat, amount)),
                 Reward::Recipe(k) => u.recipes.push(k),
             }
@@ -324,8 +340,12 @@ mod tests {
 
     #[test]
     fn every_authored_recipe_reward_is_a_real_recipe() {
-        for item in MINING_ITEMS {
-            for tier in item.ladder {
+        for (_, ladder) in MINING_ITEMS
+            .iter()
+            .map(|i| (i.key, i.ladder))
+            .chain(SKILL_ITEMS.iter().map(|i| (i.key, i.ladder)))
+        {
+            for tier in ladder {
                 for r in tier.iter() {
                     if let Reward::Recipe(k) = r {
                         assert!(recipe::by_key(k).is_some(), "{k} is not a recipe");
