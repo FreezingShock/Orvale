@@ -13,6 +13,7 @@ use orvale_core::version;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -29,6 +30,9 @@ pub const PRESETS: [(&str, &str); 5] = [
 
 /// Picture size of a baked set. Same 880 by 600 ratio the carousel crops to, at a larger size for sharpness.
 const BAKE_SIZE: &str = "1320x900";
+
+/// True while a bake is running. The graphics test waits for it, so the bake's game does not share the card.
+pub static BAKING: AtomicBool = AtomicBool::new(false);
 
 /// A bake that runs longer than this is stopped, and the last good set stays.
 const BAKE_LIMIT: Duration = Duration::from_secs(15 * 60);
@@ -94,8 +98,10 @@ pub fn ensure(base: PathBuf, game: PathBuf, tx: Sender<Event>) {
     if complete(&set_dir(&base, milestone())) || !game.is_file() {
         return;
     }
+    BAKING.store(true, Ordering::Relaxed);
     thread::spawn(move || {
         let result = bake(&base, &game);
+        BAKING.store(false, Ordering::Relaxed);
         let _ = tx.send(Event::Panoramas(result));
     });
 }

@@ -9,7 +9,7 @@ game closes. It is a windows-subsystem program on Windows, so it never shows a c
 
 ## Key files and entry points
 
-- `crates/orvale_launcher/src/main.rs` (about 2,040 lines): `main()` (eframe window, borderless and resizable, min 960 x 640),
+- `crates/orvale_launcher/src/main.rs` (about 2,060 lines): `main()` (eframe window, borderless and resizable, min 960 x 640),
   `App` with `new`, `start_check`, `save`, `play(ctx, seed)`, `begin_update`, `drain_events`, `finish_confirmation`,
   `check_handover`, `check_game_exit`. Layout: `title_strip`, `column`, `worlds_card`, `icon_row`, `play_slot`,
   `status_block`, `carousel_controls`, `latest`, `sheets`. Settings body: `settings_body` (memory slider in MiB, worker
@@ -20,6 +20,12 @@ game closes. It is a windows-subsystem program on Windows, so it never shows a c
   `reopen_after`, `wait_until_exited`, `is_running`.
 - `crates/orvale_launcher/src/single.rs`: one launcher at a time. An exclusive lock on `launcher.lock` in the config folder,
   owned by the OS (ends with the process, no stale lock). A second launcher is refused (confirm the exact behaviour in `single.rs`).
+- `crates/orvale_launcher/src/graphics.rs`: the Graphics sheet (the second icon in the icon row) and the benchmark runner.
+  `State` (picked card, last report, the run in progress), `body` (three preset cards, the Apply card that lists exactly
+  what would change, the Test card), `worker` and `run_one` (a thread that runs the game and reads its frame log),
+  `icon` (the monitor glyph). The logic is in `crates/orvale_core/src/graphics_preset.rs`: `Preset` (Low, Medium, High),
+  `apply`, `changes`, `detect`, `bench_settings`, `summarize` (frame log to `Sample`), `next_step` (which run is next),
+  `BenchReport` (saved as `graphics_bench.txt` in the config folder).
 - `crates/orvale_launcher/src/worlds.rs`: `load()` lists `saves/seed_<n>/` with each world's `time.txt`; `ago(played)` for
   "played 3 days ago". Read-only: the game writes these.
 - `crates/orvale_launcher/src/ui.rs`: the drawn parts: the cairn mark, the round action button, the progress ring, the
@@ -38,6 +44,22 @@ behind, locked). Play: `play(ctx, seed)` -> if behind, the update must run first
 behind origin). The game starts with environment variables from the settings: `TERRANE_MEMORY_MB` from the Memory setting,
 `TERRANE_MESH_THREADS` from the worker threads setting (0 means automatic). When the game exits, `check_game_exit` and
 `check_handover` decide whether to reopen the launcher (`reopen_after`, `spawn_reopen`).
+
+## Graphics presets and "Test this PC"
+
+- A preset sets five settings (render distance, detail levels, leaf quality, cloud quality, smooth lighting) and nothing
+  else. Applying one is a button press after the Apply card lists each change. A test never applies anything.
+- The test runs the game hidden in capture mode: `TERRANE_CAPTURE=preset:spawn,leaves,far_view`,
+  `TERRANE_CAPTURE_NOIMAGE=1`, `TERRANE_CAPTURE_HOLD=6`, `TERRANE_CAPTURE_SIZE=1920x1080`, `TERRANE_FRAME_LOG` and
+  `TERRANE_FRAME_LOG_SETTLED=1`. Capture mode draws with vsync off, so the numbers show what the card can do.
+- It starts at Medium. Medium smooth with headroom tries High; Medium not smooth tries Low. At most two runs.
+  "Smooth" is an average of 60 fps with the 95th-percentile frame under 25 ms (`graphics_preset::TARGET_FPS`,
+  `MAX_P95_MS`). Only frame-log windows marked `quiet=1` count.
+- Each run gets its own folder, `<config>/bench/`, with its own `settings.txt`, through `ORVALE_CONFIG_DIR`
+  (`settings::config_dir` honours it). The player's real settings file is not read or written by a test.
+- The test refuses to start while the game is open, an update runs, the checkout is behind, or the panorama bake
+  (`panorama::BAKING`) runs: any of those would share the card and skew the numbers. Play is refused while a test runs.
+- The preset values are a first guess and not yet tuned on a GPU (see the session log of 2026-12-10).
 
 ## Invariants and gotchas
 
@@ -81,5 +103,6 @@ behind origin). The game starts with environment variables from the settings: `T
 - `memory/decisions/2026/2026-12-03-memory-setting-bounds-chunks.md`
 - `memory/decisions/2026/2026-12-04-single-launcher.md`
 - `memory/decisions/2026/2026-12-04-reopen-after-game.md`
+- `memory/decisions/2026-12-10-launcher-graphics-presets.md`: presets, the test and its ladder.
 - `memory/decisions/2026/2026-12-04-pc-checkout-on-main.md`
 - `docs/GITHUB_SETUP.md` and `docs/workflow/screenshots-and-machines.md` (machines).
