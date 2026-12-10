@@ -425,7 +425,10 @@ impl App {
         // A/B night shots darker and flatter, since the baked corners only add a small warm lift. The baked light
         // then sits on top of the pools, so B is brighter and warmer than A, not a replacement for it.
         let lantern = 0.2 + 0.8 * night;
-        let env = [lantern, night, smooth, 0.0];
+        // w: leaf texel dissolve (shader.wgsl leaf_texels_ramped). Off unless TERRANE_LEAF_RAMP=1.
+        static LEAF_RAMP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let leaf_ramp = *LEAF_RAMP.get_or_init(|| std::env::var("TERRANE_LEAF_RAMP").as_deref() == Ok("1"));
+        let env = [lantern, night, smooth, if leaf_ramp { 1.0 } else { 0.0 }];
         let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
         self.buttons.view_proj = view_proj;
