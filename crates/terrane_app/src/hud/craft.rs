@@ -68,7 +68,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
     let rows = recipe::book(
         profile,
         hud.creative_mode,
-        &hud.grid,
+        orvale_core::gameplay::slots::pack_cells(&hud.grid),
         &hud.craft_search,
         hud.craft_craftable,
     );
@@ -314,7 +314,12 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
     }
     if let Some((r, max)) = fill {
         hud.craft_pick = Some(r.key);
-        let times = recipe::fill_cells(&r, &mut hud.grid, &mut profile.inventory, max);
+        let times = recipe::fill_cells(
+            &r,
+            orvale_core::gameplay::slots::pack_cells_mut(&mut hud.grid),
+            &mut profile.inventory,
+            max,
+        );
         hud.craft_failed = times == 0;
         if times > 0 {
             hud.grid_prefer = Some(r.key);

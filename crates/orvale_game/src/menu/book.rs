@@ -112,13 +112,15 @@ const MAIN: [Entry; 13] = [
 const MAIN_ROWS: [usize; 3] = [7, 3, 3];
 /// The gap above the main page's first row (the Pack's header already names the book), and before the last row.
 const MAIN_TOP: f32 = 2.0;
+/// The room kept under the bottom row's names, above the well's edge.
+const MAIN_BOTTOM: f32 = 10.0;
 /// The open space under the Workbench row, before Options, Resume and Waystones. It sets that row apart from the rest,
 /// and is kept small so the rows still read as one even grid.
 const BLANK_H: f32 = 4.0;
 /// The name band under each main-page icon (one line, like the Skills labels but without the tag).
 const LABEL_H: f32 = 13.0;
 /// The bounds the row gap may take. Below the minimum the rows touch; above the maximum they float apart.
-const GAP_MIN: f32 = 3.0;
+const GAP_MIN: f32 = 1.0;
 const GAP_MAX: f32 = 40.0;
 
 /// One page of the book.
@@ -1072,8 +1074,13 @@ fn main_layout(inner: Rect) -> (Rect, Vec<Rect>) {
     // split across the three gaps. The block is then centred in the well.
     let row_h = S + LABEL_H;
     let content = S + 3.0 * row_h + BLANK_H;
-    let vg = ((inner.height() - content - 2.0 * MAIN_TOP) / 3.0).clamp(GAP_MIN, GAP_MAX);
-    let top = inner.top() + (inner.height() - (content + 3.0 * vg)) / 2.0;
+    // The bottom row's names keep `MAIN_BOTTOM` clear of the well's edge (they sat on it, 10 Dec). When the well is
+    // too short for every gap, the gaps close first and the block starts at the top, so nothing hangs off the bottom.
+    let room = inner.height() - content - MAIN_TOP - MAIN_BOTTOM;
+    let vg = (room / 3.0).clamp(GAP_MIN, GAP_MAX);
+    let used = content + 3.0 * vg;
+    let top =
+        inner.top() + MAIN_TOP + ((inner.height() - MAIN_TOP - MAIN_BOTTOM - used) / 2.0).max(0.0);
     // Seven columns across the full width: the first row fills them, the shorter rows take the middle ones, and the
     // Profile slot spans the middle three. The column gap is the same wherever the row sits.
     let cols = MAIN_ROWS[0];
@@ -1970,7 +1977,7 @@ impl Book {
                         profile::attrs_view(ui, inner, book, profile, skill, rp, &mut nav);
                     }
                     BookPage::Tile(Tile::Crafting) => {
-                        workbench::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                        workbench::view(ui, inner, book, hud, profile, rp, &mut nav, &mut tips)
                     }
                     BookPage::Tile(Tile::Calendar) => {
                         calendar::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
@@ -2013,7 +2020,7 @@ impl Book {
             tooltip(ctx, false, String::new(), None);
         }
         if let Some(act) = nav.bench.take() {
-            self.bench.apply(act, profile);
+            self.bench.apply(act, hud, profile);
         }
         if let Some((key, on)) = nav.star.take() {
             profile.collections.set_favourite(key, on);

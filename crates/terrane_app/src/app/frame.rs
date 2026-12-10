@@ -873,27 +873,38 @@ impl App {
                         );
                     self.hud.set_pack_open(pack_on);
                     self.hud.pack_motion.pose(if pack_on { 1.0 } else { 0.0 });
-                    self.hud.set_book_open(book_shot);
-                    self.hud
-                        .book_t
-                        .pose(swap.unwrap_or(if book_shot { 1.0 } else { 0.0 }));
+                    // The creative grid shows on All, with nothing typed in its search, settled: no rise, no turn.
+                    let creative_shot =
+                        matches!(p.name.as_str(), "hud_creative" | "hud_creative_search")
+                            || p.name.starts_with("hud_rarity_creative");
+                    let face = if creative_shot {
+                        crate::hud::Face::Creative
+                    } else if book_shot {
+                        crate::hud::Face::Book
+                    } else {
+                        crate::hud::Face::Gear
+                    };
+                    self.hud.set_face(face);
+                    self.hud.pose_face();
+                    if let Some(swap) = swap {
+                        // A swap held part-way: gear to book.
+                        self.hud.gear_t.pose(1.0 - swap);
+                        self.hud.book_t.pose(swap);
+                    }
+                    if !pack_on {
+                        self.hud.book_open = false;
+                        self.hud.creative_open = false;
+                    }
                     if book_shot {
                         // The book reads the player's button progress, so the shot carries some.
                         self.profile.buttons = orvale_core::hub::sample_profile().buttons;
                     }
                     // The grid preset holds one log in the first cell, so the output shows the plank recipe.
                     if p.name == "hud_grid" {
-                        self.hud.grid = [Some(("orvale:oak_log", 1)), None, None, None];
+                        self.hud.grid = [None; orvale_core::gameplay::slots::CELLS];
+                        self.hud.grid[0] = Some(("orvale:oak_log", 1));
                     }
                     self.hud.craft_open = p.name == "hud_craft";
-                    // The creative window opens on All, with nothing typed in its search.
-                    self.hud.creative_open =
-                        matches!(p.name.as_str(), "hud_creative" | "hud_creative_search")
-                            || p.name.starts_with("hud_rarity_creative");
-                    // The capture shows the window settled: no rise, no turn.
-                    self.hud
-                        .creative_t
-                        .pose(if self.hud.creative_open { 1.0 } else { 0.0 });
                     self.hud.creative_turn.pose(1.0);
                     if self.hud.creative_open {
                         self.hud.creative_tab = 0;

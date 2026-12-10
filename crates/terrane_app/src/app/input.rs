@@ -197,13 +197,15 @@ impl App {
         // While the crafting search has the keyboard, keys are typed into it and do not play: only Escape acts.
         // Modifiers still count while a menu has the keyboard, so Shift-click works in the creative window. The Pack
         // key still closes the creative window while its search is empty (Nate, 8 Dec): nothing is being typed.
+        // The Hearthbook key turns the Pack to the book the same way.
         let pack_closes_creative = self.hud.creative_open
             && self.hud.creative_search.is_empty()
-            && self
-                .input
-                .map
-                .key_action(code, Mods::from_keys(&self.input.keys))
-                == Some(Action::Pack);
+            && matches!(
+                self.input
+                    .map
+                    .key_action(code, Mods::from_keys(&self.input.keys)),
+                Some(Action::Pack | Action::Hub)
+            );
         // The same while a search box in the book (the recipe viewer's) has the keyboard.
         if (self.hud.craft_open
             || self.hud.creative_open

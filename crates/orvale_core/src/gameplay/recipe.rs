@@ -127,13 +127,16 @@ pub fn craft(recipe: &Recipe, inventory: &mut Inventory) -> Result<(), InvError>
 /// The 2 by 2 grid's cells, as the Pack holds them: a material key and how many of it, or empty.
 pub type Cells = [Option<(&'static str, u32)>; 4];
 
+/// One crafting cell. The functions below take any run of cells: the Pack's four or the Workbench's nine.
+pub type Cell = Option<(&'static str, u32)>;
+
 /// The recipe the Pack's 2 by 2 grid makes from what its cells really hold. Every kind in the grid must be one of
 /// the recipe's ingredients, and the grid must hold at least each count (a cell may hold more than one craft's worth;
 /// the rest stays). When several recipes fit, `prefer` (the recipe the book filled the grid for) wins if it fits;
 /// else a recipe whose counts the grid holds exactly, or a whole number of times over, wins (the more demanding
 /// one when two do); else the one that asks for the fewest items, so spare logs never turn a plank craft into an
 /// axe by accident. `None` when no recipe fits.
-pub fn match_cells(cells: &Cells, prefer: Option<&str>) -> Option<Recipe> {
+pub fn match_cells(cells: &[Cell], prefer: Option<&str>) -> Option<Recipe> {
     let mut totals: Vec<(&str, u32)> = Vec::new();
     for &(key, n) in cells.iter().flatten() {
         if n == 0 {
@@ -184,7 +187,7 @@ pub fn match_cells(cells: &Cells, prefer: Option<&str>) -> Option<Recipe> {
 }
 
 /// How many times the cells hold `recipe` in full: the smallest of each ingredient's total over its count.
-pub fn batches(recipe: &Recipe, cells: &Cells) -> u32 {
+pub fn batches(recipe: &Recipe, cells: &[Cell]) -> u32 {
     recipe
         .ingredients
         .iter()
@@ -228,7 +231,7 @@ impl Made {
 /// leaves the rest where it was; the output goes into the bag. A batch the bag has no room for is not made, and
 /// nothing is taken for it. `prefer` is `match_cells`'s. `Err(InvError::Full)` when not even one batch fits, `Err(NotEnough)` when no recipe fits.
 pub fn craft_cells(
-    cells: &mut Cells,
+    cells: &mut [Cell],
     bag: &mut Inventory,
     max: bool,
     prefer: Option<&str>,
@@ -279,12 +282,12 @@ pub fn craft_cells(
 /// `max` set, the cells take as many batches as the bag holds, up to one stack per cell. All or nothing: a recipe
 /// the bag cannot fill in full, or that has more kinds than cells, changes nothing. Returns how many batches the
 /// grid holds.
-pub fn fill_cells(recipe: &Recipe, cells: &mut Cells, bag: &mut Inventory, max: bool) -> u32 {
+pub fn fill_cells(recipe: &Recipe, cells: &mut [Cell], bag: &mut Inventory, max: bool) -> u32 {
     if recipe.ingredients.len() > cells.len() {
         return 0;
     }
     let mut trial_bag = bag.clone();
-    let mut trial_cells = *cells;
+    let mut trial_cells = cells.to_vec();
     for cell in trial_cells.iter_mut() {
         if let Some((key, n)) = *cell {
             if trial_bag.add_material(key, n).is_err() {
@@ -315,7 +318,7 @@ pub fn fill_cells(recipe: &Recipe, cells: &mut Cells, bag: &mut Inventory, max: 
         trial_cells[i] = Some((key, need * times));
     }
     *bag = trial_bag;
-    *cells = trial_cells;
+    cells.copy_from_slice(&trial_cells);
     times
 }
 
