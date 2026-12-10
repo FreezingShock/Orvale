@@ -891,6 +891,18 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             "interior_chapel" => (Vec3::new(21.6, ground + 2.4, -14.0), 0.0, -0.2),
             "interior_barn" => (Vec3::new(25.6, ground + 2.6, 14.0), 0.0, -0.2),
+            // A river meeting the sea on seed 7 at x 472, z -380: before the coastal settle rule its water stood 2 blocks
+            // over the sea in a step (`mouthprobe point 7 472 -380`). Wide, then close.
+            "river_mouth" => (
+                Vec3::new(452.0, 60.0, -350.0),
+                (-32.0f32).atan2(22.0),
+                (-13.0f32 / 38.8).atan(),
+            ),
+            "river_mouth_close" => (
+                Vec3::new(462.0, 52.0, -366.0),
+                (-14.0f32).atan2(10.0),
+                (-5.0f32 / 17.2).atan(),
+            ),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),
