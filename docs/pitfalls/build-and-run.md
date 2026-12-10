@@ -67,3 +67,5 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **A benchmark shares the card with the launcher's own game runs.** The launcher bakes its panorama pictures by running the game headless at start. A graphics test during a bake would have measured both. The test now waits on panorama::BAKING. Instead: Before timing the game from the launcher, check for other game runs the launcher started (panorama bake, a play in progress).
 
 - **egui Id::new is deprecated in the launcher's eframe.** Id::new warns in eframe 0.37 and the launcher uses Id::unique everywhere. Warnings do not fail CI, so it only shows in the build log. Instead: Use egui::Id::unique(("name", key)) for ids in the launcher.
+
+- **rustfmt on new code fails the lint check.** A new Rust change passed the build and the headless runs, then the lint job failed on rustfmt line wrapping. Instead: Run cargo fmt --all -- --check before pushing, and run cargo fmt on the files you changed.
