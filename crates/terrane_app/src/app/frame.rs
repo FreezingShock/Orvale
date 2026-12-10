@@ -131,10 +131,15 @@ impl App {
         }
         self.sky_step(dt);
         lap.end(crate::frame_stats::PLAYER);
+        let t_aim = Instant::now();
         self.update_aim();
+        let aim_ms = t_aim.elapsed().as_secs_f32() * 1e3;
         self.button_frame();
+        let t_mine = Instant::now();
         let crack = self.update_mining(dt);
+        let mine_ms = t_mine.elapsed().as_secs_f32() * 1e3;
         lap.end(crate::frame_stats::AIM);
+        let aim_split = (aim_ms, mine_ms);
         let (fwd, right, up) = self.frame_view();
         let (fwd, right, up) = self.shaken(fwd, right, up);
         self.build_character_frame();
@@ -621,7 +626,9 @@ impl App {
                     .map(|(i, ms)| format!("{}={ms:.0}", crate::frame_stats::SPAN_NAMES[i]))
                     .collect();
                 crate::pool::log_mark(&format!(
-                    "slow frame {total:.0} ms: recv {recv_ms:.0} pump {pump_ms:.0} acquire {acquire:.0} present {present:.0} script {script_ms:.0} menu {menu_ms:.0} [{}]",
+                    "slow frame {total:.0} ms: recv {recv_ms:.0} pump {pump_ms:.0} acquire {acquire:.0} present {present:.0} script {script_ms:.0} menu {menu_ms:.0} aim {:.0} mining {:.0} [{}]",
+                    aim_split.0,
+                    aim_split.1,
                     shown.join(" ")
                 ));
             }
