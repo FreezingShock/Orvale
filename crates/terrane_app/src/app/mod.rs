@@ -510,6 +510,11 @@ impl App {
         self.finish_switch(seed, plan, true);
     }
 
+    /// True when no seed switch is building or waiting.
+    pub(super) fn switch_idle(&self) -> bool {
+        self.pending_switch.is_none()
+    }
+
     /// Swaps to a finished switch plan, if one is ready. Called once per frame.
     pub(super) fn poll_switch(&mut self) {
         let Some(rx) = self.pending_switch.as_ref() else {

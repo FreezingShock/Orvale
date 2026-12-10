@@ -55,6 +55,9 @@ key tap F6
 wait_ms 40
 wait_ms 8000
 shot spam_1_settled
+expect switch_idle
+expect world_threads 2
+expect chunks 500
 key tap F6
 wait_ms 20
 key tap F6
@@ -62,5 +65,8 @@ wait_ms 20
 key tap F6
 wait_ms 8000
 shot spam_2_settled
+expect switch_idle
+expect world_threads 2
+expect chunks 500
 log end
 quit
