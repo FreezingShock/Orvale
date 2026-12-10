@@ -81,7 +81,7 @@ Some names below are game views (village, dwarf, button, HUD). The code that lis
 
 - Read-back of a frame only on capture frames (`Shot`), not every frame.
 - The frame log's settled mode keeps streaming bursts out of the numbers.
-- `TERRANE_GPU_TIME` costs a little per frame; leave it off for FPS numbers.
+- `TERRANE_GPU_TIME=1` arms the pass timer all run. The PC bench (10 Dec, 3060 Ti) showed no measurable cost (p50 4.83 vs 4.82 ms). The timer also arms itself while F3 is on Compact or Full; leave F3 on the FPS plate for baseline numbers, or use `TERRANE_GPU_TIME=0`.
 - Benches run the same view as the app (radius and levels), so numbers match what the game does.
 
 ## How to test (the capture loop)

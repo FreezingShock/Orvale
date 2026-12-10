@@ -12,6 +12,9 @@
 - `debug_plate_presets.input` run headless: 7 of 7 checks pass (F3 steps fps, compact, full, fps; F3 does nothing with a menu open).
 - The graph colours and scale were looked at with synthetic frame times in a temporary patch (not committed). Real headless frames are 500 to 900 ms, so the graph in the committed captures is saturated red.
 
+## Follow-up (same day)
+- PC GPU check (3060 Ti, 997d6e92, from the coordinator): full panel no measurable cost. GPU timing now arms with Compact or Full (`GpuTimer::arm`, `app/frame.rs`); `TERRANE_GPU_TIME=0` turns it off. Tests pass; not rerun on a GPU after this change.
+
 ## Not verified
 - On a real GPU: fps in the hundreds, the graph's feel, the opening motion speed, GPU ms with `TERRANE_GPU_TIME=1`. GPU check pending.
 - Windows and Mac builds (CI checks them). The cost of the plate per frame was not benched: the rows are cached, but the text layouts and the graph mesh are rebuilt each frame by egui (roughly 40 text layouts, counted from the rows, and one mesh of up to 480 vertices in Full).
@@ -19,5 +22,4 @@
 
 ## Next
 - PC check: F3 through all three presets at a real frame rate, graph readable at 144 fps and 60 fps.
-- Decide whether GPU ms should default on (bench `TERRANE_GPU_TIME` cost first).
 - Options > Interface could hold a "debug plate start preset" setting (the options thread owns that file).

@@ -46,7 +46,7 @@ the bag. Drawing: egui for the 2D panels; `draw_drops` and the held model use `a
 - Each item has one model; icon, drop and held item come from it, so they always agree (decision 2026-12-04, item models).
 - The item title's lift shares space with the sprint bar; change both together.
 - Items on the ground are not saved (see `game/player-save-and-settings.md`).
-- The FPS plate and the F3 panel are one plate (10 Dec): the FPS row is its header and F3 steps its preset. Rows are cached in `Layout`; do not format strings in `show`. GPU ms needs `TERRANE_GPU_TIME` (the timer is off by default). The coordinates plate stays above in every preset. Decision: `memory/decisions/2026/2026-12-10-debug-plate-presets.md`.
+- The FPS plate and the F3 panel are one plate (10 Dec): the FPS row is its header and F3 steps its preset. Rows are cached in `Layout`; do not format strings in `show`. GPU ms comes from the pass timer, which is armed only while the preset is Compact or Full (`gpu_time::GpuTimer::arm`); `TERRANE_GPU_TIME=1` arms it always, `=0` keeps it out of the device. The coordinates plate stays above in every preset. Decision: `memory/decisions/2026/2026-12-10-debug-plate-presets.md`.
 - Crafting previews should require the real counts (Nate approved 4 Dec). A recipe needs a drop source for each
   ingredient (`docs/pitfalls/items-and-recipes.md`).
 - `hud/` names the game (it is on `KNOWN_BREAKS`). New HUD text and rules go in `orvale` where they can, not here.

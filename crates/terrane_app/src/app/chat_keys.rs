@@ -487,6 +487,7 @@ impl App {
             queued: self.world_stats.queued,
             ram: self.world_stats.ram,
             budget_mb: crate::memory::memory_mb_from_env(),
+            gpu_timer: self.gpu.as_ref().is_some_and(|g| g.timer.is_some()),
             gpu_ms: self
                 .gpu
                 .as_ref()

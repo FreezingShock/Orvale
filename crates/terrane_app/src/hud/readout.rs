@@ -109,8 +109,10 @@ pub struct Info {
     pub ram: RamUse,
     /// The launcher's Memory setting in MiB, or None when the game runs without one (a run from a terminal).
     pub budget_mb: Option<u32>,
-    /// Milliseconds the GPU spent on the last frame's passes, or None when the timer is off (`TERRANE_GPU_TIME`).
+    /// Milliseconds the GPU spent on the last frame's passes, or None before the first reading or without a timer.
     pub gpu_ms: Option<f32>,
+    /// True when the adapter has timestamp queries, so `gpu_ms` will arrive.
+    pub gpu_timer: bool,
     /// How light the sky is, 0 (deep night) to 1 (full day).
     pub daylight: f32,
     /// Chunks the world holds in memory.
@@ -236,10 +238,12 @@ impl Layout {
         let line = |label: &'static str, value: String| Row::Line(label, value);
         let b = block_of(info.feet);
         let c = chunk_of(b);
-        let gpu = info.gpu_ms.map_or_else(
-            || "needs TERRANE_GPU_TIME=1".to_string(),
-            |ms| format!("{ms:.1} ms"),
-        );
+        let gpu = match (info.gpu_ms, info.gpu_timer) {
+            (Some(ms), _) => format!("{ms:.1} ms"),
+            // The timer starts with the plate; the first reading takes a frame or two.
+            (None, true) => "-".to_string(),
+            (None, false) => "not supported here".to_string(),
+        };
         // Under ten frames a second a whole number hides the change, so it gets a decimal.
         let low = match meter.stats.low_fps {
             f if f <= 0.0 => "-".to_string(),
@@ -850,10 +854,13 @@ mod tests {
     }
 
     #[test]
-    fn the_gpu_row_says_how_to_turn_the_timer_on_and_shows_milliseconds_when_it_is_on() {
+    fn the_gpu_row_shows_ms_a_dash_before_the_first_reading_and_no_support() {
         let mut i = info([0.0, 0.0, 0.0]);
-        let off = lines(&built(Preset::Compact, &i));
-        assert!(off.contains(&("GPU", "needs TERRANE_GPU_TIME=1".to_string())));
+        let none = lines(&built(Preset::Compact, &i));
+        assert!(none.contains(&("GPU", "not supported here".to_string())));
+        i.gpu_timer = true;
+        let waiting = lines(&built(Preset::Compact, &i));
+        assert!(waiting.contains(&("GPU", "-".to_string())));
         i.gpu_ms = Some(3.25);
         let on = lines(&built(Preset::Compact, &i));
         assert!(

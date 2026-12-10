@@ -517,6 +517,10 @@ impl App {
             .set_origin([self.player.pos.x, self.player.pos.y, self.player.pos.z]);
         gpu.pool.instant = self.capture.is_some();
         gpu.advance_pool(dt, self.spawn_settle);
+        // GPU pass timing runs while F3 shows the compact or full preset (see `gpu_time.rs`).
+        if let Some(t) = gpu.timer.as_mut() {
+            t.arm(self.fps.expanded());
+        }
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
         };
