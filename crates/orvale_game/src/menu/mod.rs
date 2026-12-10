@@ -9,6 +9,7 @@ mod icons;
 mod morph;
 mod options;
 mod pause;
+pub mod search;
 mod splash;
 mod title;
 mod versions;
@@ -85,6 +86,12 @@ pub struct Menu {
     pub listening: Option<usize>,
     /// The Controls tab's search text: it filters the binds by name, bind or section.
     pub bind_query: String,
+    /// The options search: one bar for every setting, with room for other menus to add hits.
+    pub search: search::Search,
+    /// The row the search just jumped to (its label and the time it was reached, NaN until drawn); it glows briefly.
+    pub focus: Option<(String, f64)>,
+    /// A search hit that belongs to another menu (a recipe, a Hearthbook page): the menu that owns it takes it from here.
+    pub pending_jump: Option<search::Hit>,
     /// Seconds since the title screen came up. It drives the title's opening animation; the app sets it
     /// each frame (real time in the game, a fixed time in captures).
     pub intro: f32,
@@ -170,7 +177,12 @@ impl Menu {
                 true
             }
             Page::Options => {
-                self.go(self.back);
+                // Esc clears the search first, then leaves.
+                if self.search.active() {
+                    self.search.clear();
+                } else {
+                    self.go(self.back);
+                }
                 false
             }
             Page::Seed | Page::Time | Page::Season => {
@@ -563,6 +575,17 @@ impl terrane_app::game::Game for Builtin {
                 self.menu.hover_button = name.split('+').any(|s| s == "hover").then_some("Options");
                 self.menu.tab = preset.tab;
                 self.menu.tab_reveal.pose(1.0);
+                // `find_<words>` types into the options search and `jump_<label>` lights a row, with `_` for a space,
+                // so a capture can show the results list or a row after a jump.
+                self.menu.search.clear();
+                self.menu.focus = None;
+                for part in name.split('+') {
+                    if let Some(t) = part.strip_prefix("find_") {
+                        self.menu.search.text = t.replace('_', " ");
+                    } else if let Some(t) = part.strip_prefix("jump_") {
+                        self.menu.focus = Some((t.replace('_', " "), f64::NAN));
+                    }
+                }
                 self.menu.glass = preset.glass;
                 // The morph is held still in a capture: at rest, or at TERRANE_MORPH_AT seconds into a change
                 // from TERRANE_MORPH_FROM (`title` or `pause`, default pause).

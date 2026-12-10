@@ -154,6 +154,8 @@ pub enum Act {
     ChatType(String),
     /// Types this text into the focused menu field (egui text), as the window's text input would.
     MenuType(String),
+    /// A key for the focused menu field: `enter`, `up` or `down` (`menu key enter`).
+    MenuKey(egui::Key),
     /// Sends the open chat box's line, as Enter does.
     ChatSend,
     Shot(String),
@@ -399,6 +401,21 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         .strip_prefix("menu type ")
     {
         ops.push(Op::Act(Act::MenuType(text.to_string())));
+        return Ok(());
+    }
+    // `menu key <enter|up|down>` presses that key in the focused menu field, such as a search bar.
+    if let Some(name) = code
+        .trim_start()
+        .trim_end_matches('\r')
+        .strip_prefix("menu key ")
+    {
+        let key = match name.trim() {
+            "enter" => egui::Key::Enter,
+            "up" => egui::Key::ArrowUp,
+            "down" => egui::Key::ArrowDown,
+            other => return Err(format!("menu key: unknown key `{other}` (enter, up, down)")),
+        };
+        ops.push(Op::Act(Act::MenuKey(key)));
         return Ok(());
     }
     // `say <line>` opens the chat box, types the line and sends it, as a player would. A line that starts with a
