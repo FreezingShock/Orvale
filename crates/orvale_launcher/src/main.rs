@@ -784,7 +784,7 @@ impl Launcher {
         // The version in Spectral with lining figures (so 0 reads as zero and 1 as one), on the navy plate: light
         // gray digits, a gray separator dot.
         let version = version::label();
-        let font = egui::FontId::new(15.0, FontFamily::Name("text-bold".into()));
+        let font = egui::FontId::new(theme::SIZE_CAPTION, FontFamily::Name("text-bold".into()));
         let mut pieces = Vec::new();
         for (i, part) in version.split('·').enumerate() {
             if i > 0 {
@@ -928,7 +928,7 @@ impl Launcher {
             [ui::gear, ui::list, ui::link, ui::refresh];
         const SIZE: f32 = 40.0;
         const GAP: f32 = 8.0;
-        let font = egui::FontId::new(14.0, FontFamily::Name("text-bold".into()));
+        let font = egui::FontId::new(theme::SIZE_LABEL, FontFamily::Name("text-bold".into()));
         // The pill's full width: the icon, then the label with room to breathe.
         let open_w: [f32; 4] = std::array::from_fn(|i| {
             let text = ui.painter().layout_no_wrap(
@@ -1395,7 +1395,7 @@ fn key_row(ui: &mut egui::Ui, key: &str, action: &str) {
             face.center(),
             egui::Align2::CENTER_CENTER,
             key,
-            egui::FontId::new(14.0, FontFamily::Name("text-bold".into())),
+            egui::FontId::new(theme::SIZE_LABEL, FontFamily::Name("text-bold".into())),
             color(theme::CREAM),
         );
         ui.label(RichText::new(action).size(15.0).color(color(theme::MUTED)));

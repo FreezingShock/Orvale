@@ -288,7 +288,7 @@ pub fn stone_slider_marked(
             at,
             anchor,
             "Recommended",
-            FontId::proportional(13.0),
+            FontId::proportional(theme::MIN_TEXT),
             color(theme::EMBER),
         );
     }

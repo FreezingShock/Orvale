@@ -348,7 +348,7 @@ fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
     let edit = TextEdit::singleline(&mut hud.creative_search)
         .id(id)
-        .font(FontId::proportional(15.0))
+        .font(FontId::proportional(theme::SIZE_CAPTION))
         .text_color(colour(theme::CREAM))
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::symmetric(10, 6))
@@ -360,7 +360,7 @@ fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
             r.left_center() + vec2(10.0, 0.0),
             Align2::LEFT_CENTER,
             "Search items",
-            FontId::proportional(15.0),
+            FontId::proportional(theme::SIZE_CAPTION),
             colour(theme::FAINT),
         );
     }
@@ -381,14 +381,14 @@ fn title(p: &Painter, o: egui::Pos2, hud: &Hud) {
         at,
         Align2::LEFT_TOP,
         tab.map_or("All items", Category::label),
-        FontId::proportional(20.0),
+        FontId::proportional(theme::SIZE_BUTTON),
         colour(theme::CREAM),
     );
     p.text(
         pos2(o.x + PANEL_X + PANEL_W, o.y + TITLE_Y + 4.0),
         Align2::RIGHT_TOP,
         format!("{n} items, ordered by id"),
-        FontId::proportional(13.0),
+        FontId::proportional(theme::MIN_TEXT),
         colour(theme::FAINT),
     );
 }
@@ -444,7 +444,7 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, _profile: &mut P
             well.center(),
             Align2::CENTER_CENTER,
             label,
-            FontId::proportional(15.0),
+            FontId::proportional(theme::SIZE_CAPTION),
             colour(theme::FAINT),
         );
         return;
@@ -686,7 +686,7 @@ fn footer(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
         pos2(o.x + PANEL_X, o.y + FOOT_Y + FOOT_H / 2.0),
         Align2::LEFT_CENTER,
         "Click an item to take a stack, right-click for one. Esc closes.",
-        FontId::proportional(13.0),
+        FontId::proportional(theme::MIN_TEXT),
         colour(theme::FAINT),
     );
     let r = Rect::from_min_size(
@@ -705,7 +705,7 @@ fn footer(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
         pos2(cx - 4.0, r.center().y),
         Align2::LEFT_CENTER,
         "Pack",
-        FontId::proportional(15.0),
+        FontId::proportional(theme::SIZE_CAPTION),
         colour(theme::GLOW),
     );
     if resp.hovered() {
