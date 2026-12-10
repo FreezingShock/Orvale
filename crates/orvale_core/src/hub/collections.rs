@@ -1,7 +1,7 @@
 //! The Hearthbook's Collections: every material the skill buttons and the world give, sorted into seven
 //! categories. Each category is a grid of items; each item has a tier ladder, and each tier can grant recipes,
 //! permanent stat boosts, or both (`Reward`). The rewards are data only: nothing applies them yet.
-use super::{Slot, COLLECTION_TIERS};
+use super::{roman, Slot, SlotReward, COLLECTION_TIERS};
 use crate::gameplay::profile::Profile;
 
 /// One of the seven categories: the five button skills, General (items no one skill owns) and Special (rare
@@ -193,22 +193,45 @@ fn slot(r: &Row) -> Slot {
     s.ghost()
 }
 
-/// A milestone's reward lines in chat colour codes: a dark gray "+", then the amount and name in the reward's colour.
-/// Hearth XP is aqua (Nate, 10 Dec); recipes are blue and stat boosts green.
-fn reward_lines(rewards: &[Reward]) -> Vec<String> {
-    let mut out: Vec<String> = rewards
+/// The stat a reward key stands for, so its row shows that stat's icon and colour.
+fn stat_for(key: &str) -> crate::stats::Stat {
+    use crate::stats::Stat;
+    match key {
+        "health" => Stat::Health,
+        "intelligence" => Stat::Intelligence,
+        "mining_speed" => Stat::MiningSpeed,
+        "breaking_power" => Stat::BreakingPower,
+        "mining_fortune" | "ore_luck" => Stat::MiningFortune,
+        "chop_power" => Stat::ChopPower,
+        "wood_yield" | "sapling_luck" => Stat::ForagingFortune,
+        "crop_yield" | "harvest_speed" | "seed_luck" => Stat::FarmingFortune,
+        "catch_luck" => Stat::FishingSpeed,
+        _ => Stat::XpGain,
+    }
+}
+
+/// A milestone's reward rows: stat boosts, then recipes, then Hearth XP.
+fn reward_rows(rewards: &[Reward]) -> Vec<SlotReward> {
+    let mut out: Vec<SlotReward> = rewards
         .iter()
         .map(|r| match r {
-            Reward::Recipe(k) => format!(
-                "&9{} &7recipe",
-                crate::gameplay::recipe::by_key(k).map_or(k.to_string(), |r| r.name.to_string())
+            Reward::Recipe(k) => SlotReward::Recipe(
+                crate::gameplay::recipe::by_key(k).map_or(k.to_string(), |r| r.name.to_string()),
             ),
-            Reward::Stat { stat, amount } => format!("&8+&a{amount} {}", stat_name(stat)),
+            Reward::Stat { stat, amount } => SlotReward::Stat {
+                stat: stat_for(stat),
+                name: stat_name(stat),
+                amount: *amount,
+            },
         })
         .collect();
-    out.push(format!(
-        "&8+&b{} Hearth XP",
-        crate::gameplay::collection::HEARTH_XP_PER_MILESTONE
+    out.sort_by_key(|r| match r {
+        SlotReward::Stat { .. } => 0,
+        SlotReward::Recipe(_) => 1,
+        SlotReward::HearthXp(_) => 2,
+    });
+    out.push(SlotReward::HearthXp(
+        crate::gameplay::collection::HEARTH_XP_PER_MILESTONE,
     ));
     out
 }
@@ -244,20 +267,18 @@ pub fn material(p: &Profile, key: &str) -> Option<super::PageView> {
         .enumerate()
         .map(|(i, &need)| {
             let done = r.count >= need;
-            let lines = reward_lines(&rewards_at(r.key, i));
+            let rows = reward_rows(&rewards_at(r.key, i));
             let mut s = Slot::new(
                 "dust",
-                format!("Milestone {}", i + 1),
+                format!("{} {}", r.name, roman(i as u32 + 1)),
                 String::new(),
                 format!("Gather {need} {}.", r.name),
             )
-            .line("Collected", format!("{} / {need}", r.count.min(need)))
+            .progress("", r.count.min(need) as u64, need as u64)
             .badge(i as u32 + 1)
             .locked_if(!done)
             .lit(done && i + 1 == reached as usize);
-            for (n, l) in lines.into_iter().enumerate() {
-                s = s.line(if n == 0 { "Rewards" } else { "" }, l);
-            }
+            s.rewards = rows;
             // The rewards page under each milestone comes later; the hint is ready for it.
             s = s.hint("Click to view!").ghost();
             if let Some(st) = stack.clone() {
@@ -376,15 +397,25 @@ mod tests {
             assert!(stack_of(r.key).is_some(), "{} has no real item", r.key);
             let page = material(&p, r.key).expect("page");
             assert_eq!(page.slots.len(), 5);
-            assert!(page.slots[0].lines.iter().any(|l| l.1.contains("5 Health")));
-            assert!(page.slots[4]
-                .lines
-                .iter()
-                .any(|l| l.1.contains("5 Hearth XP")));
-            assert!(page.slots[2]
-                .lines
-                .iter()
-                .any(|l| l.1.contains("1 Intelligence")));
+            let has =
+                |i: usize, f: &dyn Fn(&SlotReward) -> bool| page.slots[i].rewards.iter().any(f);
+            assert!(has(0, &|r| matches!(
+                r,
+                SlotReward::Stat {
+                    stat: crate::stats::Stat::Health,
+                    amount: 5,
+                    ..
+                }
+            )));
+            assert!(has(2, &|r| matches!(
+                r,
+                SlotReward::Stat {
+                    stat: crate::stats::Stat::Intelligence,
+                    amount: 1,
+                    ..
+                }
+            )));
+            assert!(has(4, &|r| matches!(r, SlotReward::HearthXp(5))));
             assert!(slot(&r).progress.is_some());
         }
     }

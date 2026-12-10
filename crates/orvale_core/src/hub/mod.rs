@@ -178,6 +178,8 @@ pub struct Slot {
     pub ghost: bool,
     /// A number in the slot's bottom-right corner (a material's milestone), in the number face.
     pub badge: Option<u32>,
+    /// What a milestone grants, as attribute rows with inline icons in its tooltip.
+    pub rewards: Vec<SlotReward>,
     /// The real item the slot shows instead of its sprite (a recipe's output), when it has one.
     pub stack: Option<crate::gameplay::inventory::Stack>,
 }
@@ -205,6 +207,7 @@ impl Slot {
             hint: None,
             ghost: false,
             badge: None,
+            rewards: Vec::new(),
             stack: None,
         }
     }
@@ -256,6 +259,21 @@ impl Slot {
         self.pips = Some(n.min(5) as u8);
         self
     }
+}
+
+/// One reward line in a milestone's tooltip.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SlotReward {
+    /// A stat boost: drawn as an attribute row with the stat's icon and colour.
+    Stat {
+        stat: crate::stats::Stat,
+        name: String,
+        amount: u32,
+    },
+    /// A recipe it unlocks, by name.
+    Recipe(String),
+    /// Hearth XP (aqua, with a dark gray "+").
+    HearthXp(u32),
 }
 
 /// One page: chips for its header, and its slots in grid order.

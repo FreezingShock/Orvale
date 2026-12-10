@@ -79,7 +79,7 @@ const FRAME: f32 = 42.0;
 /// A collection's progress bar for the shared tooltip helper: gold, with its milestone label.
 fn collection_bar(label: &str, have: u64, need: u64) -> terrane_app::hud::TipBar<'_> {
     terrane_app::hud::TipBar {
-        label: Some(label),
+        label: (!label.is_empty()).then_some(label),
         have,
         need,
         rgb: theme::GLOW,
@@ -426,6 +426,8 @@ struct Tip {
     item: Option<Stack>,
     /// A progress bar under the lines: label, amount held, amount for the next step (gold).
     bar: Option<(String, u64, u64)>,
+    /// A milestone's rewards: attribute rows with the stat's icon.
+    rewards: Vec<orvale_core::hub::SlotReward>,
 }
 
 /// `p` with `beat`'s fade applied: everything painted through it fades by `beat.alpha`.
@@ -860,6 +862,7 @@ fn tile_tip(t: Tile, profile: &Profile) -> Tip {
         accent: None,
         item: None,
         bar: None,
+        rewards: Vec::new(),
     }
 }
 
@@ -897,6 +900,7 @@ fn slot_tip(s: &Slot) -> Tip {
         accent: accent::of_sprite(s.sprite),
         item: s.stack.clone(),
         bar: s.progress.clone(),
+        rewards: s.rewards.clone(),
     }
 }
 
@@ -1361,6 +1365,7 @@ fn main_view(
                         accent: None,
                         item: None,
                         bar: None,
+                        rewards: Vec::new(),
                     },
                     Entry::Resume => Tip {
                         sprite: "resume",
@@ -1372,6 +1377,7 @@ fn main_view(
                         accent: None,
                         item: None,
                         bar: None,
+                        rewards: Vec::new(),
                     },
                 };
                 *tips = Some((rect, index, tip));
@@ -1459,6 +1465,7 @@ fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
         accent: None,
         item: None,
         bar: None,
+        rewards: Vec::new(),
     };
     PageSpec {
         tile,
@@ -1500,6 +1507,7 @@ fn material_spec(key: &'static str) -> PageSpec {
         accent: None,
         item: orvale_core::hub::viewer::resolve(key).map(orvale_core::hub::viewer::stack_of),
         bar: None,
+        rewards: Vec::new(),
     };
     PageSpec {
         tile: Tile::Collections,
@@ -2013,6 +2021,7 @@ fn track_view(
                     accent: Some(state_c),
                     item: None,
                     bar: None,
+                    rewards: Vec::new(),
                 },
             ));
         }
@@ -2232,6 +2241,11 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         + blurb.size().y
         + 10.0
         + rows * 26.0
+        + if t.rewards.is_empty() {
+            0.0
+        } else {
+            26.0 + 22.0 * t.rewards.len() as f32
+        }
         + t.bar.as_ref().map_or(0.0, |(l, h, n)| {
             crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n))
         })
@@ -2391,6 +2405,72 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             );
         }
         cy += 26.0;
+    }
+    if !t.rewards.is_empty() {
+        use orvale_core::hub::SlotReward;
+        let right = full.right() - 22.0;
+        p.line_segment(
+            [Pos2::new(x0, cy), Pos2::new(right, cy)],
+            Stroke::new(1.0_f32, col(theme::RULE, 0.7 * a)),
+        );
+        plate::text(
+            &p,
+            Pos2::new(x0, cy + 13.0),
+            Align2::LEFT_CENTER,
+            "Rewards",
+            body_font(terrane_app::menu::tooltip::LINE_SIZE),
+            theme::MUTED,
+            a,
+        );
+        cy += 26.0;
+        let dark_plus = Color32::from_rgb(85, 85, 85);
+        for r in &t.rewards {
+            match r {
+                SlotReward::Stat { stat, name, amount } => {
+                    let c = Color32::from_rgb(0, 0, 0);
+                    let rgb = orvale_core::profile_page::tint(stat.info().name);
+                    let _ = c;
+                    terrane_app::menu::tooltip::stat_row(
+                        &p,
+                        x0,
+                        cy,
+                        stat.icon(),
+                        x0 + 22.0,
+                        name,
+                        Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+                        &[
+                            ("+".to_string(), dark_plus),
+                            (
+                                amount.to_string(),
+                                Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+                            ),
+                        ],
+                        right,
+                    );
+                }
+                SlotReward::Recipe(name) => {
+                    let g = crate::hud_tip::tagged_galley(
+                        &p,
+                        &format!("&9{name} &7recipe"),
+                        terrane_app::menu::tooltip::LINE_SIZE,
+                        f32::INFINITY,
+                        theme::CREAM,
+                    );
+                    p.galley(Pos2::new(x0 + 22.0, cy + 2.0), g, Color32::WHITE);
+                }
+                SlotReward::HearthXp(n) => {
+                    let g = crate::hud_tip::tagged_galley(
+                        &p,
+                        &format!("&8+&b{n} Hearth XP"),
+                        terrane_app::menu::tooltip::LINE_SIZE,
+                        f32::INFINITY,
+                        theme::CREAM,
+                    );
+                    p.galley(Pos2::new(x0 + 22.0, cy + 2.0), g, Color32::WHITE);
+                }
+            }
+            cy += 22.0;
+        }
     }
     if let Some((label, have, need)) = &t.bar {
         let bar = collection_bar(label, *have, *need);

@@ -600,6 +600,7 @@ pub fn item(
                 accent: None,
                 item: None,
                 bar: None,
+                rewards: Vec::new(),
             },
         ));
     }
@@ -800,6 +801,7 @@ fn left_column(
                 accent: None,
                 item: None,
                 bar: None,
+                rewards: Vec::new(),
             },
         ));
     }

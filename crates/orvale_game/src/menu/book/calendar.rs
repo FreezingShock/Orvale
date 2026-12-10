@@ -46,6 +46,7 @@ fn event_tip(e: &Event, ahead: Option<u64>) -> Tip {
         accent: Some(e.kind.colour()),
         item: None,
         bar: None,
+        rewards: Vec::new(),
     }
 }
 
@@ -83,6 +84,7 @@ fn day_tip(day: &data::Day) -> Tip {
         accent: day.events.first().map(|e| e.kind.colour()),
         item: None,
         bar: None,
+        rewards: Vec::new(),
     }
 }
 
