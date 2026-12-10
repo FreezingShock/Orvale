@@ -1281,7 +1281,7 @@ pub fn show(
                 lines: &["&7Mined from stone and ore veins."],
                 accent: [0xFF, 0xAA, 0x00],
                 bar: Some(TipBar {
-                    label: Some("Milestone 1"),
+                    label: Some("Milestone VIII"),
                     have: 52_704,
                     need: 100_000,
                     rgb: [0xFF, 0xAA, 0x00],
