@@ -2,6 +2,7 @@
 //! The launcher is a windows-subsystem program, so any console child it starts would get a window of its
 //! own unless it is told not to. Every child goes through `quiet`.
 use orvale_core::history::{self, Commit};
+use orvale_core::patch_notes;
 use orvale_core::update::{self, Status};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -27,6 +28,8 @@ pub enum Event {
     Checked(Status),
     /// The update feed: recent commits on origin/main, newest first.
     History(Vec<Commit>),
+    /// Player notes from the PR bodies of the same commits (`orvale_core::patch_notes`).
+    Notes(orvale_core::patch_notes::Notes),
     /// A new stage started, with the overall progress (0 to 1) at its start.
     Stage { label: &'static str, progress: f32 },
     /// One line of output from git or cargo, shown under the bar.
@@ -51,10 +54,15 @@ pub fn check(root: PathBuf, tx: Sender<Event>) {
             let _ = done_tx.send(fetch_and_count(&worker_root));
         });
         match done_rx.recv_timeout(Duration::from_secs(20)) {
-            Ok((status, log)) => {
+            Ok((status, log, bodies)) => {
                 if let Some(text) = log {
                     let _ = history::save_cache(&text);
                     let _ = tx.send(Event::History(history::parse_log(&text)));
+                }
+                if let Some(text) = bodies {
+                    let tsv = patch_notes::tsv_from_log(&text);
+                    let _ = patch_notes::save_cache(&tsv);
+                    let _ = tx.send(Event::Notes(patch_notes::parse_tsv(&tsv)));
                 }
                 let _ = tx.send(Event::Checked(status));
             }
@@ -68,12 +76,12 @@ pub fn check(root: PathBuf, tx: Sender<Event>) {
 }
 
 /// The status against origin/main, and the `git log` text when origin was reached.
-fn fetch_and_count(root: &Path) -> (Status, Option<String>) {
+fn fetch_and_count(root: &Path) -> (Status, Option<String>, Option<String>) {
     // An explicit refspec writes refs/remotes/origin/main even in a single-branch clone, where a bare `fetch origin main`
     // updates only FETCH_HEAD and origin/main is missing or stale (the badge then read "Up to date" 86 commits behind).
     let main = "+refs/heads/main:refs/remotes/origin/main";
     if let Err(e) = git(root, &["fetch", "--quiet", "--tags", "origin", main]) {
-        return (Status::Offline(first_line(&e)), None);
+        return (Status::Offline(first_line(&e)), None, None);
     }
     let log = git(
         root,
@@ -85,6 +93,19 @@ fn fetch_and_count(root: &Path) -> (Status, Option<String>) {
             history::LOG_FORMAT,
             "--no-merges",
             "--date=format:%Y-%m-%d %H:%M",
+        ],
+    )
+    .ok();
+    // The PR bodies of the same commits, for the author's own player notes.
+    let bodies = git(
+        root,
+        &[
+            "log",
+            "origin/main",
+            "-n",
+            "200",
+            patch_notes::BODY_FORMAT,
+            "--no-merges",
         ],
     )
     .ok();
@@ -105,7 +126,7 @@ fn fetch_and_count(root: &Path) -> (Status, Option<String>) {
         }
         (other, _) => other,
     };
-    (status, log)
+    (status, log, bodies)
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {

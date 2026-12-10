@@ -43,7 +43,9 @@ or "GPU check: differs on <shot>". Give the report path or the pictures. Post at
 ## 4. Commit, push and open the PR
 
 1. Write the session log and any decision file first (section 6), so the PR is complete when it opens.
-2. Commit with a message that says what changed and why. Check `git status` for secrets and captures.
+2. If a player would notice the change, add a `## Player notes` section to the PR body: one `- ` bullet per change, in plain words
+   ("Doors open faster."). The launcher's update feed shows those lines; without them it tidies the PR title.
+   Commit with a message that says what changed and why. Check `git status` for secrets and captures.
 3. `git push -u origin <branch>`. Retry network errors up to four times with backoff.
 4. Open the PR **ready for review, not as a draft**, and turn on squash auto-merge in the same step. Required checks:
    `core-tests`, `app-windows`, `app-macos`. The `main` ruleset also requires the branch to contain the latest `main`;
