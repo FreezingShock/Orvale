@@ -329,7 +329,7 @@ fn worker(
             orvale_core::carpentry::woods_source()
         ),
     ));
-    world.inner_leaves = leaf >= 3 && !crate::mesh::fins_on();
+    world.inner_leaves = leaf >= 3 && crate::mesh::legacy_layers();
     // Connected ground (terrane_core::blend), behind TERRANE_BLEND=1 while it is being checked on the PC.
     if crate::block_art::blend_enabled() {
         world.blend_rank = Some(std::sync::Arc::new(orvale_core::blocks::blend_ranks()));
@@ -574,7 +574,7 @@ fn worker(
                 Cmd::Leaf(q) => {
                     // Every chunk is drawn again with the new leaf quality.
                     leaf = q;
-                    world.inner_leaves = q >= 3 && !crate::mesh::fins_on();
+                    world.inner_leaves = q >= 3 && crate::mesh::legacy_layers();
                     sent.clear();
                     masks.clear();
                     dirty = true;
