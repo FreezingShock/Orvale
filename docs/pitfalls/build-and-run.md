@@ -74,6 +74,7 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 
 - **Stills kept old art after a change.** The panorama bake was reused because only the file's presence was checked (bake.txt was added, 9 Dec). Instead: Bump BAKE_REV in orvale_launcher panorama.rs whenever the bake's look changes. Not yet seen on a PC: verify the new stills on the PC run.
 
+- **Headless launcher capture.** The launcher panicked on 'libxkbcommon-x11.so could not be loaded' under Xvfb until the packages were installed, and the launcher has no capture preset. Instead: Run tools/setup_linux.sh first, then LIBGL_ALWAYS_SOFTWARE=1 xvfb-run, XDG_CONFIG_HOME pointing at a scratch folder (seeds history.tsv and notes.tsv), and xdotool mousemove then click to open a sheet, then import -window root. Seen on Linux software GL only, not on the PC.
 - **cargo fmt --all rewrites other threads' files.** Running cargo fmt --all on a branch also reformatted crates/terrane_core/src/tree.rs, which main had left unformatted, and the diff grew by a file nobody asked for. Instead: Run cargo fmt on your own files (rustfmt <file>) or revert unrelated files with git checkout before you commit.
 
 - **A benchmark shares the card with the launcher's own game runs.** The launcher bakes its panorama pictures by running the game headless at start. A graphics test during a bake would have measured both. The test now waits on panorama::BAKING. Instead: Before timing the game from the launcher, check for other game runs the launcher started (panorama bake, a play in progress).
