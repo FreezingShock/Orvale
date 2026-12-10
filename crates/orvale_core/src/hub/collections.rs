@@ -212,7 +212,8 @@ fn reward_text(rewards: &[Reward]) -> String {
     rewards
         .iter()
         .map(|r| match r {
-            Reward::Recipe(k) => format!("recipe {k}"),
+            Reward::Recipe(k) => crate::gameplay::recipe::by_key(k)
+                .map_or(format!("recipe {k}"), |r| r.name.to_string()),
             Reward::Stat { stat, amount } => format!("+{amount} {stat}"),
         })
         .collect::<Vec<_>>()

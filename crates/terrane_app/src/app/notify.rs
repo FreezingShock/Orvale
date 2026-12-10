@@ -82,3 +82,28 @@ impl App {
         self.toasts.update(now);
     }
 }
+
+/// A collection tier was claimed: its recipe rewards unlock (a repeat does nothing) and the game shows its unlock
+/// card (`show` is false in captures, which set the card by hand). The permanent buffs need no step, since they are
+/// read from the claimed tiers. A free function over the fields it needs, so the block-break handler can call it
+/// while it holds the GPU.
+pub(super) fn tier_up_effects<G: crate::game::Game + ?Sized>(
+    collections: &mut orvale_core::gameplay::collection::Collections,
+    game: &mut G,
+    key: &str,
+    tier: u32,
+    now: f32,
+    show: bool,
+) {
+    use orvale_core::gameplay::collection::{Reward, MINING_ITEMS};
+    if let Some(item) = MINING_ITEMS.iter().find(|i| i.key == key) {
+        for reward in item.ladder.get(tier as usize - 1).copied().unwrap_or(&[]) {
+            if let Reward::Recipe(r) = reward {
+                collections.unlock_recipe(r);
+            }
+        }
+    }
+    if show {
+        game.tier_up(key, tier, now);
+    }
+}

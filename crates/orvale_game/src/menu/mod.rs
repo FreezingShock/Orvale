@@ -376,6 +376,8 @@ pub struct Builtin {
     menu: Menu,
     /// The biome entry card: the rules and the card on screen (see `biome_card.rs`).
     biome: crate::biome_card::BiomeCard,
+    /// The collection unlock card (see `tier_card.rs`).
+    tier: crate::tier_card::TierCard,
     /// The Pack's book (M). The window draws the HUD through a shared reference, so the book sits in a cell.
     book: std::cell::RefCell<book::Book>,
     /// The items the options search can name, for its recipe hits.
@@ -402,6 +404,7 @@ impl Builtin {
         Builtin {
             menu,
             biome: Default::default(),
+            tier: Default::default(),
             book: Default::default(),
             recipe_items,
         }
@@ -424,6 +427,33 @@ impl terrane_app::game::Game for Builtin {
 
     fn biome_preset(&mut self, name: &str, now: f32) {
         self.biome.preset(name, now);
+    }
+
+    fn tier_up(&mut self, key: &str, tier: u32, now: f32) {
+        self.tier.tier_up(key, tier, now);
+    }
+
+    fn tier_card_preset(&mut self, name: &str, now: f32) {
+        self.tier.preset(name, now);
+    }
+
+    fn tier_card_ui(&self, ctx: &Context, now: f32, hub_key: &str) {
+        self.tier.ui(ctx, now, hub_key);
+    }
+
+    fn tier_card_answerable(&self, now: f32) -> bool {
+        self.tier.answerable(now)
+    }
+
+    fn tier_card_dismiss(&mut self, now: f32) -> bool {
+        self.tier.dismiss(now)
+    }
+
+    fn book_show_collections(&self) {
+        use orvale_core::hub::{collections::Cat, Tile};
+        self.book
+            .borrow_mut()
+            .go(book::BookPage::Category(Tile::Collections, Cat::Mining));
     }
 
     fn biome_card_ui(&self, ctx: &Context, now: f32) {

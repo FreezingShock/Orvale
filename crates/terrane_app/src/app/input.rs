@@ -337,6 +337,16 @@ impl App {
         }
         // The Hearthbook bind opens the Pack on its book; with the Pack open it swaps to the book, and again closes.
         if is(Action::Hub) && !repeat && !self.game.menu_open() && self.mode.mode().can_interact() {
+            // While a collection unlock card is up, the key answers it: the card goes and the book opens on the
+            // Collections (an open book is only turned to them, not closed).
+            let now = self.wave_clock();
+            if self.game.tier_card_dismiss(now) {
+                if !self.hud.book_open {
+                    self.toggle_book();
+                }
+                self.game.book_show_collections();
+                return;
+            }
             self.toggle_book();
             return;
         }
@@ -403,6 +413,13 @@ impl App {
                 self.grab(true);
             }
             return;
+        }
+        // A click while a collection unlock card is up dismisses it, and does nothing else (it must not break a block).
+        if button == MouseKey::Left {
+            let now = self.wave_clock();
+            if self.game.tier_card_dismiss(now) {
+                return;
+            }
         }
         let mods = Mods::from_keys(&self.input.keys);
         match self.input.map.mouse_action(button, mods) {

@@ -53,10 +53,22 @@ pub const MINING_ITEMS: &[MiningItem] = &[
         source: "Broken cobblestone blocks.",
         ladder: &[
             &[stat("mining_speed", 1)],
-            &[stat("mining_speed", 1)],
-            &[stat("mining_speed", 2)],
-            &[stat("mining_speed", 2)],
-            &[stat("mining_speed", 3)],
+            &[
+                stat("mining_speed", 1),
+                Reward::Recipe("orvale:slate_boots"),
+            ],
+            &[
+                stat("mining_speed", 2),
+                Reward::Recipe("orvale:slate_helmet"),
+            ],
+            &[
+                stat("mining_speed", 2),
+                Reward::Recipe("orvale:slate_leggings"),
+            ],
+            &[
+                stat("mining_speed", 3),
+                Reward::Recipe("orvale:slate_chestplate"),
+            ],
         ],
     },
     MiningItem {
@@ -92,10 +104,22 @@ pub const MINING_ITEMS: &[MiningItem] = &[
         source: "Broken iron ore.",
         ladder: &[
             &[stat("breaking_power", 1)],
-            &[stat("breaking_power", 2)],
-            &[stat("breaking_power", 2)],
-            &[stat("breaking_power", 3)],
-            &[stat("breaking_power", 3)],
+            &[
+                stat("breaking_power", 2),
+                Reward::Recipe("orvale:forgeplate_boots"),
+            ],
+            &[
+                stat("breaking_power", 2),
+                Reward::Recipe("orvale:forgeplate_helmet"),
+            ],
+            &[
+                stat("breaking_power", 3),
+                Reward::Recipe("orvale:forgeplate_leggings"),
+            ],
+            &[
+                stat("breaking_power", 3),
+                Reward::Recipe("orvale:forgeplate_chestplate"),
+            ],
         ],
     },
     MiningItem {
