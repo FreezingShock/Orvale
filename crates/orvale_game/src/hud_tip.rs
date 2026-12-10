@@ -81,13 +81,20 @@ pub fn empty_tip(ctx: &Context, name: &str, pointer: Pos2) {
     );
 }
 
-/// Draws tagged text (`"&a+5 &7Defense"`, see `orvale_core::chat_palette`) from `at`: colour tags pick one of the 16
-/// chat colours, `&l` is bold. Text with no tag is the faint grey. Returns the width drawn.
-pub fn paint_tagged(p: &Painter, at: Pos2, src: &str, size: f32) -> f32 {
+/// Lays out tagged text (`"&a+5 &7Defense"`, see `orvale_core::chat_palette`): colour tags pick one of the 16 chat
+/// colours, `&l` is bold, text with no tag is `base`. It wraps at `wrap_w` (use `f32::INFINITY` for one line).
+pub fn tagged_galley(
+    p: &Painter,
+    src: &str,
+    size: f32,
+    wrap_w: f32,
+    base: [u8; 3],
+) -> std::sync::Arc<egui::Galley> {
     use egui::text::{LayoutJob, TextFormat};
     let mut job = LayoutJob::default();
+    job.wrap.max_width = wrap_w;
     for run in orvale_core::chat_palette::parse(src) {
-        let c = run.colour.map_or(theme::FAINT, |k| k.rgb());
+        let c = run.colour.map_or(base, |k| k.rgb());
         let font = if run.bold {
             terrane_app::hud::body_bold(size)
         } else {
@@ -103,7 +110,12 @@ pub fn paint_tagged(p: &Painter, at: Pos2, src: &str, size: f32) -> f32 {
             },
         );
     }
-    let galley = p.layout_job(job);
+    p.layout_job(job)
+}
+
+/// Draws tagged text from `at` on one line, in the faint grey where no tag colours it. Returns the width drawn.
+pub fn paint_tagged(p: &Painter, at: Pos2, src: &str, size: f32) -> f32 {
+    let galley = tagged_galley(p, src, size, f32::INFINITY, theme::FAINT);
     let w = galley.size().x;
     p.galley(at, galley, Color32::WHITE);
     w
@@ -111,8 +123,28 @@ pub fn paint_tagged(p: &Painter, at: Pos2, src: &str, size: f32) -> f32 {
 
 /// Draws the tooltip for `stack` beside `pointer`, kept on the screen.
 pub fn item_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Profile>) {
-    let Some(c) = tip::content(stack) else { return };
+    let Some(mut c) = tip::content(stack) else {
+        return;
+    };
+    if std::env::var_os("TERRANE_TIP_DEMO").is_some() {
+        demo_sections(&mut c);
+    }
     draw_tip(ctx, stack, &c, pointer, profile);
+}
+
+/// Capture only (`TERRANE_TIP_DEMO=1`): fills the optional sections with stand-in text so a screenshot can show how
+/// gem sockets, an ability and lore will look. No item has any of this; nothing here is game data.
+fn demo_sections(c: &mut orvale_core::gameplay::tip::Content) {
+    c.gems = vec![Some([0x55, 0xFF, 0xFF]), Some([0xFF, 0x55, 0x55]), None];
+    c.ability = Some(orvale_core::gameplay::tip::Ability {
+        name: "Demo Ability".into(),
+        trigger: "RIGHT CLICK".into(),
+        text: "Does something to every enemy within &b4 blocks &7for &c30% &7of your &cStrength&7."
+            .into(),
+        cooldown_s: Some(8.0),
+        cost: Some(20),
+    });
+    c.lore = Some("Stand-in lore line for a capture.".into());
 }
 
 /// Draws the tooltip for `c`, the content of `stack`, beside `pointer`. The stack gives the header's rarity and kind.
@@ -138,7 +170,9 @@ fn draw_tip(
     let set_h = c.set.as_ref().map_or(0.0, |s| {
         10.0 + TIP_LINE_H + STAT_ROW_H * s.rows.len() as f32
     });
-    let lines_h = stats_h + c.lines.len() as f32 * TIP_LINE_H + set_h;
+    let text_w = width - 2.0 * TIP_PAD;
+    let sections = Sections::new(&p, c, text_w);
+    let lines_h = stats_h + c.lines.len() as f32 * TIP_LINE_H + set_h + sections.height();
     // The header's gap is only needed when lines follow it; a header-only tooltip ends at its pills, not below them.
     let head_gap = if lines_h > 0.0 { 10.0 } else { 0.0 };
     let height = TIP_PAD + TIP_HEAD_H + head_gap + lines_h + TIP_PAD;
@@ -156,6 +190,7 @@ fn draw_tip(
     // The shared tooltip plate (the shrine tooltip's style), with the outline and inner border in the rarity colour.
     terrane_app::menu::plate::tooltip_plate(&p, r, 1.0, rar, rar);
     terrane_app::menu::plate::stroke_bevel(&p, r, terrane_app::menu::plate::BEVEL, colour(rar));
+    crate::hud_tip_frame::ornaments(&p, r, rarity::of(stack));
 
     let x = r.left() + TIP_PAD;
     let mut y = r.top() + TIP_PAD;
@@ -247,6 +282,218 @@ fn draw_tip(
             y += STAT_ROW_H;
         }
     }
+    sections.paint(&p, x, y, stat_w, rarity::of(stack));
+}
+
+/// The optional sections under the stats: gem sockets, the ability, and the lore line. Each exists only when the
+/// item has the data, so an item with none of them draws nothing here. The text is laid out first so the plate's
+/// height is known before anything is drawn.
+struct Sections {
+    gems: Vec<Option<[u8; 3]>>,
+    ability: Option<AbilityLayout>,
+    lore: Option<std::sync::Arc<egui::Galley>>,
+}
+
+struct AbilityLayout {
+    title: std::sync::Arc<egui::Galley>,
+    text: std::sync::Arc<egui::Galley>,
+    cooldown: Option<f32>,
+    cost: Option<u32>,
+}
+
+const SOCKET: f32 = 28.0;
+const SOCKET_GAP: f32 = 10.0;
+const SECTION_RULE_H: f32 = 22.0;
+
+impl Sections {
+    fn new(p: &Painter, c: &orvale_core::gameplay::tip::Content, wrap_w: f32) -> Self {
+        let ability = c.ability.as_ref().map(|a| AbilityLayout {
+            title: tagged_galley(
+                p,
+                &format!("&6&l{}  &e&l{}", a.name, a.trigger),
+                TIP_LINE_SIZE,
+                f32::INFINITY,
+                theme::MUTED,
+            ),
+            text: tagged_galley(p, &a.text, TIP_LINE_SIZE, wrap_w, theme::MUTED),
+            cooldown: a.cooldown_s,
+            cost: a.cost,
+        });
+        let lore = c
+            .lore
+            .as_ref()
+            .map(|l| tagged_galley(p, l, TIP_LINE_SIZE, wrap_w, theme::FAINT));
+        Self {
+            gems: c.gems.clone(),
+            ability,
+            lore,
+        }
+    }
+
+    fn height(&self) -> f32 {
+        let mut h = 0.0;
+        if !self.gems.is_empty() {
+            h += SECTION_RULE_H + SOCKET + 8.0;
+        }
+        if let Some(a) = &self.ability {
+            h += SECTION_RULE_H - 4.0 + TIP_LINE_H + a.text.size().y + 2.0;
+            h += TIP_LINE_H * (a.cooldown.is_some() as u8 + a.cost.is_some() as u8) as f32;
+        }
+        if let Some(l) = &self.lore {
+            h += 6.0 + l.size().y;
+        }
+        h
+    }
+
+    fn paint(&self, p: &Painter, x: f32, mut y: f32, w: f32, rar: Rarity) {
+        let rgb = rar.colour();
+        let rule = mix(rgb, theme::RULE, 0.65);
+        if !self.gems.is_empty() {
+            labelled_rule(p, x, y + 4.0, w, "Gemstones", rgb);
+            y += SECTION_RULE_H;
+            let n = self.gems.len() as f32;
+            let total = n * SOCKET + (n - 1.0) * SOCKET_GAP;
+            let mut sx = x + (w - total) / 2.0;
+            for gem in &self.gems {
+                socket(
+                    p,
+                    Rect::from_min_size(pos2(sx, y), vec2(SOCKET, SOCKET)),
+                    *gem,
+                    rgb,
+                );
+                sx += SOCKET + SOCKET_GAP;
+            }
+            y += SOCKET + 8.0;
+        }
+        if let Some(a) = &self.ability {
+            diamond_rule(p, x, y + 4.0, w, rgb, rule);
+            y += SECTION_RULE_H - 4.0;
+            let title = a.title.clone();
+            p.galley(pos2(x, y), title, Color32::WHITE);
+            y += TIP_LINE_H;
+            let text_h = a.text.size().y;
+            p.galley(pos2(x, y), a.text.clone(), Color32::WHITE);
+            y += text_h + 2.0;
+            let mut meta = |glyph: &str, tint: [u8; 3], text: &str, y: f32| {
+                terrane_app::menu::sprite::draw_mono(
+                    p,
+                    orvale_core::glyphs::glyph(glyph),
+                    tint,
+                    pos2(x, y + 2.0),
+                    1.0,
+                );
+                paint_tagged(p, pos2(x + 20.0, y), text, TIP_LINE_SIZE);
+            };
+            if let Some(cd) = a.cooldown {
+                meta(
+                    "E020",
+                    [0x55, 0xFF, 0xFF],
+                    &format!("&7Cooldown: &a{cd:.0}s"),
+                    y,
+                );
+                y += TIP_LINE_H;
+            }
+            if let Some(cost) = a.cost {
+                meta(
+                    "E017",
+                    [0x55, 0x55, 0xFF],
+                    &format!("&7Focus cost: &9{cost}"),
+                    y,
+                );
+                y += TIP_LINE_H;
+            }
+        }
+        if let Some(l) = &self.lore {
+            p.galley(pos2(x, y + 6.0), l.clone(), Color32::WHITE);
+        }
+    }
+}
+
+/// A divider with a label between two diamonds: `-- * Gemstones * --`.
+pub fn labelled_rule(p: &Painter, x: f32, y: f32, w: f32, label: &str, rgb: [u8; 3]) {
+    let rc = colour(mix(rgb, theme::RULE, 0.65));
+    let galley = p.layout_no_wrap(
+        label.to_string(),
+        terrane_app::hud::body_bold(TIP_LINE_SIZE),
+        colour(mix(rgb, [255, 255, 255], 0.35)),
+    );
+    let cx = x + w / 2.0;
+    let tw = galley.size().x;
+    let gap = 10.0 + 6.0;
+    p.line_segment(
+        [pos2(x, y + 6.0), pos2(cx - tw / 2.0 - gap, y + 6.0)],
+        Stroke::new(1.0_f32, rc),
+    );
+    p.line_segment(
+        [pos2(cx + tw / 2.0 + gap, y + 6.0), pos2(x + w, y + 6.0)],
+        Stroke::new(1.0_f32, rc),
+    );
+    for sx in [cx - tw / 2.0 - 10.0, cx + tw / 2.0 + 10.0] {
+        diamond(p, pos2(sx, y + 6.0), 3.0, colour(rgb));
+    }
+    p.galley(pos2(cx - tw / 2.0, y - 4.0), galley, Color32::WHITE);
+}
+
+/// A divider with one diamond in the middle and a small one either side.
+pub fn diamond_rule(p: &Painter, x: f32, y: f32, w: f32, rgb: [u8; 3], rule: [u8; 3]) {
+    let rc = colour(rule);
+    let cx = x + w / 2.0;
+    p.line_segment(
+        [pos2(x, y + 6.0), pos2(cx - 10.0, y + 6.0)],
+        Stroke::new(1.0_f32, rc),
+    );
+    p.line_segment(
+        [pos2(cx + 10.0, y + 6.0), pos2(x + w, y + 6.0)],
+        Stroke::new(1.0_f32, rc),
+    );
+    diamond(p, pos2(cx, y + 6.0), 4.0, colour(rgb));
+    diamond(p, pos2(cx - 9.0, y + 6.0), 2.0, rc);
+    diamond(p, pos2(cx + 9.0, y + 6.0), 2.0, rc);
+}
+
+fn diamond(p: &Painter, c: Pos2, r: f32, col: Color32) {
+    p.add(egui::Shape::convex_polygon(
+        vec![
+            c + vec2(0.0, -r),
+            c + vec2(r, 0.0),
+            c + vec2(0.0, r),
+            c + vec2(-r, 0.0),
+        ],
+        col,
+        Stroke::NONE,
+    ));
+}
+
+/// One gem socket: a dark bevelled slot with the gem (a lit and shaded diamond) when filled, a dim diamond when empty.
+pub fn socket(p: &Painter, r: Rect, gem: Option<[u8; 3]>, rgb: [u8; 3]) {
+    terrane_app::menu::plate::fill_bevel(p, r, 8.0, colour([14, 16, 26]));
+    terrane_app::menu::plate::stroke_bevel(p, r, 8.0, colour(mix(rgb, [0, 0, 0], 0.5)));
+    terrane_app::menu::plate::stroke_bevel(
+        p,
+        r.shrink(3.0),
+        6.0,
+        colour(mix(rgb, theme::NIGHT, 0.7)),
+    );
+    let c = r.center();
+    match gem {
+        Some(g) => {
+            let lite = mix(g, [255, 255, 255], 0.55);
+            let dk = mix(g, [0, 0, 0], 0.5);
+            let rr = 8.0;
+            diamond(p, c, rr, colour(g));
+            p.add(egui::Shape::convex_polygon(
+                vec![c + vec2(0.0, -rr), c + vec2(rr, 0.0), c],
+                colour(lite),
+                Stroke::NONE,
+            ));
+            p.add(egui::Shape::convex_polygon(
+                vec![c + vec2(0.0, rr), c + vec2(rr, 0.0), c],
+                colour(dk),
+                Stroke::NONE,
+            ));
+        }
+        None => diamond(p, c, 3.0, colour(mix(rgb, theme::NIGHT, 0.6))),
+    }
 }
 
 /// The tooltip header: a square preview on the left (its background a dark shade of the rarity colour, its border a
@@ -334,6 +581,16 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
     let pills_w = pill_width(p, &label, stars) + 6.0 + pill_width(p, kind, false);
     let head_w = TIP_PAD + TIP_HEAD_ICON + 10.0 + name_w.max(pills_w) + TIP_PAD;
     let mut need = head_w;
+    if let Some(a) = &c.ability {
+        let title = tagged_galley(
+            p,
+            &format!("&l{}  &l{}", a.name, a.trigger),
+            TIP_LINE_SIZE,
+            f32::INFINITY,
+            theme::MUTED,
+        );
+        need = need.max(title.size().x + 2.0 * TIP_PAD);
+    }
     // A stat row is its icon, its name, a short leader of dots, and its amount (the breakdown included).
     let text_w = |text: &str| {
         p.layout_no_wrap(text.to_string(), body(TIP_LINE_SIZE), Color32::WHITE)
