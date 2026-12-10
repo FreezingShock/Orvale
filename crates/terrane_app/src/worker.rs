@@ -330,12 +330,12 @@ fn worker(
         ),
     ));
     world.inner_leaves = leaf >= 3 && crate::mesh::legacy_layers();
-    // Connected ground (terrane_core::blend), behind TERRANE_BLEND=1 while it is being checked on the PC.
+    // Connected ground (terrane_core::blend), on by default; TERRANE_BLEND=0 turns it off.
     if crate::block_art::blend_enabled() {
         world.blend_rank = Some(std::sync::Arc::new(orvale_core::blocks::blend_ranks()));
     }
     eprintln!(
-        "connected ground: {} (TERRANE_BLEND), blend lab {}",
+        "connected ground: {} (TERRANE_BLEND=0 turns it off), blend lab {}",
         if crate::block_art::blend_enabled() {
             "on"
         } else {

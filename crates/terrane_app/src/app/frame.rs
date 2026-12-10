@@ -115,6 +115,10 @@ impl App {
         {
             let now = self.started.elapsed().as_secs_f32();
             let feet = Vec3::from_array(self.player.body.feet);
+            // Thrown items fly and slide on the blocks before anything else looks at them.
+            let collision = &self.collision;
+            self.hud
+                .step_tosses(now, |x, y, z| collision.solid_at(x, y, z));
             // Spectator walks over drops without taking them.
             if self.mode.mode().can_interact() {
                 self.hud.pick_up(&mut self.profile, feet, now);

@@ -163,10 +163,17 @@ impl Gpu {
                 &self.shadow_bind,
             );
             // The sky last, behind everything: its depth test keeps it to the pixels the world left empty.
-            pass.set_bind_group(0, &self.bind, &[]);
-            pass.set_bind_group(1, &self.shadow_bind, &[]);
-            pass.set_pipeline(&self.sky_pipeline);
-            pass.draw(0..3, 0..1);
+            // With TERRANE_SKY_HALF the sky is drawn after this pass instead (sky_half.rs).
+            if self.sky_half.is_none() {
+                pass.set_bind_group(0, &self.bind, &[]);
+                pass.set_bind_group(1, &self.shadow_bind, &[]);
+                pass.set_pipeline(&self.sky_pipeline);
+                pass.draw(0..3, 0..1);
+            }
+        }
+        if let Some(sky) = self.sky_half.as_ref() {
+            sky.draw_half(&mut encoder, &self.bind);
+            sky.draw_composite(&mut encoder, &view, &self.bind);
         }
         lap.end(crate::frame_stats::WORLD_DRAW);
         // Water comes last so it blends over all the opaque world.

@@ -49,7 +49,15 @@ fn draw(ctx: &Context, tip: &LabelTip, pointer: Pos2) {
         .collect();
     let text_w = lines.iter().map(|g| g.size().x).fold(0.0, f32::max);
     let head_w = title.size().x + if key_w > 0.0 { key_w + 16.0 } else { 0.0 };
+<<<<<<< HEAD
     let min_w = if tip.bar.is_some() { MIN_W + 80.0 } else { MIN_W };
+=======
+    let min_w = if tip.bar.is_some() {
+        MIN_W + 80.0
+    } else {
+        MIN_W
+    };
+>>>>>>> origin/main
     let width = (head_w.max(text_w) + 2.0 * PAD).max(min_w);
     let lines_h: f32 = lines.iter().map(|g| g.size().y).sum::<f32>()
         + LINE_GAP * (lines.len().saturating_sub(1)) as f32;

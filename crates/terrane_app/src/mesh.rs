@@ -142,7 +142,7 @@ pub(crate) fn expand(
         .map(|(i, &q)| {
             let word = fringe_flags(mesh.fringe[i]);
             let tint = if word & (1 << 24) != 0 {
-                quad_tint(&mut ground, q)
+                quad_tint(&mut ground, q, mesh.fringe[i] as u8)
             } else {
                 0
             };
@@ -330,7 +330,14 @@ pub(crate) fn expand(
 }
 
 /// The biome grass colour (packed 0xBBGGRR) at the centre of a solid quad's face, as the grass tops take it.
-fn quad_tint(ground: &mut ground_color::GroundColor, q: u64) -> u32 {
+///
+/// The sample is taken in the spilling neighbour's cell (the side or corner the `mask` names), not the receiving
+/// block's, so the fringe carries the grass colour of the grass it comes from.
+fn quad_tint(ground: &mut ground_color::GroundColor, q: u64, mask: u8) -> u32 {
+    use terrane_core::blend::{
+        spill_axes, CORNER_NXNZ, CORNER_NXPZ, CORNER_PXNZ, CORNER_PXPZ, SIDE_NX, SIDE_NZ, SIDE_PX,
+        SIDE_PZ,
+    };
     let mut base = [
         (q & 63) as f32,
         ((q >> 6) & 63) as f32,
@@ -345,6 +352,46 @@ fn quad_tint(ground: &mut ground_color::GroundColor, q: u64) -> u32 {
     }
     base[u] += w * 0.5;
     base[v] += h * 0.5;
+    // Which way the spilling neighbour lies, along the blend's two axes (sides win over corners).
+    let m = mask;
+    let su: f32 =
+        if m & (SIDE_PX | CORNER_PXPZ | CORNER_PXNZ) != 0 && m & SIDE_PX != 0 || m & SIDE_PX != 0 {
+            1.0
+        } else if m & SIDE_NX != 0 {
+            -1.0
+        } else if m & (CORNER_PXPZ | CORNER_PXNZ) != 0 {
+            1.0
+        } else if m & (CORNER_NXPZ | CORNER_NXNZ) != 0 {
+            -1.0
+        } else {
+            0.0
+        };
+    let sv: f32 = if m & SIDE_PZ != 0 {
+        1.0
+    } else if m & SIDE_NZ != 0 {
+        -1.0
+    } else if m & (CORNER_PXPZ | CORNER_NXPZ) != 0 {
+        1.0
+    } else if m & (CORNER_PXNZ | CORNER_NXNZ) != 0 {
+        -1.0
+    } else {
+        0.0
+    };
+    let (ua, va) = spill_axes(d);
+    // Half a cell past the quad's own edge, so the sample lands in the neighbouring cell.
+    let reach = |ax: usize| {
+        if ax == u {
+            w * 0.5 + 0.5
+        } else {
+            h * 0.5 + 0.5
+        }
+    };
+    if su != 0.0 {
+        base[ua] += su * reach(ua);
+    }
+    if sv != 0.0 {
+        base[va] += sv * reach(va);
+    }
     // The same bytes a plain grass top takes in `expand` (`tinted`), so the blended edge matches it.
     let c = tinted(ground.corner_rgb(base));
     c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16
