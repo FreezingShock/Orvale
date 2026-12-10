@@ -28,6 +28,16 @@ const FADE_SHOT: f32 = 0.3;
 /// from 0 to 13 chunks in one frame would otherwise sit still on screen until the hold ends.
 const BAR_RATE: f32 = 1.0;
 
+/// The launch steps the splash reports, in the order they finish (names from `startup::mark`).
+pub const STEPS: [&str; 6] = [
+    "seed",
+    "world_thread",
+    "window",
+    "gpu",
+    "first_frame",
+    "near_done",
+];
+
 /// One scheduled picture of the splash.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Shot {
@@ -162,6 +172,7 @@ impl Splash {
             alpha,
             progress: self.shown,
             status,
+            steps: crate::startup::reached(&STEPS),
         })
     }
 

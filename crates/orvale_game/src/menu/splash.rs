@@ -19,16 +19,16 @@ const WORD: f32 = 62.0;
 const BAR_W: f32 = 360.0;
 const BAR_H: f32 = 14.0;
 const BAR_CUT: f32 = 4.0;
-/// Status lines: each appears once the bar passes its share. Shown newest at the bottom of the plate.
-const LINES: [(f32, &str); 8] = [
-    (0.00, "Lighting the lanterns"),
-    (0.10, "Reading the seed"),
-    (0.25, "Raising the plaza"),
-    (0.40, "Laying the cobbles"),
-    (0.55, "Planting the first trees"),
-    (0.70, "Setting the sun"),
-    (0.85, "Counting the stones on the cairn"),
-    (1.00, "Ready"),
+/// Status lines: line k shows once launch step k has finished (the last, once the bar is full). Shown newest at the bottom of the plate.
+const LINES: [&str; 8] = [
+    "Lighting the lanterns",
+    "Reading the seed",
+    "Waking the world thread",
+    "Opening the window",
+    "Kindling the graphics card",
+    "Drawing the first frame",
+    "Raising the plaza",
+    "Ready",
 ];
 /// Lines the plate shows at once, and the height of one.
 const SHOWN: usize = 3;
@@ -73,10 +73,10 @@ fn embers(p: &egui::Painter, screen: Rect, t: f64) {
 }
 
 /// When each status line first showed, in seconds of egui time, kept in the context between frames.
-fn reveal_times(ctx: &Context, progress: f32, now: f64) -> Vec<f64> {
+fn reveal_times(ctx: &Context, reached: usize, now: f64) -> Vec<f64> {
     let id = Id::new("launch_splash_lines");
     let mut times = ctx.data(|d| d.get_temp::<Vec<f64>>(id)).unwrap_or_default();
-    while times.len() < LINES.len() && progress >= LINES[times.len()].0 {
+    while times.len() < LINES.len() && times.len() <= reached {
         times.push(now);
     }
     ctx.data_mut(|d| d.insert_temp(id, times.clone()));
@@ -87,7 +87,7 @@ fn reveal_times(ctx: &Context, progress: f32, now: f64) -> Vec<f64> {
 pub fn paint(ctx: &Context, look: SplashLook) {
     let screen = ctx.content_rect();
     let now = ctx.input(|i| i.time);
-    let times = reveal_times(ctx, look.progress, now);
+    let times = reveal_times(ctx, look.steps + usize::from(look.progress >= 1.0), now);
     ctx.request_repaint();
     Area::new(Id::new("launch_splash"))
         .fixed_pos(screen.min)
@@ -181,7 +181,7 @@ fn status_lines(p: &egui::Painter, plate: Rect, times: &[f64], now: f64) {
         p.text(
             Pos2::new(x + 14.0, y),
             Align2::LEFT_CENTER,
-            LINES[idx].1,
+            LINES[idx],
             body_font(theme::SIZE_CAPTION),
             alpha(col, fade),
         );
