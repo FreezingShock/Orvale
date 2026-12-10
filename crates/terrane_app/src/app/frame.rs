@@ -81,9 +81,14 @@ impl App {
         let mut lap = crate::frame_stats::Lap::start();
         crate::startup::mark("frame_start");
         self.capture_pose();
+        // The menu span splits into the script step and the menu step, so a slow frame names which one took the time.
+        let t_script = Instant::now();
         self.script_frame();
+        let script_ms = t_script.elapsed().as_secs_f32() * 1e3;
         self.game.set_hub_time(self.sky.time);
+        let t_menu = Instant::now();
         self.menu_frame();
+        let menu_ms = t_menu.elapsed().as_secs_f32() * 1e3;
         lap.end(crate::frame_stats::MENU);
         crate::startup::mark("menu_frame");
         self.sync_world_view();
@@ -616,7 +621,7 @@ impl App {
                     .map(|(i, ms)| format!("{}={ms:.0}", crate::frame_stats::SPAN_NAMES[i]))
                     .collect();
                 crate::pool::log_mark(&format!(
-                    "slow frame {total:.0} ms: recv {recv_ms:.0} pump {pump_ms:.0} acquire {acquire:.0} present {present:.0} [{}]",
+                    "slow frame {total:.0} ms: recv {recv_ms:.0} pump {pump_ms:.0} acquire {acquire:.0} present {present:.0} script {script_ms:.0} menu {menu_ms:.0} [{}]",
                     shown.join(" ")
                 ));
             }
