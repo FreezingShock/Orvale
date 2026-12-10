@@ -26,9 +26,10 @@ const LEAF_INNER: u8 = 2;
 const LEAF_SHELL: u8 = 3;
 const LEAF_SHELL2: u8 = 4;
 const LEAF_BLOCK: u8 = 5;
-const LEAF_CARD: u8 = 7;
-/// A card of the soft style (`card_soft`): drawn like a card but without the extra close-range holes (`fs_leaf`).
+/// A leaf card (both card styles). Drawn without extra close-range holes (`fs_leaf`).
 const LEAF_CARD_SOFT: u8 = 6;
+/// A bushy fin (`push_fins`): the shader thins it toward its outer edge, as the packs' ragged "bush" texture does.
+const LEAF_FIN: u8 = 7;
 /// Leaf cards: `CARDS_PER_CELL` small quads per exposed leaf cell, each offset within the cell and tilted about the
 /// face's tangent axis, so a cell becomes a loose cluster of leaves that sticks out past its edges. A card is
 /// `CARD_HALF` blocks from its centre (a 0.6-block square), and its centre stands `CARD_OUT` off the face. The
@@ -39,11 +40,29 @@ const CARDS_PER_CELL: u32 = 4;
 const SOFT_CARDS_PER_CELL: u32 = 6;
 const SOFT_TILT: (f32, f32) = (0.2, 0.4);
 
-/// The soft style is the default (Nate's pick, 9 Dec); `TERRANE_CARD_STYLE=classic` brings back the earlier cards
-/// (4 per cell, tilt 0.5 to 1.1 rad, extra holes near the eye). Read once.
+/// How leaves stand out of their blocks on the finest ring (quality 2 and up).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LeafStyle {
+    /// Opt-in: bushy fins after the "bushy leaves" resource packs (see `push_fins`). The leaf block keeps its
+    /// own holed faces and each exposed face grows one or two thin fins that reach half a block out.
+    Bushy,
+    /// The default: six flat cards per exposed cell in place of the block's face (Nate's pick of 9 Dec).
+    Soft,
+    /// The first cards: four per cell, tilt 0.5 to 1.1 rad.
+    Classic,
+}
+
+/// `TERRANE_CARD_STYLE=bushy` turns on the fins (opt-in until checked on a GPU), `classic` the first cards; soft otherwise. Read once.
+fn leaf_style() -> LeafStyle {
+    static STYLE: std::sync::OnceLock<LeafStyle> = std::sync::OnceLock::new();
+    *STYLE.get_or_init(|| match std::env::var("TERRANE_CARD_STYLE").as_deref() {
+        Ok("bushy") => LeafStyle::Bushy,
+        Ok("classic") => LeafStyle::Classic,
+        _ => LeafStyle::Soft,
+    })
+}
 fn card_soft() -> bool {
-    static SOFT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *SOFT.get_or_init(|| std::env::var("TERRANE_CARD_STYLE").map_or(true, |v| v != "classic"))
+    leaf_style() != LeafStyle::Classic
 }
 const CARD_HALF: f32 = 0.30;
 const CARD_OUT: f32 = 0.15;
@@ -277,7 +296,8 @@ pub(crate) fn expand(
         }
     }
     let solid = out.len() as u32;
-    let outer_mode = if cards {
+    let bushy = cards && leaf_style() == LeafStyle::Bushy;
+    let outer_mode = if cards && !bushy {
         LEAF_BLOCK
     } else if leaf >= 1 {
         LEAF_HOLES
@@ -291,7 +311,11 @@ pub(crate) fn expand(
     for &q in &mesh.inner {
         emit(&mut out, q, LEAF_INNER, 0.0, 0.0);
     }
-    if cards {
+    if bushy {
+        for &q in &mesh.cutout {
+            push_fins(&mut out, q, origin, cell, color_of);
+        }
+    } else if cards {
         for &q in &mesh.cutout {
             push_cards(&mut out, q, origin, cell, color_of);
         }
@@ -375,7 +399,7 @@ fn push_cards(
     let seasonal = season_mode(block);
     // Level 3 in the alpha byte: no occlusion on cards (they are thin and sit in open air).
     let soft = card_soft();
-    let alpha = face as u8 | ((if soft { LEAF_CARD_SOFT } else { LEAF_CARD }) << 3) | (3 << 6);
+    let alpha = face as u8 | (LEAF_CARD_SOFT << 3) | (3 << 6);
     for j in 0..h {
         for i in 0..w {
             let mut cc = base;
@@ -438,6 +462,117 @@ fn push_cards(
                         },
                     });
                 }
+            }
+        }
+    }
+}
+
+/// Bushy fins for one merged leaf rectangle, after the "bushy leaves" resource packs (Optimized Bushy Leaves'
+/// `base_bushy_leaves1..4` models: a full leaf cube plus eight double-sided "bush" planes, each culled with the face
+/// it grows from). Per exposed cell:
+/// - a side face grows one vertical fin, a spoke from half a block to a full block out from the cell's centre, turned
+///   12.5 to 22.5 degrees off the face normal about the vertical (the packs turn theirs -22.5, -67.5 and -77.5);
+/// - a top face grows two crossed vertical planes through the centre, half a block tall, about 100 degrees apart
+///   (the packs' 22.5 and -77.5), stretched by 1/cos(22.5) so they span the cell as the packs' `rescale` does;
+/// - a bottom face hangs the same pair below.
+/// The angles come from the cell's world coordinates (`unit_hash`), as the packs' four random variants do, so every
+/// chunk and load order gives the same fins. Colour and season are the leaf's own, as on cards; the shader cuts the
+/// holes and thins each fin toward its tip (`fs_leaf`, kind 7). Fins are double-sided like cards.
+fn push_fins(
+    out: &mut Vec<Vertex>,
+    q: u64,
+    origin: [f32; 3],
+    cell: f32,
+    color_of: fn(BlockId) -> [u8; 3],
+) {
+    let base = [
+        (q & 63) as f32,
+        ((q >> 6) & 63) as f32,
+        ((q >> 12) & 63) as f32,
+    ];
+    let (w, h) = (
+        (((q >> 18) & 31) + 1) as usize,
+        (((q >> 23) & 31) + 1) as usize,
+    );
+    let face = ((q >> 28) & 7) as usize;
+    let block = ((q >> 32) & 255) as usize;
+    let d = face / 2;
+    let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+    let sign = if face % 2 == 0 { 1.0f32 } else { -1.0 };
+    let rgb = color_of(block as BlockId);
+    let seasonal = season_mode(block);
+    let alpha = face as u8 | (LEAF_FIN << 3) | (3 << 6);
+    let t = tinted(rgb);
+    let color = [t[0], t[1], (t[2] & !3) | seasonal, alpha];
+    let mut push = |corner: [[f32; 3]; 4]| {
+        for ix in [0usize, 1, 2, 0, 2, 3] {
+            let p = corner[ix];
+            out.push(Vertex {
+                pos: [
+                    origin[0] + p[0] * cell,
+                    origin[1] + p[1] * cell,
+                    origin[2] + p[2] * cell,
+                ],
+                color,
+            });
+        }
+    };
+    const DEG: f32 = std::f32::consts::PI / 180.0;
+    // Stretch of a crossed top plane so it spans the cell at 22.5 degrees (the packs' `rescale`).
+    let span = 0.5 / (22.5 * DEG).cos();
+    for j in 0..h {
+        for i in 0..w {
+            // The cell's centre in chunk block units (the rectangle's base sits on the cell's low corner).
+            let mut cc = base;
+            cc[u] += i as f32 + 0.5;
+            cc[v] += j as f32 + 0.5;
+            cc[d] += 0.5;
+            let key = [
+                origin[0] as i32 + cc[0].floor() as i32,
+                origin[1] as i32 + cc[1].floor() as i32,
+                origin[2] as i32 + cc[2].floor() as i32,
+            ];
+            let r = unit_hash(key, 101 + face as u32);
+            if d == 1 {
+                // Top or bottom: two crossed vertical planes, from the face out half a block.
+                let y0 = cc[1] + sign * 0.5;
+                let y1 = y0 + sign * 0.5;
+                let a0 = (22.5 + 90.0 * (r * 4.0).floor()) * DEG;
+                for a in [a0, a0 - 100.0 * DEG] {
+                    let (s, c) = a.sin_cos();
+                    let (dx, dz) = (c * span, s * span);
+                    push([
+                        [cc[0] - dx, y0, cc[2] - dz],
+                        [cc[0] + dx, y0, cc[2] + dz],
+                        [cc[0] + dx, y1, cc[2] + dz],
+                        [cc[0] - dx, y1, cc[2] - dz],
+                    ]);
+                }
+            } else {
+                // Side: one vertical spoke, 0.5 to 1.0 block from the centre, turned off the face normal.
+                let turn = (12.5 + 10.0 * unit_hash(key, 117 + face as u32))
+                    * if r < 0.5 { 1.0 } else { -1.0 }
+                    * DEG;
+                let (s, c) = turn.sin_cos();
+                // The outward normal in the horizontal plane, turned about the vertical.
+                let mut nx = [0.0f32; 2]; // (x, z)
+                if d == 0 {
+                    nx = [sign, 0.0];
+                } else {
+                    nx[1] = sign;
+                }
+                let dir = [nx[0] * c - nx[1] * s, nx[0] * s + nx[1] * c];
+                let (ylo, yhi) = (cc[1] - 0.5, cc[1] + 0.5);
+                let (p0, p1) = (
+                    [cc[0] + dir[0] * 0.5, cc[2] + dir[1] * 0.5],
+                    [cc[0] + dir[0] * 1.0, cc[2] + dir[1] * 1.0],
+                );
+                push([
+                    [p0[0], ylo, p0[1]],
+                    [p1[0], ylo, p1[1]],
+                    [p1[0], yhi, p1[1]],
+                    [p0[0], yhi, p0[1]],
+                ]);
             }
         }
     }
