@@ -1,0 +1,94 @@
+# Fast pan: quick left-right and up-down camera turns for the frame-time spike check (pan stutter).
+# Run with TERRANE_FRAME_LOG=<file> (span_*_max per 3 s window) and optionally TERRANE_SKY_HALF=1 for the A/B.
+# Stand still on the plaza. Each swing is a large look delta in one frame's worth of mouse motion, then a pause.
+wait_ms 4000
+shot pan_0_start
+look 700 0
+wait_ms 90
+look -700 0
+wait_ms 90
+look 700 0
+wait_ms 90
+look -700 0
+wait_ms 90
+look 700 0
+wait_ms 90
+look -700 0
+wait_ms 90
+look 700 0
+wait_ms 90
+look -700 0
+wait_ms 90
+shot pan_side_3
+look 700 0
+wait_ms 90
+look -700 0
+wait_ms 90
+look 700 0
+wait_ms 90
+look -700 0
+wait_ms 90
+look 700 0
+wait_ms 90
+look -700 0
+wait_ms 90
+look 700 0
+wait_ms 90
+look -700 0
+wait_ms 90
+shot pan_side_7
+look 700 0
+wait_ms 90
+look -700 0
+wait_ms 90
+look 700 0
+wait_ms 90
+look -700 0
+wait_ms 90
+look 700 0
+wait_ms 90
+look -700 0
+wait_ms 90
+look 700 0
+wait_ms 90
+look -700 0
+wait_ms 90
+shot pan_side_11
+look 0 -350
+wait_ms 120
+look 0 350
+wait_ms 120
+look 0 -350
+wait_ms 120
+look 0 350
+wait_ms 120
+look 0 -350
+wait_ms 120
+look 0 350
+wait_ms 120
+look 0 -350
+wait_ms 120
+look 0 350
+wait_ms 120
+shot pan_updown_3
+look 0 -350
+wait_ms 120
+look 0 350
+wait_ms 120
+look 0 -350
+wait_ms 120
+look 0 350
+wait_ms 120
+look 0 -350
+wait_ms 120
+look 0 350
+wait_ms 120
+look 0 -350
+wait_ms 120
+look 0 350
+wait_ms 120
+shot pan_updown_7
+wait_ms 3000
+shot pan_end
+log end
+quit
