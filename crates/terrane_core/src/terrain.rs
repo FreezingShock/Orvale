@@ -242,11 +242,13 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     } + roll;
     // Open plains get gentle bumps a few blocks high, so meadows read as rolling ground, not stepped benches.
     // Faded out near the coast, gated on the broad height (as the wet flats are), so the bumps never cut the shore.
+    // Skipped where the plains mask is zero (most of the map), so the noise is only computed where it is used.
     let inland = smoothstep(sea + 14.0, sea + 30.0, sea + (cont - 0.43) * 130.0);
-    let plain_rough = (fbm(seed ^ salt::PLAIN_ROUGH, x * 0.02, z * 0.02, 2) - 0.5)
-        * PLAIN_ROUGH_BLOCKS
-        * open
-        * inland;
+    let plain_rough = if open * inland > 0.0 {
+        (fbm(seed ^ salt::PLAIN_ROUGH, x * 0.02, z * 0.02, 2) - 0.5) * PLAIN_ROUGH_BLOCKS * open * inland
+    } else {
+        0.0
+    };
     let mut h = sea
         + (cont - 0.43) * 130.0
         + (hills - 0.5) * amp
