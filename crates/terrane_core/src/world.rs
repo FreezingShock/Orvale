@@ -945,7 +945,7 @@ mod blend_world_bench {
     fn blend_world_mesh_cost() {
         use crate::block::Block;
         let mut rank = vec![0u8; crate::block::ID_SPACE];
-        // The game's ground set as far as the engine enum names it (orvale_core `BLEND_GROUND`), same order.
+        // The game's ground set as far as the engine enum names it (the game-side ground table, `BLEND_GROUND`), same order.
         for (b, r) in [
             (Block::Grass, 11u8),
             (Block::ForestGrass, 10),
