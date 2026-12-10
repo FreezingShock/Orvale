@@ -16,6 +16,7 @@ pub mod character;
 pub mod character_fx;
 pub mod commands;
 pub mod containers;
+pub mod crash_report;
 pub mod crops;
 pub mod door_edits;
 pub mod doors;
