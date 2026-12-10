@@ -6,7 +6,7 @@ use terrane_core::{
     gen::Generator,
     plan::WorldPlan,
     terrain::{Surface, WATER_STEP},
-    ChunkPos, CS, SEA,
+    ChunkPos, CS,
 };
 
 const SEEDS: [u64; 3] = [7, 2026, 1];

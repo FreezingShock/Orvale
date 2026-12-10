@@ -6,7 +6,7 @@ use crate::cull;
 use crate::render::shadow::shadow_matrix;
 use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 use orvale_core::mode::GameMode;
 use std::time::Instant;
 use terrane_core::block::BlockId;

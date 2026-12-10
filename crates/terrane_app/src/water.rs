@@ -267,8 +267,6 @@ fn put<T: bytemuck::Pod>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn water_shader_parses_and_validates() {
         let module = wgpu::naga::front::wgsl::parse_str(crate::with_atmosphere!("water.wgsl"))
