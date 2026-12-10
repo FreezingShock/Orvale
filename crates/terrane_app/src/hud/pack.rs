@@ -29,7 +29,7 @@ const W: f32 = 546.0;
 const BOTTOM_PAD: f32 = 20.0;
 const H: f32 = BAG_Y + 3.0 * (SLOT + GAP) + HOTBAR_GAP + SLOT + BOTTOM_PAD;
 const SLOT: f32 = 50.0;
-const GAP: f32 = 6.0;
+pub const GAP: f32 = 6.0;
 /// How far the Pack rises into place as it opens, and how far each bag row sits low before its turn, in points.
 pub const PACK_RISE: f32 = 28.0;
 const ROW_RISE: f32 = 10.0;
@@ -48,13 +48,13 @@ const TOP_Y: f32 = 90.0;
 /// The gear column: four slots down the left.
 const GEAR_X: f32 = MARGIN;
 /// The armour and equipment slot. Smaller than the bag slot, to match the Hearthbook slot size.
-const GEAR_SLOT: f32 = 40.0;
+pub const GEAR_SLOT: f32 = 40.0;
 /// The dwarf's cutout: as tall as the gear column, between the gear and the crafting grid.
 /// The preview is wider than before (about 2.5 slots) and sits `PREVIEW_GAP` right of the armour column. The trinket
 /// column stands right of the preview and touches it. The gutters share what is left, between trinkets, crafting
 /// grid, arrow zone and output (the output slot takes one slot of the width).
-const PREVIEW_W: f32 = 128.0;
-const PREVIEW_GAP: f32 = 12.0;
+pub const PREVIEW_W: f32 = 128.0;
+pub const PREVIEW_GAP: f32 = 12.0;
 const GUTTER: f32 = (W
     - 2.0 * MARGIN
     - (2.0 * GEAR_SLOT + SLOT)
@@ -67,7 +67,7 @@ const PREVIEW_X: f32 = GEAR_X + GEAR_SLOT + PREVIEW_GAP;
 /// The equipment column (the Pack calls the trinket slots Equipment): four slots down, with the same gap to the
 /// preview as the gear column has on the other side, so the dwarf sits centred between the two columns.
 const TRINKET_X: f32 = PREVIEW_X + PREVIEW_W + PREVIEW_GAP;
-const PREVIEW_H: f32 = 4.0 * GEAR_SLOT + 3.0 * GAP;
+pub const PREVIEW_H: f32 = 4.0 * GEAR_SLOT + 3.0 * GAP;
 /// The crafting grid, its arrow and the output, to the right.
 const CRAFT_W: f32 = 2.0 * SLOT + GAP;
 const ARROW_W: f32 = 34.0;
@@ -230,7 +230,7 @@ pub const CREATIVE_EXTRA: f32 = 148.0;
 fn gear_drop(base: Rect, extra: [f32; 3]) -> f32 {
     let (_, [rest, _, _]) = faces(base, extra, [1.0, 0.0, 0.0]);
     let o = base.min;
-    let top = o.y + TOP_Y - 28.0;
+    let top = o.y + TOP_Y - SECTION_TITLE_H;
     let bottom = o.y + TOP_Y + 4.0 * GEAR_SLOT + 3.0 * GAP;
     (rest.center().y - (top + bottom) / 2.0).max(0.0)
 }
@@ -736,13 +736,26 @@ fn gear_face(
     let armour: [Option<Gear>; 4] = profile.equipment.armour.clone();
     let trinkets: [Option<Gear>; 4] = profile.equipment.accessories.clone();
     let columns = [
-        (GEAR_X, 0usize, armour, "Gear"),
-        (TRINKET_X, 4usize, trinkets, "Equipment"),
+        // "Gear" spans the armour and the dwarf's frame; "Equipment" its own column up to the crafting group.
+        (
+            GEAR_X,
+            0usize,
+            armour,
+            "Gear",
+            TRINKET_X - PREVIEW_GAP - GEAR_X,
+        ),
+        (
+            TRINKET_X,
+            4usize,
+            trinkets,
+            "Equipment",
+            CRAFT_X - GUTTER - TRINKET_X,
+        ),
     ];
-    for (ci, (x, base, pieces, label)) in columns.into_iter().enumerate() {
+    for (ci, (x, base, pieces, label, width)) in columns.into_iter().enumerate() {
         let (q, o) = group(ci);
         let p = &q;
-        section_label(p, o + vec2(x, TOP_Y - 28.0), label, open);
+        section_title(p, o + vec2(x, TOP_Y - SECTION_TITLE_H), width, label, open);
         for (row, piece) in pieces.into_iter().enumerate() {
             let slot = base + row;
             let r = Rect::from_min_size(
@@ -796,7 +809,13 @@ fn gear_face(
 
     // The 2 by 2 crafting grid. Pick a bag material, then click a cell to place its kind there; a right
     // click clears the cell. The output shows the recipe the cells make from the bag, and a click crafts it.
-    section_label(p, o + vec2(CRAFT_X, CRAFT_Y - 28.0), "Crafting", open);
+    section_title(
+        p,
+        o + vec2(CRAFT_X, CRAFT_Y - SECTION_TITLE_H),
+        OUT_X + SLOT - CRAFT_X,
+        "Crafting",
+        open,
+    );
     for i in 0..4 {
         let (col, row) = (i % 2, i / 2);
         let r = Rect::from_min_size(
@@ -905,7 +924,8 @@ const GEAR_NAMES: [&str; 8] = [
 /// Draws the empty silhouette of gear slot `slot` (0 to 7), with the same shared sprite drawing the Your Profile page
 /// uses. The sprite fills 80 percent of the slot, as it does on the profile page. The Pack's own fade already sits on
 /// the painter, so it is not passed here.
-fn blank_slot(p: &Painter, r: Rect, slot: usize) {
+/// An empty gear slot's silhouette (helmet, chestplate, ...), greyed: the Pack's and the Hearthbook profile's blanks.
+pub fn blank_slot(p: &Painter, r: Rect, slot: usize) {
     let Some(art) = profile_page::icon(GEAR_ART[slot]) else {
         return;
     };
@@ -915,19 +935,43 @@ fn blank_slot(p: &Painter, r: Rect, slot: usize) {
     crate::menu::sprite::draw(p, art, orvale_core::hub::sprites::color, at, px, true);
 }
 
-/// A small faint heading above a group, in Spectral's display face.
-/// Its words come in one after another as the Pack opens (`open`, 0 to 1).
-fn section_label(p: &Painter, at: Pos2, text: &str, open: f32) {
+/// The section title used by the Pack and the Hearthbook's Your Profile page (Nate, 10 Dec: one style for both): the
+/// name in the display face in cream, a short ember bar under its first letters (the header's underline, smaller),
+/// and a hairline rule running on from the name to `width`, so the title spans its group. `at` is the top left; the
+/// title takes `SECTION_TITLE_H` points. Its words come in one after another with `open` (0 to 1).
+pub fn section_title(p: &Painter, at: Pos2, width: f32, text: &str, open: f32) {
+    let font = display(17.0);
     reveal::words(
         p,
         at,
         Align2::LEFT_TOP,
         text,
-        display(18.0),
-        colour(theme::FAINT),
+        font.clone(),
+        colour(theme::CREAM),
         open,
     );
+    let tw = p
+        .layout_no_wrap(text.to_string(), font, egui::Color32::WHITE)
+        .size()
+        .x;
+    let mut q = p.clone();
+    q.multiply_opacity(open.clamp(0.0, 1.0));
+    q.rect_filled(
+        Rect::from_min_size(at + vec2(0.0, 22.0), vec2(tw.min(18.0), 2.0)),
+        0.0,
+        colour(theme::EMBER),
+    );
+    let rule_x = at.x + tw + 10.0;
+    if at.x + width - rule_x > 12.0 {
+        q.line_segment(
+            [pos2(rule_x, at.y + 12.0), pos2(at.x + width, at.y + 12.0)],
+            Stroke::new(1.0_f32, colour(theme::RULE)),
+        );
+    }
 }
+
+/// The height a `section_title` takes above its group, gap included.
+pub const SECTION_TITLE_H: f32 = 28.0;
 
 /// The arrow from the crafting grid to its output, drawn as a pixel arrow on a 3 point grid, in the Hearthbook's
 /// sprite style: ember body, a cream top edge, and a hard shadow down and to the right. `#` is a filled pixel.

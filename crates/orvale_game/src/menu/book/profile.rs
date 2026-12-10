@@ -8,19 +8,9 @@ use orvale_core::buttons::Skill;
 use orvale_core::gameplay::item::Gear;
 use orvale_core::profile_page;
 use orvale_core::stats;
+use terrane_app::hud::pack;
 use terrane_app::menu::tooltip;
 
-/// The vertical gap between gear slots.
-const GEAR_ROW_GAP: f32 = 6.0;
-/// Gear slots are the Pack's slot size.
-const GEAR_S: f32 = 50.0;
-/// The Pack's gutter between the armour and the dwarf's frame; the equipment column touches the frame.
-const FRAME_GAP: f32 = 12.0;
-/// The dwarf's frame, the Pack's preview width.
-const FRAME_W: f32 = 112.0;
-/// How far the figure's cutout is inset from the frame, so the dwarf reads smaller than the frame.
-const FIGURE_INSET_X: f32 = 10.0;
-const FIGURE_INSET_Y: f32 = 30.0;
 /// The gap between skill slots.
 const SKILL_GAP: f32 = 8.0;
 /// The attribute grid's slot size and gap, the Hearthbook's own slot size.
@@ -28,8 +18,6 @@ const ATTR_SLOT: f32 = 64.0;
 const ATTR_GAP: f32 = 14.0;
 /// The most columns the attribute grid shows, so a group reads as a block.
 const ATTR_COLS: usize = 5;
-/// A sharp label panel's height.
-const LABEL_H: f32 = 14.0;
 
 /// The armour column, top to bottom: helmet, chestplate, leggings, boots.
 /// The six skill slots: General first, then the five skills.
@@ -74,27 +62,46 @@ pub(super) fn view(
         all_tip(ui.ctx(), head_geo.icon.right_bottom(), &cats);
     }
     let top = inner.top() + HEAD_H + 6.0;
-    let bottom = inner.bottom() - FOOT_H - 8.0;
-    let column_top = top + LABEL_H + 6.0;
-    // The page's parts rise in one after another, as every Hearthbook page does: the gear label, the gear, the frame,
-    // the skills label and skills, then the footer.
+    // The page's parts rise in one after another, as every Hearthbook page does: the gear titles, the gear, the
+    // frame, the skills title and skills, then the footer.
     let cas = Cascade::new(rp, 6, RISE);
-    // One row, balanced: armour, the dwarf's frame, then equipment, with the skills to the right. The Pack's own
-    // proportions: slots of its size, a gutter before the frame, and the equipment column touching the frame.
-    let slot = GEAR_S.min((bottom - column_top - 3.0 * GEAR_ROW_GAP) / 4.0);
-    let group_h = 4.0 * slot + 3.0 * GEAR_ROW_GAP;
+    // The gear block is the Pack's, piece for piece (Nate, 10 Dec): its slot size, row gap and frame, a gutter each
+    // side of the frame, the same blanks and titles, and the whole block centred top to bottom in the room.
+    // Where the book's well is shorter than the Pack's gear well, the whole block shrinks by one factor, so it keeps
+    // the Pack's proportions and stays clear of the footer.
+    // The footer's two buttons sit centred, so the block may run down beside them as long as it ends left of them.
     let gear_x = inner.left() + 16.0;
-    let frame_x = gear_x + slot + FRAME_GAP;
-    let trinket_x = frame_x + FRAME_W;
-    let group_w = trinket_x + slot - gear_x;
-    label_panel(
-        &faded(&p, cas.at(0)),
-        Rect::from_min_size(Pos2::new(gear_x, top), Vec2::new(group_w, LABEL_H)),
-        "GEAR",
+    // On this page the footer sits under the attributes (see below), so the gear block may run down to the page's
+    // foot and keeps the Pack's size wherever there is room.
+    let bottom = inner.bottom() - 8.0;
+    let k = ((bottom - top - pack::SECTION_TITLE_H) / pack::PREVIEW_H).clamp(0.6, 1.0);
+    let slot = pack::GEAR_SLOT * k;
+    let row_gap = pack::GAP * k;
+    let group_h = pack::PREVIEW_H * k;
+    let block_h = pack::SECTION_TITLE_H + group_h;
+    let title_top = top + ((bottom - top) - block_h).max(0.0) / 2.0;
+    let column_top = title_top + pack::SECTION_TITLE_H;
+    let frame_w = pack::PREVIEW_W * k;
+    let frame_x = gear_x + slot + pack::PREVIEW_GAP;
+    let trinket_x = frame_x + frame_w + pack::PREVIEW_GAP;
+    let titles = faded(&p, cas.at(0));
+    pack::section_title(
+        &titles,
+        Pos2::new(gear_x, title_top),
+        trinket_x - pack::PREVIEW_GAP - gear_x,
+        "Gear",
+        1.0,
+    );
+    pack::section_title(
+        &titles,
+        Pos2::new(trinket_x, title_top),
+        slot,
+        "Equipment",
+        1.0,
     );
     let gear_p = faded(&p, cas.at(1));
     for i in 0..4 {
-        let y = column_top + i as f32 * (slot + GEAR_ROW_GAP);
+        let y = column_top + i as f32 * (slot + row_gap);
         gear_slot(
             ui,
             &gear_p,
@@ -117,26 +124,42 @@ pub(super) fn view(
         );
     }
 
-    // The dwarf's frame: the same sharp frame as the Pack's cutout. The figure stands in a smaller cutout inside it,
-    // so the dwarf reads smaller than the frame.
-    let frame = Rect::from_min_size(Pos2::new(frame_x, column_top), Vec2::new(FRAME_W, group_h));
+    // The dwarf's frame: the Pack's cutout, with clear glass inside it (the Pack's window) and the dwarf filling it.
+    let frame = Rect::from_min_size(Pos2::new(frame_x, column_top), Vec2::new(frame_w, group_h));
+    if terrane_app::menu::liquid::on(ui.ctx()) && rp > 0.5 {
+        terrane_app::menu::liquid::window(ui.ctx(), frame);
+    }
     terrane_app::hud::pack::cutout_frame(&faded(&p, cas.at(2)), frame);
-    let figure = frame.shrink2(Vec2::new(FIGURE_INSET_X, FIGURE_INSET_Y));
+    let figure = frame;
+    let equipment_w = p
+        .layout_no_wrap(
+            "Equipment".to_string(),
+            terrane_app::hud::display(17.0),
+            egui::Color32::WHITE,
+        )
+        .size()
+        .x;
 
     // The skills: a 3 by 2 grid to the right of the equipment, under an ATTRIBUTES label, centred in the group's height.
-    let region_left = trinket_x + slot + 16.0;
+    let region_left = (trinket_x + slot).max(trinket_x + equipment_w) + 32.0;
     let region_right = inner.right() - 16.0;
-    let skill_s = ((region_right - region_left - 2.0 * SKILL_GAP) / 3.0).clamp(36.0, 64.0);
+    // The attributes stand above the footer, which is centred under them.
+    let skills_room = inner.bottom() - FOOT_H - 6.0 - column_top;
+    let skill_s = ((region_right - region_left - 2.0 * SKILL_GAP) / 3.0)
+        .min((skills_room - SKILL_GAP) / 2.0)
+        .clamp(36.0, 64.0);
     let skills_w = skill_s * 3.0 + SKILL_GAP * 2.0;
     let skills_x = region_left + ((region_right - region_left) - skills_w) / 2.0;
-    label_panel(
+    pack::section_title(
         &faded(&p, cas.at(3)),
-        Rect::from_min_size(Pos2::new(skills_x, top), Vec2::new(skills_w, LABEL_H)),
-        "ATTRIBUTES",
+        Pos2::new(skills_x, title_top),
+        skills_w,
+        "Attributes",
+        1.0,
     );
     let skills_p = faded(&p, cas.at(3));
     let grid_h = 2.0 * skill_s + SKILL_GAP;
-    let skills_top = column_top + (group_h - grid_h) / 2.0;
+    let skills_top = column_top + ((skills_room - grid_h) / 2.0).max(0.0);
     for (i, (skill, key, name)) in SKILLS.iter().enumerate() {
         let (col, row) = (i % 3, i / 3);
         let at = Pos2::new(
@@ -168,7 +191,11 @@ pub(super) fn view(
         );
     }
 
-    footer(ui, inner, BookPage::Main, nav, cas.at(5));
+    let foot = Rect::from_min_max(
+        Pos2::new(region_left, inner.top()),
+        Pos2::new(region_right, inner.bottom()),
+    );
+    footer(ui, foot, BookPage::Main, nav, cas.at(5));
     figure
 }
 
@@ -198,27 +225,9 @@ fn gear_slot(
         None,
         resp.hovered(),
     );
-}
-
-/// A sharp label panel with a caption, in the Hearthbook's shade and rule colours.
-fn label_panel(p: &Painter, rect: Rect, caption: &str) {
-    // A small caption over a thin rule: a heading, not a box, so it does not compete with the slots.
-    plate::text(
-        p,
-        Pos2::new(rect.left() + 2.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        caption,
-        display_font(10.0),
-        theme::EMBER,
-        1.0,
-    );
-    p.line_segment(
-        [
-            Pos2::new(rect.left(), rect.bottom()),
-            Pos2::new(rect.right(), rect.bottom()),
-        ],
-        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
-    );
+    if stack.is_none() {
+        pack::blank_slot(p, r, index);
+    }
 }
 
 /// One gear slot: a beveled face with the worn piece's art, or the slot's silhouette greyed when empty. Hovering a
