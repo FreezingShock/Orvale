@@ -1,5 +1,6 @@
 # Streaming health, PASS/FAIL: load, fly up and down, teleport near and far, walk. Each stage must stream in within its
-# timeout (wait_settled prints the time it took) and no chunk may be dropped while wanted ground is left undrawn.
+# timeout (wait_settled prints the time it took), no chunk may be dropped while wanted ground is left undrawn, and no
+# reveal may play over ground that was already drawn (replays).
 # Needs cheats = true in the settings file. Add TERRANE_CHUNK_LOG=<file> TERRANE_STREAM_LOG=1 for the detail.
 wait_ms 4000
 click left 640 466
@@ -11,32 +12,42 @@ wait_ms 500
 key tap KeyF
 wait_ms 500
 expect holes 0
+expect replays 0
 key down Space
 wait_ms 5000
 key up Space
 wait_settled 30000
 expect holes 0
+expect replays 0
 shot chk_1_up
 key down ShiftLeft
 wait_ms 5000
 key up ShiftLeft
 wait_settled 30000
 expect holes 0
+expect replays 0
 say /tp 300.5 90 300.5
+wait_near 30000
 wait_settled 40000
 expect holes 0
+expect replays 0
 shot chk_2_tp_near
 say /tp -1386.5 120 2364.5
+wait_near 30000
 wait_settled 40000
 expect holes 0
+expect replays 0
 shot chk_3_tp_far
 say /tp 0.5 90 0.5
+wait_near 30000
 wait_settled 40000
 expect holes 0
+expect replays 0
 shot chk_4_tp_home
 key down KeyW
 wait_ms 6000
 key up KeyW
 wait_settled 30000
 expect holes 0
+expect replays 0
 quit

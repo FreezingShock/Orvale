@@ -5,6 +5,11 @@
 - `docs/workflow/input-scripts/stream_checks.input`: load, fly up and down, teleport near, far and home, walk; PASS/FAIL on each.
 - Two reveals audited by reading: the pool reveal (`Pool::advance`, gate, front glow) and the LOD dither crossfade (`lod::keep`, `staged`, `drawn_under`).
 
+## Replay fix (after Nate: "the animation replays multiple times, chunks keep floating down, then randomly unload, dither bands")
+- Cause found by reading and measured: `Pool::on_screen` looked for shown finer chunks only in the middle 2x2x2 cells of a coarse chunk, and air or buried chunks are never in the pool, so level 2+ chunks often missed ground already drawn. They then revealed again, and the worker dropped the finer chunks under them while they were hidden (the unloads, the dither band).
+- Second cause: in the crossfade band a fine and a coarse chunk cover the same ground and both revealed (headless load: 662 reveals over drawn ground, 0 after).
+- Fix: `shown_index.rs` (counts of drawn finer chunks per coarser cell, exact), and a reveal that comes due over drawn ground is skipped (`TERRANE_REPLAY_SKIP=off` restores the old behaviour for A/B). New checks `expect replays <max>` and `wait_near <ms>`.
+
 ## Verified (and how)
 - Headless Linux software render (3 fps, 4 cores): holes stayed 0 through fly up, fly down, three teleports and a walk. `cargo test -p terrane_app script_input` passes.
 - A first version of `wait_settled` trusted the world thread's periodic stats and passed falsely after a far teleport (a pass can block for seconds on a mesh batch). Now it sends `Cmd::Sync`.

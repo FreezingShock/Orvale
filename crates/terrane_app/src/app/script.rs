@@ -33,6 +33,12 @@ impl App {
                 .map_or(String::new(), |g| g.pool.reveal_state());
             format!("world synced {:?}, {pool}", self.settle_sync)
         };
+        run.near_frame(
+            self.gpu
+                .as_ref()
+                .map_or(f32::INFINITY, |g| g.pool.nearest_queued()),
+            now,
+        );
         run.settled_frame(self.world_settled(), why, now);
         run.aim_frame(self.aimed_name(), now);
         for act in run.advance(now) {
@@ -383,6 +389,13 @@ impl App {
                         "expect pos {} {} {} within {tol} (got {:.1} {:.1} {:.1})",
                         at[0], at[1], at[2], p[0], p[1], p[2]
                     ),
+                )
+            }
+            Check::Replays { max } => {
+                let got = self.gpu.as_ref().map_or(0, |g| g.pool.replays);
+                (
+                    got <= *max,
+                    format!("expect replays {max} or fewer (got {got})"),
                 )
             }
             Check::Holes { max } => {
