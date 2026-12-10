@@ -491,19 +491,47 @@ fn clump(
     rv: f32,
     leaf_at: &mut dyn FnMut(&mut Rolls) -> B,
 ) {
-    let ri = rh.ceil() as i32;
-    let vi = rv.ceil() as i32;
+    // A clump is a blob, not one ellipsoid: the main body plus two smaller lobes pushed off-centre, so the outline
+    // bulges and dents like a modded tree's crown instead of reading as a rounded box. Edge cells drop out more
+    // often near the rim (missing corners), and a few cells just past the rim are kept (stray tufts).
+    let lobes: [(f32, f32, f32, f32); 2] = [0, 1].map(|_| {
+        let ang = r.f() * std::f32::consts::TAU;
+        let off = 0.35 * rh;
+        (off * ang.cos(), (r.f() - 0.3) * 0.5 * rv, off * ang.sin(), 0.65 + 0.15 * r.f())
+    });
+    // The blob's "distance": the smallest of the body's and the lobes' scaled ellipsoid distances.
+    let blob = |dx: f32, dy: f32, dz: f32| {
+        let mut e = (dx * dx + dz * dz) / (rh * rh) + (dy * dy) / (rv * rv);
+        for &(lx, ly, lz, k) in &lobes {
+            let (ax, ay, az) = (dx - lx, dy - ly, dz - lz);
+            let el = (ax * ax + az * az) / (rh * rh * k * k) + (ay * ay) / (rv * rv * k * k);
+            e = e.min(el);
+        }
+        e
+    };
+    let ri = (rh * 1.2).ceil() as i32;
+    let vi = (rv * 1.2).ceil() as i32;
     for dy in -vi..=vi {
         for dx in -ri..=ri {
             for dz in -ri..=ri {
-                let e = (dx * dx + dz * dz) as f32 / (rh * rh) + (dy * dy) as f32 / (rv * rv);
-                if e > 1.0 {
+                let (x, z) = (c.0 + dx, c.2 + dz);
+                if x.abs() > MAX_REACH || z.abs() > MAX_REACH || c.1 + dy > MAX_HEIGHT {
                     continue;
                 }
-                if e > 0.55 && r.f() < 0.2 {
+                let e = blob(dx as f32, dy as f32, dz as f32);
+                let roll = r.f();
+                if e > 1.3 {
                     continue;
                 }
-                out.push((c.0 + dx, c.1 + dy, c.2 + dz, leaf_at(r)));
+                // Just past the rim: an occasional stray tuft.
+                if e > 1.0 && roll > 0.12 {
+                    continue;
+                }
+                // The rim: drop out more the farther out, so corners go missing.
+                if e > 0.55 && e <= 1.0 && roll < 0.15 + 0.35 * (e - 0.55) / 0.45 {
+                    continue;
+                }
+                out.push((x, c.1 + dy, z, leaf_at(r)));
             }
         }
     }
