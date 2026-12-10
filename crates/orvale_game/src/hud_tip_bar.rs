@@ -120,13 +120,34 @@ fn fill(p: &Painter, poly: Vec<Pos2>, c: Color32) {
     }
 }
 
-/// A plain divider: one thin rule across the width, pixel-snapped.
+fn diamond(p: &Painter, c: Pos2, r: f32, col: Color32) {
+    p.add(Shape::convex_polygon(
+        vec![c + vec2(0.0, -r), c + vec2(r, 0.0), c + vec2(0.0, r), c + vec2(-r, 0.0)],
+        col,
+        Stroke::NONE,
+    ));
+}
+
+/// The divider: one gold diamond with a lit core in the middle, and a rule either side that fades out toward its
+/// outer end. Pixel-snapped so the rules and the diamond share one middle line.
 fn divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
+    let cx = (at.x + width / 2.0).floor() + 0.5;
     let y = (at.y + 6.0).floor() + 0.5;
-    p.line_segment(
-        [pos2(at.x, y), pos2(at.x + width, y)],
-        Stroke::new(1.0_f32, colour(mix(rgb, theme::RULE, 0.55))),
-    );
+    let rule = mix(rgb, theme::RULE, 0.3);
+    let (gap, steps) = (9.0, 24);
+    let reach = width / 2.0 - gap;
+    for side in [-1.0_f32, 1.0] {
+        for i in 0..steps {
+            let (t0, t1) = (i as f32 / steps as f32, (i + 1) as f32 / steps as f32);
+            p.line_segment(
+                [pos2(cx + side * (gap + reach * t0), y), pos2(cx + side * (gap + reach * t1), y)],
+                Stroke::new(1.0_f32, colour(rule).gamma_multiply((1.0 - t0).powf(1.3))),
+            );
+        }
+    }
+    diamond(p, pos2(cx, y), 5.5, colour(mix(rgb, [0, 0, 0], 0.45)));
+    diamond(p, pos2(cx, y), 4.5, colour(rgb));
+    diamond(p, pos2(cx, y), 2.5, colour(mix(rgb, [255, 255, 255], 0.55)));
 }
 
 /// Draws the bar with its top-left at `at`, `width` wide, and returns the height used. `id` names the bar for the
