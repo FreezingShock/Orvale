@@ -74,6 +74,7 @@ behind origin). The game starts with environment variables from the settings: `T
 - The `.bat` moves the running exes to `*.old` before a build. It now moves them back first, and deletes the `.old` copies
   only after a successful build, so an interrupted build keeps a fallback.
 - A game crash shows the crash card (`crash.rs`, words in `orvale_core::crash_report`); other errors show as a line in the status block. `crash_log.txt` (backtrace) is kept next to `last_error.txt`.
+- To test the crash card on a real machine: run the game with `TERRANE_TEST_PANIC=1` (panic) or `=device_lost` (destroys the GPU device); it fires once when the window first settles in a world (`crates/terrane_app/src/test_fault.rs`).
 - Errors show in the launcher window, not in a console. `build_log.txt` has the build output (`docs/pitfalls/build-and-run.md`).
 - Only one launcher runs at a time, by the OS lock. Do not replace the lock with a file-existence check.
 - The feed shows even when origin cannot be reached (`history` cache).

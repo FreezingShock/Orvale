@@ -610,6 +610,7 @@ impl App {
             } else if !self.startup_settled && fs.settled() {
                 self.startup_settled = true;
                 crate::startup::mark("settled");
+                crate::test_fault::fire(&gpu.device);
                 fs.note(&crate::startup::line());
             }
         }
