@@ -32,11 +32,20 @@ pub fn category(r: &Recipe) -> Cat {
             Some(Layer::Accessory(_)) | Some(Layer::Armour(_)) | None => Cat::General,
         },
         Makes::Items { key, .. } => match key {
-            "orvale:fertilizer" => Cat::Farming,
-            "brick" | "chiselled_stone" | "glass" => Cat::Mining,
+            "orvale:fertilizer" | "orvale:wheat_seeds" | "thatch" => Cat::Farming,
+            k if k.ends_with("_ingot") => Cat::Mining,
+            "brick" | "chiselled_stone" | "glass" | "sandstone" | "mossy_cobble" | "dark_brick"
+            | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" => Cat::Mining,
             "orvale:bucket" => Cat::General,
-            "plank" | "orvale:stick" | "lantern" | "glass_pane" => Cat::Carpentry,
-            k if k.ends_with("_plank") || k.ends_with("_slab") || k.ends_with("_fence") => {
+            "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame" => {
+                Cat::Carpentry
+            }
+            k if k.ends_with("_plank")
+                || k.ends_with("_slab")
+                || k.ends_with("_fence")
+                || k.ends_with("_stair_south")
+                || k.ends_with("_door") =>
+            {
                 Cat::Carpentry
             }
             _ => Cat::General,
@@ -81,9 +90,28 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:rime_diamond_ingot" => "Cold-forge a Glow Steel Ingot with a Diamond",
         "orvale:verdant_ingot" => "Smelt a Rime Diamond Ingot with an Emerald",
         "orvale:iron_bars" => "Break iron ore",
+        "orvale:gold_bars" => "Break gold ore",
+        "orvale:coal" => "Break coal ore",
+        "orvale:lapis_lazuli" => "Break lapis ore, or sift gravel",
+        "orvale:emerald" => "Break emerald ore (rare in gold ore)",
+        "orvale:iron_ingot" | "orvale:gold_ingot" => "Forge bars with coal",
         "orvale:diamond" => "Rare bonus from gravel and dark stone (Deepdelve floor)",
+        "granite" | "andesite" | "slate" | "diorite" | "calcite" => "Break the stone",
+        "coarse_dirt" | "forest_floor" | "tile" | "thatch" | "brick" => "Break it, or craft it",
+        "pebble" => "Pick up pebbles",
+        "wheat" => "Harvest ripe wheat",
+        "stripped_trunk" => "Break a village building",
+        // Anything a recipe makes is sourced by that recipe (slabs, stairs, planks of every wood).
+        k if crafted(k) => "Crafted at the grid",
         _ => return None,
     })
+}
+
+/// Whether some crafting recipe makes `key`.
+fn crafted(key: &str) -> bool {
+    recipe::list()
+        .iter()
+        .any(|r| matches!(r.makes, Makes::Items { key: k, .. } if k == key))
 }
 
 /// Every recipe in the table as a slot with its skill. A recipe the player has not unlocked yet (they unlock when a

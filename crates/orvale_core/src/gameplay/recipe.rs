@@ -46,18 +46,41 @@ impl Recipe {
     }
 }
 
-/// Every recipe: the gear recipes first, in item order, then the item recipes.
+/// Every recipe: the gear recipes first, in item order, then the hand-written item recipes, then the families built
+/// from the block tables (`recipe_sets`: slabs, stairs, doors, sticks and chests for every wood and stone). Built once.
+/// The Pack's book, the Workbench, the Hearthbook's Recipe Book and its recipe viewer all read this list.
 pub fn all() -> Vec<Recipe> {
-    let gear = data::ITEMS
-        .iter()
-        .filter(|item| !item.recipe.is_empty())
-        .map(|item| Recipe {
-            key: item.key,
-            name: item.name,
-            makes: Makes::Gear(item.key),
-            ingredients: item.recipe,
-        });
-    gear.chain(data::BLOCK_RECIPES.iter().copied()).collect()
+    list().to_vec()
+}
+
+/// The recipe list itself, built on first use.
+pub fn list() -> &'static [Recipe] {
+    static ALL: std::sync::OnceLock<Vec<Recipe>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let gear = data::ITEMS
+            .iter()
+            .filter(|item| !item.recipe.is_empty())
+            .map(|item| Recipe {
+                key: item.key,
+                name: item.name,
+                makes: Makes::Gear(item.key),
+                ingredients: item.recipe,
+            });
+        let mut out: Vec<Recipe> = gear.chain(data::BLOCK_RECIPES.iter().copied()).collect();
+        let family = super::recipe_sets::build(&out);
+        out.extend(family);
+        out
+    })
+}
+
+/// The recipe with this key, if any.
+pub fn by_key(key: &str) -> Option<Recipe> {
+    list().iter().find(|r| r.key == key).copied()
+}
+
+/// Whether `recipe` fits the Pack's 2 by 2 grid (one ingredient kind per cell). Every recipe fits the Workbench's 3 by 3.
+pub fn fits_pack(recipe: &Recipe) -> bool {
+    recipe.ingredients.len() <= 4
 }
 
 /// The recipes that make gear: the Workbench's list.
@@ -463,6 +486,32 @@ mod tests {
         let recipes = all();
         let keys: HashSet<&str> = recipes.iter().map(|r| r.key).collect();
         assert_eq!(keys.len(), recipes.len());
+    }
+
+    #[test]
+    fn no_two_recipes_take_the_same_ingredients() {
+        // The grid is shapeless: two recipes with the same kinds and counts could never be told apart.
+        let recipes = all();
+        let mut seen: Vec<(Vec<(&str, u32)>, &str)> = Vec::new();
+        for r in &recipes {
+            let mut want = r.ingredients.to_vec();
+            want.sort_unstable();
+            if let Some((_, other)) = seen.iter().find(|(w, _)| *w == want) {
+                panic!("{} and {other} take the same ingredients", r.key);
+            }
+            seen.push((want, r.key));
+        }
+    }
+
+    #[test]
+    fn every_recipe_fits_the_pack_grid() {
+        for r in all() {
+            assert!(
+                fits_pack(&r),
+                "{} has more kinds than the Pack has cells",
+                r.key
+            );
+        }
     }
 
     #[test]

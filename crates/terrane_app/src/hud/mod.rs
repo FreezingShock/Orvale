@@ -5,7 +5,7 @@
 //! figures and cubes (`draw_drops`, `draw_preview`). Nothing here touches the world directly: a block that
 //! breaks reaches it through `Msg::Broke`, and a drop leaves the world through pickup.
 
-mod craft;
+pub mod craft;
 pub mod fps;
 pub mod frame_graph;
 pub mod health;
@@ -215,6 +215,9 @@ pub struct Hud {
     /// A text field in the book (the recipe viewer's search) has the keyboard. The game then plays no keys but Escape,
     /// the way it does while the crafting or creative search is open. The book sets it each frame it draws.
     pub menu_typing: bool,
+    /// An item page the book should turn to the next frame it draws: a right-click on a recipe in the crafting
+    /// window sets it with the book's face, and the game's book takes it.
+    pub book_jump: Option<&'static str>,
     /// The first visible row of the creative grid (the target).
     pub creative_scroll: usize,
     /// The grid's scroll as it eases toward `creative_scroll`, in rows.
