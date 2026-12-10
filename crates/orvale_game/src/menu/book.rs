@@ -2480,7 +2480,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                 SlotReward::Recipe(name) => {
                     let g = crate::hud_tip::tagged_galley(
                         &p,
-                        &format!("&9{name} &7recipe"),
+                        &format!("&9{name} &7Recipe"),
                         terrane_app::menu::tooltip::LINE_SIZE,
                         f32::INFINITY,
                         theme::CREAM,
