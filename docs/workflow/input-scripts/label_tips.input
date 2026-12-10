@@ -1,0 +1,47 @@
+# Label tooltips (10 Dec): the Pack's face buttons, its crafting button and the creative tabs show the shared label
+# tip at the pointer, in the item tooltips' style (accent edge, coloured title, key pill, tagged lines). Shots only.
+# Window 1280x720. Needs `cheats = true` for /gamemode.
+wait_ms 3000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 2500
+key tap KeyE
+wait 10
+wait_ms 2000
+expect pack open
+mouse move 867 88
+wait 4
+mouse move 869 92
+wait 10
+shot tip_face_book
+mouse move 755 88
+wait 4
+mouse move 757 92
+wait 10
+shot tip_craft
+key tap Escape
+wait 8
+chat open
+chat type /gamemode creative
+chat send
+wait 10
+key tap KeyE
+wait 10
+wait_ms 2000
+expect pack open
+mouse move 449 142
+wait 4
+mouse move 451 145
+wait 10
+shot tip_tab_blocks
+mouse move 867 88
+wait 4
+mouse move 869 92
+wait 10
+shot tip_face_creative
+key tap Escape
+wait 8
+log done
+quit

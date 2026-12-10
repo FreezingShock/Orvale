@@ -58,6 +58,8 @@ pub struct Palette {
     pub granite: BlockId,
     pub andesite: BlockId,
     pub slate: BlockId,
+    pub diorite: BlockId,
+    pub calcite: BlockId,
 }
 
 impl Palette {
@@ -68,6 +70,8 @@ impl Palette {
         granite: 0,
         andesite: 0,
         slate: 0,
+        diorite: 0,
+        calcite: 0,
     };
 }
 
@@ -115,6 +119,8 @@ pub trait PlantContent: Sync {
     /// so a placed plant looks the same however its chunk loads. `near(dx, dy, dz)` reads the block at an offset of at
     /// most one cell in each axis from (`x`, `y`, `z`), for a prop that joins its neighbours (a fence); it is the
     /// chunk's padded view, so it reads the same across a chunk border. `None` draws nothing.
+    // The prop hook takes the plan, the cell, the column, the block and the neighbour reader: one argument each.
+    #[allow(clippy::too_many_arguments)]
     fn placed(
         &self,
         plan: &WorldPlan,
@@ -130,6 +136,7 @@ pub trait PlantContent: Sync {
     }
     /// More props for the same placed block, pushed to `out`: the rails of a fence that join the post `placed`
     /// returned. Same rules as `placed`. Draws nothing by default.
+    #[allow(clippy::too_many_arguments)]
     fn placed_more(
         &self,
         plan: &WorldPlan,

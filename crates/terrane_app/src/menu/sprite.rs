@@ -6,6 +6,8 @@ use egui::{Color32, Painter, Pos2, Rect, Vec2};
 
 /// One sprite: twelve rows of twelve characters. `.` is clear; `color` says what each other character draws.
 pub type Grid = [&'static str; 12];
+/// One one-colour glyph of any size: rows of equal length, `X` main, `x` light, `d` shade, `.` clear. A `Grid` is one.
+pub type Mono = [&'static str];
 /// The colour of a sprite character, or None for clear.
 pub type Palette = fn(char) -> Option<Rgb>;
 
@@ -75,20 +77,26 @@ fn grey_of(c: Rgb) -> Rgb {
 /// Draws a one-colour glyph: `X` is `main`, `x` a light edge toward white, `d` a shade. Under it, the same glyph in a
 /// dark version of `main` sits one cell down and right: a hard 1 cell drop shadow. Every cell is a whole number of
 /// points at an integer `px`, with no outline and no smoothing, so the edges stay crisp.
-pub fn draw_mono(p: &Painter, s: &Grid, main: Rgb, at: Pos2, px: f32) {
+pub fn draw_mono(p: &Painter, s: &Mono, main: Rgb, at: Pos2, px: f32) {
     let light = lerp(main, [255, 255, 255], 0.35);
     let shade = lerp(main, [0, 0, 0], 0.55);
     let ink = lerp(main, [0, 0, 0], 0.7);
-    let cell = |x: usize, y: usize, off: f32| {
-        Rect::from_min_size(
-            at + Vec2::new(x as f32 * px + off, y as f32 * px + off),
-            Vec2::splat(px),
-        )
+    // One mesh of plain quads, not a rect_filled per cell: egui's rectangle path drops a cell of one point or less,
+    // which erased the 28 pixel icons drawn at a point a pixel.
+    let mut mesh = egui::Mesh::default();
+    let mut cell = |x: usize, y: usize, off: f32, c: Rgb| {
+        mesh.add_colored_rect(
+            Rect::from_min_size(
+                at + Vec2::new(x as f32 * px + off, y as f32 * px + off),
+                Vec2::splat(px),
+            ),
+            col(c, 1.0),
+        );
     };
     for (y, row) in s.iter().enumerate() {
         for (x, ch) in row.bytes().enumerate() {
             if ch != b'.' {
-                p.rect_filled(cell(x, y, px), 0.0, col(ink, 1.0));
+                cell(x, y, px, ink);
             }
         }
     }
@@ -100,7 +108,8 @@ pub fn draw_mono(p: &Painter, s: &Grid, main: Rgb, at: Pos2, px: f32) {
                 b'd' => shade,
                 _ => continue,
             };
-            p.rect_filled(cell(x, y, 0.0), 0.0, col(c, 1.0));
+            cell(x, y, 0.0, c);
         }
     }
+    p.add(egui::Shape::mesh(mesh));
 }

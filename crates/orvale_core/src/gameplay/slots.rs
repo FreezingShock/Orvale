@@ -15,6 +15,31 @@ use super::profile::Profile;
 /// The 2 by 2 crafting grid: each cell is a material key and how many of it, or empty.
 pub type Grid = [Option<(&'static str, u32)>; 4];
 
+/// One crafting cell: a material key and how many of it, or empty. The rules below take any run of cells, so the
+/// Pack's 2 by 2 grid and the Hearthbook Workbench's 3 by 3 grid share them.
+pub type Cell = Option<(&'static str, u32)>;
+/// The HUD keeps every crafting cell in one row: the Pack's four first (`Slot::Craft(0)` to `Craft(3)`), then the
+/// Workbench's nine (`Slot::Craft(BENCH)` on). Both are real slots: what sits in them has left the bag.
+pub const PACK_CELLS: usize = 4;
+/// The index of the Workbench's first cell.
+pub const BENCH: usize = PACK_CELLS;
+pub const BENCH_CELLS: usize = 9;
+pub const CELLS: usize = PACK_CELLS + BENCH_CELLS;
+/// Every crafting cell the HUD holds.
+pub type AllCells = [Cell; CELLS];
+
+/// The Pack's four cells out of the whole row.
+pub fn pack_cells(all: &AllCells) -> &Grid {
+    all[..PACK_CELLS].try_into().expect("four pack cells")
+}
+
+/// The Pack's four cells out of the whole row, to change.
+pub fn pack_cells_mut(all: &mut AllCells) -> &mut Grid {
+    (&mut all[..PACK_CELLS])
+        .try_into()
+        .expect("four pack cells")
+}
+
 /// A slot in the Pack, the hotbar or the crafting grid. `Bag` and `Hotbar` hold the bag index and the hotbar key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Slot {
@@ -36,7 +61,7 @@ pub fn bag_of(slot: Slot, profile: &Profile) -> Option<usize> {
 }
 
 /// The stack a slot shows, if any.
-pub fn source_stack(grid: &Grid, profile: &Profile, slot: Slot) -> Option<Stack> {
+pub fn source_stack(grid: &[Cell], profile: &Profile, slot: Slot) -> Option<Stack> {
     match slot {
         Slot::Bag(_) | Slot::Hotbar(_) => bag_of(slot, profile)
             .and_then(|a| profile.inventory.get(a))
@@ -111,7 +136,7 @@ fn split(held: Stack, one: bool) -> (Stack, Option<Stack>) {
 
 /// Click pickup. Takes the whole stack from `from`, or one item when `one` is set, and returns it for the hand.
 /// Nothing is taken from an empty slot. The slot keeps the rest. A crafting cell gives its material back like a bag slot.
-pub fn pick(grid: &mut Grid, profile: &mut Profile, from: Slot, one: bool) -> Option<Stack> {
+pub fn pick(grid: &mut [Cell], profile: &mut Profile, from: Slot, one: bool) -> Option<Stack> {
     match from {
         Slot::Craft(c) => {
             let (key, count) = grid[c]?;
@@ -141,7 +166,7 @@ pub fn pick(grid: &mut Grid, profile: &mut Profile, from: Slot, one: bool) -> Op
 /// fits, and the piece it replaces comes into the hand. A crafting cell takes the kind of a material, and the hand
 /// keeps it.
 pub fn place_held(
-    grid: &mut Grid,
+    grid: &mut [Cell],
     profile: &mut Profile,
     hand: &mut Option<Stack>,
     to: Slot,
@@ -253,7 +278,7 @@ pub fn stow(profile: &mut Profile, held: Stack) -> Result<(), Stack> {
 }
 
 /// Makes the change a drop asks for. Returns false, and changes nothing, when the stack cannot go there.
-pub fn apply(grid: &mut Grid, profile: &mut Profile, from: Slot, to: Slot) -> bool {
+pub fn apply(grid: &mut [Cell], profile: &mut Profile, from: Slot, to: Slot) -> bool {
     if from == to {
         return false;
     }
@@ -467,7 +492,7 @@ fn join(rest: Option<Stack>, left: Option<Stack>) -> Option<Stack> {
 
 /// A crafting cell's stack dropped on a bag or hotbar slot: moved, merged or swapped. Gear in the target refuses it,
 /// because a cell holds only materials.
-fn cell_to_bag(grid: &mut Grid, profile: &mut Profile, s: usize, to: Slot, stack: Stack) -> bool {
+fn cell_to_bag(grid: &mut [Cell], profile: &mut Profile, s: usize, to: Slot, stack: Stack) -> bool {
     let Some(b) = bag_of(to, profile) else {
         return false;
     };
@@ -486,7 +511,7 @@ fn cell_to_bag(grid: &mut Grid, profile: &mut Profile, s: usize, to: Slot, stack
 /// Where a shift-click sends a stack, Minecraft's way: a bag stack moves between the hotbar and the storage rows
 /// (armour goes on instead), a stack in a crafting cell or a gear slot goes back to the bag. The grid is never a
 /// target of a shift-click. Returns true when something moved.
-pub fn shift_move(grid: &mut Grid, profile: &mut Profile, from: Slot) -> bool {
+pub fn shift_move(grid: &mut [Cell], profile: &mut Profile, from: Slot) -> bool {
     let Some(stack) = source_stack(grid, profile, from) else {
         return false;
     };
@@ -592,7 +617,7 @@ fn move_into(profile: &mut Profile, a: usize, stack: Stack, targets: &[usize]) -
 
 /// Puts every crafting cell's stack back in the bag when the Pack closes. A cell the bag has no room for keeps its
 /// stack. Returns true when every cell is empty afterwards.
-pub fn return_grid(grid: &mut Grid, profile: &mut Profile) -> bool {
+pub fn return_grid(grid: &mut [Cell], profile: &mut Profile) -> bool {
     for cell in grid.iter_mut() {
         if let Some((key, count)) = *cell {
             if profile.inventory.add_material(key, count).is_ok() {
@@ -1179,7 +1204,7 @@ mod grid_tests {
     }
 
     /// Every item of `key` anywhere: bag, grid and hand.
-    fn total(grid: &Grid, profile: &Profile, hand: &Option<Stack>, key: &str) -> u32 {
+    fn total(grid: &[Cell], profile: &Profile, hand: &Option<Stack>, key: &str) -> u32 {
         let cells: u32 = grid
             .iter()
             .flatten()

@@ -9,10 +9,7 @@
 use super::pack::panel;
 use super::{body, colour, display, Hud};
 use crate::menu::{liquid, look};
-use egui::{
-    pos2, vec2, Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke,
-    StrokeKind, TextEdit,
-};
+use egui::{pos2, vec2, Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, TextEdit};
 use orvale_core::gameplay::inventory::Stack;
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::recipe::{self, Recipe};
@@ -62,21 +59,22 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
     if hud.craft_t.step(dt) {
         ctx.request_repaint();
     }
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let away = (1.0 - hud.craft_t.eased(motion::out_cubic)) * SLIDE_PX;
     let x = (pack.right() + GAP_TO_PACK + away).min(screen.right() - W - 12.0);
     let o = pos2(x, pack.center().y - H * 0.5);
     let rows = recipe::book(
         profile,
         hud.creative_mode,
-        &hud.grid,
+        orvale_core::gameplay::slots::pack_cells(&hud.grid),
         &hud.craft_search,
         hud.craft_craftable,
     );
     let mut fill: Option<(Recipe, bool)> = None;
+    let mut jump: Option<&'static str> = None;
     let mut hovered: Option<(Recipe, u32)> = None;
 
-    egui::Area::new(Id::new("hud_craft"))
+    egui::Area::new(Id::unique("hud_craft"))
         .fixed_pos(o)
         .order(Order::Middle)
         .fade_in(false)
@@ -120,7 +118,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
                     o + vec2(PAD + n as f32 * 100.0, TOGGLE_TOP),
                     vec2(94.0, 28.0),
                 );
-                let resp = ui.interact(chip, Id::new(("book_toggle", n)), Sense::click());
+                let resp = ui.interact(chip, Id::unique(("book_toggle", n)), Sense::click());
                 let on = hud.craft_craftable != all;
                 look::chamfer_fill(
                     &p,
@@ -170,7 +168,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
                 .pointer_hover_pos()
                 .is_some_and(|pos| Rect::from_min_size(o, vec2(W, H)).contains(pos));
             if over {
-                hud.craft_scroll -= ctx.input(|i| i.raw_scroll_delta.y);
+                hud.craft_scroll -= ctx.input(|i| i.smooth_scroll_delta.y);
             }
             hud.craft_scroll = hud.craft_scroll.clamp(0.0, max_scroll);
             let clipped = p.with_clip_rect(list);
@@ -202,7 +200,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
                 }
                 let resp = ui.interact(
                     cell.intersect(list),
-                    Id::new(("book_slot", r.key)),
+                    Id::unique(("book_slot", r.key)),
                     Sense::click(),
                 );
                 let stack = slot_stack(r);
@@ -239,6 +237,10 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
                 if resp.clicked() {
                     let shift = hud.shift_held || ctx.input(|i| i.modifiers.shift);
                     fill = Some((*r, shift));
+                }
+                if resp.secondary_clicked() {
+                    // Right-click: the recipe's item page in the Hearthbook (made, used in, raw cost).
+                    jump = Some(item_key(r));
                 }
             }
 
@@ -294,7 +296,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
                 ("Not enough materials in the bag.", colour(theme::EMBER))
             } else {
                 (
-                    "Click fills the grid. Shift-click, the most.",
+                    "Click: fill. Shift: most. Right-click: page.",
                     colour(theme::FAINT),
                 )
             };
@@ -314,45 +316,45 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
         }
     }
     if let Some((r, max)) = fill {
-        hud.craft_pick = Some(r.key);
-        let times = recipe::fill_cells(&r, &mut hud.grid, &mut profile.inventory, max);
-        hud.craft_failed = times == 0;
-        if times > 0 {
-            hud.grid_prefer = Some(r.key);
-            hud.cues.push(orvale_core::sound::Event::SlotClick);
-        }
+        fill_pack(hud, profile, &r, max);
+    }
+    if let Some(key) = jump {
+        hud.book_jump = Some(key);
+        hud.set_book_open(true);
     }
 }
 
-/// The crafting button: an anvil in ember on a well. It is lit while hovered or while the window is open.
-pub fn paint_button(p: &Painter, r: Rect, hovered: bool, open: bool) {
-    // The same sharp, chamfered stone face as the Hearthbook's raised tiles: cut corners, a lit top edge, a
-    // shaded foot, and a double frame (outer line, inner rule).
-    let fill = if hovered || open {
-        theme::HAZE
-    } else {
-        theme::PANEL
-    };
-    let cut = 6.0;
-    look::chamfer_fill(p, r, cut, colour(fill));
-    look::bevel(
-        p,
+/// The key of the item a recipe makes: the page the Hearthbook's recipe viewer shows for it.
+pub fn item_key(r: &Recipe) -> &'static str {
+    match r.makes {
+        recipe::Makes::Gear(key) | recipe::Makes::Items { key, .. } => key,
+    }
+}
+
+/// Fills the Pack's 2 by 2 grid for `r` from the bag (`max`: as many batches as it holds) and marks it picked, so the
+/// window shows its needs and the output crafts it. Shared by a click here and the Hearthbook's "Fill the Pack grid".
+/// Returns the batches the grid now holds; 0 leaves the grid as it was and shows the window's short-of note.
+pub fn fill_pack(hud: &mut Hud, profile: &mut Profile, r: &Recipe, max: bool) -> u32 {
+    hud.craft_pick = Some(r.key);
+    let times = recipe::fill_cells(
         r,
-        cut,
-        colour(theme::STROKE),
-        if open { 0.4 } else { 0.22 },
+        orvale_core::gameplay::slots::pack_cells_mut(&mut hud.grid),
+        &mut profile.inventory,
+        max,
     );
-    look::chamfer_line(
-        p,
-        r.shrink(theme::PANEL_FRAME_INSET),
-        (cut - theme::PANEL_FRAME_INSET).max(1.0),
-        Stroke::new(1.0_f32, colour(theme::RULE)),
-    );
-    // The anvil: a 12 by 12 sprite drawn like the Hearthbook's icons. Each pixel is a palette colour, with a dark
-    // outline and light from the top left, so the anvil has the same edges and depth as the book's sprites.
-    let (ox, oy) = (r.left() + 1.0, r.top() + 1.0);
-    let px = (r.width() - 2.0) / 14.0;
-    draw_anvil(p, pos2(ox, oy), px);
+    hud.craft_failed = times == 0;
+    if times > 0 {
+        hud.grid_prefer = Some(r.key);
+        hud.cues.push(orvale_core::sound::Event::SlotClick);
+    }
+    times
+}
+
+/// The crafting icon: the anvil sprite centred on `at`, `px` points a pixel, the same size as the Pack's face icons
+/// (12 pixels across). The header's crafting button draws it on the face buttons' stone square.
+pub fn anvil_icon(p: &Painter, at: Pos2, px: f32) {
+    // `draw_anvil` takes the top-left of its 14-pixel box (the sprite and its one-pixel outline).
+    draw_anvil(p, at - vec2(7.0 * px, 7.0 * px), px);
 }
 
 /// The anvil sprite: 12 by 12, `.` is clear. `G` and `g` are the ember top, `S` and `s` the iron body.

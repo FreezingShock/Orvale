@@ -21,6 +21,7 @@ Pack's slot (50 pt, 6 pt gap, nine across). The data behind it is pure game logi
 - `crates/orvale_game/src/menu/book.rs`: the book. `Book` (page, page-change tween, Hearth Level ring tween),
   `BookPage` (Main, Tile, Track), `main_layout`, `main_view`, `page_view`, `track_view`, `head`, `tooltip`, and the
   HUD's bottom-right buttons (`hud_buttons`). `Book::draw` is the entry point.
+- `crates/orvale_game/src/menu/book/calendar.rs`: the Calendar page (season grid, Coming up list, crop line); data in `orvale_core::calendar`. Capture `hud_book_calendar`, with `+tip100` (first day) or `+tip200` (first listed event).
 - Game data (`crates/orvale_core/src/hub/`): unchanged. `Tile`, `page`, `hero`, `badge`, `tile_lines`, `skills`.
 
 ## Data flow
@@ -55,3 +56,5 @@ for the Calendar page.
 - `memory/decisions/2026/2026-12-06-hearthbook-in-the-pack.md`: this design.
 - `memory/decisions/2026/2026-12-06-hearthbook-main-layout.md`: the tile order (Storage and the blank row changed).
 - `docs/game/HEARTHBOOK.md`: the design note (game content).
+- Recipe viewer (10 Dec): `BookPage::Item(key)`, `Book.viewer: viewer::State` (query, stars, tab, card, trail), pages in `menu/book/viewer.rs`, data in `orvale_core::hub::viewer`. `go()` keeps the item trail; `back()` pops it. Stars set through `Nav.star`. A search hit from the options menu lands via `Book::land_on` and `Act::OpenBook` (`menu/recipe_hits.rs`). `Hud.menu_typing` makes the app swallow keys while the book's search box has the keyboard. Decision: `memory/decisions/2026/2026-12-10-recipe-viewer.md`.
+

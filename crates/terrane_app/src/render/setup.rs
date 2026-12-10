@@ -13,7 +13,7 @@ impl Gpu {
         // The sprite library is meshed while the adapter, device and shaders are set up (see below).
         let lib_job = std::thread::spawn(orvale_core::sprites::world_library);
         let size = window.inner_size();
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance
             .create_surface(window.clone())
             .expect("Orvale could not create a window surface for the GPU. Update the graphics driver and try again.");
@@ -22,17 +22,23 @@ impl Gpu {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 compatible_surface: Some(&surface),
                 force_fallback_adapter: false,
+                apply_limit_buckets: false,
             })
             .await
             .expect("No graphics adapter found. Orvale needs a GPU with Vulkan, Direct3D 12 or Metal, and an up-to-date driver.");
         startup::mark("adapter");
         startup::set_backend(&format!("{:?}", adapter.get_info().backend));
+        startup::set_adapter(&adapter.get_info().name);
         // Multi-draw is an optional feature. Ask for it only where the culler will use it.
         let cull_mode = gpu_cull::Mode::from_env();
         // Indirect draws also need a non-zero first instance, which carries the level of detail.
-        let indirect = adapter
-            .features()
-            .contains(wgpu::Features::MULTI_DRAW_INDIRECT)
+        // wgpu 30 dropped Features::MULTI_DRAW_INDIRECT: multi_draw_indirect is now gated by the
+        // INDIRECT_EXECUTION downlevel flag, so that flag decides instead.
+        let indirect = !crate::gpu_ab::no_indirect()
+            && adapter
+                .get_downlevel_capabilities()
+                .flags
+                .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION)
             && adapter
                 .features()
                 .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE);
@@ -40,7 +46,7 @@ impl Gpu {
         let timing =
             gpu_time::enabled(adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY));
         let mut features = if gpu_cull {
-            wgpu::Features::MULTI_DRAW_INDIRECT | wgpu::Features::INDIRECT_FIRST_INSTANCE
+            wgpu::Features::INDIRECT_FIRST_INSTANCE
         } else {
             wgpu::Features::empty()
         };
@@ -51,9 +57,13 @@ impl Gpu {
             .request_device(
                 &wgpu::DeviceDescriptor {
                     required_features: features,
+                    memory_hints: if crate::gpu_ab::memory_usage_hint() {
+                        wgpu::MemoryHints::MemoryUsage
+                    } else {
+                        Default::default()
+                    },
                     ..Default::default()
                 },
-                None,
             )
             .await
             .expect("The GPU refused Orvale's device request. Update the graphics driver and try again.");
@@ -76,6 +86,9 @@ impl Gpu {
         }
         // Vsync on by default: each frame waits for the monitor's refresh, so nothing tears.
         config.present_mode = pacing::present_mode(true, &caps.present_modes);
+        if let Some(n) = crate::gpu_ab::frame_latency() {
+            config.desired_maximum_frame_latency = n;
+        }
         surface.configure(&device, &config);
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -188,13 +201,32 @@ impl Gpu {
         let shadow_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: None,
-                bind_group_layouts: &[&layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
             });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[&layout, &shadow_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&layout), Some(&shadow_layout)],
+            immediate_size: 0,
+        });
+        // The chunk pipelines also read the fringe table of their page (group 2, see `pool::Page`).
+        let fringe_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("chunk fringe"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let chunk_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&layout), Some(&shadow_layout), Some(&fringe_layout)],
+            immediate_size: 0,
         });
         let targets = [Some(wgpu::ColorTargetState {
             format: config.format,
@@ -213,15 +245,15 @@ impl Gpu {
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_shadow"),
-                buffers: &[vertex_layout.clone()],
+                buffers: &[Some(vertex_layout.clone())],
                 compilation_options: Default::default(),
             },
             fragment: None,
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::LessEqual,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: Default::default(),
                 bias: wgpu::DepthBiasState {
                     constant: 2,
@@ -230,7 +262,7 @@ impl Gpu {
                 },
             }),
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
         startup::mark("shadow_pipe");
@@ -253,11 +285,11 @@ impl Gpu {
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_outline"),
-                    buffers: &[wgpu::VertexBufferLayout {
+                    buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: 12,
                         step_mode: wgpu::VertexStepMode::Vertex,
                         attributes: &outline_attrs,
-                    }],
+                    })],
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -272,13 +304,13 @@ impl Gpu {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::LessEqual,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache: None,
             })
         };
@@ -298,7 +330,7 @@ impl Gpu {
             let world = s.spawn(|| {
                 let p = make_pipeline(
                     &device,
-                    &pipeline_layout,
+                    &chunk_layout,
                     &shader,
                     &targets,
                     "world",
@@ -317,7 +349,7 @@ impl Gpu {
             let leaf = s.spawn(|| {
                 let p = make_pipeline(
                     &device,
-                    &pipeline_layout,
+                    &chunk_layout,
                     &shader,
                     &targets,
                     "leaf",
@@ -470,6 +502,26 @@ impl Gpu {
         props.set_traits(&traits);
         sea_props.set_traits(&traits);
         let depth = make_depth(&device, &config);
+        let mut godrays = crate::godrays::Pass::new(
+            &device,
+            config.format,
+            &layout,
+            &std::env::var("TERRANE_GODRAYS").unwrap_or_default(),
+            crate::godrays::half_for(&std::env::var("TERRANE_GODRAYS_HALF").unwrap_or_default()),
+        );
+        godrays.set_depth(&device, &depth, config.width, config.height);
+        let sky_half =
+            crate::sky_half::enabled_for(&std::env::var("TERRANE_SKY_HALF").unwrap_or_default())
+                .then(|| {
+                    crate::sky_half::Pass::new(
+                        &device,
+                        config.format,
+                        &layout,
+                        &depth,
+                        config.width,
+                        config.height,
+                    )
+                });
         let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
         let ui = terrane_ui::Ui::new(&window, &device, config.format);
@@ -485,6 +537,8 @@ impl Gpu {
             queue,
             config,
             depth,
+            godrays,
+            sky_half,
             world_pipeline,
             leaf_pipeline,
             sky_pipeline,
@@ -494,7 +548,7 @@ impl Gpu {
             shadow_view,
             shadow_bind,
             shadow_pipeline,
-            pool: pool::Pool::new(),
+            pool: pool::Pool::configured(fringe_layout.clone(), crate::block_art::blend_enabled()),
             culler,
             cull_mode,
             calls: 0,

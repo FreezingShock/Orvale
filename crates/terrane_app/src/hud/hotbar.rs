@@ -277,7 +277,7 @@ fn paint_rarity(p: &Painter, r: Rect, rgb: Rgb, alpha: f32, look: RarityLook) {
             // An L of two points at each corner of the lined border.
             let q = r.shrink(4.0);
             const ARM: f32 = 6.0;
-            let stroke = Stroke::new(2.0, full);
+            let stroke = Stroke::new(2.0_f32, full);
             for (x, y, dx, dy) in [
                 (q.left(), q.top(), 1.0, 1.0),
                 (q.right(), q.top(), -1.0, 1.0),
@@ -344,7 +344,7 @@ pub fn paint_cell(p: &Painter, r: Rect, cell: &Cell, item: impl FnOnce(&Painter,
             r.left_top() + vec2(5.0, 3.0),
             Align2::LEFT_TOP,
             k.to_string(),
-            FontId::proportional(13.0),
+            FontId::proportional(14.0),
             c(if cell.selected { l.glow } else { l.muted }, 1.0),
         );
     }

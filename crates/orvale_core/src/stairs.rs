@@ -14,33 +14,19 @@
 //! makes an outer corner, and a stair of the same facing and half on the far side of the neighbour breaks the rule.
 //! Coordinates are in sixteenths of a cell (`GRID`), the same 16 grid the fine-voxel props use.
 use crate::blocks::{FIRST_STAIR_ID, STAIR_BASES, STAIR_STATES};
-use std::sync::OnceLock;
 use terrane_core::{
     block::{BlockId, Boxes, MAX_BOXES},
-    fine::{Prop, Voxel},
+    fine::Voxel,
     model::Dir,
 };
 
 /// The facing of each stair state, in the order the block names are listed (`blocks::STAIR_NAMES`).
 const FACES: [Dir; 4] = [Dir::South, Dir::North, Dir::East, Dir::West];
-/// The five shapes, in the order of the sprite names.
-const SHAPES: [Shape; 5] = [
-    Shape::Straight,
-    Shape::InnerLeft,
-    Shape::InnerRight,
-    Shape::OuterLeft,
-    Shape::OuterRight,
-];
-
 fn face_index(d: Dir) -> usize {
     FACES
         .iter()
         .position(|&f| f == d)
         .expect("a stair faces a side")
-}
-
-fn shape_index(s: Shape) -> usize {
-    SHAPES.iter().position(|&x| x == s).expect("a known shape")
 }
 
 /// The material and state of a stair block: `None` for any other block.
@@ -127,27 +113,6 @@ pub fn register_shapes() {
     terrane_core::block::set_shape_rule(collision_rule);
 }
 
-/// The sprite names: one per material, stair state and shape, `stair_<material>_<state>_<shape>`.
-fn sprite_names() -> &'static [&'static str] {
-    static NAMES: OnceLock<Vec<&'static str>> = OnceLock::new();
-    NAMES.get_or_init(|| {
-        let mut v = Vec::new();
-        for m in 0..STAIR_BASES.len() {
-            for k in 0..STAIR_STATES {
-                for s in 0..SHAPES.len() {
-                    v.push(&*Box::leak(format!("stair_{m}_{k}_{s}").into_boxed_str()));
-                }
-            }
-        }
-        v
-    })
-}
-
-fn sprite_index(m: usize, s: Stair, shape: Shape) -> usize {
-    let k = face_index(s.facing) * 2 + usize::from(s.half == Half::Top);
-    (m * STAIR_STATES + k) * SHAPES.len() + shape_index(shape)
-}
-
 /// The colours of material `m`'s stairs: the block's base, the lit tread and the shaded riser.
 fn palette(m: usize) -> ([u8; 3], [u8; 3], [u8; 3]) {
     let id = crate::blocks::REGISTRY
@@ -161,7 +126,18 @@ fn palette(m: usize) -> ([u8; 3], [u8; 3], [u8; 3]) {
     )
 }
 
-/// The item's voxels: the material's south-facing bottom stair, straight (the bag's form, held and in the icon).
+/// The boxes of the bag's form: the material's south-facing bottom stair, straight (held and in the icon).
+pub fn item_boxes() -> Vec<[f32; 6]> {
+    boxes(
+        Stair {
+            facing: Dir::South,
+            half: Half::Bottom,
+        },
+        Shape::Straight,
+    )
+}
+
+/// The item's voxels, the old flat-colour form (kept for the fine-voxel check in `stairbench`-era tools).
 pub fn item_voxels(m: usize) -> Vec<Voxel> {
     let (base, top, front) = palette(m);
     voxels(
@@ -176,53 +152,8 @@ pub fn item_voxels(m: usize) -> Vec<Voxel> {
     )
 }
 
-/// Every stair sprite, for the sprite index (`sprites::all`).
-pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
-    let names = sprite_names();
-    let mut out = Vec::with_capacity(names.len());
-    for m in 0..STAIR_BASES.len() {
-        let (base, top, front) = palette(m);
-        for f in FACES {
-            for half in [Half::Bottom, Half::Top] {
-                let me = Stair { facing: f, half };
-                for shape in SHAPES {
-                    let k = sprite_index(m, me, shape);
-                    out.push((names[k], voxels(me, shape, base, top, front)));
-                }
-            }
-        }
-    }
-    out
-}
-
 fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
     std::array::from_fn(|k| (a[k] as f32 + (b[k] as f32 - a[k] as f32) * t).round() as u8)
-}
-
-/// The sprite id of a stair in the sprite index, from a table built once.
-fn sprite_id(m: usize, s: Stair, shape: Shape) -> Option<u32> {
-    static IDS: OnceLock<Vec<Option<u32>>> = OnceLock::new();
-    let ids = IDS.get_or_init(|| {
-        let index = crate::ground::sprites();
-        sprite_names()
-            .iter()
-            .map(|n| index.get(n, None, 1))
-            .collect()
-    });
-    ids[sprite_index(m, s, shape)]
-}
-
-/// The prop a placed stair draws: its sprite for its shape (from its neighbours).
-pub fn prop(
-    block: BlockId,
-    x: i32,
-    y: i32,
-    z: i32,
-    near: &dyn Fn(i32, i32, i32) -> BlockId,
-) -> Option<Prop> {
-    let (m, _) = stair_of(block)?;
-    let (me, shape) = shape_at(block, near)?;
-    Some(Prop::at(x, y, z, sprite_id(m, me, shape)?))
 }
 
 /// The stair a click places: the clicked face and the height of the hit pick the half, the look picks the facing.
@@ -261,10 +192,6 @@ pub fn left_of(d: Dir) -> [i32; 2] {
     [dz, -dx]
 }
 
-fn add(a: [i32; 2], b: [i32; 2]) -> [i32; 2] {
-    [a[0] + b[0], a[1] + b[1]]
-}
-
 fn perpendicular(a: Dir, b: Dir) -> bool {
     let [ax, az] = a.step();
     let [bx, bz] = b.step();
@@ -288,10 +215,11 @@ pub fn shape_of(me: Stair, stair_at: &mut dyn FnMut(i32, i32) -> Option<Stair>) 
             };
             let blocked = back_of_front.is_some_and(|s| s.half == me.half && s.facing == me.facing);
             if !blocked {
+                // The extra quarter goes on the side the front stair's HIGH side is on, so the steps meet.
                 return if f1 == turn_left(me.facing) {
-                    Shape::InnerLeft
-                } else {
                     Shape::InnerRight
+                } else {
+                    Shape::InnerLeft
                 };
             }
         }
@@ -307,10 +235,11 @@ pub fn shape_of(me: Stair, stair_at: &mut dyn FnMut(i32, i32) -> Option<Stair>) 
             };
             let blocked = beyond.is_some_and(|s| s.half == me.half && s.facing == me.facing);
             if !blocked {
+                // The quarter step sits on the side the back stair's HIGH side is on, so the steps meet.
                 return if f2 == turn_left(me.facing) {
-                    Shape::OuterLeft
-                } else {
                     Shape::OuterRight
+                } else {
+                    Shape::OuterLeft
                 };
             }
         }
@@ -800,5 +729,90 @@ mod tests {
         assert_eq!(place_from([1, 0, 0], 0.2, Dir::East).half, Half::Bottom);
         // Facing is toward the player: looking east, the low step is on the west side.
         assert_eq!(place_from([0, 1, 0], 0.0, Dir::East).facing, Dir::West);
+    }
+}
+
+#[cfg(test)]
+mod corner_tests {
+    use super::*;
+
+    fn st(f: Dir, h: Half) -> Stair {
+        Stair { facing: f, half: h }
+    }
+
+    /// Centre of the step footprint in block units relative to the cell centre.
+    fn step_centre(me: Stair, shape: Shape) -> [f32; 2] {
+        let (mut sx, mut sz, mut n) = (0.0, 0.0, 0.0);
+        for z in 0..GRID {
+            for x in 0..GRID {
+                if step_covers(me.facing, shape, x, z) {
+                    sx += x as f32 + 0.5 - 8.0;
+                    sz += z as f32 + 0.5 - 8.0;
+                    n += 1.0;
+                }
+            }
+        }
+        [sx / n, sz / n]
+    }
+
+    /// An outer corner's step must lean toward the high side of the stair behind it, and an inner corner's extra
+    /// quarter toward the high side of the stair in front, so the two steps meet.
+    #[test]
+    fn corners_lean_toward_the_neighbours_high_side() {
+        for me_f in Dir::ALL {
+            for nb_f in Dir::ALL {
+                if !perpendicular(me_f, nb_f) {
+                    continue;
+                }
+                let me = st(me_f, Half::Bottom);
+                let nb = st(nb_f, Half::Bottom);
+                let high = nb_f.opposite().step();
+                for (off, outer) in [(me_f.opposite().step(), true), (me_f.step(), false)] {
+                    let mut at = |dx: i32, dz: i32| ([dx, dz] == off).then_some(nb);
+                    let shape = shape_of(me, &mut at);
+                    assert!(
+                        !matches!(shape, Shape::Straight),
+                        "{me_f:?} {nb_f:?} {outer}"
+                    );
+                    let c = step_centre(me, shape);
+                    let straight = step_centre(me, Shape::Straight);
+                    let shift = [c[0] - straight[0], c[1] - straight[1]];
+                    // the step's centre moves along the neighbour's high axis, toward it for outer (moves toward high) ...
+                    let along = shift[0] * high[0] as f32 + shift[1] * high[1] as f32;
+                    assert!(
+                        along > 0.0,
+                        "me {me_f:?} nb {nb_f:?} outer={outer}: step shifts away from the neighbour's high side"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A run of same-facing stairs side by side stays straight, whatever the half.
+    #[test]
+    fn a_chain_of_same_facing_stairs_stays_straight() {
+        for f in Dir::ALL {
+            for h in [Half::Bottom, Half::Top] {
+                let me = st(f, h);
+                let l = left_of(f);
+                let mut at = |dx: i32, dz: i32| {
+                    let on_row = dx * f.step()[0] + dz * f.step()[1] == 0;
+                    (on_row && (dx, dz) != (0, 0)).then_some(me)
+                };
+                assert_eq!(shape_of(me, &mut at), Shape::Straight, "{f:?} {h:?} {l:?}");
+            }
+        }
+    }
+
+    /// Both halves of the cell are mirrored consistently: a corner's step is always inside the cell's back half or
+    /// next to it, and an outer corner never has more than a quarter.
+    #[test]
+    fn place_facing_is_toward_the_player() {
+        for look in Dir::ALL {
+            assert_eq!(place_from([0, 1, 0], 0.0, look).facing, look.opposite());
+            assert_eq!(place_from([0, -1, 0], 1.0, look).half, Half::Top);
+            assert_eq!(place_from([1, 0, 0], 0.7, look).half, Half::Top);
+            assert_eq!(place_from([1, 0, 0], 0.3, look).half, Half::Bottom);
+        }
     }
 }

@@ -357,7 +357,8 @@ impl App {
             }
         }
         let first = self.player.view == Perspective::First && self.player.blend >= 0.7;
-        if !first || self.game.menu_open() || !self.mode.mode().shows_body() {
+        // The F1 hide takes the held item away with the HUD (instant, it has no edge to slide to).
+        if !first || self.game.menu_open() || !self.mode.mode().shows_body() || self.ui_hidden {
             return;
         }
         let fov = self.settings.fov_rad() * self.player.fov;
@@ -556,7 +557,7 @@ impl App {
                 self.character.time,
                 egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(screen[0], screen[1]) / ppp),
             );
-            if self.player.third() && self.input.grabbed {
+            if self.player.third() && self.input.grabbed && !self.ui_hidden {
                 crosshair(&mut frame, screen);
             }
         }
@@ -1641,8 +1642,8 @@ pub(super) fn skill_drop_count(
 /// The floating press text and, near the pad, the stat panel. Drawn in the HUD's egui pass.
 pub(super) fn buttons_ui(ctx: &egui::Context, line: &ButtonLine, ledger: &btn::Ledger, t: f32) {
     use egui::{Align2, Color32, FontFamily, FontId, Id, LayerId, Order, Pos2, Vec2};
-    let painter = ctx.layer_painter(LayerId::new(Order::Background, Id::new("button-line")));
-    let screen = ctx.screen_rect();
+    let painter = ctx.layer_painter(LayerId::new(Order::Background, Id::unique("button-line")));
+    let screen = ctx.content_rect();
     let display = |s: f32| FontId::new(s, FontFamily::Name("display".into()));
     for p in &line.popups {
         let age = (t - p.born) / POPUP_LIFE;
@@ -1702,9 +1703,9 @@ fn spans(
 /// The shrine tooltip: style 2 (sharp chamfered plate, lined border, gold accents), right of the crosshair.
 fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
     use crate::menu::look::{alpha, body_font, display_font};
-    use egui::{Align2, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
-    let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("button-tip")));
-    let screen = ctx.screen_rect();
+    use egui::{Align2, Id, LayerId, Order, Pos2, Rect, Vec2};
+    let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("button-tip")));
+    let screen = ctx.content_rect();
     let skill_c = blook::colour(tip.skill);
     let w = 330.0;
     let rows = 8.0 + tip.perks.len() as f32;
@@ -1716,7 +1717,7 @@ fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
         .unwrap_or(screen.center());
     let origin = crate::menu::tooltip::follow_pos(
         ctx,
-        Id::new("button_tip_pos"),
+        Id::unique("button_tip_pos"),
         pointer,
         Vec2::new(w, h),
         Vec2::new(16.0, 16.0),
@@ -1925,9 +1926,9 @@ pub(super) fn buttons_sidebar(
         return;
     }
     let ease = 1.0 - (1.0 - line.side).powi(3);
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let below = ctx
-        .data(|d| d.get_temp::<f32>(Id::new(TOP_LEFT_BOTTOM)))
+        .data(|d| d.get_temp::<f32>(Id::unique(TOP_LEFT_BOTTOM)))
         .map_or(screen.top() + 16.0, |b| b + 12.0);
     let w = 300.0;
     let x0 = screen.left() + 16.0 - (1.0 - ease) * (w + 20.0);
@@ -1952,11 +1953,14 @@ pub(super) fn buttons_sidebar(
     if crate::menu::liquid::on(ctx) {
         crate::menu::liquid::sheet(ctx, r);
     } else {
-        ctx.layer_painter(LayerId::new(Order::Background, Id::new("button-side-bg")))
-            .extend(look::panel_shapes(r));
+        ctx.layer_painter(LayerId::new(
+            Order::Background,
+            Id::unique("button-side-bg"),
+        ))
+        .extend(look::panel_shapes(r));
     }
     let p = ctx
-        .layer_painter(LayerId::new(Order::Foreground, Id::new("button-side")))
+        .layer_painter(LayerId::new(Order::Foreground, Id::unique("button-side")))
         .with_clip_rect(r);
     let a = ease;
     let left = r.left() + 18.0;

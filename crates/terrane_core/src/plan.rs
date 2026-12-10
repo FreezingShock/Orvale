@@ -286,9 +286,8 @@ fn carve_switchbacks(seed: u64, line: &[(f32, f32)]) -> Vec<(f32, f32)> {
                 break;
             }
         }
-        match carved {
-            Some(pts) => out.extend(pts),
-            None => {}
+        if let Some(pts) = carved {
+            out.extend(pts);
         }
         out.push(p1);
     }

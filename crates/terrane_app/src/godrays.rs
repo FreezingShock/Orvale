@@ -1,0 +1,444 @@
+//! Screen-space god rays: the sun's shafts, drawn as one additive fullscreen pass over the finished frame. The shader
+//! is godrays.wgsl. It reads the depth buffer, so it runs after the water and before the first-person hand and HUD.
+//!
+//! `TERRANE_GODRAYS` picks the quality: `off` (no pass), `low` (16 samples a pixel) or `high` (32, the default).
+//! `TERRANE_GODRAYS_HALF=1` draws the rays at half width and height into their own target and adds them to the frame
+//! with a bilinear upsample (about a quarter of the pixel work). Off by default until benched on the PC.
+//! The pass is skipped on the CPU when the sun is off screen or down, which is the same test the shader makes, so
+//! the picture does not change.
+//! Clouds block the rays through their cover along each sample's direction, and underwater the pass draws animated caustic
+//! shafts instead of sky rays.
+//! Nothing is built per light ray or per chunk, so the cost does not grow with the size of the ocean.
+
+use glam::{Mat4, Vec4};
+
+/// Samples per pixel for a `TERRANE_GODRAYS` value. Anything unknown means the default, high.
+pub fn samples_for(setting: &str) -> u32 {
+    match setting {
+        "off" | "0" => 0,
+        "low" => 16,
+        _ => 32,
+    }
+}
+
+/// True when `TERRANE_GODRAYS_HALF` turns the half-resolution path on.
+pub fn half_for(setting: &str) -> bool {
+    matches!(setting, "1" | "on" | "true" | "half")
+}
+
+/// The pass's uniform: four floats of settings, the inverse view-projection matrix, then the pixel scale
+/// (godrays.wgsl `Params`).
+const PARAMS_BYTES: u64 = 16 + 64 + 16;
+
+/// Whether the shader would draw any ray for this sun and view: the same test as godrays.wgsl (sun behind the eye,
+/// below the horizon, or far off screen, where the fade is zero). When this is false the pass is skipped on the CPU.
+pub fn sun_contributes(view_proj: [[f32; 4]; 4], sun: [f32; 3]) -> bool {
+    let c = Mat4::from_cols_array_2d(&view_proj) * Vec4::new(sun[0], sun[1], sun[2], 0.0);
+    if c.w <= 0.0 || sun[1] < -0.05 {
+        return false;
+    }
+    let off = (c.x / c.w).abs().max((c.y / c.w).abs());
+    let t = ((off - 1.0) / 1.2).clamp(0.0, 1.0);
+    let fade_off = 1.0 - t * t * (3.0 - 2.0 * t);
+    let t2 = ((sun[1] + 0.03) / 0.15).clamp(0.0, 1.0);
+    let fade_up = t2 * t2 * (3.0 - 2.0 * t2);
+    fade_off * fade_up > 0.0
+}
+
+/// The light's strength in the shader's units. Tuned by eye on the capture presets; see the session log.
+const STRENGTH: f32 = 0.22;
+
+/// The uniform the shader reads. Matches `Params` in godrays.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Params {
+    p: [f32; 4],
+    inv_vp: [[f32; 4]; 4],
+    q: [f32; 4],
+}
+
+pub struct Pass {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    params: wgpu::Buffer,
+    /// Rebuilt by `set_depth` whenever the window's depth buffer is recreated.
+    bind: Option<wgpu::BindGroup>,
+    samples: u32,
+    /// Half-resolution path (`TERRANE_GODRAYS_HALF`): the rays go to `ray_view`, then `up_pipeline` adds them.
+    half: bool,
+    format: wgpu::TextureFormat,
+    up_pipeline: wgpu::RenderPipeline,
+    ray_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    ray_view: Option<wgpu::TextureView>,
+    ray_bind: Option<wgpu::BindGroup>,
+}
+
+impl Pass {
+    /// `globals` is the layout of group 0 the world uses, so the pass binds the same frame globals.
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        globals: &wgpu::BindGroupLayout,
+        setting: &str,
+        half: bool,
+    ) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("godrays"),
+            source: wgpu::ShaderSource::Wgsl(crate::with_atmosphere!("godrays.wgsl").into()),
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("godrays"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("godrays"),
+            bind_group_layouts: &[Some(globals), Some(&layout)],
+            immediate_size: 0,
+        });
+        // Additive colour, and the destination alpha is kept: the frame's own alpha is not changed.
+        let additive = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        // No depth attachment: the pass only reads the depth buffer, so the pipeline has no depth state.
+        // Full resolution: the rays are added straight onto the frame. Half: they are written to the ray target
+        // (replace, cleared first) and `up_pipeline` adds that target onto the frame.
+        let (pipeline, targets_blend) = (
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("godrays"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_godray"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_godray"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(if half { wgpu::BlendState::REPLACE } else { additive }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            }),
+            additive,
+        );
+        let ray_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("godrays up"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let up_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("godrays up"),
+            bind_group_layouts: &[Some(globals), Some(&layout), Some(&ray_layout)],
+            immediate_size: 0,
+        });
+        let up_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("godrays up"),
+            layout: Some(&up_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_godray"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_godray_up"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(targets_blend),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("godrays up"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("godrays params"),
+            size: PARAMS_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self {
+            pipeline,
+            layout,
+            params,
+            bind: None,
+            samples: samples_for(setting),
+            half,
+            format,
+            up_pipeline,
+            ray_layout,
+            sampler,
+            ray_view: None,
+            ray_bind: None,
+        }
+    }
+
+    /// True when the pass runs at all (`TERRANE_GODRAYS` is not `off`).
+    pub fn enabled(&self) -> bool {
+        self.samples > 0
+    }
+
+    /// Point the pass at the window's depth buffer. Call it at start-up and after every resize, since the buffer is
+    /// recreated then.
+    pub fn set_depth(&mut self, device: &wgpu::Device, depth: &wgpu::TextureView, width: u32, height: u32) {
+        if self.half {
+            let view = device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("godrays half"),
+                    size: wgpu::Extent3d {
+                        width: width.div_ceil(2).max(1),
+                        height: height.div_ceil(2).max(1),
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: self.format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default());
+            self.ray_bind = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("godrays up"),
+                layout: &self.ray_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                ],
+            }));
+            self.ray_view = Some(view);
+        }
+        self.bind = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("godrays"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: self.params.as_entire_binding(),
+                },
+            ],
+        }));
+    }
+
+    /// Add the rays to the frame. The caller has begun a pass with the frame's colour view and no depth attachment,
+    /// and `globals` is the frame's group 0. `view_proj` is the frame's matrix (the same one the world uses), `time`
+    /// is the sky clock in seconds, for the slow drift of the streaks.
+    pub fn run(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        globals: &wgpu::BindGroup,
+        view_proj: [[f32; 4]; 4],
+        sun: [f32; 3],
+        underwater: bool,
+        time: f32,
+    ) {
+        let Some(bind) = &self.bind else { return };
+        // Off screen, behind the eye or down: the shader would add nothing, so do not run the pass at all.
+        if !self.enabled() || !sun_contributes(view_proj, sun) {
+            return;
+        }
+        let inv = Mat4::from_cols_array_2d(&view_proj).inverse();
+        let scale = if self.half { 2.0 } else { 1.0 };
+        let uniform = Params {
+            p: [
+                self.samples as f32,
+                if underwater { 1.0 } else { 0.0 },
+                time,
+                STRENGTH,
+            ],
+            inv_vp: inv.to_cols_array_2d(),
+            q: [scale, 0.0, 0.0, 0.0],
+        };
+        queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&uniform));
+        if self.half {
+            let (Some(ray_view), Some(ray_bind)) = (&self.ray_view, &self.ray_bind) else { return };
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("godrays half"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: ray_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, globals, &[]);
+                pass.set_bind_group(1, bind, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("godrays up"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.up_pipeline);
+            pass.set_bind_group(0, globals, &[]);
+            pass.set_bind_group(1, bind, &[]);
+            pass.set_bind_group(2, ray_bind, &[]);
+            pass.draw(0..3, 0..1);
+        } else {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("godrays"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, globals, &[]);
+            pass.set_bind_group(1, bind, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn godray_shader_parses_and_validates() {
+        let module = wgpu::naga::front::wgsl::parse_str(crate::with_atmosphere!("godrays.wgsl"))
+            .expect("godrays.wgsl does not parse");
+        wgpu::naga::valid::Validator::new(
+            wgpu::naga::valid::ValidationFlags::all(),
+            wgpu::naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .expect("godrays.wgsl does not validate");
+    }
+
+    #[test]
+    fn quality_settings_map_to_sample_counts() {
+        assert_eq!(samples_for("off"), 0);
+        assert_eq!(samples_for("0"), 0);
+        assert_eq!(samples_for("low"), 16);
+        assert_eq!(samples_for("high"), 32);
+        assert_eq!(samples_for("anything else"), 32);
+    }
+
+    #[test]
+    fn half_flag_values() {
+        assert!(half_for("1"));
+        assert!(half_for("on"));
+        assert!(!half_for(""));
+        assert!(!half_for("0"));
+    }
+
+    #[test]
+    fn sun_test_matches_the_shader_gate() {
+        // A view-projection whose w is -z, so a sun at (x, y, -1) lands at ndc (x, y) with w 1.
+        let vp = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -1.0], [0.0, 0.0, 0.0, 0.0]];
+        assert!(sun_contributes(vp, [0.0, 0.5, -1.0]), "sun up in view should contribute");
+        assert!(!sun_contributes(vp, [0.0, -0.5, -1.0]), "sun below the horizon should not");
+        assert!(!sun_contributes(vp, [50.0, 0.3, -1.0]), "sun far off screen should not");
+        assert!(!sun_contributes(vp, [0.0, 0.5, 1.0]), "sun behind the eye should not");
+    }
+}

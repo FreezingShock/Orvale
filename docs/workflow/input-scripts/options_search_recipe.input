@@ -1,0 +1,42 @@
+# Options search finds recipes: in a world, Esc opens the pause menu, Options opens, a search for an item name lists its
+# recipe (the "Recipes" crumb), and Enter on that hit closes the menus and opens the Hearthbook on the item's page.
+# Bug this catches: a recipe hit that does nothing, one that leaves the pause menu up, or a book that opens on the
+# main page. Coordinates are for 1280x720. Waits are in frames; see recipe_viewer.input for why clicks pair a move and
+# a same-frame mouse down and up.
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+# A sample player knows no recipes: two materials open the oak recipes.
+give orvale:oak_log 20
+give orvale:sap 4
+wait 3
+# Opening the Pack once lets it note which recipes the two materials unlock; a survival search lists only those.
+key tap KeyM
+wait 6
+key tap KeyM
+wait 4
+key tap Escape
+wait 10
+mouse move 640 378
+wait 3
+mouse down left
+mouse up left
+wait 10
+mouse move 870 88
+wait 3
+mouse down left
+mouse up left
+wait 6
+menu type oak axe
+wait 8
+shot os_recipe_results
+menu key enter
+wait 12
+expect pack open
+expect book open
+shot os_recipe_item
+key tap Escape
+wait 8
+shot os_recipe_back
+expect pack open
+quit

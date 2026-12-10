@@ -1,0 +1,28 @@
+# Collection unlock card: count cobblestone until tier I, check the card is up and armed, and that a click dismisses
+# it without breaking a block. Then tier II shows its card, and the Hearthbook key answers it by opening the book on
+# the Collections. (That a click in the card's first 0.9 s is ignored is a core unit test: software-GPU frames are
+# too slow to time it here.) Waits are in frames and ms: a software-GPU frame is slow. Read the shots.
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+collect cobble 10
+wait_ms 3500
+expect card open
+shot card_a_tier1
+# A click while the card is up dismisses it and nothing else.
+click left
+wait 3
+expect card closed
+shot card_c_gone
+# Tier II (40 total) shows its card; the Hearthbook key answers it.
+collect cobble 30
+wait_ms 3500
+expect card open
+shot card_d_tier2
+key tap KeyM
+wait 8
+expect card closed
+expect pack open
+expect book open
+shot card_e_collections
+quit

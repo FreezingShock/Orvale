@@ -6,8 +6,8 @@
 //! Orvale keeps the stats that match a system it has, and renames them its own way. Each stat's `keep` note says why it
 //! is in, or which wiki stat it stands in for. Numbers are placeholders for the balance pass.
 //!
-//! Icons: each stat has a 12 by 12 pixel icon drawn in code (`ICONS`), in front of its line on the profile and in the
-//! item tooltips. Font glyphs were tried first, but Marcellus and Spectral lack most symbols, so they were dropped.
+//! Icons: each stat has one of Nate's 14 by 14 pixel glyphs (`ICONS`, art in `glyphs.rs`), in front of its line on the
+//! profile and in the item tooltips. They are pixel arrays, not a font, so they stay crisp at any whole pixel scale.
 
 use crate::buttons::{Attribute, Skill};
 use crate::gameplay::action::Action;
@@ -17,7 +17,6 @@ use crate::gameplay::profile::Profile;
 use crate::gameplay::rarity;
 use crate::gameplay::reforge::PrefixKind;
 use crate::gameplay::sets;
-use crate::hub::sprites::Sprite;
 use crate::theme::{self, Rgb};
 use terrane_core::registry::Tool;
 
@@ -228,12 +227,12 @@ impl Stat {
         self.info().name
     }
 
-    /// The stat's pixel icon: 12 by 12, drawn in code in the Orvale palette.
-    pub fn icon(self) -> &'static Sprite {
+    /// The stat's pixel icon: one of Nate's 14 by 14 glyphs, drawn in the stat's colour.
+    pub fn icon(self) -> &'static crate::glyphs::Glyph {
         ICONS
             .iter()
             .find(|(s, _)| *s == self)
-            .map(|(_, art)| art)
+            .map(|(_, code)| crate::glyphs::glyph(code))
             .expect("every Stat has an icon")
     }
 
@@ -472,307 +471,51 @@ fn tool_stat(action: Action) -> Stat {
     }
 }
 
-/// The attribute glyphs: 12 by 12, one character per pixel. `X` is the stat colour, `x` its light edge, `d` its
-/// shade. The shadow is drawn by the menu, one pixel down and right, so none is written here.
-/// Each stat's colour is in `colour`, from the Minecraft chat palette.
-const GLYPH_AXE: Sprite = [
-    "............",
-    "....XXXX....",
-    "...XxXXXX...",
-    "...XxXXXXd..",
-    "...XxXXXXd..",
-    "...XxXXXd...",
-    "....XXd.....",
-    "....Xd......",
-    "...Xd.......",
-    "..Xd........",
-    ".Xd.........",
-    "dd..........",
-];
-const GLYPH_BOOT: Sprite = [
-    "............",
-    "..XXXXX.....",
-    "..XxxXX.....",
-    "..XxxXX.....",
-    "..XxxXX.....",
-    "..XxxXXXXX..",
-    ".XXxxXXXXXX.",
-    ".XxxXXXXXXXd",
-    ".XXXXXXXXXXd",
-    "..dddddddddd",
-    "............",
-    "............",
-];
-const GLYPH_CLOVER: Sprite = [
-    "............",
-    "..xxx..xxx..",
-    ".xXXd..xXXx.",
-    ".xXXXxxXXXd.",
-    ".xdXd..xXdd.",
-    "...x....x...",
-    ".xxXx..xXxx.",
-    ".xXXXxxXXXd.",
-    ".xXXXXXXXXd.",
-    "..xddXXddd..",
-    ".....xd.....",
-    ".....xd.....",
-];
-const GLYPH_CRACK: Sprite = [
-    "............",
-    ".XXXXXXXXXX.",
-    ".XxxxxxxxxXd",
-    ".XxXXXXXdXXd",
-    ".XxXXXXdXXXd",
-    ".XxXXXXXdXXd",
-    ".XxXXdXXXXXd",
-    ".XxXXXXdXXXd",
-    ".XXXXXXXXXXd",
-    "..dddddddddd",
-    "............",
-    "............",
-];
-const GLYPH_CROSS: Sprite = [
-    "....XXXX....",
-    "....XxxX....",
-    "....XXXX....",
-    "XXXXXXXXXXXX",
-    "XxxxXXXXXXXd",
-    "XXXXXXXXXXXd",
-    "dddddddddddd",
-    "....XXXX....",
-    "....XXXX....",
-    "....dddd....",
-    "............",
-    "............",
-];
-const GLYPH_DIAMOND: Sprite = [
-    "............",
-    ".....xx.....",
-    "...xxXXx....",
-    "..xXXXXXxx..",
-    ".xXXXXXXXXx.",
-    "..xXXXXXXd..",
-    "..xXXXXXd...",
-    "...xXXXXd...",
-    "....xXXd....",
-    "....xXd.....",
-    ".....x......",
-    "............",
-];
-const GLYPH_HEART: Sprite = [
-    "............",
-    ".XXX....XXX.",
-    "XxxXX..XXXXX",
-    "XxXXXXXXXXXd",
-    "XXXXXXXXXXdd",
-    "XXXXXXXXXddd",
-    ".XXXXXXXXdd.",
-    "..XXXXXXddd.",
-    "...XXXXddd..",
-    "....XXddd...",
-    ".....dd.....",
-    "............",
-];
-const GLYPH_LIGHTNING_ROD: Sprite = [
-    "......XX....",
-    ".....XxXd...",
-    "....XXXXd...",
-    "....XXXXd...",
-    ".....XXd....",
-    ".....XXd....",
-    ".....XXd....",
-    ".....XXd....",
-    "....XXXXd...",
-    "...XXXXXXd..",
-    "..dddddddd..",
-    "............",
-];
-const GLYPH_PICKAXE: Sprite = [
-    "....XXXX....",
-    "..XXxxxxXX..",
-    ".XxX.XXXXdX.",
-    "XxX..XX..dXd",
-    "Xd...XXd...d",
-    "....XXd.....",
-    "...XXd......",
-    "..XXd.......",
-    ".XXd........",
-    ".Xd.........",
-    "Xd..........",
-    "d...........",
-];
-/// A double-headed arrow across the middle: the distance a player can reach.
-const GLYPH_REACH: Sprite = [
-    "............",
-    "............",
-    "...X....X...",
-    "..X......X..",
-    ".X........X.",
-    "XXXXXXXXXXXX",
-    ".X........X.",
-    "..X......X..",
-    "...X....X...",
-    "............",
-    "............",
-    "............",
-];
-
-const GLYPH_ROD: Sprite = [
-    "...........X",
-    "..........XX",
-    ".........XXd",
-    "........XXd.",
-    ".......XXd..",
-    "......XXd...",
-    ".....XXd....",
-    "....XXd.....",
-    "....Xd......",
-    "....x.......",
-    "....x.......",
-    "...dX.......",
-];
-const GLYPH_SHIELD: Sprite = [
-    "............",
-    ".XXXXXXXXXX.",
-    "XxxxxXXXXXXd",
-    "XxXXXXXXXXdd",
-    "XxXXXXXXXddd",
-    "XxXXXXXXddd.",
-    "XXXXXXXXdd..",
-    ".XXXXXXddd..",
-    ".XXXXXXdd...",
-    "..XXXXddd...",
-    "...XXddd....",
-    "....dd......",
-];
-const GLYPH_SKULL: Sprite = [
-    "............",
-    "...xxxxx....",
-    "..xddXddx...",
-    "..x..x..x...",
-    "..x..x..x...",
-    "..xxxXxxd...",
-    "...xdddd....",
-    "....dddd....",
-    ".xxxx...xxxx",
-    ".....xxx....",
-    "...xxd.xxx..",
-    ".xx.......xx",
-];
-const GLYPH_STAR: Sprite = [
-    ".....x......",
-    ".....x......",
-    ".....x......",
-    "....xXx.....",
-    ".xxxXXXxxx..",
-    "..xXXXXXd...",
-    "...xXXXd....",
-    "...xXdXd....",
-    "...xd.xd....",
-    "..x.....x...",
-    "............",
-    "............",
-];
-const GLYPH_SWORD: Sprite = [
-    "..........xX",
-    ".........xXX",
-    "........xXXd",
-    ".......xXXd.",
-    "......xXXd..",
-    ".....xXXd...",
-    "d...xXXd....",
-    "dd.xXXd.....",
-    ".dXXXd......",
-    "..dXd.......",
-    ".dXXd.......",
-    "dddd........",
-];
-const GLYPH_TARGET: Sprite = [
-    "....XXXX....",
-    "..XXxxxxXX..",
-    ".XxXXXXXXdX.",
-    ".XxX....XdX.",
-    "XXX..XX..XXd",
-    "XxX.XXXX.XXd",
-    "XxX.XXXX.dXd",
-    "XdX..XX..dXd",
-    ".XdX....XdX.",
-    ".XddXXXXdd..",
-    "..ddddddd...",
-    "............",
-];
-const GLYPH_YINYANG: Sprite = [
-    "...XXXdd....",
-    "..XXXXddd...",
-    ".XXXddXddd..",
-    "XXXXddXdddd.",
-    "XXXXXXddddd.",
-    "XXXXXXddddd.",
-    "XXXXXXddddd.",
-    "XXXXXXddddd.",
-    ".XXXXXdddd..",
-    "..XXXXddd...",
-    "...XXXdd....",
-    "............",
-];
-
-/// Intelligence: a pencil, tip at the bottom left.
-const GLYPH_PENCIL: Sprite = [
-    "............",
-    "........X...",
-    ".......dXX..",
-    "......ddXXX.",
-    ".....ddXxx..",
-    "....ddXxx...",
-    "...ddXxx....",
-    "..ddXxx.....",
-    "..dXxx......",
-    ".dxxx.......",
-    ".xx.........",
-    "............",
-];
-
-/// The sprite of each attribute, by stat.
-pub const ICONS: &[(Stat, Sprite)] = &[
-    (Stat::Health, GLYPH_HEART),
-    (Stat::Defense, GLYPH_SHIELD),
-    (Stat::Intelligence, GLYPH_PENCIL),
-    (Stat::Strength, GLYPH_SWORD),
-    (Stat::Speed, GLYPH_BOOT),
-    (Stat::Reach, GLYPH_REACH),
-    (Stat::CritChance, GLYPH_TARGET),
-    (Stat::CritDamage, GLYPH_SKULL),
-    (Stat::AttackSpeed, GLYPH_LIGHTNING_ROD),
-    (Stat::MiningSpeed, GLYPH_PICKAXE),
-    (Stat::BreakingPower, GLYPH_CRACK),
-    (Stat::MiningFortune, GLYPH_CLOVER),
-    (Stat::ChopPower, GLYPH_AXE),
-    (Stat::FarmingFortune, GLYPH_CLOVER),
-    (Stat::ForagingFortune, GLYPH_CLOVER),
-    (Stat::FishingSpeed, GLYPH_ROD),
-    (Stat::PerfectChance, GLYPH_STAR),
-    (Stat::XpGain, GLYPH_YINYANG),
-    (Stat::PerfectYield, GLYPH_DIAMOND),
-    (Stat::Regeneration, GLYPH_CROSS),
+/// Each stat's colour is in `colour`, from the Minecraft chat palette. The menu draws each glyph's shadow, one pixel
+/// down and right, so none is written in the art.
+/// Each stat's icon: the code of one of Nate's 14 by 14 glyphs (`glyphs.rs`), read off the font's layout.
+pub const ICONS: &[(Stat, &str)] = &[
+    (Stat::Health, "E010"),
+    (Stat::Defense, "E008"),
+    (Stat::Intelligence, "E003"),
+    (Stat::Strength, "E00D"),
+    (Stat::Speed, "E022"),
+    (Stat::Reach, "E024"),
+    (Stat::CritChance, "E02C"),
+    (Stat::CritDamage, "E007"),
+    (Stat::AttackSpeed, "E001"),
+    (Stat::MiningSpeed, "E015"),
+    (Stat::BreakingPower, "E005"),
+    (Stat::MiningFortune, "E016"),
+    (Stat::ChopPower, "E02E"),
+    (Stat::FarmingFortune, "E02B"),
+    (Stat::ForagingFortune, "E054"),
+    (Stat::FishingSpeed, "E00C"),
+    (Stat::PerfectChance, "E01A"),
+    (Stat::XpGain, "E029"),
+    (Stat::PerfectYield, "E01C"),
+    (Stat::Regeneration, "E011"),
 ];
 
 /// The colour of each attribute, from the Minecraft chat palette: red for combat and health, gold for mining,
 /// dark aqua for wisdom, light purple for the Pristine stats. Shadows are darker versions of these.
 pub fn colour(stat: Stat) -> Rgb {
+    use crate::chat_palette::Chat::*;
     match stat {
-        Stat::Health | Stat::Strength => [0xFF, 0x55, 0x55],
-        Stat::Defense => [0x55, 0xFF, 0x55],
-        Stat::Intelligence => [0x55, 0xFF, 0xFF],
-        Stat::Speed => [0xFF, 0xFF, 0xFF],
-        Stat::Reach => [0xFF, 0x33, 0x33],
-        Stat::CritChance | Stat::CritDamage => [0x55, 0x55, 0xFF],
-        Stat::AttackSpeed | Stat::FarmingFortune => [0xFF, 0xFF, 0x55],
-        Stat::MiningSpeed | Stat::BreakingPower | Stat::MiningFortune => [0xFF, 0xAA, 0x00],
-        Stat::ChopPower | Stat::ForagingFortune => [0x00, 0xAA, 0x00],
-        Stat::FishingSpeed => [0x55, 0xFF, 0xFF],
-        Stat::PerfectChance | Stat::PerfectYield | Stat::Regeneration => [0xFF, 0x55, 0xFF],
-        Stat::XpGain => [0x00, 0xAA, 0xAA],
+        Stat::Health | Stat::Strength => Red,
+        Stat::Defense => Green,
+        Stat::Intelligence => Aqua,
+        Stat::Speed => White,
+        Stat::Reach => DarkRed,
+        Stat::CritChance | Stat::CritDamage => Blue,
+        Stat::AttackSpeed | Stat::FarmingFortune => Yellow,
+        Stat::MiningSpeed | Stat::BreakingPower | Stat::MiningFortune => Gold,
+        Stat::ChopPower | Stat::ForagingFortune => DarkGreen,
+        Stat::FishingSpeed => Aqua,
+        Stat::PerfectChance | Stat::PerfectYield | Stat::Regeneration => LightPurple,
+        Stat::XpGain => DarkAqua,
     }
+    .rgb()
 }
 
 /// One set bonus row: how many pieces of the set must be worn, the attribute it raises and by how much.
@@ -1128,10 +871,10 @@ mod tests {
         for row in REGISTRY {
             assert_eq!(row.stat.info().name, row.name);
             let art = row.stat.icon();
-            assert_eq!(art.len(), 12);
+            assert_eq!(art.len(), 14);
             assert!(
-                art.iter().all(|r| r.chars().count() == 12),
-                "{} icon is not 12 by 12",
+                art.iter().all(|r| r.chars().count() == 14),
+                "{} icon is not 14 by 14",
                 row.name
             );
         }

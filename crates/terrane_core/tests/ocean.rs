@@ -208,8 +208,11 @@ fn shore_is_beach_then_land() {
                 }
                 // Land in the first three blocks above the sea is beach on the coast, and sand lines the water edge.
                 // A river bank is low too, but cut from higher ground, so it keeps the country's biome (7 Dec 2026).
+                // Beach is the strip within about six blocks of the real ocean (10 Dec 2026): low ground farther out is
+                // the land biome, even at the sea's level.
                 let coast = terrane_core::terrain::coarse_height(seed, x as f32, z as f32)
-                    < (SEA + 4) as f32;
+                    < (SEA + 4) as f32
+                    && terrane_core::terrain::near_ocean(seed, x as f32, z as f32);
                 if is_land(h) && h <= SEA + 2 && coast {
                     assert_eq!(
                         grid.biome[j * grid.n + i],

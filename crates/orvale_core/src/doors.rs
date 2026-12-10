@@ -92,7 +92,7 @@ fn face(wood: usize) -> Face {
     let (b, l, d, glass, style) = LOOKS[wood];
     let (base, light, dark, glass) = (hx(b), hx(l), hx(d), hx(glass));
     let mut f: Face = [[Some(base); 16]; 32];
-    let mut rect = |f: &mut Face, x0: usize, y0: usize, x1: usize, y1: usize, c: Option<Rgb>| {
+    let rect = |f: &mut Face, x0: usize, y0: usize, x1: usize, y1: usize, c: Option<Rgb>| {
         for y in y0..=y1 {
             for x in x0..=x1 {
                 f[y][x] = c;
@@ -123,9 +123,10 @@ fn face(wood: usize) -> Face {
     let _ = glass;
     match style {
         Style::Panes => {
-            win(&mut f, 3, 3, 12, 12);
-            rect(&mut f, 7, 3, 8, 12, Some(dark));
-            rect(&mut f, 3, 7, 12, 8, Some(dark));
+            // One pixel wider all round (Nate, 9 Dec): five-pixel panes round a two-pixel cross.
+            win(&mut f, 2, 2, 13, 13);
+            rect(&mut f, 7, 2, 8, 13, Some(dark));
+            rect(&mut f, 2, 7, 13, 8, Some(dark));
         }
         Style::Arch => {
             win(&mut f, 4, 5, 11, 13);
@@ -143,8 +144,9 @@ fn face(wood: usize) -> Face {
             }
         }
         Style::Slats => {
-            for x in [3, 6, 9, 12] {
-                win(&mut f, x, 3, x + 1, 13);
+            // Three slits, each a pixel wider than the old two-pixel ones (Nate, 9 Dec).
+            for x in [3, 7, 11] {
+                win(&mut f, x, 3, x + 2, 13);
             }
         }
         Style::Diamond => {

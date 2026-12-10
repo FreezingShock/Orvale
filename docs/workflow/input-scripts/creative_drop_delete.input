@@ -1,11 +1,16 @@
+# 10 Dec: coordinates moved to the creative face of the Pack (grid row 1 at y 197, hotbar row at y 584, tabs at
+# x 409 + 40 per tab and y 142, the Inventory face button at (763,88)); clicks are move, wait, down, up.
 # Creative drop-to-delete: a stack picked up from the bag (hotbar) and dropped on the creative grid is thrown away.
 # Covered: a click-held stack thrown by a left click (whole) and a right click (one item); a dragged hotbar stack
 # released on the grid; a stack in hand from the grid is kept by a click on the tabs or the scrollbar.
-# Coordinates at 1280x720 with the creative window open: first grid cell (416,292), grid centre (640,420), hotbar
-# row y 596 with cell 1 at x 416 and cell 8 at x 808 (pitch 56), Blocks tab (485,143), scrollbar (924,300).
+# Coordinates at 1280x720 with the creative face open (10 Dec layout): first grid cell (416,197), grid centre (640,253),
+# hotbar row y 584 with cell 1 at x 416 and cell 8 at x 808 (pitch 56), Blocks tab (449,142), scrollbar (895,220).
 # Needs `cheats = true` in the settings file for /gamemode (see docs/workflow/scripted-input.md).
 wait_ms 3000
-click left 640 466
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
 wait_ms 2500
 chat open
 chat type /gamemode creative
@@ -14,71 +19,119 @@ wait 10
 key tap KeyE
 wait 8
 expect pack open
-expect count acacia_log 0
+expect count acacia_door 0
 
 # Fill hotbar cell 8: take a stack from the grid, place it on the cell.
-click left 416 292
+mouse move 416 197
+wait 3
+mouse down left
+mouse up left
 wait 6
-click left 808 596
+mouse move 808 584
+wait 3
+mouse down left
+mouse up left
 wait 8
-expect count acacia_log 99
+expect count acacia_door 99
 shot drop_0_in_bag
 
 # Pick the stack up from the cell by click, then left-click the grid: the whole stack is thrown away.
-click left 808 596
+mouse move 808 584
+wait 3
+mouse down left
+mouse up left
 wait 6
-expect count acacia_log 0
-click left 640 420
+expect count acacia_door 0
+mouse move 640 253
+wait 3
+mouse down left
+mouse up left
 wait 8
-expect count acacia_log 0
+expect count acacia_door 0
 # Placing on the empty cell proves the hand is empty: a stack still in hand would land here and fail the count.
-click left 808 596
+mouse move 808 584
+wait 3
+mouse down left
+mouse up left
 wait 8
-expect count acacia_log 0
+expect count acacia_door 0
 shot drop_1_click_thrown
 
 # Drag a stack from the cell onto the grid centre: thrown away.
-click left 416 292
+mouse move 416 197
+wait 3
+mouse down left
+mouse up left
 wait 6
-click left 808 596
+mouse move 808 584
+wait 3
+mouse down left
+mouse up left
 wait 8
-expect count acacia_log 99
-mouse move 808 596
+expect count acacia_door 99
+mouse move 808 584
 wait 4
-drag 808 596 640 420 20
+drag 808 584 640 253 20
 wait 10
-expect count acacia_log 0
+expect count acacia_door 0
 shot drop_2_drag_thrown
 
 # A stack in hand from the grid survives a click on a tab and on the scrollbar, and is placed after.
-click left 416 292
+mouse move 416 197
+wait 3
+mouse down left
+mouse up left
 wait 6
-click left 485 143
+mouse move 449 142
+wait 3
+mouse down left
+mouse up left
 wait 8
-click left 924 300
+mouse move 895 220
+wait 3
+mouse down left
+mouse up left
 wait 8
-click left 416 596
+mouse move 416 584
+wait 3
+mouse down left
+mouse up left
 wait 8
-expect count acacia_log 99
+expect count acacia_door 99
 shot drop_3_hand_kept_by_tab_and_bar
 
 # Right click on the grid throws one item from a held stack: 98 are left in hand and placed on cell 8.
-click left 416 596
+mouse move 416 584
+wait 3
+mouse down left
+mouse up left
 wait 6
-expect count acacia_log 0
-click right 640 420
+expect count acacia_door 0
+mouse move 640 253
+wait 3
+mouse down right
+mouse up right
 wait 8
-click left 808 596
+mouse move 808 584
+wait 3
+mouse down left
+mouse up left
 wait 8
-expect count acacia_log 98
+expect count acacia_door 98
 shot drop_4_right_click_one
 
 # Clear the cell and close.
-click left 808 596
+mouse move 808 584
+wait 3
+mouse down left
+mouse up left
 wait 6
-click left 640 420
+mouse move 640 253
+wait 3
+mouse down left
+mouse up left
 wait 8
-expect count acacia_log 0
+expect count acacia_door 0
 key tap Escape
 wait 8
 expect pack closed

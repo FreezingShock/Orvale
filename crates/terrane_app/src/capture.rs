@@ -223,11 +223,14 @@ impl Shot {
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv()
             .expect("map callback")
             .expect("map capture buffer");
-        let data = slice.get_mapped_range();
+        let data = slice.get_mapped_range().expect("capture buffer is mapped");
         let line = (self.width * 4) as usize;
         let mut out = Vec::with_capacity(line * self.height as usize);
         for y in 0..self.height as usize {
@@ -328,6 +331,42 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             continue;
         }
         // The terrain lab: the five terrain blocks and their slabs. Run with TERRANE_TERRAIN_LAB=1.
+        // Real terrain for connected ground: a grass-type border and a path meeting gravel or clay, found on seed 7.
+        if base == "blend_biome" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in blend_spots() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        if base == "blend_lab" || base == "blend_side" || base == "blend_top" {
+            let rest = &name[base.len()..];
+            let views = match base {
+                "blend_side" => orvale_core::blocks::blend_lab_side_views(),
+                "blend_top" => orvale_core::blocks::blend_lab_top_views(),
+                _ => orvale_core::blocks::blend_lab_views(),
+            };
+            for (view, eye, yaw, pitch) in views {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         if base == "terrain_lab" {
             let rest = &name[base.len()..];
             for (view, eye, yaw, pitch) in orvale_core::block_art::terrain_lab_views() {
@@ -363,6 +402,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
         if base == "carpentry_lab" {
             let rest = &name[base.len()..];
             for (view, eye, yaw, pitch) in orvale_core::carpentry::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The pane lab (TERRANE_PANE_LAB=1): a three-high stack, a row and a pane against a wall, one shot per view.
+        if base == "pane_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::panes::lab_views() {
                 out.push(Pose {
                     name: format!("{view}{rest}"),
                     pos: Vec3::from_array(eye),
@@ -479,9 +534,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "options" | "options_controls" | "options_keys" | "options_sound"
             | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
             | "chat_box" | "chat_tp" | "chat_give" | "chat_give_later" | "chat_give_scrolled"
-            | "toast_stack" | "toast_burst" | "biome_card" | "biome_card_enter"
-            | "night_village" | "noon_village" | "time" | "season" | "versions" | "fps_counter"
-            | "fps_debug" | "fps_ram" => {
+            | "toast_stack" | "toast_burst" | "biome_card" | "biome_card_enter" | "tier_card"
+            | "tier_card_wind" | "tier_card_open" | "tier_card_rows" | "tier_card_exit"
+            | "tier_card_iron" | "night_village" | "noon_village" | "time" | "season"
+            | "versions" | "fps_counter" | "fps_debug" | "fps_ram" | "fps_compact" | "fps_full" => {
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
@@ -553,9 +609,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "underwater" => (Vec3::new(300.0, 46.0, 110.0), 0.0, -0.05),
             // Under the sea, looking up at the surface (seed 7).
             "underwater_up" => (Vec3::new(330.0, 44.5, 110.0), 0.0, 0.7),
-            // Under the sea in shallow water, looking up and a little ahead, where the light shafts reach down
-            // from the surface (seed 7). Shafts only draw underwater, so this view is the check for U2.
-            "underwater_shafts" => (Vec3::new(300.0, 44.5, 110.0), 0.0, 0.25),
+            // Under the sea in shallow water, looking up and a little ahead, where the sun's streaks reach down from
+            // the surface (seed 7). The underwater god ray variant of godrays.rs is the check.
+            "underwater_godrays" => (Vec3::new(300.0, 44.5, 110.0), 0.0, 0.25),
             // The cottage east of the plaza (house at x 8, z -24, door toward the plaza), seen from the plaza side
             // so its front windows show their glass (seed 7). Checks the dark windows and the build palette's glass.
             "village_windows" => (
@@ -589,6 +645,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             "leaves_edge" => (Vec3::new(-210.0, 74.0, 84.0), 0.5, 0.15),
             "leaves_under" => (Vec3::new(-210.0, 72.0, 80.0), 0.0, 0.5),
+            // Fins A/B spots (10 Dec): the same canopy as `leaves` (-205, 80, 85), seen along the leaves_mid direction
+            // from 30 and from 80 blocks back, at eye level 88 (seed 7).
+            "leaves_30" => (Vec3::new(-183.8, 88.0, 63.8), 0.45, -0.12),
+            "leaves_80" => (Vec3::new(-148.4, 88.0, 28.4), 0.45, -0.12),
             // On the plaza at eye height, looking steeply down at the paving about 3 blocks ahead, inside reach: the
             // target outline.
             // edit_break breaks the aimed block and edit_place puts one back on the face it looks at, once the camera
@@ -696,6 +756,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_tip_armour"
             | "hud_tip_sword"
             | "hud_tip_chest"
+            | "hud_tip_bar"
             | "hud_tip_stats"
             | "hud_tip_verdant"
             | "hud_icons_ore"
@@ -725,9 +786,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.9,
             ),
+            // hud_drops_plank: the close-up drops plus a plank and a glow stone on the paving, for the streaky-plank check.
             // The sample drops close up: the same open spot as hud_drops, with the view lowered so the drops sit mid-frame
             // on the paving, to judge the models and their glow (seed 7).
-            "hud_drops_close" => (
+            "hud_drops_close" | "hud_drops_plank" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.3,
@@ -806,6 +868,42 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Straight down over the spawn village from 60 blocks up (seed 7 has grass round it). For the LOD seam
             // stripes use `plaza` on seed 2026, where the plateau shows them at the level rings.
             "spawn_top" => (Vec3::new(-6.0, ground + 60.0, -6.0), FRAC_PI_4, -1.35),
+            // Standing inside each village building, a step past its door, to judge the furniture (seed 7).
+            // The roofs hide the rooms from outside, so the camera is placed in the room.
+            "interior_cottage" => (
+                Vec3::new(-13.5, ground + 2.4, 19.4),
+                std::f32::consts::FRAC_PI_2,
+                -0.2,
+            ),
+            "interior_tavern" => (
+                Vec3::new(-19.6, ground + 2.4, -8.0),
+                std::f32::consts::PI,
+                -0.25,
+            ),
+            "interior_tavern_up" => (
+                Vec3::new(-19.6, ground + 6.4, -8.0),
+                std::f32::consts::PI,
+                -0.25,
+            ),
+            "interior_smithy" => (
+                Vec3::new(8.0, ground + 2.4, -21.6),
+                -std::f32::consts::FRAC_PI_2,
+                -0.2,
+            ),
+            "interior_chapel" => (Vec3::new(21.6, ground + 2.4, -14.0), 0.0, -0.2),
+            "interior_barn" => (Vec3::new(25.6, ground + 2.6, 14.0), 0.0, -0.2),
+            // A river meeting the sea on seed 7 at x 472, z -380: before the coastal settle rule its water stood 2 blocks
+            // over the sea in a step (`mouthprobe point 7 472 -380`). Wide, then close.
+            "river_mouth" => (
+                Vec3::new(452.0, 60.0, -350.0),
+                (-32.0f32).atan2(22.0),
+                (-13.0f32 / 38.8).atan(),
+            ),
+            "river_mouth_close" => (
+                Vec3::new(462.0, 52.0, -366.0),
+                (-14.0f32).atan2(10.0),
+                (-5.0f32 / 17.2).atan(),
+            ),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),
@@ -818,7 +916,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // as the ground opens to the east (`terrain.rs`, the forest rim). Eye 12 blocks above the ground.
             "forest_edge" => (Vec3::new(-70.0, 91.6, -226.0), 0.0, -0.15),
             // The same rim from higher and further back, so the thinning reads across the whole edge.
-            "forest_edge_wide" => (Vec3::new(-40.0, 105.0, -262.0), 0.35, -0.22),
+            // The same view also serves as the forest check for the god rays (godrays.rs): the sun comes through the gaps.
+            "forest_edge_wide" | "godrays_forest" => (Vec3::new(-40.0, 105.0, -262.0), 0.35, -0.22),
             "plants_meadow" => (Vec3::new(-229.0, 133.0, -229.0), FRAC_PI_4, -0.7),
             "plants_forest" | "plants_winter" => (Vec3::new(91.0, 68.0, -101.0), FRAC_PI_4, -0.75),
             "plants_autumn" | "plants_night" => (Vec3::new(-101.0, 72.0, -101.0), FRAC_PI_4, -0.75),
@@ -1037,4 +1136,105 @@ mod tests {
         assert_eq!(c.current().name, "b");
         assert_eq!(c.night(), None);
     }
+}
+
+/// Views of the real-terrain spots for connected ground, for the `blend_biome` preset. The world is generated for seed 7
+/// (the default world) and scanned near the origin. A spot is a pair of neighbouring columns whose visible tops are the
+/// two blocks: a grass-type border at one height, a path against gravel or clay at one height (`blend_path_gravel`),
+/// and a path one block off that (`blend_path_step`, a stepped edge). Each view stands about 4 blocks out, looking at
+/// the edge. A spot that is not found is left out and logged.
+fn blend_spots() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    use std::sync::Arc;
+    use terrane_core::block::{Block, BlockId};
+    use terrane_core::gen::Generator;
+    use terrane_core::plan::WorldPlan;
+    use terrane_core::terrain::Column;
+    use terrane_core::CS;
+    let g = Generator::new(Arc::new(WorldPlan::new(7)));
+    let column = |x: i32, z: i32| -> Column {
+        let s = CS as i32;
+        let cols = g.columns(0, x.div_euclid(s), z.div_euclid(s));
+        cols[(x.rem_euclid(s) + z.rem_euclid(s) * s) as usize]
+    };
+    // The block a viewer sees on top of a column.
+    let shown = |c: &Column| -> BlockId {
+        if c.cover != 0 {
+            c.cover
+        } else {
+            c.top as BlockId
+        }
+    };
+    let grass: Vec<BlockId> = [
+        Block::Grass,
+        Block::ForestGrass,
+        Block::OliveGrass,
+        Block::PineGrass,
+        Block::WornGrass,
+    ]
+    .map(|b| b as BlockId)
+    .to_vec();
+    let path = Block::Path as BlockId;
+    let loose = [Block::Gravel as BlockId, Block::Clay as BlockId];
+    let (mut border, mut flat, mut step) = (None, None, None);
+    let (mut paths, mut gravels, mut clays) = (0u32, 0u32, 0u32);
+    'scan: for x in -640..640 {
+        for z in -640..640 {
+            let (a, b) = (column(x, z), column(x + 1, z));
+            let dh = (a.height - b.height).abs();
+            if dh > 1 {
+                continue;
+            }
+            let (sa, sb) = (shown(&a), shown(&b));
+            paths += u32::from(sa == path);
+            gravels += u32::from(sa == Block::Gravel as BlockId);
+            clays += u32::from(sa == Block::Clay as BlockId);
+            // Clay lies on river and lake beds, so the path pair may be under water; the grass border must be dry.
+            let dry = a.water <= a.height && b.water <= b.height;
+            if dry
+                && dh == 0
+                && border.is_none()
+                && sa != sb
+                && grass.contains(&sa)
+                && grass.contains(&sb)
+            {
+                border = Some((x, z, a.height));
+            }
+            if (sa == path && loose.contains(&sb)) || (sb == path && loose.contains(&sa)) {
+                if dh == 0 && flat.is_none() {
+                    flat = Some((x, z, a.height));
+                } else if dh == 1 && step.is_none() {
+                    step = Some((x, z, a.height.max(b.height)));
+                }
+            }
+            if border.is_some() && flat.is_some() && step.is_some() {
+                break 'scan;
+            }
+        }
+    }
+    eprintln!("blend_biome: scan saw {paths} path, {gravels} gravel and {clays} clay tops");
+    // A view from the south, about 4 blocks out and 4 up, looking at the edge between x and x + 1.
+    let look = |name, (x, z, h): (i32, i32, i32)| {
+        let eye = [x as f32 + 0.5, h as f32 + 4.0, z as f32 - 3.5];
+        let target = [x as f32 + 1.0, h as f32 + 1.0, z as f32 + 0.5];
+        let (dx, dy, dz) = (target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]);
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    let mut out = Vec::new();
+    match border {
+        Some(s) => out.push(look("blend_biome_border", s)),
+        None => eprintln!("blend_biome: no grass-type border found near the origin on seed 7"),
+    }
+    match flat {
+        Some(s) => out.push(look("blend_path_gravel", s)),
+        None => eprintln!(
+            "blend_biome: no flat path against gravel or clay found near the origin on seed 7"
+        ),
+    }
+    match step {
+        Some(s) => out.push(look("blend_path_step", s)),
+        None => eprintln!(
+            "blend_biome: no stepped path against gravel or clay found near the origin on seed 7"
+        ),
+    }
+    out
 }

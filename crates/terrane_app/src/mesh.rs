@@ -31,21 +31,29 @@ const LEAF_CARD: u8 = 7;
 const LEAF_CARD_SOFT: u8 = 6;
 /// Leaf cards: `CARDS_PER_CELL` small quads per exposed leaf cell, each offset within the cell and tilted about the
 /// face's tangent axis, so a cell becomes a loose cluster of leaves that sticks out past its edges. A card is
-/// `CARD_HALF` blocks from its centre (a 0.6-block square), and its centre stands `CARD_OUT` off the face. The
+/// `CARD_HALF` blocks from its centre (a 0.32-block square), and its centre stands `CARD_OUT` off the face. The
 /// holes come from the shader's texel mask, as on leaf faces.
 const CARDS_PER_CELL: u32 = 4;
-/// Cards per cell and the tilt range (radians) of `TERRANE_CARD_STYLE=soft`: more, flatter cards read as a mass of
+/// Cards per cell and the tilt range (radians) of more, flatter cards read as a mass of
 /// leaves instead of sheared shards, and there are no extra holes near the eye.
-const SOFT_CARDS_PER_CELL: u32 = 6;
+const SOFT_CARDS_PER_CELL: u32 = 8;
 const SOFT_TILT: (f32, f32) = (0.2, 0.4);
 
-/// `TERRANE_CARD_STYLE=soft` switches the leaf cards to the soft style. Read once.
+/// The soft style is the default (Nate's pick, 9 Dec); `TERRANE_CARD_STYLE=classic` brings back the earlier cards
+/// (4 per cell, tilt 0.5 to 1.1 rad, extra holes near the eye). Read once.
 fn card_soft() -> bool {
     static SOFT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *SOFT.get_or_init(|| std::env::var("TERRANE_CARD_STYLE").is_ok_and(|v| v == "soft"))
+    *SOFT.get_or_init(|| std::env::var("TERRANE_CARD_STYLE").map_or(true, |v| v != "classic"))
 }
-const CARD_HALF: f32 = 0.30;
-const CARD_OUT: f32 = 0.15;
+const CARD_HALF: f32 = 0.16;
+const CARD_OUT: f32 = 0.18;
+
+/// The inner leaf faces and offset shells of quality 3: off by default because they made Fancy canopies read as
+/// solid walls and flat plates (Nate, 10 Dec). `TERRANE_LEAF_SHELLS=1` brings both back.
+pub(crate) fn legacy_layers() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_LEAF_SHELLS").as_deref() == Ok("1"))
+}
 
 /// A deterministic 0..1 value from a block's world coordinates and a salt, so a cell gets the same cards from every
 /// chunk and every load order (integer hash, no state).
@@ -110,7 +118,7 @@ pub(crate) fn expand(
     leaf: u8,
     color_of: fn(BlockId) -> [u8; 3],
     light: Option<&[u8]>,
-) -> (Vec<Vertex>, Ranges) {
+) -> (Vec<Vertex>, Ranges, Vec<[u32; 3]>) {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
@@ -119,9 +127,32 @@ pub(crate) fn expand(
     // the inner faces (the second layer behind a hole) and the flat shells. The coarser rings keep the holed faces.
     // `leaf` is the leaf quality: 0 solid, 1 holes, 2 cards, 3 adds inner faces and shells.
     let cards = pos.lod == 0 && leaf >= 2;
-    let shells = pos.lod == 0 && leaf >= 3;
+    // The offset shells (face copies pushed out 0.3 and 0.6 block) made canopies look fat and flat (Nate, 10 Dec):
+    // off unless TERRANE_LEAF_SHELLS=1.
+    let shells = pos.lod == 0 && leaf >= 3 && legacy_layers();
     let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len() * 2) * 6);
     let mut ground = ground_color::GroundColor::new(gen, pos);
+    // Per solid quad, the fringe's three table words (see `Page::fringe`): the mask and U-axis word, the grass tint, and
+    // the V-axis word. The tint is the same biome colour the plain grass tops take, sampled at the quad's centre, so a
+    // blended grass edge matches. Computed before `emit` borrows `ground`, so the uses never overlap.
+    let fringe_words: Vec<[u32; 3]> = mesh
+        .quads
+        .iter()
+        .enumerate()
+        .map(|(i, &q)| {
+            let fr = mesh.fringe[i];
+            let word = fringe_flags((fr & 0xff_ffff) as u32);
+            let tint = if word & (1 << 24) != 0 {
+                quad_tint(&mut ground, q, fr as u8)
+            } else {
+                0
+            };
+            // The V word: the V-axis block, with bit 16 set when that block follows the seasons (grass).
+            let fv = ((fr >> 24) & 0xffff) as u32;
+            let v = if fv != 0 && season_mode(fv as usize) == 1 { fv | 1 << 16 } else { fv };
+            [word, tint, v]
+        })
+        .collect();
     // One rectangle as two triangles. `mode` 0 is a plain face; `out_by` pushes it out along its normal and
     // `grow` widens it on all sides (both in blocks, for bushy shells). The colour is taken at the face's
     // own corners, so shells match the leaf blocks and the biome blend exactly.
@@ -251,8 +282,17 @@ pub(crate) fn expand(
     for &q in &mesh.quads {
         emit(&mut out, q, 0, 0.0, 0.0);
     }
+    // Stairs and other shaped blocks: their faces wear the block's own art, cut to their boxes. Only the finest ring
+    // draws them; a coarse ring samples the stair as one block of its own cells, so it gets no step.
+    if pos.lod == 0 {
+        for f in &mesh.shaped {
+            push_shape_face(&mut out, origin, cell, f);
+        }
+    }
     let solid = out.len() as u32;
-    let outer_mode = if cards {
+    // The leaf block's own face stays drawn under the cards (ordinary holes), so Fancy shows the leaf cube like Fast
+    // with the cards on top (Nate, 10 Dec). TERRANE_LEAF_HIDE_FACE=1 brings back the old hidden face near the eye.
+    let outer_mode = if cards && std::env::var("TERRANE_LEAF_HIDE_FACE").as_deref() == Ok("1") {
         LEAF_BLOCK
     } else if leaf >= 1 {
         LEAF_HOLES
@@ -289,7 +329,76 @@ pub(crate) fn expand(
             shadow,
             total,
         },
+        fringe_words,
     )
+}
+
+/// The biome grass colour (packed 0xBBGGRR) at the centre of a solid quad's face, as the grass tops take it.
+///
+/// The sample is taken in the spilling neighbour's cell (the side or corner the `mask` names), not the receiving
+/// block's, so the fringe carries the grass colour of the grass it comes from.
+fn quad_tint(ground: &mut ground_color::GroundColor, q: u64, mask: u8) -> u32 {
+    use terrane_core::blend::{
+        spill_axes, CORNER_NXNZ, CORNER_NXPZ, CORNER_PXNZ, CORNER_PXPZ, SIDE_NX, SIDE_NZ, SIDE_PX,
+        SIDE_PZ,
+    };
+    let mut base = [
+        (q & 63) as f32,
+        ((q >> 6) & 63) as f32,
+        ((q >> 12) & 63) as f32,
+    ];
+    let (w, h) = ((((q >> 18) & 31) + 1) as f32, (((q >> 23) & 31) + 1) as f32);
+    let face = ((q >> 28) & 7) as usize;
+    let d = face / 2;
+    let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+    if face % 2 == 0 {
+        base[d] += 1.0;
+    }
+    base[u] += w * 0.5;
+    base[v] += h * 0.5;
+    // Which way the spilling neighbour lies, along the blend's two axes (sides win over corners).
+    let m = mask;
+    let su: f32 =
+        if m & (SIDE_PX | CORNER_PXPZ | CORNER_PXNZ) != 0 && m & SIDE_PX != 0 || m & SIDE_PX != 0 {
+            1.0
+        } else if m & SIDE_NX != 0 {
+            -1.0
+        } else if m & (CORNER_PXPZ | CORNER_PXNZ) != 0 {
+            1.0
+        } else if m & (CORNER_NXPZ | CORNER_NXNZ) != 0 {
+            -1.0
+        } else {
+            0.0
+        };
+    let sv: f32 = if m & SIDE_PZ != 0 {
+        1.0
+    } else if m & SIDE_NZ != 0 {
+        -1.0
+    } else if m & (CORNER_PXPZ | CORNER_NXPZ) != 0 {
+        1.0
+    } else if m & (CORNER_PXNZ | CORNER_NXNZ) != 0 {
+        -1.0
+    } else {
+        0.0
+    };
+    let (ua, va) = spill_axes(d);
+    // Half a cell past the quad's own edge, so the sample lands in the neighbouring cell.
+    let reach = |ax: usize| {
+        if ax == u {
+            w * 0.5 + 0.5
+        } else {
+            h * 0.5 + 0.5
+        }
+    };
+    if su != 0.0 {
+        base[ua] += su * reach(ua);
+    }
+    if sv != 0.0 {
+        base[va] += sv * reach(va);
+    }
+    // The same bytes a plain grass top takes in `expand` (`tinted`), so the blended edge matches it.
+    let c = tinted(ground.corner_rgb(base));
+    c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16
 }
 
 /// Leaf cards for one merged leaf rectangle: `CARDS_PER_CELL` quads per cell, each placed and tilted from the cell's
@@ -329,6 +438,9 @@ fn push_cards(
     // Level 3 in the alpha byte: no occlusion on cards (they are thin and sit in open air).
     let soft = card_soft();
     let alpha = face as u8 | ((if soft { LEAF_CARD_SOFT } else { LEAF_CARD }) << 3) | (3 << 6);
+    // Odd cards carry occlusion level 2 instead of 3: vs_main reads that as "extra card" (cards have no occlusion
+    // anyway) and drops it past about 24 blocks, so far crowns draw half the cards (perf pass 2, 10 Dec).
+    let extra = alpha & !(1 << 6);
     for j in 0..h {
         for i in 0..w {
             let mut cc = base;
@@ -346,8 +458,8 @@ fn push_cards(
                 CARDS_PER_CELL
             }) {
                 let salt = k * 4 + d as u32 * 16;
-                let du = (unit_hash(key, salt) - 0.5) * 0.7;
-                let dv = (unit_hash(key, salt + 1) - 0.5) * 0.7;
+                let du = (unit_hash(key, salt) - 0.5) * 0.9;
+                let dv = (unit_hash(key, salt + 1) - 0.5) * 0.9;
                 // Tilt 0.5 to 1.1 radians, alternating sides, so the cards fan out in both directions.
                 let (lo, span) = if soft {
                     (SOFT_TILT.0, SOFT_TILT.1)
@@ -387,7 +499,7 @@ fn push_cards(
                         ],
                         color: {
                             let t = tinted(rgb);
-                            [t[0], t[1], (t[2] & !3) | seasonal, alpha]
+                            [t[0], t[1], (t[2] & !3) | seasonal, if k % 2 == 1 { extra } else { alpha }]
                         },
                     });
                 }
@@ -398,6 +510,55 @@ fn push_cards(
 
 /// The colour bytes of a vertex that carries its own colour (tint mode): the low bit of green is set, so the shader
 /// knows to use the colour as it is. At most 1/255 off the colour.
+/// One rectangle of a shaped block's face (see `terrane_core::mesh::ShapeFace`). It takes the block's id, so the
+/// shader draws its art from the world position, as it does for a full face. Light is not baked into it, and it
+/// keeps the full-light occlusion level, so it reads like an unshadowed face of the same block.
+fn push_shape_face(
+    out: &mut Vec<Vertex>,
+    origin: [f32; 3],
+    cell: f32,
+    f: &terrane_core::mesh::ShapeFace,
+) {
+    let block = f.block as usize;
+    let d = usize::from(f.face / 2);
+    let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+    let rgb = by_id(f.block, 0);
+    let seasonal = season_mode(block);
+    let corner = |a: f32, b: f32| {
+        let mut p = [
+            f32::from(f.cell[0]),
+            f32::from(f.cell[1]),
+            f32::from(f.cell[2]),
+        ];
+        p[d] += f32::from(f.at) / 16.0;
+        p[u] += (f32::from(f.rect[0]) + a * f32::from(f.rect[2] - f.rect[0])) / 16.0;
+        p[v] += (f32::from(f.rect[1]) + b * f32::from(f.rect[3] - f.rect[1])) / 16.0;
+        Vertex {
+            pos: [
+                origin[0] + p[0] * cell,
+                origin[1] + p[1] * cell,
+                origin[2] + p[2] * cell,
+            ],
+            color: [rgb[0], rgb[1], (rgb[2] & !3) | seasonal, f.face | (3 << 6)],
+        }
+    };
+    let first = out.len();
+    out.extend_from_slice(&[
+        corner(0.0, 0.0),
+        corner(1.0, 0.0),
+        corner(1.0, 1.0),
+        corner(0.0, 0.0),
+        corner(1.0, 1.0),
+        corner(0.0, 1.0),
+    ]);
+    // A minus face is wound the other way, as in `expand`, so back-face culling keeps the side a viewer sees.
+    if f.face % 2 == 1 {
+        for tri in out[first..].chunks_exact_mut(3) {
+            tri.swap(1, 2);
+        }
+    }
+}
+
 pub(crate) fn tinted(rgb: [u8; 3]) -> [u8; 3] {
     [rgb[0], rgb[1] | 1, rgb[2]]
 }
@@ -415,6 +576,20 @@ pub(crate) fn by_id(block: terrane_core::block::BlockId, light: u8) -> [u8; 3] {
         (light.min(terrane_core::light::LIGHT_MAX) << 1) | ((hi & 3) << 5),
         (hi >> 2) << 2,
     ]
+}
+
+/// A fringe word with bit 24 set when the spilling block follows the seasons (grass), so the shader recolours the
+/// fringe with the season like the grass it stands for. Zero stays zero.
+pub(crate) fn fringe_flags(fr: u32) -> u32 {
+    if fr & 255 == 0 {
+        return 0;
+    }
+    let spill = ((fr >> 8) & 0xffff) as usize;
+    if season_mode(spill) == 1 {
+        fr | 1 << 24
+    } else {
+        fr
+    }
 }
 
 /// How a block takes the seasons: 1 for green grass (meadow, forest, pine wood and marsh) and the leaves of the
