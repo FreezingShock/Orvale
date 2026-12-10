@@ -238,32 +238,16 @@ impl Gpu {
         lap.end(crate::frame_stats::WATER);
         // Screen-space god rays over the water (godrays.rs). The pass reads the depth buffer and has none of its own,
         // so it runs after the water and before the hand and the HUD. cam[3] is 1 while the eye is under the water.
-        if self.godrays.enabled() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("godrays"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            self.godrays.draw(
-                &self.queue,
-                &mut pass,
-                &self.bind,
-                g.view_proj,
-                g.cam[3] > 0.5,
-                g.sky_time[2],
-            );
-        }
+        self.godrays.run(
+            &self.queue,
+            &mut encoder,
+            &view,
+            &self.bind,
+            g.view_proj,
+            [g.sky_sun[0], g.sky_sun[1], g.sky_sun[2]],
+            g.cam[3] > 0.5,
+            g.sky_time[2],
+        );
         // The first-person hand: its own pass, with the depth cleared, so it draws over the finished world and never
         // clips into a wall. It is lit and fogged like the world (same globals and shadow map).
         if self.actors.has_hand() {

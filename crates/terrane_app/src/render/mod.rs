@@ -538,7 +538,7 @@ impl Gpu {
         self.config.height = h;
         self.surface.configure(&self.device, &self.config);
         self.depth = make_depth(&self.device, &self.config);
-        self.godrays.set_depth(&self.device, &self.depth);
+        self.godrays.set_depth(&self.device, &self.depth, w, h);
         if let Some(sky) = self.sky_half.as_mut() {
             sky.set_target(&self.device, &self.depth, w, h);
         }

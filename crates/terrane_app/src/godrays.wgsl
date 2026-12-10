@@ -20,6 +20,9 @@ struct Params {
     p: vec4<f32>,
     // The inverse of view_proj, to turn a pixel into a view direction for the cloud test.
     inv_vp: mat4x4<f32>,
+    // x: the pixel scale of the target (1 at full resolution, 2 when the rays are drawn at half). Pixels of the
+    // target map to full-resolution pixels through it.
+    q: vec4<f32>,
 };
 @group(1) @binding(1) var<uniform> params: Params;
 
@@ -68,9 +71,10 @@ fn pixel_dir(q: vec2<f32>, size: vec2<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_godray(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let ff = frag.xy * params.q.x;
     let dims = textureDimensions(depth_tex);
     let size = vec2<f32>(dims);
-    let uv = frag.xy / size;
+    let uv = ff / size;
     let sun = g.sky_sun.xyz;
 
     // Sun at infinity: w is 0, so only the eye's orientation applies. A non-positive w means it is behind the eye.
@@ -118,7 +122,7 @@ fn fs_godray(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         let n = max(u32(params.p.x), 1u);
         // March at most about a screen height toward the sun, so a far sun does not spread the samples thin.
         let reach = min(1.0, 0.9 / max(dist, 1e-4));
-        let jitter = ign(frag.xy);
+        let jitter = ign(ff);
         let w = weather();
 
         var open = 0.0;
@@ -133,7 +137,7 @@ fn fs_godray(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         open /= f32(n);
 
         // A pixel that is itself in the world still gets a little light (air glow), a pixel in open sky gets the full amount.
-        let here = textureLoad(depth_tex, vec2<i32>(frag.xy), 0);
+        let here = textureLoad(depth_tex, vec2<i32>(ff), 0);
         let own = select(0.4, 1.0, here >= SKY_DEPTH);
 
         // Streaks: the brightness varies with the angle around the sun, slowly drifting, so the shafts look alive.
@@ -147,6 +151,17 @@ fn fs_godray(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         let k = open * own * fall * on * params.p.w * streak;
         col = warm * k;
     }
-    col += vec3<f32>((ign(frag.xy * 1.7) - 0.5) / 255.0);
+    col += vec3<f32>((ign(ff * 1.7) - 0.5) / 255.0);
     return vec4<f32>(max(col, vec3<f32>(0.0)), 1.0);
+}
+
+// Half-resolution rays: the ray target is added to the frame here, bilinear, so the rays stay smooth at the frame's
+// size. The target is group 2; group 1 (depth and params) is bound too, for the depth size.
+@group(2) @binding(0) var ray_tex: texture_2d<f32>;
+@group(2) @binding(1) var ray_smp: sampler;
+
+@fragment
+fn fs_godray_up(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let size = vec2<f32>(textureDimensions(depth_tex));
+    return textureSampleLevel(ray_tex, ray_smp, frag.xy / size, 0.0);
 }
