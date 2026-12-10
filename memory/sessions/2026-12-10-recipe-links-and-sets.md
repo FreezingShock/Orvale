@@ -6,7 +6,9 @@
   block tables. `recipe::list()` (cached), `by_key`, `fits_pack`.
 - `data.rs`: Iron Ingot and Gold Ingot; forge recipes for every metal (bars + coal, then the alloys); sandstone, mossy
   cobble, dark brick, tile, whitewash, packed earth, coarse dirt, path, cobble from pebbles, glow stone, furnace, dark
-  plank, timber frame, thatch, a second lantern, wheat seeds, fertilizer from peat. 215 recipes in all.
+  plank, timber frame, thatch, a second lantern, wheat seeds, fertilizer from peat.
+- Wood pickaxe, axe and shovel from every log (Nate, 10 Dec), unlocked by holding that log; every log gives sap now.
+  `recipe::craft` takes a gear recipe's own ingredients (it used the item's). 233 recipes in all.
 - Fixed: iron tools took the `iron_ore` block (never dropped); sword/shovel and pickaxe/hoe pairs had identical
   ingredients; the furnace tables named six keys that do not exist.
 - Links: right-click in the Pack's Recipe Book opens the item's Hearthbook page; "Fill Pack grid" on a viewer card.
