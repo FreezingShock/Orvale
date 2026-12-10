@@ -296,18 +296,27 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     let lv = clamp(tv - i32(floor(pv)) * 16, 0, 15);
     let fx = f32(lu);
     let fz = f32(lv);
-    // Each texel line gets its own depth of 3 or 4 texels: the ragged edge.
-    let dx = 3.0 + floor(fringe_hash(vec2<f32>(f32(tv), 7.0)) * 2.0);
-    let dz = 3.0 + floor(fringe_hash(vec2<f32>(f32(tu), 13.0)) * 2.0);
-    let px_band = (mask & FR_SIDE_PX) != 0u && fx >= 16.0 - dx;
-    let nx_band = (mask & FR_SIDE_NX) != 0u && fx < dx;
-    let pz_band = (mask & FR_SIDE_PZ) != 0u && fz >= 16.0 - dz;
-    let nz_band = (mask & FR_SIDE_NZ) != 0u && fz < dz;
-    let pxpz = (mask & FR_CORNER_PXPZ) != 0u && fx >= 16.0 - dx && fz >= 16.0 - dz;
-    let nxpz = (mask & FR_CORNER_NXPZ) != 0u && fx < dx && fz >= 16.0 - dz;
-    let pxnz = (mask & FR_CORNER_PXNZ) != 0u && fx >= 16.0 - dx && fz < dz;
-    let nxnz = (mask & FR_CORNER_NXNZ) != 0u && fx < dx && fz < dz;
-    if (!(px_band || nx_band || pz_band || nz_band || pxpz || nxpz || pxnz || nxnz)) { return surf; }
+    // The band is 4 to 6 texels deep, varying per texel line, so its outer edge is ragged.
+    let depth = 4.0 + floor(fringe_hash(vec2<f32>(f32(tv), 7.0)) * 3.0);
+    // Distance in texels from this texel to the nearest named side or corner.
+    let du_pos = 15.0 - fx;
+    let du_neg = fx;
+    let dv_pos = 15.0 - fz;
+    let dv_neg = fz;
+    var edge = 99.0;
+    if ((mask & FR_SIDE_PX) != 0u) { edge = min(edge, du_pos); }
+    if ((mask & FR_SIDE_NX) != 0u) { edge = min(edge, du_neg); }
+    if ((mask & FR_SIDE_PZ) != 0u) { edge = min(edge, dv_pos); }
+    if ((mask & FR_SIDE_NZ) != 0u) { edge = min(edge, dv_neg); }
+    if ((mask & FR_CORNER_PXPZ) != 0u) { edge = min(edge, length(vec2<f32>(du_pos, dv_pos))); }
+    if ((mask & FR_CORNER_NXPZ) != 0u) { edge = min(edge, length(vec2<f32>(du_neg, dv_pos))); }
+    if ((mask & FR_CORNER_PXNZ) != 0u) { edge = min(edge, length(vec2<f32>(du_pos, dv_neg))); }
+    if ((mask & FR_CORNER_NXNZ) != 0u) { edge = min(edge, length(vec2<f32>(du_neg, dv_neg))); }
+    // Coverage falls with edgeance: the border texels are always the spill's, and deeper ones are kept at random, so the
+    // edge is grainy rather than a band. A texel's own speckle decides it, so the same texel gives the same answer.
+    let speck = fringe_hash(vec2<f32>(f32(tu) + 0.25, f32(tv) + 0.75));
+    let keep = edge < depth && speck > edge / depth;
+    if (!keep) { return surf; }
     let spill = (in.fringe >> 8u) & 65535u;
     // The spill's own surface on this face: a copy of the fragment that names the spilling block (or, for grass,
     // the tint path with the biome colour from the tint word), lit and textured exactly as a plain face would be.
