@@ -185,7 +185,11 @@ fn body(ui: &mut Ui, inner: Rect, book: &Book, cas: &Cascade, tips: &mut Tips) {
             Align2::CENTER_CENTER,
             &day.number.to_string(),
             body_font(13.0),
-            if day.today { theme::CREAM } else { theme::FAINT },
+            if day.today {
+                theme::CREAM
+            } else {
+                theme::FAINT
+            },
             1.0,
         );
         // One dot per event kind along the bottom edge.
