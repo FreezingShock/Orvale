@@ -83,7 +83,7 @@ GUI and text
   more (see `docs/kb/PATTERNS.md`).
 - G8. Some text is clustered: stat rows, item tooltips with long breakdowns, and the Hearthbook headers. Cap line length and
   use the same row height everywhere.
-- G9. Terminology: "Orvale look" is the name; old names (Farcairn) must not appear in new text (already a rule).
+- G9. Terminology: "Orvale look" is the name; the retired name must not appear in new text (already a rule).
 
 Gameplay and progression
 - G10. Skill unlock groups are designed (early unlocks process things) but the level thresholds for tiers still need
