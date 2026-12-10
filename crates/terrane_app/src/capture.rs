@@ -863,7 +863,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "sky_rays" => (Vec3::new(0.0, ground + 30.0, 0.0), 2.4, 0.12),
             // Nate's desert in world seed 5197, looking up at the sun. Run it with `+h=12.78` for 12:47 PM. Yaw and
             // pitch are a first guess; check the sun is in frame on the PC and adjust.
-            "desert_sun" => (Vec3::new(781.0, 194.8, -40.3), 0.0, 0.8),
+            "desert_sun" => (Vec3::new(781.0, 194.8, -40.3), 0.0, 0.45),
             // A wide look over the woods west of the village, to judge the season colours (seed 7).
             "season_woods" => (Vec3::new(-150.0, 110.0, 60.0), 0.3, -0.3),
             // West of the plaza, looking east across the rolling ground past the village's farms (seed 7).
