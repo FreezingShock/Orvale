@@ -602,45 +602,51 @@ fn seed_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts: &
                 let field_w = ui.available_width() - dice_w - theme::SPACE_S;
                 let id = egui::Id::new("seed_field");
                 let focused = ui.ctx().memory(|m| m.has_focus(id));
-                let frame = egui::Frame::NONE
-                    .fill(if liquid::on(ui.ctx()) {
-                        alpha(theme::SHADE, 0.55)
+                // A sunk, bevelled well the height of the dice button beside it, with the text centred in it.
+                let slot = Vec2::new(field_w, theme::LIFT + icons::ICON_SIDE + theme::SHADOW_STEP);
+                let (slot_rect, _) = ui.allocate_exact_size(slot, egui::Sense::hover());
+                let well = Rect::from_min_size(
+                    slot_rect.min + Vec2::new(0.0, theme::LIFT),
+                    Vec2::new(field_w - theme::SPACE_S, icons::ICON_SIDE),
+                );
+                let p = ui.painter();
+                look::chamfer_fill(
+                    p,
+                    well,
+                    theme::BUTTON_CHAMFER,
+                    alpha(theme::SHADE, if liquid::on(ui.ctx()) { 0.7 } else { 1.0 }),
+                );
+                // The bevel is reversed for a well: a shaded top edge and a lit lower lip.
+                look::bevel(
+                    p,
+                    well,
+                    theme::BUTTON_CHAMFER,
+                    if focused {
+                        color(theme::EMBER)
                     } else {
-                        color(theme::SHADE)
-                    })
-                    .stroke(Stroke::new(
-                        if focused { 1.5_f32 } else { 1.0 },
-                        if focused {
-                            color(theme::EMBER)
-                        } else {
-                            color(theme::STROKE)
-                        },
-                    ))
-                    .corner_radius(theme::CONTROL_RADIUS)
-                    .inner_margin(Margin::symmetric(14, 12));
-                let out = ui
-                    .allocate_ui_with_layout(
-                        Vec2::new(field_w, 48.0),
-                        egui::Layout::top_down(egui::Align::LEFT),
-                        |ui| {
-                            frame.show(ui, |ui| {
-                                ui.set_width(field_w - 28.0);
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut menu.seed_text)
-                                        .id(id)
-                                        .hint_text(
-                                            RichText::new("Random").color(color(theme::FAINT)),
-                                        )
-                                        .font(egui::FontId::proportional(theme::SIZE_BODY + 3.0))
-                                        .text_color(color(theme::CREAM))
-                                        .frame(egui::Frame::NONE)
-                                        .desired_width(ui.available_width()),
-                                )
-                            })
-                        },
-                    )
-                    .inner
-                    .inner;
+                        color(theme::STROKE)
+                    },
+                    if focused { 0.5 } else { 0.22 },
+                );
+                if focused {
+                    look::chamfer_line(
+                        p,
+                        well.shrink(1.0),
+                        theme::BUTTON_CHAMFER,
+                        Stroke::new(1.0_f32, alpha(theme::EMBER, 0.8)),
+                    );
+                }
+                let out = ui.put(
+                    well.shrink2(Vec2::new(14.0, 0.0)),
+                    egui::TextEdit::singleline(&mut menu.seed_text)
+                        .id(id)
+                        .hint_text(RichText::new("Random").color(color(theme::FAINT)))
+                        .font(egui::FontId::proportional(theme::SIZE_BODY + 3.0))
+                        .text_color(color(theme::CREAM))
+                        .horizontal_align(egui::Align::Center)
+                        .vertical_align(egui::Align::Center)
+                        .frame(egui::Frame::NONE),
+                );
                 field_resp = Some(out);
                 ui.add_space(0.0);
                 if icons::icon_button(ui, Icon::Dice)
