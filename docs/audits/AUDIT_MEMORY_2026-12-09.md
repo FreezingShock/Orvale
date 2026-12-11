@@ -149,3 +149,19 @@ Two of the named sites come from `gencache.rs`, the disk cache of generated chun
 Candidate cut: cap the loaded regions by bytes. A miss reloads the region from disk, so output does not change; the
 cost is more disk reads, so it must be benched before and after on the PC (the load times) before it lands. Not done
 yet.
+
+## 11 Dec: what holds the pool (cloud box, 4 cores, lavapipe, seed 7, `preset:fps_ram`, `TERRANE_MEMORY_MB=4096`)
+
+New log fields `pool_leaf_mb` and `pool_lod_mb`; `pool_gpu_mb` now counts each page's fringe buffer too.
+Last line: rss 1,562 MB, heap live 211 MB (peak 275), chunks 24 MB, columns 39 MB, 15 pool pages, 1,368 entries,
+pool buffers 568 MB (the 9 Dec figure of 260 MB left the fringe buffers out and was before the leaf and blend work),
+live meshes 480 MB.
+
+- **Leaves are 382 of the 480 MB (80%).** Level 0 is 354 MB; levels 1 to 4 together are only 125 MB.
+- The fringe buffer (blend on) adds about 5.6 MB per page, 85 MB here, sized for every vertex of the page.
+- Counted CPU heap is now small (211 MB live); the 9 Dec 221 MB `mesh::expand` peak is bounded by `MESH_BACKLOG`.
+- On a Mac the pool is unified memory, so these ~570 MB count against the 8 GB.
+
+Not done: the cuts that matter are the leaf vertex data (6 vertices a quad; 4 plus an index buffer would save a third,
+about 160 MB here, but touches the mesher, culler and shaders and needs a GPU check) and fewer leaf quads at level 0.
+Page release after a flight is not measurable here (the software renderer barely moves). Not seen on a GPU.
