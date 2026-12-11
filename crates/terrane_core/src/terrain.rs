@@ -685,10 +685,14 @@ const MAINLAND_CELL: i32 = 8;
 const MAINLAND_N: usize = (2 * MAINLAND_HALF / MAINLAND_CELL + 1) as usize;
 /// Sunk land is pushed down to this height (under the sea), so the coast of a removed piece is a slope, not a cliff.
 const SUNK_FLOOR: f32 = SEA as f32 - 3.0;
-/// The causeway: ground raised to `BRIDGE_LEVEL` within `BRIDGE_HALF` of its centre line, easing out over `BRIDGE_FALL`.
+/// The causeway is a land neck: ground raised to `BRIDGE_LEVEL` within `BRIDGE_HALF` (+ up to `BRIDGE_WIDEN`, by noise
+/// along its length) of its centre line, easing out over `BRIDGE_FALL`. Its coast is wobbled by noise, so it reads as a
+/// peninsula, not a road. At least 24 blocks wide.
 const BRIDGE_LEVEL: f32 = SEA as f32 + 2.0;
-const BRIDGE_HALF: f32 = 6.0;
-const BRIDGE_FALL: f32 = 24.0;
+const BRIDGE_HALF: f32 = 12.0;
+const BRIDGE_WIDEN: f32 = 6.0;
+const BRIDGE_FALL: f32 = 28.0;
+const BRIDGE_WOBBLE: f32 = 10.0;
 
 /// The mainland window for one seed. Built once per thread and seed, from the raw land (`raw_offshore`), so it does
 /// not depend on chunk load order.
@@ -768,8 +772,8 @@ fn build_mainland(seed: u64) -> Mainland {
     let largest = (0..masses.len()).max_by_key(|&c| masses[c].0.len());
     let origin_i = (MAINLAND_HALF / MAINLAND_CELL) as usize;
     let origin_p = origin_i * n + origin_i;
-    // Kept masses seed a flood over ordinary land (at or above sea), so a shoal joins the kept mainland only through
-    // land that really reaches it. Land the flood never reaches is cut.
+    // Kept solid masses seed a flood over solid land only. Ordinary land (at or above sea) joins the kept mainland only
+    // as a one-node beach rim round it, so a shoal joined by a thin neck to the mainland is cut off instead of kept.
     let mut reached = vec![false; n * n];
     let mut frontier: Vec<usize> = vec![];
     for (c, (cells, edge)) in masses.iter().enumerate() {
@@ -797,9 +801,27 @@ fn build_mainland(seed: u64) -> Mainland {
             nb[3] = p + n;
         }
         for q in nb {
-            if q != usize::MAX && land[q] && !reached[q] {
+            if q != usize::MAX && solid[q] && !reached[q] {
                 reached[q] = true;
                 frontier.push(q);
+            }
+        }
+    }
+    let solid_reached = reached.clone();
+    for p in 0..n * n {
+        if !solid_reached[p] {
+            continue;
+        }
+        let (i, j) = (p % n, p / n);
+        for dj in -1i32..=1 {
+            for di in -1i32..=1 {
+                let (ni, nj) = (i as i32 + di, j as i32 + dj);
+                if ni >= 0 && nj >= 0 && (ni as usize) < n && (nj as usize) < n {
+                    let q = nj as usize * n + ni as usize;
+                    if land[q] {
+                        reached[q] = true;
+                    }
+                }
             }
         }
     }
@@ -870,11 +892,11 @@ impl Mainland {
 /// True when (x, z) is on the mainland: ground at least a block above sea that the mainland window does not sink.
 /// Landmarks use it to pick sites, so none is planted on an islet.
 pub fn on_mainland(seed: u64, x: f32, z: f32) -> bool {
-    mainland(seed).sunk(x, z) < 0.5 && coarse_height(seed, x, z) >= SEA as f32 + 1.0
+    mainland(seed).sunk(x, z) < 0.01 && coarse_height(seed, x, z) >= SEA as f32 + 1.0
 }
 
-/// Distance from (x, z) to the segment `[ax, az, bx, bz]`.
-fn dist_to_segment(x: f32, z: f32, [ax, az, bx, bz]: [f32; 4]) -> f32 {
+/// Distance from (x, z) to the segment `[ax, az, bx, bz]`, and how far along it the nearest point is.
+fn dist_to_segment(x: f32, z: f32, [ax, az, bx, bz]: [f32; 4]) -> (f32, f32) {
     let (dx, dz) = (bx - ax, bz - az);
     let len2 = dx * dx + dz * dz;
     let t = if len2 > 0.0 {
@@ -883,7 +905,7 @@ fn dist_to_segment(x: f32, z: f32, [ax, az, bx, bz]: [f32; 4]) -> f32 {
         0.0
     };
     let (px, pz) = (ax + t * dx - x, az + t * dz - z);
-    (px * px + pz * pz).sqrt()
+    ((px * px + pz * pz).sqrt(), t * len2.sqrt())
 }
 
 /// The sea floor and its basins, applied to the raw land height `h`, then the mainland window. Landmarks, trails and
@@ -901,10 +923,17 @@ fn shape_mainland(seed: u64, x: f32, z: f32, mut h: f32) -> f32 {
         h -= sunk * (h - SUNK_FLOOR);
     }
     if let Some(seg) = m.bridge {
-        let d = dist_to_segment(x, z, seg);
-        let b = 1.0 - smoothstep(BRIDGE_HALF, BRIDGE_HALF + BRIDGE_FALL, d);
-        if b > 0.0 {
-            h += b * (h.max(BRIDGE_LEVEL) - h);
+        let (d, along) = dist_to_segment(x, z, seg);
+        let reach = BRIDGE_HALF + BRIDGE_WIDEN + BRIDGE_FALL + BRIDGE_WOBBLE;
+        if d < reach {
+            // The neck's half-width swells and narrows along its length, and its coast is wobbled, so it is a
+            // peninsula with a natural outline rather than a straight strip.
+            let widen = BRIDGE_WIDEN * value(seed ^ salt::MAINLAND_NECK, along * 0.006, 0.0);
+            let wobble = (fbm(seed ^ salt::MAINLAND_NECK_EDGE, x * 0.02, z * 0.02, 2) - 0.5) * BRIDGE_WOBBLE;
+            let b = 1.0 - smoothstep(BRIDGE_HALF + widen, BRIDGE_HALF + widen + BRIDGE_FALL, d + wobble);
+            if b > 0.0 {
+                h += b * (h.max(BRIDGE_LEVEL) - h);
+            }
         }
     }
     h

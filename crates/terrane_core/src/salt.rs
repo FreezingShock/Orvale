@@ -73,6 +73,9 @@ pub const TREE_SUBSEED: u64 = 0x7EE5;
 pub const LANDMARK_SCATTER: u64 = 0xE1;
 // --- seabed.rs ---
 pub const SEABED_PROPS: u64 = 0x5EA_BED;
+/// Mainland window (terrain.rs `shape_mainland`): the causeway's width along its length, and its noisy coast.
+pub const MAINLAND_NECK: u64 = 0x5C;
+pub const MAINLAND_NECK_EDGE: u64 = 0x5D;
 // --- village.rs (spawn plaza) ---
 pub const VILLAGE_CAIRN: u64 = 0xCA1;
 pub const VILLAGE_ROCK: u64 = 0xF10;

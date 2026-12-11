@@ -577,14 +577,16 @@ impl WorldPlan {
                 let (x, z) = ((angle.cos() * dist) as i32, (angle.sin() * dist) as i32);
                 let ground = site_ground(seed, x, z, kind.radius());
                 // A site off the mainland would stand as an islet on its forced ground, so it scores last.
-                // The centre and eight points 20 blocks round it must all be mainland, so a small patch of land is not a site.
+                // The centre and eight points round the footprint must all be mainland, so a site on a shoal or a small
+                // patch of land is not chosen. The footprint reach is the site's radius, not a fixed few blocks.
+                let reach = kind.radius() * 1.2;
                 let on_land = crate::terrain::on_mainland(seed, x as f32, z as f32)
                     && (0..8).all(|k| {
                         let a = k as f32 * std::f32::consts::FRAC_PI_4;
                         crate::terrain::on_mainland(
                             seed,
-                            x as f32 + 20.0 * a.cos(),
-                            z as f32 + 20.0 * a.sin(),
+                            x as f32 + reach * a.cos(),
+                            z as f32 + reach * a.sin(),
                         )
                     });
                 let s = kind.score(ground) - if on_land { 0.0 } else { 1000.0 };

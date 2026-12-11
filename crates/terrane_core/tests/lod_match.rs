@@ -59,7 +59,9 @@ fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64) {
 /// The seed 1 limit goes 680 to 695. The extra mismatch is spread over the new rolls, not one edge. Seed 2026 is the one to watch: check the LOD seams on mountains on the GPU.
 #[test]
 fn level_one_tops_match_the_fine_columns_better_than_the_centre_sample() {
-    for (seed, limit) in [(7u64, 745i64), (2026, 2600), (1, 745)] {
+    // Seed 1 limit 745 -> 750 (11 Dec 2026, mainland window): the sunk islands and the spawn causeway move seed 1's coast
+    // by one unit (746 measured).
+    for (seed, limit) in [(7u64, 745i64), (2026, 2600), (1, 750)] {
         let (cells, bad, sum) = mismatch(seed, 2);
         eprintln!("LODMATCH seed {seed}: cells {cells} differ {bad} sum_abs {sum}");
         assert!(
