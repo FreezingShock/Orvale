@@ -31,7 +31,10 @@ pub fn random() -> u64 {
     // TERRANE_SWITCH_SEEDS=5,2026,99: each random pick takes the next seed of the list, then starts over. For
     // repeatable switch checks (the F6 key and the Random seed button both come here).
     if let Ok(list) = std::env::var("TERRANE_SWITCH_SEEDS") {
-        let seeds: Vec<u64> = list.split(',').filter_map(|t| t.trim().parse().ok()).collect();
+        let seeds: Vec<u64> = list
+            .split(',')
+            .filter_map(|t| t.trim().parse().ok())
+            .collect();
         if !seeds.is_empty() {
             static NEXT: AtomicU64 = AtomicU64::new(0);
             return seeds[NEXT.fetch_add(1, Ordering::Relaxed) as usize % seeds.len()];

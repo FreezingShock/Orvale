@@ -38,6 +38,11 @@ pub(crate) struct WorldStats {
     pub(crate) chunks: usize,
     /// Entry counts of the generator's caches (for the memory log).
     pub(crate) caches: terrane_core::gen::CacheCounts,
+    /// True when nothing is queued, in flight or stale: the view is fully on screen (the world thread's `on_screen`).
+    pub(crate) on_screen: bool,
+    /// Cumulative count of chunks dropped while ground they covered was still wanted and nothing else drew it: a
+    /// hole opened by an unload. A healthy run keeps this at zero (a teleport's deliberate drop is not counted).
+    pub(crate) holes: u32,
 }
 
 /// The block the aim meets: where it is, and its id, which the game's hardness rules read.
@@ -225,7 +230,16 @@ pub(crate) fn start_world(
     let thread = std::thread::Builder::new()
         .name("world".into())
         .spawn(move || {
-            worker(seed, view, leaf, plan, world_rx, world_tx, &feed, world_backlog);
+            worker(
+                seed,
+                view,
+                leaf,
+                plan,
+                world_rx,
+                world_tx,
+                &feed,
+                world_backlog,
+            );
             // The map saves its tiles on the way out; wait for it, so a quit that joins this thread finds them saved.
             let _ = feed.send(crate::map::Feed::Quit);
             let _ = map_thread.join();
@@ -257,6 +271,12 @@ struct StreamWindow {
     wait: f32,
     select: f32,
     selects: u32,
+}
+
+/// Whether a teleport builds the horizon coarse first (the default). PC A/B 10 Dec: same settle and near-ground times,
+/// more horizon at 2 s. `TERRANE_TELEPORT_FILL=urgency` keeps the old order.
+fn teleport_fill() -> bool {
+    std::env::var("TERRANE_TELEPORT_FILL").as_deref() != Ok("urgency")
 }
 
 /// A camera step of this many blocks in one message is a teleport (see `teleported`).
@@ -457,8 +477,11 @@ fn worker(
     let mut inflight_pos: Vec<ChunkPos> = Vec::new();
     // A single camera step this long is a teleport, not flight: at 300 blocks/s and 25 fps a step is 12 blocks.
     let mut teleported = false;
-    // False until the first view is fully on screen. Then the build order is coarse-first beyond `NEAR_BLOCKS`, so a
-    // fast flight fills the horizon ahead; before it, every chunk builds nearest-first so a new world grows outwards.
+    let mut fill_after_jump = false; // after a teleport: build the horizon coarse first (`lod::teleport_order`)
+    let mut on_screen = false; // the last pass left nothing queued, in flight or stale
+    let mut holes: u32 = 0; // see `WorldStats::holes`
+                            // False until the first view is fully on screen. Then the build order is coarse-first beyond `NEAR_BLOCKS`, so a
+                            // fast flight fills the horizon ahead; before it, every chunk builds nearest-first so a new world grows outwards.
     let mut settled = false;
     let mut last_save = Instant::now();
     let mut last_stats = Instant::now();
@@ -714,6 +737,8 @@ fn worker(
                 ram: ram.read(),
                 chunks: world.loaded(),
                 caches: world.shared_for(&[]).gen().cache_counts(),
+                on_screen,
+                holes,
             };
             if tx.send(Msg::Stats(stats)).is_err() {
                 return;
@@ -770,6 +795,7 @@ fn worker(
                 }
             });
             if jumped {
+                fill_after_jump = teleport_fill();
                 for s in stale.drain(..) {
                     masks.remove(&s);
                     let _ = tx.send(Msg::Drop(s));
@@ -799,7 +825,12 @@ fn worker(
                 .into_iter()
                 .filter(|p| !sent.contains(p))
                 .collect();
-            queue = if settled {
+            queue = if fill_after_jump {
+                let levels = view.1;
+                lod::teleport_order((cam[0], cam[1], cam[2]), pending, 64, |p| {
+                    ground_is_bare(p, &masks, levels)
+                })
+            } else if settled {
                 let levels = view.1;
                 lod::urgency_order((cam[0], cam[1], cam[2]), pending, |p| {
                     ground_is_bare(p, &masks, levels)
@@ -1048,11 +1079,20 @@ fn worker(
                 }
             });
             for s in dropped {
+                if opens_hole(s, &masks, &wanted, view.1) {
+                    holes += 1;
+                    if stream_log {
+                        eprintln!("stream: hole opened by dropping {s:?}");
+                    }
+                }
                 masks.remove(&s);
                 let _ = tx.send(Msg::Drop(s));
             }
         }
-        let on_screen = queue.is_empty() && inflight.is_none() && stale.is_empty() && !dirty;
+        on_screen = queue.is_empty() && inflight.is_none() && stale.is_empty() && !dirty;
+        if on_screen {
+            fill_after_jump = false;
+        }
         if on_screen {
             settled = true;
         }
@@ -1762,6 +1802,31 @@ fn ground_is_bare(p: ChunkPos, masks: &HashMap<ChunkPos, [bool; 6]>, levels: u8)
             c[2].div_euclid(s),
         ))
     })
+}
+
+/// True when dropping `s` leaves wanted ground that nothing else draws: some chunk of the selection holds the middle of
+/// `s`, and no other sent chunk (`masks`, any level up to `levels`) does. A drop of ground that left the view is not a
+/// hole. The scripted check `expect holes` reads the running count.
+fn opens_hole(
+    s: ChunkPos,
+    masks: &HashMap<ChunkPos, [bool; 6]>,
+    wanted: &HashSet<ChunkPos>,
+    levels: u8,
+) -> bool {
+    let (ox, oy, oz) = s.origin();
+    let h = terrane_core::CS as i32 * s.cell() / 2;
+    let c = [ox + h, oy + h, oz + h];
+    let at = |l: u8| {
+        let n = (terrane_core::CS as i32) << l;
+        ChunkPos::new(
+            l,
+            c[0].div_euclid(n),
+            c[1].div_euclid(n),
+            c[2].div_euclid(n),
+        )
+    };
+    let wanted_here = (0..levels).any(|l| wanted.contains(&at(l)));
+    wanted_here && !(0..levels).any(|l| at(l) != s && masks.contains_key(&at(l)))
 }
 
 /// True when the chunks `a` and `b` cover some of the same ground (the box test `covered` replaces for a short list).

@@ -7,6 +7,11 @@
 //!   wait <frames>                 do nothing for N frames
 //!   wait_ms <milliseconds>        do nothing for this long (wall clock)
 //!   wait_landed <timeout ms>      wait for the body to fall and land (fails at the timeout)
+//!   wait_settled <timeout ms>     wait until the world is fully streamed in and every reveal has finished (reports the
+//!                                 time it took; fails at the timeout). Counts from the line, never from earlier.
+//!   wait_near <timeout ms>        after a teleport: wait until the ground within 64 blocks is all sent (reports the time)
+//!   expect replays <max>          at most <max> chunk reveals played over ground already drawn
+//!   expect holes <max>            at most <max> chunks were dropped so far while wanted ground was left undrawn
 //!   key down|up|tap <Key>         a key pressed, released, or pressed and released on the next frame
 //!   mouse move <x> <y>            the pointer at window pixels x, y (menus and hover see it)
 //!   mouse down|up left|right      a button pressed or released where the pointer is
@@ -106,6 +111,14 @@ pub enum Check {
         at: [f32; 3],
         tol: f32,
     },
+    /// At most `max` reveals played over ground that was already drawn (a replayed animation).
+    Replays {
+        max: u32,
+    },
+    /// At most `max` chunks were dropped while the ground they covered was still wanted and undrawn.
+    Holes {
+        max: u32,
+    },
     /// At most `max` world threads are alive: the current one and any retired one still saving.
     WorldThreads(usize),
     /// No seed switch is building or waiting (`expect switch_idle`).
@@ -191,6 +204,10 @@ pub enum Op {
     Millis(u64),
     /// Holds the script until the body has left the ground and come back down, or until the timeout (ms).
     Landed(u64),
+    /// Holds the script until the world has streamed in and every reveal has finished, or until the timeout (ms).
+    Settled(u64),
+    /// Holds the script until the ground within 64 blocks has streamed in (after the world started on it), or the timeout (ms).
+    Near(u64),
     /// Holds the script until the aim no longer meets this block, or until the timeout (ms).
     AimOff(String, u64),
 }
@@ -211,7 +228,23 @@ enum Wait {
         deadline: Instant,
         airborne: bool,
     },
+    /// Waiting for the nearby ground. `started` is set once the world thread has queued work (its nearest queued chunk
+    /// became finite), so a teleport just before the line is not read as already done.
+    Near {
+        deadline: Instant,
+        since: Instant,
+        started: bool,
+    },
+    /// Waiting for the world to stream in. Settled is only believed after `MIN_SETTLE_MS`, because the world thread's
+    /// last report predates the line (a teleport just before it would otherwise read as already loaded).
+    Settled {
+        deadline: Instant,
+        since: Instant,
+    },
 }
+
+/// Least time a `wait_settled` waits before it believes the world's report (the report is sent every 250 ms).
+const MIN_SETTLE_MS: u64 = 700;
 
 /// Replays a parsed script one frame at a time, and keeps the report.
 pub struct Runner {
@@ -260,7 +293,11 @@ impl Runner {
             Wait::Frames(_) => self.wait = Wait::Idle,
             Wait::Until(t) if now < t => return due,
             Wait::Until(_) => self.wait = Wait::Idle,
-            Wait::Shot | Wait::Landed { .. } | Wait::AimOff { .. } => return due,
+            Wait::Shot
+            | Wait::Landed { .. }
+            | Wait::AimOff { .. }
+            | Wait::Settled { .. }
+            | Wait::Near { .. } => return due,
             Wait::Idle => {}
         }
         while self.wait == Wait::Idle && self.pc < self.ops.len() && !self.quit {
@@ -281,6 +318,19 @@ impl Runner {
                     self.wait = Wait::AimOff {
                         deadline: now + Duration::from_millis(ms),
                     };
+                }
+                Op::Near(ms) => {
+                    self.wait = Wait::Near {
+                        deadline: now + Duration::from_millis(ms),
+                        since: now,
+                        started: false,
+                    }
+                }
+                Op::Settled(ms) => {
+                    self.wait = Wait::Settled {
+                        deadline: now + Duration::from_millis(ms),
+                        since: now,
+                    }
                 }
                 Op::Landed(ms) => {
                     self.wait = Wait::Landed {
@@ -332,6 +382,63 @@ impl Runner {
                 self.report.push(format!(
                     "FAIL wait_aim_off: still on {} at the timeout",
                     self.aim_wait
+                ));
+            }
+        }
+    }
+
+    /// Called once per frame with whether the world is fully streamed in. A `wait_settled` ends when it is, and says how
+    /// long it took; it fails at its timeout.
+    /// True once a `wait_settled` has waited `MIN_SETTLE_MS`: the app should now ask the world thread to say when it has
+    /// caught up (a `Cmd::Sync`), because its own last report may predate the step that moved the player.
+    pub fn settle_ask(&self, now: Instant) -> bool {
+        matches!(self.wait, Wait::Settled { since, .. } if now.duration_since(since).as_millis() as u64 >= MIN_SETTLE_MS)
+    }
+
+    /// Called once per frame with the distance in blocks to the nearest chunk the world thread still has queued.
+    pub fn near_frame(&mut self, nearest: f32, now: Instant) {
+        if let Wait::Near {
+            deadline,
+            since,
+            started,
+        } = self.wait
+        {
+            let ms = now.duration_since(since).as_millis() as u64;
+            let started = started || nearest.is_finite();
+            if started && nearest >= 64.0 {
+                self.wait = Wait::Idle;
+                self.report.push(format!(
+                    "PASS wait_near: ground within 64 blocks after {ms} ms"
+                ));
+            } else if now >= deadline {
+                self.wait = Wait::Idle;
+                self.failed += 1;
+                self.report.push(format!(
+                    "FAIL wait_near: nearest queued chunk {nearest:.0} blocks after {ms} ms"
+                ));
+            } else {
+                self.wait = Wait::Near {
+                    deadline,
+                    since,
+                    started,
+                };
+            }
+        }
+    }
+
+    pub fn settled_frame(&mut self, ready: bool, why: impl FnOnce() -> String, now: Instant) {
+        if let Wait::Settled { deadline, since } = self.wait {
+            let ms = now.duration_since(since).as_millis() as u64;
+            if ready && ms >= MIN_SETTLE_MS {
+                self.wait = Wait::Idle;
+                self.report
+                    .push(format!("PASS wait_settled: streamed in after {ms} ms"));
+            } else if now >= deadline {
+                self.wait = Wait::Idle;
+                self.failed += 1;
+                self.report.push(format!(
+                    "FAIL wait_settled: not streamed in after {ms} ms ({})",
+                    why()
                 ));
             }
         }
@@ -453,6 +560,8 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         }
         ["wait_ms", ms] => ops.push(Op::Millis(num(ms)?)),
         ["wait_landed", ms] => ops.push(Op::Landed(num(ms)?)),
+        ["wait_near", ms] => ops.push(Op::Near(num(ms)?)),
+        ["wait_settled", ms] => ops.push(Op::Settled(num(ms)?)),
         ["wait_aim_off", name, ms] => ops.push(Op::AimOff(name.to_string(), num(ms)?)),
         ["key", state, name] => {
             let code = key_code(name).ok_or_else(|| format!("unknown key {name}"))?;
@@ -533,6 +642,10 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["shot", name] => ops.push(Op::Act(Act::Shot(name.to_string()))),
         ["log"] => ops.push(Op::Act(Act::Log(String::new()))),
         ["mark"] => ops.push(Op::Act(Act::Mark)),
+        ["expect", "replays", max] => {
+            ops.push(Op::Act(Act::Expect(Check::Replays { max: num(max)? })))
+        }
+        ["expect", "holes", max] => ops.push(Op::Act(Act::Expect(Check::Holes { max: num(max)? }))),
         ["expect", "moved", min] => ops.push(Op::Act(Act::Expect(Check::Moved { min: num(min)? }))),
         ["log", label @ ..] => ops.push(Op::Act(Act::Log(label.join(" ")))),
         ["expect", "count", item, n] => ops.push(Op::Act(Act::Expect(Check::Count {
@@ -568,9 +681,9 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             min: num(min)?,
             max: num(max)?,
         }))),
-        ["expect", "world_threads", n] => ops.push(Op::Act(Act::Expect(Check::WorldThreads(
-            num::<usize>(n)?,
-        )))),
+        ["expect", "world_threads", n] => {
+            ops.push(Op::Act(Act::Expect(Check::WorldThreads(num::<usize>(n)?))))
+        }
         ["expect", "switch_idle"] => ops.push(Op::Act(Act::Expect(Check::SwitchIdle))),
         ["expect", "chunks", n] => ops.push(Op::Act(Act::Expect(Check::Chunks(num::<usize>(n)?)))),
         ["expect", "pos", x, y, z] => ops.push(Op::Act(Act::Expect(Check::Pos {
@@ -780,6 +893,19 @@ pub fn from_file(path: &Path) -> Result<Vec<Op>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_stream_checks_parse() {
+        assert_eq!(
+            parse("wait_settled 40000\nexpect holes 0").unwrap(),
+            vec![
+                Op::Settled(40000),
+                Op::Act(Act::Expect(Check::Holes { max: 0 }))
+            ]
+        );
+        assert!(parse("wait_settled soon").is_err());
+        assert!(parse("expect holes").is_err());
+    }
 
     #[test]
     fn gear_and_position_checks_parse() {
