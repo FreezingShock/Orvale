@@ -4,6 +4,9 @@
 //! `TERRANE_GODRAYS` picks the quality: `off` (no pass), `low` (16 samples a pixel) or `high` (32, the default).
 //! `TERRANE_GODRAYS_HALF=1` draws the rays at half width and height into their own target and adds them to the frame
 //! with a bilinear upsample (about a quarter of the pixel work). Off by default until benched on the PC.
+//! `TERRANE_GODRAYS_COVER=1` draws the cloud cover once a frame into a quarter-size target, and the march reads it with
+//! a bilinear fetch instead of evaluating the cloud noise at every one of its 32 samples (about 1/16 of one sample's
+//! noise work per pixel instead of 32 samples' worth). On by default; `TERRANE_GODRAYS_COVER=0` turns it off. Max 3/255 colour difference in captures.
 //! The pass is skipped on the CPU when the sun is off screen or down, which is the same test the shader makes, so
 //! the picture does not change.
 //! Clouds block the rays through their cover along each sample's direction, and underwater the pass draws animated caustic
@@ -20,6 +23,9 @@ pub fn samples_for(setting: &str) -> u32 {
         _ => 32,
     }
 }
+
+/// Width and height of one cloud-cover texel in screen pixels (`TERRANE_GODRAYS_COVER`).
+const COVER_SCALE: u32 = 4;
 
 /// True when `TERRANE_GODRAYS_HALF` turns the half-resolution path on.
 pub fn half_for(setting: &str) -> bool {
@@ -57,6 +63,11 @@ struct Params {
     q: [f32; 4],
 }
 
+/// True when `TERRANE_GODRAYS_COVER` turns the cloud-cover target on (the caller passes "1" when it is unset, so it is on by default; `0` turns it off).
+pub fn cover_for(setting: &str) -> bool {
+    matches!(setting, "1" | "on" | "true")
+}
+
 pub struct Pass {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
@@ -72,6 +83,12 @@ pub struct Pass {
     sampler: wgpu::Sampler,
     ray_view: Option<wgpu::TextureView>,
     ray_bind: Option<wgpu::BindGroup>,
+    /// Cloud-cover path (`TERRANE_GODRAYS_COVER`): `cover_pipeline` fills `cover_view`, the march reads it (group 3).
+    cover: bool,
+    cover_pipeline: wgpu::RenderPipeline,
+    cover_layout: wgpu::BindGroupLayout,
+    cover_view: Option<wgpu::TextureView>,
+    cover_bind: Option<wgpu::BindGroup>,
 }
 
 impl Pass {
@@ -82,6 +99,7 @@ impl Pass {
         globals: &wgpu::BindGroupLayout,
         setting: &str,
         half: bool,
+        cover: bool,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("godrays"),
@@ -112,10 +130,62 @@ impl Pass {
                 },
             ],
         });
+        let cover_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("godrays cover"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        // The march binds the cover target at group 3 (group 2 is the half path's ray target, used by another pipeline).
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("godrays"),
+            bind_group_layouts: &[Some(globals), Some(&layout), None, Some(&cover_layout)],
+            immediate_size: 0,
+        });
+        let cover_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("godrays cover"),
             bind_group_layouts: &[Some(globals), Some(&layout)],
             immediate_size: 0,
+        });
+        let cover_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("godrays cover"),
+            layout: Some(&cover_pl),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_godray"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_cover"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::R8Unorm,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
         });
         // Additive colour, and the destination alpha is kept: the frame's own alpha is not changed.
         let additive = wgpu::BlendState {
@@ -241,6 +311,11 @@ impl Pass {
             sampler,
             ray_view: None,
             ray_bind: None,
+            cover,
+            cover_pipeline,
+            cover_layout,
+            cover_view: None,
+            cover_bind: None,
         }
     }
 
@@ -258,6 +333,33 @@ impl Pass {
         width: u32,
         height: u32,
     ) {
+        // The cover target: a quarter-size grid with the cover path on, a 1x1 stand-in otherwise (group 3 is always bound).
+        let (cw, ch) = if self.cover {
+            (width.div_ceil(COVER_SCALE).max(1), height.div_ceil(COVER_SCALE).max(1))
+        } else {
+            (1, 1)
+        };
+        let cview = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("godrays cover"),
+                size: wgpu::Extent3d { width: cw, height: ch, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::R8Unorm,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        self.cover_bind = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("godrays cover"),
+            layout: &self.cover_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&cview) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        }));
+        self.cover_view = Some(cview);
         if self.half {
             let view = device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -337,9 +439,40 @@ impl Pass {
                 STRENGTH,
             ],
             inv_vp: inv.to_cols_array_2d(),
-            q: [scale, 0.0, 0.0, 0.0],
+            q: [
+                scale,
+                COVER_SCALE as f32,
+                if self.cover && !underwater { 1.0 } else { 0.0 },
+                0.0,
+            ],
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&uniform));
+        let Some(cover_bind) = &self.cover_bind else { return };
+        // Cloud cover for this frame on the coarse grid, before the march reads it. Underwater there is no sky to test.
+        if self.cover && !underwater {
+            if let Some(cview) = &self.cover_view {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("godrays cover"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: cview,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&self.cover_pipeline);
+                pass.set_bind_group(0, globals, &[]);
+                pass.set_bind_group(1, bind, &[]);
+                pass.draw(0..3, 0..1);
+            }
+        }
         if self.half {
             let (Some(ray_view), Some(ray_bind)) = (&self.ray_view, &self.ray_bind) else {
                 return;
@@ -364,6 +497,7 @@ impl Pass {
                 pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, globals, &[]);
                 pass.set_bind_group(1, bind, &[]);
+                pass.set_bind_group(3, cover_bind, &[]);
                 pass.draw(0..3, 0..1);
             }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -407,6 +541,7 @@ impl Pass {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, globals, &[]);
             pass.set_bind_group(1, bind, &[]);
+            pass.set_bind_group(3, cover_bind, &[]);
             pass.draw(0..3, 0..1);
         }
     }
@@ -435,6 +570,13 @@ mod tests {
         assert_eq!(samples_for("low"), 16);
         assert_eq!(samples_for("high"), 32);
         assert_eq!(samples_for("anything else"), 32);
+    }
+
+    #[test]
+    fn cover_flag_values() {
+        assert!(cover_for("1"));
+        assert!(!cover_for(""));
+        assert!(!cover_for("0"));
     }
 
     #[test]

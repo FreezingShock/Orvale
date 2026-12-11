@@ -129,7 +129,8 @@ Perf and look A/B toggles:
 | `TERRANE_TELEPORT_FILL=urgency` | `worker.rs` | coarse first | Old teleport build order. |
 | `TERRANE_REPLAY_SKIP=off` | `pool.rs` | skip | Plays a reveal over ground already drawn. |
 | `TERRANE_SORT_OPAQUE=1` | `pool.rs` | off | Draws opaque chunks nearest first. Off because coplanar faces then flicker with draw order. |
-| `TERRANE_GODRAYS_HALF=1` | `render/setup.rs` | off | Godrays at half resolution. |
+| `TERRANE_GODRAYS_HALF=1` | `render/setup.rs` | off | Godrays at half resolution. Visible edge change (max 24/255): needs Nate's yes. |
+| `TERRANE_GODRAYS_COVER=0` | `render/setup.rs` | on | Turns off the quarter-size cloud-cover target the god-ray march reads (look-neutral, max 3/255). |
 | `TERRANE_RING=off`, `TERRANE_RING_PIN=<0..1>` | `render/ring.rs` | on | Turns the seed-switch reveal off to measure it; or holds the ring at one size for a capture. |
 | `TERRANE_SWITCH=screen` | `render/mod.rs` | assemble | Old screen-space seed-switch ring. |
 | `TERRANE_SWITCH_FAST=0`, `TERRANE_SWITCH_PREFETCH=0` | `app/mod.rs` | on | Seed switch: `0` turns off building the plan off the main thread, and starting the next world early. |
