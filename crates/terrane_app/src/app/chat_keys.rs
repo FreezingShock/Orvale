@@ -644,6 +644,7 @@ impl App {
             f32::from(self.settings.minimap_span),
             self.settings.minimap_rotate,
         );
+        let hud_t = std::time::Instant::now();
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
             map.pump(ctx);
@@ -726,13 +727,25 @@ impl App {
                         ui_shown,
                     ),
                 );
+                let hud_show_t = std::time::Instant::now();
                 crate::hud::show(
                     ctx,
                     hud,
                     profile,
-                    &|ctx, frame, hud, profile| game.book(ctx, frame, hud, profile),
-                    &|ctx, frame, hud, profile| game.creative(ctx, frame, hud, profile),
+                    &|ctx, frame, hud, profile| {
+                        let t = std::time::Instant::now();
+                        let r = game.book(ctx, frame, hud, profile);
+                        crate::gpu_ab::record_ui("face book", t.elapsed().as_secs_f32() * 1e3);
+                        r
+                    },
+                    &|ctx, frame, hud, profile| {
+                        let t = std::time::Instant::now();
+                        let r = game.creative(ctx, frame, hud, profile);
+                        crate::gpu_ab::record_ui("face creative", t.elapsed().as_secs_f32() * 1e3);
+                        r
+                    },
                 );
+                crate::gpu_ab::record_ui("hud show", hud_show_t.elapsed().as_secs_f32() * 1e3);
                 crate::menu::liquid::set_slide(
                     ctx,
                     crate::hud::hide::glass_offset(
@@ -759,6 +772,14 @@ impl App {
             panels.extend(super::switcher::show(ctx, &switcher, glass));
             panels
         });
+        crate::gpu_ab::record_ui(
+            if self.hud.pack_open {
+                "hud run pack"
+            } else {
+                "hud run"
+            },
+            hud_t.elapsed().as_secs_f32() * 1e3,
+        );
         match self.hud.book_act.take() {
             Some(crate::game::BookAct::Options) => {
                 self.close_pack();

@@ -283,13 +283,15 @@ fn class_of(b: BlockId) -> usize {
 fn class_rows(p: &[BlockId], d: usize) -> Vec<[u64; 5]> {
     let (u, v) = ((d + 1) % 3, (d + 2) % 3);
     let (sd, su, sv) = (STRIDE[d], STRIDE[u], STRIDE[v]);
-    let mut rows = vec![[0u64; 5]; P * P];
+    // Each row is built in a local and pushed, so the buffer is written once and never zero-filled first.
+    let mut rows = Vec::with_capacity(P * P);
     for s in 0..P {
         for t in 0..P {
-            let row = &mut rows[s * P + t];
+            let mut row = [0u64; 5];
             for a in 0..P {
                 row[class_of(p[s * sd + a * su + t * sv])] |= 1u64 << a;
             }
+            rows.push(row);
         }
     }
     rows
