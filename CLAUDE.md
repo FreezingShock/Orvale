@@ -36,17 +36,15 @@ read them, never append. Older session logs are in `memory/sessions/archive/`.
 ## How changes land
 
 Branch from a fresh `origin/main`, open the PR ready for review (not a draft), and turn on squash auto-merge in the same
-step. Auto-merge lands it once `core-tests`, `app-windows` and `app-macos` pass. Never push to `main` directly, never
-force-push it. Docs-only PRs skip the two app builds. Full steps, and the REST commands for cloud sessions, are in
-`docs/WORKFLOW.md`. Before you call a PR merged or open, check it on GitHub.
+step. Auto-merge lands it once `core-tests`, `app-windows` and `app-macos` pass. Never push to `main`. Docs-only PRs skip the
+app builds. Steps and REST commands: `docs/WORKFLOW.md`. Check a PR on GitHub before calling it merged.
 
 ## How to work with Nathan
 
-Lead with the answer, then the reasoning. Make technical decisions yourself and list them briefly. Be direct about
-what is weak. Give complete code. Say plainly when something was not compiled or not seen running: green CI means it
-compiles, not that it looks right. Check crate versions before naming them.
+Make technical decisions yourself and list them briefly. Give complete code. Say plainly when something was not compiled or
+not seen running: green CI means it compiles, not that it looks right.
 
-Order of work (Nate, 10 Dec): refine and polish what exists; then the stable render and streaming gate; then entities
-and creatures; then underground. Full order, the gate and the bug list: `docs/game/PRIORITIES.md`. Performance never drops
-when a feature is added: bench before and after, and put perf work behind toggles. Day-to-day tasks: ask the coordinator,
-or read the Next section of the newest session log for your area.
+Order of work (Nate, 10 Dec): refine and polish; then the stable render and streaming gate; then entities and creatures;
+then underground. Details and the bug list: `docs/game/PRIORITIES.md`. Performance never drops when a feature is added:
+bench before and after, and put perf work behind toggles. Tasks: ask the coordinator, or read the Next section
+of the newest session log for your area.
