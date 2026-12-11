@@ -1,6 +1,7 @@
 # 2026-12-11 Mesh class pass (thread "Cut chunk meshing cost")
 
 ## Made
+- (Second PR) the class pass reuses the last block's answers over runs of one block: total 104.98G Ir (-4.1% from 109.50G), `mesh_from` 15.56G (-22.6%).
 - `mesh_padded_core` computes each padded voxel's class once (was three times, one per axis) and skips the lantern scan and `water_quads` for chunks with no lantern or water. No toggle: output is identical.
 - `bench`: `TERRANE_BENCH_QUICK=1` stops before the build-order phase, so callgrind finishes (the full bench died under valgrind).
 
