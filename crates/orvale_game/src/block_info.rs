@@ -24,7 +24,7 @@ const TOP: f32 = 60.0;
 /// How far the plate moves down while the biome card (44 high, at the same top) is showing.
 const BELOW_BIOME: f32 = 52.0;
 /// Height of the plate.
-const H: f32 = 50.0;
+const H: f32 = 46.0;
 /// Padding at each end.
 const PAD: f32 = 10.0;
 /// The block icon's box, and the gap after it.
@@ -33,11 +33,10 @@ const ICON_GAP: f32 = 10.0;
 /// The tool well's size and the gap before it.
 const WELL: f32 = 32.0;
 const WELL_GAP: f32 = 16.0;
-/// Type sizes: the name in Marcellus, the need line in Spectral.
+/// The name's size, in Marcellus.
 const NAME_SIZE: f32 = 18.0;
-const LINE_SIZE: f32 = 14.0;
 /// The narrowest plate, so a short name does not make a stub.
-const MIN_W: f32 = 196.0;
+const MIN_W: f32 = 160.0;
 /// How far the plate drops in on open and rises out on close, and how far a row slides on a change.
 const DROP: f32 = 10.0;
 const RISE: f32 = 6.0;
@@ -197,7 +196,6 @@ impl BlockInfo {
                 let e = Enter {
                     icon: inn,
                     name: inn,
-                    line: inn,
                     tool: inn,
                 };
                 cur.draw(
@@ -215,8 +213,7 @@ impl BlockInfo {
                 let e = Enter {
                     icon: step(0.0),
                     name: step(1.0),
-                    line: step(2.0),
-                    tool: step(3.0),
+                    tool: step(2.0),
                 };
                 cur.draw(&clip, r, 0.0, 1.0, e, self.mark(&pose));
             }
@@ -234,7 +231,6 @@ impl BlockInfo {
 struct Enter {
     icon: f32,
     name: f32,
-    line: f32,
     tool: f32,
 }
 
@@ -243,7 +239,6 @@ impl Enter {
         Enter {
             icon: 1.0,
             name: 1.0,
-            line: 1.0,
             tool: 1.0,
         }
     }
@@ -254,7 +249,6 @@ struct Row {
     key: &'static str,
     name: String,
     need: Need,
-    line: String,
 }
 
 impl Row {
@@ -264,15 +258,13 @@ impl Row {
             key,
             name: block_info::display_name(key),
             need,
-            line: block_info::need_line(need),
         })
     }
 
     /// The plate width this row needs.
     fn width(&self, p: &Painter) -> f32 {
         let name = plate::measure(p, &self.name, look::display_font(NAME_SIZE));
-        let line = plate::measure(p, &self.line, look::body_font(LINE_SIZE));
-        (PAD + ICON + ICON_GAP + name.max(line) + WELL_GAP + WELL + PAD + 4.0).max(MIN_W)
+        (PAD + ICON + ICON_GAP + name + WELL_GAP + WELL + PAD + 4.0).max(MIN_W)
     }
 
     /// Draws the row in the plate `r`, moved down by `dy`, at opacity `a`. `mark` is the suits flag and its flip
@@ -302,7 +294,7 @@ impl Row {
             );
         }
 
-        // The name reveals left to right; the need line fades up under it.
+        // The name reveals left to right.
         let tx = r.left() + PAD + ICON + ICON_GAP;
         let name_font = look::display_font(NAME_SIZE);
         let name_w = plate::measure(&p, &self.name, name_font.clone());
@@ -312,33 +304,13 @@ impl Row {
         let np = p.with_clip_rect(name_clip.intersect(p.clip_rect()));
         plate::text(
             &np,
-            Pos2::new(tx, cy - 8.0),
+            Pos2::new(tx, cy),
             Align2::LEFT_CENTER,
             &self.name,
             name_font,
             theme::CREAM,
             1.0,
         );
-        if e.line > 0.0 {
-            let lc = match (self.need, mark) {
-                (Need::Unbreakable, _) => theme::STONE,
-                (_, Some((true, _))) => theme::MUTED,
-                (Need::Tool { strict: true, .. }, Some((false, _))) => Chat::Red.rgb(),
-                _ => theme::FAINT,
-            };
-            let ly = cy + 11.0 + 3.0 * (1.0 - out_cubic(e.line));
-            let lf = look::body_font(LINE_SIZE);
-            plate::text(
-                &p,
-                Pos2::new(tx, ly),
-                Align2::LEFT_CENTER,
-                &self.line,
-                lf,
-                lc,
-                out_cubic(e.line),
-            );
-        }
-
         // The tool well at the right: the lowest tool that suits, with the check or cross on its corner.
         if e.tool <= 0.0 {
             return;
