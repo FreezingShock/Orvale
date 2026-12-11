@@ -89,6 +89,7 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_MORPH_FROM` | `orvale_game/src/menu/mod.rs` | `title` or `pause`: the menu a capture's morph starts from. Default `pause`. |
 | `TERRANE_MORPH_AT` | `orvale_game/src/menu/mod.rs` | Seconds into a menu change at which a capture holds the morph still. Unset means at rest. |
 | `ORVALE_CONFIG_DIR` | `orvale_core/src/settings.rs` | A folder that replaces the user's config folder (`%APPDATA%\Orvale`, `~/Library/Application Support/Orvale`) for this process: settings, saved buttons, last error. The launcher's graphics test sets it to `<config>/bench/`, so a test never touches the player's own files. |
+| `TERRANE_BENCH_QUICK` | `terrane_core/src/bin/bench.rs` | `1` stops the bench after phase 2 (generate and mesh cost), short enough for callgrind. |
 | `ORVALE_THREADS` | `orvale_launcher` (sets it) | The launcher's Worker threads setting. The game does not read it yet (audit 2026-12, finding 20). |
 | `ORVALE_CHEATS` | `orvale_launcher` (sets it) | `1` or `0` from the launcher's Allow cheats setting. Not read by the game: the game reads `cheats` from the settings file, and the chat's cheat commands check that (audit 2026-12, finding 19). |
 | `ORVALE_RELAUNCH` | `orvale_launcher/src/single.rs` | Set by the launcher when it restarts itself after an update. Internal, not for players. |
