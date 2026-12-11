@@ -44,6 +44,9 @@ fn spawn_site_is_deterministic_and_near_the_origin() {
     for seed in [2u64, 8, 29] {
         let a = terrane_core::plan::spawn_site(seed);
         assert_eq!(a, terrane_core::plan::spawn_site(seed), "seed {seed}");
-        assert!(a.0.abs().max(a.1.abs()) <= 640, "seed {seed}: spawn {a:?} too far out");
+        assert!(
+            a.0.abs().max(a.1.abs()) <= 640,
+            "seed {seed}: spawn {a:?} too far out"
+        );
     }
 }

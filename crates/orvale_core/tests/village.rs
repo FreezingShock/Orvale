@@ -204,7 +204,11 @@ fn village_survives_every_level_of_detail() {
                         if orvale_core::village::lone_tree(dx, dy, dz, seed).is_some() {
                             continue;
                         }
-                        let (wx, wy, wz) = (dx + plan.landmarks[0].x, dy + ground, dz + plan.landmarks[0].z);
+                        let (wx, wy, wz) = (
+                            dx + plan.landmarks[0].x,
+                            dy + ground,
+                            dz + plan.landmarks[0].z,
+                        );
                         let key = (
                             wx.div_euclid(span),
                             wy.div_euclid(span),
@@ -245,9 +249,21 @@ fn the_spawn_world_has_the_plaza_cobble_and_the_lantern() {
             None,
         );
         let plan = WorldPlan::new(seed);
-        let (g, px, pz) = (plan.landmarks[0].ground as i32, plan.landmarks[0].x, plan.landmarks[0].z);
-        assert_eq!(w.get_block(px + 10, g, pz + 3), B::Cobble as BlockId, "seed {seed}");
-        assert_eq!(w.get_block(px + 10, g + 2, pz + 3), B::Air as BlockId, "seed {seed}");
+        let (g, px, pz) = (
+            plan.landmarks[0].ground as i32,
+            plan.landmarks[0].x,
+            plan.landmarks[0].z,
+        );
+        assert_eq!(
+            w.get_block(px + 10, g, pz + 3),
+            B::Cobble as BlockId,
+            "seed {seed}"
+        );
+        assert_eq!(
+            w.get_block(px + 10, g + 2, pz + 3),
+            B::Air as BlockId,
+            "seed {seed}"
+        );
         assert_eq!(
             w.get_block(px, g + 10, pz),
             B::Lantern as BlockId,
