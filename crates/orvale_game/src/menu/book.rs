@@ -496,7 +496,7 @@ fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
 fn sprite_lit(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
     if !grey && orvale_core::glyphs::skill_glyph(key).is_some() {
         let centre = at + Vec2::splat(sprite_size(px) / 2.0);
-        terrane_app::menu::sprite::draw_glow(p, centre, sprite_size(px) * 0.62, glyph_hue(key), 0.6);
+        terrane_app::menu::sprite::draw_glow(p, centre, sprite_size(px) * 0.62, glyph_hue(key), 0.9);
     }
     sprite(p, key, at, px, grey);
 }
@@ -644,9 +644,8 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
         );
     }
     if let Some(a) = l.accent {
-        // The skill's hue: a faint wash behind the icon, and a thin inset edge in the same hue.
-        // The wash follows the slot's bevel, so its corners are cut like the slot's own.
-        plate::fill_bevel(p, face.shrink(1.5), cut - 1.0, col(a, 0.12 + 0.08 * l.hot));
+        // The skill's hue is a thin inset edge only. The tile background stays the neutral slot colour: a wash of the
+        // hue made it read muddy. The icon's glow carries the colour inside the slot.
         plate::stroke_bevel(p, face.shrink(2.0), cut, col(a, 0.7 + 0.25 * l.hot));
     }
     face

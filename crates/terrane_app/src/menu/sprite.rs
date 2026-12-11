@@ -145,12 +145,19 @@ pub fn draw_mono(p: &Painter, s: &Mono, main: Rgb, at: Pos2, px: f32) {
 /// (`strength` at the centre, 0 at the edge) across four rings, so no ring edge shows. `strength` is 0 to 1.
 pub fn draw_glow(p: &Painter, centre: Pos2, radius: f32, main: Rgb, strength: f32) {
     use egui::epaint::Vertex;
+    // egui meshes take premultiplied colours. `col` gives unmultiplied ones, which read as too bright and spread the
+    // colour over the whole tile. Premultiply here so the halo fades into the slot instead of tinting it.
+    let glow = |a: f32| {
+        let a = a.clamp(0.0, 1.0);
+        let k = |c: u8| (c as f32 * a).round() as u8;
+        Color32::from_rgba_premultiplied(k(main[0]), k(main[1]), k(main[2]), (a * 255.0).round() as u8)
+    };
     const SEGS: usize = 40;
     // Fraction of the radius and the share of `strength` at each ring, from the centre out. The alpha is (1 - t)^2.
     const RINGS: [(f32, f32); 4] = [(0.25, 0.56), (0.5, 0.25), (0.75, 0.0625), (1.0, 0.0)];
     let uv = Pos2::ZERO;
     let mut mesh = egui::Mesh::default();
-    mesh.vertices.push(Vertex { pos: centre, uv, color: col(main, strength) });
+    mesh.vertices.push(Vertex { pos: centre, uv, color: glow(strength) });
     for (frac, a) in RINGS {
         for i in 0..SEGS {
             let t = i as f32 / SEGS as f32 * std::f32::consts::TAU;
@@ -158,7 +165,7 @@ pub fn draw_glow(p: &Painter, centre: Pos2, radius: f32, main: Rgb, strength: f3
             mesh.vertices.push(Vertex {
                 pos: centre + Vec2::new(c, s) * (radius * frac),
                 uv,
-                color: col(main, strength * a),
+                color: glow(strength * a),
             });
         }
     }
