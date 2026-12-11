@@ -62,3 +62,10 @@ Recommendation: only (1) is left, and it is a world change. Without it, stop at 
 ## Not verified
 
 No PC run. The 1.8 s cold load and the 24-thread estimate are from 10 Dec notes and arithmetic, not a new measurement.
+
+## Look-identical change shipped (Nathan's rule: no visual change)
+
+`class_rows` in `mesh.rs` no longer zero-fills its 46 KB buffer before writing it (rows are built in a local and
+pushed). Quads identical (921,276 total, leaf counts equal), digests equal, terrane_core tests pass. Time is inside the
+noise on this box (5.3 to 5.9 s before and after); the expected gain is under 1.8% of Ir (the memset share). Not
+measured by callgrind. Option 1 (cheaper far-ring noise) is dropped: it changes the look.
