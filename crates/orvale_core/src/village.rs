@@ -1590,7 +1590,8 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     // The apron: past the marble rim a band of worn cobble, thinning outward, so the marble does not stop against turf.
     // The roads cross it as their own cores (above).
     let past_rim = r - edge;
-    if past_rim < 2.0 && roll < 0.8 - 0.35 * past_rim {
+    // The inner band is solid, so a coarse level's 2 by 2 cell next to the rim is all paving or none, never half.
+    if past_rim < 2.0 && (past_rim < 1.5 || roll < 0.8 - 0.35 * past_rim) {
         return Some(themed_road(seed, B::Cobble));
     }
     let (e, _) = road?;
