@@ -40,11 +40,19 @@ pub fn use_gpu(mode: Mode, multi_draw: bool, backend: wgpu::Backend) -> bool {
     mode == Mode::Frustum && multi_draw && backend != wgpu::Backend::Metal
 }
 
-/// Uniforms for the culling pass. 96 bytes, the same layout as the WGSL `Params`.
+/// Uniforms for the culling pass. 112 bytes, the same layout as the WGSL `Params`.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Params {
     planes: [[f32; 4]; 6],
+    /// The eye, and in `w` 1 when the leaf-range trim is on (`TERRANE_LEAF_TRIM`, default on), else 0.
+    eye: [f32; 4],
+}
+
+/// `TERRANE_LEAF_TRIM=0` turns off the per-chunk leaf-range trim (cards and inner planes of far chunks not drawn).
+fn leaf_trim() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_LEAF_TRIM").as_deref() != Ok("0"))
 }
 
 /// Running state and pipeline for the GPU path.
@@ -119,9 +127,10 @@ impl Culler {
     }
 
     /// Writes this frame's frustum planes. Call before the frame's encoder is submitted.
-    pub fn write_params(&self, queue: &wgpu::Queue, frustum: &Frustum) {
+    pub fn write_params(&self, queue: &wgpu::Queue, frustum: &Frustum, eye: [f32; 3]) {
         let p = Params {
             planes: frustum.planes(),
+            eye: [eye[0], eye[1], eye[2], if leaf_trim() { 1.0 } else { 0.0 }],
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
     }
@@ -191,6 +200,6 @@ mod tests {
 
     #[test]
     fn params_are_the_wgsl_layout() {
-        assert_eq!(std::mem::size_of::<Params>(), 96);
+        assert_eq!(std::mem::size_of::<Params>(), 112);
     }
 }

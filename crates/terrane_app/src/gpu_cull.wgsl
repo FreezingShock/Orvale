@@ -7,11 +7,19 @@ struct Record {
     mx: vec3<f32>,
     count: u32,
     lod: u32,
+    far: u32,
+    mid: u32,
 }
 
 struct Params {
     planes: array<vec4<f32>, 6>,
+    eye: vec4<f32>,
 }
+
+// Leaf-range trim distances (blocks, from the eye to the chunk box): match CARD_NEAR + 1 and INNER_FAR + 1 in
+// shader.wgsl, past which those vertices are collapsed anyway.
+const CARD_RANGE: f32 = 49.0;
+const INNER_RANGE: f32 = 29.0;
 
 const SLOTS: u32 = 8192u; // both record kinds: opaque at 0.., leaves at PAGE_SLOTS..
 
@@ -48,5 +56,15 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     let show = r.count > 0u && in_frustum(r.mn, r.mx);
     // The fourth value is the draw's first instance: the level of detail, read by the crossfade in the shaders.
     let dst = (i / PAGE) * PAGE + draw_rank[i];
-    args[dst] = vec4<u32>(select(0u, r.count, show), 1u, r.first, r.lod);
+    var n = r.count;
+    if (P.eye.w > 0.5) {
+        // Nearest point of the box to the eye.
+        let d = length(max(max(r.mn - P.eye.xyz, P.eye.xyz - r.mx), vec3<f32>(0.0)));
+        if (d > CARD_RANGE) {
+            n = r.far;
+        } else if (d > INNER_RANGE) {
+            n = r.mid;
+        }
+    }
+    args[dst] = vec4<u32>(select(0u, n, show), 1u, r.first, r.lod);
 }

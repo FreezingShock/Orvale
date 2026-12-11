@@ -89,7 +89,7 @@ impl Gpu {
         self.pool.write_order(&self.queue, eye);
         let mut calls = 0;
         if let Some(c) = self.culler.as_mut() {
-            c.write_params(&self.queue, frustum);
+            c.write_params(&self.queue, frustum, eye);
             let timing = self
                 .timer
                 .as_ref()

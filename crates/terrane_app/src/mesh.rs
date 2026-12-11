@@ -319,13 +319,17 @@ pub(crate) fn expand(
         emit(&mut out, q, outer_mode, 0.0, 0.0);
     }
     let shadow = out.len() as u32;
-    for &q in &mesh.inner {
-        emit(&mut out, q, LEAF_INNER, 0.0, 0.0);
-    }
+    // Order matters for the leaf-range trim (gpu_cull.wgsl): faces, then cards, then inner planes, so a far chunk
+    // draws only a prefix of its leaf range.
+    let far = out.len() as u32;
     if cards {
         for &q in &mesh.cutout {
             push_cards(&mut out, q, origin, cell, color_of);
         }
+    }
+    let mid = out.len() as u32;
+    for &q in &mesh.inner {
+        emit(&mut out, q, LEAF_INNER, 0.0, 0.0);
     }
     if shells {
         // Never under the canopy: nobody sees a shell hanging below a face that looks down.
@@ -344,6 +348,9 @@ pub(crate) fn expand(
             solid,
             shadow,
             total,
+            // Shells (legacy) are drawn to 110 blocks: no trim then.
+            far: if shells { total } else { far },
+            mid: if shells { total } else { mid },
         },
         fringe_words,
     )

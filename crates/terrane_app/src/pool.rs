@@ -37,7 +37,10 @@ pub struct Record {
     pub count: u32,
     /// Level of detail. The culler passes it as the draw's instance, which the shaders read for the crossfade.
     pub lod: u32,
-    pub _pad: [u32; 3],
+    /// Vertex counts drawn far from the eye and in the card band (leaf records; equal to `count` otherwise).
+    pub far: u32,
+    pub mid: u32,
+    pub _pad: u32,
 }
 
 /// Where a chunk's vertices split, as the mesher reports them: `[0, solid)` opaque, `[solid, total)` leaves.
@@ -47,6 +50,10 @@ pub struct Ranges {
     pub solid: u32,
     pub shadow: u32,
     pub total: u32,
+    /// Leaf-range trim (mesh.rs `expand`): `[solid, far)` is drawn at any distance, `[far, mid)` (the cards) only
+    /// within `CARD_RANGE` of the eye, `[mid, total)` (the inner planes) only within `INNER_RANGE`. See gpu_cull.wgsl.
+    pub far: u32,
+    pub mid: u32,
 }
 
 /// Free ranges of one page, sorted by start. First fit, with neighbours joined on free.
@@ -809,7 +816,18 @@ impl Pool {
                 max,
                 count: if hidden { 0 } else { count },
                 lod: instance_code(pos.lod as u32, rise, glow),
-                _pad: [0; 3],
+                // Leaf-range trim, as vertex counts from `part_first` (0 for opaque: no trim).
+                far: if kind == LEAVES {
+                    ranges.far - ranges.solid
+                } else {
+                    count
+                },
+                mid: if kind == LEAVES {
+                    ranges.mid - ranges.solid
+                } else {
+                    count
+                },
+                _pad: 0,
             };
             let index = kind as u64 * PAGE_SLOTS as u64 + slot as u64;
             queue.write_buffer(
@@ -1051,6 +1069,8 @@ mod tests {
                 solid: 0,
                 shadow: 0,
                 total: 0,
+                far: 0,
+                mid: 0,
             },
             lamps: Vec::new(),
             slots: [None, None],
