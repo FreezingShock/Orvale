@@ -14,7 +14,7 @@ pub const NEUTRAL: Rgb = [150, 140, 150];
 pub const fn of(s: HubSkill) -> Rgb {
     match s {
         HubSkill::Combat => [196, 96, 64],       // ember
-        HubSkill::Mining => [156, 110, 206],     // violet (was slate-violet, too close to the slate slot to read as a tint)
+        HubSkill::Mining => [124, 114, 166],     // slate-violet
         HubSkill::Foraging => [126, 150, 86],    // moss
         HubSkill::Farming => [222, 180, 92],     // wheat
         HubSkill::Fishing => [86, 160, 158],     // teal
@@ -43,15 +43,10 @@ pub const fn of_cat(c: Cat) -> Option<Rgb> {
 
 /// The accent of the skill whose sprite is `key`, or None for any other sprite.
 pub fn of_sprite(key: &str) -> Option<Rgb> {
-    // General and Special are not skills, but their tiles take the same wash: neutral and the Hearth gold.
-    match key {
-        "skill_general" => Some(NEUTRAL),
-        "skill_special" => Some(SPECIAL),
-        _ => HubSkill::ALL
-            .iter()
-            .find(|s| s.sprite() == key)
-            .map(|&s| of(s)),
-    }
+    HubSkill::ALL
+        .iter()
+        .find(|s| s.sprite() == key)
+        .map(|&s| of(s))
 }
 
 #[cfg(test)]

@@ -454,6 +454,17 @@ const SKILL_KEYS: [(&str, Skill); 6] = [
     ("skill_foraging", Skill::Foraging),
 ];
 
+/// The wash behind a skill tile: the glyph's own colour, so the tint matches the icon it sits behind. General gets a
+/// light cream tint (its glyph is white, so the wash must be visible on the slate), Special its gold.
+fn wash_of(key: &str) -> Option<Rgb> {
+    match key {
+        "skill_general" => Some([236, 228, 206]),
+        "skill_special" => Some(orvale_core::chat_palette::Chat::Gold.rgb()),
+        _ if orvale_core::glyphs::skill_glyph(key).is_some() => Some(glyph_hue(key)),
+        _ => None,
+    }
+}
+
 /// The colour of a skill glyph: its skill's chat colour (the profile tiles' colour). Enchanting, Carpentry and Special
 /// are not profile skills yet, so each gets its own chat colour.
 fn glyph_hue(key: &str) -> Rgb {
@@ -1775,7 +1786,7 @@ fn page_view(
                 accent: collection_rarity(s)
                     .filter(|_| s.opens_material.is_some())
                     .map(|r| r.colour())
-                    .or_else(|| accent::of_sprite(s.sprite)),
+                    .or_else(|| wash_of(s.sprite)),
                 ..Look::default()
             };
             let (resp, on) = slot(
@@ -1894,7 +1905,7 @@ fn track_view(
         ],
         key,
         rp,
-        accent::of_sprite(key),
+        wash_of(key),
     );
     if h.icon_on {
         if let Some(s) = skills::overview(&profile.buttons)
