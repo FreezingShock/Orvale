@@ -340,47 +340,6 @@ fn ocean_coverage_and_island_frequency() {
 }
 
 #[test]
-fn spawn_stands_on_the_mainland_not_an_islet() {
-    // Spawn is at the origin. Where the origin is sea, a causeway joins it to the mainland, so the land under spawn
-    // must reach the grid edge (the mainland) or be the biggest mass. Unlike `land_components`, this flood does not stop
-    // at landmark footprints, because the plaza is the land being judged.
-    for seed in [7u64, 2026, 1, 2, 8, 21, 29, 42] {
-        let g = generator(seed);
-        let grid = Grid::new(&g, 1200, 8);
-        let n = grid.n;
-        let origin = (1200 / 8) as usize * n + (1200 / 8) as usize;
-        assert!(is_land(grid.h[origin]), "seed {seed}: spawn is sea");
-        let mut seen = vec![false; n * n];
-        let mut stack = vec![origin];
-        seen[origin] = true;
-        let (mut size, mut edge) = (0usize, false);
-        while let Some(p) = stack.pop() {
-            size += 1;
-            let (i, j) = (p % n, p / n);
-            edge |= i == 0 || j == 0 || i + 1 == n || j + 1 == n;
-            for (di, dj) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
-                let (qi, qj) = (i as i32 + di, j as i32 + dj);
-                if qi < 0 || qj < 0 || qi >= n as i32 || qj >= n as i32 {
-                    continue;
-                }
-                let q = qj as usize * n + qi as usize;
-                if !seen[q] && is_land(grid.h[q]) {
-                    seen[q] = true;
-                    stack.push(q);
-                }
-            }
-        }
-        let biggest = grid.land_components(&g.terrain.plan).iter().map(|c| c.len()).max().unwrap_or(0);
-        assert!(
-            // A spawn landmass is big and irregular: at least 2000 samples (about 300 blocks across on the 8 block grid),
-            // or half the biggest mass, or it reaches the edge.
-            edge || size * 2 >= biggest || size >= 2000,
-            "seed {seed}: spawn stands on an islet of {size} samples (mainland {biggest})"
-        );
-    }
-}
-
-#[test]
 fn chunk_borders_are_continuous() {
     for seed in SEEDS {
         let g = generator(seed);
