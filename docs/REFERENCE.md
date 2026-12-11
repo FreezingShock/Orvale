@@ -93,6 +93,75 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `ORVALE_CHEATS` | `orvale_launcher` (sets it) | `1` or `0` from the launcher's Allow cheats setting. Not read by the game: the game reads `cheats` from the settings file, and the chat's cheat commands check that (audit 2026-12, finding 19). |
 | `ORVALE_RELAUNCH` | `orvale_launcher/src/single.rs` | Set by the launcher when it restarts itself after an update. Internal, not for players. |
 
+### More variables (listed in the 11 Dec 2026 audit)
+
+These were read by the code but missing from the table above. "Default" is what an unset variable gives. Perf toggles stay
+off until a PC bench says on (`CLAUDE.md`).
+
+Logs and probes (off unless set):
+
+| Variable | Read by | What it does |
+| --- | --- | --- |
+| `TERRANE_CHUNK_LOG=<file>` | `pool.rs` | One line per chunk insert: pool clock, assemble window, reveal start and rise. |
+| `TERRANE_STREAM_LOG=1` | `worker.rs` | Every 2 s, the wait from a chunk being queued to its batch starting, and each hole an unload opens. |
+| `TERRANE_LOAD_LOG=1` | `load_log.rs` | `load <event> t=<ms>ms` lines: when the near chunks, then every chunk in view, finished. |
+| `TERRANE_MEM_LOG=<file>` | `mem_log.rs` | Every 2 s: resident memory, world chunks and bytes, mesh queue, pool pages and GPU bytes, generator caches. |
+| `TERRANE_MAP_LOG` | `map/mod.rs` | Map feed lag (send to show). |
+| `TERRANE_PREP_LOG=1` | `terrane_core/src/world.rs` | Each `World::prepare` prints its split: cache lookup, generation, write, insert. |
+| `TERRANE_STEP_LOG=1` | `terrane_core/src/player.rs` | One line per step-up attempt: lift, move, drop, taken or not. |
+| `TERRANE_SPLASH_LOG=1` | `app/splash.rs` | Each splash state change and chunk count change. |
+| `TERRANE_SPLASH_AT=0.3,1.5,fade` | `app/splash.rs` | Saves the real frame at those times, into `TERRANE_SPLASH_OUT` (default `splash-shots`). |
+| `TERRANE_SPLASH_OUT=<dir>` | `app/frame.rs` | Folder for `TERRANE_SPLASH_AT` shots. |
+| `TERRANE_TEST_PANIC` | `test_fault.rs` | Fires one panic when the window first settles, to check the crash reporter. |
+
+Perf and look A/B toggles:
+
+| Variable | Read by | Default | What it does |
+| --- | --- | --- | --- |
+| `TERRANE_SURFACE_MEMO=1` | `terrane_core/src/terrain.rs` | off | Per-thread memo of `Terrain::surface`. Fewer instructions, but 4 to 7% slower load on the PC (10 Dec). Same world. |
+| `TERRANE_DRY_MEMO=1` | `terrane_core/src/gen.rs` | off | Caches `cell_is_dry` per cell. Same world. |
+| `TERRANE_PREP_PAR_COLS=1` | `terrane_core/src/world.rs` | off | Makes the cache column records on the pool threads. Same values. |
+| `TERRANE_FAST_HILLS=1` | `terrane_core/src/terrain.rs` | off | Drops the finest hill octave. **Changes the land.** |
+| `TERRANE_FINE_WATER=1` | `terrane_core/src/gen.rs` | off | Levels 2 and up take the lowest fine ground near the sea exactly, so no coarse cell hides fine water. Costs load time. |
+| `TERRANE_EXACT_WATER_DEPTH=1` | `terrane_core/src/seabed.rs` | off | Samples every water-depth corner exactly at coarse levels (the old 5.6G Ir path). |
+| `TERRANE_TELEPORT_FILL=urgency` | `worker.rs` | coarse first | Old teleport build order. |
+| `TERRANE_REPLAY_SKIP=off` | `pool.rs` | skip | Plays a reveal over ground already drawn. |
+| `TERRANE_SORT_OPAQUE=1` | `pool.rs` | off | Draws opaque chunks nearest first. Off because coplanar faces then flicker with draw order. |
+| `TERRANE_GODRAYS_HALF=1` | `render/setup.rs` | off | Godrays at half resolution. |
+| `TERRANE_RING=off`, `TERRANE_RING_PIN=<0..1>` | `render/ring.rs` | on | Turns the seed-switch reveal off to measure it; or holds the ring at one size for a capture. |
+| `TERRANE_SWITCH=screen` | `render/mod.rs` | assemble | Old screen-space seed-switch ring. |
+| `TERRANE_SWITCH_FAST=0`, `TERRANE_SWITCH_PREFETCH=0` | `app/mod.rs` | on | Seed switch: `0` turns off building the plan off the main thread, and starting the next world early. |
+| `TERRANE_SWITCH_SEEDS=5,2026,99` | `seed.rs` | random | Random seed picks take the list in turn, for repeatable switch checks. |
+| `TERRANE_AO=off` | `app/frame.rs` | on | Flat lighting, for an A/B. |
+| `TERRANE_BLOCK_LIGHT=1` | `mesh.rs` | off | Baked block light in the vertex corners; the per-pixel lantern path stays the default. |
+| `TERRANE_BLOCK_ART_FAST=1` | `block_art.rs` | off | Pruned Voronoi search in the block patterns. Same pixels. |
+| `TERRANE_LAMP_FADE=0` | `render/mod.rs` | fade | Lantern light snaps on and off (old behaviour). |
+| `TERRANE_LAMP_FAR=0` | `mesh.rs` | on | Only the finest level's lanterns light the world (old rule). |
+| `TERRANE_CARD_STYLE=classic` | `mesh.rs` | soft | Earlier leaf cards (Nate picked soft, 9 Dec). |
+| `TERRANE_LEAF_HIDE_FACE=1` | `mesh.rs` | off | Hides the leaf cube face under the cards near the eye (old look). |
+| `TERRANE_LEAF_RAMP=1` | `app/frame.rs` | off | Leaf texel grid dissolves across each distance band. |
+| `TERRANE_NUMBER_FONT=spectral` | `menu/look.rs` | Micro 5 | Old number face, for a before and after. |
+| `TERRANE_AB_LATENCY=<n>`, `TERRANE_AB_MEMORY=usage`, `TERRANE_AB_NO_INDIRECT=1`, `TERRANE_AB_UI_TIMING=1` | `gpu_ab.rs` | 2, performance, indirect, off | wgpu 30 port suspects. The file says to remove them once the port is measured. |
+
+Map:
+
+| Variable | Read by | What it does |
+| --- | --- | --- |
+| `TERRANE_MAP_THREADS=<n>` | `map/mod.rs` | Map worker threads. |
+| `TERRANE_MAP_RENDER_CACHE=0` | `map/mod.rs` | Turns the drawn-tile cache off. |
+| `TERRANE_MAP_SUMMARY=1` | `map/mod.rs` | Coarse tiles from saved summary cells. Off until the PC bench. |
+| `TERRANE_MAP_TEXTURES=<n>` | `map/mod.rs` | Most tile textures kept on the GPU (default 320). |
+| `TERRANE_MAP_UPLOADS=<n>` | `map/mod.rs` | Most tile uploads per frame. |
+| `TERRANE_PARITY_SPIKES` | `map/stress.rs` | Stress test only: tall one-block features every fifth chunk column. |
+
+Labs and launcher:
+
+| Variable | Read by | What it does |
+| --- | --- | --- |
+| `TERRANE_PANE_LAB`, `TERRANE_STAIR_LAB`, `TERRANE_BLEND_LAB` | `worker.rs` | Lab worlds with no save: glass panes, every stair shape and a roof, the ground blend cases. |
+| `TERRANE_TIP_DEMO` | `orvale_game/src/hud_tip.rs` | Shows demo tooltips. |
+| `TERRANE_CAPTURE_CLEAN=1` | `capture.rs`, set by `orvale_launcher/src/panorama.rs` | No HUD, overlay, chat or sprint bar in captures (the launcher's panorama bake). |
+
 Reading the frame log (`TERRANE_FRAME_LOG` with `TERRANE_FRAME_LOG_SETTLED=1` and `TERRANE_GPU_TIME=1`):
 high `cpu_max` with high `recv_max` or `pump_max` means main-thread streaming work. High `present_max` or
 `submit_max` with low `cpu_max` means the GPU or the driver. Compare settled lines only.
