@@ -14,7 +14,7 @@ pub const NEUTRAL: Rgb = [150, 140, 150];
 pub const fn of(s: HubSkill) -> Rgb {
     match s {
         HubSkill::Combat => [196, 96, 64],       // ember
-        HubSkill::Mining => [124, 114, 166],     // slate-violet
+        HubSkill::Mining => [156, 110, 206],     // violet (was slate-violet, too close to the slate slot to read as a tint)
         HubSkill::Foraging => [126, 150, 86],    // moss
         HubSkill::Farming => [222, 180, 92],     // wheat
         HubSkill::Fishing => [86, 160, 158],     // teal
