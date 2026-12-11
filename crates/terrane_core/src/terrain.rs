@@ -943,9 +943,10 @@ impl Terrain {
         if (height - spawn).abs() > 2 || far {
             return top;
         }
+        // The spawn content works in offsets from the plaza's centre, which is not the origin on every seed.
         self.plan
             .spawn
-            .surface_in(biome, x, z, self.plan.seed)
+            .surface_in(biome, x - spawn_lm.x, z - spawn_lm.z, self.plan.seed)
             .unwrap_or(top)
     }
     /// How much of the spawn biome covers (x, z): 1 over the plaza and the ground round it, fading to 0 over
