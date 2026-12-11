@@ -90,7 +90,14 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
     // On a top face the spiller must show its own top at this height: a ground block (rank > 0) over the neighbour
     // means its surface is higher up, so the face is beside a wall, not beside a patch of grass, and gets no spill.
     let covered = |du: isize, dv: isize| {
-        d == 1 && c[1] + 1 < crate::mesh::P && rank[p[pidx((c[0] as isize + du) as usize, c[1] + 1, (c[2] as isize + dv) as usize)] as usize] > 0
+        d == 1
+            && c[1] + 1 < crate::mesh::P
+            && rank[p[pidx(
+                (c[0] as isize + du) as usize,
+                c[1] + 1,
+                (c[2] as isize + dv) as usize,
+            )] as usize]
+                > 0
     };
     // A side face takes no grass spill from the block above or below: a grass side has dirt along its bottom edge, so
     // green from above would sit on the dirt with nothing under it. Other blocks above or below do spill, since their

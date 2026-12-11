@@ -582,11 +582,16 @@ fn route_on_land(
                     mx + di as f32 * ROUTE_CELL * 0.5,
                     mz + dj as f32 * ROUTE_CELL * 0.5,
                 );
-                let dry = coarse_height(seed, mx, mz) >= SEA as f32
-                    || landmarks
-                        .iter()
-                        .any(|lm| lm.rim_distance(mx, mz) < lm.radius * 1.6);
-                mid_dry[mk] = if dry { 1 } else { 2 };
+                // The quarter points too: a shore can bend into the step between its ends and its middle.
+                let dry = |x: f32, z: f32| {
+                    coarse_height(seed, x, z) >= SEA as f32
+                        || landmarks
+                            .iter()
+                            .any(|lm| lm.rim_distance(x, z) < lm.radius * 1.6)
+                };
+                let (ex, ez) = (di as f32 * ROUTE_CELL * 0.25, dj as f32 * ROUTE_CELL * 0.25);
+                let all_dry = dry(mx, mz) && dry(mx - ex, mz - ez) && dry(mx + ex, mz + ez);
+                mid_dry[mk] = if all_dry { 1 } else { 2 };
             }
             if mid_dry[mk] == 2 {
                 continue;
@@ -780,11 +785,15 @@ pub fn spawn_site(seed: u64) -> (i32, i32) {
         let n = ((std::f32::consts::TAU * r as f32) / SPAWN_SEARCH_STEP as f32).ceil() as i32;
         for k in 0..n {
             let a = k as f32 / n as f32 * std::f32::consts::TAU;
-            let (x, z) = ((a.cos() * r as f32).round() as i32, (a.sin() * r as f32).round() as i32);
+            let (x, z) = (
+                (a.cos() * r as f32).round() as i32,
+                (a.sin() * r as f32).round() as i32,
+            );
             // The plaza must stand on its own ground, not be lifted up from the coast (`SEA + 6` is the floor for a
             // site the sea has covered): a site that needs the lift is a low shore, not a spawn.
             if land_share(seed, x, z) >= MAINLAND_SHARE
-                && site_ground(seed, x, z, Kind::SpawnPlaza.radius()) >= SEA as f32 + SPAWN_MIN_HEIGHT
+                && site_ground(seed, x, z, Kind::SpawnPlaza.radius())
+                    >= SEA as f32 + SPAWN_MIN_HEIGHT
             {
                 return (x, z);
             }
@@ -890,7 +899,22 @@ impl WorldPlan {
         let trails: Vec<Vec<(f32, f32)>> = trails
             .into_iter()
             .zip(steep.iter())
-            .map(|(line, &steep)| if steep { line } else { chaikin(&line, 2) })
+            .map(|(line, &steep)| {
+                if steep {
+                    return line;
+                }
+                // Rounding a corner can cut it into the sea at a shore. Such a route keeps its raw cell path, which
+                // the route search already checked to be dry (its steps and their middles are land).
+                let smooth = chaikin(&line, 2);
+                if smooth
+                    .iter()
+                    .any(|&(x, z)| coarse_height(seed, x, z) < SEA as f32)
+                {
+                    line
+                } else {
+                    smooth
+                }
+            })
             .collect();
         let profiles: Vec<TrailProfile> = trails.iter().map(|l| trail_profile(seed, l)).collect();
         let segs = trail_segments(&profiles);
