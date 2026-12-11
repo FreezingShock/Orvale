@@ -217,6 +217,11 @@ fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @
     }
     // Odd ("extra") cards carry occlusion level 2 (mesh.rs push_cards). Past CARD_LOD, plus a per-card spread of
     // CARD_LOD_BAND so they thin out instead of all at once, they collapse too. Cards have no occlusion, so `ao` is 1.
+    // Inner leaf faces (kind 2) are only seen through near holes: past INNER_FAR they collapse here, so they cost no
+    // raster or fragment work (perf for #974, 11 Dec). fs_leaf fades them out before that line.
+    if (card_kind == 2u && (g8 & 1u) == 0u && cam_d > INNER_FAR + 1.0) {
+        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    }
     if (is_card) {
         let extra = ((u32(color.a * 255.0 + 0.5) >> 6u) & 3u) == 2u;
         let r = fract(sin(f32(vi / 6u) * 12.9898) * 43758.5453);
@@ -418,6 +423,8 @@ fn leaf_texels(dist: f32) -> f32 {
 // instead of a hard-edged slab. Both use the texel holes below.
 const CARD_CLOSE = 4.0;
 const CARD_NEAR = 48.0;
+// Inner leaf faces fade out over the last 6 blocks before INNER_FAR and are collapsed past it (vs_main).
+const INNER_FAR = 28.0;
 // Past CARD_LOD (+ up to CARD_LOD_BAND) half the cards are dropped (vs_main).
 const CARD_LOD = 20.0;
 const CARD_LOD_BAND = 10.0;
@@ -473,7 +480,7 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
     if (kind != 0u) {
         // Inner faces and shells are only seen close up; past these distances they are dropped, which saves
         // the stacked-layer fill that weak GPUs pay for.
-        if (kind == 2u && dist > 50.0) { discard; }
+        if (kind == 2u && (dist > INNER_FAR || (dist - (INNER_FAR - 6.0)) / 6.0 > dither_t(in.clip))) { discard; }
         if (kind >= 3u && dist > 110.0) { discard; }
         // With TERRANE_LEAF_RAMP=1 (g.env.w) the texel grid changes by a dissolve across each band instead of
         // switching whole. Pixels in the band pick the finer or coarser grid by a per-pixel threshold.
