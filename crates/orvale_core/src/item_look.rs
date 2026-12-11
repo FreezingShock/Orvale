@@ -946,8 +946,6 @@ pub fn of(stack: &Stack) -> Look {
     }
 }
 
-/// The pieces of one armour piece: each slot has its own shape, all in the plate colours of the breastplate.
-
 /// The model of a material key: its block if it is one, else its own shape.
 pub fn of_key(key: &str) -> Look {
     // An item that puts a block down is drawn as that block, so the hand, the icon and the world agree (a log in the
