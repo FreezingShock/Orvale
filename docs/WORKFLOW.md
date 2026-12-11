@@ -49,9 +49,8 @@ or "GPU check: differs on <shot>". Give the report path or the pictures. Post at
    Commit with a message that says what changed and why. Check `git status` for secrets and captures.
 3. `git push -u origin <branch>`. Retry network errors up to four times with backoff.
 4. Open the PR **ready for review, not as a draft**, and turn on squash auto-merge in the same step. Required checks:
-   `core-tests`, `app-windows`, `app-macos`. The `main` ruleset also requires the branch to contain the latest `main`;
-   This rule is off: a PR may merge on checks run against an earlier `main`. `main` runs the same checks on every push, so a
-   break shows there within minutes. Do not merge `main` in by hand unless a PR needs it (section 9).
+   `core-tests`, `app-windows`, `app-macos`. The up-to-date rule is off, so a PR may merge on checks run against an earlier
+   `main`; `main` runs the same checks on every push. Do not merge `main` in by hand unless a PR needs it (section 9).
    - Where `gh` works: `gh pr create --fill`, then `gh pr merge <n> --auto --squash`.
    - Cloud sessions (GraphQL is refused, so use REST):
      ```sh

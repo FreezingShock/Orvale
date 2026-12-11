@@ -84,3 +84,13 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **rustfmt on new code fails the lint check.** A new Rust change passed the build and the headless runs, then the lint job failed on rustfmt line wrapping. Instead: Run cargo fmt --all -- --check before pushing, and run cargo fmt on the files you changed.
 
 - **Scripted flights need frame waits on lavapipe.** The HUD drag spring caps dt at 1/30 s, and lavapipe draws 1-2 fps, so wait_ms 2500 left a talisman ghost mid-flight and its target slot looked empty (talisman_pouch.input, 11 Dec). Instead: Wait in frames (wait 45) before checking or shooting a landed drag; hold ShiftLeft a few frames past mouse up for a shift-click.
+
+## Moved from PITFALLS.md (11 Dec 2026, audit phase 5a)
+
+- **Long builds outlast the 120 s shell limit.** Run `cargo build` in the background and poll its log. Never pipe it into
+  `tail` while it runs, or the log stays empty until it ends.
+- **Prove a bench can see the change.** `regionbench` printed the same byte counts before and after the u8 to u16 block id
+  change, so it does not measure entry width. Run a size bench on the pre-change and post-change commits and confirm the
+  numbers differ before you trust it.
+- **One run of a bench is not a comparison.** Load and memory run once each were within noise but not measured. Run each
+  bench at least three times per side and report the spread.
