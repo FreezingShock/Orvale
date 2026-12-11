@@ -841,13 +841,15 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),
-            "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" | "dwarf_flight" | "dwarf_work" | "dwarf_back" => (
+            "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" | "dwarf_flight"
+            | "dwarf_work" | "dwarf_back" => (
                 Vec3::new(0.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),
             // `dwarf_armour_<set>_<front|side|back>` and `dwarf_armour_pieces_<view>`: armour sets, four dwarves each.
-            n if n.starts_with("dwarf_armour_") => (
+            // `dwarf_gear_<front|side|back|swing>`: worn equipment, tiers 1 to 3 and tier 3 over armour.
+            n if n.starts_with("dwarf_armour_") || n.starts_with("dwarf_gear_") => (
                 Vec3::new(6.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
