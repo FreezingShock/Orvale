@@ -440,6 +440,7 @@ fn worker(
     let mut sent: HashSet<ChunkPos> = HashSet::new();
     let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
     let mut masks: HashMap<ChunkPos, [bool; 6]> = HashMap::new(); // faces each sent chunk was meshed with
+    let mut carded: HashSet<ChunkPos> = HashSet::new(); // finest chunks last built with leaf cards (`lazy_cards`)
     let mut queue: Vec<ChunkPos> = Vec::new();
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
@@ -565,7 +566,15 @@ fn worker(
         // A command can change the world, and the batch in flight was prepared before it: send that batch first.
         if !cmds.is_empty() || fluid_changed {
             if let Some(cur) = inflight.take() {
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
+                if !send_batch(
+                    cur,
+                    &wanted,
+                    &mut sent,
+                    &mut masks,
+                    &mut carded,
+                    &tx,
+                    &backlog,
+                ) {
                     return;
                 }
                 inflight_pos.clear();
@@ -798,6 +807,7 @@ fn worker(
                 fill_after_jump = teleport_fill();
                 for s in stale.drain(..) {
                     masks.remove(&s);
+                    carded.remove(&s);
                     let _ = tx.send(Msg::Drop(s));
                 }
                 if let Some((b, _)) = rings_due.take() {
@@ -809,10 +819,20 @@ fn worker(
             }
             // A chunk's side walls depend on whether its neighbours are drawn at the same level.
             // When a neighbour changes level, the chunk is meshed again with the new walls.
+            // Lazy cards: a finest chunk that crossed the card range since it was built is meshed again.
+            let eye = [cam[0] as f32, cam[1] as f32, cam[2] as f32];
+            let card_flip = |p: &ChunkPos| {
+                crate::lazy_cards::enabled()
+                    && p.lod == 0
+                    && crate::lazy_cards::wants(
+                        carded.contains(p),
+                        crate::lazy_cards::box_dist2(p, eye),
+                    ) != carded.contains(p)
+            };
             let changed: Vec<ChunkPos> = sent
                 .iter()
                 .copied()
-                .filter(|p| masks.get(p) != Some(&lod::open_faces(&wanted, *p)))
+                .filter(|p| masks.get(p) != Some(&lod::open_faces(&wanted, *p)) || card_flip(p))
                 .collect();
             for p in changed {
                 sent.remove(&p);
@@ -951,10 +971,22 @@ fn worker(
             last_pending = Some(nearest);
             let _ = tx.send(Msg::Pending(nearest));
         }
-        let start = |world: &mut World, jobs| {
+        let eye = [cam[0] as f32, cam[1] as f32, cam[2] as f32];
+        let start = |world: &mut World, jobs: Vec<(ChunkPos, [bool; 6])>| {
+            let near: Vec<bool> = jobs
+                .iter()
+                .map(|(p, _)| {
+                    p.lod != 0
+                        || crate::lazy_cards::wants(
+                            carded.contains(p),
+                            crate::lazy_cards::box_dist2(p, eye),
+                        )
+                })
+                .collect();
             mesher::start(
                 world,
                 jobs,
+                near,
                 leaf,
                 threads,
                 &orvale_core::ground::PLANTS,
@@ -986,7 +1018,15 @@ fn worker(
                 win.prepare += t.elapsed().as_secs_f32();
                 crate::load_log::add(crate::load_log::Stage::Prepare, t.elapsed());
                 let t = Instant::now();
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
+                if !send_batch(
+                    cur,
+                    &wanted,
+                    &mut sent,
+                    &mut masks,
+                    &mut carded,
+                    &tx,
+                    &backlog,
+                ) {
                     return;
                 }
                 win.wait += t.elapsed().as_secs_f32();
@@ -995,7 +1035,15 @@ fn worker(
             }
             (Some(cur), true) => {
                 let t = Instant::now();
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
+                if !send_batch(
+                    cur,
+                    &wanted,
+                    &mut sent,
+                    &mut masks,
+                    &mut carded,
+                    &tx,
+                    &backlog,
+                ) {
                     return;
                 }
                 win.wait += t.elapsed().as_secs_f32();
@@ -1086,6 +1134,7 @@ fn worker(
                     }
                 }
                 masks.remove(&s);
+                carded.remove(&s);
                 let _ = tx.send(Msg::Drop(s));
             }
         }
@@ -1112,6 +1161,7 @@ fn send_batch(
     wanted: &HashSet<ChunkPos>,
     sent: &mut HashSet<ChunkPos>,
     masks: &mut HashMap<ChunkPos, [bool; 6]>,
+    carded: &mut HashSet<ChunkPos>,
     tx: &mpsc::Sender<Msg>,
     backlog: &AtomicUsize,
 ) -> bool {
@@ -1124,6 +1174,11 @@ fn send_batch(
         }
         sent.insert(built.pos);
         masks.insert(built.pos, built.open);
+        if built.near {
+            carded.insert(built.pos);
+        } else {
+            carded.remove(&built.pos);
+        }
         // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
         if let Some(bits) = built.bits {
             backlog.fetch_add(1, Ordering::Relaxed);

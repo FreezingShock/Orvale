@@ -40,6 +40,8 @@ pub(crate) struct Built {
     pub(crate) pos: ChunkPos,
     /// The faces the mesh was made with (see `lod::open_faces`).
     pub(crate) open: [bool; 6],
+    /// Whether the leaf cards and inner planes were built (always, unless `TERRANE_LAZY_CARDS=1`).
+    pub(crate) near: bool,
     pub(crate) verts: Vec<Vertex>,
     pub(crate) ranges: Ranges,
     pub(crate) extra: water::Extra,
@@ -74,6 +76,7 @@ pub(crate) fn threads() -> usize {
 pub(crate) fn start(
     world: &mut World,
     jobs: Vec<(ChunkPos, [bool; 6])>,
+    near: Vec<bool>,
     leaf: u8,
     threads: usize,
     plants: &'static dyn PlantContent,
@@ -112,9 +115,15 @@ pub(crate) fn start(
         }
     }
     let shared = Arc::new(world.shared_for(&view));
-    spawn_map(jobs, threads, move |&(pos, open)| {
+    // `near[i]` says whether job i builds its leaf cards (lazy_cards.rs); one flag per job.
+    let jobs: Vec<(ChunkPos, [bool; 6], bool)> = jobs
+        .into_iter()
+        .zip(near)
+        .map(|((p, o), n)| (p, o, n))
+        .collect();
+    spawn_map(jobs, threads, move |&(pos, open, near)| {
         let t = std::time::Instant::now();
-        let built = build_one(&shared, pos, open, leaf, plants, colors);
+        let built = build_one(&shared, pos, open, near, leaf, plants, colors);
         crate::load_log::add(crate::load_log::Stage::Mesh, t.elapsed());
         built
     })
@@ -152,6 +161,7 @@ fn build_one(
     world: &Shared,
     pos: ChunkPos,
     open: [bool; 6],
+    near: bool,
     leaf: u8,
     plants: &dyn PlantContent,
     colors: fn(BlockId) -> [u8; 3],
@@ -178,8 +188,15 @@ fn build_one(
         },
         fringe: Vec::new(),
     };
-    let (mut verts, ranges, fringe) =
-        expand(pos, &mesh, world.gen(), leaf, colors, light.as_deref());
+    let (mut verts, ranges, fringe) = expand(
+        pos,
+        &mesh,
+        world.gen(),
+        leaf,
+        colors,
+        light.as_deref(),
+        near,
+    );
     // Indexed leaf quads (TERRANE_LEAF_INDEXED=1): the leaf part keeps four vertices a quad. The pool tells the
     // layouts apart by the vertex count, so a chunk that cannot be expressed this way just stays as it was.
     let fringe_slots = verts.len();
@@ -221,6 +238,7 @@ fn build_one(
     Built {
         pos,
         open,
+        near,
         verts,
         ranges,
         extra,

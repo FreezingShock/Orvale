@@ -151,6 +151,7 @@ For the GPU phase split, add one extra run with `@{TERRANE_GPU_TIME='1'}` and re
 | 6 | Automatic GPU check on the same commit: `scripts\gpu_check.ps1 -Force` | 1 | its report | Result PASS |
 | 7 | Baseline frame log: `Run-Pose spawn base_1 60 @{}` | 3 | p50, p99 | Kept as the reference for later PRs |
 | 8 | Indexed leaf quads (PR stage 1): `Run-Pose leaves_close lq_off_1 30 @{TERRANE_AB_NO_INDIRECT='1'}` then `lq_on_1` with `TERRANE_LEAF_INDEXED='1'` (both on the CPU path), and `TERRANE_MEM_LOG` on each | 3 | p50, p99, `pool_gpu_mb`, picture diff | Pool about 25% smaller (cloud: 606 to 454 MB); frame time within noise; pictures equal except far card thinning |
+| 9 | Lazy leaf cards (`AUDIT_LEAVES_2026-12-11.md`): `Run-Pose forest_edge lz_off_1 30 @{}` then `lz_on_1` with `TERRANE_LAZY_CARDS='1'`, `TERRANE_MEM_LOG` on each, and `Run-Script stream_fast_flight lz_flight @{TERRANE_LAZY_CARDS='1'}` | 3 | p50, p99, `pool_gpu_mb`, load times, picture diff, remesh lag in the stream log | Pool about 40% smaller (cloud: 464 to 230 MB of quads); p50 and p99 not worse; no card pop-in on screen in the flight (look at the captures); `all_done` not slower than 3% |
 
 After the run: append the numbers to section 8 and to the audit pages they answer (CHUNKS for steps 2 and 5,
 RENDER for 3 and 4, UI for 4), then decide: ring toggle default (D4), leaf depth (Nathan picks the look), whether

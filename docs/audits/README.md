@@ -5,6 +5,7 @@ covers the same ground, the "Read instead" column says which. Newest first.
 
 | Date | Page | Scope | Read instead |
 | --- | --- | --- | --- |
+| 11 Dec 2026 | `AUDIT_LEAVES_2026-12-11.md` | Leaf cost: cards are 62% of quads; lazy cards; limits | |
 | 11 Dec 2026 | `AUDIT_FULL_2026-12-11-close.md` | Close-out of the full audit: before and after, PRs, what is still open | |
 | 11 Dec 2026 | `VERIFY_PLAN_2026-12-11.md` | Every bench and test that proves each audit fix; cloud results; the PC batch | |
 | 11 Dec 2026 | `PLAN_FULL_AUDIT_2026-12-11.md` | Plan and phases of the full audit | |
