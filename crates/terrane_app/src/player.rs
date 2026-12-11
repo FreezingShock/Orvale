@@ -240,6 +240,8 @@ pub struct Player {
     pub act_hurt: bool,
     /// A block is being broken: the figure's arm keeps swinging.
     pub act_working: bool,
+    /// Blocks from the feet to the ground while falling (set by the app), so the figure can brace for a landing.
+    pub ground_gap: Option<f32>,
     pub pose: Pose,
 }
 
@@ -308,6 +310,7 @@ impl Player {
             act_strike: false,
             act_hurt: false,
             act_working: false,
+            ground_gap: None,
             pose: Pose::default(),
         }
     }
@@ -426,6 +429,7 @@ impl Player {
             strike: self.act_strike,
             working: self.act_working,
             hurt: self.act_hurt,
+            ground_gap: self.ground_gap,
         };
         self.act_strike = false;
         self.act_hurt = false;
