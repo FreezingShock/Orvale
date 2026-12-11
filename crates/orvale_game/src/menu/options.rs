@@ -483,7 +483,7 @@ fn interface(ui: &mut Ui, s: &mut Settings, p: f32) {
             ui,
             "Menu and HUD size",
             s.gui_scale as f64,
-            (0.75, 1.5),
+            (0.5, 2.0),
             Some(0.25),
             &format!("{:.0}%", s.gui_scale * 100.0),
             None,
