@@ -3,6 +3,7 @@
 ## Made
 - `creative::shown` keeps its answer per (tab, search) and returns a shared `Arc<Vec<Listing>>`; the sorted item list is built once. The creative face called `shown` about 20 times a frame (tab ink, tab counts, search count, grid), each time rebuilding and sorting the whole catalog with string work.
 - `hud run`, `hud show`, `face book`, `face creative` timers under `TERRANE_AB_UI_TIMING=1`.
+- Audit: docs/audits/AUDIT_MENU_CPU_2026-12-11.md.
 - Test: the kept list equals a fresh filter for several tabs and searches.
 
 ## Verified (and how)
