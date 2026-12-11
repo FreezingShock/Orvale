@@ -135,3 +135,74 @@ fn stair_from_state(k: usize) -> Stair {
         half: if k % 2 == 0 { Half::Bottom } else { Half::Top },
     }
 }
+
+/// The stair lab as the game builds it: the cobble platform and `lab_cells`, at `LAB_BASE`.
+fn lab_world() -> impl Blocks {
+    let mut cells: std::collections::HashMap<[i32; 3], BlockId> = std::collections::HashMap::new();
+    let [bx, by, bz] = stairs::LAB_BASE;
+    let cobble = orvale_core::blocks::REGISTRY
+        .id_of("cobble")
+        .expect("cobble");
+    for x in -4..=24 {
+        for z in -6..=12 {
+            cells.insert([bx + x, by, bz + z], cobble);
+        }
+    }
+    for (p, id) in stairs::lab_cells() {
+        cells.insert(p, id);
+    }
+    Grid(move |x, y, z| *cells.get(&[x, y, z]).unwrap_or(&AIR))
+}
+
+/// Walks the lab body for `frames` frames with `wish` held, from `start`, and returns the final feet.
+fn lab_walk(start: [f32; 3], wish: [f32; 3], frames: usize) -> [f32; 3] {
+    stairs::register_shapes();
+    let mut w = lab_world();
+    let mut p = Player::new(start);
+    run(&mut p, &mut w, [0.0, 0.0, 0.0], 0.5);
+    p.feet = start;
+    for _ in 0..frames {
+        p.step(
+            &mut w,
+            Input {
+                wish,
+                ..Input::default()
+            },
+            DT,
+        );
+    }
+    p.feet
+}
+
+#[test]
+fn lab_straight_walk_up_west_stair() {
+    // Rx 5 is cobble with no stair in it. The stair at rx 6 faces west: slab top 181.5, step top 182 on its east half.
+    let f = lab_walk([1205.5, 181.0, 1200.5], [1.0, 0.0, 0.0], 20);
+    println!("lab straight: feet {f:?}");
+    assert!(
+        f[1] > 181.9 && f[0] > 1206.2,
+        "did not climb the west stair: feet {f:?}"
+    );
+}
+
+#[test]
+fn lab_inner_corner_walk_up() {
+    // Rx 13 is cobble. Walk west into the inner corner at rx 10..11, rz 9..10 (the stair at rx 11 is the one in front).
+    let f = lab_walk([1213.5, 181.0, 1209.5], [-1.0, 0.0, 0.0], 40);
+    println!("lab inner corner: feet {f:?}");
+    assert!(
+        f[1] > 181.9 && f[0] < 1211.5,
+        "did not climb the inner corner: feet {f:?}"
+    );
+}
+
+#[test]
+fn lab_diagonal_walk_up_west_stair() {
+    // The script's diagonal: walk east with a little south-west drift (wish z +0.2) into the same west stair.
+    let f = lab_walk([1205.5, 181.0, 1200.5], [1.0, 0.0, 0.2], 26);
+    println!("lab diagonal: feet {f:?}");
+    assert!(
+        f[1] > 181.9 && f[0] > 1206.2,
+        "did not climb diagonally: feet {f:?}"
+    );
+}
