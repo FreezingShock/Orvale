@@ -28,7 +28,7 @@ pub fn category(r: &Recipe) -> Cat {
             Some(Layer::Break(Tool::Axe)) => Cat::Foraging,
             Some(Layer::Break(Tool::Hoe)) => Cat::Farming,
             Some(Layer::Break(_)) => Cat::Mining,
-            Some(Layer::Accessory(_)) if key == "orvale:seedling_charm" => Cat::Farming,
+            Some(Layer::Talisman) => talisman_cat(key),
             Some(Layer::Accessory(_)) | Some(Layer::Armour(_)) | None => Cat::General,
         },
         Makes::Items { key, .. } => match key {
@@ -105,6 +105,22 @@ pub fn source(key: &str) -> Option<&'static str> {
         k if crafted(k) => "Crafted at the grid",
         _ => return None,
     })
+}
+
+/// A talisman's recipe sits with the skill of its first stat; the Seedling Charm is a farmer's charm.
+fn talisman_cat(key: &str) -> Cat {
+    use crate::stats::Stat::*;
+    if key == "orvale:seedling_charm" {
+        return Cat::Farming;
+    }
+    match crate::gameplay::talisman::of(key).and_then(|t| t.stats.first()) {
+        Some((Strength | CritChance | CritDamage | AttackSpeed, _)) => Cat::Combat,
+        Some((MiningSpeed | MiningFortune | BreakingPower, _)) => Cat::Mining,
+        Some((ChopPower | ForagingFortune, _)) => Cat::Foraging,
+        Some((FarmingFortune, _)) => Cat::Farming,
+        Some((FishingSpeed, _)) => Cat::Fishing,
+        _ => Cat::General,
+    }
 }
 
 /// Whether some crafting recipe makes `key`.
@@ -371,10 +387,14 @@ mod tests {
     }
 
     #[test]
-    fn fishing_has_no_recipe_yet_and_says_so_in_its_count() {
+    fn fishing_lists_its_talisman_recipe_and_nothing_else() {
         let p = Profile::default();
-        assert_eq!(counts(&p, Cat::Fishing), (0, 0));
-        assert!(items(&p, Cat::Fishing).is_empty());
+        let fishing: Vec<_> = recipe::all()
+            .into_iter()
+            .filter(|r| category(r) == Cat::Fishing)
+            .collect();
+        assert_eq!(counts(&p, Cat::Fishing).1, fishing.len());
+        assert!(fishing.iter().any(|r| r.key == "orvale:cork_bobber"));
     }
 
     #[test]

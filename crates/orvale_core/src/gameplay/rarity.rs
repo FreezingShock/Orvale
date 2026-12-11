@@ -20,6 +20,17 @@ pub enum Rarity {
     Divine,
 }
 
+/// Every rarity, lowest first.
+pub const ALL: [Rarity; 7] = [
+    Rarity::Common,
+    Rarity::Uncommon,
+    Rarity::Rare,
+    Rarity::Epic,
+    Rarity::Legendary,
+    Rarity::Mythic,
+    Rarity::Divine,
+];
+
 impl Rarity {
     pub const fn name(self) -> &'static str {
         match self {
@@ -95,6 +106,11 @@ pub fn of(stack: &Stack) -> Rarity {
 
 /// The rarity of one piece of gear: its tier, plus one step when it has a prefix.
 pub fn of_gear(gear: &Gear) -> Rarity {
+    // A talisman has its own rarity; a reforge prefix lifts it one step, as it does other gear.
+    if let Some(t) = super::talisman::of(gear.item) {
+        let steps = t.rarity as usize + usize::from(gear.prefix.is_some());
+        return ALL[steps.min(6)];
+    }
     let tier = gear.def().map_or(1, |d| d.tier.max(1));
     let steps = usize::from(tier - 1) + usize::from(gear.prefix.is_some());
     [

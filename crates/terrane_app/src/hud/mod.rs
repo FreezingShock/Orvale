@@ -367,8 +367,8 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
     let _ = profile.inventory.add_gear(Gear::new("orvale:hearth_cloak"));
     let _ = profile
         .inventory
-        .add_gear(Gear::new("orvale:seedling_charm"));
-    // The axe sits in bag slot 4: hotbar key 3 points there. The cloak and charm are worn.
+        .add_gear(Gear::new("orvale:bead_necklace"));
+    // The axe sits in bag slot 4: hotbar key 3 points there. The cloak and necklace are worn.
     // Eight logs and two sap in the 2 by 2 grid, the axe's real counts, so the output shows the axe the bag can make.
     hud.grid = [None; slots::CELLS];
     hud.grid[0] = Some(("orvale:oak_log", 8));
@@ -396,6 +396,21 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
         profile
             .inventory
             .set_slot(slot, Some(Stack::Material { key, count }));
+    }
+    // A Talismans bag part full (the Hearthbook's Talismans page), with one charm outranked by a better one.
+    for key in [
+        "orvale:undying_hearth",
+        "orvale:heart_geode",
+        "orvale:mining_crest_iii",
+        "orvale:cairn_totem",
+        "orvale:fang_necklace",
+        "orvale:seers_eye",
+        "orvale:silver_pick_charm",
+        "orvale:swift_feather",
+        "orvale:health_sigil",
+        "orvale:ember_shard",
+    ] {
+        let _ = profile.talismans.insert(Gear::new(key));
     }
     hud.demo_drops = drops.then_some((eye, forward));
 }

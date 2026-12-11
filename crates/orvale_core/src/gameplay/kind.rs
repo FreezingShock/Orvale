@@ -20,6 +20,7 @@ pub fn kind(stack: &Stack) -> &'static str {
             Some(Layer::Break(class)) => break_kind(class),
             Some(Layer::Armour(piece)) => armour_kind(piece),
             Some(Layer::Accessory(slot)) => trinket_kind(slot),
+            Some(Layer::Talisman) => "TALISMAN",
             // Gear that has no definition is never made by the game; the audit test keeps every real piece named.
             None => "GEAR",
         },
