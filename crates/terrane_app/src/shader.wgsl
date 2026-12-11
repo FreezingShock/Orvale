@@ -283,8 +283,13 @@ const FR_CORNER_NXPZ: u32 = 32u;
 const FR_CORNER_PXNZ: u32 = 64u;
 const FR_CORNER_NXNZ: u32 = 128u;
 
-fn fringe_hash(p: vec2<f32>) -> f32 {
-    return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
+// Integer hash of a texel (PCG): exact at any world coordinate. The old sin() hash lost precision far from the origin
+// and drew streaks through the band.
+fn fringe_hash(p: vec2<i32>) -> f32 {
+    var h = u32(p.x) * 747796405u + u32(p.y) * 2891336453u + 2891336453u;
+    h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+    h = (h >> 22u) ^ h;
+    return f32(h & 0xffffffu) / 16777216.0;
 }
 
 // The two in-plane axes of a face's band, as blend.rs names them: PX/NX run along U_AXIS, PZ/NZ along V_AXIS.
@@ -317,8 +322,6 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     let lv = clamp(tv - i32(floor(pv)) * 16, 0, 15);
     let fx = f32(lu);
     let fz = f32(lv);
-    // The band is 4 to 6 texels deep, varying per texel line, so its outer edge is ragged.
-    let depth = 4.0 + floor(fringe_hash(vec2<f32>(f32(tv), 7.0)) * 3.0);
     // Distance in texels from this texel to the nearest named side or corner.
     let du_pos = 15.0 - fx;
     let du_neg = fx;
@@ -337,7 +340,10 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     if ((mask & FR_CORNER_NXNZ) != 0u) { edge = min(edge, length(vec2<f32>(du_neg, dv_neg))); }
     // Coverage falls with edgeance: the border texels are always the spill's, and deeper ones are kept at random, so the
     // edge is grainy rather than a band. A texel's own speckle decides it, so the same texel gives the same answer.
-    let speck = fringe_hash(vec2<f32>(f32(tu) + 0.25, f32(tv) + 0.75));
+    // The band is 4 to 6 texels deep, varying along the edge it hangs from, so its outer edge is ragged.
+    let along = select(tv, tu, pick_v);
+    let depth = 4.0 + floor(fringe_hash(vec2<i32>(along, 7)) * 3.0);
+    let speck = fringe_hash(vec2<i32>(tu, tv));
     let keep = edge < depth && speck > edge / depth;
     if (!keep) { return surf; }
     // The source of the nearest edge: its grass flag and block id, from the U word or the V word.
@@ -351,21 +357,20 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     // A grass spill takes the biome tint on every face, as the plain grass tops do, so the colour matches the grass.
     if (src_grass) {
         s2.art_id = 65536u;
-        s2.color = art_rgb(src_tint);
+        // The baked block light the plain grass top carries in its vertex colour (the spill's own tint is unlit).
+        s2.color = art_rgb(src_tint) * in.bake;
     } else {
         s2.art_id = spill;
     }
     let sf = surface(s2, face, low);
     var c = sf.rgb;
-    let grain = fringe_hash(vec2<f32>(fx + 0.5, fz + 7.5) + vec2<f32>(pu, pv) * 16.0);
-    // A grass side spill is the grass side's drip pattern, which is hard-edged on a dirt side. Half of it is blended
-    // into the block's own colour, so the edge reads as a soft fade rather than a dark outline.
-    if (src_grass && face != 2u) {
-        c = mix(c, surf.rgb, 0.5);
+    // Crisp: the spill is the block's own texel colour, nothing blended, so the band reads as pixel art.
+    if (src_grass) {
+        // Seasons recolour plain grass in `shade`; the host (dirt, stone) is not seasonal, so apply it here the same way.
+        let nn = select(vec3<f32>(0.0), vec3<f32>(0.0, 1.0, 0.0), face == 2u);
+        let cell = hash3(floor(in.world - select(vec3<f32>(0.0), vec3<f32>(0.0, 1.0, 0.0), face == 2u) * 0.5));
+        c = mix(c, season_albedo(c, nn.y, 0.0, cell), sf.turf);
     }
-    // Dither: some texels take the block's own colour, so the edge is ragged in colour as well as shape.
-    c = mix(c, surf.rgb, 0.22 * step(0.5, grain));
-    // The band is flat: no turf, no glow, so the seasons leave it alone.
     return Surf(c, 0.0, 0.0);
 }
 
