@@ -42,7 +42,6 @@ wait_ms 150
 key down KeyD
 wait_ms 250
 key up KeyD
-wait_ms 0
 key up KeyW
 wait_ms 600
 log after_diagonal_walk
