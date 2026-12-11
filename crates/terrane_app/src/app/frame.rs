@@ -878,6 +878,11 @@ impl App {
                     let base = p.name.split('+').next().unwrap_or("");
                     // `hud_book...` presets show the Pack on its book; `hud_book_swap_40` holds the swap 40% through.
                     let book_shot = base.starts_with("hud_book");
+                    if book_shot {
+                        // A book picture shows the book alone: a level-up or other notice from the run must not land
+                        // on the page, so the toast stack is cleared for these presets.
+                        self.toasts = Default::default();
+                    }
                     let swap = base
                         .strip_prefix("hud_book_swap_")
                         .and_then(|n| n.parse::<f32>().ok())

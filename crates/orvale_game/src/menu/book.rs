@@ -2466,12 +2466,29 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             p.galley(at, g, Color32::WHITE);
         } else {
             let gold = v.starts_with(|c: char| c.is_ascii_digit() || c == '+');
+            // A long value (a skill's "The Combat button by the plaza") shrinks to the room the key label leaves, so
+            // it never runs over the key on the same row. It shrinks by at most 30%.
+            let size = terrane_app::menu::tooltip::LINE_SIZE;
+            let key_w = lay
+                .layout_no_wrap(k_.clone(), body_font(size), col(theme::MUTED, 1.0))
+                .size()
+                .x;
+            let room = (full.right() - 22.0) - (x0 + key_w + 14.0);
+            let val_w = lay
+                .layout_no_wrap(v.clone(), body_font(size), col(theme::CREAM, 1.0))
+                .size()
+                .x;
+            let size = if room > 0.0 && val_w > room {
+                (size * room / val_w).max(size * 0.7)
+            } else {
+                size
+            };
             plate::text(
                 &p,
                 Pos2::new(full.right() - 22.0, cy + 13.0),
                 Align2::RIGHT_CENTER,
                 v,
-                body_font(terrane_app::menu::tooltip::LINE_SIZE),
+                body_font(size),
                 if gold { theme::EMBER } else { theme::CREAM },
                 a,
             );
