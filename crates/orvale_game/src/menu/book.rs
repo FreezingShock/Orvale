@@ -491,6 +491,16 @@ fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
     terrane_app::menu::sprite::draw(p, s, sprites::color, at, px, grey);
 }
 
+/// `sprite`, with a soft colour halo behind a skill glyph (the large header and category icons). The halo is centred
+/// on the glyph's ink, the same point `sprite` centres the glyph on, so the two line up. Other sprites are unchanged.
+fn sprite_lit(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
+    if !grey && orvale_core::glyphs::skill_glyph(key).is_some() {
+        let centre = at + Vec2::splat(sprite_size(px) / 2.0);
+        terrane_app::menu::sprite::draw_glow(p, centre, sprite_size(px) * 0.62, glyph_hue(key), 0.6);
+    }
+    sprite(p, key, at, px, grey);
+}
+
 /// The milestone star in one tint, drawn like `sprite`: the same dark outline and the same light from the top left,
 /// so it has the icons' edges but takes the level's state colour.
 fn star_tinted(p: &Painter, at: Pos2, px: f32, tint: Rgb) {
@@ -1110,7 +1120,7 @@ fn head(
         },
     );
     let s = sprite_size(px);
-    sprite(
+    sprite_lit(
         &icon_p,
         key,
         face.center() - Vec2::splat(s / 2.0),

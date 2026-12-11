@@ -139,3 +139,38 @@ pub fn draw_mono(p: &Painter, s: &Mono, main: Rgb, at: Pos2, px: f32) {
     }
     p.add(egui::Shape::mesh(mesh));
 }
+
+/// A soft colour halo centred on `centre`, fading smoothly to nothing at `radius`. It is a fan of rings of vertex
+/// colours, not a texture or a blur, so it costs one small mesh a frame. The alpha follows a quadratic falloff
+/// (`strength` at the centre, 0 at the edge) across four rings, so no ring edge shows. `strength` is 0 to 1.
+pub fn draw_glow(p: &Painter, centre: Pos2, radius: f32, main: Rgb, strength: f32) {
+    use egui::epaint::Vertex;
+    const SEGS: usize = 40;
+    // Fraction of the radius and the share of `strength` at each ring, from the centre out. The alpha is (1 - t)^2.
+    const RINGS: [(f32, f32); 4] = [(0.25, 0.56), (0.5, 0.25), (0.75, 0.0625), (1.0, 0.0)];
+    let uv = Pos2::ZERO;
+    let mut mesh = egui::Mesh::default();
+    mesh.vertices.push(Vertex { pos: centre, uv, color: col(main, strength) });
+    for (frac, a) in RINGS {
+        for i in 0..SEGS {
+            let t = i as f32 / SEGS as f32 * std::f32::consts::TAU;
+            let (s, c) = t.sin_cos();
+            mesh.vertices.push(Vertex {
+                pos: centre + Vec2::new(c, s) * (radius * frac),
+                uv,
+                color: col(main, strength * a),
+            });
+        }
+    }
+    let ring = |r: usize, i: usize| 1 + (r * SEGS + i % SEGS) as u32;
+    for i in 0..SEGS {
+        mesh.indices.extend_from_slice(&[0, ring(0, i), ring(0, i + 1)]);
+    }
+    for r in 0..RINGS.len() - 1 {
+        for i in 0..SEGS {
+            let (a0, a1, b0, b1) = (ring(r, i), ring(r, i + 1), ring(r + 1, i), ring(r + 1, i + 1));
+            mesh.indices.extend_from_slice(&[a0, b0, b1, a0, b1, a1]);
+        }
+    }
+    p.add(egui::Shape::mesh(mesh));
+}
