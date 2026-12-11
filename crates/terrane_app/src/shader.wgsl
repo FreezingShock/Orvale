@@ -224,7 +224,9 @@ fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @
     }
     if (is_card) {
         let extra = ((u32(color.a * 255.0 + 0.5) >> 6u) & 3u) == 2u;
-        let r = fract(sin(f32(vi / 6u) * 12.9898) * 43758.5453);
+        // The card's number: six vertices a card in a plain draw, four in an indexed one (instance bit 20, pool.rs).
+        let card = select(vi / 6u, vi / 4u, ((inst >> 20u) & 1u) == 1u);
+        let r = fract(sin(f32(card) * 12.9898) * 43758.5453);
         if (extra && cam_d > CARD_LOD + CARD_LOD_BAND * r) {
             out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
         }

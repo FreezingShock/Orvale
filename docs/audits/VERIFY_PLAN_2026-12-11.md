@@ -150,6 +150,7 @@ For the GPU phase split, add one extra run with `@{TERRANE_GPU_TIME='1'}` and re
 | 5 | Shore ring load A/B: `Run-Pose spawn ring_off_cold_1 5 @{TERRANE_RING_FROM_CACHE='0'; TERRANE_NO_GEN_CACHE='1'}`, the same with `='1'`, then both without `TERRANE_NO_GEN_CACHE` (warm) | 3 cold and 3 warm per side, alternating | `near_done`, `all_done` ms | Section 5, #1015 row. Warm runs should match (the cache skips generation) |
 | 6 | Automatic GPU check on the same commit: `scripts\gpu_check.ps1 -Force` | 1 | its report | Result PASS |
 | 7 | Baseline frame log: `Run-Pose spawn base_1 60 @{}` | 3 | p50, p99 | Kept as the reference for later PRs |
+| 8 | Indexed leaf quads (PR stage 1): `Run-Pose leaves_close lq_off_1 30 @{TERRANE_AB_NO_INDIRECT='1'}` then `lq_on_1` with `TERRANE_LEAF_INDEXED='1'` (both on the CPU path), and `TERRANE_MEM_LOG` on each | 3 | p50, p99, `pool_gpu_mb`, picture diff | Pool about 25% smaller (cloud: 606 to 454 MB); frame time within noise; pictures equal except far card thinning |
 
 After the run: append the numbers to section 8 and to the audit pages they answer (CHUNKS for steps 2 and 5,
 RENDER for 3 and 4, UI for 4), then decide: ring toggle default (D4), leaf depth (Nathan picks the look), whether
