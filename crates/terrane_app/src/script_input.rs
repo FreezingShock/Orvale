@@ -26,6 +26,7 @@
 //!   shot <name>                   a PNG named <name>.png in the output folder, taken on this frame
 //!   log [label]                   a line of state (pack, chat, menu, selected slot) in the report
 //!   expect count <item> <n>       the bag holds exactly n of <item>
+//!   expect pouch <n>              the pouch in the book holds exactly n pieces
 //!   expect pack|chat|menu open|closed
 //!   expect selected <slot>        the hotbar slot picked, 0 to 8
 //!   give <item> <n>               put n of <item> in the bag, as a pickup would (setup for a check)
@@ -56,6 +57,10 @@ pub enum Check {
     Count {
         item: String,
         n: u32,
+    },
+    /// The pouch (the bag without slots in the book) holds exactly n pieces.
+    Pouch {
+        n: usize,
     },
     /// The bag slot `n` holds the item key (`none` for empty). Bag slots run 0 to 35; 0 to 8 are the hotbar's.
     SlotBag {
@@ -652,6 +657,7 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             item: item.to_string(),
             n: num(n)?,
         }))),
+        ["expect", "pouch", n] => ops.push(Op::Act(Act::Expect(Check::Pouch { n: num(n)? }))),
         ["expect", "pack", s] => ops.push(Op::Act(Act::Expect(Check::Pack(open(s)?)))),
         ["expect", "book", s] => ops.push(Op::Act(Act::Expect(Check::Book(open(s)?)))),
         ["expect", "chat", s] => ops.push(Op::Act(Act::Expect(Check::Chat(open(s)?)))),

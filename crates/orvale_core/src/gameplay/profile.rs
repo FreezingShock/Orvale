@@ -108,6 +108,11 @@ impl Default for Profile {
 }
 
 impl Profile {
+    /// How many talismans the pouch (the Talismans bag) holds. Scripted checks read it as `expect pouch`.
+    pub fn pouch_len(&self) -> usize {
+        self.talismans.len()
+    }
+
     /// Creative pick-block: the bag and hotbar change as `inventory::pick_block` says. True when the hand now holds
     /// the block.
     pub fn pick_block(&mut self, block: BlockId) -> bool {

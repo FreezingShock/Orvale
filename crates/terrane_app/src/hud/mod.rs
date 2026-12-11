@@ -342,6 +342,15 @@ pub struct Hud {
     pub under_glass: bool,
     /// The hotbar's frame motion (`hotbar::Motion`), stepped each frame by `show_hotbar`.
     pub hotbar_motion: hotbar::Motion,
+    /// The talisman pouch's drop area, set by its page while the page is drawn this frame. `update` moves it to
+    /// `pouch_seen` at the end of the frame.
+    pub pouch_now: Option<Rect>,
+    /// The pouch's drop area as drawn last frame. While it is set, a shift-click on a talisman in the bag sends it into
+    /// the pouch, and a talisman flying in aims for it.
+    pub pouch_seen: Option<Rect>,
+    /// When (egui time, seconds) the pouch last refused a talisman: full, or the bag had no room for one coming out.
+    /// The page flashes its capacity pill.
+    pub pouch_refused: Option<f64>,
 }
 
 /// A fresh profile for a new game: hotbar keys 1 to 9 point at bag slots 1 to 9.
@@ -1785,6 +1794,9 @@ pub fn shift_click(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Sl
     if !shift || hud.drag.is_some() {
         return false;
     }
+    if pouch_shift(ctx, hud, profile, slot) {
+        return true;
+    }
     if let Some(a) = slots::bag_of(slot, profile) {
         if shift_equip(ctx, hud, profile, a) {
             return true;
@@ -1800,6 +1812,111 @@ pub fn shift_click(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Sl
         hud.pops.push((slot, 0.0));
     }
     had
+}
+
+/// Shift-click with the talisman pouch open: a talisman in the bag flies into the pouch, and one in the pouch flies back
+/// to the first free bag slot. Returns true when the click was taken this way. Anything else (a material, or the pouch
+/// closed) returns false, so the click falls through to the Pack's own shift-click.
+fn pouch_shift(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Slot) -> bool {
+    let Some(pouch) = hud.pouch_seen else {
+        return false;
+    };
+    let from_rect = hud.slots.iter().find(|(s, _)| *s == slot).map(|(_, r)| *r);
+    match slot {
+        Slot::Bag(_) | Slot::Hotbar(_) => {
+            let Some(stack) = slots::source_stack(&hud.grid, profile, slot) else {
+                return false;
+            };
+            if !slots::pouch_takes(profile, &stack) {
+                // A talisman with the pouch full stays put (it does not jump rows instead), and the pouch says it is full.
+                let talisman = matches!(&stack, Stack::Gear(g) if orvale_core::gameplay::talisman::is_talisman(g));
+                if talisman {
+                    hud.pouch_refused = Some(ctx.input(|i| i.time));
+                }
+                return talisman;
+            }
+            let Some(at) = slots::to_pouch(profile, slot) else {
+                return false;
+            };
+            fly(
+                ctx,
+                hud,
+                slot,
+                stack,
+                from_rect.unwrap_or(pouch),
+                Slot::PouchItem(at),
+                pouch,
+            );
+            hud.cues.push(orvale_core::sound::Event::SlotClick);
+            true
+        }
+        Slot::PouchItem(i) => {
+            let Some(stack) = slots::source_stack(&hud.grid, profile, slot) else {
+                return false;
+            };
+            let Some(b) = slots::from_pouch(profile, i) else {
+                hud.pouch_refused = Some(ctx.input(|i| i.time));
+                return true;
+            };
+            // The bag slot it went to, as drawn this frame (the hotbar's key slot when it is bound there). The Pack's
+            // slots are drawn after the HUD's own hotbar under the glass, so the last match is the one in the Pack.
+            let target = hud
+                .slots
+                .iter()
+                .rev()
+                .find(|(s, _)| {
+                    matches!(s, Slot::Bag(_) | Slot::Hotbar(_))
+                        && slots::bag_of(*s, profile) == Some(b)
+                })
+                .copied();
+            if let Some((to, r)) = target {
+                // The ghost comes from the pouch as a whole, so no talisman left in it is hidden while it flies.
+                fly(
+                    ctx,
+                    hud,
+                    Slot::Pouch,
+                    stack,
+                    from_rect.unwrap_or(pouch),
+                    to,
+                    r,
+                );
+            }
+            hud.cues.push(orvale_core::sound::Event::SlotClick);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// A ghost of `stack` flying from `from_rect` into `to` at `to_rect`, as a drop that has landed. The move is already
+/// made; the ghost only shows where the stack went. A drag already flying is settled first.
+fn fly(
+    ctx: &Context,
+    hud: &mut Hud,
+    from: Slot,
+    stack: Stack,
+    from_rect: Rect,
+    to: Slot,
+    to_rect: Rect,
+) {
+    let mut d = new_drag(ctx, from, stack, from_rect, false);
+    d.lift = 1.0;
+    d.phase = Phase::Land(to);
+    d.goal = to_rect.center().to_vec2();
+    // A small kick upwards so the flight arcs rather than sliding in a straight line.
+    d.vel = vec2(0.0, -260.0);
+    hud.drag = Some(d);
+    hud.tip = None;
+}
+
+/// While a talisman flies into the pouch, where it lands: `Land(PouchItem(i))`. The pouch page calls this with each
+/// talisman's rectangle as it draws, so the ghost aims for the talisman's sorted place (which slides as others move).
+pub fn pouch_aim(hud: &mut Hud, i: usize, rect: Rect) {
+    if let Some(d) = hud.drag.as_mut() {
+        if d.phase == Phase::Land(Slot::PouchItem(i)) {
+            d.goal = rect.center().to_vec2();
+        }
+    }
 }
 
 /// Whether this frame's pointer release puts the stack down. Only a dragged stack is put down by the release; a stack
@@ -2064,6 +2181,7 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
             hud.creative_hand = slots::stow(profile, stack).err();
         }
     }
+    hud.pouch_seen = hud.pouch_now.take();
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
     hud.pops.retain_mut(|(_, age)| {
         *age += dt;
@@ -2129,6 +2247,12 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 release(&mut d, target, |from, to| {
                     slots::apply(&mut hud.grid, profile, from, to)
                 });
+                if d.phase == Phase::Return
+                    && target.is_some_and(|(t, _)| matches!(t, Slot::Pouch | Slot::PouchItem(_)))
+                {
+                    hud.pouch_refused = Some(ctx.input(|i| i.time));
+                }
+                pouch_landed(&mut d, profile);
                 // A piece that landed in a gear slot sounds as put on; one that came out of one, as taken off.
                 if let Phase::Land(to) = d.phase {
                     match (from, to) {
@@ -2201,6 +2325,23 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
 
     paint_ghost(ctx, &d);
     hud.drag = Some(d);
+}
+
+/// After a drop that the pouch took or gave: a talisman dropped in lands on its sorted place (`PouchItem` of where it
+/// went, found by the dragged copy), and one dragged out comes from the pouch as a whole, since the index it left now
+/// holds the next talisman, which must not be hidden while the ghost flies.
+fn pouch_landed(d: &mut Drag, profile: &Profile) {
+    let Phase::Land(to) = d.phase else { return };
+    if matches!(to, Slot::Pouch | Slot::PouchItem(_)) {
+        if let Stack::Gear(g) = &d.stack {
+            if let Some(i) = profile.talismans.items().iter().position(|t| t == g) {
+                d.phase = Phase::Land(Slot::PouchItem(i));
+            }
+        }
+    }
+    if matches!(d.from, Slot::PouchItem(_)) {
+        d.from = Slot::Pouch;
+    }
 }
 
 /// Moves `pos` towards `goal` on a damped spring, in small steps so a long frame stays stable.

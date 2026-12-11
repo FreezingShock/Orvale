@@ -1,0 +1,68 @@
+# Talismans pouch: shift-click a talisman in, drag one in, shift-click one back out.
+# Coordinates are window pixels at 1280x720: Talismans tile (565, 258); hotbar cells 0 and 1 (416, 585), (472, 585);
+# the pouch's first place (418, 182). Lavapipe runs at 1-2 fps, so the waits are in frames (a flight needs ~40).
+# Run: see docs/workflow/scripted-input.md.
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+give orvale:lucky_die 1
+give orvale:wolf_fang 1
+key tap KeyM
+wait 45
+mouse move 565 258
+wait 3
+mouse down left
+mouse up left
+wait_ms 1500
+shot t1_empty
+expect pouch 0
+# Shift-click the die on hotbar cell 0: it flies into the pouch.
+key down ShiftLeft
+wait 4
+mouse move 416 585
+wait 3
+mouse down left
+mouse up left
+wait 1
+shot t2_flying
+key up ShiftLeft
+wait 45
+shot t3_landed
+expect pouch 1
+expect slot hot 0 none
+# Drag the fang from hotbar cell 1 onto the pouch.
+mouse move 472 585
+wait 4
+mouse move 472 585
+wait 3
+mouse down left
+wait 3
+mouse move 480 540
+wait 2
+mouse move 500 420
+wait 2
+mouse move 540 280
+wait 2
+mouse move 560 240
+wait 3
+shot t4_carry
+mouse up left
+wait 45
+shot t5_dropped
+expect pouch 2
+expect slot hot 1 none
+# Shift-click the first talisman in the pouch: it goes back to the bag.
+key down ShiftLeft
+wait 4
+mouse move 418 182
+wait 3
+mouse down left
+mouse up left
+wait 1
+shot t6_out_flying
+key up ShiftLeft
+wait 45
+shot t7_out
+expect pouch 1
+expect slot hot 0 orvale:wolf_fang
+expect slot bag 0 orvale:wolf_fang
