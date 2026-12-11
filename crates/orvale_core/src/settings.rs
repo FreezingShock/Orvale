@@ -498,7 +498,7 @@ impl Settings {
         self.view_distance = self.view_distance.clamp(2, 12) & !1; // even: 2, 4, ... 12
         self.detail_levels = self.detail_levels.clamp(3, 6);
         self.mouse_sensitivity = finite_or(self.mouse_sensitivity, 1.0).clamp(0.25, 3.0);
-        self.gui_scale = finite_or(self.gui_scale, 1.0).clamp(0.75, 1.5);
+        self.gui_scale = finite_or(self.gui_scale, 1.0).clamp(0.5, 2.0);
         self.master_volume = self.master_volume.min(100);
         self.music_volume = self.music_volume.min(100);
         self.effects_volume = self.effects_volume.min(100);
@@ -734,7 +734,7 @@ mod tests {
         assert_eq!(s.view_distance, 6);
         assert_eq!(s.detail_levels, 6);
         assert_eq!(s.mouse_sensitivity, 0.25);
-        assert_eq!(s.gui_scale, 1.5);
+        assert_eq!(s.gui_scale, 2.0);
         assert_eq!(s.master_volume, 100);
         assert_eq!(Settings::from_text("view_distance = 1").view_distance, 2);
         assert_eq!(Settings::from_text("view_distance = 99").view_distance, 12);

@@ -448,7 +448,7 @@ const DEFS: &[Def] = &[
         words: "gui scale ui",
         tip: "The size of menus and the HUD.",
         draw: |ui, s| {
-            if let Some(v) = slide(ui, "Menu and HUD size", s.gui_scale as f64, (0.75, 1.5), Some(0.25), format!("{:.0}%", s.gui_scale * 100.0)) {
+            if let Some(v) = slide(ui, "Menu and HUD size", s.gui_scale as f64, (0.5, 2.0), Some(0.25), format!("{:.0}%", s.gui_scale * 100.0)) {
                 s.gui_scale = v as f32;
             }
         },

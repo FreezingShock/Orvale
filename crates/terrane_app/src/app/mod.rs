@@ -249,7 +249,12 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
 pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
     let ground = WorldPlan::new(seed).landmarks[0].ground;
-    let settings = Settings::load();
+    let mut settings = Settings::load();
+    // TERRANE_GUI_SCALE=<0.5..2.0> sets the menu and HUD size for one run (captures and scripts), without saving it.
+    let env_scale = std::env::var("TERRANE_GUI_SCALE").ok();
+    if let Some(scale) = env_scale.and_then(|v| v.trim().parse::<f32>().ok()) {
+        settings.gui_scale = scale.clamp(0.5, 2.0);
+    }
     // The Performance options stand for environment variables the game reads once at start. A variable that is
     // already set (the command line, a test script) wins.
     for (name, value) in settings.perf_env() {
