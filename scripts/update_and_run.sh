@@ -122,7 +122,15 @@ fi
 # Start the launcher with its output in launcher_log.txt. The old version sent that to /dev/null, so a launcher
 # that quit at once left no trace. Now it is checked after a moment, and if it has already quit, the dialog says so.
 LAUNCHER_LOG="$ROOT/launcher_log.txt"
-nohup "$LAUNCHER" > "$LAUNCHER_LOG" 2>&1 < /dev/null &
+# On a Mac, start the copy inside Orvale.app, so the launcher and the game show as one app called Orvale.
+START="$LAUNCHER"
+if [ "$(uname -s)" = "Darwin" ]; then
+  if ! sh "$ROOT/scripts/make_mac_app.sh" >> "$LOG" 2>&1; then
+    fail "Could not make Orvale.app. The details are in build_log.txt."
+  fi
+  START="$ROOT/Orvale.app/Contents/MacOS/orvale_launcher"
+fi
+nohup "$START" > "$LAUNCHER_LOG" 2>&1 < /dev/null &
 PID=$!
 sleep 3
 if ! kill -0 "$PID" 2>/dev/null; then

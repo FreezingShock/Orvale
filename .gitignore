@@ -22,3 +22,6 @@ launcher_log.txt
 .env.*
 *.pem
 *.key
+
+# The Mac app bundle, made from target/release by scripts/make_mac_app.sh.
+/Orvale.app
