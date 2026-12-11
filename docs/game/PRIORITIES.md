@@ -66,8 +66,8 @@ Ranked by how much they break the far-view experience Nate asked to keep. No Git
    p99 suspected, not proved). A/B with `TERRANE_INNER_DEPTH=2`. Open.
 8. **Centre-screen vertical shading edge in leaf and plaza close-ups** (`rendering-perf` notes). Called "old seam". Not
    located. Open.
-9. **Saved edits revert past the finest ring: a dug hole can go back** (`STABILITY_LEDGER` row 4). Needs an in-game check
-   before a fix. Open.
+9. **Saved edits revert past the finest ring: a dug hole can go back** (`STABILITY_LEDGER` row 4). Stale: coarse chunks
+   apply edits on their sample corners (`AUDIT_CHUNKS_2026-12-11.md` #10). A small hole vanishing at distance is LOD sampling.
 10. **Creative menu drops to 9 to 17 fps** (9 Dec, PC). The menu probably redraws the world each frame. Not a seam, but it
     is the biggest frame-time cliff. Open.
 11. **Plant stall of 0.8 to 1.6 s near crops** (`rendering-perf`). Needs a Mac span run. Open.
