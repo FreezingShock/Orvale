@@ -370,7 +370,13 @@ fn skill_slot(
     if resp.hovered() {
         // The card sits beside the tile, not over it, so a click on the card cannot reach the tile and open Skills.
         let at = Pos2::new(rect.right() + 8.0, rect.top());
-        attribute_tip(ui.ctx(), at, profile_page::skill_hue(skill), name, &tip_rows(skill, profile));
+        attribute_tip(
+            ui.ctx(),
+            at,
+            profile_page::skill_hue(skill),
+            name,
+            &tip_rows(skill, profile),
+        );
     }
 }
 
@@ -515,13 +521,7 @@ fn all_tip(ctx: &Context, at: Pos2, cats: &[(Skill, Vec<(stats::Stat, String)>)]
 /// The hover card for a skill: a header with the skill's mark, then each attribute as a stat row (its
 /// icon, its name in its colour, the value with a `+`), and a footer hint. It uses the shared tooltip toolkit and
 /// follows the pointer.
-fn attribute_tip(
-    ctx: &Context,
-    at: Pos2,
-    hue: Rgb,
-    name: &str,
-    rows: &[(stats::Stat, String)],
-) {
+fn attribute_tip(ctx: &Context, at: Pos2, hue: Rgb, name: &str, rows: &[(stats::Stat, String)]) {
     const W: f32 = 268.0;
     const PAD: f32 = 14.0;
     let inner_w = W - 2.0 * PAD;
@@ -633,7 +633,14 @@ pub(super) fn attrs_view(
 }
 
 /// The Misc subpage: the same grid as a skill's attribute page, listing the Misc tile's stats.
-pub(super) fn misc_view(ui: &mut Ui, inner: Rect, book: &Book, profile: &Profile, rp: f32, nav: &mut Nav) {
+pub(super) fn misc_view(
+    ui: &mut Ui,
+    inner: Rect,
+    book: &Book,
+    profile: &Profile,
+    rp: f32,
+    nav: &mut Nav,
+) {
     attrs_page(
         ui,
         inner,

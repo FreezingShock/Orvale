@@ -536,6 +536,16 @@ impl App {
         self.fps.animate(now);
         self.readout_layout
             .step(now, self.fps.reveal.linear() == 0.0, instant);
+        // The block info panel reads the aim only while the world has the screen: no menu, Pack, chat or F1.
+        let free =
+            !self.game.menu_open() && !self.hud.pack_open && !self.chat.open && !self.hud.hidden;
+        let aimed = self.aimed.filter(|_| free).map(|a| (a.id, a.name));
+        let held = orvale_core::breaking::held(
+            self.profile.hotbar.selected_stack(&self.profile.inventory),
+        );
+        if self.capture.is_none() {
+            self.game.block_aimed(aimed, (held.class, held.tier), now);
+        }
         let Some(gpu) = self.gpu.as_mut() else { return };
         let chat: &Chat = &self.chat;
         let glass = gpu.glass_ok;
@@ -682,6 +692,7 @@ impl App {
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
             game.biome_card_ui(ctx, now);
+            game.block_info_ui(ctx, now);
             game.tier_card_ui(ctx, now, &hub_key);
             // The fullscreen map covers the screen, so the corner readouts and the date wait under it.
             let map_open = map.full.open;

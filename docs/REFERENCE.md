@@ -130,7 +130,7 @@ Built-in presets (from `presets()` and the lists in `capture.rs`):
 
 | Group | Presets |
 | --- | --- |
-| Menus and HUD | `spawn`, `title`, `pause`, `pause_menu`, `options`, `options_controls` (or `options_keys`), `options_sound`, `options_performance`, `options_interface`, `seed`, `gallery`, `gallery_sliders`, `mode_switcher`, `mode_toast`, `chat_lines`, `chat_box`, `chat_tp`, `toast_stack`, `toast_burst`, `biome_card`, `biome_card_enter` |
+| Menus and HUD | `spawn`, `title`, `pause`, `pause_menu`, `options`, `options_controls` (or `options_keys`), `options_sound`, `options_performance`, `options_interface`, `seed`, `gallery`, `gallery_sliders`, `mode_switcher`, `mode_toast`, `chat_lines`, `chat_box`, `chat_tp`, `toast_stack`, `toast_burst`, `biome_card`, `biome_card_enter`, `block_info`, `block_info_ok`, `block_info_open`, `block_info_change`, `block_info_mark`, `block_info_close`, `block_info_hand`, `block_info_biome` |
 | Hearthbook (the Pack's book) | `hud_book`, `hud_book_<page>`, `hud_book_track_<skill>` (`_2` for levels 26 to 50), `hud_book_swap_<percent>` holds the Gear to book swap part-way; `+tipN` or `+tiphead` hold a tooltip. Recipe viewer: `hud_book_recipes`, `hud_book_item_<name>` (`item_plank`, `item_oak_axe`, `item_glass`) with `+q=<words_with_underscores>`, `+stars`, `+tab=made\|used\|raw`, `+card=N` |
 | Terrain lab | `terrain_lab` (`terrain_lab_front`, `terrain_lab_close`; needs `TERRANE_TERRAIN_LAB=1`). Add `+d=36+h=13` for summer noon. |
 | Block art | `block_gallery` (one shot per row of four patches, `block_gallery_0` to `_8`; needs `TERRANE_BLOCK_GALLERY=1`), `block_gallery_wide` (the whole gallery from above). Add `+d=36+h=13` for summer noon. |
