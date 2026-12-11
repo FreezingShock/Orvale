@@ -76,6 +76,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `log [label]` | A line of state in the report: whether the Pack, chat and menu are open, the selected hotbar slot, whether the mouse is captured and the held block. |
 | `expect count <item> <n>` | The bag holds exactly n of the item. |
 | `expect pack\|chat\|menu open\|closed` | The state of that panel. |
+| `expect pouch <n>` | The Hearthbook's talisman pouch holds exactly n talismans. |
 | `expect selected <slot>` | The hotbar slot picked, 0 to 8. |
 | `expect creative tab <n>` | The creative window's category tab, 0 is All, then the categories in order. |
 | `expect creative search [text]` | The creative window's search text (one word; leave it out for an empty search). |
@@ -120,6 +121,7 @@ before, and each checks what it can:
 | `creative_search_focus.input` | Creative search takes typing on open; Escape and the empty-search Pack key still close | Four checks on the search text and the window state. |
 | `debug_plate_presets.input` | F3 steps the debug plate: FPS only, compact, full, back; F3 is ignored with a menu open | Seven checks on the preset and the menu. Shots of each preset. |
 | `keybinds_rebind_check.input` | Rebind a key to a combo, a clash, a reset and an unbind; then check the defaults still answer | Eleven checks on the bind text and the game state. Shots of the Controls tab. |
+| `talisman_pouch.input` | Talismans pouch: shift-click a talisman in from the hotbar, drag one in, shift-click one out | Eight checks on the pouch count and the hotbar cells. Shots of the flight, the carry over the pouch and the sorted landing. |
 
 The coordinates in the scripts are window pixels at the default 1280x720. They were read from the screenshots
 of a run on Linux, so they hold for that size. For another `TERRANE_CAPTURE_SIZE`-style size, or after a

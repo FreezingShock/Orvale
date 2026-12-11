@@ -386,6 +386,7 @@ struct Nav {
 }
 
 mod calendar;
+mod talismans;
 mod workbench;
 
 /// What the tooltip is for this frame: the slot's rectangle, its index and what it says.
@@ -2178,6 +2179,9 @@ impl Book {
                     }
                     BookPage::Tile(Tile::Calendar) => {
                         calendar::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Tile(Tile::Talismans) => {
+                        talismans::view(ui, inner, book, hud, profile, rp, &mut nav, &mut tips)
                     }
                     BookPage::Tile(Tile::Recipes) => {
                         typing = viewer::home(
