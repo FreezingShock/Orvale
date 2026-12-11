@@ -314,14 +314,27 @@ fn ocean_coverage_and_island_frequency() {
             "seed {seed}: {:.0}% of the area is water, outside 10 to 60%",
             water * 100.0
         );
-        let islands = grid
+        // Inside the mainland window there are no islands: a land mass wholly inside this grid, rising 5 blocks or more
+        // above sea, fails. Masses that touch the grid edge are the mainland cut by the window.
+        let n = grid.n;
+        let interior: Vec<(usize, (i32, i32))> = grid
             .land_components(&g.terrain.plan)
             .iter()
-            .filter(|c| c.len() >= 6)
-            .count();
+            .filter(|c| {
+                // A sand bar that only reaches just above the sea (peak under SEA + 5) is beach, as in
+                // `islands_are_shaped_not_flat_plates`. Only a mass that rises above that counts as an island.
+                c.len() >= 6
+                    && c.iter().map(|&p| grid.h[p]).max().unwrap_or(0) >= SEA + 5
+                    && !c.iter().any(|&p| {
+                        let (i, j) = (p % n, p / n);
+                        i == 0 || j == 0 || i + 1 == n || j + 1 == n
+                    })
+            })
+            .map(|c| (c.len(), grid.xz(c[0] % n, c[0] / n)))
+            .collect();
         assert!(
-            islands >= 2,
-            "seed {seed}: only {islands} islands in 2400 blocks"
+            interior.is_empty(),
+            "seed {seed}: islands inside the mainland window (samples, at): {interior:?}"
         );
     }
 }

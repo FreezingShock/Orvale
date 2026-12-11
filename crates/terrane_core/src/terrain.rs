@@ -13,60 +13,6 @@ use std::collections::HashMap;
 /// Entries kept in the shore height memo before it starts again. Each is about 24 bytes.
 const SHORE_MEMO_MAX: usize = 1 << 18;
 
-/// Islands are placed per cell of `ISLAND_CELL` blocks. A cell holds an island with chance `ISLAND_CHANCE`, its
-/// centre jittered inside the cell, so islands never pile up on one spot and the count is steady across the map.
-const ISLAND_CELL: f32 = 224.0;
-const ISLAND_CHANCE: f32 = 0.45;
-/// A dome must rise this far above the sea floor before it lifts anything. This removes the speck islands: small domes
-/// on a shallow shelf that only just poke above the sea. Continuous, because the lift is `rise - ISLAND_MIN_RISE` clamped at 0.
-const ISLAND_MIN_RISE: f32 = 4.5;
-
-/// How far an island rises at (x, z), as the height above the sea it reaches there. Zero off the islands.
-/// Each island is a dome: its height falls smoothly to zero at its warped, ragged outline, with hills on top.
-/// Only the 3 by 3 cells around (x, z) are looked at, and each is a hash of its own position, so the answer is a
-/// pure function of (seed, x, z) and chunk load order cannot change it.
-fn island_rise(seed: u64, x: f32, z: f32) -> f32 {
-    let (cx, cz) = (
-        (x / ISLAND_CELL).floor() as i32,
-        (z / ISLAND_CELL).floor() as i32,
-    );
-    // Warp and hills are shared by every island that reaches this point, so they are sampled once, and only when an
-    // island is close enough to matter. A point far from every island costs just the cell hashes.
-    let mut warp: Option<f32> = None;
-    let mut best = 0.0f32;
-    for dz in -1..=1 {
-        for dx in -1..=1 {
-            let (ix, iz) = (cx + dx, cz + dz);
-            if rand(seed ^ salt::ISLAND, ix, iz) > ISLAND_CHANCE {
-                continue;
-            }
-            let centre_x =
-                (ix as f32 + 0.2 + 0.6 * rand(seed ^ salt::ISLAND_CENTRE_X, ix, iz)) * ISLAND_CELL;
-            let centre_z =
-                (iz as f32 + 0.2 + 0.6 * rand(seed ^ salt::ISLAND_CENTRE_Z, ix, iz)) * ISLAND_CELL;
-            let radius = 40.0 + 40.0 * rand(seed ^ salt::ISLAND_SIZE, ix, iz);
-            let peak = 9.0 + 12.0 * rand(seed ^ salt::ISLAND_PEAK, ix, iz);
-            let (px, pz) = (x - centre_x, z - centre_z);
-            // The warp moves the distance by at most a quarter of the radius, so farther islands cannot reach (x, z).
-            if (px * px + pz * pz).sqrt() > radius * 1.3 {
-                continue;
-            }
-            // Warp the distance so the outline wanders instead of being a circle.
-            let w = *warp.get_or_insert_with(|| {
-                fbm(seed ^ salt::ISLAND_WARP_X, x * 0.02, z * 0.02, 3) - 0.5
-            });
-            let d = (px * px + pz * pz).sqrt() / radius + w * 0.5;
-            if d >= 1.0 {
-                continue;
-            }
-            let dome = (1.0 - d * d).max(0.0);
-            let hills = (fbm(seed ^ salt::ISLAND_HILLS, x * 0.05, z * 0.05, 3) - 0.5) * 6.0 * dome;
-            best = best.max(peak * dome + hills);
-        }
-    }
-    best.max(0.0)
-}
-
 /// Hash for the shore memo's (x, z, seed) keys. The memo only speeds up lookups, so any hash of the key does:
 /// a multiply and a mix replace SipHash, which cost about a tenth of level-0 generation in the shore search.
 #[derive(Default)]
@@ -733,9 +679,220 @@ pub fn spawn_biome(seed: u64) -> Biome {
     SPAWN_BIOMES[pick.min(SPAWN_BIOMES.len() - 1)]
 }
 
-/// The sea floor, its basins and the islands, applied to the raw land height `h`. Landmarks, trails and the shore
-/// profile come after this. A pure function of (seed, x, z).
-fn offshore(seed: u64, x: f32, z: f32, mut h: f32) -> f32 {
+/// Mainland window (11 Dec 2026, Nate's choice). Inside `MAINLAND_HALF` blocks of spawn, land that is not joined to the
+/// mainland is sunk to the sea floor, so no island is left there. The window is sampled on a `MAINLAND_CELL` grid, and
+/// the mainland is the largest land mass plus any mass that touches the window's edge (it may be a continent cut by
+/// the window) plus the mass under spawn. A spawn at sea gets a causeway to the nearest kept land.
+const MAINLAND_HALF: i32 = 1600;
+const MAINLAND_CELL: i32 = 8;
+const MAINLAND_N: usize = (2 * MAINLAND_HALF / MAINLAND_CELL + 1) as usize;
+/// Sunk land is pushed down to this height (under the sea), so the coast of a removed piece is a slope, not a cliff.
+const SUNK_FLOOR: f32 = SEA as f32 - 3.0;
+/// Spawn land (Nate, 11 Dec 2026): a big irregular landmass round the origin, so spawn never stands on a small islet.
+
+/// The mainland window for one seed. Built once per thread and seed, from the raw land (`raw_offshore`), so it does
+/// not depend on chunk load order.
+pub(crate) struct Mainland {
+    /// Per grid cell (row-major, `MAINLAND_N` wide): true where the land is sunk.
+    removed: Vec<bool>,
+}
+
+thread_local! {
+    static MAINLAND: RefCell<Option<(u64, std::rc::Rc<Mainland>)>> = RefCell::new(None);
+}
+
+fn mainland(seed: u64) -> std::rc::Rc<Mainland> {
+    if let Some(m) = MAINLAND.with(|c| c.borrow().as_ref().filter(|(s, _)| *s == seed).map(|(_, m)| m.clone())) {
+        return m;
+    }
+    let built = std::rc::Rc::new(build_mainland(seed));
+    MAINLAND.with(|c| *c.borrow_mut() = Some((seed, built.clone())));
+    built
+}
+
+fn build_mainland(seed: u64) -> Mainland {
+    let n = MAINLAND_N;
+    let at = |p: usize| {
+        let (i, j) = ((p % n) as i32, (p / n) as i32);
+        ((i * MAINLAND_CELL - MAINLAND_HALF) as f32, (j * MAINLAND_CELL - MAINLAND_HALF) as f32)
+    };
+    let raw: Vec<f32> = (0..n * n)
+        .map(|p| {
+            let (x, z) = at(p);
+            let b = base_parts(seed, x, z);
+            // The extra (crags and such) counts too, so land it lifts out of the sea is judged like any other land.
+            raw_offshore(seed, x, z, b.h + b.extra)
+        })
+        .collect();
+    let land: Vec<bool> = raw.iter().map(|&h| h >= SEA as f32).collect();
+    // Solid land is a node at least 3 blocks above sea. Masses are found on solid land only, so a shoal that just
+    // breaks the surface cannot join two masses by a neck of nodes.
+    let solid: Vec<bool> = raw.iter().map(|&h| h >= SEA as f32 + 3.0).collect();
+    let mut comp = vec![usize::MAX; n * n];
+    let mut masses: Vec<(Vec<usize>, bool)> = vec![];
+    for start in 0..n * n {
+        if !solid[start] || comp[start] != usize::MAX {
+            continue;
+        }
+        let id = masses.len();
+        let mut cells = vec![start];
+        comp[start] = id;
+        let (mut k, mut edge) = (0, false);
+        while k < cells.len() {
+            let p = cells[k];
+            k += 1;
+            let (i, j) = (p % n, p / n);
+            edge |= i == 0 || j == 0 || i == n - 1 || j == n - 1;
+            let mut nb = [usize::MAX; 4];
+            if i > 0 {
+                nb[0] = p - 1;
+            }
+            if i + 1 < n {
+                nb[1] = p + 1;
+            }
+            if j > 0 {
+                nb[2] = p - n;
+            }
+            if j + 1 < n {
+                nb[3] = p + n;
+            }
+            for q in nb {
+                if q != usize::MAX && solid[q] && comp[q] == usize::MAX {
+                    comp[q] = id;
+                    cells.push(q);
+                }
+            }
+        }
+        masses.push((cells, edge));
+    }
+    let largest = (0..masses.len()).max_by_key(|&c| masses[c].0.len());
+    let origin_i = (MAINLAND_HALF / MAINLAND_CELL) as usize;
+    let origin_p = origin_i * n + origin_i;
+    // Kept solid masses seed a flood over solid land only. Ordinary land (at or above sea) joins the kept mainland only
+    // as a one-node beach rim round it, so a shoal joined by a thin neck to the mainland is cut off instead of kept.
+    let mut reached = vec![false; n * n];
+    let mut frontier: Vec<usize> = vec![];
+    for (c, (cells, edge)) in masses.iter().enumerate() {
+        let keep = *edge || Some(c) == largest || comp[origin_p] == c;
+        if keep {
+            for &p in cells {
+                reached[p] = true;
+                frontier.push(p);
+            }
+        }
+    }
+    while let Some(p) = frontier.pop() {
+        let (i, j) = (p % n, p / n);
+        let mut nb = [usize::MAX; 4];
+        if i > 0 {
+            nb[0] = p - 1;
+        }
+        if i + 1 < n {
+            nb[1] = p + 1;
+        }
+        if j > 0 {
+            nb[2] = p - n;
+        }
+        if j + 1 < n {
+            nb[3] = p + n;
+        }
+        for q in nb {
+            if q != usize::MAX && solid[q] && !reached[q] {
+                reached[q] = true;
+                frontier.push(q);
+            }
+        }
+    }
+    let solid_reached = reached.clone();
+    for p in 0..n * n {
+        if !solid_reached[p] {
+            continue;
+        }
+        let (i, j) = (p % n, p / n);
+        for dj in -1i32..=1 {
+            for di in -1i32..=1 {
+                let (ni, nj) = (i as i32 + di, j as i32 + dj);
+                if ni >= 0 && nj >= 0 && (ni as usize) < n && (nj as usize) < n {
+                    let q = nj as usize * n + ni as usize;
+                    if land[q] {
+                        reached[q] = true;
+                    }
+                }
+            }
+        }
+    }
+    let mut cut = vec![false; n * n];
+    for p in 0..n * n {
+        cut[p] = land[p] && !reached[p];
+    }
+    // Grow the cut by one node into sea nodes, so a removed mass's rim sinks too. Land nodes are never grown into,
+    // so the kept mainland keeps its coast.
+    let mut removed = cut.clone();
+    for p in 0..n * n {
+        if cut[p] {
+            let (i, j) = (p % n, p / n);
+            for (di, dj) in [(-1i32, 0i32), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)] {
+                let (ni, nj) = (i as i32 + di, j as i32 + dj);
+                if ni >= 0 && nj >= 0 && (ni as usize) < n && (nj as usize) < n {
+                    let q = nj as usize * n + ni as usize;
+                    if !land[q] {
+                        removed[q] = true;
+                    }
+                }
+            }
+        }
+    }
+    Mainland { removed }
+}
+
+impl Mainland {
+    /// How far (x, z) is sunk, 0..=1. A sunk node sinks its own cell and the ground within about a cell of it, with a
+    /// smooth falloff, so a small island between nodes is still fully sunk and nothing steps at a node line.
+    fn sunk(&self, x: f32, z: f32) -> f32 {
+        let n = MAINLAND_N as i32;
+        let c = MAINLAND_CELL as f32;
+        let fx = (x + MAINLAND_HALF as f32) / c;
+        let fz = (z + MAINLAND_HALF as f32) / c;
+        let (i0, j0) = (fx.floor() as i32, fz.floor() as i32);
+        let mut best = 0.0f32;
+        for j in j0 - 4..=j0 + 5 {
+            for i in i0 - 4..=i0 + 5 {
+                if i < 0 || j < 0 || i >= n || j >= n || !self.removed[(j * n + i) as usize] {
+                    continue;
+                }
+                let (nx, nz) = (i as f32 * c - MAINLAND_HALF as f32, j as f32 * c - MAINLAND_HALF as f32);
+                let d = ((x - nx) * (x - nx) + (z - nz) * (z - nz)).sqrt();
+                best = best.max(1.0 - smoothstep(c * 1.0, c * 4.0, d));
+            }
+        }
+        best
+    }
+}
+
+/// True when (x, z) is on the mainland: ground at least a block above sea that the mainland window does not sink.
+/// Landmarks use it to pick sites, so none is planted on an islet.
+pub fn on_mainland(seed: u64, x: f32, z: f32) -> bool {
+    mainland(seed).sunk(x, z) < 0.01 && coarse_height(seed, x, z) >= SEA as f32 + 1.0
+}
+
+/// The sea floor and its basins, applied to the raw land height `h`, then the mainland window. Landmarks, trails and
+/// the shore profile come after this. A pure function of (seed, x, z).
+fn offshore(seed: u64, x: f32, z: f32, h: f32) -> f32 {
+    shape_mainland(seed, x, z, raw_offshore(seed, x, z, h))
+}
+
+/// Sinks land outside the mainland window. A pure function of (seed, x, z).
+fn shape_mainland(seed: u64, x: f32, z: f32, mut h: f32) -> f32 {
+    let m = mainland(seed);
+    let sunk = m.sunk(x, z);
+    if sunk > 0.0 && h > SUNK_FLOOR {
+        h -= sunk * (h - SUNK_FLOOR);
+    }
+    h
+}
+
+/// The sea floor and its basins, applied to the raw land height `h`, before the mainland window.
+fn raw_offshore(seed: u64, x: f32, z: f32, mut h: f32) -> f32 {
     // Sea floor relief: rises and dips up to 5 blocks, so the seabed is not one smooth bowl.
     // It fades out toward the shore, so the coastline and everything above the sea stay put.
     // Max change keeps h below SEA, so relief never turns a dip into dry land.
@@ -755,14 +912,6 @@ fn offshore(seed: u64, x: f32, z: f32, mut h: f32) -> f32 {
             value(seed ^ salt::OCEAN_BASIN, x * 0.003, z * 0.003),
         );
         h -= 12.0 * deep * basin;
-    }
-    // Islands rise out of the sea floor and fade out where the raw ground is already at or above the sea, so the
-    // coast and the hills stay put. Not gated on `deep`: a hard gate there would cut an island off along a contour.
-    let shelf = 1.0 - smoothstep(SEA as f32 - 4.0, SEA as f32 + 16.0, h);
-    // Added, not set: a set level would lift the sea floor to one height at every island's outline, a cliff.
-    // Past the fade `shelf` is 0, so the island cells are not looked at on land.
-    if shelf > 0.0 {
-        h += (island_rise(seed, x, z) - ISLAND_MIN_RISE).max(0.0) * shelf;
     }
     h
 }

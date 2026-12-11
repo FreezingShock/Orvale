@@ -764,16 +764,39 @@ impl WorldPlan {
             let (ring, slot, slots) = if i < 3 { (1, i, 3) } else { (2, i - 3, 4) };
             let dist0 = if ring == 1 { 600.0 } else { 1300.0 };
             let mut best: Option<(f32, Landmark)> = None;
-            for attempt in 0..24 {
-                // try 24 sites, keep the one that suits it best
+            // Try 24 sites, keep the one that suits it best. If none of the 24 is on the mainland, keep trying (up to
+            // 400) until one is, so a landmark never lands on the sea floor.
+            let mut found_land = false;
+            for attempt in 0..400 {
+                if attempt >= 24 && found_land {
+                    break;
+                }
                 let r1 = rand(seed ^ salt::LANDMARK_RING_ANGLE, i as i32, attempt);
                 let r2 = rand(seed ^ salt::LANDMARK_RING_DIST, i as i32, attempt);
-                let angle = (slot as f32 + 0.15 + 0.7 * r1) / slots as f32 * std::f32::consts::TAU
-                    + ring as f32 * 0.9;
+                // After the first 24 tries, a slot that is all sea is abandoned: later tries may pick any direction.
+                let angle = if attempt < 24 {
+                    (slot as f32 + 0.15 + 0.7 * r1) / slots as f32 * std::f32::consts::TAU + ring as f32 * 0.9
+                } else {
+                    r1 * std::f32::consts::TAU
+                };
                 let dist = dist0 * (0.8 + 0.4 * r2);
                 let (x, z) = ((angle.cos() * dist) as i32, (angle.sin() * dist) as i32);
                 let ground = site_ground(seed, x, z, kind.radius());
-                let s = kind.score(ground);
+                // A site off the mainland would stand as an islet on its forced ground, so it scores last.
+                // The centre and eight points round the footprint must all be mainland, so a site on a shoal or a small
+                // patch of land is not chosen. The footprint reach is the site's radius, not a fixed few blocks.
+                let reach = kind.radius() * 1.2;
+                let on_land = crate::terrain::on_mainland(seed, x as f32, z as f32)
+                    && (0..8).all(|k| {
+                        let a = k as f32 * std::f32::consts::FRAC_PI_4;
+                        crate::terrain::on_mainland(
+                            seed,
+                            x as f32 + reach * a.cos(),
+                            z as f32 + reach * a.sin(),
+                        )
+                    });
+                let s = kind.score(ground) - if on_land { 0.0 } else { 1000.0 };
+                found_land |= on_land;
                 if best.as_ref().is_none_or(|b| s > b.0) {
                     best = Some((
                         s,

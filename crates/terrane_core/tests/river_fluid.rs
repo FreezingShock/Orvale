@@ -17,7 +17,7 @@ const SEEDS: [u64; 2] = [7, 2026];
 const RADIUS: i32 = 1;
 /// Chunks in y from the ground up, covering blocks 0..128.
 const Y_CHUNKS: i32 = 4;
-const N: i32 = 640;
+const N: i32 = 1600;
 const H: i32 = N / 2;
 
 fn generator(seed: u64) -> Generator {

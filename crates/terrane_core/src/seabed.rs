@@ -342,7 +342,7 @@ mod tests {
         }
         assert!(
             found > 0,
-            "seed 7 has no seabed props in view; pick another seed"
+            "this seed has no seabed props in view; pick another seed"
         );
     }
 
