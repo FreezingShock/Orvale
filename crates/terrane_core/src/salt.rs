@@ -30,15 +30,6 @@ pub const MARSH_MUD: u64 = 0x59;
 pub const STEPPE_WHEAT: u64 = 0x5A;
 // --- terrain.rs: relief (PR 3) ---
 pub const OCEAN_BASIN: u64 = 0x5B;
-pub const ISLAND: u64 = 0x5C;
-// Islands (terrain.rs `island_rise`): the per-cell roll, centre, size and peak, a warp for the outline, and the hills.
-pub const ISLAND_WARP_X: u64 = 0x5D;
-pub const ISLAND_CENTRE_X: u64 = 0x61;
-pub const ISLAND_CENTRE_Z: u64 = 0x62;
-pub const ISLAND_SIZE: u64 = 0x63;
-pub const ISLAND_PEAK: u64 = 0x64;
-pub const ISLAND_HILLS: u64 = 0x60;
-pub const ISLAND_WARP_Z: u64 = 0x5E;
 /// Autumn ground: the field that mixes the lighter olive into the grass, so autumn reads as patches of shade.
 pub const AUTUMN_SHADE: u64 = 0x5F;
 pub const WOOD: u64 = 0x90D;
