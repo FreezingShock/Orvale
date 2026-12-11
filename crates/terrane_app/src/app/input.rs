@@ -483,6 +483,7 @@ impl App {
             return;
         }
         self.character.hand.strike();
+        self.player.act_strike = true;
         let (eye, dir) = self.aim();
         let expect = self.aimed.map(|a| a.block);
         let _ = self.to_world.send(Cmd::Break { eye, dir, expect });
@@ -522,6 +523,7 @@ impl App {
                 return;
             }
             self.character.hand.strike();
+        self.player.act_strike = true;
             let (eye, dir) = self.aim();
             let _ = self.to_world.send(Cmd::Use {
                 eye,
@@ -538,6 +540,7 @@ impl App {
                 return;
             }
             self.character.hand.strike();
+        self.player.act_strike = true;
             let (eye, dir) = self.aim();
             // Only a bucket is used up (survival); a tool keeps its durability in the bag.
             let slot = (kind != crate::worker::UseKind::Till && self.mode.mode().stocks_blocks())
@@ -554,6 +557,7 @@ impl App {
             return;
         };
         self.character.hand.strike();
+        self.player.act_strike = true;
         let (eye, dir) = self.aim();
         let slot = self.mode.mode().stocks_blocks().then_some(slot);
         let _ = self.to_world.send(Cmd::Place {

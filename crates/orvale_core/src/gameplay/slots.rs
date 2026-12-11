@@ -94,7 +94,7 @@ fn gear_fits(i: usize, gear: &Gear) -> bool {
     match gear.def().map(|d| d.layer) {
         Some(Layer::Armour(piece)) => i < 4 && piece.index() == i,
         Some(Layer::Accessory(t)) => i == 4 + t.index(),
-        Some(Layer::Tool(_)) | Some(Layer::Break(_)) | None => false,
+        Some(Layer::Tool(_)) | Some(Layer::Break(_)) | Some(Layer::Talisman) | None => false,
     }
 }
 

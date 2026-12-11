@@ -401,10 +401,12 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
                 // A neighbour that lets light through: air, water or glass.
                 let open = |n: &[u64; 5]| n[C_AIR] | n[C_WATER] | n[C_GLASS];
                 let (leaf, glass_v, solid) = (r[C_LEAF], r[C_GLASS], r[C_SOLID]);
-                // Solid faces show against open neighbours, leaf faces against non-leaf ones, glass faces
+                // Solid faces show against open and leaf neighbours, leaf faces against non-leaf ones, glass faces
                 // against non-glass ones. Same rules as the per-voxel code.
-                let solid_up = solid & open(&n_up) & INTERIOR;
-                let solid_dn = solid & open(&n_dn) & INTERIOR;
+                // Leaves count as open for a solid face: the ground or a trunk behind a leaf shows through its holes
+                // (Nate, 11 Dec: blocks vanished behind leaves).
+                let solid_up = solid & (open(&n_up) | n_up[C_LEAF]) & INTERIOR;
+                let solid_dn = solid & (open(&n_dn) | n_dn[C_LEAF]) & INTERIOR;
                 let leaf_up = leaf & !n_up[C_LEAF] & INTERIOR;
                 let leaf_dn = leaf & !n_dn[C_LEAF] & INTERIOR;
                 let glass_up = glass_v & !n_up[C_GLASS] & INTERIOR;
@@ -1129,8 +1131,8 @@ mod tests {
         // Leaf: 6 faces, including the one against stone (+x, face 0).
         assert_eq!(total(&m.cutout), 6);
         assert!(m.cutout.iter().any(|&q| face(q) == 0));
-        // Stone: the face against the leaf stays hidden, as before.
-        assert_eq!(total(&m.quads), 5);
+        // Stone: its face against the leaf is drawn too, so it shows through the leaf's holes (11 Dec).
+        assert_eq!(total(&m.quads), 6);
     }
 
     #[test]

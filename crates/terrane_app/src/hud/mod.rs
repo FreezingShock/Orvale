@@ -166,6 +166,12 @@ fn floor_below(pos: [f32; 3], solid: &impl Fn(i32, i32, i32) -> bool) -> f32 {
     0.0
 }
 
+/// How strong a thrown item's shadow is, by its height above the ground under it (blocks): full on the ground, gone
+/// from 1.5 blocks up, eased between.
+pub fn shadow_fade(height: f32) -> f32 {
+    1.0 - smoothstep(0.3, 1.5, height)
+}
+
 /// A deterministic value in [0, 1) from a seed and an index (a small integer hash), for a throw's spread.
 fn unit_noise(seed: u32, k: u32) -> f32 {
     let mut h = seed ^ k.wrapping_mul(0x85EB_CA6B);
@@ -361,8 +367,8 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
     let _ = profile.inventory.add_gear(Gear::new("orvale:hearth_cloak"));
     let _ = profile
         .inventory
-        .add_gear(Gear::new("orvale:seedling_charm"));
-    // The axe sits in bag slot 4: hotbar key 3 points there. The cloak and charm are worn.
+        .add_gear(Gear::new("orvale:bead_necklace"));
+    // The axe sits in bag slot 4: hotbar key 3 points there. The cloak and necklace are worn.
     // Eight logs and two sap in the 2 by 2 grid, the axe's real counts, so the output shows the axe the bag can make.
     hud.grid = [None; slots::CELLS];
     hud.grid[0] = Some(("orvale:oak_log", 8));
@@ -390,6 +396,21 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
         profile
             .inventory
             .set_slot(slot, Some(Stack::Material { key, count }));
+    }
+    // A Talismans bag part full (the Hearthbook's Talismans page), with one charm outranked by a better one.
+    for key in [
+        "orvale:undying_hearth",
+        "orvale:heart_geode",
+        "orvale:mining_crest_iii",
+        "orvale:cairn_totem",
+        "orvale:fang_necklace",
+        "orvale:seers_eye",
+        "orvale:silver_pick_charm",
+        "orvale:swift_feather",
+        "orvale:health_sigil",
+        "orvale:ember_shard",
+    ] {
+        let _ = profile.talismans.insert(Gear::new(key));
     }
     hud.demo_drops = drops.then_some((eye, forward));
 }
@@ -939,6 +960,10 @@ impl Hud {
             let hover = HOVER + 0.05 * bob;
             let spin = now * 1.8 + d.phase;
             let age = now - d.born;
+            // A thrown item is drawn where its flight is between the last two ticks, not at the tick itself.
+            let flying = d
+                .toss
+                .map(|t| Vec3::from_array(t.shown(now - d.toss_start)));
             // A new drop falls onto its hover and bounces there (`landing_height`), sliding out from where it came
             // from; a flying drop follows its curve; a merged one slides into the drop it joined, shrinking.
             let slide = smoothstep(0.0, 1.0, age / SCATTER_TIME);
@@ -951,7 +976,10 @@ impl Hud {
                 }
                 (None, Some(f)) => (f.position(now), 1.0),
                 // A thrown item is drawn at its flight, with no landing bounce; a dropped one bounces on landing.
-                (None, None) if d.toss.is_some() => (d.ground + Vec3::Y * hover, 1.0),
+                (None, None) if flying.is_some() => {
+                    let at = flying.unwrap_or(d.ground);
+                    (at + Vec3::Y * hover, 1.0)
+                }
                 (None, None) => (rest + Vec3::Y * (hover + landing_height(age)), 1.0),
             };
             // The drop that took in another swells and settles back.
@@ -967,13 +995,18 @@ impl Hud {
                 model::Detail::Far
             };
             if detail != model::Detail::Far {
-                // The shadow lies on the real ground under the item. The higher it is above that ground, the smaller
-                // and fainter it gets, so a thrown item in the air casts a small, light shadow far below it.
-                let height = (d.ground.y - d.shadow_y).max(0.0);
-                let fall = 1.0 / (1.0 + height * 0.6);
-                let radius = (0.22 - 0.03 * (hover - 0.5)) * fall.max(0.35);
-                let ground_at = Vec3::new(d.ground.x, d.shadow_y, d.ground.z);
-                frame.blob(ground_at, radius, 0.4 * fall);
+                // The shadow lies on the real ground under the item, and it is only there when the item is near that
+                // ground: it fades out over the first 1.5 blocks above it and is gone above that, so a thrown item high
+                // in the air casts nothing. A resting item is always on the ground, so its shadow is full.
+                let here = flying.unwrap_or(d.ground);
+                let height = (here.y - d.shadow_y).max(0.0);
+                let fade = shadow_fade(height);
+                if fade > 0.0 {
+                    let fall = 1.0 / (1.0 + height * 0.6);
+                    let radius = (0.22 - 0.03 * (hover - 0.5)) * fall.max(0.35);
+                    let ground_at = Vec3::new(here.x, d.shadow_y, here.z);
+                    frame.blob(ground_at, radius, 0.4 * fall * fade);
+                }
             }
             let copies = match d.stack {
                 Stack::Material { count, .. } if count >= 16 => 3,
@@ -2961,6 +2994,13 @@ mod tests {
         assert_eq!(hud.drops.len(), 1, "a full bag must keep the drop");
         assert!(hud.drops[0].flight.is_none());
         assert!(hud.drops[0].retry_at > 5.0 + FLY_TIME);
+    }
+
+    #[test]
+    fn the_shadow_fades_out_as_the_item_rises() {
+        assert_eq!(shadow_fade(0.0), 1.0);
+        assert_eq!(shadow_fade(3.0), 0.0);
+        assert!(shadow_fade(0.9) > 0.0 && shadow_fade(0.9) < 1.0);
     }
 
     #[test]

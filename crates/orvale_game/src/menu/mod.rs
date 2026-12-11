@@ -53,6 +53,7 @@ pub enum Page {
 pub enum Tab {
     #[default]
     Graphics,
+    Performance,
     Sound,
     Controls,
     Interface,
@@ -337,6 +338,7 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "versions" | "updates" => Some((Page::Updates, Tab::Graphics)),
         "season" => Some((Page::Season, Tab::Graphics)),
         "options" => Some((Page::Options, Tab::Graphics)),
+        "options_performance" | "options_perf" => Some((Page::Options, Tab::Performance)),
         "options_sound" => Some((Page::Options, Tab::Sound)),
         "options_controls" | "options_keys" => Some((Page::Options, Tab::Controls)),
         "options_interface" => Some((Page::Options, Tab::Interface)),
@@ -621,7 +623,15 @@ impl terrane_app::game::Game for Builtin {
             Some(preset) => {
                 self.menu.open(preset.page);
                 // A `hover` preset holds the Options button in its hover pose (see `Menu::hover_button`).
-                self.menu.hover_button = name.split('+').any(|s| s == "hover").then_some("Options");
+                self.menu.hover_button = if name.split('+').any(|s| s == "hover") {
+                    Some(if name.starts_with("pause") {
+                        "Updates"
+                    } else {
+                        "Options"
+                    })
+                } else {
+                    None
+                };
                 self.menu.tab = preset.tab;
                 self.menu.tab_reveal.pose(1.0);
                 // `find_<words>` types into the options search and `jump_<label>` lights a row, with `_` for a space,

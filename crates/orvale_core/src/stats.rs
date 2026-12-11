@@ -320,6 +320,8 @@ pub enum Source {
     Item,
     Reforge,
     Set,
+    /// The talismans that count (`gameplay/talisman.rs`).
+    Talisman,
 }
 
 /// One part of a piece's stat: the stat, where it comes from, its value, and the label a tooltip shows for it.
@@ -413,6 +415,14 @@ pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
     if set != 0.0 {
         parts.push((Source::Set, set));
     }
+    let talismans: f32 = talisman_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat)
+        .map(|part| part.value)
+        .sum();
+    if talismans != 0.0 {
+        parts.push((Source::Talisman, talismans));
+    }
     parts
 }
 
@@ -423,6 +433,7 @@ pub fn source_colour(source: Source) -> [u8; 3] {
         Source::Item => [255, 104, 220],
         Source::Reforge => [190, 140, 255],
         Source::Set => [255, 196, 80],
+        Source::Talisman => [120, 230, 160],
     }
 }
 
@@ -456,6 +467,9 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
             }
         }
         Layer::Accessory(_) => Vec::new(),
+        Layer::Talisman => {
+            crate::gameplay::talisman::of(def.key).map_or(Vec::new(), |t| t.stats.to_vec())
+        }
     }
 }
 
@@ -773,6 +787,18 @@ pub fn worn_parts(profile: &Profile) -> Vec<Part> {
     profile.equipment.iter().flat_map(piece_parts).collect()
 }
 
+/// The parts every talisman that counts adds: its own lines and its prefix, all as `Source::Talisman`.
+pub fn talisman_parts(profile: &Profile) -> Vec<Part> {
+    crate::gameplay::talisman::active(profile)
+        .into_iter()
+        .flat_map(piece_parts)
+        .map(|part| Part {
+            source: Source::Talisman,
+            ..part
+        })
+        .collect()
+}
+
 /// The set bonus this profile gets for one stat: each set's rows, once enough of its pieces are worn.
 fn set_bonus_total(profile: &Profile, stat: Stat) -> f32 {
     let mut counts: Vec<(&str, u8)> = Vec::new();
@@ -801,7 +827,10 @@ pub fn totals(profile: &Profile) -> Totals {
     for (i, row) in REGISTRY.iter().enumerate() {
         values[i] = row.stat.base();
     }
-    for part in worn_parts(profile) {
+    for part in worn_parts(profile)
+        .into_iter()
+        .chain(talisman_parts(profile))
+    {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
             values[i] += part.value;
         }

@@ -139,6 +139,17 @@ pub struct Settings {
     /// Smooth lighting: soft darkening in the corners and creases where blocks meet (ambient occlusion), in the
     /// blue-purple shade, never black. Off gives the flat look. The game also reads TERRANE_AO=off for an A/B check.
     pub smooth_lighting: bool,
+    /// God rays (the light shafts, one screen-space pass): 0 off, 1 low, 2 high (the default). Read once when the game
+    /// starts (see `perf_env`); TERRANE_GODRAYS still wins when it is set.
+    pub godrays: u8,
+    /// Draw the sky at half resolution (TERRANE_SKY_HALF). Cheaper, a little softer. Off by default. Read at start.
+    pub sky_half: bool,
+    /// Connected ground: the soft blend between neighbouring ground blocks (TERRANE_BLEND). On by default. Read at start.
+    pub ground_blend: bool,
+    /// The pixel pattern on every block face (TERRANE_BLOCK_ART). Off draws flat palette colours, for timing. Read at start.
+    pub block_art: bool,
+    /// The GPU timer (TERRANE_GPU_TIME): 0 off, 1 while F3 shows a readout, 2 all run. The timer itself costs frame time.
+    pub gpu_timer: u8,
     /// How a new world comes in on a seed switch: 0 ring (the old frame, with the new world growing in from the
     /// middle, the default), 1 assemble (new chunks rise into place as they arrive).
     pub seed_switch: u8,
@@ -212,6 +223,11 @@ impl Default for Settings {
             leaf_quality: 2,
             cloud_quality: 1,
             smooth_lighting: true,
+            godrays: 2,
+            sky_half: false,
+            ground_blend: true,
+            block_art: true,
+            gpu_timer: 0,
             seed_switch: 0,
             memory_mb: 0,
             worker_threads: 0,
@@ -286,6 +302,11 @@ impl Settings {
                 "smooth_lighting" => {
                     s.smooth_lighting = parse_bool(value).unwrap_or(s.smooth_lighting)
                 }
+                "godrays" => s.godrays = value.parse().unwrap_or(s.godrays),
+                "sky_half" => s.sky_half = parse_bool(value).unwrap_or(s.sky_half),
+                "ground_blend" => s.ground_blend = parse_bool(value).unwrap_or(s.ground_blend),
+                "block_art" => s.block_art = parse_bool(value).unwrap_or(s.block_art),
+                "gpu_timer" => s.gpu_timer = value.parse().unwrap_or(s.gpu_timer),
                 "seed_switch" => s.seed_switch = value.parse().unwrap_or(s.seed_switch),
                 "check_updates" => s.check_updates = parse_bool(value).unwrap_or(s.check_updates),
                 "mouse_sensitivity" => {
@@ -352,6 +373,11 @@ impl Settings {
              leaf_quality = {}\n\
              cloud_quality = {}\n\
              smooth_lighting = {}\n\
+             godrays = {}\n\
+             sky_half = {}\n\
+             ground_blend = {}\n\
+             block_art = {}\n\
+             gpu_timer = {}\n\
              seed_switch = {}\n\
              memory_mb = {}\n\
              worker_threads = {}\n\
@@ -391,6 +417,11 @@ impl Settings {
             self.leaf_quality,
             self.cloud_quality,
             self.smooth_lighting,
+            self.godrays,
+            self.sky_half,
+            self.ground_blend,
+            self.block_art,
+            self.gpu_timer,
             self.seed_switch,
             self.memory_mb,
             self.worker_threads,
@@ -469,6 +500,8 @@ impl Settings {
         self.leaf_quality = self.leaf_quality.min(3);
         self.seed_switch = self.seed_switch.min(1);
         self.cloud_quality = self.cloud_quality.min(2);
+        self.godrays = self.godrays.min(2);
+        self.gpu_timer = self.gpu_timer.min(2);
         self.minimap_shape = self.minimap_shape.min(5);
         self.minimap_size = self.minimap_size.clamp(120, 280);
         self.minimap_span = self.minimap_span.clamp(48, 512);
@@ -499,6 +532,36 @@ impl Settings {
             })
             .collect();
         self
+    }
+
+    /// The environment variables these settings stand for, as (name, value). The game sets each one that is not already
+    /// set when it starts, so a variable on the command line still wins. Only the values that differ from the game's
+    /// own default are listed, so a settings file that never touched them changes nothing.
+    pub fn perf_env(&self) -> Vec<(&'static str, String)> {
+        let mut out = Vec::new();
+        match self.godrays {
+            0 => out.push(("TERRANE_GODRAYS", "off".to_string())),
+            1 => out.push(("TERRANE_GODRAYS", "low".to_string())),
+            _ => {}
+        }
+        if self.sky_half {
+            out.push(("TERRANE_SKY_HALF", "1".to_string()));
+        }
+        if !self.ground_blend {
+            out.push(("TERRANE_BLEND", "0".to_string()));
+        }
+        if !self.block_art {
+            out.push(("TERRANE_BLOCK_ART", "0".to_string()));
+        }
+        if self.worker_threads > 0 {
+            out.push(("TERRANE_MESH_THREADS", self.worker_threads.to_string()));
+        }
+        match self.gpu_timer {
+            1 => out.push(("TERRANE_GPU_TIME", "f3".to_string())),
+            2 => out.push(("TERRANE_GPU_TIME", "1".to_string())),
+            _ => {}
+        }
+        out
     }
 
     /// Field of view in radians, for the projection matrix.
@@ -789,5 +852,39 @@ mod tests {
         };
         assert!(!Settings::from_text(&off.to_text()).screen_shake);
         assert!(Settings::from_text(&Settings::default().to_text()).screen_shake);
+    }
+}
+
+#[cfg(test)]
+mod perf_env_tests {
+    use super::*;
+
+    #[test]
+    fn defaults_set_no_variables_and_each_switch_maps_to_one() {
+        assert!(Settings::default().perf_env().is_empty());
+        let s = Settings {
+            godrays: 0,
+            sky_half: true,
+            ground_blend: false,
+            block_art: false,
+            gpu_timer: 2,
+            worker_threads: 6,
+            ..Settings::default()
+        };
+        let env = s.perf_env();
+        for name in [
+            "TERRANE_GODRAYS",
+            "TERRANE_SKY_HALF",
+            "TERRANE_BLEND",
+            "TERRANE_BLOCK_ART",
+            "TERRANE_GPU_TIME",
+            "TERRANE_MESH_THREADS",
+        ] {
+            assert!(env.iter().any(|(n, _)| *n == name), "{name} missing");
+        }
+        let round = Settings::from_text(&s.to_text());
+        assert_eq!(round.godrays, 0);
+        assert!(round.sky_half && !round.ground_blend && !round.block_art);
+        assert_eq!(round.gpu_timer, 2);
     }
 }

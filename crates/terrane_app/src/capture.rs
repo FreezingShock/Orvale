@@ -530,14 +530,48 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
         }
         let (pos, yaw, pitch) = match base {
             // The start view, the same one the app opens on (village::spawn_view).
-            "spawn" | "mode_switcher" | "mode_toast" | "pause_menu" | "pause" | "title"
-            | "options" | "options_controls" | "options_keys" | "options_sound"
-            | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
-            | "chat_box" | "chat_tp" | "chat_give" | "chat_give_later" | "chat_give_scrolled"
-            | "toast_stack" | "toast_burst" | "biome_card" | "biome_card_enter" | "tier_card"
-            | "tier_card_wind" | "tier_card_open" | "tier_card_rows" | "tier_card_exit"
-            | "tier_card_iron" | "night_village" | "noon_village" | "time" | "season"
-            | "versions" | "fps_counter" | "fps_debug" | "fps_ram" | "fps_compact" | "fps_full" => {
+            "spawn"
+            | "mode_switcher"
+            | "mode_toast"
+            | "pause_menu"
+            | "pause"
+            | "title"
+            | "options"
+            | "options_controls"
+            | "options_keys"
+            | "options_sound"
+            | "options_interface"
+            | "options_performance"
+            | "options_perf"
+            | "seed"
+            | "gallery"
+            | "gallery_sliders"
+            | "chat_lines"
+            | "chat_box"
+            | "chat_tp"
+            | "chat_give"
+            | "chat_give_later"
+            | "chat_give_scrolled"
+            | "toast_stack"
+            | "toast_burst"
+            | "biome_card"
+            | "biome_card_enter"
+            | "tier_card"
+            | "tier_card_wind"
+            | "tier_card_open"
+            | "tier_card_rows"
+            | "tier_card_exit"
+            | "tier_card_iron"
+            | "night_village"
+            | "noon_village"
+            | "time"
+            | "season"
+            | "versions"
+            | "fps_counter"
+            | "fps_debug"
+            | "fps_ram"
+            | "fps_compact"
+            | "fps_full" => {
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
@@ -807,7 +841,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),
-            "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" | "dwarf_flight" => (
+            "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" | "dwarf_flight" | "dwarf_work" | "dwarf_back" => (
                 Vec3::new(0.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,

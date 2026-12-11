@@ -243,6 +243,7 @@ impl App {
         // The view is first person once the blend has mostly settled into it: the hand rises then.
         let ready = self.player.view == Perspective::First && self.player.blend >= 0.7;
         self.character.hand.update(dt, digging, speed, ready);
+        self.player.act_working = digging;
         // Sprint held while the bar is still locked below the recover mark: the bar refuses it with a red shake.
         let trying = b.exhausted && self.input.action_held(Action::Sprint);
         let ch = &mut self.character;
@@ -967,6 +968,69 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                     .collect(),
             )
         }
+        "dwarf_work" => {
+            // Seen from the side: wind-up, strike, a mid-hit flinch, and a crouch.
+            let across = (yaw + std::f32::consts::FRAC_PI_2).rem_euclid(std::f32::consts::TAU);
+            let spots = row(3.6, 4, 1.7);
+            let swing = |frames: usize| {
+                posed(across, frames, |i| Motion {
+                    on_ground: true,
+                    strike: i == 0,
+                    look_yaw: across,
+                    run_speed: run,
+                    ..Motion::default()
+                })
+            };
+            let hit = posed(across, 7, |i| Motion {
+                on_ground: true,
+                hurt: i == 0,
+                look_yaw: across,
+                run_speed: run,
+                ..Motion::default()
+            });
+            let crouch = posed(across, 40, |_| Motion {
+                on_ground: true,
+                crouching: true,
+                vel: vel(across, 1.2),
+                look_yaw: across,
+                run_speed: run,
+                ..Motion::default()
+            });
+            let list = [
+                (Kind::Delver, swing(10)),
+                (Kind::Forgewright, swing(24)),
+                (Kind::Warden, hit),
+                (Kind::Elder, crouch),
+            ];
+            Some(
+                spots
+                    .into_iter()
+                    .zip(list)
+                    .map(|(at, (kind, pose))| Shown {
+                        kind,
+                        at,
+                        lift: 0.0,
+                        pose,
+                        holds: None,
+                        armour: [None; 4],
+                    })
+                    .collect(),
+            )
+        }
+        "dwarf_back" => Some(
+            row(3.6, 4, 1.35)
+                .into_iter()
+                .zip(Kind::ALL)
+                .map(|(at, kind)| Shown {
+                    kind,
+                    at,
+                    lift: 0.0,
+                    pose: still(yaw),
+                    holds: None,
+                    armour: [None; 4],
+                })
+                .collect(),
+        ),
         "dwarf_flight" => {
             // Flying, seen from the side: hovering, cruising, diving fast and climbing.
             let across = (yaw + std::f32::consts::FRAC_PI_2).rem_euclid(std::f32::consts::TAU);
@@ -1136,6 +1200,8 @@ mod tests {
         for name in [
             "dwarf_lineup",
             "dwarf_action",
+            "dwarf_work",
+            "dwarf_back",
             "dwarf_flight",
             "dwarf_fly_chase",
             "dwarf_third_person",

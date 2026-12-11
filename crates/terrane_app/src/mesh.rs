@@ -136,7 +136,9 @@ pub(crate) fn expand(
     // tint, the V-axis spill word, and its grass tint. Each tint is the biome colour the plain grass takes at the
     // neighbour that edge borrows from, so a blended edge matches its own neighbour's shade. Computed before `emit`
     // borrows `ground`, so the uses never overlap.
-    use terrane_core::blend::{CORNER_NXNZ, CORNER_NXPZ, CORNER_PXNZ, CORNER_PXPZ, SIDE_NX, SIDE_NZ, SIDE_PX, SIDE_PZ};
+    use terrane_core::blend::{
+        CORNER_NXNZ, CORNER_NXPZ, CORNER_PXNZ, CORNER_PXPZ, SIDE_NX, SIDE_NZ, SIDE_PX, SIDE_PZ,
+    };
     let u_bits = SIDE_PX | SIDE_NX | CORNER_PXPZ | CORNER_NXPZ | CORNER_PXNZ | CORNER_NXNZ;
     let v_bits = SIDE_PZ | SIDE_NZ;
     let fringe_words: Vec<[u32; 4]> = mesh
@@ -154,7 +156,11 @@ pub(crate) fn expand(
             };
             // The V word: the V-axis block, with bit 16 set when that block follows the seasons (grass).
             let fv = ((fr >> 24) & 0xffff) as u32;
-            let v = if fv != 0 && season_mode(fv as usize) == 1 { fv | 1 << 16 } else { fv };
+            let v = if fv != 0 && season_mode(fv as usize) == 1 {
+                fv | 1 << 16
+            } else {
+                fv
+            };
             let vtint = if v & (1 << 16) != 0 && mask & v_bits != 0 {
                 quad_tint(&mut ground, q, mask & v_bits)
             } else {
@@ -509,7 +515,12 @@ fn push_cards(
                         ],
                         color: {
                             let t = tinted(rgb);
-                            [t[0], t[1], (t[2] & !3) | seasonal, if k % 2 == 1 { extra } else { alpha }]
+                            [
+                                t[0],
+                                t[1],
+                                (t[2] & !3) | seasonal,
+                                if k % 2 == 1 { extra } else { alpha },
+                            ]
                         },
                     });
                 }

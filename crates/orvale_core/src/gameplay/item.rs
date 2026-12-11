@@ -84,6 +84,8 @@ pub enum Layer {
     Armour(Armour),
     /// One of four trinket slots. Trinkets carry the custom effects.
     Accessory(Trinket),
+    /// A talisman: never worn. It counts while carried in the Talismans bag or the Pack (`gameplay/talisman.rs`).
+    Talisman,
 }
 
 /// An item's definition: the kind of gear, not one piece of it.

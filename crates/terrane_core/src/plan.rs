@@ -7,7 +7,10 @@ use crate::{
     terrain::{base_height, coarse_height},
     SEA,
 };
-use std::{cmp::Reverse, collections::BinaryHeap};
+use std::{
+    cmp::Reverse,
+    collections::{BinaryHeap, HashMap},
+};
 
 /// Side of a routing cell, in blocks. Trails are searched on this grid, so a route bends around a bay in steps of this size.
 const ROUTE_CELL: f32 = 16.0;
@@ -81,7 +84,7 @@ const TRAIL_BUCKET: f32 = 64.0;
 struct TrailIndex {
     origin: (i32, i32),
     size: (i32, i32),
-    cells: Vec<Vec<[f32; 4]>>,
+    cells: Vec<Vec<TrailSeg>>,
     /// One flag per `MASK_CELL` square: true when a trail is within `MASK_REACH` of the square's centre. A column in a
     /// square with no flag cannot be near a trail, so the terrain skips the segment search for it.
     mask: Vec<bool>,
@@ -89,6 +92,8 @@ struct TrailIndex {
     mask_size: (i32, i32),
 }
 
+/// Blocks past the nearest trail leg over which its height is blended with the next leg's (see `trail_ground`).
+const SOFT_BAND: f32 = 3.0;
 /// How far `trail_distance` searches, in blocks. The terrain only compares its answer with values under 12, so 16 is enough.
 const TRAIL_QUERY: f32 = 16.0;
 /// Side of a near-trail mask square, in blocks.
@@ -97,8 +102,203 @@ const MASK_CELL: f32 = 16.0;
 /// (12 plus the wander, 56) and the half diagonal of a square, so a flag never misses a column that is near a trail.
 const MASK_REACH: f32 = 68.0;
 
+/// Blocks either side of a trail sample over which the terrain is averaged to make the trail's profile.
+const PROFILE_HALF: usize = 6;
+/// Steepest climb a trail's profile may take, in blocks of height per block along the trail. A trail climbs by a
+/// slab at each half block and by a full step where this allows, never up a wall.
+const PROFILE_GRADE: f32 = 0.34;
+/// How far the raw ground may sit from the profile before the trail is cut there. A bigger gap is a cliff or a bluff.
+const CUT_DEVIATION: f32 = 2.5;
+/// A run of walkable trail shorter than this many blocks is dropped, so a trail never stubs out on a slope.
+const MIN_RUN: usize = 10;
+/// Two walkable points closer than this (blocks) are a clash when their profiles differ by more than `CLASH_HEIGHT`.
+const CLASH_REACH: f32 = 6.0;
+/// Profile height gap (blocks) between two close trail points that counts as a clash.
+const CLASH_HEIGHT: f32 = 1.0;
+/// Blocks of trail per index segment. Longer segments mean fewer segments to test for each column.
+const SEG_BLOCKS: usize = 4;
+/// Points this close along the same trail (in samples, one block each) are one stretch, not a clash.
+const CLASH_ARC: usize = 4;
+/// Two points on one trail fold back when they sit closer than this share of their distance along the route.
+const FOLD_RATIO: f32 = 0.6;
+
+/// One trail sampled every block: the points, the profile height at each, and which points are walkable.
+struct TrailProfile {
+    pts: Vec<(f32, f32)>,
+    p: Vec<f32>,
+    walk: Vec<bool>,
+}
+
+/// One block of a trail's centre line, with the height its ground is pulled to at each end (the profile).
+#[derive(Clone, Copy, Debug)]
+struct TrailSeg {
+    a: (f32, f32),
+    b: (f32, f32),
+    ha: f32,
+    hb: f32,
+}
+
+/// Distance from (x, z) to a trail segment, and the profile height at the nearest point on it.
+fn seg_hit(x: f32, z: f32, s: &TrailSeg) -> (f32, f32) {
+    let (dx, dz) = (s.b.0 - s.a.0, s.b.1 - s.a.1);
+    let len2 = dx * dx + dz * dz;
+    let t = if len2 > 0.0 {
+        (((x - s.a.0) * dx + (z - s.a.1) * dz) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let d = ((x - s.a.0 - dx * t).powi(2) + (z - s.a.1 - dz * t).powi(2)).sqrt();
+    (d, s.ha + (s.hb - s.ha) * t)
+}
+
+/// The points of a polyline every `step` blocks, the last point included.
+fn resample(line: &[(f32, f32)], step: f32) -> Vec<(f32, f32)> {
+    let mut out = Vec::new();
+    for w in line.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let len = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
+        let n = (len / step).ceil().max(1.0) as usize;
+        for k in 0..n {
+            let t = k as f32 / n as f32;
+            out.push((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t));
+        }
+    }
+    if let Some(&last) = line.last() {
+        out.push(last);
+    }
+    out
+}
+
+/// The walkable pieces of one trail, each a one-block segment carrying its profile height at both ends.
+///
+/// The profile is the terrain averaged over `PROFILE_HALF` blocks either side, then limited to `PROFILE_GRADE` per
+/// block, so it climbs and falls smoothly. Where the raw ground sits too far from the profile, or under the sea, the
+/// trail is cut. Runs shorter than `MIN_RUN` are dropped. Depends only on the seed and the route.
+fn trail_profile(seed: u64, line: &[(f32, f32)]) -> TrailProfile {
+    let pts = resample(line, 1.0);
+    let n = pts.len();
+    if n < 2 {
+        return TrailProfile {
+            pts,
+            p: Vec::new(),
+            walk: Vec::new(),
+        };
+    }
+    let raw: Vec<f32> = pts.iter().map(|p| base_height(seed, p.0, p.1)).collect();
+    let mut p: Vec<f32> = (0..n)
+        .map(|i| {
+            let lo = i.saturating_sub(PROFILE_HALF);
+            let hi = (i + PROFILE_HALF).min(n - 1);
+            raw[lo..=hi].iter().sum::<f32>() / (hi - lo + 1) as f32
+        })
+        .collect();
+    // Limit the climb both ways. After the backward pass every neighbouring pair is within the grade.
+    for i in 1..n {
+        p[i] = p[i].clamp(p[i - 1] - PROFILE_GRADE, p[i - 1] + PROFILE_GRADE);
+    }
+    for i in (0..n - 1).rev() {
+        p[i] = p[i].clamp(p[i + 1] - PROFILE_GRADE, p[i + 1] + PROFILE_GRADE);
+    }
+    let walk: Vec<bool> = (0..n)
+        .map(|i| p[i] > SEA as f32 + 1.0 && (raw[i] - p[i]).abs() <= CUT_DEVIATION)
+        .collect();
+    TrailProfile { pts, p, walk }
+}
+
+/// Cuts every trail where two walkable stretches come within `CLASH_REACH` of each other at heights more than
+/// `CLASH_HEIGHT` apart (a switchback's legs). Only one profile can be under a column, so neither leg is walkable
+/// there. Then keeps the runs of at least `MIN_RUN` points and returns their segments, one list per trail.
+fn trail_segments(profiles: &[TrailProfile]) -> Vec<Vec<TrailSeg>> {
+    let mut walk: Vec<Vec<bool>> = profiles.iter().map(|t| t.walk.clone()).collect();
+    let cell = |p: (f32, f32)| {
+        (
+            (p.0 / CLASH_REACH).floor() as i32,
+            (p.1 / CLASH_REACH).floor() as i32,
+        )
+    };
+    let mut grid: HashMap<(i32, i32), Vec<(usize, usize)>> = HashMap::new();
+    for (t, pr) in profiles.iter().enumerate() {
+        for (i, &w) in pr.walk.iter().enumerate() {
+            if w {
+                grid.entry(cell(pr.pts[i])).or_default().push((t, i));
+            }
+        }
+    }
+    for (t, pr) in profiles.iter().enumerate() {
+        for i in 0..pr.walk.len() {
+            if !pr.walk[i] {
+                continue;
+            }
+            let (cx, cz) = cell(pr.pts[i]);
+            let mut clash = false;
+            'near: for dx in -1..=1 {
+                for dz in -1..=1 {
+                    let Some(list) = grid.get(&(cx + dx, cz + dz)) else {
+                        continue;
+                    };
+                    for &(t2, j) in list {
+                        // Along the same trail, only a fold clashes: two points close in the plane but far along
+                        // the route. A point a few blocks along a bend is the same stretch, however steep.
+                        let arc = i.abs_diff(j);
+                        let q = profiles[t2].pts[j];
+                        let (ax, az) = (pr.pts[i].0 - q.0, pr.pts[i].1 - q.1);
+                        let gap = (ax * ax + az * az).sqrt();
+                        if t2 == t && (arc <= CLASH_ARC || gap >= FOLD_RATIO * arc as f32) {
+                            continue;
+                        }
+                        if gap <= CLASH_REACH && (pr.p[i] - profiles[t2].p[j]).abs() > CLASH_HEIGHT
+                        {
+                            clash = true;
+                            break 'near;
+                        }
+                    }
+                }
+            }
+            if clash {
+                walk[t][i] = false;
+            }
+        }
+    }
+    profiles
+        .iter()
+        .zip(walk.iter())
+        .map(|(pr, w)| {
+            let mut out = Vec::new();
+            let n = w.len();
+            let mut i = 0;
+            while i < n {
+                if !w[i] {
+                    i += 1;
+                    continue;
+                }
+                let start = i;
+                while i < n && w[i] {
+                    i += 1;
+                }
+                // Points start..i are walkable; the segments between them are start..i-1.
+                if i - start >= MIN_RUN {
+                    // One segment per `SEG_BLOCKS` samples: fewer segments to test per column, and the profile is
+                    // linear between them.
+                    let mut k = start;
+                    while k < i - 1 {
+                        let e = (k + SEG_BLOCKS).min(i - 1);
+                        out.push(TrailSeg {
+                            a: pr.pts[k],
+                            b: pr.pts[e],
+                            ha: pr.p[k],
+                            hb: pr.p[e],
+                        });
+                        k = e;
+                    }
+                }
+            }
+            out
+        })
+        .collect()
+}
+
 impl TrailIndex {
-    fn new(trails: &[Vec<(f32, f32)>]) -> Self {
+    fn new(trails: &[Vec<(f32, f32)>], segs: &[Vec<TrailSeg>]) -> Self {
         let mut lo = (i32::MAX, i32::MAX);
         let mut hi = (i32::MIN, i32::MIN);
         for line in trails {
@@ -118,17 +318,14 @@ impl TrailIndex {
         }
         let size = (hi.0 - lo.0 + 1, hi.1 - lo.1 + 1);
         let mut cells = vec![Vec::new(); (size.0 * size.1) as usize];
-        for line in trails {
-            for w in line.windows(2) {
-                let seg = [w[0].0, w[0].1, w[1].0, w[1].1];
-                let i0 = (seg[0].min(seg[2]) / TRAIL_BUCKET).floor() as i32 - lo.0;
-                let i1 = (seg[0].max(seg[2]) / TRAIL_BUCKET).floor() as i32 - lo.0;
-                let j0 = (seg[1].min(seg[3]) / TRAIL_BUCKET).floor() as i32 - lo.1;
-                let j1 = (seg[1].max(seg[3]) / TRAIL_BUCKET).floor() as i32 - lo.1;
-                for i in i0..=i1 {
-                    for j in j0..=j1 {
-                        cells[(j * size.0 + i) as usize].push(seg);
-                    }
+        for seg in segs.iter().flatten() {
+            let i0 = (seg.a.0.min(seg.b.0) / TRAIL_BUCKET).floor() as i32 - lo.0;
+            let i1 = (seg.a.0.max(seg.b.0) / TRAIL_BUCKET).floor() as i32 - lo.0;
+            let j0 = (seg.a.1.min(seg.b.1) / TRAIL_BUCKET).floor() as i32 - lo.1;
+            let j1 = (seg.a.1.max(seg.b.1) / TRAIL_BUCKET).floor() as i32 - lo.1;
+            for i in i0..=i1 {
+                for j in j0..=j1 {
+                    cells[(j * size.0 + i) as usize].push(*seg);
                 }
             }
         }
@@ -196,7 +393,7 @@ impl TrailIndex {
         self.mask[(j * self.mask_size.0 + i) as usize]
     }
     /// Segments in the squares a circle of `radius` around (x, z) touches. Empty outside the trails' bounds.
-    fn near(&self, x: f32, z: f32, radius: f32) -> impl Iterator<Item = &[f32; 4]> + '_ {
+    fn near(&self, x: f32, z: f32, radius: f32) -> impl Iterator<Item = &TrailSeg> + '_ {
         let i0 = ((x - radius) / TRAIL_BUCKET).floor() as i32 - self.origin.0;
         let i1 = ((x + radius) / TRAIL_BUCKET).floor() as i32 - self.origin.0;
         let j0 = ((z - radius) / TRAIL_BUCKET).floor() as i32 - self.origin.1;
@@ -654,7 +851,9 @@ impl WorldPlan {
             .zip(steep.iter())
             .map(|(line, &steep)| if steep { line } else { chaikin(&line, 2) })
             .collect();
-        let trail_index = TrailIndex::new(&trails);
+        let profiles: Vec<TrailProfile> = trails.iter().map(|l| trail_profile(seed, l)).collect();
+        let segs = trail_segments(&profiles);
+        let trail_index = TrailIndex::new(&trails, &segs);
         Self {
             seed,
             spawn: &NO_SPAWN,
@@ -735,35 +934,57 @@ impl WorldPlan {
     /// farther than `limit + WANDER_REACH` from every trail is skipped before the wander noise is sampled.
     /// The terrain asks with `limit` = 12, where every answer it uses is a comparison against a value under 12.
     pub fn trail_distance_within(&self, x: f32, z: f32, limit: f32) -> f32 {
+        self.trail_ground_within(x, z, limit)
+            .map_or(f32::MAX, |(d, _)| d)
+    }
+    /// `trail_ground`, answered only where it can matter (see `trail_distance_within`).
+    pub fn trail_ground_within(&self, x: f32, z: f32, limit: f32) -> Option<(f32, f32)> {
         let reach = limit + WANDER_REACH;
         if !self.trail_index.may_be_near(x, z) {
-            return f32::MAX;
+            return None;
         }
         let near = self
-            .nearby_segments(x, z, reach)
-            .any(|seg| segment_distance(x, z, (seg[0], seg[1]), (seg[2], seg[3])) <= reach);
+            .trail_index
+            .near(x, z, reach)
+            .any(|seg| seg_hit(x, z, seg).0 <= reach);
         if near {
-            self.trail_distance(x, z)
+            self.trail_ground(x, z)
         } else {
-            f32::MAX
+            None
         }
     }
-    /// The trail segments in the index squares that a circle of `radius` around (x, z) touches.
-    fn nearby_segments(&self, x: f32, z: f32, radius: f32) -> impl Iterator<Item = &[f32; 4]> + '_ {
-        self.trail_index.near(x, z, radius)
-    }
-    /// Distance in blocks from (x, z) to the nearest trail centre line, with a gentle wander.
-    /// Exact for distances under `TRAIL_QUERY` blocks; `f32::MAX` when no trail segment is that near. Every caller
-    /// compares against a value under 12, so the result is the same as a search over every segment.
-    pub fn trail_distance(&self, x: f32, z: f32) -> f32 {
+    /// Distance in blocks from (x, z) to the nearest walkable trail centre line, with a gentle wander, and the
+    /// profile height the trail's ground is pulled to at that nearest point. `None` when no walkable trail segment
+    /// is within `TRAIL_QUERY` blocks. Cut sections of a trail are not in the index, so they give no answer.
+    pub fn trail_ground(&self, x: f32, z: f32) -> Option<(f32, f32)> {
         let (wx, wz) = (
             x + (fbm(self.seed ^ salt::TRAIL_WARP_X, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
             z + (fbm(self.seed ^ salt::TRAIL_WARP_Z, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
         );
-        let mut best = f32::MAX;
-        for seg in self.nearby_segments(wx, wz, TRAIL_QUERY) {
-            best = best.min(segment_distance(wx, wz, (seg[0], seg[1]), (seg[2], seg[3])));
+        let mut hits: Vec<(f32, f32)> = Vec::new();
+        for seg in self.trail_index.near(wx, wz, TRAIL_QUERY) {
+            hits.push(seg_hit(wx, wz, seg));
         }
-        best
+        let near = hits.iter().map(|h| h.0).fold(f32::MAX, f32::min);
+        if near == f32::MAX {
+            return None;
+        }
+        // Where two legs of a trail pass close, their heights are averaged with weights that fall to zero `SOFT_BAND`
+        // blocks past the nearest leg, so the ground never jumps from one leg's height to the other's.
+        let (mut wsum, mut hsum) = (0.0f32, 0.0f32);
+        for &(d, h) in &hits {
+            let t = 1.0 - (d - near) / SOFT_BAND;
+            if t > 0.0 {
+                let w = t * t;
+                wsum += w;
+                hsum += w * h;
+            }
+        }
+        Some((near, hsum / wsum))
+    }
+    /// Distance in blocks from (x, z) to the nearest walkable trail centre line (see `trail_ground`).
+    /// Exact for distances under `TRAIL_QUERY` blocks; `f32::MAX` when no trail segment is that near.
+    pub fn trail_distance(&self, x: f32, z: f32) -> f32 {
+        self.trail_ground(x, z).map_or(f32::MAX, |(d, _)| d)
     }
 }

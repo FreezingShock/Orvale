@@ -18,7 +18,7 @@ use crate::buttons::{self, perks::Perk};
 use crate::gameplay::action::Action;
 use crate::gameplay::data;
 use crate::gameplay::inventory::{item_block, Stack};
-use crate::gameplay::item::Layer;
+use crate::gameplay::item::{Gear, Layer};
 use crate::gameplay::profile::Profile;
 use crate::gameplay::recipe::{self, Makes, Recipe};
 use crate::gameplay::stat::{self, Family};
@@ -515,7 +515,11 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
             format!("{} / {total} slots", total - p.inventory.free_slots())
         }
         Tile::Pets => "None yet".into(),
-        Tile::Talismans => format!("{} / 2 worn", worn_talismans(p)),
+        Tile::Talismans => format!(
+            "{} / {} in the bag",
+            p.talismans.len(),
+            p.talismans.capacity()
+        ),
         Tile::Prestige => format!("{} seeds", heirloom_seeds(p)),
     }
 }
@@ -581,28 +585,22 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
         Tile::Storage => vec![v("Pack", badge(tile, p))],
         Tile::Pets => vec![v("Befriended", "0 of 6".into())],
         Tile::Talismans => vec![
-            v("Slots", "2".into()),
-            v("Next slot", "Hearth Level 5".into()),
+            v(
+                "Bag",
+                format!("{} / {}", p.talismans.len(), p.talismans.capacity()),
+            ),
+            v("Counted", crate::gameplay::talisman::tally(p).0.to_string()),
         ],
         Tile::Prestige => vec![v("Seeds at harvest", heirloom_seeds(p).to_string())],
     }
-}
-
-fn worn_talismans(p: &Profile) -> usize {
-    p.equipment
-        .iter()
-        .filter(|g| {
-            g.def()
-                .is_some_and(|d| matches!(d.layer, Layer::Accessory(_)))
-        })
-        .count()
 }
 
 fn layer_name(l: Layer) -> &'static str {
     match l {
         Layer::Tool(_) | Layer::Break(_) => "Tool",
         Layer::Armour(_) => "Armour",
-        Layer::Accessory(_) => "Talisman",
+        Layer::Accessory(_) => "Equipment",
+        Layer::Talisman => "Talisman",
     }
 }
 
@@ -691,8 +689,8 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                 (
                     5,
                     "talismans",
-                    "Third Talisman Slot",
-                    "Wear one more charm.",
+                    "Bigger Talisman Bag",
+                    "The Talismans bag holds three more.",
                 ),
                 (
                     8,
@@ -1078,59 +1076,33 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             )
         }
         Tile::Talismans => {
-            let worn: Vec<&str> = p.equipment.iter().map(|g| g.item).collect();
-            let s = [
-                (
-                    "charm",
-                    "orvale:seedling_charm",
-                    "Seedling Charm",
-                    "Every 10th chop plants a sapling.",
-                ),
-                (
-                    "locket",
-                    "gem_locket",
-                    "Gem Locket",
-                    "5% of Perfect presses drop a Gem Shard.",
-                ),
-                (
-                    "ring",
-                    "pearl_ring",
-                    "Pearl Ring",
-                    "A catch refills the Cast band.",
-                ),
-                (
-                    "lantern",
-                    "moth_lantern",
-                    "Moth Lantern",
-                    "At night, doubles Shade while it burns.",
-                ),
-            ]
-            .iter()
-            .map(|&(sp, k, n, t)| {
-                let known = data::item(k).is_some();
-                let on = worn.contains(&k);
-                let slot = Slot::new(
-                    sp,
-                    n,
-                    if on {
-                        "Worn"
-                    } else if known {
-                        "Known"
-                    } else {
-                        "Unknown"
-                    },
-                    t,
-                )
-                .line("Effect", t);
-                if known {
-                    slot.lit(on)
-                } else {
-                    slot.line("Recipe", "Not found yet").locked()
-                }
-            })
-            .collect();
+            // The bag, sorted. The Hearthbook draws its own pouch for this page; this list is the fallback and what
+            // tests read.
+            use crate::gameplay::talisman;
+            let bag = &p.talismans;
+            let s = bag
+                .items()
+                .iter()
+                .map(|g| {
+                    let name = g.def().map_or(g.item, |d| d.name);
+                    let lore = talisman::of(g.item).map_or("", |t| t.lore);
+                    let counts = talisman::counts(p, g);
+                    let mut slot = Slot::new(
+                        "charm",
+                        name,
+                        if counts { "Counts" } else { "Outranked" },
+                        lore,
+                    );
+                    slot.stack = Some(Stack::Gear(g.clone()));
+                    slot.lit(counts)
+                })
+                .collect();
+            let (counted, _) = talisman::tally(p);
             (
-                vec![("Slots", "2".into()), ("Next slot", "Level 5".into())],
+                vec![
+                    ("Bag", format!("{} / {}", bag.len(), bag.capacity())),
+                    ("Counted", counted.to_string()),
+                ],
                 s,
             )
         }
@@ -1182,7 +1154,7 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
                     Layer::Tool(a) => action_sprite(a),
                     Layer::Break(class) => break_sprite(class),
                     Layer::Armour(_) => "profile",
-                    Layer::Accessory(_) => "charm",
+                    Layer::Accessory(_) | Layer::Talisman => "charm",
                 },
                 layer_name(i.layer).into(),
                 format!(
@@ -1262,6 +1234,21 @@ pub fn sample_profile() -> Profile {
     let _ = p.inventory.add_material("orvale:oak_log", 64);
     let _ = p.inventory.add_material("orvale:sap", 12);
     let _ = p.inventory.add_material("orvale:gem_dust", 3);
+    // A Talismans bag part full, with one charm outranked by a better one of its family.
+    for key in [
+        "orvale:undying_hearth",
+        "orvale:heart_geode",
+        "orvale:mining_crest_iii",
+        "orvale:cairn_totem",
+        "orvale:fang_necklace",
+        "orvale:seers_eye",
+        "orvale:silver_pick_charm",
+        "orvale:swift_feather",
+        "orvale:health_sigil",
+        "orvale:ember_shard",
+    ] {
+        let _ = p.talismans.insert(Gear::new(key));
+    }
     p.buttons = crate::buttons::Ledger {
         stats: [212, 41, 9, 3, 1, 0],
         skill_xp: [480, 260, 96, 40, 15, 0],
@@ -1386,7 +1373,9 @@ pub fn hero(tile: Tile, p: &Profile) -> Hero {
             Tile::Pets => {
                 "No companions yet. Feed a wild critter its favourite food to befriend it.".into()
             }
-            Tile::Talismans => "No talismans yet. Craft one at the Workbench to wear it.".into(),
+            Tile::Talismans => {
+                "No talismans yet. Shift-click or drag one from the Pack to put it in.".into()
+            }
             Tile::Prestige => "Heirlooms open once a season ends. Seeds carry over.".into(),
             _ => "Nothing open yet. Keep playing and this page fills in.".into(),
         }

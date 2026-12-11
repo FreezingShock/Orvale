@@ -913,7 +913,9 @@ fn step_up(
     feet[1] += drop;
 
     let progress = |f: [f32; 3]| (f[0] - start[0]).powi(2) + (f[2] - start[2]).powi(2);
-    (progress(feet) > progress(normal) + EPS).then_some((feet, landed))
+    // Any real gain counts. A step's gain is one frame's walk (small when the body starts from rest at a wall), so
+    // a gate of `EPS` in squared distance, about a 1 cm move, refused every stair climbed from a standstill.
+    (progress(feet) > progress(normal) + 1e-9).then_some((feet, landed))
 }
 
 /// A ledge the body can pull itself onto, moving along (`dx`, `dz`): the feet position on top of it, or None.

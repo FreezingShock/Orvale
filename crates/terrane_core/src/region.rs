@@ -78,7 +78,6 @@ impl BlockIds {
             .id_of(name)
             .and_then(|i| BlockId::try_from(i).ok())
     }
-
 }
 
 pub struct RegionStore {

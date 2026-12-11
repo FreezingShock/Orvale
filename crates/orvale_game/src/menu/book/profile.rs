@@ -718,8 +718,9 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
         let label = match source {
             stats::Source::Base => "Base",
             stats::Source::Item => "Gear",
-            stats::Source::Reforge => "Reforge",
             stats::Source::Set => "Set bonus",
+            stats::Source::Talisman => "Talismans",
+            stats::Source::Reforge => "Reforge",
         };
         let c = plate::col(stats::source_colour(source), 1.0);
         let amount = vec![(stats::amount_text(stat, value), c)];

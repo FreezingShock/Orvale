@@ -31,7 +31,11 @@ pub struct Fringe {
 }
 
 impl Fringe {
-    pub const NONE: Fringe = Fringe { mask: 0, from: 0, from_v: 0 };
+    pub const NONE: Fringe = Fringe {
+        mask: 0,
+        from: 0,
+        from_v: 0,
+    };
 }
 
 /// In-plane axes of a face with normal along axis `d` (0 = x, 1 = y, 2 = z): the first axis is `u`, the second `v`.
@@ -83,6 +87,11 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
         p[pidx(q[0] as usize, q[1] as usize, q[2] as usize)]
     };
     let spills = |id: BlockId| rank[id as usize] > own_rank;
+    // On a top face the spiller must show its own top at this height: a ground block (rank > 0) over the neighbour
+    // means its surface is higher up, so the face is beside a wall, not beside a patch of grass, and gets no spill.
+    let covered = |du: isize, dv: isize| {
+        d == 1 && c[1] + 1 < crate::mesh::P && rank[p[pidx((c[0] as isize + du) as usize, c[1] + 1, (c[2] as isize + dv) as usize)] as usize] > 0
+    };
     // A side face takes no grass spill from the block above or below: a grass side has dirt along its bottom edge, so
     // green from above would sit on the dirt with nothing under it. Other blocks above or below do spill, since their
     // side at the shared edge is what the face shows (a path above gravel shows the path's side pattern).
@@ -110,7 +119,7 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
         if beside_only && dv != 0 && is_grass(id) {
             continue;
         }
-        if spills(id) {
+        if spills(id) && !covered(du, dv) {
             mask |= bit;
             note(id, if is_u { &mut best_u } else { &mut best_v });
         }
@@ -127,7 +136,7 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
         if beside_only && dv != 0 && is_grass(id) {
             continue;
         }
-        if spills(id) && mask & sides_bit == 0 {
+        if spills(id) && !covered(du, dv) && mask & sides_bit == 0 {
             mask |= bit;
             note(id, &mut best_c);
         }
@@ -138,7 +147,11 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
     // Corners borrow the U pattern when no U side spills, else the V pattern, so every texel has a source.
     let u = best_u.or(best_c).or(best_v).map_or(0, |(_, id)| id);
     let v = best_v.map_or(0, |(_, id)| id);
-    Fringe { mask, from: u, from_v: v }
+    Fringe {
+        mask,
+        from: u,
+        from_v: v,
+    }
 }
 
 #[cfg(test)]
@@ -159,11 +172,38 @@ mod tests {
         r
     }
 
+    /// Air over every cell above layer `y`, so the tops at that height are exposed.
+    fn open_sky(p: &mut [BlockId], y: usize) {
+        for yy in y + 1..P {
+            for xx in 0..P {
+                for zz in 0..P {
+                    p[pidx(xx, yy, zz)] = 0;
+                }
+            }
+        }
+    }
+
     /// A padded chunk of stone with one grass block at the given padded cell.
     fn stone_with_grass(x: usize, y: usize, z: usize) -> Vec<BlockId> {
         let mut p = vec![Block::Stone as BlockId; P * P * P];
         p[pidx(x, y, z)] = Block::Grass as BlockId;
+        // Open sky over the whole layer, so every top at this height is exposed.
+        for yy in y + 1..P {
+            for xx in 0..P {
+                for zz in 0..P {
+                    p[pidx(xx, yy, zz)] = 0;
+                }
+            }
+        }
         p
+    }
+
+    #[test]
+    fn a_grass_block_with_ground_above_it_spills_nothing_onto_a_lower_top() {
+        // Stone top at y = 4, grass beside it at y = 4 but covered by a stone block at y = 5: a wall, not a patch.
+        let mut p = stone_with_grass(5, 4, 4);
+        p[pidx(5, 5, 4)] = Block::Stone as BlockId;
+        assert_eq!(top_fringe(&p, &rank_table(), 4, 4, 4), Fringe::NONE);
     }
 
     #[test]
@@ -190,6 +230,7 @@ mod tests {
     fn grass_beside_stone_spills_onto_the_stone_on_the_side_it_touches() {
         // Stone (rank 1) face at (4,4,4) with grass (rank 3) to its +x side: the grass spills onto the stone.
         let mut q = vec![Block::Stone as BlockId; P * P * P];
+        open_sky(&mut q, 4);
         q[pidx(5, 4, 4)] = Block::Grass as BlockId;
         let f = top_fringe(&q, &rank_table(), 4, 4, 4);
         assert_eq!(f.mask, SIDE_PX);
@@ -199,6 +240,7 @@ mod tests {
     #[test]
     fn a_diagonal_spill_is_a_corner_only_when_its_sides_are_plain() {
         let mut q = vec![Block::Stone as BlockId; P * P * P];
+        open_sky(&mut q, 4);
         q[pidx(5, 4, 5)] = Block::Grass as BlockId;
         let f = top_fringe(&q, &rank_table(), 4, 4, 4);
         assert_eq!(f.mask, CORNER_PXPZ);
@@ -211,6 +253,7 @@ mod tests {
     #[test]
     fn the_highest_ranked_spiller_is_the_one_drawn() {
         let mut q = vec![Block::Stone as BlockId; P * P * P];
+        open_sky(&mut q, 4);
         let mut r = rank_table();
         r[Block::Dirt as usize] = 2;
         q[pidx(3, 4, 4)] = Block::Dirt as BlockId; // rank 2 spills onto stone (rank 1)
@@ -224,6 +267,7 @@ mod tests {
     fn each_edge_keeps_its_own_neighbour_when_two_sides_spill() {
         // Stone top face with gravel on +x (the U edge) and grass on +z (the V edge): each edge keeps its own pattern.
         let mut q = vec![Block::Stone as BlockId; P * P * P];
+        open_sky(&mut q, 4);
         q[pidx(5, 4, 4)] = Block::Gravel as BlockId;
         q[pidx(4, 4, 5)] = Block::Grass as BlockId;
         let f = face_fringe(&q, &rank_table(), [4, 4, 4], 1);
@@ -236,6 +280,7 @@ mod tests {
     fn a_side_face_takes_its_in_plane_neighbours() {
         // A stone x-face: its plane runs along z and y, so grass at +z is the +u side (SIDE_PX).
         let mut q = vec![Block::Stone as BlockId; P * P * P];
+        open_sky(&mut q, 4);
         q[pidx(4, 4, 5)] = Block::Grass as BlockId;
         let f = face_fringe(&q, &rank_table(), [4, 4, 4], 0);
         assert_eq!(f.mask, SIDE_PX);
@@ -249,6 +294,7 @@ mod tests {
     fn a_side_face_takes_no_spill_from_the_block_above_or_below() {
         // Grass above a stone x-face: the grass sits in the face's plane along y, so it must not spill down the side.
         let mut q = vec![Block::Stone as BlockId; P * P * P];
+        open_sky(&mut q, 4);
         q[pidx(4, 5, 4)] = Block::Grass as BlockId;
         let above = face_fringe(&q, &rank_table(), [4, 4, 4], 0);
         assert_eq!(above.mask, 0);

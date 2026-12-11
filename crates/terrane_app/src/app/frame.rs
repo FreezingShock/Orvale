@@ -1459,6 +1459,7 @@ impl App {
     fn hurt(&mut self, amount: f32, defense: f32, max: f32) {
         if self.vitals.hurt(amount, defense, max) > 0.0 {
             self.play_event(orvale_core::sound::Event::Hurt);
+            self.player.act_hurt = true;
         }
     }
 
