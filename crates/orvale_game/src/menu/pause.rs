@@ -595,67 +595,80 @@ fn seed_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts: &
         // The field and the dice side by side. The field is a carved well that lights its edge while it has the
         // keyboard; the dice picks a random seed straight away.
         let mut field_resp = None;
+        let full = ui.available_width();
         reveal::element(ui, cas.at(2), |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = theme::SPACE_S;
-                let dice_w = icons::ICON_SIDE;
-                let field_w = ui.available_width() - dice_w - theme::SPACE_S;
-                let id = egui::Id::new("seed_field");
-                let focused = ui.ctx().memory(|m| m.has_focus(id));
-                // A sunk, bevelled well the height of the dice button beside it, with the text centred in it.
-                let slot = Vec2::new(field_w, theme::LIFT + icons::ICON_SIDE + theme::SHADOW_STEP);
-                let (slot_rect, _) = ui.allocate_exact_size(slot, egui::Sense::hover());
-                let well = Rect::from_min_size(
-                    slot_rect.min + Vec2::new(0.0, theme::LIFT),
-                    Vec2::new(field_w - theme::SPACE_S, icons::ICON_SIDE),
-                );
-                let p = ui.painter();
-                look::chamfer_fill(
-                    p,
-                    well,
-                    theme::BUTTON_CHAMFER,
-                    alpha(theme::SHADE, if liquid::on(ui.ctx()) { 0.7 } else { 1.0 }),
-                );
-                // The bevel is reversed for a well: a shaded top edge and a lit lower lip.
-                look::bevel(
-                    p,
-                    well,
-                    theme::BUTTON_CHAMFER,
-                    if focused {
-                        color(theme::EMBER)
-                    } else {
-                        color(theme::STROKE)
-                    },
-                    if focused { 0.5 } else { 0.22 },
-                );
-                if focused {
-                    look::chamfer_line(
-                        p,
-                        well.shrink(1.0),
-                        theme::BUTTON_CHAMFER,
-                        Stroke::new(1.0_f32, alpha(theme::EMBER, 0.8)),
+            let row_h = theme::LIFT + icons::ICON_SIDE + theme::SHADOW_STEP;
+            ui.allocate_ui_with_layout(
+                Vec2::new(full, row_h),
+                egui::Layout::left_to_right(egui::Align::Min),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = theme::SPACE_S;
+                    let dice_w = icons::ICON_SIDE;
+                    let field_w = full - dice_w - theme::SPACE_S;
+                    let id = egui::Id::new("seed_field");
+                    let focused = ui.ctx().memory(|m| m.has_focus(id));
+                    // A sunk, bevelled well the height of the dice button beside it, with the text centred in it.
+                    let slot =
+                        Vec2::new(field_w, theme::LIFT + icons::ICON_SIDE + theme::SHADOW_STEP);
+                    let (slot_rect, _) = ui.allocate_exact_size(slot, egui::Sense::hover());
+                    let well = Rect::from_min_size(
+                        slot_rect.min + Vec2::new(0.0, theme::LIFT),
+                        Vec2::new(field_w, icons::ICON_SIDE),
                     );
-                }
-                let out = ui.put(
-                    well.shrink2(Vec2::new(14.0, 0.0)),
-                    egui::TextEdit::singleline(&mut menu.seed_text)
-                        .id(id)
-                        .hint_text(RichText::new("Random").color(color(theme::FAINT)))
-                        .font(egui::FontId::proportional(theme::SIZE_BODY + 3.0))
-                        .text_color(color(theme::CREAM))
-                        .horizontal_align(egui::Align::Center)
-                        .vertical_align(egui::Align::Center)
-                        .frame(egui::Frame::NONE),
-                );
-                field_resp = Some(out);
-                ui.add_space(0.0);
-                if icons::icon_button(ui, Icon::Dice)
-                    .on_hover_text("A random seed")
-                    .clicked()
-                {
-                    acts.push(Act::RandomSeed);
-                }
-            });
+                    let p = ui.painter();
+                    look::chamfer_fill(
+                        p,
+                        well,
+                        theme::BUTTON_CHAMFER,
+                        alpha(theme::SHADE, if liquid::on(ui.ctx()) { 0.7 } else { 1.0 }),
+                    );
+                    // The bevel is reversed for a well: a shaded top edge and a lit lower lip.
+                    look::bevel(
+                        p,
+                        well,
+                        theme::BUTTON_CHAMFER,
+                        if focused {
+                            color(theme::EMBER)
+                        } else {
+                            color(theme::STROKE)
+                        },
+                        if focused { 0.5 } else { 0.22 },
+                    );
+                    if focused {
+                        look::chamfer_line(
+                            p,
+                            well.shrink(1.0),
+                            theme::BUTTON_CHAMFER,
+                            Stroke::new(1.0_f32, alpha(theme::EMBER, 0.8)),
+                        );
+                    }
+                    let out = ui.put(
+                        well.shrink2(Vec2::new(14.0, 0.0)),
+                        egui::TextEdit::singleline(&mut menu.seed_text)
+                            .id(id)
+                            .hint_text(RichText::new("Random").color(color(theme::FAINT)))
+                            .font(egui::FontId::proportional(theme::SIZE_BODY + 3.0))
+                            .text_color(color(theme::CREAM))
+                            .horizontal_align(egui::Align::Center)
+                            .vertical_align(egui::Align::Center)
+                            .frame(egui::Frame::NONE),
+                    );
+                    field_resp = Some(out);
+                    // The dice sits flush with the panel's right edge, the same edge as the buttons below.
+                    let at = egui::Rect::from_min_size(
+                        egui::pos2(ui.max_rect().right() - dice_w, slot_rect.top()),
+                        Vec2::new(dice_w, row_h),
+                    );
+                    let dice = ui
+                        .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+                            icons::icon_button(ui, Icon::Dice).on_hover_text("A random seed")
+                        })
+                        .inner;
+                    if dice.clicked() {
+                        acts.push(Act::RandomSeed);
+                    }
+                },
+            );
         });
         let field = field_resp.unwrap_or_else(|| ui.label(""));
         if menu.focus_seed {
