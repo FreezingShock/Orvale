@@ -488,6 +488,8 @@ impl World {
     /// memory. Generation runs on up to `threads` threads. Each chunk is the same one `chunk` gives, so a mesh
     /// made from a prepared world matches one made in turn.
     pub fn prepare(&mut self, positions: &[ChunkPos], threads: usize) {
+        let log = prep_log_on();
+        let t0 = std::time::Instant::now();
         let mut seen = HashSet::new();
         let mut missing: Vec<ChunkPos> = Vec::new();
         for &p in positions {
@@ -515,6 +517,8 @@ impl World {
             }
         }
         // Generated chunks are encoded for the cache on the threads too, so the world thread only stores bytes.
+        let t_lookup = t0.elapsed().as_secs_f64();
+        let n_make = to_make.len();
         let encode = self.gcache.is_some();
         // `TERRANE_PREP_PAR_COLS=1`: the column records for the cache are made on the threads too, not one by one on this
         // thread after the batch (same values: the generator is deterministic).
@@ -533,6 +537,7 @@ impl World {
             };
             (c, bytes, cols)
         });
+        let t_gen = t0.elapsed().as_secs_f64();
         for (p, (c, bytes, cols)) in to_make.into_iter().zip(made) {
             self.stats.generated += 1;
             if let Some(gc) = self.gcache.as_mut().filter(|_| !self.gen.outside(p)) {
@@ -546,6 +551,7 @@ impl World {
             }
             ready.push((p, c));
         }
+        let t_write = t0.elapsed().as_secs_f64();
         for (p, mut c) in ready {
             if self.apply_edits(p, &mut c) {
                 self.stats.loaded += 1;
@@ -558,6 +564,19 @@ impl World {
                     chunk: Arc::new(c),
                     used: self.tick,
                 },
+            );
+        }
+        if log {
+            let t_end = t0.elapsed().as_secs_f64();
+            eprintln!(
+                "prepare reads {} generated {} | lookup {:.1} ms, generate {:.1} ms, write {:.1} ms, insert {:.1} ms, threads {}",
+                positions.len(),
+                n_make,
+                t_lookup * 1e3,
+                (t_gen - t_lookup) * 1e3,
+                (t_write - t_gen) * 1e3,
+                (t_end - t_write) * 1e3,
+                threads
             );
         }
         if self.bytes > self.budget {
@@ -844,6 +863,13 @@ impl Shared {
 /// to air where the real shore is land: the wall between them is not real, and it draws as a see-through slab
 /// standing up from the sea. Real waterfalls and river banks are too small to show at these levels.
 /// `TERRANE_PREP_PAR_COLS=1` turns on the parallel column records in `World::prepare` (off by default).
+/// `TERRANE_PREP_LOG=1`: each `prepare` prints how its time splits between the cache lookup, generation,
+/// the cache write and the insert. Read once.
+fn prep_log_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_PREP_LOG").is_some_and(|v| v == "1"))
+}
+
 fn prep_par_cols_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("TERRANE_PREP_PAR_COLS").is_some_and(|v| v == "1"))
