@@ -43,6 +43,16 @@ pub enum Stat {
     XpGain,
     PerfectYield,
     Regeneration,
+    MagicFind,
+    Respiration,
+    PressureResist,
+    WisdomCombat,
+    WisdomMining,
+    WisdomForaging,
+    WisdomFarming,
+    WisdomFishing,
+    WisdomEnchanting,
+    WisdomCarpentry,
 }
 
 /// Where a stat is grouped on the profile.
@@ -54,6 +64,8 @@ pub enum Group {
     Foraging,
     Farming,
     Fishing,
+    /// Speed, Magic Find, Respiration and the per-skill Wisdom. Its own Your Profile tile, not a skill.
+    Misc,
     /// Stats that come from set bonuses and the gameplay effects.
     Bonus,
 }
@@ -95,7 +107,7 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::Speed,
         name: "Speed",
-        group: Group::Body,
+        group: Group::Misc,
         text: "How fast you move. 100 is the base.",
         keep: "Wiki Speed (base 100). Kept as the movement number.",
     },
@@ -211,6 +223,76 @@ pub const REGISTRY: &[Info] = &[
         text: "Health you regain each second.",
         keep: "Stands in for wiki Health Regen. Set bonus on rime.",
     },
+    Info {
+        stat: Stat::MagicFind,
+        name: "Magic Find",
+        group: Group::Misc,
+        text: "Better chance of rare drops from monsters and bosses.",
+        keep: "Stands in for wiki Magic Find. Display only for now.",
+    },
+    Info {
+        stat: Stat::Respiration,
+        name: "Respiration",
+        group: Group::Misc,
+        text: "Longer breath underwater. 30 is the base.",
+        keep: "Stands in for wiki Respiration (base 30). Display only for now.",
+    },
+    Info {
+        stat: Stat::PressureResist,
+        name: "Pressure Resist",
+        group: Group::Misc,
+        text: "Eases the pressure when diving.",
+        keep: "Stands in for wiki Pressure Resistance. Display only for now.",
+    },
+    Info {
+        stat: Stat::WisdomCombat,
+        name: "Combat Wisdom",
+        group: Group::Misc,
+        text: "Extra Combat XP from every fight.",
+        keep: "Wisdom for one skill. Display only for now.",
+    },
+    Info {
+        stat: Stat::WisdomMining,
+        name: "Mining Wisdom",
+        group: Group::Misc,
+        text: "Extra Mining XP from every block.",
+        keep: "Wisdom for one skill. Display only for now.",
+    },
+    Info {
+        stat: Stat::WisdomForaging,
+        name: "Foraging Wisdom",
+        group: Group::Misc,
+        text: "Extra Foraging XP from every log.",
+        keep: "Wisdom for one skill. Display only for now.",
+    },
+    Info {
+        stat: Stat::WisdomFarming,
+        name: "Farming Wisdom",
+        group: Group::Misc,
+        text: "Extra Farming XP from every crop.",
+        keep: "Wisdom for one skill. Display only for now.",
+    },
+    Info {
+        stat: Stat::WisdomFishing,
+        name: "Fishing Wisdom",
+        group: Group::Misc,
+        text: "Extra Fishing XP from every catch.",
+        keep: "Wisdom for one skill. Display only for now.",
+    },
+    Info {
+        stat: Stat::WisdomEnchanting,
+        name: "Enchanting Wisdom",
+        group: Group::Misc,
+        text: "Extra Enchanting XP from every enchant.",
+        keep: "Wisdom for one skill. Display only for now.",
+    },
+    Info {
+        stat: Stat::WisdomCarpentry,
+        name: "Carpentry Wisdom",
+        group: Group::Misc,
+        text: "Extra Carpentry XP from every build.",
+        keep: "Wisdom for one skill. Display only for now.",
+    },
 ];
 
 impl Stat {
@@ -252,6 +334,7 @@ impl Stat {
     pub fn base(self) -> f32 {
         match self {
             Stat::Intelligence => 100.0,
+            Stat::Respiration => 30.0,
             _ => self.body().map_or(0.0, Attribute::base),
         }
     }
@@ -511,6 +594,16 @@ pub const ICONS: &[(Stat, &str)] = &[
     (Stat::XpGain, "E029"),
     (Stat::PerfectYield, "E01C"),
     (Stat::Regeneration, "E011"),
+    (Stat::MagicFind, "E01A"),
+    (Stat::Respiration, "E01D"),
+    (Stat::PressureResist, "E01B"),
+    (Stat::WisdomCombat, "E056"),
+    (Stat::WisdomMining, "E056"),
+    (Stat::WisdomForaging, "E056"),
+    (Stat::WisdomFarming, "E056"),
+    (Stat::WisdomFishing, "E056"),
+    (Stat::WisdomEnchanting, "E056"),
+    (Stat::WisdomCarpentry, "E056"),
 ];
 
 /// The colour of each attribute, from the Minecraft chat palette: red for combat and health, gold for mining,
@@ -522,13 +615,23 @@ pub fn colour(stat: Stat) -> Rgb {
         Stat::Defense => Green,
         Stat::Intelligence => Aqua,
         Stat::Speed => White,
-        Stat::Reach => DarkRed,
+        Stat::Reach => White,
         Stat::CritChance | Stat::CritDamage => Blue,
         Stat::AttackSpeed | Stat::FarmingFortune => Yellow,
         Stat::MiningSpeed | Stat::BreakingPower | Stat::MiningFortune => Gold,
         Stat::ChopPower | Stat::ForagingFortune => DarkGreen,
         Stat::FishingSpeed => Aqua,
         Stat::PerfectChance | Stat::PerfectYield | Stat::Regeneration => LightPurple,
+        Stat::MagicFind => LightPurple,
+        Stat::Respiration => Blue,
+        Stat::PressureResist => Gray,
+        Stat::WisdomCombat
+        | Stat::WisdomMining
+        | Stat::WisdomForaging
+        | Stat::WisdomFarming
+        | Stat::WisdomFishing
+        | Stat::WisdomEnchanting
+        | Stat::WisdomCarpentry => DarkAqua,
         Stat::XpGain => DarkAqua,
     }
     .rgb()
@@ -755,6 +858,15 @@ pub fn page_stats(skill: Skill) -> Vec<Stat> {
         .collect()
 }
 
+/// The Misc tile's stats, in registry order. It is not a skill, so it has its own list.
+pub fn misc_stats() -> Vec<Stat> {
+    REGISTRY
+        .iter()
+        .filter(|row| row.group == Group::Misc)
+        .map(|row| row.stat)
+        .collect()
+}
+
 /// Every category with the stats it lists, in the order the header tooltip shows them: General first, then the skills.
 pub fn all_categories() -> Vec<(Skill, Vec<Stat>)> {
     [
@@ -877,6 +989,7 @@ mod tests {
         let listed: Vec<Stat> = all_categories()
             .into_iter()
             .flat_map(|(_, list)| list)
+            .chain(misc_stats())
             .collect();
         assert_eq!(listed.len(), REGISTRY.len());
         for row in REGISTRY {

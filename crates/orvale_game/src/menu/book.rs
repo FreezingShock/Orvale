@@ -147,6 +147,8 @@ pub enum BookPage {
     Category(Tile, Cat),
     /// One attribute group on Your Profile: General, or one skill's stats (its own subpage, not the Skills page).
     Attrs(Skill),
+    /// The Misc attribute page on Your Profile: Speed, Magic Find, Respiration and the Wisdom rows.
+    Misc,
     /// One item in the recipe viewer: how it is made, what it is used in, what it costs raw.
     Item(&'static str),
     /// One Collections material: its five milestones.
@@ -298,7 +300,7 @@ impl Book {
                 self.go(BookPage::Tile(tile));
                 true
             }
-            BookPage::Attrs(_) => {
+            BookPage::Attrs(_) | BookPage::Misc => {
                 self.go(BookPage::Tile(Tile::Profile));
                 true
             }
@@ -348,6 +350,9 @@ pub fn page_named(name: &str) -> BookPage {
     if let Some(rest) = name.strip_prefix("item_") {
         // `item_iron_ingot`: one item in the recipe viewer (the `orvale:` name is added when the key has none).
         return viewer::resolve_page(rest);
+    }
+    if name == "attrs_misc" {
+        return BookPage::Misc;
     }
     if let Some(rest) = name.strip_prefix("attrs_") {
         // `attrs_combat`: one attribute group on Your Profile.
@@ -2188,6 +2193,9 @@ impl Book {
                     BookPage::Attrs(skill) => {
                         profile::attrs_view(ui, inner, book, profile, skill, rp, &mut nav);
                     }
+                    BookPage::Misc => {
+                        profile::misc_view(ui, inner, book, profile, rp, &mut nav);
+                    }
                     BookPage::Tile(Tile::Crafting) => {
                         workbench::view(ui, inner, book, hud, profile, rp, &mut nav, &mut tips)
                     }
@@ -3029,6 +3037,7 @@ mod tests {
         assert_eq!(page_named(""), BookPage::Main);
         assert_eq!(page_named("skills"), BookPage::Tile(Tile::Skills));
         assert_eq!(page_named("attrs_combat"), BookPage::Attrs(Skill::Combat));
+        assert_eq!(page_named("attrs_misc"), BookPage::Misc);
         assert_eq!(page_named("attrs_nope"), BookPage::Main);
         assert_eq!(
             page_named("track_mining_2"),
