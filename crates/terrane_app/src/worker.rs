@@ -1804,9 +1804,11 @@ fn ground_is_bare(p: ChunkPos, masks: &HashMap<ChunkPos, [bool; 6]>, levels: u8)
     })
 }
 
-/// True when dropping `s` leaves wanted ground that nothing else draws: some chunk of the selection holds the middle of
-/// `s`, and no other sent chunk (`masks`, any level up to `levels`) does. A drop of ground that left the view is not a
-/// hole. The scripted check `expect holes` reads the running count.
+/// True when dropping `s` leaves wanted ground that nothing else draws: at some sample point of `s` (its centre and its
+/// eight corners, each pulled in by one block), a chunk of the selection holds that point and no other sent chunk
+/// (`masks`, any level up to `levels`) does. A drop of ground that left the view is not a hole. Testing only the centre
+/// missed a drop that left one corner bare (audit 11 Dec, `AUDIT_CHUNKS_2026-12-11.md` #5). The scripted check
+/// `expect holes` reads the running count.
 fn opens_hole(
     s: ChunkPos,
     masks: &HashMap<ChunkPos, [bool; 6]>,
@@ -1814,19 +1816,31 @@ fn opens_hole(
     levels: u8,
 ) -> bool {
     let (ox, oy, oz) = s.origin();
-    let h = terrane_core::CS as i32 * s.cell() / 2;
-    let c = [ox + h, oy + h, oz + h];
-    let at = |l: u8| {
-        let n = (terrane_core::CS as i32) << l;
-        ChunkPos::new(
-            l,
-            c[0].div_euclid(n),
-            c[1].div_euclid(n),
-            c[2].div_euclid(n),
-        )
-    };
-    let wanted_here = (0..levels).any(|l| wanted.contains(&at(l)));
-    wanted_here && !(0..levels).any(|l| at(l) != s && masks.contains_key(&at(l)))
+    let size = terrane_core::CS as i32 * s.cell();
+    let h = size / 2;
+    let lo = 1;
+    let hi = size - 2;
+    let mut points = vec![[ox + h, oy + h, oz + h]];
+    for dx in [lo, hi] {
+        for dy in [lo, hi] {
+            for dz in [lo, hi] {
+                points.push([ox + dx, oy + dy, oz + dz]);
+            }
+        }
+    }
+    points.iter().any(|c| {
+        let at = |l: u8| {
+            let n = (terrane_core::CS as i32) << l;
+            ChunkPos::new(
+                l,
+                c[0].div_euclid(n),
+                c[1].div_euclid(n),
+                c[2].div_euclid(n),
+            )
+        };
+        let wanted_here = (0..levels).any(|l| wanted.contains(&at(l)));
+        wanted_here && !(0..levels).any(|l| at(l) != s && masks.contains_key(&at(l)))
+    })
 }
 
 /// True when the chunks `a` and `b` cover some of the same ground (the box test `covered` replaces for a short list).
@@ -1857,6 +1871,30 @@ mod tests {
         let (bx, by, bz) = b.origin();
         let t = CS as i32 * b.cell();
         ax < bx + t && bx < ax + s && ay < by + t && by < ay + s && az < bz + t && bz < az + s
+    }
+
+    #[test]
+    fn a_drop_that_bares_one_corner_is_a_hole() {
+        // A level 1 chunk is dropped. Seven of the eight level 0 chunks inside it are on screen; the eighth, at the
+        // low corner, is wanted but not yet sent. The centre (in chunk 1, 1, 1) is covered, so only a corner sees it.
+        let s = ChunkPos::new(1, 0, 0, 0);
+        let mut masks: HashMap<ChunkPos, [bool; 6]> = HashMap::new();
+        let mut wanted: HashSet<ChunkPos> = HashSet::new();
+        for x in 0..2 {
+            for y in 0..2 {
+                for z in 0..2 {
+                    let p = ChunkPos::new(0, x, y, z);
+                    wanted.insert(p);
+                    if (x, y, z) != (0, 0, 0) {
+                        masks.insert(p, [false; 6]);
+                    }
+                }
+            }
+        }
+        masks.insert(s, [false; 6]);
+        assert!(opens_hole(s, &masks, &wanted, 2));
+        masks.insert(ChunkPos::new(0, 0, 0, 0), [false; 6]);
+        assert!(!opens_hole(s, &masks, &wanted, 2));
     }
 
     #[test]
