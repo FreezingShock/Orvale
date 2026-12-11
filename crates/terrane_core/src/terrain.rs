@@ -152,7 +152,9 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
         x + (fbm(seed ^ salt::WARP_X, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
         z + (fbm(seed ^ salt::WARP_Z, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
     );
-    let cont = fbm(seed, wx * 0.0011, wz * 0.0011, 4) + spawn_bias(seed, x, z);
+    let cont = fbm(seed, wx * 0.0011, wz * 0.0011, 4);
+    // The spawn bias lifts the broad height only, so it adds land without adding mountains (which key off `cont`).
+    let lift = spawn_bias(seed, x, z);
     let st = landform::styles(landform::climate(seed, x, z));
     let hills = fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, hill_octaves());
     let mountains = smoothstep(0.52, 0.70, cont);
@@ -196,7 +198,7 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
         0.0
     };
     let mut h = sea
-        + (cont - 0.43) * 130.0
+        + (cont + lift - 0.43) * 130.0
         + (hills - 0.5) * amp
         + swell
         + plain_rough
@@ -690,8 +692,8 @@ const SUNK_FLOOR: f32 = SEA as f32 - 3.0;
 /// `SPAWN_LAND_OUT`), so the ground there is normal land with its own hills, trees and biomes, and the coast is where
 /// the warp puts it, not a circle.
 const SPAWN_BIAS: f32 = 0.3;
-const SPAWN_LAND_IN: f32 = 260.0;
-const SPAWN_LAND_OUT: f32 = 460.0;
+const SPAWN_LAND_IN: f32 = 200.0;
+const SPAWN_LAND_OUT: f32 = 420.0;
 const SPAWN_LAND_WARP: f32 = 220.0;
 
 /// The mainland window for one seed. Built once per thread and seed, from the raw land (`raw_offshore`), so it does
