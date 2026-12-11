@@ -18,7 +18,7 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
     for seed in [1u64, 2, 7, 99, 2026] {
         let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN));
         let ground = plan.landmarks[0].ground as i32;
-        let (eye, yaw, pitch) = spawn_view(ground as f32);
+        let (eye, yaw, pitch) = spawn_view([0.0, 0.0], ground as f32);
         assert!(
             (eye[0].powi(2) + eye[2].powi(2)).sqrt() < 40.0,
             "seed {seed}: the spawn eye must stand on the flat plaza"
@@ -62,6 +62,8 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
         // The paving shows at every level of detail. At each level, a cell that holds only paving
         // (Cobble or Marble, no cairn, fence or house in it) comes out as one of those two.
         let g = Generator::new(plan.clone());
+        // The village is laid out round the plaza's centre, which is the origin on most seeds.
+        let (px, pz) = (plan.landmarks[0].x, plan.landmarks[0].z);
         for lod in 0u8..4 {
             let cell = 1i32 << lod;
             let span = CS as i32 * cell;
@@ -71,6 +73,7 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
             let mut mixed = 0;
             for z0 in (-24..24).step_by(cell as usize) {
                 for x0 in (-24..24).step_by(cell as usize) {
+                    let (wx0, wz0) = (x0 + px, z0 + pz);
                     let mut blocks = Vec::new();
                     let mut ground_layer = None;
                     for dz in z0..z0 + cell {
@@ -98,15 +101,15 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
                         continue;
                     }
                     let (cx, cy, cz) = (
-                        x0.div_euclid(span),
+                        wx0.div_euclid(span),
                         low.div_euclid(span),
-                        z0.div_euclid(span),
+                        wz0.div_euclid(span),
                     );
                     let dense = g.generate(ChunkPos::new(lod, cx, cy, cz)).to_dense();
                     let (i, j, k) = (
-                        (x0 - cx * span).div_euclid(cell) as usize,
+                        (wx0 - cx * span).div_euclid(cell) as usize,
                         (low - cy * span).div_euclid(cell) as usize,
-                        (z0 - cz * span).div_euclid(cell) as usize,
+                        (wz0 - cz * span).div_euclid(cell) as usize,
                     );
                     let got = dense[idx(i, j, k)];
                     if pure {
@@ -144,12 +147,13 @@ fn spawn_pad_is_flat_inside_its_circle() {
         let ground = plan.landmarks[0].ground as i32;
         let pad = (plan.landmarks[0].radius * Kind::SpawnPlaza.blend_flat()) as i32;
         let g = Generator::new(plan.clone());
+        let (px, pz) = (plan.landmarks[0].x, plan.landmarks[0].z);
         for z in -pad..=pad {
             for x in -pad..=pad {
-                if plan.landmarks[0].rim_distance(x as f32, z as f32) > pad as f32 {
+                if plan.landmarks[0].rim_distance((x + px) as f32, (z + pz) as f32) > pad as f32 {
                     continue;
                 }
-                let h = g.terrain.column(x, z, 0).height;
+                let h = g.terrain.column(x + px, z + pz, 0).height;
                 assert_eq!(h, ground, "seed {seed}: column ({x}, {z}) is off the plaza");
             }
         }
@@ -200,7 +204,7 @@ fn village_survives_every_level_of_detail() {
                         if orvale_core::village::lone_tree(dx, dy, dz, seed).is_some() {
                             continue;
                         }
-                        let (wx, wy, wz) = (dx, dy + ground, dz);
+                        let (wx, wy, wz) = (dx + plan.landmarks[0].x, dy + ground, dz + plan.landmarks[0].z);
                         let key = (
                             wx.div_euclid(span),
                             wy.div_euclid(span),
@@ -240,11 +244,12 @@ fn the_spawn_world_has_the_plaza_cobble_and_the_lantern() {
             1 << 28,
             None,
         );
-        let g = WorldPlan::new(seed).landmarks[0].ground as i32;
-        assert_eq!(w.get_block(10, g, 3), B::Cobble as BlockId, "seed {seed}");
-        assert_eq!(w.get_block(10, g + 2, 3), B::Air as BlockId, "seed {seed}");
+        let plan = WorldPlan::new(seed);
+        let (g, px, pz) = (plan.landmarks[0].ground as i32, plan.landmarks[0].x, plan.landmarks[0].z);
+        assert_eq!(w.get_block(px + 10, g, pz + 3), B::Cobble as BlockId, "seed {seed}");
+        assert_eq!(w.get_block(px + 10, g + 2, pz + 3), B::Air as BlockId, "seed {seed}");
         assert_eq!(
-            w.get_block(0, g + 10, 0),
+            w.get_block(px, g + 10, pz),
             B::Lantern as BlockId,
             "seed {seed}"
         );

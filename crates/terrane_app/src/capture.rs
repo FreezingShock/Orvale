@@ -596,14 +596,16 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "fps_ram"
             | "fps_compact"
             | "fps_full" => {
-                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+                // The capture presets are placed round the origin, which is the spawn on mainland seeds (seed 7 is one).
+                let (eye, yaw, pitch) = orvale_core::village::spawn_view([0.0, 0.0], ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
             // The sky and season views share the start view; their own arm keeps this list from conflicting.
             "time_panel" | "season_spring" | "season_summer" | "season_autumn"
             | "season_winter" | "sky_dawn" | "sky_noon" | "sky_golden" | "sky_dusk"
             | "sky_night" => {
-                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+                // The capture presets are placed round the origin, which is the spawn on mainland seeds (seed 7 is one).
+                let (eye, yaw, pitch) = orvale_core::village::spawn_view([0.0, 0.0], ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
             // The skill button line on its pad east of the plaza: the whole row, then two buttons close up.
@@ -1023,7 +1025,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // The title panorama with the camera turned to a fixed yaw in degrees (`title_yaw_90+title`). One shot
             // per side, so a check sees every direction the title camera can face (see `title_yaw` in frame.rs).
             turn if turn.starts_with("title_yaw_") => {
-                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+                // The capture presets are placed round the origin, which is the spawn on mainland seeds (seed 7 is one).
+                let (eye, yaw, pitch) = orvale_core::village::spawn_view([0.0, 0.0], ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
             // The rarity mockups: `hud_rarity_hotbar_<look>` stands where the hotbar presets do, and
