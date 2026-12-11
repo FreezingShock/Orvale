@@ -94,6 +94,10 @@ pub struct Menu {
     pub focus: Option<(String, f64)>,
     /// A search hit that belongs to another menu (a recipe, a Hearthbook page): the menu that owns it takes it from here.
     pub pending_jump: Option<search::Hit>,
+    /// Options was opened from the Hearthbook: Back and Esc go back to the Hearthbook, not to the pause page.
+    pub from_book: bool,
+    /// Set when Options leaves to the Hearthbook; the frame turns it into `Act::OpenBook`.
+    want_book: bool,
     /// Seconds since the title screen came up. It drives the title's opening animation; the app sets it
     /// each frame (real time in the game, a fixed time in captures).
     pub intro: f32,
@@ -166,6 +170,7 @@ impl Menu {
         // The next open fades in from nothing, rather than resuming a page that was leaving.
         self.morph = morph::Morph::default();
         self.morph_last = None;
+        self.from_book = false;
     }
 
     /// Esc inside the menus: step back a page, or close them from the pause page.
@@ -182,6 +187,9 @@ impl Menu {
                 // Esc clears the search first, then leaves.
                 if self.search.active() {
                     self.search.clear();
+                } else if self.from_book {
+                    // The next menu frame turns this into `Act::OpenBook`, which closes the menus and opens the book.
+                    self.want_book = true;
                 } else {
                     self.go(self.back);
                 }
@@ -500,8 +508,10 @@ impl terrane_app::game::Game for Builtin {
     }
 
     fn open_options(&mut self) {
-        self.menu.open(Page::Pause);
-        self.menu.options(Page::Pause);
+        // From the Hearthbook: straight to Options, with no pause page flashing in first, and Back returns to the book.
+        self.menu.open(Page::Options);
+        self.menu.back = Page::Pause;
+        self.menu.from_book = true;
     }
 
     fn open_pause(&mut self) {
@@ -575,6 +585,9 @@ impl terrane_app::game::Game for Builtin {
         {
             self.menu.pending_jump = None;
             self.book.get_mut().land_on(item);
+            acts.push(Act::OpenBook);
+        }
+        if std::mem::take(&mut self.menu.want_book) {
             acts.push(Act::OpenBook);
         }
         acts
