@@ -31,7 +31,7 @@ wait_ms 300
 log after_straight_walk
 expect pos 1206.9 182 1200.5 0.5
 shot stairs_walk_up_west
-# 2. Diagonal: the same stair, walking east with a short sideways press (D). The body should still reach the step near
+# 2. Diagonal: the same stair, walking east with a short sideways press (D), which moves the body about 0.7 in z (PC: z 1201.2). The body should still reach the step near
 #    x 1207.0 (engine with a z drift of 0.2 over 26 frames: 1207.2, 182).
 stand 1205.5 181 1200.5 0 0
 wait_ms 3000
@@ -45,7 +45,7 @@ key up KeyD
 key up KeyW
 wait_ms 300
 log after_diagonal_walk
-expect pos 1206.9 182 1200.5 0.6
+expect pos 1206.5 182 1201.2 0.6
 shot stairs_walk_up_diagonal
 # 3. Inner corner: stand on cobble at rx 13, facing west (yaw 3.1416), walk 40 frames into the inner corner at rx 10..11,
 #    rz 9..10. The body climbs the perpendicular stair at rx 11 and ends on the corner's step near x 1210.7 (engine: 1210.70, 182).
