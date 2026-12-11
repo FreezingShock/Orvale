@@ -1827,7 +1827,14 @@ fn pouch_shift(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Slot) 
     let Some(pouch) = hud.pouch_seen else {
         return false;
     };
-    let from_rect = hud.slots.iter().find(|(s, _)| *s == slot).map(|(_, r)| *r);
+    // Where the slot is drawn in the Pack. The HUD's own hotbar under the glass registers the same `Slot::Hotbar`
+    // first, so the last match is the Pack's cell (a flight from the first one started at the bottom of the screen).
+    let from_rect = hud
+        .slots
+        .iter()
+        .rev()
+        .find(|(s, _)| *s == slot)
+        .map(|(_, r)| *r);
     match slot {
         Slot::Bag(_) | Slot::Hotbar(_) => {
             let Some(stack) = slots::source_stack(&hud.grid, profile, slot) else {
@@ -2507,6 +2514,28 @@ mod tests {
 
     fn rect() -> Rect {
         Rect::from_min_size(pos2(100.0, 100.0), vec2(50.0, 50.0))
+    }
+
+    #[test]
+    fn a_shift_click_into_the_pouch_flies_from_the_packs_cell_not_the_hud_hotbar() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        profile
+            .inventory
+            .set_slot(0, Some(Stack::Gear(Gear::new("orvale:lucky_die"))));
+        let under_glass = Rect::from_min_size(pos2(350.0, 660.0), vec2(40.0, 40.0));
+        let pack_cell = Rect::from_min_size(pos2(390.0, 560.0), vec2(50.0, 50.0));
+        let pouch = Rect::from_min_size(pos2(386.0, 150.0), vec2(294.0, 160.0));
+        // The HUD hotbar is drawn first, then the Pack's own row.
+        hud.slots.push((Slot::Hotbar(0), under_glass));
+        hud.slots.push((Slot::Hotbar(0), pack_cell));
+        hud.pouch_seen = Some(pouch);
+        hud.shift_held = true;
+        assert!(shift_click(&ctx, &mut hud, &mut profile, Slot::Hotbar(0)));
+        assert_eq!(profile.pouch_len(), 1);
+        let d = hud.drag.as_ref().expect("a flight");
+        assert_eq!(d.origin, pack_cell.center().to_vec2());
+        assert_eq!(d.phase, Phase::Land(Slot::PouchItem(0)));
     }
 
     #[test]
