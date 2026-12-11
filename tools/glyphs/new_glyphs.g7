@@ -1,0 +1,219 @@
+# Orvale glyph source, 7x7 logical grid. X = ink, . = clear. One block per glyph:
+#   @ <code> <name> <chat colour> | <where it is used>
+# followed by exactly 7 rows of 7 characters. The tool doubles each pixel to the font's 14x14 grid.
+
+@ E02F xp green | Experience: amount lines and skill bars
+XXX.XXX
+X.X.X.X
+.X..XXX
+X.X.X..
+X.X.X..
+.......
+XXXXXXX
+
+@ E030 xp_orb yellow | Experience orb: pickups and rewards
+..XXX..
+.XXXXX.
+XX.XXXX
+X.XXXXX
+XXXXXXX
+.XXXXX.
+..XXX..
+
+@ E031 wisdom blue | Wisdom attribute
+XX...XX
+XXX.XXX
+XX.X.XX
+XXX.XXX
+XX.X.XX
+.XXXXX.
+.......
+
+@ E032 helmet gray | Armour slot: helmet
+.XXXXX.
+XXXXXXX
+XXXXXXX
+X.....X
+X.XXX.X
+XX.X.XX
+XX...XX
+
+@ E033 chestplate gray | Armour slot: chestplate
+XX...XX
+XXX.XXX
+XXXXXXX
+XXXXXXX
+.XXXXX.
+.XXXXX.
+.XXXXX.
+
+@ E034 leggings gray | Armour slot: leggings
+XXXXXXX
+XXXXXXX
+XXX.XXX
+XXX.XXX
+XX...XX
+XX...XX
+XX...XX
+
+@ E035 boots gray | Armour slot: boots
+XXX....
+XXX....
+XXX....
+XXX....
+XXXXXX.
+XXXXXXX
+XXXXXXX
+
+@ E036 necklace gold | Equipment slot: necklace
+XX...XX
+XX...XX
+.XX.XX.
+..XXX..
+.XXXXX.
+..XXX..
+...X...
+
+@ E037 cloak darkaqua | Equipment slot: cloak
+.XXXXX.
+.XXXXX.
+XXX.XXX
+XXXXXXX
+XXXXXXX
+XXXXXXX
+XX.X.XX
+
+@ E038 belt gold | Equipment slot: belt
+.......
+XXXXXXX
+XX...XX
+XX.X.XX
+XX...XX
+XXXXXXX
+.......
+
+@ E039 gloves aqua | Equipment slot: gloves
+.XXXXX.
+.XXXXX.
+XXXXXX.
+XXXXXX.
+.XXXXX.
+..XXX..
+.XXXXX.
+
+@ E03A skills green | Hearthbook: Skills
+..XXX..
+..XXX..
+...X...
+XXXXXXX
+X..X..X
+XX.X.XX
+XX.X.XX
+
+@ E03B collections aqua | Hearthbook: Collections
+XXX.XXX
+XXX.X.X
+XXX.XXX
+.......
+XXX.XXX
+XXX.XXX
+XXX.XXX
+
+@ E03C recipe_book gold | Hearthbook: Recipe Book
+XXXXXXX
+X.XXXXX
+X.XX.XX
+X.X...X
+X.XX.XX
+X.XXXXX
+XXXXXXX
+
+@ E03D hearth_level gold | Hearthbook: Hearth Level
+.XXXXX.
+XX...XX
+X..X..X
+X.XXX.X
+X.XXX.X
+XX...XX
+.XXXXX.
+
+@ E03E quests yellow | Hearthbook: Quests
+.XXXXX.
+XXX.XXX
+XXX.XXX
+XXX.XXX
+XXXXXXX
+XXX.XXX
+.XXXXX.
+
+@ E03F calendar red | Hearthbook: Calendar
+XX...XX
+XXXXXXX
+X.....X
+X.XXX.X
+X.XXX.X
+X.....X
+XXXXXXX
+
+@ E040 storage gold | Hearthbook: Storage
+.XXXXX.
+XXXXXXX
+XXXXXXX
+X.....X
+XXXXXXX
+XXX.XXX
+XXXXXXX
+
+@ E041 companions gold | Hearthbook: Companions
+X.....X
+XX...XX
+XXXXXXX
+X.XXX.X
+XXXXXXX
+.XXXXX.
+..XXX..
+
+@ E042 talismans lightpurple | Hearthbook: Talismans
+...X...
+..XXX..
+.XX.XX.
+XX.X.XX
+.XX.XX.
+..XXX..
+...X...
+
+@ E043 workbench white | Hearthbook: Workbench
+XXXXXXX
+XX.X.XX
+XXXXXXX
+XX.X.XX
+XXXXXXX
+XX...XX
+XX...XX
+
+@ E044 heirlooms yellow | Hearthbook: Heirlooms
+..XXX..
+..XXX..
+.XX.XX.
+XX...XX
+XX...XX
+.XX.XX.
+..XXX..
+
+@ E045 options gray | Hearthbook: Options
+X.XXX.X
+.XXXXX.
+XXX.XXX
+XX...XX
+XXX.XXX
+.XXXXX.
+X.XXX.X
+
+@ E046 resume green | Hearthbook: Resume
+X......
+XXX....
+XXXXX..
+XXXXXXX
+XXXXX..
+XXX....
+X......
