@@ -7,7 +7,7 @@
 //!
 //! The pieces are indexed like `gameplay::item::Armour`: helmet, chestplate, leggings, boots.
 
-use crate::character::{dwarf, Kind, Rgb};
+use crate::character::{articulate, dwarf, dwarf_base, Kind, Rgb};
 use terrane_core::anim::{Cell, Rig, ARM_L, ARM_R, HEAD, LEG_L, LEG_R, TORSO};
 
 /// Colours and the look of one set.
@@ -187,9 +187,9 @@ fn boots(ll: &mut Shell, lr: &mut Shell, s: &Style) {
 /// The dwarf with armour merged in. `worn` holds the set index (see `SET_KEYS`) for helmet, chestplate, leggings
 /// and boots; `None` leaves that slot bare.
 pub fn dwarf_armoured(kind: Kind, worn: [Option<u8>; 4]) -> Rig {
-    let mut rig = dwarf(kind);
+    let mut rig = dwarf_base(kind);
     if worn.iter().all(Option::is_none) {
-        return rig;
+        return articulate(rig, kind);
     }
     let (mut head, mut torso) = (take(&mut rig, HEAD), take(&mut rig, TORSO));
     let (mut al, mut ar) = (take(&mut rig, ARM_L), take(&mut rig, ARM_R));
@@ -216,7 +216,7 @@ pub fn dwarf_armoured(kind: Kind, worn: [Option<u8>; 4]) -> Rig {
     ] {
         put(&mut rig, j, s);
     }
-    rig
+    articulate(rig, kind)
 }
 
 #[cfg(test)]

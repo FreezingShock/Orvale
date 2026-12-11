@@ -5,7 +5,10 @@
 //! voxels; +y up, +z forward, +x to the dwarf's left, feet on y = 0.
 
 use std::collections::BTreeMap;
-use terrane_core::anim::{Cell, Part, Rig, ARM_L, ARM_R, HEAD, HIPS, JOINTS, LEG_L, LEG_R, TORSO};
+use terrane_core::anim::{
+    Cell, Part, Rig, ARM_L, ARM_R, FORE_L, FORE_R, HEAD, HIPS, JOINTS, LEG_L, LEG_R, LIDS, SHIN_L,
+    SHIN_R, TORSO,
+};
 
 pub type Rgb = [u8; 3];
 
@@ -30,6 +33,16 @@ impl Kind {
         match self {
             Kind::Delver => [0xE2, 0xAA, 0x86],
             Kind::Forgewright => [0x4A, 0x3A, 0x34],
+            Kind::Warden => [0xE6, 0xB4, 0x90],
+            Kind::Elder => [0xE0, 0xAC, 0x90],
+        }
+    }
+
+    /// The colour of this dwarf's face (for the eyelids).
+    pub fn skin_rgb(self) -> Rgb {
+        match self {
+            Kind::Delver => [0xE2, 0xAA, 0x86],
+            Kind::Forgewright => [0xD8, 0x9A, 0x76],
             Kind::Warden => [0xE6, 0xB4, 0x90],
             Kind::Elder => [0xE0, 0xAC, 0x90],
         }
@@ -83,6 +96,11 @@ pub const PIVOTS: [[f32; 3]; JOINTS] = {
     p[ARM_R] = [-5.5, 8.5, 0.5];
     p[LEG_L] = [2.0, 4.0, 0.5];
     p[LEG_R] = [-2.0, 4.0, 0.5];
+    p[FORE_L] = [5.5, 6.0, 0.5];
+    p[FORE_R] = [-5.5, 6.0, 0.5];
+    p[SHIN_L] = [2.0, 2.0, 0.5];
+    p[SHIN_R] = [-2.0, 2.0, 0.5];
+    p[LIDS] = [0.0, 11.0, 3.0];
     p
 };
 
@@ -128,8 +146,48 @@ fn strand(x: i16, y: i16, a: Rgb, b: Rgb) -> Rgb {
     }
 }
 
-/// The rig for one kind of dwarf.
+/// The dwarf with elbows, knees and eyelids: the rig the third-person figure wears.
 pub fn dwarf(kind: Kind) -> Rig {
+    articulate(dwarf_base(kind), kind)
+}
+
+/// Split a finished rig at the elbows and knees (forearm cells at y <= 5 go to the forearm joint, shin cells at
+/// y <= 1 to the shin joint) and add the eyelids. Works on armoured rigs too, so armour bends with the body.
+pub fn articulate(mut rig: Rig, kind: Kind) -> Rig {
+    for (upper, lower, top) in [
+        (ARM_L, FORE_L, 5),
+        (ARM_R, FORE_R, 5),
+        (LEG_L, SHIN_L, 1),
+        (LEG_R, SHIN_R, 1),
+    ] {
+        let mut low = Vec::new();
+        for part in rig.parts.iter_mut().filter(|p| p.joint == upper) {
+            let (down, up): (Vec<Cell>, Vec<Cell>) = part.cells.iter().partition(|c| c.p[1] <= top);
+            part.cells = up;
+            low.extend(down);
+        }
+        rig.parts.push(Part {
+            joint: lower,
+            cells: low,
+        });
+    }
+    // Lids rest hidden in the face (same colour as the skin they overlap) and drop into the eye sockets to blink.
+    let skin = kind.skin_rgb();
+    rig.parts.push(Part {
+        joint: LIDS,
+        cells: [-2i16, 1]
+            .iter()
+            .map(|&x| Cell {
+                p: [x, 12, 3],
+                rgb: skin,
+            })
+            .collect(),
+    });
+    rig
+}
+
+/// The rig for one kind of dwarf, in one piece at each arm and leg (the first-person hand uses it).
+pub fn dwarf_base(kind: Kind) -> Rig {
     let look = match kind {
         Kind::Delver => Look {
             skin: [0xE2, 0xAA, 0x86],
@@ -238,8 +296,11 @@ pub fn dwarf(kind: Kind) -> Rig {
     head.fill([-3, 11, -1], [-3, 13, 1], l.beard_dark);
     head.fill([2, 11, -1], [2, 13, 1], l.beard_dark);
     // Eyes with brows over them.
-    head.set(-2, 11, 3, EYE);
-    head.set(1, 11, 3, EYE);
+    // Eyes sit one voxel deep in their sockets, so a lid can close over them.
+    head.clear(-2, 11, 3);
+    head.clear(1, 11, 3);
+    head.set(-2, 11, 2, EYE);
+    head.set(1, 11, 2, EYE);
     head.fill([-3, 12, 4], [-1, 12, 4], l.beard);
     head.fill([0, 12, 4], [2, 12, 4], l.beard);
     head.set(-3, 10, 3, CHEEK);

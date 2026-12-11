@@ -14,7 +14,7 @@
 //! Held items: the selected hotbar stack hangs from the fist (`arm_matrix` with `hud::model::draw_held`).
 
 use glam::{Mat4, Vec3, Vec4};
-use orvale_core::character::{dwarf, Kind};
+use orvale_core::character::{dwarf_base, Kind};
 use terrane_core::anim::ARM_R;
 use terrane_core::player::SPRINT_SPEED;
 
@@ -72,7 +72,7 @@ impl Hand {
             time: 0.0,
             arms: Kind::ALL
                 .iter()
-                .map(|&k| (k, Model::new(&dwarf(k), &[])))
+                .map(|&k| (k, Model::new(&dwarf_base(k), &[])))
                 .collect(),
         }
     }
@@ -359,7 +359,7 @@ mod tests {
         assert!(!frame.hand.is_empty());
         assert!(frame.world.is_empty() && frame.screen.is_empty());
         // Every triangle comes from the right arm's own colours (sleeve and skin), none from the head or torso.
-        let rig = dwarf(Kind::Delver);
+        let rig = dwarf_base(Kind::Delver);
         let arm: Vec<[u8; 3]> = rig
             .parts
             .iter()
@@ -377,13 +377,13 @@ mod tests {
         // No changed fist and no view scale: the hand's model is the figure's own arm, at the figure's unit.
         let hand = Hand::new();
         let arm = hand.arm(Kind::Delver);
-        let third = Model::new(&dwarf(Kind::Delver), &[]);
+        let third = Model::new(&dwarf_base(Kind::Delver), &[]);
         assert_eq!(
             arm.triangles(),
             third.triangles(),
             "the hand's arm changed size or shape"
         );
-        assert_eq!(arm.unit(), dwarf(Kind::Delver).scale);
+        assert_eq!(arm.unit(), dwarf_base(Kind::Delver).scale);
     }
 
     #[test]
