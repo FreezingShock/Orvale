@@ -772,7 +772,14 @@ impl App {
             panels.extend(super::switcher::show(ctx, &switcher, glass));
             panels
         });
-        crate::gpu_ab::record_ui(if self.hud.pack_open { "hud run pack" } else { "hud run" }, hud_t.elapsed().as_secs_f32() * 1e3);
+        crate::gpu_ab::record_ui(
+            if self.hud.pack_open {
+                "hud run pack"
+            } else {
+                "hud run"
+            },
+            hud_t.elapsed().as_secs_f32() * 1e3,
+        );
         match self.hud.book_act.take() {
             Some(crate::game::BookAct::Options) => {
                 self.close_pack();

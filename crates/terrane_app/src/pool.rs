@@ -264,7 +264,12 @@ impl Page {
                 wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             ),
             records: buffer("chunk records", records * RECORD_BYTES, storage),
-            args: buffer("chunk args", records * 16, indirect),
+            // The leaf half holds 5-word indexed draws when the leaf part is indexed (leaf_index.rs).
+            args: buffer(
+                "chunk args",
+                PAGE_SLOTS as u64 * (16 + if crate::leaf_index::enabled() { 20 } else { 16 }),
+                indirect,
+            ),
             ranges: RangeAlloc::new(vertices),
             slots: [SlotAlloc::new(PAGE_SLOTS), SlotAlloc::new(PAGE_SLOTS)],
         }
@@ -840,6 +845,15 @@ impl Pool {
             if !used {
                 continue;
             }
+            // Indexed leaf parts start after the alignment pad and draw with the index bit. With the toggle on, a
+            // leaf part the mesher could not compact is not culled on the GPU: `draw_plain_leaves` draws it.
+            let leaf_ix = kind == LEAVES && crate::leaf_index::enabled();
+            let part_first = if leaf_ix && indexed {
+                part_first + pad
+            } else {
+                part_first
+            };
+            let count = if leaf_ix && !indexed { 0 } else { count };
             let slot = p.slots[kind].alloc().expect("room checked");
             slots[kind] = Some(slot);
             let record = Record {
@@ -847,7 +861,12 @@ impl Pool {
                 first: part_first,
                 max,
                 count: if hidden { 0 } else { count },
-                lod: instance_code(pos.lod as u32, rise, glow),
+                lod: instance_code(pos.lod as u32, rise, glow)
+                    | if kind == LEAVES && indexed {
+                        INDEXED_BIT
+                    } else {
+                        0
+                    },
                 // Leaf-range trim, as vertex counts from `part_first` (0 for opaque: no trim).
                 far: if kind == LEAVES {
                     ranges.far - ranges.solid
@@ -1102,6 +1121,27 @@ impl Pool {
         calls
     }
 
+    /// GPU path with indexed leaves on: the leaf parts the mesher could not compact (rare), drawn directly.
+    pub fn draw_plain_leaves(&self, pass: &mut wgpu::RenderPass<'_>, cam: [f32; 3]) -> u32 {
+        if !crate::leaf_index::enabled() {
+            return 0;
+        }
+        let mut calls = 0;
+        for e in self.chunks.values().filter(|e| !e.indexed && !e.hidden) {
+            let count = leaf_count(e, cam);
+            if count == 0 {
+                continue;
+            }
+            let first = e.first + e.ranges.solid;
+            let inst = instance_code(e.pos.lod as u32, e.rise, e.glow);
+            pass.set_vertex_buffer(0, self.pages[e.page].vertices.slice(..));
+            pass.set_bind_group(2, &self.pages[e.page].fringe_bind, &[]);
+            pass.draw(first..first + count, inst..inst + 1);
+            calls += 1;
+        }
+        calls
+    }
+
     /// GPU path: one multi-draw per page for `kind`, reading the arguments the culler wrote.
     /// Returns the number of draw calls.
     pub fn draw_indirect(&self, pass: &mut wgpu::RenderPass<'_>, kind: usize) -> u32 {
@@ -1114,7 +1154,18 @@ impl Pool {
             }
             pass.set_vertex_buffer(0, page.vertices.slice(..));
             pass.set_bind_group(2, &page.fringe_bind, &[]);
-            pass.multi_draw_indirect(&page.args, kind as u64 * PAGE_SLOTS as u64 * 16, n);
+            let at = kind as u64 * PAGE_SLOTS as u64 * 16;
+            match (
+                &self.leaf_indices,
+                kind == LEAVES && crate::leaf_index::enabled(),
+            ) {
+                (Some((indices, _)), true) => {
+                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.multi_draw_indexed_indirect(&page.args, at, n);
+                }
+                (None, true) => continue,
+                _ => pass.multi_draw_indirect(&page.args, at, n),
+            }
             calls += 1;
         }
         calls

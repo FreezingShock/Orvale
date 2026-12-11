@@ -141,7 +141,10 @@ impl Gpu {
             if !leaves_off {
                 pass.set_pipeline(&self.leaf_pipeline);
                 calls += match self.culler {
-                    Some(_) => self.pool.draw_indirect(&mut pass, LEAVES),
+                    Some(_) => {
+                        self.pool.draw_indirect(&mut pass, LEAVES)
+                            + self.pool.draw_plain_leaves(&mut pass, eye)
+                    }
                     None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES, eye),
                 };
             }
