@@ -855,14 +855,14 @@ impl Mainland {
         let fz = (z + MAINLAND_HALF as f32) / c;
         let (i0, j0) = (fx.floor() as i32, fz.floor() as i32);
         let mut best = 0.0f32;
-        for j in j0 - 1..=j0 + 2 {
-            for i in i0 - 1..=i0 + 2 {
+        for j in j0 - 4..=j0 + 5 {
+            for i in i0 - 4..=i0 + 5 {
                 if i < 0 || j < 0 || i >= n || j >= n || !self.removed[(j * n + i) as usize] {
                     continue;
                 }
                 let (nx, nz) = (i as f32 * c - MAINLAND_HALF as f32, j as f32 * c - MAINLAND_HALF as f32);
                 let d = ((x - nx) * (x - nx) + (z - nz) * (z - nz)).sqrt();
-                best = best.max(1.0 - smoothstep(c * 0.5, c * 1.5, d));
+                best = best.max(1.0 - smoothstep(c * 1.0, c * 4.0, d));
             }
         }
         best
