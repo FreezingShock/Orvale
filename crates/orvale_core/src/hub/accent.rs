@@ -43,10 +43,15 @@ pub const fn of_cat(c: Cat) -> Option<Rgb> {
 
 /// The accent of the skill whose sprite is `key`, or None for any other sprite.
 pub fn of_sprite(key: &str) -> Option<Rgb> {
-    HubSkill::ALL
-        .iter()
-        .find(|s| s.sprite() == key)
-        .map(|&s| of(s))
+    // General and Special are not skills, but their tiles take the same wash: neutral and the Hearth gold.
+    match key {
+        "skill_general" => Some(NEUTRAL),
+        "skill_special" => Some(SPECIAL),
+        _ => HubSkill::ALL
+            .iter()
+            .find(|s| s.sprite() == key)
+            .map(|&s| of(s)),
+    }
 }
 
 #[cfg(test)]
