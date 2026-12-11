@@ -1495,7 +1495,7 @@ fn tile_spec(tile: Tile, profile: &Profile) -> PageSpec {
         spread: tile == Tile::Skills,
         rows: match tile {
             Tile::Skills => Some(vec![HubSkill::ALL.len()]),
-            Tile::Collections => Some(vec![Cat::TOP_ROW, Cat::ALL.len() - Cat::TOP_ROW]),
+            Tile::Collections => Some(vec![Cat::ALL.len()]),
             Tile::Recipes => Some(vec![4, 3]),
             _ => None,
         },
