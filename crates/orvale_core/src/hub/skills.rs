@@ -260,25 +260,24 @@ pub fn overview(ledger: &Ledger) -> Vec<Slot> {
     HubSkill::ALL
         .iter()
         .map(|&s| {
-            let (lv, _, label) = progress(ledger, s);
+            let (lv, _, _) = progress(ledger, s);
             let mut slot = Slot::new(
                 s.sprite(),
                 s.name(),
                 format!("Lv {}", buttons::shown_level(lv)),
                 s.blurb(),
             )
-            .line(
-                "Level",
-                format!("{} of {LEVEL_CAP}", buttons::shown_level(lv)),
-            )
-            .line("XP to next", label)
             .line("Bonus per level", s.bonus());
             match s.button() {
                 Some(b) => {
-                    slot = slot.line(
-                        "Trained by",
-                        format!("The {} button by the plaza", b.name()),
-                    );
+                    // The same XP bar as Collections: the level, and the XP into the level out of the XP it needs.
+                    let (shown, into, need) = ledger.skill_progress(b);
+                    slot = slot
+                        .progress(format!("Level {shown}"), into, need)
+                        .line(
+                            "Trained by",
+                            format!("The {} button by the plaza", b.name()),
+                        );
                 }
                 None => {
                     slot = slot.line("Trained by", "Coming with its system").locked();
