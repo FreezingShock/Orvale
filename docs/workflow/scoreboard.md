@@ -29,6 +29,7 @@ the baseline; a later row says nothing about the change unless the numbers moved
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-08 before (main e69e815, measured) | e69e815 | 32729 | 5 | 101 | 26 | 0 | 0 | 153 | not measured |
 | 2026-12-08 after (main 571b518, measured) | 571b518 | 25123 | 4 | 4 | 0 | 0 | 36 | 155 | 165 |
+| 2026-12-11 after the full audit (main 7ad716a, measured) | 7ad716a | 24491 | 4 | 1 | 0 | 79 | 45 | 142 | 240 |
 
 Notes on the two 8 Dec rows. The "before" row sums five files (the project's old start list, with read-cheaply.md).
 The "after" row sums the four start files. Its drift count is 4 after the backlog fix (it was 101, and the first fix

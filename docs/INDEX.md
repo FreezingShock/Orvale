@@ -59,7 +59,7 @@ Read the matching files. Do not read the whole folder. Session logs older than t
 
 - `docs/REFERENCE.md`: every `TERRANE_*` variable, capture preset, bench tool and constant. Read it when you need a name.
 - `memory/archive/DECISIONS.md` and `memory/archive/SESSION_LOG.md`: frozen history. Read, never append.
-- `docs/audits/AUDIT_*.md`: audits. They record what was found on their date, not the current state.
+- `docs/audits/AUDIT_*.md`: audits. They record what was found on their date, not the current state. Index with "read instead" pointers: `docs/audits/README.md`.
 - The engine-game split has stages S0 to S5 (`memory/decisions/2026/2026-12-04-engine-game-split.md`). The live list of files
   that still name the game is `KNOWN_BREAKS` in `crates/terrane_core/tests/boundaries.rs`.
 - Priorities are not kept in this repo. Ask the coordinator, or read the Next section of the newest session log for your area.
