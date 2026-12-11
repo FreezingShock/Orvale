@@ -1,0 +1,33 @@
+# Walking up stairs in the stair lab: a body walks into a bottom stair from its low side and must climb the half block
+# onto its slab, then onto the step. Run in the stair lab, from an EMPTY folder (no old save is read):
+#   TERRANE_STAIR_LAB=1 XDG_CONFIG_HOME=<temp folder> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# The lab is a platform at x, z about 1200, y 180 (orvale_core::stairs::lab_cells). Row z = 1200 has the four facings
+# of bottom stairs at rx = 0, 2, 4, 6 on the cobble (top at y 181). The stair at rx 6 faces west, so its low side is toward
+# a body walking east (+x): its slab fills x 1206..1207 up to y 181.5, and its step fills x 1206.5..1207 up to y 182.
+# Coordinates are world cells. `stand` puts the feet and view (yaw = atan2(dz, dx), so 0 is +x).
+# NOT YET RUN ON A GPU MACHINE. The Linux cloud box ran this at about 2 fps under xvfb, and the walk distance there was
+# not reliable (the body covered 1.4 blocks in one run and 11 in another), so the PASS/FAIL result is unverified.
+# Bugs this catches: a step-up that refuses small climbs from a standstill (the body stays at the riser at y 181),
+# and boxes that do not match the stair's shape (the body passes through the step).
+# Every check prints PASS or FAIL in report.txt.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+# 1. Stand on the cobble 2 blocks west of the west-facing stair, then hold forward for 24 frames: about 0.4 s of walking
+#    at a normal frame rate, which puts the body at x about 1206.6, on the step, at y 182.
+#    A body that does not climb stops at its riser (x about 1205.7, y 181) and fails the check.
+stand 1205.0 181 1200.5 0 0
+wait_ms 12000
+stand 1205.0 181 1200.5 0 0
+wait 30
+key down KeyW
+wait 24
+key up KeyW
+wait 20
+log after_west_walk
+expect pos 1206.6 182 1200.5 0.45
+shot stairs_walk_up_west
