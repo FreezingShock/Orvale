@@ -244,6 +244,12 @@ impl App {
         let ready = self.player.view == Perspective::First && self.player.blend >= 0.7;
         self.character.hand.update(dt, digging, speed, ready);
         self.player.act_working = digging;
+        // Falling: how far the ground is, for the landing brace (only worked out while falling).
+        self.player.ground_gap = if !b.on_ground && !b.fly && b.vel[1] < -4.0 {
+            self.collision.ground_under(b.feet).map(|g| (b.feet[1] - g).max(0.0))
+        } else {
+            None
+        };
         // Sprint held while the bar is still locked below the recover mark: the bar refuses it with a red shake.
         let trying = b.exhausted && self.input.action_held(Action::Sprint);
         let ch = &mut self.character;
@@ -439,7 +445,7 @@ impl App {
                     frame.figure(self.character.model_worn(s.kind, s.armour), &pose, feet);
                     if let Some(stack) = s.holds.as_ref() {
                         let model = self.character.model_worn(s.kind, s.armour);
-                        let arm = model.joints(&pose, feet)[terrane_core::anim::ARM_R];
+                        let arm = model.joints(&pose, feet)[terrane_core::anim::FORE_R];
                         crate::hud::model::draw_held(
                             &mut frame,
                             stack,
@@ -474,7 +480,7 @@ impl App {
                     );
                     if let Some(stack) = held {
                         let model = self.character.model_worn(self.character.kind, worn);
-                        let arm = model.joints(&pose, feet)[terrane_core::anim::ARM_R];
+                        let arm = model.joints(&pose, feet)[terrane_core::anim::FORE_R];
                         crate::hud::model::draw_held(
                             &mut frame,
                             stack,
@@ -803,6 +809,8 @@ fn holding(pose: &Pose, holds: bool) -> Pose {
     let mut p = *pose;
     if holds {
         p.joints[terrane_core::anim::ARM_R].swing += 0.55;
+        // The elbow bends so the fist and tool come up and forward.
+        p.joints[terrane_core::anim::FORE_R].swing += 0.45;
     }
     p
 }
