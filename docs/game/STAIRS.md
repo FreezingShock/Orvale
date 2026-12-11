@@ -27,13 +27,14 @@ boxes (for collision).
 
 ## Recent fixes
 
+- Step-up refused small climbs from a standstill: `step_up` in `crates/terrane_core/src/player.rs` required a gain of 1e-4 in squared distance, so a body at rest at a riser (about 5 mm per frame) never climbed a stair. The gate is now 1e-9. `crates/orvale_core/tests/stair_walk.rs` covers straight, diagonal and inner-corner climbs and that all 8 states have two boxes.
 - Mirrored corner stairs were fixed in #905.
 - The stair PRs of 10 Dec had a stale-main merge problem, recorded in the retro (`docs/workflow/retro.md`).
 
 ## Not verified
 
 - The look on the PC and the Mac (GPU). Capture the stair corners at a close view.
-- Collision in play: stepping onto the step from each side, including the inner and outer corners.
+- Collision in play: the unit tests walk the body up in the engine, but the scripted check `docs/workflow/input-scripts/stairs_walk_up.input` has not passed: the cloud box ran at about 2 fps under xvfb and its walk distances were not reliable. Run it on the PC.
 - Whether the block-id widening (u8 to u16, the memory note from 8 Dec) changed anything for stairs. Check
   `crates/terrane_core/src/ids.rs` before you add a new stair material.
 
