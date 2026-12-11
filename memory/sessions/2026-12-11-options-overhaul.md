@@ -12,3 +12,6 @@ Pause, time, season and seed pages; icon buttons that expand; menu transitions.
 ## Part 2 (pause menus), same branch
 Made: pause chips as three equal columns with captions (SEED, TIME OF DAY, SEASON) and darker fills; time and season pickers as equal two-column grids with a "Now:" line; seed page with a carved field, a dice button and a live hint; bottom icon buttons (Updates, Credits) grow on hover to show their label inside and push the next one over (`icons::icon_button_label`); pages rise a few points as they come in. Lesson: never call `resp.has_focus()` inside `ctx.data_mut` (egui deadlock; found with gdb).
 Verified: lavapipe captures `pause`, `pause+hover`, `time`, `season`, `seed` (viewed). Not verified: real hover feel, transitions in motion, GPU.
+
+## Part 3 (Hearthbook entry)
+Made: Options from the Hearthbook opens straight to Options (no pause page first) and Back or Esc returns to the Hearthbook (`Menu::from_book`, `want_book` turned into `Act::OpenBook`). Script `book_options_roundtrip.input` passes on lavapipe (4 expects). Not verified: the feel of the fade, real GPU. Lesson: `escape()` returning true makes the app resume the game at once, so a return to another screen must be an Act from the next menu frame.
