@@ -119,7 +119,8 @@ Perf and look A/B toggles:
 | Variable | Read by | Default | What it does |
 | --- | --- | --- | --- |
 | `TERRANE_SURFACE_MEMO=1` | `terrane_core/src/terrain.rs` | off | Per-thread memo of `Terrain::surface`. Fewer instructions, but 4 to 7% slower load on the PC (10 Dec). Same world. |
-| `TERRANE_LEAF_INDEXED=1` | `terrane_app/src/leaf_index.rs` | off | The leaf part of a chunk is stored four vertices a quad and drawn with a shared index buffer: about a third less leaf memory (cloud: pool 606 to 454 MB). Forces the CPU draw path (the culler is not ported yet). Far card thinning uses another random number, so a few pixels differ. |
+| `TERRANE_POOL_TRIM=1` | `terrane_app/src/pool.rs` | off | A pool page (not the first) that has held no chunk for 20 s gives its vertex and fringe buffers back (about 38 MB); the next new page reuses it. Saving after a flight not measured yet. |
+| `TERRANE_LEAF_INDEXED=1` | `terrane_app/src/leaf_index.rs` | off | The leaf part of a chunk is stored four vertices a quad and drawn with a shared index buffer: about a third less leaf memory (cloud: pool 606 to 454 MB).  Works with the CPU path and the GPU culler (indexed draw arguments, 5 words a leaf draw). Far card thinning uses another random number, so a few pixels differ. |
 | `TERRANE_RING_FROM_CACHE=1` | `terrane_core/src/gen.rs` | off | A column set reads its outer samples (the shore ring) from neighbour sets already built, not fresh. Same world (digests equal); keeps up to 512 surface grids, about 10 MB. |
 | `TERRANE_DRY_MEMO=1` | `terrane_core/src/gen.rs` | off | Caches `cell_is_dry` per cell. Same world. |
 | `TERRANE_PREP_PAR_COLS=1` | `terrane_core/src/world.rs` | off | Makes the cache column records on the pool threads. Same values. |

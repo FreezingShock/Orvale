@@ -24,6 +24,8 @@ pub const PAGE_SLOTS: u32 = 4096;
 /// Kind k of a page uses record and argument indices `k * PAGE_SLOTS ..`.
 /// Instance bit 20: the draw is an indexed leaf part (four vertices a quad). Read by `vs_main`.
 pub const INDEXED_BIT: u32 = 1 << 20;
+/// Seconds of pool time an empty page waits before `trim` gives its buffers back.
+const TRIM_AFTER: f32 = 20.0;
 pub const OPAQUE: usize = 0;
 pub const LEAVES: usize = 1;
 
@@ -103,6 +105,22 @@ impl RangeAlloc {
 
     pub fn reset(&mut self) {
         self.free = vec![(0, self.capacity)];
+    }
+
+    /// True when the page holds no chunk at all (and has not been retired).
+    pub fn is_empty(&self) -> bool {
+        self.capacity > 0 && self.free == [(0, self.capacity)]
+    }
+
+    /// True for a page whose big buffers were given back (see `Pool::trim`).
+    pub fn is_retired(&self) -> bool {
+        self.capacity == 0
+    }
+
+    /// Takes the whole page out of use: nothing fits any more.
+    fn retire(&mut self) {
+        self.capacity = 0;
+        self.free.clear();
     }
 
     /// Units not taken by any range.
@@ -209,6 +227,8 @@ pub struct Page {
     pub fringe_bind: wgpu::BindGroup,
     ranges: RangeAlloc,
     slots: [SlotAlloc; 2],
+    /// Pool clock time since which no chunk lived in this page (`Pool::trim`).
+    empty_since: Option<f32>,
 }
 
 impl Page {
@@ -264,9 +284,15 @@ impl Page {
                 wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             ),
             records: buffer("chunk records", records * RECORD_BYTES, storage),
-            args: buffer("chunk args", records * 16, indirect),
+            // The leaf half holds 5-word indexed draws when the leaf part is indexed (leaf_index.rs).
+            args: buffer(
+                "chunk args",
+                PAGE_SLOTS as u64 * (16 + if crate::leaf_index::enabled() { 20 } else { 16 }),
+                indirect,
+            ),
             ranges: RangeAlloc::new(vertices),
             slots: [SlotAlloc::new(PAGE_SLOTS), SlotAlloc::new(PAGE_SLOTS)],
+            empty_since: None,
         }
     }
 
@@ -740,6 +766,7 @@ impl Pool {
         }
         let seen = self.on_screen(pos);
         self.remove(queue, pos);
+        self.trim(device);
         if ranges.total == 0 {
             return;
         }
@@ -840,6 +867,15 @@ impl Pool {
             if !used {
                 continue;
             }
+            // Indexed leaf parts start after the alignment pad and draw with the index bit. With the toggle on, a
+            // leaf part the mesher could not compact is not culled on the GPU: `draw_plain_leaves` draws it.
+            let leaf_ix = kind == LEAVES && crate::leaf_index::enabled();
+            let part_first = if leaf_ix && indexed {
+                part_first + pad
+            } else {
+                part_first
+            };
+            let count = if leaf_ix && !indexed { 0 } else { count };
             let slot = p.slots[kind].alloc().expect("room checked");
             slots[kind] = Some(slot);
             let record = Record {
@@ -847,7 +883,12 @@ impl Pool {
                 first: part_first,
                 max,
                 count: if hidden { 0 } else { count },
-                lod: instance_code(pos.lod as u32, rise, glow),
+                lod: instance_code(pos.lod as u32, rise, glow)
+                    | if kind == LEAVES && indexed {
+                        INDEXED_BIT
+                    } else {
+                        0
+                    },
                 // Leaf-range trim, as vertex counts from `part_first` (0 for opaque: no trim).
                 far: if kind == LEAVES {
                     ranges.far - ranges.solid
@@ -898,6 +939,31 @@ impl Pool {
     }
 
     /// Takes a chunk off the pool. Its records are zeroed, so the culler never draws the freed range.
+    /// `TERRANE_POOL_TRIM=1` (default off): a page other than the first that has held no chunk for `TRIM_AFTER`
+    /// seconds of pool time gives its vertex and fringe buffers back (about 38 MB), so memory follows the view
+    /// after a flight. The page stays in the list as a tiny retired page, and the next page the pool needs reuses it.
+    fn trim(&mut self, device: &wgpu::Device) {
+        static ON: OnceLock<bool> = OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var("TERRANE_POOL_TRIM").as_deref() == Ok("1")) {
+            return;
+        }
+        let Some(layout) = self.fringe_layout.as_ref() else {
+            return;
+        };
+        let clock = self.clock;
+        for p in self.pages.iter_mut().skip(1) {
+            if !p.ranges.is_empty() {
+                p.empty_since = None;
+                continue;
+            }
+            let since = *p.empty_since.get_or_insert(clock);
+            if clock - since >= TRIM_AFTER {
+                *p = Page::new(device, layout, 6, self.blend);
+                p.ranges.retire();
+            }
+        }
+    }
+
     /// Makes sure the shared leaf index buffer covers `quads` quads (it only grows).
     fn ensure_leaf_indices(&mut self, device: &wgpu::Device, quads: u32) {
         if self.leaf_indices.as_ref().is_some_and(|(_, n)| *n >= quads) {
@@ -970,6 +1036,15 @@ impl Pool {
             .fringe_layout
             .as_ref()
             .expect("Pool::configured sets the fringe layout");
+        // A page whose big buffers were given back (`trim`) is the first to come back.
+        if let Some(i) = self.pages.iter().position(|p| p.ranges.is_retired()) {
+            self.pages[i] = Page::new(device, layout, PAGE_VERTICES.max(vertices), self.blend);
+            let first = self.pages[i]
+                .ranges
+                .alloc(vertices)
+                .expect("a new page fits the chunk");
+            return (i, first);
+        }
         self.pages.push(Page::new(
             device,
             layout,
@@ -1102,6 +1177,27 @@ impl Pool {
         calls
     }
 
+    /// GPU path with indexed leaves on: the leaf parts the mesher could not compact (rare), drawn directly.
+    pub fn draw_plain_leaves(&self, pass: &mut wgpu::RenderPass<'_>, cam: [f32; 3]) -> u32 {
+        if !crate::leaf_index::enabled() {
+            return 0;
+        }
+        let mut calls = 0;
+        for e in self.chunks.values().filter(|e| !e.indexed && !e.hidden) {
+            let count = leaf_count(e, cam);
+            if count == 0 {
+                continue;
+            }
+            let first = e.first + e.ranges.solid;
+            let inst = instance_code(e.pos.lod as u32, e.rise, e.glow);
+            pass.set_vertex_buffer(0, self.pages[e.page].vertices.slice(..));
+            pass.set_bind_group(2, &self.pages[e.page].fringe_bind, &[]);
+            pass.draw(first..first + count, inst..inst + 1);
+            calls += 1;
+        }
+        calls
+    }
+
     /// GPU path: one multi-draw per page for `kind`, reading the arguments the culler wrote.
     /// Returns the number of draw calls.
     pub fn draw_indirect(&self, pass: &mut wgpu::RenderPass<'_>, kind: usize) -> u32 {
@@ -1114,7 +1210,18 @@ impl Pool {
             }
             pass.set_vertex_buffer(0, page.vertices.slice(..));
             pass.set_bind_group(2, &page.fringe_bind, &[]);
-            pass.multi_draw_indirect(&page.args, kind as u64 * PAGE_SLOTS as u64 * 16, n);
+            let at = kind as u64 * PAGE_SLOTS as u64 * 16;
+            match (
+                &self.leaf_indices,
+                kind == LEAVES && crate::leaf_index::enabled(),
+            ) {
+                (Some((indices, _)), true) => {
+                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.multi_draw_indexed_indirect(&page.args, at, n);
+                }
+                (None, true) => continue,
+                _ => pass.multi_draw_indirect(&page.args, at, n),
+            }
             calls += 1;
         }
         calls
@@ -1333,6 +1440,19 @@ mod tests {
         a.free(z, 30);
         assert_eq!(a.free_total(), 100);
         assert_eq!(a.alloc(100), Some(0));
+    }
+
+    #[test]
+    fn a_page_is_empty_only_when_every_range_is_back_and_retired_pages_take_nothing() {
+        let mut r = RangeAlloc::new(60);
+        assert!(r.is_empty());
+        let a = r.alloc(12).unwrap();
+        assert!(!r.is_empty());
+        r.free(a, 12);
+        assert!(r.is_empty());
+        r.retire();
+        assert!(r.is_retired() && !r.is_empty());
+        assert!(r.alloc(6).is_none());
     }
 
     #[test]

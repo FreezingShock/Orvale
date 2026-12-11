@@ -25,7 +25,7 @@ const SLOTS: u32 = 8192u; // both record kinds: opaque at 0.., leaves at PAGE_SL
 
 @group(0) @binding(0) var<uniform> P: Params;
 @group(0) @binding(1) var<storage, read> recs: array<Record>;
-@group(0) @binding(2) var<storage, read_write> args: array<vec4<u32>>;
+@group(0) @binding(2) var<storage, read_write> args: array<u32>;
 // Per slot, its position in the draw order of its kind (pool.rs `draw_rank`). Entry `kind * PAGE + rank` is the draw.
 @group(0) @binding(3) var<storage, read> draw_rank: array<u32>;
 
@@ -55,9 +55,11 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     let r = recs[i];
     let show = r.count > 0u && in_frustum(r.mn, r.mx);
     // The fourth value is the draw's first instance: the level of detail, read by the crossfade in the shaders.
-    let dst = (i / PAGE) * PAGE + draw_rank[i];
+    let rank = draw_rank[i];
+    // eye.w: bit 0 the leaf-range trim, bit 1 indexed leaf draws (leaf_index.rs).
+    let flags = u32(P.eye.w);
     var n = r.count;
-    if (P.eye.w > 0.5) {
+    if ((flags & 1u) != 0u) {
         // Nearest point of the box to the eye.
         let d = length(max(max(r.mn - P.eye.xyz, P.eye.xyz - r.mx), vec3<f32>(0.0)));
         if (d > CARD_RANGE) {
@@ -66,5 +68,21 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
             n = r.mid;
         }
     }
-    args[dst] = vec4<u32>(select(0u, n, show), 1u, r.first, r.lod);
+    let count = select(0u, n, show);
+    if ((flags & 2u) != 0u && i >= PAGE) {
+        // DrawIndexedIndirect, 5 words: index count, instances, first index, base vertex, first instance. The leaf
+        // part's vertices start at `first`; the shared index buffer starts at 0.
+        let at = PAGE * 4u + rank * 5u;
+        args[at] = count;
+        args[at + 1u] = 1u;
+        args[at + 2u] = 0u;
+        args[at + 3u] = r.first;
+        args[at + 4u] = r.lod;
+    } else {
+        let at = (i / PAGE) * PAGE * 4u + rank * 4u;
+        args[at] = count;
+        args[at + 1u] = 1u;
+        args[at + 2u] = r.first;
+        args[at + 3u] = r.lod;
+    }
 }
