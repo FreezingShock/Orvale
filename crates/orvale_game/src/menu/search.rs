@@ -3,9 +3,9 @@
 //! can show (the options page lists every setting) and decides what a chosen hit does; `Hit::target` and
 //! `Hit::focus` are opaque strings the caller reads back.
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Align, Key, Margin, Sense, Stroke, Ui};
+use egui::{Align, Key, Sense, Stroke, Ui};
 use orvale_core::theme;
-use terrane_app::menu::look::{alpha, body_font, color};
+use terrane_app::menu::look::{self, alpha, body_font, color};
 
 /// One thing the search can take the player to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,47 +101,90 @@ impl Search {
         }
         let focused = ctx.memory(|m| m.has_focus(id));
         let before = self.text.clone();
-        ui.allocate_ui_with_layout(
-            egui::vec2(width, 38.0),
-            egui::Layout::top_down(Align::LEFT),
-            |ui| {
-                egui::Frame::new()
-                    .fill(color(theme::SHADE))
-                    .stroke(Stroke::new(
-                        1.0_f32,
-                        if focused {
-                            color(theme::EMBER)
-                        } else {
-                            color(theme::STROKE)
-                        },
-                    ))
-                    .corner_radius(theme::CONTROL_RADIUS)
-                    .inner_margin(Margin::symmetric(12, 7))
-                    .show(ui, |ui| {
-                        ui.set_width(width - 24.0);
-                        let edit = ui.add(
-                            egui::TextEdit::singleline(&mut self.text)
-                                .id(id)
-                                .hint_text(
-                                    egui::RichText::new("Search settings   Ctrl+F")
-                                        .color(color(theme::FAINT)),
-                                )
-                                .font(body_font(theme::SIZE_BODY))
-                                .text_color(color(theme::CREAM))
-                                .frame(egui::Frame::NONE)
-                                .desired_width(ui.available_width()),
-                        );
-                        // A single-line field gives up focus on Enter. With no hit to jump to, keep it, so the
-                        // next typed word still reaches the bar.
-                        if edit.lost_focus()
-                            && count == 0
-                            && ctx.input(|i| i.key_pressed(Key::Enter))
-                        {
-                            self.want_focus = true;
-                        }
-                    });
-            },
+        // A bevelled, chamfered well like the seed field: a search glyph on the left, the text centred between, and a
+        // Ctrl+F key pill on the right while the bar is empty. The edge turns ember while it has the keyboard.
+        let h = 44.0;
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, h), Sense::hover());
+        {
+            let p = ui.painter();
+            look::chamfer_fill(p, rect, theme::BUTTON_CHAMFER, alpha(theme::SHADE, 0.85));
+            look::bevel(
+                p,
+                rect,
+                theme::BUTTON_CHAMFER,
+                if focused {
+                    color(theme::EMBER)
+                } else {
+                    color(theme::STROKE)
+                },
+                if focused { 0.5 } else { 0.22 },
+            );
+            if focused {
+                look::chamfer_line(
+                    p,
+                    rect.shrink(1.0),
+                    theme::BUTTON_CHAMFER,
+                    Stroke::new(1.0_f32, alpha(theme::EMBER, 0.8)),
+                );
+            }
+            // The glass: a ring and a handle.
+            let c = egui::pos2(rect.left() + 20.0, rect.center().y - 1.0);
+            let ink = if focused {
+                color(theme::EMBER)
+            } else {
+                color(theme::MUTED)
+            };
+            p.circle_stroke(c, 5.5, Stroke::new(1.7_f32, ink));
+            p.line_segment(
+                [c + egui::vec2(4.0, 4.0), c + egui::vec2(9.0, 9.0)],
+                Stroke::new(1.9_f32, ink),
+            );
+        }
+        let show_pill = self.text.is_empty() && !focused;
+        let pill_w = 52.0;
+        let edit_rect = egui::Rect::from_min_max(
+            egui::pos2(rect.left() + 38.0, rect.top()),
+            egui::pos2(
+                rect.right() - if show_pill { pill_w + 18.0 } else { 12.0 },
+                rect.bottom(),
+            ),
         );
+        let edit = ui.put(
+            edit_rect,
+            egui::TextEdit::singleline(&mut self.text)
+                .id(id)
+                .hint_text(egui::RichText::new("Search settings").color(color(theme::FAINT)))
+                .font(body_font(theme::SIZE_BODY))
+                .text_color(color(theme::CREAM))
+                .vertical_align(Align::Center)
+                .frame(egui::Frame::NONE),
+        );
+        if show_pill {
+            let pill = egui::Rect::from_center_size(
+                egui::pos2(rect.right() - 12.0 - pill_w / 2.0, rect.center().y),
+                egui::vec2(pill_w, 22.0),
+            );
+            let p = ui.painter();
+            p.rect_filled(pill, 4.0, alpha(theme::DUSK, 0.9));
+            p.rect_stroke(
+                pill,
+                4.0,
+                Stroke::new(1.0_f32, color(theme::STROKE)),
+                egui::StrokeKind::Inside,
+            );
+            p.text(
+                pill.center(),
+                egui::Align2::CENTER_CENTER,
+                "Ctrl F",
+                body_font(theme::SIZE_CAPTION),
+                color(theme::MUTED),
+            );
+        }
+        // A single-line field gives up focus on Enter. With no hit to jump to, keep it, so the next typed word still
+        // reaches the bar.
+        if edit.lost_focus() && count == 0 && ctx.input(|i| i.key_pressed(Key::Enter)) {
+            self.want_focus = true;
+        }
         if self.text != before {
             self.selected = 0;
         }

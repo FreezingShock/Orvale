@@ -386,6 +386,7 @@ struct Nav {
 }
 
 mod calendar;
+mod talismans;
 mod workbench;
 
 /// What the tooltip is for this frame: the slot's rectangle, its index and what it says.
@@ -454,6 +455,17 @@ const SKILL_KEYS: [(&str, Skill); 6] = [
     ("skill_foraging", Skill::Foraging),
 ];
 
+/// The wash behind a skill tile: the glyph's own colour, so the tint matches the icon it sits behind. General gets a
+/// light cream tint (its glyph is white, so the wash must be visible on the slate), Special its gold.
+fn wash_of(key: &str) -> Option<Rgb> {
+    match key {
+        "skill_general" => Some([236, 228, 206]),
+        "skill_special" => Some(orvale_core::chat_palette::Chat::Gold.rgb()),
+        _ if orvale_core::glyphs::skill_glyph(key).is_some() => Some(glyph_hue(key)),
+        _ => None,
+    }
+}
+
 /// The colour of a skill glyph: its skill's chat colour (the profile tiles' colour). Enchanting, Carpentry and Special
 /// are not profile skills yet, so each gets its own chat colour.
 fn glyph_hue(key: &str) -> Rgb {
@@ -489,6 +501,16 @@ fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
     }
     let s = profile_page::icon(key).unwrap_or_else(|| sprites::get(key));
     terrane_app::menu::sprite::draw(p, s, sprites::color, at, px, grey);
+}
+
+/// `sprite`, with a soft colour halo behind a skill glyph (the large header and category icons). The halo is centred
+/// on the glyph's ink, the same point `sprite` centres the glyph on, so the two line up. Other sprites are unchanged.
+fn sprite_lit(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
+    if !grey && orvale_core::glyphs::skill_glyph(key).is_some() {
+        let centre = at + Vec2::splat(sprite_size(px) / 2.0);
+        terrane_app::menu::sprite::draw_glow(p, centre, sprite_size(px) * 0.62, glyph_hue(key), 0.9);
+    }
+    sprite(p, key, at, px, grey);
 }
 
 /// The milestone star in one tint, drawn like `sprite`: the same dark outline and the same light from the top left,
@@ -1110,7 +1132,7 @@ fn head(
         },
     );
     let s = sprite_size(px);
-    sprite(
+    sprite_lit(
         &icon_p,
         key,
         face.center() - Vec2::splat(s / 2.0),
@@ -1473,7 +1495,7 @@ fn tile_spec(tile: Tile, profile: &Profile) -> PageSpec {
         spread: tile == Tile::Skills,
         rows: match tile {
             Tile::Skills => Some(vec![HubSkill::ALL.len()]),
-            Tile::Collections => Some(vec![Cat::TOP_ROW, Cat::ALL.len() - Cat::TOP_ROW]),
+            Tile::Collections => Some(vec![Cat::ALL.len()]),
             Tile::Recipes => Some(vec![4, 3]),
             _ => None,
         },
@@ -1765,7 +1787,7 @@ fn page_view(
                 accent: collection_rarity(s)
                     .filter(|_| s.opens_material.is_some())
                     .map(|r| r.colour())
-                    .or_else(|| accent::of_sprite(s.sprite)),
+                    .or_else(|| wash_of(s.sprite)),
                 ..Look::default()
             };
             let (resp, on) = slot(
@@ -1884,7 +1906,7 @@ fn track_view(
         ],
         key,
         rp,
-        accent::of_sprite(key),
+        wash_of(key),
     );
     if h.icon_on {
         if let Some(s) = skills::overview(&profile.buttons)
@@ -2179,6 +2201,9 @@ impl Book {
                     BookPage::Tile(Tile::Calendar) => {
                         calendar::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
                     }
+                    BookPage::Tile(Tile::Talismans) => {
+                        talismans::view(ui, inner, book, hud, profile, rp, &mut nav, &mut tips)
+                    }
                     BookPage::Tile(Tile::Recipes) => {
                         typing = viewer::home(
                             ui, inner, book, profile, creative, rp, &mut nav, &mut tips,
@@ -2441,12 +2466,29 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             p.galley(at, g, Color32::WHITE);
         } else {
             let gold = v.starts_with(|c: char| c.is_ascii_digit() || c == '+');
+            // A long value (a skill's "The Combat button by the plaza") shrinks to the room the key label leaves, so
+            // it never runs over the key on the same row. It shrinks by at most 30%.
+            let size = terrane_app::menu::tooltip::LINE_SIZE;
+            let key_w = lay
+                .layout_no_wrap(k_.clone(), body_font(size), col(theme::MUTED, 1.0))
+                .size()
+                .x;
+            let room = (full.right() - 22.0) - (x0 + key_w + 14.0);
+            let val_w = lay
+                .layout_no_wrap(v.clone(), body_font(size), col(theme::CREAM, 1.0))
+                .size()
+                .x;
+            let size = if room > 0.0 && val_w > room {
+                (size * room / val_w).max(size * 0.7)
+            } else {
+                size
+            };
             plate::text(
                 &p,
                 Pos2::new(full.right() - 22.0, cy + 13.0),
                 Align2::RIGHT_CENTER,
                 v,
-                body_font(terrane_app::menu::tooltip::LINE_SIZE),
+                body_font(size),
                 if gold { theme::EMBER } else { theme::CREAM },
                 a,
             );

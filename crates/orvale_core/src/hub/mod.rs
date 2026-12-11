@@ -118,7 +118,7 @@ impl Tile {
             Tile::Crafting => "Make gear and reforge it at the bench.",
             Tile::Storage => "Your pack, the barn and the family satchels.",
             Tile::Pets => "Critters who follow you and lend a hand.",
-            Tile::Talismans => "Charms and trinkets with quiet, lasting effects.",
+            Tile::Talismans => "Charms you carry. The best of each family adds to your stats.",
             Tile::Prestige => "Seeds of past seasons, and the perks they buy.",
         }
     }

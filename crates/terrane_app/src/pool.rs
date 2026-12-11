@@ -37,7 +37,10 @@ pub struct Record {
     pub count: u32,
     /// Level of detail. The culler passes it as the draw's instance, which the shaders read for the crossfade.
     pub lod: u32,
-    pub _pad: [u32; 3],
+    /// Vertex counts drawn far from the eye and in the card band (leaf records; equal to `count` otherwise).
+    pub far: u32,
+    pub mid: u32,
+    pub _pad: u32,
 }
 
 /// Where a chunk's vertices split, as the mesher reports them: `[0, solid)` opaque, `[solid, total)` leaves.
@@ -47,6 +50,10 @@ pub struct Ranges {
     pub solid: u32,
     pub shadow: u32,
     pub total: u32,
+    /// Leaf-range trim (mesh.rs `expand`): `[solid, far)` is drawn at any distance, `[far, mid)` (the cards) only
+    /// within `CARD_RANGE` of the eye, `[mid, total)` (the inner planes) only within `INNER_RANGE`. See gpu_cull.wgsl.
+    pub far: u32,
+    pub mid: u32,
 }
 
 /// Free ranges of one page, sorted by start. First fit, with neighbours joined on free.
@@ -809,7 +816,18 @@ impl Pool {
                 max,
                 count: if hidden { 0 } else { count },
                 lod: instance_code(pos.lod as u32, rise, glow),
-                _pad: [0; 3],
+                // Leaf-range trim, as vertex counts from `part_first` (0 for opaque: no trim).
+                far: if kind == LEAVES {
+                    ranges.far - ranges.solid
+                } else {
+                    count
+                },
+                mid: if kind == LEAVES {
+                    ranges.mid - ranges.solid
+                } else {
+                    count
+                },
+                _pad: 0,
             };
             let index = kind as u64 * PAGE_SLOTS as u64 + slot as u64;
             queue.write_buffer(
@@ -963,9 +981,12 @@ impl Pool {
             .filter(move |e| frustum.is_none_or(|f| f.contains_chunk(&e.pos)))
     }
 
-    /// Triangles in the chunks `visible` returns.
-    pub fn triangles(&self, frustum: Option<&Frustum>) -> u32 {
-        self.visible(frustum).map(|e| e.ranges.total / 3).sum()
+    /// Triangles in the chunks `visible` returns, after the leaf-range trim (`leaf_count`), so a bench sees what
+    /// is actually drawn.
+    pub fn triangles(&self, frustum: Option<&Frustum>, eye: [f32; 3]) -> u32 {
+        self.visible(frustum)
+            .map(|e| (e.ranges.solid + leaf_count(e, eye)) / 3)
+            .sum()
     }
 
     /// CPU path: one direct draw per visible chunk, of its opaque part or its leaf part. Returns the
@@ -986,7 +1007,7 @@ impl Pool {
             let (first, count) = if kind == OPAQUE {
                 (e.first, e.ranges.solid)
             } else {
-                (e.first + e.ranges.solid, e.ranges.total - e.ranges.solid)
+                (e.first + e.ranges.solid, leaf_count(e, cam))
             };
             if count == 0 {
                 continue;
@@ -1026,6 +1047,31 @@ impl Pool {
 }
 
 /// Squared distance from `cam` to the centre of a chunk, in blocks.
+/// Leaf vertices a chunk draws with the leaf-range trim (the CPU mirror of gpu_cull.wgsl): faces only past
+/// `CARD_RANGE`, faces and cards past `INNER_RANGE`, else the whole range. Distance from the eye to the chunk box.
+pub fn leaf_count(e: &Entry, eye: [f32; 3]) -> u32 {
+    let all = e.ranges.total - e.ranges.solid;
+    if !crate::gpu_cull::leaf_trim() {
+        return all;
+    }
+    let (ox, oy, oz) = e.pos.origin();
+    let size = CS as f32 * e.pos.cell() as f32;
+    let mut d2 = 0.0;
+    for (o, c) in [(ox, eye[0]), (oy, eye[1]), (oz, eye[2])] {
+        let (lo, hi) = (o as f32, o as f32 + size);
+        let g = (lo - c).max(c - hi).max(0.0);
+        d2 += g * g;
+    }
+    let d = d2.sqrt();
+    if d > crate::gpu_cull::CARD_RANGE {
+        e.ranges.far - e.ranges.solid
+    } else if d > crate::gpu_cull::INNER_RANGE {
+        e.ranges.mid - e.ranges.solid
+    } else {
+        all
+    }
+}
+
 pub fn chunk_dist2(pos: &ChunkPos, cam: [f32; 3]) -> f32 {
     let (ox, oy, oz) = pos.origin();
     let half = CS as f32 * pos.cell() as f32 * 0.5;
@@ -1051,6 +1097,8 @@ mod tests {
                 solid: 0,
                 shadow: 0,
                 total: 0,
+                far: 0,
+                mid: 0,
             },
             lamps: Vec::new(),
             slots: [None, None],
