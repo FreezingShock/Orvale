@@ -25,6 +25,7 @@ pub mod ground_color;
 pub mod hud;
 pub mod icon_bake;
 pub mod keys;
+pub mod leaf_index;
 pub mod light_grid;
 pub mod load_log;
 pub mod map;

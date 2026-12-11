@@ -22,6 +22,8 @@ pub const PAGE_VERTICES: u32 = 1 << 21;
 pub const PAGE_SLOTS: u32 = 4096;
 /// Record kinds: opaque geometry (drawn with the world pipeline) and leaves (the leaf pipeline).
 /// Kind k of a page uses record and argument indices `k * PAGE_SLOTS ..`.
+/// Instance bit 20: the draw is an indexed leaf part (four vertices a quad). Read by `vs_main`.
+pub const INDEXED_BIT: u32 = 1 << 20;
 pub const OPAQUE: usize = 0;
 pub const LEAVES: usize = 1;
 
@@ -294,6 +296,10 @@ pub struct Entry {
     pub first: u32,
     /// Vertices taken from the page: `ranges.total` rounded up to whole quads.
     pub span: u32,
+    /// The leaf part is stored four vertices a quad and drawn with the shared index buffer (leaf_index.rs).
+    pub indexed: bool,
+    /// Vertices skipped between the opaque and the indexed leaf part (0 to 2), for 4-vertex alignment.
+    pub pad: u32,
     pub ranges: Ranges,
     /// World positions of the chunk's lanterns (finest level only). The frame picks the nearest for the light.
     pub lamps: Vec<[f32; 3]>,
@@ -392,6 +398,8 @@ pub struct Pool {
     /// The layout of a page's fringe bind group (group 2 of the chunk pipelines). Set by `configured`.
     fringe_layout: Option<wgpu::BindGroupLayout>,
     pub pages: Vec<Page>,
+    /// The shared indices of the indexed leaf draw, and how many quads they cover.
+    leaf_indices: Option<(wgpu::Buffer, u32)>,
     pub chunks: BTreeMap<ChunkPos, Entry>,
     /// Seconds this pool has run, from `advance`. Used to age the chunks that are assembling.
     clock: f32,
@@ -737,8 +745,22 @@ impl Pool {
         }
         let opaque = ranges.solid > 0;
         let leaves = ranges.total > ranges.solid;
-        let span = ranges.total.div_ceil(6) * 6;
+        // The vertices the chunk really holds: fewer than `ranges.total` when its leaf part is stored four a quad
+        // (leaf_index.rs). Ranges stay counted in the six-vertex stream, which is the index count of the leaf draw.
+        let held = (vertices.len() as u64 / VERTEX_BYTES) as u32;
+        let indexed = leaves && held < ranges.total;
+        if indexed {
+            self.ensure_leaf_indices(device, (ranges.total - ranges.solid) / 6);
+        }
+        // An indexed leaf part starts on a multiple of 4 vertices (up to 2 are skipped), so the shader's quad number
+        // `vertex_index / 4` is the same for the four corners of a card.
+        let span = (held + if indexed { 2 } else { 0 }).div_ceil(6) * 6;
         let (page, first) = self.place(device, span, opaque, leaves);
+        let pad = if indexed {
+            (first + ranges.solid).next_multiple_of(4) - (first + ranges.solid)
+        } else {
+            0
+        };
         let (ox, oy, oz) = pos.origin();
         let size = (CS as i32 * pos.cell()) as f32;
         let min = [ox as f32, oy as f32, oz as f32];
@@ -786,7 +808,17 @@ impl Pool {
         log_insert(self.clock, !self.instant, pos, start, rise, hidden);
         let counts = [ranges.solid, ranges.total - ranges.solid];
         let p = &mut self.pages[page];
-        queue.write_buffer(&p.vertices, first as u64 * VERTEX_BYTES, vertices);
+        if indexed {
+            let split = (ranges.solid as u64 * VERTEX_BYTES) as usize;
+            queue.write_buffer(&p.vertices, first as u64 * VERTEX_BYTES, &vertices[..split]);
+            queue.write_buffer(
+                &p.vertices,
+                (first + ranges.solid + pad) as u64 * VERTEX_BYTES,
+                &vertices[split..],
+            );
+        } else {
+            queue.write_buffer(&p.vertices, first as u64 * VERTEX_BYTES, vertices);
+        }
         if self.blend && !fringe.is_empty() {
             queue.write_buffer(
                 &p.fringe,
@@ -849,6 +881,8 @@ impl Pool {
                 page,
                 first,
                 span,
+                indexed,
+                pad,
                 ranges,
                 lamps,
                 slots,
@@ -864,6 +898,20 @@ impl Pool {
     }
 
     /// Takes a chunk off the pool. Its records are zeroed, so the culler never draws the freed range.
+    /// Makes sure the shared leaf index buffer covers `quads` quads (it only grows).
+    fn ensure_leaf_indices(&mut self, device: &wgpu::Device, quads: u32) {
+        if self.leaf_indices.as_ref().is_some_and(|(_, n)| *n >= quads) {
+            return;
+        }
+        let quads = quads.max(4096).next_power_of_two();
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("leaf quad indices"),
+            contents: bytemuck::cast_slice(&crate::leaf_index::pattern(quads)),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        self.leaf_indices = Some((buffer, quads));
+    }
+
     pub fn remove(&mut self, queue: &wgpu::Queue, pos: ChunkPos) {
         let Some(e) = self.chunks.remove(&pos) else {
             return;
@@ -989,6 +1037,23 @@ impl Pool {
             .sum()
     }
 
+    /// One chunk in the shadow pass: its opaque part and the leaf faces (`ranges.shadow`), bound to the page already.
+    pub fn draw_shadow(&self, pass: &mut wgpu::RenderPass<'_>, e: &Entry) {
+        match (&self.leaf_indices, e.indexed) {
+            (Some((indices, _)), true) => {
+                if e.ranges.solid > 0 {
+                    pass.draw(e.first..e.first + e.ranges.solid, 0..1);
+                }
+                if e.ranges.shadow > e.ranges.solid {
+                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                    let at = (e.first + e.ranges.solid + e.pad) as i32;
+                    pass.draw_indexed(0..e.ranges.shadow - e.ranges.solid, at, 0..1);
+                }
+            }
+            _ => pass.draw(e.first..e.first + e.ranges.shadow, 0..1),
+        }
+    }
+
     /// CPU path: one direct draw per visible chunk, of its opaque part or its leaf part. Returns the
     /// number of draw calls.
     pub fn draw_visible(
@@ -1007,7 +1072,7 @@ impl Pool {
             let (first, count) = if kind == OPAQUE {
                 (e.first, e.ranges.solid)
             } else {
-                (e.first + e.ranges.solid, leaf_count(e, cam))
+                (e.first + e.ranges.solid + e.pad, leaf_count(e, cam))
             };
             if count == 0 {
                 continue;
@@ -1021,7 +1086,17 @@ impl Pool {
             }
             // The instance carries the level of detail (for the shaders' ring crossfade), the chunk's rise and its rim glow.
             let inst = instance_code(e.pos.lod as u32, e.rise, e.glow);
-            pass.draw(first..first + count, inst..inst + 1);
+            match (&self.leaf_indices, kind == LEAVES && e.indexed) {
+                (Some((indices, _)), true) => {
+                    // Four vertices a quad from `first`; the index count is the six-vertex count, so the trim
+                    // (a prefix of whole quads) works as before.
+                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                    // Bit 20 of the instance tells vs_main to take the quad number as vertex_index / 4.
+                    let inst = inst | INDEXED_BIT;
+                    pass.draw_indexed(0..count, first as i32, inst..inst + 1);
+                }
+                _ => pass.draw(first..first + count, inst..inst + 1),
+            }
             calls += 1;
         }
         calls
@@ -1093,6 +1168,8 @@ mod tests {
             page: 0,
             first: 0,
             span: 0,
+            indexed: false,
+            pad: 0,
             ranges: Ranges {
                 solid: 0,
                 shadow: 0,

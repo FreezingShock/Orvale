@@ -76,7 +76,7 @@ impl Gpu {
                     continue;
                 }
                 pass.set_vertex_buffer(0, self.pool.pages[e.page].vertices.slice(..));
-                pass.draw(e.first..e.first + e.ranges.shadow, 0..1);
+                self.pool.draw_shadow(&mut pass, e);
             }
         }
         lap.end(crate::frame_stats::SHADOW);
