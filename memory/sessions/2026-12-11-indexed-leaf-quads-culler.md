@@ -11,3 +11,6 @@
 
 ## Next
 - PC batch step 8. Free empty pool pages.
+
+## Pool page trim (`TERRANE_POOL_TRIM=1`, default off)
+- `Pool::trim` (run on each insert) gives a non-first page's vertex and fringe buffers back after 20 s of pool time with no chunk in it (about 38 MB a page); the retired page is reused first when a page is needed. Unit test covers the page bookkeeping. Verified only that a capture with the toggle on runs without a validation error and the pool is unchanged when no page empties. The size of the saving after a real flight is NOT measured (the software renderer cannot fly far enough); expect it to be small when the view stays full. Needs a PC flight with `TERRANE_MEM_LOG`.

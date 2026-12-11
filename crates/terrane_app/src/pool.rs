@@ -24,6 +24,8 @@ pub const PAGE_SLOTS: u32 = 4096;
 /// Kind k of a page uses record and argument indices `k * PAGE_SLOTS ..`.
 /// Instance bit 20: the draw is an indexed leaf part (four vertices a quad). Read by `vs_main`.
 pub const INDEXED_BIT: u32 = 1 << 20;
+/// Seconds of pool time an empty page waits before `trim` gives its buffers back.
+const TRIM_AFTER: f32 = 20.0;
 pub const OPAQUE: usize = 0;
 pub const LEAVES: usize = 1;
 
@@ -103,6 +105,22 @@ impl RangeAlloc {
 
     pub fn reset(&mut self) {
         self.free = vec![(0, self.capacity)];
+    }
+
+    /// True when the page holds no chunk at all (and has not been retired).
+    pub fn is_empty(&self) -> bool {
+        self.capacity > 0 && self.free == [(0, self.capacity)]
+    }
+
+    /// True for a page whose big buffers were given back (see `Pool::trim`).
+    pub fn is_retired(&self) -> bool {
+        self.capacity == 0
+    }
+
+    /// Takes the whole page out of use: nothing fits any more.
+    fn retire(&mut self) {
+        self.capacity = 0;
+        self.free.clear();
     }
 
     /// Units not taken by any range.
@@ -209,6 +227,8 @@ pub struct Page {
     pub fringe_bind: wgpu::BindGroup,
     ranges: RangeAlloc,
     slots: [SlotAlloc; 2],
+    /// Pool clock time since which no chunk lived in this page (`Pool::trim`).
+    empty_since: Option<f32>,
 }
 
 impl Page {
@@ -272,6 +292,7 @@ impl Page {
             ),
             ranges: RangeAlloc::new(vertices),
             slots: [SlotAlloc::new(PAGE_SLOTS), SlotAlloc::new(PAGE_SLOTS)],
+            empty_since: None,
         }
     }
 
@@ -745,6 +766,7 @@ impl Pool {
         }
         let seen = self.on_screen(pos);
         self.remove(queue, pos);
+        self.trim(device);
         if ranges.total == 0 {
             return;
         }
@@ -917,6 +939,31 @@ impl Pool {
     }
 
     /// Takes a chunk off the pool. Its records are zeroed, so the culler never draws the freed range.
+    /// `TERRANE_POOL_TRIM=1` (default off): a page other than the first that has held no chunk for `TRIM_AFTER`
+    /// seconds of pool time gives its vertex and fringe buffers back (about 38 MB), so memory follows the view
+    /// after a flight. The page stays in the list as a tiny retired page, and the next page the pool needs reuses it.
+    fn trim(&mut self, device: &wgpu::Device) {
+        static ON: OnceLock<bool> = OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var("TERRANE_POOL_TRIM").as_deref() == Ok("1")) {
+            return;
+        }
+        let Some(layout) = self.fringe_layout.as_ref() else {
+            return;
+        };
+        let clock = self.clock;
+        for p in self.pages.iter_mut().skip(1) {
+            if !p.ranges.is_empty() {
+                p.empty_since = None;
+                continue;
+            }
+            let since = *p.empty_since.get_or_insert(clock);
+            if clock - since >= TRIM_AFTER {
+                *p = Page::new(device, layout, 6, self.blend);
+                p.ranges.retire();
+            }
+        }
+    }
+
     /// Makes sure the shared leaf index buffer covers `quads` quads (it only grows).
     fn ensure_leaf_indices(&mut self, device: &wgpu::Device, quads: u32) {
         if self.leaf_indices.as_ref().is_some_and(|(_, n)| *n >= quads) {
@@ -989,6 +1036,15 @@ impl Pool {
             .fringe_layout
             .as_ref()
             .expect("Pool::configured sets the fringe layout");
+        // A page whose big buffers were given back (`trim`) is the first to come back.
+        if let Some(i) = self.pages.iter().position(|p| p.ranges.is_retired()) {
+            self.pages[i] = Page::new(device, layout, PAGE_VERTICES.max(vertices), self.blend);
+            let first = self.pages[i]
+                .ranges
+                .alloc(vertices)
+                .expect("a new page fits the chunk");
+            return (i, first);
+        }
         self.pages.push(Page::new(
             device,
             layout,
@@ -1384,6 +1440,19 @@ mod tests {
         a.free(z, 30);
         assert_eq!(a.free_total(), 100);
         assert_eq!(a.alloc(100), Some(0));
+    }
+
+    #[test]
+    fn a_page_is_empty_only_when_every_range_is_back_and_retired_pages_take_nothing() {
+        let mut r = RangeAlloc::new(60);
+        assert!(r.is_empty());
+        let a = r.alloc(12).unwrap();
+        assert!(!r.is_empty());
+        r.free(a, 12);
+        assert!(r.is_empty());
+        r.retire();
+        assert!(r.is_retired() && !r.is_empty());
+        assert!(r.alloc(6).is_none());
     }
 
     #[test]
