@@ -243,6 +243,7 @@ Timing numbers depend on the machine. Record the core count and the seed with an
 | --- | --- |
 | `tools/memory_index.sh decisions [keyword]` | Lists decision files: file, status, title. Keyword matches the name or any line |
 | `tools/memory_index.sh sessions [keyword]` | Lists session logs, newest first, archive included: file, title |
+| `tools/verify_cloud.sh [--digest] [--tests] [--lint] [--bench] [--callgrind] [--app] [--captures] [--all] [VAR=VALUE ...]` | Cloud half of `docs/audits/VERIFY_PLAN_2026-12-11.md`: digests, test counts, warnings, quads, parbench, callgrind, headless scripts and captures, written to `target/verify/<commit>/summary.txt`. `--compare A B` prints the keys that differ with the % change |
 | `tools/make_shortcut.ps1` | Refreshes the Orvale desktop shortcut with the cairn icon. `scripts/update_and_run.bat` runs it |
 
 ## Tests and builds

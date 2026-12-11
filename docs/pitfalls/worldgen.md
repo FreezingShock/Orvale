@@ -74,3 +74,7 @@ a landmark or the spawn plaza's ground. The always-read rules are in `PITFALLS.m
 - **Lazy noise saves nothing when the branch always runs.** Moving two palette fbm calls into their branches left Ir unchanged (318.36G vs 318.37G). Instead: Check the branch rate with a count before making a noise call lazy.
 
 - **Village state blocks and the coarse fallback.** A roof stair is a state block: at the finest level it takes the cell over, but a coarse level reads only village.rs block(), so a cell with no block there vanishes at distance (the market awning did when it became stairs, only its counter stayed). Instead: Keep the plain block in block() under a state block that matters at a distance, and let the test that checks state cells sit in clear air skip stair cells. Checked: orvale_core tests, headless captures on seed 7.
+
+- **A derived cost figure needs its own count.** The 11 Dec audit said shape ran about 7 times per column by dividing all shape calls by columns built; the real cause was a 7-block shore ring (about 2,116 samples per 1,024-column set). Instead: Count the thing you claim (calls per set from callgrind's caller list), not a ratio of two totals.
+
+- **bench 7 understates cache wins.** bench builds a fresh World for each build order, so a cache shared between column sets (TERRANE_RING_FROM_CACHE) gets few hits there; Ir fell only 3.3%. Instead: Judge a cross-chunk cache on parbench and the PC load log as well as callgrind bench.
