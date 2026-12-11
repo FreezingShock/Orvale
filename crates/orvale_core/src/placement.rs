@@ -87,11 +87,21 @@ pub fn ground_tint(biome: Biome) -> [u8; 3] {
     }
 }
 
-/// The distinct ground colours of `BIOMES`, in a fixed order.
+/// The colour of a biome's grass plants (tufts and tall grass). Same as `ground_tint`, except on the beach: its
+/// ground is sand, so the sand colour turned its grass pale grey (the screenshot of 11 Dec 2026). Beach plants take
+/// the standard meadow green instead. Only plants use this, so the sand ground and `Column.grass` stay as they were.
+pub fn plant_tint(biome: Biome) -> [u8; 3] {
+    match biome {
+        Biome::Beach => COLORS[grass_for(Biome::Meadow) as usize],
+        _ => ground_tint(biome),
+    }
+}
+
+/// The distinct plant colours of `BIOMES`, in a fixed order.
 pub fn tints() -> Vec<[u8; 3]> {
     let mut out: Vec<[u8; 3]> = Vec::new();
     for b in BIOMES {
-        let t = ground_tint(b);
+        let t = plant_tint(b);
         if !out.contains(&t) {
             out.push(t);
         }
@@ -299,7 +309,8 @@ fn rules(biome: Biome) -> Option<Rules> {
             flower_lo: 0.55,
             lush: 0.0,
             fill: (0.10, 0.35),
-            mix: &[("grass_dry", 100)],
+            // The same tinted tall and short grass as a placed tuft (see `plant_tint`), not the beige `grass_dry`.
+            mix: &[("grass_tall", 58), ("grass_short", 42)],
             flowers: 0.0,
             flower_mix: &[],
         },
@@ -456,7 +467,7 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
     } else {
         1
     };
-    let tint = tinted.then(|| ground_tint(c.biome));
+    let tint = tinted.then(|| plant_tint(c.biome));
     Some(Placed { name, tint, step })
 }
 
@@ -475,7 +486,7 @@ pub fn placed_grass(seed: u64, x: i32, z: i32, c: &Column) -> Placed {
     } else {
         1
     };
-    let tint = tinted.then(|| ground_tint(c.biome));
+    let tint = tinted.then(|| plant_tint(c.biome));
     Placed { name, tint, step }
 }
 
@@ -690,7 +701,7 @@ mod tests {
         let idx = SpriteIndex::new();
         for b in BIOMES {
             for (name, _) in counts(b) {
-                let tint = TINTED.contains(&name).then(|| ground_tint(b));
+                let tint = TINTED.contains(&name).then(|| plant_tint(b));
                 assert!(
                     idx.get(name, tint, 0).is_some() || idx.get(name, tint, 1).is_some(),
                     "{b:?} {name}"
@@ -767,6 +778,43 @@ mod tests {
             }
         }
         assert!(generated > 0, "snow grows some grass to check");
+    }
+
+    /// Beach grass is the meadow green, generated and placed alike, and never the untinted beige `grass_dry` or
+    /// the sand colour. Checked on sand columns from three seeds.
+    #[test]
+    fn beach_grass_is_meadow_green_generated_and_placed_alike() {
+        let green = COLORS[grass_for(Biome::Meadow) as usize];
+        assert_ne!(
+            green,
+            COLORS[grass_for(Biome::Beach) as usize],
+            "beach plants must not be sand-coloured"
+        );
+        let c = column(Biome::Beach);
+        let mut generated = 0;
+        for seed in [7u64, 2026, 99] {
+            let plan = WorldPlan::new(seed);
+            for x in 0..200 {
+                for z in 0..200 {
+                    if let Some(p) = place(seed, &plan, x, z, &c) {
+                        generated += 1;
+                        assert_ne!(p.name, "grass_dry", "beige grass on the beach at {x},{z}");
+                        assert_eq!(
+                            p.tint,
+                            Some(green),
+                            "generated beach grass is not meadow green"
+                        );
+                        let placed = placed_grass(seed, x, z, &c);
+                        assert_eq!(
+                            placed.tint,
+                            Some(green),
+                            "placed beach grass is not meadow green"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(generated > 0, "the beach grows some grass to check");
     }
 }
 
