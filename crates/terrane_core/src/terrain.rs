@@ -266,7 +266,7 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     let low = (1.0 - mountains) * (1.0 - inland) * smoothstep(sea - 1.0, sea + 3.0, h);
     if low > 0.0 {
         let dip = (value(seed ^ salt::LOW_RELIEF, x * 0.012, z * 0.012) - 0.5) * 14.0 * low;
-        h = (h + dip).max(sea as f32 + 1.0);
+        h = (h + dip).max(sea + 1.0);
     }
     let land = smoothstep(sea + 2.0, sea + 8.0, h);
     // The broad height: continents and mountains, without the hills. The wet flats and lakes are gated on it, not
