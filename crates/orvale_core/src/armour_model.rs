@@ -8,7 +8,7 @@
 //! The pieces are indexed like `gameplay::item::Armour`: helmet, chestplate, leggings, boots.
 
 use crate::character::{articulate, dwarf, dwarf_base, Kind, Rgb};
-use terrane_core::anim::{Cell, Rig, ARM_L, ARM_R, HEAD, LEG_L, LEG_R, TORSO};
+use terrane_core::anim::{Cell, Rig, ARM_L, ARM_R, HEAD, HIPS, LEG_L, LEG_R, TORSO};
 
 /// Colours and the look of one set.
 struct Style {
@@ -63,10 +63,10 @@ pub fn worn_sets(eq: &crate::gameplay::profile::Equipment) -> [Option<u8>; 4] {
 }
 
 /// Cells of one part while it is being built, so a later piece replaces an earlier one at the same position.
-struct Shell(std::collections::BTreeMap<[i16; 3], Rgb>);
+pub struct Shell(pub std::collections::BTreeMap<[i16; 3], Rgb>);
 
 impl Shell {
-    fn fill(&mut self, a: [i16; 3], b: [i16; 3], rgb: Rgb) {
+    pub fn fill(&mut self, a: [i16; 3], b: [i16; 3], rgb: Rgb) {
         for x in a[0].min(b[0])..=a[0].max(b[0]) {
             for y in a[1].min(b[1])..=a[1].max(b[1]) {
                 for z in a[2].min(b[2])..=a[2].max(b[2]) {
@@ -75,7 +75,7 @@ impl Shell {
             }
         }
     }
-    fn set(&mut self, x: i16, y: i16, z: i16, rgb: Rgb) {
+    pub fn set(&mut self, x: i16, y: i16, z: i16, rgb: Rgb) {
         self.0.insert([x, y, z], rgb);
     }
 }
@@ -187,10 +187,54 @@ fn boots(ll: &mut Shell, lr: &mut Shell, s: &Style) {
 /// The dwarf with armour merged in. `worn` holds the set index (see `SET_KEYS`) for helmet, chestplate, leggings
 /// and boots; `None` leaves that slot bare.
 pub fn dwarf_armoured(kind: Kind, worn: [Option<u8>; 4]) -> Rig {
+    dwarf_worn(
+        kind,
+        Worn {
+            armour: worn,
+            gear: [None; 4],
+        },
+    )
+}
+
+/// Everything the dwarf wears, as small indexes, so a model can be built once and kept for each outfit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Worn {
+    /// Set index (`SET_KEYS`) for helmet, chestplate, leggings and boots.
+    pub armour: [Option<u8>; 4],
+    /// Index into `gameplay::equipment::ALL` for necklace, cloak, belt and gloves (`equipment_wear::worn_gear`).
+    pub gear: [Option<u8>; 4],
+}
+
+impl Worn {
+    /// What the profile's figure has on.
+    pub fn of(eq: &crate::gameplay::profile::Equipment) -> Worn {
+        Worn {
+            armour: worn_sets(eq),
+            gear: crate::equipment_wear::worn_gear(eq),
+        }
+    }
+
+    /// Armour only, as the capture showcases give it.
+    pub fn armour(armour: [Option<u8>; 4]) -> Worn {
+        Worn {
+            armour,
+            gear: [None; 4],
+        }
+    }
+
+    pub fn is_bare(&self) -> bool {
+        self.armour.iter().chain(&self.gear).all(Option::is_none)
+    }
+}
+
+/// The dwarf with armour and equipment merged in: armour first, then the worn gear fitted over it.
+pub fn dwarf_worn(kind: Kind, outfit: Worn) -> Rig {
+    let worn = outfit.armour;
     let mut rig = dwarf_base(kind);
-    if worn.iter().all(Option::is_none) {
+    if outfit.is_bare() {
         return articulate(rig, kind);
     }
+    let mut hips = take(&mut rig, HIPS);
     let (mut head, mut torso) = (take(&mut rig, HEAD), take(&mut rig, TORSO));
     let (mut al, mut ar) = (take(&mut rig, ARM_L), take(&mut rig, ARM_R));
     let (mut ll, mut lr) = (take(&mut rig, LEG_L), take(&mut rig, LEG_R));
@@ -206,7 +250,17 @@ pub fn dwarf_armoured(kind: Kind, worn: [Option<u8>; 4]) -> Rig {
     if let Some(i) = worn[3] {
         boots(&mut ll, &mut lr, &style(i as usize));
     }
+    crate::equipment_wear::dress(
+        &mut crate::equipment_wear::Body {
+            torso: &mut torso,
+            hips: &mut hips,
+            arm_l: &mut al,
+            arm_r: &mut ar,
+        },
+        outfit.gear,
+    );
     for (j, s) in [
+        (HIPS, hips),
         (HEAD, head),
         (TORSO, torso),
         (ARM_L, al),

@@ -1282,7 +1282,7 @@ impl App {
             None => preview::Aim::default(),
         };
         let pose = self.hud.preview.step(aim, facing, now);
-        let worn = orvale_core::armour_model::worn_sets(&self.profile.equipment);
+        let worn = orvale_core::armour_model::Worn::of(&self.profile.equipment);
         frame.preview_figure(
             self.character.model_worn(self.character.kind, worn),
             &pose,
