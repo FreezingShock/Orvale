@@ -197,7 +197,7 @@ pub struct Settings {
     /// values, so turning it off restores them. Read through `effective_*`, never directly, when drawing.
     pub battery_saver: bool,
     /// Turn the battery saver on by itself while the Mac runs on battery (macOS only; `pmset` reports the power
-    /// source). On by default on macOS, a no-op elsewhere.
+    /// source). Opt-in (off by default): it was on by default on macOS and capped 8 GB Airs at 30 fps unasked. A no-op off macOS.
     pub auto_battery_saver: bool,
 }
 
@@ -249,7 +249,7 @@ impl Default for Settings {
             shift_bar: 0,
             frame_cap: 0,
             battery_saver: false,
-            auto_battery_saver: cfg!(target_os = "macos"),
+            auto_battery_saver: false,
         }
     }
 }
@@ -816,6 +816,13 @@ mod tests {
             (saver.cloud_quality, saver.leaf_quality, saver.frame_cap),
             (2, 3, 2)
         );
+    }
+
+    #[test]
+    fn battery_saver_is_opt_in_by_default() {
+        let d = Settings::default();
+        assert!(!d.battery_saver && !d.auto_battery_saver);
+        assert!(!d.saver_on(true));
     }
 
     #[test]
