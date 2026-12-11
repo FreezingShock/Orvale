@@ -13,7 +13,7 @@ a share of that mix, not of one real load.
 | Inclusive | Function | Notes |
 | --- | --- | --- |
 | 53.0% | `Generator::columns` | Column sets: height, water, biome per column. |
-| 40.1% | `Terrain::shape` | Called 13.5M times; it calls `base_parts` (and so `fbm`) each time. |
+| 40.1% | `Terrain::shape` | Called 13.5M times (11.0M from `Generator::columns`); it calls `base_parts` (and so `fbm`) each time. |
 | 27.0% | `Shared::mesh_from` | Meshing, 15,280 chunk meshes. |
 | 23.9% | `mesh_padded_core` | Bit-mask faces, AO and greedy merge; 21.9% is its own self time. |
 | 21.9% | `Terrain::column_full` | |
@@ -36,7 +36,7 @@ rule in `CLAUDE.md` is "bench before and after"; this shows it was skipped.
 | # | Finding | Evidence | Tag | Effort | Risk |
 | --- | --- | --- | --- | --- | --- |
 | 1 | The beach test reads 8 extra heights per low column. The comment says "stays rare"; on the seed 7 view it is 6.5% of all instructions. It runs for every column 0 to 2 blocks above the sea with coarse height under 51, which near the spawn plain is most of them. | `terrain.rs:682` `near_ocean`, called at `terrain.rs:1064`; callgrind: 24.1G inclusive, 5.8M `base_parts` calls | Fix | S to M | Changes biome labels if done wrong: digest check required |
-| 2 | `Terrain::shape` runs about 7 times per column of each chunk build (13.5M calls for about 2M columns). Each call evaluates `base_parts` and its fbm octaves again. The per-thread surface memo (`TERRANE_SURFACE_MEMO`) cut Ir 8.5% but made the PC load 4 to 7% slower. A memo scoped to one chunk build (a grid filled once, read by the later passes), not per thread, is the untested option. | callgrind callers of `base_parts`: `shape` 67.6G inclusive; `AUDIT_LOAD_2026-12-09.md` memo results | Fix, behind a toggle | M | Same values by construction; digest check |
+| 2 | Neighbouring column sets recompute each other's heights: each level 0 set reads about 2,116 heights for 1,024 columns, because the shore grid reaches 7 blocks past its edge. Corrected on 11 Dec: an earlier version of this row said "about 7 times per column". That figure divided total `shape` calls by columns built and was wrong. Detail and fix: `AUDIT_WORLDGEN_2026-12-11.md` #1. | callgrind: `Generator::columns` to `shape`, 11.0M calls over 5,784 sets | Fix, behind a toggle | M | Same values if the cache equality holds; digest check |
 | 3 | Load cost grew 11% since 10 Dec with no bench in the PRs that added it. | This page versus `AUDIT_LOAD_2026-12-09.md` | Fix (process) | S | None |
 | 4 | About 7 zeroed buffers per chunk mesh (108,923 calls, 6.8G Ir). Thread-local reuse would remove the zeroing that is not needed. | callgrind `memset` callers: 5.7G from an unnamed alloc site, 1.0G from `mesh_padded_core` | Defer | S | Low |
 | 5 | The hole counter checks only the centre column of a dropped chunk (`opens_hole`, `ground_is_bare`). A drop that leaves a corner of ground bare is not counted. So `expect holes 0` can pass with a partial hole on screen. The PRIORITIES gate says "zero holes, judged by eye" for the same reason. | `worker.rs:1813` `opens_hole`, `worker.rs:1792` `ground_is_bare` | Fix (test tool) | S to M | None to gameplay; only the check |
