@@ -818,18 +818,19 @@ impl Terrain {
         let seed = self.plan.seed;
         let BaseParts {
             h: base,
-            hills,
-            amp,
             mountains,
             extra,
+            ..
         } = base_parts(seed, x, z);
         // Trail distance first: a trail fords a river on a low causeway instead of dropping into it, and the rare
         // landforms sink away where a trail passes.
-        let td = if trails {
-            self.plan.trail_distance_within(x, z, 12.0)
+        let trail = if trails {
+            self.plan.trail_ground_within(x, z, 12.0)
         } else {
-            f32::MAX
+            None
         };
+        let td = trail.map_or(f32::MAX, |(d, _)| d);
+        let trail_profile = trail.map(|(_, ph)| ph);
         let keep = smoothstep(3.0, 12.0, td);
         let mut h = base + extra * keep;
         h = offshore(seed, x, z, h);
@@ -892,9 +893,11 @@ impl Terrain {
         let on_trail = cover == crate::trail::Cover::Path && h > water as f32 + 0.5;
         let trail_coarse = cover == crate::trail::Cover::Coarse && h > water as f32 + 0.5;
         let trail_near = td < crate::trail::EDGE_REACH && crate::trail::near_path(seed, x, z, td);
-        if td < 12.0 {
-            let smooth = h - (hills - fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, 1)) * amp;
-            h += (smooth - h) * (1.0 - smoothstep(2.0, 12.0, td));
+        // Near a walkable trail the ground is pulled to the trail's profile (see `plan::trail_segments`), which
+        // is the same at every column across the trail, so the path climbs at a limited grade and never jumps.
+        // Full strength inside 8 blocks, where the path and its fade sit, so no path tile mixes in raw ground.
+        if let Some(ph) = trail_profile.filter(|_| td < 12.0) {
+            h += (ph - h) * (1.0 - smoothstep(3.0, 12.0, td));
         }
         // Landmarks: pull the ground to the height the structure needs, fading out with distance.
         for lm in &self.plan.landmarks {
