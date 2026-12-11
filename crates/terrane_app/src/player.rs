@@ -30,7 +30,7 @@ const EPS: f32 = 1e-4;
 /// Radians of turn per mouse count at a sensitivity of 1.0 (see `Settings::mouse_sensitivity`).
 const LOOK_PER_COUNT: f32 = 0.0022;
 /// Pitch limit in radians, just short of straight up and down.
-const PITCH_LIMIT: f32 = 1.5;
+const PITCH_LIMIT: f32 = 1.5533; // 89 degrees, as Minecraft allows (90 would flip the up vector)
 
 /// `u64` words in one chunk's bit array: one bit per cell.
 const WORDS: usize = CS3 / 64;
@@ -271,7 +271,7 @@ const LAND_DIP_MAX: f32 = 0.2;
 const LAND_DIP_DECAY: f32 = 9.0;
 
 /// The camera orbits this far above the feet: just over the figure's head.
-pub const PIVOT_HEIGHT: f32 = 1.55;
+pub const PIVOT_HEIGHT: f32 = 1.62; // eye height, the pivot Minecraft orbits
 
 /// The body's feet for an eye at `eye`.
 fn feet_of(eye: Vec3) -> [f32; 3] {
