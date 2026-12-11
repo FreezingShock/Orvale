@@ -152,7 +152,7 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
         x + (fbm(seed ^ salt::WARP_X, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
         z + (fbm(seed ^ salt::WARP_Z, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
     );
-    let cont = fbm(seed, wx * 0.0011, wz * 0.0011, 4);
+    let cont = fbm(seed, wx * 0.0011, wz * 0.0011, 4) + spawn_bias(seed, x, z);
     let st = landform::styles(landform::climate(seed, x, z));
     let hills = fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, hill_octaves());
     let mountains = smoothstep(0.52, 0.70, cont);
@@ -685,22 +685,20 @@ const MAINLAND_CELL: i32 = 8;
 const MAINLAND_N: usize = (2 * MAINLAND_HALF / MAINLAND_CELL + 1) as usize;
 /// Sunk land is pushed down to this height (under the sea), so the coast of a removed piece is a slope, not a cliff.
 const SUNK_FLOOR: f32 = SEA as f32 - 3.0;
-/// The causeway is a land neck: ground raised to `BRIDGE_LEVEL` within `BRIDGE_HALF` (+ up to `BRIDGE_WIDEN`, by noise
-/// along its length) of its centre line, easing out over `BRIDGE_FALL`. Its coast is wobbled by noise, so it reads as a
-/// peninsula, not a road. At least 24 blocks wide.
-const BRIDGE_LEVEL: f32 = SEA as f32 + 2.0;
-const BRIDGE_HALF: f32 = 12.0;
-const BRIDGE_WIDEN: f32 = 6.0;
-const BRIDGE_FALL: f32 = 28.0;
-const BRIDGE_WOBBLE: f32 = 10.0;
+/// Spawn land (Nate, 11 Dec 2026): a big irregular landmass round the origin, so spawn never stands on a small islet.
+/// The continent noise gets a bias inside a warped disc (`SPAWN_BIAS` at its heart, fading between `SPAWN_LAND_IN` and
+/// `SPAWN_LAND_OUT`), so the ground there is normal land with its own hills, trees and biomes, and the coast is where
+/// the warp puts it, not a circle.
+const SPAWN_BIAS: f32 = 0.3;
+const SPAWN_LAND_IN: f32 = 260.0;
+const SPAWN_LAND_OUT: f32 = 460.0;
+const SPAWN_LAND_WARP: f32 = 220.0;
 
 /// The mainland window for one seed. Built once per thread and seed, from the raw land (`raw_offshore`), so it does
 /// not depend on chunk load order.
 pub(crate) struct Mainland {
     /// Per grid cell (row-major, `MAINLAND_N` wide): true where the land is sunk.
     removed: Vec<bool>,
-    /// Causeway from spawn to the nearest kept land, as (x0, z0, x1, z1). Only when spawn is at sea.
-    bridge: Option<[f32; 4]>,
 }
 
 thread_local! {
@@ -846,23 +844,7 @@ fn build_mainland(seed: u64) -> Mainland {
             }
         }
     }
-    // Spawn needs a causeway unless the land under it was kept with the mainland.
-    let bridge = if reached[origin_p] {
-        None
-    } else {
-        (0..n * n)
-            .filter(|&p| land[p] && !removed[p])
-            .min_by(|&a, &b| {
-                let (ax, az) = at(a);
-                let (bx, bz) = at(b);
-                (ax * ax + az * az).total_cmp(&(bx * bx + bz * bz))
-            })
-            .map(|p| {
-                let (x, z) = at(p);
-                [0.0, 0.0, x, z]
-            })
-    };
-    Mainland { removed, bridge }
+    Mainland { removed }
 }
 
 impl Mainland {
@@ -895,17 +877,14 @@ pub fn on_mainland(seed: u64, x: f32, z: f32) -> bool {
     mainland(seed).sunk(x, z) < 0.01 && coarse_height(seed, x, z) >= SEA as f32 + 1.0
 }
 
-/// Distance from (x, z) to the segment `[ax, az, bx, bz]`, and how far along it the nearest point is.
-fn dist_to_segment(x: f32, z: f32, [ax, az, bx, bz]: [f32; 4]) -> (f32, f32) {
-    let (dx, dz) = (bx - ax, bz - az);
-    let len2 = dx * dx + dz * dz;
-    let t = if len2 > 0.0 {
-        (((x - ax) * dx + (z - az) * dz) / len2).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let (px, pz) = (ax + t * dx - x, az + t * dz - z);
-    ((px * px + pz * pz).sqrt(), t * len2.sqrt())
+/// The continent bias for spawn land at (x, z): 0 away from the origin, `SPAWN_BIAS` inside the warped disc.
+fn spawn_bias(seed: u64, x: f32, z: f32) -> f32 {
+    let r = (x * x + z * z).sqrt();
+    if r > SPAWN_LAND_OUT + SPAWN_LAND_WARP {
+        return 0.0;
+    }
+    let d = r + (fbm(seed ^ salt::SPAWN_LAND, x * 0.0025, z * 0.0025, 3) - 0.5) * 2.0 * SPAWN_LAND_WARP;
+    SPAWN_BIAS * (1.0 - smoothstep(SPAWN_LAND_IN, SPAWN_LAND_OUT, d))
 }
 
 /// The sea floor and its basins, applied to the raw land height `h`, then the mainland window. Landmarks, trails and
@@ -914,27 +893,12 @@ fn offshore(seed: u64, x: f32, z: f32, h: f32) -> f32 {
     shape_mainland(seed, x, z, raw_offshore(seed, x, z, h))
 }
 
-/// Sinks land outside the mainland and raises the spawn causeway. Sinking comes first, so a causeway over a removed
-/// piece stands on its own ground.
+/// Sinks land outside the mainland window. A pure function of (seed, x, z).
 fn shape_mainland(seed: u64, x: f32, z: f32, mut h: f32) -> f32 {
     let m = mainland(seed);
     let sunk = m.sunk(x, z);
     if sunk > 0.0 && h > SUNK_FLOOR {
         h -= sunk * (h - SUNK_FLOOR);
-    }
-    if let Some(seg) = m.bridge {
-        let (d, along) = dist_to_segment(x, z, seg);
-        let reach = BRIDGE_HALF + BRIDGE_WIDEN + BRIDGE_FALL + BRIDGE_WOBBLE;
-        if d < reach {
-            // The neck's half-width swells and narrows along its length, and its coast is wobbled, so it is a
-            // peninsula with a natural outline rather than a straight strip.
-            let widen = BRIDGE_WIDEN * value(seed ^ salt::MAINLAND_NECK, along * 0.006, 0.0);
-            let wobble = (fbm(seed ^ salt::MAINLAND_NECK_EDGE, x * 0.02, z * 0.02, 2) - 0.5) * BRIDGE_WOBBLE;
-            let b = 1.0 - smoothstep(BRIDGE_HALF + widen, BRIDGE_HALF + widen + BRIDGE_FALL, d + wobble);
-            if b > 0.0 {
-                h += b * (h.max(BRIDGE_LEVEL) - h);
-            }
-        }
     }
     h
 }

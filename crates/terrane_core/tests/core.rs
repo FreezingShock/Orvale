@@ -66,11 +66,12 @@ fn generation_is_deterministic_and_order_free() {
     for p in &ps {
         assert_eq!(a.chunk(*p).clone(), b.chunk(*p).clone());
     }
+    // A chunk well out from spawn: the spawn landmass (11 Dec 2026) is the same for every seed near the origin.
     assert_ne!(
         World::new(43, 1 << 28, None)
-            .chunk(ChunkPos::new(0, 0, 1, 0))
+            .chunk(ChunkPos::new(0, 30, 1, 0))
             .clone(),
-        a.chunk(ChunkPos::new(0, 0, 1, 0)).clone()
+        a.chunk(ChunkPos::new(0, 30, 1, 0)).clone()
     );
 }
 #[test]
