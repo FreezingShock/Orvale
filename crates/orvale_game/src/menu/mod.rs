@@ -53,6 +53,7 @@ pub enum Page {
 pub enum Tab {
     #[default]
     Graphics,
+    Performance,
     Sound,
     Controls,
     Interface,
@@ -337,6 +338,7 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "versions" | "updates" => Some((Page::Updates, Tab::Graphics)),
         "season" => Some((Page::Season, Tab::Graphics)),
         "options" => Some((Page::Options, Tab::Graphics)),
+        "options_performance" | "options_perf" => Some((Page::Options, Tab::Performance)),
         "options_sound" => Some((Page::Options, Tab::Sound)),
         "options_controls" | "options_keys" => Some((Page::Options, Tab::Controls)),
         "options_interface" => Some((Page::Options, Tab::Interface)),
