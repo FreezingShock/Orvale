@@ -153,8 +153,6 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
         z + (fbm(seed ^ salt::WARP_Z, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
     );
     let cont = fbm(seed, wx * 0.0011, wz * 0.0011, 4);
-    // The spawn bias lifts the broad height only, so it adds land without adding mountains (which key off `cont`).
-    let lift = spawn_bias(seed, x, z);
     let st = landform::styles(landform::climate(seed, x, z));
     let hills = fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, hill_octaves());
     let mountains = smoothstep(0.52, 0.70, cont);
@@ -198,7 +196,7 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
         0.0
     };
     let mut h = sea
-        + (cont + lift - 0.43) * 130.0
+        + (cont - 0.43) * 130.0
         + (hills - 0.5) * amp
         + swell
         + plain_rough
@@ -688,12 +686,10 @@ const MAINLAND_N: usize = (2 * MAINLAND_HALF / MAINLAND_CELL + 1) as usize;
 /// Sunk land is pushed down to this height (under the sea), so the coast of a removed piece is a slope, not a cliff.
 const SUNK_FLOOR: f32 = SEA as f32 - 3.0;
 /// Spawn land (Nate, 11 Dec 2026): a big irregular landmass round the origin, so spawn never stands on a small islet.
-/// The continent noise gets a bias inside a warped disc (`SPAWN_BIAS` at its heart, fading between `SPAWN_LAND_IN` and
-/// `SPAWN_LAND_OUT`), so the ground there is normal land with its own hills, trees and biomes, and the coast is where
-/// the warp puts it, not a circle.
-const SPAWN_BIAS: f32 = 0.3;
-const SPAWN_LAND_IN: f32 = 200.0;
-const SPAWN_LAND_OUT: f32 = 420.0;
+/// Inside a warped disc (weight 1 at the heart, fading between `SPAWN_LAND_IN` and `SPAWN_LAND_OUT`) the land is lifted
+/// to `SPAWN_LOW`, so the land round spawn is one big lowland piece. Applied in `raw_offshore`, which every sampler uses.
+const SPAWN_LAND_IN: f32 = 260.0;
+const SPAWN_LAND_OUT: f32 = 500.0;
 const SPAWN_LAND_WARP: f32 = 220.0;
 
 /// The mainland window for one seed. Built once per thread and seed, from the raw land (`raw_offshore`), so it does
@@ -879,14 +875,17 @@ pub fn on_mainland(seed: u64, x: f32, z: f32) -> bool {
     mainland(seed).sunk(x, z) < 0.01 && coarse_height(seed, x, z) >= SEA as f32 + 1.0
 }
 
-/// The continent bias for spawn land at (x, z): 0 away from the origin, `SPAWN_BIAS` inside the warped disc.
-fn spawn_bias(seed: u64, x: f32, z: f32) -> f32 {
+/// Lowland level the spawn landmass is lifted to, just above sea.
+const SPAWN_LOW: f32 = SEA as f32 + 6.0;
+
+/// Spawn land weight at (x, z): 1 at the heart, fading out across the warped disc.
+fn spawn_weight(seed: u64, x: f32, z: f32) -> f32 {
     let r = (x * x + z * z).sqrt();
     if r > SPAWN_LAND_OUT + SPAWN_LAND_WARP {
         return 0.0;
     }
     let d = r + (fbm(seed ^ salt::SPAWN_LAND, x * 0.0025, z * 0.0025, 3) - 0.5) * 2.0 * SPAWN_LAND_WARP;
-    SPAWN_BIAS * (1.0 - smoothstep(SPAWN_LAND_IN, SPAWN_LAND_OUT, d))
+    1.0 - smoothstep(SPAWN_LAND_IN, SPAWN_LAND_OUT, d)
 }
 
 /// The sea floor and its basins, applied to the raw land height `h`, then the mainland window. Landmarks, trails and
@@ -907,6 +906,11 @@ fn shape_mainland(seed: u64, x: f32, z: f32, mut h: f32) -> f32 {
 
 /// The sea floor and its basins, applied to the raw land height `h`, before the mainland window.
 fn raw_offshore(seed: u64, x: f32, z: f32, mut h: f32) -> f32 {
+    // Spawn landmass: lift the land round the origin to lowland just above sea, so climate gives forest and meadow.
+    let w = spawn_weight(seed, x, z);
+    if w > 0.0 && h < SPAWN_LOW {
+        h += w * (SPAWN_LOW - h);
+    }
     // Sea floor relief: rises and dips up to 5 blocks, so the seabed is not one smooth bowl.
     // It fades out toward the shore, so the coastline and everything above the sea stay put.
     // Max change keeps h below SEA, so relief never turns a dip into dry land.

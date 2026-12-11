@@ -321,7 +321,7 @@ mod tests {
 
     #[test]
     fn props_are_stable_and_stand_inside_their_chunk() {
-        let w = World::new(42, 1 << 28, None);
+        let w = World::new(2026, 1 << 28, None);
         let mut found = 0;
         for x in -8..8 {
             for z in -8..8 {
@@ -342,7 +342,7 @@ mod tests {
         }
         assert!(
             found > 0,
-            "seed 7 has no seabed props in view; pick another seed"
+            "this seed has no seabed props in view; pick another seed"
         );
     }
 

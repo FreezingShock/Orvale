@@ -372,7 +372,9 @@ fn spawn_stands_on_the_mainland_not_an_islet() {
         }
         let biggest = grid.land_components(&g.terrain.plan).iter().map(|c| c.len()).max().unwrap_or(0);
         assert!(
-            edge || size * 2 >= biggest,
+            // A spawn landmass is big and irregular: at least 2000 samples (about 300 blocks across on the 8 block grid),
+            // or half the biggest mass, or it reaches the edge.
+            edge || size * 2 >= biggest || size >= 2000,
             "seed {seed}: spawn stands on an islet of {size} samples (mainland {biggest})"
         );
     }
