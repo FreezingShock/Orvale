@@ -304,6 +304,12 @@ pub fn mark_shaped(b: BlockId) {
 
 /// The boxes of block `b` from the shape rule, when it is a shaped block and the rule covers it.
 #[inline]
+/// Whether `b` is a shaped block (`mark_shaped`): its collision comes from a shape rule, from its neighbours.
+pub fn is_shaped(b: BlockId) -> bool {
+    let (w, m) = bit_of(b);
+    SHAPED_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
+}
+
 pub fn shaped_boxes(b: BlockId, near: &mut dyn FnMut(i32, i32, i32) -> BlockId) -> Option<Boxes> {
     let (w, m) = bit_of(b);
     if SHAPED_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m == 0 {

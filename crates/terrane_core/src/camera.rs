@@ -5,10 +5,10 @@
 use crate::player::{is_solid, Blocks};
 
 /// Distance from the pivot, in blocks, standing and at full speed.
-pub const DISTANCE: f32 = 4.2;
-pub const DISTANCE_FAST: f32 = 5.0;
-/// How far right of the pivot the camera sits (over the shoulder), in blocks.
-pub const SHOULDER: f32 = 0.55;
+pub const DISTANCE: f32 = 4.0;
+pub const DISTANCE_FAST: f32 = 4.0;
+/// How far right of the pivot the camera sits. Minecraft keeps the camera on the centre line, so 0.
+pub const SHOULDER: f32 = 0.0;
 /// The camera keeps this far from any block, in blocks.
 const CLEARANCE: f32 = 0.22;
 /// How quickly the camera eases back out after a block stopped pulling it in, per second.

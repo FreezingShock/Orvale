@@ -913,9 +913,23 @@ fn step_up(
     feet[1] += drop;
 
     let progress = |f: [f32; 3]| (f[0] - start[0]).powi(2) + (f[2] - start[2]).powi(2);
+    if step_log() {
+        let ok = progress(feet) > progress(normal) + 1e-9;
+        eprintln!(
+            "STEP start {start:?} d {d:?} normal {normal:?} lift {rise:.4} feet {feet:?} drop {drop:.4} landed {landed} {}",
+            if ok { "ACCEPT" } else { "REFUSE: no horizontal gain" }
+        );
+    }
     // Any real gain counts. A step's gain is one frame's walk (small when the body starts from rest at a wall), so
     // a gate of `EPS` in squared distance, about a 1 cm move, refused every stair climbed from a standstill.
     (progress(feet) > progress(normal) + 1e-9).then_some((feet, landed))
+}
+
+/// Whether step-up attempts are printed (`TERRANE_STEP_LOG=1`): one line per attempt with the lift, the move and the
+/// drop, and whether it was taken. For tracing why a stair is not climbed. Read once.
+fn step_log() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_STEP_LOG").is_some_and(|v| v == "1"))
 }
 
 /// A ledge the body can pull itself onto, moving along (`dx`, `dz`): the feet position on top of it, or None.
