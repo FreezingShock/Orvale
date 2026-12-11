@@ -39,7 +39,7 @@ fn main() {
         for j in 0..n {
             for i in 0..n {
                 let (w, h) = grid[j * n + i];
-                if !(w > SEA as i32 && h < w) {
+                if !(w > SEA && h < w) {
                     continue;
                 }
                 let mut touches = false;
@@ -49,13 +49,13 @@ fn main() {
                         continue;
                     }
                     let (nw, nh) = grid[nj as usize * n + ni as usize];
-                    if nw == SEA as i32 && nh < SEA as i32 {
+                    if nw == SEA && nh < SEA {
                         touches = true;
                     }
                 }
                 if touches {
                     mouths += 1;
-                    let ledge = w - SEA as i32;
+                    let ledge = w - SEA;
                     sum_ledge += ledge;
                     if ledge > max_ledge {
                         max_ledge = ledge;

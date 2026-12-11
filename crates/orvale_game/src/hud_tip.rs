@@ -374,7 +374,7 @@ impl Sections {
             let text_h = a.text.size().y;
             p.galley(pos2(x, y), a.text.clone(), Color32::WHITE);
             y += text_h + 2.0;
-            let mut meta = |glyph: &str, tint: [u8; 3], text: &str, y: f32| {
+            let meta = |glyph: &str, tint: [u8; 3], text: &str, y: f32| {
                 terrane_app::menu::sprite::draw_mono(
                     p,
                     orvale_core::glyphs::glyph(glyph),
@@ -594,7 +594,7 @@ fn cached_tip_width(
     if let Some(a) = &c.ability {
         (&a.name, &a.trigger).hash(&mut h);
     }
-    let id = Id::new(("hud_tip_width", h.finish()));
+    let id = Id::unique(("hud_tip_width", h.finish()));
     if let Some(w) = ctx.data(|d| d.get_temp::<f32>(id)) {
         return w;
     }

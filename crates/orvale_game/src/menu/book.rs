@@ -3018,6 +3018,7 @@ mod tests {
         assert_eq!(book.page, BookPage::Main);
     }
 
+    #[test]
     fn a_track_goes_back_to_skills_then_the_main_page_then_nowhere() {
         let mut book = Book::default();
         book.page = BookPage::Track(HubSkill::Mining, 0);

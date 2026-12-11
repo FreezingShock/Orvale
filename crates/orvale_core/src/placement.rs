@@ -809,8 +809,8 @@ mod tests {
             for x in 0..200 {
                 for z in 0..200 {
                     if let Some(p) = place(seed, &plan, x, z, &sand_col) {
+                        sand_hits += 1;
                         if p.tint.is_some() {
-                            sand_hits += 1;
                             assert_eq!(
                                 p.tint,
                                 Some(ground_tint(Biome::Beach)),
@@ -843,6 +843,7 @@ mod tests {
                 }
             }
         }
+        assert!(sand_hits > 0, "the beach sand grows tufts to check");
         assert!(grass_hits > 0, "the beach grass top grows tufts to check");
     }
 }

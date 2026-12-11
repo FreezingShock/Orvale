@@ -182,10 +182,7 @@ pub(super) fn header(ui: &mut Ui) {
 /// One chip in the sharp style: a chamfered plate, a muted fill in the family's hue, a lined border a few pixels in,
 /// a bevel (a lit top line and a shaded foot) and an accent along the foot. The name is set in the serif with a
 /// hard shadow. `selected` shows the current choice as a rule above the foot; hover brightens the plate.
-fn chip(ui: &mut Ui, text: &str, fam: Family, selected: bool) -> egui::Response {
-    chip_w(ui, text, fam, selected, None)
-}
-
+///
 /// A chip of a given width (its text centred), or as wide as its text and padding when `width` is None.
 fn chip_w(
     ui: &mut Ui,
@@ -603,7 +600,7 @@ fn seed_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts: &
                     ui.spacing_mut().item_spacing.x = theme::SPACE_S;
                     let dice_w = icons::ICON_SIDE;
                     let field_w = full - dice_w - theme::SPACE_S;
-                    let id = egui::Id::new("seed_field");
+                    let id = egui::Id::unique("seed_field");
                     let focused = ui.ctx().memory(|m| m.has_focus(id));
                     // A sunk, bevelled well the height of the dice button beside it, with the text centred in it.
                     let slot =
@@ -647,8 +644,7 @@ fn seed_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts: &
                             .hint_text(RichText::new("Random").color(color(theme::FAINT)))
                             .font(egui::FontId::proportional(theme::SIZE_BODY + 3.0))
                             .text_color(color(theme::CREAM))
-                            .horizontal_align(egui::Align::Center)
-                            .vertical_align(egui::Align::Center)
+                            .align(egui::Align2::CENTER_CENTER)
                             .frame(egui::Frame::NONE),
                     );
                     field_resp = Some(out);
