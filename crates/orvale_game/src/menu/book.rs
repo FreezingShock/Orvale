@@ -629,13 +629,14 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
         let clip = p.with_clip_rect(band.intersect(p.clip_rect()));
         plate::fill_bevel(&clip, body, cut - 1.0, col(lerp(top, bottom, a), 1.0));
     }
-    // Lit top line and shaded foot.
+    // Lit top line and shaded foot. The line is tinted by the top band's colour, so it reads as a lighter shade of
+    // the gradient rather than a flat grey strip under the bevel.
     p.line_segment(
         [
             Pos2::new(body.left() + cut, body.top() + 1.0),
             Pos2::new(body.right() - cut, body.top() + 1.0),
         ],
-        Stroke::new(1.0_f32, col(theme::FIRST_LIGHT, 0.35)),
+        Stroke::new(1.0_f32, col(lerp(top, theme::FIRST_LIGHT, 0.35), 1.0)),
     );
     p.line_segment(
         [
