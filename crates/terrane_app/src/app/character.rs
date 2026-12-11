@@ -246,7 +246,9 @@ impl App {
         self.player.act_working = digging;
         // Falling: how far the ground is, for the landing brace (only worked out while falling).
         self.player.ground_gap = if !b.on_ground && !b.fly && b.vel[1] < -4.0 {
-            self.collision.ground_under(b.feet).map(|g| (b.feet[1] - g).max(0.0))
+            self.collision
+                .ground_under(b.feet)
+                .map(|g| (b.feet[1] - g).max(0.0))
         } else {
             None
         };

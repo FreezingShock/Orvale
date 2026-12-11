@@ -599,7 +599,10 @@ impl Animator {
             0.15 + (0.25 + 0.8 * runny) * g + 0.35 * walk_arm_l.max(0.0),
             0.15 + (0.25 + 0.8 * runny) * g + 0.35 * walk_arm_r.max(0.0),
         ];
-        let mut shin = [-(0.55 * walk_raise_l).min(1.6), -(0.55 * walk_raise_r).min(1.6)];
+        let mut shin = [
+            -(0.55 * walk_raise_l).min(1.6),
+            -(0.55 * walk_raise_r).min(1.6),
+        ];
         let (kick_l, kick_r) = (kick, -kick);
         for i in 0..2 {
             let k = if i == 0 { kick_l } else { kick_r };
@@ -666,13 +669,28 @@ fn strike_curve(u: f32) -> (f32, f32, f32, f32) {
     };
     if u < 0.32 {
         let k = sm(u / 0.32);
-        (mix(0.0, 1.9, k), mix(0.0, -0.28, k), mix(0.0, -0.4, k), mix(0.0, 1.1, k))
+        (
+            mix(0.0, 1.9, k),
+            mix(0.0, -0.28, k),
+            mix(0.0, -0.4, k),
+            mix(0.0, 1.1, k),
+        )
     } else if u < 0.5 {
         let k = sm((u - 0.32) / 0.18);
-        (mix(1.9, -0.35, k), mix(-0.28, 0.32, k), mix(-0.4, 1.0, k), mix(1.1, -0.1, k))
+        (
+            mix(1.9, -0.35, k),
+            mix(-0.28, 0.32, k),
+            mix(-0.4, 1.0, k),
+            mix(1.1, -0.1, k),
+        )
     } else {
         let k = sm((u - 0.5) / 0.5);
-        (mix(-0.35, 0.0, k), mix(0.32, 0.0, k), mix(1.0, 0.0, k), mix(-0.1, 0.0, k))
+        (
+            mix(-0.35, 0.0, k),
+            mix(0.32, 0.0, k),
+            mix(1.0, 0.0, k),
+            mix(-0.1, 0.0, k),
+        )
     }
 }
 
