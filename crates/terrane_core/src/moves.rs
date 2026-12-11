@@ -260,6 +260,8 @@ pub struct Chain {
     carry_t: f32,
     /// A move began since the last `update` reported one.
     fresh: bool,
+    /// `release` came before the move reached its hold, so it does not stop there.
+    let_go: bool,
 }
 
 impl Chain {
@@ -304,13 +306,23 @@ impl Chain {
         self.playing = true;
         self.kept = false;
         self.holding = false;
+        self.let_go = false;
         self.since_start = 0.0;
         self.idle = 0.0;
         self.fresh = true;
     }
 
+    /// Make the next press start the set over from its first move (the set changed), keeping the input cap.
+    pub fn restart_combo(&mut self) {
+        self.step = 0;
+        self.idle = f32::MAX;
+    }
+
     /// Let a held move go on (a slam's body landed).
     pub fn release(&mut self) {
+        if !self.holding {
+            self.let_go = true;
+        }
         self.holding = false;
     }
 
@@ -355,7 +367,7 @@ impl Chain {
             self.t += dt / mv.seconds.max(1e-3);
         }
         if let Some(h) = mv.hold_at {
-            if before < h && self.t >= h {
+            if before < h && self.t >= h && !self.let_go {
                 self.t = h;
                 self.holding = true;
             }
@@ -540,6 +552,21 @@ mod tests {
         assert_eq!(c.t, t0, "hit-stop holds time still");
         run(&mut c, &set, 0.5);
         assert!(!c.playing);
+    }
+
+    #[test]
+    fn an_early_release_skips_the_hold() {
+        const HELD: Move = Move {
+            hold_at: Some(0.4),
+            ..MV
+        };
+        let set = [HELD];
+        let mut c = Chain::new();
+        c.press(&set, 0.25, 0.45);
+        c.update(&set, 0.02, 0.25);
+        c.release();
+        run(&mut c, &set, 0.6);
+        assert!(!c.playing, "landed before the dive: the move plays through");
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! The app: owns the window, the GPU, the world thread and the player, and runs the event loop.
 //! `frame.rs` is one frame; `input.rs` is keys, the mouse and the cursor grab. The map and the per-frame
 //! order are in docs/engine/APP_STRUCTURE.md.
+mod attack;
 mod biome;
 mod character;
 mod chat_keys;

@@ -3,7 +3,9 @@
 //!
 //! Movement itself is `terrane_core::player`; the pose is `terrane_core::anim`; the camera is
 //! `terrane_core::camera`. This file turns their events into effects and builds the frame's figure triangles.
+use super::attack::Attack;
 use super::hand::Hand;
+use orvale_core::combat_moves::{self as combat, Class};
 use super::App;
 use crate::actor::{Frame, Model, Particle, Particles};
 use crate::keys::Action;
@@ -51,6 +53,12 @@ pub(crate) struct Character {
     pub(crate) frame: Frame,
     /// The first-person hand: its swing, bob and sway.
     pub(crate) hand: Hand,
+    /// The arm's keyed moves: sword combo, slam, sweep, stab, guard and tool strokes.
+    pub(crate) attack: Attack,
+    /// The hotbar key selected last frame: a change puts any move away.
+    held_key: usize,
+    /// An air slam is driving the body down.
+    slamming: bool,
     /// Seconds the stamina bar has been full (the bar fades out after a moment).
     full_for: f32,
     /// The sprint bar as drawn: its fill (eased), the drain trail behind it, and its opacity.
@@ -78,6 +86,9 @@ impl Character {
             particles: Particles::default(),
             frame: Frame::default(),
             hand: Hand::new(),
+            attack: Attack::new(),
+            held_key: 0,
+            slamming: false,
             full_for: 0.0,
             bar_fill: 1.0,
             bar_ghost: 1.0,
@@ -233,6 +244,98 @@ impl App {
         self.play_sound(Some(orvale_core::sound::sound_for(event)));
     }
 
+    /// What the selected hotbar stack swings as: a sword, a tool's class, or a bare hand (blocks and materials too).
+    pub(super) fn held_class(&self) -> Class {
+        let stack = self.profile.hotbar.selected_stack(&self.profile.inventory);
+        if stack.is_some_and(crate::hud::model::is_sword) {
+            return Class::Sword;
+        }
+        Class::of_tool(orvale_core::breaking::held(stack).class)
+    }
+
+    /// The attack button went down (or a tool is still mining and its last stroke is over): play the move for what is
+    /// held and how the body stands. A sword in the air with room below slams, cutting any slash short.
+    pub(super) fn attack_press(&mut self) {
+        if !self.mode.mode().can_interact() {
+            return;
+        }
+        let b = &self.player.body;
+        let air = if b.on_ground || b.fly || b.in_water {
+            0.0
+        } else {
+            self.collision
+                .ground_under(b.feet)
+                .map_or(f32::MAX, |g| (b.feet[1] - g).max(0.0))
+        };
+        let class = self.held_class();
+        let stance = combat::stance(b.on_ground, b.sliding, b.crouching, air);
+        let slam = class == Class::Sword && stance == combat::Stance::Air;
+        let started = self.character.attack.press(
+            combat::moves(class, stance),
+            combat::INPUT_CAP,
+            combat::COMBO_LINK,
+            slam,
+        );
+        if slam && started.is_some() {
+            self.character.slamming = true;
+        }
+    }
+
+    /// True while a sword is in the hand.
+    pub(super) fn sword_held(&self) -> bool {
+        self.held_class() == Class::Sword
+    }
+
+    /// Right-click with a sword: raise the guard. Returns true when it took the click.
+    pub(super) fn guard_press(&mut self) -> bool {
+        if self.held_class() != Class::Sword || !self.mode.mode().can_interact() {
+            return false;
+        }
+        self.character.slamming = false;
+        self.character.attack.hold(&combat::GUARD);
+        true
+    }
+
+    /// One frame of the arm's moves: a changed hotbar key puts the move away, a tool keeps striking while it mines, an
+    /// air slam drives the body down and lands with a burst of dust, and the pose offset goes to the figure.
+    fn attack_frame(&mut self, dt: f32, digging: bool) {
+        let sel = self.profile.hotbar.selected();
+        if sel != self.character.held_key {
+            self.character.held_key = sel;
+            self.character.attack.cancel();
+            self.character.slamming = false;
+        }
+        if digging && !self.character.attack.playing() && self.held_class() != Class::Sword {
+            self.attack_press();
+        }
+        self.character.attack.update(dt, combat::INPUT_CAP);
+        if self.character.slamming {
+            let feet = Vec3::from_array(self.player.body.feet);
+            let b = &mut self.player.body;
+            let ch = &mut self.character;
+            if !ch.attack.is(&combat::SLAM) {
+                ch.slamming = false;
+            } else if b.on_ground || b.in_water || b.fly {
+                ch.slamming = false;
+                ch.attack.land();
+                ch.attack.hit_stop(combat::HIT_STOP);
+                if b.on_ground {
+                    ch.dust(feet, 26, 4.2, 0.35, 0.16);
+                    self.player.orbit.kick(0.45);
+                }
+            } else if ch.attack.holding() {
+                b.vel[1] = b.vel[1].min(-combat::SLAM_SPEED);
+            } else {
+                // The raise: the body hangs a moment at the top before the dive.
+                b.vel[1] = b.vel[1].clamp(-1.0, 1.5);
+            }
+        }
+        let beat = self.character.attack.beat();
+        self.player.act_beat = beat;
+        let empty = self.profile.hotbar.selected_stack(&self.profile.inventory).is_none();
+        self.character.hand.beat = if empty { beat } else { terrane_core::moves::REST };
+    }
+
     pub(super) fn movement_effects(&mut self, dt: f32) {
         let b = self.player.body;
         let ev = b.events;
@@ -242,8 +345,11 @@ impl App {
         let speed = Vec3::new(b.vel[0], 0.0, b.vel[2]).length();
         // The view is first person once the blend has mostly settled into it: the hand rises then.
         let ready = self.player.view == Perspective::First && self.player.blend >= 0.7;
-        self.character.hand.update(dt, digging, speed, ready);
-        self.player.act_working = digging;
+        // A sword mines with the plain swing; every other hold mines with its own keyed strokes (`attack_frame`).
+        let sword_digs = digging && self.held_class() == Class::Sword && !self.character.attack.playing();
+        self.character.hand.update(dt, sword_digs, speed, ready);
+        self.player.act_working = sword_digs;
+        self.attack_frame(dt, digging);
         // Falling: how far the ground is, for the landing brace (only worked out while falling).
         self.player.ground_gap = if !b.on_ground && !b.fly && b.vel[1] < -4.0 {
             self.collision.ground_under(b.feet).map(|g| (b.feet[1] - g).max(0.0))
@@ -403,6 +509,7 @@ impl App {
                 Some(super::hand::view_to_arm()),
                 kind.hand_rgb(),
                 self.character.hand.swing_arc(),
+                &self.character.attack.beat(),
             );
         }
     }
@@ -441,7 +548,7 @@ impl App {
                     let high = s.at.y - ground > 3.0;
                     let feet_y = if high { s.at.y } else { ground + s.lift };
                     let feet = Vec3::new(s.at.x, feet_y, s.at.z);
-                    let pose = holding(&s.pose, s.holds.is_some());
+                    let pose = holding(&s.pose, s.holds.is_some(), 0.0);
                     frame.figure(self.character.model_worn(s.kind, s.armour), &pose, feet);
                     if let Some(stack) = s.holds.as_ref() {
                         let model = self.character.model_worn(s.kind, s.armour);
@@ -454,6 +561,7 @@ impl App {
                             None,
                             s.kind.hand_rgb(),
                             0.0,
+                            &terrane_core::moves::REST,
                         );
                     }
                     if !high {
@@ -472,7 +580,11 @@ impl App {
                 if visible {
                     let feet = Vec3::from_array(body.feet);
                     let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
-                    let pose = holding(&self.player.pose, held.is_some());
+                    let pose = holding(
+                        &self.player.pose,
+                        held.is_some(),
+                        self.character.attack.weight(),
+                    );
                     frame.figure(
                         self.character.model_worn(self.character.kind, worn),
                         &pose,
@@ -489,6 +601,7 @@ impl App {
                             None,
                             self.character.kind.hand_rgb(),
                             0.0,
+                            &self.character.attack.beat(),
                         );
                     }
                     if let Some(g) = self.collision.ground_under(body.feet) {
@@ -805,12 +918,15 @@ pub(crate) struct Shown {
 
 /// The pose with the right arm brought forward to carry what it holds, the way a held tool is shown: the fist out in
 /// front of the hip, not hanging at the side. Added on top of the animation, so a swing or a run still moves the arm.
-fn holding(pose: &Pose, holds: bool) -> Pose {
+/// The figure carrying an item: the arm held up and forward. `moving` (0 to 1) is how far a keyed move has taken
+/// the arm over; the carry fades out under it, since a move's keys are written from a hanging arm.
+fn holding(pose: &Pose, holds: bool, moving: f32) -> Pose {
     let mut p = *pose;
     if holds {
-        p.joints[terrane_core::anim::ARM_R].swing += 0.55;
+        let k = 1.0 - moving.clamp(0.0, 1.0);
+        p.joints[terrane_core::anim::ARM_R].swing += 0.55 * k;
         // The elbow bends so the fist and tool come up and forward.
-        p.joints[terrane_core::anim::FORE_R].swing += 0.45;
+        p.joints[terrane_core::anim::FORE_R].swing += 0.45 * k;
     }
     p
 }

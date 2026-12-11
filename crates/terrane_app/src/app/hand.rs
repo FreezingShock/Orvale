@@ -59,6 +59,9 @@ pub(crate) struct Hand {
     time: f32,
     /// The view copy of each dwarf's arm, meshed once.
     arms: Vec<(Kind, Model)>,
+    /// A keyed move on the bare arm (a jab), in view terms: set each frame while the hand is empty. A held item takes
+    /// the move itself (`hud::model::draw_held`), so this stays at rest then.
+    pub(crate) beat: terrane_core::moves::Beat,
 }
 
 impl Hand {
@@ -74,6 +77,7 @@ impl Hand {
                 .iter()
                 .map(|&k| (k, Model::new(&dwarf_base(k), &[])))
                 .collect(),
+            beat: terrane_core::moves::REST,
         }
     }
 
@@ -224,7 +228,12 @@ impl Hand {
         // The model's shoulder pivot goes to the origin, is scaled to blocks (with the view scale) and turned by
         // `hold`, then the turn and the shoulder's place apply.
         let pivot = model.pivot(ARM_R);
-        Mat4::from_translation(shoulder + lift + sway + bob)
+        let [pitch, yaw, roll_k] = self.beat.view_rot;
+        let keyed = Mat4::from_rotation_y(yaw)
+            * Mat4::from_rotation_x(pitch * 0.5)
+            * Mat4::from_rotation_z(roll_k);
+        Mat4::from_translation(shoulder + lift + sway + bob + Vec3::from_array(self.beat.view_pos))
+            * keyed
             * turn
             * hold()
             * Mat4::from_scale(Vec3::splat(model.unit()))

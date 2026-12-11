@@ -18,6 +18,7 @@ use orvale_core::gameplay::rarity;
 use orvale_core::item_look::{self, Form, Look};
 use orvale_core::theme;
 use std::cell::RefCell;
+use terrane_core::moves::Beat;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 use std::rc::Rc;
@@ -749,6 +750,13 @@ const TOOL_LIFT: Vec3 = Vec3::new(-0.05, 0.28, 0.12);
 /// How much larger a first-person tool is drawn than the item model.
 const TOOL_SCALE: f32 = 1.2;
 
+/// A keyed move's first-person turn of the held item, in the hand's view axes about the fist: roll (positive lays the
+/// item's top over to the left), then pitch (positive tips it away from the eye), then yaw (positive turns it left).
+fn view_turn(beat: &Beat) -> Mat4 {
+    let [pitch, yaw, roll] = beat.view_rot;
+    Mat4::from_rotation_y(yaw) * Mat4::from_rotation_x(pitch) * Mat4::from_rotation_z(roll)
+}
+
 /// How the held item turns in a swing, in the hand's view axes (x right, y up, z forward), about the fist. `arc` is
 /// the swing's progress (0 at rest, 1 at the hit). A tool chops: its head pitches forward and down toward the
 /// crosshair. A sword sweeps: it pitches forward and slashes across from right to left.
@@ -793,7 +801,10 @@ fn fist_boxes(rgb: [u8; 3]) -> Vec<Bx> {
 
 /// Draws a held item. `arm` is the right arm's matrix (arm model units in, world blocks out) and `unit` blocks per
 /// model unit. `first` is `Some(view_to_arm)` for the first-person hand (its own pass), `None` for a figure. `fist` is
-/// the colour of the hand closed on a tool, and `arc` how far into a swing it is (0 at rest, 1 at the hit).
+/// the colour of the hand closed on a tool, and `arc` how far into a swing it is (0 at rest, 1 at the hit). `beat` is a
+/// keyed move playing on the arm (`terrane_core::moves`): in first person its view offsets move and turn the item about
+/// the fist; on a figure its wrist and grip roll turn the item in the fist (the arm itself is already posed).
+#[allow(clippy::too_many_arguments)]
 pub fn draw_held(
     frame: &mut Frame,
     stack: &Stack,
@@ -802,28 +813,37 @@ pub fn draw_held(
     first: Option<Mat4>,
     fist: [u8; 3],
     arc: f32,
+    beat: &Beat,
 ) {
     let held = held_mesh(stack);
     let grip = match first {
         Some(to_arm) => {
             // The swing turns the item in view axes before the view is turned into the arm's.
             let g = grip_first(&held, to_arm);
-            let turn = to_arm * swing_turn(&held, arc) * to_arm.inverse();
+            let turn = to_arm * view_turn(beat) * swing_turn(&held, arc) * to_arm.inverse();
+            let moved = Vec3::from_array(beat.view_pos);
             if held.form == Form::Tool {
                 // No arm is drawn (as in Minecraft): the tool is a little larger and sits low and to the right, its
                 // handle running off the bottom of the screen where the hand would be.
                 let off = to_arm
-                    * Mat4::from_translation(TOOL_OFFSET + TOOL_LIFT * arc)
+                    * Mat4::from_translation(TOOL_OFFSET + TOOL_LIFT * arc + moved)
                     * to_arm.inverse();
                 off * turn * Mat4::from_scale(Vec3::splat(TOOL_SCALE)) * g
             } else {
                 // A block or material floats low at the right, as it does in Minecraft.
-                let off =
-                    to_arm * Mat4::from_translation(Vec3::new(0.22, -0.1, 0.0)) * to_arm.inverse();
+                let off = to_arm
+                    * Mat4::from_translation(Vec3::new(0.22, -0.1, 0.0) + moved)
+                    * to_arm.inverse();
                 off * turn * g
             }
         }
-        None => grip_third(held.form),
+        // The wrist tips the item from pointing out of the fist toward lying along the arm (about the fist's x), then
+        // the grip roll turns it about the forearm.
+        None => {
+            Mat4::from_rotation_y(beat.grip_roll)
+                * Mat4::from_rotation_x(beat.wrist)
+                * grip_third(held.form)
+        }
     };
     // A tool's handle goes through the fist. In first person anything else rests on the knuckles (posed from GRIP);
     // on a figure it sits in the fist.
@@ -1017,7 +1037,7 @@ fn build_held(stack: &Stack) -> HeldMesh {
 }
 
 /// Is the stack a sword: a gear piece whose tool layer is the fight action.
-fn is_sword(stack: &Stack) -> bool {
+pub(crate) fn is_sword(stack: &Stack) -> bool {
     match stack {
         Stack::Gear(gear) => matches!(
             gear.def().map(|d| d.layer),
@@ -1059,6 +1079,7 @@ mod tests {
                     None,
                     [200, 150, 120],
                     0.0,
+                    &terrane_core::moves::REST,
                 );
             }
             let per = t.elapsed().as_secs_f64() * 1e3 / n as f64;
