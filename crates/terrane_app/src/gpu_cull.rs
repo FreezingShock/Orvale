@@ -49,8 +49,12 @@ struct Params {
     eye: [f32; 4],
 }
 
+/// Leaf-range trim distances: keep equal to CARD_RANGE and INNER_RANGE in gpu_cull.wgsl.
+pub(crate) const CARD_RANGE: f32 = 49.0;
+pub(crate) const INNER_RANGE: f32 = 29.0;
+
 /// `TERRANE_LEAF_TRIM=0` turns off the per-chunk leaf-range trim (cards and inner planes of far chunks not drawn).
-fn leaf_trim() -> bool {
+pub(crate) fn leaf_trim() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("TERRANE_LEAF_TRIM").as_deref() != Ok("0"))
 }

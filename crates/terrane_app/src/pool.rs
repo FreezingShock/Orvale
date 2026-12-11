@@ -981,9 +981,12 @@ impl Pool {
             .filter(move |e| frustum.is_none_or(|f| f.contains_chunk(&e.pos)))
     }
 
-    /// Triangles in the chunks `visible` returns.
-    pub fn triangles(&self, frustum: Option<&Frustum>) -> u32 {
-        self.visible(frustum).map(|e| e.ranges.total / 3).sum()
+    /// Triangles in the chunks `visible` returns, after the leaf-range trim (`leaf_count`), so a bench sees what
+    /// is actually drawn.
+    pub fn triangles(&self, frustum: Option<&Frustum>, eye: [f32; 3]) -> u32 {
+        self.visible(frustum)
+            .map(|e| (e.ranges.solid + leaf_count(e, eye)) / 3)
+            .sum()
     }
 
     /// CPU path: one direct draw per visible chunk, of its opaque part or its leaf part. Returns the
@@ -1004,7 +1007,7 @@ impl Pool {
             let (first, count) = if kind == OPAQUE {
                 (e.first, e.ranges.solid)
             } else {
-                (e.first + e.ranges.solid, e.ranges.total - e.ranges.solid)
+                (e.first + e.ranges.solid, leaf_count(e, cam))
             };
             if count == 0 {
                 continue;
@@ -1044,6 +1047,31 @@ impl Pool {
 }
 
 /// Squared distance from `cam` to the centre of a chunk, in blocks.
+/// Leaf vertices a chunk draws with the leaf-range trim (the CPU mirror of gpu_cull.wgsl): faces only past
+/// `CARD_RANGE`, faces and cards past `INNER_RANGE`, else the whole range. Distance from the eye to the chunk box.
+pub fn leaf_count(e: &Entry, eye: [f32; 3]) -> u32 {
+    let all = e.ranges.total - e.ranges.solid;
+    if !crate::gpu_cull::leaf_trim() {
+        return all;
+    }
+    let (ox, oy, oz) = e.pos.origin();
+    let size = CS as f32 * e.pos.cell() as f32;
+    let mut d2 = 0.0;
+    for (o, c) in [(ox, eye[0]), (oy, eye[1]), (oz, eye[2])] {
+        let (lo, hi) = (o as f32, o as f32 + size);
+        let g = (lo - c).max(c - hi).max(0.0);
+        d2 += g * g;
+    }
+    let d = d2.sqrt();
+    if d > crate::gpu_cull::CARD_RANGE {
+        e.ranges.far - e.ranges.solid
+    } else if d > crate::gpu_cull::INNER_RANGE {
+        e.ranges.mid - e.ranges.solid
+    } else {
+        all
+    }
+}
+
 pub fn chunk_dist2(pos: &ChunkPos, cam: [f32; 3]) -> f32 {
     let (ox, oy, oz) = pos.origin();
     let half = CS as f32 * pos.cell() as f32 * 0.5;

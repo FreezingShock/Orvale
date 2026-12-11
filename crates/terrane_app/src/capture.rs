@@ -841,7 +841,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),
-            "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" | "dwarf_flight" | "dwarf_work" | "dwarf_back" => (
+            "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" | "dwarf_flight"
+            | "dwarf_work" | "dwarf_back" => (
                 Vec3::new(0.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
