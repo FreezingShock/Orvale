@@ -51,3 +51,5 @@ threads. The always-read rules are in `PITFALLS.md`. How the code works: `docs/k
 - **Compare Ir on the same base.** Main moved between the baseline and the measured build, so the first Ir comparison mixed two code states. Instead: Build the baseline from the exact commit the change branches from, then run both in one session.
 
 - **A fast path needs its own same-input case.** The off-thread seed switch skipped itself when the requested seed equalled the open one, so spammed F6 fell back to the main-thread build and save (80-150 ms) several times in 24 presses; a spam script with a short seed list showed it, single switches did not. Instead: Script a spam run with a short repeating list and a per-action time log (script act lines) before calling a fast path done; handle 'asked for what is already open' while a switch is in flight.
+
+- **The HUD hotbar under the glass is the first Slot::Hotbar in hud.slots.** A shift-click flight aimed at the first matching Slot::Hotbar flew to the blurred HUD hotbar, not the Pack's row (PR #990). Instead: Search hud.slots with .rev() for the Pack's own slot; the Pack draws after the HUD hotbar.
