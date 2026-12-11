@@ -129,16 +129,95 @@ fn fetch_and_count(root: &Path) -> (Status, Option<String>, Option<String>) {
     (status, log, bodies)
 }
 
+/// The usual install folders for cargo and Homebrew tools. A Mac started from Finder gets a bare PATH without these.
+#[cfg(not(windows))]
+fn install_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(cargo_home) = std::env::var_os("CARGO_HOME") {
+        dirs.push(PathBuf::from(cargo_home).join("bin"));
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        dirs.push(PathBuf::from(home).join(".cargo").join("bin"));
+    }
+    dirs.push(PathBuf::from("/opt/homebrew/bin"));
+    dirs.push(PathBuf::from("/usr/local/bin"));
+    dirs
+}
+
+/// The launcher's PATH followed by the install folders, for a child process.
+#[cfg(not(windows))]
+fn search_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    dirs.extend(install_dirs());
+    dirs
+}
+
+/// The program to run for `name`: its full path when it is on PATH or in an install folder, so cargo is found when
+/// the launcher was started from Finder. Windows uses the bare name, as it always has.
+fn tool(name: &str) -> PathBuf {
+    #[cfg(windows)]
+    {
+        PathBuf::from(name)
+    }
+    #[cfg(not(windows))]
+    {
+        search_dirs()
+            .into_iter()
+            .map(|dir| dir.join(name))
+            .find(|path| path.is_file())
+            .unwrap_or_else(|| PathBuf::from(name))
+    }
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    /// A Finder-started Mac has a bare PATH. cargo must still be found in ~/.cargo/bin.
+    #[test]
+    fn cargo_is_found_with_a_bare_path() {
+        let Some(home) = std::env::var_os("HOME") else {
+            return;
+        };
+        let cargo = PathBuf::from(home).join(".cargo").join("bin").join("cargo");
+        if !cargo.is_file() {
+            return;
+        }
+        std::env::set_var("PATH", "/usr/bin:/bin");
+        assert_eq!(tool("cargo"), cargo);
+        let path = child_path().expect("a PATH for children");
+        assert!(std::env::split_paths(&path).any(|d| d.ends_with(".cargo/bin")));
+    }
+}
+
+/// PATH for a child process, so that tools it starts (the linker, for one) are found too. None on Windows, where the
+/// child keeps the launcher's environment.
+fn child_path() -> Option<std::ffi::OsString> {
+    #[cfg(windows)]
+    {
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::join_paths(search_dirs()).ok()
+    }
+}
+
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
-    let out = quiet(
-        Command::new("git")
-            .args(args)
-            .current_dir(root)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .stdin(Stdio::null()),
-    )
-    .output()
-    .map_err(|e| format!("git did not start: {e}"))?;
+    let mut command = Command::new(tool("git"));
+    command
+        .args(args)
+        .current_dir(root)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null());
+    if let Some(path) = child_path() {
+        command.env("PATH", path);
+    }
+    let out = quiet(&mut command)
+        .output()
+        .map_err(|e| format!("git did not start: {e}"))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -309,18 +388,21 @@ fn run_streamed(
     start: f32,
     span: f32,
 ) -> Result<(), String> {
-    let mut child = quiet(
-        Command::new(program)
-            .args(args)
-            .current_dir(root)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("CARGO_TERM_COLOR", "never")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped()),
-    )
-    .spawn()
-    .map_err(|e| format!("could not start {program}: {e}"))?;
+    let mut command = Command::new(tool(program));
+    command
+        .args(args)
+        .current_dir(root)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("CARGO_TERM_COLOR", "never")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(path) = child_path() {
+        command.env("PATH", path);
+    }
+    let mut child = quiet(&mut command)
+        .spawn()
+        .map_err(|e| format!("could not start {program}: {e}"))?;
 
     let (line_tx, line_rx) = mpsc::channel::<String>();
     for pipe in [
