@@ -15,3 +15,6 @@ Verified: lavapipe captures `pause`, `pause+hover`, `time`, `season`, `seed` (vi
 
 ## Part 3 (Hearthbook entry)
 Made: Options from the Hearthbook opens straight to Options (no pause page first) and Back or Esc returns to the Hearthbook (`Menu::from_book`, `want_book` turned into `Act::OpenBook`). Script `book_options_roundtrip.input` passes on lavapipe (4 expects). Not verified: the feel of the fade, real GPU. Lesson: `escape()` returning true makes the app resume the game at once, so a return to another screen must be an Act from the next menu frame.
+
+## Part 4 (search bar look)
+Search bar restyled to the seed field's bevelled chamfered well: search glyph, centred text, Ctrl F key pill while empty, ember edge on focus (search.rs). 1920x1080 lavapipe captures viewed. Not on a real GPU.

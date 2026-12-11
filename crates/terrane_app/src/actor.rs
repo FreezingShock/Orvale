@@ -132,8 +132,14 @@ impl Model {
             let parent = PARENT[j].map_or(root, |p| out[p]);
             let jt = pose.joints[j];
             let side = match j {
-                ARM_L | terrane_core::anim::LEG_L | terrane_core::anim::FORE_L | terrane_core::anim::SHIN_L => 1.0,
-                ARM_R | terrane_core::anim::LEG_R | terrane_core::anim::FORE_R | terrane_core::anim::SHIN_R => -1.0,
+                ARM_L
+                | terrane_core::anim::LEG_L
+                | terrane_core::anim::FORE_L
+                | terrane_core::anim::SHIN_L => 1.0,
+                ARM_R
+                | terrane_core::anim::LEG_R
+                | terrane_core::anim::FORE_R
+                | terrane_core::anim::SHIN_R => -1.0,
                 _ => 0.0,
             };
             let r = Mat4::from_rotation_y(jt.twist)

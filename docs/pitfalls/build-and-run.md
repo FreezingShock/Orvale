@@ -82,3 +82,5 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **egui Id::new is deprecated in the launcher's eframe.** Id::new warns in eframe 0.37 and the launcher uses Id::unique everywhere. Warnings do not fail CI, so it only shows in the build log. Instead: Use egui::Id::unique(("name", key)) for ids in the launcher.
 
 - **rustfmt on new code fails the lint check.** A new Rust change passed the build and the headless runs, then the lint job failed on rustfmt line wrapping. Instead: Run cargo fmt --all -- --check before pushing, and run cargo fmt on the files you changed.
+
+- **Scripted flights need frame waits on lavapipe.** The HUD drag spring caps dt at 1/30 s, and lavapipe draws 1-2 fps, so wait_ms 2500 left a talisman ghost mid-flight and its target slot looked empty (talisman_pouch.input, 11 Dec). Instead: Wait in frames (wait 45) before checking or shooting a landed drag; hold ShiftLeft a few frames past mouse up for a shift-click.

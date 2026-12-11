@@ -12,9 +12,7 @@ use super::versions;
 use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
 use egui::emath::TSTransform;
-use egui::{
-    Align2, Area, Context, Id, Margin, Order, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2,
-};
+use egui::{Align2, Area, Context, Id, Order, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 use orvale_core::settings::Settings;
 use orvale_core::theme::{self, Rgb};
 use terrane_ui::reveal::{self, Cascade, RISE};

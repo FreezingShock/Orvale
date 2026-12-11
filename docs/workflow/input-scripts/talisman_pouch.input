@@ -23,7 +23,7 @@ mouse move 416 585
 wait 3
 mouse down left
 mouse up left
-wait 1
+wait 10
 shot t2_flying
 key up ShiftLeft
 wait 45
@@ -58,7 +58,7 @@ mouse move 418 182
 wait 3
 mouse down left
 mouse up left
-wait 1
+wait 10
 shot t6_out_flying
 key up ShiftLeft
 wait 45

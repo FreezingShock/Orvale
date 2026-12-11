@@ -312,13 +312,14 @@ impl Gpu {
             t.resolve(&mut encoder);
         }
         self.calls = calls;
-        let triangles = self
-            .pool
-            .triangles(if self.cull_mode == gpu_cull::Mode::Off {
+        let triangles = self.pool.triangles(
+            if self.cull_mode == gpu_cull::Mode::Off {
                 None
             } else {
                 Some(&frustum)
-            });
+            },
+            [g.cam[0], g.cam[1], g.cam[2]],
+        );
         // The under layer (the hotbar while the Pack is open) is drawn before the glass, so the glass blurs it
         // with the world. Its command buffers go to the queue ahead of the encoder, like the UI's.
         let under_t = Instant::now();
