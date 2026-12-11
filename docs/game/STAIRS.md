@@ -34,7 +34,7 @@ boxes (for collision).
 ## Not verified
 
 - The look on the PC and the Mac (GPU). Capture the stair corners at a close view.
-- Collision in play: the unit tests walk the body up in the engine, but the scripted check `docs/workflow/input-scripts/stairs_walk_up.input` has not passed: the cloud box ran at about 2 fps under xvfb and its walk distances were not reliable. Run it on the PC.
+- Collision in play: the game once read every stair as a full stone cube (the chunk bits only kept real ids for single-box blocks). Fixed in the game path (`Bits::from_chunk`), with a test. The scripted check `docs/workflow/input-scripts/stairs_walk_up.input` has not passed: the cloud box ran at about 2 fps under xvfb and its walk distances were not reliable. Run it on the PC.
 - Whether the block-id widening (u8 to u16, the memory note from 8 Dec) changed anything for stairs. Check
   `crates/terrane_core/src/ids.rs` before you add a new stair material.
 

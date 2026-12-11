@@ -44,8 +44,9 @@ pub(crate) struct Bits {
     solid: [u64; WORDS],
     water: [u64; WORDS],
     occ: [u64; WORDS],
-    /// Cells whose block has a collision box of its own (a slab, a fence): a bit per cell, and the block ids in cell
-    /// order, so the body reads the real block there and collides with its box (`block::collider`).
+    /// Cells whose block has a collision box of its own (a slab, a fence) or a shape rule (a stair, a pane): a bit per
+    /// cell, and the block ids in cell order, so the body reads the real block there and collides with its boxes
+    /// (`block::collider`, `block::shaped_boxes`). Without this a stair read as a full stone cube.
     part: [u64; WORDS],
     parts: Vec<(u16, BlockId)>,
 }
@@ -62,7 +63,7 @@ impl Bits {
         });
         for i in 0..CS3 {
             let id = chunk.get(i);
-            if terrane_core::block::collider(id).is_some() {
+            if terrane_core::block::collider(id).is_some() || terrane_core::block::is_shaped(id) {
                 bits.part[i / 64] |= 1 << (i % 64);
                 bits.parts.push((i as u16, id));
             }
@@ -630,6 +631,53 @@ mod tests {
             Bits::from_chunk(&Chunk::uniform(AIR)),
         );
         assert!(floor.loaded(low, 3.0));
+    }
+
+    #[test]
+    fn a_stair_is_read_as_its_own_block_so_the_body_climbs_it() {
+        // The game path: chunk bits -> Collision -> the core's walk. A stair must reach the core as its real id (a
+        // full stone cube would stop the body at the riser). Floor top at y = 10, stairs climbing toward +x.
+        orvale_core::stairs::register_shapes();
+        let mut chunk = Chunk::uniform(AIR);
+        for x in 0..CS {
+            for y in 0..CS {
+                for z in 0..CS {
+                    if y < 10 {
+                        chunk.set(idx(x, y, z), STONE);
+                    }
+                }
+            }
+        }
+        let low = orvale_core::stairs::stair_id(
+            0,
+            orvale_core::stairs::Stair {
+                facing: terrane_core::model::Dir::West,
+                half: orvale_core::stairs::Half::Bottom,
+            },
+        );
+        chunk.set(idx(5, 10, 0), low);
+        chunk.set(idx(6, 11, 0), low);
+        let mut c = Collision::default();
+        c.insert(ChunkPos::new(0, 0, 0, 0), Bits::from_chunk(&chunk));
+        assert_eq!(
+            c.block(5, 10, 0),
+            low,
+            "the stair reached the core as stone"
+        );
+        let mut body = terrane_core::player::Player::new([2.5, 10.0, 0.5]);
+        let input = terrane_core::player::Input {
+            wish: [1.0, 0.0, 0.0],
+            ..Default::default()
+        };
+        let mut top: f32 = body.feet[1];
+        for _ in 0..180 {
+            body.step(&mut c, input, 1.0 / 60.0);
+            top = top.max(body.feet[1]);
+        }
+        assert!(
+            top >= 11.0 - 1e-3,
+            "the game path did not climb: highest feet {top}"
+        );
     }
 
     #[test]

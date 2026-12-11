@@ -31,3 +31,34 @@ wait 20
 log after_west_walk
 expect pos 1206.6 182 1200.5 0.45
 shot stairs_walk_up_west
+# 2. Diagonal: the same west stair, approached a little off its line (a short press of D while walking W). The body
+#    should still climb onto the step near z 1200.8.
+stand 1205.0 181 1200.5 0 0
+wait_ms 3000
+stand 1205.0 181 1200.5 0 0
+wait 30
+key down KeyW
+wait 6
+key down KeyD
+wait 14
+key up KeyD
+wait 6
+key up KeyW
+wait 20
+log after_diagonal_walk
+expect pos 1206.6 182 1200.8 0.6
+shot stairs_walk_up_diagonal
+# 3. Inner corner: the stair lab's inner corner (rx 10..11, rz 9..10). Walk west from the east side (rx 12.5, rz 9.5) into
+#    the perpendicular stair in front. The body should climb onto the corner, so y is above the floor (181) by a block.
+#    The x check is wide on purpose and y accepts a slab (181.5) or the step (182); a body that never climbs stays at 181: this geometry was read from the code, not seen on screen yet.
+stand 1212.5 181 1209.5 3.1416 0
+wait_ms 3000
+stand 1212.5 181 1209.5 3.1416 0
+wait 30
+key down KeyW
+wait 24
+key up KeyW
+wait 20
+log after_inner_corner_walk
+expect pos 1211.0 181.7 1209.5 1.2
+shot stairs_walk_up_inner_corner
