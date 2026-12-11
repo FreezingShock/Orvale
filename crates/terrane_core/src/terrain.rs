@@ -716,7 +716,9 @@ fn build_mainland(seed: u64) -> Mainland {
     let raw: Vec<f32> = (0..n * n)
         .map(|p| {
             let (x, z) = at(p);
-            raw_offshore(seed, x, z, base_parts(seed, x, z).h)
+            let b = base_parts(seed, x, z);
+            // The extra (crags and such) counts too, so land it lifts out of the sea is judged like any other land.
+            raw_offshore(seed, x, z, b.h + b.extra)
         })
         .collect();
     let land: Vec<bool> = raw.iter().map(|&h| h >= SEA as f32).collect();

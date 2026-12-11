@@ -16,7 +16,7 @@ fn main() {
         let g = terrane_core::gen::Generator::new(std::sync::Arc::new(terrane_core::plan::WorldPlan::new(seed)));
         for dz in (-16..=16).step_by(8) {
             let row: Vec<String> = (-16..=16).step_by(8)
-                .map(|dx| format!("{:4}", g.terrain.column(dx, dz, 0).height))
+                .map(|dx| format!("{:4}", g.terrain.column(v[1] as i32 + dx, v[2] as i32 + dz, 0).height))
                 .collect();
             println!("column {}", row.join(" "));
         }
