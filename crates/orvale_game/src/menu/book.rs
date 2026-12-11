@@ -1477,7 +1477,8 @@ fn tile_spec(tile: Tile, profile: &Profile) -> PageSpec {
             Tile::Recipes => Some(vec![4, 3]),
             _ => None,
         },
-        align_left: false,
+        // Top-aligned: the two category rows start under the banner and never sink into the footer.
+        align_left: tile == Tile::Collections,
         scrolls: false,
         id: tile.key().into(),
     }
