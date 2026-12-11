@@ -38,14 +38,14 @@ wait_ms 3000
 stand 1205.5 181 1200.5 0 0
 wait_ms 1000
 key down KeyW
-wait_ms 150
+wait_ms 100
 key down KeyD
-wait_ms 250
+wait_ms 200
 key up KeyD
 key up KeyW
-wait_ms 600
+wait_ms 300
 log after_diagonal_walk
-expect pos 1207.0 182 1200.5 0.6
+expect pos 1206.9 182 1200.5 0.6
 shot stairs_walk_up_diagonal
 # 3. Inner corner: stand on cobble at rx 13, facing west (yaw 3.1416), walk 40 frames into the inner corner at rx 10..11,
 #    rz 9..10. The body climbs the perpendicular stair at rx 11 and ends on the corner's step near x 1210.7 (engine: 1210.70, 182).
