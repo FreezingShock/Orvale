@@ -68,5 +68,11 @@ callgrind_annotate --tree=caller --inclusive=yes cg.out | grep -B12 '\*  ???:ter
 
 ## PC gate run
 
-Asked for 11 Dec, about 16:50 UTC: the stream scripts with `TERRANE_STREAM_LOG`, `TERRANE_MAP_LOG` and the frame log;
-`leaves_forest_edge` with `TERRANE_INNER_DEPTH` 2 against the default; `creative_menu` frame times. Pending.
+Asked for 11 Dec, about 16:50 UTC. The PC was not available (Nathan, 11 Dec), so the job is now section 7 of
+`VERIFY_PLAN_2026-12-11.md`, to run in one session later. The cloud half ran instead: section 8 of that page.
+
+## Cloud results (11 Dec, after #1015)
+
+- Finding 2 shipped as `TERRANE_RING_FROM_CACHE` (#1015, off). Ir 372.4G to 360.1G (-3.3%); digests equal on and off.
+- Headless stream scripts with the 9-point hole counter (#1013): holes 0 in all of them, toggle on and off.
+  The only failures are lavapipe settle timeouts on the far teleports, on both sides. Details in the plan, section 8.

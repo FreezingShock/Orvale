@@ -29,6 +29,12 @@ Leaves are still about half of all quads, as on 5 Dec (56%). The inner layer is 
 | 8 | Pool GPU pages are never freed (see `AUDIT_CHUNKS_2026-12-11.md` #8). | `pool.rs:867` | Keep (known) | M | GPU-only |
 | 9 | Water and glass draw by chunk key, not by distance (PRIORITIES item 12). Low risk while water is one sheet. | PRIORITIES | Defer | S | Look |
 
+Cloud check of finding 1 (11 Dec, `tools/verify_cloud.sh --bench --captures TERRANE_INNER_DEPTH=2`): depth 2 drops the
+fancy quads from 2,291,320 to 2,245,922 (45,398 fewer, 2.0% of all quads, about 22% of the inner layer). The headless
+pictures barely move: under 1% of pixels in `leaves`, `leaves_close`, `forest_edge` and `forest_edge_wide`, 0.12% of
+coarse pixels at most, against the 2% fail line. So the third layer costs little to drop in looks; whether it costs
+anything on the GPU is still the PC's question (plan section 7 step 3).
+
 ## Write pass
 
 Nothing in this phase is written before the PC numbers. Then: 2 (behind `TERRANE_MENU_BACKDROP`, off until a PC bench)
