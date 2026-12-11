@@ -249,6 +249,13 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
 pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
     let ground = WorldPlan::new(seed).landmarks[0].ground;
     let settings = Settings::load();
+    // The Performance options stand for environment variables the game reads once at start. A variable that is
+    // already set (the command line, a test script) wins.
+    for (name, value) in settings.perf_env() {
+        if std::env::var_os(name).is_none() {
+            std::env::set_var(name, value);
+        }
+    }
     crate::render::set_assemble(settings.seed_switch == 1);
     crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);

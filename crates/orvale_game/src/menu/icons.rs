@@ -17,6 +17,16 @@ pub enum Icon {
     Update,
     /// A scroll with its lines: the credits.
     Scroll,
+    /// An eye: the Graphics tab.
+    Eye,
+    /// A gauge with its needle: the Performance tab.
+    Gauge,
+    /// A speaker with two waves: the Sound tab.
+    Speaker,
+    /// A key cap: the Controls tab.
+    Keys,
+    /// A framed panel with a header bar: the Interface tab.
+    Panel,
 }
 
 /// Where a title button's icon sits, from its left edge. The label rules stop `widgets::ICON_LEAD` in, so they clear it.
@@ -87,6 +97,93 @@ pub fn draw_icon(painter: &egui::Painter, at: Pos2, icon: Icon, ink: theme::Rgb,
                     Stroke::new(1.2 * scale, c),
                 );
             }
+        }
+        Icon::Eye => {
+            let stroke = Stroke::new(1.6 * scale, c);
+            let pts: Vec<Pos2> = (0..=16)
+                .map(|i| {
+                    let u = i as f32 / 16.0;
+                    let dx = (u - 0.5) * 2.0;
+                    Pos2::new(x + s(10.0) * dx, y - s(6.0) * (1.0 - dx * dx))
+                })
+                .collect();
+            let low: Vec<Pos2> = pts.iter().map(|p| Pos2::new(p.x, 2.0 * y - p.y)).collect();
+            painter.add(egui::Shape::line(pts, stroke));
+            painter.add(egui::Shape::line(low, stroke));
+            painter.circle_filled(Pos2::new(x, y), s(3.2), c);
+        }
+        Icon::Gauge => {
+            let stroke = Stroke::new(1.8 * scale, c);
+            let arc: Vec<Pos2> = (0..=14)
+                .map(|i| {
+                    let a = std::f32::consts::PI * (1.0 + i as f32 / 14.0);
+                    Pos2::new(x + s(9.5) * a.cos(), y + s(5.0) + s(9.5) * a.sin())
+                })
+                .collect();
+            painter.add(egui::Shape::line(arc, stroke));
+            painter.line_segment(
+                [Pos2::new(x, y + s(5.0)), Pos2::new(x + s(5.0), y - s(2.5))],
+                stroke,
+            );
+            painter.circle_filled(Pos2::new(x, y + s(5.0)), s(2.0), c);
+        }
+        Icon::Speaker => {
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    Pos2::new(x - s(9.0), y - s(3.0)),
+                    Pos2::new(x - s(4.5), y - s(3.0)),
+                    Pos2::new(x + s(0.5), y - s(7.5)),
+                    Pos2::new(x + s(0.5), y + s(7.5)),
+                    Pos2::new(x - s(4.5), y + s(3.0)),
+                    Pos2::new(x - s(9.0), y + s(3.0)),
+                ],
+                c,
+                Stroke::NONE,
+            ));
+            for r in [4.5_f32, 8.0] {
+                let wave: Vec<Pos2> = (0..=8)
+                    .map(|i| {
+                        let a = (i as f32 / 8.0 - 0.5) * 1.6;
+                        Pos2::new(x + s(1.5) + s(r) * a.cos(), y + s(r) * a.sin())
+                    })
+                    .collect();
+                painter.add(egui::Shape::line(wave, Stroke::new(1.5 * scale, c)));
+            }
+        }
+        Icon::Keys => {
+            let stroke = Stroke::new(1.7 * scale, c);
+            let cap = egui::Rect::from_center_size(
+                Pos2::new(x, y - s(1.0)),
+                egui::vec2(s(19.0), s(15.0)),
+            );
+            painter.rect_stroke(cap, s(3.0), stroke, egui::StrokeKind::Inside);
+            painter.line_segment(
+                [
+                    Pos2::new(x - s(5.0), y + s(2.5)),
+                    Pos2::new(x + s(5.0), y + s(2.5)),
+                ],
+                stroke,
+            );
+            painter.circle_filled(Pos2::new(x - s(4.0), y - s(3.5)), s(1.3), c);
+            painter.circle_filled(Pos2::new(x + s(0.5), y - s(3.5)), s(1.3), c);
+            painter.circle_filled(Pos2::new(x + s(5.0), y - s(3.5)), s(1.3), c);
+        }
+        Icon::Panel => {
+            let stroke = Stroke::new(1.7 * scale, c);
+            let frame = egui::Rect::from_center_size(Pos2::new(x, y), egui::vec2(s(19.0), s(16.0)));
+            painter.rect_stroke(frame, s(2.5), stroke, egui::StrokeKind::Inside);
+            painter.line_segment(
+                [
+                    Pos2::new(frame.left(), y - s(3.0)),
+                    Pos2::new(frame.right(), y - s(3.0)),
+                ],
+                stroke,
+            );
+            painter.rect_filled(
+                egui::Rect::from_min_size(Pos2::new(x - s(6.0), y), egui::vec2(s(7.0), s(4.5))),
+                s(1.0),
+                c,
+            );
         }
         Icon::Cross => {
             let r = s(7.5);

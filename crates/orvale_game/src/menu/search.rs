@@ -244,6 +244,26 @@ fn highlighted(title: &str, terms: &[String], on: bool) -> LayoutJob {
     job
 }
 
+/// A crumb ("Graphics · View") as a label, with the matched letters in gold.
+pub fn highlighted_crumb(crumb: &str, terms: &[String]) -> LayoutJob {
+    let font = body_font(theme::SIZE_CAPTION);
+    let plain = TextFormat::simple(font.clone(), color(theme::FAINT));
+    let lit = TextFormat::simple(font, color(theme::EMBER_SOFT));
+    let mut job = LayoutJob::default();
+    let mut at = 0;
+    for (a, b) in match_spans(crumb, terms) {
+        if a > at {
+            job.append(&crumb[at..a], 0.0, plain.clone());
+        }
+        job.append(&crumb[a..b], 0.0, lit.clone());
+        at = b;
+    }
+    if at < crumb.len() {
+        job.append(&crumb[at..], 0.0, plain);
+    }
+    job
+}
+
 /// The lower-case words of a query.
 pub fn terms_of(text: &str) -> Vec<String> {
     text.split_whitespace().map(|t| t.to_lowercase()).collect()
