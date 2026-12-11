@@ -69,7 +69,7 @@ that is already clean.
 
 - GitHub deletes the head branch on merge. If a cloud session's delete is refused by the proxy, leave it and say so.
 - A bug found after merge gets a follow-up PR from a fresh `origin/main`. Never push to the merged branch.
-- Orvale Codex: if the merged PR touched `crates/orvale_core`, `tools/glyphs`, `tools/codex` or `docs/game/LORE.md`
+- Orvale Codex: if the merged PR touched `crates/orvale_core`, `tools/codex` or `docs/game/LORE.md`
   (items, blocks, armour, stats, glyphs, models, lore), run `tools/codex/update.sh /mnt/project-files/codex`. It checks
   the paths first and exits 3 in a second when nothing changed (no build); exit 0 means it rebuilt, so republish
   `/mnt/project-files/codex/index.html` to the Codex artifact (slug in `tools/codex/README.md`). No timed runs (Nathan, 11 Dec).
