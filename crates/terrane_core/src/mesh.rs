@@ -346,10 +346,18 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
     // the chunk holds any lantern or water at all (so the scans for them can be skipped). Output is the same.
     let mut cls = vec![0u8; p.len()];
     let (mut any_lamp, mut any_water) = (false, false);
+    // Runs of one block are common (air, stone), so the last block's answers are reused while it repeats.
+    let (mut last_b, mut last_c) = (BlockId::MAX, 0u8);
+    let mut first = true;
     for (c, &b) in cls.iter_mut().zip(p.iter()) {
-        *c = class_of(b) as u8;
-        any_lamp |= is_lamp(b);
-        any_water |= is_water(b);
+        if first || b != last_b {
+            first = false;
+            last_b = b;
+            last_c = class_of(b) as u8;
+            any_lamp |= is_lamp(b);
+            any_water |= is_water(b);
+        }
+        *c = last_c;
     }
     if any_lamp {
         for i in 0..CS {

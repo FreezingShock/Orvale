@@ -105,6 +105,9 @@ Steps 1 to 6: `tools/verify_cloud.sh --all`. Step 7: section 7.
 
 ## 7. PC batch (one session, later)
 
+Meshing (#1035 and the run-reuse class pass, 11 Dec): callgrind says `mesh_from` is 22.6% cheaper (20.11G to 15.56G Ir) with identical
+output. On the PC, time `parbench`/`bench` before and after on the same commit pair to see the wall-time share; no look check is needed.
+
 Rules: Nathan's game closed; one job at a time through the PC thread; worktree `C:\dev\orvale-verify` on the
 commit under test, never `C:\dev\Orvale`; no keystrokes (scripts run inside the app; main has #563, so scripts do
 not write settings); every run sets `ORVALE_CONFIG_DIR` to a scratch folder so Nathan's settings are never touched;
