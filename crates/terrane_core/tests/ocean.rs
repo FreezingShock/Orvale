@@ -314,14 +314,66 @@ fn ocean_coverage_and_island_frequency() {
             "seed {seed}: {:.0}% of the area is water, outside 10 to 60%",
             water * 100.0
         );
-        let islands = grid
+        // Inside the mainland window there are no islands: a land mass wholly inside this grid, rising 5 blocks or more
+        // above sea, fails. Masses that touch the grid edge are the mainland cut by the window.
+        let n = grid.n;
+        let interior: Vec<(usize, (i32, i32))> = grid
             .land_components(&g.terrain.plan)
             .iter()
-            .filter(|c| c.len() >= 6)
-            .count();
+            .filter(|c| {
+                // A sand bar that only reaches just above the sea (peak under SEA + 5) is beach, as in
+                // `islands_are_shaped_not_flat_plates`. Only a mass that rises above that counts as an island.
+                c.len() >= 6
+                    && c.iter().map(|&p| grid.h[p]).max().unwrap_or(0) >= SEA + 5
+                    && !c.iter().any(|&p| {
+                        let (i, j) = (p % n, p / n);
+                        i == 0 || j == 0 || i + 1 == n || j + 1 == n
+                    })
+            })
+            .map(|c| (c.len(), grid.xz(c[0] % n, c[0] / n)))
+            .collect();
         assert!(
-            islands >= 2,
-            "seed {seed}: only {islands} islands in 2400 blocks"
+            interior.is_empty(),
+            "seed {seed}: islands inside the mainland window (samples, at): {interior:?}"
+        );
+    }
+}
+
+#[test]
+fn spawn_stands_on_the_mainland_not_an_islet() {
+    // Spawn is at the origin. Where the origin is sea, a causeway joins it to the mainland, so the land under spawn
+    // must reach the grid edge (the mainland) or be the biggest mass. Unlike `land_components`, this flood does not stop
+    // at landmark footprints, because the plaza is the land being judged.
+    for seed in [7u64, 2026, 1, 2, 8, 21, 29, 42] {
+        let g = generator(seed);
+        let grid = Grid::new(&g, 1200, 8);
+        let n = grid.n;
+        let origin = (1200 / 8) as usize * n + (1200 / 8) as usize;
+        assert!(is_land(grid.h[origin]), "seed {seed}: spawn is sea");
+        let mut seen = vec![false; n * n];
+        let mut stack = vec![origin];
+        seen[origin] = true;
+        let (mut size, mut edge) = (0usize, false);
+        while let Some(p) = stack.pop() {
+            size += 1;
+            let (i, j) = (p % n, p / n);
+            edge |= i == 0 || j == 0 || i + 1 == n || j + 1 == n;
+            for (di, dj) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
+                let (qi, qj) = (i as i32 + di, j as i32 + dj);
+                if qi < 0 || qj < 0 || qi >= n as i32 || qj >= n as i32 {
+                    continue;
+                }
+                let q = qj as usize * n + qi as usize;
+                if !seen[q] && is_land(grid.h[q]) {
+                    seen[q] = true;
+                    stack.push(q);
+                }
+            }
+        }
+        let biggest = grid.land_components(&g.terrain.plan).iter().map(|c| c.len()).max().unwrap_or(0);
+        assert!(
+            edge || size * 2 >= biggest,
+            "seed {seed}: spawn stands on an islet of {size} samples (mainland {biggest})"
         );
     }
 }

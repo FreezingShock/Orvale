@@ -576,7 +576,18 @@ impl WorldPlan {
                 let dist = dist0 * (0.8 + 0.4 * r2);
                 let (x, z) = ((angle.cos() * dist) as i32, (angle.sin() * dist) as i32);
                 let ground = site_ground(seed, x, z, kind.radius());
-                let s = kind.score(ground);
+                // A site off the mainland would stand as an islet on its forced ground, so it scores last.
+                // The centre and eight points 20 blocks round it must all be mainland, so a small patch of land is not a site.
+                let on_land = crate::terrain::on_mainland(seed, x as f32, z as f32)
+                    && (0..8).all(|k| {
+                        let a = k as f32 * std::f32::consts::FRAC_PI_4;
+                        crate::terrain::on_mainland(
+                            seed,
+                            x as f32 + 20.0 * a.cos(),
+                            z as f32 + 20.0 * a.sin(),
+                        )
+                    });
+                let s = kind.score(ground) - if on_land { 0.0 } else { 1000.0 };
                 if best.as_ref().is_none_or(|b| s > b.0) {
                     best = Some((
                         s,

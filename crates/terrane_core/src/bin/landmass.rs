@@ -9,6 +9,31 @@ const STEP: i32 = 4;
 const HALF: i32 = 1200;
 
 fn main() {
+    if let Ok(q) = std::env::var("LM_POINT") {
+        // Debug: print coarse height on a 5x5 block around "seed x z".
+        let v: Vec<f64> = q.split_whitespace().map(|t| t.parse().unwrap()).collect();
+        let (seed, x0, z0) = (v[0] as u64, v[1] as i32, v[2] as i32);
+        let g = terrane_core::gen::Generator::new(std::sync::Arc::new(terrane_core::plan::WorldPlan::new(seed)));
+        for dz in (-16..=16).step_by(8) {
+            let row: Vec<String> = (-16..=16).step_by(8)
+                .map(|dx| format!("{:4}", g.terrain.column(dx, dz, 0).height))
+                .collect();
+            println!("column {}", row.join(" "));
+        }
+        let t = std::time::Instant::now();
+        let _ = coarse_height(seed, 0.0, 0.0);
+        println!("first call (builds the mainland window): {:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        for k in 0..100000 { let _ = coarse_height(seed, k as f32 * 0.37, 5.0); }
+        println!("100k warm coarse_height: {:?}", t.elapsed());
+        for dz in (-16..=16).step_by(8) {
+            let row: Vec<String> = (-16..=16).step_by(8)
+                .map(|dx| format!("{:6.1}", coarse_height(seed, (x0 + dx) as f32, (z0 + dz) as f32)))
+                .collect();
+            println!("{}", row.join(" "));
+        }
+        return;
+    }
     let seeds: Vec<u64> = std::env::args()
         .skip(1)
         .filter_map(|s| s.parse().ok())
