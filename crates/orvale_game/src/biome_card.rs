@@ -48,7 +48,7 @@ impl BiomeCard {
     pub fn preset(&mut self, name: &str, now: f32) {
         let base = name.split('+').next().unwrap_or(name);
         let age = match base {
-            "biome_card" => 1.6,
+            "biome_card" | "block_info_biome" => 1.6,
             "biome_card_enter" => 0.42,
             _ => return,
         };
@@ -56,6 +56,13 @@ impl BiomeCard {
             biome: Biome::Autumn,
             shown_at: now - age,
         });
+    }
+
+    /// How shown the card is at `now`, 0 to 1 (0 when there is none). The block info panel steps below it.
+    pub fn alpha(&self, now: f32) -> f32 {
+        self.card
+            .and_then(|c| timeline(now - c.shown_at))
+            .map_or(0.0, |t| t.alpha)
     }
 
     /// Draws the card at `now` on the app's clock, if it is on screen. Runs in the chat's egui pass.

@@ -272,12 +272,10 @@ pub fn overview(ledger: &Ledger) -> Vec<Slot> {
                 Some(b) => {
                     // The same XP bar as Collections: the level, and the XP into the level out of the XP it needs.
                     let (shown, into, need) = ledger.skill_progress(b);
-                    slot = slot
-                        .progress(format!("Level {shown}"), into, need)
-                        .line(
-                            "Trained by",
-                            format!("The {} button by the plaza", b.name()),
-                        );
+                    slot = slot.progress(format!("Level {shown}"), into, need).line(
+                        "Trained by",
+                        format!("The {} button by the plaza", b.name()),
+                    );
                 }
                 None => {
                     slot = slot.line("Trained by", "Coming with its system").locked();

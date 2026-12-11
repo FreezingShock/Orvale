@@ -388,6 +388,8 @@ pub struct Builtin {
     biome: crate::biome_card::BiomeCard,
     /// The collection unlock card (see `tier_card.rs`).
     tier: crate::tier_card::TierCard,
+    /// The block info panel at the top middle (see `block_info.rs`).
+    block_info: crate::block_info::BlockInfo,
     /// The Pack's book (M). The window draws the HUD through a shared reference, so the book sits in a cell.
     book: std::cell::RefCell<book::Book>,
     /// The items the options search can name, for its recipe hits.
@@ -416,6 +418,7 @@ impl Builtin {
             menu,
             biome: Default::default(),
             tier: Default::default(),
+            block_info: Default::default(),
             book: Default::default(),
             recipe_items,
         }
@@ -469,6 +472,25 @@ impl terrane_app::game::Game for Builtin {
 
     fn biome_card_ui(&self, ctx: &Context, now: f32) {
         self.biome.ui(ctx, now);
+    }
+
+    fn block_aimed(
+        &mut self,
+        block: Option<(terrane_core::block::BlockId, &'static str)>,
+        held: (terrane_core::registry::Tool, u8),
+        now: f32,
+    ) {
+        self.block_info.aimed(block, held, now);
+    }
+
+    fn block_info_preset(&mut self, name: &str, now: f32) {
+        self.block_info.preset(name, now);
+    }
+
+    fn block_info_ui(&self, ctx: &Context, now: f32) {
+        let biome = self.biome.alpha(now);
+        let covered = self.tier.answerable(now);
+        self.block_info.ui(ctx, now, biome, covered);
     }
 
     fn menu_open(&self) -> bool {

@@ -77,7 +77,12 @@ const TIP_W: f32 = 300.0;
 /// The tooltip header's preview frame, as the item tooltips draw it.
 const FRAME: f32 = 42.0;
 /// A collection's progress bar for the shared tooltip helper: gold, with its milestone label.
-fn collection_bar<'a>(label: &'a str, have: u64, need: u64, footer: &'a str) -> terrane_app::hud::TipBar<'a> {
+fn collection_bar<'a>(
+    label: &'a str,
+    have: u64,
+    need: u64,
+    footer: &'a str,
+) -> terrane_app::hud::TipBar<'a> {
     terrane_app::hud::TipBar {
         label: (!label.is_empty()).then_some(label),
         have,
@@ -513,7 +518,13 @@ fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
 fn sprite_lit(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
     if !grey && orvale_core::glyphs::skill_glyph(key).is_some() {
         let centre = at + Vec2::splat(sprite_size(px) / 2.0);
-        terrane_app::menu::sprite::draw_glow(p, centre, sprite_size(px) * 0.62, glyph_hue(key), 0.9);
+        terrane_app::menu::sprite::draw_glow(
+            p,
+            centre,
+            sprite_size(px) * 0.62,
+            glyph_hue(key),
+            0.9,
+        );
     }
     sprite(p, key, at, px, grey);
 }

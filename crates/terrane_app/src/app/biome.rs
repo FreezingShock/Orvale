@@ -18,6 +18,7 @@ impl App {
     pub(super) fn biome_preset(&mut self, name: &str) {
         let now = self.wave_clock();
         self.game.biome_preset(name, now);
+        self.game.block_info_preset(name, now);
     }
 
     /// Hands a capture preset for the collection unlock card to the game.

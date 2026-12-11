@@ -158,6 +158,23 @@ pub trait Game {
     /// Draws the biome card under the season pill, in the chat's egui pass. Default: nothing.
     fn biome_card_ui(&self, _ctx: &Context, _now: f32) {}
 
+    /// One frame's aim for the block info panel: the block under the crosshair (its id and its base name), or None
+    /// when there is none or a menu, the Pack or the chat has the screen; and what the selected stack breaks with
+    /// (tool class and tier, 0 for bare hands). Default: nothing.
+    fn block_aimed(
+        &mut self,
+        _block: Option<(terrane_core::block::BlockId, &'static str)>,
+        _held: (terrane_core::registry::Tool, u8),
+        _now: f32,
+    ) {
+    }
+
+    /// A capture preset that poses the block info panel by hand. Default: nothing.
+    fn block_info_preset(&mut self, _name: &str, _now: f32) {}
+
+    /// Draws the block info panel at the top middle, in the chat's egui pass. Default: nothing.
+    fn block_info_ui(&self, _ctx: &Context, _now: f32) {}
+
     /// A tier of a collection was claimed: `key` is the item, `tier` the tier reached. The game shows its unlock card.
     /// Default: nothing.
     fn tier_up(&mut self, _key: &str, _tier: u32, _now: f32) {}
