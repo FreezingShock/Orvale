@@ -31,7 +31,11 @@ pub struct Fringe {
 }
 
 impl Fringe {
-    pub const NONE: Fringe = Fringe { mask: 0, from: 0, from_v: 0 };
+    pub const NONE: Fringe = Fringe {
+        mask: 0,
+        from: 0,
+        from_v: 0,
+    };
 }
 
 /// In-plane axes of a face with normal along axis `d` (0 = x, 1 = y, 2 = z): the first axis is `u`, the second `v`.
@@ -138,7 +142,11 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
     // Corners borrow the U pattern when no U side spills, else the V pattern, so every texel has a source.
     let u = best_u.or(best_c).or(best_v).map_or(0, |(_, id)| id);
     let v = best_v.map_or(0, |(_, id)| id);
-    Fringe { mask, from: u, from_v: v }
+    Fringe {
+        mask,
+        from: u,
+        from_v: v,
+    }
 }
 
 #[cfg(test)]
