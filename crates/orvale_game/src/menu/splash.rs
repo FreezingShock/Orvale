@@ -41,7 +41,7 @@ const EMBERS: usize = 64;
 
 /// The app icon (the Glow Steel master) as a texture, made once per context and kept in its temporary data.
 fn icon_texture(ctx: &Context) -> TextureHandle {
-    let id = Id::new("launch_splash_icon");
+    let id = Id::unique("launch_splash_icon");
     if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return t;
     }
@@ -166,7 +166,7 @@ fn fog(p: &egui::Painter, screen: Rect, t: f64) {
 
 /// When each status line first showed, in seconds of egui time, kept in the context between frames.
 fn reveal_times(ctx: &Context, reached: usize, now: f64) -> Vec<f64> {
-    let id = Id::new("launch_splash_lines");
+    let id = Id::unique("launch_splash_lines");
     let mut times = ctx.data(|d| d.get_temp::<Vec<f64>>(id)).unwrap_or_default();
     while times.len() < LINES.len() && times.len() <= reached {
         times.push(now);
@@ -181,7 +181,7 @@ pub fn paint(ctx: &Context, look: SplashLook) {
     let now = ctx.input(|i| i.time);
     let times = reveal_times(ctx, look.steps + usize::from(look.progress >= 1.0), now);
     ctx.request_repaint();
-    Area::new(Id::new("launch_splash"))
+    Area::new(Id::unique("launch_splash"))
         .fixed_pos(screen.min)
         .order(Order::Debug)
         .interactable(false)

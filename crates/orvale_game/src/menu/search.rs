@@ -156,7 +156,7 @@ impl Search {
                 .hint_text(egui::RichText::new("Search settings").color(color(theme::FAINT)))
                 .font(body_font(theme::SIZE_BODY))
                 .text_color(color(theme::CREAM))
-                .vertical_align(Align::Center)
+                .align(egui::Align2::LEFT_CENTER)
                 .frame(egui::Frame::NONE),
         );
         if show_pill {

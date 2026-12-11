@@ -620,7 +620,7 @@ impl Animator {
             fore[i] = mix(fore[i], 0.4, f);
             shin[i] = mix(shin[i], -0.5 * (1.0 - fly_dash), f);
             fore[i] = mix(fore[i], 0.3 + 1.0 * mantle_bend, mw);
-            shin[i] = mix(shin[i], -1.0 * mantle_bend * (i as f32 * 0.4 + 0.6), mw);
+            shin[i] = mix(shin[i], -mantle_bend * (i as f32 * 0.4 + 0.6), mw);
             shin[i] = mix(shin[i], 0.0, b);
             fore[i] = mix(fore[i], 0.15, b);
         }
