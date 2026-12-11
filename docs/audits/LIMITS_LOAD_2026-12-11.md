@@ -50,12 +50,14 @@ switch is the same streaming as a cold load.
 1. **Cheaper noise for coarse rings (world change).** Far rings sample 1 column per 2^L blocks, but they still evaluate
    the full 20-octave `shape`. A coarse-ring height from a low-octave approximation would cut most of the column work
    in the outer rings. It changes far terrain slightly, so the digest and the look change. Needs Nathan's yes.
-2. **Load order, not cost.** Settle only the near rings before the player can move, stream the rest behind. Perceived
-   load can drop several times with no change to the world. This is a streaming change in `worker.rs` and needs the PC
-   gate to judge, which is unavailable today.
+2. **Load order, not cost.** Already built. `lod::load_order` builds every chunk within `NEAR_BLOCKS` (208) first,
+   nearest first, then the rest coarse-first; the splash lets go at 90% of `NEAR_TARGET` (14 near chunks,
+   `splash.rs`), not at `all_done`. So the player already waits only for the near ring, and the 6 s `all_done` tail is
+   background streaming. The number to read on the PC is `near_done` against `all_done` (`TERRANE_LOAD_LOG=1`); no
+   `near_done` figure was recorded in the audits, so the PC batch should log it.
 3. **The near_ocean beach rule** (world change, 6.5%): already in thread "Win back the world load slowdown".
 
-Recommendation: ask Nathan for (1) and (2). Without them, stop at the bounds above.
+Recommendation: only (1) is left, and it is a world change. Without it, stop at the bounds above.
 
 ## Not verified
 
