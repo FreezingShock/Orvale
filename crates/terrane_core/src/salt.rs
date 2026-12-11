@@ -73,8 +73,6 @@ pub const TREE_SUBSEED: u64 = 0x7EE5;
 pub const LANDMARK_SCATTER: u64 = 0xE1;
 // --- seabed.rs ---
 pub const SEABED_PROPS: u64 = 0x5EA_BED;
-/// Spawn land (terrain.rs `spawn_land`): the warp of the disc round the origin.
-pub const SPAWN_LAND: u64 = 0x5C;
 // --- village.rs (spawn plaza) ---
 pub const VILLAGE_CAIRN: u64 = 0xCA1;
 pub const VILLAGE_ROCK: u64 = 0xF10;

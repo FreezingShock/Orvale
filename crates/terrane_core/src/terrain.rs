@@ -686,11 +686,6 @@ const MAINLAND_N: usize = (2 * MAINLAND_HALF / MAINLAND_CELL + 1) as usize;
 /// Sunk land is pushed down to this height (under the sea), so the coast of a removed piece is a slope, not a cliff.
 const SUNK_FLOOR: f32 = SEA as f32 - 3.0;
 /// Spawn land (Nate, 11 Dec 2026): a big irregular landmass round the origin, so spawn never stands on a small islet.
-/// Inside a warped disc (weight 1 at the heart, fading between `SPAWN_LAND_IN` and `SPAWN_LAND_OUT`) the land is lifted
-/// to `SPAWN_LOW`, so the land round spawn is one big lowland piece. Applied in `raw_offshore`, which every sampler uses.
-const SPAWN_LAND_IN: f32 = 260.0;
-const SPAWN_LAND_OUT: f32 = 500.0;
-const SPAWN_LAND_WARP: f32 = 220.0;
 
 /// The mainland window for one seed. Built once per thread and seed, from the raw land (`raw_offshore`), so it does
 /// not depend on chunk load order.
@@ -875,19 +870,6 @@ pub fn on_mainland(seed: u64, x: f32, z: f32) -> bool {
     mainland(seed).sunk(x, z) < 0.01 && coarse_height(seed, x, z) >= SEA as f32 + 1.0
 }
 
-/// Lowland level the spawn landmass is lifted to, just above sea.
-const SPAWN_LOW: f32 = SEA as f32 + 6.0;
-
-/// Spawn land weight at (x, z): 1 at the heart, fading out across the warped disc.
-fn spawn_weight(seed: u64, x: f32, z: f32) -> f32 {
-    let r = (x * x + z * z).sqrt();
-    if r > SPAWN_LAND_OUT + SPAWN_LAND_WARP {
-        return 0.0;
-    }
-    let d = r + (fbm(seed ^ salt::SPAWN_LAND, x * 0.0025, z * 0.0025, 3) - 0.5) * 2.0 * SPAWN_LAND_WARP;
-    1.0 - smoothstep(SPAWN_LAND_IN, SPAWN_LAND_OUT, d)
-}
-
 /// The sea floor and its basins, applied to the raw land height `h`, then the mainland window. Landmarks, trails and
 /// the shore profile come after this. A pure function of (seed, x, z).
 fn offshore(seed: u64, x: f32, z: f32, h: f32) -> f32 {
@@ -906,11 +888,6 @@ fn shape_mainland(seed: u64, x: f32, z: f32, mut h: f32) -> f32 {
 
 /// The sea floor and its basins, applied to the raw land height `h`, before the mainland window.
 fn raw_offshore(seed: u64, x: f32, z: f32, mut h: f32) -> f32 {
-    // Spawn landmass: lift the land round the origin to lowland just above sea, so climate gives forest and meadow.
-    let w = spawn_weight(seed, x, z);
-    if w > 0.0 && h < SPAWN_LOW {
-        h += w * (SPAWN_LOW - h);
-    }
     // Sea floor relief: rises and dips up to 5 blocks, so the seabed is not one smooth bowl.
     // It fades out toward the shore, so the coastline and everything above the sea stay put.
     // Max change keeps h below SEA, so relief never turns a dip into dry land.
