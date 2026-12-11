@@ -313,7 +313,7 @@ main{position:relative;z-index:1}
   <h1>ORVALE<em>the Codex</em></h1><p>Every stack of stones means someone came this way.</p><div class="stats" id="stats"></div></div>
   <a class="down" href="#" aria-label="Chapters" id="down"><i></i></a>
  </section>
- <div class="wrap" id="chapters"><h2 class="h">Chapters</h2><div class="panels" id="panels"></div></div>
+ <div class="wrap" id="chapters"><h2 class="h">Chapters</h2><div class="panels" id="panels"></div><p class="count" id="stamp" style="margin-top:28px;text-align:center"></p></div>
 </div>
 <div id="pages"></div>
 </main>
@@ -532,6 +532,7 @@ function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clea
  let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(fit,150)});
  w.addEventListener('click',e=>{const b=e.target.closest('[data-g]');if(b)glyphSheet(b.dataset.g)});
  $('#down').onclick=e=>{e.preventDefault();$('#chapters').scrollIntoView({behavior:'smooth'})};
+ $('#stamp').textContent=`Built from the game on ${D.stamp.date} (commit ${D.stamp.commit}).`;
  $('#stats').innerHTML=[[D.items.length,'items'],[D.glyphs.length,'glyphs'],[D.stats.length,'attributes'],[D.sets.length,'armour sets']].map(([a,b])=>`<span><b>${a}</b>${b}</span>`).join('');
  $('#panels').innerHTML=PAGES.map(p=>`<a class="pn" href="#${p.id}"><div><div class="art">${p.art()}</div><h3>${p.t}</h3><p>${p.d}</p><div class="n"><b>${p.n()}</b>${p.u}</div></div></a>`).join('');}
 const top=$('#top'),home=$('#home');

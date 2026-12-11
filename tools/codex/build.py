@@ -31,7 +31,9 @@ for i in d['items']:
         cols=sorted(set(p[6] for p in i['pieces']))
         pcs={'c':cols,'b':[[round(v*64) for v in p[:6]]+[cols.index(p[6]),p[7]] for p in i['pieces']]}
     items.append({'id':i['id'],'n':i['name'],'cat':i['cat'],'r':i['rarity'],'form':i['form'],'glow':i['glow'],'ic':ic,'big':big,'pc':pcs,'tip':i['tip']})
-data={'palette':d['palette'],'rarities':d['rarities'],'stats':d['stats'],'sets':d['sets'],'glyphs':glyphs,'items':items,'loreNav':nav}
+import os, datetime
+stamp={'commit':os.environ.get('CODEX_COMMIT','local'),'date':datetime.date.today().isoformat()}
+data={'stamp':stamp,'palette':d['palette'],'rarities':d['rarities'],'stats':d['stats'],'sets':d['sets'],'glyphs':glyphs,'items':items,'loreNav':nav}
 atlas=Image.new('RGBA',(17*72,17*72),(0,0,0,0))
 for k,it in enumerate(items):
     u=it['ic']
