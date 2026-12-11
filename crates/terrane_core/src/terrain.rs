@@ -897,7 +897,7 @@ impl Terrain {
         // is the same at every column across the trail, so the path climbs at a limited grade and never jumps.
         // Full strength inside 8 blocks, where the path and its fade sit, so no path tile mixes in raw ground.
         if let Some(ph) = trail_profile.filter(|_| td < 12.0) {
-            h += (ph - h) * (1.0 - smoothstep(8.0, 12.0, td));
+            h += (ph - h) * (1.0 - smoothstep(3.0, 12.0, td));
         }
         // Landmarks: pull the ground to the height the structure needs, fading out with distance.
         for lm in &self.plan.landmarks {
