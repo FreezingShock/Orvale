@@ -260,18 +260,13 @@ pub fn overview(ledger: &Ledger) -> Vec<Slot> {
     HubSkill::ALL
         .iter()
         .map(|&s| {
-            let (lv, _, label) = progress(ledger, s);
+            let (lv, _, _) = progress(ledger, s);
             let mut slot = Slot::new(
                 s.sprite(),
                 s.name(),
                 format!("Lv {}", buttons::shown_level(lv)),
                 s.blurb(),
             )
-            .line(
-                "Level",
-                format!("{} of {LEVEL_CAP}", buttons::shown_level(lv)),
-            )
-            .line("XP to next", label)
             .line("Bonus per level", s.bonus());
             match s.button() {
                 Some(b) => {
