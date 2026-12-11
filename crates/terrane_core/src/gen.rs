@@ -22,6 +22,10 @@ use std::{
 
 /// Column sets by (lod, chunk x, chunk z). Each set is the 32x32 columns under one chunk footprint.
 type ColumnMap = HashMap<(u8, i32, i32), Arc<Vec<Column>>>;
+/// The raw surfaces of each column set's own 32 x 32 columns, for `TERRANE_RING_FROM_CACHE` (see `Generator::columns`).
+type SurfaceMap = HashMap<(u8, i32, i32), Arc<Vec<Surface>>>;
+/// A neighbour set's footprint (`cx`, `cz`) and its cached surfaces.
+type NearSet = ((i32, i32), Arc<Vec<Surface>>);
 /// Tree-candidate columns by block (x, z). Chunks stacked above one another ask for the same cells.
 const TREE_CACHE_CELLS: usize = 1 << 16;
 /// The farthest the shore rules look for water, in blocks (sand reaches up to 6.75, see `Terrain::sand_reach`).
@@ -30,6 +34,16 @@ const SHORE_REACH: i32 = 7;
 const TREE_SHARDS: usize = 16;
 /// The view needs about 845 column sets (13x13 per level, 5 levels). 2048 holds it with room to move, about 24 MB at the cap.
 const COLUMN_CACHE_SETS: usize = 2048;
+/// Surface grids kept for `TERRANE_RING_FROM_CACHE` (about 20 KB each, so about 10 MB at the cap; 2048 measured no better on `bench 7`).
+const SURFACE_CACHE_SETS: usize = 512;
+
+/// Whether `TERRANE_RING_FROM_CACHE=1` reads a column set's outer samples from its neighbours' cached surfaces instead
+/// of sampling them again. Off by default until a PC bench. `Terrain::surface` is a pure function of the position, so
+/// the world is the same either way (audit 11 Dec, `docs/audits/AUDIT_WORLDGEN_2026-12-11.md` #1).
+fn ring_from_cache_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_RING_FROM_CACHE").is_some_and(|v| v == "1"))
+}
 /// The lowest whole-block ground in the 3x3 window of `hs` centred on (`i`, `k`). `hs` is the padded
 /// grid of ground heights (row length `n`), so the window is always inside it.
 fn window_low(hs: &[Surface], n: usize, i: usize, k: usize) -> i32 {
@@ -113,6 +127,10 @@ thread_local! {
 pub struct Generator {
     pub terrain: Terrain,
     columns: Mutex<ColumnMap>,
+    /// Each set's raw surfaces, filled only with `TERRANE_RING_FROM_CACHE` on.
+    surfaces: Mutex<SurfaceMap>,
+    /// Whether `columns` reads ring samples from `surfaces` (`TERRANE_RING_FROM_CACHE`; tests set it directly).
+    pub ring_from_cache: bool,
     /// Exact ground under tree candidates, split across `TREE_SHARDS` locks by position (see `tree_column`).
     tree_cols: [Mutex<HashMap<(i32, i32), Column>>; TREE_SHARDS],
     /// The world border, if the game sets one. A chunk that does not overlap it is never generated: it is air.
@@ -126,6 +144,8 @@ impl Generator {
         Self {
             terrain: Terrain { plan },
             columns: Mutex::new(HashMap::new()),
+            surfaces: Mutex::new(HashMap::new()),
+            ring_from_cache: ring_from_cache_on(),
             tree_cols: std::array::from_fn(|_| Mutex::new(HashMap::new())),
             limit: None,
             exact_near_sea: std::env::var("TERRANE_FINE_WATER").is_ok_and(|v| v == "1"),
@@ -151,14 +171,48 @@ impl Generator {
             water: SEA,
             water_near: SEA,
         };
+        // With `ring_from_cache`, a sample that falls inside a neighbour set already in memory is read from it.
+        // Every set of a level samples the same lattice (column `g` sits at `g * cell + cell / 2`), so the value is
+        // the one `surface` would give. Only the eight neighbours can hold a ring sample: the ring is at most
+        // `SHORE_REACH` blocks wide, less than a chunk.
+        let near_sets: Vec<NearSet> = if self.ring_from_cache {
+            let map = self.surfaces.lock_cache();
+            (-1..=1)
+                .flat_map(|dz| (-1..=1).map(move |dx| (dx, dz)))
+                .filter(|&d| d != (0, 0))
+                .filter_map(|(dx, dz)| {
+                    map.get(&(lod, cx + dx, cz + dz))
+                        .map(|g| ((cx + dx, cz + dz), g.clone()))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let cs = CS as i32;
+        let sample = |gx: i32, gz: i32| -> Surface {
+            let set = (gx.div_euclid(cs), gz.div_euclid(cs));
+            if let Some((_, g)) = near_sets.iter().find(|(k, _)| *k == set) {
+                return g[(gx - set.0 * cs) as usize + (gz - set.1 * cs) as usize * CS];
+            }
+            self.terrain
+                .surface((gx * cell + cell / 2) as f32, (gz * cell + cell / 2) as f32)
+        };
         let mut hs = vec![blank; n * n];
         for k in 0..n {
             for i in 0..n {
-                hs[i + k * n] = self.terrain.surface(
-                    (ox + (i as i32 - 1) * cell + cell / 2) as f32,
-                    (oz + (k as i32 - 1) * cell + cell / 2) as f32,
-                );
+                hs[i + k * n] = sample(cx * cs + i as i32 - 1, cz * cs + k as i32 - 1);
             }
+        }
+        if self.ring_from_cache {
+            let own: Vec<Surface> = (1..=CS)
+                .flat_map(|k| (1..=CS).map(move |i| (i, k)))
+                .map(|(i, k)| hs[i + k * n])
+                .collect();
+            let mut map = self.surfaces.lock_cache();
+            if map.len() > SURFACE_CACHE_SETS {
+                map.clear();
+            }
+            map.insert((lod, cx, cz), Arc::new(own));
         }
         // Whether each column within `SHORE_REACH` blocks of the footprint is under water, on this level's own grid.
         // The shore rules (sand, bank trees, marsh clay) ask about the columns round each one; reading this grid
@@ -173,10 +227,7 @@ impl Generator {
                 let s = if (0..n as i32).contains(&hi) && (0..n as i32).contains(&hk) {
                     hs[hi as usize + hk as usize * n]
                 } else {
-                    self.terrain.surface(
-                        (ox + (a as i32 - pad) * cell + cell / 2) as f32,
-                        (oz + (b as i32 - pad) * cell + cell / 2) as f32,
-                    )
+                    sample(cx * cs + a as i32 - pad, cz * cs + b as i32 - pad)
                 };
                 wet[a + b * wide] = (s.h.floor() as i32) < s.water;
             }
@@ -1024,5 +1075,44 @@ mod lock_tests {
         .join();
         assert!(m.is_poisoned());
         assert_eq!(*m.lock_cache(), 7);
+    }
+}
+
+#[cfg(test)]
+mod ring_cache_tests {
+    use super::*;
+
+    /// A set built after its neighbours, with the ring read from their cached surfaces, equals the same set sampled
+    /// fresh. Checked at levels 0 to 2, round a coast (seed 7 spawn) and inland.
+    #[test]
+    fn ring_samples_from_neighbours_match_fresh_samples() {
+        for seed in [7u64, 2026] {
+            let plan = Arc::new(WorldPlan::new(seed));
+            for lod in 0..=2u8 {
+                for (cx, cz) in [(0, 0), (3, -2)] {
+                    let fresh = Generator {
+                        ring_from_cache: false,
+                        ..Generator::new(plan.clone())
+                    };
+                    let cached = Generator {
+                        ring_from_cache: true,
+                        ..Generator::new(plan.clone())
+                    };
+                    for dz in -1..=1 {
+                        for dx in -1..=1 {
+                            if (dx, dz) != (0, 0) {
+                                cached.columns(lod, cx + dx, cz + dz);
+                            }
+                        }
+                    }
+                    assert_eq!(cached.surfaces.lock_cache().len(), 8);
+                    assert_eq!(
+                        *cached.columns(lod, cx, cz),
+                        *fresh.columns(lod, cx, cz),
+                        "seed {seed} level {lod} set {cx},{cz}"
+                    );
+                }
+            }
+        }
     }
 }
