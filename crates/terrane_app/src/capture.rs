@@ -835,13 +835,20 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),
-            // The lineup east of the plaza tree, each dwarf holding a forged tool or material.
+            // The lineup east of the plaza tree, each dwarf holding a forged tool or material. The `combat_*` rows
+            // (keyed moves frozen through a stroke, see app::character::showcase) stand in the same spot.
+            n if n.starts_with("combat_") => (
+                Vec3::new(5.0, ground + 2.4, 17.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.28,
+            ),
             "dwarf_hold_forge" | "dwarf_hold_forge2" | "dwarf_hold_hoe" => (
                 Vec3::new(5.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),
-            "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" | "dwarf_flight" | "dwarf_work" | "dwarf_back" => (
+            "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" | "dwarf_flight"
+            | "dwarf_work" | "dwarf_back" => (
                 Vec3::new(0.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,

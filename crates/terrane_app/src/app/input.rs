@@ -529,7 +529,7 @@ impl App {
                 return;
             }
             self.character.hand.strike();
-        self.player.act_strike = true;
+            self.player.act_strike = true;
             let (eye, dir) = self.aim();
             let _ = self.to_world.send(Cmd::Use {
                 eye,
@@ -550,7 +550,7 @@ impl App {
                 return;
             }
             self.character.hand.strike();
-        self.player.act_strike = true;
+            self.player.act_strike = true;
             let (eye, dir) = self.aim();
             // Only a bucket is used up (survival); a tool keeps its durability in the bag.
             let slot = (kind != crate::worker::UseKind::Till && self.mode.mode().stocks_blocks())

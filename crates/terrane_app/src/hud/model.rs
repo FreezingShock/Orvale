@@ -18,10 +18,10 @@ use orvale_core::gameplay::rarity;
 use orvale_core::item_look::{self, Form, Look};
 use orvale_core::theme;
 use std::cell::RefCell;
-use terrane_core::moves::Beat;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 use std::rc::Rc;
+use terrane_core::moves::Beat;
 
 /// Pixels along each edge of a baked icon. Drawn at about 34 points, so it stays sharp on a 2x screen.
 pub const ICON_PX: usize = 64;
@@ -591,6 +591,19 @@ pub fn split_swing(name: &str) -> (&str, Option<f32>) {
     (name, None)
 }
 
+/// A `hand_hold_<item>__<set><step>` capture preset (the swing share as `_sNN` after it): the name before the `__`,
+/// and the move set's name with its step (0 when no digit follows). `hand_hold_iron_sword__combo2_s48` holds the iron
+/// sword at 48 per cent of the third hit of the combo.
+pub fn split_move(name: &str) -> (&str, Option<(&str, usize)>) {
+    let Some((head, tail)) = name.split_once("__") else {
+        return (name, None);
+    };
+    let digits = tail.trim_start_matches(|c: char| !c.is_ascii_digit());
+    let set = &tail[..tail.len() - digits.len()];
+    let step = digits.parse::<usize>().map_or(0, |d| d.saturating_sub(1));
+    (head, Some((set, step)))
+}
+
 /// A `grip_<class>_<X>` capture preset: the item it holds in hotbar key 1, and the pick it shows. `class` is `hand`
 /// (all three hand poses, holding a sword), `sword`, `tool`, `block` (a cobble block) or `material` (an iron ingot).
 /// `X` is A, B or C. None for any other name.
@@ -751,10 +764,11 @@ const TOOL_LIFT: Vec3 = Vec3::new(-0.05, 0.28, 0.12);
 const TOOL_SCALE: f32 = 1.2;
 
 /// A keyed move's first-person turn of the held item, in the hand's view axes about the fist: roll (positive lays the
-/// item's top over to the left), then pitch (positive tips it away from the eye), then yaw (positive turns it left).
+/// item's top over to the left), then pitch (positive tips it away from the eye), then yaw (positive turns it left; a
+/// turn about +y takes forward toward +x, the right, so the yaw goes in negated).
 fn view_turn(beat: &Beat) -> Mat4 {
     let [pitch, yaw, roll] = beat.view_rot;
-    Mat4::from_rotation_y(yaw) * Mat4::from_rotation_x(pitch) * Mat4::from_rotation_z(roll)
+    Mat4::from_rotation_y(-yaw) * Mat4::from_rotation_x(pitch) * Mat4::from_rotation_z(roll)
 }
 
 /// How the held item turns in a swing, in the hand's view axes (x right, y up, z forward), about the fist. `arc` is
@@ -814,9 +828,83 @@ pub fn draw_held(
     fist: [u8; 3],
     arc: f32,
     beat: &Beat,
-) {
+) -> Mat4 {
     let held = held_mesh(stack);
-    let grip = match first {
+    let m = held_matrix(&held, arm, unit, first, arc, beat);
+    let layer = if first.is_some() {
+        Layer::Hand
+    } else {
+        Layer::World
+    };
+    frame.boxes_faces(layer, m, &held.boxes, Some(&held.faces), 255);
+    if held.form == Form::Tool && first.is_none() {
+        // The fist closes on the handle, turned with it: y along the handle, thumb toward the body (+x of the arm).
+        let grip = held_grip(&held, first, arc, beat);
+        let dir = grip.transform_vector3(Vec3::Y);
+        let frame_of_fist = aim(dir, Vec3::X);
+        let m =
+            arm * Mat4::from_translation(FIST) * frame_of_fist * Mat4::from_scale(Vec3::splat(0.8));
+        frame.boxes_faces(layer, m, &fist_boxes(fist), None, 255);
+    }
+    m
+}
+
+/// The colour a slash trail fades toward: the warm cream of the lamp glow, so the trail reads as light on the blade.
+const TRAIL_RGB: [u8; 3] = [0xFD, 0xFC, 0xC1];
+
+/// A ghost of a held item drawn at matrix `m` (as `draw_held` returned it, now or on an earlier frame): the item's
+/// boxes tinted toward the trail cream at `alpha`. A slash trail is a few of these behind the blade.
+pub fn draw_ghost(frame: &mut Frame, stack: &Stack, m: Mat4, first: bool, alpha: u8) {
+    let held = held_mesh(stack);
+    let tint: Vec<Bx> = held
+        .boxes
+        .iter()
+        .map(|b| Bx {
+            rgb: terrane_core::color::mix_rgb(b.rgb, TRAIL_RGB, 0.6),
+            glow: true,
+            ..*b
+        })
+        .collect();
+    let layer = if first { Layer::Hand } else { Layer::World };
+    frame.boxes_faces(layer, m, &tint, Some(&held.faces), alpha);
+}
+
+/// Where a held item sits: model units of the item in, world out (see `draw_held`).
+pub fn held_item_matrix(
+    stack: &Stack,
+    arm: Mat4,
+    unit: f32,
+    first: Option<Mat4>,
+    arc: f32,
+    beat: &Beat,
+) -> Mat4 {
+    held_matrix(&held_mesh(stack), arm, unit, first, arc, beat)
+}
+
+fn held_matrix(
+    held: &HeldMesh,
+    arm: Mat4,
+    unit: f32,
+    first: Option<Mat4>,
+    arc: f32,
+    beat: &Beat,
+) -> Mat4 {
+    let grip = held_grip(held, first, arc, beat);
+    // A tool's handle goes through the fist. In first person anything else rests on the knuckles (posed from GRIP);
+    // on a figure it sits in the fist.
+    let at = if held.form == Form::Tool || first.is_none() {
+        FIST
+    } else {
+        GRIP
+    };
+    arm * Mat4::from_translation(at)
+        * Mat4::from_scale(Vec3::splat(1.0 / unit))
+        * grip
+        * Mat4::from_translation(-held.grip)
+}
+
+fn held_grip(held: &HeldMesh, first: Option<Mat4>, arc: f32, beat: &Beat) -> Mat4 {
+    match first {
         Some(to_arm) => {
             // The swing turns the item in view axes before the view is turned into the arm's.
             let g = grip_first(&held, to_arm);
@@ -844,39 +932,6 @@ pub fn draw_held(
                 * Mat4::from_rotation_x(beat.wrist)
                 * grip_third(held.form)
         }
-    };
-    // A tool's handle goes through the fist. In first person anything else rests on the knuckles (posed from GRIP);
-    // on a figure it sits in the fist.
-    let at = if held.form == Form::Tool || first.is_none() {
-        FIST
-    } else {
-        GRIP
-    };
-    let m = arm
-        * Mat4::from_translation(at)
-        * Mat4::from_scale(Vec3::splat(1.0 / unit))
-        * grip
-        * Mat4::from_translation(-held.grip);
-    let layer = if first.is_some() {
-        Layer::Hand
-    } else {
-        Layer::World
-    };
-    frame.boxes_faces(layer, m, &held.boxes, Some(&held.faces), 255);
-    if held.form == Form::Tool && first.is_none() {
-        // The fist closes on the handle, turned with it: y along the handle, thumb toward the body (+x of the arm).
-        // The wrist turns only half as far as the tool, so the fist stays on the end of the sleeve.
-        let dir = match first {
-            Some(to_arm) => {
-                let half = to_arm * swing_turn(&held, arc * 0.5) * to_arm.inverse();
-                (half * grip_first(&held, to_arm)).transform_vector3(Vec3::Y)
-            }
-            None => grip.transform_vector3(Vec3::Y),
-        };
-        let frame_of_fist = aim(dir, Vec3::X);
-        let m =
-            arm * Mat4::from_translation(at) * frame_of_fist * Mat4::from_scale(Vec3::splat(0.8));
-        frame.boxes_faces(layer, m, &fist_boxes(fist), None, 255);
     }
 }
 

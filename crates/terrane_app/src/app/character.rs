@@ -5,7 +5,6 @@
 //! `terrane_core::camera`. This file turns their events into effects and builds the frame's figure triangles.
 use super::attack::Attack;
 use super::hand::Hand;
-use orvale_core::combat_moves::{self as combat, Class};
 use super::App;
 use crate::actor::{Frame, Model, Particle, Particles};
 use crate::keys::Action;
@@ -14,6 +13,7 @@ use crate::worker::Cmd;
 use glam::{Vec2, Vec3};
 use orvale_core::character::{dwarf, Kind};
 use orvale_core::character_fx as fx;
+use orvale_core::combat_moves::{self as combat, Class};
 use orvale_core::theme;
 use terrane_core::anim::{Animator, Motion, Pose};
 use terrane_core::block::BlockId;
@@ -59,6 +59,8 @@ pub(crate) struct Character {
     held_key: usize,
     /// An air slam is driving the body down.
     slamming: bool,
+    /// The held blade's last few places on the figure (world), newest last, for the third-person slash trail.
+    trail: Vec<glam::Mat4>,
     /// Seconds the stamina bar has been full (the bar fades out after a moment).
     full_for: f32,
     /// The sprint bar as drawn: its fill (eased), the drain trail behind it, and its opacity.
@@ -89,6 +91,7 @@ impl Character {
             attack: Attack::new(),
             held_key: 0,
             slamming: false,
+            trail: Vec::new(),
             full_for: 0.0,
             bar_fill: 1.0,
             bar_ghost: 1.0,
@@ -332,8 +335,16 @@ impl App {
         }
         let beat = self.character.attack.beat();
         self.player.act_beat = beat;
-        let empty = self.profile.hotbar.selected_stack(&self.profile.inventory).is_none();
-        self.character.hand.beat = if empty { beat } else { terrane_core::moves::REST };
+        let empty = self
+            .profile
+            .hotbar
+            .selected_stack(&self.profile.inventory)
+            .is_none();
+        self.character.hand.beat = if empty {
+            beat
+        } else {
+            terrane_core::moves::REST
+        };
     }
 
     pub(super) fn movement_effects(&mut self, dt: f32) {
@@ -346,13 +357,16 @@ impl App {
         // The view is first person once the blend has mostly settled into it: the hand rises then.
         let ready = self.player.view == Perspective::First && self.player.blend >= 0.7;
         // A sword mines with the plain swing; every other hold mines with its own keyed strokes (`attack_frame`).
-        let sword_digs = digging && self.held_class() == Class::Sword && !self.character.attack.playing();
+        let sword_digs =
+            digging && self.held_class() == Class::Sword && !self.character.attack.playing();
         self.character.hand.update(dt, sword_digs, speed, ready);
         self.player.act_working = sword_digs;
         self.attack_frame(dt, digging);
         // Falling: how far the ground is, for the landing brace (only worked out while falling).
         self.player.ground_gap = if !b.on_ground && !b.fly && b.vel[1] < -4.0 {
-            self.collision.ground_under(b.feet).map(|g| (b.feet[1] - g).max(0.0))
+            self.collision
+                .ground_under(b.feet)
+                .map(|g| (b.feet[1] - g).max(0.0))
         } else {
             None
         };
@@ -450,6 +464,8 @@ impl App {
     /// The first-person hand, when the camera is in first person and the view has settled into it. A capture shows it
     /// only for a `hand_` preset, which also pins the swing, so the frame is the same every run.
     fn first_person_hand(&mut self, frame: &mut Frame) {
+        let mut pinned = None;
+        let mut pinned_trail = Vec::new();
         let shot = self
             .capture
             .as_ref()
@@ -463,7 +479,17 @@ impl App {
                 return;
             }
             self.character.hand.settle();
-            if let Some(t) = crate::hud::model::split_swing(name).1 {
+            let (head, t) = crate::hud::model::split_swing(name);
+            if let Some((set, step)) = crate::hud::model::split_move(head).1 {
+                // A keyed move pinned at a share: the plain swing rests and the move's beat poses the item.
+                self.character.hand.pin(1.0);
+                if let Some((moves, _)) = combat::named(set) {
+                    if let Some(mv) = moves.get(step) {
+                        pinned = Some(mv.sample(t.unwrap_or(0.45)));
+                        pinned_trail = super::attack::trail_beats(mv, t.unwrap_or(0.45));
+                    }
+                }
+            } else if let Some(t) = t {
                 self.character.hand.pin(t);
             } else if name.starts_with("hand_swing") || name.starts_with("item_") {
                 self.character.hand.pin(0.45);
@@ -484,6 +510,9 @@ impl App {
             .selected_stack(&self.profile.inventory)
             .is_none()
         {
+            if let Some(b) = pinned {
+                self.character.hand.beat = b;
+            }
             self.character.hand.build(
                 frame,
                 kind,
@@ -501,15 +530,30 @@ impl App {
                 self.player.view_basis(),
                 tan,
             );
+            let arc = self.character.hand.swing_arc();
+            let to_arm = Some(super::hand::view_to_arm());
+            // The slash trail: the blade a moment ago, fading, drawn before the blade so the blade sits on top.
+            if self.settings.slash_trail && self.sword_held() {
+                let trail = if pinned.is_some() {
+                    pinned_trail
+                } else {
+                    self.character.attack.trail()
+                };
+                for (beat, alpha) in trail.iter().rev() {
+                    let m =
+                        crate::hud::model::held_item_matrix(stack, arm, unit, to_arm, arc, beat);
+                    crate::hud::model::draw_ghost(frame, stack, m, true, *alpha);
+                }
+            }
             crate::hud::model::draw_held(
                 frame,
                 stack,
                 arm,
                 unit,
-                Some(super::hand::view_to_arm()),
+                to_arm,
                 kind.hand_rgb(),
-                self.character.hand.swing_arc(),
-                &self.character.attack.beat(),
+                arc,
+                &pinned.unwrap_or_else(|| self.character.attack.beat()),
             );
         }
     }
@@ -548,7 +592,7 @@ impl App {
                     let high = s.at.y - ground > 3.0;
                     let feet_y = if high { s.at.y } else { ground + s.lift };
                     let feet = Vec3::new(s.at.x, feet_y, s.at.z);
-                    let pose = holding(&s.pose, s.holds.is_some(), 0.0);
+                    let pose = holding(&s.pose, s.holds.is_some(), s.moving);
                     frame.figure(self.character.model_worn(s.kind, s.armour), &pose, feet);
                     if let Some(stack) = s.holds.as_ref() {
                         let model = self.character.model_worn(s.kind, s.armour);
@@ -561,7 +605,7 @@ impl App {
                             None,
                             s.kind.hand_rgb(),
                             0.0,
-                            &terrane_core::moves::REST,
+                            &s.beat,
                         );
                     }
                     if !high {
@@ -593,16 +637,42 @@ impl App {
                     if let Some(stack) = held {
                         let model = self.character.model_worn(self.character.kind, worn);
                         let arm = model.joints(&pose, feet)[terrane_core::anim::FORE_R];
-                        crate::hud::model::draw_held(
+                        let unit = model.unit();
+                        // The slash trail: the blade's places on the last frames of a stroke, fading.
+                        let stroke = self.settings.slash_trail
+                            && self.sword_held()
+                            && !self.character.attack.trail().is_empty();
+                        if !stroke {
+                            self.character.trail.clear();
+                        }
+                        let n = self.character.trail.len();
+                        for (i, m) in self.character.trail.iter().enumerate() {
+                            let alpha = 30 + 80 * (i + 1) / n.max(1);
+                            crate::hud::model::draw_ghost(
+                                &mut frame,
+                                stack,
+                                *m,
+                                false,
+                                alpha as u8,
+                            );
+                        }
+                        let m = crate::hud::model::draw_held(
                             &mut frame,
                             stack,
                             arm,
-                            model.unit(),
+                            unit,
                             None,
                             self.character.kind.hand_rgb(),
                             0.0,
                             &self.character.attack.beat(),
                         );
+                        if stroke {
+                            let t = &mut self.character.trail;
+                            t.push(m);
+                            if t.len() > 3 {
+                                t.remove(0);
+                            }
+                        }
                     }
                     if let Some(g) = self.collision.ground_under(body.feet) {
                         let h = (feet.y - g).max(0.0);
@@ -914,6 +984,9 @@ pub(crate) struct Shown {
     holds: Option<orvale_core::gameplay::inventory::Stack>,
     /// Armour set indexes worn (helmet, chestplate, leggings, boots).
     armour: [Option<u8>; 4],
+    /// A keyed move frozen on the figure (the `combat_*` captures), and how far it has taken over the carry pose.
+    beat: terrane_core::moves::Beat,
+    moving: f32,
 }
 
 /// The pose with the right arm brought forward to carry what it holds, the way a held tool is shown: the fist out in
@@ -1032,6 +1105,68 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                         pose: still(toward),
                         holds: held(i),
                         armour: [None; 4],
+                        beat: terrane_core::moves::REST,
+                        moving: 0.0,
+                    })
+                    .collect(),
+            )
+        }
+        // `combat_<set>` and `combat_<set><step>` (e.g. combat_combo3): five dwarves in a row, turned three-quarters to
+        // the camera, each frozen at a later share of one keyed move (see `orvale_core::combat_moves::named`), holding
+        // the move's item. Read left to right: wind-up, strike, hit, follow-through, recovery.
+        n if n.starts_with("combat_") => {
+            // `_kN` on the end shows only the Nth figure of the row, close up.
+            let (n, only) = match n.rsplit_once("_k") {
+                Some((head, k)) => (head, k.parse::<usize>().ok()),
+                None => (n, None),
+            };
+            let rest = &n["combat_".len()..];
+            let digits = rest.trim_start_matches(|c: char| !c.is_ascii_digit());
+            let set_name = &rest[..rest.len() - digits.len()];
+            let step = digits.parse::<usize>().map_or(0, |d| d.saturating_sub(1));
+            let (set, item) = combat::named(set_name)?;
+            let mv = set.get(step)?;
+            let mut shares: Vec<f32> = mv
+                .keys
+                .iter()
+                .map(|k| k.at)
+                .filter(|&a| a > 0.0 && a < 1.0)
+                .collect();
+            if shares.len() >= 2 {
+                // Halfway through the strike, the fastest part, between the wind-up and the hit.
+                shares.insert(1, (shares[0] + shares[1]) * 0.5);
+            }
+            shares.push(0.85);
+            shares.truncate(5);
+            if let Some(k) = only {
+                shares = vec![*shares.get(k)?];
+            }
+            let dist = if only.is_some() { 3.4 } else { 4.6 };
+            let facing = (toward - 0.75).rem_euclid(std::f32::consts::TAU);
+            let stack = orvale_core::gameplay::creative::stack_for(&format!("orvale:{item}"), 1);
+            Some(
+                row(dist, shares.len(), 1.75)
+                    .into_iter()
+                    .zip(shares)
+                    .zip(Kind::ALL.iter().cycle())
+                    .map(|((at, t), &kind)| {
+                        let beat = mv.sample(t);
+                        Shown {
+                            kind,
+                            at,
+                            lift: 0.0,
+                            pose: posed(facing, 40, |_| Motion {
+                                on_ground: true,
+                                look_yaw: facing,
+                                run_speed: run,
+                                beat,
+                                ..Motion::default()
+                            }),
+                            holds: stack.clone(),
+                            armour: [None; 4],
+                            beat,
+                            moving: super::attack::weight_at(mv, t),
+                        }
                     })
                     .collect(),
             )
@@ -1088,6 +1223,8 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                         pose,
                         holds: None,
                         armour: [None; 4],
+                        beat: terrane_core::moves::REST,
+                        moving: 0.0,
                     })
                     .collect(),
             )
@@ -1137,6 +1274,8 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                         pose,
                         holds: None,
                         armour: [None; 4],
+                        beat: terrane_core::moves::REST,
+                        moving: 0.0,
                     })
                     .collect(),
             )
@@ -1152,6 +1291,8 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                     pose: still(yaw),
                     holds: None,
                     armour: [None; 4],
+                    beat: terrane_core::moves::REST,
+                    moving: 0.0,
                 })
                 .collect(),
         ),
@@ -1185,6 +1326,8 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                         pose,
                         holds: None,
                         armour: [None; 4],
+                        beat: terrane_core::moves::REST,
+                        moving: 0.0,
                     })
                     .collect(),
             )
@@ -1228,6 +1371,8 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                 pose,
                 holds: None,
                 armour: [None; 4],
+                beat: terrane_core::moves::REST,
+                moving: 0.0,
             }])
         }
         "dwarf_third_person" => {
@@ -1250,6 +1395,8 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                 pose,
                 holds: None,
                 armour: [None; 4],
+                beat: terrane_core::moves::REST,
+                moving: 0.0,
             }])
         }
         "dwarf_fly_chase" => {
@@ -1271,6 +1418,8 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                 pose,
                 holds: None,
                 armour: [None; 4],
+                beat: terrane_core::moves::REST,
+                moving: 0.0,
             }])
         }
         n if n.starts_with("dwarf_armour_") => {
@@ -1305,6 +1454,8 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                     pose: still(facing),
                     holds: None,
                     armour: worn(i)?,
+                    beat: terrane_core::moves::REST,
+                    moving: 0.0,
                 });
             }
             Some(out)
@@ -1341,6 +1492,50 @@ mod tests {
             }
         }
         assert!(showcase("spawn", eye, yaw).is_none());
+    }
+
+    #[test]
+    #[ignore]
+    fn probe_arm_directions() {
+        use terrane_core::anim::*;
+        let model = Model::new(&dwarf(Kind::Delver), &[]);
+        for (name, swing, fore, tw) in [
+            ("hang", 0.0, 0.0, 0.0),
+            ("fwd", 1.57, 0.0, 0.0),
+            ("up", 2.9, 0.0, 0.0),
+            ("up+elbow", 2.9, 1.0, 0.0),
+            ("fwd tw+", 1.57, 0.0, 1.0),
+        ] {
+            let mut pose = Pose::default();
+            pose.joints[ARM_R].swing = swing;
+            pose.joints[FORE_R].swing = fore;
+            pose.joints[ARM_R].twist = tw;
+            let m = model.joints(&pose, Vec3::ZERO);
+            let a = m[ARM_R].transform_vector3(-Vec3::Y).normalize();
+            let f = m[FORE_R].transform_vector3(-Vec3::Y).normalize();
+            let s = m[ARM_R].transform_point3(model.pivot(ARM_R));
+            eprintln!("{name}: arm {a:.2} fore {f:.2} shoulder {s:.2} (facing 0 looks along +x)");
+        }
+        let mv = &combat::SWORD_COMBO[2];
+        for t in [0.0, 0.36, 0.52] {
+            let beat = mv.sample(t);
+            let p = posed(0.0, 40, |_| Motion {
+                on_ground: true,
+                run_speed: SPRINT_SPEED,
+                beat,
+                ..Motion::default()
+            });
+            eprintln!(
+                "t {t}: lean {:.2} lift {:.2} roll {:.2} bank {:.2} torso {:?} arm {:?} hips {:?}",
+                p.lean,
+                p.lift,
+                p.roll,
+                p.bank,
+                p.joints[terrane_core::anim::TORSO],
+                p.joints[terrane_core::anim::ARM_R],
+                p.joints[terrane_core::anim::HIPS]
+            );
+        }
     }
 
     #[test]

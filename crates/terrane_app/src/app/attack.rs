@@ -119,17 +119,28 @@ impl Attack {
         self.chain.playing && same(self.set, set)
     }
 
+    /// The beats of a slash trail behind the playing move (see `trail_beats`); none outside a stroke.
+    pub(crate) fn trail(&self) -> Vec<(Beat, u8)> {
+        match self.set.get(self.chain.step).filter(|_| self.chain.playing) {
+            Some(mv) => trail_beats(mv, self.chain.t),
+            None => Vec::new(),
+        }
+    }
+
     /// How far the move has taken over from the figure's carry pose: 0 at rest, 1 through the middle of a move.
     pub(crate) fn weight(&self) -> f32 {
         let Some(mv) = self.set.get(self.chain.step).filter(|_| self.chain.playing) else {
             return 0.0;
         };
-        let secs = mv.seconds.max(1e-3);
-        let share = (HAND_OVER / secs).min(0.45);
-        let t = self.chain.t;
-        let k = (t / share).min((1.0 - t) / share).clamp(0.0, 1.0);
-        k * k * (3.0 - 2.0 * k)
+        weight_at(mv, self.chain.t)
     }
+}
+
+/// How far move `mv` has taken over from the carry pose at share `t` (see `Attack::weight`).
+pub(crate) fn weight_at(mv: &Move, t: f32) -> f32 {
+    let share = (HAND_OVER / mv.seconds.max(1e-3)).min(0.45);
+    let k = (t / share).min((1.0 - t) / share).clamp(0.0, 1.0);
+    k * k * (3.0 - 2.0 * k)
 }
 
 #[cfg(test)]
@@ -213,4 +224,25 @@ mod tests {
         }
         assert_eq!(a.weight(), 0.0);
     }
+}
+
+/// Seconds between the ghosts of a slash trail, and how many there are.
+const TRAIL_STEP: f32 = 0.03;
+const TRAIL_GHOSTS: usize = 3;
+
+/// A slash trail for move `mv` at share `t`: the beats the move had a moment ago, each with its opacity, newest first.
+/// Only through the hit window and a little after, so the trail shows on the stroke and not on the wind-up.
+pub(crate) fn trail_beats(mv: &Move, t: f32) -> Vec<(Beat, u8)> {
+    if t < mv.hit.0 || t > mv.hit.1 + 0.08 {
+        return Vec::new();
+    }
+    let fade = 1.0 - ((t - mv.hit.1) / 0.08).clamp(0.0, 1.0);
+    (1..=TRAIL_GHOSTS)
+        .map(|i| {
+            let back = (t - TRAIL_STEP * i as f32 / mv.seconds.max(1e-3)).max(mv.hit.0 - 0.05);
+            let a = 80.0 * (1.0 - (i - 1) as f32 / TRAIL_GHOSTS as f32) * fade;
+            (mv.sample(back), a as u8)
+        })
+        .filter(|&(_, a)| a > 4)
+        .collect()
 }

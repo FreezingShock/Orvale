@@ -432,6 +432,16 @@ const DEFS: &[Def] = &[
         },
     },
     Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Sword slash trail",
+        words: "combat sword swing blade",
+        tip: "A faint trail follows the blade through each hit.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Sword slash trail", &mut s.slash_trail, None);
+        },
+    },
+    Def {
         tab: Tab::Interface,
         group: "Screen",
         label: "Menu and HUD size",

@@ -119,7 +119,11 @@ fn mixj(a: Joint, b: Joint, t: f32) -> Joint {
 }
 
 fn mix3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
-    [mixf(a[0], b[0], t), mixf(a[1], b[1], t), mixf(a[2], b[2], t)]
+    [
+        mixf(a[0], b[0], t),
+        mixf(a[1], b[1], t),
+        mixf(a[2], b[2], t),
+    ]
 }
 
 impl Beat {
@@ -443,10 +447,7 @@ impl SatAdd for f32 {
 mod tests {
     use super::*;
 
-    const UP: Beat = Beat {
-        lift: 1.0,
-        ..REST
-    };
+    const UP: Beat = Beat { lift: 1.0, ..REST };
 
     const KEYS: [Key; 3] = [
         Key {
@@ -491,7 +492,10 @@ mod tests {
         assert_eq!(MV.sample(0.0), REST);
         assert!((MV.sample(0.4).lift - 1.0).abs() < 1e-5);
         assert!(MV.sample(1.0).lift.abs() < 1e-5);
-        assert!(MV.sample(0.2).lift < 0.5, "the strike speeds up into the key");
+        assert!(
+            MV.sample(0.2).lift < 0.5,
+            "the strike speeds up into the key"
+        );
     }
 
     fn run(c: &mut Chain, set: &[Move], secs: f32) -> Vec<usize> {
@@ -512,13 +516,21 @@ mod tests {
         assert_eq!(c.press(&set, 0.25, 0.45), Some(0));
         run(&mut c, &set, 0.5);
         assert!(!c.playing);
-        assert_eq!(c.press(&set, 0.25, 0.45), Some(1), "a quick press continues");
+        assert_eq!(
+            c.press(&set, 0.25, 0.45),
+            Some(1),
+            "a quick press continues"
+        );
         run(&mut c, &set, 0.5);
         assert_eq!(c.press(&set, 0.25, 0.45), Some(2));
         run(&mut c, &set, 0.5);
         assert_eq!(c.press(&set, 0.25, 0.45), Some(0), "the combo wraps");
         run(&mut c, &set, 1.5);
-        assert_eq!(c.press(&set, 0.25, 0.45), Some(0), "a long pause starts over");
+        assert_eq!(
+            c.press(&set, 0.25, 0.45),
+            Some(0),
+            "a long pause starts over"
+        );
     }
 
     #[test]
@@ -531,7 +543,11 @@ mod tests {
         let started = run(&mut c, &set, 0.4);
         assert_eq!(started, vec![1]);
         // Pressed at 0.05 s; the move may chain at 0.2 s but the cap holds it to 0.25 s, so 0.2 s have passed since.
-        assert!((c.since_start - 0.2).abs() < 0.02, "started {} s ago", c.since_start);
+        assert!(
+            (c.since_start - 0.2).abs() < 0.02,
+            "started {} s ago",
+            c.since_start
+        );
     }
 
     #[test]

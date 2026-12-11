@@ -229,7 +229,7 @@ impl Hand {
         // `hold`, then the turn and the shoulder's place apply.
         let pivot = model.pivot(ARM_R);
         let [pitch, yaw, roll_k] = self.beat.view_rot;
-        let keyed = Mat4::from_rotation_y(yaw)
+        let keyed = Mat4::from_rotation_y(-yaw)
             * Mat4::from_rotation_x(pitch * 0.5)
             * Mat4::from_rotation_z(roll_k);
         Mat4::from_translation(shoulder + lift + sway + bob + Vec3::from_array(self.beat.view_pos))

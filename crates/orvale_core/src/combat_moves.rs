@@ -79,6 +79,23 @@ pub fn moves(class: Class, stance: Stance) -> &'static [Move] {
     }
 }
 
+/// A set by its capture name (`combo`, `slam`, `sweep`, `stab`, `guard`, `pick`, `axe`, `shovel`, `jab`), with the
+/// item a capture holds for it.
+pub fn named(name: &str) -> Option<(&'static [Move], &'static str)> {
+    Some(match name {
+        "combo" => (&SWORD_COMBO, "iron_sword"),
+        "slam" => (&SLAM, "iron_sword"),
+        "sweep" => (&SLIDE_SWEEP, "iron_sword"),
+        "stab" => (&CROUCH_STAB, "iron_sword"),
+        "guard" => (&GUARD, "iron_sword"),
+        "pick" => (&PICK, "iron_pickaxe"),
+        "axe" => (&AXE, "iron_axe"),
+        "shovel" => (&SHOVEL, "iron_shovel"),
+        "jab" => (&JAB, "cobble"),
+        _ => return None,
+    })
+}
+
 /// The stance for a press: in a slide, crouched, high enough in the air for a slam, or on the ground.
 pub fn stance(on_ground: bool, sliding: bool, crouching: bool, air_below: f32) -> Stance {
     if sliding {
@@ -127,8 +144,8 @@ const SLASH_KEYS: [Key; 5] = [
             lean: 0.05,
             knees: 0.25,
             wrist: 1.0,
-            view_pos: [0.22, 0.12, -0.05],
-            view_rot: [0.2, -0.3, -1.25],
+            view_pos: [0.42, 0.3, -0.02],
+            view_rot: [0.15, -0.3, -1.1],
             ..REST
         },
     ),
@@ -144,8 +161,8 @@ const SLASH_KEYS: [Key; 5] = [
             lean: 0.12,
             knees: 0.35,
             wrist: 1.1,
-            view_pos: [-0.42, 0.02, 0.18],
-            view_rot: [0.45, 0.35, 1.15],
+            view_pos: [-0.2, 0.55, 0.15],
+            view_rot: [0.3, 0.2, 0.95],
             ..REST
         },
     ),
@@ -161,8 +178,8 @@ const SLASH_KEYS: [Key; 5] = [
             lean: 0.1,
             knees: 0.32,
             wrist: 1.1,
-            view_pos: [-0.48, -0.02, 0.16],
-            view_rot: [0.5, 0.4, 1.3],
+            view_pos: [-0.26, 0.5, 0.12],
+            view_rot: [0.35, 0.25, 1.05],
             ..REST
         },
     ),
@@ -184,8 +201,8 @@ const BACKHAND_KEYS: [Key; 5] = [
             lean: 0.05,
             knees: 0.3,
             wrist: 1.0,
-            view_pos: [-0.35, 0.15, 0.0],
-            view_rot: [0.25, 0.3, 1.2],
+            view_pos: [-0.2, 0.5, 0.0],
+            view_rot: [0.3, 0.2, 0.95],
             ..REST
         },
     ),
@@ -201,8 +218,8 @@ const BACKHAND_KEYS: [Key; 5] = [
             lean: 0.1,
             knees: 0.35,
             wrist: 1.1,
-            view_pos: [0.3, 0.05, 0.15],
-            view_rot: [0.4, -0.35, -1.25],
+            view_pos: [0.42, 0.36, 0.12],
+            view_rot: [0.3, -0.2, -1.15],
             ..REST
         },
     ),
@@ -218,8 +235,8 @@ const BACKHAND_KEYS: [Key; 5] = [
             lean: 0.08,
             knees: 0.32,
             wrist: 1.1,
-            view_pos: [0.34, 0.0, 0.12],
-            view_rot: [0.42, -0.4, -1.35],
+            view_pos: [0.46, 0.32, 0.1],
+            view_rot: [0.35, -0.25, -1.25],
             ..REST
         },
     ),
@@ -235,16 +252,16 @@ const OVERHEAD_KEYS: [Key; 5] = [
         Ease::Out,
         Beat {
             arm: joint(2.9, 0.1, -0.1),
-            elbow: 1.0,
+            elbow: 0.5,
             off: joint(2.4, 0.2, 0.0),
             torso: joint(0.0, 0.0, -0.3),
             head: joint(-0.2, 0.0, 0.0),
             lean: -0.15,
             lift: 0.03,
             knees: 0.1,
-            wrist: -0.2,
-            view_pos: [0.0, 0.32, -0.12],
-            view_rot: [-0.9, 0.0, -0.15],
+            wrist: -0.6,
+            view_pos: [-0.05, 0.9, -0.05],
+            view_rot: [-0.3, 0.0, -0.1],
             ..REST
         },
     ),
@@ -345,7 +362,7 @@ const SLAM_KEYS: [Key; 6] = [
             lean: 0.5,
             knees: 0.8,
             wrist: 1.25,
-            view_pos: [-0.15, 0.05, 0.25],
+            view_pos: [-0.15, 0.4, 0.25],
             view_rot: [2.0, 0.0, 0.0],
             ..REST
         },
@@ -362,7 +379,7 @@ const SLAM_KEYS: [Key; 6] = [
             lift: -0.12,
             knees: 1.0,
             wrist: 1.4,
-            view_pos: [-0.15, -0.2, 0.35],
+            view_pos: [-0.15, 0.15, 0.35],
             view_rot: [2.3, 0.0, 0.0],
             ..REST
         },
@@ -379,7 +396,7 @@ const SLAM_KEYS: [Key; 6] = [
             lift: -0.11,
             knees: 0.95,
             wrist: 1.4,
-            view_pos: [-0.15, -0.21, 0.34],
+            view_pos: [-0.15, 0.14, 0.34],
             view_rot: [2.28, 0.0, 0.0],
             ..REST
         },
@@ -411,8 +428,8 @@ const SWEEP_KEYS: [Key; 5] = [
             head: joint(0.0, 0.0, 0.2),
             lean: -0.1,
             wrist: 1.2,
-            view_pos: [0.25, -0.1, 0.0],
-            view_rot: [0.6, -0.4, -1.4],
+            view_pos: [0.42, 0.15, 0.0],
+            view_rot: [0.5, -0.3, -1.1],
             ..REST
         },
     ),
@@ -426,8 +443,8 @@ const SWEEP_KEYS: [Key; 5] = [
             head: joint(0.0, 0.0, -0.2),
             lean: 0.05,
             wrist: 1.25,
-            view_pos: [-0.45, -0.12, 0.2],
-            view_rot: [0.75, 0.4, 1.4],
+            view_pos: [-0.25, 0.35, 0.18],
+            view_rot: [0.6, 0.2, 1.0],
             ..REST
         },
     ),
@@ -441,8 +458,8 @@ const SWEEP_KEYS: [Key; 5] = [
             head: joint(0.0, 0.0, -0.22),
             lean: 0.05,
             wrist: 1.25,
-            view_pos: [-0.5, -0.14, 0.18],
-            view_rot: [0.78, 0.42, 1.48],
+            view_pos: [-0.3, 0.32, 0.16],
+            view_rot: [0.62, 0.25, 1.1],
             ..REST
         },
     ),
@@ -483,8 +500,8 @@ const STAB_KEYS: [Key; 5] = [
             torso: joint(0.0, 0.0, 0.2),
             lean: 0.15,
             wrist: 1.45,
-            view_pos: [-0.12, 0.08, 0.38],
-            view_rot: [1.35, 0.05, 0.0],
+            view_pos: [-0.1, 0.3, 0.4],
+            view_rot: [1.0, 0.15, 0.0],
             ..REST
         },
     ),
@@ -497,8 +514,8 @@ const STAB_KEYS: [Key; 5] = [
             torso: joint(0.0, 0.0, 0.22),
             lean: 0.16,
             wrist: 1.45,
-            view_pos: [-0.12, 0.09, 0.4],
-            view_rot: [1.38, 0.05, 0.0],
+            view_pos: [-0.1, 0.31, 0.42],
+            view_rot: [1.02, 0.15, 0.0],
             ..REST
         },
     ),
@@ -527,8 +544,8 @@ const GUARD_KEYS: [Key; 3] = [
             lean: -0.05,
             knees: 0.3,
             grip_roll: 1.5,
-            view_pos: [-0.2, 0.12, 0.05],
-            view_rot: [0.3, 0.0, 1.45],
+            view_pos: [-0.05, 0.55, 0.05],
+            view_rot: [0.3, 0.0, 0.95],
             ..REST
         },
     ),
@@ -551,7 +568,7 @@ const fn pick_keys(side: f32) -> [Key; 5] {
                 torso: joint(0.0, 0.0, -0.2 + side),
                 lean: -0.08,
                 wrist: -0.2,
-                view_pos: [0.02 + 0.1 * side, 0.2, -0.08],
+                view_pos: [0.02 + 0.1 * side, 0.2, 0.1],
                 view_rot: [-0.6, 0.0, -0.1 + side],
                 ..REST
             },
@@ -623,7 +640,7 @@ const fn axe_keys(side: f32) -> [Key; 5] {
                 torso: joint(0.0, 0.0, -0.45 + side),
                 head: joint(0.0, 0.0, 0.15),
                 wrist: 0.1,
-                view_pos: [0.2, 0.2, -0.05],
+                view_pos: [0.15, 0.2, 0.15],
                 view_rot: [-0.4, -0.2, -0.7 + side],
                 ..REST
             },
@@ -888,5 +905,15 @@ mod tests {
         assert_eq!(moves(Class::Sword, Stance::Air).len(), 1);
         assert!(moves(Class::Sword, Stance::Air)[0].hold_at.is_some());
         assert_eq!(moves(Class::Pick, Stance::Air), &PICK);
+        for n in [
+            "combo", "slam", "sweep", "stab", "guard", "pick", "axe", "shovel", "jab",
+        ] {
+            let (set, item) = named(n).expect(n);
+            assert!(!set.is_empty());
+            assert!(
+                crate::gameplay::creative::stack_for(&format!("orvale:{item}"), 1).is_some(),
+                "{item}"
+            );
+        }
     }
 }

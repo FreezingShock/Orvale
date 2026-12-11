@@ -49,6 +49,7 @@ add another.
 
 | Need | Use | Prevents |
 | --- | --- | --- |
+| An arm move with wind-up, hit and recovery (swing, slash, slam, guard) | `terrane_core::moves` (`Move`, `Key`, `Ease`, `Chain`), game tables in `orvale_core::combat_moves`, played by `app/attack.rs` | A second hand-rolled swing curve like `anim::strike_curve` or `hand::strike_arc` |
 | Deterministic randomness | Hash of seed and world position (`crates/terrane_core/src/gen.rs`, `salt.rs`) | Generation that depends on load order |
 | A speed change that must not change the world | `cargo run --release -p orvale_core --bin digest` (`crates/orvale_core/src/bin/digest.rs`) | "Faster" that quietly changes terrain |
 | Biome registration | `docs/pitfalls/worldgen.md` (the four places); `crates/terrane_core/src/gencache.rs` `BIOMES` | A biome missing from the cache |
