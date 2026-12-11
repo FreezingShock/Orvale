@@ -375,12 +375,36 @@ pub fn amount_text(stat: Stat, value: f32) -> String {
 
 /// A total as the profile shows it: the number, with a % for a percent stat. No sign.
 pub fn total_text(stat: Stat, value: f32) -> String {
+    let text = plain_text(stat, value);
+    match cap(stat) {
+        Some(max) => format!("{text} / {}", plain_text(stat, max)),
+        None => text,
+    }
+}
+
+/// A value in the stat's own format, with no cap.
+fn plain_text(stat: Stat, value: f32) -> String {
     if is_percent(stat) {
         format!("{value:.0}%")
     } else if stat == Stat::Reach {
         format!("{value:.1}")
     } else {
         format!("{value:.0}")
+    }
+}
+
+/// The display cap for the stats that have one (display only: nothing clamps to it yet). None for the rest.
+/// Values from the attribute proposal (11 Dec 2026): Speed 400, Attack Speed 100, Crit Chance 100%, Fishing Speed 300,
+/// Magic Find 900, Swing Range 15.
+pub fn cap(stat: Stat) -> Option<f32> {
+    match stat {
+        Stat::Speed => Some(400.0),
+        Stat::AttackSpeed => Some(100.0),
+        Stat::CritChance => Some(100.0),
+        Stat::FishingSpeed => Some(300.0),
+        Stat::MagicFind => Some(900.0),
+        Stat::Reach => Some(15.0),
+        _ => None,
     }
 }
 
@@ -1006,7 +1030,15 @@ mod tests {
     fn reach_is_a_body_stat_with_the_attribute_base() {
         assert_eq!(Stat::Reach.base(), 7.5);
         assert!(page_stats(Skill::General).contains(&Stat::Reach));
-        assert_eq!(total_text(Stat::Reach, 7.5), "7.5");
+        assert_eq!(total_text(Stat::Reach, 7.5), "7.5 / 15.0");
+    }
+
+    #[test]
+    fn caps_show_after_the_total_and_only_where_set() {
+        assert_eq!(total_text(Stat::Speed, 100.0), "100 / 400");
+        assert_eq!(total_text(Stat::CritChance, 30.0), "30% / 100%");
+        assert_eq!(total_text(Stat::Strength, 5.0), "5");
+        assert_eq!(cap(Stat::Defense), None);
     }
 
     #[test]
