@@ -90,6 +90,34 @@ fn main() {
             uses.push((c.to_string(), format!("Skill tile: {}", n)));
         }
     }
+    // Glyphs added 11 Dec: designed for these places; "(planned)" until the screen draws them.
+    for (c, w) in [
+        ("E02F", "Experience lines and bars (planned)"),
+        ("E030", "Experience orb (planned)"),
+        ("E032", "Armour slot: helmet (planned)"),
+        ("E033", "Armour slot: chestplate (planned)"),
+        ("E034", "Armour slot: leggings (planned)"),
+        ("E035", "Armour slot: boots (planned)"),
+        ("E036", "Equipment slot: necklace (planned)"),
+        ("E037", "Equipment slot: cloak (planned)"),
+        ("E038", "Equipment slot: belt (planned)"),
+        ("E039", "Equipment slot: gloves (planned)"),
+        ("E03A", "Hearthbook: Skills (planned)"),
+        ("E03B", "Hearthbook: Collections (planned)"),
+        ("E03C", "Hearthbook: Recipe Book (planned)"),
+        ("E03D", "Hearthbook: Hearth Level (planned)"),
+        ("E03E", "Hearthbook: Quests (planned)"),
+        ("E03F", "Hearthbook: Calendar (planned)"),
+        ("E040", "Hearthbook: Storage (planned)"),
+        ("E041", "Hearthbook: Companions (planned)"),
+        ("E042", "Hearthbook: Talismans (planned)"),
+        ("E043", "Hearthbook: Workbench (planned)"),
+        ("E044", "Hearthbook: Heirlooms (planned)"),
+        ("E045", "Hearthbook: Options (planned)"),
+        ("E046", "Hearthbook: Resume (planned)"),
+    ] {
+        uses.push((c.into(), w.into()));
+    }
     uses.push(("E020".into(), "Tooltip ability: cooldown".into()));
     uses.push(("E017".into(), "Tooltip ability: mana cost".into()));
     out.push(format!(
