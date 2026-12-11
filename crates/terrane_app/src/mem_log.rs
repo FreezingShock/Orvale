@@ -175,14 +175,15 @@ pub fn pool_bytes(pool: &Pool) -> PoolBytes {
     let mut leaf = 0u64;
     let mut lod = [0u64; 6];
     for e in pool.chunks.values() {
-        leaf += (e.ranges.total - e.ranges.solid) as u64 * VERTEX_BYTES;
+        let held = e.span as u64 * VERTEX_BYTES;
+        leaf += held.saturating_sub(e.ranges.solid as u64 * VERTEX_BYTES);
         let i = (e.pos.lod as usize).min(lod.len() - 1);
-        lod[i] += e.ranges.total as u64 * VERTEX_BYTES;
+        lod[i] += held;
     }
     let used = pool
         .chunks
         .values()
-        .map(|e| e.ranges.total as u64 * VERTEX_BYTES)
+        .map(|e| e.span as u64 * VERTEX_BYTES)
         .sum();
     PoolBytes {
         pages: pool.pages.len(),

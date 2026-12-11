@@ -178,12 +178,23 @@ fn build_one(
         },
         fringe: Vec::new(),
     };
-    let (verts, ranges, fringe) = expand(pos, &mesh, world.gen(), leaf, colors, light.as_deref());
+    let (mut verts, ranges, fringe) =
+        expand(pos, &mesh, world.gen(), leaf, colors, light.as_deref());
+    // Indexed leaf quads (TERRANE_LEAF_INDEXED=1): the leaf part keeps four vertices a quad. The pool tells the
+    // layouts apart by the vertex count, so a chunk that cannot be expressed this way just stays as it was.
+    let fringe_slots = verts.len();
+    if crate::leaf_index::enabled() {
+        if let Some(c) = crate::leaf_index::compact(&verts, ranges.solid as usize) {
+            verts = c;
+        }
+    }
     let mut extra = extra;
     if crate::block_art::blend_enabled() {
         // Two words per 6 vertices: the solid quads come first in `verts`, six vertices each, so slot k is quad k.
         extra.fringe = fringe.iter().flatten().copied().collect();
-        extra.fringe.resize(verts.len().div_ceil(6) * 4, 0);
+        extra
+            .fringe
+            .resize(verts.len().min(fringe_slots).div_ceil(6) * 4, 0);
         log_fringe(
             fringe.len(),
             fringe.iter().filter(|w| w[0] & 255 != 0).count(),
