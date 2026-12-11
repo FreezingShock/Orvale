@@ -17,6 +17,7 @@
 //! - `bag <slot> material <key> <count>` or `bag <slot> gear <item> <prefix|->`
 //! - `hotbar <key 0-8> <bag slot|->`, `selected <key 0-8>`
 //! - `equip tool <action> <item> <prefix|->`, `equip armour <cloak|vest|boots> ...`, `equip accessory <0|1> ...`
+//! - `talisman <item> <prefix|->` (one per talisman in the Talismans bag), `talisman_room <n>` (its capacity)
 //! - `xp <stat key> <milli-XP>` (v4: a whole number, 1 XP = 1000; v3 and older wrote decimal XP), `press <action key> <count>`, `streak <count>`
 //! - `grid <cell 0-3> <material key|-> <count>`: what the crafting cell really holds (v6; before, a cell was a copy of a
 //!   kind and the line is dropped on upgrade)
@@ -243,6 +244,12 @@ pub fn encode_body(s: &Snapshot) -> String {
     }
     for (trinket, gear) in Trinket::ALL.iter().zip(&eq.accessories) {
         write_gear(&mut o, "accessory", trinket.key(), gear.as_ref());
+    }
+    // The Talismans bag. Older builds skip the unknown first word, so no version bump.
+    let bag = &s.profile.talismans;
+    let _ = writeln!(o, "talisman_room {}", bag.capacity());
+    for gear in bag.items() {
+        let _ = writeln!(o, "talisman {} {}", gear.item, prefix_key(gear));
     }
     for (i, milli) in s.profile.xp_milli_by_index().iter().enumerate() {
         if *milli != 0 {
@@ -635,6 +642,22 @@ impl Reader {
                 self.profile.collections.unlock_recipe(key);
                 true
             }
+            ["talisman", item, prefix] => {
+                match self.gear(item, prefix) {
+                    Some(gear) if crate::gameplay::talisman::is_talisman(&gear) => {
+                        self.profile.talismans.restore(gear)
+                    }
+                    // Not a talisman in this build: keep it in the Pack rather than lose it.
+                    Some(gear) => self.to_bag(gear),
+                    None => {
+                        self.dropped.insert((*item).to_owned());
+                    }
+                }
+                true
+            }
+            ["talisman_room", n] => self.set(n.parse().ok(), |r, n: usize| {
+                r.profile.talismans.set_capacity(n)
+            }),
             ["favourite", key] => {
                 if !self.profile.collections.is_favourite(key) {
                     self.profile.collections.toggle_favourite(key);
@@ -989,6 +1012,32 @@ pub(crate) mod tests {
         let back = decode(&bytes).expect("reads back");
         assert_eq!(back.snapshot, s);
         assert_eq!(back.saved_at, 1_765_000_000);
+        assert!(back.notes.is_empty());
+    }
+
+    #[test]
+    fn the_talismans_bag_round_trips_sorted_with_its_capacity() {
+        let mut s = sample();
+        s.profile.talismans.set_capacity(15);
+        for key in [
+            "orvale:ember_shard",
+            "orvale:moon_fang",
+            "orvale:cairn_totem",
+        ] {
+            s.profile.talismans.insert(Gear::new(key)).unwrap();
+        }
+        let back = decode(&encode(&s, 1)).expect("reads back");
+        let bag = &back.snapshot.profile.talismans;
+        assert_eq!(bag.capacity(), 15);
+        let keys: Vec<&str> = bag.items().iter().map(|g| g.item).collect();
+        assert_eq!(
+            keys,
+            [
+                "orvale:moon_fang",
+                "orvale:cairn_totem",
+                "orvale:ember_shard"
+            ]
+        );
         assert!(back.notes.is_empty());
     }
 
@@ -1390,7 +1439,7 @@ pub(crate) mod tests {
     #[test]
     fn a_version_two_save_moves_its_cloak_and_keeps_every_charm() {
         // Version 2 wore the cloak under armour and charms by number. Version 3 has a cloak trinket and typed
-        // trinket slots. Two charms share one necklace slot, so the second one goes to the bag, not lost.
+        // trinket slots. The Seedling Charm is a talisman now (never worn), so both charms go to the bag, not lost.
         let old = "seed 7\nmode survival\nslots 2\n\
                    equip armour cloak orvale:hearth_cloak -\n\
                    equip accessory 0 orvale:seedling_charm -\n\
@@ -1402,10 +1451,7 @@ pub(crate) mod tests {
             Some(Gear::new("orvale:hearth_cloak")),
             "the cloak moves from armour to its trinket slot"
         );
-        assert_eq!(
-            eq.accessories[Trinket::Necklace.index()],
-            Some(Gear::new("orvale:seedling_charm"))
-        );
+        assert_eq!(eq.accessories[Trinket::Necklace.index()], None);
         assert!(eq.armour.iter().all(Option::is_none));
         let bagged = read
             .snapshot
@@ -1415,7 +1461,7 @@ pub(crate) mod tests {
             .iter()
             .filter(|s| matches!(s, Some(Stack::Gear(g)) if g.item == "orvale:seedling_charm"))
             .count();
-        assert_eq!(bagged, 1, "the second charm is kept in the bag");
+        assert_eq!(bagged, 2, "both charms are kept in the bag");
         assert!(
             read.notes.is_empty(),
             "nothing was dropped: {:?}",

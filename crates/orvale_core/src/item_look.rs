@@ -877,6 +877,11 @@ pub fn of(stack: &Stack) -> Look {
                     glow: tier_metal(tier),
                 }
             }
+            Some(Layer::Talisman) => crate::talisman_forge::look(gear.item).unwrap_or(Look {
+                pieces: vec![boxed([0.0; 3], [0.3; 3], GOLD)],
+                form: Form::Small,
+                glow: GOLD,
+            }),
             Some(Layer::Armour(piece)) => {
                 let tier = set_tier(def_key(gear));
                 let slot = match piece {

@@ -34,7 +34,9 @@ impl Equipment {
         let slot: &mut Option<Gear> = match def.layer {
             super::item::Layer::Tool(action) => &mut self.tools[action.index()],
             super::item::Layer::Armour(piece) => &mut self.armour[piece.index()],
-            super::item::Layer::Break(_) => return Err(EquipError::NotWearable),
+            super::item::Layer::Break(_) | super::item::Layer::Talisman => {
+                return Err(EquipError::NotWearable)
+            }
             super::item::Layer::Accessory(slot) => &mut self.accessories[slot.index()],
         };
         Ok(slot.replace(gear))
@@ -95,6 +97,8 @@ pub struct Profile {
     pub buttons: crate::buttons::Ledger,
     /// Lifetime item counts, claimed collection tiers, and the recipes and buffs they unlocked.
     pub collections: super::collection::Collections,
+    /// The Talismans bag: no slots, sorted, up to its capacity (`gameplay/talisman.rs`).
+    pub talismans: super::talisman::TalismanBag,
 }
 
 impl Default for Profile {
@@ -145,6 +149,7 @@ impl Profile {
             hotbar: Hotbar::default(),
             buttons: crate::buttons::Ledger::default(),
             collections: super::collection::Collections::default(),
+            talismans: super::talisman::TalismanBag::default(),
         }
     }
 
@@ -261,12 +266,18 @@ impl Profile {
         self.press_counts[index] += 1;
         let presses = self.press_counts[index];
         let mut drops = Vec::new();
-        for gear in self.equipment.accessories.iter().flatten() {
-            let effects: &[Effect] = match gear.def() {
-                Some(def) => def.effects,
-                None => &[],
-            };
-            for &effect in effects {
+        // Worn trinkets and every talisman that counts (carried in the Talismans bag or the Pack).
+        let effects: Vec<Effect> = self
+            .equipment
+            .accessories
+            .iter()
+            .flatten()
+            .chain(super::talisman::active(self))
+            .filter_map(|gear| gear.def())
+            .flat_map(|def| def.effects.iter().copied())
+            .collect();
+        {
+            for effect in effects {
                 if let Effect::EveryNthPress {
                     action: due,
                     n,
@@ -419,8 +430,8 @@ mod tests {
         let mut p = Profile::new();
         p.inventory.add_material("orvale:oak_log", 10).unwrap();
         p.inventory.add_material("orvale:gem_dust", 1).unwrap();
-        let slot = craft("orvale:seedling_charm", &mut p.inventory).unwrap();
-        p.equip(slot).unwrap();
+        // A talisman is never worn: carried in the Pack, it counts.
+        craft("orvale:seedling_charm", &mut p.inventory).unwrap();
         let mut rng = Rng::new(3);
         for n in 1..=20 {
             let report = p.press(Action::Chop, 0.0, false, &mut rng);
@@ -492,16 +503,20 @@ mod tests {
     #[test]
     fn a_second_trinket_of_one_kind_swaps_with_the_first() {
         let mut p = Profile::new();
-        p.inventory.add_material("orvale:oak_log", 10).unwrap();
-        p.inventory.add_material("orvale:gem_dust", 3).unwrap();
-        let first = craft("orvale:seedling_charm", &mut p.inventory).unwrap();
-        let second = craft("orvale:seedling_charm", &mut p.inventory).unwrap();
+        let first = p
+            .inventory
+            .add_gear(Gear::new("orvale:bead_necklace"))
+            .unwrap();
+        let second = p
+            .inventory
+            .add_gear(Gear::new("orvale:bead_necklace"))
+            .unwrap();
         p.equip(first).unwrap();
         p.equip(second).unwrap();
-        // One necklace slot: the worn charm goes back to the bag slot the new one came from.
+        // One necklace slot: the worn necklace goes back to the bag slot the new one came from.
         assert_eq!(
             p.inventory.get(second),
-            Some(&Stack::Gear(Gear::new("orvale:seedling_charm")))
+            Some(&Stack::Gear(Gear::new("orvale:bead_necklace")))
         );
         assert_eq!(p.equipment.accessories.iter().flatten().count(), 1);
     }
