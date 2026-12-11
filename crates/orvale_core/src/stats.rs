@@ -466,7 +466,9 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
                 Tool::Hand => Vec::new(),
             }
         }
-        Layer::Accessory(_) => Vec::new(),
+        Layer::Accessory(_) => {
+            crate::gameplay::equipment::of(def.key).map_or(Vec::new(), |e| e.stats.to_vec())
+        }
         Layer::Talisman => {
             crate::gameplay::talisman::of(def.key).map_or(Vec::new(), |t| t.stats.to_vec())
         }
