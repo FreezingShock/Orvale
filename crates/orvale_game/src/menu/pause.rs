@@ -136,7 +136,11 @@ pub(super) fn panel(
 ) {
     let (_, scale) = liquid::layer(ctx);
     let shown = Area::new(Id::unique(id))
-        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        // The page rises into place as it comes in (and sinks as it leaves), a few points, with the grow of the layer.
+        .anchor(
+            Align2::CENTER_CENTER,
+            Vec2::new(0.0, ((1.0 - scale) / 0.04).clamp(0.0, 1.5) * 14.0),
+        )
         .order(Order::Foreground)
         .show(ctx, |ui| {
             ui.multiply_opacity(opacity);
@@ -181,13 +185,24 @@ pub(super) fn header(ui: &mut Ui) {
 /// a bevel (a lit top line and a shaded foot) and an accent along the foot. The name is set in the serif with a
 /// hard shadow. `selected` shows the current choice as a rule above the foot; hover brightens the plate.
 fn chip(ui: &mut Ui, text: &str, fam: Family, selected: bool) -> egui::Response {
+    chip_w(ui, text, fam, selected, None)
+}
+
+/// A chip of a given width (its text centred), or as wide as its text and padding when `width` is None.
+fn chip_w(
+    ui: &mut Ui,
+    text: &str,
+    fam: Family,
+    selected: bool,
+    width: Option<f32>,
+) -> egui::Response {
     let font = body_font(theme::SIZE_BODY);
-    let width = ui
+    let text_w = ui
         .painter()
         .layout_no_wrap(text.to_owned(), font.clone(), color(fam.ink))
         .size()
         .x;
-    let size = Vec2::new(width + 2.0 * CHIP_PAD, CHIP_H);
+    let size = Vec2::new(width.unwrap_or(text_w + 2.0 * CHIP_PAD), CHIP_H);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let hot =
         ui.ctx()
@@ -195,7 +210,7 @@ fn chip(ui: &mut Ui, text: &str, fam: Family, selected: bool) -> egui::Response 
     let p = ui.painter();
     let c = CHIP_CHAMFER;
     // The muted fill: the family's hue dimmed into the shade, a little brighter on hover.
-    look::chamfer_fill(p, rect, c, mix(theme::SHADE, fam.base, 0.40 + 0.16 * hot));
+    look::chamfer_fill(p, rect, c, mix(theme::SHADE, fam.base, 0.34 + 0.14 * hot));
     // The lined border, inset so it reads as a second frame inside the bevel.
     look::chamfer_line(
         p,
@@ -244,36 +259,64 @@ fn chip(ui: &mut Ui, text: &str, fam: Family, selected: bool) -> egui::Response 
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// The seed, the time and the season as three chips in one row. The seed opens the seed page; the time and the
-/// season open their pickers.
-/// The three chips: the seed, the time of day and the season. They are items 1 to 3 of the page's cascade.
+/// The seed, the time of day and the season: three equal columns across the panel, each a small caption over a chip
+/// that holds the value. The seed opens the seed page; the other two open their pickers. They are items 1 to 3 of
+/// the page's cascade.
 fn chips(ui: &mut Ui, menu: &mut Menu, seed: u64, cas: &Cascade) {
     let seed_fam = Family {
         base: theme::DUSK,
         ink: CHIP_INK,
     };
-    ui.vertical_centered(|ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = theme::SPACE_S;
-            let text = format!("Seed {seed}");
-            if reveal::element(ui, cas.at(1), |ui| {
-                chip(ui, &text, seed_fam, false).clicked()
-            }) {
-                menu.go(Page::Seed);
-            }
-            let (time, season) = menu.clock;
-            if reveal::element(ui, cas.at(2), |ui| {
-                chip(ui, time, period_family(time), false).clicked()
-            }) {
-                menu.go(Page::Time);
-            }
-            if reveal::element(ui, cas.at(3), |ui| {
-                chip(ui, season, season_family(season), false).clicked()
-            }) {
-                menu.go(Page::Season);
-            }
-        });
+    let gap = theme::SPACE_S;
+    let col = ((ui.available_width() - 2.0 * gap) / 3.0).floor();
+    let (time, season) = menu.clock;
+    let seed_text = seed.to_string();
+    let seed_text = if seed_text.len() > 11 {
+        format!("{}…", &seed_text[..10])
+    } else {
+        seed_text
+    };
+    let items: [(&str, String, Family, Page); 3] = [
+        ("SEED", seed_text, seed_fam, Page::Seed),
+        (
+            "TIME OF DAY",
+            time.to_string(),
+            period_family(time),
+            Page::Time,
+        ),
+        (
+            "SEASON",
+            season.to_string(),
+            season_family(season),
+            Page::Season,
+        ),
+    ];
+    let mut go = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for (k, (cap, text, fam, page)) in items.into_iter().enumerate() {
+            ui.allocate_ui_with_layout(
+                Vec2::new(col, CHIP_H + 22.0),
+                egui::Layout::top_down(egui::Align::Center),
+                |ui| {
+                    if reveal::element(ui, cas.at(k + 1), |ui| {
+                        ui.label(
+                            RichText::new(cap)
+                                .font(look::display_font(theme::SIZE_CAPTION - 1.0))
+                                .color(color(theme::MUTED)),
+                        );
+                        ui.add_space(2.0);
+                        chip_w(ui, &text, fam, false, Some(col)).clicked()
+                    }) {
+                        go = Some(page);
+                    }
+                },
+            );
+        }
     });
+    if let Some(page) = go {
+        menu.go(page);
+    }
 }
 
 /// Draw the pause family: the dimmed world, then each page of the morph bottom to top. Pages fade and grow in and
@@ -399,20 +442,26 @@ fn pause_page(
                 acts.push(Act::Quit);
             }
         });
-        // Icon-only buttons under the buttons: each opens its own screen, and Back returns here.
+        // Icon buttons under the buttons. Each grows on hover to show its label inside the face and pushes the one to
+        // its right over, as in the launcher. The row is centred as it rests, so the left button never moves.
         ui.add_space(theme::SPACE_M);
-        ui.vertical_centered(|ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = theme::SPACE_S;
-                let row_w = 2.0 * 44.0 + theme::SPACE_S;
-                ui.add_space((ui.available_width() - row_w).max(0.0) * 0.5);
-                if icons::icon_button(ui, Icon::Update).clicked() {
-                    menu.open_updates(Page::Pause);
-                }
-                if icons::icon_button(ui, Icon::Scroll).clicked() {
-                    menu.open_credits(Page::Pause);
-                }
-            });
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = theme::SPACE_S;
+            let row_w = 2.0 * icons::ICON_SIDE + theme::SPACE_S;
+            ui.add_space((ui.available_width() - row_w).max(0.0) * 0.5);
+            if icons::icon_button_label(
+                ui,
+                Icon::Update,
+                Some("Updates"),
+                menu.hover_button == Some("Updates"),
+            )
+            .clicked()
+            {
+                menu.open_updates(Page::Pause);
+            }
+            if icons::icon_button_label(ui, Icon::Scroll, Some("Credits"), false).clicked() {
+                menu.open_credits(Page::Pause);
+            }
         });
     });
 }
@@ -459,19 +508,25 @@ fn picker(
         ui.vertical_centered(|ui| {
             reveal::element(ui, cas.at(1), |ui| {
                 ui.label(
-                    RichText::new(title)
-                        .size(theme::SIZE_BODY)
-                        .color(color(theme::CREAM)),
+                    RichText::new(title.to_uppercase())
+                        .font(look::display_font(theme::SIZE_BODY))
+                        .color(color(theme::EMBER)),
+                );
+                ui.label(
+                    RichText::new(format!("Now: {current}"))
+                        .size(theme::SIZE_CAPTION)
+                        .color(color(theme::MUTED)),
                 );
             });
             ui.add_space(theme::SPACE_S);
+            let col = ((ui.available_width() - theme::SPACE_S) / 2.0).floor();
             for row in options.chunks(2) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = theme::SPACE_S;
                     for o in row {
                         let k = options.iter().position(|x| x == o).unwrap_or(0) + 2;
                         if reveal::element(ui, cas.at(k), |ui| {
-                            chip(ui, o, fam(o), *o == current).clicked()
+                            chip_w(ui, o, fam(o), *o == current, Some(col)).clicked()
                         }) {
                             match which {
                                 Picker::Time => {
@@ -500,7 +555,7 @@ fn picker(
                 ui.label(
                     RichText::new("Changes the sky at once.")
                         .size(theme::SIZE_CAPTION)
-                        .color(color(theme::MUTED)),
+                        .color(color(theme::FAINT)),
                 );
             });
         });
@@ -515,60 +570,119 @@ fn picker(
 }
 
 fn seed_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts: &mut Vec<Act>) {
-    // Items: the header (0), the caption (1), the field (2), then the three buttons (3 to 5).
+    // Items: the header (0), the title (1), the field and dice (2), the hint (3), then Use and Back (4, 5).
     let cas = Cascade::new(menu.page_reveal, 6, RISE);
     panel(ctx, "seed_panel", PANEL_WIDTH, opacity, active, |ui| {
         reveal::element(ui, cas.at(0), header);
         ui.add_space(theme::SPACE_SECTION);
-        reveal::element(ui, cas.at(1), |ui| {
-            ui.label(
-                RichText::new("Type a number or some words. Leave it empty for a random world.")
+        ui.vertical_centered(|ui| {
+            reveal::element(ui, cas.at(1), |ui| {
+                ui.label(
+                    RichText::new("WORLD SEED")
+                        .font(look::display_font(theme::SIZE_BODY))
+                        .color(color(theme::EMBER)),
+                );
+                ui.label(
+                    RichText::new(
+                        "A number, or a few words. The same seed always makes the same world.",
+                    )
                     .size(theme::SIZE_CAPTION)
                     .color(color(theme::MUTED)),
-            );
+                );
+            });
         });
         ui.add_space(theme::SPACE_GROUP);
-        // A carved field: the shade colour sunk into the panel, so it reads as a hole to type in.
-        let field = reveal::element(ui, cas.at(2), |ui| {
-            egui::Frame::NONE
-                .fill(if liquid::on(ui.ctx()) {
-                    alpha(theme::DUSK, 0.35)
-                } else {
-                    color(theme::SHADE)
-                })
-                .stroke(Stroke::new(1.0_f32, color(theme::STROKE)))
-                .corner_radius(theme::CONTROL_RADIUS)
-                .inner_margin(Margin::symmetric(12, 9))
-                .show(ui, |ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut menu.seed_text)
-                            .hint_text(RichText::new("Seed").color(color(theme::FAINT)))
-                            .font(body_font(theme::SIZE_BODY))
-                            .text_color(color(theme::CREAM))
-                            .frame(egui::Frame::NONE)
-                            .desired_width(ui.available_width()),
+        // The field and the dice side by side. The field is a carved well that lights its edge while it has the
+        // keyboard; the dice picks a random seed straight away.
+        let mut field_resp = None;
+        reveal::element(ui, cas.at(2), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = theme::SPACE_S;
+                let dice_w = icons::ICON_SIDE;
+                let field_w = ui.available_width() - dice_w - theme::SPACE_S;
+                let id = egui::Id::new("seed_field");
+                let focused = ui.ctx().memory(|m| m.has_focus(id));
+                let frame = egui::Frame::NONE
+                    .fill(if liquid::on(ui.ctx()) {
+                        alpha(theme::SHADE, 0.55)
+                    } else {
+                        color(theme::SHADE)
+                    })
+                    .stroke(Stroke::new(
+                        if focused { 1.5_f32 } else { 1.0 },
+                        if focused {
+                            color(theme::EMBER)
+                        } else {
+                            color(theme::STROKE)
+                        },
+                    ))
+                    .corner_radius(theme::CONTROL_RADIUS)
+                    .inner_margin(Margin::symmetric(14, 12));
+                let out = ui
+                    .allocate_ui_with_layout(
+                        Vec2::new(field_w, 48.0),
+                        egui::Layout::top_down(egui::Align::LEFT),
+                        |ui| {
+                            frame.show(ui, |ui| {
+                                ui.set_width(field_w - 28.0);
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut menu.seed_text)
+                                        .id(id)
+                                        .hint_text(
+                                            RichText::new("Random").color(color(theme::FAINT)),
+                                        )
+                                        .font(egui::FontId::proportional(theme::SIZE_BODY + 3.0))
+                                        .text_color(color(theme::CREAM))
+                                        .frame(egui::Frame::NONE)
+                                        .desired_width(ui.available_width()),
+                                )
+                            })
+                        },
                     )
-                })
-                .inner
+                    .inner
+                    .inner;
+                field_resp = Some(out);
+                ui.add_space(0.0);
+                if icons::icon_button(ui, Icon::Dice)
+                    .on_hover_text("A random seed")
+                    .clicked()
+                {
+                    acts.push(Act::RandomSeed);
+                }
+            });
         });
+        let field = field_resp.unwrap_or_else(|| ui.label(""));
         if menu.focus_seed {
             field.request_focus();
             menu.focus_seed = false;
         }
         let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        // What the text will make, so nothing is a surprise.
+        ui.add_space(theme::SPACE_XS);
+        ui.vertical_centered(|ui| {
+            reveal::element(ui, cas.at(3), |ui| {
+                let text = menu.seed_text.trim();
+                let hint = if text.is_empty() {
+                    "Empty makes a random world.".to_string()
+                } else if text.parse::<i64>().is_ok() {
+                    format!("Seed {text}.")
+                } else {
+                    "Words are turned into a number seed.".to_string()
+                };
+                ui.label(
+                    RichText::new(hint)
+                        .size(theme::SIZE_CAPTION)
+                        .color(color(theme::FAINT)),
+                );
+            });
+        });
         ui.add_space(theme::SPACE_GROUP);
         let w = ui.available_width();
-        let use_seed = reveal::element(ui, cas.at(3), |ui| {
+        let use_seed = reveal::element(ui, cas.at(4), |ui| {
             widgets::button(ui, "Use this seed", Tone::Primary, w, true, None).clicked()
         });
         if use_seed || entered {
             acts.push(Act::UseSeed(menu.seed_text.clone()));
-        }
-        ui.add_space(theme::SPACE_GROUP);
-        if reveal::element(ui, cas.at(4), |ui| {
-            widgets::button(ui, "Random seed", Tone::Stone, w, true, None).clicked()
-        }) {
-            acts.push(Act::RandomSeed);
         }
         ui.add_space(theme::SPACE_GROUP);
         if reveal::element(ui, cas.at(5), |ui| {

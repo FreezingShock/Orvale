@@ -8,3 +8,7 @@ Options page rebuilt around a `Def` table: icons on tabs, Performance tab, prese
 Real GPU, Mac, the settings applied at launch in a real run, hover tips, slider drag with the new label inset.
 ## Next
 Pause, time, season and seed pages; icon buttons that expand; menu transitions.
+
+## Part 2 (pause menus), same branch
+Made: pause chips as three equal columns with captions (SEED, TIME OF DAY, SEASON) and darker fills; time and season pickers as equal two-column grids with a "Now:" line; seed page with a carved field, a dice button and a live hint; bottom icon buttons (Updates, Credits) grow on hover to show their label inside and push the next one over (`icons::icon_button_label`); pages rise a few points as they come in. Lesson: never call `resp.has_focus()` inside `ctx.data_mut` (egui deadlock; found with gdb).
+Verified: lavapipe captures `pause`, `pause+hover`, `time`, `season`, `seed` (viewed). Not verified: real hover feel, transitions in motion, GPU.

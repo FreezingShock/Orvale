@@ -623,7 +623,15 @@ impl terrane_app::game::Game for Builtin {
             Some(preset) => {
                 self.menu.open(preset.page);
                 // A `hover` preset holds the Options button in its hover pose (see `Menu::hover_button`).
-                self.menu.hover_button = name.split('+').any(|s| s == "hover").then_some("Options");
+                self.menu.hover_button = if name.split('+').any(|s| s == "hover") {
+                    Some(if name.starts_with("pause") {
+                        "Updates"
+                    } else {
+                        "Options"
+                    })
+                } else {
+                    None
+                };
                 self.menu.tab = preset.tab;
                 self.menu.tab_reveal.pose(1.0);
                 // `find_<words>` types into the options search and `jump_<label>` lights a row, with `_` for a space,
