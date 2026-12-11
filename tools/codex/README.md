@@ -11,3 +11,10 @@ Builds the Orvale Codex artifact (a themed HTML compendium) from the game's own 
 - `lore_src.html` is the Lore Codex body; edit lore there (or in docs/game/LORE.md and regenerate it).
 - Ideas (proposals) live in `template.html` (`IDEAS`). They are not in the game.
 Republish the result to the existing Codex artifact after big merges.
+
+## Automatic updates
+`tools/codex/update.sh [out_dir] [--force]` fetches origin/main, and if items, blocks, stats, sets, glyphs, models
+(crates/orvale_core), lore (tools/codex, docs/game/LORE.md) or tools/glyphs changed since the last build, rebuilds
+`index.html` and stamps the commit on the page. A scheduled Claude task runs it every few hours and republishes the
+Codex artifact when it rebuilt (exit 0); exit 3 means nothing changed. Adding content never needs a Codex edit:
+anything in the registries codexdump reads (creative items, tooltips, sets, stats, glyphs) appears on the next run.
