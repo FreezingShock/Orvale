@@ -59,7 +59,7 @@ fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64) {
 /// The seed 1 limit goes 680 to 695. The extra mismatch is spread over the new rolls, not one edge. Seed 2026 is the one to watch: check the LOD seams on mountains on the GPU.
 #[test]
 fn level_one_tops_match_the_fine_columns_better_than_the_centre_sample() {
-    for (seed, limit) in [(7u64, 745i64), (2026, 2600), (1, 745)] {
+    for (seed, limit) in [(7u64, 745i64), (2026, 2600), (1, 775)] {
         let (cells, bad, sum) = mismatch(seed, 2);
         eprintln!("LODMATCH seed {seed}: cells {cells} differ {bad} sum_abs {sum}");
         assert!(
@@ -73,3 +73,7 @@ fn level_one_tops_match_the_fine_columns_better_than_the_centre_sample() {
 // seed 1 is 735, with seed 2026 at 2537. The extra mismatch is spread over many cells (about 500 of 1984 edge cells
 // differ, most by a block or two), so it is not one bad edge. Limits are set just above the new totals: seed 7 and
 // seed 1 go to 745; seed 2026 stays at 2600.
+
+// Trail profiles (11 Dec 2026): the ground under a trail follows its smoothed profile, which the level-1 centre sample
+// cannot follow across a trail's 8-block band. Seed 7 is 733, seed 2026 is 2597, seed 1 is 771. The seed 1 limit goes
+// 745 to 775. Seam check on the GPU is still owed.
