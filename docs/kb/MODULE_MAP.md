@@ -124,6 +124,7 @@ Found by listing every `src` file and checking its name against this map; the su
 | `crates/orvale_core/src/bin/waterfind.rs` | Finds sea columns near the spawn for the water-landing input script: a column whose surface is water at |
 | `crates/orvale_core/src/bin/woodfind.rs` | Finds where each species log grows in the generated world, to aim capture shots at a real forest of each wood. |
 | `crates/orvale_core/src/biome_entry.rs` | The biome entry card: the popup that names the biome the player has just walked into. This module holds the |
+| `crates/orvale_core/src/combat_moves.rs` | The game's arm moves: three-hit sword combo, air slam, slide sweep, crouch stab, guard, and each tool's stroke; which plays for what is held and how the body stands. |
 | `crates/orvale_core/src/carpentry.rs` | Carpentry: the slabs and fences of the block table (`blocks::SLABS`, `blocks::FENCES`). |
 | `crates/orvale_core/src/crash_report.rs` | Plain-language crash reports: turns the raw reason the game recorded (`start_error`) or its exit status into a |
 | `crates/orvale_core/src/crops.rs` | Crops: a seed planted on tilled dirt grows through stages to wheat (Nathan's farming spec, `docs/plans/farming.md`). |
@@ -155,6 +156,7 @@ Found by listing every `src` file and checking its name against this map; the su
 | `crates/orvale_launcher/src/crash.rs` | The crash card: when the game stopped with an error, say what happened in plain words, give likely fixes, and offer |
 | `crates/orvale_launcher/src/panorama.rs` | The launcher's panoramas: a set of pictures of the game itself, baked once per milestone. |
 | `crates/terrane_app/src/app/swings.rs` | Plays hinged shapes turning (see `terrane_core::swing`): a shape swings about its hinge in the actor frame while the |
+| `crates/terrane_app/src/app/attack.rs` | The arm's keyed moves as the player plays them: the live set, the combo chain, a held guard, a dive waiting for the ground, and the slash trail beats. |
 | `crates/terrane_app/src/godrays.rs` | Screen-space god rays: the sun's shafts, drawn as one additive fullscreen pass over the finished frame. The shader |
 | `crates/terrane_app/src/gpu_ab.rs` | A/B toggles for the wgpu 30 port's performance suspects. One PC run can compare them. Each reads one |
 | `crates/terrane_app/src/hud/frame_graph.rs` | The frame-time history behind the debug plate's graph and its "1% low" reading. |
@@ -182,6 +184,7 @@ Found by listing every `src` file and checking its name against this map; the su
 | `crates/terrane_core/src/door.rs` | Door geometry and rules, with no block ids in it. A door is a thin slab hung on one edge of a cell. Its whole state is |
 | `crates/terrane_core/src/fluid.rs` | Flowing water. A cell is re-checked from its six neighbours, so the water settles to one state that depends only |
 | `crates/terrane_core/src/landform.rs` | Landforms: generic height-field shapes the terrain is built from. Climate fields, terrain styles that read the |
+| `crates/terrane_core/src/moves.rs` | Eased, key-posed arm moves (swings, slashes, slams) played on top of the procedural pose, and the combo chain that links them. |
 | `crates/terrane_core/src/png.rs` | A minimal PNG writer for the dev tools (the sheet and debug-image tools under `src/bin/` and the game's tools). It writes |
 | `crates/terrane_core/src/rivernet.rs` | Rivers as a drainage network. The land is sampled at nodes on a jittered grid `NODE` blocks apart. Each node above |
 | `crates/terrane_core/src/swing.rs` | A hinged block swinging between two poses: the shape a renderer draws while a block turns about a vertical axis. |

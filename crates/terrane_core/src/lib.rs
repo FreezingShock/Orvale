@@ -28,6 +28,7 @@ pub mod lod;
 pub mod map;
 pub mod mesh;
 pub mod model;
+pub mod moves;
 pub mod noise;
 pub mod par;
 pub mod plan;

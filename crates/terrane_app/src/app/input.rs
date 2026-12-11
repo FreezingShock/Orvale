@@ -458,6 +458,8 @@ impl App {
             Some(Action::Break) => {
                 self.input.mouse_left = true;
                 self.input.mouse_break = Some(button);
+                // The arm swings on the press, at a block or at nothing: a sword's combo, a tool's stroke, a jab.
+                self.attack_press();
             }
             Some(Action::Place) => self.on_place(),
             Some(Action::PickBlock) => self.on_pick_block(),
@@ -474,6 +476,7 @@ impl App {
         }
         if button == MouseKey::Right {
             self.buttons.right_held = false;
+            self.character.attack.release_guard();
         }
     }
 
@@ -482,8 +485,11 @@ impl App {
         if !self.mode.mode().can_break() {
             return;
         }
-        self.character.hand.strike();
-        self.player.act_strike = true;
+        // A sword mines with the plain swing; every other hold already swings its own keyed strokes.
+        if self.sword_held() {
+            self.character.hand.strike();
+            self.player.act_strike = true;
+        }
         let (eye, dir) = self.aim();
         let expect = self.aimed.map(|a| a.block);
         let _ = self.to_world.send(Cmd::Break { eye, dir, expect });
@@ -531,6 +537,10 @@ impl App {
                 kind: crate::worker::UseKind::Door,
                 slot: None,
             });
+            return;
+        }
+        // A sword raises its guard while the button is held, and places nothing.
+        if self.guard_press() {
             return;
         }
         // A held bucket or till tool works on the cell the aim meets, instead of putting a block down.

@@ -114,6 +114,8 @@ pub struct Settings {
     pub head_bob: bool,
     /// A small view shake when the player takes damage. Off keeps the view still.
     pub screen_shake: bool,
+    /// A faint trail behind a sword's blade through the hit of a stroke. Off draws the blade alone.
+    pub slash_trail: bool,
     /// Scale of the menus and the HUD, 0.75 to 1.5. 1.0 is the normal size.
     pub gui_scale: f32,
     /// Sound levels, 0 to 100 percent. Master scales everything. `effects_volume` is the World slider (blocks, feet,
@@ -212,6 +214,7 @@ impl Default for Settings {
             smooth_look: false,
             head_bob: true,
             screen_shake: true,
+            slash_trail: true,
             gui_scale: 1.0,
             master_volume: 80,
             music_volume: 60,
@@ -316,6 +319,7 @@ impl Settings {
                 "smooth_look" => s.smooth_look = parse_bool(value).unwrap_or(s.smooth_look),
                 "head_bob" => s.head_bob = parse_bool(value).unwrap_or(s.head_bob),
                 "screen_shake" => s.screen_shake = parse_bool(value).unwrap_or(s.screen_shake),
+                "slash_trail" => s.slash_trail = parse_bool(value).unwrap_or(s.slash_trail),
                 "gui_scale" => s.gui_scale = value.parse().unwrap_or(s.gui_scale),
                 "master_volume" => s.master_volume = value.parse().unwrap_or(s.master_volume),
                 "music_volume" => s.music_volume = value.parse().unwrap_or(s.music_volume),
@@ -364,6 +368,7 @@ impl Settings {
              smooth_look = {}\n\
              head_bob = {}\n\
              screen_shake = {}\n\
+             slash_trail = {}\n\
              gui_scale = {}\n\
              master_volume = {}\n\
              music_volume = {}\n\
@@ -408,6 +413,7 @@ impl Settings {
             self.smooth_look,
             self.head_bob,
             self.screen_shake,
+            self.slash_trail,
             self.gui_scale,
             self.master_volume,
             self.music_volume,
@@ -841,6 +847,16 @@ mod tests {
             (2, true, false)
         );
         assert_eq!(Settings::from_text("frame_cap = 9").clamped().frame_cap, 2);
+    }
+
+    #[test]
+    fn slash_trail_is_on_by_default_and_round_trips() {
+        assert!(Settings::default().slash_trail);
+        let off = Settings {
+            slash_trail: false,
+            ..Settings::default()
+        };
+        assert!(!Settings::from_text(&off.to_text()).slash_trail);
     }
 
     #[test]
