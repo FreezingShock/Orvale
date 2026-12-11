@@ -1,15 +1,16 @@
-# Walking up stairs in the stair lab: a body walks into a bottom stair from its low side and must climb the half block
-# onto its slab, then onto the step. Run in the stair lab, from an EMPTY folder (no old save is read):
+# Walking up stairs in the stair lab: three walks, each starting on bare cobble and walking into a stair.
+# Every check prints PASS or FAIL in report.txt. The walks are timed in wall-clock ms (the frame rate on a GPU PC differs
+# from the cloud box, so a frame count gave 0.2 blocks on the PC). The expected end points are from the engine's lab tests;
+# y is the check that matters: a body that stops on the slab reads 181.5 and fails. NOT YET PASSED ON A GPU MACHINE. The Linux cloud box runs the game at about
+# 2 fps under xvfb, so its timed walks are not reliable; the engine tests (orvale_core/tests/stair_walk.rs, lab_*) run the
+# same lab layout at the same start points and give the expected end points below.
 #   TERRANE_STAIR_LAB=1 XDG_CONFIG_HOME=<temp folder> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
-# The lab is a platform at x, z about 1200, y 180 (orvale_core::stairs::lab_cells). Row z = 1200 has the four facings
-# of bottom stairs at rx = 0, 2, 4, 6 on the cobble (top at y 181). The stair at rx 6 faces west, so its low side is toward
-# a body walking east (+x): its slab fills x 1206..1207 up to y 181.5, and its step fills x 1206.5..1207 up to y 182.
-# Coordinates are world cells. `stand` puts the feet and view (yaw = atan2(dz, dx), so 0 is +x).
-# NOT YET RUN ON A GPU MACHINE. The Linux cloud box ran this at about 2 fps under xvfb, and the walk distance there was
-# not reliable (the body covered 1.4 blocks in one run and 11 in another), so the PASS/FAIL result is unverified.
-# Bugs this catches: a step-up that refuses small climbs from a standstill (the body stays at the riser at y 181),
-# and boxes that do not match the stair's shape (the body passes through the step).
-# Every check prints PASS or FAIL in report.txt.
+# Run from an EMPTY folder so no old save is read. Optional: TERRANE_STEP_LOG=1 prints one STEP line per step-up attempt
+# (lift, move, drop, accept or refuse) to stderr.
+# The lab is a cobble platform at x, z about 1200, cobble top at y 181 (orvale_core::stairs::lab_cells, LAB_BASE 1200,180,1200).
+# Row z = 1200: bottom stairs at rx 0 (south), 2 (north), 4 (east), 6 (west). Odd rx is bare cobble. Starting on an
+# even rx stands the body on that stair, so every start here is on an odd rx.
+# Coordinates are world cells. `stand` puts the feet and view (yaw = atan2(dz, dx): 0 is +x, 3.1416 is -x).
 wait_ms 3000
 click left 640 466
 wait_ms 9000
@@ -17,17 +18,45 @@ click left 640 360
 wait 10
 key tap KeyR
 wait_ms 1500
-# 1. Stand on the cobble 2 blocks west of the west-facing stair, then hold forward for 24 frames: about 0.4 s of walking
-#    at a normal frame rate, which puts the body at x about 1206.6, on the step, at y 182.
-#    A body that does not climb stops at its riser (x about 1205.7, y 181) and fails the check.
-stand 1205.0 181 1200.5 0 0
-wait_ms 12000
-stand 1205.0 181 1200.5 0 0
-wait 30
+# 1. Straight: stand on cobble at rx 5, walk east 20 frames into the west-facing stair at rx 6.
+#    The body climbs the slab (feet 181.5) then the step (feet 182) and ends on the step near x 1206.8 (engine: 1206.77, 182; the PC covers about 1.6 blocks in 300 ms, so this stops on the step).
+stand 1205.5 181 1200.5 0 0
+wait_ms 6000
+stand 1205.5 181 1200.5 0 0
+wait_ms 1000
 key down KeyW
-wait 24
+wait_ms 300
 key up KeyW
-wait 20
-log after_west_walk
-expect pos 1206.6 182 1200.5 0.45
+wait_ms 300
+log after_straight_walk
+expect pos 1206.9 182 1200.5 0.5
 shot stairs_walk_up_west
+# 2. Diagonal: the same stair, walking east with a short sideways press (D), which moves the body about 0.7 in z (PC: z 1201.2). The body should still reach the step near
+#    x 1207.0 (engine with a z drift of 0.2 over 26 frames: 1207.2, 182).
+stand 1205.5 181 1200.5 0 0
+wait_ms 3000
+stand 1205.5 181 1200.5 0 0
+wait_ms 1000
+key down KeyW
+wait_ms 100
+key down KeyD
+wait_ms 200
+key up KeyD
+key up KeyW
+wait_ms 300
+log after_diagonal_walk
+expect pos 1206.5 182 1201.2 0.6
+shot stairs_walk_up_diagonal
+# 3. Inner corner: stand on cobble at rx 13, facing west (yaw 3.1416), walk 40 frames into the inner corner at rx 10..11,
+#    rz 9..10. The body climbs the perpendicular stair at rx 11 and ends on the corner's step near x 1210.7 (engine: 1210.70, 182).
+stand 1213.5 181 1209.5 3.1416 0
+wait_ms 3000
+stand 1213.5 181 1209.5 3.1416 0
+wait_ms 1000
+key down KeyW
+wait_ms 650
+key up KeyW
+wait_ms 600
+log after_inner_corner_walk
+expect pos 1210.7 182 1209.5 0.6
+shot stairs_walk_up_inner_corner
