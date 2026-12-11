@@ -156,6 +156,10 @@ pub struct PoolBytes {
     pub used: u64,
     /// Chunks in the pool.
     pub entries: usize,
+    /// Of `used`, the bytes in leaf ranges (the rest is opaque).
+    pub leaf: u64,
+    /// Of `used`, the bytes per level of detail (the last slot also takes any finer-numbered level).
+    pub lod: [u64; 6],
 }
 
 /// Sums the pool's buffers and the vertex ranges its chunks hold. The buffer sizes come from wgpu, so the numbers
@@ -164,8 +168,17 @@ pub fn pool_bytes(pool: &Pool) -> PoolBytes {
     let gpu = pool
         .pages
         .iter()
-        .map(|p| p.vertices.size() + p.records.size() + p.args.size() + p.order.size())
+        .map(|p| {
+            p.vertices.size() + p.records.size() + p.args.size() + p.order.size() + p.fringe.size()
+        })
         .sum();
+    let mut leaf = 0u64;
+    let mut lod = [0u64; 6];
+    for e in pool.chunks.values() {
+        leaf += (e.ranges.total - e.ranges.solid) as u64 * VERTEX_BYTES;
+        let i = (e.pos.lod as usize).min(lod.len() - 1);
+        lod[i] += e.ranges.total as u64 * VERTEX_BYTES;
+    }
     let used = pool
         .chunks
         .values()
@@ -176,6 +189,8 @@ pub fn pool_bytes(pool: &Pool) -> PoolBytes {
         gpu,
         used,
         entries: pool.chunks.len(),
+        leaf,
+        lod,
     }
 }
 
@@ -235,7 +250,7 @@ fn line(t: f32, pool: &PoolBytes, world: &WorldStats, process: &Process) -> Stri
     let column_mb = (c.column_sets * c.columns_per_set * c.column_bytes) as f64 / MIB;
     let tree_mb = (c.tree_cells * (8 + c.column_bytes)) as f64 / MIB;
     format!(
-        "t={t:.1} rss_mb={:.0} os_private_mb={:.0} os_working_mb={:.0} heap_live_mb={:.1} heap_peak_mb={:.1} chunks={} chunk_mb={:.1} queued={} pool_pages={} pool_entries={} pool_gpu_mb={:.1} pool_used_mb={:.1} col_sets={} col_mb={:.1} tree_cells={} tree_mb={:.1}\n",
+        "t={t:.1} rss_mb={:.0} os_private_mb={:.0} os_working_mb={:.0} heap_live_mb={:.1} heap_peak_mb={:.1} chunks={} chunk_mb={:.1} queued={} pool_pages={} pool_entries={} pool_gpu_mb={:.1} pool_used_mb={:.1} pool_leaf_mb={:.1} pool_lod_mb={} col_sets={} col_mb={:.1} tree_cells={} tree_mb={:.1}\n",
         world.ram.process as f64 / MIB,
         process.os.0 as f64 / MIB,
         process.os.1 as f64 / MIB,
@@ -248,6 +263,8 @@ fn line(t: f32, pool: &PoolBytes, world: &WorldStats, process: &Process) -> Stri
         pool.entries,
         pool.gpu as f64 / MIB,
         pool.used as f64 / MIB,
+        pool.leaf as f64 / MIB,
+        pool.lod.map(|b| format!("{:.0}", b as f64 / MIB)).join("/"),
         c.column_sets,
         column_mb,
         c.tree_cells,
@@ -266,6 +283,8 @@ mod tests {
             gpu: 64 << 20,
             used: 8 << 20,
             entries: 300,
+            leaf: 3 << 20,
+            lod: [5 << 20, 3 << 20, 0, 0, 0, 0],
         };
         let world = WorldStats {
             memory: 16 << 20,
@@ -282,7 +301,12 @@ mod tests {
         };
         let text = line(3.0, &pool, &world, &process);
         assert!(text.starts_with("t=3.0 rss_mb=1024 os_private_mb=1500 os_working_mb=1100 heap_live_mb=2.0 heap_peak_mb=5.0 chunks=40 chunk_mb=16.0"), "{text}");
-        assert!(text.contains("pool_gpu_mb=64.0 pool_used_mb=8.0"), "{text}");
+        assert!(
+            text.contains(
+                "pool_gpu_mb=64.0 pool_used_mb=8.0 pool_leaf_mb=3.0 pool_lod_mb=5/3/0/0/0/0"
+            ),
+            "{text}"
+        );
         assert!(text.ends_with("\n"));
     }
 

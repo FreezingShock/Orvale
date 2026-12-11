@@ -105,7 +105,7 @@ Logs and probes (off unless set):
 | `TERRANE_CHUNK_LOG=<file>` | `pool.rs` | One line per chunk insert: pool clock, assemble window, reveal start and rise. |
 | `TERRANE_STREAM_LOG=1` | `worker.rs` | Every 2 s, the wait from a chunk being queued to its batch starting, and each hole an unload opens. |
 | `TERRANE_LOAD_LOG=1` | `load_log.rs` | `load <event> t=<ms>ms` lines: when the near chunks, then every chunk in view, finished. |
-| `TERRANE_MEM_LOG=<file>` | `mem_log.rs` | Every 2 s: resident memory, world chunks and bytes, mesh queue, pool pages and GPU bytes, generator caches. |
+| `TERRANE_MEM_LOG=<file>` | `mem_log.rs` | Every 2 s: resident memory, world chunks and bytes, mesh queue, pool pages and GPU bytes (fringe buffers included), live bytes split into leaf share and per level of detail (`pool_leaf_mb`, `pool_lod_mb` lod0/1/2/3/4/5+), generator caches. |
 | `TERRANE_MAP_LOG` | `map/mod.rs` | Map feed lag (send to show). |
 | `TERRANE_PREP_LOG=1` | `terrane_core/src/world.rs` | Each `World::prepare` prints its split: cache lookup, generation, write, insert. |
 | `TERRANE_STEP_LOG=1` | `terrane_core/src/player.rs` | One line per step-up attempt: lift, move, drop, taken or not. |
