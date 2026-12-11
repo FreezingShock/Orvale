@@ -23,9 +23,9 @@ Paths are as of `main` on 8 Dec 2026. Grep for the name to confirm before you re
 | Any open, close, slide, reveal timing | `crates/terrane_ui/src/motion.rs` (`FAST`, `BASE`, `SLOW`, `CLOSE`, `Tween`, `stagger`, `spring`) | A new duration per panel |
 | Each element of a surface coming in (fade and rise, word by word) | `crates/terrane_ui/src/reveal.rs` (`Beat`, `words`) | A second fade loop |
 
-One known duplicate is still in the tree (in `drift-baseline.txt`, to fold into the shared module later):
-`crates/orvale_game/src/menu/book.rs` `tooltip` (the Hearthbook hub tip). `pack.rs` no longer has its own painter. Read it before you
-add another.
+The drift check still lists one painter in `drift-baseline.txt`: `crates/orvale_game/src/menu/book.rs` `tooltip` (the
+Hearthbook hub tip). It is built on the shared plate, `follow_pos` and `timed_reveal`; only its row layout is its own
+(audit, 11 Dec). Read it before you add another tooltip.
 
 ## Game data, items and icons
 
