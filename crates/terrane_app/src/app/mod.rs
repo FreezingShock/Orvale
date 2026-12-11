@@ -247,7 +247,8 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
 pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
-    let ground = WorldPlan::new(seed).landmarks[0].ground;
+    let plan = WorldPlan::new(seed);
+    let ground = plan.landmarks[0].ground;
     let settings = Settings::load();
     // The Performance options stand for environment variables the game reads once at start. A variable that is
     // already set (the command line, a test script) wins.
@@ -268,7 +269,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     );
     crate::startup::mark("world_thread");
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
-    let (eye, start_yaw, start_pitch) = orvale_core::village::spawn_view(ground);
+    let at = orvale_core::village::plaza_centre(&plan);
+    let (eye, start_yaw, start_pitch) = orvale_core::village::spawn_view(at, ground);
     let pos = Vec3::new(eye[0], eye[1], eye[2]);
     let _ = to_world.send(Cmd::Camera([pos.x as i32, pos.y as i32, pos.z as i32]));
     let capture = match Capture::from_env(ground) {
@@ -643,7 +645,10 @@ impl App {
             self.settings.effective_leaf_quality(self.saver()),
             Some(plan.clone()),
         );
-        let (eye, _, _) = orvale_core::village::spawn_view(plan.landmarks[0].ground);
+        let (eye, _, _) = orvale_core::village::spawn_view(
+            orvale_core::village::plaza_centre(&plan),
+            plan.landmarks[0].ground,
+        );
         let _ = to_world.send(Cmd::Camera([eye[0] as i32, eye[1] as i32, eye[2] as i32]));
         self.staged = Some(Staged {
             seed,
@@ -695,7 +700,8 @@ impl App {
             "switch: plan {:.1} ms",
             t0.elapsed().as_secs_f32() * 1e3
         ));
-        let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+        let (eye, yaw, pitch) =
+            orvale_core::village::spawn_view(orvale_core::village::plaza_centre(&plan), ground);
         self.player.set_eye(Vec3::new(eye[0], eye[1], eye[2]));
         self.player.yaw = yaw;
         self.player.pitch = pitch;

@@ -339,7 +339,8 @@ impl App {
             },
             Action::Spawn => {
                 let ground = self.terrain.plan.landmarks[0].ground;
-                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+                let at = orvale_core::village::plaza_centre(&self.terrain.plan);
+                let (eye, yaw, pitch) = orvale_core::village::spawn_view(at, ground);
                 self.back = Some(self.player.body.feet);
                 self.player.yaw = yaw;
                 self.player.pitch = pitch;

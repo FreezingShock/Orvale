@@ -727,7 +727,9 @@ mod tests {
         // the body the way the world thread does, and let the body fall from the spawn eye.
         let seed = 7;
         let ground = terrane_core::plan::WorldPlan::new(seed).landmarks[0].ground;
-        let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+        let plan = terrane_core::plan::WorldPlan::new(seed);
+        let (eye, yaw, pitch) =
+            orvale_core::village::spawn_view(orvale_core::village::plaza_centre(&plan), ground);
         let mut world = terrane_core::world::World::with_plan(
             std::sync::Arc::new(terrane_core::plan::WorldPlan::with_spawn(
                 seed,

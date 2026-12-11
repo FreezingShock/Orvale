@@ -707,8 +707,10 @@ impl App {
     /// is the player's eye.
     pub(super) fn camera_eye(&self) -> Vec3 {
         if self.title_showing() {
-            let ground = self.terrain.plan.landmarks[0].ground as f32;
-            Vec3::new(TITLE_EYE_XZ, ground + TITLE_EYE_HEIGHT, TITLE_EYE_XZ)
+            let plaza = &self.terrain.plan.landmarks[0];
+            let ground = plaza.ground as f32;
+            let (x, z) = (plaza.x as f32 + TITLE_EYE_XZ, plaza.z as f32 + TITLE_EYE_XZ);
+            Vec3::new(x, ground + TITLE_EYE_HEIGHT, z)
         } else {
             self.player.pos
         }
@@ -1447,7 +1449,8 @@ impl App {
             .collision
             .ground_under(self.player.body.feet)
             .unwrap_or(self.player.body.feet[1]);
-        let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+        let at = orvale_core::village::plaza_centre(&self.terrain.plan);
+        let (eye, yaw, pitch) = orvale_core::village::spawn_view(at, ground);
         self.player = crate::player::Player::new(glam::Vec3::from_array(eye), yaw, pitch);
         self.vitals.respawn(max);
         self.fall = Default::default();
