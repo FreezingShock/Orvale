@@ -234,6 +234,11 @@ pub struct Player {
     land_dip: f32,
     /// The figure's procedural animation and this frame's pose.
     pub anim: Animator,
+    /// One-shot flags for the third-person figure: a swing started, and a hit landed. Cleared by `animate`.
+    pub act_strike: bool,
+    pub act_hurt: bool,
+    /// A block is being broken: the figure's arm keeps swinging.
+    pub act_working: bool,
     pub pose: Pose,
 }
 
@@ -299,6 +304,9 @@ impl Player {
             bob_phase: 0.0,
             land_dip: 0.0,
             anim: Animator::new(yaw),
+            act_strike: false,
+            act_hurt: false,
+            act_working: false,
             pose: Pose::default(),
         }
     }
@@ -414,7 +422,12 @@ impl Player {
             run_speed: SPRINT_SPEED * speed_mult.max(0.1),
             // The dwarf's hips are 0.4 blocks up (orvale_core::character::PIVOTS).
             leg: 0.4,
+            strike: self.act_strike,
+            working: self.act_working,
+            hurt: self.act_hurt,
         };
+        self.act_strike = false;
+        self.act_hurt = false;
         if let (Some(fall), true) = (motion.landed, self.head_bob) {
             self.land_dip = (fall * LAND_DIP_PER_SPEED).min(LAND_DIP_MAX);
         }

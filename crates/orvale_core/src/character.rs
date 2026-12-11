@@ -60,10 +60,15 @@ struct Look {
     tunic_dark: Rgb,
     trousers: Rgb,
     boots: Rgb,
+    boots_light: Rgb,
     belt: Rgb,
     buckle: Rgb,
 }
 
+/// The sole of a boot: shade is blue-purple in this look.
+const SOLE: Rgb = [0x34, 0x2C, 0x4A];
+/// The three stones of the cairn mark, bottom to top, worn on each shoulder.
+const CAIRN: [Rgb; 3] = [[0xB9, 0xB3, 0xC4], [0xE6, 0xB4, 0x55], [0xF7, 0xD8, 0x9A]];
 const EYE: Rgb = [0x2A, 0x24, 0x3A]; // blue-purple, never black
 const NOSE: Rgb = [0xD4, 0x88, 0x6E];
 const CHEEK: Rgb = [0xE6, 0x9C, 0x82];
@@ -134,6 +139,7 @@ pub fn dwarf(kind: Kind) -> Rig {
             tunic_dark: [0x40, 0x4B, 0x74],
             trousers: [0x5E, 0x4C, 0x44],
             boots: [0x4A, 0x36, 0x30],
+            boots_light: [0x6A, 0x50, 0x44],
             belt: [0x6A, 0x44, 0x2A],
             buckle: [0xF7, 0xB4, 0x5A],
         },
@@ -145,6 +151,7 @@ pub fn dwarf(kind: Kind) -> Rig {
             tunic_dark: [0xA6, 0x60, 0x32],
             trousers: [0x52, 0x46, 0x4E],
             boots: [0x44, 0x34, 0x36],
+            boots_light: [0x64, 0x4C, 0x4A],
             belt: [0x3E, 0x34, 0x3E],
             buckle: [0xB9, 0xB3, 0xC4],
         },
@@ -156,6 +163,7 @@ pub fn dwarf(kind: Kind) -> Rig {
             tunic_dark: [0x5E, 0x6E, 0x3E],
             trousers: [0x6E, 0x52, 0x3A],
             boots: [0x4E, 0x3A, 0x2E],
+            boots_light: [0x72, 0x58, 0x44],
             belt: [0x5A, 0x3E, 0x2A],
             buckle: [0xB9, 0xB3, 0xC4],
         },
@@ -167,6 +175,7 @@ pub fn dwarf(kind: Kind) -> Rig {
             tunic_dark: [0x58, 0x3E, 0x6C],
             trousers: [0x6C, 0x4E, 0x82],
             boots: [0x4A, 0x3A, 0x48],
+            boots_light: [0x6E, 0x58, 0x6A],
             belt: [0xE6, 0xB4, 0x55],
             buckle: [0xFB, 0xD5, 0x8A],
         },
@@ -179,6 +188,9 @@ pub fn dwarf(kind: Kind) -> Rig {
         p.fill([x0, 2, -1], [x0 + 2, 3, 1], l.trousers);
         p.fill([x0, 0, -1], [x0 + 2, 1, 1], l.boots);
         p.fill([x0, 0, 2], [x0 + 2, 0, 2], l.boots);
+        // A sole in shade (blue-purple, never black) and a lighter turned-down cuff at the top of the boot.
+        p.fill([x0, 0, -1], [x0 + 2, 0, 2], SOLE);
+        p.fill([x0, 1, -1], [x0 + 2, 1, 1], l.boots_light);
         p
     };
     let mut leg_l = leg(1);
@@ -208,6 +220,15 @@ pub fn dwarf(kind: Kind) -> Rig {
     };
     let mut arm_l = arm(4);
     let mut arm_r = arm(-7);
+    // The cairn mark on each shoulder's outer face: a wide stone, a middle one, a small top one.
+    for (a, x) in [(&mut arm_l, 6i16), (&mut arm_r, -7)] {
+        a.set(x, 6, 0, CAIRN[0]);
+        a.set(x, 6, -1, CAIRN[0]);
+        a.set(x, 6, 1, CAIRN[0]);
+        a.set(x, 7, 0, CAIRN[1]);
+        a.set(x, 7, 1, CAIRN[1]);
+        a.set(x, 8, 0, CAIRN[2]);
+    }
 
     // Head: 6 wide, 5 tall, 6 deep. Face on the front (z = 3), then a big nose and beard in front of it.
     let mut head = Paint::default();
@@ -260,6 +281,32 @@ pub fn dwarf(kind: Kind) -> Rig {
             for y in 5..=8 {
                 torso.set(-3 + (y - 5), y, 3, l.belt);
             }
+            // A ridge along the helm, and a rivet at each side of the rim.
+            head.fill([-1, 16, -1], [0, 16, 1], iron_dark);
+            head.set(-4, 13, 0, l.buckle);
+            head.set(3, 13, 0, l.buckle);
+            // Backpack with a bedroll across the top, strapped on with gold buckles.
+            let pack = [0x7A, 0x52, 0x34];
+            let pack_dark = [0x5E, 0x40, 0x38];
+            let roll = [0x8A, 0x66, 0xA8];
+            torso.fill([-3, 4, -4], [2, 7, -3], pack);
+            torso.fill([-3, 4, -4], [2, 4, -4], pack_dark);
+            torso.fill([-4, 8, -5], [3, 9, -3], roll);
+            torso.fill([-4, 8, -5], [3, 8, -5], [0x6E, 0x50, 0x8A]);
+            for x in [-3i16, 2] {
+                torso.fill([x, 8, -5], [x, 9, -5], l.buckle);
+            }
+            torso.set(-1, 5, -5, l.buckle);
+            torso.set(0, 5, -5, l.buckle);
+            // Iron caps on the shoulders and leather bracers at the wrists.
+            for (a, x0) in [(&mut arm_l, 4i16), (&mut arm_r, -7)] {
+                a.fill([x0, 9, -1], [x0 + 2, 9, 1], iron_dark);
+                a.fill([x0, 5, -1], [x0 + 2, 5, 1], l.belt);
+                a.fill([x0, 5, 1], [x0 + 2, 5, 1], l.buckle);
+            }
+            // A pouch on the belt, in front.
+            hips.fill([2, 2, 3], [3, 3, 3], pack);
+            hips.fill([2, 3, 3], [3, 3, 3], pack_dark);
         }
         Kind::Forgewright => {
             // Bald crown, side hair only, and two braids hanging from the beard.
