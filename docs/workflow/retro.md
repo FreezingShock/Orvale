@@ -22,7 +22,9 @@ ends in one of four outputs. Most merges need only the first question.
 | The lesson is | Put it in | Command or file |
 | --- | --- | --- |
 | A trap in one area of the code | That area's pitfall file | `sh tools/lesson.sh <area> "<title>" "<what>" "<do instead>"` |
-| A trap that applies everywhere | `PITFALLS.md`, under "Added by retrospective" | `sh tools/lesson.sh repo ...` |
+| A trap with PRs, branches, CI or docs | `docs/pitfalls/prs-and-ci.md` | `sh tools/lesson.sh repo ...` |
+| A trap with egui, menus or input scripts | `docs/pitfalls/menus-and-input.md` | `sh tools/lesson.sh ui ...` |
+| A rule broken in two PRs | `PITFALLS.md` core, by hand, replacing the area lines | Question 4; keep the core short (about 8 KB) |
 | A reusable piece that now exists twice | `docs/kb/PATTERNS.md`, plus a drift check | Edit the file, then add a check to `tools/check_drift.sh` |
 | A doc path that moved | The doc itself | Fix the path in the same PR |
 | A choice that changed | `memory/decisions/<date>-<slug>.md` with a `Status:` line | See `docs/WORKFLOW.md`, section 6 |
@@ -33,7 +35,7 @@ follow-up PR from a fresh `origin/main` (`docs/WORKFLOW.md`, section 5).
 
 ## How a lesson is written
 
-- One line, in the house style of `PITFALLS.md`: a bold title, what happened, what to do instead.
+- One line, in the house style of the pitfall files: a bold title, what happened, what to do instead.
 - Say what you checked. "Digest equal on seeds 7, 2026, 1" is a result. "Should be fine" is not.
 - If the lesson comes from something you did not see running (for example a GPU-only bug), say so in the line.
 

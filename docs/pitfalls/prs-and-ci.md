@@ -1,0 +1,57 @@
+# Pitfalls: PRs, branches, CI and docs
+
+Read when you open or fix a PR, handle auto-merge, change CI, or write docs. The always-read rules are in `PITFALLS.md`.
+Moved here from `PITFALLS.md` "Added by retrospective" on 11 Dec 2026 (audit phase 5a); repeats were merged into one line.
+
+## Opening a PR
+
+- **Build the PR body in a file.** A body passed as printf inside a command substitution, followed by a jq argument,
+  swallowed the jq text into the body (#631). Write the body to a file, build JSON with `python3 json.dumps`, and send it
+  with `gh api --input`.
+- **Check the brief before you open the PR.** #733 shipped opaque, walkable panes; the brief asked for see-through and a
+  collider. List each ask as done or not done in the PR body.
+- **Confirm the element before you remove it.** #660 removed the card clock line when Nathan meant the season panel; #665
+  restored it. When a request names a label loosely, check a screenshot of the exact element first.
+- **Update feed text is player language.** The launcher showed raw PR titles with measurements and paths. Add a
+  `## Player notes` section to PRs a player would notice (`docs/WORKFLOW.md`); `patch_notes::plain` tidies the rest.
+- **Ready-for-review route is `ready_for_review`.** A guessed route returned 404. Use
+  `POST repos/FreezingShock/Orvale/pulls/<n>/ccr/ready_for_review`, then `PUT .../ccr/auto_merge`. A draft refuses auto-merge.
+- **Stop on a failed check before you commit.** A trailing `echo` in an `&&` chain let a commit and push run after `cargo
+  check` failed. Run the check on its own line, or use `set -e`.
+- **Branch each PR from `origin/main`, not from another PR.** Three stacked village PRs (#729, #744, #755): the squash merge of
+  the top one made the two below redundant. That includes lesson and docs PRs while a feature PR waits on auto-merge.
+- **A local branch can drift from its remote.** A plain push was rejected as non-fast-forward after a checkout lost commits.
+  Reset to `origin/<branch>`, check the remote head is an ancestor of `HEAD`, and never force-push.
+
+## Auto-merge and checks
+
+- **"behind", "blocked" or "dirty" is not stuck.** #662 showed behind while CI ran, then merged. Three PRs sat blocked for
+  30 minutes with queued checks; `update-branch` answered 422, already current. Read the check runs on the head SHA first.
+  A PR that goes dirty needs `origin/main` merged in (#572); keep both sides when both only added code.
+- **A cancelled check needs its reason read before a re-run.** `app-macos` on #516 was cancelled on its first run. Re-run
+  once, and say what the cancel reason was.
+- **Strict up-to-date plus a busy `main` starves PRs.** On 9 Dec, 27 PRs re-ran CI on every main push (32 runs queued). The
+  rule is off now; do not bring back a workflow that merges main into every open PR.
+- **The self-hosted runner needs bash on its PATH.** The first `nate-pc` runs failed on a missing pwsh, then a missing bash.
+  The runner does not see PATH entries added after it started. Use `shell: powershell` and add Git's bin folder to
+  `GITHUB_PATH` (#804).
+
+## Docs and the drift check
+
+- **Run `sh tools/check_drift.sh --strict` before a docs or workflow PR.** Removing `update-open-prs.yml` left three docs
+  pointing at it (#796), and a new doc used the retired look name; both failed `core-tests`.
+- **The drift check does not scan `docs/game` or `docs/engine`.** It checks backticked paths in the start files,
+  `docs/workflow`, `docs/pitfalls` and `docs/kb` only. Check paths in other new docs by script.
+- **Read main again before you write docs for a shared area.** A tooltip doc said features were missing that #918 had just
+  added. Fetch and grep again right before you write a claim.
+- **Stale notes name duplicates that are gone.** `PATTERNS.md` said the launcher's `bevel_points` had its own corner list;
+  it already called `chamfer_corners`. Grep before acting on a note, and fix the note in the same PR.
+
+## Tests and refactors
+
+- **Retype by compiler errors, not by regex.** A sed over every `u8` on a line changed crack stage, colours, `GRID` and
+  `Pick.block`. Change one declaration and follow the errors.
+- **A test fixture can contradict its own name.** A spill test passed only because its fixture put the block on the other
+  side. Write the expected value by hand from the fixture before you run it.
+- **Test-only uses look like dead code.** `OVERLAY_LAYERS` and `rehydrate` are read only by tests, so the normal build warns
+  (#737). Mark them `#[cfg(test)]` rather than delete them.

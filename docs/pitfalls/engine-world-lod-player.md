@@ -53,3 +53,17 @@ threads. The always-read rules are in `PITFALLS.md`. How the code works: `docs/k
 - **A fast path needs its own same-input case.** The off-thread seed switch skipped itself when the requested seed equalled the open one, so spammed F6 fell back to the main-thread build and save (80-150 ms) several times in 24 presses; a spam script with a short seed list showed it, single switches did not. Instead: Script a spam run with a short repeating list and a per-action time log (script act lines) before calling a fast path done; handle 'asked for what is already open' while a switch is in flight.
 
 - **The HUD hotbar under the glass is the first Slot::Hotbar in hud.slots.** A shift-click flight aimed at the first matching Slot::Hotbar flew to the blurred HUD hotbar, not the Pack's row (PR #990). Instead: Search hud.slots with .rev() for the Pack's own slot; the Pack draws after the HUD hotbar.
+
+## Window loop and threads (moved from PITFALLS.md, 11 Dec 2026, audit phase 5a)
+
+- **Slow data must not share the mesh queue.** The world thread sent the debug stats on the mesh channel; the app takes 48
+  messages a frame in order, so the readout lagged up to 44 s after a teleport (#675). Send latest-only data through a
+  latest-value slot.
+- **Do not tune a time gate from a headless run.** At about 6 fps headless, a 0.3 s timeout fired on 232 of 627 chunk
+  releases. Judge real-time constants on the GPU, or count frames.
+- **State the window depends on must live outside diagnostics.** The first-frame flag that shows the window was set only
+  inside the frame-stats block, so with stats off the splash ran to its 8 s cap (#731). Set it in the frame path and test
+  with the switch off.
+- **A hidden window never paints on Windows.** A window created hidden and shown from the frame loop never appeared (#489,
+  reverted by #496); Xvfb paints hidden windows, so the capture passed. Show it at creation. A window-start change needs a
+  real Windows run before merge.

@@ -1,0 +1,40 @@
+# Pitfalls: menus, egui and scripted input
+
+Read when you touch egui widgets, Hearthbook or HUD layout, or write a `TERRANE_INPUT` script
+(`docs/workflow/scripted-input.md`). The always-read rules are in `PITFALLS.md`; menu looks are in
+`docs/pitfalls/look-and-rendering.md`. Moved here from `PITFALLS.md` on 11 Dec 2026 (audit phase 5a).
+
+## egui
+
+- **An Area flag also changes its children.** #635 set `interactable(false)` on the Pack's egui Area to stop a gap click,
+  and the bag rows under it ignored clicks. Change an Area's flags only with a script that clicks every row under it
+  (`docs/workflow/input-scripts/inventory_rows.input`).
+- **A plain button can lose its click.** egui paired the press and release on different widgets, so `clicked()` stayed
+  false over the creative tabs (9 Dec). For a row whose clicks must not drop, arm on `primary_pressed` and decide on
+  `primary_released` (`menu/creative.rs` `tab_click`).
+- **A focus request must repeat.** Focus asked for only on the frame a window opened was gone the next frame (creative
+  search, 9 Dec). Request focus each frame the window has none.
+- **Enter drops focus on a single-line field.** The Options search lost focus on Enter with no hits (#872). Request focus
+  again after Enter when there is nothing to act on.
+- **A fixed grid that overflows drops items silently.** The attribute subpage broke out of its slot loop past the panel
+  bottom, so the ninth stat vanished. Size the grid from the item count and check the capture shows every item.
+- **Marcellus draws 1 as I and 0 as O.** "Made 1" read "Made I" on the recipe viewer. Draw numerals in Spectral.
+
+## Scripted input
+
+- **A script with no checks passes silently.** The GPU check read only the exit code; three creative scripts had stale
+  coordinates. End every script with `expect` lines; the GPU check now fails a report with no PASS or FAIL line.
+- **Clicks need the layout at the run's window size.** A keybind check clicked y 601 at 1280x720, which was the search box
+  below the fold, and typed the binds into it. Scroll to the row, measure it in a shot, click the middle of the button.
+- **Scripted `click` is lost on a slow frame.** egui ignores a press held over 0.8 s, and a lavapipe frame takes about that.
+  Use `mouse move`, `wait 3`, `mouse down left`, `mouse up left`.
+- **Lavapipe drops clicks.** Click scripts failed at 1 to 7 fps headless and passed alone and on the PC (10 Dec). A
+  headless click FAIL is unproven until it reruns alone; then ask for a PC run.
+- **Coordinates go stale.** Scripts standing at fixed spots broke when spawn and trees moved (`farming_till`,
+  `pick_block`). Measure the spawn and the aimed block from the log line first.
+- **Work out expected counts from the actions.** A script expected 8 items after two placements and a break; 7 was right.
+  Write the sum in a comment.
+- **A flight may cross no biome.** A 40 s flight stayed in one biome, so the shots proved nothing. Use `stand` to cross,
+  and check the log for the biome before trusting a shot.
+- **Hover-only states can be reached.** The Hearthbook attribute card shows only on hover; `profile_skill_tip.input`
+  reaches it. Look in `docs/workflow/input-scripts/` before saying a state cannot be seen.
