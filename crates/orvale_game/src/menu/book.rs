@@ -77,14 +77,14 @@ const TIP_W: f32 = 300.0;
 /// The tooltip header's preview frame, as the item tooltips draw it.
 const FRAME: f32 = 42.0;
 /// A collection's progress bar for the shared tooltip helper: gold, with its milestone label.
-fn collection_bar(label: &str, have: u64, need: u64) -> terrane_app::hud::TipBar<'_> {
+fn collection_bar<'a>(label: &'a str, have: u64, need: u64, footer: &'a str) -> terrane_app::hud::TipBar<'a> {
     terrane_app::hud::TipBar {
         label: (!label.is_empty()).then_some(label),
         have,
         need,
         rgb: theme::GLOW,
         percent: false,
-        footer: Some("Click to view!"),
+        footer: (!footer.is_empty()).then_some(footer),
     }
 }
 /// The one-line banner under a page's header.
@@ -2306,7 +2306,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             26.0 + 22.0 * t.rewards.len() as f32
         }
         + t.bar.as_ref().map_or(0.0, |(l, h, n)| {
-            crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n))
+            crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n, &t.hint))
         })
         + if t.hint.is_empty() || t.bar.is_some() {
             10.0
@@ -2562,7 +2562,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         }
     }
     if let Some((label, have, need)) = &t.bar {
-        let bar = collection_bar(label, *have, *need);
+        let bar = collection_bar(label, *have, *need, &t.hint);
         let id = Id::unique(("collection_bar", &t.name));
         cy += crate::hud_tip_bar::tip_progress(
             &p,
