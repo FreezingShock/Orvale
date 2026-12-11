@@ -14,3 +14,10 @@
 
 ## Next
 - Nate's edits to the Codex. Regenerate after merges that change items, stats or glyphs.
+
+## Round 2 (11 Dec)
+- Glyphs now ship as one embedded WOFF2 font built from glyphs.rs (fonttools); item icons as one atlas in a single CSS rule. Items page opens in about 40 ms instead of 4.2 s (Playwright, desktop); home DOM 631 to 297 nodes.
+- Phone: bottom tab bar, bottom-sheet inspect with swipe to close, global search (/ or Ctrl K), pin and compare up to 3 items, filters remembered.
+- 3D inspect is a WebGL solid mesh (voxelised pieces, hidden faces culled, depth buffer), so no seams; drag, pinch and wheel zoom, reset.
+- Panels, chips and buttons use the game's style-2 plate (1 px chamfer outline, inset fill, square lined border in slots). Eyebrow labels and the footer line removed.
+- Not verified: WebGL ran on SwiftShader headless, not a real phone GPU.
