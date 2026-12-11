@@ -887,10 +887,101 @@ pub const ITEMS: &[ItemDef] = &[
     ),
     armour("orvale:wood_leggings", "Wood Leggings", Armour::Leggings),
     armour("orvale:wood_boots", "Wood Boots", Armour::Boots),
-    // Belt, Gloves and Necklace trinkets. Awaiting Nate's numbers: no effects and no recipe yet.
-    trinket("orvale:bead_necklace", "Bead Necklace", Trinket::Necklace),
-    trinket("orvale:twine_belt", "Twine Belt", Trinket::Belt),
-    trinket("orvale:bark_gloves", "Bark Gloves", Trinket::Gloves),
+    // Equipment: three tiers per slot (stats and lore in `gameplay/equipment.rs`). The Hearth Cloak above is the
+    // first cloak.
+    trinket(
+        "orvale:bead_necklace",
+        "Bead Necklace",
+        Trinket::Necklace,
+        1,
+        &[("orvale:stick", 2), ("orvale:sap", 2)],
+    ),
+    trinket(
+        "orvale:amber_pendant",
+        "Amber Pendant",
+        Trinket::Necklace,
+        2,
+        &[("orvale:sap", 12), ("orvale:gold_ingot", 1)],
+    ),
+    trinket(
+        "orvale:hearthstone_amulet",
+        "Hearthstone Amulet",
+        Trinket::Necklace,
+        3,
+        &[
+            ("orvale:gold_ingot", 3),
+            ("orvale:gem_dust", 6),
+            ("orvale:coal", 8),
+        ],
+    ),
+    trinket(
+        "orvale:wayfarer_cloak",
+        "Wayfarer Cloak",
+        Trinket::Cloak,
+        2,
+        &[("wheat", 10), ("orvale:sap", 6), ("orvale:iron_ingot", 1)],
+    ),
+    trinket(
+        "orvale:dusk_mantle",
+        "Dusk Mantle",
+        Trinket::Cloak,
+        3,
+        &[
+            ("wheat", 20),
+            ("orvale:lapis_lazuli", 6),
+            ("orvale:gold_ingot", 2),
+        ],
+    ),
+    trinket(
+        "orvale:twine_belt",
+        "Twine Belt",
+        Trinket::Belt,
+        1,
+        &[("wheat", 6), ("orvale:sap", 1)],
+    ),
+    trinket(
+        "orvale:brass_buckle_belt",
+        "Brass Buckle Belt",
+        Trinket::Belt,
+        2,
+        &[("orvale:oak_log", 4), ("orvale:sunbrass_ingot", 1)],
+    ),
+    trinket(
+        "orvale:ironbound_girdle",
+        "Ironbound Girdle",
+        Trinket::Belt,
+        3,
+        &[
+            ("orvale:iron_ingot", 6),
+            ("orvale:oak_log", 4),
+            ("orvale:gem_dust", 3),
+        ],
+    ),
+    trinket(
+        "orvale:bark_gloves",
+        "Bark Gloves",
+        Trinket::Gloves,
+        1,
+        &[("orvale:oak_log", 3), ("orvale:sap", 2)],
+    ),
+    trinket(
+        "orvale:delver_gloves",
+        "Delver Gloves",
+        Trinket::Gloves,
+        2,
+        &[("orvale:iron_ingot", 3), ("orvale:sap", 4)],
+    ),
+    trinket(
+        "orvale:ember_gauntlets",
+        "Ember Gauntlets",
+        Trinket::Gloves,
+        3,
+        &[
+            ("orvale:iron_ingot", 8),
+            ("orvale:coal", 12),
+            ("orvale:gem_dust", 4),
+        ],
+    ),
     // Talismans (`gameplay/talisman.rs` holds their family, rarity, stats and model). The tier is the rank.
     talisman(
         "orvale:ember_shard",
@@ -1052,16 +1143,27 @@ const fn armour(key: &'static str, name: &'static str, piece: Armour) -> ItemDef
     }
 }
 
-/// A trinket with no effects and no recipe yet.
-const fn trinket(key: &'static str, name: &'static str, slot: Trinket) -> ItemDef {
+/// A piece of equipment: its slot, tier and recipe. Its stats are in `gameplay/equipment.rs`; the reforge cost grows
+/// with the tier.
+const fn trinket(
+    key: &'static str,
+    name: &'static str,
+    slot: Trinket,
+    tier: u8,
+    recipe: &'static [Cost],
+) -> ItemDef {
     ItemDef {
         key,
         name,
         layer: Layer::Accessory(slot),
-        tier: 1,
+        tier,
         power: 0.0,
-        recipe: &[],
-        reforge_cost: &[],
+        recipe,
+        reforge_cost: match tier {
+            1 => &[("orvale:gem_dust", 1), ("orvale:sap", 2)],
+            2 => &[("orvale:gem_dust", 2), ("orvale:iron_ingot", 1)],
+            _ => &[("orvale:gem_dust", 4), ("orvale:iron_ingot", 2)],
+        },
         effects: &[],
     }
 }

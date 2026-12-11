@@ -175,7 +175,7 @@ pub fn ramp_of(c: Rgb) -> Ramp {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Fill {
+pub(crate) enum Fill {
     /// Shaded by exposure from the material's four tones.
     Ramp(Ramp),
     /// One colour, lit by the renderer only.
@@ -186,21 +186,21 @@ enum Fill {
 
 /// A model being built: voxels on the forge grid, later ones over earlier ones.
 #[derive(Default)]
-struct Build {
+pub(crate) struct Build {
     v: HashMap<[i32; 3], Fill>,
 }
 
 impl Build {
-    fn put(&mut self, at: [i32; 3], f: Fill) {
+    pub(crate) fn put(&mut self, at: [i32; 3], f: Fill) {
         self.v.insert(at, f);
     }
 
-    fn cut(&mut self, at: [i32; 3]) {
+    pub(crate) fn cut(&mut self, at: [i32; 3]) {
         self.v.remove(&at);
     }
 
     /// Fills every grid cell inside an ellipsoid at `c` with radii `r`.
-    fn blob(&mut self, c: [f32; 3], r: [f32; 3], f: Fill) {
+    pub(crate) fn blob(&mut self, c: [f32; 3], r: [f32; 3], f: Fill) {
         let lo = [0, 1, 2].map(|i| (c[i] - r[i]).floor() as i32);
         let hi = [0, 1, 2].map(|i| (c[i] + r[i]).ceil() as i32);
         for x in lo[0]..=hi[0] {
@@ -223,7 +223,7 @@ impl Build {
     }
 
     /// Fills a box, both corners included.
-    fn cube(&mut self, lo: [i32; 3], hi: [i32; 3], f: Fill) {
+    pub(crate) fn cube(&mut self, lo: [i32; 3], hi: [i32; 3], f: Fill) {
         for x in lo[0]..=hi[0] {
             for y in lo[1]..=hi[1] {
                 for z in lo[2]..=hi[2] {
@@ -235,7 +235,7 @@ impl Build {
 
     /// A ring standing in the front plane (x, y) round `c`: outer radius `r`, thickness about one voxel, `depth`
     /// voxels deep from `z0`.
-    fn ring_xy(
+    pub(crate) fn ring_xy(
         &mut self,
         c: [f32; 2],
         r: f32,
@@ -257,7 +257,7 @@ impl Build {
     }
 
     /// A ring lying flat (x, z) round a vertical axis at height `y`.
-    fn ring_xz(&mut self, c: [f32; 2], y: i32, r: f32, width: f32, f: Fill) {
+    pub(crate) fn ring_xz(&mut self, c: [f32; 2], y: i32, r: f32, width: f32, f: Fill) {
         let n = r.ceil() as i32 + 1;
         for x in -n..=n {
             for z in -n..=n {
@@ -271,7 +271,7 @@ impl Build {
 
     /// A pattern of rows (row 0 at the top) laid in the front plane, its top-left cell at `(x0, y0)`, filling `z`.
     /// `map` turns a pattern character into a fill (or `None` to skip it).
-    fn pattern(
+    pub(crate) fn pattern(
         &mut self,
         rows: &[&str],
         x0: i32,
@@ -291,7 +291,7 @@ impl Build {
     }
 
     /// A short chain: alternating links from `top` going down `links` links.
-    fn chain(&mut self, top: [i32; 3], links: i32, f: Fill) {
+    pub(crate) fn chain(&mut self, top: [i32; 3], links: i32, f: Fill) {
         for i in 0..links {
             let y = top[1] - i * 3;
             if i % 2 == 0 {
@@ -309,7 +309,7 @@ impl Build {
     }
 
     /// Shades every voxel and turns it into pieces, centred on the origin.
-    fn finish(self) -> Vec<Piece> {
+    pub(crate) fn finish(self) -> Vec<Piece> {
         let filled = |p: [i32; 3]| self.v.contains_key(&p);
         let mut keys: Vec<&[i32; 3]> = self.v.keys().collect();
         keys.sort();
@@ -359,7 +359,7 @@ impl Build {
 }
 
 /// A stable pseudo-random number in 0..1 for a grid cell.
-fn hash(x: i32, y: i32, z: i32, seed: u32) -> f32 {
+pub(crate) fn hash(x: i32, y: i32, z: i32, seed: u32) -> f32 {
     let mut h = (x as u32).wrapping_mul(0x9E37_79B1)
         ^ (y as u32).wrapping_mul(0x85EB_CA77)
         ^ (z as u32).wrapping_mul(0xC2B2_AE3D)

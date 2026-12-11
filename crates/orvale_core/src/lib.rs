@@ -55,6 +55,7 @@ pub mod sprites;
 pub mod stairs;
 pub mod start_error;
 pub mod stats;
+pub mod equipment_forge;
 pub mod talisman_forge;
 pub mod taskbar;
 pub mod theme;

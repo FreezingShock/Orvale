@@ -362,8 +362,8 @@ pub fn fresh_profile() -> Profile {
     profile
 }
 
-/// Fills the bag for a `hud_*` capture: a few materials, a reforged axe on hotbar key 3, two pieces of armour and
-/// the charm, and, when `drops` is set, three drops on the ground ahead of the eye. `floor` gives the ground under a
+/// Fills the bag for a `hud_*` capture: a few materials, a reforged axe on hotbar key 3, two pieces of armour, the
+/// four Equipment pieces, and, when `drops` is set, three drops on the ground ahead of the eye. `floor` gives the ground under a
 /// spot, so the drops land on the terrain. Only the capture scripts call this.
 pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drops: bool) {
     let _ = profile.inventory.add_material("orvale:oak_log", 64);
@@ -376,7 +376,7 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
     let _ = profile.inventory.add_gear(Gear::new("orvale:hearth_cloak"));
     let _ = profile
         .inventory
-        .add_gear(Gear::new("orvale:bead_necklace"));
+        .add_gear(Gear::new("orvale:amber_pendant"));
     // The axe sits in bag slot 4: hotbar key 3 points there. The cloak and necklace are worn.
     // Eight logs and two sap in the 2 by 2 grid, the axe's real counts, so the output shows the axe the bag can make.
     hud.grid = [None; slots::CELLS];
@@ -388,6 +388,12 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
 
     let _ = profile.equip(5);
     let _ = profile.equip(6);
+    // Gloves and a belt as well, so all four Equipment slots are filled, in three tiers.
+    for key in ["orvale:delver_gloves", "orvale:twine_belt"] {
+        if let Ok(at) = profile.inventory.add_gear(Gear::new(key)) {
+            let _ = profile.equip(at);
+        }
+    }
     // Blocks and a plant, so the hotbar and the Pack show block and plant icons beside the gear.
     let _ = profile.inventory.add_material("grass_tuft", 12);
     let _ = profile.inventory.add_material("cobble", 32);
