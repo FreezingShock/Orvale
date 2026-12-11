@@ -120,6 +120,7 @@ const SLASH_KEYS: [Key; 5] = [
         Ease::Out,
         Beat {
             arm: joint(1.5, 0.05, -1.15),
+            elbow: 0.5,
             off: joint(0.5, 0.3, 0.0),
             torso: joint(0.0, 0.0, -0.45),
             head: joint(0.0, 0.0, 0.2),
@@ -136,6 +137,7 @@ const SLASH_KEYS: [Key; 5] = [
         Ease::In,
         Beat {
             arm: joint(1.4, 0.0, 0.85),
+            elbow: -0.15,
             off: joint(0.2, 0.4, 0.0),
             torso: joint(0.0, 0.0, 0.4),
             head: joint(0.0, 0.0, -0.15),
@@ -152,6 +154,7 @@ const SLASH_KEYS: [Key; 5] = [
         Ease::Out,
         Beat {
             arm: joint(1.3, 0.0, 1.0),
+            elbow: -0.15,
             off: joint(0.2, 0.4, 0.0),
             torso: joint(0.0, 0.0, 0.48),
             head: joint(0.0, 0.0, -0.18),
@@ -174,6 +177,7 @@ const BACKHAND_KEYS: [Key; 5] = [
         Ease::Out,
         Beat {
             arm: joint(1.35, 0.0, 1.0),
+            elbow: 0.6,
             off: joint(0.3, 0.35, 0.0),
             torso: joint(0.0, 0.0, 0.5),
             head: joint(0.0, 0.0, -0.2),
@@ -190,6 +194,7 @@ const BACKHAND_KEYS: [Key; 5] = [
         Ease::In,
         Beat {
             arm: joint(1.55, 0.1, -1.1),
+            elbow: -0.15,
             off: joint(0.5, 0.2, 0.0),
             torso: joint(0.0, 0.0, -0.35),
             head: joint(0.0, 0.0, 0.15),
@@ -206,6 +211,7 @@ const BACKHAND_KEYS: [Key; 5] = [
         Ease::Out,
         Beat {
             arm: joint(1.5, 0.12, -1.25),
+            elbow: -0.15,
             off: joint(0.5, 0.2, 0.0),
             torso: joint(0.0, 0.0, -0.42),
             head: joint(0.0, 0.0, 0.18),
@@ -229,6 +235,7 @@ const OVERHEAD_KEYS: [Key; 5] = [
         Ease::Out,
         Beat {
             arm: joint(2.9, 0.1, -0.1),
+            elbow: 1.0,
             off: joint(2.4, 0.2, 0.0),
             torso: joint(0.0, 0.0, -0.3),
             head: joint(-0.2, 0.0, 0.0),
@@ -246,6 +253,7 @@ const OVERHEAD_KEYS: [Key; 5] = [
         Ease::In,
         Beat {
             arm: joint(0.55, 0.0, 0.15),
+            elbow: -0.1,
             off: joint(0.4, 0.3, 0.0),
             torso: joint(0.0, 0.0, 0.25),
             head: joint(0.2, 0.0, 0.0),
@@ -263,6 +271,7 @@ const OVERHEAD_KEYS: [Key; 5] = [
         Ease::Out,
         Beat {
             arm: joint(0.5, 0.0, 0.15),
+            elbow: -0.1,
             off: joint(0.35, 0.3, 0.0),
             torso: joint(0.0, 0.0, 0.22),
             head: joint(0.15, 0.0, 0.0),
@@ -314,6 +323,7 @@ const SLAM_KEYS: [Key; 6] = [
         Ease::Out,
         Beat {
             arm: joint(3.0, 0.15, 0.0),
+            elbow: 0.9,
             off: joint(2.8, 0.15, 0.0),
             head: joint(-0.2, 0.0, 0.0),
             lean: -0.35,
@@ -329,6 +339,7 @@ const SLAM_KEYS: [Key; 6] = [
         Ease::In,
         Beat {
             arm: joint(0.4, 0.0, 0.1),
+            elbow: 0.0,
             off: joint(0.6, -0.3, 0.4),
             head: joint(0.25, 0.0, 0.0),
             lean: 0.5,
@@ -344,6 +355,7 @@ const SLAM_KEYS: [Key; 6] = [
         Ease::In,
         Beat {
             arm: joint(0.2, 0.0, 0.1),
+            elbow: -0.1,
             off: joint(0.45, -0.3, 0.4),
             head: joint(0.3, 0.0, 0.0),
             lean: 0.6,
@@ -360,6 +372,7 @@ const SLAM_KEYS: [Key; 6] = [
         Ease::Out,
         Beat {
             arm: joint(0.22, 0.0, 0.1),
+            elbow: -0.1,
             off: joint(0.45, -0.3, 0.4),
             head: joint(0.25, 0.0, 0.0),
             lean: 0.55,
@@ -393,6 +406,7 @@ const SWEEP_KEYS: [Key; 5] = [
         Ease::Out,
         Beat {
             arm: joint(0.9, 0.1, -1.3),
+            elbow: 0.3,
             torso: joint(0.0, 0.0, -0.5),
             head: joint(0.0, 0.0, 0.2),
             lean: -0.1,
@@ -407,6 +421,7 @@ const SWEEP_KEYS: [Key; 5] = [
         Ease::In,
         Beat {
             arm: joint(0.9, 0.0, 1.1),
+            elbow: -0.15,
             torso: joint(0.0, 0.0, 0.5),
             head: joint(0.0, 0.0, -0.2),
             lean: 0.05,
@@ -421,6 +436,7 @@ const SWEEP_KEYS: [Key; 5] = [
         Ease::Out,
         Beat {
             arm: joint(0.85, 0.0, 1.2),
+            elbow: -0.15,
             torso: joint(0.0, 0.0, 0.55),
             head: joint(0.0, 0.0, -0.22),
             lean: 0.05,
@@ -449,6 +465,7 @@ const STAB_KEYS: [Key; 5] = [
         Ease::Out,
         Beat {
             arm: joint(0.3, 0.1, -0.2),
+            elbow: 1.2,
             torso: joint(0.0, 0.0, -0.2),
             knees: 0.2,
             wrist: 0.4,
@@ -462,6 +479,7 @@ const STAB_KEYS: [Key; 5] = [
         Ease::In,
         Beat {
             arm: joint(1.25, 0.0, 0.1),
+            elbow: -0.15,
             torso: joint(0.0, 0.0, 0.2),
             lean: 0.15,
             wrist: 1.45,
@@ -475,6 +493,7 @@ const STAB_KEYS: [Key; 5] = [
         Ease::Out,
         Beat {
             arm: joint(1.28, 0.0, 0.1),
+            elbow: -0.15,
             torso: joint(0.0, 0.0, 0.22),
             lean: 0.16,
             wrist: 1.45,
@@ -502,6 +521,7 @@ const GUARD_KEYS: [Key; 3] = [
         Ease::Out,
         Beat {
             arm: joint(1.3, 0.0, 0.6),
+            elbow: 0.9,
             off: joint(1.3, 0.0, -0.5),
             torso: joint(0.0, 0.0, 0.1),
             lean: -0.05,
@@ -527,6 +547,7 @@ const fn pick_keys(side: f32) -> [Key; 5] {
             Ease::Out,
             Beat {
                 arm: joint(2.4, 0.05, -0.1 + side),
+                elbow: 0.9,
                 torso: joint(0.0, 0.0, -0.2 + side),
                 lean: -0.08,
                 wrist: -0.2,
@@ -540,6 +561,7 @@ const fn pick_keys(side: f32) -> [Key; 5] {
             Ease::In,
             Beat {
                 arm: joint(0.7, 0.0, 0.1 + side),
+                elbow: -0.05,
                 torso: joint(0.0, 0.0, 0.15 + side),
                 lean: 0.22,
                 knees: 0.3,
@@ -554,6 +576,7 @@ const fn pick_keys(side: f32) -> [Key; 5] {
             Ease::Out,
             Beat {
                 arm: joint(0.68, 0.0, 0.1 + side),
+                elbow: -0.05,
                 torso: joint(0.0, 0.0, 0.15 + side),
                 lean: 0.2,
                 knees: 0.28,
@@ -596,6 +619,7 @@ const fn axe_keys(side: f32) -> [Key; 5] {
             Ease::Out,
             Beat {
                 arm: joint(2.0, 0.4, -0.7 + side),
+                elbow: 0.7,
                 torso: joint(0.0, 0.0, -0.45 + side),
                 head: joint(0.0, 0.0, 0.15),
                 wrist: 0.1,
@@ -609,6 +633,7 @@ const fn axe_keys(side: f32) -> [Key; 5] {
             Ease::In,
             Beat {
                 arm: joint(0.8, 0.0, 0.5 + side),
+                elbow: 0.0,
                 torso: joint(0.0, 0.0, 0.35 + side),
                 head: joint(0.0, 0.0, -0.1),
                 lean: 0.18,
@@ -624,6 +649,7 @@ const fn axe_keys(side: f32) -> [Key; 5] {
             Ease::Out,
             Beat {
                 arm: joint(0.76, 0.0, 0.55 + side),
+                elbow: 0.0,
                 torso: joint(0.0, 0.0, 0.38 + side),
                 head: joint(0.0, 0.0, -0.1),
                 lean: 0.17,
@@ -667,6 +693,7 @@ const fn shovel_keys(side: f32) -> [Key; 5] {
             Ease::Out,
             Beat {
                 arm: joint(0.4, 0.0, side),
+                elbow: 0.2,
                 lean: 0.25,
                 knees: 0.4,
                 wrist: 0.9,
@@ -680,6 +707,7 @@ const fn shovel_keys(side: f32) -> [Key; 5] {
             Ease::In,
             Beat {
                 arm: joint(0.25, 0.0, 0.1 + side),
+                elbow: 0.0,
                 lean: 0.3,
                 knees: 0.45,
                 wrist: 1.2,
@@ -693,6 +721,7 @@ const fn shovel_keys(side: f32) -> [Key; 5] {
             Ease::Out,
             Beat {
                 arm: joint(1.6, 0.0, 0.5 + side),
+                elbow: 0.4,
                 torso: joint(0.0, 0.0, 0.3),
                 lean: -0.05,
                 wrist: 0.5,
@@ -734,6 +763,7 @@ const fn jab_keys(hook: f32) -> [Key; 5] {
             Ease::Out,
             Beat {
                 arm: joint(0.9, 0.1, -0.2 - hook),
+                elbow: 1.3,
                 torso: joint(0.0, 0.0, -0.2 - hook),
                 knees: 0.15,
                 view_pos: [0.06 + 0.1 * hook, -0.06, -0.1],
@@ -746,6 +776,7 @@ const fn jab_keys(hook: f32) -> [Key; 5] {
             Ease::In,
             Beat {
                 arm: joint(1.55, 0.0, 0.15 + hook),
+                elbow: -0.15,
                 torso: joint(0.0, 0.0, 0.3 + hook),
                 lean: 0.1,
                 knees: 0.2,
@@ -759,6 +790,7 @@ const fn jab_keys(hook: f32) -> [Key; 5] {
             Ease::Out,
             Beat {
                 arm: joint(1.5, 0.0, 0.18 + hook),
+                elbow: -0.15,
                 torso: joint(0.0, 0.0, 0.32 + hook),
                 lean: 0.1,
                 knees: 0.2,

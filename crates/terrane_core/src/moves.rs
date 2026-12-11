@@ -56,6 +56,8 @@ impl Ease {
 pub struct Beat {
     /// The arm that holds the item.
     pub arm: Joint,
+    /// Bend of the holding arm's elbow, added to the figure's own (negative straightens a reach).
+    pub elbow: f32,
     /// The other arm.
     pub off: Joint,
     pub torso: Joint,
@@ -89,6 +91,7 @@ pub const fn joint(swing: f32, spread: f32, twist: f32) -> Joint {
 /// The rest beat: no offset at all.
 pub const REST: Beat = Beat {
     arm: joint(0.0, 0.0, 0.0),
+    elbow: 0.0,
     off: joint(0.0, 0.0, 0.0),
     torso: joint(0.0, 0.0, 0.0),
     head: joint(0.0, 0.0, 0.0),
@@ -124,6 +127,7 @@ impl Beat {
     pub fn mix(&self, b: &Beat, t: f32) -> Beat {
         Beat {
             arm: mixj(self.arm, b.arm, t),
+            elbow: mixf(self.elbow, b.elbow, t),
             off: mixj(self.off, b.off, t),
             torso: mixj(self.torso, b.torso, t),
             head: mixj(self.head, b.head, t),
@@ -154,6 +158,7 @@ impl Beat {
         let add3 = |x: [f32; 3], y: [f32; 3]| [x[0] + y[0], x[1] + y[1], x[2] + y[2]];
         Beat {
             arm: add(self.arm, b.arm),
+            elbow: self.elbow + b.elbow,
             off: add(self.off, b.off),
             torso: add(self.torso, b.torso),
             head: add(self.head, b.head),

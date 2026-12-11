@@ -162,6 +162,9 @@ pub struct Motion {
     pub hurt: bool,
     /// Blocks from the feet down to the ground while in the air (None when not known). A fall about to land braces.
     pub ground_gap: Option<f32>,
+    /// A keyed move playing on top of the pose (a sword stroke, a slam, a tool's swing): see `moves`. Rest adds
+    /// nothing. While one plays the game leaves `strike` off, so the two never stack.
+    pub beat: crate::moves::Beat,
 }
 
 /// Seconds one arm swing takes: wind up, strike, recover.
@@ -644,12 +647,28 @@ impl Animator {
         j[ARM_L].swing += 0.6 * self.flinch;
         j[ARM_R].swing += 0.6 * self.flinch;
 
+        // A keyed move: its offsets add on top, so a slash works while walking and the slide still drives the legs.
+        let bt = &m.beat;
+        add_joint(&mut j[ARM_R], bt.arm);
+        add_joint(&mut j[ARM_L], bt.off);
+        add_joint(&mut j[TORSO], bt.torso);
+        add_joint(&mut j[HEAD], bt.head);
+        j[FORE_R].swing += bt.elbow;
+        // A low stance: thighs forward and shins back by twice as much keep the feet under the hips; the body drops
+        // by what the bend shortens the legs.
+        for (leg, shin) in [(LEG_L, SHIN_L), (LEG_R, SHIN_R)] {
+            j[leg].swing += 0.55 * bt.knees;
+            j[shin].swing -= 1.1 * bt.knees;
+        }
+        lean += bt.lean;
+        lift += bt.lift - 0.07 * bt.knees;
+
         Pose {
             joints: j,
             facing: self.facing,
             lift,
             lean,
-            bank: self.bank + sway + 0.03 * shift,
+            bank: self.bank + sway + 0.03 * shift + m.beat.bank,
             roll: self.roll,
             squash: self.squash,
             footstep,
@@ -674,6 +693,13 @@ fn strike_curve(u: f32) -> (f32, f32, f32, f32) {
         let k = sm((u - 0.5) / 0.5);
         (mix(-0.35, 0.0, k), mix(0.32, 0.0, k), mix(1.0, 0.0, k), mix(-0.1, 0.0, k))
     }
+}
+
+fn add_joint(j: &mut Joint, b: Joint) {
+    j.swing += b.swing;
+    j.spread += b.spread;
+    j.twist += b.twist;
+    j.raise += b.raise;
 }
 
 fn fl_wince(f: f32) -> f32 {
