@@ -3,10 +3,12 @@
 //! `Sleep` each frame for the camera and the fade, and moves the clock on when `step` says so.
 //!
 //! Modelled on the familiar rules: a bed works only at night, within three blocks, with room above it. Using one
-//! sets the respawn point (by day too). The sleeper lies down with their eye on the pillow, the screen fades to the
-//! blue-purple night shade over about three seconds, the clock jumps to the next morning, and they stand up beside
-//! the bed. Any movement key before the jump gets them up with the night unchanged. No creature can stop a sleep
-//! yet: there are no monsters.
+//! sets the respawn point (by day too). The dwarf climbs in and lies on its back with its head on the pillow while the
+//! camera pulls out and circles the bed; the screen fades to the blue-purple night shade, the clock jumps to the next
+//! morning, the dark lifts on the dwarf still asleep, and it climbs out to stand beside the bed. Every step is a
+//! blend, so the body never pops: the figure turns about its middle from standing to lying and back, and the camera
+//! glides between the player's own view and the circle. Any movement key gets up at once (the night unchanged if the
+//! clock has not jumped yet). No creature can stop a sleep yet: there are no monsters.
 use crate::beds::Rest;
 use terrane_core::sky::{Calendar, WorldTime};
 
@@ -19,16 +21,29 @@ pub const REACH: f32 = 3.0;
 /// How far up or down the bed may be from the feet, in blocks.
 pub const REACH_UP: f32 = 2.0;
 
-/// Seconds to lie down (the camera moves onto the pillow).
-pub const LIE_DOWN: f32 = 0.6;
-/// Seconds after lying down until the screen is fully dark.
-pub const DOZE: f32 = 3.0;
+/// Seconds to climb in: the figure turns from standing to lying, the camera pulls out.
+pub const LIE_DOWN: f32 = 1.0;
+/// Seconds the camera circles the sleeper before the screen starts to darken.
+pub const SHOW: f32 = 3.5;
+/// Seconds the screen takes to darken fully.
+pub const DOZE: f32 = 2.0;
 /// Seconds the dark holds before the morning comes.
-pub const DARK_HOLD: f32 = 0.4;
-/// Seconds to stand up again after the morning (the screen lightens over the same time).
-pub const RISE: f32 = 1.2;
-/// Seconds to get up early, before the night has passed.
-pub const LEAVE: f32 = 0.45;
+pub const DARK_HOLD: f32 = 0.5;
+/// Seconds the dark takes to lift on the morning, the sleeper still lying and the camera still circling.
+pub const DAWN: f32 = 1.4;
+/// Seconds to climb out after the morning.
+pub const RISE: f32 = 0.9;
+/// Seconds to climb out early (a movement key, a hit).
+pub const LEAVE: f32 = 0.6;
+/// How fast the camera circles the sleeper, in radians per second (a full turn in about half a minute).
+pub const ORBIT_SPEED: f32 = 0.22;
+/// The figure turns about this point, this far above the feet (the dwarf's middle), in blocks.
+pub const BODY_MIDDLE: f32 = 0.7;
+/// Lying, the spine is this far above the blanket (the depth of the back), in blocks.
+pub const BACK: f32 = 0.22;
+/// Lying, the figure's middle is this far from the middle of the head cell toward the foot: the head (1.65 blocks
+/// from the feet) ends on the pillow, a little short of the headboard.
+pub const MIDDLE_FROM_HEAD: f32 = 0.57;
 /// The colour the screen fades to: the deep night shade, blue-purple and never black.
 pub const SHADE: [u8; 3] = [22, 17, 42];
 /// The line shown while lying down.
@@ -101,21 +116,30 @@ pub fn morning(time: &WorldTime, cal: &Calendar) -> WorldTime {
 /// What a frame of sleep asks the app to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
-    /// Nothing new: keep drawing the pose and the fade.
+    /// Nothing new: keep drawing the pose, the camera and the fade.
     Resting,
     /// The dark has held long enough: move the clock to `morning` now.
     Morning,
-    /// The sleeper is up: put the body at `Sleep::wake_feet` and drop the sleep.
+    /// The climb out starts this frame: stand the (unseen) body at `Sleep::wake_feet`, looking `wake_view`, so the
+    /// figure and the camera can blend onto it. Control comes back with `Up`.
+    Rise,
+    /// The climb out is done: the figure and the camera are the body's own again. Drop the sleep.
     Up,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Phase {
     Lying,
-    Rising { from: f32, secs: f32 },
+    /// The morning has come; the dark lifts on the sleeper still lying.
+    Dawn,
+    Rising {
+        from: f32,
+        secs: f32,
+        told: bool,
+    },
 }
 
-/// One sleep, from lying down to standing up.
+/// One sleep, from climbing in to standing up.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sleep {
     pub rest: Rest,
@@ -123,15 +147,40 @@ pub struct Sleep {
     pub wake_feet: [f32; 3],
     /// Whether the night passed (the clock jumped).
     pub slept: bool,
-    eye: [f32; 3],
+    /// Where the feet were, and the way the figure faced, before climbing in.
+    feet: [f32; 3],
+    facing: f32,
     yaw: f32,
     pitch: f32,
-    eye_height: f32,
     phase: Phase,
+    /// Seconds into the phase.
     t: f32,
+    /// Seconds since climbing in: drives the breath and the camera's circle, so neither jumps between phases.
+    age: f32,
     /// Movement counts as getting up only once every movement key has been let go after lying down, so a key still
     /// held from walking to the bed does not end the sleep at once.
     armed: bool,
+}
+
+/// The figure this frame, for the app to draw: where its feet are and how it is turned.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Figure {
+    pub feet: [f32; 3],
+    /// The way the figure faces (yaw, as the player's), and its tip back from upright (0 standing, -pi/2 lying on
+    /// its back), around the feet.
+    pub facing: f32,
+    pub lean: f32,
+    /// 0 standing to 1 lying.
+    pub lying: f32,
+    /// The chest's rise and fall: a vertical stretch around 1.
+    pub breath: f32,
+    /// The head rolling slowly on the pillow, in radians.
+    pub head_roll: f32,
+    /// The eyes are closed.
+    pub asleep: bool,
+    /// How far the quilt is pulled up over the sleeper, 0 to 1 (`beds::quilt`): up once the dwarf has settled,
+    /// back down before it climbs out.
+    pub quilt: f32,
 }
 
 fn smooth(x: f32) -> f32 {
@@ -151,9 +200,9 @@ fn lerp_angle(a: f32, b: f32, t: f32) -> f32 {
 }
 
 impl Sleep {
-    /// A sleep on `rest` by a body standing with its eye at `eye`, looking `yaw`, `pitch`, whose eye is `eye_height`
-    /// above its feet.
-    pub fn new(rest: Rest, eye: [f32; 3], yaw: f32, pitch: f32, eye_height: f32) -> Sleep {
+    /// A sleep on `rest` by a body standing with its feet at `feet`, its figure facing `facing`, looking `yaw`,
+    /// `pitch`.
+    pub fn new(rest: Rest, feet: [f32; 3], facing: f32, yaw: f32, pitch: f32) -> Sleep {
         let wake_feet = match rest.stand {
             Some(c) => [c[0] as f32 + 0.5, c[1] as f32, c[2] as f32 + 0.5],
             // No room beside it: stand up on the blanket of the head half.
@@ -167,42 +216,57 @@ impl Sleep {
             rest,
             wake_feet,
             slept: false,
-            eye,
+            feet,
+            facing,
             yaw,
             pitch,
-            eye_height,
             phase: Phase::Lying,
             t: 0.0,
+            age: 0.0,
             armed: false,
         }
     }
 
     /// Whether this frame's movement (`moving`: any movement, jump or sneak key held) asks to get up. Call every frame
-    /// while lying; `leave` when it says so.
+    /// while in bed; `leave` when it says so.
     pub fn wants_up(&mut self, moving: bool) -> bool {
         if !moving {
             self.armed = true;
         }
-        self.armed && moving && self.lying()
+        self.armed && moving && self.in_bed()
     }
 
     /// Moves the sleep on by `dt` seconds.
     pub fn step(&mut self, dt: f32) -> Step {
-        self.t += dt.max(0.0);
+        let dt = dt.max(0.0);
+        self.t += dt;
+        self.age += dt;
         match self.phase {
             Phase::Lying => {
-                if self.t >= LIE_DOWN + DOZE + DARK_HOLD {
+                if self.t >= LIE_DOWN + SHOW + DOZE + DARK_HOLD {
                     self.slept = true;
-                    self.phase = Phase::Rising {
-                        from: 1.0,
-                        secs: RISE,
-                    };
+                    self.phase = Phase::Dawn;
                     self.t = 0.0;
                     return Step::Morning;
                 }
                 Step::Resting
             }
-            Phase::Rising { secs, .. } => {
+            Phase::Dawn => {
+                if self.t >= DAWN {
+                    self.rise(0.0, RISE);
+                    return self.step(0.0);
+                }
+                Step::Resting
+            }
+            Phase::Rising { from, secs, told } => {
+                if !told {
+                    self.phase = Phase::Rising {
+                        from,
+                        secs,
+                        told: true,
+                    };
+                    return Step::Rise;
+                }
                 if self.t >= secs {
                     Step::Up
                 } else {
@@ -212,109 +276,147 @@ impl Sleep {
         }
     }
 
-    /// Gets up before the night has passed (a movement key, a hit). Does nothing once rising.
+    fn rise(&mut self, from: f32, secs: f32) {
+        self.phase = Phase::Rising {
+            from,
+            secs,
+            told: false,
+        };
+        self.t = 0.0;
+    }
+
+    /// Gets up now: before the night has passed (the night unchanged), or in the morning before the dark has lifted.
+    /// Does nothing once climbing out.
     pub fn leave(&mut self) {
-        if self.phase == Phase::Lying {
-            self.phase = Phase::Rising {
-                from: self.fade(),
-                secs: LEAVE,
-            };
-            self.t = 0.0;
+        if self.in_bed() {
+            self.rise(self.fade(), LEAVE);
         }
     }
 
-    /// The yaw and pitch the sleeper had before lying down, which they have again on standing up.
+    /// The yaw and pitch the sleeper had before lying down.
     pub fn start_view(&self) -> (f32, f32) {
         (self.yaw, self.pitch)
     }
 
-    /// The view on waking after a full night: level, facing away from the bed, so the morning is in front of the
-    /// sleeper and not the blanket or the wall behind the headboard. With no room beside the bed, the view from before.
+    /// The view on standing up: level, facing away from the bed, so the morning is in front of the sleeper and not
+    /// the blanket or the wall behind the headboard. After an early leave, or with no room beside the bed, the view
+    /// from before.
     pub fn wake_view(&self) -> (f32, f32) {
         let r = &self.rest;
-        let mid = [
-            (r.foot[0] + r.head[0]) as f32 * 0.5 + 0.5,
-            (r.foot[2] + r.head[2]) as f32 * 0.5 + 0.5,
-        ];
-        let (dx, dz) = (self.wake_feet[0] - mid[0], self.wake_feet[2] - mid[1]);
-        if r.stand.is_none() || dx * dx + dz * dz < 0.01 {
+        let mid = self.bed_middle();
+        let (dx, dz) = (self.wake_feet[0] - mid[0], self.wake_feet[2] - mid[2]);
+        if !self.slept || r.stand.is_none() || dx * dx + dz * dz < 0.01 {
             return (self.yaw, self.pitch);
         }
         (dz.atan2(dx), 0.0)
     }
 
-    /// Whether the sleeper is still lying down (not yet getting up).
+    /// Whether the sleeper is still in bed (lying, or the morning lifting): not yet climbing out.
+    pub fn in_bed(&self) -> bool {
+        !matches!(self.phase, Phase::Rising { .. })
+    }
+
+    /// Whether the sleeper is lying before the morning (the "move to get up" line shows).
     pub fn lying(&self) -> bool {
         self.phase == Phase::Lying
+    }
+
+    /// Seconds since climbing in.
+    pub fn age(&self) -> f32 {
+        self.age
     }
 
     /// How dark the screen is, 0 to 1.
     pub fn fade(&self) -> f32 {
         match self.phase {
-            Phase::Lying => smooth((self.t - LIE_DOWN) / DOZE),
-            Phase::Rising { from, secs } => from * (1.0 - smooth(self.t / secs)),
+            Phase::Lying => smooth((self.t - LIE_DOWN - SHOW) / DOZE),
+            Phase::Dawn => 1.0 - smooth(self.t / DAWN),
+            Phase::Rising { from, secs, .. } => from * (1.0 - smooth(self.t / secs)),
         }
     }
 
-    /// The camera this frame: eye, yaw and pitch, eased between standing and the pillow.
-    pub fn pose(&self) -> ([f32; 3], f32, f32) {
-        let (bed_eye, bed_yaw, bed_pitch) =
-            terrane_core::bed::rest_pose(self.rest.foot, self.rest.facing);
-        // The breath: a slow, small rise and fall of the eye while lying.
-        let breath = 0.012 * (self.t * 1.6).sin();
-        let (stand_eye, k) = match self.phase {
-            Phase::Lying => (self.eye, smooth(self.t / LIE_DOWN)),
-            Phase::Rising { secs, .. } => {
-                let up = [
-                    self.wake_feet[0],
-                    self.wake_feet[1] + self.eye_height,
-                    self.wake_feet[2],
-                ];
-                (up, 1.0 - smooth(self.t / secs))
-            }
-        };
-        let eye = [
-            lerp(stand_eye[0], bed_eye[0], k),
-            lerp(stand_eye[1], bed_eye[1] + breath * k, k),
-            lerp(stand_eye[2], bed_eye[2], k),
+    /// 0 standing to 1 lying: climbing in, lying, climbing out.
+    pub fn lying_amount(&self) -> f32 {
+        match self.phase {
+            Phase::Lying => smooth(self.t / LIE_DOWN),
+            Phase::Dawn => 1.0,
+            Phase::Rising { secs, .. } => 1.0 - smooth(self.t / secs),
+        }
+    }
+
+    /// How much of the camera is the circle round the bed (1) rather than the player's own view (0). It leads the
+    /// figure a little on the way in (the camera is out before the dwarf lands) and trails it on the way out.
+    pub fn camera_amount(&self) -> f32 {
+        match self.phase {
+            Phase::Lying => smooth(self.t / (LIE_DOWN * 0.8)),
+            Phase::Dawn => 1.0,
+            Phase::Rising { secs, .. } => 1.0 - smooth(self.t / secs),
+        }
+    }
+
+    /// The middle of the bed's two cells, at the height of its blanket.
+    pub fn bed_middle(&self) -> [f32; 3] {
+        let r = &self.rest;
+        [
+            (r.foot[0] + r.head[0]) as f32 * 0.5 + 0.5,
+            r.foot[1] as f32 + terrane_core::bed::HEIGHT,
+            (r.foot[2] + r.head[2]) as f32 * 0.5 + 0.5,
+        ]
+    }
+
+    /// The figure this frame. It turns about its middle (`BODY_MIDDLE` above the feet): the middle glides on a small
+    /// arc from over the standing feet to over the mattress while the body tips back, so the dwarf hops in and lies
+    /// down in one motion, and climbs out the same way to the wake cell.
+    pub fn figure(&self) -> Figure {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        let k = self.lying_amount();
+        let [hx, hz] = self.rest.facing.step();
+        let (hx, hz) = (hx as f32, hz as f32);
+        let head = [
+            self.rest.head[0] as f32 + 0.5,
+            self.rest.head[2] as f32 + 0.5,
         ];
-        (
-            eye,
-            lerp_angle(self.yaw, bed_yaw, k),
-            lerp(self.pitch, bed_pitch, k),
-        )
+        let lie_middle = [
+            head[0] - hx * MIDDLE_FROM_HEAD,
+            self.rest.foot[1] as f32 + terrane_core::bed::HEIGHT + BACK,
+            head[1] - hz * MIDDLE_FROM_HEAD,
+        ];
+        // Lying, the figure faces the foot of the bed and tips back, so its head is toward the headboard.
+        let lie_facing = (-hz).atan2(-hx);
+        let (stand_feet, stand_facing) = if self.in_bed() {
+            (self.feet, self.facing)
+        } else {
+            (self.wake_feet, self.wake_view().0)
+        };
+        let stand_middle = [stand_feet[0], stand_feet[1] + BODY_MIDDLE, stand_feet[2]];
+        let hop = 0.28 * (PI * k).sin();
+        let middle = [
+            lerp(stand_middle[0], lie_middle[0], k),
+            lerp(stand_middle[1], lie_middle[1], k) + hop,
+            lerp(stand_middle[2], lie_middle[2], k),
+        ];
+        let facing = lerp_angle(stand_facing, lie_facing, k);
+        let lean = -FRAC_PI_2 * k;
+        // The body's up, tipped back by `lean`: up when standing, toward the headboard when lying.
+        let (sl, cl) = lean.sin_cos();
+        let (sf, cf) = facing.sin_cos();
+        let up = [cf * sl, cl, sf * sl];
+        let feet = [0, 1, 2].map(|i| middle[i] - BODY_MIDDLE * up[i]);
+        Figure {
+            feet,
+            facing,
+            lean,
+            lying: k,
+            breath: 1.0 + 0.04 * k * (self.age * 1.7).sin(),
+            head_roll: 0.22 * k * (self.age * 0.33).sin(),
+            asleep: k > 0.6,
+            quilt: smooth((k - 0.55) / 0.45),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn waking_faces_away_from_the_bed() {
-        // Bed along +x, standing south (+z) of its head: the view turns to +z and is level.
-        let rest = Rest {
-            foot: [0, 1, 0],
-            head: [1, 1, 0],
-            facing: terrane_core::model::Dir::East,
-            obstructed: false,
-            stand: Some([1, 1, 1]),
-        };
-        let s = Sleep::new(rest, [0.0; 3], 3.0, -0.5, 1.6);
-        let (yaw, pitch) = s.wake_view();
-        assert_eq!(pitch, 0.0);
-        assert!(yaw.sin() > 0.7, "faces +z, got yaw {yaw}");
-        let boxed = Sleep::new(
-            Rest {
-                stand: None,
-                ..rest
-            },
-            [0.0; 3],
-            3.0,
-            -0.5,
-            1.6,
-        );
-        assert_eq!(boxed.wake_view(), (3.0, -0.5));
-    }
-
     use super::*;
     use terrane_core::model::Dir;
 
@@ -323,6 +425,7 @@ mod tests {
             foot: [0, 5, 0],
             head: [1, 5, 0],
             facing: Dir::East,
+            colour: 5,
             obstructed: false,
             stand: Some([0, 5, 1]),
         }
@@ -376,53 +479,68 @@ mod tests {
         }
     }
 
+    fn sleep() -> Sleep {
+        Sleep::new(rest(), [0.5, 5.0, 1.5], 0.3, 0.3, -0.2)
+    }
+
     #[test]
     fn a_sleep_darkens_skips_the_night_and_gets_up() {
-        let mut s = Sleep::new(rest(), [0.5, 6.6, 1.5], 0.0, 0.0, 1.6);
+        let mut s = sleep();
         assert_eq!(s.fade(), 0.0);
-        let mut got_morning = false;
+        let (mut got_morning, mut got_rise) = (false, false);
         let mut t = 0.0;
-        while t < 10.0 {
+        while t < 20.0 {
             match s.step(1.0 / 60.0) {
                 Step::Morning => {
                     got_morning = true;
-                    assert!(t > LIE_DOWN + DOZE);
+                    assert!(t > LIE_DOWN + SHOW + DOZE);
+                    assert!(s.fade() > 0.99);
+                }
+                Step::Rise => {
+                    assert!(got_morning && !got_rise);
+                    got_rise = true;
+                    assert!(s.fade() < 0.01, "the dark lifts before climbing out");
                 }
                 Step::Up => break,
                 Step::Resting => {}
             }
             t += 1.0 / 60.0;
         }
-        assert!(got_morning && s.slept);
-        assert!(s.fade() < 0.01);
+        assert!(got_morning && got_rise && s.slept);
         assert_eq!(s.wake_feet, [0.5, 5.0, 1.5]);
     }
 
     #[test]
     fn getting_up_early_keeps_the_night() {
-        let mut s = Sleep::new(rest(), [0.5, 6.6, 1.5], 0.0, 0.0, 1.6);
-        for _ in 0..90 {
+        let mut s = sleep();
+        for _ in 0..(((LIE_DOWN + SHOW + 1.0) * 60.0) as usize) {
             assert_eq!(s.step(1.0 / 60.0), Step::Resting);
         }
         let dark = s.fade();
         assert!(dark > 0.0);
         s.leave();
-        assert!(!s.lying());
+        assert!(!s.in_bed());
         assert!((s.fade() - dark).abs() < 1e-5);
+        assert_eq!(s.step(1.0 / 60.0), Step::Rise);
         let mut up = false;
         for _ in 0..60 {
             match s.step(1.0 / 60.0) {
-                Step::Morning => panic!("the night passed"),
+                Step::Morning | Step::Rise => panic!("the night passed or rose twice"),
                 Step::Up => up = true,
                 Step::Resting => {}
             }
         }
         assert!(up && !s.slept);
+        assert_eq!(
+            s.wake_view(),
+            s.start_view(),
+            "an early leave keeps the view"
+        );
     }
 
     #[test]
     fn a_key_held_from_the_walk_does_not_get_up() {
-        let mut s = Sleep::new(rest(), [0.5, 6.6, 1.5], 0.0, 0.0, 1.6);
+        let mut s = sleep();
         assert!(!s.wants_up(true));
         assert!(!s.wants_up(true));
         assert!(!s.wants_up(false));
@@ -430,14 +548,66 @@ mod tests {
     }
 
     #[test]
-    fn the_pose_goes_from_standing_to_the_pillow() {
-        let mut s = Sleep::new(rest(), [0.5, 6.6, 1.5], 0.3, -0.2, 1.6);
-        let (e0, y0, p0) = s.pose();
-        assert_eq!((e0, y0, p0), ([0.5, 6.6, 1.5], 0.3, -0.2));
-        s.step(LIE_DOWN + 0.2);
-        let (e, _, p) = s.pose();
-        let (bed, _, bp) = terrane_core::bed::rest_pose([0, 5, 0], Dir::East);
-        assert!((e[0] - bed[0]).abs() < 1e-4 && (e[1] - bed[1]).abs() < 0.02);
-        assert!((p - bp).abs() < 1e-5);
+    fn the_figure_starts_where_the_body_stood_and_lies_on_the_bed() {
+        let mut s = sleep();
+        let f = s.figure();
+        assert_eq!(f.lean, 0.0);
+        assert!((0..3).all(|i| (f.feet[i] - [0.5, 5.0, 1.5][i]).abs() < 1e-5));
+        assert!((f.facing - 0.3).abs() < 1e-5);
+        s.step(LIE_DOWN + 0.5);
+        let f = s.figure();
+        // Bed foot (0,5,0), head (1,5,0) facing east: lying faces west (the foot), head toward +x.
+        assert!((f.lean + std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+        assert!(f.facing.cos() < -0.99);
+        let spine = 5.0 + terrane_core::bed::HEIGHT + BACK;
+        assert!((f.feet[1] - spine).abs() < 1e-4, "{:?}", f.feet);
+        // Feet near the foot end, head (1.65 along +x) short of the headboard at x = 2.
+        assert!(f.feet[0] > 0.0 && f.feet[0] < 0.5, "{:?}", f.feet);
+        assert!(f.feet[0] + 1.65 < 2.0);
+        assert!(f.asleep);
+    }
+
+    #[test]
+    fn the_figure_ends_on_the_wake_cell_facing_away() {
+        let mut s = sleep();
+        let mut last = s.figure();
+        loop {
+            let step = s.step(1.0 / 60.0);
+            if step == Step::Up {
+                break;
+            }
+            let f = s.figure();
+            // No frame moves the feet more than a few hundredths: the figure glides, it never pops.
+            let d = (0..3)
+                .map(|i| (f.feet[i] - last.feet[i]).abs())
+                .fold(0.0, f32::max);
+            assert!(d < 0.12, "feet jumped {d} at {step:?}");
+            last = f;
+        }
+        let f = s.figure();
+        assert!((0..3).all(|i| (f.feet[i] - s.wake_feet[i]).abs() < 1e-4));
+        assert_eq!(f.lean, 0.0);
+        assert!((f.facing - s.wake_view().0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn waking_faces_away_from_the_bed() {
+        // Bed along +x, standing south (+z) of its foot: after a full night the view turns to +z and is level.
+        let mut s = sleep();
+        while s.step(0.1) != Step::Morning {}
+        let (yaw, pitch) = s.wake_view();
+        assert_eq!(pitch, 0.0);
+        assert!(yaw.sin() > 0.7, "faces +z, got yaw {yaw}");
+        let boxed = Sleep::new(
+            Rest {
+                stand: None,
+                ..rest()
+            },
+            [0.5, 5.0, 1.5],
+            0.3,
+            0.3,
+            -0.2,
+        );
+        assert_eq!(boxed.wake_view(), (0.3, -0.2));
     }
 }

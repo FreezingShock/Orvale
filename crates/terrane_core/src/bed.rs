@@ -1,7 +1,7 @@
 //! Bed geometry and rules, with no block ids in it. A bed lies flat across two cells: the foot, where it was placed,
 //! and the head, one cell further the way the player faced. Its whole state is that facing and which half a cell is:
 //! 8 shapes. Both halves name each other, so a break of either takes the pair. Sleeping, the night and the respawn
-//! point are the game's rules; this file only knows the shape, where a sleeper's eye lies and which cells to stand in.
+//! point are the game's rules; this file only knows the shape, and which cells to stand in on waking.
 //! Which blocks are beds, and which id carries which shape, is the game's table (`Bed::index` / `from_index`).
 use crate::model::Dir;
 
@@ -84,19 +84,6 @@ impl Bed {
     }
 }
 
-/// Where a sleeper's eye lies on the bed whose foot is at `foot`: on the pillow, a little above the blanket, looking
-/// down the bed toward the foot and a little up. Returns the eye and the yaw and pitch (yaw is `atan2(z, x)` of the
-/// look, pitch up from level), in the convention the player's view uses.
-pub fn rest_pose(foot: [i32; 3], facing: Dir) -> ([f32; 3], f32, f32) {
-    let [fx, fz] = facing.step();
-    // The head cell's middle, pushed toward the headboard so the eye sits on the pillow.
-    let cx = foot[0] as f32 + 0.5 + fx as f32 * 1.22;
-    let cz = foot[2] as f32 + 0.5 + fz as f32 * 1.22;
-    let eye = [cx, foot[1] as f32 + HEIGHT + 0.24, cz];
-    let yaw = (-fz as f32).atan2(-fx as f32);
-    (eye, yaw, 0.21)
-}
-
 /// The cells beside a bed a waking sleeper may stand in, best first: the two long sides of the head, then of the foot,
 /// then past the foot, then past the head, all level with the bed. The caller takes the first whose two cells are open
 /// and whose floor holds them.
@@ -153,15 +140,6 @@ mod tests {
         }
         .to_other();
         assert_eq!(head, [0, 1]);
-    }
-
-    #[test]
-    fn the_sleeper_looks_down_the_bed_from_the_pillow() {
-        let (eye, yaw, pitch) = rest_pose([0, 10, 0], Dir::East);
-        // The eye is over the head cell (x 1..2) and looks west, back toward the foot.
-        assert!(eye[0] > 1.5 && eye[0] < 2.0, "{eye:?}");
-        assert!((yaw.cos() + 1.0).abs() < 1e-5 && yaw.sin().abs() < 1e-5);
-        assert!(eye[1] > 10.0 + HEIGHT && pitch > 0.0);
     }
 
     #[test]

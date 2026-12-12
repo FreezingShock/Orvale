@@ -383,14 +383,75 @@ pub struct Rest {
     pub foot: [i32; 3],
     pub head: [i32; 3],
     pub facing: Dir,
+    /// The bed's colour (index into `WOOL_DEFS`), for the quilt drawn over a sleeper.
+    pub colour: usize,
     /// A solid block on either half: nobody fits in.
     pub obstructed: bool,
     /// Where the feet go on waking (the cell's floor). `None`: the sleeper stands up on the bed.
     pub stand: Option<[i32; 3]>,
 }
 
+/// One box of the quilt over a sleeper, in the bed's own frame and in blocks: `min`/`max` as (along the bed from the
+/// foot end, across it from its middle line, up from the top of the blanket).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuiltBox {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub rgb: Rgb,
+}
+
+/// How far along the bed the quilt reaches when pulled all the way up: over the dwarf's chest, under the beard.
+pub const QUILT_REACH: f32 = 1.05;
+
+/// The quilt of a bed of colour `c` drawn over a sleeper, pulled `cover` (0 none to 1 up to the chin) from the foot
+/// end, its top lifted by `rise` blocks (the breath). It is wider than the bed and hangs a little over both sides, as
+/// a quilt over a body does; the last hand of it is the linen turned down, and three stitched seams cross the top in
+/// the blanket's stitch colour. Code-drawn like the bed: the colours are the bed's own.
+pub fn quilt(c: usize, cover: f32, rise: f32) -> Vec<QuiltBox> {
+    let cover = cover.clamp(0.0, 1.0);
+    let reach = QUILT_REACH * cover;
+    if reach < 0.02 {
+        return Vec::new();
+    }
+    let (base, stitch, _) = blanket(c);
+    // Over the body: high in the middle (over the chest), stepping down over the sides to below the blanket's top,
+    // so it drapes rather than sitting on the bed as a box.
+    let top = 0.56 + rise;
+    let shoulder = 0.38 + 0.5 * rise;
+    let (inner, outer, drop) = (0.46, 0.74, -0.12);
+    let fold = (reach - 0.16).max(0.0);
+    let mut out = Vec::new();
+    for (lo, hi, rgb) in [(0.02, fold.max(0.02), base), (fold, reach, LINEN)] {
+        let lift = if rgb == LINEN { 0.02 } else { 0.0 };
+        out.push(QuiltBox {
+            min: [lo, -inner, drop],
+            max: [hi, inner, top + lift],
+            rgb,
+        });
+        for side in [-1.0, 1.0] {
+            let (a, b) = (side * inner, side * outer);
+            out.push(QuiltBox {
+                min: [lo, a.min(b), drop],
+                max: [hi, a.max(b), shoulder + lift],
+                rgb,
+            });
+        }
+    }
+    for i in 1..=3 {
+        let a = fold * i as f32 / 4.0;
+        if a > 0.08 {
+            out.push(QuiltBox {
+                min: [a - 0.025, -inner - 0.005, top - 0.005],
+                max: [a + 0.025, inner + 0.005, top + 0.01],
+                rgb: stitch,
+            });
+        }
+    }
+    out
+}
+
 pub fn rest(cell: [i32; 3], block_at: &dyn Fn([i32; 3]) -> BlockId) -> Option<Rest> {
-    let (_, bed) = bed_of(block_at(cell))?;
+    let (colour, bed) = bed_of(block_at(cell))?;
     let foot = bed.foot_cell(cell);
     let [dx, dz] = bed.facing.step();
     let head = [foot[0] + dx, foot[1], foot[2] + dz];
@@ -410,6 +471,7 @@ pub fn rest(cell: [i32; 3], block_at: &dyn Fn([i32; 3]) -> BlockId) -> Option<Re
         foot,
         head,
         facing: bed.facing,
+        colour,
         obstructed,
         stand,
     })
@@ -582,6 +644,27 @@ mod tests {
         // Over a drop: no floor under the head.
         let ledge = |p: [i32; 3]| if p[1] <= 4 && p[2] <= 0 { stone } else { AIR };
         assert!(placement(0, [0, 5, 0], [0.0, 0.0, 1.0], &ledge).is_none());
+    }
+
+    #[test]
+    fn the_quilt_pulls_up_from_the_foot_and_drapes_over_the_sides() {
+        assert!(quilt(3, 0.0, 0.0).is_empty());
+        let half = quilt(3, 0.5, 0.0);
+        let full = quilt(3, 1.0, 0.0);
+        let reach = |q: &[QuiltBox]| q.iter().map(|b| b.max[0]).fold(0.0, f32::max);
+        assert!((reach(&full) - QUILT_REACH).abs() < 1e-5);
+        assert!(reach(&half) < reach(&full));
+        let top = |q: &[QuiltBox], w: f32| {
+            q.iter()
+                .filter(|b| b.min[1] <= w && b.max[1] >= w)
+                .map(|b| b.max[2])
+                .fold(0.0, f32::max)
+        };
+        assert!(
+            top(&full, 0.0) > top(&full, 0.6),
+            "higher over the middle than the sides"
+        );
+        assert!(full.iter().any(|b| b.rgb == WOOL_DEFS[3].color));
     }
 
     #[test]

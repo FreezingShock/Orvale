@@ -1,5 +1,6 @@
 //! One frame of the app: the capture script's pose, the pause menu, the player, the world's finished
 //! chunks, the camera and sun matrices, the draw, and the capture save and title bar.
+use super::rest_cam;
 use super::App;
 use crate::capture::Shot;
 use crate::cull;
@@ -724,14 +725,9 @@ impl App {
     pub(super) fn frame_view(&self) -> (Vec3, Vec3, Vec3) {
         if self.title_showing() {
             self.title_view()
-        } else if let Some(s) = &self.sleep {
-            // In bed the camera lies on the pillow (`orvale_core::sleep`).
-            let (_, yaw, pitch) = s.pose();
-            let (sy, cy) = yaw.sin_cos();
-            let (sp, cp) = pitch.sin_cos();
-            let fwd = Vec3::new(cy * cp, sp, sy * cp);
-            let right = fwd.cross(Vec3::Y).normalize_or_zero();
-            (fwd, right, right.cross(fwd))
+        } else if let Some(v) = &self.rest_view {
+            // In bed the camera circles the sleeper (`rest_cam`).
+            v.basis()
         } else {
             self.player.view_basis()
         }
@@ -743,8 +739,8 @@ impl App {
         if self.title_showing() {
             let ground = self.terrain.plan.landmarks[0].ground as f32;
             Vec3::new(TITLE_EYE_XZ, ground + TITLE_EYE_HEIGHT, TITLE_EYE_XZ)
-        } else if let Some(s) = &self.sleep {
-            Vec3::from_array(s.pose().0)
+        } else if let Some(v) = &self.rest_view {
+            v.eye
         } else {
             self.player.pos
         }
@@ -1148,7 +1144,9 @@ impl App {
     /// Nothing is aimed while the pause menu is open, or while the mouse is free outside capture mode.
     fn update_aim(&mut self) {
         // A capture pose has no mouse grab, so it aims too (unless its menu is open).
+        // In bed the camera circles the sleeper: nothing is aimed (no outline, no block card).
         let aim = if self.game.menu_open()
+            || self.sleep.is_some()
             || (!self.input.grabbed && self.capture.is_none())
             || !aim_live(self.mode.mode())
         {
@@ -1579,13 +1577,12 @@ impl App {
             self.bed_line(r.message());
             return;
         }
-        let eye = self.player.body.eye();
         let s = Sleep::new(
             rest,
-            eye,
+            self.player.body.feet,
+            self.player.pose.facing,
             self.player.yaw,
             self.player.pitch,
-            eye[1] - self.player.body.feet[1],
         );
         let spawn = orvale_core::save::bed_spawn::BedSpawn {
             foot: rest.foot,
@@ -1612,16 +1609,32 @@ impl App {
         }
         // Lie-down rustle.
         self.play_event(orvale_core::sound::Event::BedLieDown);
+        // Nothing is aimed in bed: drop the outline and the block card now rather than on the world's next answer.
+        self.aimed = None;
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.set_outline(None, None);
+        }
+        let from = rest_cam::View {
+            eye: self.player.pos,
+            fwd: self.player.look,
+        };
+        self.rest_cam = Some(rest_cam::RestCam::new(
+            from,
+            Vec3::from_array(s.bed_middle()),
+        ));
         self.sleep = Some(s);
+        self.sleep_frame(0.0, false);
     }
 
     /// One frame of a sleep: get up on movement or a knockout, move the clock to the morning once the dark has held,
-    /// and stand the body beside the bed at the end. Sets the HUD's fade.
+    /// stand the unseen body beside the bed when the climb out starts, and hand control back when it ends. Places the
+    /// camera (the circle round the bed, mixed with the player's own view going in and coming out) and sets the fade.
     fn sleep_frame(&mut self, dt: f32, moving: bool) {
         use orvale_core::sleep::{self, Step};
         let Some(mut s) = self.sleep else {
             self.hud.sleep_fade = 0.0;
             self.hud.sleep_hint = "";
+            self.rest_view = None;
             return;
         };
         if s.wants_up(moving) || self.vitals.dead {
@@ -1631,21 +1644,51 @@ impl App {
             Step::Morning => {
                 self.sky.time = sleep::morning(&self.sky.time, &self.sky.cal);
             }
-            Step::Up => {
-                // Getting-up rustle.
+            Step::Rise => {
+                // Getting-up rustle. The body (not drawn while in bed) moves to its wake cell now, so the figure and
+                // the camera blend onto where it really is and nothing jumps when control comes back.
                 self.play_event(orvale_core::sound::Event::BedWake);
                 let (yaw, pitch) = s.wake_view();
                 self.player.yaw = yaw;
                 self.player.pitch = pitch;
                 self.player.body.feet = s.wake_feet;
                 self.player.place_on_ground(s.wake_feet[1]);
+                self.player.pose.facing = yaw;
+                self.player.anim.facing = yaw;
                 self.fall = Default::default();
+            }
+            Step::Up => {
                 self.sleep = None;
+                self.rest_cam = None;
+                self.rest_view = None;
                 self.hud.sleep_fade = 0.0;
                 self.hud.sleep_hint = "";
                 return;
             }
             Step::Resting => {}
+        }
+        // Climbing out, the player's own camera runs again (on the body at the wake cell) and is the end of the blend.
+        if !s.in_bed() {
+            self.player.place_camera(&mut self.collision, dt, 1.0);
+        }
+        if let Some(cam) = self.rest_cam.as_mut() {
+            let turn = sleep::ORBIT_SPEED * s.age();
+            let centre = Vec3::from_array(s.bed_middle());
+            let circle = cam.orbit(&mut self.collision, centre, turn, dt);
+            let own = if s.in_bed() {
+                cam.from
+            } else {
+                rest_cam::View {
+                    eye: self.player.pos,
+                    fwd: self.player.look,
+                }
+            };
+            self.rest_view = Some(rest_cam::RestCam::pull(
+                own,
+                centre,
+                circle,
+                s.camera_amount(),
+            ));
         }
         self.hud.sleep_fade = s.fade();
         self.hud.sleep_shade = sleep::SHADE;

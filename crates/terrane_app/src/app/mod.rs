@@ -29,6 +29,7 @@ mod frame;
 mod hand;
 mod input;
 mod notify;
+mod rest_cam;
 mod script;
 mod sky;
 mod splash;
@@ -127,8 +128,12 @@ struct App {
     home: Option<[f32; 3]>,
     /// This world's respawn bed: the bed last used. A respawn goes beside it instead of the plaza.
     bed_spawn: Option<orvale_core::save::bed_spawn::BedSpawn>,
-    /// A sleep in progress: the camera lies on the pillow and the screen fades (`orvale_core::sleep`, `rest` in frame.rs).
+    /// A sleep in progress: the dwarf lies in the bed, the camera circles it and the screen fades
+    /// (`orvale_core::sleep`, `sleep_frame` in frame.rs).
     sleep: Option<orvale_core::sleep::Sleep>,
+    /// The camera of that sleep (`rest_cam`), and its view this frame.
+    rest_cam: Option<rest_cam::RestCam>,
+    rest_view: Option<rest_cam::View>,
     /// This world's waypoints: the built-in Spawn and Home, and the player's own (`waypoint.rs`).
     waypoints: orvale_core::waypoint::Waypoints,
     /// The running speed multiplier from `/speed` (1 is normal). Kept for this session only.
@@ -353,6 +358,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         home: None,
         bed_spawn: None,
         sleep: None,
+        rest_cam: None,
+        rest_view: None,
         waypoints: orvale_core::waypoint::Waypoints::new(),
         cheat_speed: 1.0,
         last: Instant::now(),
@@ -1167,6 +1174,8 @@ impl App {
         self.home = None;
         self.bed_spawn = None;
         self.sleep = None;
+        self.rest_cam = None;
+        self.rest_view = None;
         // Waypoints are read even in a scripted run or a capture (read only), so their pictures show the player's list.
         self.waypoints = orvale_core::save::waypoints::read(
             std::path::Path::new(orvale_core::save::SAVES),
