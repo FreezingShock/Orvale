@@ -236,36 +236,36 @@ pub fn bed_parts(b: Bed) -> Vec<Part> {
         // Rain is built to sit under everything for an hour without tiring the ear: the wash is low and broad (no
         // bright hiss), it breathes slowly, and the drops are soft, wide-band grains rather than clicks.
         Bed::Rain => vec![
-            bed(700.0, 0.6, 0.07, 0.11, 0.25),
-            bed(2100.0, 0.7, 0.022, 0.17, 0.3),
+            bed(650.0, 0.6, 0.05, 0.11, 0.25),
+            bed(1900.0, 0.7, 0.012, 0.17, 0.3),
             Crackle {
                 at: 0.0,
-                count: 150,
-                hz: 1800.0,
+                count: 110,
+                hz: 1700.0,
                 q: 1.1,
-                gain: 0.010,
+                gain: 0.007,
                 decay: 0.006,
                 window: BED_LENGTH - 0.1,
             },
             Crackle {
                 at: 0.0,
-                count: 26,
+                count: 22,
                 hz: 900.0,
                 q: 2.0,
-                gain: 0.014,
+                gain: 0.010,
                 decay: 0.012,
                 window: BED_LENGTH - 0.1,
             },
         ],
         Bed::RainRoof => vec![
-            bed(260.0, 0.7, 0.09, 0.09, 0.2),
-            bed(850.0, 0.9, 0.028, 0.13, 0.3),
+            bed(260.0, 0.7, 0.07, 0.09, 0.2),
+            bed(850.0, 0.9, 0.018, 0.13, 0.3),
             Crackle {
                 at: 0.0,
-                count: 170,
+                count: 150,
                 hz: 600.0,
                 q: 1.4,
-                gain: 0.012,
+                gain: 0.009,
                 decay: 0.014,
                 window: BED_LENGTH - 0.1,
             },
@@ -453,6 +453,8 @@ pub fn falls_level(falls: impl IntoIterator<Item = (f32, f32)>) -> f32 {
 pub const LEVEL: f32 = 0.45;
 /// Seconds for the rain beds to move about two thirds of the way to a new level.
 const RAIN_EASE: f32 = 4.0;
+/// The open rain bed's level in a downpour, against 1 for the other beds (Nate, 12 Dec: rain was too heavy and loud).
+const RAIN_TOP: f32 = 0.6;
 
 /// The ambience state.
 pub struct Ambience {
@@ -527,19 +529,27 @@ impl Ambience {
         let falls = s.falls.clamp(0.0, 1.0);
         // Rain: what is overhead decides the voice. Under a roof the drumming leads and the open patter comes in
         // through doors and windows as far as the ground outside is near; under a tree the leaves patter.
+        // Loudness grows slower than the rain itself, so a storm is fuller but never a wall of noise: full rain
+        // sits at RAIN_TOP of the bed's level. Indoors the open rain drops to a far-off hush behind the roof's
+        // drumming, which is itself softer than standing out in it; under a tree the canopy takes most of the open
+        // rain and the leaf patter leads.
         let rain = w.rain.clamp(0.0, 1.0);
+        let loud = RAIN_TOP * rain * (0.55 + 0.45 * rain);
         let r_open = w.open.clamp(0.0, 1.0);
         let roof = if w.roof { 1.0 } else { 0.0 };
-        let rain_open = rain * r_open * (1.0 - 0.6 * roof);
-        let rain_roof = rain * roof * (0.75 + 0.25 * (1.0 - r_open));
-        let rain_leaves = rain
-            * (w.leaves.clamp(0.0, 1.0) * 0.8 + if w.under_leaves { 0.6 } else { 0.0 }).min(1.0);
+        let under = if w.under_leaves { 1.0 } else { 0.0 };
+        let rain_open = loud * r_open * (1.0 - 0.8 * roof) * (1.0 - 0.7 * under);
+        let rain_roof = loud * roof * (0.42 + 0.13 * (1.0 - r_open));
+        let rain_leaves =
+            loud * (w.leaves.clamp(0.0, 1.0) * 0.4 + 0.4 * under).min(0.7) * (1.0 - 0.7 * roof);
+        // In rain the wind and gale step back so a storm reads as rain and distance, not a roaring wall, and a
+        // roof's drumming replaces the room's hollow tone.
         [
-            wind,
-            gale,
-            leaves * (1.0 - 0.5 * rain),
+            wind * (1.0 - 0.35 * rain),
+            gale * (1.0 - 0.5 * rain),
+            leaves * (1.0 - 0.7 * rain),
             water * (1.0 - 0.5 * falls),
-            cave * (1.0 - 0.5 * roof * rain),
+            cave * (1.0 - 0.85 * roof * rain),
             0.0,
             falls,
             rain_open,
@@ -624,10 +634,10 @@ impl Ambience {
         if s.underwater {
             return;
         }
-        let roof = if s.weather.roof { 0.7 } else { 1.0 };
+        let roof = if s.weather.roof { 0.55 } else { 1.0 };
         out.push(Cue {
             sound: Sound::Spot(Spot::Thunder),
-            gain: LEVEL * (0.35 + 0.45 * near.clamp(0.0, 1.0)) * roof,
+            gain: LEVEL * (0.22 + 0.33 * near.clamp(0.0, 1.0)) * roof,
             pan: self.rng.bipolar() * 0.6,
         });
     }
