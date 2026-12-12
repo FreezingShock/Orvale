@@ -1,0 +1,34 @@
+# Game-feel audit: spawn, walk, mine, pack, craft, hotbar
+wait_ms 4000
+click left 640 466
+wait_ms 12000
+shot a01_spawn
+key down KeyW
+wait_ms 3000
+key up KeyW
+shot a02_walked
+look 0 300
+wait 3
+shot a03_look_down
+mouse down left
+wait_ms 3000
+shot a04_mining
+wait_ms 4000
+shot a05_mining_later
+mouse up left
+wait_ms 1500
+shot a06_after_break
+log mined
+key tap KeyE
+wait_ms 1500
+shot a07_creative_or_pack
+log pack
+key tap Escape
+wait_ms 1000
+scroll -1
+wait 3
+shot a08_hotbar_scroll
+key tap Tab
+wait_ms 1500
+shot a09_tab
+log end

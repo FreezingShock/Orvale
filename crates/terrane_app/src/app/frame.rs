@@ -1357,7 +1357,23 @@ impl App {
                 shown
             }
             Step::Idle => {
-                self.last_hit = None;
+                // Holding on a block these hands cannot break (the plaza marble, an ore a tier too hard) is answered
+                // once per block with the dull knock, so the press is not met with silence. 255 marks "refused" in
+                // `last_hit`, so a held button does not repeat it.
+                let refused = holding
+                    && !mode.instant_break()
+                    && aimed.is_some_and(|(_, id)| {
+                        orvale_core::breaking::break_seconds(id, mode, held).is_none()
+                    });
+                match aimed.filter(|_| refused) {
+                    Some((cell, _)) => {
+                        if self.last_hit != Some((cell, 255)) {
+                            self.last_hit = Some((cell, 255));
+                            self.play_sound(Some(orvale_core::sound::Sound::Refused));
+                        }
+                    }
+                    None => self.last_hit = None,
+                }
                 None
             }
         }
