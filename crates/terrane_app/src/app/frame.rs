@@ -989,7 +989,12 @@ impl App {
                 // The grip_ presets hold one item and show one pick of the first-person poses (see hud::model::grip_preset).
                 let grip = crate::hud::model::grip_preset(&p.name);
                 crate::hud::model::set_pick_override(grip.map(|(_, pick)| pick));
-                let held = crate::hud::model::split_move(crate::hud::model::split_swing(&p.name).0)
+                // A release filmstrip frame ends `_rNN` (hundredths of a second since the shot); the item is before it.
+                let pname = match p.name.rsplit_once("_r") {
+                    Some((h, n)) if n.parse::<u32>().is_ok() => h,
+                    _ => p.name.as_str(),
+                };
+                let held = crate::hud::model::split_move(crate::hud::model::split_swing(pname).0)
                     .0
                     .strip_prefix("hand_hold_")
                     .or(grip.map(|(item, _)| item))
@@ -2158,7 +2163,7 @@ impl App {
             .filter(|c| !c.done)
             .map(|c| c.current().name.clone());
         if let Some(name) = shot.as_deref() {
-            if name.starts_with("mob_") {
+            if name.starts_with("mob_") || name.starts_with("hand_hold_oak_bow__bow_s") {
                 self.stage_creatures(name);
             } else if !self.creatures.is_empty() {
                 self.creatures.clear();
@@ -2332,6 +2337,25 @@ impl App {
             let target = eye + fwd * 3.0 - right * 4.0 - Vec3::Y * 1.0;
             self.creatures
                 .arrow_for_capture(bow.to_array(), target.to_array(), 0.14);
+            return;
+        }
+        if let Some(since) = base
+            .strip_prefix("hand_hold_oak_bow__bow_s")
+            .and_then(|r| r.split_once("_r"))
+            .and_then(|(_, t)| t.parse::<u32>().ok())
+        {
+            // A release filmstrip frame: the arrow loosed `since` hundredths of a second ago, from the nocked arrow
+            // that the hand drew this frame (so it is where the nocked one was).
+            if let (Some((tail, head)), true) = (self.character.bow.nock_world, since > 0) {
+                let f = self.player.forward();
+                self.creatures.release_arrow_for_capture(
+                    tail,
+                    head,
+                    self.player.body.eye(),
+                    [f.x, f.y, f.z],
+                    since as f32 / 100.0,
+                );
+            }
             return;
         }
         if base == "mob_bow_side" {

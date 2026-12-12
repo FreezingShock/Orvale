@@ -54,3 +54,10 @@ After "30 deg counter" (roll -0.27, #1115) he rejected it and asked for mockups;
 
 ## Fit at wide FOV (PC GPU check: bow half off the right edge at FOV 90)
 Same orientation (BOW_AIM keeps its direction), moved left and smaller: BOW_AT [-0.02, 0.33, 0.0], BOW_SCALE 1.0 (was [0.2, 0.35, 0.0], 1.4). The hand is drawn through its own 55 deg lens (`HAND_FOV_DEG`), so the game FOV does not move it; the real limit is the aspect ratio. Checked at FOV 90 on 16:9 and 4:3 (all three draw stages fit). Settings clamp FOV to 40-90.
+
+## Seamless release (22:15 UTC ask)
+
+Made: the loosed arrow now starts at the middle of the nocked arrow as last drawn (its world axis is taken from the hand matrix via `item_forge::bow_nock_axis`), aimed at the point 30 blocks down the view so it still flies to the crosshair, and drawn turning from the nocked pose to its flight line over 0.1 s (`Arrow::leaving`, `shown_dir`, `slerp`). The nocked arrow is hidden the same frame. String snap: it springs past rest and rings out over 0.4 s (`nock_state`); bow recoil: a 0.05 shove toward the player that settles (`hud::model::set_bow_kick`, not the move's view_pos). Capture: `hand_hold_oak_bow__bow_s95_rNN` (NN hundredths of a second since release); frames in /mnt/project-files/bows/release_after*.png.
+Verified: orvale_core tests (968) incl. two new ones; filmstrip on lavapipe shows the arrow leaving the hand and flying toward the crosshair with no gap.
+Not verified: real GPU or Mac; live feel at 60 fps; the arrow turns about 180 degrees in 0.1 s because Nate's chosen pose has the arrow point at the player.
+Next: live check; maybe swap the arrow rig shaft colour to match the nocked arrow.
