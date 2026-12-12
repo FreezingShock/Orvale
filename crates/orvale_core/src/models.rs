@@ -231,6 +231,8 @@ pub fn voxels_of(sprite: &str) -> Option<Vec<Voxel>> {
         "model_anvil_x" => anvil().done(),
         "model_anvil_z" => anvil().turned(1).done(),
         "model_enchanting_table" => crate::enchant_table::table().done(),
+        "model_chest" => crate::chest_model::closed().done(),
+        "model_chest_open" => crate::chest_model::open_body().done(),
         _ => return None,
     })
 }
@@ -265,6 +267,10 @@ pub const ANVIL: [(&str, &str); 2] = [("anvil", "model_anvil_x"), ("anvil_z", "m
 /// The enchanting table's sprite (`enchant_table::table`); the book above it is drawn live (`enchant_table`).
 pub const TABLE_MODEL: (&str, &str) = ("enchanting_table", "model_enchanting_table");
 
+/// The chest's two states: the whole chest with its lid shut, and the body alone while the lid is up
+/// (`chest_model`; the lid is drawn live).
+pub const CHEST: [(&str, &str); 2] = [("chest", "model_chest"), ("chest_open", "model_chest_open")];
+
 /// Every model sprite, in a fixed order, for the sprite table (`sprites::all`).
 pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
     LANTERN
@@ -279,6 +285,11 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
             TABLE_MODEL.1,
             voxels_of(TABLE_MODEL.1).expect("table sprite"),
         )))
+        .chain(
+            CHEST
+                .iter()
+                .map(|&(_, sprite)| (sprite, voxels_of(sprite).expect("chest sprite"))),
+        )
         .collect()
 }
 
@@ -300,7 +311,13 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                             .find(|(n, _)| *n == def.name)
                             .map(|&(_, sprite)| sprite)
                     })
-                    .or((def.name == TABLE_MODEL.0).then_some(TABLE_MODEL.1));
+                    .or((def.name == TABLE_MODEL.0).then_some(TABLE_MODEL.1))
+                    .or_else(|| {
+                        CHEST
+                            .iter()
+                            .find(|(n, _)| *n == def.name)
+                            .map(|&(_, sprite)| sprite)
+                    });
             }
         }
         t
@@ -342,6 +359,8 @@ pub fn register() {
     let mut groups: Vec<&[StateDef]> = vec![&lantern];
     groups.extend(anvils.iter().map(|g| g.as_slice()));
     groups.push(&table);
+    let chests = chest_groups();
+    groups.extend(chests.iter().map(|g| g.as_slice()));
     groups.extend(carpentry.iter().map(|g| g.as_slice()));
     // The stairs: prop blocks with a collision rule, and each state drops the bag's stair (not a model group).
     crate::stairs::register_shapes();
@@ -351,6 +370,10 @@ pub fn register() {
     model::register(&groups);
     for d in &lantern {
         terrane_core::block::mark_lamp_block(d.id);
+    }
+    // A burning furnace is a light source too (a cube, not a model: only the light flood reads the mark).
+    if let Some(id) = blocks::REGISTRY.id_of("furnace_lit") {
+        terrane_core::block::mark_lamp_block(id);
     }
 }
 
@@ -391,6 +414,33 @@ fn table_group() -> Vec<StateDef> {
         joins: false,
         base_override: None,
     }]
+}
+
+/// The chest's two states: stand anywhere, a body-sized collider, and both break into the `chest` item.
+fn chest_groups() -> Vec<Vec<StateDef>> {
+    let base = blocks::REGISTRY.id_of(CHEST[0].0).expect("chest block");
+    let b = bounds(&voxels_of(CHEST[0].1).expect("chest sprite"));
+    CHEST
+        .iter()
+        .map(|&(name, _)| {
+            let id = blocks::REGISTRY.id_of(name).expect("chest block");
+            vec![StateDef {
+                id,
+                attach: Attach::Floor,
+                bounds: b,
+                collide: Some(b),
+                free: true,
+                prop: true,
+                joins: false,
+                base_override: (id != base).then_some(base),
+            }]
+        })
+        .collect()
+}
+
+/// Whether `id` is the chest with its lid shut (the one a player places).
+pub fn is_chest(id: BlockId) -> bool {
+    blocks::def(id).is_some_and(|d| d.name == CHEST[0].0)
 }
 
 /// Whether `id` is the enchanting table.

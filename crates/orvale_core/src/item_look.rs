@@ -1114,6 +1114,8 @@ mod tests {
             ("FIBRE", Pattern::Fibre),
             ("WOOL", Pattern::Wool),
             ("WORKBENCH", Pattern::Workbench),
+            ("FURNACE", Pattern::Furnace),
+            ("FURNACE_TOP", Pattern::FurnaceTop),
         ];
         for (name, pattern) in all {
             let line = format!("const P_{name}: u32 = {}u;", pattern as u8);

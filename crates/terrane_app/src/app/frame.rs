@@ -124,6 +124,7 @@ impl App {
             &mut self.furnace_carry,
             dt,
         );
+        self.containers_frame(dt);
         self.update_player(dt);
         {
             let now = self.started.elapsed().as_secs_f32();
@@ -1500,6 +1501,7 @@ impl App {
         let now = self.started.elapsed().as_secs_f32();
         self.pet_draw(frame, now);
         self.tables_draw(frame, now);
+        self.chests_draw(frame);
         if self.hud.hidden {
             return;
         }
@@ -1595,6 +1597,132 @@ fn step_override() -> Option<f32> {
 }
 
 impl App {
+    /// Keeps the chests' and furnaces' blocks in step with what they hold: a furnace that is burning becomes its lit
+    /// block (fire in every mouth, light, and a few embers from the flue), and goes back when the fire is out. Looks at
+    /// the containers near the eye five times a second; a swap is asked once and not again for a second.
+    pub(super) fn containers_frame(&mut self, dt: f32) {
+        use orvale_core::containers::Kind;
+        const NEAR: f32 = 48.0;
+        const EMBER_NEAR: f32 = 24.0;
+        const EMBERS_PER_SECOND: f32 = 5.0;
+        const RESEND: f32 = 4.0;
+        if self.hud.containers.is_empty() {
+            return;
+        }
+        let now = self.started.elapsed().as_secs_f32();
+        let eye = self.camera_eye();
+        let near = |cell: &[i32; 3], range: f32| {
+            let d = Vec3::new(
+                cell[0] as f32 + 0.5 - eye.x,
+                cell[1] as f32 + 0.5 - eye.y,
+                cell[2] as f32 + 0.5 - eye.z,
+            );
+            d.length_squared() <= range * range
+        };
+        // Chest lids: open while the Pack shows the chest, eased shut after. A change of wish asks for the swap at once.
+        let showing = self.hud.open_container();
+        let lid_dt = step_override().unwrap_or(dt);
+        let mut asked = false;
+        for (cell, c) in self.hud.containers.iter() {
+            if c.kind != Kind::Chest {
+                continue;
+            }
+            let want = showing == Some(*cell);
+            if !want && !self.lids.contains_key(cell) {
+                continue;
+            }
+            let lid = self.lids.entry(*cell).or_default();
+            let was = lid.block_open();
+            lid.step(lid_dt, want);
+            asked |= was != lid.block_open();
+        }
+        self.lids
+            .retain(|cell, lid| lid.block_open() && self.hud.containers.contains_key(cell));
+        if asked {
+            self.container_look = 1.0;
+        }
+        self.container_look += dt;
+        if self.container_look >= 0.2 {
+            self.container_look = 0.0;
+            let lids = &self.lids;
+            let cells: Vec<([i32; 3], Kind, bool)> = self
+                .hud
+                .containers
+                .iter()
+                .filter(|(cell, _)| near(cell, NEAR))
+                .map(|(cell, c)| {
+                    let busy = match c.kind {
+                        Kind::Furnace => c.burning(),
+                        Kind::Chest => lids.get(cell).is_some_and(|l| l.block_open()),
+                    };
+                    (*cell, c.kind, busy)
+                })
+                .collect();
+            self.container_pending
+                .retain(|cell, _| cells.iter().any(|c| c.0 == *cell));
+            for (cell, kind, busy) in cells {
+                // The app's collision map does not know a cube's id, so the world thread checks the block: it swaps
+                // only a block of this kind. Asked when the wish changes, and again every few seconds (a chunk
+                // that was not ready, a block placed since).
+                let again = self
+                    .container_pending
+                    .get(&cell)
+                    .is_none_or(|&(was, at)| was != busy || now - at > RESEND);
+                if again {
+                    let (plain, busy_id) = kind.block_ids();
+                    self.container_pending.insert(cell, (busy, now));
+                    let _ = self.to_world.send(Cmd::SetBlock {
+                        cell,
+                        pair: [plain, busy_id],
+                        to: if busy { busy_id } else { plain },
+                    });
+                }
+            }
+        }
+        // Embers: a few sparks float up out of each burning furnace's flue.
+        let lit: Vec<[i32; 3]> = self
+            .hud
+            .containers
+            .iter()
+            .filter(|(cell, c)| c.burning() && near(cell, EMBER_NEAR))
+            .map(|(cell, _)| *cell)
+            .take(8)
+            .collect();
+        if lit.is_empty() || self.title_showing() {
+            self.ember_owed = 0.0;
+            return;
+        }
+        self.ember_owed += dt.min(0.1) * EMBERS_PER_SECOND;
+        while self.ember_owed >= 1.0 {
+            self.ember_owed -= 1.0;
+            for (i, cell) in lit.iter().enumerate() {
+                let spin = (now * 977.0) as u32 ^ (i as u32).wrapping_mul(0x9E37_79B9);
+                orvale_core::container_fx::ember(&mut self.character.particles, *cell, spin);
+            }
+        }
+    }
+
+    /// The lids of the chests that are open or swinging: each hinged at the back edge, drawn a hair larger than the
+    /// block's own lid so it covers it in the frames they overlap. World content, so the HUD's hide key leaves them.
+    pub(super) fn chests_draw(&mut self, frame: &mut crate::actor::Frame) {
+        use orvale_core::chest_model as cm;
+        if self.lids.is_empty() || self.title_showing() {
+            return;
+        }
+        let model = self.lid_model.get_or_insert_with(|| {
+            let mut rig = cm::rig();
+            rig.scale *= cm::COVER;
+            crate::actor::Model::new(&rig, &[])
+        });
+        for (cell, lid) in &self.lids {
+            if !lid.drawn() {
+                continue;
+            }
+            let feet = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32, cell[2] as f32 + 0.5);
+            frame.figure(model, &lid.pose(), feet);
+        }
+    }
+
     /// The books over the enchanting tables near the camera: each bobs, turns to face the eye, opens as it comes
     /// near and closes as it leaves. World content, so the HUD's hide key leaves them.
     pub(super) fn tables_draw(&mut self, frame: &mut crate::actor::Frame, now: f32) {

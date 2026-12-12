@@ -478,6 +478,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The container lab (TERRANE_CONTAINER_LAB=1): furnaces out and lit, and chests, close and from the front.
+        if base == "container_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::container_lab::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         // The log lab (TERRANE_LOG_LAB=1): logs placed upright, along x and along z, from two views.
         if base == "log_lab" {
             let rest = &name[base.len()..];
