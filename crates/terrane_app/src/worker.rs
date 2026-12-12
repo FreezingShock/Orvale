@@ -125,6 +125,9 @@ pub(crate) enum Cmd {
     /// Where the feet are, sent each frame. The world answers with `Msg::Feet` when the real blocks under and at the
     /// feet change: the body's collision bits only know solid, water and air, and footsteps need the block itself.
     Feet([f32; 3]),
+    /// Look around the eye for the ambience (open sky, water, foliage; `sound::scan`). Sent about twice a second;
+    /// answered with `Msg::Surround`.
+    Listen([f32; 3]),
     /// Capture mode: answer with `Msg::Synced(id)` once every chunk asked for so far is sent.
     Sync(u64),
     /// New view distance and detail levels, from the settings menu.
@@ -157,6 +160,8 @@ pub(crate) enum Msg {
     Target(Option<Aimed>),
     /// The block under the feet and the block the feet stand in (air, a plant, water). Sent only when either changes.
     Feet(BlockId, BlockId),
+    /// What a `Cmd::Listen` found around the eye.
+    Surround(orvale_core::sound::Surround),
     /// What the debug overlay shows of the world (see `WorldStats`), sent about four times a second.
     Stats(WorldStats),
     /// The ring footprints of the selection now fully on screen, for the crossfade in the shaders.
@@ -710,6 +715,12 @@ fn worker(
                     aim_moved = true;
                 }
                 Cmd::Feet(f) => feet = Some(f),
+                Cmd::Listen(eye) => {
+                    let found = orvale_core::sound::scan(|x, y, z| world.get_block(x, y, z), eye);
+                    if tx.send(Msg::Surround(found)).is_err() {
+                        return;
+                    }
+                }
             }
         }
         if let Some(f) = feet.take() {

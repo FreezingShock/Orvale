@@ -47,6 +47,41 @@ pub enum Part {
         decay: f32,
         window: f32,
     },
+    /// A sine that glides from `from` to `to` Hz over `glide` seconds and wobbles by `wobble` (a fraction of its
+    /// pitch) at `rate` Hz, starting `at`, rising over `rise` and decaying over `decay`. Birdsong is a few of these.
+    Warble {
+        at: f32,
+        from: f32,
+        to: f32,
+        glide: f32,
+        rate: f32,
+        wobble: f32,
+        gain: f32,
+        rise: f32,
+        decay: f32,
+    },
+    /// `count` short tone pulses at `hz`, `rate` of them a second, from `at`, each decaying over `decay`, the whole train
+    /// fading from full to `tail` of its level. A cricket's chirp, a frog's croak, a woodpecker's drum.
+    Pulses {
+        at: f32,
+        hz: f32,
+        gain: f32,
+        decay: f32,
+        count: u32,
+        rate: f32,
+        tail: f32,
+    },
+    /// A bed of band-passed noise `length` seconds long under a sine window, so two copies started half a length apart
+    /// add up to a steady level: wind, water, a cave's hum. A slow wave at `rate` Hz moves its level by `depth` (0 to
+    /// 1) and its centre by a fifth as much, so it gusts and breathes rather than hisses.
+    Bed {
+        hz: f32,
+        q: f32,
+        gain: f32,
+        length: f32,
+        rate: f32,
+        depth: f32,
+    },
 }
 
 impl Part {
@@ -61,6 +96,18 @@ impl Part {
             Part::Crackle {
                 at, decay, window, ..
             } => at + window + decay * 6.0 * 1.4,
+            Part::Warble {
+                at, rise, decay, ..
+            } => at + rise + decay * 6.0,
+            Part::Pulses {
+                at,
+                decay,
+                count,
+                rate,
+                ..
+            } => at + count as f32 / rate.max(1.0) + decay * 6.0,
+            // A bed is not stretched: its length is what makes two copies join.
+            Part::Bed { length, .. } => length,
         }
     }
 }
@@ -102,7 +149,13 @@ pub fn render(parts: &[Part], rng: &mut Rng, gain_k: f32, decay_k: f32) -> Vec<f
     let pitch = 0.92 + 0.16 * rng.unit();
     let timbre = 0.8 + 0.45 * rng.unit();
     let stretch = decay_k * (0.85 + 0.3 * rng.unit());
-    let n = (tail(parts) * stretch * RATE as f32) as usize;
+    let bed = parts.iter().any(|p| matches!(p, Part::Bed { .. }));
+    // A bed keeps its exact length (it must join the next copy), so its clip is not stretched.
+    let n = if bed {
+        (tail(parts) * RATE as f32) as usize
+    } else {
+        (tail(parts) * stretch * RATE as f32) as usize
+    };
     let mut out = vec![0.0_f32; n];
     // How many samples a part of `secs` covers; a part stops there, not at the end of the clip.
     let span = |secs: f32| (secs * stretch * RATE as f32) as usize + 1;
@@ -171,6 +224,82 @@ pub fn render(parts: &[Part], rng: &mut Rng, gain_k: f32, decay_k: f32) -> Vec<f
                     *s += gain * level * phase.sin() * (-t / d).exp() * attack(i - start);
                 }
             }
+            Part::Warble {
+                at,
+                from,
+                to,
+                glide,
+                rate,
+                wobble,
+                gain,
+                rise,
+                decay,
+            } => {
+                let start = (at * stretch * RATE as f32) as usize;
+                let (f0, f1) = (from * pitch, to * pitch);
+                let (r, d, g) = (rise * stretch, decay * stretch, glide.max(1e-3) * stretch);
+                let mut phase = 0.0_f32;
+                for (i, s) in out
+                    .iter_mut()
+                    .enumerate()
+                    .skip(start)
+                    .take(span(rise + decay * 6.0))
+                {
+                    let t = (i - start) as f32 / RATE as f32;
+                    let u = (t / g).min(1.0);
+                    let f = (f0 + (f1 - f0) * u) * (1.0 + wobble * (TAU * rate * t).sin());
+                    phase += TAU * f / RATE as f32;
+                    *s += gain * level * phase.sin() * swell(t, r, d) * attack(i - start);
+                }
+            }
+            Part::Pulses {
+                at,
+                hz,
+                gain,
+                decay,
+                count,
+                rate,
+                tail,
+            } => {
+                let f = hz * pitch;
+                let d = decay * stretch;
+                let len = span(decay * 6.0);
+                for k in 0..count {
+                    let start = ((at + k as f32 / rate.max(1.0)) * stretch * RATE as f32) as usize;
+                    let fade = 1.0 + (tail - 1.0) * k as f32 / count.max(2) as f32;
+                    let amp = gain * level * fade * (0.8 + 0.2 * rng.unit());
+                    for (i, s) in out.iter_mut().enumerate().skip(start).take(len) {
+                        let t = (i - start) as f32 / RATE as f32;
+                        *s += amp * (TAU * f * t).sin() * (-t / d).exp() * attack(i - start);
+                    }
+                }
+            }
+            Part::Bed {
+                hz,
+                q,
+                gain,
+                length,
+                rate,
+                depth,
+            } => {
+                let len = ((length * RATE as f32) as usize).min(out.len());
+                let phase0 = rng.unit() * TAU;
+                let centre = hz * timbre;
+                let mut f = Svf::new(centre, q);
+                for (i, s) in out.iter_mut().enumerate().take(len) {
+                    let t = i as f32 / RATE as f32;
+                    let wave = (TAU * rate * t + phase0).sin();
+                    // Retune every 64 samples: the wave is slow, and the filter's maths is the costly part.
+                    if i % 64 == 0 {
+                        f.retune(centre * (1.0 + 0.2 * depth * wave), q);
+                    }
+                    // A sine window: two copies of unrelated noise half a length apart add up in power to a steady
+                    // level (a Hann window would dip 3 dB where they cross).
+                    let window = (std::f32::consts::PI * t / length).sin();
+                    let amp = 1.0 - 0.5 * depth * (1.0 - wave);
+                    *s += gain * level * f.band(rng.bipolar()) * window * amp;
+                }
+            }
             Part::Crackle {
                 at,
                 count,
@@ -200,7 +329,13 @@ pub fn render(parts: &[Part], rng: &mut Rng, gain_k: f32, decay_k: f32) -> Vec<f
             }
         }
     }
-    finish(&mut out);
+    if bed {
+        for s in out.iter_mut() {
+            *s = soft_limit(*s);
+        }
+    } else {
+        finish(&mut out);
+    }
     out
 }
 
@@ -280,6 +415,16 @@ impl Svf {
             ic1: 0.0,
             ic2: 0.0,
         }
+    }
+
+    /// Moves the filter to a new centre and sharpness, keeping its state, so a sweep has no clicks.
+    fn retune(&mut self, hz: f32, q: f32) {
+        let next = Svf::new(hz, q);
+        *self = Svf {
+            ic1: self.ic1,
+            ic2: self.ic2,
+            ..next
+        };
     }
 
     /// The band-passed sample, scaled so white noise comes out at about the same loudness whatever the band's centre
