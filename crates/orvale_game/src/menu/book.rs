@@ -485,8 +485,8 @@ fn glyph_for(key: &str) -> Option<&'static orvale_core::glyphs::Glyph> {
 fn home_hue(key: &str) -> Option<Rgb> {
     use orvale_core::chat_palette::Chat;
     Some(match key {
-        "skills" | "quests" => Chat::Gold.rgb(),
-        "collections" | "resume" => Chat::Aqua.rgb(),
+        "skills" | "resume" => Chat::Red.rgb(),
+        "collections" | "quests" => Chat::Gold.rgb(),
         "recipes" | "crafting" | "workbench" => Chat::Yellow.rgb(),
         "level" | "pets" => Chat::Green.rgb(),
         "calendar" | "warps" => Chat::Blue.rgb(),
