@@ -209,7 +209,7 @@ fn build_one(
         light.as_deref(),
         near,
     );
-    // Indexed leaf quads (TERRANE_LEAF_INDEXED=1): the leaf part keeps four vertices a quad. The pool tells the
+    // Indexed leaf quads (default on, TERRANE_LEAF_INDEXED=0 turns them off): the leaf part keeps four vertices a quad. The pool tells the
     // layouts apart by the vertex count, so a chunk that cannot be expressed this way just stays as it was.
     let fringe_slots = verts.len();
     if crate::leaf_index::enabled() {
