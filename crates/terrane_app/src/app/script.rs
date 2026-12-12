@@ -262,6 +262,13 @@ impl App {
                 let got = self.profile.inventory.count(item);
                 (got == *n, format!("expect count {item} {n} (got {got})"))
             }
+            Check::CountMin { item, n } => {
+                let got = self.profile.inventory.count(item);
+                (
+                    got >= *n,
+                    format!("expect count_min {item} {n} (got {got})"),
+                )
+            }
             Check::Pouch { n } => {
                 let got = self.profile.pouch_len();
                 (got == *n, format!("expect pouch {n} (got {got})"))

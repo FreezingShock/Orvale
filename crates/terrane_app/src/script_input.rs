@@ -62,6 +62,11 @@ pub enum Check {
         item: String,
         n: u32,
     },
+    /// The bag holds at least n of the item (`expect count_min`), for a result that depends on game time.
+    CountMin {
+        item: String,
+        n: u32,
+    },
     /// The pouch (the bag without slots in the book) holds exactly n pieces.
     Pouch {
         n: usize,
@@ -673,6 +678,10 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "moved", min] => ops.push(Op::Act(Act::Expect(Check::Moved { min: num(min)? }))),
         ["log", label @ ..] => ops.push(Op::Act(Act::Log(label.join(" ")))),
         ["expect", "count", item, n] => ops.push(Op::Act(Act::Expect(Check::Count {
+            item: item.to_string(),
+            n: num(n)?,
+        }))),
+        ["expect", "count_min", item, n] => ops.push(Op::Act(Act::Expect(Check::CountMin {
             item: item.to_string(),
             n: num(n)?,
         }))),

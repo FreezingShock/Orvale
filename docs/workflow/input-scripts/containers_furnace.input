@@ -64,7 +64,7 @@ mouse move 805 237
 wait 3
 click left
 wait_ms 800
-expect count orvale:iron_ingot 1
+expect count_min orvale:iron_ingot 1
 shot furnace_5_taken
 log done
 quit
