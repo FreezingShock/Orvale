@@ -357,6 +357,9 @@ pub struct Hud {
     /// Pack is open on. The app ticks, saves and loads the map; the block menu draws and edits it.
     pub containers: orvale_core::containers::Containers,
     pub container_at: Option<orvale_core::containers::Pos>,
+    /// Which way each chest opened this session faces (`models::chest_quarter`), read from its block when it was used:
+    /// the lid is drawn turned to match.
+    pub chest_facing: std::collections::HashMap<[i32; 3], u8>,
     /// The bag slot of the gear the block menu works on, and, for the anvil's second job, the slot given up.
     pub station_slot: Option<usize>,
     /// The enchanting table's picked row and level, as indexes into the offers the game lists.
@@ -726,6 +729,9 @@ impl Hud {
             }
             self.station = None;
             self.container_at = Some(cell);
+            if let Some(q) = orvale_core::models::chest_quarter(id) {
+                self.chest_facing.insert(cell, q);
+            }
             return Some(self.open_station_face());
         }
         let station = Station::of_block(id)?;

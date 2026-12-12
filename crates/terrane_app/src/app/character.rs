@@ -281,7 +281,7 @@ impl App {
     }
 
     /// Plays one footstep cue at the World level times its own, at its pan. Nothing in a capture run.
-    fn play_cue(&mut self, cue: orvale_core::sound::Cue) {
+    pub(super) fn play_cue(&mut self, cue: orvale_core::sound::Cue) {
         if self.capture.is_some() {
             return;
         }

@@ -252,6 +252,7 @@ impl Sound {
     /// Which volume slider this sound follows. Buttons and the interface are UI; blocks and the body are the world.
     pub fn category(self) -> Category {
         match self {
+            Sound::Ui(Ui::FurnaceCrackle) => Category::World,
             Sound::Press(_) | Sound::Refused | Sound::Ui(_) => Category::Ui,
             _ => Category::World,
         }

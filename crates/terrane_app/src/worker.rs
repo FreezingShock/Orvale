@@ -129,12 +129,11 @@ pub(crate) enum Cmd {
     /// Where the feet are, sent each frame. The world answers with `Msg::Feet` when the real blocks under and at the
     /// feet change: the body's collision bits only know solid, water and air, and footsteps need the block itself.
     Feet([f32; 3]),
-    /// Make the block at `cell` `to`, only if it is one of the two blocks of `pair` now (a container going busy or
+    /// Make the block at `cell` its busy or idle state (`Kind::busy_block`: keeps a chest's facing), only if it is a container block now (a container going busy or
     /// idle: a furnace lighting, a chest's lid lifting). Not an edit the player made: nothing drops and nothing is used.
     SetBlock {
         cell: [i32; 3],
-        pair: [BlockId; 2],
-        to: BlockId,
+        busy: bool,
     },
     /// Look around the eye for the ambience (open sky, water, foliage; `sound::scan`). Sent about twice a second;
     /// answered with `Msg::Surround`.
@@ -722,9 +721,11 @@ fn worker(
                         }
                     }
                 }
-                Cmd::SetBlock { cell, pair, to } => {
+                Cmd::SetBlock { cell, busy } => {
                     let here = world.get_block(cell[0], cell[1], cell[2]);
-                    if here != to && pair.contains(&here) {
+                    if let Some(to) =
+                        orvale_core::containers::Kind::busy_block(here, busy).filter(|&t| t != here)
+                    {
                         world.set_block(cell[0], cell[1], cell[2], to);
                         remesh(&mut sent, cell);
                         dirty = true;
@@ -1497,6 +1498,12 @@ fn place_block(
     }
     // The enchanting table and the chest stand in any open cell, like the anvil.
     if orvale_core::models::is_table(block) || orvale_core::models::is_chest(block) {
+        // A chest turns its clasp toward the player.
+        let block = if orvale_core::models::is_chest(block) {
+            orvale_core::models::chest_for_look(dir)
+        } else {
+            block
+        };
         if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, block) {
             return None;
         }

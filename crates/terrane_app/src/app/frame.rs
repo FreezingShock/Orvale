@@ -1662,6 +1662,7 @@ impl App {
         let showing = self.hud.open_container();
         let lid_dt = step_override().unwrap_or(dt);
         let mut asked = false;
+        let mut lid_sounds = Vec::new();
         for (cell, c) in self.hud.containers.iter() {
             if c.kind != Kind::Chest {
                 continue;
@@ -1671,9 +1672,18 @@ impl App {
                 continue;
             }
             let lid = self.lids.entry(*cell).or_default();
-            let was = lid.block_open();
+            let (was, was_up) = (lid.block_open(), lid.openness() > 0.0);
             lid.step(lid_dt, want);
             asked |= was != lid.block_open();
+            // The creak as it lifts, the thud and clasp as it lands.
+            match (was_up, lid.openness() > 0.0) {
+                (false, true) => lid_sounds.push(orvale_core::sound::Event::ChestOpen),
+                (true, false) => lid_sounds.push(orvale_core::sound::Event::ChestClose),
+                _ => {}
+            }
+        }
+        for e in lid_sounds {
+            self.play_event(e);
         }
         self.lids
             .retain(|cell, lid| lid.block_open() && self.hud.containers.contains_key(cell));
@@ -1699,7 +1709,7 @@ impl App {
                 .collect();
             self.container_pending
                 .retain(|cell, _| cells.iter().any(|c| c.0 == *cell));
-            for (cell, kind, busy) in cells {
+            for (cell, _kind, busy) in cells {
                 // The app's collision map does not know a cube's id, so the world thread checks the block: it swaps
                 // only a block of this kind. Asked when the wish changes, and again every few seconds (a chunk
                 // that was not ready, a block placed since).
@@ -1708,13 +1718,8 @@ impl App {
                     .get(&cell)
                     .is_none_or(|&(was, at)| was != busy || now - at > RESEND);
                 if again {
-                    let (plain, busy_id) = kind.block_ids();
                     self.container_pending.insert(cell, (busy, now));
-                    let _ = self.to_world.send(Cmd::SetBlock {
-                        cell,
-                        pair: [plain, busy_id],
-                        to: if busy { busy_id } else { plain },
-                    });
+                    let _ = self.to_world.send(Cmd::SetBlock { cell, busy });
                 }
             }
         }
@@ -1731,6 +1736,7 @@ impl App {
             self.ember_owed = 0.0;
             return;
         }
+        self.furnace_crackle(dt, &lit, eye, now);
         self.ember_owed += dt.min(0.1) * EMBERS_PER_SECOND;
         while self.ember_owed >= 1.0 {
             self.ember_owed -= 1.0;
@@ -1738,6 +1744,36 @@ impl App {
                 let spin = (now * 977.0) as u32 ^ (i as u32).wrapping_mul(0x9E37_79B9);
                 orvale_core::container_fx::ember(&mut self.character.particles, *cell, spin);
             }
+        }
+    }
+
+    /// The pop of a burning furnace, every half second or so from one of the lit furnaces near the eye: quieter and
+    /// more to one side the further off and the more sideways it is. Nothing past `CRACKLE_RANGE` blocks.
+    fn furnace_crackle(&mut self, dt: f32, lit: &[[i32; 3]], eye: Vec3, now: f32) {
+        const CRACKLE_RANGE: f32 = 14.0;
+        self.crackle_in -= dt;
+        if self.crackle_in > 0.0 {
+            return;
+        }
+        let h = (now * 1013.0) as u32 ^ (lit.len() as u32).wrapping_mul(0x9E37_79B9);
+        let h = h.wrapping_mul(2_654_435_761);
+        self.crackle_in = 0.25 + (h >> 8 & 0xFF) as f32 / 255.0 * 0.7;
+        let right = self.player.forward().cross(Vec3::Y).normalize_or_zero();
+        let nearest = lit
+            .iter()
+            .map(|c| {
+                let to = Vec3::new(c[0] as f32 + 0.5, c[1] as f32 + 0.5, c[2] as f32 + 0.5) - eye;
+                (to.length(), to)
+            })
+            .filter(|(d, _)| *d < CRACKLE_RANGE)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((d, to)) = nearest {
+            let near = 1.0 - d / CRACKLE_RANGE;
+            self.play_cue(orvale_core::sound::Cue {
+                sound: orvale_core::sound::Sound::Ui(orvale_core::sound::Ui::FurnaceCrackle),
+                gain: near * near * (0.6 + 0.4 * (h & 0xFF) as f32 / 255.0),
+                pan: (to.normalize_or_zero().dot(right) * 0.8).clamp(-0.8, 0.8),
+            });
         }
     }
 
@@ -1758,7 +1794,8 @@ impl App {
                 continue;
             }
             let feet = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32, cell[2] as f32 + 0.5);
-            frame.figure(model, &lid.pose(), feet);
+            let quarter = self.hud.chest_facing.get(cell).copied().unwrap_or(0);
+            frame.figure(model, &lid.pose(quarter), feet);
         }
     }
 

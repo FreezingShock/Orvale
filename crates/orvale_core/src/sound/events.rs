@@ -44,6 +44,9 @@ pub enum Event {
     /// The player lies down in a bed, and gets up again.
     BedLieDown,
     BedWake,
+    /// A chest's lid lifts, and lands again.
+    ChestOpen,
+    ChestClose,
 }
 
 /// The sound an event makes.
@@ -77,5 +80,7 @@ pub fn sound_for(event: Event) -> Sound {
         Event::Fizzle => Ui::Fizzle,
         Event::BedLieDown => Ui::BedLieDown,
         Event::BedWake => Ui::BedWake,
+        Event::ChestOpen => Ui::ChestOpen,
+        Event::ChestClose => Ui::ChestClose,
     })
 }

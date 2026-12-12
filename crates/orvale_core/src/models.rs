@@ -114,7 +114,7 @@ impl Canvas {
     /// The same model turned about the cell's vertical axis, so one wall lantern serves every direction. The model
     /// is drawn with its wall at the low-z edge (north); `quarter` turns carry that edge to east (1), south (2) or
     /// west (3).
-    fn turned(&self, quarter: u8) -> Canvas {
+    pub(crate) fn turned(&self, quarter: u8) -> Canvas {
         let mut out = Canvas::default();
         for (&(x, y, z), &c) in &self.cells {
             let (x, z) = (x as i32, z as i32);
@@ -231,8 +231,19 @@ pub fn voxels_of(sprite: &str) -> Option<Vec<Voxel>> {
         "model_anvil_x" => anvil().done(),
         "model_anvil_z" => anvil().turned(1).done(),
         "model_enchanting_table" => crate::enchant_table::table().done(),
-        "model_chest" => crate::chest_model::closed().done(),
-        "model_chest_open" => crate::chest_model::open_body().done(),
+        _ if sprite.starts_with("model_chest") => {
+            let (_, i) = CHEST
+                .iter()
+                .zip(0usize..)
+                .find(|((_, sp), _)| *sp == sprite)?;
+            let (q, open) = ((i % 4) as u8, i >= 4);
+            let c = if open {
+                crate::chest_model::open_body()
+            } else {
+                crate::chest_model::closed()
+            };
+            c.turned(q).done()
+        }
         _ => return None,
     })
 }
@@ -269,7 +280,47 @@ pub const TABLE_MODEL: (&str, &str) = ("enchanting_table", "model_enchanting_tab
 
 /// The chest's two states: the whole chest with its lid shut, and the body alone while the lid is up
 /// (`chest_model`; the lid is drawn live).
-pub const CHEST: [(&str, &str); 2] = [("chest", "model_chest"), ("chest_open", "model_chest_open")];
+pub const CHEST: [(&str, &str); 8] = [
+    ("chest", "model_chest"),
+    ("chest_w", "model_chest_w"),
+    ("chest_n", "model_chest_n"),
+    ("chest_e", "model_chest_e"),
+    ("chest_open", "model_chest_open"),
+    ("chest_open_w", "model_chest_open_w"),
+    ("chest_open_n", "model_chest_open_n"),
+    ("chest_open_e", "model_chest_open_e"),
+];
+
+/// The chest state facing `quarter` (0 south, 1 west, 2 north, 3 east: where its clasp points), lid shut or `open`.
+pub fn chest_state(quarter: u8, open: bool) -> BlockId {
+    let i = (quarter % 4) as usize + if open { 4 } else { 0 };
+    blocks::REGISTRY.id_of(CHEST[i].0).expect("chest block")
+}
+
+/// Which way a chest block faces (0 south, 1 west, 2 north, 3 east), and `None` for any other block.
+pub fn chest_quarter(id: BlockId) -> Option<u8> {
+    let name = blocks::def(id)?.name;
+    CHEST
+        .iter()
+        .position(|(n, _)| *n == name)
+        .map(|i| (i % 4) as u8)
+}
+
+/// The chest a player placing it while looking along `look` gets: the clasp faces them.
+pub fn chest_for_look(look: [f32; 3]) -> BlockId {
+    let q = if look[0].abs() >= look[2].abs() {
+        if look[0] > 0.0 {
+            1
+        } else {
+            3
+        }
+    } else if look[2] > 0.0 {
+        2
+    } else {
+        0
+    };
+    chest_state(q, false)
+}
 
 /// Every model sprite, in a fixed order, for the sprite table (`sprites::all`).
 pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
