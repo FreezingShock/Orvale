@@ -79,13 +79,14 @@ fn shade(rgb: [u8; 3], num: u16) -> [u8; 3] {
 /// sizes, thrown up and out from the cell and bouncing down with gravity; then a soft puff of the block's dust that
 /// hangs a moment. It is the cue the break sound alone did not give.
 pub fn debris(pool: &mut Pool, centre: V3, rgb: [u8; 3]) {
-    let (dark, light) = (shade(rgb, 3), shade(rgb, 5));
+    let (dark, light, bright) = (shade(rgb, 3), shade(rgb, 5), shade(rgb, 6));
     for (i, d) in pool.ring(18).into_iter().enumerate() {
         let k = 0.6 + 0.4 * ((i * 7 % 5) as f32 / 4.0);
-        let size = [0.08, 0.11, 0.14][i % 3];
-        let tone = match i % 4 {
+        let size = [0.11, 0.15, 0.19][i % 3];
+        let tone = match i % 6 {
             0 => dark,
             2 => light,
+            4 => bright,
             _ => rgb,
         };
         pool.add(
@@ -211,9 +212,9 @@ pub fn crit_burst(pool: &mut Pool, at: V3) {
 /// A skill level up: motes in the skill's colour that climb in a spiral around the body from the feet to above the
 /// head, with gold glints among them. `t` turns the spiral so two level ups differ.
 pub fn level_up(pool: &mut Pool, feet: V3, rgb: [u8; 3], t: f32) {
-    for k in 0..28 {
-        let a = k as f32 * 0.9 + t * 2.0;
-        let r = 0.7 - k as f32 * 0.012;
+    for k in 0..56 {
+        let a = k as f32 * 0.45 + t * 2.0;
+        let r = 0.7 - k as f32 * 0.006;
         pool.add(
             Particle::new(
                 [feet[0] + a.cos() * r, feet[1] + 0.1, feet[2] + a.sin() * r],
@@ -225,7 +226,7 @@ pub fn level_up(pool: &mut Pool, feet: V3, rgb: [u8; 3], t: f32) {
             .gravity(0.6)
             .drag(0.8)
             .glow()
-            .delay(k as f32 * 0.018),
+            .delay(k as f32 * 0.009),
         );
     }
 }

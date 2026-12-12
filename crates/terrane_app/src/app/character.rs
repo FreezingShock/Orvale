@@ -1455,7 +1455,10 @@ pub(crate) fn enchant_shot(name: &str) -> Option<([u8; 3], bool, f32)> {
 /// levelup, prints) and the share of one second to freeze at.
 pub(crate) fn juicy_shot(name: &str) -> Option<(&str, f32)> {
     let (kind, pct) = name.strip_prefix("juicy_")?.rsplit_once('_')?;
-    let ok = matches!(kind, "break" | "impact" | "crit" | "levelup" | "prints");
+    let ok = matches!(
+        kind,
+        "break" | "impact" | "crit" | "levelup" | "prints" | "glow" | "critglow"
+    );
     ok.then_some((kind, (pct.parse::<f32>().ok()? / 100.0).clamp(0.0, 1.0)))
 }
 
@@ -1482,6 +1485,19 @@ impl App {
             "impact" => fx::impact(&mut pool, feet, sand, 28.0),
             "crit" => fx::crit_burst(&mut pool, [feet[0], ground + 1.0, feet[2]]),
             "levelup" => fx::level_up(&mut pool, feet, [0xE8, 0x6A, 0x4A], 0.0),
+            // The screen-edge glow alone, as a level up (`glow`) or a crit (`critglow`) shows it `pct`% through.
+            "glow" | "critglow" => {
+                let (rgb, peak, hold) = if kind == "glow" {
+                    ([0xE8, 0x6A, 0x4A], 0.8, 0.0)
+                } else {
+                    (orvale_core::theme::GLOW, 0.75, 0.12)
+                };
+                let fade = (share - hold).max(0.0) / super::frame::EDGE_FLASH;
+                self.hud.edge_rgb = rgb;
+                self.hud.edge_flash = (peak - fade).max(0.0);
+                self.hud.edge_hold = 1.0;
+                return;
+            }
             _ => {
                 let right = [-fwd.z, 0.0, fwd.x];
                 for k in 0..8 {
