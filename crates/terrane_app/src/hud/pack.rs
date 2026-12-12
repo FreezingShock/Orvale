@@ -943,6 +943,16 @@ const GEAR_NAMES: [&str; 8] = [
 /// the painter, so it is not passed here.
 /// An empty gear slot's silhouette (helmet, chestplate, ...), greyed: the Pack's and the Hearthbook profile's blanks.
 pub fn blank_slot(p: &Painter, r: Rect, slot: usize) {
+    // The gear slots have their own glyphs (`glyphs::slot_code`): drawn grey, in whole-number cells, centred.
+    if let Some(glyph) = GEAR_NAMES
+        .get(slot)
+        .and_then(|n| orvale_core::glyphs::slot_code(&n.to_lowercase()))
+        .map(orvale_core::glyphs::glyph)
+    {
+        let cell = (r.width() * 0.8 / 14.0).floor().max(1.0);
+        crate::menu::sprite::draw_mono_centred(p, glyph, [110, 108, 120], r.center(), cell);
+        return;
+    }
     let Some(art) = profile_page::icon(GEAR_ART[slot]) else {
         return;
     };
