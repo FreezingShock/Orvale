@@ -1,0 +1,36 @@
+# /enchant: the suggestions list every enchant with its in-game max, then the held sword takes Keenedge XL (past the
+# max) and Ward from a helmet enchant (off its fit). Needs `cheats = true` in the settings file.
+# Bugs this catches: the list missing enchants or their max, a level past the peak refused, the held item unchanged.
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+wield verdant_sword
+wait 5
+chat open
+wait 5
+chat type /enchant 
+wait 10
+shot 01_enchant_list
+chat close
+chat open
+wait 5
+chat type /enchant keenedge 40
+wait 10
+shot 02_enchant_level_arg
+chat send
+wait 15
+chat open
+wait 5
+chat type /enchant bulwark 9
+chat send
+wait 15
+shot 03_enchanted
+expect chat closed
+log chat enchant
+key tap KeyE
+wait 30
+expect pack open
+mouse move 416 585
+wait 30
+shot 04_tooltip
+quit

@@ -32,3 +32,10 @@
 - Table/anvil thread: wire the modals to the hooks in `docs/game/ENCHANTING.md`.
 - Enchant apply burst once `terrane_core::particles` is on main; sound event for apply (sound thread).
 - Enchanted books; Tidecall when a fishing rod exists; balance pass on the numbers.
+
+## Follow-up (pixel badges and /enchant)
+- Made: level badge numerals in Micro 5 (`look::number_font`); `roman()` covers any level (CCLV); `/enchant <enchant> [level]`
+  and `/enchant clear` on the held gear via `enchant::force` (any level 0-255, off fit, no clash rules); suggestions show
+  fit and max. Script `chat_enchant.input`.
+- Verified: orvale_core lib tests (865 pass), boundaries, headless captures (badges, suggestions, Keenedge XL tooltip).
+- Not verified: real GPU look of the pixel badges.

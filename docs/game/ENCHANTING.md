@@ -111,6 +111,13 @@ Talismans are never enchanted. A fishing-rod enchant (Tidecall, Fishing Speed) w
   enchant, red with a Pact, blue otherwise. Bursts go through the shared particle system (`terrane_core::particles`)
   once it is on `main`.
 
+## The /enchant cheat
+
+`/enchant <enchant> [level]` (Allow cheats) puts any enchant at any level from 0 to 255 on the held gear, past the peak
+and off its fit, with no cost and no clash rules (`enchant::force`). No level means the in-game max; 0 takes it off;
+`/enchant clear` takes all off. The suggestions show each enchant's fit and max ("max V, anvil VI"). Level badges draw
+their numeral in Micro 5, the tooltip number font (`look::number_font`).
+
 ## Hooks for the table and anvil modals
 
 The table and anvil modals (their own thread) call these and nothing else:

@@ -360,6 +360,14 @@ impl App {
                     Err(e) => self.chat.log.push(Kind::Error, e, now),
                 }
             }
+            Action::Enchant { enchant, level } => match self.enchant_held(&enchant, level) {
+                Ok(line) => self.say(now, line),
+                Err(e) => self.chat.log.push(Kind::Error, e, now),
+            },
+            Action::ClearEnchants => match self.enchant_held("", Some(0)) {
+                Ok(line) => self.say(now, line),
+                Err(e) => self.chat.log.push(Kind::Error, e, now),
+            },
             Action::Speed(None) => {
                 let s = coord::tidy(f64::from(self.cheat_speed));
                 self.say(now, format!("Running speed is {s}x."));
