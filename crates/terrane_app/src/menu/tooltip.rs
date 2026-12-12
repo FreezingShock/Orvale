@@ -121,7 +121,8 @@ pub fn stat_row(
     );
     crate::menu::look::paint_digit_runs(p, pos2(amount_left, mid), amount, AMOUNT_SIZE, None);
     let amount_rect = Rect::from_min_size(pos2(amount_left, y), vec2(width, ROW_H));
-    let baseline = (y + LINE_SIZE * 0.85).round();
+    // Chakra Petch sits its baseline about one point lower than Spectral did, so the dots ride 1 pt lower.
+    let baseline = (y + LINE_SIZE * 0.85 + 1.0).round();
     let mut dx = (name_rect.right() + 6.0).round();
     while dx < amount_rect.left() - 6.0 {
         // A round dot of 0.9 points: a 1 point square is snapped away by egui at some positions.
