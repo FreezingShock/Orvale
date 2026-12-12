@@ -228,9 +228,10 @@ fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @
     }
     if (is_card) {
         let extra = ((u32(color.a * 255.0 + 0.5) >> 6u) & 3u) == 2u;
-        // The card's number: six vertices a card in a plain draw, four in an indexed one (instance bit 20, pool.rs).
-        let card = select(vi / 6u, vi / 4u, ((inst >> 20u) & 1u) == 1u);
-        let r = fract(sin(f32(card) * 12.9898) * 43758.5453);
+        // The card's thinning key: 9 bits in the low mantissa bits of its position (mesh.rs `card_key_bits`), so the
+        // same cards thin in every vertex layout and pool placement.
+        let kb = bitcast<vec3<u32>>(pos) & vec3<u32>(7u);
+        let r = (f32(kb.x | (kb.y << 3u) | (kb.z << 6u)) + 0.5) / 512.0;
         if (extra && cam_d > CARD_LOD + CARD_LOD_BAND * r) {
             out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
         }

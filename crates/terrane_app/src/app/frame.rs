@@ -118,6 +118,12 @@ impl App {
                 .map(held_name);
             self.item_title.update(dt, sel, name.as_deref());
         }
+        // Furnaces burn on game time, lit or not, whether or not their menu is open.
+        orvale_core::containers::furnace::tick_all(
+            &mut self.hud.containers,
+            &mut self.furnace_carry,
+            dt,
+        );
         self.update_player(dt);
         {
             let now = self.started.elapsed().as_secs_f32();
@@ -435,6 +441,21 @@ impl App {
                                 now,
                                 self.capture.is_none(),
                             );
+                        }
+                    }
+                    // A broken chest or furnace spills what it held.
+                    if orvale_core::containers::Kind::of_block(block).is_some() {
+                        if let Some(mut held) = self.hud.containers.remove(&cell) {
+                            let ground = Vec3::new(
+                                cell[0] as f32 + 0.5,
+                                cell[1] as f32,
+                                cell[2] as f32 + 0.5,
+                            );
+                            for (n, stack) in held.take_all().into_iter().enumerate() {
+                                let a = n as f32 * 2.399;
+                                let off = Vec3::new(a.cos(), 0.0, a.sin()) * 0.25;
+                                self.hud.spawn_from(stack, ground, ground + off, now);
+                            }
                         }
                     }
                     let collision = &self.collision;
@@ -842,7 +863,7 @@ impl App {
     }
 
     /// Whether the title screen is the open page this frame.
-    fn title_showing(&self) -> bool {
+    pub(super) fn title_showing(&self) -> bool {
         self.game.title_showing()
     }
 
@@ -1066,6 +1087,7 @@ impl App {
                         .strip_prefix("hud_book_swap_")
                         .and_then(|n| n.parse::<f32>().ok())
                         .map(|n| (n / 100.0).clamp(0.0, 1.0));
+                    crate::hud::iconfx_capture(&mut self.hud, &mut self.profile, p.name.as_str());
                     crate::hud::hotbar_capture_pose(
                         &mut self.hud,
                         &mut self.profile,
@@ -1076,6 +1098,7 @@ impl App {
                     let pack_on = book_shot
                         || p.name.starts_with("hud_tip_rich_")
                         || p.name.starts_with("hud_rarity_pack")
+                        || p.name.starts_with("hud_iconfx_pack")
                         || p.name.starts_with("hud_rarity_creative")
                         || crate::hud::demo_look(p.name.as_str()).is_some()
                         || matches!(
@@ -1352,7 +1375,23 @@ impl App {
                 shown
             }
             Step::Idle => {
-                self.last_hit = None;
+                // Holding on a block these hands cannot break (the plaza marble, an ore a tier too hard) is answered
+                // once per block with the dull knock, so the press is not met with silence. 255 marks "refused" in
+                // `last_hit`, so a held button does not repeat it.
+                let refused = holding
+                    && !mode.instant_break()
+                    && aimed.is_some_and(|(_, id)| {
+                        orvale_core::breaking::break_seconds(id, mode, held).is_none()
+                    });
+                match aimed.filter(|_| refused) {
+                    Some((cell, _)) => {
+                        if self.last_hit != Some((cell, 255)) {
+                            self.last_hit = Some((cell, 255));
+                            self.play_sound(Some(orvale_core::sound::Sound::Refused));
+                        }
+                    }
+                    None => self.last_hit = None,
+                }
                 None
             }
         }
@@ -1444,6 +1483,7 @@ impl App {
         }
         self.update_health(dt);
         self.ambient_sounds(dt);
+        self.ambient_life(dt);
         // Sounds the Hud asked for this frame, and a hotbar change (the slot is read here, so every way of changing it
         // plays the same sound).
         let slot = self.profile.hotbar.selected();
@@ -2562,13 +2602,14 @@ impl App {
 
     /// A brief glow at the screen's edges in `rgb`, at `strength` (0 to 1); a stronger one already showing wins.
     /// Nothing when the Screen flash setting is off.
-    pub(super) fn flash_edges(&mut self, rgb: [u8; 3], strength: f32, hold: f32) {
+    pub(super) fn flash_edges(&mut self, rgb: [u8; 3], strength: f32, hold: f32, add: bool) {
         if !self.settings.screen_flash || strength < self.hud.edge_flash {
             return;
         }
         self.hud.edge_flash = strength;
         self.hud.edge_rgb = rgb;
         self.hud.edge_hold = hold;
+        self.hud.edge_add = add;
     }
 
     /// A skill level up: a spiral of motes in the skill's colour around the body and a soft glow at the edges.
@@ -2580,7 +2621,7 @@ impl App {
             rgb,
             t,
         );
-        self.flash_edges(rgb, 0.8, 0.0);
+        self.flash_edges(rgb, 0.8, 0.0, false);
     }
 
     /// What a landed hit gives: the soft knock of wool, and on a kill the drops, the Collection, Combat XP and a puff.
@@ -2605,7 +2646,7 @@ impl App {
         );
         if s.crit {
             orvale_core::character_fx::crit_burst(&mut self.character.particles, s.at);
-            self.flash_edges(orvale_core::theme::GLOW, 0.75, 0.12);
+            self.flash_edges(CRIT_GLOW, 0.75, 0.12, true);
         }
         if !s.killed {
             return;
@@ -2832,6 +2873,9 @@ impl App {
 
 /// Seconds the screen-edge glow of a crit or a level up takes to fade.
 pub(super) const EDGE_FLASH: f32 = 0.45;
+
+/// The crit's edge glow, added as light: a warm orange-gold that stays warm over grass, sky or stone.
+pub(super) const CRIT_GLOW: [u8; 3] = [0xFF, 0xA0, 0x3C];
 
 /// `TERRANE_RAIN_COLUMNS=off` keeps the weather's sky, fog and wet ground but draws no falling rain or snow, so the
 /// column pass can be benched on its own.

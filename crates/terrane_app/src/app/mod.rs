@@ -203,6 +203,8 @@ struct App {
     character: character::Character,
     /// Spray and mist at falls, splashes and bubbles (`water_fx`).
     water_fx: crate::water_fx::WaterFx,
+    /// Fireflies, falling leaves, sun motes, butterflies and birds (`ambient.rs`).
+    ambient: orvale_core::ambient_life::Life,
     /// Wind, the bending of plants round bodies and the leaf rattle after a hit on a tree (`wind.rs`).
     wind: crate::wind::Wind,
     /// Capture only: bodies a preset puts on the plants (`+push=x_y_z`).
@@ -246,6 +248,9 @@ struct App {
     tables: frame::TableBooks,
     /// Writes the player's save for the open world (see `persist.rs`).
     save: orvale_core::save::Saver,
+    /// Writes the chests' and furnaces' contents (`containers.dat`), and the part of a furnace tick carried over.
+    container_saver: orvale_core::containers::store::ContainerSaver,
+    furnace_carry: f32,
     /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
     hud_panels: Vec<terrane_ui::glass::Panel>,
     /// The HUD's show and hide move (the hide bind, F1 by default). At rest it reads 1 when the HUD is shown.
@@ -430,6 +435,17 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         save_news: Vec::new(),
         character: character::Character::new(),
         water_fx: crate::water_fx::WaterFx::new(),
+        ambient: {
+            let mut l = orvale_core::ambient_life::Life::new();
+            l.density = character::ambient_density_from_env();
+            if let Some(r) = std::env::var("TERRANE_AMBIENT_RANGE")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+            {
+                l.range = r.clamp(0.2, 1.0);
+            }
+            l
+        },
         wind: crate::wind::Wind::new(),
         wind_preview: Vec::new(),
         wind_aim: false,
@@ -452,6 +468,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         pet: Default::default(),
         tables: Default::default(),
         save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
+        container_saver: Default::default(),
+        furnace_carry: 0.0,
         hud_panels: Vec::new(),
         ui_hidden: false,
         ui_shown: {
@@ -1230,6 +1248,11 @@ impl App {
         self.rest_cam = None;
         self.rest_view = None;
         // Waypoints are read even in a scripted run or a capture (read only), so their pictures show the player's list.
+        // Chests and furnaces belong to the world: none carry over a seed switch.
+        self.hud.containers.clear();
+        self.hud.container_at = None;
+        self.furnace_carry = 0.0;
+        self.container_saver.open(false);
         self.waypoints = orvale_core::save::waypoints::read(
             std::path::Path::new(orvale_core::save::SAVES),
             seed,
@@ -1248,6 +1271,18 @@ impl App {
         self.refresh_builtin_waypoints();
         let start = orvale_core::save::start(std::path::Path::new(orvale_core::save::SAVES), seed);
         self.save.open(!matches!(start, Start::Newer { .. }));
+        let folder = orvale_core::save::store::world_dir(
+            std::path::Path::new(orvale_core::save::SAVES),
+            seed,
+        );
+        match orvale_core::containers::store::read(&folder) {
+            Ok(found) => {
+                self.hud.containers = found;
+                self.container_saver.open(self.save.writable());
+            }
+            // A damaged file is left alone (never overwritten) so it can be looked at.
+            Err(e) => eprintln!("containers not loaded: {e}"),
+        }
         // A world with no player save yet may still have an old buttons file (from before player saves).
         let legacy_new = if matches!(start, Start::New) {
             orvale_core::buttons::save::load_legacy(seed)
@@ -1383,6 +1418,7 @@ impl App {
         if !self.save.writable() {
             return;
         }
+        self.save_containers();
         let snapshot = self.player_snapshot();
         let was_failing = self.save.failing();
         if let Err(e) = self.save.save(&snapshot) {
@@ -1398,6 +1434,17 @@ impl App {
                     Some(&detail),
                 );
             }
+        }
+    }
+
+    /// Writes the chests and furnaces when their contents changed since the last write.
+    fn save_containers(&mut self) {
+        let folder = orvale_core::save::store::world_dir(
+            std::path::Path::new(orvale_core::save::SAVES),
+            self.seed,
+        );
+        if let Err(e) = self.container_saver.save(&folder, &self.hud.containers) {
+            eprintln!("containers not saved: {e}");
         }
     }
 

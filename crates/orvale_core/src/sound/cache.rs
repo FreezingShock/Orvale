@@ -15,11 +15,12 @@ pub const BUCKETS: usize = 4;
 /// Clips per sound, at most. Playback picks one of them at random, never the last one played.
 pub const VARIANTS: u8 = 4;
 
-/// Clips kept for `sound`: `VARIANTS` for most, two for the long ambience beds (3 s each), which differ in their
-/// gusts and pans anyway and would otherwise hold most of the cache.
+/// Clips kept for `sound`: `VARIANTS` for most, three for the long ambience beds (3 s each). Two were too few: since
+/// playback never repeats the last clip, two variants alternate A B A B and the bed repeats every 3 s, which the ear
+/// can catch (sound mix audit, 12 Dec). Three break the cycle for about 0.4 MB a bed.
 pub fn variants(sound: Sound) -> u8 {
     match sound {
-        Sound::Bed(_) => 2,
+        Sound::Bed(_) => 3,
         _ => VARIANTS,
     }
 }

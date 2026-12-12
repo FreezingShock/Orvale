@@ -1,12 +1,13 @@
 //! How often a level-1 column's top disagrees with the full-detail columns it covers. Each disagreement is a
 //! one-block step where two rings meet, so these counts are the seams the eye can see on flat ground.
 use std::sync::Arc;
-use terrane_core::{gen::Generator, plan::WorldPlan, CS};
+use terrane_core::{gen::Generator, plan::WorldPlan, CS, SEA};
 
-/// (cells checked, cells where any fine column's top differs from the level-1 top, total absolute difference).
-fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64) {
+/// (cells checked, cells where any fine column's top differs from the level-1 top, total absolute difference, the part
+/// of that total on sea floor cells: level-1 top under the sea).
+fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64, i64) {
     let g = Generator::new(Arc::new(WorldPlan::new(seed)));
-    let (mut cells, mut bad, mut sum) = (0usize, 0usize, 0i64);
+    let (mut cells, mut bad, mut sum, mut under) = (0usize, 0usize, 0i64, 0i64);
     for cz in -radius..radius {
         for cx in -radius..radius {
             let coarse = g.columns(1, cx, cz);
@@ -32,6 +33,9 @@ fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64) {
                                 differs = true;
                             }
                             sum += d.abs();
+                            if coarse_top < SEA {
+                                under += d.abs();
+                            }
                         }
                     }
                     cells += 1;
@@ -40,7 +44,7 @@ fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64) {
             }
         }
     }
-    (cells, bad, sum)
+    (cells, bad, sum, under)
 }
 
 /// Total absolute mismatch over a 4x4 block of level-1 chunks, per seed. Before the mean rule (centre sample) it was
@@ -57,14 +61,26 @@ fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64) {
 /// Inland low ground relief (10 Dec 2026, `low` in base_parts): gentle rolls of up to about 7 blocks, kept above
 /// sea + 1, on the flat land near the sea. It raises the seed 1 total to 689 (seeds 7 and 2026 are 624 and 2589).
 /// The seed 1 limit goes 680 to 695. The extra mismatch is spread over the new rolls, not one edge. Seed 2026 is the one to watch: check the LOD seams on mountains on the GPU.
+/// The most sea floor mismatch any seed may have (main before the shelf: 95, 0 and 30 for seeds 7, 2026, 1).
+const UNDER_SEA_LIMIT: i64 = 200;
+
 #[test]
 fn level_one_tops_match_the_fine_columns_better_than_the_centre_sample() {
     for (seed, limit) in [(7u64, 745i64), (2026, 2600), (1, 745)] {
-        let (cells, bad, sum) = mismatch(seed, 2);
-        eprintln!("LODMATCH seed {seed}: cells {cells} differ {bad} sum_abs {sum}");
+        let (cells, bad, sum, under) = mismatch(seed, 2);
+        eprintln!(
+            "LODMATCH seed {seed}: cells {cells} differ {bad} sum_abs {sum} under_sea {under}"
+        );
+        // The sea floor shelves off steeply now (`terrain::sea_drop`, 12 Dec 2026), and the seams it makes are seen
+        // through several blocks of water and fog, so it has its own limit; the land keeps the old one.
+        let land = sum - under;
         assert!(
-            sum <= limit,
-            "seed {seed}: total mismatch {sum} is above {limit}"
+            land <= limit,
+            "seed {seed}: land mismatch {land} is above {limit}"
+        );
+        assert!(
+            under <= UNDER_SEA_LIMIT,
+            "seed {seed}: sea floor mismatch {under} is above {UNDER_SEA_LIMIT}"
         );
     }
 }

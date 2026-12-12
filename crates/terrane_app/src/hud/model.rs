@@ -112,7 +112,48 @@ pub fn texture(ctx: &Context, stack: &Stack) -> TextureHandle {
     t
 }
 
-/// Paints a stack's icon into `rect`.
+/// A white copy of a stack's icon alpha, baked the first time the icon shimmers. The shimmer's light is masked by it.
+fn mask_texture(ctx: &Context, stack: &Stack) -> TextureHandle {
+    let k = key(stack);
+    let id = egui::Id::unique(("item-icon-mask", k.as_str()));
+    if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
+        return t;
+    }
+    let mut px = icon_pixels(stack);
+    for q in px.chunks_exact_mut(4) {
+        q[0] = 255;
+        q[1] = 255;
+        q[2] = 255;
+    }
+    let image = egui::ColorImage::from_rgba_unmultiplied([ICON_PX, ICON_PX], &px);
+    let t = ctx.load_texture(format!("item-mask-{k}"), image, TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+    t
+}
+
+/// The lowest rarity that sparkles in a slot (Nate's pick, 12 Dec: Rare and above).
+const SPARKLE_FROM: rarity::Rarity = rarity::Rarity::Rare;
+
+/// What the icon polish draws for a stack, from its data: any enchanted piece shimmers, Rare and above sparkles in its
+/// rarity colour (more stars for higher rarity). Nothing is listed per item, so new items get it with no work.
+pub fn fx_wants(stack: &Stack) -> super::icon_fx::Wants {
+    use orvale_core::gameplay::rarity::Rarity;
+    let shimmer =
+        matches!(stack, Stack::Gear(g) if orvale_core::gameplay::enchant::glint(g).is_some());
+    let rar = rarity::of(stack);
+    let sparkles = (rar >= SPARKLE_FROM).then(|| {
+        let n = match rar {
+            Rarity::Rare => 2,
+            Rarity::Epic => 3,
+            _ => 4,
+        };
+        (rar.colour(), n)
+    });
+    super::icon_fx::Wants { shimmer, sparkles }
+}
+
+/// Paints a stack's icon into `rect`, then the icon polish over it (enchant shimmer, rarity sparkles; see
+/// `icon_fx`). The polish is read from the stack, so every item gets it.
 pub fn paint_icon(p: &Painter, rect: Rect, stack: &Stack) {
     let t = texture(p.ctx(), stack);
     p.image(
@@ -121,6 +162,9 @@ pub fn paint_icon(p: &Painter, rect: Rect, stack: &Stack) {
         Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
         Color32::WHITE,
     );
+    super::icon_fx::decorate(p, rect, fx_wants(stack), &key(stack), || {
+        mask_texture(p.ctx(), stack).id()
+    });
 }
 
 /// Paints a stack's icon centred at `centre`, `half` points from the middle to an edge, turned by `tilt` radians.
@@ -773,14 +817,14 @@ const TOOL_OFFSET: Vec3 = Vec3::new(0.12, -0.3, 0.0);
 const TOOL_LIFT: Vec3 = Vec3::new(-0.05, 0.28, 0.12);
 /// Where the bow's grip sits in the hand's view axes (x right, y up, z toward the viewer, so forward is -z; blocks, from the fist): low at the
 /// right, as in a drawn bow's first-person view.
-const BOW_AT: [f32; 3] = [0.2, 0.35, 0.0];
+const BOW_AT: [f32; 3] = [-0.02, 0.33, 0.0];
 /// The point the arrow aims at (blocks, view axes from the fist): ahead and to the left of the grip, so the arrow runs
 /// from the lower right toward the crosshair.
-const BOW_AIM: [f32; 3] = [-0.5, 0.43, -0.4];
+const BOW_AIM: [f32; 3] = [0.091, 0.41, 0.630];
 /// How far the limbs lean from straight up (radians; negative leans the top toward the left, as a bow held counter-clockwise).
-const BOW_ROLL: f32 = -0.27;
+const BOW_ROLL: f32 = 0.25;
 /// The bow's size in the hand, against its model.
-const BOW_SCALE: f32 = 1.4;
+const BOW_SCALE: f32 = 1.0;
 
 /// The held bow's one first-person pose, in view axes about the fist. The arrow lies along the line from the grip to
 /// a point on the view's centre line, so it points where it will fly; the limbs stand across it (up, leaning a
@@ -1518,5 +1562,29 @@ mod pet_bench {
             let us = t.elapsed().as_secs_f64() * 1e6 / n as f64;
             println!("pet_bench {:24} {:5} tris {:6.2} us/frame", c.key, tris, us);
         }
+    }
+}
+
+#[cfg(test)]
+mod fx_tests {
+    use super::*;
+
+    #[test]
+    fn common_material_wants_nothing() {
+        let w = fx_wants(&Stack::Material {
+            key: "orvale:oak_log",
+            count: 1,
+        });
+        assert!(!w.shimmer);
+        assert!(w.sparkles.is_none());
+    }
+
+    #[test]
+    fn divine_gear_sparkles_with_four_stars() {
+        let w = fx_wants(&Stack::Gear(orvale_core::gameplay::item::Gear::new(
+            "orvale:rime_helmet",
+        )));
+        assert_eq!(w.sparkles.map(|s| s.1), Some(4));
+        assert!(!w.shimmer);
     }
 }

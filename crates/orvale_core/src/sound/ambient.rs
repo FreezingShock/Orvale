@@ -450,7 +450,7 @@ pub fn falls_level(falls: impl IntoIterator<Item = (f32, f32)>) -> f32 {
 }
 
 /// The overall level of the ambience against the World slider: well under footsteps and blocks.
-pub const LEVEL: f32 = 0.45;
+pub const LEVEL: f32 = 0.32;
 /// Seconds for the rain beds to move about two thirds of the way to a new level.
 const RAIN_EASE: f32 = 4.0;
 /// The open rain bed's level in a downpour, against 1 for the other beds (Nate, 12 Dec: rain was too heavy and loud).

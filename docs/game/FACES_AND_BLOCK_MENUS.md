@@ -39,7 +39,11 @@ use `menu/tooltip.rs`.
   (`containers/store.rs`). The saver only writes when a container changed (a dirty-checked saver, commit af1accb).
 - **Adding a block menu:** add a `Kind` and a `Layout`. The module comment says nothing else in that file changes.
   The panel drawing is in `crates/terrane_app/src/hud/`.
-- **Not checked:** the panel drawing for chests and furnaces on screen, and the furnace's burn and progress bars.
+- **Panel (12 Dec):** `crates/orvale_game/src/menu/container.rs`, opened by `Hud::use_block(id, cell)` on a right-click and
+  drawn in the shared well (`Face::Station`, `Hud::container_at`). Contents live in `Hud::containers`; all furnaces tick in
+  `App::frame` (`furnace::tick_all`); saved with the player autosave. Shift-click in the bag goes in via `hud::shift_click`.
+  Scripts: `containers_chest.input`, `containers_furnace.input` (delete `saves/` first).
+- **Not checked:** the panels on a real GPU or a Mac, and a real save and reload of `containers.dat`.
 
 ## Checks
 

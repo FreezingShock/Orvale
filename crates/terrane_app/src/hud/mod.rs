@@ -11,6 +11,7 @@ pub mod frame_graph;
 pub mod health;
 pub mod hide;
 pub mod hotbar;
+pub mod icon_fx;
 pub mod icons;
 pub mod item_title;
 pub mod model;
@@ -259,6 +260,8 @@ pub struct Hud {
     pub edge_rgb: [u8; 3],
     /// Seconds the glow holds at full before it starts to fade.
     pub edge_hold: f32,
+    /// The glow adds light (a crit: stays warm over any colour) instead of mixing over the picture.
+    pub edge_add: bool,
     /// Items waiting out an ability cooldown: the item key and the share of the cooldown left (1 just used, 0 ready).
     /// The hotbar shades each such item's cell from the bottom by that share.
     pub cooldowns: Vec<(&'static str, f32)>,
@@ -350,6 +353,10 @@ pub struct Hud {
     /// draws it (true from the open until the creative face is chosen).
     pub station: Option<orvale_core::gameplay::station::Station>,
     pub station_shown: bool,
+    /// Every chest and furnace in the world with what it holds (`orvale_core::containers`), and the one whose menu the
+    /// Pack is open on. The app ticks, saves and loads the map; the block menu draws and edits it.
+    pub containers: orvale_core::containers::Containers,
+    pub container_at: Option<orvale_core::containers::Pos>,
     /// The bag slot of the gear the block menu works on, and, for the anvil's second job, the slot given up.
     pub station_slot: Option<usize>,
     /// The enchanting table's picked row and level, as indexes into the offers the game lists.
@@ -399,6 +406,8 @@ pub struct Hud {
     pub slots: Vec<(Slot, Rect)>,
     /// Slots whose stack just landed, with how long ago (seconds). They pop in as the age runs out.
     pub pops: Vec<(Slot, f32)>,
+    /// Pickup bursts over slots that just gained a stack: the slot, seconds since, the item's colour (`icon_fx`).
+    pub bursts: Vec<(Slot, f32, [u8; 3])>,
     /// The stack under the pointer this frame, whose tooltip is drawn at the end of the frame.
     pub tip: Option<Stack>,
     /// Where a demo tooltip sits, for a capture. Unset, the tooltip sits at the pointer.
@@ -703,12 +712,27 @@ impl Hud {
     /// A right-click on block `id`: opens its menu when the block is a station. `None` when it is not one (the click
     /// goes on to place a block). `Some(grab)` when it opened: `Some(true)` when the Pack was shut and has opened, so
     /// the app takes the mouse off the world; `None` inside when the Pack was already open.
-    pub fn use_block(&mut self, id: BlockId) -> Option<Option<bool>> {
+    pub fn use_block(&mut self, id: BlockId, cell: [i32; 3]) -> Option<Option<bool>> {
+        use orvale_core::containers::{Container, Kind};
         use orvale_core::gameplay::station::Station;
+        if let Some(kind) = Kind::of_block(id) {
+            // A chest or furnace opens its own contents, made empty the first time it is opened.
+            let c = self
+                .containers
+                .entry(cell)
+                .or_insert_with(|| Container::new(kind));
+            if c.kind != kind {
+                *c = Container::new(kind);
+            }
+            self.station = None;
+            self.container_at = Some(cell);
+            return Some(self.open_station_face());
+        }
         let station = Station::of_block(id)?;
         let opened = if station.is_workbench() {
             // The crafting table is the book's Workbench page: the book turns to it the next frame it draws.
             self.book_jump = Some(BENCH_JUMP);
+            self.container_at = None;
             if self.pack_open && self.face == Face::Book {
                 None
             } else if self.pack_open {
@@ -720,20 +744,35 @@ impl Hud {
             }
         } else {
             self.station = Some(station);
-            self.station_shown = true;
-            self.station_slot = None;
-            self.station_row = 0;
-            self.station_level = 1;
-            self.station_note = None;
-            if self.pack_open {
-                self.set_face(Face::Station);
-                None
-            } else {
-                self.open_face(Face::Station);
-                Some(true)
-            }
+            self.container_at = None;
+            self.open_station_face()
         };
         Some(opened)
+    }
+
+    /// The chest or furnace the Pack is showing now: its place, or `None` when the Pack shows anything else.
+    pub fn open_container(&self) -> Option<orvale_core::containers::Pos> {
+        if self.pack_open && self.face == Face::Station && self.station_shown {
+            self.container_at
+        } else {
+            None
+        }
+    }
+
+    /// Resets the block menu's picks and shows the Station face (the shared well). Returns what `use_block` returns.
+    fn open_station_face(&mut self) -> Option<bool> {
+        self.station_shown = true;
+        self.station_slot = None;
+        self.station_row = 0;
+        self.station_level = 1;
+        self.station_note = None;
+        if self.pack_open {
+            self.set_face(Face::Station);
+            None
+        } else {
+            self.open_face(Face::Station);
+            Some(true)
+        }
     }
 
     /// Opens the Pack on `face`. When the Pack is already on screen (open, or still fading out) the face morphs in
@@ -1085,11 +1124,9 @@ impl Hud {
                 if now - flight.start < FLY_TIME {
                     return true;
                 }
-                let before: Vec<Option<Stack>> = (0..HOTBAR_SIZE)
-                    .map(|i| profile.inventory.get(i).cloned())
-                    .collect();
+                let before: Vec<Option<Stack>> = profile.inventory.slots().to_vec();
                 if profile.inventory.add_stack(d.stack.clone()).is_ok() {
-                    let changed = (0..HOTBAR_SIZE)
+                    let changed = (0..before.len())
                         .filter(|&i| before[i].as_ref() != profile.inventory.get(i))
                         .collect();
                     taken.push((model::colour(&d.stack), changed));
@@ -1234,8 +1271,16 @@ impl Hud {
         self.cues.push(orvale_core::pickup_fx::cue(step));
         self.pickup_bursts.push((centre.to_array(), rgb, step));
         for &i in changed {
-            self.pops.retain(|(s, _)| *s != Slot::Hotbar(i));
-            self.pops.push((Slot::Hotbar(i), 0.0));
+            // The bag's first keys are the hotbar's; the rest are Pack slots. Both pop, and both throw the burst.
+            let slot = if i < HOTBAR_SIZE {
+                Slot::Hotbar(i)
+            } else {
+                Slot::Bag(i)
+            };
+            self.pops.retain(|(s, _)| *s != slot);
+            self.pops.push((slot, 0.0));
+            self.bursts.retain(|(s, _, _)| *s != slot);
+            self.bursts.push((slot, 0.0, rgb));
         }
     }
 
@@ -1491,6 +1536,7 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
                         cooldown_shade(p, r, stack, &hud.cooldowns);
                     }
                 });
+                paint_burst(hud, &p, Slot::Hotbar(k), r);
                 if hovered == Some(k) {
                     if let Some(stack) = stack {
                         hud.tip = Some(stack.clone());
@@ -1591,15 +1637,35 @@ pub fn demo_look(name: &str) -> Option<[f32; 2]> {
 
 /// A soft glow in `rgb` along the four edges of `screen`, fading to clear toward the middle, at `k` (0 to 1) of its
 /// full strength. Drawn under every panel, so it never hides the HUD.
-pub(crate) fn edge_glow(ctx: &Context, screen: egui::Rect, rgb: [u8; 3], k: f32) {
-    use egui::{epaint::Mesh, Color32};
+pub(crate) fn edge_glow(ctx: &Context, screen: egui::Rect, rgb: [u8; 3], k: f32, add: bool) {
+    use egui::Color32;
     let a = (k.clamp(0.0, 1.0).powf(1.5) * 120.0) as u8;
-    let edge = Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], a);
-    let clear = Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], 0);
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::new("edge_glow"),
+    ));
+    if add {
+        // Warm over any ground: a deeper ember tint mixed in first pulls green toward orange, then the colour is
+        // added as light (premultiplied, zero alpha), so the edge glows rather than greying.
+        let tint = Color32::from_rgba_unmultiplied(0xE0, 0x5A, 0x28, (a as u16 * 3 / 5) as u8);
+        painter.add(edge_mesh(screen, tint));
+        let m = |c: u8| (c as u16 * a as u16 / 255) as u8;
+        painter.add(edge_mesh(
+            screen,
+            Color32::from_rgba_premultiplied(m(rgb[0]), m(rgb[1]), m(rgb[2]), 0),
+        ));
+    } else {
+        painter.add(edge_mesh(
+            screen,
+            Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], a),
+        ));
+    }
+}
+
+/// Four quads from the edges of `screen` (in `edge`) to a band 16% of its short side inward (clear).
+fn edge_mesh(screen: egui::Rect, edge: egui::Color32) -> egui::epaint::Mesh {
     let w = screen.width().min(screen.height()) * 0.16;
-    let inner = screen.shrink(w);
-    let (o, i) = (screen, inner);
-    // Outer and inner corners, clockwise from top left; each side is a quad from the outer edge to the inner one.
+    let (o, i) = (screen, screen.shrink(w));
     let outer = [
         o.left_top(),
         o.right_top(),
@@ -1612,22 +1678,17 @@ pub(crate) fn edge_glow(ctx: &Context, screen: egui::Rect, rgb: [u8; 3], k: f32)
         i.right_bottom(),
         i.left_bottom(),
     ];
-    let mut mesh = Mesh::default();
+    let mut mesh = egui::epaint::Mesh::default();
     for k in 0..4 {
         mesh.colored_vertex(outer[k], edge);
-        mesh.colored_vertex(inner[k], clear);
+        mesh.colored_vertex(inner[k], egui::Color32::TRANSPARENT);
     }
     for k in 0..4u32 {
         let n = (k + 1) % 4;
-        let (o0, i0, o1, i1) = (k * 2, k * 2 + 1, n * 2, n * 2 + 1);
-        mesh.add_triangle(o0, o1, i1);
-        mesh.add_triangle(o0, i1, i0);
+        mesh.add_triangle(k * 2, n * 2, n * 2 + 1);
+        mesh.add_triangle(k * 2, n * 2 + 1, k * 2 + 1);
     }
-    ctx.layer_painter(egui::LayerId::new(
-        egui::Order::Middle,
-        egui::Id::new("edge_glow"),
-    ))
-    .add(mesh);
+    mesh
 }
 
 /// Everything the HUD draws this frame: the hotbar, and the Pack above it while the Pack is open. The Pack's
@@ -1941,6 +2002,20 @@ pub fn pop_scale(hud: &Hud, slot: Slot) -> f32 {
         })
 }
 
+/// The pickup burst over `slot`, if one is still going (see `icon_fx::burst`). It draws over the slot's own painting.
+fn paint_burst(hud: &Hud, p: &Painter, slot: Slot, r: Rect) {
+    if !icon_fx::enabled() {
+        return;
+    }
+    if let Some((_, age, rgb)) = hud.bursts.iter().find(|(s, _, _)| *s == slot) {
+        let seed = match slot {
+            Slot::Hotbar(i) | Slot::Bag(i) => 977 * (i as u64 + 1),
+            _ => 1,
+        };
+        icon_fx::burst(p, r.center(), *rgb, *age, seed);
+    }
+}
+
 /// Paints one slot in the Pack or on the hotbar. It records the slot's rectangle for drops, draws it empty while a
 /// drag takes its stack, pops it in when a drop lands, and keeps its stack for a tooltip when the pointer is on it.
 #[allow(clippy::too_many_arguments)]
@@ -1963,6 +2038,7 @@ pub fn paint(
     };
     let scale = pop_scale(hud, slot);
     paint_slot_scaled(p, r, shown, selected, num, hovered, scale);
+    paint_burst(hud, p, slot, r);
     if hovered && hud.drag.is_none() {
         if let Some(stack) = stack {
             hud.tip = Some(stack.clone());
@@ -2143,6 +2219,23 @@ pub fn shift_click(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Sl
     }
     if pouch_shift(ctx, hud, profile, slot) {
         return true;
+    }
+    // With a chest or furnace open, a material in the bag goes into it (the rules are `containers`): the click is
+    // taken even when nothing fits, so it does not also shuffle the stack between the hotbar and the bag.
+    if let (Some(at), Slot::Bag(_) | Slot::Hotbar(_)) = (hud.open_container(), slot) {
+        if let Some(a) = slots::bag_of(slot, profile) {
+            if matches!(profile.inventory.get(a), Some(Stack::Material { .. })) {
+                let moved = hud
+                    .containers
+                    .get_mut(&at)
+                    .map_or(0, |c| c.shift_from_bag(&mut profile.inventory, a));
+                if moved > 0 {
+                    hud.cues.push(orvale_core::sound::Event::SlotClick);
+                    hud.pops.push((slot, 0.0));
+                }
+                return true;
+            }
+        }
     }
     if let Some(a) = slots::bag_of(slot, profile) {
         if shift_equip(ctx, hud, profile, a) {
@@ -2585,6 +2678,49 @@ pub fn rarity_capture_look(name: &str) -> Option<RarityLook> {
         .find(|l| l.capture_name() == look)
 }
 
+/// The `hud_iconfx_<surface>_t<ms>` captures: the bag and hotbar hold one item of each rarity plus two enchanted
+/// pieces, and the effects' clock is held `ms` milliseconds in, so a filmstrip of presets shows the animation.
+/// Surfaces: `hotbar`, `pack`, and `burst` (the hotbar with a pickup burst `ms` milliseconds old on every key).
+/// Called every frame; any other preset just frees the clock.
+pub fn iconfx_capture(hud: &mut Hud, profile: &mut Profile, name: &str) {
+    icon_fx::set_clock(None);
+    let Some(rest) = name.strip_prefix("hud_iconfx_") else {
+        return;
+    };
+    let Some((kind, ms)) = rest.split_once("_t") else {
+        return;
+    };
+    let t = ms.parse::<f32>().unwrap_or(0.0) / 1000.0;
+    {
+        enchant_demo(profile);
+        let enchanted: Vec<Stack> = profile
+            .inventory
+            .slots()
+            .iter()
+            .flatten()
+            .filter(|s| matches!(s, Stack::Gear(g) if !g.enchants.is_empty()))
+            .cloned()
+            .collect();
+        rarity_demo(profile);
+        // The crafting cells would hand their stacks back to the first free bag slots, so they are emptied.
+        hud.grid.iter_mut().for_each(|c| *c = None);
+        for (n, s) in enchanted.into_iter().enumerate() {
+            profile.inventory.set_slot(7 + n, Some(s.clone()));
+            profile.inventory.set_slot(HOTBAR_SIZE + n, Some(s));
+        }
+        profile.hotbar.select(8);
+    }
+    icon_fx::set_clock(Some(t));
+    if kind == "burst" {
+        hud.bursts = (0..HOTBAR_SIZE)
+            .filter_map(|k| {
+                let stack = profile.inventory.get(k)?;
+                Some((Slot::Hotbar(k), t, model::colour(stack)))
+            })
+            .collect();
+    }
+}
+
 /// Clears the bag and fills bag slots 0 to 6 with one item of each rarity, Common to Divine. Hotbar keys 1 to 7 are
 /// those slots (the hotbar is the bag's first nine slots). Divine and Mythic come from armour tiers 7 and 6 (gear climbs one rarity a tier).
 pub fn rarity_demo(profile: &mut Profile) {
@@ -2672,6 +2808,13 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
         *age += dt;
         *age < POP_TIME
     });
+    hud.bursts.retain_mut(|(_, age, _)| {
+        *age += dt;
+        *age < icon_fx::BURST_TIME
+    });
+    if !hud.bursts.is_empty() {
+        ctx.request_repaint();
+    }
     let (pointer, released) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_released()));
     if !hud.creative_open {
         hud.creative_trash = None;

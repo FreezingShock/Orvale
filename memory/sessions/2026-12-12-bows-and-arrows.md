@@ -48,3 +48,9 @@ Cause: the fixed pose went through an extra turn back into arm axes (`to_arm * M
 
 ## Roll 30 degrees counter-clockwise (Nate, 12:47 PT)
 `BOW_ROLL` 0.25 -> -0.27 (about the arrow axis; top limb leans left). Nate's "rotate 90 clockwise on X" was ambiguous: candidates A (45 deg yaw), B (straight ahead) and C (rolled 90) were shown; then he asked for 30 deg counter from A. Hand layer has weak perspective: an arrow aimed straight ahead shows as a pole, so the pose keeps a ~45 deg yaw.
+
+## Pose picked by Nate (13:06 PT): "flip panel 2"
+After "30 deg counter" (roll -0.27, #1115) he rejected it and asked for mockups; the 45 deg yaw "faced the player". He chose flip sheet panel 2: yaw 190 deg from forward-left (BOW_AIM [0.311, 0.43, 0.630], roll 0.25, grip [0.2, 0.35, 0.0]). Strip in /mnt/project-files/bows/fp_final_strip.png. The string and nock end loom large because the hand layer has real perspective; judge on GPU.
+
+## Fit at wide FOV (PC GPU check: bow half off the right edge at FOV 90)
+Same orientation (BOW_AIM keeps its direction), moved left and smaller: BOW_AT [-0.02, 0.33, 0.0], BOW_SCALE 1.0 (was [0.2, 0.35, 0.0], 1.4). The hand is drawn through its own 55 deg lens (`HAND_FOV_DEG`), so the game FOV does not move it; the real limit is the aspect ratio. Checked at FOV 90 on 16:9 and 4:3 (all three draw stages fit). Settings clamp FOV to 40-90.

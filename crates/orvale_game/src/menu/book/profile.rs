@@ -268,6 +268,7 @@ fn slot_face(p: &Painter, rect: Rect, hot: f32, pressed: bool, gold: bool, accen
             small: false,
             big: true,
             accent: Some(accent),
+            rarity: None,
         },
     );
     // Bevel and shine: a bright gloss over the top half, a light inner edge and a dark inner edge. The gloss and the
@@ -721,6 +722,7 @@ fn attrs_page(
                 small: false,
                 big: false,
                 accent: Some(stats::colour(*stat)),
+                rarity: None,
             },
         );
         // The stat's own 14 pixel icon, two points a pixel, centred in the slot.

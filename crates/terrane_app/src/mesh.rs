@@ -433,6 +433,14 @@ fn quad_tint(ground: &mut ground_color::GroundColor, q: u64, mask: u8) -> u32 {
 /// block coordinates (see `unit_hash`), so they fan out past the cell's edges and the cube outline is lost. Corners
 /// are in block units and the shader cuts the holes, as on leaf faces. The colour is the leaf's own flat palette colour and the season mode is the
 /// same, so a card matches the biome's leaves. Cards are double-sided (the leaf pipeline draws without culling).
+/// Stores a card's 9-bit thinning key in the three lowest mantissa bits of each coordinate (a shift of at most 7 ulp,
+/// about 0.0002 blocks at 256). `vs_main` reads it back, so which far cards thin does not depend on where the chunk
+/// sits in the pool or on the vertex layout (it used `vertex_index`, which differed between layouts).
+fn card_key_bits(p: [f32; 3], key: u32) -> [f32; 3] {
+    let f = |v: f32, bits: u32| f32::from_bits((v.to_bits() & !7) | (bits & 7));
+    [f(p[0], key), f(p[1], key >> 3), f(p[2], key >> 6)]
+}
+
 fn push_cards(
     out: &mut Vec<Vertex>,
     q: u64,
@@ -517,14 +525,19 @@ fn push_cards(
                     }
                     corner[idx] = p;
                 }
+                // The card's thinning key, 9 bits (`card_key_bits`), the same for all its corners and for any layout.
+                let thin = (unit_hash(key, salt + 3) * 512.0) as u32 & 511;
                 for ix in [0usize, 1, 2, 0, 2, 3] {
                     let p = corner[ix];
                     out.push(Vertex {
-                        pos: [
-                            origin[0] + p[0] * cell,
-                            origin[1] + p[1] * cell,
-                            origin[2] + p[2] * cell,
-                        ],
+                        pos: card_key_bits(
+                            [
+                                origin[0] + p[0] * cell,
+                                origin[1] + p[1] * cell,
+                                origin[2] + p[2] * cell,
+                            ],
+                            thin,
+                        ),
                         color: {
                             let t = tinted(rgb);
                             [

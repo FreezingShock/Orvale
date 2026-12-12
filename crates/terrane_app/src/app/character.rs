@@ -1002,6 +1002,16 @@ impl App {
                 let body = &self.player.body;
                 frame.particles(&self.character.particles, self.player.pos);
                 frame.particles(&self.water_fx.pool, self.player.pos);
+                frame.particles(self.ambient.pool(), self.player.pos);
+                for h in self.ambient.halos() {
+                    frame.halo(
+                        Vec3::from_array(h.pos),
+                        self.player.pos,
+                        h.radius,
+                        h.rgb,
+                        h.strength,
+                    );
+                }
                 frame.particles(&self.wind.leaves, self.player.pos);
                 let (stamina, exhausted) = (body.stamina, body.exhausted);
                 if self.sleep.is_none() {
@@ -1509,11 +1519,12 @@ impl App {
             "levelup" => fx::level_up(&mut pool, feet, [0xE8, 0x6A, 0x4A], 0.0),
             // The screen-edge glow alone, as a level up (`glow`) or a crit (`critglow`) shows it `pct`% through.
             "glow" | "critglow" => {
-                let (rgb, peak, hold) = if kind == "glow" {
-                    ([0xE8, 0x6A, 0x4A], 0.8, 0.0)
+                let (rgb, peak, hold, add) = if kind == "glow" {
+                    ([0xE8, 0x6A, 0x4A], 0.8, 0.0, false)
                 } else {
-                    (orvale_core::theme::GLOW, 0.75, 0.12)
+                    (super::frame::CRIT_GLOW, 0.75, 0.12, true)
                 };
+                self.hud.edge_add = add;
                 let fade = (share - hold).max(0.0) / super::frame::EDGE_FLASH;
                 self.hud.edge_rgb = rgb;
                 self.hud.edge_flash = (peak - fade).max(0.0);
@@ -3709,6 +3720,93 @@ impl App {
                     );
                 }
             }
+        }
+    }
+}
+
+/// The ambient life setting from the environment: 1 by default, `off` for 0, or a share from 0 to 1.
+pub(super) fn ambient_density_from_env() -> f32 {
+    match std::env::var("TERRANE_AMBIENT") {
+        Ok(v) if v == "off" => 0.0,
+        Ok(v) => v.parse::<f32>().map(|d| d.clamp(0.0, 1.0)).unwrap_or(1.0),
+        Err(_) => 1.0,
+    }
+}
+
+// ---- Ambient life: fireflies, leaves, motes, butterflies and birds (`orvale_core::ambient_life`) ----
+
+impl App {
+    /// One frame of ambient life. Nothing on the title screen or while dead.
+    pub(super) fn ambient_life(&mut self, dt: f32) {
+        if self.title_showing() || self.vitals.dead {
+            self.ambient.clear();
+            return;
+        }
+        let b = &self.player.body;
+        let scene = orvale_core::ambient_life::Scene {
+            dt,
+            eye: self.player.pos.to_array(),
+            yaw: self.player.yaw,
+            speed: (b.vel[0] * b.vel[0] + b.vel[2] * b.vel[2]).sqrt(),
+            sprinting: b.sprinting,
+            hour: self.sky.time.hour() as f32,
+            season: self.sky.time.season(&self.sky.cal),
+            open: self.surround.open,
+            leaves: self.surround.leaves,
+            submerged: b.submerged,
+            // The real wind (`wind.rs`): its direction and strength set the drift, so motes and leaves go with the grass.
+            wind: {
+                let w = self.wind.pack(&[]).wind;
+                let speed = 0.1 + 1.0 * w[2];
+                [w[0] * speed, w[1] * speed]
+            },
+            rain: false,
+        };
+        let terrain = &self.terrain;
+        // A capture run never looks around the eye (the sound's scan is off), so the trees' share stands in for the foliage.
+        let mut scene = scene;
+        if self.capture.is_some() {
+            let mut best = 0.0f32;
+            for k in 0..8 {
+                let a = k as f32 * std::f32::consts::FRAC_PI_4;
+                let c = terrain.column(
+                    (scene.eye[0] + a.cos() * 9.0) as i32,
+                    (scene.eye[2] + a.sin() * 9.0) as i32,
+                    0,
+                );
+                best = best.max(c.tree_density);
+            }
+            scene.leaves = (best * 2.5).min(1.0);
+        }
+        let mut ground = |x: i32, z: i32| {
+            let c = terrain.column(x, z, 0);
+            orvale_core::ambient_life::Ground {
+                top: c.height as f32 + 1.0,
+                biome: c.biome,
+                trees: c.tree_density,
+                grass: c.grass,
+                wet: c.height < c.water,
+            }
+        };
+        if self.ambient.is_empty() && self.capture.is_some() {
+            self.ambient.prewarm(&scene, 14.0, &mut ground);
+        } else {
+            self.ambient.update(&scene, &mut ground);
+        }
+        if std::env::var("TERRANE_AMBIENT_LOG").is_ok() {
+            use orvale_core::ambient_life::Kind;
+            let l = &self.ambient;
+            eprintln!(
+                "ambient: fireflies {} leaves {} motes {} butterflies {} birds {} cubes {} (leaves in scene {:.2}, hour {:.1})",
+                l.count(Kind::Firefly),
+                l.count(Kind::Leaf),
+                l.count(Kind::Mote),
+                l.count(Kind::Butterfly),
+                l.count(Kind::Bird),
+                l.pool().len(),
+                scene.leaves,
+                scene.hour
+            );
         }
     }
 }
