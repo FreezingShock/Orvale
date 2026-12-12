@@ -982,6 +982,16 @@ impl App {
                 frame.particles(&self.character.particles, self.player.pos);
                 frame.particles(&self.water_fx.pool, self.player.pos);
                 frame.particles(self.ambient.pool(), self.player.pos);
+                for h in self.ambient.halos() {
+                    frame.halo(
+                        Vec3::from_array(h.pos),
+                        self.player.pos,
+                        h.radius,
+                        h.rgb,
+                        h.strength,
+                    );
+                }
+                frame.particles(&self.wind.leaves, self.player.pos);
                 let (stamina, exhausted) = (body.stamina, body.exhausted);
                 if self.sleep.is_none() {
                     self.first_person_hand(&mut frame);
@@ -1456,7 +1466,10 @@ pub(crate) fn enchant_shot(name: &str) -> Option<([u8; 3], bool, f32)> {
 /// levelup, prints) and the share of one second to freeze at.
 pub(crate) fn juicy_shot(name: &str) -> Option<(&str, f32)> {
     let (kind, pct) = name.strip_prefix("juicy_")?.rsplit_once('_')?;
-    let ok = matches!(kind, "break" | "impact" | "crit" | "levelup" | "prints");
+    let ok = matches!(
+        kind,
+        "break" | "impact" | "crit" | "levelup" | "prints" | "glow" | "critglow"
+    );
     ok.then_some((kind, (pct.parse::<f32>().ok()? / 100.0).clamp(0.0, 1.0)))
 }
 
@@ -1483,6 +1496,19 @@ impl App {
             "impact" => fx::impact(&mut pool, feet, sand, 28.0),
             "crit" => fx::crit_burst(&mut pool, [feet[0], ground + 1.0, feet[2]]),
             "levelup" => fx::level_up(&mut pool, feet, [0xE8, 0x6A, 0x4A], 0.0),
+            // The screen-edge glow alone, as a level up (`glow`) or a crit (`critglow`) shows it `pct`% through.
+            "glow" | "critglow" => {
+                let (rgb, peak, hold) = if kind == "glow" {
+                    ([0xE8, 0x6A, 0x4A], 0.8, 0.0)
+                } else {
+                    (orvale_core::theme::GLOW, 0.75, 0.12)
+                };
+                let fade = (share - hold).max(0.0) / super::frame::EDGE_FLASH;
+                self.hud.edge_rgb = rgb;
+                self.hud.edge_flash = (peak - fade).max(0.0);
+                self.hud.edge_hold = 1.0;
+                return;
+            }
             _ => {
                 let right = [-fwd.z, 0.0, fwd.x];
                 for k in 0..8 {
@@ -3695,7 +3721,6 @@ impl App {
             return;
         }
         let b = &self.player.body;
-        let t = self.sky.time.days as f32;
         let scene = orvale_core::ambient_life::Scene {
             dt,
             eye: self.player.pos.to_array(),
@@ -3706,8 +3731,12 @@ impl App {
             open: self.surround.open,
             leaves: self.surround.leaves,
             submerged: b.submerged,
-            // A slow, gentle breeze that turns over the day. The weather work replaces this with the real wind.
-            wind: [0.35 + 0.3 * (t * 9.0).sin(), 0.2 * (t * 6.3).cos()],
+            // The real wind (`wind.rs`): its direction and strength set the drift, so motes and leaves go with the grass.
+            wind: {
+                let w = self.wind.pack(&[]).wind;
+                let speed = 0.1 + 1.0 * w[2];
+                [w[0] * speed, w[1] * speed]
+            },
             rain: false,
         };
         let terrain = &self.terrain;

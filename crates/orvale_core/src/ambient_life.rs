@@ -150,8 +150,19 @@ struct Critter {
     rgb: [u8; 3],
 }
 
+/// A soft round glow drawn facing the camera (a firefly's light).
+#[derive(Clone, Copy, Debug)]
+pub struct Halo {
+    pub pos: V3,
+    pub radius: f32,
+    pub rgb: [u8; 3],
+    /// 0 to 1, strongest at the middle.
+    pub strength: f32,
+}
+
 /// The ambient life round the eye, and the particles it makes this frame.
 pub struct Life {
+    halos: Vec<Halo>,
     list: Vec<Critter>,
     out: Pool,
     clock: f32,
@@ -265,6 +276,7 @@ impl Life {
     pub fn new() -> Life {
         Life {
             list: Vec::with_capacity(160),
+            halos: Vec::with_capacity(48),
             out: Pool::with_cap(1024),
             clock: 0.0,
             ctr: 1,
@@ -274,6 +286,11 @@ impl Life {
             last_eye: None,
             lookups: 0,
         }
+    }
+
+    /// The soft glows to draw this frame (fireflies).
+    pub fn halos(&self) -> &[Halo] {
+        &self.halos
     }
 
     /// The cubes and streaks to draw this frame.
@@ -296,6 +313,7 @@ impl Life {
     pub fn clear(&mut self) {
         self.list.clear();
         self.out.clear();
+        self.halos.clear();
         self.last_eye = None;
     }
 
@@ -634,6 +652,7 @@ impl Life {
     /// Rebuilds the pool: one cube or streak for each visible part.
     fn build(&mut self, s: &Scene) {
         self.out.clear();
+        self.halos.clear();
         let t = self.clock;
         for c in &self.list {
             let a = c.alpha;

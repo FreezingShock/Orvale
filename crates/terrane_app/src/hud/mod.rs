@@ -233,6 +233,8 @@ pub struct Hud {
     /// app sets and fades it (`App::flash_edges`).
     pub edge_flash: f32,
     pub edge_rgb: [u8; 3],
+    /// Seconds the glow holds at full before it starts to fade.
+    pub edge_hold: f32,
     /// Items waiting out an ability cooldown: the item key and the share of the cooldown left (1 just used, 0 ready).
     /// The hotbar shades each such item's cell from the bottom by that share.
     pub cooldowns: Vec<(&'static str, f32)>,
@@ -1449,7 +1451,7 @@ pub fn demo_look(name: &str) -> Option<[f32; 2]> {
 
 /// A soft glow in `rgb` along the four edges of `screen`, fading to clear toward the middle, at `k` (0 to 1) of its
 /// full strength. Drawn under every panel, so it never hides the HUD.
-fn edge_glow(ctx: &Context, screen: egui::Rect, rgb: [u8; 3], k: f32) {
+pub(crate) fn edge_glow(ctx: &Context, screen: egui::Rect, rgb: [u8; 3], k: f32) {
     use egui::{epaint::Mesh, Color32};
     let a = (k.clamp(0.0, 1.0).powf(1.5) * 120.0) as u8;
     let edge = Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], a);
@@ -1481,7 +1483,11 @@ fn edge_glow(ctx: &Context, screen: egui::Rect, rgb: [u8; 3], k: f32) {
         mesh.add_triangle(o0, o1, i1);
         mesh.add_triangle(o0, i1, i0);
     }
-    ctx.layer_painter(egui::LayerId::background()).add(mesh);
+    ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::new("edge_glow"),
+    ))
+    .add(mesh);
 }
 
 /// Everything the HUD draws this frame: the hotbar, and the Pack above it while the Pack is open. The Pack's
@@ -1555,9 +1561,6 @@ pub fn show(
             },
             &hotbar_look(),
         );
-    }
-    if hud.edge_flash > 0.0 {
-        edge_glow(ctx, screen, hud.edge_rgb, hud.edge_flash);
     }
     if std::env::var_os("TERRANE_DAMAGE_LAB").is_some() {
         let p = ctx.layer_painter(egui::LayerId::new(

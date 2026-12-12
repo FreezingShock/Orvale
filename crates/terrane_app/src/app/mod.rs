@@ -200,6 +200,12 @@ struct App {
     water_fx: crate::water_fx::WaterFx,
     /// Fireflies, falling leaves, sun motes, butterflies and birds (`ambient.rs`).
     ambient: orvale_core::ambient_life::Life,
+    /// Wind, the bending of plants round bodies and the leaf rattle after a hit on a tree (`wind.rs`).
+    wind: crate::wind::Wind,
+    /// Capture only: bodies a preset puts on the plants (`+push=x_y_z`).
+    wind_preview: Vec<[f32; 3]>,
+    /// Capture only: a body stands on the ground the crosshair is on (`+pushaim=`).
+    wind_aim: bool,
     /// How loud the falls near the eye are this frame (`sound::ambient::falls_level`), for the ambience.
     falls_loud: f32,
     /// Splashes from the world thread waiting to play: where, and how hard (0 to 1).
@@ -427,6 +433,9 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
             }
             l
         },
+        wind: crate::wind::Wind::new(),
+        wind_preview: Vec::new(),
+        wind_aim: false,
         falls_loud: 0.0,
         splashes: Vec::new(),
         mode: orvale_core::mode::ModeLog::default(),
