@@ -2216,6 +2216,23 @@ impl App {
                 .arrow_for_capture(bow.to_array(), target.to_array(), 0.14);
             return;
         }
+        if base == "mob_bow_side" {
+            // The same three draws loosed across the view, so each arrow is seen side-on: its shaft must lie along its
+            // path and tip down with the arc.
+            let from = eye + fwd * 4.5 - right * 4.0 - Vec3::Y * 0.4;
+            for (stage, lift) in [(0usize, 0.3_f32), (1, 0.22), (2, 0.15)] {
+                let dir = (right + Vec3::Y * lift).normalize();
+                let start = from + fwd * (1.1 * stage as f32);
+                let flown = [0.45_f32, 0.3, 0.2][stage];
+                self.creatures.player_arrow_for_capture(
+                    stage,
+                    start.to_array(),
+                    dir.to_array(),
+                    flown,
+                );
+            }
+            return;
+        }
         if base == "mob_bow" {
             // The player's three draw stages in the air side by side (low, medium, full: the full draw flies flattest
             // and furthest), each with its trail, a zombie they are loosed at, and one arrow standing in the ground to

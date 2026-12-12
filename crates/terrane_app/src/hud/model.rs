@@ -768,10 +768,34 @@ fn grip_first(held: &HeldMesh, to_arm: Mat4) -> Mat4 {
 const TOOL_OFFSET: Vec3 = Vec3::new(0.12, -0.3, 0.0);
 /// How far a tool moves in a full swing (view axes, blocks): up and forward, so the head stays on screen as it chops.
 const TOOL_LIFT: Vec3 = Vec3::new(-0.05, 0.28, 0.12);
-/// The bow's one first-person turn (pitch, yaw, roll) and offset: limbs up and to the left, the string side toward
-/// the eye, the arrow aimed at the crosshair.
-const BOW_VIEW_ROT: [f32; 3] = [0.12, -0.9, 0.55];
-const BOW_VIEW_POS: [f32; 3] = [-0.1, 0.22, -0.05];
+/// Where the bow's grip sits in the hand's view axes (x right, y up, z toward the viewer, so forward is -z; blocks, from the fist): low at the
+/// right, as in a drawn bow's first-person view.
+const BOW_AT: [f32; 3] = [-0.1, 0.4, 0.0];
+/// The point the arrow aims at (blocks, view axes from the fist): ahead and to the left of the grip, so the arrow runs
+/// from the lower right toward the crosshair.
+const BOW_AIM: [f32; 3] = [-0.7, 0.5, -0.22];
+/// How far the limbs lean clockwise from straight up (radians), so the top limb tips toward the right.
+const BOW_ROLL: f32 = 0.3;
+/// The bow's size in the hand, against its model.
+const BOW_SCALE: f32 = 1.4;
+
+/// The held bow's one first-person pose, in view axes about the fist. The arrow lies along the line from the grip to
+/// a point on the view's centre line, so it points where it will fly; the limbs stand across it (up, leaning a
+/// little right); the model's -x (toward its belly and the arrow's head) is that line. It never changes between rest
+/// and the draw: only the string and arrow move.
+fn bow_pose() -> Mat4 {
+    let at = Vec3::from(BOW_AT);
+    let d = (Vec3::from(BOW_AIM) - at).normalize();
+    let up = (Vec3::Y - d * Vec3::Y.dot(d)).normalize();
+    let right = d.cross(up);
+    let limb = up * BOW_ROLL.cos() + right * BOW_ROLL.sin();
+    let x = -d;
+    let z = x.cross(limb);
+    Mat4::from_translation(at)
+        * Mat4::from_cols(x.extend(0.0), limb.extend(0.0), z.extend(0.0), glam::Vec4::W)
+        * Mat4::from_scale(Vec3::splat(BOW_SCALE))
+}
+
 /// How much larger a first-person tool is drawn than the item model.
 const TOOL_SCALE: f32 = 1.2;
 
@@ -958,18 +982,11 @@ fn held_matrix(
 
 fn held_grip(held: &HeldMesh, first: Option<Mat4>, arc: f32, beat: &Beat) -> Mat4 {
     match first {
+        // The item's own axes go straight into view axes (as `grip_first` does): no turn back into the arm's.
+        Some(to_arm) if held.bow => to_arm * bow_pose(),
         Some(to_arm) => {
             // The swing turns the item in view axes before the view is turned into the arm's.
             let g = grip_first(&held, to_arm);
-            // A bow never turns or flips: one fixed pose at rest and through the draw. Only the string and the
-            // arrow move (drawn each frame), so the frame's outline stays identical.
-            let fixed = Beat {
-                view_rot: BOW_VIEW_ROT,
-                view_pos: BOW_VIEW_POS,
-                ..Beat::default()
-            };
-            let beat = if held.bow { &fixed } else { beat };
-            let arc = if held.bow { 0.0 } else { arc };
             let turn = to_arm * view_turn(beat) * swing_turn(&held, arc) * to_arm.inverse();
             let moved = Vec3::from_array(beat.view_pos);
             if held.form == Form::Tool {
@@ -1144,6 +1161,20 @@ fn build_held(stack: &Stack) -> HeldMesh {
     }
     let mut boxes = boxes(&look);
     let mut grip = grip_point(&look);
+    // A bow is held at its handle, the middle of the hand-coloured voxels.
+    if let Stack::Gear(g) = stack {
+        if let Some(def) = orvale_core::bow::def(g.item) {
+            let hands: Vec<&Bx> = boxes.iter().filter(|b| b.rgb == def.look.grip).collect();
+            if !hands.is_empty() {
+                let n = hands.len() as f32;
+                let mut c = Vec3::ZERO;
+                for b in &hands {
+                    c += (Vec3::from(b.min) + Vec3::from(b.max)) * 0.5 / n;
+                }
+                grip = c;
+            }
+        }
+    }
     if item_look::holds_mirrored(stack) {
         mirror_about_handle(&look, &mut boxes, &mut grip);
     }

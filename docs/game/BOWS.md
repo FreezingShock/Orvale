@@ -30,6 +30,6 @@ knockback 4.5. Gravity 16 b/s squared. Damage is scaled by Strength like a melee
 
 ## Checks
 
-Presets `mob_bow` (three stages in the air with trails, a stuck arrow, a zombie), `hand_hold_oak_bow`,
+Presets `mob_bow_side` (the same flights seen side-on: shafts lie along their paths), `mob_bow` (three stages in the air with trails, a stuck arrow, a zombie), `hand_hold_oak_bow`,
 `hand_hold_oak_bow__bow_s60` (the draw pose pinned), `combat_bow`, `hand_hold_arrow`. Script
 `docs/workflow/input-scripts/bow_draw_fire.input` (needs `cheats = true`).
