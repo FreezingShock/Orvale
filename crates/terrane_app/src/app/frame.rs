@@ -1789,6 +1789,22 @@ impl orvale_core::creatures::World for MobWorld<'_> {
     fn biome(&mut self, x: i32, z: i32) -> terrane_core::terrain::Biome {
         self.terrain.column(x, z, 0).biome
     }
+    fn open_sky(&mut self, x: i32, y: i32, z: i32) -> bool {
+        // Chunks of open sky are never sent, so one that has not arrived counts as air here.
+        let top = terrane_core::WORLD_CHUNKS_Y * terrane_core::CS as i32;
+        (y.max(0)..top.min(y + 64)).all(|ry| !self.collision.solid_at(x, ry, z))
+    }
+    fn dark(&mut self, x: i32, y: i32, z: i32) -> bool {
+        // In the dark: three or more blocks under the generated surface (a cave), with a roof of at least three solid
+        // blocks over the head. Tree crowns stand above the surface, so they never count.
+        if y > self.terrain.column(x, z, 0).height - 3 {
+            return false;
+        }
+        (y + 2..y + 18)
+            .filter(|&ry| self.collision.solid_at(x, ry, z))
+            .count()
+            >= 3
+    }
 }
 
 impl App {
@@ -1834,6 +1850,13 @@ impl App {
             spawning: self.capture.is_none()
                 && !self.title_showing()
                 && self.mode.mode().can_interact(),
+            player_vel: self.player.body.vel,
+            // Hostiles hunt a survival player who is up and about.
+            target: !self.mode.mode().is_creative()
+                && !self.vitals.dead
+                && !frozen
+                && !self.player.flying(),
+            daylight: self.sky.time.daylight(&self.sky.cal),
         };
         // Unloaded ground is solid for creatures even while the player flies (flight reads it as air).
         let air = self.collision.unloaded_air;
@@ -1849,13 +1872,45 @@ impl App {
         self.collision.unloaded_air = air;
         for e in events {
             match e {
-                Event::Gone { at, fleece, .. } => {
-                    let rgb = orvale_core::creatures::look::fleece_rgb(fleece);
+                Event::Gone { kind, at, fleece } => {
+                    use orvale_core::creatures::Kind;
+                    let rgb = match kind {
+                        Kind::Sheep => orvale_core::creatures::look::fleece_rgb(fleece),
+                        Kind::Zombie => [0x56, 0x64, 0x8C],
+                        Kind::Skeleton => [0xE8, 0xE0, 0xCE],
+                    };
                     self.character.break_burst(Vec3::from(at), rgb);
                 }
                 Event::Regrown { at } => self.character.sprout(Vec3::from(at), 6),
-                // The calls wait for their sound (asked of the sound thread).
-                Event::Call { .. } => {}
+                Event::PlayerHit {
+                    amount,
+                    from,
+                    knock,
+                    ..
+                } => self.hostile_hit(amount, from, knock),
+                Event::Burn { at } => {
+                    orvale_core::creatures::fx::flames(&mut self.character.particles, at);
+                }
+                Event::ArrowStuck { at } => {
+                    orvale_core::creatures::fx::arrow_thud(&mut self.character.particles, at);
+                    self.creature_sound(orvale_core::sound::Creature::ArrowHit, at);
+                }
+                Event::Call { kind, at } => {
+                    use orvale_core::creatures::Kind;
+                    use orvale_core::sound::Creature as C;
+                    let c = match kind {
+                        Kind::Sheep => C::SheepCall,
+                        Kind::Zombie => C::ZombieGroan,
+                        Kind::Skeleton => C::SkeletonRattle,
+                    };
+                    self.creature_sound(c, at);
+                }
+                Event::Shot { at } => {
+                    self.creature_sound(orvale_core::sound::Creature::BowShoot, at);
+                }
+                Event::Ignite { at } => {
+                    self.creature_sound(orvale_core::sound::Creature::MobBurn, at);
+                }
             }
         }
         self.creatures.aimed = if self.capture.is_some() {
@@ -1894,6 +1949,47 @@ impl App {
         let fwd = Vec3::new(yaw.cos(), 0.0, yaw.sin());
         let right = Vec3::new(-fwd.z, 0.0, fwd.x);
         let facing = |a: f32| (yaw + std::f32::consts::PI + a).rem_euclid(std::f32::consts::TAU);
+        let base = name.split('+').next().unwrap_or(name);
+        if base == "mob_hostiles" || base == "mob_fight" {
+            // (kind, ahead, across, turn, alert, strike, draw)
+            let scene: &[(Kind, f32, f32, f32, bool, f32, f32)] = if base == "mob_fight" {
+                &[
+                    (Kind::Zombie, 3.6, -0.3, 0.0, true, 0.55, 0.0),
+                    (Kind::Skeleton, 8.0, 2.6, 0.15, true, 0.0, 0.8),
+                ]
+            } else {
+                &[
+                    (Kind::Zombie, 5.2, -2.0, 0.25, true, 0.0, 0.0),
+                    (Kind::Skeleton, 6.8, 1.9, -0.2, true, 0.0, 1.0),
+                    (Kind::Zombie, 9.5, 0.4, 1.4, false, 0.0, 0.0),
+                    (Kind::Skeleton, 10.5, -3.6, 2.4, false, 0.0, 0.0),
+                ]
+            };
+            for &(kind, ahead, across, turn, alert, strike, draw) in scene {
+                let feet = floor_of(&self.collision, eye + fwd * ahead + right * across);
+                if let Some(id) = self.creatures.summon(kind, feet.to_array(), Fleece::Cream) {
+                    if base == "mob_fight" && kind == Kind::Zombie {
+                        let _ =
+                            self.creatures
+                                .hit(id, 9.0, (eye - fwd * 2.0).to_array(), false, 0.0);
+                    }
+                    self.creatures
+                        .pose_hostile_for_capture(id, facing(turn), alert, strike, draw);
+                }
+            }
+            // An arrow in the air from the drawing skeleton, flying across the view (seen side on, as a dodge sees it).
+            let (bow_ahead, bow_across) = if base == "mob_fight" {
+                (8.0, 2.6)
+            } else {
+                (6.8, 1.9)
+            };
+            let bow = floor_of(&self.collision, eye + fwd * bow_ahead + right * bow_across)
+                + Vec3::Y * 1.45;
+            let target = eye + fwd * 3.0 - right * 4.0 - Vec3::Y * 1.0;
+            self.creatures
+                .arrow_for_capture(bow.to_array(), target.to_array(), 0.14);
+            return;
+        }
         // (ahead, across, fleece, turn, grazing, shorn)
         let scene: &[(f32, f32, Fleece, f32, bool, bool)] = match name {
             "mob_sheep_hurt" => &[(4.2, 0.0, Fleece::Cream, 0.7, false, false)],
@@ -2023,12 +2119,17 @@ impl App {
 
     /// What a landed hit gives: the soft knock of wool, and on a kill the drops, the Collection, Combat XP and a puff.
     fn on_struck(&mut self, s: orvale_core::creatures::Struck) {
-        let wool_block = orvale_core::blocks::REGISTRY.id_of("white_wool");
-        if self.capture.is_none() {
-            if let Some(sound) = wool_block.and_then(orvale_core::sound::hit) {
-                self.audio.play(sound, self.settings.world_gain());
-            }
-        }
+        use orvale_core::creatures::Kind;
+        use orvale_core::sound::Creature as C;
+        let sound = match (s.kind, s.killed) {
+            (Kind::Sheep, false) => C::SheepHurt,
+            (Kind::Sheep, true) => C::SheepDeath,
+            (Kind::Zombie, false) => C::ZombieHurt,
+            (Kind::Zombie, true) => C::ZombieDeath,
+            (Kind::Skeleton, false) => C::SkeletonHurt,
+            (Kind::Skeleton, true) => C::SkeletonDeath,
+        };
+        self.creature_sound(sound, s.at);
         if !s.killed {
             return;
         }
@@ -2038,10 +2139,51 @@ impl App {
         let combat = orvale_core::buttons::Skill::Combat.index();
         self.profile.buttons.skill_xp[combat] =
             self.profile.buttons.skill_xp[combat].saturating_add(s.xp);
-        if self.capture.is_none() {
-            if let Some(sound) = wool_block.and_then(orvale_core::sound::broke) {
-                self.audio.play(sound, self.settings.world_gain());
-            }
+    }
+
+    /// A creature's sound from `at`: panned by where it is across the view, and quieter with distance (silent past
+    /// 40 blocks). Nothing in a capture run.
+    fn creature_sound(&mut self, c: orvale_core::sound::Creature, at: [f32; 3]) {
+        if self.capture.is_some() {
+            return;
+        }
+        let sound = orvale_core::sound::Sound::Creature(c);
+        let eye = self.camera_eye();
+        let (_, right, _) = self.frame_view();
+        let to = Vec3::from(at) - eye;
+        let dist = to.length();
+        if dist > 40.0 {
+            return;
+        }
+        let pan = if dist > 0.5 {
+            (to / dist).dot(right).clamp(-1.0, 1.0) * 0.8
+        } else {
+            0.0
+        };
+        let falloff = 1.0 / (1.0 + dist / 8.0) * (1.0 - dist / 40.0);
+        let gain = self.settings.gain_for(sound.category()) * falloff;
+        self.audio.play_panned(sound, gain, pan);
+    }
+
+    /// A hostile's blow or arrow on the player: Ward, then Defense (in `hurt`), and a push away from where it came
+    /// from. A push off a ledge is a fall like any other, so Fall Guard applies when the body lands.
+    fn hostile_hit(&mut self, amount: f32, from: [f32; 3], knock: f32) {
+        use orvale_core::health;
+        use orvale_core::stats::{totals, Stat};
+        if self.mode.mode().is_creative() || self.vitals.dead {
+            return;
+        }
+        let t = totals(&self.profile);
+        let max = health::max_health(&t);
+        self.hurt(health::warded(amount, &t), t.get(Stat::Defense), max);
+        let body = &mut self.player.body;
+        let (dx, dz) = (body.feet[0] - from[0], body.feet[2] - from[2]);
+        let len = (dx * dx + dz * dz).sqrt();
+        if len > 1e-3 && knock > 0.0 {
+            body.vel[0] = dx / len * knock;
+            body.vel[2] = dz / len * knock;
+            body.vel[1] = body.vel[1].max(4.0);
+            body.on_ground = false;
         }
     }
 
@@ -2085,11 +2227,8 @@ impl App {
         }
         self.character.hand.strike();
         self.player.act_strike = true;
-        if self.capture.is_none() {
-            let wool_block = orvale_core::blocks::REGISTRY.id_of("white_wool");
-            if let Some(sound) = wool_block.and_then(orvale_core::sound::broke) {
-                self.audio.play(sound, self.settings.world_gain());
-            }
+        if let Some(at) = at {
+            self.creature_sound(orvale_core::sound::Creature::Shear, at);
         }
         true
     }
@@ -2097,16 +2236,19 @@ impl App {
     /// Adds the creatures to this frame's figures. Their models are meshed on first use.
     pub(super) fn draw_creatures(&mut self, frame: &mut crate::actor::Frame) {
         use orvale_core::creatures::look::{rig, LookKey};
-        if self.creatures.is_empty() {
+        if self.creatures.is_empty() && self.creatures.arrow_count() == 0 {
             return;
         }
         let eye = self.camera_eye();
         let (fwd, _, _) = self.frame_view();
+        // Every look, then the arrow last.
+        let arrow_model = LookKey::all().len();
         let crowd = self.crowd.get_or_insert_with(|| {
-            let rigs: Vec<_> = LookKey::all().into_iter().map(rig).collect();
-            crate::crowd::Crowd::new(&rigs)
+            let mut rigs: Vec<_> = LookKey::all().into_iter().map(rig).collect();
+            rigs.push(orvale_core::creatures::humanoid::arrow());
+            crate::crowd::Crowd::new(&rigs, &orvale_core::creatures::look::glow())
         });
-        let figures: Vec<crate::crowd::Figure> = self
+        let mut figures: Vec<crate::crowd::Figure> = self
             .creatures
             .shown()
             .into_iter()
@@ -2115,9 +2257,20 @@ impl App {
                 pose: s.pose,
                 feet: Vec3::from(s.feet),
                 flash: s.flash,
-                radius: 0.55,
+                radius: if s.look.kind.hostile() { 0.4 } else { 0.55 },
             })
             .collect();
+        figures.extend(
+            self.creatures
+                .arrows()
+                .map(|(at, dir)| crate::crowd::Figure {
+                    model: arrow_model,
+                    pose: orvale_core::creatures::humanoid::arrow_pose(dir),
+                    feet: Vec3::from(at),
+                    flash: 0.0,
+                    radius: 0.0,
+                }),
+        );
         let collision = &self.collision;
         let drawn = crate::crowd::draw(frame, crowd, &figures, eye, fwd, |p| {
             collision.ground_under([p.x, p.y + 0.5, p.z])

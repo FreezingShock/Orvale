@@ -43,11 +43,7 @@ impl World for Flat {
 }
 
 fn senses(at: [f32; 3]) -> Senses {
-    Senses {
-        player: at,
-        lure: false,
-        spawning: true,
-    }
+    Senses::at(at)
 }
 
 fn run(c: &mut Creatures, w: &mut Flat, s: &Senses, secs: f32) -> Vec<Event> {
@@ -346,4 +342,258 @@ fn a_herd_that_lost_sheep_comes_back_smaller_until_it_rests() {
     run(&mut c, &mut w, &senses(OUT), 1.2);
     let now = c.iter().filter(|s| s.herd == Some(cell)).count();
     assert_eq!(now, size - 1);
+}
+
+// ---- Hostiles ----
+
+fn night(at: [f32; 3]) -> Senses {
+    Senses {
+        daylight: 0.0,
+        ..senses(at)
+    }
+}
+
+fn hits(ev: &[Event], kind: Kind) -> Vec<f32> {
+    ev.iter()
+        .filter_map(|e| match e {
+            Event::PlayerHit {
+                kind: k, amount, ..
+            } if *k == kind => Some(*amount),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn hostiles_come_out_at_night_far_from_spawn_and_hold_their_caps() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let s = Senses {
+        target: false,
+        ..night(OUT)
+    };
+    run(&mut c, &mut w, &s, 40.0);
+    let n = |k: Kind| c.iter().filter(|x| x.kind == k).count();
+    assert!(
+        n(Kind::Zombie) > 0 && n(Kind::Skeleton) > 0,
+        "{} {}",
+        n(Kind::Zombie),
+        n(Kind::Skeleton)
+    );
+    assert!(n(Kind::Zombie) <= ZOMBIE_CAP && n(Kind::Skeleton) <= SKELETON_CAP);
+    for h in c.iter().filter(|x| x.kind.hostile()) {
+        let d = h.level_dist(OUT);
+        // They spawn 22 to 44 blocks out, then wander.
+        assert!(d <= HOSTILE_FAR + 15.0, "{d}");
+        assert!(h.body.on_ground);
+    }
+}
+
+#[test]
+fn no_hostiles_by_day_and_none_near_spawn_at_night() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    run(&mut c, &mut w, &senses(OUT), 20.0);
+    assert!(c.iter().all(|x| !x.kind.hostile()));
+    let mut c = Creatures::new(7);
+    let near = [12.0, 61.0, 8.0];
+    run(
+        &mut c,
+        &mut w,
+        &Senses {
+            target: false,
+            ..night(near)
+        },
+        30.0,
+    );
+    for h in c.iter().filter(|x| x.kind.hostile()) {
+        let d = (h.body.feet[0].powi(2) + h.body.feet[2].powi(2)).sqrt();
+        assert!(d >= HOSTILE_CLEAR - 1.0, "a hostile {d} blocks from spawn");
+    }
+}
+
+#[test]
+fn hostiles_burn_and_die_in_the_morning_and_give_no_drops() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    c.summon(Kind::Zombie, [OUT[0] + 30.0, 61.0, OUT[2]], Fleece::Cream);
+    c.summon(Kind::Skeleton, [OUT[0], 61.0, OUT[2] + 30.0], Fleece::Cream);
+    let s = Senses {
+        spawning: false,
+        target: false,
+        ..senses(OUT)
+    };
+    let ev = run(&mut c, &mut w, &s, BURN_TIME + DEATH_TIME + 1.0);
+    assert!(c.is_empty(), "{} left", c.len());
+    assert!(
+        ev.iter()
+            .filter(|e| matches!(e, Event::Burn { .. }))
+            .count()
+            >= 10
+    );
+    // Water puts the fire out: a zombie standing in the sea does not burn.
+    let mut c = Creatures::new(7);
+    let mut sea = Flat {
+        floor: 44,
+        ..Flat::meadow()
+    };
+    let id = c
+        .summon(Kind::Zombie, [OUT[0] + 20.0, 45.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    run(&mut c, &mut sea, &s, 1.0);
+    assert!(!c.get(id).unwrap().burning());
+}
+
+#[test]
+fn a_zombie_hunts_the_player_and_hits_for_eight() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let id = c
+        .summon(Kind::Zombie, [OUT[0] + 9.0, 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    let s = Senses {
+        spawning: false,
+        ..night(OUT)
+    };
+    let ev = run(&mut c, &mut w, &s, 8.0);
+    let h = hits(&ev, Kind::Zombie);
+    assert!(!h.is_empty(), "never swung");
+    assert!(h.iter().all(|&a| a == ZOMBIE_HIT));
+    // Swings are spaced, not one a tick.
+    assert!(h.len() <= 8, "{} swings in 8 s", h.len());
+    assert!(c.get(id).unwrap().level_dist(OUT) < 2.0);
+    // No target (creative, a menu, dead): it lets the player be.
+    let mut c = Creatures::new(7);
+    c.summon(Kind::Zombie, [OUT[0] + 3.0, 61.0, OUT[2]], Fleece::Cream);
+    let calm = Senses { target: false, ..s };
+    assert!(hits(&run(&mut c, &mut w, &calm, 5.0), Kind::Zombie).is_empty());
+}
+
+#[test]
+fn a_zombie_finds_its_way_round_a_wall() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    // A wall two blocks high and seven wide between the zombie and the player.
+    let wx = OUT[0] as i32 + 4;
+    for z in -3..=3 {
+        for y in 61..=62 {
+            w.walls.push([wx, y, OUT[2] as i32 + z]);
+        }
+    }
+    c.summon(
+        Kind::Zombie,
+        [OUT[0] + 8.5, 61.0, OUT[2] + 0.5],
+        Fleece::Cream,
+    );
+    let s = Senses {
+        spawning: false,
+        ..night(OUT)
+    };
+    let ev = run(&mut c, &mut w, &s, 20.0);
+    assert!(!hits(&ev, Kind::Zombie).is_empty(), "stuck behind the wall");
+}
+
+#[test]
+fn a_skeleton_keeps_its_distance_and_its_arrows_hit_for_ten() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let id = c
+        .summon(Kind::Skeleton, [OUT[0] + 3.0, 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    let s = Senses {
+        spawning: false,
+        ..night(OUT)
+    };
+    let ev = run(&mut c, &mut w, &s, 12.0);
+    let shots = ev
+        .iter()
+        .filter(|e| matches!(e, Event::Shot { .. }))
+        .count();
+    assert!(shots >= 3, "{shots} shots");
+    let h = hits(&ev, Kind::Skeleton);
+    assert!(
+        h.len() * 2 >= shots,
+        "{} of {shots} arrows hit a player standing still",
+        h.len()
+    );
+    assert!(h.iter().all(|&a| a == ARROW_DAMAGE));
+    let d = c.get(id).unwrap().level_dist(OUT);
+    assert!((5.0..=11.0).contains(&d), "kept {d} blocks away");
+}
+
+#[test]
+fn arrows_fall_stick_in_blocks_and_go_after_a_while() {
+    let mut w = Flat::meadow();
+    w.walls.extend((61..=65).map(|y| [410, y, 400]));
+    let mut a =
+        arrow::Arrow::aimed(1, [400.5, 62.5, 400.5], [410.5, 62.5, 400.5], [0.0; 2]).unwrap();
+    let mut stuck = false;
+    for _ in 0..60 {
+        if a.step(&mut w, None) == arrow::Flight::Stuck {
+            stuck = true;
+            break;
+        }
+    }
+    assert!(stuck);
+    assert!((a.pos[0] - 410.0).abs() < 0.5, "{:?}", a.pos);
+    while !a.done() {
+        a.step(&mut w, None);
+    }
+    assert!(a.age > arrow::STUCK_TIME);
+    // A long shot arcs: it rises before it falls, and still lands near the mark.
+    let mut a =
+        arrow::Arrow::aimed(1, [400.5, 62.0, 400.5], [425.5, 62.0, 400.5], [0.0; 2]).unwrap();
+    assert!(a.vel[1] > 0.0);
+    let mut open = Flat::meadow();
+    let target = [425.2, 61.0, 400.2, 425.8, 62.8, 400.8];
+    let mut hit = false;
+    for _ in 0..90 {
+        if a.step(&mut open, Some(target)) == arrow::Flight::Hit {
+            hit = true;
+            break;
+        }
+    }
+    assert!(hit, "missed, at {:?}", a.pos);
+}
+
+#[test]
+fn a_hit_turns_a_hostile_on_whoever_hit_it() {
+    let mut c = Creatures::new(7);
+    let id = c.summon(Kind::Zombie, OUT, Fleece::Cream).unwrap();
+    let st = c
+        .hit(id, 10.0, [OUT[0] - 2.0, 61.0, OUT[2]], false, 0.0)
+        .unwrap();
+    assert_eq!(st.wool, 0);
+    assert!(matches!(c.get(id).unwrap().mind, Mind::Hunt { .. }));
+    let st = c.hit(id, 100.0, OUT, false, 0.0);
+    assert!(st.is_none(), "inside the hit cooldown");
+    let mut w = Flat::meadow();
+    run(
+        &mut c,
+        &mut w,
+        &Senses {
+            spawning: false,
+            ..night(OUT)
+        },
+        0.5,
+    );
+    let st = c.hit(id, 100.0, OUT, false, 0.0).unwrap();
+    assert!(st.killed && st.wool == 0 && st.xp == Kind::Zombie.def().xp);
+}
+
+#[test]
+fn bodies_on_one_spot_push_apart() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let a = c.summon(Kind::Zombie, OUT, Fleece::Cream).unwrap();
+    let b = c.summon(Kind::Zombie, OUT, Fleece::Cream).unwrap();
+    let s = Senses {
+        spawning: false,
+        target: false,
+        ..night([OUT[0] + 50.0, 61.0, OUT[2]])
+    };
+    run(&mut c, &mut w, &s, 1.0);
+    let (pa, pb) = (c.get(a).unwrap().body.feet, c.get(b).unwrap().body.feet);
+    let d = ((pa[0] - pb[0]).powi(2) + (pa[2] - pb[2]).powi(2)).sqrt();
+    assert!(d > 0.45, "still {d} apart");
 }

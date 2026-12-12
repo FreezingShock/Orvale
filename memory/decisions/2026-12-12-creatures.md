@@ -22,3 +22,13 @@ Status: Decided (Nate's answers to 12 questions, 12 Dec 2026 02:17 UTC, thread "
 - Creatures are not saved; they come back from the seed. Caps 12 sheep, 48 creatures.
 - Health bars and damage numbers above a creature show for 4 s after a hit or while it is aimed at.
 - `/summon sheep [n]` (cheats) for tests.
+
+## Part 2: zombie and skeleton (my calls)
+- Zombie: notices by sight within 24 blocks or through walls within 10; runs 2.6 b/s; swing 8, every 1.1 s, push 5;
+  steps round a block for 1.2 s after 0.5 s stuck; may step down 2 blocks while hunting (1 otherwise).
+- Skeleton: notices by sight within 20; keeps 6 to 10 blocks, strafes; draw 0.9 s, reload 1.9 to 2.7 s.
+- Arrows: 24 b/s, gravity 16, low arc, half lead plus spread so strafing dodges; 10 damage, push 2.5; stick 4 s.
+- Caps count every hostile alive (stricter than "within 48", same result near the player, no night-long growth).
+- Burning: open sky and daylight over 0.4; dies within 5 s; shade and water save it. Hostiles hunt only a survival
+  player who is alive and not in a menu.
+- Darkness spawning needs a spot three blocks under the generated surface with a three-block roof: waits for caves.
