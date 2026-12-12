@@ -562,10 +562,11 @@ fn fs_lens(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         let wob = 0.0035 * sin(fx * 0.011 + t * 1.7) + 0.002 * sin(fx * 0.029 - t * 1.1);
         let p = eye.y + dir.y * LENS_AT - (line + wob);
         if (p < 0.0) {
-            // A steady veil, thicker the further down the look goes (the depth buffer here holds the bed under the
-            // surface, which says nothing about the water in front of the lens).
+            // A near-opaque veil, thicker the further down the look goes. The depth buffer holds the bed, which says
+            // nothing about the water in front of the lens, and the surface itself is cut by the near plane this
+            // close, so what lies under the line is drawn as the water's own colour rather than seen through.
             col = under_color(dir, 0.0);
-            a = 0.5 + 0.25 * clamp(-dir.y * 2.0, 0.0, 1.0);
+            a = 0.82 + 0.15 * clamp(-dir.y * 2.0, 0.0, 1.0);
         }
         let rim = 1.0 - smoothstep(0.0012, 0.003, abs(p));
         col = mix(col, vec3<f32>(0.92, 0.97, 1.0) * max(water_daylight(), 0.35), rim);
