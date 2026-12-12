@@ -1,0 +1,66 @@
+# The three station blocks side by side on the spawn paving, in daylight: crafting table, anvil, enchanting table.
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Then right-clicks the enchanting table and the crafting table. A fresh save folder is needed (an earlier run's blocks stay in saves/).
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+give crafting_table 1
+give anvil 1
+give enchanting_table 1
+wait 10
+stand -7.6 55 0.5 -1.5708 -0.9
+wait_ms 3000
+key tap Digit1
+wait 5
+click right
+wait_ms 1500
+stand -6.6 55 0.5 -1.5708 -0.9
+wait_ms 1500
+key tap Digit2
+wait 5
+click right
+wait_ms 1500
+stand -5.6 55 0.5 -1.5708 -0.9
+wait_ms 1500
+key tap Digit3
+wait 5
+click right
+wait_ms 1500
+stand -6.6 55 4.0 -1.5708 -0.45
+wait_ms 3500
+shot station_art_row
+stand -6.6 55 2.8 -1.5708 -0.75
+wait_ms 3000
+shot station_art_close
+# The enchanting table opens its menu (empty until the enchants rules land); pick a piece of gear to see the empty state.
+give orvale:oak_axe 1
+stand -5.6 55 0.5 -1.5708 -0.9
+wait_ms 2500
+expect aimed enchanting_table
+click right
+wait_ms 2200
+expect pack open
+shot station_table_open
+mouse move 415 182
+wait 3
+mouse down left
+wait 3
+mouse up left
+wait_ms 900
+shot station_table_picked
+key tap Escape
+wait_ms 1500
+expect pack closed
+# The crafting table opens the Hearthbook on its Workbench page.
+stand -7.6 55 0.5 -1.5708 -0.9
+wait_ms 2500
+expect aimed crafting_table
+click right
+wait_ms 2500
+expect pack open
+shot station_bench_open
+quit

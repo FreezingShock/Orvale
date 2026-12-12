@@ -292,6 +292,13 @@ pub const TERRAIN2_SLABS: [(&str, &str, &str); 2] = [
     ("diorite", "diorite_slab", "diorite_slab_top"),
     ("calcite", "calcite_slab", "calcite_slab_top"),
 ];
+/// The station blocks (12 Dec 2026): a right-click opens a block menu (`gameplay::station`). They come last of all,
+/// after the second terrain set and its slabs, so no id above moves.
+pub const STATION_DEFS: [BlockDef; 3] = [
+    BlockDef::cube("crafting_table", [168, 122, 74], 1.4, Material::Wood),
+    BlockDef::cube("anvil", [78, 82, 98], 3.0, Material::Stone),
+    BlockDef::cube("enchanting_table", [92, 64, 124], 3.0, Material::Stone),
+];
 /// The stairs: 15 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
 /// times half (bottom, then top = upside down). The first state of each material is the item: a bag holds the south
 /// bottom stair, and a break drops it. The corner shape is not an id: it comes from the neighbours (`stairs`).
@@ -473,7 +480,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + STAIR_BASES.len() * STAIR_STATES
     + 1
     + TERRAIN2_DEFS.len()
-    + TERRAIN2_SLABS.len() * 2;
+    + TERRAIN2_SLABS.len() * 2
+    + STATION_DEFS.len();
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -662,6 +670,12 @@ const fn build() -> [BlockDef; TOTAL] {
         };
         at += 2;
         ts += 1;
+    }
+    let mut st = 0;
+    while st < STATION_DEFS.len() {
+        out[at] = STATION_DEFS[st];
+        at += 1;
+        st += 1;
     }
     out
 }
@@ -935,6 +949,7 @@ mod tests {
                 + 1 // the glass pane, after the stairs
                 + TERRAIN2_DEFS.len()
                 + TERRAIN2_SLABS.len() * 2
+                + STATION_DEFS.len()
         );
         // The terrain set, the doors, the stairs, then the second terrain set (diorite and calcite) last of all.
         let stairs = STAIR_BASES.len() * STAIR_STATES;
@@ -942,15 +957,21 @@ mod tests {
         // The glass pane comes after the stairs; the second terrain set is last of all.
         let pane = 1;
         let t2 = TERRAIN2_DEFS.len() + TERRAIN2_SLABS.len() * 2;
-        let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + pane + t2;
+        // The station blocks (crafting table, anvil, enchanting table) are last of all.
+        let st = STATION_DEFS.len();
+        let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + pane + t2 + st;
         assert_eq!(DEFS[DEFS.len() - tail].name, "coarse_dirt");
         assert_eq!(
-            DEFS[DEFS.len() - t2 - pane - stairs - doors - 1].name,
+            DEFS[DEFS.len() - st - t2 - pane - stairs - doors - 1].name,
             "slate_slab_top"
         );
-        assert_eq!(DEFS[DEFS.len() - t2 - 1].name, "glass_pane");
-        assert_eq!(DEFS[DEFS.len() - t2 - 2].name, "calcite_stair_west_top");
-        assert_eq!(DEFS[DEFS.len() - 1].name, "calcite_slab_top");
+        assert_eq!(DEFS[DEFS.len() - st - t2 - 1].name, "glass_pane");
+        assert_eq!(
+            DEFS[DEFS.len() - st - t2 - 2].name,
+            "calcite_stair_west_top"
+        );
+        assert_eq!(DEFS[DEFS.len() - st - 1].name, "calcite_slab_top");
+        assert_eq!(DEFS[DEFS.len() - 1].name, "enchanting_table");
         assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");
         // The farming blocks come after the logs, and the crop stages after them.
         assert_eq!(

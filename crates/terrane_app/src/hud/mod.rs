@@ -214,7 +214,14 @@ pub enum Face {
     Gear,
     Book,
     Creative,
+    /// A block's menu (the anvil, the enchanting table), opened by a right-click on the block, never by a button. It
+    /// shares the creative face's well: the Pack morphs to it the same way (`Hud::station_shown` picks what the well
+    /// draws).
+    Station,
 }
+
+/// The `book_jump` key that turns the book to its Workbench page (the crafting table's menu).
+pub const BENCH_JUMP: &str = "@workbench";
 
 /// The HUD's state. The bag, hotbar and equipment are in the `Profile`, which the app owns.
 #[derive(Default)]
@@ -291,6 +298,20 @@ pub struct Hud {
     /// An item page the book should turn to the next frame it draws: a right-click on a recipe in the crafting
     /// window sets it with the book's face, and the game's book takes it.
     pub book_jump: Option<&'static str>,
+    /// The block menu the Pack is open on (a right-click on its block set it), and whether the shared creative well
+    /// draws it (true from the open until the creative face is chosen).
+    pub station: Option<orvale_core::gameplay::station::Station>,
+    pub station_shown: bool,
+    /// The bag slot of the gear the block menu works on, and, for the anvil's second job, the slot given up.
+    pub station_slot: Option<usize>,
+    /// The enchanting table's picked row and level, as indexes into the offers the game lists.
+    pub station_row: usize,
+    pub station_level: u32,
+    /// A line the block menu shows under its action (why a job was refused, or what it did), with its colour and how
+    /// long it has been up, in seconds.
+    pub station_note: Option<(String, [u8; 3], f32)>,
+    /// How many times a block menu rolled, so two rolls in one clock tick differ.
+    pub station_rolls: u64,
     /// The first visible row of the creative grid (the target).
     pub creative_scroll: usize,
     /// The grid's scroll as it eases toward `creative_scroll`, in rows.
@@ -584,6 +605,9 @@ impl Hud {
             self.creative_turn.go(true);
             self.creative_search.clear();
         }
+        if face == Face::Creative {
+            self.station_shown = false;
+        }
         for t in [&mut self.gear_t, &mut self.book_t, &mut self.creative_t] {
             if !t.moving() {
                 // At rest each takes the face timings (longer than a menu's: it is a bigger move).
@@ -598,7 +622,8 @@ impl Hud {
         self.creative_open = face == Face::Creative;
         self.gear_t.go(face == Face::Gear);
         self.book_t.go(face == Face::Book);
-        self.creative_t.go(face == Face::Creative);
+        self.creative_t
+            .go(face == Face::Creative || face == Face::Station);
         if face != Face::Gear {
             self.craft_open = false;
         }
@@ -610,8 +635,45 @@ impl Hud {
             .pose(f32::from(u8::from(self.face == Face::Gear)));
         self.book_t
             .pose(f32::from(u8::from(self.face == Face::Book)));
-        self.creative_t
-            .pose(f32::from(u8::from(self.face == Face::Creative)));
+        self.creative_t.pose(f32::from(u8::from(
+            self.face == Face::Creative || self.face == Face::Station,
+        )));
+    }
+
+    /// A right-click on block `id`: opens its menu when the block is a station. `None` when it is not one (the click
+    /// goes on to place a block). `Some(grab)` when it opened: `Some(true)` when the Pack was shut and has opened, so
+    /// the app takes the mouse off the world; `None` inside when the Pack was already open.
+    pub fn use_block(&mut self, id: BlockId) -> Option<Option<bool>> {
+        use orvale_core::gameplay::station::Station;
+        let station = Station::of_block(id)?;
+        let opened = if station.is_workbench() {
+            // The crafting table is the book's Workbench page: the book turns to it the next frame it draws.
+            self.book_jump = Some(BENCH_JUMP);
+            if self.pack_open && self.face == Face::Book {
+                None
+            } else if self.pack_open {
+                self.set_face(Face::Book);
+                None
+            } else {
+                self.open_face(Face::Book);
+                Some(true)
+            }
+        } else {
+            self.station = Some(station);
+            self.station_shown = true;
+            self.station_slot = None;
+            self.station_row = 0;
+            self.station_level = 1;
+            self.station_note = None;
+            if self.pack_open {
+                self.set_face(Face::Station);
+                None
+            } else {
+                self.open_face(Face::Station);
+                Some(true)
+            }
+        };
+        Some(opened)
     }
 
     /// Opens the Pack on `face`. When the Pack is already on screen (open, or still fading out) the face morphs in

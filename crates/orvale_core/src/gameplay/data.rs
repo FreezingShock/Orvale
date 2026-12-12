@@ -1483,6 +1483,38 @@ pub const PREFIXES: &[Prefix] = &[
 /// materials the player can get from the world: a block is in the bag when it breaks (`loot`), and a material
 /// comes from `loot::bonus_for_block` or a press.
 pub const BLOCK_RECIPES: &[Recipe] = &[
+    // The station blocks (12 Dec 2026). Each ingredient has a source in `hub::recipes::source`.
+    Recipe {
+        key: "crafting_table",
+        name: "Crafting Table",
+        makes: Makes::Items {
+            key: "crafting_table",
+            count: 1,
+        },
+        ingredients: &[("plank", 4)],
+    },
+    Recipe {
+        key: "anvil",
+        name: "Anvil",
+        makes: Makes::Items {
+            key: "anvil",
+            count: 1,
+        },
+        ingredients: &[("orvale:iron_bars", 6), ("cobble", 2)],
+    },
+    Recipe {
+        key: "enchanting_table",
+        name: "Enchanting Table",
+        makes: Makes::Items {
+            key: "enchanting_table",
+            count: 1,
+        },
+        ingredients: &[
+            ("orvale:gem_dust", 3),
+            ("orvale:lapis_lazuli", 2),
+            ("dark_stone", 2),
+        ],
+    },
     Recipe {
         key: "plank",
         name: "Plank",
