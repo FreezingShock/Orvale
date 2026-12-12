@@ -395,16 +395,32 @@ const FACE_GAP: f32 = 8.0;
 const CRAFT_GAP: f32 = 16.0;
 
 /// What a face is called, its icon, and the line its button's tooltip gives.
+/// A Pack face button's glyph: gold, drawn in whole-number cells, centred on `at`. `px` is the old icon scale.
+fn face_glyph(p: &Painter, at: Pos2, px: f32, code: &str) {
+    let cell = px.floor().max(1.0);
+    crate::menu::sprite::draw_mono_centred(p, orvale_core::glyphs::glyph(code), [255, 170, 0], at, cell);
+}
+
+/// The Hearthbook face's icon: the book glyph (E05C).
+fn book_face_icon(p: &Painter, at: Pos2, px: f32) {
+    face_glyph(p, at, px, "E05C");
+}
+
+/// The Inventory face's icon: the bag glyph (E05E).
+fn bag_face_icon(p: &Painter, at: Pos2, px: f32) {
+    face_glyph(p, at, px, "E05E");
+}
+
 fn face_info(face: Face) -> (&'static str, fn(&Painter, Pos2, f32), &'static str) {
     match face {
         Face::Gear => (
             "Inventory",
-            super::icons::bag,
+            bag_face_icon,
             "&7Your &egear&7, &ecrafting &7and &ebag&7.",
         ),
         Face::Book => (
             "Hearthbook",
-            super::icons::flame,
+            book_face_icon,
             "&7Skills, recipes, the &eWorkbench &7and more.",
         ),
         Face::Creative => (
