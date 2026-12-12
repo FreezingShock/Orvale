@@ -2093,6 +2093,12 @@ impl App {
                 spent,
             } => {
                 self.play_sound(Some(orvale_core::sound::Sound::Press(skill.index() as u8)));
+                // The companion at your side shares the press's skill XP.
+                let _ = orvale_core::gameplay::companion::feed(
+                    &mut self.profile,
+                    skill,
+                    btn::BASE[skill.index()].xp,
+                );
                 let level = self.profile.buttons.skill_level(skill);
                 let line = &mut self.buttons;
                 let i = skill.index();

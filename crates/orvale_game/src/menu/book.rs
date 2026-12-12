@@ -425,6 +425,7 @@ struct Nav {
 }
 
 mod calendar;
+mod companions;
 mod quests;
 mod rewards;
 mod talismans;
@@ -2264,6 +2265,9 @@ impl Book {
                     }
                     BookPage::Tile(Tile::Quests) => {
                         quests::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Tile(Tile::Pets) => {
+                        companions::view(ui, inner, book, hud, profile, rp, &mut nav, &mut tips)
                     }
                     BookPage::Tile(Tile::Talismans) => {
                         talismans::view(ui, inner, book, hud, profile, rp, &mut nav, &mut tips)

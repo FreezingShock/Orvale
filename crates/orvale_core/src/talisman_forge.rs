@@ -199,6 +199,11 @@ impl Build {
         self.v.remove(&at);
     }
 
+    /// Whether a grid cell is filled.
+    pub(crate) fn has(&self, at: [i32; 3]) -> bool {
+        self.v.contains_key(&at)
+    }
+
     /// Fills every grid cell inside an ellipsoid at `c` with radii `r`.
     pub(crate) fn blob(&mut self, c: [f32; 3], r: [f32; 3], f: Fill) {
         let lo = [0, 1, 2].map(|i| (c[i] - r[i]).floor() as i32);

@@ -305,6 +305,13 @@ impl App {
                     format!("expect menu {} (got {})", open_word(*want), open_word(got)),
                 )
             }
+            Check::Side { item } => {
+                let got = self.profile.companions.active_key().unwrap_or("");
+                (
+                    got == item,
+                    format!("expect side {} (got {})", shown(item), shown(got)),
+                )
+            }
             Check::SlotBag { n, item } => {
                 let got = self.profile.bag_key(*n);
                 (

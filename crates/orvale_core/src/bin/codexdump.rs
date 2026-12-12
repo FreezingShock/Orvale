@@ -145,7 +145,7 @@ fn main() {
         ("E03E", "Hearthbook: Quests (planned)"),
         ("E03F", "Hearthbook: Calendar (planned)"),
         ("E040", "Hearthbook: Storage (planned)"),
-        ("E041", "Hearthbook: Companions (planned)"),
+        ("E041", "Hearthbook: Companions"),
         ("E042", "Hearthbook: Talismans (planned)"),
         ("E043", "Hearthbook: Workbench (planned)"),
         ("E044", "Hearthbook: Heirlooms (removed 12 Dec)"),

@@ -86,6 +86,8 @@ pub enum Layer {
     Accessory(Trinket),
     /// A talisman: never worn. It counts while carried in the Talismans bag or the Pack (`gameplay/talisman.rs`).
     Talisman,
+    /// A companion: never worn. It counts while it is at your side in the Companions pen (`gameplay/companion.rs`).
+    Companion,
 }
 
 /// An item's definition: the kind of gear, not one piece of it.

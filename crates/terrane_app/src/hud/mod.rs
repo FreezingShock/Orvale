@@ -456,6 +456,18 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
     ] {
         let _ = profile.talismans.insert(Gear::new(key));
     }
+    // A Companions pen with a levelled fox at your side (the Hearthbook's Companions page).
+    for (key, xp) in [
+        ("orvale:ember_fox", 5200),
+        ("orvale:cairn_owl", 900),
+        ("orvale:hearth_cat", 2400),
+        ("orvale:ridge_wolf", 300),
+        ("orvale:meadow_bee", 0),
+    ] {
+        let _ = profile.companions.insert(Gear::new(key));
+        profile.companions.set_xp(key, xp);
+    }
+    profile.companions.set_active("orvale:ember_fox");
     hud.demo_drops = drops.then_some((eye, forward));
 }
 
@@ -1958,12 +1970,13 @@ fn pouch_shift(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Slot) 
                 return false;
             };
             if !slots::pouch_takes(profile, &stack) {
-                // A talisman with the pouch full stays put (it does not jump rows instead), and the pouch says it is full.
-                let talisman = matches!(&stack, Stack::Gear(g) if orvale_core::gameplay::talisman::is_talisman(g));
-                if talisman {
+                // A piece of the pouch's kind with the pouch full stays put (it does not jump rows instead), and the
+                // pouch says it is full.
+                let kind = matches!(&stack, Stack::Gear(g) if profile.pouch_accepts(g));
+                if kind {
                     hud.pouch_refused = Some(ctx.input(|i| i.time));
                 }
-                return talisman;
+                return kind;
             }
             let Some(at) = slots::to_pouch(profile, slot) else {
                 return false;
@@ -2505,7 +2518,7 @@ fn pouch_landed(d: &mut Drag, profile: &Profile) {
     let Phase::Land(to) = d.phase else { return };
     if matches!(to, Slot::Pouch | Slot::PouchItem(_)) {
         if let Stack::Gear(g) = &d.stack {
-            if let Some(i) = profile.talismans.items().iter().position(|t| t == g) {
+            if let Some(i) = profile.pouch_items().iter().position(|t| t == g) {
                 d.phase = Phase::Land(Slot::PouchItem(i));
             }
         }

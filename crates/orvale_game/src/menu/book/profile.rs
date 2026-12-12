@@ -835,6 +835,7 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
             stats::Source::Item => "Gear",
             stats::Source::Set => "Set bonus",
             stats::Source::Talisman => "Talismans",
+            stats::Source::Companion => "Companion",
             stats::Source::Reforge => "Reforge",
             stats::Source::Enchant => "Enchants",
         };

@@ -29,6 +29,7 @@ pub fn category(r: &Recipe) -> Cat {
             Some(Layer::Break(Tool::Hoe)) => Cat::Farming,
             Some(Layer::Break(_)) => Cat::Mining,
             Some(Layer::Talisman) => talisman_cat(key),
+            Some(Layer::Companion) => companion_cat(key),
             Some(Layer::Accessory(_)) | Some(Layer::Armour(_)) | None => Cat::General,
         },
         Makes::Items { key, .. } => match key {
@@ -127,6 +128,19 @@ fn talisman_cat(key: &str) -> Cat {
         Some((FarmingFortune, _)) => Cat::Farming,
         Some((FishingSpeed, _)) => Cat::Fishing,
         _ => Cat::General,
+    }
+}
+
+/// A companion's recipe sits with the skill that feeds it.
+fn companion_cat(key: &str) -> Cat {
+    use crate::buttons::Skill;
+    match crate::gameplay::companion::of(key).map(|c| c.skill) {
+        Some(Skill::Combat) => Cat::Combat,
+        Some(Skill::Mining) => Cat::Mining,
+        Some(Skill::Foraging) => Cat::Foraging,
+        Some(Skill::Farming) => Cat::Farming,
+        Some(Skill::Fishing) => Cat::Fishing,
+        Some(Skill::General) | None => Cat::General,
     }
 }
 
