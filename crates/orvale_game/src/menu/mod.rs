@@ -2,6 +2,7 @@
 //! (Graphics and Controls), the seed prompt, and a gallery of every control state for captures.
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
 mod book;
+mod container;
 mod creative;
 mod credits;
 mod gallery;
@@ -520,7 +521,9 @@ impl terrane_app::game::Game for Builtin {
         profile: &mut Self::Profile,
     ) {
         // The creative face's well is shared with a block's menu (the anvil, the enchanting table).
-        if hud.station_shown {
+        if hud.station_shown && hud.container_at.is_some() {
+            container::show(ctx, frame, hud, profile);
+        } else if hud.station_shown {
             station::show(ctx, frame, hud, profile);
         } else {
             creative::show(ctx, frame, hud, profile);

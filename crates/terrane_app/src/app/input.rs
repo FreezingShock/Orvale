@@ -541,11 +541,11 @@ impl App {
         if self.creature_use() {
             return;
         }
-        // A block with a menu (a crafting table, an anvil) opens it, as a door swings. Crouching with a block in hand
+        // A block with a menu (a crafting table, an anvil, a chest, a furnace) opens it, as a door swings. Crouching with a block in hand
         // places against it instead, so a block can still be built on one.
         if self.mode.mode().can_interact() && !self.crouching_with_block() {
-            if let Some(id) = self.aimed.map(|a| a.id) {
-                if let Some(grab) = self.hud.use_block(id) {
+            if let Some((id, cell)) = self.aimed.map(|a| (a.id, a.block)) {
+                if let Some(grab) = self.hud.use_block(id, cell) {
                     self.character.hand.strike();
                     self.player.act_strike = true;
                     if let Some(grab) = grab {

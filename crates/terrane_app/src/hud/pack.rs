@@ -446,6 +446,24 @@ fn face_info(face: Face) -> (&'static str, fn(&Painter, Pos2, f32), &'static str
 /// The title, icon and line for the face in the shared well: the block menu while one is showing, else the creative grid.
 fn well_info(hud: &Hud) -> (&'static str, fn(&Painter, Pos2, f32), &'static str) {
     use orvale_core::gameplay::station::Station;
+    if let (true, Some(c)) = (
+        hud.station_shown,
+        hud.container_at.and_then(|at| hud.containers.get(&at)),
+    ) {
+        use orvale_core::containers::Kind;
+        return match c.kind {
+            Kind::Chest => (
+                "Chest",
+                super::icons::bag,
+                "&7Keep your &ematerials &7here. Gear stays in the bag.",
+            ),
+            Kind::Furnace => (
+                "Furnace",
+                super::icons::flame,
+                "&7Smelt ores into &eingots&7, burning &efuel&7.",
+            ),
+        };
+    }
     match (hud.station_shown, hud.station) {
         (true, Some(st)) => (
             st.title(),

@@ -146,6 +146,12 @@ impl Kind {
         }
     }
 
+    /// The kind a block id opens, if it is a chest or a furnace.
+    pub fn of_block(id: terrane_core::block::BlockId) -> Option<Kind> {
+        let name = crate::blocks::def(id)?.name;
+        Kind::from_name(name)
+    }
+
     pub fn from_name(name: &str) -> Option<Kind> {
         match name {
             "chest" => Some(Kind::Chest),
@@ -219,6 +225,13 @@ impl Container {
             }
         }
         count - left
+    }
+
+    /// Empties the container and returns what was in it, for a broken block to spill.
+    pub fn take_all(&mut self) -> Vec<Stack> {
+        let out = self.slots.iter_mut().filter_map(Option::take).collect();
+        self.smelting = self.layout().process.map(|_| furnace::Smelting::default());
+        out
     }
 
     /// Shift-click on a bag slot: moves the stack in as far as the accepting slots take it, and leaves the rest in
@@ -303,6 +316,26 @@ mod tests {
             })
         );
         assert!(f.smelting.is_some());
+    }
+
+    #[test]
+    fn blocks_name_their_kind() {
+        let id = |n: &str| crate::blocks::REGISTRY.id_of(n).unwrap();
+        assert_eq!(Kind::of_block(id("chest")), Some(Kind::Chest));
+        assert_eq!(Kind::of_block(id("furnace")), Some(Kind::Furnace));
+        assert_eq!(Kind::of_block(id("stone")), None);
+        assert_eq!(Kind::of_block(0), None);
+    }
+
+    #[test]
+    fn take_all_empties_the_container_and_stops_the_fire() {
+        let mut f = Container::new(Kind::Furnace);
+        f.shift_in("orvale:oak_log", 5);
+        f.smelting.as_mut().unwrap().burn_left = 10;
+        let out = f.take_all();
+        assert_eq!(out.len(), 1);
+        assert!(f.slots.iter().all(Option::is_none));
+        assert_eq!(f.smelting, Some(furnace::Smelting::default()));
     }
 
     #[test]
