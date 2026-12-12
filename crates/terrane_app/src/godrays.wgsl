@@ -6,8 +6,7 @@
 // and buildings block the march through the depth test, and clouds block it through the cloud cover, so the shafts
 // come through the gaps and break up at cloud edges, as the old sky shafts did.
 //
-// Underwater there is no sky to test. The pass draws animated caustic shafts instead: thin bands that run along the
-// sun's screen direction, shift with a slow wobble, and are brighter near the top of the screen.
+// The pass does not run under water; the water pass draws its own light shafts there (water.wgsl `fs_shafts`).
 //
 // Light is only added, never subtracted, so the shade stays blue-purple, never black.
 //
@@ -16,7 +15,7 @@
 @group(1) @binding(0) var depth_tex: texture_depth_2d;
 
 struct Params {
-    // x: samples per pixel (0 is off, the pass is not run), y: 1 under water, z: the wave clock in seconds, w: strength.
+    // x: samples per pixel (0 is off, the pass is not run), y: unused, z: the wave clock in seconds, w: strength.
     p: vec4<f32>,
     // The inverse of view_proj, to turn a pixel into a view direction for the cloud test.
     inv_vp: mat4x4<f32>,
@@ -46,17 +45,6 @@ fn vs_godray(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 // Interleaved gradient noise: a fixed per-pixel offset that breaks the sample banding into fine grain.
 fn ign(p: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
-}
-
-// One-dimensional value noise in 0..1, for the caustic bands.
-fn hash1(i: f32) -> f32 {
-    return fract(sin(i * 127.1) * 43758.5453);
-}
-fn vnoise(x: f32) -> f32 {
-    let i = floor(x);
-    let f = fract(x);
-    let u = f * f * (3.0 - 2.0 * f);
-    return mix(hash1(i), hash1(i + 1.0), u);
 }
 
 // Cloud cover along a view direction: the same shapes as the clouds, one sample per slab, no detail. Cheap enough
@@ -104,28 +92,12 @@ fn fs_godray(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
 
-    let underwater = params.p.y > 0.5;
     let t = params.p.z;
     let warm = mix(vec3<f32>(1.0, 0.92, 0.78), vec3<f32>(1.0, 0.74, 0.48), 1.0 - smoothstep(0.0, 0.35, sun.y));
 
     var col = vec3<f32>(0.0);
-    if (underwater) {
-        // Caustic shafts: bands across the sun's screen direction, wobbling slowly along it.
-        let c0 = (sun_uv - vec2<f32>(0.5, 0.5)) * vec2<f32>(aspect, 1.0);
-        let L = select(vec2<f32>(0.0, 1.0), normalize(c0), length(c0) > 1e-3);
-        let P = vec2<f32>(-L.y, L.x);
-        let pa = (uv - vec2<f32>(0.5, 0.5)) * vec2<f32>(aspect, 1.0);
-        let across = dot(pa, P);
-        let along = dot(pa, L);
-        let wob = (vnoise(along * 2.5 - t * 0.35) - 0.5) * 1.6;
-        let band = vnoise(across * 26.0 + wob + t * 0.08);
-        let band2 = vnoise(across * 61.0 - wob * 2.0 - t * 0.2);
-        let caustic = pow(clamp(band * band2 * 1.8, 0.0, 1.0), 2.0);
-        let top = mix(0.35, 1.0, 1.0 - uv.y);
-        let k = caustic * top * on * params.p.w * 1.4;
-        col = warm * k;
-    } else {
-        // Above water: march toward the sun, counting samples that see open, cloud-free sky.
+    {
+        // March toward the sun toward the sun, counting samples that see open, cloud-free sky.
         let n = max(u32(params.p.x), 1u);
         // March at most about a screen height toward the sun, so a far sun does not spread the samples thin.
         let reach = min(1.0, 0.9 / max(dist, 1e-4));

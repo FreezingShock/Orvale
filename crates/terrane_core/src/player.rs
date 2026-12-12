@@ -218,6 +218,9 @@ pub struct Player {
     /// The eye is under the water surface. Only this turns on the underwater view. A body can be in water
     /// (`in_water`) with its eye in the air, as when wading.
     pub submerged: bool,
+    /// Height of the water surface over the eye while `submerged`, else over the feet while `in_water`, else 0. The
+    /// renderer reads it for the underwater view (fog depth, light on the bed) and for the rings a wading body makes.
+    pub water_top: f32,
     /// Fly mode: no gravity. It still collides with blocks unless `noclip` is set.
     pub fly: bool,
     /// Free flight through blocks: while flying, no collision at all. Off by default. The app sets it for a
@@ -264,6 +267,7 @@ impl Player {
             on_ground: false,
             in_water: false,
             submerged: false,
+            water_top: 0.0,
             fly: false,
             noclip: false,
             fly_boost: 0.0,
@@ -328,6 +332,13 @@ impl Player {
             }
         }
         self.submerged = eye_submerged(world, self.eye());
+        self.water_top = if self.submerged {
+            water_top(world, self.eye())
+        } else if self.in_water {
+            water_top(world, self.feet)
+        } else {
+            0.0
+        };
     }
 
     fn fly_step(&mut self, world: &mut impl Blocks, input: Input, h: f32) {
@@ -809,6 +820,26 @@ fn eye_submerged(world: &mut impl Blocks, eye: [f32; 3]) -> bool {
     ];
     let b = world.block(c[0], c[1], c[2]);
     crate::block::is_water(b) && eye[1] - (c[1] as f32) < crate::block::water_surface(b)
+}
+
+/// The surface of the water column that holds `at`: up from `at`'s cell while the cells are water (at most 64), then
+/// the top cell's own surface. 0 when `at`'s cell is not water.
+fn water_top(world: &mut impl Blocks, at: [f32; 3]) -> f32 {
+    let (x, z) = (at[0].floor() as i32, at[2].floor() as i32);
+    let mut y = at[1].floor() as i32;
+    let mut b = world.block(x, y, z);
+    if !crate::block::is_water(b) {
+        return 0.0;
+    }
+    for _ in 0..64 {
+        let up = world.block(x, y + 1, z);
+        if !crate::block::is_water(up) {
+            break;
+        }
+        y += 1;
+        b = up;
+    }
+    y as f32 + crate::block::water_surface(b)
 }
 
 /// Does the body overlap any cell that is water (`water`), or any solid cell (`!water`)?
@@ -1756,6 +1787,10 @@ mod tests {
         p.step(&mut Grid(grid(AIR)), Input::default(), 0.01);
         assert!(p.in_water);
         assert!(!p.submerged, "eye in air must not be submerged");
+        assert_eq!(
+            p.water_top, 10.5,
+            "a wading body reads the flow's surface over its feet"
+        );
         // Deep: a source fills the eye's cell, eye at 11.62 is below its top at 12.
         let mut q = Player::new([0.5, 10.0, 0.5]);
         q.step(
@@ -1764,6 +1799,10 @@ mod tests {
             0.01,
         );
         assert!(q.submerged);
+        assert_eq!(
+            q.water_top, 12.0,
+            "the eye reads the surface of the source cell above it"
+        );
     }
     // Block ids for the collision-box tests. The marks are global, so these ids are the ones nothing else uses.
     const SLAB_LOW: BlockId = 250;

@@ -23,21 +23,59 @@ pub struct Extra {
 /// Unpack the water quads of a chunk. `corners` has one packed u32 per quad, from the mesher, and
 /// `depths` one u32 per quad with the seabed depth at each corner (a byte per corner). Each vertex takes
 /// the counts and the depth for its own grid corner, so the GPU interpolates them smoothly over the cell.
-/// Colour: red is the seabed depth in blocks at that corner; green is the land count at the corner and blue
-/// the deeper-water count, each times 63 (so 0 to 4 becomes 0 to 252); alpha is the face (0 to 5) plus
-/// eight times the level of detail.
+/// Colour (water.wgsl `vs_surface`): red is the seabed depth in blocks at that corner; green the land count at the
+/// corner (0 to 4) times 12, plus 64 times the baked block light (0 to 3); blue the deeper-water count times 12, plus
+/// 64 on the outer ring of the shallows; alpha the face (0 to 5) plus eight times the level of detail (0 to 7).
+/// The level once shared its byte with the light, so far water (level 2 and up) read as lantern-lit and took the
+/// wrong level in the ring crossfade.
 pub fn water_vertices(
     pos: ChunkPos,
     quads: &[u64],
     corners: &[u32],
     depths: &[u32],
+    ramps: &[u32],
     light: Option<&[u8]>,
 ) -> Vec<Vertex> {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
+    let lamp_at = |x: i32, y: i32, z: i32| -> u8 {
+        match light {
+            Some(l) => {
+                let level = terrane_core::light::local_level(l, x, y, z);
+                ((level as u32 * 3 + 7) / 15) as u8
+            }
+            None => 0,
+        }
+    };
+    // `TERRANE_WATER_MERGE=off` keeps one quad per cell (the A/B check for the merge; the picture is the same).
+    static MERGE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let merge = *MERGE.get_or_init(|| std::env::var("TERRANE_WATER_MERGE").as_deref() != Ok("off"));
+    // A mesh without ramp words (older tests) reads as no ramps; `TERRANE_WATER_RAMP=off` drops them (the old
+    // 2-block step where a river meets the sea, for A/B shots).
+    static RAMP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let ramp_on = *RAMP.get_or_init(|| std::env::var("TERRANE_WATER_RAMP").as_deref() != Ok("off"));
+    let ramps: Vec<u32> = if ramp_on && ramps.len() == quads.len() {
+        ramps.to_vec()
+    } else {
+        vec![NO_RAMP; quads.len()]
+    };
+    let (quads, corners, depths, ramps) = if merge {
+        merge_open_tops(
+            quads,
+            corners,
+            depths,
+            &ramps,
+            &lamp_at,
+            LOOSE_MERGE.load(std::sync::atomic::Ordering::Relaxed),
+        )
+    } else {
+        (quads.to_vec(), corners.to_vec(), depths.to_vec(), ramps)
+    };
     let mut out = Vec::with_capacity(quads.len() * 6);
-    for ((&q, &packed), &corner_depth) in quads.iter().zip(corners).zip(depths) {
+    for (((&q, &packed), &corner_depth), &ramp) in
+        quads.iter().zip(&corners).zip(&depths).zip(&ramps)
+    {
         let mut base = [
             (q & 63) as f32,
             ((q >> 6) & 63) as f32,
@@ -57,40 +95,41 @@ pub fn water_vertices(
         let cell_y = base[1] - if d == 1 && face % 2 == 0 { 1.0 } else { 0.0 };
         let block = ((q >> 32) & 0xffff) as BlockId;
         let surface = terrane_core::block::water_surface(block);
-        // Alpha: the face (0 to 5), plus eight times the level of detail, plus 64 when the cell's own seabed is
-        // one block down. That flag marks the outer ring of the shallows for the offshore foam, which must stay
-        // on whole cells, so it is not interpolated (see water.wgsl).
-        let ring = if (q >> 48) & 255 == 1 { 64 } else { 0 };
-        // Baked block light at the water cell, in four steps (0 to 3), in alpha bits 4 and 5 (see water.wgsl).
+        // 64 in blue when the cell's own seabed is one block down. That flag marks the outer ring of the shallows for
+        // the offshore foam, which must stay on whole cells (see water.wgsl).
+        let ring: u8 = if (q >> 48) & 255 == 1 { 64 } else { 0 };
+        // Baked block light at the water cell, in four steps (0 to 3), in green's top two bits (see water.wgsl).
         // Water lets light through, so the cell's own level is the light it sits in.
-        let lamp = match light {
-            Some(l) => {
-                let level = terrane_core::light::local_level(
-                    l,
-                    cell_x as i32,
-                    ((q >> 6) & 63) as i32,
-                    cell_z as i32,
-                );
-                ((level as u32 * 3 + 7) / 15) as u8
-            }
-            None => 0,
-        };
-        let alpha = face as u8 + 8 * pos.lod + 16 * lamp + ring;
+        let lamp = lamp_at(cell_x as i32, ((q >> 6) & 63) as i32, cell_z as i32);
+        let alpha = face as u8 + 8 * pos.lod.min(7);
         let corner = |a: f32, b: f32| {
             let mut p = base;
             p[u] += w * a;
             p[v] += h * b;
-            if p[1] > cell_y + 0.5 {
-                p[1] = cell_y + surface;
-            }
             // Which grid corner of the cell this vertex sits on: dx + 2 dz, with dx and dz 0 or 1.
             let dx = (p[0] - cell_x).round() as usize;
             let dz = (p[2] - cell_z).round() as usize;
             let c = (dx.min(1) + 2 * dz.min(1)) as u32;
+            let top = p[1] > cell_y + 0.5;
+            if top {
+                p[1] = cell_y + surface;
+            }
+            // A ramp corner (a lower surface next to this one, `Mesh::water_ramps`) drops to it: the step down to a
+            // lower river reach or to the sea becomes a slope. Side faces drop at both ends, so the wall under the
+            // slope shrinks to nothing instead of turning inside out.
+            let byte = (ramp >> (8 * c)) & 255;
+            if byte != 255 && (top || d != 1) {
+                p[1] = p[1].min(cell_y - 1.0 + byte as f32 / 16.0);
+            }
             let land = (packed >> (4 * c)) & 15;
             let deeper = (packed >> (16 + 4 * c)) & 15;
             let depth = ((corner_depth >> (8 * c)) & 255) as u8;
-            let color = [depth, (land * 63) as u8, (deeper * 63) as u8, alpha];
+            let color = [
+                depth,
+                (land.min(4) * 12) as u8 + 64 * lamp,
+                (deeper.min(4) * 12) as u8 + ring,
+                alpha,
+            ];
             Vertex {
                 pos: [
                     origin[0] + p[0] * cell,
@@ -112,59 +151,216 @@ pub fn water_vertices(
     out
 }
 
-/// Per-chunk buffers and the two pipelines for this pass.
+/// Merge open-water top faces into rectangles. The mesher sends one quad per water cell; a top face whose four corners
+/// see no land and no deeper water, and the same seabed depth, carries the same values at every corner, so a run of
+/// such cells with the same block, depth and block light draws the same as one quad over all of them (the surface is
+/// flat, the waves live in the normal). Open sea and flat lake beds fall to a few quads a chunk. Every other face is
+/// kept as it came. Returns the quads with their corner words and depths, in the mesher's packing (`water_vertices`).
+///
+/// With `loose` (the high path, `LOOSE_MERGE`) the depth and the deeper-water count do not have to match: that path
+/// measures the depth per pixel from the depth buffer and reads the deeper count only on the outer ring of the
+/// shallows (the offshore foam line), so any top face with no land at its corners and off that ring can merge. The
+/// merged quad then carries depth 0 and deeper count 0, which that path never reads.
+fn merge_open_tops(
+    quads: &[u64],
+    corners: &[u32],
+    depths: &[u32],
+    ramps: &[u32],
+    lamp_at: &dyn Fn(i32, i32, i32) -> u8,
+    loose: bool,
+) -> (Vec<u64>, Vec<u32>, Vec<u32>, Vec<u32>) {
+    const N: usize = terrane_core::CS;
+    // Position (bits 0-17) and size (bits 18-27) are not part of what must match.
+    const KEY_MASK: u64 = !((1u64 << 28) - 1);
+    let mut kept = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    // Per layer y: each cell's merge key and the index of its quad.
+    type Key = (u64, u32, u8);
+    let mut layers: BTreeMap<u64, Vec<Option<(Key, usize)>>> = BTreeMap::new();
+    for (i, (((&q, &packed), &d), &ramp)) in
+        quads.iter().zip(corners).zip(depths).zip(ramps).enumerate()
+    {
+        let face = (q >> 28) & 7;
+        let one = (q >> 18) & 1023 == 0;
+        let flat_depth = d & 255;
+        let ring = (q >> 48) & 255 == 1;
+        // Land counts are the low nibble of each corner byte pair (bits 0-15); deeper counts bits 16-31.
+        let open = if loose {
+            packed & 0xffff == 0 && !ring
+        } else {
+            packed == 0 && d == flat_depth * 0x0101_0101
+        };
+        // A sloped face (any ramp corner) keeps its own quad.
+        if face == 2 && one && open && ramp == NO_RAMP {
+            let (x, y, z) = (q & 63, (q >> 6) & 63, (q >> 12) & 63);
+            // Loose: the depth byte (bits 48-55) is set to 2 (not the ring's 1) and the depth word to 0, so they match.
+            let (q_key, d_key) = if loose {
+                ((q & KEY_MASK & !(255u64 << 48)) | 2u64 << 48, 0)
+            } else {
+                (q & KEY_MASK, d)
+            };
+            let key = (q_key, d_key, lamp_at(x as i32, y as i32, z as i32));
+            layers.entry(y).or_insert_with(|| vec![None; N * N])[x as usize + z as usize * N] =
+                Some((key, i));
+        } else {
+            kept.0.push(q);
+            kept.1.push(packed);
+            kept.2.push(d);
+            kept.3.push(ramp);
+        }
+    }
+    for (y, mut grid) in layers {
+        for z0 in 0..N {
+            for x0 in 0..N {
+                let Some((key, i)) = grid[x0 + z0 * N] else {
+                    continue;
+                };
+                let same = |c: Option<(Key, usize)>| c.is_some_and(|(k, _)| k == key);
+                let mut w = 1;
+                while x0 + w < N && same(grid[x0 + w + z0 * N]) {
+                    w += 1;
+                }
+                let mut h = 1;
+                while z0 + h < N && (0..w).all(|dx| same(grid[x0 + dx + (z0 + h) * N])) {
+                    h += 1;
+                }
+                for dz in 0..h {
+                    for dx in 0..w {
+                        grid[x0 + dx + (z0 + dz) * N] = None;
+                    }
+                }
+                // A top face (axis 1): its first span runs along z (bits 18-22), its second along x (bits 23-27).
+                let merged = key.0
+                    | x0 as u64
+                    | y << 6
+                    | (z0 as u64) << 12
+                    | ((h - 1) as u64) << 18
+                    | ((w - 1) as u64) << 23;
+                kept.0.push(merged);
+                kept.1.push(if loose { 0 } else { corners[i] });
+                kept.2.push(key.1);
+                kept.3.push(NO_RAMP);
+            }
+        }
+    }
+    kept
+}
+
+/// A ramp word with no ramp corner (`Mesh::water_ramps`).
+pub const NO_RAMP: u32 = u32::MAX;
+
+/// Set by `Renderer::new` on the high path: the mesher threads then merge water tops by the loose rule
+/// (`merge_open_tops`). False until then, which merges only what draws the same on either path.
+static LOOSE_MERGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Rings at once (water.wgsl `Water::ripples`).
+pub const RIPPLES: usize = 8;
+
+/// The pass's uniform (water.wgsl `Water`).
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Params {
+    t: [f32; 4],
+    inv_vp: [[f32; 4]; 4],
+    ripples: [[f32; 4]; RIPPLES],
+}
+
+/// The water look. `TERRANE_WATER=low` keeps the old translucent sheet (no frame copy, no refraction, no bed light);
+/// anything else is the high path when the window's surface can be copied. `TERRANE_WATER_SHAFTS=off` drops the
+/// underwater light shafts.
+pub fn high_for(setting: &str, can_copy: bool) -> bool {
+    can_copy && !matches!(setting, "low" | "off" | "0")
+}
+
+/// Strength of the underwater shafts for a `TERRANE_WATER_SHAFTS` value (0 turns the pass off).
+pub fn shafts_for(setting: &str) -> f32 {
+    match setting {
+        "off" | "0" => 0.0,
+        _ => 1.2,
+    }
+}
+
+/// Per-chunk buffers, the pipelines for this pass, and on the high path the copy of the frame the surface reads.
 pub struct Renderer {
     surface: wgpu::RenderPipeline,
+    shafts: wgpu::RenderPipeline,
     glass: crate::glass::Pass,
-    clock: wgpu::Buffer,
-    clock_bind: wgpu::BindGroup,
-    water_chunks: BTreeMap<ChunkPos, (wgpu::Buffer, u32)>,
+    params: wgpu::Buffer,
+    layout: wgpu::BindGroupLayout,
+    /// Rebuilt by `resize` with the window's depth buffer and the frame copy.
+    bind: Option<wgpu::BindGroup>,
+    /// The frame as the solid world left it, copied before the surface draws (high path only).
+    scene: Option<wgpu::Texture>,
+    format: wgpu::TextureFormat,
+    high: bool,
+    shaft_strength: f32,
+    ripples: [[f32; 4]; RIPPLES],
+    next_ripple: usize,
+    /// When the wading body last left a ring (wave clock), or None while it is out of the water.
+    last_wade: Option<f32>,
+    water_chunks: BTreeMap<ChunkPos, (wgpu::Buffer, u32, [f32; 6])>,
 }
 
 impl Renderer {
     /// `globals` and `shadow` are the same bind group layouts the world pipeline uses, so the
-    /// water binds the same buffers.
+    /// water binds the same buffers. `high` picks the composited look (see `high_for`).
     pub fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         globals: &wgpu::BindGroupLayout,
         shadow: &wgpu::BindGroupLayout,
+        high: bool,
+        shaft_strength: f32,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("water"),
             source: wgpu::ShaderSource::Wgsl(crate::with_atmosphere!("water.wgsl").into()),
         });
-        let clock_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("water clock"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+        let vis = wgpu::ShaderStages::VERTEX_FRAGMENT;
+        let layout_g2 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("water"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: vis,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("water"),
-            bind_group_layouts: &[Some(globals), Some(shadow), Some(&clock_layout)],
+            bind_group_layouts: &[Some(globals), Some(shadow), Some(&layout_g2)],
             immediate_size: 0,
         });
-        let clock = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("water clock"),
-            size: 16,
+        let params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("water params"),
+            size: std::mem::size_of::<Params>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
-        let clock_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("water clock"),
-            layout: &clock_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: clock.as_entire_binding(),
-            }],
         });
 
         let surface_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
@@ -191,15 +387,143 @@ impl Renderer {
             wgpu::CompareFunction::Less,
             None,
         );
+        // The shafts add light over the finished frame: no depth attachment (they read the depth buffer instead).
+        let additive = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let shafts = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("water shafts"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_full"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_shafts"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState {
+                        color: additive,
+                        alpha: wgpu::BlendComponent::OVER,
+                    }),
+                    write_mask: wgpu::ColorWrites::COLOR,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
 
         let glass = crate::glass::Pass::new(device, format, &layout, &shader);
+        LOOSE_MERGE.store(high, std::sync::atomic::Ordering::Relaxed);
 
         Self {
             surface,
+            shafts,
             glass,
-            clock,
-            clock_bind,
+            params,
+            layout: layout_g2,
+            bind: None,
+            scene: None,
+            format,
+            high,
+            shaft_strength,
+            ripples: [[0.0, 0.0, 0.0, -1.0]; RIPPLES],
+            next_ripple: 0,
+            last_wade: None,
             water_chunks: BTreeMap::new(),
+        }
+    }
+
+    /// True when the surface composites over a copy of the frame (the caller copies it with `copy_scene`).
+    pub fn high(&self) -> bool {
+        self.high
+    }
+
+    /// Rebuild the frame copy and the bind group for a new window size. `depth` is the window's depth buffer.
+    pub fn resize(&mut self, device: &wgpu::Device, depth: &wgpu::TextureView, w: u32, h: u32) {
+        let size = |w: u32, h: u32| wgpu::Extent3d {
+            width: w.max(1),
+            height: h.max(1),
+            depth_or_array_layers: 1,
+        };
+        let (cw, ch) = if self.high { (w, h) } else { (1, 1) };
+        let scene = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("water scene"),
+            size: size(cw, ch),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.format,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let scene_view = scene.create_view(&wgpu::TextureViewDescriptor::default());
+        self.bind = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("water"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&scene_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(depth),
+                },
+            ],
+        }));
+        self.scene = Some(scene);
+    }
+
+    /// Copy the frame as the solid world left it, for the surface to read. High path only, and only when some
+    /// water is in view (`any_visible`), so a dry frame pays nothing.
+    pub fn copy_scene(&self, encoder: &mut wgpu::CommandEncoder, frame: &wgpu::Texture) {
+        let Some(scene) = self.scene.as_ref().filter(|_| self.high) else {
+            return;
+        };
+        let size = scene.size();
+        if frame.size().width != size.width || frame.size().height != size.height {
+            return;
+        }
+        encoder.copy_texture_to_texture(frame.as_image_copy(), scene.as_image_copy(), size);
+    }
+
+    /// Start a ring where something breaks the surface at `at` (y is the surface), at wave-clock `time`. The oldest
+    /// ring makes room.
+    pub fn ripple(&mut self, at: [f32; 3], time: f32) {
+        self.ripples[self.next_ripple] = [at[0], at[1], at[2], time];
+        self.next_ripple = (self.next_ripple + 1) % RIPPLES;
+    }
+
+    /// A body that stands or swims in the water with its head out leaves rings: one as it enters, then one every
+    /// `WADE_EVERY` seconds while it moves and every `IDLE_EVERY` while it stands. `top` is the surface over its feet
+    /// (0 when it is out of the water), `speed` its horizontal speed in blocks a second, `time` the wave clock.
+    pub fn wade(&mut self, feet: [f32; 3], top: f32, speed: f32, time: f32) {
+        const WADE_EVERY: f32 = 0.45;
+        const IDLE_EVERY: f32 = 1.6;
+        if top <= 0.0 {
+            self.last_wade = None;
+            return;
+        }
+        let every = if speed > 0.6 { WADE_EVERY } else { IDLE_EVERY };
+        let due = self.last_wade.is_none_or(|t| time - t >= every || time < t);
+        if due {
+            // The drawn surface is WATER_DROP (water.wgsl) under the block's top.
+            self.ripple([feet[0], top - 0.12, feet[2]], time);
+            self.last_wade = Some(time);
         }
     }
 
@@ -220,53 +544,243 @@ impl Renderer {
         self.glass.clear();
     }
 
-    /// Draw the surface, then glass back to front. The caller has bound groups 0 (globals) and 1 (shadow). `time` is the wave clock in seconds
-    /// (see `App::wave_clock`), and `cam` is the eye position, for sorting glass.
+    /// Whether any water chunk is drawn this frame (inside the frustum and revealed).
+    pub fn any_visible(
+        &self,
+        frustum: Option<&crate::cull::Frustum>,
+        gate: &dyn Fn(ChunkPos) -> Option<u32>,
+    ) -> bool {
+        self.water_chunks
+            .iter()
+            .any(|(pos, (_, _, b))| in_view(frustum, b) && gate(*pos).is_some())
+    }
+
+    /// Whether any chunk holds glass (it draws in the water pass).
+    pub fn any_glass(&self) -> bool {
+        self.glass.any()
+    }
+
+    /// Write this frame's values. `time` is the wave clock in seconds (see `App::wave_clock`).
+    pub fn write_params(&self, queue: &wgpu::Queue, time: f32, view_proj: [[f32; 4]; 4]) {
+        let inv = glam::Mat4::from_cols_array_2d(&view_proj).inverse();
+        let p = Params {
+            t: [
+                time,
+                if self.high { 1.0 } else { 0.0 },
+                self.shaft_strength,
+                0.0,
+            ],
+            inv_vp: inv.to_cols_array_2d(),
+            ripples: self.ripples,
+        };
+        queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
+    }
+
+    /// Draw the surface, then glass back to front. The caller has bound groups 0 (globals) and 1 (shadow) and called
+    /// `write_params`. `cam` is the eye position, for sorting glass. Chunks outside `frustum` are skipped (their
+    /// bounds are kept at upload). Returns the number of water chunks drawn.
     pub fn draw(
         &self,
-        queue: &wgpu::Queue,
         pass: &mut wgpu::RenderPass<'_>,
-        time: f32,
         cam: [f32; 3],
+        frustum: Option<&crate::cull::Frustum>,
         gate: &dyn Fn(ChunkPos) -> Option<u32>,
-    ) {
-        queue.write_buffer(
-            &self.clock,
-            0,
-            bytemuck::bytes_of(&[time, 0.0, 0.0, 0.0f32]),
-        );
-        pass.set_bind_group(2, &self.clock_bind, &[]);
+    ) -> u32 {
+        let Some(bind) = self.bind.as_ref() else {
+            return 0;
+        };
+        pass.set_bind_group(2, bind, &[]);
         pass.set_pipeline(&self.surface);
-        for (pos, (buffer, count)) in self.water_chunks.iter() {
+        let mut drawn = 0;
+        for (pos, (buffer, count, bounds)) in self.water_chunks.iter() {
+            if !in_view(frustum, bounds) {
+                continue;
+            }
             // The chunk's reveal state rides in the instance index, like the solid chunks' (see `Pool::chunk_gate`).
             let Some(code) = gate(*pos) else { continue };
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..*count, code..code + 1);
+            drawn += 1;
         }
         self.glass.draw(pass, cam, gate);
+        drawn
+    }
+
+    /// The underwater light shafts, added over the frame. Only while the eye is under the water (`under`) and the
+    /// shafts are on. The caller has called `write_params` this frame.
+    pub fn draw_shafts(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        globals: &wgpu::BindGroup,
+        shadow: &wgpu::BindGroup,
+        under: bool,
+    ) {
+        let Some(bind) = self.bind.as_ref() else {
+            return;
+        };
+        if !under || self.shaft_strength <= 0.0 {
+            return;
+        }
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("water shafts"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            multiview_mask: None,
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        pass.set_pipeline(&self.shafts);
+        pass.set_bind_group(0, globals, &[]);
+        pass.set_bind_group(1, shadow, &[]);
+        pass.set_bind_group(2, bind, &[]);
+        pass.draw(0..3, 0..1);
     }
 }
 
-fn put<T: bytemuck::Pod>(
+/// Whether a chunk's box (`[min xyz, max xyz]`) is in the frustum. No frustum draws everything.
+fn in_view(frustum: Option<&crate::cull::Frustum>, b: &[f32; 6]) -> bool {
+    frustum.is_none_or(|f| {
+        f.contains_box(
+            glam::Vec3::new(b[0], b[1], b[2]),
+            glam::Vec3::new(b[3], b[4], b[5]),
+        )
+    })
+}
+
+fn put(
     device: &wgpu::Device,
-    map: &mut BTreeMap<ChunkPos, (wgpu::Buffer, u32)>,
+    map: &mut BTreeMap<ChunkPos, (wgpu::Buffer, u32, [f32; 6])>,
     pos: ChunkPos,
-    verts: &[T],
+    verts: &[Vertex],
 ) {
     if verts.is_empty() {
         map.remove(&pos);
         return;
     }
+    // The box around the water, a little taller for the assembling rise (pool.rs ASSEMBLE_RISE) and the wave glare.
+    let mut b = [f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN];
+    for v in verts {
+        for a in 0..3 {
+            b[a] = b[a].min(v.pos[a]);
+            b[a + 3] = b[a + 3].max(v.pos[a]);
+        }
+    }
+    b[1] -= 1.0;
+    b[4] += 25.0;
     let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: None,
         contents: bytemuck::cast_slice(verts),
         usage: wgpu::BufferUsages::VERTEX,
     });
-    map.insert(pos, (buffer, verts.len() as u32));
+    map.insert(pos, (buffer, verts.len() as u32, b));
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// A 4 by 3 patch of open water (no land, no deeper water, one depth) becomes one quad over the same area. A cell
+    /// that sees land keeps its own quad, and so does every side face.
+    #[test]
+    fn open_water_tops_merge_into_one_quad() {
+        use terrane_core::block::Block;
+        use terrane_core::mesh::pack;
+        let water = Block::Water as BlockId;
+        let mut quads = Vec::new();
+        let mut corners = Vec::new();
+        let mut depths = Vec::new();
+        for z in 0..3 {
+            for x in 0..4 {
+                quads.push(pack(x, 10, z, 1, 1, 2, water) | 5u64 << 48);
+                corners.push(0);
+                depths.push(0x0505_0505);
+            }
+        }
+        // A shore cell (a land corner), and a side face.
+        quads.push(pack(4, 10, 0, 1, 1, 2, water) | 5u64 << 48);
+        corners.push(1);
+        depths.push(0x0505_0505);
+        quads.push(pack(0, 10, 0, 1, 1, 0, water));
+        corners.push(0);
+        depths.push(0x0505_0505);
+        let (q, c, d, _) = merge_open_tops(
+            &quads,
+            &corners,
+            &depths,
+            &vec![NO_RAMP; quads.len()],
+            &|_, _, _| 0,
+            false,
+        );
+        assert_eq!(q.len(), 3, "one merged top, the shore cell, the side face");
+        assert_eq!((c.len(), d.len()), (3, 3));
+        let merged = q
+            .iter()
+            .find(|&&m| (m >> 18) & 1023 != 0)
+            .expect("a merged quad");
+        // Along z (bits 18-22) 3 cells, along x (bits 23-27) 4 cells, from the corner (0, 10, 0).
+        assert_eq!(((merged >> 18) & 31) + 1, 3);
+        assert_eq!(((merged >> 23) & 31) + 1, 4);
+        assert_eq!(merged & 0x3ffff, 10 << 6);
+        assert_eq!(merged >> 48 & 255, 5, "the depth byte rides along");
+        // The vertices cover the same area: 12 cells, so the corners span x 0..4 and z 0..3.
+        let pos = ChunkPos::new(0, 0, 0, 0);
+        let v = water_vertices(pos, &q, &c, &d, &[], None);
+        let xs: Vec<f32> = v.iter().map(|v| v.pos[0]).collect();
+        let zs: Vec<f32> = v.iter().map(|v| v.pos[2]).collect();
+        assert!(xs.iter().any(|&x| x == 4.0) && zs.iter().any(|&z| z == 3.0));
+    }
+
+    /// The loose rule (high path) merges cells of different depths and deeper counts, but never a cell that sees land
+    /// or one on the outer ring of the shallows (depth byte 1).
+    #[test]
+    fn loose_merge_ignores_depth_but_keeps_shore_and_ring() {
+        use terrane_core::block::Block;
+        use terrane_core::mesh::pack;
+        let water = Block::Water as BlockId;
+        let mut quads = Vec::new();
+        let mut corners = Vec::new();
+        let mut depths = Vec::new();
+        for x in 0..6u32 {
+            quads.push(pack(x as usize, 10, 0, 1, 1, 2, water) | ((3 + x as u64) << 48));
+            corners.push(1 << 16); // a deeper cell at corner 0, no land
+            depths.push(0x0304_0506 + x);
+        }
+        quads.push(pack(6, 10, 0, 1, 1, 2, water) | 1u64 << 48); // the ring
+        corners.push(0);
+        depths.push(0x0101_0101);
+        quads.push(pack(7, 10, 0, 1, 1, 2, water) | 3u64 << 48); // land at a corner
+        corners.push(1);
+        depths.push(0x0303_0303);
+        let (q, c, d, _) = merge_open_tops(
+            &quads,
+            &corners,
+            &depths,
+            &vec![NO_RAMP; quads.len()],
+            &|_, _, _| 0,
+            true,
+        );
+        assert_eq!(
+            q.len(),
+            3,
+            "six open cells merge; the ring and the shore cell stay"
+        );
+        let merged = q
+            .iter()
+            .position(|&m| (m >> 23) & 31 == 5)
+            .expect("a 6-wide quad");
+        assert_eq!((c[merged], d[merged]), (0, 0));
+        assert_eq!(q[merged] >> 48 & 255, 2, "not marked as the ring");
+    }
+
     #[test]
     fn water_shader_parses_and_validates() {
         let module = wgpu::naga::front::wgsl::parse_str(crate::with_atmosphere!("water.wgsl"))

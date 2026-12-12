@@ -168,6 +168,15 @@ impl App {
         }
         let Some(gpu) = self.gpu.as_mut() else { return };
         gpu.clock = clock;
+        {
+            // Rings where the body breaks the surface (water.rs `wade`): the surface crosses the body (wading, or
+            // swimming at the top), whether or not the eye itself is under.
+            let b = &self.player.body;
+            let crosses = b.in_water && b.water_top > b.feet[1] && b.water_top < b.feet[1] + 2.0;
+            let top = if crosses { b.water_top } else { 0.0 };
+            let speed = (b.vel[0] * b.vel[0] + b.vel[2] * b.vel[2]).sqrt();
+            gpu.water.wade(b.feet, top, speed, clock);
+        }
         gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
         crate::startup::mark("chunks_in");
@@ -484,15 +493,28 @@ impl App {
         let frustum = cull::Frustum::new(view_proj);
         self.buttons.view_proj = view_proj;
         self.light.update(&self.collision, eye);
+        // Under the water: the body's own test when the camera is its eye, else the camera's cell (the third-person
+        // view, and capture poses, which place the body without stepping it), so the view follows the camera.
+        let body = &self.player.body;
+        let b_eye = body.eye();
+        let at_eye = (eye - glam::Vec3::from(b_eye)).length() < 0.05 && self.capture.is_none();
+        let water_top = if at_eye {
+            body.submerged.then_some(body.water_top)
+        } else {
+            self.collision
+                .water_top_at(eye.into())
+                .filter(|t| eye.y < t - 0.12)
+        };
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
             cam: [
                 eye.x,
                 eye.y,
                 eye.z,
-                // 1.0 when the eye is under the water surface, from the core's test (flowing water has its own
-                // level, and a wading body keeps the air view).
-                if self.player.body.submerged { 1.0 } else { 0.0 },
+                // 0 while the eye is in air; under the water, the height of the drawn surface over the eye (the core's
+                // `water_top`, less the surface drop in water.wgsl), which the shaders read for the underwater view.
+                // Flowing water has its own level, and a wading body keeps the air view.
+                water_top.map_or(0.0, |t| (t - 0.12).max(1.0)),
             ],
             right: [right.x, right.y, right.z, tan * aspect],
             up: [up.x, up.y, up.z, tan],

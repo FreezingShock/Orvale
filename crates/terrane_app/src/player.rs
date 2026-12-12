@@ -110,6 +110,30 @@ impl Collision {
             .is_some_and(|bits| Bits::bit(&bits.occ, i))
     }
 
+    /// The surface of the water at a point, or None when the point is not under water: up from the point's cell while
+    /// the cells are water (at most 64), the top cell counted full. For a camera that is not the body's eye (capture
+    /// poses, the third-person view); the body's own test (`terrane_core::player`) also reads flowing amounts.
+    pub(crate) fn water_top_at(&self, p: [f32; 3]) -> Option<f32> {
+        let (x, z) = (p[0].floor() as i32, p[2].floor() as i32);
+        let mut y = p[1].floor() as i32;
+        let water = |y: i32| {
+            let (pos, i) = locate(x, y, z);
+            self.chunks
+                .get(&pos)
+                .is_some_and(|bits| Bits::bit(&bits.water, i))
+        };
+        if !water(y) {
+            return None;
+        }
+        for _ in 0..64 {
+            if !water(y + 1) {
+                break;
+            }
+            y += 1;
+        }
+        Some(y as f32 + 1.0)
+    }
+
     /// A chunk with pseudo-random light-stopping bits, for tests.
     #[cfg(test)]
     pub(crate) fn insert_test_chunk(&mut self, pos: ChunkPos, seed: &mut u64) {

@@ -592,6 +592,10 @@ pub struct Renderer {
     buffer: wgpu::Buffer,
     capacity: u64,
     counts: (u32, u32),
+    /// How many of the world vertices are solid (drawn before the water); the rest draw after it. See `upload`.
+    split: u32,
+    /// This frame's world vertices, solid first (reused each frame).
+    order: Vec<Vert>,
     /// First vertex and count of the first-person hand, after the world and screen shapes.
     hand: (u32, u32),
     /// First vertex and count of the figures drawn after the glass, after the hand.
@@ -694,6 +698,8 @@ impl Renderer {
             buffer,
             capacity,
             counts: (0, 0),
+            split: 0,
+            order: Vec::new(),
             hand: (0, 0),
             preview: (0, 0),
         }
@@ -713,7 +719,30 @@ impl Renderer {
             });
         }
         if !frame.world.is_empty() {
-            queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(&frame.world));
+            // Solid triangles first, then the see-through ones (soft shadows, fading particles). The solid part draws
+            // before the water (`draw_solid`), so a figure standing in the water is seen through it like the bed; the
+            // see-through part draws after it (`draw`), so it never hides the water behind it.
+            self.order.clear();
+            let solid = |v: &Vert| {
+                v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || v.pos[3] == PROP)
+            };
+            let tris = frame.world.chunks_exact(3);
+            let rest = tris.remainder();
+            for t in tris.clone() {
+                if t.iter().all(solid) {
+                    self.order.extend_from_slice(t);
+                }
+            }
+            self.split = self.order.len() as u32;
+            for t in tris {
+                if !t.iter().all(solid) {
+                    self.order.extend_from_slice(t);
+                }
+            }
+            self.order.extend_from_slice(rest);
+            queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(&self.order));
+        } else {
+            self.split = 0;
         }
         if !frame.screen.is_empty() {
             queue.write_buffer(
@@ -778,14 +807,26 @@ impl Renderer {
 
     /// Draw the world shapes (figures, particles) inside a pass whose bind groups 0 and 1 are the world's globals
     /// and shadow map. The flat screen shapes are drawn later by `draw_screen`.
-    pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
-        let (w, _) = self.counts;
-        if w == 0 {
+    /// The solid figures (every opaque triangle of the world shapes), drawn before the water. Bind groups 0 and 1 are
+    /// the world's globals and shadow map.
+    pub fn draw_solid<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        if self.split == 0 {
             return;
         }
         pass.set_vertex_buffer(0, self.buffer.slice(..));
         pass.set_pipeline(&self.world);
-        pass.draw(0..w, 0..1);
+        pass.draw(0..self.split, 0..1);
+    }
+
+    /// The see-through world shapes (soft shadows, fading particles), drawn after the water.
+    pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        let (w, _) = self.counts;
+        if w <= self.split {
+            return;
+        }
+        pass.set_vertex_buffer(0, self.buffer.slice(..));
+        pass.set_pipeline(&self.world);
+        pass.draw(self.split..w, 0..1);
     }
 
     /// Is there any flat screen shape (the HUD's sprint bar, crosshair and item title) to draw this frame?

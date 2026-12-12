@@ -605,3 +605,80 @@ fn snowfall(d: vec3<f32>, amount: f32, px: f32) -> f32 {
     }
     return a * amount;
 }
+
+// ---------------------------------------------------------------- water light
+// Shared by the world, the water, the figures and the props (one copy, as for the sky).
+// g.cam.w is 0 while the eye is in air. Under the water it is the height of the surface over the eye (terrane_core
+// player `water_top`), so the fog and the light on the bed follow lakes at any level, not only the sea.
+
+// Underwater fog colours: sunlit shallows, the deep, and the floor the light never drops under at night. Turquoise to
+// blue with depth, blue-purple at night, never black.
+const UNDER_FOG = vec3<f32>(0.11, 0.40, 0.46);
+const UNDER_DEEP = vec3<f32>(0.06, 0.17, 0.36);
+const UNDER_NIGHT = vec3<f32>(0.035, 0.045, 0.115);
+// What the water takes out per block of path, per channel: red fades first, so far things turn teal, then blue.
+const UNDER_EXT = vec3<f32>(0.080, 0.036, 0.028);
+
+// How much daylight reaches the water, from the frame's sun and sky (about 1 at noon, small at night).
+fn water_daylight() -> f32 {
+    return clamp(dot(ambient_sky(), vec3<f32>(0.45)) + dot(light_color(), vec3<f32>(0.33)) * max(g.sun.y, 0.15), 0.0, 1.6);
+}
+
+// The colour of the water itself around the eye, looking along `dir`, for a point `deep` blocks under the surface.
+fn under_color(dir: vec3<f32>, deep: f32) -> vec3<f32> {
+    let eye_deep = max(g.cam.w - g.cam.y, 0.0);
+    let fall = exp(-0.04 * (eye_deep + deep) * 0.5);
+    var c = mix(UNDER_DEEP, UNDER_FOG, fall) * water_daylight();
+    // Brighter toward the lit surface, darker toward the depths.
+    c *= 0.8 + 0.45 * smoothstep(-0.6, 0.9, dir.y);
+    return max(c, UNDER_NIGHT);
+}
+
+// The underwater view of a lit point: the water between the eye and the point takes its light per channel and adds
+// its own colour. A point above the surface (seen up through it) only pays for the water part of the path.
+fn under_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    let v = world - g.cam.xyz;
+    let dist = length(v);
+    let dir = v / max(dist, 1e-4);
+    var path = dist;
+    if (dir.y > 1e-3) {
+        path = min(dist, max(g.cam.w - g.cam.y, 0.0) / dir.y);
+    }
+    let trans = exp(-UNDER_EXT * path);
+    return lit * trans + under_color(dir, max(g.cam.w - world.y, 0.0)) * (vec3<f32>(1.0) - trans);
+}
+
+fn wh21(p: vec2<f32>) -> vec2<f32> {
+    let a = sin(vec2<f32>(dot(p, vec2<f32>(127.1, 311.7)), dot(p, vec2<f32>(269.5, 183.3)))) * 43758.5453;
+    return fract(a);
+}
+
+// Caustics: the bright net the waves focus onto the bed, 0 to 1 in four flat steps. Cell edges of a drifting Voronoi
+// grid, about one cell a block, snapped to the 16-per-block texel grid so the light sits on the block art as pixels.
+// `p` is the point on the surface the light came down through (world x and z), `t` the wave clock.
+fn water_caustic(p: vec2<f32>, t: f32) -> f32 {
+    let q = (floor(p * 16.0) + vec2<f32>(0.5)) / 16.0;
+    let u = q * 1.1 + 0.3 * vec2<f32>(sin(q.y * 0.9 + t * 0.6), sin(q.x * 0.8 - t * 0.5));
+    let c = floor(u);
+    var f1 = 9.0;
+    var f2 = 9.0;
+    for (var dz = -1; dz <= 1; dz++) {
+        for (var dx = -1; dx <= 1; dx++) {
+            let id = c + vec2<f32>(f32(dx), f32(dz));
+            let h = wh21(id);
+            let o = vec2<f32>(0.5) + 0.4 * sin(vec2<f32>(t * 0.8, t * 0.7) + 6.2832 * h);
+            let d = length(id + o - u);
+            f2 = select(min(f2, d), f1, d < f1);
+            f1 = min(f1, d);
+        }
+    }
+    let e = clamp(1.0 - (f2 - f1) * 5.0, 0.0, 1.0);
+    return floor(e * e * 3.99) / 3.0;
+}
+
+// Where light that reaches `world` came down through the surface at height `top`: along the sun, bent toward
+// straight down by the water (refraction, index 1.33).
+fn water_entry(world: vec3<f32>, top: f32) -> vec2<f32> {
+    let s = normalize(vec3<f32>(g.sun.x / 1.33, max(g.sun.y, 0.2), g.sun.z / 1.33));
+    return world.xz + s.xz / s.y * max(top - world.y, 0.0);
+}

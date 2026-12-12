@@ -166,6 +166,11 @@ impl Gpu {
                 crate::render::SEA_PROP_LOD,
                 &self.shadow_bind,
             );
+            // Solid figures before the water, so one wading or swimming is seen through the water like the bed
+            // (actor.rs `draw_solid`). Their see-through parts draw after the water.
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
+            self.actors.draw_solid(&mut pass);
             // The sky last, behind everything: its depth test keeps it to the pixels the world left empty.
             // With TERRANE_SKY_HALF the sky is drawn after this pass instead (sky_half.rs).
             if self.sky_half.is_none() {
@@ -180,13 +185,52 @@ impl Gpu {
             sky.draw_composite(&mut encoder, &view, &self.bind);
         }
         lap.end(crate::frame_stats::WORLD_DRAW);
-        // Water comes last so it blends over all the opaque world.
-        {
+        // Water comes last so it lies over all the opaque world. On the high path the surface composites itself over
+        // a copy of the frame taken here, and reads the depth buffer, which its pass holds read-only (water.rs).
+        let water_frustum = (self.cull_mode != gpu_cull::Mode::Off).then_some(frustum);
+        let under = g.cam[3] > 0.5;
+        let water_on = {
+            let gate = |p| self.pool.chunk_gate(p);
+            self.water.any_visible(water_frustum, &gate)
+        };
+        self.water
+            .write_params(&self.queue, self.clock, g.view_proj);
+        if water_on {
+            self.water.copy_scene(&mut encoder, &frame.texture);
+        }
+        if water_on || self.water.any_glass() {
             let timing = self
                 .timer
                 .as_ref()
                 .filter(|t| t.armed())
                 .map(|t| t.render(gpu_time::WATER));
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("water"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                multiview_mask: None,
+                // Read-only depth: the surface tests against it and reads it as a texture in the same pass.
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth,
+                    depth_ops: None,
+                    stencil_ops: None,
+                }),
+                timestamp_writes: timing,
+                occlusion_query_set: None,
+            });
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
+            let gate = |p| self.pool.chunk_gate(p);
+            self.water.draw(&mut pass, eye, water_frustum, &gate);
+        }
+        {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main 2"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -207,18 +251,11 @@ impl Gpu {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: timing,
+                timestamp_writes: None,
                 occlusion_query_set: None,
             });
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
-            self.water.draw(
-                &self.queue,
-                &mut pass,
-                self.clock,
-                [g.cam[0], g.cam[1], g.cam[2]],
-                &|p| self.pool.chunk_gate(p),
-            );
             // Figures and particles after the water, then falling snow, then the HUD's flat shapes on top.
             self.actors.draw(&mut pass);
             pass.set_bind_group(0, &self.bind, &[]);
@@ -241,17 +278,21 @@ impl Gpu {
         }
         lap.end(crate::frame_stats::WATER);
         // Screen-space god rays over the water (godrays.rs). The pass reads the depth buffer and has none of its own,
-        // so it runs after the water and before the hand and the HUD. cam[3] is 1 while the eye is under the water.
-        self.godrays.run(
-            &self.queue,
-            &mut encoder,
-            &view,
-            &self.bind,
-            g.view_proj,
-            [g.sky_sun[0], g.sky_sun[1], g.sky_sun[2]],
-            g.cam[3] > 0.5,
-            g.sky_time[2],
-        );
+        // so it runs after the water and before the hand and the HUD.
+        // Under the water the sky rays give way to the water's own light shafts (water.rs `draw_shafts`).
+        if !under {
+            self.godrays.run(
+                &self.queue,
+                &mut encoder,
+                &view,
+                &self.bind,
+                g.view_proj,
+                [g.sky_sun[0], g.sky_sun[1], g.sky_sun[2]],
+                g.sky_time[2],
+            );
+        }
+        self.water
+            .draw_shafts(&mut encoder, &view, &self.bind, &self.shadow_bind, under);
         // The first-person hand: its own pass, with the depth cleared, so it draws over the finished world and never
         // clips into a wall. It is lit and fogged like the world (same globals and shadow map).
         if self.actors.has_hand() {

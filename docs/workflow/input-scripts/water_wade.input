@@ -1,0 +1,32 @@
+# Water overhaul (12 Dec): rings where the body breaks the surface, the coast at a standing eye, then the underwater
+# view. Seed 7, the bay east of the spawn (2 to 9 blocks deep, deepest near 370, 100). Rings come one as the body
+# enters, then one every 0.45 s while it moves and every 1.6 s while it stands (water.rs `wade`).
+# The beach here drops straight to 2 blocks, so a body standing on the bed is under (the figure shows through the
+# water, bent and tinted). Holding jump swims it up until its head is out: then the rings start.
+# Shots: on the beach, walking out (figure under the water), swimming at the top (rings), floating still (rings
+# spreading), then 4 blocks under (fog, shafts, caustics on the bed, Snell's window above). A software renderer draws
+# about 2 frames a second, so the waits are long.
+wait_ms 5000
+click left 640 466
+wait_ms 4000
+expect menu closed
+stand 286 47.2 110 0 -0.55
+wait_ms 15000
+shot water_wade_shore
+key down KeyW
+wait_ms 3000
+log wading
+shot water_wade_walk
+key down Space
+wait_ms 3000
+log swimming
+shot water_wade_rings
+key up KeyW
+wait_ms 1500
+shot water_wade_still
+key up Space
+stand 362 42 100 0 0.35
+wait_ms 8000
+log under
+shot water_wade_under
+quit

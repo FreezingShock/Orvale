@@ -14,22 +14,10 @@ const LAMP_GAIN = 1.4;
 const LAMP_SAMPLES = 8u;
 const OCC_SIDE = 32;
 
-// Underwater (g.cam.w > 0.5): depth fog and a teal tint, the same function as in shader.wgsl.
+// Underwater fog (`under_mix`) comes from the app's atmosphere.wgsl.
 const SEA_F = 47.0;
 // The water colour a seabed prop takes above the sea (the water pass's deep blue, times 1.4).
 const SEA_WATER = vec3<f32>(0.098, 0.462, 0.868);
-const UNDER_DENSITY = 0.01;
-const UNDER_FOG = vec3<f32>(0.10, 0.34, 0.42);
-const UNDER_DEEP = vec3<f32>(0.06, 0.22, 0.38);
-const UNDER_TINT = vec3<f32>(0.55, 0.85, 1.0);
-
-fn under_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
-    let dist = length(world - g.cam.xyz);
-    let below = max(0.0, SEA_F - world.y);
-    let fog = 1.0 - exp(-UNDER_DENSITY * (1.0 + 0.03 * below) * dist);
-    let col = mix(UNDER_FOG, UNDER_DEEP, clamp(below / 60.0, 0.0, 1.0));
-    return mix(lit * UNDER_TINT, col, fog);
-}
 
 fn occupied(cell: vec3<f32>) -> f32 {
     let p = vec3<i32>(floor(cell - g.grid.xyz));
