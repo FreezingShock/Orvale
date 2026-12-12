@@ -2760,6 +2760,26 @@ pub const GLYPHS: &[(&str, &str, Glyph)] = &[
         ],
     ),
     (
+        "E047",
+        "anvil",
+        [
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXX..",
+            "XXXXXXXXXXXX..",
+            "..XXXXXXXX....",
+            "..XXXXXXXX....",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+        ],
+    ),
+    (
         "E05C",
         "book",
         [
@@ -2891,6 +2911,7 @@ pub fn face_hue(code: &str) -> crate::theme::Rgb {
     use crate::chat_palette::Chat;
     match code {
         "E05D" => Chat::Blue,
+        "E047" => Chat::Gray,
         "E05E" => Chat::Aqua,
         "E064" => Chat::LightPurple,
         "E05F" => Chat::White,
