@@ -8,6 +8,7 @@
 //! Pure data and file logic: no graphics and no clock except the one that stamps a save. The window builds a
 //! `Snapshot` from its state and applies a loaded one back to it (`terrane_app/src/app/persist.rs`).
 //! The format is described in `docs/game/SAVES.md`.
+pub mod bed_spawn;
 pub mod codec;
 pub mod home;
 pub mod store;

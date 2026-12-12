@@ -672,6 +672,24 @@ pub(crate) fn corner_light(
 }
 
 #[cfg(test)]
+mod id_tests {
+    /// A quad carries its block id in bits 32-47 (`terrane_core::mesh::pack`). Reading only the low byte drew every
+    /// block past id 255 (diorite, calcite, wool) with the art of the block 256 below it (logs, planks).
+    #[test]
+    fn quads_are_read_with_the_whole_block_id() {
+        let src = include_str!("mesh.rs");
+        let bad = ["(q >> 32) &", " 255) as usize"].concat();
+        assert!(!src.contains(&bad), "a quad's block id is cut to one byte");
+        // The vertex keeps all 16 bits: red the low byte, green bits 5-6 and blue bits 2-7 the high byte.
+        for id in [5u16, 255, 256, 412, 555, 4095] {
+            let [r, g, b] = super::by_id(id, 3);
+            let hi = ((g >> 5) & 3) as u16 | (((b >> 2) & 63) as u16) << 2;
+            assert_eq!(r as u16 + hi * 256, id);
+        }
+    }
+}
+
+#[cfg(test)]
 mod light_tests {
     use super::lit;
 

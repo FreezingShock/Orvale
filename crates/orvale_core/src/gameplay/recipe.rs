@@ -486,10 +486,13 @@ fn block_name(key: &str) -> String {
     if let Some((_, name)) = BLOCK_NAMES.iter().find(|(k, _)| *k == key) {
         return name.to_string();
     }
-    // A door shape (`oak_door_3`) reads as its door.
+    // A door or bed shape (`oak_door_3`, `red_bed_5`) reads as its item.
     let key = key
         .rsplit_once('_')
-        .filter(|(head, n)| head.ends_with("_door") && n.chars().all(|c| c.is_ascii_digit()))
+        .filter(|(head, n)| {
+            (head.ends_with("_door") || head.ends_with("_bed"))
+                && n.chars().all(|c| c.is_ascii_digit())
+        })
         .map_or(key, |(head, _)| head);
     key.split('_')
         .filter(|w| !w.is_empty())

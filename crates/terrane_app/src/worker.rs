@@ -50,10 +50,12 @@ pub(crate) struct WorldStats {
 pub(crate) struct Aimed {
     pub(crate) block: [i32; 3],
     pub(crate) id: BlockId,
-    /// The other half of the door aimed at, so the outline can wrap the whole door.
+    /// The other half of the door or bed aimed at, so the outline can wrap the whole of it.
     pub(crate) other: Option<[i32; 3]>,
     /// A right-click on it swings it (a door) instead of placing a block against it.
     pub(crate) swings: bool,
+    /// A right-click on it rests in it (a bed) instead of placing a block against it.
+    pub(crate) rests: bool,
     /// Its name for the script checks: a stair's own state, else the name its drop goes by.
     pub(crate) name: &'static str,
 }
@@ -82,6 +84,8 @@ pub(crate) enum UseKind {
     Fertilize,
     /// Swings the door the aim meets, with its other half and its double-door partner.
     Door,
+    /// Rests in the bed the aim meets: the world reads what that means and answers with `Msg::Rest`.
+    Rest,
 }
 
 pub(crate) enum Cmd {
@@ -167,6 +171,8 @@ pub(crate) enum Msg {
     Placed(BlockId, [i32; 3], Option<usize>),
     /// A tool or bucket was used on a cell (see `Cmd::Use`): what it did, the cell that changed, and its bag slot.
     Used(UseKind, [i32; 3], Option<usize>),
+    /// A rest on a bed was asked for (`UseKind::Rest`): what the bed and the cells round it allow.
+    Rest(orvale_core::beds::Rest),
     /// Hinged shapes that started turning (a door swung): the picture of the turn, for the renderer to play.
     Swung(Vec<terrane_core::swing::Swing>),
     /// A save of the world failed. The changes stay in memory, and the next attempt writes them again.
@@ -308,6 +314,8 @@ fn worker(
     let terrain = std::env::var_os("TERRANE_TERRAIN_LAB").is_some();
     // The door lab (TERRANE_DOOR_LAB): all eight woods, a double door and an open door on a platform.
     let door_lab = std::env::var_os("TERRANE_DOOR_LAB").is_some();
+    // The bed lab (TERRANE_BED_LAB): all sixteen beds, a wall of every wool and a bed in a small room.
+    let bed_lab = std::env::var_os("TERRANE_BED_LAB").is_some();
     // The pane lab (TERRANE_PANE_LAB): a stack, a row and a pane against a wall of stone (`panes::lab_cells`).
     let pane_lab = std::env::var_os("TERRANE_PANE_LAB").is_some();
     // The log lab (TERRANE_LOG_LAB): every log in its three placements (`orvale_core::logs::lab_cells`).
@@ -320,6 +328,7 @@ fn worker(
         || lab
         || carpentry
         || door_lab
+        || bed_lab
         || logs
         || farm
         || terrain
@@ -431,6 +440,11 @@ fn worker(
     }
     if door_lab {
         for ([x, y, z], id) in orvale_core::doors::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if bed_lab {
+        for ([x, y, z], id) in orvale_core::beds::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -673,6 +687,16 @@ fn worker(
                     kind,
                     slot,
                 } => {
+                    if kind == UseKind::Rest {
+                        let hit =
+                            ray::cast(&mut world, eye, dir, reach).filter(|h| h.normal != [0; 3]);
+                        if let Some(rest) =
+                            hit.and_then(|h| orvale_core::bed_edits::rest_at(&mut world, h.block))
+                        {
+                            let _ = tx.send(Msg::Rest(rest));
+                        }
+                        continue;
+                    }
                     fertilized += 1;
                     let uses = Uses {
                         tick: now_tick(clock),
@@ -733,9 +757,14 @@ fn worker(
                     id,
                     name: aim_name(id),
                     swings: orvale_core::doors::is_door(id),
-                    other: orvale_core::doors::is_door(id)
-                        .then(|| orvale_core::door_edits::partner_of(&mut world, cell))
-                        .flatten(),
+                    rests: orvale_core::beds::is_bed(id),
+                    other: if orvale_core::doors::is_door(id) {
+                        orvale_core::door_edits::partner_of(&mut world, cell)
+                    } else if orvale_core::beds::is_bed(id) {
+                        orvale_core::bed_edits::partner_of(&mut world, cell)
+                    } else {
+                        None
+                    },
                 })
             });
             if now != target {
@@ -1295,10 +1324,14 @@ fn break_block(
     }
     let [x, y, z] = hit.block;
     let was = world.get_block(x, y, z);
-    // A door takes its other half with it, and drops once.
-    let other = orvale_core::doors::is_door(was)
-        .then(|| orvale_core::door_edits::partner_of(world, hit.block))
-        .flatten();
+    // A door or a bed takes its other half with it, and drops once.
+    let other = if orvale_core::doors::is_door(was) {
+        orvale_core::door_edits::partner_of(world, hit.block)
+    } else if orvale_core::beds::is_bed(was) {
+        orvale_core::bed_edits::partner_of(world, hit.block)
+    } else {
+        None
+    };
     world.set_block(x, y, z, AIR);
     remesh(sent, hit.block);
     if let Some(o) = other {
@@ -1361,6 +1394,17 @@ fn place_block(
             block,
             dir,
             at,
+        );
+    }
+    // A bed is two cells long: its foot goes in front of the face, its head one cell further the way the player looks.
+    if orvale_core::beds::is_bed(block) {
+        return orvale_core::bed_edits::place(
+            world,
+            &mut |c| remesh(sent, c),
+            cell,
+            block,
+            dir,
+            &|c| overlaps_player(c, eye),
         );
     }
     // A slab goes in as the half the aim asks for, or joins a slab of its kind into the whole block.
@@ -1494,6 +1538,8 @@ fn use_on(
             }
             None
         }
+        // A rest is answered in the command loop (`Msg::Rest`): it changes no block.
+        UseKind::Rest => None,
         UseKind::Door => {
             let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3]);
             let cell = match hit {
@@ -2273,6 +2319,43 @@ mod edit_tests {
         );
         assert_eq!(placed, None);
         assert_eq!(world.get_block(x, 253, z), AIR, "nothing was put down");
+    }
+
+    #[test]
+    fn a_bed_is_placed_as_two_cells_and_breaks_as_one() {
+        let (x, z) = (7, 7);
+        let mut world = lantern_scene(x, z);
+        for dx in -3..=3 {
+            for dz in -3..=3 {
+                world.set_block(x + dx, 250, z + dz, Block::Stone as BlockId);
+            }
+        }
+        let mut sent = HashSet::new();
+        let bed = orvale_core::beds::base_of(5);
+        // Two blocks south of the aimed floor cell, looking north and down at it.
+        let eye = [x as f32 + 0.5, 252.62, z as f32 + 2.6];
+        let dir = {
+            let (dy, dz) = (-1.12f32, -2.1f32);
+            let l = (dy * dy + dz * dz).sqrt();
+            [0.0, dy / l, dz / l]
+        };
+        let foot = place_block(&mut world, &mut sent, eye, dir, bed, reach()).expect("bed placed");
+        assert_eq!(foot, [x, 251, z - 1]);
+        let z = z - 1;
+        let head = world.get_block(x, 251, z - 1);
+        assert_eq!(
+            orvale_core::beds::bed_of(head).map(|(c, b)| (c, b.head)),
+            Some((5, true)),
+            "the head lies north of the foot"
+        );
+        // Break the head: the foot goes too, and the drop is the bed item.
+        let at_head = [x as f32 + 0.5, 252.62, z as f32 - 1.0 + 1.4];
+        let down = [0.0, -0.85f32, -0.53];
+        let (id, _) =
+            break_block(&mut world, &mut sent, at_head, down, None, reach()).expect("broken");
+        assert_eq!(id, bed);
+        assert_eq!(world.get_block(x, 251, z), AIR);
+        assert_eq!(world.get_block(x, 251, z - 1), AIR);
     }
 
     #[test]

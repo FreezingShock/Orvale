@@ -572,6 +572,21 @@ impl App {
             });
             return;
         }
+        // A bed under the aim is rested in, whatever is held: the world answers with what the bed allows, and the
+        // game decides whether that is a sleep (see `on_rest` in frame.rs). Asleep, the button does nothing.
+        if self.aimed.is_some_and(|a| a.rests) || self.asleep() {
+            if std::mem::replace(&mut self.input.door_held, true) || self.asleep() {
+                return;
+            }
+            let (eye, dir) = self.aim();
+            let _ = self.to_world.send(Cmd::Use {
+                eye,
+                dir,
+                kind: crate::worker::UseKind::Rest,
+                slot: None,
+            });
+            return;
+        }
         // A sword raises its guard while the button is held, and places nothing.
         if self.guard_press() {
             return;

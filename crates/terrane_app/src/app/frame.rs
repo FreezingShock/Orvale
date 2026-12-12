@@ -148,9 +148,11 @@ impl App {
         let eye = self.camera_eye();
         lap.end(crate::frame_stats::CHARACTER);
         // Save news from the world thread, which the loop below queues. Notices need the whole app, so they are
-        // said here, before the GPU is borrowed.
+        // said here, before the GPU is borrowed. A bed's answer and a broken respawn bed ride along.
         for news in std::mem::take(&mut self.save_news) {
             match news {
+                Msg::Rest(rest) => self.on_rest(rest),
+                Msg::Broke(..) => self.forget_bed(),
                 Msg::SaveFailed(e) => {
                     if !self.world_save_failing {
                         self.world_not_saved(
@@ -300,6 +302,8 @@ impl App {
                         }
                     }
                 }
+                // A bed's answer needs the whole app: it is taken up with the save news, next frame.
+                Ok(m @ Msg::Rest(_)) => self.save_news.push(m),
                 Ok(Msg::Swung(list)) => {
                     let now = self.started.elapsed().as_secs_f32();
                     for s in list {
@@ -319,7 +323,11 @@ impl App {
                             orvale_core::farming::WATER_BUCKET,
                             orvale_core::farming::BUCKET,
                         )),
-                        UseKind::Till | UseKind::Plant | UseKind::Fertilize | UseKind::Door => None,
+                        UseKind::Till
+                        | UseKind::Plant
+                        | UseKind::Fertilize
+                        | UseKind::Door
+                        | UseKind::Rest => None,
                     };
                     if let (Some(slot), Some((from, to))) = (slot, swap) {
                         swap_bucket_in(&mut self.profile.inventory, slot, from, to);
@@ -342,6 +350,10 @@ impl App {
                 }
                 Ok(Msg::Broke(block, cell)) => {
                     let now = self.started.elapsed().as_secs_f32();
+                    // Breaking the respawn bed (either half) forgets it, with the save news next frame.
+                    if self.bed_spawn.is_some_and(|b| b.holds(cell)) {
+                        self.save_news.push(Msg::Broke(block, cell));
+                    }
                     let count = super::character::skill_drop_count(
                         &mut self.buttons,
                         &self.profile.buttons,
@@ -708,6 +720,14 @@ impl App {
     pub(super) fn frame_view(&self) -> (Vec3, Vec3, Vec3) {
         if self.title_showing() {
             self.title_view()
+        } else if let Some(s) = &self.sleep {
+            // In bed the camera lies on the pillow (`orvale_core::sleep`).
+            let (_, yaw, pitch) = s.pose();
+            let (sy, cy) = yaw.sin_cos();
+            let (sp, cp) = pitch.sin_cos();
+            let fwd = Vec3::new(cy * cp, sp, sy * cp);
+            let right = fwd.cross(Vec3::Y).normalize_or_zero();
+            (fwd, right, right.cross(fwd))
         } else {
             self.player.view_basis()
         }
@@ -719,6 +739,8 @@ impl App {
         if self.title_showing() {
             let ground = self.terrain.plan.landmarks[0].ground as f32;
             Vec3::new(TITLE_EYE_XZ, ground + TITLE_EYE_HEIGHT, TITLE_EYE_XZ)
+        } else if let Some(s) = &self.sleep {
+            Vec3::from_array(s.pose().0)
         } else {
             self.player.pos
         }
@@ -1146,6 +1168,7 @@ impl App {
         let mode = self.mode.mode();
         let holding = self.input.mouse_left
             && self.input.grabbed
+            && self.sleep.is_none()
             && !self.game.menu_open()
             && !self.chat.open;
         let aimed = self.aimed.map(|a| (a.block, a.id));
@@ -1229,7 +1252,12 @@ impl App {
         // Where the body rests before this step: a fall starts from here (see `Fall::rest_at`).
         self.fall
             .rest_at(self.player.body.feet[1], self.player.body.on_ground);
+        // A sleep runs on the game clock; movement asks to get up and the body holds still in bed.
+        let moving =
+            input.wish != [0.0; 3] || input.jump || input.sneak || input.crouch || input.sprint;
+        self.sleep_frame(dt, moving && !self.game.menu_open());
         let frozen = self.game.menu_open()
+            || self.sleep.is_some()
             || self.capture.is_some()
             || self.spawn_settle
             || self.vitals.dead
@@ -1470,7 +1498,10 @@ impl App {
         self.vitals.tick(dt, t.get(Stat::Regeneration), max);
         self.vitals.tick_mana(dt, t.get(Stat::Intelligence));
         if self.vitals.dead && self.vitals.dead_for >= health::DEATH_SCREEN {
-            self.respawn_at_plaza(max);
+            match self.bed_spawn {
+                Some(bed) => self.respawn_at_bed(bed, max),
+                None => self.respawn_at_plaza(max),
+            }
         }
         self.hud.vitals = self.vitals;
         self.hud.cooldowns = orvale_core::sword_ability::ABILITIES
@@ -1514,5 +1545,134 @@ impl App {
         let r = (right - turned * turned.dot(right)).normalize();
         let u = (up - turned * turned.dot(up)).normalize();
         (turned, r, u)
+    }
+}
+
+impl App {
+    /// Whether the player is in a bed, lying down or getting up.
+    pub(super) fn asleep(&self) -> bool {
+        self.sleep.is_some()
+    }
+
+    /// A short line about a bed, in the chat log where it fades by itself.
+    fn bed_line(&mut self, text: &str) {
+        let now = self.wave_clock();
+        self.chat
+            .log
+            .push(terrane_core::chat::Kind::System, text, now);
+    }
+
+    /// The world's answer to a click on a bed: a bed in reach with room on it becomes the respawn point (by day too),
+    /// and at night the player lies down in it. A refusal says why in one line.
+    fn on_rest(&mut self, rest: orvale_core::beds::Rest) {
+        use orvale_core::sleep::{self, Refusal, Sleep};
+        if self.sleep.is_some() || self.vitals.dead || self.title_showing() {
+            return;
+        }
+        let checked = sleep::check(&rest, self.player.body.feet, &self.sky.time, &self.sky.cal);
+        if let Err(r @ (Refusal::TooFar | Refusal::Obstructed)) = checked {
+            self.bed_line(r.message());
+            return;
+        }
+        let eye = self.player.body.eye();
+        let s = Sleep::new(
+            rest,
+            eye,
+            self.player.yaw,
+            self.player.pitch,
+            eye[1] - self.player.body.feet[1],
+        );
+        let spawn = orvale_core::save::bed_spawn::BedSpawn {
+            foot: rest.foot,
+            head: rest.head,
+            feet: s.wake_feet,
+        };
+        if self.bed_spawn != Some(spawn) {
+            self.bed_spawn = Some(spawn);
+            // A scripted run or a capture never writes the saves.
+            if !self.headless() {
+                if let Err(e) = orvale_core::save::bed_spawn::write(
+                    std::path::Path::new(orvale_core::save::SAVES),
+                    self.seed,
+                    &spawn,
+                ) {
+                    eprintln!("respawn bed not saved: {e}");
+                }
+            }
+            self.bed_line(sleep::SPAWN_SET);
+        }
+        if let Err(r) = checked {
+            self.bed_line(r.message());
+            return;
+        }
+        // Lie-down rustle: a stand-in until the sound lane adds bed events (`sound::Event`).
+        self.play_event(orvale_core::sound::Event::ItemDrop);
+        self.sleep = Some(s);
+    }
+
+    /// One frame of a sleep: get up on movement or a knockout, move the clock to the morning once the dark has held,
+    /// and stand the body beside the bed at the end. Sets the HUD's fade.
+    fn sleep_frame(&mut self, dt: f32, moving: bool) {
+        use orvale_core::sleep::{self, Step};
+        let Some(mut s) = self.sleep else {
+            self.hud.sleep_fade = 0.0;
+            self.hud.sleep_hint = "";
+            return;
+        };
+        if s.wants_up(moving) || self.vitals.dead {
+            s.leave();
+        }
+        match s.step(dt) {
+            Step::Morning => {
+                self.sky.time = sleep::morning(&self.sky.time, &self.sky.cal);
+            }
+            Step::Up => {
+                // Getting-up rustle: a stand-in until the sound lane adds bed events.
+                self.play_event(orvale_core::sound::Event::ItemPickup);
+                let (yaw, pitch) = s.wake_view();
+                self.player.yaw = yaw;
+                self.player.pitch = pitch;
+                self.player.body.feet = s.wake_feet;
+                self.player.place_on_ground(s.wake_feet[1]);
+                self.fall = Default::default();
+                self.sleep = None;
+                self.hud.sleep_fade = 0.0;
+                self.hud.sleep_hint = "";
+                return;
+            }
+            Step::Resting => {}
+        }
+        self.hud.sleep_fade = s.fade();
+        self.hud.sleep_shade = sleep::SHADE;
+        self.hud.sleep_hint = if s.lying() { sleep::HINT } else { "" };
+        self.sleep = Some(s);
+    }
+
+    /// Forgets the respawn bed (it was broken): the next respawn is at the plaza.
+    fn forget_bed(&mut self) {
+        self.bed_spawn = None;
+        if !self.headless() {
+            let _ = orvale_core::save::bed_spawn::clear(
+                std::path::Path::new(orvale_core::save::SAVES),
+                self.seed,
+            );
+        }
+    }
+
+    /// Put the body beside the respawn bed with full health. The ground there may not have arrived yet, so the body
+    /// waits above it and is set down once it has (as the first spawn is).
+    fn respawn_at_bed(&mut self, bed: orvale_core::save::bed_spawn::BedSpawn, max: f32) {
+        let feet = bed.feet;
+        let mut player = crate::player::Player::new(
+            Vec3::new(feet[0], feet[1] + 1.6, feet[2]),
+            self.player.yaw,
+            0.0,
+        );
+        player.body.feet = [feet[0], feet[1] + 0.02, feet[2]];
+        player.pos = Vec3::from_array(player.body.eye());
+        self.player = player;
+        self.spawn_settle = true;
+        self.vitals.respawn(max);
+        self.fall = Default::default();
     }
 }
