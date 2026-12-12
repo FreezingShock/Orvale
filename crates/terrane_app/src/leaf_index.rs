@@ -1,4 +1,4 @@
-//! Indexed leaf quads (`TERRANE_LEAF_INDEXED=1`, default off). The mesher writes every quad as two triangles, six
+//! Indexed leaf quads (on by default; `TERRANE_LEAF_INDEXED=0` turns them off). The mesher writes every quad as two triangles, six
 //! vertices of 16 bytes. Leaf quads are about four fifths of the chunk pool (11 Dec memory audit), and two of those six
 //! vertices repeat a corner. Here the leaf part of a chunk is stored as four vertices a quad and drawn with one
 //! shared index buffer (`pattern`), which cuts the leaf vertex memory by a third. The opaque part is unchanged.
@@ -6,16 +6,16 @@
 //! `Ranges` stay counted in the six-vertex stream (they are the draw index counts), so the culler's trim distances
 //! and the triangle counter need no change. Only the vertex bytes of the leaf part are shorter.
 //!
-//! Stage 1 and 2: the CPU draw path (`Pool::draw_visible`) draws these chunks. The GPU culler writes plain draw
-//! arguments, so with this toggle on the app falls back to the CPU path (render/setup.rs) until the culler is ported.
+//! Both draw paths handle these chunks: the CPU path (`Pool::draw_visible`) and the GPU culler (indexed indirect
+//! entries). Limits and measurements: docs/audits/AUDIT_LEAF_INDEXED_2026-12-12.md.
 
 use crate::mesh::Vertex;
 use std::sync::OnceLock;
 
-/// True when `TERRANE_LEAF_INDEXED=1`.
+/// True unless `TERRANE_LEAF_INDEXED=0`.
 pub fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("TERRANE_LEAF_INDEXED").as_deref() == Ok("1"))
+    *ON.get_or_init(|| std::env::var("TERRANE_LEAF_INDEXED").as_deref() != Ok("0"))
 }
 
 fn same(a: &Vertex, b: &Vertex) -> bool {
