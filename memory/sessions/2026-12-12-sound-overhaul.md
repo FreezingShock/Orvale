@@ -11,6 +11,10 @@
 - `sound/ui.rs`: frequent sounds are taps and rustles; rare ones small bells.
 - `sound/playback.rs`: stereo `play_panned`, no-repeat variant pick, 16-bit clip cache (`cache.rs`).
 - App: `walk_sounds` feeds `Footsteps` (armour count, block at the feet); `hit_tick` plays `sound::hit`.
+- Bug fixed: on main every footstep on a full block played stone. `ground_block` reads the collision bits, which hold
+  only solid, water and air (and real ids just for slabs, stairs and fences). The world thread now answers a per-frame
+  `Cmd::Feet` with `Msg::Feet(ground, at_feet)` when either changes; plants at the feet were invisible for the same
+  reason.
 - `examples/sound_preview.rs`: every clip as WAV plus a scripted stereo `walk_demo.wav`, with stats.
 - References for behaviour only (no assets): Presence Footsteps (material-based steps per block), Dynamic Surroundings
   (armour foley, layered surroundings), Sound Physics Remastered and AmbientSounds (for part 2).

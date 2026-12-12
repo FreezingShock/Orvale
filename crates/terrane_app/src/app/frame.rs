@@ -187,7 +187,10 @@ impl App {
             msgs += (received.is_ok()
                 && !matches!(
                     received,
-                    Ok(Msg::Stats(_)) | Ok(Msg::Target(_)) | Ok(Msg::Pending(_))
+                    Ok(Msg::Stats(_))
+                        | Ok(Msg::Target(_))
+                        | Ok(Msg::Pending(_))
+                        | Ok(Msg::Feet(..))
                 )) as u32;
             match received {
                 Ok(Msg::Pending(blocks)) => gpu.pool.set_pending(blocks),
@@ -268,6 +271,7 @@ impl App {
                         }
                     }
                 }
+                Ok(Msg::Feet(ground, at_feet)) => self.feet_blocks = (ground, at_feet),
                 Ok(Msg::Target(target)) => {
                     self.aimed = target;
                     gpu.set_outline(
@@ -1107,6 +1111,7 @@ impl App {
         let reach = orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::Reach);
         let _ = self.to_world.send(Cmd::Reach(reach));
         let _ = self.to_world.send(Cmd::Aim(aim));
+        let _ = self.to_world.send(Cmd::Feet(self.player.body.feet));
     }
 
     /// Holding the left button mines the aimed block (see `orvale_core::mining`): it breaks over its hardness in

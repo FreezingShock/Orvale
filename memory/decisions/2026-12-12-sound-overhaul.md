@@ -20,3 +20,5 @@ Status: accepted (Nate asked for a complete sound overhaul, 12 Dec 2026). Supers
 - Limits: 24 voices (was 16), keys up to 176 (room for new interface events), cooldowns for the new kinds.
 - Levels: steps a little under the old ones at a walk (about -3 dB), crouch clearly quieter, sprint about equal;
   breaks, places and interface sounds slightly quieter and shorter. Not tuned by ear yet.
+- The block under the feet comes from the world thread (`Cmd::Feet` / `Msg::Feet`), not the collision bits, which
+  cannot tell grass from stone. The collision answer is the fallback until the world replies.

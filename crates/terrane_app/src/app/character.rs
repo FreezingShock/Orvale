@@ -203,8 +203,8 @@ impl App {
             feet_y: b.feet[1],
             events: b.events,
             land_speed: b.land_speed,
-            ground: self.ground_block(),
-            at_feet: self.feet_block(),
+            ground: self.feet_ground(),
+            at_feet: self.feet_blocks.1,
             armour,
         };
         let mut cues = std::mem::take(&mut self.step_cues);
@@ -232,15 +232,17 @@ impl App {
         self.audio.play_panned(cue.sound, gain, cue.pan);
     }
 
-    /// The block the feet stand in: air, a plant, or water.
-    fn feet_block(&mut self) -> BlockId {
-        let f = self.player.body.feet;
-        terrane_core::player::Blocks::block(
-            &mut self.collision,
-            f[0].floor() as i32,
-            (f[1] + 0.05).floor() as i32,
-            f[2].floor() as i32,
-        )
+    /// The block under the feet, for its sound. The world's report (`Msg::Feet`) has the real block; the collision
+    /// bits only know solid from water from air, so a full block there reads as stone. Until the world has answered,
+    /// or when it says air (it lags a frame or two behind the body), the collision's own answer is used.
+    fn feet_ground(&mut self) -> BlockId {
+        let near = self.ground_block();
+        let (reported, _) = self.feet_blocks;
+        if reported == terrane_core::block::AIR {
+            near
+        } else {
+            reported
+        }
     }
 
     /// Asks the world to trample the tilled dirt the feet stand on, with odds `chance` (see `Cmd::Trample`).
