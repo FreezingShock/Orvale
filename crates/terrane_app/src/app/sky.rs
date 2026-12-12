@@ -257,6 +257,7 @@ impl App {
         let sun_y = self.sky.time.sun_dir(&self.sky.cal)[1];
         self.weather
             .step(dt, &self.sky.cal, self.seed, self.sky.time, sun_y, running);
+        self.weather_fx(dt);
     }
 
     /// Capture presets for the sky. Each sets the clock before its shot; `+h=<hour>` and `+d=<day of year>`

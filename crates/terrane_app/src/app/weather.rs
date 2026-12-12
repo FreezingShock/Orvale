@@ -291,6 +291,9 @@ impl Weather {
     pub(crate) fn storm(&self) -> f32 {
         self.storm
     }
+    pub(crate) fn wet(&self) -> f32 {
+        self.wet
+    }
 
     /// The globals' weather slots: `weather` (rain, snow, overcast, wet), `wind` (x, z direction, strength, gust
     /// clock) and `wx` (rainbow, snow cover, lightning flash, storm). See atmosphere.wgsl.
@@ -345,6 +348,113 @@ impl Weather {
             None => "",
         };
         format!("Weather: {what}{held}")
+    }
+}
+
+/// Splashes a second within `SPLASH_RADIUS` blocks of the eye in full rain, and drips under trees.
+const SPLASHES: f32 = 55.0;
+const SPLASH_RADIUS: f32 = 9.0;
+const DRIPS: f32 = 7.0;
+
+impl super::App {
+    /// The rain's touch on the world near the eye: little splashes where drops land on open ground, rings where they
+    /// land on water, and slow drops falling from the leaves under a tree. Off with `TERRANE_RAIN_FX=off`.
+    pub(super) fn weather_fx(&mut self, dt: f32) {
+        static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let off = *OFF.get_or_init(|| std::env::var("TERRANE_RAIN_FX").as_deref() == Ok("off"));
+        let rain = self.weather.rain;
+        if off || !weather_on() || rain < 0.03 || self.game.menu_open() {
+            return;
+        }
+        let eye = self.player.pos;
+        let n = SPLASHES * rain * dt + self.weather.unit() * 0.999;
+        for _ in 0..n as u32 {
+            let (a, r) = (
+                self.weather.unit() * std::f32::consts::TAU,
+                SPLASH_RADIUS * self.weather.unit().sqrt(),
+            );
+            let (x, z) = (eye.x + a.cos() * r, eye.z + a.sin() * r);
+            let Some((top, water)) = self.rain.top(x.floor() as i32, z.floor() as i32) else {
+                continue;
+            };
+            if top <= 0.0 || (top - eye.y).abs() > 14.0 {
+                continue;
+            }
+            let at = [x, top + 0.02, z];
+            let pool = &mut self.character.particles;
+            if water {
+                // A ring of four tiny beads skating out flat: reads as a ripple on the water.
+                for k in 0..4 {
+                    let ang = a + k as f32 * std::f32::consts::FRAC_PI_2;
+                    pool.add(
+                        terrane_core::particles::Particle::new(
+                            at,
+                            [ang.cos() * 0.7, 0.25, ang.sin() * 0.7],
+                            0.32,
+                            0.035,
+                            [196, 214, 236],
+                        )
+                        .gravity(2.0)
+                        .drag(5.0)
+                        .opacity(0.55)
+                        .curve(terrane_core::particles::Curve::Hold),
+                    );
+                }
+            } else {
+                // Two or three droplets bounce up and fall back.
+                for k in 0..(2 + (self.weather.unit() * 1.99) as u32) {
+                    let ang = a + k as f32 * 2.3;
+                    let up = 1.2 + self.weather.unit() * 1.0;
+                    pool.add(
+                        terrane_core::particles::Particle::new(
+                            at,
+                            [ang.cos() * 0.6, up, ang.sin() * 0.6],
+                            0.28,
+                            0.04,
+                            [206, 214, 240],
+                        )
+                        .fade_to([170, 180, 220])
+                        .gravity(16.0)
+                        .drag(1.5)
+                        .opacity(0.6),
+                    );
+                }
+            }
+        }
+        // Under a tree: now and then a fat drop falls from the leaves above.
+        let cover = self.rain.cover(eye);
+        let nd = DRIPS * rain * cover.leaves * dt + self.weather.unit() * 0.999;
+        for _ in 0..nd as u32 {
+            let (a, r) = (
+                self.weather.unit() * std::f32::consts::TAU,
+                6.0 * self.weather.unit().sqrt(),
+            );
+            let (x, z) = (eye.x + a.cos() * r, eye.z + a.sin() * r);
+            let Some(h) = self.rain.height(x.floor() as i32, z.floor() as i32) else {
+                continue;
+            };
+            if h & crate::rain_grid::H_LEAF == 0 {
+                continue;
+            }
+            // The drop starts under the canopy's top and falls a few blocks, about where the leaves hang.
+            let top = (h & 0x3fff) as f32;
+            if top < eye.y - 2.0 || top > eye.y + 12.0 {
+                continue;
+            }
+            let at = [x, top - 1.2 - self.weather.unit() * 1.5, z];
+            self.character.particles.add(
+                terrane_core::particles::Particle::new(
+                    at,
+                    [0.0, -2.0, 0.0],
+                    0.9,
+                    0.05,
+                    [200, 212, 238],
+                )
+                .gravity(12.0)
+                .streak(0.03)
+                .opacity(0.7),
+            );
+        }
     }
 }
 

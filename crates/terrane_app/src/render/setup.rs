@@ -99,7 +99,9 @@ impl Gpu {
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("terrane"),
-            source: wgpu::ShaderSource::Wgsl(crate::with_atmosphere!("../shader.wgsl", "../rain.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                crate::with_atmosphere!("../shader.wgsl", "../rain.wgsl").into(),
+            ),
         });
         startup::mark("shader");
         let globals = device.create_buffer(&wgpu::BufferDescriptor {

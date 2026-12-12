@@ -241,6 +241,7 @@ impl App {
             // must turn with the picture as the head crosses the surface.
             underwater: self.player.body.submerged,
             falls: self.falls_loud,
+            weather: self.weather_scene(eye),
         };
         self.play_splashes();
         self.audio
@@ -248,12 +249,32 @@ impl App {
         let mut cues = std::mem::take(&mut self.step_cues);
         cues.clear();
         self.ambience.update(&scene, &mut cues);
+        for near in self.weather.take_thunder() {
+            self.ambience.thunder(near, &scene, &mut cues);
+        }
         let ambient = self.settings.ambient_gain();
         for cue in &cues {
             self.audio
                 .play_panned(cue.sound, ambient * cue.gain, cue.pan);
         }
         self.step_cues = cues;
+    }
+
+    /// The weather as the ambience hears it at the eye: how hard it rains and snows, the wind, and what is over and
+    /// around the eye (rain_grid.rs `Cover`).
+    fn weather_scene(&self, eye: Vec3) -> orvale_core::sound::WeatherScene {
+        let c = self.rain.cover(eye);
+        let (_, wind) = self.weather.wind();
+        orvale_core::sound::WeatherScene {
+            rain: self.weather.rain(),
+            snow: self.weather.snow(),
+            wind,
+            roof: c.covered && !c.leafy,
+            under_leaves: c.leafy,
+            open: c.open,
+            leaves: c.leaves,
+            wet: self.weather.wet(),
+        }
     }
 
     /// Plays one footstep cue at the World level times its own, at its pan. Nothing in a capture run.
@@ -3389,8 +3410,7 @@ impl App {
             .loaded
             .or_else(|| bow::ARROWS.first())
             .map_or(bow::FLINT_ARROW.head, |a| a.head);
-        let mut pieces =
-            orvale_core::item_forge::bow_string(&def.look, head, pull, full, nocked);
+        let mut pieces = orvale_core::item_forge::bow_string(&def.look, head, pull, full, nocked);
         // At full draw the string and arrow tremble a little (sideways to the arrow, a fraction of a voxel).
         if full >= 1.0 {
             let shake = 0.14 * (self.character.time * 63.0).sin();

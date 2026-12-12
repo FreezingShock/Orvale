@@ -552,9 +552,8 @@ impl App {
         gpu.water
             .set_lens(water_top.is_some(), near_surface, lens_clock);
         let wx = self.weather.uniforms();
-        gpu.weather_falling = crate::app::weather::weather_on()
-            && wx[0][0] + wx[0][1] > 0.005
-            && !rain_columns_off();
+        gpu.weather_falling =
+            crate::app::weather::weather_on() && wx[0][0] + wx[0][1] > 0.005 && !rain_columns_off();
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
             cam: [

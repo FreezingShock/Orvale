@@ -34,10 +34,16 @@ pub enum Bed {
     /// The rush of falling water: a waterfall, a river stepping down, a spill the player made. Louder the nearer and
     /// taller the fall.
     Falls,
+    /// Rain on open ground: a soft wide wash with a fine patter of drops in it, no hiss.
+    Rain,
+    /// Rain on the roof over the eye: a low, warm drumming, the coziest sound of a rainy day.
+    RainRoof,
+    /// Rain on leaves: a brighter pitter with the odd fat drop falling through.
+    RainLeaves,
 }
 
 impl Bed {
-    pub const ALL: [Bed; 7] = [
+    pub const ALL: [Bed; 10] = [
         Bed::Wind,
         Bed::Gale,
         Bed::Leaves,
@@ -45,6 +51,9 @@ impl Bed {
         Bed::Cave,
         Bed::Underwater,
         Bed::Falls,
+        Bed::Rain,
+        Bed::RainRoof,
+        Bed::RainLeaves,
     ];
 
     pub fn word(self) -> &'static str {
@@ -56,6 +65,9 @@ impl Bed {
             Bed::Cave => "cave",
             Bed::Underwater => "underwater",
             Bed::Falls => "falls",
+            Bed::Rain => "rain",
+            Bed::RainRoof => "rain_roof",
+            Bed::RainLeaves => "rain_leaves",
         }
     }
 }
@@ -75,10 +87,14 @@ pub enum Spot {
     Woodpecker,
     Gull,
     Drip,
+    /// A drop off an eave or a branch into a puddle: a soft rounded plink.
+    EaveDrip,
+    /// Thunder far off: a long low roll with no crack. Played by the weather, never at random.
+    Thunder,
 }
 
 impl Spot {
-    pub const ALL: [Spot; 9] = [
+    pub const ALL: [Spot; 11] = [
         Spot::Trill,
         Spot::Whistle,
         Spot::Song,
@@ -88,6 +104,8 @@ impl Spot {
         Spot::Woodpecker,
         Spot::Gull,
         Spot::Drip,
+        Spot::EaveDrip,
+        Spot::Thunder,
     ];
 
     pub fn word(self) -> &'static str {
@@ -101,6 +119,8 @@ impl Spot {
             Spot::Woodpecker => "woodpecker",
             Spot::Gull => "gull",
             Spot::Drip => "drip",
+            Spot::EaveDrip => "eave_drip",
+            Spot::Thunder => "thunder",
         }
     }
 }
@@ -212,6 +232,64 @@ pub fn bed_parts(b: Bed) -> Vec<Part> {
                 window: BED_LENGTH - 0.15,
             },
         ],
+        // Rain is built to sit under everything for an hour without tiring the ear: the wash is low and broad (no
+        // bright hiss), it breathes slowly, and the drops are soft, wide-band grains rather than clicks.
+        Bed::Rain => vec![
+            bed(700.0, 0.6, 0.07, 0.11, 0.25),
+            bed(2100.0, 0.7, 0.022, 0.17, 0.3),
+            Crackle {
+                at: 0.0,
+                count: 150,
+                hz: 1800.0,
+                q: 1.1,
+                gain: 0.010,
+                decay: 0.006,
+                window: BED_LENGTH - 0.1,
+            },
+            Crackle {
+                at: 0.0,
+                count: 26,
+                hz: 900.0,
+                q: 2.0,
+                gain: 0.014,
+                decay: 0.012,
+                window: BED_LENGTH - 0.1,
+            },
+        ],
+        Bed::RainRoof => vec![
+            bed(260.0, 0.7, 0.09, 0.09, 0.2),
+            bed(850.0, 0.9, 0.028, 0.13, 0.3),
+            Crackle {
+                at: 0.0,
+                count: 170,
+                hz: 600.0,
+                q: 1.4,
+                gain: 0.012,
+                decay: 0.014,
+                window: BED_LENGTH - 0.1,
+            },
+        ],
+        Bed::RainLeaves => vec![
+            bed(1500.0, 0.8, 0.032, 0.21, 0.4),
+            Crackle {
+                at: 0.0,
+                count: 110,
+                hz: 2700.0,
+                q: 2.4,
+                gain: 0.009,
+                decay: 0.005,
+                window: BED_LENGTH - 0.1,
+            },
+            Crackle {
+                at: 0.0,
+                count: 12,
+                hz: 1150.0,
+                q: 3.0,
+                gain: 0.02,
+                decay: 0.02,
+                window: BED_LENGTH - 0.2,
+            },
+        ],
     }
 }
 
@@ -270,6 +348,37 @@ pub fn spot_parts(s: Spot) -> Vec<Part> {
             warble(0.35, 1900.0, 1350.0, 0.2, 12.0, 0.04, 0.045, 0.07),
         ],
         Spot::Drip => vec![warble(0.0, 1500.0, 2600.0, 0.02, 0.0, 0.0, 0.06, 0.03)],
+        Spot::EaveDrip => vec![
+            warble(0.0, 720.0, 1250.0, 0.03, 0.0, 0.0, 0.045, 0.05),
+            warble(0.012, 1900.0, 2400.0, 0.02, 0.0, 0.0, 0.012, 0.025),
+        ],
+        // No crack, only the roll: a deep swell, a second wave and a long tail, all low.
+        Spot::Thunder => vec![
+            Part::Band {
+                at: 0.0,
+                hz: 75.0,
+                q: 0.8,
+                gain: 0.24,
+                rise: 0.25,
+                decay: 1.0,
+            },
+            Part::Band {
+                at: 0.35,
+                hz: 150.0,
+                q: 0.9,
+                gain: 0.10,
+                rise: 0.35,
+                decay: 0.8,
+            },
+            Part::Band {
+                at: 1.1,
+                hz: 55.0,
+                q: 0.7,
+                gain: 0.14,
+                rise: 0.5,
+                decay: 1.2,
+            },
+        ],
     }
 }
 
@@ -295,6 +404,29 @@ pub struct Scene {
     pub underwater: bool,
     /// How loud falling water is here, 0 to 1: the falls near the eye, by height and distance (`falls_level`).
     pub falls: f32,
+    /// The weather around the eye.
+    pub weather: WeatherScene,
+}
+
+/// The weather, as the ambience hears it. All 0 to 1; the default is a dry, calm day.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WeatherScene {
+    /// How hard it is raining (snow is silent and needs no bed).
+    pub rain: f32,
+    /// How hard it is snowing: snow hushes the birds and softens the wind.
+    pub snow: f32,
+    /// The wind's strength.
+    pub wind: f32,
+    /// A roof (not leaves) stops the rain over the eye.
+    pub roof: bool,
+    /// Leaves stop the rain over the eye.
+    pub under_leaves: bool,
+    /// Share of the ground within six blocks where rain falls past the eye's height.
+    pub open: f32,
+    /// Share of the tops within six blocks that are leaves.
+    pub leaves: f32,
+    /// How wet the open ground still is: drips go on a while after the rain.
+    pub wet: f32,
 }
 
 /// How loud the falls near the eye are, 0 to 1, from each fall's distance and height in blocks. A ten-block fall reads
@@ -316,11 +448,13 @@ pub fn falls_level(falls: impl IntoIterator<Item = (f32, f32)>) -> f32 {
 
 /// The overall level of the ambience against the World slider: well under footsteps and blocks.
 pub const LEVEL: f32 = 0.45;
+/// Seconds for the rain beds to move about two thirds of the way to a new level.
+const RAIN_EASE: f32 = 4.0;
 
 /// The ambience state.
 pub struct Ambience {
     /// Each bed's eased level, in `Bed::ALL` order.
-    levels: [f32; 7],
+    levels: [f32; 10],
     /// Seconds until the next copy of the beds starts.
     next_bed: f32,
     /// Which side the next bed copy leans to.
@@ -329,7 +463,7 @@ pub struct Ambience {
     primed: bool,
     rng: Rng,
     /// Seconds since the last spot of each kind, so one kind never stacks.
-    since: [f32; 9],
+    since: [f32; 11],
 }
 
 impl Default for Ambience {
@@ -347,20 +481,25 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 impl Ambience {
     pub fn new() -> Self {
         Self {
-            levels: [0.0; 7],
+            levels: [0.0; 10],
             next_bed: 0.0,
             left: false,
             primed: false,
             rng: Rng::new(0xA3B1_E7C0),
-            since: [100.0; 9],
+            since: [100.0; 11],
         }
     }
 
     /// The level each bed is heading for in `s`, in `Bed::ALL` order.
-    pub fn targets(s: &Scene) -> [f32; 7] {
+    pub fn targets(s: &Scene) -> [f32; 10] {
         if s.underwater {
             // A fall close by still carries through the water, as a dull rumble (the muffle takes its top off).
-            return [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5 * s.falls.clamp(0.0, 1.0)];
+            let mut t = [0.0; 10];
+            t[5] = 1.0;
+            t[6] = 0.5 * s.falls.clamp(0.0, 1.0);
+            // Heavy rain on the surface reaches down as a faint hush.
+            t[7] = 0.15 * s.weather.rain.clamp(0.0, 1.0);
+            return t;
         }
         // Higher is windier: from the sea up to about 60 blocks above it.
         let height = smooth(48.0, 110.0, s.eye_y);
@@ -371,28 +510,43 @@ impl Ambience {
             Biome::Forest | Biome::PineForest => 0.4,
         };
         let open = s.open.clamp(0.0, 1.0);
-        let wind = open * (0.35 + 0.65 * exposed.max(height)) * (1.0 - 0.4 * s.leaves);
-        let gale = open * smooth(0.5, 1.0, exposed * 0.5 + height);
+        let w = s.weather;
+        // The weather's wind lifts the wind beds (a calm day is 0.2-0.35), and falling snow softens them.
+        let gusty = (0.7 + 0.9 * (w.wind - 0.3).max(0.0)) * (1.0 - 0.35 * w.snow.clamp(0.0, 1.0));
+        let wind = open * (0.35 + 0.65 * exposed.max(height)) * (1.0 - 0.4 * s.leaves) * gusty;
+        let gale = open * smooth(0.5, 1.0, exposed * 0.5 + height + (w.wind - 0.6).max(0.0));
         let leaves = s.leaves.clamp(0.0, 1.0) * (0.4 + 0.6 * open) * (0.6 + 0.4 * exposed);
         let water = s.water.clamp(0.0, 1.0) * (0.3 + 0.7 * open);
         let cave = smooth(0.25, 0.0, open);
         // Falls are a sound of their own place, not of the sky: open or under a ledge they roar the same.
         let falls = s.falls.clamp(0.0, 1.0);
+        // Rain: what is overhead decides the voice. Under a roof the drumming leads and the open patter comes in
+        // through doors and windows as far as the ground outside is near; under a tree the leaves patter.
+        let rain = w.rain.clamp(0.0, 1.0);
+        let r_open = w.open.clamp(0.0, 1.0);
+        let roof = if w.roof { 1.0 } else { 0.0 };
+        let rain_open = rain * r_open * (1.0 - 0.6 * roof);
+        let rain_roof = rain * roof * (0.75 + 0.25 * (1.0 - r_open));
+        let rain_leaves = rain
+            * (w.leaves.clamp(0.0, 1.0) * 0.8 + if w.under_leaves { 0.6 } else { 0.0 }).min(1.0);
         [
             wind,
             gale,
-            leaves,
+            leaves * (1.0 - 0.5 * rain),
             water * (1.0 - 0.5 * falls),
-            cave,
+            cave * (1.0 - 0.5 * roof * rain),
             0.0,
             falls,
+            rain_open,
+            rain_roof,
+            rain_leaves,
         ]
     }
 
     /// How often each spot comes, a second, in `Spot::ALL` order. Zero where it does not belong.
-    pub fn rates(s: &Scene) -> [f32; 9] {
+    pub fn rates(s: &Scene) -> [f32; 11] {
         if s.underwater {
-            return [0.0; 9];
+            return [0.0; 11];
         }
         let h = s.hour;
         let day = smooth(5.0, 7.0, h) * (1.0 - smooth(18.5, 20.5, h));
@@ -415,7 +569,19 @@ impl Ambience {
             _ => 0.0,
         };
         let season_k = if winter { 0.25 } else { 1.0 };
-        let birds = day * birdy * season_k * open * (0.4 + 0.6 * s.leaves);
+        let w = s.weather;
+        // Birds go quiet in rain and snow; frogs love the rain.
+        let hush = (1.0 - w.rain.clamp(0.0, 1.0)) * (1.0 - 0.8 * w.snow.clamp(0.0, 1.0));
+        let birds = day * birdy * season_k * open * (0.4 + 0.6 * s.leaves) * hush;
+        // Drips at an edge: under cover with open ground near (a porch, a doorway, the rim of a tree), while it rains
+        // and for a while after.
+        let covered = w.roof || w.under_leaves;
+        let edge = if covered {
+            smooth(0.02, 0.2, w.open) * (1.0 - smooth(0.7, 1.0, w.open))
+        } else {
+            0.25 * w.leaves.clamp(0.0, 1.0)
+        };
+        let drips = edge * (0.9 * w.rain.clamp(0.0, 1.0) + 0.5 * smooth(0.3, 1.0, w.wet));
         let woods =
             matches!(s.biome, Biome::Forest | Biome::PineForest | Biome::Autumn) as u8 as f32;
         let marsh = (s.biome == Biome::Marsh) as u8 as f32;
@@ -427,31 +593,57 @@ impl Ambience {
             if winter {
                 0.0
             } else {
-                0.9 * night * grassy * open
+                0.9 * night * grassy * open * hush
             },
             0.02 * night * woods * open,
             if winter {
                 0.0
             } else {
-                0.35 * dusk * (marsh + s.water).min(1.0) * open
+                0.35 * dusk
+                    * (marsh + s.water).min(1.0)
+                    * open
+                    * (1.0 + 1.5 * w.rain.clamp(0.0, 1.0))
             },
             0.02 * day * woods * season_k * open,
             0.05 * day * shore * open,
             0.25 * smooth(0.2, 0.0, open),
+            1.4 * drips,
+            // Thunder comes from the weather (`thunder`), never at random.
+            0.0,
         ]
+    }
+
+    /// Thunder the weather heard: `near` 0 (far, soft) to 1 (close). It rolls in at its own pan and is softened
+    /// under a roof, never loud enough to startle.
+    pub fn thunder(&mut self, near: f32, s: &Scene, out: &mut Vec<Cue>) {
+        if s.underwater {
+            return;
+        }
+        let roof = if s.weather.roof { 0.7 } else { 1.0 };
+        out.push(Cue {
+            sound: Sound::Spot(Spot::Thunder),
+            gain: LEVEL * (0.35 + 0.45 * near.clamp(0.0, 1.0)) * roof,
+            pan: self.rng.bipolar() * 0.6,
+        });
     }
 
     /// Reads one frame and pushes the sounds it starts onto `out`.
     pub fn update(&mut self, s: &Scene, out: &mut Vec<Cue>) {
         let targets = Self::targets(s);
         // Ease towards the targets with a time constant of about 2 s.
-        let k = if self.primed {
-            1.0 - (-s.dt / 2.0).exp()
-        } else {
-            1.0
+        let k = |secs: f32| {
+            if self.primed {
+                1.0 - (-s.dt / secs).exp()
+            } else {
+                1.0
+            }
         };
+        let (fast, slow) = (k(2.0), k(RAIN_EASE));
         self.primed = true;
-        for (l, t) in self.levels.iter_mut().zip(targets) {
+        for (i, (l, t)) in self.levels.iter_mut().zip(targets).enumerate() {
+            // The rain beds swell and fade over several seconds, so stepping under a roof or a tree turns the sound
+            // round gently and rain never starts or stops with a jolt.
+            let k = if i >= 7 { slow } else { fast };
             *l += (t - *l) * k;
         }
         self.next_bed -= s.dt;
@@ -575,6 +767,7 @@ mod tests {
             leaves: 0.3,
             underwater: false,
             falls: 0.0,
+            weather: WeatherScene::default(),
         }
     }
 
