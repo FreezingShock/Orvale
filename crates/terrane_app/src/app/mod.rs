@@ -212,6 +212,8 @@ struct App {
     fall: orvale_core::health::Fall,
     /// The bag, hotbar and equipment the HUD and the Pack use.
     profile: orvale_core::gameplay::profile::Profile,
+    /// The companion at your side, floating beside the player in the world (see `follow.rs` and `pet_draw`).
+    pet: crate::hud::model::Pet,
     /// Writes the player's save for the open world (see `persist.rs`).
     save: orvale_core::save::Saver,
     /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
@@ -398,6 +400,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         vitals: Default::default(),
         fall: Default::default(),
         profile: crate::hud::fresh_profile(),
+        pet: Default::default(),
         save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
         hud_panels: Vec::new(),
         ui_hidden: false,
@@ -1429,6 +1432,19 @@ impl App {
 
     /// Puts one of `text` (gear or a material, by name) on the selected hotbar key, replacing what was there. Scripted
     /// input's `wield`.
+    /// A script's `side <item>`: the companion goes in the pen (if it is not there) and to the player's side.
+    pub(super) fn script_side(&mut self, key: &str) -> bool {
+        let Some(c) = orvale_core::gameplay::companion::of(key) else {
+            return false;
+        };
+        let key = c.key;
+        let pen = &mut self.profile.companions;
+        if !pen.items().iter().any(|g| g.item == key) {
+            let _ = pen.insert(orvale_core::gameplay::item::Gear::new(key));
+        }
+        pen.set_active(key)
+    }
+
     pub(super) fn wield(&mut self, text: &str) -> Result<&'static str, String> {
         use orvale_core::gameplay::data;
         use orvale_core::gameplay::inventory::{find_giveable, Stack};

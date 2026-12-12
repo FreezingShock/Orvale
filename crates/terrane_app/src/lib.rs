@@ -14,6 +14,7 @@ pub mod block_art;
 pub mod capture;
 pub mod chat;
 pub mod cull;
+pub mod follow;
 pub mod frame_stats;
 pub mod game;
 pub mod glass;

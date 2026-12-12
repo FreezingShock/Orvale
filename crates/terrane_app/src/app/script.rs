@@ -150,6 +150,10 @@ impl App {
             }
             Act::Look(dx, dy) => self.on_look(dx, dy),
             Act::NoBody => self.hide_body = true,
+            Act::Side(item) => {
+                let ok = self.script_side(&item);
+                run.record(ok, format!("side {item}"));
+            }
             Act::Wield(item) => match self.wield(&item) {
                 Ok(_) => run.report.push(format!("wield {item}")),
                 Err(e) => run.record(false, format!("wield {item}: {e}")),
