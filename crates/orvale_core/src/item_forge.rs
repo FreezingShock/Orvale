@@ -427,16 +427,18 @@ pub fn bow_frame(look: &crate::bow::BowLook) -> Vec<Piece> {
 }
 
 /// The string, in the bow model's frame: straight at `pull` 0, drawn back into a V to the nock as `pull` grows to 1.
-/// With `nocked`, an arrow lies along the bow's x axis from the nock, head toward the belly (past the grip).
+/// With `nocked`, an arrow lies along the bow's x axis from the nock, head toward the belly (past the grip). `full`
+/// (0 to 1) is how far past the last stage's draw it is: the string goes three voxels deeper, so a full draw reads.
 pub fn bow_string(
     look: &crate::bow::BowLook,
     head: [u8; 3],
     pull: f32,
+    full: f32,
     nocked: bool,
 ) -> Vec<Piece> {
     let (_, c) = bow_raw(look);
     let pull = pull.clamp(0.0, 1.0);
-    let nock = 13.0 + 5.0 * pull;
+    let nock = 13.0 + 5.0 * pull + 3.0 * full.clamp(0.0, 1.0);
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     let mut put = |at: [i32; 3], rgb: Rgb, out: &mut Vec<Piece>| {
