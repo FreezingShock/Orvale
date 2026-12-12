@@ -57,7 +57,7 @@ const CAPTURE_WAVE_TIME: f32 = 12.0;
 /// not see into the block in front of it.
 const NEAR: f32 = 0.1;
 /// A mining tick's level against the world volume. A break's own sound plays at full level.
-const HIT_TICK_GAIN: f32 = 0.33;
+const HIT_TICK_GAIN: f32 = 0.6;
 
 /// `spot` with its height set to the ground under it: the top of the highest solid block in its cell, so an item
 /// or a figure set down there stands on the terrain and not inside a block. Keeps the height it had while the
@@ -1158,8 +1158,8 @@ impl App {
     }
 
     /// A soft tap of the block's own material each time a crack stage starts, so a hold-to-mine has a beat from
-    /// the first touch to the break. It reuses the placing voice at a third of the world volume, and plays once
-    /// per (cell, stage), so a held button does not repeat it between stages.
+    /// the first touch to the break. It is the block's own mining strike (`sound::hit`, a short knock of its matter),
+    /// and plays once per (cell, stage), so a held button does not repeat it between stages.
     fn hit_tick(&mut self, cell: [i32; 3], id: BlockId, stage: u8) {
         if self.last_hit == Some((cell, stage)) {
             return;
@@ -1168,7 +1168,7 @@ impl App {
         if self.capture.is_some() {
             return;
         }
-        if let Some(sound) = orvale_core::sound::placed(id) {
+        if let Some(sound) = orvale_core::sound::hit(id) {
             self.audio
                 .play(sound, self.settings.world_gain() * HIT_TICK_GAIN);
         }

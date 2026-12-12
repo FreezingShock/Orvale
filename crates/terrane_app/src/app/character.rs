@@ -171,40 +171,76 @@ impl Character {
 }
 
 impl App {
-    /// Sounds for the body: a landing, and a footstep each stride while walking on the ground. Nothing is heard
-    /// in the air, while flying (Creative fly and Spectator), or in a capture run.
+    /// Sounds for the body: footsteps by surface, landings, jumps, slides, and the layers over them (plants at the
+    /// legs, water at the feet, worn armour). `sound::steps` decides when feet fall; this feeds it the body and plays
+    /// what it answers. Nothing is heard while flying (Creative fly and Spectator) or in a capture run.
     pub(super) fn walk_sounds(&mut self, dt: f32) {
-        // A stride is longer at a sprint, but the feet only come a little faster: about 2.3 steps a second at a
-        // walk and 2.7 at a sprint.
-        const STRIDE_WALK: f32 = 2.0;
-        const STRIDE_SPRINT: f32 = 2.6;
-        // A fall of this many blocks a second lands at full force.
+        // A fall of this many blocks a second lands at full force (for trampling; the sound has its own copy).
         const LAND_FULL: f32 = 30.0;
         let b = self.player.body;
         let flying = self.player.flying();
         if b.events & EV_LAND != 0 && !flying {
-            let force = (b.land_speed / LAND_FULL).clamp(0.1, 1.0);
-            let block = self.ground_block();
-            self.play_sound(orvale_core::sound::landed(block, force));
             // A landing on tilled dirt may trample it; a hard landing is more likely to.
+            let force = (b.land_speed / LAND_FULL).clamp(0.1, 1.0);
             self.trample_under_feet(0.35 * force);
         }
         let speed = Vec3::new(b.vel[0], 0.0, b.vel[2]).length();
-        if b.on_ground && !flying && speed > 0.8 {
-            let span = terrane_core::player::SPRINT_SPEED - terrane_core::player::WALK_SPEED;
-            let t = ((speed - terrane_core::player::WALK_SPEED) / span).clamp(0.0, 1.0);
-            let stride = STRIDE_WALK + (STRIDE_SPRINT - STRIDE_WALK) * t;
-            self.walked += speed * dt;
-            if self.walked >= stride {
-                self.walked -= stride;
-                let block = self.ground_block();
-                self.play_sound(orvale_core::sound::stepped(block, t));
+        let armour = self
+            .profile
+            .equipment
+            .armour
+            .iter()
+            .filter(|g| g.is_some())
+            .count() as f32
+            / 4.0;
+        let gait = orvale_core::sound::Gait {
+            dt,
+            speed,
+            on_ground: b.on_ground,
+            flying,
+            crouching: b.crouching,
+            sliding: b.sliding,
+            feet_y: b.feet[1],
+            events: b.events,
+            land_speed: b.land_speed,
+            ground: self.ground_block(),
+            at_feet: self.feet_block(),
+            armour,
+        };
+        let mut cues = std::mem::take(&mut self.step_cues);
+        cues.clear();
+        self.footsteps.update(&gait, &mut cues);
+        for cue in &cues {
+            if matches!(cue.sound, orvale_core::sound::Sound::Step { .. }) && b.on_ground {
                 // Each footstep on tilled dirt has a small chance to trample it; running is harder on it.
-                self.trample_under_feet(0.03 + 0.03 * t);
+                let run = ((speed - terrane_core::player::WALK_SPEED)
+                    / (terrane_core::player::SPRINT_SPEED - terrane_core::player::WALK_SPEED))
+                    .clamp(0.0, 1.0);
+                self.trample_under_feet(0.03 + 0.03 * run);
             }
-        } else {
-            self.walked = 0.0;
+            self.play_cue(*cue);
         }
+        self.step_cues = cues;
+    }
+
+    /// Plays one footstep cue at the World level times its own, at its pan. Nothing in a capture run.
+    fn play_cue(&mut self, cue: orvale_core::sound::Cue) {
+        if self.capture.is_some() {
+            return;
+        }
+        let gain = self.settings.gain_for(cue.sound.category()) * cue.gain;
+        self.audio.play_panned(cue.sound, gain, cue.pan);
+    }
+
+    /// The block the feet stand in: air, a plant, or water.
+    fn feet_block(&mut self) -> BlockId {
+        let f = self.player.body.feet;
+        terrane_core::player::Blocks::block(
+            &mut self.collision,
+            f[0].floor() as i32,
+            (f[1] + 0.05).floor() as i32,
+            f[2].floor() as i32,
+        )
     }
 
     /// Asks the world to trample the tilled dirt the feet stand on, with odds `chance` (see `Cmd::Trample`).
