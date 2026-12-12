@@ -2039,6 +2039,43 @@ pub fn prefix_demo(profile: &mut Profile) {
     }
 }
 
+/// Enchanted gear for the `hud_tip_enchant` captures: a sword with three enchants (each with its text, one Gilded) in
+/// bag slot 4, and a helmet with five (the names run on in rows) in slot 5.
+pub fn enchant_demo(profile: &mut Profile) {
+    use orvale_core::gameplay::enchant::{sort, Enchantment};
+    let pieces: [(&'static str, &[(&'static str, u8)]); 2] = [
+        (
+            "orvale:azure_sword",
+            &[
+                ("orvale:keenedge", 5),
+                ("orvale:bloodletter", 3),
+                ("orvale:kingsbane", 2),
+            ],
+        ),
+        (
+            "orvale:forgeplate_helmet",
+            &[
+                ("orvale:bulwark", 6),
+                ("orvale:vigor", 4),
+                ("orvale:lorekeeper", 2),
+                ("orvale:deepbreath", 3),
+                ("orvale:stonebound", 1),
+            ],
+        ),
+    ];
+    for (slot, (item, list)) in pieces.into_iter().enumerate() {
+        let mut gear = Gear::new(item);
+        gear.enchants = list
+            .iter()
+            .map(|&(key, level)| Enchantment { key, level })
+            .collect();
+        sort(&mut gear);
+        profile
+            .inventory
+            .set_slot(4 + slot, Some(Stack::Gear(gear)));
+    }
+}
+
 /// Puts the Azure Chestplate in bag slot 4: the longest kind name, and its set section.
 pub fn chest_demo(profile: &mut Profile) {
     profile

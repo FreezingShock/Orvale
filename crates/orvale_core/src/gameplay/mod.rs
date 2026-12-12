@@ -16,6 +16,7 @@ pub mod collection;
 pub mod creative;
 pub mod data;
 pub mod effect;
+pub mod enchant;
 pub mod equipment;
 pub mod inventory;
 #[cfg(test)]

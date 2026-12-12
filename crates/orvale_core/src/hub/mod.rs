@@ -778,14 +778,14 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             )
         }
         Tile::Skills => {
-            let s = skills::overview(&p.buttons);
+            let s = skills::overview(p);
             let trained = skills::HubSkill::ALL
                 .iter()
                 .filter(|&&k| k.button().is_some_and(|b| p.buttons.skill_level(b) > 0))
                 .count();
             let top = skills::HubSkill::ALL
                 .iter()
-                .map(|&k| skills::level(&p.buttons, k))
+                .map(|&k| skills::level(p, k))
                 .max()
                 .unwrap_or(0);
             (

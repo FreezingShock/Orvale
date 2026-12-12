@@ -18,6 +18,8 @@
 //! - `hotbar <key 0-8> <bag slot|->`, `selected <key 0-8>`
 //! - `equip tool <action> <item> <prefix|->`, `equip armour <cloak|vest|boots> ...`, `equip accessory <0|1> ...`
 //! - `talisman <item> <prefix|->` (one per talisman in the Talismans bag), `talisman_room <n>` (its capacity)
+//! - Gear lines (`bag`, `equip`, `drop`) may end in one more word, the enchants: `orvale:keenedge*5,orvale:siphon*2`
+//! - `enchanting <xp>`: the Enchanting skill's XP, a whole number
 //! - `xp <stat key> <milli-XP>` (v4: a whole number, 1 XP = 1000; v3 and older wrote decimal XP), `press <action key> <count>`, `streak <count>`
 //! - `grid <cell 0-3> <material key|-> <count>`: what the crafting cell really holds (v6; before, a cell was a copy of a
 //!   kind and the line is dropped on upgrade)
@@ -222,7 +224,7 @@ pub fn encode_body(s: &Snapshot) -> String {
                 let _ = writeln!(o, "bag {i} material {key} {count}");
             }
             Some(Stack::Gear(gear)) => {
-                let _ = writeln!(o, "bag {i} gear {} {}", gear.item, prefix_key(gear));
+                let _ = writeln!(o, "bag {i} gear {} {}", gear.item, gear_tail(gear));
             }
             None => {}
         }
@@ -249,7 +251,11 @@ pub fn encode_body(s: &Snapshot) -> String {
     let bag = &s.profile.talismans;
     let _ = writeln!(o, "talisman_room {}", bag.capacity());
     for gear in bag.items() {
-        let _ = writeln!(o, "talisman {} {}", gear.item, prefix_key(gear));
+        let _ = writeln!(o, "talisman {} {}", gear.item, gear_tail(gear));
+    }
+    // The Enchanting skill. Older builds skip the unknown first word, so no version bump.
+    if s.profile.enchanting.xp != 0 {
+        let _ = writeln!(o, "enchanting {}", s.profile.enchanting.xp);
     }
     for (i, milli) in s.profile.xp_milli_by_index().iter().enumerate() {
         if *milli != 0 {
@@ -282,12 +288,7 @@ pub fn encode_body(s: &Snapshot) -> String {
                 let _ = writeln!(o, "drop {x} {y} {z} material {key} {count}");
             }
             Stack::Gear(gear) => {
-                let _ = writeln!(
-                    o,
-                    "drop {x} {y} {z} gear {} {}",
-                    gear.item,
-                    prefix_key(gear)
-                );
+                let _ = writeln!(o, "drop {x} {y} {z} gear {} {}", gear.item, gear_tail(gear));
             }
         }
     }
@@ -313,12 +314,23 @@ pub fn encode_body(s: &Snapshot) -> String {
 
 fn write_gear(o: &mut String, group: &str, name: &str, gear: Option<&Gear>) {
     if let Some(gear) = gear {
-        let _ = writeln!(o, "equip {group} {name} {} {}", gear.item, prefix_key(gear));
+        let _ = writeln!(o, "equip {group} {name} {} {}", gear.item, gear_tail(gear));
     }
 }
 
-fn prefix_key(gear: &Gear) -> &'static str {
-    gear.prefix.unwrap_or(NONE)
+/// The fields after a gear line's item key: its prefix (or `-`), then its enchants when it has any, as one word:
+/// `orvale:keenedge*5,orvale:siphon*2`. Older builds see a line with one word too many and drop it.
+fn gear_tail(gear: &Gear) -> String {
+    let prefix = gear.prefix.unwrap_or(NONE);
+    if gear.enchants.is_empty() {
+        return prefix.to_string();
+    }
+    let list: Vec<String> = gear
+        .enchants
+        .iter()
+        .map(|e| format!("{}*{}", e.key, e.level))
+        .collect();
+    format!("{prefix} {}", list.join(","))
 }
 
 fn armour_key(armour: Armour) -> &'static str {
@@ -591,7 +603,9 @@ impl Reader {
                 true
             }
             ["bag", slot, "material", key, count] => self.bag_material(slot, key, count, bag),
-            ["bag", slot, "gear", item, prefix] => self.bag_gear(slot, item, prefix, bag),
+            ["bag", slot, "gear", item, prefix, rest @ ..] if rest.len() <= 1 => {
+                self.bag_gear(slot, item, prefix, rest.first().copied(), bag)
+            }
             ["hotbar", key, slot] => {
                 self.hotbar_seen = true;
                 match (key.parse::<usize>(), slot.parse::<usize>()) {
@@ -603,7 +617,9 @@ impl Reader {
             ["selected", key] => self.set(key.parse().ok(), |r, k| {
                 r.profile.hotbar.select(k);
             }),
-            ["equip", group, name, item, prefix] => self.equip(group, name, item, prefix),
+            ["equip", group, name, item, prefix, rest @ ..] if rest.len() <= 1 => {
+                self.equip(group, name, item, prefix, rest.first().copied())
+            }
             ["xp", key, xp] => match (data::stat_index(resolve(key)), xp.parse::<u64>()) {
                 (Some(i), Ok(milli)) => {
                     self.xp[i] = milli as f64 / XP_SCALE;
@@ -643,7 +659,7 @@ impl Reader {
                 true
             }
             ["talisman", item, prefix] => {
-                match self.gear(item, prefix) {
+                match self.gear(item, prefix, None) {
                     Some(gear) if crate::gameplay::talisman::is_talisman(&gear) => {
                         self.profile.talismans.restore(gear)
                     }
@@ -655,6 +671,9 @@ impl Reader {
                 }
                 true
             }
+            ["enchanting", xp] => self.set(xp.parse().ok(), |r, xp: u64| {
+                r.profile.enchanting.xp = xp;
+            }),
             ["talisman_room", n] => self.set(n.parse().ok(), |r, n: usize| {
                 r.profile.talismans.set_capacity(n)
             }),
@@ -715,21 +734,23 @@ impl Reader {
                     _ => false,
                 }
             }
-            ["drop", x, y, z, "gear", item, prefix] => match point([*x, *y, *z]) {
-                Some(at) => {
-                    match self.gear(item, prefix) {
-                        Some(gear) => self.drops.push(GroundDrop {
-                            stack: Stack::Gear(gear),
-                            at,
-                        }),
-                        None => {
-                            self.dropped.insert((*item).to_owned());
+            ["drop", x, y, z, "gear", item, prefix, rest @ ..] if rest.len() <= 1 => {
+                match point([*x, *y, *z]) {
+                    Some(at) => {
+                        match self.gear(item, prefix, rest.first().copied()) {
+                            Some(gear) => self.drops.push(GroundDrop {
+                                stack: Stack::Gear(gear),
+                                at,
+                            }),
+                            None => {
+                                self.dropped.insert((*item).to_owned());
+                            }
                         }
+                        true
                     }
-                    true
+                    None => false,
                 }
-                None => false,
-            },
+            }
             // A word this version does not know: a line from a newer minor change. Skip it.
             _ => true,
         }
@@ -768,14 +789,21 @@ impl Reader {
         true
     }
 
-    fn bag_gear(&mut self, slot: &str, item: &str, prefix: &str, bag: usize) -> bool {
+    fn bag_gear(
+        &mut self,
+        slot: &str,
+        item: &str,
+        prefix: &str,
+        enchants: Option<&str>,
+        bag: usize,
+    ) -> bool {
         let Ok(slot) = slot.parse::<usize>() else {
             return false;
         };
         if slot >= bag {
             return false;
         }
-        match self.gear(item, prefix) {
+        match self.gear(item, prefix, enchants) {
             Some(gear) => self
                 .profile
                 .inventory
@@ -787,8 +815,15 @@ impl Reader {
         true
     }
 
-    fn equip(&mut self, group: &str, name: &str, item: &str, prefix: &str) -> bool {
-        let Some(gear) = self.gear(item, prefix) else {
+    fn equip(
+        &mut self,
+        group: &str,
+        name: &str,
+        item: &str,
+        prefix: &str,
+        enchants: Option<&str>,
+    ) -> bool {
+        let Some(gear) = self.gear(item, prefix, enchants) else {
             // The item itself is gone from this build: nothing to wear, which is not a damaged line.
             self.dropped.insert(item.to_owned());
             return true;
@@ -826,9 +861,9 @@ impl Reader {
         }
     }
 
-    /// A gear piece from its item and prefix keys. `None` when the item is not in this build. An unknown prefix
-    /// drops only the prefix, and is named in the notes.
-    fn gear(&mut self, item: &str, prefix: &str) -> Option<Gear> {
+    /// A gear piece from its item and prefix keys and its enchant word. `None` when the item is not in this build. An
+    /// unknown prefix or enchant drops only itself, and is named in the notes.
+    fn gear(&mut self, item: &str, prefix: &str, enchants: Option<&str>) -> Option<Gear> {
         let def = data::item(resolve(item))?;
         let prefix = if prefix == NONE {
             None
@@ -841,10 +876,34 @@ impl Reader {
                 }
             }
         };
-        Some(Gear {
+        let mut list = Vec::new();
+        for word in enchants.unwrap_or("").split(',').filter(|w| !w.is_empty()) {
+            let parsed = word.rsplit_once('*').and_then(|(key, level)| {
+                let d = crate::gameplay::enchant::def(key)?;
+                let level = level.parse::<u8>().ok()?.clamp(1, d.peak());
+                Some(crate::gameplay::enchant::Enchantment { key: d.key, level })
+            });
+            match parsed {
+                Some(e)
+                    if !list
+                        .iter()
+                        .any(|x: &crate::gameplay::enchant::Enchantment| x.key == e.key) =>
+                {
+                    list.push(e)
+                }
+                Some(_) => {}
+                None => {
+                    self.dropped.insert(word.to_owned());
+                }
+            }
+        }
+        let mut gear = Gear {
             item: def.key,
             prefix,
-        })
+            enchants: list,
+        };
+        crate::gameplay::enchant::sort(&mut gear);
+        Some(gear)
     }
 }
 
@@ -864,6 +923,7 @@ pub(crate) mod tests {
         let axe = Gear {
             item: "orvale:oak_axe",
             prefix: Some("orvale:swift"),
+            enchants: Vec::new(),
         };
         profile.inventory.add_gear(axe.clone()).unwrap();
         profile.hotbar.bind(0, 0);
@@ -1175,6 +1235,7 @@ pub(crate) mod tests {
                 stack: Stack::Gear(Gear {
                     item: "orvale:oak_axe",
                     prefix: Some("orvale:swift"),
+                    enchants: Vec::new(),
                 }),
                 at: [0.0, 48.0, 0.0],
             },
@@ -1488,6 +1549,45 @@ pub(crate) mod tests {
         let mut from_two = vec!["moss 1".to_owned()];
         upgrade(&mut from_two, 2, steps);
         assert_eq!(from_two, ["moss 1", "note migrated"]);
+    }
+
+    #[test]
+    fn enchants_and_enchanting_xp_round_trip_and_bad_words_drop_alone() {
+        use crate::gameplay::enchant::Enchantment;
+        let mut s = sample();
+        let mut sword = Gear::new("orvale:forgeplate_helmet");
+        sword.enchants = vec![
+            Enchantment {
+                key: "orvale:bulwark",
+                level: 6,
+            },
+            Enchantment {
+                key: "orvale:vigor",
+                level: 2,
+            },
+        ];
+        s.profile.inventory.add_gear(sword.clone()).unwrap();
+        s.profile.enchanting.xp = 4321;
+        let text = encode(&s, 1);
+        assert!(String::from_utf8_lossy(&text).contains("orvale:bulwark*6,orvale:vigor*2"));
+        let back = decode(&text).unwrap();
+        assert_eq!(back.snapshot, s);
+        assert!(back.notes.is_empty());
+        // An unknown enchant word drops only itself; the piece and its other enchants stay.
+        let odd = decode(&frame(
+            "seed 7\nslots 4\nbag 0 gear orvale:forgeplate_helmet - orvale:nope*3,orvale:vigor*2\nend\n",
+        ))
+        .unwrap();
+        let Some(Stack::Gear(g)) = &odd.snapshot.profile.inventory.slots()[0] else {
+            panic!("the helmet is kept");
+        };
+        assert_eq!(
+            g.enchants,
+            vec![Enchantment {
+                key: "orvale:vigor",
+                level: 2
+            }]
+        );
     }
 
     #[test]

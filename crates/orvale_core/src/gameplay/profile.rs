@@ -99,6 +99,8 @@ pub struct Profile {
     pub collections: super::collection::Collections,
     /// The Talismans bag: no slots, sorted, up to its capacity (`gameplay/talisman.rs`).
     pub talismans: super::talisman::TalismanBag,
+    /// The Enchanting skill's XP (`gameplay/enchant.rs`). The table trains it; the button line does not.
+    pub enchanting: super::enchant::Enchanting,
 }
 
 impl Default for Profile {
@@ -155,6 +157,7 @@ impl Profile {
             buttons: crate::buttons::Ledger::default(),
             collections: super::collection::Collections::default(),
             talismans: super::talisman::TalismanBag::default(),
+            enchanting: super::enchant::Enchanting::default(),
         }
     }
 
