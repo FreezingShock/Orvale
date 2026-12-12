@@ -464,7 +464,7 @@ fn worker(
     let mut sent: HashSet<ChunkPos> = HashSet::new();
     let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
     let mut masks: HashMap<ChunkPos, [bool; 6]> = HashMap::new(); // faces each sent chunk was meshed with
-    let mut carded: HashSet<ChunkPos> = HashSet::new(); // finest chunks last built with leaf cards (`lazy_cards`)
+    let mut carded = crate::lazy_cards::Carded::default(); // finest chunks last built with leaf cards (`lazy_cards`)
     let mut queue: Vec<ChunkPos> = Vec::new();
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
@@ -882,13 +882,9 @@ fn worker(
             // When a neighbour changes level, the chunk is meshed again with the new walls.
             // Lazy cards: a finest chunk that crossed the card range since it was built is meshed again.
             let eye = [cam[0] as f32, cam[1] as f32, cam[2] as f32];
+            let busy = !queue.is_empty();
             let card_flip = |p: &ChunkPos| {
-                crate::lazy_cards::enabled()
-                    && p.lod == 0
-                    && crate::lazy_cards::wants(
-                        carded.contains(p),
-                        crate::lazy_cards::box_dist2(p, eye),
-                    ) != carded.contains(p)
+                crate::lazy_cards::flips(&carded, p, crate::lazy_cards::box_dist2(p, eye), busy)
             };
             let changed: Vec<ChunkPos> = sent
                 .iter()
@@ -1222,7 +1218,7 @@ fn send_batch(
     wanted: &HashSet<ChunkPos>,
     sent: &mut HashSet<ChunkPos>,
     masks: &mut HashMap<ChunkPos, [bool; 6]>,
-    carded: &mut HashSet<ChunkPos>,
+    carded: &mut crate::lazy_cards::Carded,
     tx: &mpsc::Sender<Msg>,
     backlog: &AtomicUsize,
 ) -> bool {
@@ -1235,11 +1231,7 @@ fn send_batch(
         }
         sent.insert(built.pos);
         masks.insert(built.pos, built.open);
-        if built.near {
-            carded.insert(built.pos);
-        } else {
-            carded.remove(&built.pos);
-        }
+        carded.set(built.pos, built.near, built.leafy);
         // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
         if let Some(bits) = built.bits {
             backlog.fetch_add(1, Ordering::Relaxed);

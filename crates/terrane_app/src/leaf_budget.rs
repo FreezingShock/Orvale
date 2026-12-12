@@ -143,3 +143,45 @@ fn leaf_budget() {
         t_lazy
     );
 }
+
+/// How many remeshes lazy cards cause on a straight flight, and how many of them are for chunks with no leaves at all
+/// (their meshes do not change). `cargo test --release -p terrane_app lazy_flips -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn lazy_flips() {
+    let sel: Vec<ChunkPos> = lod::select((0, 64, 0), 6, 5);
+    let drawn: std::collections::HashSet<ChunkPos> = sel.iter().copied().collect();
+    let mut world = World::new(7, 768 << 20, None);
+    let finest: Vec<(ChunkPos, bool)> = sel
+        .iter()
+        .filter(|p| p.lod == 0)
+        .map(|&p| {
+            let m = world.mesh_seams(p, lod::open_faces(&drawn, p));
+            (p, !m.cutout.is_empty())
+        })
+        .collect();
+    let leafy = finest.iter().filter(|c| c.1).count();
+    let (mut has, mut add, mut drop) = (vec![false; finest.len()], [0u32; 2], [0u32; 2]);
+    for (i, (p, _)) in finest.iter().enumerate() {
+        has[i] =
+            crate::lazy_cards::wants(false, crate::lazy_cards::box_dist2(p, [-100.0, 64.0, 0.0]));
+    }
+    let mut x = -100.0f32;
+    while x <= 100.0 {
+        for (i, (p, leaf)) in finest.iter().enumerate() {
+            let want =
+                crate::lazy_cards::wants(has[i], crate::lazy_cards::box_dist2(p, [x, 64.0, 0.0]));
+            if want != has[i] {
+                let k = if want { &mut add } else { &mut drop };
+                k[0] += 1;
+                k[1] += u32::from(*leaf);
+                has[i] = want;
+            }
+        }
+        x += 2.0;
+    }
+    println!(
+        "finest chunks {}, with leaves {}; flight of 200 blocks: adds {} (leafy {}), drops {} (leafy {})",
+        finest.len(), leafy, add[0], add[1], drop[0], drop[1]
+    );
+}
