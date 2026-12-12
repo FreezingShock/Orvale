@@ -1477,6 +1477,16 @@ impl Terrain {
                 cover = pal.forest_floor;
             } else if rock != 0 && matches!(top, Block::Stone | Block::DarkStone) {
                 cover = rock;
+            } else if biome == Biome::Desert
+                && top == Block::Sand
+                && slope < 2
+                && !trail_near
+                && pal.granite != 0
+                && fbm(seed ^ salt::DESERT_OUTCROP, xf * 0.08, zf * 0.08, 2) > 0.64
+                && rand(seed ^ salt::DESERT_OUTCROP, x, z) < 0.5
+            {
+                // Rock outcrops: small warm granite clusters in the open sand, so a flat plain is not one colour.
+                cover = pal.granite;
             }
         }
         // Soft weights from the same fields that pick the biome, so the grass color changes gradually.

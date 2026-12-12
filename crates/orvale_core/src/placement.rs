@@ -296,7 +296,7 @@ fn rules(biome: Biome) -> Option<Rules> {
         },
         // Mostly bare: a scatter of dry tufts so the ground is not dead.
         Biome::Desert => Rules {
-            density: 0.3,
+            density: 0.5,
             patch_lo: 0.46,
             flower_lo: 0.55,
             lush: 0.0,
