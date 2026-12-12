@@ -166,6 +166,7 @@ impl Generator {
         let blank = Surface {
             h: 0.0,
             on_trail: false,
+            path_step: false,
             trail_coarse: false,
             trail_near: false,
             water: SEA,
@@ -1100,11 +1101,7 @@ mod lock_tests {
 /// column (see `Terrain::column_full`), so a coarse cell over a trail agrees with the fine columns under it.
 fn step_height(s: Surface) -> f32 {
     let fl = s.h.floor();
-    fl + if s.on_trail && s.h - fl >= 0.5 {
-        1.0
-    } else {
-        0.0
-    }
+    fl + if s.path_step { 1.0 } else { 0.0 }
 }
 
 #[cfg(test)]

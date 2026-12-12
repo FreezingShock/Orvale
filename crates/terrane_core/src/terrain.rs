@@ -580,6 +580,9 @@ impl<'a> WaterSearch<'a> {
 pub struct Surface {
     pub h: f32,
     pub on_trail: bool,
+    /// A path column on the stepped strip down the middle of a trail (`trail::STEP_REACH`) whose ground is half a
+    /// block over the whole block below: it stands one block up, with a path slab or stair on its top.
+    pub path_step: bool,
     /// True in a trail's fade, where coarse dirt breaks the path up into the grass.
     pub trail_coarse: bool,
     /// True within `trail::CLEAR` blocks of a trail's edge, where steppe coarse-dirt patches are left out.
@@ -929,7 +932,7 @@ impl Terrain {
         h = shore_profile(h);
         // Trails: level the small bumps so a path is walkable. The big shape of the land stays.
         let cover = crate::trail::cover(seed, x, z, td);
-        let on_trail = cover == crate::trail::Cover::Path
+        let on_trail = (cover == crate::trail::Cover::Path || td <= crate::trail::STEP_REACH)
             && td <= crate::trail::PULL_FULL
             && trail_profile.unwrap_or(h) > water as f32 + 0.5;
         let trail_coarse = cover == crate::trail::Cover::Coarse && h > water as f32 + 0.5;
@@ -964,9 +967,19 @@ impl Terrain {
                     * smoothstep(SEA as f32 + 1.0, SEA as f32 + 6.0, h);
             }
         }
+        // The strip forced to path past the ragged edge stays only where nothing (a landmark's pull) moved the ground
+        // off the profile.
+        let on_trail = on_trail
+            && (cover == crate::trail::Cover::Path
+                || trail_profile.map_or(false, |ph| (h - ph).abs() < 0.3));
+        let path_step = on_trail
+            && trail_profile.map_or(false, |ph| (h - ph).abs() < 0.02)
+            && td <= crate::trail::STEP_REACH
+            && h - h.floor() >= 0.5;
         Surface {
             h,
             on_trail,
+            path_step,
             trail_coarse,
             trail_near,
             water,
@@ -1113,6 +1126,7 @@ impl Terrain {
         let Surface {
             h,
             on_trail,
+            path_step,
             trail_coarse,
             trail_near,
             water,
@@ -1122,7 +1136,7 @@ impl Terrain {
         let seed = self.plan.seed;
         let (xf, zf) = (x as f32, z as f32);
         // A path column half a block above the whole block below is a path slab on top of it (`Palette::path_slab`).
-        let half_step = on_trail && h - h.floor() >= 0.5;
+        let half_step = path_step;
         let height = h.floor() as i32 + i32::from(half_step);
         let above = height - SEA;
         // Height over the water: negative on a river or lake bed and on the sea floor alike.
@@ -1524,6 +1538,7 @@ mod tests {
             for x in (-1500..1500).step_by(7) {
                 let mut s = t.surface(x as f32, z as f32);
                 s.on_trail = false;
+                s.path_step = false;
                 let c = t.column_with(x, z, s, 0);
                 if c.height < SEA {
                     continue;
