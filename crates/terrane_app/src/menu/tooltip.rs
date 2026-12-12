@@ -5,7 +5,7 @@
 
 use egui::{pos2, vec2, Align2, Color32, Context, Id, Painter, Pos2, Rect, Stroke, Vec2};
 
-use crate::hud::{body, display};
+use crate::hud::{display, tip_body as body};
 use crate::menu::sprite::{self, Mono};
 use terrane_ui::motion;
 
