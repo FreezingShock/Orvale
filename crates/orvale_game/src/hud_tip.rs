@@ -298,8 +298,6 @@ struct AbilityLayout {
     open: bool,
     /// The expanded body (cost line, damage line, description), laid out in full even while collapsed is not drawn.
     body: Option<crate::hud_tip_rich::Rich>,
-    /// The cost cells above the description, shown with it.
-    cells: Option<crate::hud_tip_blocks::Layout>,
     reveal: Option<usize>,
 }
 
@@ -365,42 +363,25 @@ fn ability_expand(ctx: &Context, c: &orvale_core::gameplay::tip::Content) -> Exp
     }
 }
 
-/// The expanded ability body as tagged text: the description. Its costs are the cells above it (`ability_cells`).
+/// The expanded ability body as tagged text: cooldown and mana on one line, the damage line, then the description.
 pub fn ability_body(a: &orvale_core::gameplay::tip::Ability) -> String {
-    format!("&7{}", a.text)
-}
-
-/// The ability's cost cells: damage, mana and cooldown, each only when the ability has it.
-fn ability_cells(
-    a: &orvale_core::gameplay::tip::Ability,
-) -> Vec<orvale_core::gameplay::tip_blocks::Cell> {
-    use orvale_core::chat_palette::Chat;
-    use orvale_core::gameplay::tip_blocks::Cell;
-    let mut out = Vec::new();
-    if let Some(d) = a.damage {
-        out.push(Cell {
-            label: "Damage".into(),
-            glyph: "E00D",
-            value: thousands(d.round() as u64),
-            rgb: Chat::Red.rgb(),
-        });
+    let mut out = String::new();
+    let mut costs = Vec::new();
+    if let Some(cd) = a.cooldown_s {
+        costs.push(format!("&aCooldown: {cd:.0}s"));
     }
     if let Some(m) = a.mana {
-        out.push(Cell {
-            label: "Mana".into(),
-            glyph: "E017",
-            value: m.to_string(),
-            rgb: Chat::Aqua.rgb(),
-        });
+        costs.push(format!("&bMana: {m}"));
     }
-    if let Some(cd) = a.cooldown_s {
-        out.push(Cell {
-            label: "Cooldown".into(),
-            glyph: "E020",
-            value: format!("{cd:.0}s"),
-            rgb: Chat::Green.rgb(),
-        });
+    if !costs.is_empty() {
+        out.push_str(&costs.join("    "));
+        out.push('\n');
     }
+    if let Some(d) = a.damage {
+        out.push_str(&format!("&cDamage: {}\n", thousands(d.round() as u64)));
+    }
+    out.push_str("&7");
+    out.push_str(&a.text);
     out
 }
 
@@ -513,21 +494,13 @@ impl Sections {
             key: trigger_label(a),
             open: ex.open,
             body: ex.open.then(|| {
-                crate::hud_tip_rich::rich_aligned(
+                crate::hud_tip_rich::rich(
                     p,
                     &ability_body(a),
                     TIP_LINE_SIZE,
                     wrap_w,
                     theme::MUTED,
                     ex.reveal,
-                    true,
-                )
-            }),
-            cells: ex.open.then(|| {
-                crate::hud_tip_blocks::Layout::new(
-                    p,
-                    &[orvale_core::gameplay::tip::Block::Cells(ability_cells(a))],
-                    wrap_w,
                 )
             }),
             reveal: ex.reveal,
@@ -551,7 +524,7 @@ impl Sections {
         if let Some(a) = &self.ability {
             h += SECTION_RULE_H + ABILITY_ROW_H + 2.0;
             if let Some(b) = &a.body {
-                h += b.height() + 2.0 + a.cells.as_ref().map_or(0.0, |c| c.height);
+                h += b.height() + 2.0;
             }
         }
         if let Some(l) = &self.lore {
@@ -617,10 +590,6 @@ impl Sections {
             shift_caps(p, x + w, mid - CAP_H / 2.0, a.open, rgb);
             y += ABILITY_ROW_H + 2.0;
             if let Some(b) = &a.body {
-                if let Some(cells) = &a.cells {
-                    cells.paint(p, x, y, w);
-                    y += cells.height;
-                }
                 crate::hud_tip_rich::paint(p, pos2(x, y), b, a.reveal);
                 y += b.height() + 2.0;
             }

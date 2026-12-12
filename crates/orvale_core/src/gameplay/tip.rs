@@ -327,7 +327,7 @@ mod tests {
         assert_eq!(c.footer, "UNCOMMON COMPANION");
         assert_eq!(c.stat_lines[0], (crate::stats::Stat::ForagingFortune, 3.0));
         assert!(
-            matches!(&c.top[1], Block::Plate { text, .. } if text == "LEVEL 1"),
+            matches!(&c.top[1], Block::Progress { label, .. } if label == "LEVEL 1"),
             "{:?}",
             c.top
         );

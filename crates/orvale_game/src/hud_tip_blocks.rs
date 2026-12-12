@@ -31,6 +31,12 @@ enum Item {
         rgb: [u8; 3],
     },
     Text(Rich),
+    Progress {
+        label: String,
+        have: u64,
+        need: u64,
+        rgb: [u8; 3],
+    },
     Plate {
         text: String,
         rgb: [u8; 3],
@@ -101,6 +107,24 @@ impl Layout {
                     },
                     PLATE_H + 6.0,
                 ),
+                Block::Progress {
+                    label,
+                    have,
+                    need,
+                    rgb,
+                } => {
+                    let bar = bar_of(label, *have, *need, *rgb);
+                    let h = crate::hud_tip_bar::tip_progress_height(&bar) + 4.0;
+                    (
+                        Item::Progress {
+                            label: label.clone(),
+                            have: *have,
+                            need: *need,
+                            rgb: *rgb,
+                        },
+                        h,
+                    )
+                }
                 Block::Bar { frac, text, rgb } => (
                     Item::Bar {
                         frac: *frac,
@@ -223,6 +247,18 @@ impl Layout {
     }
 }
 
+/// The Collections bar for a block's numbers.
+fn bar_of(label: &str, have: u64, need: u64, rgb: [u8; 3]) -> terrane_app::hud::TipBar<'_> {
+    terrane_app::hud::TipBar {
+        label: Some(label),
+        have,
+        need,
+        rgb,
+        percent: false,
+        footer: None,
+    }
+}
+
 fn glyph(p: &Painter, code: &str, rgb: [u8; 3], at: Pos2) {
     terrane_app::menu::sprite::draw_mono(p, orvale_core::glyphs::glyph(code), rgb, at, 1.0);
 }
@@ -267,6 +303,16 @@ fn paint_item(p: &Painter, item: &Item, x: f32, y: f32, w: f32) {
                 body_bold(12.0),
                 colour(c),
             );
+        }
+        Item::Progress {
+            label,
+            have,
+            need,
+            rgb,
+        } => {
+            let bar = bar_of(label, *have, *need, *rgb);
+            let id = egui::Id::unique(("tip_blocks_progress", label.as_str()));
+            crate::hud_tip_bar::tip_progress(p, &p.ctx().clone(), id, pos2(x, y), w, &bar);
         }
         Item::Bar { frac, text, rgb } => {
             let r = Rect::from_center_size(pos2(cx, y + 2.0 + BAR_H / 2.0), vec2(w - 28.0, BAR_H));

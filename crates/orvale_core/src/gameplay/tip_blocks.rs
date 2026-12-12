@@ -17,6 +17,14 @@ pub enum Block {
     Text { text: String },
     /// A banner plate with caps text and a coloured outline: `LEVEL 18`.
     Plate { text: String, rgb: Rgb },
+    /// The tooltip progress bar of Collections: a label plate over a slanted track with `have` and `need`. `need` 0 is
+    /// a full bar.
+    Progress {
+        label: String,
+        have: u64,
+        need: u64,
+        rgb: Rgb,
+    },
     /// A progress bar, `frac` of 0 to 1, with its numbers centred on it.
     Bar { frac: f32, text: String, rgb: Rgb },
     /// A centred row of boxes, each a small label over an icon and a value.
@@ -125,47 +133,26 @@ pub fn stat_text(stat: crate::stats::Stat, amount: f32) -> String {
     )
 }
 
-/// The companion's level banner: the level plate, the XP bar with its numbers and what is left to the next level, then
-/// the bar to the next locked perk. `xp` is the companion's total XP.
+/// The companion's level banner: the Collections progress bar (label `LEVEL 24`, XP into the level over the XP it
+/// needs) and what is left to the next level. `xp` is the companion's total XP.
 pub fn companion_banner(comp: &super::companion::Companion, level: u32, xp: u64) -> Vec<Block> {
     use super::companion::{progress, MAX_LEVEL};
-    let gold = Chat::Gold.rgb();
     let (lv, into, need) = progress(xp, comp.rarity);
     let lv = lv.max(level);
-    let mut out = vec![Block::Plate {
-        text: if lv >= MAX_LEVEL {
+    let mut out = vec![Block::Progress {
+        label: if lv >= MAX_LEVEL {
             "MAX LEVEL".to_string()
         } else {
             format!("LEVEL {lv}")
         },
-        rgb: gold,
+        have: into,
+        need,
+        rgb: crate::theme::GLOW,
     }];
-    if need == 0 {
-        out.push(Block::Bar {
-            frac: 1.0,
-            text: "MAX".to_string(),
-            rgb: gold,
-        });
-    } else {
-        out.push(Block::Bar {
-            frac: into as f32 / need as f32,
-            text: format!("{} / {}", group(into), group(need)),
-            rgb: gold,
-        });
+    if need > 0 {
         out.push(Block::Hint {
             key: None,
             text: format!("{} XP to level {}", group(need - into), lv + 1),
-        });
-    }
-    if let Some(perk) = comp.perks.iter().find(|p| p.level > lv) {
-        out.push(Block::Plate {
-            text: format!("NEXT PERK  LV {}", perk.level),
-            rgb: Chat::DarkGray.rgb(),
-        });
-        out.push(Block::Bar {
-            frac: (lv as f32 / perk.level as f32).min(1.0),
-            text: String::new(),
-            rgb: Chat::Gray.rgb(),
         });
     }
     out
