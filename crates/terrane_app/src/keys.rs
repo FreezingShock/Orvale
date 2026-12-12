@@ -526,7 +526,22 @@ impl Action {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Map([Option<Bind>; KEY_ACTIONS.len()]);
 
+/// The binds in use now, for painters that show a key (tooltips) without a handle on the input state.
+static LIVE: std::sync::RwLock<Option<Map>> = std::sync::RwLock::new(None);
+
+/// The on-screen label of the key bound to `action` right now ("X"), or None when unbound or before start.
+pub fn live_label(action: Action) -> Option<String> {
+    LIVE.read().ok()?.as_ref()?.bind(action).map(Bind::label)
+}
+
 impl Map {
+    /// Makes this the map `live_label` reads.
+    pub fn publish(&self) {
+        if let Ok(mut live) = LIVE.write() {
+            *live = Some(self.clone());
+        }
+    }
+
     /// The binds in the settings. A name that is not bindable falls back to the action's default.
     pub fn from_settings(s: &Settings) -> Map {
         Map(std::array::from_fn(|i| {

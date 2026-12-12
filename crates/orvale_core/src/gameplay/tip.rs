@@ -46,6 +46,9 @@ pub struct Ability {
     pub mana: Option<u32>,
     /// Base damage the ability deals. None = no damage line.
     pub damage: Option<f32>,
+    /// The ability's own icon in the title row: a glyph code (`glyphs.rs`) and its colour. None = the generic
+    /// ability glyph `E002` in gold.
+    pub icon: Option<(String, crate::theme::Rgb)>,
 }
 
 /// The content of a stack's tooltip. Pure, so it can be tested.
@@ -207,6 +210,7 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
             cooldown_s: Some(a.cooldown),
             mana: Some(a.mana),
             damage: Some(a.damage as f32),
+            icon: None,
         }),
         lore: None,
     })

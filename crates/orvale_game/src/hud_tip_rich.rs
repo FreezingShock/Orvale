@@ -84,6 +84,35 @@ fn word_at(s: &str, i: usize) -> Option<&'static Word> {
     })
 }
 
+/// The length in bytes of a value starting at byte `i` ("9", "1,200", "40%", "3s", "+25"), drawn in the pixel
+/// number font. A unit "s" counts only when no letter follows it.
+fn number_at(s: &str, i: usize) -> Option<usize> {
+    let b = s.as_bytes();
+    if i > 0 && b[i - 1].is_ascii_alphabetic() {
+        return None;
+    }
+    let mut j = i;
+    if j < b.len() && (b[j] == b'+' || b[j] == b'-') && b.get(j + 1).is_some_and(u8::is_ascii_digit)
+    {
+        j += 1;
+    }
+    if !b.get(j).is_some_and(u8::is_ascii_digit) {
+        return None;
+    }
+    while j < b.len()
+        && (b[j].is_ascii_digit()
+            || ((b[j] == b',' || b[j] == b'.') && b.get(j + 1).is_some_and(u8::is_ascii_digit)))
+    {
+        j += 1;
+    }
+    if j < b.len() && b[j] == b'%' {
+        j += 1;
+    } else if j < b.len() && b[j] == b's' && !b.get(j + 1).is_some_and(u8::is_ascii_alphabetic) {
+        j += 1;
+    }
+    Some(j - i)
+}
+
 /// Laid-out rich text: the galley, each icon (its character index, glyph and colour), and the visible length.
 pub struct Rich {
     pub galley: std::sync::Arc<egui::Galley>,
@@ -113,36 +142,48 @@ pub fn rich(
     let mut icons = Vec::new();
     let mut n = 0usize;
     let shown = reveal.unwrap_or(usize::MAX);
-    let push =
-        |job: &mut LayoutJob, text: &str, rgb: [u8; 3], bold: bool, lead: f32, n: &mut usize| {
-            // Split at the reveal point so the hidden tail keeps its layout but draws transparent.
-            let len = text.chars().count();
-            let cut = shown.saturating_sub(*n).min(len);
-            let font = if bold { body_bold(size) } else { body(size) };
-            let (a, b) = text.split_at(text.char_indices().nth(cut).map_or(text.len(), |(i, _)| i));
-            let mut lead = lead;
-            for (part, vis) in [(a, true), (b, false)] {
-                if part.is_empty() {
-                    continue;
-                }
-                let color = if vis {
-                    colour(rgb)
-                } else {
-                    Color32::TRANSPARENT
-                };
-                job.append(
-                    part,
-                    lead,
-                    TextFormat {
-                        font_id: font.clone(),
-                        color,
-                        ..Default::default()
-                    },
-                );
-                lead = 0.0;
-            }
-            *n += len;
+    let push = |job: &mut LayoutJob,
+                text: &str,
+                rgb: [u8; 3],
+                bold: bool,
+                num: bool,
+                lead: f32,
+                n: &mut usize| {
+        // Split at the reveal point so the hidden tail keeps its layout but draws transparent.
+        let len = text.chars().count();
+        let cut = shown.saturating_sub(*n).min(len);
+        let font = if num {
+            terrane_app::menu::look::number_font(size)
+        } else if bold {
+            body_bold(size)
+        } else {
+            body(size)
         };
+        let (a, b) = text.split_at(text.char_indices().nth(cut).map_or(text.len(), |(i, _)| i));
+        let mut lead = lead;
+        for (part, vis) in [(a, true), (b, false)] {
+            if part.is_empty() {
+                continue;
+            }
+            let color = if vis {
+                colour(rgb)
+            } else {
+                Color32::TRANSPARENT
+            };
+            job.append(
+                part,
+                lead,
+                TextFormat {
+                    font_id: font.clone(),
+                    color,
+                    valign: egui::Align::Center,
+                    ..Default::default()
+                },
+            );
+            lead = 0.0;
+        }
+        *n += len;
+    };
     for run in chat_palette::parse(src) {
         let rgb = run.colour.map_or(base, |k| k.rgb());
         let t = run.text.as_str();
@@ -150,16 +191,21 @@ pub fn rich(
         let mut i = 0;
         while i < t.len() {
             if let Some(w) = word_at(t, i) {
-                push(&mut job, &t[plain..i], rgb, run.bold, 0.0, &mut n);
+                push(&mut job, &t[plain..i], rgb, run.bold, false, 0.0, &mut n);
                 icons.push((n, orvale_core::glyphs::glyph(w.glyph), w.rgb));
-                push(&mut job, w.text, w.rgb, run.bold, ICON_ROOM, &mut n);
+                push(&mut job, w.text, w.rgb, run.bold, false, ICON_ROOM, &mut n);
                 i += w.text.len();
+                plain = i;
+            } else if let Some(len) = number_at(t, i) {
+                push(&mut job, &t[plain..i], rgb, run.bold, false, 0.0, &mut n);
+                push(&mut job, &t[i..i + len], rgb, run.bold, true, 0.0, &mut n);
+                i += len;
                 plain = i;
             } else {
                 i += t[i..].chars().next().map_or(1, char::len_utf8);
             }
         }
-        push(&mut job, &t[plain..], rgb, run.bold, 0.0, &mut n);
+        push(&mut job, &t[plain..], rgb, run.bold, false, 0.0, &mut n);
     }
     Rich {
         galley: p.layout_job(job),
