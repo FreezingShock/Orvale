@@ -27,7 +27,11 @@ pub struct Ability {
     /// The sword's item key.
     pub item: &'static str,
     pub name: &'static str,
-    /// What it does, in plain words, for the tooltip (it colours stat words itself).
+    /// The ability's icon in the tooltip title row: a glyph code from `glyphs.rs` (the tooltip draws it gold).
+    pub icon: &'static str,
+    /// What it does, for the tooltip, with chat colour tags (`chat_palette`): `&b` block counts, `&a` durations,
+    /// `&e` percentages, element words in their colour, `&d` effects, then `&7` back to grey. Never `&f` (white).
+    /// The tooltip still colours stat words itself.
     pub text: &'static str,
     /// Mana spent (mana is Intelligence).
     pub mana: u32,
@@ -291,7 +295,8 @@ const CLEAVE_CUES: [Cue; 10] = [
 pub const CLEAVE: Ability = Ability {
     item: "orvale:glow_steel_sword",
     name: "Arclight Cleave",
-    text: "Cleave the air and throw a crescent of lightning 9 blocks ahead that strikes everything it passes through.",
+    icon: "E029",
+    text: "Cleave the air and throw a crescent of &elightning &b9 blocks &7ahead that strikes &6everything &7it passes through.",
     mana: 40,
     cooldown: 5.0,
     damage: 180,
@@ -498,7 +503,8 @@ const FROSTFALL_CUES: [Cue; 10] = [
 pub const FROSTFALL: Ability = Ability {
     item: "orvale:rime_sword",
     name: "Frostfall",
-    text: "Drive the blade into the ground: three rings of ice burst up within 4 blocks, striking everything they reach and slowing it by 40% for 3s.",
+    icon: "E006",
+    text: "Drive the blade into the ground: &bthree rings of ice &7burst up within &b4 blocks&7, striking everything they reach and &dslowing &7it by &e40% &7for &a3s&7.",
     mana: 70,
     cooldown: 8.0,
     damage: 240,
@@ -734,7 +740,8 @@ const EDGE_MINT: Burst = Burst {
 pub const WILDSTEP: Ability = Ability {
     item: "orvale:verdant_sword",
     name: "Wildstep",
-    text: "Dash 6 blocks forward on the wind and finish with a rising cut that strikes everything in your path. The dash passes through enemies.",
+    icon: "E022",
+    text: "Dash &b6 blocks &7forward on the &2wind &7and finish with a &crising cut &7that strikes everything in your path. The dash passes &dthrough enemies&7.",
     mana: 50,
     cooldown: 6.0,
     damage: 150,
@@ -799,6 +806,20 @@ mod tests {
     fn capture_names_find_each_ability() {
         for a in ABILITIES {
             assert_eq!(named(a.capture).map(|b| b.name), Some(a.name));
+        }
+    }
+
+    #[test]
+    fn icons_are_real_glyphs_and_text_never_goes_white() {
+        for a in ABILITIES {
+            assert!(
+                crate::glyphs::GLYPHS.iter().any(|(c, _, _)| *c == a.icon),
+                "{} icon {}",
+                a.name,
+                a.icon
+            );
+            assert!(!a.text.contains("&f"), "{} uses white", a.name);
+            assert!(a.text.contains("&7"), "{} returns to grey", a.name);
         }
     }
 }

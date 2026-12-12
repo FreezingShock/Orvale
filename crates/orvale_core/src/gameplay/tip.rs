@@ -219,7 +219,8 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
             cooldown_s: Some(a.cooldown),
             mana: Some(a.mana),
             damage: Some(a.damage as f32),
-            icon: None,
+            // The tooltip draws the ability icon gold (Nate, 12 Dec).
+            icon: Some((a.icon.into(), [0xFF, 0xAA, 0x00])),
         }),
         lore: None,
     })
