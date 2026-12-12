@@ -2131,6 +2131,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_arrow_points_along_its_velocity() {
+        // The arrow's long axis is its rig's +z; `arrow_pose` must turn it to every direction it can fly: along the
+        // axes, up and down at an angle, and a falling diagonal.
+        let m = crate::actor::Model::new(&orvale_core::creatures::humanoid::arrow(), &[]);
+        for dir in [
+            [1.0f32, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [-1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0],
+            [0.6, 0.4, 0.69],
+            [0.5, -0.5, 0.707],
+            [-0.3, -0.8, -0.5],
+        ] {
+            let d = Vec3::from(dir).normalize();
+            let pose = orvale_core::creatures::humanoid::arrow_pose(d.to_array());
+            let j = m.joints(&pose, Vec3::ZERO);
+            let f = j[terrane_core::anim::HIPS].transform_vector3(Vec3::Z).normalize();
+            assert!((f - d).length() < 1e-3, "dir {d} came out {f}");
+        }
+    }
+
+    #[test]
     fn showcases_place_dwarves_ahead_of_the_camera() {
         let eye = Vec3::new(0.0, 60.0, 12.0);
         let yaw = -std::f32::consts::FRAC_PI_2; // looking toward -z
