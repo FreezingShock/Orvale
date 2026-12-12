@@ -1510,7 +1510,7 @@ pub fn show(
             egui::Order::Foreground,
             egui::Id::unique("damage_lab"),
         ));
-        crate::damage_num::lab(&p, screen);
+        crate::damage_num::lab(&p, screen, Some(orvale_core::glyphs::glyph("E007")));
     }
     // The damage label: the health lost in the latest hit, rising from the bar and fading.
     if hud.vitals.label > 0.0
@@ -1534,6 +1534,7 @@ pub fn show(
                 seed: hud.vitals.label as u32,
                 life: orvale_core::health::LABEL_TIME,
                 far: false,
+                icon: None,
             },
         );
     }

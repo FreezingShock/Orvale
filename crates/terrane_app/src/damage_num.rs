@@ -40,6 +40,8 @@ pub struct Number<'a> {
     pub life: f32,
     /// Far away: draw one size step smaller.
     pub far: bool,
+    /// The 14 by 14 icon drawn on each side of a crit (the game's crit glyph); none draws no icons.
+    pub icon: Option<&'static crate::menu::sprite::Mono>,
 }
 
 // Sunset palette. Blue-purple shade for outlines.
@@ -125,45 +127,6 @@ fn arc(kind: Kind, t: f32, side: f32, u: f32) -> Vec2 {
     let x = side * reach * (1.0 - (1.0 - t).powi(2));
     let y = -(lift * t - drop * t * t);
     Vec2::new(x, y) * u
-}
-
-/// A four-point star made of square cells, `cell` screen pixels wide, centred on `c`. `big` is the long-armed frame of
-/// the twinkle, else the short plus.
-fn star(painter: &Painter, c: Pos2, cell: f32, big: bool, tint: [u8; 3], alpha: f32) {
-    // Offsets in cells: the centre, then the arms.
-    let arm = if big { 2 } else { 1 };
-    let mut cells: Vec<(i32, i32, bool)> = vec![(0, 0, true)];
-    for d in 1..=arm {
-        for (dx, dy) in [(d, 0), (-d, 0), (0, d), (0, -d)] {
-            cells.push((dx, dy, d == 1));
-        }
-    }
-    if big {
-        // A little corner shine makes it a sparkle rather than a plus.
-        for (dx, dy) in [(1, 1), (-1, -1)] {
-            cells.push((dx, dy, false));
-        }
-    }
-    let cell_rect = |x: i32, y: i32, grow: f32| {
-        Rect::from_center_size(
-            Pos2::new(c.x + x as f32 * cell, c.y + y as f32 * cell),
-            Vec2::splat(cell + grow * 2.0),
-        )
-    };
-    let o = (cell * 0.5).round().max(1.0);
-    for &(x, y, _) in &cells {
-        painter.rect_filled(cell_rect(x, y, o), 0.0, rgba(SHADE, alpha * 0.9));
-    }
-    for &(x, y, inner) in &cells {
-        let col = if x == 0 && y == 0 {
-            mix(tint, [0xFF, 0xFF, 0xFF], 0.7)
-        } else if inner {
-            tint
-        } else {
-            mix(tint, CREAM, 0.35)
-        };
-        painter.rect_filled(cell_rect(x, y, 0.0), 0.0, rgba(col, alpha));
-    }
 }
 
 /// Draws `n` with its centre at `anchor` plus the arc offset. `screen_h` is the height of the screen in points.
@@ -258,26 +221,28 @@ pub fn paint(painter: &Painter, anchor: Pos2, screen_h: f32, n: &Number) {
             .add(Shape::Text(TextShape::new(pos, g, Color32::WHITE)));
     }
 
-    // Crit stars, one each side, twinkling out of step.
-    if n.kind == Kind::Crit {
-        let cell = px.round().max(2.0);
-        let gap = cell * 3.5 + px * 0.5;
-        let mid = pos.y + size.y / 2.0;
-        let flick = (time / 0.09) as i32;
-        // The stars grow in with the pop and keep their own sweep colour at either end of the digits.
-        let grow = smooth(time / 0.08);
-        if grow > 0.0 {
-            let left = Pos2::new(pos.x - gap, mid);
-            let right = Pos2::new(pos.x + size.x + gap, mid);
-            star(painter, left, cell, flick % 2 == 0, colour(Kind::Crit, 0.0, 0.45, time), alpha * grow);
-            star(painter, right, cell, flick % 2 == 1, colour(Kind::Crit, 1.0, 0.45, time), alpha * grow);
+    // Crit icons, one each side, coloured from either end of the digits' sweep. They pop in a cell larger with the number.
+    if let (Kind::Crit, Some(icon)) = (n.kind, n.icon) {
+        let mut p = painter.clone();
+        p.multiply_opacity(alpha * smooth(time / 0.08));
+        let cell = (px * 0.5).round().max(2.0) + if time < 0.12 { 1.0 } else { 0.0 };
+        let side = cell * 14.0;
+        let gap = px * 1.5;
+        let top = (pos.y + size.y / 2.0 - side / 2.0).round();
+        for (x, tint) in [(pos.x - gap - side, 0.0), (pos.x + size.x + gap, 1.0)] {
+            let c = colour(Kind::Crit, tint, 0.45, time);
+            crate::menu::sprite::draw_mono(&p, icon, c, Pos2::new(x.round(), top), cell);
         }
     }
 }
 
 /// A still sheet of every look at several ages, for a capture or a quick look: set `TERRANE_DAMAGE_LAB=1` and any
 /// scene with the HUD shows it. Rows: hit, crit, hurt. Columns: ages across a life.
-pub fn lab(painter: &Painter, screen: Rect) {
+pub fn lab(
+    painter: &Painter,
+    screen: Rect,
+    icon: Option<&'static crate::menu::sprite::Mono>,
+) {
     const AGES: [f32; 8] = [0.02, 0.07, 0.12, 0.22, 0.38, 0.55, 0.72, 0.88];
     let rows: [(Kind, &str, bool); 3] = [
         (Kind::Hit, "27", false),
@@ -304,6 +269,7 @@ pub fn lab(painter: &Painter, screen: Rect) {
                     seed: c as u32 * 3 + 1,
                     life: 0.9,
                     far: *far,
+                    icon,
                 },
             );
         }
