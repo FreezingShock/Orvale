@@ -141,6 +141,7 @@ Found by listing every `src` file and checking its name against this map; the su
 | `crates/orvale_core/src/hub/skills.rs` | The Hearthbook's Skills page: seven skills, each with its own page of 50 levels. |
 | `crates/orvale_core/src/hub/workbench.rs` | The Workbench page's tooltips: what a grid cell, the output and a recommended recipe say when hovered. They reuse |
 | `crates/orvale_core/src/logs.rs` | Logs that lie along an axis: the game's part of the axis variants. `blocks::AXIS_LOGS` names each log and its `x` |
+| `crates/orvale_core/src/enchant_table.rs` | The enchanting table (model block art) and its floating book: rig, `Book` animation state, table registry, `TERRANE_TABLE_LAB`. Drawn by `App::tables_draw` in `app/frame.rs`. |
 | `crates/orvale_core/src/models.rs` | Orvale's model blocks: the lantern first. The engine's rules are in `terrane_core::model` (states, placement, |
 | `crates/orvale_core/src/panes.rs` | Glass panes: one block id, a thin see-through sheet that joins its neighbours the way fences do. |
 | `crates/orvale_core/src/patch_notes.rs` | Patch notes in player language, built from merged pull requests. The update feed (`history`) carries each merge |

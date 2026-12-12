@@ -332,11 +332,14 @@ fn worker(
     let stair_lab = std::env::var_os("TERRANE_STAIR_LAB").is_some();
     // The farm lab (TERRANE_FARM_LAB): wet and dry tilled rows beside a water channel (`orvale_core::farming::lab_cells`).
     let farm = std::env::var_os("TERRANE_FARM_LAB").is_some();
+    // The table lab (TERRANE_TABLE_LAB): a row of enchanting tables and one to walk up to (`enchant_table::lab_cells`).
+    let table_lab = std::env::var_os("TERRANE_TABLE_LAB").is_some();
     let store = if gallery
         || lab
         || carpentry
         || door_lab
         || bed_lab
+        || table_lab
         || logs
         || farm
         || terrain
@@ -453,6 +456,11 @@ fn worker(
     }
     if bed_lab {
         for ([x, y, z], id) in orvale_core::beds::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if table_lab {
+        for ([x, y, z], id) in orvale_core::enchant_table::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -1460,6 +1468,15 @@ fn place_block(
             return None;
         }
         world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
+    }
+    // The enchanting table stands in any open cell, like the anvil.
+    if orvale_core::models::is_table(block) {
+        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, block) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], block);
         remesh(sent, cell);
         return Some(cell);
     }

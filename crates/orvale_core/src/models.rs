@@ -88,12 +88,12 @@ pub const fn lantern_id(attach: Attach) -> BlockId {
 /// Voxels under construction: later writes replace earlier ones. A write outside the grid panics, so a mistake shows
 /// in the tests and is not clipped.
 #[derive(Default)]
-struct Canvas {
+pub(crate) struct Canvas {
     cells: BTreeMap<(u8, u8, u8), Rgb>,
 }
 
 impl Canvas {
-    fn set(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
+    pub(crate) fn set(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
         for v in [x, y, z] {
             assert!((0..G).contains(&v), "voxel outside grid: {x},{y},{z}");
         }
@@ -101,7 +101,7 @@ impl Canvas {
     }
 
     /// An inclusive box.
-    fn fill(&mut self, x: (i32, i32), y: (i32, i32), z: (i32, i32), c: Rgb) {
+    pub(crate) fn fill(&mut self, x: (i32, i32), y: (i32, i32), z: (i32, i32), c: Rgb) {
         for yy in y.0..=y.1 {
             for zz in z.0..=z.1 {
                 for xx in x.0..=x.1 {
@@ -130,7 +130,7 @@ impl Canvas {
         out
     }
 
-    fn done(self) -> Vec<Voxel> {
+    pub(crate) fn done(self) -> Vec<Voxel> {
         self.cells
             .into_iter()
             .map(|((x, y, z), rgb)| Voxel { x, y, z, rgb })
@@ -230,6 +230,7 @@ pub fn voxels_of(sprite: &str) -> Option<Vec<Voxel>> {
         "model_lantern_wall_w" => wall_north().turned(3).done(),
         "model_anvil_x" => anvil().done(),
         "model_anvil_z" => anvil().turned(1).done(),
+        "model_enchanting_table" => crate::enchant_table::table().done(),
         _ => return None,
     })
 }
@@ -261,6 +262,9 @@ fn anvil() -> Canvas {
 /// The anvil's two sprites, long axis along x and along z (`blocks::STATION_DEFS`).
 pub const ANVIL: [(&str, &str); 2] = [("anvil", "model_anvil_x"), ("anvil_z", "model_anvil_z")];
 
+/// The enchanting table's sprite (`enchant_table::table`); the book above it is drawn live (`enchant_table`).
+pub const TABLE_MODEL: (&str, &str) = ("enchanting_table", "model_enchanting_table");
+
 /// Every model sprite, in a fixed order, for the sprite table (`sprites::all`).
 pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
     LANTERN
@@ -271,6 +275,10 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
                 .iter()
                 .map(|&(_, sprite)| (sprite, voxels_of(sprite).expect("anvil sprite"))),
         )
+        .chain(std::iter::once((
+            TABLE_MODEL.1,
+            voxels_of(TABLE_MODEL.1).expect("table sprite"),
+        )))
         .collect()
 }
 
@@ -291,7 +299,8 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                             .iter()
                             .find(|(n, _)| *n == def.name)
                             .map(|&(_, sprite)| sprite)
-                    });
+                    })
+                    .or((def.name == TABLE_MODEL.0).then_some(TABLE_MODEL.1));
             }
         }
         t
@@ -329,8 +338,10 @@ pub fn register() {
     let beds = crate::beds::groups();
     crate::farming::register();
     let anvils = anvil_groups();
+    let table = table_group();
     let mut groups: Vec<&[StateDef]> = vec![&lantern];
     groups.extend(anvils.iter().map(|g| g.as_slice()));
+    groups.push(&table);
     groups.extend(carpentry.iter().map(|g| g.as_slice()));
     // The stairs: prop blocks with a collision rule, and each state drops the bag's stair (not a model group).
     crate::stairs::register_shapes();
@@ -364,6 +375,27 @@ fn anvil_groups() -> Vec<Vec<StateDef>> {
             }]
         })
         .collect()
+}
+
+/// The enchanting table: one state, stands anywhere, body-sized collider.
+fn table_group() -> Vec<StateDef> {
+    let id = blocks::REGISTRY.id_of(TABLE_MODEL.0).expect("table block");
+    let b = bounds(&voxels_of(TABLE_MODEL.1).expect("table sprite"));
+    vec![StateDef {
+        id,
+        attach: Attach::Floor,
+        bounds: b,
+        collide: Some(b),
+        free: true,
+        prop: true,
+        joins: false,
+        base_override: None,
+    }]
+}
+
+/// Whether `id` is the enchanting table.
+pub fn is_table(id: BlockId) -> bool {
+    blocks::def(id).is_some_and(|d| d.name == TABLE_MODEL.0)
 }
 
 /// The anvil block that fits a player looking along `look`: its long axis lies across the view, as in Minecraft.

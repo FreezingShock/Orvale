@@ -231,6 +231,8 @@ struct App {
     profile: orvale_core::gameplay::profile::Profile,
     /// The companion at your side, floating beside the player in the world (see `follow.rs` and `pet_draw`).
     pet: crate::hud::model::Pet,
+    /// The books floating over enchanting tables near the camera (see `tables_draw`).
+    tables: frame::TableBooks,
     /// Writes the player's save for the open world (see `persist.rs`).
     save: orvale_core::save::Saver,
     /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
@@ -429,6 +431,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         fall: Default::default(),
         profile: crate::hud::fresh_profile(),
         pet: Default::default(),
+        tables: Default::default(),
         save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
         hud_panels: Vec::new(),
         ui_hidden: false,

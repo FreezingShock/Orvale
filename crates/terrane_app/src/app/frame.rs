@@ -1404,6 +1404,7 @@ impl App {
     pub(super) fn hud_draw(&mut self, frame: &mut crate::actor::Frame) {
         let now = self.started.elapsed().as_secs_f32();
         self.pet_draw(frame, now);
+        self.tables_draw(frame, now);
         if self.hud.hidden {
             return;
         }
@@ -1462,6 +1463,116 @@ impl App {
         let cam = self.player.pos;
         let show = self.profile.companions.show;
         self.pet.draw(frame, key, show, eye, fwd, cam, now);
+    }
+}
+
+/// Books over the enchanting tables near the camera: one animation state per table, and the book's model, meshed on
+/// first use. The rules and the art are `orvale_core::enchant_table`.
+#[derive(Default)]
+pub(super) struct TableBooks {
+    /// The book's model at full detail and at half (`Rig::coarse`, a quarter of the faces) for tables further off.
+    model: Option<(crate::actor::Model, crate::actor::Model)>,
+    books: std::collections::HashMap<[i32; 3], orvale_core::enchant_table::Book>,
+    last: Option<f32>,
+    /// The books' own clock, seconds: it runs at the frame's pace, or at a fixed step per frame (`TERRANE_TABLE_STEP`).
+    clock: f32,
+}
+
+/// Tables further than this many blocks draw no book (and cost nothing), and past `BOOK_LOD_FAR` the book draws at half
+/// detail. A hundred tables in view cost about 8 ms with every book at full detail (stress lab, 12 Dec).
+const BOOK_DRAW_FAR: f32 = 24.0;
+const BOOK_LOD_FAR: f32 = 10.0;
+
+/// `TERRANE_TABLE_BOOK=off` draws no books, to bench what they cost.
+fn books_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_TABLE_BOOK").map_or(true, |v| v != "off"))
+}
+
+fn step_override() -> Option<f32> {
+    static STEP: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+    *STEP.get_or_init(|| {
+        std::env::var("TERRANE_TABLE_STEP")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+            .filter(|s| *s > 0.0)
+    })
+}
+
+impl App {
+    /// The books over the enchanting tables near the camera: each bobs, turns to face the eye, opens as it comes
+    /// near and closes as it leaves. World content, so the HUD's hide key leaves them.
+    pub(super) fn tables_draw(&mut self, frame: &mut crate::actor::Frame, now: f32) {
+        use orvale_core::enchant_table as et;
+        if self.title_showing() || self.sleep.is_some() || !books_enabled() {
+            return;
+        }
+        let eye = self.camera_eye();
+        let cells = et::Registry::near(eye.to_array(), BOOK_DRAW_FAR);
+        // `TERRANE_TABLE_STEP=<seconds>` moves the books that much every frame whatever the machine's pace, so a slow
+        // headless run can film a smooth open frame by frame.
+        let dt = match step_override() {
+            Some(s) => s,
+            None => self.tables.last.map_or(0.0, |l| (now - l).clamp(0.0, 0.25)),
+        };
+        self.tables.last = Some(now);
+        self.tables.clock += dt;
+        if cells.is_empty() {
+            self.tables.books.clear();
+            return;
+        }
+        let fwd = self.player.forward();
+        let table = orvale_core::blocks::REGISTRY.id_of("enchanting_table");
+        let (near_model, far_model) = self.tables.model.get_or_insert_with(|| {
+            let rig = et::rig();
+            (
+                crate::actor::Model::new(&rig, &et::GLOW),
+                crate::actor::Model::new(&rig.coarse(), &et::GLOW),
+            )
+        });
+        let mut seen = Vec::with_capacity(cells.len());
+        for c in cells {
+            // The table may be gone (broken, or its chunk left): nothing to draw.
+            if Some(terrane_core::player::Blocks::block(
+                &mut self.collision,
+                c[0],
+                c[1],
+                c[2],
+            )) != table
+            {
+                continue;
+            }
+            let top = Vec3::new(
+                c[0] as f32 + 0.5,
+                c[1] as f32 + et::TABLE_TOP as f32 / 16.0,
+                c[2] as f32 + 0.5,
+            );
+            let book_at = top + Vec3::Y * et::HOVER;
+            let to = eye - top;
+            let want = to.z.atan2(to.x);
+            let book = self
+                .tables
+                .books
+                .entry(c)
+                .or_insert_with(|| et::Book::new(c, want));
+            book.step(dt, (eye - book_at).length(), want);
+            seen.push(c);
+            // Outside the view (with room for the book): stepped, but not drawn.
+            let away = book_at - eye;
+            let dist = away.length();
+            if dist > 2.5 && away.dot(fwd) < 0.15 * dist {
+                continue;
+            }
+            let model = if dist > BOOK_LOD_FAR {
+                &*far_model
+            } else {
+                &*near_model
+            };
+            frame.figure(model, &book.pose(self.tables.clock), top);
+            // A soft shadow on the cloth under it, fainter as the book rises.
+            frame.blob(top, 0.3, 0.3);
+        }
+        self.tables.books.retain(|k, _| seen.contains(k));
     }
 }
 

@@ -126,6 +126,8 @@ impl PlantContent for GroundPlants {
         out: &mut Vec<Prop>,
     ) {
         crate::carpentry::rail_props(block, x, y, z, near, out);
+        // An enchanting table's book is drawn live; the registry says where the tables are (`enchant_table`).
+        crate::enchant_table::Registry::note(block, [x, y, z]);
     }
 
     fn placed(
