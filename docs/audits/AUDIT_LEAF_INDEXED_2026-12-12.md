@@ -21,22 +21,27 @@ vertices and drawn through one shared index buffer, a leaf quad takes 64 bytes i
 Draw path on: GPU culler (stderr line `indexed leaf quads on: GPU culler draw path`).
 
 ## Look check (pixel diff, PIL)
-Same binary, same seed, toggle only.
+Same binary, same seed, toggle only, shipped shader. Noise floor = the same build run twice (lavapipe captures are not
+repeatable: animated leaves and sky).
 
-| Picture | Default shader, px differing of 921,600 | Thinning off (`CARD_LOD` 1e6, test only), off vs on | Off vs off, same build (noise floor) |
-| --- | --- | --- | --- |
-| leaves | 10,550 | 1,228 | 810 |
-| leaves_close | 3,075 | 1,841 | 1,140 |
-| forest_edge | 4,826 | 772 | 1,656 |
-| leaves_30 | 0 | 0 | not run |
+| Picture | Off vs on, px differing of 921,600 | Off vs off (noise floor) |
+| --- | --- | --- |
+| leaves | 1,184 | 945 |
+| leaves_close | 2,074 | 1,760 |
+| forest_edge | 1,508 | 2,569 |
+| leaves_30 | 0 | 0 |
 
-Reading: with far-card thinning disabled, off against on differs no more than two runs of the same build do (lavapipe
-captures are not repeatable: animated leaves and sky). So the geometry and shading are the same. With the shipped shader a
-few thousand pixels differ more, from one cause: `vs_main` hashes the card number from `vertex_index`, which depends on
-where the chunk sits in the pool and on the layout (`vi / 6` against `vi / 4`). The same far cards are thinned in share,
-but a different subset. That subset already changes with pool placement between sessions, so it is not a stable look. A
-layout-independent hash needs the card's own id in the vertex or instance data (not done; it would change the default look
-of every session once).
+Off against on is at the noise floor in all four pictures.
+
+First attempt (before the fix below): `vs_main` hashed the far-card thinning from `vertex_index` (`vi / 6` or `vi / 4`),
+which depends on where the chunk sits in the pool and on the layout. Off vs on then differed by 10,550 / 3,075 / 4,826 /
+0 pixels; with thinning disabled for a test it fell to the noise floor, which proved thinning was the only cause.
+
+Fix: the card's thinning key is now a 9-bit hash of its cell, stored in the three lowest mantissa bits of each corner
+coordinate (`mesh.rs card_key_bits`, at most 7 ulp, about 0.0002 blocks at 256) and read back in `vs_main`. The same far
+cards thin in both layouts and at any pool placement. One-time effect: which far cards thin is a different subset than
+on main before this PR (the old subset moved with pool placement anyway), same share, so a picture against an old
+capture differs in far leaf pixels once. Not verified on a real GPU.
 
 ## Limits
 - Indexed leaf quads are the floor for stored leaf geometry in this vertex format. 4 vertices of 16 bytes is minimal until
