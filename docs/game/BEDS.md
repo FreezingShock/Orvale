@@ -39,5 +39,7 @@ no game words), `orvale_core/src/beds.rs` (table, art, placement, lab), `bed_edi
 
 ## Not yet
 
-- Sheep and shearing, dye items, monsters stopping sleep, other players, bed sounds of their own (placeholders use the
-  item pickup and drop sounds), beds in villages.
+- Sheep and shearing, dye items, monsters stopping sleep, other players, beds in villages.
+
+Sounds: lying down plays `BedLieDown`, waking plays `BedWake` (sound lane, #1051); wool and beds use the Cloth surface
+by name.
