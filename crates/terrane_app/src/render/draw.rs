@@ -51,6 +51,7 @@ impl Gpu {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         if redraw_shadow {
             self.shadow_key = Some(key);
+            self.shadow_light = Some(light);
             self.shadow_dirty = false;
             // Pass 1: depth from the sun. Only the two finest levels cast shadows, and only those
             // inside the sun's box are drawn.

@@ -69,17 +69,126 @@ impl LightGrid {
         for word in self.bits.iter_mut() {
             *word = [0; 4];
         }
+        // Eight chunk lookups, then whole rows: a chunk stores x fastest, like the grid, so 32 blocks in x are one
+        // `u32` (two chunks' rows spliced when the cube is not aligned to a chunk). The old pack asked the chunk
+        // map for each of the 32768 blocks.
+        let c = terrane_core::CS as i32;
+        let base = origin.map(|o| o.div_euclid(c));
+        let shift = origin[0].rem_euclid(c) as u32;
+        let mut chunks: [Option<&[u64; crate::player::WORDS]>; 8] = [None; 8];
+        for (k, slot) in chunks.iter_mut().enumerate() {
+            let (dx, dy, dz) = ((k & 1) as i32, ((k >> 1) & 1) as i32, ((k >> 2) & 1) as i32);
+            *slot = coll.occ_bits(terrane_core::ChunkPos::new(
+                0,
+                base[0] + dx,
+                base[1] + dy,
+                base[2] + dz,
+            ));
+        }
+        // The 32 bits of x for one (y, z) row of a chunk: bits `lz * 32 + ly * 1024` of its `occ`.
+        let row = |occ: &[u64; crate::player::WORDS], ly: usize, lz: usize| -> u32 {
+            let bit = lz * 32 + ly * 1024;
+            (occ[bit / 64] >> (bit % 64)) as u32
+        };
+        for gz in 0..SIDE {
+            let wz = origin[2] + gz;
+            let (dz, lz) = (
+                (wz.div_euclid(c) - base[2]) as usize,
+                wz.rem_euclid(c) as usize,
+            );
+            for gy in 0..SIDE {
+                let wy = origin[1] + gy;
+                let (dy, ly) = (
+                    (wy.div_euclid(c) - base[1]) as usize,
+                    wy.rem_euclid(c) as usize,
+                );
+                let k = dy << 1 | dz << 2;
+                let lo = chunks[k].map_or(0, |o| row(o, ly, lz));
+                let word = if shift == 0 {
+                    lo
+                } else {
+                    let hi = chunks[k | 1].map_or(0, |o| row(o, ly, lz));
+                    (lo >> shift) | (hi << (32 - shift))
+                };
+                let i = (SIDE * gy + SIDE * SIDE * gz) as usize;
+                self.bits[i / WORD_BITS][(i % WORD_BITS) / 32] = word;
+            }
+        }
+    }
+
+    /// The chunk at `pos` arrived or left: the grid is packed again only if the chunk overlaps the cube. A chunk
+    /// outside it cannot change a bit, and during streaming most of them are.
+    pub(crate) fn chunk_changed(&mut self, pos: terrane_core::ChunkPos) {
+        if self.dirty || !self.packed {
+            return;
+        }
+        let c = terrane_core::CS as i32;
+        let hit = |p: i32, o: i32| p * c < o + SIDE && (p + 1) * c > o;
+        if hit(pos.x, self.origin[0]) && hit(pos.y, self.origin[1]) && hit(pos.z, self.origin[2]) {
+            self.dirty = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The old pack: one chunk-map lookup per block. The new pack must set exactly the same bits.
+    fn slow(coll: &Collision, origin: [i32; 3]) -> Vec<[u32; 4]> {
+        let mut bits = vec![[0u32; 4]; WORDS];
         for z in 0..SIDE {
             for y in 0..SIDE {
                 for x in 0..SIDE {
                     if coll.occludes_at(origin[0] + x, origin[1] + y, origin[2] + z) {
                         let i = (x + SIDE * y + SIDE * SIDE * z) as usize;
                         let bit = i % WORD_BITS;
-                        self.bits[i / WORD_BITS][bit / 32] |= 1 << (bit % 32);
+                        bits[i / WORD_BITS][bit / 32] |= 1 << (bit % 32);
                     }
                 }
             }
         }
+        bits
+    }
+
+    #[test]
+    fn fast_pack_matches_per_block_lookups() {
+        let mut coll = Collision::default();
+        let mut s = 12345u64;
+        for cx in -2..=2 {
+            for cy in -1..=2 {
+                for cz in -2..=2 {
+                    if (cx + cy + cz) % 4 == 3 {
+                        continue; // a hole: chunks not arrived read as open
+                    }
+                    coll.insert_test_chunk(terrane_core::ChunkPos::new(0, cx, cy, cz), &mut s);
+                }
+            }
+        }
+        for eye in [
+            [3.0, 20.0, 5.0],
+            [-31.5, 40.2, 33.0],
+            [0.0, 0.0, 0.0],
+            [47.0, 63.0, -17.0],
+        ] {
+            let mut g = LightGrid::default();
+            g.update(&coll, Vec3::from_array(eye));
+            assert_eq!(g.bits.to_vec(), slow(&coll, g.origin), "eye {eye:?}");
+        }
+        // Timing for the session log (release only means anything).
+        let eye = Vec3::new(3.0, 20.0, 5.0);
+        let t = std::time::Instant::now();
+        for _ in 0..200 {
+            let mut g = LightGrid::default();
+            g.update(&coll, eye);
+        }
+        let fast = t.elapsed().as_secs_f64() * 1e6 / 200.0;
+        let t = std::time::Instant::now();
+        for _ in 0..200 {
+            std::hint::black_box(slow(&coll, origin_for(eye)));
+        }
+        let old = t.elapsed().as_secs_f64() * 1e6 / 200.0;
+        eprintln!("light grid pack: old {old:.0} us, new {fast:.0} us");
     }
 }
 

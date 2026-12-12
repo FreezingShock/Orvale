@@ -198,9 +198,7 @@ impl App {
             match received {
                 Ok(Msg::Pending(blocks)) => gpu.pool.set_pending(blocks),
                 Ok(Msg::Mesh(p, verts, ranges, extra, lamps)) => {
-                    if p.lod <= 1 {
-                        gpu.shadow_dirty = true; // a shadow caster changed: redraw the sun's depth map
-                    }
+                    gpu.shadow_caster_changed(p); // a shadow caster changed: redraw the sun's depth map if it is in the box
                     gpu.water.upload(&gpu.device, p, &extra);
                     gpu.pool.insert(
                         &gpu.device,
@@ -213,14 +211,12 @@ impl App {
                     );
                 }
                 Ok(Msg::Drop(p)) => {
-                    if p.lod <= 1 {
-                        gpu.shadow_dirty = true;
-                    }
+                    gpu.shadow_caster_changed(p);
                     gpu.pool.remove(&gpu.queue, p);
                     gpu.water.remove(p);
                     if p.lod == 0 {
                         self.collision.remove(p);
-                        self.light.mark_dirty();
+                        self.light.chunk_changed(p);
                         gpu.props.remove_chunk([p.x, p.y, p.z]);
                         gpu.sea_props.remove_chunk([p.x, p.y, p.z]);
                     }
@@ -258,7 +254,7 @@ impl App {
                 }
                 Ok(Msg::Solid(p, bits)) => {
                     self.collision.insert(p, bits);
-                    self.light.mark_dirty();
+                    self.light.chunk_changed(p);
                 }
                 Ok(Msg::Rings(bounds)) => gpu.rings = crate::render::pack_rings(&bounds),
                 Ok(m @ (Msg::SaveFailed(_) | Msg::SaveRecovered)) => self.save_news.push(m),
