@@ -265,7 +265,7 @@ fn reforge(hud: &mut Hud, profile: &mut Profile) {
         Ok(key) => {
             let name = data::prefix(key).map_or("a new prefix", |p| p.name);
             hud.station_note = Some((format!("Reforged: {name}"), theme::GLOW, 0.0));
-            hud.cues.push(Event::Equip);
+            hud.cues.push(Event::AnvilUse);
         }
         Err(e) => {
             let why = match e {
