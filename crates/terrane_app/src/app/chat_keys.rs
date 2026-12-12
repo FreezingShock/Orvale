@@ -787,6 +787,10 @@ impl App {
                 self.grab(false);
             }
             Some(crate::game::BookAct::Close) => self.close_pack(),
+            Some(crate::game::BookAct::Map) => {
+                self.hud.shut_pack();
+                self.open_map();
+            }
             _ => {}
         }
         if let Some(act) = hud_click {

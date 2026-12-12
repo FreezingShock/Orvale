@@ -2775,10 +2775,9 @@ pub fn tile_code(key: &str) -> Option<&'static str> {
         "pets" => "E041",
         "talismans" => "E042",
         "workbench" | "crafting" => "E043",
-        "heirlooms" => "E044",
         "options" => "E045",
         "resume" => "E046",
-        "warps" => "E067",
+        "map" => "E067",
         _ => return None,
     })
 }
@@ -2835,10 +2834,9 @@ mod tests {
             "pets",
             "talismans",
             "workbench",
-            "heirlooms",
             "options",
             "resume",
-            "warps",
+            "map",
         ] {
             let c = tile_code(k).unwrap();
             assert!(GLYPHS.iter().any(|g| g.0 == c), "{k} {c}");

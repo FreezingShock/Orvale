@@ -50,6 +50,7 @@ Hearthbook hub tip). It is built on the shared plate, `follow_pos` and `timed_re
 | Need | Use | Prevents |
 | --- | --- | --- |
 | An arm move with wind-up, hit and recovery (swing, slash, slam, guard) | `terrane_core::moves` (`Move`, `Key`, `Ease`, `Chain`), game tables in `orvale_core::combat_moves`, played by `app/attack.rs` | A second hand-rolled swing curve like `anim::strike_curve` or `hand::strike_arc` |
+| Any particle: dust, sparks, break bits, trails, sword ability effects, later enchant and spell effects | `terrane_core::particles` (`Particle` builder, `Pool`, `Burst` with `Shape`, `Cue` and `Timeline` for effects keyed to a move's share); game recipes in `orvale_core::character_fx` and `orvale_core::sword_ability`; drawn by `actor::Frame::particles` (cubes, `streak` boxes, near-camera fade) | A second particle list, pool or draw loop |
 | Deterministic randomness | Hash of seed and world position (`crates/terrane_core/src/gen.rs`, `salt.rs`) | Generation that depends on load order |
 | A speed change that must not change the world | `cargo run --release -p orvale_core --bin digest` (`crates/orvale_core/src/bin/digest.rs`) | "Faster" that quietly changes terrain |
 | Biome registration | `docs/pitfalls/worldgen.md` (the four places); `crates/terrane_core/src/gencache.rs` `BIOMES` | A biome missing from the cache |

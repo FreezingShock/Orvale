@@ -17,7 +17,9 @@ use super::action::Action;
 use super::inventory::{InvError, Inventory};
 use super::item::{Armour, Cost, Gear, Layer, Trinket};
 use super::profile::Profile;
+use super::rarity::Rarity;
 use crate::stats::Stat;
+use std::sync::atomic::{AtomicBool, Ordering};
 use terrane_core::registry::Tool;
 
 /// One enchant on a piece of gear: which one and its level (1 up to the enchant's peak).
@@ -598,18 +600,61 @@ pub fn roman(level: u8) -> &'static str {
     R.get(usize::from(level)).copied().unwrap_or("X")
 }
 
-/// The chat colour tag an enchant's name uses: blue for Normal, red for Pact, bold gold for Gilded. At its peak
-/// (above the table cap) a Normal enchant turns light purple, so anvil work shows.
-pub fn name_tag(def: &EnchantDef, level: u8) -> &'static str {
-    match def.kind {
-        Kind::Gilded => "&6&l",
-        Kind::Pact => "&c",
-        Kind::Normal if level > def.max => "&d",
-        Kind::Normal => "&9",
+/// Whether tooltips write levels as Roman numerals (the default) or plain numbers. Set from the settings
+/// (`Settings::roman_numerals`) when they load and while the options page is open.
+static ROMAN: AtomicBool = AtomicBool::new(true);
+
+/// Sets the numeral style the tooltips use.
+pub fn set_roman(on: bool) {
+    ROMAN.store(on, Ordering::Relaxed);
+}
+
+/// Whether tooltips use Roman numerals.
+pub fn roman_numerals() -> bool {
+    ROMAN.load(Ordering::Relaxed)
+}
+
+/// A level as the tooltips write it: `V`, or `5` with Roman numerals off.
+pub fn numeral(level: u8) -> String {
+    if roman_numerals() {
+        roman(level).to_string()
+    } else {
+        level.to_string()
     }
 }
 
-/// The colour of a piece's enchant shimmer: gold with a Gilded enchant, red with a Pact, blue-purple otherwise.
+/// The rarity colour of a level badge: how far the level is toward the highest it can go (its peak). A level past the
+/// table cap (anvil work) is Mythic, the table cap is Legendary, then Epic from 75% of the peak, Rare from 50%,
+/// Uncommon from 25%, Common below.
+pub fn level_rarity(def: &EnchantDef, level: u8) -> Rarity {
+    if level > def.max {
+        return Rarity::Mythic;
+    }
+    if level >= def.max {
+        return Rarity::Legendary;
+    }
+    let share = f32::from(level) / f32::from(def.peak());
+    if share >= 0.75 {
+        Rarity::Epic
+    } else if share >= 0.5 {
+        Rarity::Rare
+    } else if share >= 0.25 {
+        Rarity::Uncommon
+    } else {
+        Rarity::Common
+    }
+}
+
+/// The colour of an enchant's name in the tooltip: blue for Normal, light purple for Gilded (bold), red for Pact.
+pub fn name_rgb(kind: Kind) -> [u8; 3] {
+    match kind {
+        Kind::Normal => [110, 150, 255],
+        Kind::Gilded => crate::chat_palette::Chat::LightPurple.rgb(),
+        Kind::Pact => crate::chat_palette::Chat::Red.rgb(),
+    }
+}
+
+/// The colour of a piece's enchant shimmer: light purple with a Gilded enchant, red with a Pact, blue otherwise.
 /// None with no enchants. Particle bursts and any glint use it.
 pub fn glint(gear: &Gear) -> Option<[u8; 3]> {
     let kinds: Vec<Kind> = gear
@@ -621,11 +666,11 @@ pub fn glint(gear: &Gear) -> Option<[u8; 3]> {
     if kinds.is_empty() {
         None
     } else if kinds.contains(&Kind::Gilded) {
-        Some([255, 196, 80])
+        Some(name_rgb(Kind::Gilded))
     } else if kinds.contains(&Kind::Pact) {
-        Some([235, 80, 90])
+        Some(name_rgb(Kind::Pact))
     } else {
-        Some([150, 120, 255])
+        Some(name_rgb(Kind::Normal))
     }
 }
 
@@ -1004,7 +1049,7 @@ pub fn piece_stats(gear: &Gear) -> Vec<(Stat, f32, String)> {
     for e in &gear.enchants {
         let Some(d) = def(e.key) else { continue };
         for (stat, value) in d.stats_at(e.level, item.layer) {
-            out.push((stat, value, format!("{} {}", d.name, roman(e.level))));
+            out.push((stat, value, format!("{} {}", d.name, numeral(e.level))));
         }
     }
     out
@@ -1026,7 +1071,7 @@ pub fn profile_stats(profile: &Profile) -> Vec<(Stat, f32, String)> {
                     out.push((
                         Stat::Health,
                         per * f32::from(e.level) * levels as f32,
-                        format!("{} {}", d.name, roman(e.level)),
+                        format!("{} {}", d.name, numeral(e.level)),
                     ));
                 }
             }
@@ -1035,38 +1080,53 @@ pub fn profile_stats(profile: &Profile) -> Vec<(Stat, f32, String)> {
     out
 }
 
-/// The tooltip's enchant section as tagged text lines. With three enchants or fewer, each gets its name line and
-/// what it does (SkyBlock style); with more, the names run on in rows of three.
-pub fn tip_lines(gear: &Gear) -> Vec<String> {
+/// One enchant as the tooltip draws it: a name in caps, then a level badge in a rarity colour.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chip {
+    /// The name in capitals: `KEENEDGE`.
+    pub name: String,
+    pub name_rgb: [u8; 3],
+    /// Gilded names are bold.
+    pub bold: bool,
+    /// The level as written (`V` or `5`, by the numeral setting).
+    pub level: String,
+    /// The badge's colour: how close the level is to the enchant's peak (`level_rarity`).
+    pub rarity: Rarity,
+    /// What the level does, as tagged text: shown under the block while Shift is held.
+    pub text: String,
+}
+
+/// The tooltip's enchant chips, in table order. Gilded first, then Pact, then the rest, so the rarest reads first.
+pub fn chips(gear: &Gear) -> Vec<Chip> {
     let Some(item) = gear.def() else {
         return Vec::new();
     };
-    let known: Vec<(&EnchantDef, u8)> = gear
+    let mut known: Vec<(&EnchantDef, u8)> = gear
         .enchants
         .iter()
         .filter_map(|e| def(e.key).map(|d| (d, e.level)))
         .collect();
-    if known.len() <= 3 {
-        known
-            .iter()
-            .flat_map(|(d, l)| {
-                [
-                    format!("{}{} {}", name_tag(d, *l), d.name, roman(*l)),
-                    d.text(*l, item.layer),
-                ]
-            })
-            .collect()
-    } else {
-        known
-            .chunks(3)
-            .map(|row| {
-                row.iter()
-                    .map(|(d, l)| format!("{}{} {}", name_tag(d, *l), d.name, roman(*l)))
-                    .collect::<Vec<_>>()
-                    .join("&7, ")
-            })
-            .collect()
-    }
+    known.sort_by_key(|(d, _)| match d.kind {
+        Kind::Gilded => 0,
+        Kind::Pact => 1,
+        Kind::Normal => 2,
+    });
+    known
+        .into_iter()
+        .map(|(d, l)| Chip {
+            name: d.name.to_uppercase(),
+            name_rgb: name_rgb(d.kind),
+            bold: d.kind == Kind::Gilded,
+            level: numeral(l),
+            rarity: level_rarity(d, l),
+            text: format!(
+                "&9{} {}&7: {}",
+                d.name,
+                numeral(l),
+                d.text(l, item.layer).trim_start_matches("&7")
+            ),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1446,22 +1506,46 @@ mod tests {
     }
 
     #[test]
-    fn tooltips_list_enchants_with_their_text_then_run_on() {
+    fn chips_are_caps_with_rarity_badges_and_rarest_kind_first() {
         let mut gear = sword();
-        gear.enchants.push(Enchantment {
-            key: "orvale:keenedge",
-            level: 5,
-        });
-        let lines = tip_lines(&gear);
-        assert_eq!(lines[0], "&9Keenedge V");
-        assert!(lines[1].contains("+20 Strength"), "{}", lines[1]);
-        for key in ["orvale:bloodletter", "orvale:truesight", "orvale:kingsbane"] {
-            gear.enchants.push(Enchantment { key, level: 1 });
-        }
+        gear.enchants = vec![
+            Enchantment {
+                key: "orvale:keenedge",
+                level: 6,
+            },
+            Enchantment {
+                key: "orvale:bloodletter",
+                level: 5,
+            },
+            Enchantment {
+                key: "orvale:truesight",
+                level: 1,
+            },
+            Enchantment {
+                key: "orvale:kingsbane",
+                level: 2,
+            },
+        ];
         sort(&mut gear);
-        let lines = tip_lines(&gear);
-        assert_eq!(lines.len(), 2);
-        assert!(lines[1].starts_with("&6&lKingsbane I"), "{}", lines[1]);
+        let c = chips(&gear);
+        assert_eq!(c[0].name, "KINGSBANE");
+        assert!(c[0].bold);
+        let keen = c.iter().find(|x| x.name == "KEENEDGE").unwrap();
+        assert_eq!(keen.rarity, Rarity::Mythic, "past the table cap");
+        let blood = c.iter().find(|x| x.name == "BLOODLETTER").unwrap();
+        assert_eq!(blood.rarity, Rarity::Legendary, "at the table cap");
+        let sight = c.iter().find(|x| x.name == "TRUESIGHT").unwrap();
+        assert_eq!(sight.rarity, Rarity::Common, "I of VI");
+        assert!(blood.text.contains("+40 Crit Damage"), "{}", blood.text);
+    }
+
+    #[test]
+    fn badge_rarity_climbs_with_the_level() {
+        let d = def("keenedge").unwrap();
+        let order: Vec<Rarity> = (1..=d.peak()).map(|l| level_rarity(d, l)).collect();
+        assert!(order.windows(2).all(|w| w[0] <= w[1]), "{order:?}");
+        assert_eq!(roman(4), "IV");
+        assert_eq!(roman(9), "IX");
     }
 
     #[test]

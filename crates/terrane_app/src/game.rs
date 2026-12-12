@@ -56,6 +56,8 @@ pub enum BookAct {
     Options,
     /// Close the Pack (the book's Resume tile).
     Close,
+    /// Close the Pack and open the fullscreen world map (the book's Map tile).
+    Map,
 }
 
 /// A press on one of the HUD's bottom-right buttons: the world map, the hub, the Pack, or the pause menu.

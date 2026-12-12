@@ -150,6 +150,10 @@ impl App {
             }
             Act::Look(dx, dy) => self.on_look(dx, dy),
             Act::NoBody => self.hide_body = true,
+            Act::Wield(item) => match self.wield(&item) {
+                Ok(_) => run.report.push(format!("wield {item}")),
+                Err(e) => run.record(false, format!("wield {item}: {e}")),
+            },
             Act::Hold => {
                 // Flight: no gravity, no collision, so the camera stays where a `stand` put it.
                 self.player.body.fly = true;
@@ -260,6 +264,13 @@ impl App {
                 (
                     got == *want,
                     format!("expect pack {} (got {})", open_word(*want), open_word(got)),
+                )
+            }
+            Check::Map(want) => {
+                let got = self.map.full.open;
+                (
+                    got == *want,
+                    format!("expect map {} (got {})", open_word(*want), open_word(got)),
                 )
             }
             Check::Book(want) => {
@@ -407,6 +418,13 @@ impl App {
             Check::Chunks(min) => {
                 let n = self.gpu.as_ref().map_or(0, |g| g.pool.chunks.len());
                 (n >= *min, format!("expect chunks at least {min} (got {n})"))
+            }
+            Check::Mana { min, max } => {
+                let mana = self.mana_left();
+                (
+                    (*min..=*max).contains(&mana),
+                    format!("expect mana {min} to {max} (got {mana:.1})"),
+                )
             }
             Check::Health { min, max } => {
                 let hp = self.vitals.hp;

@@ -30,6 +30,8 @@
 //!   expect pack|chat|menu open|closed
 //!   expect selected <slot>        the hotbar slot picked, 0 to 8
 //!   give <item> <n>               put n of <item> in the bag, as a pickup would (setup for a check)
+//!   wield <item>                  put one <item> (gear or material) on the selected hotbar key, replacing what was there
+//!   expect mana <min> <max>       the player's mana left is within min and max
 //!   collect <item> <n>            count n of <item> in the Collections, as a break would (a tier claimed shows its card)
 //!   expect card open|closed       the collection unlock card is on screen and armed for a click or the book key
 //!   quit                          end the run here
@@ -91,6 +93,8 @@ pub enum Check {
     Book(bool),
     Chat(bool),
     Menu(bool),
+    /// The fullscreen world map: open or closed.
+    Map(bool),
     /// The collection unlock card is on screen and armed.
     Card(bool),
     /// The debug plate's preset: `fps`, `compact` or `full` (F3 steps through them).
@@ -132,6 +136,11 @@ pub enum Check {
     Chunks(usize),
     /// The player's health is within `min` and `max` (inclusive).
     Health {
+        min: f32,
+        max: f32,
+    },
+    /// The player's mana left is within `min` and `max` (inclusive).
+    Mana {
         min: f32,
         max: f32,
     },
@@ -179,6 +188,8 @@ pub enum Act {
         /// A reforge prefix's bare name, e.g. `swift`, for gear.
         prefix: Option<String>,
     },
+    /// Puts one of the item on the selected hotbar key.
+    Wield(String),
     /// Counts `n` of the item in the Collections, as breaking its block would.
     Collect {
         item: String,
@@ -663,6 +674,7 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "chat", s] => ops.push(Op::Act(Act::Expect(Check::Chat(open(s)?)))),
         ["expect", "card", s] => ops.push(Op::Act(Act::Expect(Check::Card(open(s)?)))),
         ["expect", "menu", s] => ops.push(Op::Act(Act::Expect(Check::Menu(open(s)?)))),
+        ["expect", "map", s] => ops.push(Op::Act(Act::Expect(Check::Map(open(s)?)))),
         ["expect", "debug", s] if matches!(*s, "fps" | "compact" | "full") => {
             ops.push(Op::Act(Act::Expect(Check::Debug(s.to_string()))))
         }
@@ -687,6 +699,11 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             min: num(min)?,
             max: num(max)?,
         }))),
+        ["expect", "mana", min, max] => ops.push(Op::Act(Act::Expect(Check::Mana {
+            min: num(min)?,
+            max: num(max)?,
+        }))),
+        ["wield", item] => ops.push(Op::Act(Act::Wield(item.to_string()))),
         ["expect", "world_threads", n] => {
             ops.push(Op::Act(Act::Expect(Check::WorldThreads(num::<usize>(n)?))))
         }

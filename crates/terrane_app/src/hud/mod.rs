@@ -229,6 +229,9 @@ pub struct Hud {
     /// The player's health, copied in by the app each frame (see `orvale_core::health`). The bar and the red
     /// screen edge read it.
     pub vitals: orvale_core::health::Vitals,
+    /// Items waiting out an ability cooldown: the item key and the share of the cooldown left (1 just used, 0 ready).
+    /// The hotbar shades each such item's cell from the bottom by that share.
+    pub cooldowns: Vec<(&'static str, f32)>,
     /// Sounds the Hud asks for this frame (a pickup, a drop, a Pack or book change). The app drains them each frame and
     /// plays them, so the Hud itself never touches audio.
     pub cues: Vec<orvale_core::sound::Event>,
@@ -1309,6 +1312,7 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
                     if let Some(stack) = shown {
                         let pick = if sel { 0.08 } else { 0.0 };
                         paint_stack(p, r, stack, scale * (1.0 + pick));
+                        cooldown_shade(p, r, stack, &hud.cooldowns);
                     }
                 });
                 if hovered == Some(k) {
@@ -1320,6 +1324,28 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
             // The sliding frame is drawn last, so it stays visible over the cells it passes.
             hotbar::paint_frame(&p, bar, hud.hotbar_motion.slide(), &look);
         });
+}
+
+/// An item still on an ability cooldown: its cell shaded from the bottom in the blue-purple shade (never black) by
+/// the share of the cooldown left, as Minecraft shades an ender pearl.
+fn cooldown_shade(p: &Painter, r: Rect, stack: &Stack, cooldowns: &[(&'static str, f32)]) {
+    let Stack::Gear(g) = stack else {
+        return;
+    };
+    let Some(&(_, left)) = cooldowns.iter().find(|(k, _)| *k == g.item) else {
+        return;
+    };
+    if left <= 0.0 {
+        return;
+    }
+    let inner = r.shrink(3.0);
+    let top = inner.max.y - inner.height() * left.clamp(0.0, 1.0);
+    let shade = orvale_core::theme::SHADE;
+    p.rect_filled(
+        Rect::from_min_max(pos2(inner.min.x, top), inner.max),
+        0.0,
+        Color32::from_rgba_unmultiplied(shade[0], shade[1], shade[2], 150),
+    );
 }
 
 /// The hotbar drawn under the glass while the Pack is open. It is blurred with the rest of the screen, so it draws the
@@ -1419,7 +1445,7 @@ pub fn show(
     arm_demo(hud, profile, screen);
     if !hud.under_glass {
         show_hotbar(ctx, hud, profile);
-        // Health is the app's Vitals; mana is not tracked yet, so its bar reads full at its total.
+        // Health and mana are the app's Vitals; mana is spent by sword abilities and comes back over time.
         use orvale_core::stats::{colour as stat_colour, totals, Stat};
         let t = totals(profile);
         let max = orvale_core::health::max_health(&t);
@@ -1447,7 +1473,7 @@ pub fn show(
                 colour: stat_colour(Stat::Defense),
             },
             health::Bar {
-                current: mana,
+                current: hud.vitals.mana(mana),
                 max: mana,
                 icon: Stat::Intelligence.icon(),
                 fill: [0x2E, 0xC4, 0xCC],
@@ -2101,16 +2127,20 @@ pub fn prefix_demo(profile: &mut Profile) {
     }
 }
 
-/// Enchanted gear for the `hud_tip_enchant` captures: a sword with three enchants (each with its text, one Gilded) in
-/// bag slot 4, and a helmet with five (the names run on in rows) in slot 5.
+/// Enchanted gear for the `hud_tip_enchant` captures: a sword with seven enchants (one past the table cap, one at it,
+/// one Gilded) in bag slot 4, and a helmet with five (one Pact) in slot 5.
 pub fn enchant_demo(profile: &mut Profile) {
     use orvale_core::gameplay::enchant::{sort, Enchantment};
     let pieces: [(&'static str, &[(&'static str, u8)]); 2] = [
         (
             "orvale:azure_sword",
             &[
-                ("orvale:keenedge", 5),
-                ("orvale:bloodletter", 3),
+                ("orvale:keenedge", 6),
+                ("orvale:bloodletter", 5),
+                ("orvale:truesight", 2),
+                ("orvale:flurry", 3),
+                ("orvale:siphon", 1),
+                ("orvale:longarm", 1),
                 ("orvale:kingsbane", 2),
             ],
         ),
