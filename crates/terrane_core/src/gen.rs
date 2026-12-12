@@ -55,6 +55,8 @@ fn window_low(hs: &[Surface], n: usize, i: usize, k: usize) -> i32 {
     }
     low
 }
+/// Side of the cell that holds one possible tree (`plant_trees`).
+const TREE_GRID: i32 = 7;
 /// Where a river steps down, the higher water spills over the lip onto the lower: a column of flowing water stands
 /// on the lower side, full blocks with amount 7 on top, so the step reads as a short fall instead of a wall of
 /// still water. These are exactly the blocks the fluid rule settles to (`fluid.rs`), so an edit beside a fall changes
@@ -489,7 +491,10 @@ impl Generator {
             .collect();
         if exits && near.is_empty() {
             // cheap exits: all sky, or all deep rock
-            if oy > hi + 16 {
+            // A tree on higher ground just outside the footprint can lean its crown in, so sky is only sky when no
+            // tree within reach grows this high (valley walls put that ground far above the chunk's own columns).
+            // Trees are only planted up to level 2 (`plant_trees`); coarser levels need no look.
+            if oy > hi + 16 && (pos.lod > 2 || !self.tree_reaches(ox, oy, oz, span)) {
                 return Chunk::uniform(B::Air as BlockId);
             }
             // Deep rock is plain stone only where the columns hold no rock or slate variant (`build` fills those).
@@ -722,12 +727,35 @@ impl Generator {
         }
     }
 
+    /// Whether any tree candidate within `MAX_REACH` of the footprint could reach height `oy`. Conservative: it
+    /// skips only what `plant_trees` would skip by density and height, so a `true` just means the full build runs.
+    fn tree_reaches(&self, ox: i32, oy: i32, oz: i32, span: i32) -> bool {
+        const G: i32 = TREE_GRID;
+        let seed = self.terrain.plan.seed;
+        for gz in (oz - MAX_REACH).div_euclid(G)..=(oz + span + MAX_REACH).div_euclid(G) {
+            for gx in (ox - MAX_REACH).div_euclid(G)..=(ox + span + MAX_REACH).div_euclid(G) {
+                let r = rand(seed ^ salt::TREE_CELL_ROLL, gx, gz);
+                if r >= MAX_TREE_DENSITY {
+                    continue;
+                }
+                let (tx, tz) = (
+                    gx * G + (rand(seed ^ salt::TREE_CELL_X, gx, gz) * G as f32) as i32,
+                    gz * G + (rand(seed ^ salt::TREE_CELL_Z, gx, gz) * G as f32) as i32,
+                );
+                let c = self.tree_column(tx, tz);
+                if r < c.tree_density && c.height + MAX_HEIGHT >= oy {
+                    return true;
+                }
+            }
+        }
+        false
+    }
     /// One possible tree per 7x7 cell of ground. Position, species and shape all come from the cell's
     /// hash, so a tree that straddles two chunks comes out identical from both sides.
     /// At level 0 the trees are placed block for block. At a coarser level the same trees are drawn
     /// into the coarse cells they cover, so a far forest has the silhouette of the near one.
     fn plant_trees(&self, d: &mut [BlockId], pos: ChunkPos, ox: i32, oy: i32, oz: i32) {
-        const G: i32 = 7;
+        const G: i32 = TREE_GRID;
         let cell = pos.cell();
         let span = CS as i32 * cell;
         let plan = &self.terrain.plan;
