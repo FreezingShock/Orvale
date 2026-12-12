@@ -9,6 +9,7 @@ use orvale_core::gameplay::enchant::Chip;
 use orvale_core::theme;
 use std::sync::Arc;
 use terrane_app::hud::{body_bold, colour};
+use terrane_app::menu::look::number_font;
 use terrane_app::menu::tooltip::mix;
 
 /// Space between a name and its badge, and between two chips.
@@ -52,10 +53,10 @@ impl Block {
         for chip in chips {
             let name = p.layout_no_wrap(chip.name.clone(), body_bold(size), colour(chip.name_rgb));
             let rgb = chip.rarity.colour();
-            let level = p.layout_no_wrap(chip.level.clone(), body_bold(size), Color32::WHITE);
+            let level = p.layout_no_wrap(chip.level.clone(), number_font(size), Color32::WHITE);
             let shadow = p.layout_no_wrap(
                 chip.level.clone(),
-                body_bold(size),
+                number_font(size),
                 colour(mix(rgb, theme::SHADE, 0.75)),
             );
             let badge_w = level.size().x + 10.0;

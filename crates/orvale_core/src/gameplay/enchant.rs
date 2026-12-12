@@ -592,12 +592,28 @@ fn insight_stat(layer: Layer) -> Option<Stat> {
     })
 }
 
-/// A level as a Roman numeral, I to X.
-pub fn roman(level: u8) -> &'static str {
-    const R: [&str; 11] = [
-        "", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X",
+/// A level as a Roman numeral (any level: `/enchant` can go to 255, CCLV).
+pub fn roman(level: u8) -> String {
+    const R: [(u8, &str); 9] = [
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
     ];
-    R.get(usize::from(level)).copied().unwrap_or("X")
+    let mut n = level;
+    let mut out = String::new();
+    for (v, s) in R {
+        while n >= v {
+            out.push_str(s);
+            n -= v;
+        }
+    }
+    out
 }
 
 /// Whether tooltips write levels as Roman numerals (the default) or plain numbers. Set from the settings
@@ -617,7 +633,7 @@ pub fn roman_numerals() -> bool {
 /// A level as the tooltips write it: `V`, or `5` with Roman numerals off.
 pub fn numeral(level: u8) -> String {
     if roman_numerals() {
-        roman(level).to_string()
+        roman(level)
     } else {
         level.to_string()
     }
@@ -935,6 +951,19 @@ fn write(gear: &mut Gear, d: &'static EnchantDef, level: u8) -> Vec<&'static str
     gear.enchants.push(Enchantment { key: d.key, level });
     sort(gear);
     replaced
+}
+
+/// The `/enchant` cheat: puts `key` at any `level` on any piece, past the peak and off its fit, with no cost and no
+/// clash rules (only the same enchant is replaced). Level 0 takes it off. Returns the enchant, or None for an
+/// unknown key.
+pub fn force(gear: &mut Gear, key: &str, level: u8) -> Option<&'static EnchantDef> {
+    let d = def(key)?;
+    gear.enchants.retain(|e| e.key != d.key);
+    if level > 0 {
+        gear.enchants.push(Enchantment { key: d.key, level });
+        sort(gear);
+    }
+    Some(d)
 }
 
 /// Keeps a piece's enchants in table order, so tooltips and saves read the same every time.
@@ -1546,6 +1575,8 @@ mod tests {
         assert!(order.windows(2).all(|w| w[0] <= w[1]), "{order:?}");
         assert_eq!(roman(4), "IV");
         assert_eq!(roman(9), "IX");
+        assert_eq!(roman(40), "XL");
+        assert_eq!(roman(255), "CCLV");
     }
 
     #[test]
@@ -1605,5 +1636,20 @@ mod tests {
             assert!(defs.iter().filter(|d| d.kind == Kind::Pact).count() <= 1);
             assert!(defs.iter().filter(|d| d.group == Some("guard")).count() <= 1);
         }
+    }
+
+    #[test]
+    fn force_ignores_fit_peak_and_clashes() {
+        let mut g = Gear::new("orvale:forgeplate_helmet");
+        let pacts: Vec<_> = ENCHANTS.iter().filter(|d| d.kind == Kind::Pact).collect();
+        assert!(force(&mut g, pacts[0].key, 200).is_some());
+        assert!(force(&mut g, pacts[1].key, 1).is_some());
+        assert_eq!(level_on(&g, pacts[0].key), 200);
+        assert_eq!(g.enchants.len(), 2);
+        force(&mut g, pacts[0].key, 3);
+        assert_eq!(level_on(&g, pacts[0].key), 3);
+        force(&mut g, pacts[0].key, 0);
+        assert_eq!(g.enchants.len(), 1);
+        assert!(force(&mut g, "nope", 1).is_none());
     }
 }

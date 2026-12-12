@@ -1375,6 +1375,46 @@ impl App {
         Ok(item.name)
     }
 
+    /// `/enchant`: puts an enchant at any level on the item in the selected hotbar slot (`enchant::force`). An empty
+    /// `key` with level 0 is `/enchant clear`. `level` None is the enchant's in-game max.
+    pub(super) fn enchant_held(&mut self, key: &str, level: Option<u8>) -> Result<String, String> {
+        use orvale_core::gameplay::enchant;
+        use orvale_core::gameplay::inventory::Stack;
+        let slot = self
+            .profile
+            .hotbar
+            .binding(self.profile.hotbar.selected())
+            .ok_or_else(|| "The selected hotbar key has no slot.".to_string())?;
+        let Some(Stack::Gear(mut gear)) = self.profile.inventory.get(slot).cloned() else {
+            return Err("Hold a tool, weapon or piece of gear to enchant it.".into());
+        };
+        let line = if key.is_empty() {
+            gear.enchants.clear();
+            "Took every enchant off the held item.".to_string()
+        } else {
+            let max = enchant::def(key)
+                .ok_or_else(|| format!("No enchant called {key}."))?
+                .max;
+            let level = level.unwrap_or(max);
+            let d = enchant::force(&mut gear, key, level)
+                .ok_or_else(|| format!("No enchant called {key}."))?;
+            if level == 0 {
+                format!("Took {} off the held item.", d.name)
+            } else {
+                format!(
+                    "Enchanted the held item with {} {} (in-game max {}).",
+                    d.name,
+                    enchant::numeral(level),
+                    enchant::numeral(d.peak())
+                )
+            }
+        };
+        self.profile
+            .inventory
+            .set_slot(slot, Some(Stack::Gear(gear)));
+        Ok(line)
+    }
+
     pub(super) fn give_material(&mut self, text: &str, n: u32) -> Result<&'static str, String> {
         use orvale_core::gameplay::inventory::{find_giveable, InvError};
         let item = find_giveable(text).ok_or_else(|| format!("No item called {text}."))?;
