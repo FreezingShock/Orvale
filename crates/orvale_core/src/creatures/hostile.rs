@@ -35,6 +35,8 @@ const KEEP_NEAR: f32 = 6.0;
 const KEEP_FAR: f32 = 10.0;
 /// Seconds to draw the bow, and between shots (plus a random share of `RELOAD_SPREAD`).
 pub(super) const DRAW: f32 = 0.9;
+/// The glint that warns of a shot comes this long before the arrow leaves.
+const NOCK: f32 = 0.35;
 const RELOAD: f32 = 1.9;
 const RELOAD_SPREAD: f32 = 0.8;
 /// Height of the bow above the feet, where the arrow leaves.
@@ -196,7 +198,11 @@ fn skeleton(
             let seen = sees(w, bow, chest);
             // Draw while it sees the player and is loaded; let the string go slack when it loses sight.
             if seen && c.reload <= 0.0 {
+                let before = c.draw;
                 c.draw += dt;
+                if before < DRAW - NOCK && c.draw >= DRAW - NOCK {
+                    events.push(Event::Nock { at: bow });
+                }
                 if c.draw >= DRAW {
                     let lead = arrow::lead(s.player_vel);
                     let target = [
@@ -212,6 +218,7 @@ fn skeleton(
                         }
                     }
                     c.draw = 0.0;
+                    c.since_shot = 0.0;
                     c.reload = RELOAD + c.roll() * RELOAD_SPREAD;
                 }
             } else {

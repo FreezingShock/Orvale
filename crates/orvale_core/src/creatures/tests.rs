@@ -597,3 +597,76 @@ fn bodies_on_one_spot_push_apart() {
     let d = ((pa[0] - pb[0]).powi(2) + (pa[2] - pb[2]).powi(2)).sqrt();
     assert!(d > 0.45, "still {d} apart");
 }
+
+#[test]
+fn a_hit_zombie_staggers_and_then_hunts_again() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let id = c
+        .summon(Kind::Zombie, [OUT[0] + 6.0, 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    let s = Senses {
+        spawning: false,
+        ..night(OUT)
+    };
+    run(&mut c, &mut w, &s, 1.0);
+    let from = [OUT[0] + 20.0, 61.0, OUT[2]];
+    assert!(c.hit(id, 5.0, from, false, 0.0).is_some());
+    // While it staggers it stops pushing: its speed (2.6 a second at the hunt) bleeds away.
+    let speed = |c: &Creatures| {
+        let v = c.get(id).unwrap().body.vel;
+        (v[0] * v[0] + v[2] * v[2]).sqrt()
+    };
+    let before = speed(&c);
+    run(&mut c, &mut w, &s, 0.2);
+    assert!(speed(&c) < before * 0.7, "{} from {before}", speed(&c));
+    // Then it is on the player again.
+    run(&mut c, &mut w, &s, 1.5);
+    assert!(c.get(id).unwrap().level_dist(OUT) < 4.5);
+}
+
+#[test]
+fn the_fall_curve_overshoots_flat_and_settles() {
+    use look::fall;
+    assert_eq!(fall(0.0), 0.0);
+    assert!(fall(0.4) < 0.3, "it starts slowly");
+    assert!((fall(0.85) - 1.0).abs() < 1e-5);
+    assert!(fall(0.92) > 1.0, "a little past flat");
+    assert!((fall(1.0) - 1.0).abs() < 1e-5);
+}
+
+#[test]
+fn a_fresh_hit_rocks_the_pose_back_and_it_eases_out() {
+    let g = |hurt| Gait {
+        walk: 1.0,
+        hurt,
+        ..Gait::default()
+    };
+    for kind in [Kind::Sheep, Kind::Zombie, Kind::Skeleton] {
+        let hit = look::pose(kind, 0.0, &g(1.0));
+        let calm = look::pose(kind, 0.0, &g(0.0));
+        assert!(hit.lean < calm.lean, "{kind:?} did not rock back");
+        assert!(hit.squash < 1.0);
+        assert!(
+            hit.joints[terrane_core::anim::HEAD].swing
+                > calm.joints[terrane_core::anim::HEAD].swing
+        );
+    }
+}
+
+#[test]
+fn a_skeleton_warns_before_it_shoots_and_an_arrow_leaves_a_trail() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    c.summon(Kind::Skeleton, [OUT[0] + 8.0, 61.0, OUT[2]], Fleece::Cream);
+    let s = Senses {
+        spawning: false,
+        ..night(OUT)
+    };
+    let ev = run(&mut c, &mut w, &s, 8.0);
+    let first = |f: fn(&Event) -> bool| ev.iter().position(f);
+    let nock = first(|e| matches!(e, Event::Nock { .. })).expect("no glint");
+    let shot = first(|e| matches!(e, Event::Shot { .. })).expect("no shot");
+    assert!(nock < shot, "the glint comes first");
+    assert!(ev.iter().any(|e| matches!(e, Event::Trail { .. })));
+}
