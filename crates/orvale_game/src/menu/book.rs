@@ -25,7 +25,7 @@ use orvale_core::profile_page;
 use orvale_core::theme::{self, Rgb};
 use terrane_app::game::{BookAct, BookFrame, HudAct};
 use terrane_app::hud::model::paint_icon;
-use terrane_app::hud::{icons, Hud};
+use terrane_app::hud::Hud;
 use terrane_ui::motion::{self, Tween};
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
 
@@ -522,7 +522,9 @@ fn home_hue(key: &str) -> Option<Rgb> {
         "collections" | "quests" => Chat::Gold.rgb(),
         "recipes" | "crafting" | "workbench" => Chat::Yellow.rgb(),
         "level" | "pets" => Chat::Green.rgb(),
-        "calendar" | "warps" => Chat::Blue.rgb(),
+        "calendar" | "warps" | "map" => Chat::Blue.rgb(),
+        // Your Profile wears General's glyph (E05A) in General's colour, so the two read as one thing.
+        "profile" => return Some(glyph_hue("skill_general")),
         "storage" => Chat::Gray.rgb(),
         "talismans" | "heirlooms" => Chat::LightPurple.rgb(),
         "options" => Chat::White.rgb(),
@@ -2736,10 +2738,10 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
                     },
                 );
                 match act {
-                    HudAct::Hub => icons::flame(p, face.center(), 3.0),
-                    HudAct::Pack => icons::bag(p, face.center(), 3.0),
-                    HudAct::Pause => hud_pause_icon(p, face.center()),
-                    HudAct::Map => hud_map_icon(p, face.center()),
+                    HudAct::Hub => hud_glyph(p, face.center(), "E05C"),
+                    HudAct::Pack => hud_glyph(p, face.center(), "E05E"),
+                    HudAct::Pause => hud_glyph(p, face.center(), "E05F"),
+                    HudAct::Map => hud_glyph(p, face.center(), "E05D"),
                 }
                 plate::key_badge(
                     p,
@@ -2755,46 +2757,11 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
     clicked
 }
 
-/// The world map's icon: a map folded in three panels, the middle one in shade, with a small cairn mark on it.
-fn hud_map_icon(p: &Painter, at: Pos2) {
-    let (w, h, dip) = (9.0_f32, 18.0_f32, 2.5_f32);
-    let left = at.x - 1.5 * w;
-    for i in 0..3 {
-        let x = left + i as f32 * w;
-        // Panels alternate high and low at their outer edges, as a folded sheet does.
-        let (a, b) = if i % 2 == 0 { (0.0, dip) } else { (dip, 0.0) };
-        let pts = vec![
-            Pos2::new(x, at.y - h / 2.0 + a),
-            Pos2::new(x + w, at.y - h / 2.0 + b),
-            Pos2::new(x + w, at.y + h / 2.0 + b),
-            Pos2::new(x, at.y + h / 2.0 + a),
-        ];
-        let fill = if i == 1 {
-            theme::EMBER_PRESSED
-        } else {
-            theme::EMBER_SOFT
-        };
-        p.add(egui::Shape::convex_polygon(
-            pts,
-            col(fill, 1.0),
-            egui::Stroke::NONE,
-        ));
-    }
-    // A cairn of three stones on the middle panel.
-    for (dy, r) in [(3.0_f32, 2.6_f32), (-1.2, 2.0), (-4.6, 1.4)] {
-        p.circle_filled(at + Vec2::new(0.0, dy), r, col(theme::CREAM, 1.0));
-    }
-}
-
-/// The pause menu's icon: two bars, as on a media key.
-fn hud_pause_icon(p: &Painter, at: Pos2) {
-    for dx in [-4.0_f32, 4.0] {
-        p.rect_filled(
-            Rect::from_center_size(at + Vec2::new(dx, 0.0), Vec2::new(4.0, 16.0)),
-            0.0,
-            col(theme::CREAM, 1.0),
-        );
-    }
+/// A HUD button's glyph: in the colour of what it opens (`glyphs::face_hue`), two points a cell (28 across, a bit over
+/// half of the 52 point plate), centred on `at`.
+fn hud_glyph(p: &Painter, at: Pos2, code: &str) {
+    let hue = orvale_core::glyphs::face_hue(code);
+    terrane_app::menu::sprite::draw_mono_centred(p, orvale_core::glyphs::glyph(code), hue, at, 2.0);
 }
 
 #[cfg(test)]
