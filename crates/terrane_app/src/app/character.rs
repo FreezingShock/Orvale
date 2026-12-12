@@ -239,8 +239,9 @@ impl App {
         let mut cues = std::mem::take(&mut self.step_cues);
         cues.clear();
         self.ambience.update(&scene, &mut cues);
+        let ambient = self.settings.ambient_gain();
         for cue in &cues {
-            self.play_cue(*cue);
+            self.audio.play_panned(cue.sound, ambient * cue.gain, cue.pan);
         }
         self.step_cues = cues;
     }
