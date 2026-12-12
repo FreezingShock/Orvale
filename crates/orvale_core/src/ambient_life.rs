@@ -35,6 +35,8 @@ pub struct Ground {
 pub struct Scene {
     pub dt: f32,
     pub eye: V3,
+    /// Where the player looks, radians (x = cos, z = sin). Most spawns go in front, where they can be seen.
+    pub yaw: f32,
     /// Ground speed of the player, blocks per second.
     pub speed: f32,
     pub sprinting: bool,
@@ -58,6 +60,7 @@ impl Scene {
         Scene {
             dt: 1.0 / 60.0,
             eye,
+            yaw: 0.0,
             speed: 0.0,
             sprinting: false,
             hour,
@@ -91,22 +94,22 @@ const KINDS: [Kind; 5] = [
 /// Most of each kind alive at once.
 pub const fn cap(k: Kind) -> usize {
     match k {
-        Kind::Firefly => 34,
+        Kind::Firefly => 60,
         Kind::Leaf => 34,
         Kind::Mote => 38,
-        Kind::Butterfly => 8,
-        Kind::Bird => 5,
+        Kind::Butterfly => 12,
+        Kind::Bird => 8,
     }
 }
 
 /// Spawn ring round the eye, in blocks: nearest and furthest.
 const fn ring(k: Kind) -> (f32, f32) {
     match k {
-        Kind::Firefly => (3.0, 17.0),
+        Kind::Firefly => (2.5, 15.0),
         Kind::Leaf => (2.0, 15.0),
         Kind::Mote => (1.5, 9.0),
-        Kind::Butterfly => (5.0, 20.0),
-        Kind::Bird => (9.0, 24.0),
+        Kind::Butterfly => (3.5, 15.0),
+        Kind::Bird => (6.0, 18.0),
     }
 }
 
@@ -254,19 +257,19 @@ pub fn biome_fit(k: Kind, b: Biome) -> f32 {
         (Kind::Firefly, Meadow) => 1.0,
         (Kind::Firefly, Marsh) => 1.0,
         (Kind::Firefly, Forest) => 0.8,
-        (Kind::Firefly, Steppe) => 0.4,
-        (Kind::Firefly, PineForest | Autumn) => 0.3,
+        (Kind::Firefly, Steppe) => 0.8,
+        (Kind::Firefly, PineForest | Autumn) => 0.5,
         (Kind::Firefly, _) => 0.0,
         (Kind::Leaf, Forest | Autumn | Meadow | Marsh | PineForest | Steppe) => 1.0,
         (Kind::Leaf, _) => 0.0,
         (Kind::Mote, Desert | Snow) => 0.35,
         (Kind::Mote, _) => 1.0,
         (Kind::Butterfly, Meadow) => 1.0,
-        (Kind::Butterfly, Forest | Marsh) => 0.6,
-        (Kind::Butterfly, Steppe | Autumn) => 0.4,
+        (Kind::Butterfly, Forest | Marsh) => 0.9,
+        (Kind::Butterfly, Steppe | Autumn) => 0.8,
         (Kind::Butterfly, _) => 0.0,
         (Kind::Bird, Meadow | Forest | Autumn) => 1.0,
-        (Kind::Bird, Steppe | PineForest | Marsh | Highland) => 0.6,
+        (Kind::Bird, Steppe | PineForest | Marsh | Highland) => 0.9,
         (Kind::Bird, Beach) => 0.5,
         (Kind::Bird, _) => 0.0,
     }
@@ -398,7 +401,11 @@ impl Life {
     fn spawn(&mut self, k: Kind, s: &Scene, ground: &mut impl FnMut(i32, i32) -> Ground) {
         let (r0, r1) = ring(k);
         let (r0, r1) = (r0 * self.range, r1 * self.range);
-        let a = self.rnd(1) * TAU;
+        let mut a = self.rnd(1) * TAU;
+        // Two in three go in front, within the view, so they are seen and not only behind the head.
+        if self.rnd(8) < 0.67 {
+            a = s.yaw + (self.rnd(10) - 0.5) * 1.5;
+        }
         let r = r0 + (r1 - r0) * self.rnd(2).sqrt();
         let (x, z) = (s.eye[0] + a.cos() * r, s.eye[2] + a.sin() * r);
         let g = ground(x.floor() as i32, z.floor() as i32);
@@ -665,20 +672,13 @@ impl Life {
                     let pulse = (0.5
                         + 0.5 * (t * (2.2 + 0.5 * c.phase.sin()) + c.phase * 5.0).sin())
                     .powi(3);
-                    let on = 0.12 + 0.88 * pulse;
-                    put(
-                        &mut self.out,
-                        c.pos,
-                        0.06 + 0.03 * on,
-                        c.rgb,
-                        a * on,
-                        true,
-                    );
+                    let on = 0.2 + 0.8 * pulse;
+                    put(&mut self.out, c.pos, 0.075 + 0.04 * on, c.rgb, a * on, true);
                     self.halos.push(Halo {
                         pos: c.pos,
-                        radius: 0.28 + 0.22 * on,
+                        radius: 0.34 + 0.2 * on,
                         rgb: c.rgb,
-                        strength: 0.5 * a * on,
+                        strength: 0.75 * a * on,
                     });
                 }
                 Kind::Mote => {
