@@ -590,7 +590,7 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: 
         let bx = bx / sum;
         q.rect_filled(
             Rect::from_center_size(
-                pos2(bx, rects[0].bottom() + 5.0),
+                pos2(bx, rects[0].bottom() + 3.0),
                 vec2(FACE_BUTTON - 16.0, 3.0),
             ),
             0.0,
@@ -613,7 +613,7 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: 
         let craft_r = Rect::from_min_size(
             pos2(
                 rects[0].left() - CRAFT_GAP - CRAFT_BUTTON + slide,
-                o.y + 12.0,
+                o.y + 5.0,
             ),
             vec2(CRAFT_BUTTON, CRAFT_BUTTON),
         );
@@ -644,7 +644,7 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: 
             // The open window's bar: it grows from the middle, as the face bar sits under the face showing.
             bp.rect_filled(
                 Rect::from_center_size(
-                    pos2(craft_r.center().x, craft_r.bottom() + 5.0),
+                    pos2(craft_r.center().x, craft_r.bottom() + 3.0),
                     vec2((FACE_BUTTON - 16.0) * motion::out_cubic(on), 3.0),
                 ),
                 0.0,
@@ -694,15 +694,14 @@ fn face_button(
         ),
     );
     // The icon lifts a point on hover, as a pressed-in slot would rise to meet the pointer.
-    // With a key letter in the corner the icon sits higher, so a 28 point glyph never runs into the letter.
-    let rise = if key.is_empty() { 2.0 } else { 4.0 };
-    icon(p, r.center() - vec2(1.0, rise + hot * 1.5), 2.5);
+    // Every glyph sits 2 points above the centre (centred in x), so it clears the small key letter under its corner.
+    icon(p, r.center() - vec2(0.0, 2.0 + hot * 1.5), 2.5);
     if !key.is_empty() && key.chars().count() <= 3 {
         p.text(
-            r.right_bottom() - vec2(6.0, 4.0),
+            r.right_bottom() - vec2(5.0, 3.0),
             Align2::RIGHT_BOTTOM,
             key,
-            display(12.0),
+            display(10.0),
             colour(if active > 0.5 {
                 theme::GLOW
             } else {

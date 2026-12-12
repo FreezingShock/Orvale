@@ -350,71 +350,11 @@ pub fn fill_pack(hud: &mut Hud, profile: &mut Profile, r: &Recipe, max: bool) ->
     times
 }
 
-/// The crafting icon: the anvil sprite centred on `at`, `px` points a pixel, the same size as the Pack's face icons
-/// (12 pixels across). The header's crafting button draws it on the face buttons' stone square.
-pub fn anvil_icon(p: &Painter, at: Pos2, px: f32) {
-    // `draw_anvil` takes the top-left of its 14-pixel box (the sprite and its one-pixel outline).
-    draw_anvil(p, at - vec2(7.0 * px, 7.0 * px), px);
-}
-
-/// The anvil sprite: 12 by 12, `.` is clear. `G` and `g` are the ember top, `S` and `s` the iron body.
-const ANVIL: [&str; 12] = [
-    "............",
-    "..GGGGGGGG..",
-    ".gggggggggg.",
-    "SSSSSSSSSSSS",
-    "SSSSSSSSSSss",
-    ".SSSSSSSSss.",
-    "..sSSSSSss..",
-    "...sSSSss...",
-    "...sSSSss...",
-    "..sSSSSSSs..",
-    ".sSSSSSSSSs.",
-    "..ssssssss..",
-];
-
-/// Draws `ANVIL` at `at` (top-left of the sprite's outline), `px` points a pixel, with the Hearthbook's outline and
-/// top-left light.
-fn draw_anvil(p: &Painter, at: Pos2, px: f32) {
-    let on = |x: i32, y: i32| {
-        (0..12).contains(&x)
-            && (0..12).contains(&y)
-            && ANVIL[y as usize].as_bytes()[x as usize] != b'.'
-    };
-    let cell = |x: i32, y: i32| {
-        Rect::from_min_size(
-            at + vec2((x + 1) as f32 * px, (y + 1) as f32 * px),
-            vec2(px, px),
-        )
-    };
-    let outline = Color32::from_rgba_unmultiplied(12, 14, 26, 235);
-    for y in -1..13 {
-        for x in -1..13 {
-            if !on(x, y) && (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) {
-                p.rect_filled(cell(x, y), 0.0, outline);
-            }
-        }
-    }
-    for y in 0..12 {
-        for x in 0..12 {
-            let base = match ANVIL[y as usize].as_bytes()[x as usize] {
-                b'G' => theme::GLOW,
-                b'g' => theme::EMBER,
-                b'S' => theme::STONE_LIGHT,
-                b's' => theme::STONE,
-                _ => continue,
-            };
-            // Lit where the top or the left is open, shaded where the bottom or the right is.
-            let c = if !on(x, y - 1) || !on(x - 1, y) {
-                mix_rgb(base, [255, 250, 220], 0.28)
-            } else if !on(x, y + 1) || !on(x + 1, y) {
-                mix_rgb(base, [20, 18, 40], 0.32)
-            } else {
-                base
-            };
-            p.rect_filled(cell(x, y), 0.0, colour(c));
-        }
-    }
+/// The crafting icon: the anvil glyph (E047) centred on `at`, two points a cell. The header's crafting button draws it
+/// on the face buttons' stone square.
+pub fn anvil_icon(p: &Painter, at: Pos2, _px: f32) {
+    let hue = orvale_core::glyphs::face_hue("E047");
+    crate::menu::sprite::draw_mono_centred(p, orvale_core::glyphs::glyph("E047"), hue, at, 2.0);
 }
 
 #[cfg(test)]
