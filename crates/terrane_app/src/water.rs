@@ -18,6 +18,31 @@ pub struct Extra {
     /// Connected-ground fringe words, one per 6 vertices of the chunk's solid part (see `pool::Pool::insert`).
     /// Empty unless `TERRANE_BLEND=1`.
     pub fringe: Vec<u32>,
+    /// The feet of the falls in the chunk (finest ring only): the centre of the foot cell's top in world blocks, and
+    /// the fall's height in blocks. The splashes and mist come from here (`water_fx`).
+    pub falls: Vec<[f32; 4]>,
+}
+
+/// World positions of a chunk's fall feet (`Mesh::water_falls`): the top centre of each foot cell, and the height.
+pub fn fall_feet(pos: ChunkPos, falls: &[u32]) -> Vec<[f32; 4]> {
+    let (ox, oy, oz) = pos.origin();
+    let cell = pos.cell() as f32;
+    falls
+        .iter()
+        .map(|&f| {
+            let (x, y, z) = (
+                (f & 63) as f32,
+                ((f >> 6) & 63) as f32,
+                ((f >> 12) & 63) as f32,
+            );
+            [
+                ox as f32 + (x + 0.5) * cell,
+                oy as f32 + (y + 1.0) * cell,
+                oz as f32 + (z + 0.5) * cell,
+                (f >> 18) as f32 * cell,
+            ]
+        })
+        .collect()
 }
 
 /// Unpack the water quads of a chunk. `corners` has one packed u32 per quad, from the mesher, and
@@ -35,6 +60,7 @@ pub fn water_vertices(
     depths: &[u32],
     ramps: &[u32],
     light: Option<&[u8]>,
+    flow_at: Option<&dyn Fn(f32, f32) -> Option<(f32, f32)>>,
 ) -> Vec<Vertex> {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
@@ -72,6 +98,7 @@ pub fn water_vertices(
     } else {
         (quads.to_vec(), corners.to_vec(), depths.to_vec(), ramps)
     };
+    let high = high_path();
     let mut out = Vec::with_capacity(quads.len() * 6);
     for (((&q, &packed), &corner_depth), &ramp) in
         quads.iter().zip(&corners).zip(&depths).zip(&ramps)
@@ -102,6 +129,19 @@ pub fn water_vertices(
         // Water lets light through, so the cell's own level is the light it sits in.
         let lamp = lamp_at(cell_x as i32, ((q >> 6) & 63) as i32, cell_z as i32);
         let alpha = face as u8 + 8 * pos.lod.min(7);
+        // River current on the high path (which measures the depth per pixel, so red is free there): a top face of
+        // water above the sea, in or beside a channel, carries the way the water runs as 1 + its angle in 254 steps.
+        let flow_code = flow_at.filter(|_| face == 2 && high).and_then(|at| {
+            let wy = origin[1] + (cell_y + surface) * cell;
+            if wy <= terrane_core::SEA as f32 + 1.5 {
+                return None;
+            }
+            let cx = origin[0] + (base[0] + 0.5 * w) * cell;
+            let cz = origin[2] + (base[2] + 0.5 * h) * cell;
+            let (dx, dz) = at(cx, cz)?;
+            let a = dz.atan2(dx).rem_euclid(std::f32::consts::TAU);
+            Some(1 + ((a / std::f32::consts::TAU * 254.0).round() as u8).min(253))
+        });
         let corner = |a: f32, b: f32| {
             let mut p = base;
             p[u] += w * a;
@@ -125,7 +165,8 @@ pub fn water_vertices(
             let deeper = (packed >> (16 + 4 * c)) & 15;
             let depth = ((corner_depth >> (8 * c)) & 255) as u8;
             let color = [
-                depth,
+                // The high path never reads the depth (it measures it per pixel), so still water carries 0 there.
+                flow_code.unwrap_or(if high { 0 } else { depth }),
                 (land.min(4) * 12) as u8 + 64 * lamp,
                 (deeper.min(4) * 12) as u8 + ring,
                 alpha,
@@ -245,12 +286,22 @@ fn merge_open_tops(
     kept
 }
 
+/// Whether the mesher threads build for the high path (`LOOSE_MERGE`).
+fn high_path() -> bool {
+    LOOSE_MERGE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// A ramp word with no ramp corner (`Mesh::water_ramps`).
 pub const NO_RAMP: u32 = u32::MAX;
 
 /// Set by `Renderer::new` on the high path: the mesher threads then merge water tops by the loose rule
 /// (`merge_open_tops`). False until then, which merges only what draws the same on either path.
 static LOOSE_MERGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// How far above the surface the eye can be and still see the waterline split (water.wgsl `fs_lens`), in blocks.
+pub const LENS_BAND: f32 = 0.45;
+/// Seconds the lens takes to dry after the eye comes up.
+pub const LENS_DRY: f32 = 1.8;
 
 /// Rings at once (water.wgsl `Water::ripples`).
 pub const RIPPLES: usize = 8;
@@ -262,6 +313,7 @@ struct Params {
     t: [f32; 4],
     inv_vp: [[f32; 4]; 4],
     ripples: [[f32; 4]; RIPPLES],
+    lens: [f32; 4],
 }
 
 /// The water look. `TERRANE_WATER=low` keeps the old translucent sheet (no frame copy, no refraction, no bed light);
@@ -283,6 +335,14 @@ pub fn shafts_for(setting: &str) -> f32 {
 pub struct Renderer {
     surface: wgpu::RenderPipeline,
     shafts: wgpu::RenderPipeline,
+    /// The waterline and wet-lens overlay (`fs_lens`), alpha-blended over the finished frame.
+    lens_pipe: wgpu::RenderPipeline,
+    /// x: the surface just under the eye when the eye is above it by under `LENS_BAND` (else -1); y: the wet lens,
+    /// 1 on surfacing and fading to 0 (`set_lens`).
+    lens: [f32; 4],
+    /// Wave-clock time the eye last came up out of the water.
+    surfaced_at: Option<f32>,
+    was_under: bool,
     glass: crate::glass::Pass,
     params: wgpu::Buffer,
     layout: wgpu::BindGroupLayout,
@@ -298,6 +358,8 @@ pub struct Renderer {
     /// When the wading body last left a ring (wave clock), or None while it is out of the water.
     last_wade: Option<f32>,
     water_chunks: BTreeMap<ChunkPos, (wgpu::Buffer, u32, [f32; 6])>,
+    /// Fall feet per chunk (`Extra::falls`), for the splashes and mist.
+    falls: BTreeMap<ChunkPos, Vec<[f32; 4]>>,
 }
 
 impl Renderer {
@@ -422,6 +484,31 @@ impl Renderer {
             cache: None,
         });
 
+        let lens_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("water lens"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_full"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_lens"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::COLOR,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
         let glass = crate::glass::Pass::new(device, format, &layout, &shader);
         LOOSE_MERGE.store(high, std::sync::atomic::Ordering::Relaxed);
 
@@ -439,7 +526,12 @@ impl Renderer {
             ripples: [[0.0, 0.0, 0.0, -1.0]; RIPPLES],
             next_ripple: 0,
             last_wade: None,
+            lens_pipe,
+            lens: [-1.0, 0.0, 0.0, 0.0],
+            surfaced_at: None,
+            was_under: false,
             water_chunks: BTreeMap::new(),
+            falls: BTreeMap::new(),
         }
     }
 
@@ -531,17 +623,41 @@ impl Renderer {
     pub fn upload(&mut self, device: &wgpu::Device, pos: ChunkPos, extra: &Extra) {
         put(device, &mut self.water_chunks, pos, &extra.water);
         self.glass.upload(device, pos, &extra.glass);
+        if extra.falls.is_empty() {
+            self.falls.remove(&pos);
+        } else {
+            self.falls.insert(pos, extra.falls.clone());
+        }
     }
 
     pub fn remove(&mut self, pos: ChunkPos) {
         self.water_chunks.remove(&pos);
         self.glass.remove(pos);
+        self.falls.remove(&pos);
     }
 
     /// Forget every chunk's water and glass (a new seed).
     pub fn clear(&mut self) {
         self.water_chunks.clear();
         self.glass.clear();
+        self.falls.clear();
+    }
+
+    /// The fall feet within `reach` blocks of `eye`, nearest first, at most `max` of them.
+    pub fn falls_near(&self, eye: [f32; 3], reach: f32, max: usize) -> Vec<[f32; 4]> {
+        let mut near: Vec<(f32, [f32; 4])> = self
+            .falls
+            .values()
+            .flatten()
+            .filter_map(|f| {
+                let d2 =
+                    (f[0] - eye[0]).powi(2) + (f[1] - eye[1]).powi(2) + (f[2] - eye[2]).powi(2);
+                (d2 < reach * reach).then_some((d2, *f))
+            })
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near.truncate(max);
+        near.into_iter().map(|(_, f)| f).collect()
     }
 
     /// Whether any water chunk is drawn this frame (inside the frustum and revealed).
@@ -572,6 +688,7 @@ impl Renderer {
             ],
             inv_vp: inv.to_cols_array_2d(),
             ripples: self.ripples,
+            lens: self.lens,
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
     }
@@ -604,6 +721,72 @@ impl Renderer {
         }
         self.glass.draw(pass, cam, gate);
         drawn
+    }
+
+    /// The waterline and the wet lens for this frame. `under`: the eye is under the water. `near_surface`: the
+    /// surface under an eye that is above it by less than `LENS_BAND`. `time` is the wave clock. Coming up out of the
+    /// water wets the lens, which dries over `LENS_DRY` seconds. `TERRANE_WATER_LENS=off` turns both off.
+    pub fn set_lens(&mut self, under: bool, near_surface: Option<f32>, time: f32) {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var("TERRANE_WATER_LENS").as_deref() != Ok("off")) {
+            self.lens = [-1.0, 0.0, 0.0, 0.0];
+            return;
+        }
+        if self.was_under && !under {
+            self.surfaced_at = Some(time);
+        }
+        if under {
+            self.surfaced_at = None;
+        }
+        self.was_under = under;
+        let wet = self
+            .surfaced_at
+            .map_or(0.0, |t0| (1.0 - (time - t0) / LENS_DRY).clamp(0.0, 1.0));
+        let line = near_surface.filter(|_| !under).unwrap_or(-1.0);
+        self.lens = [line, wet, 0.0, 0.0];
+    }
+
+    /// Whether the lens pass has anything to draw this frame.
+    pub fn lens_on(&self) -> bool {
+        self.lens[0] > 0.0 || self.lens[1] > 0.0
+    }
+
+    /// The waterline split and the wet lens over the finished frame (see `set_lens`). The caller has called
+    /// `write_params` this frame.
+    pub fn draw_lens(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        globals: &wgpu::BindGroup,
+        shadow: &wgpu::BindGroup,
+    ) {
+        let Some(bind) = self.bind.as_ref() else {
+            return;
+        };
+        if !self.lens_on() {
+            return;
+        }
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("water lens"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            multiview_mask: None,
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        pass.set_pipeline(&self.lens_pipe);
+        pass.set_bind_group(0, globals, &[]);
+        pass.set_bind_group(1, shadow, &[]);
+        pass.set_bind_group(2, bind, &[]);
+        pass.draw(0..3, 0..1);
     }
 
     /// The underwater light shafts, added over the frame. Only while the eye is under the water (`under`) and the
@@ -733,7 +916,7 @@ mod tests {
         assert_eq!(merged >> 48 & 255, 5, "the depth byte rides along");
         // The vertices cover the same area: 12 cells, so the corners span x 0..4 and z 0..3.
         let pos = ChunkPos::new(0, 0, 0, 0);
-        let v = water_vertices(pos, &q, &c, &d, &[], None);
+        let v = water_vertices(pos, &q, &c, &d, &[], None, None);
         let xs: Vec<f32> = v.iter().map(|v| v.pos[0]).collect();
         let zs: Vec<f32> = v.iter().map(|v| v.pos[2]).collect();
         assert!(xs.iter().any(|&x| x == 4.0) && zs.iter().any(|&z| z == 3.0));

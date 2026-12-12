@@ -685,6 +685,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 (-7.0f32).atan2(-12.0),
                 -0.28,
             ),
+            // Eye 0.06 blocks over the bay's surface, looking a little down: the view splits at the waterline.
+            "water_line" => (Vec3::new(356.0, 47.94, 100.0), 0.0, -0.22),
             "water_mouth_top" => (Vec3::new(-226.0, 60.0, -58.0), (-3.0f32).atan2(-7.0), -0.95),
             // The same shore at a standing eye height, looking along it: the sky's reflection takes over at a glance.
             "water_coast_low" => (Vec3::new(284.0, 49.2, 108.0), 0.35, -0.22),

@@ -293,6 +293,9 @@ impl Gpu {
         }
         self.water
             .draw_shafts(&mut encoder, &view, &self.bind, &self.shadow_bind, under);
+        // The waterline split and the wet lens, over everything in the world (water.rs `draw_lens`).
+        self.water
+            .draw_lens(&mut encoder, &view, &self.bind, &self.shadow_bind);
         // The first-person hand: its own pass, with the depth cleared, so it draws over the finished world and never
         // clips into a wall. It is lit and fogged like the world (same globals and shadow map).
         if self.actors.has_hand() {

@@ -20,6 +20,13 @@ How water is meshed and drawn. Code: `terrane_core/src/mesh.rs` (`water_quads`, 
   outer ring; alpha face + 8 x level of detail. (The level once shared a byte with the light: far water read lantern-lit
   and took the wrong level in the ring crossfade.)
 
+- **Falls.** `Mesh::water_falls` lists the feet of falls: runs of 3+ water cells showing air beside them, and every
+  ramp step (two cells). The app keeps them per chunk (finest ring) and `water_fx` throws spray and mist at the
+  nearest ten within 40 blocks.
+- **Current.** On the high path the red vertex byte is free (the depth is measured per pixel), so a top face of river
+  water above the sea carries the current's angle there (`landform::river_flow`, from the drainage network's segment
+  direction). The surface pattern and foam flecks drift downstream with it.
+
 ## Surface (high path)
 
 The finished main pass is copied to `scene_tex`; the water pass binds the depth buffer read-only and samples it.
@@ -33,6 +40,8 @@ The finished main pass is copied to `scene_tex`; the water pass binds the depth 
 - Foam: shore and offshore lines from the corner shares (snapped to the texel grid), contact foam where the bed is
   close under the surface (posts, rocks, figures), rings where a body crosses the surface, cascade streaks on ramps.
   Rivers and lakes above the sea get a softer shore line.
+- Side faces (fall sheets, step faces) and ramps carry cascade streaks running down on the texel grid. Still water
+  shows slow swell crests.
 - `TERRANE_WATER=low` keeps the translucent sheet without the frame copy.
 
 ## Underwater
@@ -47,7 +56,17 @@ The finished main pass is copied to `scene_tex`; the water pass binds the depth 
   caustic sheet along the bent sun, cut by the shadow map. `TERRANE_WATER_SHAFTS=off` drops it. The screen-space god
   rays do not run underwater.
 
+## Crossing the surface
+
+- Waterline: with the eye up to `LENS_BAND` (0.45) over the surface, `fs_lens` veils the part of the view whose point
+  0.3 blocks along the ray is under the water, with a thin wobbling meniscus stepped on a 4-pixel grid.
+- Wet lens: coming up wets the lens; drops run down it on the 8-pixel grid and a teal rim fades over `LENS_DRY` (1.8 s).
+- Sound: `Audio::set_muffle` low-passes every playing and new sound (two one-pole stages, down to 520 Hz, level
+  x0.55) while the head is under, easing over about a quarter second.
+- Particles (`water_fx`): a crown of spray when a body drops in fast, bubbles round the head under water.
+- Toggles: `TERRANE_WATER_LENS=off`, `TERRANE_WATER_FX=off`.
+
 ## Captures
 
 Presets `water_coast`, `water_coast_low`, `water_under`, `water_under_up`, `water_far`, `water_lod`, `water_mouth`,
-`water_mouth_top` (seed 7). Input script `docs/workflow/input-scripts/water_wade.input` (rings when wading and swimming).
+`water_mouth_top`, `water_line` (seed 7). Input script `docs/workflow/input-scripts/water_wade.input` (rings when wading and swimming).

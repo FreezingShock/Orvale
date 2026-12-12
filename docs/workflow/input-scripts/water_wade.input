@@ -6,6 +6,8 @@
 # Shots: on the beach, walking out (figure under the water), swimming at the top (rings), floating still (rings
 # spreading), then 4 blocks under (fog, shafts, caustics on the bed, Snell's window above). A software renderer draws
 # about 2 frames a second, so the waits are long.
+# Part 2 (12 Dec): swimming up from under wets the lens (drops run down it) and bobbing at the top splits the view at
+# the waterline; dropping in from above throws a crown of spray (water_fx.rs). Sound muffling is not in a picture.
 wait_ms 5000
 click left 640 466
 wait_ms 4000
@@ -29,4 +31,13 @@ stand 362 42 100 0 0.35
 wait_ms 8000
 log under
 shot water_wade_under
+key down Space
+wait_ms 16000
+log surfaced
+shot water_wade_surfaced
+key up Space
+stand 300 54 112 0 -0.7
+wait_ms 4500
+log dropped in
+shot water_wade_splash
 quit

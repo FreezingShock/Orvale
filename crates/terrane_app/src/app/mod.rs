@@ -196,6 +196,8 @@ struct App {
     save_news: Vec<Msg>,
     /// The player's dwarf: its models, movement effects and sprint bar (see `character.rs`).
     character: character::Character,
+    /// Spray and mist at falls, splashes and bubbles (`water_fx`).
+    water_fx: crate::water_fx::WaterFx,
     /// The game mode and its changes not yet shown in chat (`take_mode_events`). Others read `mode.mode()`.
     mode: orvale_core::mode::ModeLog,
     /// The block the aim meets, as the world thread last reported it.
@@ -405,6 +407,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         quit_refused: false,
         save_news: Vec::new(),
         character: character::Character::new(),
+        water_fx: crate::water_fx::WaterFx::new(),
         mode: orvale_core::mode::ModeLog::default(),
         aimed: None,
         mining: orvale_core::mining::Mining::default(),

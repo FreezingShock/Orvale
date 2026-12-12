@@ -64,6 +64,9 @@ struct Water {
     inv_vp: mat4x4<f32>,
     // Rings where something breaks the surface: xyz the centre (y the surface), w the time it started, below 0 empty.
     ripples: array<vec4<f32>, 8>,
+    // x: the surface just under an eye a little above it (else -1), for the waterline split. y: the wet lens, 1 on
+    // surfacing, drying to 0 (water.rs `set_lens`).
+    lens: vec4<f32>,
 };
 @group(2) @binding(0) var<uniform> wat: Water;
 @group(2) @binding(1) var scene_tex: texture_2d<f32>;
@@ -88,6 +91,8 @@ const CAUSTIC_FADE = 0.10;
 const REFRACT = 0.9;
 // Refraction and reflection normals are taken on this grid (cells a block): the bent bed moves in pixel steps.
 const NORMAL_GRID = 8.0;
+// How fast a river's surface pattern drifts downstream, in blocks a second.
+const FLOW_SPEED = 1.8;
 // The water surface sits this far below the top of its block. Sand tops at the sea line would
 // otherwise be exactly level with the water and flicker. Every level of detail shifts by the same
 // amount, so the level seams stay closed.
@@ -166,6 +171,9 @@ struct SurfOut {
     @location(8) @interpolate(flat) lod: f32,
     // The baked block light at this cell, 0 (dark) to 1 (lantern-lit).
     @location(9) @interpolate(flat) lamp: f32,
+    // The red byte as it came (flat): on the high path, 0 for still water, else 1 + the river current's angle in 254
+    // steps (water.rs `water_vertices`).
+    @location(10) @interpolate(flat) flow: f32,
 };
 
 // Vertex colour (terrane_app water.rs `water_vertices`): red the seabed depth in blocks at this corner; green the
@@ -188,6 +196,7 @@ fn vs_surface(@builtin(instance_index) inst: u32, v: SurfIn) -> SurfOut {
     out.clip = g.view_proj * vec4<f32>(p, 1.0);
     out.world = p;
     out.depth = v.color.r * 255.0;
+    out.flow = round(v.color.r * 255.0);
     out.cell = exp2(lod);
     out.face = a8 - lod * 8.0;
     out.land_n = (g8 - lamp * 64.0) / 12.0;
@@ -274,7 +283,14 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let eye = g.cam.xyz;
     let surf_d = length(in.world - eye);
     let vd = (in.world - eye) / max(surf_d, 1e-4);
-    let n = pixel_normal(in.world.xz, t);
+    // River current (high path only, top faces): the wave pattern and the flecks on it drift downstream.
+    var fdir = vec2<f32>(0.0);
+    if (high && in.face == 2.0 && in.flow > 0.5) {
+        let a = (in.flow - 1.0) / 254.0 * 6.2831853;
+        fdir = vec2<f32>(cos(a), sin(a));
+    }
+    let drift = in.world.xz - fdir * t * FLOW_SPEED;
+    let n = pixel_normal(drift, t * (1.0 - 0.5 * length(fdir)));
     let q = vec2<i32>(in.clip.xy);
 
     if (g.cam.w > 0.5) {
@@ -352,16 +368,22 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     }
     // Glare: every quarter-block cell tilts its normal a little, by a hash that drifts over time. Only
     // the cells the sun reflects into the eye catch it, so the surface sparkles rather than streaks.
-    let qcell = floor(in.world.xz * 4.0) / 4.0;
-    let h1 = hash3(vec3<f32>(qcell, 1.0));
-    let h2 = hash3(vec3<f32>(qcell, 2.0));
-    let nq = normalize(vec3<f32>(
-        sin(qcell.x * 3.0 + t * 2.0 + h1 * 6.28) * 0.07,
-        1.0,
-        cos(qcell.y * 2.7 + t * 1.7 + h2 * 6.28) * 0.07
-    ));
-    let sp = pow(max(dot(reflect(-g.sun.xyz, nq), -vd), 0.0), 160.0);
-    c += light_color() * sp * 1.6 * sh;
+    // A tilt of at most 0.07 turns the reflection by under 0.15 radians, so where the flat surface's reflection is
+    // further than that from the eye (dot under 0.9, where pow(.., 160) is below 1e-7) no cell can catch the sun and
+    // the hashing and trig are skipped: the same picture for a fraction of the pixels' work.
+    let flat_glint = dot(reflect(-g.sun.xyz, vec3<f32>(0.0, 1.0, 0.0)), -vd);
+    if (flat_glint > 0.9) {
+        let qcell = floor(in.world.xz * 4.0) / 4.0;
+        let h1 = hash3(vec3<f32>(qcell, 1.0));
+        let h2 = hash3(vec3<f32>(qcell, 2.0));
+        let nq = normalize(vec3<f32>(
+            sin(qcell.x * 3.0 + t * 2.0 + h1 * 6.28) * 0.07,
+            1.0,
+            cos(qcell.y * 2.7 + t * 1.7 + h2 * 6.28) * 0.07
+        ));
+        let sp = pow(max(dot(reflect(-g.sun.xyz, nq), -vd), 0.0), 160.0);
+        c += light_color() * sp * 1.6 * sh;
+    }
     // Shoreline foam: iso-lines of the smoothed land fraction. Around a point, land_n / 4 is the share of
     // the four nearby cells that are land. Along a straight shore that is 0.5 on the shore line and falls
     // to 0 one cell out, so a level of LINE_S sits about 0.12 of a cell into the water, and it follows a
@@ -380,10 +402,11 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     // The sea gets the full lines; rivers and lakes above it a softer rim.
     let at_sea = 1.0 - 0.45 * smoothstep(SEA_F + 1.5, SEA_F + 2.0, in.world.y);
     let rings = ripples(in.world, t, fw) * top;
-    // Cascade: on a sloped top the water runs downhill in white streaks, on the texel grid like the rest of the foam.
-    let tilt = 1.0 - abs(geo_n.y);
+    // Cascade: on a sloped top, and down every side face (a fall's sheet, a step's face), the water runs downhill in
+    // white streaks, on the texel grid like the rest of the foam. A side face is upright, so it takes the full look.
+    let tilt = select(1.0 - abs(geo_n.y), 1.0, in.face != 2.0 && in.face != 3.0);
     var cascade = 0.0;
-    if (tilt > 0.08 && top > 0.5) {
+    if (tilt > 0.08 && in.face != 3.0) {
         // Eighth-block lanes on the grid; down each lane the height (on the texel grid) runs the streaks, so they
         // fall with the water on any slope without needing its direction.
         let tex = floor(in.world * 16.0) / 16.0;
@@ -392,9 +415,24 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         let streak = step(0.5 + 0.25 * h, fract(tex.y * 0.8 + t * (0.9 + 0.6 * h) + h * 9.0));
         cascade = streak * smoothstep(0.08, 0.35, tilt) * 0.7 + smoothstep(0.15, 0.6, tilt) * 0.3;
     }
+    // Flecks of foam riding the current, on the texel grid, so a river reads as moving from any distance.
+    var fleck = 0.0;
+    if (length(fdir) > 0.5) {
+        let fq = floor(drift * 8.0);
+        let fh = hash3(vec3<f32>(fq, 11.0));
+        fleck = step(0.975, fh) * 0.7 * (1.0 - smoothstep(24.0, 60.0, surf_d));
+    }
+    // Wave crests on still water: two slow swells, lighter where both ride high, stepped on the texel grid.
+    // Only on still tops within 90 blocks (beyond, a crest is under a pixel and reads as noise).
+    if (top > 0.5 && fdir.x == 0.0 && fdir.y == 0.0 && surf_d < 90.0) {
+        let cq = floor(in.world.xz * 16.0) / 16.0;
+        let swell = cos(dot(cq, vec2<f32>(0.21, 0.13)) + t * 0.9) * cos(dot(cq, vec2<f32>(-0.09, 0.27)) + t * 0.7);
+        let crest = smoothstep(0.55, 0.9, swell) * 0.07 * (1.0 - smoothstep(60.0, 90.0, surf_d));
+        c += vec3<f32>(0.85, 0.95, 1.0) * crest * max(light, 0.3);
+    }
     // The shore lines belong to flat water; on a ramp the shares' gradient solve degenerates into speckle.
     let flat = 1.0 - smoothstep(0.04, 0.1, tilt);
-    let foam = clamp(max(max(line * 0.92, line2) * top * at_sea * flat, max(max(contact * 0.85, rings * 0.9), cascade)), 0.0, 1.0);
+    let foam = clamp(max(max(line * 0.92, line2) * top * at_sea * flat, max(max(contact * 0.85, rings * 0.9), max(cascade, fleck))), 0.0, 1.0);
     c = mix(c, vec3<f32>(0.97, 0.98, 1.0) * max(light, 0.35) * mix(1.0, sh, 0.5), foam);
     // Warm block light (TERRANE_BLOCK_LIGHT): the same warm gain as the solid blocks (mesh::lit), and it only brightens.
     c = c * (vec3<f32>(1.0) + 1.2 * in.lamp * vec3<f32>(1.0, 0.74, 0.5));
@@ -500,4 +538,57 @@ fn fs_glass(i: GlassOut) -> @location(0) vec4<f32> {
     col = mix(col, vec3<f32>(0.96, 0.95, 1.0), mark);
     alpha = mix(alpha, 0.85, mark);
     return vec4<f32>(fog_mix(col, i.world), alpha);
+}
+
+// The waterline and the wet lens, over the finished frame (alpha-blended, no depth). With the eye just above the
+// surface, the part of the view whose lens point (LENS_AT along the ray) is under the water gets the underwater
+// colour, with a bright wobbling meniscus on the line, so bobbing at the top shows the view split in two. After the
+// eye comes up, drops run down the lens on the 8-pixel grid and a teal rim fades from the edges as it dries.
+const LENS_AT = 0.3;
+
+@fragment
+fn fs_lens(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let q = vec2<i32>(frag.xy);
+    let hit = depth_world(q);
+    let eye = g.cam.xyz;
+    let dir = normalize(hit.xyz - eye);
+    let t = wat.t.x;
+    var col = vec3<f32>(0.0);
+    var a = 0.0;
+    let line = wat.lens.x;
+    if (line > 0.0) {
+        // The line wobbles gently and steps on a 4-pixel grid, like the rest of the look.
+        let fx = floor(frag.x / 4.0) * 4.0;
+        let wob = 0.0035 * sin(fx * 0.011 + t * 1.7) + 0.002 * sin(fx * 0.029 - t * 1.1);
+        let p = eye.y + dir.y * LENS_AT - (line + wob);
+        if (p < 0.0) {
+            // A steady veil, thicker the further down the look goes (the depth buffer here holds the bed under the
+            // surface, which says nothing about the water in front of the lens).
+            col = under_color(dir, 0.0);
+            a = 0.5 + 0.25 * clamp(-dir.y * 2.0, 0.0, 1.0);
+        }
+        let rim = 1.0 - smoothstep(0.0012, 0.003, abs(p));
+        col = mix(col, vec3<f32>(0.92, 0.97, 1.0) * max(water_daylight(), 0.35), rim);
+        a = max(a, rim * 0.75);
+    }
+    let wet = wat.lens.y;
+    if (wet > 0.0) {
+        let dims = vec2<f32>(textureDimensions(scene_depth));
+        let uv = frag.xy / dims;
+        let lane = floor(frag.x / 8.0);
+        let lh = hash3(vec3<f32>(lane, 5.0, 1.0));
+        let fall = t * (30.0 + 70.0 * lh);
+        let row = floor((frag.y - fall) / 8.0);
+        let dh = hash3(vec3<f32>(lane, row, 2.0));
+        let drop = step(0.9, dh) * step(0.35, lh);
+        // A trail of thinner water above each drop.
+        let trail = step(0.9, hash3(vec3<f32>(lane, row + 1.0, 2.0))) * step(0.35, lh) * 0.4;
+        let rimv = smoothstep(0.45, 0.75, length((uv - vec2<f32>(0.5)) * vec2<f32>(1.0, 0.8)));
+        let k = max(drop, trail) * 0.28 + rimv * 0.22;
+        let c2 = mix(vec3<f32>(0.36, 0.62, 0.66), vec3<f32>(0.9, 0.97, 1.0), drop);
+        let aw = k * wet;
+        col = mix(col, c2 * max(water_daylight(), 0.4), aw / max(a + aw, 1e-4));
+        a = max(a, aw);
+    }
+    return vec4<f32>(col, a);
 }

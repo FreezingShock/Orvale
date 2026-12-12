@@ -340,6 +340,18 @@ fn river_warp(seed: u64, x: f32, z: f32) -> (f32, f32) {
     )
 }
 
+/// Which way river water runs at (x, z): a unit vector in x and z, downstream, when (x, z) lies in or beside a
+/// river's channel (within 3 blocks of its edge), the larger river first. None away from rivers. Read by the renderer
+/// to move the water's surface with the current.
+pub fn river_flow(seed: u64, x: f32, z: f32) -> Option<(f32, f32)> {
+    let (wx, wz) = river_warp(seed, x, z);
+    crate::rivernet::nearest(seed, wx, wz)
+        .into_iter()
+        .flatten()
+        .find(|n| n.d < n.half + 3.0)
+        .map(|n| n.dir)
+}
+
 /// Rivers at (x, z), from the drainage network (`rivernet`): streams run down from the hills, join at angles into
 /// larger rivers, and reach the sea or a lake. Each river is a channel cut under its own water level, which steps
 /// down along the course and never rises. A valley slopes down to it from either side.
@@ -439,9 +451,16 @@ fn carve_one(h: f32, cut: RiverCut, mountains: f32, fade: f32) -> f32 {
 
 /// The levee: just outside a channel (where no water stands) the ground rises to a block over the river's water, so
 /// a river held above a hollow never spills into it.
+///
+/// A river at the sea's level needs none: the only ground under its water there is the sea's own bed, which holds the
+/// same water. A levee there stood as a thin dry strip between the river and the sea, with foam on both sides.
 fn levee(g: f32, cut: &RiverCut) -> f32 {
+    let top_block = crate::terrain::water_top(cut.level);
+    if top_block <= crate::SEA {
+        return g;
+    }
     let lift = smoothstep(6.0, 2.5, cut.past);
-    let top = crate::terrain::water_top(cut.level) as f32 + 1.2;
+    let top = top_block as f32 + 1.2;
     g + (top - g).max(0.0) * lift
 }
 
@@ -449,6 +468,32 @@ fn levee(g: f32, cut: &RiverCut) -> f32 {
 mod tests {
     use super::*;
     use crate::SEA;
+
+    #[test]
+    fn a_river_at_the_sea_level_raises_no_levee_but_a_higher_one_does() {
+        // Just outside the channel, over ground a block and a half under the sea (the sea's own bed).
+        let at_sea = RiverCut {
+            depth: 2.0,
+            past: 3.0,
+            valley: 30.0,
+            level: SEA as f32,
+            ..RiverCut::NONE
+        };
+        let bed = SEA as f32 - 1.5;
+        assert_eq!(
+            levee(bed, &at_sea),
+            bed,
+            "no dry strip between a sea-level river and the sea"
+        );
+        let above = RiverCut {
+            level: SEA as f32 + 4.0,
+            ..at_sea
+        };
+        assert!(
+            levee(bed, &above) > bed,
+            "a river held over a hollow still gets its bank"
+        );
+    }
 
     #[test]
     fn terraces_keep_the_order_of_heights() {

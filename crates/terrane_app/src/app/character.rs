@@ -234,14 +234,19 @@ impl App {
             open: self.surround.open,
             water: self.surround.water,
             leaves: self.surround.leaves,
-            underwater: self.surround.underwater,
+            // The body's own test, every frame: the world's look-around comes only twice a second, and the sound
+            // must turn with the picture as the head crosses the surface.
+            underwater: self.player.body.submerged,
         };
+        self.audio
+            .set_muffle(if self.player.body.submerged { 1.0 } else { 0.0 });
         let mut cues = std::mem::take(&mut self.step_cues);
         cues.clear();
         self.ambience.update(&scene, &mut cues);
         let ambient = self.settings.ambient_gain();
         for cue in &cues {
-            self.audio.play_panned(cue.sound, ambient * cue.gain, cue.pan);
+            self.audio
+                .play_panned(cue.sound, ambient * cue.gain, cue.pan);
         }
         self.step_cues = cues;
     }
@@ -928,6 +933,7 @@ impl App {
                 self.draw_creatures(&mut frame);
                 let body = &self.player.body;
                 frame.particles(&self.character.particles, self.player.pos);
+                frame.particles(&self.water_fx.pool, self.player.pos);
                 let (stamina, exhausted) = (body.stamina, body.exhausted);
                 if self.sleep.is_none() {
                     self.first_person_hand(&mut frame);

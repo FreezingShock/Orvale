@@ -893,6 +893,7 @@ pub fn keep_water_tops(m: &mut Mesh) {
         keep(m.water[at - 1])
     });
     m.water.retain(|&q| keep(q));
+    m.water_falls.clear();
 }
 
 /// Marks every solid quad that lies on a walled chunk face (`open`) with `SEAM_WALL_BIT`. Those walls stand

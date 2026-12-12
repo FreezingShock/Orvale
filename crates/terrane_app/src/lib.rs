@@ -54,6 +54,7 @@ pub mod startup;
 pub mod test_fault;
 pub mod toast;
 pub mod water;
+pub mod water_fx;
 pub mod worker;
 
 #[cfg(test)]

@@ -41,6 +41,9 @@ mod silent {
         /// Does nothing: this build has no sound output.
         pub fn tick(&mut self) {}
 
+        /// Does nothing: this build has no sound output.
+        pub fn set_muffle(&mut self, _amount: f32) {}
+
         /// Always 0: this build makes no clips.
         pub fn warmed(&self) -> usize {
             0
@@ -55,8 +58,84 @@ mod with_device {
     use super::super::{limit::Limiter, limit::KEYS, synth::Rng, Sound, RATE};
     use rodio::{buffer::SamplesBuffer, DeviceSinkBuilder, MixerDeviceSink, Source};
     use std::num::NonZero;
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Arc;
     use std::time::Instant;
+
+    /// The cutoff a full muffle brings every sound down to, in Hz: what is left of the world heard from under water.
+    const MUFFLED_HZ: f32 = 520.0;
+    /// The level a full muffle leaves: under water the world is quieter as well as duller.
+    const MUFFLED_GAIN: f32 = 0.55;
+    /// How fast a play's own muffle follows the shared target, per second: about a quarter second to cross over.
+    const MUFFLE_RATE: f32 = 9.0;
+
+    /// A play wrapped in a low-pass filter whose depth follows the shared muffle target (`Audio::set_muffle`) as it
+    /// plays, so a sound already sounding dulls when the head goes under and clears when it comes up. Two one-pole
+    /// stages per channel (12 dB an octave): soft and cheap, a handful of multiplies a sample.
+    struct Muffled<S> {
+        inner: S,
+        target: Arc<AtomicU32>,
+        /// This play's own eased muffle, 0 (open) to 1 (full).
+        amount: f32,
+        /// Filter state, two stages for each of two channels.
+        state: [[f32; 2]; 2],
+        channel: usize,
+        rate: f32,
+    }
+
+    impl<S: Source> Muffled<S> {
+        fn new(inner: S, target: Arc<AtomicU32>) -> Self {
+            let amount = f32::from_bits(target.load(Ordering::Relaxed));
+            let rate = inner.sample_rate().get() as f32;
+            Self {
+                inner,
+                target,
+                amount,
+                state: [[0.0; 2]; 2],
+                channel: 0,
+                rate,
+            }
+        }
+    }
+
+    impl<S: Source> Iterator for Muffled<S> {
+        type Item = f32;
+        fn next(&mut self) -> Option<f32> {
+            let x = self.inner.next()?;
+            let ch = self.channel.min(1);
+            self.channel = (self.channel + 1) % (self.inner.channels().get() as usize).max(1);
+            if ch == 0 {
+                let goal = f32::from_bits(self.target.load(Ordering::Relaxed));
+                self.amount += (goal - self.amount) * (MUFFLE_RATE / self.rate).min(1.0);
+            }
+            if self.amount < 1e-3 {
+                self.state[ch] = [x, x];
+                return Some(x);
+            }
+            // The cutoff slides from the top of hearing down to MUFFLED_HZ on a log scale.
+            let hz = 18_000.0 * (MUFFLED_HZ / 18_000.0).powf(self.amount);
+            let a = 1.0 - (-std::f32::consts::TAU * hz / self.rate).exp();
+            let st = &mut self.state[ch];
+            st[0] += a * (x - st[0]);
+            st[1] += a * (st[0] - st[1]);
+            Some(st[1] * (1.0 - (1.0 - MUFFLED_GAIN) * self.amount))
+        }
+    }
+
+    impl<S: Source> Source for Muffled<S> {
+        fn current_span_len(&self) -> Option<usize> {
+            self.inner.current_span_len()
+        }
+        fn channels(&self) -> rodio::ChannelCount {
+            self.inner.channels()
+        }
+        fn sample_rate(&self) -> rodio::SampleRate {
+            self.inner.sample_rate()
+        }
+        fn total_duration(&self) -> Option<std::time::Duration> {
+            self.inner.total_duration()
+        }
+    }
 
     /// What a queued request carries: its level, its pitch as a playback speed, and its place left to right.
     #[derive(Clone, Copy)]
@@ -84,6 +163,8 @@ mod with_device {
         last: Box<[u8; KEYS]>,
         /// The clock the limiter counts in: seconds since the audio opened.
         started: Instant,
+        /// The muffle every play follows (f32 bits, 0 open to 1 under water), see `set_muffle`.
+        muffle: Arc<AtomicU32>,
     }
 
     impl Audio {
@@ -117,7 +198,15 @@ mod with_device {
                 rng: Rng::new(0x5EED_0A7D),
                 last: Box::new([u8::MAX; KEYS]),
                 started: Instant::now(),
+                muffle: Arc::new(AtomicU32::new(0f32.to_bits())),
             }
+        }
+
+        /// How muffled the world sounds, 0 (open air) to 1 (head under water). Every play, the ones already sounding
+        /// too, eases to it over about a quarter second.
+        pub fn set_muffle(&mut self, amount: f32) {
+            self.muffle
+                .store(amount.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
         }
 
         /// Asks for one sound at `gain`, the level of its category from the settings (0 to 1). The sound may start
@@ -144,10 +233,11 @@ mod with_device {
                 clips,
                 rng,
                 last,
+                muffle,
                 ..
             } = self;
             limit.request(sound, play, now, &mut |s, p| {
-                start(sink, clips, rng, last, s, p)
+                start(sink, clips, rng, last, muffle, s, p)
             });
         }
 
@@ -163,9 +253,10 @@ mod with_device {
                 clips,
                 rng,
                 last,
+                muffle,
                 ..
             } = self;
-            limit.pump(now, &mut |s, p| start(sink, clips, rng, last, s, p));
+            limit.pump(now, &mut |s, p| start(sink, clips, rng, last, muffle, s, p));
         }
 
         /// How many clips the background warm-up has made so far.
@@ -185,6 +276,7 @@ mod with_device {
         clips: &Shared,
         rng: &mut Rng,
         last: &mut [u8; KEYS],
+        muffle: &Arc<AtomicU32>,
         sound: Sound,
         play: Play,
     ) {
@@ -211,10 +303,9 @@ mod with_device {
             samples.push(x * l);
             samples.push(x * r);
         }
-        sink.mixer().add(
-            SamplesBuffer::new(channels, rate, samples)
-                .speed(play.speed)
-                .amplify(play.gain.min(1.0)),
-        );
+        let source = SamplesBuffer::new(channels, rate, samples)
+            .speed(play.speed)
+            .amplify(play.gain.min(1.0));
+        sink.mixer().add(Muffled::new(source, Arc::clone(muffle)));
     }
 }

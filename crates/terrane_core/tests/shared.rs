@@ -37,6 +37,7 @@ fn same(a: &Mesh, b: &Mesh) -> bool {
         && a.water_corners == b.water_corners
         && a.water_depths == b.water_depths
         && a.water_ramps == b.water_ramps
+        && a.water_falls == b.water_falls
 }
 
 /// Each chunk of the view meshed one at a time with `mesh_seams`: the reference every other path must match.
