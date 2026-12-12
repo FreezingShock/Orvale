@@ -352,6 +352,10 @@ pub struct Hud {
     /// draws it (true from the open until the creative face is chosen).
     pub station: Option<orvale_core::gameplay::station::Station>,
     pub station_shown: bool,
+    /// Every chest and furnace in the world with what it holds (`orvale_core::containers`), and the one whose menu the
+    /// Pack is open on. The app ticks, saves and loads the map; the block menu draws and edits it.
+    pub containers: orvale_core::containers::Containers,
+    pub container_at: Option<orvale_core::containers::Pos>,
     /// The bag slot of the gear the block menu works on, and, for the anvil's second job, the slot given up.
     pub station_slot: Option<usize>,
     /// The enchanting table's picked row and level, as indexes into the offers the game lists.
@@ -705,12 +709,27 @@ impl Hud {
     /// A right-click on block `id`: opens its menu when the block is a station. `None` when it is not one (the click
     /// goes on to place a block). `Some(grab)` when it opened: `Some(true)` when the Pack was shut and has opened, so
     /// the app takes the mouse off the world; `None` inside when the Pack was already open.
-    pub fn use_block(&mut self, id: BlockId) -> Option<Option<bool>> {
+    pub fn use_block(&mut self, id: BlockId, cell: [i32; 3]) -> Option<Option<bool>> {
+        use orvale_core::containers::{Container, Kind};
         use orvale_core::gameplay::station::Station;
+        if let Some(kind) = Kind::of_block(id) {
+            // A chest or furnace opens its own contents, made empty the first time it is opened.
+            let c = self
+                .containers
+                .entry(cell)
+                .or_insert_with(|| Container::new(kind));
+            if c.kind != kind {
+                *c = Container::new(kind);
+            }
+            self.station = None;
+            self.container_at = Some(cell);
+            return Some(self.open_station_face());
+        }
         let station = Station::of_block(id)?;
         let opened = if station.is_workbench() {
             // The crafting table is the book's Workbench page: the book turns to it the next frame it draws.
             self.book_jump = Some(BENCH_JUMP);
+            self.container_at = None;
             if self.pack_open && self.face == Face::Book {
                 None
             } else if self.pack_open {
@@ -722,20 +741,35 @@ impl Hud {
             }
         } else {
             self.station = Some(station);
-            self.station_shown = true;
-            self.station_slot = None;
-            self.station_row = 0;
-            self.station_level = 1;
-            self.station_note = None;
-            if self.pack_open {
-                self.set_face(Face::Station);
-                None
-            } else {
-                self.open_face(Face::Station);
-                Some(true)
-            }
+            self.container_at = None;
+            self.open_station_face()
         };
         Some(opened)
+    }
+
+    /// The chest or furnace the Pack is showing now: its place, or `None` when the Pack shows anything else.
+    pub fn open_container(&self) -> Option<orvale_core::containers::Pos> {
+        if self.pack_open && self.face == Face::Station && self.station_shown {
+            self.container_at
+        } else {
+            None
+        }
+    }
+
+    /// Resets the block menu's picks and shows the Station face (the shared well). Returns what `use_block` returns.
+    fn open_station_face(&mut self) -> Option<bool> {
+        self.station_shown = true;
+        self.station_slot = None;
+        self.station_row = 0;
+        self.station_level = 1;
+        self.station_note = None;
+        if self.pack_open {
+            self.set_face(Face::Station);
+            None
+        } else {
+            self.open_face(Face::Station);
+            Some(true)
+        }
     }
 
     /// Opens the Pack on `face`. When the Pack is already on screen (open, or still fading out) the face morphs in
@@ -2160,6 +2194,23 @@ pub fn shift_click(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Sl
     }
     if pouch_shift(ctx, hud, profile, slot) {
         return true;
+    }
+    // With a chest or furnace open, a material in the bag goes into it (the rules are `containers`): the click is
+    // taken even when nothing fits, so it does not also shuffle the stack between the hotbar and the bag.
+    if let (Some(at), Slot::Bag(_) | Slot::Hotbar(_)) = (hud.open_container(), slot) {
+        if let Some(a) = slots::bag_of(slot, profile) {
+            if matches!(profile.inventory.get(a), Some(Stack::Material { .. })) {
+                let moved = hud
+                    .containers
+                    .get_mut(&at)
+                    .map_or(0, |c| c.shift_from_bag(&mut profile.inventory, a));
+                if moved > 0 {
+                    hud.cues.push(orvale_core::sound::Event::SlotClick);
+                    hud.pops.push((slot, 0.0));
+                }
+                return true;
+            }
+        }
     }
     if let Some(a) = slots::bag_of(slot, profile) {
         if shift_equip(ctx, hud, profile, a) {

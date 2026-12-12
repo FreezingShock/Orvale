@@ -118,6 +118,12 @@ impl App {
                 .map(held_name);
             self.item_title.update(dt, sel, name.as_deref());
         }
+        // Furnaces burn on game time, lit or not, whether or not their menu is open.
+        orvale_core::containers::furnace::tick_all(
+            &mut self.hud.containers,
+            &mut self.furnace_carry,
+            dt,
+        );
         self.update_player(dt);
         {
             let now = self.started.elapsed().as_secs_f32();
@@ -433,6 +439,21 @@ impl App {
                                 now,
                                 self.capture.is_none(),
                             );
+                        }
+                    }
+                    // A broken chest or furnace spills what it held.
+                    if orvale_core::containers::Kind::of_block(block).is_some() {
+                        if let Some(mut held) = self.hud.containers.remove(&cell) {
+                            let ground = Vec3::new(
+                                cell[0] as f32 + 0.5,
+                                cell[1] as f32,
+                                cell[2] as f32 + 0.5,
+                            );
+                            for (n, stack) in held.take_all().into_iter().enumerate() {
+                                let a = n as f32 * 2.399;
+                                let off = Vec3::new(a.cos(), 0.0, a.sin()) * 0.25;
+                                self.hud.spawn_from(stack, ground, ground + off, now);
+                            }
                         }
                     }
                     let collision = &self.collision;

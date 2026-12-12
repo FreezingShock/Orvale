@@ -1,0 +1,68 @@
+# Chest menu: place a chest on the spawn paving, right-click it to open its menu, put materials in with shift-click,
+# take one out with a click. The furnace has its own script, `containers_furnace.input` (a scripted run that opens one
+# block menu after another loses its pointer after the second open, so each menu gets its own run).
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Delete saves/ first (an earlier run's blocks stay in it). Headless runs never write a save, so contents do not persist.
+# Bugs this catches: a chest or furnace that places but does not open, a shift-click that does not move the stack, a
+# stack that is lost between the bag and the block, a furnace that does not smelt or show its bars.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+give chest 1
+give cobble 30
+give orvale:oak_log 20
+give orvale:iron_bars 8
+give orvale:coal 6
+wait 10
+expect count cobble 30
+# 1. Place the chest ahead, face it, right-click: the Pack opens on the chest face.
+stand -6.6 55 0.5 -1.5708 -0.9
+wait_ms 3000
+key tap Digit1
+wait 5
+click right
+wait_ms 2000
+stand -6.6 55 0.5 -1.5708 -0.9
+wait_ms 2500
+expect aimed chest
+click right
+wait_ms 1800
+expect pack open
+shot container_1_chest_empty
+# 2. Shift-click the cobble on the hotbar (key 2): it moves into the chest. Then click the chest slot: it comes back.
+mouse move 472 585
+wait 3
+key down ShiftLeft
+click left
+wait 3
+key up ShiftLeft
+wait_ms 800
+expect count cobble 0
+shot container_2_chest_cobble
+mouse move 415 190
+wait 3
+shot container_3_chest_hover
+click left
+wait_ms 800
+expect count cobble 30
+# Put the logs and iron bars in for the shots, then close.
+mouse move 528 585
+wait 3
+key down ShiftLeft
+click left
+wait 3
+mouse move 584 585
+click left
+wait 3
+key up ShiftLeft
+wait_ms 800
+shot container_4_chest_filled
+key tap Escape
+wait_ms 1500
+expect pack closed
+log done
+quit
