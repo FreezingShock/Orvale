@@ -569,11 +569,11 @@ impl Creatures {
     }
 
     /// Arrows in flight or stuck, as the app draws them: where (between the last two ticks) and which way.
-    pub fn arrows(&self) -> impl Iterator<Item = ([f32; 3], [f32; 3])> + '_ {
+    pub fn arrows(&self) -> impl Iterator<Item = ([f32; 3], [f32; 3], f32)> + '_ {
         let alpha = self.alpha();
         self.arrows
             .iter()
-            .map(move |a| (a.shown(alpha), a.shown_dir()))
+            .map(move |a| (a.shown(alpha), a.shown_dir(), a.shown_size()))
     }
 
     /// The player looses `a` (from `Arrow::fired`). The oldest of the player's arrows goes if too many are out.

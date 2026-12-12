@@ -2823,9 +2823,12 @@ impl App {
         figures.extend(
             self.creatures
                 .arrows()
-                .map(|(at, dir)| crate::crowd::Figure {
+                .map(|(at, dir, size)| crate::crowd::Figure {
                     model: arrow_model,
-                    pose: orvale_core::creatures::humanoid::arrow_pose(dir),
+                    pose: terrane_core::anim::Pose {
+                        size,
+                        ..orvale_core::creatures::humanoid::arrow_pose(dir)
+                    },
                     feet: Vec3::from(at),
                     flash: 0.0,
                     radius: 0.0,

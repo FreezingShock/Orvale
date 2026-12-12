@@ -61,3 +61,7 @@ Made: the loosed arrow now starts at the middle of the nocked arrow as last draw
 Verified: orvale_core tests (968) incl. two new ones; filmstrip on lavapipe shows the arrow leaving the hand and flying toward the crosshair with no gap.
 Not verified: real GPU or Mac; live feel at 60 fps; the arrow turns about 180 degrees in 0.1 s because Nate's chosen pose has the arrow point at the player.
 Next: live check; maybe swap the arrow rig shaft colour to match the nocked arrow.
+
+## Release size fix (PC check of #1140)
+Made: a loosed arrow was drawn at full world size right at the camera, so its fletching looked huge beside the hand view. `Pose.size` (whole-figure size, default 1) and `Arrow::shown_size()`: it starts at half the nocked arrow's length and grows to full over 0.12 s. Frames: /mnt/project-files/bows/release_scaled.png.
+Verified: lavapipe filmstrip, tests. Not verified: real GPU.
