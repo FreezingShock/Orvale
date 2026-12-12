@@ -46,6 +46,10 @@ Sound (`crates/orvale_core/src/sound/`):
   thread's `scan` of open sky, water and foliage, sent twice a second as `Cmd::Listen` / `Msg::Surround`) and starts
   beds (wind, gale, leaves, water, cave, underwater: 3 s clips under a sine window, a copy every 1.5 s) and spots
   (three birdsongs, cricket, owl, frog, woodpecker, gull, drip) at rates by place and hour. Pure and tested.
+- `creatures.rs`: creature sounds as `Sound::Creature(Creature)`: sheep (call, hurt, death, shear), zombie (groan, hurt,
+  death), skeleton (rattle, hurt, death), bow_shoot, arrow_hit, mob_burn. Calls are voiced (a gliding, quavering
+  fundamental plus 7 harmonics weighted to a formant, and breath noise), not single sines. The app plays them where the
+  creature stands with `play_panned`; how often a creature calls is the creature code's job.
 - `events.rs`: the event table. `Event` names what happened; `sound_for` says what it sounds like. Add a game event here, not in the app.
 - `cache.rs`: the clip cache, 16-bit samples. Each sound has 4 variants (playback never repeats the last one), footsteps and landings have 4 loudness buckets. `warm` renders everything on a background thread (`sound_prewarm`, on by default).
 - `limit.rs`: voice limits. How many sounds may play at once, and how soon the same sound may start again. A dropped sound

@@ -38,6 +38,8 @@ pub fn cooldown(sound: Sound) -> f32 {
         // Bed copies start every 1.5 s by design; spots are spaced by the ambience itself.
         Sound::Bed(_) => 1.0,
         Sound::Spot(_) => 0.3,
+        // A herd can call together; this only stops one key stacking within a frame or two.
+        Sound::Creature(_) => 0.06,
         // Presses come at most every 0.25 s (buttons::COOLDOWN); this only guards a double request.
         Sound::Press(_) | Sound::Refused | Sound::Ui(_) => 0.1,
     }

@@ -12,6 +12,7 @@
 //! cave air under everything, with birds, crickets, frogs and drips by biome, hour and season.
 pub mod ambient;
 pub mod cache;
+pub mod creatures;
 pub mod events;
 pub mod limit;
 /// The output device. Real output with the `playback` feature; a silent stub without it.
@@ -28,6 +29,7 @@ use terrane_core::registry::Material;
 use voices::Touch;
 
 pub use ambient::{scan, Ambience, Bed, Scene, Spot, Surround};
+pub use creatures::Creature;
 pub use events::{sound_for, Event};
 pub use steps::{Cue, Footsteps, Gait};
 pub use synth::RATE;
@@ -185,6 +187,8 @@ pub enum Sound {
     Refused,
     /// An interface sound from `ui`, usually reached through `events::sound_for`.
     Ui(Ui),
+    /// A creature's call, hurt or death, or a bow and arrow, from `creatures`. Played where the creature is.
+    Creature(Creature),
 }
 
 /// The chime of each button, low to high along the line: a major pentatonic run from A4.
@@ -214,6 +218,7 @@ const K_WHOOSH: usize = 106;
 const K_UI: usize = 112;
 const K_BED: usize = 160;
 const K_SPOT: usize = 168;
+const K_CREATURE: usize = 178;
 
 impl Sound {
     /// Which sound this is. Two sounds with the same key are the same sound, for the limits in `limit`.
@@ -234,6 +239,7 @@ impl Sound {
             Sound::Ui(u) => K_UI + u.index(),
             Sound::Bed(b) => K_BED + b as usize,
             Sound::Spot(sp) => K_SPOT + sp as usize,
+            Sound::Creature(c) => K_CREATURE + c as usize,
         }
     }
 
@@ -297,6 +303,7 @@ impl Sound {
             Sound::Bed(b) => ambient::bed_parts(b),
             Sound::Spot(sp) => ambient::spot_parts(sp),
             Sound::Ui(u) => u.parts(),
+            Sound::Creature(c) => c.parts(),
             Sound::Press(i) => {
                 let hz = PRESS_HZ[(i as usize).min(5)];
                 vec![
@@ -378,6 +385,7 @@ pub fn clip(sound: Sound, seed: u64) -> Vec<f32> {
         Sound::Press(_) => (0.5, 1.0),
         Sound::Refused => (0.4, 1.0),
         Sound::Ui(_) => (0.9, 1.0),
+        Sound::Creature(_) => (1.0, 1.0),
     };
     render(&parts, &mut rng, gain, decay)
 }
@@ -595,6 +603,7 @@ pub fn names() -> impl Iterator<Item = &'static str> {
         .chain(&SPOT_NAMES)
         .copied()
         .chain(Ui::ALL.iter().map(|u| u.name()))
+        .chain(Creature::ALL.iter().map(|c| c.name()))
 }
 
 impl Sound {
@@ -617,6 +626,7 @@ impl Sound {
             Sound::Bed(b) => BED_NAMES[b as usize],
             Sound::Spot(sp) => SPOT_NAMES[sp as usize],
             Sound::Ui(u) => u.name(),
+            Sound::Creature(c) => c.name(),
         }
     }
 }
