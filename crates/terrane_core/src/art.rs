@@ -68,6 +68,9 @@ pub enum Pattern {
     Plaster = 23,
     /// Dark fibrous ground with short streaks (accent).
     Fibre = 24,
+    /// A workbench side (base: planks, accent: the dark corner posts and apron, second accent unused): a saw and a
+    /// hammer hang on the planks between two posts, under a dark top apron.
+    Workbench = 25,
 }
 
 /// How a block looks: its colours, a pattern per face group, and three tuning bytes.

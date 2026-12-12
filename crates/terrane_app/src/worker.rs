@@ -1379,6 +1379,16 @@ fn place_block(
         remesh(sent, cell);
         return Some(cell);
     }
+    // An anvil stands in any open cell and turns its long side across the player's view.
+    if orvale_core::models::is_anvil(block) {
+        let placed = orvale_core::models::anvil_for_look(dir);
+        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
+    }
     // A fence stands in any open cell: it needs nothing under it.
     if orvale_core::carpentry::is_fence(block) {
         if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, block) {

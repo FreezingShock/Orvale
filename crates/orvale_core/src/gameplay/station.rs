@@ -67,6 +67,8 @@ impl Station {
     /// The station a block id is, if it is one.
     pub fn of_block(id: BlockId) -> Option<Station> {
         let name = blocks::def(id)?.name;
+        // The anvil's second orientation (`anvil_z`) is the same station.
+        let name = if name == "anvil_z" { "anvil" } else { name };
         ALL.into_iter().find(|s| s.block_name() == name)
     }
 

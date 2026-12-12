@@ -473,6 +473,62 @@ fn pattern(
                 out.rgb = a2;
             }
         }
+        Pattern::Workbench => {
+            let (x, y) = (lt[0], lt[1]);
+            const METAL: [f32; 3] = [0.66, 0.70, 0.80];
+            if y >= 13 {
+                // The apron: dark, with a shadow row under it.
+                out.rgb = mul(a1, lean(steps(th(tx, ty, s + 231), 3.0, 0.9, 1.08)));
+                if y == 13 {
+                    out.rgb = scale(out.rgb, 0.78);
+                }
+            } else if x <= 2 || x >= 13 {
+                // The posts: dark and vertical, lit on the outer edge, shaded on the inner one.
+                out.rgb = mul(a1, lean(steps(th(tx, 0, s + 232), 3.0, 0.92, 1.06)));
+                if x == 0 || x == 15 {
+                    out.rgb = scale(out.rgb, 1.12);
+                }
+                if x == 2 || x == 13 {
+                    out.rgb = scale(out.rgb, 0.8);
+                }
+            } else {
+                // Planks run up, four texels wide, with a seam between them.
+                let board = (x - 3) / 4;
+                out.rgb = mul(base, lean(0.95 + 0.10 * th(board, 0, s + 233)));
+                if (x - 3) % 4 == 3 {
+                    out.rgb = scale(out.rgb, 0.86);
+                }
+                if th(x, y / 3, s + 234) > 0.8 {
+                    out.rgb = scale(out.rgb, 0.93);
+                }
+                let handle = mul(a1, lean(1.0));
+                let inside =
+                    |x0: i32, x1: i32, y0: i32, y1: i32| x >= x0 && x <= x1 && y >= y0 && y <= y1;
+                // The saw: a handle at the left, a blade with teeth under it.
+                if inside(3, 4, 10, 11) {
+                    out.rgb = handle;
+                }
+                if inside(5, 12, 10, 11) {
+                    out.rgb = METAL;
+                    if y == 10 {
+                        out.rgb = scale(METAL, 0.8);
+                    }
+                }
+                if inside(5, 12, 9, 9) && x % 2 == 1 {
+                    out.rgb = scale(METAL, 0.8);
+                }
+                // The hammer: a handle and a head across its top.
+                if inside(8, 9, 2, 4) {
+                    out.rgb = handle;
+                }
+                if inside(6, 11, 5, 6) {
+                    out.rgb = METAL;
+                    if y == 5 {
+                        out.rgb = scale(METAL, 0.8);
+                    }
+                }
+            }
+        }
         Pattern::Fibre => {
             out.rgb = soil(t, base, a2, base, s);
             let run = th(tx / 4, ty, s + 221);

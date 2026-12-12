@@ -294,10 +294,21 @@ pub const TERRAIN2_SLABS: [(&str, &str, &str); 2] = [
 ];
 /// The station blocks (12 Dec 2026): a right-click opens a block menu (`gameplay::station`). They come last of all,
 /// after the second terrain set and its slabs, so no id above moves.
-pub const STATION_DEFS: [BlockDef; 3] = [
+pub const STATION_DEFS: [BlockDef; 4] = [
     BlockDef::cube("crafting_table", [168, 122, 74], 1.4, Material::Wood),
-    BlockDef::cube("anvil", [78, 82, 98], 3.0, Material::Stone),
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube("anvil", [78, 82, 98], 3.0, Material::Stone)
+    },
     BlockDef::cube("enchanting_table", [92, 64, 124], 3.0, Material::Stone),
+    // The anvil is a fine-voxel model (`models::anvil`): `anvil` has its long axis along x, `anvil_z` along z.
+    BlockDef {
+        name: "anvil_z",
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube("anvil", [78, 82, 98], 3.0, Material::Stone)
+    },
 ];
 /// The stairs: 15 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
 /// times half (bottom, then top = upside down). The first state of each material is the item: a bag holds the south
@@ -971,7 +982,7 @@ mod tests {
             "calcite_stair_west_top"
         );
         assert_eq!(DEFS[DEFS.len() - st - 1].name, "calcite_slab_top");
-        assert_eq!(DEFS[DEFS.len() - 1].name, "enchanting_table");
+        assert_eq!(DEFS[DEFS.len() - 1].name, "anvil_z");
         assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");
         // The farming blocks come after the logs, and the crop stages after them.
         assert_eq!(
