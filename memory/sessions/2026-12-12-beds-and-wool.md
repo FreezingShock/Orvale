@@ -27,3 +27,7 @@
 
 ## Next
 - Sound lane: bed lie-down / wake events to replace the placeholders. Sheep and shearing; dye items; beds in villages.
+
+## Follow-up (bed sounds)
+- Lying down and waking now play `Event::BedLieDown` / `Event::BedWake` from the sound lane (#1051) instead of the
+  item drop / pickup placeholders. Built; not heard on a real machine.

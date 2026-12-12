@@ -1614,8 +1614,8 @@ impl App {
             self.bed_line(r.message());
             return;
         }
-        // Lie-down rustle: a stand-in until the sound lane adds bed events (`sound::Event`).
-        self.play_event(orvale_core::sound::Event::ItemDrop);
+        // Lie-down rustle.
+        self.play_event(orvale_core::sound::Event::BedLieDown);
         self.sleep = Some(s);
     }
 
@@ -1636,8 +1636,8 @@ impl App {
                 self.sky.time = sleep::morning(&self.sky.time, &self.sky.cal);
             }
             Step::Up => {
-                // Getting-up rustle: a stand-in until the sound lane adds bed events.
-                self.play_event(orvale_core::sound::Event::ItemPickup);
+                // Getting-up rustle.
+                self.play_event(orvale_core::sound::Event::BedWake);
                 let (yaw, pitch) = s.wake_view();
                 self.player.yaw = yaw;
                 self.player.pitch = pitch;
