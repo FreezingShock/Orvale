@@ -1502,6 +1502,13 @@ pub fn show(
             &hotbar_look(),
         );
     }
+    if std::env::var_os("TERRANE_DAMAGE_LAB").is_some() {
+        let p = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("damage_lab"),
+        ));
+        crate::damage_num::lab(&p, screen);
+    }
     // The damage label: the health lost in the latest hit, rising from the bar and fading.
     if hud.vitals.label > 0.0
         && hud.vitals.label_age < orvale_core::health::LABEL_TIME
@@ -1509,18 +1516,22 @@ pub fn show(
     {
         let t = (hud.vitals.label_age / orvale_core::health::LABEL_TIME).clamp(0.0, 1.0);
         let bar = health::row_rects(hotbar_rect(screen))[0];
-        let pos = egui::pos2(bar.center().x, bar.top() - 4.0 - 18.0 * t);
-        let alpha = ((1.0 - t) * 255.0) as u8;
-        ctx.layer_painter(egui::LayerId::new(
+        let p = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
             egui::Id::unique("damage_label"),
-        ))
-        .text(
-            pos,
-            egui::Align2::CENTER_BOTTOM,
-            format!("-{:.0}", hud.vitals.label),
-            egui::FontId::proportional(15.0),
-            egui::Color32::from_rgba_unmultiplied(0xFF, 0x7A, 0x6A, alpha),
+        ));
+        crate::damage_num::paint(
+            &p,
+            egui::pos2(bar.center().x, bar.top() - 14.0),
+            screen.height(),
+            &crate::damage_num::Number {
+                text: &format!("-{:.0}", hud.vitals.label),
+                kind: crate::damage_num::Kind::Hurt,
+                age: t,
+                seed: hud.vitals.label as u32,
+                life: orvale_core::health::LABEL_TIME,
+                far: false,
+            },
         );
     }
     // A sleep darkens the whole screen, HUD and all, into the night shade, with a quiet line on how to get up.
