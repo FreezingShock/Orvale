@@ -669,11 +669,17 @@ impl Life {
                     put(
                         &mut self.out,
                         c.pos,
-                        0.085 + 0.035 * on,
+                        0.06 + 0.03 * on,
                         c.rgb,
                         a * on,
                         true,
                     );
+                    self.halos.push(Halo {
+                        pos: c.pos,
+                        radius: 0.28 + 0.22 * on,
+                        rgb: c.rgb,
+                        strength: 0.5 * a * on,
+                    });
                 }
                 Kind::Mote => {
                     // Fade in and out over the life; twinkle.

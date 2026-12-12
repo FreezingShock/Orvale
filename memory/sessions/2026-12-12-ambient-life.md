@@ -7,6 +7,7 @@
   - Sun motes by day: more under foliage, more with a low sun (morning, evening), fewer in rain.
   - Butterflies by day in spring and summer (meadow first). Birds by day (all seasons, fewer in winter): sit, hop and peck, and fly off flapping when the player walks near (3.2 blocks) or runs (9 blocks).
 - Glue in `terrane_app/src/app/character.rs` (`ambient_life`), drawn beside the water particles. Toggles: `TERRANE_AMBIENT=off|0..1`, `TERRANE_AMBIENT_RANGE`, `TERRANE_AMBIENT_LOG`.
+- Drift comes from the real wind (`Wind::pack`, #1113): direction and strength. Fireflies have a soft glow: `Frame::halo`, a camera-facing round fade (the shadow blob's shader kind) in the firefly's colour, with a small lit core.
 - Caps: 34 fireflies, 34 leaves, 38 motes, 8 butterflies, 5 birds. About 70 cubes in a busy dusk meadow, never above about 330.
 - 6 unit tests (season, biome, rain, scatter, determinism, caps).
 
@@ -16,8 +17,8 @@
 - Headless captures (lavapipe, seeds 7, 2026, 1) in /mnt/project-files/ambient-life/: flying birds with flapping wings, butterflies, fireflies at 21:30, a falling leaf in the autumn wood. Captures use `TERRANE_AMBIENT_RANGE=0.45` to bring the creatures close.
 
 ## Not verified
-- Not seen on a real GPU or running live. Fireflies are lit cubes, not a soft glow: they read as small bright blocks. Judge on the PC.
-- Rain: `Scene::rain` is false everywhere until the weather work lands; wire it and replace `Scene::wind` (a slow made-up breeze from the clock) with the real wind from the reactive plants work.
+- Not seen on a real GPU or running live. The glow is a soft alpha disc (not additive), so it looks right on dark ground but is faint on bright ground. Judge on the PC.
+- Rain: `Scene::rain` is false everywhere until the weather work lands; wire it then.
 - Sun motes are placed by foliage nearby and the sun's height, not from the real shadow map, so they float near trees rather than in measured light shafts.
 - Leaves spawn from a tree-density guess at crown height, not from real leaf blocks, so a few can start in open air above a tree. Critters land on the terrain height, so they ignore buildings.
 - Frame cost on the PC (fps before and after) not measured.
