@@ -46,6 +46,10 @@ pub enum Stat {
     MagicFind,
     Respiration,
     PressureResist,
+    /// Percent of every hit turned aside after Defense (enchants: Sanctum). Capped at `enchant::WARD_CAP`.
+    Ward,
+    /// Percent of fall damage taken off before Defense (enchants: Cushion). Capped at `enchant::FALL_GUARD_CAP`.
+    FallGuard,
     WisdomCombat,
     WisdomMining,
     WisdomForaging,
@@ -96,6 +100,20 @@ pub const REGISTRY: &[Info] = &[
         group: Group::Body,
         text: "Cuts damage taken. Armour adds to it.",
         keep: "Wiki Defense. Effective Health is Health x (1 + Defense / 100).",
+    },
+    Info {
+        stat: Stat::Ward,
+        name: "Ward",
+        group: Group::Body,
+        text: "Turns aside a share of every hit, after Defense.",
+        keep: "Stands in for the wiki's True Defense: a flat share off every hit. From enchants (Sanctum). Cap 60%.",
+    },
+    Info {
+        stat: Stat::FallGuard,
+        name: "Fall Guard",
+        group: Group::Body,
+        text: "Takes a share off fall damage.",
+        keep: "Minecraft's Feather Falling as a stat. From enchants (Cushion). Cap 80%.",
     },
     Info {
         stat: Stat::Strength,
@@ -344,7 +362,12 @@ impl Stat {
 pub fn is_percent(stat: Stat) -> bool {
     matches!(
         stat,
-        Stat::CritChance | Stat::PerfectChance | Stat::XpGain | Stat::PerfectYield
+        Stat::CritChance
+            | Stat::PerfectChance
+            | Stat::XpGain
+            | Stat::PerfectYield
+            | Stat::Ward
+            | Stat::FallGuard
     )
 }
 
@@ -404,6 +427,8 @@ pub fn cap(stat: Stat) -> Option<f32> {
         Stat::FishingSpeed => Some(300.0),
         Stat::MagicFind => Some(900.0),
         Stat::Reach => Some(15.0),
+        Stat::Ward => Some(crate::gameplay::enchant::WARD_CAP),
+        Stat::FallGuard => Some(crate::gameplay::enchant::FALL_GUARD_CAP),
         _ => None,
     }
 }
@@ -429,6 +454,8 @@ pub enum Source {
     Set,
     /// The talismans that count (`gameplay/talisman.rs`).
     Talisman,
+    /// Enchantments on worn gear (`gameplay/enchant.rs`).
+    Enchant,
 }
 
 /// One part of a piece's stat: the stat, where it comes from, its value, and the label a tooltip shows for it.
@@ -452,11 +479,25 @@ pub fn piece_parts(gear: &Gear) -> Vec<Part> {
             label: "base".to_string(),
         })
         .collect();
+    prefix_parts(gear, &mut out);
+    for (stat, value, label) in crate::gameplay::enchant::piece_stats(gear) {
+        out.push(Part {
+            stat,
+            source: Source::Enchant,
+            value,
+            label,
+        });
+    }
+    out
+}
+
+/// A piece's reforge prefix parts, pushed after its item lines.
+fn prefix_parts(gear: &Gear, out: &mut Vec<Part>) {
     let (Some(def), Some(key)) = (gear.def(), gear.prefix) else {
-        return out;
+        return;
     };
     let Some(prefix) = data::prefix(key) else {
-        return out;
+        return;
     };
     let share = prefix.value(def.tier);
     match prefix.kind {
@@ -492,7 +533,6 @@ pub fn piece_parts(gear: &Gear) -> Vec<Part> {
             }
         }
     }
-    out
 }
 
 /// The parts of one stat's total, in order, with zero parts left out. They add up to `Totals::get`.
@@ -518,6 +558,19 @@ pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
     if reforge != 0.0 {
         parts.push((Source::Reforge, reforge));
     }
+    let enchant: f32 = worn_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat && part.source == Source::Enchant)
+        .map(|part| part.value)
+        .sum::<f32>()
+        + crate::gameplay::enchant::profile_stats(profile)
+            .iter()
+            .filter(|p| p.0 == stat)
+            .map(|p| p.1)
+            .sum::<f32>();
+    if enchant != 0.0 {
+        parts.push((Source::Enchant, enchant));
+    }
     let set: f32 = set_bonus_total(profile, stat);
     if set != 0.0 {
         parts.push((Source::Set, set));
@@ -541,6 +594,7 @@ pub fn source_colour(source: Source) -> [u8; 3] {
         Source::Reforge => [190, 140, 255],
         Source::Set => [255, 196, 80],
         Source::Talisman => [120, 230, 160],
+        Source::Enchant => [100, 110, 255],
     }
 }
 
@@ -621,6 +675,8 @@ pub const ICONS: &[(Stat, &str)] = &[
     (Stat::MagicFind, "E01A"),
     (Stat::Respiration, "E01D"),
     (Stat::PressureResist, "E01B"),
+    (Stat::Ward, "E027"),
+    (Stat::FallGuard, "E00E"),
     (Stat::WisdomCombat, "E031"),
     (Stat::WisdomMining, "E031"),
     (Stat::WisdomForaging, "E031"),
@@ -633,6 +689,11 @@ pub const ICONS: &[(Stat, &str)] = &[
 /// The colour of each attribute, from the Minecraft chat palette: red for combat and health, gold for mining,
 /// dark aqua for wisdom, light purple for the Pristine stats. Shadows are darker versions of these.
 pub fn colour(stat: Stat) -> Rgb {
+    chat(stat).rgb()
+}
+
+/// A stat's chat colour (its `&` code is `chat(stat).code()`), for tagged text such as enchant lines.
+pub fn chat(stat: Stat) -> crate::chat_palette::Chat {
     use crate::chat_palette::Chat::*;
     match stat {
         Stat::Health | Stat::Strength => Red,
@@ -649,6 +710,8 @@ pub fn colour(stat: Stat) -> Rgb {
         Stat::MagicFind => LightPurple,
         Stat::Respiration => Blue,
         Stat::PressureResist => Gray,
+        Stat::Ward => White,
+        Stat::FallGuard => Aqua,
         Stat::WisdomCombat
         | Stat::WisdomMining
         | Stat::WisdomForaging
@@ -658,7 +721,6 @@ pub fn colour(stat: Stat) -> Rgb {
         | Stat::WisdomCarpentry => DarkAqua,
         Stat::XpGain => DarkAqua,
     }
-    .rgb()
 }
 
 /// One set bonus row: how many pieces of the set must be worn, the attribute it raises and by how much.
@@ -971,6 +1033,11 @@ pub fn totals(profile: &Profile) -> Totals {
     {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
             values[i] += part.value;
+        }
+    }
+    for (stat, value, _) in crate::gameplay::enchant::profile_stats(profile) {
+        if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
+            values[i] += value;
         }
     }
     // Set bonuses: each set counts the armour pieces worn from it, and a row applies once enough are worn.

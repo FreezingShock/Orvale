@@ -15,6 +15,8 @@ pub struct Content {
     pub stat_lines: Vec<(crate::stats::Stat, f32)>,
     /// Where each stat line comes from: the item's own line, and its reforge prefix when it has one.
     pub stat_parts: Vec<crate::stats::Part>,
+    /// The enchant section, as tagged text lines (`enchant::tip_lines`): drawn under the stats. Empty with no enchants.
+    pub enchants: Vec<String>,
     /// The armour set section: its name, colour and the bonus rows. None for gear outside a set.
     pub set: Option<crate::stats::SetSection>,
     /// Small tags above the footer. Each has its text and whether it is a highlight (drawn in the rarity colour).
@@ -60,6 +62,7 @@ pub fn content(stack: &Stack) -> Option<Content> {
                 lines: Vec::new(),
                 stat_lines: Vec::new(),
                 stat_parts: Vec::new(),
+                enchants: Vec::new(),
                 set: None,
                 tags,
                 footer,
@@ -127,6 +130,7 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         lines,
         stat_lines,
         stat_parts,
+        enchants: super::enchant::tip_lines(gear),
         set,
         tags,
         footer,
@@ -301,6 +305,7 @@ pub fn sample_content() -> Content {
         lines: Vec::new(),
         stat_lines: stat_lines.into_iter().collect(),
         stat_parts,
+        enchants: Vec::new(),
         set: None,
         tags: Vec::new(),
         footer: String::new(),

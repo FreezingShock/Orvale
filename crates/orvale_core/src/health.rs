@@ -6,7 +6,9 @@
 //! - Damage is reduced by Defense with the wiki's shape: taken = amount x 100 / (100 + Defense), so Defense 100
 //!   halves a hit (`stats::Totals`, the same Defense the tooltips show).
 //! - Falls: a fall up to `SAFE_FALL` blocks does nothing. Each block past it costs `FALL_PER_BLOCK` health before
-//!   Defense. Water cancels a fall, and so does flight.
+//!   Defense. Water cancels a fall, and so does flight. Fall Guard (enchant Cushion) takes its percent off first.
+//! - Ward (enchant Sanctum) takes its percent off every hit. It multiplies, so it can go before or after Defense; the
+//!   app applies it with `warded` before `Vitals::hurt`. Every new damage source must go through `warded`.
 //! - Regeneration: after `REGEN_DELAY` seconds with no hurt, health comes back at `REGEN_BASE` plus the Regeneration
 //!   stat each second, up to the Health total.
 //! - Death: health at zero. The app shows the death screen for `DEATH_SCREEN` seconds, then calls `respawn`.
@@ -45,6 +47,22 @@ pub fn after_defense(amount: f32, defense: f32) -> f32 {
 /// Health lost from a fall of `blocks`, before Defense. Zero up to `SAFE_FALL`.
 pub fn fall_damage(blocks: f32) -> f32 {
     (blocks - SAFE_FALL).max(0.0) * FALL_PER_BLOCK
+}
+
+/// A hit after Ward: `amount x (1 - Ward / 100)`, with Ward clamped to 0 to `enchant::WARD_CAP`.
+pub fn warded(amount: f32, t: &Totals) -> f32 {
+    let ward = t
+        .get(Stat::Ward)
+        .clamp(0.0, crate::gameplay::enchant::WARD_CAP);
+    amount * (1.0 - ward / 100.0)
+}
+
+/// A fall's loss before Defense, with this player's Fall Guard and Ward taken off.
+pub fn fall_loss(blocks: f32, t: &Totals) -> f32 {
+    let guard = t
+        .get(Stat::FallGuard)
+        .clamp(0.0, crate::gameplay::enchant::FALL_GUARD_CAP);
+    warded(fall_damage(blocks) * (1.0 - guard / 100.0), t)
 }
 
 /// Share of the mana total that comes back each second (2%, as SkyBlock's base).
@@ -249,6 +267,42 @@ mod tests {
         assert!(
             (after_defense(72.0, -5.0) - 72.0).abs() < 1e-4,
             "negative defense counts as none"
+        );
+    }
+
+    #[test]
+    fn fall_guard_and_ward_cut_a_fall_and_stop_at_their_caps() {
+        use crate::gameplay::enchant::Enchantment;
+        use crate::gameplay::item::{Armour, Gear};
+        let mut profile = crate::gameplay::profile::Profile::new();
+        let bare = crate::stats::totals(&profile);
+        assert_eq!(fall_loss(13.0, &bare), fall_damage(13.0));
+        let mut boots = Gear::new("orvale:forgeplate_boots");
+        boots.enchants = vec![
+            Enchantment {
+                key: "orvale:cushion",
+                level: 5,
+            },
+            Enchantment {
+                key: "orvale:sanctum",
+                level: 5,
+            },
+        ];
+        profile.equipment.armour[Armour::Boots.index()] = Some(boots);
+        let t = crate::stats::totals(&profile);
+        // Cushion V is 60% and Sanctum V is 5%: 50 x 0.4 x 0.95 = 19.
+        assert!((fall_loss(13.0, &t) - 19.0).abs() < 1e-3);
+        let mut heavy = crate::gameplay::profile::Profile::new();
+        let mut b = Gear::new("orvale:forgeplate_boots");
+        b.enchants = vec![Enchantment {
+            key: "orvale:cushion",
+            level: 10,
+        }];
+        heavy.equipment.armour[Armour::Boots.index()] = Some(b);
+        let t = crate::stats::totals(&heavy);
+        assert!(
+            (fall_loss(13.0, &t) - 10.0).abs() < 1e-3,
+            "Fall Guard stops at 80%"
         );
     }
 

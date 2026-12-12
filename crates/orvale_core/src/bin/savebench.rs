@@ -31,6 +31,7 @@ fn player() -> Snapshot {
     let axe = Gear {
         item: "orvale:oak_axe",
         prefix: Some("orvale:swift"),
+        enchants: Vec::new(),
     };
     let _ = profile.inventory.add_gear(axe.clone());
     profile.equipment.tools[Action::Chop.index()] = Some(axe);

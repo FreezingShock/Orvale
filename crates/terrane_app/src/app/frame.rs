@@ -869,6 +869,9 @@ impl App {
                     if p.name == "hud_tip_chest" {
                         crate::hud::chest_demo(&mut self.profile);
                     }
+                    if p.name.starts_with("hud_tip_enchant") {
+                        crate::hud::enchant_demo(&mut self.profile);
+                    }
                     if p.name == "hud_tip_verdant" {
                         crate::hud::verdant_demo(&mut self.profile);
                     }
@@ -932,6 +935,8 @@ impl App {
                                 | "hud_tip_bar"
                                 | "hud_tip_stats"
                                 | "hud_tip_verdant"
+                                | "hud_tip_enchant"
+                                | "hud_tip_enchant_helmet"
                                 | "hud_icons_ore"
                                 | "hud_icons_armour"
                                 | "hud_icons_hoe"
@@ -999,6 +1004,8 @@ impl App {
                         "hud_tip_bar" => Some(crate::hud::Demo::TipBar),
                         "hud_tip_stats" => Some(crate::hud::Demo::TipStats),
                         "hud_tip_verdant" => Some(crate::hud::Demo::TipVerdant),
+                        "hud_tip_enchant" => Some(crate::hud::Demo::TipSword),
+                        "hud_tip_enchant_helmet" => Some(crate::hud::Demo::TipPrefixHelmet),
                         _ => None,
                     };
                     // A capture shows the window settled, not partway through its slide.
@@ -1436,7 +1443,7 @@ impl App {
         };
         if let Some(blocks) = landed {
             if !self.mode.mode().is_creative() {
-                let loss = health::fall_damage(blocks);
+                let loss = health::fall_loss(blocks, &t);
                 if loss > 0.0 {
                     self.hurt(loss, t.get(Stat::Defense), max);
                 }
