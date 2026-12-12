@@ -497,7 +497,13 @@ impl App {
             moon: sky.moon,
             tint: sky.tint,
             occ: *self.light.bits,
-            grid: self.light.origin(),
+            grid: {
+                // w: the night sky's fast path (atmosphere.wgsl, star_layer), on unless TERRANE_STARS_FAST=0.
+                static FAST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                let mut o = self.light.origin();
+                o[3] = if *FAST.get_or_init(|| std::env::var("TERRANE_STARS_FAST").map_or(true, |v| v != "0")) { 1.0 } else { 0.0 };
+                o
+            },
         };
         lap.end(crate::frame_stats::UNIFORMS);
         // Capture mode: once the world has answered for this pose, let the frame be read back.
