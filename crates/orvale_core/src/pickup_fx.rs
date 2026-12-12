@@ -64,9 +64,66 @@ pub fn glint(pool: &mut Pool, at: [f32; 3]) {
     GLINT.emit(pool, &Place::yaw(at, 0.0));
 }
 
+/// A pickup within this many seconds of the last one continues the chain.
+pub const CHAIN_WINDOW: f32 = 0.9;
+
+/// The run of pickups: how many in a row, and when the last one was.
+#[derive(Clone, Copy, Debug)]
+pub struct Chain {
+    last: f32,
+    step: u8,
+}
+
+impl Default for Chain {
+    fn default() -> Chain {
+        Chain {
+            last: f32::NEG_INFINITY,
+            step: 0,
+        }
+    }
+}
+
+impl Chain {
+    /// Registers a pickup at `now` and returns its step: 0 for the first of a run, then 1, 2, ... while each comes
+    /// within `CHAIN_WINDOW` of the one before.
+    pub fn next(&mut self, now: f32) -> u8 {
+        if now - self.last <= CHAIN_WINDOW {
+            self.step = self.step.saturating_add(1).min(CHAIN_MAX);
+        } else {
+            self.step = 0;
+        }
+        self.last = now;
+        self.step
+    }
+}
+
+/// The sound for a pickup at chain `step`: the base chime, then up to three steps higher.
+pub fn cue(step: u8) -> crate::sound::Event {
+    match step {
+        0 => crate::sound::Event::ItemPickup,
+        s => crate::sound::Event::ItemPickupRise(s.min(3)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_quick_run_climbs_and_a_pause_starts_over() {
+        let mut c = Chain::default();
+        assert_eq!(c.next(10.0), 0);
+        assert_eq!(c.next(10.4), 1);
+        assert_eq!(c.next(10.9), 2);
+        assert_eq!(c.next(12.5), 0);
+    }
+
+    #[test]
+    fn the_chime_stops_climbing_at_the_third_step() {
+        use crate::sound::Event::*;
+        assert_eq!(cue(0), ItemPickup);
+        assert_eq!(cue(2), ItemPickupRise(2));
+        assert_eq!(cue(6), ItemPickupRise(3));
+    }
 
     fn size(step: u8) -> usize {
         let mut pool = Pool::default();
