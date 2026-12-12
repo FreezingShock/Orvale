@@ -31,6 +31,8 @@ fn main() -> std::io::Result<()> {
     fs::create_dir_all(&out)?;
     let plan = WorldPlan::with_spawn(seed, &SPAWN);
     let ground = plan.landmarks[0].ground as i32;
+    // The window is centred on the plaza, which is the origin on most seeds.
+    let (px, pz) = (plan.landmarks[0].x, plan.landmarks[0].z);
     let mut world = World::with_plan(Arc::new(WorldPlan::with_spawn(seed, &SPAWN)), 1 << 28, None);
 
     // Sample the window once. A voxel is drawn when it is solid and has air on its +x, +y or +z side,
@@ -49,7 +51,7 @@ fn main() -> std::io::Result<()> {
     for z in -half..=half {
         for x in -half..=half {
             for y in y0..=y1 + 1 {
-                grid[at(x, y, z)] = world.get_block(x, y, z);
+                grid[at(x, y, z)] = world.get_block(x + px, y, z + pz);
             }
         }
     }
@@ -73,7 +75,7 @@ fn main() -> std::io::Result<()> {
                     || grid[at(x, y + 1, z)] == 0
                     || grid[at(x, y, z + 1)] == 0;
                 if exposed {
-                    vox.push((x, y, z, COLORS[b as usize]));
+                    vox.push((x, y, z, COLORS.get(b as usize).copied().unwrap_or([128, 128, 128])));
                 }
             }
         }
@@ -156,7 +158,7 @@ fn main() -> std::io::Result<()> {
             let me = hgt(x as i64, z as i64);
             let slope = (hgt(x as i64 - 1, z as i64) - me) + (hgt(x as i64, z as i64 - 1) - me);
             let shade = (1.0 + (slope as f32 * 0.08)).clamp(0.6, 1.25);
-            let c = COLORS[b as usize].map(|v| (v as f32 * shade).min(255.0) as u8);
+            let c = COLORS.get(b as usize).copied().unwrap_or([128, 128, 128]).map(|v| (v as f32 * shade).min(255.0) as u8);
             for dz in 0..s {
                 for dx in 0..s {
                     let o = ((z * s + dz) * mw + x * s + dx) * 3;
