@@ -233,13 +233,13 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         // is dark iron with an ember-lit face; the enchanting table is rock under a glowing crystal top.
         "crafting_table" => Art::faces(
             P::Framed,
-            P::Boards,
+            P::Workbench,
             P::Boards,
             [176, 128, 78],
             [86, 60, 70],
             [214, 166, 104],
         ),
-        "anvil" => Art::faces(
+        "anvil" | "anvil_z" => Art::faces(
             P::Rock,
             P::Framed,
             P::Rock,

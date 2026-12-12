@@ -26,3 +26,6 @@ Thread "Add crafting table, anvil and enchanting table" (coordinator relay from 
 - Wire `station::enchant_*` to `gameplay::enchant` once #1041 is on main, and add `AnvilJob::Combine`.
 - Real shapes for the anvil and the table through the model-block system. Chest and furnace panels on this framework.
 - Sound events for anvil use, enchant apply and table open (sound thread).
+
+## Follow-up: 3D anvil and workbench sides
+Made: anvil as model block (2 orientations), `Pattern::Workbench` for the crafting table sides. Verified: orvale_core/terrane_core/terrane_app tests, boundary guard, station_blocks*.input scripts on lavapipe. Not verified: real GPU/Mac look; the enchanting table is still a cube.

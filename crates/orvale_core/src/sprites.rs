@@ -1607,9 +1607,9 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        // 264 before the beds, then 16 colours x 8 shapes of bed (`beds::sprites`).
+        // 266 before the beds, then 16 colours x 8 shapes of bed (`beds::sprites`).
         let beds = crate::blocks::BEDS.len() * terrane_core::bed::Bed::COUNT;
-        assert_eq!(all.len(), 264 + beds);
+        assert_eq!(all.len(), 266 + beds);
     }
 
     #[test]

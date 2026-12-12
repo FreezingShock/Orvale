@@ -16,3 +16,7 @@ Status: Decided (Nate's ask of 12 Dec 2026, thread "Add crafting table, anvil an
 - The blocks are plain cubes with their own pixel art, appended after every other block (ids 412 to 414).
   A model shape (a real anvil, a three-quarter table) is a follow-up on the model-block system.
 - Chests and furnaces still open nothing: `containers` has the rules, no panel.
+
+## Follow-up (12 Dec, Nate): anvil is a 3D model, crafting table has better sides
+- The anvil is a fine-voxel model block (`models::anvil`, two ids: `anvil` long axis x, `anvil_z` along z; id 413 stays, `anvil_z` appended last). It stands in any open cell (free, collider = its box), turns across the player's view on place (`worker::place_block`), breaks into `anvil`, and `Station::of_block` treats both as the anvil.
+- Crafting table keeps the cube; its sides use a new pattern `Pattern::Workbench` (25): dark posts, apron, planks, saw and hammer. CPU port (`art_paint`) and shader case 25 must stay in step. The enchanting table is still a cube.

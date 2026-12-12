@@ -296,9 +296,22 @@ pub const TERRAIN2_SLABS: [(&str, &str, &str); 2] = [
 /// the second terrain set and its slabs (wool and beds follow them), so no id above moves.
 pub const STATION_DEFS: [BlockDef; 3] = [
     BlockDef::cube("crafting_table", [168, 122, 74], 1.4, Material::Wood),
-    BlockDef::cube("anvil", [78, 82, 98], 3.0, Material::Stone),
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube("anvil", [78, 82, 98], 3.0, Material::Stone)
+    },
     BlockDef::cube("enchanting_table", [92, 64, 124], 3.0, Material::Stone),
 ];
+
+/// The anvil's second orientation: a fine-voxel model (`models::anvil`), `anvil` having its long axis along x and
+/// this one along z. It comes after the beds so no id above moves.
+pub const ANVIL_Z_DEF: BlockDef = BlockDef {
+    name: "anvil_z",
+    shape: Shape::Model,
+    solid: false,
+    ..BlockDef::cube("anvil", [78, 82, 98], 3.0, Material::Stone)
+};
 
 /// Wool and beds, after everything above (11 Dec 2026). Sixteen wool cubes in `COLOURS` order, then each colour's
 /// bed: eight states, facing (east, west, south, north, as `Dir::ALL`) times half (foot, then head). State 0 is the item
@@ -716,7 +729,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + TERRAIN2_SLABS.len() * 2
     + STATION_DEFS.len()
     + WOOL_DEFS.len()
-    + BEDS.len() * 8;
+    + BEDS.len() * 8
+    + 1; // anvil_z, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -929,6 +943,7 @@ const fn build() -> [BlockDef; TOTAL] {
         }
         c += 1;
     }
+    out[at] = ANVIL_Z_DEF;
     out
 }
 
@@ -1215,6 +1230,7 @@ mod tests {
                 + STATION_DEFS.len()
                 + WOOL_DEFS.len()
                 + BEDS.len() * 8 // eight states per bed colour
+                + 1 // anvil_z, last of all
         );
         // The terrain set, the doors, the stairs, then the second terrain set (diorite and calcite) last of all.
         let stairs = STAIR_BASES.len() * STAIR_STATES;
@@ -1222,7 +1238,7 @@ mod tests {
         // The glass pane comes after the stairs; the second terrain set is last of all.
         let pane = 1;
         // The station blocks, then wool and the beds, come after the second terrain set, last of all.
-        let beds = WOOL_DEFS.len() + BEDS.len() * 8;
+        let beds = WOOL_DEFS.len() + BEDS.len() * 8 + 1; // and anvil_z at the very end
         let st = STATION_DEFS.len() + beds;
         let t2 = TERRAIN2_DEFS.len() + TERRAIN2_SLABS.len() * 2;
         let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + pane + t2 + st;
@@ -1239,7 +1255,8 @@ mod tests {
         assert_eq!(DEFS[DEFS.len() - st - 1].name, "calcite_slab_top");
         assert_eq!(DEFS[DEFS.len() - beds - 1].name, "enchanting_table");
         assert_eq!(DEFS[DEFS.len() - beds].name, "white_wool");
-        assert_eq!(DEFS[DEFS.len() - 1].name, "pink_bed_7");
+        assert_eq!(DEFS[DEFS.len() - 2].name, "pink_bed_7");
+        assert_eq!(DEFS[DEFS.len() - 1].name, "anvil_z");
         assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");
         // The farming blocks come after the logs, and the crop stages after them.
         assert_eq!(

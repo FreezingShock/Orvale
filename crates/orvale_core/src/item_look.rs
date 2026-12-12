@@ -1096,6 +1096,7 @@ mod tests {
             ("PLASTER", Pattern::Plaster),
             ("FIBRE", Pattern::Fibre),
             ("WOOL", Pattern::Wool),
+            ("WORKBENCH", Pattern::Workbench),
         ];
         for (name, pattern) in all {
             let line = format!("const P_{name}: u32 = {}u;", pattern as u8);
