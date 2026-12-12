@@ -315,6 +315,8 @@ fn draw_tip(
 struct Sections {
     gems: Vec<Option<[u8; 3]>>,
     ability: Option<AbilityLayout>,
+    /// How many abilities the item has, for the header's "Ability" or "Abilities".
+    ability_count: usize,
     lore: Option<std::sync::Arc<egui::Galley>>,
 }
 
@@ -440,7 +442,7 @@ const CAP_FONT: f32 = 22.0;
 fn trigger_label(a: &orvale_core::gameplay::tip::Ability) -> String {
     if a.trigger == orvale_core::sword_ability::TRIGGER {
         if let Some(k) = terrane_app::keys::live_label(terrane_app::keys::Action::SwordAbility) {
-            return k.to_uppercase();
+            return format!("PRESS {}", k.to_uppercase());
         }
     }
     a.trigger.to_uppercase()
@@ -475,7 +477,7 @@ fn keycap(p: &Painter, left: Pos2, text: &str, ink: [u8; 3], edge: [u8; 3]) -> f
         Stroke::new(2.0_f32, colour(mix(edge, [0, 0, 0], 0.55))),
     );
     p.text(
-        pos2(r.center().x, r.center().y - 1.0),
+        pos2(r.center().x, r.center().y),
         Align2::CENTER_CENTER,
         text,
         terrane_app::menu::look::number_font(CAP_FONT),
@@ -484,33 +486,27 @@ fn keycap(p: &Painter, left: Pos2, text: &str, ink: [u8; 3], edge: [u8; 3]) -> f
     w
 }
 
-/// The ability divider with the Shift toggle centred on it: `---- [+] [SHIFT] ----`, minus when open.
-fn shift_rule(p: &Painter, x: f32, y: f32, w: f32, open: bool, rgb: [u8; 3], rule: [u8; 3]) {
+/// Width of the Shift toggle: `[+] [SHIFT]`.
+fn shift_w(p: &Painter, open: bool) -> f32 {
+    cap_w(p, if open { "-" } else { "+" }) + 4.0 + cap_w(p, "SHIFT")
+}
+
+/// The Shift toggle at the right of the title row, `[+] [SHIFT]` (minus when open), its right edge at `right`.
+fn shift_caps(p: &Painter, right: f32, top: f32, open: bool, rgb: [u8; 3]) {
     let sign = if open { "-" } else { "+" };
-    let total = cap_w(p, sign) + 4.0 + cap_w(p, "SHIFT");
-    let cx = x + w / 2.0;
-    let left = cx - total / 2.0;
-    let mid = y + CAP_H / 2.0;
-    let rc = colour(rule);
-    p.line_segment(
-        [pos2(x, mid), pos2(left - 8.0, mid)],
-        Stroke::new(1.0_f32, rc),
-    );
-    p.line_segment(
-        [pos2(left + total + 8.0, mid), pos2(x + w, mid)],
-        Stroke::new(1.0_f32, rc),
-    );
-    diamond(p, pos2(left - 5.0, mid), 2.0, colour(rgb));
-    diamond(p, pos2(left + total + 5.0, mid), 2.0, colour(rgb));
-    let sw = keycap(p, pos2(left, y), sign, ABILITY_GOLD, rgb);
+    let left = right - shift_w(p, open);
+    let sw = keycap(p, pos2(left, top), sign, ABILITY_GOLD, rgb);
     keycap(
         p,
-        pos2(left + sw + 4.0, y),
+        pos2(left + sw + 4.0, top),
         "SHIFT",
         [0xDD, 0xDD, 0xE6],
         rgb,
     );
 }
+
+/// The ability title row's height: tall enough for a key cap, with everything centred on its middle.
+const ABILITY_ROW_H: f32 = CAP_H + 4.0;
 
 impl Sections {
     fn new(p: &Painter, c: &orvale_core::gameplay::tip::Content, wrap_w: f32, ex: Expand) -> Self {
@@ -546,6 +542,7 @@ impl Sections {
             .map(|l| tagged_galley(p, l, TIP_LINE_SIZE, wrap_w, theme::FAINT));
         Self {
             gems: c.gems.clone(),
+            ability_count: ability.is_some() as usize,
             ability,
             lore,
         }
@@ -557,7 +554,7 @@ impl Sections {
             h += SECTION_RULE_H + SOCKET + 8.0;
         }
         if let Some(a) = &self.ability {
-            h += SECTION_RULE_H + 4.0 + TIP_LINE_H;
+            h += SECTION_RULE_H + ABILITY_ROW_H + 2.0;
             if let Some(b) = &a.body {
                 h += b.height() + 2.0;
             }
@@ -570,7 +567,6 @@ impl Sections {
 
     fn paint(&self, p: &Painter, x: f32, mut y: f32, w: f32, rar: Rarity) {
         let rgb = rar.colour();
-        let rule = mix(rgb, theme::RULE, 0.65);
         if !self.gems.is_empty() {
             labelled_rule(p, x, y + 4.0, w, "Gemstones", rgb);
             y += SECTION_RULE_H;
@@ -589,30 +585,42 @@ impl Sections {
             y += SOCKET + 8.0;
         }
         if let Some(a) = &self.ability {
-            shift_rule(p, x, y + 2.0, w, a.open, rgb, rule);
-            y += SECTION_RULE_H + 4.0;
+            let label = if self.ability_count > 1 {
+                "Abilities"
+            } else {
+                "Ability"
+            };
+            labelled_rule(p, x, y + 4.0, w, label, rgb);
+            y += SECTION_RULE_H;
+            // Icon, name and key caps share one middle line.
+            let mid = y + ABILITY_ROW_H / 2.0;
             terrane_app::menu::sprite::draw_mono(
                 p,
                 orvale_core::glyphs::glyph(&a.icon.0),
                 ABILITY_GOLD,
-                pos2(x, y + 2.0),
+                pos2(x, mid - 7.0),
                 1.0,
             );
             let title = a.title.clone();
             let tw = title.size().x;
+            let th = title.size().y;
             p.galley(
-                pos2(x + crate::hud_tip_rich::ICON_ROOM, y),
+                pos2(x + crate::hud_tip_rich::ICON_ROOM, mid - th / 2.0),
                 title,
                 Color32::WHITE,
             );
             keycap(
                 p,
-                pos2(x + crate::hud_tip_rich::ICON_ROOM + tw + 8.0, y),
+                pos2(
+                    x + crate::hud_tip_rich::ICON_ROOM + tw + 8.0,
+                    mid - CAP_H / 2.0,
+                ),
                 &a.key,
                 [0xFF, 0xFF, 0x55],
                 [0xFF, 0xFF, 0x55],
             );
-            y += TIP_LINE_H;
+            shift_caps(p, x + w, mid - CAP_H / 2.0, a.open, rgb);
+            y += ABILITY_ROW_H + 2.0;
             if let Some(b) = &a.body {
                 crate::hud_tip_rich::paint(p, pos2(x, y), b, a.reveal);
                 y += b.height() + 2.0;
@@ -853,6 +861,8 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
                 + crate::hud_tip_rich::ICON_ROOM
                 + 8.0
                 + cap_w(p, &trigger_label(a))
+                + 12.0
+                + shift_w(p, false)
                 + 2.0 * TIP_PAD,
         );
     }

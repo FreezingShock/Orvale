@@ -23,3 +23,11 @@
 - Values (digits, %, s, commas, +/-) in rich text draw in Micro 5 (`number_at`).
 - Description highlights never white; colour mockup tags live in TERRANE_TIP_DEMO=2/3/4. Swords thread adds the tags and icon codes to `sword_ability`.
 - Verified: build, boundary test, lavapipe captures (/mnt/project-files/ability-tooltips/v2_*.png). Not verified: live rebinding shown in a tooltip.
+
+## Part 3 (Nate, 02:28 UTC)
+- Ability section header is a labelled rule like Gemstones ("Ability", "Abilities" when more than one). Shift caps back at the right of the title row. Key cap reads "PRESS X". Icon, name and caps centred on one middle line (ABILITY_ROW_H).
+- Verified: build, boundary test, captures v3_states.png.
+
+## Part 4: vertical centring sweep (coordinator, 02:33 UTC)
+- Captured hud_tip_ability, hud_tip_stats, hud_tip_enchant, hud_hotbar, hud_pack, hud_book, hud_creative, hud_storage, hud_health_full, hud_title, hud_drops and measured ink against plate rows in pixels (3x zooms mislead the eye).
+- Only offender: the ability key cap text sat 1 px high (a -1 nudge); removed. Enchant badges, stat rows, bars, season pill, key pills and the Hearthbook profile card measure centred within 1 px.
