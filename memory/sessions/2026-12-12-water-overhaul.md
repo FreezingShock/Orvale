@@ -8,7 +8,7 @@
   old sheet.
 - Underwater: one fog (`under_color` / `under_mix` in `atmosphere.wgsl`, shared by world, sky, half sky and fine props),
   Snell's window from below, bed caustics, and world-space light shafts (`fs_shafts`, shadow-mapped). The broken
-  screen-space god rays no longer run underwater (`godrays.rs/.wgsl` untouched; the sky thread owns them).
+  screen-space god rays no longer run underwater; their underwater branch is removed.
 - `cam[3]` is now the drawn surface height over the eye (0 in air), from the body or, in captures, the camera cell.
 - Water LOD: coarse chunks drew the sea at the wrong height (level 5 at 64, not 48); the top coarse water cell is now a
   flow block of the right amount (`tests/coarse_water_level.rs`). Vertex level of detail no longer shares bits with
