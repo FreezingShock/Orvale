@@ -39,6 +39,9 @@ pub enum Event {
     Wildstep,
     /// A sword ability press that cannot fire (no mana, on cooldown).
     Fizzle,
+    /// The player lies down in a bed, and gets up again.
+    BedLieDown,
+    BedWake,
 }
 
 /// The sound an event makes.
@@ -67,5 +70,7 @@ pub fn sound_for(event: Event) -> Sound {
         Event::Frostfall => Ui::Frostfall,
         Event::Wildstep => Ui::Wildstep,
         Event::Fizzle => Ui::Fizzle,
+        Event::BedLieDown => Ui::BedLieDown,
+        Event::BedWake => Ui::BedWake,
     })
 }

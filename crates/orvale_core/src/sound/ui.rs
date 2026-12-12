@@ -52,11 +52,15 @@ pub enum Ui {
     Wildstep,
     /// A sword ability that cannot fire (no mana, on cooldown): a soft fizzle.
     Fizzle,
+    /// Lying down in a bed: a soft cloth rustle and the give of the mattress.
+    BedLieDown,
+    /// Getting up from a bed: the covers thrown back.
+    BedWake,
 }
 
 impl Ui {
     /// Every interface sound, in the order of `index`.
-    pub const ALL: [Ui; 23] = [
+    pub const ALL: [Ui; 25] = [
         Ui::Hover,
         Ui::MenuOpen,
         Ui::MenuClose,
@@ -80,6 +84,8 @@ impl Ui {
         Ui::Frostfall,
         Ui::Wildstep,
         Ui::Fizzle,
+        Ui::BedLieDown,
+        Ui::BedWake,
     ];
 
     /// The place of this sound in `ALL`, and in the names and cache.
@@ -113,6 +119,8 @@ impl Ui {
             Ui::Frostfall => "ui_frostfall",
             Ui::Wildstep => "ui_wildstep",
             Ui::Fizzle => "ui_fizzle",
+            Ui::BedLieDown => "ui_bed_lie_down",
+            Ui::BedWake => "ui_bed_wake",
         }
     }
 
@@ -312,6 +320,19 @@ impl Ui {
                 band(0.0, 2500.0, 1.0, 0.05, 0.005, 0.05),
                 crackle(0.01, 6, 4000.0, 6.0, 0.02, 0.006, 0.12),
                 thump(0.0, 180.0, 110.0, 0.04, 0.03),
+            ],
+            // Lying down: a long cloth swish, the soft weight of the body, the mattress settling.
+            Ui::BedLieDown => vec![
+                band(0.0, 900.0, 0.6, 0.06, 0.12, 0.10),
+                thump(0.18, 110.0, 60.0, 0.10, 0.06),
+                band(0.18, 260.0, 0.7, 0.07, 0.01, 0.08),
+                crackle(0.05, 10, 2500.0, 1.2, 0.015, 0.006, 0.3),
+            ],
+            // Waking: the covers thrown back, quick and bright.
+            Ui::BedWake => vec![
+                band(0.0, 1200.0, 0.6, 0.07, 0.04, 0.07),
+                band(0.05, 2400.0, 0.7, 0.03, 0.03, 0.05),
+                thump(0.12, 130.0, 80.0, 0.05, 0.04),
             ],
             // Hurt: a body blow, low and short, with a dull crack.
             Ui::Hurt => vec![
