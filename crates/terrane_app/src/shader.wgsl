@@ -209,6 +209,11 @@ fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @
     let cam_d = length(at - g.cam.xyz);
     if (is_card && cam_d > CARD_NEAR + 1.0) {
         out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    } else if (is_card && (g.wind.z > 0.0 || g.touch[4].w > 0.0)) {
+        // Wind and the rattle after a hit on a tree move the cards in range (wind.rs, atmosphere.wgsl leaf_motion).
+        let moved = at + leaf_motion(at);
+        out.world = moved;
+        out.clip = g.view_proj * vec4<f32>(g.cam.xyz + (moved - g.cam.xyz) * push, 1.0);
     }
     // Odd ("extra") cards carry occlusion level 2 (mesh.rs push_cards). Past CARD_LOD, plus a per-card spread of
     // CARD_LOD_BAND so they thin out instead of all at once, they collapse too. Cards have no occlusion, so `ao` is 1.

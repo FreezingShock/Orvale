@@ -68,6 +68,10 @@ pub(crate) struct Globals {
     pub(crate) occ: [[u32; 4]; crate::light_grid::WORDS],
     /// xyz: the block at the corner of `occ`. w unused.
     pub(crate) grid: [f32; 4],
+    /// Wind: direction x and z, strength, the wind's clock in seconds (`wind.rs`).
+    pub(crate) wind: [f32; 4],
+    /// Four bending bodies (feet xyz and radius, radius 0 for none), then the leaf shake (xyz, strength).
+    pub(crate) touch: [[f32; 4]; crate::wind::PUSHERS + 1],
 }
 
 /// The shared atmosphere (globals, sky, light, fog) goes in front of every world shader: WGSL has no include.

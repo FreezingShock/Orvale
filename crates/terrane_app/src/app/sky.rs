@@ -304,6 +304,40 @@ impl App {
                 self.sky.time.days = d.floor() + hour / 24.0;
             }
         }
+        // Wind and touch for a shot: `+wind=<strength>`, `+wt=<wind clock>`, `+push=x_y_z` (a body on the plants) and
+        // `+rattle=x_y_z` (a hit on a tree there). The clock is held, so the shot repeats.
+        self.wind_preview.clear();
+        self.wind_aim = false;
+        let (mut strength, mut clock) = (self.wind.strength(), 12.0);
+        let mut rattle = None;
+        for part in name.split('+').skip(1) {
+            let xyz = |v: &str| -> Option<[f32; 3]> {
+                let n: Vec<f32> = v.split('_').filter_map(|s| s.parse().ok()).collect();
+                (n.len() == 3).then(|| [n[0], n[1], n[2]])
+            };
+            if let Some(v) = part
+                .strip_prefix("wind=")
+                .and_then(|v| v.parse::<f32>().ok())
+            {
+                strength = v;
+            }
+            if let Some(v) = part.strip_prefix("wt=").and_then(|v| v.parse::<f32>().ok()) {
+                clock = v;
+            }
+            if let Some(p) = part.strip_prefix("push=").and_then(xyz) {
+                self.wind_preview.push(p);
+            }
+            if part == "pushaim" {
+                self.wind_aim = true;
+            }
+            if let Some(p) = part.strip_prefix("rattle=").and_then(xyz) {
+                rattle = Some(p);
+            }
+        }
+        self.wind.freeze(strength, clock);
+        if let Some(p) = rattle {
+            self.wind.rattle(p, [74, 140, 52], 1.0);
+        }
         self.sky.panel = base == "time_panel";
     }
 
@@ -834,8 +868,9 @@ mod tests {
     fn globals_match_the_shader_struct() {
         // atmosphere.wgsl's Globals: two mat4 (128 bytes), 12 ring vec4 (192), 16 lamps (256), 11 vec4 (176),
         // then the lantern
-        // occupancy: 256 vec4<u32> (4096) and the grid corner (16).
-        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 4864);
+        // occupancy: 256 vec4<u32> (4096), the grid corner (16), then the wind (16) and the touch bodies and shake
+        // (5 vec4, 80).
+        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 4960);
     }
 
     #[test]
