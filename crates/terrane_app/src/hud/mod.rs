@@ -2101,16 +2101,20 @@ pub fn prefix_demo(profile: &mut Profile) {
     }
 }
 
-/// Enchanted gear for the `hud_tip_enchant` captures: a sword with three enchants (each with its text, one Gilded) in
-/// bag slot 4, and a helmet with five (the names run on in rows) in slot 5.
+/// Enchanted gear for the `hud_tip_enchant` captures: a sword with seven enchants (one past the table cap, one at it,
+/// one Gilded) in bag slot 4, and a helmet with five (one Pact) in slot 5.
 pub fn enchant_demo(profile: &mut Profile) {
     use orvale_core::gameplay::enchant::{sort, Enchantment};
     let pieces: [(&'static str, &[(&'static str, u8)]); 2] = [
         (
             "orvale:azure_sword",
             &[
-                ("orvale:keenedge", 5),
-                ("orvale:bloodletter", 3),
+                ("orvale:keenedge", 6),
+                ("orvale:bloodletter", 5),
+                ("orvale:truesight", 2),
+                ("orvale:flurry", 3),
+                ("orvale:siphon", 1),
+                ("orvale:longarm", 1),
                 ("orvale:kingsbane", 2),
             ],
         ),

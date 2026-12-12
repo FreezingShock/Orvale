@@ -477,6 +477,16 @@ const DEFS: &[Def] = &[
     },
     Def {
         tab: Tab::Interface,
+        group: "Screen",
+        label: "Roman numeral enchant levels",
+        words: "enchant enchantment level numbers tooltip roman",
+        tip: "Enchant levels in tooltips as Roman numerals (V), or as plain numbers (5).",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Roman numeral enchant levels", &mut s.roman_numerals, None);
+        },
+    },
+    Def {
+        tab: Tab::Interface,
         group: "Minimap",
         label: "Show the minimap",
         words: "map",
@@ -551,6 +561,8 @@ fn volume(ui: &mut Ui, label: &str, value: &mut u8) {
 /// with the other pages. `opacity` fades it and `active` says whether it takes input. The dimmed world behind it is
 /// drawn by the morph too.
 pub fn page(ctx: &Context, menu: &mut Menu, s: &mut Settings, opacity: f32, active: bool) {
+    // Tooltips read the numeral style from the enchant module, so a change here shows on the next tooltip.
+    orvale_core::gameplay::enchant::set_roman(s.roman_numerals);
     let screen = ctx.content_rect();
     let width = PAGE_WIDTH.min(screen.width() - 64.0);
     let page =

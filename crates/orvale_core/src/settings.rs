@@ -199,6 +199,8 @@ pub struct Settings {
     /// Turn the battery saver on by itself while the Mac runs on battery (macOS only; `pmset` reports the power
     /// source). Opt-in (off by default): it was on by default on macOS and capped 8 GB Airs at 30 fps unasked. A no-op off macOS.
     pub auto_battery_saver: bool,
+    /// Enchant levels as Roman numerals (V) in tooltips; off shows plain numbers (5).
+    pub roman_numerals: bool,
 }
 
 impl Default for Settings {
@@ -250,6 +252,7 @@ impl Default for Settings {
             frame_cap: 0,
             battery_saver: false,
             auto_battery_saver: false,
+            roman_numerals: true,
         }
     }
 }
@@ -344,6 +347,9 @@ impl Settings {
                 "auto_battery_saver" => {
                     s.auto_battery_saver = parse_bool(value).unwrap_or(s.auto_battery_saver)
                 }
+                "roman_numerals" => {
+                    s.roman_numerals = parse_bool(value).unwrap_or(s.roman_numerals)
+                }
                 "minimap_rotate" => {
                     s.minimap_rotate = parse_bool(value).unwrap_or(s.minimap_rotate)
                 }
@@ -402,7 +408,8 @@ impl Settings {
              shift_bar = {}\n\
              frame_cap = {}\n\
              battery_saver = {}\n\
-             auto_battery_saver = {}\n",
+             auto_battery_saver = {}\n\
+             roman_numerals = {}\n",
             self.vsync,
             self.fullscreen,
             self.fov_deg,
@@ -448,6 +455,7 @@ impl Settings {
             self.frame_cap,
             self.battery_saver,
             self.auto_battery_saver,
+            self.roman_numerals,
         );
         for (action, key) in KEY_ACTIONS.iter().zip(&self.keys) {
             text.push_str(&format!("key_{action} = {key}\n"));
@@ -577,10 +585,12 @@ impl Settings {
 
     /// Read the settings file. Any failure gives the defaults, so the game always starts.
     pub fn load() -> Settings {
-        path()
+        let s: Settings = path()
             .and_then(|p| fs::read_to_string(p).ok())
             .map(|text| Settings::from_text(&text))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        crate::gameplay::enchant::set_roman(s.roman_numerals);
+        s
     }
 
     /// Write the settings file, creating its folder if needed.
@@ -864,6 +874,16 @@ mod tests {
             ..Settings::default()
         };
         assert!(!Settings::from_text(&off.to_text()).slash_trail);
+    }
+
+    #[test]
+    fn roman_numerals_are_on_by_default_and_round_trip() {
+        assert!(Settings::default().roman_numerals);
+        let off = Settings {
+            roman_numerals: false,
+            ..Settings::default()
+        };
+        assert!(!Settings::from_text(&off.to_text()).roman_numerals);
     }
 
     #[test]

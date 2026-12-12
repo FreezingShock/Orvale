@@ -29,9 +29,9 @@ ideas of its own: **Pact** enchants, **surge** rolls and **Chorus**.
 
 | Kind | Rule | Tooltip colour |
 | --- | --- | --- |
-| Normal | Stack freely. The anvil can push one level past the table cap (the **peak**). | Blue; light purple at the peak |
+| Normal | Stack freely. The anvil can push one level past the table cap (the **peak**). | Blue |
 | Pact | One per piece. A big bonus with a stat that goes down. Opens at Enchanting 20. | Red |
-| Gilded | One per piece. Opens at Enchanting 35 (the skill's "Gilded enchants" milestone). | Bold gold |
+| Gilded | One per piece. Opens at Enchanting 35 (the skill's "Gilded enchants" milestone). Listed first. | Light purple |
 
 Enchants in the same group replace each other: Bulwark and Sanctum are both "guard". A new Pact or Gilded replaces
 the piece's old one. `Applied::replaced` lists what went, so the table can say so.
@@ -95,13 +95,20 @@ Talismans are never enchanted. A fishing-rod enchant (Tidecall, Fishing Speed) w
 
 ## Where it shows
 
-- **Tooltip:** a section under the stat rows (`enchant::tip_lines`, drawn by `orvale_game/src/hud_tip.rs`). With three
-  enchants or fewer, each shows its name and what it does; with more, the names run on three to a row. Each stat row's
-  breakdown has an enchant part in blue. Captures: `hud_tip_enchant`, `hud_tip_enchant_helmet`.
+- **Tooltip** (Nate's reference, 12 Dec): under the stat rows, a rule with a diamond, then a centred block of chips
+  (`enchant::chips`, drawn by `orvale_game/src/hud_tip_enchants.rs`): each name in caps in its kind's colour, then a
+  level badge filled with the rarity colour of how far the level is toward its peak (`level_rarity`: past the table cap
+  Mythic, at the cap Legendary, then Epic from 75% of the peak, Rare from 50%, Uncommon from 25%, else Common). Gilded
+  first, then Pact, then the rest. Four or more enchants widen the plate so about three fit a row. Hold Shift to list
+  each enchant's effect under the block, with attribute icons (`hud_tip_rich`). Each stat row's breakdown has an
+  enchant part in blue. Captures: `hud_tip_enchant`, `hud_tip_enchant_helmet` (add `TERRANE_TIP_EXPAND=1` for the
+  Shift view).
+- **Numerals:** Settings, Interface, "Roman numeral enchant levels" (`roman_numerals`, on by default). Off writes 5
+  instead of V in tooltips and breakdown labels.
 - **Profile:** the attribute breakdown has an "Enchants" line (`stats::Source::Enchant`), Chorus included.
 - **Skills page:** Enchanting has an XP bar, "Trained by The enchanting table", and each level slot says what opens.
-- **Shimmer:** `enchant::glint(&Gear)` gives the colour for any glint or particle burst: gold with a Gilded enchant,
-  red with a Pact, blue-purple otherwise. Bursts go through the shared particle system (`terrane_core::particles`)
+- **Shimmer:** `enchant::glint(&Gear)` gives the colour for any glint or particle burst: light purple with a Gilded
+  enchant, red with a Pact, blue otherwise. Bursts go through the shared particle system (`terrane_core::particles`)
   once it is on `main`.
 
 ## Hooks for the table and anvil modals
