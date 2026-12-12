@@ -2126,8 +2126,11 @@ impl App {
                     knock,
                     crit,
                     from,
-                    ..
-                } => self.arrow_strike(id, damage, knock, crit, from),
+                    at,
+                } => {
+                    self.creature_sound(orvale_core::sound::Creature::ArrowThud, at);
+                    self.arrow_strike(id, damage, knock, crit, from);
+                }
                 Event::Shot { at } => {
                     self.creature_sound(orvale_core::sound::Creature::BowShoot, at);
                 }
@@ -2481,6 +2484,16 @@ impl App {
     /// 40 blocks). Nothing in a capture run.
     pub(super) fn creature_sound(&mut self, c: orvale_core::sound::Creature, at: [f32; 3]) {
         self.world_sound_at(orvale_core::sound::Sound::Creature(c), at);
+    }
+
+    /// A sound at the player's own bow: not panned, full gain for its category. Nothing in a capture run.
+    pub(super) fn own_sound(&mut self, c: orvale_core::sound::Creature) {
+        if self.capture.is_some() {
+            return;
+        }
+        let sound = orvale_core::sound::Sound::Creature(c);
+        let gain = self.settings.gain_for(sound.category());
+        self.audio.play(sound, gain);
     }
 
     /// Play the splashes the world thread sent this frame (`Msg::Splash`).

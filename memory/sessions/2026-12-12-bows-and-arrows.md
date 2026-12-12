@@ -33,3 +33,6 @@
 ## Next
 - Nate's answers on the open scope defaults (pickup rate, recipes, crit numbers); a feel pass on a GPU.
 - Nocked arrow in the hand, draw and pickup sounds, enchants for bows, more bows (one table row each).
+
+## Sounds (after #1105)
+Wired BowDraw (stage 1 and 2), BowFull (stage 3) at each stage-up, ArrowPickup on pickup (all unpanned via `own_sound`), ArrowThud at the creature on an arrow hit. Not heard; headless runs are silent.

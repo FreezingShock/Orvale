@@ -3506,6 +3506,11 @@ impl App {
                         eye[2] + dir[2] * 0.7,
                     ];
                     orvale_core::creatures::fx::nock_glint(&mut self.character.particles, at);
+                    self.own_sound(if stage >= 3 {
+                        orvale_core::sound::Creature::BowFull
+                    } else {
+                        orvale_core::sound::Creature::BowDraw
+                    });
                 }
             }
             _ => {
@@ -3518,6 +3523,7 @@ impl App {
         if self.mode.mode().stocks_blocks() && !self.vitals.dead {
             let n = self.creatures.collect_arrows(self.player.body.feet);
             if n > 0 {
+                self.own_sound(orvale_core::sound::Creature::ArrowPickup);
                 let key = bow::FLINT_ARROW.key;
                 if self.profile.inventory.add_material(key, n).is_err() {
                     let now = self.started.elapsed().as_secs_f32();
