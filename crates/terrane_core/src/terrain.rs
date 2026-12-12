@@ -1476,12 +1476,12 @@ impl Terrain {
                 && top == Block::Sand
                 && slope < 2
                 && !trail_near
-                && pal.andesite != 0
-                && fbm(seed ^ salt::DESERT_OUTCROP, xf * 0.035, zf * 0.035, 2) > 0.66
-                && rand(seed ^ salt::DESERT_OUTCROP, x, z) < 0.55
+                && pal.granite != 0
+                && fbm(seed ^ salt::DESERT_OUTCROP, xf * 0.08, zf * 0.08, 2) > 0.64
+                && rand(seed ^ salt::DESERT_OUTCROP, x, z) < 0.5
             {
-                // Rock outcrops: scattered bare rock in the open sand, so a flat plain is not one colour.
-                cover = pal.andesite;
+                // Rock outcrops: small warm granite clusters in the open sand, so a flat plain is not one colour.
+                cover = pal.granite;
             }
         }
         // Soft weights from the same fields that pick the biome, so the grass color changes gradually.
