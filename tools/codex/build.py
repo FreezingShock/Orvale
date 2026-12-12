@@ -17,7 +17,39 @@ def gpath(rows):
                 out.append(f'M{s} {y}h{x-s}v1h-{x-s}z')
             else: x+=1
     return ''.join(out)
-glyphs=[{'c':g['code'],'n':g['name'],'u':g['uses']} for g in d['glyphs']]
+# Code scan: every other place the game names a glyph code, with the colour drawn beside it, so new uses
+# show up on the next refresh without touching codexdump. Files codexdump already reads are skipped.
+import os, pathlib
+ROOT=pathlib.Path(__file__).resolve().parents[2]
+CHAT={p['name'].replace(' ',''):p['hex'] for p in d['palette']}
+SKIP={'glyphs.rs','codexdump.rs','glyphs14.rs','stats.rs','talisman.rs','talisman_forge.rs'}
+found={}
+for base in ('crates/orvale_game/src','crates/orvale_core/src'):
+    for f in sorted((ROOT/base).rglob('*.rs')):
+        if f.name in SKIP or 'tests' in f.parts: continue
+        L=f.read_text(encoding='utf8').splitlines()
+        fn=None
+        for n,line in enumerate(L):
+            m=re.match(r'\s*(?:pub(?:\([^)]*\))?\s+)?fn\s+(\w+)',line)
+            if m: fn=m.group(1)
+            for code in re.findall(r'"(E0[0-9A-F]{2})"',line):
+                if line.strip().startswith('//'): continue
+                col=None
+                for k in sorted(range(max(0,n-6),min(len(L),n+7)),key=lambda k:abs(k-n)):
+                    t=L[k]
+                    m2=re.search(r'Chat::(\w+)',t)
+                    if m2 and m2.group(1) in CHAT: col=CHAT[m2.group(1)];break
+                    m3=re.search(r'\[\s*0x([0-9A-Fa-f]{2}),\s*0x([0-9A-Fa-f]{2}),\s*0x([0-9A-Fa-f]{2})\s*\]',t)
+                    if m3: col='#'+''.join(x.upper() for x in m3.groups());break
+                NAMES={'hud_tip':'Item tooltip','block_info':'Block info panel','tier_card':'Unlock card','book':'Hearthbook'}
+                where=NAMES.get(f.stem,f.stem.replace('_',' ').capitalize())
+                found.setdefault(code,[]).append({'w':where,'c':col})
+def uses_of(g):
+    u=list(g['uses'])
+    for x in found.get(g['code'],[]):
+        if x not in u: u.append(x)
+    return u
+glyphs=[{'c':g['code'],'n':g['name'],'u':uses_of(g)} for g in d['glyphs']]
 items=[]
 for i in d['items']:
     blk=i['form']=='Block'
