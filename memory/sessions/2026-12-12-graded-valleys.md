@@ -15,19 +15,22 @@ Part 2 of the watershed overhaul (thread "Generate realistic rivers, watersheds 
   edge sinks, `seal_bank` sinks a dry column with the same water on two opposite sides.
 - `gen`: the sky exit checks trees within reach on higher ground (`tree_reaches`, levels 0 to 2 only); a valley wall
   next to a chunk let a crown lean into a chunk the exit had called empty.
+- LOD seams: valleys fade out over 160 blocks past a mountain spawn plaza's blend (`SPAWN_VALLEY_FADE`), and in the
+  mountains the old valley shoulder in `carve_one` keeps only a 4-block bank (`MOUNTAIN_SHOULDER`) when valleys are on.
 - `hydromap` modes `stats` and `probe`; `HYDRO_LIST=1` lists strip positions.
 
 ## Verified (and how)
 - `cargo test --release -p terrane_core`: all pass. Tests moved: `rivers.rs` and `water_banks.rs` allow falls up to 8
-  (`add_falls`), `water_banks.rs` counts low banks beside falls (share under 0.4%), `lod_match.rs` seed 2026 land limit
-  2600 to 3400 and water counted in its own limit.
+  (`add_falls`), `water_banks.rs` counts low banks beside falls (share under 0.4%), `lod_match.rs` counts water in its own limit;
+  land limits unchanged (7 745, 2026 2600, 1 745).
+- `lod_match` land parts, main then this: 7 661 to 650, 2026 2565 to 2559, 1 699 to 708 (first cut had 2026 at 3315).
 - `hydromap stats`: river nodes reaching the sea, seed 7 94%, 2026 100%, 1 95% (main 27 to 47%).
 - `hydromap strips` r 400 (sea / above), main then this: 7 2/1 to 0/2, 2026 4/0 to 0/2, 1 6/0 to 1/0, 5578 9/0 to 2/0.
 - Callgrind `bench 7`: whole run 359.16G to 406.48G (+13%); quick 107.32G to 123.13G (+15%).
 - Maps and ground captures (lavapipe): `/mnt/project-files/watersheds/pr2-valleys/`.
 
 ## Not verified
-- No GPU run yet. Captures are software rendered. Seed 2026 mountain LOD seams not looked at on a GPU.
+- No GPU run yet. Captures are software rendered. Seed 1 land seams are 9 over main (708 vs 699).
 - Above-sea water 1 deep is 12% of river and lake columns on seed 7 (channel edges); the rule allows it at the edge only.
 
 ## Next

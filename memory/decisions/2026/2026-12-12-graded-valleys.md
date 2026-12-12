@@ -16,5 +16,5 @@ Status: Decided (Nathan, 12 Dec 2026, thread "Generate realistic rivers, watersh
 - Kept: seamless joins. One-wide dry strips between waters of one level now sink under the water in `seal_bank`; valley
   rounding and the spawn ring relief never take dry land under the sea.
 - Cost: callgrind `bench 7` +13% instructions (whole run), +15% on `TERRANE_BENCH_QUICK` (generate and mesh), down from
-  +131% before the river lookup was pruned. Seed 2026's coarse-level land seams rose (2565 to about 3300, limit 3400):
-  narrow deep mountain valleys are finer than a coarse cell.
+  +131% before the river lookup was pruned. Coarse-level land seams kept at main's level: valleys fade round a
+  mountain spawn plaza and the old shoulder narrows in the mountains (lod_match land 650, 2559, 708 vs 661, 2565, 699).

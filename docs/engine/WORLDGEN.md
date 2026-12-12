@@ -73,7 +73,8 @@ every lake. `memory/decisions/2026/2026-12-07-drainage-rivers.md` has the causes
 - Valleys: every segment, wet or dry, has a floor at its bed plus a bank, flat across a plain that widens in the
   lowlands, then rising `Site::wall` per block (0.6 to 2.7, steepest in dry country). `sample` returns the lowest floor
   and `landform::carve_valley` cuts the land down to it with a rounded rim (`VALLEY_ROUND`), never taking dry land under
-  the sea. `TERRANE_VALLEYS=off` skips the carve.
+  the sea. Round a mountain spawn plaza the valleys fade out over 160 blocks, and in the mountains the old channel
+  shoulder keeps only a 4-block bank (both for the coarse-level seams). `TERRANE_VALLEYS=off` skips the carve.
 - A segment is a Hermite curve through the main stem's nodes plus a small seeded bend, so rivers turn smoothly and
   tributaries join at a node, at an angle. `landform::river` adds a 9-block warp for meanders.
 - Lakes: filled hollows only, sized by the flood's visits (10 to 64 blocks), with a lobed shore, a rim and a bed 6 to 18

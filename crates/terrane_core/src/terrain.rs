@@ -481,6 +481,8 @@ const LAKE_RIM_FULL: f32 = 0.06;
 
 /// No lake is centred within this many blocks of the origin, where the spawn plaza stands.
 const LAKE_SPAWN_CLEAR: f32 = 170.0;
+/// Blocks past the spawn plaza's blend over which mountain valleys fade in (`shape`).
+const SPAWN_VALLEY_FADE: f32 = 160.0;
 /// Two channel edges closer than this to a column, at one level, take the ground between them under water.
 const MERGE_PAST: f32 = 3.0;
 
@@ -918,7 +920,15 @@ impl Terrain {
             // The rounding at the top of a valley wall never takes dry land under the water: low flats beside the
             // sea stood a hair under it and became sheets of one-deep water with dry strips through them.
             let keep = h.min(c.1).min(SEA as f32 + 1.0);
-            h = landform::carve_valley(h, c.1).max(keep);
+            let carved = landform::carve_valley(h, c.1).max(keep);
+            // Round a plaza in the mountains the valleys fade out over `SPAWN_VALLEY_FADE` blocks past its blend: the
+            // village keeps its own slopes, and gullies cut into the plaza's ramp were most of the coarse-level seams
+            // on a mountain spawn (tests/lod_match.rs, seed 2026). Lowland spawns keep their valleys.
+            let lm = &self.plan.landmarks[0];
+            let end = lm.radius * lm.kind.blend_outer();
+            let near = 1.0 - smoothstep(end, end + SPAWN_VALLEY_FADE, lm.rim_distance(x, z));
+            let w = 1.0 - near * smoothstep(0.0, 0.25, mountains);
+            h += (carved - h) * w;
         }
         // Water stands only where a river's channel or a lake holds it. Everywhere else the water level is the sea's,
         // so a dip in a valley's side stays dry instead of filling to the river's level.

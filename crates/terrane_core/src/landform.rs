@@ -354,6 +354,9 @@ fn river_warp(seed: u64, x: f32, z: f32) -> (f32, f32) {
     )
 }
 
+/// Width of the old valley shoulder in the mountains, where the graded valley takes over (`carve_one`).
+const MOUNTAIN_SHOULDER: f32 = 4.0;
+
 /// How far past a channel's edge the current fades out, in blocks (`river_flow`).
 pub const FLOW_FADE: f32 = 6.0;
 
@@ -483,6 +486,14 @@ fn carve_one(h: f32, cut: RiverCut, mountains: f32, fade: f32) -> f32 {
     let lip_top = crate::terrain::water_top(cut.lip.max(level));
     let a = h - level;
     let valley = cut.valley * (1.0 + a.max(0.0) / 20.0).min(VALLEY_WIDEN);
+    // In the mountains the graded valley (`carve_valley`) shapes the valley sides, so this older shoulder keeps only a
+    // narrow bank there: both together left a wide second slope the coarse levels could not follow (LOD seams).
+    let valley = if crate::terrain::valleys_on() {
+        let narrow = valley.min(MOUNTAIN_SHOULDER);
+        narrow + (valley - narrow) * (1.0 - smoothstep(0.2, 0.6, mountains))
+    } else {
+        valley
+    };
     let s = shoulder(cut.past, valley);
     let r = reach(mountains, cut.great) * fade;
     // 0.97 at the channel's edge: the bank is a step of a block or two and the valley floor lies low beside it.
