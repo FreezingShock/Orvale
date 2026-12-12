@@ -1733,6 +1733,7 @@ impl App {
             }
         }
         self.hud.vitals = self.vitals;
+        self.hud.edge_flash = (self.hud.edge_flash - dt / EDGE_FLASH).max(0.0);
         self.hud.cooldowns = orvale_core::sword_ability::ABILITIES
             .iter()
             .zip(self.character.cooldowns)
@@ -2449,6 +2450,28 @@ impl App {
         }
     }
 
+    /// A brief glow at the screen's edges in `rgb`, at `strength` (0 to 1); a stronger one already showing wins.
+    /// Nothing when the Screen flash setting is off.
+    pub(super) fn flash_edges(&mut self, rgb: [u8; 3], strength: f32) {
+        if !self.settings.screen_flash || strength < self.hud.edge_flash {
+            return;
+        }
+        self.hud.edge_flash = strength;
+        self.hud.edge_rgb = rgb;
+    }
+
+    /// A skill level up: a spiral of motes in the skill's colour around the body and a soft glow at the edges.
+    pub(super) fn level_up_fx(&mut self, rgb: [u8; 3]) {
+        let t = self.character.time;
+        orvale_core::character_fx::level_up(
+            &mut self.character.particles,
+            self.player.body.feet,
+            rgb,
+            t,
+        );
+        self.flash_edges(rgb, 0.8);
+    }
+
     /// What a landed hit gives: the soft knock of wool, and on a kill the drops, the Collection, Combat XP and a puff.
     fn on_struck(&mut self, s: orvale_core::creatures::Struck) {
         use orvale_core::creatures::Kind;
@@ -2469,6 +2492,10 @@ impl App {
             s.crit,
             s.killed,
         );
+        if s.crit {
+            orvale_core::character_fx::crit_burst(&mut self.character.particles, s.at);
+            self.flash_edges(orvale_core::theme::GLOW, 0.55);
+        }
         if !s.killed {
             return;
         }
@@ -2476,8 +2503,20 @@ impl App {
             self.drop_wool(s.at, s.wool);
         }
         let combat = orvale_core::buttons::Skill::Combat.index();
+        let lv = |xp: u64| {
+            orvale_core::buttons::level_for(
+                xp.saturating_sub(orvale_core::buttons::BASE[combat].xp),
+            )
+        };
+        let before = lv(self.profile.buttons.skill_xp[combat]);
         self.profile.buttons.skill_xp[combat] =
             self.profile.buttons.skill_xp[combat].saturating_add(s.xp);
+        if lv(self.profile.buttons.skill_xp[combat]) > before {
+            self.play_event(orvale_core::sound::Event::LevelUp);
+            self.level_up_fx(orvale_core::buttons::look::colour(
+                orvale_core::buttons::Skill::Combat,
+            ));
+        }
     }
 
     /// A creature's sound from `at`: panned by where it is across the view, and quieter with distance (silent past
@@ -2679,3 +2718,6 @@ impl App {
         (bars, pops)
     }
 }
+
+/// Seconds the screen-edge glow of a crit or a level up takes to fade.
+const EDGE_FLASH: f32 = 0.45;
