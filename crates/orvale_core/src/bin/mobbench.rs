@@ -1,6 +1,7 @@
 //! Creature step cost: how long `Creatures::update` takes per frame with a crowd, on a flat meadow with a few walls.
-//! Prints the mean and the worst frame for 12 sheep (the sheep cap) and 48 (the hard cap), at 60 frames a second
-//! for 60 simulated seconds, after 5 s of warm-up.
+//! Prints the mean and the worst frame for 12 sheep (the sheep cap), 48 sheep (the hard cap), and a night fight (12
+//! sheep plus the hostile caps, 6 zombies and 4 skeletons, hunting and shooting at a player who stands still), at 60
+//! frames a second for 60 simulated seconds, after 5 s of warm-up.
 //!
 //!     cargo run --release -p orvale_core --bin mobbench
 //!
@@ -35,21 +36,27 @@ impl World for Meadow {
     }
 }
 
-fn run(n: usize) -> (f64, f64) {
+fn run(n: usize, hostiles: bool) -> (f64, f64) {
     let mut c = Creatures::new(7);
     let mut w = Meadow;
     let player = [400.0, 61.0, 400.0];
-    for i in 0..n {
+    let mut kinds = vec![Kind::Sheep; n];
+    if hostiles {
+        kinds.extend([Kind::Zombie; 6]);
+        kinds.extend([Kind::Skeleton; 4]);
+    }
+    for (i, &kind) in kinds.iter().enumerate() {
         let a = i as f32 * 2.4;
-        let r = 3.0 + (i as f32).sqrt() * 4.0;
+        let r = 8.0 + (i as f32).sqrt() * 4.0;
         let feet = [player[0] + a.cos() * r, 61.0, player[2] + a.sin() * r];
-        c.summon(Kind::Sheep, feet, Fleece::ALL[i % 4]);
+        c.summon(kind, feet, Fleece::ALL[i % 4]);
     }
     let s = Senses {
-        player,
-        lure: false,
         spawning: false,
+        daylight: if hostiles { 0.0 } else { 1.0 },
+        ..Senses::at(player)
     };
+    let n = kinds.len();
     let dt = 1.0 / 60.0;
     for _ in 0..300 {
         c.update(&mut w, &s, dt);
@@ -71,8 +78,12 @@ fn run(n: usize) -> (f64, f64) {
 fn main() {
     let cores = std::thread::available_parallelism().map_or(0, |n| n.get());
     println!("mobbench: flat meadow, seed 7, {cores} logical cores, update + shown per frame");
-    for n in [12, 48] {
-        let (mean, worst) = run(n);
-        println!("  {n:>2} creatures: mean {mean:7.1} us, worst {worst:7.1} us");
+    for (label, n, hostiles) in [
+        ("12 sheep", 12, false),
+        ("48 sheep", 48, false),
+        ("night fight (12 sheep, 6 zombies, 4 skeletons)", 12, true),
+    ] {
+        let (mean, worst) = run(n, hostiles);
+        println!("  {label}: mean {mean:7.1} us, worst {worst:7.1} us");
     }
 }

@@ -157,10 +157,20 @@ const GIVE_ARGS: &[ArgSpec] = &[
     },
 ];
 /// Creatures `/summon` puts down, by name (`creatures::Kind::from_name`).
-pub const CREATURES: &[Choice] = &[Choice {
-    value: "sheep",
-    blurb: "A woolly grazer (shear it for wool)",
-}];
+pub const CREATURES: &[Choice] = &[
+    Choice {
+        value: "sheep",
+        blurb: "A woolly grazer (shear it for wool)",
+    },
+    Choice {
+        value: "zombie",
+        blurb: "A lost Delver that walks at you and swings",
+    },
+    Choice {
+        value: "skeleton",
+        blurb: "An archer that keeps its distance and shoots",
+    },
+];
 /// Most creatures one `/summon` puts down.
 pub const SUMMON_MAX: u64 = 12;
 const SUMMON_ARGS: &[ArgSpec] = &[

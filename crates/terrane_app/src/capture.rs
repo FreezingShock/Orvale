@@ -795,6 +795,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Creatures on the plaza paving, put down ahead of the camera each frame (`App::stage_creatures`): a
             // row of every fleece with one grazing and one shorn, and one hurt with its bar and a crit number (seed 7).
             // `TERRANE_MOB_LOD=0` draws them on the coarse model, to judge it up close.
+            // Zombies and skeletons, posed mid-attack with an arrow in the air; add `+night` for the night.
+            "mob_hostiles" | "mob_fight" => (
+                Vec3::new(0.0, ground + 2.2, -16.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.06,
+            ),
             "mob_sheep" | "mob_sheep_hurt" => (
                 Vec3::new(0.0, ground + 3.0, -16.0),
                 std::f32::consts::FRAC_PI_2,

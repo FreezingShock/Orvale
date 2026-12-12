@@ -12,13 +12,25 @@
 //! - Damage comes in through `hit` (the app works out the amount with `damage`), and the hit flash, the knockback,
 //!   the health bar and the floating number follow from it. Shearing is `shear`.
 //!
-//! Numbers are Nate's (12 Dec 2026): sheep 20 health. The rest are placeholders for the balance pass, written where
-//! the rule is.
+//! - Hostiles (`hostile`): zombies and skeletons come out at night on open ground, or in darkness at any hour, never
+//!   within `HOSTILE_CLEAR` of the world's origin (the plaza and its village). Caps count every hostile alive, so
+//!   they hold within `HOSTILE_COUNT_RANGE` of the player too. In daylight under open sky they burn and die. Skeleton arrows are real
+//!   projectiles (`arrow`). What they do to the player comes back as `Event::PlayerHit`; the app runs it through Ward,
+//!   Defense and the health bar.
+//!
+//! Numbers are Nate's (12 Dec 2026): sheep 20 health; zombie 60 health and a hit of 8; skeleton 45 health and an
+//! arrow of 10; caps of 6 zombies and 4 skeletons within 48 blocks; nothing hostile within 60 blocks of spawn. The
+//! rest are placeholders for the balance pass, written where the rule is.
 
+pub mod arrow;
 pub mod damage;
+pub mod fx;
+mod hostile;
+pub mod humanoid;
 pub mod look;
 mod sheep;
 pub mod spawn;
+mod steer;
 
 use look::{Gait, LookKey};
 use terrane_core::anim::Pose;
@@ -57,11 +69,34 @@ pub const SEA_TOP: i32 = 48;
 pub const LURE_RANGE: f32 = 10.0;
 /// Falls longer than this many blocks hurt a creature.
 pub const SAFE_FALL: f32 = 3.5;
+/// No hostile spawns closer to the world's origin than this (the plaza and its village sit inside it).
+pub const HOSTILE_CLEAR: f32 = 60.0;
+/// Nate's caps hold within this many blocks of the player; the game holds them for every hostile alive, which keeps
+/// them here too.
+pub const HOSTILE_COUNT_RANGE: f32 = 48.0;
+pub const ZOMBIE_CAP: usize = 6;
+pub const SKELETON_CAP: usize = 4;
+/// Hostiles spawn this far from the player, in blocks (level distance).
+pub const HOSTILE_NEAR: f32 = 22.0;
+pub const HOSTILE_FAR: f32 = 44.0;
+/// Hostiles spawn on open ground while the daylight (0 night to 1 day) is under this.
+pub const NIGHT_LIGHT: f32 = 0.3;
+/// Hostiles under open sky burn while the daylight is over this, and a burning one dies within `BURN_TIME` seconds.
+pub const BURN_LIGHT: f32 = 0.4;
+pub const BURN_TIME: f32 = 5.0;
+/// A zombie's blow and a skeleton's arrow, before the player's Ward and Defense.
+pub const ZOMBIE_HIT: f32 = 8.0;
+pub const ARROW_DAMAGE: f32 = 10.0;
+/// The player's body box, as the hostiles see it: half width and height, in blocks.
+pub const PLAYER_HALF: f32 = 0.3;
+pub const PLAYER_HEIGHT: f32 = 1.8;
 
 /// A kind of creature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Sheep,
+    Zombie,
+    Skeleton,
 }
 
 /// A kind's fixed numbers.
@@ -89,13 +124,40 @@ const SHEEP: Def = Def {
     xp: 2,
 };
 
+const ZOMBIE: Def = Def {
+    name: "Zombie",
+    health: 60.0,
+    half: 0.3,
+    height: 1.9,
+    walk: 0.9,
+    run: 2.6,
+    xp: 8,
+};
+
+const SKELETON: Def = Def {
+    name: "Skeleton",
+    health: 45.0,
+    half: 0.3,
+    height: 1.95,
+    walk: 1.0,
+    run: 1.7,
+    xp: 10,
+};
+
 impl Kind {
-    pub const ALL: [Kind; 1] = [Kind::Sheep];
+    pub const ALL: [Kind; 3] = [Kind::Sheep, Kind::Zombie, Kind::Skeleton];
 
     pub fn def(self) -> &'static Def {
         match self {
             Kind::Sheep => &SHEEP,
+            Kind::Zombie => &ZOMBIE,
+            Kind::Skeleton => &SKELETON,
         }
+    }
+
+    /// Whether it hunts the player (and burns in daylight).
+    pub fn hostile(self) -> bool {
+        matches!(self, Kind::Zombie | Kind::Skeleton)
     }
 
     pub fn name(self) -> &'static str {
@@ -136,6 +198,12 @@ pub(crate) enum Mind {
     Flee { t: f32, from: [f32; 2] },
     /// Following the player, who holds wheat.
     Follow,
+    /// A zombie walking at the player: seconds it has been blocked, and seconds left on a way round.
+    Hunt { stuck: f32, detour: f32 },
+    /// A zombie's swing, `t` seconds from the blow.
+    Strike { t: f32 },
+    /// A skeleton keeping its distance: strafing to `side` (+1 or -1) for `t` more seconds.
+    Keep { side: f32, t: f32 },
 }
 
 /// One creature.
@@ -164,6 +232,14 @@ pub struct Creature {
     /// Seconds since it died, while it falls over.
     dying: Option<f32>,
     bleat_in: f32,
+    /// Seconds before the next swing or shot, and how far the bow is drawn (seconds).
+    reload: f32,
+    draw: f32,
+    /// A hostile under open daylight: seconds it has burnt, and seconds to the next flame puff.
+    burning: Option<f32>,
+    flames_in: f32,
+    /// A facing the mind holds this tick (a skeleton watching its target while it strafes).
+    face: Option<f32>,
 }
 
 impl Creature {
@@ -189,6 +265,11 @@ impl Creature {
             since_hit: f32::INFINITY,
             dying: None,
             bleat_in: 0.0,
+            reload: 0.0,
+            draw: 0.0,
+            burning: None,
+            flames_in: 0.0,
+            face: None,
         };
         c.yaw = c.roll() * std::f32::consts::TAU;
         c.mind = Mind::Idle {
@@ -217,11 +298,19 @@ impl Creature {
     }
 
     pub fn look(&self) -> LookKey {
+        if self.kind.hostile() {
+            return LookKey::of(self.kind);
+        }
         LookKey {
             kind: self.kind,
             fleece: self.fleece,
             shorn: self.shorn,
         }
+    }
+
+    /// Whether it is on fire (a hostile in daylight).
+    pub fn burning(&self) -> bool {
+        self.burning.is_some()
     }
 }
 
@@ -238,6 +327,16 @@ pub trait World: Ground {
     }
     /// The biome of column (x, z).
     fn biome(&mut self, x: i32, z: i32) -> Biome;
+    /// Whether nothing solid stands over cell (x, y, z) up to the sky: daylight reaches it. The default reads the
+    /// column's top.
+    fn open_sky(&mut self, x: i32, y: i32, z: i32) -> bool {
+        self.top(x, z, 255).is_none_or(|t| t < y)
+    }
+    /// Whether a body standing with its feet in cell (x, y, z) is in darkness (a cave, a deep shelter), where
+    /// hostiles spawn at any hour. The default knows of none.
+    fn dark(&mut self, _x: i32, _y: i32, _z: i32) -> bool {
+        false
+    }
 }
 
 /// What the creatures know of the player this frame.
@@ -249,6 +348,39 @@ pub struct Senses {
     pub lure: bool,
     /// New herds may appear (off in captures, in Creative's spectator, and when creatures are turned off).
     pub spawning: bool,
+    /// The player's velocity, blocks per second (a skeleton leads its shots by half of it).
+    pub player_vel: [f32; 3],
+    /// Hostiles may hunt and hurt the player (survival, alive, no menu up).
+    pub target: bool,
+    /// The sky's daylight, 0 at night to 1 at noon.
+    pub daylight: f32,
+}
+
+impl Senses {
+    /// A player standing at `feet` in daylight, open to hostiles, holding nothing; new creatures may spawn.
+    pub fn at(feet: [f32; 3]) -> Senses {
+        Senses {
+            player: feet,
+            lure: false,
+            spawning: true,
+            player_vel: [0.0; 3],
+            target: true,
+            daylight: 1.0,
+        }
+    }
+
+    /// The player's body box, min and max corners.
+    pub fn player_box(&self) -> [f32; 6] {
+        let [x, y, z] = self.player;
+        [
+            x - PLAYER_HALF,
+            y,
+            z - PLAYER_HALF,
+            x + PLAYER_HALF,
+            y + PLAYER_HEIGHT,
+            z + PLAYER_HALF,
+        ]
+    }
 }
 
 /// Something that happened this frame, for the app's sounds and effects.
@@ -264,6 +396,22 @@ pub enum Event {
     },
     /// Shorn wool grew back while grazing.
     Regrown { at: [f32; 3] },
+    /// A hostile's blow or arrow met the player: the amount before Ward and Defense, where it came from, and the
+    /// knockback in blocks per second.
+    PlayerHit {
+        kind: Kind,
+        amount: f32,
+        from: [f32; 3],
+        knock: f32,
+    },
+    /// A skeleton loosed an arrow from `at`.
+    Shot { at: [f32; 3] },
+    /// An arrow went into a block at `at`.
+    ArrowStuck { at: [f32; 3] },
+    /// A burning hostile gives off flames (a puff every fifth of a second), at its middle.
+    Burn { at: [f32; 3] },
+    /// A hostile caught fire (once, when it starts burning), at its middle.
+    Ignite { at: [f32; 3] },
 }
 
 /// The answer to a hit that landed.
@@ -331,6 +479,7 @@ pub struct Creatures {
     /// The creature under the player's aim, which shows its bar.
     pub aimed: Option<u32>,
     rng: u64,
+    arrows: Vec<arrow::Arrow>,
 }
 
 impl Creatures {
@@ -349,6 +498,7 @@ impl Creatures {
             ticks: 0,
             aimed: None,
             rng: spawn::mix(seed ^ 0xC0FF_EE11),
+            arrows: Vec::new(),
         }
     }
 
@@ -384,6 +534,17 @@ impl Creatures {
         self.list.iter().filter(|c| c.kind == kind).count()
     }
 
+    /// Arrows in flight or stuck, as the app draws them: where (between the last two ticks) and which way.
+    pub fn arrows(&self) -> impl Iterator<Item = ([f32; 3], [f32; 3])> + '_ {
+        let alpha = self.alpha();
+        self.arrows.iter().map(move |a| (a.shown(alpha), a.dir()))
+    }
+
+    /// Arrows alive now (tests and the bench).
+    pub fn arrow_count(&self) -> usize {
+        self.arrows.len()
+    }
+
     /// How far between the last two ticks the drawing is, 0 to 1.
     pub fn alpha(&self) -> f32 {
         (self.acc / TICK).clamp(0.0, 1.0)
@@ -404,6 +565,16 @@ impl Creatures {
             c.since_hit += dt;
             if let Some(d) = c.dying.as_mut() {
                 *d += dt;
+            }
+            if let Some(b) = c.burning.as_mut() {
+                *b += dt;
+                c.flames_in -= dt;
+                if c.flames_in <= 0.0 && c.dying.is_none() {
+                    c.flames_in = 0.2;
+                    events.push(Event::Burn {
+                        at: c.body.centre(),
+                    });
+                }
             }
         }
         self.acc += dt;
@@ -437,6 +608,7 @@ impl Creatures {
             self.spawn_in = SPAWN_EVERY;
             if s.spawning {
                 self.spawn_herds(w, s);
+                self.spawn_hostiles(w, s);
             }
         }
         events
@@ -461,7 +633,9 @@ impl Creatures {
                 (n > 0.0).then(|| (h.slot.cell, [x / n, z / n]))
             })
             .collect();
+        self.separate();
         let ticks = self.ticks;
+        let arrows = &mut self.arrows;
         for c in &mut self.list {
             let dist = c.level_dist(s.player);
             if c.alive() {
@@ -474,6 +648,9 @@ impl Creatures {
                         .and_then(|h| centres.iter().find(|e| e.0 == h).map(|e| e.1));
                     c.drive = match c.kind {
                         Kind::Sheep => sheep::think(c, w, s, herd, step, events),
+                        Kind::Zombie | Kind::Skeleton => {
+                            hostile::think(c, w, s, step, arrows, events)
+                        }
                     };
                 }
             } else {
@@ -488,8 +665,34 @@ impl Creatures {
             let (vx, vz) = (c.body.vel[0], c.body.vel[2]);
             let speed = (vx * vx + vz * vz).sqrt();
             let want = (c.drive.wish[0].powi(2) + c.drive.wish[1].powi(2)).sqrt();
-            if c.alive() && want > 0.2 && speed > 0.2 {
+            if let Some(face) = c.face.filter(|_| c.alive()) {
+                turn_toward(&mut c.yaw, face, 9.0 * TICK);
+            } else if c.alive() && want > 0.2 && speed > 0.2 {
                 turn_toward(&mut c.yaw, vz.atan2(vx), 7.0 * TICK);
+            }
+            // Daylight under open sky sets a hostile alight (looked at every tenth tick); water puts it out.
+            if c.kind.hostile() && c.alive() && (ticks + u64::from(c.id)) % 10 == 0 {
+                let open = s.daylight > BURN_LIGHT && !c.body.in_water && {
+                    let [x, y, z] = c.body.feet;
+                    let head = (y + c.body.height).floor() as i32;
+                    w.open_sky(x.floor() as i32, head, z.floor() as i32)
+                };
+                if open && c.burning.is_none() {
+                    c.burning = Some(0.0);
+                    c.flames_in = 0.0;
+                    events.push(Event::Ignite {
+                        at: c.body.centre(),
+                    });
+                } else if !open {
+                    c.burning = None;
+                }
+            }
+            if c.burning.is_some() && c.alive() {
+                c.health -= c.kind.def().health / BURN_TIME * TICK;
+                if c.health <= 0.0 {
+                    c.health = 0.0;
+                    c.dying = Some(0.0);
+                }
             }
             c.phase += speed * TICK * 4.2;
             // A long fall hurts.
@@ -502,6 +705,62 @@ impl Creatures {
             }
             if c.body.on_ground {
                 c.body.landed_from = 0.0;
+            }
+        }
+        // Arrows: fly, stick, or hit the player.
+        let player = s.target.then(|| s.player_box());
+        for a in self.arrows.iter_mut() {
+            match a.step(w, player) {
+                arrow::Flight::Hit => {
+                    events.push(Event::PlayerHit {
+                        kind: Kind::Skeleton,
+                        amount: a.damage(),
+                        from: a.prev,
+                        knock: arrow::KNOCK,
+                    });
+                    a.age = f32::INFINITY;
+                }
+                arrow::Flight::Stuck => events.push(Event::ArrowStuck { at: a.pos }),
+                arrow::Flight::Flying => {}
+            }
+        }
+        self.arrows.retain(|a| !a.done() && a.age.is_finite());
+    }
+
+    /// Living bodies that overlap push each other apart, a little each tick, so a crowd does not stand in one spot.
+    fn separate(&mut self) {
+        let n = self.list.len();
+        for i in 0..n {
+            for j in i + 1..n {
+                let (a, b) = (&self.list[i], &self.list[j]);
+                if !a.alive() || !b.alive() {
+                    continue;
+                }
+                let (dx, dz) = (
+                    b.body.feet[0] - a.body.feet[0],
+                    b.body.feet[2] - a.body.feet[2],
+                );
+                let reach = a.body.half + b.body.half;
+                let d2 = dx * dx + dz * dz;
+                let tall =
+                    (b.body.feet[1] - a.body.feet[1]).abs() < a.body.height.min(b.body.height);
+                if d2 >= reach * reach || !tall {
+                    continue;
+                }
+                let d = d2.sqrt();
+                // Two bodies on the same spot part along a direction fixed by their ids.
+                let (ux, uz) = if d > 1e-4 {
+                    (dx / d, dz / d)
+                } else {
+                    let a = (a.id * 7 + b.id) as f32;
+                    (a.cos(), a.sin())
+                };
+                let push = (reach - d) * 6.0;
+                for (k, sign) in [(i, -1.0), (j, 1.0)] {
+                    let v = &mut self.list[k].body.vel;
+                    v[0] += ux * push * sign;
+                    v[2] += uz * push * sign;
+                }
             }
         }
     }
@@ -614,6 +873,61 @@ impl Creatures {
         Placed::Done
     }
 
+    /// One try per hostile kind under its cap: a spot `HOSTILE_NEAR` to `HOSTILE_FAR` blocks from the player, at least
+    /// `HOSTILE_CLEAR` from the origin, on dry loaded ground with room for the body. Open ground needs the night;
+    /// a dark spot (a cave under the surface) takes any hour.
+    fn spawn_hostiles(&mut self, w: &mut impl World, s: &Senses) {
+        let night = s.daylight < NIGHT_LIGHT;
+        for (kind, cap) in [(Kind::Zombie, ZOMBIE_CAP), (Kind::Skeleton, SKELETON_CAP)] {
+            // The cap counts every one alive, not only those within `HOSTILE_COUNT_RANGE`: the ones that wander
+            // out to the despawn range would otherwise make room for more, and the crowd would grow all night.
+            if self.list.len() >= HARD_CAP || self.count(kind) >= cap {
+                continue;
+            }
+            let a = self.roll() * std::f32::consts::TAU;
+            let r = HOSTILE_NEAR + self.roll() * (HOSTILE_FAR - HOSTILE_NEAR);
+            let x = (s.player[0] + a.cos() * r).floor() as i32;
+            let z = (s.player[2] + a.sin() * r).floor() as i32;
+            if (((x * x + z * z) as f32).sqrt()) < HOSTILE_CLEAR {
+                continue;
+            }
+            let Some(top) = w.surface(x, z) else {
+                continue;
+            };
+            let open = w.open_sky(x, top + 1, z);
+            let floor = if night && open && top >= SEA_TOP && !w.water(x, top + 1, z) {
+                Some(top + 1)
+            } else {
+                // A cave below: the first floor with two clear cells over it, in the dark.
+                (top - 40..top - 3).rev().find_map(|y| {
+                    (w.solid(x, y, z)
+                        && !w.solid(x, y + 1, z)
+                        && !w.solid(x, y + 2, z)
+                        && !w.water(x, y + 1, z)
+                        && w.dark(x, y + 1, z))
+                    .then_some(y + 1)
+                })
+            };
+            let Some(feet_y) = floor else {
+                continue;
+            };
+            let id = self.next_id;
+            let mut c = Creature::new(
+                id,
+                kind,
+                [x as f32 + 0.5, feet_y as f32, z as f32 + 0.5],
+                Fleece::Cream,
+                self.seed ^ spawn::mix(self.rng),
+            );
+            c.body.on_ground = true;
+            if c.body.overlaps(w) {
+                continue;
+            }
+            self.next_id += 1;
+            self.list.push(c);
+        }
+    }
+
     /// Puts a creature down at `feet` (a command, a capture). Returns its id, or None at the cap.
     pub fn summon(&mut self, kind: Kind, feet: [f32; 3], fleece: Fleece) -> Option<u32> {
         if self.list.len() >= HARD_CAP {
@@ -642,6 +956,53 @@ impl Creatures {
                 c.health = (c.kind.def().health - hurt).max(1.0);
                 c.since_hit = 0.5;
             }
+        }
+    }
+
+    /// Sets a hostile's facing and how far into its attack it is, for a capture's still scene: `alert` (arms up,
+    /// bow out), `strike` 0 to 1 through a zombie's swing, `draw` 0 to 1 of a skeleton's bow.
+    pub fn pose_hostile_for_capture(
+        &mut self,
+        id: u32,
+        yaw: f32,
+        alert: bool,
+        strike: f32,
+        draw: f32,
+    ) {
+        if let Some(c) = self.list.iter_mut().find(|c| c.id == id) {
+            c.yaw = yaw;
+            c.mind = if strike > 0.0 {
+                Mind::Strike {
+                    t: hostile::WINDUP * (1.0 - strike.clamp(0.0, 1.0)),
+                }
+            } else if alert && c.kind == Kind::Skeleton {
+                Mind::Keep { side: 1.0, t: 1e9 }
+            } else if alert {
+                Mind::Hunt {
+                    stuck: 0.0,
+                    detour: 0.0,
+                }
+            } else {
+                Mind::Idle { t: 1e9 }
+            };
+            c.draw = draw.clamp(0.0, 1.0) * hostile::DRAW;
+            // A still shot shows the bar of a hit, not its red flash.
+            c.flash = 0.0;
+        }
+    }
+
+    /// An arrow shot from `at` toward `target`, already `flown` seconds into its flight (a capture's still scene).
+    pub fn arrow_for_capture(&mut self, at: [f32; 3], target: [f32; 3], flown: f32) {
+        if let Some(mut a) = arrow::Arrow::aimed(0, at, target, [0.0; 2]) {
+            let t = flown.max(0.0);
+            a.pos = [
+                at[0] + a.vel[0] * t,
+                at[1] + a.vel[1] * t - 0.5 * arrow::GRAVITY * t * t,
+                at[2] + a.vel[2] * t,
+            ];
+            a.vel[1] -= arrow::GRAVITY * t;
+            a.prev = a.pos;
+            self.arrows.push(a);
         }
     }
 
@@ -741,6 +1102,20 @@ impl Creatures {
                     None => self.rest.push((cell, self.clock + REST_TIME, 1)),
                 }
             }
+        } else if kind.hostile() {
+            // A hit hostile turns on whoever hit it.
+            match kind {
+                Kind::Zombie if !matches!(c.mind, Mind::Hunt { .. } | Mind::Strike { .. }) => {
+                    c.mind = Mind::Hunt {
+                        stuck: 0.0,
+                        detour: 0.0,
+                    };
+                }
+                Kind::Skeleton if !matches!(c.mind, Mind::Keep { .. }) => {
+                    c.mind = Mind::Keep { side: 1.0, t: 1.5 };
+                }
+                _ => {}
+            }
         } else {
             c.mind = Mind::Flee {
                 t: 4.0,
@@ -804,6 +1179,15 @@ impl Creatures {
                     airborne: !c.body.on_ground && !c.body.in_water && c.body.vel[1].abs() > 1.0,
                     dying: c.dying.map_or(0.0, |t| (t / (DEATH_TIME * 0.5)).min(1.0)),
                     time: self.clock + c.id as f32 * 1.7,
+                    strike: match c.mind {
+                        Mind::Strike { t } => (1.0 - t / hostile::WINDUP).clamp(0.0, 1.0),
+                        _ => 0.0,
+                    },
+                    draw: (c.draw / hostile::DRAW).clamp(0.0, 1.0),
+                    alert: matches!(
+                        c.mind,
+                        Mind::Hunt { .. } | Mind::Strike { .. } | Mind::Keep { .. }
+                    ),
                 };
                 let aimed = self.aimed == Some(c.id) && c.alive();
                 let bar = if c.since_hit < BAR_TIME || aimed {

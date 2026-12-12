@@ -2,6 +2,7 @@
 //! whatever hit it, and follow a player who holds wheat. Steering is local, with no pathfinding: it looks one step
 //! ahead (`entity::probe`) and turns away from walls it cannot step up, drops deeper than one block, and water.
 
+use super::steer::{clear_way, rotate, scale};
 use super::{turn_toward, Creature, Event, Mind, Senses, World, LURE_RANGE};
 use terrane_core::entity::{probe, Ahead, Drive};
 
@@ -51,7 +52,7 @@ pub(super) fn think(
             // A wobble, so a fleeing sheep zigzags.
             let wob = ((c.id as f32) * 1.7 + t * 2.3).sin() * 0.6;
             dir = rotate(dir, wob);
-            dir = clear_way(c, w, dir);
+            dir = clear_way(c, w, dir, 1);
             wish = scale(dir, d.run);
             c.mind = if t <= 0.0 {
                 Mind::Idle {
@@ -65,7 +66,7 @@ pub(super) fn think(
             if !lured {
                 c.mind = Mind::Idle { t: 1.5 };
             } else if player_dist > FOLLOW_STOP {
-                let dir = clear_way(c, w, to_player);
+                let dir = clear_way(c, w, to_player, 1);
                 wish = scale(dir, d.walk * 1.3);
             } else {
                 // Close: stand and look up at the wheat.
@@ -128,6 +129,10 @@ pub(super) fn think(
                 }
             }
         }
+        // Hostile minds never reach a sheep.
+        Mind::Hunt { .. } | Mind::Strike { .. } | Mind::Keep { .. } => {
+            c.mind = Mind::Idle { t: 1.0 };
+        }
     }
     // A shorn sheep that stands still a while starts grazing sooner.
     let k = (dt * 4.0).min(1.0);
@@ -166,35 +171,4 @@ fn next(c: &mut Creature, herd: Option<[f32; 2]>) -> Mind {
             t: 1.5 + c.roll() * 3.5,
         }
     }
-}
-
-/// `dir`, turned away from a wall, a drop or water one step ahead: tries a quarter turn each way, then back.
-fn clear_way(c: &mut Creature, w: &mut impl World, dir: [f32; 2]) -> [f32; 2] {
-    let reach = c.body.half + 0.45;
-    let ok = |w: &mut _, d: [f32; 2]| matches!(probe(w, c.body.feet, d, reach, 1), Ahead::Floor(_));
-    if ok(w, dir) {
-        return dir;
-    }
-    let side = if c.id % 2 == 0 { 1.0 } else { -1.0 };
-    for a in [0.8, -0.8, 1.6, -1.6, 2.6, -2.6] {
-        let d = rotate(dir, a * side);
-        if ok(w, d) {
-            return d;
-        }
-    }
-    [0.0, 0.0]
-}
-
-fn rotate(d: [f32; 2], a: f32) -> [f32; 2] {
-    let (s, c) = a.sin_cos();
-    [d[0] * c - d[1] * s, d[0] * s + d[1] * c]
-}
-
-/// `d` scaled to length `speed` (zero stays zero).
-fn scale(d: [f32; 2], speed: f32) -> [f32; 2] {
-    let len = (d[0] * d[0] + d[1] * d[1]).sqrt();
-    if len < 1e-4 {
-        return [0.0, 0.0];
-    }
-    [d[0] / len * speed, d[1] / len * speed]
 }

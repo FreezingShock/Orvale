@@ -23,6 +23,15 @@ pub struct LookKey {
 }
 
 impl LookKey {
+    /// The one model of a kind that has no variants (the hostiles).
+    pub fn of(kind: Kind) -> LookKey {
+        LookKey {
+            kind,
+            fleece: Fleece::Cream,
+            shorn: false,
+        }
+    }
+
     /// Every model the game draws, so the app can mesh them all once at start.
     pub fn all() -> Vec<LookKey> {
         let mut out = Vec::new();
@@ -35,6 +44,8 @@ impl LookKey {
                 });
             }
         }
+        out.push(LookKey::of(Kind::Zombie));
+        out.push(LookKey::of(Kind::Skeleton));
         out
     }
 
@@ -44,8 +55,11 @@ impl LookKey {
             .iter()
             .position(|&f| f == self.fleece)
             .unwrap_or(0);
+        let sheep = Fleece::ALL.len() * 2;
         match self.kind {
             Kind::Sheep => f * 2 + self.shorn as usize,
+            Kind::Zombie => sheep,
+            Kind::Skeleton => sheep + 1,
         }
     }
 }
@@ -125,7 +139,14 @@ fn fleece_at(f: Fleece, x: i16, y: i16, z: i16, bottom: i16) -> [u8; 3] {
 pub fn rig(key: LookKey) -> Rig {
     match key.kind {
         Kind::Sheep => sheep(key.fleece, key.shorn),
+        Kind::Zombie => super::humanoid::zombie(),
+        Kind::Skeleton => super::humanoid::skeleton(),
     }
+}
+
+/// Colours drawn unshaded (glowing eyes), for the app's models.
+pub fn glow() -> [[u8; 3]; 2] {
+    [super::humanoid::EMBER_EYE, super::humanoid::SOCKET_GLOW]
 }
 
 fn push(cells: &mut Vec<Cell>, x: i16, y: i16, z: i16, rgb: [u8; 3]) {
@@ -311,6 +332,12 @@ pub struct Gait {
     pub dying: f32,
     /// The clock, for the small idle sway.
     pub time: f32,
+    /// 0 to 1 through a zombie's swing.
+    pub strike: f32,
+    /// 0 to 1: how far a skeleton's bow is drawn.
+    pub draw: f32,
+    /// It has a target (arms up, bow out).
+    pub alert: bool,
 }
 
 /// The pose for a creature facing `facing` (a yaw: it looks along (cos, 0, sin)).
@@ -348,6 +375,8 @@ pub fn pose(kind: Kind, facing: f32, g: &Gait) -> Pose {
             // Death: the body tips onto its side.
             p.bank = g.dying.clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2;
         }
+        Kind::Zombie => p = super::humanoid::zombie_pose(facing, g),
+        Kind::Skeleton => p = super::humanoid::skeleton_pose(facing, g),
     }
     p
 }
@@ -365,7 +394,7 @@ mod tests {
 
     #[test]
     fn every_look_has_a_body_a_head_and_four_legs() {
-        for key in LookKey::all() {
+        for key in LookKey::all().into_iter().filter(|k| k.kind == Kind::Sheep) {
             let r = rig(key);
             let joints: Vec<usize> = r.parts.iter().map(|p| p.joint).collect();
             for j in [HIPS, HEAD, ARM_L, ARM_R, LEG_L, LEG_R] {

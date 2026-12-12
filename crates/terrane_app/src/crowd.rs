@@ -41,11 +41,11 @@ pub struct Crowd {
 }
 
 impl Crowd {
-    /// Meshes `rigs` (index = model number) at both levels of detail.
-    pub fn new(rigs: &[Rig]) -> Crowd {
+    /// Meshes `rigs` (index = model number) at both levels of detail. Voxels in a `glow` colour draw unshaded.
+    pub fn new(rigs: &[Rig], glow: &[[u8; 3]]) -> Crowd {
         Crowd {
-            near: rigs.iter().map(|r| Model::new(r, &[])).collect(),
-            far: rigs.iter().map(|r| Model::new(&r.coarse(), &[])).collect(),
+            near: rigs.iter().map(|r| Model::new(r, glow)).collect(),
+            far: rigs.iter().map(|r| Model::new(&r.coarse(), glow)).collect(),
         }
     }
 
@@ -114,7 +114,7 @@ pub fn draw(
             FLASH_RGB,
             f.flash.clamp(0.0, 1.0) * FLASH_MAX,
         );
-        if dist < SHADOW_FAR {
+        if dist < SHADOW_FAR && f.radius > 0.0 {
             if let Some(g) = ground(f.feet) {
                 let h = (f.feet.y - g).max(0.0);
                 frame.blob(
@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn far_figures_draw_coarse_and_hidden_ones_not_at_all() {
-        let crowd = Crowd::new(&[block_rig(8)]);
+        let crowd = Crowd::new(&[block_rig(8)], &[]);
         let fig = |z: f32| Figure {
             model: 0,
             pose: Pose::default(),
@@ -347,7 +347,7 @@ mod tests {
 
     #[test]
     fn a_flash_turns_the_figure_red() {
-        let crowd = Crowd::new(&[block_rig(4)]);
+        let crowd = Crowd::new(&[block_rig(4)], &[]);
         let mut f = Frame::default();
         let fig = Figure {
             model: 0,

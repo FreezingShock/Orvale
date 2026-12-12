@@ -1,7 +1,7 @@
 # Creatures
 
-Nate's picks (12 Dec 2026, thread "Build zombies, skeletons and sheep"). Sheep came first, with the whole loop.
-Zombies and skeletons come next, in later PRs from the same thread.
+Nate's picks (12 Dec 2026, thread "Build zombies, skeletons and sheep"). Sheep came first, with the whole loop
+(#1065); zombies and skeletons followed.
 
 ## Code
 
@@ -48,14 +48,38 @@ in front.
 
 ## Performance
 
-`mobbench` (4-core cloud box, 12 Dec): 12 sheep cost 1.6 µs a frame on average, 48 cost 6.0 µs. The coarse model
+`mobbench` (4-core cloud box, 12 Dec): 12 sheep cost 1.6 µs a frame on average, 48 cost about 6 to 9 µs, and a
+night fight (12 sheep, 6 zombies, 4 skeletons shooting) costs 3.1 µs. The coarse model
 draws an eighth of the voxels past 22 blocks. Nothing is drawn past 96 blocks or behind the camera. Shadows only
 within 40 blocks.
 
-## Coming next (this thread)
+## Zombie and skeleton
 
-- Zombie: 60 health, hits for 8. Skeleton: 45 health, real arrows you can see and dodge, 10 damage, keeps 6 to 10
-  blocks away and strafes.
-- Both spawn at night on the surface or in darkness, outside the plaza and village, at least 60 blocks from spawn.
-  Caps of 6 zombies and 4 skeletons within 48 blocks. They burn and die at sunrise. No drops, Combat XP only.
-- Their hits go through Ward, Defense and Fall Guard.
+- **Zombie:** 60 health, 8 Combat XP. A Delver lost to the deep: faded blue tunic, moss-grey skin, ember eyes. It
+  notices a player it can see within 24 blocks, or hears one within 10 through a wall, and walks at them at 2.6 blocks
+  a second (a sprinting player outruns it). Close in, it raises both arms and brings them down: 8 damage, a push of 5
+  blocks a second, a swing every 1.1 s. Blocked for half a second, it tries a way round for 1.2 s. It gives up past
+  34 blocks.
+- **Skeleton:** 45 health, 10 Combat XP. Bone-cream with pale teal sockets and a bow. It notices a player it can see
+  within 20 blocks and keeps 6 to 10 blocks away: it backs off when closer, comes in when further, and strafes from
+  side to side in between, switching every 1.4 to 3 s. It draws for 0.9 s, then shoots, then waits 1.9 to 2.7 s.
+- **Arrows:** real projectiles at 24 blocks a second under gravity (16 blocks a second squared), aimed on the low arc
+  at where the player will be, but only half way, with a little spread. A player who strafes or jumps can dodge
+  them. An arrow does 10 damage and pushes 2.5 blocks a second. It sticks in blocks for 4 s.
+- **Hits on the player** go through Ward, then Defense, then the health bar (the same path as falls). The push is a
+  real knockback, so a push off a ledge lands as a fall, with Fall Guard.
+- **Spawning:** at night (daylight under 0.3), one try per kind each second, 22 to 44 blocks from the player, on dry
+  open ground. In darkness (three or more blocks under the generated surface, under a roof of three blocks) at any
+  hour; that waits for caves. Never within 60 blocks of spawn, which keeps the plaza and the village clear. Caps: 6
+  zombies and 4 skeletons. The cap counts every one alive, so it always holds within 48 blocks of the player.
+- **Sunrise:** under open sky while daylight is over 0.4, a hostile catches fire and burns away within 5 s. Shade
+  (a roof, a tree crown) and water keep it alive.
+- **No drops.** Combat XP only.
+- **Crowds:** overlapping bodies push apart a little each tick.
+- `/summon zombie [n]`, `/summon skeleton [n]` (cheats).
+
+## Sounds
+
+From the sound thread's creature set (`sound::Creature`): calls (bleat, groan, rattle), hurt and death for each
+kind, shears, bow, arrow hit and the burn. Panned across the view and quieter with distance, silent past 40 blocks.
+Nobody has heard them on real speakers yet.

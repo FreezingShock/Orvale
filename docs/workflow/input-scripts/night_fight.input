@@ -1,0 +1,39 @@
+# Night fight: a zombie walks up and swings (health drops), a skeleton keeps its distance and its arrows land, and at
+# sunrise both catch fire and burn away.
+# Run: XDG_CONFIG_HOME=<temp folder with orvale/settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Bugs this catches: hostiles that never attack, damage that skips the health bar, arrows that pass through the player,
+# hostiles that survive the morning.
+# Creature time runs at most a quarter second per frame, so at a software renderer's frame rate the waits count frames.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+# Out on the meadow south of the plaza, more than 60 blocks from spawn, at night.
+say /tp 10 66 90
+wait_near 40000
+say /time night
+wait 8
+log before
+# 1. A skeleton three blocks ahead: it backs off to its range and shoots.
+look 0 40
+say /summon skeleton
+wait 30
+shot fight_1_skeleton
+log after the skeleton
+# 2. A zombie three blocks ahead: it closes in and swings.
+say /summon zombie
+wait 20
+shot fight_2_zombie
+log after the zombie
+# 3. Morning, watched from Creative (the hostiles stop hunting): both catch fire and burn away.
+say /gamemode creative
+wait 6
+say /time noon
+wait 8
+shot fight_3_burning
+wait 40
+shot fight_4_gone
+log after sunrise
