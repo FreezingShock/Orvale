@@ -42,3 +42,6 @@ Wired BowDraw (stage 1 and 2), BowFull (stage 3) at each stage-up, ArrowPickup o
 
 ## Full draw reads deeper (#1108 follow-up)
 `bow_string` takes `full` (0..1, eased over 0.25 s after the last stage): the string and arrow sit 3 voxels further back, and at full they tremble 0.14 voxel at 63 rad/s. The frame mesh is cached and unchanged, so there is no bow flex (would need a second mesh); the pose is still fixed. Strip /mnt/project-files/bows/fp_strip_full.png (rest, 40, 55, 95 %).
+
+## Held bow built around the arrow line (Nate: arrow sideways, nothing like the refs)
+Cause: the fixed pose went through an extra turn back into arm axes (`to_arm * M * to_arm.inverse()`), which mirrored it. Items take `to_arm * view` (no inverse), and the view frame is x right, y up, z TOWARD the viewer (forward is -z). `hud::model::bow_pose()` now builds the pose: grip at `BOW_AT`, the model's -x (head side) along grip -> `BOW_AIM`, limbs across it with a lean (`BOW_ROLL`). Flying arrows were already aligned to velocity (`arrow_pose`); added `an_arrow_points_along_its_velocity` and preset `mob_bow_side` to show it side-on. Skeleton arrows use the same path. Strip vs refs: /mnt/project-files/bows/fp_vs_refs.png. Lavapipe only.

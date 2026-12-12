@@ -450,6 +450,16 @@ const DEFS: &[Def] = &[
         },
     },
     Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Screen flash",
+        words: "combat crit critical level flash glow screen",
+        tip: "A soft glow at the screen's edges on a critical hit and a level up.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Screen flash", &mut s.screen_flash, None);
+        },
+    },
+    Def {
         tab: Tab::Interface,
         group: "Screen",
         label: "Menu and HUD size",

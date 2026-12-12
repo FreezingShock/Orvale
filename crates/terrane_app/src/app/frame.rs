@@ -133,6 +133,8 @@ impl App {
         }
         self.creatures_frame(dt);
         self.sky_step(dt);
+        self.wind
+            .step(dt, self.capture.is_none() && !self.game.menu_open());
         lap.end(crate::frame_stats::PLAYER);
         let t_aim = Instant::now();
         self.update_aim();
@@ -551,6 +553,37 @@ impl App {
         let lens_clock = gpu.clock;
         gpu.water
             .set_lens(water_top.is_some(), near_surface, lens_clock);
+        // Bodies that bend plants: the player first, then the nearest creatures. A capture shows only what its preset
+        // asks for (`sky_preset` `+push=`), so a shot does not depend on where the body was left.
+        let wind_bodies: Vec<[f32; 3]> = if self.capture.is_some() {
+            let mut v = self.wind_preview.clone();
+            if self.wind_aim {
+                // A body where the middle of the picture meets the ground: march the view ray down to the terrain.
+                let mut p = eye;
+                for _ in 0..400 {
+                    p += fwd * 0.25;
+                    let top = self
+                        .terrain
+                        .column(p.x.floor() as i32, p.z.floor() as i32, 0)
+                        .height;
+                    if p.y < top as f32 + 1.0 {
+                        v.push([p.x.floor() + 0.5, top as f32 + 1.0, p.z.floor() + 0.5]);
+                        break;
+                    }
+                }
+            }
+            v
+        } else {
+            let feet = self.player.body.feet;
+            let mut near: Vec<[f32; 3]> =
+                self.creatures.shown().into_iter().map(|s| s.feet).collect();
+            near.retain(|f| (f[0] - feet[0]).abs() < 4.0 && (f[2] - feet[2]).abs() < 4.0);
+            near.truncate(crate::wind::PUSHERS - 1);
+            let mut v = vec![feet];
+            v.extend(near);
+            v
+        };
+        let packed = self.wind.pack(&wind_bodies);
         let wx = self.weather.uniforms();
         gpu.weather_falling =
             crate::app::weather::weather_on() && wx[0][0] + wx[0][1] > 0.005 && !rain_columns_off();
@@ -605,9 +638,10 @@ impl App {
                 o[3] = (fast | (diag << 1)) as f32;
                 o
             },
+            wind: packed.wind,
+            touch: packed.touch,
             weather: wx[0],
-            wind: wx[1],
-            wx: wx[2],
+            wx: wx[1],
             rain_grid: self.rain.origin(),
             rain_top: self.rain.packed(),
         };
@@ -1298,6 +1332,9 @@ impl App {
         match self.mining.update(dt, mode, held, aimed, holding) {
             Step::Break => {
                 self.last_hit = None;
+                if let Some((cell, id)) = aimed {
+                    self.tree_hit(cell, id, 1.0);
+                }
                 self.break_aimed();
                 None
             }
@@ -1306,6 +1343,7 @@ impl App {
                 let shown = aimed.map(|(cell, id)| (cell, stage, crack_span(id)));
                 if let (Some((cell, id)), Some(_)) = (aimed, shown) {
                     self.hit_tick(cell, id, stage);
+                    self.tree_hit(cell, id, 0.55);
                 }
                 shown
             }
@@ -1314,6 +1352,28 @@ impl App {
                 None
             }
         }
+    }
+
+    /// A hit on a tree rattles its leaves and sheds a few (`wind.rs`). A hit on a leaf rattles round that leaf; a hit
+    /// on a trunk rattles the canopy a few blocks above it. Once per crack stage, like the tap, so a held button
+    /// shakes the tree in beats rather than every frame.
+    fn tree_hit(&mut self, cell: [i32; 3], id: BlockId, power: f32) {
+        if !terrane_core::block::is_tree(id) {
+            return;
+        }
+        let leaf = terrane_core::block::is_leaf(id);
+        let up = if leaf { 0.5 } else { 3.5 };
+        let at = [
+            cell[0] as f32 + 0.5,
+            cell[1] as f32 + up,
+            cell[2] as f32 + 0.5,
+        ];
+        let rgb = if leaf {
+            orvale_core::blocks::color(id)
+        } else {
+            [84, 142, 58]
+        };
+        self.wind.rattle(at, rgb, power);
     }
 
     /// A soft tap of the block's own material each time a crack stage starts, so a hold-to-mine has a beat from
@@ -1750,6 +1810,11 @@ impl App {
             }
         }
         self.hud.vitals = self.vitals;
+        if self.hud.edge_hold > 0.0 {
+            self.hud.edge_hold -= dt;
+        } else {
+            self.hud.edge_flash = (self.hud.edge_flash - dt / EDGE_FLASH).max(0.0);
+        }
         self.hud.cooldowns = orvale_core::sword_ability::ABILITIES
             .iter()
             .zip(self.character.cooldowns)
@@ -2233,6 +2298,23 @@ impl App {
                 .arrow_for_capture(bow.to_array(), target.to_array(), 0.14);
             return;
         }
+        if base == "mob_bow_side" {
+            // The same three draws loosed across the view, so each arrow is seen side-on: its shaft must lie along its
+            // path and tip down with the arc.
+            let from = eye + fwd * 4.5 - right * 4.0 - Vec3::Y * 0.4;
+            for (stage, lift) in [(0usize, 0.3_f32), (1, 0.22), (2, 0.15)] {
+                let dir = (right + Vec3::Y * lift).normalize();
+                let start = from + fwd * (1.1 * stage as f32);
+                let flown = [0.45_f32, 0.3, 0.2][stage];
+                self.creatures.player_arrow_for_capture(
+                    stage,
+                    start.to_array(),
+                    dir.to_array(),
+                    flown,
+                );
+            }
+            return;
+        }
         if base == "mob_bow" {
             // The player's three draw stages in the air side by side (low, medium, full: the full draw flies flattest
             // and furthest), each with its trail, a zombie they are loosed at, and one arrow standing in the ground to
@@ -2466,6 +2548,29 @@ impl App {
         }
     }
 
+    /// A brief glow at the screen's edges in `rgb`, at `strength` (0 to 1); a stronger one already showing wins.
+    /// Nothing when the Screen flash setting is off.
+    pub(super) fn flash_edges(&mut self, rgb: [u8; 3], strength: f32, hold: f32) {
+        if !self.settings.screen_flash || strength < self.hud.edge_flash {
+            return;
+        }
+        self.hud.edge_flash = strength;
+        self.hud.edge_rgb = rgb;
+        self.hud.edge_hold = hold;
+    }
+
+    /// A skill level up: a spiral of motes in the skill's colour around the body and a soft glow at the edges.
+    pub(super) fn level_up_fx(&mut self, rgb: [u8; 3]) {
+        let t = self.character.time;
+        orvale_core::character_fx::level_up(
+            &mut self.character.particles,
+            self.player.body.feet,
+            rgb,
+            t,
+        );
+        self.flash_edges(rgb, 0.8, 0.0);
+    }
+
     /// What a landed hit gives: the soft knock of wool, and on a kill the drops, the Collection, Combat XP and a puff.
     fn on_struck(&mut self, s: orvale_core::creatures::Struck) {
         use orvale_core::creatures::Kind;
@@ -2486,6 +2591,10 @@ impl App {
             s.crit,
             s.killed,
         );
+        if s.crit {
+            orvale_core::character_fx::crit_burst(&mut self.character.particles, s.at);
+            self.flash_edges(orvale_core::theme::GLOW, 0.75, 0.12);
+        }
         if !s.killed {
             return;
         }
@@ -2493,8 +2602,20 @@ impl App {
             self.drop_wool(s.at, s.wool);
         }
         let combat = orvale_core::buttons::Skill::Combat.index();
+        let lv = |xp: u64| {
+            orvale_core::buttons::level_for(
+                xp.saturating_sub(orvale_core::buttons::BASE[combat].xp),
+            )
+        };
+        let before = lv(self.profile.buttons.skill_xp[combat]);
         self.profile.buttons.skill_xp[combat] =
             self.profile.buttons.skill_xp[combat].saturating_add(s.xp);
+        if lv(self.profile.buttons.skill_xp[combat]) > before {
+            self.play_event(orvale_core::sound::Event::LevelUp);
+            self.level_up_fx(orvale_core::buttons::look::colour(
+                orvale_core::buttons::Skill::Combat,
+            ));
+        }
     }
 
     /// A creature's sound from `at`: panned by where it is across the view, and quieter with distance (silent past
@@ -2696,6 +2817,9 @@ impl App {
         (bars, pops)
     }
 }
+
+/// Seconds the screen-edge glow of a crit or a level up takes to fade.
+pub(super) const EDGE_FLASH: f32 = 0.45;
 
 /// `TERRANE_RAIN_COLUMNS=off` keeps the weather's sky, fog and wet ground but draws no falling rain or snow, so the
 /// column pass can be benched on its own.

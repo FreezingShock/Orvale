@@ -36,10 +36,11 @@ struct Globals {
     // Which blocks stop lantern light: one bit per block in a 32-block cube whose corner is grid.xyz (light_grid.rs).
     occ: array<vec4<u32>, 256>,
     grid: vec4<f32>,
+    // Wind (xz direction, strength, clock) and touch (four bodies xyz+radius, then the leaf shake xyz+strength): wind.rs.
+    wind: vec4<f32>,
+    touch: array<vec4<f32>, 5>,
     // The weather (app/weather.rs): x rain, y snow, z overcast, w how wet the open ground is (0 to 1 each).
     weather: vec4<f32>,
-    // The wind: xy where it blows toward in world x and z (unit), z strength 0 to 1 with gusts, w a gust clock (s).
-    wind: vec4<f32>,
     // x rainbow, y snow settled on tops, z lightning flash, w storm.
     wx: vec4<f32>,
     // The rain height grid (rain_grid.rs): xy its corner column, z its side, w 1 once packed.
@@ -738,4 +739,71 @@ fn water_caustic(p: vec2<f32>, t: f32) -> f32 {
 fn water_entry(world: vec3<f32>, top: f32) -> vec2<f32> {
     let s = normalize(vec3<f32>(g.sun.x / 1.33, max(g.sun.y, 0.2), g.sun.z / 1.33));
     return world.xz + s.xz / s.y * max(top - world.y, 0.0);
+}
+
+// ---------------------------------------------------------------- wind and touch (wind.rs)
+// Gusts: bands that travel along the wind, two wavelengths so they do not look like one ripple. 0 (calm air) to 1.
+// A field is swept by a visible wave. g.wind is (direction x, direction z, strength, the wind's clock).
+fn wind_gust(p: vec2<f32>) -> f32 {
+    let t = g.wind.w;
+    let along = dot(p, g.wind.xy);
+    let across = dot(p, vec2<f32>(-g.wind.y, g.wind.x));
+    // The front bends a little across the wind, so a gust is an arc and not a ruler line.
+    let a = sin(along * 0.11 - t * 1.6 + 0.9 * sin(across * 0.05));
+    let b = sin(along * 0.27 - t * 2.4 + 1.7 * sin(across * 0.13 + 1.0));
+    return max(smoothstep(0.3, 1.0, a), 0.6 * smoothstep(0.45, 1.0, b));
+}
+
+// How far the wind and the bodies near a plant push its tip, in blocks along x and z, for a plant of full height and
+// full sway at `anchor` (its cell). The result is not yet scaled by height; vs_prop does that. The body push is
+// away from each body's feet, strongest under it and gone at its radius (touch[i] = feet xyz, radius).
+fn wind_lean(anchor: vec3<f32>, phase: f32) -> vec2<f32> {
+    var o = vec2<f32>(0.0);
+    let w = g.wind.z;
+    if (w > 0.0) {
+        let gust = wind_gust(anchor.xz);
+        let flutter = sin(g.wind.w * 6.0 + phase * 6.283) * 0.03;
+        o = g.wind.xy * (0.05 + 0.34 * gust) * w + vec2<f32>(-g.wind.y, g.wind.x) * flutter * gust * w;
+    }
+    return o;
+}
+
+// Bodies' push on a plant at `anchor`: xz is the push away from the bodies, y how flat they press it (0 to 1).
+fn touch_push(anchor: vec3<f32>) -> vec3<f32> {
+    var o = vec3<f32>(0.0);
+    for (var i = 0u; i < 4u; i = i + 1u) {
+        let b = g.touch[i];
+        if (b.w <= 0.0) { break; }
+        let d = anchor.xz + vec2<f32>(0.5) - b.xz;
+        let dy = anchor.y - b.y;
+        if (dy < -1.5 || dy > 1.5) { continue; }
+        let r = length(d);
+        let k = 1.0 - smoothstep(0.1, b.w, r);
+        if (k <= 0.0) { continue; }
+        let away = d / max(r, 0.05);
+        o = vec3<f32>(o.x + away.x * k, max(o.y, k), o.z + away.y * k);
+    }
+    return o;
+}
+
+// How a leaf card moves: a slow lean with the wind, a small tremble, and after a hit on a tree a fast rattle that
+// dies down with distance from the hit and with time. Cards only: leaf blocks' own faces stay put, so no seams open.
+fn leaf_motion(p: vec3<f32>) -> vec3<f32> {
+    var o = vec3<f32>(0.0);
+    let w = g.wind.z;
+    if (w > 0.0) {
+        let gust = wind_gust(p.xz);
+        let s = sin(g.wind.w * 2.3 + p.x * 0.9 + p.z * 0.7 + p.y * 0.5);
+        o = vec3<f32>(g.wind.x, 0.0, g.wind.y) * (0.025 + 0.075 * gust) * w
+            + vec3<f32>(s * 0.02, s * 0.015, -s * 0.02) * w * (0.4 + gust);
+    }
+    let sh = g.touch[4];
+    if (sh.w > 0.0) {
+        let k = sh.w * (1.0 - smoothstep(1.5, 7.0, distance(p, sh.xyz)));
+        if (k > 0.0) {
+            let ph = g.wind.w * 34.0;
+            o = o + vec3<f32>(sin(ph + p.x * 2.1), 0.6 * sin(ph * 1.3 + p.y * 2.5 + 1.0), sin(ph * 0.9 + p.z * 2.3 + 2.0)) * 0.14 * k;
+        }
+    }
+    return o;
 }

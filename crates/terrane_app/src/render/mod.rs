@@ -68,10 +68,12 @@ pub(crate) struct Globals {
     pub(crate) occ: [[u32; 4]; crate::light_grid::WORDS],
     /// xyz: the block at the corner of `occ`. w unused.
     pub(crate) grid: [f32; 4],
+    /// Wind: direction x and z, strength, the wind's clock in seconds (`wind.rs`).
+    pub(crate) wind: [f32; 4],
+    /// Four bending bodies (feet xyz and radius, radius 0 for none), then the leaf shake (xyz, strength).
+    pub(crate) touch: [[f32; 4]; crate::wind::PUSHERS + 1],
     /// The weather (app/weather.rs): x rain, y snow, z overcast, w how wet the open ground is.
     pub(crate) weather: [f32; 4],
-    /// The wind: xy where it blows toward (x, z), z strength 0 to 1 with gusts, w a gust clock in seconds.
-    pub(crate) wind: [f32; 4],
     /// x rainbow, y snow settled on tops, z lightning flash, w storm.
     pub(crate) wx: [f32; 4],
     /// The rain height grid's corner (x, z), its side, and w 1 once packed. See `rain_grid`.

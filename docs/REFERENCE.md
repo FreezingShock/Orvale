@@ -89,6 +89,7 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_WATER_MERGE` | `terrane_app/src/water.rs` | `off` keeps one water quad per cell (A/B for the open-water merge; the picture is the same). |
 | `TERRANE_WATER_RAMP` | `terrane_app/src/water.rs` | `off` drops the water ramps (`Mesh::water_ramps`): a river two blocks over the sea shows its old wall again. For A/B shots. |
 | `TERRANE_WATER_FX` | `terrane_app/src/water_fx.rs` | `off` drops the water particles: spray and mist at falls, splashes, bubbles. |
+| `TERRANE_WIND` | `terrane_app/src/wind.rs` | `off` turns off the wind gusts, plant bending round bodies and leaf rattle (plants keep their old fixed sway). `TERRANE_TOUCH=off` turns off only the bending and the rattle. Capture suffixes: `+wind=<0..1.5>`, `+wt=<clock>`, `+push=x_y_z`, `+pushaim` (a body where the picture's middle meets the ground), `+rattle=x_y_z`. |
 | `TERRANE_WEATHER` | `terrane_app/src/app/weather.rs` | `off`: no weather at all (clear sky, no rain, snow, wet ground or rainbows), for benching and A/B shots. Rules: `docs/engine/WEATHER.md`. |
 | `TERRANE_RAIN_COLUMNS` | `terrane_app/src/app/frame.rs` | `off` keeps the weather's sky, fog, wet ground and sound but draws no falling rain or snow (the column pass, `rain.wgsl`). |
 | `TERRANE_RAIN_FX` | `terrane_app/src/app/weather.rs` | `off` drops the rain splashes, water rings and the drips under trees (particles). |

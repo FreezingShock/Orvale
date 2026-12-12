@@ -56,6 +56,7 @@ pub mod test_fault;
 pub mod toast;
 pub mod water;
 pub mod water_fx;
+pub mod wind;
 pub mod worker;
 
 #[cfg(test)]

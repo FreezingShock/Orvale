@@ -56,7 +56,7 @@ fn vs_rain(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> 
     let t = ty[vi % 6u];
     let y = mix(y0, y1, t);
     // The drops come from upwind, so the column leans into the wind above its foot. Snow leans more and sways.
-    let lean = g.wind.z * (0.22 * g.weather.x + 0.45 * g.weather.y) / max(g.weather.x + g.weather.y, 0.01);
+    let lean = min(g.wind.z, 1.5) * 0.67 * (0.22 * g.weather.x + 0.45 * g.weather.y) / max(g.weather.x + g.weather.y, 0.01);
     let off = -g.wind.xy * lean * (y - y0);
     let p = vec3<f32>(cx + 0.5 + right.x * (s - 0.5) + off.x, y, cz + 0.5 + right.y * (s - 0.5) + off.y);
     out.clip = g.view_proj * vec4<f32>(p, 1.0);

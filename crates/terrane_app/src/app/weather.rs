@@ -288,25 +288,33 @@ impl Weather {
     pub(crate) fn overcast(&self) -> f32 {
         self.overcast
     }
-    pub(crate) fn storm(&self) -> f32 {
-        self.storm
-    }
     pub(crate) fn wet(&self) -> f32 {
         self.wet
     }
 
     /// The globals' weather slots: `weather` (rain, snow, overcast, wet), `wind` (x, z direction, strength, gust
     /// clock) and `wx` (rainbow, snow cover, lightning flash, storm). See atmosphere.wgsl.
-    pub(crate) fn uniforms(&self) -> [[f32; 4]; 3] {
+    pub(crate) fn uniforms(&self) -> [[f32; 4]; 2] {
         if !weather_on() {
-            return [[0.0; 4], [1.0, 0.0, 0.2, self.gust_clock], [0.0; 4]];
+            return [[0.0; 4]; 2];
         }
-        let (d, s) = self.wind();
         [
             [self.rain, self.snow, self.overcast, self.wet],
-            [d.x, d.y, s, self.gust_clock],
             [self.rainbow, self.snow_cover, self.flash, self.storm],
         ]
+    }
+
+    /// What the one wind field (`crate::wind::Wind`) should blow: its heading in radians and its strength on that
+    /// field's 0 to 1.5 scale. A clear day gives about the field's calm breeze (0.35), a storm about 1.4. The field
+    /// adds its own gusts in the shaders, so this is the eased weather wind without the sound's gust.
+    pub(crate) fn wind_field(&self) -> Option<(f32, f32)> {
+        if !weather_on() {
+            return None;
+        }
+        Some((
+            self.wind_dir.y.atan2(self.wind_dir.x),
+            (self.wind * 1.55).clamp(0.0, 1.5),
+        ))
     }
 
     /// A capture asks for weather: `rain`, `storm`, `snow`, `cloudy`, `clear` hold that kind, `rainbow` a clear sky

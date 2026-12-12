@@ -56,6 +56,8 @@ pub(crate) struct Character {
     held_key: usize,
     /// An air slam is driving the body down.
     pub(super) slamming: bool,
+    /// Which foot the next footprint is under: +1 right, -1 left.
+    foot_side: f32,
     /// The sword ability playing: which, its burst timeline, the facing it started with and whether its dash is on.
     ability: Option<Live>,
     /// Seconds left before each ability (by its place in `sword_ability::ABILITIES`) can be used again.
@@ -75,7 +77,7 @@ pub(crate) struct Character {
     bar_alpha: f32,
     /// Seconds left on the refused-sprint shake: set when sprint is held while the bar is still locked.
     refuse: f32,
-    time: f32,
+    pub(super) time: f32,
     /// Multiplies the body's ground speeds. The stats hook: `orvale_core::gameplay` action speed feeds this later.
     pub(crate) speed: f32,
     /// The player's bow draw (`app/bow.rs`).
@@ -107,6 +109,7 @@ impl Character {
             bar_ghost: 1.0,
             bar_alpha: 0.0,
             refuse: 0.0,
+            foot_side: 1.0,
             time: 0.0,
             speed: 1.0,
             bow: Default::default(),
@@ -638,6 +641,15 @@ impl App {
         } else {
             None
         };
+        // The block underfoot, read only on a step or a landing: its colour tints landing dust and footprints.
+        let stepped = self.player.pose.footstep || ev & EV_HARD_LAND != 0;
+        let under = if stepped && b.on_ground {
+            self.ground_block()
+        } else {
+            terrane_core::block::AIR
+        };
+        let soft = orvale_core::blocks::def(under)
+            .is_some_and(|d| matches!(d.name, "sand" | "snow" | "sand_slab" | "snow_slab"));
         // Sprint held while the bar is still locked below the recover mark: the bar refuses it with a red shake.
         let trying = b.exhausted && self.input.action_held(Action::Sprint);
         let ch = &mut self.character;
@@ -658,6 +670,9 @@ impl App {
             let n = ((b.land_speed * 1.2) as usize).clamp(4, 26);
             ch.dust(feet, n, 1.0 + b.land_speed * 0.12, 0.6, 0.14);
             if ev & EV_HARD_LAND != 0 {
+                // A big fall: a wide ring of dust and kicked-up chunks in the ground's own colour.
+                let ground = orvale_core::blocks::color(under);
+                fx::impact(&mut ch.particles, feet.to_array(), ground, b.land_speed);
                 self.player.orbit.kick((b.land_speed / 30.0).min(1.0));
             }
         }
@@ -679,6 +694,23 @@ impl App {
         }
         if self.player.pose.footstep && b.sprinting && b.on_ground {
             ch.dust(feet, 3, 0.8, 0.5, 0.1);
+        }
+        // Footprints in soft ground (sand, snow), one per step, left and right in turn, fading over a few seconds.
+        if self.player.pose.footstep && b.on_ground && soft {
+            let facing = if speed > 0.1 {
+                [b.vel[0], 0.0, b.vel[2]]
+            } else {
+                [self.player.yaw.cos(), 0.0, self.player.yaw.sin()]
+            };
+            let ground = orvale_core::blocks::color(under);
+            fx::footprint(
+                &mut ch.particles,
+                feet.to_array(),
+                facing,
+                ground,
+                ch.foot_side,
+            );
+            ch.foot_side = -ch.foot_side;
         }
         ch.particles.step(dt);
         if b.stamina >= 1.0 {
@@ -831,6 +863,7 @@ impl App {
                 if let Some(name) = self.capture.as_ref().map(|c| c.current().name.clone()) {
                     self.ability_preview(&mut frame, &name);
                     self.enchant_preview(&mut frame, &name);
+                    self.juicy_preview(&mut frame, &name);
                 }
                 for s in list {
                     let ground = self
@@ -969,6 +1002,7 @@ impl App {
                 let body = &self.player.body;
                 frame.particles(&self.character.particles, self.player.pos);
                 frame.particles(&self.water_fx.pool, self.player.pos);
+                frame.particles(&self.wind.leaves, self.player.pos);
                 let (stamina, exhausted) = (body.stamina, body.exhausted);
                 if self.sleep.is_none() {
                     self.first_person_hand(&mut frame);
@@ -1439,7 +1473,71 @@ pub(crate) fn enchant_shot(name: &str) -> Option<([u8; 3], bool, f32)> {
     Some((rgb, surged, share.clamp(0.0, 1.0)))
 }
 
+/// A feedback effect capture name, `juicy_<kind>_<pct>` (`juicy_break_15`): which effect (break, impact, crit,
+/// levelup, prints) and the share of one second to freeze at.
+pub(crate) fn juicy_shot(name: &str) -> Option<(&str, f32)> {
+    let (kind, pct) = name.strip_prefix("juicy_")?.rsplit_once('_')?;
+    let ok = matches!(
+        kind,
+        "break" | "impact" | "crit" | "levelup" | "prints" | "glow" | "critglow"
+    );
+    ok.then_some((kind, (pct.parse::<f32>().ok()? / 100.0).clamp(0.0, 1.0)))
+}
+
 impl App {
+    /// Capture only: one feedback effect 3.2 blocks ahead on the ground (`juicy_shot`), simulated to its moment at 120
+    /// steps a second. Block break and impact use stone grey and sand; prints are a short trail in sand walking right.
+    fn juicy_preview(&mut self, frame: &mut Frame, name: &str) {
+        let Some((kind, share)) = juicy_shot(name) else {
+            return;
+        };
+        let eye = self.player.pos;
+        let yaw = self.player.yaw;
+        let fwd = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+        let start = eye + fwd * 3.2;
+        let ground = self
+            .collision
+            .ground_under([start.x, start.y + 6.0, start.z])
+            .unwrap_or(start.y - 3.0);
+        let feet = [start.x, ground, start.z];
+        let mut pool = Particles::default();
+        let sand = [214, 201, 140];
+        match kind {
+            "break" => fx::debris(&mut pool, [feet[0], ground + 0.5, feet[2]], [150, 140, 150]),
+            "impact" => fx::impact(&mut pool, feet, sand, 28.0),
+            "crit" => fx::crit_burst(&mut pool, [feet[0], ground + 1.0, feet[2]]),
+            "levelup" => fx::level_up(&mut pool, feet, [0xE8, 0x6A, 0x4A], 0.0),
+            // The screen-edge glow alone, as a level up (`glow`) or a crit (`critglow`) shows it `pct`% through.
+            "glow" | "critglow" => {
+                let (rgb, peak, hold) = if kind == "glow" {
+                    ([0xE8, 0x6A, 0x4A], 0.8, 0.0)
+                } else {
+                    (orvale_core::theme::GLOW, 0.75, 0.12)
+                };
+                let fade = (share - hold).max(0.0) / super::frame::EDGE_FLASH;
+                self.hud.edge_rgb = rgb;
+                self.hud.edge_flash = (peak - fade).max(0.0);
+                self.hud.edge_hold = 1.0;
+                return;
+            }
+            _ => {
+                let right = [-fwd.z, 0.0, fwd.x];
+                for k in 0..8 {
+                    let d = (k as f32 - 4.0) * 0.45;
+                    let at = [feet[0] + right[0] * d, ground, feet[2] + right[2] * d];
+                    let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+                    fx::footprint(&mut pool, at, right, sand, side);
+                    pool.step(0.4);
+                }
+            }
+        }
+        let dt = 1.0 / 120.0;
+        for _ in 0..(share / dt).round() as usize {
+            pool.step(dt);
+        }
+        frame.particles(&pool, eye);
+    }
+
     /// Capture only: a dwarf 4.5 blocks ahead, facing the camera, with the enchant burst frozen `pct`% through its
     /// second, simulated at 120 steps a second as the game plays it (`orvale_core::enchant_fx::play`).
     fn enchant_preview(&mut self, frame: &mut Frame, name: &str) {
@@ -1638,7 +1736,9 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
     let vel = |facing: f32, s: f32| [facing.cos() * s, 0.0, facing.sin() * s];
     match name {
         // Drawn by `App::ability_preview`, which simulates the ability's particles; no figure comes from here.
-        n if ability_shot(n).is_some() || enchant_shot(n).is_some() => Some(Vec::new()),
+        n if ability_shot(n).is_some() || enchant_shot(n).is_some() || juicy_shot(n).is_some() => {
+            Some(Vec::new())
+        }
         "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_hold" | "dwarf_hold_forge"
         | "dwarf_hold_forge2" | "dwarf_hold_hoe" => {
             let dist = if name == "dwarf_lineup_far" { 6.0 } else { 3.6 };
@@ -2069,6 +2169,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_arrow_points_along_its_velocity() {
+        // The arrow's long axis is its rig's +z; `arrow_pose` must turn it to every direction it can fly: along the
+        // axes, up and down at an angle, and a falling diagonal.
+        let m = crate::actor::Model::new(&orvale_core::creatures::humanoid::arrow(), &[]);
+        for dir in [
+            [1.0f32, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [-1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0],
+            [0.6, 0.4, 0.69],
+            [0.5, -0.5, 0.707],
+            [-0.3, -0.8, -0.5],
+        ] {
+            let d = Vec3::from(dir).normalize();
+            let pose = orvale_core::creatures::humanoid::arrow_pose(d.to_array());
+            let j = m.joints(&pose, Vec3::ZERO);
+            let f = j[terrane_core::anim::HIPS].transform_vector3(Vec3::Z).normalize();
+            assert!((f - d).length() < 1e-3, "dir {d} came out {f}");
+        }
+    }
+
+    #[test]
     fn showcases_place_dwarves_ahead_of_the_camera() {
         let eye = Vec3::new(0.0, 60.0, 12.0);
         let yaw = -std::f32::consts::FRAC_PI_2; // looking toward -z
@@ -2443,6 +2565,7 @@ impl App {
                 if level > before {
                     self.play_event(orvale_core::sound::Event::LevelUp);
                     self.buttons.level_up[i] = Some(t);
+                    self.level_up_fx(blook::colour(skill));
                 }
                 let line = &mut self.buttons;
                 let c = layout::model_centre(i);
