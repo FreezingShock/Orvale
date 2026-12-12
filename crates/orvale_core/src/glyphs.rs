@@ -2759,6 +2759,26 @@ pub const GLYPHS: &[(&str, &str, Glyph)] = &[
             "XXXX......XXXX",
         ],
     ),
+    (
+        "E05C",
+        "hearthbook_book",
+        [
+            "XXXXXX..XXXXXX",
+            "XXXXXX..XXXXXX",
+            "XX..XX..XX..XX",
+            "XX..XX..XX..XX",
+            "XXXXXX..XXXXXX",
+            "XXXXXX..XXXXXX",
+            "XX..XX..XX..XX",
+            "XX..XX..XX..XX",
+            "XXXXXX..XXXXXX",
+            "XXXXXX..XXXXXX",
+            "XX..XX..XX..XX",
+            "XX..XX..XX..XX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+        ],
+    ),
 ];
 
 /// The glyph code for a Hearthbook home tile key (`hub::Tile::key`), or None for a tile with no glyph of its own
