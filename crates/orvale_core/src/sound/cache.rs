@@ -122,6 +122,11 @@ pub fn every() -> Vec<Sound> {
         out.push(Sound::Slide(surface));
     }
     out.extend([Sound::Brush, Sound::Wade, Sound::Jingle, Sound::Whoosh]);
+    for b in 0..BUCKETS {
+        out.push(Sound::Splash {
+            force: (b as f32 + 0.5) / BUCKETS as f32,
+        });
+    }
     out.extend(super::Bed::ALL.iter().map(|&b| Sound::Bed(b)));
     out.extend(super::Spot::ALL.iter().map(|&sp| Sound::Spot(sp)));
     for i in 0..6u8 {

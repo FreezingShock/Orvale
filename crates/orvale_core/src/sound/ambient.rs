@@ -31,16 +31,20 @@ pub enum Bed {
     Cave,
     /// The muffled rumble under water.
     Underwater,
+    /// The rush of falling water: a waterfall, a river stepping down, a spill the player made. Louder the nearer and
+    /// taller the fall.
+    Falls,
 }
 
 impl Bed {
-    pub const ALL: [Bed; 6] = [
+    pub const ALL: [Bed; 7] = [
         Bed::Wind,
         Bed::Gale,
         Bed::Leaves,
         Bed::Water,
         Bed::Cave,
         Bed::Underwater,
+        Bed::Falls,
     ];
 
     pub fn word(self) -> &'static str {
@@ -51,6 +55,7 @@ impl Bed {
             Bed::Water => "water",
             Bed::Cave => "cave",
             Bed::Underwater => "underwater",
+            Bed::Falls => "falls",
         }
     }
 }
@@ -192,6 +197,21 @@ pub fn bed_parts(b: Bed) -> Vec<Part> {
             bed(420.0, 2.0, 0.03, 0.11, 0.6),
         ],
         Bed::Underwater => vec![bed(180.0, 0.8, 0.14, 0.15, 0.5)],
+        // A broad low roar with a bright hiss of spray over it and a steady patter of drops, breathing slowly.
+        Bed::Falls => vec![
+            bed(240.0, 0.5, 0.12, 0.31, 0.35),
+            bed(1100.0, 0.6, 0.07, 0.43, 0.4),
+            bed(3600.0, 1.2, 0.03, 0.53, 0.5),
+            Crackle {
+                at: 0.0,
+                count: 70,
+                hz: 2200.0,
+                q: 3.0,
+                gain: 0.018,
+                decay: 0.008,
+                window: BED_LENGTH - 0.15,
+            },
+        ],
     }
 }
 
@@ -273,6 +293,25 @@ pub struct Scene {
     pub leaves: f32,
     /// The eye is under water.
     pub underwater: bool,
+    /// How loud falling water is here, 0 to 1: the falls near the eye, by height and distance (`falls_level`).
+    pub falls: f32,
+}
+
+/// How loud the falls near the eye are, 0 to 1, from each fall's distance and height in blocks. A ten-block fall reads
+/// nearly full at 4 blocks and half at about 16. A river's two-block step is a riffle, a third as loud as its size
+/// says, so a stepped river murmurs rather than roars. The loudest counts in full and the rest a quarter each, so a
+/// row of feet along one wide step is not ten falls.
+pub fn falls_level(falls: impl IntoIterator<Item = (f32, f32)>) -> f32 {
+    let (mut sum, mut top) = (0.0f32, 0.0f32);
+    for (dist, height) in falls {
+        let size = (height / 10.0).clamp(0.1, 1.0).sqrt();
+        let riffle = if height <= 2.0 { 0.35 } else { 1.0 };
+        let near = 1.0 / (1.0 + (dist / (6.0 + 10.0 * size)).powi(2));
+        let l = riffle * size * near * (1.0 - smooth(36.0, 48.0, dist));
+        sum += l;
+        top = top.max(l);
+    }
+    (top + 0.25 * (sum - top)).min(1.0)
 }
 
 /// The overall level of the ambience against the World slider: well under footsteps and blocks.
@@ -281,7 +320,7 @@ pub const LEVEL: f32 = 0.45;
 /// The ambience state.
 pub struct Ambience {
     /// Each bed's eased level, in `Bed::ALL` order.
-    levels: [f32; 6],
+    levels: [f32; 7],
     /// Seconds until the next copy of the beds starts.
     next_bed: f32,
     /// Which side the next bed copy leans to.
@@ -308,7 +347,7 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 impl Ambience {
     pub fn new() -> Self {
         Self {
-            levels: [0.0; 6],
+            levels: [0.0; 7],
             next_bed: 0.0,
             left: false,
             primed: false,
@@ -318,9 +357,10 @@ impl Ambience {
     }
 
     /// The level each bed is heading for in `s`, in `Bed::ALL` order.
-    pub fn targets(s: &Scene) -> [f32; 6] {
+    pub fn targets(s: &Scene) -> [f32; 7] {
         if s.underwater {
-            return [0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+            // A fall close by still carries through the water, as a dull rumble (the muffle takes its top off).
+            return [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5 * s.falls.clamp(0.0, 1.0)];
         }
         // Higher is windier: from the sea up to about 60 blocks above it.
         let height = smooth(48.0, 110.0, s.eye_y);
@@ -336,7 +376,17 @@ impl Ambience {
         let leaves = s.leaves.clamp(0.0, 1.0) * (0.4 + 0.6 * open) * (0.6 + 0.4 * exposed);
         let water = s.water.clamp(0.0, 1.0) * (0.3 + 0.7 * open);
         let cave = smooth(0.25, 0.0, open);
-        [wind, gale, leaves, water, cave, 0.0]
+        // Falls are a sound of their own place, not of the sky: open or under a ledge they roar the same.
+        let falls = s.falls.clamp(0.0, 1.0);
+        [
+            wind,
+            gale,
+            leaves,
+            water * (1.0 - 0.5 * falls),
+            cave,
+            0.0,
+            falls,
+        ]
     }
 
     /// How often each spot comes, a second, in `Spot::ALL` order. Zero where it does not belong.
@@ -524,6 +574,7 @@ mod tests {
             water: 0.0,
             leaves: 0.3,
             underwater: false,
+            falls: 0.0,
         }
     }
 
@@ -574,6 +625,22 @@ mod tests {
         assert!(count(&day, bird) > 5 && count(&day, cricket) == 0);
         assert!(count(&night, cricket) > 20 && count(&night, bird) == 0);
         assert_eq!(count(&run(scene(Biome::Desert, 12.0), 120.0), bird), 0);
+    }
+
+    #[test]
+    fn falls_are_louder_near_and_tall_and_a_riffle_row_stays_a_murmur() {
+        let tall_near = falls_level([(4.0, 10.0)]);
+        let tall_far = falls_level([(24.0, 10.0)]);
+        let spill = falls_level([(4.0, 1.0)]);
+        assert!(tall_near > 0.8, "{tall_near}");
+        assert!(tall_far < tall_near * 0.6 && tall_far > 0.1, "{tall_far}");
+        assert!(spill < tall_near * 0.5, "{spill}");
+        assert_eq!(falls_level([(50.0, 20.0)]), 0.0);
+        let riffles = falls_level((0..10).map(|i| (5.0 + i as f32 * 0.5, 2.0)));
+        assert!(riffles < 0.4, "a row of river steps: {riffles}");
+        let mut s = scene(Biome::Meadow, 12.0);
+        s.falls = 1.0;
+        assert!(Ambience::targets(&s)[6] > 0.9);
     }
 
     #[test]

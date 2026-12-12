@@ -237,7 +237,9 @@ impl App {
             // The body's own test, every frame: the world's look-around comes only twice a second, and the sound
             // must turn with the picture as the head crosses the surface.
             underwater: self.player.body.submerged,
+            falls: self.falls_loud,
         };
+        self.play_splashes();
         self.audio
             .set_muffle(if self.player.body.submerged { 1.0 } else { 0.0 });
         let mut cues = std::mem::take(&mut self.step_cues);

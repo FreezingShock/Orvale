@@ -180,6 +180,9 @@ pub(crate) enum Msg {
     Rest(orvale_core::beds::Rest),
     /// Hinged shapes that started turning (a door swung): the picture of the turn, for the renderer to play.
     Swung(Vec<terrane_core::swing::Swing>),
+    /// Flowing water just came down onto something: the cell it landed in and how far it fell, in blocks (a spill off
+    /// a one-block ledge is 1). The app plays a splash there.
+    Splash([i32; 3], u8),
     /// A save of the world failed. The changes stay in memory, and the next attempt writes them again.
     SaveFailed(String),
     /// A save that had failed has now written. The app says so once.
@@ -481,6 +484,8 @@ fn worker(
     let mut sel_cam = [i32::MIN / 2; 3]; // the camera the current selection was made for
                                          // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
     let mut fluid = terrane_core::fluid::Fluid::new();
+    // When the next wave of flowing water is due (`fluid::STEP_SECS` after the last one began).
+    let mut fluid_at = Instant::now();
     // The world's clock for crops (game ticks since start). Checks run at each multiple of `SCAN_TICKS`, and
     // `grown_to` is the last one, so no period is counted twice and none is skipped.
     let clock = Instant::now();
@@ -530,11 +535,19 @@ fn worker(
         let first = if queue.is_empty()
             && !dirty
             && inflight.is_none()
-            && fluid.pending() == 0
+            && fluid.in_wave() == 0
             && wet_jobs.is_empty()
             && held.is_empty()
         {
-            match rx.recv_timeout(Duration::from_millis(100)) {
+            // Between two waves of flowing water, wake for the next one.
+            let wait = if fluid.pending() > 0 {
+                fluid_at
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(100))
+            } else {
+                Duration::from_millis(100)
+            };
+            match rx.recv_timeout(wait) {
                 Ok(c) => Some(c),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -549,16 +562,24 @@ fn worker(
         };
         let mut cmds: Vec<Cmd> = first.into_iter().collect();
         cmds.extend(rx.try_iter());
-        // Spend a slice of the flowing-water work. Each changed block re-meshes its chunks.
-        let fluid_changed = fluid.pending() > 0 && {
-            fluid.tick(&mut world, FLUID_BUDGET);
-            let changed = fluid.take_changed();
-            for &c in &changed {
-                remesh(&mut sent, c);
-                schedule_wetness(&mut world, &mut wet_jobs, c, clock);
-            }
-            !changed.is_empty()
+        // Spend a slice of the flowing-water work, a wave every `fluid::STEP_SECS`, so water creeps out a block at a
+        // time. Each changed block re-meshes its chunks; water that lands after a drop splashes.
+        if fluid.in_wave() == 0 && Instant::now() >= fluid_at && fluid.advance() {
+            fluid_at = Instant::now() + Duration::from_secs_f32(terrane_core::fluid::STEP_SECS);
+        }
+        let fluid_cells = if fluid.in_wave() > 0 {
+            fluid.step(&mut world, FLUID_BUDGET);
+            fluid.take_changed()
+        } else {
+            Vec::new()
         };
+        let fluid_changed = !fluid_cells.is_empty();
+        for &c in &fluid_cells {
+            schedule_wetness(&mut world, &mut wet_jobs, c, clock);
+            if let Some(fell) = landed_after_fall(&mut world, c) {
+                let _ = tx.send(Msg::Splash(c, fell));
+            }
+        }
         if fluid_changed {
             dirty = true;
         }
@@ -605,6 +626,12 @@ fn worker(
                 }
                 inflight_pos.clear();
             }
+        }
+        // Only now mark the water's chunks for meshing: the batch just sent was meshed before this change, and sending
+        // it marks its chunks as sent. Marked before it, a chunk in that batch kept its old water for good (a poured
+        // source that never showed its flow).
+        for &c in &fluid_cells {
+            remesh(&mut sent, c);
         }
         for c in cmds {
             match c {
@@ -1576,6 +1603,27 @@ fn use_on(
             reach,
         ),
     }
+}
+
+/// Whether flowing water that just changed at `c` came down onto something: `c` is a falling cell (amount 8 with
+/// water over it) that rests on ground or still water, and how many blocks of falling water stand over it (at least 1,
+/// at most 32). None when it is not a landing.
+fn landed_after_fall(world: &mut World, c: [i32; 3]) -> Option<u8> {
+    use terrane_core::block::{flow_amount, is_flow, is_water, FLOW_LEVELS};
+    let b = world.get_block(c[0], c[1], c[2]);
+    if flow_amount(b) != Some(FLOW_LEVELS) || !is_water(world.get_block(c[0], c[1] + 1, c[2])) {
+        return None;
+    }
+    let below = world.get_block(c[0], c[1] - 1, c[2]);
+    if below == AIR || is_flow(below) {
+        return None;
+    }
+    // The flowing cells over it: a spill off a one-block ledge has one, the cell it spilled from.
+    let mut fell = 0u8;
+    while fell < 32 && is_flow(world.get_block(c[0], c[1] + 1 + fell as i32, c[2])) {
+        fell += 1;
+    }
+    Some(fell.max(1))
 }
 
 /// The clock a use or a growth check reads: game ticks (20 a second) since the world started.

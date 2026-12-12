@@ -180,6 +180,13 @@ impl App {
             let falls =
                 gpu.water
                     .falls_near(eye, crate::water_fx::FALL_REACH, crate::water_fx::FALL_MAX);
+            // The falls' roar follows the same feet the spray comes from.
+            self.falls_loud = orvale_core::sound::ambient::falls_level(falls.iter().map(|f| {
+                let d =
+                    ((f[0] - eye[0]).powi(2) + (f[1] - eye[1]).powi(2) + (f[2] - eye[2]).powi(2))
+                        .sqrt();
+                (d, f[3])
+            }));
             self.water_fx.update(
                 dt,
                 eye,
@@ -324,6 +331,16 @@ impl App {
                             self.audio.play(sound, self.settings.world_gain());
                         }
                     }
+                }
+                // Flowing water landing after a drop: a splash where it lands, bigger for a taller fall.
+                Ok(Msg::Splash(cell, fell)) => {
+                    let at = [
+                        cell[0] as f32 + 0.5,
+                        cell[1] as f32 + 0.9,
+                        cell[2] as f32 + 0.5,
+                    ];
+                    let force = ((fell as f32 - 1.0) / 9.0).clamp(0.0, 1.0);
+                    self.splashes.push((at, force));
                 }
                 // A bed's answer needs the whole app: it is taken up with the save news, next frame.
                 Ok(m @ Msg::Rest(_)) => self.save_news.push(m),
@@ -2286,10 +2303,22 @@ impl App {
     /// A creature's sound from `at`: panned by where it is across the view, and quieter with distance (silent past
     /// 40 blocks). Nothing in a capture run.
     fn creature_sound(&mut self, c: orvale_core::sound::Creature, at: [f32; 3]) {
+        self.world_sound_at(orvale_core::sound::Sound::Creature(c), at);
+    }
+
+    /// Play the splashes the world thread sent this frame (`Msg::Splash`).
+    pub(super) fn play_splashes(&mut self) {
+        for (at, force) in std::mem::take(&mut self.splashes) {
+            self.world_sound_at(orvale_core::sound::Sound::Splash { force }, at);
+        }
+    }
+
+    /// A world sound from `at` (a creature, a splash): panned by where it is across the view, and quieter with
+    /// distance (silent past 40 blocks). Nothing in a capture run.
+    fn world_sound_at(&mut self, sound: orvale_core::sound::Sound, at: [f32; 3]) {
         if self.capture.is_some() {
             return;
         }
-        let sound = orvale_core::sound::Sound::Creature(c);
         let eye = self.camera_eye();
         let (_, right, _) = self.frame_view();
         let to = Vec3::from(at) - eye;

@@ -198,6 +198,10 @@ struct App {
     character: character::Character,
     /// Spray and mist at falls, splashes and bubbles (`water_fx`).
     water_fx: crate::water_fx::WaterFx,
+    /// How loud the falls near the eye are this frame (`sound::ambient::falls_level`), for the ambience.
+    falls_loud: f32,
+    /// Splashes from the world thread waiting to play: where, and how hard (0 to 1).
+    splashes: Vec<([f32; 3], f32)>,
     /// The game mode and its changes not yet shown in chat (`take_mode_events`). Others read `mode.mode()`.
     mode: orvale_core::mode::ModeLog,
     /// The block the aim meets, as the world thread last reported it.
@@ -408,6 +412,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         save_news: Vec::new(),
         character: character::Character::new(),
         water_fx: crate::water_fx::WaterFx::new(),
+        falls_loud: 0.0,
+        splashes: Vec::new(),
         mode: orvale_core::mode::ModeLog::default(),
         aimed: None,
         mining: orvale_core::mining::Mining::default(),
