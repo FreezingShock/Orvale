@@ -524,6 +524,8 @@ impl Generator {
             deep[c_idx] = if c.deep != 0 { c.deep } else { band };
             under[c_idx] = match c.top {
                 B::Sand => B::Sand as BlockId,
+                // Snow ground sits on snow, so steps in a snow slope show white sides, not dirt (audit 12 Dec 2026).
+                B::Snow => B::Snow as BlockId,
                 B::Stone | B::DarkStone => band,
                 _ => B::Dirt as BlockId,
             };
