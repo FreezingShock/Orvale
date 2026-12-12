@@ -223,6 +223,16 @@ pub fn keep(bounds: &[Bounds], lod: usize, p: [f32; 3], t: f32) -> bool {
 /// `COARSE_PUSH` is the same value.
 pub const COARSE_PUSH: f32 = 0.002;
 
+/// The push never exceeds this many blocks along the ray. Without a cap, the push grows with distance until it equals
+/// a whole-block height gap between a coarse and a fine top, and the two z-fight in rows across the flat layer
+/// (seen flying up high, 12 Dec 2026). Capped under one block, no integer gap can meet it. `wgsl` mirrors this.
+pub const COARSE_PUSH_MAX: f32 = 0.5;
+
+/// The depth factor for a chunk of level `lod` at `dist` blocks from the eye.
+pub fn coarse_push(lod: u32, dist: f32) -> f32 {
+    1.0 + (COARSE_PUSH * lod as f32).min(COARSE_PUSH_MAX / dist.max(1.0))
+}
+
 /// Ring selection with hysteresis. `select` moves a ring the moment the camera crosses an even chunk
 /// boundary, so a camera that jitters or walks back and forth across one rebuilds a whole edge of
 /// chunks each time. `Hold` keeps each level's centre until the camera is half a chunk of that level
@@ -620,5 +630,17 @@ mod tests {
             p != covered_near
         });
         assert_eq!(order, again);
+    }
+
+    #[test]
+    fn the_coarse_push_never_reaches_a_whole_block() {
+        for lod in 1..6u32 {
+            for d in [1.0f32, 40.0, 125.0, 300.0, 900.0, 5000.0] {
+                let along = (coarse_push(lod, d) - 1.0) * d;
+                assert!(along <= COARSE_PUSH_MAX + 1e-3, "lod {lod} at {d}: {along}");
+            }
+        }
+        // Near the eye the push stays the old fraction.
+        assert!((coarse_push(2, 20.0) - 1.004).abs() < 1e-6);
     }
 }
