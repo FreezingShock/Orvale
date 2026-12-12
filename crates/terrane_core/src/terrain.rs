@@ -842,6 +842,7 @@ impl Terrain {
         let mut water = SEA;
         let mut water_near = SEA;
         let mut lake_top = None;
+        let mut lake_w = 0.0f32;
         // Lakes: low ground round the basin rises to a rim a little over the water, then the basin sinks to a few
         // blocks under the lake's level, so the shore is soft and follows the basin, not every dip in the land. A
         // trail keeps its ground, so it crosses on a causeway.
@@ -859,21 +860,39 @@ impl Terrain {
                     water = water.max(top);
                     water_near = water_near.max(top);
                     lake_top = Some(level);
+                    lake_w = l;
                 }
             }
         }
         // Rivers run down the drainage network, stepping down from the hills to the sea or a lake.
         if let Some(mut cut) = cut {
             // A river running into a lake comes down to the lake's level inside it, so its channel meets the lake.
+            // It eases down to that level as it runs into the basin (not a step the moment the basin begins), so the
+            // river's last fall is an ordinary one and the lake's own surface carries on from it.
             if let Some(lake) = lake_top {
+                let w = smoothstep(0.0, 0.15, lake_w);
                 for c in cut.0.iter_mut() {
-                    c.level = c.level.min(lake);
+                    c.level -= (c.level - lake).max(0.0) * w;
                 }
             }
-            let carved = landform::carve_river(h, cut, mountains, 1.0);
+            let mut carved = landform::carve_river(h, cut, mountains, 1.0);
+            // Inside a lake the lake's bed rules. A river's banks and valley floor must not lift that bed (they stood up
+            // as dry walls with their own foam across the water), and its trench eases out into the bed, so the river
+            // and the lake share one bed and one surface.
+            if lake_w > 0.0 {
+                let no_raise = carved.min(h);
+                let trench = no_raise + (h - no_raise) * smoothstep(0.3, 0.8, lake_w);
+                carved += (trench - carved) * smoothstep(0.0, 0.1, lake_w);
+                // Ground left standing between a river's channel and the lake beside it (the lake's own sloping shore
+                // seen from the river's side) sinks to a shallow bed, so the two waters are one body with no strip
+                // between them. A river further off keeps its bank.
+                let past = holding(&cut).map_or(f32::MAX, |c| c.past);
+                let join = smoothstep(0.15, 0.35, lake_w) * (1.0 - smoothstep(2.0, 8.0, past));
+                carved -= (carved - (lake_top.unwrap_or(0.0).floor() - 1.0)).max(0.0) * join;
+            }
             if let Some(c) = holding(&cut) {
                 // Inside a lake its own flat level stands; a river running in meets it there.
-                if c.channel > 0.0 && lake_top.is_none() {
+                if c.channel > 0.0 {
                     water = water.max(water_top(c.level));
                 }
                 if c.past < 6.0 {
