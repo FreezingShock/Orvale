@@ -3725,6 +3725,7 @@ impl App {
         let scene = orvale_core::ambient_life::Scene {
             dt,
             eye: self.player.pos.to_array(),
+            yaw: self.player.yaw,
             speed: (b.vel[0] * b.vel[0] + b.vel[2] * b.vel[2]).sqrt(),
             sprinting: b.sprinting,
             hour: self.sky.time.hour() as f32,
