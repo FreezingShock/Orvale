@@ -68,7 +68,7 @@ miss=[i['n'] for i in items if not i['ic']]+[i['n']+' (model)' for i in items if
 if miss: sys.exit('codex: items without icon or model: '+', '.join(miss))
 import os, datetime, math
 stamp={'commit':os.environ.get('CODEX_COMMIT','local'),'date':datetime.date.today().isoformat()}
-data={'stamp':stamp,'palette':d['palette'],'rarities':d['rarities'],'stats':d['stats'],'sets':d['sets'],'glyphs':glyphs,'items':items,'loreNav':nav}
+data={'stamp':stamp,'palette':d['palette'],'rarities':d['rarities'],'stats':d['stats'],'sets':d['sets'],'glyphs':glyphs,'items':items,'loreNav':nav,**{k:d[k] for k in ('enchants','prefixes','talismans','equipment','companions','demos')}}
 AN=max(1,math.ceil(math.sqrt(len(items))));T=96
 atlas=Image.new('RGBA',(AN*T,AN*T),(0,0,0,0))
 for k,it in enumerate(items):

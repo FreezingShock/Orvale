@@ -3,16 +3,16 @@
 <title>Orvale Codex</title>
 <meta name="claude:search" content="The Orvale Codex: a themed compendium of a voxel game. Every icon glyph, attribute, item with its real in-game tooltip, weapons, armour sets, rarities, palette, lore chapters and idea proposals, generated from the game's own data. Search everything, inspect and compare items, browse on phone or desktop.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Marcellus&family=Micro+5&family=Spectral:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600&family=Marcellus&family=Micro+5&family=Spectral:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
 <style>
 /* VOICE: a keeper's ledger, warm and quiet, game-true.
    IDEA: the Hearthbook itself, opened in a browser.
    PICTURE: the full wall of the game's own icon glyphs.
-   COLOUR and TYPE: night-blue panels, ember accent, rarity and chat-palette colours; Marcellus, Spectral, Micro 5 numbers.
+   COLOUR and TYPE: night-blue panels, ember accent, rarity and chat-palette colours; Marcellus, Spectral, Micro 5 numbers, Chakra Petch tooltip body (as in the game, #1090).
    LAYOUT: glyph wall, chapter gallery, chapter pages; bottom tab bar on phones. */
 @font-face{font-family:OrvaleIcons;src:url(data:font/woff2;base64,/*FONT*/) format('woff2');font-display:block}
 :root{color-scheme:dark;--night:#1E2233;--panel:#2A2F43;--panel-hi:#323852;--shade:#161A2C;--rule:#4A4F68;--stroke:#7D82A8;--ember:#F7B45A;--glow:#FBD58A;--cream:#F4EBD0;--muted:#C9C3D2;--faint:#A9A3B8;--violet:#3A3F6B;
---disp:'Marcellus',Georgia,serif;--body:'Spectral',Georgia,serif;--num:'Micro 5',ui-monospace,monospace;
+--disp:'Marcellus',Georgia,serif;--body:'Spectral',Georgia,serif;--num:'Micro 5',ui-monospace,monospace;--tip:'Chakra Petch',system-ui,sans-serif;
 --bev:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px);
 --bev4:polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px);
 --bev5:polygon(5px 0,calc(100% - 5px) 0,100% 5px,100% calc(100% - 5px),calc(100% - 5px) 100%,5px 100%,0 calc(100% - 5px),0 5px);--sb:env(safe-area-inset-bottom,0px)}
@@ -39,7 +39,7 @@ main{position:relative;z-index:1}
 .brand{display:flex;align-items:center;gap:9px;font:400 19px var(--disp);letter-spacing:.06em;margin-right:10px;white-space:nowrap}
 .brand svg{width:22px;height:22px}
 .nav{display:flex;gap:2px;flex:1;overflow-x:auto;scrollbar-width:none}
-.nav a{--o:transparent;--f:transparent;display:flex;align-items:center;gap:7px;padding:7px 11px;font:400 15px var(--disp);color:var(--muted);white-space:nowrap}
+.nav a{--o:transparent;--f:transparent;display:flex;align-items:center;gap:7px;padding:7px 11px;font:400 15px var(--disp);color:var(--muted);white-space:nowrap;flex:none;padding:7px 9px;font-size:14px}
 .nav a:hover{--o:var(--rule);--f:rgba(58,63,107,.6);color:var(--cream)}
 .nav a.on{--o:var(--glow);--f:var(--ember);color:var(--night)}
 .nav a .gi{font-size:14px}
@@ -304,6 +304,41 @@ main{position:relative;z-index:1}
 }
 @keyframes up{from{transform:translateY(100%)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01s!important;transition-duration:.01s!important}}
+
+/* the game's rich tooltip sections (tip_blocks.rs): Chakra Petch body like hud_tip */
+.gt>div{font-family:var(--tip)}
+.gt .sr{font-size:14px}
+.gt .tb{text-align:center;font-size:13.5px;color:#AAAAAA;margin:4px 0;line-height:1.4}
+.gt .tb.h{color:#777;font-size:12px}.gt .tb.h kbd{font:600 10px var(--tip);border:1px solid #666;padding:0 5px;margin-right:5px;color:#ccc;clip-path:var(--bev4)}
+.gt .plt{text-align:center;margin:6px auto;font:600 12px var(--tip);letter-spacing:.16em;padding:3px 10px;border:1px solid var(--k);color:var(--k);width:max-content;clip-path:var(--bev4)}
+.gt .bar{position:relative;height:16px;background:var(--shade);margin:6px 0;clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%)}.gt .bar i{position:absolute;inset:0 auto 0 0;background:var(--k)}.gt .bar span{position:relative;display:block;text-align:center;font:400 18px/16px var(--num);color:#fff;text-shadow:1px 1px 0 #000}
+.gt .cells{display:flex;gap:6px;justify-content:center;margin:6px 0}.gt .cells div{border:1px solid #444;padding:3px 8px;text-align:center;font-size:11px;color:#999;clip-path:var(--bev4)}.gt .cells b{display:block;font:400 20px/.9 var(--num);color:var(--k)}
+.gt .pips{display:flex;gap:4px;justify-content:center;align-items:center;margin:5px 0;font-size:12px;color:#999}.gt .pips i{width:8px;height:8px;transform:rotate(45deg);border:1px solid var(--k)}.gt .pips i.on{background:var(--k);box-shadow:0 0 5px var(--k)}.gt .pips span{margin-left:6px}
+.gt .chp{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin:5px 0}.gt .chp span{font:600 10.5px var(--tip);letter-spacing:.1em;padding:1px 7px;border:1px solid var(--k);color:var(--k);clip-path:var(--bev4)}.gt .chp span.dim{opacity:.4;filter:grayscale(.7)}
+.gt .sw{display:flex;gap:3px;justify-content:center;flex-wrap:wrap;margin:6px 0}.gt .sw i{width:12px;height:12px}.gt .sw i.me{outline:2px solid #fff;outline-offset:1px}
+.gt .tier{display:flex;gap:7px;align-items:baseline;font-size:13px;margin:3px 0;color:#AAAAAA}.gt .tier b{font:600 11px var(--tip);color:var(--k);min-width:30px}.gt .tier.off{opacity:.42}
+.gt .en{text-align:center;margin:6px 0 2px;line-height:1.7}.gt .en span{display:inline-flex;align-items:center;gap:4px;margin:0 5px;font:400 12.5px var(--tip);letter-spacing:.08em}.gt .en span.g{font-weight:600}
+.badge{display:inline-grid;place-items:center;min-width:19px;height:16px;padding:0 3px;font:400 17px/1 var(--num);color:#111;background:var(--k);clip-path:var(--bev4)}
+.gt .ab .an{font-family:var(--tip);font-weight:600}
+.gt .mx{font:400 18px/.8 var(--num);color:#666;margin-left:4px}
+.ench{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.ench .cd h4 span{font-size:13px;margin-left:8px}
+.lvls{display:flex;gap:4px;flex-wrap:wrap;margin:8px 0}
+.lvt{font:400 14px/1.45 var(--tip);color:#AAAAAA;margin:4px 0}
+.grid2{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.ladder{display:grid;grid-template-columns:110px repeat(3,1fr);gap:6px;align-items:stretch}
+.ladder .hc{font:400 12px var(--disp);letter-spacing:.14em;color:var(--faint);text-align:center;align-self:end}
+.ladder .rl{font:400 15px var(--disp);color:var(--ember);align-self:center}
+.ladder .cell2{display:flex;gap:8px;align-items:center;padding:8px;font-size:13px}.ladder .cell2 .slot{width:52px;flex:none}
+.dmg{display:flex;gap:26px;flex-wrap:wrap;align-items:flex-end;padding:22px;background:linear-gradient(#3b3560,#1E2233);clip-path:var(--bev);margin:8px 0}
+.dmg span{font:400 46px/1 var(--num);color:#fff;-webkit-text-stroke:0;text-shadow:2px 0 #3A3F6B,-2px 0 #3A3F6B,0 2px #3A3F6B,0 -2px #3A3F6B;animation:pop 2.4s infinite}
+.dmg .crit{background:linear-gradient(90deg,#FFD25A,#F7B45A,#FF6F91,#9B6BFF,#FFD25A);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:pop 2.4s infinite,slide 1.6s linear infinite}
+.dmg .hurt{color:#FF7A6B}
+@keyframes pop{0%{transform:scale(1.35)}8%{transform:scale(1)}70%{opacity:1}100%{opacity:0;transform:translate(10px,-26px)}}
+@keyframes slide{to{background-position:200% 0}}
+@media (prefers-reduced-motion:reduce){.dmg span{animation:none}}
+.feat{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+.feat ul{margin:6px 0 0;padding-left:18px;color:var(--muted);font-size:15px}.feat li{margin:3px 0}
 </style></head><body>
 <canvas id="embers"></canvas>
 <header class="top" id="top"><a class="brand" href="#"><svg viewBox="0 0 8 8" shape-rendering="crispEdges"><rect x="0" y="6" width="6" height="2" fill="#B9B3C4"/><rect x="1" y="4" width="4" height="2" fill="#8E889C"/><rect x="1" y="2" width="3" height="2" fill="#B9B3C4"/><rect x="2" y="0" width="2" height="2" fill="#F4EBD0"/><rect x="5" y="0" width="3" height="3" fill="#F7B45A"/></svg>Orvale Codex</a><nav class="nav" id="nav"></nav><button class="bv sbtn" id="sopen" aria-label="Search"><i class="gi">&#xE02C;</i>Search<kbd>/</kbd></button></header>
@@ -352,14 +387,32 @@ function statRow(key,val,parts,pre=''){const s=ST[key];if(!s)return'';const c=tx
 const PAL={};D.palette.forEach(p=>PAL[p.code]=p.hex);
 function chat(t){let o='',col='#AAAAAA',bold=false;
  t.split(/(&[0-9a-fA-FlLrR])/).forEach(seg=>{const m=seg.match(/^&(.)$/);if(m){const k=m[1].toLowerCase();if(k=='l')bold=true;else if(k=='r'){bold=false;col='#AAAAAA'}else col=PAL[k]||col}else if(seg)o+=`<span style="color:${col}${bold?';font-weight:600':''}">${esc(seg)}</span>`});return o}
+function blk(b){const k=b.c?`--k:${b.c}`:'';switch(b.k){
+ case'title':return `<div class="dv" style="color:${b.c}"><i style="background:linear-gradient(90deg,transparent,${b.c})"></i><b style="background:${b.c}"></b><span>${esc(b.t)}</span><b style="background:${b.c}"></b><i style="background:linear-gradient(270deg,transparent,${b.c})"></i></div>`;
+ case'text':return `<div class="tb">${chat(b.t)}</div>`;
+ case'plate':return `<div class="plt" style="${k}">${esc(b.t)}</div>`;
+ case'progress':return `<div class="plt" style="${k}">${esc(b.t)}</div><div class="bar" style="${k}"><i style="width:${b.need?Math.min(100,b.have/b.need*100):100}%"></i><span>${b.have} / ${b.need}</span></div>`;
+ case'bar':return `<div class="bar" style="${k}"><i style="width:${b.f*100}%"></i><span>${esc(b.t)}</span></div>`;
+ case'cells':return `<div class="cells">${b.cells.map(c=>`<div style="--k:${c.c}">${esc(c.l)}<b>${gi(c.g,c.c)} ${esc(c.v)}</b></div>`).join('')}</div>`;
+ case'pips':return `<div class="pips" style="${k}">${Array.from({length:b.n},(_,i)=>`<i class="${i<b.on?'on':''}"></i>`).join('')}${b.t?`<span>${esc(b.t)}</span>`:''}</div>`;
+ case'chips':return `<div class="chp">${b.chips.map(c=>`<span class="${c.dim?'dim':''}" style="--k:${c.c}">${c.g&&GL[c.g]?gi(c.g,c.c)+' ':''}${esc(c.t)}</span>`).join('')}</div>`;
+ case'hint':return `<div class="tb h">${b.key?`<kbd>${esc(b.key)}</kbd>`:''}${esc(b.t)}</div>`;
+ case'swatches':return `<div class="sw">${b.cs.map((c,i)=>`<i class="${i==b.me?'me':''}" style="background:${c}"></i>`).join('')}</div>`;
+ case'tier':return `<div class="tier${b.on?'':' off'}" style="${k}"><b>${esc(b.l)}</b>${b.g&&GL[b.g]?gi(b.g,b.c):''}<span>${chat(b.t)}</span></div>`}return''}
+const badge=(t,r)=>`<span class="badge" style="--k:${rc(r)}">${esc(t)}</span>`;
 function tipHTML(it,x={}){const t=it.tip||{name:it.n,lines:[],stats:[],parts:[],tags:[]};const c=rc(it.r),st=stars(it.r);
+ const ab=x.ability||(t.ab&&{name:t.ab.name,trigger:t.ab.trigger,text:t.ab.text,cd:t.ab.cd,cost:t.ab.cost,dmg:t.ab.dmg,icon:t.ab.icon}),lore=x.lore||t.lore,gems=x.gems||(t.gems&&t.gems.length?t.gems:null);
  let h=`<div class="gt" style="--c:${c};--t:${tx(c)}"><div><div class="hd"><div class="pv">${x.glyph?gi(x.glyph,c):ico(it)}</div><div><div class="nm">${esc(t.name)}</div><div class="pl"><span class="rp">${it.r.toUpperCase()}${st?' '+'★'.repeat(st):''}</span><span>${esc(x.kind||kind(it))}</span></div></div></div>`;
- if(t.stats.length){h+=dv();t.stats.forEach(([k,v])=>h+=statRow(k,v,t.parts.filter(p=>p[0]==k)))}
- if(t.lines.length){if(!t.stats.length)h+=dv();t.lines.forEach(l=>h+=`<div class="ln">${esc(l)}</div>`)}
- if(t.set){const s=D.sets.find(z=>z.key==t.set);if(s){h+=dv('Set · '+esc(s.name));s.rows.forEach(r=>h+=statRow(r.stat,r.amount,null,`<span class="k" style="color:#FFAA00">(${r.pieces}/4)</span>`))}}
- if(x.ability){const a=x.ability;h+=dv('Ability')+`<div class="ab"><div class="an">${esc(a.name)}<em>${esc(a.trigger)}</em></div><p>${chat(a.text)}</p><div class="meta">${a.cd?gi('E020','#55FF55')+`<span class="num" style="color:#55FF55">${a.cd}s</span>`:''}${a.cost?gi('E017','#55FFFF')+`<span class="num" style="color:#55FFFF">${a.cost}</span>`:''}</div></div>`}
- if(x.gems)h+=dv('Sockets')+`<div class="gems">${x.gems.map(g=>`<i style="${g?`background:${g};border-color:${g};box-shadow:0 0 6px ${g}`:''}"></i>`).join('')}</div>`;
- if(x.lore)h+=`<div class="lore">“${esc(x.lore)}”</div>`;
+ (t.top||[]).forEach(b=>h+=blk(b));
+ if(t.stats.length){h+=dv();t.stats.forEach(([k,v])=>{const m=(t.max||[]).find(z=>z[0]==k);h+=statRow(k,v,t.parts.filter(p=>p[0]==k)).replace(/<\/div>$/,m?`<span class="mx">[max ${sign(m[1])}]</span></div>`:'</div>')})}
+ if(t.ench&&t.ench.length)h+=`<div class="en">${t.ench.map(e=>`<span class="${e.b?'g':''}" style="color:${e.c}">${esc(e.n)} ${badge(e.l,e.r)}</span>`).join('')}</div>`;
+ if(t.lines.length){if(!t.stats.length)h+=dv();t.lines.forEach(l=>h+=`<div class="ln">${chat(l.includes('&')?l:'&7'+l)}</div>`)}
+ (t.blocks||[]).forEach(b=>h+=blk(b));
+ if(t.tiers&&t.tiers.length)t.tiers.forEach(b=>h+=blk(b));
+ else if(t.set){const s=D.sets.find(z=>z.key==t.set);if(s){h+=dv('Set · '+esc(s.name));s.rows.forEach(r=>h+=statRow(r.stat,r.amount,null,`<span class="k" style="color:#FFAA00">(${r.pieces}/4)</span>`))}}
+ if(ab){const a=ab,ic=a.icon||['E002','#FFAA00'];h+=dv('Ability')+`<div class="ab"><div class="an">${GL[ic[0]]?gi(ic[0],ic[1])+' ':''}${esc(a.name)}<em>${esc(a.trigger)}</em></div><p>${chat(a.text)}</p><div class="meta">${a.dmg?gi('E00D','#FF5555')+`<span class="num" style="color:#FF5555">${fmt(a.dmg)}</span>`:''}${a.cd?gi('E020','#55FF55')+`<span class="num" style="color:#55FF55">${fmt(a.cd)}s</span>`:''}${a.cost?gi('E017','#55FFFF')+`<span class="num" style="color:#55FFFF">${a.cost}</span>`:''}</div></div>`}
+ if(gems)h+=dv('Sockets')+`<div class="gems">${gems.map(g=>`<i style="${g?`background:${g};border-color:${g};box-shadow:0 0 6px ${g}`:''}"></i>`).join('')}</div>`;
+ if(lore)h+=`<div class="lore">“${esc(lore)}”</div>`;
  if(t.tags.length)h+=`<div class="tg">${t.tags.map(z=>`<span>${esc(z)}</span>`).join('')}</div>`;
  return h+`<span class="orn" style="top:-3px;left:-3px"></span><span class="orn" style="top:-3px;right:-3px"></span><span class="orn" style="bottom:-3px;left:-3px"></span><span class="orn" style="bottom:-3px;right:-3px"></span></div></div>`}
 let pins=store.get('pins',[]).filter(id=>IT[id]);
@@ -449,14 +502,19 @@ const PAGES=[
  {id:'items',t:'Items',g:'E005',c:'#FFAA00',d:'Every item with its real tooltip. Filter, inspect, turn the model, compare.',art:()=>['orvale:chest','orvale:azure_sword','orvale:diamond'].map(k=>ico(IT[k])).join(''),n:()=>D.items.length,u:'items'},
  {id:'weapons',t:'Weapons and tools',g:'E00D',c:'#FF5555',d:'Swords, picks, axes, shovels and hoes, tier by tier, with numbers.',art:()=>['orvale:sunbrass_sword','orvale:rime_pickaxe','orvale:iron_axe'].map(k=>ico(IT[k])).join(''),n:()=>tools.length,u:'tools'},
  {id:'armour',t:'Armour sets',g:'E008',c:'#55FF55',d:'Eight sets from Wood to Verdant: pieces, totals and set bonuses.',art:()=>['orvale:verdant_helmet','orvale:azure_chestplate','orvale:rime_boots'].map(k=>ico(IT[k])).join(''),n:()=>D.sets.length,u:'sets'},
+ {id:'equipment',t:'Equipment',g:'E042',c:'#AA00AA',d:'Talismans by family and rank, and worn equipment: necklace, cloak, belt and gloves in three tiers.',art:()=>[D.talismans[0].key,D.equipment[D.equipment.length-1].key,D.talismans[D.talismans.length-1].key].map(k=>ico(IT[k])).join(''),n:()=>D.talismans.length+D.equipment.length,u:'pieces'},
+ {id:'companions',t:'Companions',g:'E041',c:'#55FF55',d:'Twelve companions, two per skill: stats from level 1 to 50 and the perks that open on the way.',art:()=>D.companions.slice(0,3).map(c=>ico(IT[c.key])).join(''),n:()=>D.companions.length,u:'companions'},
+ {id:'enchants',t:'Enchants',g:'E01A',c:'#FF55FF',d:'Every enchant with its levels, badges, costs and unlocks. Gilded and Pact included, plus books.',art:()=>gi('E01A','#FF55FF')+ico(IT['orvale:enchanted_book'])+gi('E01A','#FFAA00'),n:()=>D.enchants.length,u:'enchants'},
+ {id:'reforges',t:'Reforges',g:'E043',c:'#FFAA00',d:'Every reforge prefix: grade, how often it rolls, what it fits and its bonus at each rarity.',art:()=>['Common','Rare','Legendary'].map(r=>`<i style="display:inline-block;width:16px;height:52px;background:${rc(r)};clip-path:var(--bev4);box-shadow:0 0 10px ${rc(r)}"></i>`).join(''),n:()=>D.prefixes.length,u:'prefixes'},
+ {id:'world',t:'World and creatures',g:'E070',c:'#55FFFF',d:'Creatures, beds and wool, station blocks, sword abilities, damage numbers and water.',art:()=>['orvale:red_bed','orvale:anvil','orvale:white_wool'].map(k=>ico(IT[k])).join(''),n:()=>6,u:'systems'},
  {id:'attributes',t:'Attributes',g:'E010',c:'#FF5555',d:'Every stat: its icon, colour, group and what gear gives it.',art:()=>gi('E010','#FF5555')+gi('E00D','#FF5555')+gi('E02C','#5555FF'),n:()=>D.stats.length,u:'stats'},
  {id:'icons',t:'Icon glyphs',g:'E050',c:'#55FFFF',d:'All your glyphs, what is hooked up in the game, and what is free.',art:()=>gi('E050','#FFAA00')+gi('E053','#55FFFF')+gi('E070','#FF55FF'),n:()=>D.glyphs.length,u:`glyphs, ${hooked} in use`},
  {id:'tooltips',t:'Tooltips',g:'E01A',c:'#FF55FF',d:'One real tooltip per rarity, the full layout, and a chat colour tester.',art:()=>gi('E01A','#FF55FF')+gi('E017','#55FFFF')+gi('E020','#55FF55'),n:()=>D.rarities.length,u:'rarities shown'},
  {id:'palette',t:'Rarities and palette',g:'E029',c:'#00AAAA',d:'Seven rarities and the 16 chat colours everything is drawn in.',art:()=>D.rarities.slice(2).map(r=>`<i style="display:inline-block;width:16px;height:52px;background:${r.hex};clip-path:var(--bev4);box-shadow:0 0 10px ${r.hex}"></i>`).join(''),n:()=>D.palette.length,u:'colours'},
  {id:'ideas',t:'Ideas',g:'E024',c:'#F7B45A',d:'Proposals that are not in the game yet. New ideas land here first.',art:()=>gi('E024','#F7B45A')+gi('E029','#00AAAA'),n:()=>IDEAS.length,u:'proposals'},
 ];
-$('#nav').innerHTML=PAGES.map(p=>`<a class="bv" href="#${p.id}" data-p="${p.id}">${gi(p.g,'currentColor')}${p.t}</a>`).join('');
-$('#tabs').innerHTML=`<a href="#" data-p="">${gi('E05A','currentColor')}Home</a>`+['items','icons','lore','weapons'].map(id=>{const p=PAGES.find(x=>x.id==id);return `<a href="#${id}" data-p="${id}">${gi(p.g,'currentColor')}${p.t.split(' ')[0]}</a>`}).join('');
+$('#nav').innerHTML=PAGES.map(p=>`<a class="bv" href="#${p.id}" data-p="${p.id}">${gi(p.g,'currentColor')}${p.t.split(' ')[0]}</a>`).join('');
+$('#tabs').innerHTML=`<a href="#" data-p="">${gi('E05A','currentColor')}Home</a>`+['items','equipment','enchants','icons'].map(id=>{const p=PAGES.find(x=>x.id==id);return `<a href="#${id}" data-p="${id}">${gi(p.g,'currentColor')}${p.t.split(' ')[0]}</a>`}).join('');
 function pageEl(id){const i=PAGES.findIndex(x=>x.id==id),p=PAGES[i];let el=$('#pg-'+id);
  if(!el){el=document.createElement('section');el.className='page';el.id='pg-'+id;const pv=PAGES[i-1],nx=PAGES[i+1];
   el.innerHTML=`<div class="ph">${gi(p.g,p.c)}<h2>${p.t}</h2></div><p class="lede">${p.d}</p><div class="pb"></div><nav class="pager">${pv?`<a class="bv" href="#${pv.id}"><small>Previous</small><span>${pv.t}</span></a>`:'<span></span>'}${nx?`<a class="bv r" href="#${nx.id}"><small>Next</small><span>${nx.t}</span></a>`:''}</nav>`;
@@ -485,6 +543,41 @@ armour(b){const P=['helmet','chestplate','leggings','boots'];
   ${ps.map(i=>i.tip.lines.map(l=>`<div class="sr" style="color:#AAAAAA;font-size:14px">${esc(cap(i.n.split(' ').pop()))}: ${esc(l.replace('Piece: ',''))}</div>`).join('')).join('')}
   ${dv('Set bonus')}${s.rows.map(rw=>statRow(rw.stat,rw.amount,null,`<span class="k" style="color:#FFAA00">(${rw.pieces}/4)</span>`)).join('')}<p class="kp">${esc(s.bonus)}</p></div></article>`}).join('')+`</div>`;
  const oth=D.items.filter(i=>i.cat=='Equipment'&&!i.tip.set);if(oth.length)h+=`<h3 class="sub">Other equipment</h3><div class="slots">${oth.map(slot).join('')}</div>`;b.innerHTML=h},
+equipment(b){const fam=[...new Set(D.talismans.map(t=>t.fam))],SL=['Necklace','Cloak','Belt','Gloves'];
+ let h=`<p class="count">${D.talismans.length} talismans in ${fam.length} families. Only the best rank of a family counts; the bag holds 12 to start, +3 per upgrade. Hover for the real tooltip.</p><div class="grid2">`+fam.map(f=>{const l=D.talismans.filter(t=>t.fam==f).sort((a,c)=>a.rank-c.rank),top=l[l.length-1];
+  return `<article class="cd" style="--c:${rc(top.r)};--t:${tx(rc(top.r))}"><div><h4>${esc(cap(f.replace(/_/g,' ')))}</h4><div class="s2">${l.length} rank${l.length>1?'s':''} · up to ${top.r}</div><div class="row">${l.map(t=>slot(IT[t.key])).join('')}</div>${top.stats.map(([k,v])=>statRow(k,v)).join('')}<p class="kp">${esc(top.lore)}</p></div></article>`}).join('')+`</div>`;
+ h+=`<h3 class="sub">Worn equipment</h3><div class="ladder"><div></div>${[1,2,3].map(t=>`<div class="hc">Tier ${t}</div>`).join('')}`+SL.map(sl=>`<div class="rl">${sl}</div>`+[1,2,3].map(t=>{const e=D.equipment.find(x=>x.slot==sl&&x.tier==t);if(!e)return'<div></div>';const i=IT[e.key];return `<div class="bv cell2">${slot(i)}<div><b style="color:${tx(rc(i.r))}">${esc(i.n)}</b>${e.stats.map(([k,v])=>`<div style="color:${tx(ST[k]?.hex||'#aaa')}">${sign(v)} ${esc(ST[k]?.name||k)}</div>`).join('')}</div></div>`}).join('')).join('')+`</div>`;
+ const oth=D.items.filter(i=>i.cat=='Equipment'&&!i.tip?.set&&!D.talismans.some(t=>t.key==i.id)&&!D.equipment.some(e=>e.key==i.id)&&!D.companions.some(c=>c.key==i.id));if(oth.length)h+=`<h3 class="sub">Other equipment</h3><div class="slots">${oth.map(slot).join('')}</div>`;b.innerHTML=h},
+companions(b){const SK=[...new Set(D.companions.map(c=>c.skill))];
+ b.innerHTML=`<p class="count">Companions level from 1 to ${D.companions[0].maxl} on the XP of their skill (General eats every skill's). Start with 6 pen slots, +3 per upgrade. The active one floats beside you.</p>`+SK.map(k=>`<h3 class="sub">${k}</h3><div class="cards">`+D.companions.filter(c=>c.skill==k).map(c=>{const i=IT[c.key],col=rc(c.r);
+ return `<article class="cd" style="--c:${col};--t:${tx(col)}"><div><h4>${esc(c.name)}</h4><div class="s2">${c.r} · ${c.critter}</div><div class="row">${slot(i)}</div>${dv('Level 1 → '+c.maxl)}${c.stats.map(([s,a,z])=>statRow(s,a).replace(/<\/div>$/,`<span class="mx">→ ${sign(z)}</span></div>`)).join('')}${dv('Perks')}${c.perks.map(p=>`<div class="tier" style="--k:${col};font-size:14px"><b>LV ${p.l}</b><span><span style="color:${tx(col)}">${esc(p.n)}</span>: ${sign(p.a)} ${esc(ST[p.s]?.name||p.s)}</span></div>`).join('')}<p class="kp">${esc(c.lore)}</p></div></article>`}).join('')+`</div>`).join('')},
+enchants(b){const F=store.get('ef',{k:''}),KN=[['','All'],['Normal','Normal'],['Gilded','Gilded','#FFAA00'],['Pact','Pact','#FF5555']];
+ const demos=D.demos.map(x=>`<figure>${tipHTML({...IT[x.id],r:x.r,tip:x.tip})}<figcaption>${esc(x.tip.name)}</figcaption></figure>`).join('');
+ b.innerHTML=`<p class="count">Pick-your-enchant table: no random offers. Badges are coloured by how close a level is to its peak; the anvil reaches one past the table cap on Normal enchants. Gilded opens at Enchanting 35, one per piece. Pact: one per piece, a bonus with a price.</p><div class="tools">${chips('k',KN,F.k)}</div><div class="ench" id="el"></div><h3 class="sub">On real gear</h3><p class="count">Built by the game's tooltip code with enchants forced on, the way <span class="num">/enchant</span> does it.</p><div class="tips">${demos}<figure>${tipHTML(IT['orvale:enchanted_book'])}<figcaption>Enchanted book</figcaption></figure></div>`;
+ const draw=()=>{store.set('ef',F);$('#el',b).innerHTML=D.enchants.filter(e=>!F.k||e.kind==F.k).map(e=>{const L=e.levels,top=L[e.max-1],pk=L[L.length-1];
+  return `<article class="cd" style="--c:${e.c};--t:${e.c}"><div><h4 style="color:${e.c}">${esc(e.name)}<span class="prop" style="${e.kind=='Normal'?'opacity:.6':''}">${e.kind}</span></h4><div class="s2">${e.fits.map(f=>f.replace(/([a-z])([A-Z])/g,'$1 $2')).join(', ')}${e.group?' · group '+esc(e.group):''}</div>
+  <div class="lvls">${L.map(l=>badge(l.num,l.r)).join('')}</div><div class="lvt">I: ${chat(L[0].t)}</div><div class="lvt">${top.num} (table): ${chat(top.t)}</div>${pk!==top?`<div class="lvt">${pk.num} (anvil peak): ${chat(pk.t)}</div>`:''}
+  <div class="sr"><span>Opens at Enchanting</span><span class="d"></span><span class="v">${e.unlock}</span></div><div class="sr"><span>Cost at ${top.num}</span><span class="d"></span><span style="font-size:14px">${top.cost.map(([k,n])=>`${n}× ${esc(IT[k]?.n||k.split(':')[1])}`).join(', ')}</span></div><p class="kp">${esc(e.blurb)}</p></div></article>`}).join('')};
+ b.addEventListener('click',e=>{const c=e.target.closest('[data-k]');if(!c)return;$$('[data-k]',b).forEach(x=>x.classList.toggle('on',x==c));F.k=c.dataset.k;draw()});draw()},
+reforges(b){const F=store.get('rf',{g:''}),G=['Common','Uncommon','Rare','Epic','Legendary'],tot=D.prefixes.reduce((a,p)=>a+p.w,0),R6=RORD.slice(1);
+ b.innerHTML=`<p class="count">The anvil wheel rolls a prefix by weight (grades 12, 9, 6, 3, 1). The item's own rarity sets the size of each bonus. Negative bonuses only on Uncommon and up. Shares below are of the whole pool; the real roll only counts prefixes that fit the piece.</p><div class="tools">${chips('g',[['','All '+D.prefixes.length],...G.map(g=>[g,g,rc(g)])],F.g)}</div><div class="ench" id="rl"></div>`;
+ const kindTxt=p=>p.kind.k=='speed'?`Tool speed +${fmt(p.t1*100)}% to +${fmt(p.t3*100)}% (tier 1 to 3)`:p.kind.k=='perfect'?`Perfect press chance +${fmt(p.t1*100)}% to +${fmt(p.t3*100)}%`:p.kind.cats.join(', ');
+ const draw=()=>{store.set('rf',F);$('#rl',b).innerHTML=D.prefixes.filter(p=>!F.g||p.grade==F.g).map(p=>{const c=rc(p.grade);
+  return `<article class="cd" style="--c:${c};--t:${tx(c)}"><div><h4>${esc(p.name)}<span class="badge" style="--k:${c};margin-left:8px;font-size:13px;font-family:var(--disp)">${p.grade.toUpperCase()}</span></h4><div class="s2">${kindTxt(p)} · ${fmt(p.w/tot*100)}% of rolls</div>
+  ${p.kind.k=='attr'?`<div class="lvt" style="display:grid;grid-template-columns:auto repeat(${R6.length},1fr);gap:2px 6px;font-size:12px"><span></span>${R6.map(r=>`<span style="color:${tx(rc(r))};text-align:right">${r.slice(0,3)}</span>`).join('')}${p.kind.bon.map(([k,v])=>`<span style="color:${tx(ST[k]?.hex||'#aaa')}">${ST[k]?gi(ST[k].icon,ST[k].hex)+' ':''}${esc(ST[k]?.name||k)}</span>${v.slice(1).map(x=>`<span class="num" style="text-align:right;color:${x<0?'#AA0000':tx(ST[k]?.hex||'#aaa')}">${x?sign(x):'·'}</span>`).join('')}`).join('')}</div>`:''}<p class="kp">${esc(p.blurb)}</p></div></article>`}).join('')};
+ b.addEventListener('click',e=>{const c=e.target.closest('[data-g]');if(!c)return;$$('[data-g]',b).forEach(x=>x.classList.toggle('on',x==c));F.g=c.dataset.g;draw()});draw()},
+world(b){const S=k=>D.items.filter(i=>i.id.endsWith(k)),sw=D.items.filter(i=>i.tip&&i.tip.ab);
+ const card=(t,col,body,its)=>`<article class="cd" style="--c:${col};--t:${tx(col)}"><div><h4>${t}</h4>${its&&its.length?`<div class="gives">${its.map(slot).join('')}</div>`:''}<ul>${body.map(x=>`<li>${x}</li>`).join('')}</ul></div></article>`;
+ b.innerHTML=`<div class="feat">
+ ${card('Sheep','#F4EBD0',['20 HP. Loose herds of 2 to 4 in grassy biomes, fixed per chunk, with a respawn timer.','Graze, flee when hit with a bounding run, and follow a player holding wheat.','Kill drops 1 to 2 wool; Shears give 1 to 3 and the wool regrows after grazing.','Natural fleece: cream, grey, brown, and a rare blue-purple.'],S('shears'))}
+ ${card('Zombie','#55FF55',['60 HP, hits for 8. Night surface only, 60+ blocks from spawn, never in the plaza or a village. Cap 6 within 48 blocks.','Local steering: steps up 1, never drops off ledges, re-routes when stuck.','Burns and dies at sunrise. Drops Combat XP only.','Flinch and stagger (0.26 s) when struck.'])}
+ ${card('Skeleton','#AAAAAA',['45 HP, arrows hit for 10. Keeps 6 to 10 blocks away and strafes.','Real arrows you can see and dodge, with a bow glint on the nock and a trail.','Burns at sunrise. Cap 4 within 48 blocks. Stagger 0.34 s.'])}
+ ${card('Beds and wool','#FF5555',['Beds in all 16 colours. Sleep only at night; the dwarf climbs in and the camera orbits until dawn.','The last bed you slept in is your respawn point.','Wool in 16 colours, from sheep and Shears.'],[...S('_bed'),...S('_wool')])}
+ ${card('Station blocks','#FFAA00',['Right-click opens the block menu.','Crafting table with workbench sides. Anvil as a 3D model: reforges, combines and applies books.','Enchanting table: pick an enchant and level, or bind a book.'],['orvale:crafting_table','orvale:anvil','orvale:enchanting_table'].map(k=>IT[k]).filter(Boolean))}
+ ${card('Sword abilities','#55FFFF',['Key X, paid in mana (Intelligence, 2% regen per second; free in Creative). A refused press fizzles.','Glow Steel: Arclight Cleave, 40 mana, 5 s, 180 damage.','Rime: Frostfall, 70 mana, 8 s, 240 damage.','Verdant: Wildstep, 50 mana, 6 s, 150 damage, a dash of about 6 blocks.','All particles run on one engine system.'],sw)}
+ ${card('Water','#5555FF',['Clear, refracting surface with underwater fog and light shafts; LOD seams fixed.','Rivers flow, with a current; river mouths step down in a cascade.','Waterfalls throw spray and mist; splashes and bubbles.','A waterline and wet lens when you cross the surface; sound muffles underwater.','Low path kept: TERRANE_WATER=low.'])}
+ </div><h3 class="sub">Damage numbers</h3><p class="count">One painter for creature hits and your own loss: Micro 5 pixel digits with a blue-purple outline, a pixel pop, a sideways arc and a fade. Crits get a star each side (glyph E007) and a gold, ember, rose and dusk gradient sliding across.</p>
+ <div class="dmg"><span>12</span><span class="crit">${gi('E007','#FFD25A')}48${gi('E007','#FFD25A')}</span><span style="animation-delay:.6s">8</span><span class="hurt" style="animation-delay:1.1s">-10</span></div>`},
 attributes(b){const G=[...new Set(D.stats.map(s=>s.group))];
  b.innerHTML=G.map(g=>`<h3 class="sub">${g}</h3><div class="cards">`+D.stats.filter(s=>s.group==g).map(s=>{const gv=D.items.filter(i=>i.tip&&i.tip.stats.some(x=>x[0]==s.key)).sort((a,c)=>RORD.indexOf(c.r)-RORD.indexOf(a.r)),mx=gv.length?Math.max(...gv.map(i=>i.tip.stats.find(x=>x[0]==s.key)[1])):0;
   return `<article class="cd" id="st-${s.key}" style="--c:${s.hex};--t:${tx(s.hex)}"><div>${gi(s.icon,s.hex,'bg')}<h4>${esc(s.name)}</h4><div class="s2"><span class="num">${s.icon}</span></div><p class="tx">${esc(s.text)}</p><p class="kp">${esc(s.keep)}</p>
@@ -496,9 +589,9 @@ icons(b){const F=store.get('gf',{m:'all',z:42});let q='';
   return l.length?`<h3 class="sub">${t}</h3><div class="ggrid">${l.map(g=>`<button class="bv gc ${g.u.length?'used':'free'}" data-g="${g.c}">${gi(g.c,glyphCol(g))}<div class="cc">${g.c}</div><div class="cn">${esc(g.n.replace(/_/g,' '))}</div>${g.u.length>1||gCols(g).length>1?`<div class="gm">${gCols(g).map(c=>`<i style="background:${c}"></i>`).join('')}${g.u.length>1?`<span>${g.u.length} uses</span>`:''}</div>`:''}</button>`).join('')}</div>`:''}).join('')||'<p class="count">No glyph matches.</p>'};
  b.addEventListener('click',e=>{const c=e.target.closest('[data-m]');if(c){$$('[data-m]',b).forEach(x=>x.classList.toggle('on',x==c));F.m=c.dataset.m;draw()}const g=e.target.closest('[data-g]');if(g)glyphSheet(g.dataset.g)});
  $('#gz',b).oninput=e=>{F.z=+e.target.value;b.style.setProperty('--gs',F.z+'px');store.set('gf',F)};$('#gq',b).oninput=e=>{q=e.target.value.toLowerCase().trim();draw()};draw()},
-tooltips(b){const pick=D.rarities.map(r=>D.items.filter(i=>i.r==r.name&&i.tip).sort((a,c)=>(c.tip.stats.length+(c.tip.set?2:0))-(a.tip.stats.length+(a.tip.set?2:0)))[0]).filter(Boolean),demo=IT['orvale:verdant_sword']||pick[pick.length-1];
+tooltips(b){const pick=D.rarities.map(r=>D.items.filter(i=>i.r==r.name&&i.tip).sort((a,c)=>(c.tip.stats.length+(c.tip.set?2:0))-(a.tip.stats.length+(a.tip.set?2:0)))[0]).filter(Boolean),demo=0;
  b.innerHTML=`<div class="tips">${pick.map(i=>`<figure>${tipHTML(i)}<figcaption>${i.r}</figcaption></figure>`).join('')}</div>
- <h3 class="sub">Every section on</h3><p class="count">Ability, sockets and lore, as the game supports them. No item has this data yet, so the text is a <span class="prop">proposal</span>.</p><div class="tips"><figure>${tipHTML(demo,{ability:{name:'Rootsplit',trigger:'RIGHT CLICK',text:'&7Strike the ground: roots burst out and deal &c150% &7of your &cStrength&7 to foes within &a4 &7blocks.',cd:12,cost:60},gems:['#55FF55','#55FFFF',null],lore:'Leave it on the ground and it sprouts.'})}</figure></div>
+ <h3 class="sub">Every section, from the game</h3><p class="count">These are the game's own tooltip sections (enchants, reforge, set tiers, ability, talisman family, companion perks, bedding, station), body in Chakra Petch like the game.</p><div class="tips">${[...D.demos.map(x=>({...IT[x.id],r:x.r,tip:x.tip})),...['orvale:verdant_sword',D.talismans[D.talismans.length-1].key,D.companions[D.companions.length-1].key,'orvale:red_bed','orvale:anvil','orvale:enchanted_book'].map(k=>IT[k])].filter(Boolean).map(i=>`<figure>${tipHTML(i)}<figcaption>${esc(i.n)}</figcaption></figure>`).join('')}</div>
  <h3 class="sub">Chat colour tester</h3><div class="chat"><textarea id="ct" aria-label="Chat text">&7Deals &c+30% &7of your &cStrength&7 as &6true damage&7.</textarea><output id="co"></output><p class="count" style="margin:0">${D.palette.map(p=>`<span style="color:${p.hex};font:400 20px var(--num)">&amp;${p.code}</span>`).join(' ')} · &amp;l bold · &amp;r reset</p></div>`;
  const t=$('#ct',b),o=$('#co',b),up=()=>o.innerHTML=chat(t.value);t.oninput=up;up()},
 palette(b){b.innerHTML=`<div class="cards">${D.rarities.map((r,i)=>{const l=D.items.filter(x=>x.r==r.name);return `<article class="cd" style="--c:${r.hex};--t:${tx(r.hex)}"><div><h4>${r.name} ${'★'.repeat(stars(r.name))}</h4><div class="s2">${i+1} of 7 · <span class="num">${r.hex}</span></div><div class="sr"><span>Items</span><span class="d"></span><span class="v">${l.length}</span></div><div class="gives">${l.slice(0,24).map(slot).join('')}</div></div></article>`}).join('')}</div>

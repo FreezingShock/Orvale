@@ -3,7 +3,12 @@
 //! palette, rarities, attributes and their icons, every icon glyph and where it is used, armour sets, and every
 //! creative item with its real tooltip content and its model pieces.
 use orvale_core::chat_palette;
-use orvale_core::gameplay::{creative, rarity, sets, tip};
+use orvale_core::gameplay::action::Action;
+use orvale_core::gameplay::inventory::Stack;
+use orvale_core::gameplay::item::{self, Armour, Layer};
+use orvale_core::gameplay::tip_blocks::{self, Block};
+use orvale_core::gameplay::{companion, creative, enchant, equipment, rarity, reforge, sets, talisman, tip};
+use terrane_core::registry::Tool;
 use orvale_core::glyphs::{self, GLYPHS};
 use orvale_core::item_look;
 use orvale_core::stats::{self, REGISTRY};
@@ -31,6 +36,129 @@ fn f(v: f32) -> String {
 }
 fn arr(v: Vec<String>) -> String {
     format!("[{}]", v.join(","))
+}
+
+fn opt_s(v: &Option<String>) -> String {
+    v.as_ref().map_or("null".into(), |x| s(x))
+}
+fn chip_json(c: &tip_blocks::Chip) -> String {
+    format!(
+        "{{\"t\":{},\"g\":{},\"c\":{},\"dim\":{}}}",
+        s(&c.text),
+        c.glyph.map_or("null".into(), s),
+        hex(c.rgb),
+        c.dim
+    )
+}
+/// One tooltip section, tagged by kind, so the Codex draws the game's own blocks.
+fn block_json(b: &Block) -> String {
+    match b {
+        Block::Title { text, rgb } => format!("{{\"k\":\"title\",\"t\":{},\"c\":{}}}", s(text), hex(*rgb)),
+        Block::Text { text } => format!("{{\"k\":\"text\",\"t\":{}}}", s(text)),
+        Block::Plate { text, rgb } => format!("{{\"k\":\"plate\",\"t\":{},\"c\":{}}}", s(text), hex(*rgb)),
+        Block::Progress { label, have, need, rgb } => format!(
+            "{{\"k\":\"progress\",\"t\":{},\"have\":{},\"need\":{},\"c\":{}}}",
+            s(label), have, need, hex(*rgb)
+        ),
+        Block::Bar { frac, text, rgb } => {
+            format!("{{\"k\":\"bar\",\"f\":{},\"t\":{},\"c\":{}}}", f(*frac), s(text), hex(*rgb))
+        }
+        Block::Cells(cells) => format!(
+            "{{\"k\":\"cells\",\"cells\":{}}}",
+            arr(cells
+                .iter()
+                .map(|c| format!(
+                    "{{\"l\":{},\"g\":{},\"v\":{},\"c\":{}}}",
+                    s(&c.label), s(c.glyph), s(&c.value), hex(c.rgb)
+                ))
+                .collect())
+        ),
+        Block::Pips { on, total, caption, rgb } => format!(
+            "{{\"k\":\"pips\",\"on\":{},\"n\":{},\"t\":{},\"c\":{}}}",
+            on, total, s(caption), hex(*rgb)
+        ),
+        Block::Chips(cs) => format!("{{\"k\":\"chips\",\"chips\":{}}}", arr(cs.iter().map(chip_json).collect())),
+        Block::Hint { key, text } => format!("{{\"k\":\"hint\",\"key\":{},\"t\":{}}}", opt_s(key), s(text)),
+        Block::Swatches { colours, me } => format!(
+            "{{\"k\":\"swatches\",\"cs\":{},\"me\":{}}}",
+            arr(colours.iter().map(|c| hex(*c)).collect()),
+            me
+        ),
+        Block::Tier { label, glyph, text, on, rgb } => format!(
+            "{{\"k\":\"tier\",\"l\":{},\"g\":{},\"t\":{},\"on\":{},\"c\":{}}}",
+            s(label), glyph.map_or("null".into(), s), s(text), on, hex(*rgb)
+        ),
+    }
+}
+fn blocks_json(v: &[Block]) -> String {
+    arr(v.iter().map(block_json).collect())
+}
+/// A stack's tooltip content, every section the game draws.
+fn tip_json(stack: &Stack) -> String {
+    let Some(c) = tip::content(stack) else {
+        return "null".into();
+    };
+    let ab = c.ability.as_ref().map_or("null".into(), |a| {
+        format!(
+            "{{\"name\":{},\"trigger\":{},\"text\":{},\"cd\":{},\"cost\":{},\"dmg\":{},\"icon\":{}}}",
+            s(&a.name),
+            s(&a.trigger),
+            s(&a.text),
+            a.cooldown_s.map_or("null".into(), f),
+            a.mana.map_or("null".into(), |m| m.to_string()),
+            a.damage.map_or("null".into(), f),
+            a.icon.as_ref().map_or("null".into(), |(g, c)| format!("[{},{}]", s(g), hex(*c)))
+        )
+    });
+    format!(
+        "{{\"name\":{},\"lines\":{},\"stats\":{},\"parts\":{},\"set\":{},\"tags\":{},\"footer\":{},\"ench\":{},\"gems\":{},\"ab\":{},\"lore\":{},\"top\":{},\"blocks\":{},\"tiers\":{},\"max\":{}}}",
+        s(&c.name),
+        arr(c.lines.iter().map(|x| s(x)).collect()),
+        arr(c.stat_lines.iter().map(|(st, v)| format!("[\"{:?}\",{}]", st, f(*v))).collect()),
+        arr(c.stat_parts
+            .iter()
+            .map(|p| format!("[\"{:?}\",\"{:?}\",{},{}]", p.stat, p.source, f(p.value), s(&p.label)))
+            .collect()),
+        c.set.map_or("null".into(), |x| s(x.key)),
+        arr(c.tags.iter().map(|x| s(x)).collect()),
+        s(&c.footer),
+        arr(c.enchants
+            .iter()
+            .map(|e| format!(
+                "{{\"n\":{},\"c\":{},\"b\":{},\"l\":{},\"r\":{},\"t\":{},\"k\":\"{:?}\",\"ln\":{},\"pk\":{}}}",
+                s(&e.name), hex(e.name_rgb), e.bold, s(&e.level), s(e.rarity.name()), s(&e.text), e.kind, e.level_n, e.peak
+            ))
+            .collect()),
+        arr(c.gems.iter().map(|g| g.map_or("null".into(), hex)).collect()),
+        ab,
+        opt_s(&c.lore),
+        blocks_json(&c.top),
+        blocks_json(&c.blocks),
+        blocks_json(&c.set_blocks),
+        arr(c.stat_max.iter().map(|(st, v)| format!("[\"{:?}\",{}]", st, f(*v))).collect())
+    )
+}
+/// A sample layer for an enchant fit, so per-level text names the right stat.
+fn fit_layer(fit: enchant::Fit) -> Layer {
+    use enchant::Fit::*;
+    match fit {
+        Sword => Layer::Tool(Action::Fight),
+        Pickaxe | AnyTool => Layer::Break(Tool::Pick),
+        Axe => Layer::Break(Tool::Axe),
+        Shovel => Layer::Break(Tool::Shovel),
+        Hoe => Layer::Break(Tool::Hoe),
+        Helmet | AnyArmour => Layer::Armour(Armour::Helmet),
+        Chestplate => Layer::Armour(Armour::Chestplate),
+        Leggings => Layer::Armour(Armour::Leggings),
+        Boots => Layer::Armour(Armour::Boots),
+        Gloves | Trinket => Layer::Accessory(item::Trinket::Gloves),
+    }
+}
+fn stats_arr(v: &[(stats::Stat, f32)]) -> String {
+    arr(v.iter().map(|(st, x)| format!("[\"{:?}\",{}]", st, f(*x))).collect())
+}
+fn costs(v: &[(&str, u32)]) -> String {
+    arr(v.iter().map(|(k, n)| format!("[{},{}]", s(k), n)).collect())
 }
 
 fn main() {
@@ -203,6 +331,115 @@ fn main() {
             ))
             .collect())
     ));
+
+    out.push(format!(
+        "\"enchants\":{}",
+        arr(enchant::ENCHANTS
+            .iter()
+            .map(|e| {
+                let lay = fit_layer(e.fits[0]);
+                let lv: Vec<String> = (1..=e.peak())
+                    .map(|l| format!(
+                        "{{\"l\":{},\"num\":{},\"r\":{},\"t\":{},\"needs\":{},\"cost\":{},\"xp\":{}}}",
+                        l,
+                        s(&enchant::roman(l)),
+                        s(enchant::level_rarity(e, l).name()),
+                        s(&e.text(l, lay)),
+                        if l <= e.max { e.level_needs(l).to_string() } else { "null".into() },
+                        costs(&enchant::cost(e, l)),
+                        enchant::base_xp(e, l)
+                    ))
+                    .collect();
+                format!(
+                    "{{\"key\":{},\"name\":{},\"kind\":\"{:?}\",\"c\":{},\"fits\":{},\"max\":{},\"peak\":{},\"group\":{},\"unlock\":{},\"blurb\":{},\"levels\":{}}}",
+                    s(e.key), s(e.name), e.kind, hex(enchant::name_rgb(e.kind)),
+                    arr(e.fits.iter().map(|x| format!("\"{:?}\"", x)).collect()),
+                    e.max, e.peak(), e.group.map_or("null".into(), s), e.unlock, s(e.blurb), arr(lv)
+                )
+            })
+            .collect())
+    ));
+    out.push(format!(
+        "\"prefixes\":{}",
+        arr(orvale_core::gameplay::data::PREFIXES
+            .iter()
+            .map(|p| {
+                let kind = match p.kind {
+                    reforge::PrefixKind::ToolSpeed => "{\"k\":\"speed\"}".to_string(),
+                    reforge::PrefixKind::PerfectChance => "{\"k\":\"perfect\"}".to_string(),
+                    reforge::PrefixKind::Attribute { categories, bonuses } => format!(
+                        "{{\"k\":\"attr\",\"cats\":{},\"bon\":{}}}",
+                        arr(categories.iter().map(|c| format!("\"{:?}\"", c)).collect()),
+                        arr(bonuses
+                            .iter()
+                            .map(|b| format!(
+                                "[\"{:?}\",{}]",
+                                b.stat,
+                                arr(b.by_rarity.iter().map(|x| f(*x)).collect())
+                            ))
+                            .collect())
+                    ),
+                };
+                format!(
+                    "{{\"key\":{},\"name\":{},\"grade\":{},\"w\":{},\"blurb\":{},\"kind\":{},\"t1\":{},\"t3\":{}}}",
+                    s(p.key), s(p.name), s(p.grade.name()), p.weight, s(p.blurb), kind, f(p.tier1), f(p.tier3)
+                )
+            })
+            .collect())
+    ));
+    out.push(format!(
+        "\"talismans\":{}",
+        arr(talisman::ALL
+            .iter()
+            .map(|t| format!(
+                "{{\"key\":{},\"fam\":{},\"rank\":{},\"r\":{},\"stats\":{},\"lore\":{}}}",
+                s(t.key), s(t.family), t.rank, s(t.rarity.name()), stats_arr(t.stats), s(t.lore)
+            ))
+            .collect())
+    ));
+    out.push(format!(
+        "\"equipment\":{}",
+        arr(equipment::ALL
+            .iter()
+            .map(|e| format!(
+                "{{\"key\":{},\"slot\":\"{:?}\",\"tier\":{},\"stats\":{},\"lore\":{}}}",
+                s(e.key), e.slot, e.tier, stats_arr(e.stats), s(e.lore)
+            ))
+            .collect())
+    ));
+    out.push(format!(
+        "\"companions\":{}",
+        arr(companion::ALL
+            .iter()
+            .map(|c| format!(
+                "{{\"key\":{},\"name\":{},\"skill\":\"{:?}\",\"r\":{},\"critter\":\"{:?}\",\"stats\":{},\"perks\":{},\"lore\":{},\"maxl\":{}}}",
+                s(c.key), s(companion::name(c)), c.skill, s(c.rarity.name()), c.critter,
+                arr(c.stats.iter().map(|(st, a, b)| format!("[\"{:?}\",{},{}]", st, f(*a), f(*b))).collect()),
+                arr(c.perks
+                    .iter()
+                    .map(|p| format!("{{\"l\":{},\"n\":{},\"s\":\"{:?}\",\"a\":{}}}", p.level, s(p.name), p.stat, f(p.amount)))
+                    .collect()),
+                s(c.lore),
+                companion::MAX_LEVEL
+            ))
+            .collect())
+    ));
+    // Sample pieces with enchants and a prefix, so the Codex shows the enchant block and the reforge section.
+    let mut demos = Vec::new();
+    for (id, pre, ench) in [
+        ("orvale:verdant_sword", Some("orvale:vesper"), &[("orvale:keenedge", 6u8), ("orvale:kingsbane", 4), ("orvale:bloodpact", 3)][..]),
+        ("orvale:azure_chestplate", None, &[("orvale:bulwark", 5), ("orvale:sanctum", 2)][..]),
+        ("orvale:rime_pickaxe", None, &[("orvale:swiftdelve", 5), ("orvale:insight", 3)][..]),
+    ] {
+        let Some(Stack::Gear(mut g)) = creative::stack_for(id, 1) else { continue };
+        if let Some(p) = pre.and_then(reforge_key) { g.prefix = Some(p); }
+        for (k, l) in ench { enchant::force(&mut g, k, *l); }
+        enchant::sort(&mut g);
+        if g.enchants.is_empty() && g.prefix.is_none() { continue; }
+        let st = Stack::Gear(g);
+        demos.push(format!("{{\"id\":{},\"r\":{},\"tip\":{}}}", s(id), s(rarity::of(&st).name()), tip_json(&st)));
+    }
+    out.push(format!("\"demos\":{}", arr(demos)));
     let mut items = Vec::new();
     for l in creative::by_id() {
         let Some(stack) = creative::stack_for(&l.id, 1) else {
@@ -227,22 +464,7 @@ fn main() {
                 )
             })
             .collect());
-        let tipj = match tip::content(&stack) {
-            Some(c) => format!(
-                "{{\"name\":{},\"lines\":{},\"stats\":{},\"parts\":{},\"set\":{},\"tags\":{},\"footer\":{}}}",
-                s(&c.name),
-                arr(c.lines.iter().map(|x| s(x)).collect()),
-                arr(c.stat_lines.iter().map(|(st, v)| format!("[\"{:?}\",{}]", st, f(*v))).collect()),
-                arr(c.stat_parts
-                    .iter()
-                    .map(|p| format!("[\"{:?}\",\"{:?}\",{},{}]", p.stat, p.source, f(p.value), s(&p.label)))
-                    .collect()),
-                c.set.map_or("null".into(), |x| s(x.key)),
-                arr(c.tags.iter().map(|x| s(x)).collect()),
-                s(&c.footer)
-            ),
-            None => "null".into(),
-        };
+        let tipj = tip_json(&stack);
         items.push(format!(
             "{{\"id\":{},\"name\":{},\"cat\":\"{:?}\",\"rarity\":{},\"form\":\"{:?}\",\"glow\":{},\"pieces\":{},\"tip\":{}}}",
             s(&l.id), s(&l.name), l.category, s(r.name()), look.form, hex(look.glow), pieces, tipj
@@ -250,4 +472,8 @@ fn main() {
     }
     out.push(format!("\"items\":[{}]", items.join(",\n")));
     println!("{{{}}}", out.join(",\n"));
+}
+
+fn reforge_key(k: &str) -> Option<&'static str> {
+    orvale_core::gameplay::data::PREFIXES.iter().find(|p| p.key == k).map(|p| p.key)
 }
