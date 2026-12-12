@@ -5,5 +5,6 @@ pub mod hud_label_tip;
 pub mod hud_tip;
 pub mod hud_tip_bar;
 pub mod hud_tip_frame;
+pub mod hud_tip_rich;
 pub mod menu;
 mod tier_card;

@@ -103,9 +103,7 @@ impl Cat {
     }
 }
 
-use crate::gameplay::collection::{
-    rewards_at, Reward, MINING_ITEMS, SKILL_ITEMS,
-};
+use crate::gameplay::collection::{rewards_at, Reward, MINING_ITEMS, SKILL_ITEMS};
 
 /// One material in a category. `count` is what the player has gathered; `found` is `count > 0`.
 struct Row {

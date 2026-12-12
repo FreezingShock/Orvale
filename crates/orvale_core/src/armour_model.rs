@@ -222,8 +222,8 @@ pub fn dwarf_armoured(kind: Kind, worn: [Option<u8>; 4]) -> Rig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
     use crate::character::dwarf;
+    use std::collections::HashSet;
 
     #[test]
     fn worn_pieces_show_their_set_in_their_own_slot() {
