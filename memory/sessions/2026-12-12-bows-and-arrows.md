@@ -39,3 +39,6 @@ Wired BowDraw (stage 1 and 2), BowFull (stage 3) at each stage-up, ArrowPickup o
 
 ## Fixed first-person pose (Nate: orientation varied between rest and each stage)
 `HeldMesh.bow`: in first person a bow ignores the move's view_rot/view_pos and swing arc; one constant pose (`BOW_VIEW_ROT`, `BOW_VIEW_POS` in hud/model.rs). Only the string and nocked arrow change. Strip rest/20/40/60 % in /mnt/project-files/bows/fp_strip_fixed.png shows an identical frame outline. Seen on lavapipe only; the third-person pose is unchanged.
+
+## Full draw reads deeper (#1108 follow-up)
+`bow_string` takes `full` (0..1, eased over 0.25 s after the last stage): the string and arrow sit 3 voxels further back, and at full they tremble 0.14 voxel at 63 rad/s. The frame mesh is cached and unchanged, so there is no bow flex (would need a second mesh); the pose is still fixed. Strip /mnt/project-files/bows/fp_strip_full.png (rest, 40, 55, 95 %).

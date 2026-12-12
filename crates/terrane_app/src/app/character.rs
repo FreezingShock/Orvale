@@ -3369,10 +3369,19 @@ impl App {
         pinned: Option<f32>,
     ) -> Option<Vec<orvale_core::item_look::Piece>> {
         let def = self.held_bow()?;
-        let (pull, nocked) = match (self.character.bow.held, pinned) {
-            (Some(t), _) => (bow::pull(def, t), true),
-            (None, Some(share)) => ((share / 0.55).clamp(0.0, 1.0), share > 0.05),
-            _ => (0.0, false),
+        let (pull, full, nocked) = match (self.character.bow.held, pinned) {
+            // Past the last stage the string eases three voxels deeper over a quarter second.
+            (Some(t), _) => (
+                bow::pull(def, t),
+                ((t - def.stages[2].at) / 0.25).clamp(0.0, 1.0),
+                true,
+            ),
+            (None, Some(share)) => (
+                (share / 0.55).clamp(0.0, 1.0),
+                ((share - 0.55) / 0.35).clamp(0.0, 1.0),
+                share > 0.05,
+            ),
+            _ => (0.0, 0.0, false),
         };
         let head = self
             .character
@@ -3380,9 +3389,17 @@ impl App {
             .loaded
             .or_else(|| bow::ARROWS.first())
             .map_or(bow::FLINT_ARROW.head, |a| a.head);
-        Some(orvale_core::item_forge::bow_string(
-            &def.look, head, pull, nocked,
-        ))
+        let mut pieces =
+            orvale_core::item_forge::bow_string(&def.look, head, pull, full, nocked);
+        // At full draw the string and arrow tremble a little (sideways to the arrow, a fraction of a voxel).
+        if full >= 1.0 {
+            let shake = 0.14 * (self.character.time * 63.0).sin();
+            for p in &mut pieces {
+                p.min[1] += shake;
+                p.max[1] += shake;
+            }
+        }
+        Some(pieces)
     }
 
     /// How many arrows the bag holds of the kind a drawn bow would loose (for the reticle's count).
