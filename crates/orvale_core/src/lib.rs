@@ -58,6 +58,7 @@ pub mod sprites;
 pub mod stairs;
 pub mod start_error;
 pub mod stats;
+pub mod sword_ability;
 pub mod talisman_forge;
 pub mod taskbar;
 pub mod theme;

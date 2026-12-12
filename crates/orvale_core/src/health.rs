@@ -65,6 +65,9 @@ pub fn fall_loss(blocks: f32, t: &Totals) -> f32 {
     warded(fall_damage(blocks) * (1.0 - guard / 100.0), t)
 }
 
+/// Share of the mana total that comes back each second (2%, as SkyBlock's base).
+pub const MANA_REGEN: f32 = 0.02;
+
 /// Health and its timers. The HUD reads `hp`, `flash`, `label` and `label_age`; the app writes the rest through the methods.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vitals {
@@ -84,6 +87,9 @@ pub struct Vitals {
     pub dead_for: f32,
     /// Whether the body is dead. Set when health reaches zero, cleared by `respawn`.
     pub dead: bool,
+    /// Mana spent and not yet back. Mana left is the Intelligence total less this, so a change of gear never strands
+    /// a stale current value.
+    pub mana_used: f32,
 }
 
 impl Vitals {
@@ -98,6 +104,7 @@ impl Vitals {
             shake: 0.0,
             dead_for: 0.0,
             dead: false,
+            mana_used: 0.0,
         }
     }
 
@@ -140,6 +147,25 @@ impl Vitals {
             self.hp = (self.hp + (REGEN_BASE + regen.max(0.0)) * dt).min(max);
         }
         self.clamp(max);
+    }
+
+    /// Mana left out of `max` (the Intelligence total).
+    pub fn mana(&self, max: f32) -> f32 {
+        (max - self.mana_used).clamp(0.0, max.max(0.0))
+    }
+
+    /// Spends `cost` mana out of `max` if there is that much left. Returns whether it was spent. Nothing while dead.
+    pub fn spend_mana(&mut self, cost: f32, max: f32) -> bool {
+        if self.dead || self.mana(max) < cost {
+            return false;
+        }
+        self.mana_used = (self.mana_used + cost).min(max.max(0.0));
+        true
+    }
+
+    /// Mana comes back at `MANA_REGEN` of the total a second.
+    pub fn tick_mana(&mut self, dt: f32, max: f32) {
+        self.mana_used = (self.mana_used - MANA_REGEN * max.max(0.0) * dt).clamp(0.0, max.max(0.0));
     }
 
     /// Bring the body back to full health at the plaza, with the hit timers cleared.
@@ -203,6 +229,30 @@ impl Fall {
         }
         self.peak = self.peak.max(feet_y);
         None
+    }
+}
+
+#[cfg(test)]
+mod mana_tests {
+    use super::*;
+
+    #[test]
+    fn mana_is_spent_only_when_there_is_enough_and_comes_back() {
+        let mut v = Vitals::full(100.0);
+        assert_eq!(v.mana(100.0), 100.0);
+        assert!(v.spend_mana(70.0, 100.0));
+        assert!(!v.spend_mana(40.0, 100.0), "30 left is not enough for 40");
+        assert_eq!(v.mana(100.0), 30.0);
+        v.tick_mana(5.0, 100.0);
+        assert!(
+            (v.mana(100.0) - 40.0).abs() < 1e-4,
+            "2% of 100 a second for 5 s"
+        );
+        v.tick_mana(100.0, 100.0);
+        assert_eq!(v.mana(100.0), 100.0);
+        // A smaller total after a gear change never leaves more mana than the total.
+        assert!(v.spend_mana(50.0, 100.0));
+        assert_eq!(v.mana(40.0), 0.0);
     }
 }
 

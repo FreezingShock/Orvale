@@ -402,10 +402,12 @@ pub enum Action {
     Map,
     PickBlock,
     HideUi,
+    /// The held sword's ability (if it has one).
+    SwordAbility,
 }
 
 impl Action {
-    pub const ALL: [Action; 37] = [
+    pub const ALL: [Action; 38] = [
         Action::Forward,
         Action::Left,
         Action::Back,
@@ -443,6 +445,7 @@ impl Action {
         Action::Map,
         Action::PickBlock,
         Action::HideUi,
+        Action::SwordAbility,
     ];
 
     /// The section this action is listed under.
@@ -450,7 +453,7 @@ impl Action {
         use Action::*;
         match self {
             Forward | Left | Back | Right | Up | Down | Sprint => Section::Movement,
-            Fly | Break | Place | Mode | PickBlock => Section::Gameplay,
+            Fly | Break | Place | Mode | PickBlock | SwordAbility => Section::Gameplay,
             Pack | Drop | HotbarPrev | HotbarNext => Section::Inventory,
             Hotbar1 | Hotbar2 | Hotbar3 | Hotbar4 | Hotbar5 | Hotbar6 | Hotbar7 | Hotbar8
             | Hotbar9 => Section::Hotbar,
@@ -502,6 +505,7 @@ impl Action {
             Map => "Open the world map",
             PickBlock => "Pick block (Creative): middle click",
             HideUi => "Hide the HUD (animated)",
+            SwordAbility => "Use the sword's ability",
         }
     }
 

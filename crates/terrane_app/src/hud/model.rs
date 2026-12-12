@@ -849,6 +849,32 @@ pub fn draw_held(
     m
 }
 
+/// Where `draw_held` puts a held item on a figure (third person), without drawing it.
+pub fn held_world_matrix(stack: &Stack, arm: Mat4, unit: f32, beat: &Beat) -> Mat4 {
+    held_matrix(&held_mesh(stack), arm, unit, None, 0.0, beat)
+}
+
+/// The point of a held item (the top of its model: a blade's tip) and the unit direction from its grip to that point,
+/// placed by `m` (the matrix `draw_held` returns), in world blocks. Particles run from here (edge sparks, ability bursts).
+pub fn held_tip(stack: &Stack, m: Mat4) -> (Vec3, Vec3) {
+    let held = held_mesh(stack);
+    let grip = m.transform_point3(held.grip);
+    let Some(b) = held
+        .boxes
+        .iter()
+        .max_by(|a, b| a.max[1].total_cmp(&b.max[1]))
+    else {
+        return (grip, Vec3::Y);
+    };
+    let top = Vec3::new(
+        (b.min[0] + b.max[0]) * 0.5,
+        b.max[1],
+        (b.min[2] + b.max[2]) * 0.5,
+    );
+    let tip = m.transform_point3(top);
+    (tip, (tip - grip).normalize_or(Vec3::Y))
+}
+
 /// The colour a slash trail fades toward: the warm cream of the lamp glow, so the trail reads as light on the blade.
 const TRAIL_RGB: [u8; 3] = [0xFD, 0xFC, 0xC1];
 

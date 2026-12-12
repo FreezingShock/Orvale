@@ -155,50 +155,12 @@ impl Model {
     }
 }
 
-/// A short-lived cube: dust, sparks.
-#[derive(Clone, Copy, Debug)]
-pub struct Particle {
-    pub pos: Vec3,
-    pub vel: Vec3,
-    /// Seconds left, and the seconds it started with.
-    pub life: f32,
-    pub max: f32,
-    /// Edge length in blocks at birth; it shrinks to nothing.
-    pub size: f32,
-    pub rgb: [u8; 3],
-    /// Downward pull (negative floats up), and drag per second.
-    pub gravity: f32,
-    pub drag: f32,
-    pub glow: bool,
-}
+/// Particles closer to the eye than this many blocks fade, and closer than `NEAR_CUT` are not drawn.
+const NEAR_FADE: f32 = 2.2;
+const NEAR_CUT: f32 = 0.7;
 
-/// Particles, stepped on the CPU.
-#[derive(Default)]
-pub struct Particles {
-    pub list: Vec<Particle>,
-}
-
-/// More particles than this and the oldest are dropped.
-const MAX_PARTICLES: usize = 600;
-
-impl Particles {
-    pub fn add(&mut self, p: Particle) {
-        if self.list.len() >= MAX_PARTICLES {
-            self.list.remove(0);
-        }
-        self.list.push(p);
-    }
-
-    pub fn step(&mut self, dt: f32) {
-        for p in self.list.iter_mut() {
-            p.life -= dt;
-            p.vel.y -= p.gravity * dt;
-            p.vel *= (-p.drag * dt).exp();
-            p.pos += p.vel * dt;
-        }
-        self.list.retain(|p| p.life > 0.0);
-    }
-}
+/// The particle system is the engine's (`terrane_core::particles`): this file only draws it.
+pub use terrane_core::particles::{Particle, Pool as Particles};
 
 /// This frame's triangles.
 #[derive(Default)]
@@ -445,11 +407,81 @@ impl Frame {
             .extend_from_slice(&[q[0], q[2], q[1], q[0], q[3], q[2]]);
     }
 
-    pub fn particles(&mut self, ps: &Particles) {
-        for p in &ps.list {
-            let t = (p.life / p.max).clamp(0.0, 1.0);
-            let alpha = (255.0 * t.sqrt()) as u8;
-            self.cube(p.pos, p.size * (0.3 + 0.7 * t), p.rgb, alpha, p.glow);
+    /// Every shown particle seen from `eye`: a cube, or a streak along its velocity (`terrane_core::particles::Look`).
+    /// Particles fade out as they come within `NEAR_FADE` blocks of the eye and are not drawn inside `NEAR_CUT`, so a
+    /// trail the chase camera flies through never fills the screen with one cube.
+    pub fn particles(&mut self, ps: &Particles, eye: Vec3) {
+        for p in ps.visible() {
+            let mut l = p.look();
+            let at = Vec3::from_array(l.pos);
+            let d = at.distance(eye);
+            if d < NEAR_CUT {
+                continue;
+            }
+            if d < NEAR_FADE {
+                let k = (d - NEAR_CUT) / (NEAR_FADE - NEAR_CUT);
+                l.alpha = (l.alpha as f32 * k * k * (3.0 - 2.0 * k)) as u8;
+            }
+            if l.length > 0.0 {
+                self.streak(
+                    at,
+                    Vec3::from_array(l.dir),
+                    l.length,
+                    l.size,
+                    l.rgb,
+                    l.alpha,
+                    l.glow,
+                );
+            } else {
+                self.cube(at, l.size, l.rgb, l.alpha, l.glow);
+            }
+        }
+    }
+
+    /// A box `length` long along unit `dir` and `width` square across it, centred on `c`: a spark's streak.
+    #[allow(clippy::too_many_arguments)]
+    pub fn streak(
+        &mut self,
+        c: Vec3,
+        dir: Vec3,
+        length: f32,
+        width: f32,
+        rgb: [u8; 3],
+        alpha: u8,
+        glow: bool,
+    ) {
+        let a = dir.normalize_or_zero();
+        if a == Vec3::ZERO {
+            self.cube(c, width, rgb, alpha, glow);
+            return;
+        }
+        let side = if a.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+        let b = a.cross(side).normalize();
+        let n = a.cross(b);
+        // Half extents along each axis; faces are +axis and -axis for each.
+        let axes = [a * (length * 0.5), b * (width * 0.5), n * (width * 0.5)];
+        let kind = if glow { GLOW } else { LIT };
+        for k in 0..3 {
+            let (u, w) = (axes[(k + 1) % 3], axes[(k + 2) % 3]);
+            for sign in [1.0_f32, -1.0] {
+                let out = axes[k] * sign;
+                let nrm = out.normalize_or_zero();
+                let base = c + out;
+                let q = [base - u - w, base + u - w, base + u + w, base - u + w];
+                // Wind each face so its front looks out along `out`.
+                let order = if u.cross(w).dot(out) > 0.0 {
+                    [0, 1, 2, 0, 2, 3]
+                } else {
+                    [0, 2, 1, 0, 3, 2]
+                };
+                for i in order {
+                    self.world.push(Vert {
+                        pos: [q[i].x, q[i].y, q[i].z, kind],
+                        nrm: nrm.to_array(),
+                        rgba: [rgb[0], rgb[1], rgb[2], alpha],
+                    });
+                }
+            }
         }
     }
 
@@ -866,21 +898,89 @@ mod tests {
     #[test]
     fn particles_age_and_go() {
         let mut ps = Particles::default();
-        ps.add(Particle {
-            pos: Vec3::ZERO,
-            vel: Vec3::Y,
-            life: 0.5,
-            max: 0.5,
-            size: 0.1,
-            rgb: [1, 1, 1],
-            gravity: 0.0,
-            drag: 0.0,
-            glow: false,
-        });
+        ps.add(Particle::new(
+            [0.0; 3],
+            [0.0, 1.0, 0.0],
+            0.5,
+            0.1,
+            [1, 1, 1],
+        ));
         ps.step(0.25);
-        assert_eq!(ps.list.len(), 1);
+        assert_eq!(ps.len(), 1);
         ps.step(0.3);
-        assert!(ps.list.is_empty());
+        assert!(ps.is_empty());
+    }
+
+    #[test]
+    fn a_streak_is_one_box_lit_outward() {
+        let mut f = Frame::default();
+        f.streak(Vec3::ZERO, Vec3::Z, 1.0, 0.2, [9, 9, 9], 255, false);
+        assert_eq!(f.world.len(), 36);
+        // Every face's normal points away from the centre, and the far end reaches half the length.
+        for tri in f.world.chunks(3) {
+            let mid = tri.iter().fold(Vec3::ZERO, |m, v| {
+                m + Vec3::new(v.pos[0], v.pos[1], v.pos[2])
+            }) / 3.0;
+            assert!(mid.dot(Vec3::from_array(tri[0].nrm)) > 0.0);
+        }
+        let far = f.world.iter().map(|v| v.pos[2]).fold(f32::MIN, f32::max);
+        assert!((far - 0.5).abs() < 1e-5);
+    }
+
+    /// Steps and draws a full particle pool (600, the old cap) for 2000 frames and prints the time per frame, once
+    /// with cubes only (the same work as before the shared system) and once with every fourth particle a streak.
+    /// Ignored by default: `cargo test --release -p terrane_app --lib -- --ignored particles_bench --nocapture`.
+    #[test]
+    #[ignore]
+    fn particles_bench() {
+        for streaks in [false, true] {
+            let mut ps = Particles::default();
+            let mut frame = Frame::default();
+            let frames = 2000;
+            let mut step_ms = 0.0_f64;
+            let mut draw_ms = 0.0_f64;
+            let mut verts = 0;
+            for f in 0..frames {
+                while ps.len() < 600 {
+                    let k = (ps.len() + f) as f32;
+                    ps.add(bench_particle(k, streaks));
+                }
+                let t0 = std::time::Instant::now();
+                ps.step(1.0 / 120.0);
+                let t1 = std::time::Instant::now();
+                frame.clear();
+                frame.particles(&ps, Vec3::new(0.0, 50.0, 0.0));
+                let t2 = std::time::Instant::now();
+                verts = frame.world.len();
+                step_ms += (t1 - t0).as_secs_f64() * 1000.0;
+                draw_ms += (t2 - t1).as_secs_f64() * 1000.0;
+            }
+            println!(
+                "particles_bench (streaks {streaks}): step {:.4} ms, draw {:.4} ms per frame, {} verts",
+                step_ms / frames as f64,
+                draw_ms / frames as f64,
+                verts
+            );
+        }
+    }
+
+    fn bench_particle(k: f32, streaks: bool) -> Particle {
+        let p = Particle::new(
+            [k.sin(), 1.0, k.cos()],
+            [k.cos(), 2.0, k.sin()],
+            0.3 + (k * 0.37).fract() * 0.5,
+            0.1,
+            [200, 180, 150],
+        )
+        .gravity(4.0)
+        .drag(2.0)
+        .lit(k as u32 % 2 == 0);
+        // Every fourth one a streak, as sparks are.
+        if streaks && k as u32 % 4 == 0 {
+            p.streak(0.03)
+        } else {
+            p
+        }
     }
 
     #[test]
