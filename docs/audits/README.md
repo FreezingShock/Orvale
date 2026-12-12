@@ -27,6 +27,7 @@ covers the same ground, the "Read instead" column says which. Newest first.
 | 8 Dec 2026 | `AUDIT_2026-12-08-overnight.md` | Overnight sweep, 7 to 8 Dec | |
 | 8 Dec 2026 | `AUDIT_2026-12-08-polish-list.md` | What to audit, refine and polish | |
 | 8 Dec 2026 | `AUDIT_RENDER_2026-12-08.md` | Render and streaming, first pass | `AUDIT_RENDER_2026-12-11.md`, `AUDIT_CHUNKS_2026-12-11.md` |
+| 12 Dec 2026 | `AUDIT_COMBAT_FEEL_2026-12-12.md` | Combat feel (code read, not run) | |
 | 7 Dec 2026 | `AUDIT_2026-12-07.md` | Code, boundary, performance | |
 | 7 Dec 2026 | `AUDIT_2026-12-07-merges.md` | Merges #496 to #534 | |
 | 7 Dec 2026 | `AUDIT_2026-12-07-merges-437-484.md` | Merges #437 to #484, git state | |
