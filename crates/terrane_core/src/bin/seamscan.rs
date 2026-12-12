@@ -28,7 +28,10 @@ fn legacy() -> bool {
 fn legacy_keep(b: &[lod::Bounds], l: usize, p: [f32; 3], t: f32) -> bool {
     let inside = |x: &lod::Bounds| (0..3).all(|a| p[a] >= x.lo[a] && p[a] < x.hi[a]);
     let inset = |x: &lod::Bounds| {
-        (p[0] - x.lo[0]).min(x.hi[0] - p[0]).min(p[2] - x.lo[2]).min(x.hi[2] - p[2])
+        (p[0] - x.lo[0])
+            .min(x.hi[0] - p[0])
+            .min(p[2] - x.lo[2])
+            .min(x.hi[2] - p[2])
     };
     if l > 0 && inside(&b[l - 1]) && t < inset(&b[l - 1]) / b[l].size {
         return false;
@@ -96,7 +99,15 @@ impl Eye {
                 ]);
             }
         }
-        Eye { cam, f, r, u, rays, tanx, tany }
+        Eye {
+            cam,
+            f,
+            r,
+            u,
+            rays,
+            tanx,
+            tany,
+        }
     }
 
     fn bounds(&self, corners: &[[f32; 3]; 4]) -> (usize, usize, usize, usize) {
@@ -162,7 +173,10 @@ fn raster(
             origin[v] + (c[v] + h) as f32 * cell,
         );
         let mut corners = [[0f32; 3]; 4];
-        for (i, (cu, cv)) in [(u0, v0), (u1, v0), (u1, v1), (u0, v1)].into_iter().enumerate() {
+        for (i, (cu, cv)) in [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+            .into_iter()
+            .enumerate()
+        {
             corners[i][d] = plane;
             corners[i][u] = cu;
             corners[i][v] = cv;
@@ -211,7 +225,6 @@ fn raster(
     }
 }
 
-
 fn main() {
     let mut seeds: Vec<u64> = Vec::new();
     let mut png: Option<String> = None;
@@ -240,7 +253,9 @@ fn main() {
         let spots = [(0, 0)];
         for (sx, sz) in spots {
             let ground = world.surface_y(sx, sz, 255).max(47) + 1;
-            if ground - 1 > 150 { continue; }
+            if ground - 1 > 150 {
+                continue;
+            }
             for height in [40] {
                 let cam = (sx, ground + height, sz);
                 let camf = [cam.0 as f32 + 0.5, cam.1 as f32 + 0.5, cam.2 as f32 + 0.5];
@@ -263,7 +278,11 @@ fn main() {
                     .collect();
                 for (k, yaw) in [0.3f32, 1.9, 3.5, 5.1].into_iter().enumerate() {
                     for pitch in [-0.06f32, -0.25] {
-                        let look = [yaw.cos() * pitch.cos(), pitch.sin(), yaw.sin() * pitch.cos()];
+                        let look = [
+                            yaw.cos() * pitch.cos(),
+                            pitch.sin(),
+                            yaw.sin() * pitch.cos(),
+                        ];
                         let eye = Eye::new(camf, look);
                         let mut z = vec![f32::INFINITY; RW * RH];
                         for (p, quads) in &meshes {
@@ -307,7 +326,10 @@ fn main() {
                         }
                         if let (Some(dir), true) = (&png, holes > 0) {
                             let _ = std::fs::create_dir_all(dir);
-                            let path = format!("{dir}/s{seed}_{sx}_{sz}_h{height}_y{k}_p{}.ppm", (pitch * 100.0) as i32);
+                            let path = format!(
+                                "{dir}/s{seed}_{sx}_{sz}_h{height}_y{k}_p{}.ppm",
+                                (pitch * 100.0) as i32
+                            );
                             let mut out = format!("P6\n{RW} {RH}\n255\n").into_bytes();
                             out.extend_from_slice(&img);
                             let _ = std::fs::write(path, out);

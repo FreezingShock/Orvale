@@ -8,7 +8,7 @@
 //! skeleton is bone-cream with pale teal sockets, and carries a bow in its left hand, strung across the arm so that
 //! raising the arm forward holds the bow upright.
 
-use super::look::Gait;
+use super::look::{fall, Gait};
 use terrane_core::anim::{
     Cell, Joint, Part, Pose, Rig, ARM_L, ARM_R, HEAD, HIPS, JOINTS, LEG_L, LEG_R, TORSO,
 };
@@ -387,13 +387,17 @@ pub fn zombie_pose(facing: f32, g: &Gait) -> Pose {
     let amp = 0.5 * stride.min(1.4);
     let s = g.phase.sin() * amp;
     let mut j = [Joint::default(); JOINTS];
+    // A shamble: the right leg drags (shorter, lower stride, a heavy footfall), the body leans into the hunt.
     j[LEG_L].swing = s;
-    j[LEG_R].swing = -s;
+    j[LEG_R].swing = -s * 0.7;
+    j[LEG_R].raise = -0.2 * stride.min(1.0);
+    let hunt_lean = if g.alert { 0.1 * stride.min(1.0) } else { 0.0 };
     // Arms reach forward, a little apart, swaying out of step.
     let reach = if g.alert { 1.45 } else { 1.2 };
     let sway = (g.time * 2.3).sin() * 0.06 + s * 0.15;
     j[ARM_L].swing = reach + sway;
     j[ARM_R].swing = reach - sway;
+    let mut slam = 0.0f32;
     j[ARM_L].spread = -0.12;
     j[ARM_R].spread = -0.12;
     if g.strike > 0.0 {
@@ -406,6 +410,8 @@ pub fn zombie_pose(facing: f32, g: &Gait) -> Pose {
         j[ARM_L].swing = reach + up * 0.9;
         j[ARM_R].swing = reach + up * 0.9;
         j[TORSO].swing = -0.12 * up;
+        // The blow throws the whole body forward as the arms come down.
+        slam = ((g.strike - 0.6) / 0.4).clamp(0.0, 1.0);
     }
     // The head lolls to one side and bobs.
     j[HEAD].spread = 0.0;
@@ -414,7 +420,13 @@ pub fn zombie_pose(facing: f32, g: &Gait) -> Pose {
     p.joints = j;
     p.bank = 0.06;
     p.lift = (g.phase * 2.0).sin().abs() * 0.03 * stride.min(1.0);
-    p.lean = -g.dying.clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2;
+    let down = fall(g.dying);
+    // Dying: it falls straight back, the arms flung up and out.
+    p.lean = hunt_lean + slam * 0.3 - down * std::f32::consts::FRAC_PI_2;
+    for a in [ARM_L, ARM_R] {
+        p.joints[a].swing += down * 1.1;
+        p.joints[a].spread -= down * 0.5;
+    }
     p
 }
 
@@ -439,6 +451,11 @@ pub fn skeleton_pose(facing: f32, g: &Gait) -> Pose {
         j[ARM_R].spread = -0.55 - 0.35 * g.draw;
         j[TORSO].twist = 0.25;
         j[HEAD].twist = -0.25;
+        // The release: the bow arm kicks up, the string hand snaps back and the shoulders rock.
+        j[ARM_L].swing += 0.3 * g.shot;
+        j[ARM_R].swing -= 0.6 * g.shot;
+        j[ARM_R].spread -= 0.4 * g.shot;
+        p.lean = -0.08 * g.shot;
     } else {
         j[ARM_L].swing = -s * 0.8;
         j[ARM_R].swing = s * 0.8;
@@ -447,8 +464,15 @@ pub fn skeleton_pose(facing: f32, g: &Gait) -> Pose {
     j[HEAD].swing = (g.time * 1.3).sin() * 0.03;
     p.joints = j;
     p.lift = (g.phase * 2.0).sin().abs() * 0.02 * stride.min(1.0);
-    // It falls apart into a heap: down onto its side.
-    p.bank = g.dying.clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2;
+    // It falls apart into a heap: down onto its side, the skull lolling off, the limbs loose.
+    let down = fall(g.dying);
+    p.bank = down * std::f32::consts::FRAC_PI_2;
+    p.joints[HEAD].twist += down * 0.7;
+    p.joints[HEAD].spread += down * 0.3;
+    p.joints[ARM_L].spread -= down * 0.6;
+    p.joints[ARM_R].spread -= down * 0.4;
+    p.joints[LEG_L].swing += down * 0.4;
+    p.joints[LEG_R].swing -= down * 0.3;
     p
 }
 

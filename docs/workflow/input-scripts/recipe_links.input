@@ -8,14 +8,14 @@ give orvale:coal 6
 wait 3
 key tap KeyE
 wait 8
-mouse move 866 88
+mouse move 755 88
 wait 3
 mouse down left
 mouse up left
 wait 10
 shot rl_craft
-# Right-click the Iron Ingot (last slot of the first row): the book turns to its page.
-mouse move 1214 281
+# Right-click the Iron Ingot (first slot of the second row in the All list, 12 Dec): the book turns to its page.
+mouse move 984 340
 wait 4
 mouse down right
 mouse up right

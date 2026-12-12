@@ -1,3 +1,4 @@
+# env: TERRANE_CARPENTRY_LAB=1
 # Carpentry placement: slabs take the half the aim asks for, two halves make the whole block, a fence stands where it is put.
 # Run in the carpentry lab: TERRANE_CARPENTRY_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
 # (the lab is a floating platform at x, z about 1024, y 180, see orvale_core::carpentry::lab_cells). Coordinates below are

@@ -51,3 +51,54 @@ pub fn arrow_thud(pool: &mut Pool, at: V3) {
         );
     }
 }
+
+/// Chips knocked off a creature by a hit at `at` (its middle), in `rgb` (fleece, tunic or bone): a spray that
+/// flies off to the sides and falls. A crit adds bright sparks; a kill throws more, and higher.
+pub fn hit_chips(pool: &mut Pool, at: V3, rgb: [u8; 3], crit: bool, killed: bool) {
+    let n = if killed { 9 } else { 5 };
+    for (i, d) in pool.ring(n).into_iter().enumerate() {
+        let up = 1.6 + (i % 3) as f32 * 0.5 + if killed { 1.2 } else { 0.0 };
+        pool.add(
+            Particle::new(
+                at,
+                [d[0] * 2.2, up, d[2] * 2.2],
+                0.45,
+                0.07 + (i % 2) as f32 * 0.03,
+                rgb,
+            )
+            .gravity(9.0)
+            .drag(1.5),
+        );
+    }
+    if crit {
+        for d in pool.ring(6) {
+            pool.add(
+                Particle::new(at, [d[0] * 3.4, 1.4, d[2] * 3.4], 0.28, 0.05, theme::GLOW)
+                    .gravity(3.0)
+                    .drag(2.5)
+                    .glow()
+                    .streak(0.04),
+            );
+        }
+    }
+}
+
+/// The glint at a skeleton's bow just before it looses: the warning to dodge.
+pub fn nock_glint(pool: &mut Pool, at: V3) {
+    for d in pool.ring(3) {
+        pool.add(
+            Particle::new(at, [d[0] * 0.5, 0.3, d[2] * 0.5], 0.3, 0.07, theme::GLOW)
+                .drag(3.0)
+                .glow(),
+        );
+    }
+}
+
+/// One faint mote left behind a flying arrow, so its path can be read against the sky.
+pub fn arrow_trail(pool: &mut Pool, at: V3) {
+    pool.add(
+        Particle::new(at, [0.0, 0.0, 0.0], 0.22, 0.035, [0xEE, 0xE2, 0xCC])
+            .drag(2.0)
+            .glow(),
+    );
+}

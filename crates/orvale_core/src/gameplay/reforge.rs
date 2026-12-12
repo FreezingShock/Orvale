@@ -83,7 +83,9 @@ impl Category {
             Layer::Tool(Action::Fight) => Category::Weapon,
             Layer::Tool(_) | Layer::Break(_) => Category::Tool,
             Layer::Armour(_) => Category::Armour,
-            Layer::Accessory(_) | Layer::Talisman | Layer::Companion => Category::Accessory,
+            Layer::Accessory(_) | Layer::Talisman | Layer::Companion | Layer::Book => {
+                Category::Accessory
+            }
         }
     }
 

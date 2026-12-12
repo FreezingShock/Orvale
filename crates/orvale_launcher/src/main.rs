@@ -116,16 +116,41 @@ const SHOTS: [Shot; 5] = [
 ];
 
 /// The how-to-play card: each key, then what it does.
-const CONTROLS: [(&str, &str); 9] = [
-    ("WASD", "Walk"),
-    ("Shift", "Run"),
-    ("Space / C", "Up and down"),
-    ("R", "Change camera view"),
-    ("Left click", "Hold to break"),
-    ("Right click", "Place a block"),
-    ("1 / 2", "Pick the build block"),
-    ("M", "Open the Hearthbook"),
-    ("Esc", "Pause menu"),
+/// The How to play sheet in three groups, each line an action and what it does. The keys come from the player's
+/// own settings (`Settings::keys`), so a rebind shows here. Several actions on one line share one chip.
+const HELP: [(&str, &[(&[&str], &str)]); 3] = [
+    (
+        "Moving",
+        &[
+            (&["forward", "left", "back", "right"], "Walk"),
+            (&["up"], "Jump, or rise while flying"),
+            (&["down"], "Sink while flying"),
+            (&["sprint"], "Run"),
+            (&["fly"], "Fly"),
+        ],
+    ),
+    (
+        "Doing",
+        &[
+            (&["break"], "Hold to break"),
+            (&["place"], "Place or use"),
+            (&["pick_block"], "Pick the block you look at"),
+            (&["hotbar_1", "hotbar_9"], "Choose a hotbar slot"),
+            (&["drop"], "Drop the held item"),
+            (&["sword_ability"], "Sword ability"),
+        ],
+    ),
+    (
+        "Menus",
+        &[
+            (&["pack"], "Pack"),
+            (&["hub"], "Hearthbook"),
+            (&["map"], "Map"),
+            (&["chat"], "Chat"),
+            (&["view"], "Camera view"),
+            (&["debug"], "Debug plate"),
+        ],
+    ),
 ];
 
 fn main() -> eframe::Result {
@@ -356,6 +381,8 @@ fn read_ram() -> Option<Ram> {
 
 struct Launcher {
     settings: Settings,
+    /// The left column's content height last frame, so the column can sit centred in its band.
+    column_h: f32,
     /// A settings save error, shown in the Settings sheet.
     status: String,
     /// The machine's RAM, read at start and again each time the Settings sheet opens.
@@ -436,6 +463,7 @@ impl Launcher {
             carousel: Carousel::new(ctx, panorama::newest(&panoramas).as_deref()),
             pending_set: None,
             settings,
+            column_h: 0.0,
             status: String::new(),
             ram: read_ram(),
             update: Status::Checking,
@@ -477,6 +505,24 @@ impl Launcher {
             panorama::ensure(panoramas, game, launcher.tx.clone());
         }
         launcher.start_check();
+        // Capture hook: ORVALE_LAUNCHER_DEMO_UPDATE=<step>,<percent>,<seconds> shows a made-up update in progress, so
+        // the progress card can be screenshotted without a real pull and build. Nothing runs.
+        if let Ok(demo) = std::env::var("ORVALE_LAUNCHER_DEMO_UPDATE") {
+            let mut it = demo
+                .split(',')
+                .map(|p| p.trim().parse::<f32>().unwrap_or(0.0));
+            let (step, pct, secs) = (
+                it.next().unwrap_or(2.0),
+                it.next().unwrap_or(50.0),
+                it.next().unwrap_or(60.0),
+            );
+            launcher.running = Some(Running {
+                label: process::STEPS[(step as usize).min(process::STEPS.len() - 1)],
+                progress: pct / 100.0,
+                lines: Vec::new(),
+                started: Instant::now() - Duration::from_secs_f32(secs),
+            });
+        }
         launcher
     }
 
@@ -570,7 +616,7 @@ impl Launcher {
         };
         self.update_error = None;
         self.running = Some(Running {
-            label: "Starting",
+            label: process::STEPS[0],
             progress: 0.0,
             lines: Vec::new(),
             started: Instant::now(),
@@ -650,7 +696,7 @@ impl Launcher {
         match process::relaunch(&root) {
             Ok(script) => {
                 self.running = Some(Running {
-                    label: "Updating…",
+                    label: process::STEPS[3],
                     progress: 1.0,
                     lines: vec![
                         "Orvale is rebuilding. This window closes when the new one opens.".into(),
@@ -715,10 +761,13 @@ impl Launcher {
                 let now = ctx.input(|i| i.time);
                 self.background(ui.painter(), screen, now);
                 self.title_strip(ui, ctx);
+                // The column sits in the middle of its dark band, both ways: the same margin each side, and the
+                // spare height split above and below (the content height is last frame's).
                 let column = Rect::from_min_max(
                     Pos2::new(COLUMN_X, screen.top() + TOP + 14.0),
                     Pos2::new(COLUMN_X + COLUMN_W, screen.bottom() - 18.0),
                 );
+                let lift = ((column.height() - self.column_h) / 2.0).max(0.0).floor();
                 let tight = screen.height() < TIGHT_BELOW;
                 ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| {
                     // The column fits at every size the window allows. The scroll area is a safety net: if a
@@ -728,7 +777,14 @@ impl Launcher {
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             ui.set_width(COLUMN_W);
+                            ui.add_space(lift);
+                            let top = ui.cursor().top();
                             self.column(ui, ctx, tight, column.height());
+                            let h = ui.cursor().top() - top;
+                            if (h - self.column_h).abs() > 0.5 {
+                                self.column_h = h;
+                                ctx.request_repaint();
+                            }
                         });
                 });
                 self.carousel_controls(ui, screen, now);
@@ -748,7 +804,7 @@ impl Launcher {
         painter.rect_filled(top, 0.0, ui::with_alpha(theme::NIGHT, 0.55));
         let column = Rect::from_min_max(
             Pos2::new(screen.left(), screen.top()),
-            Pos2::new(COLUMN_X + COLUMN_W + 36.0, screen.bottom()),
+            Pos2::new(COLUMN_X * 2.0 + COLUMN_W, screen.bottom()),
         );
         painter.rect_filled(column, 0.0, ui::with_alpha(theme::NIGHT, 0.82));
         // The bottom edge: a vignette that fades from clear to near-black. A mesh gives a smooth gradient.
@@ -849,6 +905,10 @@ impl Launcher {
     /// `tight` shortens the gaps for a short window (see `TIGHT_BELOW`); `room` is the column's height.
     fn column(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, tight: bool, room: f32) {
         let block_gap = if tight { 10.0 } else { 14.0 };
+        // Long lines wrap inside the column. A line that did not wrap used to widen every card past the band,
+        // so the column sat off centre.
+        ui.set_max_width(COLUMN_W);
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
         self.icon_row(ui, ctx);
         ui.add_space(block_gap);
         self.latest(ui, tight);
@@ -962,7 +1022,12 @@ impl Launcher {
         // The row is as wide as four closed icons plus the widest open pill, so it never wraps.
         let max_w = open_w.iter().copied().fold(0.0, f32::max);
         let (row, _) = ui.allocate_exact_size(
-            Vec2::new((ICONS as f32 - 1.0) * (SIZE + GAP) + max_w, SIZE),
+            // Room for the widest open pill, but never wider than the column: a wider row stretched every card
+            // under it past the column, which is what pushed the column off centre.
+            Vec2::new(
+                ((ICONS as f32 - 1.0) * (SIZE + GAP) + max_w).min(ui.available_width()),
+                SIZE,
+            ),
             Sense::hover(),
         );
         // Each icon's left edge is set by the pills before it, so an open pill pushes its neighbours right.
@@ -1143,24 +1208,8 @@ impl Launcher {
                 false,
             ));
         } else if let Some(run) = &self.running {
-            lines.push((label(run.label, 20.0, theme::EMBER).into(), false));
-            for line in run.lines.iter().rev().take(2).rev() {
-                lines.push((
-                    RichText::new(line)
-                        .size(16.0)
-                        .color(color(theme::MUTED))
-                        .into(),
-                    false,
-                ));
-            }
-            let elapsed = format!("{}s elapsed", run.started.elapsed().as_secs());
-            lines.push((
-                RichText::new(elapsed)
-                    .size(16.0)
-                    .color(color(theme::FAINT))
-                    .into(),
-                false,
-            ));
+            // Painted after the other lines (see `update_steps`); nothing goes into `lines` here.
+            let _ = run;
         } else if self.game_started {
             lines.push((label("Game is running.", 20.0, theme::CREAM).into(), false));
         } else {
@@ -1168,7 +1217,7 @@ impl Launcher {
             lines.push((status_job(&self.update).into(), attention));
         }
         if let Some(error) = &self.update_error {
-            for line in error.lines().take(3) {
+            for line in plain_error(error).lines().take(3) {
                 lines.push((
                     RichText::new(line)
                         .size(16.0)
@@ -1176,6 +1225,12 @@ impl Launcher {
                         .into(),
                     false,
                 ));
+            }
+        }
+        if let Some(run) = &self.running {
+            if self.confirmed_at.is_none() {
+                update_steps(ui, rect, run, self.update_error.is_some());
+                return;
             }
         }
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
@@ -1395,17 +1450,162 @@ const VERSION_ID: theme::Rgb = [0x9A, 0xA0, 0xB6];
 const VERSION_DOT: theme::Rgb = [0x80, 0x84, 0x9A];
 
 /// The How to play sheet: each key in a stone chip, and what it does.
-fn help_body(ui: &mut egui::Ui) {
-    ui.spacing_mut().item_spacing.y = 8.0;
-    for (key, action) in CONTROLS {
-        key_row(ui, key, action);
+fn help_body(ui: &mut egui::Ui, keys: &[String]) {
+    let bind = |action: &str| -> Option<String> {
+        let i = orvale_core::settings::KEY_ACTIONS
+            .iter()
+            .position(|a| *a == action)?;
+        let raw = keys
+            .get(i)
+            .map(String::as_str)
+            .unwrap_or(orvale_core::settings::DEFAULT_KEYS[i]);
+        (raw != "none").then(|| key_name(raw))
+    };
+    let width = ui.available_width();
+    let col_w = ((width - 28.0) / 2.0).floor();
+    let mut groups = HELP.iter().map(|(title, rows)| {
+        let rows: Vec<(String, &str)> = rows
+            .iter()
+            .filter_map(|(actions, what)| {
+                let names: Vec<String> = actions.iter().filter_map(|a| bind(a)).collect();
+                if names.is_empty() {
+                    return None;
+                }
+                // Two actions are a range (1 to 9); four are the walk keys, shown together.
+                let chip = match names.len() {
+                    2 => format!("{} – {}", names[0], names[1]),
+                    _ => names.join(" "),
+                };
+                Some((chip, *what))
+            })
+            .collect();
+        (*title, rows)
+    });
+    let group = |ui: &mut egui::Ui, title: &str, rows: &[(String, &str)]| {
+        ui.vertical(|ui| {
+            ui.set_width(col_w);
+            section_title(ui, title);
+            ui.spacing_mut().item_spacing.y = 7.0;
+            for (chip, what) in rows {
+                key_row(ui, chip, what);
+            }
+        });
+    };
+    let (a, b, c) = (groups.next(), groups.next(), groups.next());
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 28.0;
+        if let Some((t, r)) = &a {
+            group(ui, t, r);
+        }
+        ui.vertical(|ui| {
+            if let Some((t, r)) = &b {
+                group(ui, t, r);
+            }
+        });
+    });
+    ui.add_space(14.0);
+    if let Some((t, r)) = &c {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 28.0;
+            let half = r.len().div_ceil(2);
+            group(ui, t, &r[..half]);
+            ui.vertical(|ui| {
+                ui.set_width(col_w);
+                ui.add_space(30.0);
+                ui.spacing_mut().item_spacing.y = 7.0;
+                for (chip, what) in &r[half..] {
+                    key_row(ui, chip, what);
+                }
+            });
+        });
+    }
+    ui.add_space(12.0);
+    ui.label(
+        RichText::new("Keys follow your game settings. Change them in the game's Options, under Controls. Esc pauses.")
+            .size(14.0)
+            .color(color(theme::FAINT)),
+    );
+}
+
+/// The game's section title: cream display type, a short ember bar under it and a hairline rule to the right.
+fn section_title(ui: &mut egui::Ui, title: &str) {
+    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
+    let painter = ui.painter();
+    let font = ui::display(17.0);
+    let tw = painter
+        .layout_no_wrap(title.to_owned(), font.clone(), Color32::WHITE)
+        .size()
+        .x;
+    painter.text(
+        row.left_top(),
+        egui::Align2::LEFT_TOP,
+        title,
+        font,
+        color(theme::CREAM),
+    );
+    painter.rect_filled(
+        Rect::from_min_size(
+            row.left_top() + Vec2::new(0.0, 21.0),
+            Vec2::new(tw.min(18.0), 2.0),
+        ),
+        0.0,
+        color(theme::EMBER),
+    );
+    let x = row.left() + tw + 10.0;
+    if row.right() - x > 12.0 {
+        painter.line_segment(
+            [
+                Pos2::new(x, row.top() + 11.0),
+                Pos2::new(row.right(), row.top() + 11.0),
+            ],
+            Stroke::new(1.0, color(theme::RULE)),
+        );
+    }
+}
+
+/// A saved bind as a player reads it: "KeyW" is W, "Digit1" is 1, "MouseLeft" is Left click.
+fn key_name(raw: &str) -> String {
+    let base = raw.rsplit('+').next().unwrap_or(raw);
+    let mods: Vec<&str> = raw
+        .split('+')
+        .rev()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    let name = if let Some(k) = base.strip_prefix("Key") {
+        k.to_owned()
+    } else if let Some(d) = base.strip_prefix("Digit") {
+        d.to_owned()
+    } else {
+        match base {
+            "MouseLeft" => "Left click".into(),
+            "MouseRight" => "Right click".into(),
+            "MouseMiddle" => "Middle click".into(),
+            "ShiftLeft" | "ShiftRight" => "Shift".into(),
+            "ControlLeft" | "ControlRight" => "Ctrl".into(),
+            "AltLeft" | "AltRight" => "Alt".into(),
+            "Slash" => "/".into(),
+            "Backquote" => "`".into(),
+            "Comma" => ",".into(),
+            "Period" => ".".into(),
+            "Minus" => "-".into(),
+            "Equal" => "=".into(),
+            other => other.replace("Arrow", ""),
+        }
+    };
+    if mods.is_empty() {
+        name
+    } else {
+        format!("{}+{name}", mods.join("+"))
     }
 }
 
 /// One line of the How to play sheet: a stone key chip with a shadow, then the action.
 fn key_row(ui: &mut egui::Ui, key: &str, action: &str) {
     ui.horizontal(|ui| {
-        let (chip, _) = ui.allocate_exact_size(Vec2::new(92.0, 24.0), Sense::hover());
+        let (chip, _) = ui.allocate_exact_size(Vec2::new(100.0, 24.0), Sense::hover());
         let face = Rect::from_min_size(chip.min, Vec2::new(chip.width(), 22.0));
         let painter = ui.painter();
         painter.rect_filled(
@@ -1519,6 +1719,116 @@ fn status_job(status: &Status) -> egui::text::LayoutJob {
     job
 }
 
+/// The update's steps in plain words on a stone card above the button: a tick on each step done, a glowing dot on
+/// the current one with how long it has left, and a hollow ring on the rest. It always shows every step, so the end
+/// is easy to see coming.
+fn update_steps(ui: &mut egui::Ui, area: Rect, run: &Running, _failed: bool) {
+    const ROW: f32 = 26.0;
+    const W: f32 = 330.0;
+    let current = process::STEPS
+        .iter()
+        .position(|s| *s == run.label)
+        .unwrap_or(0);
+    let h = 22.0 + ROW * process::STEPS.len() as f32;
+    let card = Rect::from_min_size(
+        Pos2::new(area.right() - W, area.bottom() - h),
+        Vec2::new(W, h),
+    );
+    let painter = ui.painter();
+    painter.add(egui::Shape::Vec(ui::game_panel(card)));
+    let font = egui::FontId::new(16.0, FontFamily::Proportional);
+    let small = egui::FontId::new(13.0, FontFamily::Proportional);
+    let t = ui.input(|i| i.time) as f32;
+    for (i, step) in process::STEPS.iter().enumerate() {
+        let y = card.top() + 11.0 + ROW * (i as f32 + 0.5);
+        let mark = Pos2::new(card.left() + 24.0, y);
+        let (tone, done) = (
+            match i.cmp(&current) {
+                std::cmp::Ordering::Less => theme::MUTED,
+                std::cmp::Ordering::Equal => theme::EMBER,
+                std::cmp::Ordering::Greater => theme::STONE,
+            },
+            i < current,
+        );
+        if done {
+            painter.circle_filled(mark, 7.0, color(theme::EMBER_SOFT));
+            painter.add(egui::Shape::line(
+                vec![
+                    mark + Vec2::new(-3.5, 0.0),
+                    mark + Vec2::new(-1.0, 2.8),
+                    mark + Vec2::new(3.8, -2.8),
+                ],
+                Stroke::new(1.8, color(theme::SHADE)),
+            ));
+        } else if i == current {
+            // A slow pulse, so the step reads as alive even when the bar is between jumps.
+            let pulse = 0.5 + 0.5 * (t * 3.0).sin();
+            painter.circle_filled(mark, 7.0 + 2.0 * pulse, ui::with_alpha(theme::GLOW, 0.18));
+            painter.circle_filled(mark, 5.0, color(theme::GLOW));
+            ui.ctx().request_repaint();
+        } else {
+            painter.circle_stroke(mark, 6.0, Stroke::new(1.5, color(theme::RULE)));
+        }
+        if i + 1 < process::STEPS.len() {
+            painter.line_segment(
+                [mark + Vec2::new(0.0, 9.0), mark + Vec2::new(0.0, ROW - 9.0)],
+                Stroke::new(
+                    1.0,
+                    color(if done { theme::EMBER_SOFT } else { theme::RULE }),
+                ),
+            );
+        }
+        painter.text(
+            Pos2::new(mark.x + 18.0, y),
+            egui::Align2::LEFT_CENTER,
+            *step,
+            font.clone(),
+            color(tone),
+        );
+        if i == current {
+            if let Some(eta) = eta_text(run) {
+                painter.text(
+                    Pos2::new(card.right() - 16.0, y),
+                    egui::Align2::RIGHT_CENTER,
+                    eta,
+                    small.clone(),
+                    color(theme::FAINT),
+                );
+            }
+        }
+    }
+}
+
+/// A failed update in plain words. Git and cargo errors are long and technical; the launcher says what failed
+/// and what to do, and the full text stays in the console the launcher started from.
+fn plain_error(error: &str) -> String {
+    if error.starts_with("cargo") {
+        eprintln!("{error}");
+        "The game didn't build. Main may be broken for a moment.\nYour last build is still there: press Update later to try again.".into()
+    } else if error.starts_with("git") {
+        eprintln!("{error}");
+        "Couldn't download the latest changes.\nCheck the internet connection, then press Update again.".into()
+    } else {
+        error.lines().next().unwrap_or_default().to_owned()
+    }
+}
+
+/// How long the update has left, in words, from how fast the bar has moved so far. None until there is enough to
+/// go on (a few seconds and a few percent), so an early guess never shows.
+fn eta_text(run: &Running) -> Option<String> {
+    let spent = run.started.elapsed().as_secs_f32();
+    let p = run.progress.clamp(0.0, 1.0);
+    if spent < 5.0 || p < 0.08 || p >= 0.995 {
+        return None;
+    }
+    let left = (spent * (1.0 - p) / p).round() as u32;
+    Some(match left {
+        0..=9 => "almost done".into(),
+        10..=59 => format!("~{} s left", (left + 4) / 5 * 5),
+        _ => format!("~{} min {} s left", left / 60, left % 60 / 10 * 10),
+    })
+}
+
 /// Where the game program is: in the folder the settings name, or beside the launcher when that is empty.
 fn game_path(folder: &str) -> Option<PathBuf> {
     let file = format!("{GAME}{}", std::env::consts::EXE_SUFFIX);
@@ -1606,50 +1916,86 @@ fn modal_panel(
     let height = (screen.height() - 48.0).min(MODAL_MAX_HEIGHT);
     // Ease the timer so the panel slows into place rather than moving at a constant speed.
     let e = 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3);
+    // A dialog is as tall as what it holds (a scrolling body fills `height`); it is centred on last frame's size.
+    let shown_h: f32 = ctx
+        .data(|d| d.get_temp(id.with("shown_h")))
+        .unwrap_or(height)
+        .min(height);
     let pos = Pos2::new(
         screen.center().x - width / 2.0,
-        screen.center().y - height / 2.0 + (1.0 - e) * 24.0,
+        screen.center().y - shown_h / 2.0 + (1.0 - e) * 24.0,
     );
     egui::Area::new(id)
         .fixed_pos(pos)
-        .order(Order::Foreground)
+        .order(Order::Tooltip)
         .show(ctx, |ui| {
             ui.set_opacity(e);
-            // The dusk tint warms the panel toward the sunset palette, still clear of the window behind it.
-            let framed = ui::raised_frame(8, 0)
-                .fill(color(theme::DUSK))
+            // The game's raised stone panel goes into a slot reserved now, so it paints behind the content.
+            let slot = ui.painter().add(egui::Shape::Noop);
+            let framed = egui::Frame::NONE
                 .inner_margin(egui::Margin {
-                    left: 24,
-                    right: 24,
-                    top: 20,
-                    bottom: 20,
+                    left: 26,
+                    right: 26,
+                    top: 22,
+                    bottom: 22,
                 })
                 .show(ui, |ui| {
-                    ui.set_width(width - 48.0);
-                    ui.set_min_height(height - 40.0);
-                    ui.horizontal(|ui| {
-                        ui.label(label(title, 26.0, theme::CREAM));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let (rect, _) =
-                                ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
-                            if ui::icon_button(ui, rect, id.with("close"), ui::cross).clicked() {
-                                close = true;
-                            }
-                        });
-                    });
-                    // A sunset-coloured rule under the title ties each dialog to the Orvale look.
-                    // Two-tone rule: ember fading into rose, so the sunset shows under every title.
-                    let (rule, _) = ui
-                        .allocate_exact_size(Vec2::new(ui.available_width(), 3.0), Sense::hover());
-                    let mid = rule.center().x;
-                    let left = egui::Rect::from_min_max(rule.min, Pos2::new(mid, rule.max.y));
-                    let right = egui::Rect::from_min_max(Pos2::new(mid, rule.min.y), rule.max);
-                    ui.painter().rect_filled(left, 1.0, color(theme::EMBER));
-                    ui.painter().rect_filled(right, 1.0, color(theme::ROSE));
-                    ui.add_space(12.0);
-                    body(ui, height - 80.0);
+                    ui.set_width(width - 52.0);
+                    // The title in the game's section-title style: cream display type, a short ember bar under
+                    // its first letters and a hairline rule running on to the close button.
+                    let (row, _) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::hover());
+                    let painter = ui.painter();
+                    let font = ui::display(24.0);
+                    let tw = painter
+                        .layout_no_wrap(title.to_owned(), font.clone(), Color32::WHITE)
+                        .size()
+                        .x;
+                    painter.text(
+                        Pos2::new(row.left() + 1.0, row.center().y + 2.0),
+                        egui::Align2::LEFT_CENTER,
+                        title,
+                        font.clone(),
+                        color(theme::SHADE),
+                    );
+                    painter.text(
+                        Pos2::new(row.left(), row.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        title,
+                        font,
+                        color(theme::CREAM),
+                    );
+                    painter.rect_filled(
+                        Rect::from_min_size(
+                            Pos2::new(row.left(), row.bottom() - 1.0),
+                            Vec2::new(tw.min(22.0), 2.0),
+                        ),
+                        0.0,
+                        color(theme::EMBER),
+                    );
+                    let close_rect = Rect::from_center_size(
+                        Pos2::new(row.right() - 14.0, row.center().y),
+                        Vec2::splat(28.0),
+                    );
+                    let rule_x = row.left() + tw + 14.0;
+                    if close_rect.left() - 12.0 > rule_x {
+                        painter.line_segment(
+                            [
+                                Pos2::new(rule_x, row.center().y),
+                                Pos2::new(close_rect.left() - 12.0, row.center().y),
+                            ],
+                            Stroke::new(1.0, color(theme::RULE)),
+                        );
+                    }
+                    if ui::icon_button(ui, close_rect, id.with("close"), ui::cross).clicked() {
+                        close = true;
+                    }
+                    ui.add_space(14.0);
+                    body(ui, height - 90.0);
                 });
-            ui::inner_frame(ui.painter(), framed.response.rect);
+            let r = framed.response.rect;
+            ui.painter().set(slot, egui::Shape::Vec(ui::game_panel(r)));
+            ctx.data_mut(|d| d.insert_temp(id.with("shown_h"), r.height()));
         });
     close
 }
@@ -1781,9 +2127,12 @@ impl Launcher {
         }
         let mut close = false;
 
+        // The dim and the dialogs sit in the tooltip layer, above the Play button's own Foreground layer, so nothing
+        // behind an open dialog can be hovered or clicked. egui can reorder areas inside one layer when one is
+        // clicked, which is how Play used to rise over the dim.
         egui::Area::new(Id::unique("sheet_dim"))
             .fixed_pos(screen.min)
-            .order(Order::Foreground)
+            .order(Order::Tooltip)
             .show(ctx, |ui| {
                 let resp = ui.interact(screen, Id::unique("sheet_dim_hit"), Sense::click());
                 ui.painter()
@@ -1846,6 +2195,7 @@ impl Launcher {
                 close = true;
             }
         }
+        let keys = self.settings.keys.clone();
         if t_help > 0.0
             && modal_panel(
                 ctx,
@@ -1853,7 +2203,7 @@ impl Launcher {
                 screen,
                 t_help,
                 "How to play",
-                |ui, _| help_body(ui),
+                |ui, _| help_body(ui, &keys),
             )
         {
             close = true;

@@ -30,7 +30,9 @@ pub fn category(r: &Recipe) -> Cat {
             Some(Layer::Break(_)) => Cat::Mining,
             Some(Layer::Talisman) => talisman_cat(key),
             Some(Layer::Companion) => companion_cat(key),
-            Some(Layer::Accessory(_)) | Some(Layer::Armour(_)) | None => Cat::General,
+            Some(Layer::Accessory(_)) | Some(Layer::Armour(_)) | Some(Layer::Book) | None => {
+                Cat::General
+            }
         },
         Makes::Items { key, .. } => match key {
             "orvale:fertilizer" | "orvale:wheat_seeds" | "thatch" => Cat::Farming,

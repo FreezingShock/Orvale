@@ -35,6 +35,14 @@ pub fn colour(stack: &Stack) -> [u8; 3] {
 fn key(stack: &Stack) -> String {
     match stack {
         Stack::Material { key, .. } => format!("m:{key}"),
+        // A book's cover and glow follow its enchant kind, so each look has its own icon (`book_forge`).
+        Stack::Gear(g) if orvale_core::gameplay::book::is_book(g) => {
+            format!(
+                "g:{}:{:?}",
+                g.item,
+                orvale_core::gameplay::enchant::glint(g)
+            )
+        }
         Stack::Gear(g) => format!("g:{}", g.item),
     }
 }

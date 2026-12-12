@@ -217,3 +217,31 @@ XXXXXXX
 XXXXX..
 XXX....
 X......
+
+# 12 Dec: buttons and faces (HUD, Pack header, Hearthbook). Colour is chosen in `glyphs::face_hue`, not here.
+@ E05C book gold | Hearthbook button: open book
+X.....X
+XX...XX
+XXX.XXX
+XXX.XXX
+XXX.XXX
+XXXXXXX
+.XXXXX.
+
+@ E05D map blue | Map button and tile: location pin
+..XXX..
+.XXXXX.
+.XX.XX.
+.XXXXX.
+..XXX..
+..XXX..
+...X...
+
+@ E064 creative lightpurple | Creative face: sparkle
+...X...
+...X...
+..XXX..
+XXXXXXX
+..XXX..
+...X...
+...X...

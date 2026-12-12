@@ -151,6 +151,8 @@ pub struct Pop {
     pub crit: bool,
     /// 0 to 1 through its rise and fade.
     pub age: f32,
+    /// The icon drawn each side of a crit.
+    pub icon: Option<&'static crate::menu::sprite::Mono>,
 }
 
 /// Where `w` lands on the screen `rect`, or None behind the camera.
@@ -257,36 +259,40 @@ pub fn overlay_ui(ctx: &egui::Context, view_proj: Mat4, bars: &[Bar], pops: &[Po
             rgba(WHITE, a * 0.9),
         );
     }
+    // The numbers sit on the foreground layer, over the HUD, so a hit near the top of the screen is never hidden.
+    let top = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::unique("crowd-numbers"),
+    ));
     for pop in pops {
-        let rise = Vec3::Y * (pop.age * 0.9);
-        let Some((p, depth)) = project(view_proj, rect, pop.at + rise) else {
+        let Some((p, depth)) = project(view_proj, rect, pop.at) else {
             continue;
         };
-        let k = (10.0 / depth.max(1.0)).clamp(0.6, 1.2);
-        let a = ((1.0 - pop.age) * 2.2).clamp(0.0, 1.0);
-        // A crit pops in large and settles.
-        let size = if pop.crit {
-            (24.0 + 8.0 * (1.0 - (pop.age * 6.0).min(1.0))) * k
-        } else {
-            18.0 * k
-        };
-        let col = if pop.crit { GOLD } else { WHITE };
-        painter.text(
-            p + Vec2::new(1.5, 1.5),
-            Align2::CENTER_CENTER,
-            &pop.text,
-            display_font(size.round()),
-            rgba(SHADE, a * 0.85),
-        );
-        painter.text(
+        // The side the arc leans to comes from where the hit landed, so quick hits fan out rather than stack.
+        let seed = pop.at.x.to_bits() ^ pop.at.z.to_bits().rotate_left(7);
+        crate::damage_num::paint(
+            &top,
             p,
-            Align2::CENTER_CENTER,
-            &pop.text,
-            display_font(size.round()),
-            rgba(col, a),
+            rect.height(),
+            &crate::damage_num::Number {
+                text: &pop.text,
+                kind: if pop.crit {
+                    crate::damage_num::Kind::Crit
+                } else {
+                    crate::damage_num::Kind::Hit
+                },
+                age: pop.age,
+                seed,
+                life: POPUP_SECONDS,
+                far: depth > 28.0,
+                icon: pop.icon,
+            },
         );
     }
 }
+
+/// How long a floating number lives, in seconds (the game's `POPUP_TIME`), for the shimmer's clock.
+const POPUP_SECONDS: f32 = 1.2;
 
 #[cfg(test)]
 mod tests {

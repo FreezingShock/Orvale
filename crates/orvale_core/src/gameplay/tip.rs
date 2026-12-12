@@ -158,6 +158,9 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
     }
     // Tags are the extra labels under the header. The header keeps only the rarity and the type, so no tier tag.
     let mut tags = Vec::new();
+    if def.layer == Layer::Book {
+        lines.extend(super::book::tip_lines(gear));
+    }
     if let Layer::Tool(action) = def.layer {
         tags.push(action.name().to_uppercase());
     }

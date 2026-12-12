@@ -22,6 +22,7 @@ pub fn kind(stack: &Stack) -> &'static str {
             Some(Layer::Accessory(slot)) => trinket_kind(slot),
             Some(Layer::Talisman) => "TALISMAN",
             Some(Layer::Companion) => "COMPANION",
+            Some(Layer::Book) => "BOOK",
             // Gear that has no definition is never made by the game; the audit test keeps every real piece named.
             None => "GEAR",
         },

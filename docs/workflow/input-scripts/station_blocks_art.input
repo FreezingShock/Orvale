@@ -30,7 +30,7 @@ key tap Digit3
 wait 5
 click right
 wait_ms 1500
-stand -6.6 55 4.0 -1.5708 -0.45
+stand -6.6 55.6 6.6 -1.5708 -0.32
 wait_ms 3500
 shot station_art_row
 stand -6.6 55 2.8 -1.5708 -0.75

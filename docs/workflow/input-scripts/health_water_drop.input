@@ -1,17 +1,17 @@
 # Health: falling into water cancels the fall, so no damage. Sea column found by `waterfind 7 160`: the surface
-# is water at sea level 47 at x -120, z -12. Two drops from above it, 6 blocks and 20 blocks, both should leave
+# is water at sea level 47 at x 66, z 126. Two drops from above it, 6 blocks and 20 blocks, both should leave
 # health at full (100). The far spot loads its chunks first, and the body falls slowly on a software renderer,
 # so the waits are long. The log line shows the feet: about 46 means the body is in the water.
 wait_ms 5000
 click left 640 466
 wait_ms 4000
 expect menu closed
-stand -120 53 -12 0 0
+stand 66 53 126 0 0
 wait_ms 12000
 log after_6_into_water
 expect health 99.5 100.5
 shot health_water_drop_6
-stand -120 67 -12 0 0
+stand 66 67 126 0 0
 wait_ms 25000
 log after_20_into_water
 expect health 99.5 100.5

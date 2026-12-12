@@ -22,9 +22,16 @@ struct Params {
     inv_vp: mat4x4<f32>,
     // x: the pixel scale of the target (1 at full resolution, 2 when the rays are drawn at half). Pixels of the
     // target map to full-resolution pixels through it.
+    // y: the pixel scale of the cloud-cover target (4 means a quarter of the width and height), z: 1 when the march
+    // reads the cover target (group 3) instead of working the cloud noise out per sample.
     q: vec4<f32>,
 };
 @group(1) @binding(1) var<uniform> params: Params;
+
+// Cloud cover on a coarse grid, drawn once a frame by fs_cover. The cover is a smooth function of the view direction, so
+// the march reads it with a bilinear fetch instead of evaluating the cloud noise at every sample (32 a pixel).
+@group(3) @binding(0) var cover_tex: texture_2d<f32>;
+@group(3) @binding(1) var cover_smp: sampler;
 
 const SKY_DEPTH: f32 = 0.99999;
 
@@ -124,6 +131,7 @@ fn fs_godray(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         let reach = min(1.0, 0.9 / max(dist, 1e-4));
         let jitter = ign(ff);
         let w = weather();
+        let use_cover = params.q.z > 0.5;
 
         var open = 0.0;
         for (var i = 0u; i < n; i++) {
@@ -131,7 +139,14 @@ fn fs_godray(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
             let s = uv + (sun_uv - uv) * f;
             let q = clamp(vec2<i32>(s * size), vec2<i32>(0), vec2<i32>(dims) - vec2<i32>(1));
             if (textureLoad(depth_tex, q, 0) >= SKY_DEPTH) {
-                open += 1.0 - cloud_cover(pixel_dir(vec2<f32>(q) + 0.5, size), w);
+                var cc = 0.0;
+                if (use_cover) {
+                    let cuv = (vec2<f32>(q) + 0.5) / (vec2<f32>(textureDimensions(cover_tex)) * params.q.y);
+                    cc = textureSampleLevel(cover_tex, cover_smp, cuv, 0.0).x;
+                } else {
+                    cc = cloud_cover(pixel_dir(vec2<f32>(q) + 0.5, size), w);
+                }
+                open += 1.0 - cc;
             }
         }
         open /= f32(n);
@@ -153,6 +168,15 @@ fn fs_godray(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     }
     col += vec3<f32>((ign(ff * 1.7) - 0.5) / 255.0);
     return vec4<f32>(max(col, vec3<f32>(0.0)), 1.0);
+}
+
+// The cloud cover for the whole screen on a coarse grid (a texel covers `params.q.y` pixels each way). Same function
+// the march would call per sample, evaluated once per texel at its centre.
+@fragment
+fn fs_cover(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let size = vec2<f32>(textureDimensions(depth_tex));
+    let c = cloud_cover(pixel_dir(frag.xy * params.q.y, size), weather());
+    return vec4<f32>(c, 0.0, 0.0, 1.0);
 }
 
 // Half-resolution rays: the ray target is added to the frame here, bilinear, so the rays stay smooth at the frame's

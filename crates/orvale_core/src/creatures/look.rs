@@ -338,6 +338,43 @@ pub struct Gait {
     pub draw: f32,
     /// It has a target (arms up, bow out).
     pub alert: bool,
+    /// 1 at the moment of a hit, easing to 0: the flinch.
+    pub hurt: f32,
+    /// 1 at the moment a skeleton looses an arrow, easing to 0: the kick of the bow arm.
+    pub shot: f32,
+    /// A sheep running from a hit.
+    pub fleeing: bool,
+}
+
+/// The fall of a dying creature as a curve of the 0..1 progress: it speeds up as it topples, lands a little past flat
+/// and settles back. Reaches 1 at 0.85.
+pub fn fall(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    if t < 0.85 {
+        let u = t / 0.85;
+        u * u
+    } else {
+        let u = (t - 0.85) / 0.15;
+        1.0 + 0.07 * (u * std::f32::consts::PI).sin()
+    }
+}
+
+/// The flinch of a fresh hit, laid over any pose: the body rocks back, the head snaps back and the whole figure
+/// squashes a little and pops. Not while it is dying.
+fn flinch(p: &mut Pose, g: &Gait, kind: Kind) {
+    if g.hurt <= 0.0 || g.dying > 0.0 {
+        return;
+    }
+    // Quick in, slow out.
+    let k = g.hurt * g.hurt;
+    let big = if kind == Kind::Sheep { 0.7 } else { 1.0 };
+    p.lean -= 0.28 * k * big;
+    p.joints[HEAD].swing += 0.55 * k;
+    p.squash *= 1.0 - 0.07 * k;
+    if kind != Kind::Sheep {
+        p.joints[ARM_L].swing -= 0.5 * k;
+        p.joints[ARM_R].swing -= 0.5 * k;
+    }
 }
 
 /// The pose for a creature facing `facing` (a yaw: it looks along (cos, 0, sin)).
@@ -351,6 +388,8 @@ pub fn pose(kind: Kind, facing: f32, g: &Gait) -> Pose {
             // Diagonal pairs move together: front left with back right.
             let stride = (g.speed / g.walk.max(0.1)).clamp(0.0, 1.8);
             let amp = 0.55 * stride.min(1.0) + 0.15 * (stride - 1.0).max(0.0);
+            // A fleeing sheep bounds: longer reach, a higher bob, the head thrown up.
+            let amp = if g.fleeing { amp * 1.35 } else { amp };
             let s = g.phase.sin() * amp;
             let mut j = [Joint::default(); JOINTS];
             j[ARM_L].swing = s;
@@ -365,19 +404,27 @@ pub fn pose(kind: Kind, facing: f32, g: &Gait) -> Pose {
                 j[LEG_R].swing = -0.5;
             }
             // Head: down to the grass when grazing (with a chewing bob), a slow sway when idle.
-            let chew = (g.time * 9.0).sin() * 0.06 * g.graze;
+            // Chewing, and now and then a tug that lifts the head a little as it pulls up a tuft.
+            let tug = (g.time * 2.1).sin().max(0.0).powi(6) * 0.22 * g.graze;
+            let chew = (g.time * 9.0).sin() * 0.05 * g.graze + tug;
             let sway = (g.time * 0.7 + g.phase * 0.1).sin() * 0.05 * (1.0 - stride.min(1.0));
-            j[HEAD].swing = -1.05 * g.graze + chew + sway;
+            let alarm = if g.fleeing { 0.2 } else { 0.0 };
+            j[HEAD].swing = -1.05 * g.graze + chew + sway + alarm;
             j[HEAD].twist = g.turn * (1.0 - g.graze);
             p.joints = j;
             // A small bob with each step.
-            p.lift = (g.phase * 2.0).sin().abs() * 0.03 * stride.min(1.0);
+            let bob = if g.fleeing { 0.075 } else { 0.03 };
+            p.lift = (g.phase * 2.0).sin().abs() * bob * stride.min(1.0);
+            if g.fleeing {
+                p.lean = -0.05 * stride.min(1.0);
+            }
             // Death: the body tips onto its side.
-            p.bank = g.dying.clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2;
+            p.bank = fall(g.dying) * std::f32::consts::FRAC_PI_2;
         }
         Kind::Zombie => p = super::humanoid::zombie_pose(facing, g),
         Kind::Skeleton => p = super::humanoid::skeleton_pose(facing, g),
     }
+    flinch(&mut p, g, kind);
     p
 }
 

@@ -886,6 +886,7 @@ pub fn of(stack: &Stack) -> Look {
                 form: Form::Small,
                 glow: GOLD,
             }),
+            Some(Layer::Book) => crate::book_forge::look(gear),
             Some(Layer::Talisman) => crate::talisman_forge::look(gear.item).unwrap_or(Look {
                 pieces: vec![boxed([0.0; 3], [0.3; 3], GOLD)],
                 form: Form::Small,
@@ -1096,6 +1097,7 @@ mod tests {
             ("PLASTER", Pattern::Plaster),
             ("FIBRE", Pattern::Fibre),
             ("WOOL", Pattern::Wool),
+            ("WORKBENCH", Pattern::Workbench),
         ];
         for (name, pattern) in all {
             let line = format!("const P_{name}: u32 = {}u;", pattern as u8);

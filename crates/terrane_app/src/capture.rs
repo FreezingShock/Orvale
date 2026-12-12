@@ -821,7 +821,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // row of every fleece with one grazing and one shorn, and one hurt with its bar and a crit number (seed 7).
             // `TERRANE_MOB_LOD=0` draws them on the coarse model, to judge it up close.
             // Zombies and skeletons, posed mid-attack with an arrow in the air; add `+night` for the night.
-            "mob_hostiles" | "mob_fight" => (
+            "mob_hostiles" | "mob_fight" | "mob_poses" | "mob_damage_numbers" => (
                 Vec3::new(0.0, ground + 2.2, -16.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.06,
@@ -861,6 +861,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_tip_verdant"
             | "hud_tip_enchant"
             | "hud_tip_enchant_helmet"
+            | "hud_tip_enchant_book"
+            | "hud_icons_books"
             | "hud_icons_ore"
             | "hud_icons_armour"
             | "hud_icons_hoe" => (
@@ -908,6 +910,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // `ability_<name>_<pct>`: one dwarf playing a sword ability, frozen that far through it, with its particles
             // (see app::character::ability_preview), from far enough back that a crescent or a dash has room to cross.
             // Open ground south of the village on seed 7, looking north.
+            n if n.starts_with("enchant_burst_") => (
+                Vec3::new(-6.0, ground + 2.6, 42.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.18,
+            ),
             n if n.starts_with("ability_") => (
                 Vec3::new(-6.0, ground + 3.6, 42.0),
                 -std::f32::consts::FRAC_PI_2,
@@ -1023,6 +1030,18 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 Vec3::new(462.0, 52.0, -366.0),
                 (-14.0f32).atan2(10.0),
                 (-5.0f32 / 17.2).atan(),
+            ),
+            // Rivers running into a lake on seed 7 (lake at x -240, z -368): before the join fix, strips of dry ground
+            // stood across the water along the river banks, each with its own foam. Wide, then close.
+            "lake_join" => (
+                Vec3::new(-200.0, 112.0, -325.0),
+                (-40.0f32).atan2(-42.0),
+                (-37.0f32 / 58.0).atan(),
+            ),
+            "lake_join_close" => (
+                Vec3::new(-222.0, 92.0, -340.0),
+                (-25.0f32).atan2(-18.0),
+                (-17.0f32 / 31.0).atan(),
             ),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (

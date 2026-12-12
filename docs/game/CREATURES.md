@@ -78,6 +78,25 @@ within 40 blocks.
 - **Crowds:** overlapping bodies push apart a little each tick.
 - `/summon zombie [n]`, `/summon skeleton [n]` (cheats).
 
+## Feel (creature polish, 12 Dec)
+
+- **Flinch:** every hit rocks the body back, snaps the head back and squashes the figure a little, easing out over
+  0.38 s (`look::flinch`, `Gait::hurt`), on top of the red flash and the knockback.
+- **Stagger:** a hit zombie stops thinking and walking for 0.26 s, a skeleton for 0.34 s, with a loose grip so the push
+  carries. Sheep do not stagger, they bolt. Timers pause while it staggers, so a hit also delays the swing or the shot a
+  little. Damage, health and speeds are unchanged.
+- **Hit chips:** a spray of chips in the creature's own colour (fleece, tunic, bone) on every hit, more and higher on a
+  kill, plus bright sparks on a crit (`fx::hit_chips`, the one particle system).
+- **Death:** it speeds up as it topples, lands a little past flat and settles (`look::fall`). The zombie falls straight
+  back with its arms flung up. The skeleton goes down on its side with the skull lolling and the limbs loose.
+- **Zombie walk:** a shamble: the right leg drags, the body leans into the hunt, and the blow throws the body forward as
+  the arms come down.
+- **Skeleton shot:** a glint at the bow 0.35 s before the arrow leaves (`Event::Nock`), then the bow arm kicks and the
+  string hand snaps back. Arrows leave a faint mote trail (`Event::Trail`) so their path reads against the sky. Speed,
+  lead and spread are unchanged.
+- **Sheep:** grazing has a chew and now and then a tug that lifts the head. Fleeing sheep bound: longer reach, higher bob,
+  head thrown up.
+
 ## Sounds
 
 From the sound thread's creature set (`sound::Creature`): calls (bleat, groan, rattle), hurt and death for each

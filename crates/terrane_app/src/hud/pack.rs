@@ -41,7 +41,7 @@ const BAG_ROWS: usize = 3;
 /// The first bag slot the storage rows show: the hotbar's own nine slots come before them.
 const BAG_BASE: usize = HOTBAR_SIZE;
 /// The crafting button's square, at the top right of the panel.
-const CRAFT_BUTTON: f32 = 44.0;
+const CRAFT_BUTTON: f32 = 52.0;
 /// The side margin, and the top of the gear column, the preview and the crafting grid.
 const MARGIN: f32 = 24.0;
 const TOP_Y: f32 = 90.0;
@@ -395,21 +395,44 @@ const FACE_GAP: f32 = 8.0;
 const CRAFT_GAP: f32 = 16.0;
 
 /// What a face is called, its icon, and the line its button's tooltip gives.
+/// A Pack face's glyph in the colour it stands for (`glyphs::face_hue`), centred on `at`. The cell is 2 points (28
+/// across) for both the face buttons and the header, so a glyph never crowds its square or the title beside it.
+fn face_glyph(p: &Painter, at: Pos2, code: &str) {
+    let hue = orvale_core::glyphs::face_hue(code);
+    crate::menu::sprite::draw_mono_centred(p, orvale_core::glyphs::glyph(code), hue, at, 2.0);
+}
+
+/// The Hearthbook face's icon: the open book (E05C), gold.
+fn book_face_icon(p: &Painter, at: Pos2, _px: f32) {
+    face_glyph(p, at, "E05C");
+}
+
+/// The Inventory face's icon: the bag (E05E).
+fn bag_face_icon(p: &Painter, at: Pos2, _px: f32) {
+    face_glyph(p, at, "E05E");
+}
+
+/// The Creative face's icon: the sparkle (E064).
+fn creative_face_icon(p: &Painter, at: Pos2, _px: f32) {
+    face_glyph(p, at, "E064");
+}
+
+/// What a face is called, its icon, and the line its button's tooltip gives.
 fn face_info(face: Face) -> (&'static str, fn(&Painter, Pos2, f32), &'static str) {
     match face {
         Face::Gear => (
             "Inventory",
-            super::icons::bag,
+            bag_face_icon,
             "&7Your &egear&7, &ecrafting &7and &ebag&7.",
         ),
         Face::Book => (
             "Hearthbook",
-            super::icons::flame,
+            book_face_icon,
             "&7Skills, recipes, the &eWorkbench &7and more.",
         ),
         Face::Creative => (
             "Creative",
-            super::icons::creative,
+            creative_face_icon,
             "&7Every item, by category. &aTake as many as you like&7.",
         ),
         Face::Station => (
@@ -463,7 +486,7 @@ fn face_buttons(o: Pos2, n: usize) -> Vec<Rect> {
     (0..n)
         .map(|i| {
             Rect::from_min_size(
-                pos2(left + i as f32 * (FACE_BUTTON + FACE_GAP), o.y + 12.0),
+                pos2(left + i as f32 * (FACE_BUTTON + FACE_GAP), o.y + 5.0),
                 vec2(FACE_BUTTON, FACE_BUTTON),
             )
         })
@@ -671,7 +694,9 @@ fn face_button(
         ),
     );
     // The icon lifts a point on hover, as a pressed-in slot would rise to meet the pointer.
-    icon(p, r.center() - vec2(0.0, 2.0 + hot * 1.5), 2.5);
+    // With a key letter in the corner the icon sits higher, so a 28 point glyph never runs into the letter.
+    let rise = if key.is_empty() { 2.0 } else { 4.0 };
+    icon(p, r.center() - vec2(1.0, rise + hot * 1.5), 2.5);
     if !key.is_empty() && key.chars().count() <= 3 {
         p.text(
             r.right_bottom() - vec2(6.0, 4.0),
@@ -943,6 +968,16 @@ const GEAR_NAMES: [&str; 8] = [
 /// the painter, so it is not passed here.
 /// An empty gear slot's silhouette (helmet, chestplate, ...), greyed: the Pack's and the Hearthbook profile's blanks.
 pub fn blank_slot(p: &Painter, r: Rect, slot: usize) {
+    // The gear slots have their own glyphs (`glyphs::slot_code`): drawn grey, in whole-number cells, centred.
+    if let Some(glyph) = GEAR_NAMES
+        .get(slot)
+        .and_then(|n| orvale_core::glyphs::slot_code(&n.to_lowercase()))
+        .map(orvale_core::glyphs::glyph)
+    {
+        let cell = (r.width() * 0.8 / 14.0).floor().max(1.0);
+        crate::menu::sprite::draw_mono_centred(p, glyph, [110, 108, 120], r.center(), cell);
+        return;
+    }
     let Some(art) = profile_page::icon(GEAR_ART[slot]) else {
         return;
     };

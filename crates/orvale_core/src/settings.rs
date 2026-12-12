@@ -127,6 +127,8 @@ pub struct Settings {
     pub music_volume: u8,
     pub effects_volume: u8,
     pub ui_volume: u8,
+    /// The Ambient slider: the place's own sound (wind, water, birds, night, caves). Master scales it too.
+    pub ambient_volume: u8,
     /// Renders every sound's clips in a background thread when the game starts, so the first use of each is instant.
     /// Off, clips are made on first use instead. A perf toggle: it changes timing only, never the sound.
     pub sound_prewarm: bool,
@@ -224,6 +226,7 @@ impl Default for Settings {
             music_volume: 60,
             effects_volume: 80,
             ui_volume: 80,
+            ambient_volume: 80,
             sound_prewarm: true,
             keys: DEFAULT_KEYS.iter().map(|k| k.to_string()).collect(),
             check_updates: true,
@@ -272,11 +275,18 @@ impl Settings {
         level(self.master_volume) * level(self.ui_volume)
     }
 
+    /// The level of the ambience, from 0 to 1: master times Ambient.
+    pub fn ambient_gain(&self) -> f32 {
+        let level = |v: u8| f32::from(v.min(100)) / 100.0;
+        level(self.master_volume) * level(self.ambient_volume)
+    }
+
     /// The level for a sound in `category`.
     pub fn gain_for(&self, category: crate::sound::Category) -> f32 {
         match category {
             crate::sound::Category::Ui => self.ui_gain(),
             crate::sound::Category::World => self.world_gain(),
+            crate::sound::Category::Ambient => self.ambient_gain(),
         }
     }
 
@@ -330,6 +340,7 @@ impl Settings {
                 "music_volume" => s.music_volume = value.parse().unwrap_or(s.music_volume),
                 "effects_volume" => s.effects_volume = value.parse().unwrap_or(s.effects_volume),
                 "ui_volume" => s.ui_volume = value.parse().unwrap_or(s.ui_volume),
+                "ambient_volume" => s.ambient_volume = value.parse().unwrap_or(s.ambient_volume),
                 "sound_prewarm" => s.sound_prewarm = parse_bool(value).unwrap_or(s.sound_prewarm),
                 "memory_mb" => s.memory_mb = value.parse().unwrap_or(s.memory_mb),
                 "worker_threads" => s.worker_threads = value.parse().unwrap_or(s.worker_threads),
@@ -382,6 +393,7 @@ impl Settings {
              music_volume = {}\n\
              effects_volume = {}\n\
              ui_volume = {}\n\
+             ambient_volume = {}\n\
              check_updates = {}\n\
              leaf_quality = {}\n\
              cloud_quality = {}\n\
@@ -428,6 +440,7 @@ impl Settings {
             self.music_volume,
             self.effects_volume,
             self.ui_volume,
+            self.ambient_volume,
             self.check_updates,
             self.leaf_quality,
             self.cloud_quality,
@@ -513,6 +526,7 @@ impl Settings {
         self.music_volume = self.music_volume.min(100);
         self.effects_volume = self.effects_volume.min(100);
         self.ui_volume = self.ui_volume.min(100);
+        self.ambient_volume = self.ambient_volume.min(100);
         self.leaf_quality = self.leaf_quality.min(3);
         self.seed_switch = self.seed_switch.min(1);
         self.cloud_quality = self.cloud_quality.min(2);
@@ -795,6 +809,8 @@ mod tests {
         s.ui_volume = 20;
         assert!((s.gain_for(Category::Ui) - 0.2).abs() < 1e-6);
         assert_eq!(s.gain_for(Category::World), s.world_gain());
+        s.ambient_volume = 50;
+        assert!((s.gain_for(Category::Ambient) - 0.5).abs() < 1e-6);
     }
 
     #[test]

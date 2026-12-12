@@ -523,6 +523,7 @@ impl Gpu {
             &layout,
             &std::env::var("TERRANE_GODRAYS").unwrap_or_default(),
             crate::godrays::half_for(&std::env::var("TERRANE_GODRAYS_HALF").unwrap_or_default()),
+            crate::godrays::cover_for(&std::env::var("TERRANE_GODRAYS_COVER").unwrap_or_else(|_| "1".into())),
         );
         godrays.set_depth(&device, &depth, config.width, config.height);
         water.resize(&device, &depth, config.width, config.height);

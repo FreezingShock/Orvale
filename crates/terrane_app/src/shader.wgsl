@@ -638,6 +638,7 @@ const P_CRYSTAL: u32 = 22u;
 const P_PLASTER: u32 = 23u;
 const P_FIBRE: u32 = 24u;
 const P_WOOL: u32 = 25u;
+const P_WORKBENCH: u32 = 26u;
 
 fn art_rgb(w: u32) -> vec3<f32> {
     return vec3<f32>(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) / 255.0;
@@ -958,6 +959,36 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
                 if (e == 2 && (lt.y == 13 || lt.x == 2)) { out.rgb = a2; }
                 if (e == 2 && (lt.y == 2 || lt.x == 13)) { out.rgb = base * 0.86; }
                 out.glow = 1.0;
+            }
+        }
+        case 26u: { // workbench side: planks between dark posts under a dark apron, a saw and a hammer hung on them
+            let x = lt.x;
+            let y = lt.y;
+            let metal = vec3<f32>(0.66, 0.70, 0.80);
+            if (y >= 13) {
+                out.rgb = a1 * lean(steps(th(t.x, t.y, s + 231u), 3.0, 0.9, 1.08));
+                if (y == 13) { out.rgb = out.rgb * 0.78; }
+            } else if (x <= 2 || x >= 13) {
+                out.rgb = a1 * lean(steps(th(t.x, 0, s + 232u), 3.0, 0.92, 1.06));
+                if (x == 0 || x == 15) { out.rgb = out.rgb * 1.12; }
+                if (x == 2 || x == 13) { out.rgb = out.rgb * 0.8; }
+            } else {
+                let board = (x - 3) / 4;
+                out.rgb = base * lean(0.95 + 0.10 * th(board, 0, s + 233u));
+                if ((x - 3) % 4 == 3) { out.rgb = out.rgb * 0.86; }
+                if (th(x, y / 3, s + 234u) > 0.8) { out.rgb = out.rgb * 0.93; }
+                let grip = a1 * lean(1.0);
+                if (x >= 3 && x <= 4 && y >= 10 && y <= 11) { out.rgb = grip; }
+                if (x >= 5 && x <= 12 && y >= 10 && y <= 11) {
+                    out.rgb = metal;
+                    if (y == 10) { out.rgb = metal * 0.8; }
+                }
+                if (x >= 5 && x <= 12 && y == 9 && x % 2 == 1) { out.rgb = metal * 0.8; }
+                if (x >= 8 && x <= 9 && y >= 2 && y <= 4) { out.rgb = grip; }
+                if (x >= 6 && x <= 11 && y >= 5 && y <= 6) {
+                    out.rgb = metal;
+                    if (y == 5) { out.rgb = metal * 0.8; }
+                }
             }
         }
         case 22u: { // crystal: facets between base and the light accent (no bright seams: they streak on drops)

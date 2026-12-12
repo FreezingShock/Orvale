@@ -2761,22 +2761,102 @@ pub const GLYPHS: &[(&str, &str, Glyph)] = &[
     ),
     (
         "E05C",
-        "hearthbook_book",
+        "book",
         [
+            "XX..........XX",
+            "XX..........XX",
+            "XXXX......XXXX",
+            "XXXX......XXXX",
             "XXXXXX..XXXXXX",
             "XXXXXX..XXXXXX",
-            "XX..XX..XX..XX",
-            "XX..XX..XX..XX",
             "XXXXXX..XXXXXX",
             "XXXXXX..XXXXXX",
-            "XX..XX..XX..XX",
-            "XX..XX..XX..XX",
             "XXXXXX..XXXXXX",
             "XXXXXX..XXXXXX",
-            "XX..XX..XX..XX",
-            "XX..XX..XX..XX",
             "XXXXXXXXXXXXXX",
             "XXXXXXXXXXXXXX",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+        ],
+    ),
+    (
+        "E05D",
+        "map",
+        [
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "..XXXX..XXXX..",
+            "..XXXX..XXXX..",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "......XX......",
+            "......XX......",
+        ],
+    ),
+    (
+        "E05E",
+        "bag",
+        [
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "..XX......XX..",
+            "..XX......XX..",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XX..........XX",
+            "XX..........XX",
+            "XX..XXXXXX..XX",
+            "XX..XXXXXX..XX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+        ],
+    ),
+    (
+        "E05F",
+        "pause",
+        [
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+        ],
+    ),
+    (
+        "E064",
+        "creative",
+        [
+            "......XX......",
+            "......XX......",
+            "......XX......",
+            "......XX......",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "......XX......",
+            "......XX......",
+            "......XX......",
+            "......XX......",
         ],
     ),
 ];
@@ -2797,9 +2877,26 @@ pub fn tile_code(key: &str) -> Option<&'static str> {
         "workbench" | "crafting" => "E043",
         "options" => "E045",
         "resume" => "E046",
-        "map" => "E067",
+        "map" => "E05D",
+        "profile" => "E05A",
         _ => return None,
     })
+}
+
+/// The colour a HUD or Pack button glyph is drawn in, by the thing it opens: the Hearthbook's book is gold (the
+/// ember of the Hearthbook), the Map's pin blue (as the Calendar and Waystones tiles), the Inventory's bag aqua (gear
+/// and your profile), the Creative sparkle light purple (magic, as Talismans and Enchanting), Pause white (neutral,
+/// as Options). Any other code is gold.
+pub fn face_hue(code: &str) -> crate::theme::Rgb {
+    use crate::chat_palette::Chat;
+    match code {
+        "E05D" => Chat::Blue,
+        "E05E" => Chat::Aqua,
+        "E064" => Chat::LightPurple,
+        "E05F" => Chat::White,
+        _ => Chat::Gold,
+    }
+    .rgb()
 }
 
 /// The glyph for a worn-gear slot name: the four armour slots and the four equipment slots.

@@ -228,15 +228,49 @@ pub fn voxels_of(sprite: &str) -> Option<Vec<Voxel>> {
         "model_lantern_wall_e" => wall_north().turned(1).done(),
         "model_lantern_wall_s" => wall_north().turned(2).done(),
         "model_lantern_wall_w" => wall_north().turned(3).done(),
+        "model_anvil_x" => anvil().done(),
+        "model_anvil_z" => anvil().turned(1).done(),
         _ => return None,
     })
 }
+
+/// The anvil, long axis along x: a stepped foot, a narrow waist, a wide face and a tapering horn on the low-x end.
+fn anvil() -> Canvas {
+    const BODY: Rgb = [0x4A, 0x50, 0x6E];
+    const BODY_D: Rgb = [0x36, 0x3B, 0x58];
+    const FACE: Rgb = [0x8C, 0x94, 0xB8];
+    const EDGE: Rgb = [0x66, 0x6E, 0x92];
+    let mut c = Canvas::default();
+    c.fill((2, 13), (0, 2), (3, 12), BODY_D);
+    c.fill((2, 13), (2, 2), (3, 12), BODY);
+    c.fill((4, 11), (3, 4), (5, 10), BODY);
+    c.fill((5, 10), (5, 9), (5, 10), BODY_D);
+    c.fill((4, 11), (10, 10), (4, 11), BODY);
+    // The face: full width over the waist, the horn narrowing toward x = 0.
+    c.fill((4, 15), (11, 15), (3, 12), BODY);
+    c.fill((2, 3), (12, 15), (4, 11), BODY);
+    c.fill((0, 1), (13, 15), (6, 9), BODY);
+    c.fill((4, 15), (15, 15), (3, 12), FACE);
+    c.fill((2, 3), (15, 15), (4, 11), FACE);
+    c.fill((0, 1), (15, 15), (6, 9), FACE);
+    c.fill((4, 15), (15, 15), (3, 3), EDGE);
+    c.fill((4, 15), (15, 15), (12, 12), EDGE);
+    c
+}
+
+/// The anvil's two sprites, long axis along x and along z (`blocks::STATION_DEFS`).
+pub const ANVIL: [(&str, &str); 2] = [("anvil", "model_anvil_x"), ("anvil_z", "model_anvil_z")];
 
 /// Every model sprite, in a fixed order, for the sprite table (`sprites::all`).
 pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
     LANTERN
         .iter()
         .map(|&(_, _, sprite)| (sprite, voxels_of(sprite).expect("lantern sprite")))
+        .chain(
+            ANVIL
+                .iter()
+                .map(|&(_, sprite)| (sprite, voxels_of(sprite).expect("anvil sprite"))),
+        )
         .collect()
 }
 
@@ -251,7 +285,13 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                 t[id as usize] = LANTERN
                     .iter()
                     .find(|(n, _, _)| *n == def.name)
-                    .map(|&(_, _, sprite)| sprite);
+                    .map(|&(_, _, sprite)| sprite)
+                    .or_else(|| {
+                        ANVIL
+                            .iter()
+                            .find(|(n, _)| *n == def.name)
+                            .map(|&(_, sprite)| sprite)
+                    });
             }
         }
         t
@@ -288,7 +328,9 @@ pub fn register() {
     let doors = crate::doors::groups();
     let beds = crate::beds::groups();
     crate::farming::register();
+    let anvils = anvil_groups();
     let mut groups: Vec<&[StateDef]> = vec![&lantern];
+    groups.extend(anvils.iter().map(|g| g.as_slice()));
     groups.extend(carpentry.iter().map(|g| g.as_slice()));
     // The stairs: prop blocks with a collision rule, and each state drops the bag's stair (not a model group).
     crate::stairs::register_shapes();
@@ -299,6 +341,44 @@ pub fn register() {
     for d in &lantern {
         terrane_core::block::mark_lamp_block(d.id);
     }
+}
+
+/// The anvil's two orientations as model groups: each stands anywhere, has a body-sized collider, and breaks into
+/// the `anvil` item.
+fn anvil_groups() -> Vec<Vec<StateDef>> {
+    let base = blocks::REGISTRY.id_of("anvil").expect("anvil block");
+    ANVIL
+        .iter()
+        .map(|&(name, sprite)| {
+            let id = blocks::REGISTRY.id_of(name).expect("anvil block");
+            let b = bounds(&voxels_of(sprite).expect("anvil sprite"));
+            vec![StateDef {
+                id,
+                attach: Attach::Floor,
+                bounds: b,
+                collide: Some(b),
+                free: true,
+                prop: true,
+                joins: false,
+                base_override: (id != base).then_some(base),
+            }]
+        })
+        .collect()
+}
+
+/// The anvil block that fits a player looking along `look`: its long axis lies across the view, as in Minecraft.
+pub fn anvil_for_look(look: [f32; 3]) -> BlockId {
+    let name = if look[0].abs() >= look[2].abs() {
+        "anvil_z"
+    } else {
+        "anvil"
+    };
+    blocks::REGISTRY.id_of(name).expect("anvil block")
+}
+
+/// Whether `id` is either orientation of the anvil.
+pub fn is_anvil(id: BlockId) -> bool {
+    blocks::def(id).is_some_and(|d| ANVIL.iter().any(|(n, _)| *n == d.name))
 }
 
 /// Whether `support` (the block in the cell a model state leans on) can hold it. A whole solid cube can: stone, wood,
