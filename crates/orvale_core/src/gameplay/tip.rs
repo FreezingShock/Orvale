@@ -29,8 +29,9 @@ pub struct Content {
     pub lore: Option<String>,
 }
 
-/// An item ability: a name with its trigger, a description, and an optional cooldown and cost. Text uses the chat
-/// colour tags of `chat_palette` ("hits &c30% &7of your &cStrength").
+/// An item ability: a name with its trigger, a description, and an optional cooldown, mana cost and damage. Text uses
+/// the chat colour tags of `chat_palette`; attribute words in it ("Strength", "Damage", "Mana") get their icon and
+/// colour when drawn, so plain text is enough. Mana is Intelligence.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ability {
     pub name: String,
@@ -38,7 +39,10 @@ pub struct Ability {
     pub trigger: String,
     pub text: String,
     pub cooldown_s: Option<f32>,
-    pub cost: Option<u32>,
+    /// Mana spent per use (Intelligence). None = free.
+    pub mana: Option<u32>,
+    /// Base damage the ability deals. None = no damage line.
+    pub damage: Option<f32>,
 }
 
 /// The content of a stack's tooltip. Pure, so it can be tested.
