@@ -15,3 +15,8 @@
 
 ## Next
 - Listen to the three sounds and tune; a furnace with a single front mouth would need facing states and a directional art pattern.
+
+## Follow-up (same day, PC check): lid reveal and script
+- A chest opened from a closed Pack now waits 0.3 s (`hud::CHEST_PEEK`, `Hud::chest_peek`) so the lid is seen lifting before the glass rises. Furnaces and stations open at once.
+- `expect count_min <item> <n>` added to scripted input; the furnace script expects at least 1 ingot (the PC smelts 3).
+- Verified headless: open filmstrip shows the lid up before the panel (chest_lid_open_filmstrip.png). Not verified: how the 0.3 s feels in real play.

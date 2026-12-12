@@ -1659,8 +1659,8 @@ impl App {
             d.length_squared() <= range * range
         };
         // Chest lids: open while the Pack shows the chest, eased shut after. A change of wish asks for the swap at once.
-        let showing = self.hud.open_container();
         let lid_dt = step_override().unwrap_or(dt);
+        let showing = self.hud.chest_peek_tick(lid_dt);
         let mut asked = false;
         let mut lid_sounds = Vec::new();
         for (cell, c) in self.hud.containers.iter() {
