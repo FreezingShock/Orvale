@@ -41,7 +41,7 @@ const BAG_ROWS: usize = 3;
 /// The first bag slot the storage rows show: the hotbar's own nine slots come before them.
 const BAG_BASE: usize = HOTBAR_SIZE;
 /// The crafting button's square, at the top right of the panel.
-const CRAFT_BUTTON: f32 = 44.0;
+const CRAFT_BUTTON: f32 = 52.0;
 /// The side margin, and the top of the gear column, the preview and the crafting grid.
 const MARGIN: f32 = 24.0;
 const TOP_Y: f32 = 90.0;
@@ -694,7 +694,9 @@ fn face_button(
         ),
     );
     // The icon lifts a point on hover, as a pressed-in slot would rise to meet the pointer.
-    icon(p, r.center() - vec2(0.0, 2.0 + hot * 1.5), 2.5);
+    // With a key letter in the corner the icon sits higher, so a 28 point glyph never runs into the letter.
+    let rise = if key.is_empty() { 2.0 } else { 4.0 };
+    icon(p, r.center() - vec2(1.0, rise + hot * 1.5), 2.5);
     if !key.is_empty() && key.chars().count() <= 3 {
         p.text(
             r.right_bottom() - vec2(6.0, 4.0),
