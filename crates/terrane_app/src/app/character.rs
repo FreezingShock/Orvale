@@ -2147,7 +2147,9 @@ mod tests {
             let d = Vec3::from(dir).normalize();
             let pose = orvale_core::creatures::humanoid::arrow_pose(d.to_array());
             let j = m.joints(&pose, Vec3::ZERO);
-            let f = j[terrane_core::anim::HIPS].transform_vector3(Vec3::Z).normalize();
+            let f = j[terrane_core::anim::HIPS]
+                .transform_vector3(Vec3::Z)
+                .normalize();
             assert!((f - d).length() < 1e-3, "dir {d} came out {f}");
         }
     }

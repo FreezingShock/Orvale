@@ -792,7 +792,12 @@ fn bow_pose() -> Mat4 {
     let x = -d;
     let z = x.cross(limb);
     Mat4::from_translation(at)
-        * Mat4::from_cols(x.extend(0.0), limb.extend(0.0), z.extend(0.0), glam::Vec4::W)
+        * Mat4::from_cols(
+            x.extend(0.0),
+            limb.extend(0.0),
+            z.extend(0.0),
+            glam::Vec4::W,
+        )
         * Mat4::from_scale(Vec3::splat(BOW_SCALE))
 }
 

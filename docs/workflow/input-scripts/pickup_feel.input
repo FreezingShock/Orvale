@@ -1,0 +1,30 @@
+# Pickup feel: throw four logs in a row, let them land, glint, then fly back into the player one after another.
+# The chain chime and the sparks need a real run (audio is not checked here). Shots show the glint on resting items,
+# the zip-in with its sparks, and the hotbar key bumping as the stack grows.
+wait_ms 8000
+click left 640 466
+wait_ms 4000
+expect menu closed
+stand 0 75 0 0 -0.5
+wait_landed 20000
+give orvale:oak_log 8
+wait 5
+key tap KeyQ
+wait_ms 250
+key tap KeyQ
+wait_ms 250
+key tap KeyQ
+wait_ms 250
+key tap KeyQ
+wait_ms 1800
+shot pickup_1_resting
+wait_ms 1200
+shot pickup_2_glint
+wait_ms 700
+shot pickup_3_zip
+wait_ms 120
+shot pickup_4_pop
+wait_ms 900
+shot pickup_5_done
+wait 5
+log after_pickups
