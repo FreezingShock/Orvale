@@ -129,6 +129,11 @@ pub fn every() -> Vec<Sound> {
     }
     out.push(Sound::Refused);
     out.extend(Ui::ALL.iter().map(|&u| Sound::Ui(u)));
+    out.extend(
+        super::creatures::Creature::ALL
+            .iter()
+            .map(|&c| Sound::Creature(c)),
+    );
     out
 }
 
