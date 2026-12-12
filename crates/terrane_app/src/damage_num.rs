@@ -221,19 +221,62 @@ pub fn paint(painter: &Painter, anchor: Pos2, screen_h: f32, n: &Number) {
             .add(Shape::Text(TextShape::new(pos, g, Color32::WHITE)));
     }
 
-    // Crit icons, one each side, coloured from either end of the digits' sweep. They pop in a cell larger with the number.
+    // Crit icons, one each side. Same treatment as the digits: a shade outline, and the sweep and the top-to-bottom
+    // gradient applied cell by cell (the left icon continues the sweep from before the digits, the right icon after).
+    // They pop in a cell larger with the number.
     if let (Kind::Crit, Some(icon)) = (n.kind, n.icon) {
-        let mut p = painter.clone();
-        p.multiply_opacity(alpha * smooth(time / 0.08));
         let cell = (px * 0.5).round().max(2.0) + if time < 0.12 { 1.0 } else { 0.0 };
         let side = cell * 14.0;
-        let gap = px * 1.5;
+        let gap = px * 1.5 + o;
         let top = (pos.y + size.y / 2.0 - side / 2.0).round();
-        for (x, tint) in [(pos.x - gap - side, 0.0), (pos.x + size.x + gap, 1.0)] {
-            let c = colour(Kind::Crit, tint, 0.45, time);
-            crate::menu::sprite::draw_mono(&p, icon, c, Pos2::new(x.round(), top), cell);
+        let fade = alpha * smooth(time / 0.08);
+        for (x, x0) in [(pos.x - gap - side, -0.3), (pos.x + size.x + gap, 1.0)] {
+            icon_cells(painter, icon, Pos2::new(x.round(), top), cell, o, fade, |cx, cy| {
+                colour(Kind::Crit, x0 + 0.3 * cx, cy, time)
+            });
         }
     }
+}
+
+/// Draws a 14 by 14 icon from its cells: every set cell in `tint(x, y)` (0 to 1 across and down the icon), under an
+/// outline `o` points wide in the shade colour and a soft drop shadow, all in one mesh of plain quads.
+fn icon_cells(
+    painter: &Painter,
+    icon: &crate::menu::sprite::Mono,
+    at: Pos2,
+    cell: f32,
+    o: f32,
+    alpha: f32,
+    tint: impl Fn(f32, f32) -> [u8; 3],
+) {
+    let mut mesh = egui::Mesh::default();
+    let cells: Vec<(usize, usize)> = icon
+        .iter()
+        .enumerate()
+        .flat_map(|(y, row)| {
+            row.bytes()
+                .enumerate()
+                .filter(|(_, ch)| *ch != b'.')
+                .map(move |(x, _)| (x, y))
+        })
+        .collect();
+    let quad = |x: usize, y: usize, grow: f32, shift: Vec2| {
+        Rect::from_min_size(
+            at + Vec2::new(x as f32 * cell, y as f32 * cell) + shift - Vec2::splat(grow),
+            Vec2::splat(cell + grow * 2.0),
+        )
+    };
+    for &(x, y) in &cells {
+        mesh.add_colored_rect(quad(x, y, o, Vec2::new(o, o * 2.0)), rgba(SHADE, alpha * 0.45));
+    }
+    for &(x, y) in &cells {
+        mesh.add_colored_rect(quad(x, y, o, Vec2::ZERO), rgba(SHADE, alpha * 0.9));
+    }
+    for &(x, y) in &cells {
+        let c = tint((x as f32 + 0.5) / 14.0, (y as f32 + 0.5) / 14.0);
+        mesh.add_colored_rect(quad(x, y, 0.0, Vec2::ZERO), rgba(c, alpha));
+    }
+    painter.add(Shape::mesh(mesh));
 }
 
 /// A still sheet of every look at several ages, for a capture or a quick look: set `TERRANE_DAMAGE_LAB=1` and any
