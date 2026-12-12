@@ -143,9 +143,9 @@ pub fn grass_for(biome: Biome) -> Block {
         Biome::Snow => Block::Snow,
         Biome::Forest => Block::ForestGrass,
         Biome::Autumn => Block::Grass,
-        // Dry inland ground is grass in a straw colour (`grass_color`), not sand: sand belongs to the shore only.
-        // It was the wheat block until 7 Dec 2026; wheat is a crop, not ground.
-        Biome::Desert => Block::Grass,
+        // Desert ground is sand (Nate, 12 Dec 2026). Sand is the shore's block, and the desert's sand is the same block:
+        // `sand_above_the_sea_is_always_near_water` allows it inland on desert only.
+        Biome::Desert => Block::Sand,
         Biome::PineForest => Block::PineGrass,
         Biome::Meadow => Block::Grass,
         Biome::Highland => Block::WornGrass,
@@ -1160,8 +1160,8 @@ impl Terrain {
                 }
                 // Beach ground that the sand rule left out is grass, not sand.
                 Biome::Beach => Block::Grass,
-                // Dry ground is straw: the grass block in the desert's straw colour.
-                Biome::Desert => Block::Grass,
+                // Desert ground is sand (Nate, 12 Dec 2026), the same block the village paves its desert ground with.
+                Biome::Desert => Block::Sand,
                 _ => grass_for(biome),
             }
         };
@@ -1442,10 +1442,12 @@ mod tests {
                     continue;
                 }
                 land += 1;
+                // Desert sand is the one inland sand: the shore rule covers every other biome.
                 if c.top == Block::Sand {
                     sand += 1;
+                    let desert = c.biome == Biome::Desert;
                     assert!(
-                        t.water_within(x, z, 6.75, &|_, _| None),
+                        desert || t.water_within(x, z, 6.75, &|_, _| None),
                         "sand at {x},{z} is too far from water"
                     );
                 }
