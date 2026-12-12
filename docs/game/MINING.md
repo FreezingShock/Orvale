@@ -1,6 +1,8 @@
 # Mining, the Lode and the second world: recommendation
 
-Status: **proposed, waiting on Nate for the three calls at the end. Nothing is built.** Updated 10 Dec 2026 after Nate's
+Status: **PARKED (Nate, 12 Dec 2026, answer 2c: park mining for now).** Nothing is built and nothing starts until Nate unparks it. The three calls below are kept for when it is picked up.
+
+Earlier status: proposed, waiting on Nate for the three calls at the end. Nothing is built. Updated 10 Dec 2026 after Nate's
 follow-up (surface plus one big mining area; a portal into a mining dimension; regrowing ore; automation). Order of work:
 `docs/game/PRIORITIES.md`. Underground is step 4, after the stable gate and creatures. Lore is the draft in `LORE.md`
 (not yet approved). Lore changes go to the "Write the Veil and ore lore" thread, not into `LORE.md` from here.
