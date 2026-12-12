@@ -510,6 +510,17 @@ impl App {
         self.profile.pick_block(aimed.id);
     }
 
+    /// Whether the crouch key is held with a block in the selected hotbar key: a right-click then builds on the block
+    /// aimed at instead of using it.
+    fn crouching_with_block(&self) -> bool {
+        self.input.action_held(Action::Down)
+            && self
+                .profile
+                .hotbar
+                .held_block(&self.profile.inventory)
+                .is_some()
+    }
+
     /// The right mouse button went down. While the mouse is captured it puts the block held in the selected hotbar
     /// key on the aimed face. Empty hands and items that are not blocks place nothing. The stack is used up by one
     /// when the world confirms the block is down (see `frame`), except in Creative, which builds freely.
@@ -518,7 +529,25 @@ impl App {
             return;
         }
         // A button under the aim takes the click: it presses, and nothing is placed.
-        if self.button_click() || !self.mode.mode().can_place() {
+        if self.button_click() {
+            return;
+        }
+        // A block with a menu (a crafting table, an anvil) opens it, as a door swings. Crouching with a block in hand
+        // places against it instead, so a block can still be built on one.
+        if self.mode.mode().can_interact() && !self.crouching_with_block() {
+            if let Some(id) = self.aimed.map(|a| a.id) {
+                if let Some(grab) = self.hud.use_block(id) {
+                    self.character.hand.strike();
+                    self.player.act_strike = true;
+                    if let Some(grab) = grab {
+                        self.game.book_reset();
+                        self.grab(!grab);
+                    }
+                    return;
+                }
+            }
+        }
+        if !self.mode.mode().can_place() {
             return;
         }
         // A door under the aim swings, whatever is held. Every click swings it once, with no timer, so it can be

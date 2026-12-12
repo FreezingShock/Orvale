@@ -34,6 +34,7 @@ pub mod sets;
 pub mod slots;
 pub mod smelting;
 pub mod stat;
+pub mod station;
 pub mod talisman;
 pub mod tip;
 pub mod workbench;

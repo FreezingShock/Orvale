@@ -12,6 +12,7 @@ mod pause;
 pub mod recipe_hits;
 pub mod search;
 mod splash;
+mod station;
 mod title;
 mod versions;
 
@@ -518,7 +519,12 @@ impl terrane_app::game::Game for Builtin {
         hud: &mut terrane_app::hud::Hud,
         profile: &mut Self::Profile,
     ) {
-        creative::show(ctx, frame, hud, profile);
+        // The creative face's well is shared with a block's menu (the anvil, the enchanting table).
+        if hud.station_shown {
+            station::show(ctx, frame, hud, profile);
+        } else {
+            creative::show(ctx, frame, hud, profile);
+        }
     }
 
     fn book_back(&self) -> bool {

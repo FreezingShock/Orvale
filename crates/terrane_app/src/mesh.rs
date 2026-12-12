@@ -199,7 +199,7 @@ pub(crate) fn expand(
         ];
         let (w, h) = ((((q >> 18) & 31) + 1) as f32, (((q >> 23) & 31) + 1) as f32);
         let face = ((q >> 28) & 7) as usize;
-        let mut block = ((q >> 32) & 255) as usize;
+        let mut block = ((q >> 32) & 0xffff) as usize;
         // A slab face (one cell, cut to its half below) wears its base block's art, biome colour and season.
         let slab = (q >> terrane_core::mesh::SLAB_BIT) & 1 == 1;
         // The cut span of a slab-style block, in cell units: `lo` the bottom, `hi` the top (slab 0..0.5 or 0.5..1,
@@ -450,7 +450,7 @@ fn push_cards(
         (((q >> 23) & 31) + 1) as usize,
     );
     let face = ((q >> 28) & 7) as usize;
-    let block = ((q >> 32) & 255) as usize;
+    let block = ((q >> 32) & 0xffff) as usize;
     let d = face / 2;
     let (u, v) = ((d + 1) % 3, (d + 2) % 3);
     let sign = if face % 2 == 0 { 1.0 } else { -1.0 };

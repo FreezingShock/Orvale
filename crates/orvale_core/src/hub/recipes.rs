@@ -35,11 +35,10 @@ pub fn category(r: &Recipe) -> Cat {
             "orvale:fertilizer" | "orvale:wheat_seeds" | "thatch" => Cat::Farming,
             k if k.ends_with("_ingot") => Cat::Mining,
             "brick" | "chiselled_stone" | "glass" | "sandstone" | "mossy_cobble" | "dark_brick"
-            | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" => Cat::Mining,
+            | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" | "anvil" => Cat::Mining,
             "orvale:bucket" => Cat::General,
-            "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame" => {
-                Cat::Carpentry
-            }
+            "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame"
+            | "crafting_table" => Cat::Carpentry,
             k if k.ends_with("_plank")
                 || k.ends_with("_slab")
                 || k.ends_with("_fence")

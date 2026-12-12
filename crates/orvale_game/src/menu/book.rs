@@ -2122,7 +2122,10 @@ impl Book {
         let hub_key = hud.hub_key.clone();
         // A right-click on a recipe in the crafting window turns the book to that item's page.
         if let Some(key) = hud.book_jump.take() {
-            if let Some(key) = orvale_core::hub::viewer::resolve(key) {
+            if key == terrane_app::hud::BENCH_JUMP {
+                // The crafting table: the book opens on its Workbench page.
+                self.go(BookPage::Tile(Tile::Crafting));
+            } else if let Some(key) = orvale_core::hub::viewer::resolve(key) {
                 self.go(BookPage::Item(key));
             }
         }
