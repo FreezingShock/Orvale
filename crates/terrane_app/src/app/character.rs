@@ -209,6 +209,42 @@ impl App {
         self.step_cues = cues;
     }
 
+    /// The place's sound (`sound::ambient`): asks the world to look around the eye twice a second, and feeds the
+    /// ambience the biome, the hour, the season and what the world found. Its cues play like footsteps' (World
+    /// slider, panned). Silent in a capture run and after death.
+    pub(super) fn ambient_sounds(&mut self, dt: f32) {
+        // Seconds between looks around the eye.
+        const LISTEN_EVERY: f32 = 0.5;
+        if self.capture.is_some() || self.vitals.dead {
+            return;
+        }
+        let eye = self.player.pos;
+        self.listen_in -= dt;
+        if self.listen_in <= 0.0 {
+            self.listen_in = LISTEN_EVERY;
+            let _ = self.to_world.send(Cmd::Listen(eye.to_array()));
+            self.listen_biome = self.terrain.column(eye.x as i32, eye.z as i32, 0).biome;
+        }
+        let scene = orvale_core::sound::Scene {
+            dt,
+            biome: self.listen_biome,
+            hour: self.sky.time.hour() as f32,
+            season: self.sky.time.season(&self.sky.cal),
+            eye_y: eye.y,
+            open: self.surround.open,
+            water: self.surround.water,
+            leaves: self.surround.leaves,
+            underwater: self.surround.underwater,
+        };
+        let mut cues = std::mem::take(&mut self.step_cues);
+        cues.clear();
+        self.ambience.update(&scene, &mut cues);
+        for cue in &cues {
+            self.play_cue(*cue);
+        }
+        self.step_cues = cues;
+    }
+
     /// Plays one footstep cue at the World level times its own, at its pan. Nothing in a capture run.
     fn play_cue(&mut self, cue: orvale_core::sound::Cue) {
         if self.capture.is_some() {

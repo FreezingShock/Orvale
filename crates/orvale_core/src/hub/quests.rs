@@ -362,7 +362,7 @@ fn goal_view(p: &Profile, g: Goal) -> GoalView {
         },
         Skill(skill, need) => GoalView {
             label: format!("{} level", skill.name()),
-            have: skills::level(&p.buttons, skill).min(need),
+            have: skills::level(p, skill).min(need),
             need,
             item: None,
             sprite: skill.sprite(),

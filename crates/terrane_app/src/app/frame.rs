@@ -193,6 +193,7 @@ impl App {
                         | Ok(Msg::Target(_))
                         | Ok(Msg::Pending(_))
                         | Ok(Msg::Feet(..))
+                        | Ok(Msg::Surround(_))
                 )) as u32;
             match received {
                 Ok(Msg::Pending(blocks)) => gpu.pool.set_pending(blocks),
@@ -274,6 +275,7 @@ impl App {
                     }
                 }
                 Ok(Msg::Feet(ground, at_feet)) => self.feet_blocks = (ground, at_feet),
+                Ok(Msg::Surround(found)) => self.surround = found,
                 Ok(Msg::Target(target)) => {
                     self.aimed = target;
                     gpu.set_outline(
@@ -513,7 +515,13 @@ impl App {
                 // w: the night sky's fast path (atmosphere.wgsl, star_layer), on unless TERRANE_STARS_FAST=0.
                 static FAST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
                 let mut o = self.light.origin();
-                o[3] = if *FAST.get_or_init(|| std::env::var("TERRANE_STARS_FAST").map_or(true, |v| v != "0")) { 1.0 } else { 0.0 };
+                o[3] = if *FAST
+                    .get_or_init(|| std::env::var("TERRANE_STARS_FAST").map_or(true, |v| v != "0"))
+                {
+                    1.0
+                } else {
+                    0.0
+                };
                 o
             },
         };
@@ -1271,6 +1279,7 @@ impl App {
             self.walk_sounds(dt);
         }
         self.update_health(dt);
+        self.ambient_sounds(dt);
         // Sounds the Hud asked for this frame, and a hotbar change (the slot is read here, so every way of changing it
         // plays the same sound).
         let slot = self.profile.hotbar.selected();
