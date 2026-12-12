@@ -772,6 +772,9 @@ impl App {
                 arc,
                 &pinned.unwrap_or_else(|| self.character.attack.beat()),
             );
+            if let Some(nock) = self.nock_pieces(pinned.is_some()) {
+                crate::hud::model::draw_nock(frame, m, true, &nock);
+            }
             self.character.tip = Some(crate::hud::model::held_tip(stack, m));
         }
     }
@@ -918,6 +921,9 @@ impl App {
                             0.0,
                             &self.character.attack.beat(),
                         );
+                        if let Some(nock) = self.nock_pieces(false) {
+                            crate::hud::model::draw_nock(&mut frame, m, false, &nock);
+                        }
                         self.character.tip = Some(crate::hud::model::held_tip(stack, m));
                         if stroke {
                             let t = &mut self.character.trail;
@@ -3350,6 +3356,24 @@ impl App {
         bow::ARROWS
             .iter()
             .find(|a| self.profile.inventory.count(a.key) > 0)
+    }
+
+    /// The arrow nocked on the bow in the hand while it is drawn (or, for a capture pinned mid-move, drawn about
+    /// three quarters), in the bow model's frame.
+    pub(super) fn nock_pieces(&self, pinned: bool) -> Option<Vec<orvale_core::item_look::Piece>> {
+        let def = self.held_bow()?;
+        let pull = match (self.character.bow.held, pinned) {
+            (Some(t), _) => bow::pull(def, t),
+            (None, true) => 0.75,
+            _ => return None,
+        };
+        let head = self
+            .character
+            .bow
+            .loaded
+            .or_else(|| bow::ARROWS.first())
+            .map_or(bow::FLINT_ARROW.head, |a| a.head);
+        Some(orvale_core::item_forge::bow_nock(&def.look, head, pull))
     }
 
     /// How many arrows the bag holds of the kind a drawn bow would loose (for the reticle's count).

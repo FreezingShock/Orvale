@@ -225,6 +225,11 @@ fn finish(v: Vec<Vox>) -> Vec<Piece> {
 
 /// Builds a model from an upright pattern (row 0 at the top) in a swatch. See the module notes for the roles.
 pub fn extrude(pattern: &[&str], sw: &Swatch) -> Vec<Piece> {
+    finish(extrude_vox(pattern, sw))
+}
+
+/// `extrude`'s voxels, before they are made into centred pieces.
+fn extrude_vox(pattern: &[&str], sw: &Swatch) -> Vec<Vox> {
     let rows = pattern.len() as i32;
     let at = |x: i32, y: i32| -> u8 {
         if x < 0 || y < 0 || y >= rows {
@@ -327,7 +332,7 @@ pub fn extrude(pattern: &[&str], sw: &Swatch) -> Vec<Piece> {
             }
         }
     }
-    finish(v)
+    v
 }
 
 /// A pickaxe of a tier, 1 to 8.
@@ -363,8 +368,12 @@ pub fn hoe(tier: u8) -> Vec<Piece> {
 /// A bow from its row in `crate::bow`: a curved wooden stave with a grip, a taut string down the right side. Its
 /// colours come from the row, so a new bow is a new row and no new drawing code unless it wants its own shape.
 pub fn bow(look: &crate::bow::BowLook) -> Vec<Piece> {
+    extrude(BOW, &bow_swatch(look))
+}
+
+fn bow_swatch(look: &crate::bow::BowLook) -> Swatch {
     // The string is the `K` role, one voxel deep, so it reads as a thread and not a slab.
-    let sw = Swatch {
+    Swatch {
         deep: look.wood_dark,
         base: look.wood,
         light: look.wood,
@@ -373,8 +382,58 @@ pub fn bow(look: &crate::bow::BowLook) -> Vec<Piece> {
         handle: look.grip,
         handle_dark: look.grip,
         ..*swatch(1)
+    }
+}
+
+/// The arrow nocked on a drawn bow, in the bow model's own frame (so it is drawn with the bow's matrix): its tail on
+/// the string, which it pulls back by `pull` (0 to 1), its head past the bow's belly.
+pub fn bow_nock(look: &crate::bow::BowLook, head: [u8; 3], pull: f32) -> Vec<Piece> {
+    let raw = |v: &Vox| {
+        let lo = v.at.map(|c| c as f32 * CELL);
+        Piece {
+            min: lo,
+            max: [lo[0] + CELL, lo[1] + CELL, lo[2] + CELL],
+            rgb: v.rgb,
+            glow: v.glow,
+        }
     };
-    extrude(BOW, &sw)
+    let bow: Vec<Piece> = extrude_vox(BOW, &bow_swatch(look))
+        .iter()
+        .map(raw)
+        .collect();
+    let (lo, hi) = crate::item_look::bounds(&bow);
+    let c = [
+        (lo[0] + hi[0]) / 2.0,
+        (lo[1] + hi[1]) / 2.0,
+        (lo[2] + hi[2]) / 2.0,
+    ];
+    // The arrow lies along the bow's x axis, tail toward the string (x = 13), tip toward the belly.
+    let tail = 13.0 + 3.0 * pull.clamp(0.0, 1.0);
+    let rows = ARROW.len() as i32;
+    let mut out = Vec::new();
+    for (row, line) in ARROW.iter().enumerate() {
+        for (px, ch) in line.bytes().enumerate() {
+            let rgb = match ch {
+                b'M' => head,
+                b'H' => [0xB2, 0x7E, 0x4A],
+                b'W' => [0xD8, 0x5E, 0x50],
+                _ => continue,
+            };
+            let x = (tail as i32) - (rows - 1) + row as i32;
+            let y = 8 + 7 - px as i32;
+            let mut p = raw(&Vox {
+                at: [x, y, 0],
+                rgb,
+                glow: false,
+            });
+            for i in 0..3 {
+                p.min[i] -= c[i];
+                p.max[i] -= c[i];
+            }
+            out.push(p);
+        }
+    }
+    out
 }
 
 const BOW: &[&str] = &[

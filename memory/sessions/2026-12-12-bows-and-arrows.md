@@ -19,10 +19,15 @@
 - `mobbench` before/after, same box: night fight 5.7 -> 5.1 us, 48 sheep 11.5 -> 10.7 us (noise; no cost).
 - Screenshots in /mnt/project-files/bows/.
 
+## Follow-up (same branch, coordinator's ask)
+- Arrow nocked on the drawn bow in the hand (`item_forge::bow_nock`, `hud::model::draw_nock`, pulled back with the draw),
+  bow held upright in the third-person draw (`wrist` 0.2). Sounds not added: `sound/` is the sound owner's; hook points
+  are the stage-up and pickup spots in `bow_frame` (app/character.rs).
+
 ## Not verified
 - Nothing seen moving at a real frame rate; the smooth flight rests on the tick-interpolation the skeleton arrows already
   use. No GPU check. Draw pose and reticle are first guesses; third person draw looks plain.
-- No sound for the draw or pickup (only the existing BowShoot on release). No arrow in the hand while drawing.
+- No sound for the draw or pickup (only the existing BowShoot on release). (Arrow in hand now added.)
 - Mac not built here.
 
 ## Next

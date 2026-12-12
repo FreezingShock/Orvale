@@ -857,6 +857,21 @@ pub fn draw_held(
     m
 }
 
+/// Extra pieces drawn with a held item's matrix `m` (as `draw_held` returned it): the arrow nocked on a drawn bow.
+pub fn draw_nock(frame: &mut Frame, m: Mat4, first: bool, pieces: &[item_look::Piece]) {
+    let bx: Vec<Bx> = pieces
+        .iter()
+        .map(|p| Bx {
+            min: p.min,
+            max: p.max,
+            rgb: p.rgb,
+            glow: p.glow,
+        })
+        .collect();
+    let layer = if first { Layer::Hand } else { Layer::World };
+    frame.boxes_faces(layer, m, &bx, None, 255);
+}
+
 /// Where `draw_held` puts a held item on a figure (third person), without drawing it.
 pub fn held_world_matrix(stack: &Stack, arm: Mat4, unit: f32, beat: &Beat) -> Mat4 {
     held_matrix(&held_mesh(stack), arm, unit, None, 0.0, beat)
