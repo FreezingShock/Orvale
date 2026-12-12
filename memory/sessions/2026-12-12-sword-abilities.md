@@ -27,6 +27,9 @@
 ## Follow-up (sounds)
 - After #1051: cast sounds `Event::ArcCleave`/`Frostfall`/`Wildstep` in `sword_ability()`, `Event::Fizzle` in `fizzle()`. Build clean, terrane_app tests pass, `sword_abilities.input` 5/5 PASS. Not heard (headless run has no audio).
 
+## Follow-up (tooltip icons)
+- After #1057: `Ability.icon` (Arclight E029, Frostfall E006, Wildstep E022, drawn gold) and chat-tagged descriptions (&b blocks, &a durations, &e percentages, &d effects, never &f). Test `icons_are_real_glyphs_and_text_never_goes_white`. Checked with a `hud_tip_ability` capture (TERRANE_TIP_EXPAND=1).
+
 ## Not verified
 - Not seen on a real GPU (PC or Mac). Not played by hand; live timing of the cleave crescent only seen in presets.
 - No sounds yet (sound thread owns them); no damage (no creatures).

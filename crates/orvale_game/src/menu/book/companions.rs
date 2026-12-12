@@ -30,6 +30,9 @@ const BIG: f32 = 56.0;
 const ROW_H: f32 = 17.0;
 /// How fast a companion slides to its new place (seconds).
 const SLIDE_TIME: f32 = 0.18;
+/// The options block under the side column: a hairline, then one row per option.
+const OPT_ROW: f32 = 16.0;
+const OPTS_H: f32 = 7.0 + 2.0 * OPT_ROW;
 /// The gold of the ring round the companion at your side.
 const SIDE_GOLD: Rgb = [0xF6, 0xCB, 0x52];
 
@@ -72,9 +75,14 @@ pub fn view(
     pen_view(ui, hud, profile, x0, top, bottom, cas.at(1));
     let side = Rect::from_min_max(
         Pos2::new(x0 + PEN_W + GAP_X, top),
-        Pos2::new(x0 + PEN_W + GAP_X + SIDE_W, bottom - 6.0),
+        Pos2::new(x0 + PEN_W + GAP_X + SIDE_W, bottom - 6.0 - OPTS_H),
     );
     side_view(ui, profile, side, cas.at(2));
+    let opts = Rect::from_min_max(
+        Pos2::new(side.left(), side.bottom()),
+        Pos2::new(side.right(), bottom - 6.0),
+    );
+    options_view(ui, profile, opts, cas.at(2));
     footer(ui, inner, BookPage::Main, nav, cas.at(3));
 }
 
@@ -348,7 +356,8 @@ fn side_view(ui: &Ui, profile: &Profile, r: Rect, b: Beat) {
     let mut y = big.bottom() + 6.0;
     let rows = summed(c, level);
     for (stat, value) in &rows {
-        if y + ROW_H > r.bottom() - ROW_H {
+        // Room is kept for the perks line, which can wrap to two lines on a short window.
+        if y + ROW_H > r.bottom() - 2.0 * ROW_H {
             break;
         }
         let rgb = orvale_core::profile_page::tint(stat.info().name);
@@ -386,7 +395,7 @@ fn side_view(ui: &Ui, profile: &Profile, r: Rect, b: Beat) {
         theme::CREAM,
     );
     p.galley(
-        Pos2::new(r.left(), y.min(r.bottom() - ROW_H) + 1.0),
+        Pos2::new(r.left(), y.min(r.bottom() - g.size().y) + 1.0),
         g,
         Color32::WHITE,
     );
@@ -402,4 +411,78 @@ fn summed(c: &Companion, level: u32) -> Vec<(Stat, f32)> {
         }
     }
     rows
+}
+
+/// The world options for the companion at your side, one row each: label on the left, choices on the right, the
+/// picked one gold, a hovered one lighter gold, the rest gray (the Options rows' rule). They change at once and are
+/// saved with the pen (`companion::Show`).
+fn options_view(ui: &mut Ui, profile: &mut Profile, r: Rect, b: Beat) {
+    let p = faded(ui.painter(), b);
+    let r = r.translate(Vec2::new(0.0, b.rise));
+    p.line_segment(
+        [
+            Pos2::new(r.left(), r.top() + 3.0),
+            Pos2::new(r.right(), r.top() + 3.0),
+        ],
+        Stroke::new(1.0, col(theme::RULE, 0.8)),
+    );
+    let show = &mut profile.companions.show;
+    // (label, choices, the value, whether the first choice means true). Size stores `small`, so its first is false.
+    let rows: [(&str, [&str; 2], &mut bool, bool); 4] = [
+        ("World", ["Shown", "Hidden"], &mut show.visible, true),
+        ("Side", ["Right", "Left"], &mut show.right, true),
+        ("Size", ["Normal", "Small"], &mut show.small, false),
+        ("Motion", ["Bob", "Still"], &mut show.bob, true),
+    ];
+    // Two options to a row, each in half the column, so the block costs two rows of the side column, not four.
+    let half = (r.width() - 16.0) / 2.0;
+    let font = body_font(11.5);
+    for (i, (label, choices, value, first_is_true)) in rows.into_iter().enumerate() {
+        let left = r.left() + (i % 2) as f32 * (half + 16.0);
+        let y = r.top() + 7.0 + OPT_ROW * ((i / 2) as f32 + 0.5);
+        plate::text(
+            &p,
+            Pos2::new(left, y),
+            Align2::LEFT_CENTER,
+            label,
+            font.clone(),
+            theme::FAINT,
+            1.0,
+        );
+        let mut x = left + half;
+        for (ci, text) in choices.iter().enumerate().rev() {
+            let means = (ci == 0) == first_is_true;
+            let w = p
+                .layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE)
+                .size()
+                .x;
+            let hit =
+                Rect::from_min_max(Pos2::new(x - w - 3.0, y - 7.0), Pos2::new(x + 2.0, y + 7.0));
+            let resp = ui.interact(
+                hit,
+                ui.id().with(("companion_opt", i, ci)),
+                egui::Sense::click(),
+            );
+            if resp.clicked() {
+                *value = means;
+            }
+            let ink = if *value == means {
+                theme::EMBER
+            } else if resp.hovered() {
+                theme::GLOW
+            } else {
+                theme::STONE
+            };
+            plate::text(
+                &p,
+                Pos2::new(x, y),
+                Align2::RIGHT_CENTER,
+                text,
+                font.clone(),
+                ink,
+                1.0,
+            );
+            x -= w + 8.0;
+        }
+    }
 }

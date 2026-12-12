@@ -46,6 +46,9 @@ pub struct Ability {
     pub mana: Option<u32>,
     /// Base damage the ability deals. None = no damage line.
     pub damage: Option<f32>,
+    /// The ability's own icon in the title row: a glyph code (`glyphs.rs`) and its colour. None = the generic
+    /// ability glyph `E002` in gold.
+    pub icon: Option<(String, crate::theme::Rgb)>,
 }
 
 /// The content of a stack's tooltip. Pure, so it can be tested.
@@ -178,6 +181,15 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         }
         tags.push(section.name.to_uppercase());
     }
+    // The prefix's use case sits under the stats, with its grade.
+    if let Some(px) = gear.prefix.and_then(data::prefix) {
+        lines.push(format!(
+            "{} reforge ({}): {}",
+            px.name,
+            px.grade.name(),
+            px.blurb
+        ));
+    }
     // A reforge prefix becomes part of the title, not a label.
     let name = match gear.prefix {
         Some(prefix) => {
@@ -207,6 +219,8 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
             cooldown_s: Some(a.cooldown),
             mana: Some(a.mana),
             damage: Some(a.damage as f32),
+            // The tooltip draws the ability icon gold (Nate, 12 Dec).
+            icon: Some((a.icon.into(), [0xFF, 0xAA, 0x00])),
         }),
         lore: None,
     })

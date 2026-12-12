@@ -217,6 +217,8 @@ struct App {
     fall: orvale_core::health::Fall,
     /// The bag, hotbar and equipment the HUD and the Pack use.
     profile: orvale_core::gameplay::profile::Profile,
+    /// The companion at your side, floating beside the player in the world (see `follow.rs` and `pet_draw`).
+    pet: crate::hud::model::Pet,
     /// Writes the player's save for the open world (see `persist.rs`).
     save: orvale_core::save::Saver,
     /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
@@ -306,6 +308,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         std::process::exit(2);
     }
     let keymap = crate::keys::Map::from_settings(&settings);
+    keymap.publish();
     crate::startup::mark("plan");
     let mut app = App {
         seed,
@@ -404,6 +407,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         vitals: Default::default(),
         fall: Default::default(),
         profile: crate::hud::fresh_profile(),
+        pet: Default::default(),
         save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
         hud_panels: Vec::new(),
         ui_hidden: false,
@@ -795,6 +799,7 @@ impl App {
     fn apply_settings(&mut self, before: &Settings) {
         let now = self.settings.clone();
         self.input.map = crate::keys::Map::from_settings(&now);
+        self.input.map.publish();
         crate::render::set_assemble(now.seed_switch == 1);
         let on_battery = self.on_battery;
         if now.effective_leaf_quality(now.saver_on(on_battery))
@@ -1384,6 +1389,46 @@ impl App {
         Ok(item.name)
     }
 
+    /// `/enchant`: puts an enchant at any level on the item in the selected hotbar slot (`enchant::force`). An empty
+    /// `key` with level 0 is `/enchant clear`. `level` None is the enchant's in-game max.
+    pub(super) fn enchant_held(&mut self, key: &str, level: Option<u8>) -> Result<String, String> {
+        use orvale_core::gameplay::enchant;
+        use orvale_core::gameplay::inventory::Stack;
+        let slot = self
+            .profile
+            .hotbar
+            .binding(self.profile.hotbar.selected())
+            .ok_or_else(|| "The selected hotbar key has no slot.".to_string())?;
+        let Some(Stack::Gear(mut gear)) = self.profile.inventory.get(slot).cloned() else {
+            return Err("Hold a tool, weapon or piece of gear to enchant it.".into());
+        };
+        let line = if key.is_empty() {
+            gear.enchants.clear();
+            "Took every enchant off the held item.".to_string()
+        } else {
+            let max = enchant::def(key)
+                .ok_or_else(|| format!("No enchant called {key}."))?
+                .max;
+            let level = level.unwrap_or(max);
+            let d = enchant::force(&mut gear, key, level)
+                .ok_or_else(|| format!("No enchant called {key}."))?;
+            if level == 0 {
+                format!("Took {} off the held item.", d.name)
+            } else {
+                format!(
+                    "Enchanted the held item with {} {} (in-game max {}).",
+                    d.name,
+                    enchant::numeral(level),
+                    enchant::numeral(d.peak())
+                )
+            }
+        };
+        self.profile
+            .inventory
+            .set_slot(slot, Some(Stack::Gear(gear)));
+        Ok(line)
+    }
+
     pub(super) fn give_material(&mut self, text: &str, n: u32) -> Result<&'static str, String> {
         use orvale_core::gameplay::inventory::{find_giveable, InvError};
         let item = find_giveable(text).ok_or_else(|| format!("No item called {text}."))?;
@@ -1396,6 +1441,19 @@ impl App {
 
     /// Puts one of `text` (gear or a material, by name) on the selected hotbar key, replacing what was there. Scripted
     /// input's `wield`.
+    /// A script's `side <item>`: the companion goes in the pen (if it is not there) and to the player's side.
+    pub(super) fn script_side(&mut self, key: &str) -> bool {
+        let Some(c) = orvale_core::gameplay::companion::of(key) else {
+            return false;
+        };
+        let key = c.key;
+        let pen = &mut self.profile.companions;
+        if !pen.items().iter().any(|g| g.item == key) {
+            let _ = pen.insert(orvale_core::gameplay::item::Gear::new(key));
+        }
+        pen.set_active(key)
+    }
+
     pub(super) fn wield(&mut self, text: &str) -> Result<&'static str, String> {
         use orvale_core::gameplay::data;
         use orvale_core::gameplay::inventory::{find_giveable, Stack};

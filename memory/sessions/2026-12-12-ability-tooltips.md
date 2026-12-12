@@ -16,3 +16,10 @@
 
 ## Next
 - Swords thread exposes `orvale_core::sword_ability::of(key)`; whichever PR lands second adds the `ability:` line in `gear_content` and relaxes the `no_item_has_sockets_abilities_or_lore_yet` test.
+
+## Part 2 (Nate, 02:05 UTC)
+- Ability title: icon (per-ability glyph via `tip::Ability.icon`) always in the name's gold; trigger is a key cap in the pixel font showing the live bind of `Action::SwordAbility` (`keys::live_label`, published by `Map::publish` at start and on settings apply).
+- Shift toggle moved onto the ability divider, centred: `[+]/[-] [SHIFT]` key caps in the pixel font.
+- Values (digits, %, s, commas, +/-) in rich text draw in Micro 5 (`number_at`).
+- Description highlights never white; colour mockup tags live in TERRANE_TIP_DEMO=2/3/4. Swords thread adds the tags and icon codes to `sword_ability`.
+- Verified: build, boundary test, lavapipe captures (/mnt/project-files/ability-tooltips/v2_*.png). Not verified: live rebinding shown in a tooltip.
