@@ -225,6 +225,11 @@ fn finish(v: Vec<Vox>) -> Vec<Piece> {
 
 /// Builds a model from an upright pattern (row 0 at the top) in a swatch. See the module notes for the roles.
 pub fn extrude(pattern: &[&str], sw: &Swatch) -> Vec<Piece> {
+    finish(extrude_vox(pattern, sw))
+}
+
+/// `extrude`'s voxels, before they are made into centred pieces.
+fn extrude_vox(pattern: &[&str], sw: &Swatch) -> Vec<Vox> {
     let rows = pattern.len() as i32;
     let at = |x: i32, y: i32| -> u8 {
         if x < 0 || y < 0 || y >= rows {
@@ -327,7 +332,7 @@ pub fn extrude(pattern: &[&str], sw: &Swatch) -> Vec<Piece> {
             }
         }
     }
-    finish(v)
+    v
 }
 
 /// A pickaxe of a tier, 1 to 8.
@@ -359,6 +364,183 @@ pub fn hoe(tier: u8) -> Vec<Piece> {
     let t = tier.clamp(1, 8);
     extrude(HOE[(t - 1) as usize], swatch(t))
 }
+
+/// A bow from its row in `crate::bow`: a curved wooden stave with a grip, a taut string down the right side. Its
+/// colours come from the row, so a new bow is a new row and no new drawing code unless it wants its own shape.
+pub fn bow(look: &crate::bow::BowLook) -> Vec<Piece> {
+    extrude(BOW, &bow_swatch(look))
+}
+
+fn bow_swatch(look: &crate::bow::BowLook) -> Swatch {
+    // The string is the `K` role, one voxel deep, so it reads as a thread and not a slab.
+    Swatch {
+        deep: look.wood_dark,
+        base: look.wood,
+        light: look.wood,
+        shine: look.wood,
+        dark: look.string,
+        handle: look.grip,
+        handle_dark: look.grip,
+        ..*swatch(1)
+    }
+}
+
+/// The bow's raw voxels, the centre of their bounds, and a function to make a raw voxel into a piece in the bow's
+/// centred frame. The frame and the string are drawn apart (`bow_frame`, `bow_string`) so the string can bend.
+fn bow_raw(look: &crate::bow::BowLook) -> (Vec<Vox>, [f32; 3]) {
+    let v = extrude_vox(BOW, &bow_swatch(look));
+    let pieces: Vec<Piece> = v.iter().map(|x| vox_piece(x)).collect();
+    let (lo, hi) = crate::item_look::bounds(&pieces);
+    let c = [
+        (lo[0] + hi[0]) / 2.0,
+        (lo[1] + hi[1]) / 2.0,
+        (lo[2] + hi[2]) / 2.0,
+    ];
+    (v, c)
+}
+
+fn vox_piece(v: &Vox) -> Piece {
+    let lo = v.at.map(|c| c as f32 * CELL);
+    Piece {
+        min: lo,
+        max: [lo[0] + CELL, lo[1] + CELL, lo[2] + CELL],
+        rgb: v.rgb,
+        glow: v.glow,
+    }
+}
+
+fn shifted(mut p: Piece, c: [f32; 3]) -> Piece {
+    for i in 0..3 {
+        p.min[i] -= c[i];
+        p.max[i] -= c[i];
+    }
+    p
+}
+
+/// The bow without its string, centred as `bow` is: what the hand holds (the string is `bow_string`).
+pub fn bow_frame(look: &crate::bow::BowLook) -> Vec<Piece> {
+    let (v, c) = bow_raw(look);
+    v.iter()
+        .filter(|x| x.rgb != look.string)
+        .map(|x| shifted(vox_piece(x), c))
+        .collect()
+}
+
+/// The string, in the bow model's frame: straight at `pull` 0, drawn back into a V to the nock as `pull` grows to 1.
+/// With `nocked`, an arrow lies along the bow's x axis from the nock, head toward the belly (past the grip).
+pub fn bow_string(
+    look: &crate::bow::BowLook,
+    head: [u8; 3],
+    pull: f32,
+    nocked: bool,
+) -> Vec<Piece> {
+    let (_, c) = bow_raw(look);
+    let pull = pull.clamp(0.0, 1.0);
+    let nock = 13.0 + 5.0 * pull;
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    let mut put = |at: [i32; 3], rgb: Rgb, out: &mut Vec<Piece>| {
+        if seen.insert(at) {
+            out.push(shifted(
+                vox_piece(&Vox {
+                    at,
+                    rgb,
+                    glow: false,
+                }),
+                c,
+            ));
+        }
+    };
+    // From each tip (13, 15) and (13, 0) to the nock at (nock, 7.5): sample finely and snap to the grid.
+    for tip_y in [15.0_f32, 0.0] {
+        for i in 0..=40 {
+            let t = i as f32 / 40.0;
+            let x = 13.0 + (nock - 13.0) * t;
+            let y = tip_y + (7.5 - tip_y) * t;
+            put(
+                [x.round() as i32, y.floor() as i32, 0],
+                look.string,
+                &mut out,
+            );
+        }
+    }
+    if nocked {
+        let rows = ARROW.len() as i32;
+        for (row, line) in ARROW.iter().enumerate() {
+            for (px, ch) in line.bytes().enumerate() {
+                let rgb = match ch {
+                    b'M' => head,
+                    b'H' => [0xB2, 0x7E, 0x4A],
+                    b'W' => [0xD8, 0x5E, 0x50],
+                    _ => continue,
+                };
+                let x = nock.round() as i32 - (rows - 1) + row as i32;
+                let y = 8 + 7 - px as i32;
+                put([x, y, 0], rgb, &mut out);
+            }
+        }
+    }
+    out
+}
+
+const BOW: &[&str] = &[
+    "...........MMK..",
+    ".........MMMMK..",
+    "........MMM..K..",
+    ".......MMM...K..",
+    ".......MM....K..",
+    "......MM.....K..",
+    "......MM.....K..",
+    "......HH.....K..",
+    "......HH.....K..",
+    "......MM.....K..",
+    "......MM.....K..",
+    ".......MM....K..",
+    ".......MMM...K..",
+    "........MMM..K..",
+    ".........MMMMK..",
+    "...........MMK..",
+];
+
+/// An arrow: a pointed head, a wooden shaft and a tail of feathers (wool tufts), in the bow's colours.
+pub fn arrow(head: [u8; 3]) -> Vec<Piece> {
+    let sw = Swatch {
+        deep: [head[0] / 2, head[1] / 2, head[2] / 2],
+        base: head,
+        light: head,
+        shine: [
+            head[0].saturating_add(40),
+            head[1].saturating_add(40),
+            head[2].saturating_add(40),
+        ],
+        dark: [0x4E, 0x34, 0x3E],
+        handle: [0xB2, 0x7E, 0x4A],
+        handle_dark: [0x8A, 0x62, 0x3A],
+        // Red fletching, as the arrow in flight has it, so it can be followed against the sky.
+        wrap: [0xD8, 0x5E, 0x50],
+        wrap_dark: [0xB0, 0x48, 0x40],
+        ..*swatch(1)
+    };
+    extrude(ARROW, &sw)
+}
+
+const ARROW: &[&str] = &[
+    ".......M........",
+    "......MMM.......",
+    "......MMM.......",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    "......WHW.......",
+    "......WHW.......",
+    ".....WW.WW......",
+    ".....W...W......",
+];
 
 /// A sickle in iron: a crescent blade on a wrapped handle.
 pub fn sickle() -> Vec<Piece> {

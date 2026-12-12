@@ -651,6 +651,8 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
         }
         // A book gives nothing while it is carried: its enchants only count once they are on a piece.
         Layer::Book => Vec::new(),
+        // A bow adds no stats: Strength scales its arrows' damage.
+        Layer::Bow => Vec::new(),
         // A companion's lines at level 1; its level and perks come from the pen (`companion_parts`).
         Layer::Companion => crate::gameplay::companion::of(def.key).map_or(Vec::new(), |c| {
             c.stats.iter().map(|&(s, a, _)| (s, a)).collect()

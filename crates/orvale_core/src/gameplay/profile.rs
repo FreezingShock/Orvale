@@ -37,7 +37,8 @@ impl Equipment {
             super::item::Layer::Break(_)
             | super::item::Layer::Talisman
             | super::item::Layer::Companion
-            | super::item::Layer::Book => return Err(EquipError::NotWearable),
+            | super::item::Layer::Book
+            | super::item::Layer::Bow => return Err(EquipError::NotWearable),
             super::item::Layer::Accessory(slot) => &mut self.accessories[slot.index()],
         };
         Ok(slot.replace(gear))

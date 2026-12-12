@@ -1,0 +1,38 @@
+# Bows and arrows (12 Dec 2026)
+
+## Made
+- `orvale_core::bow`: data-driven bows and arrow kinds (one Oak Bow, one Arrow), `shot()`, stage and pull helpers, tests.
+- Items: `Layer::Bow` (every exhaustive match updated), `bow_item`, arrow material, recipes (bow: 3 sticks + 2 wool; 4
+  arrows: stick + cobble + wool), rarity, forge icons and held models (`item_forge::bow`, `arrow`).
+- Arrows: `creatures::arrow` now has owners (skeleton or player), per-arrow damage, knock, crit, gravity; player arrows hit
+  the first creature, 50% survive and can be picked up; caps 24 skeleton and 32 player arrows. Skeleton shots read the bow
+  row, so their numbers are unchanged. Trail motes now fill the previous tick, never ahead of the head.
+- App: right-click draws (`BOW_DRAW` held pose, 3 stages, glint per stage, walk slowed), release looses, reticle with
+  closing ticks and three pips, "No arrows to draw" notice, pickup on walking over arrows. Code in `app/character.rs`
+  (a new app file naming the game fails the boundary guard).
+- Presets `mob_bow`, plus the existing `hand_hold_*` and `combat_bow` work for the new items; script `bow_draw_fire.input`.
+
+## Verified (and how)
+- `cargo test --release -p orvale_core` 947 pass (new: stages, shot, player arrow hit, skeleton ignores creatures, stage
+  ordering, pickup, cap); `terrane_core` incl. boundaries pass; `terrane_app` 346 pass.
+- Scripted run (lavapipe, seed 7): tap too short keeps the arrow (8), a full draw looses one (7), reticle visible.
+- `mobbench` before/after, same box: night fight 5.7 -> 5.1 us, 48 sheep 11.5 -> 10.7 us (noise; no cost).
+- Screenshots in /mnt/project-files/bows/.
+
+## Follow-up (same branch, coordinator's ask)
+- Arrow nocked on the drawn bow in the hand (`item_forge::bow_nock`, `hud::model::draw_nock`, pulled back with the draw),
+  bow held upright in the third-person draw (`wrist` 0.2). Sounds not added: `sound/` is the sound owner's; hook points
+  are the stage-up and pickup spots in `bow_frame` (app/character.rs).
+
+## Not verified
+- Nothing seen moving at a real frame rate; the smooth flight rests on the tick-interpolation the skeleton arrows already
+  use. No GPU check. Draw pose and reticle are first guesses; third person draw looks plain.
+- No sound for the draw or pickup (only the existing BowShoot on release). (Arrow in hand now added.)
+- Mac not built here.
+
+## Next
+- Nate's answers on the open scope defaults (pickup rate, recipes, crit numbers); a feel pass on a GPU.
+- Nocked arrow in the hand, draw and pickup sounds, enchants for bows, more bows (one table row each).
+
+## Sounds (after #1105)
+Wired BowDraw (stage 1 and 2), BowFull (stage 3) at each stage-up, ArrowPickup on pickup (all unpanned via `own_sound`), ArrowThud at the creature on an arrow hit. Not heard; headless runs are silent.

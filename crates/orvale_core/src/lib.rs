@@ -11,6 +11,7 @@ pub mod block_art;
 pub mod block_info;
 pub mod blocks;
 pub mod book_forge;
+pub mod bow;
 pub mod breaking;
 pub mod buttons;
 pub mod calendar;

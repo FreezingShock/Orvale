@@ -529,7 +529,7 @@ fn arrows_fall_stick_in_blocks_and_go_after_a_while() {
         arrow::Arrow::aimed(1, [400.5, 62.5, 400.5], [410.5, 62.5, 400.5], [0.0; 2]).unwrap();
     let mut stuck = false;
     for _ in 0..60 {
-        if a.step(&mut w, None) == arrow::Flight::Stuck {
+        if a.step(&mut w, None, &[]) == arrow::Flight::Stuck {
             stuck = true;
             break;
         }
@@ -537,7 +537,7 @@ fn arrows_fall_stick_in_blocks_and_go_after_a_while() {
     assert!(stuck);
     assert!((a.pos[0] - 410.0).abs() < 0.5, "{:?}", a.pos);
     while !a.done() {
-        a.step(&mut w, None);
+        a.step(&mut w, None, &[]);
     }
     assert!(a.age > arrow::STUCK_TIME);
     // A long shot arcs: it rises before it falls, and still lands near the mark.
@@ -548,7 +548,7 @@ fn arrows_fall_stick_in_blocks_and_go_after_a_while() {
     let target = [425.2, 61.0, 400.2, 425.8, 62.8, 400.8];
     let mut hit = false;
     for _ in 0..90 {
-        if a.step(&mut open, Some(target)) == arrow::Flight::Hit {
+        if a.step(&mut open, Some(target), &[]) == arrow::Flight::Hit {
             hit = true;
             break;
         }
@@ -669,4 +669,134 @@ fn a_skeleton_warns_before_it_shoots_and_an_arrow_leaves_a_trail() {
     let shot = first(|e| matches!(e, Event::Shot { .. })).expect("no shot");
     assert!(nock < shot, "the glint comes first");
     assert!(ev.iter().any(|e| matches!(e, Event::Trail { .. })));
+}
+
+// ---- The player's arrows ----
+
+fn players_arrow(stage: usize, at: [f32; 3], dir: [f32; 3]) -> arrow::Arrow {
+    let shot = crate::bow::shot(
+        &crate::bow::OAK_BOW,
+        &crate::bow::FLINT_ARROW,
+        stage,
+        dir,
+        [0.0; 2],
+    );
+    arrow::Arrow::fired(shot, shot.damage, at, crate::bow::FLINT_ARROW.head)
+}
+
+#[test]
+fn a_players_arrow_reports_the_creature_it_reaches_and_passes_the_player() {
+    let mut w = Flat::meadow();
+    let mut c = Creatures::new(7);
+    let id = c
+        .summon(Kind::Sheep, [410.0, 61.0, 400.5], Fleece::Cream)
+        .unwrap();
+    let mut a = players_arrow(2, [400.5, 62.0, 400.5], [1.0, 0.0, 0.0]);
+    // The player's own box is in the way for a skeleton's arrow, never for theirs.
+    let me = [399.8, 60.0, 400.0, 401.2, 61.8, 401.0];
+    let body = c.get(id).unwrap().body.bounds();
+    let mut got = None;
+    for _ in 0..60 {
+        match a.step(&mut w, Some(me), &[(id, body)]) {
+            arrow::Flight::HitCreature(i) => {
+                got = Some(i);
+                break;
+            }
+            arrow::Flight::Hit => panic!("hit its own shooter"),
+            _ => {}
+        }
+    }
+    assert_eq!(got, Some(id));
+    assert!(a.crit && a.damage > crate::bow::OAK_BOW.stages[2].damage);
+}
+
+#[test]
+fn a_skeletons_arrow_ignores_creatures() {
+    let mut w = Flat::meadow();
+    let mut c = Creatures::new(7);
+    let id = c
+        .summon(Kind::Sheep, [410.0, 61.0, 400.5], Fleece::Cream)
+        .unwrap();
+    let body = c.get(id).unwrap().body.bounds();
+    let mut a =
+        arrow::Arrow::aimed(1, [400.5, 62.0, 400.5], [420.5, 62.0, 400.5], [0.0; 2]).unwrap();
+    for _ in 0..30 {
+        assert!(!matches!(
+            a.step(&mut w, None, &[(id, body)]),
+            arrow::Flight::HitCreature(_)
+        ));
+    }
+}
+
+#[test]
+fn draw_stages_fly_further_and_flatter() {
+    // Loosed level from high up, a fuller draw reaches ten blocks sooner and has dropped less by then.
+    let mut w = Flat::meadow();
+    let mut at_ten = Vec::new();
+    for stage in 0..3 {
+        let mut a = players_arrow(stage, [400.5, 90.0, 400.5], [1.0, 0.0, 0.0]);
+        let mut ticks = 0;
+        while a.pos[0] < 410.5 && ticks < 120 {
+            a.step(&mut w, None, &[]);
+            ticks += 1;
+        }
+        at_ten.push((ticks, a.pos[1]));
+    }
+    assert!(
+        at_ten[0].0 > at_ten[1].0 && at_ten[1].0 > at_ten[2].0,
+        "{at_ten:?}"
+    );
+    assert!(
+        at_ten[0].1 < at_ten[1].1 && at_ten[1].1 < at_ten[2].1,
+        "{at_ten:?}"
+    );
+    // Gravity bends the path: after a second the vertical speed is gravity's.
+    let mut a = players_arrow(1, [400.5, 90.0, 400.5], [1.0, 0.0, 0.0]);
+    for _ in 0..30 {
+        a.step(&mut w, None, &[]);
+    }
+    assert!(
+        (a.vel[1] + crate::bow::OAK_BOW.gravity).abs() < 0.6,
+        "{:?}",
+        a.vel
+    );
+}
+
+#[test]
+fn a_players_arrow_that_stuck_can_be_picked_up_once() {
+    let mut c = Creatures::new(7);
+    let mut a = players_arrow(1, [400.5, 61.5, 400.5], [1.0, 0.0, 0.0]);
+    a.stuck = true;
+    a.recover = true;
+    a.age = 1.0;
+    c.shoot(a);
+    // Out of reach: nothing. At the feet: one arrow, then none.
+    assert_eq!(c.collect_arrows([405.0, 61.0, 400.5]), 0);
+    assert_eq!(c.collect_arrows([400.0, 61.0, 400.5]), 1);
+    assert_eq!(c.collect_arrows([400.0, 61.0, 400.5]), 0);
+    assert_eq!(c.arrow_count(), 0);
+}
+
+#[test]
+fn only_so_many_player_arrows_stay_out() {
+    let mut c = Creatures::new(7);
+    for i in 0..arrow::PLAYER_CAP + 10 {
+        c.shoot(players_arrow(
+            0,
+            [400.0 + i as f32, 70.0, 400.0],
+            [1.0, 0.0, 0.0],
+        ));
+    }
+    assert_eq!(c.arrow_count(), arrow::PLAYER_CAP);
+}
+
+#[test]
+fn the_skeletons_shot_is_the_bows_own_stage() {
+    // A skeleton draws the oak bow to its `skeleton_stage`, so its arrow flies as that stage says.
+    let s = crate::bow::OAK_BOW.stages[crate::bow::OAK_BOW.skeleton_stage];
+    assert_eq!(arrow::SPEED, s.speed);
+    assert_eq!(arrow::GRAVITY, crate::bow::OAK_BOW.gravity);
+    let a = arrow::Arrow::aimed(1, [0.0; 3], [10.0, 0.0, 0.0], [0.0; 2]).unwrap();
+    let sp = (a.vel[0].powi(2) + a.vel[1].powi(2) + a.vel[2].powi(2)).sqrt();
+    assert!((sp - s.speed).abs() < 1e-3);
 }

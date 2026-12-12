@@ -88,6 +88,7 @@ pub fn named(name: &str) -> Option<(&'static [Move], &'static str)> {
         "sweep" => (&SLIDE_SWEEP, "iron_sword"),
         "stab" => (&CROUCH_STAB, "iron_sword"),
         "guard" => (&GUARD, "iron_sword"),
+        "bow" => (&BOW_DRAW, "oak_bow"),
         "pick" => (&PICK, "iron_pickaxe"),
         "axe" => (&AXE, "iron_axe"),
         "shovel" => (&SHOVEL, "iron_shovel"),
@@ -117,6 +118,16 @@ pub const GUARD: [Move; 1] = [Move {
     hit: (2.0, 2.0),
     chain_from: 2.0,
     hold_at: Some(0.5),
+}];
+
+/// Drawing a bow: right-click raises the bow out in front, held upright, and holds it there until the button is let
+/// go; the release plays the rest of the move, the bow arm kicking up a little as the string snaps.
+pub const BOW_DRAW: [Move; 1] = [Move {
+    seconds: 0.42,
+    keys: &BOW_DRAW_KEYS,
+    hit: (2.0, 2.0),
+    chain_from: 2.0,
+    hold_at: Some(0.55),
 }];
 
 const fn key(at: f32, ease: Ease, beat: Beat) -> Key {
@@ -552,6 +563,41 @@ const GUARD_KEYS: [Key; 3] = [
     END_SOFT,
 ];
 
+/// The draw: the bow arm reaches out, the string arm comes back toward the cheek.
+const BOW_DRAW_KEYS: [Key; 4] = [
+    START,
+    key(
+        0.55,
+        Ease::Out,
+        Beat {
+            arm: joint(1.45, 0.0, 0.0),
+            elbow: -0.9,
+            off: joint(1.2, 0.0, -0.4),
+            torso: joint(0.0, 0.0, 0.08),
+            lean: -0.03,
+            wrist: 0.2,
+            view_pos: [0.0, 0.08, -0.1],
+            view_rot: [0.12, -0.9, 0.55],
+            ..REST
+        },
+    ),
+    key(
+        0.75,
+        Ease::Out,
+        Beat {
+            arm: joint(1.55, 0.0, 0.0),
+            elbow: -0.9,
+            off: joint(1.2, 0.0, -0.4),
+            torso: joint(0.0, 0.0, 0.08),
+            wrist: 0.2,
+            view_pos: [0.0, 0.1, -0.12],
+            view_rot: [0.12, -0.9, 0.55],
+            ..REST
+        },
+    ),
+    END_SOFT,
+];
+
 // ---- Tools ---------------------------------------------------------------------------------------------------------
 
 /// A pick stroke: up over the shoulder, then down onto the point with the body behind it. `side` shifts the arc a
@@ -851,6 +897,7 @@ mod tests {
             ("sweep", &SLIDE_SWEEP),
             ("stab", &CROUCH_STAB),
             ("guard", &GUARD),
+            ("bow", &BOW_DRAW),
             ("pick", &PICK),
             ("axe", &AXE),
             ("shovel", &SHOVEL),

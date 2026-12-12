@@ -421,8 +421,22 @@ pub enum Event {
     /// A skeleton's bow is nearly drawn (a glint at `at`, a third of a second before the arrow leaves): the warning a
     /// player reads to dodge.
     Nock { at: [f32; 3] },
-    /// A flying arrow is at `at` (every tick), for its trail.
-    Trail { at: [f32; 3] },
+    /// A flying arrow is at `at` (every tick), having been at `prev` a tick ago, with this head colour, for its trail.
+    Trail {
+        at: [f32; 3],
+        prev: [f32; 3],
+        rgb: [u8; 3],
+    },
+    /// The player's arrow reached creature `id` at `at`, from `from` (where it flew from): the damage it carries
+    /// (already scaled by Strength), its knockback and whether it was a full-draw crit. The app lands the hit.
+    ArrowStrike {
+        id: u32,
+        damage: f32,
+        knock: f32,
+        crit: bool,
+        from: [f32; 3],
+        at: [f32; 3],
+    },
     /// An arrow went into a block at `at`.
     ArrowStuck { at: [f32; 3] },
     /// A burning hostile gives off flames (a puff every fifth of a second), at its middle.
@@ -558,6 +572,34 @@ impl Creatures {
     pub fn arrows(&self) -> impl Iterator<Item = ([f32; 3], [f32; 3])> + '_ {
         let alpha = self.alpha();
         self.arrows.iter().map(move |a| (a.shown(alpha), a.dir()))
+    }
+
+    /// The player looses `a` (from `Arrow::fired`). The oldest of the player's arrows goes if too many are out.
+    pub fn shoot(&mut self, a: arrow::Arrow) {
+        let mine = self.arrows.iter().filter(|a| a.is_players()).count();
+        if mine >= arrow::PLAYER_CAP {
+            if let Some(i) = self.arrows.iter().position(|a| a.is_players()) {
+                self.arrows.remove(i);
+            }
+        }
+        self.arrows.push(a);
+    }
+
+    /// The player at `feet` walks over their stuck arrows: each one that survived is picked up. Returns how many.
+    pub fn collect_arrows(&mut self, feet: [f32; 3]) -> u32 {
+        let mut n = 0;
+        self.arrows.retain(|a| {
+            let near = a.stuck
+                && a.recover
+                && a.is_players()
+                && a.age > 0.25
+                && (a.pos[0] - feet[0]).hypot(a.pos[2] - feet[2]) < arrow::PICKUP_REACH
+                && a.pos[1] > feet[1] - 0.8
+                && a.pos[1] < feet[1] + 2.2;
+            n += u32::from(near);
+            !near
+        });
+        n
     }
 
     /// Arrows alive now (tests and the bench).
@@ -738,21 +780,69 @@ impl Creatures {
         }
         // Arrows: fly, stick, or hit the player.
         let player = s.target.then(|| s.player_box());
+        let boxes: Vec<(u32, [f32; 6])> = if self.arrows.iter().any(|a| a.is_players()) {
+            self.list
+                .iter()
+                .filter(|c| c.alive())
+                .map(|c| (c.id, c.body.bounds()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut rng = self.rng;
+        let mut roll = move || {
+            rng = spawn::mix(rng);
+            (rng >> 40) as f32 / (1u64 << 24) as f32
+        };
         for a in self.arrows.iter_mut() {
-            match a.step(w, player) {
+            match a.step(w, player, &boxes) {
                 arrow::Flight::Hit => {
                     events.push(Event::PlayerHit {
                         kind: Kind::Skeleton,
-                        amount: a.damage(),
+                        amount: a.damage,
                         from: a.prev,
-                        knock: arrow::KNOCK,
+                        knock: a.knock,
                     });
                     a.age = f32::INFINITY;
                 }
-                arrow::Flight::Stuck => events.push(Event::ArrowStuck { at: a.pos }),
-                arrow::Flight::Flying => events.push(Event::Trail { at: a.pos }),
+                arrow::Flight::HitCreature(id) => {
+                    events.push(Event::ArrowStrike {
+                        id,
+                        damage: a.damage,
+                        knock: a.knock,
+                        crit: a.crit,
+                        from: a.prev,
+                        at: a.pos,
+                    });
+                    // Half of the arrows that land can be picked up again: this one drops where it hit.
+                    if roll() < crate::bow::SURVIVE {
+                        a.stuck = true;
+                        a.recover = true;
+                        a.age = 0.0;
+                        a.vel = [a.vel[0] * 0.05, -2.0, a.vel[2] * 0.05];
+                    } else {
+                        a.age = f32::INFINITY;
+                    }
+                }
+                arrow::Flight::Stuck => {
+                    if a.is_players() && roll() < crate::bow::SURVIVE {
+                        a.recover = true;
+                    }
+                    events.push(Event::ArrowStuck { at: a.pos });
+                }
+                arrow::Flight::Flying => events.push(Event::Trail {
+                    at: a.pos,
+                    prev: a.prev,
+                    rgb: if a.is_players() {
+                        crate::bow::FLINT_ARROW.trail
+                    } else {
+                        [0xEE, 0xE2, 0xCC]
+                    },
+                }),
+                arrow::Flight::Resting => {}
             }
         }
+        self.rng = spawn::mix(self.rng);
         self.arrows.retain(|a| !a.done() && a.age.is_finite());
     }
 
@@ -1063,6 +1153,57 @@ impl Creatures {
             a.prev = a.pos;
             self.arrows.push(a);
         }
+    }
+
+    /// A player's arrow of the oak bow at 0-based draw `stage`, loosed from `at` along unit `dir` and already `flown`
+    /// seconds into its flight (a capture's still scene). Returns the points along its path so far, for a trail.
+    pub fn player_arrow_for_capture(
+        &mut self,
+        stage: usize,
+        at: [f32; 3],
+        dir: [f32; 3],
+        flown: f32,
+    ) -> Vec<[f32; 3]> {
+        let shot = crate::bow::shot(
+            &crate::bow::OAK_BOW,
+            &crate::bow::FLINT_ARROW,
+            stage,
+            dir,
+            [0.0; 2],
+        );
+        let mut a = arrow::Arrow::fired(shot, shot.damage, at, crate::bow::FLINT_ARROW.head);
+        let mut path = vec![at];
+        let t = flown.max(0.0);
+        let g = shot.gravity;
+        for i in 1..=12 {
+            let u = t * i as f32 / 12.0;
+            path.push([
+                at[0] + shot.vel[0] * u,
+                at[1] + shot.vel[1] * u - 0.5 * g * u * u,
+                at[2] + shot.vel[2] * u,
+            ]);
+        }
+        a.pos = *path.last().unwrap_or(&at);
+        a.vel[1] -= g * t;
+        a.prev = a.pos;
+        self.arrows.push(a);
+        path
+    }
+
+    /// A player's arrow stuck in the ground at `at`, leaning along unit `dir`, waiting to be picked up (a capture).
+    pub fn stuck_arrow_for_capture(&mut self, at: [f32; 3], dir: [f32; 3]) {
+        let shot = crate::bow::shot(
+            &crate::bow::OAK_BOW,
+            &crate::bow::FLINT_ARROW,
+            1,
+            dir,
+            [0.0; 2],
+        );
+        let mut a = arrow::Arrow::fired(shot, 0.0, at, crate::bow::FLINT_ARROW.head);
+        a.stuck = true;
+        a.recover = true;
+        a.age = 1.0;
+        self.arrows.push(a);
     }
 
     /// The nearest living creature along the ray (origin, unit `dir`) within `max` blocks, and its distance.

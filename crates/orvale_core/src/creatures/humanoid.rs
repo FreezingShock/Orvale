@@ -207,8 +207,9 @@ const BONE: [u8; 3] = [0xE8, 0xE0, 0xCE];
 const BONE_LIGHT: [u8; 3] = [0xF6, 0xF0, 0xE2];
 const BONE_SHADE: [u8; 3] = [0xC4, 0xBA, 0xB4];
 const GAP: [u8; 3] = [0x5E, 0x56, 0x72];
-const BOW: [u8; 3] = [0x8E, 0x66, 0x48];
-const BOW_DARK: [u8; 3] = [0x72, 0x52, 0x42];
+/// The skeleton's bow is the same item the player holds: its colours come from the bow table.
+const BOW: [u8; 3] = crate::bow::OAK_BOW.look.wood;
+const BOW_DARK: [u8; 3] = crate::bow::OAK_BOW.look.wood_dark;
 const STRING: [u8; 3] = [0xD8, 0xD2, 0xC4];
 /// The sockets glow pale teal (drawn unshaded).
 pub const SOCKET_GLOW: [u8; 3] = [0x9E, 0xE6, 0xDE];

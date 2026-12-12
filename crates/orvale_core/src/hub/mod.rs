@@ -629,6 +629,7 @@ fn layer_name(l: Layer) -> &'static str {
         Layer::Talisman => "Talisman",
         Layer::Companion => "Companion",
         Layer::Book => "Enchanted book",
+        Layer::Bow => "Bow",
     }
 }
 
@@ -1024,6 +1025,7 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
                     Layer::Accessory(_) | Layer::Talisman => "charm",
                     Layer::Companion => "pets",
                     Layer::Book => "charm",
+                    Layer::Bow => action_sprite(Action::Fight),
                 },
                 layer_name(i.layer).into(),
                 format!(
