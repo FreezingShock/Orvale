@@ -773,9 +773,9 @@ const TOOL_LIFT: Vec3 = Vec3::new(-0.05, 0.28, 0.12);
 const BOW_AT: [f32; 3] = [0.2, 0.35, 0.0];
 /// The point the arrow aims at (blocks, view axes from the fist): ahead and to the left of the grip, so the arrow runs
 /// from the lower right toward the crosshair.
-const BOW_AIM: [f32; 3] = [-0.5, 0.43, -0.4];
+const BOW_AIM: [f32; 3] = [0.311, 0.43, 0.630];
 /// How far the limbs lean from straight up (radians; negative leans the top toward the left, as a bow held counter-clockwise).
-const BOW_ROLL: f32 = -0.27;
+const BOW_ROLL: f32 = 0.25;
 /// The bow's size in the hand, against its model.
 const BOW_SCALE: f32 = 1.4;
 
