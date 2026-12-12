@@ -60,11 +60,17 @@ pub enum Ui {
     BedLieDown,
     /// Getting up from a bed: the covers thrown back.
     BedWake,
+    /// A chest lid swings up: a slow wooden creak and a knock.
+    ChestOpen,
+    /// A chest lid lands: a dull thud and the clasp's click.
+    ChestClose,
+    /// A burning furnace pops: a few dry crackles with a soft low knock. A world sound (`Sound::category`).
+    FurnaceCrackle,
 }
 
 impl Ui {
     /// Every interface sound, in the order of `index`.
-    pub const ALL: [Ui; 28] = [
+    pub const ALL: [Ui; 31] = [
         Ui::Hover,
         Ui::MenuOpen,
         Ui::MenuClose,
@@ -93,6 +99,9 @@ impl Ui {
         Ui::Fizzle,
         Ui::BedLieDown,
         Ui::BedWake,
+        Ui::ChestOpen,
+        Ui::ChestClose,
+        Ui::FurnaceCrackle,
     ];
 
     /// The place of this sound in `ALL`, and in the names and cache.
@@ -131,6 +140,9 @@ impl Ui {
             Ui::Fizzle => "ui_fizzle",
             Ui::BedLieDown => "ui_bed_lie_down",
             Ui::BedWake => "ui_bed_wake",
+            Ui::ChestOpen => "ui_chest_open",
+            Ui::ChestClose => "ui_chest_close",
+            Ui::FurnaceCrackle => "ui_furnace_crackle",
         }
     }
 
@@ -339,6 +351,31 @@ impl Ui {
                 band(0.0, 1200.0, 0.6, 0.07, 0.04, 0.07),
                 band(0.05, 2400.0, 0.7, 0.03, 0.03, 0.05),
                 thump(0.12, 130.0, 80.0, 0.05, 0.04),
+            ],
+            // A chest lid lifting: hinges creaking up through two pitches, a hollow knock as it comes off the latch.
+            Ui::ChestOpen => vec![
+                thump(0.0, 190.0, 130.0, 0.08, 0.04),
+                band(0.02, 420.0, 6.0, 0.06, 0.08, 0.22),
+                band(0.10, 640.0, 7.0, 0.05, 0.08, 0.20),
+                crackle(0.04, 6, 2600.0, 9.0, 0.015, 0.004, 0.20),
+            ],
+            // A lid landing: the wood's thud, a short settle, and the clasp clicking over.
+            Ui::ChestClose => vec![
+                thump(0.0, 170.0, 70.0, 0.20, 0.08),
+                band(0.0, 340.0, 3.0, 0.09, 0.001, 0.07),
+                Ping {
+                    at: 0.07,
+                    hz: 2300.0,
+                    gain: 0.04,
+                    decay: 0.05,
+                },
+                band(0.07, 3200.0, 2.0, 0.03, 0.0005, 0.01),
+            ],
+            // A fire popping: dry crackles at random-feeling gaps over a soft low knock.
+            Ui::FurnaceCrackle => vec![
+                crackle(0.0, 7, 3600.0, 14.0, 0.05, 0.002, 0.16),
+                thump(0.02, 110.0, 70.0, 0.04, 0.05),
+                band(0.0, 1800.0, 1.0, 0.015, 0.002, 0.08),
             ],
             // Hurt: a body blow, low and short, with a dull crack.
             Ui::Hurt => vec![

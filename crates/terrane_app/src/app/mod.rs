@@ -256,6 +256,7 @@ struct App {
     container_pending: std::collections::HashMap<[i32; 3], (bool, f32)>,
     container_look: f32,
     ember_owed: f32,
+    crackle_in: f32,
     /// The chests with a lid in play (open, opening, or just landed), and the lid's model (`chests_draw`).
     lids: std::collections::HashMap<[i32; 3], orvale_core::chest_model::Lid>,
     lid_model: Option<crate::actor::Model>,
@@ -481,6 +482,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         container_pending: Default::default(),
         container_look: 0.0,
         ember_owed: 0.0,
+        crackle_in: 0.0,
         lids: Default::default(),
         lid_model: None,
         hud_panels: Vec::new(),

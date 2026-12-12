@@ -33,7 +33,7 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     // The chests: closed, then with the lid up.
     out.push((at(-5, 1, -3), id("chest")));
     out.push((at(-3, 1, -3), id("chest_open")));
-    out.push((at(3, 1, -3), id("chest")));
+    out.push((at(3, 1, -3), id("chest_w")));
     out
 }
 

@@ -324,17 +324,29 @@ pub const ANVIL_Z_DEF: BlockDef = BlockDef {
 /// States the app swaps in while a container is busy (`container_states`): a furnace burning gives light and shows fire in its
 /// mouths, a chest with its lid up is the body alone (the lid is drawn live, `chest_lid`). Neither is an item: a break gives
 /// the plain block (`loot::material_for_block`). They come last of all, so no id above moves.
-pub const STATE_DEFS: [BlockDef; 2] = [
+pub const STATE_DEFS: [BlockDef; 8] = [
     BlockDef {
         light: 13,
         ..BlockDef::cube("furnace_lit", [98, 94, 92], 2.0, Material::Stone)
     },
+    chest_state_def("chest_open"),
+    // The chest turned to face west, north and east (`chest` and `chest_open` face south), shut then open.
+    chest_state_def("chest_w"),
+    chest_state_def("chest_n"),
+    chest_state_def("chest_e"),
+    chest_state_def("chest_open_w"),
+    chest_state_def("chest_open_n"),
+    chest_state_def("chest_open_e"),
+];
+
+/// One state of the chest: a model block, the colour and hardness of the chest.
+const fn chest_state_def(name: &'static str) -> BlockDef {
     BlockDef {
         shape: Shape::Model,
         solid: false,
-        ..BlockDef::cube("chest_open", [150, 102, 56], 1.2, Material::Wood)
-    },
-];
+        ..BlockDef::cube(name, [150, 102, 56], 1.2, Material::Wood)
+    }
+}
 
 /// Wool and beds, after everything above (11 Dec 2026). Sixteen wool cubes in `COLOURS` order, then each colour's
 /// bed: eight states, facing (east, west, south, north, as `Dir::ALL`) times half (foot, then head). State 0 is the item
@@ -1304,8 +1316,9 @@ mod tests {
         assert_eq!(DEFS[DEFS.len() - beds].name, "white_wool");
         assert_eq!(DEFS[DEFS.len() - 2 - STATE_DEFS.len()].name, "pink_bed_7");
         assert_eq!(DEFS[DEFS.len() - 1 - STATE_DEFS.len()].name, "anvil_z");
-        assert_eq!(DEFS[DEFS.len() - 2].name, "furnace_lit");
-        assert_eq!(DEFS[DEFS.len() - 1].name, "chest_open");
+        assert_eq!(DEFS[DEFS.len() - STATE_DEFS.len()].name, "furnace_lit");
+        assert_eq!(DEFS[DEFS.len() - STATE_DEFS.len() + 1].name, "chest_open");
+        assert_eq!(DEFS[DEFS.len() - 1].name, "chest_open_e");
         assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");
         // The farming blocks come after the logs, and the crop stages after them.
         assert_eq!(
