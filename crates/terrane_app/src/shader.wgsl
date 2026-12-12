@@ -162,6 +162,9 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 // How far a chunk starts above its place while it assembles, in blocks. Matches ASSEMBLE_RISE in pool.rs.
 const ASSEMBLE_RISE: f32 = 24.0;
 const COARSE_PUSH: f32 = 0.002;
+// The push never exceeds this many blocks along the ray (terrane_core::lod::COARSE_PUSH_MAX). Ground one block or more
+// above the fine ground would otherwise sit exactly at the push at some distance, and z-fight there in a band of rows.
+const COARSE_PUSH_MAX: f32 = 0.5;
 
 @vertex
 fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
@@ -181,7 +184,8 @@ fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @
     let at = pos + vec3<f32>(0.0, rise, 0.0);
     // A coarse chunk is drawn a hair behind where it is (COARSE_PUSH per level, along the view ray, so its place on the
     // screen does not move). Where it overlaps a finer ring's band the fine copy then wins the depth test.
-    let push = 1.0 + COARSE_PUSH * f32(inst & 15u);
+    let away = max(length(at - g.cam.xyz), 1.0);
+    let push = 1.0 + min(COARSE_PUSH * f32(inst & 15u), COARSE_PUSH_MAX / away);
     out.clip = g.view_proj * vec4<f32>(g.cam.xyz + (at - g.cam.xyz) * push, 1.0);
     out.world = at;
     // The colour bytes: green's low bit clear means red is the block id and the colours come from the art table;
