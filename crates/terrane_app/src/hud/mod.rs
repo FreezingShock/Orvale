@@ -77,9 +77,11 @@ const HOVER: f32 = 0.55;
 /// Most drops kept in the world at once. The oldest go first.
 const DROP_CAP: usize = 256;
 /// Drops of the same item lying closer than this (across the ground, in blocks) merge into one stack.
-pub const MERGE_RANGE: f32 = 1.0;
+pub const MERGE_RANGE: f32 = 1.6;
+/// Drops of one item may merge when their heights differ by no more than this (a step, a stair), in blocks.
+const MERGE_RISE: f32 = 1.0;
 /// How often resting drops look for a neighbour to merge with, in seconds.
-const MERGE_EVERY: f32 = 0.2;
+const MERGE_EVERY: f32 = 0.1;
 /// How long a merged drop takes to slide into the one it joined, in seconds.
 pub const MERGE_TIME: f32 = 0.22;
 /// How long the pulse lasts on the drop that took in another, in seconds.
@@ -122,6 +124,8 @@ pub struct Drop {
     toss_start: f32,
     /// The height of the real ground under the item (the top of the solid block below it), for its shadow.
     shadow_y: f32,
+    /// Seconds a broken block's drop spends falling to the ground under it before it lands. Zero for most drops.
+    fall: f32,
 }
 
 /// A drop that has joined another: drawn sliding from where it lay into `to`, shrinking, then removed.
@@ -148,6 +152,12 @@ impl Flight {
         let arc = ARC_HEIGHT * (std::f32::consts::PI * t).sin();
         self.from.lerp(self.to, pull) + Vec3::Y * arc
     }
+
+    /// The item's size on the way in: it swells a little as it lifts off, then shrinks into the player.
+    fn scale(&self, now: f32) -> f32 {
+        let t = ((now - self.start) / FLY_TIME).clamp(0.0, 1.0);
+        (1.0 + 0.18 * (std::f32::consts::PI * (t * 2.0).min(1.0)).sin()) * (1.0 - 0.55 * t * t)
+    }
 }
 
 /// The height of the real ground under `pos`: the top of the first solid block below it, found by stepping down the
@@ -156,6 +166,20 @@ fn floor_below(pos: [f32; 3], solid: &impl Fn(i32, i32, i32) -> bool) -> f32 {
     let (x, z) = (pos[0].floor() as i32, pos[2].floor() as i32);
     let top = pos[1].floor() as i32;
     for y in (top - SHADOW_SEARCH..=top).rev() {
+        if y < 0 {
+            return 0.0;
+        }
+        if solid(x, y, z) {
+            return (y + 1) as f32;
+        }
+    }
+    0.0
+}
+
+/// The top of the first solid block at or below cell height `start` in column (`x`, `z`), searching `SHADOW_SEARCH`
+/// cells down; 0 when there is none.
+fn floor_from(x: i32, start: i32, z: i32, solid: &impl Fn(i32, i32, i32) -> bool) -> f32 {
+    for y in (start - SHADOW_SEARCH..=start).rev() {
         if y < 0 {
             return 0.0;
         }
@@ -244,6 +268,13 @@ pub struct Hud {
     /// Enchant bursts the Hud asks for this frame: the shimmer colour and whether it was a surge. The app drains them
     /// each frame and throws them round the player (`orvale_core::enchant_fx`).
     pub enchant_bursts: Vec<([u8; 3], bool)>,
+    /// Pickup pops the Hud asks for this frame: where, the item's colour and the step in the pickup chain. The app
+    /// drains them and throws them (`orvale_core::pickup_fx`).
+    pub pickup_bursts: Vec<([f32; 3], [u8; 3], u8)>,
+    /// The run of pickups, for the chime that climbs (`pickup_feel`).
+    pub chain: orvale_core::pickup_fx::Chain,
+    /// The app clock at the last `glints` call.
+    pub glint_seen: f32,
     /// The Pack is open (E). While it is, the mouse is free and the world does not dig.
     pub pack_open: bool,
     /// The label of the key bound to the Hearthbook and to the Pack, as the player set them in Settings (for example
@@ -776,12 +807,25 @@ impl Hud {
 
     /// A block was broken at `cell`. The material it gives (if any) lands where it was, with any bonus beside it.
     pub fn broke(&mut self, block: BlockId, cell: [i32; 3], now: f32) {
-        self.broke_n(block, cell, 1, 0.0, now);
+        // A flat world: everything below the cell is solid.
+        self.broke_n(block, cell, 1, 0.0, now, |_, y, _| y < cell[1]);
     }
 
     /// `broke`, with `count` of the main drop (Mining Fortune can make it more than 1) and `ore_luck`,
     /// the Ore Luck fraction that raises the rare bonus rolls (see `loot::bonus_drop`).
-    pub fn broke_n(&mut self, block: BlockId, cell: [i32; 3], count: u32, ore_luck: f32, now: f32) {
+    ///
+    /// `solid` tells whether a block cell is solid: the drops fall from the block's centre to the real ground under
+    /// the cell (the top of the first solid block below it), however far that is, and never to the cell's own height
+    /// in mid-air.
+    pub fn broke_n(
+        &mut self,
+        block: BlockId,
+        cell: [i32; 3],
+        count: u32,
+        ore_luck: f32,
+        now: f32,
+        solid: impl Fn(i32, i32, i32) -> bool,
+    ) {
         let ground = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32, cell[2] as f32 + 0.5);
         // Each drop pops out of the block's centre and slides to a spot a little off it, picked from the cell so the
         // same break always scatters the same way. A bonus drop (sap, gem dust) goes the other way.
@@ -789,7 +833,31 @@ impl Hud {
             ^ cell[1].wrapping_mul(19_349_663)
             ^ cell[2].wrapping_mul(83_492_791)) as u32;
         let angle = (h % 360) as f32 * std::f32::consts::PI / 180.0;
-        let off = Vec3::new(angle.cos(), 0.0, angle.sin()) * 0.22;
+        let mut off = Vec3::new(angle.cos(), 0.0, angle.sin()) * 0.22;
+        // A scatter that would end inside the wall beside the block stays in the block's own column.
+        let beside = |o: Vec3| {
+            solid(
+                (ground.x + o.x).floor() as i32,
+                cell[1],
+                (ground.z + o.z).floor() as i32,
+            )
+        };
+        if beside(off) || beside(-off * 1.4) {
+            off = Vec3::ZERO;
+        }
+        // The ground under a spot: the broken cell itself may still read solid for a frame, so look below it.
+        let floor_at = |o: Vec3| {
+            let (x, z) = (
+                (ground.x + o.x).floor() as i32,
+                (ground.z + o.z).floor() as i32,
+            );
+            let start = if o == Vec3::ZERO {
+                cell[1] - 1
+            } else {
+                cell[1]
+            };
+            floor_from(x, start, z, &solid)
+        };
         if let Some(key) = loot::material_for_block(block, cell) {
             self.spawn_from(
                 Stack::Material {
@@ -797,7 +865,7 @@ impl Hud {
                     count: count.max(1),
                 },
                 ground,
-                ground + off,
+                (ground + off).with_y(floor_at(off)),
                 now,
             );
         }
@@ -805,7 +873,7 @@ impl Hud {
             self.spawn_from(
                 Stack::Material { key, count: 1 },
                 ground,
-                ground - off * 1.4,
+                (ground - off * 1.4).with_y(floor_at(-off * 1.4)),
                 now,
             );
         }
@@ -817,7 +885,7 @@ impl Hud {
                     count: u32::from(n),
                 },
                 ground,
-                ground - off,
+                (ground - off).with_y(floor_at(-off)),
                 now,
             );
         }
@@ -828,6 +896,12 @@ impl Hud {
         self.spawn(stack, ground, now);
         if let Some(d) = self.drops.last_mut() {
             d.from = from;
+            // A drop from a block above the ground falls to it under gravity before it lands.
+            let drop_h = (from.y - ground.y).max(0.0);
+            if drop_h > 0.6 {
+                d.fall = (2.0 * drop_h / DROP_GRAVITY).sqrt();
+                d.pickup_at += d.fall;
+            }
         }
     }
 
@@ -843,7 +917,7 @@ impl Hud {
             d.flight.is_none()
                 && d.ghost.is_none()
                 && d.toss.is_none()
-                && now - d.born >= SCATTER_TIME + 0.2
+                && now - d.born >= SCATTER_TIME.max(d.fall) + 0.2
         };
         let n = self.drops.len();
         for i in 0..n {
@@ -862,7 +936,7 @@ impl Hud {
                 };
                 let (a, b) = (self.drops[i].ground, self.drops[j].ground);
                 let flat = Vec3::new(a.x - b.x, 0.0, a.z - b.z).length();
-                if k2 != key || flat > MERGE_RANGE || (a.y - b.y).abs() > 0.6 {
+                if k2 != key || flat > MERGE_RANGE || (a.y - b.y).abs() > MERGE_RISE {
                     continue;
                 }
                 let total = count + c2;
@@ -907,6 +981,7 @@ impl Hud {
             toss: None,
             toss_start: now,
             shadow_y: ground.y,
+            fall: 0.0,
         });
     }
 
@@ -961,6 +1036,7 @@ impl Hud {
                     toss: Some(toss),
                     toss_start: now,
                     shadow_y: pos.y,
+                    fall: 0.0,
                 });
             }
             None => {
@@ -994,6 +1070,7 @@ impl Hud {
     pub fn pick_up(&mut self, profile: &mut Profile, feet: Vec3, now: f32) {
         let centre = feet + Vec3::Y * (terrane_core::player::HEIGHT * 0.5);
         self.merge_drops(now);
+        let mut taken: Vec<([u8; 3], Vec<usize>)> = Vec::new();
         self.drops.retain_mut(|d| {
             // A merged drop is only an animation now; it goes once it has slid into the drop it joined.
             if let Some(g) = d.ghost {
@@ -1008,8 +1085,14 @@ impl Hud {
                 if now - flight.start < FLY_TIME {
                     return true;
                 }
+                let before: Vec<Option<Stack>> = (0..HOTBAR_SIZE)
+                    .map(|i| profile.inventory.get(i).cloned())
+                    .collect();
                 if profile.inventory.add_stack(d.stack.clone()).is_ok() {
-                    self.cues.push(orvale_core::sound::Event::ItemPickup);
+                    let changed = (0..HOTBAR_SIZE)
+                        .filter(|&i| before[i].as_ref() != profile.inventory.get(i))
+                        .collect();
+                    taken.push((model::colour(&d.stack), changed));
                     return false;
                 }
                 d.flight = None;
@@ -1032,6 +1115,9 @@ impl Hud {
             }
             true
         });
+        for (rgb, changed) in taken {
+            self.picked_up(rgb, &changed, centre, now);
+        }
     }
 
     /// Adds this frame's drops to the actor frame: each the item's own model spinning, hovering and bobbing, with a
@@ -1073,20 +1159,24 @@ impl Hud {
             // A new drop falls onto its hover and bounces there (`landing_height`), sliding out from where it came
             // from; a flying drop follows its curve; a merged one slides into the drop it joined, shrinking.
             let slide = smoothstep(0.0, 1.0, age / SCATTER_TIME);
-            let rest = d.from.lerp(d.ground, slide);
+            let mut rest = d.from.lerp(d.ground, slide);
+            // A drop from a block above the ground falls under gravity, not along a straight slide.
+            if d.fall > 0.0 {
+                rest.y = (d.from.y - 0.5 * DROP_GRAVITY * age * age).max(d.ground.y);
+            }
             let (base, mut scale) = match (d.ghost, d.flight) {
                 (Some(g), _) => {
                     let t = smoothstep(0.0, 1.0, (now - g.start) / MERGE_TIME);
                     let p = (d.ground + Vec3::Y * hover).lerp(g.to + Vec3::Y * hover, t);
                     (p, 1.0 - 0.7 * t)
                 }
-                (None, Some(f)) => (f.position(now), 1.0),
+                (None, Some(f)) => (f.position(now), f.scale(now)),
                 // A thrown item is drawn at its flight, with no landing bounce; a dropped one bounces on landing.
                 (None, None) if flying.is_some() => {
                     let at = flying.unwrap_or(d.ground);
                     (at + Vec3::Y * hover, 1.0)
                 }
-                (None, None) => (rest + Vec3::Y * (hover + landing_height(age)), 1.0),
+                (None, None) => (rest + Vec3::Y * (hover + landing_height(age - d.fall)), 1.0),
             };
             // The drop that took in another swells and settles back.
             let p = (now - d.pop) / MERGE_POP_TIME;
@@ -1100,18 +1190,19 @@ impl Hud {
             } else {
                 model::Detail::Far
             };
+            let mut shadow = None;
+            let mut fade = 1.0;
             if detail != model::Detail::Far {
-                // The shadow lies on the real ground under the item, and it is only there when the item is near that
-                // ground: it fades out over the first 1.5 blocks above it and is gone above that, so a thrown item high
-                // in the air casts nothing. A resting item is always on the ground, so its shadow is full.
-                let here = flying.unwrap_or(d.ground);
-                let height = (here.y - d.shadow_y).max(0.0);
-                let fade = shadow_fade(height);
+                // The shadow lies on the real ground under the item, never at the item's own height: it fades out
+                // over the first 1.5 blocks the item is above that ground and is gone higher up. A resting item
+                // is always on the ground, so its shadow is full.
+                let height = (base.y - hover - d.shadow_y).max(0.0);
+                shadow = Some(Vec3::new(base.x, d.shadow_y, base.z));
+                fade = shadow_fade(height);
                 if fade > 0.0 {
                     let fall = 1.0 / (1.0 + height * 0.6);
                     let radius = (0.22 - 0.03 * (hover - 0.5)) * fall.max(0.35);
-                    let ground_at = Vec3::new(here.x, d.shadow_y, here.z);
-                    frame.blob(ground_at, radius, 0.4 * fall * fade);
+                    frame.blob(shadow.unwrap_or(d.ground), radius, 0.4 * fall * fade);
                 }
             }
             let copies = match d.stack {
@@ -1120,7 +1211,56 @@ impl Hud {
                 _ => 1,
             };
             let mesh = model::drop_mesh(&d.stack);
-            model::draw_drop(frame, &mesh, base, spin, scale, copies, eye, rest, detail);
+            let pool = shadow.unwrap_or(rest);
+            model::draw_drop(
+                frame, &mesh, base, spin, scale, copies, eye, pool, fade, detail,
+            );
+        }
+    }
+}
+
+/// Each resting item glints once every this many seconds (shifted by its phase so a row does not flash together).
+const GLINT_EVERY: f32 = 3.4;
+/// Glints are only thrown for drops this close, in blocks.
+const GLINT_RANGE: f32 = 14.0;
+/// Resting height of the glint above the ground, matching the drop's hover.
+const GLINT_LIFT: f32 = 0.62;
+
+impl Hud {
+    /// Called for a drop just taken into the bag: plays the chime for its place in the chain, queues the sparks at the
+    /// player's centre in the item's colour `rgb`, and bumps each hotbar key in `changed` (the keys that gained).
+    pub fn picked_up(&mut self, rgb: [u8; 3], changed: &[usize], centre: Vec3, now: f32) {
+        let step = self.chain.next(now);
+        self.cues.push(orvale_core::pickup_fx::cue(step));
+        self.pickup_bursts.push((centre.to_array(), rgb, step));
+        for &i in changed {
+            self.pops.retain(|(s, _)| *s != Slot::Hotbar(i));
+            self.pops.push((Slot::Hotbar(i), 0.0));
+        }
+    }
+
+    /// Throws a glint on each resting drop near `eye` as its glint time comes round. Time between `self.glint_seen`
+    /// and `now` is covered, so no frame rate skips one. Thrown, flying and merging drops do not glint.
+    pub fn glints(&mut self, pool: &mut terrane_core::particles::Pool, now: f32, eye: Vec3) {
+        let from = self.glint_seen;
+        self.glint_seen = now;
+        if !from.is_finite() || now - from > 1.0 {
+            return;
+        }
+        for d in &self.drops {
+            if d.toss.is_some() || d.flight.is_some() || d.ghost.is_some() || now - d.born < 1.0 {
+                continue;
+            }
+            if (d.ground - eye).length_squared() > GLINT_RANGE * GLINT_RANGE {
+                continue;
+            }
+            let at = |t: f32| ((t + d.phase * GLINT_EVERY) / GLINT_EVERY).floor();
+            if at(now) > at(from) {
+                let hover = HOVER + 0.05 * (now * 2.4 + d.phase).sin() + (GLINT_LIFT - HOVER);
+                let spot =
+                    d.ground + Vec3::new(0.1 * d.phase.cos(), hover + 0.12, 0.1 * d.phase.sin());
+                orvale_core::pickup_fx::glint(pool, spot.to_array());
+            }
         }
     }
 }
@@ -3267,6 +3407,83 @@ mod tests {
             off.y == 0.0 && off.length() > 0.1 && off.length() < 0.3,
             "{off}"
         );
+    }
+
+    /// Every vertex of a ground shadow or pool (marked `actor::SHADOW`) in `frame`.
+    fn shadow_verts(frame: &Frame) -> Vec<[f32; 3]> {
+        frame
+            .world
+            .iter()
+            .filter(|v| v.pos[3] == crate::actor::SHADOW)
+            .map(|v| [v.pos[0], v.pos[1], v.pos[2]])
+            .collect()
+    }
+
+    #[test]
+    fn a_block_broken_in_mid_air_drops_to_the_real_ground_and_its_shadow_stays_there() {
+        let mut hud = Hud::default();
+        // Ground top at y = 3 (cells below y = 3 are solid); the block was mined at y = 10.
+        hud.broke_n(
+            terrane_core::block::Block::Stone as BlockId,
+            [0, 10, 0],
+            1,
+            0.0,
+            0.0,
+            |_, y, _| y < 3,
+        );
+        let d = &hud.drops[0];
+        assert_eq!(d.ground.y, 3.0, "it lands on the ground, not at the cell");
+        assert_eq!(d.shadow_y, 3.0);
+        assert!(d.fall > 0.5, "it falls for a while: {}", d.fall);
+        assert!(d.pickup_at > PICKUP_DELAY + 0.5, "not taken mid-fall");
+        // Mid-fall the shadow is on the ground and the item is high above it: no shadow, no pool.
+        let (eye, fwd) = (Vec3::new(0.5, 6.0, 4.0), Vec3::NEG_Z);
+        let mut frame = Frame::default();
+        hud.draw_drops(&mut frame, 0.1, eye, fwd);
+        assert!(shadow_verts(&frame).is_empty(), "no shadow while far up");
+        // Once landed, the shadow lies at the ground and nowhere else.
+        let mut frame = Frame::default();
+        hud.draw_drops(&mut frame, 5.0, eye, fwd);
+        let verts = shadow_verts(&frame);
+        assert!(!verts.is_empty());
+        assert!(verts.iter().all(|v| (v[1] - 3.0).abs() < 0.05), "{verts:?}");
+    }
+
+    #[test]
+    fn a_thrown_item_high_in_the_air_has_no_shadow_or_pool_and_a_landed_one_has_both_on_the_ground()
+    {
+        let mut hud = Hud::default();
+        let mut profile = fresh_profile();
+        profile.inventory.add_material("orvale:oak_log", 5).unwrap();
+        hud.throw_slot(
+            &mut profile,
+            0,
+            Vec3::new(0.0, 12.0, 0.0),
+            Vec3::Z,
+            0.0,
+            |_, _, _| false,
+            |spot| spot,
+        );
+        let (eye, fwd) = (Vec3::new(0.0, 12.0, -3.0), Vec3::Z);
+        hud.step_tosses(0.1, |_, y, _| y <= 0);
+        let mut frame = Frame::default();
+        hud.draw_drops(&mut frame, 0.1, eye, fwd);
+        assert!(shadow_verts(&frame).is_empty(), "no floating shadow");
+        hud.step_tosses(8.0, |_, y, _| y <= 0);
+        let mut frame = Frame::default();
+        hud.draw_drops(&mut frame, 8.0, Vec3::new(0.0, 3.0, -2.0), fwd);
+        let verts = shadow_verts(&frame);
+        assert!(!verts.is_empty());
+        assert!(verts.iter().all(|v| (v[1] - 1.0).abs() < 0.05), "{verts:?}");
+    }
+
+    #[test]
+    fn drops_of_one_item_a_block_and_a_half_apart_pull_into_one_stack() {
+        let mut hud = Hud::default();
+        hud.spawn(oak_log(3), Vec3::new(0.0, 4.0, 0.0), 0.0);
+        hud.spawn(oak_log(2), Vec3::new(1.4, 4.4, 0.4), 0.0);
+        hud.merge_drops(2.0);
+        assert_eq!(hud.drops[0].stack, oak_log(5));
     }
 
     #[test]

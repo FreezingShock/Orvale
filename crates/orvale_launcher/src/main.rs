@@ -2379,9 +2379,9 @@ fn settings_tabs(ui: &mut egui::Ui, names: &[&str], open: &mut usize) -> bool {
         } else {
             theme::FAINT
         };
-        let t = ui
-            .ctx()
-            .animate_bool_with_time(Id::unique("settings_tab_bar").with(i), active, 0.18);
+        let t =
+            ui.ctx()
+                .animate_bool_with_time(Id::unique("settings_tab_bar").with(i), active, 0.18);
         ui.painter().text(
             Pos2::new(x + 4.0, row.center().y - 2.0),
             egui::Align2::LEFT_CENTER,

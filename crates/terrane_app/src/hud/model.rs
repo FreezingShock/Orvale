@@ -404,6 +404,7 @@ pub fn draw_drop(
     copies: usize,
     eye: Vec3,
     ground: Vec3,
+    fade: f32,
     detail: Detail,
 ) {
     let size = mesh.size * scale;
@@ -457,7 +458,9 @@ pub fn draw_drop(
     }
     if detail == Detail::Full {
         let lift = (at.y - ground.y).max(0.0);
-        frame.pool(ground, 0.42, mesh.glow, 0.5 / (1.0 + 2.0 * lift));
+        if fade > 0.0 {
+            frame.pool(ground, 0.42, mesh.glow, 0.5 / (1.0 + 2.0 * lift) * fade);
+        }
     }
 }
 
@@ -774,8 +777,8 @@ const BOW_AT: [f32; 3] = [0.2, 0.35, 0.0];
 /// The point the arrow aims at (blocks, view axes from the fist): ahead and to the left of the grip, so the arrow runs
 /// from the lower right toward the crosshair.
 const BOW_AIM: [f32; 3] = [-0.5, 0.43, -0.4];
-/// How far the limbs lean clockwise from straight up (radians), so the top limb tips toward the right.
-const BOW_ROLL: f32 = 0.25;
+/// How far the limbs lean from straight up (radians; negative leans the top toward the left, as a bow held counter-clockwise).
+const BOW_ROLL: f32 = -0.27;
 /// The bow's size in the hand, against its model.
 const BOW_SCALE: f32 = 1.4;
 
@@ -792,7 +795,12 @@ fn bow_pose() -> Mat4 {
     let x = -d;
     let z = x.cross(limb);
     Mat4::from_translation(at)
-        * Mat4::from_cols(x.extend(0.0), limb.extend(0.0), z.extend(0.0), glam::Vec4::W)
+        * Mat4::from_cols(
+            x.extend(0.0),
+            limb.extend(0.0),
+            z.extend(0.0),
+            glam::Vec4::W,
+        )
         * Mat4::from_scale(Vec3::splat(BOW_SCALE))
 }
 

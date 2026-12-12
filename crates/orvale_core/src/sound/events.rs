@@ -15,6 +15,8 @@ pub enum Event {
     HotbarSwitch,
     SlotClick,
     ItemPickup,
+    /// A pickup in a chain: the step (1 to 3) is how many semitone pairs the chime climbs.
+    ItemPickupRise(u8),
     ItemDrop,
     ChatOpen,
     CommandOk,
@@ -54,6 +56,9 @@ pub fn sound_for(event: Event) -> Sound {
         Event::HotbarSwitch => Ui::HotbarSwitch,
         Event::SlotClick => Ui::SlotClick,
         Event::ItemPickup => Ui::ItemPickup,
+        Event::ItemPickupRise(1) => Ui::ItemPickupRise1,
+        Event::ItemPickupRise(2) => Ui::ItemPickupRise2,
+        Event::ItemPickupRise(_) => Ui::ItemPickupRise3,
         Event::ItemDrop => Ui::ItemDrop,
         Event::ChatOpen => Ui::ChatOpen,
         Event::CommandOk => Ui::CommandOk,
