@@ -93,7 +93,7 @@ pub(crate) fn table() -> Canvas {
 const COVER: Rgb = [0x5C, 0x3E, 0x9A];
 const COVER_D: Rgb = [0x44, 0x2E, 0x78];
 const PAGE: Rgb = [0xF2, 0xE4, 0xC0];
-/// The turning page: brighter and warmer than the stacks, so its shaded side reads cream, not grey.
+/// The turning page: warm peach, so its shaded side reads warm, not grey.
 const PAGE_L: Rgb = [0xFF, 0xC8, 0x96];
 const PAGE_D: Rgb = [0xD8, 0xC4, 0x9A];
 /// The writing: pale cyan lines that glow (drawn unlit), so the book reads as magical at night.
