@@ -510,7 +510,8 @@ fn wash_of(key: &str) -> Option<Rgb> {
 
 /// The pixel glyph for a key: a skill's glyph, or a Hearthbook home tile's (`glyphs::tile_code`). None for the rest.
 fn glyph_for(key: &str) -> Option<&'static orvale_core::glyphs::Glyph> {
-    orvale_core::glyphs::skill_glyph(key).or_else(|| orvale_core::glyphs::tile_code(key).map(orvale_core::glyphs::glyph))
+    orvale_core::glyphs::skill_glyph(key)
+        .or_else(|| orvale_core::glyphs::tile_code(key).map(orvale_core::glyphs::glyph))
 }
 
 /// The colour of a Hearthbook home tile's glyph (the chat colour the tile is drawn in). Chosen per tile, one colour each.

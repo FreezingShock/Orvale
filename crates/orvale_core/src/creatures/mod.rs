@@ -57,6 +57,13 @@ pub const PLAZA_CLEAR: f32 = 18.0;
 pub const HIT_COOLDOWN: f32 = 0.3;
 /// Seconds of the red hit flash.
 pub const FLASH: f32 = 0.22;
+/// Seconds a hit shows as a flinch in the pose (a recoil that eases back).
+pub const FLINCH: f32 = 0.38;
+/// Seconds a hit zombie or skeleton staggers: it stops thinking and moving, so the knockback reads.
+pub const STAGGER_ZOMBIE: f32 = 0.26;
+pub const STAGGER_SKELETON: f32 = 0.34;
+/// Seconds the bow arm kicks after a shot.
+pub const SHOT_KICK: f32 = 0.3;
 /// Seconds a dying creature takes to fall on its side and go.
 pub const DEATH_TIME: f32 = 0.9;
 /// Seconds the health bar stays after the last hit, the last of them fading.
@@ -229,6 +236,9 @@ pub struct Creature {
     flash: f32,
     cooldown: f32,
     since_hit: f32,
+    /// Seconds left of a stagger, and seconds since this creature last loosed an arrow.
+    stagger: f32,
+    since_shot: f32,
     /// Seconds since it died, while it falls over.
     dying: Option<f32>,
     bleat_in: f32,
@@ -263,6 +273,8 @@ impl Creature {
             flash: 0.0,
             cooldown: 0.0,
             since_hit: f32::INFINITY,
+            stagger: 0.0,
+            since_shot: f32::INFINITY,
             dying: None,
             bleat_in: 0.0,
             reload: 0.0,
@@ -406,6 +418,11 @@ pub enum Event {
     },
     /// A skeleton loosed an arrow from `at`.
     Shot { at: [f32; 3] },
+    /// A skeleton's bow is nearly drawn (a glint at `at`, a third of a second before the arrow leaves): the warning a
+    /// player reads to dodge.
+    Nock { at: [f32; 3] },
+    /// A flying arrow is at `at` (every tick), for its trail.
+    Trail { at: [f32; 3] },
     /// An arrow went into a block at `at`.
     ArrowStuck { at: [f32; 3] },
     /// A burning hostile gives off flames (a puff every fifth of a second), at its middle.
@@ -425,6 +442,9 @@ pub struct Struck {
     pub wool: u32,
     /// Combat XP a kill gives.
     pub xp: u64,
+    /// The hit was a crit, and the colour of the chips it knocks off (fleece, tunic or bone).
+    pub crit: bool,
+    pub rgb: [u8; 3],
 }
 
 /// A floating damage number.
@@ -562,7 +582,9 @@ impl Creatures {
         for c in &mut self.list {
             c.flash = (c.flash - dt).max(0.0);
             c.cooldown = (c.cooldown - dt).max(0.0);
+            c.stagger = (c.stagger - dt).max(0.0);
             c.since_hit += dt;
+            c.since_shot += dt;
             if let Some(d) = c.dying.as_mut() {
                 *d += dt;
             }
@@ -638,7 +660,14 @@ impl Creatures {
         let arrows = &mut self.arrows;
         for c in &mut self.list {
             let dist = c.level_dist(s.player);
-            if c.alive() {
+            if c.alive() && c.stagger > 0.0 {
+                // Reeling from a hit: no thinking, no walking, a loose grip so the knock carries.
+                c.drive = Drive {
+                    wish: [0.0; 2],
+                    accel: 3.0,
+                    jump: false,
+                };
+            } else if c.alive() {
                 // Far creatures think every third tick, staggered, and keep their last wish between.
                 let think = dist < FAR || (ticks + u64::from(c.id)) % 3 == 0;
                 if think {
@@ -721,7 +750,7 @@ impl Creatures {
                     a.age = f32::INFINITY;
                 }
                 arrow::Flight::Stuck => events.push(Event::ArrowStuck { at: a.pos }),
-                arrow::Flight::Flying => {}
+                arrow::Flight::Flying => events.push(Event::Trail { at: a.pos }),
             }
         }
         self.arrows.retain(|a| !a.done() && a.age.is_finite());
@@ -991,6 +1020,36 @@ impl Creatures {
         }
     }
 
+    /// Sets a creature mid-motion for a capture's still scene: `hurt` 0 to 1 of the flinch, `shot` 0 to 1 of the
+    /// bow kick, `fleeing` (a sheep at a run, legs mid-stride), `dying` 0 to 1 through the fall.
+    pub fn pose_motion_for_capture(
+        &mut self,
+        id: u32,
+        hurt: f32,
+        shot: f32,
+        fleeing: bool,
+        dying: f32,
+    ) {
+        if let Some(c) = self.list.iter_mut().find(|c| c.id == id) {
+            c.since_hit = (1.0 - hurt.clamp(0.0, 1.0)) * FLINCH;
+            c.since_shot = (1.0 - shot.clamp(0.0, 1.0)) * SHOT_KICK;
+            c.flash = 0.0;
+            if fleeing {
+                let d = c.kind.def();
+                c.mind = Mind::Flee {
+                    t: 1e9,
+                    from: [0.0, 0.0],
+                };
+                c.body.vel[0] = d.run;
+                c.body.on_ground = true;
+                c.phase = std::f32::consts::FRAC_PI_2;
+            }
+            if dying > 0.0 {
+                c.dying = Some(dying.clamp(0.0, 1.0) * DEATH_TIME * 0.5);
+            }
+        }
+    }
+
     /// An arrow shot from `at` toward `target`, already `flown` seconds into its flight (a capture's still scene).
     pub fn arrow_for_capture(&mut self, at: [f32; 3], target: [f32; 3], flown: f32) {
         if let Some(mut a) = arrow::Arrow::aimed(0, at, target, [0.0; 2]) {
@@ -1065,6 +1124,11 @@ impl Creatures {
         c.flash = FLASH;
         c.cooldown = HIT_COOLDOWN;
         c.since_hit = 0.0;
+        c.stagger = match c.kind {
+            Kind::Zombie => STAGGER_ZOMBIE,
+            Kind::Skeleton => STAGGER_SKELETON,
+            Kind::Sheep => 0.0,
+        };
         if knock > 0.0 {
             let dir = [c.body.feet[0] - from[0], c.body.feet[2] - from[2]];
             c.body.knock(dir, knock, 4.5);
@@ -1085,6 +1149,11 @@ impl Creatures {
         let c = &mut self.list[i];
         let kind = c.kind;
         let at = c.body.centre();
+        let rgb = match kind {
+            Kind::Sheep => look::fleece_rgb(c.fleece),
+            Kind::Zombie => [0x86, 0x9E, 0x76],
+            Kind::Skeleton => [0xE8, 0xE0, 0xCE],
+        };
         let killed = c.health <= 0.0;
         let mut wool = 0;
         if killed {
@@ -1144,6 +1213,8 @@ impl Creatures {
             killed,
             wool,
             xp: if killed { kind.def().xp } else { 0 },
+            crit,
+            rgb,
         })
     }
 
@@ -1184,6 +1255,9 @@ impl Creatures {
                         _ => 0.0,
                     },
                     draw: (c.draw / hostile::DRAW).clamp(0.0, 1.0),
+                    hurt: (1.0 - c.since_hit / FLINCH).clamp(0.0, 1.0),
+                    shot: (1.0 - c.since_shot / SHOT_KICK).clamp(0.0, 1.0),
+                    fleeing: matches!(c.mind, Mind::Flee { .. }),
                     alert: matches!(
                         c.mind,
                         Mind::Hunt { .. } | Mind::Strike { .. } | Mind::Keep { .. }

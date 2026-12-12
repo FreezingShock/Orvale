@@ -1235,16 +1235,30 @@ pub fn seed_pouch() -> Vec<Piece> {
     const CORD: Rgb = [0x5A, 0x3C, 0x24];
     const GRAIN: [Rgb; 3] = [[0xC8, 0x96, 0x2E], [0xF2, 0xC2, 0x4A], [0xFF, 0xE8, 0x9A]];
     let mut v = Vec::new();
-    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb, glow: bool| v.push(Vox { at: [x, y, z], rgb, glow });
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb, glow: bool| {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb,
+            glow,
+        })
+    };
     // Belly: an ellipsoid, shaded light on top and left, deep below and right.
     for x in -5..=5i32 {
         for y in -5..=2i32 {
             for z in -5..=5i32 {
-                let d = (x as f32 / 4.6).powi(2) + (y as f32 / 3.4 + 0.45).powi(2) + (z as f32 / 4.2).powi(2);
+                let d = (x as f32 / 4.6).powi(2)
+                    + (y as f32 / 3.4 + 0.45).powi(2)
+                    + (z as f32 / 4.2).powi(2);
                 if d > 1.0 {
                     continue;
                 }
-                let shade = if y > 0 || x < -2 { 2 } else if y < -2 || x > 2 { 0 } else { 1 };
+                let shade = if y > 0 || x < -2 {
+                    2
+                } else if y < -2 || x > 2 {
+                    0
+                } else {
+                    1
+                };
                 put(x, y, z, CLOTH[shade], false);
             }
         }

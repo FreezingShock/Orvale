@@ -1908,6 +1908,12 @@ impl App {
                     };
                     self.creature_sound(c, at);
                 }
+                Event::Nock { at } => {
+                    orvale_core::creatures::fx::nock_glint(&mut self.character.particles, at);
+                }
+                Event::Trail { at } => {
+                    orvale_core::creatures::fx::arrow_trail(&mut self.character.particles, at);
+                }
                 Event::Shot { at } => {
                     self.creature_sound(orvale_core::sound::Creature::BowShoot, at);
                 }
@@ -1991,6 +1997,29 @@ impl App {
             let target = eye + fwd * 3.0 - right * 4.0 - Vec3::Y * 1.0;
             self.creatures
                 .arrow_for_capture(bow.to_array(), target.to_array(), 0.14);
+            return;
+        }
+        if name == "mob_poses" {
+            // The motion poses side by side: a sheep at a run, a zombie and a skeleton flinching, the bow kick, and both
+            // hostiles halfway through their fall. (kind, across, hurt, shot, fleeing, dying)
+            let scene: &[(Kind, f32, f32, f32, bool, f32)] = &[
+                (Kind::Sheep, -5.0, 0.6, 0.0, true, 0.0),
+                (Kind::Zombie, -3.0, 1.0, 0.0, false, 0.0),
+                (Kind::Skeleton, -1.0, 0.0, 1.0, false, 0.0),
+                (Kind::Zombie, 1.2, 0.0, 0.0, false, 0.6),
+                (Kind::Skeleton, 3.6, 0.0, 0.0, false, 0.6),
+                (Kind::Sheep, 5.4, 0.0, 0.0, false, 0.6),
+            ];
+            for &(kind, across, hurt, shot, fleeing, dying) in scene {
+                let feet = floor_of(&self.collision, eye + fwd * 7.0 + right * across);
+                if let Some(id) = self.creatures.summon(kind, feet.to_array(), Fleece::Cream) {
+                    let alert = shot > 0.0;
+                    self.creatures
+                        .pose_hostile_for_capture(id, facing(0.5), alert, 0.0, 0.0);
+                    self.creatures
+                        .pose_motion_for_capture(id, hurt, shot, fleeing, dying);
+                }
+            }
             return;
         }
         // (ahead, across, fleece, turn, grazing, shorn)
@@ -2133,6 +2162,13 @@ impl App {
             (Kind::Skeleton, true) => C::SkeletonDeath,
         };
         self.creature_sound(sound, s.at);
+        orvale_core::creatures::fx::hit_chips(
+            &mut self.character.particles,
+            s.at,
+            s.rgb,
+            s.crit,
+            s.killed,
+        );
         if !s.killed {
             return;
         }
