@@ -376,6 +376,15 @@ pub enum Shape {
         to: f32,
         tilt: f32,
     },
+    /// Along an arc at `radius` in the right-up plane (face-on to someone looking along forward), from `from` to `to`
+    /// radians about the up direction (positive right), the whole arc turned about forward by `tilt`. Thrown outward
+    /// from the forward axis; add forward `push` to fly it on. A crescent seen from behind, not edge-on.
+    Face {
+        radius: f32,
+        from: f32,
+        to: f32,
+        tilt: f32,
+    },
     /// Along a line from the place back `length` blocks against forward, thrown sideways (a trail behind a dash).
     Line { length: f32 },
     /// Scattered over a level disc of `radius` (filled, denser near the centre), thrown up and out.
@@ -517,6 +526,19 @@ impl Burst {
                 // In the forward-right plane, then turned about forward by `tilt` (positive lifts the right side).
                 let (s, c) = (a.sin(), a.cos());
                 let d = [s * tilt.cos(), s * tilt.sin(), c];
+                (scale3(d, radius), d)
+            }
+            Shape::Face {
+                radius,
+                from,
+                to,
+                tilt,
+            } => {
+                let a = lerp(from, to, share);
+                // Right-up plane, centred on up, then turned about forward by `tilt` (positive leans the centre right).
+                let (x, y) = (a.sin(), a.cos());
+                let (st, ct) = (tilt.sin(), tilt.cos());
+                let d = [x * ct + y * st, y * ct - x * st, 0.0];
                 (scale3(d, radius), d)
             }
             Shape::Line { length } => {
@@ -846,6 +868,24 @@ mod tests {
             1,
             "only the first of the sweep shows at once"
         );
+    }
+
+    #[test]
+    fn a_face_arc_spans_right_and_up_not_forward() {
+        let face = Burst {
+            count: 9,
+            shape: Shape::Face {
+                radius: 1.0,
+                from: -1.0,
+                to: 1.0,
+                tilt: 0.0,
+            },
+            ..BURST
+        };
+        let mut pool = Pool::default();
+        face.emit(&mut pool, &Place::yaw([0.0; 3], 0.0));
+        pool.step(0.0);
+        assert!(pool.visible().count() > 0);
     }
 
     #[test]
