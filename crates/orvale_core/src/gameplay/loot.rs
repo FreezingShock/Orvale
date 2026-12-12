@@ -236,6 +236,26 @@ mod tests {
         }
     }
 
+    /// The only blocks that may give nothing when broken are liquids and leaves (a sapling one time in four). Every
+    /// other block in the table, doors, beds, stairs, lanterns and wool included, drops an item.
+    #[test]
+    fn only_liquids_and_leaves_ever_give_nothing() {
+        use terrane_core::registry::Material;
+        for id in 1..blocks::DEFS.len() as BlockId {
+            let def = blocks::def(id).expect("the table has this id");
+            if def.material == Material::Water || def.material == Material::Leaf {
+                continue;
+            }
+            for x in 0..8 {
+                assert!(
+                    material_for_block(id, [x, 5, 0]).is_some(),
+                    "{} (id {id}) gives nothing when broken",
+                    def.name
+                );
+            }
+        }
+    }
+
     #[test]
     fn air_and_water_give_nothing() {
         assert_eq!(material_for_block(Block::Air as BlockId, [1, 2, 3]), None);

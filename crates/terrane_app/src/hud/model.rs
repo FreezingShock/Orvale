@@ -404,6 +404,7 @@ pub fn draw_drop(
     copies: usize,
     eye: Vec3,
     ground: Vec3,
+    fade: f32,
     detail: Detail,
 ) {
     let size = mesh.size * scale;
@@ -457,7 +458,9 @@ pub fn draw_drop(
     }
     if detail == Detail::Full {
         let lift = (at.y - ground.y).max(0.0);
-        frame.pool(ground, 0.42, mesh.glow, 0.5 / (1.0 + 2.0 * lift));
+        if fade > 0.0 {
+            frame.pool(ground, 0.42, mesh.glow, 0.5 / (1.0 + 2.0 * lift) * fade);
+        }
     }
 }
 
@@ -792,7 +795,12 @@ fn bow_pose() -> Mat4 {
     let x = -d;
     let z = x.cross(limb);
     Mat4::from_translation(at)
-        * Mat4::from_cols(x.extend(0.0), limb.extend(0.0), z.extend(0.0), glam::Vec4::W)
+        * Mat4::from_cols(
+            x.extend(0.0),
+            limb.extend(0.0),
+            z.extend(0.0),
+            glam::Vec4::W,
+        )
         * Mat4::from_scale(Vec3::splat(BOW_SCALE))
 }
 

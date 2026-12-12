@@ -433,7 +433,11 @@ impl App {
                             );
                         }
                     }
-                    self.hud.broke_n(block, cell, count, mods.ore_luck, now);
+                    let collision = &self.collision;
+                    self.hud
+                        .broke_n(block, cell, count, mods.ore_luck, now, |x, y, z| {
+                            collision.solid_at(x, y, z)
+                        });
                     let centre = Vec3::new(
                         cell[0] as f32 + 0.5,
                         cell[1] as f32 + 0.5,
