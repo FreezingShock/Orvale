@@ -12,8 +12,17 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Loudness steps for a footstep or a landing.
 pub const BUCKETS: usize = 4;
-/// Clips per sound. Playback picks one of them at random.
+/// Clips per sound, at most. Playback picks one of them at random, never the last one played.
 pub const VARIANTS: u8 = 4;
+
+/// Clips kept for `sound`: `VARIANTS` for most, two for the long ambience beds (3 s each), which differ in their
+/// gusts and pans anyway and would otherwise hold most of the cache.
+pub fn variants(sound: Sound) -> u8 {
+    match sound {
+        Sound::Bed(_) => 2,
+        _ => VARIANTS,
+    }
+}
 
 /// One rendered clip, mono at `super::RATE`, shared between the cache and any sound playing it. Kept as 16-bit samples
 /// (as a WAV file would be): half the memory of floats, and no difference anyone can hear at these levels.
@@ -80,7 +89,7 @@ pub fn fetch(shared: &Shared, sound: Sound, variant: u8) -> Clip {
 pub fn warm(shared: &Shared) -> usize {
     let mut made = 0;
     for sound in every() {
-        for variant in 0..VARIANTS {
+        for variant in 0..variants(sound) {
             let key = (slot(sound.quantized()), variant);
             if lock(shared).clips.contains_key(&key) {
                 continue;
@@ -113,6 +122,8 @@ pub fn every() -> Vec<Sound> {
         out.push(Sound::Slide(surface));
     }
     out.extend([Sound::Brush, Sound::Wade, Sound::Jingle, Sound::Whoosh]);
+    out.extend(super::Bed::ALL.iter().map(|&b| Sound::Bed(b)));
+    out.extend(super::Spot::ALL.iter().map(|&sp| Sound::Spot(sp)));
     for i in 0..6u8 {
         out.push(Sound::Press(i));
     }
@@ -156,7 +167,10 @@ mod tests {
     fn warming_fills_every_slot_once() {
         let shared = shared();
         let n = warm(&shared);
-        assert_eq!(n, every().len() * VARIANTS as usize);
+        assert_eq!(
+            n,
+            every().iter().map(|&s| variants(s) as usize).sum::<usize>()
+        );
         assert_eq!(
             warm(&shared),
             0,

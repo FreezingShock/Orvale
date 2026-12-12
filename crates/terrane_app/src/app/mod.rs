@@ -81,6 +81,13 @@ struct App {
     step_cues: Vec<orvale_core::sound::Cue>,
     /// The real block under the feet and the block the feet stand in, as the world last reported them (`Msg::Feet`).
     feet_blocks: (terrane_core::block::BlockId, terrane_core::block::BlockId),
+    /// The place's sound: wind, water, birds (`sound::ambient`), what the world last found around the eye, and
+    /// seconds until the next look.
+    ambience: orvale_core::sound::Ambience,
+    surround: orvale_core::sound::Surround,
+    listen_in: f32,
+    /// The biome under the eye at the last look (the terrain column is not free to read every frame).
+    listen_biome: terrane_core::terrain::Biome,
     /// The hotbar slot last frame, so a change plays its sound. None until the first frame.
     hotbar_seen: Option<usize>,
     gpu: Option<Gpu>,
@@ -308,6 +315,14 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         footsteps: orvale_core::sound::Footsteps::new(),
         step_cues: Vec::new(),
         feet_blocks: (terrane_core::block::AIR, terrane_core::block::AIR),
+        ambience: orvale_core::sound::Ambience::new(),
+        // Open sky until the first look comes back, so a new world starts with wind rather than a cave hum.
+        surround: orvale_core::sound::Surround {
+            open: 1.0,
+            ..Default::default()
+        },
+        listen_in: 0.0,
+        listen_biome: terrane_core::terrain::Biome::Meadow,
         hotbar_seen: None,
         settings,
         gpu: None,

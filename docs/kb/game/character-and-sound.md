@@ -42,6 +42,10 @@ Sound (`crates/orvale_core/src/sound/`):
   `Tone`/`Ping` for rings and chimes), mixed from a seed, soft-limited, tails cut 40 dB under the peak. Samples only.
 - `ui.rs`: the interface sounds (`Ui`). Frequent ones (hover, slots, hotbar, pages, menus) are taps and rustles with no
   note; rare rewards (pickup, level up, tier, command ok) are small bells (a note plus a quiet 2.76x partial).
+- `ambient.rs`: the place's sound. `Ambience` takes a `Scene` a frame (biome, hour, season, eye height, and the world
+  thread's `scan` of open sky, water and foliage, sent twice a second as `Cmd::Listen` / `Msg::Surround`) and starts
+  beds (wind, gale, leaves, water, cave, underwater: 3 s clips under a sine window, a copy every 1.5 s) and spots
+  (three birdsongs, cricket, owl, frog, woodpecker, gull, drip) at rates by place and hour. Pure and tested.
 - `events.rs`: the event table. `Event` names what happened; `sound_for` says what it sounds like. Add a game event here, not in the app.
 - `cache.rs`: the clip cache, 16-bit samples. Each sound has 4 variants (playback never repeats the last one), footsteps and landings have 4 loudness buckets. `warm` renders everything on a background thread (`sound_prewarm`, on by default).
 - `limit.rs`: voice limits. How many sounds may play at once, and how soon the same sound may start again. A dropped sound
