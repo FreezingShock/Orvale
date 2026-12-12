@@ -29,9 +29,16 @@ per-frame uniforms (camera, sun, fog, light), records the passes, and presents. 
 2. **Culling**: the GPU culler writes one indirect draw per chunk slot (`gpu_cull.rs`), or the CPU path tests the
    frustum during the draw.
 3. **Main** (label `main`): opaque chunks, nearest first when `TERRANE_SORT_OPAQUE` is on. Then leaves (after opaque, so
-   holes reject against depth). Then ground plants (own pipeline). Then seabed props. Then the sky, last, so its depth test
+   holes reject against depth). Then ground plants (own pipeline). Then seabed props. Then the solid triangles of the
+   figures (`actor::draw_solid`), so a figure standing in water is seen through it. Then the sky, last, so its depth test
    keeps it to empty pixels.
-4. **Water**: the translucent surface, then glass. Then the god rays (`godrays.rs`, `godrays.wgsl`): one additive fullscreen pass that reads the depth buffer and marches toward the sun; underwater (`cam[3]` = 1) it draws radial streaks instead.
+4. **Water** (label `water`, `water.rs`): on the high path the finished main pass is copied to `scene_tex` first
+   (`copy_scene`, only when a water chunk is in view); the pass then binds the depth buffer read-only and samples it, so
+   each pixel knows its water thickness and the bed under it: refraction, bed caustics in the sun's shadow, absorption,
+   Fresnel sky reflection and contact foam. `TERRANE_WATER=low` (or a surface that cannot be copied) keeps the old
+   translucent sheet. Water chunks are frustum-culled. Then glass. Then, above water only, the god rays (`godrays.rs`).
+   Underwater (`cam[3]` > 0, the drawn surface height over the eye) the water pass draws light shafts instead
+   (`fs_shafts`, a world-space march through the shadow map). See `docs/engine/WATER.md`.
 5. **Figures and particles**, falling snow, then flat screen shapes (sprint bar, crosshair).
 6. **Hand** (label `hand`): the first-person arm with depth cleared, so it never clips into a wall. Same globals and shadow.
 7. **Screen** (label `screen`) and **preview** (label `preview`): HUD shapes and the Pack's figure.

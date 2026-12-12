@@ -677,6 +677,15 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // At the shore, looking down into the shallows: foam lines on the texel grid, the stepped bed through clear
             // water, the caustics on it.
             "water_coast" => (Vec3::new(281.0, 51.0, 110.0), 0.0, -0.45),
+            // A wide river two blocks over the sea meeting it on a diagonal (seed 7, x -234, z -64): the step is a
+            // ramp with a cascade on it (`Mesh::water_ramps`; `TERRANE_WATER_RAMP=off` for the old wall). From the
+            // sea, then from above.
+            "water_mouth" => (
+                Vec3::new(-221.0, 52.5, -55.0),
+                (-7.0f32).atan2(-12.0),
+                -0.28,
+            ),
+            "water_mouth_top" => (Vec3::new(-226.0, 60.0, -58.0), (-3.0f32).atan2(-7.0), -0.95),
             // The same shore at a standing eye height, looking along it: the sky's reflection takes over at a glance.
             "water_coast_low" => (Vec3::new(284.0, 49.2, 108.0), 0.35, -0.22),
             // In the deepest part of the bay, 3 blocks over the bed, looking along it: the fog, the light shafts and

@@ -33,6 +33,7 @@ pub fn water_vertices(
     quads: &[u64],
     corners: &[u32],
     depths: &[u32],
+    ramps: &[u32],
     light: Option<&[u8]>,
 ) -> Vec<Vertex> {
     let cell = pos.cell() as f32;
@@ -50,19 +51,31 @@ pub fn water_vertices(
     // `TERRANE_WATER_MERGE=off` keeps one quad per cell (the A/B check for the merge; the picture is the same).
     static MERGE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let merge = *MERGE.get_or_init(|| std::env::var("TERRANE_WATER_MERGE").as_deref() != Ok("off"));
-    let (quads, corners, depths) = if merge {
+    // A mesh without ramp words (older tests) reads as no ramps; `TERRANE_WATER_RAMP=off` drops them (the old
+    // 2-block step where a river meets the sea, for A/B shots).
+    static RAMP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let ramp_on = *RAMP.get_or_init(|| std::env::var("TERRANE_WATER_RAMP").as_deref() != Ok("off"));
+    let ramps: Vec<u32> = if ramp_on && ramps.len() == quads.len() {
+        ramps.to_vec()
+    } else {
+        vec![NO_RAMP; quads.len()]
+    };
+    let (quads, corners, depths, ramps) = if merge {
         merge_open_tops(
             quads,
             corners,
             depths,
+            &ramps,
             &lamp_at,
             LOOSE_MERGE.load(std::sync::atomic::Ordering::Relaxed),
         )
     } else {
-        (quads.to_vec(), corners.to_vec(), depths.to_vec())
+        (quads.to_vec(), corners.to_vec(), depths.to_vec(), ramps)
     };
     let mut out = Vec::with_capacity(quads.len() * 6);
-    for ((&q, &packed), &corner_depth) in quads.iter().zip(&corners).zip(&depths) {
+    for (((&q, &packed), &corner_depth), &ramp) in
+        quads.iter().zip(&corners).zip(&depths).zip(&ramps)
+    {
         let mut base = [
             (q & 63) as f32,
             ((q >> 6) & 63) as f32,
@@ -93,13 +106,21 @@ pub fn water_vertices(
             let mut p = base;
             p[u] += w * a;
             p[v] += h * b;
-            if p[1] > cell_y + 0.5 {
-                p[1] = cell_y + surface;
-            }
             // Which grid corner of the cell this vertex sits on: dx + 2 dz, with dx and dz 0 or 1.
             let dx = (p[0] - cell_x).round() as usize;
             let dz = (p[2] - cell_z).round() as usize;
             let c = (dx.min(1) + 2 * dz.min(1)) as u32;
+            let top = p[1] > cell_y + 0.5;
+            if top {
+                p[1] = cell_y + surface;
+            }
+            // A ramp corner (a lower surface next to this one, `Mesh::water_ramps`) drops to it: the step down to a
+            // lower river reach or to the sea becomes a slope. Side faces drop at both ends, so the wall under the
+            // slope shrinks to nothing instead of turning inside out.
+            let byte = (ramp >> (8 * c)) & 255;
+            if byte != 255 && (top || d != 1) {
+                p[1] = p[1].min(cell_y - 1.0 + byte as f32 / 16.0);
+            }
             let land = (packed >> (4 * c)) & 15;
             let deeper = (packed >> (16 + 4 * c)) & 15;
             let depth = ((corner_depth >> (8 * c)) & 255) as u8;
@@ -144,17 +165,20 @@ fn merge_open_tops(
     quads: &[u64],
     corners: &[u32],
     depths: &[u32],
+    ramps: &[u32],
     lamp_at: &dyn Fn(i32, i32, i32) -> u8,
     loose: bool,
-) -> (Vec<u64>, Vec<u32>, Vec<u32>) {
+) -> (Vec<u64>, Vec<u32>, Vec<u32>, Vec<u32>) {
     const N: usize = terrane_core::CS;
     // Position (bits 0-17) and size (bits 18-27) are not part of what must match.
     const KEY_MASK: u64 = !((1u64 << 28) - 1);
-    let mut kept = (Vec::new(), Vec::new(), Vec::new());
+    let mut kept = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     // Per layer y: each cell's merge key and the index of its quad.
     type Key = (u64, u32, u8);
     let mut layers: BTreeMap<u64, Vec<Option<(Key, usize)>>> = BTreeMap::new();
-    for (i, ((&q, &packed), &d)) in quads.iter().zip(corners).zip(depths).enumerate() {
+    for (i, (((&q, &packed), &d), &ramp)) in
+        quads.iter().zip(corners).zip(depths).zip(ramps).enumerate()
+    {
         let face = (q >> 28) & 7;
         let one = (q >> 18) & 1023 == 0;
         let flat_depth = d & 255;
@@ -165,7 +189,8 @@ fn merge_open_tops(
         } else {
             packed == 0 && d == flat_depth * 0x0101_0101
         };
-        if face == 2 && one && open {
+        // A sloped face (any ramp corner) keeps its own quad.
+        if face == 2 && one && open && ramp == NO_RAMP {
             let (x, y, z) = (q & 63, (q >> 6) & 63, (q >> 12) & 63);
             // Loose: the depth byte (bits 48-55) is set to 2 (not the ring's 1) and the depth word to 0, so they match.
             let (q_key, d_key) = if loose {
@@ -180,6 +205,7 @@ fn merge_open_tops(
             kept.0.push(q);
             kept.1.push(packed);
             kept.2.push(d);
+            kept.3.push(ramp);
         }
     }
     for (y, mut grid) in layers {
@@ -212,11 +238,15 @@ fn merge_open_tops(
                 kept.0.push(merged);
                 kept.1.push(if loose { 0 } else { corners[i] });
                 kept.2.push(key.1);
+                kept.3.push(NO_RAMP);
             }
         }
     }
     kept
 }
+
+/// A ramp word with no ramp corner (`Mesh::water_ramps`).
+pub const NO_RAMP: u32 = u32::MAX;
 
 /// Set by `Renderer::new` on the high path: the mesher threads then merge water tops by the loose rule
 /// (`merge_open_tops`). False until then, which merges only what draws the same on either path.
@@ -682,7 +712,14 @@ mod tests {
         quads.push(pack(0, 10, 0, 1, 1, 0, water));
         corners.push(0);
         depths.push(0x0505_0505);
-        let (q, c, d) = merge_open_tops(&quads, &corners, &depths, &|_, _, _| 0, false);
+        let (q, c, d, _) = merge_open_tops(
+            &quads,
+            &corners,
+            &depths,
+            &vec![NO_RAMP; quads.len()],
+            &|_, _, _| 0,
+            false,
+        );
         assert_eq!(q.len(), 3, "one merged top, the shore cell, the side face");
         assert_eq!((c.len(), d.len()), (3, 3));
         let merged = q
@@ -696,7 +733,7 @@ mod tests {
         assert_eq!(merged >> 48 & 255, 5, "the depth byte rides along");
         // The vertices cover the same area: 12 cells, so the corners span x 0..4 and z 0..3.
         let pos = ChunkPos::new(0, 0, 0, 0);
-        let v = water_vertices(pos, &q, &c, &d, None);
+        let v = water_vertices(pos, &q, &c, &d, &[], None);
         let xs: Vec<f32> = v.iter().map(|v| v.pos[0]).collect();
         let zs: Vec<f32> = v.iter().map(|v| v.pos[2]).collect();
         assert!(xs.iter().any(|&x| x == 4.0) && zs.iter().any(|&z| z == 3.0));
@@ -723,7 +760,14 @@ mod tests {
         quads.push(pack(7, 10, 0, 1, 1, 2, water) | 3u64 << 48); // land at a corner
         corners.push(1);
         depths.push(0x0303_0303);
-        let (q, c, d) = merge_open_tops(&quads, &corners, &depths, &|_, _, _| 0, true);
+        let (q, c, d, _) = merge_open_tops(
+            &quads,
+            &corners,
+            &depths,
+            &vec![NO_RAMP; quads.len()],
+            &|_, _, _| 0,
+            true,
+        );
         assert_eq!(
             q.len(),
             3,

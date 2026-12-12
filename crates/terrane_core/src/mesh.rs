@@ -64,6 +64,12 @@ pub struct Mesh {
     /// per corner (corner c in bits 8c..8c+7, with c = dx + 2 dz). The corners are grid points, so each level
     /// reads the same depth where two levels meet.
     pub water_depths: Vec<u32>,
+    /// One u32 per water quad, same order as `water`: for each corner (byte c, c = dx + 2 dz), the height above the
+    /// cell's bottom, in sixteenths of a cell, that no vertex of the quad at that grid corner may rise over; 255 is no
+    /// limit. Where a water surface meets a lower one beside it (a river step, a river mouth over the sea, a fall),
+    /// the corners they share drop to the lower surface, so the step draws as a ramp instead of a wall of water. See
+    /// `water_ramp`.
+    pub water_ramps: Vec<u32>,
     /// One u64 per quad of `quads`, same order: bits 0-7 the fringe side and corner mask, bits 8-23 the block whose
     /// pattern the U-axis edges and corners show, bits 24-39 the block for the V-axis edges (see `blend::face_fringe`).
     /// Zero everywhere when no rank table is given.
@@ -585,10 +591,10 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
             }
         }
     }
-    let (water, water_corners, water_depths) = if any_water {
+    let (water, water_corners, water_depths, water_ramps) = if any_water {
         water_quads(p, depth)
     } else {
-        (Vec::new(), Vec::new(), Vec::new())
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new())
     };
     Mesh {
         shaped,
@@ -603,6 +609,7 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
         water,
         water_corners,
         water_depths,
+        water_ramps,
     }
 }
 
@@ -747,10 +754,74 @@ fn corner_counts(p: &[BlockId], gx: usize, yp: usize, gz: usize) -> (u32, u32) {
 /// One quad per water face that touches air. Bits 48-55 carry the depth at the cell's low corner. The second
 /// vector holds the packed corner counts for each cell (see `Mesh::water_corners`), and the third the depth
 /// at each of its four corners (see `Mesh::water_depths`).
-fn water_quads(p: &[BlockId], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>) {
+/// The surface height of the water column at padded (px, pz), seen from padded layer `yp`, in cells above the padded
+/// origin: up through the water from `yp`, or down through at most two cells of air under `yp` to water, or the bottom
+/// of `yp` when dry ground stands right under it. None when the column is solid at `yp`, or holds nothing that close
+/// under it. A column that runs past the padding's top reads as
+/// unlimited.
+fn column_surface(p: &[BlockId], px: usize, yp: usize, pz: usize) -> Option<f32> {
+    let b = p[pidx(px, yp, pz)];
+    if is_water(b) {
+        let (mut y, mut top) = (yp, b);
+        while y + 1 < P && is_water(p[pidx(px, y + 1, pz)]) {
+            y += 1;
+            top = p[pidx(px, y, pz)];
+        }
+        if y + 1 >= P {
+            return Some(f32::MAX);
+        }
+        return Some(y as f32 + crate::block::water_surface(top));
+    }
+    if b != AIR {
+        return None;
+    }
+    for k in 1..=2 {
+        if yp < k {
+            return None;
+        }
+        let below = p[pidx(px, yp - k, pz)];
+        if is_water(below) {
+            return Some((yp - k) as f32 + crate::block::water_surface(below));
+        }
+        if below != AIR {
+            // Dry ground with its top level with this layer's bottom: the water's edge runs down onto it, so a bank
+            // a little lower than the water is not walled by a sheet of water. Lower ground keeps its wall.
+            return (k == 1).then_some(yp as f32);
+        }
+    }
+    None
+}
+
+/// The ramp word for the water cell at padded (xp, yp, zp) (see `Mesh::water_ramps`): at each grid corner, the lowest
+/// surface of the up to four water columns around it, as a height over the cell's bottom in sixteenths, 255 when it
+/// is at or over the cell's top.
+fn water_ramp(p: &[BlockId], xp: usize, yp: usize, zp: usize, own_top: f32) -> u32 {
+    let mut word = 0u32;
+    for c in 0..4usize {
+        let (dx, dz) = (c & 1, c >> 1);
+        let mut low = f32::MAX;
+        for (ax, az) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            // The columns around grid corner (xp - 1 + dx + 1, zp - 1 + dz + 1) in padded cells.
+            let (px, pz) = (xp + dx - 1 + ax, zp + dz - 1 + az);
+            if let Some(h) = column_surface(p, px, yp, pz) {
+                low = low.min(h);
+            }
+        }
+        let byte = if low >= yp as f32 + own_top {
+            255
+        } else {
+            ((low - yp as f32 + 1.0) * 16.0).round().clamp(0.0, 254.0) as u32
+        };
+        word |= byte << (8 * c);
+    }
+    word
+}
+
+fn water_quads(p: &[BlockId], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>, Vec<u32>) {
     let mut out = Vec::new();
     let mut corners = Vec::new();
     let mut depths = Vec::new();
+    let mut ramps = Vec::new();
     let n = CS + 1;
     let depth_at = |gx: usize, gz: usize| depth.get(gx + gz * n).copied().unwrap_or(0) as u32;
     for y in 0..CS {
@@ -789,6 +860,13 @@ fn water_quads(p: &[BlockId], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>) {
                     packed |= (land << (4 * c)) | (deeper << (16 + 4 * c));
                     at_corner |= depth_at(x + dx, z + dz) << (8 * c);
                 }
+                // A cell with water over it has its top at the cell's top; the column's own surface is higher still.
+                let own_top = if is_water(p[pidx(x + 1, y + 2, z + 1)]) {
+                    1.0
+                } else {
+                    crate::block::water_surface(block)
+                };
+                let ramp = water_ramp(p, x + 1, yp, z + 1, own_top);
                 for (face, &open) in exposed.iter().enumerate() {
                     if !open {
                         continue;
@@ -796,11 +874,12 @@ fn water_quads(p: &[BlockId], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>) {
                     out.push(pack(x, y, z, 1, 1, face, block) | dq << 48);
                     corners.push(packed);
                     depths.push(at_corner);
+                    ramps.push(ramp);
                 }
             }
         }
     }
-    (out, corners, depths)
+    (out, corners, depths, ramps)
 }
 
 #[cfg(test)]
@@ -952,7 +1031,12 @@ mod tests {
         p
     }
     /// Corner counts of the water quads at one cell (position bits only; the face is ignored).
-    fn corners_at(m: &(Vec<u64>, Vec<u32>, Vec<u32>), x: u64, y: u64, z: u64) -> Vec<u32> {
+    fn corners_at(
+        m: &(Vec<u64>, Vec<u32>, Vec<u32>, Vec<u32>),
+        x: u64,
+        y: u64,
+        z: u64,
+    ) -> Vec<u32> {
         let at = (x & 63) | (y & 63) << 6 | (z & 63) << 12;
         m.0.iter()
             .zip(m.1.iter())
@@ -1051,6 +1135,41 @@ mod tests {
         let open = corners_at(&m, 3, 1, 3);
         assert!(!open.is_empty());
         assert!(open.iter().all(|&c| (0..4).all(|k| land_at(c, k) == 0)));
+    }
+
+    #[test]
+    fn a_river_two_cells_over_the_sea_ramps_down_at_the_step() {
+        // Sea at padded layer 2 (x 1-8), a river reach two cells higher at layers 2-4 (x 9-CS), both over stone.
+        let mut p = vec![0 as BlockId; P * P * P];
+        for z in 1..=CS {
+            for x in 1..=CS {
+                p[pidx(x, 1, z)] = Block::Stone as BlockId;
+                let top = if x <= 8 { 2 } else { 4 };
+                for y in 2..=top {
+                    p[pidx(x, y, z)] = WATER;
+                }
+            }
+        }
+        let depth = vec![1u8; (CS + 1) * (CS + 1)];
+        let m = water_quads(&p, &depth);
+        let ramps_at = |x: u64, y: u64, z: u64| -> Vec<u32> {
+            let at = (x & 63) | (y & 63) << 6 | (z & 63) << 12;
+            m.0.iter()
+                .zip(m.3.iter())
+                .filter(|(&q, _)| (q & 0x3FFFF) == at && (q >> 28) & 7 == 2)
+                .map(|(_, &r)| r)
+                .collect()
+        };
+        // The river's first cell (chunk x 8, top layer 3): its -x corners drop to the sea's surface, one cell plus
+        // a full cell under its bottom (sea top at padded 3.0, cell bottom at padded 4, so 0 sixteenths over 3).
+        let edge = ramps_at(8, 3, 5);
+        assert_eq!(edge.len(), 1);
+        assert_eq!(edge[0] & 255, 0, "-x corner falls to the sea");
+        assert_eq!((edge[0] >> 16) & 255, 0, "-x corner falls to the sea");
+        assert_eq!((edge[0] >> 8) & 255, 255, "+x corner stays");
+        // Further up the river nothing ramps, and nor does the open sea.
+        assert!(ramps_at(11, 3, 5).iter().all(|&r| r == u32::MAX));
+        assert!(ramps_at(3, 1, 5).iter().all(|&r| r == u32::MAX));
     }
 
     fn area(q: u64) -> u64 {

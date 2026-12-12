@@ -178,6 +178,7 @@ fn build_one(
             &mesh.water,
             &mesh.water_corners,
             &mesh.water_depths,
+            &mesh.water_ramps,
             light.as_deref(),
         ),
         glass: {

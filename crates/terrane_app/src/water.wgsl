@@ -268,6 +268,9 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let fw_land = fwidth(in.land_n / 4.0);
     let fw_deep = fwidth(in.deep_n / 4.0);
     let fw = fwidth(in.world.x);
+    // The face's own slope (ramps where a river steps down, `Mesh::water_ramps`): flat tops read 0.
+    let geo = cross(dpdx(in.world), dpdy(in.world));
+    let geo_n = geo / max(length(geo), 1e-6);
     let eye = g.cam.xyz;
     let surf_d = length(in.world - eye);
     let vd = (in.world - eye) / max(surf_d, 1e-4);
@@ -377,7 +380,21 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     // The sea gets the full lines; rivers and lakes above it a softer rim.
     let at_sea = 1.0 - 0.45 * smoothstep(SEA_F + 1.5, SEA_F + 2.0, in.world.y);
     let rings = ripples(in.world, t, fw) * top;
-    let foam = clamp(max(max(line * 0.92, line2) * top * at_sea, max(contact * 0.85, rings * 0.9)), 0.0, 1.0);
+    // Cascade: on a sloped top the water runs downhill in white streaks, on the texel grid like the rest of the foam.
+    let tilt = 1.0 - abs(geo_n.y);
+    var cascade = 0.0;
+    if (tilt > 0.08 && top > 0.5) {
+        // Eighth-block lanes on the grid; down each lane the height (on the texel grid) runs the streaks, so they
+        // fall with the water on any slope without needing its direction.
+        let tex = floor(in.world * 16.0) / 16.0;
+        let cellq = floor(tex.xz * 8.0);
+        let h = hash3(vec3<f32>(cellq, 3.0));
+        let streak = step(0.5 + 0.25 * h, fract(tex.y * 0.8 + t * (0.9 + 0.6 * h) + h * 9.0));
+        cascade = streak * smoothstep(0.08, 0.35, tilt) * 0.7 + smoothstep(0.15, 0.6, tilt) * 0.3;
+    }
+    // The shore lines belong to flat water; on a ramp the shares' gradient solve degenerates into speckle.
+    let flat = 1.0 - smoothstep(0.04, 0.1, tilt);
+    let foam = clamp(max(max(line * 0.92, line2) * top * at_sea * flat, max(max(contact * 0.85, rings * 0.9), cascade)), 0.0, 1.0);
     c = mix(c, vec3<f32>(0.97, 0.98, 1.0) * max(light, 0.35) * mix(1.0, sh, 0.5), foam);
     // Warm block light (TERRANE_BLOCK_LIGHT): the same warm gain as the solid blocks (mesh::lit), and it only brightens.
     c = c * (vec3<f32>(1.0) + 1.2 * in.lamp * vec3<f32>(1.0, 0.74, 0.5));
