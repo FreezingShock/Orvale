@@ -24,13 +24,15 @@
   0.075 ms per frame; this branch step 0.0031 to 0.0039 ms and draw 0.062 to 0.083 ms (cubes), 0.069 to 0.087 ms
   with a quarter as streaks. Within run-to-run noise.
 
+## Follow-up (sounds)
+- After #1051: cast sounds `Event::ArcCleave`/`Frostfall`/`Wildstep` in `sword_ability()`, `Event::Fizzle` in `fizzle()`. Build clean, terrane_app tests pass, `sword_abilities.input` 5/5 PASS. Not heard (headless run has no audio).
+
 ## Not verified
 - Not seen on a real GPU (PC or Mac). Not played by hand; live timing of the cleave crescent only seen in presets.
 - No sounds yet (sound thread owns them); no damage (no creatures).
 
 ## Next
 - PC GPU check of `ability_*` presets and `sword_abilities.input`.
-- Sound events: cleave whoosh + crackle, frostfall shatter, wildstep wind rush, refused fizzle.
 - Enchant effects as particle recipes on `terrane_core::particles`.
 
 ## Player notes
