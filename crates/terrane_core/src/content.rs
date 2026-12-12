@@ -60,6 +60,12 @@ pub struct Palette {
     pub slate: BlockId,
     pub diorite: BlockId,
     pub calcite: BlockId,
+    /// The path's half-height block: a path column half a block above the whole block below shows this on its top.
+    /// 0: none, and the path climbs in whole blocks only.
+    pub path_slab: BlockId,
+    /// The path's bottom stairs, facing (the low front) south, north, east, west: placed on a path slab where the
+    /// trail climbs along one axis. All 0: none.
+    pub path_stairs: [BlockId; 4],
 }
 
 impl Palette {
@@ -72,6 +78,8 @@ impl Palette {
         slate: 0,
         diorite: 0,
         calcite: 0,
+        path_slab: 0,
+        path_stairs: [0; 4],
     };
 }
 

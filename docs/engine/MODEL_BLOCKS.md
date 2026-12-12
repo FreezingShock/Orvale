@@ -62,3 +62,23 @@ Rules in `terrane_core/src/door.rs` (no ids), game table and art in `orvale_core
 - **Art**: each wood has its own design in code (16x32 face, window cut clean through the top half, 4 voxel edges with hinges and handle, grain on the ends). Sprites `model_<wood>_door[_n]_{bottom,top}` are 128 voxel props on the 16 grid.
 - Testing: `TERRANE_DOOR_LAB=1`, preset `door_lab`, script `docs/workflow/input-scripts/door_swing.input`, unit tests in `door.rs`, `doors.rs` and `player.rs`.
 - Not done: a door does not open by itself, has no sound, and the lantern cannot hang on one.
+
+## Enchanting table and its floating book (12 Dec 2026)
+
+The table is a one-state model block like the anvil (`models::TABLE_MODEL`, art in `orvale_core/src/enchant_table.rs`: dark
+stone foot and column, red cloth with gold hem and sigil, a diamond on each corner; aim and collider are the 16 by 12 by 16
+box). The book above it is not a block: it is a live figure (`enchant_table::rig`, a `terrane_core::anim::Rig` that borrows
+the creature joints) posed each frame by `enchant_table::Book` and drawn by `App::tables_draw` (`app/frame.rs`).
+
+- **Finding tables.** The mesher's placed-prop scan calls `PlantContent::placed_more` for each model block in a chunk; the game's
+  impl notes tables in `enchant_table::Registry`. The app asks for those within 24 blocks of the camera and checks the block is
+  still there through `Collision::block` (the table has a collider, so the real id comes back). No new per-chunk data.
+- **Animation** (`Book::step`, pure, tested): opens inside 4.5 blocks and closes past 6 (a gap, so no flicker), 0.9 s with a
+  smootherstep ease; closed, it turns to show its cover and squares up as the covers part; yaw chases the player with an
+  exponential ease along the short way round; bob, nod and sway are slow sines with a per-table phase; while open one page
+  turns every 4 s and the leaves breathe.
+- **Cost.** Full detail within 10 blocks, half detail (`Rig::coarse`) to 24, nothing beyond or outside the view. Stress lab
+  (`TERRANE_TABLE_LAB=stress`, 106 tables, software GPU): books add 4.3 ms of main-thread time (0.04 ms a book), 0 with
+  `TERRANE_TABLE_BOOK=off`. Before the half-detail step it was 8.5 ms. Real GPU not measured.
+- **Debug and film.** `TERRANE_TABLE_BOOK=off` draws no books; `TERRANE_TABLE_STEP=<s>` moves them that much per frame so a
+  slow headless run can film a smooth open.

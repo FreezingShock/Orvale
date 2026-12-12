@@ -462,6 +462,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The table lab (TERRANE_TABLE_LAB=1): enchanting tables with their books, close, far and from the side.
+        if base == "table_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::enchant_table::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         // The log lab (TERRANE_LOG_LAB=1): logs placed upright, along x and along z, from two views.
         if base == "log_lab" {
             let rest = &name[base.len()..];

@@ -10,6 +10,13 @@ pub const EDGE_FADE: f32 = 4.0;
 /// Blocks past a trail's edge within which steppe and desert coarse-dirt patches are left out, so the grass frames
 /// the path instead of a brown patch matching its colour.
 pub const CLEAR: f32 = 3.0;
+/// Within this many blocks of a trail's centre line the ground is exactly the trail's profile, and only there can a
+/// column be path. Past it the ground blends back to the terrain, so a path tile never stands on a blend.
+pub const PULL_FULL: f32 = 3.0;
+/// Within this many blocks of the centre line a column is always path, and only there do half-block rises become
+/// slabs and stairs: a narrow stepped strip down the middle of the path, not the whole width. The path's outer
+/// columns keep to whole blocks (their floor), a block lower than a slab beside them at most.
+pub const STEP_REACH: f32 = 1.25;
 /// Farthest from the centre line a trail column can be and still differ from grass. Terrain asks the plan for
 /// trail distances up to this value.
 pub const EDGE_REACH: f32 = 12.0;

@@ -31,6 +31,7 @@ pub mod crops;
 pub mod door_edits;
 pub mod doors;
 pub mod enchant_fx;
+pub mod enchant_table;
 pub mod equipment_forge;
 pub mod farming;
 pub mod gameplay;

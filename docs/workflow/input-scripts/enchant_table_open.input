@@ -1,0 +1,46 @@
+# Enchanting table book, frame by frame: the book opens as you step inside 4.5 blocks, then closes as you leave.
+# Needs a fixed step so the slow headless frame rate still films a smooth motion (0.1 s of book time per frame):
+# First person (R), so the eye is where `stand` puts it.
+# Run: TERRANE_TABLE_STEP=0.1 TERRANE_TABLE_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Bugs this catches: a book that jumps open in one frame, snaps its turn, or sticks half open.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+hold
+nobody
+stand 512.5 182 1543.0 -1.5708 -0.35
+wait_ms 9000
+shot book_open_00_closed
+stand 512.5 182 1537.5 -1.5708 -0.5
+shot book_open_01
+wait 2
+shot book_open_02
+wait 2
+shot book_open_03
+wait 2
+shot book_open_04
+wait 2
+shot book_open_05
+wait 2
+shot book_open_06
+wait 4
+shot book_open_07_open
+wait 15
+shot book_open_08_flutter
+wait 6
+shot book_open_09_flutter
+stand 512.5 182 1542.0 -1.5708 -0.35
+shot book_close_01
+wait 2
+shot book_close_02
+wait 2
+shot book_close_03
+wait 2
+shot book_close_04
+wait 2
+shot book_close_05
+wait 8
+shot book_close_06_closed

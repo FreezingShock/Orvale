@@ -580,6 +580,9 @@ impl<'a> WaterSearch<'a> {
 pub struct Surface {
     pub h: f32,
     pub on_trail: bool,
+    /// A path column on the stepped strip down the middle of a trail (`trail::STEP_REACH`) whose ground is half a
+    /// block over the whole block below: it stands one block up, with a path slab or stair on its top.
+    pub path_step: bool,
     /// True in a trail's fade, where coarse dirt breaks the path up into the grass.
     pub trail_coarse: bool,
     /// True within `trail::CLEAR` blocks of a trail's edge, where steppe coarse-dirt patches are left out.
@@ -929,14 +932,16 @@ impl Terrain {
         h = shore_profile(h);
         // Trails: level the small bumps so a path is walkable. The big shape of the land stays.
         let cover = crate::trail::cover(seed, x, z, td);
-        let on_trail = cover == crate::trail::Cover::Path && h > water as f32 + 0.5;
+        let on_trail = (cover == crate::trail::Cover::Path || td <= crate::trail::STEP_REACH)
+            && td <= crate::trail::PULL_FULL
+            && trail_profile.unwrap_or(h) > water as f32 + 0.5;
         let trail_coarse = cover == crate::trail::Cover::Coarse && h > water as f32 + 0.5;
         let trail_near = td < crate::trail::EDGE_REACH && crate::trail::near_path(seed, x, z, td);
         // Near a walkable trail the ground is pulled to the trail's profile (see `plan::trail_segments`), which
         // is the same at every column across the trail, so the path climbs at a limited grade and never jumps.
-        // Full strength inside 8 blocks, where the path and its fade sit, so no path tile mixes in raw ground.
+        // It comes before the landmarks, whose own pull then fades over the trail as it does over any ground.
         if let Some(ph) = trail_profile.filter(|_| td < 12.0) {
-            h += (ph - h) * (1.0 - smoothstep(3.0, 12.0, td));
+            h += (ph - h) * (1.0 - smoothstep(crate::trail::PULL_FULL, 9.0, td));
         }
         // Landmarks: pull the ground to the height the structure needs, fading out with distance.
         for lm in &self.plan.landmarks {
@@ -962,9 +967,19 @@ impl Terrain {
                     * smoothstep(SEA as f32 + 1.0, SEA as f32 + 6.0, h);
             }
         }
+        // The strip forced to path past the ragged edge stays only where nothing (a landmark's pull) moved the ground
+        // off the profile.
+        let on_trail = on_trail
+            && (cover == crate::trail::Cover::Path
+                || trail_profile.map_or(false, |ph| (h - ph).abs() < 0.3));
+        let path_step = on_trail
+            && trail_profile.map_or(false, |ph| (h - ph).abs() < 0.02)
+            && td <= crate::trail::STEP_REACH
+            && h - h.floor() >= 0.5;
         Surface {
             h,
             on_trail,
+            path_step,
             trail_coarse,
             trail_near,
             water,
@@ -1065,6 +1080,40 @@ impl Terrain {
         let s = self.surface(x as f32, z as f32);
         self.column_full(x, z, s, 0, &|_, _| None, false)
     }
+    /// Which way a path stair at (x, z) faces (0 south, 1 north, 2 east, 3 west: the low front, downhill), or `None`
+    /// where the path is not climbing along one axis or this row of steps stays a slab. A function of the seed and
+    /// the profile only, one answer for a whole row across the path.
+    fn path_stair_facing(&self, x: i32, z: i32) -> Option<usize> {
+        let p = |dx: i32, dz: i32| {
+            self.plan
+                .trail_ground((x + dx) as f32, (z + dz) as f32)
+                .map(|(_, h)| h)
+        };
+        let (xm, xp, zm, zp) = (p(-1, 0)?, p(1, 0)?, p(0, -1)?, p(0, 1)?);
+        let (dx, dz) = ((xp - xm) * 0.5, (zp - zm) * 0.5);
+        let (along_x, d) = if dx.abs() >= dz.abs() {
+            (true, dx)
+        } else {
+            (false, dz)
+        };
+        let other = if along_x { dz } else { dx };
+        if d.abs() < 0.12 || other.abs() > 0.06 {
+            return None;
+        }
+        // Every other row or so: a hash of the row and of a 16-block stretch of it.
+        let (row, run) = if along_x { (x, z >> 4) } else { (z, x >> 4) };
+        let hsh = crate::noise::hash(self.plan.seed ^ 0x57A1_25, row, run);
+        if hsh % 3 != 0 {
+            return None;
+        }
+        Some(match (along_x, d > 0.0) {
+            (true, true) => 3, // rises east: the low front is west
+            (true, false) => 2,
+            (false, true) => 1, // rises south: the low front is north
+            (false, false) => 0,
+        })
+    }
+
     fn column_full(
         &self,
         x: i32,
@@ -1077,6 +1126,7 @@ impl Terrain {
         let Surface {
             h,
             on_trail,
+            path_step,
             trail_coarse,
             trail_near,
             water,
@@ -1085,7 +1135,9 @@ impl Terrain {
         let search = WaterSearch::new(self, x, z, near);
         let seed = self.plan.seed;
         let (xf, zf) = (x as f32, z as f32);
-        let height = h.floor() as i32;
+        // A path column half a block above the whole block below is a path slab on top of it (`Palette::path_slab`).
+        let half_step = path_step;
+        let height = h.floor() as i32 + i32::from(half_step);
         let above = height - SEA;
         // Height over the water: negative on a river or lake bed and on the sea floor alike.
         let dry = height - water;
@@ -1157,7 +1209,15 @@ impl Terrain {
         // A trail is only land: the trail smoothing can drop a column under the sea, and that column stays seabed.
         let top = if on_trail && dry >= 0 {
             Block::Path
-        } else if trail_coarse && dry >= 0 {
+        } else if trail_coarse
+            && dry >= 0
+            && !matches!(
+                biome,
+                Biome::Meadow | Biome::Forest | Biome::Autumn | Biome::PineForest | Biome::Marsh
+            )
+        {
+            // The path breaking up into coarse dirt reads as a wide brown band under green woods and meadow, so
+            // there the fade goes straight from path to grass. Dry biomes keep it.
             Block::Dirt
         } else if slope >= CLIFF_SLOPE && !(biome == Biome::Snow && slope < 5 && above > 30) {
             // A steep bank is stone at the shore, and stone or dark stone further up. Snow holds on the
@@ -1295,6 +1355,16 @@ impl Terrain {
         // so every chunk agrees. Trails, water and the shore keep their own tops; these only change what shows.
         let pal = self.plan.spawn.palette();
         let (mut cover, mut rock, mut deep) = (0 as BlockId, 0 as BlockId, 0 as BlockId);
+        if half_step && dry >= 0 && pal.path_slab != 0 {
+            // The top of a half-step path column: the path slab shows over the whole block (`cover` is not set on a trail).
+            cover = pal.path_slab;
+            // Where the trail climbs along one axis a row of the steps is a stair instead, the low front facing downhill.
+            if let Some(f) = self.path_stair_facing(x, z) {
+                if pal.path_stairs[f] != 0 {
+                    cover = pal.path_stairs[f];
+                }
+            }
+        }
         if pal != Palette::NONE && dry >= 0 && !on_trail {
             // Rock: high ground and steep banks are stony, so their stone band turns to granite or andesite. The
             // mountain term makes most high columns rocky while low land keeps only the odd lump.
@@ -1337,8 +1407,16 @@ impl Terrain {
                 cover = pal.coarse_dirt;
             } else if pal.forest_floor != 0
                 && matches!(top, Block::Grass | Block::ForestGrass | Block::PineGrass)
-                && tree_density >= 0.35
-                && floor > 0.40
+                && matches!(biome, Biome::Forest | Biome::Autumn | Biome::PineForest)
+                && tree_density >= 0.5
+                && self.spawn_zone(xf, zf, 24.0) <= 0.0
+                && !self.plan.landmarks.iter().any(|lm| lm.rim_distance(xf, zf) < 24.0)
+                && {
+                    // Autumn gets about half the coverage (higher bar); the edge is a per-column dither so it
+                    // speckles instead of cutting a line.
+                    let lo = if biome == Biome::Autumn { 0.52 } else { 0.40 };
+                    rand(seed ^ salt::FOREST_FLOOR, x, z) < smoothstep(lo, lo + 0.08, floor)
+                }
             {
                 // Forest floor shows under the canopy in patches, so the woods keep some grass in the gaps.
                 cover = pal.forest_floor;
@@ -1476,6 +1554,7 @@ mod tests {
             for x in (-1500..1500).step_by(7) {
                 let mut s = t.surface(x as f32, z as f32);
                 s.on_trail = false;
+                s.path_step = false;
                 let c = t.column_with(x, z, s, 0);
                 if c.height < SEA {
                     continue;
