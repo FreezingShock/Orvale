@@ -244,8 +244,8 @@ fn anvil() -> Canvas {
     c.fill((2, 13), (0, 2), (3, 12), BODY_D);
     c.fill((2, 13), (2, 2), (3, 12), BODY);
     c.fill((4, 11), (3, 4), (5, 10), BODY);
-    c.fill((6, 9), (5, 9), (6, 9), BODY_D);
-    c.fill((5, 10), (10, 10), (5, 10), BODY);
+    c.fill((5, 10), (5, 9), (5, 10), BODY_D);
+    c.fill((4, 11), (10, 10), (4, 11), BODY);
     // The face: full width over the waist, the horn narrowing toward x = 0.
     c.fill((4, 15), (11, 15), (3, 12), BODY);
     c.fill((2, 3), (12, 15), (4, 11), BODY);
