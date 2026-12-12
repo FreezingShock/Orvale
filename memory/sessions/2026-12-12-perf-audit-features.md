@@ -16,3 +16,7 @@
 
 ## Second pass
 - Ambient life, pickups, drops, LOD cap, crit glow audited by diff and bench (ambient_real_ground_bench: 0.012 ms/frame). All fine. Camera feel, weather, watershed still open.
+
+## Third and fourth pass
+- Deep water #1126: parbench 7 4 medians 1.67 s vs 1.70 s, no regression.
+- Weather #1123: rain grid repacked fully (0.4 ms) on every chunk arrival under it; now repacks only the changed chunk columns (test proves same output). GPU rain cost not measured (PC job).
