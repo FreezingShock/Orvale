@@ -468,12 +468,19 @@ mod tests {
             ..RiverCut::NONE
         };
         let bed = SEA as f32 - 1.5;
-        assert_eq!(levee(bed, &at_sea), bed, "no dry strip between a sea-level river and the sea");
+        assert_eq!(
+            levee(bed, &at_sea),
+            bed,
+            "no dry strip between a sea-level river and the sea"
+        );
         let above = RiverCut {
             level: SEA as f32 + 4.0,
             ..at_sea
         };
-        assert!(levee(bed, &above) > bed, "a river held over a hollow still gets its bank");
+        assert!(
+            levee(bed, &above) > bed,
+            "a river held over a hollow still gets its bank"
+        );
     }
 
     #[test]
