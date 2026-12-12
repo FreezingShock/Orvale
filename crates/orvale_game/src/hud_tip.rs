@@ -477,7 +477,7 @@ fn keycap(p: &Painter, left: Pos2, text: &str, ink: [u8; 3], edge: [u8; 3]) -> f
         Stroke::new(2.0_f32, colour(mix(edge, [0, 0, 0], 0.55))),
     );
     p.text(
-        pos2(r.center().x, r.center().y - 1.0),
+        pos2(r.center().x, r.center().y),
         Align2::CENTER_CENTER,
         text,
         terrane_app::menu::look::number_font(CAP_FONT),
