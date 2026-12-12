@@ -8,6 +8,7 @@ pub mod blend;
 pub mod block;
 pub mod bounds;
 pub mod camera;
+pub mod camfeel;
 pub mod chamfer;
 pub mod chat;
 pub mod chunk;

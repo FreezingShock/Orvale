@@ -277,6 +277,15 @@ pub struct Player {
     pub fov: f32,
     /// Head bob and landing dip are on (the setting `head_bob`). Set from the settings each frame.
     pub head_bob: bool,
+    /// Camera feel (`terrane_core::camfeel`): trauma shake, sprint and bow view width, and the bob's ease. It only
+    /// acts while `feel_on` (not in a scripted capture, unless asked), and the three settings below shape it.
+    pub feel: terrane_core::camfeel::CamFeel,
+    pub feel_on: bool,
+    pub shake_on: bool,
+    pub fov_effects: bool,
+    /// The head bob's height scale and the bow's draw, 0 to 1, for the view width.
+    pub bob_amount: f32,
+    pub bow_pull: f32,
     /// Mouse look still to apply: yaw and pitch in radians. Only used with smooth look on; raw look applies at once.
     look_pending: (f32, f32),
     /// The walk cycle's phase, in radians, and how far the eye is down from a landing (blocks, decays to 0).
@@ -354,6 +363,12 @@ impl Player {
             orbit_front: Orbit::default(),
             fov: 1.0,
             head_bob: true,
+            feel: Default::default(),
+            feel_on: true,
+            shake_on: true,
+            fov_effects: true,
+            bob_amount: 1.0,
+            bow_pull: 0.0,
             look_pending: (0.0, 0.0),
             bob_phase: 0.0,
             land_dip: 0.0,
@@ -578,9 +593,23 @@ impl Player {
         } else {
             0.0
         };
+        let sprint = self.body.sprinting && speed > 0.3;
+        self.feel.step(
+            dt,
+            sprint,
+            self.bow_pull,
+            walking,
+            self.feel_on && self.fov_effects,
+        );
         if self.head_bob {
             self.bob_phase += dt * speed.clamp(0.0, 1.0) * BOB_RATE;
-            self.pos.y += BOB_HEIGHT * walking * (2.0 * self.bob_phase).sin();
+            // With the feel on the bob eases in and out with the walk and has the player's height scale.
+            let (weight, scale) = if self.feel_on {
+                (self.feel.bob_weight(), self.bob_amount)
+            } else {
+                (walking, 1.0)
+            };
+            self.pos.y += BOB_HEIGHT * scale * weight * (2.0 * self.bob_phase).sin();
         }
         self.pos.y -= self.land_dip;
         self.look = Vec3::new(
@@ -589,7 +618,19 @@ impl Player {
             yaw.sin() * pitch.cos(),
         )
         .normalize();
-        self.fov = fov * (1.0 + 0.3 * self.body.fly_boost);
+        let feel_fov = if self.feel_on {
+            self.feel.fov_factor()
+        } else {
+            1.0
+        };
+        self.fov = fov * (1.0 + 0.3 * self.body.fly_boost) * feel_fov;
+    }
+
+    /// Add camera trauma (0 to 1) for a heavy event: a hard landing, a slam, a crit. Nothing when the shake is off.
+    pub fn bump(&mut self, amount: f32) {
+        if self.feel_on && self.shake_on {
+            self.feel.hit(amount);
+        }
     }
 
     /// The camera's forward, right and up (the look direction, which the front view turns around).
