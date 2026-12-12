@@ -21,25 +21,29 @@ glyphs=[{'c':g['code'],'n':g['name'],'u':g['uses']} for g in d['glyphs']]
 items=[]
 for i in d['items']:
     blk=i['form']=='Block'
-    ic=render.render(i['pieces'],72,0.785 if blk else 0.35,0.52 if blk else 0.2)
+    ic=render.render(i['pieces'],96,0.785 if blk else 0.35,0.52 if blk else 0.2)
     big=None
     if i['cat'] in('Tools','Equipment') or (i['cat']=='Materials' and not blk):
         big=None
     # compact pieces for spinning showcase (gear + materials only)
     pcs=None
-    if not blk and len(i['pieces'])<400:
+    if not blk and len(i['pieces'])<6000:
         cols=sorted(set(p[6] for p in i['pieces']))
-        pcs={'c':cols,'b':[[round(v*64) for v in p[:6]]+[cols.index(p[6]),p[7]] for p in i['pieces']]}
+        raw=bytes(((round(v*64))&255) for p in i['pieces'] for v in p[:6]) ; ci=bytes(((cols.index(p[6])&127)|(128 if p[7] else 0)) for p in i['pieces'])
+        pcs={'c':cols,'b':base64.b64encode(raw).decode(),'k':base64.b64encode(ci).decode()}
     items.append({'id':i['id'],'n':i['name'],'cat':i['cat'],'r':i['rarity'],'form':i['form'],'glow':i['glow'],'ic':ic,'big':big,'pc':pcs,'tip':i['tip']})
-import os, datetime
+miss=[i['n'] for i in items if not i['ic']]+[i['n']+' (model)' for i in items if i['form']!='Block' and not i['pc']]
+if miss: sys.exit('codex: items without icon or model: '+', '.join(miss))
+import os, datetime, math
 stamp={'commit':os.environ.get('CODEX_COMMIT','local'),'date':datetime.date.today().isoformat()}
 data={'stamp':stamp,'palette':d['palette'],'rarities':d['rarities'],'stats':d['stats'],'sets':d['sets'],'glyphs':glyphs,'items':items,'loreNav':nav}
-atlas=Image.new('RGBA',(17*72,17*72),(0,0,0,0))
+AN=max(1,math.ceil(math.sqrt(len(items))));T=96
+atlas=Image.new('RGBA',(AN*T,AN*T),(0,0,0,0))
 for k,it in enumerate(items):
     u=it['ic']
     if u:
         im=Image.open(io.BytesIO(base64.b64decode(u.split(',')[1])))
-        atlas.paste(im,((k%17)*72,(k//17)*72))
+        atlas.paste(im,((k%AN)*T,(k//AN)*T))
     it['ic']=k
 bb=io.BytesIO();atlas.save(bb,'WEBP',quality=92,method=6)
 data['atlas']='data:image/webp;base64,'+base64.b64encode(bb.getvalue()).decode()
@@ -70,6 +74,6 @@ def make_font(gs):
 font=make_font(d['glyphs'])
 tpl=open(__import__('os').path.join(__import__('os').path.dirname(__file__),'template.html'),encoding='utf8').read()
 atl=data.pop('atlas')
-html=tpl.replace('/*FONT*/',font).replace('/*ATLAS*/',atl).replace('/*DATA*/',json.dumps(data,separators=(',',':')).replace('</','<\\/')).replace('<!--LORE-->',lore_body)
+html=tpl.replace('/*FONT*/',font).replace('/*ATLAS*/',atl).replace('i.ic%AN',f'i.ic%{AN}').replace('i.ic/AN',f'i.ic/{AN}').replace('1700% 1700%',f'{AN*100}% {AN*100}%').replace('*100%/16)',f'*100%/{AN-1})').replace('/*DATA*/',json.dumps(data,separators=(',',':')).replace('</','<\\/')).replace('<!--LORE-->',lore_body)
 open('index.html','w',encoding='utf8').write(html)
 print(len(html))
