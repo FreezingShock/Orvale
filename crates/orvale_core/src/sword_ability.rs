@@ -182,7 +182,7 @@ const CLEAVE_KEYS: [Key; 5] = [
     END_SOFT,
 ];
 
-const CLEAVE_MOVE: [Move; 1] = [Move {
+static CLEAVE_MOVE: [Move; 1] = [Move {
     seconds: 0.62,
     keys: &CLEAVE_KEYS,
     hit: (0.4, 0.55),
@@ -391,7 +391,7 @@ const FROSTFALL_KEYS: [Key; 6] = [
     END_SOFT,
 ];
 
-const FROSTFALL_MOVE: [Move; 1] = [Move {
+static FROSTFALL_MOVE: [Move; 1] = [Move {
     seconds: 0.95,
     keys: &FROSTFALL_KEYS,
     hit: (0.44, 0.62),
@@ -599,7 +599,7 @@ const WILDSTEP_KEYS: [Key; 6] = [
     END_SOFT,
 ];
 
-const WILDSTEP_MOVE: [Move; 1] = [Move {
+static WILDSTEP_MOVE: [Move; 1] = [Move {
     seconds: 0.72,
     keys: &WILDSTEP_KEYS,
     hit: (0.46, 0.64),
