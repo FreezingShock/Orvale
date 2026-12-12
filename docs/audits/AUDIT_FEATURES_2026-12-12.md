@@ -59,6 +59,20 @@ World generation changed (the sea shelves off faster, deeper lakes and rivers), 
 1.61, 1.62, 1.80 before and 1.67, 1.73, 1.84, 1.61 after. Medians 1.67 and 1.70, inside the 1.5 to 1.8 run-to-run spread, so
 no load regression. Cloud box only.
 
+## Fourth pass: weather (#1123, `87d470c`)
+
+Cloud box, CPU only, by diff and bench. The GPU side (one rain quad per grid column, 2,304 quads with 6 vertices each, the
+`sky_open` grid lookup in the world fragment shader, puddles and rain rings) needs the PC job the coordinator queued;
+`TERRANE_WEATHER=off`, `TERRANE_RAIN_COLUMNS=off` and `TERRANE_RAIN_FX=off` already split the pieces for that A/B.
+
+| Piece | Cost | Verdict |
+| --- | --- | --- |
+| Rain height grid, full repack (`rain_grid.rs`) | New `rain_grid_bench`: 0.41 to 0.48 ms per repack (2,304 columns, each scans up to 10 chunks). A chunk arriving under the grid forced a full repack, so streaming could pay it every frame. Idle frames: 0 ms. `packed()` copy: 0.0005 ms. | Fixed in this PR. |
+| Rain height grid, after the fix | A chunk change repacks only the columns under that chunk column (256 at most), up to 6 chunk columns, then a full repack. Output is identical (`a_partial_repack_equals_a_full_one`). About 9x fewer lookups per streamed chunk. | Fix. |
+| `RainGrid::cover` | 113 columns a frame. | Fine. |
+| Rain splashes and drips (`weather_fx`) | Full rain adds about 55 splashes a second, 3 to 4 particles each, short lived: about 50 alive, into the shared 900 pool. | Fine, but see the pool note in the second pass. |
+| World fragment shader | `sky_open` is looked up only when wet, snow or winter is on ("a dry day pays nothing"). In winter it is on all season. | PC check: forest in winter and in rain. |
+
 ## Still to audit
 
-Weather #1123 (open), camera feel #1116 (open), the rest of the watershed overhaul. Wind and leaf cards and rain on a real GPU (PC job queued by the coordinator, per-pass GPU ms now available after #1125).
+Camera feel #1116 (open), the rest of the watershed overhaul. Weather, wind and leaf cards on a real GPU (PC jobs queued; per-pass GPU ms available after #1125).
