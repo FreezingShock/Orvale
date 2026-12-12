@@ -10,7 +10,7 @@ use egui::{pos2, Color32, Painter, Pos2};
 use orvale_core::chat_palette::{self, Chat};
 use orvale_core::glyphs::Glyph;
 use orvale_core::stats::Stat;
-use terrane_app::hud::{body, body_bold, colour};
+use terrane_app::hud::{colour, tip_body as body, tip_bold as body_bold};
 
 /// Room left before an iconed word: the 14-point icon and a small gap.
 pub const ICON_ROOM: f32 = 17.0;
