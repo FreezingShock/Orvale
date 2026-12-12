@@ -142,7 +142,8 @@ fn demo_sections(c: &mut orvale_core::gameplay::tip::Content) {
         text: "Does something to every enemy within &b4 blocks &7for &c30% &7of your &cStrength&7."
             .into(),
         cooldown_s: Some(8.0),
-        cost: Some(20),
+        mana: Some(20),
+        damage: Some(1200.0),
     });
     c.lore = Some("Stand-in lore line for a capture.".into());
 }
@@ -171,7 +172,8 @@ fn draw_tip(
         10.0 + TIP_LINE_H + STAT_ROW_H * s.rows.len() as f32
     });
     let text_w = width - 2.0 * TIP_PAD;
-    let sections = Sections::new(&p, c, text_w);
+    let expand = ability_expand(ctx, c);
+    let sections = Sections::new(&p, c, text_w, expand);
     let lines_h = stats_h + c.lines.len() as f32 * TIP_LINE_H + set_h + sections.height();
     // The header's gap is only needed when lines follow it; a header-only tooltip ends at its pills, not below them.
     let head_gap = if lines_h > 0.0 { 10.0 } else { 0.0 };
@@ -296,17 +298,122 @@ struct Sections {
 
 struct AbilityLayout {
     title: std::sync::Arc<egui::Galley>,
-    text: std::sync::Arc<egui::Galley>,
-    cooldown: Option<f32>,
-    cost: Option<u32>,
+    /// The Shift hint drawn at the right of the title row.
+    hint: std::sync::Arc<egui::Galley>,
+    /// The expanded body (cost line, damage line, description), laid out in full even while collapsed is not drawn.
+    body: Option<crate::hud_tip_rich::Rich>,
+    reveal: Option<usize>,
+}
+
+/// The ability's Shift state: expanded or not, and how many body characters are typed in so far.
+#[derive(Clone, Copy)]
+pub struct Expand {
+    pub open: bool,
+    pub reveal: Option<usize>,
+}
+
+/// Typing speed of the ability body, in characters a second.
+const TYPE_RATE: f64 = 420.0;
+
+/// Shift toggles the ability section open and closed (the choice stays for later tooltips). Opening types the body in
+/// fast; hovering a different ability while open types it in again. Collapsing is instant.
+fn ability_expand(ctx: &Context, c: &orvale_core::gameplay::tip::Content) -> Expand {
+    #[derive(Clone, Copy, Default)]
+    struct State {
+        open: bool,
+        shift: bool,
+        start: f64,
+        key: u64,
+    }
+    let Some(a) = &c.ability else {
+        return Expand {
+            open: false,
+            reveal: None,
+        };
+    };
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (&a.name, &a.text).hash(&mut h);
+    let key = h.finish();
+    let id = Id::unique("hud_tip_ability_expand");
+    let (shift, now) = ctx.input(|i| (i.modifiers.shift, i.time));
+    let mut st = ctx.data(|d| d.get_temp::<State>(id)).unwrap_or_default();
+    if std::env::var_os("TERRANE_TIP_EXPAND").is_some() && st.key == 0 {
+        st.open = true;
+        st.start = now;
+    }
+    if shift && !st.shift {
+        st.open = !st.open;
+        st.start = now;
+    }
+    if st.key != key {
+        st.key = key;
+        st.start = now;
+    }
+    st.shift = shift;
+    ctx.data_mut(|d| d.insert_temp(id, st));
+    let typed = ((now - st.start).max(0.0) * TYPE_RATE) as usize;
+    // Capture only: freeze the typing at a character count to show the mid-type state.
+    let typed = std::env::var("TERRANE_TIP_REVEAL")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .map_or(typed, |n: usize| typed.min(n));
+    if st.open {
+        ctx.request_repaint();
+    }
+    Expand {
+        open: st.open,
+        reveal: Some(typed),
+    }
+}
+
+/// The expanded ability body as tagged text: cooldown and mana on one line, the damage line, then the description.
+pub fn ability_body(a: &orvale_core::gameplay::tip::Ability) -> String {
+    let mut out = String::new();
+    let mut costs = Vec::new();
+    if let Some(cd) = a.cooldown_s {
+        costs.push(format!("&aCooldown: {cd:.0}s"));
+    }
+    if let Some(m) = a.mana {
+        costs.push(format!("&bMana: {m}"));
+    }
+    if !costs.is_empty() {
+        out.push_str(&costs.join("    "));
+        out.push('\n');
+    }
+    if let Some(d) = a.damage {
+        out.push_str(&format!("&cDamage: {}\n", thousands(d.round() as u64)));
+    }
+    out.push_str("&7");
+    out.push_str(&a.text);
+    out
+}
+
+fn thousands(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 const SOCKET: f32 = 28.0;
 const SOCKET_GAP: f32 = 10.0;
 const SECTION_RULE_H: f32 = 22.0;
+/// The Shift hint's text size, a step under the lines.
+const TIP_HINT_SIZE: f32 = 12.0;
+
+/// The Shift hint beside the ability title.
+fn shift_hint(open: bool) -> String {
+    format!("&8[&7Shift&8] {}", if open { "less" } else { "more" })
+}
 
 impl Sections {
-    fn new(p: &Painter, c: &orvale_core::gameplay::tip::Content, wrap_w: f32) -> Self {
+    fn new(p: &Painter, c: &orvale_core::gameplay::tip::Content, wrap_w: f32, ex: Expand) -> Self {
         let ability = c.ability.as_ref().map(|a| AbilityLayout {
             title: tagged_galley(
                 p,
@@ -315,9 +422,24 @@ impl Sections {
                 f32::INFINITY,
                 theme::MUTED,
             ),
-            text: tagged_galley(p, &a.text, TIP_LINE_SIZE, wrap_w, theme::MUTED),
-            cooldown: a.cooldown_s,
-            cost: a.cost,
+            hint: tagged_galley(
+                p,
+                &shift_hint(ex.open),
+                TIP_HINT_SIZE,
+                f32::INFINITY,
+                theme::FAINT,
+            ),
+            body: ex.open.then(|| {
+                crate::hud_tip_rich::rich(
+                    p,
+                    &ability_body(a),
+                    TIP_LINE_SIZE,
+                    wrap_w,
+                    theme::MUTED,
+                    ex.reveal,
+                )
+            }),
+            reveal: ex.reveal,
         });
         let lore = c
             .lore
@@ -336,8 +458,10 @@ impl Sections {
             h += SECTION_RULE_H + SOCKET + 8.0;
         }
         if let Some(a) = &self.ability {
-            h += SECTION_RULE_H - 4.0 + TIP_LINE_H + a.text.size().y + 2.0;
-            h += TIP_LINE_H * (a.cooldown.is_some() as u8 + a.cost.is_some() as u8) as f32;
+            h += SECTION_RULE_H - 4.0 + TIP_LINE_H;
+            if let Some(b) = &a.body {
+                h += b.height() + 2.0;
+            }
         }
         if let Some(l) = &self.lore {
             h += 6.0 + l.size().y;
@@ -370,37 +494,12 @@ impl Sections {
             y += SECTION_RULE_H - 4.0;
             let title = a.title.clone();
             p.galley(pos2(x, y), title, Color32::WHITE);
+            let hw = a.hint.size().x;
+            p.galley(pos2(x + w - hw, y + 3.0), a.hint.clone(), Color32::WHITE);
             y += TIP_LINE_H;
-            let text_h = a.text.size().y;
-            p.galley(pos2(x, y), a.text.clone(), Color32::WHITE);
-            y += text_h + 2.0;
-            let meta = |glyph: &str, tint: [u8; 3], text: &str, y: f32| {
-                terrane_app::menu::sprite::draw_mono(
-                    p,
-                    orvale_core::glyphs::glyph(glyph),
-                    tint,
-                    pos2(x, y + 2.0),
-                    1.0,
-                );
-                paint_tagged(p, pos2(x + 20.0, y), text, TIP_LINE_SIZE);
-            };
-            if let Some(cd) = a.cooldown {
-                meta(
-                    "E020",
-                    [0x55, 0xFF, 0xFF],
-                    &format!("&7Cooldown: &a{cd:.0}s"),
-                    y,
-                );
-                y += TIP_LINE_H;
-            }
-            if let Some(cost) = a.cost {
-                meta(
-                    "E017",
-                    [0x55, 0x55, 0xFF],
-                    &format!("&7Focus cost: &9{cost}"),
-                    y,
-                );
-                y += TIP_LINE_H;
+            if let Some(b) = &a.body {
+                crate::hud_tip_rich::paint(p, pos2(x, y), b, a.reveal);
+                y += b.height() + 2.0;
             }
         }
         if let Some(l) = &self.lore {
@@ -626,7 +725,14 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
             f32::INFINITY,
             theme::MUTED,
         );
-        need = need.max(title.size().x + 2.0 * TIP_PAD);
+        let hint = tagged_galley(
+            p,
+            &shift_hint(false),
+            TIP_HINT_SIZE,
+            f32::INFINITY,
+            theme::FAINT,
+        );
+        need = need.max(title.size().x + 12.0 + hint.size().x + 2.0 * TIP_PAD);
     }
     // A stat row is its icon, its name, a short leader of dots, and its amount (the breakdown included).
     let text_w = |text: &str| {
