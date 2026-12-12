@@ -156,6 +156,25 @@ const GIVE_ARGS: &[ArgSpec] = &[
         optional: true,
     },
 ];
+/// Creatures `/summon` puts down, by name (`creatures::Kind::from_name`).
+pub const CREATURES: &[Choice] = &[Choice {
+    value: "sheep",
+    blurb: "A woolly grazer (shear it for wool)",
+}];
+/// Most creatures one `/summon` puts down.
+pub const SUMMON_MAX: u64 = 12;
+const SUMMON_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "creature",
+        kind: Arg::Choice(CREATURES),
+        optional: false,
+    },
+    ArgSpec {
+        name: "count",
+        kind: Arg::Whole,
+        optional: true,
+    },
+];
 const SPEED_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "multiplier",
     kind: Arg::Number,
@@ -280,6 +299,11 @@ pub const SPECS: &[Spec] = &[
         args: ENCHANT_ARGS,
     },
     Spec {
+        name: "summon",
+        summary: "Put a creature down in front of you",
+        args: SUMMON_ARGS,
+    },
+    Spec {
         name: "speed",
         summary: "Show or set how fast you run on foot (1 is normal)",
         args: SPEED_ARGS,
@@ -358,6 +382,11 @@ pub enum Action {
         level: Option<u8>,
     },
     ClearEnchants,
+    /// Put `count` creatures of the kind named `kind` down in front of the player.
+    Summon {
+        kind: String,
+        count: u32,
+    },
     /// Set how fast the player runs on foot, or show it when None. Flying is not changed.
     Speed(Option<f64>),
     /// Empty the chat.
@@ -440,6 +469,23 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
             enchant: e.to_string(),
             level: Some(enchant_level(*n)?),
         },
+        ("summon", [Value::Choice(kind)]) => Action::Summon {
+            kind: kind.to_string(),
+            count: 1,
+        },
+        ("summon", [Value::Choice(kind), Value::Whole(n)]) => {
+            if !(1..=SUMMON_MAX).contains(n) {
+                return Err(Error::Bad {
+                    arg: "count",
+                    text: n.to_string(),
+                    want: format!("from 1 to {SUMMON_MAX}"),
+                });
+            }
+            Action::Summon {
+                kind: kind.to_string(),
+                count: *n as u32,
+            }
+        }
         ("speed", []) => Action::Speed(None),
         ("speed", [Value::Number(m)]) => Action::Speed(Some(speed_multiplier(*m)?)),
         ("seed", []) => Action::ShowSeed,

@@ -187,6 +187,30 @@ impl Frame {
         push_figure(&mut self.world, model, pose, feet);
     }
 
+    /// A figure in `pose` with its feet at `feet`, every colour pulled `amount` (0 to 1) of the way to `tint`: a
+    /// creature's hit flash. Glowing colours stay lit.
+    pub fn figure_tinted(
+        &mut self,
+        model: &Model,
+        pose: &Pose,
+        feet: Vec3,
+        tint: [u8; 3],
+        amount: f32,
+    ) {
+        let start = self.world.len();
+        push_figure(&mut self.world, model, pose, feet);
+        let k = amount.clamp(0.0, 1.0);
+        if k <= 0.0 {
+            return;
+        }
+        for v in &mut self.world[start..] {
+            for i in 0..3 {
+                let c = v.rgba[i] as f32;
+                v.rgba[i] = (c + (tint[i] as f32 - c) * k).round() as u8;
+            }
+        }
+    }
+
     /// A figure in `pose` with its feet at `feet`, drawn after the liquid glass rather than in the world.
     pub fn preview_figure(&mut self, model: &Model, pose: &Pose, feet: Vec3) {
         push_figure(&mut self.preview, model, pose, feet);

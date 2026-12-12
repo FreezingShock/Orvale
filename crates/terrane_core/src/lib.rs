@@ -17,6 +17,7 @@ pub mod content;
 pub mod coord;
 pub mod door;
 pub mod edit;
+pub mod entity;
 pub mod fine;
 pub mod fluid;
 pub mod foliage;

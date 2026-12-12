@@ -43,7 +43,7 @@ no game words), `orvale_core/src/beds.rs` (table, art, placement, lab), `bed_edi
 
 - Bed: 3 wool of one colour + 3 planks (Carpentry). Wool: 4 `orvale:wool` (fibre) -> white wool. Coloured wool: white
   wool + the colour's pigments (flowers, lapis, coal, gravel, dirt, saplings; table `recipe_sets::DYES`).
-- `orvale:wool` drops from bushes one break in three until sheep exist.
+- `orvale:wool` comes from sheep: shears give 1 to 3 (it grows back as they graze), a kill drops 1 to 2 (`docs/game/CREATURES.md`). Bushes no longer drop it.
 
 ## Not yet
 

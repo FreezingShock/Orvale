@@ -24,6 +24,7 @@ pub mod commands;
 pub mod companion_forge;
 pub mod containers;
 pub mod crash_report;
+pub mod creatures;
 pub mod crops;
 pub mod door_edits;
 pub mod doors;

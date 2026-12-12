@@ -80,6 +80,55 @@ impl Rig {
             .unwrap_or(0);
         top as f32 * self.scale
     }
+
+    /// The same figure at half the resolution, for drawing far away: every 2 x 2 x 2 block of voxels becomes one
+    /// voxel twice the size, in the colour most of them have (ties go to the lowest colour, so it is stable).
+    /// Pivots and the scale follow, so the coarse figure stands in the same place and poses the same way, with
+    /// about a quarter of the faces.
+    pub fn coarse(&self) -> Rig {
+        let parts = self
+            .parts
+            .iter()
+            .map(|p| {
+                let mut groups: Vec<([i16; 3], Vec<[u8; 3]>)> = Vec::new();
+                for c in &p.cells {
+                    let key = c.p.map(|v| v.div_euclid(2));
+                    match groups.iter_mut().find(|g| g.0 == key) {
+                        Some(g) => g.1.push(c.rgb),
+                        None => groups.push((key, vec![c.rgb])),
+                    }
+                }
+                let cells = groups
+                    .into_iter()
+                    .map(|(key, mut cols)| {
+                        cols.sort_unstable();
+                        let mut best = (0, cols[0]);
+                        let mut i = 0;
+                        while i < cols.len() {
+                            let n = cols[i..].iter().take_while(|&&c| c == cols[i]).count();
+                            if n > best.0 {
+                                best = (n, cols[i]);
+                            }
+                            i += n;
+                        }
+                        Cell {
+                            p: key,
+                            rgb: best.1,
+                        }
+                    })
+                    .collect();
+                Part {
+                    joint: p.joint,
+                    cells,
+                }
+            })
+            .collect();
+        Rig {
+            parts,
+            pivots: self.pivots.map(|v| v.map(|x| x * 0.5)),
+            scale: self.scale * 2.0,
+        }
+    }
 }
 
 /// A joint's turn, in radians. `swing` turns forward (a leg or arm reaching ahead is positive), `spread` turns
@@ -730,6 +779,29 @@ fn mix(a: f32, b: f32, t: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn coarse_rig_halves_the_grid_and_keeps_the_size() {
+        let mut cells = Vec::new();
+        for x in 0..4i16 {
+            for y in 0..6i16 {
+                for z in 0..2i16 {
+                    let rgb = if y < 2 { [1, 2, 3] } else { [9, 9, 9] };
+                    cells.push(Cell { p: [x, y, z], rgb });
+                }
+            }
+        }
+        let rig = Rig {
+            parts: vec![Part { joint: HIPS, cells }],
+            pivots: [[0.0, 4.0, 0.0]; JOINTS],
+            scale: 0.1,
+        };
+        let c = rig.coarse();
+        assert_eq!(c.parts[0].cells.len(), 2 * 3);
+        assert!((c.height() - rig.height()).abs() < 1e-6);
+        assert_eq!(c.pivots[HIPS], [0.0, 2.0, 0.0]);
+        assert!(c.parts[0].cells.iter().any(|c| c.rgb == [1, 2, 3]));
+    }
+
     use super::*;
 
     fn moving(vx: f32) -> Motion {
