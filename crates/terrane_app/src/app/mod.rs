@@ -75,8 +75,12 @@ struct App {
     power_check: Option<std::time::Instant>,
     /// Sound out. Silent when no output device could be opened.
     audio: orvale_core::sound::playback::Audio,
-    /// Metres walked on the ground since the last footstep sound (in blocks).
-    walked: f32,
+    /// When feet fall and what each footfall layers (`sound::steps`).
+    footsteps: orvale_core::sound::Footsteps,
+    /// The footstep cues of this frame, kept to reuse the allocation.
+    step_cues: Vec<orvale_core::sound::Cue>,
+    /// The real block under the feet and the block the feet stand in, as the world last reported them (`Msg::Feet`).
+    feet_blocks: (terrane_core::block::BlockId, terrane_core::block::BlockId),
     /// The hotbar slot last frame, so a change plays its sound. None until the first frame.
     hotbar_seen: Option<usize>,
     gpu: Option<Gpu>,
@@ -301,7 +305,9 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
             crate::startup::mark("audio");
             audio
         },
-        walked: 0.0,
+        footsteps: orvale_core::sound::Footsteps::new(),
+        step_cues: Vec::new(),
+        feet_blocks: (terrane_core::block::AIR, terrane_core::block::AIR),
         hotbar_seen: None,
         settings,
         gpu: None,

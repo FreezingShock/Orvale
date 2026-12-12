@@ -28,17 +28,25 @@ App (`crates/terrane_app/src/`):
 - `player.rs` (app) and `terrane_core::anim` for the animation maths (see `engine/player-camera-picking.md`).
 
 Sound (`crates/orvale_core/src/sound/`):
-- `mod.rs`: what a block sounds like when placed, broken, walked on or landed on. A footstep or landing takes its surface from
-  the block under the feet (grass, dirt, stone, wood, sand, snow or gravel). A footstep is quieter than a break, a sprint
-  louder than a walk, a landing grows with the fall. No audio device here.
-- `synth.rs`: clips made in code (sine tones, filtered noise bursts, grains), mixed from a seed. Returns samples only.
-  Sample rate constant at the top of the file.
-- `ui.rs`: the interface sounds (`Ui`: hover, menu open and close, page turn, hotbar switch, slot click, item pickup and drop, chat open, command ok and error, level up, collection tier), made from `Chirp` and `Ping` parts as well as tones and noise.
+- `mod.rs`: the sound types and the block mapping. `Surface` (11: grass, dirt, stone, wood, sand, snow, gravel, leaves,
+  metal, glass, cloth) is what a foot hears; `Matter` (14: adds ore, turf, plant, water) is what a block sounds like
+  when placed, struck while mining (`Sound::Hit`) or broken. Both come from the block's name first (slab and stair
+  suffixes stripped; any `wool`, `bed` or `carpet` name is cloth), then its material. No audio device here.
+- `steps.rs`: when feet fall (`Footsteps`, fed one `Gait` a frame by `walk_sounds` in `app/character.rs`). Cadence
+  follows speed (2.1 steps/s walk, 2.8 sprint, 1.5 crouch); first step at once on starting, a scuff on stopping; a step
+  up or down a block is a footfall; feet alternate left and right; plants at the legs, water at the feet and worn armour
+  add `Brush`, `Wade` and `Jingle`. Jump pushes off, mid-air jump whooshes, slides scrape. Pure and tested.
+- `voices.rs`: the recipes. Footsteps are heel, surface texture, then a softer toe 50 to 80 ms later; blocks are a
+  weight thump, body bands, a click, debris crackle and rings (metal, glass, ore only). Tones only where things ring.
+- `synth.rs`: clips made in code from parts (`Band` band-passed noise, `Thump` pitch-drop weight, `Crackle` grains,
+  `Tone`/`Ping` for rings and chimes), mixed from a seed, soft-limited, tails cut 40 dB under the peak. Samples only.
+- `ui.rs`: the interface sounds (`Ui`). Frequent ones (hover, slots, hotbar, pages, menus) are taps and rustles with no
+  note; rare rewards (pickup, level up, tier, command ok) are small bells (a note plus a quiet 2.76x partial).
 - `events.rs`: the event table. `Event` names what happened; `sound_for` says what it sounds like. Add a game event here, not in the app.
-- `cache.rs`: the clip cache. Each sound has 3 variants (picked at random per play), footsteps and landings have 4 loudness buckets. `warm` renders everything on a background thread (`sound_prewarm`, on by default).
+- `cache.rs`: the clip cache, 16-bit samples. Each sound has 4 variants (playback never repeats the last one), footsteps and landings have 4 loudness buckets. `warm` renders everything on a background thread (`sound_prewarm`, on by default).
 - `limit.rs`: voice limits. How many sounds may play at once, and how soon the same sound may start again. A dropped sound
   never changes the game.
-- `playback.rs`: rodio output behind the `playback` feature. Without it, a silent stub with the same methods.
+- `playback.rs`: rodio output behind the `playback` feature, stereo (`play_panned`). Without it, a silent stub with the same methods.
 - The game's feature wiring: `crates/orvale_core/Cargo.toml` (`playback = ["dep:rodio"]`), and `terrane_app` default feature
   `audio = ["orvale_core/playback"]`. Linux builds without ALSA use `--no-default-features` (`docs/pitfalls/build-and-run.md`).
 
@@ -69,7 +77,8 @@ Sound request -> `limit` says yes or no -> `synth` clip (made once, cached) -> `
 ## How to test
 
 - `cargo test --release -p orvale_core` covers `character_fx` (`tests/character_fx.rs`), `sound` and the `limit` sound tests, and
-  the `sound_wavs` example (`cargo run --release -p orvale_core --example sound_wavs`) writes clips for listening.
+  the `sound_preview` example (`cargo run --release -p orvale_core --example sound_preview -- <dir>`) writes every clip and a
+  scripted stereo `walk_demo.wav` for listening, and prints clip count, cache memory and render time.
 - The animation tests live in `crates/terrane_core/src/anim.rs` (find them with `grep -n "#\[test\]"`).
 - Look: `dwarf_third_person`, `dwarf_lineup`-style, `dwarf_flight`, `dwarf_fly_chase`, `dwarf_walk` and `dwarf_run` (eight
   frames each), `hand_swing`, `hand_hold_axe`, and `item_feel`. A gait change needs a side-by-side on the PC.
