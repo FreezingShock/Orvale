@@ -1213,15 +1213,21 @@ impl Terrain {
             && dry >= 0
             && !matches!(
                 biome,
-                Biome::Meadow | Biome::Forest | Biome::Autumn | Biome::PineForest | Biome::Marsh
+                Biome::Meadow
+                    | Biome::Forest
+                    | Biome::Autumn
+                    | Biome::PineForest
+                    | Biome::Marsh
+                    | Biome::Steppe
             )
         {
             // The path breaking up into coarse dirt reads as a wide brown band under green woods and meadow, so
-            // there the fade goes straight from path to grass. Steppe and highland keep it; desert and snow fade
-            // into their own ground, since dark dirt there reads as noise.
+            // there the fade goes straight from path to grass, and the same on steppe. Desert, snow and highland fade
+            // into their own ground (sand, snow, gravel): dark dirt patches there read as holes.
             match biome {
                 Biome::Desert => Block::Sand,
                 Biome::Snow => Block::Snow,
+                Biome::Highland => Block::Gravel,
                 _ => Block::Dirt,
             }
         } else if slope >= CLIFF_SLOPE && !(biome == Biome::Snow && slope < 5 && above > 30) {
