@@ -69,7 +69,7 @@ pub const DEATH_TIME: f32 = 0.9;
 /// Seconds the health bar stays after the last hit, the last of them fading.
 pub const BAR_TIME: f32 = 4.0;
 /// Seconds a floating damage number rises and fades.
-pub const POPUP_TIME: f32 = 0.9;
+pub const POPUP_TIME: f32 = 1.2;
 /// The highest block a creature may stand on: one above the sea (sea level 47, water top 48).
 pub const SEA_TOP: i32 = 48;
 /// A player holding wheat draws sheep within this many blocks.

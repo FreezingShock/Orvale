@@ -151,6 +151,8 @@ pub struct Pop {
     pub crit: bool,
     /// 0 to 1 through its rise and fade.
     pub age: f32,
+    /// The icon drawn each side of a crit.
+    pub icon: Option<&'static crate::menu::sprite::Mono>,
 }
 
 /// Where `w` lands on the screen `rect`, or None behind the camera.
@@ -283,13 +285,14 @@ pub fn overlay_ui(ctx: &egui::Context, view_proj: Mat4, bars: &[Bar], pops: &[Po
                 seed,
                 life: POPUP_SECONDS,
                 far: depth > 28.0,
+                icon: pop.icon,
             },
         );
     }
 }
 
 /// How long a floating number lives, in seconds (the game's `POPUP_TIME`), for the shimmer's clock.
-const POPUP_SECONDS: f32 = 0.9;
+const POPUP_SECONDS: f32 = 1.2;
 
 #[cfg(test)]
 mod tests {

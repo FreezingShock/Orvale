@@ -2013,6 +2013,33 @@ impl App {
                 .arrow_for_capture(bow.to_array(), target.to_array(), 0.14);
             return;
         }
+        if name == "mob_damage_numbers" {
+            // Floating numbers frozen at seven ages along their life: a normal hit row and a crit row.
+            use orvale_core::creatures::{Popup, POPUP_TIME};
+            let base = floor_of(&self.collision, eye + fwd * 6.0);
+            // One sheep off to the side keeps the creature overlay running (it skips an empty crowd).
+            if self.creatures.is_empty() {
+                let feet = floor_of(&self.collision, eye + fwd * 5.0 - right * 7.0);
+                let _ = self.creatures.summon(
+                    orvale_core::creatures::Kind::Sheep,
+                    feet.to_array(),
+                    orvale_core::creatures::Fleece::Cream,
+                );
+            }
+            self.creatures.popups.clear();
+            for (row, crit) in [(0.4_f32, false), (2.0, true)] {
+                for (i, age) in [0.03_f32, 0.08, 0.15, 0.3, 0.5, 0.7, 0.88].iter().enumerate() {
+                    let at = base + right * (i as f32 * 1.5 - 4.5) + Vec3::Y * row;
+                    self.creatures.popups.push(Popup {
+                        at: at.to_array(),
+                        amount: if crit { 128.0 } else { 27.0 },
+                        crit,
+                        age: age * POPUP_TIME,
+                    });
+                }
+            }
+            return;
+        }
         if name == "mob_poses" {
             // The motion poses side by side: a sheep at a run, a zombie and a skeleton flinching, the bow kick, and both
             // hostiles halfway through their fall. (kind, across, hurt, shot, fleeing, dying)
@@ -2365,6 +2392,7 @@ impl App {
                 },
                 crit: p.crit,
                 age: (p.age / POPUP_TIME).clamp(0.0, 1.0),
+                icon: Some(orvale_core::glyphs::glyph("E007")),
             })
             .collect();
         (bars, pops)
