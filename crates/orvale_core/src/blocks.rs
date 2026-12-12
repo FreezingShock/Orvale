@@ -549,10 +549,10 @@ pub const BEDS: [(&str, [&str; 8]); 16] = [
     ),
 ];
 
-/// The stairs: 19 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
+/// The stairs: 20 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
 /// times half (bottom, then top = upside down). The first state of each material is the item: a bag holds the south
 /// bottom stair, and a break drops it. The corner shape is not an id: it comes from the neighbours (`stairs`).
-pub const STAIR_BASES: [&str; 19] = [
+pub const STAIR_BASES: [&str; 20] = [
     "plank",
     "birch_plank",
     "dark_plank",
@@ -572,9 +572,10 @@ pub const STAIR_BASES: [&str; 19] = [
     "diorite",
     "calcite",
     "path",
+    "gravel",
 ];
 /// Stair block names, `STAIR_STATES` per material in the order of `STAIR_BASES`.
-const STAIR_NAMES: [&str; 152] = [
+const STAIR_NAMES: [&str; 160] = [
     "plank_stair_south",
     "plank_stair_south_top",
     "plank_stair_north",
@@ -727,6 +728,14 @@ const STAIR_NAMES: [&str; 152] = [
     "path_stair_east_top",
     "path_stair_west",
     "path_stair_west_top",
+    "gravel_stair_south",
+    "gravel_stair_south_top",
+    "gravel_stair_north",
+    "gravel_stair_north_top",
+    "gravel_stair_east",
+    "gravel_stair_east_top",
+    "gravel_stair_west",
+    "gravel_stair_west_top",
 ];
 /// How many states a material's stairs have.
 pub const STAIR_STATES: usize = 8;
@@ -1263,7 +1272,7 @@ mod tests {
         assert_eq!(DEFS[DEFS.len() - st - t2 - 1].name, "glass_pane");
         assert_eq!(
             DEFS[DEFS.len() - st - t2 - 2].name,
-            "path_stair_west_top"
+            "gravel_stair_west_top"
         );
         assert_eq!(DEFS[DEFS.len() - st - 1].name, "calcite_slab_top");
         assert_eq!(DEFS[DEFS.len() - beds - 1].name, "enchanting_table");
