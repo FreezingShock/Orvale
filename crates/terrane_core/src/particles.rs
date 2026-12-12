@@ -764,7 +764,10 @@ mod tests {
 
     #[test]
     fn density_scales_counts_but_keeps_one() {
-        let mut pool = Pool { density: 0.5, ..Pool::default() };
+        let mut pool = Pool {
+            density: 0.5,
+            ..Pool::default()
+        };
         Burst { count: 20, ..BURST }.emit(&mut pool, &Place::yaw([0.0; 3], 0.0));
         assert_eq!(pool.len(), 10);
         pool.clear();

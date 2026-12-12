@@ -155,7 +155,7 @@ pub fn view(of: Of, p: &Profile) -> Option<View> {
             if n == 0 || n > skills::LEVEL_CAP {
                 return None;
             }
-            let track = skills::track(&p.buttons, skill);
+            let track = skills::track(p, skill);
             let slot = track.get(n as usize - 1)?;
             let status = match slot.state {
                 super::LevelState::Reached => Status::Reached,

@@ -503,7 +503,13 @@ impl App {
                 // w: the night sky's fast path (atmosphere.wgsl, star_layer), on unless TERRANE_STARS_FAST=0.
                 static FAST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
                 let mut o = self.light.origin();
-                o[3] = if *FAST.get_or_init(|| std::env::var("TERRANE_STARS_FAST").map_or(true, |v| v != "0")) { 1.0 } else { 0.0 };
+                o[3] = if *FAST
+                    .get_or_init(|| std::env::var("TERRANE_STARS_FAST").map_or(true, |v| v != "0"))
+                {
+                    1.0
+                } else {
+                    0.0
+                };
                 o
             },
         };
