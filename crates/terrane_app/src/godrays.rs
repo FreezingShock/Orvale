@@ -9,8 +9,8 @@
 //! noise work per pixel instead of 32 samples' worth). On by default; `TERRANE_GODRAYS_COVER=0` turns it off. Max 3/255 colour difference in captures.
 //! The pass is skipped on the CPU when the sun is off screen or down, which is the same test the shader makes, so
 //! the picture does not change.
-//! Clouds block the rays through their cover along each sample's direction, and underwater the pass draws animated caustic
-//! shafts instead of sky rays.
+//! Clouds block the rays through their cover along each sample's direction. The pass does not run under water (the water
+//! pass draws its own shafts there).
 //! Nothing is built per light ray or per chunk, so the cost does not grow with the size of the ocean.
 
 use glam::{Mat4, Vec4};
@@ -335,19 +335,27 @@ impl Pass {
     ) {
         // The cover target: a quarter-size grid with the cover path on, a 1x1 stand-in otherwise (group 3 is always bound).
         let (cw, ch) = if self.cover {
-            (width.div_ceil(COVER_SCALE).max(1), height.div_ceil(COVER_SCALE).max(1))
+            (
+                width.div_ceil(COVER_SCALE).max(1),
+                height.div_ceil(COVER_SCALE).max(1),
+            )
         } else {
             (1, 1)
         };
         let cview = device
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("godrays cover"),
-                size: wgpu::Extent3d { width: cw, height: ch, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width: cw,
+                    height: ch,
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::R8Unorm,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             })
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -355,8 +363,14 @@ impl Pass {
             label: Some("godrays cover"),
             layout: &self.cover_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&cview) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&cview),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
             ],
         }));
         self.cover_view = Some(cview);
@@ -421,7 +435,6 @@ impl Pass {
         globals: &wgpu::BindGroup,
         view_proj: [[f32; 4]; 4],
         sun: [f32; 3],
-        underwater: bool,
         time: f32,
     ) {
         let Some(bind) = &self.bind else { return };
@@ -432,24 +445,21 @@ impl Pass {
         let inv = Mat4::from_cols_array_2d(&view_proj).inverse();
         let scale = if self.half { 2.0 } else { 1.0 };
         let uniform = Params {
-            p: [
-                self.samples as f32,
-                if underwater { 1.0 } else { 0.0 },
-                time,
-                STRENGTH,
-            ],
+            p: [self.samples as f32, 0.0, time, STRENGTH],
             inv_vp: inv.to_cols_array_2d(),
             q: [
                 scale,
                 COVER_SCALE as f32,
-                if self.cover && !underwater { 1.0 } else { 0.0 },
+                if self.cover { 1.0 } else { 0.0 },
                 0.0,
             ],
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&uniform));
-        let Some(cover_bind) = &self.cover_bind else { return };
-        // Cloud cover for this frame on the coarse grid, before the march reads it. Underwater there is no sky to test.
-        if self.cover && !underwater {
+        let Some(cover_bind) = &self.cover_bind else {
+            return;
+        };
+        // Cloud cover for this frame on the coarse grid, before the march reads it.
+        if self.cover {
             if let Some(cview) = &self.cover_view {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("godrays cover"),

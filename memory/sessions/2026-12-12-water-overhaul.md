@@ -40,7 +40,7 @@
 ## Next
 - PC bench through the PC thread; if the frame copy costs over ~0.5 ms at 1440p, copy only the water's screen box.
 - Foam at the foot of a cascade; ramps on taller falls (more than two cells) still show a wall.
-- `godrays.wgsl` underwater branch is dead code now; the sky thread can drop it.
+- Removed the dead underwater branch from `godrays.wgsl` and the `underwater` argument of `godrays::Pass::run` (#1029 had merged).
 
 ## Player notes
 - Water is clear now: you see the stepped bed, light nets on it, and the sky reflected at a glance.

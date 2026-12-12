@@ -278,7 +278,7 @@ impl Gpu {
         }
         lap.end(crate::frame_stats::WATER);
         // Screen-space god rays over the water (godrays.rs). The pass reads the depth buffer and has none of its own,
-        // so it runs after the water and before the hand and the HUD. cam[3] is 1 while the eye is under the water.
+        // so it runs after the water and before the hand and the HUD.
         // Under the water the sky rays give way to the water's own light shafts (water.rs `draw_shafts`).
         if !under {
             self.godrays.run(
@@ -288,7 +288,6 @@ impl Gpu {
                 &self.bind,
                 g.view_proj,
                 [g.sky_sun[0], g.sky_sun[1], g.sky_sun[2]],
-                false,
                 g.sky_time[2],
             );
         }
