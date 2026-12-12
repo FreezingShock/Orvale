@@ -1161,7 +1161,15 @@ impl Terrain {
         // A trail is only land: the trail smoothing can drop a column under the sea, and that column stays seabed.
         let top = if on_trail && dry >= 0 {
             Block::Path
-        } else if trail_coarse && dry >= 0 {
+        } else if trail_coarse
+            && dry >= 0
+            && !matches!(
+                biome,
+                Biome::Meadow | Biome::Forest | Biome::Autumn | Biome::PineForest | Biome::Marsh
+            )
+        {
+            // The path breaking up into coarse dirt reads as a wide brown band under green woods and meadow, so
+            // there the fade goes straight from path to grass. Dry biomes keep it.
             Block::Dirt
         } else if slope >= CLIFF_SLOPE && !(biome == Biome::Snow && slope < 5 && above > 30) {
             // A steep bank is stone at the shore, and stone or dark stone further up. Snow holds on the
