@@ -21,6 +21,7 @@ pub mod character_fx;
 pub mod chat_palette;
 pub mod combat_moves;
 pub mod commands;
+pub mod companion_forge;
 pub mod containers;
 pub mod crash_report;
 pub mod crops;

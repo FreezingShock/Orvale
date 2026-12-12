@@ -123,7 +123,7 @@ pub fn paint_tagged(p: &Painter, at: Pos2, src: &str, size: f32) -> f32 {
 
 /// Draws the tooltip for `stack` beside `pointer`, kept on the screen.
 pub fn item_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Profile>) {
-    let Some(mut c) = tip::content(stack) else {
+    let Some(mut c) = tip::content_for(stack, profile) else {
         return;
     };
     if std::env::var_os("TERRANE_TIP_DEMO").is_some() {

@@ -138,6 +138,7 @@ pub fn kind_of(key: &str) -> &'static str {
         Some(Layer::Armour(_)) => "Armour",
         Some(Layer::Accessory(_)) => "Equipment",
         Some(Layer::Talisman) => "Talisman",
+        Some(Layer::Companion) => "Companion",
         None if item_block(key).is_some() => "Block",
         None => "Material",
     }

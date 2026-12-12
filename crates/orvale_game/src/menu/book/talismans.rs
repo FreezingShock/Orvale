@@ -8,9 +8,10 @@
 //! the HUD's drag ghost (`hud::pouch_aim` keeps it aimed at the talisman's place while the others slide).
 
 use super::*;
+use orvale_core::gameplay::profile::Pouch;
 use orvale_core::gameplay::rarity;
 use orvale_core::gameplay::slots::Slot as HudSlot;
-use orvale_core::gameplay::talisman::{self, TalismanBag};
+use orvale_core::gameplay::talisman;
 use orvale_core::stats::{self, Stat};
 use terrane_app::menu::tooltip as tip;
 
@@ -65,14 +66,25 @@ pub fn view(
             *tips = Some((h.icon, HEAD_ICON, t));
         }
     }
-    capacity_pill(ui, inner, hud, &profile.talismans, cas.at(0));
+    profile.pouch = Pouch::Talismans;
+    let bag = &profile.talismans;
+    capacity_pill(ui, inner, hud, "BAG", bag.len(), bag.capacity(), cas.at(0));
     body(ui, inner, hud, profile, &cas);
     footer(ui, inner, BookPage::Main, nav, cas.at(3));
 }
 
 /// The pill at the right of the header: "BAG 10/12" and a gauge of one segment per place. It flashes red for a moment
-/// after the pouch refuses a talisman (full, or the bag had no room for one taken out).
-fn capacity_pill(ui: &Ui, inner: Rect, hud: &Hud, bag: &TalismanBag, b: Beat) {
+/// after the pouch refuses a piece (full, or the bag had no room for one taken out). The Companions pen uses it too.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn capacity_pill(
+    ui: &Ui,
+    inner: Rect,
+    hud: &Hud,
+    label: &str,
+    len: usize,
+    capacity: usize,
+    b: Beat,
+) {
     let p = faded(ui.painter(), b);
     let r = Rect::from_min_size(
         Pos2::new(
@@ -96,17 +108,17 @@ fn capacity_pill(ui: &Ui, inner: Rect, hud: &Hud, bag: &TalismanBag, b: Beat) {
     };
     plate::fill_bevel(&p, r, SHARP_CUT, col(theme::NIGHT, 0.78));
     plate::stroke_bevel(&p, r, SHARP_CUT, col(edge, 1.0));
-    let full = bag.is_full();
+    let full = len >= capacity;
     plate::text(
         &p,
         Pos2::new(r.left() + 8.0, r.center().y),
         Align2::LEFT_CENTER,
-        "BAG",
+        label,
         body_font(11.0),
         theme::FAINT,
         1.0,
     );
-    let count = format!("{}/{}", bag.len(), bag.capacity());
+    let count = format!("{len}/{capacity}");
     let count_colour = if full {
         [0xF6, 0xCB, 0x52]
     } else {
@@ -120,7 +132,7 @@ fn capacity_pill(ui: &Ui, inner: Rect, hud: &Hud, bag: &TalismanBag, b: Beat) {
         col(count_colour, 1.0),
     );
     // One segment per place: lit for each talisman in the pouch, gold when the pouch is full.
-    let cap = bag.capacity().max(1);
+    let cap = capacity.max(1);
     let gx0 = r.left() + 78.0;
     let gw = r.right() - 8.0 - gx0;
     let seg = gw / cap as f32;
@@ -129,7 +141,7 @@ fn capacity_pill(ui: &Ui, inner: Rect, hud: &Hud, bag: &TalismanBag, b: Beat) {
             Pos2::new(gx0 + k as f32 * seg, r.center().y - 4.0),
             Vec2::new((seg - 1.5).max(1.0), 8.0),
         );
-        let lit = k < bag.len();
+        let lit = k < len;
         let c = match (lit, full) {
             (true, true) => col([0xF6, 0xCB, 0x52], 1.0),
             (true, false) => col(theme::EMBER, 1.0),
@@ -249,7 +261,7 @@ fn body(ui: &mut Ui, inner: Rect, hud: &mut Hud, profile: &mut Profile, cas: &Ca
             talisman::outranked_by(profile, gear)
         };
         let hot = live && r.hovered() && hud.drag.is_none();
-        draw_talisman(&p, hud, rect, slot, gear, !counts, hot);
+        draw_piece(&p, hud, rect, slot, gear, !counts, hot);
         if hot {
             hud.tip = Some(Stack::Gear(gear.clone()));
             if let Some(t) = beaten {
@@ -389,9 +401,9 @@ fn body(ui: &mut Ui, inner: Rect, hud: &mut Hud, profile: &mut Profile, cas: &Ca
     );
 }
 
-/// One talisman in the pouch: a soft glow in its rarity's colour under it, the icon (popping in when it has just
+/// One piece in a pouch (a talisman, or a companion in the pen): a soft glow in its rarity's colour under it, the icon (popping in when it has just
 /// landed), and a short rarity bar under it. An outranked one is dimmed.
-fn draw_talisman(
+pub(super) fn draw_piece(
     p: &Painter,
     hud: &Hud,
     rect: Rect,

@@ -76,7 +76,8 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `log [label]` | A line of state in the report: whether the Pack, chat and menu are open, the selected hotbar slot, whether the mouse is captured and the held block. |
 | `expect count <item> <n>` | The bag holds exactly n of the item. |
 | `expect pack\|chat\|menu\|map open\|closed` | The state of that panel (`map` is the fullscreen world map). |
-| `expect pouch <n>` | The Hearthbook's talisman pouch holds exactly n talismans. |
+| `expect pouch <n>` | The pouch on the open Hearthbook page (Talismans bag or Companions pen) holds exactly n pieces. |
+| `expect side <item\|none>` | The companion at your side (picked in the Companions pen) is `<item>`. |
 | `expect selected <slot>` | The hotbar slot picked, 0 to 8. |
 | `expect creative tab <n>` | The creative window's category tab, 0 is All, then the categories in order. |
 | `expect creative search [text]` | The creative window's search text (one word; leave it out for an empty search). |

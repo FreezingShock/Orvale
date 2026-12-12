@@ -23,6 +23,7 @@ Pack's slot (50 pt, 6 pt gap, nine across). The data behind it is pure game logi
   HUD's bottom-right buttons (`hud_buttons`). `Book::draw` is the entry point.
 - `crates/orvale_game/src/menu/book/calendar.rs`: the Calendar page (season ribbon, day grid, day card, clock strip); data in `orvale_core::calendar`. `Book.cal_season` and `Book.cal_day` hold the shown season and day (cleared on open). Capture `hud_book_calendar`, with `+tip100` (first day), `+tip140` (Spring on the ribbon).
 - `crates/orvale_game/src/menu/book/quests.rs`: the Quests page (board and card); data in `orvale_core::hub::quests`. `Book.quest` is the quest on the card.
+- `crates/orvale_game/src/menu/book/companions.rs`: the Companions page (Pets tile): the pen (the shared pouch, `Profile::pouch = Companions`; a plain click picks who is at your side) and the side column. Data `orvale_core::gameplay::companion`, models `orvale_core::companion_forge`; `talismans::capacity_pill` and `talismans::draw_piece` are shared.
 - `crates/orvale_game/src/menu/book/rewards.rs`: the reward page under a Collections milestone or a skill level (`BookPage::Reward(rewards::Of)`); data in `orvale_core::hub::rewards`. Back goes to the material or the level track; a recipe opened from it comes back to it.
 - The Map tile has no page: a click returns `BookAct::Map`, and the window shuts the Pack and opens the fullscreen map.
 - Game data (`crates/orvale_core/src/hub/`): unchanged. `Tile`, `page`, `hero`, `badge`, `tile_lines`, `skills`.

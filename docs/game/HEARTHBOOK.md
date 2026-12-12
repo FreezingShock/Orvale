@@ -69,4 +69,27 @@ game shows a fresh one; captures use a sample. Capture presets: `hud_book`, `hud
 - **Reward pages:** a Collections milestone slot and a skill level slot open a page with the step's big icon, arrows to
   the step before and after, its progress bar and every reward on its own row (stats, recipes that open in the viewer,
   Hearth XP, named unlocks, the skill's per-level bonus). Data `orvale_core::hub::rewards`; page `menu/book/rewards.rs`.
-- Still not built: Companions (the next PR reworks it like Talismans).
+- Companions: see the next section.
+
+## Companions (12 Dec 2026)
+
+Nate: "pets is revamped to be like the talismans almost". The Pets tile opens the Companions page.
+
+- **Items:** 12 companions (`Layer::Companion`), two per skill (General, Foraging, Mining, Farming, Fishing, Combat),
+  Common to Legendary: Hearth Cat, Cairn Owl, Ember Fox, Moss Tortoise, Burrow Hedgehog, Deep Mole, Meadow Bee,
+  Harvest Hen, Pond Frog, River Otter, Ridge Wolf, Ember Drake. Each is a code-built voxel critter
+  (`orvale_core::companion_forge`). Until critters roam the world, each is befriended at the Workbench with its
+  favourite treats (its recipe, filed under its skill in the Recipe Book).
+- **The pen:** the Talismans pouch's machinery, switched by `Profile::pouch`: no slots, sorted rarest first, shift-click
+  or drag in and out, 6 places to start (+3 a step later, the Hearth Level 12 milestone names it).
+- **At your side:** only one companion counts, the one picked in the pen (a click brings it along or sends it back; the
+  first one in comes along by itself). A companion in the Pack lends nothing.
+- **Levels:** 1 to 50. The one at your side takes every press's skill XP in its skill (a General one takes all of it).
+  Level n needs 10 x n(n-1)/2 XP, times 1.25 Uncommon, 1.5 Rare, 2 Epic, 3 Legendary. XP is kept per companion key,
+  so a level survives a trip to the Pack. Stats grow evenly from level 1 to 50; two perks per companion add a stat at
+  their level. Its stats count as `Source::Companion` (a breakdown part like Talismans).
+- **Page:** pen on the left (gold ring and level numbers), the one at your side on the right: model, name, rarity and
+  skill, level and XP bar, stats at its level (perks added in), the perks open or locked. The tooltip shows its level,
+  perks (locked ones marked) and lore. Data `orvale_core::gameplay::companion`; page `menu/book/companions.rs`.
+- Save lines: `companion`, `companion_room`, `companion_xp`, `companion_active`. Script: `companions.input`
+  (`expect side <item|none>`). Not built yet: a companion drawn following you in the world (entities come later).

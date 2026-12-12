@@ -27,6 +27,7 @@
 //!   log [label]                   a line of state (pack, chat, menu, selected slot) in the report
 //!   expect count <item> <n>       the bag holds exactly n of <item>
 //!   expect pouch <n>              the pouch in the book holds exactly n pieces
+//!   expect side <item|none>       the piece picked in the book's second pen (at the player's side)
 //!   expect pack|chat|menu open|closed
 //!   expect selected <slot>        the hotbar slot picked, 0 to 8
 //!   give <item> <n>               put n of <item> in the bag, as a pickup would (setup for a check)
@@ -63,6 +64,10 @@ pub enum Check {
     /// The pouch (the bag without slots in the book) holds exactly n pieces.
     Pouch {
         n: usize,
+    },
+    /// The piece picked in the book's second pen (the one at the player's side) is the item key (`none` for nobody).
+    Side {
+        item: String,
     },
     /// The bag slot `n` holds the item key (`none` for empty). Bag slots run 0 to 35; 0 to 8 are the hotbar's.
     SlotBag {
@@ -716,6 +721,9 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "pos", x, y, z, tol] => ops.push(Op::Act(Act::Expect(Check::Pos {
             at: [num(x)?, num(y)?, num(z)?],
             tol: num(tol)?,
+        }))),
+        ["expect", "side", item] => ops.push(Op::Act(Act::Expect(Check::Side {
+            item: none_or(item),
         }))),
         ["expect", "slot", "bag", n, item] => {
             let n: usize = num(n)?;

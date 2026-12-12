@@ -1108,7 +1108,103 @@ pub const ITEMS: &[ItemDef] = &[
     talisman("orvale:hearth_crest", "Hearth Crest", 1, &[]),
     talisman("orvale:hearth_crest_ii", "Hearth Crest II", 2, &[]),
     talisman("orvale:hearth_crest_iii", "Hearth Crest III", 3, &[]),
+    // Companions (`gameplay/companion.rs` holds their skill, rarity, stats, perks and model). Until critters roam the
+    // world, each is befriended at the Workbench with its favourite treats.
+    companion(
+        "orvale:hearth_cat",
+        "Hearth Cat",
+        &[("wheat", 6), ("clay", 2)],
+    ),
+    companion(
+        "orvale:cairn_owl",
+        "Cairn Owl",
+        &[("orvale:diamond", 2), ("orvale:gem_dust", 8), ("birch", 8)],
+    ),
+    companion(
+        "orvale:ember_fox",
+        "Ember Fox",
+        &[
+            ("orvale:oak_log", 16),
+            ("orvale:sap", 4),
+            ("orvale:gem_dust", 1),
+        ],
+    ),
+    companion(
+        "orvale:moss_tortoise",
+        "Moss Tortoise",
+        &[
+            ("spruce_log", 16),
+            ("mossy_cobble", 8),
+            ("orvale:emerald", 1),
+        ],
+    ),
+    companion(
+        "orvale:burrow_hedgehog",
+        "Burrow Hedgehog",
+        &[("cobble", 16), ("pebble", 6), ("orvale:coal", 4)],
+    ),
+    companion(
+        "orvale:deep_mole",
+        "Deep Mole",
+        &[
+            ("orvale:iron_ingot", 6),
+            ("orvale:gold_ingot", 3),
+            ("orvale:diamond", 1),
+        ],
+    ),
+    companion(
+        "orvale:meadow_bee",
+        "Meadow Bee",
+        &[("wheat", 12), ("orvale:sap", 2)],
+    ),
+    companion(
+        "orvale:harvest_hen",
+        "Harvest Hen",
+        &[("wheat", 24), ("orvale:gold_ingot", 1)],
+    ),
+    companion(
+        "orvale:pond_frog",
+        "Pond Frog",
+        &[("clay", 6), ("sand", 6), ("wheat", 2)],
+    ),
+    companion(
+        "orvale:river_otter",
+        "River Otter",
+        &[
+            ("orvale:lapis_lazuli", 6),
+            ("glass", 4),
+            ("orvale:iron_ingot", 2),
+        ],
+    ),
+    companion(
+        "orvale:ridge_wolf",
+        "Ridge Wolf",
+        &[("orvale:iron_ingot", 8), ("granite", 8), ("orvale:coal", 6)],
+    ),
+    companion(
+        "orvale:ember_drake",
+        "Ember Drake",
+        &[
+            ("orvale:gold_ingot", 6),
+            ("orvale:diamond", 2),
+            ("orvale:coal", 16),
+        ],
+    ),
 ];
+
+/// A companion's item: tier 1 (its rarity is in `companion.rs`), no reforge.
+const fn companion(key: &'static str, name: &'static str, recipe: &'static [Cost]) -> ItemDef {
+    ItemDef {
+        key,
+        name,
+        layer: Layer::Companion,
+        tier: 1,
+        power: 0.0,
+        recipe,
+        reforge_cost: &[],
+        effects: &[],
+    }
+}
 
 /// A talisman's item: its rank is its tier; it has no reforge cost yet.
 const fn talisman(

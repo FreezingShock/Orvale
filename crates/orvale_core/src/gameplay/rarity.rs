@@ -111,6 +111,9 @@ pub fn of_gear(gear: &Gear) -> Rarity {
         let steps = t.rarity as usize + usize::from(gear.prefix.is_some());
         return ALL[steps.min(6)];
     }
+    if let Some(c) = super::companion::of(gear.item) {
+        return c.rarity;
+    }
     let tier = gear.def().map_or(1, |d| d.tier.max(1));
     let steps = usize::from(tier - 1) + usize::from(gear.prefix.is_some());
     [

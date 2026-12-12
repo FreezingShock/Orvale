@@ -513,7 +513,15 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
             let total = p.inventory.slots().len();
             format!("{} / {total} slots", total - p.inventory.free_slots())
         }
-        Tile::Pets => "None yet".into(),
+        Tile::Pets => match p.companions.active() {
+            Some(g) => format!(
+                "{} Lv {}",
+                g.def().map_or(g.item, |d| d.name),
+                p.companions.level_of(g.item)
+            ),
+            None if p.companions.is_empty() => "None yet".into(),
+            None => "Nobody at your side".into(),
+        },
         Tile::Talismans => format!(
             "{} / {} in the bag",
             p.talismans.len(),
@@ -590,7 +598,19 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
             p.inventory.count("orvale:gem_dust").to_string(),
         )],
         Tile::Storage => vec![v("Pack", badge(tile, p))],
-        Tile::Pets => vec![v("Befriended", "0 of 6".into())],
+        Tile::Pets => vec![
+            v(
+                "Pen",
+                format!("{} / {}", p.companions.len(), p.companions.capacity()),
+            ),
+            v(
+                "At your side",
+                p.companions
+                    .active()
+                    .and_then(|g| g.def())
+                    .map_or("Nobody".into(), |d| d.name.to_string()),
+            ),
+        ],
         Tile::Talismans => vec![
             v(
                 "Bag",
@@ -607,6 +627,7 @@ fn layer_name(l: Layer) -> &'static str {
         Layer::Armour(_) => "Armour",
         Layer::Accessory(_) => "Equipment",
         Layer::Talisman => "Talisman",
+        Layer::Companion => "Companion",
     }
 }
 
@@ -922,60 +943,33 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             )
         }
         Tile::Pets => {
-            let s = [
-                (
-                    "pets",
-                    "Ember Fox",
-                    "Oak",
-                    "Chop presses give a little more XP.",
-                    "The village woods",
-                ),
-                (
-                    "hedgehog",
-                    "Burrow Hedgehog",
-                    "Iron",
-                    "Mining shows nearby veins.",
-                    "Under the ridges",
-                ),
-                (
-                    "bee",
-                    "Meadow Bee",
-                    "Honey",
-                    "Patches regrow a little faster.",
-                    "Meadow patches",
-                ),
-                (
-                    "otter",
-                    "River Otter",
-                    "Pearl",
-                    "Bites come a little sooner.",
-                    "The deep cove",
-                ),
-                (
-                    "moth",
-                    "Dusk Moth",
-                    "Elements",
-                    "Shade lasts longer at night.",
-                    "Lantern Night",
-                ),
-                (
-                    "cat",
-                    "Hearth Cat",
-                    "Wool",
-                    "Chill drains faster near a hearth.",
-                    "The tavern",
-                ),
-            ]
-            .iter()
-            .map(|&(sp, n, f, t, where_)| {
-                Slot::new(sp, n, f, t)
-                    .line("Family", f)
-                    .line("Find", where_)
-                    .locked()
-            })
-            .collect();
+            // The pen, sorted. The Hearthbook draws its own pen for this page; this list is the fallback and what
+            // tests read. The companion at your side is lit.
+            use crate::gameplay::companion;
+            let pen = &p.companions;
+            let side = pen.active_key();
+            let s = pen
+                .items()
+                .iter()
+                .map(|g| {
+                    let name = g.def().map_or(g.item, |d| d.name);
+                    let lore = companion::of(g.item).map_or("", |c| c.lore);
+                    let level = pen.level_of(g.item);
+                    let mut slot = Slot::new("pets", name, format!("Lv {level}"), lore);
+                    slot.stack = Some(Stack::Gear(g.clone()));
+                    slot.lit(side == Some(g.item))
+                })
+                .collect();
             (
-                vec![("Befriended", "0 / 6".into()), ("Walking", "None".into())],
+                vec![
+                    ("Pen", format!("{} / {}", pen.len(), pen.capacity())),
+                    (
+                        "At your side",
+                        pen.active()
+                            .and_then(|g| g.def())
+                            .map_or("Nobody".into(), |d| d.name.to_string()),
+                    ),
+                ],
                 s,
             )
         }
@@ -1027,6 +1021,7 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
                     Layer::Break(class) => break_sprite(class),
                     Layer::Armour(_) => "profile",
                     Layer::Accessory(_) | Layer::Talisman => "charm",
+                    Layer::Companion => "pets",
                 },
                 layer_name(i.layer).into(),
                 format!(
@@ -1120,6 +1115,13 @@ pub fn sample_profile() -> Profile {
         "orvale:ember_shard",
     ] {
         let _ = p.talismans.insert(Gear::new(key));
+    }
+    for key in [
+        "orvale:ember_fox",
+        "orvale:hearth_cat",
+        "orvale:river_otter",
+    ] {
+        let _ = p.companions.insert(Gear::new(key));
     }
     p.buttons = crate::buttons::Ledger {
         stats: [212, 41, 9, 3, 1, 0],
@@ -1248,7 +1250,7 @@ pub fn hero(tile: Tile, p: &Profile) -> Hero {
     let sub = if open == 0 {
         match tile {
             Tile::Pets => {
-                "No companions yet. Feed a wild critter its favourite food to befriend it.".into()
+                "No companions yet. Befriend one at the Workbench with its favourite treats.".into()
             }
             Tile::Talismans => {
                 "No talismans yet. Shift-click or drag one from the Pack to put it in.".into()

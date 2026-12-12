@@ -888,6 +888,11 @@ pub fn of(stack: &Stack) -> Look {
             Some(Layer::Accessory(_)) if crate::equipment_forge::look(gear.item).is_some() => {
                 crate::equipment_forge::look(gear.item).expect("checked by the guard")
             }
+            Some(Layer::Companion) => crate::companion_forge::look(gear.item).unwrap_or(Look {
+                pieces: vec![boxed([0.0; 3], [0.3; 3], GOLD)],
+                form: Form::Small,
+                glow: GOLD,
+            }),
             Some(Layer::Talisman) => crate::talisman_forge::look(gear.item).unwrap_or(Look {
                 pieces: vec![boxed([0.0; 3], [0.3; 3], GOLD)],
                 form: Form::Small,

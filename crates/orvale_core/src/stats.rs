@@ -457,6 +457,8 @@ pub enum Source {
     Talisman,
     /// Enchantments on worn gear (`gameplay/enchant.rs`).
     Enchant,
+    /// The companion at your side (`gameplay/companion.rs`).
+    Companion,
 }
 
 /// One part of a piece's stat: the stat, where it comes from, its value, and the label a tooltip shows for it.
@@ -584,6 +586,14 @@ pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
     if talismans != 0.0 {
         parts.push((Source::Talisman, talismans));
     }
+    let companion: f32 = companion_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat)
+        .map(|part| part.value)
+        .sum();
+    if companion != 0.0 {
+        parts.push((Source::Companion, companion));
+    }
     parts
 }
 
@@ -596,6 +606,7 @@ pub fn source_colour(source: Source) -> [u8; 3] {
         Source::Set => [255, 196, 80],
         Source::Talisman => [120, 230, 160],
         Source::Enchant => [100, 110, 255],
+        Source::Companion => [255, 150, 110],
     }
 }
 
@@ -634,6 +645,10 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
         Layer::Talisman => {
             crate::gameplay::talisman::of(def.key).map_or(Vec::new(), |t| t.stats.to_vec())
         }
+        // A companion's lines at level 1; its level and perks come from the pen (`companion_parts`).
+        Layer::Companion => crate::gameplay::companion::of(def.key).map_or(Vec::new(), |c| {
+            c.stats.iter().map(|&(s, a, _)| (s, a)).collect()
+        }),
     }
 }
 
@@ -1000,6 +1015,20 @@ pub fn talisman_parts(profile: &Profile) -> Vec<Part> {
         .collect()
 }
 
+/// The parts the companion at your side adds: its stats at its level, labelled "Level", and each open perk by name,
+/// all as `Source::Companion`.
+pub fn companion_parts(profile: &Profile) -> Vec<Part> {
+    crate::gameplay::companion::active_lines(profile)
+        .into_iter()
+        .map(|(stat, value, label)| Part {
+            stat,
+            source: Source::Companion,
+            value,
+            label: label.to_string(),
+        })
+        .collect()
+}
+
 /// The set bonus this profile gets for one stat: each set's rows, once enough of its pieces are worn.
 fn set_bonus_total(profile: &Profile, stat: Stat) -> f32 {
     let mut counts: Vec<(&str, u8)> = Vec::new();
@@ -1031,6 +1060,7 @@ pub fn totals(profile: &Profile) -> Totals {
     for part in worn_parts(profile)
         .into_iter()
         .chain(talisman_parts(profile))
+        .chain(companion_parts(profile))
     {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
             values[i] += part.value;
