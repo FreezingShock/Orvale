@@ -831,7 +831,7 @@ const BOW_SCALE: f32 = 1.0;
 /// little right); the model's -x (toward its belly and the arrow's head) is that line. It never changes between rest
 /// and the draw: only the string and arrow move.
 fn bow_pose() -> Mat4 {
-    let at = Vec3::from(BOW_AT);
+    let at = Vec3::from(BOW_AT) + Vec3::from(BOW_KICK.with(|k| k.get()));
     let d = (Vec3::from(BOW_AIM) - at).normalize();
     let up = (Vec3::Y - d * Vec3::Y.dot(d)).normalize();
     let right = d.cross(up);
@@ -846,6 +846,16 @@ fn bow_pose() -> Mat4 {
             glam::Vec4::W,
         )
         * Mat4::from_scale(Vec3::splat(BOW_SCALE))
+}
+
+thread_local! {
+    /// The bow's recoil: a small shove of the held bow in the hand's view axes, set by the app each frame after a shot.
+    static BOW_KICK: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
+}
+
+/// Shove the held bow by `v` (hand view axes, +z toward the player) for this frame; pass zero to rest.
+pub fn set_bow_kick(v: [f32; 3]) {
+    BOW_KICK.with(|k| k.set(v));
 }
 
 /// How much larger a first-person tool is drawn than the item model.

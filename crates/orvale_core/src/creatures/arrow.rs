@@ -51,6 +51,53 @@ pub struct Arrow {
     /// Seconds since it was shot, or since it stuck.
     pub age: f32,
     pub stuck: bool,
+    /// The way a player's arrow pointed when it left the bow (the nocked arrow's own angle): it is drawn turning from
+    /// this to its flight line over `TURN_TIME`, so the arrow that leaves the bow is the arrow that was on it.
+    pub look: Option<[f32; 3]>,
+}
+
+/// Seconds a loosed arrow takes to turn from the way it sat on the bow to the way it flies.
+pub const TURN_TIME: f32 = 0.1;
+
+/// The unit vector a fraction `t` of the way from `a` to `b` along the great circle between them. For opposite
+/// vectors it turns through the vertical, so the arrow tips over rather than collapsing.
+pub fn slerp(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    let norm = |v: [f32; 3]| {
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-6);
+        [v[0] / l, v[1] / l, v[2] / l]
+    };
+    let (a, b) = (norm(a), norm(b));
+    let dot = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).clamp(-1.0, 1.0);
+    let theta = dot.acos();
+    if theta < 1e-4 {
+        return b;
+    }
+    // The turning axis: a x b, or the vertical when they are (nearly) opposite.
+    let mut axis = [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ];
+    let len = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+    if len < 1e-3 {
+        axis = [0.0, 1.0, 0.0];
+    } else {
+        axis = [axis[0] / len, axis[1] / len, axis[2] / len];
+    }
+    // Rodrigues: rotate `a` about `axis` by t * theta (theta is pi for opposite vectors).
+    let ang = theta * t;
+    let (s, c) = ang.sin_cos();
+    let k = [
+        axis[1] * a[2] - axis[2] * a[1],
+        axis[2] * a[0] - axis[0] * a[2],
+        axis[0] * a[1] - axis[1] * a[0],
+    ];
+    let d = axis[0] * a[0] + axis[1] * a[1] + axis[2] * a[2];
+    norm([
+        a[0] * c + k[0] * s + axis[0] * d * (1.0 - c),
+        a[1] * c + k[1] * s + axis[1] * d * (1.0 - c),
+        a[2] * c + k[2] * s + axis[2] * d * (1.0 - c),
+    ])
 }
 
 /// How far ahead of the player's motion a skeleton aims: half of it, so a strafe dodges.
@@ -107,6 +154,7 @@ impl Arrow {
             vel,
             age: 0.0,
             stuck: false,
+            look: None,
         })
     }
 
@@ -125,7 +173,28 @@ impl Arrow {
             vel: shot.vel,
             age: 0.0,
             stuck: false,
+            look: None,
         }
+    }
+
+    /// The same arrow, drawn leaving the bow at `look` (the nocked arrow's direction), turning to its flight line.
+    pub fn leaving(mut self, look: [f32; 3]) -> Arrow {
+        self.look = Some(look);
+        self
+    }
+
+    /// The way it is drawn pointing: its flight line, except in the first moments after it leaves the bow, when it
+    /// turns from the way it sat on the string (a quarter-turn-safe slerp that eases out).
+    pub fn shown_dir(&self) -> [f32; 3] {
+        let to = self.dir();
+        let Some(from) = self.look else {
+            return to;
+        };
+        if self.stuck || self.age >= TURN_TIME {
+            return to;
+        }
+        let u = (self.age / TURN_TIME).clamp(0.0, 1.0);
+        slerp(from, to, u * u * (3.0 - 2.0 * u))
     }
 
     /// The way it points (along its flight; a stuck arrow keeps the way it flew in).

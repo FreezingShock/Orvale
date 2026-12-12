@@ -7,6 +7,18 @@
 //! The app plays these where the creature stands (pan and distance are the caller's), through `Sound::Creature`.
 use super::synth::Part::{self, Band, Crackle, Pulses, Thump, Warble};
 
+/// A creature sound's level trim, from the sound-mix audit (docs/audits/AUDIT_SOUND_MIX_2026-12-12.md). The zombie and
+/// sheep clips measured 5 to 12 dB hotter than the skeleton, steps and blocks, with peaks at -3 to -4 dBFS. This brings
+/// the zombie and sheep down to sit with the rest; the skeleton and the bow were already in line.
+pub fn level_trim(c: Creature) -> f32 {
+    match c {
+        Creature::ZombieGroan | Creature::ZombieDeath => 0.5,
+        Creature::ZombieHurt => 0.45,
+        Creature::SheepCall | Creature::SheepHurt | Creature::SheepDeath => 0.6,
+        _ => 1.0,
+    }
+}
+
 /// A creature sound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Creature {

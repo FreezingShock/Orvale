@@ -729,6 +729,13 @@ impl App {
                 return;
             }
             self.character.hand.settle();
+            // `..._rNN` after a pinned bow draw: let go NN hundredths of a second ago (a release filmstrip).
+            let (name, rel) = match name.rsplit_once("_r") {
+                Some((h, n)) if n.parse::<u32>().is_ok() => (h, n.parse::<u32>().ok()),
+                _ => (name.as_str(), None),
+            };
+            self.character.bow.snap_pull = 1.0;
+            self.character.bow.snap_pin = rel.filter(|n| *n > 0).map(|n| n as f32 / 100.0);
             let (head, t) = crate::hud::model::split_swing(name);
             if let Some((set, step)) = crate::hud::model::split_move(head).1 {
                 // A keyed move pinned at a share: the plain swing rests and the move's beat poses the item.
@@ -808,6 +815,20 @@ impl App {
             );
             if let Some(nock) = self.nock_pieces(pinned_share) {
                 crate::hud::model::draw_nock(frame, m, true, &nock);
+                if let Some(def) = self.held_bow() {
+                    let (pull, full, nocked) = self.nock_state(def, pinned_share);
+                    let pinned_snap = self.character.bow.snap_pin.is_some();
+                    if nocked || pinned_snap {
+                        let (pull, full) = if pinned_snap {
+                            (1.0, 1.0)
+                        } else {
+                            (pull, full)
+                        };
+                        let (t, h) = orvale_core::item_forge::bow_nock_axis(&def.look, pull, full);
+                        let (t, h) = (m.transform_point3(t.into()), m.transform_point3(h.into()));
+                        self.character.bow.nock_world = Some((t.into(), h.into()));
+                    }
+                }
             }
             self.character.tip = Some(crate::hud::model::held_tip(stack, m));
         }
@@ -3465,7 +3486,17 @@ pub(crate) struct Draw {
     queued: bool,
     /// Seconds since the last "no arrows" notice, so a held click does not stack them.
     nag: f32,
+    /// Seconds since the string was let go (it snaps and settles for a moment), and the pull it was let go from.
+    snap: Option<f32>,
+    snap_pull: f32,
+    /// A capture pins the snap at this many seconds.
+    snap_pin: Option<f32>,
+    /// The nocked arrow's tail and head in world blocks, as last drawn; a loosed arrow starts exactly there.
+    pub(crate) nock_world: Option<([f32; 3], [f32; 3])>,
 }
+
+/// How long the string takes to settle after a shot, seconds.
+const SNAP_TIME: f32 = 0.4;
 
 impl Draw {
     /// The reticle's state while drawing: how far (0 to 1) and the stage reached (0 to 3).
@@ -3500,12 +3531,18 @@ impl App {
 
     /// The string (and, while drawn, the arrow nocked on it) of the bow in the hand, in the bow model's frame: straight
     /// at rest, drawn back as the draw grows. A capture pinned mid-move (`pinned` holds its share) draws to that share.
-    pub(super) fn nock_pieces(
-        &self,
-        pinned: Option<f32>,
-    ) -> Option<Vec<orvale_core::item_look::Piece>> {
-        let def = self.held_bow()?;
-        let (pull, full, nocked) = match (self.character.bow.held, pinned) {
+    /// The string's state: pull, extra depth at full draw, and whether an arrow is nocked.
+    fn nock_state(&self, def: &BowDef, pinned: Option<f32>) -> (f32, f32, bool) {
+        let b = &self.character.bow;
+        if let Some(t) = b.snap_pin.or(b.snap) {
+            // Let go: the string springs forward past rest and rings out (damped), with no arrow on it.
+            return (
+                b.snap_pull * (-t * 16.0).exp() * (t * 55.0).cos(),
+                0.0,
+                false,
+            );
+        }
+        match (b.held, pinned) {
             // Past the last stage the string eases three voxels deeper over a quarter second.
             (Some(t), _) => (
                 bow::pull(def, t),
@@ -3518,7 +3555,15 @@ impl App {
                 share > 0.05,
             ),
             _ => (0.0, 0.0, false),
-        };
+        }
+    }
+
+    pub(super) fn nock_pieces(
+        &self,
+        pinned: Option<f32>,
+    ) -> Option<Vec<orvale_core::item_look::Piece>> {
+        let def = self.held_bow()?;
+        let (pull, full, nocked) = self.nock_state(def, pinned);
         let head = self
             .character
             .bow
@@ -3578,6 +3623,8 @@ impl App {
         self.character.slamming = false;
         self.character.attack.hold(&combat::BOW_DRAW);
         self.character.bow.held = Some(0.0);
+        self.character.bow.snap = None;
+        self.character.bow.nock_world = None;
         self.character.bow.loaded = Some(arrow);
         self.character.bow.stage = 0;
         true
@@ -3598,6 +3645,7 @@ impl App {
             self.character.bow.cool = 0.05;
             return;
         }
+        self.character.bow.snap_pull = bow::pull(def, t);
         self.loose(def, arrow, stage - 1);
     }
 
@@ -3610,6 +3658,33 @@ impl App {
             return;
         }
         let (eye, dir) = self.aim();
+        // The arrow leaves from where the nocked one was drawn (its middle), so nothing jumps; it is aimed at the
+        // point 30 blocks down the view so it still flies to the crosshair, and it turns from the nocked pose to
+        // its flight line over a tenth of a second (Arrow::leaving).
+        let nocked = self.character.bow.nock_world.take();
+        let (start, look) = match nocked {
+            Some((t, h)) => (
+                Some([
+                    (t[0] + h[0]) * 0.5,
+                    (t[1] + h[1]) * 0.5,
+                    (t[2] + h[2]) * 0.5,
+                ]),
+                Some([h[0] - t[0], h[1] - t[1], h[2] - t[2]]),
+            ),
+            None => (None, None),
+        };
+        let dir = match start {
+            Some(s) => {
+                let g = [
+                    eye[0] + dir[0] * 30.0 - s[0],
+                    eye[1] + dir[1] * 30.0 - s[1],
+                    eye[2] + dir[2] * 30.0 - s[2],
+                ];
+                let n = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt().max(1e-3);
+                [g[0] / n, g[1] / n, g[2] / n]
+            }
+            None => dir,
+        };
         let spread = def.stages[stage].spread;
         let turn = [
             (self.creatures.roll() - 0.5) * 2.0 * spread,
@@ -3619,13 +3694,17 @@ impl App {
         let strength = totals(&self.profile).get(Stat::Strength).max(0.0);
         let damage = shot.damage * (1.0 + strength / 100.0);
         // From just in front of the eye and a little low, where the bow's string is, so it reads as leaving the bow.
-        let at = [
+        let at = start.unwrap_or([
             eye[0] + dir[0] * 0.5,
             eye[1] + dir[1] * 0.5 - 0.12,
             eye[2] + dir[2] * 0.5,
-        ];
-        self.creatures
-            .shoot(Arrow::fired(shot, damage, at, arrow.head));
+        ]);
+        let mut a = Arrow::fired(shot, damage, at, arrow.head);
+        if let Some(l) = look {
+            a = a.leaving(l);
+        }
+        self.creatures.shoot(a);
+        self.character.bow.snap = Some(0.0);
         self.character.bow.cool = bow::RECOVER;
         self.character.hand.strike();
         self.player.act_strike = true;
@@ -3639,6 +3718,13 @@ impl App {
         let ch = &mut self.character.bow;
         ch.cool = (ch.cool - dt).max(0.0);
         ch.nag = (ch.nag - dt).max(0.0);
+        if let Some(t) = ch.snap {
+            let t = t + dt;
+            ch.snap = (t < SNAP_TIME).then_some(t);
+        }
+        // Recoil: the bow jolts back toward the player and settles.
+        let kick = ch.snap.map_or(0.0, |t| 0.05 * (-t * 14.0).exp());
+        crate::hud::model::set_bow_kick([0.0, 0.0, kick]);
         if ch.queued && ch.cool <= 0.0 {
             ch.queued = false;
             self.bow_press();

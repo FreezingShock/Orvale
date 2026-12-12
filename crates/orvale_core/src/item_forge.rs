@@ -437,7 +437,7 @@ pub fn bow_string(
     nocked: bool,
 ) -> Vec<Piece> {
     let (_, c) = bow_raw(look);
-    let pull = pull.clamp(0.0, 1.0);
+    let pull = pull.clamp(-0.5, 1.0);
     let nock = 13.0 + 5.0 * pull + 3.0 * full.clamp(0.0, 1.0);
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
@@ -486,6 +486,22 @@ pub fn bow_string(
         }
     }
     out
+}
+
+/// The nocked arrow's axis in the bow model's frame (where `bow_string` puts it): its tail at the nock and its tip,
+/// so the app can place the flying arrow exactly where the nocked one was.
+pub fn bow_nock_axis(look: &crate::bow::BowLook, pull: f32, full: f32) -> ([f32; 3], [f32; 3]) {
+    let (_, c) = bow_raw(look);
+    let nock = 13.0 + 5.0 * pull.clamp(-0.5, 1.0) + 3.0 * full.clamp(0.0, 1.0);
+    let rows = ARROW.len() as f32;
+    let at = |x: f32| {
+        [
+            x * CELL - c[0],
+            (8.0 + 0.5) * CELL - c[1],
+            0.5 * CELL - c[2],
+        ]
+    };
+    (at(nock.round() + 1.0), at(nock.round() - (rows - 1.0)))
 }
 
 const BOW: &[&str] = &[

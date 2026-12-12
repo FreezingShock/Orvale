@@ -32,3 +32,8 @@
 - Cause: (measured with `TERRANE_AMBIENT_LOG`) populations were there (10 butterflies, 5 birds in the forest morning) but spawned all round the player, 5 to 24 blocks out, and the steppe fit for fireflies, butterflies and birds was low, so only 3 fireflies stood in the steppe night. Out of view or tiny.
 - Fix: two in three spawns go in front within about 43 degrees of the look direction (`Scene::yaw`); rings pulled in (birds 6 to 18, butterflies 3.5 to 15, fireflies 2.5 to 15); caps 60 fireflies, 12 butterflies, 8 birds; steppe, forest, autumn and pine fit raised; fireflies brighter (core 0.075 to 0.115, halo 0.34 to 0.54 blocks, strength 0.75).
 - Captures before and after in /mnt/project-files/ambient-life/ba_*.png (top before, bottom after). Not seen on the PC. The glow quad can show a hard edge where it meets terrain (depth test).
+
+## Follow-up 2 (PC recheck after #1132: glow blob near the eye, few day creatures)
+- `Frame::halo` caps the glow's size (radius at most 0.04 x distance + 0.08) and fades it inside 2 blocks, so a near firefly is no longer a big blob.
+- Birds draw 1.5x bigger, butterfly wings 1.5x bigger; caps 18 butterflies, 10 birds; rings pulled in (butterflies 2.5 to 11, birds 5 to 14); four in five spawns in front.
+- Headless captures (lavapipe) in ambient-life/ba2_*.png (top before, bottom after). Not seen on the PC.
