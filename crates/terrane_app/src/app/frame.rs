@@ -513,13 +513,19 @@ impl App {
                 // w: the night sky's fast path (atmosphere.wgsl, star_layer), on unless TERRANE_STARS_FAST=0.
                 static FAST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
                 let mut o = self.light.origin();
-                o[3] = if *FAST
-                    .get_or_init(|| std::env::var("TERRANE_STARS_FAST").map_or(true, |v| v != "0"))
-                {
-                    1.0
-                } else {
-                    0.0
-                };
+                // Bits 1-4: TERRANE_SKY_DIAG, a mask that drops one night sky part, for GPU cost splits only.
+                static DIAG: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+                let fast = u32::from(*FAST.get_or_init(|| {
+                    std::env::var("TERRANE_STARS_FAST").map_or(true, |v| v != "0")
+                }));
+                let diag = *DIAG.get_or_init(|| {
+                    std::env::var("TERRANE_SKY_DIAG")
+                        .ok()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(0)
+                        & 15
+                });
+                o[3] = (fast | (diag << 1)) as f32;
                 o
             },
         };
@@ -2028,7 +2034,10 @@ impl App {
             }
             self.creatures.popups.clear();
             for (row, crit) in [(0.4_f32, false), (2.0, true)] {
-                for (i, age) in [0.03_f32, 0.08, 0.15, 0.3, 0.5, 0.7, 0.88].iter().enumerate() {
+                for (i, age) in [0.03_f32, 0.08, 0.15, 0.3, 0.5, 0.7, 0.88]
+                    .iter()
+                    .enumerate()
+                {
                     let at = base + right * (i as f32 * 1.5 - 4.5) + Vec3::Y * row;
                     self.creatures.popups.push(Popup {
                         at: at.to_array(),

@@ -59,3 +59,12 @@ star layers, unmeasured).
 mode), settled frame log p50. Writes `target\pc-out\night-sky\summary.csv` and prints medians. Expect the GPU gain to
 be at least the lavapipe ratio, since the skipped work is pure ALU. Also diff one night preset on the GPU (expect
 max 1/255).
+
+## Round 2 (12 Dec, after the PC numbers)
+PC, 3060 Ti, 1080p, frame p50 (fast 0 -> 1): night_sky_up 26.3 -> 20.0, night_seam 28.5 -> 22.3, sky_aurora
+28.9 -> 24.1 ms. A day view is 4-6 ms, so the night parts still cost ~15-18 ms. The fast path was already the default.
+- Each star is now culled on distance before its magnitude hash (exact bound, 4.1 px). Lavapipe: no measurable change;
+  diffs still max 1/255 on all sky presets.
+- `TERRANE_SKY_DIAG` + `bench_night_sky.ps1 -Split` measure each part on the GPU (galaxy, star layers,
+  constellations, aurora). The star catalogue (30-40 MB, large change) is only worth building if the star layers are
+  the biggest share there; the split decides it.
