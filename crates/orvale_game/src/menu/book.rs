@@ -503,9 +503,30 @@ fn wash_of(key: &str) -> Option<Rgb> {
     match key {
         "skill_general" => Some([236, 228, 206]),
         "skill_special" => Some(orvale_core::chat_palette::Chat::Gold.rgb()),
-        _ if orvale_core::glyphs::skill_glyph(key).is_some() => Some(glyph_hue(key)),
+        _ if glyph_for(key).is_some() => Some(glyph_hue(key)),
         _ => None,
     }
+}
+
+/// The pixel glyph for a key: a skill's glyph, or a Hearthbook home tile's (`glyphs::tile_code`). None for the rest.
+fn glyph_for(key: &str) -> Option<&'static orvale_core::glyphs::Glyph> {
+    orvale_core::glyphs::skill_glyph(key).or_else(|| orvale_core::glyphs::tile_code(key).map(orvale_core::glyphs::glyph))
+}
+
+/// The colour of a Hearthbook home tile's glyph (the chat colour the tile is drawn in). Chosen per tile, one colour each.
+fn home_hue(key: &str) -> Option<Rgb> {
+    use orvale_core::chat_palette::Chat;
+    Some(match key {
+        "skills" | "resume" => Chat::Red.rgb(),
+        "collections" | "quests" => Chat::Gold.rgb(),
+        "recipes" | "crafting" | "workbench" => Chat::Yellow.rgb(),
+        "level" | "pets" => Chat::Green.rgb(),
+        "calendar" | "warps" => Chat::Blue.rgb(),
+        "storage" => Chat::Gray.rgb(),
+        "talismans" | "heirlooms" => Chat::LightPurple.rgb(),
+        "options" => Chat::White.rgb(),
+        _ => return None,
+    })
 }
 
 /// The colour of a skill glyph: its skill's chat colour (the profile tiles' colour). Enchanting, Carpentry and Special
@@ -516,10 +537,12 @@ fn glyph_hue(key: &str) -> Rgb {
         "skill_enchanting" => Chat::LightPurple.rgb(),
         "skill_carpentry" => Chat::Blue.rgb(),
         "skill_special" => Chat::Gold.rgb(),
-        _ => SKILL_KEYS
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map_or(theme::STONE, |(_, s)| profile_page::skill_hue(*s)),
+        _ => home_hue(key).unwrap_or_else(|| {
+            SKILL_KEYS
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map_or(theme::STONE, |(_, s)| profile_page::skill_hue(*s))
+        }),
     }
 }
 
@@ -532,7 +555,7 @@ fn sprite_size(px: f32) -> f32 {
 fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
     // The skill icons are Nate's own glyphs (14 by 14), drawn flat in the skill's colour at a whole-number scale, in
     // the same footprint as the 12 pixel sprite with its outline.
-    if let Some(g) = orvale_core::glyphs::skill_glyph(key) {
+    if let Some(g) = glyph_for(key) {
         let hue = glyph_hue(key);
         let tint = if grey { [110, 108, 120] } else { hue };
         let cell = px.floor().max(1.0);
@@ -785,7 +808,7 @@ fn slot(
     );
     // A skill glyph tile is icon only: its name and level sit in the caption under it, so the icon is centred in the
     // tile with no text or pips inside.
-    let glyph = orvale_core::glyphs::skill_glyph(key).is_some();
+    let glyph = glyph_for(key).is_some();
     let has_small = !glyph && (!small.is_empty() || pips.is_some()) && look_.badge.is_none();
     let s = sprite_size(PX);
     let top = if has_small {
