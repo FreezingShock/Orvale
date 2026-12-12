@@ -806,6 +806,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 std::f32::consts::FRAC_PI_2,
                 -0.28,
             ),
+            name if name.starts_with("hud_tip_rich_") => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.12,
+            ),
             "hud_pack"
             | "hud_creative"
             | "hud_creative_pack"

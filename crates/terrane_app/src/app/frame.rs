@@ -910,6 +910,9 @@ impl App {
                     if p.name == "hud_tip_enchant_book" {
                         crate::hud::book_demo(&mut self.profile);
                     }
+                    if let Some(kind) = p.name.strip_prefix("hud_tip_rich_") {
+                        crate::hud::rich_demo(&mut self.profile, kind);
+                    }
                     if p.name == "hud_tip_verdant" {
                         crate::hud::verdant_demo(&mut self.profile);
                     }
@@ -945,6 +948,7 @@ impl App {
                     self.item_title
                         .hold((p.name == "hud_title_rise").then_some(0.45));
                     let pack_on = book_shot
+                        || p.name.starts_with("hud_tip_rich_")
                         || p.name.starts_with("hud_rarity_pack")
                         || p.name.starts_with("hud_rarity_creative")
                         || crate::hud::demo_look(p.name.as_str()).is_some()
@@ -1047,6 +1051,7 @@ impl App {
                         "hud_tip_enchant" => Some(crate::hud::Demo::TipSword),
                         "hud_tip_enchant_helmet" => Some(crate::hud::Demo::TipPrefixHelmet),
                         "hud_tip_enchant_book" => Some(crate::hud::Demo::TipSword),
+                        n if n.starts_with("hud_tip_rich_") => Some(crate::hud::Demo::TipSword),
                         _ => None,
                     };
                     // A capture shows the window settled, not partway through its slide.

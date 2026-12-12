@@ -2253,6 +2253,62 @@ pub fn enchant_demo(profile: &mut Profile) {
     }
 }
 
+/// Puts one item for the `hud_tip_rich_<kind>` captures in bag slot 4, where the tooltip demo looks: a companion at
+/// level 18 (`pet`), a reforged pickaxe (`reforge`), a rank 2 talisman (`talisman`), a bed (`bed`), wool (`wool`), a
+/// station (`crafting`, `anvil`, `table`), or a Glow Steel helmet with 1 to 4 pieces of its set worn (`set1`..`set4`).
+pub fn rich_demo(profile: &mut Profile, kind: &str) {
+    use orvale_core::gameplay::item::Armour;
+    let slot = |profile: &mut Profile, s: Stack| profile.inventory.set_slot(4, Some(s));
+    let block = |key: &'static str| Stack::Material { key, count: 1 };
+    match kind {
+        "pet" => {
+            let owl = Gear::new("orvale:cairn_owl");
+            let _ = profile.companions.insert(owl.clone());
+            profile.companions.set_xp(
+                "orvale:cairn_owl",
+                orvale_core::gameplay::companion::xp_for(
+                    18,
+                    orvale_core::gameplay::rarity::Rarity::Legendary,
+                ) + 4000,
+            );
+            profile.companions.set_active("orvale:cairn_owl");
+            slot(profile, Stack::Gear(owl));
+        }
+        "reforge" => {
+            let mut g = Gear::new("orvale:iron_pickaxe");
+            g.prefix = Some("orvale:cragged");
+            slot(profile, Stack::Gear(g));
+        }
+        "talisman" => {
+            if let Some(t) = orvale_core::gameplay::talisman::ALL
+                .iter()
+                .find(|t| t.rank == 2)
+            {
+                slot(profile, Stack::Gear(Gear::new(t.key)));
+            }
+        }
+        "bed" => slot(profile, block("red_bed")),
+        "wool" => slot(profile, block("red_wool")),
+        "crafting" => slot(profile, block("crafting_table")),
+        "anvil" => slot(profile, block("anvil")),
+        "table" => slot(profile, block("enchanting_table")),
+        k if k.starts_with("set") => {
+            let n: usize = k[3..].parse().unwrap_or(1);
+            let pieces = [
+                (Armour::Helmet, "orvale:glow_steel_helmet"),
+                (Armour::Chestplate, "orvale:glow_steel_chestplate"),
+                (Armour::Leggings, "orvale:glow_steel_leggings"),
+                (Armour::Boots, "orvale:glow_steel_boots"),
+            ];
+            for (piece, key) in pieces.into_iter().take(n) {
+                profile.equipment.armour[piece.index()] = Some(Gear::new(key));
+            }
+            slot(profile, Stack::Gear(Gear::new("orvale:glow_steel_helmet")));
+        }
+        _ => {}
+    }
+}
+
 /// Puts the Azure Chestplate in bag slot 4: the longest kind name, and its set section.
 pub fn chest_demo(profile: &mut Profile) {
     profile
