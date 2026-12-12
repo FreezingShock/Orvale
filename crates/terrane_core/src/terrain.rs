@@ -1217,8 +1217,13 @@ impl Terrain {
             )
         {
             // The path breaking up into coarse dirt reads as a wide brown band under green woods and meadow, so
-            // there the fade goes straight from path to grass. Dry biomes keep it.
-            Block::Dirt
+            // there the fade goes straight from path to grass. Steppe and highland keep it; desert and snow fade
+            // into their own ground, since dark dirt there reads as noise.
+            match biome {
+                Biome::Desert => Block::Sand,
+                Biome::Snow => Block::Snow,
+                _ => Block::Dirt,
+            }
         } else if slope >= CLIFF_SLOPE && !(biome == Biome::Snow && slope < 5 && above > 30) {
             // A steep bank is stone at the shore, and stone or dark stone further up. Snow holds on the
             // moderate slopes of cold high ground, so peaks wear caps instead of bare grey.
@@ -1355,13 +1360,27 @@ impl Terrain {
         // so every chunk agrees. Trails, water and the shore keep their own tops; these only change what shows.
         let pal = self.plan.spawn.palette();
         let (mut cover, mut rock, mut deep) = (0 as BlockId, 0 as BlockId, 0 as BlockId);
-        if half_step && dry >= 0 && pal.path_slab != 0 {
-            // The top of a half-step path column: the path slab shows over the whole block (`cover` is not set on a trail).
-            cover = pal.path_slab;
-            // Where the trail climbs along one axis a row of the steps is a stair instead, the low front facing downhill.
-            if let Some(f) = self.path_stair_facing(x, z) {
-                if pal.path_stairs[f] != 0 {
-                    cover = pal.path_stairs[f];
+        if on_trail && dry >= 0 {
+            // The trail's material follows the biome: sand across desert, gravel across high bare ground.
+            let kit = match biome {
+                Biome::Desert => pal.desert_path,
+                Biome::Highland => pal.highland_path,
+                _ => crate::content::PathKit::NONE,
+            };
+            let (flat, slab, stairs) = if kit.slab != 0 {
+                (kit.top, kit.slab, kit.stairs)
+            } else {
+                (0, pal.path_slab, pal.path_stairs)
+            };
+            cover = flat;
+            if half_step && slab != 0 {
+                // The top of a half-step path column: the slab shows over the whole block.
+                cover = slab;
+                // Where the trail climbs along one axis a row of the steps is a stair instead, the low front facing downhill.
+                if let Some(f) = self.path_stair_facing(x, z) {
+                    if stairs[f] != 0 {
+                        cover = stairs[f];
+                    }
                 }
             }
         }
@@ -1410,7 +1429,11 @@ impl Terrain {
                 && matches!(biome, Biome::Forest | Biome::Autumn | Biome::PineForest)
                 && tree_density >= 0.5
                 && self.spawn_zone(xf, zf, 24.0) <= 0.0
-                && !self.plan.landmarks.iter().any(|lm| lm.rim_distance(xf, zf) < 24.0)
+                && !self
+                    .plan
+                    .landmarks
+                    .iter()
+                    .any(|lm| lm.rim_distance(xf, zf) < 24.0)
                 && {
                     // Autumn gets about half the coverage (higher bar); the edge is a per-column dither so it
                     // speckles instead of cutting a line.

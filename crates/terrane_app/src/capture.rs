@@ -1128,15 +1128,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -0.14,
             ),
             "trail_s2026" => (
-                Vec3::new(-437.0, 56.4, -141.0),
-                std::f32::consts::FRAC_PI_4,
+                Vec3::new(-611.0, 69.6, -482.0),
+                -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),
-            "trail_s1" => (
-                Vec3::new(-110.0, 53.4, 170.0),
-                std::f32::consts::FRAC_PI_2,
-                -0.14,
-            ),
+            "trail_s1" => (Vec3::new(-46.0, 55.6, 0.0), std::f32::consts::PI, -0.14),
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {

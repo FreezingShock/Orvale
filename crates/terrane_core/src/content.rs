@@ -50,6 +50,23 @@ pub trait SpawnContent: Sync {
     fn source(&self) -> &'static str;
 }
 
+/// A trail material other than the plain path: what shows on the trail's flat columns (`top`, 0 keeps the path
+/// block), its half-height block and its bottom stairs (south, north, east, west). A zero `slab` means none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PathKit {
+    pub top: BlockId,
+    pub slab: BlockId,
+    pub stairs: [BlockId; 4],
+}
+
+impl PathKit {
+    pub const NONE: PathKit = PathKit {
+        top: 0,
+        slab: 0,
+        stairs: [0; 4],
+    };
+}
+
 /// The game's terrain block ids, read by the generator. Ids, not names: the engine never names a game block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
@@ -66,6 +83,9 @@ pub struct Palette {
     /// The path's bottom stairs, facing (the low front) south, north, east, west: placed on a path slab where the
     /// trail climbs along one axis. All 0: none.
     pub path_stairs: [BlockId; 4],
+    /// Trails across desert and across high bare ground can wear their own material (a `PathKit::NONE` keeps the path).
+    pub desert_path: PathKit,
+    pub highland_path: PathKit,
 }
 
 impl Palette {
@@ -80,6 +100,8 @@ impl Palette {
         calcite: 0,
         path_slab: 0,
         path_stairs: [0; 4],
+        desert_path: PathKit::NONE,
+        highland_path: PathKit::NONE,
     };
 }
 
