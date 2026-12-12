@@ -235,6 +235,9 @@ pub struct Hud {
     /// Sounds the Hud asks for this frame (a pickup, a drop, a Pack or book change). The app drains them each frame and
     /// plays them, so the Hud itself never touches audio.
     pub cues: Vec<orvale_core::sound::Event>,
+    /// Enchant bursts the Hud asks for this frame: the shimmer colour and whether it was a surge. The app drains them
+    /// each frame and throws them round the player (`orvale_core::enchant_fx`).
+    pub enchant_bursts: Vec<([u8; 3], bool)>,
     /// The Pack is open (E). While it is, the mouse is free and the world does not dig.
     pub pack_open: bool,
     /// The label of the key bound to the Hearthbook and to the Pack, as the player set them in Settings (for example
@@ -2169,6 +2172,35 @@ pub fn prefix_demo(profile: &mut Profile) {
     }
 }
 
+/// The books the book captures show: an empty one, one of each enchant kind, and a high Normal one.
+fn book_demo_set() -> Vec<Gear> {
+    use orvale_core::gameplay::book::book_with;
+    let mut empty = Gear::new(orvale_core::gameplay::book::KEY);
+    empty.enchants.clear();
+    vec![
+        empty,
+        book_with("orvale:keenedge", 2),
+        book_with("orvale:keenedge", 5),
+        book_with("orvale:keenedge", 6),
+        book_with("orvale:kingsbane", 2),
+        book_with("orvale:bloodpact", 2),
+        book_with("orvale:finesse", 3),
+        book_with("orvale:sanctum", 4),
+    ]
+}
+
+/// Books in the bag for the `hud_tip_enchant_book` capture: a Gilded one in bag slot 4 (under the tooltip's hover) and
+/// a Normal one in slot 5.
+pub fn book_demo(profile: &mut Profile) {
+    let books = book_demo_set();
+    profile
+        .inventory
+        .set_slot(4, Some(Stack::Gear(books[4].clone())));
+    profile
+        .inventory
+        .set_slot(5, Some(Stack::Gear(books[3].clone())));
+}
+
 /// Enchanted gear for the `hud_tip_enchant` captures: a sword with seven enchants (one past the table cap, one at it,
 /// one Gilded) in bag slot 4, and a helmet with five (one Pact) in slot 5.
 pub fn enchant_demo(profile: &mut Profile) {
@@ -2256,6 +2288,10 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
             } else {
                 let _ = profile.inventory.add_gear(Gear::new(key));
             }
+        }
+    } else if preset == "hud_icons_books" {
+        for gear in book_demo_set() {
+            let _ = profile.inventory.add_gear(gear);
         }
     } else if preset == "hud_icons_hoe" {
         for item in data::ITEMS

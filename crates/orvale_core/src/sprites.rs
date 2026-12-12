@@ -319,7 +319,10 @@ fn wheat() -> Vec<Voxel> {
                 for k in 0..3 {
                     for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                         let (gx, gz) = (x + dx, z + dz);
-                        if (0..10).contains(&gx) && (0..10).contains(&gz) && (k + dx.abs() + h as i32) % 2 == 0 {
+                        if (0..10).contains(&gx)
+                            && (0..10).contains(&gz)
+                            && (k + dx.abs() + h as i32) % 2 == 0
+                        {
                             c.set(gx, ht + k, gz, if k == 2 { EAR_L } else { EAR_D });
                         }
                     }
@@ -1664,4 +1667,3 @@ mod tests {
         assert_eq!(lib.prop_count(), ids.len());
     }
 }
-

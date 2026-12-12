@@ -1665,6 +1665,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_enchanted_book_round_trips_with_its_enchants() {
+        use crate::gameplay::book::book_with;
+        let mut s = sample();
+        let mut book = book_with("orvale:keenedge", 5);
+        book.enchants.push(crate::gameplay::enchant::Enchantment {
+            key: "orvale:siphon",
+            level: 2,
+        });
+        s.profile.inventory.add_gear(book).unwrap();
+        s.profile
+            .inventory
+            .add_gear(Gear::new("orvale:enchanted_book"))
+            .unwrap();
+        let back = decode(&encode(&s, 1)).unwrap();
+        assert_eq!(back.snapshot, s);
+        assert!(back.notes.is_empty());
+    }
+
+    #[test]
     fn there_is_one_migration_step_per_version_gap() {
         assert_eq!(MIGRATIONS.len() as u32, VERSION - 1);
     }

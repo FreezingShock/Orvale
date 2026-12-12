@@ -40,8 +40,36 @@ the piece's old one. `Applied::replaced` lists what went, so the table can say s
 
 `combine(target, sacrifice)` merges two copies of the same item, Minecraft style. Two equal levels make one more, up
 to the peak; a higher level replaces a lower one; an enchant that clashes with one the target keeps is skipped.
-`combine_cost` is 2 Lapis per level raised plus a Diamond per level that reaches a peak. Enchanted books are not in yet,
-so merging needs two of the same item.
+`combine_cost` is 2 Lapis per level raised plus a Diamond per level that reaches a peak. Two enchanted books merge by
+the same rules (`book::apply` on a book and a book).
+
+## Enchanted books
+
+Built in `crates/orvale_core/src/gameplay/book.rs` (12 Dec 2026). A book is a `Gear` of `orvale:enchanted_book`
+(`Layer::Book`, never worn, gives no stats while carried) whose `enchants` list holds what it carries. Saves need no
+change: it is a gear line with an enchant word.
+
+- **Bind (table).** Pick any enchant and level the Enchanting skill opens, pay the table's cost plus 2 Wool (the
+  pages), and a book lands in the bag. No piece of gear is needed, so you can enchant gear you do not own yet. The surge
+  roll and the XP work as for gear (`book::bind`). Fit is not checked here; the book is checked where it lands.
+- **Apply (anvil).** A book and a piece: every enchant on the book that fits the piece and does not clash with one it
+  keeps is written on, by the anvil's merge rules (`enchant::book_preview`). An unfit enchant is skipped, and a book
+  with nothing the piece takes is refused (`DoesNotFit`). Cost is `combine_cost`; the book is used up
+  (`book::apply`, `book::preview` for the screen).
+- **Look.** `book_forge.rs`: a thick book in fine voxels with a gold spine and corner caps. The cover takes the shimmer
+  colour of its kind (blue Normal, light purple Gilded, red Pact) and the gem and runes glow, so the icon's halo is
+  its glint. A book with no enchant is plain brown. Rarity is the best enchant's level colour (`level_rarity`).
+- **Tooltip.** The enchant chips, "Goes on: Swords", "Use it on a piece at an anvil."
+- **Wired through:** `/give`, `/enchant` on a held book (writes any level), saves.
+
+## The enchant burst
+
+`enchant_fx.rs`, recipes on the one particle system (`terrane_core::particles`): a ring of motes that climbs round the
+player, a star of sparks from the chest and a rising column, tinted in the shimmer colour. A surge adds a second, wider
+ring and a white flash. At most 168 particles (a surge), under a quarter of the pool. The Hud asks for it with
+`hud.enchant_bursts.push((rgb, surged))`; the app throws it round the player each frame. The sound is
+`Event::EnchantApply` (`hud.cues`).
+Captures: `enchant_burst_<normal|gilded|pact|surge>_<pct>`, `hud_icons_books`, `hud_tip_enchant_book`.
 
 ## Damage reduction
 
@@ -129,5 +157,7 @@ The table and anvil modals (their own thread) call these and nothing else:
 | `apply(&mut gear, &mut profile.inventory, &mut profile.enchanting, wisdom, key, level, rng.below(100))` | Write it; returns `Applied { level, surged, xp, level_up, replaced }` |
 | `combine_preview`, `combine`, `combine_cost` | The anvil's preview, merge and price |
 | `glint(&gear)` | The colour for the apply burst |
+| `book::bind`, `book::can_bind`, `book::bind_cost` | The table's "bind to a book" button |
+| `book::preview`, `book::apply` | The anvil's book preview and apply |
 
 `wisdom` is `stats::totals(&profile).get(Stat::WisdomEnchanting)`.
