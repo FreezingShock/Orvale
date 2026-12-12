@@ -36,3 +36,6 @@
 
 ## Sounds (after #1105)
 Wired BowDraw (stage 1 and 2), BowFull (stage 3) at each stage-up, ArrowPickup on pickup (all unpanned via `own_sound`), ArrowThud at the creature on an arrow hit. Not heard; headless runs are silent.
+
+## Fixed first-person pose (Nate: orientation varied between rest and each stage)
+`HeldMesh.bow`: in first person a bow ignores the move's view_rot/view_pos and swing arc; one constant pose (`BOW_VIEW_ROT`, `BOW_VIEW_POS` in hud/model.rs). Only the string and nocked arrow change. Strip rest/20/40/60 % in /mnt/project-files/bows/fp_strip_fixed.png shows an identical frame outline. Seen on lavapipe only; the third-person pose is unchanged.

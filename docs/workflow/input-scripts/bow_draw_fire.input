@@ -1,11 +1,11 @@
 # Bow: right-click draws (three stages), release looses an arrow from the bag, the arrow flies and hits a creature,
-# a short draw loosed too early keeps the arrow. First person (F5 from the start view), seed 7 spawn, Survival.
+# a short draw loosed too early keeps the arrow. First person (R toggles the view), seed 7 spawn, Survival.
 # Needs cheats = true in the settings file for /summon (point XDG_CONFIG_HOME at a folder with it).
 # Shots: bow_draw_1 (stage 1), bow_draw_3 (full draw), bow_flight (arrow in the air), bow_hit (after the hit).
 wait_ms 4000
 click left 640 466
 wait_ms 15000
-key tap F5
+key tap KeyR
 wait 5
 wield orvale:oak_bow
 give orvale:arrow 8
@@ -18,7 +18,7 @@ wait 15
 mouse down right
 wait 1
 mouse up right
-wait 5
+wait_ms 400
 expect count orvale:arrow 8
 # A full draw (1.2 s of game time) looses one.
 mouse down right

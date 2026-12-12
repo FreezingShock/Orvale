@@ -768,6 +768,10 @@ fn grip_first(held: &HeldMesh, to_arm: Mat4) -> Mat4 {
 const TOOL_OFFSET: Vec3 = Vec3::new(0.12, -0.3, 0.0);
 /// How far a tool moves in a full swing (view axes, blocks): up and forward, so the head stays on screen as it chops.
 const TOOL_LIFT: Vec3 = Vec3::new(-0.05, 0.28, 0.12);
+/// The bow's one first-person turn (pitch, yaw, roll) and offset: limbs up and to the left, the string side toward
+/// the eye, the arrow aimed at the crosshair.
+const BOW_VIEW_ROT: [f32; 3] = [0.12, -0.9, 0.55];
+const BOW_VIEW_POS: [f32; 3] = [-0.1, 0.22, -0.05];
 /// How much larger a first-person tool is drawn than the item model.
 const TOOL_SCALE: f32 = 1.2;
 
@@ -957,6 +961,15 @@ fn held_grip(held: &HeldMesh, first: Option<Mat4>, arc: f32, beat: &Beat) -> Mat
         Some(to_arm) => {
             // The swing turns the item in view axes before the view is turned into the arm's.
             let g = grip_first(&held, to_arm);
+            // A bow never turns or flips: one fixed pose at rest and through the draw. Only the string and the
+            // arrow move (drawn each frame), so the frame's outline stays identical.
+            let fixed = Beat {
+                view_rot: BOW_VIEW_ROT,
+                view_pos: BOW_VIEW_POS,
+                ..Beat::default()
+            };
+            let beat = if held.bow { &fixed } else { beat };
+            let arc = if held.bow { 0.0 } else { arc };
             let turn = to_arm * view_turn(beat) * swing_turn(&held, arc) * to_arm.inverse();
             let moved = Vec3::from_array(beat.view_pos);
             if held.form == Form::Tool {
@@ -998,6 +1011,8 @@ pub struct HeldMesh {
     pub grip: Vec3,
     /// A hoe whose blade is swung to the other side of the hand (see `item_look::holds_mirrored`).
     pub mirrored: bool,
+    /// A bow: held in one fixed first-person pose, whatever the move (only its string and arrow change).
+    pub bow: bool,
 }
 
 thread_local! {
@@ -1139,6 +1154,7 @@ fn build_held(stack: &Stack) -> HeldMesh {
     HeldMesh {
         grip,
         mirrored: item_look::holds_mirrored(stack),
+        bow: matches!(stack, Stack::Gear(g) if orvale_core::bow::def(g.item).is_some()),
         form: look.form,
         sword: is_sword(stack),
         boxes,

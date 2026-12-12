@@ -469,7 +469,10 @@ pub fn bow_string(
         for (row, line) in ARROW.iter().enumerate() {
             for (px, ch) in line.bytes().enumerate() {
                 let rgb = match ch {
-                    b'M' => head,
+                    // Nocked in the hand the head is one tip voxel (the full barb filled the view).
+                    b'M' if px == 7 && row == 0 => head,
+                    b'M' if px == 7 => [0xB2, 0x7E, 0x4A],
+                    b'M' => continue,
                     b'H' => [0xB2, 0x7E, 0x4A],
                     b'W' => [0xD8, 0x5E, 0x50],
                     _ => continue,

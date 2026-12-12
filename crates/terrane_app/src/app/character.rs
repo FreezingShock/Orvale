@@ -3325,6 +3325,8 @@ pub(crate) struct Draw {
     loaded: Option<&'static ArrowDef>,
     stage: usize,
     cool: f32,
+    /// A right-click that came while the bow was recovering; it starts the draw as soon as the bow is ready.
+    queued: bool,
     /// Seconds since the last "no arrows" notice, so a held click does not stack them.
     nag: f32,
 }
@@ -3402,7 +3404,12 @@ impl App {
             return false;
         }
         let d = &self.character.bow;
-        if d.held.is_some() || d.cool > 0.0 {
+        if d.held.is_some() {
+            return true;
+        }
+        if d.cool > 0.0 {
+            // Too soon after a release: remember the click, and start the draw when the bow is ready.
+            self.character.bow.queued = true;
             return true;
         }
         let Some(arrow) = self.arrow_loaded() else {
@@ -3426,6 +3433,7 @@ impl App {
 
     /// The right button went up: a bow drawn to a stage looses its arrow; one let go too early keeps it.
     pub(super) fn bow_release(&mut self) {
+        self.character.bow.queued = false;
         let Some(t) = self.character.bow.held.take() else {
             return;
         };
@@ -3435,7 +3443,7 @@ impl App {
         };
         let stage = bow::stage_of(def, t);
         if stage == 0 {
-            self.character.bow.cool = 0.1;
+            self.character.bow.cool = 0.05;
             return;
         }
         self.loose(def, arrow, stage - 1);
@@ -3479,6 +3487,10 @@ impl App {
         let ch = &mut self.character.bow;
         ch.cool = (ch.cool - dt).max(0.0);
         ch.nag = (ch.nag - dt).max(0.0);
+        if ch.queued && ch.cool <= 0.0 {
+            ch.queued = false;
+            self.bow_press();
+        }
         let def = self.held_bow();
         let busy = self.game.menu_open()
             || self.chat.open
