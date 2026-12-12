@@ -12,7 +12,7 @@ or a Mac, so those numbers are GitHub's logs only.
    the slowest few test files (ocean 19 s, stream_flight 19 s, shared 8 s, water_levels 8 s, trail_profile 7 s);
    orvale_core 79 s (village 27 s, village_fit 11 s); orvale_game 12 s; terrane_app 4 s (359 tests). Doc-tests: 0 tests,
    1 to 7 s of rustdoc per crate. No flaky test seen in one run each (not enough to prove none).
-3. **Capture presets all load.** There was no check. #1148 adds `every_preset_name_loads` in `capture.rs`, which reads
+3. **Capture presets all load.** There was no check. #1153 adds `every_preset_name_loads` in `capture.rs`, which reads
    every name from `presets()` (over 100) and builds it. An unknown name stops the game at start, so a rename
    would have broken `gpu_check.ps1` silently. It runs in `app-windows` and `app-macos`.
 4. **bed_sleep.input is not broken by ocean.** The bed lab is a floating stone floor at y 180, so the sea below does not
