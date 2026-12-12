@@ -38,11 +38,17 @@ pub enum Ui {
     Unequip,
     /// The player is hurt: a low, short thud with a dull crack over it.
     Hurt,
+    /// An anvil works an item: a hammer's clang on steel, ringing out.
+    AnvilUse,
+    /// An enchantment takes: a rising shimmer of small bells over a soft air swell.
+    EnchantApply,
+    /// A crafting or enchanting table opens: a wooden knock and a light rustle.
+    TableOpen,
 }
 
 impl Ui {
     /// Every interface sound, in the order of `index`.
-    pub const ALL: [Ui; 16] = [
+    pub const ALL: [Ui; 19] = [
         Ui::Hover,
         Ui::MenuOpen,
         Ui::MenuClose,
@@ -59,6 +65,9 @@ impl Ui {
         Ui::Equip,
         Ui::Unequip,
         Ui::Hurt,
+        Ui::AnvilUse,
+        Ui::EnchantApply,
+        Ui::TableOpen,
     ];
 
     /// The place of this sound in `ALL`, and in the names and cache.
@@ -85,6 +94,9 @@ impl Ui {
             Ui::Equip => "ui_equip",
             Ui::Unequip => "ui_unequip",
             Ui::Hurt => "ui_hurt",
+            Ui::AnvilUse => "ui_anvil_use",
+            Ui::EnchantApply => "ui_enchant_apply",
+            Ui::TableOpen => "ui_table_open",
         }
     }
 
@@ -195,6 +207,48 @@ impl Ui {
                 band(0.0, 900.0, 0.7, 0.04, 0.02, 0.05),
                 crackle(0.04, 3, 3000.0, 30.0, 0.04, 0.03, 0.04),
                 thump(0.05, 180.0, 130.0, 0.06, 0.03),
+            ],
+            // A hammer on an anvil: the strike, the steel's inharmonic rings, and a few sharp bits of scale flying.
+            Ui::AnvilUse => mix(
+                [
+                    thump(0.0, 260.0, 170.0, 0.14, 0.03),
+                    band(0.0, 3400.0, 4.0, 0.10, 0.0005, 0.008),
+                    crackle(0.005, 5, 4200.0, 30.0, 0.035, 0.05, 0.06),
+                    Ping {
+                        at: 0.0,
+                        hz: 980.0,
+                        gain: 0.07,
+                        decay: 0.28,
+                    },
+                    Ping {
+                        at: 0.0,
+                        hz: 2650.0,
+                        gain: 0.04,
+                        decay: 0.18,
+                    },
+                    Ping {
+                        at: 0.0,
+                        hz: 4310.0,
+                        gain: 0.02,
+                        decay: 0.10,
+                    },
+                ],
+                [],
+            ),
+            // A shimmer: five small bells rising on a pentatonic run, over a soft bright swell of air.
+            Ui::EnchantApply => {
+                let mut parts = vec![band(0.0, 5500.0, 0.8, 0.03, 0.15, 0.15)];
+                for (k, &hz) in [1046.5, 1318.5, 1568.0, 1760.0, 2093.0].iter().enumerate() {
+                    parts.extend(bell(0.05 + k as f32 * 0.06, hz, 0.05, 0.16));
+                }
+                parts
+            }
+            // A table: a hollow wooden knock and a light rustle of the things on it.
+            Ui::TableOpen => vec![
+                thump(0.0, 190.0, 120.0, 0.12, 0.05),
+                band(0.0, 280.0, 5.0, 0.10, 0.001, 0.05),
+                band(0.0, 1500.0, 2.0, 0.04, 0.0005, 0.008),
+                crackle(0.03, 8, 3500.0, 1.5, 0.02, 0.005, 0.10),
             ],
             // Hurt: a body blow, low and short, with a dull crack.
             Ui::Hurt => vec![
