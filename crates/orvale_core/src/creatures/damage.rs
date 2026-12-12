@@ -27,6 +27,8 @@ pub const KNOCK_ABILITY: f32 = 8.0;
 /// The furthest a melee hit reaches, in blocks, whatever the Reach stat (Reach is a building reach).
 pub const MELEE_REACH: f32 = 3.5;
 /// A swing with no creature under the crosshair still hits one this close in front, inside this half-angle.
+/// How far from the landing an air slam hurts, in blocks.
+pub const SLAM_REACH: f32 = 2.5;
 pub const SWEEP_REACH: f32 = 2.6;
 pub const SWEEP_CONE: f32 = 0.6;
 

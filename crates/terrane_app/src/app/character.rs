@@ -575,6 +575,7 @@ impl App {
         }
         let held_glow = self.held_item_key().and_then(abilities::edge_glow);
         self.ability_frame(dt, held_glow);
+        let mut slam_land = false;
         if self.character.slamming {
             let feet = Vec3::from_array(self.player.body.feet);
             let b = &mut self.player.body;
@@ -586,6 +587,7 @@ impl App {
                 ch.attack.land();
                 ch.attack.hit_stop(combat::HIT_STOP);
                 if b.on_ground {
+                    slam_land = true;
                     ch.dust(feet, 26, 4.2, 0.35, 0.16);
                     if let Some(rgb) = held_glow {
                         abilities::SLAM_RING.emit_tinted(
@@ -602,6 +604,9 @@ impl App {
                 // The raise: the body hangs a moment at the top before the dive.
                 b.vel[1] = b.vel[1].clamp(-1.0, 1.5);
             }
+        }
+        if slam_land {
+            self.creature_slam_hits();
         }
         let beat = self.character.attack.beat();
         self.player.act_beat = beat;
