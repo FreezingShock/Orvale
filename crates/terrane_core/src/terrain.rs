@@ -180,6 +180,9 @@ pub const PLAIN_ROUGH_BLOCKS: f32 = 6.0;
 /// Steepest height step per block (`Column` slope) that still wears grass. At or above it the bank is stone, so
 /// cliffs and steep sides show rock while flat tops keep their grass. Tunable: lower it for more exposed rock.
 pub const CLIFF_SLOPE: i32 = 3;
+/// Desert sand holds steeper banks than grass does: only real cliffs show stone there, so the stepped benches stop
+/// leaving thin dark stone slivers in the sand (audit 12 Dec 2026).
+pub const DESERT_CLIFF_SLOPE: i32 = 5;
 
 pub fn base_height(seed: u64, x: f32, z: f32) -> f32 {
     let b = base_parts(seed, x, z);
@@ -1251,7 +1254,9 @@ impl Terrain {
                 Biome::Highland => Block::Gravel,
                 _ => Block::Dirt,
             }
-        } else if slope >= CLIFF_SLOPE && !(biome == Biome::Snow && slope < 5 && above > 30) {
+        } else if slope >= if biome == Biome::Desert { DESERT_CLIFF_SLOPE } else { CLIFF_SLOPE }
+            && !(biome == Biome::Snow && slope < 5 && above > 30)
+        {
             // A steep bank is stone at the shore, and stone or dark stone further up. Snow holds on the
             // moderate slopes of cold high ground, so peaks wear caps instead of bare grey.
             if above > 90 {
@@ -1388,10 +1393,10 @@ impl Terrain {
         let pal = self.plan.spawn.palette();
         let (mut cover, mut rock, mut deep) = (0 as BlockId, 0 as BlockId, 0 as BlockId);
         if on_trail && dry >= 0 {
-            // The trail's material follows the biome: sand across desert, gravel across high bare ground.
+            // The trail's material follows the biome: sand across desert, gravel across high bare ground and snow.
             let kit = match biome {
                 Biome::Desert => pal.desert_path,
-                Biome::Highland => pal.highland_path,
+                Biome::Highland | Biome::Snow => pal.highland_path,
                 _ => crate::content::PathKit::NONE,
             };
             let (flat, slab, stairs) = if kit.slab != 0 {
