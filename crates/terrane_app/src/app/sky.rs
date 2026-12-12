@@ -868,8 +868,9 @@ mod tests {
     fn globals_match_the_shader_struct() {
         // atmosphere.wgsl's Globals: two mat4 (128 bytes), 12 ring vec4 (192), 16 lamps (256), 11 vec4 (176),
         // then the lantern
-        // occupancy: 256 vec4<u32> (4096) and the grid corner (16).
-        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 4864);
+        // occupancy: 256 vec4<u32> (4096), the grid corner (16), then the wind (16) and the touch bodies and shake
+        // (5 vec4, 80).
+        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 4960);
     }
 
     #[test]
