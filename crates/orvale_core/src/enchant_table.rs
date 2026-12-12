@@ -93,6 +93,8 @@ pub(crate) fn table() -> Canvas {
 const COVER: Rgb = [0x5C, 0x3E, 0x9A];
 const COVER_D: Rgb = [0x44, 0x2E, 0x78];
 const PAGE: Rgb = [0xF2, 0xE4, 0xC0];
+/// The turning page: brighter and warmer than the stacks, so its shaded side reads cream, not grey.
+const PAGE_L: Rgb = [0xFF, 0xC8, 0x96];
 const PAGE_D: Rgb = [0xD8, 0xC4, 0x9A];
 /// The writing: pale cyan lines that glow (drawn unlit), so the book reads as magical at night.
 pub const RUNE: Rgb = [0x7C, 0xD6, 0xF0];
@@ -162,7 +164,7 @@ fn flipper() -> Vec<Cell> {
     let mut out = Vec::new();
     for y in 1..7 {
         for z in -3..2 {
-            out.push(cell([-1, y, z], if z == 1 { PAGE_D } else { PAGE }));
+            out.push(cell([-1, y, z], if z == 1 { PAGE } else { PAGE_L }));
         }
     }
     out
