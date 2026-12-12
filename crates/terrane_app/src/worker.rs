@@ -129,6 +129,13 @@ pub(crate) enum Cmd {
     /// Where the feet are, sent each frame. The world answers with `Msg::Feet` when the real blocks under and at the
     /// feet change: the body's collision bits only know solid, water and air, and footsteps need the block itself.
     Feet([f32; 3]),
+    /// Make the block at `cell` `to`, only if it is one of the two blocks of `pair` now (a container going busy or
+    /// idle: a furnace lighting, a chest's lid lifting). Not an edit the player made: nothing drops and nothing is used.
+    SetBlock {
+        cell: [i32; 3],
+        pair: [BlockId; 2],
+        to: BlockId,
+    },
     /// Look around the eye for the ambience (open sky, water, foliage; `sound::scan`). Sent about twice a second;
     /// answered with `Msg::Surround`.
     Listen([f32; 3]),
@@ -334,12 +341,15 @@ fn worker(
     let farm = std::env::var_os("TERRANE_FARM_LAB").is_some();
     // The table lab (TERRANE_TABLE_LAB): a row of enchanting tables and one to walk up to (`enchant_table::lab_cells`).
     let table_lab = std::env::var_os("TERRANE_TABLE_LAB").is_some();
+    // The container lab (TERRANE_CONTAINER_LAB): furnaces out and lit and a row of chests (`container_lab`).
+    let container_lab = std::env::var_os("TERRANE_CONTAINER_LAB").is_some();
     let store = if gallery
         || lab
         || carpentry
         || door_lab
         || bed_lab
         || table_lab
+        || container_lab
         || logs
         || farm
         || terrain
@@ -461,6 +471,11 @@ fn worker(
     }
     if table_lab {
         for ([x, y, z], id) in orvale_core::enchant_table::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if container_lab {
+        for ([x, y, z], id) in orvale_core::container_lab::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -705,6 +720,15 @@ fn worker(
                             fluid.touch(at);
                             let _ = tx.send(Msg::Broke(fell, at));
                         }
+                    }
+                }
+                Cmd::SetBlock { cell, pair, to } => {
+                    let here = world.get_block(cell[0], cell[1], cell[2]);
+                    if here != to && pair.contains(&here) {
+                        world.set_block(cell[0], cell[1], cell[2], to);
+                        remesh(&mut sent, cell);
+                        dirty = true;
+                        aim_moved = true;
                     }
                 }
                 Cmd::Place {
@@ -1471,8 +1495,8 @@ fn place_block(
         remesh(sent, cell);
         return Some(cell);
     }
-    // The enchanting table stands in any open cell, like the anvil.
-    if orvale_core::models::is_table(block) {
+    // The enchanting table and the chest stand in any open cell, like the anvil.
+    if orvale_core::models::is_table(block) || orvale_core::models::is_chest(block) {
         if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, block) {
             return None;
         }

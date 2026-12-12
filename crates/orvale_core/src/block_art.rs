@@ -220,14 +220,25 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
 
         // Menu blocks.
         "chest" => Art::same(P::Framed, [176, 124, 72], [74, 62, 76], [204, 154, 96]),
+        // The furnace: arched mouth on every side (it has no front), a flue on top. Out, its fire is dark embers; lit, the
+        // same pattern shows bright fire and gives light (`furnace_lit`, swapped in by the app while it burns).
         "furnace" => Art::faces(
-            P::Framed,
-            P::Brick,
+            P::FurnaceTop,
+            P::Furnace,
             P::Rock,
             [124, 120, 128],
-            [82, 78, 92],
-            [100, 96, 108],
+            [64, 58, 80],
+            [92, 52, 54],
         ),
+        "furnace_lit" => Art::faces(
+            P::FurnaceTop,
+            P::Furnace,
+            P::Rock,
+            [124, 120, 128],
+            [64, 58, 80],
+            [255, 156, 58],
+        )
+        .glow(190),
 
         // Station blocks (12 Dec 2026). The crafting table is a plank top with a framed grid and board sides; the anvil
         // is dark iron with an ember-lit face; the enchanting table is rock under a glowing crystal top.
@@ -328,6 +339,7 @@ pub const GALLERY: &[&str] = &[
     "emerald_ore",
     "chest",
     "furnace",
+    "furnace_lit",
     "crafting_table",
     "anvil",
     "enchanting_table",

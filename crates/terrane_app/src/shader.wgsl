@@ -649,6 +649,8 @@ const P_PLASTER: u32 = 23u;
 const P_FIBRE: u32 = 24u;
 const P_WOOL: u32 = 25u;
 const P_WORKBENCH: u32 = 26u;
+const P_FURNACE: u32 = 27u;
+const P_FURNACE_TOP: u32 = 28u;
 
 fn art_rgb(w: u32) -> vec3<f32> {
     return vec3<f32>(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) / 255.0;
@@ -968,6 +970,54 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
                 out.rgb = base * lean(steps(th(t.x, t.y, s + 192u), 3.0, 0.96, 1.03));
                 if (e == 2 && (lt.y == 13 || lt.x == 2)) { out.rgb = a2; }
                 if (e == 2 && (lt.y == 2 || lt.x == 13)) { out.rgb = base * 0.86; }
+                out.glow = 1.0;
+            }
+        }
+        case 27u: { // furnace side: stone courses, iron posts and cap, an arched mouth over a glowing fire bed, a grate
+            let x = lt.x;
+            let y = lt.y;
+            let course = y / 4;
+            var off = 0;
+            if (course % 2 != 0) { off = 4; }
+            var c = base * lean(0.96 + 0.08 * th((x + off) / 8, course, s + 241u));
+            if (y % 4 == 0 || (x + off) % 8 == 0) { c = c * 0.84; }
+            out.rgb = c;
+            if (x <= 1 || x >= 14) {
+                out.rgb = a1 * lean(steps(th(0, y, s + 242u), 3.0, 0.92, 1.06));
+                if (x == 0 || x == 15) { out.rgb = out.rgb * 1.12; }
+            }
+            if (y >= 14) {
+                out.rgb = a1 * lean(1.0);
+                if (y == 14) { out.rgb = out.rgb * 1.22; }
+            }
+            if (y >= 11 && y <= 12 && ((x >= 4 && x <= 5) || (x >= 10 && x <= 11))) { out.rgb = a1 * 0.8; }
+            let mouth = (x >= 4 && x <= 11 && y >= 2 && y <= 8) || (x >= 5 && x <= 10 && y == 9) || (x >= 6 && x <= 9 && y == 10);
+            let lip = (x >= 3 && x <= 12 && y >= 1 && y <= 9) || (x >= 4 && x <= 11 && y == 10) || (x >= 5 && x <= 10 && y == 11);
+            if (lip) { out.rgb = base * 1.2; }
+            if (mouth) {
+                let up = f32(max(y - 4, 0)) / 6.0;
+                out.rgb = mix(a1 * 0.62, mix(a1, a2, 0.55), clamp(1.0 - up, 0.0, 1.0));
+                out.glow = 1.0;
+                if (y <= 4) { out.rgb = a2 * lean(0.82 + 0.3 * th(x, y, s + 243u)); }
+                if (y >= 5 && (x == 6 || x == 9) && y <= 9) {
+                    out.rgb = a1 * 0.9;
+                    out.glow = 0.0;
+                }
+            }
+        }
+        case 28u: { // furnace top: an iron plate with a rim and a flue slot showing the fire
+            let x = lt.x;
+            let y = lt.y;
+            out.rgb = a1 * lean(steps(th(x / 2, y / 2, s + 251u), 3.0, 0.98, 1.08));
+            if (x == 0 || y == 0 || x == 15 || y == 15) {
+                out.rgb = out.rgb * 0.8;
+            } else if (x == 1 || y == 1 || x == 14 || y == 14) {
+                out.rgb = out.rgb * 1.2;
+            }
+            if (x >= 5 && x <= 10 && y >= 6 && y <= 9) {
+                var k = 0.5;
+                if (y == 7 || y == 8) { k = 0.9; }
+                out.rgb = mix(a1 * 0.6, a2, k);
                 out.glow = 1.0;
             }
         }

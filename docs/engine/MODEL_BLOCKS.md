@@ -82,3 +82,9 @@ the creature joints) posed each frame by `enchant_table::Book` and drawn by `App
   `TERRANE_TABLE_BOOK=off`. Before the half-detail step it was 8.5 ms. Real GPU not measured.
 - **Debug and film.** `TERRANE_TABLE_BOOK=off` draws no books; `TERRANE_TABLE_STEP=<s>` moves them that much per frame so a
   slow headless run can film a smooth open.
+
+## The chest (12 Dec 2026)
+
+`chest` is a model block (the whole chest, lid shut) and `chest_open` is its lidless state (`orvale_core/src/chest_model.rs`, `models::CHEST`). Each is its own one-state group (a group may hold one state per attach). The lid is a live rig on the ARM_L joint, hinged at the back edge, drawn by `App::chests_draw` and eased by `chest_model::Lid`. The app asks the world thread for the swap with `Cmd::SetBlock` before the lid lifts (`LEAD`) and keeps the lid drawn, shut and slightly larger (`COVER`), for `HOLD` seconds after it lands so the swap back lands under it. One orientation: the clasp faces +z.
+
+A burning furnace (`furnace_lit`) is a plain cube marked as a lamp (`mark_lamp_block` in `models::register`), so the light flood treats it like a lantern.

@@ -246,6 +246,14 @@ struct App {
     /// Writes the chests' and furnaces' contents (`containers.dat`), and the part of a furnace tick carried over.
     container_saver: orvale_core::containers::store::ContainerSaver,
     furnace_carry: f32,
+    /// Container block swaps asked for (cell to the state asked for and when), the time since the last look at
+    /// which containers should change state, and the fraction of an ember owed to the lit furnaces.
+    container_pending: std::collections::HashMap<[i32; 3], (bool, f32)>,
+    container_look: f32,
+    ember_owed: f32,
+    /// The chests with a lid in play (open, opening, or just landed), and the lid's model (`chests_draw`).
+    lids: std::collections::HashMap<[i32; 3], orvale_core::chest_model::Lid>,
+    lid_model: Option<crate::actor::Model>,
     /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
     hud_panels: Vec<terrane_ui::glass::Panel>,
     /// The HUD's show and hide move (the hide bind, F1 by default). At rest it reads 1 when the HUD is shown.
@@ -460,6 +468,11 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
         container_saver: Default::default(),
         furnace_carry: 0.0,
+        container_pending: Default::default(),
+        container_look: 0.0,
+        ember_owed: 0.0,
+        lids: Default::default(),
+        lid_model: None,
         hud_panels: Vec::new(),
         ui_hidden: false,
         ui_shown: {

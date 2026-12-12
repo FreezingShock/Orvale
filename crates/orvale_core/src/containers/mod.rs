@@ -149,7 +149,27 @@ impl Kind {
     /// The kind a block id opens, if it is a chest or a furnace.
     pub fn of_block(id: terrane_core::block::BlockId) -> Option<Kind> {
         let name = crate::blocks::def(id)?.name;
-        Kind::from_name(name)
+        match name {
+            "furnace_lit" => Some(Kind::Furnace),
+            "chest_open" => Some(Kind::Chest),
+            _ => Kind::from_name(name),
+        }
+    }
+
+    /// The block names of this kind: its plain block, then the one the app swaps in while it is busy (a furnace
+    /// burning, a chest with its lid up).
+    pub fn block_names(self) -> (&'static str, &'static str) {
+        match self {
+            Kind::Chest => ("chest", "chest_open"),
+            Kind::Furnace => ("furnace", "furnace_lit"),
+        }
+    }
+
+    /// The two block ids of `block_names`.
+    pub fn block_ids(self) -> (terrane_core::block::BlockId, terrane_core::block::BlockId) {
+        let (a, b) = self.block_names();
+        let id = |n: &str| crate::blocks::REGISTRY.id_of(n).expect("container block");
+        (id(a), id(b))
     }
 
     pub fn from_name(name: &str) -> Option<Kind> {
@@ -182,6 +202,11 @@ impl Container {
 
     pub fn layout(&self) -> &'static Layout {
         self.kind.layout()
+    }
+
+    /// Whether a furnace is burning now (its fire is lit). A chest is never busy by itself: its lid follows the player.
+    pub fn burning(&self) -> bool {
+        self.smelting.is_some_and(|s| s.burn_left > 0)
     }
 
     /// Whether slot `index` would take a material with this key. Gear is never accepted.
@@ -325,6 +350,19 @@ mod tests {
         assert_eq!(Kind::of_block(id("furnace")), Some(Kind::Furnace));
         assert_eq!(Kind::of_block(id("stone")), None);
         assert_eq!(Kind::of_block(0), None);
+    }
+
+    #[test]
+    fn busy_states_belong_to_their_kind() {
+        let id = |n: &str| crate::blocks::REGISTRY.id_of(n).unwrap();
+        assert_eq!(Kind::of_block(id("furnace_lit")), Some(Kind::Furnace));
+        assert_eq!(Kind::of_block(id("chest_open")), Some(Kind::Chest));
+        for k in [Kind::Chest, Kind::Furnace] {
+            let (plain, busy) = k.block_ids();
+            assert_ne!(plain, busy);
+            assert_eq!(Kind::of_block(plain), Some(k));
+            assert_eq!(Kind::of_block(busy), Some(k));
+        }
     }
 
     #[test]

@@ -1,7 +1,7 @@
 # Chest menu: place a chest on the spawn paving, right-click it to open its menu, put materials in with shift-click,
 # take one out with a click. The furnace has its own script, `containers_furnace.input` (a scripted run that opens one
 # block menu after another loses its pointer after the second open, so each menu gets its own run).
-# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Run: ORVALE_CONFIG_DIR=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
 # Delete saves/ first (an earlier run's blocks stay in it). Headless runs never write a save, so contents do not persist.
 # Bugs this catches: a chest or furnace that places but does not open, a shift-click that does not move the stack, a
 # stack that is lost between the bag and the block, a furnace that does not smelt or show its bars.

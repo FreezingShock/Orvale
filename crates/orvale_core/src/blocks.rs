@@ -119,7 +119,11 @@ const BASE_DEFS: [BlockDef; 85] = [
     plant("mushroom", [200, 180, 160]),     // 64
     plant("pebble", [140, 136, 128]),       // 65
     // Menu blocks (ids 66 and 67): opened by right-click, contents kept in `containers.dat`.
-    BlockDef::cube("chest", [150, 102, 56], 1.2, Material::Wood), // 66
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube("chest", [150, 102, 56], 1.2, Material::Wood)
+    }, // 66
     BlockDef::cube("furnace", [98, 94, 92], 2.0, Material::Stone), // 67
     // The chain ores (ids 68 to 71, docs/plans/ore-progression.md). Power is the pick tier that breaks them. Nothing
     // places them in the world yet: worldgen waits on the caves.
@@ -316,6 +320,21 @@ pub const ANVIL_Z_DEF: BlockDef = BlockDef {
     solid: false,
     ..BlockDef::cube("anvil", [78, 82, 98], 3.0, Material::Stone)
 };
+
+/// States the app swaps in while a container is busy (`container_states`): a furnace burning gives light and shows fire in its
+/// mouths, a chest with its lid up is the body alone (the lid is drawn live, `chest_lid`). Neither is an item: a break gives
+/// the plain block (`loot::material_for_block`). They come last of all, so no id above moves.
+pub const STATE_DEFS: [BlockDef; 2] = [
+    BlockDef {
+        light: 13,
+        ..BlockDef::cube("furnace_lit", [98, 94, 92], 2.0, Material::Stone)
+    },
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube("chest_open", [150, 102, 56], 1.2, Material::Wood)
+    },
+];
 
 /// Wool and beds, after everything above (11 Dec 2026). Sixteen wool cubes in `COLOURS` order, then each colour's
 /// bed: eight states, facing (east, west, south, north, as `Dir::ALL`) times half (foot, then head). State 0 is the item
@@ -752,7 +771,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + STATION_DEFS.len()
     + WOOL_DEFS.len()
     + BEDS.len() * 8
-    + 1; // anvil_z, last of all
+    + 1 // anvil_z
+    + STATE_DEFS.len(); // the container states, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -966,6 +986,13 @@ const fn build() -> [BlockDef; TOTAL] {
         c += 1;
     }
     out[at] = ANVIL_Z_DEF;
+    at += 1;
+    let mut st = 0;
+    while st < STATE_DEFS.len() {
+        out[at] = STATE_DEFS[st];
+        at += 1;
+        st += 1;
+    }
     out
 }
 
@@ -1252,7 +1279,8 @@ mod tests {
                 + STATION_DEFS.len()
                 + WOOL_DEFS.len()
                 + BEDS.len() * 8 // eight states per bed colour
-                + 1 // anvil_z, last of all
+                + 1 // anvil_z
+                + STATE_DEFS.len() // the container states, last of all
         );
         // The terrain set, the doors, the stairs, then the second terrain set (diorite and calcite) last of all.
         let stairs = STAIR_BASES.len() * STAIR_STATES;
@@ -1260,7 +1288,7 @@ mod tests {
         // The glass pane comes after the stairs; the second terrain set is last of all.
         let pane = 1;
         // The station blocks, then wool and the beds, come after the second terrain set, last of all.
-        let beds = WOOL_DEFS.len() + BEDS.len() * 8 + 1; // and anvil_z at the very end
+        let beds = WOOL_DEFS.len() + BEDS.len() * 8 + 1 + STATE_DEFS.len(); // anvil_z, then the states at the very end
         let st = STATION_DEFS.len() + beds;
         let t2 = TERRAIN2_DEFS.len() + TERRAIN2_SLABS.len() * 2;
         let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + pane + t2 + st;
@@ -1274,8 +1302,10 @@ mod tests {
         assert_eq!(DEFS[DEFS.len() - st - 1].name, "calcite_slab_top");
         assert_eq!(DEFS[DEFS.len() - beds - 1].name, "enchanting_table");
         assert_eq!(DEFS[DEFS.len() - beds].name, "white_wool");
-        assert_eq!(DEFS[DEFS.len() - 2].name, "pink_bed_7");
-        assert_eq!(DEFS[DEFS.len() - 1].name, "anvil_z");
+        assert_eq!(DEFS[DEFS.len() - 2 - STATE_DEFS.len()].name, "pink_bed_7");
+        assert_eq!(DEFS[DEFS.len() - 1 - STATE_DEFS.len()].name, "anvil_z");
+        assert_eq!(DEFS[DEFS.len() - 2].name, "furnace_lit");
+        assert_eq!(DEFS[DEFS.len() - 1].name, "chest_open");
         assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");
         // The farming blocks come after the logs, and the crop stages after them.
         assert_eq!(
