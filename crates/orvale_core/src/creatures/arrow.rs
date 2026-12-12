@@ -1,26 +1,50 @@
-//! Skeleton arrows: real projectiles that fly, fall under gravity, stick in blocks, and hit the player's body box.
-//! The skeleton aims where the player will be, but only half way (`lead`), with a little spread, so a player who
-//! strafes or jumps can dodge.
+//! Arrows: real projectiles that fly, fall under gravity, stick in blocks, and hit a body box. A skeleton's arrow
+//! hits the player; the aim is where the player will be, but only half way (`lead`), with a little spread, so a
+//! player who strafes or jumps can dodge. A player's arrow (`Arrow::fired`, from a `crate::bow::Shot`) hits the
+//! first creature in its way instead. Both fly from the same bow table (`crate::bow`), on the same tick, and are
+//! drawn between the last two ticks (`shown`), so the flight is smooth at any frame rate.
 
 use super::{World, ARROW_DAMAGE};
+use crate::bow;
 use terrane_core::entity::{ray_box, TICK};
 
-/// Launch speed, blocks per second, and the pull down, blocks per second squared.
-pub const SPEED: f32 = 24.0;
-pub const GRAVITY: f32 = 16.0;
-/// Most arrows in the world at once.
+/// A skeleton's launch speed, blocks per second, and the pull down, blocks per second squared: its bow's draw stage.
+pub const SPEED: f32 = bow::OAK_BOW.stages[bow::OAK_BOW.skeleton_stage].speed;
+pub const GRAVITY: f32 = bow::OAK_BOW.gravity;
+/// Most skeleton arrows in the world at once, and most of the player's.
 pub const CAP: usize = 24;
-/// Seconds an arrow stays stuck in a block, and the longest it may fly.
+pub const PLAYER_CAP: usize = 32;
+/// Seconds an arrow stays stuck in a block (a player's lasts longer, so it can be fetched), and the longest it may
+/// fly.
 pub const STUCK_TIME: f32 = 4.0;
-pub const LIFE: f32 = 5.0;
+pub const STUCK_TIME_PLAYER: f32 = 45.0;
+pub const LIFE: f32 = 6.0;
+/// How near the player's feet pick up a stuck arrow of theirs, horizontally.
+pub const PICKUP_REACH: f32 = 1.4;
 /// Knockback of an arrow on the player, blocks per second.
 pub const KNOCK: f32 = 2.5;
+
+/// Who shot an arrow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Owner {
+    /// The skeleton with this id.
+    Skeleton(u32),
+    Player,
+}
 
 /// One arrow in the world.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Arrow {
-    /// The skeleton that shot it.
-    pub from: u32,
+    pub owner: Owner,
+    /// Damage it does (a skeleton's before Ward and Defense; the player's already scaled by Strength), the knockback
+    /// it gives, whether it crits, the pull of gravity on it and its head colour.
+    pub damage: f32,
+    pub knock: f32,
+    pub crit: bool,
+    pub gravity: f32,
+    pub head: [u8; 3],
+    /// A player's arrow that stuck and survived: walking over it picks it up.
+    pub recover: bool,
     pub pos: [f32; 3],
     pub prev: [f32; 3],
     pub vel: [f32; 3],
@@ -42,6 +66,10 @@ pub(super) enum Flight {
     Stuck,
     /// It met the player's body.
     Hit,
+    /// A player's arrow met the creature with this id.
+    HitCreature(u32),
+    /// It is stuck and waiting (nothing to draw but the arrow).
+    Resting,
 }
 
 impl Arrow {
@@ -67,13 +95,37 @@ impl Arrow {
             pitch.cos() * yaw.sin() * SPEED,
         ];
         Some(Arrow {
-            from,
+            owner: Owner::Skeleton(from),
+            damage: ARROW_DAMAGE,
+            knock: KNOCK,
+            crit: false,
+            gravity: GRAVITY,
+            head: bow::FLINT_ARROW.head,
+            recover: false,
             pos: at,
             prev: at,
             vel,
             age: 0.0,
             stuck: false,
         })
+    }
+
+    /// A player's arrow loosed from `at` as `shot`, with `damage` already scaled by the player's Strength.
+    pub fn fired(shot: bow::Shot, damage: f32, at: [f32; 3], head: [u8; 3]) -> Arrow {
+        Arrow {
+            owner: Owner::Player,
+            damage,
+            knock: shot.knock,
+            crit: shot.crit,
+            gravity: shot.gravity,
+            head,
+            recover: false,
+            pos: at,
+            prev: at,
+            vel: shot.vel,
+            age: 0.0,
+            stuck: false,
+        }
     }
 
     /// The way it points (along its flight; a stuck arrow keeps the way it flew in).
@@ -93,26 +145,44 @@ impl Arrow {
         ]
     }
 
-    /// The damage it does to the player.
-    pub fn damage(&self) -> f32 {
-        ARROW_DAMAGE
+    /// Whether the player shot it.
+    pub fn is_players(&self) -> bool {
+        self.owner == Owner::Player
     }
 
     /// One tick: fall, move, and stop at a block or the player's box (min and max corners; None when the player
     /// cannot be hit).
-    pub(super) fn step(&mut self, w: &mut impl World, player: Option<[f32; 6]>) -> Flight {
+    pub(super) fn step(
+        &mut self,
+        w: &mut impl World,
+        player: Option<[f32; 6]>,
+        creatures: &[(u32, [f32; 6])],
+    ) -> Flight {
         self.age += TICK;
         self.prev = self.pos;
         if self.stuck {
-            return Flight::Flying;
+            return Flight::Resting;
         }
-        self.vel[1] -= GRAVITY * TICK;
+        self.vel[1] -= self.gravity * TICK;
         let d = [self.vel[0] * TICK, self.vel[1] * TICK, self.vel[2] * TICK];
         let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-5);
         let unit = [d[0] / len, d[1] / len, d[2] / len];
-        let hit_at = player
+        let mut hit_at = player
+            .filter(|_| !self.is_players())
             .and_then(|b| ray_box(self.pos, unit, b))
             .filter(|&t| t <= len);
+        // A player's arrow meets the nearest creature body along the move.
+        let mut creature = None;
+        if self.is_players() {
+            for &(id, b) in creatures {
+                if let Some(t) = ray_box(self.pos, unit, b).filter(|&t| t <= len) {
+                    if hit_at.is_none_or(|h| t < h) {
+                        hit_at = Some(t);
+                        creature = Some(id);
+                    }
+                }
+            }
+        }
         // The first solid cell along the move, sampled every fifth of a block.
         let n = (len / 0.2).ceil() as i32;
         let mut wall_at = None;
@@ -139,7 +209,10 @@ impl Arrow {
                     self.pos[1] + unit[1] * h,
                     self.pos[2] + unit[2] * h,
                 ];
-                Flight::Hit
+                match creature {
+                    Some(id) => Flight::HitCreature(id),
+                    None => Flight::Hit,
+                }
             }
             (_, Some(t)) => {
                 // Sink a little way into the block, so it reads as stuck in it.
@@ -163,7 +236,12 @@ impl Arrow {
     /// Whether it is done: stuck long enough, or flown too long.
     pub(super) fn done(&self) -> bool {
         if self.stuck {
-            self.age > STUCK_TIME
+            self.age
+                > if self.is_players() {
+                    STUCK_TIME_PLAYER
+                } else {
+                    STUCK_TIME
+                }
         } else {
             self.age > LIFE
         }

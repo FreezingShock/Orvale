@@ -2001,9 +2001,22 @@ impl App {
                 Event::Nock { at } => {
                     orvale_core::creatures::fx::nock_glint(&mut self.character.particles, at);
                 }
-                Event::Trail { at } => {
-                    orvale_core::creatures::fx::arrow_trail(&mut self.character.particles, at);
+                Event::Trail { at, prev, rgb } => {
+                    orvale_core::creatures::fx::arrow_trail(
+                        &mut self.character.particles,
+                        at,
+                        prev,
+                        rgb,
+                    );
                 }
+                Event::ArrowStrike {
+                    id,
+                    damage,
+                    knock,
+                    crit,
+                    from,
+                    ..
+                } => self.arrow_strike(id, damage, knock, crit, from),
                 Event::Shot { at } => {
                     self.creature_sound(orvale_core::sound::Creature::BowShoot, at);
                 }
@@ -2087,6 +2100,51 @@ impl App {
             let target = eye + fwd * 3.0 - right * 4.0 - Vec3::Y * 1.0;
             self.creatures
                 .arrow_for_capture(bow.to_array(), target.to_array(), 0.14);
+            return;
+        }
+        if base == "mob_bow" {
+            // The player's three draw stages in the air side by side (low, medium, full: the full draw flies flattest
+            // and furthest), each with its trail, a zombie they are loosed at, and one arrow standing in the ground to
+            // be picked up.
+            let feet = floor_of(&self.collision, eye + fwd * 9.0 + right * 0.5);
+            if let Some(id) = self
+                .creatures
+                .summon(Kind::Zombie, feet.to_array(), Fleece::Cream)
+            {
+                self.creatures
+                    .pose_hostile_for_capture(id, facing(0.0), true, 0.0, 0.0);
+            }
+            let from = eye + fwd * 1.8 - right * 1.2 - Vec3::Y * 0.6;
+            let ground = floor_of(&self.collision, from);
+            for (stage, lift) in [(0usize, 0.2_f32), (1, 0.14), (2, 0.1)] {
+                let dir = (fwd + Vec3::Y * lift).normalize();
+                let start = from + right * (0.55 * stage as f32);
+                let flown = [0.3_f32, 0.22, 0.16][stage];
+                let path = self.creatures.player_arrow_for_capture(
+                    stage,
+                    start.to_array(),
+                    dir.to_array(),
+                    flown,
+                );
+                for w in path.windows(2) {
+                    orvale_core::creatures::fx::arrow_trail(
+                        &mut self.character.particles,
+                        [
+                            w[1][0] + (w[1][0] - w[0][0]),
+                            w[1][1] + (w[1][1] - w[0][1]),
+                            w[1][2] + (w[1][2] - w[0][2]),
+                        ],
+                        w[1],
+                        orvale_core::bow::FLINT_ARROW.trail,
+                    );
+                }
+            }
+            let stuck = floor_of(&self.collision, eye + fwd * 4.2 + right * 1.0) + Vec3::Y * 0.2;
+            self.creatures.stuck_arrow_for_capture(
+                stuck.to_array(),
+                (fwd - Vec3::Y * 0.8).normalize().to_array(),
+            );
+            let _ = ground;
             return;
         }
         if name == "mob_damage_numbers" {
@@ -2241,6 +2299,14 @@ impl App {
         }
     }
 
+    /// The player's arrow reached creature `id`: the hit lands like a blow, with the damage and knockback the shot
+    /// carried, and Combat XP comes with a kill.
+    fn arrow_strike(&mut self, id: u32, damage: f32, knock: f32, crit: bool, from: [f32; 3]) {
+        if let Some(s) = self.creatures.hit(id, damage, from, crit, knock) {
+            self.on_struck(s);
+        }
+    }
+
     /// A sword ability reached the moment it lands: every creature in its reach takes its damage.
     pub(super) fn creature_ability_hits(
         &mut self,
@@ -2302,7 +2368,7 @@ impl App {
 
     /// A creature's sound from `at`: panned by where it is across the view, and quieter with distance (silent past
     /// 40 blocks). Nothing in a capture run.
-    fn creature_sound(&mut self, c: orvale_core::sound::Creature, at: [f32; 3]) {
+    pub(super) fn creature_sound(&mut self, c: orvale_core::sound::Creature, at: [f32; 3]) {
         self.world_sound_at(orvale_core::sound::Sound::Creature(c), at);
     }
 

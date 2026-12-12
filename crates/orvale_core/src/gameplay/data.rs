@@ -42,6 +42,11 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Iron,
     },
     MaterialDef {
+        key: "orvale:arrow",
+        name: "Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:shears",
         name: "Shears",
         family: Family::Iron,
@@ -277,8 +282,23 @@ const fn sword(
     }
 }
 
+/// A bow item from its row in `crate::bow::BOWS`: the table owns the numbers, this only files it with the gear.
+pub const fn bow_item(def: &'static crate::bow::BowDef) -> ItemDef {
+    ItemDef {
+        key: def.key,
+        name: def.name,
+        layer: Layer::Bow,
+        tier: def.tier,
+        power: 0.0,
+        recipe: def.recipe,
+        reforge_cost: &[],
+        effects: &[],
+    }
+}
+
 /// Items: tools (one per action), armour and accessories, and the break tools.
 pub const ITEMS: &[ItemDef] = &[
+    bow_item(&crate::bow::OAK_BOW),
     ItemDef {
         key: "orvale:oak_axe",
         name: "Oak Axe",
@@ -2763,6 +2783,16 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 1,
         },
         ingredients: &[("orvale:iron_bars", 2)],
+    },
+    // Arrows: ammo for any bow. The head is stone, the tail wool tufts.
+    Recipe {
+        key: "orvale:arrow",
+        name: "Arrow",
+        makes: Makes::Items {
+            key: "orvale:arrow",
+            count: crate::bow::FLINT_ARROW.makes,
+        },
+        ingredients: crate::bow::FLINT_ARROW.recipe,
     },
     Recipe {
         key: "orvale:fertilizer",

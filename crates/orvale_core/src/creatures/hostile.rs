@@ -212,7 +212,7 @@ fn skeleton(
                     ];
                     let spread = [(c.roll() - 0.5) * 0.06, (c.roll() - 0.5) * 0.05];
                     if let Some(a) = Arrow::aimed(c.id, bow, target, spread) {
-                        if arrows.len() < arrow::CAP {
+                        if arrows.iter().filter(|a| !a.is_players()).count() < arrow::CAP {
                             arrows.push(a);
                             events.push(Event::Shot { at: bow });
                         }

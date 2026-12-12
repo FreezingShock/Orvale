@@ -481,6 +481,7 @@ impl App {
         if button == MouseKey::Right {
             self.buttons.right_held = false;
             self.character.attack.release_guard();
+            self.bow_release();
         }
     }
 
@@ -589,6 +590,10 @@ impl App {
                 kind: crate::worker::UseKind::Rest,
                 slot: None,
             });
+            return;
+        }
+        // A bow is drawn while the button is held, and looses on release.
+        if self.bow_press() {
             return;
         }
         // A sword raises its guard while the button is held, and places nothing.

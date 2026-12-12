@@ -700,6 +700,14 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Tool,
             glow: [0x3C, 0x8C, 0xBE],
         },
+        "orvale:arrow" => {
+            let head = crate::bow::arrow_def(key).map_or([0x9A, 0x96, 0xA8], |a| a.head);
+            Look {
+                pieces: forge::arrow(head),
+                form: Form::Tool,
+                glow: head,
+            }
+        }
         "orvale:shears" => Look {
             pieces: forge::shears(),
             form: Form::Tool,
@@ -887,6 +895,14 @@ pub fn of(stack: &Stack) -> Look {
                 glow: GOLD,
             }),
             Some(Layer::Book) => crate::book_forge::look(gear),
+            Some(Layer::Bow) => {
+                let look = crate::bow::def(gear.item).map_or(crate::bow::OAK_BOW.look, |b| b.look);
+                Look {
+                    pieces: forge::bow(&look),
+                    form: Form::Tool,
+                    glow: look.wood,
+                }
+            }
             Some(Layer::Talisman) => crate::talisman_forge::look(gear.item).unwrap_or(Look {
                 pieces: vec![boxed([0.0; 3], [0.3; 3], GOLD)],
                 form: Form::Small,
@@ -1148,6 +1164,7 @@ mod tests {
             "orvale:pearl",
             "orvale:wool",
             "orvale:shears",
+            "orvale:arrow",
             "orvale:ember",
             "stone",
             "grass",

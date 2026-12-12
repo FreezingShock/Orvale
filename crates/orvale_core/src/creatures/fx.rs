@@ -94,11 +94,32 @@ pub fn nock_glint(pool: &mut Pool, at: V3) {
     }
 }
 
-/// One faint mote left behind a flying arrow, so its path can be read against the sky.
-pub fn arrow_trail(pool: &mut Pool, at: V3) {
-    pool.add(
-        Particle::new(at, [0.0, 0.0, 0.0], 0.22, 0.035, [0xEE, 0xE2, 0xCC])
-            .drag(2.0)
-            .glow(),
+/// A trail of motes between where an arrow was a tick ago and where it is, so its path reads against the sky even
+/// at full draw speed, when a tick carries it over a block. The motes are in `rgb`, each fading as the arrow leaves.
+pub fn arrow_trail(pool: &mut Pool, at: V3, prev: V3, rgb: [u8; 3]) {
+    // The arrow is drawn between its last two ticks, so the motes fill the tick before, never ahead of its head.
+    let (at, prev) = (
+        prev,
+        [
+            prev[0] * 2.0 - at[0],
+            prev[1] * 2.0 - at[1],
+            prev[2] * 2.0 - at[2],
+        ],
     );
+    let len =
+        ((at[0] - prev[0]).powi(2) + (at[1] - prev[1]).powi(2) + (at[2] - prev[2]).powi(2)).sqrt();
+    let n = ((len / 0.35).ceil() as usize).clamp(1, 5);
+    for i in 0..n {
+        let t = (i as f32 + 0.5) / n as f32;
+        let p = [
+            prev[0] + (at[0] - prev[0]) * t,
+            prev[1] + (at[1] - prev[1]) * t,
+            prev[2] + (at[2] - prev[2]) * t,
+        ];
+        pool.add(
+            Particle::new(p, [0.0, 0.0, 0.0], 0.28, 0.03, rgb)
+                .drag(2.0)
+                .glow(),
+        );
+    }
 }

@@ -55,7 +55,7 @@ pub(crate) struct Character {
     /// The hotbar key selected last frame: a change puts any move away.
     held_key: usize,
     /// An air slam is driving the body down.
-    slamming: bool,
+    pub(super) slamming: bool,
     /// The sword ability playing: which, its burst timeline, the facing it started with and whether its dash is on.
     ability: Option<Live>,
     /// Seconds left before each ability (by its place in `sword_ability::ABILITIES`) can be used again.
@@ -78,6 +78,8 @@ pub(crate) struct Character {
     time: f32,
     /// Multiplies the body's ground speeds. The stats hook: `orvale_core::gameplay` action speed feeds this later.
     pub(crate) speed: f32,
+    /// The player's bow draw (`app/bow.rs`).
+    pub(crate) bow: Draw,
 }
 
 impl Character {
@@ -107,6 +109,7 @@ impl Character {
             refuse: 0.0,
             time: 0.0,
             speed: 1.0,
+            bow: Default::default(),
         }
     }
 
@@ -605,6 +608,7 @@ impl App {
         self.character.hand.update(dt, sword_digs, speed, ready);
         self.player.act_working = sword_digs;
         self.attack_frame(dt, digging);
+        self.bow_frame(dt);
         // Falling: how far the ground is, for the landing brace (only worked out while falling).
         self.player.ground_gap = if !b.on_ground && !b.fly && b.vel[1] < -4.0 {
             self.collision
@@ -1004,6 +1008,11 @@ impl App {
             if self.player.third() && self.input.grabbed && !self.ui_hidden {
                 crosshair(&mut frame, screen);
             }
+            // A drawn bow's reticle: ticks close in as the draw grows, three pips light with the stages.
+            if let Some((pull, stage)) = self.held_bow().and_then(|d| self.character.bow.reticle(d))
+            {
+                bow_reticle(&mut frame, screen, pull, stage, self.character.time);
+            }
         }
         {
             let now = self.started.elapsed().as_secs_f32();
@@ -1296,6 +1305,65 @@ fn crosshair(f: &mut Frame, screen: [f32; 2]) {
         let min = [a[0].min(b[0]) - 0.75 * s, a[1].min(b[1]) - 0.75 * s];
         let max = [a[0].max(b[0]) + 0.75 * s, a[1].max(b[1]) + 0.75 * s];
         f.rect(screen, min, max, c);
+    }
+}
+
+/// The bow's reticle: four ticks that close in on the centre as the draw grows (`pull`, 0 to 1), and three pips under
+/// them, one lit for each stage reached. The full draw turns gold and pulses, so it reads without a number.
+fn bow_reticle(f: &mut Frame, screen: [f32; 2], pull: f32, stage: usize, time: f32) {
+    let s = (screen[1] / 1080.0).clamp(0.7, 2.0);
+    let (cx, cy) = (screen[0] * 0.5, screen[1] * 0.5);
+    let full = stage >= 3;
+    let pulse = if full {
+        0.75 + 0.25 * (time * 12.0).sin()
+    } else {
+        1.0
+    };
+    let tone = if full { theme::GLOW } else { theme::CREAM };
+    let c = rgba(tone, 0.95 * pulse);
+    let shade = rgba(theme::NIGHT, 0.55);
+    let gap = (26.0 - 19.0 * pull) * s;
+    for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0f32)] {
+        let a = [cx + dx * gap, cy + dy * gap];
+        let b = [cx + dx * (gap + 7.0 * s), cy + dy * (gap + 7.0 * s)];
+        let (lo, hi) = (
+            [a[0].min(b[0]), a[1].min(b[1])],
+            [a[0].max(b[0]), a[1].max(b[1])],
+        );
+        f.rect(
+            screen,
+            [lo[0] - 2.0 * s, lo[1] - 2.0 * s],
+            [hi[0] + 2.0 * s, hi[1] + 2.0 * s],
+            shade,
+        );
+        f.rect(
+            screen,
+            [lo[0] - 1.0 * s, lo[1] - 1.0 * s],
+            [hi[0] + 1.0 * s, hi[1] + 1.0 * s],
+            c,
+        );
+    }
+    for i in 0..3usize {
+        let x = cx + (i as f32 - 1.0) * 11.0 * s;
+        let y = cy + 44.0 * s;
+        let lit = i < stage;
+        f.rect(
+            screen,
+            [x - 4.0 * s, y - 4.0 * s],
+            [x + 4.0 * s, y + 4.0 * s],
+            shade,
+        );
+        let col = if lit {
+            rgba(theme::GLOW, 1.0)
+        } else {
+            rgba(theme::CREAM, 0.25)
+        };
+        f.rect(
+            screen,
+            [x - 3.0 * s, y - 3.0 * s],
+            [x + 3.0 * s, y + 3.0 * s],
+            col,
+        );
     }
 }
 
@@ -3229,4 +3297,207 @@ fn group(n: u64) -> String {
         out.push(ch);
     }
     out
+}
+
+// ---- The player's bow ----------------------------------------------------------------------------------------------
+// Right-click with a bow in the hand draws it (`combat_moves::BOW_DRAW` holds the arm out while the button is down);
+// the longer it is held the further the draw stage (`orvale_core::bow`: three stages, each with its own speed, damage
+// and knockback). Letting go looses an arrow from the bag (Creative has no limit). The arrow is one of the creature
+// world's own (`creatures::arrow::Arrow::fired`), so it flies on the same fixed tick as a skeleton's and is drawn
+// between the last two ticks: smooth at any frame rate. What a bow is lives in the bow table, never here.
+use orvale_core::bow::{self, ArrowDef, BowDef};
+use orvale_core::creatures::arrow::Arrow;
+use orvale_core::gameplay::inventory::Stack;
+
+/// The player's draw: how long the button has been held, the arrow loaded when it began, the stage last reached and
+/// seconds before the bow may be drawn again.
+#[derive(Default)]
+pub(crate) struct Draw {
+    pub(crate) held: Option<f32>,
+    loaded: Option<&'static ArrowDef>,
+    stage: usize,
+    cool: f32,
+    /// Seconds since the last "no arrows" notice, so a held click does not stack them.
+    nag: f32,
+}
+
+impl Draw {
+    /// The reticle's state while drawing: how far (0 to 1) and the stage reached (0 to 3).
+    pub(crate) fn reticle(&self, def: &BowDef) -> Option<(f32, usize)> {
+        self.held
+            .map(|t| (bow::pull(def, t), bow::stage_of(def, t)))
+    }
+}
+
+impl App {
+    /// The bow in the selected hotbar key, if any.
+    pub(super) fn held_bow(&self) -> Option<&'static BowDef> {
+        match self
+            .profile
+            .hotbar
+            .selected_stack(&self.profile.inventory)?
+        {
+            Stack::Gear(g) => bow::def(g.item),
+            _ => None,
+        }
+    }
+
+    /// Arrows the player can loose now, and which kind: the first kind in the bag. Creative has the first kind always.
+    fn arrow_loaded(&self) -> Option<&'static ArrowDef> {
+        if !self.mode.mode().stocks_blocks() {
+            return bow::ARROWS.first();
+        }
+        bow::ARROWS
+            .iter()
+            .find(|a| self.profile.inventory.count(a.key) > 0)
+    }
+
+    /// How many arrows the bag holds of the kind a drawn bow would loose (for the reticle's count).
+    pub(crate) fn arrows_left(&self) -> Option<u32> {
+        if !self.mode.mode().stocks_blocks() {
+            return None;
+        }
+        Some(
+            bow::ARROWS
+                .iter()
+                .map(|a| self.profile.inventory.count(a.key))
+                .sum(),
+        )
+    }
+
+    /// Right-click with a bow: start to draw it. Returns true when the click was the bow's.
+    pub(super) fn bow_press(&mut self) -> bool {
+        if self.held_bow().is_none() || !self.mode.mode().can_interact() {
+            return false;
+        }
+        let d = &self.character.bow;
+        if d.held.is_some() || d.cool > 0.0 {
+            return true;
+        }
+        let Some(arrow) = self.arrow_loaded() else {
+            if self.character.bow.nag <= 0.0 {
+                self.character.bow.nag = 1.5;
+                self.notify(
+                    orvale_core::notice::Kind::Announcement,
+                    "No arrows to draw",
+                    None,
+                );
+            }
+            return true;
+        };
+        self.character.slamming = false;
+        self.character.attack.hold(&combat::BOW_DRAW);
+        self.character.bow.held = Some(0.0);
+        self.character.bow.loaded = Some(arrow);
+        self.character.bow.stage = 0;
+        true
+    }
+
+    /// The right button went up: a bow drawn to a stage looses its arrow; one let go too early keeps it.
+    pub(super) fn bow_release(&mut self) {
+        let Some(t) = self.character.bow.held.take() else {
+            return;
+        };
+        self.character.attack.release_guard();
+        let (Some(def), Some(arrow)) = (self.held_bow(), self.character.bow.loaded.take()) else {
+            return;
+        };
+        let stage = bow::stage_of(def, t);
+        if stage == 0 {
+            self.character.bow.cool = 0.1;
+            return;
+        }
+        self.loose(def, arrow, stage - 1);
+    }
+
+    /// Loose an arrow at 0-based `stage`: spend it, build the shot from the table, and send it into the creature world.
+    fn loose(&mut self, def: &'static BowDef, arrow: &'static ArrowDef, stage: usize) {
+        use orvale_core::stats::{totals, Stat};
+        if self.mode.mode().stocks_blocks()
+            && self.profile.inventory.take_material(arrow.key, 1).is_err()
+        {
+            return;
+        }
+        let (eye, dir) = self.aim();
+        let spread = def.stages[stage].spread;
+        let turn = [
+            (self.creatures.roll() - 0.5) * 2.0 * spread,
+            (self.creatures.roll() - 0.5) * 2.0 * spread,
+        ];
+        let shot = bow::shot(def, arrow, stage, dir, turn);
+        let strength = totals(&self.profile).get(Stat::Strength).max(0.0);
+        let damage = shot.damage * (1.0 + strength / 100.0);
+        // From just in front of the eye and a little low, where the bow's string is, so it reads as leaving the bow.
+        let at = [
+            eye[0] + dir[0] * 0.5,
+            eye[1] + dir[1] * 0.5 - 0.12,
+            eye[2] + dir[2] * 0.5,
+        ];
+        self.creatures
+            .shoot(Arrow::fired(shot, damage, at, arrow.head));
+        self.character.bow.cool = bow::RECOVER;
+        self.character.hand.strike();
+        self.player.act_strike = true;
+        self.player.orbit.kick(0.12 + 0.12 * stage as f32);
+        self.creature_sound(orvale_core::sound::Creature::BowShoot, at);
+    }
+
+    /// One frame of the draw: it grows while the button is held, slows the walk, and ends if the bow is put away, a
+    /// menu opens or the player can no longer act. Stage steps give a glint at the bow. Also picks up arrows walked over.
+    pub(super) fn bow_frame(&mut self, dt: f32) {
+        let ch = &mut self.character.bow;
+        ch.cool = (ch.cool - dt).max(0.0);
+        ch.nag = (ch.nag - dt).max(0.0);
+        let def = self.held_bow();
+        let busy = self.game.menu_open()
+            || self.chat.open
+            || self.hud.pack_open
+            || !self.input.grabbed
+            || !self.mode.mode().can_interact();
+        if self.character.bow.held.is_some() && (def.is_none() || busy || self.vitals.dead) {
+            self.character.bow.held = None;
+            self.character.bow.loaded = None;
+            self.character.attack.release_guard();
+        }
+        match (self.character.bow.held, def) {
+            (Some(t), Some(def)) => {
+                let t = t + dt;
+                self.character.bow.held = Some(t);
+                self.character.speed = def.draw_slow;
+                let stage = bow::stage_of(def, t);
+                if stage > self.character.bow.stage {
+                    self.character.bow.stage = stage;
+                    // A glint at the string, a click's worth of feedback for each stage reached.
+                    let (eye, dir) = self.aim();
+                    let at = [
+                        eye[0] + dir[0] * 0.7,
+                        eye[1] + dir[1] * 0.7 - 0.15,
+                        eye[2] + dir[2] * 0.7,
+                    ];
+                    orvale_core::creatures::fx::nock_glint(&mut self.character.particles, at);
+                }
+            }
+            _ => {
+                if self.character.speed < 1.0 {
+                    self.character.speed = 1.0;
+                }
+            }
+        }
+        // Stuck arrows of the player's own that survived are picked up by walking over them.
+        if self.mode.mode().stocks_blocks() && !self.vitals.dead {
+            let n = self.creatures.collect_arrows(self.player.body.feet);
+            if n > 0 {
+                let key = bow::FLINT_ARROW.key;
+                if self.profile.inventory.add_material(key, n).is_err() {
+                    let now = self.started.elapsed().as_secs_f32();
+                    let at = glam::Vec3::from(self.player.body.feet);
+                    self.hud.spawn(
+                        Stack::Material { key, count: n },
+                        super::frame::floor_of(&self.collision, at),
+                        now,
+                    );
+                }
+            }
+        }
+    }
 }

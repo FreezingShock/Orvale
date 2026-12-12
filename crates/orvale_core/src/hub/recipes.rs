@@ -33,6 +33,7 @@ pub fn category(r: &Recipe) -> Cat {
             Some(Layer::Accessory(_)) | Some(Layer::Armour(_)) | Some(Layer::Book) | None => {
                 Cat::General
             }
+            Some(Layer::Bow) => Cat::Combat,
         },
         Makes::Items { key, .. } => match key {
             "orvale:fertilizer" | "orvale:wheat_seeds" | "thatch" => Cat::Farming,

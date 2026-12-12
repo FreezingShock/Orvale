@@ -85,7 +85,7 @@ pub fn is_item_state(id: BlockId) -> bool {
 /// The category of a gear piece by its layer. Exhaustive: a new `Layer` must be placed here.
 pub const fn gear_category(layer: Layer) -> Category {
     match layer {
-        Layer::Tool(_) | Layer::Break(_) => Category::Tools,
+        Layer::Tool(_) | Layer::Break(_) | Layer::Bow => Category::Tools,
         Layer::Armour(_)
         | Layer::Accessory(_)
         | Layer::Talisman

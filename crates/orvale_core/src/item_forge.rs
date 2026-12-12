@@ -360,6 +360,82 @@ pub fn hoe(tier: u8) -> Vec<Piece> {
     extrude(HOE[(t - 1) as usize], swatch(t))
 }
 
+/// A bow from its row in `crate::bow`: a curved wooden stave with a grip, a taut string down the right side. Its
+/// colours come from the row, so a new bow is a new row and no new drawing code unless it wants its own shape.
+pub fn bow(look: &crate::bow::BowLook) -> Vec<Piece> {
+    // The string is the `K` role, one voxel deep, so it reads as a thread and not a slab.
+    let sw = Swatch {
+        deep: look.wood_dark,
+        base: look.wood,
+        light: look.wood,
+        shine: look.wood,
+        dark: look.string,
+        handle: look.grip,
+        handle_dark: look.grip,
+        ..*swatch(1)
+    };
+    extrude(BOW, &sw)
+}
+
+const BOW: &[&str] = &[
+    "...........MMK..",
+    ".........MMMMK..",
+    "........MMM..K..",
+    ".......MMM...K..",
+    ".......MM....K..",
+    "......MM.....K..",
+    "......MM.....K..",
+    "......HH.....K..",
+    "......HH.....K..",
+    "......MM.....K..",
+    "......MM.....K..",
+    ".......MM....K..",
+    ".......MMM...K..",
+    "........MMM..K..",
+    ".........MMMMK..",
+    "...........MMK..",
+];
+
+/// An arrow: a pointed head, a wooden shaft and a tail of feathers (wool tufts), in the bow's colours.
+pub fn arrow(head: [u8; 3]) -> Vec<Piece> {
+    let sw = Swatch {
+        deep: [head[0] / 2, head[1] / 2, head[2] / 2],
+        base: head,
+        light: head,
+        shine: [
+            head[0].saturating_add(40),
+            head[1].saturating_add(40),
+            head[2].saturating_add(40),
+        ],
+        dark: [0x4E, 0x34, 0x3E],
+        handle: [0xB2, 0x7E, 0x4A],
+        handle_dark: [0x8A, 0x62, 0x3A],
+        // Red fletching, as the arrow in flight has it, so it can be followed against the sky.
+        wrap: [0xD8, 0x5E, 0x50],
+        wrap_dark: [0xB0, 0x48, 0x40],
+        ..*swatch(1)
+    };
+    extrude(ARROW, &sw)
+}
+
+const ARROW: &[&str] = &[
+    ".......M........",
+    "......MMM.......",
+    "......MMM.......",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    "......WHW.......",
+    "......WHW.......",
+    ".....WW.WW......",
+    ".....W...W......",
+];
+
 /// A sickle in iron: a crescent blade on a wrapped handle.
 pub fn sickle() -> Vec<Piece> {
     extrude(SICKLE, swatch(3))
