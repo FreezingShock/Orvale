@@ -5,6 +5,7 @@ covers the same ground, the "Read instead" column says which. Newest first.
 
 | Date | Page | Scope | Read instead |
 | --- | --- | --- | --- |
+| 12 Dec 2026 | `AUDIT_FEATURES_PERF_2026-12-12.md` | Perf after the 11-12 Dec features (creatures, particles, beds, sound, stations): Ir, sound warm-up, open PC jobs | |
 | 12 Dec 2026 | `AUDIT_NIGHT_SKY_PERF_2026-12-12.md` | Night sky (stars, galaxy, aurora) 1.6x look-neutral; limit and star-catalogue path | |
 | 11 Dec 2026 | `AUDIT_LEAVES_2026-12-11.md` | Leaf cost: cards are 62% of quads; lazy cards; limits | |
 | 11 Dec 2026 | `LIMITS_LOAD_2026-12-11.md` | Can load and seed switch be 10x faster? Amdahl proof, no | |

@@ -1293,6 +1293,7 @@ impl App {
         }
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
         self.audio.tick();
+        self.audio.warm_up(crate::startup::reached(&["near_done"]) == 1);
         self.sync_stream_centre();
     }
 
