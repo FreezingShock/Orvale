@@ -73,6 +73,39 @@ Cloud box, CPU only, by diff and bench. The GPU side (one rain quad per grid col
 | Rain splashes and drips (`weather_fx`) | Full rain adds about 55 splashes a second, 3 to 4 particles each, short lived: about 50 alive, into the shared 900 pool. | Fine, but see the pool note in the second pass. |
 | World fragment shader | `sky_open` is looked up only when wet, snow or winter is on ("a dry day pays nothing"). In winter it is on all season. | PC check: forest in winter and in rain. |
 
+## Sixth pass: graded rivers and carved valleys (#1159, branch `claude/project-thread-j8uoet`, `af6f22e`)
+
+Generation costs +13% instructions on callgrind `bench 7`, mostly `rivernet::sample`. A bench (an ignored test, `river_sample_bench.rs`, prints a checksum so builds can be compared) runs
+`landform::river_under` over 360,000 points. It needs #1159's `river_under`, so it is not on main yet; the source is kept in
+the project files (`perf-audit/river_sample_bench.rs`) to add to `crates/terrane_core/tests/` once #1159 merges. Cloud box, seed 7.
+
+| Measure | Value |
+| --- | --- |
+| Time per sample | 450 ns with no cap, 520 ns with the `shape` cap (run to run spread under 2%) |
+| Instructions per sample | about 4,600 in `sample` itself (74% of `river_under`); `river_warp` 5%, `fbm` 2% |
+| Segments per call | 20 in the tile, 16 inside their box, 5 to 6 measured with `seg_distance` (8 pieces each) |
+
+So the cost is `seg_distance`: five or six segments, eight line pieces each. `sample` is already tiled, bounded and
+pruned in two passes, so the cheap early-outs are taken.
+
+Tried, and why nothing was shipped:
+
+- Dropping the per-call `Vec` of candidates (walk the tile twice, work the bound out each time): checksum identical, but
+  15% slower. The allocation was not the cost. Reverted.
+- Measuring only the two line pieces beside the nearest vertex instead of all eight: 492 and 1,028 of about 3.6 million
+  calls gave a different nearest point, so the world would change. Not look-neutral. Reverted.
+- Memoising `Terrain::surface` (`TERRANE_SURFACE_MEMO=1`) already exists and was 4 to 7% slower on the PC (10 Dec).
+
+Options that keep the picture and are worth a PC run, in order:
+
+1. `TERRANE_RING_FROM_CACHE` on by default (#1015, digests equal): it cuts the `shape` calls that call `sample`, and was
+   already measured at -3.3% Ir before #1159. Under the rule that perf must not drop, this is the way to pay for the +13%.
+2. A per-segment bound that is exact: store each line piece's box and skip a piece when the point's distance to its box
+   exceeds the best found so far. Exact, but about the same flop count as the piece itself, so only a win if boxes are
+   tight; needs a bench on the branch.
+3. Cache `river_under` per 4 by 4 block cell for `river_strength` (vegetation). That changes results unless the cell is
+   sampled exactly, so it needs Nate's yes.
+
 ## Still to audit
 
-Camera feel #1116 (open), the rest of the watershed overhaul. Weather, wind and leaf cards on a real GPU (PC jobs queued; per-pass GPU ms available after #1125).
+Camera feel #1116 (open), the rest of the watershed overhaul (after #1159). Rain trims (#1155) on a real GPU.
