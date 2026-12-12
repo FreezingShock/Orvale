@@ -1195,7 +1195,22 @@ pub const ITEMS: &[ItemDef] = &[
             ("orvale:coal", 16),
         ],
     ),
+    book("orvale:enchanted_book", "Enchanted Book"),
 ];
+
+/// The enchanted book: one item, never crafted. The table binds an enchant onto it (`gameplay/book.rs`).
+const fn book(key: &'static str, name: &'static str) -> ItemDef {
+    ItemDef {
+        key,
+        name,
+        layer: Layer::Book,
+        tier: 1,
+        power: 0.0,
+        recipe: &[],
+        reforge_cost: &[],
+        effects: &[],
+    }
+}
 
 /// A companion's item: tier 1 (its rarity is in `companion.rs`), no reforge.
 const fn companion(key: &'static str, name: &'static str, recipe: &'static [Cost]) -> ItemDef {

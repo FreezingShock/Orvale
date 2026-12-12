@@ -473,6 +473,10 @@ pub struct Part {
 /// The parts one piece of gear gives: its item line for each stat, then its reforge prefix (if it has one). A
 /// ToolSpeed prefix adds its percent of the tool's own line; a PerfectChance prefix adds its percent to Perfect chance.
 pub fn piece_parts(gear: &Gear) -> Vec<Part> {
+    // A book's enchants count only once they are on a piece (`gameplay/book.rs`).
+    if gear.def().is_some_and(|d| d.layer == Layer::Book) {
+        return Vec::new();
+    }
     let mut out: Vec<Part> = gear_lines(gear)
         .into_iter()
         .map(|(stat, value)| Part {
@@ -645,6 +649,8 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
         Layer::Talisman => {
             crate::gameplay::talisman::of(def.key).map_or(Vec::new(), |t| t.stats.to_vec())
         }
+        // A book gives nothing while it is carried: its enchants only count once they are on a piece.
+        Layer::Book => Vec::new(),
         // A companion's lines at level 1; its level and perks come from the pen (`companion_parts`).
         Layer::Companion => crate::gameplay::companion::of(def.key).map_or(Vec::new(), |c| {
             c.stats.iter().map(|&(s, a, _)| (s, a)).collect()

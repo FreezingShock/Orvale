@@ -986,6 +986,8 @@ pub enum CombineError {
     NotSameItem,
     /// The sacrifice has no enchant that would change the target.
     NothingToGain,
+    /// None of the book's enchants goes on this kind of gear.
+    DoesNotFit,
 }
 
 /// What a merge did, for the anvil's preview and toast.
@@ -993,7 +995,7 @@ pub enum CombineError {
 pub struct Combined {
     /// Every enchant that is new or higher on the target, at its new level.
     pub raised: Vec<Enchantment>,
-    /// Enchants on the sacrifice that clashed with the target's and were left off.
+    /// Enchants on the sacrifice that clashed with the target's, or (from a book) do not fit it, and were left off.
     pub skipped: Vec<&'static str>,
 }
 
@@ -1017,10 +1019,43 @@ pub fn combine_preview(target: &Gear, sacrifice: &Gear) -> Result<Combined, Comb
     if target.item != sacrifice.item {
         return Err(CombineError::NotSameItem);
     }
+    merge_preview(target, sacrifice, false)
+}
+
+/// What an enchanted book would do to a piece of gear at the anvil: `combine_preview` without the same-item rule,
+/// and with the fit rule. An enchant that does not go on the piece, or clashes with one it keeps, is left off and
+/// listed in `skipped`. Refused with `DoesNotFit` when the book carries nothing the piece takes.
+pub fn book_preview(target: &Gear, book: &Gear) -> Result<Combined, CombineError> {
+    merge_preview(target, book, true)
+}
+
+/// `book_preview`, done: the book's enchants go onto the target. The caller removes the book.
+pub fn apply_book(target: &mut Gear, book: &Gear) -> Result<Combined, CombineError> {
+    let preview = book_preview(target, book)?;
+    for e in &preview.raised {
+        target.enchants.retain(|x| x.key != e.key);
+        target.enchants.push(*e);
+    }
+    sort(target);
+    Ok(preview)
+}
+
+fn merge_preview(
+    target: &Gear,
+    sacrifice: &Gear,
+    check_fit: bool,
+) -> Result<Combined, CombineError> {
+    let layer = target.def().map(|d| d.layer);
     let mut raised = Vec::new();
     let mut skipped = Vec::new();
+    let mut unfit = 0;
     for e in &sacrifice.enchants {
         let Some(d) = def(e.key) else { continue };
+        if check_fit && !layer.is_some_and(|l| d.fits_layer(l)) {
+            skipped.push(d.key);
+            unfit += 1;
+            continue;
+        }
         let have = level_on(target, d.key);
         let clash = target.enchants.iter().any(|t| {
             t.key != d.key
@@ -1046,7 +1081,11 @@ pub fn combine_preview(target: &Gear, sacrifice: &Gear) -> Result<Combined, Comb
         }
     }
     if raised.is_empty() {
-        return Err(CombineError::NothingToGain);
+        return Err(if unfit > 0 && unfit == sacrifice.enchants.len() {
+            CombineError::DoesNotFit
+        } else {
+            CombineError::NothingToGain
+        });
     }
     Ok(Combined { raised, skipped })
 }

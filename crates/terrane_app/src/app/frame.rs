@@ -907,6 +907,9 @@ impl App {
                     if p.name.starts_with("hud_tip_enchant") {
                         crate::hud::enchant_demo(&mut self.profile);
                     }
+                    if p.name == "hud_tip_enchant_book" {
+                        crate::hud::book_demo(&mut self.profile);
+                    }
                     if p.name == "hud_tip_verdant" {
                         crate::hud::verdant_demo(&mut self.profile);
                     }
@@ -972,6 +975,8 @@ impl App {
                                 | "hud_tip_verdant"
                                 | "hud_tip_enchant"
                                 | "hud_tip_enchant_helmet"
+                                | "hud_tip_enchant_book"
+                                | "hud_icons_books"
                                 | "hud_icons_ore"
                                 | "hud_icons_armour"
                                 | "hud_icons_hoe"
@@ -1041,6 +1046,7 @@ impl App {
                         "hud_tip_verdant" => Some(crate::hud::Demo::TipVerdant),
                         "hud_tip_enchant" => Some(crate::hud::Demo::TipSword),
                         "hud_tip_enchant_helmet" => Some(crate::hud::Demo::TipPrefixHelmet),
+                        "hud_tip_enchant_book" => Some(crate::hud::Demo::TipSword),
                         _ => None,
                     };
                     // A capture shows the window settled, not partway through its slide.
@@ -1290,6 +1296,14 @@ impl App {
         self.hotbar_seen = Some(slot);
         for event in std::mem::take(&mut self.hud.cues) {
             self.play_event(event);
+        }
+        for (rgb, surged) in std::mem::take(&mut self.hud.enchant_bursts) {
+            orvale_core::enchant_fx::play(
+                &mut self.character.particles,
+                self.player.body.feet,
+                rgb,
+                surged,
+            );
         }
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
         self.audio.tick();

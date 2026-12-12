@@ -793,6 +793,7 @@ impl App {
             Some(list) => {
                 if let Some(name) = self.capture.as_ref().map(|c| c.current().name.clone()) {
                     self.ability_preview(&mut frame, &name);
+                    self.enchant_preview(&mut frame, &name);
                 }
                 for s in list {
                     let ground = self
@@ -1316,7 +1317,62 @@ pub(crate) fn ability_shot(name: &str) -> Option<(&'static abilities::Ability, f
     Some((abilities::named(which)?, share.clamp(0.0, 1.0)))
 }
 
+/// An enchant burst capture name, `enchant_burst_<kind>_<pct>` (`enchant_burst_gilded_40`): the shimmer colour (normal,
+/// gilded, pact; or surge, which is a normal burst with the second ring) and the share of one second to freeze at.
+pub(crate) fn enchant_shot(name: &str) -> Option<([u8; 3], bool, f32)> {
+    use orvale_core::gameplay::enchant::{name_rgb, Kind};
+    let rest = name.strip_prefix("enchant_burst_")?;
+    let (kind, pct) = rest.rsplit_once('_')?;
+    let share = pct.parse::<f32>().ok()? / 100.0;
+    let (rgb, surged) = match kind {
+        "normal" => (name_rgb(Kind::Normal), false),
+        "surge" => (name_rgb(Kind::Normal), true),
+        "gilded" => (name_rgb(Kind::Gilded), false),
+        "pact" => (name_rgb(Kind::Pact), false),
+        _ => return None,
+    };
+    Some((rgb, surged, share.clamp(0.0, 1.0)))
+}
+
 impl App {
+    /// Capture only: a dwarf 4.5 blocks ahead, facing the camera, with the enchant burst frozen `pct`% through its
+    /// second, simulated at 120 steps a second as the game plays it (`orvale_core::enchant_fx::play`).
+    fn enchant_preview(&mut self, frame: &mut Frame, name: &str) {
+        let Some((rgb, surged, share)) = enchant_shot(name) else {
+            return;
+        };
+        let eye = self.player.pos;
+        let yaw = self.player.yaw;
+        let fwd = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+        let start = eye + fwd * 3.2;
+        let ground = self
+            .collision
+            .ground_under([start.x, start.y + 6.0, start.z])
+            .unwrap_or(start.y - 3.0);
+        let feet = Vec3::new(start.x, ground, start.z);
+        let facing = (yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU);
+        let model = self.character.model(Kind::Delver);
+        let rest = Motion {
+            on_ground: true,
+            look_yaw: facing,
+            ..Motion::default()
+        };
+        let mut anim = Animator::new(facing);
+        let mut pose = Pose::default();
+        for _ in 0..40 {
+            pose = anim.update(&rest, 1.0 / 60.0);
+        }
+        let mut pool = Particles::default();
+        orvale_core::enchant_fx::play(&mut pool, feet.to_array(), rgb, surged);
+        let dt = 1.0 / 120.0;
+        for _ in 0..(share / dt).round() as usize {
+            pool.step(dt);
+        }
+        frame.figure(model, &pose, feet);
+        frame.blob(feet, 0.55, 0.45);
+        frame.particles(&pool, eye);
+    }
+
     /// Capture only: one dwarf playing a sword ability, frozen `pct`% through its move, with the ability's particles
     /// simulated up to that moment at 120 steps a second: the same cues, anchors, dash and edge sparks the game plays,
     /// with the figure's own pose and blade tip at every step. The dwarf stands 6.5 blocks ahead of the camera; for the
@@ -1477,7 +1533,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
     let vel = |facing: f32, s: f32| [facing.cos() * s, 0.0, facing.sin() * s];
     match name {
         // Drawn by `App::ability_preview`, which simulates the ability's particles; no figure comes from here.
-        n if ability_shot(n).is_some() => Some(Vec::new()),
+        n if ability_shot(n).is_some() || enchant_shot(n).is_some() => Some(Vec::new()),
         "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_hold" | "dwarf_hold_forge"
         | "dwarf_hold_forge2" | "dwarf_hold_hoe" => {
             let dist = if name == "dwarf_lineup_far" { 6.0 } else { 3.6 };

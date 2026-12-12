@@ -836,6 +836,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_tip_verdant"
             | "hud_tip_enchant"
             | "hud_tip_enchant_helmet"
+            | "hud_tip_enchant_book"
+            | "hud_icons_books"
             | "hud_icons_ore"
             | "hud_icons_armour"
             | "hud_icons_hoe" => (
@@ -883,6 +885,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // `ability_<name>_<pct>`: one dwarf playing a sword ability, frozen that far through it, with its particles
             // (see app::character::ability_preview), from far enough back that a crescent or a dash has room to cross.
             // Open ground south of the village on seed 7, looking north.
+            n if n.starts_with("enchant_burst_") => (
+                Vec3::new(-6.0, ground + 2.6, 42.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.18,
+            ),
             n if n.starts_with("ability_") => (
                 Vec3::new(-6.0, ground + 3.6, 42.0),
                 -std::f32::consts::FRAC_PI_2,

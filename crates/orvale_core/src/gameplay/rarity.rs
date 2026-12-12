@@ -115,6 +115,17 @@ pub fn of_gear(gear: &Gear) -> Rarity {
     if let Some(c) = super::companion::of(gear.item) {
         return c.rarity;
     }
+    // An enchanted book is as rare as its best enchant: how far its level is toward that enchant's peak.
+    if super::book::is_book(gear) {
+        return gear
+            .enchants
+            .iter()
+            .filter_map(|e| {
+                super::enchant::def(e.key).map(|d| super::enchant::level_rarity(d, e.level))
+            })
+            .max()
+            .unwrap_or(Rarity::Common);
+    }
     let tier = gear.def().map_or(1, |d| d.tier.max(1));
     let steps = usize::from(tier - 1) + usize::from(gear.prefix.is_some());
     [

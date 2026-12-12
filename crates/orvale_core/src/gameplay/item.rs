@@ -88,6 +88,8 @@ pub enum Layer {
     Talisman,
     /// A companion: never worn. It counts while it is at your side in the Companions pen (`gameplay/companion.rs`).
     Companion,
+    /// An enchanted book: never worn. It carries enchants from the table to the anvil (`gameplay/book.rs`).
+    Book,
 }
 
 /// An item's definition: the kind of gear, not one piece of it.

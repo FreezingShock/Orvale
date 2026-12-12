@@ -12,6 +12,7 @@
 //! Oak chain and the pieces it needs. The rest are rows to add later.
 
 pub mod action;
+pub mod book;
 pub mod collection;
 pub mod companion;
 pub mod creative;
