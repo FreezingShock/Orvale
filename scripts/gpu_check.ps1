@@ -229,9 +229,16 @@ foreach ($script in Get-ChildItem (Join-Path $Repo 'docs\workflow\input-scripts'
     $scriptEnv = @(Select-String -Path $script.FullName -Pattern '^# env: ([A-Za-z0-9_]+)=(.*)$')
     foreach ($m in $scriptEnv) { Set-Item -Path ("Env:" + $m.Matches[0].Groups[1].Value) -Value $m.Matches[0].Groups[2].Value.Trim() }
     try {
-        $run = Start-Process -FilePath $exe -ArgumentList "$Seed" -WorkingDirectory $Repo -WindowStyle Hidden -PassThru
+        # Each script starts in its own empty folder: the game keeps edits and the clock in saves/ next to the working
+        # directory, and a block or bed placed by one script made the next one miss its aim (12 Dec: station blocks and
+        # doors left in the plaza, Winter day 15 on the clock).
+        $workDir = Join-Path $outDir 'work'
+        if (Test-Path $workDir) { Remove-Item -Recurse -Force $workDir }
+        New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+        $run = Start-Process -FilePath $exe -ArgumentList "$Seed" -WorkingDirectory $workDir -WindowStyle Hidden -PassThru
         $finished = (Wait-Exit $run ($RunTimeoutMin * 60 * 1000))
         if (-not $finished) { $run.Kill() }
+        Remove-Item -Recurse -Force $workDir -ErrorAction SilentlyContinue
     } finally {
         Remove-Item Env:TERRANE_INPUT, Env:TERRANE_INPUT_OUT -ErrorAction SilentlyContinue
         foreach ($m in $scriptEnv) { Remove-Item -Path ("Env:" + $m.Matches[0].Groups[1].Value) -ErrorAction SilentlyContinue }
