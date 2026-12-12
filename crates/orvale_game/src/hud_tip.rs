@@ -455,20 +455,27 @@ pub(crate) fn keycap(p: &Painter, left: Pos2, text: &str, ink: [u8; 3], edge: [u
     w
 }
 
-/// Width of the Shift toggle: `[+] [SHIFT]`.
-fn shift_w(p: &Painter, open: bool) -> f32 {
-    cap_w(p, if open { "-" } else { "+" }) + 4.0 + cap_w(p, "SHIFT")
+/// The Shift toggle's label: one cap reading `+ SHIFT` (collapsed) or `- SHIFT` (open).
+fn shift_label(open: bool) -> &'static str {
+    if open {
+        "- SHIFT"
+    } else {
+        "+ SHIFT"
+    }
 }
 
-/// The Shift toggle at the right of the title row, `[+] [SHIFT]` (minus when open), its right edge at `right`.
+/// Width of the Shift toggle, one key cap.
+fn shift_w(p: &Painter, open: bool) -> f32 {
+    cap_w(p, shift_label(open))
+}
+
+/// The Shift toggle at the right of the title row, one cap `+ SHIFT` (minus when open), its right edge at `right`.
 fn shift_caps(p: &Painter, right: f32, top: f32, open: bool, rgb: [u8; 3]) {
-    let sign = if open { "-" } else { "+" };
     let left = right - shift_w(p, open);
-    let sw = keycap(p, pos2(left, top), sign, ABILITY_GOLD, rgb);
     keycap(
         p,
-        pos2(left + sw + 4.0, top),
-        "SHIFT",
+        pos2(left, top),
+        shift_label(open),
         [0xDD, 0xDD, 0xE6],
         rgb,
     );
