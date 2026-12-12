@@ -1143,7 +1143,15 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),
-            "trail_s1" => (Vec3::new(-46.0, 55.6, 0.0), std::f32::consts::PI, -0.14),
+            "trail_s1" | "ambient_day" | "ambient_night" => {
+                (Vec3::new(-46.0, 55.6, 0.0), std::f32::consts::PI, -0.14)
+            }
+            // The ambient life in a summer forest (seed 2026), by day: birds and butterflies among trees.
+            "ambient_forest_day" => (
+                Vec3::new(-611.0, 69.6, -482.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.14,
+            ),
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {
@@ -1154,7 +1162,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             seed: match base {
                 "trail_s7" => Some(7),
                 "trail_s2026" => Some(2026),
-                "trail_s1" => Some(1),
+                "trail_s1" | "ambient_day" | "ambient_night" => Some(1),
+                "ambient_forest_day" => Some(2026),
                 _ => None,
             },
             sun: sea_sun(base),

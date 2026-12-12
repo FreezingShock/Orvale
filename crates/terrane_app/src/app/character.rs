@@ -3853,7 +3853,8 @@ impl App {
                 wet: c.height < c.water,
             }
         };
-        if self.ambient.is_empty() && self.capture.is_some() {
+        let cold = self.ambient.jumped(scene.eye);
+        if cold && self.capture.is_some() {
             self.ambient.prewarm(&scene, 14.0, &mut ground);
         } else {
             self.ambient.update(&scene, &mut ground);
