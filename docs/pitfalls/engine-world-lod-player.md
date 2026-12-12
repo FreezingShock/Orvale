@@ -69,3 +69,7 @@ threads. The always-read rules are in `PITFALLS.md`. How the code works: `docs/k
   real Windows run before merge.
 
 - **A full cube's block id was cut to 8 bits in the app mesher.** terrane_app/src/mesh.rs read the quad's block as (q >> 32) & 255 although the quad keeps 16 bits (32-47). Any full cube with an id above 255 (diorite, calcite, the station blocks) drew another block's art, and nobody saw it until the anvil rendered as bark (12 Dec). Instead: After a u8 to u16 widening, grep every shift of a packed word for its old mask (& 255, & 0xff), and look at a capture of the newest cube block, not only at the stairs.
+
+- **Ground from the sky lands on tree crowns.** Herd spawning read Collision::ground_under from y 255 and put sheep on pine crowns (leaves are solid in the collision bits; seen in a headless run, #1065). Instead: Read from just above the generated surface (terrain column height + 2), as creatures::World::surface does.
+
+- **Open-sky chunks are never in the collision map.** A sunlight check walked ground_under from the sky; the all-air chunks above were never sent, so it returned None, nothing burned and no hostile spawned on open ground (#1070, headless run). Instead: Count an unsent chunk as air when asking for open sky (Collision::solid_at, as MobWorld::open_sky). Collision::block also only knows stone, water and air, never leaves.

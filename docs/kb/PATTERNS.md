@@ -16,6 +16,8 @@ Paths are as of `main` on 8 Dec 2026. Grep for the name to confirm before you re
 | Tooltip rows: header, rule, pill, stat row | `menu/tooltip.rs` `header`, `rule`, `pill`, `stat_row`, `sparkle` | A second stat layout |
 | Panel fill with no glass, or with glass | `menu/plate.rs` `panel`, `well`; `menu/look.rs` `panel_frame`, `panel_box`, `chamfer_fill` | A second chamfer maths |
 | Buttons, toggles, sliders, tabs, headings | `menu/widgets.rs` `button`, `toggle`, `slider`, `tab`, `heading` | A button with its own hover |
+| Many moving figures (creatures, later townsfolk): models at two levels of detail, culling, blob shadows, hit flash, health bars and damage numbers | `crates/terrane_app/src/crowd.rs` `Crowd`, `draw`, `overlay_ui` | A second figure loop or a second health bar painter |
+| A creature's body: collision, step up, swim, knockback, ledge probe | `crates/terrane_core/src/entity.rs` `Body`, `probe`, `ray_box` | A second physics step beside the player's |
 | Scrollable area and scrollbar | `menu/scroll.rs` `area`, `bar`, `wheel_px` | A second wheel step |
 | Colours, Orvale fonts | `menu/look.rs` `color`, `alpha`, `mix`, `display`, `body_font` | A hex value typed into a panel |
 | Sunset backdrop, cairn mark, logo lockup | `menu/look.rs` `sunset`, `cairn`, `lockup_horizontal`, `logo_mark` | A redrawn logo |
