@@ -246,7 +246,9 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     var base = surf.rgb;
     // Can the sky reach this face? Under a roof, a tree or an overhang it takes no snow, no wet and no rain
     // (rain_grid.rs). The cell in front of the face is the one tested.
-    let open = sky_open(in.world + n * 0.5);
+    // Only looked up when something depends on it (wet ground, settled snow, winter), so a dry day pays nothing.
+    var open = 1.0;
+    if (g.weather.w + g.wx.y + g.season.w > 0.001) { open = sky_open(in.world + n * 0.5); }
     let top_open = max(n.y, 0.0) * open;
     if (seasonal == 1u) { base = mix(base, season_albedo(base, top_open, leaf, cell), surf.turf); }
     if (seasonal == 2u) { base = mix(base, winter_albedo(base, top_open, leaf, cell), surf.turf); }

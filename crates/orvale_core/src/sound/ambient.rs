@@ -179,9 +179,10 @@ fn pulses(at: f32, hz: f32, gain: f32, decay: f32, count: u32, rate: f32, tail: 
 /// What a bed is made of.
 pub fn bed_parts(b: Bed) -> Vec<Part> {
     match b {
+        // Wind breathes: slow, deep swells and a soft whistle on top, so it never reads as the steady rush of water.
         Bed::Wind => vec![
-            bed(380.0, 0.6, 0.12, 0.23, 0.8),
-            bed(900.0, 0.9, 0.04, 0.37, 0.9),
+            bed(320.0, 0.9, 0.09, 0.13, 0.95),
+            bed(1100.0, 2.2, 0.03, 0.29, 0.95),
         ],
         Bed::Gale => vec![
             bed(250.0, 0.7, 0.10, 0.17, 0.7),
@@ -430,7 +431,7 @@ pub struct WeatherScene {
 }
 
 /// How loud the falls near the eye are, 0 to 1, from each fall's distance and height in blocks. A ten-block fall reads
-/// nearly full at 4 blocks and half at about 16. A river's two-block step is a riffle, a third as loud as its size
+/// nearly full at 4 blocks, half at about 12 and is gone by 36. A river's two-block step is a riffle, a third as loud as its size
 /// says, so a stepped river murmurs rather than roars. The loudest counts in full and the rest a quarter each, so a
 /// row of feet along one wide step is not ten falls.
 pub fn falls_level(falls: impl IntoIterator<Item = (f32, f32)>) -> f32 {
@@ -438,8 +439,10 @@ pub fn falls_level(falls: impl IntoIterator<Item = (f32, f32)>) -> f32 {
     for (dist, height) in falls {
         let size = (height / 10.0).clamp(0.1, 1.0).sqrt();
         let riffle = if height <= 2.0 { 0.35 } else { 1.0 };
-        let near = 1.0 / (1.0 + (dist / (6.0 + 10.0 * size)).powi(2));
-        let l = riffle * size * near * (1.0 - smooth(36.0, 48.0, dist));
+        // Falls are a sound of their own spot: a big one carries about 30 blocks, a riffle under 25.
+        let near = 1.0 / (1.0 + (dist / (4.0 + 8.0 * size)).powi(2));
+        let reach = if height <= 2.0 { 14.0 } else { 26.0 };
+        let l = riffle * size * near * (1.0 - smooth(reach, reach + 10.0, dist));
         sum += l;
         top = top.max(l);
     }
@@ -512,7 +515,9 @@ impl Ambience {
         let open = s.open.clamp(0.0, 1.0);
         let w = s.weather;
         // The weather's wind lifts the wind beds (a calm day is 0.2-0.35), and falling snow softens them.
-        let gusty = (0.7 + 0.9 * (w.wind - 0.3).max(0.0)) * (1.0 - 0.35 * w.snow.clamp(0.0, 1.0));
+        // A calm day (wind 0.2-0.35) keeps the wind bed under half its old level; a storm brings it up past it.
+        let gusty =
+            (0.45 + 0.75 * smooth(0.25, 0.9, w.wind)) * (1.0 - 0.35 * w.snow.clamp(0.0, 1.0));
         let wind = open * (0.35 + 0.65 * exposed.max(height)) * (1.0 - 0.4 * s.leaves) * gusty;
         let gale = open * smooth(0.5, 1.0, exposed * 0.5 + height + (w.wind - 0.6).max(0.0));
         let leaves = s.leaves.clamp(0.0, 1.0) * (0.4 + 0.6 * open) * (0.6 + 0.4 * exposed);
@@ -720,9 +725,17 @@ pub fn scan(
     }
     // Each of 25 columns, from 12 above the eye down to 8 below: does it hold leaves, and is the first thing under the
     // eye's height water (a lake or a river surface)?
-    let (mut water, mut leaves) = (0u32, 0u32);
+    let (mut water, mut leaves) = (0.0f32, 0u32);
     for dx in (-8..=8).step_by(4) {
         for dz in (-8..=8).step_by(4) {
+            // Water right by the eye counts fully, water at the edge of the look (8 blocks out) a quarter, so the lap
+            // of a shore fades in as you walk up to it instead of starting at full strength 8 blocks away.
+            let ring = i32::abs(dx).max(i32::abs(dz));
+            let weight = match ring {
+                0 => 1.6,
+                4 => 1.0,
+                _ => 0.25,
+            };
             let (mut leafy, mut surface) = (false, None);
             for dy in (-8..=12).rev() {
                 let b = get(ex + dx, ey + dy, ez + dz);
@@ -731,14 +744,16 @@ pub fn scan(
                     surface = Some(b);
                 }
             }
-            water += surface.is_some_and(super::is_water) as u32;
+            if surface.is_some_and(super::is_water) {
+                water += weight;
+            }
             leaves += leafy as u32;
         }
     }
     Surround {
         open: open as f32 / 9.0,
-        // Water under a quarter of the columns already reads as a full shore.
-        water: (water as f32 / 6.0).min(1.0),
+        // About six columns' worth of near water reads as a full shore (eight around the eye and the eye's own).
+        water: (water / 6.0).min(1.0),
         // Leaves in ten of the 25 columns read as a full wood.
         leaves: (leaves as f32 / 10.0).min(1.0),
         underwater,
