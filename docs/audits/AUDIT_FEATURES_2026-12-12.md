@@ -52,6 +52,13 @@ One shared risk: every effect above feeds the one 900-particle pool. When it is 
 dropped at once, so a chain-break during a fight can pop the oldest effects out early. Not a cost problem; if it shows
 in play, raise the cap to 1,200 (the draw is 0.07 ms per 600).
 
+## Third pass: deep water (#1126, `744c749`)
+
+World generation changed (the sea shelves off faster, deeper lakes and rivers), so load cost was checked. `parbench 7 4`
+(4 threads, cold, includes generation), 4 runs each, `6334dca` (before) against `744c749` (after): total seconds 1.75,
+1.61, 1.62, 1.80 before and 1.67, 1.73, 1.84, 1.61 after. Medians 1.67 and 1.70, inside the 1.5 to 1.8 run-to-run spread, so
+no load regression. Cloud box only.
+
 ## Still to audit
 
-Weather (rain and snow, occlusion grid, ripples), camera feel #1116, the watershed overhaul (generation cost and seams). Wind and leaf cards and rain on a real GPU (PC job above).
+Weather #1123 (open), camera feel #1116 (open), the rest of the watershed overhaul. Wind and leaf cards and rain on a real GPU (PC job queued by the coordinator, per-pass GPU ms now available after #1125).
