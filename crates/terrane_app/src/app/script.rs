@@ -198,7 +198,7 @@ impl App {
             Act::Shot(_) => {}
             Act::Log(label) => {
                 let line = format!(
-                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2} hp {:.1}",
+                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2} hp {:.1} particles {}/{} dropped {}",
                     self.mode.mode(),
                     open_word(self.hud.pack_open),
                     open_word(self.hud.book_open),
@@ -216,6 +216,9 @@ impl App {
                     self.player.body.feet[1],
                     self.player.body.feet[2],
                     self.vitals.hp,
+                    self.character.particles.len(),
+                    self.character.particles.cap(),
+                    self.character.particles.dropped,
                 );
                 let text = if label.is_empty() {
                     line

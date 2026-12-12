@@ -217,6 +217,8 @@ pub struct Pool {
     /// Share of each burst's count that is thrown, 0 to 1 (a lighter effects setting, or a bench toggle).
     /// A burst always throws at least one particle while this is above 0.
     pub density: f32,
+    /// How many particles were pushed out because the pool was full (a saturation counter for audits; never reset).
+    pub dropped: u64,
 }
 
 impl Default for Pool {
@@ -232,7 +234,13 @@ impl Pool {
             cap: cap.max(1),
             spin: 0,
             density: 1.0,
+            dropped: 0,
         }
+    }
+
+    /// The most particles the pool holds.
+    pub fn cap(&self) -> usize {
+        self.cap
     }
 
     pub fn add(&mut self, p: Particle) {
@@ -240,6 +248,7 @@ impl Pool {
             // Drop the oldest eighth at once: one shift of the list per many adds, not one per add.
             let n = (self.cap / 8).max(1);
             self.list.drain(..n);
+            self.dropped += n as u64;
         }
         self.list.push(p);
     }
@@ -760,6 +769,16 @@ mod tests {
         Burst { count: 8, ..BURST }.emit(&mut pool, &Place::yaw([0.0; 3], 0.0));
         pool.step(0.7);
         assert!(pool.is_empty());
+    }
+
+    #[test]
+    fn a_full_pool_counts_what_it_drops() {
+        let mut pool = Pool::with_cap(8);
+        for _ in 0..20 {
+            pool.add(Particle::new([0.0; 3], [0.0; 3], 1.0, 0.1, [255; 3]));
+        }
+        assert!(pool.len() <= 8);
+        assert_eq!(pool.dropped, 20 - pool.len() as u64);
     }
 
     #[test]
