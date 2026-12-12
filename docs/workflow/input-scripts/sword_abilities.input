@@ -18,6 +18,8 @@ wait 2
 shot abil_wild_b
 wait 4
 shot abil_wild_c
+# The dash lasts about half a second of game time; on a real GPU 8 frames are only ~0.13 s, so wait on the clock.
+wait_ms 700
 expect moved 4
 expect mana 45 60
 wait 10

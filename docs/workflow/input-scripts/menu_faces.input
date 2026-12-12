@@ -20,7 +20,7 @@ mouse down left
 mouse up left
 wait 4
 shot mo_02_book_after_bag_click
-mouse move 640 255
+mouse move 677 258
 wait 3
 mouse down left
 mouse up left
