@@ -118,6 +118,8 @@ pub struct Settings {
     pub screen_shake: bool,
     /// A faint trail behind a sword's blade through the hit of a stroke. Off draws the blade alone.
     pub slash_trail: bool,
+    /// A brief soft glow at the screen's edges on a critical hit and a skill level up. Off keeps the view clear.
+    pub screen_flash: bool,
     /// Scale of the menus and the HUD, 0.75 to 1.5. 1.0 is the normal size.
     pub gui_scale: f32,
     /// Sound levels, 0 to 100 percent. Master scales everything. `effects_volume` is the World slider (blocks, feet,
@@ -221,6 +223,7 @@ impl Default for Settings {
             head_bob: true,
             screen_shake: true,
             slash_trail: true,
+            screen_flash: true,
             gui_scale: 1.0,
             master_volume: 80,
             music_volume: 60,
@@ -335,6 +338,7 @@ impl Settings {
                 "head_bob" => s.head_bob = parse_bool(value).unwrap_or(s.head_bob),
                 "screen_shake" => s.screen_shake = parse_bool(value).unwrap_or(s.screen_shake),
                 "slash_trail" => s.slash_trail = parse_bool(value).unwrap_or(s.slash_trail),
+                "screen_flash" => s.screen_flash = parse_bool(value).unwrap_or(s.screen_flash),
                 "gui_scale" => s.gui_scale = value.parse().unwrap_or(s.gui_scale),
                 "master_volume" => s.master_volume = value.parse().unwrap_or(s.master_volume),
                 "music_volume" => s.music_volume = value.parse().unwrap_or(s.music_volume),
@@ -388,6 +392,7 @@ impl Settings {
              head_bob = {}\n\
              screen_shake = {}\n\
              slash_trail = {}\n\
+             screen_flash = {}\n\
              gui_scale = {}\n\
              master_volume = {}\n\
              music_volume = {}\n\
@@ -435,6 +440,7 @@ impl Settings {
             self.head_bob,
             self.screen_shake,
             self.slash_trail,
+            self.screen_flash,
             self.gui_scale,
             self.master_volume,
             self.music_volume,

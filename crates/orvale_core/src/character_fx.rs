@@ -70,25 +70,196 @@ pub fn sparks(pool: &mut Pool, at: V3, n: usize) {
     }
 }
 
-/// Debris when a block breaks: a small burst in the block's own colour (and a darker shade every third), thrown out
-/// from the cell's centre and falling back. It is the cue the break sound alone did not give.
+/// A shade of `rgb` scaled by `num / 4` (3 darker, 5 lighter), kept off black and clear of overflow.
+fn shade(rgb: [u8; 3], num: u16) -> [u8; 3] {
+    rgb.map(|c| (c as u16 * num / 4).clamp(24, 255) as u8)
+}
+
+/// Debris when a block breaks: chunks in the block's own colour, a darker and a lighter shade among them, in three
+/// sizes, thrown up and out from the cell and bouncing down with gravity; then a soft puff of the block's dust that
+/// hangs a moment. It is the cue the break sound alone did not give.
 pub fn debris(pool: &mut Pool, centre: V3, rgb: [u8; 3]) {
-    let dark = rgb.map(|c| (c as u16 * 3 / 4) as u8);
-    for (i, d) in pool.ring(12).into_iter().enumerate() {
-        let k = 0.7 + 0.3 * ((i * 7 % 5) as f32 / 4.0);
+    let (dark, light) = (shade(rgb, 3), shade(rgb, 5));
+    for (i, d) in pool.ring(18).into_iter().enumerate() {
+        let k = 0.6 + 0.4 * ((i * 7 % 5) as f32 / 4.0);
+        let size = [0.08, 0.11, 0.14][i % 3];
+        let tone = match i % 4 {
+            0 => dark,
+            2 => light,
+            _ => rgb,
+        };
         pool.add(
             Particle::new(
-                [centre[0] + d[0] * 0.3, centre[1], centre[2] + d[2] * 0.3],
-                [d[0] * 2.2 * k, 1.6, d[2] * 2.2 * k],
-                0.6 * k,
-                0.09,
-                if i % 3 == 0 { dark } else { rgb },
+                [
+                    centre[0] + d[0] * 0.32,
+                    centre[1] + d[1] * 0.2,
+                    centre[2] + d[2] * 0.32,
+                ],
+                [d[0] * 2.6 * k, 2.2 + 1.4 * k, d[2] * 2.6 * k],
+                0.55 + 0.35 * k,
+                size,
+                tone,
             )
-            .gravity(14.0)
-            .drag(2.5),
+            .gravity(16.0)
+            .drag(1.8)
+            .curve(terrane_core::particles::Curve::Hold),
+        );
+    }
+    for (i, d) in pool.ring(8).into_iter().enumerate() {
+        pool.add(
+            Particle::new(
+                [centre[0] + d[0] * 0.2, centre[1], centre[2] + d[2] * 0.2],
+                [d[0] * 0.9, 0.35 + (i % 3) as f32 * 0.15, d[2] * 0.9],
+                0.7,
+                0.2,
+                light,
+            )
+            .gravity(-0.2)
+            .drag(3.0)
+            .opacity(0.55)
+            .curve(terrane_core::particles::Curve::Puff),
         );
     }
 }
+
+/// A hard landing after a big fall: a wide ring of dust in the ground's own colour that rolls out low, and a few
+/// chunks of the ground kicked up. `speed` is the landing speed in blocks per second; harder falls throw more.
+pub fn impact(pool: &mut Pool, feet: V3, ground: [u8; 3], speed: f32) {
+    let k = ((speed - 10.0) / 20.0).clamp(0.0, 1.0);
+    let light = shade(ground, 5);
+    for (i, d) in pool.ring(20 + (k * 16.0) as usize).into_iter().enumerate() {
+        let j = 0.75 + 0.25 * ((i * 5 % 4) as f32 / 3.0);
+        pool.add(
+            Particle::new(
+                [feet[0] + d[0] * 0.35, feet[1] + 0.06, feet[2] + d[2] * 0.35],
+                [
+                    d[0] * (4.0 + 3.0 * k) * j,
+                    0.25 * j,
+                    d[2] * (4.0 + 3.0 * k) * j,
+                ],
+                0.6 + 0.3 * k,
+                0.18 + 0.06 * k,
+                if i % 2 == 0 { light } else { DUST },
+            )
+            .gravity(-0.4)
+            .drag(3.6)
+            .opacity(0.8)
+            .curve(terrane_core::particles::Curve::Puff),
+        );
+    }
+    let dark = shade(ground, 3);
+    for (i, d) in pool.ring(6 + (k * 6.0) as usize).into_iter().enumerate() {
+        pool.add(
+            Particle::new(
+                [feet[0] + d[0] * 0.3, feet[1] + 0.1, feet[2] + d[2] * 0.3],
+                [d[0] * 1.8, 2.8 + (i % 3) as f32 * 0.6, d[2] * 1.8],
+                0.55,
+                0.09,
+                if i % 2 == 0 { ground } else { dark },
+            )
+            .gravity(16.0)
+            .drag(1.5)
+            .curve(terrane_core::particles::Curve::Hold),
+        );
+    }
+}
+
+/// A critical hit: a star of bright streaks out from `at`, a gold ring that opens flat around it, and embers that
+/// drift up. Bigger and brighter than a plain hit's chips, so a crit reads at a glance.
+pub fn crit_burst(pool: &mut Pool, at: V3) {
+    for (i, d) in pool.ring(14).into_iter().enumerate() {
+        let up = (i % 4) as f32 * 0.9 - 0.9;
+        pool.add(
+            Particle::new(
+                at,
+                [d[0] * 6.5, up * 2.0, d[2] * 6.5],
+                0.3,
+                0.06,
+                theme::GLOW,
+            )
+            .fade_to(theme::EMBER)
+            .gravity(2.0)
+            .drag(4.0)
+            .glow()
+            .streak(0.05),
+        );
+    }
+    for d in pool.ring(16) {
+        pool.add(
+            Particle::new(at, [d[0] * 3.2, 0.0, d[2] * 3.2], 0.35, 0.07, theme::EMBER)
+                .drag(5.0)
+                .glow(),
+        );
+    }
+    for (i, d) in pool.ring(6).into_iter().enumerate() {
+        pool.add(
+            Particle::new(
+                at,
+                [d[0] * 0.6, 1.2 + (i % 3) as f32 * 0.4, d[2] * 0.6],
+                0.9,
+                0.06,
+                theme::EMBER,
+            )
+            .fade_to(theme::GLOW)
+            .gravity(-0.6)
+            .drag(1.2)
+            .glow(),
+        );
+    }
+}
+
+/// A skill level up: motes in the skill's colour that climb in a spiral around the body from the feet to above the
+/// head, with gold glints among them. `t` turns the spiral so two level ups differ.
+pub fn level_up(pool: &mut Pool, feet: V3, rgb: [u8; 3], t: f32) {
+    for k in 0..28 {
+        let a = k as f32 * 0.9 + t * 2.0;
+        let r = 0.7 - k as f32 * 0.012;
+        pool.add(
+            Particle::new(
+                [feet[0] + a.cos() * r, feet[1] + 0.1, feet[2] + a.sin() * r],
+                [-a.sin() * 1.4, 2.6, a.cos() * 1.4],
+                1.0,
+                if k % 4 == 0 { 0.08 } else { 0.11 },
+                if k % 4 == 0 { theme::GLOW } else { rgb },
+            )
+            .gravity(0.6)
+            .drag(0.8)
+            .glow()
+            .delay(k as f32 * 0.018),
+        );
+    }
+}
+
+/// One footprint pressed into soft ground (sand, snow): two small patches in a darker shade of the ground, sunk so only a sliver shows above it,, set beside
+/// the step on `side` (+1 right foot, -1 left) across `facing`, that sit still and fade away over a few seconds.
+pub fn footprint(pool: &mut Pool, feet: V3, facing: V3, ground: [u8; 3], side: f32) {
+    let l = (facing[0] * facing[0] + facing[2] * facing[2])
+        .sqrt()
+        .max(1e-4);
+    let (fx, fz) = (facing[0] / l, facing[2] / l);
+    let (rx, rz) = (-fz * side * 0.14, fx * side * 0.14);
+    let dent = shade(ground, 3);
+    for (along, size) in [(0.07, 0.13), (-0.08, 0.11)] {
+        pool.add(
+            Particle::new(
+                [
+                    feet[0] + rx + fx * along,
+                    feet[1] - size * 0.5 + 0.006,
+                    feet[2] + rz + fz * along,
+                ],
+                [0.0; 3],
+                FOOTPRINT_LIFE,
+                size,
+                dent,
+            )
+            .opacity(0.7)
+            .curve(terrane_core::particles::Curve::Hold),
+        );
+    }
+}
+
+/// Seconds a footprint lasts before it has faded out.
+pub const FOOTPRINT_LIFE: f32 = 6.0;
 
 /// Five cream puffs over the head when the sprint bar runs out.
 pub fn winded(pool: &mut Pool, head: V3) {

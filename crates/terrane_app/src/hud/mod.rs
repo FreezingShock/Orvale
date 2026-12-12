@@ -229,6 +229,10 @@ pub struct Hud {
     /// The player's health, copied in by the app each frame (see `orvale_core::health`). The bar and the red
     /// screen edge read it.
     pub vitals: orvale_core::health::Vitals,
+    /// A brief glow at the screen's edges, 1 just struck to 0 gone, and its colour: a critical hit, a level up. The
+    /// app sets and fades it (`App::flash_edges`).
+    pub edge_flash: f32,
+    pub edge_rgb: [u8; 3],
     /// Items waiting out an ability cooldown: the item key and the share of the cooldown left (1 just used, 0 ready).
     /// The hotbar shades each such item's cell from the bottom by that share.
     pub cooldowns: Vec<(&'static str, f32)>,
@@ -1443,6 +1447,43 @@ pub fn demo_look(name: &str) -> Option<[f32; 2]> {
     })
 }
 
+/// A soft glow in `rgb` along the four edges of `screen`, fading to clear toward the middle, at `k` (0 to 1) of its
+/// full strength. Drawn under every panel, so it never hides the HUD.
+fn edge_glow(ctx: &Context, screen: egui::Rect, rgb: [u8; 3], k: f32) {
+    use egui::{epaint::Mesh, Color32};
+    let a = (k.clamp(0.0, 1.0).powf(1.5) * 120.0) as u8;
+    let edge = Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], a);
+    let clear = Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], 0);
+    let w = screen.width().min(screen.height()) * 0.16;
+    let inner = screen.shrink(w);
+    let (o, i) = (screen, inner);
+    // Outer and inner corners, clockwise from top left; each side is a quad from the outer edge to the inner one.
+    let outer = [
+        o.left_top(),
+        o.right_top(),
+        o.right_bottom(),
+        o.left_bottom(),
+    ];
+    let inner = [
+        i.left_top(),
+        i.right_top(),
+        i.right_bottom(),
+        i.left_bottom(),
+    ];
+    let mut mesh = Mesh::default();
+    for k in 0..4 {
+        mesh.colored_vertex(outer[k], edge);
+        mesh.colored_vertex(inner[k], clear);
+    }
+    for k in 0..4u32 {
+        let n = (k + 1) % 4;
+        let (o0, i0, o1, i1) = (k * 2, k * 2 + 1, n * 2, n * 2 + 1);
+        mesh.add_triangle(o0, o1, i1);
+        mesh.add_triangle(o0, i1, i0);
+    }
+    ctx.layer_painter(egui::LayerId::background()).add(mesh);
+}
+
 /// Everything the HUD draws this frame: the hotbar, and the Pack above it while the Pack is open. The Pack's
 /// buttons change the profile directly (select, bind, equip, craft); the app reads `hud.pack_open` to know the
 /// mouse is free.
@@ -1514,6 +1555,9 @@ pub fn show(
             },
             &hotbar_look(),
         );
+    }
+    if hud.edge_flash > 0.0 {
+        edge_glow(ctx, screen, hud.edge_rgb, hud.edge_flash);
     }
     if std::env::var_os("TERRANE_DAMAGE_LAB").is_some() {
         let p = ctx.layer_painter(egui::LayerId::new(
