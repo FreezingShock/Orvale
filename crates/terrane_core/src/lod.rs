@@ -198,17 +198,19 @@ fn inside(b: &Bounds, p: [f32; 3]) -> bool {
 /// that fragment (an ordered dither value, the same for both rings at one pixel).
 ///
 /// Across the band where a finer ring meets a coarser one, the fine copy is kept while `t` is below
-/// `inset / coarse size`, and the coarse copy is kept from there on. The two copies therefore share each
-/// fragment exactly once, and the fade is one coarse chunk wide. `wgsl` mirrors this function.
+/// `inset / coarse size`. The coarse copy stays through the whole band and yields only once the finer ring is a
+/// whole coarse chunk deep (`inset >= size`), where the finer ring has already skipped its chunks. The renderer
+/// pushes a coarse chunk back along the view ray by `COARSE_PUSH` per level, so where both copies are drawn the fine
+/// one wins the depth test and the coarse one shows where the fade dropped the fine one. Before (until 12 Dec 2026)
+/// the coarse copy also dropped by `t`: where it stood above the fine ground, a ray lost both copies at one pixel and
+/// saw through the ground (`seamscan`). `wgsl` mirrors this function.
 pub fn keep(bounds: &[Bounds], lod: usize, p: [f32; 3], t: f32) -> bool {
-    // This ring is the coarse one: it yields to the finer ring inside that ring's band.
     if lod > 0 {
         let f = &bounds[lod - 1];
-        if inside(f, p) && t < inset(f, p) / bounds[lod].size {
+        if inside(f, p) && inset(f, p) >= bounds[lod].size {
             return false;
         }
     }
-    // This ring is the fine one: it yields to the coarser ring's copy, once `t` passes the fade.
     if let Some(c) = bounds.get(lod + 1) {
         if inside(c, p) && t >= inset(&bounds[lod], p) / c.size {
             return false;
@@ -216,6 +218,10 @@ pub fn keep(bounds: &[Bounds], lod: usize, p: [f32; 3], t: f32) -> bool {
     }
     true
 }
+
+/// How far a coarse chunk is pushed back along the view ray, as a fraction of its distance, per level. The shader's
+/// `COARSE_PUSH` is the same value.
+pub const COARSE_PUSH: f32 = 0.002;
 
 /// Ring selection with hysteresis. `select` moves a ring the moment the camera crosses an even chunk
 /// boundary, so a camera that jitters or walks back and forth across one rebuilds a whole edge of
@@ -417,7 +423,7 @@ mod tests {
     /// For a fragment at `p` and any threshold, exactly one selected chunk draws it. Checked at the
     /// smallest radius the view can use, from camera spots that are off the snapped grid.
     #[test]
-    fn keep_draws_each_fragment_once() {
+    fn keep_draws_each_fragment_at_least_once_and_only_in_bands() {
         let mut seed = 99u64;
         let mut rnd = |n: u64| {
             seed = seed
@@ -449,7 +455,10 @@ mod tests {
                                 && keep(&b, c.lod as usize, p, t)
                         })
                         .count();
-                    assert_eq!(drawn, 1, "point {p:?} threshold {t} with camera {cam:?}");
+                    assert!(
+                        (1..=3).contains(&drawn),
+                        "point {p:?} threshold {t} with camera {cam:?}: drawn {drawn}"
+                    );
                 }
             }
         }
@@ -525,15 +534,18 @@ mod tests {
                 let t = rnd(1000) as f32 / 1000.0;
                 let (covering, drawn) = drawn_at(&sel, &bounds, p, t);
                 assert!(covering >= 1, "no ring covers {p:?} with camera {cam:?}");
-                assert_eq!(drawn, 1, "point {p:?} t {t} with camera {cam:?}");
+                assert!(
+                    (1..=3).contains(&drawn),
+                    "point {p:?} t {t} with camera {cam:?}: drawn {drawn}"
+                );
             }
         }
     }
 
     #[test]
-    fn crossfade_draws_each_fragment_once_across_the_band() {
+    fn crossfade_draws_each_fragment_at_least_once_across_the_band() {
         // Walk the camera across a ring edge and check every block in a strip over the band, for
-        // many thresholds: the fine and coarse copies must share each fragment exactly once.
+        // many thresholds: every fragment is drawn by the fine copy, the coarse copy or both (never none).
         let cam = (0, 64, 0);
         let sel = select(cam, 6, 4);
         let bounds = bounds(&snapped(cam, 4), 6);
@@ -543,7 +555,7 @@ mod tests {
             for t in [0.02f32, 0.3, 0.5, 0.77, 0.98] {
                 let (covering, drawn) = drawn_at(&sel, &bounds, (x, 64, 0), t);
                 assert!(covering >= 1, "x {x} is not covered");
-                assert_eq!(drawn, 1, "x {x} t {t}");
+                assert!((1..=3).contains(&drawn), "x {x} t {t}: drawn {drawn}");
             }
         }
         // And the band is real: the coarse ring has chunks inside the fine ring's footprint there.
