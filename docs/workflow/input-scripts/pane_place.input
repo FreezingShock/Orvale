@@ -1,3 +1,4 @@
+# env: TERRANE_PANE_LAB=1
 # Pane placement: a pane joins the panes and the stone around it, and a stack of three meets with no seam.
 # Run in the pane lab: TERRANE_PANE_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
 # Lab cells: x 1100 + rx, y 180 + ry, z 1024 + rz (orvale_core::panes::lab_cells). `stand` puts the feet and the view.

@@ -1,3 +1,4 @@
+# env: TERRANE_BED_LAB=1
 # Beds in the bed lab: a refused rest by day, a full sleep at night (lie down, fade, morning, stand up beside the bed),
 # placing a bed facing the player and breaking it as one drop.
 # Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_BED_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7

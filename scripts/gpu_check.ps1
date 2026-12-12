@@ -242,7 +242,11 @@ foreach ($script in Get-ChildItem (Join-Path $Repo 'docs\workflow\input-scripts'
     $checks = @()
     $reportFile = Join-Path $outDir 'report.txt'
     if (Test-Path $reportFile) { $checks = @(Select-String -Path $reportFile -Pattern '^(PASS|FAIL) ') }
-    if ($checks.Count -eq 0) { $note = 'no PASS or FAIL lines'; $status = 'FAIL'; $inputFails++ }
+    # A screenshot-only script has no expect lines by design: exit 0 with at least one 'shot' line counts as a capture.
+    $shotLines = @()
+    if (Test-Path $reportFile) { $shotLines = @(Select-String -Path $reportFile -Pattern '^shot ') }
+    if ($checks.Count -eq 0 -and $run.ExitCode -eq 0 -and $shotLines.Count -gt 0) { $note = "exit 0, capture only, $($shotLines.Count) shots"; $status = 'capture' }
+    elseif ($checks.Count -eq 0) { $note = 'no PASS or FAIL lines'; $status = 'FAIL'; $inputFails++ }
     elseif ($run.ExitCode -eq 0) { $note = "exit 0, $($checks.Count) checks"; $status = 'PASS' }
     else { $note = "exit $($run.ExitCode)"; $status = 'FAIL'; $inputFails++ }
     $inputRows += "| $name | $note | $status |"

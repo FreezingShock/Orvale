@@ -16,7 +16,7 @@ PC run.
 6. Compares each picture with the last accepted set (`baseline\`). It downscales both to 1/8 size with a bicubic filter, so
    a few pixels of grass or shadow jitter pass, while a moved shadow, a missing plant or a colour shift fails. A shot fails
    when more than 2% of coarse pixels move by more than 16 out of 255 in any channel.
-7. Runs every script in `docs/workflow/input-scripts/` (scripted input, `TERRANE_INPUT`), one hidden launch each, and records PASS or FAIL per script from its exit status. The scripts run with `APPDATA` pointed at a private folder (`<run>\script-appdata\Orvale\settings.txt`, containing `cheats = true`), so they never read or write Nathan's real settings and always have `/gamemode` available for the creative scripts.
+7. Runs every script in `docs/workflow/input-scripts/` (scripted input, `TERRANE_INPUT`), one hidden launch each, and records PASS or FAIL per script from its exit status. A script with PASS or FAIL lines passes only at exit 0. A screenshot-only script (no `expect` or `wait_settled` line) that exits 0 with at least one `shot` line is reported as `capture` and does not count as a failure; a script with no PASS, FAIL or shot lines still fails (12 Dec). The scripts run with `APPDATA` pointed at a private folder (`<run>\script-appdata\Orvale\settings.txt`, containing `cheats = true`), so they never read or write Nathan's real settings and always have `/gamemode` available for the creative scripts.
 8. Writes the report and pictures to `C:\dev\gpu-check`.
 
 It never sends keystrokes or clicks, never changes focus, and never kills a running game.

@@ -1,3 +1,4 @@
+# env: TERRANE_LANTERN_LAB=1
 # Lantern placement: one lantern item is placed on four different faces, and each takes the state the face asks for.
 # Run in the lantern lab: TERRANE_LANTERN_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
 # (the lab is a floating platform at x, z about 512, y 180, see orvale_core::models::lab_cells). Coordinates below are
