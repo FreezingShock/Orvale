@@ -398,12 +398,20 @@ impl App {
             dashing: false,
             kicked: false,
         });
-        // Sound: the sound thread adds one event per ability (a whoosh and crackle, an ice burst, a rush of wind);
-        // the call goes here once it lands.
+        use orvale_core::sound::Event;
+        let sound = if ability.item == abilities::CLEAVE.item {
+            Event::ArcCleave
+        } else if ability.item == abilities::FROSTFALL.item {
+            Event::Frostfall
+        } else {
+            Event::Wildstep
+        };
+        self.play_event(sound);
     }
 
     /// A refused ability press: a puff of dull grey motes at the blade.
     fn fizzle(&mut self) {
+        self.play_event(orvale_core::sound::Event::Fizzle);
         let place = self.anchor_place(Anchor::Tip, self.player.yaw);
         terrane_core::particles::Burst {
             count: 8,
