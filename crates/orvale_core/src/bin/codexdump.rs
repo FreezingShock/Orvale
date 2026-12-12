@@ -112,9 +112,10 @@ fn main() {
         ("E041", "Hearthbook: Companions (planned)"),
         ("E042", "Hearthbook: Talismans (planned)"),
         ("E043", "Hearthbook: Workbench (planned)"),
-        ("E044", "Hearthbook: Heirlooms (planned)"),
+        ("E044", "Hearthbook: Heirlooms (removed 12 Dec)"),
         ("E045", "Hearthbook: Options (planned)"),
         ("E046", "Hearthbook: Resume (planned)"),
+        ("E067", "Hearthbook: Map"),
     ] {
         uses.push((c.into(), w.into()));
     }

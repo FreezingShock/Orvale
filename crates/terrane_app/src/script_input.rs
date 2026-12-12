@@ -91,6 +91,8 @@ pub enum Check {
     Book(bool),
     Chat(bool),
     Menu(bool),
+    /// The fullscreen world map: open or closed.
+    Map(bool),
     /// The collection unlock card is on screen and armed.
     Card(bool),
     /// The debug plate's preset: `fps`, `compact` or `full` (F3 steps through them).
@@ -663,6 +665,7 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "chat", s] => ops.push(Op::Act(Act::Expect(Check::Chat(open(s)?)))),
         ["expect", "card", s] => ops.push(Op::Act(Act::Expect(Check::Card(open(s)?)))),
         ["expect", "menu", s] => ops.push(Op::Act(Act::Expect(Check::Menu(open(s)?)))),
+        ["expect", "map", s] => ops.push(Op::Act(Act::Expect(Check::Map(open(s)?)))),
         ["expect", "debug", s] if matches!(*s, "fps" | "compact" | "full") => {
             ops.push(Op::Act(Act::Expect(Check::Debug(s.to_string()))))
         }

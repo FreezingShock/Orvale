@@ -103,9 +103,7 @@ impl Cat {
     }
 }
 
-use crate::gameplay::collection::{
-    rewards_at, Reward, MINING_ITEMS, SKILL_ITEMS,
-};
+use crate::gameplay::collection::{rewards_at, Reward, MINING_ITEMS, SKILL_ITEMS};
 
 /// One material in a category. `count` is what the player has gathered; `found` is `count > 0`.
 struct Row {
@@ -143,7 +141,7 @@ fn rows(p: &Profile) -> Vec<Row> {
 }
 
 /// The real item an icon draws for a collectable. Falls back to a block item's own name.
-fn stack_of(key: &str) -> Option<crate::gameplay::inventory::Stack> {
+pub fn stack_of(key: &str) -> Option<crate::gameplay::inventory::Stack> {
     super::viewer::resolve(key).map(super::viewer::stack_of)
 }
 
@@ -191,7 +189,7 @@ fn slot(r: &Row) -> Slot {
 }
 
 /// The stat a reward key stands for, so its row shows that stat's icon and colour.
-fn stat_for(key: &str) -> crate::stats::Stat {
+pub(super) fn stat_for(key: &str) -> crate::stats::Stat {
     use crate::stats::Stat;
     match key {
         "health" => Stat::Health,
@@ -234,7 +232,7 @@ fn reward_rows(rewards: &[Reward]) -> Vec<SlotReward> {
 }
 
 /// A stat key as a player reads it: `mining_speed` is "Mining Speed".
-fn stat_name(key: &str) -> String {
+pub(super) fn stat_name(key: &str) -> String {
     key.split('_')
         .map(|w| {
             let mut c = w.chars();
@@ -244,6 +242,15 @@ fn stat_name(key: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// A Collections material's own key from a short name: `coal` or `orvale:coal` is `orvale:coal`, `cobble` is `cobble`.
+pub fn find(name: &str) -> Option<&'static str> {
+    let long = format!("orvale:{name}");
+    rows(&Profile::default())
+        .iter()
+        .find(|r| r.key == name || r.key == long)
+        .map(|r| r.key)
 }
 
 /// The category a material belongs to.
@@ -276,7 +283,8 @@ pub fn material(p: &Profile, key: &str) -> Option<super::PageView> {
             .locked_if(!done)
             .lit(done && i + 1 == reached as usize);
             s.rewards = rows;
-            // The rewards page under each milestone comes later; the hint is ready for it.
+            // A click opens the milestone's rewards page (`hub::rewards`).
+            s.opens_milestone = Some((r.key, i as u8));
             // Status colours (chat palette): reached green, the one being worked on yellow, the rest red.
             s.status = Some(match (done, i as u32 == reached) {
                 (true, _) => crate::chat_palette::Chat::Green.rgb(),

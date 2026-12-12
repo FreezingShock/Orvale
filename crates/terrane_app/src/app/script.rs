@@ -262,6 +262,13 @@ impl App {
                     format!("expect pack {} (got {})", open_word(*want), open_word(got)),
                 )
             }
+            Check::Map(want) => {
+                let got = self.map.full.open;
+                (
+                    got == *want,
+                    format!("expect map {} (got {})", open_word(*want), open_word(got)),
+                )
+            }
             Check::Book(want) => {
                 let got = self.hud.book_open;
                 (

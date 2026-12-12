@@ -16,6 +16,8 @@ appears when a collection tier is claimed (PR #920), and the Calendar page.
   - `Stat { stat, amount }` gives a permanent boost. The stat is one of `MINING_STATS` (four keys, starting with
     `mining_speed`), and `amount` is in whole percent.
   - Stat rewards are not stored. They are derived from the claimed tiers on every load (`pipeline::mining_mods`).
+- **Reward page (12 Dec):** a milestone slot opens `BookPage::Reward` (`hub::rewards`), which lists the rows above with
+  recipe rows that open in the recipe viewer.
 - **Known gap:** the `Reward` docs say no recipe reward is authored yet. I did not check which stat rewards are authored
   in the data, so do not assume a particular tier gives a particular boost without reading the table.
 
@@ -52,9 +54,10 @@ check the position on screen).
   - A **full moon** every moon cycle.
   - The **first day of a new season**.
   - Crops are not dated, because they grow by minutes (`crops::TICKS_PER_STAGE`). The page shows a ripening note instead.
-- **Page:** `crates/orvale_game/src/menu/book/calendar.rs`. The season's days as a grid (today lit, past days dimmed, a dot
-  for each event), the next events in a list with how far away each is, and one line about crops under both. Hovering a day
-  or a list row shows the shared tooltip.
+- **Page (reworked 12 Dec):** `crates/orvale_game/src/menu/book/calendar.rs`. A ribbon of the four seasons (a click shows
+  that season's next occurrence, `calendar::grid_for`), the days as a grid (today lit, past days dimmed, festival days
+  gold-edged, a diamond per event, a legend), a card for the clicked day (events, a festival's quest link), and a strip
+  with the part of day, the moon phase (`calendar::moon`, `MOON_PHASES`) and the wheat note.
 - **Clock:** the window sets the world clock each frame (`hub::now`).
 - **Not checked:** the length of the moon cycle, and whether every listed event shows at the right day on screen.
 
