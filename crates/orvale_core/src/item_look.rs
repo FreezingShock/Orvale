@@ -551,6 +551,14 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if let Some((c, _)) = crate::beds::bed_of(id) {
+        // A bed item is the whole bed, both halves end to end, shown from above like a block.
+        return Look {
+            pieces: voxel_pieces(&crate::beds::item_voxels(c), 32),
+            form: Form::Block,
+            glow,
+        };
+    }
     if crate::panes::is_pane(id) {
         // A pane is its post with an arm either side, held upright like a fence.
         return Look {
@@ -692,24 +700,17 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Tool,
             glow: [0x3C, 0x8C, 0xBE],
         },
+        "orvale:shears" => Look {
+            pieces: forge::shears(),
+            form: Form::Tool,
+            glow: IRON,
+        },
         "orvale:stick" => Look {
             pieces: forge::stick(),
             form: Form::Tool,
             glow: [0xA8, 0x7B, 0x4B],
         },
-        "orvale:wheat_seeds" => small(
-            forge::lump(
-                7,
-                [
-                    [0x8A, 0x62, 0x2E],
-                    [0xC8, 0xA0, 0x52],
-                    [0xE2, 0xC2, 0x78],
-                    [0xFA, 0xEC, 0xB4],
-                ],
-                None,
-            ),
-            [0xC8, 0xA0, 0x52],
-        ),
+        "orvale:wheat_seeds" => small(forge::seed_pouch(), [0xF2, 0xC2, 0x4A]),
         "orvale:fertilizer" => small(
             forge::lump(
                 11,
@@ -880,6 +881,11 @@ pub fn of(stack: &Stack) -> Look {
             Some(Layer::Accessory(_)) if crate::equipment_forge::look(gear.item).is_some() => {
                 crate::equipment_forge::look(gear.item).expect("checked by the guard")
             }
+            Some(Layer::Companion) => crate::companion_forge::look(gear.item).unwrap_or(Look {
+                pieces: vec![boxed([0.0; 3], [0.3; 3], GOLD)],
+                form: Form::Small,
+                glow: GOLD,
+            }),
             Some(Layer::Talisman) => crate::talisman_forge::look(gear.item).unwrap_or(Look {
                 pieces: vec![boxed([0.0; 3], [0.3; 3], GOLD)],
                 form: Form::Small,
@@ -1089,6 +1095,7 @@ mod tests {
             ("CRYSTAL", Pattern::Crystal),
             ("PLASTER", Pattern::Plaster),
             ("FIBRE", Pattern::Fibre),
+            ("WOOL", Pattern::Wool),
             ("WORKBENCH", Pattern::Workbench),
         ];
         for (name, pattern) in all {
@@ -1139,6 +1146,7 @@ mod tests {
             "orvale:honeycomb",
             "orvale:pearl",
             "orvale:wool",
+            "orvale:shears",
             "orvale:ember",
             "stone",
             "grass",

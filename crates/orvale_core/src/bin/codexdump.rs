@@ -78,7 +78,11 @@ fn main() {
     use orvale_core::gameplay::talisman::CrestOf;
     let mut uses: Vec<(String, String, Option<[u8; 3]>)> = Vec::new();
     for i in REGISTRY {
-        uses.push((icon_of(i.stat).into(), format!("Attribute: {}", i.name), Some(stats::colour(i.stat))));
+        uses.push((
+            icon_of(i.stat).into(),
+            format!("Attribute: {}", i.name),
+            Some(stats::colour(i.stat)),
+        ));
     }
     let crests = [
         (CrestOf::Combat, "Combat", "skill_combat"),
@@ -89,13 +93,24 @@ fn main() {
         (CrestOf::General, "General", "skill_general"),
     ];
     let code_of = |g: &glyphs::Glyph| {
-        GLYPHS.iter().find(|(_, _, x)| *x == *g).map(|(c, _, _)| c.to_string())
+        GLYPHS
+            .iter()
+            .find(|(_, _, x)| *x == *g)
+            .map(|(c, _, _)| c.to_string())
     };
     for (cr, n, k) in crests {
         if let Some(c) = glyphs::skill_glyph(k).and_then(code_of) {
-            uses.push((c, format!("Skill tile and Collections category: {}", n), Some(cr.colour())));
+            uses.push((
+                c,
+                format!("Skill tile and Collections category: {}", n),
+                Some(cr.colour()),
+            ));
         }
-        uses.push((cr.glyph().into(), format!("Talisman crest face: {} Crest", n), Some(cr.colour())));
+        uses.push((
+            cr.glyph().into(),
+            format!("Talisman crest face: {} Crest", n),
+            Some(cr.colour()),
+        ));
     }
     // Not profile skills yet; the Hearthbook colours them itself (menu/book.rs glyph_hue).
     for (k, n, col) in [
@@ -104,7 +119,11 @@ fn main() {
         ("skill_special", "Special", Chat::Gold),
     ] {
         if let Some(c) = glyphs::skill_glyph(k).and_then(code_of) {
-            uses.push((c, format!("Skill tile and Collections category: {}", n), Some(col.rgb())));
+            uses.push((
+                c,
+                format!("Skill tile and Collections category: {}", n),
+                Some(col.rgb()),
+            ));
         }
     }
     // Glyphs added 11 Dec: designed for these places; "(planned)" until the screen draws them.
@@ -126,12 +145,13 @@ fn main() {
         ("E03E", "Hearthbook: Quests (planned)"),
         ("E03F", "Hearthbook: Calendar (planned)"),
         ("E040", "Hearthbook: Storage (planned)"),
-        ("E041", "Hearthbook: Companions (planned)"),
+        ("E041", "Hearthbook: Companions"),
         ("E042", "Hearthbook: Talismans (planned)"),
         ("E043", "Hearthbook: Workbench (planned)"),
-        ("E044", "Hearthbook: Heirlooms (planned)"),
+        ("E044", "Hearthbook: Heirlooms (removed 12 Dec)"),
         ("E045", "Hearthbook: Options (planned)"),
         ("E046", "Hearthbook: Resume (planned)"),
+        ("E067", "Hearthbook: Map"),
     ] {
         uses.push((c.into(), w.into(), None));
     }
@@ -144,7 +164,11 @@ fn main() {
                     .iter()
                     .filter(|(x, _, _)| x == c)
                     .map(|(_, w, col)| {
-                        format!("{{\"w\":{},\"c\":{}}}", s(w), col.map_or("null".into(), hex))
+                        format!(
+                            "{{\"w\":{},\"c\":{}}}",
+                            s(w),
+                            col.map_or("null".into(), hex)
+                        )
                     })
                     .collect();
                 format!(

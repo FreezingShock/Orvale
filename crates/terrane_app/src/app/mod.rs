@@ -29,6 +29,7 @@ mod frame;
 mod hand;
 mod input;
 mod notify;
+mod rest_cam;
 mod script;
 mod sky;
 mod splash;
@@ -81,6 +82,13 @@ struct App {
     step_cues: Vec<orvale_core::sound::Cue>,
     /// The real block under the feet and the block the feet stand in, as the world last reported them (`Msg::Feet`).
     feet_blocks: (terrane_core::block::BlockId, terrane_core::block::BlockId),
+    /// The place's sound: wind, water, birds (`sound::ambient`), what the world last found around the eye, and
+    /// seconds until the next look.
+    ambience: orvale_core::sound::Ambience,
+    surround: orvale_core::sound::Surround,
+    listen_in: f32,
+    /// The biome under the eye at the last look (the terrain column is not free to read every frame).
+    listen_biome: terrane_core::terrain::Biome,
     /// The hotbar slot last frame, so a change plays its sound. None until the first frame.
     hotbar_seen: Option<usize>,
     gpu: Option<Gpu>,
@@ -118,6 +126,14 @@ struct App {
     back: Option<[f32; 3]>,
     /// This world's home point (`/home`), saved beside the world's player save.
     home: Option<[f32; 3]>,
+    /// This world's respawn bed: the bed last used. A respawn goes beside it instead of the plaza.
+    bed_spawn: Option<orvale_core::save::bed_spawn::BedSpawn>,
+    /// A sleep in progress: the dwarf lies in the bed, the camera circles it and the screen fades
+    /// (`orvale_core::sleep`, `sleep_frame` in frame.rs).
+    sleep: Option<orvale_core::sleep::Sleep>,
+    /// The camera of that sleep (`rest_cam`), and its view this frame.
+    rest_cam: Option<rest_cam::RestCam>,
+    rest_view: Option<rest_cam::View>,
     /// This world's waypoints: the built-in Spawn and Home, and the player's own (`waypoint.rs`).
     waypoints: orvale_core::waypoint::Waypoints,
     /// The running speed multiplier from `/speed` (1 is normal). Kept for this session only.
@@ -197,10 +213,18 @@ struct App {
     hud: crate::hud::Hud,
     /// The player's health and its timers (`orvale_core::health`).
     vitals: orvale_core::health::Vitals,
+    /// Animals in the world (`orvale_core::creatures`), their models (meshed on first draw), what the last draw
+    /// did, and their bars and numbers for the HUD pass (see the creatures section of `frame.rs`).
+    creatures: orvale_core::creatures::Creatures,
+    crowd: Option<crate::crowd::Crowd>,
+    crowd_drawn: crate::crowd::Drawn,
+    crowd_overlay: (Vec<crate::crowd::Bar>, Vec<crate::crowd::Pop>),
     /// The body's fall since it last left the ground.
     fall: orvale_core::health::Fall,
     /// The bag, hotbar and equipment the HUD and the Pack use.
     profile: orvale_core::gameplay::profile::Profile,
+    /// The companion at your side, floating beside the player in the world (see `follow.rs` and `pet_draw`).
+    pet: crate::hud::model::Pet,
     /// Writes the player's save for the open world (see `persist.rs`).
     save: orvale_core::save::Saver,
     /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
@@ -252,7 +276,8 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
 pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
-    let ground = WorldPlan::new(seed).landmarks[0].ground;
+    let plan = WorldPlan::new(seed);
+    let ground = plan.landmarks[0].ground;
     let settings = Settings::load();
     // The Performance options stand for environment variables the game reads once at start. A variable that is
     // already set (the command line, a test script) wins.
@@ -273,7 +298,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     );
     crate::startup::mark("world_thread");
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
-    let (eye, start_yaw, start_pitch) = orvale_core::village::spawn_view(ground);
+    let at = orvale_core::village::plaza_centre(&plan);
+    let (eye, start_yaw, start_pitch) = orvale_core::village::spawn_view(at, ground);
     let pos = Vec3::new(eye[0], eye[1], eye[2]);
     let _ = to_world.send(Cmd::Camera([pos.x as i32, pos.y as i32, pos.z as i32]));
     let capture = match Capture::from_env(ground) {
@@ -290,6 +316,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         std::process::exit(2);
     }
     let keymap = crate::keys::Map::from_settings(&settings);
+    keymap.publish();
     crate::startup::mark("plan");
     let mut app = App {
         seed,
@@ -308,6 +335,14 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         footsteps: orvale_core::sound::Footsteps::new(),
         step_cues: Vec::new(),
         feet_blocks: (terrane_core::block::AIR, terrane_core::block::AIR),
+        ambience: orvale_core::sound::Ambience::new(),
+        // Open sky until the first look comes back, so a new world starts with wind rather than a cave hum.
+        surround: orvale_core::sound::Surround {
+            open: 1.0,
+            ..Default::default()
+        },
+        listen_in: 0.0,
+        listen_biome: terrane_core::terrain::Biome::Meadow,
         hotbar_seen: None,
         settings,
         gpu: None,
@@ -332,6 +367,10 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         spawn_settle: true,
         back: None,
         home: None,
+        bed_spawn: None,
+        sleep: None,
+        rest_cam: None,
+        rest_view: None,
         waypoints: orvale_core::waypoint::Waypoints::new(),
         cheat_speed: 1.0,
         last: Instant::now(),
@@ -374,8 +413,13 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         switcher: switcher::Switcher::default(),
         hud: Default::default(),
         vitals: Default::default(),
+        creatures: orvale_core::creatures::Creatures::new(0),
+        crowd: None,
+        crowd_drawn: Default::default(),
+        crowd_overlay: Default::default(),
         fall: Default::default(),
         profile: crate::hud::fresh_profile(),
+        pet: Default::default(),
         save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
         hud_panels: Vec::new(),
         ui_hidden: false,
@@ -650,7 +694,10 @@ impl App {
             self.settings.effective_leaf_quality(self.saver()),
             Some(plan.clone()),
         );
-        let (eye, _, _) = orvale_core::village::spawn_view(plan.landmarks[0].ground);
+        let (eye, _, _) = orvale_core::village::spawn_view(
+            orvale_core::village::plaza_centre(&plan),
+            plan.landmarks[0].ground,
+        );
         let _ = to_world.send(Cmd::Camera([eye[0] as i32, eye[1] as i32, eye[2] as i32]));
         self.staged = Some(Staged {
             seed,
@@ -702,7 +749,8 @@ impl App {
             "switch: plan {:.1} ms",
             t0.elapsed().as_secs_f32() * 1e3
         ));
-        let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+        let (eye, yaw, pitch) =
+            orvale_core::village::spawn_view(orvale_core::village::plaza_centre(&plan), ground);
         self.player.set_eye(Vec3::new(eye[0], eye[1], eye[2]));
         self.player.yaw = yaw;
         self.player.pitch = pitch;
@@ -767,6 +815,7 @@ impl App {
     fn apply_settings(&mut self, before: &Settings) {
         let now = self.settings.clone();
         self.input.map = crate::keys::Map::from_settings(&now);
+        self.input.map.publish();
         crate::render::set_assemble(now.seed_switch == 1);
         let on_battery = self.on_battery;
         if now.effective_leaf_quality(now.saver_on(on_battery))
@@ -1144,6 +1193,10 @@ impl App {
         // A new world has no way back and no home until its own are read.
         self.back = None;
         self.home = None;
+        self.bed_spawn = None;
+        self.sleep = None;
+        self.rest_cam = None;
+        self.rest_view = None;
         // Waypoints are read even in a scripted run or a capture (read only), so their pictures show the player's list.
         self.waypoints = orvale_core::save::waypoints::read(
             std::path::Path::new(orvale_core::save::SAVES),
@@ -1156,6 +1209,10 @@ impl App {
         }
         self.home =
             orvale_core::save::home::read(std::path::Path::new(orvale_core::save::SAVES), seed);
+        self.bed_spawn = orvale_core::save::bed_spawn::read(
+            std::path::Path::new(orvale_core::save::SAVES),
+            seed,
+        );
         self.refresh_builtin_waypoints();
         let start = orvale_core::save::start(std::path::Path::new(orvale_core::save::SAVES), seed);
         self.save.open(!matches!(start, Start::Newer { .. }));
@@ -1348,6 +1405,46 @@ impl App {
         Ok(item.name)
     }
 
+    /// `/enchant`: puts an enchant at any level on the item in the selected hotbar slot (`enchant::force`). An empty
+    /// `key` with level 0 is `/enchant clear`. `level` None is the enchant's in-game max.
+    pub(super) fn enchant_held(&mut self, key: &str, level: Option<u8>) -> Result<String, String> {
+        use orvale_core::gameplay::enchant;
+        use orvale_core::gameplay::inventory::Stack;
+        let slot = self
+            .profile
+            .hotbar
+            .binding(self.profile.hotbar.selected())
+            .ok_or_else(|| "The selected hotbar key has no slot.".to_string())?;
+        let Some(Stack::Gear(mut gear)) = self.profile.inventory.get(slot).cloned() else {
+            return Err("Hold a tool, weapon or piece of gear to enchant it.".into());
+        };
+        let line = if key.is_empty() {
+            gear.enchants.clear();
+            "Took every enchant off the held item.".to_string()
+        } else {
+            let max = enchant::def(key)
+                .ok_or_else(|| format!("No enchant called {key}."))?
+                .max;
+            let level = level.unwrap_or(max);
+            let d = enchant::force(&mut gear, key, level)
+                .ok_or_else(|| format!("No enchant called {key}."))?;
+            if level == 0 {
+                format!("Took {} off the held item.", d.name)
+            } else {
+                format!(
+                    "Enchanted the held item with {} {} (in-game max {}).",
+                    d.name,
+                    enchant::numeral(level),
+                    enchant::numeral(d.peak())
+                )
+            }
+        };
+        self.profile
+            .inventory
+            .set_slot(slot, Some(Stack::Gear(gear)));
+        Ok(line)
+    }
+
     pub(super) fn give_material(&mut self, text: &str, n: u32) -> Result<&'static str, String> {
         use orvale_core::gameplay::inventory::{find_giveable, InvError};
         let item = find_giveable(text).ok_or_else(|| format!("No item called {text}."))?;
@@ -1356,6 +1453,50 @@ impl App {
             other => format!("Could not give {}: {other:?}.", item.name),
         })?;
         Ok(item.name)
+    }
+
+    /// Puts one of `text` (gear or a material, by name) on the selected hotbar key, replacing what was there. Scripted
+    /// input's `wield`.
+    /// A script's `side <item>`: the companion goes in the pen (if it is not there) and to the player's side.
+    pub(super) fn script_side(&mut self, key: &str) -> bool {
+        let Some(c) = orvale_core::gameplay::companion::of(key) else {
+            return false;
+        };
+        let key = c.key;
+        let pen = &mut self.profile.companions;
+        if !pen.items().iter().any(|g| g.item == key) {
+            let _ = pen.insert(orvale_core::gameplay::item::Gear::new(key));
+        }
+        pen.set_active(key)
+    }
+
+    pub(super) fn wield(&mut self, text: &str) -> Result<&'static str, String> {
+        use orvale_core::gameplay::data;
+        use orvale_core::gameplay::inventory::{find_giveable, Stack};
+        use orvale_core::gameplay::item::Gear;
+        let item = find_giveable(text).ok_or_else(|| format!("No item called {text}."))?;
+        let stack = match data::item(item.key) {
+            Some(def) => Stack::Gear(Gear::new(def.key)),
+            None => Stack::Material {
+                key: item.key,
+                count: 1,
+            },
+        };
+        let key = self.profile.hotbar.selected();
+        let slot = self
+            .profile
+            .hotbar
+            .binding(key)
+            .ok_or_else(|| "The selected hotbar key has no slot.".to_string())?;
+        self.profile.inventory.set_slot(slot, Some(stack));
+        Ok(item.name)
+    }
+
+    /// Mana left: the Intelligence total less what abilities have spent.
+    pub(super) fn mana_left(&self) -> f32 {
+        let t = orvale_core::stats::totals(&self.profile);
+        self.vitals
+            .mana(t.get(orvale_core::stats::Stat::Intelligence))
     }
 
     /// Saves the player if the autosave interval has passed.

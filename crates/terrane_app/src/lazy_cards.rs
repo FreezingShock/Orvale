@@ -8,7 +8,9 @@
 //! far past `CARD_RANGE`, so a card is built long before the culler draws it; the gap between `ADD` and `DROP` stops a
 //! chunk on the line from remeshing back and forth. At rest every picture is the same as with the toggle off.
 
+use std::collections::HashSet;
 use std::sync::OnceLock;
+use terrane_core::ChunkPos;
 
 /// Build cards for a chunk whose box is closer than this (blocks).
 pub const ADD: f32 = 88.0;
@@ -35,16 +37,87 @@ pub fn box_dist2(p: &terrane_core::ChunkPos, eye: [f32; 3]) -> f32 {
 
 /// Whether a chunk at squared box distance `d2` should carry cards, given whether it has them now.
 pub fn wants(has: bool, d2: f32) -> bool {
-    if !enabled() {
+    wants_with(enabled(), has, d2)
+}
+
+fn wants_with(on: bool, has: bool, d2: f32) -> bool {
+    if !on {
         return true;
     }
     let r = if has { DROP } else { ADD };
     d2 < r * r
 }
 
+/// The finest chunks last built with cards (`has`), and those with no leaf cell at all (`plain`): a plain chunk's
+/// mesh is the same with or without cards, so crossing the range never remeshes it.
+#[derive(Default)]
+pub struct Carded {
+    has: HashSet<ChunkPos>,
+    plain: HashSet<ChunkPos>,
+}
+
+impl Carded {
+    pub fn contains(&self, p: &ChunkPos) -> bool {
+        self.has.contains(p)
+    }
+    pub fn is_plain(&self, p: &ChunkPos) -> bool {
+        self.plain.contains(p)
+    }
+    pub fn remove(&mut self, p: &ChunkPos) {
+        self.has.remove(p);
+        self.plain.remove(p);
+    }
+    /// Records how a chunk was just built: with cards (`near`), and whether it has any leaf cell (`leafy`).
+    pub fn set(&mut self, p: ChunkPos, near: bool, leafy: bool) {
+        if near {
+            self.has.insert(p);
+        } else {
+            self.has.remove(&p);
+        }
+        if leafy {
+            self.plain.remove(&p);
+        } else {
+            self.plain.insert(p);
+        }
+    }
+}
+
+/// Whether a chunk should be meshed again for the cards: it crossed the range, it has leaves, and, for a chunk
+/// that would lose its cards, the world is not busy (dropping only gives memory back, so it waits for a quiet
+/// moment instead of competing with chunks the eye is flying towards).
+pub fn flips(carded: &Carded, p: &ChunkPos, d2: f32, busy: bool) -> bool {
+    flips_with(enabled(), carded, p, d2, busy)
+}
+
+fn flips_with(on: bool, carded: &Carded, p: &ChunkPos, d2: f32, busy: bool) -> bool {
+    if !on || p.lod != 0 || carded.is_plain(p) {
+        return false;
+    }
+    let has = carded.contains(p);
+    let want = wants_with(on, has, d2);
+    want != has && !(has && busy)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chunk_without_leaves_never_flips_and_a_drop_waits_while_busy() {
+        let p = ChunkPos::new(0, 0, 0, 0);
+        let mut c = Carded::default();
+        c.set(p, true, true);
+        let far = (DROP + 10.0) * (DROP + 10.0);
+        assert!(flips_with(true, &c, &p, far, false));
+        assert!(!flips_with(true, &c, &p, far, true));
+        c.set(p, false, true);
+        assert!(
+            flips_with(true, &c, &p, 0.0, true),
+            "an add is never held back"
+        );
+        c.set(p, false, false);
+        assert!(!flips_with(true, &c, &p, 0.0, false));
+    }
 
     #[test]
     fn the_range_the_culler_draws_is_inside_the_range_cards_are_built() {

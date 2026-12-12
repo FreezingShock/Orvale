@@ -849,6 +849,32 @@ pub fn draw_held(
     m
 }
 
+/// Where `draw_held` puts a held item on a figure (third person), without drawing it.
+pub fn held_world_matrix(stack: &Stack, arm: Mat4, unit: f32, beat: &Beat) -> Mat4 {
+    held_matrix(&held_mesh(stack), arm, unit, None, 0.0, beat)
+}
+
+/// The point of a held item (the top of its model: a blade's tip) and the unit direction from its grip to that point,
+/// placed by `m` (the matrix `draw_held` returns), in world blocks. Particles run from here (edge sparks, ability bursts).
+pub fn held_tip(stack: &Stack, m: Mat4) -> (Vec3, Vec3) {
+    let held = held_mesh(stack);
+    let grip = m.transform_point3(held.grip);
+    let Some(b) = held
+        .boxes
+        .iter()
+        .max_by(|a, b| a.max[1].total_cmp(&b.max[1]))
+    else {
+        return (grip, Vec3::Y);
+    };
+    let top = Vec3::new(
+        (b.min[0] + b.max[0]) * 0.5,
+        b.max[1],
+        (b.min[2] + b.max[2]) * 0.5,
+    );
+    let tip = m.transform_point3(top);
+    (tip, (tip - grip).normalize_or(Vec3::Y))
+}
+
 /// The colour a slash trail fades toward: the warm cream of the lamp glow, so the trail reads as light on the blade.
 const TRAIL_RGB: [u8; 3] = [0xFD, 0xFC, 0xC1];
 
@@ -1213,6 +1239,7 @@ mod tests {
             "orvale:ember",
             "orvale:pearl",
             "orvale:honeycomb",
+            "orvale:wheat_seeds",
         ] {
             forged.push(mat(k));
         }
@@ -1249,5 +1276,163 @@ mod tests {
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
         enc.write_header().unwrap().write_image_data(&img).unwrap();
+    }
+}
+
+/// The companion at your side as the world draws it: its motion (`crate::follow`) and its model, built once per
+/// companion and kept until another takes its place.
+#[derive(Default)]
+pub struct Pet {
+    pub follow: crate::follow::Follow,
+    /// The item key, its model's boxes and open faces, and the middle of its bounds (model units).
+    mesh: Option<(&'static str, Rc<DropMesh>, Vec3)>,
+}
+
+/// Block edge of the companion model at the two sizes. A companion fits a unit box, so this is its size in blocks.
+pub const PET_SIZE: f32 = 0.46;
+pub const PET_SIZE_SMALL: f32 = 0.32;
+/// Closer to the eye than this, the companion is not drawn, so it never fills the screen as the camera passes it.
+const PET_NEAR: f32 = 0.45;
+
+impl Pet {
+    /// Draws the companion `key` (or nothing, and forgets its place, for `None`). `eye` is the player's eye, `fwd` the
+    /// view direction, `cam` the camera, `now` a clock in seconds.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(
+        &mut self,
+        frame: &mut Frame,
+        key: Option<&'static str>,
+        show: orvale_core::gameplay::companion::Show,
+        eye: Vec3,
+        fwd: Vec3,
+        cam: Vec3,
+        now: f32,
+    ) {
+        let Some(key) = key.filter(|_| show.visible) else {
+            self.follow.reset();
+            return;
+        };
+        if self.mesh.as_ref().map(|m| m.0) != Some(key) {
+            let stack = Stack::Gear(orvale_core::gameplay::item::Gear::new(key));
+            let mesh = drop_mesh(&stack);
+            let (lo, hi) = item_look::bounds(&item_look::of(&stack).pieces);
+            let mid = (Vec3::from_array(lo) + Vec3::from_array(hi)) * 0.5;
+            self.mesh = Some((key, mesh, mid));
+        }
+        let Some((_, mesh, mid)) = self.mesh.as_ref() else {
+            return;
+        };
+        let size = if show.small { PET_SIZE_SMALL } else { PET_SIZE };
+        let spec = crate::follow::Spec {
+            side: if show.right { 0.85 } else { -0.85 },
+            bob: if show.bob { 0.07 } else { 0.0 },
+            // The smaller one rides a little higher, nearer the shoulder.
+            up: if show.small { -0.28 } else { -0.38 },
+            ..crate::follow::Spec::default()
+        };
+        let target = crate::follow::anchor(eye, fwd, &spec);
+        let face = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or(Vec3::Z);
+        let (at, yaw) = self.follow.step(target, face, now, &spec);
+        if at.distance(cam) < PET_NEAR {
+            return;
+        }
+        // A slight nod with the bob, so it floats rather than slides on a rail.
+        let tilt = if show.bob {
+            0.06 * (now * 2.1 + 0.9).cos()
+        } else {
+            0.0
+        };
+        let m = Mat4::from_translation(at)
+            * Mat4::from_rotation_y(yaw)
+            * Mat4::from_rotation_x(tilt)
+            * Mat4::from_scale(Vec3::splat(size))
+            * Mat4::from_translation(-*mid);
+        frame.boxes_faces(Layer::World, m, &mesh.boxes, Some(&mesh.open), 255);
+    }
+}
+
+/// `cargo test --release -p terrane_app pet_sheet -- --ignored`: every companion from the front, three-quarter, side
+/// and back, at 192 pixels each, one row per companion, written to `PET_SHEET` (default `/tmp/pet_sheet.png`). For
+/// reviewing the models, not a check.
+#[cfg(test)]
+mod pet_sheet {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn pet_sheet() {
+        const PX: usize = 192;
+        let views = [0.0f32, 0.7, FRAC_PI_2, std::f32::consts::PI];
+        let all = orvale_core::gameplay::companion::ALL;
+        let (w, h) = (PX * views.len(), PX * all.len());
+        let mut img = vec![0u8; w * h * 4];
+        for (row, c) in all.iter().enumerate() {
+            let look = item_look::of(&Stack::Gear(orvale_core::gameplay::item::Gear::new(c.key)));
+            let bx = boxes(&look);
+            for (col, yaw) in views.iter().enumerate() {
+                let v = View {
+                    yaw: *yaw,
+                    pitch: 0.25,
+                    roll: 0.0,
+                    fill: 0.86,
+                };
+                let pic = icon_bake::bake(&bx, PX, v, None);
+                for y in 0..PX {
+                    for x in 0..PX {
+                        let s = (y * PX + x) * 4;
+                        let d = ((row * PX + y) * w + col * PX + x) * 4;
+                        let a = pic[s + 3] as u32;
+                        // Over the night panel colour, so the shade reads as it does in the book.
+                        let bg = [0x2Au32, 0x2F, 0x43];
+                        for i in 0..3 {
+                            img[d + i] = ((pic[s + i] as u32 * a + bg[i] * (255 - a)) / 255) as u8;
+                        }
+                        img[d + 3] = 255;
+                    }
+                }
+            }
+        }
+        let path = std::env::var("PET_SHEET").unwrap_or_else(|_| "/tmp/pet_sheet.png".into());
+        let f = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+        let mut enc = png::Encoder::new(f, w as u32, h as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&img).unwrap();
+    }
+}
+
+/// `cargo test --release -p terrane_app pet_bench -- --ignored --nocapture`: the cost of drawing the companion for a
+/// frame (the follow step and its triangles), for each companion. For the perf rule, not a check.
+#[cfg(test)]
+mod pet_bench {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn pet_bench() {
+        let show = orvale_core::gameplay::companion::Show::default();
+        for c in orvale_core::gameplay::companion::ALL {
+            let mut pet = Pet::default();
+            let mut frame = Frame::default();
+            let n = 20_000;
+            let t = std::time::Instant::now();
+            let mut tris = 0;
+            for i in 0..n {
+                frame.clear();
+                let x = i as f32 * 0.05;
+                pet.draw(
+                    &mut frame,
+                    Some(c.key),
+                    show,
+                    Vec3::new(x, 60.0, 0.0),
+                    Vec3::X,
+                    Vec3::new(x - 4.0, 61.0, 0.0),
+                    i as f32 / 60.0,
+                );
+                tris = frame.world.len() / 3;
+            }
+            let us = t.elapsed().as_secs_f64() * 1e6 / n as f64;
+            println!("pet_bench {:24} {:5} tris {:6.2} us/frame", c.key, tris, us);
+        }
     }
 }

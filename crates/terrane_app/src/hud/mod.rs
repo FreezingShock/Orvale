@@ -229,6 +229,9 @@ pub struct Hud {
     /// The player's health, copied in by the app each frame (see `orvale_core::health`). The bar and the red
     /// screen edge read it.
     pub vitals: orvale_core::health::Vitals,
+    /// Items waiting out an ability cooldown: the item key and the share of the cooldown left (1 just used, 0 ready).
+    /// The hotbar shades each such item's cell from the bottom by that share.
+    pub cooldowns: Vec<(&'static str, f32)>,
     /// Sounds the Hud asks for this frame (a pickup, a drop, a Pack or book change). The app drains them each frame and
     /// plays them, so the Hud itself never touches audio.
     pub cues: Vec<orvale_core::sound::Event>,
@@ -268,6 +271,11 @@ pub struct Hud {
     pub preview: preview::Preview,
     /// Hides the HUD. Set in capture mode for every preset that is not a `hud_*` one, so the scenery shots stay as they were.
     pub hidden: bool,
+    /// A sleep's fade over the whole screen, 0 (none) to 1 (full night shade), and its colour. Set by the app each frame.
+    pub sleep_fade: f32,
+    pub sleep_shade: [u8; 3],
+    /// The line under a sleep's fade while the sleeper lies down (how to get up). Empty for none.
+    pub sleep_hint: &'static str,
     /// When resting drops next look for a neighbour to merge with (`merge_drops`), on the app clock.
     merge_at: f32,
     /// Sample drops a capture asked for, as (eye, forward), waiting until the terrain under them has arrived.
@@ -448,6 +456,18 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
     ] {
         let _ = profile.talismans.insert(Gear::new(key));
     }
+    // A Companions pen with a levelled fox at your side (the Hearthbook's Companions page).
+    for (key, xp) in [
+        ("orvale:ember_fox", 5200),
+        ("orvale:cairn_owl", 900),
+        ("orvale:hearth_cat", 2400),
+        ("orvale:ridge_wolf", 300),
+        ("orvale:meadow_bee", 0),
+    ] {
+        let _ = profile.companions.insert(Gear::new(key));
+        profile.companions.set_xp(key, xp);
+    }
+    profile.companions.set_active("orvale:ember_fox");
     hud.demo_drops = drops.then_some((eye, forward));
 }
 
@@ -1309,6 +1329,7 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
                     if let Some(stack) = shown {
                         let pick = if sel { 0.08 } else { 0.0 };
                         paint_stack(p, r, stack, scale * (1.0 + pick));
+                        cooldown_shade(p, r, stack, &hud.cooldowns);
                     }
                 });
                 if hovered == Some(k) {
@@ -1320,6 +1341,28 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
             // The sliding frame is drawn last, so it stays visible over the cells it passes.
             hotbar::paint_frame(&p, bar, hud.hotbar_motion.slide(), &look);
         });
+}
+
+/// An item still on an ability cooldown: its cell shaded from the bottom in the blue-purple shade (never black) by
+/// the share of the cooldown left, as Minecraft shades an ender pearl.
+fn cooldown_shade(p: &Painter, r: Rect, stack: &Stack, cooldowns: &[(&'static str, f32)]) {
+    let Stack::Gear(g) = stack else {
+        return;
+    };
+    let Some(&(_, left)) = cooldowns.iter().find(|(k, _)| *k == g.item) else {
+        return;
+    };
+    if left <= 0.0 {
+        return;
+    }
+    let inner = r.shrink(3.0);
+    let top = inner.max.y - inner.height() * left.clamp(0.0, 1.0);
+    let shade = orvale_core::theme::SHADE;
+    p.rect_filled(
+        Rect::from_min_max(pos2(inner.min.x, top), inner.max),
+        0.0,
+        Color32::from_rgba_unmultiplied(shade[0], shade[1], shade[2], 150),
+    );
 }
 
 /// The hotbar drawn under the glass while the Pack is open. It is blurred with the rest of the screen, so it draws the
@@ -1419,7 +1462,7 @@ pub fn show(
     arm_demo(hud, profile, screen);
     if !hud.under_glass {
         show_hotbar(ctx, hud, profile);
-        // Health is the app's Vitals; mana is not tracked yet, so its bar reads full at its total.
+        // Health and mana are the app's Vitals; mana is spent by sword abilities and comes back over time.
         use orvale_core::stats::{colour as stat_colour, totals, Stat};
         let t = totals(profile);
         let max = orvale_core::health::max_health(&t);
@@ -1447,7 +1490,7 @@ pub fn show(
                 colour: stat_colour(Stat::Defense),
             },
             health::Bar {
-                current: mana,
+                current: hud.vitals.mana(mana),
                 max: mana,
                 icon: Stat::Intelligence.icon(),
                 fill: [0x2E, 0xC4, 0xCC],
@@ -1479,6 +1522,30 @@ pub fn show(
             egui::FontId::proportional(15.0),
             egui::Color32::from_rgba_unmultiplied(0xFF, 0x7A, 0x6A, alpha),
         );
+    }
+    // A sleep darkens the whole screen, HUD and all, into the night shade, with a quiet line on how to get up.
+    if hud.sleep_fade > 0.0 || !hud.sleep_hint.is_empty() {
+        let p = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("sleep_fade"),
+        ));
+        let [r, g, b] = hud.sleep_shade;
+        let a = (hud.sleep_fade.clamp(0.0, 1.0) * 255.0) as u8;
+        p.rect_filled(
+            screen,
+            0.0,
+            egui::Color32::from_rgba_unmultiplied(r, g, b, a),
+        );
+        if !hud.sleep_hint.is_empty() {
+            let shown = (1.0 - hud.sleep_fade * 0.6).clamp(0.0, 1.0);
+            p.text(
+                egui::pos2(screen.center().x, screen.bottom() - 156.0),
+                egui::Align2::CENTER_BOTTOM,
+                hud.sleep_hint,
+                egui::FontId::proportional(16.0),
+                egui::Color32::from_rgba_unmultiplied(0xF2, 0xE6, 0xCC, (shown * 220.0) as u8),
+            );
+        }
     }
     // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
@@ -1903,12 +1970,13 @@ fn pouch_shift(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Slot) 
                 return false;
             };
             if !slots::pouch_takes(profile, &stack) {
-                // A talisman with the pouch full stays put (it does not jump rows instead), and the pouch says it is full.
-                let talisman = matches!(&stack, Stack::Gear(g) if orvale_core::gameplay::talisman::is_talisman(g));
-                if talisman {
+                // A piece of the pouch's kind with the pouch full stays put (it does not jump rows instead), and the
+                // pouch says it is full.
+                let kind = matches!(&stack, Stack::Gear(g) if profile.pouch_accepts(g));
+                if kind {
                     hud.pouch_refused = Some(ctx.input(|i| i.time));
                 }
-                return talisman;
+                return kind;
             }
             let Some(at) = slots::to_pouch(profile, slot) else {
                 return false;
@@ -2101,16 +2169,20 @@ pub fn prefix_demo(profile: &mut Profile) {
     }
 }
 
-/// Enchanted gear for the `hud_tip_enchant` captures: a sword with three enchants (each with its text, one Gilded) in
-/// bag slot 4, and a helmet with five (the names run on in rows) in slot 5.
+/// Enchanted gear for the `hud_tip_enchant` captures: a sword with seven enchants (one past the table cap, one at it,
+/// one Gilded) in bag slot 4, and a helmet with five (one Pact) in slot 5.
 pub fn enchant_demo(profile: &mut Profile) {
     use orvale_core::gameplay::enchant::{sort, Enchantment};
     let pieces: [(&'static str, &[(&'static str, u8)]); 2] = [
         (
             "orvale:azure_sword",
             &[
-                ("orvale:keenedge", 5),
-                ("orvale:bloodletter", 3),
+                ("orvale:keenedge", 6),
+                ("orvale:bloodletter", 5),
+                ("orvale:truesight", 2),
+                ("orvale:flurry", 3),
+                ("orvale:siphon", 1),
+                ("orvale:longarm", 1),
                 ("orvale:kingsbane", 2),
             ],
         ),
@@ -2446,7 +2518,7 @@ fn pouch_landed(d: &mut Drag, profile: &Profile) {
     let Phase::Land(to) = d.phase else { return };
     if matches!(to, Slot::Pouch | Slot::PouchItem(_)) {
         if let Stack::Gear(g) = &d.stack {
-            if let Some(i) = profile.talismans.items().iter().position(|t| t == g) {
+            if let Some(i) = profile.pouch_items().iter().position(|t| t == g) {
                 d.phase = Phase::Land(Slot::PouchItem(i));
             }
         }

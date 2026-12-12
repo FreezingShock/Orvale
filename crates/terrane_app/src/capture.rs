@@ -430,6 +430,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The bed lab (TERRANE_BED_LAB=1): sixteen beds, a wall of every wool and a bed in a room.
+        if base == "bed_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::beds::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         // The door lab (TERRANE_DOOR_LAB=1): the eight woods, a double door and an open door.
         if base == "door_lab" {
             let rest = &name[base.len()..];
@@ -580,14 +596,16 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "fps_ram"
             | "fps_compact"
             | "fps_full" => {
-                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+                // The capture presets are placed round the origin, which is the spawn on mainland seeds (seed 7 is one).
+                let (eye, yaw, pitch) = orvale_core::village::spawn_view([0.0, 0.0], ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
             // The sky and season views share the start view; their own arm keeps this list from conflicting.
             "time_panel" | "season_spring" | "season_summer" | "season_autumn"
             | "season_winter" | "sky_dawn" | "sky_noon" | "sky_golden" | "sky_dusk"
             | "sky_night" => {
-                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+                // The capture presets are placed round the origin, which is the spawn on mainland seeds (seed 7 is one).
+                let (eye, yaw, pitch) = orvale_core::village::spawn_view([0.0, 0.0], ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
             // The skill button line on its pad east of the plaza: the whole row, then two buttons close up.
@@ -774,6 +792,20 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
             ),
+            // Creatures on the plaza paving, put down ahead of the camera each frame (`App::stage_creatures`): a
+            // row of every fleece with one grazing and one shorn, and one hurt with its bar and a crit number (seed 7).
+            // `TERRANE_MOB_LOD=0` draws them on the coarse model, to judge it up close.
+            // Zombies and skeletons, posed mid-attack with an arrow in the air; add `+night` for the night.
+            "mob_hostiles" | "mob_fight" => (
+                Vec3::new(0.0, ground + 2.2, -16.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.06,
+            ),
+            "mob_sheep" | "mob_sheep_hurt" => (
+                Vec3::new(0.0, ground + 3.0, -16.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.28,
+            ),
             "hud_pack"
             | "hud_creative"
             | "hud_creative_pack"
@@ -797,6 +829,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_tip_prefix_cloak"
             | "hud_tip_armour"
             | "hud_tip_sword"
+            | "hud_tip_ability"
             | "hud_tip_chest"
             | "hud_tip_bar"
             | "hud_tip_stats"
@@ -847,6 +880,14 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             // The lineup east of the plaza tree, each dwarf holding a forged tool or material. The `combat_*` rows
             // (keyed moves frozen through a stroke, see app::character::showcase) stand in the same spot.
+            // `ability_<name>_<pct>`: one dwarf playing a sword ability, frozen that far through it, with its particles
+            // (see app::character::ability_preview), from far enough back that a crescent or a dash has room to cross.
+            // Open ground south of the village on seed 7, looking north.
+            n if n.starts_with("ability_") => (
+                Vec3::new(-6.0, ground + 3.6, 42.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.3,
+            ),
             n if n.starts_with("combat_") => (
                 Vec3::new(5.0, ground + 2.4, 17.0),
                 -std::f32::consts::FRAC_PI_2,
@@ -990,7 +1031,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // The title panorama with the camera turned to a fixed yaw in degrees (`title_yaw_90+title`). One shot
             // per side, so a check sees every direction the title camera can face (see `title_yaw` in frame.rs).
             turn if turn.starts_with("title_yaw_") => {
-                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+                // The capture presets are placed round the origin, which is the spawn on mainland seeds (seed 7 is one).
+                let (eye, yaw, pitch) = orvale_core::village::spawn_view([0.0, 0.0], ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
             // The rarity mockups: `hud_rarity_hotbar_<look>` stands where the hotbar presets do, and

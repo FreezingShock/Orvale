@@ -33,8 +33,10 @@ fn spawn_biome_covers_the_plaza_and_its_surroundings() {
         let reach = lm.radius * lm.kind.blend_flat() + SPAWN_ZONE;
         let g = Generator::new(Arc::new(WorldPlan::new(seed)));
         let mut tested = 0;
-        for z in (-120i32..=120).step_by(4) {
-            for x in (-120i32..=120).step_by(4) {
+        // Sample round the plaza's centre, which is the origin on most seeds and a mainland site on others.
+        for dz in (-120i32..=120).step_by(4) {
+            for dx in (-120i32..=120).step_by(4) {
+                let (x, z) = (lm.x + dx, lm.z + dz);
                 if lm.rim_distance(x as f32, z as f32) > reach {
                     continue;
                 }

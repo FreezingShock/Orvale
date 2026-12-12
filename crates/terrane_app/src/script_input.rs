@@ -27,9 +27,13 @@
 //!   log [label]                   a line of state (pack, chat, menu, selected slot) in the report
 //!   expect count <item> <n>       the bag holds exactly n of <item>
 //!   expect pouch <n>              the pouch in the book holds exactly n pieces
+//!   expect side <item|none>       the piece picked in the book's second pen (at the player's side)
 //!   expect pack|chat|menu open|closed
 //!   expect selected <slot>        the hotbar slot picked, 0 to 8
 //!   give <item> <n>               put n of <item> in the bag, as a pickup would (setup for a check)
+//!   side <item>                   put one <item> in the book's second pen and bring it to the player's side
+//!   wield <item>                  put one <item> (gear or material) on the selected hotbar key, replacing what was there
+//!   expect mana <min> <max>       the player's mana left is within min and max
 //!   collect <item> <n>            count n of <item> in the Collections, as a break would (a tier claimed shows its card)
 //!   expect card open|closed       the collection unlock card is on screen and armed for a click or the book key
 //!   quit                          end the run here
@@ -62,6 +66,10 @@ pub enum Check {
     Pouch {
         n: usize,
     },
+    /// The piece picked in the book's second pen (the one at the player's side) is the item key (`none` for nobody).
+    Side {
+        item: String,
+    },
     /// The bag slot `n` holds the item key (`none` for empty). Bag slots run 0 to 35; 0 to 8 are the hotbar's.
     SlotBag {
         n: usize,
@@ -91,6 +99,8 @@ pub enum Check {
     Book(bool),
     Chat(bool),
     Menu(bool),
+    /// The fullscreen world map: open or closed.
+    Map(bool),
     /// The collection unlock card is on screen and armed.
     Card(bool),
     /// The debug plate's preset: `fps`, `compact` or `full` (F3 steps through them).
@@ -132,6 +142,11 @@ pub enum Check {
     Chunks(usize),
     /// The player's health is within `min` and `max` (inclusive).
     Health {
+        min: f32,
+        max: f32,
+    },
+    /// The player's mana left is within `min` and `max` (inclusive).
+    Mana {
         min: f32,
         max: f32,
     },
@@ -179,6 +194,10 @@ pub enum Act {
         /// A reforge prefix's bare name, e.g. `swift`, for gear.
         prefix: Option<String>,
     },
+    /// Puts one of the item on the selected hotbar key.
+    Wield(String),
+    /// Puts one of the item in the book's second pen and brings it to the player's side.
+    Side(String),
     /// Counts `n` of the item in the Collections, as breaking its block would.
     Collect {
         item: String,
@@ -663,6 +682,7 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "chat", s] => ops.push(Op::Act(Act::Expect(Check::Chat(open(s)?)))),
         ["expect", "card", s] => ops.push(Op::Act(Act::Expect(Check::Card(open(s)?)))),
         ["expect", "menu", s] => ops.push(Op::Act(Act::Expect(Check::Menu(open(s)?)))),
+        ["expect", "map", s] => ops.push(Op::Act(Act::Expect(Check::Map(open(s)?)))),
         ["expect", "debug", s] if matches!(*s, "fps" | "compact" | "full") => {
             ops.push(Op::Act(Act::Expect(Check::Debug(s.to_string()))))
         }
@@ -687,6 +707,12 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             min: num(min)?,
             max: num(max)?,
         }))),
+        ["expect", "mana", min, max] => ops.push(Op::Act(Act::Expect(Check::Mana {
+            min: num(min)?,
+            max: num(max)?,
+        }))),
+        ["wield", item] => ops.push(Op::Act(Act::Wield(item.to_string()))),
+        ["side", item] => ops.push(Op::Act(Act::Side(item.to_string()))),
         ["expect", "world_threads", n] => {
             ops.push(Op::Act(Act::Expect(Check::WorldThreads(num::<usize>(n)?))))
         }
@@ -699,6 +725,9 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "pos", x, y, z, tol] => ops.push(Op::Act(Act::Expect(Check::Pos {
             at: [num(x)?, num(y)?, num(z)?],
             tol: num(tol)?,
+        }))),
+        ["expect", "side", item] => ops.push(Op::Act(Act::Expect(Check::Side {
+            item: none_or(item),
         }))),
         ["expect", "slot", "bag", n, item] => {
             let n: usize = num(n)?;

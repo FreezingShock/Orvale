@@ -536,6 +536,30 @@ fn pattern(
                 out.rgb = mul(a1, lean(0.95 + 0.1 * run));
             }
         }
+        Pattern::Wool => {
+            let row = ty / 3;
+            let ry = ((ty % 3) + 3) % 3;
+            let off = if row & 1 == 1 { 2 } else { 0 };
+            let rx = (((tx + off) % 4) + 4) % 4;
+            // Each stitch is a soft loop: its middle two columns are lit toward the top, its sides lean darker.
+            let mut k = match (rx, ry) {
+                (1 | 2, 2) => 1.10,
+                (1 | 2, 1) => 1.03,
+                (1 | 2, _) => 0.95,
+                (_, 2) => 0.97,
+                _ => 0.90,
+            };
+            k *= steps(blot(t, 4, s + 232), 3.0, 0.96, 1.04);
+            let h = th(tx, ty, s + 231);
+            k *= 0.96 + 0.08 * h;
+            out.rgb = mul(base, lean(k));
+            if (rx == 0 || rx == 3) && ry == 0 {
+                out.rgb = mul(a1, lean(0.96 + 0.08 * h));
+            }
+            if h > 0.965 {
+                out.rgb = a2;
+            }
+        }
     }
     out
 }

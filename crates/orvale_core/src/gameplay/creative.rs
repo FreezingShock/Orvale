@@ -75,6 +75,10 @@ pub fn is_item_state(id: BlockId) -> bool {
     if let Some((_, d)) = crate::doors::door_of(id) {
         return d.index() == 0;
     }
+    // A bed is its first shape (the east-facing foot); the others are what a placement makes.
+    if let Some((_, b)) = crate::beds::bed_of(id) {
+        return b.index() == 0;
+    }
     crate::models::attach_of(id).is_none_or(|a| a == Attach::Floor)
 }
 
@@ -82,7 +86,9 @@ pub fn is_item_state(id: BlockId) -> bool {
 pub const fn gear_category(layer: Layer) -> Category {
     match layer {
         Layer::Tool(_) | Layer::Break(_) => Category::Tools,
-        Layer::Armour(_) | Layer::Accessory(_) | Layer::Talisman => Category::Equipment,
+        Layer::Armour(_) | Layer::Accessory(_) | Layer::Talisman | Layer::Companion => {
+            Category::Equipment
+        }
     }
 }
 
@@ -94,6 +100,8 @@ pub fn block_category(name: &str) -> Category {
         | "grass_tuft" | "tall_grass" | "bush" | "mushroom" | "pebble" | "timber_frame"
         | "whitewash" | "tile" | "marble" => Category::Decor,
         "wheat" => Category::Food,
+        // A bed is furniture.
+        n if n.ends_with("_bed") => Category::Decor,
         _ => Category::Blocks,
     }
 }

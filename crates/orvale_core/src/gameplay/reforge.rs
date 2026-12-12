@@ -8,15 +8,72 @@ use super::rng::Rng;
 use crate::gameplay::action::Action;
 use crate::stats::Stat;
 
-/// The four gear categories a prefix can be written for. A prefix lists the categories it rolls on.
+/// The gear a prefix can be written for. A prefix lists the categories it rolls on. The four broad ones match
+/// `Category::of`; the narrow ones pick out one tool family, so a pickaxe roll never offers a fishing bonus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Category {
     /// A sword: the fight tool.
     Weapon,
-    /// A press tool or a break tool (pickaxe, axe, shovel, hoe).
+    /// Any press tool or break tool except the sword.
     Tool,
     Armour,
     Accessory,
+    /// Pickaxes: the Mine press tool and the pick break tool.
+    Mining,
+    /// Shovels.
+    Digging,
+    /// Axes: the Chop press tool and the axe break tool.
+    Chopping,
+    /// Hoes and the Forage press tool.
+    Farming,
+    /// Rods: the Fish press tool.
+    Fishing,
+}
+
+/// How rare a prefix is on the anvil wheel. A rarer grade comes up less often and carries more, or more specific,
+/// stats. Independent of the item's own rarity, which still sets the size of each bonus (`Bonus::by_rarity`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Grade {
+    Common,
+    Uncommon,
+    Rare,
+    Epic,
+    Legendary,
+}
+
+impl Grade {
+    /// Share of rolls for one prefix of this grade.
+    pub const fn weight(self) -> u32 {
+        match self {
+            Grade::Common => 12,
+            Grade::Uncommon => 9,
+            Grade::Rare => 6,
+            Grade::Epic => 3,
+            Grade::Legendary => 1,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Grade::Common => "Common",
+            Grade::Uncommon => "Uncommon",
+            Grade::Rare => "Rare",
+            Grade::Epic => "Epic",
+            Grade::Legendary => "Legendary",
+        }
+    }
+
+    /// The matching item rarity, for the tooltip colour.
+    pub fn rarity(self) -> super::rarity::Rarity {
+        use super::rarity::Rarity;
+        match self {
+            Grade::Common => Rarity::Common,
+            Grade::Uncommon => Rarity::Uncommon,
+            Grade::Rare => Rarity::Rare,
+            Grade::Epic => Rarity::Epic,
+            Grade::Legendary => Rarity::Legendary,
+        }
+    }
 }
 
 impl Category {
@@ -26,12 +83,33 @@ impl Category {
             Layer::Tool(Action::Fight) => Category::Weapon,
             Layer::Tool(_) | Layer::Break(_) => Category::Tool,
             Layer::Armour(_) => Category::Armour,
-            Layer::Accessory(_) | Layer::Talisman => Category::Accessory,
+            Layer::Accessory(_) | Layer::Talisman | Layer::Companion => Category::Accessory,
+        }
+    }
+
+    /// Whether gear of `layer` is in this category.
+    pub fn fits(self, layer: Layer) -> bool {
+        use terrane_core::registry::Tool;
+        match self {
+            Category::Weapon | Category::Tool | Category::Armour | Category::Accessory => {
+                Category::of(layer) == self
+            }
+            Category::Mining => {
+                matches!(layer, Layer::Tool(Action::Mine) | Layer::Break(Tool::Pick))
+            }
+            Category::Digging => matches!(layer, Layer::Break(Tool::Shovel)),
+            Category::Chopping => {
+                matches!(layer, Layer::Tool(Action::Chop) | Layer::Break(Tool::Axe))
+            }
+            Category::Farming => {
+                matches!(layer, Layer::Tool(Action::Forage) | Layer::Break(Tool::Hoe))
+            }
+            Category::Fishing => matches!(layer, Layer::Tool(Action::Fish)),
         }
     }
 }
 
-/// One stat a prefix adds. `by_rarity` is indexed by `Rarity as usize` (0 Common to 6 Divine), so a value for the
+/// One stat a prefix adds; a negative value is a trade-off. `by_rarity` is indexed by `Rarity as usize` (0 Common to 6 Divine), so a value for the
 /// rarity a prefixed piece has: a tier 1 piece with a prefix is Uncommon (index 1). Index 0 is never read.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bonus {
@@ -61,6 +139,10 @@ pub struct Prefix {
     pub name: &'static str,
     /// Relative share of rolls. Weight 14 comes up about twice as often as weight 7.
     pub weight: u32,
+    /// How rare the prefix is; `weight` is `grade.weight()`.
+    pub grade: Grade,
+    /// Its use case in one line, shown under the stats.
+    pub blurb: &'static str,
     pub kind: PrefixKind,
     /// Value at tier 1 and at tier 3, for `ToolSpeed` and `PerfectChance`. Tier 2 sits halfway between. Fractions:
     /// 0.15 is 15%. `Attribute` prefixes read `Bonus::by_rarity` instead and leave these at zero.
@@ -80,7 +162,7 @@ impl Prefix {
         match self.kind {
             PrefixKind::ToolSpeed => matches!(layer, Layer::Tool(_)),
             PrefixKind::PerfectChance => true,
-            PrefixKind::Attribute { categories, .. } => categories.contains(&Category::of(layer)),
+            PrefixKind::Attribute { categories, .. } => categories.iter().any(|c| c.fits(layer)),
         }
     }
 
@@ -173,28 +255,120 @@ mod tests {
     }
 
     #[test]
-    fn swift_and_keen_split_the_tool_wheel() {
+    fn swift_leads_the_tool_wheel_and_the_wheel_ends() {
         let tool = Layer::Tool(Action::Chop);
-        // Swift 14 and Keen 12, then the tool attribute prefixes (Quick, Wildwood, Cragged, Verge, Furrowed,
-        // Tidewise, Greenway, Glimmer): 92 in all.
-        assert_eq!(total_weight(tool), 92);
+        let total = total_weight(tool);
         assert_eq!(pick_prefix(tool, 0).map(|p| p.key), Some("orvale:swift"));
-        assert_eq!(pick_prefix(tool, 13).map(|p| p.key), Some("orvale:swift"));
-        assert_eq!(pick_prefix(tool, 14).map(|p| p.key), Some("orvale:keen"));
-        assert_eq!(pick_prefix(tool, 91).map(|p| p.key), Some("orvale:glimmer"));
-        assert_eq!(pick_prefix(tool, 92), None);
+        assert_eq!(pick_prefix(tool, 12).map(|p| p.key), Some("orvale:keen"));
+        assert!(pick_prefix(tool, total - 1).is_some());
+        assert_eq!(pick_prefix(tool, total), None);
     }
 
     #[test]
     fn tool_speed_does_not_roll_on_armour() {
         let cloak = Layer::Accessory(Trinket::Cloak);
-        // Keen 12 plus the accessory attribute prefixes: 70 in all. Swift never rolls here.
         let total = total_weight(cloak);
-        assert_eq!(total, 70);
         assert_eq!(pick_prefix(cloak, 0).map(|p| p.key), Some("orvale:keen"));
         assert!(
             (0..total).all(|roll| pick_prefix(cloak, roll).map(|p| p.key) != Some("orvale:swift"))
         );
+    }
+
+    #[test]
+    fn every_family_has_many_prefixes_across_grades() {
+        use terrane_core::registry::Tool;
+        let families = [
+            Layer::Tool(Action::Fight),
+            Layer::Break(Tool::Pick),
+            Layer::Break(Tool::Shovel),
+            Layer::Break(Tool::Axe),
+            Layer::Break(Tool::Hoe),
+            Layer::Tool(Action::Fish),
+            Layer::Armour(crate::gameplay::item::Armour::Helmet),
+            Layer::Accessory(Trinket::Cloak),
+        ];
+        for layer in families {
+            let rolls: Vec<_> = data::PREFIXES
+                .iter()
+                .filter(|p| p.applies_to(layer))
+                .collect();
+            assert!(
+                rolls.len() >= 8,
+                "{layer:?} has only {} prefixes",
+                rolls.len()
+            );
+            for grade in [Grade::Common, Grade::Uncommon, Grade::Rare, Grade::Epic] {
+                assert!(
+                    rolls.iter().any(|p| p.grade == grade),
+                    "{layer:?} has no {grade:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn tool_prefixes_stay_on_their_tool() {
+        use terrane_core::registry::Tool;
+        let vein = data::prefix("orvale:veinseeker").unwrap();
+        assert!(vein.applies_to(Layer::Break(Tool::Pick)));
+        assert!(vein.applies_to(Layer::Tool(Action::Mine)));
+        assert!(!vein.applies_to(Layer::Break(Tool::Axe)));
+        assert!(!vein.applies_to(Layer::Tool(Action::Fish)));
+        let tide = data::prefix("orvale:tidewise").unwrap();
+        assert!(tide.applies_to(Layer::Tool(Action::Fish)));
+        assert!(!tide.applies_to(Layer::Break(Tool::Pick)));
+    }
+
+    #[test]
+    fn weight_follows_grade_and_every_prefix_has_a_use() {
+        for prefix in data::PREFIXES {
+            assert_eq!(prefix.weight, prefix.grade.weight(), "{}", prefix.key);
+            assert!(!prefix.blurb.is_empty(), "{} has no use case", prefix.key);
+        }
+    }
+
+    #[test]
+    fn no_two_prefixes_share_a_bonus_set() {
+        let mut seen: Vec<(Vec<String>, Vec<String>)> = Vec::new();
+        for prefix in data::PREFIXES {
+            if let PrefixKind::Attribute {
+                categories,
+                bonuses,
+            } = prefix.kind
+            {
+                let mut c: Vec<String> = categories.iter().map(|c| format!("{c:?}")).collect();
+                let mut b: Vec<String> = bonuses
+                    .iter()
+                    .map(|b| format!("{:?}{}", b.stat, b.by_rarity[1] > 0.0))
+                    .collect();
+                c.sort();
+                b.sort();
+                assert!(
+                    !seen.contains(&(c.clone(), b.clone())),
+                    "{} repeats another prefix",
+                    prefix.key
+                );
+                seen.push((c, b));
+            }
+        }
+    }
+
+    #[test]
+    fn trade_offs_only_on_uncommon_and_up() {
+        for prefix in data::PREFIXES {
+            if let PrefixKind::Attribute { bonuses, .. } = prefix.kind {
+                let minus = bonuses.iter().any(|b| b.by_rarity[1] < 0.0);
+                let plus = bonuses.iter().any(|b| b.by_rarity[1] > 0.0);
+                assert!(plus, "{} gives nothing", prefix.key);
+                if minus {
+                    assert!(
+                        prefix.grade > Grade::Common,
+                        "{}: Common prefixes have no catch",
+                        prefix.key
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -229,10 +403,13 @@ mod tests {
                         "{} sets Common, which is never read",
                         prefix.key
                     );
-                    assert!(bonus.by_rarity[1..].iter().all(|v| *v >= 0.0));
+                    let sign = bonus.by_rarity[1].signum();
+                    assert!(bonus.by_rarity[1..].iter().all(|v| v.signum() == sign));
                     assert!(
-                        bonus.by_rarity[1..].windows(2).all(|w| w[0] <= w[1]),
-                        "{} must not fall as rarity rises",
+                        bonus.by_rarity[1..]
+                            .windows(2)
+                            .all(|w| w[0].abs() <= w[1].abs()),
+                        "{} must not shrink as rarity rises",
                         prefix.key
                     );
                 }
@@ -274,10 +451,9 @@ mod tests {
 
     #[test]
     fn rolls_land_on_prefixes_in_proportion_to_weight() {
-        // Swift has weight 14 of 92 on the tool wheel, so about 15% of rolls should be Swift.
         let layer = Layer::Tool(Action::Chop);
         let total = total_weight(layer);
-        let expected = 14.0 / 92.0;
+        let expected = f64::from(Grade::Common.weight()) / f64::from(total);
         let mut rng = Rng::new(1234);
         let trials = 20_000;
         let swift = (0..trials)

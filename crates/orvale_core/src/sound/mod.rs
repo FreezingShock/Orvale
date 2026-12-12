@@ -8,8 +8,11 @@
 //! heel and toe, left and right, a step up a stair, a scuff when stopping, a push-off on a jump. Plants at the legs,
 //! water at the feet and worn armour each add a layer on top (`Brush`, `Wade`, `Jingle`). Every sound is cached in
 //! `cache` in a few variants, and playback never picks the same variant twice running, so nothing repeats exactly.
-//! `events` maps game events to the interface sounds in `ui`.
+//! `events` maps game events to the interface sounds in `ui`, and `ambient` plays the place: wind, leaves, water and
+//! cave air under everything, with birds, crickets, frogs and drips by biome, hour and season.
+pub mod ambient;
 pub mod cache;
+pub mod creatures;
 pub mod events;
 pub mod limit;
 /// The output device. Real output with the `playback` feature; a silent stub without it.
@@ -25,6 +28,8 @@ use terrane_core::block::AIR;
 use terrane_core::registry::Material;
 use voices::Touch;
 
+pub use ambient::{scan, Ambience, Bed, Scene, Spot, Surround};
+pub use creatures::Creature;
 pub use events::{sound_for, Event};
 pub use steps::{Cue, Footsteps, Gait};
 pub use synth::RATE;
@@ -172,12 +177,18 @@ pub enum Sound {
     Jingle,
     /// Air past the body: a jump in mid-air.
     Whoosh,
+    /// A bed of the place's sound (wind, leaves, water, cave air), from `ambient`.
+    Bed(Bed),
+    /// A spot sound of the place (a bird, a cricket, a drip), from `ambient`.
+    Spot(Spot),
     /// A button press: a soft stone thunk under a chime pitched per button (0 to 5, `buttons::Skill::index`).
     Press(u8),
     /// A press the player could not pay for: a dull low knock, no chime.
     Refused,
     /// An interface sound from `ui`, usually reached through `events::sound_for`.
     Ui(Ui),
+    /// A creature's call, hurt or death, or a bow and arrow, from `creatures`. Played where the creature is.
+    Creature(Creature),
 }
 
 /// The chime of each button, low to high along the line: a major pentatonic run from A4.
@@ -205,6 +216,9 @@ const K_WADE: usize = 104;
 const K_JINGLE: usize = 105;
 const K_WHOOSH: usize = 106;
 const K_UI: usize = 112;
+const K_BED: usize = 160;
+const K_SPOT: usize = 168;
+const K_CREATURE: usize = 178;
 
 impl Sound {
     /// Which sound this is. Two sounds with the same key are the same sound, for the limits in `limit`.
@@ -223,6 +237,9 @@ impl Sound {
             Sound::Jingle => K_JINGLE,
             Sound::Whoosh => K_WHOOSH,
             Sound::Ui(u) => K_UI + u.index(),
+            Sound::Bed(b) => K_BED + b as usize,
+            Sound::Spot(sp) => K_SPOT + sp as usize,
+            Sound::Creature(c) => K_CREATURE + c as usize,
         }
     }
 
@@ -283,7 +300,10 @@ impl Sound {
             Sound::Wade => voices::wade(),
             Sound::Jingle => voices::jingle(),
             Sound::Whoosh => voices::whoosh(),
+            Sound::Bed(b) => ambient::bed_parts(b),
+            Sound::Spot(sp) => ambient::spot_parts(sp),
             Sound::Ui(u) => u.parts(),
+            Sound::Creature(c) => c.parts(),
             Sound::Press(i) => {
                 let hz = PRESS_HZ[(i as usize).min(5)];
                 vec![
@@ -361,9 +381,11 @@ pub fn clip(sound: Sound, seed: u64) -> Vec<f32> {
         Sound::Wade => (0.6, 1.0),
         Sound::Jingle => (0.7, 1.0),
         Sound::Whoosh => (0.7, 1.0),
+        Sound::Bed(_) | Sound::Spot(_) => (1.0, 1.0),
         Sound::Press(_) => (0.5, 1.0),
         Sound::Refused => (0.4, 1.0),
         Sound::Ui(_) => (0.9, 1.0),
+        Sound::Creature(_) => (1.0, 1.0),
     };
     render(&parts, &mut rng, gain, decay)
 }
@@ -510,6 +532,27 @@ const BUTTON_NAMES: [&str; 7] = [
 /// The body's own sounds, by catalogue name.
 const BODY_NAMES: [&str; 4] = ["body_brush", "body_wade", "body_jingle", "body_whoosh"];
 
+/// The ambience, by catalogue name: beds in `Bed::ALL` order, then spots in `Spot::ALL` order.
+const BED_NAMES: [&str; 6] = [
+    "ambient_wind",
+    "ambient_gale",
+    "ambient_leaves",
+    "ambient_water",
+    "ambient_cave",
+    "ambient_underwater",
+];
+const SPOT_NAMES: [&str; 9] = [
+    "ambient_trill",
+    "ambient_whistle",
+    "ambient_song",
+    "ambient_cricket",
+    "ambient_owl",
+    "ambient_frog",
+    "ambient_woodpecker",
+    "ambient_gull",
+    "ambient_drip",
+];
+
 /// Every catalogue name of a kind that is `prefix_` and a word, for each word.
 fn named(prefix: &'static str, words: impl Iterator<Item = &'static str>) -> Vec<&'static str> {
     // Leaked once per name: the catalogue keeps `&'static str`, and this runs a fixed, small number of times.
@@ -556,8 +599,11 @@ pub fn names() -> impl Iterator<Item = &'static str> {
         .chain(&n.slide)
         .chain(&BUTTON_NAMES)
         .chain(&BODY_NAMES)
+        .chain(&BED_NAMES)
+        .chain(&SPOT_NAMES)
         .copied()
         .chain(Ui::ALL.iter().map(|u| u.name()))
+        .chain(Creature::ALL.iter().map(|c| c.name()))
 }
 
 impl Sound {
@@ -577,7 +623,10 @@ impl Sound {
             Sound::Wade => BODY_NAMES[1],
             Sound::Jingle => BODY_NAMES[2],
             Sound::Whoosh => BODY_NAMES[3],
+            Sound::Bed(b) => BED_NAMES[b as usize],
+            Sound::Spot(sp) => SPOT_NAMES[sp as usize],
             Sound::Ui(u) => u.name(),
+            Sound::Creature(c) => c.name(),
         }
     }
 }

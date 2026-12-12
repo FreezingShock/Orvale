@@ -582,11 +582,16 @@ fn route_on_land(
                     mx + di as f32 * ROUTE_CELL * 0.5,
                     mz + dj as f32 * ROUTE_CELL * 0.5,
                 );
-                let dry = coarse_height(seed, mx, mz) >= SEA as f32
-                    || landmarks
-                        .iter()
-                        .any(|lm| lm.rim_distance(mx, mz) < lm.radius * 1.6);
-                mid_dry[mk] = if dry { 1 } else { 2 };
+                // The quarter points too: a shore can bend into the step between its ends and its middle.
+                let dry = |x: f32, z: f32| {
+                    coarse_height(seed, x, z) >= SEA as f32
+                        || landmarks
+                            .iter()
+                            .any(|lm| lm.rim_distance(x, z) < lm.radius * 1.6)
+                };
+                let (ex, ez) = (di as f32 * ROUTE_CELL * 0.25, dj as f32 * ROUTE_CELL * 0.25);
+                let all_dry = dry(mx, mz) && dry(mx - ex, mz - ez) && dry(mx + ex, mz + ez);
+                mid_dry[mk] = if all_dry { 1 } else { 2 };
             }
             if mid_dry[mk] == 2 {
                 continue;
@@ -732,6 +737,72 @@ impl Landmark {
         true
     }
 }
+/// Blocks from the centre of a spawn candidate to the edge of the disc that must be mainland.
+const MAINLAND_RADIUS: f32 = 96.0;
+/// Spacing of the sample points inside that disc.
+const MAINLAND_STEP: f32 = 16.0;
+/// The share of the disc that must be dry ground for a site the search picks (above sea level).
+const MAINLAND_SHARE: f32 = 0.75;
+/// The share the origin needs to keep the spawn where it is. Lower than `MAINLAND_SHARE`, so a coastal origin (seed 1,
+/// about 58% land) keeps its spawn and its world, and only the origin in the sea moves.
+const ORIGIN_SHARE: f32 = 0.5;
+/// How far above sea level a searched spawn site's ground must stand, so the plaza needs no lift.
+const SPAWN_MIN_HEIGHT: f32 = 8.0;
+/// How far from the origin the spawn may move, in blocks.
+const SPAWN_SEARCH_MAX: i32 = 640;
+/// Spacing between the rings of spawn candidates searched outward from the origin.
+const SPAWN_SEARCH_STEP: i32 = 32;
+
+/// The share of sample points in a disc of `MAINLAND_RADIUS` round (x, z) that are dry land. A small islet scores near 0.
+/// A pure function of the seed and the position.
+fn land_share(seed: u64, x: i32, z: i32) -> f32 {
+    let (mut land, mut total) = (0u32, 0u32);
+    let n = (MAINLAND_RADIUS / MAINLAND_STEP).ceil() as i32;
+    for j in -n..=n {
+        for i in -n..=n {
+            let (dx, dz) = (i as f32 * MAINLAND_STEP, j as f32 * MAINLAND_STEP);
+            if dx * dx + dz * dz > MAINLAND_RADIUS * MAINLAND_RADIUS {
+                continue;
+            }
+            total += 1;
+            if base_height(seed, x as f32 + dx, z as f32 + dz) > SEA as f32 + 1.0 {
+                land += 1;
+            }
+        }
+    }
+    land as f32 / total as f32
+}
+
+/// Where the spawn plaza stands. The origin when it is mainland (most seeds, and then nothing changes). Otherwise the
+/// nearest mainland site found by searching outward in rings from the origin, in a fixed order, so the answer is a
+/// pure function of the seed. Falls back to the origin when no mainland lies within `SPAWN_SEARCH_MAX`.
+pub fn spawn_site(seed: u64) -> (i32, i32) {
+    if land_share(seed, 0, 0) >= ORIGIN_SHARE {
+        return (0, 0);
+    }
+    let mut r = SPAWN_SEARCH_STEP;
+    while r <= SPAWN_SEARCH_MAX {
+        let n = ((std::f32::consts::TAU * r as f32) / SPAWN_SEARCH_STEP as f32).ceil() as i32;
+        for k in 0..n {
+            let a = k as f32 / n as f32 * std::f32::consts::TAU;
+            let (x, z) = (
+                (a.cos() * r as f32).round() as i32,
+                (a.sin() * r as f32).round() as i32,
+            );
+            // The plaza must stand on its own ground, not be lifted up from the coast (`SEA + 6` is the floor for a
+            // site the sea has covered): a site that needs the lift is a low shore, not a spawn.
+            if land_share(seed, x, z) >= MAINLAND_SHARE
+                && site_ground(seed, x, z, Kind::SpawnPlaza.radius())
+                    >= SEA as f32 + SPAWN_MIN_HEIGHT
+            {
+                return (x, z);
+            }
+        }
+        r += SPAWN_SEARCH_STEP;
+    }
+    (0, 0)
+}
+
 /// Average land height over a landmark's footprint, so one bump under the centre cannot bury or strand it.
 fn site_ground(seed: u64, x: i32, z: i32, radius: f32) -> f32 {
     let mut sum = base_height(seed, x as f32, z as f32);
@@ -747,14 +818,16 @@ fn site_ground(seed: u64, x: i32, z: i32, radius: f32) -> f32 {
 }
 impl WorldPlan {
     pub fn new(seed: u64) -> Self {
-        // Spawn sits at the origin. If the origin would be sea, the plaza raises its own island.
-        let spawn_ground = site_ground(seed, 0, 0, Kind::SpawnPlaza.radius())
+        // Spawn sits at the origin when that is mainland, else at the nearest large mainland site (`spawn_site`), so
+        // the plaza never raises a small islet out of the sea.
+        let (sx, sz) = spawn_site(seed);
+        let spawn_ground = site_ground(seed, sx, sz, Kind::SpawnPlaza.radius())
             .max(SEA as f32 + 6.0)
             .round();
         let mut landmarks = vec![Landmark {
             kind: Kind::SpawnPlaza,
-            x: 0,
-            z: 0,
+            x: sx,
+            z: sz,
             radius: Kind::SpawnPlaza.radius(),
             ground: spawn_ground,
         }];
@@ -792,10 +865,10 @@ impl WorldPlan {
         // Trails: every landmark links to its nearest neighbour that is closer to spawn.
         for i in 1..landmarks.len() {
             let me = &landmarks[i];
-            let my_d = ((me.x as f32).powi(2) + (me.z as f32).powi(2)).sqrt();
+            let my_d = (((me.x - sx) as f32).powi(2) + ((me.z - sz) as f32).powi(2)).sqrt();
             let mut near = (0, f32::MAX);
             for (j, o) in landmarks.iter().enumerate() {
-                let od = ((o.x as f32).powi(2) + (o.z as f32).powi(2)).sqrt();
+                let od = (((o.x - sx) as f32).powi(2) + ((o.z - sz) as f32).powi(2)).sqrt();
                 if j == i || od >= my_d {
                     continue;
                 }
@@ -826,7 +899,22 @@ impl WorldPlan {
         let trails: Vec<Vec<(f32, f32)>> = trails
             .into_iter()
             .zip(steep.iter())
-            .map(|(line, &steep)| if steep { line } else { chaikin(&line, 2) })
+            .map(|(line, &steep)| {
+                if steep {
+                    return line;
+                }
+                // Rounding a corner can cut it into the sea at a shore. Such a route keeps its raw cell path, which
+                // the route search already checked to be dry (its steps and their middles are land).
+                let smooth = chaikin(&line, 2);
+                if smooth
+                    .iter()
+                    .any(|&(x, z)| coarse_height(seed, x, z) < SEA as f32)
+                {
+                    line
+                } else {
+                    smooth
+                }
+            })
             .collect();
         let profiles: Vec<TrailProfile> = trails.iter().map(|l| trail_profile(seed, l)).collect();
         let segs = trail_segments(&profiles);

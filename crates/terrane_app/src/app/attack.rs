@@ -119,6 +119,20 @@ impl Attack {
         self.chain.playing && same(self.set, set)
     }
 
+    /// The playing move and how far through it is (share 0 to 1); none at rest.
+    pub(crate) fn share(&self) -> Option<(&'static Move, f32)> {
+        let set = self.set;
+        set.get(self.chain.step)
+            .filter(|_| self.chain.playing)
+            .map(|mv| (mv, self.chain.t))
+    }
+
+    /// True while the playing move is inside its hit window (the stroke itself).
+    pub(crate) fn striking(&self) -> bool {
+        self.share()
+            .is_some_and(|(mv, t)| t >= mv.hit.0 && t <= mv.hit.1)
+    }
+
     /// The beats of a slash trail behind the playing move (see `trail_beats`); none outside a stroke.
     pub(crate) fn trail(&self) -> Vec<(Beat, u8)> {
         match self.set.get(self.chain.step).filter(|_| self.chain.playing) {

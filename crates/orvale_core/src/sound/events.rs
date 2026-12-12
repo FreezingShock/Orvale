@@ -27,6 +27,21 @@ pub enum Event {
     Unequip,
     /// The player takes damage: a low thud.
     Hurt,
+    /// An anvil reforges or repairs an item.
+    AnvilUse,
+    /// An enchantment is applied.
+    EnchantApply,
+    /// A crafting or enchanting table's menu opens.
+    TableOpen,
+    /// A sword ability fires, by ability: Arclight Cleave, Frostfall, Wildstep.
+    ArcCleave,
+    Frostfall,
+    Wildstep,
+    /// A sword ability press that cannot fire (no mana, on cooldown).
+    Fizzle,
+    /// The player lies down in a bed, and gets up again.
+    BedLieDown,
+    BedWake,
 }
 
 /// The sound an event makes.
@@ -48,5 +63,14 @@ pub fn sound_for(event: Event) -> Sound {
         Event::Equip => Ui::Equip,
         Event::Unequip => Ui::Unequip,
         Event::Hurt => Ui::Hurt,
+        Event::AnvilUse => Ui::AnvilUse,
+        Event::EnchantApply => Ui::EnchantApply,
+        Event::TableOpen => Ui::TableOpen,
+        Event::ArcCleave => Ui::ArcCleave,
+        Event::Frostfall => Ui::Frostfall,
+        Event::Wildstep => Ui::Wildstep,
+        Event::Fizzle => Ui::Fizzle,
+        Event::BedLieDown => Ui::BedLieDown,
+        Event::BedWake => Ui::BedWake,
     })
 }

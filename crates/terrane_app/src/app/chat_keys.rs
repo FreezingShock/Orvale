@@ -339,7 +339,8 @@ impl App {
             },
             Action::Spawn => {
                 let ground = self.terrain.plan.landmarks[0].ground;
-                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+                let at = orvale_core::village::plaza_centre(&self.terrain.plan);
+                let (eye, yaw, pitch) = orvale_core::village::spawn_view(at, ground);
                 self.back = Some(self.player.body.feet);
                 self.player.yaw = yaw;
                 self.player.pitch = pitch;
@@ -360,6 +361,18 @@ impl App {
                     Err(e) => self.chat.log.push(Kind::Error, e, now),
                 }
             }
+            Action::Enchant { enchant, level } => match self.enchant_held(&enchant, level) {
+                Ok(line) => self.say(now, line),
+                Err(e) => self.chat.log.push(Kind::Error, e, now),
+            },
+            Action::ClearEnchants => match self.enchant_held("", Some(0)) {
+                Ok(line) => self.say(now, line),
+                Err(e) => self.chat.log.push(Kind::Error, e, now),
+            },
+            Action::Summon { kind, count } => match self.summon_creatures(&kind, count) {
+                Ok(n) => self.say(now, format!("Summoned {n} {kind}.")),
+                Err(e) => self.chat.log.push(Kind::Error, e, now),
+            },
             Action::Speed(None) => {
                 let s = coord::tidy(f64::from(self.cheat_speed));
                 self.say(now, format!("Running speed is {s}x."));
@@ -611,6 +624,7 @@ impl App {
         let profile = &mut self.profile;
         let game = &*self.game;
         let line = &self.buttons;
+        let crowd_overlay = &self.crowd_overlay;
         let line_t = self.started.elapsed().as_secs_f32();
         let ui_shown = self.ui_shown.linear();
         let line_show = hud_on || self.capture.is_some();
@@ -710,6 +724,7 @@ impl App {
             if line_show {
                 super::character::buttons_ui(ctx, line, &profile.buttons, line_t);
             }
+            crate::crowd::overlay_ui(ctx, line.view_proj, &crowd_overlay.0, &crowd_overlay.1);
             // The HUD's glass (the Pack's sheets and its clear cutout) is recorded on its own, before the switcher
             // starts its own record, and drawn first, so the switcher's panels still come last.
             let mut panels = map_panels;
@@ -787,6 +802,10 @@ impl App {
                 self.grab(false);
             }
             Some(crate::game::BookAct::Close) => self.close_pack(),
+            Some(crate::game::BookAct::Map) => {
+                self.hud.shut_pack();
+                self.open_map();
+            }
             _ => {}
         }
         if let Some(act) = hud_click {

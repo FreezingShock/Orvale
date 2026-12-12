@@ -1,5 +1,6 @@
 //! One frame of the app: the capture script's pose, the pause menu, the player, the world's finished
 //! chunks, the camera and sun matrices, the draw, and the capture save and title bar.
+use super::rest_cam;
 use super::App;
 use crate::capture::Shot;
 use crate::cull;
@@ -130,6 +131,7 @@ impl App {
                 self.hud.pick_up(&mut self.profile, feet, now);
             }
         }
+        self.creatures_frame(dt);
         self.sky_step(dt);
         lap.end(crate::frame_stats::PLAYER);
         let t_aim = Instant::now();
@@ -148,9 +150,11 @@ impl App {
         let eye = self.camera_eye();
         lap.end(crate::frame_stats::CHARACTER);
         // Save news from the world thread, which the loop below queues. Notices need the whole app, so they are
-        // said here, before the GPU is borrowed.
+        // said here, before the GPU is borrowed. A bed's answer and a broken respawn bed ride along.
         for news in std::mem::take(&mut self.save_news) {
             match news {
+                Msg::Rest(rest) => self.on_rest(rest),
+                Msg::Broke(..) => self.forget_bed(),
                 Msg::SaveFailed(e) => {
                     if !self.world_save_failing {
                         self.world_not_saved(
@@ -191,13 +195,12 @@ impl App {
                         | Ok(Msg::Target(_))
                         | Ok(Msg::Pending(_))
                         | Ok(Msg::Feet(..))
+                        | Ok(Msg::Surround(_))
                 )) as u32;
             match received {
                 Ok(Msg::Pending(blocks)) => gpu.pool.set_pending(blocks),
                 Ok(Msg::Mesh(p, verts, ranges, extra, lamps)) => {
-                    if p.lod <= 1 {
-                        gpu.shadow_dirty = true; // a shadow caster changed: redraw the sun's depth map
-                    }
+                    gpu.shadow_caster_changed(p); // a shadow caster changed: redraw the sun's depth map if it is in the box
                     gpu.water.upload(&gpu.device, p, &extra);
                     gpu.pool.insert(
                         &gpu.device,
@@ -210,14 +213,12 @@ impl App {
                     );
                 }
                 Ok(Msg::Drop(p)) => {
-                    if p.lod <= 1 {
-                        gpu.shadow_dirty = true;
-                    }
+                    gpu.shadow_caster_changed(p);
                     gpu.pool.remove(&gpu.queue, p);
                     gpu.water.remove(p);
                     if p.lod == 0 {
                         self.collision.remove(p);
-                        self.light.mark_dirty();
+                        self.light.chunk_changed(p);
                         gpu.props.remove_chunk([p.x, p.y, p.z]);
                         gpu.sea_props.remove_chunk([p.x, p.y, p.z]);
                     }
@@ -255,7 +256,7 @@ impl App {
                 }
                 Ok(Msg::Solid(p, bits)) => {
                     self.collision.insert(p, bits);
-                    self.light.mark_dirty();
+                    self.light.chunk_changed(p);
                 }
                 Ok(Msg::Rings(bounds)) => gpu.rings = crate::render::pack_rings(&bounds),
                 Ok(m @ (Msg::SaveFailed(_) | Msg::SaveRecovered)) => self.save_news.push(m),
@@ -272,6 +273,7 @@ impl App {
                     }
                 }
                 Ok(Msg::Feet(ground, at_feet)) => self.feet_blocks = (ground, at_feet),
+                Ok(Msg::Surround(found)) => self.surround = found,
                 Ok(Msg::Target(target)) => {
                     self.aimed = target;
                     gpu.set_outline(
@@ -300,6 +302,8 @@ impl App {
                         }
                     }
                 }
+                // A bed's answer needs the whole app: it is taken up with the save news, next frame.
+                Ok(m @ Msg::Rest(_)) => self.save_news.push(m),
                 Ok(Msg::Swung(list)) => {
                     let now = self.started.elapsed().as_secs_f32();
                     for s in list {
@@ -319,7 +323,11 @@ impl App {
                             orvale_core::farming::WATER_BUCKET,
                             orvale_core::farming::BUCKET,
                         )),
-                        UseKind::Till | UseKind::Plant | UseKind::Fertilize | UseKind::Door => None,
+                        UseKind::Till
+                        | UseKind::Plant
+                        | UseKind::Fertilize
+                        | UseKind::Door
+                        | UseKind::Rest => None,
                     };
                     if let (Some(slot), Some((from, to))) = (slot, swap) {
                         swap_bucket_in(&mut self.profile.inventory, slot, from, to);
@@ -342,6 +350,10 @@ impl App {
                 }
                 Ok(Msg::Broke(block, cell)) => {
                     let now = self.started.elapsed().as_secs_f32();
+                    // Breaking the respawn bed (either half) forgets it, with the save news next frame.
+                    if self.bed_spawn.is_some_and(|b| b.holds(cell)) {
+                        self.save_news.push(Msg::Broke(block, cell));
+                    }
                     let count = super::character::skill_drop_count(
                         &mut self.buttons,
                         &self.profile.buttons,
@@ -501,7 +513,13 @@ impl App {
                 // w: the night sky's fast path (atmosphere.wgsl, star_layer), on unless TERRANE_STARS_FAST=0.
                 static FAST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
                 let mut o = self.light.origin();
-                o[3] = if *FAST.get_or_init(|| std::env::var("TERRANE_STARS_FAST").map_or(true, |v| v != "0")) { 1.0 } else { 0.0 };
+                o[3] = if *FAST
+                    .get_or_init(|| std::env::var("TERRANE_STARS_FAST").map_or(true, |v| v != "0"))
+                {
+                    1.0
+                } else {
+                    0.0
+                };
                 o
             },
         };
@@ -708,6 +726,9 @@ impl App {
     pub(super) fn frame_view(&self) -> (Vec3, Vec3, Vec3) {
         if self.title_showing() {
             self.title_view()
+        } else if let Some(v) = &self.rest_view {
+            // In bed the camera circles the sleeper (`rest_cam`).
+            v.basis()
         } else {
             self.player.view_basis()
         }
@@ -717,8 +738,12 @@ impl App {
     /// is the player's eye.
     pub(super) fn camera_eye(&self) -> Vec3 {
         if self.title_showing() {
-            let ground = self.terrain.plan.landmarks[0].ground as f32;
-            Vec3::new(TITLE_EYE_XZ, ground + TITLE_EYE_HEIGHT, TITLE_EYE_XZ)
+            let plaza = &self.terrain.plan.landmarks[0];
+            let ground = plaza.ground as f32;
+            let (x, z) = (plaza.x as f32 + TITLE_EYE_XZ, plaza.z as f32 + TITLE_EYE_XZ);
+            Vec3::new(x, ground + TITLE_EYE_HEIGHT, z)
+        } else if let Some(v) = &self.rest_view {
+            v.eye
         } else {
             self.player.pos
         }
@@ -867,6 +892,15 @@ impl App {
                     if p.name == "hud_tip_sword" {
                         crate::hud::sword_demo(&mut self.profile);
                     }
+                    // A sword with an ability (Rime's Frostfall) in the same slot, for the ability section.
+                    if p.name == "hud_tip_ability" {
+                        self.profile.inventory.set_slot(
+                            4,
+                            Some(orvale_core::gameplay::inventory::Stack::Gear(
+                                orvale_core::gameplay::item::Gear::new("orvale:rime_sword"),
+                            )),
+                        );
+                    }
                     if p.name == "hud_tip_chest" {
                         crate::hud::chest_demo(&mut self.profile);
                     }
@@ -931,6 +965,7 @@ impl App {
                                 | "hud_tip_prefix_cloak"
                                 | "hud_tip_armour"
                                 | "hud_tip_sword"
+                                | "hud_tip_ability"
                                 | "hud_tip_chest"
                                 | "hud_tip_bar"
                                 | "hud_tip_stats"
@@ -999,7 +1034,7 @@ impl App {
                         "hud_tip_prefix_tool" => Some(crate::hud::Demo::TipPrefixTool),
                         "hud_tip_prefix_cloak" => Some(crate::hud::Demo::TipPrefixCloak),
                         "hud_tip_armour" => Some(crate::hud::Demo::TipArmour),
-                        "hud_tip_sword" => Some(crate::hud::Demo::TipSword),
+                        "hud_tip_sword" | "hud_tip_ability" => Some(crate::hud::Demo::TipSword),
                         "hud_tip_chest" => Some(crate::hud::Demo::TipChest),
                         "hud_tip_bar" => Some(crate::hud::Demo::TipBar),
                         "hud_tip_stats" => Some(crate::hud::Demo::TipStats),
@@ -1112,7 +1147,9 @@ impl App {
     /// Nothing is aimed while the pause menu is open, or while the mouse is free outside capture mode.
     fn update_aim(&mut self) {
         // A capture pose has no mouse grab, so it aims too (unless its menu is open).
+        // In bed the camera circles the sleeper: nothing is aimed (no outline, no block card).
         let aim = if self.game.menu_open()
+            || self.sleep.is_some()
             || (!self.input.grabbed && self.capture.is_none())
             || !aim_live(self.mode.mode())
         {
@@ -1136,9 +1173,14 @@ impl App {
         let mode = self.mode.mode();
         let holding = self.input.mouse_left
             && self.input.grabbed
+            && self.sleep.is_none()
             && !self.game.menu_open()
             && !self.chat.open;
-        let aimed = self.aimed.map(|a| (a.block, a.id));
+        // A creature under the crosshair takes the click: the block behind it is not mined.
+        let aimed = self
+            .aimed
+            .filter(|_| self.creatures.aimed.is_none())
+            .map(|a| (a.block, a.id));
         // What the selected hotbar stack breaks with: a break tool in the hand, or bare hands.
         let held = orvale_core::breaking::held(
             self.profile.hotbar.selected_stack(&self.profile.inventory),
@@ -1219,7 +1261,12 @@ impl App {
         // Where the body rests before this step: a fall starts from here (see `Fall::rest_at`).
         self.fall
             .rest_at(self.player.body.feet[1], self.player.body.on_ground);
+        // A sleep runs on the game clock; movement asks to get up and the body holds still in bed.
+        let moving =
+            input.wish != [0.0; 3] || input.jump || input.sneak || input.crouch || input.sprint;
+        self.sleep_frame(dt, moving && !self.game.menu_open());
         let frozen = self.game.menu_open()
+            || self.sleep.is_some()
             || self.capture.is_some()
             || self.spawn_settle
             || self.vitals.dead
@@ -1233,6 +1280,7 @@ impl App {
             self.walk_sounds(dt);
         }
         self.update_health(dt);
+        self.ambient_sounds(dt);
         // Sounds the Hud asked for this frame, and a hotbar change (the slot is read here, so every way of changing it
         // plays the same sound).
         let slot = self.profile.hotbar.selected();
@@ -1264,10 +1312,11 @@ impl App {
     /// stands in the Pack's clear cutout, turned to face the camera, and is drawn after the liquid glass so it stays
     /// sharp (see `Frame::preview_figure`).
     pub(super) fn hud_draw(&mut self, frame: &mut crate::actor::Frame) {
+        let now = self.started.elapsed().as_secs_f32();
+        self.pet_draw(frame, now);
         if self.hud.hidden {
             return;
         }
-        let now = self.started.elapsed().as_secs_f32();
         let eye = self.camera_eye();
         let (fwd, _, _) = self.player.view_basis();
         self.hud.draw_drops(frame, now, eye, fwd);
@@ -1306,6 +1355,23 @@ impl App {
             &pose,
             feet,
         );
+    }
+}
+
+impl App {
+    /// The companion at your side, floating behind your shoulder. It is world content, so the HUD's hide key leaves it;
+    /// the title screen and sleep have no player to follow, and forget its place so it reappears at its anchor.
+    pub(super) fn pet_draw(&mut self, frame: &mut crate::actor::Frame, now: f32) {
+        let key = if self.title_showing() || self.sleep.is_some() {
+            None
+        } else {
+            self.profile.companions.active_key()
+        };
+        let eye = Vec3::from_array(self.player.body.eye());
+        let fwd = self.player.forward();
+        let cam = self.player.pos;
+        let show = self.profile.companions.show;
+        self.pet.draw(frame, key, show, eye, fwd, cam, now);
     }
 }
 
@@ -1458,10 +1524,20 @@ impl App {
             );
         }
         self.vitals.tick(dt, t.get(Stat::Regeneration), max);
+        self.vitals.tick_mana(dt, t.get(Stat::Intelligence));
         if self.vitals.dead && self.vitals.dead_for >= health::DEATH_SCREEN {
-            self.respawn_at_plaza(max);
+            match self.bed_spawn {
+                Some(bed) => self.respawn_at_bed(bed, max),
+                None => self.respawn_at_plaza(max),
+            }
         }
         self.hud.vitals = self.vitals;
+        self.hud.cooldowns = orvale_core::sword_ability::ABILITIES
+            .iter()
+            .zip(self.character.cooldowns)
+            .filter(|(_, left)| *left > 0.0)
+            .map(|(a, left)| (a.item, left / a.cooldown))
+            .collect();
     }
 
     /// Put the body back on the plaza with full health. Uses the same view as the first spawn.
@@ -1470,7 +1546,8 @@ impl App {
             .collision
             .ground_under(self.player.body.feet)
             .unwrap_or(self.player.body.feet[1]);
-        let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+        let at = orvale_core::village::plaza_centre(&self.terrain.plan);
+        let (eye, yaw, pitch) = orvale_core::village::spawn_view(at, ground);
         self.player = crate::player::Player::new(glam::Vec3::from_array(eye), yaw, pitch);
         self.vitals.respawn(max);
         self.fall = Default::default();
@@ -1497,5 +1574,749 @@ impl App {
         let r = (right - turned * turned.dot(right)).normalize();
         let u = (up - turned * turned.dot(up)).normalize();
         (turned, r, u)
+    }
+}
+
+impl App {
+    /// Whether the player is in a bed, lying down or getting up.
+    pub(super) fn asleep(&self) -> bool {
+        self.sleep.is_some()
+    }
+
+    /// A short line about a bed, in the chat log where it fades by itself.
+    fn bed_line(&mut self, text: &str) {
+        let now = self.wave_clock();
+        self.chat
+            .log
+            .push(terrane_core::chat::Kind::System, text, now);
+    }
+
+    /// The world's answer to a click on a bed: a bed in reach with room on it becomes the respawn point (by day too),
+    /// and at night the player lies down in it. A refusal says why in one line.
+    fn on_rest(&mut self, rest: orvale_core::beds::Rest) {
+        use orvale_core::sleep::{self, Refusal, Sleep};
+        if self.sleep.is_some() || self.vitals.dead || self.title_showing() {
+            return;
+        }
+        let checked = sleep::check(&rest, self.player.body.feet, &self.sky.time, &self.sky.cal);
+        if let Err(r @ (Refusal::TooFar | Refusal::Obstructed)) = checked {
+            self.bed_line(r.message());
+            return;
+        }
+        let s = Sleep::new(
+            rest,
+            self.player.body.feet,
+            self.player.pose.facing,
+            self.player.yaw,
+            self.player.pitch,
+        );
+        let spawn = orvale_core::save::bed_spawn::BedSpawn {
+            foot: rest.foot,
+            head: rest.head,
+            feet: s.wake_feet,
+        };
+        if self.bed_spawn != Some(spawn) {
+            self.bed_spawn = Some(spawn);
+            // A scripted run or a capture never writes the saves.
+            if !self.headless() {
+                if let Err(e) = orvale_core::save::bed_spawn::write(
+                    std::path::Path::new(orvale_core::save::SAVES),
+                    self.seed,
+                    &spawn,
+                ) {
+                    eprintln!("respawn bed not saved: {e}");
+                }
+            }
+            self.bed_line(sleep::SPAWN_SET);
+        }
+        if let Err(r) = checked {
+            self.bed_line(r.message());
+            return;
+        }
+        // Lie-down rustle.
+        self.play_event(orvale_core::sound::Event::BedLieDown);
+        // Nothing is aimed in bed: drop the outline and the block card now rather than on the world's next answer.
+        self.aimed = None;
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.set_outline(None, None);
+        }
+        let from = rest_cam::View {
+            eye: self.player.pos,
+            fwd: self.player.look,
+        };
+        self.rest_cam = Some(rest_cam::RestCam::new(
+            from,
+            Vec3::from_array(s.bed_middle()),
+        ));
+        self.sleep = Some(s);
+        self.sleep_frame(0.0, false);
+    }
+
+    /// One frame of a sleep: get up on movement or a knockout, move the clock to the morning once the dark has held,
+    /// stand the unseen body beside the bed when the climb out starts, and hand control back when it ends. Places the
+    /// camera (the circle round the bed, mixed with the player's own view going in and coming out) and sets the fade.
+    fn sleep_frame(&mut self, dt: f32, moving: bool) {
+        use orvale_core::sleep::{self, Step};
+        let Some(mut s) = self.sleep else {
+            self.hud.sleep_fade = 0.0;
+            self.hud.sleep_hint = "";
+            self.rest_view = None;
+            return;
+        };
+        if s.wants_up(moving) || self.vitals.dead {
+            s.leave();
+        }
+        match s.step(dt) {
+            Step::Morning => {
+                self.sky.time = sleep::morning(&self.sky.time, &self.sky.cal);
+            }
+            Step::Rise => {
+                // Getting-up rustle. The body (not drawn while in bed) moves to its wake cell now, so the figure and
+                // the camera blend onto where it really is and nothing jumps when control comes back.
+                self.play_event(orvale_core::sound::Event::BedWake);
+                let (yaw, pitch) = s.wake_view();
+                self.player.yaw = yaw;
+                self.player.pitch = pitch;
+                self.player.body.feet = s.wake_feet;
+                self.player.place_on_ground(s.wake_feet[1]);
+                self.player.pose.facing = yaw;
+                self.player.anim.facing = yaw;
+                self.fall = Default::default();
+            }
+            Step::Up => {
+                self.sleep = None;
+                self.rest_cam = None;
+                self.rest_view = None;
+                self.hud.sleep_fade = 0.0;
+                self.hud.sleep_hint = "";
+                return;
+            }
+            Step::Resting => {}
+        }
+        // Climbing out, the player's own camera runs again (on the body at the wake cell) and is the end of the blend.
+        if !s.in_bed() {
+            self.player.place_camera(&mut self.collision, dt, 1.0);
+        }
+        if let Some(cam) = self.rest_cam.as_mut() {
+            let turn = sleep::ORBIT_SPEED * s.age();
+            let centre = Vec3::from_array(s.bed_middle());
+            let circle = cam.orbit(&mut self.collision, centre, turn, dt);
+            let own = if s.in_bed() {
+                cam.from
+            } else {
+                rest_cam::View {
+                    eye: self.player.pos,
+                    fwd: self.player.look,
+                }
+            };
+            self.rest_view = Some(rest_cam::RestCam::pull(
+                own,
+                centre,
+                circle,
+                s.camera_amount(),
+            ));
+        }
+        self.hud.sleep_fade = s.fade();
+        self.hud.sleep_shade = sleep::SHADE;
+        self.hud.sleep_hint = if s.lying() { sleep::HINT } else { "" };
+        self.sleep = Some(s);
+    }
+
+    /// Forgets the respawn bed (it was broken): the next respawn is at the plaza.
+    fn forget_bed(&mut self) {
+        self.bed_spawn = None;
+        if !self.headless() {
+            let _ = orvale_core::save::bed_spawn::clear(
+                std::path::Path::new(orvale_core::save::SAVES),
+                self.seed,
+            );
+        }
+    }
+
+    /// Put the body beside the respawn bed with full health. The ground there may not have arrived yet, so the body
+    /// waits above it and is set down once it has (as the first spawn is).
+    fn respawn_at_bed(&mut self, bed: orvale_core::save::bed_spawn::BedSpawn, max: f32) {
+        let feet = bed.feet;
+        let mut player = crate::player::Player::new(
+            Vec3::new(feet[0], feet[1] + 1.6, feet[2]),
+            self.player.yaw,
+            0.0,
+        );
+        player.body.feet = [feet[0], feet[1] + 0.02, feet[2]];
+        player.pos = Vec3::from_array(player.body.eye());
+        self.player = player;
+        self.spawn_settle = true;
+        self.vitals.respawn(max);
+        self.fall = Default::default();
+    }
+}
+
+// ---- Creatures: the game's animals (`orvale_core::creatures`) in the world, drawn by `crate::crowd` ----
+
+/// Creatures run unless `TERRANE_MOBS=0` turns them off (read once).
+fn creatures_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_MOBS").as_deref() != Ok("0"))
+}
+
+/// The blocks as the creatures see them: the collision bits, and the terrain for biomes.
+struct MobWorld<'a> {
+    collision: &'a mut crate::player::Collision,
+    terrain: &'a terrane_core::terrain::Terrain,
+}
+
+impl terrane_core::entity::Ground for MobWorld<'_> {
+    fn solid(&mut self, x: i32, y: i32, z: i32) -> bool {
+        use terrane_core::player::Blocks;
+        terrane_core::player::is_solid(self.collision.block(x, y, z))
+    }
+    fn water(&mut self, x: i32, y: i32, z: i32) -> bool {
+        use terrane_core::player::Blocks;
+        terrane_core::block::is_water(self.collision.block(x, y, z))
+    }
+}
+
+impl orvale_core::creatures::World for MobWorld<'_> {
+    fn top(&mut self, x: i32, z: i32, from: i32) -> Option<i32> {
+        let highest = terrane_core::WORLD_CHUNKS_Y * terrane_core::CS as i32 - 1;
+        let from = from.min(highest) as f32;
+        self.collision
+            .ground_under([x as f32 + 0.5, from, z as f32 + 0.5])
+            .map(|g| g as i32 - 1)
+    }
+    fn surface(&mut self, x: i32, z: i32) -> Option<i32> {
+        // Two blocks over the generated ground: under tree crowns, over a block or two the player stacked.
+        let ground = self.terrain.column(x, z, 0).height;
+        self.top(x, z, ground + 2)
+    }
+    fn biome(&mut self, x: i32, z: i32) -> terrane_core::terrain::Biome {
+        self.terrain.column(x, z, 0).biome
+    }
+    fn open_sky(&mut self, x: i32, y: i32, z: i32) -> bool {
+        // Chunks of open sky are never sent, so one that has not arrived counts as air here.
+        let top = terrane_core::WORLD_CHUNKS_Y * terrane_core::CS as i32;
+        (y.max(0)..top.min(y + 64)).all(|ry| !self.collision.solid_at(x, ry, z))
+    }
+    fn dark(&mut self, x: i32, y: i32, z: i32) -> bool {
+        // In the dark: three or more blocks under the generated surface (a cave), with a roof of at least three solid
+        // blocks over the head. Tree crowns stand above the surface, so they never count.
+        if y > self.terrain.column(x, z, 0).height - 3 {
+            return false;
+        }
+        (y + 2..y + 18)
+            .filter(|&ry| self.collision.solid_at(x, ry, z))
+            .count()
+            >= 3
+    }
+}
+
+impl App {
+    /// The material key of the selected hotbar stack, if it is a material (wheat, shears).
+    fn held_material(&self) -> Option<&'static str> {
+        use orvale_core::gameplay::inventory::Stack;
+        match self.profile.hotbar.selected_stack(&self.profile.inventory) {
+            Some(Stack::Material { key, .. }) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// One frame of the creatures: a capture's still scene, their minds and bodies, their effects, and the one
+    /// under the aim. Runs after the player has moved.
+    pub(super) fn creatures_frame(&mut self, dt: f32) {
+        use orvale_core::creatures::{Creatures, Event, Senses};
+        if !creatures_enabled() {
+            if !self.creatures.is_empty() {
+                self.creatures.clear();
+            }
+            return;
+        }
+        if self.creatures.seed != self.seed {
+            self.creatures = Creatures::new(self.seed);
+        }
+        let shot = self
+            .capture
+            .as_ref()
+            .filter(|c| !c.done)
+            .map(|c| c.current().name.clone());
+        if let Some(name) = shot.as_deref() {
+            if name.starts_with("mob_") {
+                self.stage_creatures(name);
+            } else if !self.creatures.is_empty() {
+                self.creatures.clear();
+            }
+        }
+        // The world stands still while the menus are open, on the title, and in a capture.
+        let frozen = self.game.menu_open() || self.capture.is_some() || self.title_showing();
+        let senses = Senses {
+            player: self.player.body.feet,
+            lure: self.held_material() == Some("wheat"),
+            spawning: self.capture.is_none()
+                && !self.title_showing()
+                && self.mode.mode().can_interact(),
+            player_vel: self.player.body.vel,
+            // Hostiles hunt a survival player who is up and about.
+            target: !self.mode.mode().is_creative()
+                && !self.vitals.dead
+                && !frozen
+                && !self.player.flying(),
+            daylight: self.sky.time.daylight(&self.sky.cal),
+        };
+        // Unloaded ground is solid for creatures even while the player flies (flight reads it as air).
+        let air = self.collision.unloaded_air;
+        self.collision.unloaded_air = false;
+        let events = {
+            let mut w = MobWorld {
+                collision: &mut self.collision,
+                terrain: &self.terrain,
+            };
+            self.creatures
+                .update(&mut w, &senses, if frozen { 0.0 } else { dt })
+        };
+        self.collision.unloaded_air = air;
+        for e in events {
+            match e {
+                Event::Gone { kind, at, fleece } => {
+                    use orvale_core::creatures::Kind;
+                    let rgb = match kind {
+                        Kind::Sheep => orvale_core::creatures::look::fleece_rgb(fleece),
+                        Kind::Zombie => [0x56, 0x64, 0x8C],
+                        Kind::Skeleton => [0xE8, 0xE0, 0xCE],
+                    };
+                    self.character.break_burst(Vec3::from(at), rgb);
+                }
+                Event::Regrown { at } => self.character.sprout(Vec3::from(at), 6),
+                Event::PlayerHit {
+                    amount,
+                    from,
+                    knock,
+                    ..
+                } => self.hostile_hit(amount, from, knock),
+                Event::Burn { at } => {
+                    orvale_core::creatures::fx::flames(&mut self.character.particles, at);
+                }
+                Event::ArrowStuck { at } => {
+                    orvale_core::creatures::fx::arrow_thud(&mut self.character.particles, at);
+                    self.creature_sound(orvale_core::sound::Creature::ArrowHit, at);
+                }
+                Event::Call { kind, at } => {
+                    use orvale_core::creatures::Kind;
+                    use orvale_core::sound::Creature as C;
+                    let c = match kind {
+                        Kind::Sheep => C::SheepCall,
+                        Kind::Zombie => C::ZombieGroan,
+                        Kind::Skeleton => C::SkeletonRattle,
+                    };
+                    self.creature_sound(c, at);
+                }
+                Event::Shot { at } => {
+                    self.creature_sound(orvale_core::sound::Creature::BowShoot, at);
+                }
+                Event::Ignite { at } => {
+                    self.creature_sound(orvale_core::sound::Creature::MobBurn, at);
+                }
+            }
+        }
+        self.creatures.aimed = if self.capture.is_some() {
+            None
+        } else {
+            self.creature_under_aim()
+        };
+    }
+
+    /// The creature under the crosshair within melee reach, if no block is nearer.
+    fn creature_under_aim(&self) -> Option<u32> {
+        if !self.input.grabbed || self.game.menu_open() || !self.mode.mode().can_interact() {
+            return None;
+        }
+        let (eye, dir) = self.aim();
+        let (id, t) = self
+            .creatures
+            .aim(eye, dir, orvale_core::creatures::damage::MELEE_REACH)?;
+        if let Some(a) = self.aimed {
+            let c = a.block.map(|v| v as f32);
+            let cell = [c[0], c[1], c[2], c[0] + 1.0, c[1] + 1.0, c[2] + 1.0];
+            if terrane_core::entity::ray_box(eye, dir, cell).is_some_and(|b| b < t) {
+                return None;
+            }
+        }
+        Some(id)
+    }
+
+    /// A capture's still scene of creatures, put down ahead of the camera. Built again every frame of the shot, so
+    /// the creatures land on the ground once it has arrived.
+    fn stage_creatures(&mut self, name: &str) {
+        use orvale_core::creatures::{Fleece, Kind};
+        self.creatures.clear();
+        let eye = self.player.pos;
+        let yaw = self.player.yaw;
+        let fwd = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+        let right = Vec3::new(-fwd.z, 0.0, fwd.x);
+        let facing = |a: f32| (yaw + std::f32::consts::PI + a).rem_euclid(std::f32::consts::TAU);
+        let base = name.split('+').next().unwrap_or(name);
+        if base == "mob_hostiles" || base == "mob_fight" {
+            // (kind, ahead, across, turn, alert, strike, draw)
+            let scene: &[(Kind, f32, f32, f32, bool, f32, f32)] = if base == "mob_fight" {
+                &[
+                    (Kind::Zombie, 3.6, -0.3, 0.0, true, 0.55, 0.0),
+                    (Kind::Skeleton, 8.0, 2.6, 0.15, true, 0.0, 0.8),
+                ]
+            } else {
+                &[
+                    (Kind::Zombie, 5.2, -2.0, 0.25, true, 0.0, 0.0),
+                    (Kind::Skeleton, 6.8, 1.9, -0.2, true, 0.0, 1.0),
+                    (Kind::Zombie, 9.5, 0.4, 1.4, false, 0.0, 0.0),
+                    (Kind::Skeleton, 10.5, -3.6, 2.4, false, 0.0, 0.0),
+                ]
+            };
+            for &(kind, ahead, across, turn, alert, strike, draw) in scene {
+                let feet = floor_of(&self.collision, eye + fwd * ahead + right * across);
+                if let Some(id) = self.creatures.summon(kind, feet.to_array(), Fleece::Cream) {
+                    if base == "mob_fight" && kind == Kind::Zombie {
+                        let _ =
+                            self.creatures
+                                .hit(id, 9.0, (eye - fwd * 2.0).to_array(), false, 0.0);
+                    }
+                    self.creatures
+                        .pose_hostile_for_capture(id, facing(turn), alert, strike, draw);
+                }
+            }
+            // An arrow in the air from the drawing skeleton, flying across the view (seen side on, as a dodge sees it).
+            let (bow_ahead, bow_across) = if base == "mob_fight" {
+                (8.0, 2.6)
+            } else {
+                (6.8, 1.9)
+            };
+            let bow = floor_of(&self.collision, eye + fwd * bow_ahead + right * bow_across)
+                + Vec3::Y * 1.45;
+            let target = eye + fwd * 3.0 - right * 4.0 - Vec3::Y * 1.0;
+            self.creatures
+                .arrow_for_capture(bow.to_array(), target.to_array(), 0.14);
+            return;
+        }
+        // (ahead, across, fleece, turn, grazing, shorn)
+        let scene: &[(f32, f32, Fleece, f32, bool, bool)] = match name {
+            "mob_sheep_hurt" => &[(4.2, 0.0, Fleece::Cream, 0.7, false, false)],
+            _ => &[
+                (7.0, -3.6, Fleece::Cream, 0.9, false, false),
+                (6.4, -1.2, Fleece::Grey, -0.5, true, false),
+                (7.2, 1.2, Fleece::Brown, 1.8, false, false),
+                (6.6, 3.6, Fleece::Dusk, -1.2, false, false),
+                (9.8, 0.2, Fleece::Cream, 0.3, true, true),
+            ],
+        };
+        for &(ahead, across, fleece, turn, grazing, shorn) in scene {
+            let spot = eye + fwd * ahead + right * across;
+            let feet = floor_of(&self.collision, spot);
+            if let Some(id) = self.creatures.summon(Kind::Sheep, feet.to_array(), fleece) {
+                let hurt = if name == "mob_sheep_hurt" { 7.0 } else { 0.0 };
+                self.creatures
+                    .pose_for_capture(id, facing(turn), grazing, shorn, 0.0);
+                if hurt > 0.0 {
+                    let from = (eye - fwd * 2.0).to_array();
+                    let _ = self.creatures.hit(id, hurt, from, true, 0.0);
+                }
+            }
+        }
+    }
+
+    /// `/summon`: `count` creatures of the kind named `kind` on the ground three blocks ahead, in a little ring.
+    pub(super) fn summon_creatures(&mut self, kind: &str, count: u32) -> Result<u32, String> {
+        use orvale_core::creatures::{Fleece, Kind};
+        if !creatures_enabled() {
+            return Err("Creatures are turned off (TERRANE_MOBS=0).".into());
+        }
+        let k = Kind::from_name(kind).ok_or_else(|| format!("No creature called {kind}."))?;
+        if self.creatures.seed != self.seed {
+            self.creatures = orvale_core::creatures::Creatures::new(self.seed);
+        }
+        let f = self.player.forward();
+        let ahead = Vec3::new(f.x, 0.0, f.z).normalize_or_zero() * 3.0;
+        let centre = Vec3::from(self.player.body.feet) + ahead;
+        let mut put = 0;
+        for i in 0..count {
+            let a = i as f32 * 2.39996;
+            let r = if count > 1 {
+                0.6 + 0.35 * i as f32
+            } else {
+                0.0
+            };
+            let spot = centre + Vec3::new(a.cos() * r, 0.0, a.sin() * r);
+            let feet = floor_of(&self.collision, spot);
+            let fleece = Fleece::ALL[(i as usize) % Fleece::ALL.len()];
+            if self.creatures.summon(k, feet.to_array(), fleece).is_some() {
+                put += 1;
+            }
+        }
+        if put == 0 {
+            return Err("Too many creatures already.".into());
+        }
+        Ok(put)
+    }
+
+    /// The swing's hit window opened: hit the creature under the crosshair, or with a sword one just in front.
+    pub(super) fn creature_strike(&mut self) {
+        use orvale_core::creatures::damage;
+        if !creatures_enabled() || !self.mode.mode().can_interact() || self.creatures.is_empty() {
+            return;
+        }
+        let feet = self.player.body.feet;
+        let target = self.creatures.aimed.or_else(|| {
+            if !self.sword_held() {
+                return None;
+            }
+            let look = self.player.forward();
+            let chest = [feet[0], feet[1] + 1.0, feet[2]];
+            self.creatures
+                .around(
+                    chest,
+                    [look.x, look.z],
+                    damage::SWEEP_REACH,
+                    damage::SWEEP_CONE,
+                )
+                .first()
+                .copied()
+        });
+        let Some(id) = target else {
+            return;
+        };
+        let t = orvale_core::stats::totals(&self.profile);
+        let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
+        let roll = self.creatures.roll();
+        let hit = damage::melee(damage::weapon_power(held), &t, roll);
+        let knock = damage::KNOCK + if hit.crit { damage::KNOCK_CRIT } else { 0.0 };
+        if let Some(s) = self.creatures.hit(id, hit.amount, feet, hit.crit, knock) {
+            self.character
+                .attack
+                .hit_stop(orvale_core::combat_moves::HIT_STOP * 0.5);
+            self.on_struck(s);
+        }
+    }
+
+    /// A sword ability reached the moment it lands: every creature in its reach takes its damage.
+    pub(super) fn creature_ability_hits(
+        &mut self,
+        ability: &'static orvale_core::sword_ability::Ability,
+        yaw: f32,
+    ) {
+        use orvale_core::creatures::damage;
+        if !creatures_enabled() || self.creatures.is_empty() {
+            return;
+        }
+        let feet = self.player.body.feet;
+        let all_round = ability.item == orvale_core::sword_ability::FROSTFALL.item;
+        let cone = if all_round { std::f32::consts::PI } else { 0.5 };
+        let centre = [feet[0], feet[1] + 0.9, feet[2]];
+        let ids = self
+            .creatures
+            .around(centre, [yaw.cos(), yaw.sin()], ability.reach, cone);
+        let hit = damage::ability(ability.damage, &orvale_core::stats::totals(&self.profile));
+        for id in ids {
+            if let Some(s) = self
+                .creatures
+                .hit(id, hit.amount, feet, false, damage::KNOCK_ABILITY)
+            {
+                self.on_struck(s);
+            }
+        }
+    }
+
+    /// What a landed hit gives: the soft knock of wool, and on a kill the drops, the Collection, Combat XP and a puff.
+    fn on_struck(&mut self, s: orvale_core::creatures::Struck) {
+        use orvale_core::creatures::Kind;
+        use orvale_core::sound::Creature as C;
+        let sound = match (s.kind, s.killed) {
+            (Kind::Sheep, false) => C::SheepHurt,
+            (Kind::Sheep, true) => C::SheepDeath,
+            (Kind::Zombie, false) => C::ZombieHurt,
+            (Kind::Zombie, true) => C::ZombieDeath,
+            (Kind::Skeleton, false) => C::SkeletonHurt,
+            (Kind::Skeleton, true) => C::SkeletonDeath,
+        };
+        self.creature_sound(sound, s.at);
+        if !s.killed {
+            return;
+        }
+        if s.wool > 0 {
+            self.drop_wool(s.at, s.wool);
+        }
+        let combat = orvale_core::buttons::Skill::Combat.index();
+        self.profile.buttons.skill_xp[combat] =
+            self.profile.buttons.skill_xp[combat].saturating_add(s.xp);
+    }
+
+    /// A creature's sound from `at`: panned by where it is across the view, and quieter with distance (silent past
+    /// 40 blocks). Nothing in a capture run.
+    fn creature_sound(&mut self, c: orvale_core::sound::Creature, at: [f32; 3]) {
+        if self.capture.is_some() {
+            return;
+        }
+        let sound = orvale_core::sound::Sound::Creature(c);
+        let eye = self.camera_eye();
+        let (_, right, _) = self.frame_view();
+        let to = Vec3::from(at) - eye;
+        let dist = to.length();
+        if dist > 40.0 {
+            return;
+        }
+        let pan = if dist > 0.5 {
+            (to / dist).dot(right).clamp(-1.0, 1.0) * 0.8
+        } else {
+            0.0
+        };
+        let falloff = 1.0 / (1.0 + dist / 8.0) * (1.0 - dist / 40.0);
+        let gain = self.settings.gain_for(sound.category()) * falloff;
+        self.audio.play_panned(sound, gain, pan);
+    }
+
+    /// A hostile's blow or arrow on the player: Ward, then Defense (in `hurt`), and a push away from where it came
+    /// from. A push off a ledge is a fall like any other, so Fall Guard applies when the body lands.
+    fn hostile_hit(&mut self, amount: f32, from: [f32; 3], knock: f32) {
+        use orvale_core::health;
+        use orvale_core::stats::{totals, Stat};
+        if self.mode.mode().is_creative() || self.vitals.dead {
+            return;
+        }
+        let t = totals(&self.profile);
+        let max = health::max_health(&t);
+        self.hurt(health::warded(amount, &t), t.get(Stat::Defense), max);
+        let body = &mut self.player.body;
+        let (dx, dz) = (body.feet[0] - from[0], body.feet[2] - from[2]);
+        let len = (dx * dx + dz * dz).sqrt();
+        if len > 1e-3 && knock > 0.0 {
+            body.vel[0] = dx / len * knock;
+            body.vel[2] = dz / len * knock;
+            body.vel[1] = body.vel[1].max(4.0);
+            body.on_ground = false;
+        }
+    }
+
+    /// Puts `n` wool on the ground at `at` and counts it for the Wool Collection, as a block's drop is counted.
+    fn drop_wool(&mut self, at: [f32; 3], n: u32) {
+        use orvale_core::gameplay::inventory::Stack;
+        let now = self.started.elapsed().as_secs_f32();
+        let key = "orvale:wool";
+        self.hud.spawn(
+            Stack::Material { key, count: n },
+            floor_of(&self.collision, Vec3::from(at)),
+            now,
+        );
+        for tier in self.profile.collections.record(key, n) {
+            super::notify::tier_up_effects(
+                &mut self.profile.collections,
+                &mut *self.game,
+                key,
+                tier,
+                now,
+                self.capture.is_none(),
+            );
+        }
+    }
+
+    /// A right-click on the creature under the crosshair. Shears on a sheep with its fleece shear it. Returns true
+    /// when the click was used.
+    pub(super) fn creature_use(&mut self) -> bool {
+        let Some(id) = self.creatures.aimed else {
+            return false;
+        };
+        if self.held_material() != Some("orvale:shears") || !self.mode.mode().can_interact() {
+            return false;
+        }
+        let Some(n) = self.creatures.shear(id) else {
+            return false;
+        };
+        let at = self.creatures.get(id).map(|c| c.body.centre());
+        if let Some(at) = at {
+            self.drop_wool(at, n);
+        }
+        self.character.hand.strike();
+        self.player.act_strike = true;
+        if let Some(at) = at {
+            self.creature_sound(orvale_core::sound::Creature::Shear, at);
+        }
+        true
+    }
+
+    /// Adds the creatures to this frame's figures. Their models are meshed on first use.
+    pub(super) fn draw_creatures(&mut self, frame: &mut crate::actor::Frame) {
+        use orvale_core::creatures::look::{rig, LookKey};
+        if self.creatures.is_empty() && self.creatures.arrow_count() == 0 {
+            return;
+        }
+        let eye = self.camera_eye();
+        let (fwd, _, _) = self.frame_view();
+        // Every look, then the arrow last.
+        let arrow_model = LookKey::all().len();
+        let crowd = self.crowd.get_or_insert_with(|| {
+            let mut rigs: Vec<_> = LookKey::all().into_iter().map(rig).collect();
+            rigs.push(orvale_core::creatures::humanoid::arrow());
+            crate::crowd::Crowd::new(&rigs, &orvale_core::creatures::look::glow())
+        });
+        let mut figures: Vec<crate::crowd::Figure> = self
+            .creatures
+            .shown()
+            .into_iter()
+            .map(|s| crate::crowd::Figure {
+                model: s.look.index(),
+                pose: s.pose,
+                feet: Vec3::from(s.feet),
+                flash: s.flash,
+                radius: if s.look.kind.hostile() { 0.4 } else { 0.55 },
+            })
+            .collect();
+        figures.extend(
+            self.creatures
+                .arrows()
+                .map(|(at, dir)| crate::crowd::Figure {
+                    model: arrow_model,
+                    pose: orvale_core::creatures::humanoid::arrow_pose(dir),
+                    feet: Vec3::from(at),
+                    flash: 0.0,
+                    radius: 0.0,
+                }),
+        );
+        let collision = &self.collision;
+        let drawn = crate::crowd::draw(frame, crowd, &figures, eye, fwd, |p| {
+            collision.ground_under([p.x, p.y + 0.5, p.z])
+        });
+        self.crowd_drawn = drawn;
+    }
+
+    /// The health bars and floating numbers over the creatures, for the HUD's egui pass.
+    pub(super) fn creature_overlay(&self) -> (Vec<crate::crowd::Bar>, Vec<crate::crowd::Pop>) {
+        use orvale_core::creatures::POPUP_TIME;
+        if self.creatures.is_empty() || self.capture_clean() {
+            return (Vec::new(), Vec::new());
+        }
+        let bars = self
+            .creatures
+            .shown()
+            .into_iter()
+            .filter_map(|s| {
+                let (alpha, fill) = s.bar?;
+                Some(crate::crowd::Bar {
+                    at: Vec3::from(s.feet) + Vec3::Y * (s.height + 0.3),
+                    fill,
+                    alpha,
+                    name: s.look.kind.name().to_string(),
+                    value: format!("{}/{}", s.health.ceil() as i32, s.max as i32),
+                })
+            })
+            .collect();
+        let pops = self
+            .creatures
+            .popups
+            .iter()
+            .map(|p| crate::crowd::Pop {
+                at: Vec3::from(p.at),
+                text: if p.crit {
+                    format!("{}!", p.amount.round() as i32)
+                } else {
+                    format!("{}", p.amount.round() as i32)
+                },
+                crit: p.crit,
+                age: (p.age / POPUP_TIME).clamp(0.0, 1.0),
+            })
+            .collect();
+        (bars, pops)
     }
 }

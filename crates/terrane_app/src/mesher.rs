@@ -42,6 +42,8 @@ pub(crate) struct Built {
     pub(crate) open: [bool; 6],
     /// Whether the leaf cards and inner planes were built (always, unless `TERRANE_LAZY_CARDS=1`).
     pub(crate) near: bool,
+    /// Whether the chunk has any leaf cell (cards or not): a chunk without one is the same mesh either way.
+    pub(crate) leafy: bool,
     pub(crate) verts: Vec<Vertex>,
     pub(crate) ranges: Ranges,
     pub(crate) extra: water::Extra,
@@ -188,6 +190,7 @@ fn build_one(
         },
         fringe: Vec::new(),
     };
+    let leafy = !mesh.cutout.is_empty();
     let (mut verts, ranges, fringe) = expand(
         pos,
         &mesh,
@@ -239,6 +242,7 @@ fn build_one(
         pos,
         open,
         near,
+        leafy,
         verts,
         ranges,
         extra,

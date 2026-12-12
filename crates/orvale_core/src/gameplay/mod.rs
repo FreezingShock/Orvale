@@ -13,6 +13,7 @@
 
 pub mod action;
 pub mod collection;
+pub mod companion;
 pub mod creative;
 pub mod data;
 pub mod effect;

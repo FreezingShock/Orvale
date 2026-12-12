@@ -68,9 +68,12 @@ pub enum Pattern {
     Plaster = 23,
     /// Dark fibrous ground with short streaks (accent).
     Fibre = 24,
+    /// Knitted wool: staggered stitches four texels wide and three tall, lit at the top of each loop, with soft
+    /// fluff (a dark seam between stitches is the accent, light fibre flecks the second accent).
+    Wool = 25,
     /// A workbench side (base: planks, accent: the dark corner posts and apron, second accent unused): a saw and a
     /// hammer hang on the planks between two posts, under a dark top apron.
-    Workbench = 25,
+    Workbench = 26,
 }
 
 /// How a block looks: its colours, a pattern per face group, and three tuning bytes.

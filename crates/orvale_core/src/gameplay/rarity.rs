@@ -63,6 +63,7 @@ pub const MATERIAL_RARITY: &[(&str, Rarity)] = &[
     ("orvale:sap", Rarity::Common),
     ("orvale:stick", Rarity::Common),
     ("orvale:bucket", Rarity::Common),
+    ("orvale:shears", Rarity::Common),
     ("orvale:water_bucket", Rarity::Common),
     ("orvale:wheat_seeds", Rarity::Common),
     ("orvale:fertilizer", Rarity::Common),
@@ -110,6 +111,9 @@ pub fn of_gear(gear: &Gear) -> Rarity {
     if let Some(t) = super::talisman::of(gear.item) {
         let steps = t.rarity as usize + usize::from(gear.prefix.is_some());
         return ALL[steps.min(6)];
+    }
+    if let Some(c) = super::companion::of(gear.item) {
+        return c.rarity;
     }
     let tier = gear.def().map_or(1, |d| d.tier.max(1));
     let steps = usize::from(tier - 1) + usize::from(gear.prefix.is_some());

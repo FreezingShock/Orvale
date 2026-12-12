@@ -13,6 +13,10 @@
   "Enchants". Capture presets `hud_tip_enchant`, `hud_tip_enchant_helmet`.
 - Design doc `docs/game/ENCHANTING.md`; decision `memory/decisions/2026-12-12-enchanting.md`.
 
+- Redesign from Nate's reference: centred chip block (caps names, rarity-coloured level badges by share of peak),
+  Gilded names light purple and listed first, wider plate at 4+ enchants, Shift lists effects with icons
+  (`hud_tip_rich`). Setting `roman_numerals` (Interface tab) switches V / 5. Non-whole stat parts show one decimal.
+
 ## Verified (and how)
 - `cargo test --release -p orvale_core -p orvale_game -p terrane_core --no-default-features`: 1,278 passed, 0 failed
   (17 new tests across enchant, health, codec, skills). Boundary guard passes.
@@ -28,3 +32,10 @@
 - Table/anvil thread: wire the modals to the hooks in `docs/game/ENCHANTING.md`.
 - Enchant apply burst once `terrane_core::particles` is on main; sound event for apply (sound thread).
 - Enchanted books; Tidecall when a fishing rod exists; balance pass on the numbers.
+
+## Follow-up (pixel badges and /enchant)
+- Made: level badge numerals in Micro 5 (`look::number_font`); `roman()` covers any level (CCLV); `/enchant <enchant> [level]`
+  and `/enchant clear` on the held gear via `enchant::force` (any level 0-255, off fit, no clash rules); suggestions show
+  fit and max. Script `chat_enchant.input`.
+- Verified: orvale_core lib tests (865 pass), boundaries, headless captures (badges, suggestions, Keenedge XL tooltip).
+- Not verified: real GPU look of the pixel badges.

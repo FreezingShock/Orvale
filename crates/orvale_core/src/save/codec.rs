@@ -20,6 +20,8 @@
 //! - `talisman <item> <prefix|->` (one per talisman in the Talismans bag), `talisman_room <n>` (its capacity)
 //! - Gear lines (`bag`, `equip`, `drop`) may end in one more word, the enchants: `orvale:keenedge*5,orvale:siphon*2`
 //! - `enchanting <xp>`: the Enchanting skill's XP, a whole number
+//! - `companion <item> <prefix|->` (one per companion in the pen), `companion_room <n>`, `companion_xp <item> <xp>`,
+//!   `companion_active <item>` (after the companions, so the one at your side is already in the pen)
 //! - `xp <stat key> <milli-XP>` (v4: a whole number, 1 XP = 1000; v3 and older wrote decimal XP), `press <action key> <count>`, `streak <count>`
 //! - `grid <cell 0-3> <material key|-> <count>`: what the crafting cell really holds (v6; before, a cell was a copy of a
 //!   kind and the line is dropped on upgrade)
@@ -256,6 +258,23 @@ pub fn encode_body(s: &Snapshot) -> String {
     // The Enchanting skill. Older builds skip the unknown first word, so no version bump.
     if s.profile.enchanting.xp != 0 {
         let _ = writeln!(o, "enchanting {}", s.profile.enchanting.xp);
+    }
+    // The Companions pen, each companion's XP (kept by key, in or out of the pen) and the one at your side.
+    let pen = &s.profile.companions;
+    let _ = writeln!(o, "companion_room {}", pen.capacity());
+    for gear in pen.items() {
+        let _ = writeln!(o, "companion {} {}", gear.item, gear_tail(gear));
+    }
+    for (key, xp) in pen.all_xp() {
+        if *xp > 0 {
+            let _ = writeln!(o, "companion_xp {key} {xp}");
+        }
+    }
+    if let Some(key) = pen.active_key() {
+        let _ = writeln!(o, "companion_active {key}");
+    }
+    if pen.show != crate::gameplay::companion::Show::default() {
+        let _ = writeln!(o, "companion_show {}", pen.show.words().join(" "));
     }
     for (i, milli) in s.profile.xp_milli_by_index().iter().enumerate() {
         if *milli != 0 {
@@ -677,6 +696,33 @@ impl Reader {
             ["talisman_room", n] => self.set(n.parse().ok(), |r, n: usize| {
                 r.profile.talismans.set_capacity(n)
             }),
+            ["companion", item, prefix] => {
+                match self.gear(item, prefix, None) {
+                    Some(gear) if crate::gameplay::companion::is_companion(&gear) => {
+                        self.profile.companions.restore(gear)
+                    }
+                    // Not a companion in this build: keep it in the Pack rather than lose it.
+                    Some(gear) => self.to_bag(gear),
+                    None => {
+                        self.dropped.insert((*item).to_owned());
+                    }
+                }
+                true
+            }
+            ["companion_room", n] => self.set(n.parse().ok(), |r, n: usize| {
+                r.profile.companions.set_capacity(n)
+            }),
+            ["companion_xp", item, xp] => self.set(xp.parse().ok(), |r, xp: u64| {
+                r.profile.companions.set_xp(item, xp)
+            }),
+            ["companion_active", item] => {
+                self.profile.companions.set_active(item);
+                true
+            }
+            ["companion_show", words @ ..] => {
+                self.profile.companions.show = crate::gameplay::companion::Show::from_words(words);
+                true
+            }
             ["favourite", key] => {
                 if !self.profile.collections.is_favourite(key) {
                     self.profile.collections.toggle_favourite(key);
@@ -1072,6 +1118,34 @@ pub(crate) mod tests {
         let back = decode(&bytes).expect("reads back");
         assert_eq!(back.snapshot, s);
         assert_eq!(back.saved_at, 1_765_000_000);
+        assert!(back.notes.is_empty());
+    }
+
+    #[test]
+    fn the_companions_pen_round_trips_with_xp_and_the_one_at_your_side() {
+        let mut s = sample();
+        s.profile.companions.set_capacity(9);
+        for key in ["orvale:hearth_cat", "orvale:ridge_wolf", "orvale:ember_fox"] {
+            s.profile.companions.insert(Gear::new(key)).unwrap();
+        }
+        s.profile.companions.set_active("orvale:ember_fox");
+        s.profile.companions.set_xp("orvale:ember_fox", 1234);
+        // XP of a companion that is out of the pen is kept too.
+        s.profile.companions.set_xp("orvale:deep_mole", 77);
+        s.profile.companions.show.visible = false;
+        s.profile.companions.show.small = true;
+        let back = decode(&encode(&s, 1)).expect("reads back");
+        let pen = &back.snapshot.profile.companions;
+        assert_eq!(pen.capacity(), 9);
+        let keys: Vec<&str> = pen.items().iter().map(|g| g.item).collect();
+        assert_eq!(
+            keys,
+            ["orvale:ridge_wolf", "orvale:ember_fox", "orvale:hearth_cat"]
+        );
+        assert_eq!(pen.active_key(), Some("orvale:ember_fox"));
+        assert_eq!(pen.xp_of("orvale:ember_fox"), 1234);
+        assert_eq!(pen.xp_of("orvale:deep_mole"), 77);
+        assert!(!pen.show.visible && pen.show.small && pen.show.right && pen.show.bob);
         assert!(back.notes.is_empty());
     }
 

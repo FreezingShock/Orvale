@@ -51,7 +51,7 @@ mod silent {
 /// The rodio output. Built only with the `playback` feature.
 #[cfg(feature = "playback")]
 mod with_device {
-    use super::super::cache::{self, Shared, VARIANTS};
+    use super::super::cache::{self, Shared};
     use super::super::{limit::Limiter, limit::KEYS, synth::Rng, Sound, RATE};
     use rodio::{buffer::SamplesBuffer, DeviceSinkBuilder, MixerDeviceSink, Source};
     use std::num::NonZero;
@@ -192,8 +192,9 @@ mod with_device {
             return;
         };
         let key = sound.key();
-        // One of the other variants, at random: a pick in 0..VARIANTS-1, moved past the last one.
-        let mut variant = (rng.unit() * (VARIANTS - 1) as f32) as u8 % (VARIANTS - 1);
+        // One of the other variants, at random: a pick in 0..n-1, moved past the last one.
+        let n = cache::variants(sound);
+        let mut variant = (rng.unit() * (n - 1) as f32) as u8 % (n - 1);
         if variant >= last[key] {
             variant += 1;
         }

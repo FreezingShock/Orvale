@@ -15,8 +15,9 @@ pub struct Content {
     pub stat_lines: Vec<(crate::stats::Stat, f32)>,
     /// Where each stat line comes from: the item's own line, and its reforge prefix when it has one.
     pub stat_parts: Vec<crate::stats::Part>,
-    /// The enchant section, as tagged text lines (`enchant::tip_lines`): drawn under the stats. Empty with no enchants.
-    pub enchants: Vec<String>,
+    /// The enchant block (`enchant::chips`): centred names in caps with level badges, under the stats. Empty with no
+    /// enchants.
+    pub enchants: Vec<super::enchant::Chip>,
     /// The armour set section: its name, colour and the bonus rows. None for gear outside a set.
     pub set: Option<crate::stats::SetSection>,
     /// Small tags above the footer. Each has its text and whether it is a highlight (drawn in the rarity colour).
@@ -45,6 +46,9 @@ pub struct Ability {
     pub mana: Option<u32>,
     /// Base damage the ability deals. None = no damage line.
     pub damage: Option<f32>,
+    /// The ability's own icon in the title row: a glyph code (`glyphs.rs`) and its colour. None = the generic
+    /// ability glyph `E002` in gold.
+    pub icon: Option<(String, crate::theme::Rgb)>,
 }
 
 /// The content of a stack's tooltip. Pure, so it can be tested.
@@ -73,6 +77,69 @@ pub fn content(stack: &Stack) -> Option<Content> {
         }
         Stack::Gear(gear) => gear_content(gear, footer),
     }
+}
+
+/// The tooltip for `stack` as seen by `profile`: the same as `content`, except a companion shows its stats at the
+/// level it has reached, its level, skill and perks (open or not) and its lore. Without a profile a companion reads
+/// as level 1.
+pub fn content_for(stack: &Stack, profile: Option<&super::profile::Profile>) -> Option<Content> {
+    let mut c = content(stack)?;
+    if let Stack::Gear(gear) = stack {
+        if let Some(comp) = super::companion::of(gear.item) {
+            companion_section(&mut c, comp, profile);
+        }
+    }
+    Some(c)
+}
+
+/// Fills a companion's tooltip: stat lines at its level (perk parts split out), a level line, the perks and the lore.
+fn companion_section(
+    c: &mut Content,
+    comp: &super::companion::Companion,
+    profile: Option<&super::profile::Profile>,
+) {
+    use super::companion::{self, MAX_LEVEL};
+    let level = profile.map_or(1, |p| p.companions.level_of(comp.key));
+    let parts: Vec<crate::stats::Part> = companion::lines_at(comp, level)
+        .into_iter()
+        .map(|(stat, value, label)| crate::stats::Part {
+            stat,
+            source: crate::stats::Source::Companion,
+            value,
+            label: label.to_string(),
+        })
+        .collect();
+    let mut lines: Vec<(crate::stats::Stat, f32)> = Vec::new();
+    for part in &parts {
+        match lines.iter_mut().find(|(s, _)| *s == part.stat) {
+            Some((_, v)) => *v += part.value,
+            None => lines.push((part.stat, part.value)),
+        }
+    }
+    c.stat_lines = lines;
+    c.stat_parts = parts;
+    c.lines.push(format!(
+        "Level {level} of {MAX_LEVEL}, fed by {} XP",
+        comp.skill.name()
+    ));
+    for perk in comp.perks {
+        let state = if level >= perk.level { "" } else { " (locked)" };
+        c.lines.push(format!(
+            "Lv {}: {} +{} {}{state}",
+            perk.level,
+            perk.name,
+            crate::stats::amount_text(perk.stat, perk.amount).trim_start_matches('+'),
+            perk.stat.info().name
+        ));
+    }
+    let side = profile.is_some_and(|p| p.companions.active_key() == Some(comp.key));
+    c.lines.push(if side {
+        "At your side: its stats count.".to_string()
+    } else {
+        "Put it in the Companions pen and pick it.".to_string()
+    });
+    c.tags.push(comp.skill.name().to_uppercase());
+    c.lore = Some(comp.lore.to_string());
 }
 
 fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
@@ -114,6 +181,15 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         }
         tags.push(section.name.to_uppercase());
     }
+    // The prefix's use case sits under the stats, with its grade.
+    if let Some(px) = gear.prefix.and_then(data::prefix) {
+        lines.push(format!(
+            "{} reforge ({}): {}",
+            px.name,
+            px.grade.name(),
+            px.blurb
+        ));
+    }
     // A reforge prefix becomes part of the title, not a label.
     let name = match gear.prefix {
         Some(prefix) => {
@@ -130,12 +206,22 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         lines,
         stat_lines,
         stat_parts,
-        enchants: super::enchant::tip_lines(gear),
+        enchants: super::enchant::chips(gear),
         set,
         tags,
         footer,
         gems: Vec::new(),
-        ability: None,
+        // The top swords' abilities (`sword_ability`).
+        ability: crate::sword_ability::of(def.key).map(|a| Ability {
+            name: a.name.into(),
+            trigger: crate::sword_ability::TRIGGER.into(),
+            text: a.text.into(),
+            cooldown_s: Some(a.cooldown),
+            mana: Some(a.mana),
+            damage: Some(a.damage as f32),
+            // The tooltip draws the ability icon gold (Nate, 12 Dec).
+            icon: Some((a.icon.into(), [0xFF, 0xAA, 0x00])),
+        }),
         lore: None,
     })
 }
@@ -174,6 +260,27 @@ fn breaks_word(class: terrane_core::registry::Tool) -> &'static str {
 mod tests {
     use super::super::item::Gear;
     use super::*;
+
+    #[test]
+    fn a_companion_shows_its_level_stats_and_perks() {
+        let mut p = crate::gameplay::profile::Profile::new();
+        let fox = Stack::Gear(Gear::new("orvale:ember_fox"));
+        let c = content_for(&fox, None).unwrap();
+        assert_eq!(c.footer, "UNCOMMON COMPANION");
+        assert_eq!(c.stat_lines[0], (crate::stats::Stat::ForagingFortune, 3.0));
+        assert!(c.lines[0].starts_with("Level 1 of 50"), "{:?}", c.lines);
+        assert!(c.lines[1].ends_with("(locked)"), "{:?}", c.lines);
+        p.companions.insert(Gear::new("orvale:ember_fox")).unwrap();
+        p.companions.set_xp(
+            "orvale:ember_fox",
+            crate::gameplay::companion::xp_for(50, crate::gameplay::rarity::Rarity::Uncommon),
+        );
+        let c = content_for(&fox, Some(&p)).unwrap();
+        assert_eq!(c.stat_lines[0], (crate::stats::Stat::ForagingFortune, 35.0));
+        assert!(c.lines.iter().all(|l| !l.ends_with("(locked)")));
+        assert!(c.lines.last().unwrap().starts_with("At your side"));
+        assert!(c.lore.is_some());
+    }
 
     #[test]
     fn the_footer_is_rarity_then_kind_in_caps() {
@@ -312,15 +419,24 @@ mod section_tests {
     use super::super::item::Gear;
     use super::*;
 
-    /// No item has gem sockets, an ability or lore yet (Nate, 10 Dec): the tooltip shows none of those sections.
+    /// No item has gem sockets or lore yet (Nate, 10 Dec), and only the three top swords have an ability (12 Dec).
     #[test]
-    fn no_item_has_sockets_abilities_or_lore_yet() {
+    fn no_item_has_sockets_or_lore_and_only_top_swords_have_abilities() {
         for def in super::data::ITEMS {
             let Some(c) = content(&Stack::Gear(Gear::new(def.key))) else {
                 continue;
             };
-            assert!(c.gems.is_empty() && c.ability.is_none() && c.lore.is_none());
+            assert!(c.gems.is_empty() && c.lore.is_none());
+            assert_eq!(
+                c.ability.is_some(),
+                crate::sword_ability::of(def.key).is_some(),
+                "{}",
+                def.key
+            );
         }
+        let c = content(&Stack::Gear(Gear::new("orvale:rime_sword"))).unwrap();
+        let a = c.ability.unwrap();
+        assert_eq!((a.mana, a.damage), (Some(70), Some(240.0)));
     }
 }
 
