@@ -119,7 +119,7 @@ impl Orbit {
 }
 
 /// How far from `from` along unit `dir` the camera can go, up to `max`, keeping `CLEARANCE` from blocks.
-fn clear_distance(blocks: &mut impl Blocks, from: [f32; 3], dir: [f32; 3], max: f32) -> f32 {
+pub fn clear_distance(blocks: &mut impl Blocks, from: [f32; 3], dir: [f32; 3], max: f32) -> f32 {
     let step = 0.05;
     let mut d = 0.0;
     while d < max {

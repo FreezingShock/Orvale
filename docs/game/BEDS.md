@@ -20,16 +20,24 @@ no game words), `orvale_core/src/beds.rs` (table, art, placement, lab), `bed_edi
 
 ## Sleeping
 
-- Right-click either half. Order of checks: too far (feet more than 3.5 blocks across or 2 up from both halves), obstructed (a solid
-  block in or over the bed), not night (daylight above 0.30). Each refusal is a chat line.
-- Every right-click that is not too far or obstructed sets the respawn point, also by day; "Respawn point set" shows when the point changes.
-- Night: the camera eases down onto the pillow facing the foot, a slow breathing bob, "Move to get up". After 3 s of
-  dozing the screen fades to deep blue-purple, the clock jumps to morning (first 5-minute step with daylight 0.55 or more
-  before noon), and the sleeper stands beside the head half, facing away from the bed. Moving at any time before the
-  fade finishes gets up early with no time skip.
+- Right-click either half. Order of checks: too far (feet more than 3.5 blocks across or 2 up from both halves),
+  obstructed (a solid block in or over the bed), not night (daylight above 0.30). Each refusal is a chat line.
+- Every right-click that is not too far or obstructed sets the respawn point, also by day; "Respawn point set" shows
+  when the point changes.
+- Night (Nate, 12 Dec: seamless, the dwarf shown and animated, the camera orbiting): the dwarf hops in and turns about
+  its middle onto its back, head on the pillow (1 s), and the bed's quilt pulls up to its chin. It breathes, its head
+  rolls slowly, its eyes shut. The camera pulls out from the player's view on an arc round the bed (never through the
+  sleeper) and circles it at 0.22 rad/s, looking down, pulled in by walls. After 3.5 s of circling the screen fades to
+  blue-purple (2 s), holds, the clock jumps to morning, the dark lifts on the dwarf still asleep (1.4 s), and it climbs
+  out to stand beside the head half, facing away from the bed, while the camera glides back onto the player's own view.
+- No teleport: when the climb out starts, the (unseen) body is already put on the wake cell and the figure and camera
+  blend onto it, so control comes back exactly where the picture is. Moving at any time gets up at once (0.6 s);
+  before the morning the night is unchanged and the view stays as it was.
 - Wake cell: first open cell with a floor among head sides, foot sides, past the foot, past the head. None open: stand on
   the blanket.
 - Death respawns at the bed's stand point. Breaking the bed clears `bed.txt`; the next death goes to the plaza.
+- Code: timeline and figure `orvale_core::sleep` (`Sleep::figure`), quilt `beds::quilt`, camera
+  `terrane_app/src/app/rest_cam.rs`, drawing `character.rs` (`sleeping_pose`, `draw_quilt`).
 
 ## Recipes and sources
 

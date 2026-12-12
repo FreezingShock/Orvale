@@ -822,12 +822,39 @@ impl App {
             None => {
                 let body = &self.player.body;
                 // Capture shots are free-camera views: the player's own figure is never in them.
-                // In bed the camera lies on the pillow: no figure and no hand in the way.
-                let visible = self.player.figure_visible()
-                    && self.sleep.is_none()
-                    && self.capture.is_none()
-                    && !self.hide_body
-                    && self.mode.mode().shows_body();
+                let shown =
+                    self.capture.is_none() && !self.hide_body && self.mode.mode().shows_body();
+                // In bed the figure lies there, seen by the circling camera. It is left out while the camera is still
+                // (or again) inside its head, at the start of the pull-out from a first-person eye and the end of the
+                // glide back into it.
+                let sleeping = self.sleep.filter(|_| shown).map(|s| (s, s.figure()));
+                let sleeping = sleeping.filter(|(_, f)| {
+                    let (sl, cl) = f.lean.sin_cos();
+                    let (sf, cf) = f.facing.sin_cos();
+                    let head = Vec3::from_array(f.feet) + 1.35 * Vec3::new(cf * sl, cl, sf * sl);
+                    let eye = self.rest_view.map_or(self.player.pos, |v| v.eye);
+                    eye.distance(head) > 0.9
+                });
+                if let Some((s, f)) = sleeping {
+                    draw_quilt(&mut frame, &s, &f);
+                    let feet = Vec3::from_array(f.feet);
+                    let pose = sleeping_pose(&self.player.pose, &f);
+                    frame.figure(
+                        self.character.model_worn(self.character.kind, worn),
+                        &pose,
+                        feet,
+                    );
+                    if f.lying < 0.5 {
+                        if let Some(g) = self.collision.ground_under(f.feet) {
+                            frame.blob(
+                                Vec3::new(feet.x, g, feet.z),
+                                0.55,
+                                0.45 * (1.0 - 2.0 * f.lying),
+                            );
+                        }
+                    }
+                }
+                let visible = self.player.figure_visible() && self.sleep.is_none() && shown;
                 if visible {
                     let feet = Vec3::from_array(body.feet);
                     let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
@@ -974,6 +1001,76 @@ impl App {
         }
         self.character.frame = frame;
     }
+}
+
+/// The bed's quilt over the sleeper (`beds::quilt`), pulled up as far as the figure says, in the bed's frame: from
+/// the foot end toward the head, across from the middle line, up from the blanket's top.
+fn draw_quilt(frame: &mut Frame, s: &orvale_core::sleep::Sleep, f: &orvale_core::sleep::Figure) {
+    use crate::actor::{Bx, Layer};
+    use glam::Mat4;
+    let boxes = orvale_core::beds::quilt(s.rest.colour, f.quilt, 0.5 * (f.breath - 1.0));
+    if boxes.is_empty() {
+        return;
+    }
+    let [dx, dz] = s.rest.facing.step();
+    let along = Vec3::new(dx as f32, 0.0, dz as f32);
+    let across = Vec3::Y.cross(along);
+    let foot = s.rest.foot;
+    let origin = Vec3::new(
+        foot[0] as f32 + 0.5 - 0.5 * along.x,
+        foot[1] as f32 + terrane_core::bed::HEIGHT,
+        foot[2] as f32 + 0.5 - 0.5 * along.z,
+    );
+    let m = Mat4::from_cols(
+        along.extend(0.0),
+        across.extend(0.0),
+        Vec3::Y.extend(0.0),
+        origin.extend(1.0),
+    );
+    let bx: Vec<Bx> = boxes
+        .iter()
+        .map(|q| Bx {
+            min: q.min,
+            max: q.max,
+            rgb: q.rgb,
+            glow: false,
+        })
+        .collect();
+    frame.boxes(Layer::World, m, &bx, 255);
+}
+
+/// The player's own pose (`base`, as it stood) turned and tipped onto the bed by the sleep's figure: lying on the
+/// back with the arms in, breathing, the head rolling on the pillow, the eyes shut once down. At `lying` 0 it is
+/// `base` unchanged, so climbing out ends on exactly the pose the body walks on with.
+fn sleeping_pose(base: &Pose, f: &orvale_core::sleep::Figure) -> Pose {
+    use terrane_core::anim::{FORE_L, FORE_R, HEAD, LIDS};
+    let k = f.lying;
+    let mut p = *base;
+    p.facing = f.facing;
+    p.lean = f.lean;
+    p.lift = 0.0;
+    p.bank = 0.0;
+    p.roll = 0.0;
+    p.squash = f.breath;
+    p.footstep = false;
+    // Every joint eases to straight (a walking stride or a swing frozen at the moment of lying down would leave a
+    // leg sticking up off the bed); the eyelids keep their own state.
+    for (j, jt) in p.joints.iter_mut().enumerate() {
+        if j != LIDS {
+            jt.swing *= 1.0 - k;
+            jt.twist *= 1.0 - k;
+            jt.spread *= 1.0 - k;
+            jt.raise *= 1.0 - k;
+        }
+    }
+    // Forearms fold a little over the belly.
+    p.joints[FORE_L].swing += 0.5 * k;
+    p.joints[FORE_R].swing += 0.5 * k;
+    p.joints[HEAD].twist += f.head_roll;
+    if f.asleep {
+        p.joints[LIDS].raise = -1.0;
+    }
+    p
 }
 
 fn rgba(c: [u8; 3], a: f32) -> [u8; 4] {
@@ -1868,6 +1965,47 @@ mod tests {
                 p.joints[terrane_core::anim::ARM_R],
                 p.joints[terrane_core::anim::HIPS]
             );
+        }
+    }
+
+    #[test]
+    fn a_sleeping_dwarf_lies_flat_on_the_bed_even_from_mid_stride() {
+        use orvale_core::beds::Rest;
+        use orvale_core::sleep::{Sleep, BACK};
+        use terrane_core::anim::{LEG_L, SHIN_R};
+        let c = Character::new();
+        let rest = Rest {
+            foot: [0, 5, 0],
+            head: [1, 5, 0],
+            facing: terrane_core::model::Dir::East,
+            colour: 5,
+            obstructed: false,
+            stand: Some([0, 5, 1]),
+        };
+        let mut s = Sleep::new(rest, [0.5, 5.0, 1.5], 0.0, 0.0, 0.0);
+        s.step(orvale_core::sleep::LIE_DOWN + 1.0);
+        let mut stride = Pose::default();
+        stride.joints[LEG_L].swing = 0.9;
+        stride.joints[SHIN_R].swing = -0.7;
+        let f = s.figure();
+        let pose = sleeping_pose(&stride, &f);
+        let spine = 5.0 + terrane_core::bed::HEIGHT + BACK;
+        for k in Kind::ALL {
+            let joints = c.model(k).joints(&pose, Vec3::from_array(f.feet));
+            // Each joint's pivot, and the soles at the ends of the shins.
+            // (Not the eyelids: they sit on the face, which looks up.)
+            let mut points: Vec<(usize, Vec3)> = (0..joints.len())
+                .filter(|&j| j != terrane_core::anim::LIDS)
+                .map(|j| (j, c.model(k).pivot(j)))
+                .collect();
+            points.push((terrane_core::anim::SHIN_L, Vec3::new(2.0, 0.0, 0.5)));
+            points.push((SHIN_R, Vec3::new(-2.0, 0.0, 0.5)));
+            for (j, at) in points {
+                let p = joints[j].transform_point3(at);
+                assert!((p.y - spine).abs() < 0.25, "{k:?} joint {j} at {p:?}");
+                // Inside the bed's length, head toward the headboard (x = 2).
+                assert!(p.x > 0.0 && p.x < 2.0, "{k:?} joint {j} at {p:?}");
+            }
         }
     }
 
