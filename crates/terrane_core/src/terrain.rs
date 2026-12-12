@@ -1345,8 +1345,16 @@ impl Terrain {
                 cover = pal.coarse_dirt;
             } else if pal.forest_floor != 0
                 && matches!(top, Block::Grass | Block::ForestGrass | Block::PineGrass)
-                && tree_density >= 0.35
-                && floor > 0.40
+                && matches!(biome, Biome::Forest | Biome::Autumn | Biome::PineForest)
+                && tree_density >= 0.5
+                && self.spawn_zone(xf, zf, 24.0) <= 0.0
+                && !self.plan.landmarks.iter().any(|lm| lm.rim_distance(xf, zf) < 24.0)
+                && {
+                    // Autumn gets about half the coverage (higher bar); the edge is a per-column dither so it
+                    // speckles instead of cutting a line.
+                    let lo = if biome == Biome::Autumn { 0.52 } else { 0.40 };
+                    rand(seed ^ salt::FOREST_FLOOR, x, z) < smoothstep(lo, lo + 0.08, floor)
+                }
             {
                 // Forest floor shows under the canopy in patches, so the woods keep some grass in the gaps.
                 cover = pal.forest_floor;
