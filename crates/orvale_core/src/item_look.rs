@@ -710,19 +710,7 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Tool,
             glow: [0xA8, 0x7B, 0x4B],
         },
-        "orvale:wheat_seeds" => small(
-            forge::lump(
-                7,
-                [
-                    [0x8A, 0x62, 0x2E],
-                    [0xC8, 0xA0, 0x52],
-                    [0xE2, 0xC2, 0x78],
-                    [0xFA, 0xEC, 0xB4],
-                ],
-                None,
-            ),
-            [0xC8, 0xA0, 0x52],
-        ),
+        "orvale:wheat_seeds" => small(forge::seed_pouch(), [0xF2, 0xC2, 0x4A]),
         "orvale:fertilizer" => small(
             forge::lump(
                 11,
