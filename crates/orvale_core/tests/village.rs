@@ -71,9 +71,12 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
             let dy_low = low - ground;
             let mut checked = 0;
             let mut mixed = 0;
-            for z0 in (-24..24).step_by(cell as usize) {
-                for x0 in (-24..24).step_by(cell as usize) {
-                    let (wx0, wz0) = (x0 + px, z0 + pz);
+            // Cells sit on the world's grid at each level (a coarse chunk samples world-aligned cells), not on the
+            // plaza's own: with the plaza at an odd block a plaza-aligned 2x2 cell straddles two world cells.
+            let (wlo_x, wlo_z) = ((px - 24).div_euclid(cell) * cell, (pz - 24).div_euclid(cell) * cell);
+            for wz0 in (wlo_z..pz + 24).step_by(cell as usize) {
+                for wx0 in (wlo_x..px + 24).step_by(cell as usize) {
+                    let (x0, z0) = (wx0 - px, wz0 - pz);
                     let mut blocks = Vec::new();
                     let mut ground_layer = None;
                     for dz in z0..z0 + cell {
