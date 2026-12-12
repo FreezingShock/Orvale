@@ -198,6 +198,8 @@ struct App {
     character: character::Character,
     /// Spray and mist at falls, splashes and bubbles (`water_fx`).
     water_fx: crate::water_fx::WaterFx,
+    /// Fireflies, falling leaves, sun motes, butterflies and birds (`ambient.rs`).
+    ambient: orvale_core::ambient_life::Life,
     /// Wind, the bending of plants round bodies and the leaf rattle after a hit on a tree (`wind.rs`).
     wind: crate::wind::Wind,
     /// Capture only: bodies a preset puts on the plants (`+push=x_y_z`).
@@ -420,6 +422,17 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         save_news: Vec::new(),
         character: character::Character::new(),
         water_fx: crate::water_fx::WaterFx::new(),
+        ambient: {
+            let mut l = orvale_core::ambient_life::Life::new();
+            l.density = character::ambient_density_from_env();
+            if let Some(r) = std::env::var("TERRANE_AMBIENT_RANGE")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+            {
+                l.range = r.clamp(0.2, 1.0);
+            }
+            l
+        },
         wind: crate::wind::Wind::new(),
         wind_preview: Vec::new(),
         wind_aim: false,
