@@ -1488,11 +1488,12 @@ impl App {
             "levelup" => fx::level_up(&mut pool, feet, [0xE8, 0x6A, 0x4A], 0.0),
             // The screen-edge glow alone, as a level up (`glow`) or a crit (`critglow`) shows it `pct`% through.
             "glow" | "critglow" => {
-                let (rgb, peak, hold) = if kind == "glow" {
-                    ([0xE8, 0x6A, 0x4A], 0.8, 0.0)
+                let (rgb, peak, hold, add) = if kind == "glow" {
+                    ([0xE8, 0x6A, 0x4A], 0.8, 0.0, false)
                 } else {
-                    (orvale_core::theme::GLOW, 0.75, 0.12)
+                    (super::frame::CRIT_GLOW, 0.75, 0.12, true)
                 };
+                self.hud.edge_add = add;
                 let fade = (share - hold).max(0.0) / super::frame::EDGE_FLASH;
                 self.hud.edge_rgb = rgb;
                 self.hud.edge_flash = (peak - fade).max(0.0);

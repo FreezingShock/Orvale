@@ -259,6 +259,8 @@ pub struct Hud {
     pub edge_rgb: [u8; 3],
     /// Seconds the glow holds at full before it starts to fade.
     pub edge_hold: f32,
+    /// The glow adds light (a crit: stays warm over any colour) instead of mixing over the picture.
+    pub edge_add: bool,
     /// Items waiting out an ability cooldown: the item key and the share of the cooldown left (1 just used, 0 ready).
     /// The hotbar shades each such item's cell from the bottom by that share.
     pub cooldowns: Vec<(&'static str, f32)>,
@@ -1591,15 +1593,35 @@ pub fn demo_look(name: &str) -> Option<[f32; 2]> {
 
 /// A soft glow in `rgb` along the four edges of `screen`, fading to clear toward the middle, at `k` (0 to 1) of its
 /// full strength. Drawn under every panel, so it never hides the HUD.
-pub(crate) fn edge_glow(ctx: &Context, screen: egui::Rect, rgb: [u8; 3], k: f32) {
-    use egui::{epaint::Mesh, Color32};
+pub(crate) fn edge_glow(ctx: &Context, screen: egui::Rect, rgb: [u8; 3], k: f32, add: bool) {
+    use egui::Color32;
     let a = (k.clamp(0.0, 1.0).powf(1.5) * 120.0) as u8;
-    let edge = Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], a);
-    let clear = Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], 0);
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::new("edge_glow"),
+    ));
+    if add {
+        // Warm over any ground: a deeper ember tint mixed in first pulls green toward orange, then the colour is
+        // added as light (premultiplied, zero alpha), so the edge glows rather than greying.
+        let tint = Color32::from_rgba_unmultiplied(0xE0, 0x5A, 0x28, (a as u16 * 3 / 5) as u8);
+        painter.add(edge_mesh(screen, tint));
+        let m = |c: u8| (c as u16 * a as u16 / 255) as u8;
+        painter.add(edge_mesh(
+            screen,
+            Color32::from_rgba_premultiplied(m(rgb[0]), m(rgb[1]), m(rgb[2]), 0),
+        ));
+    } else {
+        painter.add(edge_mesh(
+            screen,
+            Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], a),
+        ));
+    }
+}
+
+/// Four quads from the edges of `screen` (in `edge`) to a band 16% of its short side inward (clear).
+fn edge_mesh(screen: egui::Rect, edge: egui::Color32) -> egui::epaint::Mesh {
     let w = screen.width().min(screen.height()) * 0.16;
-    let inner = screen.shrink(w);
-    let (o, i) = (screen, inner);
-    // Outer and inner corners, clockwise from top left; each side is a quad from the outer edge to the inner one.
+    let (o, i) = (screen, screen.shrink(w));
     let outer = [
         o.left_top(),
         o.right_top(),
@@ -1612,22 +1634,17 @@ pub(crate) fn edge_glow(ctx: &Context, screen: egui::Rect, rgb: [u8; 3], k: f32)
         i.right_bottom(),
         i.left_bottom(),
     ];
-    let mut mesh = Mesh::default();
+    let mut mesh = egui::epaint::Mesh::default();
     for k in 0..4 {
         mesh.colored_vertex(outer[k], edge);
-        mesh.colored_vertex(inner[k], clear);
+        mesh.colored_vertex(inner[k], egui::Color32::TRANSPARENT);
     }
     for k in 0..4u32 {
         let n = (k + 1) % 4;
-        let (o0, i0, o1, i1) = (k * 2, k * 2 + 1, n * 2, n * 2 + 1);
-        mesh.add_triangle(o0, o1, i1);
-        mesh.add_triangle(o0, i1, i0);
+        mesh.add_triangle(k * 2, n * 2, n * 2 + 1);
+        mesh.add_triangle(k * 2, n * 2 + 1, k * 2 + 1);
     }
-    ctx.layer_painter(egui::LayerId::new(
-        egui::Order::Middle,
-        egui::Id::new("edge_glow"),
-    ))
-    .add(mesh);
+    mesh
 }
 
 /// Everything the HUD draws this frame: the hotbar, and the Pack above it while the Pack is open. The Pack's

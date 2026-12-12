@@ -727,7 +727,13 @@ impl App {
             crate::crowd::overlay_ui(ctx, line.view_proj, &crowd_overlay.0, &crowd_overlay.1);
             // A crit's or a level up's glow at the screen edges, shown even with the HUD hidden.
             if hud.edge_flash > 0.0 {
-                crate::hud::edge_glow(ctx, ctx.content_rect(), hud.edge_rgb, hud.edge_flash);
+                crate::hud::edge_glow(
+                    ctx,
+                    ctx.content_rect(),
+                    hud.edge_rgb,
+                    hud.edge_flash,
+                    hud.edge_add,
+                );
             }
             // The HUD's glass (the Pack's sheets and its clear cutout) is recorded on its own, before the switcher
             // starts its own record, and drawn first, so the switcher's panels still come last.
