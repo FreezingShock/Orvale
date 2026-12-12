@@ -14,9 +14,12 @@
 //! keeps itself alive in a loop (every step down lowers the amount by one).
 //!
 //! The work is a sorted set of pending cells, so the same edits always give the same result. `tick` takes a budget
-//! of cell checks per call: the app spends a few thousand a frame, and a settle that is cut short resumes on the next
-//! tick with the same final state. Nothing runs at load: generated water is sources and never changes until an edit
-//! touches it.
+//! of cell checks per call, and a settle that is cut short resumes on the next tick with the same final state.
+//!
+//! The app runs it in waves instead (`step` and `advance`): a cell that changes queues its neighbours for the next
+//! wave, and the app starts a wave every `STEP_SECS`, so water creeps out a block at a time as in Minecraft instead of
+//! appearing in its settled shape. The rules are the same, so the settled state is too (tested). Nothing runs at load:
+//! generated water is sources and never changes until an edit touches it.
 use crate::block::BlockId;
 use crate::block::{flow_block, is_flow, is_water, AIR, FLOW_LEVELS};
 use std::collections::BTreeSet;
@@ -41,6 +44,76 @@ fn around(p: [i32; 3]) -> [[i32; 3]; 6] {
     ]
 }
 
+/// How far, in cells along its own layer, water looks for a drop to run toward.
+pub const REACH: usize = 4;
+
+/// Seconds between waves of the app's flow (`Fluid::step`): a block of spread each, as Minecraft's water.
+pub const STEP_SECS: f32 = 0.25;
+
+const SIDES: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+/// Air or flowing water: a cell water can move into.
+#[inline]
+fn open(b: BlockId) -> bool {
+    b == AIR || is_flow(b)
+}
+
+/// Whether water in open cell `c` would pour down instead of spreading.
+#[inline]
+fn drops(w: &mut impl Cells, c: [i32; 3]) -> bool {
+    c[1] > 0 && open(w.block([c[0], c[1] - 1, c[2]]))
+}
+
+/// The sides (a bit per `SIDES` entry) that water resting at `n` feeds: those with the shortest way to a drop within
+/// `REACH`, or every open side when no drop is in reach. The way runs through open cells only. This reads solid
+/// blocks and sources alone (air and flowing water are both open), so it never changes as the water moves.
+fn runs(w: &mut impl Cells, n: [i32; 3]) -> u8 {
+    // A frontier of (cell, the first sides that reach it at this distance), one ring at a time.
+    let mut front: Vec<([i32; 3], u8)> = Vec::with_capacity(8);
+    let mut seen: Vec<[i32; 3]> = Vec::with_capacity(48);
+    seen.push(n);
+    let mut all = 0u8;
+    for (i, s) in SIDES.iter().enumerate() {
+        let c = [n[0] + s[0], n[1], n[2] + s[1]];
+        if open(w.block(c)) {
+            all |= 1 << i;
+            front.push((c, 1 << i));
+            seen.push(c);
+        }
+    }
+    for _ in 0..REACH {
+        let mut hit = 0u8;
+        for &(c, mask) in &front {
+            if drops(w, c) {
+                hit |= mask;
+            }
+        }
+        if hit != 0 {
+            return hit;
+        }
+        let mut next: Vec<([i32; 3], u8)> = Vec::with_capacity(front.len() * 2);
+        for &(c, mask) in &front {
+            for s in SIDES {
+                let m = [c[0] + s[0], c[1], c[2] + s[1]];
+                if let Some(e) = next.iter_mut().find(|e| e.0 == m) {
+                    e.1 |= mask;
+                    continue;
+                }
+                if seen.contains(&m) || !open(w.block(m)) {
+                    continue;
+                }
+                seen.push(m);
+                next.push((m, mask));
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        front = next;
+    }
+    all
+}
+
 /// The block a cell should hold, given what it holds now and its neighbours. Only air and flowing water change.
 fn wanted(w: &mut impl Cells, p: [i32; 3], now: BlockId) -> BlockId {
     if p[1] < 0 || (now != AIR && !is_flow(now)) {
@@ -50,12 +123,8 @@ fn wanted(w: &mut impl Cells, p: [i32; 3], now: BlockId) -> BlockId {
         return flow_block(FLOW_LEVELS).unwrap_or(now);
     }
     let mut best = 0u8;
-    for n in [
-        [p[0] + 1, p[1], p[2]],
-        [p[0] - 1, p[1], p[2]],
-        [p[0], p[1], p[2] + 1],
-        [p[0], p[1], p[2] - 1],
-    ] {
+    for (i, s) in SIDES.iter().enumerate() {
+        let n = [p[0] - s[0], p[1], p[2] - s[1]];
         let b = w.block(n);
         if !is_water(b) {
             continue;
@@ -75,7 +144,10 @@ fn wanted(w: &mut impl Cells, p: [i32; 3], now: BlockId) -> BlockId {
                 None => 0,
             }
         };
-        best = best.max(amount);
+        // Only the sides it runs toward: `n` reaches `p` through side `i` (p = n + SIDES[i]).
+        if amount > best && runs(w, n) & (1 << i) != 0 {
+            best = amount;
+        }
     }
     if best == 0 {
         AIR
@@ -88,6 +160,8 @@ fn wanted(w: &mut impl Cells, p: [i32; 3], now: BlockId) -> BlockId {
 #[derive(Default, Debug)]
 pub struct Fluid {
     pending: BTreeSet<[i32; 3]>,
+    /// Cells for the next wave (`step`), queued by changes in this one.
+    next: BTreeSet<[i32; 3]>,
     changed: Vec<[i32; 3]>,
 }
 
@@ -102,9 +176,48 @@ impl Fluid {
         self.pending.extend(around(p));
     }
 
-    /// Cells still waiting to be checked. Zero means the water has settled.
+    /// Cells still waiting to be checked, in this wave and the next. Zero means the water has settled.
     pub fn pending(&self) -> usize {
+        self.pending.len() + self.next.len()
+    }
+
+    /// Cells left in the wave under way. Zero with `pending` above zero: the next wave waits for `advance`.
+    pub fn in_wave(&self) -> usize {
         self.pending.len()
+    }
+
+    /// Start the next wave: the cells the last one queued become due. False when none were queued.
+    pub fn advance(&mut self) -> bool {
+        if self.next.is_empty() {
+            return false;
+        }
+        let next = std::mem::take(&mut self.next);
+        self.pending.extend(next);
+        true
+    }
+
+    /// Check up to `budget` cells of the wave under way. A cell that changes queues itself and its neighbours for the
+    /// next wave, so the water moves one cell per wave. Returns how many were checked.
+    pub fn step(&mut self, w: &mut impl Cells, budget: usize) -> usize {
+        let mut done = 0;
+        while done < budget {
+            let Some(p) = self.pending.pop_first() else {
+                break;
+            };
+            done += 1;
+            let now = w.block(p);
+            if now != AIR && !is_flow(now) {
+                continue;
+            }
+            let want = wanted(w, p, now);
+            if want != now {
+                w.put(p, want);
+                self.changed.push(p);
+                self.next.insert(p);
+                self.next.extend(around(p));
+            }
+        }
+        done
     }
 
     /// The cells that changed since the last call, in the order they changed. The app remeshes their chunks.
@@ -114,6 +227,7 @@ impl Fluid {
 
     /// Check up to `budget` pending cells, in order. Returns how many were checked.
     pub fn tick(&mut self, w: &mut impl Cells, budget: usize) -> usize {
+        self.advance();
         let mut done = 0;
         while done < budget {
             let Some(p) = self.pending.pop_first() else {

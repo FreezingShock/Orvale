@@ -175,6 +175,8 @@ pub enum Sound {
     Brush,
     /// A foot moving through shallow water.
     Wade,
+    /// Flowing water landing after a drop: `force` 0 for a spill off a ledge, 1 for a tall fall.
+    Splash { force: f32 },
     /// Worn armour moving with a step or a landing.
     Jingle,
     /// Air past the body: a jump in mid-air.
@@ -217,6 +219,7 @@ const K_BRUSH: usize = 103;
 const K_WADE: usize = 104;
 const K_JINGLE: usize = 105;
 const K_WHOOSH: usize = 106;
+const K_SPLASH: usize = 107;
 const K_UI: usize = 112;
 const K_BED: usize = 160;
 const K_SPOT: usize = 168;
@@ -238,6 +241,7 @@ impl Sound {
             Sound::Wade => K_WADE,
             Sound::Jingle => K_JINGLE,
             Sound::Whoosh => K_WHOOSH,
+            Sound::Splash { .. } => K_SPLASH,
             Sound::Ui(u) => K_UI + u.index(),
             Sound::Bed(b) => K_BED + b as usize,
             Sound::Spot(sp) => K_SPOT + sp as usize,
@@ -267,6 +271,9 @@ impl Sound {
                 surface,
                 force: centre(bucket_of(force)),
             },
+            Sound::Splash { force } => Sound::Splash {
+                force: centre(bucket_of(force)),
+            },
             other => other,
         }
     }
@@ -276,6 +283,7 @@ impl Sound {
         match self {
             Sound::Step { loud, .. } => bucket_of(loud),
             Sound::Land { force, .. } => bucket_of(force),
+            Sound::Splash { force } => bucket_of(force),
             _ => 0,
         }
     }
@@ -300,6 +308,7 @@ impl Sound {
             Sound::Slide(s) => voices::slide(s),
             Sound::Brush => voices::brush(),
             Sound::Wade => voices::wade(),
+            Sound::Splash { force } => voices::splash(force),
             Sound::Jingle => voices::jingle(),
             Sound::Whoosh => voices::whoosh(),
             Sound::Bed(b) => ambient::bed_parts(b),
@@ -383,6 +392,7 @@ pub fn clip(sound: Sound, seed: u64) -> Vec<f32> {
         Sound::Wade => (0.6, 1.0),
         Sound::Jingle => (0.7, 1.0),
         Sound::Whoosh => (0.7, 1.0),
+        Sound::Splash { force } => (0.6 + 0.5 * force, 0.9 + 0.5 * force),
         Sound::Bed(_) | Sound::Spot(_) => (1.0, 1.0),
         Sound::Press(_) => (0.5, 1.0),
         Sound::Refused => (0.4, 1.0),
@@ -532,16 +542,23 @@ const BUTTON_NAMES: [&str; 7] = [
 ];
 
 /// The body's own sounds, by catalogue name.
-const BODY_NAMES: [&str; 4] = ["body_brush", "body_wade", "body_jingle", "body_whoosh"];
+const BODY_NAMES: [&str; 5] = [
+    "body_brush",
+    "body_wade",
+    "body_jingle",
+    "body_whoosh",
+    "water_splash",
+];
 
 /// The ambience, by catalogue name: beds in `Bed::ALL` order, then spots in `Spot::ALL` order.
-const BED_NAMES: [&str; 6] = [
+const BED_NAMES: [&str; 7] = [
     "ambient_wind",
     "ambient_gale",
     "ambient_leaves",
     "ambient_water",
     "ambient_cave",
     "ambient_underwater",
+    "ambient_falls",
 ];
 const SPOT_NAMES: [&str; 9] = [
     "ambient_trill",
@@ -625,6 +642,7 @@ impl Sound {
             Sound::Wade => BODY_NAMES[1],
             Sound::Jingle => BODY_NAMES[2],
             Sound::Whoosh => BODY_NAMES[3],
+            Sound::Splash { .. } => BODY_NAMES[4],
             Sound::Bed(b) => BED_NAMES[b as usize],
             Sound::Spot(sp) => SPOT_NAMES[sp as usize],
             Sound::Ui(u) => u.name(),

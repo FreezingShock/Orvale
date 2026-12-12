@@ -227,6 +227,40 @@ pub fn wade() -> Vec<Part> {
     ]
 }
 
+/// Water landing on water or ground after a drop: `force` 0 for a spill off a ledge, 1 for a tall fall. A hollow plop
+/// (a low thump that drops in pitch), a wet slap of mid noise, then a spray of bright droplets falling back over a
+/// quarter second. Bigger falls are lower, longer and carry more droplets.
+pub fn splash(force: f32) -> Vec<Part> {
+    let f = force.clamp(0.0, 1.0);
+    vec![
+        thump(
+            0.0,
+            220.0 - 90.0 * f,
+            70.0 - 25.0 * f,
+            0.10 + 0.14 * f,
+            0.04 + 0.05 * f,
+        ),
+        band(
+            0.0,
+            700.0 - 250.0 * f,
+            0.7,
+            0.10 + 0.10 * f,
+            0.004,
+            0.05 + 0.08 * f,
+        ),
+        band(0.01, 2400.0, 0.9, 0.05 + 0.05 * f, 0.01, 0.06 + 0.10 * f),
+        crackle(
+            0.03,
+            14 + (40.0 * f) as u32,
+            3200.0,
+            5.0,
+            0.035,
+            0.01,
+            0.2 + 0.35 * f,
+        ),
+    ]
+}
+
 /// Armour moving with the body: small metal plates knocking (sharp narrow bands ring like metal) and a strap rustle.
 pub fn jingle() -> Vec<Part> {
     vec![

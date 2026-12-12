@@ -23,9 +23,32 @@ How water is meshed and drawn. Code: `terrane_core/src/mesh.rs` (`water_quads`, 
 - **Falls.** `Mesh::water_falls` lists the feet of falls: runs of 3+ water cells showing air beside them, and every
   ramp step (two cells). The app keeps them per chunk (finest ring) and `water_fx` throws spray and mist at the
   nearest ten within 40 blocks.
-- **Current.** On the high path the red vertex byte is free (the depth is measured per pixel), so a top face of river
-  water above the sea carries the current's angle there (`landform::river_flow`, from the drainage network's segment
-  direction). The surface pattern and foam flecks drift downstream with it.
+- **Current.** On the high path the red vertex byte is free (the depth is measured per pixel), so a top face near a
+  river carries the current's angle there (flat, `terrain::river_current` from the drainage network's segment
+  direction), and each corner carries its strength in alpha's top two bits (1 on the channel, 0 at
+  `landform::FLOW_FADE` = 6 blocks past its edge, and faded out inside a lake). The waves ride a two-phase flow map
+  (`FLOW_PERIOD` 4 s) so a current that weakens across space never shears the pattern; flecks thin out and swell crests
+  come in as it weakens, so a river runs into a lake or the sea with no line between flowing and still water.
+
+## Flowing water and buckets
+
+- Rules in `terrane_core/src/fluid.rs`. Water resting on something feeds only the sides with the shortest way (within
+  `REACH` = 4 cells on its layer) to a cell it can pour down from; with no drop in reach it spreads every way. So a pour
+  on a slope runs downhill.
+- The app runs the fluid in waves (`Fluid::step`/`advance`), one every `STEP_SECS` = 0.25 s, so water creeps out a block
+  at a time instead of appearing settled. The settled state is the same as `settle` (tested).
+- The world thread marks the fluid's chunks for meshing only after it has sent the batch in flight. Before part 3 it
+  marked them first, the in-flight batch then marked them as sent, and a poured source never showed its flow (a lone
+  source draws flat under its ramps, so nothing showed at all).
+- Sound: `Msg::Splash` when falling water lands (`Sound::Splash`, by height), and an ambient `Bed::Falls` roar from the
+  fall feet near the eye (`ambient::falls_level`).
+
+## Beds
+
+River beds are troughs (`RiverCut::mid`): shallow at the banks, deepest on the middle line, with pools and riffles
+(`pool`) about five channel widths apart and lumps (`rough`). Lakes go from a shallow shelf to a deep middle (5 to 14
+blocks by radius) with broad shelves and holes. Seed 7 and 5578 in a 1200-block square: inland water 4.5 blocks deep on
+average (was 2.6), up to 10.
 
 ## Surface (high path)
 
@@ -69,4 +92,5 @@ The finished main pass is copied to `scene_tex`; the water pass binds the depth 
 ## Captures
 
 Presets `water_coast`, `water_coast_low`, `water_under`, `water_under_up`, `water_far`, `water_lod`, `water_mouth`,
-`water_mouth_top`, `water_line` (seed 7). Input script `docs/workflow/input-scripts/water_wade.input` (rings when wading and swimming).
+`water_mouth_top`, `water_line`, `lake_bed_under`, `lake_bed_top`, `river_bed_under` (seed 7). Input script `docs/workflow/input-scripts/water_wade.input` (rings when wading and swimming). Input script
+`water_pour.input` (a bucket poured on the beach, creeping out).

@@ -1050,6 +1050,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 (-25.0f32).atan2(-18.0),
                 (-17.0f32 / 31.0).atan(),
             ),
+            // Water part 3 (12 Dec): river and lake beds are troughs with pools, riffles and lumps, deeper in the middle.
+            // Under the lake of `lake_join` (water top 75, bed down to 66), looking west across it, and from above;
+            // then under the river of `water_mouth` (water top 49, bed 44), looking along the channel.
+            "lake_bed_under" => (Vec3::new(-222.0, 71.5, -366.0), std::f32::consts::PI, -0.28),
+            "lake_bed_top" => (Vec3::new(-206.0, 90.0, -368.0), std::f32::consts::PI, -0.62),
+            "river_bed_under" => (Vec3::new(-252.0, 46.5, -64.0), 0.0, -0.18),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),

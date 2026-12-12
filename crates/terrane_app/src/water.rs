@@ -50,8 +50,9 @@ pub fn fall_feet(pos: ChunkPos, falls: &[u32]) -> Vec<[f32; 4]> {
 /// the counts and the depth for its own grid corner, so the GPU interpolates them smoothly over the cell.
 /// Colour (water.wgsl `vs_surface`): red is the seabed depth in blocks at that corner; green the land count at the
 /// corner (0 to 4) times 12, plus 64 times the baked block light (0 to 3); blue the deeper-water count times 12, plus
-/// 64 on the outer ring of the shallows; alpha the face (0 to 5) plus eight times the level of detail (0 to 7).
-/// The level once shared its byte with the light, so far water (level 2 and up) read as lantern-lit and took the
+/// 64 on the outer ring of the shallows; alpha the face (0 to 5) plus eight times the level of detail (0 to 7), plus
+/// 64 times the river current's strength at that corner (0 to 3, high path top faces only; it fades the current out
+/// smoothly into still water). The level once shared its byte with the light, so far water (level 2 and up) read as lantern-lit and took the
 /// wrong level in the ring crossfade.
 pub fn water_vertices(
     pos: ChunkPos,
@@ -60,7 +61,7 @@ pub fn water_vertices(
     depths: &[u32],
     ramps: &[u32],
     light: Option<&[u8]>,
-    flow_at: Option<&dyn Fn(f32, f32) -> Option<(f32, f32)>>,
+    flow_at: Option<&dyn Fn(f32, f32) -> Option<(f32, f32, f32)>>,
 ) -> Vec<Vertex> {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
@@ -131,17 +132,39 @@ pub fn water_vertices(
         let alpha = face as u8 + 8 * pos.lod.min(7);
         // River current on the high path (which measures the depth per pixel, so red is free there): a top face of
         // water above the sea, in or beside a channel, carries the way the water runs as 1 + its angle in 254 steps.
+        // Its strength goes per corner (alpha's top two bits), so the current fades out over a few blocks into a lake
+        // or the sea and the flowing look blends into the still one with no line between them. The way is the
+        // quad's, from its middle (or its strongest corner, on a quad at the fade's edge).
+        let mut corner_flow = [0u8; 4];
         let flow_code = flow_at.filter(|_| face == 2 && high).and_then(|at| {
-            let wy = origin[1] + (cell_y + surface) * cell;
-            if wy <= terrane_core::SEA as f32 + 1.5 {
+            // The quad's size along x and z (a top face runs `w` along z and `h` along x).
+            let mut ext = [0.0f32; 3];
+            ext[u] = w;
+            ext[v] = h;
+            let wx = |a: f32| origin[0] + (base[0] + a * ext[0]) * cell;
+            let wz = |b: f32| origin[2] + (base[2] + b * ext[2]) * cell;
+            let mut way = at(wx(0.5), wz(0.5)).filter(|f| f.2 > 0.0);
+            let mut best = way.map_or(0.0, |f| f.2);
+            for (c, slot) in corner_flow.iter_mut().enumerate() {
+                let (a, b) = ((c & 1) as f32, (c >> 1) as f32);
+                if let Some(f) = at(wx(a), wz(b)) {
+                    *slot = (f.2 * 3.0).round().clamp(0.0, 3.0) as u8;
+                    if f.2 > best {
+                        best = f.2;
+                        way = Some(f);
+                    }
+                }
+            }
+            let (dx, dz, _) = way?;
+            if corner_flow == [0; 4] {
                 return None;
             }
-            let cx = origin[0] + (base[0] + 0.5 * w) * cell;
-            let cz = origin[2] + (base[2] + 0.5 * h) * cell;
-            let (dx, dz) = at(cx, cz)?;
             let a = dz.atan2(dx).rem_euclid(std::f32::consts::TAU);
             Some(1 + ((a / std::f32::consts::TAU * 254.0).round() as u8).min(253))
         });
+        if flow_code.is_none() {
+            corner_flow = [0; 4];
+        }
         let corner = |a: f32, b: f32| {
             let mut p = base;
             p[u] += w * a;
@@ -169,7 +192,7 @@ pub fn water_vertices(
                 flow_code.unwrap_or(if high { 0 } else { depth }),
                 (land.min(4) * 12) as u8 + 64 * lamp,
                 (deeper.min(4) * 12) as u8 + ring,
-                alpha,
+                alpha + 64 * corner_flow[c as usize],
             ];
             Vertex {
                 pos: [
@@ -962,6 +985,52 @@ mod tests {
             .expect("a 6-wide quad");
         assert_eq!((c[merged], d[merged]), (0, 0));
         assert_eq!(q[merged] >> 48 & 255, 2, "not marked as the ring");
+    }
+
+    #[test]
+    fn the_current_s_strength_rides_each_corner_so_it_fades_into_still_water() {
+        if !high_path() {
+            return;
+        }
+        // One top face at (0, 10, 0): the current is full at x 0 and gone by x 2, so the face's x 0 corners carry 3
+        // in alpha's top bits and its x 1 corners 2 (half strength, rounded), all with the same way in red.
+        use terrane_core::mesh::pack;
+        let water = terrane_core::block::Block::Water as BlockId;
+        let q = [pack(0, 10, 0, 1, 1, 2, water)];
+        let flow = |x: f32, _z: f32| Some((1.0, 0.0, (1.0 - x / 2.0).clamp(0.0, 1.0)));
+        let v = water_vertices(
+            ChunkPos::new(0, 0, 0, 0),
+            &q,
+            &[0],
+            &[0],
+            &[NO_RAMP],
+            None,
+            Some(&flow),
+        );
+        assert_eq!(v.len(), 6);
+        for vert in &v {
+            let strength = vert.color[3] >> 6;
+            let want = if vert.pos[0] < 0.5 { 3 } else { 2 };
+            assert_eq!(strength, want, "corner at x {}", vert.pos[0]);
+            assert_eq!(
+                vert.color[3] & 63,
+                2,
+                "the face and level stay in the low bits"
+            );
+            assert_eq!(vert.color[0], 1, "way 0 (along +x) is code 1");
+        }
+        // Away from any river the face is still: no way, no strength.
+        let none = |_: f32, _: f32| None;
+        let v = water_vertices(
+            ChunkPos::new(0, 0, 0, 0),
+            &q,
+            &[0],
+            &[0],
+            &[NO_RAMP],
+            None,
+            Some(&none),
+        );
+        assert!(v.iter().all(|v| v.color[0] == 0 && v.color[3] >> 6 == 0));
     }
 
     #[test]

@@ -35,6 +35,8 @@ pub fn cooldown(sound: Sound) -> f32 {
         // Layers come with a step, so they follow a step's pace.
         Sound::Brush | Sound::Wade | Sound::Jingle => 0.09,
         Sound::Whoosh => 0.15,
+        // A spreading spill lands cell after cell; a splash a fifth of a second is plenty.
+        Sound::Splash { .. } => 0.2,
         // Bed copies start every 1.5 s by design; spots are spaced by the ambience itself.
         Sound::Bed(_) => 1.0,
         Sound::Spot(_) => 0.3,

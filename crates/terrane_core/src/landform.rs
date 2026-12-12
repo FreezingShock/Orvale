@@ -296,6 +296,13 @@ pub struct RiverCut {
     /// The water level (a height in blocks) at the nearest point of the middle line, so it is the same right across
     /// the channel and only changes along the river's course, never rising downstream.
     pub level: f32,
+    /// How near the middle line the column is across the channel: 1 on it, 0 at the channel's edge and beyond, on a
+    /// round curve, so the bed is a trough deepest in the middle instead of a flat trench.
+    pub mid: f32,
+    /// The bed's depth along the course, as a multiple: pools (over 1) and riffles (under 1) take turns down the river.
+    pub pool: f32,
+    /// Lumps of the bed, -0.5 to 0.5 blocks: stones and hollows, strongest in the middle.
+    pub rough: f32,
 }
 
 impl RiverCut {
@@ -306,6 +313,9 @@ impl RiverCut {
         valley: 1.0,
         great: false,
         level: SEA_F,
+        mid: 0.0,
+        pool: 1.0,
+        rough: 0.0,
     };
     /// Whether a river is near enough to shape this column at all.
     pub fn present(&self) -> bool {
@@ -340,16 +350,26 @@ fn river_warp(seed: u64, x: f32, z: f32) -> (f32, f32) {
     )
 }
 
-/// Which way river water runs at (x, z): a unit vector in x and z, downstream, when (x, z) lies in or beside a
-/// river's channel (within 3 blocks of its edge), the larger river first. None away from rivers. Read by the renderer
-/// to move the water's surface with the current.
-pub fn river_flow(seed: u64, x: f32, z: f32) -> Option<(f32, f32)> {
+/// How far past a channel's edge the current fades out, in blocks (`river_flow`).
+pub const FLOW_FADE: f32 = 6.0;
+
+/// Which way river water runs at (x, z), and how strongly: a unit vector in x and z, downstream, and a strength that
+/// is 1 on the channel and fades to 0 at `FLOW_FADE` blocks past its edge, so the current eases out into a lake or the
+/// sea instead of stopping at a line. The larger river first. None away from rivers. Read by the renderer to move the
+/// water's surface with the current.
+pub fn river_flow(seed: u64, x: f32, z: f32) -> Option<(f32, f32, f32)> {
     let (wx, wz) = river_warp(seed, x, z);
     crate::rivernet::nearest(seed, wx, wz)
         .into_iter()
         .flatten()
-        .find(|n| n.d < n.half + 3.0)
-        .map(|n| n.dir)
+        .find(|n| n.d < n.half + FLOW_FADE)
+        .map(|n| {
+            (
+                n.dir.0,
+                n.dir.1,
+                smoothstep(n.half + FLOW_FADE, n.half, n.d),
+            )
+        })
 }
 
 /// Rivers at (x, z), from the drainage network (`rivernet`): streams run down from the hills, join at angles into
@@ -373,6 +393,14 @@ pub fn river(seed: u64, x: f32, z: f32) -> Rivers {
             valley: n.valley,
             great: slot == 0,
             level: n.level,
+            mid: 1.0 - (n.d / (n.half + 1.0)).clamp(0.0, 1.0).powi(2),
+            // Pools and riffles about five channel widths apart (a natural river's spacing), from a noise on the
+            // ground so both banks and every chunk agree.
+            pool: {
+                let f = 0.1 / (n.half + 2.0);
+                0.75 + 0.6 * value(seed ^ salt::RIVER_POOL, x * f, z * f)
+            },
+            rough: value(seed ^ salt::RIVER_ROUGH, x * 0.3, z * 0.3) - 0.5,
         };
     }
     out
@@ -442,8 +470,12 @@ fn carve_one(h: f32, cut: RiverCut, mountains: f32, fade: f32) -> f32 {
     // 0.97 at the channel's edge: the bank is a step of a block or two and the valley floor lies low beside it.
     let bank = level + BANK;
     let floor = h + (bank - h) * (0.97 * s * s * r);
-    // Half a block under the top block's middle, so even the shallowest ford holds a block of water.
-    let bed = top as f32 + 0.5 - cut.depth;
+    // The bed is a trough: shallow at the banks, deepest along the middle line (a stream's middle holds two blocks of
+    // water, a great river's six or seven), deeper in the pools and shallower over the riffles, with lumps of stone
+    // and hollows in the middle. Never higher than a fifth of a block under the water's top block, so even the
+    // shallowest edge holds a block of water.
+    let deep = cut.depth * (0.7 + 0.9 * cut.mid) * cut.pool + 0.6 * cut.mid;
+    let bed = (top as f32 + 0.5 - deep + 0.9 * cut.rough * cut.mid).min(top as f32 - 0.2);
     let carved = floor + (bed - floor) * (cut.channel * r);
     // The bank may rise over the old ground up to a block over the water, never more.
     carved.min(h.max(top as f32 + 1.2))

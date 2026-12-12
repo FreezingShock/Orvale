@@ -458,6 +458,16 @@ pub fn lake_level(_seed: u64, lake: &landform::Lake) -> f32 {
     water_top(lake.level) as f32 + 0.5
 }
 
+/// The river current at (x, z) for the renderer: `landform::river_flow`, faded out inside a lake. A river's line runs
+/// on through its lake to the pit, but a lake's water is still, so the current eases out as the river enters it.
+pub fn river_current(seed: u64, x: f32, z: f32) -> Option<(f32, f32, f32)> {
+    let (dx, dz, s) = landform::river_flow(seed, x, z)?;
+    let lake = landform::lake(seed, x, z, &|x, z, roll| lake_allowed(seed, x, z, roll))
+        .map_or(0.0, |l| l.strength);
+    let s = s * (1.0 - smoothstep(0.05, 0.35, lake));
+    (s > 0.0).then_some((dx, dz, s))
+}
+
 /// Whether the lake whose basin is centred at (x, z) exists, from its roll (0..1): lakes lie in the lowland and the
 /// hills alike, but not up in the high ranges, and seldom in dry country. Decided once for the whole lake, at its
 /// centre, so a lake is either there in full or not at all.
@@ -856,7 +866,17 @@ impl Terrain {
                     let top = water_top(level);
                     let rim = top as f32 + 1.5;
                     let raised = h.max(h + (rim - h) * smoothstep(0.0, 0.2, l));
-                    h = raised.min(raised + (level - 4.0 - raised) * smoothstep(0.1, 1.0, l));
+                    // The bed: a shallow shelf by the shore, then a drop to a deep middle (deeper in a wider lake,
+                    // up to 14 blocks), with broad shelves and holes and small lumps so it is not one smooth bowl.
+                    let deepest = (3.0 + lake.r * 0.12).clamp(5.0, 14.0);
+                    let shelf = value(seed ^ salt::LAKE_SHELF, x * 0.05, z * 0.05) - 0.5;
+                    let lumps = value(seed ^ salt::RIVER_ROUGH, x * 0.3, z * 0.3) - 0.5;
+                    let deep = 1.5
+                        + (deepest - 1.5) * smoothstep(0.25, 0.95, l)
+                        + 4.0 * shelf * smoothstep(0.3, 0.8, l)
+                        + 0.9 * lumps * smoothstep(0.15, 0.5, l);
+                    let bed = level - deep.max(1.5);
+                    h = raised.min(raised + (bed - raised) * smoothstep(0.1, 1.0, l));
                     water = water.max(top);
                     water_near = water_near.max(top);
                     lake_top = Some(level);

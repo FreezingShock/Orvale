@@ -1,0 +1,31 @@
+# Water part 3 (12 Dec): a poured bucket keeps its source and the water creeps out a block every 0.25 s
+# (fluid::STEP_SECS), running toward the nearest drop within 4 blocks instead of out in a flat diamond.
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file>
+# TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7. Seed 7, the beach east of the spawn, a few blocks up from the
+# bay (the water_wade beach): the pour runs down the sand to the sea.
+# Shots: just after the pour, then as it spreads, then settled. A software renderer draws about 2 frames a second,
+# so the spread in the shots is coarse; on a GPU it is one block per 0.25 s.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+wait 10
+give orvale:water_bucket 1
+wait 10
+key tap KeyR
+wait 10
+stand 273 50 108 0 -0.8
+wait_ms 12000
+key tap Digit1
+wait 10
+shot water_pour_0_before
+click right
+wait_ms 400
+shot water_pour_1_start
+wait_ms 800
+shot water_pour_2_spreading
+wait_ms 1500
+shot water_pour_3_more
+wait_ms 4000
+expect count orvale:bucket 1
+shot water_pour_4_settled
+quit

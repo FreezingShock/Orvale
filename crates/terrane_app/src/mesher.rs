@@ -173,7 +173,7 @@ fn build_one(
     let light = block_light_on().then(|| block_light(world, pos, &padded));
     let mesh = world.mesh_from(pos, open, &padded);
     let seed = world.gen().terrain.plan.seed;
-    let river_flow = |x: f32, z: f32| terrane_core::landform::river_flow(seed, x, z);
+    let river_flow = |x: f32, z: f32| terrane_core::terrain::river_current(seed, x, z);
     let extra = water::Extra {
         water: water::water_vertices(
             pos,
@@ -182,7 +182,7 @@ fn build_one(
             &mesh.water_depths,
             &mesh.water_ramps,
             light.as_deref(),
-            (pos.lod == 0).then_some(&river_flow as &dyn Fn(f32, f32) -> Option<(f32, f32)>),
+            (pos.lod == 0).then_some(&river_flow as &dyn Fn(f32, f32) -> Option<(f32, f32, f32)>),
         ),
         glass: {
             // Shaped translucent blocks (panes) draw at the finest ring only, like the other shaped faces.

@@ -192,6 +192,7 @@ fn ambient_demo(out: &str) {
         water: 0.0,
         leaves: 0.1,
         underwater: false,
+        falls: 0.0,
     };
     let script = [
         (12.0, base),

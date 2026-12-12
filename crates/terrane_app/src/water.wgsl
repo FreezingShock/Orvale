@@ -93,6 +93,8 @@ const REFRACT = 0.9;
 const NORMAL_GRID = 8.0;
 // How fast a river's surface pattern drifts downstream, in blocks a second.
 const FLOW_SPEED = 1.8;
+// Seconds before a flow-map copy of the waves starts over (see `fs_surface`).
+const FLOW_PERIOD = 4.0;
 // The water surface sits this far below the top of its block. Sand tops at the sea line would
 // otherwise be exactly level with the water and flicker. Every level of detail shifts by the same
 // amount, so the level seams stay closed.
@@ -174,6 +176,9 @@ struct SurfOut {
     // The red byte as it came (flat): on the high path, 0 for still water, else 1 + the river current's angle in 254
     // steps (water.rs `water_vertices`).
     @location(10) @interpolate(flat) flow: f32,
+    // The current's strength here, 0 (still) to 1 (the channel), smooth across the face: alpha's top two bits at
+    // each corner. The current fades out through it into lakes and the sea.
+    @location(11) flow_s: f32,
 };
 
 // Vertex colour (terrane_app water.rs `water_vertices`): red the seabed depth in blocks at this corner; green the
@@ -185,7 +190,9 @@ fn vs_surface(@builtin(instance_index) inst: u32, v: SurfIn) -> SurfOut {
     let p = vec3<f32>(v.pos.x, v.pos.y - WATER_DROP + rise, v.pos.z);
     let g8 = round(v.color.g * 255.0);
     let b8 = round(v.color.b * 255.0);
-    let a8 = round(v.color.a * 255.0);
+    let a_full = round(v.color.a * 255.0);
+    let fs2 = floor(a_full / 64.0);
+    let a8 = a_full - fs2 * 64.0;
     let lamp = floor(g8 / 64.0);
     let ring = floor(b8 / 64.0);
     let lod = floor(a8 / 8.0);
@@ -197,6 +204,7 @@ fn vs_surface(@builtin(instance_index) inst: u32, v: SurfIn) -> SurfOut {
     out.world = p;
     out.depth = v.color.r * 255.0;
     out.flow = round(v.color.r * 255.0);
+    out.flow_s = fs2 / 3.0;
     out.cell = exp2(lod);
     out.face = a8 - lod * 8.0;
     out.land_n = (g8 - lamp * 64.0) / 12.0;
@@ -283,14 +291,29 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let eye = g.cam.xyz;
     let surf_d = length(in.world - eye);
     let vd = (in.world - eye) / max(surf_d, 1e-4);
-    // River current (high path only, top faces): the wave pattern and the flecks on it drift downstream.
+    // River current (high path only, top faces): the wave pattern and the flecks on it drift downstream. Its strength
+    // `fs` fades it out into still water. A drift that slowed across space would shear the pattern without end, so
+    // the waves ride two copies whose drift starts over every FLOW_PERIOD seconds, half a period apart, each faded out
+    // as it starts over (a flow map). Still water takes the one plain sample.
     var fdir = vec2<f32>(0.0);
+    var fs = 0.0;
     if (high && in.face == 2.0 && in.flow > 0.5) {
         let a = (in.flow - 1.0) / 254.0 * 6.2831853;
         fdir = vec2<f32>(cos(a), sin(a));
+        fs = clamp(in.flow_s, 0.0, 1.0);
     }
     let drift = in.world.xz - fdir * t * FLOW_SPEED;
-    let n = pixel_normal(drift, t * (1.0 - 0.5 * length(fdir)));
+    let calm_t = t * (1.0 - 0.5 * fs);
+    var n = pixel_normal(in.world.xz, calm_t);
+    if (fs > 0.01) {
+        let ph0 = fract(t / FLOW_PERIOD);
+        let ph1 = fract(t / FLOW_PERIOD + 0.5);
+        let run = fdir * (fs * FLOW_SPEED * FLOW_PERIOD);
+        let n0 = pixel_normal(in.world.xz - run * ph0, calm_t);
+        let n1 = pixel_normal(in.world.xz - run * ph1 + vec2<f32>(7.3, 3.1), calm_t);
+        let w0 = 1.0 - abs(2.0 * ph0 - 1.0);
+        n = normalize(mix(n1, n0, w0));
+    }
     let q = vec2<i32>(in.clip.xy);
 
     if (g.cam.w > 0.5) {
@@ -416,18 +439,20 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         cascade = streak * smoothstep(0.08, 0.35, tilt) * 0.7 + smoothstep(0.15, 0.6, tilt) * 0.3;
     }
     // Flecks of foam riding the current, on the texel grid, so a river reads as moving from any distance.
+    // They thin out with the current's strength (fewer of them, never slower), so they fade into still water.
     var fleck = 0.0;
-    if (length(fdir) > 0.5) {
+    if (fs > 0.01) {
         let fq = floor(drift * 8.0);
         let fh = hash3(vec3<f32>(fq, 11.0));
-        fleck = step(0.975, fh) * 0.7 * (1.0 - smoothstep(24.0, 60.0, surf_d));
+        fleck = step(1.0 - 0.025 * fs, fh) * 0.7 * (1.0 - smoothstep(24.0, 60.0, surf_d));
     }
     // Wave crests on still water: two slow swells, lighter where both ride high, stepped on the texel grid.
     // Only on still tops within 90 blocks (beyond, a crest is under a pixel and reads as noise).
-    if (top > 0.5 && fdir.x == 0.0 && fdir.y == 0.0 && surf_d < 90.0) {
+    // They give way to the current as it strengthens, the other side of the same fade.
+    if (top > 0.5 && fs < 0.99 && surf_d < 90.0) {
         let cq = floor(in.world.xz * 16.0) / 16.0;
         let swell = cos(dot(cq, vec2<f32>(0.21, 0.13)) + t * 0.9) * cos(dot(cq, vec2<f32>(-0.09, 0.27)) + t * 0.7);
-        let crest = smoothstep(0.55, 0.9, swell) * 0.07 * (1.0 - smoothstep(60.0, 90.0, surf_d));
+        let crest = smoothstep(0.55, 0.9, swell) * 0.07 * (1.0 - smoothstep(60.0, 90.0, surf_d)) * (1.0 - fs);
         c += vec3<f32>(0.85, 0.95, 1.0) * crest * max(light, 0.3);
     }
     // The shore lines belong to flat water; on a ramp the shares' gradient solve degenerates into speckle.

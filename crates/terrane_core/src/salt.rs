@@ -135,3 +135,7 @@ pub const ROCK_DEEP: u64 = 0xC340;
 pub const PLAIN_ROUGH: u64 = 0xC260;
 pub const ROCK_CAP: u64 = 0xC270;
 pub const ROCK_CALCITE: u64 = 0xC350;
+// --- river and lake beds (water part 3, 12 Dec 2026): pools and riffles, bed roughness, lake shelves ---
+pub const RIVER_POOL: u64 = 0xC360;
+pub const RIVER_ROUGH: u64 = 0xC370;
+pub const LAKE_SHELF: u64 = 0xC380;
