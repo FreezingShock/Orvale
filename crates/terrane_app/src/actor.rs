@@ -258,8 +258,16 @@ impl Frame {
         if a == 0 {
             return;
         }
+        let dist = (eye - at).length();
         let to = (eye - at).normalize_or_zero();
         if to == Vec3::ZERO {
+            return;
+        }
+        // Cap the size on screen: the glow grows with nearness, so past a point it only widens by a little, and it
+        // fades out when the light is right at the eye (otherwise a near firefly is a big yellow blob).
+        let radius = radius.min(0.04 * dist + 0.08);
+        let a = (a as f32 * (dist / 2.0).clamp(0.0, 1.0)) as u8;
+        if a == 0 {
             return;
         }
         let side = if to.y.abs() < 0.95 { Vec3::Y } else { Vec3::X };

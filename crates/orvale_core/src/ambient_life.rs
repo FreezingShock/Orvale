@@ -97,8 +97,8 @@ pub const fn cap(k: Kind) -> usize {
         Kind::Firefly => 60,
         Kind::Leaf => 34,
         Kind::Mote => 38,
-        Kind::Butterfly => 12,
-        Kind::Bird => 8,
+        Kind::Butterfly => 18,
+        Kind::Bird => 10,
     }
 }
 
@@ -108,8 +108,8 @@ const fn ring(k: Kind) -> (f32, f32) {
         Kind::Firefly => (2.5, 15.0),
         Kind::Leaf => (2.0, 15.0),
         Kind::Mote => (1.5, 9.0),
-        Kind::Butterfly => (3.5, 15.0),
-        Kind::Bird => (6.0, 18.0),
+        Kind::Butterfly => (2.5, 11.0),
+        Kind::Bird => (5.0, 14.0),
     }
 }
 
@@ -402,8 +402,8 @@ impl Life {
         let (r0, r1) = ring(k);
         let (r0, r1) = (r0 * self.range, r1 * self.range);
         let mut a = self.rnd(1) * TAU;
-        // Two in three go in front, within the view, so they are seen and not only behind the head.
-        if self.rnd(8) < 0.67 {
+        // Four in five go in front, within the view, so they are seen and not only behind the head.
+        if self.rnd(8) < 0.8 {
             a = s.yaw + (self.rnd(10) - 0.5) * 1.5;
         }
         let r = r0 + (r1 - r0) * self.rnd(2).sqrt();
@@ -734,23 +734,14 @@ impl Life {
                             right[2] * side * ang.cos(),
                         ];
                         let at = [
-                            c.pos[0] + d[0] * 0.08,
-                            c.pos[1] + d[1] * 0.08,
-                            c.pos[2] + d[2] * 0.08,
+                            c.pos[0] + d[0] * 0.12,
+                            c.pos[1] + d[1] * 0.12,
+                            c.pos[2] + d[2] * 0.12,
                         ];
-                        streak(&mut self.out, at, d, 0.16, 0.11, c.rgb, a, false);
+                        streak(&mut self.out, at, d, 0.25, 0.17, c.rgb, a, false);
                     }
                     let fwd = [hc, 0.0, hs];
-                    streak(
-                        &mut self.out,
-                        c.pos,
-                        fwd,
-                        0.11,
-                        0.03,
-                        [60, 42, 56],
-                        a,
-                        false,
-                    );
+                    streak(&mut self.out, c.pos, fwd, 0.2, 0.06, [60, 42, 56], a, false);
                 }
                 Kind::Bird => bird_parts(&mut self.out, c, t, a),
             }
@@ -801,11 +792,13 @@ fn bird_parts(out: &mut Pool, c: &Critter, t: f32, a: f32) {
     let fwd = [hc, 0.0, hs];
     let right = [-hs, 0.0, hc];
     let flying = c.mood == Mood::Flee || c.pos[1] > c.ground + 0.05;
+    // Birds draw this much bigger than a sparrow's true size, so they read from a few blocks away.
+    const K: f32 = 1.5;
     let at = |f: f32, up: f32, r: f32| {
         [
-            c.pos[0] + fwd[0] * f + right[0] * r,
-            c.pos[1] + up,
-            c.pos[2] + fwd[2] * f + right[2] * r,
+            c.pos[0] + fwd[0] * f * K + right[0] * r * K,
+            c.pos[1] + up * K,
+            c.pos[2] + fwd[2] * f * K + right[2] * r * K,
         ]
     };
     let belly = [
@@ -814,7 +807,16 @@ fn bird_parts(out: &mut Pool, c: &Critter, t: f32, a: f32) {
         (c.rgb[2] as f32 * 0.8) as u8,
     ];
     let lift = 0.12;
-    streak(out, at(0.0, lift, 0.0), fwd, 0.28, 0.14, c.rgb, a, false);
+    streak(
+        out,
+        at(0.0, lift, 0.0),
+        fwd,
+        0.28 * K,
+        0.14 * K,
+        c.rgb,
+        a,
+        false,
+    );
     // Sitting birds peck: the head dips now and then.
     let peck = if flying {
         0.0
@@ -824,7 +826,7 @@ fn bird_parts(out: &mut Pool, c: &Critter, t: f32, a: f32) {
     put(
         out,
         at(0.13, lift + 0.05 - peck, 0.0),
-        0.085,
+        0.085 * K,
         c.rgb,
         a,
         false,
@@ -832,12 +834,21 @@ fn bird_parts(out: &mut Pool, c: &Critter, t: f32, a: f32) {
     put(
         out,
         at(0.18, lift + 0.04 - peck, 0.0),
-        0.03,
+        0.03 * K,
         [232, 190, 80],
         a,
         false,
     );
-    streak(out, at(-0.22, lift, 0.0), fwd, 0.16, 0.07, belly, a, false);
+    streak(
+        out,
+        at(-0.22, lift, 0.0),
+        fwd,
+        0.16 * K,
+        0.07 * K,
+        belly,
+        a,
+        false,
+    );
     let ang = if flying {
         -0.5 + 1.6 * (t * 17.0 + c.phase).sin()
     } else {
@@ -849,15 +860,15 @@ fn bird_parts(out: &mut Pool, c: &Critter, t: f32, a: f32) {
             ang.sin(),
             right[2] * side * ang.cos(),
         ];
-        let reach = if flying { 0.18 } else { 0.1 };
+        let reach = (if flying { 0.18 } else { 0.1 }) * K;
         let p = at(0.0, lift, 0.0);
         let centre = [
             p[0] + d[0] * reach + fwd[0] * -0.02,
             p[1] + d[1] * reach,
             p[2] + d[2] * reach + fwd[2] * -0.02,
         ];
-        let len = if flying { 0.36 } else { 0.2 };
-        streak(out, centre, d, len, 0.08, belly, a, false);
+        let len = (if flying { 0.36 } else { 0.2 }) * K;
+        streak(out, centre, d, len, 0.08 * K, belly, a, false);
     }
 }
 
