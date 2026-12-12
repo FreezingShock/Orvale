@@ -15,6 +15,7 @@ pub fn bonus_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str> {
     if block == Block::Trunk as BlockId || is_log(block) {
         return one_in(cell, 4, 0x5bd1_e995).then_some("orvale:sap");
     }
+    // Wool comes from sheep now (shears, or a kill), not from bushes (Nate, 12 Dec 2026).
     if blocks::REGISTRY.id_of("glow_stone") == Some(block) {
         return one_in(cell, 3, 0x2545_f491).then_some("orvale:gem_dust");
     }

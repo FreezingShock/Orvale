@@ -42,9 +42,13 @@ impl Gpu {
             && adapter
                 .features()
                 .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE);
-        // Indexed leaf quads are drawn by the CPU path until the culler writes indexed arguments (leaf_index.rs).
-        let gpu_cull = gpu_cull::use_gpu(cull_mode, indirect, adapter.get_info().backend)
-            && !crate::leaf_index::enabled();
+        let gpu_cull = gpu_cull::use_gpu(cull_mode, indirect, adapter.get_info().backend);
+        if crate::leaf_index::enabled() {
+            eprintln!(
+                "indexed leaf quads on: {} draw path",
+                if gpu_cull { "GPU culler" } else { "CPU" }
+            );
+        }
         let timing =
             gpu_time::enabled(adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY));
         let mut features = if gpu_cull {
@@ -569,6 +573,7 @@ impl Gpu {
             ring,
             shadow_key: None,
             shadow_dirty: true,
+            shadow_light: None,
             rings: [[0.0; 4]; super::RING_SLOTS * 2],
             outline,
             outline_halo,

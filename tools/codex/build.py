@@ -17,27 +17,65 @@ def gpath(rows):
                 out.append(f'M{s} {y}h{x-s}v1h-{x-s}z')
             else: x+=1
     return ''.join(out)
-glyphs=[{'c':g['code'],'n':g['name'],'u':g['uses']} for g in d['glyphs']]
+# Code scan: every other place the game names a glyph code, with the colour drawn beside it, so new uses
+# show up on the next refresh without touching codexdump. Files codexdump already reads are skipped.
+import os, pathlib
+ROOT=pathlib.Path(__file__).resolve().parents[2]
+CHAT={p['name'].replace(' ',''):p['hex'] for p in d['palette']}
+SKIP={'glyphs.rs','codexdump.rs','glyphs14.rs','stats.rs','talisman.rs','talisman_forge.rs'}
+found={}
+for base in ('crates/orvale_game/src','crates/orvale_core/src'):
+    for f in sorted((ROOT/base).rglob('*.rs')):
+        if f.name in SKIP or 'tests' in f.parts: continue
+        L=f.read_text(encoding='utf8').splitlines()
+        fn=None
+        for n,line in enumerate(L):
+            m=re.match(r'\s*(?:pub(?:\([^)]*\))?\s+)?fn\s+(\w+)',line)
+            if m: fn=m.group(1)
+            for code in re.findall(r'"(E0[0-9A-F]{2})"',line):
+                if line.strip().startswith('//'): continue
+                col=None
+                for k in sorted(range(max(0,n-6),min(len(L),n+7)),key=lambda k:abs(k-n)):
+                    t=L[k]
+                    m2=re.search(r'Chat::(\w+)',t)
+                    if m2 and m2.group(1) in CHAT: col=CHAT[m2.group(1)];break
+                    m3=re.search(r'\[\s*0x([0-9A-Fa-f]{2}),\s*0x([0-9A-Fa-f]{2}),\s*0x([0-9A-Fa-f]{2})\s*\]',t)
+                    if m3: col='#'+''.join(x.upper() for x in m3.groups());break
+                NAMES={'hud_tip':'Item tooltip','block_info':'Block info panel','tier_card':'Unlock card','book':'Hearthbook'}
+                where=NAMES.get(f.stem,f.stem.replace('_',' ').capitalize())
+                found.setdefault(code,[]).append({'w':where,'c':col})
+def uses_of(g):
+    u=list(g['uses'])
+    for x in found.get(g['code'],[]):
+        if x not in u: u.append(x)
+    return u
+glyphs=[{'c':g['code'],'n':g['name'],'u':uses_of(g)} for g in d['glyphs']]
 items=[]
 for i in d['items']:
     blk=i['form']=='Block'
-    ic=render.render(i['pieces'],72,0.785 if blk else 0.35,0.52 if blk else 0.2)
+    ic=render.render(i['pieces'],96,0.785 if blk else 0.35,0.52 if blk else 0.2)
     big=None
     if i['cat'] in('Tools','Equipment') or (i['cat']=='Materials' and not blk):
         big=None
     # compact pieces for spinning showcase (gear + materials only)
     pcs=None
-    if not blk and len(i['pieces'])<400:
+    if not blk and len(i['pieces'])<6000:
         cols=sorted(set(p[6] for p in i['pieces']))
-        pcs={'c':cols,'b':[[round(v*64) for v in p[:6]]+[cols.index(p[6]),p[7]] for p in i['pieces']]}
+        raw=bytes(((round(v*64))&255) for p in i['pieces'] for v in p[:6]) ; ci=bytes(((cols.index(p[6])&127)|(128 if p[7] else 0)) for p in i['pieces'])
+        pcs={'c':cols,'b':base64.b64encode(raw).decode(),'k':base64.b64encode(ci).decode()}
     items.append({'id':i['id'],'n':i['name'],'cat':i['cat'],'r':i['rarity'],'form':i['form'],'glow':i['glow'],'ic':ic,'big':big,'pc':pcs,'tip':i['tip']})
-data={'palette':d['palette'],'rarities':d['rarities'],'stats':d['stats'],'sets':d['sets'],'glyphs':glyphs,'items':items,'loreNav':nav}
-atlas=Image.new('RGBA',(17*72,17*72),(0,0,0,0))
+miss=[i['n'] for i in items if not i['ic']]+[i['n']+' (model)' for i in items if i['form']!='Block' and not i['pc']]
+if miss: sys.exit('codex: items without icon or model: '+', '.join(miss))
+import os, datetime, math
+stamp={'commit':os.environ.get('CODEX_COMMIT','local'),'date':datetime.date.today().isoformat()}
+data={'stamp':stamp,'palette':d['palette'],'rarities':d['rarities'],'stats':d['stats'],'sets':d['sets'],'glyphs':glyphs,'items':items,'loreNav':nav}
+AN=max(1,math.ceil(math.sqrt(len(items))));T=96
+atlas=Image.new('RGBA',(AN*T,AN*T),(0,0,0,0))
 for k,it in enumerate(items):
     u=it['ic']
     if u:
         im=Image.open(io.BytesIO(base64.b64decode(u.split(',')[1])))
-        atlas.paste(im,((k%17)*72,(k//17)*72))
+        atlas.paste(im,((k%AN)*T,(k//AN)*T))
     it['ic']=k
 bb=io.BytesIO();atlas.save(bb,'WEBP',quality=92,method=6)
 data['atlas']='data:image/webp;base64,'+base64.b64encode(bb.getvalue()).decode()
@@ -68,6 +106,6 @@ def make_font(gs):
 font=make_font(d['glyphs'])
 tpl=open(__import__('os').path.join(__import__('os').path.dirname(__file__),'template.html'),encoding='utf8').read()
 atl=data.pop('atlas')
-html=tpl.replace('/*FONT*/',font).replace('/*ATLAS*/',atl).replace('/*DATA*/',json.dumps(data,separators=(',',':')).replace('</','<\\/')).replace('<!--LORE-->',lore_body)
+html=tpl.replace('/*FONT*/',font).replace('/*ATLAS*/',atl).replace('i.ic%AN',f'i.ic%{AN}').replace('i.ic/AN',f'i.ic/{AN}').replace('1700% 1700%',f'{AN*100}% {AN*100}%').replace('*100%/16)',f'*100%/{AN-1})').replace('/*DATA*/',json.dumps(data,separators=(',',':')).replace('</','<\\/')).replace('<!--LORE-->',lore_body)
 open('index.html','w',encoding='utf8').write(html)
 print(len(html))

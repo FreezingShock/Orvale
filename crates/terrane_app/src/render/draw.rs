@@ -51,6 +51,7 @@ impl Gpu {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         if redraw_shadow {
             self.shadow_key = Some(key);
+            self.shadow_light = Some(light);
             self.shadow_dirty = false;
             // Pass 1: depth from the sun. Only the two finest levels cast shadows, and only those
             // inside the sun's box are drawn.
@@ -141,7 +142,10 @@ impl Gpu {
             if !leaves_off {
                 pass.set_pipeline(&self.leaf_pipeline);
                 calls += match self.culler {
-                    Some(_) => self.pool.draw_indirect(&mut pass, LEAVES),
+                    Some(_) => {
+                        self.pool.draw_indirect(&mut pass, LEAVES)
+                            + self.pool.draw_plain_leaves(&mut pass, eye)
+                    }
                     None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES, eye),
                 };
             }

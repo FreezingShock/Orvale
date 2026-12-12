@@ -1229,6 +1229,65 @@ pub fn crystal(c: [Rgb; 4], glow: Rgb) -> Vec<Piece> {
     finish(v)
 }
 
+/// A pouch of seed: a tied burlap sack with golden grains heaped at its open mouth and a few spilled in front.
+pub fn seed_pouch() -> Vec<Piece> {
+    const CLOTH: [Rgb; 3] = [[0x7A, 0x58, 0x2E], [0xA8, 0x82, 0x4C], [0xCC, 0xA6, 0x66]];
+    const CORD: Rgb = [0x5A, 0x3C, 0x24];
+    const GRAIN: [Rgb; 3] = [[0xC8, 0x96, 0x2E], [0xF2, 0xC2, 0x4A], [0xFF, 0xE8, 0x9A]];
+    let mut v = Vec::new();
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb, glow: bool| v.push(Vox { at: [x, y, z], rgb, glow });
+    // Belly: an ellipsoid, shaded light on top and left, deep below and right.
+    for x in -5..=5i32 {
+        for y in -5..=2i32 {
+            for z in -5..=5i32 {
+                let d = (x as f32 / 4.6).powi(2) + (y as f32 / 3.4 + 0.45).powi(2) + (z as f32 / 4.2).powi(2);
+                if d > 1.0 {
+                    continue;
+                }
+                let shade = if y > 0 || x < -2 { 2 } else if y < -2 || x > 2 { 0 } else { 1 };
+                put(x, y, z, CLOTH[shade], false);
+            }
+        }
+    }
+    // The neck is gathered and tied with a cord, then flares to an open mouth.
+    for x in -2..=2i32 {
+        for z in -2..=2i32 {
+            if x.abs() + z.abs() <= 3 {
+                put(x, 3, z, CORD, false);
+            }
+        }
+    }
+    for x in -3..=3i32 {
+        for z in -3..=3i32 {
+            let r = x * x + z * z;
+            if (6..=11).contains(&r) {
+                put(x, 4, z, CLOTH[2], false);
+                if r >= 8 {
+                    put(x, 5, z, CLOTH[1], false);
+                }
+            }
+        }
+    }
+    // Grain heaped in the mouth, a glint on some, with a few kernels spilled at the front.
+    for x in -2..=2i32 {
+        for z in -2..=2i32 {
+            if x * x + z * z <= 5 {
+                let h = hash(x, 0, z, 41);
+                put(x, 4, z, GRAIN[(h * 3.0) as usize % 3], false);
+                if x * x + z * z <= 2 {
+                    put(x, 5, z, GRAIN[1 + (h * 2.0) as usize % 2], true);
+                }
+            }
+        }
+    }
+    put(0, 6, 0, GRAIN[2], true);
+    for &(x, z) in &[(-1, 5), (1, 6), (3, 5), (-3, 6)] {
+        put(x, -5, z, GRAIN[1], false);
+        put(x, -4, z, GRAIN[2], false);
+    }
+    finish(v)
+}
+
 /// A rough lump of mineral: an ellipsoid with a ragged edge, light on top and deep below, with glints. `fleck`, if
 /// given, is a colour scattered through it at `rate` (and whether it glows). `c` is deep, base, light, shine.
 pub fn lump(seed: u32, c: [Rgb; 4], fleck: Option<(Rgb, bool, f32)>) -> Vec<Piece> {
@@ -1461,6 +1520,33 @@ const BUCKET_WATER: &[&str] = &[
     "...MMMMMMMMMM...",
     "...MMMMMMMMMM...",
     "....KKKKKKKK....",
+];
+
+/// Spring shears: two iron blades joined by a bow at the bottom, with leather-wrapped grips.
+pub fn shears() -> Vec<Piece> {
+    let sw = Swatch {
+        wrap: [0x8A, 0x5A, 0x3E],
+        wrap_dark: [0x70, 0x48, 0x34],
+        ..*swatch(3)
+    };
+    extrude(SHEARS, &sw)
+}
+
+const SHEARS: &[&str] = &[
+    "....M.....M.....",
+    "....MM...MM.....",
+    "....SM...MS.....",
+    "....SM...MS.....",
+    "....SM...MS.....",
+    "....MM...MM.....",
+    "....KK...KK.....",
+    "....WW...WW.....",
+    "....WW...WW.....",
+    "....WW...WW.....",
+    "....WW...WW.....",
+    "....KW...WK.....",
+    ".....KK.KK......",
+    "......KKK.......",
 ];
 
 pub fn stick() -> Vec<Piece> {

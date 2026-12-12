@@ -3,6 +3,8 @@
 //! It has no graphics code. Its one dependency is `terrane_core`, for the fine-voxel types the sprite templates
 //! use, so any renderer can use its values.
 pub mod armour_model;
+pub mod bed_edits;
+pub mod beds;
 pub mod biome_entry;
 pub mod biome_names;
 pub mod block_art;
@@ -19,8 +21,10 @@ pub mod character_fx;
 pub mod chat_palette;
 pub mod combat_moves;
 pub mod commands;
+pub mod companion_forge;
 pub mod containers;
 pub mod crash_report;
+pub mod creatures;
 pub mod crops;
 pub mod door_edits;
 pub mod doors;
@@ -53,11 +57,13 @@ pub mod sea_props;
 pub mod seasons;
 pub mod settings;
 pub mod sky_look;
+pub mod sleep;
 pub mod sound;
 pub mod sprites;
 pub mod stairs;
 pub mod start_error;
 pub mod stats;
+pub mod sword_ability;
 pub mod talisman_forge;
 pub mod taskbar;
 pub mod theme;

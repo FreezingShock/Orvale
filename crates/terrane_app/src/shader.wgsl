@@ -23,7 +23,10 @@ fn ring_inset(l: u32, p: vec3<f32>) -> f32 {
 // finer ring meets this one, the fine copy keeps the fragment while t is below its fade, then this copy does.
 fn ring_keep(lod: u32, p: vec3<f32>, t: f32) -> bool {
     if (lod > 0u) {
-        if (ring_inside(lod - 1u, p) && t < ring_inset(lod - 1u, p) / ring_size(lod)) {
+        // The coarse copy yields only once the finer ring is a whole coarse chunk deep. Across the band it stays, a
+        // little further back in depth (vs_main `COARSE_PUSH`), so a ray that the fade lets through the fine copy
+        // lands on it and not on the sky (terrane_core::lod::keep_v2).
+        if (ring_inside(lod - 1u, p) && ring_inset(lod - 1u, p) >= ring_size(lod)) {
             return false;
         }
     }
@@ -170,6 +173,7 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 
 // How far a chunk starts above its place while it assembles, in blocks. Matches ASSEMBLE_RISE in pool.rs.
 const ASSEMBLE_RISE: f32 = 24.0;
+const COARSE_PUSH: f32 = 0.002;
 
 @vertex
 fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
@@ -187,7 +191,10 @@ fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @
     let rise = f32((inst >> 4u) & 255u) / 255.0 * ASSEMBLE_RISE;
     out.glow = f32((inst >> 12u) & 255u) / 255.0;
     let at = pos + vec3<f32>(0.0, rise, 0.0);
-    out.clip = g.view_proj * vec4<f32>(at, 1.0);
+    // A coarse chunk is drawn a hair behind where it is (COARSE_PUSH per level, along the view ray, so its place on the
+    // screen does not move). Where it overlaps a finer ring's band the fine copy then wins the depth test.
+    let push = 1.0 + COARSE_PUSH * f32(inst & 15u);
+    out.clip = g.view_proj * vec4<f32>(g.cam.xyz + (at - g.cam.xyz) * push, 1.0);
     out.world = at;
     // The colour bytes: green's low bit clear means red is the block id and the colours come from the art table;
     // set means the vertex carries its own colour (biome-blended ground, leaf cards). See terrane_app::mesh.
@@ -631,6 +638,7 @@ const P_FRAMED: u32 = 21u;
 const P_CRYSTAL: u32 = 22u;
 const P_PLASTER: u32 = 23u;
 const P_FIBRE: u32 = 24u;
+const P_WOOL: u32 = 25u;
 
 fn art_rgb(w: u32) -> vec3<f32> {
     return vec3<f32>(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) / 255.0;
@@ -970,6 +978,20 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
             out.rgb = soil(t, base, a2, base, s);
             let run = th(t.x / 4, t.y, s + 221u);
             if (run > 0.82 && th(t.x, t.y, s + 222u) > 0.3) { out.rgb = a1 * lean(0.95 + 0.1 * run); }
+        }
+        case 25u: { // knitted wool: staggered stitch loops, lit at the top, a dark seam between them, light flecks
+            let row = t.y / 3;
+            let ry = ((t.y % 3) + 3) % 3;
+            let off = select(0, 2, (row & 1) == 1);
+            let rx = (((t.x + off) % 4) + 4) % 4;
+            let mid = rx == 1 || rx == 2;
+            var k = select(select(0.90, 0.97, ry == 2), select(select(0.95, 1.03, ry == 1), 1.10, ry == 2), mid);
+            k = k * steps(blot(t, 4, s + 232u), 3.0, 0.96, 1.04);
+            let h = th(t.x, t.y, s + 231u);
+            k = k * (0.96 + 0.08 * h);
+            out.rgb = base * lean(k);
+            if ((rx == 0 || rx == 3) && ry == 0) { out.rgb = a1 * lean(0.96 + 0.08 * h); }
+            if (h > 0.965) { out.rgb = a2; }
         }
         default: {}
     }

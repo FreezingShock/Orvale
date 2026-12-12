@@ -143,9 +143,9 @@ pub fn grass_for(biome: Biome) -> Block {
         Biome::Snow => Block::Snow,
         Biome::Forest => Block::ForestGrass,
         Biome::Autumn => Block::Grass,
-        // Dry inland ground is grass in a straw colour (`grass_color`), not sand: sand belongs to the shore only.
-        // It was the wheat block until 7 Dec 2026; wheat is a crop, not ground.
-        Biome::Desert => Block::Grass,
+        // Desert ground is sand (Nate, 12 Dec 2026). Sand is the shore's block, and the desert's sand is the same block:
+        // `sand_above_the_sea_is_always_near_water` allows it inland on desert only.
+        Biome::Desert => Block::Sand,
         Biome::PineForest => Block::PineGrass,
         Biome::Meadow => Block::Grass,
         Biome::Highland => Block::WornGrass,
@@ -266,7 +266,7 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     let low = (1.0 - mountains) * (1.0 - inland) * smoothstep(sea - 1.0, sea + 3.0, h);
     if low > 0.0 {
         let dip = (value(seed ^ salt::LOW_RELIEF, x * 0.012, z * 0.012) - 0.5) * 14.0 * low;
-        h = (h + dip).max(sea as f32 + 1.0);
+        h = (h + dip).max(sea + 1.0);
     }
     let land = smoothstep(sea + 2.0, sea + 8.0, h);
     // The broad height: continents and mountains, without the hills. The wet flats and lakes are gated on it, not
@@ -943,9 +943,10 @@ impl Terrain {
         if (height - spawn).abs() > 2 || far {
             return top;
         }
+        // The spawn content works in offsets from the plaza's centre, which is not the origin on every seed.
         self.plan
             .spawn
-            .surface_in(biome, x, z, self.plan.seed)
+            .surface_in(biome, x - spawn_lm.x, z - spawn_lm.z, self.plan.seed)
             .unwrap_or(top)
     }
     /// How much of the spawn biome covers (x, z): 1 over the plaza and the ground round it, fading to 0 over
@@ -1159,8 +1160,8 @@ impl Terrain {
                 }
                 // Beach ground that the sand rule left out is grass, not sand.
                 Biome::Beach => Block::Grass,
-                // Dry ground is straw: the grass block in the desert's straw colour.
-                Biome::Desert => Block::Grass,
+                // Desert ground is sand (Nate, 12 Dec 2026), the same block the village paves its desert ground with.
+                Biome::Desert => Block::Sand,
                 _ => grass_for(biome),
             }
         };
@@ -1441,10 +1442,12 @@ mod tests {
                     continue;
                 }
                 land += 1;
+                // Desert sand is the one inland sand: the shore rule covers every other biome.
                 if c.top == Block::Sand {
                     sand += 1;
+                    let desert = c.biome == Biome::Desert;
                     assert!(
-                        t.water_within(x, z, 6.75, &|_, _| None),
+                        desert || t.water_within(x, z, 6.75, &|_, _| None),
                         "sand at {x},{z} is too far from water"
                     );
                 }

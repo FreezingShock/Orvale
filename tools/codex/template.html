@@ -126,6 +126,7 @@ main{position:relative;z-index:1}
 .gt>div::before{content:"";position:absolute;inset:4px;pointer-events:none;background:linear-gradient(var(--c),var(--c)) 0 0/14px 2px no-repeat,linear-gradient(var(--c),var(--c)) 0 0/2px 14px no-repeat,linear-gradient(var(--c),var(--c)) 100% 0/14px 2px no-repeat,linear-gradient(var(--c),var(--c)) 100% 0/2px 14px no-repeat,linear-gradient(var(--c),var(--c)) 0 100%/14px 2px no-repeat,linear-gradient(var(--c),var(--c)) 0 100%/2px 14px no-repeat,linear-gradient(var(--c),var(--c)) 100% 100%/14px 2px no-repeat,linear-gradient(var(--c),var(--c)) 100% 100%/2px 14px no-repeat}
 .gt .hd{display:flex;gap:11px;align-items:center}
 .gt .pv{width:50px;height:50px;flex:none;background:var(--shade);clip-path:var(--bev4);display:grid;place-items:center;box-shadow:inset 0 0 0 2px var(--c)}
+.gm{display:flex;gap:3px;justify-content:center;align-items:center;margin-top:3px;font-size:11px;color:var(--mute,#9a93a8)}.gm i{width:7px;height:7px;display:inline-block;box-shadow:0 0 0 1px rgba(0,0,0,.5)}.gm span{margin-left:3px}
 .gt .pv .ico{width:42px}.gt .pv .gi{font-size:28px}
 .gt .nm{font:400 19px/1.15 var(--disp);color:var(--t)}
 .gt .pl{display:flex;gap:5px;margin-top:5px;flex-wrap:wrap}
@@ -313,7 +314,7 @@ main{position:relative;z-index:1}
   <h1>ORVALE<em>the Codex</em></h1><p>Every stack of stones means someone came this way.</p><div class="stats" id="stats"></div></div>
   <a class="down" href="#" aria-label="Chapters" id="down"><i></i></a>
  </section>
- <div class="wrap" id="chapters"><h2 class="h">Chapters</h2><div class="panels" id="panels"></div></div>
+ <div class="wrap" id="chapters"><h2 class="h">Chapters</h2><div class="panels" id="panels"></div><p class="count" id="stamp" style="margin-top:28px;text-align:center"></p></div>
 </div>
 <div id="pages"></div>
 </main>
@@ -337,7 +338,7 @@ const gi=(c,col,cls='')=>`<i class="gi ${cls}" style="color:${col}">${ch(c)}</i>
 const GL={};D.glyphs.forEach(g=>GL[g.c]=g);
 const ST={};D.stats.forEach(s=>ST[s.key]=s);
 const IT={};D.items.forEach(i=>IT[i.id]=i);
-const ico=i=>i&&i.ic!=null?`<i class="ico" style="--x:${i.ic%17};--y:${i.ic/17|0}"></i>`:'';
+const ico=i=>i&&i.ic!=null?`<i class="ico" style="--x:${i.ic%AN};--y:${i.ic/AN|0}"></i>`:'';
 const fmt=v=>(Math.round(v*10)/10).toString(), sign=v=>(v>=0?'+':'')+fmt(v);
 const kind=i=>i.tip&&i.tip.footer?i.tip.footer.split(' ').slice(1).join(' '):i.cat.toUpperCase();
 const stars=r=>({Legendary:1,Mythic:2,Divine:3}[r]||0);
@@ -380,7 +381,7 @@ scrim.addEventListener('click',e=>{if(e.target==scrim||e.target.closest('.x'))cl
  sheet.addEventListener('touchmove',e=>{if(y0==null)return;const dy=e.touches[0].clientY-y0;if(dy>0)sheet.style.transform=`translateY(${dy}px)`},{passive:true});
  sheet.addEventListener('touchend',e=>{if(y0==null)return;const dy=e.changedTouches[0].clientY-y0;sheet.style.transform='';y0=null;if(dy>110)closeSheet()})}
 const VS=`attribute vec3 p;attribute vec3 n;attribute vec4 c;uniform mat4 m;uniform mat3 r;varying vec3 v;void main(){gl_Position=m*vec4(p,1.);vec3 q=normalize(r*n);float l=.5+.5*max(dot(q,normalize(vec3(-.35,.8,.55))),0.)+.12*max(q.z,0.);vec3 sh=vec3(.227,.247,.42);v=c.a>.5?c.rgb:mix(sh*c.rgb*1.6,c.rgb,clamp(l,0.,1.15));}`,FS=`precision mediump float;varying vec3 v;void main(){gl_FragColor=vec4(v,1.);}`;
-function mesh(it){if(it._m)return it._m;const B=it.pc.b,K=it.pc.c.map(h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)/255));
+function mesh(it){if(it._m)return it._m;const dec=t=>Uint8Array.from(atob(t),ch=>ch.charCodeAt(0)),R=new Int8Array(dec(it.pc.b).buffer),Q=dec(it.pc.k),B=[];for(let j=0;j<Q.length;j++){const o=j*6;B.push([R[o],R[o+1],R[o+2],R[o+3],R[o+4],R[o+5],Q[j]&127,Q[j]>>7])}const K=it.pc.c.map(h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)/255));
  let g=0;const gcd=(a,b)=>b?gcd(b,a%b):Math.abs(a);B.forEach(b=>{for(let k=0;k<6;k++)g=gcd(g,b[k])});g=g||1;
  const V=new Map(),key=(x,y,z)=>x+','+y+','+z;let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];
  B.forEach(b=>{for(let x=b[0]/g;x<b[3]/g;x++)for(let y=b[1]/g;y<b[4]/g;y++)for(let z=b[2]/g;z<b[5]/g;z++){V.set(key(x,y,z),[b[6],b[7]]);mn=[Math.min(mn[0],x),Math.min(mn[1],y),Math.min(mn[2],z)];mx=[Math.max(mx[0],x+1),Math.max(mx[1],y+1),Math.max(mx[2],z+1)]}});
@@ -434,7 +435,7 @@ const TN={wood:'Wood',oak:'Oak',stone:'Stone',iron:'Iron',sunbrass:'Sunbrass',az
 const tierOf=i=>{const b=i.id.split(':')[1];return TIERS.filter(t=>b.startsWith(t+'_')).sort((a,c)=>c.length-a.length)[0]};
 const tools=D.items.filter(i=>i.cat=='Tools'&&tierOf(i));
 const hooked=D.glyphs.filter(g=>g.u.length).length;
-const glyphCol=g=>{const s=D.stats.find(x=>x.icon==g.c);return s?s.hex:g.u.length?'#FFAA00':'#C9C3D2'};
+const glyphCol=g=>{const u=g.u.find(x=>x.c);return u?u.c:g.u.length?'#FFAA00':'#C9C3D2'},gCols=g=>[...new Set(g.u.map(x=>x.c).filter(Boolean))];
 const IDEAS=[
  {n:'Hearth Ember',r:'Common',g:'E010',lore:'Warm the stone before you ask it anything.',ab:{name:'Hearthkeep',trigger:'PASSIVE',text:'&7Your lantern stays lit in &brain&7. Gift of &6Ondra&7.'}},
  {n:'Rootbound Charm',r:'Uncommon',g:'E054',lore:'Take a hand, leave a seed.',ab:{name:'Glint',trigger:'PASSIVE',text:'&7Ore under &2moss &7glints for you within &a8 &7blocks.'}},
@@ -492,7 +493,7 @@ icons(b){const F=store.get('gf',{m:'all',z:42});let q='';
  b.innerHTML=`<div class="tools"><input class="field" type="search" placeholder="Code or name" id="gq">${chips('m',[['all','All '+D.glyphs.length],['used','In use '+hooked],['free','Free '+(D.glyphs.length-hooked)]],F.m)}<label class="count" style="margin:0;display:flex;align-items:center;gap:8px">Size <input type="range" min="14" max="112" step="14" value="${F.z}" id="gz" style="accent-color:var(--ember);width:130px"></label></div><p class="count">Tap a glyph for its sizes and uses. Names are a reading of the layout, not final.</p><div id="gr"></div>`;
  const R=[['E000','E04F','Attributes'],['E050','E05F','Skills'],['E060','E06F','Arrows and marks'],['E070','E08F','Mob types'],['E090','EFFF','Weather and more'],['0000','DFFF','Other']];
  const draw=()=>{store.set('gf',F);b.style.setProperty('--gs',F.z+'px');$('#gr',b).innerHTML=R.map(([a,z,t])=>{const l=D.glyphs.filter(g=>g.c>=a&&g.c<=z&&(F.m=='all'||(F.m=='used')==!!g.u.length)&&(!q||g.c.toLowerCase().includes(q)||g.n.includes(q)));
-  return l.length?`<h3 class="sub">${t}</h3><div class="ggrid">${l.map(g=>`<button class="bv gc ${g.u.length?'used':'free'}" data-g="${g.c}">${gi(g.c,glyphCol(g))}<div class="cc">${g.c}</div><div class="cn">${esc(g.n.replace(/_/g,' '))}</div></button>`).join('')}</div>`:''}).join('')||'<p class="count">No glyph matches.</p>'};
+  return l.length?`<h3 class="sub">${t}</h3><div class="ggrid">${l.map(g=>`<button class="bv gc ${g.u.length?'used':'free'}" data-g="${g.c}">${gi(g.c,glyphCol(g))}<div class="cc">${g.c}</div><div class="cn">${esc(g.n.replace(/_/g,' '))}</div>${g.u.length>1||gCols(g).length>1?`<div class="gm">${gCols(g).map(c=>`<i style="background:${c}"></i>`).join('')}${g.u.length>1?`<span>${g.u.length} uses</span>`:''}</div>`:''}</button>`).join('')}</div>`:''}).join('')||'<p class="count">No glyph matches.</p>'};
  b.addEventListener('click',e=>{const c=e.target.closest('[data-m]');if(c){$$('[data-m]',b).forEach(x=>x.classList.toggle('on',x==c));F.m=c.dataset.m;draw()}const g=e.target.closest('[data-g]');if(g)glyphSheet(g.dataset.g)});
  $('#gz',b).oninput=e=>{F.z=+e.target.value;b.style.setProperty('--gs',F.z+'px');store.set('gf',F)};$('#gq',b).oninput=e=>{q=e.target.value.toLowerCase().trim();draw()};draw()},
 tooltips(b){const pick=D.rarities.map(r=>D.items.filter(i=>i.r==r.name&&i.tip).sort((a,c)=>(c.tip.stats.length+(c.tip.set?2:0))-(a.tip.stats.length+(a.tip.set?2:0)))[0]).filter(Boolean),demo=IT['orvale:verdant_sword']||pick[pick.length-1];
@@ -508,10 +509,10 @@ ideas(b){b.innerHTML=`<p class="count">The six patron talismans from the lore. T
 function glyphSheet(code){const g=GL[code],c=glyphCol(g);
  openSheet(`<div class="ph" style="margin-top:0">${gi(code,c)}<h2 style="font-size:30px">${code}</h2></div><p class="lede" style="margin-bottom:8px">${esc(g.n.replace(/_/g,' '))}</p>
  <div class="zoom">${[14,28,42,56,84,112].map(z=>`<span><i class="gi" style="color:${c};font-size:${z}px">${ch(code)}</i>${z} px</span>`).join('')}</div>
- <h3 class="sub">Used in the game</h3>${g.u.length?g.u.map(u=>`<div class="sr">${gi(code,c)} <span>${esc(u)}</span></div>`).join(''):'<p class="count">Not used yet. Free to allocate.</p>'}
+ <h3 class="sub">Used in the game</h3>${g.u.length?`<p class="count">${g.u.length} ${g.u.length>1?'places':'place'}${gCols(g).length>1?`, ${gCols(g).length} colours`:''}</p>`+g.u.map(u=>`<div class="sr">${gi(code,u.c||'#C9C3D2')} <span>${esc(u.w)}</span><span class="d"></span><span class="v num" style="color:${u.c||'#8A8496'}">${u.c||'own colour'}</span></div>`).join(''):'<p class="count">Not used yet. Free to allocate.</p>'}
  <div class="acts"><button class="bv btn pri" id="c1">Copy code</button><button class="bv btn" id="c2">Copy Rust string</button></div>`,true);
  $('#c1').onclick=()=>copy(code);$('#c2').onclick=()=>copy(`"${code}"`)}
-const IDX=[...PAGES.map(p=>({t:p.t,s:'Chapter',h:p.id,g:p.g,c:p.c})),...D.items.map(i=>({t:i.n,s:cap(i.r)+' '+kind(i).toLowerCase(),it:i.id})),...D.stats.map(s=>({t:s.name,s:'Attribute',h:'attributes',g:s.icon,c:s.hex,a:'st-'+s.key})),...D.glyphs.map(g=>({t:g.c+' '+g.n.replace(/_/g,' '),s:g.u.length?'Glyph in use':'Free glyph',gl:g.c,g:g.c,c:glyphCol(g)})),...D.sets.map(s=>({t:s.name+' armour',s:'Set',h:'armour',g:'E008',c:'#55FF55'})),...D.loreNav.map(([h,n,t])=>({t,s:'Lore',h:'lore',g:'E05A',c:'#F7B45A',a:h}))];
+const IDX=[...PAGES.map(p=>({t:p.t,s:'Chapter',h:p.id,g:p.g,c:p.c})),...D.items.map(i=>({t:i.n,s:cap(i.r)+' '+kind(i).toLowerCase(),it:i.id})),...D.stats.map(s=>({t:s.name,s:'Attribute',h:'attributes',g:s.icon,c:s.hex,a:'st-'+s.key})),...D.glyphs.map(g=>({t:g.c+' '+g.n.replace(/_/g,' '),s:g.u.length?g.u.map(x=>x.w).join(', ').slice(0,80):'Free glyph',gl:g.c,g:g.c,c:glyphCol(g)})),...D.sets.map(s=>({t:s.name+' armour',s:'Set',h:'armour',g:'E008',c:'#55FF55'})),...D.loreNav.map(([h,n,t])=>({t,s:'Lore',h:'lore',g:'E05A',c:'#F7B45A',a:h}))];
 function search(){let sel=0,res=[];
  openSheet(`<div class="srch"><input id="sq" type="search" placeholder="Items, glyphs, stats, lore" autocomplete="off" aria-label="Search"><div class="res" id="sr"></div></div>`,true);
  const q=$('#sq'),r=$('#sr');
@@ -532,6 +533,7 @@ function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clea
  let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(fit,150)});
  w.addEventListener('click',e=>{const b=e.target.closest('[data-g]');if(b)glyphSheet(b.dataset.g)});
  $('#down').onclick=e=>{e.preventDefault();$('#chapters').scrollIntoView({behavior:'smooth'})};
+ $('#stamp').textContent=`Built from the game on ${D.stamp.date} (commit ${D.stamp.commit}).`;
  $('#stats').innerHTML=[[D.items.length,'items'],[D.glyphs.length,'glyphs'],[D.stats.length,'attributes'],[D.sets.length,'armour sets']].map(([a,b])=>`<span><b>${a}</b>${b}</span>`).join('');
  $('#panels').innerHTML=PAGES.map(p=>`<a class="pn" href="#${p.id}"><div><div class="art">${p.art()}</div><h3>${p.t}</h3><p>${p.d}</p><div class="n"><b>${p.n()}</b>${p.u}</div></div></a>`).join('');}
 const top=$('#top'),home=$('#home');

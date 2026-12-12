@@ -1,0 +1,85 @@
+# Creatures
+
+Nate's picks (12 Dec 2026, thread "Build zombies, skeletons and sheep"). Sheep came first, with the whole loop
+(#1065); zombies and skeletons followed.
+
+## Code
+
+| Part | Where |
+| --- | --- |
+| Bodies: box collision, gravity, step up one block, swimming, knockback, ray against a box, ledge probe | `terrane_core::entity` (engine, generic) |
+| Coarse model for distance (2x2x2 voxels merged) | `terrane_core::anim::Rig::coarse` |
+| Drawing many figures: two levels of detail, culling, blob shadows, hit flash, health bars, damage numbers | `terrane_app::crowd` |
+| The creatures: herds, spawning, AI, hits, shears | `orvale_core::creatures` (`mod.rs`, `sheep.rs`, `spawn.rs`, `look.rs`, `damage.rs`) |
+| Glue: world view, strikes, abilities, wool, sounds, `/summon` | `app/frame.rs` (creature section), `character.rs`, `input.rs`, `chat_keys.rs` |
+
+Creatures are fine voxels (0.1 block) on the same rig and `actor::Frame` path as the dwarf. They think on a fixed
+1/30 s tick. Ones more than 32 blocks away think every third tick. They are never saved: they come back from the seed.
+
+## Sheep
+
+- 20 health. Walks at 1.1 blocks per second, runs at 3.4 when it flees. 2 Combat XP per kill.
+- Herds of 2 to 4 sheep. Each 32-block cell of the world may hold one herd (34% of cells), at a spot and size picked
+  from the seed. A herd only appears on grassy ground: Meadow, Forest, Autumn, Steppe, Highland and Pine Forest.
+  Never in desert, at sea, or within 18 blocks of the plaza. In a forest the herd stands on the forest floor.
+- Spawning looks every second for herd cells within 56 blocks. A creature 80 blocks away is removed. A herd that lost
+  sheep comes back smaller until 5 minutes have passed.
+- Caps: 12 sheep at once and 48 creatures in all.
+- Behaviour: wanders, grazes, glances round and calls now and then. Loose herds: a sheep more than 6 blocks from its
+  herd walks back towards it. Steps up one block, never walks off a drop over 3.5 blocks, keeps out of water.
+- Hit: it flashes red, gets knocked back and runs. Herd mates within 10 blocks scatter too.
+- A player holding wheat within 10 blocks draws sheep; they stop about 2 blocks away.
+- Fleece: cream (60%), grey (18%), brown (17%), and a rare dusk blue-purple (5%). Dyeing comes later.
+
+## Wool
+
+- Shears (iron, 2 iron bars) on a sheep: 1 to 3 wool. The sheep is shorn. While it grazes, each graze has a 34% chance to
+  regrow the fleece.
+- A kill drops 1 or 2 wool, none if it was shorn.
+- Bushes no longer drop wool.
+
+## Damage
+
+Melee hit = (5 + weapon power) x (1 + Strength / 100), and x (1 + Crit Damage / 100) on a crit (Crit Chance rolls).
+Only Fight tools add weapon power. Melee reaches 3.5 blocks and needs the creature under the crosshair; a block in front
+stops it. Knockback is 5 (2 more on a crit). Sword abilities hit with their own damage (Frostfall 240, Arclight Cleave
+180, Wildstep 150), scaled by Strength, never crit, and knock back 8. Frostfall hits all round; the others hit a cone
+in front.
+
+## Performance
+
+`mobbench` (4-core cloud box, 12 Dec): 12 sheep cost 1.6 µs a frame on average, 48 cost about 6 to 9 µs, and a
+night fight (12 sheep, 6 zombies, 4 skeletons shooting) costs 3.1 µs. The coarse model
+draws an eighth of the voxels past 22 blocks. Nothing is drawn past 96 blocks or behind the camera. Shadows only
+within 40 blocks.
+
+## Zombie and skeleton
+
+- **Zombie:** 60 health, 8 Combat XP. A Delver lost to the deep: faded blue tunic, moss-grey skin, ember eyes. It
+  notices a player it can see within 24 blocks, or hears one within 10 through a wall, and walks at them at 2.6 blocks
+  a second (a sprinting player outruns it). Close in, it raises both arms and brings them down: 8 damage, a push of 5
+  blocks a second, a swing every 1.1 s. Blocked for half a second, it tries a way round for 1.2 s. It gives up past
+  34 blocks.
+- **Skeleton:** 45 health, 10 Combat XP. Bone-cream with pale teal sockets and a bow. It notices a player it can see
+  within 20 blocks and keeps 6 to 10 blocks away: it backs off when closer, comes in when further, and strafes from
+  side to side in between, switching every 1.4 to 3 s. It draws for 0.9 s, then shoots, then waits 1.9 to 2.7 s.
+- **Arrows:** real projectiles at 24 blocks a second under gravity (16 blocks a second squared), aimed on the low arc
+  at where the player will be, but only half way, with a little spread. A player who strafes or jumps can dodge
+  them. An arrow does 10 damage and pushes 2.5 blocks a second. It sticks in blocks for 4 s.
+- **Hits on the player** go through Ward, then Defense, then the health bar (the same path as falls). The push is a
+  real knockback, so a push off a ledge lands as a fall, with Fall Guard.
+- **Spawning:** at night (daylight under 0.3), one try per kind each second, 22 to 44 blocks from the player, on dry
+  open ground. In darkness (three or more blocks under the generated surface, under a roof of three blocks) at any
+  hour; that waits for caves. Never within 60 blocks of spawn, which keeps the plaza and the village clear. Caps: 6
+  zombies and 4 skeletons. The cap counts every one alive, so it always holds within 48 blocks of the player.
+- **Sunrise:** under open sky while daylight is over 0.4, a hostile catches fire and burns away within 5 s. Shade
+  (a roof, a tree crown) and water keep it alive.
+- **No drops.** Combat XP only.
+- **Crowds:** overlapping bodies push apart a little each tick.
+- `/summon zombie [n]`, `/summon skeleton [n]` (cheats).
+
+## Sounds
+
+From the sound thread's creature set (`sound::Creature`): calls (bleat, groan, rattle), hurt and death for each
+kind, shears, bow, arrow hit and the burn. Panned across the view and quieter with distance, silent past 40 blocks.
+Nobody has heard them on real speakers yet.

@@ -315,6 +315,9 @@ impl App {
             if is(Action::Drop) && interact {
                 self.drop_selected();
             }
+            if is(Action::SwordAbility) && !self.hud.pack_open && !self.chat.open {
+                self.sword_ability();
+            }
         }
         if code == KeyCode::Escape && !repeat {
             if self.game.menu_open() {
@@ -463,6 +466,7 @@ impl App {
             }
             Some(Action::Place) => self.on_place(),
             Some(Action::PickBlock) => self.on_pick_block(),
+            Some(Action::SwordAbility) => self.sword_ability(),
             _ => {}
         }
     }
@@ -510,6 +514,17 @@ impl App {
         self.profile.pick_block(aimed.id);
     }
 
+    /// Whether the crouch key is held with a block in the selected hotbar key: a right-click then builds on the block
+    /// aimed at instead of using it.
+    fn crouching_with_block(&self) -> bool {
+        self.input.action_held(Action::Down)
+            && self
+                .profile
+                .hotbar
+                .held_block(&self.profile.inventory)
+                .is_some()
+    }
+
     /// The right mouse button went down. While the mouse is captured it puts the block held in the selected hotbar
     /// key on the aimed face. Empty hands and items that are not blocks place nothing. The stack is used up by one
     /// when the world confirms the block is down (see `frame`), except in Creative, which builds freely.
@@ -518,7 +533,29 @@ impl App {
             return;
         }
         // A button under the aim takes the click: it presses, and nothing is placed.
-        if self.button_click() || !self.mode.mode().can_place() {
+        if self.button_click() {
+            return;
+        }
+        // Shears on a sheep under the crosshair shear it.
+        if self.creature_use() {
+            return;
+        }
+        // A block with a menu (a crafting table, an anvil) opens it, as a door swings. Crouching with a block in hand
+        // places against it instead, so a block can still be built on one.
+        if self.mode.mode().can_interact() && !self.crouching_with_block() {
+            if let Some(id) = self.aimed.map(|a| a.id) {
+                if let Some(grab) = self.hud.use_block(id) {
+                    self.character.hand.strike();
+                    self.player.act_strike = true;
+                    if let Some(grab) = grab {
+                        self.game.book_reset();
+                        self.grab(!grab);
+                    }
+                    return;
+                }
+            }
+        }
+        if !self.mode.mode().can_place() {
             return;
         }
         // A door under the aim swings, whatever is held. Every click swings it once, with no timer, so it can be
@@ -535,6 +572,21 @@ impl App {
                 eye,
                 dir,
                 kind: crate::worker::UseKind::Door,
+                slot: None,
+            });
+            return;
+        }
+        // A bed under the aim is rested in, whatever is held: the world answers with what the bed allows, and the
+        // game decides whether that is a sleep (see `on_rest` in frame.rs). Asleep, the button does nothing.
+        if self.aimed.is_some_and(|a| a.rests) || self.asleep() {
+            if std::mem::replace(&mut self.input.door_held, true) || self.asleep() {
+                return;
+            }
+            let (eye, dir) = self.aim();
+            let _ = self.to_world.send(Cmd::Use {
+                eye,
+                dir,
+                kind: crate::worker::UseKind::Rest,
                 slot: None,
             });
             return;

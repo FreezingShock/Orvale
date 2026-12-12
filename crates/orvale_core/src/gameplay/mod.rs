@@ -13,9 +13,11 @@
 
 pub mod action;
 pub mod collection;
+pub mod companion;
 pub mod creative;
 pub mod data;
 pub mod effect;
+pub mod enchant;
 pub mod equipment;
 pub mod inventory;
 #[cfg(test)]
@@ -34,6 +36,7 @@ pub mod sets;
 pub mod slots;
 pub mod smelting;
 pub mod stat;
+pub mod station;
 pub mod talisman;
 pub mod tip;
 pub mod workbench;

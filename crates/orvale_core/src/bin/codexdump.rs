@@ -72,26 +72,89 @@ fn main() {
             ))
             .collect())
     ));
-    // Where each glyph is hooked up in the game.
-    let mut uses: Vec<(String, String)> = Vec::new();
+    // Where each glyph is hooked up in the game, and in which colour (None = drawn in its own art colour or not yet).
+    // tools/codex/build.py adds any other code literal it finds in the game source, so new uses still show up.
+    use orvale_core::chat_palette::Chat;
+    use orvale_core::gameplay::talisman::CrestOf;
+    let mut uses: Vec<(String, String, Option<[u8; 3]>)> = Vec::new();
     for i in REGISTRY {
-        uses.push((icon_of(i.stat).into(), format!("Attribute: {}", i.name)));
+        uses.push((
+            icon_of(i.stat).into(),
+            format!("Attribute: {}", i.name),
+            Some(stats::colour(i.stat)),
+        ));
     }
-    for (k, n) in [
-        ("skill_combat", "Combat"),
-        ("skill_farming", "Farming"),
-        ("skill_fishing", "Fishing"),
-        ("skill_mining", "Mining"),
-        ("skill_foraging", "Foraging"),
-        ("skill_general", "General"),
+    let crests = [
+        (CrestOf::Combat, "Combat", "skill_combat"),
+        (CrestOf::Farming, "Farming", "skill_farming"),
+        (CrestOf::Fishing, "Fishing", "skill_fishing"),
+        (CrestOf::Mining, "Mining", "skill_mining"),
+        (CrestOf::Foraging, "Foraging", "skill_foraging"),
+        (CrestOf::General, "General", "skill_general"),
+    ];
+    let code_of = |g: &glyphs::Glyph| {
+        GLYPHS
+            .iter()
+            .find(|(_, _, x)| *x == *g)
+            .map(|(c, _, _)| c.to_string())
+    };
+    for (cr, n, k) in crests {
+        if let Some(c) = glyphs::skill_glyph(k).and_then(code_of) {
+            uses.push((
+                c,
+                format!("Skill tile and Collections category: {}", n),
+                Some(cr.colour()),
+            ));
+        }
+        uses.push((
+            cr.glyph().into(),
+            format!("Talisman crest face: {} Crest", n),
+            Some(cr.colour()),
+        ));
+    }
+    // Not profile skills yet; the Hearthbook colours them itself (menu/book.rs glyph_hue).
+    for (k, n, col) in [
+        ("skill_enchanting", "Enchanting", Chat::LightPurple),
+        ("skill_carpentry", "Carpentry", Chat::Blue),
+        ("skill_special", "Special", Chat::Gold),
     ] {
-        let g = glyphs::skill_glyph(k).unwrap();
-        if let Some((c, _, _)) = GLYPHS.iter().find(|(_, _, x)| std::ptr::eq(x, g)) {
-            uses.push((c.to_string(), format!("Skill tile: {}", n)));
+        if let Some(c) = glyphs::skill_glyph(k).and_then(code_of) {
+            uses.push((
+                c,
+                format!("Skill tile and Collections category: {}", n),
+                Some(col.rgb()),
+            ));
         }
     }
-    uses.push(("E020".into(), "Tooltip ability: cooldown".into()));
-    uses.push(("E017".into(), "Tooltip ability: mana cost".into()));
+    // Glyphs added 11 Dec: designed for these places; "(planned)" until the screen draws them.
+    for (c, w) in [
+        ("E02F", "Experience lines and bars (planned)"),
+        ("E030", "Experience orb (planned)"),
+        ("E032", "Armour slot: helmet (planned)"),
+        ("E033", "Armour slot: chestplate (planned)"),
+        ("E034", "Armour slot: leggings (planned)"),
+        ("E035", "Armour slot: boots (planned)"),
+        ("E036", "Equipment slot: necklace (planned)"),
+        ("E037", "Equipment slot: cloak (planned)"),
+        ("E038", "Equipment slot: belt (planned)"),
+        ("E039", "Equipment slot: gloves (planned)"),
+        ("E03A", "Hearthbook: Skills (planned)"),
+        ("E03B", "Hearthbook: Collections (planned)"),
+        ("E03C", "Hearthbook: Recipe Book (planned)"),
+        ("E03D", "Hearthbook: Hearth Level (planned)"),
+        ("E03E", "Hearthbook: Quests (planned)"),
+        ("E03F", "Hearthbook: Calendar (planned)"),
+        ("E040", "Hearthbook: Storage (planned)"),
+        ("E041", "Hearthbook: Companions"),
+        ("E042", "Hearthbook: Talismans (planned)"),
+        ("E043", "Hearthbook: Workbench (planned)"),
+        ("E044", "Hearthbook: Heirlooms (removed 12 Dec)"),
+        ("E045", "Hearthbook: Options (planned)"),
+        ("E046", "Hearthbook: Resume (planned)"),
+        ("E067", "Hearthbook: Map"),
+    ] {
+        uses.push((c.into(), w.into(), None));
+    }
     out.push(format!(
         "\"glyphs\":{}",
         arr(GLYPHS
@@ -99,8 +162,14 @@ fn main() {
             .map(|(c, n, rows)| {
                 let u: Vec<String> = uses
                     .iter()
-                    .filter(|(x, _)| x == c)
-                    .map(|(_, w)| s(w))
+                    .filter(|(x, _, _)| x == c)
+                    .map(|(_, w, col)| {
+                        format!(
+                            "{{\"w\":{},\"c\":{}}}",
+                            s(w),
+                            col.map_or("null".into(), hex)
+                        )
+                    })
                     .collect();
                 format!(
                     "{{\"code\":\"{}\",\"name\":{},\"rows\":{},\"uses\":{}}}",

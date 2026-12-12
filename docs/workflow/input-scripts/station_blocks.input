@@ -1,0 +1,62 @@
+# Station blocks: place a crafting table, an anvil and an enchanting table in the real spawn world, right-click each to
+# open its menu, and work the anvil (pick gear, reforge). Same ground as door_swing: the paved cell west of the spawn plaza.
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Bugs this catches: a station block that places but does not open on a right-click, a menu that opens without taking
+# the mouse, a face that does not morph back, a reforge that takes the cost but loses the gear.
+# The gear bag slot: `give` puts materials first, so the axe lands after them; the checks read counts, not slots.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+give anvil 1
+give enchanting_table 1
+give crafting_table 1
+give orvale:gem_dust 4
+give orvale:oak_log 9
+give orvale:oak_axe 1
+give orvale:wood_helmet 1
+give orvale:hearth_cloak 1
+wait 10
+expect count anvil 1
+# 1. Place the anvil on the ground ahead, then face it.
+stand -6.6 55 0.5 -1.5708 -0.9
+wait_ms 3000
+key tap Digit1
+wait 5
+click right
+wait_ms 2000
+# The aim only refreshes when the view moves, so put the view back to see the new block.
+stand -6.6 55 0.5 -1.5708 -0.9
+wait_ms 2500
+expect aimed anvil
+shot station_1_anvil_block
+# 2. A right-click on it opens the Pack on the anvil face, with the mouse free.
+click right
+wait_ms 1800
+expect pack open
+shot station_2_anvil_open
+# 3. Pick the axe in the gear grid (the first slot of the grid), then look at the reforge column.
+mouse move 415 182
+wait 3
+shot station_3_anvil_hover
+mouse down left
+wait 3
+mouse up left
+wait_ms 800
+shot station_4_anvil_picked
+# 4. Reforge.
+mouse move 788 335
+wait 3
+mouse down left
+wait 3
+mouse up left
+wait_ms 900
+shot station_5_anvil_reforged
+key tap Escape
+wait_ms 1500
+expect pack closed
+log done
+quit

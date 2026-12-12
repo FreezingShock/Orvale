@@ -280,16 +280,18 @@ fn class_of(b: BlockId) -> usize {
 /// The padded grid as rows along axis `d`. Row `s * P + t`, with `s` the padded coordinate along `d` and `t`
 /// along the second in-plane axis, holds for each class a bit per padded coordinate `a` along the first
 /// in-plane axis, set when that voxel has the class.
-fn class_rows(p: &[BlockId], d: usize) -> Vec<[u64; 5]> {
+fn class_rows(cls: &[u8], d: usize) -> Vec<[u64; 5]> {
     let (u, v) = ((d + 1) % 3, (d + 2) % 3);
     let (sd, su, sv) = (STRIDE[d], STRIDE[u], STRIDE[v]);
-    let mut rows = vec![[0u64; 5]; P * P];
+    // Each row is built in a local and pushed, so the buffer is written once and never zero-filled first.
+    let mut rows = Vec::with_capacity(P * P);
     for s in 0..P {
         for t in 0..P {
-            let row = &mut rows[s * P + t];
+            let mut row = [0u64; 5];
             for a in 0..P {
-                row[class_of(p[s * sd + a * su + t * sv])] |= 1u64 << a;
+                row[cls[s * sd + a * su + t * sv] as usize] |= 1u64 << a;
             }
+            rows.push(row);
         }
     }
     rows
@@ -340,11 +342,30 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
     let mut lamps = Vec::new();
     let lamp_marks = crate::block::lamp_marks();
     let is_lamp = |b: BlockId| lamp_marks[(b >> 6) as usize] & (1 << (b & 63)) != 0;
-    for i in 0..CS {
-        for b in 0..CS {
-            for a in 0..CS {
-                if is_lamp(p[pidx(i + 1, a + 1, b + 1)]) {
-                    lamps.push([i as u8, a as u8, b as u8]);
+    // One pass over the padded blocks: each voxel's class (read three times below, once per axis), and whether
+    // the chunk holds any lantern or water at all (so the scans for them can be skipped). Output is the same.
+    let mut cls = vec![0u8; p.len()];
+    let (mut any_lamp, mut any_water) = (false, false);
+    // Runs of one block are common (air, stone), so the last block's answers are reused while it repeats.
+    let (mut last_b, mut last_c) = (BlockId::MAX, 0u8);
+    let mut first = true;
+    for (c, &b) in cls.iter_mut().zip(p.iter()) {
+        if first || b != last_b {
+            first = false;
+            last_b = b;
+            last_c = class_of(b) as u8;
+            any_lamp |= is_lamp(b);
+            any_water |= is_water(b);
+        }
+        *c = last_c;
+    }
+    if any_lamp {
+        for i in 0..CS {
+            for b in 0..CS {
+                for a in 0..CS {
+                    if is_lamp(p[pidx(i + 1, a + 1, b + 1)]) {
+                        lamps.push([i as u8, a as u8, b as u8]);
+                    }
                 }
             }
         }
@@ -366,7 +387,7 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
         let (su, sv) = (STRIDE[u], STRIDE[v]);
         let (up, dn) = (sd as isize, -(sd as isize));
         let (su_i, sv_i) = (su as isize, sv as isize);
-        let rows = class_rows(p, d);
+        let rows = class_rows(&cls, d);
         for i in 0..CS {
             let s = i + 1;
             let mut any = [false; 8];
@@ -564,7 +585,11 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
             }
         }
     }
-    let (water, water_corners, water_depths) = water_quads(p, depth);
+    let (water, water_corners, water_depths) = if any_water {
+        water_quads(p, depth)
+    } else {
+        (Vec::new(), Vec::new(), Vec::new())
+    };
     Mesh {
         shaped,
         shaped_glass,

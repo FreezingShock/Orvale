@@ -293,49 +293,75 @@ fn grass_dry() -> Vec<Voxel> {
     tufts(3, 4, 8, [DRY_D, DRY, DRY_L])
 }
 
+/// Ripe wheat, the grandest stage: a dense stand with a second, shorter rank between the tall stalks, long gold ears
+/// with grain on both flanks, bright awns at the tips and a head that leans over under its own weight.
 fn wheat() -> Vec<Voxel> {
-    // The ripe plant in the same style as the growing stages: separate stalks on the 2-cell lattice, each with its
-    // own height, and a gold ear on top.
+    const EAR: Rgb = [0xFF, 0xC8, 0x3C];
+    const EAR_L: Rgb = [0xFF, 0xE2, 0x80];
+    const EAR_D: Rgb = [0xD9, 0x9A, 0x2A];
     let mut c = Canvas::new();
-    for z in (1..10i32).step_by(2) {
-        for x in (1..10i32).step_by(2) {
+    for z in 0..10i32 {
+        for x in 0..10i32 {
+            let tall = x % 2 == 1 && z % 2 == 1;
             let h = hash(x as u32 + 9, z as u32 + 211);
-            if h % 100 >= 70 {
-                continue;
+            if tall {
+                if h % 100 >= 88 {
+                    continue;
+                }
+                let ht = 6 + ((h >> 8) % 2) as i32;
+                for y in 0..ht {
+                    c.set(x, y, z, if y < ht / 2 { DRY_D } else { DRY });
+                }
+                for k in 0..3 {
+                    c.set(x, ht + k, z, if k == 1 { EAR_L } else { EAR });
+                }
+                // Grain on the flanks of the ear, and a heavy head leaning one way.
+                for k in 0..3 {
+                    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let (gx, gz) = (x + dx, z + dz);
+                        if (0..10).contains(&gx) && (0..10).contains(&gz) && (k + dx.abs() + h as i32) % 2 == 0 {
+                            c.set(gx, ht + k, gz, if k == 2 { EAR_L } else { EAR_D });
+                        }
+                    }
+                }
+                let lean = if h & 1 == 0 { 1 } else { -1 };
+                if (0..10).contains(&(x + lean)) && ht + 3 < 10 {
+                    c.set(x + lean, ht + 3, z, EAR_L);
+                }
+            } else if (x + z) % 2 == 0 && h % 100 < 55 {
+                // The lower rank, so the field reads full from the side.
+                let ht = 3 + (h >> 8) as i32 % 3;
+                for y in 0..ht {
+                    c.set(x, y, z, if y < 2 { DRY_D } else { DRY });
+                }
+                c.set(x, ht, z, EAR);
             }
-            let ht = 6 + ((h >> 8) % 3) as i32;
-            for y in 0..ht {
-                c.set(x, y, z, if y < ht / 2 { DRY_D } else { DRY });
-            }
-            c.set(x, ht, z, GOLD);
-            c.set(x, ht + 1, z, DRY_L);
         }
     }
     c.flat()
 }
 
-/// A growing wheat plant at `stage` (0 sprout to 6 golden), built in green and turning gold as it grows. Stage 7 is
-/// the ripe `wheat` shape above. Stalks stand apart on a 2-cell lattice, each with its own height, so a stage reads as
-/// separate stalks and not a solid block. Each stage has its own height range, colours and ear length:
-/// 0 sprout (a few short green blades), 1 leafy, 2 tall green, 3 heading (light green ear tips), 4 joint (ears
-/// turning), 5 boot (gold ears forming), 6 golden (full gold ears).
+/// A growing wheat plant at `stage` (0 sprout to 6 flower). Stage 7 is the ripe `wheat` shape above. Every stage has
+/// its own silhouette so a field reads at a glance:
+/// 0 sprout (a few tiny bright blades), 1 seedling (short, one leaf each), 2 shoot (taller, leaves in pairs),
+/// 3 stalk (tall green, a swelling below the top), 4 joint (the head forms, green), 5 boot (the head turns
+/// yellow-green and fills with grain), 6 flower (pale gold head dusted with cream pollen).
 fn wheat_growing(stage: u8) -> Vec<Voxel> {
-    // The golden stage's ears: brighter than the boot stage's, so the last two read apart.
-    const WHEAT_RIPE_GOLD: Rgb = [0xFF, 0xD2, 0x5A];
-    // (share of lattice cells holding a stalk, out of 100, height range, stalk low and high colour, ear colour and
-    // its length in voxels)
-    let (fill, lo, hi, low, high, ear): (u32, i32, i32, Rgb, Rgb, Option<(Rgb, i32)>) = match stage
-    {
-        0 => (45, 1, 2, LEAF_D, LEAF, None),
-        1 => (55, 2, 3, LEAF_D, LEAF, None),
-        2 => (65, 3, 5, LEAF_D, LEAF_L, None),
-        3 => (65, 5, 6, LEAF, LEAF_L, Some((LEAF_L, 2))),
-        4 => (65, 6, 7, LEAF, DRY, Some((DRY_L, 2))),
-        5 => (65, 7, 7, DRY_D, DRY, Some((GOLD, 2))),
-        _ => (65, 6, 6, DRY_D, DRY, Some((WHEAT_RIPE_GOLD, 3))),
+    const SPROUT: Rgb = [0x8C, 0xC0, 0x4A];
+    const HEAD_G: Rgb = [0xB4, 0xC4, 0x5A];
+    const HEAD_Y: Rgb = [0xD6, 0xC0, 0x5A];
+    const POLLEN: Rgb = [0xFA, 0xF0, 0xB4];
+    // (share of cells holding a plant out of 100, min and max height, colour low and high on the stalk)
+    let (fill, lo, hi, low, high): (u32, i32, i32, Rgb, Rgb) = match stage {
+        0 => (40, 1, 2, LEAF, SPROUT),
+        1 => (55, 2, 3, LEAF_D, LEAF),
+        2 => (65, 4, 5, LEAF_D, LEAF_L),
+        3 => (70, 6, 7, LEAF_D, LEAF),
+        4 => (72, 6, 7, LEAF, LEAF_L),
+        5 => (75, 6, 7, LEAF, HEAD_G),
+        _ => (78, 6, 7, DRY_D, DRY),
     };
     let mut c = Canvas::new();
-    // Stalks sit on the odd cells of a 2-cell lattice, so there is a gap between any two.
     for z in (1..10i32).step_by(2) {
         for x in (1..10i32).step_by(2) {
             let h = hash(x as u32 + 9, z as u32 + 211);
@@ -346,9 +372,51 @@ fn wheat_growing(stage: u8) -> Vec<Voxel> {
             for y in 0..ht {
                 c.set(x, y, z, if y < ht / 2 { low } else { high });
             }
-            if let Some((colour, len)) = ear {
-                for k in 0..len {
-                    c.set(x, ht + k, z, colour);
+            let side = |c: &mut Canvas, dx: i32, dz: i32, y: i32, col: Rgb| {
+                let (gx, gz) = (x + dx, z + dz);
+                if (0..10).contains(&gx) && (0..10).contains(&gz) && y >= 0 {
+                    c.set(gx, y, gz, col);
+                }
+            };
+            let dir = if h & 2 == 0 { 1 } else { -1 };
+            match stage {
+                0 => {}
+                1 => side(&mut c, dir, 0, ht - 1, LEAF_L),
+                2 => {
+                    side(&mut c, dir, 0, ht - 2, LEAF_L);
+                    side(&mut c, 0, -dir, ht - 3, LEAF);
+                }
+                3 => {
+                    side(&mut c, dir, 0, 2, LEAF);
+                    side(&mut c, -dir, 0, 4, LEAF);
+                    side(&mut c, 0, dir, ht - 1, LEAF_L);
+                    side(&mut c, 0, -dir, ht - 2, LEAF_L);
+                    c.set(x, ht, z, LEAF_L);
+                }
+                4 => {
+                    side(&mut c, dir, 0, 2, LEAF);
+                    side(&mut c, -dir, 0, 3, LEAF);
+                    for k in 0..2 {
+                        c.set(x, ht + k, z, HEAD_G);
+                    }
+                    side(&mut c, 0, dir, ht, LEAF_L);
+                }
+                5 => {
+                    side(&mut c, -dir, 0, 3, DRY_D);
+                    for k in 0..3 {
+                        c.set(x, ht + k, z, HEAD_Y);
+                    }
+                    side(&mut c, dir, 0, ht + 1, HEAD_G);
+                    side(&mut c, -dir, 0, ht, HEAD_G);
+                }
+                _ => {
+                    for k in 0..3 {
+                        c.set(x, ht + k, z, if k == 1 { DRY_L } else { GOLD });
+                    }
+                    side(&mut c, dir, 0, ht + 1, DRY);
+                    side(&mut c, -dir, 0, ht, DRY);
+                    side(&mut c, 0, dir, ht + 2, POLLEN);
+                    side(&mut c, 0, -dir, ht + 1, POLLEN);
                 }
             }
         }
@@ -1373,6 +1441,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The beds: every colour, facing and half, on the same grid.
+    .chain(
+        crate::beds::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     // The doors: every wood, shape and half, on the same grid.
     .chain(
         crate::doors::sprites()
@@ -1528,7 +1607,9 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 264);
+        // 264 before the beds, then 16 colours x 8 shapes of bed (`beds::sprites`).
+        let beds = crate::blocks::BEDS.len() * terrane_core::bed::Bed::COUNT;
+        assert_eq!(all.len(), 264 + beds);
     }
 
     #[test]
@@ -1583,3 +1664,4 @@ mod tests {
         assert_eq!(lib.prop_count(), ids.len());
     }
 }
+

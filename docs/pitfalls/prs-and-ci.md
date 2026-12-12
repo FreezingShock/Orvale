@@ -57,3 +57,5 @@ Moved here from `PITFALLS.md` "Added by retrospective" on 11 Dec 2026 (audit pha
   (#737). Mark them `#[cfg(test)]` rather than delete them.
 
 - **A test that counts must assert.** placement.rs counted sand tufts and never asserted the count; when an assert was added it failed, because the counter sat inside a branch no sand tuft takes. Instead: Every counter in a test ends in an assert; check the assert fails when you break the code on purpose.
+
+- **Squash-merged branch replays on rebase.** After #1046 squash-merged, rebasing the follow-up branch onto main replayed the merged commit and conflicted in files that were already on main. Instead: When your branch's PR has squash-merged, restart the branch from origin/main and cherry-pick only the new commits.

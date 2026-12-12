@@ -52,3 +52,13 @@ use `menu/tooltip.rs`.
 - Look at all three faces on the PC (GPU). The morph between faces is animated and was not checked on a GPU.
 - Look at the chest and furnace panels on the PC and the Mac, including the furnace bars.
 - Decide whether shift-click should also top up the 2 by 2 grid (a Minecraft detail that the memory notes say is not built).
+
+## Station blocks (12 Dec 2026): crafting table, anvil, enchanting table
+
+- **Blocks:** `blocks::STATION_DEFS` (last in the table). Rules: `crates/orvale_core/src/gameplay/station.rs`.
+- **Opening:** right-click calls `Hud::use_block` (`input.rs` `on_place`). The crafting table turns the Hearthbook to its
+  Workbench page; the others open `Face::Station`, which shares the creative well (`Hud::station_shown` picks what the
+  well draws). Crouching with a block in hand builds instead.
+- **Drawing:** `crates/orvale_game/src/menu/station.rs`, reached through the game's `creative` hook.
+- **Anvil:** reforge (pick gear, cost, button). **Enchanting table:** rows from `station::enchant_offers`, empty until
+  the enchants rules are wired. Scripts: `station_blocks.input`, `station_blocks_art.input` (delete `saves/` first).

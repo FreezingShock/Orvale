@@ -28,7 +28,7 @@ Read this file after `docs/INDEX.md` has sent you here. Read the subsystem file 
 | Determinism cache | `gencache.rs` (biome table; exhaustive test) | `stability-next.md` |
 | Blocks, ids | `block.rs`, `ids.rs`, `registry.rs`, `content.rs`, `fine.rs` | none |
 | Sky, toast, chat, commands | `sky.rs`, `anim.rs`, `toast.rs`, `chat.rs`, `command.rs` | `world-immersion.md`, `menus-ui.md` |
-| Player and camera | `player.rs`, `camera.rs`, `ray.rs` | `animation-characters.md` |
+| Player, creatures and camera | `player.rs`, `entity.rs` (creature bodies: collision, step-up, ledge probe), `camera.rs`, `ray.rs` | `animation-characters.md` |
 | Parallel helpers | `par.rs` | `stability-next.md` |
 | Bench and dev binaries | `bin/bench.rs`, `parbench`, `cachebench`, `cullcount`, `foliagesheet`, `lodsheet`, `regionbench`, `treesheet`, `worldmap` | none (`docs/REFERENCE.md`) |
 
@@ -48,12 +48,13 @@ Boundary guard: `crates/terrane_core/tests/boundaries.rs` (`KNOWN_BREAKS`, 36 fi
 | Menu drawing (shared) | `menu/mod.rs`, `menu/liquid.rs`, `menu/look.rs`, `menu/plate.rs`, `menu/widgets.rs` | `menus-ui.md` |
 | Memory, settings of run | `memory.rs`, `ram.rs`, `startup.rs`, `seed.rs`, `keys.rs`, `chat.rs` | `launcher-devtools.md` |
 | Player data (engine side) | `player.rs`, `actor.rs` | `animation-characters.md` |
+| Crowds of figures | `crowd.rs` (two-level models, culling, blob shadows, health bars and damage numbers) | `docs/game/CREATURES.md` |
 
 ## Game: `crates/orvale_core/src`
 
 | Area | Key files | Owning plan (by name) |
 | --- | --- | --- |
-| Items and recipes | `hub/viewer.rs` (recipe viewer data: search, Made, Used, Raw), `gameplay/` (`item.rs`, `recipe.rs`, `loot.rs`, `rarity.rs`, `reforge.rs`, `tip.rs`, `inventory.rs`, `slots.rs`, `kind.rs`, `data.rs`, `pipeline.rs`); `catalog.rs`, `item_look.rs`, `item_forge.rs` | `systems-mechanics.md`, `skill-stats.md` |
+| Items and recipes | `hub/viewer.rs` (recipe viewer data: search, Made, Used, Raw), `gameplay/` (`item.rs`, `recipe.rs`, `loot.rs`, `rarity.rs`, `reforge.rs`, `enchant.rs`, `tip.rs`, `inventory.rs`, `slots.rs`, `kind.rs`, `data.rs`, `pipeline.rs`); `catalog.rs`, `item_look.rs`, `item_forge.rs` | `systems-mechanics.md`, `skill-stats.md` |
 | Stats and actions | `gameplay/stat.rs`, `gameplay/action.rs`, `gameplay/profile.rs`, `gameplay/effect.rs`, `gameplay/rng.rs` | `skill-stats.md`, `systems-mechanics.md` |
 | Button line | `buttons/` (`layout.rs`, `look.rs`, `perks.rs`, `save.rs`, `sidebar.rs`, `tracks.rs`) | `button-hub-v2.md` |
 | Hub data | `hub/mod.rs`, `hub/sprites.rs` | `menus-ui.md` (Hearthbook, MU-9) |
@@ -64,6 +65,7 @@ Boundary guard: `crates/terrane_core/tests/boundaries.rs` (`KNOWN_BREAKS`, 36 fi
 | Sound | `sound/` (`synth.rs`, `playback.rs`, `limit.rs`) | `world-immersion.md` |
 | Look and palette | `palette.rs`, `theme.rs`, `sky_look.rs`, `sprites.rs`, `icon.rs`, `notice.rs` | `menus-ui.md` |
 | Update | `update.rs`, `start_error.rs` | `launcher-devtools.md` |
+| Creatures | `creatures/` (`mod.rs` world and herds, `sheep.rs` AI, `spawn.rs` herd slots, `look.rs` models and poses, `damage.rs` hit formula); engine side `terrane_core::entity` (bodies, collision, ledge probe) | `docs/game/CREATURES.md` |
 | Commands | `commands.rs` | none |
 | Bench and dev binaries | `bin/digest.rs` (FNV world digests), `placebench.rs`, `spritebench.rs`, `spritesheet.rs`, `villagesheet.rs` | none |
 

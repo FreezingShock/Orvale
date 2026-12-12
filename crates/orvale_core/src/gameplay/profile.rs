@@ -34,9 +34,9 @@ impl Equipment {
         let slot: &mut Option<Gear> = match def.layer {
             super::item::Layer::Tool(action) => &mut self.tools[action.index()],
             super::item::Layer::Armour(piece) => &mut self.armour[piece.index()],
-            super::item::Layer::Break(_) | super::item::Layer::Talisman => {
-                return Err(EquipError::NotWearable)
-            }
+            super::item::Layer::Break(_)
+            | super::item::Layer::Talisman
+            | super::item::Layer::Companion => return Err(EquipError::NotWearable),
             super::item::Layer::Accessory(slot) => &mut self.accessories[slot.index()],
         };
         Ok(slot.replace(gear))
@@ -99,6 +99,21 @@ pub struct Profile {
     pub collections: super::collection::Collections,
     /// The Talismans bag: no slots, sorted, up to its capacity (`gameplay/talisman.rs`).
     pub talismans: super::talisman::TalismanBag,
+    /// The Enchanting skill's XP (`gameplay/enchant.rs`). The table trains it; the button line does not.
+    pub enchanting: super::enchant::Enchanting,
+    /// The Companions pen: no slots, sorted, one companion at your side (`gameplay/companion.rs`).
+    pub companions: super::companion::CompanionPen,
+    /// Which bag without slots the open book page shows, so the shared pouch moves (`slots::to_pouch` and the rest)
+    /// reach the right one. The page sets it each frame it draws; it is not saved.
+    pub pouch: Pouch,
+}
+
+/// The bags without slots that share the pouch moves: the Talismans bag and the Companions pen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pouch {
+    #[default]
+    Talismans,
+    Companions,
 }
 
 impl Default for Profile {
@@ -108,9 +123,57 @@ impl Default for Profile {
 }
 
 impl Profile {
-    /// How many talismans the pouch (the Talismans bag) holds. Scripted checks read it as `expect pouch`.
+    /// How many pieces the open pouch (the Talismans bag or the Companions pen) holds. Scripted checks read it as
+    /// `expect pouch`.
     pub fn pouch_len(&self) -> usize {
-        self.talismans.len()
+        self.pouch_items().len()
+    }
+
+    /// The pieces in the open pouch, in its sorted order.
+    pub fn pouch_items(&self) -> &[Gear] {
+        match self.pouch {
+            Pouch::Talismans => self.talismans.items(),
+            Pouch::Companions => self.companions.items(),
+        }
+    }
+
+    /// Whether `gear` is the kind the open pouch holds (a talisman, or a companion).
+    pub fn pouch_accepts(&self, gear: &Gear) -> bool {
+        match self.pouch {
+            Pouch::Talismans => super::talisman::is_talisman(gear),
+            Pouch::Companions => super::companion::is_companion(gear),
+        }
+    }
+
+    pub fn pouch_is_full(&self) -> bool {
+        match self.pouch {
+            Pouch::Talismans => self.talismans.is_full(),
+            Pouch::Companions => self.companions.is_full(),
+        }
+    }
+
+    /// Puts `gear` in the open pouch in its sorted place and returns the index, or gives it back when refused.
+    pub fn pouch_insert(&mut self, gear: Gear) -> Result<usize, Gear> {
+        match self.pouch {
+            Pouch::Talismans => self.talismans.insert(gear).map_err(|(_, g)| g),
+            Pouch::Companions => self.companions.insert(gear).map_err(|(_, g)| g),
+        }
+    }
+
+    /// Takes the piece at index `i` out of the open pouch.
+    pub fn pouch_take(&mut self, i: usize) -> Option<Gear> {
+        match self.pouch {
+            Pouch::Talismans => self.talismans.take(i),
+            Pouch::Companions => self.companions.take(i),
+        }
+    }
+
+    /// Puts a piece back in the open pouch without the capacity check (a swap that just freed its place).
+    pub fn pouch_restore(&mut self, gear: Gear) {
+        match self.pouch {
+            Pouch::Talismans => self.talismans.restore(gear),
+            Pouch::Companions => self.companions.restore(gear),
+        }
     }
 
     /// Creative pick-block: the bag and hotbar change as `inventory::pick_block` says. True when the hand now holds
@@ -155,6 +218,9 @@ impl Profile {
             buttons: crate::buttons::Ledger::default(),
             collections: super::collection::Collections::default(),
             talismans: super::talisman::TalismanBag::default(),
+            enchanting: super::enchant::Enchanting::default(),
+            companions: super::companion::CompanionPen::default(),
+            pouch: Pouch::default(),
         }
     }
 

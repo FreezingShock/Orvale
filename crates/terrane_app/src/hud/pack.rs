@@ -215,7 +215,8 @@ fn face_index(face: Face) -> usize {
     match face {
         Face::Gear => 0,
         Face::Book => 1,
-        Face::Creative => 2,
+        // A block's menu shares the creative face's well.
+        Face::Creative | Face::Station => 2,
     }
 }
 
@@ -366,13 +367,15 @@ pub fn show(
             alpha: open * face_alpha(w[2]),
             live: live(2),
         };
+        // The well is shared: a block's menu draws in it (the game's creative hook shows it) until the creative face is
+        // chosen.
         creative(ctx, frame, hud, profile);
         ctx.move_to_top(egui::LayerId::new(
             Order::Middle,
             Id::unique("hud_creative"),
         ));
     }
-    if !live(2) {
+    if !live(2) || hud.station_shown {
         hud.creative_trash = None;
     }
 
@@ -409,6 +412,27 @@ fn face_info(face: Face) -> (&'static str, fn(&Painter, Pos2, f32), &'static str
             super::icons::creative,
             "&7Every item, by category. &aTake as many as you like&7.",
         ),
+        Face::Station => (
+            "Workshop",
+            craft::anvil_icon,
+            "&7A block's menu, opened with a &eright-click&7.",
+        ),
+    }
+}
+
+/// The title, icon and line for the face in the shared well: the block menu while one is showing, else the creative grid.
+fn well_info(hud: &Hud) -> (&'static str, fn(&Painter, Pos2, f32), &'static str) {
+    use orvale_core::gameplay::station::Station;
+    match (hud.station_shown, hud.station) {
+        (true, Some(st)) => (
+            st.title(),
+            match st {
+                Station::EnchantingTable => super::icons::spark,
+                _ => craft::anvil_icon,
+            },
+            st.blurb(),
+        ),
+        _ => face_info(Face::Creative),
     }
 }
 
@@ -428,6 +452,7 @@ fn face_key(hud: &Hud, face: Face) -> String {
         Face::Gear if hud.creative_mode => String::new(),
         Face::Gear | Face::Creative => hud.pack_key.clone(),
         Face::Book => hud.hub_key.clone(),
+        Face::Station => String::new(),
     }
 }
 
@@ -453,7 +478,11 @@ fn face_buttons(o: Pos2, n: usize) -> Vec<Rect> {
 fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: &mut Hud) {
     let title_font = display(26.0);
     for face in [Face::Gear, Face::Book, Face::Creative] {
-        let (name, icon, _) = face_info(face);
+        let (name, icon, _) = if face == Face::Creative {
+            well_info(hud)
+        } else {
+            face_info(face)
+        };
         let weight = w[face_index(face)];
         // Each pair is gone by the middle of the switch, so two never overlap.
         let a = ((weight - 0.5) / 0.5).clamp(0.0, 1.0);
@@ -510,7 +539,12 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: 
             resp.hovered(),
             theme::MOTION_HOVER_MS as f32 / 1000.0,
         );
-        let active = w[face_index(*face)];
+        // A block's menu is no button's face: while it shows, the creative button is not lit.
+        let active = if *face == Face::Creative && hud.station_shown {
+            0.0
+        } else {
+            w[face_index(*face)]
+        };
         let (_, icon, _) = face_info(*face);
         let key = face_key(hud, *face);
         face_button(&q, *r, hot, active, icon, &key);
@@ -521,7 +555,11 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: 
     // The gold bar under the row glides to the face showing, carried by the same weights as the wells.
     let (mut bx, mut sum) = (0.0, 0.0);
     for (face, r) in list.iter().zip(&rects) {
-        let k = w[face_index(*face)];
+        let k = if *face == Face::Creative && hud.station_shown {
+            0.0
+        } else {
+            w[face_index(*face)]
+        };
         bx += k * r.center().x;
         sum += k;
     }
@@ -662,6 +700,7 @@ fn face_tip(ctx: &Context, face: Face, key: &str) {
         Face::Gear => theme::EMBER,
         Face::Book => theme::GLOW,
         Face::Creative => [0x55, 0xFF, 0xFF],
+        Face::Station => theme::EMBER,
     };
     label_tip(ctx, name, line, key, accent);
 }

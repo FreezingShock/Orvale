@@ -1,0 +1,85 @@
+# Beds in the bed lab: a refused rest by day, a full sleep at night (lie down, fade, morning, stand up beside the bed),
+# placing a bed facing the player and breaking it as one drop.
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_BED_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# The lab (orvale_core::beds::lab_cells) is a stone floor at x, z 1024, 1160, y 180. The red bed lies in the plank room,
+# foot at (1035, 181, 1160), head to the east. The player stands west of it inside the room, aiming at it.
+# Bugs this catches: a bed that does not answer a click, a sleep that never ends or never moves the clock, a sleeper left
+# inside the bed, a figure missing from the bed, a bed placed as one cell, a break that leaves the other half.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+say /time noon
+wait 10
+# 1. By day the bed only sets the respawn point and says it is no time to sleep.
+stand 1034.3 181 1160.5 0 -0.6
+wait_ms 4000
+expect aimed red_bed
+click right
+wait_ms 600
+shot bed_1_day_refused
+# 2. At night: climb in, the camera pulls out and circles the sleeping dwarf, the screen fades into the night shade,
+# the morning lifts the dark on the dwarf still asleep, and it climbs out beside the bed with no jump.
+# The sleep runs on frame time; frame waits keep the shots on the same moments however slow the renderer is
+# (a frame is at most 0.1 s of game time, `pacing::MAX_STEP`, so on the software renderer each frame is 0.1 s).
+say /time night
+wait 10
+stand 1034.3 181 1160.5 0 -0.6
+wait_ms 800
+click right
+wait 4
+shot bed_2_climbing
+wait 15
+shot bed_3_circling
+wait 20
+shot bed_4_circling_later
+wait 30
+wait 8
+shot bed_5_dawn
+wait 10
+shot bed_6_climbing_out
+wait 15
+shot bed_7_up
+log after sleep
+# 3. Place a white bed on the open floor facing north, then break its head: both halves go, one bed drops.
+give white_bed 2
+wait 10
+stand 1024.5 181 1166.5 -1.5708 -0.7
+wait_ms 1500
+click right
+wait_ms 800
+stand 1024.5 181 1166.5 -1.5708 -0.55
+wait_ms 800
+shot bed_8_placed
+expect aimed white_bed
+# 4. The same bed in the open at night: the camera circles wide; W gets up early (the night unchanged), seamlessly.
+say /time night
+wait 10
+stand 1024.5 181 1166.5 -1.5708 -0.55
+wait_ms 800
+click right
+wait 18
+shot bed_10_open_circling
+wait 22
+shot bed_11_open_later
+key down KeyW
+wait 3
+key up KeyW
+wait 2
+shot bed_12_open_leaving
+wait 12
+shot bed_13_open_up
+log after early leave
+stand 1024.5 181 1166.5 -1.5708 -0.55
+wait_ms 800
+expect aimed white_bed
+mouse down left
+wait_ms 2500
+mouse up left
+wait_ms 800
+shot bed_9_broken
+log done
+quit

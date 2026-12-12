@@ -7,7 +7,7 @@
 //!
 //! The pieces are indexed like `gameplay::item::Armour`: helmet, chestplate, leggings, boots.
 
-use crate::character::{articulate, dwarf, dwarf_base, Kind, Rgb};
+use crate::character::{articulate, dwarf_base, Kind, Rgb};
 use terrane_core::anim::{Cell, Rig, ARM_L, ARM_R, HEAD, LEG_L, LEG_R, TORSO};
 
 /// Colours and the look of one set.
@@ -222,6 +222,7 @@ pub fn dwarf_armoured(kind: Kind, worn: [Option<u8>; 4]) -> Rig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::character::dwarf;
     use std::collections::HashSet;
 
     #[test]

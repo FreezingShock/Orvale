@@ -25,11 +25,23 @@ fn log(bark: [u8; 3], bark_dark: [u8; 3], rings: [u8; 3]) -> Art {
     Art::faces(P::Rings, P::Bark, P::Rings, bark, bark_dark, rings)
 }
 
+/// Knitted wool in `c`: a darker seam toward the blue-purple shade (never black) and pale fluff.
+fn wool(c: [u8; 3]) -> Art {
+    let f = |v: u8, k: f32, add: f32| (v as f32 * k + add).clamp(0.0, 255.0) as u8;
+    let seam = [f(c[0], 0.72, 4.0), f(c[1], 0.70, 4.0), f(c[2], 0.76, 14.0)];
+    let fluff = [f(c[0], 0.8, 52.0), f(c[1], 0.8, 50.0), f(c[2], 0.8, 44.0)];
+    Art::same(P::Wool, c, seam, fluff).seed(23)
+}
+
 /// The art for a block, by its name in `blocks::DEFS`. `color` is the block's table colour, used where the art keeps
 /// it (the biome greens, plants) and for anything this list does not name.
 pub fn art_for(name: &str, color: [u8; 3]) -> Art {
     // A slab is cut from its block and a fence is made of its plank: both wear that block's art.
     // A stair wears its material's art, as a slab does: `birch_plank_stair_south_top` is birch planks.
+    // Wool is knitted in its own colour: the seams lean into the blue-purple shade, the fluff lifts toward cream.
+    if blocks::WOOL_DEFS.iter().any(|d| d.name == name) {
+        return wool(color);
+    }
     if let Some(at) = name.find("_stair_") {
         return art_for(&name[..at], color);
     }
@@ -217,6 +229,34 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
             [100, 96, 108],
         ),
 
+        // Station blocks (12 Dec 2026). The crafting table is a plank top with a framed grid and board sides; the anvil
+        // is dark iron with an ember-lit face; the enchanting table is rock under a glowing crystal top.
+        "crafting_table" => Art::faces(
+            P::Framed,
+            P::Boards,
+            P::Boards,
+            [176, 128, 78],
+            [86, 60, 70],
+            [214, 166, 104],
+        ),
+        "anvil" => Art::faces(
+            P::Rock,
+            P::Framed,
+            P::Rock,
+            [124, 128, 154],
+            [66, 64, 92],
+            [236, 164, 100],
+        ),
+        "enchanting_table" => Art::faces(
+            P::Crystal,
+            P::Framed,
+            P::Rock,
+            [104, 74, 142],
+            [52, 40, 84],
+            [236, 168, 220],
+        )
+        .glow(60),
+
         // Light.
         "glow_stone" => {
             Art::same(P::Crystal, [238, 164, 80], [176, 98, 54], [255, 214, 140]).glow(70)
@@ -288,6 +328,9 @@ pub const GALLERY: &[&str] = &[
     "emerald_ore",
     "chest",
     "furnace",
+    "crafting_table",
+    "anvil",
+    "enchanting_table",
     "brick",
     "dark_brick",
     "tile",

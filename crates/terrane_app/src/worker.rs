@@ -50,10 +50,12 @@ pub(crate) struct WorldStats {
 pub(crate) struct Aimed {
     pub(crate) block: [i32; 3],
     pub(crate) id: BlockId,
-    /// The other half of the door aimed at, so the outline can wrap the whole door.
+    /// The other half of the door or bed aimed at, so the outline can wrap the whole of it.
     pub(crate) other: Option<[i32; 3]>,
     /// A right-click on it swings it (a door) instead of placing a block against it.
     pub(crate) swings: bool,
+    /// A right-click on it rests in it (a bed) instead of placing a block against it.
+    pub(crate) rests: bool,
     /// Its name for the script checks: a stair's own state, else the name its drop goes by.
     pub(crate) name: &'static str,
 }
@@ -82,6 +84,8 @@ pub(crate) enum UseKind {
     Fertilize,
     /// Swings the door the aim meets, with its other half and its double-door partner.
     Door,
+    /// Rests in the bed the aim meets: the world reads what that means and answers with `Msg::Rest`.
+    Rest,
 }
 
 pub(crate) enum Cmd {
@@ -122,6 +126,12 @@ pub(crate) enum Cmd {
     },
     /// Where the eye aims, sent each frame while the mouse is captured. `None` hides the target outline.
     Aim(Option<Aim>),
+    /// Where the feet are, sent each frame. The world answers with `Msg::Feet` when the real blocks under and at the
+    /// feet change: the body's collision bits only know solid, water and air, and footsteps need the block itself.
+    Feet([f32; 3]),
+    /// Look around the eye for the ambience (open sky, water, foliage; `sound::scan`). Sent about twice a second;
+    /// answered with `Msg::Surround`.
+    Listen([f32; 3]),
     /// Capture mode: answer with `Msg::Synced(id)` once every chunk asked for so far is sent.
     Sync(u64),
     /// New view distance and detail levels, from the settings menu.
@@ -152,6 +162,10 @@ pub(crate) enum Msg {
     Synced(u64),
     /// The block the aim meets, within reach. Sent only when it changes.
     Target(Option<Aimed>),
+    /// The block under the feet and the block the feet stand in (air, a plant, water). Sent only when either changes.
+    Feet(BlockId, BlockId),
+    /// What a `Cmd::Listen` found around the eye.
+    Surround(orvale_core::sound::Surround),
     /// What the debug overlay shows of the world (see `WorldStats`), sent about four times a second.
     Stats(WorldStats),
     /// The ring footprints of the selection now fully on screen, for the crossfade in the shaders.
@@ -162,6 +176,8 @@ pub(crate) enum Msg {
     Placed(BlockId, [i32; 3], Option<usize>),
     /// A tool or bucket was used on a cell (see `Cmd::Use`): what it did, the cell that changed, and its bag slot.
     Used(UseKind, [i32; 3], Option<usize>),
+    /// A rest on a bed was asked for (`UseKind::Rest`): what the bed and the cells round it allow.
+    Rest(orvale_core::beds::Rest),
     /// Hinged shapes that started turning (a door swung): the picture of the turn, for the renderer to play.
     Swung(Vec<terrane_core::swing::Swing>),
     /// A save of the world failed. The changes stay in memory, and the next attempt writes them again.
@@ -303,6 +319,8 @@ fn worker(
     let terrain = std::env::var_os("TERRANE_TERRAIN_LAB").is_some();
     // The door lab (TERRANE_DOOR_LAB): all eight woods, a double door and an open door on a platform.
     let door_lab = std::env::var_os("TERRANE_DOOR_LAB").is_some();
+    // The bed lab (TERRANE_BED_LAB): all sixteen beds, a wall of every wool and a bed in a small room.
+    let bed_lab = std::env::var_os("TERRANE_BED_LAB").is_some();
     // The pane lab (TERRANE_PANE_LAB): a stack, a row and a pane against a wall of stone (`panes::lab_cells`).
     let pane_lab = std::env::var_os("TERRANE_PANE_LAB").is_some();
     // The log lab (TERRANE_LOG_LAB): every log in its three placements (`orvale_core::logs::lab_cells`).
@@ -315,6 +333,7 @@ fn worker(
         || lab
         || carpentry
         || door_lab
+        || bed_lab
         || logs
         || farm
         || terrain
@@ -429,6 +448,11 @@ fn worker(
             world.set_block(x, y, z, id);
         }
     }
+    if bed_lab {
+        for ([x, y, z], id) in orvale_core::beds::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
     // Chunks are meshed on this many threads per batch (see `mesher`).
     let threads = mesher::threads();
     // One line at start, so a run shows which mesh thread count it used (the Worker threads setting, or the default).
@@ -440,6 +464,7 @@ fn worker(
     let mut sent: HashSet<ChunkPos> = HashSet::new();
     let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
     let mut masks: HashMap<ChunkPos, [bool; 6]> = HashMap::new(); // faces each sent chunk was meshed with
+    let mut carded = crate::lazy_cards::Carded::default(); // finest chunks last built with leaf cards (`lazy_cards`)
     let mut queue: Vec<ChunkPos> = Vec::new();
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
@@ -493,7 +518,9 @@ fn worker(
     let mut reach = orvale_core::stats::Stat::Reach.base();
     let mut target: Option<Aimed> = None; // the block last reported to the UI
     let mut aim_moved = false; // the aim or the world changed, so the target must be found again
-                               // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
+    let mut feet: Option<[f32; 3]> = None; // where the feet are, from the last `Cmd::Feet`
+    let mut feet_blocks: Option<(BlockId, BlockId)> = None; // the blocks last reported for them
+                                                            // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
     let mut inflight: Option<mesher::Pending> = None;
     let mut last_pending: Option<f32> = None; // the last `Msg::Pending` sent
                                               // Cells held back from the mesh while a swing plays, and when each shows again (just before the swing ends, so the
@@ -565,7 +592,15 @@ fn worker(
         // A command can change the world, and the batch in flight was prepared before it: send that batch first.
         if !cmds.is_empty() || fluid_changed {
             if let Some(cur) = inflight.take() {
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
+                if !send_batch(
+                    cur,
+                    &wanted,
+                    &mut sent,
+                    &mut masks,
+                    &mut carded,
+                    &tx,
+                    &backlog,
+                ) {
                     return;
                 }
                 inflight_pos.clear();
@@ -657,6 +692,16 @@ fn worker(
                     kind,
                     slot,
                 } => {
+                    if kind == UseKind::Rest {
+                        let hit =
+                            ray::cast(&mut world, eye, dir, reach).filter(|h| h.normal != [0; 3]);
+                        if let Some(rest) =
+                            hit.and_then(|h| orvale_core::bed_edits::rest_at(&mut world, h.block))
+                        {
+                            let _ = tx.send(Msg::Rest(rest));
+                        }
+                        continue;
+                    }
                     fertilized += 1;
                     let uses = Uses {
                         tick: now_tick(clock),
@@ -693,6 +738,26 @@ fn worker(
                     aim = a;
                     aim_moved = true;
                 }
+                Cmd::Feet(f) => feet = Some(f),
+                Cmd::Listen(eye) => {
+                    let found = orvale_core::sound::scan(|x, y, z| world.get_block(x, y, z), eye);
+                    if tx.send(Msg::Surround(found)).is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+        if let Some(f) = feet.take() {
+            let (x, z) = (f[0].floor() as i32, f[2].floor() as i32);
+            let now = (
+                world.get_block(x, (f[1] - 0.05).floor() as i32, z),
+                world.get_block(x, (f[1] + 0.05).floor() as i32, z),
+            );
+            if feet_blocks != Some(now) {
+                feet_blocks = Some(now);
+                if tx.send(Msg::Feet(now.0, now.1)).is_err() {
+                    return;
+                }
             }
         }
         if aim_moved {
@@ -703,9 +768,14 @@ fn worker(
                     id,
                     name: aim_name(id),
                     swings: orvale_core::doors::is_door(id),
-                    other: orvale_core::doors::is_door(id)
-                        .then(|| orvale_core::door_edits::partner_of(&mut world, cell))
-                        .flatten(),
+                    rests: orvale_core::beds::is_bed(id),
+                    other: if orvale_core::doors::is_door(id) {
+                        orvale_core::door_edits::partner_of(&mut world, cell)
+                    } else if orvale_core::beds::is_bed(id) {
+                        orvale_core::bed_edits::partner_of(&mut world, cell)
+                    } else {
+                        None
+                    },
                 })
             });
             if now != target {
@@ -798,6 +868,7 @@ fn worker(
                 fill_after_jump = teleport_fill();
                 for s in stale.drain(..) {
                     masks.remove(&s);
+                    carded.remove(&s);
                     let _ = tx.send(Msg::Drop(s));
                 }
                 if let Some((b, _)) = rings_due.take() {
@@ -809,10 +880,16 @@ fn worker(
             }
             // A chunk's side walls depend on whether its neighbours are drawn at the same level.
             // When a neighbour changes level, the chunk is meshed again with the new walls.
+            // Lazy cards: a finest chunk that crossed the card range since it was built is meshed again.
+            let eye = [cam[0] as f32, cam[1] as f32, cam[2] as f32];
+            let busy = !queue.is_empty();
+            let card_flip = |p: &ChunkPos| {
+                crate::lazy_cards::flips(&carded, p, crate::lazy_cards::box_dist2(p, eye), busy)
+            };
             let changed: Vec<ChunkPos> = sent
                 .iter()
                 .copied()
-                .filter(|p| masks.get(p) != Some(&lod::open_faces(&wanted, *p)))
+                .filter(|p| masks.get(p) != Some(&lod::open_faces(&wanted, *p)) || card_flip(p))
                 .collect();
             for p in changed {
                 sent.remove(&p);
@@ -951,10 +1028,22 @@ fn worker(
             last_pending = Some(nearest);
             let _ = tx.send(Msg::Pending(nearest));
         }
-        let start = |world: &mut World, jobs| {
+        let eye = [cam[0] as f32, cam[1] as f32, cam[2] as f32];
+        let start = |world: &mut World, jobs: Vec<(ChunkPos, [bool; 6])>| {
+            let near: Vec<bool> = jobs
+                .iter()
+                .map(|(p, _)| {
+                    p.lod != 0
+                        || crate::lazy_cards::wants(
+                            carded.contains(p),
+                            crate::lazy_cards::box_dist2(p, eye),
+                        )
+                })
+                .collect();
             mesher::start(
                 world,
                 jobs,
+                near,
                 leaf,
                 threads,
                 &orvale_core::ground::PLANTS,
@@ -986,7 +1075,15 @@ fn worker(
                 win.prepare += t.elapsed().as_secs_f32();
                 crate::load_log::add(crate::load_log::Stage::Prepare, t.elapsed());
                 let t = Instant::now();
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
+                if !send_batch(
+                    cur,
+                    &wanted,
+                    &mut sent,
+                    &mut masks,
+                    &mut carded,
+                    &tx,
+                    &backlog,
+                ) {
                     return;
                 }
                 win.wait += t.elapsed().as_secs_f32();
@@ -995,7 +1092,15 @@ fn worker(
             }
             (Some(cur), true) => {
                 let t = Instant::now();
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
+                if !send_batch(
+                    cur,
+                    &wanted,
+                    &mut sent,
+                    &mut masks,
+                    &mut carded,
+                    &tx,
+                    &backlog,
+                ) {
                     return;
                 }
                 win.wait += t.elapsed().as_secs_f32();
@@ -1086,6 +1191,7 @@ fn worker(
                     }
                 }
                 masks.remove(&s);
+                carded.remove(&s);
                 let _ = tx.send(Msg::Drop(s));
             }
         }
@@ -1112,6 +1218,7 @@ fn send_batch(
     wanted: &HashSet<ChunkPos>,
     sent: &mut HashSet<ChunkPos>,
     masks: &mut HashMap<ChunkPos, [bool; 6]>,
+    carded: &mut crate::lazy_cards::Carded,
     tx: &mpsc::Sender<Msg>,
     backlog: &AtomicUsize,
 ) -> bool {
@@ -1124,6 +1231,7 @@ fn send_batch(
         }
         sent.insert(built.pos);
         masks.insert(built.pos, built.open);
+        carded.set(built.pos, built.near, built.leafy);
         // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
         if let Some(bits) = built.bits {
             backlog.fetch_add(1, Ordering::Relaxed);
@@ -1219,10 +1327,14 @@ fn break_block(
     }
     let [x, y, z] = hit.block;
     let was = world.get_block(x, y, z);
-    // A door takes its other half with it, and drops once.
-    let other = orvale_core::doors::is_door(was)
-        .then(|| orvale_core::door_edits::partner_of(world, hit.block))
-        .flatten();
+    // A door or a bed takes its other half with it, and drops once.
+    let other = if orvale_core::doors::is_door(was) {
+        orvale_core::door_edits::partner_of(world, hit.block)
+    } else if orvale_core::beds::is_bed(was) {
+        orvale_core::bed_edits::partner_of(world, hit.block)
+    } else {
+        None
+    };
     world.set_block(x, y, z, AIR);
     remesh(sent, hit.block);
     if let Some(o) = other {
@@ -1285,6 +1397,17 @@ fn place_block(
             block,
             dir,
             at,
+        );
+    }
+    // A bed is two cells long: its foot goes in front of the face, its head one cell further the way the player looks.
+    if orvale_core::beds::is_bed(block) {
+        return orvale_core::bed_edits::place(
+            world,
+            &mut |c| remesh(sent, c),
+            cell,
+            block,
+            dir,
+            &|c| overlaps_player(c, eye),
         );
     }
     // A slab goes in as the half the aim asks for, or joins a slab of its kind into the whole block.
@@ -1418,6 +1541,8 @@ fn use_on(
             }
             None
         }
+        // A rest is answered in the command loop (`Msg::Rest`): it changes no block.
+        UseKind::Rest => None,
         UseKind::Door => {
             let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3]);
             let cell = match hit {
@@ -2197,6 +2322,43 @@ mod edit_tests {
         );
         assert_eq!(placed, None);
         assert_eq!(world.get_block(x, 253, z), AIR, "nothing was put down");
+    }
+
+    #[test]
+    fn a_bed_is_placed_as_two_cells_and_breaks_as_one() {
+        let (x, z) = (7, 7);
+        let mut world = lantern_scene(x, z);
+        for dx in -3..=3 {
+            for dz in -3..=3 {
+                world.set_block(x + dx, 250, z + dz, Block::Stone as BlockId);
+            }
+        }
+        let mut sent = HashSet::new();
+        let bed = orvale_core::beds::base_of(5);
+        // Two blocks south of the aimed floor cell, looking north and down at it.
+        let eye = [x as f32 + 0.5, 252.62, z as f32 + 2.6];
+        let dir = {
+            let (dy, dz) = (-1.12f32, -2.1f32);
+            let l = (dy * dy + dz * dz).sqrt();
+            [0.0, dy / l, dz / l]
+        };
+        let foot = place_block(&mut world, &mut sent, eye, dir, bed, reach()).expect("bed placed");
+        assert_eq!(foot, [x, 251, z - 1]);
+        let z = z - 1;
+        let head = world.get_block(x, 251, z - 1);
+        assert_eq!(
+            orvale_core::beds::bed_of(head).map(|(c, b)| (c, b.head)),
+            Some((5, true)),
+            "the head lies north of the foot"
+        );
+        // Break the head: the foot goes too, and the drop is the bed item.
+        let at_head = [x as f32 + 0.5, 252.62, z as f32 - 1.0 + 1.4];
+        let down = [0.0, -0.85f32, -0.53];
+        let (id, _) =
+            break_block(&mut world, &mut sent, at_head, down, None, reach()).expect("broken");
+        assert_eq!(id, bed);
+        assert_eq!(world.get_block(x, 251, z), AIR);
+        assert_eq!(world.get_block(x, 251, z - 1), AIR);
     }
 
     #[test]

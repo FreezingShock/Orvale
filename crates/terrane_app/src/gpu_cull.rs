@@ -45,7 +45,7 @@ pub fn use_gpu(mode: Mode, multi_draw: bool, backend: wgpu::Backend) -> bool {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Params {
     planes: [[f32; 4]; 6],
-    /// The eye, and in `w` 1 when the leaf-range trim is on (`TERRANE_LEAF_TRIM`, default on), else 0.
+    /// The eye, and in `w` flags: bit 0 the leaf-range trim (`TERRANE_LEAF_TRIM`, default on), bit 1 indexed leaf draws.
     eye: [f32; 4],
 }
 
@@ -134,7 +134,12 @@ impl Culler {
     pub fn write_params(&self, queue: &wgpu::Queue, frustum: &Frustum, eye: [f32; 3]) {
         let p = Params {
             planes: frustum.planes(),
-            eye: [eye[0], eye[1], eye[2], if leaf_trim() { 1.0 } else { 0.0 }],
+            eye: [
+                eye[0],
+                eye[1],
+                eye[2],
+                (u32::from(leaf_trim()) | u32::from(crate::leaf_index::enabled()) << 1) as f32,
+            ],
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
     }

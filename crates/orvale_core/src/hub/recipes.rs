@@ -29,22 +29,25 @@ pub fn category(r: &Recipe) -> Cat {
             Some(Layer::Break(Tool::Hoe)) => Cat::Farming,
             Some(Layer::Break(_)) => Cat::Mining,
             Some(Layer::Talisman) => talisman_cat(key),
+            Some(Layer::Companion) => companion_cat(key),
             Some(Layer::Accessory(_)) | Some(Layer::Armour(_)) | None => Cat::General,
         },
         Makes::Items { key, .. } => match key {
             "orvale:fertilizer" | "orvale:wheat_seeds" | "thatch" => Cat::Farming,
+            // Wool is a farming material (tufts from the flocks); each colour sits with it.
+            k if k.ends_with("_wool") => Cat::Farming,
             k if k.ends_with("_ingot") => Cat::Mining,
             "brick" | "chiselled_stone" | "glass" | "sandstone" | "mossy_cobble" | "dark_brick"
-            | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" => Cat::Mining,
-            "orvale:bucket" => Cat::General,
-            "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame" => {
-                Cat::Carpentry
-            }
+            | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" | "anvil" => Cat::Mining,
+            "orvale:bucket" | "orvale:shears" => Cat::General,
+            "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame"
+            | "crafting_table" => Cat::Carpentry,
             k if k.ends_with("_plank")
                 || k.ends_with("_slab")
                 || k.ends_with("_fence")
                 || k.ends_with("_stair_south")
-                || k.ends_with("_door") =>
+                || k.ends_with("_door")
+                || k.ends_with("_bed") =>
             {
                 Cat::Carpentry
             }
@@ -99,6 +102,11 @@ pub fn source(key: &str) -> Option<&'static str> {
         "granite" | "andesite" | "slate" | "diorite" | "calcite" => "Break the stone",
         "coarse_dirt" | "forest_floor" | "tile" | "thatch" | "brick" => "Break it, or craft it",
         "pebble" => "Pick up pebbles",
+        "orvale:wool" => "Shear a sheep, or hunt one",
+        "orvale:sapling" => "Leaves (one break in four)",
+        "poppy" | "rose" | "flower_yellow" | "flower_blue" | "grass_tuft" => {
+            "Pick it in the meadows"
+        }
         "wheat" => "Harvest ripe wheat",
         "stripped_trunk" => "Break a village building",
         // Anything a recipe makes is sourced by that recipe (slabs, stairs, planks of every wood).
@@ -120,6 +128,19 @@ fn talisman_cat(key: &str) -> Cat {
         Some((FarmingFortune, _)) => Cat::Farming,
         Some((FishingSpeed, _)) => Cat::Fishing,
         _ => Cat::General,
+    }
+}
+
+/// A companion's recipe sits with the skill that feeds it.
+fn companion_cat(key: &str) -> Cat {
+    use crate::buttons::Skill;
+    match crate::gameplay::companion::of(key).map(|c| c.skill) {
+        Some(Skill::Combat) => Cat::Combat,
+        Some(Skill::Mining) => Cat::Mining,
+        Some(Skill::Foraging) => Cat::Foraging,
+        Some(Skill::Farming) => Cat::Farming,
+        Some(Skill::Fishing) => Cat::Fishing,
+        Some(Skill::General) | None => Cat::General,
     }
 }
 

@@ -21,3 +21,8 @@
 - 3D inspect is a WebGL solid mesh (voxelised pieces, hidden faces culled, depth buffer), so no seams; drag, pinch and wheel zoom, reset.
 - Panels, chips and buttons use the game's style-2 plate (1 px chamfer outline, inset fill, square lined border in slots). Eyebrow labels and the footer line removed.
 - Not verified: WebGL ran on SwiftShader headless, not a real phone GPU.
+
+## Round 4 (12 Dec): glyph uses and colours
+- Made: codexdump exports each glyph use with its colour (attributes, skill tiles, talisman crests, extra Hearthbook skills, planned slots). build.py scans orvale_game/orvale_core for other glyph code literals and the colour drawn nearby, so new uses appear on the next refresh. Tiles show colour dots and "N uses"; the click view lists every place with its colour.
+- Verified: headless Chromium, Icon glyphs page and E01A sheet, no page errors.
+- Not verified: dynamic codes (block_info code variable, tier_card glyph_named) are not caught by the scan.

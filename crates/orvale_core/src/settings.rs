@@ -8,7 +8,7 @@ use std::path::PathBuf;
 /// The actions that have a rebindable bind, in the order of `Settings::keys`. The file names them `key_<action>`.
 /// The game's `keys` module holds the matching `Action` enum; keep the two lists in the same order.
 /// `debug` is the F3 info key (its name predates the rest and is kept so old files still work).
-pub const KEY_ACTIONS: [&str; 37] = [
+pub const KEY_ACTIONS: [&str; 38] = [
     "forward",
     "left",
     "back",
@@ -46,12 +46,13 @@ pub const KEY_ACTIONS: [&str; 37] = [
     "map",
     "pick_block",
     "hide_ui",
+    "sword_ability",
 ];
 
 /// The bind each action starts with, as text: a winit key name ("KeyW", "Space"), a modifier chord
 /// ("Ctrl+KeyS"), a mouse button ("MouseLeft"), or "none" for an action with no bind. Read by the game's `keys`
 /// module.
-pub const DEFAULT_KEYS: [&str; 37] = [
+pub const DEFAULT_KEYS: [&str; 38] = [
     "KeyW",
     "KeyA",
     "KeyS",
@@ -89,6 +90,7 @@ pub const DEFAULT_KEYS: [&str; 37] = [
     "KeyN",
     "MouseMiddle",
     "F1",
+    "KeyX",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -197,8 +199,10 @@ pub struct Settings {
     /// values, so turning it off restores them. Read through `effective_*`, never directly, when drawing.
     pub battery_saver: bool,
     /// Turn the battery saver on by itself while the Mac runs on battery (macOS only; `pmset` reports the power
-    /// source). On by default on macOS, a no-op elsewhere.
+    /// source). Opt-in (off by default): it was on by default on macOS and capped 8 GB Airs at 30 fps unasked. A no-op off macOS.
     pub auto_battery_saver: bool,
+    /// Enchant levels as Roman numerals (V) in tooltips; off shows plain numbers (5).
+    pub roman_numerals: bool,
 }
 
 impl Default for Settings {
@@ -249,7 +253,8 @@ impl Default for Settings {
             shift_bar: 0,
             frame_cap: 0,
             battery_saver: false,
-            auto_battery_saver: cfg!(target_os = "macos"),
+            auto_battery_saver: false,
+            roman_numerals: true,
         }
     }
 }
@@ -344,6 +349,9 @@ impl Settings {
                 "auto_battery_saver" => {
                     s.auto_battery_saver = parse_bool(value).unwrap_or(s.auto_battery_saver)
                 }
+                "roman_numerals" => {
+                    s.roman_numerals = parse_bool(value).unwrap_or(s.roman_numerals)
+                }
                 "minimap_rotate" => {
                     s.minimap_rotate = parse_bool(value).unwrap_or(s.minimap_rotate)
                 }
@@ -402,7 +410,8 @@ impl Settings {
              shift_bar = {}\n\
              frame_cap = {}\n\
              battery_saver = {}\n\
-             auto_battery_saver = {}\n",
+             auto_battery_saver = {}\n\
+             roman_numerals = {}\n",
             self.vsync,
             self.fullscreen,
             self.fov_deg,
@@ -448,6 +457,7 @@ impl Settings {
             self.frame_cap,
             self.battery_saver,
             self.auto_battery_saver,
+            self.roman_numerals,
         );
         for (action, key) in KEY_ACTIONS.iter().zip(&self.keys) {
             text.push_str(&format!("key_{action} = {key}\n"));
@@ -577,10 +587,12 @@ impl Settings {
 
     /// Read the settings file. Any failure gives the defaults, so the game always starts.
     pub fn load() -> Settings {
-        path()
+        let s: Settings = path()
             .and_then(|p| fs::read_to_string(p).ok())
             .map(|text| Settings::from_text(&text))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        crate::gameplay::enchant::set_roman(s.roman_numerals);
+        s
     }
 
     /// Write the settings file, creating its folder if needed.
@@ -819,6 +831,13 @@ mod tests {
     }
 
     #[test]
+    fn battery_saver_is_opt_in_by_default() {
+        let d = Settings::default();
+        assert!(!d.battery_saver && !d.auto_battery_saver);
+        assert!(!d.saver_on(true));
+    }
+
+    #[test]
     fn auto_saver_follows_the_power_source_only_when_enabled() {
         let auto = Settings {
             auto_battery_saver: true,
@@ -857,6 +876,16 @@ mod tests {
             ..Settings::default()
         };
         assert!(!Settings::from_text(&off.to_text()).slash_trail);
+    }
+
+    #[test]
+    fn roman_numerals_are_on_by_default_and_round_trip() {
+        assert!(Settings::default().roman_numerals);
+        let off = Settings {
+            roman_numerals: false,
+            ..Settings::default()
+        };
+        assert!(!Settings::from_text(&off.to_text()).roman_numerals);
     }
 
     #[test]

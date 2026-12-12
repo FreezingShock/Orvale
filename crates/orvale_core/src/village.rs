@@ -646,11 +646,18 @@ pub fn verge_for(biome: Biome) -> Option<B> {
 /// the spoke at the cairn and its lantern, with the plaza's inlay and the houses fanning out on either side. It
 /// is a walk-in view, not a drop from the sky: the first sight is the village as someone arriving sees it. The eye stands
 /// three blocks off the spoke's axis. Returns the eye
-/// position, and the yaw and pitch (radians) that look at the cairn.
-pub fn spawn_view(ground: f32) -> ([f32; 3], f32, f32) {
-    // Standing feet at `ground + 1` (on top of the paving), a 1.62 block eye.
-    let eye = [-19.0f32, ground + 2.62, 4.0];
-    let target = [0.0f32, ground + 6.0, 0.0];
+/// position, and the yaw and pitch (radians) that look at the cairn. `at` is the plaza centre, which is the origin on
+/// most seeds.
+/// The spawn plaza's centre (x, z) for a plan: the origin on most seeds, else the mainland site the plan picked.
+pub fn plaza_centre(plan: &terrane_core::plan::WorldPlan) -> [f32; 2] {
+    let l = &plan.landmarks[0];
+    [l.x as f32, l.z as f32]
+}
+
+pub fn spawn_view(at: [f32; 2], ground: f32) -> ([f32; 3], f32, f32) {
+    // Standing feet at `ground + 1` (on top of the paving), a 1.62 block eye. `at` is the plaza's centre (x, z).
+    let eye = [at[0] - 19.0, ground + 2.62, at[1] + 4.0];
+    let target = [at[0], ground + 6.0, at[1]];
     let (dx, dy, dz) = (target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]);
     let yaw = dz.atan2(dx);
     let pitch = dy.atan2((dx * dx + dz * dz).sqrt());
@@ -1583,7 +1590,8 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     // The apron: past the marble rim a band of worn cobble, thinning outward, so the marble does not stop against turf.
     // The roads cross it as their own cores (above).
     let past_rim = r - edge;
-    if past_rim < 2.0 && roll < 0.8 - 0.35 * past_rim {
+    // The inner band is solid, so a coarse level's 2 by 2 cell next to the rim is all paving or none, never half.
+    if past_rim < 2.0 && (past_rim < 1.5 || roll < 0.8 - 0.35 * past_rim) {
         return Some(themed_road(seed, B::Cobble));
     }
     let (e, _) = road?;

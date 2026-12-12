@@ -123,7 +123,7 @@ pub fn paint_tagged(p: &Painter, at: Pos2, src: &str, size: f32) -> f32 {
 
 /// Draws the tooltip for `stack` beside `pointer`, kept on the screen.
 pub fn item_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Profile>) {
-    let Some(mut c) = tip::content(stack) else {
+    let Some(mut c) = tip::content_for(stack, profile) else {
         return;
     };
     if std::env::var_os("TERRANE_TIP_DEMO").is_some() {
@@ -136,13 +136,27 @@ pub fn item_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
 /// gem sockets, an ability and lore will look. No item has any of this; nothing here is game data.
 fn demo_sections(c: &mut orvale_core::gameplay::tip::Content) {
     c.gems = vec![Some([0x55, 0xFF, 0xFF]), Some([0xFF, 0x55, 0x55]), None];
+    // TERRANE_TIP_DEMO=2/3/4 show the description colour mockups; 1 keeps the plain stand-in.
+    let pick = std::env::var("TERRANE_TIP_DEMO").unwrap_or_default();
+    let (name, text, cd, mana, dmg, icon): (&str, &str, f32, u32, f32, (&str, [u8; 3])) = match pick.as_str() {
+        "2" => ("Arclight Cleave", "Cleave the air and throw a crescent of &elightning &b9 blocks &7ahead that strikes &6everything &7it passes through.", 5.0, 40, 180.0, ("E029", [0xFF, 0xFF, 0x55])),
+        "3" => ("Frostfall", "Drive the blade into the ground: &bthree rings of ice &7burst up within &b4 blocks&7, striking everything they reach and &dslowing &7it by &e40% &7for &a3s&7.", 8.0, 70, 240.0, ("E006", [0x55, 0xFF, 0xFF])),
+        "4" => ("Wildstep", "Dash &b6 blocks &7forward on the &2wind &7and finish with a &crising cut &7that strikes everything in your path. The dash passes &dthrough enemies&7.", 6.0, 50, 150.0, ("E022", [0x55, 0xFF, 0x55])),
+        _ => ("Demo Ability", "Does something to every enemy within &b4 blocks &7for &c30% &7of your &cStrength&7.", 8.0, 20, 1200.0, ("E002", [0xFF, 0xAA, 0x00])),
+    };
     c.ability = Some(orvale_core::gameplay::tip::Ability {
-        name: "Demo Ability".into(),
-        trigger: "RIGHT CLICK".into(),
-        text: "Does something to every enemy within &b4 blocks &7for &c30% &7of your &cStrength&7."
-            .into(),
-        cooldown_s: Some(8.0),
-        cost: Some(20),
+        name: name.into(),
+        trigger: if pick == "1" {
+            "RIGHT CLICK"
+        } else {
+            "ABILITY KEY"
+        }
+        .into(),
+        text: text.into(),
+        cooldown_s: Some(cd),
+        mana: Some(mana),
+        damage: Some(dmg),
+        icon: Some((icon.0.into(), icon.1)),
     });
     c.lore = Some("Stand-in lore line for a capture.".into());
 }
@@ -171,8 +185,16 @@ fn draw_tip(
         10.0 + TIP_LINE_H + STAT_ROW_H * s.rows.len() as f32
     });
     let text_w = width - 2.0 * TIP_PAD;
-    let sections = Sections::new(&p, c, text_w);
-    let lines_h = stats_h + c.lines.len() as f32 * TIP_LINE_H + set_h + sections.height();
+    let expand = ability_expand(ctx, c);
+    let sections = Sections::new(&p, c, text_w, expand);
+    // The enchant block: centred caps names with rarity level badges; each effect follows while Shift is held.
+    let shift =
+        ctx.input(|i| i.modifiers.shift) || std::env::var_os("TERRANE_TIP_EXPAND").is_some();
+    let enchants =
+        crate::hud_tip_enchants::Block::new(&p, &c.enchants, text_w, TIP_LINE_SIZE, shift);
+    let enchants_h = enchants.height;
+    let lines_h =
+        stats_h + enchants_h + c.lines.len() as f32 * TIP_LINE_H + set_h + sections.height();
     // The header's gap is only needed when lines follow it; a header-only tooltip ends at its pills, not below them.
     let head_gap = if lines_h > 0.0 { 10.0 } else { 0.0 };
     let height = TIP_PAD + TIP_HEAD_H + head_gap + lines_h + TIP_PAD;
@@ -225,6 +247,8 @@ fn draw_tip(
         );
         y += STAT_ROW_H;
     }
+    enchants.paint(&p, x, y, stat_w, rar);
+    y += enchants_h;
     for line in &c.lines {
         p.text(
             pos2(x, y),
@@ -291,33 +315,226 @@ fn draw_tip(
 struct Sections {
     gems: Vec<Option<[u8; 3]>>,
     ability: Option<AbilityLayout>,
+    /// How many abilities the item has, for the header's "Ability" or "Abilities".
+    ability_count: usize,
     lore: Option<std::sync::Arc<egui::Galley>>,
 }
 
 struct AbilityLayout {
+    /// The ability's icon before its name: glyph code and colour.
+    icon: (String, [u8; 3]),
     title: std::sync::Arc<egui::Galley>,
-    text: std::sync::Arc<egui::Galley>,
-    cooldown: Option<f32>,
-    cost: Option<u32>,
+    /// The trigger shown as a key cap after the name: the bound key ("X") or a word ("PASSIVE").
+    key: String,
+    open: bool,
+    /// The expanded body (cost line, damage line, description), laid out in full even while collapsed is not drawn.
+    body: Option<crate::hud_tip_rich::Rich>,
+    reveal: Option<usize>,
+}
+
+/// The ability's Shift state: expanded or not, and how many body characters are typed in so far.
+#[derive(Clone, Copy)]
+pub struct Expand {
+    pub open: bool,
+    pub reveal: Option<usize>,
+}
+
+/// Typing speed of the ability body, in characters a second.
+const TYPE_RATE: f64 = 420.0;
+
+/// Shift toggles the ability section open and closed (the choice stays for later tooltips). Opening types the body in
+/// fast; hovering a different ability while open types it in again. Collapsing is instant.
+fn ability_expand(ctx: &Context, c: &orvale_core::gameplay::tip::Content) -> Expand {
+    #[derive(Clone, Copy, Default)]
+    struct State {
+        open: bool,
+        shift: bool,
+        start: f64,
+        key: u64,
+    }
+    let Some(a) = &c.ability else {
+        return Expand {
+            open: false,
+            reveal: None,
+        };
+    };
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (&a.name, &a.text).hash(&mut h);
+    let key = h.finish();
+    let id = Id::unique("hud_tip_ability_expand");
+    let (shift, now) = ctx.input(|i| (i.modifiers.shift, i.time));
+    let mut st = ctx.data(|d| d.get_temp::<State>(id)).unwrap_or_default();
+    if std::env::var_os("TERRANE_TIP_EXPAND").is_some() && st.key == 0 {
+        st.open = true;
+        st.start = now;
+    }
+    if shift && !st.shift {
+        st.open = !st.open;
+        st.start = now;
+    }
+    if st.key != key {
+        st.key = key;
+        st.start = now;
+    }
+    st.shift = shift;
+    ctx.data_mut(|d| d.insert_temp(id, st));
+    let typed = ((now - st.start).max(0.0) * TYPE_RATE) as usize;
+    // Capture only: freeze the typing at a character count to show the mid-type state.
+    let typed = std::env::var("TERRANE_TIP_REVEAL")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .map_or(typed, |n: usize| typed.min(n));
+    if st.open {
+        ctx.request_repaint();
+    }
+    Expand {
+        open: st.open,
+        reveal: Some(typed),
+    }
+}
+
+/// The expanded ability body as tagged text: cooldown and mana on one line, the damage line, then the description.
+pub fn ability_body(a: &orvale_core::gameplay::tip::Ability) -> String {
+    let mut out = String::new();
+    let mut costs = Vec::new();
+    if let Some(cd) = a.cooldown_s {
+        costs.push(format!("&aCooldown: {cd:.0}s"));
+    }
+    if let Some(m) = a.mana {
+        costs.push(format!("&bMana: {m}"));
+    }
+    if !costs.is_empty() {
+        out.push_str(&costs.join("    "));
+        out.push('\n');
+    }
+    if let Some(d) = a.damage {
+        out.push_str(&format!("&cDamage: {}\n", thousands(d.round() as u64)));
+    }
+    out.push_str("&7");
+    out.push_str(&a.text);
+    out
+}
+
+fn thousands(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 const SOCKET: f32 = 28.0;
 const SOCKET_GAP: f32 = 10.0;
 const SECTION_RULE_H: f32 = 22.0;
+/// The ability name's gold (chat `&6`), shared by the name and its icon.
+const ABILITY_GOLD: [u8; 3] = [0xFF, 0xAA, 0x00];
+/// Key cap height, and the pixel font size inside it.
+const CAP_H: f32 = 18.0;
+const CAP_FONT: f32 = 22.0;
+
+/// The trigger's key cap text: the key bound to the sword ability right now (rebinding updates it), or the trigger
+/// word for any other ability.
+fn trigger_label(a: &orvale_core::gameplay::tip::Ability) -> String {
+    if a.trigger == orvale_core::sword_ability::TRIGGER {
+        if let Some(k) = terrane_app::keys::live_label(terrane_app::keys::Action::SwordAbility) {
+            return format!("PRESS {}", k.to_uppercase());
+        }
+    }
+    a.trigger.to_uppercase()
+}
+
+/// Width of a key cap holding `text`.
+fn cap_w(p: &Painter, text: &str) -> f32 {
+    let g = p.layout_no_wrap(
+        text.to_string(),
+        terrane_app::menu::look::number_font(CAP_FONT),
+        Color32::WHITE,
+    );
+    g.size().x + 10.0
+}
+
+/// A key cap: a dark plate with a lit top edge and a darker base, its label in the pixel font. Returns its width.
+fn keycap(p: &Painter, left: Pos2, text: &str, ink: [u8; 3], edge: [u8; 3]) -> f32 {
+    let w = cap_w(p, text);
+    let r = Rect::from_min_size(left, vec2(w, CAP_H));
+    p.rect_filled(r, 2.0, colour(mix(edge, [16, 16, 26], 0.8)));
+    p.rect_stroke(
+        r,
+        2.0,
+        Stroke::new(1.0_f32, colour(mix(edge, [16, 16, 26], 0.35))),
+        egui::StrokeKind::Inside,
+    );
+    p.line_segment(
+        [
+            pos2(r.left() + 2.0, r.bottom() - 1.5),
+            pos2(r.right() - 2.0, r.bottom() - 1.5),
+        ],
+        Stroke::new(2.0_f32, colour(mix(edge, [0, 0, 0], 0.55))),
+    );
+    p.text(
+        pos2(r.center().x, r.center().y),
+        Align2::CENTER_CENTER,
+        text,
+        terrane_app::menu::look::number_font(CAP_FONT),
+        colour(ink),
+    );
+    w
+}
+
+/// Width of the Shift toggle: `[+] [SHIFT]`.
+fn shift_w(p: &Painter, open: bool) -> f32 {
+    cap_w(p, if open { "-" } else { "+" }) + 4.0 + cap_w(p, "SHIFT")
+}
+
+/// The Shift toggle at the right of the title row, `[+] [SHIFT]` (minus when open), its right edge at `right`.
+fn shift_caps(p: &Painter, right: f32, top: f32, open: bool, rgb: [u8; 3]) {
+    let sign = if open { "-" } else { "+" };
+    let left = right - shift_w(p, open);
+    let sw = keycap(p, pos2(left, top), sign, ABILITY_GOLD, rgb);
+    keycap(
+        p,
+        pos2(left + sw + 4.0, top),
+        "SHIFT",
+        [0xDD, 0xDD, 0xE6],
+        rgb,
+    );
+}
+
+/// The ability title row's height: tall enough for a key cap, with everything centred on its middle.
+const ABILITY_ROW_H: f32 = CAP_H + 4.0;
 
 impl Sections {
-    fn new(p: &Painter, c: &orvale_core::gameplay::tip::Content, wrap_w: f32) -> Self {
+    fn new(p: &Painter, c: &orvale_core::gameplay::tip::Content, wrap_w: f32, ex: Expand) -> Self {
         let ability = c.ability.as_ref().map(|a| AbilityLayout {
+            icon: a
+                .icon
+                .clone()
+                .unwrap_or_else(|| ("E002".into(), ABILITY_GOLD)),
             title: tagged_galley(
                 p,
-                &format!("&6&l{}  &e&l{}", a.name, a.trigger),
+                &format!("&6&l{}", a.name),
                 TIP_LINE_SIZE,
                 f32::INFINITY,
                 theme::MUTED,
             ),
-            text: tagged_galley(p, &a.text, TIP_LINE_SIZE, wrap_w, theme::MUTED),
-            cooldown: a.cooldown_s,
-            cost: a.cost,
+            key: trigger_label(a),
+            open: ex.open,
+            body: ex.open.then(|| {
+                crate::hud_tip_rich::rich(
+                    p,
+                    &ability_body(a),
+                    TIP_LINE_SIZE,
+                    wrap_w,
+                    theme::MUTED,
+                    ex.reveal,
+                )
+            }),
+            reveal: ex.reveal,
         });
         let lore = c
             .lore
@@ -325,6 +542,7 @@ impl Sections {
             .map(|l| tagged_galley(p, l, TIP_LINE_SIZE, wrap_w, theme::FAINT));
         Self {
             gems: c.gems.clone(),
+            ability_count: ability.is_some() as usize,
             ability,
             lore,
         }
@@ -336,8 +554,10 @@ impl Sections {
             h += SECTION_RULE_H + SOCKET + 8.0;
         }
         if let Some(a) = &self.ability {
-            h += SECTION_RULE_H - 4.0 + TIP_LINE_H + a.text.size().y + 2.0;
-            h += TIP_LINE_H * (a.cooldown.is_some() as u8 + a.cost.is_some() as u8) as f32;
+            h += SECTION_RULE_H + ABILITY_ROW_H + 2.0;
+            if let Some(b) = &a.body {
+                h += b.height() + 2.0;
+            }
         }
         if let Some(l) = &self.lore {
             h += 6.0 + l.size().y;
@@ -347,7 +567,6 @@ impl Sections {
 
     fn paint(&self, p: &Painter, x: f32, mut y: f32, w: f32, rar: Rarity) {
         let rgb = rar.colour();
-        let rule = mix(rgb, theme::RULE, 0.65);
         if !self.gems.is_empty() {
             labelled_rule(p, x, y + 4.0, w, "Gemstones", rgb);
             y += SECTION_RULE_H;
@@ -366,41 +585,45 @@ impl Sections {
             y += SOCKET + 8.0;
         }
         if let Some(a) = &self.ability {
-            diamond_rule(p, x, y + 4.0, w, rgb, rule);
-            y += SECTION_RULE_H - 4.0;
-            let title = a.title.clone();
-            p.galley(pos2(x, y), title, Color32::WHITE);
-            y += TIP_LINE_H;
-            let text_h = a.text.size().y;
-            p.galley(pos2(x, y), a.text.clone(), Color32::WHITE);
-            y += text_h + 2.0;
-            let meta = |glyph: &str, tint: [u8; 3], text: &str, y: f32| {
-                terrane_app::menu::sprite::draw_mono(
-                    p,
-                    orvale_core::glyphs::glyph(glyph),
-                    tint,
-                    pos2(x, y + 2.0),
-                    1.0,
-                );
-                paint_tagged(p, pos2(x + 20.0, y), text, TIP_LINE_SIZE);
+            let label = if self.ability_count > 1 {
+                "Abilities"
+            } else {
+                "Ability"
             };
-            if let Some(cd) = a.cooldown {
-                meta(
-                    "E020",
-                    [0x55, 0xFF, 0xFF],
-                    &format!("&7Cooldown: &a{cd:.0}s"),
-                    y,
-                );
-                y += TIP_LINE_H;
-            }
-            if let Some(cost) = a.cost {
-                meta(
-                    "E017",
-                    [0x55, 0x55, 0xFF],
-                    &format!("&7Focus cost: &9{cost}"),
-                    y,
-                );
-                y += TIP_LINE_H;
+            labelled_rule(p, x, y + 4.0, w, label, rgb);
+            y += SECTION_RULE_H;
+            // Icon, name and key caps share one middle line.
+            let mid = y + ABILITY_ROW_H / 2.0;
+            terrane_app::menu::sprite::draw_mono(
+                p,
+                orvale_core::glyphs::glyph(&a.icon.0),
+                ABILITY_GOLD,
+                pos2(x, mid - 7.0),
+                1.0,
+            );
+            let title = a.title.clone();
+            let tw = title.size().x;
+            let th = title.size().y;
+            p.galley(
+                pos2(x + crate::hud_tip_rich::ICON_ROOM, mid - th / 2.0),
+                title,
+                Color32::WHITE,
+            );
+            keycap(
+                p,
+                pos2(
+                    x + crate::hud_tip_rich::ICON_ROOM + tw + 8.0,
+                    mid - CAP_H / 2.0,
+                ),
+                &a.key,
+                [0xFF, 0xFF, 0x55],
+                [0xFF, 0xFF, 0x55],
+            );
+            shift_caps(p, x + w, mid - CAP_H / 2.0, a.open, rgb);
+            y += ABILITY_ROW_H + 2.0;
+            if let Some(b) = &a.body {
+                crate::hud_tip_rich::paint(p, pos2(x, y), b, a.reveal);
+                y += b.height() + 2.0;
             }
         }
         if let Some(l) = &self.lore {
@@ -591,6 +814,9 @@ fn cached_tip_width(
     if let Some(set) = &c.set {
         set.key.hash(&mut h);
     }
+    for chip in &c.enchants {
+        (&chip.name, &chip.level).hash(&mut h);
+    }
     if let Some(a) = &c.ability {
         (&a.name, &a.trigger).hash(&mut h);
     }
@@ -618,15 +844,27 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
     let pills_w = pill_width(p, &label, stars) + 6.0 + pill_width(p, kind, false);
     let head_w = TIP_PAD + TIP_HEAD_ICON + 10.0 + name_w.max(pills_w) + TIP_PAD;
     let mut need = head_w;
+    // Four or more enchants get a wider plate, so their chips sit about three to a row instead of one or two.
+    if c.enchants.len() >= 4 {
+        need = need.max(crate::hud_tip_enchants::WIDE);
+    }
     if let Some(a) = &c.ability {
         let title = tagged_galley(
             p,
-            &format!("&l{}  &l{}", a.name, a.trigger),
+            &format!("&l{}", a.name),
             TIP_LINE_SIZE,
             f32::INFINITY,
             theme::MUTED,
         );
-        need = need.max(title.size().x + 2.0 * TIP_PAD);
+        need = need.max(
+            title.size().x
+                + crate::hud_tip_rich::ICON_ROOM
+                + 8.0
+                + cap_w(p, &trigger_label(a))
+                + 12.0
+                + shift_w(p, false)
+                + 2.0 * TIP_PAD,
+        );
     }
     // A stat row is its icon, its name, a short leader of dots, and its amount (the breakdown included).
     let text_w = |text: &str| {

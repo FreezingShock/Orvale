@@ -3,11 +3,13 @@
 //!
 //! This module is data only, with no drawing: tiles, sprites, tooltips and every page's slots, read from the
 //! player's `Profile` and the gameplay tables. The menu code (`terrane_app/src/menu/hub.rs`) draws it.
-//! Systems that are not built yet (quests, companions, waystones, heirlooms, the calendar clock) show their
-//! designed content as locked slots with what opens them. Design: `docs/game/HEARTHBOOK.md`.
+//! Systems that are not built yet show their designed content as locked slots with what opens them. The Map tile
+//! has no page: it opens the world map. Design: `docs/game/HEARTHBOOK.md`.
 pub mod accent;
 pub mod collections;
+pub mod quests;
 pub mod recipes;
+pub mod rewards;
 pub mod skills;
 pub mod sprites;
 pub mod viewer;
@@ -33,17 +35,17 @@ pub enum Tile {
     Recipes,
     Quests,
     Calendar,
-    Warps,
+    /// Opens the world map; it has no page of its own.
+    Map,
     Crafting,
     Storage,
     Pets,
     Talismans,
-    Prestige,
 }
 
 impl Tile {
     /// Every tile, in the order the tests and captures walk them. Profile is the big slot on the main page.
-    pub const ALL: [Tile; 13] = [
+    pub const ALL: [Tile; 12] = [
         Tile::Level,
         Tile::Profile,
         Tile::Skills,
@@ -51,12 +53,11 @@ impl Tile {
         Tile::Recipes,
         Tile::Quests,
         Tile::Calendar,
-        Tile::Warps,
+        Tile::Map,
         Tile::Crafting,
         Tile::Storage,
         Tile::Pets,
         Tile::Talismans,
-        Tile::Prestige,
     ];
 
     /// The name a capture preset uses: `hub_skills` opens the Skills page.
@@ -69,12 +70,11 @@ impl Tile {
             Tile::Recipes => "recipes",
             Tile::Quests => "quests",
             Tile::Calendar => "calendar",
-            Tile::Warps => "warps",
+            Tile::Map => "map",
             Tile::Crafting => "workbench",
             Tile::Storage => "storage",
             Tile::Pets => "pets",
             Tile::Talismans => "talismans",
-            Tile::Prestige => "heirlooms",
         }
     }
 
@@ -96,12 +96,11 @@ impl Tile {
             Tile::Recipes => "Recipe Book",
             Tile::Quests => "Quests",
             Tile::Calendar => "Calendar",
-            Tile::Warps => "Waystones",
+            Tile::Map => "Map",
             Tile::Crafting => "Workbench",
             Tile::Storage => "Storage",
             Tile::Pets => "Companions",
             Tile::Talismans => "Talismans",
-            Tile::Prestige => "Heirlooms",
         }
     }
 
@@ -114,12 +113,11 @@ impl Tile {
             Tile::Recipes => "What you can make, and what it takes.",
             Tile::Quests => "Errands from the village and the roads beyond.",
             Tile::Calendar => "Seasons, festivals and the turning of the year.",
-            Tile::Warps => "Travel between the places you have reached.",
+            Tile::Map => "The valley from above: where you are and what you have found.",
             Tile::Crafting => "Make gear and reforge it at the bench.",
             Tile::Storage => "Your pack, the barn and the family satchels.",
-            Tile::Pets => "Critters who follow you and lend a hand.",
+            Tile::Pets => "Critters who follow you. The one at your side lends you its stats.",
             Tile::Talismans => "Charms you carry. The best of each family adds to your stats.",
-            Tile::Prestige => "Seeds of past seasons, and the perks they buy.",
         }
     }
 }
@@ -170,6 +168,8 @@ pub struct Slot {
     pub opens_category: Option<collections::Cat>,
     /// Clicking opens this material's milestone page (a Collections item), by its key.
     pub opens_material: Option<&'static str>,
+    /// Clicking opens this milestone's rewards page: the material's key and the milestone, from 0.
+    pub opens_milestone: Option<(&'static str, u8)>,
     /// A progress bar in the tooltip: milestone label, amount held, amount for the next milestone.
     pub progress: Option<(String, u64, u64)>,
     /// The tooltip's last line, when the slot has its own ("Click to view rewards").
@@ -205,6 +205,7 @@ impl Slot {
             opens: None,
             opens_category: None,
             opens_material: None,
+            opens_milestone: None,
             progress: None,
             hint: None,
             ghost: false,
@@ -330,7 +331,7 @@ pub struct HearthLevel {
     pub into: u32,
 }
 
-fn hearth_sources(p: &Profile) -> [(&'static str, &'static str, &'static str, u32); 5] {
+fn hearth_sources(p: &Profile) -> [(&'static str, &'static str, &'static str, u32); 6] {
     let stat_levels: u32 = p
         .xp_by_index()
         .iter()
@@ -372,6 +373,12 @@ fn hearth_sources(p: &Profile) -> [(&'static str, &'static str, &'static str, u3
             tiers * crate::gameplay::collection::HEARTH_XP_PER_MILESTONE,
         ),
         ("profile", "Gear worn", "20 per piece equipped", gear * 20),
+        (
+            "quests",
+            "Quests done",
+            "Each quest's reward",
+            quests::hearth_xp(p),
+        ),
     ]
 }
 
@@ -470,14 +477,6 @@ pub const fn action_sprite(a: Action) -> &'static str {
     }
 }
 
-/// Seeds this profile would earn at the next harvest: one per 10 stat levels above 20, summed.
-pub fn heirloom_seeds(p: &Profile) -> u32 {
-    p.xp_by_index()
-        .iter()
-        .map(|&xp| stat::level_from_xp(xp).saturating_sub(20) / 10)
-        .sum()
-}
-
 /// A short line on a tile's face, so the hub shows progress without opening a page.
 pub fn badge(tile: Tile, p: &Profile) -> String {
     match tile {
@@ -506,21 +505,28 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
                 .filter(|r| p.collections.recipe_unlocked(r.key) && r.ready(&p.inventory))
                 .count()
         ),
-        Tile::Quests => format!("{} open", quests(p).iter().filter(|q| !q.locked).count()),
+        Tile::Quests => format!("{} open", quests::counts(p, season_now()).0),
         Tile::Calendar => crate::seasons::date(&now()),
-        Tile::Warps => "1 awake".into(),
+        Tile::Map => "Opens the map".into(),
         Tile::Crafting => "Craft · Reforge".into(),
         Tile::Storage => {
             let total = p.inventory.slots().len();
             format!("{} / {total} slots", total - p.inventory.free_slots())
         }
-        Tile::Pets => "None yet".into(),
+        Tile::Pets => match p.companions.active() {
+            Some(g) => format!(
+                "{} Lv {}",
+                g.def().map_or(g.item, |d| d.name),
+                p.companions.level_of(g.item)
+            ),
+            None if p.companions.is_empty() => "None yet".into(),
+            None => "Nobody at your side".into(),
+        },
         Tile::Talismans => format!(
             "{} / {} in the bag",
             p.talismans.len(),
             p.talismans.capacity()
         ),
-        Tile::Prestige => format!("{} seeds", heirloom_seeds(p)),
     }
 }
 
@@ -567,7 +573,13 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
                 recipe::all().len()
             ),
         )],
-        Tile::Quests => vec![v("Open", badge(tile, p))],
+        Tile::Quests => {
+            let (open, done) = quests::counts(p, season_now());
+            vec![
+                v("Open", open.to_string()),
+                v("Done", format!("{done} / {}", quests::ALL.len())),
+            ]
+        }
         Tile::Calendar => {
             let t = now();
             let (c, ampm) = crate::seasons::clock(t.hour());
@@ -577,13 +589,28 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
                 v("Part of day", crate::seasons::period(t.hour()).into()),
             ]
         }
-        Tile::Warps => vec![v("Awake", "1 of 11".into())],
+        Tile::Map => vec![
+            v("Shows", "Where you are, from above".into()),
+            v("Marks", "The village and the landmarks you find".into()),
+        ],
         Tile::Crafting => vec![v(
             "Gem Dust",
             p.inventory.count("orvale:gem_dust").to_string(),
         )],
         Tile::Storage => vec![v("Pack", badge(tile, p))],
-        Tile::Pets => vec![v("Befriended", "0 of 6".into())],
+        Tile::Pets => vec![
+            v(
+                "Pen",
+                format!("{} / {}", p.companions.len(), p.companions.capacity()),
+            ),
+            v(
+                "At your side",
+                p.companions
+                    .active()
+                    .and_then(|g| g.def())
+                    .map_or("Nobody".into(), |d| d.name.to_string()),
+            ),
+        ],
         Tile::Talismans => vec![
             v(
                 "Bag",
@@ -591,7 +618,6 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
             ),
             v("Counted", crate::gameplay::talisman::tally(p).0.to_string()),
         ],
-        Tile::Prestige => vec![v("Seeds at harvest", heirloom_seeds(p).to_string())],
     }
 }
 
@@ -601,68 +627,13 @@ fn layer_name(l: Layer) -> &'static str {
         Layer::Armour(_) => "Armour",
         Layer::Accessory(_) => "Equipment",
         Layer::Talisman => "Talisman",
+        Layer::Companion => "Companion",
     }
 }
 
-fn quests(p: &Profile) -> Vec<Slot> {
-    let logs = p.inventory.count("orvale:oak_log");
-    let has_axe = p
-        .equipment
-        .iter()
-        .chain(
-            p.inventory
-                .slots()
-                .iter()
-                .flatten()
-                .filter_map(|s| match s {
-                    Stack::Gear(g) => Some(g),
-                    _ => None,
-                }),
-        )
-        .any(|g| g.item == "orvale:oak_axe");
-    vec![
-        Slot::new(
-            "log",
-            "Firewood",
-            "Chore",
-            "Bring 20 Oak Logs to the village hearth.",
-        )
-        .line("Logs", format!("{} / 20", logs.min(20)))
-        .line("Reward", "30 Hearth XP")
-        .lit(logs >= 20),
-        Slot::new(
-            "axe",
-            "A Proper Edge",
-            "Chore",
-            "Make an Oak Axe at the workbench.",
-        )
-        .line("Status", if has_axe { "Done" } else { "Not yet" })
-        .line("Reward", "20 Hearth XP")
-        .lit(has_axe),
-        Slot::new(
-            "warps",
-            "Walk the Clearing",
-            "Road",
-            "Reach the edge of the first ring, 60 blocks out.",
-        )
-        .line("Reward", "Waystone: Clearing's Edge"),
-        Slot::new(
-            "workbench",
-            "The Smithy's Bellows",
-            "Village",
-            "Help the village raise the Smithy.",
-        )
-        .line("Opens", "Hearth Level 3")
-        .locked(),
-        Slot::new(
-            "lantern",
-            "Lantern Night",
-            "Festival",
-            "Light the lanterns in the festival week.",
-        )
-        .line("Opens", "Winter festival")
-        .locked(),
-    ]
+/// The season the world clock is in (0 Spring to 3 Winter), for the quests that wait on their festival.
+pub fn season_now() -> u32 {
+    now().season(&crate::seasons::calendar())
 }
 
 /// Build the page for `tile` from the profile.
@@ -692,17 +663,12 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                     "Bigger Talisman Bag",
                     "The Talismans bag holds three more.",
                 ),
-                (
-                    8,
-                    "warps",
-                    "Second Ring",
-                    "Waystones past the clearing wake.",
-                ),
+                (8, "map", "Second Ring", "The roads past the clearing open."),
                 (
                     12,
                     "pets",
-                    "Companion Leash",
-                    "A second companion waits at home.",
+                    "Bigger Companion Pen",
+                    "The Companions pen holds three more.",
                 ),
             ] {
                 let slot = Slot::new(sp, name, format!("Lv {lvl}"), text)
@@ -769,23 +735,17 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                 }
                 s.push(slot);
             }
-            (
-                vec![
-                    ("Season", "Autumn".into()),
-                    ("Seeds", heirloom_seeds(p).to_string()),
-                ],
-                s,
-            )
+            (vec![("Season", "Autumn".into())], s)
         }
         Tile::Skills => {
-            let s = skills::overview(&p.buttons);
+            let s = skills::overview(p);
             let trained = skills::HubSkill::ALL
                 .iter()
                 .filter(|&&k| k.button().is_some_and(|b| p.buttons.skill_level(b) > 0))
                 .count();
             let top = skills::HubSkill::ALL
                 .iter()
-                .map(|&k| skills::level(&p.buttons, k))
+                .map(|&k| skills::level(p, k))
                 .max()
                 .unwrap_or(0);
             (
@@ -802,11 +762,26 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
         Tile::Collections => collections::grid(p),
         Tile::Recipes => recipes::grid(p),
         Tile::Quests => {
-            let s = quests(p);
+            // The Hearthbook draws its own board for this page; these slots are the fallback and what tests read.
+            let board = quests::board(p, season_now());
+            let s = board
+                .iter()
+                .map(|v| {
+                    let mut slot =
+                        Slot::new(v.sprite(), v.quest.name, v.state.label(), v.quest.blurb)
+                            .line("From", v.quest.line.giver())
+                            .line("Reward", format!("{} Hearth XP", v.quest.reward))
+                            .locked_if(v.state == quests::State::Locked)
+                            .lit(v.state == quests::State::Done);
+                    slot.stack = v.item().cloned();
+                    slot
+                })
+                .collect();
+            let (open, done) = quests::counts(p, season_now());
             (
                 vec![
-                    ("Open", s.iter().filter(|q| !q.locked).count().to_string()),
-                    level_chip,
+                    ("Open", open.to_string()),
+                    ("Done", format!("{done} / {}", quests::ALL.len())),
                 ],
                 s,
             )
@@ -852,7 +827,7 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                     } else {
                         in_days(left - 1)
                     },
-                    "The season's last day. Stats settle to their floor; earn Heirloom Seeds.",
+                    "The season's last day: the village gathers in the square.",
                 )
                 .line("Season day", format!("{} of {}", day + 1, cal.season_days))
                 .lit(left <= 1),
@@ -889,58 +864,8 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                 s,
             )
         }
-        Tile::Warps => {
-            let mut s = vec![
-                Slot::new(
-                    "warps",
-                    "Village Square",
-                    "Awake",
-                    "The plaza at the heart of the village.",
-                )
-                .line("Travel", "Free")
-                .lit(true),
-                Slot::new(
-                    "warps",
-                    "Clearing's Edge",
-                    "Ring 1",
-                    "Oak, honey and shallow ore.",
-                )
-                .line("Distance", "60 to 150 blocks")
-                .locked(),
-                Slot::new(
-                    "warps",
-                    "Old Oak Hollow",
-                    "Ring 2",
-                    "Old Oaks and the deep cove.",
-                )
-                .line("Opens", "Grain 20 or Depth 10")
-                .locked(),
-                Slot::new(
-                    "warps",
-                    "Gem Ridge",
-                    "Ring 3",
-                    "Ancient oaks and gem veins.",
-                )
-                .line("Opens", "Strata 15 and Ember 25")
-                .locked(),
-            ];
-            for i in 1..=7 {
-                s.push(
-                    Slot::new(
-                        "heirlooms",
-                        format!("Landmark {}", roman(i)),
-                        "Ring 4",
-                        "Undiscovered. Each holds one guardian.",
-                    )
-                    .line("Distance", "About 600 blocks")
-                    .locked(),
-                );
-            }
-            (
-                vec![("Awake", "1".into()), ("Landmarks", "0 / 7".into())],
-                s,
-            )
-        }
+        // The Map tile opens the world map instead of a page.
+        Tile::Map => (Vec::new(), Vec::new()),
         Tile::Crafting => {
             let mut s = vec![
                 Slot::new(
@@ -1018,60 +943,33 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             )
         }
         Tile::Pets => {
-            let s = [
-                (
-                    "pets",
-                    "Ember Fox",
-                    "Oak",
-                    "Chop presses give a little more XP.",
-                    "The village woods",
-                ),
-                (
-                    "hedgehog",
-                    "Burrow Hedgehog",
-                    "Iron",
-                    "Mining shows nearby veins.",
-                    "Under the ridges",
-                ),
-                (
-                    "bee",
-                    "Meadow Bee",
-                    "Honey",
-                    "Patches regrow a little faster.",
-                    "Meadow patches",
-                ),
-                (
-                    "otter",
-                    "River Otter",
-                    "Pearl",
-                    "Bites come a little sooner.",
-                    "The deep cove",
-                ),
-                (
-                    "moth",
-                    "Dusk Moth",
-                    "Elements",
-                    "Shade lasts longer at night.",
-                    "Lantern Night",
-                ),
-                (
-                    "cat",
-                    "Hearth Cat",
-                    "Wool",
-                    "Chill drains faster near a hearth.",
-                    "The tavern",
-                ),
-            ]
-            .iter()
-            .map(|&(sp, n, f, t, where_)| {
-                Slot::new(sp, n, f, t)
-                    .line("Family", f)
-                    .line("Find", where_)
-                    .locked()
-            })
-            .collect();
+            // The pen, sorted. The Hearthbook draws its own pen for this page; this list is the fallback and what
+            // tests read. The companion at your side is lit.
+            use crate::gameplay::companion;
+            let pen = &p.companions;
+            let side = pen.active_key();
+            let s = pen
+                .items()
+                .iter()
+                .map(|g| {
+                    let name = g.def().map_or(g.item, |d| d.name);
+                    let lore = companion::of(g.item).map_or("", |c| c.lore);
+                    let level = pen.level_of(g.item);
+                    let mut slot = Slot::new("pets", name, format!("Lv {level}"), lore);
+                    slot.stack = Some(Stack::Gear(g.clone()));
+                    slot.lit(side == Some(g.item))
+                })
+                .collect();
             (
-                vec![("Befriended", "0 / 6".into()), ("Walking", "None".into())],
+                vec![
+                    ("Pen", format!("{} / {}", pen.len(), pen.capacity())),
+                    (
+                        "At your side",
+                        pen.active()
+                            .and_then(|g| g.def())
+                            .map_or("Nobody".into(), |d| d.name.to_string()),
+                    ),
+                ],
                 s,
             )
         }
@@ -1106,38 +1004,6 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                 s,
             )
         }
-        Tile::Prestige => {
-            let seeds = heirloom_seeds(p);
-            let mut s = vec![Slot::new(
-                "heirlooms",
-                "Seeds This Season",
-                seeds.to_string(),
-                "One seed for every 10 levels above 20, summed over every stat.",
-            )
-            .line("At the harvest", seeds.to_string())];
-            for (n, cost, t) in [
-                (
-                    "Deep Roots",
-                    3,
-                    "Start each season with every stat at level 12.",
-                ),
-                ("Second Prefix", 5, "Reforged gear keeps two prefixes."),
-                ("Early Roads", 4, "Ring tiers open five levels sooner."),
-                ("Long Lull", 2, "Rest stores two more hours."),
-            ] {
-                let slot = Slot::new("orvale:sapling", n, format!("{cost} seeds"), t)
-                    .line("Cost", format!("{cost} Heirloom Seeds"));
-                s.push(if seeds >= cost {
-                    slot.lit(true)
-                } else {
-                    slot.locked()
-                });
-            }
-            (
-                vec![("Seeds", seeds.to_string()), ("Seasons done", "0".into())],
-                s,
-            )
-        }
     };
     PageView { chips, slots, note }
 }
@@ -1155,6 +1021,7 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
                     Layer::Break(class) => break_sprite(class),
                     Layer::Armour(_) => "profile",
                     Layer::Accessory(_) | Layer::Talisman => "charm",
+                    Layer::Companion => "pets",
                 },
                 layer_name(i.layer).into(),
                 format!(
@@ -1249,6 +1116,13 @@ pub fn sample_profile() -> Profile {
     ] {
         let _ = p.talismans.insert(Gear::new(key));
     }
+    for key in [
+        "orvale:ember_fox",
+        "orvale:hearth_cat",
+        "orvale:river_otter",
+    ] {
+        let _ = p.companions.insert(Gear::new(key));
+    }
     p.buttons = crate::buttons::Ledger {
         stats: [212, 41, 9, 3, 1, 0],
         skill_xp: [480, 260, 96, 40, 15, 0],
@@ -1271,7 +1145,12 @@ mod tests {
                 "{t:?} sprite"
             );
             let v = page(t, &p);
-            assert!(v.slots.len() >= 3, "{t:?} has {} slots", v.slots.len());
+            // The Map tile opens the world map, so it has no page.
+            assert!(
+                v.slots.len() >= 3 || t == Tile::Map,
+                "{t:?} has {} slots",
+                v.slots.len()
+            );
             for s in &v.slots {
                 // A slot icon is a hub sprite, or one of Nate's skill glyphs (drawn by key in the book).
                 assert!(
@@ -1371,12 +1250,11 @@ pub fn hero(tile: Tile, p: &Profile) -> Hero {
     let sub = if open == 0 {
         match tile {
             Tile::Pets => {
-                "No companions yet. Feed a wild critter its favourite food to befriend it.".into()
+                "No companions yet. Befriend one at the Workbench with its favourite treats.".into()
             }
             Tile::Talismans => {
                 "No talismans yet. Shift-click or drag one from the Pack to put it in.".into()
             }
-            Tile::Prestige => "Heirlooms open once a season ends. Seeds carry over.".into(),
             _ => "Nothing open yet. Keep playing and this page fills in.".into(),
         }
     } else {

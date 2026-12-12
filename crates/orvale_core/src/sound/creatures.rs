@@ -1,0 +1,450 @@
+//! Creature voices: sheep, zombies, skeletons, and the bow and arrow they use, all code-generated.
+//!
+//! A call is a voice, not a whistle: a fundamental that glides and quavers, with a stack of harmonics weighted towards
+//! a formant (the throat's resonance), and a breath of band-passed noise on top. A sheep's bleat is a high, fast
+//! quaver; a zombie's groan a low, slow one; a skeleton has no voice at all, only bone clicks and hollow knocks.
+//!
+//! The app plays these where the creature stands (pan and distance are the caller's), through `Sound::Creature`.
+use super::synth::Part::{self, Band, Crackle, Pulses, Thump, Warble};
+
+/// A creature sound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Creature {
+    /// A sheep's occasional bleat.
+    SheepCall,
+    /// A sheep is struck: a short, higher bleat over a soft thud.
+    SheepHurt,
+    /// A sheep dies: a falling, weaker bleat and the body settling.
+    SheepDeath,
+    /// Shears on a sheep: two blade snips and a soft fleece rustle.
+    Shear,
+    /// A zombie's low groan.
+    ZombieGroan,
+    /// A zombie is struck: a short grunt over a thud.
+    ZombieHurt,
+    /// A zombie dies: a groan that sinks away and the body hitting the ground.
+    ZombieDeath,
+    /// A skeleton's idle sound: loose bones clicking.
+    SkeletonRattle,
+    /// A skeleton is struck: a hollow bone knock and a rattle.
+    SkeletonHurt,
+    /// A skeleton dies: the bones collapse in a heap.
+    SkeletonDeath,
+    /// A bow looses: the string's twang and the arrow leaving.
+    BowShoot,
+    /// An arrow strikes: a thwock and the shaft's buzz.
+    ArrowHit,
+    /// A mob catching fire at sunrise: a hiss and sizzle.
+    MobBurn,
+}
+
+impl Creature {
+    /// Every creature sound, in key order.
+    pub const ALL: [Creature; 13] = [
+        Creature::SheepCall,
+        Creature::SheepHurt,
+        Creature::SheepDeath,
+        Creature::Shear,
+        Creature::ZombieGroan,
+        Creature::ZombieHurt,
+        Creature::ZombieDeath,
+        Creature::SkeletonRattle,
+        Creature::SkeletonHurt,
+        Creature::SkeletonDeath,
+        Creature::BowShoot,
+        Creature::ArrowHit,
+        Creature::MobBurn,
+    ];
+
+    /// The catalogue name of this sound, such as `sheep_call`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Creature::SheepCall => "sheep_call",
+            Creature::SheepHurt => "sheep_hurt",
+            Creature::SheepDeath => "sheep_death",
+            Creature::Shear => "shear",
+            Creature::ZombieGroan => "zombie_groan",
+            Creature::ZombieHurt => "zombie_hurt",
+            Creature::ZombieDeath => "zombie_death",
+            Creature::SkeletonRattle => "skeleton_rattle",
+            Creature::SkeletonHurt => "skeleton_hurt",
+            Creature::SkeletonDeath => "skeleton_death",
+            Creature::BowShoot => "bow_shoot",
+            Creature::ArrowHit => "arrow_hit",
+            Creature::MobBurn => "mob_burn",
+        }
+    }
+
+    /// The sound with this catalogue name, if there is one.
+    pub fn named(name: &str) -> Option<Creature> {
+        Creature::ALL.iter().copied().find(|c| c.name() == name)
+    }
+
+    /// What this sound is made of.
+    pub fn parts(self) -> Vec<Part> {
+        match self {
+            Creature::SheepCall => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 290.0,
+                    to: 240.0,
+                    glide: 0.45,
+                    rate: 11.0,
+                    wobble: 0.07,
+                    gain: 0.13,
+                    rise: 0.04,
+                    decay: 0.14,
+                    formant: 3.5,
+                });
+                v.push(breath(0.0, 1300.0, 0.05, 0.04, 0.12));
+                v
+            }
+            Creature::SheepHurt => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 360.0,
+                    to: 300.0,
+                    glide: 0.18,
+                    rate: 14.0,
+                    wobble: 0.08,
+                    gain: 0.16,
+                    rise: 0.01,
+                    decay: 0.06,
+                    formant: 3.0,
+                });
+                v.push(thud(0.0, 140.0, 0.25, 0.04));
+                v
+            }
+            Creature::SheepDeath => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 300.0,
+                    to: 170.0,
+                    glide: 0.7,
+                    rate: 9.0,
+                    wobble: 0.09,
+                    gain: 0.14,
+                    rise: 0.03,
+                    decay: 0.14,
+                    formant: 3.0,
+                });
+                v.push(breath(0.0, 1000.0, 0.04, 0.05, 0.15));
+                v.push(thud(0.75, 110.0, 0.3, 0.06));
+                v.push(rustle(0.75, 0.05));
+                v
+            }
+            Creature::Shear => vec![
+                snip(0.0),
+                snip(0.13),
+                rustle(0.05, 0.09),
+                rustle(0.18, 0.07),
+            ],
+            Creature::ZombieGroan => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 105.0,
+                    to: 88.0,
+                    glide: 0.8,
+                    rate: 4.5,
+                    wobble: 0.05,
+                    gain: 0.14,
+                    rise: 0.18,
+                    decay: 0.18,
+                    formant: 5.0,
+                });
+                v.push(breath(0.0, 480.0, 0.06, 0.2, 0.2));
+                v
+            }
+            Creature::ZombieHurt => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 150.0,
+                    to: 110.0,
+                    glide: 0.15,
+                    rate: 6.0,
+                    wobble: 0.06,
+                    gain: 0.15,
+                    rise: 0.01,
+                    decay: 0.07,
+                    formant: 4.5,
+                });
+                v.push(thud(0.0, 120.0, 0.35, 0.05));
+                v
+            }
+            Creature::ZombieDeath => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 125.0,
+                    to: 62.0,
+                    glide: 0.9,
+                    rate: 4.0,
+                    wobble: 0.06,
+                    gain: 0.14,
+                    rise: 0.05,
+                    decay: 0.2,
+                    formant: 5.0,
+                });
+                v.push(breath(0.0, 420.0, 0.05, 0.1, 0.2));
+                v.push(thud(0.85, 95.0, 0.45, 0.08));
+                v.push(Band {
+                    at: 0.85,
+                    hz: 700.0,
+                    q: 1.0,
+                    gain: 0.12,
+                    rise: 0.002,
+                    decay: 0.04,
+                });
+                v
+            }
+            Creature::SkeletonRattle => vec![
+                bones(0.0, 10, 0.35, 0.05),
+                Pulses {
+                    at: 0.05,
+                    hz: 1500.0,
+                    gain: 0.025,
+                    decay: 0.004,
+                    count: 5,
+                    rate: 22.0,
+                    tail: 0.5,
+                },
+            ],
+            Creature::SkeletonHurt => vec![
+                knock(0.0, 0.14),
+                knock(0.05, 0.07),
+                bones(0.02, 14, 0.25, 0.06),
+            ],
+            Creature::SkeletonDeath => vec![
+                knock(0.0, 0.12),
+                bones(0.02, 34, 0.7, 0.06),
+                knock(0.22, 0.08),
+                knock(0.41, 0.07),
+                thud(0.5, 160.0, 0.18, 0.04),
+            ],
+            Creature::BowShoot => vec![
+                // The string: a low twang that loses its pitch fast, with one overtone.
+                twang(0.0, 175.0, 0.12, 0.09),
+                twang(0.0, 350.0, 0.04, 0.05),
+                Band {
+                    at: 0.0,
+                    hz: 900.0,
+                    q: 2.0,
+                    gain: 0.08,
+                    rise: 0.001,
+                    decay: 0.012,
+                },
+                // The arrow leaving: a short rising whoosh.
+                Band {
+                    at: 0.01,
+                    hz: 2600.0,
+                    q: 1.2,
+                    gain: 0.06,
+                    rise: 0.03,
+                    decay: 0.06,
+                },
+            ],
+            Creature::ArrowHit => vec![
+                thud(0.0, 260.0, 0.3, 0.025),
+                Band {
+                    at: 0.0,
+                    hz: 1800.0,
+                    q: 3.0,
+                    gain: 0.12,
+                    rise: 0.0005,
+                    decay: 0.01,
+                },
+                // The shaft buzzing where it stuck.
+                Warble {
+                    at: 0.01,
+                    from: 190.0,
+                    to: 175.0,
+                    glide: 0.2,
+                    rate: 34.0,
+                    wobble: 0.25,
+                    gain: 0.06,
+                    rise: 0.005,
+                    decay: 0.07,
+                },
+            ],
+            Creature::MobBurn => vec![
+                Band {
+                    at: 0.0,
+                    hz: 3200.0,
+                    q: 0.8,
+                    gain: 0.09,
+                    rise: 0.05,
+                    decay: 0.12,
+                },
+                Crackle {
+                    at: 0.0,
+                    count: 36,
+                    hz: 4200.0,
+                    q: 5.0,
+                    gain: 0.05,
+                    decay: 0.004,
+                    window: 0.55,
+                },
+            ],
+        }
+    }
+}
+
+/// A voiced call: a gliding, quavering fundamental and its harmonics.
+struct Voice {
+    at: f32,
+    from: f32,
+    to: f32,
+    glide: f32,
+    rate: f32,
+    wobble: f32,
+    gain: f32,
+    rise: f32,
+    decay: f32,
+    /// The harmonic the throat rings loudest at; harmonics near it are loudest.
+    formant: f32,
+}
+
+/// The harmonics of a voice, each a warble at a whole multiple of the fundamental. Weights fall away from the formant
+/// so it reads as a throat, not an organ.
+fn voice(v: Voice) -> Vec<Part> {
+    (1..=7)
+        .map(|k| {
+            let k = k as f32;
+            let near = 1.0 / (1.0 + ((k - v.formant) / 1.5).powi(2));
+            let weight = 0.25 / k + 0.75 * near;
+            Warble {
+                at: v.at,
+                from: v.from * k,
+                to: v.to * k,
+                glide: v.glide,
+                rate: v.rate,
+                wobble: v.wobble,
+                gain: v.gain * weight,
+                rise: v.rise,
+                decay: v.decay,
+            }
+        })
+        .collect()
+}
+
+/// Air through the throat with a call.
+fn breath(at: f32, hz: f32, gain: f32, rise: f32, decay: f32) -> Part {
+    Band {
+        at,
+        hz,
+        q: 1.5,
+        gain,
+        rise,
+        decay,
+    }
+}
+
+/// A body's weight landing or being struck.
+fn thud(at: f32, from: f32, gain: f32, decay: f32) -> Part {
+    Thump {
+        at,
+        from,
+        to: from * 0.55,
+        gain,
+        decay,
+    }
+}
+
+/// A blade closing: a bright, narrow tick.
+fn snip(at: f32) -> Part {
+    Crackle {
+        at,
+        count: 3,
+        hz: 5200.0,
+        q: 7.0,
+        gain: 0.12,
+        decay: 0.006,
+        window: 0.02,
+    }
+}
+
+/// Wool moving: a soft, low swell.
+fn rustle(at: f32, gain: f32) -> Part {
+    Band {
+        at,
+        hz: 1400.0,
+        q: 0.7,
+        gain,
+        rise: 0.04,
+        decay: 0.06,
+    }
+}
+
+/// Bones clicking against each other.
+fn bones(at: f32, count: u32, window: f32, gain: f32) -> Part {
+    Crackle {
+        at,
+        count,
+        hz: 2300.0,
+        q: 9.0,
+        gain,
+        decay: 0.006,
+        window,
+    }
+}
+
+/// A hollow bone knock: a short ringing band with a hard edge.
+fn knock(at: f32, gain: f32) -> Part {
+    Band {
+        at,
+        hz: 950.0,
+        q: 5.0,
+        gain,
+        rise: 0.0005,
+        decay: 0.025,
+    }
+}
+
+/// A plucked string.
+fn twang(at: f32, hz: f32, gain: f32, decay: f32) -> Part {
+    Warble {
+        at,
+        from: hz * 1.08,
+        to: hz,
+        glide: 0.03,
+        rate: 0.0,
+        wobble: 0.0,
+        gain,
+        rise: 0.001,
+        decay,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_unique_and_round_trip() {
+        for c in Creature::ALL {
+            assert_eq!(Creature::named(c.name()), Some(c));
+        }
+        let mut names: Vec<_> = Creature::ALL.iter().map(|c| c.name()).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), Creature::ALL.len());
+    }
+
+    #[test]
+    fn all_is_in_declaration_order() {
+        for (i, c) in Creature::ALL.iter().enumerate() {
+            assert_eq!(*c as usize, i);
+        }
+    }
+
+    #[test]
+    fn calls_are_voiced_with_harmonics() {
+        for c in [Creature::SheepCall, Creature::ZombieGroan] {
+            let warbles = c
+                .parts()
+                .iter()
+                .filter(|p| matches!(p, Warble { .. }))
+                .count();
+            assert!(warbles >= 5, "{c:?} has {warbles} harmonics");
+        }
+    }
+}

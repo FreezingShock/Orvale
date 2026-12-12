@@ -75,6 +75,10 @@ pub fn is_item_state(id: BlockId) -> bool {
     if let Some((_, d)) = crate::doors::door_of(id) {
         return d.index() == 0;
     }
+    // A bed is its first shape (the east-facing foot); the others are what a placement makes.
+    if let Some((_, b)) = crate::beds::bed_of(id) {
+        return b.index() == 0;
+    }
     crate::models::attach_of(id).is_none_or(|a| a == Attach::Floor)
 }
 
@@ -82,7 +86,9 @@ pub fn is_item_state(id: BlockId) -> bool {
 pub const fn gear_category(layer: Layer) -> Category {
     match layer {
         Layer::Tool(_) | Layer::Break(_) => Category::Tools,
-        Layer::Armour(_) | Layer::Accessory(_) | Layer::Talisman => Category::Equipment,
+        Layer::Armour(_) | Layer::Accessory(_) | Layer::Talisman | Layer::Companion => {
+            Category::Equipment
+        }
     }
 }
 
@@ -94,6 +100,8 @@ pub fn block_category(name: &str) -> Category {
         | "grass_tuft" | "tall_grass" | "bush" | "mushroom" | "pebble" | "timber_frame"
         | "whitewash" | "tile" | "marble" => Category::Decor,
         "wheat" => Category::Food,
+        // A bed is furniture.
+        n if n.ends_with("_bed") => Category::Decor,
         _ => Category::Blocks,
     }
 }
@@ -182,25 +190,53 @@ pub fn stack_for(id: &str, count: u32) -> Option<Stack> {
 /// The items the creative menu shows, ordered by id, as the menu's grid reads them. Ids are unique, so the order is
 /// total and the same on every run.
 pub fn by_id() -> Vec<Listing> {
-    let mut listed = items();
-    listed.sort_by(|a, b| a.id.cmp(&b.id));
-    listed
+    sorted().to_vec()
+}
+
+/// The sorted list, built once: the catalog never changes while the game runs.
+fn sorted() -> &'static [Listing] {
+    static SORTED: std::sync::OnceLock<Vec<Listing>> = std::sync::OnceLock::new();
+    SORTED.get_or_init(|| {
+        let mut listed = items();
+        listed.sort_by(|a, b| a.id.cmp(&b.id));
+        listed
+    })
 }
 
 /// The grid's contents for a category tab and a search. `None` is the All view. The search is case-insensitive and
 /// matches the shown name or the id, so `stone` finds `Stone` and `orvale:stone`. An empty search matches everything.
 /// The order is `by_id`.
-pub fn shown(category: Option<Category>, search: &str) -> Vec<Listing> {
-    let needle = search.trim().to_lowercase();
-    by_id()
-        .into_iter()
+/// The menu asks for this many times a frame (tab counts, the search count, the grid), so the answer is kept for the
+/// last few (tab, search) pairs and handed out as a shared list. Nothing is rebuilt while a menu just sits open.
+pub fn shown(category: Option<Category>, search: &str) -> std::sync::Arc<Vec<Listing>> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    type Key = (Option<u8>, String);
+    static CACHE: Mutex<Option<HashMap<Key, Arc<Vec<Listing>>>>> = Mutex::new(None);
+    let key: Key = (category.map(|c| c as u8), search.trim().to_lowercase());
+    let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let map = guard.get_or_insert_with(HashMap::new);
+    if let Some(hit) = map.get(&key) {
+        return Arc::clone(hit);
+    }
+    let needle = &key.1;
+    let list: Vec<Listing> = sorted()
+        .iter()
         .filter(|l| category.is_none_or(|c| l.category == c))
         .filter(|l| {
             needle.is_empty()
-                || l.name.to_lowercase().contains(&needle)
-                || l.id.to_lowercase().contains(&needle)
+                || l.name.to_lowercase().contains(needle.as_str())
+                || l.id.to_lowercase().contains(needle.as_str())
         })
-        .collect()
+        .cloned()
+        .collect();
+    // Typing walks through many searches; start over rather than let the map grow without bound.
+    if map.len() >= 64 {
+        map.clear();
+    }
+    let list = Arc::new(list);
+    map.insert(key, Arc::clone(&list));
+    list
 }
 
 #[cfg(test)]
@@ -216,7 +252,7 @@ mod tests {
 
     #[test]
     fn the_all_view_shows_everything_in_id_order() {
-        assert_eq!(shown(None, ""), by_id());
+        assert_eq!(*shown(None, ""), by_id());
     }
 
     #[test]
@@ -345,6 +381,39 @@ mod tests {
                 "{} has no items",
                 cat.label()
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    /// The kept answer is the same list a fresh filter of `by_id` gives, for every tab and a few searches, twice.
+    #[test]
+    fn the_kept_list_matches_a_fresh_filter() {
+        let tabs = [
+            None,
+            Some(Category::Blocks),
+            Some(Category::Tools),
+            Some(Category::Food),
+        ];
+        for _ in 0..2 {
+            for tab in tabs {
+                for search in ["", "  Oak ", "STONE", "zzz-none"] {
+                    let needle = search.trim().to_lowercase();
+                    let fresh: Vec<Listing> = by_id()
+                        .into_iter()
+                        .filter(|l| tab.is_none_or(|c| l.category == c))
+                        .filter(|l| {
+                            needle.is_empty()
+                                || l.name.to_lowercase().contains(&needle)
+                                || l.id.to_lowercase().contains(&needle)
+                        })
+                        .collect();
+                    assert_eq!(*shown(tab, search), fresh);
+                }
+            }
         }
     }
 }
