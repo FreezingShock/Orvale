@@ -1312,6 +1312,38 @@ mod tests {
         assert_eq!(c.current().name, "b");
         assert_eq!(c.night(), None);
     }
+
+    /// Every preset name written in `presets()` must still load. An unknown name makes the game stop at start, so a
+    /// renamed or removed preset breaks `gpu_check.ps1` and the docs that name it. The names are read from this
+    /// file's own source: the `if base == "x"` blocks and the top-level match arms (12 spaces in).
+    #[test]
+    fn every_preset_name_loads() {
+        let src = include_str!("capture.rs");
+        let start = src.find("fn presets(").expect("presets()");
+        let end = src[start..].find("unknown preset").expect("end of presets()") + start;
+        let mut names: Vec<String> = Vec::new();
+        for line in src[start..end].lines() {
+            let quoted = |part: &str| -> Vec<String> {
+                part.split('"').skip(1).step_by(2).map(str::to_string).collect()
+            };
+            if let Some(rest) = line.strip_prefix("        if base == ") {
+                let head = rest.split('{').next().unwrap_or(rest);
+                names.extend(quoted(head));
+            } else if line.starts_with("            \"") {
+                if let Some((head, _)) = line.split_once("=>") {
+                    names.extend(quoted(head));
+                }
+            }
+        }
+        assert!(names.len() > 100, "found only {} preset names, the scan is broken", names.len());
+        let mut failed = Vec::new();
+        for name in &names {
+            if let Err(e) = presets(name, 70.0) {
+                failed.push(format!("{name}: {e}"));
+            }
+        }
+        assert!(failed.is_empty(), "presets that do not load: {failed:?}");
+    }
 }
 
 /// Views of the real-terrain spots for connected ground, for the `blend_biome` preset. The world is generated for seed 7
