@@ -857,6 +857,15 @@ impl App {
                     if p.name == "hud_tip_sword" {
                         crate::hud::sword_demo(&mut self.profile);
                     }
+                    // A sword with an ability (Rime's Frostfall) in the same slot, for the ability section.
+                    if p.name == "hud_tip_ability" {
+                        self.profile.inventory.set_slot(
+                            4,
+                            Some(orvale_core::gameplay::inventory::Stack::Gear(
+                                orvale_core::gameplay::item::Gear::new("orvale:rime_sword"),
+                            )),
+                        );
+                    }
                     if p.name == "hud_tip_chest" {
                         crate::hud::chest_demo(&mut self.profile);
                     }
@@ -918,6 +927,7 @@ impl App {
                                 | "hud_tip_prefix_cloak"
                                 | "hud_tip_armour"
                                 | "hud_tip_sword"
+                                | "hud_tip_ability"
                                 | "hud_tip_chest"
                                 | "hud_tip_bar"
                                 | "hud_tip_stats"
@@ -984,7 +994,7 @@ impl App {
                         "hud_tip_prefix_tool" => Some(crate::hud::Demo::TipPrefixTool),
                         "hud_tip_prefix_cloak" => Some(crate::hud::Demo::TipPrefixCloak),
                         "hud_tip_armour" => Some(crate::hud::Demo::TipArmour),
-                        "hud_tip_sword" => Some(crate::hud::Demo::TipSword),
+                        "hud_tip_sword" | "hud_tip_ability" => Some(crate::hud::Demo::TipSword),
                         "hud_tip_chest" => Some(crate::hud::Demo::TipChest),
                         "hud_tip_bar" => Some(crate::hud::Demo::TipBar),
                         "hud_tip_stats" => Some(crate::hud::Demo::TipStats),
@@ -1440,10 +1450,17 @@ impl App {
             );
         }
         self.vitals.tick(dt, t.get(Stat::Regeneration), max);
+        self.vitals.tick_mana(dt, t.get(Stat::Intelligence));
         if self.vitals.dead && self.vitals.dead_for >= health::DEATH_SCREEN {
             self.respawn_at_plaza(max);
         }
         self.hud.vitals = self.vitals;
+        self.hud.cooldowns = orvale_core::sword_ability::ABILITIES
+            .iter()
+            .zip(self.character.cooldowns)
+            .filter(|(_, left)| *left > 0.0)
+            .map(|(a, left)| (a.item, left / a.cooldown))
+            .collect();
     }
 
     /// Put the body back on the plaza with full health. Uses the same view as the first spawn.

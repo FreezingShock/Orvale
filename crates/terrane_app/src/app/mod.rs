@@ -1352,6 +1352,37 @@ impl App {
         Ok(item.name)
     }
 
+    /// Puts one of `text` (gear or a material, by name) on the selected hotbar key, replacing what was there. Scripted
+    /// input's `wield`.
+    pub(super) fn wield(&mut self, text: &str) -> Result<&'static str, String> {
+        use orvale_core::gameplay::data;
+        use orvale_core::gameplay::inventory::{find_giveable, Stack};
+        use orvale_core::gameplay::item::Gear;
+        let item = find_giveable(text).ok_or_else(|| format!("No item called {text}."))?;
+        let stack = match data::item(item.key) {
+            Some(def) => Stack::Gear(Gear::new(def.key)),
+            None => Stack::Material {
+                key: item.key,
+                count: 1,
+            },
+        };
+        let key = self.profile.hotbar.selected();
+        let slot = self
+            .profile
+            .hotbar
+            .binding(key)
+            .ok_or_else(|| "The selected hotbar key has no slot.".to_string())?;
+        self.profile.inventory.set_slot(slot, Some(stack));
+        Ok(item.name)
+    }
+
+    /// Mana left: the Intelligence total less what abilities have spent.
+    pub(super) fn mana_left(&self) -> f32 {
+        let t = orvale_core::stats::totals(&self.profile);
+        self.vitals
+            .mana(t.get(orvale_core::stats::Stat::Intelligence))
+    }
+
     /// Saves the player if the autosave interval has passed.
     pub(super) fn autosave(&mut self) {
         if self.save.autosave_due() {

@@ -315,6 +315,9 @@ impl App {
             if is(Action::Drop) && interact {
                 self.drop_selected();
             }
+            if is(Action::SwordAbility) && !self.hud.pack_open && !self.chat.open {
+                self.sword_ability();
+            }
         }
         if code == KeyCode::Escape && !repeat {
             if self.game.menu_open() {
@@ -463,6 +466,7 @@ impl App {
             }
             Some(Action::Place) => self.on_place(),
             Some(Action::PickBlock) => self.on_pick_block(),
+            Some(Action::SwordAbility) => self.sword_ability(),
             _ => {}
         }
     }

@@ -131,7 +131,15 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         tags,
         footer,
         gems: Vec::new(),
-        ability: None,
+        // The top swords' abilities (`sword_ability`).
+        ability: crate::sword_ability::of(def.key).map(|a| Ability {
+            name: a.name.into(),
+            trigger: crate::sword_ability::TRIGGER.into(),
+            text: a.text.into(),
+            cooldown_s: Some(a.cooldown),
+            mana: Some(a.mana),
+            damage: Some(a.damage as f32),
+        }),
         lore: None,
     })
 }
@@ -307,15 +315,24 @@ mod section_tests {
     use super::super::item::Gear;
     use super::*;
 
-    /// No item has gem sockets, an ability or lore yet (Nate, 10 Dec): the tooltip shows none of those sections.
+    /// No item has gem sockets or lore yet (Nate, 10 Dec), and only the three top swords have an ability (12 Dec).
     #[test]
-    fn no_item_has_sockets_abilities_or_lore_yet() {
+    fn no_item_has_sockets_or_lore_and_only_top_swords_have_abilities() {
         for def in super::data::ITEMS {
             let Some(c) = content(&Stack::Gear(Gear::new(def.key))) else {
                 continue;
             };
-            assert!(c.gems.is_empty() && c.ability.is_none() && c.lore.is_none());
+            assert!(c.gems.is_empty() && c.lore.is_none());
+            assert_eq!(
+                c.ability.is_some(),
+                crate::sword_ability::of(def.key).is_some(),
+                "{}",
+                def.key
+            );
         }
+        let c = content(&Stack::Gear(Gear::new("orvale:rime_sword"))).unwrap();
+        let a = c.ability.unwrap();
+        assert_eq!((a.mana, a.damage), (Some(70), Some(240.0)));
     }
 }
 

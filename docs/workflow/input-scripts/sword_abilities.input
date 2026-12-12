@@ -1,0 +1,39 @@
+# Sword abilities: the ability key (X) plays the held sword's ability, spends its mana (Intelligence, 100 at the
+# start), and starts its cooldown; a press without the mana is refused and spends nothing. Third person (the start
+# view), seed 7 spawn. Wildstep (50 mana) dashes forward, then Arclight Cleave (40) throws its crescent, then
+# Frostfall (70) is refused with the 10 to 40 left (mana comes back at 2 a second). Lavapipe runs at 1 to 3 fps, so
+# the shots are only roughly placed in each move; the ability_<name>_<pct> capture presets show the effects exactly.
+# Shots: abil_wild_a..c (the dash and its cut), abil_cleave_a..b, abil_refused (the hotbar shades the cooldown).
+wait_ms 4000
+click left 640 466
+wait_ms 15000
+expect mana 100 100
+wield verdant_sword
+wait 5
+mark
+key tap KeyX
+wait 2
+shot abil_wild_a
+wait 2
+shot abil_wild_b
+wait 4
+shot abil_wild_c
+expect moved 4
+expect mana 45 60
+wait 10
+wield glow_steel_sword
+wait 3
+key tap KeyX
+wait 12
+shot abil_cleave_a
+wait 8
+shot abil_cleave_b
+expect mana 5 40
+wait 10
+wield rime_sword
+wait 3
+key tap KeyX
+wait 4
+expect mana 5 45
+shot abil_refused
+log after

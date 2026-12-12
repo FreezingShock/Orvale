@@ -31,6 +31,7 @@ pub mod model;
 pub mod moves;
 pub mod noise;
 pub mod par;
+pub mod particles;
 pub mod plan;
 pub mod player;
 pub mod png;

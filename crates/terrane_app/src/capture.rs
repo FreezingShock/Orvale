@@ -797,6 +797,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_tip_prefix_cloak"
             | "hud_tip_armour"
             | "hud_tip_sword"
+            | "hud_tip_ability"
             | "hud_tip_chest"
             | "hud_tip_bar"
             | "hud_tip_stats"
@@ -845,6 +846,14 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             // The lineup east of the plaza tree, each dwarf holding a forged tool or material. The `combat_*` rows
             // (keyed moves frozen through a stroke, see app::character::showcase) stand in the same spot.
+            // `ability_<name>_<pct>`: one dwarf playing a sword ability, frozen that far through it, with its particles
+            // (see app::character::ability_preview), from far enough back that a crescent or a dash has room to cross.
+            // Open ground south of the village on seed 7, looking north.
+            n if n.starts_with("ability_") => (
+                Vec3::new(-6.0, ground + 3.6, 42.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.3,
+            ),
             n if n.starts_with("combat_") => (
                 Vec3::new(5.0, ground + 2.4, 17.0),
                 -std::f32::consts::FRAC_PI_2,
