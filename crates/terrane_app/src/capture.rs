@@ -635,7 +635,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // The sky and season views share the start view; their own arm keeps this list from conflicting.
             "time_panel" | "season_spring" | "season_summer" | "season_autumn"
             | "season_winter" | "sky_dawn" | "sky_noon" | "sky_golden" | "sky_dusk"
-            | "sky_night" => {
+            | "sky_night" | "weather_rain" | "weather_storm" | "weather_snow" | "weather_wet"
+            | "weather_cloudy" => {
                 // The capture presets are placed round the origin, which is the spawn on mainland seeds (seed 7 is one).
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view([0.0, 0.0], ground);
                 (Vec3::from_array(eye), yaw, pitch)
@@ -781,6 +782,30 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.3,
             ),
+            // Weather (app/weather.rs, rain.wgsl): inside the plaster cottage by day looking out of its north door into the
+            // rain (no rain indoors, rain beyond the door), and in front of the cottage (rain stops on the roof and eaves).
+            "weather_roof" => (
+                Vec3::new(16.5, ground + 1.0 + terrane_core::player::EYE_HEIGHT, 17.5),
+                -std::f32::consts::FRAC_PI_2,
+                -0.05,
+            ),
+            "weather_door" => (
+                Vec3::new(16.5, ground + 2.5, 3.0),
+                std::f32::consts::FRAC_PI_2,
+                0.05,
+            ),
+            // Over a broadleaf wood in the rain (the `leaves` canopy, seed 7): the rain stops on the leaf tops.
+            "weather_tree" => (Vec3::new(-220.0, 76.0, 82.0), 0.0, -0.25),
+            // Up over the plaza, facing away from the afternoon sun, where the rainbow stands (spring, 16:30).
+            "weather_rainbow" => {
+                let cal = orvale_core::seasons::calendar();
+                let sun = terrane_core::sky::WorldTime::at(&cal, 0, 12, 16.5).sun_dir(&cal);
+                (
+                    Vec3::new(0.0, ground + 16.0, 0.0),
+                    (-sun[2]).atan2(-sun[0]),
+                    0.12,
+                )
+            }
             // Inside the plaster cottage at night (door north, lit), with a cobble block in the right hand. The
             // room is lit by its own lantern and the window light, and the arm and held block stand in it. Checks that the
             // figure and hand take the same light as the walls (player-lighting thread).

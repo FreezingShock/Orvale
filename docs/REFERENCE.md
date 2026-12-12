@@ -94,6 +94,9 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_AMBIENT_RANGE` | `terrane_app/src/app/character.rs` | 0.2 to 1: scales the ring the ambient life spawns in (captures use 0.45 to bring it near the camera). |
 | `TERRANE_AMBIENT_LOG` | `terrane_app/src/app/character.rs` | Set: prints the ambient life counts every frame to stderr. |
 | `TERRANE_WIND` | `terrane_app/src/wind.rs` | `off` turns off the wind gusts, plant bending round bodies and leaf rattle (plants keep their old fixed sway). `TERRANE_TOUCH=off` turns off only the bending and the rattle. Capture suffixes: `+wind=<0..1.5>`, `+wt=<clock>`, `+push=x_y_z`, `+pushaim` (a body where the picture's middle meets the ground), `+rattle=x_y_z`. |
+| `TERRANE_WEATHER` | `terrane_app/src/app/weather.rs` | `off`: no weather at all (clear sky, no rain, snow, wet ground or rainbows), for benching and A/B shots. Rules: `docs/engine/WEATHER.md`. |
+| `TERRANE_RAIN_COLUMNS` | `terrane_app/src/app/frame.rs` | `off` keeps the weather's sky, fog, wet ground and sound but draws no falling rain or snow (the column pass, `rain.wgsl`). |
+| `TERRANE_RAIN_FX` | `terrane_app/src/app/weather.rs` | `off` drops the rain splashes, water rings and the drips under trees (particles). |
 | `TERRANE_WATER_LENS` | `terrane_app/src/water.rs` | `off` drops the waterline split and the wet lens after surfacing. |
 | `TERRANE_LEAF_SHELLS` | `terrane_app/src/mesh.rs` | `1` brings back the quality-3 inner leaf faces and offset shells. Off by default since 10 Dec (Nate's pick): leaves are holed faces plus angled leaf cards. The tuft experiment after Bushy Leaves Enhanced (Doomed_Artemis, MIT) was removed; see memory/sessions/2026-12-10-leaf-baseline.md. |
 | `TERRANE_LEAF_TRIM` | `terrane_app/src/gpu_cull.rs` | Leaf-range trim (default on, GPU culling path): a chunk whose box is more than 49 blocks from the eye draws only its leaf faces; between 29 and 49 blocks, faces and cards; nearer, also the inner planes. `0` draws every chunk's whole leaf range (A/B). |
@@ -237,6 +240,7 @@ Built-in presets (from `presets()` and the lists in `capture.rs`):
 | Far terrain | `far_view`, `desert_far`, `terraces`, `ring_water` |
 | Forest edge | `forest_edge` (close, the rim of a wood at seed 7 near (-70, -226)), `forest_edge_wide` (the same rim from higher up) |
 | Sea and water | `shore_band`, `waterline`, `sea_high`, `sea_high_noon`, `sea_high_back`, `sea_low`, `shelf_high`, `underwater`, `underwater_up`, `underwater_godrays` |
+| Weather | `weather_rain` (the spawn view in spring rain), `weather_storm`, `weather_snow` (winter), `weather_cloudy`, `weather_wet` (clear sky over soaked ground: puddles), `weather_roof` (inside the plaster cottage looking out of its door into the rain), `weather_door` (the cottage front in rain: none under the eaves), `weather_tree` (beside the plaza tree: dry under the canopy), `weather_rainbow` (facing away from the 16:30 sun). Any preset takes `+wx=<rain\|storm\|snow\|cloudy\|clear\|rainbow\|wet>`; captures are clear unless asked. |
 | Plants | `plants_meadow`, `plants_forest`, `plants_autumn`, `plants_pine`, `plants_highland`, `plants_steppe`, `plants_desert`, `plants_snow` |
 
 Rule (from `docs/WORKFLOW.md`): a PR that changes how the game looks adds a preset for that feature, runs the

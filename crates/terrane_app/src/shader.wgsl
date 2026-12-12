@@ -254,8 +254,15 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     let n = normals[min(face, 5u)];
     let cell = hash3(floor(in.world - n * 0.5));
     var base = surf.rgb;
-    if (seasonal == 1u) { base = mix(base, season_albedo(base, max(n.y, 0.0), leaf, cell), surf.turf); }
-    if (seasonal == 2u) { base = mix(base, winter_albedo(base, max(n.y, 0.0), leaf, cell), surf.turf); }
+    // Can the sky reach this face? Under a roof, a tree or an overhang it takes no snow, no wet and no rain
+    // (rain_grid.rs). The cell in front of the face is the one tested.
+    // Only looked up when something depends on it (wet ground, settled snow, winter), so a dry day pays nothing.
+    var open = 1.0;
+    if (g.weather.w + g.wx.y + g.season.w > 0.001) { open = sky_open(in.world + n * 0.5); }
+    let top_open = max(n.y, 0.0) * open;
+    if (seasonal == 1u) { base = mix(base, season_albedo(base, top_open, leaf, cell), surf.turf); }
+    if (seasonal == 2u) { base = mix(base, winter_albedo(base, top_open, leaf, cell), surf.turf); }
+    base = weather_albedo(base, n, leaf, cell, open, in.world);
     // A few percent of per-block brightness jitter so big flat areas do not look like plastic.
     let albedo = base * brighten * (0.955 + 0.09 * cell);
     // Side faces were darkened too much (up to 15%), which drew a hard dark line along each terrace step.
@@ -285,9 +292,76 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
         // Glowing texels (ore, crystal, a lamp's panel) give their own light on top of what reaches them.
         + base * surf.glow * 0.7;
     lit = lamp_shoulder(lit, lamp.r);
+    lit += wet_sheen(n, open, leaf, in.world);
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
     // Fog fades into the sky color in this direction, which turns far hills into silhouettes.
     return vec4<f32>(sky_fog(lit, in.world), 1.0);
+}
+
+// ---------------------------------------------------------------- weather on surfaces
+// Settled snow and wet ground, only where the sky reaches (`open`). Snow settles on tops and, thinner, on leaves; wet
+// darkens tops fully and the weather side of walls a little.
+fn weather_albedo(rgb: vec3<f32>, n: vec3<f32>, leaf: f32, cell: f32, open: f32, world: vec3<f32>) -> vec3<f32> {
+    var c = rgb;
+    let cover = g.wx.y * open;
+    if (cover > 0.001) {
+        // Snow settles in patches first, then fills in: each block's cell hash decides when it whitens.
+        let top = smoothstep(0.35, 0.8, n.y);
+        let patchy = smoothstep(cell * 0.6, cell * 0.6 + 0.4, cover);
+        let snow = vec3<f32>(0.93, 0.95, 1.0) * (0.96 + 0.04 * cell);
+        c = mix(c, snow, max(top, leaf * 0.5 * max(n.y, 0.3)) * patchy);
+    }
+    let wet = g.weather.w * open * (1.0 - g.wx.y);
+    if (wet > 0.001) {
+        // Puddles darken most: standing water over the ground reads as a deeper, glassy patch.
+        let k = wet * (max(n.y, 0.0) * 0.30 + (1.0 - abs(n.y)) * 0.10) * (1.0 - leaf * 0.4) + puddle(world, n, leaf) * 0.22 * open;
+        c = c * (1.0 - k);
+        // A wet surface is a little more saturated.
+        let lum = dot(c, vec3<f32>(0.3, 0.55, 0.15));
+        c = mix(c, mix(vec3<f32>(lum), c, 1.15), wet * 0.5);
+    }
+    return c;
+}
+// Puddles: low spots on open tops gather water once the ground is soaked, and mirror the sky (with rain rings while
+// it rains). Everywhere wet gets a faint sheen toward the sky.
+fn wet_sheen(n: vec3<f32>, open: f32, leaf: f32, world: vec3<f32>) -> vec3<f32> {
+    let wet = g.weather.w * open * (1.0 - g.wx.y);
+    if (wet <= 0.01 || n.y < 0.5 || g.cam.w > 0.5) { return vec3<f32>(0.0); }
+    let v = normalize(world - g.cam.xyz);
+    let r = reflect(v, n);
+    let fres = pow(1.0 - max(dot(-v, n), 0.0), 4.0);
+    let sky = sky_color(normalize(vec3<f32>(r.x, max(r.y, 0.02), r.z)));
+    let pud = puddle(world, n, leaf) * open;
+    var ring = 0.0;
+    if (pud > 0.0 && g.weather.x > 0.02) { ring = rain_rings(world.xz, g.sky_time.z) * g.weather.x; }
+    let sheen = wet * (0.015 + 0.16 * fres) * (1.0 - leaf * 0.6);
+    return sky * (sheen + pud * (0.05 + 0.28 * fres)) + vec3<f32>(0.85, 0.88, 1.0) * ring * 0.08 * pud;
+}
+// How much standing water lies on this face, 0 to 1: upward faces only, once the ground is soaked. The shapes are a
+// slow value noise on the block grid, snapped to the 1/16 pixel grid like the block art.
+fn puddle(world: vec3<f32>, n: vec3<f32>, leaf: f32) -> f32 {
+    let wet = g.weather.w * (1.0 - g.wx.y);
+    if (wet <= 0.5 || n.y < 0.5) { return 0.0; }
+    let px = floor(world.xz * 16.0) / 16.0;
+    return smoothstep(0.70, 0.75, avn(px * 0.23 + 3.7)) * smoothstep(0.55, 0.9, wet) * (1.0 - leaf);
+}
+// Rings spreading from rain drops on still water or a puddle: one drop per cell of a 0.7-block grid, each at its
+// own moment, its ring growing and fading over half a second. Pixel-snapped so it reads as art, not a smear.
+fn rain_rings(p0: vec2<f32>, t: f32) -> f32 {
+    let p = floor(p0 * 16.0) / 16.0;
+    var a = 0.0;
+    for (var k = 0; k < 2; k++) {
+        let q = p / 0.7 + vec2<f32>(f32(k) * 0.37, f32(k) * 0.61);
+        let id = floor(q);
+        let f = fract(q);
+        let h = ah21(id + f32(k) * 13.1);
+        let phase = fract(t * 1.6 + h * 7.0);
+        let c = vec2<f32>(ah21(id + 2.3), ah21(id + 5.9)) * 0.6 + 0.2;
+        let d = length(f - c);
+        let r = phase * 0.45;
+        a = max(a, (1.0 - smoothstep(0.0, 0.05, abs(d - r))) * (1.0 - phase));
+    }
+    return a;
 }
 
 // ---------------------------------------------------------------- connected ground
@@ -564,20 +638,6 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
     if (g.cam.w > 0.5) { return vec4<f32>(under_color(d, 0.0), 1.0); }
     let jitter = fract(sin(dot(in.clip.xy, vec2<f32>(12.9898, 78.233))) * 43758.5453);
     return vec4<f32>(sky_full(d, px_per_rad(), jitter), 1.0);
-}
-
-// Weather overlay: falling snow in winter, drawn over the world with alpha blending. g.tint.w carries no snow;
-// the amount comes from the season and the day's overcast.
-@fragment
-fn fs_snow(in: SkyOut) -> @location(0) vec4<f32> {
-    if (g.cam.w > 0.5) { discard; }
-    let d = normalize(g.fwd.xyz + in.ndc.x * g.right.w * g.right.xyz + in.ndc.y * g.up.w * g.up.xyz);
-    let w = weather();
-    let amount = smoothstep(0.35, 0.85, g.season.w) * clamp(w.w * 1.6 + w.x * 0.5, 0.0, 1.0);
-    let a = snowfall(d, amount, px_per_rad());
-    if (a <= 0.003) { discard; }
-    let c = mix(vec3<f32>(0.62, 0.64, 0.82), vec3<f32>(0.96, 0.97, 1.0), daylight());
-    return vec4<f32>(c, a * 0.85);
 }
 
 // Target outline: one flat colour (the Orvale cream), drawn as lines over the world. No lighting, no fog.

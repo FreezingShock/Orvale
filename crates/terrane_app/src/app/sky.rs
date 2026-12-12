@@ -251,8 +251,20 @@ impl App {
             .sky
             .watch_biome(dt, || terrain.column(p.x as i32, p.z as i32, 0).biome)
         {
+            self.weather.set_biome(biome);
             self.observe_biome(biome);
         }
+        let sun_y = self.sky.time.sun_dir(&self.sky.cal)[1];
+        self.weather
+            .step(dt, &self.sky.cal, self.seed, self.sky.time, sun_y, running);
+        // The weather drives the one wind field the plants, leaves and rain all read. A capture holds its own wind.
+        if let (Some((heading, strength)), true) =
+            (self.weather.wind_field(), self.capture.is_none())
+        {
+            self.wind.set_heading(heading);
+            self.wind.set_strength(strength);
+        }
+        self.weather_fx(dt);
     }
 
     /// Capture presets for the sky. Each sets the clock before its shot; `+h=<hour>` and `+d=<day of year>`
@@ -283,10 +295,24 @@ impl App {
             "season_winter" | "plants_winter" => Some((3, 12, 13.0)),
             "plants_night" => Some((2, 4, 23.0)),
             "time_panel" => Some((2, 12, 16.8)),
+            "weather_rain" | "weather_storm" | "weather_roof" | "weather_door" | "weather_tree"
+            | "weather_wet" | "weather_cloudy" => Some((0, 12, 14.0)),
+            "weather_snow" => Some((3, 12, 13.0)),
+            "weather_rainbow" => Some((0, 12, 16.5)),
             _ => None,
         };
-        // Every capture holds its clock still; the default is the start of a new world.
+        // Every capture holds its clock still; the default is the start of a new world. The weather holds clear
+        // unless the preset asks (`+wx=rain`, `storm`, `snow`, `cloudy`, `rainbow`, `wet`, or a `weather_*` preset).
         self.sky.frozen = true;
+        self.weather.set_preset(match base {
+            "weather_rain" | "weather_roof" | "weather_door" | "weather_tree" => "rain",
+            "weather_storm" => "storm",
+            "weather_snow" => "snow",
+            "weather_rainbow" => "rainbow",
+            "weather_wet" => "wet",
+            "weather_cloudy" => "cloudy",
+            _ => "clear",
+        });
         self.sky.time = seasons::start();
         if let Some((s, d, h)) = preset {
             self.sky.time = WorldTime::at(&self.sky.cal, s, d, h);
@@ -295,6 +321,9 @@ impl App {
             // `+night` is 23:00 of the same night as the night presets, whatever the base preset is.
             if part == "night" {
                 self.sky.time = WorldTime::at(&self.sky.cal, 2, 4, 23.0);
+            }
+            if let Some(w) = part.strip_prefix("wx=") {
+                self.weather.set_preset(w);
             }
             if let Some(h) = part.strip_prefix("h=").and_then(|v| v.parse::<f64>().ok()) {
                 self.sky.time.set_hour(h);
@@ -869,8 +898,8 @@ mod tests {
         // atmosphere.wgsl's Globals: two mat4 (128 bytes), 12 ring vec4 (192), 16 lamps (256), 11 vec4 (176),
         // then the lantern
         // occupancy: 256 vec4<u32> (4096), the grid corner (16), then the wind (16) and the touch bodies and shake
-        // (5 vec4, 80).
-        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 4960);
+        // (5 vec4, 80); the weather's three vec4 (48) and the rain grid's 288 vec4<u32> (4608).
+        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 9616);
     }
 
     #[test]

@@ -28,7 +28,7 @@ use terrane_core::block::AIR;
 use terrane_core::registry::Material;
 use voices::Touch;
 
-pub use ambient::{scan, Ambience, Bed, Scene, Spot, Surround};
+pub use ambient::{scan, Ambience, Bed, Scene, Spot, Surround, WeatherScene};
 pub use creatures::Creature;
 pub use events::{sound_for, Event};
 pub use steps::{Cue, Footsteps, Gait};
@@ -222,8 +222,8 @@ const K_WHOOSH: usize = 106;
 const K_SPLASH: usize = 107;
 const K_UI: usize = 112;
 const K_BED: usize = 160;
-const K_SPOT: usize = 168;
-const K_CREATURE: usize = 178;
+const K_SPOT: usize = 172;
+const K_CREATURE: usize = 184;
 
 impl Sound {
     /// Which sound this is. Two sounds with the same key are the same sound, for the limits in `limit`.
@@ -551,7 +551,7 @@ const BODY_NAMES: [&str; 5] = [
 ];
 
 /// The ambience, by catalogue name: beds in `Bed::ALL` order, then spots in `Spot::ALL` order.
-const BED_NAMES: [&str; 7] = [
+const BED_NAMES: [&str; 10] = [
     "ambient_wind",
     "ambient_gale",
     "ambient_leaves",
@@ -559,8 +559,11 @@ const BED_NAMES: [&str; 7] = [
     "ambient_cave",
     "ambient_underwater",
     "ambient_falls",
+    "ambient_rain",
+    "ambient_rain_roof",
+    "ambient_rain_leaves",
 ];
-const SPOT_NAMES: [&str; 9] = [
+const SPOT_NAMES: [&str; 11] = [
     "ambient_trill",
     "ambient_whistle",
     "ambient_song",
@@ -570,6 +573,8 @@ const SPOT_NAMES: [&str; 9] = [
     "ambient_woodpecker",
     "ambient_gull",
     "ambient_drip",
+    "ambient_eave_drip",
+    "ambient_thunder",
 ];
 
 /// Every catalogue name of a kind that is `prefix_` and a word, for each word.

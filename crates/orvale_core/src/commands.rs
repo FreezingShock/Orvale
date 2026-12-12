@@ -243,6 +243,45 @@ pub const SEASONS: &[Choice] = &[
         blurb: "Snow, bare branches, aurora",
     },
 ];
+/// The `/weather` choices.
+pub const WEATHERS: &[Choice] = &[
+    Choice {
+        value: "clear",
+        blurb: "Sun and open sky",
+    },
+    Choice {
+        value: "cloudy",
+        blurb: "Grey and soft, no rain",
+    },
+    Choice {
+        value: "rain",
+        blurb: "A steady, cozy rain",
+    },
+    Choice {
+        value: "storm",
+        blurb: "Heavy rain, wind and thunder",
+    },
+    Choice {
+        value: "snow",
+        blurb: "Falling snow (rain where it never snows)",
+    },
+    Choice {
+        value: "auto",
+        blurb: "Let the seasons choose again",
+    },
+];
+const WEATHER_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "weather",
+        kind: Arg::Choice(WEATHERS),
+        optional: true,
+    },
+    ArgSpec {
+        name: "hours",
+        kind: Arg::Whole,
+        optional: true,
+    },
+];
 const TIME_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "when",
     kind: Arg::Choice(TIMES),
@@ -334,6 +373,11 @@ pub const SPECS: &[Spec] = &[
         args: SEASON_ARGS,
     },
     Spec {
+        name: "weather",
+        summary: "Show the weather or set it (for some game hours)",
+        args: WEATHER_ARGS,
+    },
+    Spec {
         name: "clear",
         summary: "Empty the chat",
         args: &[],
@@ -369,6 +413,12 @@ pub enum Action {
     Season {
         season: u32,
         day: u32,
+    },
+    /// Show the weather (None), give it back to the seasons (`auto`), or hold a kind for some game hours (None:
+    /// until changed).
+    Weather {
+        kind: Option<String>,
+        hours: Option<u32>,
     },
     /// Move to this world's home point. Nothing happens if none is set.
     Home,
@@ -515,6 +565,27 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
         }
         ("season", [Value::Choice(name)]) => season(name, 1)?,
         ("season", [Value::Choice(name), Value::Whole(day)]) => season(name, *day)?,
+        ("weather", []) => Action::Weather {
+            kind: None,
+            hours: None,
+        },
+        ("weather", [Value::Choice(k)]) => Action::Weather {
+            kind: Some(k.to_string()),
+            hours: None,
+        },
+        ("weather", [Value::Choice(k), Value::Whole(h)]) => {
+            if !(1..=240).contains(h) {
+                return Err(Error::Bad {
+                    arg: "hours",
+                    text: h.to_string(),
+                    want: "from 1 to 240".to_string(),
+                });
+            }
+            Action::Weather {
+                kind: Some(k.to_string()),
+                hours: Some(*h as u32),
+            }
+        }
         ("help", []) => Action::Say(help(None)),
         ("help", [Value::Command(name)]) => Action::Say(help(Some(*name))),
         // The table and this match agree; a mismatch is a bug in the table, not in what the player typed.

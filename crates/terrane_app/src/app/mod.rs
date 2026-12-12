@@ -35,6 +35,7 @@ mod sky;
 mod splash;
 mod swings;
 mod switcher;
+mod weather;
 
 use crate::capture::Capture;
 
@@ -118,6 +119,10 @@ struct App {
     collision: crate::player::Collision,
     /// The blocks around the camera that stop lantern light, packed for the shaders. See `light_grid`.
     light: crate::light_grid::LightGrid,
+    /// The top of what stops rain over each column around the camera, packed for the shaders. See `rain_grid`.
+    rain: crate::rain_grid::RainGrid,
+    /// Rain, snow, cloud, wind, wet ground and rainbows, eased from the world clock. See `app/weather.rs`.
+    weather: weather::Weather,
     /// Each lantern's fade in and out, so its light eases in and out instead of snapping. See `render::LampFade`.
     lamp_fade: crate::render::LampFade,
     /// True until the body is set down on the ground under the spawn (see `App::update_player`).
@@ -390,6 +395,11 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         },
         collision: Default::default(),
         light: Default::default(),
+        rain: Default::default(),
+        weather: weather::Weather::new(
+            orvale_core::seasons::climate(),
+            orvale_core::seasons::weather_local,
+        ),
         lamp_fade: Default::default(),
         spawn_settle: true,
         back: None,
@@ -809,6 +819,7 @@ impl App {
         // The new world's chunks are not here yet; the body waits for the chunk under its feet.
         self.collision = Default::default();
         self.light.mark_dirty();
+        self.rain.mark_dirty();
         self.spawn_settle = true;
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.ring.start();
