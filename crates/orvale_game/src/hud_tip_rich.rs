@@ -119,6 +119,8 @@ pub struct Rich {
     icons: Vec<(usize, &'static Glyph, [u8; 3])>,
     /// Characters in the text, for a typing reveal.
     pub chars: usize,
+    /// The box width the text is centred in, when it was laid out centred.
+    centred_in: Option<f32>,
 }
 
 impl Rich {
@@ -137,8 +139,24 @@ pub fn rich(
     base: [u8; 3],
     reveal: Option<usize>,
 ) -> Rich {
+    rich_aligned(p, src, size, wrap_w, base, reveal, false)
+}
+
+/// `rich`, with every line centred in `wrap_w` when `centred`. Draw it at the box's left edge.
+pub fn rich_aligned(
+    p: &Painter,
+    src: &str,
+    size: f32,
+    wrap_w: f32,
+    base: [u8; 3],
+    reveal: Option<usize>,
+    centred: bool,
+) -> Rich {
     let mut job = LayoutJob::default();
     job.wrap.max_width = wrap_w;
+    if centred {
+        job.halign = egui::Align::Center;
+    }
     let mut icons = Vec::new();
     let mut n = 0usize;
     let shown = reveal.unwrap_or(usize::MAX);
@@ -211,11 +229,17 @@ pub fn rich(
         galley: p.layout_job(job),
         icons,
         chars: n,
+        centred_in: centred.then_some(wrap_w),
     }
 }
 
 /// Draws `r` from `at`: the text, then each icon whose word has been revealed, just left of its word.
 pub fn paint(p: &Painter, at: Pos2, r: &Rich, reveal: Option<usize>) {
+    // Centred text is placed by its own rectangle, so it sits in the middle of its box whichever side egui anchors.
+    let at = match r.centred_in {
+        Some(w) => pos2(at.x + w / 2.0 - r.galley.rect.center().x, at.y),
+        None => at,
+    };
     p.galley(at, r.galley.clone(), Color32::WHITE);
     let shown = reveal.unwrap_or(usize::MAX);
     for (idx, glyph, rgb) in &r.icons {

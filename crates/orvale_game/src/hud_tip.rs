@@ -33,6 +33,8 @@ pub static ITEM_TIPS: ItemTips = ItemTips;
 
 /// The tooltip's layout, in egui points: a sharp panel of this width, with these paddings, lines and tags.
 const TIP_WIDTH: f32 = 264.0;
+/// The width of a tooltip that holds rich sections (level plate, tiers, chips).
+const BLOCKS_WIDTH: f32 = 312.0;
 const TIP_PAD: f32 = 14.0;
 const TIP_NAME_SIZE: f32 = 22.0;
 const TIP_LINE_SIZE: f32 = terrane_app::menu::tooltip::LINE_SIZE;
@@ -43,8 +45,6 @@ const STAT_ROW_H: f32 = terrane_app::menu::tooltip::ROW_H;
 const TIP_HEAD_ICON: f32 = 48.0;
 const TIP_HEAD_H: f32 = TIP_HEAD_ICON;
 /// The set bonus label's column (centred "2 PIECES" / "4 PIECES") and the set labels' text size.
-const SET_LABEL_COL: f32 = 76.0;
-const TIP_SET_SIZE: f32 = 12.5;
 const TIP_HEAD_NAME: f32 = 16.0;
 const TIP_HEAD_CUT: f32 = 6.0;
 /// How far the tooltip sits from the pointer.
@@ -167,7 +167,7 @@ fn draw_tip(
     stack: &Stack,
     c: &orvale_core::gameplay::tip::Content,
     pointer: Pos2,
-    profile: Option<&Profile>,
+    _profile: Option<&Profile>,
 ) {
     let rar = rarity::of(stack).colour();
     let screen = ctx.content_rect();
@@ -181,10 +181,11 @@ fn draw_tip(
     } else {
         8.0 + c.stat_lines.len() as f32 * STAT_ROW_H
     };
-    let set_h = c.set.as_ref().map_or(0.0, |s| {
-        10.0 + TIP_LINE_H + STAT_ROW_H * s.rows.len() as f32
-    });
     let text_w = width - 2.0 * TIP_PAD;
+    let top = crate::hud_tip_blocks::Layout::new(&p, &c.top, text_w);
+    let mid = crate::hud_tip_blocks::Layout::new(&p, &c.blocks, text_w);
+    let set_l = crate::hud_tip_blocks::Layout::new(&p, &c.set_blocks, text_w);
+    let set_h = set_l.height;
     let expand = ability_expand(ctx, c);
     let sections = Sections::new(&p, c, text_w, expand);
     // The enchant block: centred caps names with rarity level badges; each effect follows while Shift is held.
@@ -193,8 +194,13 @@ fn draw_tip(
     let enchants =
         crate::hud_tip_enchants::Block::new(&p, &c.enchants, text_w, TIP_LINE_SIZE, shift);
     let enchants_h = enchants.height;
-    let lines_h =
-        stats_h + enchants_h + c.lines.len() as f32 * TIP_LINE_H + set_h + sections.height();
+    let lines_h = top.height
+        + stats_h
+        + enchants_h
+        + c.lines.len() as f32 * TIP_LINE_H
+        + mid.height
+        + set_h
+        + sections.height();
     // The header's gap is only needed when lines follow it; a header-only tooltip ends at its pills, not below them.
     let head_gap = if lines_h > 0.0 { 10.0 } else { 0.0 };
     let height = TIP_PAD + TIP_HEAD_H + head_gap + lines_h + TIP_PAD;
@@ -206,6 +212,8 @@ fn draw_tip(
     if at.y + height > screen.bottom() {
         at.y = pointer.y - TIP_OFFSET - height;
     }
+    // A tall tooltip (a companion, a set) never starts above the screen.
+    at.y = at.y.max(screen.top() + 4.0);
     let r = Rect::from_min_size(at, vec2(width, height));
     let stat_w = width - 2.0 * TIP_PAD;
 
@@ -218,6 +226,8 @@ fn draw_tip(
     let mut y = r.top() + TIP_PAD;
     header(&p, x, y, stack, &c.name, rarity::of(stack));
     y += TIP_HEAD_H + if lines_h > 0.0 { 10.0 } else { 0.0 };
+    top.paint(&p, x, y, stat_w);
+    y += top.height;
     if !c.stat_lines.is_empty() {
         p.line_segment(
             [pos2(x, y + 2.0), pos2(x + stat_w, y + 2.0)],
@@ -233,7 +243,8 @@ fn draw_tip(
             .iter()
             .filter(|part| part.stat == *stat)
             .collect();
-        let amount = amount_segments(*stat, *value, &parts);
+        let max = c.stat_max.iter().find(|(s, _)| s == stat).map(|(_, v)| *v);
+        let amount = amount_segments(*stat, *value, &parts, max);
         stat_row(
             &p,
             x,
@@ -259,53 +270,11 @@ fn draw_tip(
         );
         y += TIP_LINE_H;
     }
-    // The armour set's section: a rule, the set's name in its own colour, then each bonus row. The piece count is
-    // gold on every set, and the attribute it raises shows in that attribute's colour, with its icon.
-    if let Some(section) = &c.set {
-        p.line_segment(
-            [pos2(x, y + 3.0), pos2(x + stat_w, y + 3.0)],
-            Stroke::new(1.0_f32, colour(theme::RULE)),
-        );
-        y += 10.0;
-        p.text(
-            pos2(x, y),
-            Align2::LEFT_TOP,
-            set_title(section, profile),
-            body(TIP_SET_SIZE),
-            colour(orvale_core::stats::set_colour(section.key)),
-        );
-        y += TIP_LINE_H;
-        for row in section.rows {
-            // The piece label is centred in a fixed column, so every bonus's icon and name line up under it.
-            let label = format!("{} PIECES", row.pieces);
-            p.text(
-                pos2(x + SET_LABEL_COL / 2.0, y),
-                Align2::CENTER_TOP,
-                &label,
-                body(TIP_SET_SIZE),
-                colour(theme::GLOW),
-            );
-            let info = row.stat.info();
-            let icon_x = x + SET_LABEL_COL + 4.0;
-            let stat_colour = colour(orvale_core::profile_page::tint(info.name));
-            let amount = vec![(
-                orvale_core::stats::amount_text(row.stat, row.amount),
-                stat_colour,
-            )];
-            stat_row(
-                &p,
-                icon_x,
-                y,
-                row.stat.icon(),
-                icon_x + 22.0,
-                info.name,
-                stat_colour,
-                &amount,
-                x + stat_w,
-            );
-            y += STAT_ROW_H;
-        }
-    }
+    // Reforge, perks, family, book, station and bedding sections, then the set's tiers.
+    mid.paint(&p, x, y, stat_w);
+    y += mid.height;
+    set_l.paint(&p, x, y, stat_w);
+    y += set_l.height;
     sections.paint(&p, x, y, stat_w, rarity::of(stack));
 }
 
@@ -317,7 +286,7 @@ struct Sections {
     ability: Option<AbilityLayout>,
     /// How many abilities the item has, for the header's "Ability" or "Abilities".
     ability_count: usize,
-    lore: Option<std::sync::Arc<egui::Galley>>,
+    lore: Option<crate::hud_tip_rich::Rich>,
 }
 
 struct AbilityLayout {
@@ -430,11 +399,11 @@ fn thousands(n: u64) -> String {
 
 const SOCKET: f32 = 28.0;
 const SOCKET_GAP: f32 = 10.0;
-const SECTION_RULE_H: f32 = 22.0;
+pub(crate) const SECTION_RULE_H: f32 = 22.0;
 /// The ability name's gold (chat `&6`), shared by the name and its icon.
 const ABILITY_GOLD: [u8; 3] = [0xFF, 0xAA, 0x00];
 /// Key cap height, and the pixel font size inside it.
-const CAP_H: f32 = 18.0;
+pub(crate) const CAP_H: f32 = 18.0;
 const CAP_FONT: f32 = 22.0;
 
 /// The trigger's key cap text: the key bound to the sword ability right now (rebinding updates it), or the trigger
@@ -449,7 +418,7 @@ fn trigger_label(a: &orvale_core::gameplay::tip::Ability) -> String {
 }
 
 /// Width of a key cap holding `text`.
-fn cap_w(p: &Painter, text: &str) -> f32 {
+pub(crate) fn cap_w(p: &Painter, text: &str) -> f32 {
     let g = p.layout_no_wrap(
         text.to_string(),
         terrane_app::menu::look::number_font(CAP_FONT),
@@ -459,7 +428,7 @@ fn cap_w(p: &Painter, text: &str) -> f32 {
 }
 
 /// A key cap: a dark plate with a lit top edge and a darker base, its label in the pixel font. Returns its width.
-fn keycap(p: &Painter, left: Pos2, text: &str, ink: [u8; 3], edge: [u8; 3]) -> f32 {
+pub(crate) fn keycap(p: &Painter, left: Pos2, text: &str, ink: [u8; 3], edge: [u8; 3]) -> f32 {
     let w = cap_w(p, text);
     let r = Rect::from_min_size(left, vec2(w, CAP_H));
     p.rect_filled(r, 2.0, colour(mix(edge, [16, 16, 26], 0.8)));
@@ -536,10 +505,9 @@ impl Sections {
             }),
             reveal: ex.reveal,
         });
-        let lore = c
-            .lore
-            .as_ref()
-            .map(|l| tagged_galley(p, l, TIP_LINE_SIZE, wrap_w, theme::FAINT));
+        let lore = c.lore.as_ref().map(|l| {
+            crate::hud_tip_rich::rich_aligned(p, l, TIP_LINE_SIZE, wrap_w, theme::FAINT, None, true)
+        });
         Self {
             gems: c.gems.clone(),
             ability_count: ability.is_some() as usize,
@@ -560,7 +528,7 @@ impl Sections {
             }
         }
         if let Some(l) = &self.lore {
-            h += 6.0 + l.size().y;
+            h += 6.0 + l.height();
         }
         h
     }
@@ -627,7 +595,7 @@ impl Sections {
             }
         }
         if let Some(l) = &self.lore {
-            p.galley(pos2(x, y + 6.0), l.clone(), Color32::WHITE);
+            crate::hud_tip_rich::paint(p, pos2(x, y + 6.0), l, None);
         }
     }
 }
@@ -814,6 +782,7 @@ fn cached_tip_width(
     if let Some(set) = &c.set {
         set.key.hash(&mut h);
     }
+    (c.top.len(), c.blocks.len(), c.set_blocks.len()).hash(&mut h);
     for chip in &c.enchants {
         (&chip.name, &chip.level).hash(&mut h);
     }
@@ -878,42 +847,19 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
             .iter()
             .filter(|part| part.stat == *stat)
             .collect();
-        let amount_w: f32 = amount_segments(*stat, *value, &parts)
+        let max = c.stat_max.iter().find(|(s, _)| s == stat).map(|(_, v)| *v);
+        let amount_w: f32 = amount_segments(*stat, *value, &parts, max)
             .iter()
             .map(|(text, _)| text_w(text))
             .sum();
         let row_w = TIP_PAD + 22.0 + text_w(stat.info().name) + 36.0 + amount_w + TIP_PAD;
         need = need.max(row_w);
     }
-    if let Some(section) = &c.set {
-        for row in section.rows {
-            let amount = orvale_core::stats::amount_text(row.stat, row.amount);
-            // The name, then at least a short leader of dots, then the amount: a row never runs into its value.
-            let row_w = TIP_PAD
-                + SET_LABEL_COL
-                + 4.0
-                + 22.0
-                + text_w(row.stat.info().name)
-                + 22.0
-                + text_w(&amount)
-                + TIP_PAD;
-            need = need.max(row_w);
-        }
+    // Sections with plates, cells and chips read better a little wider than a bare stat tooltip.
+    if !c.top.is_empty() || !c.blocks.is_empty() || !c.set_blocks.is_empty() {
+        need = need.max(BLOCKS_WIDTH);
     }
     need.max(TIP_WIDTH).ceil()
-}
-
-/// The set's header: its name, and the worn count when the tooltip knows the profile, e.g. `SLATE (2/4)`.
-fn set_title(section: &orvale_core::stats::SetSection, profile: Option<&Profile>) -> String {
-    let name = section.name.to_uppercase();
-    match profile {
-        Some(p) => format!(
-            "{name} ({}/{})",
-            orvale_core::stats::worn_in_set(p, section.key),
-            orvale_core::stats::SET_PIECES
-        ),
-        None => name,
-    }
 }
 
 /// The amount of a stat row as coloured segments: the total in the stat's colour, then the bracketed parts when a
@@ -922,11 +868,19 @@ fn amount_segments(
     stat: orvale_core::stats::Stat,
     value: f32,
     parts: &[&orvale_core::stats::Part],
+    max: Option<f32>,
 ) -> Vec<(String, Color32)> {
     use orvale_core::stats::{amount_text, source_colour, Source};
     let tint = colour(orvale_core::profile_page::tint(stat.info().name));
     let total = amount_text(stat, value);
     let mut out: Vec<(String, Color32)> = Vec::new();
+    // A companion's stat shows its top value first, dim, so the player sees what levelling buys.
+    if let Some(m) = max {
+        out.push((
+            format!("[max {}] ", amount_text(stat, m)),
+            colour([0x6B, 0x6F, 0x93]),
+        ));
+    }
     // A stat with more than one part shows each part before the total, in its source's colour: a base or item line in
     // square brackets, a reforge bonus in round brackets. A stat with one part shows its total alone.
     if parts.len() > 1 {

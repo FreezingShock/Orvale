@@ -6,6 +6,8 @@ use super::inventory::Stack;
 use super::item::{Gear, Layer};
 use super::kind;
 use super::recipe;
+use super::tip_blocks as blocks;
+pub use super::tip_blocks::Block;
 
 /// What a tooltip says about one stack: its name, its lines, its tags, and its footer.
 pub struct Content {
@@ -30,6 +32,15 @@ pub struct Content {
     pub ability: Option<Ability>,
     /// A flavour line under the ability. None = no lore.
     pub lore: Option<String>,
+    /// Sections drawn above the stat rows (a companion's level banner).
+    pub top: Vec<Block>,
+    /// Sections drawn under the stats and enchants: reforge, companion perks, talisman family, book, station, bedding.
+    pub blocks: Vec<Block>,
+    /// The armour set's tiers (1PC, 2PC, 4PC), lit by how many pieces are worn. `content_for` refills them for a
+    /// profile.
+    pub set_blocks: Vec<Block>,
+    /// A dim "[max +60]" beside a stat's amount: companions show what levelling buys.
+    pub stat_max: Vec<(crate::stats::Stat, f32)>,
 }
 
 /// An item ability: a name with its trigger, a description, and an optional cooldown, mana cost and damage. Text uses
@@ -73,6 +84,10 @@ pub fn content(stack: &Stack) -> Option<Content> {
                 gems: Vec::new(),
                 ability: None,
                 lore: None,
+                top: Vec::new(),
+                blocks: material_blocks(key),
+                set_blocks: Vec::new(),
+                stat_max: Vec::new(),
             })
         }
         Stack::Gear(gear) => gear_content(gear, footer),
@@ -85,6 +100,10 @@ pub fn content(stack: &Stack) -> Option<Content> {
 pub fn content_for(stack: &Stack, profile: Option<&super::profile::Profile>) -> Option<Content> {
     let mut c = content(stack)?;
     if let Stack::Gear(gear) = stack {
+        if let (Some(section), Some(p)) = (&c.set, profile) {
+            let worn = crate::stats::worn_in_set(p, section.key);
+            c.set_blocks = set_blocks_for(gear.item, Some(section), worn);
+        }
         if let Some(comp) = super::companion::of(gear.item) {
             companion_section(&mut c, comp, profile);
         }
@@ -118,26 +137,29 @@ fn companion_section(
     }
     c.stat_lines = lines;
     c.stat_parts = parts;
-    c.lines.push(format!(
-        "Level {level} of {MAX_LEVEL}, fed by {} XP",
-        comp.skill.name()
-    ));
-    for perk in comp.perks {
-        let state = if level >= perk.level { "" } else { " (locked)" };
-        c.lines.push(format!(
-            "Lv {}: {} +{} {}{state}",
-            perk.level,
-            perk.name,
-            crate::stats::amount_text(perk.stat, perk.amount).trim_start_matches('+'),
-            perk.stat.info().name
-        ));
+    // The level banner above the stats, the perks under them, and each stat's top value beside it.
+    let xp = profile.map_or(0, |p| p.companions.xp_of(comp.key));
+    c.top = blocks::companion_banner(comp, level, xp);
+    c.top.insert(
+        0,
+        Block::Chips(vec![blocks::chip(
+            format!("{} XP", comp.skill.name()),
+            Some("E029"),
+            crate::chat_palette::Chat::Aqua.rgb(),
+        )]),
+    );
+    // Each stat's value at the top level, perks included, summed per stat like the lines above.
+    for (stat, value, _) in companion::lines_at(comp, MAX_LEVEL) {
+        match c.stat_max.iter_mut().find(|(s, _)| *s == stat) {
+            Some((_, v)) => *v += value,
+            None => c.stat_max.push((stat, value)),
+        }
     }
+    let shown = c.stat_lines.clone();
+    c.stat_max
+        .retain(|(s, _)| shown.iter().any(|(t, _)| t == s));
     let side = profile.is_some_and(|p| p.companions.active_key() == Some(comp.key));
-    c.lines.push(if side {
-        "At your side: its stats count.".to_string()
-    } else {
-        "Put it in the Companions pen and pick it.".to_string()
-    });
+    c.blocks = blocks::companion_perks(comp, level, side);
     c.tags.push(comp.skill.name().to_uppercase());
     c.lore = Some(comp.lore.to_string());
 }
@@ -158,8 +180,12 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
     }
     // Tags are the extra labels under the header. The header keeps only the rarity and the type, so no tier tag.
     let mut tags = Vec::new();
+    let mut blocks_out: Vec<Block> = Vec::new();
     if def.layer == Layer::Book {
-        lines.extend(super::book::tip_lines(gear));
+        blocks_out.extend(blocks::book(&super::book::fits(gear)));
+    }
+    if let Some(t) = super::talisman::of(def.key) {
+        blocks_out.extend(blocks::talisman(t));
     }
     if let Layer::Tool(action) = def.layer {
         tags.push(action.name().to_uppercase());
@@ -179,20 +205,14 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
     }
     let set = crate::stats::set_section(def.key);
     if let Some(section) = &set {
-        if let Some(effect) = super::sets::piece_effect(def.key) {
-            lines.push(format!("Piece: {}", effect_text(effect)));
-        }
         tags.push(section.name.to_uppercase());
     }
     // The prefix's use case sits under the stats, with its grade.
     if let Some(px) = gear.prefix.and_then(data::prefix) {
-        lines.push(format!(
-            "{} reforge ({}): {}",
-            px.name,
-            px.grade.name(),
-            px.blurb
-        ));
+        blocks_out.extend(blocks::reforge(px, &stat_parts));
     }
+    let blocks = blocks_out;
+    let set_ref = set.clone();
     // A reforge prefix becomes part of the title, not a label.
     let name = match gear.prefix {
         Some(prefix) => {
@@ -226,24 +246,59 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
             icon: Some((a.icon.into(), [0xFF, 0xAA, 0x00])),
         }),
         lore: None,
+        top: Vec::new(),
+        blocks,
+        set_blocks: set_blocks_for(def.key, set_ref.as_ref(), 0),
+        stat_max: Vec::new(),
     })
 }
 
-/// A flat effect in plain words: "3% Perfect chance". Used for armour piece lines.
-fn effect_text(effect: super::effect::Effect) -> String {
+/// The sections of a block item (a bed, wool, a station). Empty for every other material.
+fn material_blocks(key: &str) -> Vec<Block> {
+    let key = key.strip_prefix("orvale:").unwrap_or(key);
+    let mut out = blocks::bedding(key);
+    if out.is_empty() {
+        out = blocks::station(key);
+    }
+    out
+}
+
+/// This piece's own bonus as an icon and tagged text (`+1% Perfect chance`), for the set's 1PC tier.
+fn piece_line(item_key: &str) -> Option<(Option<&'static str>, String)> {
     use super::effect::{Effect, Target};
-    match effect {
-        Effect::Flat { target, amount } => {
-            let what = match target {
-                Target::PerfectChance => "Perfect chance".to_string(),
-                Target::PerfectYield => "Perfect yield".to_string(),
-                Target::XpAll => "XP to every skill".to_string(),
-                Target::Speed(action) => format!("{} speed", action.name()),
-                _ => "stat".to_string(),
-            };
-            format!("{:.0}% {what}", amount * 100.0)
-        }
-        _ => String::new(),
+    use crate::stats::Stat;
+    let Effect::Flat { target, amount } = super::sets::piece_effect(item_key)? else {
+        return None;
+    };
+    let stat = match target {
+        Target::PerfectChance => Stat::PerfectChance,
+        Target::PerfectYield => Stat::PerfectYield,
+        Target::XpAll => Stat::XpGain,
+        _ => Stat::MiningSpeed,
+    };
+    let (glyph, word) = match target {
+        Target::Speed(_) => (blocks::stat_glyph(Stat::MiningSpeed), "Mining speed"),
+        _ => (blocks::stat_glyph(stat), stat.name()),
+    };
+    Some((
+        glyph,
+        format!(
+            "&{}+{:.0}% {word}",
+            crate::stats::chat(stat).code(),
+            amount * 100.0
+        ),
+    ))
+}
+
+/// The set tiers for a piece with `worn` pieces of its set on.
+pub fn set_blocks_for(
+    item_key: &str,
+    section: Option<&crate::stats::SetSection>,
+    worn: usize,
+) -> Vec<Block> {
+    match section {
+        Some(s) => blocks::set_tiers(s, piece_line(item_key), worn),
+        None => Vec::new(),
     }
 }
 
@@ -271,8 +326,18 @@ mod tests {
         let c = content_for(&fox, None).unwrap();
         assert_eq!(c.footer, "UNCOMMON COMPANION");
         assert_eq!(c.stat_lines[0], (crate::stats::Stat::ForagingFortune, 3.0));
-        assert!(c.lines[0].starts_with("Level 1 of 50"), "{:?}", c.lines);
-        assert!(c.lines[1].ends_with("(locked)"), "{:?}", c.lines);
+        assert!(
+            matches!(&c.top[1], Block::Progress { label, .. } if label == "LEVEL 1"),
+            "{:?}",
+            c.top
+        );
+        assert!(
+            c.blocks
+                .iter()
+                .any(|b| matches!(b, Block::Chips(ch) if ch[0].dim)),
+            "a locked perk shows a dim chip"
+        );
+        assert_eq!(c.stat_max.len(), c.stat_lines.len());
         p.companions.insert(Gear::new("orvale:ember_fox")).unwrap();
         p.companions.set_xp(
             "orvale:ember_fox",
@@ -280,8 +345,10 @@ mod tests {
         );
         let c = content_for(&fox, Some(&p)).unwrap();
         assert_eq!(c.stat_lines[0], (crate::stats::Stat::ForagingFortune, 35.0));
-        assert!(c.lines.iter().all(|l| !l.ends_with("(locked)")));
-        assert!(c.lines.last().unwrap().starts_with("At your side"));
+        assert!(c
+            .blocks
+            .iter()
+            .all(|b| !matches!(b, Block::Chips(ch) if ch[0].dim && ch[0].glyph.is_some())));
         assert!(c.lore.is_some());
     }
 
@@ -327,11 +394,17 @@ mod tests {
     #[test]
     fn an_armour_piece_names_its_set_and_its_piece_stat() {
         let c = content(&Stack::Gear(Gear::new("orvale:glow_steel_helmet"))).unwrap();
-        assert!(
-            c.lines.iter().any(|l| l.starts_with("Piece: ")),
-            "{:?}",
-            c.lines
-        );
+        // The piece's own bonus is the 1PC tier, then the 2PC and 4PC rows: three tiers, none lit with nothing worn.
+        let tiers: Vec<_> = c
+            .set_blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Tier { label, on, .. } => Some((label.as_str(), *on)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tiers, [("1PC", false), ("2PC", false), ("4PC", false)]);
+        assert!(c.lines.iter().all(|l| !l.starts_with("Piece: ")));
         let set = c.set.expect("glow steel is a set");
         assert_eq!(set.name, "Glow Steel");
         assert_eq!(set.rows[0].pieces, 2);
@@ -414,6 +487,10 @@ pub fn sample_content() -> Content {
         gems: Vec::new(),
         ability: None,
         lore: None,
+        top: Vec::new(),
+        blocks: Vec::new(),
+        set_blocks: Vec::new(),
+        stat_max: Vec::new(),
     }
 }
 

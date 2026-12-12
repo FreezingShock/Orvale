@@ -40,4 +40,5 @@ pub mod stat;
 pub mod station;
 pub mod talisman;
 pub mod tip;
+pub mod tip_blocks;
 pub mod workbench;

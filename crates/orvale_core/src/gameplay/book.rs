@@ -22,8 +22,8 @@ pub fn is_book(gear: &Gear) -> bool {
     matches!(gear.def().map(|d| d.layer), Some(Layer::Book))
 }
 
-/// The tooltip's lines for a book: what it goes on, and how to use it.
-pub fn tip_lines(gear: &Gear) -> Vec<String> {
+/// The gear kinds a book's enchants fit, in order of first appearance, as names (`Swords`).
+pub fn fits(gear: &Gear) -> Vec<&'static str> {
     let mut fits: Vec<&'static str> = Vec::new();
     for e in &gear.enchants {
         if let Some(d) = enchant::def(e.key) {
@@ -34,6 +34,12 @@ pub fn tip_lines(gear: &Gear) -> Vec<String> {
             }
         }
     }
+    fits
+}
+
+/// The tooltip's lines for a book: what it goes on, and how to use it.
+pub fn tip_lines(gear: &Gear) -> Vec<String> {
+    let fits = fits(gear);
     let mut out = Vec::new();
     if !fits.is_empty() {
         out.push(format!("Goes on: {}", fits.join(", ")));

@@ -1162,6 +1162,12 @@ pub struct Chip {
     pub rarity: Rarity,
     /// What the level does, as tagged text: shown under the block while Shift is held.
     pub text: String,
+    /// The same effect without the name in front (`&7Grants &c+20 Strength&7.`), for the Shift view's own rows.
+    pub effect: String,
+    pub kind: Kind,
+    /// The level as a number and the highest level this enchant reaches (anvil work included), for the pips.
+    pub level_n: u8,
+    pub peak: u8,
 }
 
 /// The tooltip's enchant chips, in table order. Gilded first, then Pact, then the rest, so the rarest reads first.
@@ -1187,6 +1193,10 @@ pub fn chips(gear: &Gear) -> Vec<Chip> {
             bold: d.kind == Kind::Gilded,
             level: numeral(l),
             rarity: level_rarity(d, l),
+            effect: d.text(l, item.layer),
+            kind: d.kind,
+            level_n: l,
+            peak: d.peak(),
             text: format!(
                 "&9{} {}&7: {}",
                 d.name,
