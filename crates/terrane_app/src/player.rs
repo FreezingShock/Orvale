@@ -49,8 +49,8 @@ pub(crate) struct Bits {
     /// (`block::collider`, `block::shaped_boxes`). Without this a stair read as a full stone cube.
     part: [u64; WORDS],
     parts: Vec<(u16, BlockId)>,
-    /// The highest cell in each column (`x + z * CS`) that stops rain and snow: anything solid (leaves too) or
-    /// water. 0 when the column is open; else the cell's y + 1, with `TOP_LEAF` or `TOP_WATER` set for what it is.
+    /// The highest cell in each column (`x + z * CS`) that stops rain and snow: anything solid (leaves too), any
+    /// block with a shape or box of its own (stairs, slabs, fences), or water. 0 when the column is open; else the cell's y + 1, with `TOP_LEAF` or `TOP_WATER` set for what it is.
     tops: [u8; CS * CS],
 }
 
@@ -85,8 +85,12 @@ impl Bits {
                 bits.occ[i / 64] |= 1 << (i % 64);
             }
             // Cells run x, then z, then y, so a later cell in a column is always higher.
+            // Stairs, slabs and fences are prop-shaped for the body (their own boxes) but still keep the rain off: a
+            // village roof is made of stairs.
             let water = terrane_core::block::is_water(id);
-            if water || is_solid(id) {
+            let shaped =
+                terrane_core::block::collider(id).is_some() || terrane_core::block::is_shaped(id);
+            if water || shaped || is_solid(id) {
                 let flag = if water {
                     TOP_WATER
                 } else if terrane_core::block::is_leaf(id) {

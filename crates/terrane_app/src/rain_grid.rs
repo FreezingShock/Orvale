@@ -201,6 +201,39 @@ mod tests {
     }
 
     #[test]
+    fn the_highest_stopper_wins_and_says_what_it_is() {
+        use terrane_core::block::{Block, AIR};
+        use terrane_core::chunk::{idx, Chunk};
+        let mut chunk = Chunk::uniform(AIR);
+        chunk.set(idx(3, 5, 4), Block::Stone as terrane_core::block::BlockId);
+        chunk.set(idx(3, 9, 4), Block::Water as terrane_core::block::BlockId);
+        chunk.set(idx(6, 2, 6), Block::Stone as terrane_core::block::BlockId);
+        let mut coll = Collision::default();
+        coll.insert(
+            terrane_core::ChunkPos::new(0, 0, 1, 0),
+            crate::player::Bits::from_chunk(&chunk),
+        );
+        assert_eq!(coll.rain_top(3, 4), Some((32 + 10, TOP_WATER)));
+        assert_eq!(coll.rain_top(6, 6), Some((32 + 3, 0)));
+        assert_eq!(coll.rain_top(1, 1), None);
+        let mut g = RainGrid::default();
+        let eye = Vec3::new(5.0, 40.0, 5.0);
+        g.update(&coll, eye);
+        assert_eq!(g.top(3, 4), Some((42.0, true)));
+        assert_eq!(g.top(6, 6), Some((35.0, false)));
+        // A roof over the eye: covered.
+        let mut roof = Chunk::uniform(AIR);
+        roof.set(idx(5, 20, 5), Block::Stone as terrane_core::block::BlockId);
+        coll.insert(
+            terrane_core::ChunkPos::new(0, 0, 1, 0),
+            crate::player::Bits::from_chunk(&roof),
+        );
+        g.mark_dirty();
+        g.update(&coll, eye);
+        assert!(g.cover(eye).covered && !g.cover(eye).leafy);
+    }
+
+    #[test]
     fn an_empty_world_is_open_sky() {
         let coll = Collision::default();
         let mut g = RainGrid::default();

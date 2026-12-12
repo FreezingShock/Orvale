@@ -288,15 +288,19 @@ impl App {
             "season_winter" | "plants_winter" => Some((3, 12, 13.0)),
             "plants_night" => Some((2, 4, 23.0)),
             "time_panel" => Some((2, 12, 16.8)),
+            "weather_rain" | "weather_storm" | "weather_roof" | "weather_door" | "weather_tree"
+            | "weather_wet" | "weather_cloudy" => Some((0, 12, 14.0)),
+            "weather_snow" => Some((3, 12, 13.0)),
+            "weather_rainbow" => Some((0, 12, 16.5)),
             _ => None,
         };
         // Every capture holds its clock still; the default is the start of a new world. The weather holds clear
         // unless the preset asks (`+wx=rain`, `storm`, `snow`, `cloudy`, `rainbow`, `wet`, or a `weather_*` preset).
         self.sky.frozen = true;
         self.weather.set_preset(match base {
-            "weather_rain" | "weather_roof" | "weather_tree" | "weather_water" => "rain",
+            "weather_rain" | "weather_roof" | "weather_door" | "weather_tree" => "rain",
             "weather_storm" => "storm",
-            "weather_snow" | "weather_snow_tree" => "snow",
+            "weather_snow" => "snow",
             "weather_rainbow" => "rainbow",
             "weather_wet" => "wet",
             "weather_cloudy" => "cloudy",

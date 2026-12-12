@@ -96,7 +96,7 @@ fn fs_rain(in: RainOut) -> @location(0) vec4<f32> {
             let line = 1.0 - smoothstep(w, w + px, abs(in.uv.x - lane));
             rain_a = max(rain_a, line * (0.35 + 0.65 * streak));
         }
-        rain_a *= 0.42 * min(1.0, rain * 1.4);
+        rain_a *= 0.30 * min(1.0, rain * 1.4);
     }
     // Snow: round flakes in two layers, falling about a block a second and swaying side to side.
     var snow_a = 0.0;
@@ -110,12 +110,14 @@ fn fs_rain(in: RainOut) -> @location(0) vec4<f32> {
             let id = floor(yy);
             let fy = fract(yy);
             let hf = ah21(vec2<f32>(id, hc * 101.0 + fk * 7.0));
-            if (hf > snow * 0.9) { continue; }
+            if (hf > snow * 0.5) { continue; }
             let sway = 0.13 * sin(t * (1.1 + hf) + id * 2.1 + hc * 6.0);
             let fu = 0.2 + 0.6 * fract(hf * 13.7) + sway;
-            let size = 0.045 + 0.035 * fract(hf * 5.1);
+            let size = 0.022 + 0.018 * fract(hf * 5.1);
             let d = length(vec2<f32>(in.uv.x - fu, (fy - 0.5) * cellh));
-            snow_a = max(snow_a, 1.0 - smoothstep(size, size + px * 1.2, d));
+            // Flakes close to the eye would read as blobs: they fade out over the first few blocks.
+            let near = smoothstep(1.5, 4.0, length(in.world.xz - g.cam.xz));
+            snow_a = max(snow_a, (1.0 - smoothstep(size, size + px * 1.2, d)) * near);
         }
         snow_a *= 0.85 * min(1.0, snow * 1.5);
     }

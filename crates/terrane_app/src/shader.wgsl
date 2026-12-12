@@ -301,7 +301,8 @@ fn weather_albedo(rgb: vec3<f32>, n: vec3<f32>, leaf: f32, cell: f32, open: f32,
     }
     let wet = g.weather.w * open * (1.0 - g.wx.y);
     if (wet > 0.001) {
-        let k = wet * (max(n.y, 0.0) * 0.30 + (1.0 - abs(n.y)) * 0.10) * (1.0 - leaf * 0.4);
+        // Puddles darken most: standing water over the ground reads as a deeper, glassy patch.
+        let k = wet * (max(n.y, 0.0) * 0.30 + (1.0 - abs(n.y)) * 0.10) * (1.0 - leaf * 0.4) + puddle(world, n, leaf) * 0.22 * open;
         c = c * (1.0 - k);
         // A wet surface is a little more saturated.
         let lum = dot(c, vec3<f32>(0.3, 0.55, 0.15));
@@ -318,13 +319,19 @@ fn wet_sheen(n: vec3<f32>, open: f32, leaf: f32, world: vec3<f32>) -> vec3<f32> 
     let r = reflect(v, n);
     let fres = pow(1.0 - max(dot(-v, n), 0.0), 4.0);
     let sky = sky_color(normalize(vec3<f32>(r.x, max(r.y, 0.02), r.z)));
-    // Puddle shapes: a slow value noise on the block grid, snapped to the 1/16 pixel grid like the block art.
-    let px = floor(world.xz * 16.0) / 16.0;
-    let pud = smoothstep(0.62, 0.70, avn(px * 0.23 + 3.7)) * smoothstep(0.55, 0.9, wet) * (1.0 - leaf);
+    let pud = puddle(world, n, leaf) * open;
     var ring = 0.0;
     if (pud > 0.0 && g.weather.x > 0.02) { ring = rain_rings(world.xz, g.sky_time.z) * g.weather.x; }
-    let sheen = wet * (0.04 + 0.30 * fres) * (1.0 - leaf * 0.6);
-    return sky * (sheen + pud * (0.18 + 0.45 * fres)) + vec3<f32>(0.85, 0.88, 1.0) * ring * 0.10 * (0.3 + pud);
+    let sheen = wet * (0.015 + 0.16 * fres) * (1.0 - leaf * 0.6);
+    return sky * (sheen + pud * (0.05 + 0.28 * fres)) + vec3<f32>(0.85, 0.88, 1.0) * ring * 0.08 * pud;
+}
+// How much standing water lies on this face, 0 to 1: upward faces only, once the ground is soaked. The shapes are a
+// slow value noise on the block grid, snapped to the 1/16 pixel grid like the block art.
+fn puddle(world: vec3<f32>, n: vec3<f32>, leaf: f32) -> f32 {
+    let wet = g.weather.w * (1.0 - g.wx.y);
+    if (wet <= 0.5 || n.y < 0.5) { return 0.0; }
+    let px = floor(world.xz * 16.0) / 16.0;
+    return smoothstep(0.70, 0.75, avn(px * 0.23 + 3.7)) * smoothstep(0.55, 0.9, wet) * (1.0 - leaf);
 }
 // Rings spreading from rain drops on still water or a puddle: one drop per cell of a 0.7-block grid, each at its
 // own moment, its ring growing and fading over half a second. Pixel-snapped so it reads as art, not a smear.
