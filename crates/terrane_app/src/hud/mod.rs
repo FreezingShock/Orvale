@@ -11,6 +11,7 @@ pub mod frame_graph;
 pub mod health;
 pub mod hide;
 pub mod hotbar;
+pub mod icon_fx;
 pub mod icons;
 pub mod item_title;
 pub mod model;
@@ -401,6 +402,8 @@ pub struct Hud {
     pub slots: Vec<(Slot, Rect)>,
     /// Slots whose stack just landed, with how long ago (seconds). They pop in as the age runs out.
     pub pops: Vec<(Slot, f32)>,
+    /// Pickup bursts over slots that just gained a stack: the slot, seconds since, the item's colour (`icon_fx`).
+    pub bursts: Vec<(Slot, f32, [u8; 3])>,
     /// The stack under the pointer this frame, whose tooltip is drawn at the end of the frame.
     pub tip: Option<Stack>,
     /// Where a demo tooltip sits, for a capture. Unset, the tooltip sits at the pointer.
@@ -1087,11 +1090,9 @@ impl Hud {
                 if now - flight.start < FLY_TIME {
                     return true;
                 }
-                let before: Vec<Option<Stack>> = (0..HOTBAR_SIZE)
-                    .map(|i| profile.inventory.get(i).cloned())
-                    .collect();
+                let before: Vec<Option<Stack>> = profile.inventory.slots().to_vec();
                 if profile.inventory.add_stack(d.stack.clone()).is_ok() {
-                    let changed = (0..HOTBAR_SIZE)
+                    let changed = (0..before.len())
                         .filter(|&i| before[i].as_ref() != profile.inventory.get(i))
                         .collect();
                     taken.push((model::colour(&d.stack), changed));
@@ -1236,8 +1237,16 @@ impl Hud {
         self.cues.push(orvale_core::pickup_fx::cue(step));
         self.pickup_bursts.push((centre.to_array(), rgb, step));
         for &i in changed {
-            self.pops.retain(|(s, _)| *s != Slot::Hotbar(i));
-            self.pops.push((Slot::Hotbar(i), 0.0));
+            // The bag's first keys are the hotbar's; the rest are Pack slots. Both pop, and both throw the burst.
+            let slot = if i < HOTBAR_SIZE {
+                Slot::Hotbar(i)
+            } else {
+                Slot::Bag(i)
+            };
+            self.pops.retain(|(s, _)| *s != slot);
+            self.pops.push((slot, 0.0));
+            self.bursts.retain(|(s, _, _)| *s != slot);
+            self.bursts.push((slot, 0.0, rgb));
         }
     }
 
@@ -1493,6 +1502,7 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
                         cooldown_shade(p, r, stack, &hud.cooldowns);
                     }
                 });
+                paint_burst(hud, &p, Slot::Hotbar(k), r);
                 if hovered == Some(k) {
                     if let Some(stack) = stack {
                         hud.tip = Some(stack.clone());
@@ -1958,6 +1968,20 @@ pub fn pop_scale(hud: &Hud, slot: Slot) -> f32 {
         })
 }
 
+/// The pickup burst over `slot`, if one is still going (see `icon_fx::burst`). It draws over the slot's own painting.
+fn paint_burst(hud: &Hud, p: &Painter, slot: Slot, r: Rect) {
+    if !icon_fx::enabled() {
+        return;
+    }
+    if let Some((_, age, rgb)) = hud.bursts.iter().find(|(s, _, _)| *s == slot) {
+        let seed = match slot {
+            Slot::Hotbar(i) | Slot::Bag(i) => 977 * (i as u64 + 1),
+            _ => 1,
+        };
+        icon_fx::burst(p, r.center(), *rgb, *age, seed);
+    }
+}
+
 /// Paints one slot in the Pack or on the hotbar. It records the slot's rectangle for drops, draws it empty while a
 /// drag takes its stack, pops it in when a drop lands, and keeps its stack for a tooltip when the pointer is on it.
 #[allow(clippy::too_many_arguments)]
@@ -1980,6 +2004,7 @@ pub fn paint(
     };
     let scale = pop_scale(hud, slot);
     paint_slot_scaled(p, r, shown, selected, num, hovered, scale);
+    paint_burst(hud, p, slot, r);
     if hovered && hud.drag.is_none() {
         if let Some(stack) = stack {
             hud.tip = Some(stack.clone());
@@ -2602,6 +2627,49 @@ pub fn rarity_capture_look(name: &str) -> Option<RarityLook> {
         .find(|l| l.capture_name() == look)
 }
 
+/// The `hud_iconfx_<surface>_t<ms>` captures: the bag and hotbar hold one item of each rarity plus two enchanted
+/// pieces, and the effects' clock is held `ms` milliseconds in, so a filmstrip of presets shows the animation.
+/// Surfaces: `hotbar`, `pack`, and `burst` (the hotbar with a pickup burst `ms` milliseconds old on every key).
+/// Called every frame; any other preset just frees the clock.
+pub fn iconfx_capture(hud: &mut Hud, profile: &mut Profile, name: &str) {
+    icon_fx::set_clock(None);
+    let Some(rest) = name.strip_prefix("hud_iconfx_") else {
+        return;
+    };
+    let Some((kind, ms)) = rest.split_once("_t") else {
+        return;
+    };
+    let t = ms.parse::<f32>().unwrap_or(0.0) / 1000.0;
+    {
+        enchant_demo(profile);
+        let enchanted: Vec<Stack> = profile
+            .inventory
+            .slots()
+            .iter()
+            .flatten()
+            .filter(|s| matches!(s, Stack::Gear(g) if !g.enchants.is_empty()))
+            .cloned()
+            .collect();
+        rarity_demo(profile);
+        // The crafting cells would hand their stacks back to the first free bag slots, so they are emptied.
+        hud.grid.iter_mut().for_each(|c| *c = None);
+        for (n, s) in enchanted.into_iter().enumerate() {
+            profile.inventory.set_slot(7 + n, Some(s.clone()));
+            profile.inventory.set_slot(HOTBAR_SIZE + n, Some(s));
+        }
+        profile.hotbar.select(8);
+    }
+    icon_fx::set_clock(Some(t));
+    if kind == "burst" {
+        hud.bursts = (0..HOTBAR_SIZE)
+            .filter_map(|k| {
+                let stack = profile.inventory.get(k)?;
+                Some((Slot::Hotbar(k), t, model::colour(stack)))
+            })
+            .collect();
+    }
+}
+
 /// Clears the bag and fills bag slots 0 to 6 with one item of each rarity, Common to Divine. Hotbar keys 1 to 7 are
 /// those slots (the hotbar is the bag's first nine slots). Divine and Mythic come from armour tiers 7 and 6 (gear climbs one rarity a tier).
 pub fn rarity_demo(profile: &mut Profile) {
@@ -2689,6 +2757,13 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
         *age += dt;
         *age < POP_TIME
     });
+    hud.bursts.retain_mut(|(_, age, _)| {
+        *age += dt;
+        *age < icon_fx::BURST_TIME
+    });
+    if !hud.bursts.is_empty() {
+        ctx.request_repaint();
+    }
     let (pointer, released) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_released()));
     if !hud.creative_open {
         hud.creative_trash = None;
