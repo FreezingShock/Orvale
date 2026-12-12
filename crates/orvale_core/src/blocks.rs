@@ -301,7 +301,11 @@ pub const STATION_DEFS: [BlockDef; 3] = [
         solid: false,
         ..BlockDef::cube("anvil", [78, 82, 98], 3.0, Material::Stone)
     },
-    BlockDef::cube("enchanting_table", [92, 64, 124], 3.0, Material::Stone),
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube("enchanting_table", [92, 64, 124], 3.0, Material::Stone)
+    },
 ];
 
 /// The anvil's second orientation: a fine-voxel model (`models::anvil`), `anvil` having its long axis along x and
