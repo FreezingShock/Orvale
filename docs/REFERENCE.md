@@ -250,6 +250,7 @@ Run with `cargo run --release -p <crate> --bin <name> -- <args>`.
 | `bench` | `terrane_core` | Generating and meshing the chunks in view, one thread. Same view as the app. Args: `[seed]`. |
 | `parbench` | `terrane_core` | The batched build the app's world thread runs, at several thread counts. Args: `[seed] [threads,...]`, default `1,2,4,6,8,12,16,24`. Checks every run gives the same faces. |
 | `worldmap` | `terrane_core` | Stats and a top-down map of a seed. Args: `[seed] [out dir]`. |
+| `hydromap` | `terrane_core` | Water and relief: a 1024 px top-down map (hill shade, water coloured by depth) and the share of water columns 1, 2, 3-5, 6-10 and 11+ deep. Args: `<seed> <x> <z> <blocks per px> <out.ppm>`. `-- strips <seed> <r>` counts one-wide dry strips between waters of one level. |
 | `cachebench` | `terrane_core` | Cold and warm chunk cache timings. |
 | `foliagesheet`, `lodsheet`, `treesheet`, `villagesheet` | `terrane_core` | Contact sheets for foliage, levels of detail, trees and the village. |
 | `propbench` | `terrane_props` | Prop layer cost. |
