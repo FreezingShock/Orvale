@@ -2,7 +2,7 @@
 
 ## Made
 - `crates/terrane_app/src/damage_num.rs`: one painter for floating numbers. Micro 5 at whole font-pixel sizes, 8-way blue-purple outline, stepped pixel pop (large for 0.06 s, then settles), arc that leans to one side, fade over the last 38 %.
-- Crit: Nate's glyph E007 (crit damage) each side, tinted from either end of the sweep, and a gold, ember, rose, dusk sweep that slides across the digits; Hit: cream to amber; Hurt (the player's loss): coral to red.
+- Crit: Nate's glyph E007 (crit damage) each side with the same outline and the sweep and vertical gradient applied cell by cell, and a gold, ember, rose, dusk sweep that slides across the digits; Hit: cream to amber; Hurt (the player's loss): coral to red.
 - Creature numbers (`crowd.rs`) and the player's loss label (`hud/mod.rs`) both use it. Creature numbers moved to the foreground layer: on the background layer they were painted but invisible.
 - `TERRANE_DAMAGE_LAB=1` still sheet (any HUD preset); `docs/workflow/input-scripts/damage_numbers.input`.
 
