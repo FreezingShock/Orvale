@@ -110,13 +110,19 @@ pub struct ItemDef {
 pub struct Gear {
     pub item: &'static str,
     pub prefix: Option<&'static str>,
+    /// Enchantments, in table order (`enchant::sort`). Empty on new gear.
+    pub enchants: Vec<super::enchant::Enchantment>,
 }
 
 impl Gear {
     /// A new piece of gear. The key is stored as the table has it (canonical), so a bare name still matches.
     pub fn new(item: &'static str) -> Self {
         let item = data::item(item).map_or(item, |def| def.key);
-        Self { item, prefix: None }
+        Self {
+            item,
+            prefix: None,
+            enchants: Vec::new(),
+        }
     }
 
     /// The item's definition, or `None` if the key is not in the data.

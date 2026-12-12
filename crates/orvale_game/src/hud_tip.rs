@@ -172,7 +172,22 @@ fn draw_tip(
     });
     let text_w = width - 2.0 * TIP_PAD;
     let sections = Sections::new(&p, c, text_w);
-    let lines_h = stats_h + c.lines.len() as f32 * TIP_LINE_H + set_h + sections.height();
+    // The enchant section: tagged lines (blue names, gold Gilded, red Pact), wrapped to the text width.
+    let enchants: Vec<_> = c
+        .enchants
+        .iter()
+        .map(|line| tagged_galley(&p, line, TIP_LINE_SIZE, text_w, theme::MUTED))
+        .collect();
+    let enchants_h = if enchants.is_empty() {
+        0.0
+    } else {
+        8.0 + enchants
+            .iter()
+            .map(|g| g.size().y.max(TIP_LINE_SIZE) + 3.0)
+            .sum::<f32>()
+    };
+    let lines_h =
+        stats_h + enchants_h + c.lines.len() as f32 * TIP_LINE_H + set_h + sections.height();
     // The header's gap is only needed when lines follow it; a header-only tooltip ends at its pills, not below them.
     let head_gap = if lines_h > 0.0 { 10.0 } else { 0.0 };
     let height = TIP_PAD + TIP_HEAD_H + head_gap + lines_h + TIP_PAD;
@@ -224,6 +239,18 @@ fn draw_tip(
             x + stat_w,
         );
         y += STAT_ROW_H;
+    }
+    if !enchants.is_empty() {
+        p.line_segment(
+            [pos2(x, y + 2.0), pos2(x + stat_w, y + 2.0)],
+            Stroke::new(1.0_f32, colour(theme::RULE)),
+        );
+        y += 8.0;
+        for galley in enchants {
+            let h = galley.size().y.max(TIP_LINE_SIZE) + 3.0;
+            p.galley(pos2(x, y), galley, Color32::WHITE);
+            y += h;
+        }
     }
     for line in &c.lines {
         p.text(
@@ -591,6 +618,7 @@ fn cached_tip_width(
     if let Some(set) = &c.set {
         set.key.hash(&mut h);
     }
+    c.enchants.hash(&mut h);
     if let Some(a) = &c.ability {
         (&a.name, &a.trigger).hash(&mut h);
     }

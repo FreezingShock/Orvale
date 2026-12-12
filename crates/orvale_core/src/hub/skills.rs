@@ -1,14 +1,15 @@
 //! The Hearthbook's Skills page: seven skills, each with its own page of 50 levels.
 //!
-//! Five of the seven are trained by a button on the pad (`buttons::Skill`). Enchanting and Carpentry have no
-//! button yet, so they sit at level 0 until their system lands. General is a pad family, not a skill, so it is not
+//! Five of the seven are trained by a button on the pad (`buttons::Skill`). Enchanting is trained at the enchanting
+//! table (`gameplay::enchant::Enchanting`, on the profile). Carpentry has no system yet, so it sits at Lv 1. General is a pad family, not a skill, so it is not
 //! listed here: its presses count only toward Hearth Level. Data only, no drawing.
 //!
 //! A skill page shows its levels 1 to 25 on one screen, and a switcher opens 26 to 50 (`PAGE_LEVELS`).
 use std::ops::Range;
 
 use super::{LevelSlot, LevelState, Slot};
-use crate::buttons::{self, Ledger, Skill};
+use crate::buttons::{self, Skill};
+use crate::gameplay::profile::Profile;
 
 /// The highest level a Hearthbook skill shows. The pad's own ledger goes higher; the book stops here.
 pub const LEVEL_CAP: u32 = 50;
@@ -105,7 +106,7 @@ impl HubSkill {
             HubSkill::Foraging => "Wood, sap and the trees. Every press of the Foraging button trains Knot, and Knot speeds up your chopping.",
             HubSkill::Farming => "Fields and crops. Every press of the Farming button trains Grain, and Grain lifts your harvest.",
             HubSkill::Fishing => "The pond and the cove. Every press of the Fishing button trains Pearl, and Pearl makes fish bite sooner.",
-            HubSkill::Enchanting => "Runes and gilding. Enchanting trains once its table is built, so it stays at Lv 1 until then.",
+            HubSkill::Enchanting => "Runes and gilding. Every enchant written at the enchanting table trains it, and each level opens stronger enchants.",
             HubSkill::Carpentry => "Planks, chests and barns. Carpentry trains once its bench is built, so it stays at Lv 1 until then.",
         }
     }
@@ -118,7 +119,7 @@ impl HubSkill {
             HubSkill::Foraging => "+1% chop speed",
             HubSkill::Farming => "+1% crop yield",
             HubSkill::Fishing => "+1% bite speed",
-            HubSkill::Enchanting => "+1% enchant chance",
+            HubSkill::Enchanting => "+1% surge chance",
             HubSkill::Carpentry => "+1% build speed",
         }
     }
@@ -183,21 +184,31 @@ impl HubSkill {
 }
 
 /// A skill's shown level (1 to `LEVEL_CAP`). Every skill starts at Lv 1, including skills with no button yet.
-pub fn level(ledger: &Ledger, s: HubSkill) -> u32 {
-    s.button().map_or(1, |b| {
-        buttons::shown_level(ledger.skill_level(b)).min(LEVEL_CAP)
-    })
+pub fn level(p: &Profile, s: HubSkill) -> u32 {
+    match (s, s.button()) {
+        (_, Some(b)) => buttons::shown_level(p.buttons.skill_level(b)).min(LEVEL_CAP),
+        (HubSkill::Enchanting, None) => p.enchanting.level(),
+        _ => 1,
+    }
+}
+
+/// The shown level, XP into it and XP the next level needs, for a skill that trains. None for one with no system.
+fn xp_progress(p: &Profile, s: HubSkill) -> Option<(u32, u64, u64)> {
+    match (s, s.button()) {
+        (_, Some(b)) => Some(p.buttons.skill_progress(b)),
+        (HubSkill::Enchanting, None) => Some(p.enchanting.progress()),
+        _ => None,
+    }
 }
 
 /// The level, the fill toward the next, and an "into / need" label, for the skill's slot and header.
-pub fn progress(ledger: &Ledger, s: HubSkill) -> (u32, f32, String) {
-    let lv = level(ledger, s);
+pub fn progress(p: &Profile, s: HubSkill) -> (u32, f32, String) {
+    let lv = level(p, s);
     if lv >= LEVEL_CAP {
         return (lv, 1.0, "Max".into());
     }
-    match s.button() {
-        Some(b) => {
-            let (_, into, need) = ledger.skill_progress(b);
+    match xp_progress(p, s) {
+        Some((_, into, need)) => {
             let fill = into as f32 / need.max(1) as f32;
             (lv, fill, format!("{into} / {need}"))
         }
@@ -212,8 +223,8 @@ pub fn half_range(half: u8) -> Range<usize> {
 }
 
 /// The full track: every level up to `LEVEL_CAP`, with its state and what it opens.
-pub fn track(ledger: &Ledger, s: HubSkill) -> Vec<LevelSlot> {
-    let lv = level(ledger, s);
+pub fn track(p: &Profile, s: HubSkill) -> Vec<LevelSlot> {
+    let lv = level(p, s);
     (1..=LEVEL_CAP)
         .map(|n| {
             // Every fifth level is a milestone: the named unlock where the skill has one, else a plain step.
@@ -239,7 +250,10 @@ pub fn track(ledger: &Ledger, s: HubSkill) -> Vec<LevelSlot> {
                     "Stat".to_string(),
                     format!("{} +1 per press", b.stat().name()),
                 )),
-                None => lines.push(("Trained by".to_string(), "Its button, once built".into())),
+                None if s == HubSkill::Enchanting => {
+                    lines.push(("Opens".to_string(), crate::gameplay::enchant::opens_at(n)))
+                }
+                None => lines.push(("Trained by".to_string(), "Its system, once built".into())),
             }
             if let Some(m) = milestone {
                 lines.push(("Unlocks".to_string(), m.to_string()));
@@ -256,11 +270,11 @@ pub fn track(ledger: &Ledger, s: HubSkill) -> Vec<LevelSlot> {
 }
 
 /// The Skills page: one slot per skill, in `HubSkill::ALL` order. Each opens that skill's page.
-pub fn overview(ledger: &Ledger) -> Vec<Slot> {
+pub fn overview(p: &Profile) -> Vec<Slot> {
     HubSkill::ALL
         .iter()
         .map(|&s| {
-            let (lv, _, _) = progress(ledger, s);
+            let (lv, _, _) = progress(p, s);
             let mut slot = Slot::new(
                 s.sprite(),
                 s.name(),
@@ -268,16 +282,20 @@ pub fn overview(ledger: &Ledger) -> Vec<Slot> {
                 s.blurb(),
             )
             .line("Bonus per level", s.bonus());
-            match s.button() {
-                Some(b) => {
+            match (s.button(), xp_progress(p, s)) {
+                (Some(b), Some((shown, into, need))) => {
                     // The same XP bar as Collections: the level, and the XP into the level out of the XP it needs.
-                    let (shown, into, need) = ledger.skill_progress(b);
                     slot = slot.progress(format!("Level {shown}"), into, need).line(
                         "Trained by",
                         format!("The {} button by the plaza", b.name()),
                     );
                 }
-                None => {
+                (None, Some((shown, into, need))) => {
+                    slot = slot
+                        .progress(format!("Level {shown}"), into, need)
+                        .line("Trained by", "The enchanting table");
+                }
+                _ => {
                     slot = slot.line("Trained by", "Coming with its system").locked();
                 }
             }
@@ -310,12 +328,12 @@ mod tests {
     #[test]
     fn the_page_is_five_then_two() {
         assert_eq!(HubSkill::ROWS.iter().sum::<usize>(), HubSkill::ALL.len());
-        assert_eq!(overview(&Ledger::default()).len(), 7);
+        assert_eq!(overview(&Profile::new()).len(), 7);
     }
 
     #[test]
     fn a_track_has_fifty_levels_and_two_screens() {
-        let t = track(&Ledger::default(), HubSkill::Mining);
+        let t = track(&Profile::new(), HubSkill::Mining);
         assert_eq!(t.len(), LEVEL_CAP as usize);
         assert_eq!(half_range(0), 0..25);
         assert_eq!(half_range(1), 25..50);
@@ -324,7 +342,7 @@ mod tests {
 
     #[test]
     fn every_skill_starts_at_level_one() {
-        let l = Ledger::default();
+        let l = Profile::new();
         for s in HubSkill::ALL {
             assert_eq!(level(&l, s), 1, "{s:?}");
         }
@@ -332,7 +350,7 @@ mod tests {
 
     #[test]
     fn level_one_is_reached_and_level_two_is_next_at_the_start() {
-        let t = track(&Ledger::default(), HubSkill::Mining);
+        let t = track(&Profile::new(), HubSkill::Mining);
         assert_eq!(t[0].state, LevelState::Reached);
         assert_eq!(t[1].state, LevelState::Current);
         assert_eq!(t[2].state, LevelState::Later);
@@ -340,12 +358,23 @@ mod tests {
 
     #[test]
     fn the_track_follows_the_shown_level() {
-        let mut l = Ledger::default();
-        l.skill_xp[Skill::Mining.index()] = buttons::xp_for(7);
+        let mut l = Profile::new();
+        l.buttons.skill_xp[Skill::Mining.index()] = buttons::xp_for(7);
         let t = track(&l, HubSkill::Mining);
         assert_eq!(level(&l, HubSkill::Mining), 7);
         assert_eq!(t[6].state, LevelState::Reached);
         assert_eq!(t[7].state, LevelState::Current);
         assert_eq!(t[8].state, LevelState::Later);
+    }
+
+    #[test]
+    fn enchanting_levels_from_its_own_xp() {
+        let mut p = Profile::new();
+        p.enchanting.xp = buttons::xp_for(12);
+        assert_eq!(level(&p, HubSkill::Enchanting), 12);
+        let (lv, fill, label) = progress(&p, HubSkill::Enchanting);
+        assert_eq!((lv, fill), (12, 0.0));
+        assert!(label.ends_with(&(buttons::xp_for(13) - buttons::xp_for(12)).to_string()));
+        assert_eq!(level(&p, HubSkill::Carpentry), 1);
     }
 }
