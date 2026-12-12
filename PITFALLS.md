@@ -7,12 +7,12 @@ PRs (retro question 4), and then it replaces the area lines it came from.
 
 | Area | File | Read it when you touch |
 | --- | --- | --- |
-| PRs, branches, CI, docs | `docs/pitfalls/prs-and-ci.md` | Opening or fixing a PR, auto-merge, the assigned branch, CI jobs, the drift check, a docs PR |
-| Build and run | `docs/pitfalls/build-and-run.md` | Building, running the game or the launcher, Linux containers, benches and timings |
-| Worldgen, biomes, landmarks, trees, plants | `docs/pitfalls/worldgen.md` | `terrane_core` generation, `terrain.rs`, `tree.rs`, `foliage.rs`, `gencache.rs`, landmarks, the spawn plaza ground |
-| Chunks, LOD, edits, saves, player, window | `docs/pitfalls/engine-world-lod-player.md` | `world.rs`, `chunk.rs`, `lod.rs`, `edit.rs`, `region.rs`, `player.rs`, `cull.rs`, loading threads, the window loop |
-| Look, rendering, captures | `docs/pitfalls/look-and-rendering.md` | Shaders, sky, shadows, glass, water, ground blend, menu looks, capture presets |
-| Menus, egui, scripted input | `docs/pitfalls/menus-and-input.md` | egui widgets and clicks, Hearthbook and HUD layout, `TERRANE_INPUT` scripts |
+| PRs, branches, CI, docs | `docs/pitfalls/prs-and-ci.md` | A PR, auto-merge, CI jobs, the drift check, a docs PR |
+| Build and run | `docs/pitfalls/build-and-run.md` | Building, running, Linux containers, benches and timings |
+| Worldgen, biomes, trees, plants | `docs/pitfalls/worldgen.md` | `terrane_core` generation, landmarks, the spawn plaza ground |
+| Chunks, LOD, edits, saves, player | `docs/pitfalls/engine-world-lod-player.md` | `world.rs`, `chunk.rs`, `lod.rs`, `edit.rs`, `region.rs`, `player.rs`, loading threads, the window loop |
+| Look, rendering, captures | `docs/pitfalls/look-and-rendering.md` | Shaders, sky, shadows, glass, water, ground blend, capture presets |
+| Menus, egui, scripted input | `docs/pitfalls/menus-and-input.md` | egui widgets, Hearthbook and HUD layout, `TERRANE_INPUT` scripts |
 | Blocks, items, recipes, drops | `docs/pitfalls/items-and-recipes.md` | The block table, `gameplay/`, `loot.rs`, `recipe.rs`, any new block, item or recipe |
 
 ## Code
@@ -48,14 +48,8 @@ PRs (retro question 4), and then it replaces the area lines it came from.
 - **Start from a fresh `origin/main`, never from an old or merged branch.** Run `git fetch origin main` before you read the
   docs or the code. A merged PR's branch is gone; a push to it after the merge lands in no PR. Check
   `gh api repos/FreezingShock/Orvale/pulls/<n> --jq .merged` before pushing more work to a ready auto-merge PR.
-- **Two threads editing the same file collide.** Each thread owns its lane's files (`docs/workflow/lanes.md`). A change to
-  a shared file (`app/mod.rs`, `render/mod.rs`, `worker.rs`, `lib.rs`, `block.rs`, `Cargo.toml`) stays small and the PR says
-  so. When two PRs both add `mod` or `pub use` lines, keep both sides.
-- **Open the PR ready, with squash auto-merge on, in the same step.** Cloud sessions use the REST routes in
-  `docs/WORKFLOW.md`, section 4 (GraphQL is refused). `main` is protected: never push or force-push it.
 - **Two green PRs can still break `main` together** (#283 and #286). The up-to-date rule is off (9 Dec), so `main`'s own CI
   is the guard: when it goes red, fix it with a follow-up PR from a fresh `origin/main`.
-- **Check a PR number on GitHub before you call it merged or open.** Notes have been wrong (#163, 4 Dec).
 - **The PC checkout `C:\dev\Orvale` stays on `main`.** It is the capture station. Work in a worktree, for example
   `C:\dev\orvale-<slug>`. `scripts/update_and_run.bat` runs `git switch main` in its own folder, so never run it in a worktree.
 - **Never put `paths-ignore` on the whole CI workflow.** A skipped workflow reports no check, so auto-merge waits forever.

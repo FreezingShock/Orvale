@@ -104,7 +104,7 @@ impl Cat {
 }
 
 use crate::gameplay::collection::{
-    ladder_for, rewards_at, Ladder, Reward, MINING_ITEMS, SKILL_ITEMS,
+    rewards_at, Reward, MINING_ITEMS, SKILL_ITEMS,
 };
 
 /// One material in a category. `count` is what the player has gathered; `found` is `count > 0`.
@@ -115,7 +115,6 @@ struct Row {
     family: &'static str,
     blurb: &'static str,
     count: u32,
-    ladder: Ladder,
 }
 
 /// Every collectable, Mining first and then each other skill's materials. Each is a real item with its own icon, so
@@ -129,7 +128,6 @@ fn rows(p: &Profile) -> Vec<Row> {
         family: "Mineral",
         blurb: m.source,
         count: p.collections.count(m.key),
-        ladder: m.ladder,
     }));
     out.extend(SKILL_ITEMS.iter().filter_map(|m| {
         Some(Row {
@@ -139,7 +137,6 @@ fn rows(p: &Profile) -> Vec<Row> {
             family: "Material",
             blurb: m.source,
             count: p.collections.count(m.key),
-            ladder: m.ladder,
         })
     }));
     out
@@ -293,7 +290,6 @@ pub fn material(p: &Profile, key: &str) -> Option<super::PageView> {
             s
         })
         .collect();
-    let _ = ladder_for(key);
     Some(super::PageView {
         chips: vec![
             ("Collected", r.count.to_string()),

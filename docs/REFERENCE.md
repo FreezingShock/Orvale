@@ -89,6 +89,7 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_MORPH_FROM` | `orvale_game/src/menu/mod.rs` | `title` or `pause`: the menu a capture's morph starts from. Default `pause`. |
 | `TERRANE_MORPH_AT` | `orvale_game/src/menu/mod.rs` | Seconds into a menu change at which a capture holds the morph still. Unset means at rest. |
 | `ORVALE_CONFIG_DIR` | `orvale_core/src/settings.rs` | A folder that replaces the user's config folder (`%APPDATA%\Orvale`, `~/Library/Application Support/Orvale`) for this process: settings, saved buttons, last error. The launcher's graphics test sets it to `<config>/bench/`, so a test never touches the player's own files. |
+| `TERRANE_BENCH_QUICK` | `terrane_core/src/bin/bench.rs` | `1` stops the bench after phase 2 (generate and mesh cost), short enough for callgrind. |
 | `ORVALE_THREADS` | `orvale_launcher` (sets it) | The launcher's Worker threads setting. The game does not read it yet (audit 2026-12, finding 20). |
 | `ORVALE_CHEATS` | `orvale_launcher` (sets it) | `1` or `0` from the launcher's Allow cheats setting. Not read by the game: the game reads `cheats` from the settings file, and the chat's cheat commands check that (audit 2026-12, finding 19). |
 | `ORVALE_RELAUNCH` | `orvale_launcher/src/single.rs` | Set by the launcher when it restarts itself after an update. Internal, not for players. |
@@ -119,8 +120,9 @@ Perf and look A/B toggles:
 | Variable | Read by | Default | What it does |
 | --- | --- | --- | --- |
 | `TERRANE_SURFACE_MEMO=1` | `terrane_core/src/terrain.rs` | off | Per-thread memo of `Terrain::surface`. Fewer instructions, but 4 to 7% slower load on the PC (10 Dec). Same world. |
+| `TERRANE_LEAF_INDEXED=1` | `terrane_app/src/leaf_index.rs` | off | The leaf part of a chunk is stored four vertices a quad and drawn with a shared index buffer: about a third less leaf memory (cloud: pool 606 to 454 MB). Forces the CPU draw path (the culler is not ported yet). Far card thinning uses another random number, so a few pixels differ. |
+| `TERRANE_LAZY_CARDS=1` | `terrane_app/src/lazy_cards.rs` | off | Leaf cards and inner planes are built only for finest chunks whose box is within 88 blocks of the eye (remesh at 88 in, 112 out). Cloud: 4.2x fewer card and inner quads, pool quads 464 to 230 MB. Pictures equal except which far cards thin (pool-layout hash). Not yet GPU-checked. |
 | `TERRANE_POOL_TRIM=1` | `terrane_app/src/pool.rs` | off | A pool page (not the first) that has held no chunk for 20 s gives its vertex and fringe buffers back (about 38 MB); the next new page reuses it. Saving after a flight not measured yet. |
-| `TERRANE_LEAF_INDEXED=1` | `terrane_app/src/leaf_index.rs` | off | The leaf part of a chunk is stored four vertices a quad and drawn with a shared index buffer: about a third less leaf memory (cloud: pool 606 to 454 MB).  Works with the CPU path and the GPU culler (indexed draw arguments, 5 words a leaf draw). Far card thinning uses another random number, so a few pixels differ. |
 | `TERRANE_RING_FROM_CACHE=1` | `terrane_core/src/gen.rs` | off | A column set reads its outer samples (the shore ring) from neighbour sets already built, not fresh. Same world (digests equal); keeps up to 512 surface grids, about 10 MB. |
 | `TERRANE_DRY_MEMO=1` | `terrane_core/src/gen.rs` | off | Caches `cell_is_dry` per cell. Same world. |
 | `TERRANE_PREP_PAR_COLS=1` | `terrane_core/src/world.rs` | off | Makes the cache column records on the pool threads. Same values. |

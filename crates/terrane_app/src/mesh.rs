@@ -118,6 +118,7 @@ pub(crate) fn expand(
     leaf: u8,
     color_of: fn(BlockId) -> [u8; 3],
     light: Option<&[u8]>,
+    near: bool,
 ) -> (Vec<Vertex>, Ranges, Vec<[u32; 4]>) {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
@@ -126,7 +127,9 @@ pub(crate) fn expand(
     // (see `push_cards`) and hides the leaf block's own face near the camera (`fs_leaf`, kind 5). Quality 3 adds
     // the inner faces (the second layer behind a hole) and the flat shells. The coarser rings keep the holed faces.
     // `leaf` is the leaf quality: 0 solid, 1 holes, 2 cards, 3 adds inner faces and shells.
-    let cards = pos.lod == 0 && leaf >= 2;
+    // `near` false (lazy cards, `lazy_cards.rs`): the chunk is too far for the eye to reach its cards or inner planes
+    // (gpu_cull.wgsl trims both), so they are not built; the chunk is meshed again when the eye comes near.
+    let cards = pos.lod == 0 && leaf >= 2 && near;
     // The offset shells (face copies pushed out 0.3 and 0.6 block) made canopies look fat and flat (Nate, 10 Dec):
     // off unless TERRANE_LEAF_SHELLS=1.
     let shells = pos.lod == 0 && leaf >= 3 && legacy_layers();
@@ -328,8 +331,10 @@ pub(crate) fn expand(
         }
     }
     let mid = out.len() as u32;
-    for &q in &mesh.inner {
-        emit(&mut out, q, LEAF_INNER, 0.0, 0.0);
+    if near {
+        for &q in &mesh.inner {
+            emit(&mut out, q, LEAF_INNER, 0.0, 0.0);
+        }
     }
     if shells {
         // Never under the canopy: nobody sees a shell hanging below a face that looks down.
