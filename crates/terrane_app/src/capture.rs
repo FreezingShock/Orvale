@@ -999,6 +999,18 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 (-14.0f32).atan2(10.0),
                 (-5.0f32 / 17.2).atan(),
             ),
+            // Rivers running into a lake on seed 7 (lake at x -240, z -368): before the join fix, strips of dry ground
+            // stood across the water along the river banks, each with its own foam. Wide, then close.
+            "lake_join" => (
+                Vec3::new(-200.0, 112.0, -325.0),
+                (-40.0f32).atan2(-42.0),
+                (-37.0f32 / 58.0).atan(),
+            ),
+            "lake_join_close" => (
+                Vec3::new(-222.0, 92.0, -340.0),
+                (-25.0f32).atan2(-18.0),
+                (-17.0f32 / 31.0).atan(),
+            ),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),
