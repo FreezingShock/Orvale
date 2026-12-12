@@ -142,7 +142,7 @@ impl Ui {
     pub fn parts(self) -> Vec<Part> {
         match self {
             // A faint dry tick, felt more than heard.
-            Ui::Hover => vec![band(0.0, 3500.0, 5.0, 0.025, 0.0005, 0.005)],
+            Ui::Hover => vec![band(0.0, 3500.0, 5.0, 0.05, 0.0005, 0.005)],
             // A bag or book opening: a leather rustle with a soft low note under it.
             Ui::MenuOpen => mix(
                 [

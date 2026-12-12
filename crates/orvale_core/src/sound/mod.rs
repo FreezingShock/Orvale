@@ -397,7 +397,7 @@ pub fn clip(sound: Sound, seed: u64) -> Vec<f32> {
         Sound::Press(_) => (0.5, 1.0),
         Sound::Refused => (0.4, 1.0),
         Sound::Ui(_) => (0.9, 1.0),
-        Sound::Creature(_) => (1.0, 1.0),
+        Sound::Creature(c) => (creatures::level_trim(c), 1.0),
     };
     render(&parts, &mut rng, gain, decay)
 }
