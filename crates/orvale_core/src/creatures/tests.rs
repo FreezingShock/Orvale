@@ -800,3 +800,37 @@ fn the_skeletons_shot_is_the_bows_own_stage() {
     let sp = (a.vel[0].powi(2) + a.vel[1].powi(2) + a.vel[2].powi(2)).sqrt();
     assert!((sp - s.speed).abs() < 1e-3);
 }
+
+#[test]
+fn a_loosed_arrow_turns_from_the_nocked_pose_to_its_flight_line() {
+    // Nocked pointing at the player (+z); flying away along -z.
+    let a = players_arrow(2, [0.0; 3], [0.0, 0.0, -1.0]).leaving([0.0, 0.0, 1.0]);
+    let d0 = a.shown_dir();
+    assert!(
+        d0[2] > 0.99,
+        "the first frame still shows the nocked pose: {d0:?}"
+    );
+    let mut b = a.clone();
+    b.age = arrow::TURN_TIME * 0.5;
+    let mid = b.shown_dir();
+    let len = (mid[0] * mid[0] + mid[1] * mid[1] + mid[2] * mid[2]).sqrt();
+    assert!((len - 1.0).abs() < 1e-3, "the blend stays a unit vector");
+    assert!(
+        mid[2].abs() < 0.5,
+        "halfway it is turning through the side: {mid:?}"
+    );
+    b.age = arrow::TURN_TIME;
+    assert!(b.shown_dir()[2] < -0.99, "then it points along its flight");
+}
+
+#[test]
+fn the_nocked_axis_follows_the_string() {
+    let look = &crate::bow::OAK_BOW.look;
+    let (t0, h0) = crate::item_forge::bow_nock_axis(look, 0.0, 0.0);
+    let (t1, h1) = crate::item_forge::bow_nock_axis(look, 1.0, 0.0);
+    assert!(
+        t1[0] > t0[0] && h1[0] > h0[0],
+        "a deeper draw pulls the arrow back along x"
+    );
+    assert!((h0[0] - t0[0]).abs() > 0.1, "the arrow has length");
+}

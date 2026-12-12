@@ -571,7 +571,9 @@ impl Creatures {
     /// Arrows in flight or stuck, as the app draws them: where (between the last two ticks) and which way.
     pub fn arrows(&self) -> impl Iterator<Item = ([f32; 3], [f32; 3])> + '_ {
         let alpha = self.alpha();
-        self.arrows.iter().map(move |a| (a.shown(alpha), a.dir()))
+        self.arrows
+            .iter()
+            .map(move |a| (a.shown(alpha), a.shown_dir()))
     }
 
     /// The player looses `a` (from `Arrow::fired`). The oldest of the player's arrows goes if too many are out.
@@ -1188,6 +1190,48 @@ impl Creatures {
         a.prev = a.pos;
         self.arrows.push(a);
         path
+    }
+
+    /// A full-draw arrow of the oak bow loosed `since` seconds ago from the nocked arrow (`tail` and `head`, world
+    /// blocks) toward the point 30 blocks down `dir` from `eye`, as the game's release does (a capture's still frame).
+    pub fn release_arrow_for_capture(
+        &mut self,
+        tail: [f32; 3],
+        head: [f32; 3],
+        eye: [f32; 3],
+        dir: [f32; 3],
+        since: f32,
+    ) {
+        let mid = [
+            (tail[0] + head[0]) * 0.5,
+            (tail[1] + head[1]) * 0.5,
+            (tail[2] + head[2]) * 0.5,
+        ];
+        let g = [
+            eye[0] + dir[0] * 30.0 - mid[0],
+            eye[1] + dir[1] * 30.0 - mid[1],
+            eye[2] + dir[2] * 30.0 - mid[2],
+        ];
+        let n = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt().max(1e-3);
+        let aim = [g[0] / n, g[1] / n, g[2] / n];
+        let shot = crate::bow::shot(
+            &crate::bow::OAK_BOW,
+            &crate::bow::FLINT_ARROW,
+            2,
+            aim,
+            [0.0; 2],
+        );
+        let mut a = arrow::Arrow::fired(shot, shot.damage, mid, crate::bow::FLINT_ARROW.head)
+            .leaving([head[0] - tail[0], head[1] - tail[1], head[2] - tail[2]]);
+        let t = since.max(0.0);
+        for i in 0..3 {
+            a.pos[i] = mid[i] + shot.vel[i] * t;
+        }
+        a.pos[1] -= 0.5 * shot.gravity * t * t;
+        a.vel[1] -= shot.gravity * t;
+        a.prev = a.pos;
+        a.age = t;
+        self.arrows.push(a);
     }
 
     /// A player's arrow stuck in the ground at `at`, leaning along unit `dir`, waiting to be picked up (a capture).
