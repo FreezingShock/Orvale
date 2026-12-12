@@ -1025,6 +1025,53 @@ mod tests {
         assert_eq!(pa, pb);
     }
 
+    /// Cost of ambient life with the real generator as the ground (the bench above uses a flat one), in woods with
+    /// full caps. Ignored by default:
+    /// `cargo test --release -p orvale_core --lib -- --ignored ambient_real_ground_bench --nocapture`.
+    #[test]
+    #[ignore]
+    fn ambient_real_ground_bench() {
+        use std::sync::Arc;
+        let terrain = terrane_core::terrain::Terrain {
+            plan: Arc::new(terrane_core::plan::WorldPlan::new(7)),
+        };
+        let calls = std::cell::Cell::new(0u32);
+        let mut ground = |x: i32, z: i32| {
+            calls.set(calls.get() + 1);
+            let c = terrain.column(x, z, 0);
+            Ground {
+                top: c.height as f32 + 1.0,
+                biome: c.biome,
+                trees: c.tree_density,
+                grass: c.grass,
+                wet: c.height < c.water,
+            }
+        };
+        for (hour, name) in [(21.0, "dusk"), (12.0, "noon")] {
+            let mut life = Life::new();
+            let mut s = scene(hour, 1);
+            s.eye = [-229.0, 134.0, -229.0];
+            s.leaves = 1.0;
+            let frames = 3600;
+            let mut worst = 0.0_f64;
+            let t0 = std::time::Instant::now();
+            for _ in 0..frames {
+                let t = std::time::Instant::now();
+                life.update(&s, &mut ground);
+                worst = worst.max(t.elapsed().as_secs_f64() * 1000.0);
+            }
+            let total = t0.elapsed().as_secs_f64() * 1000.0;
+            println!(
+                "ambient_real_ground_bench {name}: {:.4} ms per frame, worst {:.3} ms, {:.1} ground calls per frame, {} cubes",
+                total / frames as f64,
+                worst,
+                calls.get() as f64 / frames as f64,
+                life.pool().len()
+            );
+            calls.set(0);
+        }
+    }
+
     /// `cargo test --release -p orvale_core --lib -- --ignored ambient_bench --nocapture`
     #[test]
     #[ignore]

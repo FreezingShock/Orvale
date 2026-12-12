@@ -36,7 +36,22 @@ cannot resolve a gain this small.
 3. Add the weather rain column pass to the same PC job when it merges: heavy rain over dense forest is the worst case
    (full-screen rain plus leaf-card wind).
 
+## Second pass: ambient life, pickups, drops, LOD cap, crit glow (main `87da127`)
+
+Cloud box, CPU only. All of these were read at the diff and the ones with a per-frame loop were measured.
+
+| Feature | Cost | Verdict |
+| --- | --- | --- |
+| Ambient life (#1120) | Caps total 119 critters, about 150 cubes. New bench `ambient_real_ground_bench` uses the real generator for the ground lookups, full caps, forest eye: 0.012 ms per frame (dusk) and 0.014 ms (noon), 1.7 to 2.0 ground (`Terrain::column`) calls per frame, worst frame 1.4 ms (first frame, cold). The flat-ground `ambient_bench` said 0.004 ms, so the generator lookups are about 3x the rest but still tiny. Fireflies add a billboard halo each (6 vertices, at most 34). `TERRANE_AMBIENT=off` and `TERRANE_AMBIENT_RANGE` already exist. | Fine. No change. |
+| Pickup feel (#1117) | `glints` walks the drops once a frame (cap 256, a distance test each) and throws one particle per resting drop every 3.4 s: at most about 75 per second, about 34 alive. Pop sparks 3 to 6 more per pickup. | Fine. |
+| Drops (#1119) | `floor_from` scans at most 48 cells down, once per broken block. `merge_drops` is O(n squared) over at most 256 drops, now every 0.1 s (was 0.2): at most 33k cheap iterations, only for resting drops of one material. | Fine. If a bench ever shows it, the fix is a bucket by item key. |
+| LOD push cap (#1118) | One `max(length)` and one `min` per coarse vertex. | Fine on cost (not measured on GPU). |
+| Crit glow (#1121) | One screen-edge quad, already in the HUD pass. | Fine. |
+
+One shared risk: every effect above feeds the one 900-particle pool. When it is full, the oldest eighth (112 particles) is
+dropped at once, so a chain-break during a fight can pop the oldest effects out early. Not a cost problem; if it shows
+in play, raise the cap to 1,200 (the draw is 0.07 ms per 600).
+
 ## Still to audit
 
-Weather (rain and snow, occlusion grid, ripples), ambient life #1120, pickup feel #1117, drops #1119, camera feel #1116,
-LOD stripe cap #1118, crit glow #1121, the watershed overhaul (generation cost and seams).
+Weather (rain and snow, occlusion grid, ripples), camera feel #1116, the watershed overhaul (generation cost and seams). Wind and leaf cards and rain on a real GPU (PC job above).
