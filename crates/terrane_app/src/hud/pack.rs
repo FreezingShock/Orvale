@@ -395,22 +395,29 @@ const FACE_GAP: f32 = 8.0;
 const CRAFT_GAP: f32 = 16.0;
 
 /// What a face is called, its icon, and the line its button's tooltip gives.
-/// A Pack face button's glyph: gold, drawn in whole-number cells, centred on `at`. `px` is the old icon scale.
-fn face_glyph(p: &Painter, at: Pos2, px: f32, code: &str) {
-    let cell = px.floor().max(1.0);
-    crate::menu::sprite::draw_mono_centred(p, orvale_core::glyphs::glyph(code), [255, 170, 0], at, cell);
+/// A Pack face's glyph in the colour it stands for (`glyphs::face_hue`), centred on `at`. The cell is 2 points (28
+/// across) for both the face buttons and the header, so a glyph never crowds its square or the title beside it.
+fn face_glyph(p: &Painter, at: Pos2, code: &str) {
+    let hue = orvale_core::glyphs::face_hue(code);
+    crate::menu::sprite::draw_mono_centred(p, orvale_core::glyphs::glyph(code), hue, at, 2.0);
 }
 
-/// The Hearthbook face's icon: the book glyph (E05C).
-fn book_face_icon(p: &Painter, at: Pos2, px: f32) {
-    face_glyph(p, at, px, "E05C");
+/// The Hearthbook face's icon: the open book (E05C), gold.
+fn book_face_icon(p: &Painter, at: Pos2, _px: f32) {
+    face_glyph(p, at, "E05C");
 }
 
-/// The Inventory face's icon: the bag glyph (E05E).
-fn bag_face_icon(p: &Painter, at: Pos2, px: f32) {
-    face_glyph(p, at, px, "E05E");
+/// The Inventory face's icon: the bag (E05E).
+fn bag_face_icon(p: &Painter, at: Pos2, _px: f32) {
+    face_glyph(p, at, "E05E");
 }
 
+/// The Creative face's icon: the sparkle (E064).
+fn creative_face_icon(p: &Painter, at: Pos2, _px: f32) {
+    face_glyph(p, at, "E064");
+}
+
+/// What a face is called, its icon, and the line its button's tooltip gives.
 fn face_info(face: Face) -> (&'static str, fn(&Painter, Pos2, f32), &'static str) {
     match face {
         Face::Gear => (
@@ -425,7 +432,7 @@ fn face_info(face: Face) -> (&'static str, fn(&Painter, Pos2, f32), &'static str
         ),
         Face::Creative => (
             "Creative",
-            super::icons::creative,
+            creative_face_icon,
             "&7Every item, by category. &aTake as many as you like&7.",
         ),
         Face::Station => (

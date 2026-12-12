@@ -522,7 +522,8 @@ fn home_hue(key: &str) -> Option<Rgb> {
         "recipes" | "crafting" | "workbench" => Chat::Yellow.rgb(),
         "level" | "pets" => Chat::Green.rgb(),
         "calendar" | "warps" | "map" => Chat::Blue.rgb(),
-        "profile" => Chat::Aqua.rgb(),
+        // Your Profile wears General's glyph (E05A) in General's colour, so the two read as one thing.
+        "profile" => return Some(glyph_hue("skill_general")),
         "storage" => Chat::Gray.rgb(),
         "talismans" | "heirlooms" => Chat::LightPurple.rgb(),
         "options" => Chat::White.rgb(),
@@ -2755,10 +2756,11 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
     clicked
 }
 
-/// The world map's icon: a map folded in three panels, the middle one in shade, with a small cairn mark on it.
-/// A HUD face button's glyph: gold, in whole-number cells (3 points each, 42 across), centred on `at`.
+/// A HUD button's glyph: in the colour of what it opens (`glyphs::face_hue`), two points a cell (28 across, a bit over
+/// half of the 52 point plate), centred on `at`.
 fn hud_glyph(p: &Painter, at: Pos2, code: &str) {
-    terrane_app::menu::sprite::draw_mono_centred(p, orvale_core::glyphs::glyph(code), [255, 170, 0], at, 3.0);
+    let hue = orvale_core::glyphs::face_hue(code);
+    terrane_app::menu::sprite::draw_mono_centred(p, orvale_core::glyphs::glyph(code), hue, at, 2.0);
 }
 
 #[cfg(test)]
