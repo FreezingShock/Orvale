@@ -948,6 +948,7 @@ impl App {
                 let body = &self.player.body;
                 frame.particles(&self.character.particles, self.player.pos);
                 frame.particles(&self.water_fx.pool, self.player.pos);
+                frame.particles(&self.wind.leaves, self.player.pos);
                 let (stamina, exhausted) = (body.stamina, body.exhausted);
                 if self.sleep.is_none() {
                     self.first_person_hand(&mut frame);
@@ -3389,8 +3390,7 @@ impl App {
             .loaded
             .or_else(|| bow::ARROWS.first())
             .map_or(bow::FLINT_ARROW.head, |a| a.head);
-        let mut pieces =
-            orvale_core::item_forge::bow_string(&def.look, head, pull, full, nocked);
+        let mut pieces = orvale_core::item_forge::bow_string(&def.look, head, pull, full, nocked);
         // At full draw the string and arrow tremble a little (sideways to the arrow, a fraction of a voxel).
         if full >= 1.0 {
             let shake = 0.14 * (self.character.time * 63.0).sin();

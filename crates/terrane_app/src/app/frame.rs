@@ -133,6 +133,8 @@ impl App {
         }
         self.creatures_frame(dt);
         self.sky_step(dt);
+        self.wind
+            .step(dt, self.capture.is_none() && !self.game.menu_open());
         lap.end(crate::frame_stats::PLAYER);
         let t_aim = Instant::now();
         self.update_aim();
@@ -548,6 +550,37 @@ impl App {
         let lens_clock = gpu.clock;
         gpu.water
             .set_lens(water_top.is_some(), near_surface, lens_clock);
+        // Bodies that bend plants: the player first, then the nearest creatures. A capture shows only what its preset
+        // asks for (`sky_preset` `+push=`), so a shot does not depend on where the body was left.
+        let wind_bodies: Vec<[f32; 3]> = if self.capture.is_some() {
+            let mut v = self.wind_preview.clone();
+            if self.wind_aim {
+                // A body where the middle of the picture meets the ground: march the view ray down to the terrain.
+                let mut p = eye;
+                for _ in 0..400 {
+                    p += fwd * 0.25;
+                    let top = self
+                        .terrain
+                        .column(p.x.floor() as i32, p.z.floor() as i32, 0)
+                        .height;
+                    if p.y < top as f32 + 1.0 {
+                        v.push([p.x.floor() + 0.5, top as f32 + 1.0, p.z.floor() + 0.5]);
+                        break;
+                    }
+                }
+            }
+            v
+        } else {
+            let feet = self.player.body.feet;
+            let mut near: Vec<[f32; 3]> =
+                self.creatures.shown().into_iter().map(|s| s.feet).collect();
+            near.retain(|f| (f[0] - feet[0]).abs() < 4.0 && (f[2] - feet[2]).abs() < 4.0);
+            near.truncate(crate::wind::PUSHERS - 1);
+            let mut v = vec![feet];
+            v.extend(near);
+            v
+        };
+        let packed = self.wind.pack(&wind_bodies);
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
             cam: [
@@ -593,6 +626,8 @@ impl App {
                 o[3] = (fast | (diag << 1)) as f32;
                 o
             },
+            wind: packed.wind,
+            touch: packed.touch,
         };
         lap.end(crate::frame_stats::UNIFORMS);
         // Capture mode: once the world has answered for this pose, let the frame be read back.
@@ -1281,6 +1316,9 @@ impl App {
         match self.mining.update(dt, mode, held, aimed, holding) {
             Step::Break => {
                 self.last_hit = None;
+                if let Some((cell, id)) = aimed {
+                    self.tree_hit(cell, id, 1.0);
+                }
                 self.break_aimed();
                 None
             }
@@ -1289,6 +1327,7 @@ impl App {
                 let shown = aimed.map(|(cell, id)| (cell, stage, crack_span(id)));
                 if let (Some((cell, id)), Some(_)) = (aimed, shown) {
                     self.hit_tick(cell, id, stage);
+                    self.tree_hit(cell, id, 0.55);
                 }
                 shown
             }
@@ -1297,6 +1336,28 @@ impl App {
                 None
             }
         }
+    }
+
+    /// A hit on a tree rattles its leaves and sheds a few (`wind.rs`). A hit on a leaf rattles round that leaf; a hit
+    /// on a trunk rattles the canopy a few blocks above it. Once per crack stage, like the tap, so a held button
+    /// shakes the tree in beats rather than every frame.
+    fn tree_hit(&mut self, cell: [i32; 3], id: BlockId, power: f32) {
+        if !terrane_core::block::is_tree(id) {
+            return;
+        }
+        let leaf = terrane_core::block::is_leaf(id);
+        let up = if leaf { 0.5 } else { 3.5 };
+        let at = [
+            cell[0] as f32 + 0.5,
+            cell[1] as f32 + up,
+            cell[2] as f32 + 0.5,
+        ];
+        let rgb = if leaf {
+            orvale_core::blocks::color(id)
+        } else {
+            [84, 142, 58]
+        };
+        self.wind.rattle(at, rgb, power);
     }
 
     /// A soft tap of the block's own material each time a crack stage starts, so a hold-to-mine has a beat from

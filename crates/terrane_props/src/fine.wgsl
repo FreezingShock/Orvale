@@ -155,6 +155,11 @@ fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location
         let lean = sway * local.y * local.y * 0.16 * gust;
         let step_ = floor(lean * 10.0 + 0.5) / 10.0;
         local = local + vec3<f32>(step_ * 0.8, 0.0, step_ * 0.6);
+        // Gusts sweeping across the field, and bodies pushing it aside, both in steps of a voxel (wind.rs).
+        let hh = local.y * local.y * sway;
+        let push = wind_lean(anchor, origin4.w) * hh + touch_push(anchor).xz * hh * 0.95;
+        let press = touch_push(anchor).y * sway;
+        local = vec3<f32>(local.x + floor(push.x * 10.0 + 0.5) / 10.0, local.y * (1.0 - 0.38 * press), local.z + floor(push.y * 10.0 + 0.5) / 10.0);
     }
     let world = anchor + local;
     out.clip = g.view_proj * vec4<f32>(world, 1.0);
