@@ -262,8 +262,8 @@ fn sky_color(d: vec3<f32>) -> vec3<f32> {
     col = mix(col, base, day);
     // Overcast and rain: the sky flattens toward a soft slate lavender, a little darker the harder it rains.
     let ov = overcast();
-    let slate = mix(vec3<f32>(0.16, 0.17, 0.30), vec3<f32>(0.58, 0.60, 0.72), day) * (1.0 - 0.18 * g.weather.x - 0.2 * g.wx.w);
-    col = mix(col, mix(slate, slate * vec3<f32>(1.08, 1.0, 0.95), 1.0 - t), ov * 0.72);
+    let slate = mix(vec3<f32>(0.16, 0.17, 0.30), vec3<f32>(0.67, 0.60, 0.76), day) * (1.0 - 0.18 * g.weather.x - 0.2 * g.wx.w);
+    col = mix(col, mix(slate, slate * vec3<f32>(1.16, 1.0, 0.90), 1.0 - t), ov * 0.72);
     col += vec3<f32>(0.50, 0.52, 0.78) * g.wx.z * (0.5 + 0.5 * t);
     return min(col * g.tint.xyz, vec3<f32>(1.0));
 }
