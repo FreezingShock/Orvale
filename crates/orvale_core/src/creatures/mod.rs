@@ -54,7 +54,7 @@ pub const SPAWN_EVERY: f32 = 1.0;
 /// No herd spawns closer to the world's origin than this (the spawn plaza).
 pub const PLAZA_CLEAR: f32 = 18.0;
 /// Seconds a hit creature cannot be hit again.
-pub const HIT_COOLDOWN: f32 = 0.3;
+pub const HIT_COOLDOWN: f32 = 0.2;
 /// Seconds of the red hit flash.
 pub const FLASH: f32 = 0.22;
 /// Seconds a hit shows as a flinch in the pose (a recoil that eases back).

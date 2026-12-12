@@ -2556,6 +2556,32 @@ impl App {
         }
     }
 
+    /// An air slam planted: every creature within `SLAM_REACH` of the landing takes a plain hit (no crit).
+    pub(super) fn creature_slam_hits(&mut self) {
+        use orvale_core::creatures::damage;
+        if !creatures_enabled() || self.creatures.is_empty() {
+            return;
+        }
+        let feet = self.player.body.feet;
+        let t = orvale_core::stats::totals(&self.profile);
+        let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
+        let hit = damage::melee(damage::weapon_power(held), &t, 1.0);
+        let ids = self.creatures.around(
+            [feet[0], feet[1] + 0.9, feet[2]],
+            [1.0, 0.0],
+            damage::SLAM_REACH,
+            std::f32::consts::PI,
+        );
+        for id in ids {
+            if let Some(s) = self
+                .creatures
+                .hit(id, hit.amount, feet, false, damage::KNOCK_ABILITY)
+            {
+                self.on_struck(s);
+            }
+        }
+    }
+
     /// A sword ability reached the moment it lands: every creature in its reach takes its damage.
     pub(super) fn creature_ability_hits(
         &mut self,
@@ -2711,6 +2737,13 @@ impl App {
         }
         let t = totals(&self.profile);
         let max = health::max_health(&t);
+        // A raised sword guard takes half the blow and half the push.
+        let guard = if self.character.attack.guarding() && self.sword_held() {
+            0.5
+        } else {
+            1.0
+        };
+        let (amount, knock) = (amount * guard, knock * guard);
         self.hurt(health::warded(amount, &t), t.get(Stat::Defense), max);
         let body = &mut self.player.body;
         let (dx, dz) = (body.feet[0] - from[0], body.feet[2] - from[2]);
