@@ -29,3 +29,9 @@ update output, and dialogs that did not match the game. Mockup: https://claude.a
 
 ## Next
 - PC run: update timings and RAM before and after. Settings tabs (from the mockup) not built yet.
+
+## Follow-up: Settings tabs
+- Settings split into Game, Performance and Updates tabs (game Options style: gold active tab with an ember bar,
+  lighter gold hover, gray rest). The dialog keeps one height across tabs. Captures 6_ and 7_ in launcher-overhaul/.
+- Pull speed: a shallow fetch was not done. The version label and the update feed read tags and `git log` history,
+  which a shallow clone drops. An incremental release build may change runtime speed, so it waits on a PC bench.
