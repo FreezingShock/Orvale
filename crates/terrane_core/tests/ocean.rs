@@ -354,7 +354,11 @@ fn chunk_borders_are_continuous() {
                     let river = terrane_core::terrain::river_strength(seed, bx, bz) > 0.2
                         || terrane_core::terrain::river_strength(seed, bx - 1.0, bz) > 0.2;
                     // Under the sea the shelf edge drops up to 3 blocks per block (`terrain::sea_drop`).
-                    let most = if edge.height.min(next.height) >= SEA - 1 { 4 } else { 6 };
+                    let most = if edge.height.min(next.height) >= SEA - 1 {
+                        4
+                    } else {
+                        6
+                    };
                     if edge.height < SEA + 8 && next.height < SEA + 8 && !river {
                         assert!(
                             (edge.height - next.height).abs() <= most,

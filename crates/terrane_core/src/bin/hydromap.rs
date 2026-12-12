@@ -34,7 +34,10 @@ fn strips(seed: u64, r: i32) {
                 let (h2, w2) = g[k];
                 (h2 < w2).then_some(w2)
             };
-            for (a, b) in [(i - 1 + j * n, i + 1 + j * n), (i + (j - 1) * n, i + (j + 1) * n)] {
+            for (a, b) in [
+                (i - 1 + j * n, i + 1 + j * n),
+                (i + (j - 1) * n, i + (j + 1) * n),
+            ] {
                 if let (Some(wa), Some(wb)) = (wet(a), wet(b)) {
                     if wa == wb && h >= wa {
                         if wa > SEA {
@@ -111,11 +114,7 @@ fn main() -> std::io::Result<()> {
             let d = ws[k] - hs[k];
             let rgb = if d > 0 {
                 let t = ((d - 1) as f32 / 14.0).clamp(0.0, 1.0);
-                let mut c = [
-                    150.0 - 120.0 * t,
-                    225.0 - 150.0 * t,
-                    235.0 - 95.0 * t,
-                ];
+                let mut c = [150.0 - 120.0 * t, 225.0 - 150.0 * t, 235.0 - 95.0 * t];
                 if ws[k] > SEA {
                     c[1] += 20.0;
                     c[0] -= 20.0;

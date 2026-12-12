@@ -68,7 +68,9 @@ const UNDER_SEA_LIMIT: i64 = 200;
 fn level_one_tops_match_the_fine_columns_better_than_the_centre_sample() {
     for (seed, limit) in [(7u64, 745i64), (2026, 2600), (1, 745)] {
         let (cells, bad, sum, under) = mismatch(seed, 2);
-        eprintln!("LODMATCH seed {seed}: cells {cells} differ {bad} sum_abs {sum} under_sea {under}");
+        eprintln!(
+            "LODMATCH seed {seed}: cells {cells} differ {bad} sum_abs {sum} under_sea {under}"
+        );
         // The sea floor shelves off steeply now (`terrain::sea_drop`, 12 Dec 2026), and the seams it makes are seen
         // through several blocks of water and fog, so it has its own limit; the land keeps the old one.
         let land = sum - under;
