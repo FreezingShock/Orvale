@@ -33,7 +33,7 @@ const LOOK_PER_COUNT: f32 = 0.0022;
 const PITCH_LIMIT: f32 = 1.5533; // 89 degrees, as Minecraft allows (90 would flip the up vector)
 
 /// `u64` words in one chunk's bit array: one bit per cell.
-const WORDS: usize = CS3 / 64;
+pub(crate) const WORDS: usize = CS3 / 64;
 const STONE: BlockId = Block::Stone as BlockId;
 const WATER: BlockId = Block::Water as BlockId;
 
@@ -108,6 +108,31 @@ impl Collision {
         self.chunks
             .get(&pos)
             .is_some_and(|bits| Bits::bit(&bits.occ, i))
+    }
+
+    /// A chunk with pseudo-random light-stopping bits, for tests.
+    #[cfg(test)]
+    pub(crate) fn insert_test_chunk(&mut self, pos: ChunkPos, seed: &mut u64) {
+        let mut bits = Box::new(Bits {
+            solid: [0; WORDS],
+            water: [0; WORDS],
+            occ: [0; WORDS],
+            part: [0; WORDS],
+            parts: Vec::new(),
+        });
+        for w in bits.occ.iter_mut() {
+            *seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            *w = *seed;
+        }
+        self.chunks.insert(pos, bits);
+    }
+
+    /// The light-stopping bits of the finest-level chunk at `pos`, if it has arrived, one bit per cell in the chunk's
+    /// own order. `light_grid` reads a chunk once instead of looking one block up at a time.
+    pub(crate) fn occ_bits(&self, pos: ChunkPos) -> Option<&[u64; WORDS]> {
+        self.chunks.get(&pos).map(|b| &b.occ)
     }
 
     /// Is the block at (x, y, z) solid? A chunk that has not arrived counts as air, so a thrown item falls through

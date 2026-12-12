@@ -349,8 +349,10 @@ pub(crate) struct Gpu {
     pub(crate) ring: ring::Reveal,
     /// The snapped shadow box the depth map was last drawn for. None means it must be drawn again.
     pub(crate) shadow_key: Option<[i32; 3]>,
-    /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves.
+    /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves inside the sun's box.
     pub(crate) shadow_dirty: bool,
+    /// The sun matrix the depth map was last drawn with, so a chunk outside that box does not force a redraw.
+    pub(crate) shadow_light: Option<glam::Mat4>,
     /// The ring footprints for the crossfade, from the last `Msg::Rings`. See `pack_rings`.
     pub(crate) rings: [[f32; 4]; RING_SLOTS * 2],
     /// The target outline: a 2 px cream line drawn as quads, with a dark halo under it, both after the water. The
@@ -387,6 +389,22 @@ impl Gpu {
         self.props.clear();
         self.sea_props.clear();
         self.shadow_dirty = true;
+    }
+
+    /// A level 0 or 1 chunk arrived or left. The depth map needs a redraw only if that chunk lies in the box it was
+    /// last drawn for: a chunk outside draws nothing into it. If the box moves later, the key changes and the map is
+    /// drawn again anyway, so the picture is the same as redrawing every time (TERRANE_SHADOW_ALWAYS=1 restores that).
+    pub(crate) fn shadow_caster_changed(&mut self, p: terrane_core::ChunkPos) {
+        if p.lod > 1 {
+            return;
+        }
+        static ALWAYS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let always =
+            *ALWAYS.get_or_init(|| std::env::var("TERRANE_SHADOW_ALWAYS").as_deref() == Ok("1"));
+        match self.shadow_light {
+            Some(m) if !always && !shadow::chunk_in_light(&m, &p) => {}
+            _ => self.shadow_dirty = true,
+        }
     }
 
     /// Turn vsync on or off. Reconfigures the surface only when the mode actually changes.
