@@ -439,9 +439,16 @@ fn carve_one(h: f32, cut: RiverCut, mountains: f32, fade: f32) -> f32 {
 
 /// The levee: just outside a channel (where no water stands) the ground rises to a block over the river's water, so
 /// a river held above a hollow never spills into it.
+///
+/// A river at the sea's level needs none: the only ground under its water there is the sea's own bed, which holds the
+/// same water. A levee there stood as a thin dry strip between the river and the sea, with foam on both sides.
 fn levee(g: f32, cut: &RiverCut) -> f32 {
+    let top_block = crate::terrain::water_top(cut.level);
+    if top_block <= crate::SEA {
+        return g;
+    }
     let lift = smoothstep(6.0, 2.5, cut.past);
-    let top = crate::terrain::water_top(cut.level) as f32 + 1.2;
+    let top = top_block as f32 + 1.2;
     g + (top - g).max(0.0) * lift
 }
 
@@ -449,6 +456,32 @@ fn levee(g: f32, cut: &RiverCut) -> f32 {
 mod tests {
     use super::*;
     use crate::SEA;
+
+    #[test]
+    fn a_river_at_the_sea_level_raises_no_levee_but_a_higher_one_does() {
+        // Just outside the channel, over ground a block and a half under the sea (the sea's own bed).
+        let at_sea = RiverCut {
+            depth: 2.0,
+            past: 3.0,
+            valley: 30.0,
+            level: SEA as f32,
+            ..RiverCut::NONE
+        };
+        let bed = SEA as f32 - 1.5;
+        assert_eq!(
+            levee(bed, &at_sea),
+            bed,
+            "no dry strip between a sea-level river and the sea"
+        );
+        let above = RiverCut {
+            level: SEA as f32 + 4.0,
+            ..at_sea
+        };
+        assert!(
+            levee(bed, &above) > bed,
+            "a river held over a hollow still gets its bank"
+        );
+    }
 
     #[test]
     fn terraces_keep_the_order_of_heights() {
