@@ -1,7 +1,8 @@
-// Water surface and glass.
-// Bindings match shader.wgsl: group 0 holds the globals, group 1 the sun's shadow map. Group 2 is the
-// water clock. The sky, fog and shadow functions are copies of shader.wgsl's, so keep them in step.
-// The surface is drawn after the solid world, translucent, with depth writes off.
+// Water surface, underwater shafts and glass.
+// Bindings match shader.wgsl: group 0 holds the globals, group 1 the sun's shadow map. Group 2 is the water pass's
+// own (see `Water` below). `shadow()` is a copy of shader.wgsl's, so keep them in step.
+// The surface is drawn after the solid world with depth writes off. On the high path it composites itself over a
+// copy of the frame (alpha 1); on the low path it is a translucent sheet.
 
 // The globals, sky, light colours and fog come from atmosphere.wgsl, which is put in front of this file.
 
@@ -51,35 +52,42 @@ fn dither_t(frag: vec4<f32>) -> f32 {
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_cmp: sampler_comparison;
 
-struct Clock { t: vec4<f32> };
-@group(2) @binding(0) var<uniform> clock: Clock;
+// Group 2: the water pass's own values and, on the high path, the frame as the solid world left it (`scene_tex`, a
+// copy taken before the water draws) and the depth buffer (bound read-only while the water draws). With both the
+// surface sees what lies under it: the real thickness of water at each pixel, the bed to bend (refraction), and the
+// bed's own position, for the caustics and its shadow. On the low path (no copy) both are 1x1 stand-ins and the
+// surface blends over the world as a tinted sheet.
+struct Water {
+    // x: the wave clock in seconds. y: 1 on the high path. z: the underwater shafts' strength. w: unused.
+    t: vec4<f32>,
+    // The inverse of view_proj, to turn a depth-buffer pixel back into a world position.
+    inv_vp: mat4x4<f32>,
+    // Rings where something breaks the surface: xyz the centre (y the surface), w the time it started, below 0 empty.
+    ripples: array<vec4<f32>, 8>,
+};
+@group(2) @binding(0) var<uniform> wat: Water;
+@group(2) @binding(1) var scene_tex: texture_2d<f32>;
+@group(2) @binding(2) var scene_depth: texture_depth_2d;
 
 // Same as shader.wgsl.
 const SHADOW_GRID = 4.0;
+const SKY_DEPTH: f32 = 0.99999;
 
-// Underwater (g.cam.w > 0.5): depth fog and a teal tint. Same function in water.wgsl; keep them in step.
-const SEA_F = 47.0;
-const UNDER_DENSITY = 0.01;
-const UNDER_FOG = vec3<f32>(0.10, 0.34, 0.42);
-const UNDER_DEEP = vec3<f32>(0.06, 0.22, 0.38);
-const UNDER_TINT = vec3<f32>(0.55, 0.85, 1.0);
-
-fn under_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
-    let dist = length(world - g.cam.xyz);
-    // Thicker the deeper the fragment is; the colour also darkens toward blue with depth (never black).
-    let below = max(0.0, SEA_F - world.y);
-    let fog = 1.0 - exp(-UNDER_DENSITY * (1.0 + 0.03 * below) * dist);
-    let col = mix(UNDER_FOG, UNDER_DEEP, clamp(below / 60.0, 0.0, 1.0));
-    return mix(lit * UNDER_TINT, col, fog);
-}
-
-// Water. Shallow water is teal and deep water is blue; the blend is set by the depth in blocks.
-const SHALLOW = vec3<f32>(0.36, 0.86, 0.84);
-const DEEP = vec3<f32>(0.07, 0.33, 0.62);
-// Slow fade, so the teal-to-blue gradient spans the sand's 6 to 10 blocks of depth.
+// Water colour: what the water itself scatters, shallow (turquoise) to deep (blue), by the depth in blocks.
+const SHALLOW = vec3<f32>(0.30, 0.80, 0.80);
+const DEEP = vec3<f32>(0.06, 0.30, 0.58);
+// Low path only: slow fade, so the teal-to-blue gradient spans the sand's 6 to 10 blocks of depth.
 const DEPTH_FADE = 0.2;
-// Strength of the caustic light on the shallow floor.
-const CAUSTIC = 0.3;
+// High path: what a block of water takes out of the light from the bed, per channel. Low, so the water is clear:
+// a stepped bed shows through 6 to 8 blocks, turning turquoise, then blue.
+const ABSORB = vec3<f32>(0.20, 0.060, 0.048);
+// Caustic light on the bed, and how far it reaches down (per block).
+const CAUSTIC = 0.85;
+const CAUSTIC_FADE = 0.10;
+// Refraction: how far the bed seen through the surface shifts, in blocks per unit of slope and block of water (to 3).
+const REFRACT = 0.9;
+// Refraction and reflection normals are taken on this grid (cells a block): the bent bed moves in pixel steps.
+const NORMAL_GRID = 8.0;
 // The water surface sits this far below the top of its block. Sand tops at the sea line would
 // otherwise be exactly level with the water and flicker. Every level of detail shifts by the same
 // amount, so the level seams stay closed.
@@ -87,7 +95,14 @@ const WATER_DROP = 0.12;
 // Where the foam line sits on the land-share (or deeper-share) curve: 0.44 is about 0.12 of a cell out
 // from the shore, the same distance the old block-edge line used.
 const LINE_S = 0.44;
-
+// Foam lines and rings are drawn on the 16-per-block texel grid, as the block art is.
+const FOAM_GRID = 16.0;
+// A white line where the surface meets anything that stands in it (a rock, a post, a bank's face): the water over
+// the thing is thinner than this, in blocks. Flat beds sit at least 0.88 under the surface, so they never show it.
+const CONTACT = 0.30;
+// How long a ring lives, in seconds, and how fast it grows, in blocks a second.
+const RIPPLE_LIFE = 2.4;
+const RIPPLE_SPEED = 1.3;
 
 fn fog_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     if (g.cam.w > 0.5) { return under_mix(lit, world); }
@@ -107,41 +122,35 @@ fn shadow(world: vec3<f32>, n: vec3<f32>) -> f32 {
     return mix(lit, 1.0, smoothstep(0.85, 1.0, max(abs(l.x), abs(l.y))));
 }
 
-// Three travelling waves. Returns the height and its slope along x and z, so the normal is exact.
-// Amplitudes are in blocks; the largest total is about 0.15 blocks, under a fifth of a block.
-fn wave(p: vec2<f32>, t: f32) -> vec3<f32> {
-    var h = 0.0;
-    var sx = 0.0;
-    var sz = 0.0;
+// Three travelling waves, as slopes along x and z. The surface itself stays flat (every level of detail draws it
+// at the same height, so their seams close); the waves live in the normal only.
+fn wave_slope(p: vec2<f32>, t: f32) -> vec2<f32> {
     let k1 = vec2<f32>(0.55, 0.20);
-    let a1 = 0.085;
-    let ph1 = dot(p, k1) + t * 1.3;
-    h += a1 * sin(ph1);
-    sx += a1 * k1.x * cos(ph1);
-    sz += a1 * k1.y * cos(ph1);
     let k2 = vec2<f32>(-0.31, 0.62);
-    let a2 = 0.045;
-    let ph2 = dot(p, k2) + t * 1.9;
-    h += a2 * sin(ph2);
-    sx += a2 * k2.x * cos(ph2);
-    sz += a2 * k2.y * cos(ph2);
     let k3 = vec2<f32>(0.93, -0.71);
-    let a3 = 0.016;
-    let ph3 = dot(p, k3) + t * 2.7;
-    h += a3 * sin(ph3);
-    sx += a3 * k3.x * cos(ph3);
-    sz += a3 * k3.y * cos(ph3);
-    return vec3<f32>(h, sx, sz);
+    let k4 = vec2<f32>(1.7, 0.9);
+    let k5 = vec2<f32>(-1.1, 1.9);
+    return 0.085 * k1 * cos(dot(p, k1) + t * 1.3)
+        + 0.045 * k2 * cos(dot(p, k2) + t * 1.9)
+        + 0.016 * k3 * cos(dot(p, k3) + t * 2.7)
+        + 0.030 * k4 * cos(dot(p, k4) + t * 2.3)
+        + 0.022 * k5 * cos(dot(p, k5) + t * 2.9);
+}
+
+// The surface normal on the pixel grid, for refraction and reflection: one tilt per cell.
+fn pixel_normal(p: vec2<f32>, t: f32) -> vec3<f32> {
+    let q = (floor(p * NORMAL_GRID) + vec2<f32>(0.5)) / NORMAL_GRID;
+    let s = wave_slope(q, t);
+    return normalize(vec3<f32>(-s.x, 1.0, -s.y));
 }
 
 struct SurfIn { @location(0) pos: vec3<f32>, @location(1) color: vec4<f32> };
 struct SurfOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) world: vec3<f32>,
-    // The seabed depth at this point, in blocks. It is smooth across the cell, interpolated from the depth at
-    // the four grid corners, so two levels of detail that meet show the same depth on their shared edge.
+    // The seabed depth at this point, in blocks, from the mesher (smooth across the cell). The high path measures
+    // the real depth per pixel instead; the low path and the wave damping use this.
     @location(1) depth: f32,
-    @location(2) normal: vec3<f32>,
     // Cell size in blocks: 1 at the finest level, doubling with each level of detail.
     @location(3) @interpolate(flat) cell: f32,
     // Which face of the water cell this is: 2 is the top surface (+y). Side faces of the cell are
@@ -155,40 +164,34 @@ struct SurfOut {
     @location(7) @interpolate(flat) ring: f32,
     // The level of detail of this cell, for the crossfade. Flat, so the whole cell shares one level.
     @location(8) @interpolate(flat) lod: f32,
-    // The baked block light at this cell, 0 (dark) to 1 (lantern-lit), from alpha bits 4 and 5.
+    // The baked block light at this cell, 0 (dark) to 1 (lantern-lit).
     @location(9) @interpolate(flat) lamp: f32,
 };
 
-// The colour's red channel carries the seabed depth in blocks (0..255) at this grid corner. Waves are
-// damped to nothing at the shore, so the edge stays put.
-// Green and blue carry the corner counts (count times 63); alpha carries face + 8 * level of detail + 64 * ring.
+// Vertex colour (terrane_app water.rs `water_vertices`): red the seabed depth in blocks at this corner; green the
+// land count (0 to 4) times 12 plus 64 times the block light (0 to 3); blue the deeper-water count times 12 plus 64
+// for the outer ring of the shallows; alpha the face (0 to 5) plus 8 times the level of detail (0 to 7).
 @vertex
 fn vs_surface(@builtin(instance_index) inst: u32, v: SurfIn) -> SurfOut {
-    let depth = v.color.r * 255.0;
-    let damp = smoothstep(0.5, 2.0, depth);
-    let w = wave(v.pos.xz, clock.t.x);
     let rise = f32((inst >> 4u) & 255u) / 255.0 * ASSEMBLE_RISE;
-    let p = vec3<f32>(v.pos.x, v.pos.y - WATER_DROP + w.x * damp + rise, v.pos.z);
-    let af_all = round(v.color.a * 255.0);
-    let ring_flag = floor(af_all / 64.0);
-    let af = af_all - ring_flag * 64.0;
-    // Alpha: bits 0 to 2 the face, bit 3 the level of detail (0 or 1), bits 4 and 5 the baked block light in four
-    // steps (terrane_app water.rs), bit 6 the ring flag. Without block light the bits 4 and 5 are 0.
-    let lamp = floor(af / 16.0);
-    let rest = af - lamp * 16.0;
-    let lod = floor(rest / 8.0);
+    let p = vec3<f32>(v.pos.x, v.pos.y - WATER_DROP + rise, v.pos.z);
+    let g8 = round(v.color.g * 255.0);
+    let b8 = round(v.color.b * 255.0);
+    let a8 = round(v.color.a * 255.0);
+    let lamp = floor(g8 / 64.0);
+    let ring = floor(b8 / 64.0);
+    let lod = floor(a8 / 8.0);
     var out: SurfOut;
     out.lamp = lamp / 3.0;
-    out.ring = ring_flag;
+    out.ring = ring;
     out.lod = lod;
     out.clip = g.view_proj * vec4<f32>(p, 1.0);
     out.world = p;
-    out.depth = depth;
+    out.depth = v.color.r * 255.0;
     out.cell = exp2(lod);
-    out.face = rest - lod * 8.0;
-    out.land_n = round(v.color.g * 255.0) / 63.0;
-    out.deep_n = round(v.color.b * 255.0) / 63.0;
-    out.normal = normalize(vec3<f32>(-w.y * damp, 1.0, -w.z * damp));
+    out.face = a8 - lod * 8.0;
+    out.land_n = (g8 - lamp * 64.0) / 12.0;
+    out.deep_n = (b8 - ring * 64.0) / 12.0;
     return out;
 }
 
@@ -199,26 +202,154 @@ fn hash3(p0: vec3<f32>) -> f32 {
     return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
 }
 
+// The world position the depth buffer holds at pixel `q`. Sky pixels give a point far along the view.
+fn depth_world(q: vec2<i32>) -> vec4<f32> {
+    let dims = vec2<f32>(textureDimensions(scene_depth));
+    let d = textureLoad(scene_depth, q, 0);
+    let ndc = vec2<f32>((f32(q.x) + 0.5) / dims.x * 2.0 - 1.0, 1.0 - (f32(q.y) + 0.5) / dims.y * 2.0);
+    let w = wat.inv_vp * vec4<f32>(ndc, min(d, 0.999999), 1.0);
+    return vec4<f32>(w.xyz / w.w, d);
+}
+
+// The screen pixel that shows world point p.
+fn to_pixel(p: vec3<f32>) -> vec2<i32> {
+    let dims = vec2<f32>(textureDimensions(scene_depth));
+    let c = g.view_proj * vec4<f32>(p, 1.0);
+    let n = c.xy / max(c.w, 1e-4);
+    let px = vec2<f32>((n.x * 0.5 + 0.5) * dims.x, (0.5 - n.y * 0.5) * dims.y);
+    return clamp(vec2<i32>(px), vec2<i32>(0), vec2<i32>(dims) - vec2<i32>(1));
+}
+
+// A share (land_n / 4 or deep_n / 4) as it is at the centre of this pixel's texel on the FOAM_GRID, so the foam lines
+// step in texels like the block art. Shares are linear across a triangle, so the screen derivatives give their exact
+// gradient over the surface.
+fn snap_share(s: f32, xz: vec2<f32>) -> f32 {
+    let dx = dpdx(xz);
+    let dy = dpdy(xz);
+    let ds = vec2<f32>(dpdx(s), dpdy(s));
+    let det = dx.x * dy.y - dx.y * dy.x;
+    let snapped = (floor(xz * FOAM_GRID) + vec2<f32>(0.5)) / FOAM_GRID;
+    if (abs(det) < 1e-10) { return s; }
+    let gx = (ds.x * dy.y - dx.y * ds.y) / det;
+    let gz = (dx.x * ds.y - dy.x * ds.x) / det;
+    return s + dot(vec2<f32>(gx, gz), snapped - xz);
+}
+
+// Rings where something breaks the surface: two white circles per ripple that grow and fade, on the texel grid.
+fn ripples(world: vec3<f32>, t: f32, fw: f32) -> f32 {
+    let q = (floor(world.xz * FOAM_GRID) + vec2<f32>(0.5)) / FOAM_GRID;
+    var r = 0.0;
+    for (var i = 0u; i < 8u; i++) {
+        let rp = wat.ripples[i];
+        let age = t - rp.w;
+        if (rp.w < 0.0 || age < 0.0 || age > RIPPLE_LIFE || abs(rp.y - world.y) > 0.6) { continue; }
+        let d = length(q - rp.xz);
+        let fade = 1.0 - age / RIPPLE_LIFE;
+        let rad = 0.35 + age * RIPPLE_SPEED;
+        let w = 0.07 + fw;
+        let a = 1.0 - smoothstep(w * 0.5, w, abs(d - rad));
+        let b = 1.0 - smoothstep(w * 0.5, w, abs(d - rad * 0.55));
+        r = max(r, max(a, b * 0.7) * fade);
+    }
+    return r;
+}
+
 @fragment
 fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     if (!ring_keep(u32(in.lod + 0.5), in.world, dither_t(in.clip))) {
         discard;
     }
-    let t = clock.t.x;
+    let t = wat.t.x;
+    let high = wat.t.y > 0.5;
+    let top = select(0.0, 1.0, in.face == 2.0);
+    // Foam shares first: their derivatives must be taken before any branch.
+    let s_land = snap_share(in.land_n / 4.0, in.world.xz);
+    let s_deep = snap_share(in.deep_n / 4.0, in.world.xz);
+    let fw_land = fwidth(in.land_n / 4.0);
+    let fw_deep = fwidth(in.deep_n / 4.0);
     let fw = fwidth(in.world.x);
-    let k = 1.0 - exp(-max(in.depth, 0.0) * DEPTH_FADE);
-    var c = mix(SHALLOW, DEEP, k);
+    let eye = g.cam.xyz;
+    let surf_d = length(in.world - eye);
+    let vd = (in.world - eye) / max(surf_d, 1e-4);
+    let n = pixel_normal(in.world.xz, t);
+    let q = vec2<i32>(in.clip.xy);
+
+    if (g.cam.w > 0.5) {
+        // Seen from below. Inside Snell's window (about 48.6 degrees from straight up) the world above shows through,
+        // bent by the waves; outside it the surface mirrors the water (total internal reflection).
+        let out_dir = refract(vd, -n, 1.33);
+        let inside = dot(out_dir, out_dir) > 0.0;
+        var seen = under_color(reflect(vd, -n), 4.0) * 0.95;
+        if (inside) {
+            var sky = sky_color(normalize(out_dir)) * vec3<f32>(0.80, 0.96, 1.0);
+            if (high) {
+                let off = in.world + vec3<f32>(n.x, 0.0, n.z) * REFRACT * 2.0;
+                let qr = to_pixel(off);
+                let bw = depth_world(qr);
+                if (bw.w < SKY_DEPTH && bw.y > in.world.y) {
+                    sky = textureLoad(scene_tex, qr, 0).rgb;
+                }
+            }
+            // The rim of the window is bright, then the mirror takes over.
+            let edge = smoothstep(0.0, 0.12, length(out_dir.xz) - 0.88);
+            seen = mix(sky, seen * 1.3, edge);
+        }
+        // Light flickers faintly on the underside where the waves gather it, fading with distance.
+        let flick = water_caustic(in.world.xz * 1.5, t) * 0.05 * water_daylight() * (1.0 - smoothstep(6.0, 24.0, surf_d));
+        seen += vec3<f32>(0.7, 0.95, 1.0) * flick;
+        return vec4<f32>(under_mix(seen, in.world), 1.0);
+    }
+
     let sh = mix(1.0, shadow(in.world, vec3<f32>(0.0, 1.0, 0.0)), 0.32);
-    let light = dot(ambient_sky(), vec3<f32>(0.45)) + dot(light_color(), vec3<f32>(0.33)) * max(g.sun.y, 0.15);
-    // Caustics: light on the shallow floor, quantized to quarter blocks so they read as blocks.
-    // Only within a few blocks of the coast, so the open water stays clear.
-    let qcell = floor(in.world.xz * 4.0) / 4.0;
-    let near = 1.0 - smoothstep(1.5, 4.0, in.depth);
-    let ca = sin(qcell.x * 2.1 + sin(qcell.y * 1.3 + t)) * sin(qcell.y * 2.3 + sin(qcell.x * 1.7 - t * 0.8));
-    c += vec3<f32>(0.5, 0.6, 0.5) * pow(max(ca, 0.0), 3.0) * (1.0 - k) * near * CAUSTIC;
-    c *= light * sh;
+    let light = water_daylight();
+    let sun_light = dot(light_color(), vec3<f32>(0.33)) * smoothstep(0.0, 0.25, g.sun.y);
+    var c: vec3<f32>;
+    var alpha = 1.0;
+    var contact = 0.0;
+    if (high) {
+        // The bed under this pixel, then the bed under the bent ray. A bent sample that lands on something in front
+        // of the water (a bank, a post) is not under it, so the straight one is kept.
+        let b0 = depth_world(q);
+        let thick0 = max(length(b0.xyz - eye) - surf_d, 0.0);
+        let off = in.world + vec3<f32>(n.x, 0.0, n.z) * REFRACT * min(thick0, 3.0);
+        var qb = to_pixel(off);
+        var bed = depth_world(qb);
+        if (length(bed.xyz - eye) < surf_d || bed.y > in.world.y) {
+            qb = q;
+            bed = b0;
+        }
+        var bed_col = textureLoad(scene_tex, qb, 0).rgb;
+        let thick = max(length(bed.xyz - eye) - surf_d, 0.0);
+        let deep = max(in.world.y - bed.y, 0.0);
+        // Caustics: the net of light the waves focus onto the bed, where the sun reaches it (its own shadow).
+        if (bed.w < SKY_DEPTH && sun_light > 0.0) {
+            let k = water_caustic(water_entry(bed.xyz, in.world.y), t) * CAUSTIC * exp(-CAUSTIC_FADE * deep)
+                * (1.0 - smoothstep(32.0, 90.0, surf_d)) * sun_light;
+            if (k > 0.0) {
+                bed_col += (bed_col * 1.1 + light_color() * 0.10) * k * shadow(bed.xyz, vec3<f32>(0.0, 1.0, 0.0));
+            }
+        }
+        // The light from the bed travels down and back up: the water takes red first, then green.
+        let trans = exp(-ABSORB * (thick + deep));
+        let body = mix(SHALLOW, DEEP, 1.0 - exp(-0.12 * deep)) * light * sh;
+        c = bed_col * trans + body * (vec3<f32>(1.0) - trans);
+        // A line where something stands in the water: the straight-down depth to it is less than CONTACT.
+        let deep0 = in.world.y - b0.y;
+        contact = (1.0 - smoothstep(CONTACT * 0.6, CONTACT, deep0)) * select(0.0, 1.0, b0.w < SKY_DEPTH) * top;
+        // Sky reflection, strongest at a glancing look (Schlick's Fresnel term, water f0 = 0.02).
+        let cosv = max(dot(-vd, n), 0.0);
+        let fres = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
+        var r = reflect(vd, n);
+        r.y = abs(r.y);
+        c = mix(c, sky_color(r), fres * 0.85);
+    } else {
+        let k = 1.0 - exp(-clamp(in.depth, 0.0, 15.0) * DEPTH_FADE);
+        c = mix(SHALLOW, DEEP, k) * light * sh;
+        alpha = mix(0.5, 0.93, k);
+    }
     // Glare: every quarter-block cell tilts its normal a little, by a hash that drifts over time. Only
     // the cells the sun reflects into the eye catch it, so the surface sparkles rather than streaks.
+    let qcell = floor(in.world.xz * 4.0) / 4.0;
     let h1 = hash3(vec3<f32>(qcell, 1.0));
     let h2 = hash3(vec3<f32>(qcell, 2.0));
     let nq = normalize(vec3<f32>(
@@ -226,45 +357,86 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         1.0,
         cos(qcell.y * 2.7 + t * 1.7 + h2 * 6.28) * 0.07
     ));
-    let vd = normalize(g.cam.xyz - in.world);
-    let sp = pow(max(dot(reflect(-g.sun.xyz, nq), vd), 0.0), 160.0);
+    let sp = pow(max(dot(reflect(-g.sun.xyz, nq), -vd), 0.0), 160.0);
     c += light_color() * sp * 1.6 * sh;
     // Shoreline foam: iso-lines of the smoothed land fraction. Around a point, land_n / 4 is the share of
     // the four nearby cells that are land. Along a straight shore that is 0.5 on the shore line and falls
     // to 0 one cell out, so a level of LINE_S sits about 0.12 of a cell into the water, and it follows a
-    // diagonal shore as a smooth curve. The offshore line uses the same method on the deeper-water share.
-    let s_land = in.land_n / 4.0;
-    let s_deep = in.deep_n / 4.0;
+    // diagonal shore as a smooth curve, stepped on the texel grid. The offshore line uses the same method on the
+    // deeper-water share.
     let wob = 0.03 * sin(t * 1.4 + in.world.x * 0.6 + in.world.z * 0.45);
     let wob2 = 0.04 * sin(t * 0.7 + in.world.x * 0.21 - in.world.z * 0.3);
     // Band half-width in share units, widened by fwidth so the line stays one pixel or so when it is far away.
-    let band = 0.06 + 2.0 * fwidth(s_land);
+    let band = 0.06 + 2.0 * fw_land;
     // The offshore band is wider than the shore band, so the line reads from above, where a thin line
     // falls between pixels.
-    let band2 = 0.14 + 2.0 * fwidth(s_deep);
+    let band2 = 0.12 + 2.0 * fw_deep;
     let line = 1.0 - smoothstep(band * 0.5, band, abs(s_land + wob - LINE_S));
-    // The offshore line sits only on the outer ring of the shallows (depth 1), at nearly full strength.
-    let ring = in.ring;
-    let line2 = (1.0 - smoothstep(band2 * 0.5, band2, abs(s_deep + wob2 - LINE_S))) * ring * 0.9;
-    // Only the top surface gets foam. The side walls would otherwise draw a grid of lines.
-    let top = select(0.0, 1.0, in.face == 2.0);
-    // Foam only at the sea's own level: rivers and lakes above it meet their banks without a white rim.
-    let at_sea = 1.0 - smoothstep(SEA_F + 1.5, SEA_F + 2.0, in.world.y);
-    let foam = clamp(max(line * 0.92, line2) * top * at_sea, 0.0, 1.0);
-    c = mix(c, vec3<f32>(1.0), foam);
+    // The offshore line sits only on the outer ring of the shallows (depth 1).
+    let line2 = (1.0 - smoothstep(band2 * 0.5, band2, abs(s_deep + wob2 - LINE_S))) * in.ring * 0.75;
+    // The sea gets the full lines; rivers and lakes above it a softer rim.
+    let at_sea = 1.0 - 0.45 * smoothstep(SEA_F + 1.5, SEA_F + 2.0, in.world.y);
+    let rings = ripples(in.world, t, fw) * top;
+    let foam = clamp(max(max(line * 0.92, line2) * top * at_sea, max(contact * 0.85, rings * 0.9)), 0.0, 1.0);
+    c = mix(c, vec3<f32>(0.97, 0.98, 1.0) * max(light, 0.35) * mix(1.0, sh, 0.5), foam);
     // Warm block light (TERRANE_BLOCK_LIGHT): the same warm gain as the solid blocks (mesh::lit), and it only brightens.
     c = c * (vec3<f32>(1.0) + 1.2 * in.lamp * vec3<f32>(1.0, 0.74, 0.5));
-    let alpha = max(mix(0.5, 0.93, k), foam);
-    if (g.cam.w > 0.5) {
-        // Seen from below: inside Snell's window (about 48.6 degrees from straight up, cos = 1 / 1.33) the sky
-        // shows through, dimmed and teal; outside it the surface is a flat bright water colour.
-        let dir = normalize(in.world - g.cam.xyz);
-        let window = smoothstep(0.64, 0.68, dir.y);
-        let outside = UNDER_FOG * 1.5 + vec3<f32>(0.05);
-        let seen = mix(outside, sky_color(dir) * UNDER_TINT * 0.85, window);
-        return vec4<f32>(mix(seen, UNDER_FOG, 1.0 - exp(-UNDER_DENSITY * length(in.world - g.cam.xyz))), 0.97);
-    }
+    alpha = max(alpha, foam);
     return vec4<f32>(fog_mix(c, in.world), alpha);
+}
+
+// Underwater light shafts: one fullscreen pass, added over the frame while the eye is under the water. From each
+// pixel it walks the view ray through the water (to the first solid thing, at most SHAFT_REACH blocks) and adds the
+// light that reaches each step: the caustic sheet the surface focuses straight down along the bent sun, cut by the
+// sun's shadow map, so a cliff or a boat leaves a dark lane in the water. The sheets sit in the world (they do not
+// follow the screen), move with the waves, and step in quarter blocks, as the rest of the look does.
+const SHAFT_STEPS = 10u;
+const SHAFT_REACH = 40.0;
+const SEA_F = 47.0;
+
+@vertex
+fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let x = f32((i << 1u) & 2u);
+    let y = f32(i & 2u);
+    return vec4<f32>(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0);
+}
+
+// A soft band of light where the surface gathers it: quarter-block steps, two slow crossing waves.
+fn shaft_band(p: vec2<f32>, t: f32) -> f32 {
+    let q = floor(p * 4.0) / 4.0;
+    let a = sin(q.x * 1.25 + t * 0.40 + 1.8 * sin(q.y * 0.55 + t * 0.30));
+    let b = sin(q.y * 1.10 - t * 0.35 + 1.8 * sin(q.x * 0.50 - t * 0.2));
+    return smoothstep(0.35, 0.85, a * b);
+}
+
+@fragment
+fn fs_shafts(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let top = g.cam.w;
+    if (top < 0.5 || g.sky_sun.y < -0.05) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+    let q = vec2<i32>(frag.xy);
+    let hit = depth_world(q);
+    let eye = g.cam.xyz;
+    let dir = normalize(hit.xyz - eye);
+    var reach = SHAFT_REACH;
+    if (hit.w < SKY_DEPTH) { reach = min(reach, length(hit.xyz - eye)); }
+    // Above the surface the ray leaves the water.
+    if (dir.y > 1e-3) { reach = min(reach, max(top - eye.y, 0.0) / dir.y); }
+    let t = wat.t.x;
+    let jitter = fract(52.9829189 * fract(dot(frag.xy, vec2<f32>(0.06711056, 0.00583715))));
+    var acc = 0.0;
+    for (var i = 0u; i < SHAFT_STEPS; i++) {
+        let f = (f32(i) + jitter) / f32(SHAFT_STEPS);
+        let s = eye + dir * reach * f;
+        let deep = top - s.y;
+        if (deep < 0.0) { continue; }
+        let band = shaft_band(water_entry(s, top), t);
+        if (band <= 0.001) { continue; }
+        acc += band * shadow(s, g.sun.xyz) * exp(-0.045 * deep);
+    }
+    acc = acc / f32(SHAFT_STEPS) * reach / SHAFT_REACH;
+    let sun_light = dot(light_color(), vec3<f32>(0.33)) * smoothstep(-0.03, 0.2, g.sky_sun.y);
+    let col = vec3<f32>(0.70, 0.93, 1.0) * acc * wat.t.z * sun_light;
+    return vec4<f32>(col, 1.0);
 }
 
 // Glass (roadmap S5): translucent panes. The tint comes from the glass block's colour; the face sets the normal.

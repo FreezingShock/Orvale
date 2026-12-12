@@ -63,21 +63,9 @@ const LAMP_SAMPLES = 8u;
 // The occupancy cube is this many blocks on each side (light_grid::SIDE).
 const OCC_SIDE = 32;
 
-// Underwater (g.cam.w > 0.5): depth fog and a teal tint. Same function in water.wgsl; keep them in step.
-const SEA_F = 47.0;
-const UNDER_DENSITY = 0.01;
-const UNDER_FOG = vec3<f32>(0.10, 0.34, 0.42);
-const UNDER_DEEP = vec3<f32>(0.06, 0.22, 0.38);
-const UNDER_TINT = vec3<f32>(0.55, 0.85, 1.0);
-
-fn under_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
-    let dist = length(world - g.cam.xyz);
-    // Thicker the deeper the fragment is; the colour also darkens toward blue with depth (never black).
-    let below = max(0.0, SEA_F - world.y);
-    let fog = 1.0 - exp(-UNDER_DENSITY * (1.0 + 0.03 * below) * dist);
-    let col = mix(UNDER_FOG, UNDER_DEEP, clamp(below / 60.0, 0.0, 1.0));
-    return mix(lit * UNDER_TINT, col, fog);
-}
+// Underwater fog (`under_mix`) and the caustic light on the bed (`water_caustic`) live in atmosphere.wgsl.
+// Strength of the caustic light on a lit face under the water, seen from under the water.
+const BED_CAUSTIC = 0.9;
 
 fn hash3(p: vec3<f32>) -> f32 {
     var q = fract(p * 0.3183099 + vec3<f32>(0.1, 0.1, 0.1));
@@ -272,7 +260,17 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     let bounce = ambient_sky() * 0.12 * (0.5 - 0.5 * n.y) * smooth_on;
     let dusk = mix(vec3<f32>(1.0), vec3<f32>(1.0, 0.80, 0.62), smooth_on * low_light() * 0.25 * (1.0 - in.ao));
     let lamp = lamp_light(in.world, n);
-    var lit = (albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n) * sun_occ)
+    let sun_k = max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n);
+    // Under the water (eye below the surface, this face below it too): the waves focus the sun into a moving net.
+    // Above the water the water pass draws it onto the bed it sees (water.wgsl), so it is never added twice.
+    var caustic = 0.0;
+    if (g.cam.w > 0.5 && in.world.y < g.cam.w && sun_k > 0.0 && g.sky_sun.y > 0.0) {
+        let deep = g.cam.w - in.world.y;
+        caustic = water_caustic(water_entry(in.world, g.cam.w), g.sky_time.z) * BED_CAUSTIC * exp(-0.06 * deep)
+            * (1.0 - smoothstep(24.0, 56.0, length(in.world - g.cam.xyz)));
+    }
+    // The caustic adds as if the face looked half at the sun, so a low sun still lights the net on the bed.
+    var lit = (albedo * (ambient + light_color() * (sun_k + caustic * max(sun_k, 0.5)) * sun_occ)
         + albedo * lamp * mix(1.0, 0.45, leaf) + albedo * bounce) * dusk
         // Glowing texels (ore, crystal, a lamp's panel) give their own light on top of what reaches them.
         + base * surf.glow * 0.7;
@@ -552,7 +550,8 @@ fn px_per_rad() -> f32 { return 1.0 / max(g.up.w, 0.01) * g.fwd.w * 0.5; }
 @fragment
 fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
     let d = normalize(g.fwd.xyz + in.ndc.x * g.right.w * g.right.xyz + in.ndc.y * g.up.w * g.up.xyz);
-    if (g.cam.w > 0.5) { return vec4<f32>(mix(UNDER_FOG, UNDER_FOG * 1.5 + vec3<f32>(0.04), clamp(d.y, 0.0, 1.0)), 1.0); }
+    // Under the water the far view is the water itself (the surface pass shows the sky through Snell's window).
+    if (g.cam.w > 0.5) { return vec4<f32>(under_color(d, 0.0), 1.0); }
     let jitter = fract(sin(dot(in.clip.xy, vec2<f32>(12.9898, 78.233))) * 43758.5453);
     return vec4<f32>(sky_full(d, px_per_rad(), jitter), 1.0);
 }

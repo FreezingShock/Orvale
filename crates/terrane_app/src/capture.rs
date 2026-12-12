@@ -666,12 +666,28 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // crossfade band runs through this view, so it shows whether the copies trade places cleanly.
             "ring_band" => (Vec3::new(340.0, 120.0, 90.0), -0.6, -0.7),
             // Under the sea, looking along the seabed, to judge the depth fog and tint (seed 7).
-            "underwater" => (Vec3::new(300.0, 46.0, 110.0), 0.0, -0.05),
+            "underwater" => (Vec3::new(356.0, 42.0, 100.0), 0.0, -0.05),
             // Under the sea, looking up at the surface (seed 7).
-            "underwater_up" => (Vec3::new(330.0, 44.5, 110.0), 0.0, 0.7),
-            // Under the sea in shallow water, looking up and a little ahead, where the sun's streaks reach down from
-            // the surface (seed 7). The underwater god ray variant of godrays.rs is the check.
-            "underwater_godrays" => (Vec3::new(300.0, 44.5, 110.0), 0.0, 0.25),
+            "underwater_up" => (Vec3::new(366.0, 40.0, 100.0), 0.0, 0.7),
+            // Under the sea, looking up and a little ahead, where the light shafts reach down from the surface (seed 7).
+            // The water's own shafts (water.rs `draw_shafts`) are the check. The three underwater poses moved into the
+            // deepest part of the bay on 12 Dec: the old ones stood in 1 to 2 blocks of water or in the air.
+            "underwater_godrays" => (Vec3::new(360.0, 41.0, 100.0), 0.0, 0.25),
+            // Water overhaul (12 Dec, seed 7). The bay east of the spawn is 2 to 9 blocks deep, deepest near (370, 100).
+            // At the shore, looking down into the shallows: foam lines on the texel grid, the stepped bed through clear
+            // water, the caustics on it.
+            "water_coast" => (Vec3::new(281.0, 51.0, 110.0), 0.0, -0.45),
+            // The same shore at a standing eye height, looking along it: the sky's reflection takes over at a glance.
+            "water_coast_low" => (Vec3::new(284.0, 49.2, 108.0), 0.35, -0.22),
+            // In the deepest part of the bay, 3 blocks over the bed, looking along it: the fog, the light shafts and
+            // the caustics on the bed.
+            "water_under" => (Vec3::new(356.0, 41.0, 100.0), 0.0, -0.08),
+            // The same spot looking up: Snell's window, the mirror outside it, the shafts coming down.
+            "water_under_up" => (Vec3::new(366.0, 40.0, 100.0), 0.0, 0.85),
+            // Over the bay toward the horizon: far water across the detail levels.
+            "water_far" => (Vec3::new(300.0, 72.0, 110.0), 0.0, -0.12),
+            // High over the sea, looking down across several rings: the water's level-of-detail seams.
+            "water_lod" => (Vec3::new(330.0, 210.0, 110.0), 0.0, -0.95),
             // The cottage east of the plaza (house at x 8, z -24, door toward the plaza), seen from the plaza side
             // so its front windows show their glass (seed 7). Checks the dark windows and the build palette's glass.
             "village_windows" => (

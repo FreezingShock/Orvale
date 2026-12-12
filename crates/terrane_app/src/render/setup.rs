@@ -328,7 +328,7 @@ impl Gpu {
             outline,
             outline_halo,
             crack,
-            water,
+            mut water,
             actors,
             mut props,
             mut sea_props,
@@ -452,8 +452,17 @@ impl Gpu {
                 layer
             });
             let water = s.spawn(|| {
-                let renderer =
-                    water::Renderer::new(&device, config.format, &layout, &shadow_layout);
+                let renderer = water::Renderer::new(
+                    &device,
+                    config.format,
+                    &layout,
+                    &shadow_layout,
+                    water::high_for(
+                        &std::env::var("TERRANE_WATER").unwrap_or_default(),
+                        can_copy,
+                    ),
+                    water::shafts_for(&std::env::var("TERRANE_WATER_SHAFTS").unwrap_or_default()),
+                );
                 startup::mark("water");
                 renderer
             });
@@ -516,6 +525,7 @@ impl Gpu {
             crate::godrays::half_for(&std::env::var("TERRANE_GODRAYS_HALF").unwrap_or_default()),
         );
         godrays.set_depth(&device, &depth, config.width, config.height);
+        water.resize(&device, &depth, config.width, config.height);
         let sky_half =
             crate::sky_half::enabled_for(&std::env::var("TERRANE_SKY_HALF").unwrap_or_default())
                 .then(|| {

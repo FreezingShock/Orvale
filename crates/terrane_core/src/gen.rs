@@ -525,6 +525,21 @@ impl Generator {
             };
         }
         let (water, air) = (B::Water as BlockId, B::Air as BlockId);
+        // A coarse cell spans `cell` blocks, so a full water cell would put the surface at the cell's top, up to
+        // `cell - 1` blocks over the true level `w + 1` (a level-5 sea sat at 64, not 48). The top water cell is a
+        // flowing amount instead, the share of the cell under the true surface in eighths, so every level of detail
+        // draws its water at the fine level, within an eighth of a cell. The fine level (cell 1) is unchanged.
+        let top_water = |y: i32, w: i32| -> BlockId {
+            if cell == 1 || y + cell <= w + 1 {
+                return water;
+            }
+            let a = (((w + 1 - y) * 8 + cell / 2) / cell).clamp(1, 8) as u8;
+            if a == 8 {
+                water
+            } else {
+                crate::block::flow_block(a).unwrap_or(water)
+            }
+        };
         // The stone band: slate below `SLATE_DEPTH`, otherwise the column's own rock (plain stone by default).
         let slate_y = crate::terrain::SLATE_DEPTH;
         let mut d = vec![0 as BlockId; CS3];
@@ -540,7 +555,7 @@ impl Generator {
                 columns.zip(top.iter().zip(under.iter())).zip(bands)
             {
                 *out = if y <= w && y + cell - 1 > lo {
-                    water
+                    top_water(y, w)
                 } else if y > hi {
                     air
                 } else if y + cell > hi {
