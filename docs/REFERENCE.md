@@ -89,6 +89,9 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_WATER_MERGE` | `terrane_app/src/water.rs` | `off` keeps one water quad per cell (A/B for the open-water merge; the picture is the same). |
 | `TERRANE_WATER_RAMP` | `terrane_app/src/water.rs` | `off` drops the water ramps (`Mesh::water_ramps`): a river two blocks over the sea shows its old wall again. For A/B shots. |
 | `TERRANE_WATER_FX` | `terrane_app/src/water_fx.rs` | `off` drops the water particles: spray and mist at falls, splashes, bubbles. |
+| `TERRANE_AMBIENT` | `orvale_core/src/ambient_life.rs` | `off`, or a share 0 to 1: fireflies, falling leaves, sun motes, butterflies, birds. Default 1. |
+| `TERRANE_AMBIENT_RANGE` | `terrane_app/src/app/character.rs` | 0.2 to 1: scales the ring the ambient life spawns in (captures use 0.45 to bring it near the camera). |
+| `TERRANE_AMBIENT_LOG` | `terrane_app/src/app/character.rs` | Set: prints the ambient life counts every frame to stderr. |
 | `TERRANE_WATER_LENS` | `terrane_app/src/water.rs` | `off` drops the waterline split and the wet lens after surfacing. |
 | `TERRANE_LEAF_SHELLS` | `terrane_app/src/mesh.rs` | `1` brings back the quality-3 inner leaf faces and offset shells. Off by default since 10 Dec (Nate's pick): leaves are holed faces plus angled leaf cards. The tuft experiment after Bushy Leaves Enhanced (Doomed_Artemis, MIT) was removed; see memory/sessions/2026-12-10-leaf-baseline.md. |
 | `TERRANE_LEAF_TRIM` | `terrane_app/src/gpu_cull.rs` | Leaf-range trim (default on, GPU culling path): a chunk whose box is more than 49 blocks from the eye draws only its leaf faces; between 29 and 49 blocks, faces and cards; nearer, also the inner planes. `0` draws every chunk's whole leaf range (A/B). |

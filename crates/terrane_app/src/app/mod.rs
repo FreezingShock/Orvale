@@ -198,6 +198,8 @@ struct App {
     character: character::Character,
     /// Spray and mist at falls, splashes and bubbles (`water_fx`).
     water_fx: crate::water_fx::WaterFx,
+    /// Fireflies, falling leaves, sun motes, butterflies and birds (`ambient.rs`).
+    ambient: orvale_core::ambient_life::Life,
     /// How loud the falls near the eye are this frame (`sound::ambient::falls_level`), for the ambience.
     falls_loud: f32,
     /// Splashes from the world thread waiting to play: where, and how hard (0 to 1).
@@ -414,6 +416,17 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         save_news: Vec::new(),
         character: character::Character::new(),
         water_fx: crate::water_fx::WaterFx::new(),
+        ambient: {
+            let mut l = orvale_core::ambient_life::Life::new();
+            l.density = character::ambient_density_from_env();
+            if let Some(r) = std::env::var("TERRANE_AMBIENT_RANGE")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+            {
+                l.range = r.clamp(0.2, 1.0);
+            }
+            l
+        },
         falls_loud: 0.0,
         splashes: Vec::new(),
         mode: orvale_core::mode::ModeLog::default(),

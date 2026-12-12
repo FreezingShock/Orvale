@@ -787,7 +787,7 @@ impl App {
     }
 
     /// Whether the title screen is the open page this frame.
-    fn title_showing(&self) -> bool {
+    pub(super) fn title_showing(&self) -> bool {
         self.game.title_showing()
     }
 
@@ -1363,6 +1363,7 @@ impl App {
         }
         self.update_health(dt);
         self.ambient_sounds(dt);
+        self.ambient_life(dt);
         // Sounds the Hud asked for this frame, and a hotbar change (the slot is read here, so every way of changing it
         // plays the same sound).
         let slot = self.profile.hotbar.selected();
