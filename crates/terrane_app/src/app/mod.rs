@@ -301,6 +301,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         std::process::exit(2);
     }
     let keymap = crate::keys::Map::from_settings(&settings);
+    keymap.publish();
     crate::startup::mark("plan");
     let mut app = App {
         seed,
@@ -788,6 +789,7 @@ impl App {
     fn apply_settings(&mut self, before: &Settings) {
         let now = self.settings.clone();
         self.input.map = crate::keys::Map::from_settings(&now);
+        self.input.map.publish();
         crate::render::set_assemble(now.seed_switch == 1);
         let on_battery = self.on_battery;
         if now.effective_leaf_quality(now.saver_on(on_battery))
