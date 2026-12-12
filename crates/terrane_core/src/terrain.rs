@@ -777,7 +777,26 @@ fn offshore(seed: u64, x: f32, z: f32, mut h: f32) -> f32 {
     if shelf > 0.0 {
         h += (island_rise(seed, x, z) - ISLAND_MIN_RISE).max(0.0) * shelf;
     }
-    h
+    sea_drop(h)
+}
+
+/// Extra depth the sea floor gains just past the shore (`sea_drop`), in blocks, reached within a few blocks.
+pub const SHELF_DROP: f32 = 4.5;
+/// How fast that extra depth comes in: raw depth (blocks under the sea) at which about 63% of it is reached.
+const SHELF_RATE: f32 = 1.1;
+/// Further out, the floor sinks this much faster than the raw land falls.
+const SHELF_STEEP: f32 = 0.6;
+
+/// The sea floor shelves off quickly: real coasts are a narrow band of shallows, then a drop into deep water, not
+/// hundreds of blocks of water one block deep. Heights at or above the sea are unchanged, so the coastline, the beach
+/// and every land test stay where they are; under the sea the depth only grows, and grows smoothly from zero at the
+/// shore. Raw depth 0.5 becomes about 2.1, 1 becomes 3.5, 3 becomes 9.0.
+pub fn sea_drop(h: f32) -> f32 {
+    let d = SEA as f32 - h;
+    if d <= 0.0 {
+        return h;
+    }
+    h - SHELF_DROP * (1.0 - (-d / SHELF_RATE).exp()) - SHELF_STEEP * d
 }
 
 /// The ground height without landmarks, trails or the shore profile. The plan uses it to route trails around water
@@ -871,14 +890,16 @@ impl Terrain {
                     let raised = h.max(h + (rim - h) * smoothstep(0.0, 0.2, l));
                     // The bed: a shallow shelf by the shore, then a drop to a deep middle (deeper in a wider lake,
                     // up to 14 blocks), with broad shelves and holes and small lumps so it is not one smooth bowl.
-                    let deepest = (3.0 + lake.r * 0.12).clamp(5.0, 14.0);
+                    // Real lakes shelve off fast: a narrow margin of shallows, then the slope into deep water. The
+                    // middle is 6 to 18 blocks down, deeper in a wider lake.
+                    let deepest = (4.0 + lake.r * 0.2).clamp(6.0, 18.0);
                     let shelf = value(seed ^ salt::LAKE_SHELF, x * 0.05, z * 0.05) - 0.5;
                     let lumps = value(seed ^ salt::RIVER_ROUGH, x * 0.3, z * 0.3) - 0.5;
-                    let deep = 1.5
-                        + (deepest - 1.5) * smoothstep(0.25, 0.95, l)
+                    let deep = 2.5
+                        + (deepest - 2.5) * smoothstep(0.05, 0.6, l)
                         + 4.0 * shelf * smoothstep(0.3, 0.8, l)
                         + 0.9 * lumps * smoothstep(0.15, 0.5, l);
-                    let bed = level - deep.max(1.5);
+                    let bed = level - deep.max(2.5);
                     h = raised.min(raised + (bed - raised) * smoothstep(0.1, 1.0, l));
                     water = water.max(top);
                     water_near = water_near.max(top);

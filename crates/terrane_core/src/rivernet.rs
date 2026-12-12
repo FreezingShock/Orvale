@@ -38,8 +38,8 @@ pub const VALLEY_WIDEN: f32 = 3.0;
 const VALLEY: (f32, f32) = (20.0, 56.0);
 /// Channel half-widths, smallest stream and largest river.
 const HALF: (f32, f32) = (1.1, 8.0);
-/// Water depth on the channel, smallest stream and largest river. Under 1.5 is a ford you can walk across.
-const DEPTH: (f32, f32) = (0.7, 4.0);
+/// Water depth on the channel, smallest stream and largest river (the middle line holds about 1.6x this).
+const DEPTH: (f32, f32) = (1.4, 6.0);
 
 type Memo<V> = HashMap<(i32, i32, u64), V, BuildHasherDefault<MemoHasher>>;
 /// Memo entries kept per thread before a memo starts over. Clearing changes speed, never results.
