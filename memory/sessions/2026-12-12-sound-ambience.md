@@ -26,5 +26,7 @@
   threads' files right now).
 
 ## Next
+- Sound events added for the block menus (AnvilUse, EnchantApply, TableOpen) and sword abilities (ArcCleave,
+  Frostfall, Wildstep, Fizzle); the owning threads wire the call sites.
 - Listen on the PC: ambience level (`ambient::LEVEL`), bird rates, cave hum.
 - An Ambient volume row in Options once that file is free; rain and snow beds once weather exists.

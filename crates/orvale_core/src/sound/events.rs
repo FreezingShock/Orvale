@@ -33,6 +33,12 @@ pub enum Event {
     EnchantApply,
     /// A crafting or enchanting table's menu opens.
     TableOpen,
+    /// A sword ability fires, by ability: Arclight Cleave, Frostfall, Wildstep.
+    ArcCleave,
+    Frostfall,
+    Wildstep,
+    /// A sword ability press that cannot fire (no mana, on cooldown).
+    Fizzle,
 }
 
 /// The sound an event makes.
@@ -57,5 +63,9 @@ pub fn sound_for(event: Event) -> Sound {
         Event::AnvilUse => Ui::AnvilUse,
         Event::EnchantApply => Ui::EnchantApply,
         Event::TableOpen => Ui::TableOpen,
+        Event::ArcCleave => Ui::ArcCleave,
+        Event::Frostfall => Ui::Frostfall,
+        Event::Wildstep => Ui::Wildstep,
+        Event::Fizzle => Ui::Fizzle,
     })
 }

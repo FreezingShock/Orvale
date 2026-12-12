@@ -1,7 +1,7 @@
 //! The interface's sounds: menus, the Pack, the hotbar, slots, items, chat, commands and levels. Each is a short, soft
 //! mix of taps, rustles and small bells, in the Orvale mood: warm, low-passed, never harsh. Nothing here plays a sound
 //! on its own; `events` says which event makes which of these.
-use super::synth::Part::{self, Band, Crackle, Ping, Thump};
+use super::synth::Part::{self, Band, Crackle, Ping, Pulses, Thump};
 
 /// One interface sound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,11 +44,19 @@ pub enum Ui {
     EnchantApply,
     /// A crafting or enchanting table opens: a wooden knock and a light rustle.
     TableOpen,
+    /// Arclight Cleave: a fast whoosh with an electric crackle through it.
+    ArcCleave,
+    /// Frostfall: a burst of ice and its shards shattering.
+    Frostfall,
+    /// Wildstep: a rush of wind ending in a slash.
+    Wildstep,
+    /// A sword ability that cannot fire (no mana, on cooldown): a soft fizzle.
+    Fizzle,
 }
 
 impl Ui {
     /// Every interface sound, in the order of `index`.
-    pub const ALL: [Ui; 19] = [
+    pub const ALL: [Ui; 23] = [
         Ui::Hover,
         Ui::MenuOpen,
         Ui::MenuClose,
@@ -68,6 +76,10 @@ impl Ui {
         Ui::AnvilUse,
         Ui::EnchantApply,
         Ui::TableOpen,
+        Ui::ArcCleave,
+        Ui::Frostfall,
+        Ui::Wildstep,
+        Ui::Fizzle,
     ];
 
     /// The place of this sound in `ALL`, and in the names and cache.
@@ -97,6 +109,10 @@ impl Ui {
             Ui::AnvilUse => "ui_anvil_use",
             Ui::EnchantApply => "ui_enchant_apply",
             Ui::TableOpen => "ui_table_open",
+            Ui::ArcCleave => "ui_arc_cleave",
+            Ui::Frostfall => "ui_frostfall",
+            Ui::Wildstep => "ui_wildstep",
+            Ui::Fizzle => "ui_fizzle",
         }
     }
 
@@ -249,6 +265,53 @@ impl Ui {
                 band(0.0, 280.0, 5.0, 0.10, 0.001, 0.05),
                 band(0.0, 1500.0, 2.0, 0.04, 0.0005, 0.008),
                 crackle(0.03, 8, 3500.0, 1.5, 0.02, 0.005, 0.10),
+            ],
+            // Arclight Cleave: air torn by the blade, and sparks snapping through it (sharp narrow clicks and a fast
+            // buzz of tiny pulses).
+            Ui::ArcCleave => vec![
+                band(0.0, 900.0, 0.8, 0.09, 0.04, 0.06),
+                band(0.03, 2200.0, 1.0, 0.05, 0.03, 0.05),
+                crackle(0.02, 40, 3200.0, 12.0, 0.04, 0.004, 0.25),
+                Pulses {
+                    at: 0.04,
+                    hz: 2400.0,
+                    gain: 0.025,
+                    decay: 0.002,
+                    count: 20,
+                    rate: 90.0,
+                    tail: 0.3,
+                },
+            ],
+            // Frostfall: a heavy cold burst, then ice shards tinkling apart.
+            Ui::Frostfall => vec![
+                thump(0.0, 200.0, 90.0, 0.18, 0.06),
+                band(0.0, 4800.0, 2.0, 0.09, 0.0005, 0.01),
+                crackle(0.01, 35, 5200.0, 14.0, 0.04, 0.015, 0.35),
+                Ping {
+                    at: 0.01,
+                    hz: 3100.0,
+                    gain: 0.035,
+                    decay: 0.12,
+                },
+                Ping {
+                    at: 0.04,
+                    hz: 4420.0,
+                    gain: 0.025,
+                    decay: 0.09,
+                },
+            ],
+            // Wildstep: a rush of wind that builds, then the slash.
+            Ui::Wildstep => vec![
+                band(0.0, 600.0, 0.7, 0.10, 0.09, 0.10),
+                band(0.02, 1500.0, 0.9, 0.05, 0.08, 0.08),
+                band(0.13, 3000.0, 1.5, 0.08, 0.008, 0.03),
+                thump(0.13, 240.0, 150.0, 0.06, 0.03),
+            ],
+            // A fizzle: a short soft hiss with a few dying sparks.
+            Ui::Fizzle => vec![
+                band(0.0, 2500.0, 1.0, 0.05, 0.005, 0.05),
+                crackle(0.01, 6, 4000.0, 6.0, 0.02, 0.006, 0.12),
+                thump(0.0, 180.0, 110.0, 0.04, 0.03),
             ],
             // Hurt: a body blow, low and short, with a dull crack.
             Ui::Hurt => vec![
