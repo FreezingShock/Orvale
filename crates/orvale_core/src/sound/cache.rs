@@ -9,15 +9,25 @@
 use super::{clip, Sound, Ui};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
-use terrane_core::registry::Material;
 
 /// Loudness steps for a footstep or a landing.
 pub const BUCKETS: usize = 4;
 /// Clips per sound. Playback picks one of them at random.
-pub const VARIANTS: u8 = 3;
+pub const VARIANTS: u8 = 4;
 
-/// One rendered clip, mono at `super::RATE`, shared between the cache and any sound playing it.
-pub type Clip = Arc<[f32]>;
+/// One rendered clip, mono at `super::RATE`, shared between the cache and any sound playing it. Kept as 16-bit samples
+/// (as a WAV file would be): half the memory of floats, and no difference anyone can hear at these levels.
+pub type Clip = Arc<[i16]>;
+
+/// A float sample in [-1, 1] as a 16-bit one, and back.
+pub fn to_i16(x: f32) -> i16 {
+    (x.clamp(-1.0, 1.0) * 32767.0).round() as i16
+}
+
+/// A 16-bit sample as a float in [-1, 1].
+pub fn to_f32(x: i16) -> f32 {
+    x as f32 / 32767.0
+}
 
 /// The clips kept so far, by (slot, variant). A slot is a sound's key and bucket.
 #[derive(Default)]
@@ -48,7 +58,10 @@ fn seed(slot: usize, variant: u8) -> u64 {
 /// Renders one variant of `sound`, from its bucket's form. This does no locking and no caching.
 pub fn render(sound: Sound, variant: u8) -> Clip {
     let q = sound.quantized();
-    clip(q, seed(slot(q), variant)).into()
+    clip(q, seed(slot(q), variant))
+        .into_iter()
+        .map(to_i16)
+        .collect()
 }
 
 /// Returns the clip for one variant of `sound`, rendering and keeping it if it is not cached yet.
@@ -81,23 +94,14 @@ pub fn warm(shared: &Shared) -> usize {
     made
 }
 
-/// Every distinct sound the game can make: blocks, footsteps and landings in each bucket, buttons and the interface.
+/// Every distinct sound the game can make: blocks, footsteps and landings in each bucket, the body, buttons and the
+/// interface.
 pub fn every() -> Vec<Sound> {
-    use super::Surface;
-    const MATERIALS: [Material; 9] = [
-        Material::Stone,
-        Material::Wood,
-        Material::Earth,
-        Material::Sand,
-        Material::Leaf,
-        Material::Glass,
-        Material::Plant,
-        Material::Water,
-        Material::Metal,
-    ];
+    use super::{Matter, Surface};
     let mut out = Vec::new();
-    for m in MATERIALS {
+    for m in Matter::ALL {
         out.push(Sound::Place(m));
+        out.push(Sound::Hit(m));
         out.push(Sound::Break(m));
     }
     for surface in Surface::ALL {
@@ -106,7 +110,9 @@ pub fn every() -> Vec<Sound> {
             out.push(Sound::Step { surface, loud: x });
             out.push(Sound::Land { surface, force: x });
         }
+        out.push(Sound::Slide(surface));
     }
+    out.extend([Sound::Brush, Sound::Wade, Sound::Jingle, Sound::Whoosh]);
     for i in 0..6u8 {
         out.push(Sound::Press(i));
     }

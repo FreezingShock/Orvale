@@ -126,6 +126,9 @@ pub(crate) enum Cmd {
     },
     /// Where the eye aims, sent each frame while the mouse is captured. `None` hides the target outline.
     Aim(Option<Aim>),
+    /// Where the feet are, sent each frame. The world answers with `Msg::Feet` when the real blocks under and at the
+    /// feet change: the body's collision bits only know solid, water and air, and footsteps need the block itself.
+    Feet([f32; 3]),
     /// Capture mode: answer with `Msg::Synced(id)` once every chunk asked for so far is sent.
     Sync(u64),
     /// New view distance and detail levels, from the settings menu.
@@ -156,6 +159,8 @@ pub(crate) enum Msg {
     Synced(u64),
     /// The block the aim meets, within reach. Sent only when it changes.
     Target(Option<Aimed>),
+    /// The block under the feet and the block the feet stand in (air, a plant, water). Sent only when either changes.
+    Feet(BlockId, BlockId),
     /// What the debug overlay shows of the world (see `WorldStats`), sent about four times a second.
     Stats(WorldStats),
     /// The ring footprints of the selection now fully on screen, for the crossfade in the shaders.
@@ -508,7 +513,9 @@ fn worker(
     let mut reach = orvale_core::stats::Stat::Reach.base();
     let mut target: Option<Aimed> = None; // the block last reported to the UI
     let mut aim_moved = false; // the aim or the world changed, so the target must be found again
-                               // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
+    let mut feet: Option<[f32; 3]> = None; // where the feet are, from the last `Cmd::Feet`
+    let mut feet_blocks: Option<(BlockId, BlockId)> = None; // the blocks last reported for them
+                                                            // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
     let mut inflight: Option<mesher::Pending> = None;
     let mut last_pending: Option<f32> = None; // the last `Msg::Pending` sent
                                               // Cells held back from the mesh while a swing plays, and when each shows again (just before the swing ends, so the
@@ -725,6 +732,20 @@ fn worker(
                 Cmd::Aim(a) => {
                     aim = a;
                     aim_moved = true;
+                }
+                Cmd::Feet(f) => feet = Some(f),
+            }
+        }
+        if let Some(f) = feet.take() {
+            let (x, z) = (f[0].floor() as i32, f[2].floor() as i32);
+            let now = (
+                world.get_block(x, (f[1] - 0.05).floor() as i32, z),
+                world.get_block(x, (f[1] + 0.05).floor() as i32, z),
+            );
+            if feet_blocks != Some(now) {
+                feet_blocks = Some(now);
+                if tx.send(Msg::Feet(now.0, now.1)).is_err() {
+                    return;
                 }
             }
         }

@@ -38,3 +38,5 @@ Read when you touch egui widgets, Hearthbook or HUD layout, or write a `TERRANE_
   and check the log for the biome before trusting a shot.
 - **Hover-only states can be reached.** The Hearthbook attribute card shows only on hover; `profile_skill_tip.input`
   reaches it. Look in `docs/workflow/input-scripts/` before saying a state cannot be seen.
+
+- **A scripted run kept the placed block from the last run.** The anvil placed in one input run was still in the world in the next (saves/ lives in the run's folder), so a script that expected to place it opened its menu on the first click (12 Dec). Instead: Delete the saves/ folder next to the run before a placement script, and put an expect aimed after the placement.

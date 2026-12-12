@@ -292,6 +292,14 @@ pub const TERRAIN2_SLABS: [(&str, &str, &str); 2] = [
     ("diorite", "diorite_slab", "diorite_slab_top"),
     ("calcite", "calcite_slab", "calcite_slab_top"),
 ];
+/// The station blocks (12 Dec 2026): a right-click opens a block menu (`gameplay::station`). They come after
+/// the second terrain set and its slabs (wool and beds follow them), so no id above moves.
+pub const STATION_DEFS: [BlockDef; 3] = [
+    BlockDef::cube("crafting_table", [168, 122, 74], 1.4, Material::Wood),
+    BlockDef::cube("anvil", [78, 82, 98], 3.0, Material::Stone),
+    BlockDef::cube("enchanting_table", [92, 64, 124], 3.0, Material::Stone),
+];
+
 /// Wool and beds, after everything above (11 Dec 2026). Sixteen wool cubes in `COLOURS` order, then each colour's
 /// bed: eight states, facing (east, west, south, north, as `Dir::ALL`) times half (foot, then head). State 0 is the item
 /// and what a broken bed drops (`beds`).
@@ -706,6 +714,7 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + 1
     + TERRAIN2_DEFS.len()
     + TERRAIN2_SLABS.len() * 2
+    + STATION_DEFS.len()
     + WOOL_DEFS.len()
     + BEDS.len() * 8;
 
@@ -896,6 +905,12 @@ const fn build() -> [BlockDef; TOTAL] {
         };
         at += 2;
         ts += 1;
+    }
+    let mut st = 0;
+    while st < STATION_DEFS.len() {
+        out[at] = STATION_DEFS[st];
+        at += 1;
+        st += 1;
     }
     // Wool, then the beds, last of all.
     let mut c = 0;
@@ -1197,6 +1212,7 @@ mod tests {
                 + 1 // the glass pane, after the stairs
                 + TERRAIN2_DEFS.len()
                 + TERRAIN2_SLABS.len() * 2
+                + STATION_DEFS.len()
                 + WOOL_DEFS.len()
                 + BEDS.len() * 8 // eight states per bed colour
         );
@@ -1205,18 +1221,23 @@ mod tests {
         let doors = DOORS.len() * 8;
         // The glass pane comes after the stairs; the second terrain set is last of all.
         let pane = 1;
-        // Wool and the beds come after the second terrain set, last of all.
+        // The station blocks, then wool and the beds, come after the second terrain set, last of all.
         let beds = WOOL_DEFS.len() + BEDS.len() * 8;
-        let t2 = TERRAIN2_DEFS.len() + TERRAIN2_SLABS.len() * 2 + beds;
-        let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + pane + t2;
+        let st = STATION_DEFS.len() + beds;
+        let t2 = TERRAIN2_DEFS.len() + TERRAIN2_SLABS.len() * 2;
+        let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + pane + t2 + st;
         assert_eq!(DEFS[DEFS.len() - tail].name, "coarse_dirt");
         assert_eq!(
-            DEFS[DEFS.len() - t2 - pane - stairs - doors - 1].name,
+            DEFS[DEFS.len() - st - t2 - pane - stairs - doors - 1].name,
             "slate_slab_top"
         );
-        assert_eq!(DEFS[DEFS.len() - t2 - 1].name, "glass_pane");
-        assert_eq!(DEFS[DEFS.len() - t2 - 2].name, "calcite_stair_west_top");
-        assert_eq!(DEFS[DEFS.len() - beds - 1].name, "calcite_slab_top");
+        assert_eq!(DEFS[DEFS.len() - st - t2 - 1].name, "glass_pane");
+        assert_eq!(
+            DEFS[DEFS.len() - st - t2 - 2].name,
+            "calcite_stair_west_top"
+        );
+        assert_eq!(DEFS[DEFS.len() - st - 1].name, "calcite_slab_top");
+        assert_eq!(DEFS[DEFS.len() - beds - 1].name, "enchanting_table");
         assert_eq!(DEFS[DEFS.len() - beds].name, "white_wool");
         assert_eq!(DEFS[DEFS.len() - 1].name, "pink_bed_7");
         assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");

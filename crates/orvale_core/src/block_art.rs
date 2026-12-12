@@ -229,6 +229,34 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
             [100, 96, 108],
         ),
 
+        // Station blocks (12 Dec 2026). The crafting table is a plank top with a framed grid and board sides; the anvil
+        // is dark iron with an ember-lit face; the enchanting table is rock under a glowing crystal top.
+        "crafting_table" => Art::faces(
+            P::Framed,
+            P::Boards,
+            P::Boards,
+            [176, 128, 78],
+            [86, 60, 70],
+            [214, 166, 104],
+        ),
+        "anvil" => Art::faces(
+            P::Rock,
+            P::Framed,
+            P::Rock,
+            [124, 128, 154],
+            [66, 64, 92],
+            [236, 164, 100],
+        ),
+        "enchanting_table" => Art::faces(
+            P::Crystal,
+            P::Framed,
+            P::Rock,
+            [104, 74, 142],
+            [52, 40, 84],
+            [236, 168, 220],
+        )
+        .glow(60),
+
         // Light.
         "glow_stone" => {
             Art::same(P::Crystal, [238, 164, 80], [176, 98, 54], [255, 214, 140]).glow(70)
@@ -300,6 +328,9 @@ pub const GALLERY: &[&str] = &[
     "emerald_ore",
     "chest",
     "furnace",
+    "crafting_table",
+    "anvil",
+    "enchanting_table",
     "brick",
     "dark_brick",
     "tile",

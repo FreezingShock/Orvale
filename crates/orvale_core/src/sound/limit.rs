@@ -13,7 +13,7 @@
 use super::Sound;
 
 /// Most sounds that may play at once, in all.
-pub const MAX_VOICES: usize = 16;
+pub const MAX_VOICES: usize = 24;
 /// Most sounds of one kind (one key) that may play at once.
 pub const MAX_PER_SOUND: usize = 2;
 /// Most requests that may wait for a free voice.
@@ -21,14 +21,20 @@ pub const QUEUE_MAX: usize = 24;
 /// Seconds a waiting request may stay in the queue before it is dropped.
 pub const MAX_WAIT: f32 = 0.15;
 /// How many distinct keys there are (`Sound::key` is below this).
-pub const KEYS: usize = 100;
+pub const KEYS: usize = 176;
 
 /// How long a sound must wait after one of its kind starts before it may start again, in seconds.
 pub fn cooldown(sound: Sound) -> f32 {
     match sound {
         Sound::Place(_) | Sound::Break(_) => 0.03,
+        // Mining strikes come once per crack stage; this only stops two blocks striking in the same instant.
+        Sound::Hit(_) => 0.05,
         Sound::Step { .. } => 0.09,
         Sound::Land { .. } => 0.12,
+        Sound::Slide(_) => 0.3,
+        // Layers come with a step, so they follow a step's pace.
+        Sound::Brush | Sound::Wade | Sound::Jingle => 0.09,
+        Sound::Whoosh => 0.15,
         // Presses come at most every 0.25 s (buttons::COOLDOWN); this only guards a double request.
         Sound::Press(_) | Sound::Refused | Sound::Ui(_) => 0.1,
     }
@@ -146,31 +152,21 @@ impl<T: Copy> Limiter<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Surface;
+    use super::super::{Matter, Surface};
     use super::*;
-    use terrane_core::registry::Material;
 
-    const MATERIALS: [Material; 9] = [
-        Material::Stone,
-        Material::Wood,
-        Material::Earth,
-        Material::Sand,
-        Material::Leaf,
-        Material::Glass,
-        Material::Plant,
-        Material::Water,
-        Material::Metal,
-    ];
+    const MATERIALS: [Matter; 14] = Matter::ALL;
 
     /// A mix of requests from a fixed pattern (no random crate), spread over every sound kind and key.
     fn sound_for(i: u64) -> Sound {
         let k = i.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 33;
-        let m = MATERIALS[(k % 9) as usize];
-        let surface = Surface::ALL[((k / 9) % 7) as usize];
-        match (k / 63) % 4 {
+        let m = MATERIALS[(k % 14) as usize];
+        let surface = Surface::ALL[((k / 14) % 11) as usize];
+        match (k / 154) % 5 {
             0 => Sound::Place(m),
             1 => Sound::Break(m),
-            2 => Sound::Step { surface, loud: 0.5 },
+            2 => Sound::Hit(m),
+            3 => Sound::Step { surface, loud: 0.5 },
             _ => Sound::Land {
                 surface,
                 force: 0.6,
@@ -238,9 +234,7 @@ mod tests {
         let mut lim: Limiter<()> = Limiter::new();
         let mut count = 0;
         for _ in 0..50 {
-            lim.request(Sound::Break(Material::Plant), (), 1.0, &mut |_, _| {
-                count += 1
-            });
+            lim.request(Sound::Break(Matter::Plant), (), 1.0, &mut |_, _| count += 1);
         }
         assert_eq!(count, 1);
         assert_eq!(lim.queued(), 0);
@@ -250,14 +244,14 @@ mod tests {
     fn a_request_that_waits_too_long_is_dropped_not_played_late() {
         let mut lim: Limiter<f32> = Limiter::new();
         let mut played = Vec::new();
-        // Fill every voice with a different sound at time 0: 9 placed blocks and 7 broken blocks is 16 keys.
+        // Fill every voice with a different sound at time 0: 14 placed blocks and 10 broken blocks is 24 keys.
         let mut fill: Vec<Sound> = MATERIALS.iter().map(|m| Sound::Place(*m)).collect();
-        fill.extend(MATERIALS.iter().take(7).map(|m| Sound::Break(*m)));
+        fill.extend(MATERIALS.iter().take(10).map(|m| Sound::Break(*m)));
         for s in &fill {
             lim.request(*s, 1.0, 0.0, &mut |s, g| played.push((s, g)));
         }
         assert_eq!(lim.voices(), MAX_VOICES);
-        // A seventeenth, a footstep: no voice is free, so it waits.
+        // A twenty-fifth, a footstep: no voice is free, so it waits.
         let waiting = Sound::Step {
             surface: Surface::Grass,
             loud: 0.5,

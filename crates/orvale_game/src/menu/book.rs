@@ -1902,7 +1902,7 @@ fn track_view(
     tips: &mut Tips,
 ) {
     let key = skill.sprite();
-    let lv = skills::level(&profile.buttons, skill);
+    let lv = skills::level(profile, skill);
     let h = head(
         ui,
         inner,
@@ -1918,7 +1918,7 @@ fn track_view(
         wash_of(key),
     );
     if h.icon_on {
-        if let Some(s) = skills::overview(&profile.buttons)
+        if let Some(s) = skills::overview(profile)
             .into_iter()
             .find(|s| s.opens == Some(skill))
         {
@@ -1936,7 +1936,7 @@ fn track_view(
     let row_w = COLS as f32 * S + (COLS as f32 - 1.0) * GAP;
     let x0 = inner.center().x - row_w / 2.0;
     let top = inner.top() + HEAD_H + HEAD_GAP + 4.0;
-    let track = skills::track(&profile.buttons, skill);
+    let track = skills::track(profile, skill);
     let cells: Vec<Rect> = (0..range.len())
         .map(|i| {
             let (r, c) = (i / COLS, i % COLS);
@@ -2122,7 +2122,10 @@ impl Book {
         let hub_key = hud.hub_key.clone();
         // A right-click on a recipe in the crafting window turns the book to that item's page.
         if let Some(key) = hud.book_jump.take() {
-            if let Some(key) = orvale_core::hub::viewer::resolve(key) {
+            if key == terrane_app::hud::BENCH_JUMP {
+                // The crafting table: the book opens on its Workbench page.
+                self.go(BookPage::Tile(Tile::Crafting));
+            } else if let Some(key) = orvale_core::hub::viewer::resolve(key) {
                 self.go(BookPage::Item(key));
             }
         }
