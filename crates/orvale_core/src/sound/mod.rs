@@ -40,6 +40,8 @@ pub use ui::Ui;
 pub enum Category {
     Ui,
     World,
+    /// The place's own sound: wind, water, birds, night and caves.
+    Ambient,
 }
 
 /// The ground under a footstep or a landing.

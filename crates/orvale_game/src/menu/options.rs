@@ -380,6 +380,14 @@ const DEFS: &[Def] = &[
         draw: |ui, s| volume(ui, "UI volume", &mut s.ui_volume),
     },
     Def {
+        tab: Tab::Sound,
+        group: "Volume",
+        label: "Ambient volume",
+        words: "audio ambience wind water birds night cave",
+        tip: "Wind, water, birds, crickets and the hum of caves.",
+        draw: |ui, s| volume(ui, "Ambient volume", &mut s.ambient_volume),
+    },
+    Def {
         tab: Tab::Controls,
         group: "Mouse and camera",
         label: "Mouse sensitivity",
