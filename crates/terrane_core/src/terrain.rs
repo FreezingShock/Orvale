@@ -929,14 +929,16 @@ impl Terrain {
         h = shore_profile(h);
         // Trails: level the small bumps so a path is walkable. The big shape of the land stays.
         let cover = crate::trail::cover(seed, x, z, td);
-        let on_trail = cover == crate::trail::Cover::Path && h > water as f32 + 0.5;
+        let on_trail = cover == crate::trail::Cover::Path
+            && td <= crate::trail::PULL_FULL
+            && trail_profile.unwrap_or(h) > water as f32 + 0.5;
         let trail_coarse = cover == crate::trail::Cover::Coarse && h > water as f32 + 0.5;
         let trail_near = td < crate::trail::EDGE_REACH && crate::trail::near_path(seed, x, z, td);
         // Near a walkable trail the ground is pulled to the trail's profile (see `plan::trail_segments`), which
         // is the same at every column across the trail, so the path climbs at a limited grade and never jumps.
-        // Full strength inside 8 blocks, where the path and its fade sit, so no path tile mixes in raw ground.
+        // It comes before the landmarks, whose own pull then fades over the trail as it does over any ground.
         if let Some(ph) = trail_profile.filter(|_| td < 12.0) {
-            h += (ph - h) * (1.0 - smoothstep(3.0, 12.0, td));
+            h += (ph - h) * (1.0 - smoothstep(crate::trail::PULL_FULL, 9.0, td));
         }
         // Landmarks: pull the ground to the height the structure needs, fading out with distance.
         for lm in &self.plan.landmarks {
@@ -1085,7 +1087,9 @@ impl Terrain {
         let search = WaterSearch::new(self, x, z, near);
         let seed = self.plan.seed;
         let (xf, zf) = (x as f32, z as f32);
-        let height = h.floor() as i32;
+        // A path column half a block above the whole block below is a path slab on top of it (`Palette::path_slab`).
+        let half_step = on_trail && h - h.floor() >= 0.5;
+        let height = h.floor() as i32 + i32::from(half_step);
         let above = height - SEA;
         // Height over the water: negative on a river or lake bed and on the sea floor alike.
         let dry = height - water;
@@ -1295,6 +1299,10 @@ impl Terrain {
         // so every chunk agrees. Trails, water and the shore keep their own tops; these only change what shows.
         let pal = self.plan.spawn.palette();
         let (mut cover, mut rock, mut deep) = (0 as BlockId, 0 as BlockId, 0 as BlockId);
+        if half_step && dry >= 0 && pal.path_slab != 0 {
+            // The top of a half-step path column: the path slab shows over the whole block (`cover` is not set on a trail).
+            cover = pal.path_slab;
+        }
         if pal != Palette::NONE && dry >= 0 && !on_trail {
             // Rock: high ground and steep banks are stony, so their stone band turns to granite or andesite. The
             // mountain term makes most high columns rocky while low land keeps only the odd lump.

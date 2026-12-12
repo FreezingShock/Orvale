@@ -329,19 +329,22 @@ impl Generator {
                         continue;
                     }
                     let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
-                    let (mut sum, mut low) = (centre.h, centre.h.floor() as i32);
+                    let (mut tops, mut low) = ([step_height(centre); 4], centre.h.floor() as i32);
                     let mut water = centre.water;
                     let mut wet = (centre.h.floor() as i32) < centre.water;
-                    for (a, b) in [(0, 0), (1, 0), (0, 1)] {
+                    for (t, (a, b)) in [(0, 0), (1, 0), (0, 1)].into_iter().enumerate() {
                         let f = self.terrain.surface((x0 + a) as f32, (z0 + b) as f32);
-                        sum += f.h;
+                        tops[t + 1] = step_height(f);
                         low = low.min(f.h.floor() as i32);
                         if (f.h.floor() as i32) < f.water {
                             water = water.max(f.water);
                             wet = true;
                         }
                     }
-                    c.height = (sum / 4.0).floor() as i32;
+                    // The middle of the four tops: any height between the two middle ones leaves the least total
+                    // difference from the fine columns under the cell, so this never does worse than the mean did.
+                    tops.sort_by(f32::total_cmp);
+                    c.height = ((tops[1] + tops[2]) * 0.5).floor() as i32;
                     // A steep bank can lift the mean over the water: the cell then tops out at the water, as its
                     // wet fine column does.
                     if wet {
@@ -1090,6 +1093,17 @@ mod lock_tests {
         .join();
         assert!(m.is_poisoned());
         assert_eq!(*m.lock_cache(), 7);
+    }
+}
+
+/// The height a fine column of a surface contributes to a coarse mean: its floor, plus one on a trail's half-step
+/// column (see `Terrain::column_full`), so a coarse cell over a trail agrees with the fine columns under it.
+fn step_height(s: Surface) -> f32 {
+    let fl = s.h.floor();
+    fl + if s.on_trail && s.h - fl >= 0.5 {
+        1.0
+    } else {
+        0.0
     }
 }
 
