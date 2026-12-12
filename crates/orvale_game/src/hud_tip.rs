@@ -136,14 +136,27 @@ pub fn item_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
 /// gem sockets, an ability and lore will look. No item has any of this; nothing here is game data.
 fn demo_sections(c: &mut orvale_core::gameplay::tip::Content) {
     c.gems = vec![Some([0x55, 0xFF, 0xFF]), Some([0xFF, 0x55, 0x55]), None];
+    // TERRANE_TIP_DEMO=2/3/4 show the description colour mockups; 1 keeps the plain stand-in.
+    let pick = std::env::var("TERRANE_TIP_DEMO").unwrap_or_default();
+    let (name, text, cd, mana, dmg, icon): (&str, &str, f32, u32, f32, (&str, [u8; 3])) = match pick.as_str() {
+        "2" => ("Arclight Cleave", "Cleave the air and throw a crescent of &elightning &b9 blocks &7ahead that strikes &6everything &7it passes through.", 5.0, 40, 180.0, ("E029", [0xFF, 0xFF, 0x55])),
+        "3" => ("Frostfall", "Drive the blade into the ground: &bthree rings of ice &7burst up within &b4 blocks&7, striking everything they reach and &9slowing &7it by &e40% &7for &a3s&7.", 8.0, 70, 240.0, ("E006", [0x55, 0xFF, 0xFF])),
+        "4" => ("Wildstep", "Dash &b6 blocks &7forward on the &2wind &7and finish with a &crising cut &7that strikes everything in your path. The dash passes &fthrough enemies&7.", 6.0, 50, 150.0, ("E022", [0x55, 0xFF, 0x55])),
+        _ => ("Demo Ability", "Does something to every enemy within &b4 blocks &7for &c30% &7of your &cStrength&7.", 8.0, 20, 1200.0, ("E002", [0xFF, 0xAA, 0x00])),
+    };
     c.ability = Some(orvale_core::gameplay::tip::Ability {
-        name: "Demo Ability".into(),
-        trigger: "RIGHT CLICK".into(),
-        text: "Does something to every enemy within &b4 blocks &7for &c30% &7of your &cStrength&7."
-            .into(),
-        cooldown_s: Some(8.0),
-        mana: Some(20),
-        damage: Some(1200.0),
+        name: name.into(),
+        trigger: if pick == "1" {
+            "RIGHT CLICK"
+        } else {
+            "ABILITY KEY"
+        }
+        .into(),
+        text: text.into(),
+        cooldown_s: Some(cd),
+        mana: Some(mana),
+        damage: Some(dmg),
+        icon: Some((icon.0.into(), icon.1)),
     });
     c.lore = Some("Stand-in lore line for a capture.".into());
 }
@@ -306,6 +319,8 @@ struct Sections {
 }
 
 struct AbilityLayout {
+    /// The ability's icon before its name: glyph code and colour.
+    icon: (String, [u8; 3]),
     title: std::sync::Arc<egui::Galley>,
     /// The Shift hint drawn at the right of the title row.
     hint: std::sync::Arc<egui::Galley>,
@@ -424,6 +439,10 @@ fn shift_hint(open: bool) -> String {
 impl Sections {
     fn new(p: &Painter, c: &orvale_core::gameplay::tip::Content, wrap_w: f32, ex: Expand) -> Self {
         let ability = c.ability.as_ref().map(|a| AbilityLayout {
+            icon: a
+                .icon
+                .clone()
+                .unwrap_or_else(|| ("E002".into(), [0xFF, 0xAA, 0x00])),
             title: tagged_galley(
                 p,
                 &format!("&6&l{}  &e&l{}", a.name, a.trigger),
@@ -501,8 +520,19 @@ impl Sections {
         if let Some(a) = &self.ability {
             diamond_rule(p, x, y + 4.0, w, rgb, rule);
             y += SECTION_RULE_H - 4.0;
+            terrane_app::menu::sprite::draw_mono(
+                p,
+                orvale_core::glyphs::glyph(&a.icon.0),
+                a.icon.1,
+                pos2(x, y + 2.0),
+                1.0,
+            );
             let title = a.title.clone();
-            p.galley(pos2(x, y), title, Color32::WHITE);
+            p.galley(
+                pos2(x + crate::hud_tip_rich::ICON_ROOM, y),
+                title,
+                Color32::WHITE,
+            );
             let hw = a.hint.size().x;
             p.galley(pos2(x + w - hw, y + 3.0), a.hint.clone(), Color32::WHITE);
             y += TIP_LINE_H;
@@ -748,7 +778,9 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
             f32::INFINITY,
             theme::FAINT,
         );
-        need = need.max(title.size().x + 12.0 + hint.size().x + 2.0 * TIP_PAD);
+        need = need.max(
+            title.size().x + crate::hud_tip_rich::ICON_ROOM + 12.0 + hint.size().x + 2.0 * TIP_PAD,
+        );
     }
     // A stat row is its icon, its name, a short leader of dots, and its amount (the breakdown included).
     let text_w = |text: &str| {
