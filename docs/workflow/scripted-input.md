@@ -75,7 +75,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `shot <name>` | A PNG named `<name>.png`, taken on this frame. The script waits until it is saved. |
 | `log [label]` | A line of state in the report: whether the Pack, chat and menu are open, the selected hotbar slot, whether the mouse is captured and the held block. |
 | `expect count <item> <n>` | The bag holds exactly n of the item. |
-| `expect pack\|chat\|menu open\|closed` | The state of that panel. |
+| `expect pack\|chat\|menu\|map open\|closed` | The state of that panel (`map` is the fullscreen world map). |
 | `expect pouch <n>` | The Hearthbook's talisman pouch holds exactly n talismans. |
 | `expect selected <slot>` | The hotbar slot picked, 0 to 8. |
 | `expect creative tab <n>` | The creative window's category tab, 0 is All, then the categories in order. |
