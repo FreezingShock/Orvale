@@ -1270,10 +1270,7 @@ mod tests {
             "slate_slab_top"
         );
         assert_eq!(DEFS[DEFS.len() - st - t2 - 1].name, "glass_pane");
-        assert_eq!(
-            DEFS[DEFS.len() - st - t2 - 2].name,
-            "gravel_stair_west_top"
-        );
+        assert_eq!(DEFS[DEFS.len() - st - t2 - 2].name, "gravel_stair_west_top");
         assert_eq!(DEFS[DEFS.len() - st - 1].name, "calcite_slab_top");
         assert_eq!(DEFS[DEFS.len() - beds - 1].name, "enchanting_table");
         assert_eq!(DEFS[DEFS.len() - beds].name, "white_wool");

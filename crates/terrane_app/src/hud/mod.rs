@@ -152,6 +152,12 @@ impl Flight {
         let arc = ARC_HEIGHT * (std::f32::consts::PI * t).sin();
         self.from.lerp(self.to, pull) + Vec3::Y * arc
     }
+
+    /// The item's size on the way in: it swells a little as it lifts off, then shrinks into the player.
+    fn scale(&self, now: f32) -> f32 {
+        let t = ((now - self.start) / FLY_TIME).clamp(0.0, 1.0);
+        (1.0 + 0.18 * (std::f32::consts::PI * (t * 2.0).min(1.0)).sin()) * (1.0 - 0.55 * t * t)
+    }
 }
 
 /// The height of the real ground under `pos`: the top of the first solid block below it, found by stepping down the
@@ -262,6 +268,13 @@ pub struct Hud {
     /// Enchant bursts the Hud asks for this frame: the shimmer colour and whether it was a surge. The app drains them
     /// each frame and throws them round the player (`orvale_core::enchant_fx`).
     pub enchant_bursts: Vec<([u8; 3], bool)>,
+    /// Pickup pops the Hud asks for this frame: where, the item's colour and the step in the pickup chain. The app
+    /// drains them and throws them (`orvale_core::pickup_fx`).
+    pub pickup_bursts: Vec<([f32; 3], [u8; 3], u8)>,
+    /// The run of pickups, for the chime that climbs (`pickup_feel`).
+    pub chain: orvale_core::pickup_fx::Chain,
+    /// The app clock at the last `glints` call.
+    pub glint_seen: f32,
     /// The Pack is open (E). While it is, the mouse is free and the world does not dig.
     pub pack_open: bool,
     /// The label of the key bound to the Hearthbook and to the Pack, as the player set them in Settings (for example
@@ -1057,6 +1070,7 @@ impl Hud {
     pub fn pick_up(&mut self, profile: &mut Profile, feet: Vec3, now: f32) {
         let centre = feet + Vec3::Y * (terrane_core::player::HEIGHT * 0.5);
         self.merge_drops(now);
+        let mut taken: Vec<([u8; 3], Vec<usize>)> = Vec::new();
         self.drops.retain_mut(|d| {
             // A merged drop is only an animation now; it goes once it has slid into the drop it joined.
             if let Some(g) = d.ghost {
@@ -1071,8 +1085,14 @@ impl Hud {
                 if now - flight.start < FLY_TIME {
                     return true;
                 }
+                let before: Vec<Option<Stack>> = (0..HOTBAR_SIZE)
+                    .map(|i| profile.inventory.get(i).cloned())
+                    .collect();
                 if profile.inventory.add_stack(d.stack.clone()).is_ok() {
-                    self.cues.push(orvale_core::sound::Event::ItemPickup);
+                    let changed = (0..HOTBAR_SIZE)
+                        .filter(|&i| before[i].as_ref() != profile.inventory.get(i))
+                        .collect();
+                    taken.push((model::colour(&d.stack), changed));
                     return false;
                 }
                 d.flight = None;
@@ -1095,6 +1115,9 @@ impl Hud {
             }
             true
         });
+        for (rgb, changed) in taken {
+            self.picked_up(rgb, &changed, centre, now);
+        }
     }
 
     /// Adds this frame's drops to the actor frame: each the item's own model spinning, hovering and bobbing, with a
@@ -1147,7 +1170,7 @@ impl Hud {
                     let p = (d.ground + Vec3::Y * hover).lerp(g.to + Vec3::Y * hover, t);
                     (p, 1.0 - 0.7 * t)
                 }
-                (None, Some(f)) => (f.position(now), 1.0),
+                (None, Some(f)) => (f.position(now), f.scale(now)),
                 // A thrown item is drawn at its flight, with no landing bounce; a dropped one bounces on landing.
                 (None, None) if flying.is_some() => {
                     let at = flying.unwrap_or(d.ground);
@@ -1192,6 +1215,52 @@ impl Hud {
             model::draw_drop(
                 frame, &mesh, base, spin, scale, copies, eye, pool, fade, detail,
             );
+        }
+    }
+}
+
+/// Each resting item glints once every this many seconds (shifted by its phase so a row does not flash together).
+const GLINT_EVERY: f32 = 3.4;
+/// Glints are only thrown for drops this close, in blocks.
+const GLINT_RANGE: f32 = 14.0;
+/// Resting height of the glint above the ground, matching the drop's hover.
+const GLINT_LIFT: f32 = 0.62;
+
+impl Hud {
+    /// Called for a drop just taken into the bag: plays the chime for its place in the chain, queues the sparks at the
+    /// player's centre in the item's colour `rgb`, and bumps each hotbar key in `changed` (the keys that gained).
+    pub fn picked_up(&mut self, rgb: [u8; 3], changed: &[usize], centre: Vec3, now: f32) {
+        let step = self.chain.next(now);
+        self.cues.push(orvale_core::pickup_fx::cue(step));
+        self.pickup_bursts.push((centre.to_array(), rgb, step));
+        for &i in changed {
+            self.pops.retain(|(s, _)| *s != Slot::Hotbar(i));
+            self.pops.push((Slot::Hotbar(i), 0.0));
+        }
+    }
+
+    /// Throws a glint on each resting drop near `eye` as its glint time comes round. Time between `self.glint_seen`
+    /// and `now` is covered, so no frame rate skips one. Thrown, flying and merging drops do not glint.
+    pub fn glints(&mut self, pool: &mut terrane_core::particles::Pool, now: f32, eye: Vec3) {
+        let from = self.glint_seen;
+        self.glint_seen = now;
+        if !from.is_finite() || now - from > 1.0 {
+            return;
+        }
+        for d in &self.drops {
+            if d.toss.is_some() || d.flight.is_some() || d.ghost.is_some() || now - d.born < 1.0 {
+                continue;
+            }
+            if (d.ground - eye).length_squared() > GLINT_RANGE * GLINT_RANGE {
+                continue;
+            }
+            let at = |t: f32| ((t + d.phase * GLINT_EVERY) / GLINT_EVERY).floor();
+            if at(now) > at(from) {
+                let hover = HOVER + 0.05 * (now * 2.4 + d.phase).sin() + (GLINT_LIFT - HOVER);
+                let spot =
+                    d.ground + Vec3::new(0.1 * d.phase.cos(), hover + 0.12, 0.1 * d.phase.sin());
+                orvale_core::pickup_fx::glint(pool, spot.to_array());
+            }
         }
     }
 }

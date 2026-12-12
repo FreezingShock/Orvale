@@ -20,6 +20,10 @@ pub enum Ui {
     SlotClick,
     /// An item is taken into the bag: a rising three-note chime.
     ItemPickup,
+    /// The same chime two, four and six semitones higher: grabbing several items in a row climbs.
+    ItemPickupRise1,
+    ItemPickupRise2,
+    ItemPickupRise3,
     /// An item is dropped from the bag: a falling sweep with a low thud.
     ItemDrop,
     /// The chat box opens: a quiet bell.
@@ -60,7 +64,7 @@ pub enum Ui {
 
 impl Ui {
     /// Every interface sound, in the order of `index`.
-    pub const ALL: [Ui; 25] = [
+    pub const ALL: [Ui; 28] = [
         Ui::Hover,
         Ui::MenuOpen,
         Ui::MenuClose,
@@ -68,6 +72,9 @@ impl Ui {
         Ui::HotbarSwitch,
         Ui::SlotClick,
         Ui::ItemPickup,
+        Ui::ItemPickupRise1,
+        Ui::ItemPickupRise2,
+        Ui::ItemPickupRise3,
         Ui::ItemDrop,
         Ui::ChatOpen,
         Ui::CommandOk,
@@ -103,6 +110,9 @@ impl Ui {
             Ui::HotbarSwitch => "ui_hotbar_switch",
             Ui::SlotClick => "ui_slot_click",
             Ui::ItemPickup => "ui_item_pickup",
+            Ui::ItemPickupRise1 => "ui_item_pickup_rise1",
+            Ui::ItemPickupRise2 => "ui_item_pickup_rise2",
+            Ui::ItemPickupRise3 => "ui_item_pickup_rise3",
             Ui::ItemDrop => "ui_item_drop",
             Ui::ChatOpen => "ui_chat_open",
             Ui::CommandOk => "ui_command_ok",
@@ -166,15 +176,11 @@ impl Ui {
                 band(0.0, 1800.0, 3.0, 0.09, 0.0005, 0.012),
                 thump(0.0, 420.0, 260.0, 0.05, 0.015),
             ],
-            // Into the bag: a little pop and a three-note rise.
-            Ui::ItemPickup => mix(
-                [thump(0.0, 260.0, 520.0, 0.05, 0.025)],
-                [
-                    bell(0.0, 880.0, 0.09, 0.08),
-                    bell(0.055, 1175.0, 0.09, 0.10),
-                    bell(0.11, 1568.0, 0.07, 0.14),
-                ],
-            ),
+            // Into the bag: a little pop and a three-note rise. A chain climbs by whole tones (`pickup_chime`).
+            Ui::ItemPickup => pickup_chime(1.0),
+            Ui::ItemPickupRise1 => pickup_chime(1.1225),
+            Ui::ItemPickupRise2 => pickup_chime(1.2599),
+            Ui::ItemPickupRise3 => pickup_chime(1.4142),
             // Out of the bag: a toss and a soft landing.
             Ui::ItemDrop => vec![
                 band(0.0, 700.0, 0.8, 0.07, 0.02, 0.04),
@@ -345,6 +351,18 @@ impl Ui {
 }
 
 /// Plain parts followed by bells, in one list.
+/// The pickup pop and three-note rise, every pitch scaled by `k` (1 is the base chime).
+fn pickup_chime(k: f32) -> Vec<Part> {
+    mix(
+        [thump(0.0, 260.0 * k, 520.0 * k, 0.05, 0.025)],
+        [
+            bell(0.0, 880.0 * k, 0.09, 0.08),
+            bell(0.055, 1175.0 * k, 0.09, 0.10),
+            bell(0.11, 1568.0 * k, 0.07, 0.14),
+        ],
+    )
+}
+
 fn mix<const A: usize, const B: usize>(parts: [Part; A], bells: [[Part; 2]; B]) -> Vec<Part> {
     parts
         .into_iter()

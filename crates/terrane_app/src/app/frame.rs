@@ -1438,6 +1438,14 @@ impl App {
         for event in std::mem::take(&mut self.hud.cues) {
             self.play_event(event);
         }
+        for (at, rgb, step) in std::mem::take(&mut self.hud.pickup_bursts) {
+            orvale_core::pickup_fx::pop(&mut self.character.particles, at, rgb, step);
+        }
+        {
+            let now = self.started.elapsed().as_secs_f32();
+            let eye = self.camera_eye();
+            self.hud.glints(&mut self.character.particles, now, eye);
+        }
         for (rgb, surged) in std::mem::take(&mut self.hud.enchant_bursts) {
             orvale_core::enchant_fx::play(
                 &mut self.character.particles,
