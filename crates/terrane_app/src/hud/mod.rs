@@ -261,6 +261,11 @@ pub struct Hud {
     pub preview: preview::Preview,
     /// Hides the HUD. Set in capture mode for every preset that is not a `hud_*` one, so the scenery shots stay as they were.
     pub hidden: bool,
+    /// A sleep's fade over the whole screen, 0 (none) to 1 (full night shade), and its colour. Set by the app each frame.
+    pub sleep_fade: f32,
+    pub sleep_shade: [u8; 3],
+    /// The line under a sleep's fade while the sleeper lies down (how to get up). Empty for none.
+    pub sleep_hint: &'static str,
     /// When resting drops next look for a neighbour to merge with (`merge_drops`), on the app clock.
     merge_at: f32,
     /// Sample drops a capture asked for, as (eye, forward), waiting until the terrain under them has arrived.
@@ -1417,6 +1422,30 @@ pub fn show(
             egui::FontId::proportional(15.0),
             egui::Color32::from_rgba_unmultiplied(0xFF, 0x7A, 0x6A, alpha),
         );
+    }
+    // A sleep darkens the whole screen, HUD and all, into the night shade, with a quiet line on how to get up.
+    if hud.sleep_fade > 0.0 || !hud.sleep_hint.is_empty() {
+        let p = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("sleep_fade"),
+        ));
+        let [r, g, b] = hud.sleep_shade;
+        let a = (hud.sleep_fade.clamp(0.0, 1.0) * 255.0) as u8;
+        p.rect_filled(
+            screen,
+            0.0,
+            egui::Color32::from_rgba_unmultiplied(r, g, b, a),
+        );
+        if !hud.sleep_hint.is_empty() {
+            let shown = (1.0 - hud.sleep_fade * 0.6).clamp(0.0, 1.0);
+            p.text(
+                egui::pos2(screen.center().x, screen.bottom() - 156.0),
+                egui::Align2::CENTER_BOTTOM,
+                hud.sleep_hint,
+                egui::FontId::proportional(16.0),
+                egui::Color32::from_rgba_unmultiplied(0xF2, 0xE6, 0xCC, (shown * 220.0) as u8),
+            );
+        }
     }
     // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);

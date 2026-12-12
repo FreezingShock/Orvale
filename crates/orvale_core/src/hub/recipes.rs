@@ -33,6 +33,8 @@ pub fn category(r: &Recipe) -> Cat {
         },
         Makes::Items { key, .. } => match key {
             "orvale:fertilizer" | "orvale:wheat_seeds" | "thatch" => Cat::Farming,
+            // Wool is a farming material (tufts from the flocks); each colour sits with it.
+            k if k.ends_with("_wool") => Cat::Farming,
             k if k.ends_with("_ingot") => Cat::Mining,
             "brick" | "chiselled_stone" | "glass" | "sandstone" | "mossy_cobble" | "dark_brick"
             | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" => Cat::Mining,
@@ -44,7 +46,8 @@ pub fn category(r: &Recipe) -> Cat {
                 || k.ends_with("_slab")
                 || k.ends_with("_fence")
                 || k.ends_with("_stair_south")
-                || k.ends_with("_door") =>
+                || k.ends_with("_door")
+                || k.ends_with("_bed") =>
             {
                 Cat::Carpentry
             }
@@ -99,6 +102,11 @@ pub fn source(key: &str) -> Option<&'static str> {
         "granite" | "andesite" | "slate" | "diorite" | "calcite" => "Break the stone",
         "coarse_dirt" | "forest_floor" | "tile" | "thatch" | "brick" => "Break it, or craft it",
         "pebble" => "Pick up pebbles",
+        "orvale:wool" => "Snagged on bushes (one in three)",
+        "orvale:sapling" => "Leaves (one break in four)",
+        "poppy" | "rose" | "flower_yellow" | "flower_blue" | "grass_tuft" => {
+            "Pick it in the meadows"
+        }
         "wheat" => "Harvest ripe wheat",
         "stripped_trunk" => "Break a village building",
         // Anything a recipe makes is sourced by that recipe (slabs, stairs, planks of every wood).

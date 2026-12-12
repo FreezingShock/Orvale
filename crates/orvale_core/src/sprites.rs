@@ -1373,6 +1373,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The beds: every colour, facing and half, on the same grid.
+    .chain(
+        crate::beds::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     // The doors: every wood, shape and half, on the same grid.
     .chain(
         crate::doors::sprites()
@@ -1528,7 +1539,9 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 264);
+        // 264 before the beds, then 16 colours x 8 shapes of bed (`beds::sprites`).
+        let beds = crate::blocks::BEDS.len() * terrane_core::bed::Bed::COUNT;
+        assert_eq!(all.len(), 264 + beds);
     }
 
     #[test]

@@ -199,7 +199,7 @@ pub(crate) fn expand(
         ];
         let (w, h) = ((((q >> 18) & 31) + 1) as f32, (((q >> 23) & 31) + 1) as f32);
         let face = ((q >> 28) & 7) as usize;
-        let mut block = ((q >> 32) & 255) as usize;
+        let mut block = ((q >> 32) & 0xffff) as usize;
         // A slab face (one cell, cut to its half below) wears its base block's art, biome colour and season.
         let slab = (q >> terrane_core::mesh::SLAB_BIT) & 1 == 1;
         // The cut span of a slab-style block, in cell units: `lo` the bottom, `hi` the top (slab 0..0.5 or 0.5..1,
@@ -450,7 +450,7 @@ fn push_cards(
         (((q >> 23) & 31) + 1) as usize,
     );
     let face = ((q >> 28) & 7) as usize;
-    let block = ((q >> 32) & 255) as usize;
+    let block = ((q >> 32) & 0xffff) as usize;
     let d = face / 2;
     let (u, v) = ((d + 1) % 3, (d + 2) % 3);
     let sign = if face % 2 == 0 { 1.0 } else { -1.0 };
@@ -669,6 +669,24 @@ pub(crate) fn corner_light(
         c
     };
     terrane_core::light::corner_level(light, [cell(-1, -1), cell(0, -1), cell(-1, 0), cell(0, 0)])
+}
+
+#[cfg(test)]
+mod id_tests {
+    /// A quad carries its block id in bits 32-47 (`terrane_core::mesh::pack`). Reading only the low byte drew every
+    /// block past id 255 (diorite, calcite, wool) with the art of the block 256 below it (logs, planks).
+    #[test]
+    fn quads_are_read_with_the_whole_block_id() {
+        let src = include_str!("mesh.rs");
+        let bad = ["(q >> 32) &", " 255) as usize"].concat();
+        assert!(!src.contains(&bad), "a quad's block id is cut to one byte");
+        // The vertex keeps all 16 bits: red the low byte, green bits 5-6 and blue bits 2-7 the high byte.
+        for id in [5u16, 255, 256, 412, 555, 4095] {
+            let [r, g, b] = super::by_id(id, 3);
+            let hi = ((g >> 5) & 3) as u16 | (((b >> 2) & 63) as u16) << 2;
+            assert_eq!(r as u16 + hi * 256, id);
+        }
+    }
 }
 
 #[cfg(test)]

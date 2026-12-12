@@ -286,6 +286,7 @@ pub fn register() {
     // The slabs and fences are model groups too (their boxes, their states, what a break drops).
     let carpentry = crate::carpentry::groups();
     let doors = crate::doors::groups();
+    let beds = crate::beds::groups();
     crate::farming::register();
     let mut groups: Vec<&[StateDef]> = vec![&lantern];
     groups.extend(carpentry.iter().map(|g| g.as_slice()));
@@ -293,6 +294,7 @@ pub fn register() {
     crate::stairs::register_shapes();
     crate::panes::register_shapes();
     groups.extend(doors.iter().map(|g| g.as_slice()));
+    groups.extend(beds.iter().map(|g| g.as_slice()));
     model::register(&groups);
     for d in &lantern {
         terrane_core::block::mark_lamp_block(d.id);

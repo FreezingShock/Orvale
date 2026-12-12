@@ -617,7 +617,9 @@ impl App {
             None => {
                 let body = &self.player.body;
                 // Capture shots are free-camera views: the player's own figure is never in them.
+                // In bed the camera lies on the pillow: no figure and no hand in the way.
                 let visible = self.player.figure_visible()
+                    && self.sleep.is_none()
                     && self.capture.is_none()
                     && !self.hide_body
                     && self.mode.mode().shows_body();
@@ -685,7 +687,9 @@ impl App {
                 }
                 frame.particles(&self.character.particles);
                 let (stamina, exhausted) = (body.stamina, body.exhausted);
-                self.first_person_hand(&mut frame);
+                if self.sleep.is_none() {
+                    self.first_person_hand(&mut frame);
+                }
                 (stamina, exhausted)
             }
         };

@@ -631,6 +631,7 @@ const P_FRAMED: u32 = 21u;
 const P_CRYSTAL: u32 = 22u;
 const P_PLASTER: u32 = 23u;
 const P_FIBRE: u32 = 24u;
+const P_WOOL: u32 = 25u;
 
 fn art_rgb(w: u32) -> vec3<f32> {
     return vec3<f32>(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) / 255.0;
@@ -970,6 +971,20 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
             out.rgb = soil(t, base, a2, base, s);
             let run = th(t.x / 4, t.y, s + 221u);
             if (run > 0.82 && th(t.x, t.y, s + 222u) > 0.3) { out.rgb = a1 * lean(0.95 + 0.1 * run); }
+        }
+        case 25u: { // knitted wool: staggered stitch loops, lit at the top, a dark seam between them, light flecks
+            let row = t.y / 3;
+            let ry = ((t.y % 3) + 3) % 3;
+            let off = select(0, 2, (row & 1) == 1);
+            let rx = (((t.x + off) % 4) + 4) % 4;
+            let mid = rx == 1 || rx == 2;
+            var k = select(select(0.90, 0.97, ry == 2), select(select(0.95, 1.03, ry == 1), 1.10, ry == 2), mid);
+            k = k * steps(blot(t, 4, s + 232u), 3.0, 0.96, 1.04);
+            let h = th(t.x, t.y, s + 231u);
+            k = k * (0.96 + 0.08 * h);
+            out.rgb = base * lean(k);
+            if ((rx == 0 || rx == 3) && ry == 0) { out.rgb = a1 * lean(0.96 + 0.08 * h); }
+            if (h > 0.965) { out.rgb = a2; }
         }
         default: {}
     }

@@ -276,7 +276,7 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
         skill: "farming",
         key: "orvale:wool",
         name: "Wool",
-        source: "Shorn from the flocks.",
+        source: "Snagged on bushes by the flocks.",
         ladder: &[
             &[],
             &[stat("harvest_speed", 1)],

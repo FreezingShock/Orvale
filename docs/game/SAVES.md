@@ -11,6 +11,7 @@ Inside it:
 | --- | --- | --- |
 | `d.<x>.<y>.<z>.trn` | Block edits, per 16 by 16 by 16 chunk region (terrane_core `region.rs`) | the world thread, every 30 s, on Back to Title, and on Quit |
 | `time.txt` | The world clock, for the launcher's panel | the sky, every 10 s |
+| `bed.txt` | The respawn bed: foot cell, head cell and where the feet stand on waking (9 numbers, `save/bed_spawn.rs`) | the window, when a bed is used; deleted when that bed is broken |
 | `player.sav` | The player: bag, hotbar, equipment, progress, mode, pose, crafting grid | the window, every 30 s, on Back to Title, on Quit or window close, and before the seed changes |
 | `player.sav.bak` | The last good `player.sav` before the current one | written with `player.sav` |
 | `player.sav.damaged-<unix>` | A save that could not be read, kept for a person to look at | set aside on load, never deleted |

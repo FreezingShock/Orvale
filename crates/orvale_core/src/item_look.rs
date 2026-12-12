@@ -551,6 +551,14 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if let Some((c, _)) = crate::beds::bed_of(id) {
+        // A bed item is the whole bed, both halves end to end, shown from above like a block.
+        return Look {
+            pieces: voxel_pieces(&crate::beds::item_voxels(c), 32),
+            form: Form::Block,
+            glow,
+        };
+    }
     if crate::panes::is_pane(id) {
         // A pane is its post with an arm either side, held upright like a fence.
         return Look {
@@ -1089,6 +1097,7 @@ mod tests {
             ("CRYSTAL", Pattern::Crystal),
             ("PLASTER", Pattern::Plaster),
             ("FIBRE", Pattern::Fibre),
+            ("WOOL", Pattern::Wool),
         ];
         for (name, pattern) in all {
             let line = format!("const P_{name}: u32 = {}u;", pattern as u8);

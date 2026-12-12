@@ -1,0 +1,55 @@
+# Beds in the bed lab: a refused rest by day, a full sleep at night (lie down, fade, morning, stand up beside the bed),
+# placing a bed facing the player and breaking it as one drop.
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_BED_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# The lab (orvale_core::beds::lab_cells) is a stone floor at x, z 1024, 1160, y 180. The red bed lies in the plank room,
+# foot at (1035, 181, 1160), head to the east. The player stands west of it inside the room, aiming at it.
+# Bugs this catches: a bed that does not answer a click, a sleep that never ends or never moves the clock, a sleeper left
+# inside the bed, a bed placed as one cell, a break that leaves the other half.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+say /time noon
+wait 10
+# 1. By day the bed only sets the respawn point and says it is no time to sleep.
+stand 1034.3 181 1160.5 0 -0.6
+wait_ms 4000
+expect aimed red_bed
+click right
+wait_ms 600
+shot bed_1_day_refused
+# 2. At night: lie down, the screen fades into the night shade, the morning comes, the sleeper stands up.
+say /time night
+wait 10
+stand 1034.3 181 1160.5 0 -0.6
+wait_ms 800
+click right
+wait_ms 500
+shot bed_2_lying
+wait_ms 2400
+shot bed_3_fading
+# The sleep runs on frame time, which a software renderer slows: wait well past its five seconds.
+wait_ms 20000
+shot bed_4_morning
+log after sleep
+# 3. Place a white bed on the open floor facing north, then break its head: both halves go, one bed drops.
+give white_bed 2
+wait 10
+stand 1024.5 181 1166.5 -1.5708 -0.7
+wait_ms 1500
+click right
+wait_ms 800
+stand 1024.5 181 1166.5 -1.5708 -0.55
+wait_ms 800
+shot bed_5_placed
+expect aimed white_bed
+mouse down left
+wait_ms 2500
+mouse up left
+wait_ms 800
+shot bed_6_broken
+log done
+quit

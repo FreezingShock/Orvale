@@ -292,6 +292,238 @@ pub const TERRAIN2_SLABS: [(&str, &str, &str); 2] = [
     ("diorite", "diorite_slab", "diorite_slab_top"),
     ("calcite", "calcite_slab", "calcite_slab_top"),
 ];
+/// Wool and beds, after everything above (11 Dec 2026). Sixteen wool cubes in `COLOURS` order, then each colour's
+/// bed: eight states, facing (east, west, south, north, as `Dir::ALL`) times half (foot, then head). State 0 is the item
+/// and what a broken bed drops (`beds`).
+pub const WOOL_DEFS: [BlockDef; 16] = [
+    BlockDef::cube("white_wool", [232, 226, 214], 0.8, Material::Plant),
+    BlockDef::cube("light_gray_wool", [176, 172, 180], 0.8, Material::Plant),
+    BlockDef::cube("gray_wool", [116, 112, 128], 0.8, Material::Plant),
+    BlockDef::cube("black_wool", [48, 42, 62], 0.8, Material::Plant),
+    BlockDef::cube("brown_wool", [124, 84, 58], 0.8, Material::Plant),
+    BlockDef::cube("red_wool", [178, 58, 60], 0.8, Material::Plant),
+    BlockDef::cube("orange_wool", [220, 124, 54], 0.8, Material::Plant),
+    BlockDef::cube("yellow_wool", [230, 190, 72], 0.8, Material::Plant),
+    BlockDef::cube("lime_wool", [146, 188, 74], 0.8, Material::Plant),
+    BlockDef::cube("green_wool", [80, 124, 60], 0.8, Material::Plant),
+    BlockDef::cube("cyan_wool", [58, 144, 150], 0.8, Material::Plant),
+    BlockDef::cube("light_blue_wool", [120, 170, 212], 0.8, Material::Plant),
+    BlockDef::cube("blue_wool", [64, 86, 168], 0.8, Material::Plant),
+    BlockDef::cube("purple_wool", [118, 72, 160], 0.8, Material::Plant),
+    BlockDef::cube("magenta_wool", [180, 74, 158], 0.8, Material::Plant),
+    BlockDef::cube("pink_wool", [224, 140, 162], 0.8, Material::Plant),
+];
+pub const BEDS: [(&str, [&str; 8]); 16] = [
+    (
+        "white_wool",
+        [
+            "white_bed",
+            "white_bed_1",
+            "white_bed_2",
+            "white_bed_3",
+            "white_bed_4",
+            "white_bed_5",
+            "white_bed_6",
+            "white_bed_7",
+        ],
+    ),
+    (
+        "light_gray_wool",
+        [
+            "light_gray_bed",
+            "light_gray_bed_1",
+            "light_gray_bed_2",
+            "light_gray_bed_3",
+            "light_gray_bed_4",
+            "light_gray_bed_5",
+            "light_gray_bed_6",
+            "light_gray_bed_7",
+        ],
+    ),
+    (
+        "gray_wool",
+        [
+            "gray_bed",
+            "gray_bed_1",
+            "gray_bed_2",
+            "gray_bed_3",
+            "gray_bed_4",
+            "gray_bed_5",
+            "gray_bed_6",
+            "gray_bed_7",
+        ],
+    ),
+    (
+        "black_wool",
+        [
+            "black_bed",
+            "black_bed_1",
+            "black_bed_2",
+            "black_bed_3",
+            "black_bed_4",
+            "black_bed_5",
+            "black_bed_6",
+            "black_bed_7",
+        ],
+    ),
+    (
+        "brown_wool",
+        [
+            "brown_bed",
+            "brown_bed_1",
+            "brown_bed_2",
+            "brown_bed_3",
+            "brown_bed_4",
+            "brown_bed_5",
+            "brown_bed_6",
+            "brown_bed_7",
+        ],
+    ),
+    (
+        "red_wool",
+        [
+            "red_bed",
+            "red_bed_1",
+            "red_bed_2",
+            "red_bed_3",
+            "red_bed_4",
+            "red_bed_5",
+            "red_bed_6",
+            "red_bed_7",
+        ],
+    ),
+    (
+        "orange_wool",
+        [
+            "orange_bed",
+            "orange_bed_1",
+            "orange_bed_2",
+            "orange_bed_3",
+            "orange_bed_4",
+            "orange_bed_5",
+            "orange_bed_6",
+            "orange_bed_7",
+        ],
+    ),
+    (
+        "yellow_wool",
+        [
+            "yellow_bed",
+            "yellow_bed_1",
+            "yellow_bed_2",
+            "yellow_bed_3",
+            "yellow_bed_4",
+            "yellow_bed_5",
+            "yellow_bed_6",
+            "yellow_bed_7",
+        ],
+    ),
+    (
+        "lime_wool",
+        [
+            "lime_bed",
+            "lime_bed_1",
+            "lime_bed_2",
+            "lime_bed_3",
+            "lime_bed_4",
+            "lime_bed_5",
+            "lime_bed_6",
+            "lime_bed_7",
+        ],
+    ),
+    (
+        "green_wool",
+        [
+            "green_bed",
+            "green_bed_1",
+            "green_bed_2",
+            "green_bed_3",
+            "green_bed_4",
+            "green_bed_5",
+            "green_bed_6",
+            "green_bed_7",
+        ],
+    ),
+    (
+        "cyan_wool",
+        [
+            "cyan_bed",
+            "cyan_bed_1",
+            "cyan_bed_2",
+            "cyan_bed_3",
+            "cyan_bed_4",
+            "cyan_bed_5",
+            "cyan_bed_6",
+            "cyan_bed_7",
+        ],
+    ),
+    (
+        "light_blue_wool",
+        [
+            "light_blue_bed",
+            "light_blue_bed_1",
+            "light_blue_bed_2",
+            "light_blue_bed_3",
+            "light_blue_bed_4",
+            "light_blue_bed_5",
+            "light_blue_bed_6",
+            "light_blue_bed_7",
+        ],
+    ),
+    (
+        "blue_wool",
+        [
+            "blue_bed",
+            "blue_bed_1",
+            "blue_bed_2",
+            "blue_bed_3",
+            "blue_bed_4",
+            "blue_bed_5",
+            "blue_bed_6",
+            "blue_bed_7",
+        ],
+    ),
+    (
+        "purple_wool",
+        [
+            "purple_bed",
+            "purple_bed_1",
+            "purple_bed_2",
+            "purple_bed_3",
+            "purple_bed_4",
+            "purple_bed_5",
+            "purple_bed_6",
+            "purple_bed_7",
+        ],
+    ),
+    (
+        "magenta_wool",
+        [
+            "magenta_bed",
+            "magenta_bed_1",
+            "magenta_bed_2",
+            "magenta_bed_3",
+            "magenta_bed_4",
+            "magenta_bed_5",
+            "magenta_bed_6",
+            "magenta_bed_7",
+        ],
+    ),
+    (
+        "pink_wool",
+        [
+            "pink_bed",
+            "pink_bed_1",
+            "pink_bed_2",
+            "pink_bed_3",
+            "pink_bed_4",
+            "pink_bed_5",
+            "pink_bed_6",
+            "pink_bed_7",
+        ],
+    ),
+];
+
 /// The stairs: 15 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
 /// times half (bottom, then top = upside down). The first state of each material is the item: a bag holds the south
 /// bottom stair, and a break drops it. The corner shape is not an id: it comes from the neighbours (`stairs`).
@@ -473,7 +705,9 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + STAIR_BASES.len() * STAIR_STATES
     + 1
     + TERRAIN2_DEFS.len()
-    + TERRAIN2_SLABS.len() * 2;
+    + TERRAIN2_SLABS.len() * 2
+    + WOOL_DEFS.len()
+    + BEDS.len() * 8;
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -663,7 +897,35 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 2;
         ts += 1;
     }
+    // Wool, then the beds, last of all.
+    let mut c = 0;
+    while c < WOOL_DEFS.len() {
+        out[at] = WOOL_DEFS[c];
+        at += 1;
+        c += 1;
+    }
+    let mut c = 0;
+    while c < BEDS.len() {
+        let mut i = 0;
+        while i < 8 {
+            out[at] = bed_def(c, i);
+            at += 1;
+            i += 1;
+        }
+        c += 1;
+    }
     out
+}
+
+/// One state of a bed: a model the body stands on (its box is `beds::HEIGHT` tall), coloured as its wool, quick to break.
+const fn bed_def(c: usize, i: usize) -> BlockDef {
+    BlockDef {
+        name: BEDS[c].1[i],
+        shape: Shape::Model,
+        solid: false,
+        hardness: Some(0.3),
+        ..WOOL_DEFS[c]
+    }
 }
 
 /// The glass pane: a model the body walks through; it joins its neighbours in the prop layer (`panes`).
@@ -935,13 +1197,17 @@ mod tests {
                 + 1 // the glass pane, after the stairs
                 + TERRAIN2_DEFS.len()
                 + TERRAIN2_SLABS.len() * 2
+                + WOOL_DEFS.len()
+                + BEDS.len() * 8 // eight states per bed colour
         );
         // The terrain set, the doors, the stairs, then the second terrain set (diorite and calcite) last of all.
         let stairs = STAIR_BASES.len() * STAIR_STATES;
         let doors = DOORS.len() * 8;
         // The glass pane comes after the stairs; the second terrain set is last of all.
         let pane = 1;
-        let t2 = TERRAIN2_DEFS.len() + TERRAIN2_SLABS.len() * 2;
+        // Wool and the beds come after the second terrain set, last of all.
+        let beds = WOOL_DEFS.len() + BEDS.len() * 8;
+        let t2 = TERRAIN2_DEFS.len() + TERRAIN2_SLABS.len() * 2 + beds;
         let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + pane + t2;
         assert_eq!(DEFS[DEFS.len() - tail].name, "coarse_dirt");
         assert_eq!(
@@ -950,7 +1216,9 @@ mod tests {
         );
         assert_eq!(DEFS[DEFS.len() - t2 - 1].name, "glass_pane");
         assert_eq!(DEFS[DEFS.len() - t2 - 2].name, "calcite_stair_west_top");
-        assert_eq!(DEFS[DEFS.len() - 1].name, "calcite_slab_top");
+        assert_eq!(DEFS[DEFS.len() - beds - 1].name, "calcite_slab_top");
+        assert_eq!(DEFS[DEFS.len() - beds].name, "white_wool");
+        assert_eq!(DEFS[DEFS.len() - 1].name, "pink_bed_7");
         assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");
         // The farming blocks come after the logs, and the crop stages after them.
         assert_eq!(

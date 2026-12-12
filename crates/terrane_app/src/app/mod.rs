@@ -114,6 +114,10 @@ struct App {
     back: Option<[f32; 3]>,
     /// This world's home point (`/home`), saved beside the world's player save.
     home: Option<[f32; 3]>,
+    /// This world's respawn bed: the bed last used. A respawn goes beside it instead of the plaza.
+    bed_spawn: Option<orvale_core::save::bed_spawn::BedSpawn>,
+    /// A sleep in progress: the camera lies on the pillow and the screen fades (`orvale_core::sleep`, `rest` in frame.rs).
+    sleep: Option<orvale_core::sleep::Sleep>,
     /// This world's waypoints: the built-in Spawn and Home, and the player's own (`waypoint.rs`).
     waypoints: orvale_core::waypoint::Waypoints,
     /// The running speed multiplier from `/speed` (1 is normal). Kept for this session only.
@@ -326,6 +330,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         spawn_settle: true,
         back: None,
         home: None,
+        bed_spawn: None,
+        sleep: None,
         waypoints: orvale_core::waypoint::Waypoints::new(),
         cheat_speed: 1.0,
         last: Instant::now(),
@@ -1138,6 +1144,8 @@ impl App {
         // A new world has no way back and no home until its own are read.
         self.back = None;
         self.home = None;
+        self.bed_spawn = None;
+        self.sleep = None;
         // Waypoints are read even in a scripted run or a capture (read only), so their pictures show the player's list.
         self.waypoints = orvale_core::save::waypoints::read(
             std::path::Path::new(orvale_core::save::SAVES),
@@ -1150,6 +1158,10 @@ impl App {
         }
         self.home =
             orvale_core::save::home::read(std::path::Path::new(orvale_core::save::SAVES), seed);
+        self.bed_spawn = orvale_core::save::bed_spawn::read(
+            std::path::Path::new(orvale_core::save::SAVES),
+            seed,
+        );
         self.refresh_builtin_waypoints();
         let start = orvale_core::save::start(std::path::Path::new(orvale_core::save::SAVES), seed);
         self.save.open(!matches!(start, Start::Newer { .. }));
