@@ -342,6 +342,56 @@ pub struct CompanionPen {
     active: Option<&'static str>,
     /// XP per companion key, in the order first fed.
     xp: Vec<(&'static str, u64)>,
+    /// How the companion at your side shows in the world (the pen page's options).
+    pub show: Show,
+}
+
+/// How the companion at your side shows in the world: the options on the pen page. Saved with the pen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Show {
+    /// Drawn in the world at all. Its stats count either way.
+    pub visible: bool,
+    /// Floats on your right (or your left).
+    pub right: bool,
+    /// The smaller of the two sizes.
+    pub small: bool,
+    /// Bobs up and down (or holds still).
+    pub bob: bool,
+}
+
+impl Default for Show {
+    fn default() -> Self {
+        Show {
+            visible: true,
+            right: true,
+            small: false,
+            bob: true,
+        }
+    }
+}
+
+impl Show {
+    /// The save line's words, in order: `shown|hidden right|left normal|small bob|still`.
+    pub fn words(&self) -> [&'static str; 4] {
+        [
+            if self.visible { "shown" } else { "hidden" },
+            if self.right { "right" } else { "left" },
+            if self.small { "small" } else { "normal" },
+            if self.bob { "bob" } else { "still" },
+        ]
+    }
+
+    /// Reads the save line's words back; an unknown word keeps the default.
+    pub fn from_words(w: &[&str]) -> Show {
+        let d = Show::default();
+        let at = |i: usize| w.get(i).copied().unwrap_or("");
+        Show {
+            visible: at(0) != "hidden" && d.visible,
+            right: at(1) != "left" && d.right,
+            small: at(2) == "small",
+            bob: at(3) != "still" && d.bob,
+        }
+    }
 }
 
 impl Default for CompanionPen {
@@ -351,6 +401,7 @@ impl Default for CompanionPen {
             capacity: START_CAPACITY,
             active: None,
             xp: Vec::new(),
+            show: Show::default(),
         }
     }
 }

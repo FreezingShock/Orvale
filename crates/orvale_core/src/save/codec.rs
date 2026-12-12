@@ -273,6 +273,9 @@ pub fn encode_body(s: &Snapshot) -> String {
     if let Some(key) = pen.active_key() {
         let _ = writeln!(o, "companion_active {key}");
     }
+    if pen.show != crate::gameplay::companion::Show::default() {
+        let _ = writeln!(o, "companion_show {}", pen.show.words().join(" "));
+    }
     for (i, milli) in s.profile.xp_milli_by_index().iter().enumerate() {
         if *milli != 0 {
             if let Some(stat) = data::STATS.get(i) {
@@ -716,6 +719,10 @@ impl Reader {
                 self.profile.companions.set_active(item);
                 true
             }
+            ["companion_show", words @ ..] => {
+                self.profile.companions.show = crate::gameplay::companion::Show::from_words(words);
+                true
+            }
             ["favourite", key] => {
                 if !self.profile.collections.is_favourite(key) {
                     self.profile.collections.toggle_favourite(key);
@@ -1125,6 +1132,8 @@ pub(crate) mod tests {
         s.profile.companions.set_xp("orvale:ember_fox", 1234);
         // XP of a companion that is out of the pen is kept too.
         s.profile.companions.set_xp("orvale:deep_mole", 77);
+        s.profile.companions.show.visible = false;
+        s.profile.companions.show.small = true;
         let back = decode(&encode(&s, 1)).expect("reads back");
         let pen = &back.snapshot.profile.companions;
         assert_eq!(pen.capacity(), 9);
@@ -1136,6 +1145,7 @@ pub(crate) mod tests {
         assert_eq!(pen.active_key(), Some("orvale:ember_fox"));
         assert_eq!(pen.xp_of("orvale:ember_fox"), 1234);
         assert_eq!(pen.xp_of("orvale:deep_mole"), 77);
+        assert!(!pen.show.visible && pen.show.small && pen.show.right && pen.show.bob);
         assert!(back.notes.is_empty());
     }
 

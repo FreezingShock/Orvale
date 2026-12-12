@@ -31,6 +31,7 @@
 //!   expect pack|chat|menu open|closed
 //!   expect selected <slot>        the hotbar slot picked, 0 to 8
 //!   give <item> <n>               put n of <item> in the bag, as a pickup would (setup for a check)
+//!   side <item>                   put one <item> in the book's second pen and bring it to the player's side
 //!   wield <item>                  put one <item> (gear or material) on the selected hotbar key, replacing what was there
 //!   expect mana <min> <max>       the player's mana left is within min and max
 //!   collect <item> <n>            count n of <item> in the Collections, as a break would (a tier claimed shows its card)
@@ -195,6 +196,8 @@ pub enum Act {
     },
     /// Puts one of the item on the selected hotbar key.
     Wield(String),
+    /// Puts one of the item in the book's second pen and brings it to the player's side.
+    Side(String),
     /// Counts `n` of the item in the Collections, as breaking its block would.
     Collect {
         item: String,
@@ -709,6 +712,7 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             max: num(max)?,
         }))),
         ["wield", item] => ops.push(Op::Act(Act::Wield(item.to_string()))),
+        ["side", item] => ops.push(Op::Act(Act::Side(item.to_string()))),
         ["expect", "world_threads", n] => {
             ops.push(Op::Act(Act::Expect(Check::WorldThreads(num::<usize>(n)?))))
         }

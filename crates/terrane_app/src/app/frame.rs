@@ -1307,10 +1307,11 @@ impl App {
     /// stands in the Pack's clear cutout, turned to face the camera, and is drawn after the liquid glass so it stays
     /// sharp (see `Frame::preview_figure`).
     pub(super) fn hud_draw(&mut self, frame: &mut crate::actor::Frame) {
+        let now = self.started.elapsed().as_secs_f32();
+        self.pet_draw(frame, now);
         if self.hud.hidden {
             return;
         }
-        let now = self.started.elapsed().as_secs_f32();
         let eye = self.camera_eye();
         let (fwd, _, _) = self.player.view_basis();
         self.hud.draw_drops(frame, now, eye, fwd);
@@ -1349,6 +1350,23 @@ impl App {
             &pose,
             feet,
         );
+    }
+}
+
+impl App {
+    /// The companion at your side, floating behind your shoulder. It is world content, so the HUD's hide key leaves it;
+    /// the title screen and sleep have no player to follow, and forget its place so it reappears at its anchor.
+    pub(super) fn pet_draw(&mut self, frame: &mut crate::actor::Frame, now: f32) {
+        let key = if self.title_showing() || self.sleep.is_some() {
+            None
+        } else {
+            self.profile.companions.active_key()
+        };
+        let eye = Vec3::from_array(self.player.body.eye());
+        let fwd = self.player.forward();
+        let cam = self.player.pos;
+        let show = self.profile.companions.show;
+        self.pet.draw(frame, key, show, eye, fwd, cam, now);
     }
 }
 

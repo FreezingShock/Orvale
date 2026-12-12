@@ -10,7 +10,7 @@
 use crate::gameplay::companion::{self, Critter};
 use crate::item_look::{Form, Look, Piece};
 use crate::talisman_forge::{
-    hash, ramp_of, Build, Fill, Ramp, BONE, EMBER_GLOW, FLAME_GLOW, GOLD, LEAF, RED, STONE,
+    hash, ramp_of, Build, Fill, Ramp, BONE, EMBER_GLOW, FLAME_GLOW, GOLD, LEAF, RED,
 };
 use crate::theme::Rgb;
 
@@ -156,15 +156,10 @@ pub fn owl() -> Vec<Piece> {
         front(&mut b, s, 3, Fill::Flat(EYE));
     }
     ahead(&mut b, 0, 1, Fill::Flat(BEAK));
-    // Feet on the perch.
+    // Talons tucked under the body. No perch: the owl floats at your shoulder, so a stone under it read as a trophy.
     for x in [-1, 1] {
         b.put([x, -5, 1], Fill::Flat(BEAK));
-    }
-    // The perch: a cairn stone with a gold band.
-    cube(&mut b, [-4, -7, -2], [4, -6, 2], Fill::Ramp(STONE));
-    cube(&mut b, [-3, -8, -1], [3, -8, 1], Fill::Ramp(STONE));
-    for x in -4..=4 {
-        b.put([x, -6, 3], Fill::Ramp(GOLD));
+        b.put([x, -5, 2], Fill::Flat(BEAK));
     }
     b.finish()
 }
@@ -231,6 +226,10 @@ pub fn tortoise() -> Vec<Piece> {
             b.cut([x, -3, z]);
         }
     }
+    // The cut took the middle of each leg; put the legs back, so the feet join the shell.
+    for (x, z) in [(-3, 2), (3, 2), (-3, -3), (3, -3)] {
+        cube(&mut b, [x, -4, z], [x, -3, z + 1], skin);
+    }
     for x in -6i32..=6 {
         for z in -6i32..=6 {
             let open = [(1, 0), (-1, 0), (0, 1), (0, -1)]
@@ -274,8 +273,9 @@ pub fn hedgehog() -> Vec<Piece> {
     let quill = r([0x6E, 0x50, 0x3E]);
     let tip = r([0xD8, 0xC4, 0xA8]);
     let tan = r([0xDC, 0xBC, 0x90]);
+    // Feet two voxels tall, so they reach the round body rather than float under it.
     for (x, z) in [(-2, 2), (2, 2), (-2, -2), (2, -2)] {
-        b.put([x, -4, z], tan);
+        cube(&mut b, [x, -4, z], [x, -3, z], tan);
     }
     b.blob([0.0, 0.0, -0.8], [4.0, 3.2, 4.2], quill);
     // Quills sticking out from the back and top.
@@ -323,7 +323,7 @@ pub fn mole() -> Vec<Piece> {
     eyes(&mut b, 2, 1, Fill::Flat(EYE));
     // Digging paws out to the sides at the front, with claws.
     for s in [-1, 1] {
-        cube(&mut b, [4 * s, -2, 1], [5 * s, -1, 3], pink);
+        cube(&mut b, [3 * s, -2, 1], [5 * s, -1, 3], pink);
         for z in [1, 2, 3] {
             b.put([6 * s, -2, z], Fill::Ramp(BONE));
         }
@@ -346,7 +346,7 @@ pub fn mole() -> Vec<Piece> {
     ahead(&mut b, 0, 2, Fill::Glow([0xFF, 0xE8, 0x9A]));
     // Feet behind.
     for s in [-1, 1] {
-        b.put([2 * s, -4, -2], pink);
+        cube(&mut b, [2 * s, -4, -2], [2 * s, -3, -2], pink);
     }
     b.finish()
 }
