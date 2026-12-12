@@ -235,11 +235,7 @@ pub fn paint_rarity(p: &Painter, r: Rect, cut: f32, rgb: Rgb, alpha: f32, look: 
             for i in 0..BANDS {
                 let top = well.bottom() - h * (i as f32 + 1.0);
                 let band = Rect::from_min_max(pos2(well.left(), top), pos2(well.right(), top + h));
-                p.rect_filled(
-                    band,
-                    0.0,
-                    c(rgb, alpha * 0.42 * (1.0 - i as f32 / BANDS as f32)),
-                );
+                p.rect_filled(band, 0.0, c(rgb, alpha * 0.42 * (1.0 - i as f32 / BANDS as f32)));
             }
         }
     }
