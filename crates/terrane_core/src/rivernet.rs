@@ -529,11 +529,15 @@ pub struct Near {
     pub depth: f32,
     pub valley: f32,
     pub level: f32,
+    /// The way the water runs at the nearest point of the middle line: a unit vector in x and z, downstream.
+    pub dir: (f32, f32),
 }
 
-/// Distance from (x, z) to a segment's middle line, and where along it (0..=1) the nearest point lies.
-fn seg_distance(s: &Seg, x: f32, z: f32) -> (f32, f32) {
+/// Distance from (x, z) to a segment's middle line, where along it (0..=1) the nearest point lies, and the unit
+/// direction of the line there (segments run downstream, from a node to the node it drains into).
+fn seg_distance(s: &Seg, x: f32, z: f32) -> (f32, f32, (f32, f32)) {
     let mut best = (f32::MAX, 0.0);
+    let mut dir = (1.0, 0.0);
     for k in 0..PTS - 1 {
         let (ax, az) = s.pts[k];
         let (bx, bz) = s.pts[k + 1];
@@ -544,9 +548,11 @@ fn seg_distance(s: &Seg, x: f32, z: f32) -> (f32, f32) {
         let d2 = (x - px).powi(2) + (z - pz).powi(2);
         if d2 < best.0 {
             best = (d2, (k as f32 + u) / (PTS - 1) as f32);
+            let l = l2.sqrt();
+            dir = (dx / l, dz / l);
         }
     }
-    (best.0.sqrt(), best.1)
+    (best.0.sqrt(), best.1, dir)
 }
 
 /// The nearest great river and the nearest stream to warped point (x, z), each `None` when none is near enough
@@ -560,7 +566,7 @@ pub fn nearest(seed: u64, x: f32, z: f32) -> [Option<Near>; 2] {
         if x < b.0 || x > b.2 || z < b.1 || z > b.3 {
             continue;
         }
-        let (d, t) = seg_distance(s, x, z);
+        let (d, t, dir) = seg_distance(s, x, z);
         let half = lerp(s.half.0, s.half.1, t);
         let slot = if s.great { 0 } else { 1 };
         let better = out[slot].is_none_or(|o| d - half < o.d - o.half);
@@ -571,6 +577,7 @@ pub fn nearest(seed: u64, x: f32, z: f32) -> [Option<Near>; 2] {
                 depth: lerp(s.depth.0, s.depth.1, t),
                 valley: lerp(s.valley.0, s.valley.1, t),
                 level: lerp(s.level.0, s.level.1, t),
+                dir,
             });
         }
     }

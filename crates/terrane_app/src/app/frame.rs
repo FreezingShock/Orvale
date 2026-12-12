@@ -176,6 +176,20 @@ impl App {
             let top = if crosses { b.water_top } else { 0.0 };
             let speed = (b.vel[0] * b.vel[0] + b.vel[2] * b.vel[2]).sqrt();
             gpu.water.wade(b.feet, top, speed, clock);
+            let eye = self.player.pos.to_array();
+            let falls =
+                gpu.water
+                    .falls_near(eye, crate::water_fx::FALL_REACH, crate::water_fx::FALL_MAX);
+            self.water_fx.update(
+                dt,
+                eye,
+                &falls,
+                b.feet,
+                b.in_water,
+                b.water_top,
+                -b.vel[1],
+                b.submerged,
+            );
         }
         gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
@@ -505,6 +519,18 @@ impl App {
                 .water_top_at(eye.into())
                 .filter(|t| eye.y < t - 0.12)
         };
+        // The waterline split: an eye a little above the drawn surface (water.rs `set_lens`).
+        let near_surface = if water_top.is_none() {
+            self.collision
+                .water_top_at((eye - glam::Vec3::Y * crate::water::LENS_BAND).into())
+                .map(|t| t - 0.12)
+                .filter(|s| eye.y >= *s && eye.y - s < crate::water::LENS_BAND)
+        } else {
+            None
+        };
+        let lens_clock = gpu.clock;
+        gpu.water
+            .set_lens(water_top.is_some(), near_surface, lens_clock);
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
             cam: [

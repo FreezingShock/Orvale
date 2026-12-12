@@ -70,6 +70,10 @@ pub struct Mesh {
     /// the corners they share drop to the lower surface, so the step draws as a ramp instead of a wall of water. See
     /// `water_ramp`.
     pub water_ramps: Vec<u32>,
+    /// The feet of falling water in this chunk, one u32 each (see `water_falls`): bits 0-5 x, 6-11 y, 12-17 z of the
+    /// lowest cell of a falling sheet, bits 18-25 the sheet's height in cells (to 255). The app throws splashes and
+    /// mist there. Empty without water.
+    pub water_falls: Vec<u32>,
     /// One u64 per quad of `quads`, same order: bits 0-7 the fringe side and corner mask, bits 8-23 the block whose
     /// pattern the U-axis edges and corners show, bits 24-39 the block for the V-axis edges (see `blend::face_fringe`).
     /// Zero everywhere when no rank table is given.
@@ -596,6 +600,11 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
     } else {
         (Vec::new(), Vec::new(), Vec::new(), Vec::new())
     };
+    let water_falls = if any_water {
+        water_falls(p)
+    } else {
+        Vec::new()
+    };
     Mesh {
         shaped,
         shaped_glass,
@@ -610,6 +619,7 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
         water_corners,
         water_depths,
         water_ramps,
+        water_falls,
     }
 }
 
@@ -815,6 +825,78 @@ fn water_ramp(p: &[BlockId], xp: usize, yp: usize, zp: usize, own_top: f32) -> u
         word |= byte << (8 * c);
     }
     word
+}
+
+/// Shortest falling sheet that counts as a fall: two cells are the ramp's (`water_ramp`), not a fall.
+const FALL_MIN: usize = 3;
+
+/// A water cell at padded (px, py, pz) with air beside it, level with it: part of a sheet of water that shows.
+fn water_shows_side(p: &[BlockId], px: usize, py: usize, pz: usize) -> bool {
+    is_water(p[pidx(px, py, pz)])
+        && [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)]
+            .iter()
+            .any(|&(dx, dz)| {
+                p[pidx((px as i32 + dx) as usize, py, (pz as i32 + dz) as usize)] == AIR
+            })
+}
+
+/// The feet of the falls in a chunk (`Mesh::water_falls`): in each column, every run of at least `FALL_MIN` water
+/// cells that show air beside them, one above another, ends at a foot. A run that carries on into the chunk below is
+/// left to that chunk, so a tall fall has one foot. Each ramp step (`water_ramp`) is a two-cell fall too.
+fn water_falls(p: &[BlockId]) -> Vec<u32> {
+    let mut out = Vec::new();
+    for z in 0..CS {
+        for x in 0..CS {
+            let (px, pz) = (x + 1, z + 1);
+            let mut run = 0usize;
+            for y in (0..CS).rev() {
+                if water_shows_side(p, px, y + 1, pz) {
+                    run += 1;
+                    continue;
+                }
+                if run >= FALL_MIN {
+                    let foot = y + 1;
+                    out.push(
+                        x as u32
+                            | (foot as u32) << 6
+                            | (z as u32) << 12
+                            | (run.min(255) as u32) << 18,
+                    );
+                }
+                run = 0;
+            }
+            if run >= FALL_MIN && !water_shows_side(p, px, 0, pz) {
+                out.push(x as u32 | (z as u32) << 12 | (run.min(255) as u32) << 18);
+            }
+            // A ramp's step: a top cell whose corner drops under its own bottom to a lower water beside it (a river
+            // stepping down, a river meeting the sea). Its foot is the lower water's top cell, two cells down.
+            for y in 2..CS {
+                let yp = y + 1;
+                let b = p[pidx(px, yp, pz)];
+                if !is_water(b) || p[pidx(px, yp + 1, pz)] != AIR {
+                    continue;
+                }
+                let lower_beside =
+                    [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)]
+                        .iter()
+                        .any(|&(dx, dz)| {
+                            let (nx, nz) = ((px as i32 + dx) as usize, (pz as i32 + dz) as usize);
+                            p[pidx(nx, yp, nz)] == AIR
+                                && (is_water(p[pidx(nx, yp - 1, nz)])
+                                    || (p[pidx(nx, yp - 1, nz)] == AIR
+                                        && is_water(p[pidx(nx, yp - 2, nz)])))
+                        });
+                if !lower_beside {
+                    continue;
+                }
+                let ramp = water_ramp(p, px, yp, pz, crate::block::water_surface(b));
+                if (0..4).any(|c| (ramp >> (8 * c)) & 255 < 16) {
+                    out.push(x as u32 | ((y - 2) as u32) << 6 | (z as u32) << 12 | 2 << 18);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn water_quads(p: &[BlockId], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>, Vec<u32>) {
@@ -1170,6 +1252,24 @@ mod tests {
         // Further up the river nothing ramps, and nor does the open sea.
         assert!(ramps_at(11, 3, 5).iter().all(|&r| r == u32::MAX));
         assert!(ramps_at(3, 1, 5).iter().all(|&r| r == u32::MAX));
+    }
+
+    #[test]
+    fn a_falling_column_has_one_foot_and_a_ramp_has_none() {
+        let mut p = vec![0 as BlockId; P * P * P];
+        // A column of water five cells tall at chunk (4, 2..=6, 4), air all round, stone under it.
+        p[pidx(5, 2, 5)] = Block::Stone as BlockId;
+        for y in 3..=7 {
+            p[pidx(5, y, 5)] = WATER;
+        }
+        // Two cells of water beside air (a ramp's step) elsewhere.
+        for y in 3..=4 {
+            p[pidx(10, y, 10)] = WATER;
+        }
+        let f = water_falls(&p);
+        assert_eq!(f.len(), 1);
+        let (x, y, z, h) = (f[0] & 63, (f[0] >> 6) & 63, (f[0] >> 12) & 63, f[0] >> 18);
+        assert_eq!((x, y, z, h), (4, 2, 4, 5));
     }
 
     fn area(q: u64) -> u64 {

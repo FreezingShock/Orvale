@@ -340,6 +340,18 @@ fn river_warp(seed: u64, x: f32, z: f32) -> (f32, f32) {
     )
 }
 
+/// Which way river water runs at (x, z): a unit vector in x and z, downstream, when (x, z) lies in or beside a
+/// river's channel (within 3 blocks of its edge), the larger river first. None away from rivers. Read by the renderer
+/// to move the water's surface with the current.
+pub fn river_flow(seed: u64, x: f32, z: f32) -> Option<(f32, f32)> {
+    let (wx, wz) = river_warp(seed, x, z);
+    crate::rivernet::nearest(seed, wx, wz)
+        .into_iter()
+        .flatten()
+        .find(|n| n.d < n.half + 3.0)
+        .map(|n| n.dir)
+}
+
 /// Rivers at (x, z), from the drainage network (`rivernet`): streams run down from the hills, join at angles into
 /// larger rivers, and reach the sea or a lake. Each river is a channel cut under its own water level, which steps
 /// down along the course and never rises. A valley slopes down to it from either side.
