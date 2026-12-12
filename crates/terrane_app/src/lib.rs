@@ -15,6 +15,7 @@ pub mod capture;
 pub mod chat;
 pub mod crowd;
 pub mod cull;
+pub mod damage_num;
 pub mod follow;
 pub mod frame_stats;
 pub mod game;
