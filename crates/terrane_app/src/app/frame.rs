@@ -1071,6 +1071,7 @@ impl App {
                         .strip_prefix("hud_book_swap_")
                         .and_then(|n| n.parse::<f32>().ok())
                         .map(|n| (n / 100.0).clamp(0.0, 1.0));
+                    crate::hud::iconfx_capture(&mut self.hud, &mut self.profile, p.name.as_str());
                     crate::hud::hotbar_capture_pose(
                         &mut self.hud,
                         &mut self.profile,
@@ -1081,6 +1082,7 @@ impl App {
                     let pack_on = book_shot
                         || p.name.starts_with("hud_tip_rich_")
                         || p.name.starts_with("hud_rarity_pack")
+                        || p.name.starts_with("hud_iconfx_pack")
                         || p.name.starts_with("hud_rarity_creative")
                         || crate::hud::demo_look(p.name.as_str()).is_some()
                         || matches!(
