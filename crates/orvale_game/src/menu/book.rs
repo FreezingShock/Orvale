@@ -1867,8 +1867,12 @@ fn page_view(
                 ghost: s.ghost,
                 badge: s.badge,
                 status: s.status,
+                // Common shows nothing, as on the hotbar and bag: a grey glow read like a progress bar.
                 rarity: collection_rarity(s)
-                    .filter(|_| s.opens_material.is_some())
+                    .filter(|r| {
+                        s.opens_material.is_some()
+                            && *r != orvale_core::gameplay::rarity::Rarity::Common
+                    })
                     .map(|r| r.colour()),
                 accent: wash_of(s.sprite),
                 ..Look::default()
