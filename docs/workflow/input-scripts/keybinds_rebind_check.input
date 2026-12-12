@@ -6,6 +6,7 @@
 # Note: the Walk forward buttons are clicked at y 244, the middle of the button as the PC GPU run measured it (about
 # y 237 to 289 at 1280x720). A click at y 226 missed on the PC: 9 of 11 PASS there on main 94c91e2, with both bind
 # clicks not taking. Headless 1280x800 passes 11 of 11 at y 244; a click at y 262 did not take headless.
+# The expect bind lines wait 400 ms first: on the PC (250+ fps) the shot showed Ctrl+P but the check read KeyW (12 Dec).
 # Bug this catches: a modifier bind firing without its modifier, a clash that moves the other bind, or a
 # reset or unbind that does not stick.
 wait_ms 3000
@@ -37,6 +38,7 @@ key tap KeyP
 wait 3
 key up ControlLeft
 wait 10
+wait_ms 400
 expect bind forward Ctrl+KeyP
 shot forward_ctrl_p
 mouse move 731 244
@@ -45,7 +47,9 @@ click left 731 244
 wait 30
 key tap KeyD
 wait 10
+wait_ms 400
 expect bind forward KeyD
+wait_ms 400
 expect bind right KeyD
 mouse move 200 690
 wait 20
@@ -54,6 +58,7 @@ mouse move 866 244
 wait 30
 click left 866 244
 wait 10
+wait_ms 400
 expect bind forward KeyW
 shot forward_reset
 mouse move 940 244
@@ -61,6 +66,7 @@ wait 30
 click left 940 244
 wait 30
 wait 10
+wait_ms 400
 expect bind forward none
 shot forward_unbound
 key tap Escape
