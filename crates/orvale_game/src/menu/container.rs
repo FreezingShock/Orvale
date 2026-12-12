@@ -70,15 +70,6 @@ pub fn show(ctx: &Context, frame: BookFrame, hud: &mut Hud, profile: &mut Profil
                     hud.cues.push(Event::SlotClick);
                 }
             }
-            plate::text(
-                &p,
-                pos2(inner.center().x, inner.bottom() - 2.0),
-                Align2::CENTER_BOTTOM,
-                "Click a slot to take it. Shift-click an item in your bag to put it in.",
-                body(14.0),
-                theme::STONE,
-                a,
-            );
         });
 }
 
