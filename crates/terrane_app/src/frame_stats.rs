@@ -236,6 +236,7 @@ impl FrameStats {
         for (name, ms) in SPAN_NAMES.iter().zip(spans.iter()) {
             line.push_str(&format!(" span_{name}_max={ms:.2}ms"));
         }
+        line.push_str(&crate::gpu_time::last_report());
         let pose = crate::gpu_time::label();
         if !pose.is_empty() {
             line.push_str(&format!(" pose={pose}"));

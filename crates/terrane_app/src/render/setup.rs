@@ -58,6 +58,8 @@ impl Gpu {
         };
         if timing {
             features |= wgpu::Features::TIMESTAMP_QUERY;
+            // Stamps inside the main pass split it into terrain, leaves, props and sky. Not on every adapter.
+            features |= adapter.features() & wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES;
         }
         let (device, queue) = adapter
             .request_device(
