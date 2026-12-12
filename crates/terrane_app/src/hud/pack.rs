@@ -486,7 +486,7 @@ fn face_buttons(o: Pos2, n: usize) -> Vec<Rect> {
     (0..n)
         .map(|i| {
             Rect::from_min_size(
-                pos2(left + i as f32 * (FACE_BUTTON + FACE_GAP), o.y + 12.0),
+                pos2(left + i as f32 * (FACE_BUTTON + FACE_GAP), o.y + 5.0),
                 vec2(FACE_BUTTON, FACE_BUTTON),
             )
         })
