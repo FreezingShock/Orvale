@@ -174,20 +174,12 @@ fn draw_tip(
     let text_w = width - 2.0 * TIP_PAD;
     let expand = ability_expand(ctx, c);
     let sections = Sections::new(&p, c, text_w, expand);
-    // The enchant section: tagged lines (blue names, gold Gilded, red Pact), wrapped to the text width.
-    let enchants: Vec<_> = c
-        .enchants
-        .iter()
-        .map(|line| tagged_galley(&p, line, TIP_LINE_SIZE, text_w, theme::MUTED))
-        .collect();
-    let enchants_h = if enchants.is_empty() {
-        0.0
-    } else {
-        8.0 + enchants
-            .iter()
-            .map(|g| g.size().y.max(TIP_LINE_SIZE) + 3.0)
-            .sum::<f32>()
-    };
+    // The enchant block: centred caps names with rarity level badges; each effect follows while Shift is held.
+    let shift =
+        ctx.input(|i| i.modifiers.shift) || std::env::var_os("TERRANE_TIP_EXPAND").is_some();
+    let enchants =
+        crate::hud_tip_enchants::Block::new(&p, &c.enchants, text_w, TIP_LINE_SIZE, shift);
+    let enchants_h = enchants.height;
     let lines_h =
         stats_h + enchants_h + c.lines.len() as f32 * TIP_LINE_H + set_h + sections.height();
     // The header's gap is only needed when lines follow it; a header-only tooltip ends at its pills, not below them.
@@ -242,18 +234,8 @@ fn draw_tip(
         );
         y += STAT_ROW_H;
     }
-    if !enchants.is_empty() {
-        p.line_segment(
-            [pos2(x, y + 2.0), pos2(x + stat_w, y + 2.0)],
-            Stroke::new(1.0_f32, colour(theme::RULE)),
-        );
-        y += 8.0;
-        for galley in enchants {
-            let h = galley.size().y.max(TIP_LINE_SIZE) + 3.0;
-            p.galley(pos2(x, y), galley, Color32::WHITE);
-            y += h;
-        }
-    }
+    enchants.paint(&p, x, y, stat_w, rar);
+    y += enchants_h;
     for line in &c.lines {
         p.text(
             pos2(x, y),
@@ -717,7 +699,9 @@ fn cached_tip_width(
     if let Some(set) = &c.set {
         set.key.hash(&mut h);
     }
-    c.enchants.hash(&mut h);
+    for chip in &c.enchants {
+        (&chip.name, &chip.level).hash(&mut h);
+    }
     if let Some(a) = &c.ability {
         (&a.name, &a.trigger).hash(&mut h);
     }
@@ -745,6 +729,10 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
     let pills_w = pill_width(p, &label, stars) + 6.0 + pill_width(p, kind, false);
     let head_w = TIP_PAD + TIP_HEAD_ICON + 10.0 + name_w.max(pills_w) + TIP_PAD;
     let mut need = head_w;
+    // Four or more enchants get a wider plate, so their chips sit about three to a row instead of one or two.
+    if c.enchants.len() >= 4 {
+        need = need.max(crate::hud_tip_enchants::WIDE);
+    }
     if let Some(a) = &c.ability {
         let title = tagged_galley(
             p,

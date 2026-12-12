@@ -13,6 +13,10 @@
   "Enchants". Capture presets `hud_tip_enchant`, `hud_tip_enchant_helmet`.
 - Design doc `docs/game/ENCHANTING.md`; decision `memory/decisions/2026-12-12-enchanting.md`.
 
+- Redesign from Nate's reference: centred chip block (caps names, rarity-coloured level badges by share of peak),
+  Gilded names light purple and listed first, wider plate at 4+ enchants, Shift lists effects with icons
+  (`hud_tip_rich`). Setting `roman_numerals` (Interface tab) switches V / 5. Non-whole stat parts show one decimal.
+
 ## Verified (and how)
 - `cargo test --release -p orvale_core -p orvale_game -p terrane_core --no-default-features`: 1,278 passed, 0 failed
   (17 new tests across enchant, health, codec, skills). Boundary guard passes.

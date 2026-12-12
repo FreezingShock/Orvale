@@ -389,7 +389,8 @@ pub fn amount_text(stat: Stat, value: f32) -> String {
     let sign = if value < 0.0 { "-" } else { "+" };
     if is_percent(stat) {
         format!("{sign}{:.0}%", value.abs())
-    } else if stat == Stat::Reach {
+    } else if stat == Stat::Reach || value.fract().abs() > 1e-4 {
+        // Reach, and any part that is not whole (Siphon's +0.5 Regeneration), keep one decimal.
         format!("{sign}{:.1}", value.abs())
     } else {
         format!("{sign}{}", grouped(value))
