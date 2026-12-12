@@ -2219,11 +2219,20 @@ impl Launcher {
 fn settings_body(ui: &mut egui::Ui, s: &mut Settings, ram: Option<Ram>, height: f32) -> bool {
     let mut changed = false;
     ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
+    // Three tabs in the game's Options style instead of one long scroll. The open tab is kept for the session.
+    let tab_id = Id::unique("settings_tab");
+    let mut tab: usize = ui.ctx().data(|d| d.get_temp(tab_id)).unwrap_or(0);
+    if settings_tabs(ui, &["Game", "Performance", "Updates"], &mut tab) {
+        ui.ctx().data_mut(|d| d.insert_temp(tab_id, tab));
+    }
+    ui.add_space(10.0);
     egui::ScrollArea::vertical()
-        .max_height(height)
+        .id_salt(("settings_scroll", tab))
+        .max_height(height - 46.0)
+        .min_scrolled_height(height - 46.0)
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            changed |= card(ui, "Game", |ui| {
+            changed |= tab == 0 && card(ui, "Game", |ui| {
                 let mut c = ui::stone_toggle(
                     ui,
                     "Close launcher on play",
@@ -2237,7 +2246,7 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, ram: Option<Ram>, height: 
                 );
                 c
             });
-            changed |= card(ui, "Launch", |ui| {
+            changed |= tab == 0 && card(ui, "Launch", |ui| {
                 let mut c = ui::stone_text(
                     ui,
                     "Launch arguments",
@@ -2247,7 +2256,7 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, ram: Option<Ram>, height: 
                 c |= ui::stone_toggle(ui, "Allow cheats", &mut s.cheats);
                 c
             });
-            changed |= card(ui, "Performance", |ui| {
+            changed |= tab == 1 && card(ui, "Performance", |ui| {
                 let mut c = false;
                 // Without a reading, size the slider as for the largest machine the setting allows.
                 let total_mb = ram.map_or(u64::from(sizing::SETTING_MAX_MB), |r| r.total_mb);
@@ -2312,7 +2321,7 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, ram: Option<Ram>, height: 
                 }
                 c
             });
-            changed |= card(ui, "Updates", |ui| {
+            changed |= tab == 2 && card(ui, "Updates", |ui| {
                 let mut c = ui::stone_toggle(ui, "Check origin/main on open", &mut s.check_updates);
                 let mut stable = s.update_channel == "stable";
                 if ui::stone_toggle(ui, "Stable channel (main until tags exist)", &mut stable) {
@@ -2329,6 +2338,71 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, ram: Option<Ram>, height: 
             );
         });
     changed
+}
+
+/// A row of tabs in the game's Options style: the open tab in gold with an ember bar under it, a hovered tab in
+/// lighter gold, the rest gray, and a hairline rule under the row. Returns true when a tab was picked.
+fn settings_tabs(ui: &mut egui::Ui, names: &[&str], open: &mut usize) -> bool {
+    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::hover());
+    let font = ui::display(18.0);
+    let mut x = row.left();
+    let mut picked = false;
+    ui.painter().line_segment(
+        [
+            Pos2::new(row.left(), row.bottom() - 0.5),
+            Pos2::new(row.right(), row.bottom() - 0.5),
+        ],
+        Stroke::new(1.0, color(theme::RULE)),
+    );
+    for (i, name) in names.iter().enumerate() {
+        let w = ui
+            .painter()
+            .layout_no_wrap((*name).to_owned(), font.clone(), Color32::WHITE)
+            .size()
+            .x;
+        let hit = Rect::from_min_max(
+            Pos2::new(x, row.top()),
+            Pos2::new(x + w + 8.0, row.bottom()),
+        );
+        let resp = ui
+            .interact(hit, Id::unique("settings_tab_hit").with(i), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if resp.clicked() && *open != i {
+            *open = i;
+            picked = true;
+        }
+        let active = *open == i;
+        let tone = if active {
+            theme::EMBER
+        } else if resp.hovered() {
+            theme::GLOW
+        } else {
+            theme::FAINT
+        };
+        let t = ui
+            .ctx()
+            .animate_bool_with_time(Id::unique("settings_tab_bar").with(i), active, 0.18);
+        ui.painter().text(
+            Pos2::new(x + 4.0, row.center().y - 2.0),
+            egui::Align2::LEFT_CENTER,
+            *name,
+            font.clone(),
+            color(tone),
+        );
+        if t > 0.0 {
+            let bw = w * t;
+            ui.painter().rect_filled(
+                Rect::from_min_size(
+                    Pos2::new(x + 4.0 + (w - bw) / 2.0, row.bottom() - 2.0),
+                    Vec2::new(bw, 2.0),
+                ),
+                0.0,
+                color(theme::EMBER),
+            );
+        }
+        x = hit.right() + 22.0;
+    }
+    picked
 }
 
 /// The Latest update sheet: the newest update in full, then the changelog, one line per commit on origin/main,
