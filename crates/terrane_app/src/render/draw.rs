@@ -166,6 +166,11 @@ impl Gpu {
                 crate::render::SEA_PROP_LOD,
                 &self.shadow_bind,
             );
+            // Solid figures before the water, so one wading or swimming is seen through the water like the bed
+            // (actor.rs `draw_solid`). Their see-through parts draw after the water.
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
+            self.actors.draw_solid(&mut pass);
             // The sky last, behind everything: its depth test keeps it to the pixels the world left empty.
             // With TERRANE_SKY_HALF the sky is drawn after this pass instead (sky_half.rs).
             if self.sky_half.is_none() {

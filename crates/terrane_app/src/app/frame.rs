@@ -169,13 +169,11 @@ impl App {
         let Some(gpu) = self.gpu.as_mut() else { return };
         gpu.clock = clock;
         {
-            // Rings where the body breaks the surface (water.rs `wade`): wading or swimming with the head out.
+            // Rings where the body breaks the surface (water.rs `wade`): the surface crosses the body (wading, or
+            // swimming at the top), whether or not the eye itself is under.
             let b = &self.player.body;
-            let top = if b.in_water && !b.submerged {
-                b.water_top
-            } else {
-                0.0
-            };
+            let crosses = b.in_water && b.water_top > b.feet[1] && b.water_top < b.feet[1] + 2.0;
+            let top = if crosses { b.water_top } else { 0.0 };
             let speed = (b.vel[0] * b.vel[0] + b.vel[2] * b.vel[2]).sqrt();
             gpu.water.wade(b.feet, top, speed, clock);
         }
