@@ -188,7 +188,7 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
         let shown = (frac * 100.0 * k).floor() as u32;
         let head = p.layout_no_wrap(
             "Progress: ".to_owned(),
-            terrane_app::hud::body(14.0),
+            terrane_app::hud::tip_body(14.0),
             colour(theme::FAINT),
         );
         let hw = head.size().x;
@@ -329,7 +329,7 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
         divider(p, pos2(at.x, y + BAR_GAP), width, rgb);
         let g = p.layout_no_wrap(
             text.to_owned(),
-            terrane_app::hud::body_bold(14.0),
+            terrane_app::hud::tip_bold(14.0),
             colour([0xFF, 0xFF, 0x55]),
         );
         p.galley(pos2(at.x, y + BAR_GAP + DIVIDER_H + 1.0), g, Color32::WHITE);

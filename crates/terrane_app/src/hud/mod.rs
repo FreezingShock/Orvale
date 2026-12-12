@@ -1139,6 +1139,16 @@ pub fn body_bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
 }
 
+/// Chakra Petch at `size`, for tooltip body text.
+pub fn tip_body(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("tip".into()))
+}
+
+/// Chakra Petch SemiBold at `size`, for emphasis in tooltips.
+pub fn tip_bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("tip-bold".into()))
+}
+
 /// Paints one slot: its well, its item (icon, count and rarity border), the selection ring, and its key number.
 pub fn paint_slot(
     p: &Painter,

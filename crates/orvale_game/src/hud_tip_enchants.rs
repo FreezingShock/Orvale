@@ -8,7 +8,7 @@ use egui::{pos2, vec2, Color32, Galley, Painter, Rect, Stroke};
 use orvale_core::gameplay::enchant::{Chip, Kind};
 use orvale_core::theme;
 use std::sync::Arc;
-use terrane_app::hud::{body_bold, colour};
+use terrane_app::hud::{colour, tip_bold as body_bold};
 use terrane_app::menu::look::number_font;
 use terrane_app::menu::tooltip::mix;
 

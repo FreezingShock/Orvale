@@ -239,6 +239,11 @@ pub const FONT_TEXT_BOLD: &[u8] = include_bytes!("../assets/fonts/Spectral-SemiB
 /// SIL Open Font License, see `assets/fonts/OFL-Micro5.txt`.
 pub const FONT_NUMBERS: &[u8] = include_bytes!("../assets/fonts/Micro5-Regular.ttf");
 
+/// Chakra Petch, the tooltip body font (Nate's pick, 12 Dec). SIL Open Font License, see `assets/fonts/OFL-ChakraPetch.txt`.
+pub const FONT_TIP: &[u8] = include_bytes!("../assets/fonts/ChakraPetch-Regular.ttf");
+/// Chakra Petch SemiBold, for emphasis in tooltips.
+pub const FONT_TIP_BOLD: &[u8] = include_bytes!("../assets/fonts/ChakraPetch-SemiBold.ttf");
+
 #[cfg(test)]
 mod tests {
     use super::*;

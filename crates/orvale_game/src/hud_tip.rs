@@ -8,7 +8,7 @@ use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::rarity::{self, Rarity};
 use orvale_core::gameplay::tip;
 use orvale_core::theme;
-use terrane_app::hud::{body, colour, display, TipSource};
+use terrane_app::hud::{colour, display, tip_body as body, TipSource};
 use terrane_app::menu::tooltip::{follow_pos, mix, pill, pill_width, sparkle, stat_row};
 
 /// The game's item tooltips, as the engine HUD's source.
@@ -96,7 +96,7 @@ pub fn tagged_galley(
     for run in orvale_core::chat_palette::parse(src) {
         let c = run.colour.map_or(base, |k| k.rgb());
         let font = if run.bold {
-            terrane_app::hud::body_bold(size)
+            terrane_app::hud::tip_bold(size)
         } else {
             body(size)
         };
@@ -612,7 +612,7 @@ pub fn labelled_rule(p: &Painter, x: f32, y: f32, w: f32, label: &str, rgb: [u8;
     let rc = colour(mix(rgb, theme::RULE, 0.65));
     let galley = p.layout_no_wrap(
         label.to_string(),
-        terrane_app::hud::body_bold(TIP_LINE_SIZE),
+        terrane_app::hud::tip_bold(TIP_LINE_SIZE),
         colour(mix(rgb, [255, 255, 255], 0.35)),
     );
     let cx = x + w / 2.0;

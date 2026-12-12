@@ -5,7 +5,7 @@
 
 use egui::{pos2, vec2, Align2, Color32, Context, Id, Painter, Pos2, Rect, Stroke, Vec2};
 
-use crate::hud::{body, display};
+use crate::hud::{display, tip_body as body};
 use crate::menu::sprite::{self, Mono};
 use terrane_ui::motion;
 
@@ -121,7 +121,8 @@ pub fn stat_row(
     );
     crate::menu::look::paint_digit_runs(p, pos2(amount_left, mid), amount, AMOUNT_SIZE, None);
     let amount_rect = Rect::from_min_size(pos2(amount_left, y), vec2(width, ROW_H));
-    let baseline = (y + LINE_SIZE * 0.85).round();
+    // The dots ride the row's middle line, the same one the amount digits share.
+    let baseline = mid - 1.0;
     let mut dx = (name_rect.right() + 6.0).round();
     while dx < amount_rect.left() - 6.0 {
         // A round dot of 0.9 points: a 1 point square is snapped away by egui at some positions.

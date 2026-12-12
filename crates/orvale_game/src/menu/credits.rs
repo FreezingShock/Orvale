@@ -20,7 +20,7 @@ const LINES: &[(&str, &str)] = &[
     ),
     (
         "Fonts",
-        "Marcellus and Spectral, both under the SIL Open Font License. The licence texts ship with the game.",
+        "Marcellus, Spectral, Chakra Petch and Micro 5, all under the SIL Open Font License. The licence texts ship with the game.",
     ),
 ];
 
