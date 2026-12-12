@@ -385,52 +385,99 @@ fn bow_swatch(look: &crate::bow::BowLook) -> Swatch {
     }
 }
 
-/// The arrow nocked on a drawn bow, in the bow model's own frame (so it is drawn with the bow's matrix): its tail on
-/// the string, which it pulls back by `pull` (0 to 1), its head past the bow's belly.
-pub fn bow_nock(look: &crate::bow::BowLook, head: [u8; 3], pull: f32) -> Vec<Piece> {
-    let raw = |v: &Vox| {
-        let lo = v.at.map(|c| c as f32 * CELL);
-        Piece {
-            min: lo,
-            max: [lo[0] + CELL, lo[1] + CELL, lo[2] + CELL],
-            rgb: v.rgb,
-            glow: v.glow,
-        }
-    };
-    let bow: Vec<Piece> = extrude_vox(BOW, &bow_swatch(look))
-        .iter()
-        .map(raw)
-        .collect();
-    let (lo, hi) = crate::item_look::bounds(&bow);
+/// The bow's raw voxels, the centre of their bounds, and a function to make a raw voxel into a piece in the bow's
+/// centred frame. The frame and the string are drawn apart (`bow_frame`, `bow_string`) so the string can bend.
+fn bow_raw(look: &crate::bow::BowLook) -> (Vec<Vox>, [f32; 3]) {
+    let v = extrude_vox(BOW, &bow_swatch(look));
+    let pieces: Vec<Piece> = v.iter().map(|x| vox_piece(x)).collect();
+    let (lo, hi) = crate::item_look::bounds(&pieces);
     let c = [
         (lo[0] + hi[0]) / 2.0,
         (lo[1] + hi[1]) / 2.0,
         (lo[2] + hi[2]) / 2.0,
     ];
-    // The arrow lies along the bow's x axis, tail toward the string (x = 13), tip toward the belly.
-    let tail = 13.0 + 3.0 * pull.clamp(0.0, 1.0);
-    let rows = ARROW.len() as i32;
+    (v, c)
+}
+
+fn vox_piece(v: &Vox) -> Piece {
+    let lo = v.at.map(|c| c as f32 * CELL);
+    Piece {
+        min: lo,
+        max: [lo[0] + CELL, lo[1] + CELL, lo[2] + CELL],
+        rgb: v.rgb,
+        glow: v.glow,
+    }
+}
+
+fn shifted(mut p: Piece, c: [f32; 3]) -> Piece {
+    for i in 0..3 {
+        p.min[i] -= c[i];
+        p.max[i] -= c[i];
+    }
+    p
+}
+
+/// The bow without its string, centred as `bow` is: what the hand holds (the string is `bow_string`).
+pub fn bow_frame(look: &crate::bow::BowLook) -> Vec<Piece> {
+    let (v, c) = bow_raw(look);
+    v.iter()
+        .filter(|x| x.rgb != look.string)
+        .map(|x| shifted(vox_piece(x), c))
+        .collect()
+}
+
+/// The string, in the bow model's frame: straight at `pull` 0, drawn back into a V to the nock as `pull` grows to 1.
+/// With `nocked`, an arrow lies along the bow's x axis from the nock, head toward the belly (past the grip).
+pub fn bow_string(
+    look: &crate::bow::BowLook,
+    head: [u8; 3],
+    pull: f32,
+    nocked: bool,
+) -> Vec<Piece> {
+    let (_, c) = bow_raw(look);
+    let pull = pull.clamp(0.0, 1.0);
+    let nock = 13.0 + 5.0 * pull;
+    let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
-    for (row, line) in ARROW.iter().enumerate() {
-        for (px, ch) in line.bytes().enumerate() {
-            let rgb = match ch {
-                b'M' => head,
-                b'H' => [0xB2, 0x7E, 0x4A],
-                b'W' => [0xD8, 0x5E, 0x50],
-                _ => continue,
-            };
-            let x = (tail as i32) - (rows - 1) + row as i32;
-            let y = 8 + 7 - px as i32;
-            let mut p = raw(&Vox {
-                at: [x, y, 0],
-                rgb,
-                glow: false,
-            });
-            for i in 0..3 {
-                p.min[i] -= c[i];
-                p.max[i] -= c[i];
+    let mut put = |at: [i32; 3], rgb: Rgb, out: &mut Vec<Piece>| {
+        if seen.insert(at) {
+            out.push(shifted(
+                vox_piece(&Vox {
+                    at,
+                    rgb,
+                    glow: false,
+                }),
+                c,
+            ));
+        }
+    };
+    // From each tip (13, 15) and (13, 0) to the nock at (nock, 7.5): sample finely and snap to the grid.
+    for tip_y in [15.0_f32, 0.0] {
+        for i in 0..=40 {
+            let t = i as f32 / 40.0;
+            let x = 13.0 + (nock - 13.0) * t;
+            let y = tip_y + (7.5 - tip_y) * t;
+            put(
+                [x.round() as i32, y.floor() as i32, 0],
+                look.string,
+                &mut out,
+            );
+        }
+    }
+    if nocked {
+        let rows = ARROW.len() as i32;
+        for (row, line) in ARROW.iter().enumerate() {
+            for (px, ch) in line.bytes().enumerate() {
+                let rgb = match ch {
+                    b'M' => head,
+                    b'H' => [0xB2, 0x7E, 0x4A],
+                    b'W' => [0xD8, 0x5E, 0x50],
+                    _ => continue,
+                };
+                let x = nock.round() as i32 - (rows - 1) + row as i32;
+                let y = 8 + 7 - px as i32;
+                put([x, y, 0], rgb, &mut out);
             }
-            out.push(p);
         }
     }
     out

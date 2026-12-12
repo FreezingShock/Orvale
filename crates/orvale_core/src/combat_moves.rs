@@ -576,8 +576,8 @@ const BOW_DRAW_KEYS: [Key; 4] = [
             torso: joint(0.0, 0.0, 0.08),
             lean: -0.03,
             wrist: 0.2,
-            view_pos: [-0.12, 0.12, 0.15],
-            view_rot: [0.0, -1.3, 0.0],
+            view_pos: [0.0, 0.08, -0.1],
+            view_rot: [0.12, -0.9, 0.55],
             ..REST
         },
     ),
@@ -590,8 +590,8 @@ const BOW_DRAW_KEYS: [Key; 4] = [
             off: joint(1.2, 0.0, -0.4),
             torso: joint(0.0, 0.0, 0.08),
             wrist: 0.2,
-            view_pos: [-0.12, 0.2, 0.15],
-            view_rot: [0.12, -1.3, 0.0],
+            view_pos: [0.0, 0.1, -0.12],
+            view_rot: [0.12, -0.9, 0.55],
             ..REST
         },
     ),

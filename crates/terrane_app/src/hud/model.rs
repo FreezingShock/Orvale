@@ -1120,7 +1120,13 @@ fn mirror_about_handle(look: &Look, boxes: &mut [Bx], grip: &mut Vec3) {
 }
 
 fn build_held(stack: &Stack) -> HeldMesh {
-    let look = item_look::of(stack);
+    let mut look = item_look::of(stack);
+    // A bow in the hand is its frame alone: the string is drawn each frame (`bow_string`), straight or drawn back.
+    if let Stack::Gear(g) = stack {
+        if let Some(def) = orvale_core::bow::def(g.item) {
+            look.pieces = orvale_core::item_forge::bow_frame(&def.look);
+        }
+    }
     let mut boxes = boxes(&look);
     let mut grip = grip_point(&look);
     if item_look::holds_mirrored(stack) {
