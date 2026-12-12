@@ -2735,7 +2735,13 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
                     },
                 );
                 match act {
-                    HudAct::Hub => icons::flame(p, face.center(), 3.0),
+                    HudAct::Hub => terrane_app::menu::sprite::draw_mono_centred(
+                        p,
+                        orvale_core::glyphs::glyph("E05C"),
+                        [255, 170, 0],
+                        face.center(),
+                        3.0,
+                    ),
                     HudAct::Pack => icons::bag(p, face.center(), 3.0),
                     HudAct::Pause => hud_pause_icon(p, face.center()),
                     HudAct::Map => hud_map_icon(p, face.center()),
