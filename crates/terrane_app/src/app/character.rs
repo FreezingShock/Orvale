@@ -465,6 +465,7 @@ impl App {
             if !live.kicked && share >= a.kick.1 {
                 live.kicked = true;
                 self.player.orbit.kick(a.kick.0);
+                self.creature_ability_hits(a, live.yaw);
             }
             if let Some(d) = a.dash {
                 let b = &mut self.player.body;
@@ -532,7 +533,11 @@ impl App {
         if digging && !self.character.attack.playing() && self.held_class() != Class::Sword {
             self.attack_press();
         }
-        self.character.attack.update(dt, combat::INPUT_CAP);
+        let events = self.character.attack.update(dt, combat::INPUT_CAP);
+        // A stroke's hit window opening is when it lands on a creature. An ability lands its own hits.
+        if events.hit_open && self.character.ability.is_none() {
+            self.creature_strike();
+        }
         let held_glow = self.held_item_key().and_then(abilities::edge_glow);
         self.ability_frame(dt, held_glow);
         if self.character.slamming {
@@ -891,6 +896,8 @@ impl App {
                         );
                     }
                 }
+                self.draw_creatures(&mut frame);
+                let body = &self.player.body;
                 frame.particles(&self.character.particles, self.player.pos);
                 let (stamina, exhausted) = (body.stamina, body.exhausted);
                 if self.sleep.is_none() {
@@ -965,6 +972,7 @@ impl App {
             let now = self.started.elapsed().as_secs_f32();
             self.swings.draw(&mut frame, now);
         }
+        self.crowd_overlay = self.creature_overlay();
         // The HUD's drops and preview go in before the upload, so they reach the GPU this frame.
         if !self.capture_clean() {
             self.hud_draw(&mut frame);

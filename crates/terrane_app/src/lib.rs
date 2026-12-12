@@ -13,6 +13,7 @@ pub mod app;
 pub mod block_art;
 pub mod capture;
 pub mod chat;
+pub mod crowd;
 pub mod cull;
 pub mod follow;
 pub mod frame_stats;

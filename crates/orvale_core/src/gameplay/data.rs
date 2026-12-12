@@ -42,6 +42,11 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Iron,
     },
     MaterialDef {
+        key: "orvale:shears",
+        name: "Shears",
+        family: Family::Iron,
+    },
+    MaterialDef {
         key: "orvale:water_bucket",
         name: "Water Bucket",
         family: Family::Iron,
@@ -2733,6 +2738,16 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 1,
         },
         ingredients: &[("orvale:iron_bars", 3)],
+    },
+    // Shears: two iron bars, bent into a spring. Right-click a sheep with them for its wool.
+    Recipe {
+        key: "orvale:shears",
+        name: "Shears",
+        makes: Makes::Items {
+            key: "orvale:shears",
+            count: 1,
+        },
+        ingredients: &[("orvale:iron_bars", 2)],
     },
     Recipe {
         key: "orvale:fertilizer",

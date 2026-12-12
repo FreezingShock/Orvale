@@ -1463,6 +1463,33 @@ const BUCKET_WATER: &[&str] = &[
     "....KKKKKKKK....",
 ];
 
+/// Spring shears: two iron blades joined by a bow at the bottom, with leather-wrapped grips.
+pub fn shears() -> Vec<Piece> {
+    let sw = Swatch {
+        wrap: [0x8A, 0x5A, 0x3E],
+        wrap_dark: [0x70, 0x48, 0x34],
+        ..*swatch(3)
+    };
+    extrude(SHEARS, &sw)
+}
+
+const SHEARS: &[&str] = &[
+    "....M.....M.....",
+    "....MM...MM.....",
+    "....SM...MS.....",
+    "....SM...MS.....",
+    "....SM...MS.....",
+    "....MM...MM.....",
+    "....KK...KK.....",
+    "....WW...WW.....",
+    "....WW...WW.....",
+    "....WW...WW.....",
+    "....WW...WW.....",
+    "....KW...WK.....",
+    ".....KK.KK......",
+    "......KKK.......",
+];
+
 pub fn stick() -> Vec<Piece> {
     let sw = Swatch {
         handle: [0xA8, 0x7B, 0x4B],

@@ -368,6 +368,10 @@ impl App {
                 Ok(line) => self.say(now, line),
                 Err(e) => self.chat.log.push(Kind::Error, e, now),
             },
+            Action::Summon { kind, count } => match self.summon_creatures(&kind, count) {
+                Ok(n) => self.say(now, format!("Summoned {n} {kind}.")),
+                Err(e) => self.chat.log.push(Kind::Error, e, now),
+            },
             Action::Speed(None) => {
                 let s = coord::tidy(f64::from(self.cheat_speed));
                 self.say(now, format!("Running speed is {s}x."));
@@ -619,6 +623,7 @@ impl App {
         let profile = &mut self.profile;
         let game = &*self.game;
         let line = &self.buttons;
+        let crowd_overlay = &self.crowd_overlay;
         let line_t = self.started.elapsed().as_secs_f32();
         let ui_shown = self.ui_shown.linear();
         let line_show = hud_on || self.capture.is_some();
@@ -718,6 +723,7 @@ impl App {
             if line_show {
                 super::character::buttons_ui(ctx, line, &profile.buttons, line_t);
             }
+            crate::crowd::overlay_ui(ctx, line.view_proj, &crowd_overlay.0, &crowd_overlay.1);
             // The HUD's glass (the Pack's sheets and its clear cutout) is recorded on its own, before the switcher
             // starts its own record, and drawn first, so the switcher's panels still come last.
             let mut panels = map_panels;

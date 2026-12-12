@@ -208,6 +208,12 @@ struct App {
     hud: crate::hud::Hud,
     /// The player's health and its timers (`orvale_core::health`).
     vitals: orvale_core::health::Vitals,
+    /// Animals in the world (`orvale_core::creatures`), their models (meshed on first draw), what the last draw
+    /// did, and their bars and numbers for the HUD pass (see the creatures section of `frame.rs`).
+    creatures: orvale_core::creatures::Creatures,
+    crowd: Option<crate::crowd::Crowd>,
+    crowd_drawn: crate::crowd::Drawn,
+    crowd_overlay: (Vec<crate::crowd::Bar>, Vec<crate::crowd::Pop>),
     /// The body's fall since it last left the ground.
     fall: orvale_core::health::Fall,
     /// The bag, hotbar and equipment the HUD and the Pack use.
@@ -398,6 +404,10 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         switcher: switcher::Switcher::default(),
         hud: Default::default(),
         vitals: Default::default(),
+        creatures: orvale_core::creatures::Creatures::new(0),
+        crowd: None,
+        crowd_drawn: Default::default(),
+        crowd_overlay: Default::default(),
         fall: Default::default(),
         profile: crate::hud::fresh_profile(),
         pet: Default::default(),

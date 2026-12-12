@@ -1,0 +1,422 @@
+//! What the creatures look like and how they move: fine-voxel rigs on the engine's joint layout (`terrane_core::anim`)
+//! and a pose worked out each frame from what the creature is doing. No textures: every voxel's colour is chosen
+//! here from a flat palette, with a grid-snapped speckle so the fleece reads as pixel art up close. Shade is
+//! blue-purple, never black.
+//!
+//! A sheep uses the two-legged layout as a four-legged one: the body hangs from the hips, the front legs from the
+//! arm joints, the back legs from the leg joints, and the head from the head joint. Nothing in the engine needs to
+//! know it is a quadruped.
+//!
+//! Model space: +y up, +z forward (the face), +x the creature's left; one unit is a tenth of a block, feet on y = 0.
+
+use super::{Fleece, Kind};
+use terrane_core::anim::{
+    Cell, Joint, Part, Pose, Rig, ARM_L, ARM_R, HEAD, HIPS, JOINTS, LEG_L, LEG_R, TORSO,
+};
+
+/// Which model to draw: the kind and its variant (the fleece colour, and whether it was shorn).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LookKey {
+    pub kind: Kind,
+    pub fleece: Fleece,
+    pub shorn: bool,
+}
+
+impl LookKey {
+    /// Every model the game draws, so the app can mesh them all once at start.
+    pub fn all() -> Vec<LookKey> {
+        let mut out = Vec::new();
+        for fleece in Fleece::ALL {
+            for shorn in [false, true] {
+                out.push(LookKey {
+                    kind: Kind::Sheep,
+                    fleece,
+                    shorn,
+                });
+            }
+        }
+        out
+    }
+
+    /// This key's place in `all`, so the app can keep its models in a plain list.
+    pub fn index(self) -> usize {
+        let f = Fleece::ALL
+            .iter()
+            .position(|&f| f == self.fleece)
+            .unwrap_or(0);
+        match self.kind {
+            Kind::Sheep => f * 2 + self.shorn as usize,
+        }
+    }
+}
+
+/// Fleece colours: the main tone, a lighter and a darker speckle, and the shade under the belly.
+fn fleece_tones(f: Fleece) -> [[u8; 3]; 4] {
+    match f {
+        Fleece::Cream => [
+            [0xEC, 0xE2, 0xCC],
+            [0xF7, 0xF0, 0xDE],
+            [0xD9, 0xCC, 0xB6],
+            [0xB8, 0xAC, 0xB4],
+        ],
+        Fleece::Grey => [
+            [0xB4, 0xAE, 0xB8],
+            [0xC6, 0xC0, 0xC8],
+            [0x9E, 0x98, 0xA6],
+            [0x86, 0x80, 0x96],
+        ],
+        Fleece::Brown => [
+            [0x9A, 0x74, 0x5C],
+            [0xAE, 0x86, 0x6A],
+            [0x86, 0x64, 0x52],
+            [0x6E, 0x58, 0x60],
+        ],
+        Fleece::Dusk => [
+            [0x5A, 0x50, 0x7E],
+            [0x6A, 0x5E, 0x8E],
+            [0x4E, 0x46, 0x70],
+            [0x42, 0x3C, 0x62],
+        ],
+    }
+}
+
+/// A fleece's main colour (the puff when a sheep goes, an icon).
+pub fn fleece_rgb(f: Fleece) -> [u8; 3] {
+    fleece_tones(f)[0]
+}
+
+/// Face and legs: a warm taupe, darker at the hooves. The shorn skin is pink-taupe.
+const FACE: [u8; 3] = [0x8E, 0x74, 0x70];
+const FACE_DARK: [u8; 3] = [0x76, 0x60, 0x62];
+const EAR_IN: [u8; 3] = [0xC2, 0x8E, 0x86];
+const HOOF: [u8; 3] = [0x4E, 0x44, 0x5E];
+const EYE: [u8; 3] = [0x2E, 0x28, 0x4A];
+const NOSE: [u8; 3] = [0x5E, 0x4C, 0x56];
+const SKIN: [u8; 3] = [0xD6, 0xB0, 0xA2];
+const SKIN_DARK: [u8; 3] = [0xBE, 0x98, 0x8E];
+
+/// A small hash of a voxel position and a salt, for the speckle. The same voxel always gets the same answer.
+fn speck(x: i16, y: i16, z: i16, salt: u32) -> u32 {
+    let mut h = (x as i32 as u32).wrapping_mul(0x9E37_79B1)
+        ^ (y as i32 as u32).wrapping_mul(0x85EB_CA77)
+        ^ (z as i32 as u32).wrapping_mul(0xC2B2_AE3D)
+        ^ salt;
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    h
+}
+
+/// A fleece voxel's colour: mostly the main tone, with light and dark specks on a fixed pattern, and the belly shade
+/// on the bottom row.
+fn fleece_at(f: Fleece, x: i16, y: i16, z: i16, bottom: i16) -> [u8; 3] {
+    let t = fleece_tones(f);
+    if y == bottom {
+        return t[3];
+    }
+    match speck(x, y, z, 0x5EE9) % 9 {
+        0 | 1 => t[1],
+        2 => t[2],
+        _ => t[0],
+    }
+}
+
+/// The rig for `key`.
+pub fn rig(key: LookKey) -> Rig {
+    match key.kind {
+        Kind::Sheep => sheep(key.fleece, key.shorn),
+    }
+}
+
+fn push(cells: &mut Vec<Cell>, x: i16, y: i16, z: i16, rgb: [u8; 3]) {
+    cells.push(Cell { p: [x, y, z], rgb });
+}
+
+/// A sheep, about 1.2 blocks tall and 1.4 long. Full fleece is a rounded box with a tufted back; shorn, the body is a
+/// slimmer pink-taupe box with a short stubble.
+fn sheep(f: Fleece, shorn: bool) -> Rig {
+    let mut body = Vec::new();
+    let t = fleece_tones(f);
+    if shorn {
+        for x in -3..=3i16 {
+            for y in 6..=10i16 {
+                for z in -5..=4i16 {
+                    let edge = (x.abs() == 3) as u8
+                        + (y == 6 || y == 10) as u8
+                        + (z == -5 || z == 4) as u8;
+                    if edge >= 2 {
+                        continue;
+                    }
+                    let rgb = if y == 6 {
+                        SKIN_DARK
+                    } else if y == 10 && speck(x, y, z, 0x57B) % 4 == 0 {
+                        t[0]
+                    } else {
+                        SKIN
+                    };
+                    push(&mut body, x, y, z, rgb);
+                }
+            }
+        }
+    } else {
+        for x in -4..=4i16 {
+            for y in 5..=11i16 {
+                for z in -6..=5i16 {
+                    let edge = (x.abs() == 4) as u8
+                        + (y == 5 || y == 11) as u8
+                        + (z == -6 || z == 5) as u8;
+                    if edge >= 2 {
+                        continue;
+                    }
+                    push(&mut body, x, y, z, fleece_at(f, x, y, z, 5));
+                }
+            }
+        }
+        // A rounded hump of fleece along the back.
+        for x in -2..=2i16 {
+            for z in -4..=3i16 {
+                push(&mut body, x, 12, z, fleece_at(f, x, 12, z, 5));
+            }
+        }
+    }
+    // The tail: a little tuft at the back.
+    let tail = if shorn { SKIN } else { t[1] };
+    let back = if shorn { -6 } else { -7 };
+    for x in -1..=0i16 {
+        for y in 9..=10i16 {
+            push(&mut body, x, y, back, tail);
+        }
+    }
+
+    // The head, in front of the body: a taupe face with a darker muzzle, a fleece cap, ears out to the sides and
+    // an eye on each side.
+    let mut head = Vec::new();
+    for x in -2..=2i16 {
+        for y in 8..=11i16 {
+            for z in 6..=9i16 {
+                let edge = (x.abs() == 2) as u8 + (y == 8 || y == 11) as u8 + (z == 9) as u8;
+                if edge >= 3 {
+                    continue;
+                }
+                let rgb = if x.abs() == 2 && y == 10 && z == 8 {
+                    EYE
+                } else {
+                    FACE
+                };
+                push(&mut head, x, y, z, rgb);
+            }
+        }
+    }
+    for x in -1..=1i16 {
+        for y in 8..=9i16 {
+            push(
+                &mut head,
+                x,
+                y,
+                10,
+                if y == 9 && x == 0 { NOSE } else { FACE_DARK },
+            );
+        }
+    }
+    for x in -2..=2i16 {
+        for z in 6..=8i16 {
+            if x.abs() == 2 && z == 8 {
+                continue;
+            }
+            push(&mut head, x, 12, z, fleece_at(f, x, 12, z, 99));
+        }
+    }
+    for x in [3i16, -3] {
+        push(&mut head, x, 11, 7, FACE);
+        push(&mut head, x, 10, 7, EAR_IN);
+    }
+
+    // Legs: two by two voxels, hooves at the bottom, a fleece cuff at the top when not shorn.
+    let leg = |x0: i16, z0: i16| {
+        let mut cells = Vec::new();
+        for x in x0..=x0 + 1 {
+            for z in z0..=z0 + 1 {
+                for y in 0..=5i16 {
+                    let rgb = if y == 0 {
+                        HOOF
+                    } else if y >= 4 && !shorn {
+                        fleece_at(f, x, y, z, 99)
+                    } else if y >= 4 {
+                        SKIN_DARK
+                    } else {
+                        FACE
+                    };
+                    push(&mut cells, x, y, z, rgb);
+                }
+            }
+        }
+        cells
+    };
+    let parts = vec![
+        Part {
+            joint: HIPS,
+            cells: body,
+        },
+        Part {
+            joint: HEAD,
+            cells: head,
+        },
+        Part {
+            joint: ARM_L,
+            cells: leg(1, 3),
+        },
+        Part {
+            joint: ARM_R,
+            cells: leg(-3, 3),
+        },
+        Part {
+            joint: LEG_L,
+            cells: leg(1, -5),
+        },
+        Part {
+            joint: LEG_R,
+            cells: leg(-3, -5),
+        },
+    ];
+    let mut pivots = [[0.0f32, 6.0, 0.0]; JOINTS];
+    pivots[HIPS] = [0.0, 6.0, 0.0];
+    pivots[TORSO] = [0.0, 8.0, 3.0];
+    pivots[HEAD] = [0.0, 10.0, 6.0];
+    pivots[ARM_L] = [2.0, 5.5, 4.0];
+    pivots[ARM_R] = [-2.0, 5.5, 4.0];
+    pivots[LEG_L] = [2.0, 5.5, -4.0];
+    pivots[LEG_R] = [-2.0, 5.5, -4.0];
+    Rig {
+        parts,
+        pivots,
+        scale: 0.1,
+    }
+}
+
+/// What a creature is doing, as the pose needs it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gait {
+    /// Stride phase in radians (it advances with the distance walked).
+    pub phase: f32,
+    /// Horizontal speed now, in blocks per second, and the kind's walking speed.
+    pub speed: f32,
+    pub walk: f32,
+    /// 0 to 1: how far the head is down in the grass.
+    pub graze: f32,
+    /// Head turn to the side, radians (positive to the creature's left).
+    pub turn: f32,
+    /// In the air (a jump, a knock).
+    pub airborne: bool,
+    /// 0 to 1 through the fall onto its side when it dies.
+    pub dying: f32,
+    /// The clock, for the small idle sway.
+    pub time: f32,
+}
+
+/// The pose for a creature facing `facing` (a yaw: it looks along (cos, 0, sin)).
+pub fn pose(kind: Kind, facing: f32, g: &Gait) -> Pose {
+    let mut p = Pose {
+        facing,
+        ..Pose::default()
+    };
+    match kind {
+        Kind::Sheep => {
+            // Diagonal pairs move together: front left with back right.
+            let stride = (g.speed / g.walk.max(0.1)).clamp(0.0, 1.8);
+            let amp = 0.55 * stride.min(1.0) + 0.15 * (stride - 1.0).max(0.0);
+            let s = g.phase.sin() * amp;
+            let mut j = [Joint::default(); JOINTS];
+            j[ARM_L].swing = s;
+            j[LEG_R].swing = s;
+            j[ARM_R].swing = -s;
+            j[LEG_L].swing = -s;
+            if g.airborne {
+                // Legs tucked in a hop.
+                j[ARM_L].swing = 0.5;
+                j[ARM_R].swing = 0.5;
+                j[LEG_L].swing = -0.5;
+                j[LEG_R].swing = -0.5;
+            }
+            // Head: down to the grass when grazing (with a chewing bob), a slow sway when idle.
+            let chew = (g.time * 9.0).sin() * 0.06 * g.graze;
+            let sway = (g.time * 0.7 + g.phase * 0.1).sin() * 0.05 * (1.0 - stride.min(1.0));
+            j[HEAD].swing = -1.05 * g.graze + chew + sway;
+            j[HEAD].twist = g.turn * (1.0 - g.graze);
+            p.joints = j;
+            // A small bob with each step.
+            p.lift = (g.phase * 2.0).sin().abs() * 0.03 * stride.min(1.0);
+            // Death: the body tips onto its side.
+            p.bank = g.dying.clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2;
+        }
+    }
+    p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn index_is_the_place_in_all() {
+        for (i, k) in LookKey::all().into_iter().enumerate() {
+            assert_eq!(k.index(), i);
+        }
+    }
+
+    #[test]
+    fn every_look_has_a_body_a_head_and_four_legs() {
+        for key in LookKey::all() {
+            let r = rig(key);
+            let joints: Vec<usize> = r.parts.iter().map(|p| p.joint).collect();
+            for j in [HIPS, HEAD, ARM_L, ARM_R, LEG_L, LEG_R] {
+                assert!(joints.contains(&j), "{key:?} lacks joint {j}");
+            }
+            let h = r.height();
+            assert!((1.1..=1.5).contains(&h), "{key:?} height {h}");
+            // Never black: every colour has some light in it.
+            for c in r.parts.iter().flat_map(|p| &p.cells) {
+                assert!(
+                    c.rgb.iter().map(|&v| v as u32).sum::<u32>() > 90,
+                    "{key:?} {:?}",
+                    c.rgb
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn grazing_puts_the_head_down_and_walking_swings_the_legs() {
+        let g = Gait {
+            walk: 1.0,
+            graze: 1.0,
+            ..Gait::default()
+        };
+        let p = pose(Kind::Sheep, 0.0, &g);
+        assert!(p.joints[HEAD].swing < -0.9);
+        let g = Gait {
+            walk: 1.0,
+            speed: 1.0,
+            phase: std::f32::consts::FRAC_PI_2,
+            ..Gait::default()
+        };
+        let p = pose(Kind::Sheep, 0.0, &g);
+        assert!(p.joints[ARM_L].swing > 0.4 && p.joints[ARM_R].swing < -0.4);
+        assert_eq!(p.joints[ARM_L].swing, p.joints[LEG_R].swing);
+    }
+
+    #[test]
+    fn shorn_sheep_have_fewer_voxels() {
+        let full = rig(LookKey {
+            kind: Kind::Sheep,
+            fleece: Fleece::Cream,
+            shorn: false,
+        });
+        let shorn = rig(LookKey {
+            kind: Kind::Sheep,
+            fleece: Fleece::Cream,
+            shorn: true,
+        });
+        let n = |r: &Rig| r.parts.iter().map(|p| p.cells.len()).sum::<usize>();
+        assert!(n(&shorn) < n(&full) * 3 / 4);
+    }
+}

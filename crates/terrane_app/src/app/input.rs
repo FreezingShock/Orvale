@@ -536,6 +536,10 @@ impl App {
         if self.button_click() {
             return;
         }
+        // Shears on a sheep under the crosshair shear it.
+        if self.creature_use() {
+            return;
+        }
         // A block with a menu (a crafting table, an anvil) opens it, as a door swings. Crouching with a block in hand
         // places against it instead, so a block can still be built on one.
         if self.mode.mode().can_interact() && !self.crouching_with_block() {

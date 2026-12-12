@@ -700,6 +700,11 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Tool,
             glow: [0x3C, 0x8C, 0xBE],
         },
+        "orvale:shears" => Look {
+            pieces: forge::shears(),
+            form: Form::Tool,
+            glow: IRON,
+        },
         "orvale:stick" => Look {
             pieces: forge::stick(),
             form: Form::Tool,
@@ -1152,6 +1157,7 @@ mod tests {
             "orvale:honeycomb",
             "orvale:pearl",
             "orvale:wool",
+            "orvale:shears",
             "orvale:ember",
             "stone",
             "grass",

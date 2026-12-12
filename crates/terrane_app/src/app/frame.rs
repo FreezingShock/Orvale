@@ -130,6 +130,7 @@ impl App {
                 self.hud.pick_up(&mut self.profile, feet, now);
             }
         }
+        self.creatures_frame(dt);
         self.sky_step(dt);
         lap.end(crate::frame_stats::PLAYER);
         let t_aim = Instant::now();
@@ -1175,7 +1176,11 @@ impl App {
             && self.sleep.is_none()
             && !self.game.menu_open()
             && !self.chat.open;
-        let aimed = self.aimed.map(|a| (a.block, a.id));
+        // A creature under the crosshair takes the click: the block behind it is not mined.
+        let aimed = self
+            .aimed
+            .filter(|_| self.creatures.aimed.is_none())
+            .map(|a| (a.block, a.id));
         // What the selected hotbar stack breaks with: a break tool in the hand, or bare hands.
         let held = orvale_core::breaking::held(
             self.profile.hotbar.selected_stack(&self.profile.inventory),
@@ -1697,5 +1702,422 @@ impl App {
         self.spawn_settle = true;
         self.vitals.respawn(max);
         self.fall = Default::default();
+    }
+}
+
+// ---- Creatures: the game's animals (`orvale_core::creatures`) in the world, drawn by `crate::crowd` ----
+
+/// Creatures run unless `TERRANE_MOBS=0` turns them off (read once).
+fn creatures_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_MOBS").as_deref() != Ok("0"))
+}
+
+/// The blocks as the creatures see them: the collision bits, and the terrain for biomes.
+struct MobWorld<'a> {
+    collision: &'a mut crate::player::Collision,
+    terrain: &'a terrane_core::terrain::Terrain,
+}
+
+impl terrane_core::entity::Ground for MobWorld<'_> {
+    fn solid(&mut self, x: i32, y: i32, z: i32) -> bool {
+        use terrane_core::player::Blocks;
+        terrane_core::player::is_solid(self.collision.block(x, y, z))
+    }
+    fn water(&mut self, x: i32, y: i32, z: i32) -> bool {
+        use terrane_core::player::Blocks;
+        terrane_core::block::is_water(self.collision.block(x, y, z))
+    }
+}
+
+impl orvale_core::creatures::World for MobWorld<'_> {
+    fn top(&mut self, x: i32, z: i32, from: i32) -> Option<i32> {
+        let highest = terrane_core::WORLD_CHUNKS_Y * terrane_core::CS as i32 - 1;
+        let from = from.min(highest) as f32;
+        self.collision
+            .ground_under([x as f32 + 0.5, from, z as f32 + 0.5])
+            .map(|g| g as i32 - 1)
+    }
+    fn surface(&mut self, x: i32, z: i32) -> Option<i32> {
+        // Two blocks over the generated ground: under tree crowns, over a block or two the player stacked.
+        let ground = self.terrain.column(x, z, 0).height;
+        self.top(x, z, ground + 2)
+    }
+    fn biome(&mut self, x: i32, z: i32) -> terrane_core::terrain::Biome {
+        self.terrain.column(x, z, 0).biome
+    }
+}
+
+impl App {
+    /// The material key of the selected hotbar stack, if it is a material (wheat, shears).
+    fn held_material(&self) -> Option<&'static str> {
+        use orvale_core::gameplay::inventory::Stack;
+        match self.profile.hotbar.selected_stack(&self.profile.inventory) {
+            Some(Stack::Material { key, .. }) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// One frame of the creatures: a capture's still scene, their minds and bodies, their effects, and the one
+    /// under the aim. Runs after the player has moved.
+    pub(super) fn creatures_frame(&mut self, dt: f32) {
+        use orvale_core::creatures::{Creatures, Event, Senses};
+        if !creatures_enabled() {
+            if !self.creatures.is_empty() {
+                self.creatures.clear();
+            }
+            return;
+        }
+        if self.creatures.seed != self.seed {
+            self.creatures = Creatures::new(self.seed);
+        }
+        let shot = self
+            .capture
+            .as_ref()
+            .filter(|c| !c.done)
+            .map(|c| c.current().name.clone());
+        if let Some(name) = shot.as_deref() {
+            if name.starts_with("mob_") {
+                self.stage_creatures(name);
+            } else if !self.creatures.is_empty() {
+                self.creatures.clear();
+            }
+        }
+        // The world stands still while the menus are open, on the title, and in a capture.
+        let frozen = self.game.menu_open() || self.capture.is_some() || self.title_showing();
+        let senses = Senses {
+            player: self.player.body.feet,
+            lure: self.held_material() == Some("wheat"),
+            spawning: self.capture.is_none()
+                && !self.title_showing()
+                && self.mode.mode().can_interact(),
+        };
+        // Unloaded ground is solid for creatures even while the player flies (flight reads it as air).
+        let air = self.collision.unloaded_air;
+        self.collision.unloaded_air = false;
+        let events = {
+            let mut w = MobWorld {
+                collision: &mut self.collision,
+                terrain: &self.terrain,
+            };
+            self.creatures
+                .update(&mut w, &senses, if frozen { 0.0 } else { dt })
+        };
+        self.collision.unloaded_air = air;
+        for e in events {
+            match e {
+                Event::Gone { at, fleece, .. } => {
+                    let rgb = orvale_core::creatures::look::fleece_rgb(fleece);
+                    self.character.break_burst(Vec3::from(at), rgb);
+                }
+                Event::Regrown { at } => self.character.sprout(Vec3::from(at), 6),
+                // The calls wait for their sound (asked of the sound thread).
+                Event::Call { .. } => {}
+            }
+        }
+        self.creatures.aimed = if self.capture.is_some() {
+            None
+        } else {
+            self.creature_under_aim()
+        };
+    }
+
+    /// The creature under the crosshair within melee reach, if no block is nearer.
+    fn creature_under_aim(&self) -> Option<u32> {
+        if !self.input.grabbed || self.game.menu_open() || !self.mode.mode().can_interact() {
+            return None;
+        }
+        let (eye, dir) = self.aim();
+        let (id, t) = self
+            .creatures
+            .aim(eye, dir, orvale_core::creatures::damage::MELEE_REACH)?;
+        if let Some(a) = self.aimed {
+            let c = a.block.map(|v| v as f32);
+            let cell = [c[0], c[1], c[2], c[0] + 1.0, c[1] + 1.0, c[2] + 1.0];
+            if terrane_core::entity::ray_box(eye, dir, cell).is_some_and(|b| b < t) {
+                return None;
+            }
+        }
+        Some(id)
+    }
+
+    /// A capture's still scene of creatures, put down ahead of the camera. Built again every frame of the shot, so
+    /// the creatures land on the ground once it has arrived.
+    fn stage_creatures(&mut self, name: &str) {
+        use orvale_core::creatures::{Fleece, Kind};
+        self.creatures.clear();
+        let eye = self.player.pos;
+        let yaw = self.player.yaw;
+        let fwd = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+        let right = Vec3::new(-fwd.z, 0.0, fwd.x);
+        let facing = |a: f32| (yaw + std::f32::consts::PI + a).rem_euclid(std::f32::consts::TAU);
+        // (ahead, across, fleece, turn, grazing, shorn)
+        let scene: &[(f32, f32, Fleece, f32, bool, bool)] = match name {
+            "mob_sheep_hurt" => &[(4.2, 0.0, Fleece::Cream, 0.7, false, false)],
+            _ => &[
+                (7.0, -3.6, Fleece::Cream, 0.9, false, false),
+                (6.4, -1.2, Fleece::Grey, -0.5, true, false),
+                (7.2, 1.2, Fleece::Brown, 1.8, false, false),
+                (6.6, 3.6, Fleece::Dusk, -1.2, false, false),
+                (9.8, 0.2, Fleece::Cream, 0.3, true, true),
+            ],
+        };
+        for &(ahead, across, fleece, turn, grazing, shorn) in scene {
+            let spot = eye + fwd * ahead + right * across;
+            let feet = floor_of(&self.collision, spot);
+            if let Some(id) = self.creatures.summon(Kind::Sheep, feet.to_array(), fleece) {
+                let hurt = if name == "mob_sheep_hurt" { 7.0 } else { 0.0 };
+                self.creatures
+                    .pose_for_capture(id, facing(turn), grazing, shorn, 0.0);
+                if hurt > 0.0 {
+                    let from = (eye - fwd * 2.0).to_array();
+                    let _ = self.creatures.hit(id, hurt, from, true, 0.0);
+                }
+            }
+        }
+    }
+
+    /// `/summon`: `count` creatures of the kind named `kind` on the ground three blocks ahead, in a little ring.
+    pub(super) fn summon_creatures(&mut self, kind: &str, count: u32) -> Result<u32, String> {
+        use orvale_core::creatures::{Fleece, Kind};
+        if !creatures_enabled() {
+            return Err("Creatures are turned off (TERRANE_MOBS=0).".into());
+        }
+        let k = Kind::from_name(kind).ok_or_else(|| format!("No creature called {kind}."))?;
+        if self.creatures.seed != self.seed {
+            self.creatures = orvale_core::creatures::Creatures::new(self.seed);
+        }
+        let f = self.player.forward();
+        let ahead = Vec3::new(f.x, 0.0, f.z).normalize_or_zero() * 3.0;
+        let centre = Vec3::from(self.player.body.feet) + ahead;
+        let mut put = 0;
+        for i in 0..count {
+            let a = i as f32 * 2.39996;
+            let r = if count > 1 {
+                0.6 + 0.35 * i as f32
+            } else {
+                0.0
+            };
+            let spot = centre + Vec3::new(a.cos() * r, 0.0, a.sin() * r);
+            let feet = floor_of(&self.collision, spot);
+            let fleece = Fleece::ALL[(i as usize) % Fleece::ALL.len()];
+            if self.creatures.summon(k, feet.to_array(), fleece).is_some() {
+                put += 1;
+            }
+        }
+        if put == 0 {
+            return Err("Too many creatures already.".into());
+        }
+        Ok(put)
+    }
+
+    /// The swing's hit window opened: hit the creature under the crosshair, or with a sword one just in front.
+    pub(super) fn creature_strike(&mut self) {
+        use orvale_core::creatures::damage;
+        if !creatures_enabled() || !self.mode.mode().can_interact() || self.creatures.is_empty() {
+            return;
+        }
+        let feet = self.player.body.feet;
+        let target = self.creatures.aimed.or_else(|| {
+            if !self.sword_held() {
+                return None;
+            }
+            let look = self.player.forward();
+            let chest = [feet[0], feet[1] + 1.0, feet[2]];
+            self.creatures
+                .around(
+                    chest,
+                    [look.x, look.z],
+                    damage::SWEEP_REACH,
+                    damage::SWEEP_CONE,
+                )
+                .first()
+                .copied()
+        });
+        let Some(id) = target else {
+            return;
+        };
+        let t = orvale_core::stats::totals(&self.profile);
+        let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
+        let roll = self.creatures.roll();
+        let hit = damage::melee(damage::weapon_power(held), &t, roll);
+        let knock = damage::KNOCK + if hit.crit { damage::KNOCK_CRIT } else { 0.0 };
+        if let Some(s) = self.creatures.hit(id, hit.amount, feet, hit.crit, knock) {
+            self.character
+                .attack
+                .hit_stop(orvale_core::combat_moves::HIT_STOP * 0.5);
+            self.on_struck(s);
+        }
+    }
+
+    /// A sword ability reached the moment it lands: every creature in its reach takes its damage.
+    pub(super) fn creature_ability_hits(
+        &mut self,
+        ability: &'static orvale_core::sword_ability::Ability,
+        yaw: f32,
+    ) {
+        use orvale_core::creatures::damage;
+        if !creatures_enabled() || self.creatures.is_empty() {
+            return;
+        }
+        let feet = self.player.body.feet;
+        let all_round = ability.item == orvale_core::sword_ability::FROSTFALL.item;
+        let cone = if all_round { std::f32::consts::PI } else { 0.5 };
+        let centre = [feet[0], feet[1] + 0.9, feet[2]];
+        let ids = self
+            .creatures
+            .around(centre, [yaw.cos(), yaw.sin()], ability.reach, cone);
+        let hit = damage::ability(ability.damage, &orvale_core::stats::totals(&self.profile));
+        for id in ids {
+            if let Some(s) = self
+                .creatures
+                .hit(id, hit.amount, feet, false, damage::KNOCK_ABILITY)
+            {
+                self.on_struck(s);
+            }
+        }
+    }
+
+    /// What a landed hit gives: the soft knock of wool, and on a kill the drops, the Collection, Combat XP and a puff.
+    fn on_struck(&mut self, s: orvale_core::creatures::Struck) {
+        let wool_block = orvale_core::blocks::REGISTRY.id_of("white_wool");
+        if self.capture.is_none() {
+            if let Some(sound) = wool_block.and_then(orvale_core::sound::hit) {
+                self.audio.play(sound, self.settings.world_gain());
+            }
+        }
+        if !s.killed {
+            return;
+        }
+        if s.wool > 0 {
+            self.drop_wool(s.at, s.wool);
+        }
+        let combat = orvale_core::buttons::Skill::Combat.index();
+        self.profile.buttons.skill_xp[combat] =
+            self.profile.buttons.skill_xp[combat].saturating_add(s.xp);
+        if self.capture.is_none() {
+            if let Some(sound) = wool_block.and_then(orvale_core::sound::broke) {
+                self.audio.play(sound, self.settings.world_gain());
+            }
+        }
+    }
+
+    /// Puts `n` wool on the ground at `at` and counts it for the Wool Collection, as a block's drop is counted.
+    fn drop_wool(&mut self, at: [f32; 3], n: u32) {
+        use orvale_core::gameplay::inventory::Stack;
+        let now = self.started.elapsed().as_secs_f32();
+        let key = "orvale:wool";
+        self.hud.spawn(
+            Stack::Material { key, count: n },
+            floor_of(&self.collision, Vec3::from(at)),
+            now,
+        );
+        for tier in self.profile.collections.record(key, n) {
+            super::notify::tier_up_effects(
+                &mut self.profile.collections,
+                &mut *self.game,
+                key,
+                tier,
+                now,
+                self.capture.is_none(),
+            );
+        }
+    }
+
+    /// A right-click on the creature under the crosshair. Shears on a sheep with its fleece shear it. Returns true
+    /// when the click was used.
+    pub(super) fn creature_use(&mut self) -> bool {
+        let Some(id) = self.creatures.aimed else {
+            return false;
+        };
+        if self.held_material() != Some("orvale:shears") || !self.mode.mode().can_interact() {
+            return false;
+        }
+        let Some(n) = self.creatures.shear(id) else {
+            return false;
+        };
+        let at = self.creatures.get(id).map(|c| c.body.centre());
+        if let Some(at) = at {
+            self.drop_wool(at, n);
+        }
+        self.character.hand.strike();
+        self.player.act_strike = true;
+        if self.capture.is_none() {
+            let wool_block = orvale_core::blocks::REGISTRY.id_of("white_wool");
+            if let Some(sound) = wool_block.and_then(orvale_core::sound::broke) {
+                self.audio.play(sound, self.settings.world_gain());
+            }
+        }
+        true
+    }
+
+    /// Adds the creatures to this frame's figures. Their models are meshed on first use.
+    pub(super) fn draw_creatures(&mut self, frame: &mut crate::actor::Frame) {
+        use orvale_core::creatures::look::{rig, LookKey};
+        if self.creatures.is_empty() {
+            return;
+        }
+        let eye = self.camera_eye();
+        let (fwd, _, _) = self.frame_view();
+        let crowd = self.crowd.get_or_insert_with(|| {
+            let rigs: Vec<_> = LookKey::all().into_iter().map(rig).collect();
+            crate::crowd::Crowd::new(&rigs)
+        });
+        let figures: Vec<crate::crowd::Figure> = self
+            .creatures
+            .shown()
+            .into_iter()
+            .map(|s| crate::crowd::Figure {
+                model: s.look.index(),
+                pose: s.pose,
+                feet: Vec3::from(s.feet),
+                flash: s.flash,
+                radius: 0.55,
+            })
+            .collect();
+        let collision = &self.collision;
+        let drawn = crate::crowd::draw(frame, crowd, &figures, eye, fwd, |p| {
+            collision.ground_under([p.x, p.y + 0.5, p.z])
+        });
+        self.crowd_drawn = drawn;
+    }
+
+    /// The health bars and floating numbers over the creatures, for the HUD's egui pass.
+    pub(super) fn creature_overlay(&self) -> (Vec<crate::crowd::Bar>, Vec<crate::crowd::Pop>) {
+        use orvale_core::creatures::POPUP_TIME;
+        if self.creatures.is_empty() || self.capture_clean() {
+            return (Vec::new(), Vec::new());
+        }
+        let bars = self
+            .creatures
+            .shown()
+            .into_iter()
+            .filter_map(|s| {
+                let (alpha, fill) = s.bar?;
+                Some(crate::crowd::Bar {
+                    at: Vec3::from(s.feet) + Vec3::Y * (s.height + 0.3),
+                    fill,
+                    alpha,
+                    name: s.look.kind.name().to_string(),
+                    value: format!("{}/{}", s.health.ceil() as i32, s.max as i32),
+                })
+            })
+            .collect();
+        let pops = self
+            .creatures
+            .popups
+            .iter()
+            .map(|p| crate::crowd::Pop {
+                at: Vec3::from(p.at),
+                text: if p.crit {
+                    format!("{}!", p.amount.round() as i32)
+                } else {
+                    format!("{}", p.amount.round() as i32)
+                },
+                crit: p.crit,
+                age: (p.age / POPUP_TIME).clamp(0.0, 1.0),
+            })
+            .collect();
+        (bars, pops)
     }
 }

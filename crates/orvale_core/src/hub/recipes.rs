@@ -39,7 +39,7 @@ pub fn category(r: &Recipe) -> Cat {
             k if k.ends_with("_ingot") => Cat::Mining,
             "brick" | "chiselled_stone" | "glass" | "sandstone" | "mossy_cobble" | "dark_brick"
             | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" | "anvil" => Cat::Mining,
-            "orvale:bucket" => Cat::General,
+            "orvale:bucket" | "orvale:shears" => Cat::General,
             "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame"
             | "crafting_table" => Cat::Carpentry,
             k if k.ends_with("_plank")
@@ -102,7 +102,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "granite" | "andesite" | "slate" | "diorite" | "calcite" => "Break the stone",
         "coarse_dirt" | "forest_floor" | "tile" | "thatch" | "brick" => "Break it, or craft it",
         "pebble" => "Pick up pebbles",
-        "orvale:wool" => "Snagged on bushes (one in three)",
+        "orvale:wool" => "Shear a sheep, or hunt one",
         "orvale:sapling" => "Leaves (one break in four)",
         "poppy" | "rose" | "flower_yellow" | "flower_blue" | "grass_tuft" => {
             "Pick it in the meadows"
