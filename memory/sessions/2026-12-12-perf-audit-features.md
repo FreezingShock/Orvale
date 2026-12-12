@@ -13,3 +13,6 @@
 
 ## Next
 - PC job: wind off vs on (meadow, forest, spawn). Audit each remaining PR as it merges.
+
+## Second pass
+- Ambient life, pickups, drops, LOD cap, crit glow audited by diff and bench (ambient_real_ground_bench: 0.012 ms/frame). All fine. Camera feel, weather, watershed still open.
