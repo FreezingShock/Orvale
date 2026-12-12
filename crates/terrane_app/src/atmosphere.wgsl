@@ -255,6 +255,11 @@ fn sky_rot(d: vec3<f32>) -> vec3<f32> {
 // Fast-path bounds. STAR_EPS is a quarter of one 8-bit step; the sky's tone curve has slope at most 1.1, so a skipped
 // star changes a pixel by well under one step. STAR_REACH_PX: 2.24 * 1.49 * exp(-0.5 d^2) < STAR_EPS at d = 4.1 px.
 const STAR_EPS = 0.00098;
+// g.grid.w packs the night sky switches (app/frame.rs): bit 0 the fast path (TERRANE_STARS_FAST), bits 1-4 the
+// TERRANE_SKY_DIAG mask that drops one part for GPU cost splits only (1 galaxy, 2 star layers, 4 constellations,
+// 8 aurora). Never set in play.
+fn sky_fast() -> bool { return (u32(g.grid.w) & 1u) != 0u; }
+fn sky_diag(bit: u32) -> bool { return ((u32(g.grid.w) >> 1u) & bit) != 0u; }
 const STAR_REACH_PX = 4.1;
 fn star_layer(p: vec3<f32>, sc: f32, dens: f32, gain: f32, px: f32) -> vec3<f32> {
     let q = p * sc;
@@ -266,7 +271,7 @@ fn star_layer(p: vec3<f32>, sc: f32, dens: f32, gain: f32, px: f32) -> vec3<f32>
     // 0.1-0.9 into its cell, so a neighbour across an axis is at least (wall distance + 0.1) cells away on that
     // axis. Past STAR_REACH_PX the brightest possible star adds under STAR_EPS to the pixel, so that neighbour is
     // skipped without a hash. The same bound per star (with its own magnitude) skips the twinkle and tint work.
-    let fast = g.grid.w > 0.5;
+    let fast = sky_fast();
     let f = fract(q);
     let wall = select(f, vec3<f32>(1.0) - f, f > vec3<f32>(0.5));
     let reach = STAR_REACH_PX * sc / px;
@@ -285,6 +290,8 @@ fn star_layer(p: vec3<f32>, sc: f32, dens: f32, gain: f32, px: f32) -> vec3<f32>
         if (r > dens) { continue; }
         let pos = vec3<f32>(ah31(id + 1.7), ah31(id + 3.1), ah31(id + 5.3)) * 0.8 + 0.1;
         let dd = length(q - (cell + pos)) / sc * px;
+        // Past STAR_REACH_PX not even the brightest star reaches the pixel: skip its magnitude too.
+        if (fast && dd > STAR_REACH_PX) { continue; }
         let mag = pow(ah31(id + 7.7), 9.0);
         let b = (0.04 + 2.2 * mag) * gain;
         let core = exp(-dd * dd * (1.6 - 1.1 * mag));
@@ -309,7 +316,7 @@ fn constellations(p: vec3<f32>, px: f32) -> vec3<f32> {
     var col = vec3<f32>(0.0);
     let sc = 4.0;
     let cid = floor(p * sc);
-    let fast = g.grid.w > 0.5;
+    let fast = sky_fast();
     let reach_cos = cos(min(0.16 + 12.0 / px, 3.0));
     for (var ox = -1; ox <= 1; ox++) {
         for (var oy = -1; oy <= 1; oy++) {
@@ -369,9 +376,9 @@ fn stars(d: vec3<f32>, vis: f32, px: f32) -> vec3<f32> {
     let core_g = exp(-b * b * 60.0) * exp(-(1.0 - cos(lon - 1.2)) * 1.6);
     // Fast path: past |b| 0.6 the band is under 4e-4 (a tenth of an 8-bit step), and past |b| 0.28 the dust
     // lane is too, so their noise is skipped there.
-    let fast = g.grid.w > 0.5;
+    let fast = sky_fast();
     var col = vec3<f32>(0.0);
-    if (!fast || abs(b) < 0.6) {
+    if ((!fast || abs(b) < 0.6) && !sky_diag(1u)) {
         let n = afbm3(vec3<f32>(cl * 3.0, sl * 3.0, b * 9.0) + vec3<f32>(3.0), 5);
         var dust = 0.0;
         if (!fast || abs(b) < 0.28) {
@@ -381,10 +388,12 @@ fn stars(d: vec3<f32>, vis: f32, px: f32) -> vec3<f32> {
         gal *= 1.0 - dust * 0.8;
         col = gal * 1.1;
     }
-    col += star_layer(p, 60.0, 0.35, 1.0, px);
-    col += star_layer(p, 140.0, 0.45 + band * 0.5, 0.6, px);
-    col += star_layer(p, 300.0, 0.40 + band * 0.5, 0.45, px);
-    col += constellations(p, px);
+    if (!sky_diag(2u)) {
+        col += star_layer(p, 60.0, 0.35, 1.0, px);
+        col += star_layer(p, 140.0, 0.45 + band * 0.5, 0.6, px);
+        col += star_layer(p, 300.0, 0.40 + band * 0.5, 0.45, px);
+    }
+    if (!sky_diag(4u)) { col += constellations(p, px); }
     return col * vis * smoothstep(-0.01, 0.25, d.y);
 }
 // Aurora: curtains hanging in a high layer, rippling with time. Every night differs; stronger in winter.
@@ -409,7 +418,7 @@ fn aurora(d: vec3<f32>, vis: f32, steps: i32, jitter: f32) -> vec3<f32> {
         // Fast path: this slice adds at most curtain * 9.72 / n (colour <= 1, fold <= 1) before strength and vis,
         // and the tone curve has slope <= 1.1. Below STAR_EPS / n the whole aurora moves by under STAR_EPS, so
         // the fold noise is skipped.
-        if (g.grid.w > 0.5 && curtain * strength * vis * 10.7 < STAR_EPS) { continue; }
+        if (sky_fast() && curtain * strength * vis * 10.7 < STAR_EPS) { continue; }
         let fold = smoothstep(0.25, 0.75, afbm(q * 0.8 + vec2<f32>(night_id, clock * 0.02)));
         let a = curtain * fold * (1.0 - fi / 24.0);
         var c = mix(vec3<f32>(0.25, 1.0, 0.62), vec3<f32>(0.35, 0.80, 1.0), smoothstep(6.0, 14.0, fi));
@@ -554,7 +563,7 @@ fn sky_full(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
     col += stars(d, night, px);
     var aurora_steps = 12;
     if (q > 1.5) { aurora_steps = 24; }
-    col += aurora(d, night, aurora_steps, jitter) * g.tint.xyz;
+    if (!sky_diag(8u)) { col += aurora(d, night, aurora_steps, jitter) * g.tint.xyz; }
     let mo = moon_disc(d);
     let moon_up = smoothstep(-0.02, 0.03, g.moon.y);
     let lum = dot(mo.col, vec3<f32>(0.333));
