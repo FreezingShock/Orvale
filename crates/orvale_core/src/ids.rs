@@ -119,6 +119,7 @@ pub fn terrain_palette() -> terrane_core::content::Palette {
         diorite: id("diorite"),
         calcite: id("calcite"),
         path_slab: id("path_slab"),
+        path_stairs: ["south", "north", "east", "west"].map(|f| id(&format!("path_stair_{f}"))),
     }
 }
 

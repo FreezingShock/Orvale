@@ -1067,6 +1067,40 @@ impl Terrain {
         let s = self.surface(x as f32, z as f32);
         self.column_full(x, z, s, 0, &|_, _| None, false)
     }
+    /// Which way a path stair at (x, z) faces (0 south, 1 north, 2 east, 3 west: the low front, downhill), or `None`
+    /// where the path is not climbing along one axis or this row of steps stays a slab. A function of the seed and
+    /// the profile only, one answer for a whole row across the path.
+    fn path_stair_facing(&self, x: i32, z: i32) -> Option<usize> {
+        let p = |dx: i32, dz: i32| {
+            self.plan
+                .trail_ground((x + dx) as f32, (z + dz) as f32)
+                .map(|(_, h)| h)
+        };
+        let (xm, xp, zm, zp) = (p(-1, 0)?, p(1, 0)?, p(0, -1)?, p(0, 1)?);
+        let (dx, dz) = ((xp - xm) * 0.5, (zp - zm) * 0.5);
+        let (along_x, d) = if dx.abs() >= dz.abs() {
+            (true, dx)
+        } else {
+            (false, dz)
+        };
+        let other = if along_x { dz } else { dx };
+        if d.abs() < 0.12 || other.abs() > 0.06 {
+            return None;
+        }
+        // Every other row or so: a hash of the row and of a 16-block stretch of it.
+        let (row, run) = if along_x { (x, z >> 4) } else { (z, x >> 4) };
+        let hsh = crate::noise::hash(self.plan.seed ^ 0x57A1_25, row, run);
+        if hsh % 3 != 0 {
+            return None;
+        }
+        Some(match (along_x, d > 0.0) {
+            (true, true) => 3, // rises east: the low front is west
+            (true, false) => 2,
+            (false, true) => 1, // rises south: the low front is north
+            (false, false) => 0,
+        })
+    }
+
     fn column_full(
         &self,
         x: i32,
@@ -1302,6 +1336,12 @@ impl Terrain {
         if half_step && dry >= 0 && pal.path_slab != 0 {
             // The top of a half-step path column: the path slab shows over the whole block (`cover` is not set on a trail).
             cover = pal.path_slab;
+            // Where the trail climbs along one axis a row of the steps is a stair instead, the low front facing downhill.
+            if let Some(f) = self.path_stair_facing(x, z) {
+                if pal.path_stairs[f] != 0 {
+                    cover = pal.path_stairs[f];
+                }
+            }
         }
         if pal != Palette::NONE && dry >= 0 && !on_trail {
             // Rock: high ground and steep banks are stony, so their stone band turns to granite or andesite. The
