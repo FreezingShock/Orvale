@@ -252,13 +252,32 @@ fn sky_rot(d: vec3<f32>) -> vec3<f32> {
 // Each star lives in one cell, but its glow can reach over the cell wall. Summing the cell it is in and the
 // neighbours on the near side keeps a star whole at every wall: before, a star lying near a wall was cut off
 // at that wall, so the lattice showed as straight clipped edges across the stars.
+// Fast-path bounds. STAR_EPS is a quarter of one 8-bit step; the sky's tone curve has slope at most 1.1, so a skipped
+// star changes a pixel by well under one step. STAR_REACH_PX: 2.24 * 1.49 * exp(-0.5 d^2) < STAR_EPS at d = 4.1 px.
+const STAR_EPS = 0.00098;
+const STAR_REACH_PX = 4.1;
 fn star_layer(p: vec3<f32>, sc: f32, dens: f32, gain: f32, px: f32) -> vec3<f32> {
     let q = p * sc;
     let base = floor(q);
     // Step toward the nearer side on each axis: the cells whose stars can reach this point.
     let dir = select(vec3<f32>(-1.0), vec3<f32>(1.0), fract(q) > vec3<f32>(0.5));
     var col = vec3<f32>(0.0);
+    // Fast path (g.grid.w, TERRANE_STARS_FAST, on by default): skip work that cannot reach this pixel. A star sits
+    // 0.1-0.9 into its cell, so a neighbour across an axis is at least (wall distance + 0.1) cells away on that
+    // axis. Past STAR_REACH_PX the brightest possible star adds under STAR_EPS to the pixel, so that neighbour is
+    // skipped without a hash. The same bound per star (with its own magnitude) skips the twinkle and tint work.
+    let fast = g.grid.w > 0.5;
+    let f = fract(q);
+    let wall = select(f, vec3<f32>(1.0) - f, f > vec3<f32>(0.5));
+    let reach = STAR_REACH_PX * sc / px;
+    var skip = 0;
+    if (fast) {
+        if (wall.x + 0.1 >= reach) { skip |= 1; }
+        if (wall.y + 0.1 >= reach) { skip |= 2; }
+        if (wall.z + 0.1 >= reach) { skip |= 4; }
+    }
     for (var k = 0; k < 8; k++) {
+        if ((k & skip) != 0) { continue; }
         let off = vec3<f32>(f32(k & 1), f32((k >> 1) & 1), f32((k >> 2) & 1)) * dir;
         let cell = base + off;
         let id = cell + g.sky_time.w;
@@ -269,6 +288,8 @@ fn star_layer(p: vec3<f32>, sc: f32, dens: f32, gain: f32, px: f32) -> vec3<f32>
         let mag = pow(ah31(id + 7.7), 9.0);
         let b = (0.04 + 2.2 * mag) * gain;
         let core = exp(-dd * dd * (1.6 - 1.1 * mag));
+        // Largest twinkle is 1 + 0.35 * 1.4; tint is at most 1.
+        if (fast && core * b * 1.49 < STAR_EPS) { continue; }
         let tw = 1.0 + 0.35 * sin(g.sky_time.z * (1.5 + ah31(id + 2.0) * 5.0) + r * 60.0) * (0.4 + mag);
         let t = ah31(id + 9.0);
         var tint = vec3<f32>(0.95, 0.94, 1.0);
@@ -288,10 +309,20 @@ fn constellations(p: vec3<f32>, px: f32) -> vec3<f32> {
     var col = vec3<f32>(0.0);
     let sc = 4.0;
     let cid = floor(p * sc);
+    let fast = g.grid.w > 0.5;
+    let reach_cos = cos(min(0.16 + 12.0 / px, 3.0));
     for (var ox = -1; ox <= 1; ox++) {
         for (var oy = -1; oy <= 1; oy++) {
             for (var oz = -1; oz <= 1; oz++) {
                 let id = cid + vec3<f32>(f32(ox), f32(oy), f32(oz)) + g.sky_time.w;
+                // Fast path: the cheap position tests first, the hash only for cells that pass them. Every star
+                // of a figure lies within 0.155 rad of its centre (0.11 * sqrt 2 on the tangent plane), and the
+                // widest glow, exp(-0.45 d) * 0.16, is under STAR_EPS past 12 px.
+                if (fast) {
+                    let c0 = (id - g.sky_time.w + 0.5) / sc;
+                    let l0 = length(c0);
+                    if (abs(l0 - 1.0) > 0.35 || dot(p, c0) < reach_cos * l0) { continue; }
+                }
                 if (ah31(id + 40.0) > 0.16) { continue; }
                 var center = (id - g.sky_time.w + 0.5) / sc;
                 if (abs(length(center) - 1.0) > 0.35) { continue; }
@@ -336,11 +367,20 @@ fn stars(d: vec3<f32>, vis: f32, px: f32) -> vec3<f32> {
     let sl = sin(lon);
     let band = exp(-b * b * 22.0);
     let core_g = exp(-b * b * 60.0) * exp(-(1.0 - cos(lon - 1.2)) * 1.6);
-    let n = afbm3(vec3<f32>(cl * 3.0, sl * 3.0, b * 9.0) + vec3<f32>(3.0), 5);
-    let dust = smoothstep(0.42, 0.72, afbm3(vec3<f32>(cl * 6.0, sl * 6.0, b * 26.0) + vec3<f32>(11.0), 5)) * exp(-b * b * 90.0);
-    var gal = mix(vec3<f32>(0.30, 0.26, 0.52), vec3<f32>(0.80, 0.66, 0.78), n) * band * (0.30 + 0.7 * n) + vec3<f32>(1.0, 0.85, 0.75) * core_g * 0.35;
-    gal *= 1.0 - dust * 0.8;
-    var col = gal * 1.1;
+    // Fast path: past |b| 0.6 the band is under 4e-4 (a tenth of an 8-bit step), and past |b| 0.28 the dust
+    // lane is too, so their noise is skipped there.
+    let fast = g.grid.w > 0.5;
+    var col = vec3<f32>(0.0);
+    if (!fast || abs(b) < 0.6) {
+        let n = afbm3(vec3<f32>(cl * 3.0, sl * 3.0, b * 9.0) + vec3<f32>(3.0), 5);
+        var dust = 0.0;
+        if (!fast || abs(b) < 0.28) {
+            dust = smoothstep(0.42, 0.72, afbm3(vec3<f32>(cl * 6.0, sl * 6.0, b * 26.0) + vec3<f32>(11.0), 5)) * exp(-b * b * 90.0);
+        }
+        var gal = mix(vec3<f32>(0.30, 0.26, 0.52), vec3<f32>(0.80, 0.66, 0.78), n) * band * (0.30 + 0.7 * n) + vec3<f32>(1.0, 0.85, 0.75) * core_g * 0.35;
+        gal *= 1.0 - dust * 0.8;
+        col = gal * 1.1;
+    }
     col += star_layer(p, 60.0, 0.35, 1.0, px);
     col += star_layer(p, 140.0, 0.45 + band * 0.5, 0.6, px);
     col += star_layer(p, 300.0, 0.40 + band * 0.5, 0.45, px);
@@ -366,6 +406,10 @@ fn aurora(d: vec3<f32>, vis: f32, steps: i32, jitter: f32) -> vec3<f32> {
         let ripple = avn(q * vec2<f32>(0.6, 0.2) + vec2<f32>(0.0, clock * 0.05)) * 2.0;
         var curtain = abs(sin(q.x * 1.1 + ripple + afbm(q * 0.5 + night_id) * 3.0));
         curtain = pow(1.0 - curtain, 7.0);
+        // Fast path: this slice adds at most curtain * 9.72 / n (colour <= 1, fold <= 1) before strength and vis,
+        // and the tone curve has slope <= 1.1. Below STAR_EPS / n the whole aurora moves by under STAR_EPS, so
+        // the fold noise is skipped.
+        if (g.grid.w > 0.5 && curtain * strength * vis * 10.7 < STAR_EPS) { continue; }
         let fold = smoothstep(0.25, 0.75, afbm(q * 0.8 + vec2<f32>(night_id, clock * 0.02)));
         let a = curtain * fold * (1.0 - fi / 24.0);
         var c = mix(vec3<f32>(0.25, 1.0, 0.62), vec3<f32>(0.35, 0.80, 1.0), smoothstep(6.0, 14.0, fi));
