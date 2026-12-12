@@ -52,6 +52,7 @@ fn debris_takes_the_block_colour_and_a_shade() {
     assert_eq!(d[0].rgb, [150, 75, 30]);
     assert_eq!(d[1].rgb, [200, 100, 40]);
     assert_eq!(d[2].rgb, [250, 125, 50]);
+    assert_eq!(d[4].rgb, [255, 150, 60]);
 }
 
 #[test]

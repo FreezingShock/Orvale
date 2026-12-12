@@ -1794,7 +1794,11 @@ impl App {
             }
         }
         self.hud.vitals = self.vitals;
-        self.hud.edge_flash = (self.hud.edge_flash - dt / EDGE_FLASH).max(0.0);
+        if self.hud.edge_hold > 0.0 {
+            self.hud.edge_hold -= dt;
+        } else {
+            self.hud.edge_flash = (self.hud.edge_flash - dt / EDGE_FLASH).max(0.0);
+        }
         self.hud.cooldowns = orvale_core::sword_ability::ABILITIES
             .iter()
             .zip(self.character.cooldowns)
@@ -2530,12 +2534,13 @@ impl App {
 
     /// A brief glow at the screen's edges in `rgb`, at `strength` (0 to 1); a stronger one already showing wins.
     /// Nothing when the Screen flash setting is off.
-    pub(super) fn flash_edges(&mut self, rgb: [u8; 3], strength: f32) {
+    pub(super) fn flash_edges(&mut self, rgb: [u8; 3], strength: f32, hold: f32) {
         if !self.settings.screen_flash || strength < self.hud.edge_flash {
             return;
         }
         self.hud.edge_flash = strength;
         self.hud.edge_rgb = rgb;
+        self.hud.edge_hold = hold;
     }
 
     /// A skill level up: a spiral of motes in the skill's colour around the body and a soft glow at the edges.
@@ -2547,7 +2552,7 @@ impl App {
             rgb,
             t,
         );
-        self.flash_edges(rgb, 0.8);
+        self.flash_edges(rgb, 0.8, 0.0);
     }
 
     /// What a landed hit gives: the soft knock of wool, and on a kill the drops, the Collection, Combat XP and a puff.
@@ -2572,7 +2577,7 @@ impl App {
         );
         if s.crit {
             orvale_core::character_fx::crit_burst(&mut self.character.particles, s.at);
-            self.flash_edges(orvale_core::theme::GLOW, 0.55);
+            self.flash_edges(orvale_core::theme::GLOW, 0.75, 0.12);
         }
         if !s.killed {
             return;
@@ -2798,4 +2803,4 @@ impl App {
 }
 
 /// Seconds the screen-edge glow of a crit or a level up takes to fade.
-const EDGE_FLASH: f32 = 0.45;
+pub(super) const EDGE_FLASH: f32 = 0.45;
