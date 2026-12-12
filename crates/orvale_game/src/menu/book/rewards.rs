@@ -211,7 +211,7 @@ fn reward_list(
     let r = r.translate(Vec2::new(0.0, b.rise));
     pack::section_title(&p, r.min, r.width(), "Rewards", 1.0);
     let mut y = r.top() + pack::SECTION_TITLE_H;
-    let dark_plus = Color32::from_rgb(0x55, 0x55, 0x55);
+    let dark_plus = DARK_PLUS;
     for (i, row) in v.rows.iter().enumerate() {
         if y + ROW_H > r.bottom() + 2.0 {
             break;

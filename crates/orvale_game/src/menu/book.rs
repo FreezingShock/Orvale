@@ -411,6 +411,10 @@ pub fn page_named(name: &str) -> BookPage {
     Tile::from_key(name).map_or(BookPage::Main, BookPage::Tile)
 }
 
+/// The dark gray "+" before a reward amount (chat palette dark gray, Nate 10 Dec): one value for the milestone tooltip
+/// and the reward pages.
+pub(super) const DARK_PLUS: Color32 = Color32::from_rgb(0x55, 0x55, 0x55);
+
 /// What the views asked for this frame.
 #[derive(Default)]
 struct Nav {
@@ -2609,7 +2613,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             a,
         );
         cy += 26.0;
-        let dark_plus = Color32::from_rgb(85, 85, 85);
+        let dark_plus = DARK_PLUS;
         for r in &t.rewards {
             match r {
                 SlotReward::Stat { stat, name, amount } => {
