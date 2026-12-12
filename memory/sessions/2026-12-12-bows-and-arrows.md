@@ -45,3 +45,6 @@ Wired BowDraw (stage 1 and 2), BowFull (stage 3) at each stage-up, ArrowPickup o
 
 ## Held bow built around the arrow line (Nate: arrow sideways, nothing like the refs)
 Cause: the fixed pose went through an extra turn back into arm axes (`to_arm * M * to_arm.inverse()`), which mirrored it. Items take `to_arm * view` (no inverse), and the view frame is x right, y up, z TOWARD the viewer (forward is -z). `hud::model::bow_pose()` now builds the pose: grip at `BOW_AT`, the model's -x (head side) along grip -> `BOW_AIM`, limbs across it with a lean (`BOW_ROLL`). Flying arrows were already aligned to velocity (`arrow_pose`); added `an_arrow_points_along_its_velocity` and preset `mob_bow_side` to show it side-on. Skeleton arrows use the same path. Strip vs refs: /mnt/project-files/bows/fp_vs_refs.png. Lavapipe only.
+
+## Roll 30 degrees counter-clockwise (Nate, 12:47 PT)
+`BOW_ROLL` 0.25 -> -0.27 (about the arrow axis; top limb leans left). Nate's "rotate 90 clockwise on X" was ambiguous: candidates A (45 deg yaw), B (straight ahead) and C (rolled 90) were shown; then he asked for 30 deg counter from A. Hand layer has weak perspective: an arrow aimed straight ahead shows as a pole, so the pose keeps a ~45 deg yaw.
