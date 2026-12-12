@@ -68,6 +68,16 @@ pub(crate) struct Globals {
     pub(crate) occ: [[u32; 4]; crate::light_grid::WORDS],
     /// xyz: the block at the corner of `occ`. w unused.
     pub(crate) grid: [f32; 4],
+    /// The weather (app/weather.rs): x rain, y snow, z overcast, w how wet the open ground is.
+    pub(crate) weather: [f32; 4],
+    /// The wind: xy where it blows toward (x, z), z strength 0 to 1 with gusts, w a gust clock in seconds.
+    pub(crate) wind: [f32; 4],
+    /// x rainbow, y snow settled on tops, z lightning flash, w storm.
+    pub(crate) wx: [f32; 4],
+    /// The rain height grid's corner (x, z), its side, and w 1 once packed. See `rain_grid`.
+    pub(crate) rain_grid: [f32; 4],
+    /// Each column's rain top, two 16-bit heights to a `u32`. See `rain_grid::RainGrid::packed`.
+    pub(crate) rain_top: [[u32; 4]; crate::rain_grid::WORDS],
 }
 
 /// The shared atmosphere (globals, sky, light, fog) goes in front of every world shader: WGSL has no include.
@@ -303,8 +313,10 @@ pub(crate) struct Gpu {
     /// Leaves: the same vertices, with holes cut by `fs_leaf`. Drawn after the opaque world.
     pub(crate) leaf_pipeline: wgpu::RenderPipeline,
     pub(crate) sky_pipeline: wgpu::RenderPipeline,
-    /// Falling snow over the world in winter, alpha blended after the water.
+    /// Falling rain and snow (rain.wgsl), one quad per rain-grid column, alpha blended after the water.
     pub(crate) snow_pipeline: wgpu::RenderPipeline,
+    /// Anything is falling this frame, so the weather pass draws.
+    pub(crate) weather_falling: bool,
     pub(crate) globals: wgpu::Buffer,
     pub(crate) bind: wgpu::BindGroup,
     pub(crate) shadow_view: wgpu::TextureView,

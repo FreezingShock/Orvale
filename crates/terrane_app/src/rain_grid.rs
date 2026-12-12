@@ -1,0 +1,212 @@
+//! The rain height grid: for each column around the camera, the top of the highest cell that stops rain and snow
+//! (anything solid, leaves included, or water). The weather pass draws each column's rain only down to that top,
+//! so nothing falls under a roof, a tree or an overhang, and the world shader keeps the wet look to surfaces the sky
+//! can reach. It is packed into the frame's globals like the lantern grid (`light_grid.rs`).
+//!
+//! The grid is `SIDE` columns square, centred on the camera, its corner snapped to `STEP` blocks, so it is packed
+//! again only when the camera moves a step or a chunk under it changes. A column whose chunks have not arrived reads
+//! as open sky.
+use crate::player::{Collision, TOP_LEAF, TOP_WATER};
+use glam::Vec3;
+
+/// Columns along each side: 48 by 48 reaches about 22 blocks from the camera every way.
+pub(crate) const SIDE: i32 = 48;
+/// Heights are 16 bits, two to a `u32`, four `u32` to a `vec4<u32>`.
+pub(crate) const WORDS: usize = (SIDE * SIDE) as usize / 8;
+/// Columns in the grid: the weather pass draws one quad each.
+pub(crate) const COLUMNS: u32 = (SIDE * SIDE) as u32;
+const STEP: i32 = 4;
+/// In a packed height: the top cell is leaves.
+pub(crate) const H_LEAF: u16 = 1 << 14;
+/// In a packed height: the top cell is water.
+pub(crate) const H_WATER: u16 = 1 << 15;
+const H_MASK: u16 = (1 << 14) - 1;
+
+/// What is over and around the eye, for the rain's sound.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Cover {
+    /// Something stops the rain over the eye.
+    pub(crate) covered: bool,
+    /// What is over the eye is leaves (a tree), not a roof.
+    pub(crate) leafy: bool,
+    /// Share of the columns within 6 blocks where the rain falls past the eye's height: 1 out in the open.
+    pub(crate) open: f32,
+    /// Share of the columns within 6 blocks whose top is leaves.
+    pub(crate) leaves: f32,
+    /// Share of the columns within 6 blocks whose top is water.
+    pub(crate) water: f32,
+}
+
+pub(crate) struct RainGrid {
+    origin: [i32; 2],
+    heights: Box<[u16; (SIDE * SIDE) as usize]>,
+    dirty: bool,
+    packed: bool,
+}
+
+impl Default for RainGrid {
+    fn default() -> Self {
+        RainGrid {
+            origin: [0; 2],
+            heights: Box::new([0; (SIDE * SIDE) as usize]),
+            dirty: true,
+            packed: false,
+        }
+    }
+}
+
+fn origin_for(eye: Vec3) -> [i32; 2] {
+    let snap = |v: f32| (v.floor() as i32 - SIDE / 2 + STEP / 2).div_euclid(STEP) * STEP;
+    [snap(eye.x), snap(eye.z)]
+}
+
+impl RainGrid {
+    /// Pack the grid around `eye` if the camera moved a step or a chunk changed since the last pack.
+    pub(crate) fn update(&mut self, coll: &Collision, eye: Vec3) {
+        let origin = origin_for(eye);
+        if self.packed && !self.dirty && origin == self.origin {
+            return;
+        }
+        self.origin = origin;
+        self.dirty = false;
+        self.packed = true;
+        for gz in 0..SIDE {
+            for gx in 0..SIDE {
+                let h = coll
+                    .rain_top(origin[0] + gx, origin[1] + gz)
+                    .map_or(0, |(y, f)| {
+                        let mut v = (y.clamp(0, H_MASK as i32)) as u16;
+                        if f & TOP_LEAF != 0 {
+                            v |= H_LEAF;
+                        }
+                        if f & TOP_WATER != 0 {
+                            v |= H_WATER;
+                        }
+                        v
+                    });
+                self.heights[(gx + gz * SIDE) as usize] = h;
+            }
+        }
+    }
+
+    /// The chunk at `pos` arrived or left: repack if it lies under the grid.
+    pub(crate) fn chunk_changed(&mut self, pos: terrane_core::ChunkPos) {
+        if self.dirty || !self.packed {
+            return;
+        }
+        let c = terrane_core::CS as i32;
+        let hit = |p: i32, o: i32| p * c < o + SIDE && (p + 1) * c > o;
+        if hit(pos.x, self.origin[0]) && hit(pos.z, self.origin[1]) {
+            self.dirty = true;
+        }
+    }
+
+    pub(crate) fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    /// The packed height at world column (x, z), if it lies in the grid.
+    pub(crate) fn height(&self, x: i32, z: i32) -> Option<u16> {
+        let (gx, gz) = (x - self.origin[0], z - self.origin[1]);
+        ((0..SIDE).contains(&gx) && (0..SIDE).contains(&gz))
+            .then(|| self.heights[(gx + gz * SIDE) as usize])
+    }
+
+    /// The rain top at (x, z) in blocks (0 open) and whether it is water.
+    pub(crate) fn top(&self, x: i32, z: i32) -> Option<(f32, bool)> {
+        self.height(x, z)
+            .map(|h| ((h & H_MASK) as f32, h & H_WATER != 0))
+    }
+
+    /// The globals' `rain_grid` slot: the corner, and w 1 once packed.
+    pub(crate) fn origin(&self) -> [f32; 4] {
+        [
+            self.origin[0] as f32,
+            self.origin[1] as f32,
+            SIDE as f32,
+            if self.packed { 1.0 } else { 0.0 },
+        ]
+    }
+
+    /// The heights in the shader's layout: column `i` is the low half of `u32` `i / 2` when even, the high half when
+    /// odd; `u32` `j` sits in word `j / 4`, component `j % 4`.
+    pub(crate) fn packed(&self) -> [[u32; 4]; WORDS] {
+        let mut out = [[0u32; 4]; WORDS];
+        for (j, pair) in self.heights.chunks_exact(2).enumerate() {
+            out[j / 4][j % 4] = pair[0] as u32 | (pair[1] as u32) << 16;
+        }
+        out
+    }
+
+    /// What is over and around the eye, from the packed grid.
+    pub(crate) fn cover(&self, eye: Vec3) -> Cover {
+        let (ex, ez) = (eye.x.floor() as i32, eye.z.floor() as i32);
+        let mut out = Cover::default();
+        if let Some(h) = self.height(ex, ez) {
+            out.covered = (h & H_MASK) as f32 > eye.y;
+            out.leafy = out.covered && h & H_LEAF != 0;
+        }
+        let (mut n, mut open, mut leaves, mut water) = (0.0f32, 0.0, 0.0, 0.0);
+        for dz in -6..=6 {
+            for dx in -6..=6 {
+                if dx * dx + dz * dz > 36 {
+                    continue;
+                }
+                let Some(h) = self.height(ex + dx, ez + dz) else {
+                    continue;
+                };
+                n += 1.0;
+                if ((h & H_MASK) as f32) < eye.y + 0.5 {
+                    open += 1.0;
+                }
+                if h & H_LEAF != 0 {
+                    leaves += 1.0;
+                }
+                if h & H_WATER != 0 {
+                    water += 1.0;
+                }
+            }
+        }
+        if n > 0.0 {
+            out.open = open / n;
+            out.leaves = leaves / n;
+            out.water = water / n;
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packs_two_heights_per_word() {
+        let mut g = RainGrid::default();
+        g.heights[0] = 70;
+        g.heights[1] = 80 | H_LEAF;
+        g.heights[9] = 48 | H_WATER;
+        let p = g.packed();
+        assert_eq!(p[0][0], 70 | ((80 | H_LEAF as u32) << 16));
+        assert_eq!(p[1][0] >> 16, 48 | H_WATER as u32);
+    }
+
+    #[test]
+    fn grid_surrounds_the_eye() {
+        for x in [-100.3f32, -1.0, 0.0, 7.9, 1234.5] {
+            let o = origin_for(Vec3::new(x, 60.0, -x));
+            assert!(o[0] as f32 <= x - 20.0 && (o[0] + SIDE) as f32 >= x + 20.0);
+            assert!(o[1] as f32 <= -x - 20.0 && (o[1] + SIDE) as f32 >= -x + 20.0);
+        }
+    }
+
+    #[test]
+    fn an_empty_world_is_open_sky() {
+        let coll = Collision::default();
+        let mut g = RainGrid::default();
+        g.update(&coll, Vec3::new(3.0, 70.0, 3.0));
+        let c = g.cover(Vec3::new(3.0, 70.0, 3.0));
+        assert!(!c.covered);
+        assert_eq!(c.open, 1.0);
+    }
+}

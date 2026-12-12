@@ -44,6 +44,7 @@ pub mod pacing;
 pub mod player;
 pub mod pool;
 mod power;
+pub mod rain_grid;
 pub mod ram;
 pub mod render;
 pub mod script_input;

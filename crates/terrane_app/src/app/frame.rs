@@ -249,6 +249,7 @@ impl App {
                     if p.lod == 0 {
                         self.collision.remove(p);
                         self.light.chunk_changed(p);
+                        self.rain.chunk_changed(p);
                         gpu.props.remove_chunk([p.x, p.y, p.z]);
                         gpu.sea_props.remove_chunk([p.x, p.y, p.z]);
                     }
@@ -287,6 +288,7 @@ impl App {
                 Ok(Msg::Solid(p, bits)) => {
                     self.collision.insert(p, bits);
                     self.light.chunk_changed(p);
+                    self.rain.chunk_changed(p);
                 }
                 Ok(Msg::Rings(bounds)) => gpu.rings = crate::render::pack_rings(&bounds),
                 Ok(m @ (Msg::SaveFailed(_) | Msg::SaveRecovered)) => self.save_news.push(m),
@@ -524,6 +526,7 @@ impl App {
         let frustum = cull::Frustum::new(view_proj);
         self.buttons.view_proj = view_proj;
         self.light.update(&self.collision, eye);
+        self.rain.update(&self.collision, eye);
         // Under the water: the body's own test when the camera is its eye, else the camera's cell (the third-person
         // view, and capture poses, which place the body without stepping it), so the view follows the camera.
         let body = &self.player.body;
@@ -548,6 +551,10 @@ impl App {
         let lens_clock = gpu.clock;
         gpu.water
             .set_lens(water_top.is_some(), near_surface, lens_clock);
+        let wx = self.weather.uniforms();
+        gpu.weather_falling = crate::app::weather::weather_on()
+            && wx[0][0] + wx[0][1] > 0.005
+            && !rain_columns_off();
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
             cam: [
@@ -563,7 +570,13 @@ impl App {
             up: [up.x, up.y, up.z, tan],
             // fwd.w is the viewport height in pixels, so the sky keeps stars and flakes a fixed size.
             fwd: [fwd.x, fwd.y, fwd.z, gpu.config.height as f32],
-            sun: [sun.x, sun.y, sun.z, sky.light_strength],
+            // Under cloud the direct light dims and the shadows soften with it.
+            sun: [
+                sun.x,
+                sun.y,
+                sun.z,
+                sky.light_strength * (1.0 - 0.62 * self.weather.overcast()),
+            ],
             light_vp: light_vp.to_cols_array_2d(),
             rings: gpu.rings,
             lamps: crate::render::pack_lamps(&mut self.lamp_fade, &gpu.pool, self.player.pos, dt),
@@ -593,6 +606,11 @@ impl App {
                 o[3] = (fast | (diag << 1)) as f32;
                 o
             },
+            weather: wx[0],
+            wind: wx[1],
+            wx: wx[2],
+            rain_grid: self.rain.origin(),
+            rain_top: self.rain.packed(),
         };
         lap.end(crate::frame_stats::UNIFORMS);
         // Capture mode: once the world has answered for this pose, let the frame be read back.
@@ -2678,4 +2696,11 @@ impl App {
             .collect();
         (bars, pops)
     }
+}
+
+/// `TERRANE_RAIN_COLUMNS=off` keeps the weather's sky, fog and wet ground but draws no falling rain or snow, so the
+/// column pass can be benched on its own.
+fn rain_columns_off() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| std::env::var("TERRANE_RAIN_COLUMNS").as_deref() == Ok("off"))
 }

@@ -260,8 +260,11 @@ impl Gpu {
             self.actors.draw(&mut pass);
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
-            pass.set_pipeline(&self.snow_pipeline);
-            pass.draw(0..3, 0..1);
+            // Rain and snow: one quad per column of the rain grid (rain.wgsl). Skipped when nothing falls.
+            if self.weather_falling {
+                pass.set_pipeline(&self.snow_pipeline);
+                pass.draw(0..6, 0..crate::rain_grid::COLUMNS);
+            }
             if self.outline_count > 0 {
                 // The dark halo first, then the cream line over it. Both are quads (see `build_outline`).
                 pass.set_vertex_buffer(0, self.outline_buf.slice(..));

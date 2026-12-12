@@ -49,7 +49,15 @@ pub(crate) struct Bits {
     /// (`block::collider`, `block::shaped_boxes`). Without this a stair read as a full stone cube.
     part: [u64; WORDS],
     parts: Vec<(u16, BlockId)>,
+    /// The highest cell in each column (`x + z * CS`) that stops rain and snow: anything solid (leaves too) or
+    /// water. 0 when the column is open; else the cell's y + 1, with `TOP_LEAF` or `TOP_WATER` set for what it is.
+    tops: [u8; CS * CS],
 }
+
+/// In `Bits::tops`: the top cell is leaves.
+pub(crate) const TOP_LEAF: u8 = 0x40;
+/// In `Bits::tops`: the top cell is water.
+pub(crate) const TOP_WATER: u8 = 0x80;
 
 impl Bits {
     /// Read a chunk's cells into bits. Runs on the world thread, once per chunk it meshes.
@@ -60,6 +68,7 @@ impl Bits {
             occ: [0; WORDS],
             part: [0; WORDS],
             parts: Vec::new(),
+            tops: [0; CS * CS],
         });
         for i in 0..CS3 {
             let id = chunk.get(i);
@@ -74,6 +83,18 @@ impl Bits {
             }
             if occludes(id) {
                 bits.occ[i / 64] |= 1 << (i % 64);
+            }
+            // Cells run x, then z, then y, so a later cell in a column is always higher.
+            let water = terrane_core::block::is_water(id);
+            if water || is_solid(id) {
+                let flag = if water {
+                    TOP_WATER
+                } else if terrane_core::block::is_leaf(id) {
+                    TOP_LEAF
+                } else {
+                    0
+                };
+                bits.tops[i % (CS * CS)] = (i / (CS * CS)) as u8 + 1 | flag;
             }
         }
         bits
@@ -134,6 +155,24 @@ impl Collision {
         Some(y as f32 + 1.0)
     }
 
+    /// The top of the highest cell over column (x, z) that stops rain (solid, leaves or water), searched down from
+    /// the world's top, and its `TOP_*` flags. Chunks that have not arrived count as open sky. None when the whole
+    /// column is open.
+    pub(crate) fn rain_top(&self, x: i32, z: i32) -> Option<(i32, u8)> {
+        let c = CS as i32;
+        let (cx, cz) = (x.div_euclid(c), z.div_euclid(c));
+        let col = (x.rem_euclid(c) + z.rem_euclid(c) * c) as usize;
+        for cy in (0..terrane_core::WORLD_CHUNKS_Y).rev() {
+            if let Some(b) = self.chunks.get(&ChunkPos::new(0, cx, cy, cz)) {
+                let t = b.tops[col];
+                if t & 0x3f != 0 {
+                    return Some((cy * c + (t & 0x3f) as i32, t & (TOP_LEAF | TOP_WATER)));
+                }
+            }
+        }
+        None
+    }
+
     /// A chunk with pseudo-random light-stopping bits, for tests.
     #[cfg(test)]
     pub(crate) fn insert_test_chunk(&mut self, pos: ChunkPos, seed: &mut u64) {
@@ -143,6 +182,7 @@ impl Collision {
             occ: [0; WORDS],
             part: [0; WORDS],
             parts: Vec::new(),
+            tops: [0; CS * CS],
         });
         for w in bits.occ.iter_mut() {
             *seed = seed

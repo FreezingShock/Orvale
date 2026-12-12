@@ -1,6 +1,6 @@
 //! The chat's keys and commands: T and / open the box, the keys edit the line, Enter runs it, and the
 //! commands act on the world. The drawing is in `crate::chat`; the rules are in `terrane_core`.
-use super::{pins_for, App};
+use super::{pins_for, weather, App};
 use crate::chat::Chat;
 use crate::menu::plate;
 use glam::Vec3;
@@ -420,6 +420,18 @@ impl App {
                 self.sky.time.set_season_day(&cal, season, day);
                 let r = self.time_reading();
                 self.say(now, format!("Season set: {r}."));
+            }
+            Action::Weather { kind, hours } => {
+                let until = hours.map(|h| self.sky.time.days + h as f64 / 24.0);
+                match kind.as_deref() {
+                    None => {}
+                    Some("auto") => self.weather.forced = None,
+                    Some(w) => {
+                        self.weather.forced = weather::Forced::from_word(w).map(|f| (f, until));
+                    }
+                }
+                let r = self.weather.reading();
+                self.say(now, format!("{r}."));
             }
         }
     }

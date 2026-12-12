@@ -251,8 +251,12 @@ impl App {
             .sky
             .watch_biome(dt, || terrain.column(p.x as i32, p.z as i32, 0).biome)
         {
+            self.weather.set_biome(biome);
             self.observe_biome(biome);
         }
+        let sun_y = self.sky.time.sun_dir(&self.sky.cal)[1];
+        self.weather
+            .step(dt, &self.sky.cal, self.seed, self.sky.time, sun_y, running);
     }
 
     /// Capture presets for the sky. Each sets the clock before its shot; `+h=<hour>` and `+d=<day of year>`
@@ -285,8 +289,18 @@ impl App {
             "time_panel" => Some((2, 12, 16.8)),
             _ => None,
         };
-        // Every capture holds its clock still; the default is the start of a new world.
+        // Every capture holds its clock still; the default is the start of a new world. The weather holds clear
+        // unless the preset asks (`+wx=rain`, `storm`, `snow`, `cloudy`, `rainbow`, `wet`, or a `weather_*` preset).
         self.sky.frozen = true;
+        self.weather.set_preset(match base {
+            "weather_rain" | "weather_roof" | "weather_tree" | "weather_water" => "rain",
+            "weather_storm" => "storm",
+            "weather_snow" | "weather_snow_tree" => "snow",
+            "weather_rainbow" => "rainbow",
+            "weather_wet" => "wet",
+            "weather_cloudy" => "cloudy",
+            _ => "clear",
+        });
         self.sky.time = seasons::start();
         if let Some((s, d, h)) = preset {
             self.sky.time = WorldTime::at(&self.sky.cal, s, d, h);
@@ -295,6 +309,9 @@ impl App {
             // `+night` is 23:00 of the same night as the night presets, whatever the base preset is.
             if part == "night" {
                 self.sky.time = WorldTime::at(&self.sky.cal, 2, 4, 23.0);
+            }
+            if let Some(w) = part.strip_prefix("wx=") {
+                self.weather.set_preset(w);
             }
             if let Some(h) = part.strip_prefix("h=").and_then(|v| v.parse::<f64>().ok()) {
                 self.sky.time.set_hour(h);
@@ -834,8 +851,9 @@ mod tests {
     fn globals_match_the_shader_struct() {
         // atmosphere.wgsl's Globals: two mat4 (128 bytes), 12 ring vec4 (192), 16 lamps (256), 11 vec4 (176),
         // then the lantern
-        // occupancy: 256 vec4<u32> (4096) and the grid corner (16).
-        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 4864);
+        // occupancy: 256 vec4<u32> (4096) and the grid corner (16); the weather's four vec4 (64) and the rain grid's
+        // 288 vec4<u32> (4608).
+        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 9536);
     }
 
     #[test]

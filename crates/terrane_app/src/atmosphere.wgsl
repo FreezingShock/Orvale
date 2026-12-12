@@ -36,6 +36,17 @@ struct Globals {
     // Which blocks stop lantern light: one bit per block in a 32-block cube whose corner is grid.xyz (light_grid.rs).
     occ: array<vec4<u32>, 256>,
     grid: vec4<f32>,
+    // The weather (app/weather.rs): x rain, y snow, z overcast, w how wet the open ground is (0 to 1 each).
+    weather: vec4<f32>,
+    // The wind: xy where it blows toward in world x and z (unit), z strength 0 to 1 with gusts, w a gust clock (s).
+    wind: vec4<f32>,
+    // x rainbow, y snow settled on tops, z lightning flash, w storm.
+    wx: vec4<f32>,
+    // The rain height grid (rain_grid.rs): xy its corner column, z its side, w 1 once packed.
+    rain_grid: vec4<f32>,
+    // Each column's rain top: the top of its highest solid, leaf or water cell. 16 bits each, two to a u32: bit 14
+    // leaves, bit 15 water, 0 open sky.
+    rain_top: array<vec4<u32>, 288>,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 
@@ -106,6 +117,28 @@ fn afbm3(p0: vec3<f32>, octaves: i32) -> f32 {
     return s;
 }
 
+// ---------------------------------------------------------------- weather
+// How much cloud covers the sky, from the weather (app/weather.rs). 0 clear to 1 full.
+fn overcast() -> f32 { return g.weather.z; }
+// The rain top of column (x, z) from the rain grid (rain_grid.rs): the packed 16 bits, or 0xffffffff when the
+// column is off the grid (or the grid is not packed yet).
+fn rain_top_raw(x: f32, z: f32) -> u32 {
+    let side = i32(g.rain_grid.z);
+    let gx = i32(floor(x - g.rain_grid.x));
+    let gz = i32(floor(z - g.rain_grid.y));
+    if (g.rain_grid.w < 0.5 || gx < 0 || gz < 0 || gx >= side || gz >= side) { return 0xffffffffu; }
+    let i = u32(gx + gz * side);
+    let word = g.rain_top[i / 8u][(i / 2u) % 4u];
+    return (word >> ((i & 1u) * 16u)) & 0xffffu;
+}
+// 1 where the sky reaches point p (nothing stops rain over it), 0 under a roof, a tree or an overhang. Off the
+// grid everything counts as open.
+fn sky_open(p: vec3<f32>) -> f32 {
+    let h = rain_top_raw(p.x, p.z);
+    if (h == 0xffffffffu) { return 1.0; }
+    return select(0.0, 1.0, p.y >= f32(h & 0x3fffu) - 0.01);
+}
+
 // ---------------------------------------------------------------- light
 // How light the sky is: 0 deep night, 1 full day.
 fn daylight() -> f32 { return smoothstep(-0.10, 0.22, g.sky_sun.y); }
@@ -139,7 +172,9 @@ fn light_color() -> vec3<f32> {
     // morning at 8:30 when the sun is not yet low.
     sun = mix(sun, vec3<f32>(1.00, 0.74, 0.46) * (1.0 + 0.06 * g.season.y - 0.06 * g.season.w), low_light() * 0.5);
     let moon = vec3<f32>(0.42, 0.46, 0.78) * 0.45 * moon_bright();
-    return mix(moon, sun, smoothstep(-0.04, 0.06, s)) * g.sun.w;
+    // Under cloud the sun cools toward a soft lavender (its strength already dims in g.sun.w, frame.rs).
+    let lc = mix(moon, sun, smoothstep(-0.04, 0.06, s));
+    return mix(lc, vec3<f32>(dot(lc, vec3<f32>(0.33))) * vec3<f32>(0.92, 0.92, 1.08), overcast() * 0.5) * g.sun.w;
 }
 // Ambient light from the sky dome and from the ground, by time of day. Night ambient is blue-purple.
 fn ambient_sky() -> vec3<f32> {
@@ -149,7 +184,9 @@ fn ambient_sky() -> vec3<f32> {
     // In the morning and evening the sky light is a gold mauve, still well clear of black.
     a = mix(a, vec3<f32>(0.62, 0.50, 0.58), low_light() * 0.3);
     a = mix(SHADE * 1.15, a, day);
-    return a * g.tint.xyz;
+    // Overcast: the sky light goes a little dimmer and cooler, never grey; lightning lights everything for a blink.
+    a = mix(a, vec3<f32>(0.44, 0.45, 0.60) * mix(0.55, 1.0, day), overcast() * 0.45);
+    return a * g.tint.xyz + vec3<f32>(0.55, 0.56, 0.80) * g.wx.z * 0.7;
 }
 fn ambient_ground() -> vec3<f32> {
     return mix(SHADE * 0.95, vec3<f32>(0.42, 0.38, 0.50), daylight());
@@ -222,6 +259,11 @@ fn sky_color(d: vec3<f32>) -> vec3<f32> {
     let twc = mix(vec3<f32>(0.30, 0.24, 0.46), vec3<f32>(0.16, 0.16, 0.36), t) + vec3<f32>(0.55, 0.28, 0.30) * pow(side, 3.0) * (1.0 - t) * 1.2;
     var col = mix(night, twc, tw);
     col = mix(col, base, day);
+    // Overcast and rain: the sky flattens toward a soft slate lavender, a little darker the harder it rains.
+    let ov = overcast();
+    let slate = mix(vec3<f32>(0.16, 0.17, 0.30), vec3<f32>(0.58, 0.60, 0.72), day) * (1.0 - 0.18 * g.weather.x - 0.2 * g.wx.w);
+    col = mix(col, mix(slate, slate * vec3<f32>(1.08, 1.0, 0.95), 1.0 - t), ov * 0.72);
+    col += vec3<f32>(0.50, 0.52, 0.78) * g.wx.z * (0.5 + 0.5 * t);
     return min(col * g.tint.xyz, vec3<f32>(1.0));
 }
 
@@ -232,7 +274,9 @@ fn sky_fog(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let dist = length(v);
     var dir = v / dist;
     dir.y = max(dir.y, 0.02) * 0.35;
-    let fog = 1.0 - exp(-pow(dist * FOG_DENSITY * g.tint.w, 1.35));
+    // Rain and snow thicken the air, so far hills fade sooner behind a veil of weather.
+    let wx_fog = 1.0 + 2.4 * g.weather.x + 3.0 * g.weather.y + 0.5 * overcast();
+    let fog = 1.0 - exp(-pow(dist * FOG_DENSITY * g.tint.w * wx_fog, 1.35));
     // Valley mist: in the morning, only the low ground far off takes a little mist, which burns off by late morning.
     // It is the sky colour, so it reads as haze. Higher ground and near ground stay clear, so the far view keeps its colour.
     let low = 1.0 - smoothstep(MIST_BASE + 4.0, MIST_BASE + 14.0, world.y);
@@ -467,7 +511,9 @@ fn weather() -> vec4<f32> {
     let cir = avn(vec2<f32>(t * 0.38, 7.9));
     let alt = avn(vec2<f32>(t * 0.52, 4.1));
     let ovc = smoothstep(0.62, 0.9, avn(vec2<f32>(t * 0.3, 12.7))) * (0.5 + 0.6 * w.w + 0.2 * w.x);
-    return vec4<f32>(cum, cir, alt, ovc);
+    // The weather model's cloud (app/weather.rs) builds the cumulus up and lays the overcast sheet over it.
+    let ov = overcast();
+    return vec4<f32>(mix(cum, 0.95, ov * 0.7), cir * (1.0 - ov * 0.6), mix(alt, 0.9, ov * 0.5), max(ovc, ov * 0.95));
 }
 fn wind() -> vec3<f32> {
     let c = g.sky_time.z;
@@ -477,8 +523,11 @@ fn cloud_tones(lit: f32, day: f32) -> vec3<f32> {
     let low = 1.0 - smoothstep(0.0, 0.35, g.sky_sun.y);
     let lc = mix(vec3<f32>(1.0, 0.95, 0.86), vec3<f32>(1.0, 0.70, 0.52), low);
     let sc = mix(vec3<f32>(0.64, 0.65, 0.82), vec3<f32>(0.56, 0.47, 0.68), low);
-    let cc = mix(sc, lc, lit);
-    return mix(vec3<f32>(0.20, 0.21, 0.38) + vec3<f32>(0.14, 0.14, 0.20) * lit, cc, day);
+    var cc = mix(sc, lc, lit);
+    // Rain clouds: heavier, blue-purple bellies (never grey-black), lit from inside by lightning.
+    cc = mix(cc, mix(vec3<f32>(0.36, 0.36, 0.52), vec3<f32>(0.66, 0.66, 0.78), lit), (g.weather.x * 0.6 + g.wx.w * 0.3) * (1.0 - lit * 0.3));
+    let night_c = vec3<f32>(0.20, 0.21, 0.38) + vec3<f32>(0.14, 0.14, 0.20) * lit;
+    return mix(night_c, cc, day) + vec3<f32>(0.6, 0.6, 0.85) * g.wx.z * 0.8;
 }
 // Density of one slab at point p (sky units: the low slab starts 1.0 above the eye).
 fn slab_density(p: vec3<f32>, base: f32, top: f32, cover: f32, scale: f32, wd: vec3<f32>, detail: bool) -> f32 {
@@ -548,6 +597,29 @@ fn flat_clouds(d: vec3<f32>, sky: vec3<f32>, day: f32, w: vec4<f32>) -> vec4<f32
     cov = max(cov, o);
     return vec4<f32>(col, cov);
 }
+// A rainbow after rain: the primary bow at 42 degrees from the point opposite the sun, red outside, and a faint
+// secondary at 51 with its colours turned round. Soft and see-through, in the sunset palette's warm-to-violet run.
+fn bow_band(x: f32) -> vec3<f32> {
+    // x 0 inner (violet) to 1 outer (red).
+    let r = smoothstep(0.55, 0.95, x);
+    let gg = 1.0 - abs(x - 0.5) * 2.2;
+    let b = 1.0 - smoothstep(0.05, 0.45, x);
+    return max(vec3<f32>(r * 1.0 + gg * 0.25, gg * 0.85 + r * 0.35, b * 0.95 + gg * 0.1), vec3<f32>(0.0));
+}
+fn rainbow(d: vec3<f32>) -> vec3<f32> {
+    let k = g.wx.x * smoothstep(0.02, 0.12, g.sky_sun.y);
+    if (k <= 0.001 || d.y < -0.02) { return vec3<f32>(0.0); }
+    let a = acos(clamp(dot(d, -g.sky_sun.xyz), -1.0, 1.0));
+    let p1 = (a - 0.700) / 0.040;
+    let p2 = (0.935 - a) / 0.050;
+    var c = vec3<f32>(0.0);
+    if (p1 > 0.0 && p1 < 1.0) { c += bow_band(p1) * smoothstep(0.0, 0.2, p1) * smoothstep(1.0, 0.8, p1) * 0.30; }
+    if (p2 > 0.0 && p2 < 1.0) { c += bow_band(p2) * smoothstep(0.0, 0.2, p2) * smoothstep(1.0, 0.8, p2) * 0.10; }
+    // Inside the bow the sky is a touch brighter (Alexander's band is darker between the two).
+    if (a < 0.70) { c += vec3<f32>(0.03, 0.03, 0.04) * smoothstep(0.45, 0.70, a); }
+    return c * k * smoothstep(-0.02, 0.10, d.y);
+}
+
 // The full sky along d, for the sky pass: gradient, stars, galaxy, aurora, moon, sun and clouds. Light shafts are
 // screen-space now (godrays.wgsl), so the sky does not draw them.
 // `px` is pixels per radian; `jitter` breaks up cloud banding (0..1, per pixel).
@@ -583,36 +655,12 @@ fn sky_full(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
         let v = vol_clouds(d, day, w, steps, lsteps, jitter);
         col = col * (1.0 - v.a) + v.xyz;
     }
+    col += rainbow(d);
     // A gentle shoulder so bright cores do not clip, then a floor that keeps the darkest sky off black.
     col = col / (1.0 + col * 0.18) * 1.1;
     // Half a step of 8-bit dither, so the long smooth gradients of the galaxy and aurora do not band.
     col += vec3<f32>((jitter - 0.5) / 255.0);
     return max(col, vec3<f32>(0.05, 0.055, 0.12));
-}
-
-// Falling snow: three layers of flakes on cylinders around the eye, drifting down and sideways.
-// Returns the flake coverage (0..1) along d. `amount` 0 means none.
-fn snowfall(d: vec3<f32>, amount: f32, px: f32) -> f32 {
-    if (amount <= 0.001) { return 0.0; }
-    let ang = atan2(d.x, d.z);
-    let horiz = max(length(d.xz), 0.05);
-    var a = 0.0;
-    for (var k = 0; k < 3; k++) {
-        let fk = f32(k);
-        let r = 4.0 + fk * 7.0; // cylinder radius in blocks
-        let speed = 1.1;
-        let y = d.y / horiz * r + g.sky_time.z * speed;
-        let x = ang * r + sin(g.sky_time.z * 0.6 + y * 0.3 + fk) * 0.4;
-        let cell = vec2<f32>(x, y) * 1.6;
-        let id = floor(cell);
-        let f = fract(cell);
-        if (ah21(id + fk * 17.0) > 0.35 * amount + 0.05) { continue; }
-        let c = vec2<f32>(ah21(id + 3.1 + fk), ah21(id + 7.7 + fk)) * 0.7 + 0.15;
-        let dist = length(f - c) / 1.6 / r * px; // pixels
-        let size = 2.2 / (1.0 + fk * 0.8);
-        a = max(a, smoothstep(size, size * 0.4, dist) * (0.9 - fk * 0.2));
-    }
-    return a * amount;
 }
 
 // ---------------------------------------------------------------- water light

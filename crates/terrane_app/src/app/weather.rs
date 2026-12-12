@@ -1,0 +1,439 @@
+//! The weather in the app: the engine's weather model (`terrane_core::weather`) eased into what the eye sees.
+//!
+//! The model says what the sky should be doing at this moment of the world clock; this file follows it slowly, so
+//! a change of weather or of place always fades. The clouds gather before the rain starts and break after it stops.
+//! Ground gets wet under rain and dries after; snow settles on the tops of things in winter and melts after. A
+//! rainbow may follow a rain in sunlight. Storms throw the odd lightning flash, and its thunder follows the flash.
+//!
+//! `/weather <clear|cloudy|rain|storm|snow> [hours]` holds a kind for a while, `/weather auto` gives the sky back.
+//! `TERRANE_WEATHER=off` keeps every sky clear and draws no rain or snow.
+//!
+//! The wind is shared: `Weather::wind` (direction and strength, gusts included) feeds the sky, the rain's slant
+//! and, through the globals' `wind` slot, every world shader that sways.
+use glam::Vec2;
+use terrane_core::sky::{Calendar, WorldTime};
+use terrane_core::terrain::Biome;
+use terrane_core::weather::{self, Climate, Kind, Local};
+
+/// Whether weather runs at all (`TERRANE_WEATHER=off` turns it off, for benching and for A/B shots).
+pub(crate) fn weather_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_WEATHER").as_deref() != Ok("off"))
+}
+
+/// Real seconds for each eased value to move about two thirds of the way to its target.
+const OVERCAST_SECS: f32 = 25.0;
+const PRECIP_SECS: f32 = 14.0;
+const WIND_SECS: f32 = 8.0;
+/// Real seconds for open ground to soak through in full rain, and to dry under a clear sky.
+const SOAK_SECS: f32 = 45.0;
+const DRY_SECS: f32 = 200.0;
+/// Real seconds for snow to settle fully, and to melt once it is no longer winter-cold.
+const SETTLE_SECS: f32 = 120.0;
+const MELT_SECS: f32 = 240.0;
+/// How long a rainbow stays, in real seconds, and how long it takes to fade in and out.
+const RAINBOW_SECS: f32 = 150.0;
+const RAINBOW_FADE: f32 = 20.0;
+
+/// What a forced kind becomes: snow is rain that the place lets fall as snow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Forced {
+    Kind(Kind),
+    Snow,
+}
+
+impl Forced {
+    pub(crate) fn from_word(w: &str) -> Option<Forced> {
+        if w == "snow" {
+            return Some(Forced::Snow);
+        }
+        Kind::from_word(w).map(Forced::Kind)
+    }
+}
+
+pub(crate) struct Weather {
+    pub(crate) climate: Climate,
+    /// What each biome lets fall (the game's table).
+    local: fn(Biome) -> Local,
+    /// A kind held by `/weather` (or a capture), and the world day it ends at (None: until changed).
+    pub(crate) forced: Option<(Forced, Option<f64>)>,
+    /// Captures snap every value to its target, so a shot is the same on every run.
+    pub(crate) frozen: bool,
+    /// The biome under the eye, set by the sky's biome watch.
+    biome: Biome,
+    // Eased state.
+    rain: f32,
+    snow: f32,
+    overcast: f32,
+    storm: f32,
+    wind: f32,
+    wind_dir: Vec2,
+    wet: f32,
+    snow_cover: f32,
+    rainbow: f32,
+    rainbow_left: f32,
+    /// Rain recently strong enough for a rainbow to follow it, counting down in real seconds.
+    rained: f32,
+    flash: f32,
+    /// A capture asked for soaked ground (`set_preset("wet")`).
+    held_wet: bool,
+    next_flash: f32,
+    /// Thunder waiting to be heard: seconds until it rolls, and how loud.
+    thunder: Vec<(f32, f32)>,
+    gust_clock: f32,
+    rng: u64,
+    primed: bool,
+}
+
+impl Weather {
+    pub(crate) fn new(climate: Climate, local: fn(Biome) -> Local) -> Self {
+        Weather {
+            climate,
+            local,
+            forced: None,
+            frozen: false,
+            biome: Biome::Meadow,
+            rain: 0.0,
+            snow: 0.0,
+            overcast: 0.0,
+            storm: 0.0,
+            wind: 0.2,
+            wind_dir: Vec2::X,
+            wet: 0.0,
+            snow_cover: 0.0,
+            rainbow: 0.0,
+            rainbow_left: 0.0,
+            rained: 0.0,
+            flash: 0.0,
+            held_wet: false,
+            next_flash: 12.0,
+            thunder: Vec::new(),
+            gust_clock: 0.0,
+            rng: 0x9e37_79b9_7f4a_7c15,
+            primed: false,
+        }
+    }
+
+    pub(crate) fn set_biome(&mut self, b: Biome) {
+        self.biome = b;
+    }
+
+    fn unit(&mut self) -> f32 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 7;
+        self.rng ^= self.rng << 17;
+        (self.rng >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    /// The model's weather at `t`, with any forced kind put over it.
+    fn target(&self, cal: &Calendar, seed: u64, t: WorldTime) -> (weather::Sample, Local) {
+        let mut s = weather::sample(&self.climate, cal, seed, t);
+        let mut place = (self.local)(self.biome);
+        if let Some((f, _)) = self.forced {
+            let kind = match f {
+                Forced::Kind(k) => k,
+                Forced::Snow => Kind::Rain,
+            };
+            let [p, o, w, st] = kind.shape();
+            s.kind = kind;
+            s.precip = p;
+            s.overcast = o;
+            s.wind = w;
+            s.storm = st;
+            if f == Forced::Snow {
+                // Snow on demand falls anywhere it may snow at all.
+                s.cold = 1.0;
+                place.wet = place.wet.max(0.6);
+            } else if s.precip > 0.0 && !place.always_snow {
+                s.cold = s.cold.min(0.3);
+            }
+        }
+        (s, place)
+    }
+
+    /// One frame. `sun_y` is the true sun's height (rainbows need a sun). `running` is false while the game is
+    /// paused: nothing moves then.
+    pub(crate) fn step(
+        &mut self,
+        dt: f32,
+        cal: &Calendar,
+        seed: u64,
+        t: WorldTime,
+        sun_y: f32,
+        running: bool,
+    ) {
+        if !weather_on() {
+            return;
+        }
+        if let Some((_, Some(until))) = self.forced {
+            if t.days >= until {
+                self.forced = None;
+            }
+        }
+        let (s, place) = self.target(cal, seed, t);
+        let (rain_t, snow_t) = weather::form(&s, place);
+        let snap = self.frozen || !self.primed;
+        self.primed = true;
+        let dt = if running { dt } else { 0.0 };
+        let ease = |v: &mut f32, to: f32, secs: f32| {
+            *v += (to - *v) * if snap { 1.0 } else { 1.0 - (-dt / secs).exp() };
+        };
+        ease(&mut self.overcast, s.overcast, OVERCAST_SECS);
+        // Rain only falls from a sky that has clouded over, so the clouds always come first.
+        let gate = smooth(0.35, 0.75, self.overcast);
+        ease(&mut self.rain, rain_t * gate, PRECIP_SECS);
+        ease(&mut self.snow, snow_t * gate, PRECIP_SECS * 1.5);
+        ease(&mut self.storm, s.storm * gate, PRECIP_SECS);
+        ease(&mut self.wind, s.wind, WIND_SECS);
+        let k = if snap {
+            1.0
+        } else {
+            1.0 - (-dt / WIND_SECS).exp()
+        };
+        self.wind_dir = (self.wind_dir + (Vec2::from_array(s.wind_dir) - self.wind_dir) * k)
+            .normalize_or(Vec2::X);
+        // Wet ground: soaks under rain, dries after, faster in sunshine.
+        if snap {
+            self.wet = if self.held_wet {
+                1.0
+            } else {
+                (self.rain * 1.6).min(1.0)
+            };
+            self.snow_cover = if s.cold > 0.5 || place.always_snow {
+                (self.snow * 2.0).min(1.0)
+            } else {
+                0.0
+            };
+        } else {
+            if self.rain > 0.05 {
+                self.wet = (self.wet + dt * self.rain / SOAK_SECS * 1.6).min(1.0);
+            } else {
+                let sun = 1.0 + 2.0 * smooth(0.0, 0.4, sun_y) * (1.0 - self.overcast);
+                self.wet = (self.wet - dt * sun / DRY_SECS).max(0.0);
+            }
+            if self.snow > 0.05 {
+                self.snow_cover = (self.snow_cover + dt * self.snow / SETTLE_SECS * 1.5).min(1.0);
+            } else if s.cold < 0.45 && !place.always_snow {
+                self.snow_cover = (self.snow_cover - dt / MELT_SECS).max(0.0);
+            }
+        }
+        // A rainbow: the rain was strong a little while ago, it has nearly stopped, and the sun is out and not high.
+        if self.rain > 0.35 {
+            self.rained = 90.0;
+        } else {
+            self.rained = (self.rained - dt).max(0.0);
+        }
+        let sun_ok = sun_y > 0.03 && sun_y < 0.75;
+        if self.rained > 0.0
+            && self.rain < 0.12
+            && self.rain > 0.0
+            && sun_ok
+            && self.rainbow_left <= 0.0
+        {
+            self.rainbow_left = RAINBOW_SECS;
+        }
+        self.rainbow_left = (self.rainbow_left - dt).max(0.0);
+        let shown = if sun_ok && self.rain < 0.3 {
+            smooth(0.0, RAINBOW_FADE, self.rainbow_left).min(1.0)
+        } else {
+            0.0
+        };
+        if !self.frozen {
+            ease(&mut self.rainbow, shown, 4.0);
+        }
+        // Lightning: storms only, every 8 to 30 s, a double flicker; its thunder after one to five seconds.
+        self.flash = (self.flash - dt * 4.0).max(0.0);
+        if !self.frozen && self.storm > 0.4 && running {
+            self.next_flash -= dt;
+            if self.next_flash <= 0.0 {
+                self.next_flash = 8.0 + 22.0 * self.unit();
+                let near = self.unit();
+                self.flash = 0.5 + 0.5 * near;
+                let delay = 1.0 + 4.0 * (1.0 - near);
+                self.thunder.push((delay, 0.35 + 0.65 * near));
+            }
+        }
+        for th in self.thunder.iter_mut() {
+            th.0 -= dt;
+        }
+        self.gust_clock = (self.gust_clock + dt) % 10_000.0;
+    }
+
+    /// Thunder whose time has come, as loudness 0 to 1 (the near ones louder). The sound plays it.
+    pub(crate) fn take_thunder(&mut self) -> Vec<f32> {
+        let due: Vec<f32> = self
+            .thunder
+            .iter()
+            .filter(|t| t.0 <= 0.0)
+            .map(|t| t.1)
+            .collect();
+        self.thunder.retain(|t| t.0 > 0.0);
+        due
+    }
+
+    /// The wind: where it blows toward (unit, in x and z) and how hard, 0 to 1, gusts included.
+    pub(crate) fn wind(&self) -> (Vec2, f32) {
+        let c = self.gust_clock;
+        let gust = 0.5 + 0.5 * ((c * 0.37).sin() * 0.6 + (c * 0.91 + 1.3).sin() * 0.4);
+        let s = if weather_on() { self.wind } else { 0.2 };
+        (self.wind_dir, (s * (0.75 + 0.45 * gust)).clamp(0.0, 1.0))
+    }
+
+    pub(crate) fn rain(&self) -> f32 {
+        self.rain
+    }
+    pub(crate) fn snow(&self) -> f32 {
+        self.snow
+    }
+    pub(crate) fn overcast(&self) -> f32 {
+        self.overcast
+    }
+    pub(crate) fn storm(&self) -> f32 {
+        self.storm
+    }
+
+    /// The globals' weather slots: `weather` (rain, snow, overcast, wet), `wind` (x, z direction, strength, gust
+    /// clock) and `wx` (rainbow, snow cover, lightning flash, storm). See atmosphere.wgsl.
+    pub(crate) fn uniforms(&self) -> [[f32; 4]; 3] {
+        if !weather_on() {
+            return [[0.0; 4], [1.0, 0.0, 0.2, self.gust_clock], [0.0; 4]];
+        }
+        let (d, s) = self.wind();
+        [
+            [self.rain, self.snow, self.overcast, self.wet],
+            [d.x, d.y, s, self.gust_clock],
+            [self.rainbow, self.snow_cover, self.flash, self.storm],
+        ]
+    }
+
+    /// A capture asks for weather: `rain`, `storm`, `snow`, `cloudy`, `clear` hold that kind, `rainbow` a clear sky
+    /// with a rainbow just after rain, `wet` a clear sky over soaked ground.
+    pub(crate) fn set_preset(&mut self, word: &str) {
+        self.frozen = true;
+        self.primed = false;
+        self.held_wet = word == "wet";
+        self.rainbow = 0.0;
+        match word {
+            "rainbow" => {
+                self.forced = Some((Forced::Kind(Kind::Cloudy), None));
+                self.rainbow = 1.0;
+                self.rainbow_left = RAINBOW_SECS;
+            }
+            "wet" => {
+                self.forced = Some((Forced::Kind(Kind::Clear), None));
+            }
+            w => self.forced = Forced::from_word(w).map(|f| (f, None)),
+        }
+    }
+
+    /// The `/weather` line: what the sky is doing now.
+    pub(crate) fn reading(&self) -> String {
+        let what = if self.storm > 0.4 {
+            "a storm"
+        } else if self.snow > 0.1 {
+            "snow"
+        } else if self.rain > 0.1 {
+            "rain"
+        } else if self.overcast > 0.45 {
+            "cloud"
+        } else {
+            "clear skies"
+        };
+        let held = match self.forced {
+            Some((_, Some(_))) => " (held)",
+            Some((_, None)) => " (held until /weather auto)",
+            None => "",
+        };
+        format!("Weather: {what}{held}")
+    }
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn local(_: Biome) -> Local {
+        Local {
+            wet: 1.0,
+            never_snow: false,
+            always_snow: false,
+        }
+    }
+
+    fn cal() -> Calendar {
+        Calendar {
+            day_seconds: 1440.0,
+            season_days: 24,
+            ..Calendar::default()
+        }
+    }
+
+    #[test]
+    fn rain_follows_the_clouds() {
+        let mut w = Weather::new(Climate::default(), local);
+        let cal = cal();
+        let t = WorldTime::at(&cal, 0, 3, 12.0);
+        w.step(0.016, &cal, 1, t, 0.5, true);
+        w.forced = Some((Forced::Kind(Kind::Rain), None));
+        let mut first_rain_overcast = None;
+        for _ in 0..(60 * 60) {
+            w.step(1.0 / 60.0, &cal, 1, t, 0.5, true);
+            if w.rain > 0.05 && first_rain_overcast.is_none() {
+                first_rain_overcast = Some(w.overcast);
+            }
+        }
+        assert!(first_rain_overcast.unwrap() > 0.3, "rain before the clouds");
+        assert!(w.rain > 0.5);
+        assert!(w.wet > 0.3);
+    }
+
+    #[test]
+    fn forced_snow_snows_and_settles() {
+        let mut w = Weather::new(Climate::default(), local);
+        let cal = cal();
+        let t = WorldTime::at(&cal, 1, 3, 12.0);
+        w.forced = Some((Forced::Snow, None));
+        for _ in 0..(60 * 120) {
+            w.step(1.0 / 60.0, &cal, 1, t, 0.5, true);
+        }
+        assert!(w.snow > 0.5 && w.rain < 0.05);
+        assert!(w.snow_cover > 0.5);
+    }
+
+    #[test]
+    fn storms_flash_and_thunder_follows() {
+        let mut w = Weather::new(Climate::default(), local);
+        let cal = cal();
+        let t = WorldTime::at(&cal, 1, 3, 12.0);
+        w.forced = Some((Forced::Kind(Kind::Storm), None));
+        let mut heard = 0;
+        for _ in 0..(60 * 180) {
+            w.step(1.0 / 60.0, &cal, 1, t, 0.5, true);
+            heard += w.take_thunder().len();
+        }
+        assert!(
+            heard >= 3,
+            "only {heard} thunders in three minutes of storm"
+        );
+    }
+
+    #[test]
+    fn wind_stays_in_range() {
+        let mut w = Weather::new(Climate::default(), local);
+        let cal = cal();
+        for n in 0..5000 {
+            let t = WorldTime {
+                days: n as f64 * 0.01,
+            };
+            w.step(0.1, &cal, 3, t, 0.5, true);
+            let (d, s) = w.wind();
+            assert!((d.length() - 1.0).abs() < 1e-3);
+            assert!((0.0..=1.0).contains(&s));
+        }
+    }
+}

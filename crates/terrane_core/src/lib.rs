@@ -51,6 +51,7 @@ pub mod toast;
 pub mod toss;
 pub mod trail;
 pub mod tree;
+pub mod weather;
 pub mod world;
 
 /// Blocks per chunk edge. Every level of detail uses 32^3 cells; coarser levels use bigger cells.
