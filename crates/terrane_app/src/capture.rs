@@ -784,7 +784,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "weather_rainbow" => {
                 let cal = orvale_core::seasons::calendar();
                 let sun = terrane_core::sky::WorldTime::at(&cal, 0, 12, 16.5).sun_dir(&cal);
-                (Vec3::new(0.0, ground + 16.0, 0.0), (-sun[2]).atan2(-sun[0]), 0.12)
+                (
+                    Vec3::new(0.0, ground + 16.0, 0.0),
+                    (-sun[2]).atan2(-sun[0]),
+                    0.12,
+                )
             }
             // Inside the plaster cottage at night (door north, lit), with a cobble block in the right hand. The
             // room is lit by its own lantern and the window light, and the arm and held block stand in it. Checks that the
