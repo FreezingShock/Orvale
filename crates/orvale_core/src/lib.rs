@@ -24,6 +24,7 @@ pub mod character;
 pub mod character_fx;
 pub mod chat_palette;
 pub mod chest_model;
+pub mod combat_feel;
 pub mod combat_moves;
 pub mod commands;
 pub mod companion_forge;

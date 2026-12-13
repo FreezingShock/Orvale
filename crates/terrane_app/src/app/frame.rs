@@ -2872,6 +2872,7 @@ impl App {
 
     /// The swing's hit window opened: hit the creature under the crosshair, or with a sword one just in front.
     pub(super) fn creature_strike(&mut self) {
+        use orvale_core::combat_feel as feel;
         use orvale_core::creatures::damage;
         if !creatures_enabled() || !self.mode.mode().can_interact() || self.creatures.is_empty() {
             return;
@@ -2900,11 +2901,15 @@ impl App {
         let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
         let roll = self.creatures.roll();
         let hit = damage::melee(damage::weapon_power(held), &t, roll);
-        let knock = damage::KNOCK + if hit.crit { damage::KNOCK_CRIT } else { 0.0 };
+        let flat = damage::KNOCK + if hit.crit { damage::KNOCK_CRIT } else { 0.0 };
+        let on = self.settings.combat_feel;
+        let knock = self.creatures.get(id).map_or(flat, |c| {
+            feel::knock(on, flat, c.kind, hit.amount, c.kind.def().health)
+        });
         if let Some(s) = self.creatures.hit(id, hit.amount, feet, hit.crit, knock) {
             self.character
                 .attack
-                .hit_stop(orvale_core::combat_moves::HIT_STOP * 0.5);
+                .hit_stop(feel::melee_stop(on, s.crit, s.killed));
             self.on_struck(s);
         }
     }
@@ -2919,6 +2924,7 @@ impl App {
 
     /// An air slam planted: every creature within `SLAM_REACH` of the landing takes a plain hit (no crit).
     pub(super) fn creature_slam_hits(&mut self) {
+        use orvale_core::combat_feel as feel;
         use orvale_core::creatures::damage;
         if !creatures_enabled() || self.creatures.is_empty() {
             return;
@@ -2933,11 +2939,15 @@ impl App {
             damage::SLAM_REACH,
             std::f32::consts::PI,
         );
+        let on = self.settings.combat_feel;
         for id in ids {
-            if let Some(s) = self
-                .creatures
-                .hit(id, hit.amount, feet, false, damage::KNOCK_ABILITY)
-            {
+            let knock = self.creatures.get(id).map_or(damage::KNOCK_ABILITY, |c| {
+                feel::knock(on, damage::KNOCK_ABILITY, c.kind, hit.amount, c.kind.def().health)
+            });
+            if let Some(s) = self.creatures.hit(id, hit.amount, feet, false, knock) {
+                if on {
+                    self.character.attack.hit_stop(feel::STOP_SLAM_HIT);
+                }
                 self.on_struck(s);
             }
         }
