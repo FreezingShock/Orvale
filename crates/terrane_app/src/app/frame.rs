@@ -2646,9 +2646,10 @@ impl App {
             return None;
         }
         let (eye, dir) = self.aim();
-        let (id, t) = self
-            .creatures
-            .aim(eye, dir, orvale_core::creatures::damage::MELEE_REACH)?;
+        let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
+        let (id, t) =
+            self.creatures
+                .aim(eye, dir, orvale_core::creatures::damage::melee_reach(held))?;
         if let Some(a) = self.aimed {
             let c = a.block.map(|v| v as f32);
             let cell = [c[0], c[1], c[2], c[0] + 1.0, c[1] + 1.0, c[2] + 1.0];
@@ -3061,13 +3062,18 @@ impl App {
             }
             let look = self.player.forward();
             let chest = [feet[0], feet[1] + 1.0, feet[2]];
-            self.creatures
-                .around(
-                    chest,
-                    [look.x, look.z],
-                    damage::SWEEP_REACH,
-                    damage::SWEEP_CONE,
+            // A spear's jab is narrow and long: it keeps the sweep's reach plus what the spear adds, in a tight cone.
+            let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
+            let (extra, cone) = if self.held_class() == orvale_core::combat_moves::Class::Spear {
+                (
+                    damage::melee_reach(held) - damage::MELEE_REACH,
+                    damage::SWEEP_CONE * 0.6,
                 )
+            } else {
+                (0.0, damage::SWEEP_CONE)
+            };
+            self.creatures
+                .around(chest, [look.x, look.z], damage::SWEEP_REACH + extra, cone)
                 .first()
                 .copied()
         });

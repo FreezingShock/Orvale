@@ -18,7 +18,7 @@ struct Style {
 }
 
 /// The sets with a model, by their key in `gameplay::sets::SETS`.
-pub const SET_KEYS: [&str; 8] = [
+pub const SET_KEYS: [&str; 9] = [
     "wood",
     "slate",
     "forgeplate",
@@ -27,6 +27,8 @@ pub const SET_KEYS: [&str; 8] = [
     "glow_steel",
     "rime",
     "verdant",
+    // Added last so the indexes of the older sets stay as they were; leather is tier 1 in the game.
+    "leather",
 ];
 
 fn style(set: usize) -> Style {
@@ -38,6 +40,8 @@ fn style(set: usize) -> Style {
         4 => ([0x4A, 0x8C, 0xC8], [0x38, 0x6C, 0xA4], [0x9C, 0xCF, 0xF2]),
         5 => ([0x8F, 0xA3, 0xB5], [0x6A, 0x7C, 0x94], [0x7E, 0xF0, 0xC8]),
         6 => ([0xC8, 0xE0, 0xEE], [0xA0, 0xBE, 0xD6], [0xFF, 0xFF, 0xFF]),
+        // Leather: saddle-brown hide, dark straps, cream fur trim.
+        8 => ([0x96, 0x58, 0x3A], [0x62, 0x3C, 0x34], [0xEC, 0xE0, 0xC4]),
         _ => ([0x5C, 0x9A, 0x56], [0x42, 0x78, 0x42], [0xC8, 0xE0, 0x7A]),
     };
     Style {
@@ -139,6 +143,13 @@ fn helmet(head: &mut Shell, set: usize, s: &Style) {
             for x in [-3i16, -1, 1] {
                 head.fill([x, 15, -1], [x, 16 + (x + 3) / 2, -1], s.accent); // icicle spikes
             }
+        }
+        8 => {
+            // A fur brim round the back and sides, and a stitched seam over the crown.
+            head.fill([-4, 12, -3], [3, 12, -3], s.accent);
+            head.fill([-4, 12, -2], [-4, 12, 2], s.accent);
+            head.fill([3, 12, -2], [3, 12, 2], s.accent);
+            head.fill([-1, 14, -3], [0, 14, 3], s.dark);
         }
         _ => {
             for (x, z) in [(-2i16, -2i16), (1, -2), (-2, 1), (1, 1)] {

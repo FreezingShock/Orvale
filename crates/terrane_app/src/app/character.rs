@@ -426,6 +426,9 @@ impl App {
     /// What the selected hotbar stack swings as: a sword, a tool's class, or a bare hand (blocks and materials too).
     pub(super) fn held_class(&self) -> Class {
         let stack = self.profile.hotbar.selected_stack(&self.profile.inventory);
+        if stack.is_some_and(crate::hud::model::is_spear) {
+            return Class::Spear;
+        }
         if stack.is_some_and(crate::hud::model::is_sword) {
             return Class::Sword;
         }
@@ -621,9 +624,9 @@ impl App {
         }
     }
 
-    /// True while a sword is in the hand.
+    /// True while a fighting weapon is in the hand: a sword or a spear (both strike, trail and sweep for a target).
     pub(super) fn sword_held(&self) -> bool {
-        self.held_class() == Class::Sword
+        matches!(self.held_class(), Class::Sword | Class::Spear)
     }
 
     /// Right-click with a sword: raise the guard. Returns true when it took the click.
@@ -646,7 +649,7 @@ impl App {
             self.character.slamming = false;
             self.character.ability = None;
         }
-        if digging && !self.character.attack.playing() && self.held_class() != Class::Sword {
+        if digging && !self.character.attack.playing() && !self.sword_held() {
             self.attack_press();
         }
         let events = self.character.attack.update(dt, combat::INPUT_CAP);
@@ -719,8 +722,7 @@ impl App {
         // The view is first person once the blend has mostly settled into it: the hand rises then.
         let ready = self.player.view == Perspective::First && self.player.blend >= 0.7;
         // A sword mines with the plain swing; every other hold mines with its own keyed strokes (`attack_frame`).
-        let sword_digs =
-            digging && self.held_class() == Class::Sword && !self.character.attack.playing();
+        let sword_digs = digging && self.sword_held() && !self.character.attack.playing();
         self.character.hand.update(dt, sword_digs, speed, ready);
         self.player.act_working = sword_digs;
         self.attack_frame(dt, digging);

@@ -17,6 +17,7 @@ use crate::gameplay::profile::Profile;
 use crate::gameplay::rarity;
 use crate::gameplay::reforge::PrefixKind;
 use crate::gameplay::sets;
+use crate::gameplay::weapons::Kind;
 use crate::theme::{self, Rgb};
 use terrane_core::registry::Tool;
 
@@ -629,6 +630,19 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
                 (Stat::Defense, 2.0 + 2.0 * t),
             ]
         }
+        Layer::Tool(Action::Fight) => {
+            let t = f32::from(def.tier.max(1));
+            match crate::gameplay::weapons::kind_of(def.key) {
+                Kind::Sword => vec![(Stat::Strength, 5.0 * t)],
+                Kind::Spear => vec![
+                    (Stat::Strength, 4.0 * t),
+                    (
+                        Stat::Reach,
+                        crate::gameplay::weapons::spear_reach(def.tier.max(1)),
+                    ),
+                ],
+            }
+        }
         Layer::Tool(action) => {
             let scale = 5.0 * f32::from(def.tier.max(1));
             vec![(tool_stat(action), scale)]
@@ -773,6 +787,21 @@ pub const SET_BONUSES: &[(&str, [SetRow; 2])] = &[
         ],
     ),
     (
+        "leather",
+        [
+            SetRow {
+                pieces: 2,
+                stat: Stat::Speed,
+                amount: 5.0,
+            },
+            SetRow {
+                pieces: 4,
+                stat: Stat::ForagingFortune,
+                amount: 5.0,
+            },
+        ],
+    ),
+    (
         "slate",
         [
             SetRow {
@@ -891,6 +920,7 @@ pub fn set_rows(key: &str) -> &'static [SetRow] {
 pub fn set_colour(key: &str) -> Rgb {
     match key {
         "wood" => [0x9A, 0x6B, 0x3F],
+        "leather" => [0xB0, 0x70, 0x48],
         "slate" => [0x6F, 0x7F, 0x96],
         "forgeplate" => [0xB0, 0x7A, 0x4E],
         "sunbrass" => [0xE0, 0xA0, 0x3C],
@@ -1008,7 +1038,37 @@ pub const SET_PIECES: usize = 4;
 
 /// The parts of every worn piece (armour, tools and trinkets).
 pub fn worn_parts(profile: &Profile) -> Vec<Part> {
-    profile.equipment.iter().flat_map(piece_parts).collect()
+    let mut parts: Vec<Part> = profile.equipment.iter().flat_map(piece_parts).collect();
+    parts.extend(held_spear_parts(profile));
+    parts
+}
+
+/// A spear in the selected hotbar slot lengthens the player's Reach while it is held, so the Reach attribute and the
+/// melee range (`creatures::damage::melee_reach`) both read it. Only the Reach line counts: a sword's or spear's
+/// Strength line is display only, since a hit already adds the weapon's own power.
+pub fn held_spear_parts(profile: &Profile) -> Vec<Part> {
+    match profile.hotbar.selected_stack(&profile.inventory) {
+        Some(crate::gameplay::inventory::Stack::Gear(gear)) => spear_reach_part(gear),
+        _ => Vec::new(),
+    }
+}
+
+/// The Reach part of one gear piece if it is a spear.
+fn spear_reach_part(gear: &Gear) -> Vec<Part> {
+    let Some(def) = gear.def() else {
+        return Vec::new();
+    };
+    if def.layer != Layer::Tool(Action::Fight)
+        || crate::gameplay::weapons::kind_of(def.key) != Kind::Spear
+    {
+        return Vec::new();
+    }
+    vec![Part {
+        stat: Stat::Reach,
+        source: Source::Item,
+        value: crate::gameplay::weapons::spear_reach(def.tier.max(1)),
+        label: "base".to_string(),
+    }]
 }
 
 /// The parts every talisman that counts adds: its own lines and its prefix, all as `Source::Talisman`.
@@ -1215,6 +1275,7 @@ mod tests {
     fn every_set_has_two_bonus_rows_that_raise_a_registered_stat() {
         for key in [
             "wood",
+            "leather",
             "slate",
             "forgeplate",
             "sunbrass",

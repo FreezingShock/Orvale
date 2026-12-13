@@ -793,6 +793,12 @@ fn grip_first(held: &HeldMesh, to_arm: Mat4) -> Mat4 {
                 * Mat4::from_scale(Vec3::splat(1.05))
         }
         // A sword's blade goes up and forward from the fist; a tool's head goes forward. Both are as large as a forearm.
+        // A spear points straight out ahead and a little up, along the line of sight, its head well out in front of the
+        // fist: the jab then drives it along its own length.
+        Form::Tool if held.spear => {
+            aim(Vec3::new(-0.42, 0.75, 0.75), Vec3::new(1.0, 0.0, 0.0))
+                * Mat4::from_scale(Vec3::splat(0.8))
+        }
         Form::Tool if held.sword => match p.sword {
             // A: leaning up, forward and a little left, flat side turned off the view (as before).
             0 => {
@@ -899,7 +905,10 @@ fn swing_turn(held: &HeldMesh, arc: f32) -> Mat4 {
     if held.form != Form::Tool {
         return Mat4::IDENTITY;
     }
-    if held.sword {
+    if held.spear {
+        // A jab drives straight out (`view_pos`); the spear does not tip or sweep.
+        Mat4::IDENTITY
+    } else if held.sword {
         Mat4::from_rotation_z(0.75 * arc) * Mat4::from_rotation_x(0.25 * arc)
     } else {
         Mat4::from_rotation_x(0.55 * arc)
@@ -1141,6 +1150,8 @@ pub struct HeldMesh {
     pub form: Form,
     /// A sword (a tool that fights), which holds a different first-person grip from the other tools.
     pub sword: bool,
+    /// A spear: a fighting tool held further up its shaft, pointing forward, with no sweep in its swing.
+    pub spear: bool,
     pub grip: Vec3,
     /// A hoe whose blade is swung to the other side of the hand (see `item_look::holds_mirrored`).
     pub mirrored: bool,
@@ -1294,6 +1305,11 @@ fn build_held(stack: &Stack) -> HeldMesh {
     if item_look::holds_mirrored(stack) {
         mirror_about_handle(&look, &mut boxes, &mut grip);
     }
+    // A spear is held a third of the way up its shaft, so the butt trails behind the fist and the head leads.
+    if is_spear(stack) {
+        let (lo, hi) = item_look::bounds(&look.pieces);
+        grip.y = lo[1] + 0.34 * (hi[1] - lo[1]);
+    }
     let mut faces = vec![0x3Fu8; boxes.len()];
     if look.form == Form::Block {
         hide_shell_faces(&boxes, &mut faces);
@@ -1304,9 +1320,17 @@ fn build_held(stack: &Stack) -> HeldMesh {
         bow: matches!(stack, Stack::Gear(g) if orvale_core::bow::def(g.item).is_some()),
         form: look.form,
         sword: is_sword(stack),
+        spear: is_spear(stack),
         boxes,
         faces,
     }
+}
+
+/// Is the stack a spear: a fighting tool whose weapon line is the spear.
+pub(crate) fn is_spear(stack: &Stack) -> bool {
+    is_sword(stack)
+        && matches!(stack, Stack::Gear(g) if orvale_core::gameplay::weapons::kind_of(g.item)
+            == orvale_core::gameplay::weapons::Kind::Spear)
 }
 
 /// Is the stack a sword: a gear piece whose tool layer is the fight action.
