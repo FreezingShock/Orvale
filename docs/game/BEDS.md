@@ -42,12 +42,12 @@ no game words), `orvale_core/src/beds.rs` (table, art, placement, lab), `bed_edi
 ## Recipes and sources
 
 - Bed: 3 wool of one colour + 3 planks (Carpentry). Wool: 4 `orvale:wool` (fibre) -> white wool. Coloured wool: white
-  wool + the colour's pigments (flowers, lapis, coal, gravel, dirt, saplings; table `recipe_sets::DYES`).
+  wool + one dye of the colour (`orvale:<colour>_dye`, see `docs/game/DYES.md`). Two wool of a colour make three carpets.
 - `orvale:wool` comes from sheep: shears give 1 to 3 (it grows back as they graze), a kill drops 1 to 2 (`docs/game/CREATURES.md`). Bushes no longer drop it.
 
 ## Not yet
 
-- Sheep and shearing, dye items, monsters stopping sleep, other players, beds in villages.
+- Monsters stopping sleep, other players, beds in villages.
 
 Sounds: lying down plays `BedLieDown`, waking plays `BedWake` (sound lane, #1051); wool and beds use the Cloth surface
 by name.
