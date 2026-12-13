@@ -147,6 +147,8 @@ pub const LAKE_FILL: u64 = 0xC390;
 pub const RIVER_MEANDER: u64 = 0xC393;
 pub const RIVER_DELTA: u64 = 0xC394;
 pub const RIVER_BRAID: u64 = 0xC395;
+// --- valley sides (13 Dec 2026): spurs and bays along a valley's walls, so no valley is a perfect bowl ---
+pub const VALLEY_SIDE: u64 = 0xC396;
 // --- cacti (13 Dec 2026): where they stand in the desert, and how each one is shaped (`cactus.rs`) ---
 pub const CACTUS_FIELD: u64 = 0xC4A0;
 pub const CACTUS_CELL_X: u64 = 0xC4A1;
