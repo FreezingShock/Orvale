@@ -635,8 +635,10 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         // Lanes sway sideways as the water drops (snapped to the texel grid), so streaks wriggle instead of ruling
         // straight lines down the block.
         // On a bent-down top the fall runs along the face toward the eye, not down y.
-        let ty = select(tex.y, tex.y - length(tex.xz - eye.xz) * 0.5, under_top);
-        let across = select(tex.x + tex.z, dot(tex.xz, normalize(vec2<f32>(-vd.z, vd.x) + vec2<f32>(1e-4, 0.0))), under_top);
+        // On a bent-down top seen from below the lanes run straight away from the eye along the river (the fall's own
+        // direction is unknown here), so they read as water sliding over the lip, not as rays from one point.
+        let ty = select(tex.y, -(tex.x - tex.z) * 0.7, under_top);
+        let across = tex.x + tex.z;
         let sway = floor((sin(ty * 1.9 + t * 2.6 + across * 3.1) * 0.05 + sin(ty * 4.3 - t * 1.7) * 0.025) * 16.0) / 16.0;
         let lane = floor((across + sway) * 16.0);
         let lh = hash3(vec3<f32>(lane, 0.0, 41.0));
@@ -645,6 +647,8 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         let len = 0.10 + 0.22 * lh2;
         sheet_s = step(1.0 - len, ph) * mix(0.55, 1.0, (ph - (1.0 - len)) / len) * step(0.25, fract(lh * 5.3));
         sheet_s *= (1.0 - smoothstep(40.0, 80.0, surf_d)) * tex_fade;
+        // From below the lip any lines on it recede to one vanishing point like rays; the mottled body carries it.
+        sheet_s *= select(1.0, 0.0, under_top);
         cascade = 0.0;
     }
     // Flecks of foam riding the current, on the texel grid, so a river reads as moving from any distance.
@@ -681,8 +685,14 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         // A solid curtain like the refs: mostly the falls' own deep blue, little of the world behind.
         // Bulges of lighter and darker water rolling down the sheet, stepped on the texel grid, break up the box.
         let tq = floor(face_in * 16.0) / 16.0;
-        let roll = sin(tq.y * 2.2 + t * 4.6 + (tq.x + tq.z) * 1.3) * sin((tq.x + tq.z) * 2.7 - tq.y * 0.6 + t * 1.1);
-        let body = vec3<f32>(0.34, 0.64, 0.80) * max(lit, 0.5) * (1.0 + 0.16 * floor(roll * 3.0) / 3.0);
+        var roll = sin(tq.y * 2.2 + t * 4.6 + (tq.x + tq.z) * 1.3) * sin((tq.x + tq.z) * 2.7 - tq.y * 0.6 + t * 1.1);
+        if (under_top) {
+            // Quarter-block cells that churn lighter and darker over time: moving water with no lines to converge.
+            let cq = floor(tq.xz * 4.0);
+            roll = sin(hash3(vec3<f32>(cq, 57.0)) * 6.283 + t * (2.0 + 2.0 * hash3(vec3<f32>(cq, 59.0))));
+        }
+        // Stronger bulges on the lip seen from below, so it reads as moving water rather than a flat pane.
+        let body = vec3<f32>(0.34, 0.64, 0.80) * max(lit, 0.5) * (1.0 + select(0.16, 0.3, under_top) * floor(roll * 3.0) / 3.0);
         // The sheet keeps only a little of the surface colour under it: seen low, an upright face catches the bright
         // sky reflection, which turned the upper sheet into a flat white panel (PC check, 13 Dec).
         c = mix(min(c, body * 1.5), body, 0.75);
