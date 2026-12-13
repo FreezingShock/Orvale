@@ -32,7 +32,7 @@ const FOAM: Burst = Burst {
     push: [0.0, 1.6, 0.0],
     jitter: 0.35,
     life: [0.55, 1.1],
-    size: [0.4, 0.75],
+    size: [0.18, 0.42],
     colors: &[
         [255, 255, 252],
         [250, 252, 255],
@@ -42,7 +42,7 @@ const FOAM: Burst = Burst {
     gravity: 3.2,
     drag: 1.6,
     curve: Curve::Puff,
-    opacity: 0.95,
+    opacity: 0.6,
     glow: true,
     ..BURST
 };
@@ -232,7 +232,7 @@ impl WaterFx {
             );
             if self.v2 {
                 let k = v2_scale(f[3]) * near;
-                let n = self.take(115.0 * k, dt);
+                let n = self.take(95.0 * k, dt);
                 if n > 0 {
                     // Near-white by day, a cool blue-purple grey at night (never black); a third take a slight shade.
                     let d = self.daylight.clamp(0.0, 1.0);
