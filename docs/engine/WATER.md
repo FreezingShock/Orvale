@@ -27,8 +27,7 @@ How water is meshed and drawn. Code: `terrane_core/src/mesh.rs` (`water_quads`, 
   river carries the current's angle there (flat, `terrain::river_current` from the drainage network's segment
   direction), and each corner carries its strength in alpha's top two bits (1 on the channel, 0 at
   `landform::FLOW_FADE` = 6 blocks past its edge, and faded out inside a lake). The waves ride a two-phase flow map
-  (`FLOW_PERIOD` 4 s) so a current that weakens across space never shears the pattern; flecks thin out and swell crests
-  come in as it weakens, so a river runs into a lake or the sea with no line between flowing and still water.
+  (`FLOW_PERIOD` 4 s) so a current that weakens across space never shears the pattern; flecks thin out as it weakens, so a river runs into a lake or the sea with no line between flowing and still water.
 
 - **Current streaks.** Where the current is on (`fs` > 0) the surface shows thin lanes along the flow (an eighth of a block
   wide, texel-snapped along the flow), each a short dash of lighter water with a fading tail, its own speed, length and
@@ -105,7 +104,7 @@ The finished main pass is copied to `scene_tex`; the water pass binds the depth 
   close under the surface (posts, rocks, figures), rings where a body crosses the surface, cascade streaks on ramps.
   Rivers and lakes above the sea get a softer shore line.
 - Side faces (fall sheets, step faces) and ramps carry cascade streaks running down on the texel grid. Still water
-  shows slow swell crests.
+  has the glare cells and rain rings only (the swell-crest blobs were removed on 13 Dec: soft pale spots in a lattice).
 - `TERRANE_WATER=low` keeps the translucent sheet without the frame copy.
 
 ## Underwater
