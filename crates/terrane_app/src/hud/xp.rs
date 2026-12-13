@@ -427,7 +427,7 @@ fn paint_toast(ctx: &Context, hotbar_panel: Rect, level: u32, age: f32) {
     let c = pos2(hotbar_panel.center().x, title_top - 52.0 - 14.0 * rise);
     let scale = 1.0 + 0.25 * (1.0 - rise);
     // A solid plate behind the words so they read over a bright sky on any GPU.
-    let label = format!("Level {level}");
+    let label = format!("XP Level {level}");
     let tw = plate::measure(&p, &label, look::display_font(28.0)).max(90.0);
     let back = Rect::from_center_size(c + vec2(0.0, -6.0), vec2(tw + 64.0, 64.0));
     // Opaque fill (not the 94% tooltip glass) so the words read at full strength over any sky.
@@ -443,7 +443,7 @@ fn paint_toast(ctx: &Context, hotbar_panel: Rect, level: u32, age: f32) {
         &p,
         c + vec2(0.0, -20.0),
         Align2::CENTER_CENTER,
-        "LEVEL UP",
+        "EXPERIENCE",
         look::display_font(13.0),
         MINT,
         fade,
