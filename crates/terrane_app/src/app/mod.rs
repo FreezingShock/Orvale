@@ -326,7 +326,9 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
 pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
-    let plan = WorldPlan::new(seed);
+    // One plan for the whole launch: the world thread and the app share it. It used to be built three times here
+    // (about 110 ms each on a 4-core box, two of them on the main thread before the window opened).
+    let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN));
     let ground = plan.landmarks[0].ground;
     let settings = Settings::load();
     // The Performance options stand for environment variables the game reads once at start. A variable that is
@@ -344,7 +346,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         seed,
         view,
         settings.effective_leaf_quality(settings.saver_on(on_battery)),
-        None,
+        Some(plan.clone()),
     );
     crate::startup::mark("world_thread");
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
@@ -374,9 +376,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     let music = orvale_core::music::stream::Player::start(&audio, seed);
     let mut app = App {
         seed,
-        terrain: terrane_core::terrain::Terrain {
-            plan: Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN)),
-        },
+        terrain: terrane_core::terrain::Terrain { plan },
         vsync: settings.vsync,
         last_draw: None,
         on_battery,
