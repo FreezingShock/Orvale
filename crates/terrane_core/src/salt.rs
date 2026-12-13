@@ -155,3 +155,9 @@ pub const CACTUS_CELL_X: u64 = 0xC4A1;
 pub const CACTUS_CELL_Z: u64 = 0xC4A2;
 pub const CACTUS_ROLL: u64 = 0xC4A3;
 pub const CACTUS_SHAPE: u64 = 0xC4A4;
+// --- reeds (13 Dec 2026): stands of tall plants along a shore (`reeds.rs`) ---
+pub const REEDS_FIELD: u64 = 0xC4B0;
+pub const REEDS_CELL_X: u64 = 0xC4B1;
+pub const REEDS_CELL_Z: u64 = 0xC4B2;
+pub const REEDS_ROLL: u64 = 0xC4B3;
+pub const REEDS_SHAPE: u64 = 0xC4B4;

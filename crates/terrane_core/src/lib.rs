@@ -8,6 +8,7 @@ pub mod blend;
 pub mod block;
 pub mod bounds;
 pub mod cactus;
+pub mod reeds;
 pub mod camera;
 pub mod camfeel;
 pub mod chamfer;
