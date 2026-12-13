@@ -34,7 +34,7 @@ mod steer;
 
 use look::{Gait, LookKey};
 use terrane_core::anim::Pose;
-use terrane_core::entity::{Body, Drive, Ground, MAX_TICKS, TICK};
+use terrane_core::entity::{ray_box, Body, Drive, Ground, MAX_TICKS, TICK};
 use terrane_core::terrain::Biome;
 
 /// Herds appear when their spot is this close to the player, in blocks (level distance).
@@ -126,6 +126,10 @@ pub struct Def {
     pub xp: u64,
     /// A passive kind bolts when the player comes this close (0: it only runs once hit).
     pub skittish: f32,
+    /// The box a blow or an arrow has to find: wider and taller than the body that collides, so a creature is easy to
+    /// hit. Half width (x and z) and height, from the feet.
+    pub hit_half: f32,
+    pub hit_height: f32,
 }
 
 const SHEEP: Def = Def {
@@ -137,6 +141,8 @@ const SHEEP: Def = Def {
     run: 3.4,
     xp: 2,
     skittish: 0.0,
+    hit_half: 0.55,
+    hit_height: 1.5,
 };
 
 const ZOMBIE: Def = Def {
@@ -148,6 +154,8 @@ const ZOMBIE: Def = Def {
     run: 2.6,
     xp: 8,
     skittish: 0.0,
+    hit_half: 0.5,
+    hit_height: 2.15,
 };
 
 const SKELETON: Def = Def {
@@ -159,18 +167,22 @@ const SKELETON: Def = Def {
     run: 1.7,
     xp: 10,
     skittish: 0.0,
+    hit_half: 0.5,
+    hit_height: 2.15,
 };
 
 /// A hare: small, fragile, and gone the moment a player comes close.
 const HARE: Def = Def {
     name: "Hare",
     health: 8.0,
-    half: 0.22,
-    height: 0.5,
+    half: 0.16,
+    height: 0.4,
     walk: 1.3,
     run: 5.6,
     xp: 1,
     skittish: 7.0,
+    hit_half: 0.42,
+    hit_height: 0.75,
 };
 
 /// A deer: shy, long-legged, and quick over open ground once it runs.
@@ -183,6 +195,8 @@ const DEER: Def = Def {
     run: 5.0,
     xp: 4,
     skittish: 13.0,
+    hit_half: 0.62,
+    hit_height: 2.2,
 };
 
 impl Kind {
@@ -331,6 +345,20 @@ impl Creature {
         };
         c.bleat_in = 6.0 + c.roll() * 14.0;
         c
+    }
+
+    /// The box a blow, an aim or an arrow tests against: a plain box round the feet, bigger than the body.
+    pub fn hitbox(&self) -> [f32; 6] {
+        let d = self.kind.def();
+        let [x, y, z] = self.body.feet;
+        [
+            x - d.hit_half,
+            y,
+            z - d.hit_half,
+            x + d.hit_half,
+            y + d.hit_height,
+            z + d.hit_half,
+        ]
     }
 
     /// A number in 0..1 from the creature's own stream.
@@ -848,7 +876,7 @@ impl Creatures {
             self.list
                 .iter()
                 .filter(|c| c.alive())
-                .map(|c| (c.id, c.body.bounds()))
+                .map(|c| (c.id, c.hitbox()))
                 .collect()
         } else {
             Vec::new()
@@ -1365,7 +1393,11 @@ impl Creatures {
         self.list
             .iter()
             .filter(|c| c.alive())
-            .filter_map(|c| c.body.ray(origin, dir, max).map(|t| (c.id, t)))
+            .filter_map(|c| {
+                ray_box(origin, dir, c.hitbox())
+                    .filter(|&t| t <= max)
+                    .map(|t| (c.id, t))
+            })
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
@@ -1382,12 +1414,12 @@ impl Creatures {
                 let m = c.body.centre();
                 let (dx, dy, dz) = (m[0] - at[0], m[1] - at[1], m[2] - at[2]);
                 let d = (dx * dx + dy * dy + dz * dz).sqrt();
-                let reach = radius + c.body.half;
+                let reach = radius + c.kind.def().hit_half;
                 if d > reach {
                     return None;
                 }
                 let flat = (dx * dx + dz * dz).sqrt();
-                if cone < std::f32::consts::PI && flat > c.body.half {
+                if cone < std::f32::consts::PI && flat > c.kind.def().hit_half {
                     let cos = (dx * fx + dz * fz) / flat;
                     if cos < cone.cos() {
                         return None;
