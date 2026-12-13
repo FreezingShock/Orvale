@@ -523,6 +523,20 @@ fn worker(
     let mut fluid = terrane_core::fluid::Fluid::new();
     // When the next wave of flowing water is due (`fluid::STEP_SECS` after the last one began).
     let mut fluid_at = Instant::now();
+    // Capture aid: `TERRANE_CAPTURE_POUR=x,z[;x,z...]` sets a water source on the ground at each column a few seconds in,
+    // as a bucket would (a bench for the poured-water look; unset in play).
+    let mut capture_pour: Vec<[i32; 2]> = std::env::var("TERRANE_CAPTURE_POUR")
+        .ok()
+        .map(|v| {
+            v.split(';')
+                .filter_map(|c| {
+                    let (x, z) = c.split_once(',')?;
+                    Some([x.trim().parse().ok()?, z.trim().parse().ok()?])
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let started = Instant::now();
     // The world's clock for crops (game ticks since start). Checks run at each multiple of `SCAN_TICKS`, and
     // `grown_to` is the last one, so no period is counted twice and none is skipped.
     let clock = Instant::now();
@@ -602,6 +616,19 @@ fn worker(
         cmds.extend(rx.try_iter());
         // Spend a slice of the flowing-water work, a wave every `fluid::STEP_SECS`, so water creeps out a block at a
         // time. Each changed block re-meshes its chunks; water that lands after a drop splashes.
+        if !capture_pour.is_empty() && started.elapsed() > Duration::from_secs(6) {
+            for [x, z] in std::mem::take(&mut capture_pour) {
+                let mut y = 200;
+                while y > 1 && world.get_block(x, y - 1, z) == AIR {
+                    y -= 1;
+                }
+                let at = [x, y, z];
+                world.set_block(x, y, z, terrane_core::block::Block::Water as BlockId);
+                fluid.touch(at);
+                remesh(&mut sent, at);
+                dirty = true;
+            }
+        }
         if fluid.in_wave() == 0 && Instant::now() >= fluid_at && fluid.advance() {
             fluid_at = Instant::now() + Duration::from_secs_f32(terrane_core::fluid::STEP_SECS);
         }
@@ -1699,7 +1726,9 @@ fn use_on(
             let mut t = 0.0_f32;
             while t <= along {
                 let cell = [0, 1, 2].map(|a| (eye[a] + dir[a] * t).floor() as i32);
-                if terrane_core::block::is_water(world.get_block(cell[0], cell[1], cell[2])) {
+                // Only a source fills a bucket, as in Minecraft: flowing water is not scooped (it would only run back).
+                let here = world.get_block(cell[0], cell[1], cell[2]);
+                if terrane_core::block::is_water(here) && !terrane_core::block::is_flow(here) {
                     world.set_block(cell[0], cell[1], cell[2], AIR);
                     remesh(sent, cell);
                     return Some(cell);

@@ -82,10 +82,14 @@ pub fn water_vertices(
     // 2-block step where a river meets the sea, for A/B shots).
     static RAMP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let ramp_on = *RAMP.get_or_init(|| std::env::var("TERRANE_WATER_RAMP").as_deref() != Ok("off"));
-    let ramps: Vec<u32> = if ramp_on && ramps.len() == quads.len() {
+    let poured_of = |q: u64| (q >> terrane_core::mesh::POURED_BIT) & 1 == 1;
+    let ramps: Vec<u32> = if ramps.len() != quads.len() {
+        vec![NO_RAMP; quads.len()]
+    } else if ramp_on {
         ramps.to_vec()
     } else {
-        vec![NO_RAMP; quads.len()]
+        // Poured water's ramp word is its own corner heights, not a ramp to other water: it stays.
+        quads.iter().zip(ramps).map(|(&q, &r)| if poured_of(q) { r } else { NO_RAMP }).collect()
     };
     let (quads, corners, depths, ramps) = if merge {
         merge_open_tops(
@@ -122,7 +126,10 @@ pub fn water_vertices(
         // cells reach the top, so their quads are unchanged. Only vertices at the top of the cell move.
         let cell_y = base[1] - if d == 1 && face % 2 == 0 { 1.0 } else { 0.0 };
         let block = ((q >> 32) & 0xffff) as BlockId;
-        let surface = terrane_core::block::water_surface(block);
+        // Poured water (a bucket's): the ramp word holds its corner heights, so the cell's own top is its full height,
+        // and the depth word its way down the water level at each corner (`mesh::pour_water`).
+        let poured = poured_of(q) && field_look();
+        let surface = if poured { 1.0 } else { terrane_core::block::water_surface(block) };
         // 64 in blue when the cell's own seabed is one block down. That flag marks the outer ring of the shallows for
         // the offshore foam, which must stay on whole cells (see water.wgsl).
         let ring: u8 = if (q >> 48) & 255 == 1 { 64 } else { 0 };
@@ -136,7 +143,11 @@ pub fn water_vertices(
         // or the sea and the flowing look blends into the still one with no line between them. The way is the
         // quad's, from its middle (or its strongest corner, on a quad at the fade's edge).
         let mut corner_flow = [0u8; 4];
-        let flow_code = flow_at.filter(|_| face == 2 && high).and_then(|at| {
+        // The way per corner (`TERRANE_WATER_FIELD`): each corner carries its own angle, so the flow is one smooth field
+        // across the face and the faces around it, not one flat angle per face.
+        let mut corner_code = [0u8; 4];
+        let field = field_look();
+        let flow_code = flow_at.filter(|_| face == 2 && high && !poured).and_then(|at| {
             // The quad's size along x and z (a top face runs `w` along z and `h` along x).
             let mut ext = [0.0f32; 3];
             ext[u] = w;
@@ -149,6 +160,9 @@ pub fn water_vertices(
                 let (a, b) = ((c & 1) as f32, (c >> 1) as f32);
                 if let Some(f) = at(wx(a), wz(b)) {
                     *slot = (f.2 * 3.0).round().clamp(0.0, 3.0) as u8;
+                    if f.2 > 0.0 {
+                        corner_code[c] = angle_code(f.0, f.1);
+                    }
                     if f.2 > best {
                         best = f.2;
                         way = Some(f);
@@ -159,11 +173,22 @@ pub fn water_vertices(
             if corner_flow == [0; 4] {
                 return None;
             }
-            let a = dz.atan2(dx).rem_euclid(std::f32::consts::TAU);
-            Some(1 + ((a / std::f32::consts::TAU * 254.0).round() as u8).min(253))
+            let code = angle_code(dx, dz);
+            for slot in corner_code.iter_mut().filter(|s| **s == 0) {
+                *slot = code;
+            }
+            Some(code)
         });
         if flow_code.is_none() {
             corner_flow = [0; 4];
+        }
+        if poured && face == 2 {
+            // Poured water: strength 0-3 in bits 6-7 and angle in 64 steps in bits 0-5, per corner.
+            for c in 0..4 {
+                let b = (corner_depth >> (8 * c)) & 255;
+                corner_flow[c] = (b >> 6) as u8;
+                corner_code[c] = 1 + (((b & 63) as f32 / 64.0 * 254.0).round() as u8).min(253);
+            }
         }
         let corner = |a: f32, b: f32| {
             let mut p = base;
@@ -184,7 +209,7 @@ pub fn water_vertices(
             // Only a part-full surface cell shrinks its sides. A full cell (a falling column's sheet over the pool at
             // a fall's foot) keeps its walls: dropping them opened a hole down to the bed, where the pool has no top
             // of its own under the falling water.
-            if byte != 255 && ((d == 1 && top) || (d != 1 && surface < 0.99)) {
+            if byte != 255 && ((d == 1 && top) || (d != 1 && (surface < 0.99 || poured))) {
                 let drop = cell_y - 1.0 + byte as f32 / 16.0;
                 // A side face never sinks under its own cell: the cells below keep their walls, so no gap opens.
                 p[1] = if d != 1 { p[1].min(drop.max(cell_y)) } else { p[1].min(drop) };
@@ -192,11 +217,20 @@ pub fn water_vertices(
             let land = (packed >> (4 * c)) & 15;
             let deeper = (packed >> (16 + 4 * c)) & 15;
             let depth = ((corner_depth >> (8 * c)) & 255) as u8;
+            let red = if poured {
+                // Poured water: its way at this corner on the high path; the low path reads a fixed depth.
+                if high { corner_code[c as usize] } else { 4 }
+            } else if field && corner_code[c as usize] != 0 {
+                corner_code[c as usize]
+            } else {
+                flow_code.unwrap_or(if high { 0 } else { depth })
+            };
             let color = [
                 // The high path never reads the depth (it measures it per pixel), so still water carries 0 there.
-                flow_code.unwrap_or(if high { 0 } else { depth }),
+                red,
                 (land.min(4) * 12) as u8 + 64 * lamp,
-                (deeper.min(4) * 12) as u8 + ring,
+                // Bit 7 of blue marks poured water (water.wgsl).
+                (deeper.min(4) * 12) as u8 + ring + if poured { 128 } else { 0 },
                 alpha + 64 * corner_flow[c as usize],
             ];
             Vertex {
@@ -349,6 +383,20 @@ struct Params {
 pub fn rain_rings_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("TERRANE_WATER_RAIN").as_deref() != Ok("off"))
+}
+
+/// A flow's way as one byte of the red channel: 1 + its angle in 254 steps (0 is still water).
+fn angle_code(dx: f32, dz: f32) -> u8 {
+    let a = dz.atan2(dx).rem_euclid(std::f32::consts::TAU);
+    1 + ((a / std::f32::consts::TAU * 254.0).round() as u8).min(253)
+}
+
+/// The flow field and the poured-water look: the way is one smooth field (an angle at every corner, streaks snapped to
+/// 32 lane directions), and water from a bucket is a body of its own. `TERRANE_WATER_FIELD=off` brings back the old flat
+/// angle per face and the old bucket look (the mesher's `TERRANE_WATER_POUR=off` is the same switch for the shapes).
+pub fn field_look() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_WATER_FIELD").as_deref() != Ok("off"))
 }
 
 /// Current streaks (water-tinted dashes along the flow) instead of white flecks; `TERRANE_WATER_STREAKS=off` for the old look.
@@ -733,7 +781,7 @@ impl Renderer {
                 self.lens[0],
                 self.lens[1],
                 if rain_rings_on() { 1.0 } else { 0.0 },
-                0.0,
+                if field_look() { 1.0 } else { 0.0 },
             ],
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
