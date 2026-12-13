@@ -30,6 +30,14 @@ How water is meshed and drawn. Code: `terrane_core/src/mesh.rs` (`water_quads`, 
   (`FLOW_PERIOD` 4 s) so a current that weakens across space never shears the pattern; flecks thin out and swell crests
   come in as it weakens, so a river runs into a lake or the sea with no line between flowing and still water.
 
+- **Current streaks.** Where the current is on (`fs` > 0) the surface shows thin lanes along the flow (an eighth of a block
+  wide, texel-snapped along the flow), each a short dash of lighter water with a fading tail, its own speed, length and
+  phase, a slow sideways sway; they thin with the current's strength and with distance. Colour is the water's own
+  colour lifted toward pale aqua, not white foam; cascades on ramps and fall faces use the same tint with a little white.
+  Open sea and lakes carry no current (`river_current` is 0 there) so they get none. Coast foam is unchanged.
+  `TERRANE_WATER_STREAKS=off` brings the old white flecks back (`Params.t.w`). Presets `water_river`, `water_river_low`,
+  `water_lake`, `water_ocean` (seed 7); a filmstrip is the same pose shot repeatedly with `TERRANE_CAPTURE_HOLD`.
+
 ## Flowing water and buckets
 
 - Rules in `terrane_core/src/fluid.rs`. Water resting on something feeds only the sides with the shortest way (within
