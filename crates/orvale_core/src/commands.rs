@@ -192,6 +192,11 @@ const SUMMON_ARGS: &[ArgSpec] = &[
         kind: Arg::Whole,
         optional: true,
     },
+    ArgSpec {
+        name: "level",
+        kind: Arg::Whole,
+        optional: true,
+    },
 ];
 const SPEED_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "multiplier",
@@ -462,10 +467,12 @@ pub enum Action {
     ClearEnchants,
     /// Set the player's XP to the start of this level.
     XpLevel(u32),
-    /// Put `count` creatures of the kind named `kind` down in front of the player.
+    /// Put `count` creatures of the kind named `kind` down in front of the player, at `level` if given (hostiles
+    /// only; otherwise the level of the ground they stand on).
     Summon {
         kind: String,
         count: u32,
+        level: Option<u8>,
     },
     /// Set how fast the player runs on foot, or show it when None. Flying is not changed.
     Speed(Option<f64>),
@@ -554,18 +561,26 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
         ("summon", [Value::Choice(kind)]) => Action::Summon {
             kind: kind.to_string(),
             count: 1,
+            level: None,
         },
-        ("summon", [Value::Choice(kind), Value::Whole(n)]) => {
-            if !(1..=SUMMON_MAX).contains(n) {
+        ("summon", [Value::Choice(kind), Value::Whole(n)]) => Action::Summon {
+            kind: kind.to_string(),
+            count: summon_count(*n)?,
+            level: None,
+        },
+        ("summon", [Value::Choice(kind), Value::Whole(n), Value::Whole(lv)]) => {
+            let (min, max) = (crate::creatures::level::MIN, crate::creatures::level::MAX);
+            if !(u64::from(min)..=u64::from(max)).contains(lv) {
                 return Err(Error::Bad {
-                    arg: "count",
-                    text: n.to_string(),
-                    want: format!("from 1 to {SUMMON_MAX}"),
+                    arg: "level",
+                    text: lv.to_string(),
+                    want: format!("from {min} to {max}"),
                 });
             }
             Action::Summon {
                 kind: kind.to_string(),
-                count: *n as u32,
+                count: summon_count(*n)?,
+                level: Some(*lv as u8),
             }
         }
         ("speed", []) => Action::Speed(None),
@@ -632,6 +647,17 @@ fn give_count(n: u64) -> Result<u32, Error> {
     }
 }
 
+fn summon_count(n: u64) -> Result<u32, Error> {
+    if !(1..=SUMMON_MAX).contains(&n) {
+        return Err(Error::Bad {
+            arg: "count",
+            text: n.to_string(),
+            want: format!("from 1 to {SUMMON_MAX}"),
+        });
+    }
+    Ok(n as u32)
+}
+
 fn enchant_level(n: u64) -> Result<u8, Error> {
     u8::try_from(n).map_err(|_| Error::Bad {
         arg: "level",
@@ -692,6 +718,29 @@ mod tests {
             parse_line("/gamemode Survival"),
             Ok(Action::GameMode(GameMode::Survival))
         );
+    }
+
+    #[test]
+    fn summon_takes_an_optional_level() {
+        assert_eq!(
+            parse_line("/summon skeleton 2 30"),
+            Ok(Action::Summon {
+                kind: "skeleton".into(),
+                count: 2,
+                level: Some(30)
+            })
+        );
+        assert_eq!(
+            parse_line("/summon zombie"),
+            Ok(Action::Summon {
+                kind: "zombie".into(),
+                count: 1,
+                level: None
+            })
+        );
+        assert!(parse_line("/summon zombie 1 0").is_err());
+        assert!(parse_line("/summon zombie 1 101").is_err());
+        assert!(parse_line("/summon zombie 13").is_err());
     }
 
     #[test]

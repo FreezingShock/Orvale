@@ -373,10 +373,12 @@ impl App {
                 self.profile.xp.total = orvale_core::gameplay::xp::total_for(level);
                 self.say(now, format!("XP level set to {level}."));
             }
-            Action::Summon { kind, count } => match self.summon_creatures(&kind, count) {
-                Ok(n) => self.say(now, format!("Summoned {n} {kind}.")),
-                Err(e) => self.chat.log.push(Kind::Error, e, now),
-            },
+            Action::Summon { kind, count, level } => {
+                match self.summon_creatures(&kind, count, level) {
+                    Ok(n) => self.say(now, format!("Summoned {n} {kind}.")),
+                    Err(e) => self.chat.log.push(Kind::Error, e, now),
+                }
+            }
             Action::Speed(None) => {
                 let s = coord::tidy(f64::from(self.cheat_speed));
                 self.say(now, format!("Running speed is {s}x."));
