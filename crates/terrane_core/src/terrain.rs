@@ -928,14 +928,105 @@ pub fn sea_drop(h: f32) -> f32 {
 /// before any chunk exists. The water test (`< SEA`) is the same as the terrain's, because the shore profile never
 /// moves a height across the sea.
 pub fn coarse_height(seed: u64, x: f32, z: f32) -> f32 {
+    inland_fill(
+        seed,
+        x,
+        z,
+        offshore(seed, x, z, base_parts(seed, x, z).h),
+        DIP_MAX,
+    )
+}
+
+/// `coarse_height` before `inland_fill`: the ground the open-sea test looks along.
+fn coarse_raw(seed: u64, x: f32, z: f32) -> f32 {
     offshore(seed, x, z, base_parts(seed, x, z).h)
+}
+
+/// Inland dips up to this deep under the sea fill to dry ground (`inland_fill`); deeper ones stay sea-level pools.
+const DIP_MAX: f32 = 6.0;
+/// The drainage network sees every inland dip up to this deep as filled (`drain_height`), so a river runs on through
+/// a deeper pool to the real sea instead of ending in it.
+const DRAIN_DIP_MAX: f32 = 40.0;
+/// Spacing of the grid the open-sea test is decided on (`open_sea_at`), in blocks.
+const DIP_GRID: i32 = 8;
+/// Distances along each ray that must all be under the sea for open water (`open_sea_at`).
+const DIP_RAY: [f32; 3] = [24.0, 64.0, 128.0];
+/// Rays the open-sea test casts.
+const DIP_DIRS: usize = 12;
+
+/// Whether `TERRANE_INLAND_FILL=off` leaves inland ground under the sea's level flooded (A/B for the look).
+fn inland_fill_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_INLAND_FILL").is_none_or(|v| v != "off"))
+}
+
+/// Inland ground a little under the sea's level with no open sea beyond it stands just over the sea instead, so a
+/// dip in low country is a dry flat, not a round pool of sea water a river runs through (13 Dec 2026, seed 7 near
+/// -330,780; Nate chose the fill). Ground deeper than `DIP_MAX` and anything joined to open water keep the sea.
+fn inland_fill(seed: u64, x: f32, z: f32, h: f32, max: f32) -> f32 {
+    if h >= SEA as f32 || h < SEA as f32 - max || !inland_fill_on() {
+        return h;
+    }
+    // Blended between the four grid corners round the column, so where a dip opens to the sea the ground eases
+    // from the flat down into the water instead of stepping at a cell edge.
+    let (fx, fz) = (x / DIP_GRID as f32, z / DIP_GRID as f32);
+    let (gx, gz) = (fx.floor() as i32, fz.floor() as i32);
+    let (tx, tz) = (fx - gx as f32, fz - gz as f32);
+    let o = |i: i32, j: i32| f32::from(u8::from(open_sea_at(seed, gx + i, gz + j)));
+    let open = (o(0, 0) * (1.0 - tx) + o(1, 0) * tx) * (1.0 - tz)
+        + (o(0, 1) * (1.0 - tx) + o(1, 1) * tx) * tz;
+    if open >= 1.0 {
+        return h;
+    }
+    // Deeper dips fill less, fading out over the last 4 blocks to `max`, so there is no cliff at that depth.
+    let shallow = smoothstep(SEA as f32 - max, SEA as f32 - max + 4.0, h);
+    let lifted = SEA as f32 + 0.5;
+    h + (lifted - h) * (1.0 - open) * shallow
+}
+
+type DipMemo = HashMap<(i32, i32, u64), bool, std::hash::BuildHasherDefault<MemoHasher>>;
+thread_local! {
+    /// Open-sea answers per `DIP_GRID` grid point, keyed by (cell x, cell z, seed).
+    static DIP_MEMO: RefCell<DipMemo> = RefCell::new(DipMemo::default());
+}
+
+/// Whether the `DIP_GRID` grid point (gx, gz) lies on open sea: along at least one of `DIP_DIRS` rays from it the
+/// ground is under the sea at every `DIP_RAY` distance. A pond a few dozen blocks across fails every ray; a shore,
+/// a bay or an estuary opens to the sea along one. Decided per cell, from the seed alone, so every chunk agrees.
+fn open_sea_at(seed: u64, gx: i32, gz: i32) -> bool {
+    let key = (gx, gz, seed);
+    if let Some(v) = DIP_MEMO.with(|m| m.borrow().get(&key).copied()) {
+        return v;
+    }
+    let (cx, cz) = ((gx * DIP_GRID) as f32, (gz * DIP_GRID) as f32);
+    let open = (0..DIP_DIRS).any(|k| {
+        let a = k as f32 * std::f32::consts::TAU / DIP_DIRS as f32;
+        let (ux, uz) = (a.cos(), a.sin());
+        DIP_RAY
+            .iter()
+            .all(|&r| coarse_raw(seed, cx + ux * r, cz + uz * r) < SEA as f32)
+    });
+    DIP_MEMO.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() >= 1 << 16 {
+            m.clear();
+        }
+        m.insert(key, open);
+    });
+    open
 }
 
 /// The ground height the drainage network reads at (x, z): the land as `shape` sees it before rivers and lakes,
 /// including the landform extra and the shore's slope, so a node near the coast is as high as the coast really is.
 pub fn drain_height(seed: u64, x: f32, z: f32) -> f32 {
     let b = base_parts(seed, x, z);
-    shore_profile(offshore(seed, x, z, b.h + b.extra))
+    shore_profile(inland_fill(
+        seed,
+        x,
+        z,
+        offshore(seed, x, z, b.h + b.extra),
+        DRAIN_DIP_MAX,
+    ))
 }
 
 /// How strongly a river cuts at (x, z), 0..=1, before the height gate in `landform::carve_river`. Exposed for the
@@ -1053,7 +1144,7 @@ impl Terrain {
             smoothstep(3.0, 12.0, td)
         };
         let mut h = base + extra * keep;
-        h = offshore(seed, x, z, h);
+        h = inland_fill(seed, x, z, offshore(seed, x, z, h), DIP_MAX);
         let a = h - SEA as f32;
         let in_span = a > landform::RIVER_SPAN.0 && a < landform::RIVER_SPAN.1;
         let floor_cap = if valleys_on() {

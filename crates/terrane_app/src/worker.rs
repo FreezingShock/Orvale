@@ -1521,6 +1521,12 @@ fn drop_unsupported(
         remesh(sent, at);
         fell.push((orvale_core::cactus::id(), at));
     }
+    // The same for sugarcane.
+    for at in orvale_core::sugarcane::stacked_above(cell, &mut |x, y, z| world.get_block(x, y, z)) {
+        world.set_block(at[0], at[1], at[2], AIR);
+        remesh(sent, at);
+        fell.push((orvale_core::sugarcane::id(), at));
+    }
     let leaning = model::dependents(cell, |p| world.get_block(p[0], p[1], p[2]));
     if let Some(door) = orvale_core::door_edits::fall(world, &mut |c| remesh(sent, c), cell) {
         fell.push(door);
@@ -1599,6 +1605,18 @@ fn place_block(
         remesh(sent, lo);
         remesh(sent, hi);
         return Some(lo);
+    }
+    // Sugarcane goes on a cane, or on sand, dirt or grass with water beside the ground block.
+    if orvale_core::sugarcane::is_cane(block) {
+        if cell[1] < 1
+            || !may_place(world, cell, block)
+            || !orvale_core::sugarcane::may_stand(cell, &mut |x, y, z| world.get_block(x, y, z))
+        {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], block);
+        remesh(sent, cell);
+        return Some(cell);
     }
     // A sign goes on a wall or on the ground, its writing toward the player.
     if let Some((wood, _)) = orvale_core::signs::sign_of(block) {
