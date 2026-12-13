@@ -120,6 +120,7 @@ struct Site {
     cap: f32,
     wall: f32,
     flat: f32,
+    mountains: f32,
 }
 
 /// The valley character at node (i, j): open, shallow valleys on the lowland, 15 to 35 blocks deep in the hills and
@@ -139,6 +140,7 @@ fn site(seed: u64, i: i32, j: i32) -> Site {
         cap,
         wall,
         flat: 1.0 - alt,
+        mountains,
     };
     MEMOS.with(|m| remember(&mut m.borrow_mut().site, key, v))
 }
@@ -454,6 +456,11 @@ fn graded_level(seed: u64, i: i32, j: i32, d: Down, below: f32) -> f32 {
     let graded = (below + graded_slope(a) * dist).min(h - MIN_INCISION);
     let pinned = h - cap_at(seed, i, j, a);
     let mut l = graded.max(pinned).min(sea_cap(seed, i, j)).max(below);
+    // A side valley hanging over a deeper main valley: its stream holds up to 14 blocks over the main river where they
+    // meet and comes down in one fall (`Seg::hang`). Everything upstream grades up from the raised level.
+    if let Some(lift) = hang_lift(seed, i, j, d, below, h) {
+        l = l.max(below + lift);
+    }
     // A pit whose river cuts out through the rim of its hollow: where the cut would be deeper than `BREACH_MAX`, the
     // hollow fills to a lake instead, its water that far under the pass, and the river leaves it through a notch.
     if slope_down(seed, i, j) == Down::Pit {
@@ -470,6 +477,41 @@ fn graded_level(seed: u64, i: i32, j: i32, d: Down, below: f32) -> f32 {
         l = l.min(sea_cap(seed, i, j)).max(below);
     }
     l
+}
+
+/// Share of the eligible mountain junctions (`hang_lift`) where the side valley hangs: a few falls per range.
+const HANG_CHANCE: f32 = 0.8;
+/// Height range of a hanging valley's fall, in blocks.
+const HANG_FALL: (f32, f32) = (4.0, 14.0);
+/// A side stream hangs only where the river it joins drains at least this many times as many nodes.
+const HANG_RATIO: u16 = 3;
+/// A hanging valley needs at least this much valley depth above its node (`Site::cap`).
+const HANG_CAP: f32 = 11.0;
+
+/// How far node (i, j)'s stream stands over the river it joins, when its valley hangs over that river's valley: a
+/// stream (not a great river) joining a river at least `HANG_RATIO` times its size, in the mountains or dry high
+/// country, on a seeded share of such junctions. The lift is 4 to 14 blocks (a 16-block fall at most once the water rounds to its steps), never more than the ground allows (the
+/// bed stays `MIN_INCISION` under it). `None` where the valley meets the river at its level.
+fn hang_lift(seed: u64, i: i32, j: i32, d: Down, below: f32, h: f32) -> Option<f32> {
+    let Down::To(ni, nj) = d else { return None };
+    let a = acc(seed, i, j);
+    if !(STREAM_ACC..GREAT_ACC).contains(&a) || acc(seed, ni, nj) < a.saturating_mul(HANG_RATIO) {
+        return None;
+    }
+    let s = site(seed, i, j);
+    if s.cap < HANG_CAP || s.mountains < 0.25 && s.wall < 1.2 {
+        return None;
+    }
+    if rand(seed ^ salt::RIVER_HANG, i, j) >= HANG_CHANCE {
+        return None;
+    }
+    let want = lerp(
+        HANG_FALL.0,
+        HANG_FALL.1,
+        rand(seed ^ salt::RIVER_HANG_HEIGHT, i, j),
+    );
+    let lift = want.min(h - MIN_INCISION - below);
+    (lift >= HANG_FALL.0).then_some(lift)
 }
 
 /// A filled hollow's lake radius: as wide as the hollow the water fills (the nodes under its pass), so the lake stays
@@ -599,6 +641,8 @@ struct Seg {
     wall: f32,
     /// A steep stretch's water comes down in this many equal falls with flat pools between (0: a smooth slope).
     steps: u8,
+    /// A hanging side valley: the water holds its level to `HANG_AT` along the way, then drops in one fall.
+    hang: bool,
     /// Length of the segment, in blocks.
     len: f32,
     /// Bounding box of the points, grown by how far the river can shape the land.
@@ -761,13 +805,26 @@ fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
     let drop = level(seed, i, j) - level(seed, ni, nj);
     // A river leaving a lake holds the lake's level for the first half of its way out, so its banks keep the lake in.
     let from_lake = features_lake_pit(seed, i, j);
-    let steps = if wet && (drop > STEP_SLOPE * len || from_lake) {
+    let hang = wet
+        && hang_lift(
+            seed,
+            i,
+            j,
+            down(seed, i, j),
+            level(seed, ni, nj),
+            node(seed, i, j).2,
+        )
+        .is_some();
+    let steps = if hang {
+        0
+    } else if wet && (drop > STEP_SLOPE * len || from_lake) {
         (drop / FALL_STEP).ceil().max(1.0) as u8
     } else {
         0
     };
     Seg {
         steps,
+        hang,
         len,
         inv_l2: std::array::from_fn(|k| {
             let (dx, dz) = (pts[k + 1].0 - pts[k].0, pts[k + 1].1 - pts[k].1);
@@ -894,6 +951,9 @@ const LIP: f32 = 3.0;
 /// The water level at `t` (0..=1) along a segment: a straight slope, or for a steep stretch flat pools with `steps`
 /// equal falls between them, the falls evenly spaced. Exact at both ends, so neighbouring segments meet.
 fn seg_level(s: &Seg, t: f32) -> f32 {
+    if s.hang {
+        return if t < HANG_AT { s.level.0 } else { s.level.1 };
+    }
     if s.steps == 0 {
         return lerp(s.level.0, s.level.1, t);
     }
@@ -902,6 +962,9 @@ fn seg_level(s: &Seg, t: f32) -> f32 {
     let k = (t * n + 0.5).floor().clamp(0.0, n);
     lerp(s.level.0, s.level.1, k / n)
 }
+
+/// Where along a hanging valley's last segment its fall stands: close to the main river, at the lip of its valley.
+const HANG_AT: f32 = 0.8;
 
 /// Distance from (x, z) to a segment's middle line, where along it (0..=1) the nearest point lies, and the unit
 /// direction of the line there (segments run downstream, from a node to the node it drains into).
@@ -1016,8 +1079,19 @@ pub fn sample(seed: u64, x: f32, z: f32, cap: f32) -> ([Option<Near>; 2], f32) {
             }
         }
     }
+    // A channel never sits in another river's valley far under its own water: where two rivers run side by side at
+    // different levels, the higher one keeps its banks and the lower valley stops at them (the higher water stood as a
+    // wall over the lower floor).
+    for n in out.iter().flatten() {
+        if n.d < n.half + CHANNEL_KEEP {
+            floor = floor.max(n.level + crate::landform::BANK);
+        }
+    }
     (out, if floor < cap { floor } else { f32::MAX })
 }
+
+/// Blocks past a channel's edge where the valley floor stays at the channel's banks (`sample`).
+const CHANNEL_KEEP: f32 = 4.0;
 
 /// The strongest pit lake at (x, z): its strength (0..=1), centre, radius and water level, and the roll that says
 /// whether it exists (`terrain::lake_allowed`).

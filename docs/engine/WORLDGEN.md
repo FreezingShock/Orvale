@@ -70,6 +70,14 @@ every lake. `memory/decisions/2026/2026-12-07-drainage-rivers.md` has the causes
   node's ground, at most `Site::cap` under it (4 in lowlands, about 22 in mountains, up to 60 in dry high country).
   The river below always stays lower, so water never runs uphill. A steep wet stretch steps down in pools with falls of
   up to 6 (`seg_level`, `FALL_STEP`).
+- Hanging valleys (13 Dec 2026, `memory/decisions/2026/2026-12-13-hanging-falls.md`): where a stream joins a river
+  that drains at least 3 times as many nodes, in the mountains or steep dry country with a valley at least 11 deep,
+  80% of those junctions lift the stream 4 to 14 blocks over the river (`hang_lift`, never above 2.5 under the node's
+  ground). The segment stays at the lifted level to 80% of its length and drops there as one fall (`HANG_AT`); it has
+  no pool steps. About 11 to 14 per 3.2 km square on seeds 7 and 2026. `gen::FALL_MAX` (16) caps a drawn fall.
+  `sample` keeps a bank beside a higher channel within 4 blocks (`CHANNEL_KEEP`), so a stream high beside another
+  river's lower valley is not drowned into it; a lake rim beside a river more than a step lower stays dry for 4 blocks
+  (`LAKE_DAM`, rim only).
 - Valleys: every segment, wet or dry, has a floor at its bed plus a bank, flat across a plain that widens in the
   lowlands, then rising `Site::wall` per block (0.6 to 2.7, steepest in dry country). `sample` returns the lowest floor
   and `landform::carve_valley` cuts the land down to it with a rounded rim (`VALLEY_ROUND`), never taking dry land under

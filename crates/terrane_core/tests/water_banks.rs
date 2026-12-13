@@ -7,7 +7,7 @@ use terrane_core::{gen::Generator, plan::WorldPlan, terrain::WATER_STEP};
 /// The most two side-by-side water surfaces may differ: a steep river comes down in falls of up to
 /// `rivernet::FALL_STEP` (rounded to whole water steps), the tallest `gen::add_falls` draws as flowing water (12 Dec
 /// 2026; before, 2 water steps).
-const MAX_JUMP: i32 = 8;
+const MAX_JUMP: i32 = 16;
 
 /// Checks the `n` by `n` square of columns centred on (cx, cz). Returns how many wet columns it saw.
 fn check(seed: u64, cx: i32, cz: i32, n: i32) -> usize {

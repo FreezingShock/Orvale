@@ -486,6 +486,10 @@ const LAKE_RIM_FULL: f32 = 0.06;
 const LAKE_SPAWN_CLEAR: f32 = 170.0;
 /// Blocks past the spawn plaza's blend over which mountain valleys fade in (`shape`).
 const SPAWN_VALLEY_FADE: f32 = 160.0;
+/// A lake keeps a dry dam this many blocks wide beside a river that runs past it far under its level (`shape`).
+const LAKE_DAM: f32 = 4.0;
+/// Only the lake rim (strength under this) is dammed; a river inside the lake body keeps the lake flat.
+const LAKE_DAM_RIM: f32 = 0.3;
 /// Two channel edges closer than this to a column, at one level, take the ground between them under water.
 const MERGE_PAST: f32 = 3.0;
 
@@ -939,6 +943,9 @@ impl Terrain {
         let mut water_near = SEA;
         let mut lake_top = None;
         let mut lake_w = 0.0f32;
+        // The water and ground before a lake touched this column: a river running past a lake far under its level
+        // takes them back (see the rivers below).
+        let mut before_lake = None;
         // Lakes: low ground round the basin rises to a rim a little over the water, then the basin sinks to a few
         // blocks under the lake's level, so the shore is soft and follows the basin, not every dip in the land. A
         // trail keeps its ground, so it crosses on a causeway.
@@ -967,6 +974,7 @@ impl Terrain {
                     h = raised.min(raised + (bed - raised) * smoothstep(0.1, 1.0, l));
                     // The outer ring, where the rim is still rising, holds no water: a lake's water stands only inside
                     // its full rim, even where the land round it lies lower than the lake (a river valley beside it).
+                    before_lake = Some((water, water_near, raised));
                     if l >= LAKE_RIM_FULL {
                         water = water.max(top);
                         water_near = water_near.max(top);
@@ -1010,6 +1018,22 @@ impl Terrain {
                 let past = holding(&cut).map_or(f32::MAX, |c| c.past);
                 let join = smoothstep(0.15, 0.35, lake_w) * (1.0 - smoothstep(2.0, 8.0, past));
                 carved -= (carved - (lake_top.unwrap_or(0.0).floor() - 1.0)).max(0.0) * join;
+            }
+            // A river running past a lake well under its level (not into it) keeps its own water, and the lake keeps a
+            // dry dam beside its channel, its rim's height: the lake's water stood straight over the river as a wall.
+            if let (Some(lake), Some((w0, wn0, rim)), Some(c)) =
+                (lake_top, before_lake, holding(&cut))
+            {
+                if water_top(c.level) + 1 < water_top(lake)
+                    && c.past < LAKE_DAM
+                    && lake_w < LAKE_DAM_RIM
+                {
+                    water = w0;
+                    water_near = wn0.max(water_top(lake));
+                    if c.channel <= 0.0 {
+                        carved = carved.max(rim.max(water_top(lake) as f32 + 1.5));
+                    }
+                }
             }
             if let Some(c) = holding(&cut) {
                 // Inside a lake its own flat level stands; a river running in meets it there.
@@ -1340,7 +1364,12 @@ impl Terrain {
                 Biome::Highland => Block::Gravel,
                 _ => Block::Dirt,
             }
-        } else if slope >= if biome == Biome::Desert { DESERT_CLIFF_SLOPE } else { CLIFF_SLOPE }
+        } else if slope
+            >= if biome == Biome::Desert {
+                DESERT_CLIFF_SLOPE
+            } else {
+                CLIFF_SLOPE
+            }
             && !(biome == Biome::Snow && slope < 5 && above > 30)
         {
             // A steep bank is stone at the shore, and stone or dark stone further up. Snow holds on the
