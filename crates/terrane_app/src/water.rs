@@ -763,8 +763,18 @@ impl Renderer {
             })
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        near.truncate(max);
-        near.into_iter().map(|(_, f)| f).collect()
+        // A wide sheet has a foot in every column; without spacing the nearest step's feet took every slot and a
+        // second fall a little further off threw nothing. Keep feet at least 2.5 blocks apart.
+        let mut out: Vec<[f32; 4]> = Vec::with_capacity(max);
+        for (_, f) in near {
+            if out.len() >= max {
+                break;
+            }
+            if out.iter().all(|o| (o[0] - f[0]).powi(2) + (o[1] - f[1]).powi(2) + (o[2] - f[2]).powi(2) > 6.25) {
+                out.push(f);
+            }
+        }
+        out
     }
 
     /// Whether any water chunk is drawn this frame (inside the frustum and revealed).
