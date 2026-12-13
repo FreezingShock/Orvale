@@ -17,3 +17,6 @@
 ## Next
 - Add the recipe 1 `orvale:bone` -> 3 bone meal (marked TODO(bone) in gameplay/data.rs) once the bestiary PR puts `orvale:bone` on main, plus the Collections/rarity/source rows for bone there. Until then bone meal is creative-only.
 - Compost bin (rotten flesh to bone meal) is Nate's list item 8, not built.
+
+## Update
+- Bone recipe added after `orvale:bone` landed (#1305): 1 bone -> 3 bone meal. Bone meal is now survival-obtainable.
