@@ -39,6 +39,8 @@ pub struct Gait {
     pub at_feet: BlockId,
     /// How much armour is worn, 0 (none) to 1 (all four pieces).
     pub armour: f32,
+    /// The foot is in a rain puddle (the weather's puddle query): adds a small splash to the step.
+    pub puddle: bool,
 }
 
 /// One sound to play: the sound, its level against the World slider (1 is as made), and its pan from -1 (left) to 1
@@ -228,6 +230,12 @@ impl Footsteps {
                 gain: weight,
                 pan,
             });
+        } else if g.puddle {
+            out.push(Cue {
+                sound: Sound::Puddle,
+                gain: weight,
+                pan,
+            });
         }
         if g.armour > 0.0 {
             out.push(Cue {
@@ -328,6 +336,12 @@ mod tests {
         g.armour = 0.0;
         let cues = run(&mut Footsteps::new(), g, 0.15);
         assert!(cues.iter().any(|c| c.sound == Sound::Wade));
+        // A puddle adds its own small splash, and deep water wins over it.
+        assert!(!cues.iter().any(|c| c.sound == Sound::Puddle));
+        g.at_feet = AIR;
+        g.puddle = true;
+        let cues = run(&mut Footsteps::new(), g, 0.15);
+        assert!(cues.iter().any(|c| c.sound == Sound::Puddle));
         assert!(!cues.iter().any(|c| c.sound == Sound::Jingle));
     }
 
