@@ -3791,8 +3791,13 @@ mod tests {
             hud.draw_drops(&mut frame, 5.0 + i as f32 * 0.016, Vec3::ZERO, Vec3::NEG_Z);
         }
         let per = start.elapsed().as_secs_f64() * 1000.0 / runs as f64;
+        // Digest of the last frame's vertices: a perf-only change must leave it as it is.
+        let mut h: u64 = 1469598103934665603;
+        for b in bytemuck::cast_slice::<_, u8>(&frame.world) {
+            h = (h ^ *b as u64).wrapping_mul(1099511628211);
+        }
         println!(
-            "256 drops: {per:.3} ms a frame on the CPU, {} vertices ({} triangles)",
+            "256 drops: {per:.3} ms a frame on the CPU, {} vertices ({} triangles), digest {h:x}",
             frame.world.len(),
             frame.world.len() / 3
         );
