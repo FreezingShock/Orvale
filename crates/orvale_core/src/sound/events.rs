@@ -61,6 +61,20 @@ pub enum Event {
     TrapClose,
     /// An XP bottle breaks.
     BottleShatter,
+    /// Painting a glyph cell on a banner: a soft brush dab on cloth.
+    BannerPaint,
+    /// Clearing a banner: a cloth whisk and a flap.
+    BannerClear,
+    /// Bone meal sprinkled: a dry, dusty scatter with a faint sparkle.
+    BoneMeal,
+    /// A crop grows a stage or a flower springs up: a small green pop and a rising leafy rustle.
+    Sprout,
+    /// An enchant bound to a book: pages riffling shut, a leather press, and a low two-note chime.
+    BookBind,
+    /// Arrows fletched: a feather swish, a quick thread wrap and a shaft tap.
+    Fletch,
+    /// A LUCKY FIND toast: a bright sparkle and a quick rising run that lands on a ringing note.
+    LuckyFind,
 }
 
 /// The sound an event makes.
@@ -104,5 +118,12 @@ pub fn sound_for(event: Event) -> Sound {
         Event::TrapOpen => Ui::TrapOpen,
         Event::TrapClose => Ui::TrapClose,
         Event::BottleShatter => Ui::BottleShatter,
+        Event::BannerPaint => Ui::BannerPaint,
+        Event::BannerClear => Ui::BannerClear,
+        Event::BoneMeal => Ui::BoneMeal,
+        Event::Sprout => Ui::Sprout,
+        Event::BookBind => Ui::BookBind,
+        Event::Fletch => Ui::Fletch,
+        Event::LuckyFind => Ui::LuckyFind,
     })
 }
