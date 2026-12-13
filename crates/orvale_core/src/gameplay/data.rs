@@ -352,6 +352,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Oak,
     },
     MaterialDef {
+        key: "orvale:leather",
+        name: "Leather",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:paper",
+        name: "Paper",
+        family: Family::Wool,
+    },
+    MaterialDef {
         key: "orvale:bone_meal",
         name: "Bone Meal",
         family: Family::Wool,
@@ -3887,6 +3897,16 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: crate::bow::FLINT_ARROW.makes,
         },
         ingredients: crate::bow::FLINT_ARROW.recipe,
+    },
+    // Paper: three sugarcane press into three sheets. With leather it binds a book at the enchanting table.
+    Recipe {
+        key: "orvale:paper",
+        name: "Paper",
+        makes: Makes::Items {
+            key: "orvale:paper",
+            count: 3,
+        },
+        ingredients: &[("sugarcane", 3)],
     },
     Recipe {
         key: "orvale:white_tipped_arrow",

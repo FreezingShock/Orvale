@@ -16,6 +16,7 @@ pub mod bow;
 pub mod breaking;
 pub mod buttons;
 pub mod cactus;
+pub mod sugarcane;
 pub mod calendar;
 pub mod carpentry;
 pub mod carpets;

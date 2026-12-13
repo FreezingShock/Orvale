@@ -78,3 +78,13 @@ a landmark or the spawn plaza's ground. The always-read rules are in `PITFALLS.m
 - **A derived cost figure needs its own count.** The 11 Dec audit said shape ran about 7 times per column by dividing all shape calls by columns built; the real cause was a 7-block shore ring (about 2,116 samples per 1,024-column set). Instead: Count the thing you claim (calls per set from callgrind's caller list), not a ratio of two totals.
 
 - **bench 7 understates cache wins.** bench builds a fresh World for each build order, so a cache shared between column sets (TERRANE_RING_FROM_CACHE) gets few hits there; Ir fell only 3.3%. Instead: Judge a cross-chunk cache on parbench and the PC load log as well as callgrind bench.
+
+## Moved from the core file (13 Dec 2026)
+
+- **Generation must not depend on load order.** Never read a neighbouring chunk while generating; derive everything from
+  the seed and world position.
+- **A speed change that must not change the world needs a digest.** Compare digests for seeds 7, 2026 and 1 before and
+  after (`docs/kb/engine/determinism-and-gencache.md`). Without them it is not known to be bit-identical.
+- **A world-changing `=off` toggle must be in the gen cache key.** The app reuses cached columns
+  (`gencache::generator_version`), so an A/B launch with a toggle not in `WORLD_TOGGLES` shows the cached world on
+  both sides. Add new ground toggles there, or capture with `TERRANE_NO_GEN_CACHE=1` (13 Dec 2026).

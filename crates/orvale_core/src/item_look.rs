@@ -77,6 +77,11 @@ const PEARL: Rgb = [0xF2, 0xEE, 0xE6];
 const PEARL_SHADE: Rgb = [0xC9, 0xC4, 0xD6];
 const HIDE: Rgb = [0x94, 0x6C, 0x4E];
 const HIDE_LIGHT: Rgb = [0xAC, 0x84, 0x62];
+const LEATHER: Rgb = [0xB0, 0x70, 0x48];
+const LEATHER_LIGHT: Rgb = [0xC4, 0x88, 0x5C];
+const LEATHER_EDGE: Rgb = [0x7C, 0x4C, 0x4C];
+const PAPER: Rgb = [0xF2, 0xE8, 0xD0];
+const PAPER_SHADE: Rgb = [0xCC, 0xC2, 0xB4];
 const ANTLER_BONE: Rgb = [0xE0, 0xD2, 0xB4];
 const ANTLER_DARK: Rgb = [0xA8, 0x98, 0x88];
 const FEATHER: Rgb = [0xE6, 0xE0, 0xD6];
@@ -589,6 +594,14 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if crate::sugarcane::is_cane(id) {
+        // A sugarcane item is the bladed cane, held upright like a plant.
+        return Look {
+            pieces: voxel_pieces(&crate::sugarcane::item_voxels(), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
     if crate::cactus::is_cactus(id) {
         // A cactus item is the capped cactus, held upright like a plant.
         return Look {
@@ -945,6 +958,25 @@ fn material_look(key: &str) -> Option<Look> {
                 boxed([-0.08, -0.04, 0.0], [0.08, 0.36, 0.2], FOX_DARK),
             ],
             FOX,
+        ),
+        // Leather: a flat tanned panel, warm brown with a darker edge stitched along one side.
+        "orvale:leather" => small(
+            vec![
+                boxed([0.0, 0.0, 0.0], [0.6, 0.08, 0.5], LEATHER_EDGE),
+                boxed([0.0, 0.05, 0.0], [0.54, 0.06, 0.44], LEATHER),
+                boxed([-0.1, 0.09, 0.0], [0.3, 0.03, 0.3], LEATHER_LIGHT),
+                boxed([0.24, 0.09, 0.0], [0.04, 0.03, 0.34], LEATHER_EDGE),
+            ],
+            LEATHER,
+        ),
+        // Paper: a pale sheet with a curled corner, over a second sheet a little askew.
+        "orvale:paper" => small(
+            vec![
+                boxed([0.04, -0.02, 0.03], [0.5, 0.05, 0.5], PAPER_SHADE),
+                boxed([0.0, 0.03, 0.0], [0.5, 0.05, 0.5], PAPER),
+                boxed([0.22, 0.08, 0.22], [0.1, 0.06, 0.1], PAPER_SHADE),
+            ],
+            PAPER,
         ),
         "orvale:raw_venison" => meat([0xB8, 0x54, 0x62], [0xE6, 0xD6, 0xC8], [0x8E, 0x3C, 0x50]),
         "orvale:cooked_venison" => meat([0x9A, 0x62, 0x3E], [0xD8, 0xBE, 0x92], [0x6E, 0x42, 0x32]),
@@ -1442,6 +1474,8 @@ mod tests {
             "orvale:white_dye",
             "orvale:hide",
             "orvale:antler",
+            "orvale:leather",
+            "orvale:paper",
             "orvale:bone_meal",
             "orvale:raw_venison",
             "orvale:cooked_venison",

@@ -682,6 +682,7 @@ impl Generator {
             self.plant_trees(&mut d, pos, ox, oy, oz);
             if cell == 1 {
                 self.plant_cacti(&mut d, ox, oy, oz);
+                self.plant_reeds(&mut d, ox, oy, oz);
             }
         }
         Chunk::from_dense(&d)
@@ -824,6 +825,23 @@ impl Generator {
     fn plant_cacti(&self, d: &mut [BlockId], ox: i32, oy: i32, oz: i32) {
         let id = crate::cactus::block_id();
         crate::cactus::plant(
+            &self.terrain.plan,
+            (ox, oz),
+            CS as i32,
+            &|x, z| self.tree_column(x, z),
+            &mut |x, y, z| {
+                if let Some(a) = in_chunk(x - ox, y - oy, z - oz) {
+                    if d[a] == 0 {
+                        d[a] = id;
+                    }
+                }
+            },
+        );
+    }
+    /// Shore reeds (`reeds`), level 0 only, filling air and nothing else, like cacti.
+    fn plant_reeds(&self, d: &mut [BlockId], ox: i32, oy: i32, oz: i32) {
+        let id = crate::reeds::block_id();
+        crate::reeds::plant(
             &self.terrain.plan,
             (ox, oz),
             CS as i32,
