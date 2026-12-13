@@ -585,7 +585,11 @@ impl App {
             } else if b.on_ground || b.in_water || b.fly {
                 ch.slamming = false;
                 ch.attack.land();
-                ch.attack.hit_stop(combat::HIT_STOP);
+                ch.attack.hit_stop(if self.settings.combat_feel {
+                    orvale_core::combat_feel::STOP_SLAM_EMPTY
+                } else {
+                    combat::HIT_STOP
+                });
                 if b.on_ground {
                     slam_land = true;
                     ch.dust(feet, 26, 4.2, 0.35, 0.16);

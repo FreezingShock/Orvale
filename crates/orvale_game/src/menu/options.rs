@@ -480,6 +480,16 @@ const DEFS: &[Def] = &[
         },
     },
     Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Weighty hits",
+        words: "combat hit stop knockback feel weight freeze creature",
+        tip: "Crits and kills pause the swing a little longer, and heavy creatures are pushed less than light ones.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Weighty hits", &mut s.combat_feel, None);
+        },
+    },
+    Def {
         tab: Tab::Interface,
         group: "Screen",
         label: "Menu and HUD size",

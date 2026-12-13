@@ -125,6 +125,9 @@ pub struct Settings {
     pub snappy_feel: bool,
     /// A brief soft glow at the screen's edges on a critical hit and a skill level up. Off keeps the view clear.
     pub screen_flash: bool,
+    /// Hits weigh what they are: hit-stop grows on a crit or a kill, and knockback follows the creature's weight and
+    /// the blow's share of its health. Off keeps the flat 0.025 s stop and the flat push.
+    pub combat_feel: bool,
     /// Scale of the menus and the HUD, 0.75 to 1.5. 1.0 is the normal size.
     pub gui_scale: f32,
     /// Sound levels, 0 to 100 percent. Master scales everything. `effects_volume` is the World slider (blocks, feet,
@@ -234,6 +237,7 @@ impl Default for Settings {
             crisp_stop: true,
             snappy_feel: true,
             screen_flash: true,
+            combat_feel: true,
             gui_scale: 1.0,
             master_volume: 80,
             music_volume: 60,
@@ -352,6 +356,7 @@ impl Settings {
                 "snappy_feel" => s.snappy_feel = parse_bool(value).unwrap_or(s.snappy_feel),
                 "slash_trail" => s.slash_trail = parse_bool(value).unwrap_or(s.slash_trail),
                 "screen_flash" => s.screen_flash = parse_bool(value).unwrap_or(s.screen_flash),
+                "combat_feel" => s.combat_feel = parse_bool(value).unwrap_or(s.combat_feel),
                 "gui_scale" => s.gui_scale = value.parse().unwrap_or(s.gui_scale),
                 "master_volume" => s.master_volume = value.parse().unwrap_or(s.master_volume),
                 "music_volume" => s.music_volume = value.parse().unwrap_or(s.music_volume),
@@ -409,6 +414,7 @@ impl Settings {
              crisp_stop = {}\n\
              snappy_feel = {}\n\
              screen_flash = {}\n\
+             combat_feel = {}\n\
              gui_scale = {}\n\
              master_volume = {}\n\
              music_volume = {}\n\
@@ -460,6 +466,7 @@ impl Settings {
             self.crisp_stop,
             self.snappy_feel,
             self.screen_flash,
+            self.combat_feel,
             self.gui_scale,
             self.master_volume,
             self.music_volume,
