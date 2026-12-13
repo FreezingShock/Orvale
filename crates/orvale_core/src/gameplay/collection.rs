@@ -43,7 +43,7 @@ pub struct MiningItem {
     pub ladder: Ladder,
 }
 
-/// The ten Mining collectables (Nate, 7 Dec). Keys are stable: other threads build on them, so do not rename one.
+/// The Mining collectables: the first ten are Nate's (7 Dec), the stones, gravel, sandstone and clay came 13 Dec. Keys are stable: other threads build on them, so do not rename one.
 /// Block items (`cobble`, `sand`) are keyed by their block name; the rest are `orvale:` materials.
 pub const MINING_ITEMS: &[MiningItem] = &[
     MiningItem {
@@ -198,6 +198,149 @@ pub const MINING_ITEMS: &[MiningItem] = &[
             &[stat("ore_luck", 3)],
             &[stat("ore_luck", 3)],
             &[stat("ore_luck", 4)],
+        ],
+    },
+    MiningItem {
+        key: "stone",
+        name: "Stone",
+        sprite: "stone",
+        source: "Broken stone.",
+        ladder: &[
+            &[],
+            &[stat("mining_speed", 1)],
+            &[],
+            &[],
+            &[stat("mining_speed", 1)],
+        ],
+    },
+    MiningItem {
+        key: "dark_stone",
+        name: "Dark Stone",
+        sprite: "dark_stone",
+        source: "Broken dark stone.",
+        ladder: &[
+            &[],
+            &[stat("mining_speed", 1)],
+            &[],
+            &[],
+            &[stat("mining_speed", 1)],
+        ],
+    },
+    MiningItem {
+        key: "granite",
+        name: "Granite",
+        sprite: "granite",
+        source: "Broken granite.",
+        ladder: &[
+            &[],
+            &[stat("mining_fortune", 1)],
+            &[],
+            &[],
+            &[stat("mining_fortune", 1)],
+        ],
+    },
+    MiningItem {
+        key: "diorite",
+        name: "Diorite",
+        sprite: "diorite",
+        source: "Broken diorite.",
+        ladder: &[
+            &[],
+            &[stat("mining_fortune", 1)],
+            &[],
+            &[],
+            &[stat("mining_fortune", 1)],
+        ],
+    },
+    MiningItem {
+        key: "andesite",
+        name: "Andesite",
+        sprite: "andesite",
+        source: "Broken andesite.",
+        ladder: &[
+            &[],
+            &[stat("breaking_power", 1)],
+            &[],
+            &[],
+            &[stat("breaking_power", 1)],
+        ],
+    },
+    MiningItem {
+        key: "slate",
+        name: "Slate",
+        sprite: "slate",
+        source: "Broken slate.",
+        ladder: &[
+            &[],
+            &[stat("breaking_power", 1)],
+            &[],
+            &[],
+            &[stat("breaking_power", 1)],
+        ],
+    },
+    MiningItem {
+        key: "calcite",
+        name: "Calcite",
+        sprite: "calcite",
+        source: "Broken calcite.",
+        ladder: &[
+            &[],
+            &[stat("ore_luck", 1)],
+            &[],
+            &[],
+            &[stat("ore_luck", 1)],
+        ],
+    },
+    MiningItem {
+        key: "glow_stone",
+        name: "Glow Stone",
+        sprite: "glow_stone",
+        source: "Broken glow stone.",
+        ladder: &[
+            &[],
+            &[stat("ore_luck", 1)],
+            &[],
+            &[],
+            &[stat("ore_luck", 1)],
+        ],
+    },
+    MiningItem {
+        key: "gravel",
+        name: "Gravel",
+        sprite: "gravel",
+        source: "Dug gravel.",
+        ladder: &[
+            &[],
+            &[stat("mining_speed", 1)],
+            &[],
+            &[],
+            &[stat("mining_speed", 1)],
+        ],
+    },
+    MiningItem {
+        key: "sandstone",
+        name: "Sandstone",
+        sprite: "sandstone",
+        source: "Broken sandstone.",
+        ladder: &[
+            &[],
+            &[stat("mining_speed", 1)],
+            &[],
+            &[],
+            &[stat("mining_speed", 1)],
+        ],
+    },
+    MiningItem {
+        key: "clay",
+        name: "Clay",
+        sprite: "clay",
+        source: "Dug clay.",
+        ladder: &[
+            &[],
+            &[stat("mining_speed", 1)],
+            &[],
+            &[],
+            &[stat("mining_speed", 1)],
         ],
     },
 ];
@@ -489,6 +632,370 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
         source: "A rare drop.",
         ladder: &[&[], &[], &[], &[], &[]],
     },
+    SkillItem {
+        skill: "foraging",
+        key: "birch",
+        name: "Birch Log",
+        source: "Chopped from trunks.",
+        ladder: &[
+            &[],
+            &[stat("chop_power", 1)],
+            &[],
+            &[],
+            &[stat("chop_power", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "spruce_log",
+        name: "Spruce Log",
+        source: "Chopped from trunks.",
+        ladder: &[
+            &[],
+            &[stat("chop_power", 1)],
+            &[],
+            &[],
+            &[stat("chop_power", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "maple_log",
+        name: "Maple Log",
+        source: "Chopped from trunks.",
+        ladder: &[
+            &[],
+            &[stat("chop_power", 1)],
+            &[],
+            &[],
+            &[stat("chop_power", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "cherry_log",
+        name: "Cherry Log",
+        source: "Chopped from trunks.",
+        ladder: &[
+            &[],
+            &[stat("chop_power", 1)],
+            &[],
+            &[],
+            &[stat("chop_power", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "acacia_log",
+        name: "Acacia Log",
+        source: "Chopped from trunks.",
+        ladder: &[
+            &[],
+            &[stat("chop_power", 1)],
+            &[],
+            &[],
+            &[stat("chop_power", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "willow_log",
+        name: "Willow Log",
+        source: "Chopped from trunks.",
+        ladder: &[
+            &[],
+            &[stat("chop_power", 1)],
+            &[],
+            &[],
+            &[stat("chop_power", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "palm_log",
+        name: "Palm Log",
+        source: "Chopped from trunks.",
+        ladder: &[
+            &[],
+            &[stat("chop_power", 1)],
+            &[],
+            &[],
+            &[stat("chop_power", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "mushroom",
+        name: "Mushroom",
+        source: "Picked from the forest floor.",
+        ladder: &[
+            &[],
+            &[stat("wood_yield", 1)],
+            &[],
+            &[],
+            &[stat("wood_yield", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "moss_block",
+        name: "Moss Block",
+        source: "Dug from mossy ground.",
+        ladder: &[
+            &[],
+            &[stat("wood_yield", 1)],
+            &[],
+            &[],
+            &[stat("wood_yield", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "flower_yellow",
+        name: "Buttercup",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "flower_blue",
+        name: "Cornflower",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "poppy",
+        name: "Poppy",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "rose",
+        name: "Rose",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "daisy_white",
+        name: "White Daisy",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "daisy_pink",
+        name: "Pink Daisy",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "aster",
+        name: "Aster",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "poppy_orange",
+        name: "Orange Poppy",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "heather",
+        name: "Heather",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "marigold",
+        name: "Marigold",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "sunflower",
+        name: "Sunflower",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "lavender",
+        name: "Lavender",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "foxglove",
+        name: "Foxglove",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "clover",
+        name: "Clover",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "yarrow",
+        name: "Yarrow",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "bluebell",
+        name: "Bluebell",
+        source: "Picked wild. Each one also makes a dye.",
+        ladder: &[
+            &[],
+            &[stat("sapling_luck", 1)],
+            &[],
+            &[],
+            &[stat("sapling_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "farming",
+        key: "wheat",
+        name: "Wheat",
+        source: "Cut ripe from the field.",
+        ladder: &[
+            &[],
+            &[stat("crop_yield", 1)],
+            &[],
+            &[],
+            &[stat("crop_yield", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "farming",
+        key: "dirt",
+        name: "Dirt",
+        source: "Dug, or turned over by the hoe.",
+        ladder: &[
+            &[],
+            &[stat("harvest_speed", 1)],
+            &[],
+            &[],
+            &[stat("harvest_speed", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "farming",
+        key: "cactus",
+        name: "Cactus",
+        source: "Cut from the desert sand.",
+        ladder: &[
+            &[],
+            &[stat("seed_luck", 1)],
+            &[],
+            &[],
+            &[stat("seed_luck", 2)],
+        ],
+    },
 ];
 
 /// The name and ladder of any collectable, by key.
@@ -701,8 +1208,8 @@ mod tests {
     }
 
     #[test]
-    fn the_ten_mining_items_are_unique_and_every_key_resolves() {
-        assert_eq!(MINING_ITEMS.len(), 10);
+    fn the_mining_items_are_unique_and_every_key_resolves() {
+        assert_eq!(MINING_ITEMS.len(), 21);
         let mut keys = std::collections::HashSet::new();
         for item in MINING_ITEMS {
             assert!(keys.insert(item.key), "duplicate key {}", item.key);
@@ -726,6 +1233,26 @@ mod tests {
                 continue;
             };
             assert!(MINING_STATS.contains(&stat), "unknown Mining stat {stat}");
+        }
+    }
+
+    #[test]
+    fn every_skill_item_is_unique_and_resolves() {
+        let mut keys = std::collections::HashSet::new();
+        for k in MINING_ITEMS
+            .iter()
+            .map(|i| i.key)
+            .chain(SKILL_ITEMS.iter().map(|i| i.key))
+        {
+            assert!(keys.insert(k), "duplicate key {k}");
+            assert!(crate::ids::resolves(k), "{k} names nothing in the game");
+        }
+        for item in SKILL_ITEMS {
+            assert!(
+                item.ladder.len() <= COLLECTION_TIERS.len(),
+                "{} has too many tiers",
+                item.name
+            );
         }
     }
 

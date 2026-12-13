@@ -88,6 +88,8 @@ const FOX: Rgb = [0xD8, 0x6E, 0x32];
 const FOX_LIGHT: Rgb = [0xEA, 0x8C, 0x4A];
 const FOX_DARK: Rgb = [0xA8, 0x4E, 0x2E];
 const FOX_TIP: Rgb = [0xF2, 0xEC, 0xE0];
+const BONE_LIGHT: Rgb = [0xF2, 0xEA, 0xD2];
+const BONE_SHADE: Rgb = [0xC4, 0xB4, 0x92];
 const WOOL: Rgb = [0xEE, 0xEA, 0xE0];
 const WOOL_SHADE: Rgb = [0xC8, 0xC2, 0xB6];
 const EMBER_HOT: Rgb = [0xF7, 0x8A, 0x3A];
@@ -874,6 +876,20 @@ fn material_look(key: &str) -> Option<Look> {
             ],
             HIDE,
         ),
+        // Ground bone: a pale heap, like fertilizer's lump but white.
+        "orvale:bone_meal" => small(
+            forge::lump(
+                17,
+                [
+                    [0xA8, 0x9C, 0x84],
+                    [0xC8, 0xBC, 0xA0],
+                    [0xE6, 0xDE, 0xC6],
+                    [0xFA, 0xF6, 0xE8],
+                ],
+                None,
+            ),
+            BONE_LIGHT,
+        ),
         // A rack of two beams in a V, each stepped outward with a tine or two, on a dark burr: wide enough to fill
         // an icon like a block does.
         "orvale:antler" => small(
@@ -1426,6 +1442,7 @@ mod tests {
             "orvale:white_dye",
             "orvale:hide",
             "orvale:antler",
+            "orvale:bone_meal",
             "orvale:raw_venison",
             "orvale:cooked_venison",
             "orvale:raw_rabbit",

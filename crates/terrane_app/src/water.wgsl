@@ -661,7 +661,9 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         let tq = floor(face_in * 16.0) / 16.0;
         let roll = sin(tq.y * 2.2 + t * 4.6 + (tq.x + tq.z) * 1.3) * sin((tq.x + tq.z) * 2.7 - tq.y * 0.6 + t * 1.1);
         let body = vec3<f32>(0.34, 0.64, 0.80) * max(lit, 0.5) * (1.0 + 0.16 * floor(roll * 3.0) / 3.0);
-        c = mix(c, body, 0.55);
+        // The sheet keeps only a little of the surface colour under it: seen low, an upright face catches the bright
+        // sky reflection, which turned the upper sheet into a flat white panel (PC check, 13 Dec).
+        c = mix(min(c, body * 1.5), body, 0.75);
         c = mix(c, mix(WATER_PALE, WATER_FOAM, 0.4) * lit, sheet_s * 0.8);
         alpha = max(alpha, 0.9);
     }
