@@ -54,6 +54,7 @@ fn accent(tone: Tone) -> (Rgb, Rgb) {
         Tone::Plain => (theme::EMBER, theme::EMBER),
         Tone::Gain => (theme::GLOW, theme::GLOW),
         Tone::Warn => (theme::ROSE, theme::CREAM),
+        Tone::Tinted(c) => (c, c),
     }
 }
 

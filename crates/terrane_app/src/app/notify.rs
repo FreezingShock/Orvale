@@ -15,8 +15,20 @@ impl App {
 
     /// `notify` at a given time on the app's clock. Presets use it to place toasts in the past.
     pub(super) fn notify_at(&mut self, kind: Kind, text: &str, detail: Option<&str>, now: f32) {
+        self.notify_tone(kind, kind.tone(), text, detail, now);
+    }
+
+    /// `notify_at` with a chosen tone (a level-up in its title's colour).
+    fn notify_tone(
+        &mut self,
+        kind: Kind,
+        tone: terrane_core::toast::Tone,
+        text: &str,
+        detail: Option<&str>,
+        now: f32,
+    ) {
         self.toasts
-            .push(kind.tag(), text, kind.tone(), detail.is_some(), now);
+            .push(kind.tag(), text, tone, detail.is_some(), now);
         if let Some(detail) = detail {
             self.chat.log.push(ChatKind::System, detail, now);
         }
@@ -43,13 +55,17 @@ impl App {
             let title = orvale_core::gameplay::hearth::title_of(level).name;
             let lines: Vec<String> = rewards.iter().map(|r| r.line()).collect();
             self.hud.cues.push(orvale_core::sound::Event::XpLevelUp);
-            self.notify(
+            let rgb = orvale_core::gameplay::hearth::title_of(level).rgb;
+            let now = self.wave_clock();
+            self.notify_tone(
                 Kind::LevelUp,
+                terrane_core::toast::Tone::Tinted(rgb),
                 &format!("Hearth Level {level}"),
                 Some(&format!(
                     "Hearth Level {level} ({title}): {}",
                     lines.join(", ")
                 )),
+                now,
             );
             self.xp_level_fx();
         }
