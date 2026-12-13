@@ -41,6 +41,9 @@ pub struct ShapeFace {
 pub struct Mesh {
     /// Faces of shaped blocks (stairs), cut to their boxes. Not greedy-merged; drawn with the solid faces.
     pub shaped: Vec<ShapeFace>,
+    /// One fringe word per entry of `shaped`, same packing as `fringe` (zero when plain or blend is off). Only the flat
+    /// top of a stair that sits at the cell top carries one.
+    pub shaped_fringe: Vec<u64>,
     /// Faces of translucent shaped blocks (panes), cut to their boxes. Drawn by the glass pass, after the opaque world.
     pub shaped_glass: Vec<ShapeFace>,
     /// Opaque solid faces, greedy-merged. Drawn opaque. Each carries its ambient occlusion key (bits 48-55).
@@ -425,6 +428,26 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
     let mut shaped = Vec::new();
     let mut shaped_glass = Vec::new();
     shaped_faces(p, &mut shaped, &mut shaped_glass);
+    // A stair's top tread at the cell top blends with level neighbours like a cube's top. The band is drawn per cell
+    // edge, so it shows only where the tread's rectangle reaches that edge.
+    let shaped_fringe: Vec<u64> = match rank {
+        Some(r) => shaped
+            .iter()
+            .map(|f| {
+                if f.face == 2 && f.at == 16 {
+                    let c = [
+                        f.cell[0] as usize + 1,
+                        f.cell[1] as usize + 1,
+                        f.cell[2] as usize + 1,
+                    ];
+                    crate::blend::pack_word(crate::blend::face_fringe(p, r, c, 1))
+                } else {
+                    0
+                }
+            })
+            .collect(),
+        None => vec![0; shaped.len()],
+    };
     // One fringe word per quad, kept in step with `quads`: slabs have none, solid quads take theirs from the cell.
     let mut fringe: Vec<u64> = vec![0; quads.len()];
     // A slab's flat top blends with level neighbours like a cube's top (`blend::face_fringe` reads the slab's span).
@@ -662,6 +685,7 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
     };
     Mesh {
         shaped,
+        shaped_fringe,
         shaped_glass,
         fringe,
         quads,

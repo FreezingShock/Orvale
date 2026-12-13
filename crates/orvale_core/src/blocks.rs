@@ -1714,9 +1714,16 @@ pub fn blend_ranks() -> Vec<u8> {
     // TERRANE_SLAB_BLEND=0 turns this off, so a capture can compare.
     let slabs = std::env::var("TERRANE_SLAB_BLEND").map_or(true, |v| v.trim() != "0");
     for (id, name) in crate::ids::BLOCK_NAMES.iter().enumerate().filter(|_| slabs) {
+        // A stair name is `<base>_stair_<facing>` with an optional `_top`.
+        let stairs_on = std::env::var("TERRANE_STAIR_BLEND").map_or(true, |v| v.trim() != "0");
+        let stair = name
+            .find("_stair_")
+            .filter(|_| stairs_on)
+            .map(|i| &name[..i]);
         let base = name
             .strip_suffix("_slab_top")
-            .or_else(|| name.strip_suffix("_slab"));
+            .or_else(|| name.strip_suffix("_slab"))
+            .or(stair);
         if let Some(b) = base {
             if let Some(bid) = crate::ids::BLOCK_NAMES.iter().position(|n| *n == b) {
                 r[id] = r[bid];
@@ -1899,8 +1906,8 @@ pub fn blend_lab_side_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
 /// The ground blend audit lab (`TERRANE_BLEND_LAB=1`, preset `blend_audit`): three rows of strips, each 3 blocks wide,
 /// so every neighbouring pair of strips shows one edge. Row A (z 0..=5) holds the full ground cubes, row B (z 16..=21)
 /// the half blocks and stairs beside full ones, row C (z 32..=37) thin cover blocks (carpet, petals, litter) over
-/// grass, row D upper-half slabs and row E lower-half slabs. Away from the blend lab proper, at x +40 of `BLEND_LAB_AT`.
-pub const BLEND_AUDIT_ROWS: [&[&str]; 6] = [
+/// grass, row D upper-half slabs and row E lower-half slabs, row G stairs. Away from the blend lab proper, at x +40 of `BLEND_LAB_AT`.
+pub const BLEND_AUDIT_ROWS: [&[&str]; 7] = [
     &[
         "grass",
         "snow",
@@ -1960,6 +1967,18 @@ pub const BLEND_AUDIT_ROWS: [&[&str]; 6] = [
         "sand_slab",
         "snow_slab",
         "grass_slab",
+    ],
+    // Row G: stair treads level with the cubes beside them (the stair takes the spill, it never gives one).
+    &[
+        "grass",
+        "path_stair_south",
+        "dirt",
+        "path_stair_north_top",
+        "grass",
+        "gravel_stair_east",
+        "sand",
+        "stone_stair_west",
+        "grass",
     ],
 ];
 
@@ -2045,6 +2064,7 @@ pub fn blend_audit_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         ("d", "audit_d_top", "audit_d_low"),
         ("f", "audit_f_top", "audit_f_low"),
         ("e", "audit_e_top", "audit_e_low"),
+        ("g", "audit_g_top", "audit_g_low"),
     ];
     for (row, (_, top, low)) in names.iter().enumerate() {
         let w = BLEND_AUDIT_ROWS[row].len() as f32 * strip_width(row) as f32;
