@@ -1,4 +1,4 @@
-//! Cloud cache, behind `TERRANE_CLOUD_CACHE` (off by default until benched on a real GPU).
+//! Cloud cache, on by default (PC 3060 Ti, 13 Dec: sky_clouds 6.5 -> 4.5 ms GPU, pictures the same). `TERRANE_CLOUD_CACHE=off` marches per pixel.
 //!
 //! The volumetric clouds are the costliest part of the sky: 20 to 40 march steps per sky pixel, each with a 3-octave
 //! 3D noise and light samples. They depend only on the view direction and the frame's globals (atmosphere.wgsl
@@ -12,8 +12,8 @@
 pub fn config_for(setting: &str) -> Option<(u32, u32)> {
     let s = setting.trim();
     match s {
-        "" | "0" | "off" | "false" => return None,
-        "1" | "on" | "true" => return Some((512, 2)),
+        "0" | "off" | "false" => return None,
+        "" | "1" | "on" | "true" => return Some((512, 2)),
         _ => {}
     }
     let (size, faces) = match s.split_once('x') {
@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn config_parses_the_setting() {
-        assert_eq!(config_for(""), None);
+        assert_eq!(config_for(""), Some((512, 2)));
         assert_eq!(config_for("off"), None);
         assert_eq!(config_for("1"), Some((512, 2)));
         assert_eq!(config_for("768x3"), Some((768, 3)));

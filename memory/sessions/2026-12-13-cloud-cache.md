@@ -21,3 +21,9 @@
 ## Next
 - Nate picks: smoother cached clouds vs current grain. If yes, default on and call invalidate() on time/seed jumps.
 - The fill pass sits outside the timer's buckets; a "clouds" bucket would need gpu_time.rs (lighting thread lane).
+
+## Update: default on (same day)
+- PC 3060 Ti 1080p (main e8536d4e, mean of 2), GPU ms off -> on: sky_clouds 6.53 -> 4.47, sky_golden 5.39 -> 4.34,
+  weather_cloudy 4.65 -> 4.04, sky_night 10.13 -> 8.85, spawn 5.67 -> 4.75. Pictures: 1-3% of pixels > 8 apart,
+  mostly moving creatures and leaves. Cache now on by default; `TERRANE_CLOUD_CACHE=off` gives the old march.
+- Next: sky_night still ~9 ms: run scripts/bench_night_sky.ps1 -Split to price galaxy/stars/constellations/aurora.
