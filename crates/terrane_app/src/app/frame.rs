@@ -881,7 +881,7 @@ impl App {
         }
         self.frames += 1;
         if let Some(ml) = self.mem_log.as_mut() {
-            ml.tick(now, &gpu.pool, &self.world_stats);
+            ml.tick(now, &gpu.pool, &self.world_stats, &gpu.device);
         }
         if let Some(fs) = self.frame_stats.as_mut() {
             let [acquire, submit, present] = gpu.waits;
