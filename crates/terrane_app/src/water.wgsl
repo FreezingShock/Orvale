@@ -176,6 +176,11 @@ struct SurfOut {
     // The current's strength here, 0 (still) to 1 (the channel), smooth across the face: alpha's top two bits at
     // each corner. The current fades out through it into lakes and the sea.
     @location(11) flow_s: f32,
+    // The way the water runs at this point, strength times direction, smooth across the face (the field look: each
+    // corner carries its own angle, so the way never jumps at an edge between faces). Zero where it is still.
+    @location(12) flow_v: vec2<f32>,
+    // 1 for poured water (a bucket's): a body of its own, with no shore lines and no ties to the water around it.
+    @location(13) @interpolate(flat) placed: f32,
 };
 
 // Vertex colour (terrane_app water.rs `water_vertices`): red the seabed depth in blocks at this corner; green the
@@ -186,7 +191,10 @@ fn vs_surface(@builtin(instance_index) inst: u32, v: SurfIn) -> SurfOut {
     let rise = f32((inst >> 4u) & 255u) / 255.0 * ASSEMBLE_RISE;
     let p = vec3<f32>(v.pos.x, v.pos.y - WATER_DROP + rise, v.pos.z);
     let g8 = round(v.color.g * 255.0);
-    let b8 = round(v.color.b * 255.0);
+    let b8_raw = round(v.color.b * 255.0);
+    // Blue's top bit marks poured water (water.rs `water_vertices`).
+    let placed = select(0.0, 1.0, b8_raw >= 128.0);
+    let b8 = b8_raw - placed * 128.0;
     let a_full = round(v.color.a * 255.0);
     let fs2 = floor(a_full / 64.0);
     let a8 = a_full - fs2 * 64.0;
@@ -202,6 +210,9 @@ fn vs_surface(@builtin(instance_index) inst: u32, v: SurfIn) -> SurfOut {
     out.depth = v.color.r * 255.0;
     out.flow = round(v.color.r * 255.0);
     out.flow_s = fs2 / 3.0;
+    out.placed = placed;
+    let fa = (out.flow - 1.0) / 254.0 * 6.2831853;
+    out.flow_v = select(vec2<f32>(0.0), vec2<f32>(cos(fa), sin(fa)) * (fs2 / 3.0), out.flow > 0.5);
     out.cell = exp2(lod);
     out.face = a8 - lod * 8.0;
     out.land_n = (g8 - lamp * 64.0) / 12.0;
@@ -268,6 +279,50 @@ fn ripples(world: vec3<f32>, t: f32, fw: f32) -> f32 {
     return r;
 }
 
+// Current streaks: thin lanes along the flow, each a short lighter-water dash that slides downstream, with a soft
+// tail. Lanes are an eighth of a block wide and snapped to the texel grid along the flow; each has its own speed,
+// length, phase and a slow sideways sway, so the river never reads as one scrolling sheet. They thin out with the
+// current's strength and with distance, and never exist where the current is 0.
+fn lane_streak(base: vec2<f32>, fdir: vec2<f32>, fs: f32, t: f32, surf_d: f32) -> f32 {
+    let perp = vec2<f32>(-fdir.y, fdir.x);
+    let across = dot(base, perp);
+    let lane_f = floor((across + 0.12 * sin(dot(base, fdir) * 0.35 + t * 0.4)) * 8.0);
+    let lh = hash3(vec3<f32>(lane_f, floor(dot(base, fdir) / 11.0), 17.0));
+    let lh2 = hash3(vec3<f32>(lane_f, 5.0, 29.0));
+    let speed = FLOW_SPEED * (0.75 + 0.6 * lh2) * (0.55 + 0.45 * fs);
+    let along = floor(dot(base, fdir) * 16.0) / 16.0 - t * speed + lh * 13.0;
+    let period = 2.6 + 3.0 * lh2;
+    let ph = fract(along / period);
+    let len = 0.10 + 0.12 * lh;
+    // Head sharp, tail fading: ph is 0 at the head and grows behind it.
+    let dash = step(0.0, len - ph) * (1.0 - ph / len);
+    let keep = step(1.0 - (0.22 + 0.2 * fs), fract(lh * 7.0 + lh2 * 3.1));
+    return dash * keep * (1.0 - smoothstep(30.0, 70.0, surf_d)) * smoothstep(0.02, 0.35, fs);
+}
+
+// The streaks of a flow field. With the field look the way is one smooth field, but lanes drawn in a frame that turns
+// from pixel to pixel would shear and cross, so the way snaps to the nearest of 32 fixed lane directions (5.6 degrees
+// at most off) and every direction's lanes are drawn in plain world coordinates: all lanes of one direction are
+// parallel and never cross, and two neighbouring directions fade into each other over under 4 degrees.
+fn flow_streaks(base: vec2<f32>, fdir: vec2<f32>, fs: f32, t: f32, surf_d: f32, field: bool) -> f32 {
+    if (!field) {
+        return lane_streak(base, fdir, fs, t, surf_d);
+    }
+    let k = atan2(fdir.y, fdir.x) * (32.0 / 6.2831853);
+    let k0 = floor(k);
+    let w1 = smoothstep(0.35, 0.65, k - k0);
+    var s = 0.0;
+    if (w1 < 0.99) {
+        let a0 = k0 * (6.2831853 / 32.0);
+        s += (1.0 - w1) * lane_streak(base, vec2<f32>(cos(a0), sin(a0)), fs, t, surf_d);
+    }
+    if (w1 > 0.01) {
+        let a1 = (k0 + 1.0) * (6.2831853 / 32.0);
+        s += w1 * lane_streak(base, vec2<f32>(cos(a1), sin(a1)), fs, t, surf_d);
+    }
+    return s;
+}
+
 @fragment
 fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     if (!ring_keep(u32(in.lod + 0.5), in.world, dither_t(in.clip))) {
@@ -294,10 +349,21 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     // as it starts over (a flow map). Still water takes the one plain sample.
     var fdir = vec2<f32>(0.0);
     var fs = 0.0;
+    let field = wat.lens.w > 0.5;
+    let placed = in.placed > 0.5;
     if (high && in.face == 2.0 && in.flow > 0.5) {
-        let a = (in.flow - 1.0) / 254.0 * 6.2831853;
-        fdir = vec2<f32>(cos(a), sin(a));
-        fs = clamp(in.flow_s, 0.0, 1.0);
+        if (field) {
+            // One field: the corners' ways blend across the face, so the direction turns smoothly and never jumps
+            // at an edge. Where opposite ways meet they cancel and the water is still (a spring's own cell).
+            let fv = in.flow_v;
+            let fl = length(fv);
+            fs = clamp(in.flow_s, 0.0, 1.0) * smoothstep(0.05, 0.3, fl / max(in.flow_s, 1e-3));
+            fdir = fv / max(fl, 1e-4);
+        } else {
+            let a = (in.flow - 1.0) / 254.0 * 6.2831853;
+            fdir = vec2<f32>(cos(a), sin(a));
+            fs = clamp(in.flow_s, 0.0, 1.0);
+        }
     }
     let drift = in.world.xz - fdir * t * FLOW_SPEED;
     let calm_t = t * (1.0 - 0.5 * fs);
@@ -369,12 +435,19 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
             }
         }
         // The light from the bed travels down and back up: the water takes red first, then green.
-        let trans = exp(-WATER_ABSORB * (thick + deep));
-        let body = mix(WATER_SHALLOW, WATER_DEEP, 1.0 - exp(-0.12 * deep)) * light * sh;
+        var trans = exp(-WATER_ABSORB * (thick + deep));
+        var deep_b = deep;
+        if (placed) {
+            // Poured water is a body of its own, however thin its sheet: it never shows less than about three blocks and a
+            // half of water over the ground, so a puddle from a bucket reads as water and not as a wet stain.
+            trans = min(trans, exp(-WATER_ABSORB * 7.0));
+            deep_b = max(deep, 1.5);
+        }
+        let body = mix(WATER_SHALLOW, WATER_DEEP, 1.0 - exp(-0.12 * deep_b)) * light * sh;
         c = bed_col * trans + body * (vec3<f32>(1.0) - trans);
         // A line where something stands in the water: the straight-down depth to it is less than CONTACT.
         let deep0 = in.world.y - b0.y;
-        contact = (1.0 - smoothstep(CONTACT * 0.6, CONTACT, deep0)) * select(0.0, 1.0, b0.w < SKY_DEPTH) * top;
+        contact = (1.0 - smoothstep(CONTACT * 0.6, CONTACT, deep0)) * select(0.0, 1.0, b0.w < SKY_DEPTH) * top * (1.0 - in.placed);
         // Sky reflection, strongest at a glancing look (Schlick's Fresnel term, water f0 = 0.02).
         let cosv = max(dot(-vd, n), 0.0);
         let fres = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
@@ -434,7 +507,8 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     // white streaks, on the texel grid like the rest of the foam. A side face is upright, so it takes the full look.
     let tilt = select(1.0 - abs(geo_n.y), 1.0, in.face != 2.0 && in.face != 3.0);
     var cascade = 0.0;
-    if (tilt > 0.08 && in.face != 3.0) {
+    // Poured water's top is sloped by its own level, and its streaks follow the flow field instead (no cascade there).
+    if (tilt > 0.08 && in.face != 3.0 && !(placed && in.face == 2.0)) {
         // Eighth-block lanes on the grid; down each lane the height (on the texel grid) runs the streaks, so they
         // fall with the water on any slope without needing its direction.
         let tex = floor(in.world * 16.0) / 16.0;
@@ -442,6 +516,25 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         let h = hash3(vec3<f32>(cellq, 3.0));
         let streak = step(0.5 + 0.25 * h, fract(tex.y * 0.8 + t * (0.9 + 0.6 * h) + h * 9.0));
         cascade = streak * smoothstep(0.08, 0.35, tilt) * 0.7 + smoothstep(0.15, 0.6, tilt) * 0.3;
+    }
+    // Falls v2 (TERRANE_FALLS_V2, wat.t.w = 2): an upright face is a falling sheet. Deeper and nearly opaque, with
+    // thin pale streaks racing down sixteenth-block lanes, each lane its own speed and gap, faster lower down.
+    let sheet_on = wat.t.w > 1.5 && in.face != 2.0 && in.face != 3.0;
+    var sheet_s = 0.0;
+    if (sheet_on) {
+        let tex = floor(in.world * 16.0) / 16.0;
+        // Lanes sway sideways as the water drops (snapped to the texel grid), so streaks wriggle instead of ruling
+        // straight lines down the block.
+        let across = tex.x + tex.z;
+        let sway = floor((sin(tex.y * 1.9 + t * 2.6 + across * 3.1) * 0.05 + sin(tex.y * 4.3 - t * 1.7) * 0.025) * 16.0) / 16.0;
+        let lane = floor((across + sway) * 16.0);
+        let lh = hash3(vec3<f32>(lane, 0.0, 41.0));
+        let lh2 = hash3(vec3<f32>(lane, 1.0, 43.0));
+        let ph = fract(tex.y * (0.22 + 0.2 * lh2) + t * (1.4 + 1.3 * lh) + lh * 7.0);
+        let len = 0.10 + 0.22 * lh2;
+        sheet_s = step(1.0 - len, ph) * mix(0.55, 1.0, (ph - (1.0 - len)) / len) * step(0.25, fract(lh * 5.3));
+        sheet_s *= 1.0 - smoothstep(40.0, 80.0, surf_d);
+        cascade = 0.0;
     }
     // Flecks of foam riding the current, on the texel grid, so a river reads as moving from any distance.
     // They thin out with the current's strength (fewer of them, never slower), so they fade into still water.
@@ -453,25 +546,7 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         fleck = step(1.0 - 0.025 * fs, fh) * 0.7 * (1.0 - smoothstep(24.0, 60.0, surf_d));
     }
     if (fs > 0.01 && wat.t.w > 0.5) {
-        // Current streaks: thin lanes along the flow, each a short lighter-water dash that slides downstream, with a
-        // soft tail. Lanes are an eighth of a block wide and snapped to the texel grid along the flow; each has its
-        // own speed, length, phase and a slow sideways sway, so the river never reads as one scrolling sheet. They
-        // thin out with the current's strength and with distance, and never exist where the current is 0.
-        let perp = vec2<f32>(-fdir.y, fdir.x);
-        let base = in.world.xz;
-        let across = dot(base, perp);
-        let lane_f = floor((across + 0.12 * sin(dot(base, fdir) * 0.35 + t * 0.4)) * 8.0);
-        let lh = hash3(vec3<f32>(lane_f, floor(dot(base, fdir) / 11.0), 17.0));
-        let lh2 = hash3(vec3<f32>(lane_f, 5.0, 29.0));
-        let speed = FLOW_SPEED * (0.75 + 0.6 * lh2) * (0.55 + 0.45 * fs);
-        let along = floor(dot(base, fdir) * 16.0) / 16.0 - t * speed + lh * 13.0;
-        let period = 2.6 + 3.0 * lh2;
-        let ph = fract(along / period);
-        let len = 0.10 + 0.12 * lh;
-        // Head sharp, tail fading: ph is 0 at the head and grows behind it.
-        let dash = step(0.0, len - ph) * (1.0 - ph / len);
-        let keep = step(1.0 - (0.22 + 0.2 * fs), fract(lh * 7.0 + lh2 * 3.1));
-        streak_w = dash * keep * (1.0 - smoothstep(30.0, 70.0, surf_d)) * smoothstep(0.02, 0.35, fs);
+        streak_w = flow_streaks(in.world.xz, fdir, fs, t, surf_d, field);
     }
     // Wave crests on still water: two slow swells, lighter where both ride high, stepped on the texel grid.
     // Only on still tops within 90 blocks (beyond, a crest is under a pixel and reads as noise).
@@ -496,6 +571,17 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         let cas_w = cascade * 0.7;
         c = mix(c, wet, max(streak_w * 0.8, cas_w));
         alpha = max(alpha, max(streak_w * 0.7, cas_w * 0.9));
+    }
+    if (sheet_on) {
+        // Shade toward the blue-purple of deep water (never black), then lay the streaks over it.
+        // A solid curtain like the refs: mostly the falls' own deep blue, little of the world behind.
+        // Bulges of lighter and darker water rolling down the sheet, stepped on the texel grid, break up the box.
+        let tq = floor(in.world * 16.0) / 16.0;
+        let roll = sin(tq.y * 2.2 + t * 4.6 + (tq.x + tq.z) * 1.3) * sin((tq.x + tq.z) * 2.7 - tq.y * 0.6 + t * 1.1);
+        let body = vec3<f32>(0.34, 0.64, 0.80) * max(lit, 0.5) * (1.0 + 0.16 * floor(roll * 3.0) / 3.0);
+        c = mix(c, body, 0.55);
+        c = mix(c, mix(WATER_PALE, WATER_FOAM, 0.4) * lit, sheet_s * 0.8);
+        alpha = max(alpha, 0.9);
     }
     // Warm block light (TERRANE_BLOCK_LIGHT): the same warm gain as the solid blocks (mesh::lit), and it only brightens.
     c = c * (vec3<f32>(1.0) + 1.2 * in.lamp * vec3<f32>(1.0, 0.74, 0.5));

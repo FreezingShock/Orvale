@@ -613,6 +613,26 @@ impl App {
                 rain: self.weather.rain(),
                 snow: self.weather.snow(),
                 overcast: self.weather.overcast(),
+                wind: self.weather.wind().1,
+                biome: self.world_stats.biome,
+                moon_phase: sky.time.moon_phase(&sky.cal) as f32,
+                season_days_left: sky
+                    .cal
+                    .season_days
+                    .saturating_sub(sky.time.day_of_season(&sky.cal)),
+                place: {
+                    let f = self.player.body.feet;
+                    self.waypoints
+                        .all()
+                        .iter()
+                        .map(|w| (w, (w.at[0] - f[0]).hypot(w.at[2] - f[2])))
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                        .map(|(w, _)| crate::game::HudPlace {
+                            name: w.name.clone(),
+                            dx: w.at[0] - f[0],
+                            dz: w.at[2] - f[2],
+                        })
+                },
                 bed_blocks: self.bed_spawn.map(|b| {
                     let f = self.player.body.feet;
                     let d = [b.feet[0] - f[0], b.feet[1] - f[1], b.feet[2] - f[2]];

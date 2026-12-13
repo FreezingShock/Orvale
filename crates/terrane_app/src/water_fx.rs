@@ -13,6 +13,74 @@ pub const FALL_REACH: f32 = 40.0;
 pub const FALL_MAX: usize = 10;
 /// The pool's size: the spray, mist, splashes and bubbles together.
 const CAP: usize = 700;
+/// With falls v2 the foam needs room of its own.
+const CAP_V2: usize = 1100;
+
+/// Falls v2: a churning white foam band, bolder spray and rising mist at the foot of every fall (on by default;
+/// `TERRANE_FALLS_V2=off` for the old look). The water shader reads it too, for the falling sheet's streaks.
+pub fn falls_v2() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_FALLS_V2").as_deref() != Ok("off"))
+}
+
+/// Falls v2 foam: chunky cream-white cubes boiling up where the sheet hits, held at size so they read as solid
+/// puffs, some shaded blue-purple underneath. They rise a little, hang, and sink back.
+const FOAM: Burst = Burst {
+    count: 1,
+    shape: Shape::Disc { radius: 1.5 },
+    speed: [0.8, 2.0],
+    push: [0.0, 1.6, 0.0],
+    jitter: 0.35,
+    life: [0.55, 1.1],
+    size: [0.4, 0.75],
+    colors: &[
+        [255, 255, 252],
+        [250, 252, 255],
+        [255, 252, 246],
+        [214, 220, 244],
+    ],
+    gravity: 3.2,
+    drag: 1.6,
+    curve: Curve::Puff,
+    opacity: 0.95,
+    glow: true,
+    ..BURST
+};
+
+/// Falls v2 spray: bigger white flecks kicked well out and up.
+const SPRAY_V2: Burst = Burst {
+    count: 1,
+    shape: Shape::Disc { radius: 0.6 },
+    speed: [1.8, 4.2],
+    push: [0.0, 3.0, 0.0],
+    jitter: 0.8,
+    life: [0.45, 0.95],
+    size: [0.07, 0.13],
+    colors: &[[252, 252, 250], [230, 242, 248]],
+    gravity: 12.0,
+    drag: 0.9,
+    curve: Curve::Hold,
+    opacity: 1.0,
+    ..BURST
+};
+
+/// Falls v2 mist: large soft vapour that climbs four to six blocks and thins out, warmed by the sky's light.
+const MIST_V2: Burst = Burst {
+    count: 1,
+    shape: Shape::Disc { radius: 1.1 },
+    speed: [0.2, 0.6],
+    push: [0.0, 1.1, 0.0],
+    jitter: 0.3,
+    life: [3.0, 4.6],
+    size: [0.5, 1.0],
+    colors: &[[240, 244, 250], [246, 238, 236]],
+    fade: Some([214, 218, 238]),
+    gravity: -0.25,
+    drag: 0.9,
+    curve: Curve::Puff,
+    opacity: 0.24,
+    ..BURST
+};
 
 /// Fine spray thrown up and out where the falling water hits.
 const SPRAY: Burst = Burst {
@@ -88,10 +156,17 @@ fn spray_rate(height: f32) -> f32 {
 fn mist_rate(height: f32) -> f32 {
     5.0 * (height / 6.0).clamp(0.5, 1.6)
 }
+/// Falls v2 scale by drop height: a 4-block fall makes a small splash, a 14-block one a roar.
+fn v2_scale(height: f32) -> f32 {
+    (height / 6.0).clamp(0.9, 2.2)
+}
 
 pub struct WaterFx {
     pub pool: Pool,
     on: bool,
+    v2: bool,
+    /// The sky's daylight, 0 at night to 1 at noon: the self-lit foam dims with it (set each frame by the app).
+    pub daylight: f32,
     /// Fractional particles carried to the next frame, so slow rates still throw.
     carry: f32,
     /// The body was in the water last frame.
@@ -107,8 +182,10 @@ impl Default for WaterFx {
 impl WaterFx {
     pub fn new() -> Self {
         Self {
-            pool: Pool::with_cap(CAP),
+            pool: Pool::with_cap(if falls_v2() { CAP_V2 } else { CAP }),
             on: std::env::var("TERRANE_WATER_FX").as_deref() != Ok("off"),
+            v2: falls_v2(),
+            daylight: 1.0,
             carry: 0.0,
             was_in: false,
         }
@@ -152,6 +229,31 @@ impl WaterFx {
                 [f[0], f[1] - 0.05, f[2]],
                 hash(self.pool.spin, i as u32, 7) * 6.283,
             );
+            if self.v2 {
+                let k = v2_scale(f[3]) * near;
+                let n = self.take(115.0 * k, dt);
+                if n > 0 {
+                    // Near-white by day, a cool blue-purple grey at night (never black); a third take a slight shade.
+                    let d = self.daylight.clamp(0.0, 1.0);
+                    let l = |a: f32, b: f32| (a + (b - a) * d) as u8;
+                    let tint = [l(92.0, 248.0), l(100.0, 250.0), l(138.0, 252.0)];
+                    // Lifted a little so the puffs sit on the pool, not half under it.
+                    let lift = Place::yaw(
+                        [f[0], f[1] + 0.2, f[2]],
+                        hash(self.pool.spin, i as u32, 9) * 6.283,
+                    );
+                    FOAM.emit_count(&mut self.pool, &lift, n, Some(tint));
+                }
+                let n = self.take(45.0 * k, dt);
+                if n > 0 {
+                    SPRAY_V2.emit_count(&mut self.pool, &place, n, None);
+                }
+                let n = self.take(16.0 * k, dt);
+                if n > 0 {
+                    MIST_V2.emit_count(&mut self.pool, &place, n, None);
+                }
+                continue;
+            }
             let n = self.take(spray_rate(f[3]) * near, dt);
             if n > 0 {
                 SPRAY.emit_count(&mut self.pool, &place, n, None);

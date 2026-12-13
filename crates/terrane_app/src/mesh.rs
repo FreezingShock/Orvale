@@ -142,12 +142,33 @@ pub(crate) fn expand(
     use terrane_core::blend::{
         CORNER_NXNZ, CORNER_NXPZ, CORNER_PXNZ, CORNER_PXPZ, SIDE_NX, SIDE_NZ, SIDE_PX, SIDE_PZ,
     };
+    // The solid quads, then the stair treads (finest ring only, as `push_shape_face` is): a tread's table slot follows
+    // the quads', like its vertices do. A tread's synthetic quad is its whole cell face, which is what the tint
+    // sample and the band's cell grid both read.
+    let shaped_items = mesh
+        .shaped
+        .iter()
+        .zip(mesh.shaped_fringe.iter())
+        .filter(|_| pos.lod == 0)
+        .map(|(f, &fr)| {
+            let q = terrane_core::mesh::pack(
+                f.cell[0] as usize,
+                f.cell[1] as usize,
+                f.cell[2] as usize,
+                1,
+                1,
+                f.face as usize,
+                f.block,
+            );
+            (q, fr)
+        });
     let fringe_words: Vec<[u32; 4]> = mesh
         .quads
         .iter()
-        .enumerate()
-        .map(|(i, &q)| {
-            let fr = mesh.fringe[i];
+        .zip(mesh.fringe.iter())
+        .map(|(&q, &fr)| (q, fr))
+        .chain(shaped_items)
+        .map(|(q, fr)| {
             let mask = fr as u8;
             if mask == 0 {
                 return [0; 4];

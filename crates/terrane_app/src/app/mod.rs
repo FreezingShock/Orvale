@@ -77,6 +77,8 @@ struct App {
     power_check: Option<std::time::Instant>,
     /// Sound out. Silent when no output device could be opened.
     audio: orvale_core::sound::playback::Audio,
+    /// The music: its thread and stream (`orvale_core::music::stream`).
+    music: orvale_core::music::stream::Player,
     /// When feet fall and what each footfall layers (`sound::steps`).
     footsteps: orvale_core::sound::Footsteps,
     /// The footstep cues of this frame, kept to reuse the allocation.
@@ -366,6 +368,10 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     let keymap = crate::keys::Map::from_settings(&settings);
     keymap.publish();
     crate::startup::mark("plan");
+    let audio = orvale_core::sound::playback::Audio::open(settings.sound_prewarm);
+    crate::startup::mark("audio");
+    // The score plays on its own thread from the mixer; it never waits on the game (`orvale_core::music`).
+    let music = orvale_core::music::stream::Player::start(&audio, seed);
     let mut app = App {
         seed,
         terrain: terrane_core::terrain::Terrain {
@@ -375,11 +381,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         last_draw: None,
         on_battery,
         power_check: None,
-        audio: {
-            let audio = orvale_core::sound::playback::Audio::open(settings.sound_prewarm);
-            crate::startup::mark("audio");
-            audio
-        },
+        audio,
+        music,
         footsteps: orvale_core::sound::Footsteps::new(),
         step_cues: Vec::new(),
         feet_blocks: (terrane_core::block::AIR, terrane_core::block::AIR),
@@ -843,13 +846,28 @@ impl App {
         self.player.yaw = yaw;
         self.player.pitch = pitch;
         // The new world's chunks are not here yet; the body waits for the chunk under its feet.
-        self.collision = Default::default();
+        // The old collision table holds tens of thousands of chunks after a long flight: freeing it here cost the main
+        // thread about 60 to 280 ms in the long-play audit (12 Dec), so another thread drops it.
+        let old = std::mem::take(&mut self.collision);
+        if old.chunk_count() > 256 {
+            let _ = std::thread::Builder::new()
+                .name("collision-free".into())
+                .spawn(move || drop(old));
+        }
+        crate::pool::log_mark(&format!(
+            "switch: collision swapped {:.1} ms",
+            t0.elapsed().as_secs_f32() * 1e3
+        ));
         self.light.mark_dirty();
         self.rain.mark_dirty();
         self.spawn_settle = true;
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.ring.start();
         }
+        crate::pool::log_mark(&format!(
+            "switch: ring started {:.1} ms",
+            t0.elapsed().as_secs_f32() * 1e3
+        ));
         // The new world's own player (a new world starts a new player at its spawn).
         self.load_player(seed);
         crate::pool::log_mark(&format!(

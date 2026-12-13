@@ -479,7 +479,11 @@ pub fn kind_name(key: &str) -> String {
 
 /// Blocks whose player-facing name is not their key in Title Case. Only the display changes: the key is still the
 /// save's id, so an old save with a `grass_tuft` still loads.
-const BLOCK_NAMES: &[(&str, &str)] = &[("grass_tuft", "Grass")];
+const BLOCK_NAMES: &[(&str, &str)] = &[
+    ("grass_tuft", "Grass"),
+    ("flower_yellow", "Buttercup"),
+    ("flower_blue", "Cornflower"),
+];
 
 /// A block's display name: its entry in `BLOCK_NAMES`, else its key with each word in Title Case.
 fn block_name(key: &str) -> String {

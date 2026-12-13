@@ -57,9 +57,6 @@ pub struct Landmark {
     /** height the ground is pulled to */
     pub ground: f32,
 }
-/// Furthest, in blocks, that the trail wander can move a point. Its noise is 0..=1 per axis, scaled by 60
-/// and centred, so each axis moves at most 30 and the diagonal at most 30 * sqrt(2), about 42.4.
-const WANDER_REACH: f32 = 44.0;
 pub struct WorldPlan {
     pub seed: u64,
     /// The spawn plaza's content (see `content`). `new` leaves it empty; `with_spawn` sets the game's.
@@ -100,13 +97,15 @@ const TRAIL_QUERY: f32 = 16.0;
 const MASK_CELL: f32 = 16.0;
 /// A square is flagged when a trail comes within this many blocks of its centre. Larger than the terrain's reach
 /// (12 plus the wander, 56) and the half diagonal of a square, so a flag never misses a column that is near a trail.
-const MASK_REACH: f32 = 68.0;
+const MASK_REACH: f32 = 40.0;
 
 /// Blocks either side of a trail sample over which the terrain is averaged to make the trail's profile.
 const PROFILE_HALF: usize = 6;
-/// Steepest climb a trail's profile may take, in blocks of height per block along the trail. A trail climbs by a
-/// slab at each half block and by a full step where this allows, never up a wall.
-const PROFILE_GRADE: f32 = 0.25;
+/// Steepest climb a trail's profile may take, in blocks of height per block along the trail. 0.4 is a gentle
+/// staircase (a block of rise every 2.5 blocks); a trail climbs by a slab at each half block and by a full step where
+/// this allows, never up a wall. It was 0.25, which cut about half of the mountain trail once the profile followed
+/// the carved ground. 0.45 and up break the one-block adjacency rule (`tests/trail_profile.rs`).
+const PROFILE_GRADE: f32 = 0.4;
 /// How far the raw ground may sit from the profile before the trail is cut there. A bigger gap is a cliff or a bluff.
 const CUT_DEVIATION: f32 = 2.5;
 /// A run of walkable trail shorter than this many blocks is dropped, so a trail never stubs out on a slope.
@@ -169,12 +168,33 @@ fn resample(line: &[(f32, f32)], step: f32) -> Vec<(f32, f32)> {
     out
 }
 
+/// How far the old trail wander moves a point (blocks): the route is laid out in a warped space, and `unwarp` puts
+/// it where the ground really is. Each axis moves at most 30.
+fn warp(seed: u64, x: f32, z: f32) -> (f32, f32) {
+    (
+        (fbm(seed ^ salt::TRAIL_WARP_X, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
+        (fbm(seed ^ salt::TRAIL_WARP_Z, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
+    )
+}
+
+/// The world point whose warped position is `q`: where a route point really is. The warp is smooth, so the fixed
+/// point `u = q - warp(u)` converges in a few passes. Baking it in here means the profile is measured on the ground
+/// the path actually crosses, not on ground up to 42 blocks away.
+fn unwarp(seed: u64, q: (f32, f32)) -> (f32, f32) {
+    let mut u = q;
+    for _ in 0..6 {
+        let d = warp(seed, u.0, u.1);
+        u = (q.0 - d.0, q.1 - d.1);
+    }
+    u
+}
+
 /// The walkable pieces of one trail, each a one-block segment carrying its profile height at both ends.
 ///
 /// The profile is the terrain averaged over `PROFILE_HALF` blocks either side, then limited to `PROFILE_GRADE` per
 /// block, so it climbs and falls smoothly. Where the raw ground sits too far from the profile, or under the sea, the
 /// trail is cut. Runs shorter than `MIN_RUN` are dropped. Depends only on the seed and the route.
-fn trail_profile(seed: u64, line: &[(f32, f32)]) -> TrailProfile {
+fn trail_profile(ground: &dyn Fn(f32, f32) -> f32, line: &[(f32, f32)]) -> TrailProfile {
     let pts = resample(line, 1.0);
     let n = pts.len();
     if n < 2 {
@@ -184,7 +204,7 @@ fn trail_profile(seed: u64, line: &[(f32, f32)]) -> TrailProfile {
             walk: Vec::new(),
         };
     }
-    let raw: Vec<f32> = pts.iter().map(|p| base_height(seed, p.0, p.1)).collect();
+    let raw: Vec<f32> = pts.iter().map(|p| ground(p.0, p.1)).collect();
     let mut p: Vec<f32> = (0..n)
         .map(|i| {
             let lo = i.saturating_sub(PROFILE_HALF);
@@ -916,7 +936,26 @@ impl WorldPlan {
                 }
             })
             .collect();
-        let profiles: Vec<TrailProfile> = trails.iter().map(|l| trail_profile(seed, l)).collect();
+        // The routes were laid out in a warped space; put them where the ground really is, then level them on the
+        // ground there as it is carved (rivers, gullies, valleys, landmark pads): the profile must follow what
+        // the player walks on. The ground comes from a terrain over this plan without its trails.
+        let trails: Vec<Vec<(f32, f32)>> = trails
+            .iter()
+            .map(|l| l.iter().map(|&q| unwarp(seed, q)).collect())
+            .collect();
+        let bare = std::sync::Arc::new(Self {
+            seed,
+            spawn: &NO_SPAWN,
+            landmarks: landmarks.clone(),
+            routes: routes.clone(),
+            trails: Vec::new(),
+            steep: Vec::new(),
+            trail_index: TrailIndex::default(),
+        });
+        let terrain = crate::terrain::Terrain { plan: bare };
+        let ground = |x: f32, z: f32| terrain.trail_ground_height(x, z);
+        let profiles: Vec<TrailProfile> =
+            trails.iter().map(|l| trail_profile(&ground, l)).collect();
         let segs = trail_segments(&profiles);
         let trail_index = TrailIndex::new(&trails, &segs);
         Self {
@@ -995,8 +1034,7 @@ impl WorldPlan {
         bearings
     }
     /// `trail_distance`, answered only where it can matter: the exact value when it is under `limit`,
-    /// and `f32::MAX` otherwise. The wander moves a point by at most `WANDER_REACH` blocks, so a point
-    /// farther than `limit + WANDER_REACH` from every trail is skipped before the wander noise is sampled.
+    /// and `f32::MAX` otherwise. A point farther than `limit` from every trail is skipped early.
     /// The terrain asks with `limit` = 12, where every answer it uses is a comparison against a value under 12.
     pub fn trail_distance_within(&self, x: f32, z: f32, limit: f32) -> f32 {
         self.trail_ground_within(x, z, limit)
@@ -1004,7 +1042,7 @@ impl WorldPlan {
     }
     /// `trail_ground`, answered only where it can matter (see `trail_distance_within`).
     pub fn trail_ground_within(&self, x: f32, z: f32, limit: f32) -> Option<(f32, f32)> {
-        let reach = limit + WANDER_REACH;
+        let reach = limit;
         if !self.trail_index.may_be_near(x, z) {
             return None;
         }
@@ -1022,10 +1060,7 @@ impl WorldPlan {
     /// profile height the trail's ground is pulled to at that nearest point. `None` when no walkable trail segment
     /// is within `TRAIL_QUERY` blocks. Cut sections of a trail are not in the index, so they give no answer.
     pub fn trail_ground(&self, x: f32, z: f32) -> Option<(f32, f32)> {
-        let (wx, wz) = (
-            x + (fbm(self.seed ^ salt::TRAIL_WARP_X, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
-            z + (fbm(self.seed ^ salt::TRAIL_WARP_Z, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
-        );
+        let (wx, wz) = (x, z);
         let near = self
             .trail_index
             .near(wx, wz, TRAIL_QUERY)
@@ -1047,6 +1082,35 @@ impl WorldPlan {
             }
         }
         Some((near, hsum / wsum))
+    }
+    /// How many blocks of trail are walkable (in the index) and how many the routes have in all (tests and tools).
+    #[doc(hidden)]
+    pub fn trail_coverage(&self) -> (usize, usize) {
+        let walk = self
+            .trail_index
+            .cells
+            .iter()
+            .flatten()
+            .map(|s| {
+                (
+                    s.a.0.to_bits(),
+                    s.a.1.to_bits(),
+                    s.b.0.to_bits(),
+                    s.b.1.to_bits(),
+                )
+            })
+            .collect::<std::collections::HashSet<_>>()
+            .len();
+        let all: f32 = self
+            .trails
+            .iter()
+            .map(|l| {
+                l.windows(2)
+                    .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+                    .sum::<f32>()
+            })
+            .sum();
+        (walk, all.round() as usize)
     }
     /// Distance in blocks from (x, z) to the nearest walkable trail centre line (see `trail_ground`).
     /// Exact for distances under `TRAIL_QUERY` blocks; `f32::MAX` when no trail segment is that near.

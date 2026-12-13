@@ -126,6 +126,7 @@ pub fn every() -> Vec<Sound> {
         Sound::Brush,
         Sound::Litter,
         Sound::Petals,
+        Sound::Puddle,
         Sound::Wade,
         Sound::Jingle,
         Sound::Whoosh,

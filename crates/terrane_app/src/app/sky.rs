@@ -320,10 +320,17 @@ impl App {
             "season_winter" | "plants_winter" => Some((3, 12, 13.0)),
             "plants_night" => Some((2, 4, 23.0)),
             "time_panel" => Some((2, 12, 16.8)),
+            // Ambient life: a summer morning, a summer night, and a summer forest morning.
+            "ambient_day" => Some((1, 12, 10.5)),
+            "ambient_night" => Some((1, 12, 22.0)),
+            "ambient_forest_day" => Some((1, 12, 10.0)),
             "weather_rain" | "weather_storm" | "weather_roof" | "weather_door" | "weather_tree"
             | "weather_wet" | "weather_cloudy" => Some((0, 12, 14.0)),
             "weather_snow" => Some((3, 12, 13.0)),
             "weather_rainbow" => Some((0, 12, 16.5)),
+            "weather_fog" | "weather_fog_low" => Some((2, 12, 7.0)),
+            "weather_puddles" => Some((0, 12, 10.0)),
+            "weather_bolt" => Some((1, 12, 19.6)),
             _ => None,
         };
         // Every capture holds its clock still; the default is the start of a new world. The weather holds clear
@@ -336,6 +343,9 @@ impl App {
             "weather_rainbow" => "rainbow",
             "weather_wet" => "wet",
             "weather_cloudy" => "cloudy",
+            "weather_fog" | "weather_fog_low" => "fog",
+            "weather_puddles" => "puddles",
+            "weather_bolt" => "bolt",
             _ => "clear",
         });
         self.sky.time = seasons::start();
@@ -938,8 +948,8 @@ mod tests {
         // atmosphere.wgsl's Globals: two mat4 (128 bytes), 12 ring vec4 (192), 16 lamps (256), 11 vec4 (176),
         // then the lantern
         // occupancy: 256 vec4<u32> (4096), the grid corner (16), then the wind (16) and the touch bodies and shake
-        // (5 vec4, 80); the weather's three vec4 (48), the rain grid's 288 vec4<u32> (4608) and the look (16).
-        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 9632);
+        // (5 vec4, 80); the weather's four vec4 (64, with wx2), the rain grid's 288 vec4<u32> (4608) and the look (16).
+        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 9648);
     }
 
     #[test]

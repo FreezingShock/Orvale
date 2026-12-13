@@ -35,6 +35,78 @@ const MELT_SECS: f32 = 240.0;
 const RAINBOW_SECS: f32 = 150.0;
 const RAINBOW_FADE: f32 = 20.0;
 
+/// Toggles (each `=off`): `TERRANE_FOG_BANKS` (no morning fog banks), `TERRANE_LIGHTNING` (storms flash the sky but
+/// draw no bolt), `TERRANE_PUDDLES` (rain leaves the ground wet but no standing puddles).
+fn env_on(name: &str, cell: &'static std::sync::OnceLock<bool>) -> bool {
+    *cell.get_or_init(|| std::env::var(name).as_deref() != Ok("off"))
+}
+pub(crate) fn fog_banks_on() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    env_on("TERRANE_FOG_BANKS", &C)
+}
+pub(crate) fn lightning_on() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    env_on("TERRANE_LIGHTNING", &C)
+}
+pub(crate) fn puddles_on() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    env_on("TERRANE_PUDDLES", &C)
+}
+
+/// Real seconds for fog banks to gather or lift (about two thirds of the way), for a puddle to fill in full rain,
+/// and for puddles to dry on a clear day (they outlast the wet look of the ground).
+const FOG_SECS: f32 = 40.0;
+const PUDDLE_FILL_SECS: f32 = 70.0;
+const PUDDLE_DRY_SECS: f32 = 700.0;
+
+/// One thunderclap on its way: seconds until it is heard, how loud (0 far, 1 close), and where the bolt struck
+/// (radians, world azimuth).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Thunder {
+    pub(crate) wait: f32,
+    pub(crate) near: f32,
+    pub(crate) azimuth: f32,
+}
+
+/// Whether the ground at world (x, z) holds a puddle at this level (0 to 1). The same shape the surface shader draws
+/// (`puddle` in shader.wgsl: two scales of value noise on the 1/16 grid), computed on the CPU for footsteps. Pass the
+/// level already reduced by settled snow.
+pub(crate) fn puddle_at(level: f32, x: f32, z: f32) -> bool {
+    if level <= 0.01 {
+        return false;
+    }
+    let (px, pz) = ((x * 16.0).floor() / 16.0, (z * 16.0).floor() / 16.0);
+    let shape = value_noise(px * 0.23 + 3.7, pz * 0.23 + 3.7) * 0.8
+        + value_noise(px * 1.1 + 11.3, pz * 1.1 + 11.3) * 0.2;
+    shape >= 0.80 - 0.30 * level
+}
+
+/// The shader's integer hash (atmosphere.wgsl `apcg`, `ah21`) and its smooth value noise `avn`.
+fn pcg(v: u32) -> u32 {
+    let s = v.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
+    let w = ((s >> ((s >> 28) + 4)) ^ s).wrapping_mul(277_803_737);
+    (w >> 22) ^ w
+}
+fn corner(x: f32, y: f32) -> f32 {
+    let bits = |v: f32| {
+        if v.to_bits() == 0x8000_0000 {
+            0
+        } else {
+            v.to_bits()
+        }
+    };
+    let h = pcg(bits(x) ^ pcg(bits(y).wrapping_add(0x9e37_79b9)));
+    (h >> 8) as f32 / 16_777_216.0
+}
+fn value_noise(x: f32, y: f32) -> f32 {
+    let (ix, iy) = (x.floor(), y.floor());
+    let (fx, fy) = (x - ix, y - iy);
+    let (fx, fy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
+    let a = corner(ix, iy) + (corner(ix + 1.0, iy) - corner(ix, iy)) * fx;
+    let b = corner(ix, iy + 1.0) + (corner(ix + 1.0, iy + 1.0) - corner(ix, iy + 1.0)) * fx;
+    a + (b - a) * fy
+}
+
 /// What a forced kind becomes: snow is rain that the place lets fall as snow.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Forced {
@@ -78,8 +150,19 @@ pub(crate) struct Weather {
     /// A capture asked for soaked ground (`set_preset("wet")`).
     held_wet: bool,
     next_flash: f32,
-    /// Thunder waiting to be heard: seconds until it rolls, and how loud.
-    thunder: Vec<(f32, f32)>,
+    /// Thunder waiting to be heard.
+    thunder: Vec<Thunder>,
+    /// Fog banks eased in (0 none, 1 thick), standing water in puddles (0 none, 1 full), a capture holding either.
+    fog: f32,
+    puddle: f32,
+    held_fog: Option<f32>,
+    held_puddle: bool,
+    /// The latest bolt: world azimuth, a seed for its shape (0 when the last flash was only cloud light), and the
+    /// seconds left before its second stroke.
+    bolt_az: f32,
+    bolt_seed: f32,
+    restrike: f32,
+    restrike_peak: f32,
     gust_clock: f32,
     rng: u64,
     primed: bool,
@@ -108,6 +191,14 @@ impl Weather {
             held_wet: false,
             next_flash: 12.0,
             thunder: Vec::new(),
+            fog: 0.0,
+            puddle: 0.0,
+            held_fog: None,
+            held_puddle: false,
+            bolt_az: 0.0,
+            bolt_seed: 0.0,
+            restrike: 0.0,
+            restrike_peak: 0.0,
             gust_clock: 0.0,
             rng: 0x9e37_79b9_7f4a_7c15,
             primed: false,
@@ -217,6 +308,31 @@ impl Weather {
                 self.snow_cover = (self.snow_cover - dt / MELT_SECS).max(0.0);
             }
         }
+        // Fog banks: the model's morning fog, eased so banks gather and lift slowly (a capture holds its own).
+        let fog_t = match self.held_fog {
+            Some(f) => f,
+            None if fog_banks_on() => s.fog,
+            None => 0.0,
+        };
+        ease(&mut self.fog, fog_t, FOG_SECS);
+        // Puddles fill while it rains hard on soaked ground, and outlast the wet look: they take ~12 minutes to go.
+        if !puddles_on() {
+            self.puddle = 0.0;
+        } else if snap && (self.held_puddle || self.frozen) {
+            self.puddle = if self.held_puddle {
+                1.0
+            } else {
+                (self.rain * 1.4).min(1.0)
+            };
+        } else if self.rain > 0.2 && self.wet > 0.8 {
+            self.puddle = (self.puddle + dt * self.rain / PUDDLE_FILL_SECS).min(1.0);
+        } else if self.rain < 0.05 {
+            let sun = 1.0 + 2.0 * smooth(0.0, 0.4, sun_y) * (1.0 - self.overcast);
+            self.puddle = (self.puddle - dt * sun / PUDDLE_DRY_SECS).max(0.0);
+        }
+        if self.snow_cover > 0.2 {
+            self.puddle = (self.puddle - dt / 20.0).max(0.0);
+        }
         // A rainbow: the rain was strong a little while ago, it has nearly stopped, and the sun is out and not high.
         if self.rain > 0.35 {
             self.rained = 90.0;
@@ -243,31 +359,58 @@ impl Weather {
         }
         // Lightning: storms only, every 8 to 30 s, a double flicker; its thunder after one to five seconds.
         self.flash = (self.flash - dt * 4.0).max(0.0);
+        if self.frozen && self.bolt_seed > 0.0 {
+            // A capture of a bolt holds the flash.
+            self.flash = 0.95;
+        }
         if !self.frozen && self.storm > 0.4 && running {
             self.next_flash -= dt;
             if self.next_flash <= 0.0 {
                 self.next_flash = 8.0 + 22.0 * self.unit();
                 let near = self.unit();
                 self.flash = 0.5 + 0.5 * near;
-                let delay = 1.0 + 4.0 * (1.0 - near);
-                self.thunder.push((delay, 0.35 + 0.65 * near));
+                // A bolt shows only when the strike is near enough to see under the cloud; the rest is cloud light.
+                let az = self.unit() * std::f32::consts::TAU;
+                if lightning_on() && near > 0.25 {
+                    self.bolt_az = az;
+                    self.bolt_seed = 1.0 + self.unit() * 97.0;
+                } else {
+                    self.bolt_seed = 0.0;
+                }
+                // The strike flickers once more a moment later.
+                self.restrike = 0.10 + 0.08 * self.unit();
+                self.restrike_peak = self.flash * 0.8;
+                // Light is instant, sound is not: a close strike cracks within a second, a far one rolls in after 4.
+                let delay = 0.3 + 4.2 * (1.0 - near).powf(1.2);
+                self.thunder.push(Thunder {
+                    wait: delay,
+                    near: 0.35 + 0.65 * near,
+                    azimuth: az,
+                });
+            }
+        }
+        if self.restrike > 0.0 {
+            self.restrike -= dt;
+            if self.restrike <= 0.0 {
+                self.flash = self.flash.max(self.restrike_peak);
             }
         }
         for th in self.thunder.iter_mut() {
-            th.0 -= dt;
+            th.wait -= dt;
         }
         self.gust_clock = (self.gust_clock + dt) % 10_000.0;
     }
 
-    /// Thunder whose time has come, as loudness 0 to 1 (the near ones louder). The sound plays it.
-    pub(crate) fn take_thunder(&mut self) -> Vec<f32> {
-        let due: Vec<f32> = self
+    /// Thunder whose time has come: loudness 0 to 1 (the near ones louder) and where the bolt struck. The sound
+    /// plays it.
+    pub(crate) fn take_thunder(&mut self) -> Vec<Thunder> {
+        let due: Vec<Thunder> = self
             .thunder
             .iter()
-            .filter(|t| t.0 <= 0.0)
-            .map(|t| t.1)
+            .filter(|t| t.wait <= 0.0)
+            .copied()
             .collect();
-        self.thunder.retain(|t| t.0 > 0.0);
+        self.thunder.retain(|t| t.wait > 0.0);
         due
     }
 
@@ -291,16 +434,33 @@ impl Weather {
     pub(crate) fn wet(&self) -> f32 {
         self.wet
     }
+    /// Standing water at world (x, z) from the sky's side: the puddle level less settled snow. The caller checks
+    /// that the sky reaches the spot (no roof) and that the ground is dry land.
+    pub(crate) fn puddle_at(&self, x: f32, z: f32) -> bool {
+        weather_on() && puddle_at(self.puddle * (1.0 - self.snow_cover), x, z)
+    }
 
     /// The globals' weather slots: `weather` (rain, snow, overcast, wet), `wind` (x, z direction, strength, gust
-    /// clock) and `wx` (rainbow, snow cover, lightning flash, storm). See atmosphere.wgsl.
-    pub(crate) fn uniforms(&self) -> [[f32; 4]; 2] {
+    /// clock), `wx` (rainbow, snow cover, lightning flash, storm) and `wx2` (bolt azimuth, bolt seed, fog banks,
+    /// puddles). See atmosphere.wgsl.
+    pub(crate) fn uniforms(&self) -> [[f32; 4]; 3] {
         if !weather_on() {
-            return [[0.0; 4]; 2];
+            return [[0.0; 4]; 3];
         }
         [
             [self.rain, self.snow, self.overcast, self.wet],
             [self.rainbow, self.snow_cover, self.flash, self.storm],
+            // `wx2`: the last bolt's azimuth and shape seed (0 none), fog bank thickness, puddle level.
+            [
+                self.bolt_az,
+                if self.flash > 0.12 {
+                    self.bolt_seed
+                } else {
+                    0.0
+                },
+                self.fog,
+                self.puddle,
+            ],
         ]
     }
 
@@ -322,9 +482,25 @@ impl Weather {
     pub(crate) fn set_preset(&mut self, word: &str) {
         self.frozen = true;
         self.primed = false;
-        self.held_wet = word == "wet";
+        self.held_wet = word == "wet" || word == "puddles";
+        self.held_puddle = self.held_wet;
+        self.held_fog = (word == "fog").then_some(1.0);
         self.rainbow = 0.0;
+        self.fog = 0.0;
         match word {
+            "fog" => {
+                self.forced = Some((Forced::Kind(Kind::Clear), None));
+            }
+            "puddles" => {
+                // The ground after a long rain: sun is out, clouds are breaking, the puddles stay.
+                self.forced = Some((Forced::Kind(Kind::Cloudy), None));
+            }
+            "bolt" => {
+                self.forced = Some((Forced::Kind(Kind::Storm), None));
+                self.flash = 0.95;
+                self.bolt_az = 0.0;
+                self.bolt_seed = 31.0;
+            }
             "rainbow" => {
                 self.forced = Some((Forced::Kind(Kind::Cloudy), None));
                 self.rainbow = 1.0;
@@ -525,6 +701,28 @@ mod tests {
         }
         assert!(w.snow > 0.5 && w.rain < 0.05);
         assert!(w.snow_cover > 0.5);
+    }
+
+    #[test]
+    fn puddles_spread_with_the_level_and_vanish_when_dry() {
+        let count = |lvl: f32| {
+            (0..4000)
+                .filter(|i| {
+                    puddle_at(
+                        lvl,
+                        (i % 80) as f32 * 0.7 - 20.0,
+                        (i / 80) as f32 * 0.7 + 3.0,
+                    )
+                })
+                .count()
+        };
+        assert_eq!(count(0.0), 0);
+        let (small, full) = (count(0.3), count(1.0));
+        assert!(small > 0 && full > small * 2, "small {small}, full {full}");
+        assert!(
+            full < 2600,
+            "puddles must not cover everything: {full} of 4000"
+        );
     }
 
     #[test]

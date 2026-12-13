@@ -651,7 +651,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "time_panel" | "season_spring" | "season_summer" | "season_autumn"
             | "season_winter" | "sky_dawn" | "sky_noon" | "sky_golden" | "sky_dusk"
             | "sky_night" | "weather_rain" | "weather_storm" | "weather_snow" | "weather_wet"
-            | "weather_cloudy" => {
+            | "weather_cloudy" | "weather_fog" => {
                 // The capture presets are placed round the origin, which is the spawn on mainland seeds (seed 7 is one).
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view([0.0, 0.0], ground);
                 (Vec3::from_array(eye), yaw, pitch)
@@ -747,7 +747,18 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "water_river_low" => (Vec3::new(40.0, 70.0, -1330.0), 0.0, -0.75),
             "water_lake" => (Vec3::new(-168.0, 90.0, -1470.0), 0.0, -1.0),
             "water_ocean" => (Vec3::new(330.0, 90.0, 110.0), 0.0, -1.0),
+            // Poured water (13 Dec, seed 7): with TERRANE_CAPTURE_POUR=9,12 a bucket's source stands on the plaza ground
+            // south-east of the spawn and has spread by the time the shot is taken. Beside it, from above, and from a
+            // low eye. `TERRANE_WATER_FIELD=off` is the old look.
+            "pour_beside" => (Vec3::new(5.0, ground + 2.3, 12.4), 0.0, -0.4),
+            "pour_above" => (Vec3::new(9.0, ground + 9.0, 12.0), 0.0, -1.5),
+            "pour_low" => (Vec3::new(4.0, ground + 1.0, 12.4), 0.0, -0.12),
             // The same shore at a standing eye height, looking along it: the sky's reflection takes over at a glance.
+            // Fishing (13 Dec, seed 7): the same shore, rod in hand and a held line on the water ahead: floating, a
+            // nibble (small dips), a bite (the bobber dragged under). Add `+wx=rain` for rain rings around it.
+            "fish_float" | "fish_nibble" | "fish_bite" => {
+                (Vec3::new(284.0, 49.2, 108.0), 0.35, -0.22)
+            }
             "water_coast_low" => (Vec3::new(284.0, 49.2, 108.0), 0.35, -0.22),
             // In the deepest part of the bay, 3 blocks over the bed, looking along it: the fog, the light shafts and
             // the caustics on the bed.
@@ -827,6 +838,21 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 std::f32::consts::FRAC_PI_2,
                 0.05,
             ),
+            // Fog banks from a hill-top over the plaza (the banks fill the low ground), and the same low in the bank.
+            // The paving close up, looking down: puddles take the sky.
+            "weather_puddles" => {
+                let (eye, yaw, _) = orvale_core::village::spawn_view([0.0, 0.0], ground);
+                (Vec3::from_array(eye), yaw, -0.3)
+            }
+            "weather_fog_low" => {
+                let (eye, yaw, _) = orvale_core::village::spawn_view([0.0, 0.0], ground);
+                (Vec3::from_array(eye), yaw + 0.5, 0.0)
+            }
+            // A storm at dusk looking east (+x) where the bolt strikes.
+            "weather_bolt" => {
+                let (eye, _, _) = orvale_core::village::spawn_view([0.0, 0.0], ground);
+                (Vec3::from_array(eye), 0.0, 0.22)
+            }
             // Over a broadleaf wood in the rain (the `leaves` canopy, seed 7): the rain stops on the leaf tops.
             "weather_tree" => (Vec3::new(-220.0, 76.0, 82.0), 0.0, -0.25),
             // Up over the plaza, facing away from the afternoon sun, where the rainbow stands (spring, 16:30).
@@ -1044,7 +1070,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -0.14,
             ),
             // `dwarf_armour_<set>_<front|side|back>` and `dwarf_armour_pieces_<view>`: armour sets, four dwarves each.
-            n if n.starts_with("dwarf_armour_") => (
+            // `dwarf_gear_<front|side|back|swing>`: worn equipment, tiers 1 to 3 and tier 3 over armour.
+            n if n.starts_with("dwarf_armour_") || n.starts_with("dwarf_gear_") => (
                 Vec3::new(6.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
@@ -1242,7 +1269,15 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),
-            "trail_s1" => (Vec3::new(-46.0, 55.6, 0.0), std::f32::consts::PI, -0.14),
+            "trail_s1" | "ambient_day" | "ambient_night" => {
+                (Vec3::new(-46.0, 55.6, 0.0), std::f32::consts::PI, -0.14)
+            }
+            // The ambient life in a summer forest (seed 2026), by day: birds and butterflies among trees.
+            "ambient_forest_day" => (
+                Vec3::new(-611.0, 69.6, -482.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.14,
+            ),
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {
@@ -1253,7 +1288,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             seed: match base {
                 "trail_s7" => Some(7),
                 "trail_s2026" => Some(2026),
-                "trail_s1" => Some(1),
+                "trail_s1" | "ambient_day" | "ambient_night" => Some(1),
+                "ambient_forest_day" => Some(2026),
                 _ => None,
             },
             sun: sea_sun(base),
@@ -1410,6 +1446,49 @@ mod tests {
         // Past the end must not panic, and it names the last pose.
         assert_eq!(c.current().name, "b");
         assert_eq!(c.night(), None);
+    }
+
+    /// Every preset name written in `presets()` must still load. An unknown name makes the game stop at start, so a
+    /// renamed or removed preset breaks `gpu_check.ps1` and the docs that name it. The names are read from this
+    /// file's own source: the `if base == "x"` blocks and the top-level match arms (12 spaces in).
+    #[test]
+    fn every_preset_name_loads() {
+        let src = include_str!("capture.rs");
+        let start = src.find("fn presets(").expect("presets()");
+        let end = src[start..]
+            .find("unknown preset")
+            .expect("end of presets()")
+            + start;
+        let mut names: Vec<String> = Vec::new();
+        for line in src[start..end].lines() {
+            let quoted = |part: &str| -> Vec<String> {
+                part.split('"')
+                    .skip(1)
+                    .step_by(2)
+                    .map(str::to_string)
+                    .collect()
+            };
+            if let Some(rest) = line.strip_prefix("        if base == ") {
+                let head = rest.split('{').next().unwrap_or(rest);
+                names.extend(quoted(head));
+            } else if line.starts_with("            \"") {
+                if let Some((head, _)) = line.split_once("=>") {
+                    names.extend(quoted(head));
+                }
+            }
+        }
+        assert!(
+            names.len() > 100,
+            "found only {} preset names, the scan is broken",
+            names.len()
+        );
+        let mut failed = Vec::new();
+        for name in &names {
+            if let Err(e) = presets(name, 70.0) {
+                failed.push(format!("{name}: {e}"));
+            }
+        }
+        assert!(failed.is_empty(), "presets that do not load: {failed:?}");
     }
 }
 

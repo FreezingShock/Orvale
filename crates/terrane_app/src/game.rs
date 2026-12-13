@@ -219,7 +219,7 @@ pub trait Game {
 
 /// What the window tells a HUD readout, one frame's worth: the season, how long until the sun crosses the horizon, the
 /// weather, and how far the respawn bed is. The window fills it from its clock and weather; a game draws what it likes from it (`Game::info_side_ui`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct HudFeed {
     /// The season, 0 to 3.
     pub season: u32,
@@ -236,6 +236,24 @@ pub struct HudFeed {
     pub overcast: f32,
     /// Blocks from the player to the respawn bed, or None when no bed is set.
     pub bed_blocks: Option<f32>,
+    /// How hard the wind blows, 0 calm to 1 a gale.
+    pub wind: f32,
+    /// The biome under the player.
+    pub biome: Option<terrane_core::terrain::Biome>,
+    /// The moon's phase, 0 new, 0.5 full, back to 1.
+    pub moon_phase: f32,
+    /// Whole days left in the season, counting today.
+    pub season_days_left: u32,
+    /// The nearest waypoint, if any.
+    pub place: Option<HudPlace>,
+}
+
+/// A place the HUD can point at: its name, and where it lies from the player in blocks (east, south).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HudPlace {
+    pub name: String,
+    pub dx: f32,
+    pub dz: f32,
 }
 
 /// The launch splash for one frame: how far it has faded out (1 is fully shown), how far the start has got

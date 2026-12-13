@@ -33,6 +33,13 @@ impl App {
     /// arrives. `toast_burst` drops twelve at once, so the cap of three shows.
     pub(super) fn toast_preset(&mut self, name: &str) {
         let base = name.split('+').next().unwrap_or(name);
+        if base == "hud_xp" {
+            // The XP level-up, through the same stack as every other notice, caught mid-hold.
+            let now = self.wave_clock();
+            self.toasts = Default::default();
+            self.notify_at(Kind::LevelUp, "XP Level 12", None, now - 0.8);
+            return;
+        }
         if base != "toast_stack" && base != "toast_burst" && base != "hud_full" {
             return;
         }

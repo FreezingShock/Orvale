@@ -851,6 +851,10 @@ impl Shared {
             _ => mesh_padded_opts(p, &depth, inner),
         };
         mark_seam_walls(&mut m.quads, open);
+        // Water from a bucket is its own body (finest level only: coarse levels draw flow blocks for the far sea).
+        if pos.lod == 0 && !m.water.is_empty() && crate::mesh::pour_look() && p.iter().any(|&b| crate::block::is_flow(b)) {
+            crate::mesh::pour_water(&mut m, p);
+        }
         if pos.lod != 0 {
             keep_water_tops(&mut m);
         }

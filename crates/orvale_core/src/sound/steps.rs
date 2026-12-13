@@ -39,6 +39,8 @@ pub struct Gait {
     pub at_feet: BlockId,
     /// How much armour is worn, 0 (none) to 1 (all four pieces).
     pub armour: f32,
+    /// The foot is in a rain puddle (the weather's puddle query): adds a small splash to the step.
+    pub puddle: bool,
 }
 
 /// One sound to play: the sound, its level against the World slider (1 is as made), and its pan from -1 (left) to 1
@@ -70,6 +72,8 @@ pub struct Footsteps {
     phase: f32,
     /// Which foot falls next: false left, true right.
     right: bool,
+    /// Footfalls so far, to vary one step from the next (a puddle step's weight).
+    falls: u32,
     /// Seconds the body has been moving, and since the last footfall.
     moving_for: f32,
     since_step: f32,
@@ -109,7 +113,7 @@ impl Footsteps {
                     pan: 0.0,
                 });
             }
-            self.layers(g, 0.6 + 0.4 * force, 0.0, out);
+            self.layers(g, 0.6 + 0.4 * force, 0.0, true, out);
             // Both feet came down: the next stride starts over.
             self.phase = 0.0;
             self.since_step = 0.0;
@@ -196,17 +200,37 @@ impl Footsteps {
         let pan = if self.right { FOOT_PAN } else { -FOOT_PAN };
         self.right = !self.right;
         self.since_step = 0.0;
+        self.falls = self.falls.wrapping_add(1);
         let wading = is_water(g.at_feet);
+        let puddle = g.puddle && !wading;
         if let Some(sound) = stepped(g.ground, loud) {
-            // Under water the step itself is muffled: most of what is heard is the slosh.
-            let gain = if wading { 0.5 } else { 1.0 };
+            // Under water the step itself is muffled: most of what is heard is the slosh. In a puddle the ground is
+            // only a dull heel under the splash.
+            let gain = if wading {
+                0.5
+            } else if puddle {
+                0.3
+            } else {
+                1.0
+            };
             out.push(Cue { sound, gain, pan });
         }
-        self.layers(g, 0.5 + 0.5 * loud, pan, out);
+        let weight = 0.5 + 0.5 * loud;
+        if puddle {
+            // Every step in a puddle is a wet one, never quite the same weight twice (with the clip's own variants).
+            let jitter = [1.0, 0.86, 0.95, 0.8, 0.92][(self.falls % 5) as usize];
+            out.push(Cue {
+                sound: Sound::Puddle,
+                gain: 1.2 * weight * jitter,
+                pan,
+            });
+        }
+        self.layers(g, weight, pan, false, out);
     }
 
-    /// The layers over a footfall or a landing: plants at the legs, water at the feet, armour on the body.
-    fn layers(&self, g: &Gait, weight: f32, pan: f32, out: &mut Vec<Cue>) {
+    /// The layers over a footfall or a landing: plants at the legs, water at the feet, armour on the body. A puddle
+    /// splash is here only for a landing (`land`); a step's own puddle splash is in `foot`.
+    fn layers(&self, g: &Gait, weight: f32, pan: f32, land: bool, out: &mut Vec<Cue>) {
         if brushes(g.at_feet) {
             // Fallen leaves and blossom have their own scuff; every other plant is a soft brush.
             let sound = if super::is_litter(g.at_feet) {
@@ -226,6 +250,12 @@ impl Footsteps {
             out.push(Cue {
                 sound: Sound::Wade,
                 gain: weight,
+                pan,
+            });
+        } else if g.puddle && land {
+            out.push(Cue {
+                sound: Sound::Puddle,
+                gain: 1.3 * weight,
                 pan,
             });
         }
@@ -328,6 +358,36 @@ mod tests {
         g.armour = 0.0;
         let cues = run(&mut Footsteps::new(), g, 0.15);
         assert!(cues.iter().any(|c| c.sound == Sound::Wade));
+        // A puddle adds its own small splash, and deep water wins over it.
+        assert!(!cues.iter().any(|c| c.sound == Sound::Puddle));
+        g.at_feet = AIR;
+        g.puddle = true;
+        let cues = run(&mut Footsteps::new(), g, 0.15);
+        assert!(cues.iter().any(|c| c.sound == Sound::Puddle));
+    }
+
+    #[test]
+    fn every_step_in_a_puddle_is_wet_and_varies() {
+        let mut g = walk(WALK_SPEED);
+        g.puddle = true;
+        let cues = run(&mut Footsteps::new(), g, 4.0);
+        let wet: Vec<f32> = cues
+            .iter()
+            .filter(|c| c.sound == Sound::Puddle)
+            .map(|c| c.gain)
+            .collect();
+        assert_eq!(wet.len(), steps(&cues), "one splash per step");
+        assert!(wet.len() >= 6);
+        assert!(
+            wet.windows(2).any(|w| w[0] != w[1]),
+            "weights vary: {wet:?}"
+        );
+        // The dry ground step is pushed well under the splash.
+        let dry = cues
+            .iter()
+            .find(|c| matches!(c.sound, Sound::Step { .. }))
+            .unwrap();
+        assert!(dry.gain < 0.5);
         assert!(!cues.iter().any(|c| c.sound == Sound::Jingle));
     }
 

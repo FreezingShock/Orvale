@@ -40,10 +40,12 @@ pub enum Bed {
     RainRoof,
     /// Rain on leaves: a brighter pitter with the odd fat drop falling through.
     RainLeaves,
+    /// A fog bank: a damp, close hush with the odd faint drip, the world gone soft and near.
+    Fog,
 }
 
 impl Bed {
-    pub const ALL: [Bed; 10] = [
+    pub const ALL: [Bed; 11] = [
         Bed::Wind,
         Bed::Gale,
         Bed::Leaves,
@@ -54,6 +56,7 @@ impl Bed {
         Bed::Rain,
         Bed::RainRoof,
         Bed::RainLeaves,
+        Bed::Fog,
     ];
 
     pub fn word(self) -> &'static str {
@@ -68,6 +71,7 @@ impl Bed {
             Bed::Rain => "rain",
             Bed::RainRoof => "rain_roof",
             Bed::RainLeaves => "rain_leaves",
+            Bed::Fog => "fog",
         }
     }
 }
@@ -91,10 +95,12 @@ pub enum Spot {
     EaveDrip,
     /// Thunder far off: a long low roll with no crack. Played by the weather, never at random.
     Thunder,
+    /// Thunder close by (under a second's delay): a sharp tearing crack, then a heavy roll. Played by the weather.
+    ThunderCrack,
 }
 
 impl Spot {
-    pub const ALL: [Spot; 11] = [
+    pub const ALL: [Spot; 12] = [
         Spot::Trill,
         Spot::Whistle,
         Spot::Song,
@@ -106,6 +112,7 @@ impl Spot {
         Spot::Drip,
         Spot::EaveDrip,
         Spot::Thunder,
+        Spot::ThunderCrack,
     ];
 
     pub fn word(self) -> &'static str {
@@ -121,6 +128,7 @@ impl Spot {
             Spot::Drip => "drip",
             Spot::EaveDrip => "eave_drip",
             Spot::Thunder => "thunder",
+            Spot::ThunderCrack => "thunder_crack",
         }
     }
 }
@@ -218,6 +226,20 @@ pub fn bed_parts(b: Bed) -> Vec<Part> {
             bed(420.0, 2.0, 0.03, 0.11, 0.6),
         ],
         Bed::Underwater => vec![bed(180.0, 0.8, 0.14, 0.15, 0.5)],
+        // A damp hush: a soft, low-mid breath that barely moves, and a few faint drips far apart.
+        Bed::Fog => vec![
+            bed(260.0, 0.9, 0.035, 0.05, 0.25),
+            bed(900.0, 1.2, 0.01, 0.07, 0.3),
+            Crackle {
+                at: 0.3,
+                count: 3,
+                hz: 1600.0,
+                q: 8.0,
+                gain: 0.02,
+                decay: 0.02,
+                window: BED_LENGTH - 0.8,
+            },
+        ],
         // A broad low roar with a bright hiss of spray over it and a steady patter of drops, breathing slowly.
         Bed::Falls => vec![
             bed(240.0, 0.5, 0.12, 0.31, 0.35),
@@ -353,6 +375,50 @@ pub fn spot_parts(s: Spot) -> Vec<Part> {
             warble(0.0, 720.0, 1250.0, 0.03, 0.0, 0.0, 0.045, 0.05),
             warble(0.012, 1900.0, 2400.0, 0.02, 0.0, 0.0, 0.012, 0.025),
         ],
+        // The crack: a burst of bright, ragged clicks and a hard broadband snap, then the roll comes in under it
+        // quicker and heavier than far thunder.
+        Spot::ThunderCrack => vec![
+            Part::Crackle {
+                at: 0.0,
+                count: 40,
+                hz: 2600.0,
+                q: 1.5,
+                gain: 0.16,
+                decay: 0.006,
+                window: 0.18,
+            },
+            Part::Band {
+                at: 0.0,
+                hz: 1400.0,
+                q: 0.5,
+                gain: 0.22,
+                rise: 0.002,
+                decay: 0.05,
+            },
+            Part::Thump {
+                at: 0.01,
+                from: 120.0,
+                to: 45.0,
+                gain: 0.35,
+                decay: 0.18,
+            },
+            Part::Band {
+                at: 0.08,
+                hz: 90.0,
+                q: 0.8,
+                gain: 0.28,
+                rise: 0.12,
+                decay: 0.9,
+            },
+            Part::Band {
+                at: 0.6,
+                hz: 60.0,
+                q: 0.7,
+                gain: 0.16,
+                rise: 0.4,
+                decay: 1.1,
+            },
+        ],
         // No crack, only the roll: a deep swell, a second wave and a long tail, all low.
         Spot::Thunder => vec![
             Part::Band {
@@ -428,6 +494,8 @@ pub struct WeatherScene {
     pub leaves: f32,
     /// How wet the open ground still is: drips go on a while after the rain.
     pub wet: f32,
+    /// How thick the fog bank is around the eye, 0 (none) to 1 (thick).
+    pub fog: f32,
 }
 
 /// How loud the falls near the eye are, 0 to 1, from each fall's distance and height in blocks. A ten-block fall reads
@@ -459,7 +527,7 @@ const RAIN_TOP: f32 = 0.6;
 /// The ambience state.
 pub struct Ambience {
     /// Each bed's eased level, in `Bed::ALL` order.
-    levels: [f32; 10],
+    levels: [f32; 11],
     /// Seconds until the next copy of the beds starts.
     next_bed: f32,
     /// Which side the next bed copy leans to.
@@ -468,7 +536,7 @@ pub struct Ambience {
     primed: bool,
     rng: Rng,
     /// Seconds since the last spot of each kind, so one kind never stacks.
-    since: [f32; 11],
+    since: [f32; 12],
 }
 
 impl Default for Ambience {
@@ -486,20 +554,20 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 impl Ambience {
     pub fn new() -> Self {
         Self {
-            levels: [0.0; 10],
+            levels: [0.0; 11],
             next_bed: 0.0,
             left: false,
             primed: false,
             rng: Rng::new(0xA3B1_E7C0),
-            since: [100.0; 11],
+            since: [100.0; 12],
         }
     }
 
     /// The level each bed is heading for in `s`, in `Bed::ALL` order.
-    pub fn targets(s: &Scene) -> [f32; 10] {
+    pub fn targets(s: &Scene) -> [f32; 11] {
         if s.underwater {
             // A fall close by still carries through the water, as a dull rumble (the muffle takes its top off).
-            let mut t = [0.0; 10];
+            let mut t = [0.0; 11];
             t[5] = 1.0;
             t[6] = 0.5 * s.falls.clamp(0.0, 1.0);
             // Heavy rain on the surface reaches down as a faint hush.
@@ -527,6 +595,8 @@ impl Ambience {
         let cave = smooth(0.25, 0.0, open);
         // Falls are a sound of their own place, not of the sky: open or under a ledge they roar the same.
         let falls = s.falls.clamp(0.0, 1.0);
+        // Fog is heard where it is seen: out in the open, fading under cover. It is a hush, so it stays low.
+        let fog = 0.7 * w.fog.clamp(0.0, 1.0) * (0.3 + 0.7 * open);
         // Rain: what is overhead decides the voice. Under a roof the drumming leads and the open patter comes in
         // through doors and windows as far as the ground outside is near; under a tree the leaves patter.
         // Loudness grows slower than the rain itself, so a storm is fuller but never a wall of noise: full rain
@@ -555,13 +625,14 @@ impl Ambience {
             rain_open,
             rain_roof,
             rain_leaves,
+            fog,
         ]
     }
 
     /// How often each spot comes, a second, in `Spot::ALL` order. Zero where it does not belong.
-    pub fn rates(s: &Scene) -> [f32; 11] {
+    pub fn rates(s: &Scene) -> [f32; 12] {
         if s.underwater {
-            return [0.0; 11];
+            return [0.0; 12];
         }
         let h = s.hour;
         let day = smooth(5.0, 7.0, h) * (1.0 - smooth(18.5, 20.5, h));
@@ -586,7 +657,9 @@ impl Ambience {
         let season_k = if winter { 0.25 } else { 1.0 };
         let w = s.weather;
         // Birds go quiet in rain and snow; frogs love the rain.
-        let hush = (1.0 - w.rain.clamp(0.0, 1.0)) * (1.0 - 0.8 * w.snow.clamp(0.0, 1.0));
+        let hush = (1.0 - w.rain.clamp(0.0, 1.0))
+            * (1.0 - 0.8 * w.snow.clamp(0.0, 1.0))
+            * (1.0 - 0.7 * w.fog.clamp(0.0, 1.0));
         let birds = day * birdy * season_k * open * (0.4 + 0.6 * s.leaves) * hush;
         // Drips at an edge: under cover with open ground near (a porch, a doorway, the rim of a tree), while it rains
         // and for a while after.
@@ -623,14 +696,15 @@ impl Ambience {
             0.05 * day * shore * open,
             0.25 * smooth(0.2, 0.0, open),
             1.4 * drips,
-            // Thunder comes from the weather (`thunder`), never at random.
+            // Thunder comes from the weather (`thunder`, `thunder_crack`), never at random.
+            0.0,
             0.0,
         ]
     }
 
-    /// Thunder the weather heard: `near` 0 (far, soft) to 1 (close). It rolls in at its own pan and is softened
-    /// under a roof, never loud enough to startle.
-    pub fn thunder(&mut self, near: f32, s: &Scene, out: &mut Vec<Cue>) {
+    /// Thunder the weather heard: `near` 0 (far, soft) to 1 (close), from the side given by `pan` (-1 left to 1
+    /// right; where the bolt struck). Softened under a roof, never loud enough to startle.
+    pub fn thunder(&mut self, near: f32, pan: f32, s: &Scene, out: &mut Vec<Cue>) {
         if s.underwater {
             return;
         }
@@ -638,7 +712,22 @@ impl Ambience {
         out.push(Cue {
             sound: Sound::Spot(Spot::Thunder),
             gain: LEVEL * (0.22 + 0.33 * near.clamp(0.0, 1.0)) * roof,
-            pan: self.rng.bipolar() * 0.6,
+            pan: pan.clamp(-1.0, 1.0),
+        });
+    }
+
+    /// A close strike (the weather's `near` above about 0.7, under a second's delay): the crack and its heavy roll,
+    /// from the side given by `pan` (-1 left to 1 right). Play this instead of `thunder` for that strike. Softened
+    /// under a roof; loud but kept under a break's level so it lands without startling.
+    pub fn thunder_crack(&mut self, near: f32, pan: f32, s: &Scene, out: &mut Vec<Cue>) {
+        if s.underwater {
+            return;
+        }
+        let roof = if s.weather.roof { 0.5 } else { 1.0 };
+        out.push(Cue {
+            sound: Sound::Spot(Spot::ThunderCrack),
+            gain: LEVEL * (0.45 + 0.35 * near.clamp(0.0, 1.0)) * roof,
+            pan: pan.clamp(-1.0, 1.0),
         });
     }
 
@@ -927,5 +1016,29 @@ mod tests {
         for c in run(scene(Biome::Forest, 20.0), 60.0) {
             assert!(c.gain <= LEVEL + 1e-6, "{c:?}");
         }
+    }
+
+    #[test]
+    fn fog_brings_its_bed_and_hushes_the_birds() {
+        let clear = scene(Biome::Forest, 9.0);
+        let mut foggy = clear;
+        foggy.weather.fog = 1.0;
+        assert_eq!(Ambience::targets(&clear)[10], 0.0);
+        assert!(Ambience::targets(&foggy)[10] > 0.4);
+        assert!(Ambience::rates(&foggy)[0] < Ambience::rates(&clear)[0] * 0.5);
+    }
+
+    #[test]
+    fn a_close_strike_cracks_from_its_side_and_is_softer_indoors() {
+        let mut a = Ambience::new();
+        let mut s = scene(Biome::Meadow, 15.0);
+        let mut out = Vec::new();
+        a.thunder_crack(1.0, -0.8, &s, &mut out);
+        assert_eq!(out[0].sound, Sound::Spot(Spot::ThunderCrack));
+        assert_eq!(out[0].pan, -0.8);
+        s.weather.roof = true;
+        a.thunder_crack(1.0, 0.0, &s, &mut out);
+        assert!(out[1].gain < out[0].gain);
+        assert!(out[0].gain <= LEVEL + 1e-6);
     }
 }

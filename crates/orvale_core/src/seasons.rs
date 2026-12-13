@@ -49,6 +49,8 @@ pub fn climate() -> terrane_core::weather::Climate {
         cold: [0.15, 0.0, 0.25, 1.0],
         slot_hours: 7.0,
         blend_hours: 1.6,
+        // Damp, cool mornings: misty autumn and spring, rare in high summer.
+        fog_chance: [0.34, 0.12, 0.45, 0.28],
     }
 }
 

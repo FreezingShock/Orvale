@@ -196,6 +196,7 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("daisy_white", 25),
                 ("foxglove", 20),
                 ("cornflower", 15),
+                ("bluebell", 30),
             ],
         },
         Biome::Autumn => Rules {
@@ -270,7 +271,7 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("fern", 10),
             ],
             flowers: 0.15,
-            flower_mix: &[("buttercup", 70), ("yarrow", 30)],
+            flower_mix: &[("buttercup", 60), ("yarrow", 25), ("bluebell", 15)],
         },
         Biome::Steppe => Rules {
             density: 0.9,
@@ -658,6 +659,7 @@ mod tests {
             "foxglove",
             "clover",
             "yarrow",
+            "bluebell",
         ];
         let n = |b| {
             counts(b)

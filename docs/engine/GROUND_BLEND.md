@@ -60,8 +60,6 @@ blocks (moss carpet, petals, leaf litter) on grass. Captured headless on lavapip
   takes its base block's rank (`blocks::blend_ranks`, names ending `_slab` / `_slab_top`) and the engine checks the span
   (`blend::face_fringe`, `mesh.rs` slab quads). `TERRANE_SLAB_BLEND=0` turns it off for a capture A/B. Rows D and E of the
   audit lab show it.
-- **Still open: stairs.** Stairs are shaped blocks (box faces cut per rectangle), so a tread has no cell-wide fringe.
-  Not done.
 - **New biomes:** Cherry Blossom and Maple Spruce ground is not on main yet; only the petals and leaf litter covers are.
   Row C shows those on grass; re-audit when the biome ground lands.
 
@@ -74,3 +72,13 @@ source B (26-39), 14-bit ids (`blend::pack_word`). Two distinct sources per face
 The selector bit n says whether slot n (+x, -x, +z, -z) reads B; a corner reads the slot of a side beside it
 (`blend::CORNER_SLOT`). The shader reads the selector from bits 28-31 of word 0. Row F of the audit lab (one-block
 strips) shows it; capture `wrong_side_before_after.png`.
+
+## Stairs (13 Dec 2026, round 3)
+
+A stair's top tread at the cell top (`ShapeFace` with `at == 16`) now takes a spill from level neighbours: the mesh carries
+`Mesh::shaped_fringe` (one word per shaped face, zero for everything else) and the app appends those words after the
+quad words, in draw order (finest ring only). The band is drawn per cell edge, so it shows only where the tread's
+rectangle reaches that edge. Stairs wear their base block's rank (`blocks::blend_ranks`, names `<base>_stair_<facing>[_top]`)
+but never give a spill (`blend::face_fringe` skips prop blocks as spillers): their top is level with a neighbour on only part
+of the edge. `TERRANE_STAIR_BLEND=0` turns it off. Row G of the audit lab; capture `stairs_before_after_g_top.png`.
+Not done: a stair spilling onto a cube, and side faces of stairs.

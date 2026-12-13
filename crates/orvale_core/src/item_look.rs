@@ -114,6 +114,19 @@ pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
         "mushroom" => "mushroom_red",
         "pebble" => "pebbles",
         "rose" => "rose",
+        // The flowers that are a block of their own wear the sprite of the same name.
+        "daisy_white" => "daisy_white",
+        "daisy_pink" => "daisy_pink",
+        "aster" => "aster",
+        "poppy_orange" => "poppy_orange",
+        "heather" => "heather",
+        "marigold" => "marigold",
+        "sunflower" => "sunflower",
+        "lavender" => "lavender",
+        "foxglove" => "foxglove",
+        "clover" => "clover",
+        "yarrow" => "yarrow",
+        "bluebell" => "bluebell",
         "wheat" => "wheat",
         "cherry_petals" => "petal_drift_1",
         "cherry_petals_2" => "petal_drift_2",
@@ -131,7 +144,7 @@ pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
         "wheat_joint" => "wheat_grow_4",
         "wheat_boot" => "wheat_grow_5",
         "wheat_flower" => "wheat_grow_6",
-        _ => return None,
+        n => return crate::dyes::carpet_sprite(n),
     })
 }
 
@@ -564,6 +577,14 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if crate::cactus::is_cactus(id) {
+        // A cactus item is the capped cactus, held upright like a plant.
+        return Look {
+            pieces: voxel_pieces(&crate::cactus::item_voxels(), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
     if let Some((wood, _)) = crate::signs::sign_of(id) {
         // A sign item is a standing sign, held upright.
         return Look {
@@ -631,6 +652,25 @@ pub fn block_look(id: BlockId) -> Look {
 /// The model of an ingredient material that is not a block.
 fn material_look(key: &str) -> Option<Look> {
     Some(match key {
+        // A dye is a small heap of fine pigment in its colour, lit at the top, shaded toward blue-purple at the foot.
+        k if crate::dyes::of_dye(k).is_some() => {
+            let i = crate::dyes::COLOURS.iter().position(|c| c.dye == k)?;
+            let base = crate::dyes::rgb(i);
+            let toward = |t: Rgb, f: f32| {
+                let m =
+                    |j: usize| (base[j] as f32 + (t[j] as f32 - base[j] as f32) * f).round() as u8;
+                [m(0), m(1), m(2)]
+            };
+            let (deep, light, shine) = (
+                toward([0x3A, 0x34, 0x58], 0.35),
+                toward([0xFF, 0xF4, 0xE0], 0.25),
+                toward([0xFF, 0xFF, 0xFF], 0.55),
+            );
+            small(
+                forge::pile(37 + i as u32, [deep, base, light, shine], shine, 0.06),
+                base,
+            )
+        }
         "orvale:iron_ingot" => ingot_look(3),
         "orvale:gold_ingot" => small(forge::ingot(&forge::GOLD), GOLD),
         "orvale:sunbrass_ingot" => ingot_look(4),
@@ -745,6 +785,18 @@ fn material_look(key: &str) -> Option<Look> {
                 form: Form::Tool,
                 glow: head,
             }
+        }
+        "orvale:fishing_rod" => Look {
+            pieces: forge::fishing_rod(),
+            form: Form::Tool,
+            glow: [0xE8, 0x5A, 0x4A],
+        },
+        k if crate::fishing::fish_of(k).is_some() => {
+            let f = crate::fishing::fish_of(k).expect("checked");
+            small(
+                forge::fish(f.body, f.belly, f.fin, crate::fishing::is_cooked(k)),
+                f.body,
+            )
         }
         "orvale:shears" => Look {
             pieces: forge::shears(),
@@ -1201,7 +1253,6 @@ mod tests {
             ("WORKBENCH", Pattern::Workbench),
             ("FURNACE", Pattern::Furnace),
             ("FURNACE_TOP", Pattern::FurnaceTop),
-            ("RIBS", Pattern::Ribs),
         ];
         for (name, pattern) in all {
             let line = format!("const P_{name}: u32 = {}u;", pattern as u8);
@@ -1251,6 +1302,8 @@ mod tests {
             "orvale:honeycomb",
             "orvale:pearl",
             "orvale:wool",
+            "orvale:red_dye",
+            "orvale:white_dye",
             "orvale:hide",
             "orvale:antler",
             "orvale:raw_venison",
@@ -1258,6 +1311,9 @@ mod tests {
             "orvale:raw_rabbit",
             "orvale:cooked_rabbit",
             "orvale:shears",
+            "orvale:fishing_rod",
+            "orvale:raw_carp",
+            "orvale:cooked_bream",
             "orvale:arrow",
             "orvale:ember",
             "stone",

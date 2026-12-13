@@ -29,13 +29,12 @@ pub fn plant_block(sprite: &str) -> Option<BlockId> {
         "grass_short" | "grass_short_sparse" | "grass_dry" | "grass_seed" | "leaf_pile" => {
             "grass_tuft"
         }
-        "daisy_white" | "buttercup" | "clover" | "yarrow" | "marigold" | "sunflower" => {
-            "flower_yellow"
-        }
-        "daisy_pink" | "aster" | "cornflower" | "heather" | "lavender" | "foxglove" => {
-            "flower_blue"
-        }
-        "poppy_red" | "poppy_orange" => "poppy",
+        // Each flower is its own block, so a picked one is that flower (and makes its own dye).
+        "buttercup" => "flower_yellow",
+        "cornflower" => "flower_blue",
+        "poppy_red" => "poppy",
+        "daisy_white" | "daisy_pink" | "aster" | "poppy_orange" | "heather" | "marigold"
+        | "sunflower" | "lavender" | "foxglove" | "clover" | "yarrow" | "bluebell" => sprite,
         "mushroom_red" | "mushroom_brown" => "mushroom",
         "pebbles" => "pebble",
         "pumpkin" => "bush",
@@ -142,6 +141,9 @@ impl PlantContent for GroundPlants {
     ) -> Option<Prop> {
         if let Some(door) = crate::doors::prop(block, x, y, z, near(0, -1, 0)) {
             return Some(door);
+        }
+        if let Some(cactus) = crate::cactus::prop(block, x, y, z, near(0, 1, 0)) {
+            return Some(cactus);
         }
         if let Some(sign) = crate::signs::prop(block, x, y, z) {
             return Some(sign);

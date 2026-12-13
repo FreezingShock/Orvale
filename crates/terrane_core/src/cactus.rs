@@ -1,4 +1,5 @@
-//! Cacti: tall green plants that stand in open desert sand, one block thick, some with arms.
+//! Cacti: tall green plants that stand in open desert sand, one block thick, each alone: none stands beside another
+//! cactus or beside a block of ground.
 //!
 //! Generic on purpose, like `tree`: the engine knows a plant that grows from a block id the game gives it
 //! (`set_block_id`), and the game decides what that block looks like and what it does to whoever touches it.
@@ -17,13 +18,13 @@ use std::sync::atomic::{AtomicU16, Ordering};
 
 /// Side of the cell that holds one possible cactus. Larger than a tree cell: the desert is sparse.
 pub const GRID: i32 = 6;
-/// How far an arm reaches from the trunk, in blocks. Planting looks this far beyond a chunk's edge.
-pub const REACH: i32 = 1;
+/// Two cacti keep at least this many blocks between them on each axis (so never side by side, nor diagonal).
+pub const APART: i32 = 2;
 /// Tallest cactus above its base block, in blocks.
 pub const MAX_HEIGHT: i32 = 5;
 /// Chance a cell holds a cactus outside a stand, and in the heart of one.
-const SPARSE: f32 = 0.05;
-const STAND: f32 = 0.55;
+const SPARSE: f32 = 0.10;
+const STAND: f32 = 0.85;
 /// A cactus keeps this far (blocks) from a trail's centre line, so a path is never prickly.
 const TRAIL_CLEAR: f32 = 3.5;
 
@@ -48,54 +49,51 @@ pub fn ground_ok(c: &Column) -> bool {
         && c.height > c.water + 1
 }
 
-/// The cells of the cactus planted in cell (`gx`, `gz`) at the column (`x`, `z`) whose ground block is `base`, as
-/// offsets from that column's ground: (dx, up, dz), `up` counted from 1 (the block on top of the ground). The trunk
-/// comes first. Height runs 1 to 5, short ones most common; a tall one may carry an arm or two, each going out one
-/// block and then up, never past the trunk's top.
-pub fn shape(seed: u64, gx: i32, gz: i32) -> Vec<(i32, i32, i32)> {
-    let r = |salt: u64| {
-        rand(
-            seed ^ salt::CACTUS_SHAPE,
-            gx.wrapping_mul(7).wrapping_add(salt as i32 & 0xff),
-            gz,
-        )
-    };
-    let h = match (r(1) * 100.0) as i32 {
+/// The height of the cactus planted in cell (`gx`, `gz`), in blocks: 1 to 5, short ones commonest. Its cells are
+/// (0, 1, 0) up to (0, height, 0) from the ground column.
+pub fn height(seed: u64, gx: i32, gz: i32) -> i32 {
+    match (rand(seed ^ salt::CACTUS_SHAPE, gx, gz) * 100.0) as i32 {
         0..=13 => 1,
         14..=42 => 2,
         43..=72 => 3,
         73..=91 => 4,
         _ => 5,
-    };
-    let mut out: Vec<(i32, i32, i32)> = (1..=h).map(|y| (0, y, 0)).collect();
-    if h >= 4 {
-        let arms = match (r(2) * 100.0) as i32 {
-            0..=39 => 0,
-            40..=84 => 1,
-            _ => 2,
-        };
-        let first = (r(3) * 4.0) as usize % 4;
-        let dirs = [(1, 0), (0, 1), (-1, 0), (0, -1)];
-        for a in 0..arms {
-            // The second arm is on the opposite side, so the plant is a candelabra and never a cluster.
-            let (dx, dz) = dirs[(first + 2 * a) % 4];
-            let y = 2 + (r(4 + a as u64) * (h - 2) as f32) as i32; // 2 ..= h - 1
-            let y = y.min(h - 1);
-            let top = (y + 1 + (r(6 + a as u64) * 2.0) as i32).min(h);
-            for up in y..=top {
-                out.push((dx, up, dz));
-            }
-        }
     }
-    out
 }
 
-/// Plants the cacti that reach the chunk whose finest cells start at (`ox`, `oy`, `oz`), `span` blocks wide. `column`
-/// answers the ground of any candidate (cached by the caller); `put` gets each block's world position, and the caller
-/// decides what it may overwrite. No-op when the game has given no block (`set_block_id`).
+/// Where cell (`gx`, `gz`) would plant a cactus, if the ground allows: its column and its roll. `None` when the cell's
+/// roll or the stands' field says no. The ground is not looked at, so a neighbour's answer costs a few hashes.
+fn candidate(seed: u64, gx: i32, gz: i32) -> Option<(i32, i32, f32)> {
+    let (x, z) = (
+        gx * GRID + (rand(seed ^ salt::CACTUS_CELL_X, gx, gz) * GRID as f32) as i32,
+        gz * GRID + (rand(seed ^ salt::CACTUS_CELL_Z, gx, gz) * GRID as f32) as i32,
+    );
+    // The cheap test first: a hash against the highest chance a cell can have.
+    let roll = rand(seed ^ salt::CACTUS_ROLL, gx, gz);
+    if roll >= STAND {
+        return None;
+    }
+    // Stands: a slow field gathers cacti into groups with open sand between them.
+    let stand = smoothstep(
+        0.46,
+        0.60,
+        fbm(
+            seed ^ salt::CACTUS_FIELD,
+            x as f32 * 0.035,
+            z as f32 * 0.035,
+            2,
+        ),
+    );
+    (roll < SPARSE + (STAND - SPARSE) * stand).then_some((x, z, roll))
+}
+
+/// Plants the cacti that reach the chunk whose finest cells start at (`ox`, `oz`), `span` blocks wide. `column` answers
+/// the ground of any candidate (cached by the caller); `put` gets each block's world position, and the caller decides
+/// what it may overwrite. A cactus never stands within `APART` blocks of another (the lower roll wins, a pure function of
+/// the seed) and never beside higher ground, so no side of it touches a block. No-op when the game has given no block.
 pub fn plant(
     plan: &WorldPlan,
-    (ox, _oy, oz): (i32, i32, i32),
+    (ox, oz): (i32, i32),
     span: i32,
     column: &dyn Fn(i32, i32) -> Column,
     put: &mut dyn FnMut(i32, i32, i32),
@@ -104,33 +102,34 @@ pub fn plant(
         return;
     }
     let seed = plan.seed;
-    for gz in (oz - REACH).div_euclid(GRID)..=(oz + span + REACH).div_euclid(GRID) {
-        for gx in (ox - REACH).div_euclid(GRID)..=(ox + span + REACH).div_euclid(GRID) {
-            let (x, z) = (
-                gx * GRID + (rand(seed ^ salt::CACTUS_CELL_X, gx, gz) * GRID as f32) as i32,
-                gz * GRID + (rand(seed ^ salt::CACTUS_CELL_Z, gx, gz) * GRID as f32) as i32,
-            );
-            // The cheap test first: a hash against the highest chance a cell can have.
-            let roll = rand(seed ^ salt::CACTUS_ROLL, gx, gz);
-            if roll >= STAND {
+    for gz in oz.div_euclid(GRID)..=(oz + span).div_euclid(GRID) {
+        for gx in ox.div_euclid(GRID)..=(ox + span).div_euclid(GRID) {
+            let Some((x, z, roll)) = candidate(seed, gx, gz) else {
                 continue;
-            }
-            // Stands: a slow field gathers cacti into groups with open sand between them.
-            let stand = smoothstep(
-                0.46,
-                0.60,
-                fbm(
-                    seed ^ salt::CACTUS_FIELD,
-                    x as f32 * 0.035,
-                    z as f32 * 0.035,
-                    2,
-                ),
-            );
-            if roll >= SPARSE + (STAND - SPARSE) * stand {
+            };
+            // A neighbour cell's candidate this close, with a lower roll (or an earlier cell on a tie), wins the spot.
+            let crowded = (-1..=1).any(|dz| {
+                (-1..=1).any(|dx| {
+                    (dx, dz) != (0, 0)
+                        && candidate(seed, gx + dx, gz + dz).is_some_and(|(ox, oz, r)| {
+                            (ox - x).abs() < APART + 1
+                                && (oz - z).abs() < APART + 1
+                                && (r < roll || (r == roll && (dz, dx) < (0, 0)))
+                        })
+                })
+            });
+            if crowded {
                 continue;
             }
             let c = column(x, z);
             if !ground_ok(&c) || c.tree_density > 0.0 {
+                continue;
+            }
+            // No higher ground on a side: a block there would touch the cactus's foot.
+            if [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .any(|&(dx, dz)| column(x + dx, z + dz).height > c.height)
+            {
                 continue;
             }
             let keep = rand(seed ^ salt::TREE_KEEP, gx, gz);
@@ -140,8 +139,8 @@ pub fn plant(
             if plan.trail_distance_within(x as f32, z as f32, TRAIL_CLEAR) < TRAIL_CLEAR {
                 continue;
             }
-            for (dx, up, dz) in shape(seed, gx, gz) {
-                put(x + dx, c.height + up, z + dz);
+            for up in 1..=height(seed, gx, gz) {
+                put(x, c.height + up, z);
             }
         }
     }
@@ -152,48 +151,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_cactus_is_one_connected_plant_of_one_to_five_blocks_of_trunk() {
-        let mut heights = [0usize; 6];
-        let mut arms = 0;
+    fn heights_run_one_to_five_and_every_one_grows() {
+        let mut seen = [0usize; 6];
         for gx in -40..40 {
             for gz in -40..40 {
-                let cells = shape(77, gx, gz);
-                let trunk = cells.iter().filter(|c| c.0 == 0 && c.2 == 0).count();
-                assert!((1..=MAX_HEIGHT as usize).contains(&trunk));
-                heights[trunk] += 1;
-                for &(dx, up, dz) in &cells {
-                    assert!(
-                        dx.abs() <= REACH && dz.abs() <= REACH && (1..=MAX_HEIGHT).contains(&up)
-                    );
-                    // Every block touches another by a face, the ground included for the lowest.
-                    let touches = up == 1
-                        || cells.iter().any(|&(ax, ay, az)| {
-                            (ax - dx).abs() + (ay - up).abs() + (az - dz).abs() == 1
-                        });
-                    assert!(touches, "floating block {dx} {up} {dz}");
-                    if dx != 0 || dz != 0 {
-                        arms += 1;
-                        assert!(
-                            trunk >= 4 && up >= 2 && up <= trunk as i32,
-                            "arm outside the trunk"
-                        );
-                    }
-                }
+                seen[height(77, gx, gz) as usize] += 1;
             }
         }
+        assert_eq!(seen[0], 0);
+        assert!(seen[1..].iter().all(|&n| n > 0), "{seen:?}");
         assert!(
-            heights[1..].iter().all(|&n| n > 0),
-            "every height 1 to 5 grows: {heights:?}"
+            seen[1] < seen[3],
+            "short ones are not commonest of all: {seen:?}"
         );
-        assert!(arms > 0, "tall cacti grow arms");
     }
 
     #[test]
-    fn the_same_cell_always_grows_the_same_cactus() {
-        assert_eq!(shape(5, 3, -9), shape(5, 3, -9));
-        assert_ne!(
-            (0..50).map(|i| shape(5, i, 0).len()).collect::<Vec<_>>(),
-            vec![shape(5, 0, 0).len(); 50]
-        );
+    fn no_two_kept_candidates_stand_near_each_other() {
+        // Replays the crowding rule over a patch of cells: of every pair within reach, only one survives.
+        let seed = 9;
+        let kept = |gx: i32, gz: i32| -> Option<(i32, i32)> {
+            let (x, z, roll) = candidate(seed, gx, gz)?;
+            let crowded = (-1..=1).any(|dz| {
+                (-1..=1).any(|dx| {
+                    (dx, dz) != (0, 0)
+                        && candidate(seed, gx + dx, gz + dz).is_some_and(|(ox, oz, r)| {
+                            (ox - x).abs() < APART + 1
+                                && (oz - z).abs() < APART + 1
+                                && (r < roll || (r == roll && (dz, dx) < (0, 0)))
+                        })
+                })
+            });
+            (!crowded).then_some((x, z))
+        };
+        let mut all = Vec::new();
+        for gx in -60..60 {
+            for gz in -60..60 {
+                all.extend(kept(gx, gz));
+            }
+        }
+        assert!(all.len() > 100);
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i + 1..] {
+                assert!(
+                    (a.0 - b.0).abs() > APART || (a.1 - b.1).abs() > APART,
+                    "{a:?} and {b:?} are too close"
+                );
+            }
+        }
     }
 }

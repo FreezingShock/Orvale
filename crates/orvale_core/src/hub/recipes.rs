@@ -37,11 +37,14 @@ pub fn category(r: &Recipe) -> Cat {
         },
         Makes::Items { key, .. } => match key {
             "orvale:fertilizer" | "orvale:wheat_seeds" | "thatch" => Cat::Farming,
-            // Wool is a farming material (tufts from the flocks); each colour sits with it.
-            k if k.ends_with("_wool") => Cat::Farming,
+            // Wool is a farming material (tufts from the flocks); each colour, its dye and its carpet sit with it.
+            k if k.ends_with("_wool") || k.ends_with("_carpet") || k.ends_with("_dye") => {
+                Cat::Farming
+            }
             k if k.ends_with("_ingot") => Cat::Mining,
             "brick" | "chiselled_stone" | "glass" | "sandstone" | "mossy_cobble" | "dark_brick"
             | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" | "anvil" => Cat::Mining,
+            "orvale:fishing_rod" => Cat::Fishing,
             "orvale:bucket" | "orvale:shears" => Cat::General,
             "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame"
             | "crafting_table" => Cat::Carpentry,
@@ -113,10 +116,17 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:raw_venison" => "Hunt deer",
         "orvale:raw_rabbit" => "Hunt hares",
         "orvale:cooked_venison" | "orvale:cooked_rabbit" => "Cook the raw meat in a furnace",
+        "orvale:fishing_rod" => "Craft it from sticks, wool and an iron bar",
+        k if crate::fishing::source_text(k).is_some() => crate::fishing::source_text(k)?,
         "orvale:sapling" => "Leaves (one break in four)",
         "poppy" | "rose" | "flower_yellow" | "flower_blue" | "grass_tuft" => {
             "Pick it in the meadows"
         }
+        "daisy_white" | "daisy_pink" | "aster" | "poppy_orange" | "heather" | "marigold"
+        | "sunflower" | "lavender" | "foxglove" | "clover" | "yarrow" => "Pick it in the meadows",
+        "bluebell" => "Pick it in forests and marshes",
+        "mushroom" => "Pick it in forests",
+        "cactus" => "Break a cactus in the desert",
         "wheat" => "Harvest ripe wheat",
         "stripped_trunk" => "Break a village building",
         // Anything a recipe makes is sourced by that recipe (slabs, stairs, planks of every wood).

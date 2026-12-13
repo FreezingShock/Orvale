@@ -50,7 +50,9 @@ The area plans say how each part is built. This file says what the game should b
 - **Many custom songs**, each a couple of minutes long. They come in slowly, over time, and are chosen by environment and game
   mode (5 Dec). The reference is Minecraft's music and soundtrack.
 - **Music plays constantly**, not only in menus (5 Dec).
-- **Open:** whether music is on by default, and which loop comes first. The first loop is an autumn one.
+- **Built (13 Dec):** twelve original tracks in `orvale_core::music`, on by default at the Music slider (60%). Title, night,
+  dawn, creative and one per biome family; 25 to 70 s of quiet between tracks; a biome or mode change never cuts a track.
+  Listening files: `/mnt/project-files/music/`. Unheard by Nate so far: tune by ear.
 
 ## Interface and process
 

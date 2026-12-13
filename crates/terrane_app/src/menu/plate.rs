@@ -243,6 +243,57 @@ pub fn key_badge(painter: &Painter, center: Pos2, label: &str, fade: f32) {
     );
 }
 
+/// A key cap for a HUD button: a solid dark pill with an ember edge, a short gradient, a shadow step and the key in
+/// gold, so the letter reads on any scene (the bare `key_badge` outline lets the world show through). It is 22 points
+/// tall and as wide as the label needs, at least 26 (38 for a word such as Esc). Centred on `center`.
+pub fn key_cap(painter: &Painter, center: Pos2, label: &str, fade: f32) {
+    let font = display_font(14.0);
+    let min_w = if label.chars().count() > 1 {
+        38.0
+    } else {
+        26.0
+    };
+    let w = (measure(painter, label, font.clone()) + 14.0).max(min_w);
+    let rect = Rect::from_center_size(center, Vec2::new(w, 22.0));
+    fill_bevel(
+        painter,
+        rect.translate(Vec2::new(0.0, 3.0)),
+        BEVEL_SMALL,
+        col(theme::SHADE, 0.95 * fade),
+    );
+    fill_bevel(painter, rect, BEVEL_SMALL, col(theme::EMBER, fade));
+    let body = rect.shrink(1.0);
+    let (top, bottom) = ([0x4A, 0x4F, 0x72], theme::PANEL);
+    let bands = 6;
+    for i in 0..bands {
+        let a = i as f32 / bands as f32;
+        let band = Rect::from_min_max(
+            Pos2::new(body.left(), body.top() + body.height() * a),
+            Pos2::new(
+                body.right(),
+                body.top() + body.height() * (i + 1) as f32 / bands as f32 + 0.5,
+            ),
+        );
+        let clip = painter.with_clip_rect(band.intersect(painter.clip_rect()));
+        let mix = |k: usize| (top[k] as f32 + (bottom[k] as f32 - top[k] as f32) * a) as u8;
+        fill_bevel(
+            &clip,
+            body,
+            BEVEL_SMALL - 1.0,
+            col([mix(0), mix(1), mix(2)], fade),
+        );
+    }
+    text(
+        painter,
+        rect.center() + Vec2::new(0.0, 1.0),
+        Align2::CENTER_CENTER,
+        label,
+        font,
+        theme::GLOW,
+        fade,
+    );
+}
+
 /// The text caret: a two by twenty point Ember bar. It does not blink, so it never flashes.
 pub fn caret(painter: &Painter, at: Pos2, fade: f32) {
     painter.rect_filled(

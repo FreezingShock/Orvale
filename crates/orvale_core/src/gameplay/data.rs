@@ -165,6 +165,87 @@ pub const MATERIALS: &[MaterialDef] = &[
         name: "Wool",
         family: Family::Wool,
     },
+    // The sixteen dyes (`dyes`): pressed from flowers, mixed from each other, and dropped into the grid with white wool.
+    MaterialDef {
+        key: "orvale:white_dye",
+        name: "White Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:light_gray_dye",
+        name: "Light Gray Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:gray_dye",
+        name: "Gray Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:black_dye",
+        name: "Black Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:brown_dye",
+        name: "Brown Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:red_dye",
+        name: "Red Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:orange_dye",
+        name: "Orange Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:yellow_dye",
+        name: "Yellow Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:lime_dye",
+        name: "Lime Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:green_dye",
+        name: "Green Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cyan_dye",
+        name: "Cyan Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:light_blue_dye",
+        name: "Light Blue Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:blue_dye",
+        name: "Blue Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:purple_dye",
+        name: "Purple Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:magenta_dye",
+        name: "Magenta Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:pink_dye",
+        name: "Pink Dye",
+        family: Family::Wool,
+    },
     MaterialDef {
         key: "orvale:hide",
         name: "Hide",
@@ -194,6 +275,91 @@ pub const MATERIALS: &[MaterialDef] = &[
         key: "orvale:cooked_rabbit",
         name: "Cooked Rabbit",
         family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:fishing_rod",
+        name: "Fishing Rod",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:raw_carp",
+        name: "Raw Meadow Carp",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_carp",
+        name: "Cooked Carp",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:raw_perch",
+        name: "Raw Amber Perch",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_perch",
+        name: "Cooked Perch",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:raw_trout",
+        name: "Raw Brook Trout",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_trout",
+        name: "Cooked Trout",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:raw_char",
+        name: "Raw Frost Char",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_char",
+        name: "Cooked Char",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:raw_catfish",
+        name: "Raw Dune Catfish",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_catfish",
+        name: "Cooked Catfish",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:raw_pike",
+        name: "Raw Reed Pike",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_pike",
+        name: "Cooked Pike",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:raw_cod",
+        name: "Raw Dusk Cod",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_cod",
+        name: "Cooked Cod",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:raw_bream",
+        name: "Raw Sunset Bream",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_bream",
+        name: "Cooked Bream",
+        family: Family::Pearl,
     },
     MaterialDef {
         key: "orvale:ember",
@@ -2818,6 +2984,16 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 1,
         },
         ingredients: &[("orvale:iron_bars", 2)],
+    },
+    // A fishing rod: the bow's own wood and wool (no string exists yet). Right-click casts, right-click again reels.
+    Recipe {
+        key: "orvale:fishing_rod",
+        name: "Fishing Rod",
+        makes: Makes::Items {
+            key: "orvale:fishing_rod",
+            count: 1,
+        },
+        ingredients: crate::fishing::ROD_RECIPE,
     },
     // Arrows: ammo for any bow. The head is stone, the tail wool tufts.
     Recipe {
