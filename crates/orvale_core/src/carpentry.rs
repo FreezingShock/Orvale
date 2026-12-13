@@ -52,7 +52,7 @@ macro_rules! fence_sprites {
 }
 
 /// The sprite names of each fence's pieces, in `blocks::FENCES` order.
-pub const FENCE_SPRITES: [[&str; PIECES]; 8] = [
+pub const FENCE_SPRITES: [[&str; PIECES]; 9] = [
     fence_sprites!("plank"),
     fence_sprites!("birch_plank"),
     fence_sprites!("dark_plank"),
@@ -61,6 +61,7 @@ pub const FENCE_SPRITES: [[&str; PIECES]; 8] = [
     fence_sprites!("acacia_plank"),
     fence_sprites!("willow_plank"),
     fence_sprites!("palm_plank"),
+    fence_sprites!("cherry_plank"),
 ];
 
 /// Which log each tree species grows, as text for the gencache key: the generated trees depend on it, and it is not in
@@ -581,6 +582,66 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     out.push((at(5, 1, 7), slab("plank", false)));
     out.push((at(6, 1, 7), id("plank")));
     out.push((at(6, 2, 7), slab("plank", false)));
+    out
+}
+
+/// Where the wood showcase stands (`TERRANE_CARPENTRY_LAB=woods`): away from the carpentry and door labs.
+pub const SHOWCASE_BASE: [i32; 3] = [1024, 180, 1180];
+
+/// The wood showcase: for each named wood, a row on a grass platform with its upright log, a log lying down, planks,
+/// a bottom and a top slab, stairs (a straight pair and a corner), a fence run, a door and two blocks of its leaves.
+pub fn wood_showcase_cells(woods: &[(&str, &str, &str)]) -> Vec<([i32; 3], BlockId)> {
+    let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
+    let [bx, by, bz] = SHOWCASE_BASE;
+    let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
+    let mut out: Vec<([i32; 3], BlockId)> = Vec::new();
+    let rows = woods.len() as i32;
+    for x in -2..=20 {
+        for z in -2..=rows * 5 + 4 {
+            out.push((at(x, 0, z), id("grass")));
+        }
+    }
+    for (r, &(log, plank, leaf)) in woods.iter().enumerate() {
+        let z = r as i32 * 5 + 1;
+        out.push((at(0, 1, z), id(log)));
+        out.push((at(0, 2, z), id(log)));
+        out.push((at(1, 1, z), id(&format!("{log}_x"))));
+        out.push((at(2, 1, z), id(&format!("{log}_x"))));
+        out.push((at(4, 1, z), id(plank)));
+        out.push((at(4, 2, z), id(plank)));
+        out.push((at(5, 1, z), id(plank)));
+        out.push((at(6, 1, z), id(&format!("{plank}_slab"))));
+        out.push((at(7, 1, z), id(&format!("{plank}_slab_top"))));
+        out.push((at(9, 1, z), id(&format!("{plank}_stair_west"))));
+        out.push((at(10, 1, z), id(&format!("{plank}_stair_west"))));
+        out.push((at(10, 1, z + 1), id(&format!("{plank}_stair_north"))));
+        for x in 12..=15 {
+            out.push((at(x, 1, z), id(&format!("{plank}_fence"))));
+        }
+        out.push((at(15, 1, z + 1), id(&format!("{plank}_fence"))));
+        let w = blocks::DOORS
+            .iter()
+            .position(|d| d.0 == plank)
+            .expect("door wood");
+        let d = crate::doors::door_id(w, 0);
+        out.push((at(17, 1, z), d));
+        out.push((at(17, 2, z), d));
+        out.push((at(19, 1, z), id(leaf)));
+        out.push((at(19, 2, z), id(leaf)));
+        out.push((at(19, 1, z + 1), id(leaf)));
+    }
+    // The ground row: each carpet kind in its four stages, then a moss block with a moss carpet beside it.
+    let z = rows * 5 + 2;
+    for (k, stages) in crate::carpets::KINDS.iter().enumerate() {
+        for (s, name) in stages.iter().enumerate() {
+            out.push((at(k as i32 * 5 + s as i32, 1, z), id(name)));
+        }
+    }
+    out.push((at(11, 1, z), id("moss_block")));
+    out.push((at(12, 1, z), id("moss_block")));
+    out.push((at(12, 2, z), id("moss_carpet")));
+    out.push((at(14, 1, z), id("moss_carpet")));
+    out.push((at(15, 1, z), id("moss_carpet")));
     out
 }
 

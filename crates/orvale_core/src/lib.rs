@@ -17,6 +17,7 @@ pub mod breaking;
 pub mod buttons;
 pub mod calendar;
 pub mod carpentry;
+pub mod carpets;
 pub mod catalog;
 pub mod changelog;
 pub mod character;

@@ -3190,6 +3190,33 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         },
         ingredients: &[("palm_plank", 4), ("orvale:stick", 2)],
     },
+    Recipe {
+        key: "cherry_plank",
+        name: "Cherry Plank",
+        makes: Makes::Items {
+            key: "cherry_plank",
+            count: 4,
+        },
+        ingredients: &[("cherry_log", 1)],
+    },
+    Recipe {
+        key: "cherry_plank_slab",
+        name: "Cherry Plank Slab",
+        makes: Makes::Items {
+            key: "cherry_plank_slab",
+            count: 6,
+        },
+        ingredients: &[("cherry_plank", 3)],
+    },
+    Recipe {
+        key: "cherry_plank_fence",
+        name: "Cherry Plank Fence",
+        makes: Makes::Items {
+            key: "cherry_plank_fence",
+            count: 3,
+        },
+        ingredients: &[("cherry_plank", 4), ("orvale:stick", 2)],
+    },
     // The forge (10 Dec 2026). Until the furnace has a menu, the metals are refined at the grid with coal as the
     // fuel, the way the furnace tables in `smelting.rs` make them. Each step needs the metal before it, so the
     // ore chain's order holds (docs/plans/ore-progression.md).

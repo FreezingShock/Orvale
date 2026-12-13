@@ -83,6 +83,8 @@ pub fn source(key: &str) -> Option<&'static str> {
         "willow_plank" => "Crafted from a willow log",
         "palm_log" => "Chop palm trees",
         "palm_plank" => "Crafted from a palm log",
+        "cherry_log" => "Chop cherry trees",
+        "cherry_plank" => "Crafted from a cherry log",
         "dark_plank" => "Break a village building",
         "grass" | "forest_grass" | "pine_grass" => "Dig grass",
         "dirt" | "peat" | "packed_earth" => "Dig earth",

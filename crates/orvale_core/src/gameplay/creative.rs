@@ -79,6 +79,10 @@ pub fn is_item_state(id: BlockId) -> bool {
     if let Some((_, d)) = crate::doors::door_of(id) {
         return d.index() == 0;
     }
+    // A carpet of petals or leaf litter is one layer; the thicker stages are what stacking makes.
+    if let Some((_, stage)) = crate::carpets::stage_of(id) {
+        return stage == 0;
+    }
     // A bed is its first shape (the east-facing foot); the others are what a placement makes.
     if let Some((_, b)) = crate::beds::bed_of(id) {
         return b.index() == 0;

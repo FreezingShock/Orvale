@@ -37,6 +37,12 @@ pub fn family_key(key: &str) -> String {
     if key.starts_with("chest_") {
         return "chest".to_string();
     }
+    // A carpet two to four layers thick.
+    if let Some(head) = ["_2", "_3", "_4"].iter().find_map(|n| key.strip_suffix(n)) {
+        if crate::carpets::KINDS.iter().any(|k| k[0] == head) {
+            return head.to_string();
+        }
+    }
     match key {
         "anvil_z" => return "anvil".to_string(),
         "furnace_lit" => return "furnace".to_string(),
