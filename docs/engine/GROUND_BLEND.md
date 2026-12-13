@@ -64,3 +64,13 @@ blocks (moss carpet, petals, leaf litter) on grass. Captured headless on lavapip
   Not done.
 - **New biomes:** Cherry Blossom and Maple Spruce ground is not on main yet; only the petals and leaf litter covers are.
   Row C shows those on grass; re-audit when the biome ground lands.
+
+## Wrong-side spill fix (13 Dec 2026, Nate's report)
+
+A block with two different spillers on opposite sides (grass on one side, path on the other) drew the higher-ranked one
+on both edges, so the path side wore grass. Cause: one source per axis (`from` for +x/-x, `from_v` for +z/-z).
+Now each edge keeps its own neighbour: the 40-bit fringe word is mask (0-7), selector (8-11), source A (12-25) and
+source B (26-39), 14-bit ids (`blend::pack_word`). Two distinct sources per face are exact; a third kind borrows B.
+The selector bit n says whether slot n (+x, -x, +z, -z) reads B; a corner reads the slot of a side beside it
+(`blend::CORNER_SLOT`). The shader reads the selector from bits 28-31 of word 0. Row F of the audit lab (one-block
+strips) shows it; capture `wrong_side_before_after.png`.

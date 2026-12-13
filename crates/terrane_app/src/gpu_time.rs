@@ -52,7 +52,17 @@ const BYTES: u64 = QUERIES as u64 * 8;
 const SPLITS_RAN: u32 = 1 << PASSES;
 /// Reported figures, in order. The first seven are not all passes: see `pass_ms`.
 const NAMES: [&str; OUT] = [
-    "shadow", "cull", "terrain", "leaves", "props", "sky", "main", "water", "particles", "hand", "screen",
+    "shadow",
+    "cull",
+    "terrain",
+    "leaves",
+    "props",
+    "sky",
+    "main",
+    "water",
+    "particles",
+    "hand",
+    "screen",
 ];
 /// Named figures, then the whole-frame span after them.
 const OUT: usize = 11;
