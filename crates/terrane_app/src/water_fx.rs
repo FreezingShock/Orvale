@@ -156,9 +156,10 @@ fn spray_rate(height: f32) -> f32 {
 fn mist_rate(height: f32) -> f32 {
     5.0 * (height / 6.0).clamp(0.5, 1.6)
 }
-/// Falls v2 scale by drop height: a 4-block fall makes a small splash, a 14-block one a roar.
+/// Falls v2 scale by drop height. Small single drops get a strong floor (Nate, PC check 13 Dec): a lone 3-4 block
+/// fall has few feet, so it needs more per foot than a cascade to show.
 fn v2_scale(height: f32) -> f32 {
-    (height / 6.0).clamp(0.9, 2.2)
+    (height / 6.0).clamp(1.5, 2.4)
 }
 
 pub struct WaterFx {
