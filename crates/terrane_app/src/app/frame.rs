@@ -1646,6 +1646,7 @@ impl App {
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
         lap.mark("hud effects");
         self.audio.tick();
+        self.audio.warm_up(crate::startup::reached(&["near_done"]) == 1);
         lap.mark("audio.tick");
         self.sync_stream_centre();
     }
