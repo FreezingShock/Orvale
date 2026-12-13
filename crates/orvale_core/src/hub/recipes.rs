@@ -43,8 +43,8 @@ pub fn category(r: &Recipe) -> Cat {
             "brick" | "chiselled_stone" | "glass" | "sandstone" | "mossy_cobble" | "dark_brick"
             | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" | "anvil" => Cat::Mining,
             "orvale:bucket" | "orvale:shears" => Cat::General,
-            "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame"
-            | "crafting_table" => Cat::Carpentry,
+            "plank" | "orvale:stick" | "lantern" | "torch" | "glass_pane" | "chest"
+            | "timber_frame" | "crafting_table" => Cat::Carpentry,
             k if k.ends_with("_plank")
                 || k.ends_with("_slab")
                 || k.ends_with("_fence")

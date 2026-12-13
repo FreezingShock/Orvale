@@ -41,6 +41,10 @@ pub fn family_key(key: &str) -> String {
     if key == "lantern_hanging" || key.starts_with("lantern_wall_") {
         return "lantern".to_string();
     }
+    // A torch on a wall.
+    if key.starts_with("torch_wall_") {
+        return "torch".to_string();
+    }
     // The chest turned or open, the anvil's other way, a furnace burning.
     if key.starts_with("chest_") {
         return "chest".to_string();
@@ -82,6 +86,7 @@ mod tests {
             ("stone_slab", "stone_slab"),
             ("lantern_wall_n", "lantern"),
             ("lantern_hanging", "lantern"),
+            ("torch_wall_e", "torch"),
             ("chest_open_e", "chest"),
             ("chest", "chest"),
             ("anvil_z", "anvil"),

@@ -363,6 +363,7 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                             .map(|&(_, sprite)| sprite)
                     })
                     .or((def.name == TABLE_MODEL.0).then_some(TABLE_MODEL.1))
+                    .or_else(|| crate::torch::sprite_of(id))
                     .or_else(|| {
                         CHEST
                             .iter()
@@ -376,7 +377,7 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
 }
 
 /// The box of a model's voxels in block units from the cell corner: what the aim hits.
-fn bounds(voxels: &[Voxel]) -> [f32; 6] {
+pub(crate) fn bounds(voxels: &[Voxel]) -> [f32; 6] {
     let mut b = [f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN];
     for v in voxels {
         for (a, p) in [v.x, v.y, v.z].into_iter().enumerate() {
@@ -422,11 +423,20 @@ pub fn register() {
     groups.extend(trapdoors.iter().map(|g| g.as_slice()));
     let signs = crate::signs::groups();
     groups.extend(signs.iter().map(|g| g.as_slice()));
+    let torch = crate::torch::group();
+    groups.push(&torch);
     let cactus = crate::cactus::groups();
     groups.extend(cactus.iter().map(|g| g.as_slice()));
     model::register(&groups);
     for d in &lantern {
         terrane_core::block::mark_lamp_block(d.id);
+    }
+    // So is every state of the torch, and the glow stone: a block the player lights a cave with.
+    for d in &torch {
+        terrane_core::block::mark_lamp_block(d.id);
+    }
+    if let Some(id) = blocks::REGISTRY.id_of("glow_stone") {
+        terrane_core::block::mark_lamp_block(id);
     }
     // A burning furnace is a light source too (a cube, not a model: only the light flood reads the mark).
     if let Some(id) = blocks::REGISTRY.id_of("furnace_lit") {
@@ -632,6 +642,16 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     out.push((at(-5, 4, 5), l(Attach::Ceiling)));
     out.push((at(-7, 3, 6), l(Attach::Wall(Dir::South))));
     out.push((at(-3, 3, 6), l(Attach::Wall(Dir::South))));
+    // Torches (`torch`): floor ones in a row on the platform, wall ones on the stone wall beside the lanterns.
+    let t = |n: &str| id(n);
+    for x in [-6, -4, -2] {
+        out.push((at(x, 1, 3), t("torch")));
+    }
+    for x in [-6, -4, -2] {
+        out.push((at(x, 2, 6), t("torch_wall_s")));
+    }
+    out.push((at(2, 3, 0), t("torch_wall_w")));
+    out.push((at(0, 3, 1), t("torch_wall_n")));
     out
 }
 
@@ -643,6 +663,12 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         ("lantern_lab_pillar_se", p(5.0, 4.6, 4.8), -2.30, -0.22),
         ("lantern_lab_pillar_nw", p(-4.5, 4.6, -4.8), 0.74, -0.20),
         ("lantern_lab_floor", p(-7.0, 2.6, -7.0), 0.79, -0.22),
+        (
+            "torch_lab",
+            p(-4.0, 2.4, -1.0),
+            std::f32::consts::FRAC_PI_2,
+            -0.12,
+        ),
         (
             "lantern_lab_beam",
             p(6.5, 3.6, -8.5),

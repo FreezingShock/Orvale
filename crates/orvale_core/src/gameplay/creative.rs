@@ -114,7 +114,7 @@ pub const fn gear_category(layer: Layer) -> Category {
 /// Everything else is a Block.
 pub fn block_category(name: &str) -> Category {
     match name {
-        "lantern" | "glow_stone" | "rose" | "flower_yellow" | "flower_blue" | "poppy"
+        "lantern" | "torch" | "glow_stone" | "rose" | "flower_yellow" | "flower_blue" | "poppy"
         | "grass_tuft" | "tall_grass" | "bush" | "mushroom" | "pebble" | "timber_frame"
         | "whitewash" | "tile" | "marble" => Category::Decor,
         "wheat" => Category::Food,
