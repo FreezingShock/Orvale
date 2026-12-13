@@ -529,19 +529,6 @@ fn pattern(
                 }
             }
         }
-        Pattern::Ribs => {
-            let (x, y) = (lt[0], lt[1]);
-            let k =
-                [0.80_f32, 1.0, 1.10, 0.97][(x % 4) as usize] * (0.97 + 0.06 * th(tx, ty, s + 261));
-            out.rgb = mul(base, lean(k));
-            if x % 4 == 0 {
-                out.rgb = mul(a1, lean(0.92 + 0.1 * th(0, y, s + 262)));
-                // A spine tuft every fifth row, staggered from rib to rib, on about two furrows in three.
-                if (y + (x / 4) * 2) % 5 == 0 && th(x / 4, y / 5, s + 263) > 0.33 {
-                    out.rgb = a2;
-                }
-            }
-        }
         Pattern::FurnaceTop => {
             let (x, y) = (lt[0], lt[1]);
             out.rgb = mul(a1, lean(steps(th(x / 2, y / 2, s + 251), 3.0, 0.98, 1.08)));
