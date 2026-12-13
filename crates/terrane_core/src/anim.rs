@@ -27,7 +27,11 @@ pub const FORE_R: usize = 8;
 pub const SHIN_L: usize = 9;
 pub const SHIN_R: usize = 10;
 pub const LIDS: usize = 11;
-pub const JOINTS: usize = 12;
+/// A tail hanging from the hips, and two ears hanging from the head (animals; a figure without them leaves them idle).
+pub const TAIL: usize = 12;
+pub const EAR_L: usize = 13;
+pub const EAR_R: usize = 14;
+pub const JOINTS: usize = 15;
 
 /// The joint each joint hangs from. The hips hang from the body's root.
 pub const PARENT: [Option<usize>; JOINTS] = [
@@ -42,6 +46,9 @@ pub const PARENT: [Option<usize>; JOINTS] = [
     Some(ARM_R),
     Some(LEG_L),
     Some(LEG_R),
+    Some(HEAD),
+    Some(HIPS),
+    Some(HEAD),
     Some(HEAD),
 ];
 
