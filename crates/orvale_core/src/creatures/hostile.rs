@@ -6,7 +6,7 @@
 use super::arrow::{self, Arrow};
 use super::steer::{clear_way, rotate, scale, sees};
 use super::{turn_toward, Creature, Event, Kind, Mind, Senses, World, PLAYER_HALF, ZOMBIE_HIT};
-use terrane_core::entity::{probe, Ahead, Drive};
+use terrane_core::entity::Drive;
 
 /// Steering response on the ground, per second.
 const ACCEL: f32 = 9.0;
@@ -278,15 +278,14 @@ fn wander(c: &mut Creature, w: &mut impl World, dt: f32) -> [f32; 2] {
                 };
                 return [0.0, 0.0];
             }
-            match probe(w, feet, dir, d.half + 0.45, DROP) {
-                Ahead::Floor(_) => {
-                    c.mind = Mind::Walk { to, t };
-                    scale(dir, d.walk)
-                }
-                _ => {
-                    c.mind = Mind::Idle { t: 0.8 + c.roll() };
-                    [0.0, 0.0]
-                }
+            // Steer round a bush, a fence or a drop instead of stopping at it; stand still only when boxed in.
+            let way = clear_way(c, w, dir, DROP);
+            if way == [0.0, 0.0] {
+                c.mind = Mind::Idle { t: 0.8 + c.roll() };
+                [0.0, 0.0]
+            } else {
+                c.mind = Mind::Walk { to, t };
+                scale(way, d.walk)
             }
         }
         Mind::Idle { t } => {
