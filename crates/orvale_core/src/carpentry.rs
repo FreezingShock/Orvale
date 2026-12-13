@@ -21,7 +21,12 @@
 //!
 //! The engine's part is generic (`terrane_core::block` slabs and colliders, `terrane_core::model` states): nothing
 //! there names a block.
-use crate::blocks::{self, FENCES, SLABS, WALLS};
+use crate::blocks::{self, FENCES, POLISH_SLABS, SLABS, WALLS};
+
+/// Every slab the engine knows: the carpentry set, then the dressed stones'.
+fn all_slabs() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> {
+    SLABS.iter().chain(POLISH_SLABS.iter())
+}
 use crate::models::GRID;
 use terrane_core::block::BlockId;
 use terrane_core::{
@@ -237,7 +242,7 @@ fn is_joinable_by_name(id: BlockId) -> bool {
 /// The slab (base id, half) a block id is, from the table (the engine's mark must agree: a test checks).
 pub fn slab_of(id: BlockId) -> Option<(BlockId, SlabHalf)> {
     let name = blocks::def(id)?.name;
-    SLABS.iter().find_map(|&(base, bottom, top)| {
+    all_slabs().find_map(|&(base, bottom, top)| {
         let half = if name == bottom {
             SlabHalf::Bottom
         } else if name == top {
@@ -252,8 +257,7 @@ pub fn slab_of(id: BlockId) -> Option<(BlockId, SlabHalf)> {
 /// The slab of a base block in a half, if the block has slabs.
 pub fn slab_id(base: BlockId, half: SlabHalf) -> Option<BlockId> {
     let name = blocks::def(base)?.name;
-    SLABS
-        .iter()
+    all_slabs()
         .find(|s| s.0 == name)
         .and_then(|&(_, bottom, top)| {
             blocks::REGISTRY.id_of(match half {
@@ -278,7 +282,7 @@ pub fn art_block(id: BlockId) -> BlockId {
 /// marks every slab for the engine (`mark_slab_block`).
 pub fn groups() -> Vec<Vec<StateDef>> {
     let mut out = Vec::new();
-    for &(base, bottom, top) in SLABS.iter() {
+    for &(base, bottom, top) in all_slabs() {
         let id = |n: &str| blocks::REGISTRY.id_of(n).expect("slab block");
         let (base_id, b, t) = (id(base), id(bottom), id(top));
         mark_slab_block(b, base_id, SlabHalf::Bottom);

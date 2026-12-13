@@ -84,6 +84,11 @@ const LOOKS: [(&str, &str, &str, &str, Style); 9] = [
     ("#d6b577", "#e8cc90", "#a8895a", "#6fb8b4", Style::Louver),
     ("#eaa898", "#f6c4b4", "#b0706c", "#c79ac8", Style::Blossom),
 ];
+/// A wood's base, light and dark colours, shared by the trapdoors of the same wood.
+pub(crate) fn palette(wood: usize) -> (Rgb, Rgb, Rgb) {
+    let (b, l, d, _, _) = LOOKS[wood];
+    (hx(b), hx(l), hx(d))
+}
 const IRON: Rgb = [58, 63, 85];
 const BRASS: Rgb = [232, 176, 74];
 
@@ -521,7 +526,7 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     let stone = blocks::REGISTRY.id_of("stone").expect("stone");
     let mut out = Vec::new();
     for x in -12..=12 {
-        for z in -8..=8 {
+        for z in -8..=22 {
             out.push((at(x, 0, z), stone));
         }
     }
@@ -553,6 +558,52 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     for y in 1..=2 {
         out.push((at(-6, y, 2), door_id(3, open.index())));
     }
+    // The trapdoors: a row shut on the floor (z 6), the same woods standing open (z 8), and a pair hung from a stone
+    // roof (z 10, one shut, one open).
+    use crate::trapdoors::{trapdoor_id, Trap};
+    for w in 0..8 {
+        let x = w as i32 * 2 - 8;
+        for (z, open, top) in [(6, false, false), (8, true, false)] {
+            let t = Trap {
+                open,
+                top,
+                side: Dir::North,
+            };
+            out.push((at(x, 1, z), trapdoor_id(w, t.index())));
+        }
+    }
+    // The signs: a row of standing signs (z 13), facing south, and wall signs on the stone wall's south face.
+    use crate::signs::{sign_id, Sign};
+    for w in 0..crate::blocks::SIGNS.len() {
+        let st = Sign {
+            wall: false,
+            side: Dir::South,
+        };
+        out.push((at(w as i32 * 2 - 8, 1, 13), sign_id(w, st.index())));
+    }
+    for (i, x) in (5..=10).enumerate() {
+        let st = Sign {
+            wall: true,
+            side: Dir::North,
+        };
+        out.push((at(x, 3, 3), sign_id(i, st.index())));
+    }
+    for (x, open) in [(-8, false), (-6, true)] {
+        out.push((at(x, 3, 10), stone));
+        out.push((at(x, 3, 11), stone));
+        let t = Trap {
+            open,
+            top: true,
+            side: Dir::North,
+        };
+        out.push((at(x, 2, 10), trapdoor_id(5, t.index())));
+        let t = Trap {
+            open,
+            top: true,
+            side: Dir::East,
+        };
+        out.push((at(x, 2, 11), trapdoor_id(0, t.index())));
+    }
     out
 }
 
@@ -567,6 +618,14 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("door_lab_row", [-1.0, 3.0, 2.0], [-1.0, 2.0, -4.0]),
         look("door_lab_double", [7.5, 2.8, 8.0], [7.5, 2.0, 2.0]),
         look("door_lab_open", [-6.0, 2.8, 8.0], [-6.0, 2.0, 2.0]),
+        look("door_lab_trapdoors", [-1.0, 8.0, 11.0], [-1.0, 1.0, 6.5]),
+        look("door_lab_signs", [-1.0, 3.0, 20.0], [-1.0, 1.5, 13.0]),
+        look("door_lab_wall_signs", [7.5, 3.0, 9.0], [7.5, 3.0, 3.0]),
+        look(
+            "door_lab_trapdoor_roof",
+            [-7.0, 1.2, 14.0],
+            [-7.0, 2.4, 10.0],
+        ),
     ]
 }
 

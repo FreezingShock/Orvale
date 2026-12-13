@@ -198,6 +198,9 @@ pub struct Settings {
     pub minimap_span: u16,
     /// Turn the minimap with the player (facing up) instead of keeping north up.
     pub minimap_rotate: bool,
+    /// Show the info sidebar (dusk countdown, weather, quest, session gains, companion) under the minimap.
+    /// Options > Interface.
+    pub info_side: bool,
     /// Where the shift (sprint) bar sits: 0 in the strip above the vitals row (the default), 1 beside the hotbar's
     /// left end. Options > Interface > Shift bar.
     pub shift_bar: u8,
@@ -263,6 +266,7 @@ impl Default for Settings {
             minimap_size: 180,
             minimap_span: 160,
             minimap_rotate: false,
+            info_side: true,
             shift_bar: 0,
             frame_cap: 0,
             battery_saver: false,
@@ -376,6 +380,7 @@ impl Settings {
                 "roman_numerals" => {
                     s.roman_numerals = parse_bool(value).unwrap_or(s.roman_numerals)
                 }
+                "info_side" => s.info_side = parse_bool(value).unwrap_or(s.info_side),
                 "minimap_rotate" => {
                     s.minimap_rotate = parse_bool(value).unwrap_or(s.minimap_rotate)
                 }
@@ -435,6 +440,7 @@ impl Settings {
              minimap_size = {}\n\
              minimap_span = {}\n\
              minimap_rotate = {}\n\
+             info_side = {}\n\
              shift_bar = {}\n\
              frame_cap = {}\n\
              battery_saver = {}\n\
@@ -485,6 +491,7 @@ impl Settings {
             self.minimap_size,
             self.minimap_span,
             self.minimap_rotate,
+            self.info_side,
             self.shift_bar,
             self.frame_cap,
             self.battery_saver,

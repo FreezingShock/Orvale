@@ -3404,6 +3404,14 @@ impl App {
             .filter_map(|s| {
                 let (alpha, fill) = s.bar?;
                 Some(crate::crowd::Bar {
+                    id: s.id,
+                    max: s.max,
+                    hostile: matches!(
+                        s.look.kind,
+                        orvale_core::creatures::Kind::Zombie
+                            | orvale_core::creatures::Kind::Skeleton
+                    ),
+                    icon: Some(orvale_core::stats::Stat::Health.icon()),
                     at: Vec3::from(s.feet) + Vec3::Y * (s.height + 0.3),
                     fill,
                     alpha,

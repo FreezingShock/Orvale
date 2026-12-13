@@ -7,11 +7,17 @@
 - Recipes (`recipe_sets.rs`): 5 blocks -> 6 walls; 4 of a rock -> 4 polished; 4 stone -> 4 stone bricks.
 - Carpentry lab: walls added (cobble corner, polished diorite against stone brick, polished granite diagonal), views `carpentry_lab_walls`, `_walls_east`.
 
+- Slabs (`POLISH_SLABS`, real engine slabs via `carpentry::all_slabs`) and stairs (4 new `STAIR_BASES`, 32 names appended to the stair block, so ids after the stairs moved) for the polished stones and stone brick. Key length limit raised 32 -> 40 (`registry::valid_name`) because `polished_andesite_stair_south_top` is 33.
+- Merged main (#1191 trapdoors and signs); the new ids come after them.
+
 ## Verified
 - `cargo test -p orvale_core -p terrane_core -p terrane_app` pass. Headless lavapipe captures (/mnt/project-files/stone-walls/) show the walls, thick arms and a diagonal staircase.
 
 ## Not verified
 - Real GPU. No slabs or stairs for the new stones yet. The wall item icon is the post with two arms, as the fence's.
 
+## Found
+- `TERRAIN_SLABS` and `TERRAIN2_SLABS` (granite, andesite, slate, diorite, calcite slabs, coarse dirt...) are never marked as engine slabs (`slab_info` is None for granite_slab), so they probably place as full cubes. Not fixed here.
+
 ## Next
-- Slabs and stairs for polished stones and stone brick; the village thread can use walls.
+- The village thread can use walls. Decide on the terrain slabs.

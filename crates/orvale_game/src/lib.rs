@@ -10,5 +10,6 @@ pub mod hud_tip_enchants;
 pub mod hud_tip_frame;
 pub mod hud_tip_motion;
 pub mod hud_tip_rich;
+mod info_side;
 pub mod menu;
 mod tier_card;

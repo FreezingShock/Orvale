@@ -49,6 +49,7 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         .iter()
         .chain(blocks::TERRAIN_SLABS.iter())
         .chain(blocks::TERRAIN2_SLABS.iter())
+        .chain(blocks::POLISH_SLABS.iter())
         .find(|s| s.1 == name || s.2 == name)
     {
         return art_for(base, color);
@@ -446,6 +447,7 @@ pub fn terrain_lab_cells() -> Vec<([i32; 3], BlockId)> {
     for (i, &(base, bottom, top)) in blocks::TERRAIN_SLABS
         .iter()
         .chain(blocks::TERRAIN2_SLABS.iter())
+        .chain(blocks::POLISH_SLABS.iter())
         .enumerate()
     {
         let x = 1 + i as i32 * 3;
