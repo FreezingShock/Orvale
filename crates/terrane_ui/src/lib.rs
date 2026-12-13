@@ -12,6 +12,7 @@ pub mod glass;
 pub mod motion;
 pub mod reveal;
 
+use std::time::Instant;
 use egui::epaint::ClippedPrimitive;
 use egui::{Context, FullOutput, TexturesDelta, ViewportId};
 use egui_wgpu::ScreenDescriptor;
@@ -30,6 +31,26 @@ pub struct Ui {
     feel: Feel,
     /// The widget the pointer was over after the last `run`, to tell when it moves onto a new one.
     hovered: Option<egui::Id>,
+    /// How long each step of the last `run` took, for the app's UI timer (`RunTimes`).
+    times: RunTimes,
+}
+
+/// Milliseconds spent in each step of the last `Ui::run`. Read by the app's UI timer to split a slow pass into egui's
+/// own work and the caller's closure. Measuring costs a few `Instant::now` calls per frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RunTimes {
+    /// Taking the window's input (`take_egui_input`).
+    pub input: f32,
+    /// The caller's closure.
+    pub closure: f32,
+    /// egui's own begin and end pass: `run_ui` minus the closure (layout bookkeeping, font atlas work).
+    pub pass: f32,
+    /// Applying the platform output (cursor, clipboard, IME).
+    pub platform: f32,
+    /// Reading the hovered and clicked widgets for sound.
+    pub sense: f32,
+    /// Turning shapes into triangles (`tessellate`).
+    pub tessellate: f32,
 }
 
 /// What the pointer did to the interface: a feel for the app to answer with sound, with no idea what the widgets are.
@@ -88,6 +109,7 @@ impl Ui {
             owed: TexturesDelta::default(),
             feel: Feel::default(),
             hovered: None,
+            times: RunTimes::default(),
         }
     }
 
@@ -226,24 +248,51 @@ impl Ui {
     /// Run the egui code for this frame. Returns what `f` returned. Call `paint` later in the
     /// same frame to draw it.
     pub fn run<R>(&mut self, window: &Window, f: impl FnOnce(&Context) -> R) -> R {
+        let ms = |t: Instant| t.elapsed().as_secs_f32() * 1e3;
+        let t = Instant::now();
         let raw = self.input.take_egui_input(window);
+        let input = ms(t);
         let mut f = Some(f);
         let mut result = None;
+        let mut closure = 0.0;
+        let t = Instant::now();
         let out: FullOutput = self.ctx.run_ui(raw, |ui| {
             if let Some(f) = f.take() {
+                let c = Instant::now();
                 result = Some(f(ui.ctx()));
+                closure = ms(c);
             }
         });
+        let pass = (ms(t) - closure).max(0.0);
+        let t = Instant::now();
         self.input
             .handle_platform_output(window, out.platform_output);
+        let platform = ms(t);
+        let t = Instant::now();
         self.sense_pointer();
+        let sense = ms(t);
+        let t = Instant::now();
         let primitives = self.ctx.tessellate(out.shapes, out.pixels_per_point);
+        let tessellate = ms(t);
+        self.times = RunTimes {
+            input,
+            closure,
+            pass,
+            platform,
+            sense,
+            tessellate,
+        };
         carry(&mut self.owed, out.textures_delta);
         self.pending = Some(Pending {
             primitives,
             pixels_per_point: out.pixels_per_point,
         });
         result.expect("egui ran the frame's closure")
+    }
+
+    /// How long each step of the last `run` took.
+    pub fn times(&self) -> RunTimes {
+        self.times
     }
 
     /// Draw the last `run` into `view`, on top of what is there. Does nothing when `run` was not
