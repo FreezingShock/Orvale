@@ -24,6 +24,14 @@ pub fn family_key(key: &str) -> String {
         {
             return head.to_string();
         }
+        // A sign's other seven states.
+        if head.ends_with("_sign") && matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7") {
+            return head.to_string();
+        }
+        // A trapdoor's other fifteen states.
+        if head.ends_with("_trapdoor") && n.parse::<u8>().is_ok_and(|n| (1..16).contains(&n)) {
+            return head.to_string();
+        }
     }
     // A slab's upper half.
     if let Some(head) = key.strip_suffix("_slab_top") {

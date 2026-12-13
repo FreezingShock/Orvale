@@ -103,6 +103,13 @@ pub enum Check {
     /// The book face of the Pack (the Pack's second face): open or closed.
     Book(bool),
     Chat(bool),
+    /// The sign box is open or closed.
+    Sign(bool),
+    /// Line `i` of the sign aimed at (or being written) says exactly this.
+    SignLine {
+        i: usize,
+        text: String,
+    },
     Menu(bool),
     /// The fullscreen world map: open or closed.
     Map(bool),
@@ -217,6 +224,10 @@ pub enum Act {
     MenuKey(egui::Key),
     /// Sends the open chat box's line, as Enter does.
     ChatSend,
+    /// Types this text into the open sign box's live line, as keys would.
+    SignType(String),
+    /// A key for the open sign box: `enter` (next line, or done on the last), `back` (Backspace) or `esc`.
+    SignKey(String),
     Shot(String),
     Log(String),
     /// Remembers where the feet are now, for a later `expect moved`.
@@ -547,6 +558,31 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ops.push(Op::Act(Act::ChatType(text.to_string())));
         return Ok(());
     }
+    // `sign type <text>` types into the open sign box's live line (spaces kept).
+    if let Some(text) = code
+        .trim_start()
+        .trim_end_matches('\r')
+        .strip_prefix("sign type ")
+    {
+        ops.push(Op::Act(Act::SignType(text.to_string())));
+        return Ok(());
+    }
+    // `expect sign_line <i> <text>`: spaces in the text kept.
+    if let Some(rest) = code
+        .trim_start()
+        .trim_end_matches('\r')
+        .strip_prefix("expect sign_line ")
+    {
+        let (i, text) = rest.split_once(' ').unwrap_or((rest, ""));
+        let i: usize = i
+            .parse()
+            .map_err(|_| format!("bad line number in `{line}`"))?;
+        ops.push(Op::Act(Act::Expect(Check::SignLine {
+            i,
+            text: text.to_string(),
+        })));
+        return Ok(());
+    }
     // `menu type <text>` types into the focused menu field, such as the creative search box.
     if let Some(text) = code
         .trim_start()
@@ -668,6 +704,9 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["chat", "open"] => ops.push(Op::Act(Act::Chat(true))),
         ["chat", "close"] => ops.push(Op::Act(Act::Chat(false))),
         ["chat", "send"] => ops.push(Op::Act(Act::ChatSend)),
+        ["sign", key] if matches!(*key, "enter" | "back" | "esc") => {
+            ops.push(Op::Act(Act::SignKey((*key).to_string())))
+        }
         ["shot", name] => ops.push(Op::Act(Act::Shot(name.to_string()))),
         ["log"] => ops.push(Op::Act(Act::Log(String::new()))),
         ["mark"] => ops.push(Op::Act(Act::Mark)),
@@ -688,6 +727,7 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "pouch", n] => ops.push(Op::Act(Act::Expect(Check::Pouch { n: num(n)? }))),
         ["expect", "pack", s] => ops.push(Op::Act(Act::Expect(Check::Pack(open(s)?)))),
         ["expect", "book", s] => ops.push(Op::Act(Act::Expect(Check::Book(open(s)?)))),
+        ["expect", "sign", s] => ops.push(Op::Act(Act::Expect(Check::Sign(open(s)?)))),
         ["expect", "chat", s] => ops.push(Op::Act(Act::Expect(Check::Chat(open(s)?)))),
         ["expect", "card", s] => ops.push(Op::Act(Act::Expect(Check::Card(open(s)?)))),
         ["expect", "menu", s] => ops.push(Op::Act(Act::Expect(Check::Menu(open(s)?)))),

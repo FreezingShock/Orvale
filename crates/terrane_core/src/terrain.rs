@@ -687,13 +687,13 @@ pub fn seal_bank(c: &mut Column, beside: [Surface; 4]) {
         c.top = Block::Sand;
         return;
     }
-    // A dry column with the same water on two opposite sides, at most a block over it, is a one-wide strip between
+    // A dry column with the same water on two opposite sides, at most two blocks over it, is a one-wide strip between
     // two waters (a bar between a channel's lobes, a ridge where a stream runs in beside a river, a sandbar off a
     // flat shore). It goes under that water, so the two are one surface. `beside` is +x, -x, +z, -z.
     let open = |o: &Surface| ((o.h.floor() as i32) < o.water).then_some(o.water);
     for (a, b) in [(0, 1), (2, 3)] {
         if let (Some(wa), Some(wb)) = (open(&beside[a]), open(&beside[b])) {
-            if wa == wb && c.height >= wa && c.height <= wa + 1 {
+            if wa == wb && c.height >= wa && c.height <= wa + 2 {
                 c.water = wa;
                 c.height = wa - 1;
                 c.low = c.low.min(c.height);

@@ -900,7 +900,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "hud_drops" | "hud_hotbar" | "hud_hotbar_slide" | "hud_title" | "hud_title_rise"
             | "hud_chat_box" | "hud_stamina_full" | "hud_stamina_half" | "hud_stamina_empty"
             | "hud_health_full" | "hud_health_low" | "hud_health_hit" | "hud_stamina_refuse"
-            | "hud_shift_stack" | "hud_shift_beside" | "hud_stack_all" | "hud_xp" => (
+            | "hud_shift_stack" | "hud_shift_beside" | "hud_stack_all" | "hud_xp"
+            | "hud_info_side" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
@@ -910,7 +911,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // `TERRANE_MOB_LOD=0` draws them on the coarse model, to judge it up close.
             // Zombies and skeletons, posed mid-attack with an arrow in the air; add `+night` for the night.
             "mob_hostiles" | "mob_fight" | "mob_poses" | "mob_wild" | "mob_damage_numbers"
-            | "mob_bow" | "mob_bow_side" | "mob_bow_stuck" | "mob_skeleton_draw" => (
+            | "mob_bow" | "mob_bow_side" | "mob_bow_stuck" | "mob_bow_stuck_close" | "mob_skeleton_draw" => (
                 Vec3::new(0.0, ground + 2.2, -16.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.06,

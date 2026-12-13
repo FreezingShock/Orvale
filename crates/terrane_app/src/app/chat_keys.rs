@@ -575,6 +575,7 @@ impl App {
         if self.capture.is_none() {
             self.game.block_aimed(aimed, (held.class, held.tier), now);
         }
+        let sign_box = self.sign_box();
         let Some(gpu) = self.gpu.as_mut() else { return };
         let chat: &Chat = &self.chat;
         let glass = gpu.glass_ok;
@@ -602,6 +603,24 @@ impl App {
             label_size: 15.0,
         };
         let sky = &mut self.sky;
+        // What the info sidebar reads from the sky and the weather (see `Game::info_side_ui`).
+        let side_feed = {
+            let (sun_up, turn_minutes) = sky.sun_turn();
+            crate::game::HudFeed {
+                season: sky.time.season(&sky.cal),
+                sun_up,
+                turn_minutes,
+                rain: self.weather.rain(),
+                snow: self.weather.snow(),
+                overcast: self.weather.overcast(),
+                bed_blocks: self.bed_spawn.map(|b| {
+                    let f = self.player.body.feet;
+                    let d = [b.feet[0] - f[0], b.feet[1] - f[1], b.feet[2] - f[2]];
+                    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+                }),
+            }
+        };
+        let mut side_col = egui::Rect::NOTHING;
         let bind_text = |action| {
             self.input
                 .map
@@ -641,6 +660,7 @@ impl App {
         let game = &*self.game;
         let line = &self.buttons;
         let crowd_overlay = &self.crowd_overlay;
+        let sign_draws = &self.sign_draws;
         let line_t = self.started.elapsed().as_secs_f32();
         let ui_shown = self.ui_shown.linear();
         let line_show = hud_on || self.capture.is_some();
@@ -668,6 +688,7 @@ impl App {
         let mut map_out = crate::map::draw::FullOut::default();
         // The minimap: with the HUD, but not under the Pack or the fullscreen map.
         let mini_on = hud_on && self.settings.minimap && title_on;
+        let side_on = hud_on && self.settings.info_side && title_on;
         let mini_frame = crate::map::draw::Frame::from_index(self.settings.minimap_shape);
         let (mini_size, mini_span, mini_rotate) = (
             f32::from(self.settings.minimap_size),
@@ -714,7 +735,7 @@ impl App {
                         ui_shown,
                     ),
                 );
-                crate::map::draw::minimap(ctx, map, &map_style, &info, &map_markers);
+                side_col = crate::map::draw::minimap(ctx, map, &map_style, &info, &map_markers);
                 crate::menu::liquid::set_slide(ctx, egui::Vec2::ZERO);
             } else {
                 map.hide(0);
@@ -723,6 +744,19 @@ impl App {
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
             game.biome_card_ui(ctx, now);
+            if side_on && !map.full.open {
+                // Without the minimap the sidebar takes the minimap's corner.
+                let column = if side_col.is_positive() {
+                    side_col
+                } else {
+                    let screen = ctx.content_rect();
+                    egui::Rect::from_min_size(
+                        egui::pos2(screen.right() - 16.0 - 200.0, screen.top() + 2.0),
+                        egui::vec2(200.0, 0.0),
+                    )
+                };
+                game.info_side_ui(ctx, profile, &side_feed, column, now);
+            }
             game.block_info_ui(ctx, now);
             game.tier_card_ui(ctx, now, &hub_key);
             // The fullscreen map covers the screen, so the corner readouts and the date wait under it.
@@ -741,6 +775,16 @@ impl App {
                 super::character::buttons_ui(ctx, line, &profile.buttons, line_t);
             }
             crate::crowd::overlay_ui(ctx, line.view_proj, &crowd_overlay.0, &crowd_overlay.1);
+            crate::sign_view::world_ui(ctx, line.view_proj, sign_draws);
+            if let Some((lines, live)) = &sign_box {
+                crate::sign_view::editor_ui(
+                    ctx,
+                    lines,
+                    *live,
+                    orvale_core::signs_text::MAX_CHARS,
+                    line_t,
+                );
+            }
             // A crit's or a level up's glow at the screen edges, shown even with the HUD hidden.
             if hud.edge_flash > 0.0 {
                 crate::hud::edge_glow(
@@ -926,5 +970,180 @@ fn map_style() -> crate::map::draw::Style {
         cloud: c(crate::worker::MAP_LOOK.cloud[1]),
         title: crate::menu::look::display_font,
         body: crate::menu::look::body_font,
+    }
+}
+
+// ---- signs: the box a sign is written in, and what is drawn on the boards -----------------------------------------------
+use orvale_core::signs_text;
+use terrane_core::block::BlockId;
+
+/// Signs farther than this are not drawn on (blocks); the writing fades over the last 4.
+const SIGN_FAR: f32 = 14.0;
+
+impl App {
+    /// A text box has the keyboard: the chat, or a sign being written.
+    pub(super) fn text_box_open(&self) -> bool {
+        self.chat.open || self.sign_edit.is_some()
+    }
+
+    /// A right-click on a sign opens its box (crouching with a block in hand builds on it instead). True when it did.
+    pub(super) fn use_sign(&mut self) -> bool {
+        if !self.mode.mode().can_interact() || self.crouching_with_block() {
+            return false;
+        }
+        let Some((id, cell)) = self.aimed.map(|a| (a.id, a.block)) else {
+            return false;
+        };
+        if !orvale_core::signs::is_sign(id) {
+            return false;
+        }
+        self.open_sign_editor(id, cell);
+        true
+    }
+
+    /// Opens the box on the sign `id` at `cell`.
+    pub(super) fn open_sign_editor(&mut self, id: BlockId, cell: [i32; 3]) {
+        let Some(name) = orvale_core::blocks::def(id).map(|d| d.name) else {
+            return;
+        };
+        self.sign_edit = Some(orvale_core::signs_text::SignEdit::new(
+            cell,
+            name,
+            self.sign_texts.get(&cell),
+        ));
+        self.grab(false);
+        self.play_event(orvale_core::sound::Event::ChatOpen);
+    }
+
+    /// Keeps the writing and closes the box, taking the mouse back for looking around.
+    pub(super) fn close_sign_editor(&mut self) {
+        if let Some(edit) = self.sign_edit.take() {
+            orvale_core::signs_text::set(&mut self.sign_texts, edit.cell, edit.text);
+        }
+        if !self.game.menu_open() {
+            self.grab(true);
+        }
+    }
+
+    /// A key press while a sign is being written. Returns true when the box took it. Releases are never taken, so a
+    /// key held as the box opened is let go properly.
+    pub(super) fn sign_key(&mut self, event: &KeyEvent) -> bool {
+        if self.sign_edit.is_none() || event.state != ElementState::Pressed {
+            return false;
+        }
+        match event.physical_key {
+            PhysicalKey::Code(KeyCode::Escape) => self.close_sign_editor(),
+            PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter) => {
+                if self
+                    .sign_edit
+                    .as_mut()
+                    .is_some_and(orvale_core::signs_text::SignEdit::enter)
+                {
+                    self.close_sign_editor();
+                }
+            }
+            _ => {
+                let Some(edit) = self.sign_edit.as_mut() else {
+                    return true;
+                };
+                match event.physical_key {
+                    PhysicalKey::Code(KeyCode::Backspace) => edit.backspace(),
+                    PhysicalKey::Code(KeyCode::ArrowUp) => edit.up(),
+                    PhysicalKey::Code(KeyCode::ArrowDown | KeyCode::Tab) => edit.down(),
+                    _ => {
+                        if let Some(text) = event.text.as_deref() {
+                            edit.type_text(text);
+                        }
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// Writes `signs.dat` when the writing changed since the last write.
+    pub(super) fn save_signs(&mut self) {
+        let folder = orvale_core::save::store::world_dir(
+            std::path::Path::new(orvale_core::save::SAVES),
+            self.seed,
+        );
+        if let Err(e) = self.sign_saver.save(&folder, &self.sign_texts) {
+            eprintln!("signs not saved: {e}");
+        }
+    }
+
+    /// The signs near the eye with something written (what is being typed shows live), for the HUD's egui pass. A sign
+    /// is left out when the eye is behind its face, too far, or a block stands between.
+    pub(super) fn sign_overlay(&self) -> Vec<crate::sign_view::SignDraw> {
+        if self.title_showing() || self.capture_clean() || self.hud.hidden {
+            return Vec::new();
+        }
+        let eye = self.camera_eye();
+        let editing = self.sign_edit.as_ref();
+        let mut out = Vec::new();
+        let live = editing.map(|e| (e.cell, &e.text));
+        let all = self
+            .sign_texts
+            .iter()
+            .filter(|(c, _)| live.is_none_or(|(l, _)| l != **c))
+            .map(|(c, t)| (*c, t))
+            .chain(live);
+        for (cell, text) in all {
+            let centre = Vec3::new(
+                cell[0] as f32 + 0.5,
+                cell[1] as f32 + 0.5,
+                cell[2] as f32 + 0.5,
+            );
+            let dist = (centre - eye).length();
+            if dist > SIGN_FAR || text.is_blank() {
+                continue;
+            }
+            let Some((wood, sign)) = orvale_core::blocks::REGISTRY
+                .id_of(&text.block)
+                .and_then(orvale_core::signs::sign_of)
+            else {
+                continue;
+            };
+            let corners = sign.text_face().map(|f| {
+                Vec3::new(
+                    cell[0] as f32 + f[0],
+                    cell[1] as f32 + f[1],
+                    cell[2] as f32 + f[2],
+                )
+            });
+            let step = sign.facing().step();
+            let normal = Vec3::new(step[0] as f32, 0.0, step[1] as f32);
+            let face_mid = (corners[0] + corners[2]) * 0.5;
+            let to_eye = eye - face_mid;
+            if to_eye.dot(normal) < 0.15 || self.blocked_between(eye, face_mid + normal * 0.1, cell)
+            {
+                continue;
+            }
+            out.push(crate::sign_view::SignDraw {
+                corners,
+                lines: text.lines.clone(),
+                ink: crate::sign_view::ink_for(orvale_core::signs::field_colour(wood)),
+                alpha: ((SIGN_FAR - dist) / 4.0).clamp(0.0, 1.0),
+            });
+        }
+        out
+    }
+
+    /// Whether a solid block (other than `own`, the sign's cell) stands on the line from `a` to `b`.
+    fn blocked_between(&self, a: Vec3, b: Vec3, own: [i32; 3]) -> bool {
+        let span = b - a;
+        let steps = (span.length() / 0.2).ceil().max(1.0) as i32;
+        (1..steps).any(|i| {
+            let p = a + span * (i as f32 / steps as f32);
+            let c = [p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32];
+            c != own && self.collision.solid_at(c[0], c[1], c[2])
+        })
+    }
+
+    /// The box's lines and the live one, for the HUD's egui pass.
+    pub(super) fn sign_box(&self) -> Option<([String; 4], usize)> {
+        self.sign_edit
+            .as_ref()
+            .map(|e| (e.text.lines.clone(), e.line))
     }
 }

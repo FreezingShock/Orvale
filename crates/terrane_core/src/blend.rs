@@ -109,7 +109,10 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
     let own_top = if d == 1 { top_of(own) } else { 16 };
     let spills = |id: BlockId| {
         rank[id as usize] > own_rank
+<<<<<<< HEAD
             && id < 1 << 14
+=======
+>>>>>>> origin/main
             && if d == 1 {
                 top_of(id) == own_top
             } else {
@@ -172,6 +175,7 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
     if mask == 0 {
         return Fringe::NONE;
     }
+<<<<<<< HEAD
     // Two sources per face: A is the highest-ranked spiller, B the highest of the others. Every edge draws its own
     // block when that is A or B; a third kind (rare) borrows B. The selector says which source each slot reads.
     let mut best: Option<(u8, BlockId)> = None;
@@ -196,6 +200,13 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
             }
         }
     }
+=======
+    // Corners borrow the U pattern when no U side spills, else the V pattern, so every texel has a source.
+    // A slab spills with its base block's pattern.
+    let base = |id: BlockId| crate::block::slab_info(id).map_or(id, |s| s.base);
+    let u = best_u.or(best_c).or(best_v).map_or(0, |(_, id)| base(id));
+    let v = best_v.map_or(0, |(_, id)| base(id));
+>>>>>>> origin/main
     Fringe {
         mask,
         from: a,

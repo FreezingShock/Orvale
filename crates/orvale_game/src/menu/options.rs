@@ -480,6 +480,16 @@ const DEFS: &[Def] = &[
         },
     },
     Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Weighty hits",
+        words: "combat hit stop knockback feel weight freeze creature",
+        tip: "Crits and kills pause the swing a little longer, and heavy creatures are pushed less than light ones.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Weighty hits", &mut s.combat_feel, None);
+        },
+    },
+    Def {
         tab: Tab::Interface,
         group: "Screen",
         label: "Menu and HUD size",
@@ -578,6 +588,16 @@ const DEFS: &[Def] = &[
         tip: "The map turns with you so ahead is always up.",
         draw: |ui, s| {
             widgets::toggle(ui, "Turn with you (facing up)", &mut s.minimap_rotate, None);
+        },
+    },
+    Def {
+        tab: Tab::Interface,
+        group: "Minimap",
+        label: "Info sidebar",
+        words: "sidebar info quest weather dusk session xp companion",
+        tip: "A panel under the minimap: time to dusk, weather, your quest, XP gained this session and your companion.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Info sidebar", &mut s.info_side, None);
         },
     },
 ];

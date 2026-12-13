@@ -217,6 +217,27 @@ pub fn brush() -> Vec<Part> {
     ]
 }
 
+/// A foot scuffing through fallen leaves: sparse, dry, crisp crackles over a papery swish. Louder and crunchier than
+/// `brush`, which is a soft pass through living stems.
+pub fn litter() -> Vec<Part> {
+    vec![
+        band(0.0, 2400.0, 0.7, 0.07, 0.02, 0.07),
+        crackle(0.0, 9, 4200.0, 2.5, 0.07, 0.006, 0.20),
+        crackle(0.03, 5, 6200.0, 3.0, 0.035, 0.004, 0.16),
+        thump(0.0, 120.0, 80.0, 0.03, 0.03),
+    ]
+}
+
+/// A foot through fallen blossom: almost nothing, a faint silky hush and a few tiny ticks, kept quiet so a cherry
+/// grove stays soft underfoot.
+pub fn petals() -> Vec<Part> {
+    vec![
+        band(0.0, 5200.0, 0.5, 0.035, 0.05, 0.10),
+        band(0.0, 2400.0, 0.5, 0.02, 0.06, 0.10),
+        crackle(0.01, 4, 7000.0, 2.0, 0.02, 0.004, 0.14),
+    ]
+}
+
 /// A foot moving through shallow water: a low slosh, a brighter splash and a scatter of drops.
 pub fn wade() -> Vec<Part> {
     vec![

@@ -577,8 +577,9 @@ fn push_cards(
 /// The colour bytes of a vertex that carries its own colour (tint mode): the low bit of green is set, so the shader
 /// knows to use the colour as it is. At most 1/255 off the colour.
 /// One rectangle of a shaped block's face (see `terrane_core::mesh::ShapeFace`). It takes the block's id, so the
-/// shader draws its art from the world position, as it does for a full face. Light is not baked into it, and it
-/// keeps the full-light occlusion level, so it reads like an unshadowed face of the same block.
+/// shader draws its art from the world position, as it does for a full face. Light is not baked into it. Its
+/// occlusion level at each corner is the cell face's four corner levels (`ShapeFace::ao`) weighed by where the corner
+/// sits in the cell, so a stair's tread darkens where it meets a wall and an open one stays as bright as before.
 fn push_shape_face(
     out: &mut Vec<Vertex>,
     origin: [f32; 3],
@@ -605,7 +606,12 @@ fn push_shape_face(
                 origin[1] + p[1] * cell,
                 origin[2] + p[2] * cell,
             ],
-            color: [rgb[0], rgb[1], (rgb[2] & !3) | seasonal, f.face | (3 << 6)],
+            color: [
+                rgb[0],
+                rgb[1],
+                (rgb[2] & !3) | seasonal,
+                f.face | (shape_level(f, p[u], p[v], f.cell, u, v) << 6),
+            ],
         }
     };
     let first = out.len();
@@ -623,6 +629,30 @@ fn push_shape_face(
             tri.swap(1, 2);
         }
     }
+}
+
+/// The occlusion level (0 dark to 3 open) at a point on a shaped face: the cell face's four corner levels, blended by
+/// the point's place in the cell and rounded. `pu` and `pv` are the point's cell-space coordinates on the face's
+/// two axes.
+fn shape_level(
+    f: &terrane_core::mesh::ShapeFace,
+    pu: f32,
+    pv: f32,
+    cell: [u8; 3],
+    u: usize,
+    v: usize,
+) -> u8 {
+    if f.ao == 0xFF {
+        return 3;
+    }
+    let (fu, fv) = (
+        (pu - f32::from(cell[u])).clamp(0.0, 1.0),
+        (pv - f32::from(cell[v])).clamp(0.0, 1.0),
+    );
+    let lv = |c: usize| f32::from((f.ao >> (2 * c)) & 3);
+    let low = lv(0) * (1.0 - fu) + lv(1) * fu;
+    let high = lv(2) * (1.0 - fu) + lv(3) * fu;
+    (low * (1.0 - fv) + high * fv).round() as u8
 }
 
 pub(crate) fn tinted(rgb: [u8; 3]) -> [u8; 3] {

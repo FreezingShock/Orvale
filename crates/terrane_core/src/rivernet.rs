@@ -625,6 +625,8 @@ struct PitLake {
 #[derive(Default)]
 struct Features {
     seg: Option<Seg>,
+    /// Side channels of the segment: a delta's distributaries or a marsh river's braids (`side_channels`).
+    extra: Vec<Seg>,
     lake: Option<PitLake>,
 }
 
@@ -638,7 +640,11 @@ fn features(seed: u64, i: i32, j: i32) -> Rc<Features> {
     let mut f = Features::default();
     if let Down::To(ni, nj) = down(seed, i, j) {
         if a >= GULLY_ACC {
-            f.seg = Some(segment(seed, i, j, ni, nj));
+            let s = segment(seed, i, j, ni, nj);
+            if shapes_on() {
+                f.extra = side_channels(seed, i, j, ni, nj, &s);
+            }
+            f.seg = Some(s);
         }
         // A hollow the river spills out of holds a lake on the river where the river could not cut its rim down and
         // the water stands well over the hollow's floor (`graded_level`). Most hollows are cut through instead.
@@ -720,6 +726,8 @@ fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
     };
     let (tax, taz) = ((bx - ux) * 0.5, (bz - uz) * 0.5);
     let (tbx, tbz) = ((wx - ax) * 0.5, (wz - az) * 0.5);
+    let (sa, sb) = (site(seed, i, j), site(seed, ni, nj));
+    let (meander, lobes) = meander(seed, i, j, sa.flat.min(sb.flat), len);
     let mut pts = [(0.0, 0.0); PTS];
     for (k, p) in pts.iter_mut().enumerate() {
         let t = k as f32 / (PTS - 1) as f32;
@@ -730,7 +738,8 @@ fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
             -2.0 * t3 + 3.0 * t2,
             t3 - t2,
         );
-        let b = bend * (std::f32::consts::PI * t).sin();
+        let pi = std::f32::consts::PI;
+        let b = bend * (pi * t).sin() + meander * (pi * t).sin() * (lobes * pi * t).sin();
         *p = (
             h00 * ax + h10 * tax + h01 * bx + h11 * tbx + nx * b,
             h00 * az + h10 * taz + h01 * bz + h11 * tbz + nz * b,
@@ -744,7 +753,6 @@ fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
         (0.0, 0.0)
     };
     let valley = (lerp(VALLEY.0, VALLEY.1, s0), lerp(VALLEY.0, VALLEY.1, s1));
-    let (sa, sb) = (site(seed, i, j), site(seed, ni, nj));
     // The flood plain: a big lowland river lies on a wide flat floor, a stream in the hills on a narrow one.
     let plain = (
         half.0 + 2.5 + 26.0 * s0 * sa.flat,
@@ -800,6 +808,187 @@ fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
     }
 }
 
+/// Whether lowland rivers meander and split into deltas and marsh braids. `TERRANE_RIVER_SHAPES=off` keeps the plain
+/// curves (for A/B benches). Read once.
+pub fn shapes_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_RIVER_SHAPES").is_none_or(|v| v != "off"))
+}
+
+/// A meander's sideways swing at most, as a share of the segment's length.
+const MEANDER: f32 = 0.2;
+/// How far past its node a side channel or a meander can take a segment's line (`cell` pads by it).
+const SHAPE_REACH: f32 = NODE;
+/// Distributaries leave a delta's main channel this far along its last segment.
+const DELTA_AT: f32 = 0.4;
+/// A distributary's turn off the main channel, radians (seeded within the range).
+const DELTA_TURN: (f32, f32) = (0.45, 0.8);
+/// A delta forms only where the land one node up the river stands under this many blocks over the sea.
+const DELTA_FLAT: f32 = 8.0;
+/// Meanders and braids start only where the river stands this far over the sea (`meander`, `braids`).
+const SHAPE_ABOVE_SEA: f32 = 2.0;
+/// Share of a marsh river's segments that braid around an island.
+const BRAID_CHANCE: f32 = 0.45;
+/// A side channel's width as a share of its river's.
+const SIDE_HALF: f32 = 0.55;
+
+/// Whether the segment from node (i, j) braids round an island: on wet lowland (marsh), on `BRAID_CHANCE` of the
+/// stretches, so the islands come and go along the river. A braided stretch does not meander (`meander`): a bow off a
+/// tight bend would fold over itself.
+fn braids(seed: u64, i: i32, j: i32, flat: f32) -> bool {
+    if flat < 0.75
+        || level(seed, i, j) < SEA as f32 + SHAPE_ABOVE_SEA
+        || rand(seed ^ salt::RIVER_BRAID, i, j) >= BRAID_CHANCE
+    {
+        return false;
+    }
+    let (x, z, _) = node(seed, i, j);
+    crate::landform::styles(crate::landform::climate(seed, x, z)).wet >= 0.5
+}
+
+/// The sideways swing (blocks, signed) and lobe count of a segment's meanders: winding on flat lowland, none in the
+/// hills, so a lowland river loops across its flood plain while a mountain stream stays straight.
+fn meander(seed: u64, i: i32, j: i32, flat: f32, len: f32) -> (f32, f32) {
+    // At the sea's level a loop leaves flush one-wide bars between its bends and the sea: those reaches run straight.
+    if !shapes_on()
+        || !wet(seed, i, j)
+        || features_lake_pit(seed, i, j)
+        || braids(seed, i, j, flat)
+        || level(seed, i, j) < SEA as f32 + SHAPE_ABOVE_SEA
+    {
+        return (0.0, 2.0);
+    }
+    let m = crate::noise::smoothstep(0.55, 0.9, flat);
+    if m <= 0.0 {
+        return (0.0, 2.0);
+    }
+    let r = rand(seed ^ salt::RIVER_MEANDER, i, j);
+    let sign = if r < 0.5 { -1.0 } else { 1.0 };
+    let lobes = 2.0;
+    (
+        sign * m * MEANDER * len * (0.6 + 0.4 * (r * 2.0).fract()),
+        lobes,
+    )
+}
+
+/// A copy of `main` along new points, `scale` as wide and deep, standing at `level`: a side channel.
+fn side_seg(main: &Seg, pts: [(f32, f32); PTS], scale: f32, level: (f32, f32)) -> Seg {
+    let mut s = main.clone();
+    let reach = main.core.0 - main.bbox.0;
+    s.pts = pts;
+    s.inv_l2 = std::array::from_fn(|k| {
+        let (dx, dz) = (pts[k + 1].0 - pts[k].0, pts[k + 1].1 - pts[k].1);
+        1.0 / (dx * dx + dz * dz).max(1e-6)
+    });
+    s.len = (0..PTS - 1).map(|k| s.inv_l2[k].powf(-0.5)).sum();
+    s.half = (main.half.0 * scale, main.half.1 * scale);
+    s.depth = (main.depth.0 * scale.sqrt(), main.depth.1 * scale.sqrt());
+    s.plain = (s.half.0 + 2.5, s.half.1 + 2.5);
+    // The other class from its river, so `sample` sees both and the ground between them merges (`MERGE_PAST`).
+    s.great = !main.great;
+    s.steps = 0;
+    s.level = level;
+    s.floor_min = level.0.min(level.1) + crate::landform::BANK;
+    let mut core = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for &(x, z) in &pts {
+        core = (core.0.min(x), core.1.min(z), core.2.max(x), core.3.max(z));
+    }
+    s.core = core;
+    s.bbox = (
+        core.0 - reach,
+        core.1 - reach,
+        core.2 + reach,
+        core.3 + reach,
+    );
+    s
+}
+
+/// The extra channels of the segment from node (i, j): where a great river reaches the sea over a flat coast it splits
+/// into a delta (two distributaries fanning out to the sea); where a river crosses wet lowland (marsh) it braids into
+/// a side channel that leaves and rejoins it, with an island between.
+fn side_channels(seed: u64, i: i32, j: i32, ni: i32, nj: i32, main: &Seg) -> Vec<Seg> {
+    if !main.wet || main.steps > 0 {
+        return vec![];
+    }
+    let (sa, sb) = (site(seed, i, j), site(seed, ni, nj));
+    let pi = std::f32::consts::PI;
+    let mut out = vec![];
+    // A flat coast: the land a node upstream still stands within `DELTA_FLAT` of the sea.
+    let flat_coast = || {
+        main_upstream(seed, i, j)
+            .is_some_and(|(ui, uj)| node(seed, ui, uj).2 < SEA as f32 + DELTA_FLAT)
+    };
+    if acc(seed, i, j) >= GREAT_ACC && down(seed, ni, nj) == Down::Sea && flat_coast() {
+        // Delta: from DELTA_AT along the main line, two channels turn off to either side and run on to the sea.
+        let k0 = ((PTS - 1) as f32 * DELTA_AT).round() as usize;
+        let (px, pz) = main.pts[k0];
+        let (bx, bz) = main.pts[PTS - 1];
+        let (tx, tz) = (main.pts[k0 + 1].0 - px, main.pts[k0 + 1].1 - pz);
+        let tl = (tx * tx + tz * tz).sqrt().max(1e-3);
+        let (dx, dz) = (bx - px, bz - pz);
+        let dl = (dx * dx + dz * dz).sqrt().max(1e-3);
+        let at = lerp(main.level.0, main.level.1, DELTA_AT);
+        for (n, side) in [(0u64, -1.0f32), (1, 1.0)] {
+            let r = rand(seed ^ salt::RIVER_DELTA ^ n, i, j);
+            let a = side * lerp(DELTA_TURN.0, DELTA_TURN.1, r);
+            let reach = dl * (1.1 + 0.4 * r);
+            let (c, s) = (a.cos(), a.sin());
+            let (ex, ez) = (
+                px + (dx * c - dz * s) / dl * reach,
+                pz + (dx * s + dz * c) / dl * reach,
+            );
+            // A Hermite curve leaving along the main channel and arriving straight at its end.
+            let (tax, taz) = (tx / tl * reach, tz / tl * reach);
+            let (tbx, tbz) = (ex - px, ez - pz);
+            let pts = std::array::from_fn(|k| {
+                let t = k as f32 / (PTS - 1) as f32;
+                let (t2, t3) = (t * t, t * t * t);
+                let (h00, h10, h01, h11) = (
+                    2.0 * t3 - 3.0 * t2 + 1.0,
+                    t3 - 2.0 * t2 + t,
+                    -2.0 * t3 + 3.0 * t2,
+                    t3 - t2,
+                );
+                (
+                    h00 * px + h10 * tax + h01 * ex + h11 * tbx,
+                    h00 * pz + h10 * taz + h01 * ez + h11 * tbz,
+                )
+            });
+            out.push(side_seg(main, pts, SIDE_HALF, (at, main.level.1)));
+        }
+        return out;
+    }
+    if !braids(seed, i, j, sa.flat.min(sb.flat)) {
+        return out;
+    }
+    // Braids: a bow off one side (both sides on a great river), from this node to the next.
+    let r = rand(seed ^ salt::RIVER_BRAID, i, j);
+    let sides: &[f32] = if main.great && r < BRAID_CHANCE * 0.5 {
+        &[-1.0, 1.0]
+    } else if (r * 7.0).fract() < 0.5 {
+        &[-1.0]
+    } else {
+        &[1.0]
+    };
+    let wide = main.half.0.max(main.half.1);
+    for &side in sides {
+        let off = side * (wide * 3.0 + 8.0 + 8.0 * (r * 3.0).fract());
+        let pts = std::array::from_fn(|k| {
+            let k0 = k.saturating_sub(1);
+            let k1 = (k + 1).min(PTS - 1);
+            let (tx, tz) = (
+                main.pts[k1].0 - main.pts[k0].0,
+                main.pts[k1].1 - main.pts[k0].1,
+            );
+            let tl = (tx * tx + tz * tz).sqrt().max(1e-3);
+            let b = off * (pi * k as f32 / (PTS - 1) as f32).sin();
+            (main.pts[k].0 - tz / tl * b, main.pts[k].1 + tx / tl * b)
+        });
+        out.push(side_seg(main, pts, SIDE_HALF, main.level));
+    }
+    out
+}
+
 /// The segments and lakes that can reach square (ci, cj).
 fn cell(seed: u64, ci: i32, cj: i32) -> Rc<Cell> {
     let key = (ci, cj, seed);
@@ -827,13 +1016,14 @@ fn cell(seed: u64, ci: i32, cj: i32) -> Rc<Cell> {
     let (x1, z1) = (x0 + side, z0 + side);
     let max_reach = (HALF.1 * 5.0 + VALLEY.1 * VALLEY_WIDEN)
         .max(HALF.1 + 27.0 + CAP_MAX / WALL_MIN + 4.0)
-        + NODE * (1.0 + BEND);
+        + NODE * (1.0 + BEND)
+        + SHAPE_REACH;
     let pad = (max_reach / NODE).ceil() as i32 + 1;
     let mut out = Cell::default();
     for j in cj * CELL_NODES - pad..(cj + 1) * CELL_NODES + pad {
         for i in ci * CELL_NODES - pad..(ci + 1) * CELL_NODES + pad {
             let f = features(seed, i, j);
-            if let Some(s) = &f.seg {
+            for s in f.seg.iter().chain(f.extra.iter()) {
                 let b = s.bbox;
                 if b.0 <= x1 && b.2 >= x0 && b.1 <= z1 && b.3 >= z0 {
                     out.segs.push(s.clone());

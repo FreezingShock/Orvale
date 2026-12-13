@@ -585,7 +585,11 @@ impl App {
             } else if b.on_ground || b.in_water || b.fly {
                 ch.slamming = false;
                 ch.attack.land();
-                ch.attack.hit_stop(combat::HIT_STOP);
+                ch.attack.hit_stop(if self.settings.combat_feel {
+                    orvale_core::combat_feel::STOP_SLAM_EMPTY
+                } else {
+                    combat::HIT_STOP
+                });
                 if b.on_ground {
                     slam_land = true;
                     ch.dust(feet, 26, 4.2, 0.35, 0.16);
@@ -1123,6 +1127,10 @@ impl App {
             self.swings.draw(&mut frame, now);
         }
         self.crowd_overlay = self.creature_overlay();
+        if let Some((id, cell)) = self.sign_to_open.take() {
+            self.open_sign_editor(id, cell);
+        }
+        self.sign_draws = self.sign_overlay();
         // The HUD's drops and preview go in before the upload, so they reach the GPU this frame.
         if !self.capture_clean() {
             self.hud_draw(&mut frame);

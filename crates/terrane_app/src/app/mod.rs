@@ -92,6 +92,10 @@ struct App {
     listen_biome: terrane_core::terrain::Biome,
     /// The hotbar slot last frame, so a change plays its sound. None until the first frame.
     hotbar_seen: Option<usize>,
+    /// Doors (by lowest cell) last heard opening, so the next swing of one is heard shutting.
+    /// Sounds the world thread's news asked for at a place (a door, a trapdoor), played with the frame's cues.
+    spot_sounds: Vec<(orvale_core::sound::Sound, [f32; 3])>,
+    doors_open: std::collections::HashSet<[i32; 3]>,
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
@@ -270,6 +274,14 @@ struct App {
     last_space: Option<std::time::Instant>,
     /// The chat lines and the command box (see `chat.rs` and `chat_keys.rs`).
     chat: crate::chat::Chat,
+    /// What is written on the world's signs, the box a sign is being written in, and the file writer (see `sign_keys.rs`).
+    sign_texts: orvale_core::signs_text::SignTexts,
+    sign_edit: Option<orvale_core::signs_text::SignEdit>,
+    sign_saver: orvale_core::signs_text::SignSaver,
+    /// The signs to draw on this frame, and the box's lines (rebuilt every frame).
+    sign_draws: Vec<crate::sign_view::SignDraw>,
+    /// A sign the world just put down: its box opens at the end of the frame's world messages.
+    sign_to_open: Option<(terrane_core::block::BlockId, [i32; 3])>,
     /// The world clock, the seasons and the time panel (see `sky.rs`).
     sky: sky::Sky,
     /// The toasts on screen (see `toast.rs` and `notify.rs`).
@@ -377,6 +389,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         listen_in: 0.0,
         listen_biome: terrane_core::terrain::Biome::Meadow,
         hotbar_seen: None,
+        spot_sounds: Vec::new(),
+        doors_open: std::collections::HashSet::new(),
         settings,
         gpu: None,
         to_world,
@@ -495,6 +509,11 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         },
         last_space: None,
         chat: Default::default(),
+        sign_texts: Default::default(),
+        sign_edit: None,
+        sign_saver: Default::default(),
+        sign_draws: Vec::new(),
+        sign_to_open: None,
         sky: Default::default(),
         toasts: Default::default(),
         world_view: view,
@@ -1109,6 +1128,9 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 // The chat takes the presses it needs (T, /, and the keys in the box). The rest go to the game.
+                if event.state == ElementState::Pressed && self.sign_key(&event) {
+                    return;
+                }
                 if event.state == ElementState::Pressed
                     && !self.map.full.open
                     && self.chat_key(&event)
@@ -1268,6 +1290,9 @@ impl App {
         self.hud.container_at = None;
         self.furnace_carry = 0.0;
         self.container_saver.open(false);
+        self.sign_texts.clear();
+        self.sign_edit = None;
+        self.sign_saver.open(false);
         self.waypoints = orvale_core::save::waypoints::read(
             std::path::Path::new(orvale_core::save::SAVES),
             seed,
@@ -1297,6 +1322,13 @@ impl App {
             }
             // A damaged file is left alone (never overwritten) so it can be looked at.
             Err(e) => eprintln!("containers not loaded: {e}"),
+        }
+        match orvale_core::signs_text::read(&folder) {
+            Ok(found) => {
+                self.sign_texts = found;
+                self.sign_saver.open(self.save.writable());
+            }
+            Err(e) => eprintln!("signs not loaded: {e}"),
         }
         // A world with no player save yet may still have an old buttons file (from before player saves).
         let legacy_new = if matches!(start, Start::New) {
@@ -1434,6 +1466,7 @@ impl App {
             return;
         }
         self.save_containers();
+        self.save_signs();
         let snapshot = self.player_snapshot();
         let was_failing = self.save.failing();
         if let Err(e) = self.save.save(&snapshot) {

@@ -50,7 +50,7 @@ struct Origin {
     /// untransformed prop (every plant), so the shader skips the transform and the output stays exactly as before.
     xf: [f32; 4],
     /// Block light at the prop's cell, baked by the mesher (see terrane_app `mesh::lit`): 0 when not baked, else
-    /// `(level + 1) / 16`. `fine.wgsl` warms the prop's colour by it.
+    /// `(level + 1) / 16`. `fine.wgsl` warms the prop's colour by it. Plus 2 * the occluding-sides mask (`tag`).
     light: f32,
 }
 
@@ -84,7 +84,7 @@ pub struct PropLayer {
     indices: wgpu::Buffer,
     plan: Plan,
     chunks: HashMap<[i32; 3], Chunk>,
-    pending: HashMap<[i32; 3], ([f32; 3], [f32; 3], Vec<Prop>, HashMap<[i32; 3], Option<u8>>)>,
+    pending: HashMap<[i32; 3], ([f32; 3], [f32; 3], Vec<Prop>, HashMap<[i32; 3], u16>)>,
     /// Wind sway per library prop id. Empty means every prop is stiff.
     traits: Vec<f32>,
     globals_bytes: usize,
@@ -251,7 +251,7 @@ impl PropLayer {
         min: [f32; 3],
         max: [f32; 3],
         props: &[Prop],
-        light: &HashMap<[i32; 3], Option<u8>>,
+        light: &HashMap<[i32; 3], u16>,
     ) {
         if props.is_empty() {
             self.remove_chunk(key);
@@ -281,7 +281,7 @@ impl PropLayer {
         min: [f32; 3],
         max: [f32; 3],
         props: Vec<Prop>,
-        light: HashMap<[i32; 3], Option<u8>>,
+        light: HashMap<[i32; 3], u16>,
     ) {
         self.pending.insert(key, (min, max, props, light));
     }
@@ -367,16 +367,27 @@ impl PropLayer {
 /// One instance per prop: its cell, its traits, and its placement. A prop at the identity placement gets `xf` of
 /// zero, so the shader skips its transform and draws it exactly as before. Any other placement sends
 /// `[dx, dz, turn, scale]`, which `fine.wgsl` reads as the offset, turn and size (negative scale mirrors).
-fn origin_values(
-    props: &[Prop],
-    traits: &[f32],
-    light: &HashMap<[i32; 3], Option<u8>>,
-) -> Vec<Origin> {
+/// One prop's per-instance tag from the mesher: the baked block light (`None` when not baked) and the six sides of its
+/// cell that a solid block touches (bit 0 +x, 1 -x, 2 +y, 3 -y, 4 +z, 5 -z). Zero means unbaked and open on every side.
+pub fn tag(light: Option<u8>, sides: u8) -> u16 {
+    light.map_or(0, |l| u16::from(l.min(15)) | 16) | u16::from(sides & 63) << 8
+}
+
+/// The two halves of a `tag`.
+pub fn untag(t: u16) -> (Option<u8>, u8) {
+    (
+        (t & 16 != 0).then_some((t & 15) as u8),
+        ((t >> 8) & 63) as u8,
+    )
+}
+
+fn origin_values(props: &[Prop], traits: &[f32], light: &HashMap<[i32; 3], u16>) -> Vec<Origin> {
     props
         .iter()
         .map(|p| {
-            let baked = light.get(&[p.x, p.y, p.z]).copied().flatten();
-            let light = baked.map_or(0.0, |l| (l as f32 + 1.0) / 16.0);
+            let (baked, sides) = untag(light.get(&[p.x, p.y, p.z]).copied().unwrap_or(0));
+            // The block-light part is in 0 to 1; the sides part rides above it as 2 * mask (decoded in `vs_prop`).
+            let light = baked.map_or(0.0, |l| (l as f32 + 1.0) / 16.0) + 2.0 * f32::from(sides);
             let place = p.place;
             debug_assert!(place.scale != 0.0, "a prop needs a non-zero scale");
             // `dy` moves the anchor, so the shader needs no new field for it.
@@ -401,7 +412,7 @@ fn origin_buffer(
     label: &str,
     props: &[Prop],
     traits: &[f32],
-    light: &HashMap<[i32; 3], Option<u8>>,
+    light: &HashMap<[i32; 3], u16>,
 ) -> wgpu::Buffer {
     let origins = origin_values(props, traits, light);
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -463,6 +474,23 @@ mod tests {
         assert_eq!(o[0].xf, [0.0; 4]);
         assert_eq!(o[0].p, [3.0, 4.0, 5.0]);
         assert_eq!(o[0].traits, 0.5);
+    }
+
+    #[test]
+    fn a_tag_keeps_the_baked_light_and_the_touching_sides_apart() {
+        use super::{tag, untag};
+        assert_eq!(untag(0), (None, 0));
+        assert_eq!(untag(tag(None, 0b101010)), (None, 0b101010));
+        assert_eq!(untag(tag(Some(0), 0)), (Some(0), 0));
+        assert_eq!(untag(tag(Some(15), 63)), (Some(15), 63));
+        // The sides ride above the light part in the instance's float (2 * mask), so a shader splits them exactly.
+        let mut light = std::collections::HashMap::new();
+        light.insert([1, 2, 3], tag(Some(7), 0b100001));
+        let o = super::origin_values(&[Prop::at(1, 2, 3, 0)], &[0.0], &light);
+        assert_eq!(o[0].light, 8.0 / 16.0 + 2.0 * 33.0);
+        // An untagged prop (every plant) keeps its light at 0, as it was.
+        let o = super::origin_values(&[Prop::at(9, 9, 9, 0)], &[0.0], &light);
+        assert_eq!(o[0].light, 0.0);
     }
 
     #[test]

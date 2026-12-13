@@ -162,7 +162,7 @@ pub(crate) enum Msg {
     Pending(f32),
     /// The ground plants of a finest-level chunk (an empty list clears it). Sent after its `Solid` and before its
     /// `Mesh`.
-    Props(ChunkPos, Vec<terrane_core::fine::Prop>, Vec<Option<u8>>),
+    Props(ChunkPos, Vec<terrane_core::fine::Prop>, Vec<u16>),
     /// The solid and water bits of a finest-level chunk, for the player's collision. Sent before its `Mesh`.
     Solid(ChunkPos, Box<crate::player::Bits>),
     Synced(u64),
@@ -180,12 +180,16 @@ pub(crate) enum Msg {
     Broke(BlockId, [i32; 3]),
     /// A block was put down: its id, its cell, and the bag slot its stack came from (see `Cmd::Place`).
     Placed(BlockId, [i32; 3], Option<usize>),
+    /// A sign was put down: the block as it stands (its state is the way it faces) and its cell, for its writing box.
+    SignPlaced(BlockId, [i32; 3]),
     /// A tool or bucket was used on a cell (see `Cmd::Use`): what it did, the cell that changed, and its bag slot.
     Used(UseKind, [i32; 3], Option<usize>),
     /// A rest on a bed was asked for (`UseKind::Rest`): what the bed and the cells round it allow.
     Rest(orvale_core::beds::Rest),
     /// Hinged shapes that started turning (a door swung): the picture of the turn, for the renderer to play.
     Swung(Vec<terrane_core::swing::Swing>),
+    /// A trapdoor was swung: whether it is now open, and its cell. The app plays the flap.
+    Flap(bool, [i32; 3]),
     /// Flowing water just came down onto something: the cell it landed in and how far it fell, in blocks (a spill off
     /// a one-block ledge is 1). The app plays a splash there.
     Splash([i32; 3], u8),
@@ -753,6 +757,10 @@ fn worker(
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Placed(block, cell, slot));
+                        if orvale_core::signs::is_sign(block) {
+                            let at = world.get_block(cell[0], cell[1], cell[2]);
+                            let _ = tx.send(Msg::SignPlaced(at, cell));
+                        }
                     }
                 }
                 Cmd::Use {
@@ -791,6 +799,12 @@ fn worker(
                             }
                             if !swings.is_empty() {
                                 let _ = tx.send(Msg::Swung(swings));
+                            }
+                        }
+                        if kind == UseKind::Door {
+                            let id = world.get_block(cell[0], cell[1], cell[2]);
+                            if let Some((_, t)) = orvale_core::trapdoors::trapdoor_of(id) {
+                                let _ = tx.send(Msg::Flap(t.open, cell));
                             }
                         }
                         let _ = tx.send(Msg::Used(kind, cell, slot));
@@ -836,7 +850,8 @@ fn worker(
                     block: cell,
                     id,
                     name: aim_name(id),
-                    swings: orvale_core::doors::is_door(id),
+                    swings: orvale_core::doors::is_door(id)
+                        || orvale_core::trapdoors::is_trapdoor(id),
                     rests: orvale_core::beds::is_bed(id),
                     other: if orvale_core::doors::is_door(id) {
                         orvale_core::door_edits::partner_of(&mut world, cell)
@@ -1480,6 +1495,29 @@ fn place_block(
             at,
         );
     }
+    // A sign goes on a wall or on the ground, its writing toward the player.
+    if let Some((wood, _)) = orvale_core::signs::sign_of(block) {
+        let s = orvale_core::signs::place_from_aim(hit.normal, dir)?;
+        let placed = orvale_core::signs::sign_id(wood, s.index());
+        if cell[1] < 1 || !may_place(world, cell, placed) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
+    }
+    // A trapdoor takes the half and hinge side the aim asks for.
+    if let Some((wood, _)) = orvale_core::trapdoors::trapdoor_of(block) {
+        let at_y = eye[1] + dir[1] * hit.distance - hit.block[1] as f32;
+        let t = orvale_core::trapdoors::place_from_aim(hit.normal, at_y, dir);
+        let placed = orvale_core::trapdoors::trapdoor_id(wood, t.index());
+        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
+    }
     // A bed is two cells long: its foot goes in front of the face, its head one cell further the way the player looks.
     if orvale_core::beds::is_bed(block) {
         return orvale_core::bed_edits::place(
@@ -1652,6 +1690,13 @@ fn use_on(
         UseKind::Door => {
             let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3]);
             let cell = match hit {
+                // A trapdoor swings by swapping to its other state, at once.
+                Some(h) if orvale_core::trapdoors::is_trapdoor(h.id) => {
+                    let to = orvale_core::trapdoors::toggled(h.id)?;
+                    world.set_block(h.block[0], h.block[1], h.block[2], to);
+                    remesh(sent, h.block);
+                    return Some(h.block);
+                }
                 Some(h) if orvale_core::doors::is_door(h.id) => h.block,
                 // The gap between an open double door's leaves is a hit area of its own.
                 other => orvale_core::door_edits::seam_hit(
