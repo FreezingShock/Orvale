@@ -82,3 +82,13 @@ rectangle reaches that edge. Stairs wear their base block's rank (`blocks::blend
 but never give a spill (`blend::face_fringe` skips prop blocks as spillers): their top is level with a neighbour on only part
 of the edge. `TERRANE_STAIR_BLEND=0` turns it off. Row G of the audit lab; capture `stairs_before_after_g_top.png`.
 Not done: a stair spilling onto a cube, and side faces of stairs.
+
+## Feathered edge (13 Dec 2026, Nate's dirt-on-stone report)
+
+The band kept its first rows almost solid and sprinkled sparse specks past them, so a spill read as a hard strip with
+loose dots in the stone beside it. Now the reach of the spill (`front`, shader `fringe_over`) is smooth value noise
+along the edge (about 3 texels per knot, seeded by the block row so neighbouring rows differ), plus up to 1.5 texels of
+per-texel grain. The border texel is always the spill's. The edge is grainy but contiguous, 1.6 to 4.6 texels deep, and
+no speck sits outside it. Shader only: the fringe word and the mesher are unchanged, so load and mesh cost are the same.
+Headless lavapipe capture only (row F, `audit_f_top`); not seen on a GPU. The "dirt on the wrong side of the seam" part of
+the report is not reproduced: row F shows each edge wearing its own neighbour.
