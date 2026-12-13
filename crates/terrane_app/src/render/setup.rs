@@ -476,6 +476,7 @@ impl Gpu {
                     &device,
                     config.format,
                     &pipeline_layout,
+                    [&layout, &shadow_layout],
                     DEPTH_FORMAT,
                 );
                 startup::mark("actors");
