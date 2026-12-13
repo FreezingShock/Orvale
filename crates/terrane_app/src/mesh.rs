@@ -311,24 +311,17 @@ pub(crate) fn expand(
         // occlusion gradient follows the crease rather than cutting across it. Both splits cover the same area.
         let level = |a: usize, b: usize| (key >> (2 * (a + 2 * b))) & 3;
         let first = out.len();
+        // Each corner is built once: a quad has four, the two triangles share two of them.
+        let (c00, c10, c11, c01) = (
+            corner(0.0, 0.0),
+            corner(1.0, 0.0),
+            corner(1.0, 1.0),
+            corner(0.0, 1.0),
+        );
         if level(0, 0) + level(1, 1) >= level(1, 0) + level(0, 1) {
-            out.extend_from_slice(&[
-                corner(0.0, 0.0),
-                corner(1.0, 0.0),
-                corner(1.0, 1.0),
-                corner(0.0, 0.0),
-                corner(1.0, 1.0),
-                corner(0.0, 1.0),
-            ]);
+            out.extend_from_slice(&[c00, c10, c11, c00, c11, c01]);
         } else {
-            out.extend_from_slice(&[
-                corner(1.0, 0.0),
-                corner(1.0, 1.0),
-                corner(0.0, 1.0),
-                corner(1.0, 0.0),
-                corner(0.0, 1.0),
-                corner(0.0, 0.0),
-            ]);
+            out.extend_from_slice(&[c10, c11, c01, c10, c01, c00]);
         }
         // The corners above wind counter-clockwise seen from the plus side. A minus face (odd `face`) has its
         // normal the other way, so its triangles are reversed here. Otherwise its front side faces inward and

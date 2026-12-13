@@ -909,6 +909,32 @@ impl Terrain {
         self.shape_with(x, z, false, true).h
     }
 
+    /// The height `h` after the landmarks' pull (and the plaza's relief), the same arithmetic as the landmark loop in
+    /// `shape_with`, without its water handling.
+    fn landmark_height(&self, x: f32, z: f32, mut h: f32) -> f32 {
+        let seed = self.plan.seed;
+        for lm in &self.plan.landmarks {
+            let (dx, dz) = (x - lm.x as f32, z - lm.z as f32);
+            let outer = lm.kind.blend_outer();
+            let reach = lm.radius * outer * 1.2;
+            if dx.abs() > reach || dz.abs() > reach {
+                continue;
+            }
+            let d = lm.rim_distance(x, z) / lm.radius;
+            let w = 1.0 - smoothstep(lm.kind.blend_flat(), outer, d);
+            h += (lm.ground - h) * w;
+            if lm.kind == Kind::SpawnPlaza {
+                let rim = lm.rim_distance(x, z);
+                let pad = lm.radius * lm.kind.blend_flat();
+                let end = lm.radius * outer;
+                let keep = h.min(SEA as f32 + 1.0);
+                h = (h + spawn_ring_relief(seed, x, z, rim, pad, end)
+                    * smoothstep(SEA as f32 + 1.0, SEA as f32 + 6.0, h))
+                .max(keep);
+            }
+        }
+        h
+    }
     fn shape(&self, x: f32, z: f32, trails: bool) -> Surface {
         self.shape_with(x, z, trails, false)
     }
@@ -1070,7 +1096,9 @@ impl Terrain {
         // sea shore slopes it down. Where the carved ground is further under the profile than a trail can level
         // (`trail::MAX_RAISE`), the trail is not here: it would stand on a causeway between the valley's walls. The
         // pull fades out over `trail::RAISE_FADE` blocks of that gap, so the ground eases back to its natural shape.
-        let gap = trail_profile.map_or(0.0, |ph| (ph - h).abs());
+        // The profile was laid on the ground with the landmarks' pull in it, so the gap is measured against that same
+        // ground. Measured before the pull, a trail across a plaza's apron looked like a causeway and was dropped.
+        let gap = trail_profile.map_or(0.0, |ph| (ph - self.landmark_height(x, z, h)).abs());
         let gate = 1.0
             - smoothstep(
                 crate::trail::MAX_RAISE,
@@ -1091,11 +1119,8 @@ impl Terrain {
         // Near a walkable trail the ground is pulled to the trail's profile (see `plan::trail_segments`), which
         // is the same at every column across the trail, so the path climbs at a limited grade and never jumps.
         // It comes before the landmarks, whose own pull then fades over the trail as it does over any ground.
-        if let Some(ph) = trail_profile.filter(|_| trail.map_or(false, |(d, _)| d < 12.0)) {
-            let d = trail.map_or(f32::MAX, |(d, _)| d);
-            h += (ph - h) * (1.0 - smoothstep(crate::trail::PULL_FULL, 9.0, d)) * gate;
-        }
         // Landmarks: pull the ground to the height the structure needs, fading out with distance.
+        let mut lm_w = 0.0f32;
         for lm in &self.plan.landmarks {
             let (dx, dz) = (x - lm.x as f32, z - lm.z as f32);
             let outer = lm.kind.blend_outer();
@@ -1107,6 +1132,7 @@ impl Terrain {
             let d = lm.rim_distance(x, z) / lm.radius;
             let w = 1.0 - smoothstep(lm.kind.blend_flat(), outer, d);
             h += (lm.ground - h) * w;
+            lm_w = lm_w.max(w);
             // A landmark's ground stays dry: river water near it settles under the ground it was built on.
             if w > 0.0 && water > SEA {
                 water = water.min((lm.ground.floor() as i32 - 2).max(SEA));
@@ -1121,6 +1147,16 @@ impl Terrain {
                     * smoothstep(SEA as f32 + 1.0, SEA as f32 + 6.0, h))
                 .max(keep);
             }
+        }
+        // The pull comes after the landmarks, because the profile was laid on the ground with their pull in it: pulling
+        // the ground before the landmarks lifted a trail on a plaza's apron by the landmark's own offset. It fades out
+        // with the landmark's own weight, so a pad stays as flat as the landmark made it.
+        if let Some(ph) = trail_profile.filter(|_| trail.map_or(false, |(d, _)| d < 12.0)) {
+            let d = trail.map_or(f32::MAX, |(d, _)| d);
+            h += (ph - h)
+                * (1.0 - smoothstep(crate::trail::PULL_FULL, 9.0, d))
+                * gate
+                * (1.0 - lm_w);
         }
         // The strip forced to path past the ragged edge stays only where nothing (a landmark's pull) moved the ground
         // off the profile.

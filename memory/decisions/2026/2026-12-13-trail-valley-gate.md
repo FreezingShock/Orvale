@@ -13,3 +13,11 @@ route points were cut because the raw carved ground sat more than `CUT_DEVIATION
 grade cap could not follow on mountain slopes. Walkable share of route points above 90: seed 7 45/44/32% -> 78/74/70%
 (heights 90-115/115-140/140-165) at grade 0.4; 0.5 gave 88/86/86% but broke the one-block adjacency test (2 steps on
 seed 2026), 0.45 broke it once on seed 42. 0.4 keeps it at 0. Seed 42 mountains stay about 40% walkable (real cliffs).
+
+## Fourth change: the gate and the pull know about landmarks (13 Dec, PC recheck of #1238)
+Status: accepted.
+s26_high_a (spawn plateau) and s26_high_b (obelisk apron) showed no trail although the profile was walkable there. The
+gate measured |profile - ground| on the ground before the landmarks' pull, but the profile is laid on the ground with
+that pull in it, so near a landmark the gap looked like a causeway and the trail was dropped. The gap now uses
+`Terrain::landmark_height`, and the trail pull runs after the landmark loop, faded by the strongest landmark weight so
+pads stay flat (`village.rs` pad tests). s7_high_b is a real cut: no walkable trail within 25 blocks (cliff slope).

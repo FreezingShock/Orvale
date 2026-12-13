@@ -323,6 +323,66 @@ fn flow_streaks(base: vec2<f32>, fdir: vec2<f32>, fs: f32, t: f32, surf_d: f32, 
     return s;
 }
 
+// Screen-space reflection (look bit LOOK_REFLECT, `TERRANE_WATER_REFLECT=0` turns it off): march the reflected ray
+// from the surface through the frame as the solid world left it (`scene_tex`, `scene_depth`, the high path's copy).
+// Steps grow as the ray goes out; once a step lands behind the depth buffer by less than its own length (not behind a
+// thin post), four halvings find the crossing and the copy's colour there is the reflection. Returns the colour and
+// its weight (0: no hit, the ray left the screen or reached the sky, so the caller keeps the sky colour). Fades near
+// the screen edges and toward the last step, so the mirror never ends in a hard line. Water is not in the copy, so
+// water does not mirror water; the sky colour stands in there.
+const SSR_STEPS: i32 = 20;
+const REFLECT_FLOOR: f32 = 0.38;
+fn ssr_screen(p: vec3<f32>) -> vec4<f32> {
+    let c = g.view_proj * vec4<f32>(p, 1.0);
+    let n = c.xyz / max(c.w, 1e-4);
+    return vec4<f32>(n.x * 0.5 + 0.5, 0.5 - n.y * 0.5, n.z, c.w);
+}
+fn ssr(p: vec3<f32>, r: vec3<f32>, surf_d: f32) -> vec4<f32> {
+    let dims = vec2<f32>(textureDimensions(scene_depth));
+    let maxq = vec2<i32>(dims) - vec2<i32>(1);
+    var step = 0.4 + surf_d * 0.015;
+    var t = step;
+    var prev = 0.0;
+    for (var i = 0; i < SSR_STEPS; i = i + 1) {
+        let s = ssr_screen(p + r * t);
+        if (s.w <= 0.05 || s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) {
+            return vec4<f32>(0.0);
+        }
+        let q = clamp(vec2<i32>(s.xy * dims), vec2<i32>(0), maxq);
+        let d = textureLoad(scene_depth, q, 0);
+        if (s.z > d) {
+            if (d >= SKY_DEPTH) {
+                return vec4<f32>(0.0);
+            }
+            let hit = depth_world(q);
+            let behind = length(p + r * t - g.cam.xyz) - length(hit.xyz - g.cam.xyz);
+            if (behind < step * 1.5 + 0.4) {
+                var a = prev;
+                var b = t;
+                for (var k = 0; k < 4; k = k + 1) {
+                    let m = (a + b) * 0.5;
+                    let sm = ssr_screen(p + r * m);
+                    let qm = clamp(vec2<i32>(sm.xy * dims), vec2<i32>(0), maxq);
+                    if (sm.z > textureLoad(scene_depth, qm, 0)) {
+                        b = m;
+                    } else {
+                        a = m;
+                    }
+                }
+                let sf = ssr_screen(p + r * b);
+                let qf = clamp(vec2<i32>(sf.xy * dims), vec2<i32>(0), maxq);
+                let edge = min(min(sf.x, 1.0 - sf.x), min(sf.y, 1.0 - sf.y));
+                let w = smoothstep(0.0, 0.07, edge) * (1.0 - smoothstep(0.6, 1.0, f32(i) / f32(SSR_STEPS)));
+                return vec4<f32>(textureLoad(scene_tex, qf, 0).rgb, w);
+            }
+        }
+        prev = t;
+        step = step * 1.3;
+        t = t + step;
+    }
+    return vec4<f32>(0.0);
+}
+
 @fragment
 fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     if (!ring_keep(u32(in.lod + 0.5), in.world, dither_t(in.clip))) {
@@ -453,7 +513,20 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         let fres = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
         var r = reflect(vd, n);
         r.y = abs(r.y);
-        c = mix(c, sky_color(r), fres * 0.85);
+        var mirror = sky_color(r);
+        var kr = fres * 0.85;
+        // The world in the mirror (LOOK_REFLECT): only where the reflection shows (a glancing look) and the surface is
+        // near enough for the march to find anything; a calmer normal, so banks and trees mirror as shapes, not noise.
+        // A hit is held to at least REFLECT_FLOOR (eased in from fres 0.04 to 0.15), so a bank across a clear lake
+        // reads as a mirror image rather than a faint smudge over the bed.
+        if (look_on(LOOK_REFLECT) && fres > 0.04 && surf_d < 160.0 && !placed) {
+            var rr = reflect(vd, normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), 0.55)));
+            rr.y = abs(rr.y);
+            let hit = ssr(in.world, rr, surf_d);
+            mirror = mix(mirror, hit.rgb, hit.a);
+            kr = mix(kr, max(kr, REFLECT_FLOOR * smoothstep(0.04, 0.15, fres)), hit.a);
+        }
+        c = mix(c, mirror, kr);
     } else {
         let k = 1.0 - exp(-clamp(in.depth, 0.0, 15.0) * DEPTH_FADE);
         c = mix(WATER_SHALLOW, WATER_DEEP, k) * light * sh;

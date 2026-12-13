@@ -37,6 +37,15 @@ fn ring_keep(lod: u32, p: vec3<f32>, t: f32) -> bool {
     }
     return true;
 }
+// The point ring_keep tests for a face fragment: moved FACE_INSET against the face normal (0 +x, 1 -x, 2 +y, 3 -y,
+// 4 +z, 5 -z), into the block that owns the face. Mirrors terrane_core::lod::face_point. Without it a top lying on a
+// ring box's floor (a chunk line) was dropped by both rings: streaks of sky in the ground when flying up.
+const FACE_INSET = 0.01;
+fn face_point(p: vec3<f32>, f: u32) -> vec3<f32> {
+    let s = select(FACE_INSET, -FACE_INSET, (f & 1u) == 0u);
+    let a = f / 2u;
+    return p + vec3<f32>(select(0.0, s, a == 0u), select(0.0, s, a == 1u), select(0.0, s, a == 2u));
+}
 // Ordered 4x4 dither threshold in (0, 1) for this pixel, from the fragment position.
 fn dither_t(frag: vec4<f32>) -> f32 {
     let x = u32(frag.x) & 3u;
@@ -293,6 +302,16 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
         + albedo * lamp * mix(1.0, 0.45, leaf) + albedo * bounce) * dusk
         // Glowing texels (ore, crystal, a lamp's panel) give their own light on top of what reaches them.
         + base * surf.glow * 0.7;
+    // Backlit foliage (LOOK_LEAF_GLOW): looking toward the sun, leaves let warm light through, as a canopy does at
+    // golden hour. Only leaves the sun reaches glow (the shadow map at this point, toward the light), so the crown's
+    // shaded heart stays dark and the lit rim shines.
+    if (leaf > 0.5 && g.sky_sun.y > -0.02 && look_on(LOOK_LEAF_GLOW)) {
+        let back = max(dot(normalize(in.world - g.cam.xyz), g.sky_sun.xyz), 0.0);
+        let t = back * back * back * back * (1.0 - overcast() * 0.8);
+        if (t > 0.02) {
+            lit += albedo * light_color() * vec3<f32>(1.05, 1.0, 0.78) * (t * 0.75 * shadow(in.world, g.sun.xyz));
+        }
+    }
     lit = lamp_shoulder(lit, lamp.r);
     lit += wet_sheen(n, open, leaf, in.world, pud_raw);
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
@@ -340,7 +359,7 @@ fn wet_sheen(n: vec3<f32>, open: f32, leaf: f32, world: vec3<f32>, pud_raw: f32)
     let sheen = wet * (0.015 + 0.16 * fres) * (1.0 - leaf * 0.6);
     // A puddle is a little mirror: it takes the sky and, for a blink, the lightning; a still one holds a soft glint.
     let flash = vec3<f32>(0.55, 0.56, 0.80) * g.wx.z * 0.35 * pud;
-    return sky * (sheen + pud * (0.18 + 0.45 * fres)) + vec3<f32>(0.85, 0.88, 1.0) * ring * 0.08 * pud + flash;
+    return sky * (sheen + pud * (0.10 + 0.30 * fres)) + vec3<f32>(0.85, 0.88, 1.0) * ring * 0.08 * pud + flash;
 }
 // How much standing water lies on this face, 0 to 1: flat upward faces only. Puddles gather where a slow noise on the
 // block grid runs high, in two scales so the edges are ragged, and spread as the level (g.wx2.w) rises. Their shape is
@@ -470,13 +489,13 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
 // The vertex alpha byte: face in bits 0-2, leaf kind in bits 3-5, and the season mode in bits 6-7.
 @fragment
 fn fs_main(in: VOut) -> @location(0) vec4<f32> {
-    if (!ring_keep(u32(in.lod + 0.5), in.world, dither_t(in.clip))) {
-        discard;
-    }
     // Bits 0-2 are the face; bits 6-7 the occlusion level, read in vs_main. The season mode rides in in.seasonal.
     // Mode 6 in bits 3-5 marks a seam wall (mesh.rs SEAM_WALL_MODE): it is shaded as a top face, so the one-block
     // steps where LOD rings meet read as ground and not as dark slivers. The geometry keeps its real face.
     let raw = u32(in.face * 255.0 + 0.5);
+    if (!ring_keep(u32(in.lod + 0.5), face_point(in.world, raw & 7u), dither_t(in.clip))) {
+        discard;
+    }
     let face = select(raw & 7u, 2u, ((raw >> 3u) & 7u) == 6u);
     // Mode 7 marks a side face of a bottom slab (mesh.rs SLAB_SIDE_MODE): its turf fringe hangs from the slab's own top.
     let low = ((raw >> 3u) & 7u) == 7u;

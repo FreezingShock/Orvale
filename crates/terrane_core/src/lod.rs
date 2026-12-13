@@ -219,6 +219,22 @@ pub fn keep(bounds: &[Bounds], lod: usize, p: [f32; 3], t: f32) -> bool {
     true
 }
 
+/// How far `face_point` moves a face fragment into its own block before `keep` tests it.
+pub const FACE_INSET: f32 = 0.01;
+
+/// The point `keep` must test for a fragment at `p` on face `face` (0 +x, 1 -x, 2 +y, 3 -y, 4 +z, 5 -z): moved a
+/// little against the face's normal, into the block the face belongs to. A face lies on its block's edge, so where
+/// that edge is also a ring's edge (the top and bottom of a ring box are on chunk lines), the bare face position
+/// says the face is inside the finer ring though its block is outside it. The coarse copy then yields and the finer
+/// ring has no chunk there: a whole layer of tops vanished (flying up, the ground at the finer box's floor showed
+/// sky in streaks, 13 Dec 2026), and float error along the plane made it flicker pixel by pixel. `wgsl` mirrors this.
+pub fn face_point(p: [f32; 3], face: u32) -> [f32; 3] {
+    let mut q = p;
+    let a = (face / 2) as usize % 3;
+    q[a] += if face % 2 == 0 { -FACE_INSET } else { FACE_INSET };
+    q
+}
+
 /// How far a coarse chunk is pushed back along the view ray, as a fraction of its distance, per level. The shader's
 /// `COARSE_PUSH` is the same value.
 pub const COARSE_PUSH: f32 = 0.002;
@@ -472,6 +488,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A camera high above the ground puts the finer box's floor on a chunk line. A top face lying on that line
+    /// belongs to the block below it, which only the coarser ring holds, so the coarser ring must keep it.
+    #[test]
+    fn a_top_face_on_the_finer_floor_is_drawn_once() {
+        let cam = (40, 150, 40);
+        let sel = select(cam, 6, 5);
+        let b = bounds(&snapped(cam, 5), 6);
+        let floor = b[0].lo[1];
+        assert_eq!(floor, 64.0);
+        let p = [41.3, floor, 39.6];
+        let owners = |q: [f32; 3]| {
+            sel.iter()
+                .filter(|c| {
+                    let (ox, oy, oz) = c.origin();
+                    let s = (CS as i32 * c.cell()) as f32;
+                    let o = [ox as f32, oy as f32, oz as f32];
+                    let blk = [q[0], floor - 0.5, q[2]];
+                    (0..3).all(|a| blk[a] >= o[a] && blk[a] < o[a] + s)
+                        && keep(&b, c.lod as usize, q, 0.5)
+                })
+                .count()
+        };
+        assert_eq!(owners(p), 0, "the bare face point drops the top (the bug)");
+        assert_eq!(owners(face_point(p, 2)), 1);
+        // The finer ring's own top at its ceiling: the face point stays inside and the coarse copy yields.
+        let top = b[0].hi[1];
+        let q = face_point([41.3, top, 39.6], 2);
+        assert!(inside(&b[0], q));
     }
 
     #[test]

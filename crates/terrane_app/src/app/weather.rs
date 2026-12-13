@@ -88,7 +88,13 @@ fn pcg(v: u32) -> u32 {
     (w >> 22) ^ w
 }
 fn corner(x: f32, y: f32) -> f32 {
-    let bits = |v: f32| if v.to_bits() == 0x8000_0000 { 0 } else { v.to_bits() };
+    let bits = |v: f32| {
+        if v.to_bits() == 0x8000_0000 {
+            0
+        } else {
+            v.to_bits()
+        }
+    };
     let h = pcg(bits(x) ^ pcg(bits(y).wrapping_add(0x9e37_79b9)));
     (h >> 8) as f32 / 16_777_216.0
 }
@@ -157,6 +163,8 @@ pub(crate) struct Weather {
     bolt_seed: f32,
     restrike: f32,
     restrike_peak: f32,
+    /// A capture holds the lightning flash on (`set_preset("bolt")`).
+    held_flash: bool,
     gust_clock: f32,
     rng: u64,
     primed: bool,
@@ -193,6 +201,7 @@ impl Weather {
             bolt_seed: 0.0,
             restrike: 0.0,
             restrike_peak: 0.0,
+            held_flash: false,
             gust_clock: 0.0,
             rng: 0x9e37_79b9_7f4a_7c15,
             primed: false,
@@ -304,16 +313,20 @@ impl Weather {
         }
         // Fog banks: the model's morning fog, eased so banks gather and lift slowly (a capture holds its own).
         let fog_t = match self.held_fog {
+            _ if !fog_banks_on() => 0.0,
             Some(f) => f,
-            None if fog_banks_on() => s.fog,
-            None => 0.0,
+            None => s.fog,
         };
         ease(&mut self.fog, fog_t, FOG_SECS);
         // Puddles fill while it rains hard on soaked ground, and outlast the wet look: they take ~12 minutes to go.
         if !puddles_on() {
             self.puddle = 0.0;
         } else if snap && (self.held_puddle || self.frozen) {
-            self.puddle = if self.held_puddle { 1.0 } else { (self.rain * 1.4).min(1.0) };
+            self.puddle = if self.held_puddle {
+                1.0
+            } else {
+                (self.rain * 1.4).min(1.0)
+            };
         } else if self.rain > 0.2 && self.wet > 0.8 {
             self.puddle = (self.puddle + dt * self.rain / PUDDLE_FILL_SECS).min(1.0);
         } else if self.rain < 0.05 {
@@ -349,7 +362,7 @@ impl Weather {
         }
         // Lightning: storms only, every 8 to 30 s, a double flicker; its thunder after one to five seconds.
         self.flash = (self.flash - dt * 4.0).max(0.0);
-        if self.frozen && self.bolt_seed > 0.0 {
+        if self.frozen && self.held_flash {
             // A capture of a bolt holds the flash.
             self.flash = 0.95;
         }
@@ -424,6 +437,10 @@ impl Weather {
     pub(crate) fn wet(&self) -> f32 {
         self.wet
     }
+    /// How thick the fog bank is now, 0 to 1 (eased; 0 with `TERRANE_FOG_BANKS=off`).
+    pub(crate) fn fog(&self) -> f32 {
+        self.fog
+    }
     /// Standing water at world (x, z) from the sky's side: the puddle level less settled snow. The caller checks
     /// that the sky reaches the spot (no roof) and that the ground is dry land.
     pub(crate) fn puddle_at(&self, x: f32, z: f32) -> bool {
@@ -443,7 +460,11 @@ impl Weather {
             // `wx2`: the last bolt's azimuth and shape seed (0 none), fog bank thickness, puddle level.
             [
                 self.bolt_az,
-                if self.flash > 0.12 { self.bolt_seed } else { 0.0 },
+                if self.flash > 0.12 {
+                    self.bolt_seed
+                } else {
+                    0.0
+                },
                 self.fog,
                 self.puddle,
             ],
@@ -473,6 +494,12 @@ impl Weather {
         self.held_fog = (word == "fog").then_some(1.0);
         self.rainbow = 0.0;
         self.fog = 0.0;
+        // Nothing carries over from the preset before (a bolt held for one shot must not light the next).
+        self.flash = 0.0;
+        self.held_flash = false;
+        self.bolt_seed = 0.0;
+        self.restrike = 0.0;
+        self.thunder.clear();
         match word {
             "fog" => {
                 self.forced = Some((Forced::Kind(Kind::Clear), None));
@@ -483,9 +510,11 @@ impl Weather {
             }
             "bolt" => {
                 self.forced = Some((Forced::Kind(Kind::Storm), None));
+                self.held_flash = true;
                 self.flash = 0.95;
                 self.bolt_az = 0.0;
-                self.bolt_seed = 31.0;
+                // `TERRANE_LIGHTNING=off` keeps the sky flash and draws no bolt.
+                self.bolt_seed = if lightning_on() { 31.0 } else { 0.0 };
             }
             "rainbow" => {
                 self.forced = Some((Forced::Kind(Kind::Cloudy), None));
@@ -693,13 +722,22 @@ mod tests {
     fn puddles_spread_with_the_level_and_vanish_when_dry() {
         let count = |lvl: f32| {
             (0..4000)
-                .filter(|i| puddle_at(lvl, (i % 80) as f32 * 0.7 - 20.0, (i / 80) as f32 * 0.7 + 3.0))
+                .filter(|i| {
+                    puddle_at(
+                        lvl,
+                        (i % 80) as f32 * 0.7 - 20.0,
+                        (i / 80) as f32 * 0.7 + 3.0,
+                    )
+                })
                 .count()
         };
         assert_eq!(count(0.0), 0);
         let (small, full) = (count(0.3), count(1.0));
         assert!(small > 0 && full > small * 2, "small {small}, full {full}");
-        assert!(full < 2600, "puddles must not cover everything: {full} of 4000");
+        assert!(
+            full < 2600,
+            "puddles must not cover everything: {full} of 4000"
+        );
     }
 
     #[test]

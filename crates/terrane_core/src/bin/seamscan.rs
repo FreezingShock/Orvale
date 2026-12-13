@@ -210,6 +210,9 @@ fn raster(
                     p[d] = plane;
                     p[u] = hu;
                     p[v] = hv;
+                    if !legacy() && std::env::var("SEAMSCAN_BARE_FACE").is_err() {
+                        p = lod::face_point(p, face as u32);
+                    }
                     let kept = if legacy() {
                         legacy_keep(bounds, pos.lod as usize, p, dither(px, py))
                     } else {
@@ -256,7 +259,12 @@ fn main() {
             if ground - 1 > 150 {
                 continue;
             }
-            for height in [40] {
+            // `SEAMSCAN_HEIGHTS=40,120,200` scans a fly-up: heights above the ground at the spot.
+            let heights: Vec<i32> = std::env::var("SEAMSCAN_HEIGHTS")
+                .ok()
+                .map(|v| v.split(',').filter_map(|h| h.trim().parse().ok()).collect())
+                .unwrap_or_else(|| vec![40]);
+            for height in heights {
                 let cam = (sx, ground + height, sz);
                 let camf = [cam.0 as f32 + 0.5, cam.1 as f32 + 0.5, cam.2 as f32 + 0.5];
                 let selection = lod::select(cam, radius, LEVELS);

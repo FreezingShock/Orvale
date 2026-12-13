@@ -111,6 +111,12 @@ impl Gpu {
                 .map(|t| t.compute(gpu_time::CULL_A));
             c.cull(&self.device, &mut encoder, &self.pool, timing);
         }
+        // Underwater the sky pass shows the water, not the clouds, so the cache need not refresh.
+        if g.cam[3] <= 0.5 {
+            if let Some(c) = self.cloud_cache.as_mut() {
+                c.fill(&mut encoder, &self.bind);
+            }
+        }
         {
             let timing = self
                 .timer
@@ -191,8 +197,13 @@ impl Gpu {
             // With TERRANE_SKY_HALF the sky is drawn after this pass instead (sky_half.rs).
             if self.sky_half.is_none() {
                 pass.set_bind_group(0, &self.bind, &[]);
-                pass.set_bind_group(1, &self.shadow_bind, &[]);
-                pass.set_pipeline(&self.sky_pipeline);
+                if let Some(c) = self.cloud_cache.as_ref() {
+                    pass.set_bind_group(1, &c.sky_bind, &[]);
+                    pass.set_pipeline(&c.sky_pipeline);
+                } else {
+                    pass.set_bind_group(1, &self.shadow_bind, &[]);
+                    pass.set_pipeline(&self.sky_pipeline);
+                }
                 pass.draw(0..3, 0..1);
             }
         }
@@ -313,6 +324,7 @@ impl Gpu {
                 g.view_proj,
                 [g.sky_sun[0], g.sky_sun[1], g.sky_sun[2]],
                 g.sky_time[2],
+                self.timer.as_ref().filter(|t| t.armed()),
             );
         }
         self.water
@@ -354,6 +366,16 @@ impl Gpu {
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
             self.actors.draw_hand(&mut pass);
+        }
+        // Bloom and the colour grade over the finished world and hand, before any HUD shape (post.rs).
+        if let Some(post) = &self.post {
+            post.run(
+                &mut encoder,
+                &frame.texture,
+                &view,
+                &self.bind,
+                self.timer.as_ref().filter(|t| t.armed()),
+            );
         }
         // The flat screen shapes (the sprint bar, the crosshair, the item title's plate): after the hand, so the HUD
         // draws over it. Same attachments, with the depth kept.

@@ -248,7 +248,11 @@ pub fn key_badge(painter: &Painter, center: Pos2, label: &str, fade: f32) {
 /// tall and as wide as the label needs, at least 26 (38 for a word such as Esc). Centred on `center`.
 pub fn key_cap(painter: &Painter, center: Pos2, label: &str, fade: f32) {
     let font = display_font(14.0);
-    let min_w = if label.chars().count() > 1 { 38.0 } else { 26.0 };
+    let min_w = if label.chars().count() > 1 {
+        38.0
+    } else {
+        26.0
+    };
     let w = (measure(painter, label, font.clone()) + 14.0).max(min_w);
     let rect = Rect::from_center_size(center, Vec2::new(w, 22.0));
     fill_bevel(
@@ -265,11 +269,19 @@ pub fn key_cap(painter: &Painter, center: Pos2, label: &str, fade: f32) {
         let a = i as f32 / bands as f32;
         let band = Rect::from_min_max(
             Pos2::new(body.left(), body.top() + body.height() * a),
-            Pos2::new(body.right(), body.top() + body.height() * (i + 1) as f32 / bands as f32 + 0.5),
+            Pos2::new(
+                body.right(),
+                body.top() + body.height() * (i + 1) as f32 / bands as f32 + 0.5,
+            ),
         );
         let clip = painter.with_clip_rect(band.intersect(painter.clip_rect()));
         let mix = |k: usize| (top[k] as f32 + (bottom[k] as f32 - top[k] as f32) * a) as u8;
-        fill_bevel(&clip, body, BEVEL_SMALL - 1.0, col([mix(0), mix(1), mix(2)], fade));
+        fill_bevel(
+            &clip,
+            body,
+            BEVEL_SMALL - 1.0,
+            col([mix(0), mix(1), mix(2)], fade),
+        );
     }
     text(
         painter,

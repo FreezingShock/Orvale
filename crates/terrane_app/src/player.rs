@@ -723,7 +723,8 @@ impl Player {
         } else {
             1.0
         };
-        self.fov = fov * (1.0 + 0.3 * self.body.fly_boost + SPRINT_FOV * self.sprint_fov) * feel_fov;
+        self.fov =
+            fov * (1.0 + 0.3 * self.body.fly_boost + SPRINT_FOV * self.sprint_fov) * feel_fov;
     }
 
     /// Add camera trauma (0 to 1) for a heavy event: a hard landing, a slam, a crit. Nothing when the shake is off.

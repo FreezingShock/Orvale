@@ -89,7 +89,11 @@ pub fn water_vertices(
         ramps.to_vec()
     } else {
         // Poured water's ramp word is its own corner heights, not a ramp to other water: it stays.
-        quads.iter().zip(ramps).map(|(&q, &r)| if poured_of(q) { r } else { NO_RAMP }).collect()
+        quads
+            .iter()
+            .zip(ramps)
+            .map(|(&q, &r)| if poured_of(q) { r } else { NO_RAMP })
+            .collect()
     };
     let (quads, corners, depths, ramps) = if merge {
         merge_open_tops(
@@ -129,7 +133,11 @@ pub fn water_vertices(
         // Poured water (a bucket's): the ramp word holds its corner heights, so the cell's own top is its full height,
         // and the depth word its way down the water level at each corner (`mesh::pour_water`).
         let poured = poured_of(q) && field_look();
-        let surface = if poured { 1.0 } else { terrane_core::block::water_surface(block) };
+        let surface = if poured {
+            1.0
+        } else {
+            terrane_core::block::water_surface(block)
+        };
         // 64 in blue when the cell's own seabed is one block down. That flag marks the outer ring of the shallows for
         // the offshore foam, which must stay on whole cells (see water.wgsl).
         let ring: u8 = if (q >> 48) & 255 == 1 { 64 } else { 0 };
@@ -147,38 +155,40 @@ pub fn water_vertices(
         // across the face and the faces around it, not one flat angle per face.
         let mut corner_code = [0u8; 4];
         let field = field_look();
-        let flow_code = flow_at.filter(|_| face == 2 && high && !poured).and_then(|at| {
-            // The quad's size along x and z (a top face runs `w` along z and `h` along x).
-            let mut ext = [0.0f32; 3];
-            ext[u] = w;
-            ext[v] = h;
-            let wx = |a: f32| origin[0] + (base[0] + a * ext[0]) * cell;
-            let wz = |b: f32| origin[2] + (base[2] + b * ext[2]) * cell;
-            let mut way = at(wx(0.5), wz(0.5)).filter(|f| f.2 > 0.0);
-            let mut best = way.map_or(0.0, |f| f.2);
-            for (c, slot) in corner_flow.iter_mut().enumerate() {
-                let (a, b) = ((c & 1) as f32, (c >> 1) as f32);
-                if let Some(f) = at(wx(a), wz(b)) {
-                    *slot = (f.2 * 3.0).round().clamp(0.0, 3.0) as u8;
-                    if f.2 > 0.0 {
-                        corner_code[c] = angle_code(f.0, f.1);
-                    }
-                    if f.2 > best {
-                        best = f.2;
-                        way = Some(f);
+        let flow_code = flow_at
+            .filter(|_| face == 2 && high && !poured)
+            .and_then(|at| {
+                // The quad's size along x and z (a top face runs `w` along z and `h` along x).
+                let mut ext = [0.0f32; 3];
+                ext[u] = w;
+                ext[v] = h;
+                let wx = |a: f32| origin[0] + (base[0] + a * ext[0]) * cell;
+                let wz = |b: f32| origin[2] + (base[2] + b * ext[2]) * cell;
+                let mut way = at(wx(0.5), wz(0.5)).filter(|f| f.2 > 0.0);
+                let mut best = way.map_or(0.0, |f| f.2);
+                for (c, slot) in corner_flow.iter_mut().enumerate() {
+                    let (a, b) = ((c & 1) as f32, (c >> 1) as f32);
+                    if let Some(f) = at(wx(a), wz(b)) {
+                        *slot = (f.2 * 3.0).round().clamp(0.0, 3.0) as u8;
+                        if f.2 > 0.0 {
+                            corner_code[c] = angle_code(f.0, f.1);
+                        }
+                        if f.2 > best {
+                            best = f.2;
+                            way = Some(f);
+                        }
                     }
                 }
-            }
-            let (dx, dz, _) = way?;
-            if corner_flow == [0; 4] {
-                return None;
-            }
-            let code = angle_code(dx, dz);
-            for slot in corner_code.iter_mut().filter(|s| **s == 0) {
-                *slot = code;
-            }
-            Some(code)
-        });
+                let (dx, dz, _) = way?;
+                if corner_flow == [0; 4] {
+                    return None;
+                }
+                let code = angle_code(dx, dz);
+                for slot in corner_code.iter_mut().filter(|s| **s == 0) {
+                    *slot = code;
+                }
+                Some(code)
+            });
         if flow_code.is_none() {
             corner_flow = [0; 4];
         }
@@ -212,14 +222,22 @@ pub fn water_vertices(
             if byte != 255 && ((d == 1 && top) || (d != 1 && (surface < 0.99 || poured))) {
                 let drop = cell_y - 1.0 + byte as f32 / 16.0;
                 // A side face never sinks under its own cell: the cells below keep their walls, so no gap opens.
-                p[1] = if d != 1 { p[1].min(drop.max(cell_y)) } else { p[1].min(drop) };
+                p[1] = if d != 1 {
+                    p[1].min(drop.max(cell_y))
+                } else {
+                    p[1].min(drop)
+                };
             }
             let land = (packed >> (4 * c)) & 15;
             let deeper = (packed >> (16 + 4 * c)) & 15;
             let depth = ((corner_depth >> (8 * c)) & 255) as u8;
             let red = if poured {
                 // Poured water: its way at this corner on the high path; the low path reads a fixed depth.
-                if high { corner_code[c as usize] } else { 4 }
+                if high {
+                    corner_code[c as usize]
+                } else {
+                    4
+                }
             } else if field && corner_code[c as usize] != 0 {
                 corner_code[c as usize]
             } else {
