@@ -394,6 +394,9 @@ struct Launcher {
     running: Option<Running>,
     /// Set when an update succeeded: the confirmation animation runs from here, then the window restarts.
     confirmed_at: Option<Instant>,
+    /// Whether the finished update changed the launcher itself. Only then does the window restart; a game-only
+    /// update applies in place, because the launcher reads the version and history at run time.
+    restart_needed: bool,
     /// Failure text from the last update, shown under the status line.
     update_error: Option<String>,
     /// The crash card, shown when the game stopped with an error (see `crash.rs`).
@@ -470,6 +473,7 @@ impl Launcher {
             root,
             running: None,
             confirmed_at: None,
+            restart_needed: false,
             // A crash the game recorded on its last run, shown once (see `orvale_shell::start_error`).
             update_error: None,
             crash: crash::Crash::leftover(),
@@ -665,8 +669,9 @@ impl Launcher {
                         }
                     }
                 }
-                Event::Updated => {
+                Event::Updated(launcher_changed) => {
                     self.running = None;
+                    self.restart_needed = launcher_changed;
                     self.update = Status::UpToDate;
                     self.confirmed_at = Some(Instant::now());
                 }
@@ -688,6 +693,9 @@ impl Launcher {
             return;
         }
         self.confirmed_at = None;
+        if !self.restart_needed {
+            return;
+        }
         let Some(root) = self.root.clone() else {
             return;
         };
@@ -1204,7 +1212,7 @@ impl Launcher {
         let mut lines: Vec<(egui::WidgetText, bool)> = Vec::new();
         if self.confirmed_at.is_some() {
             lines.push((
-                label("Updated. Reopening...", 20.0, theme::CREAM).into(),
+                label(if self.restart_needed { "Updated. Reopening..." } else { "Updated." }, 20.0, theme::CREAM).into(),
                 false,
             ));
         } else if let Some(run) = &self.running {
