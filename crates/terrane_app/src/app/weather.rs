@@ -163,6 +163,8 @@ pub(crate) struct Weather {
     bolt_seed: f32,
     restrike: f32,
     restrike_peak: f32,
+    /// A capture holds the lightning flash on (`set_preset("bolt")`).
+    held_flash: bool,
     gust_clock: f32,
     rng: u64,
     primed: bool,
@@ -199,6 +201,7 @@ impl Weather {
             bolt_seed: 0.0,
             restrike: 0.0,
             restrike_peak: 0.0,
+            held_flash: false,
             gust_clock: 0.0,
             rng: 0x9e37_79b9_7f4a_7c15,
             primed: false,
@@ -310,9 +313,9 @@ impl Weather {
         }
         // Fog banks: the model's morning fog, eased so banks gather and lift slowly (a capture holds its own).
         let fog_t = match self.held_fog {
+            _ if !fog_banks_on() => 0.0,
             Some(f) => f,
-            None if fog_banks_on() => s.fog,
-            None => 0.0,
+            None => s.fog,
         };
         ease(&mut self.fog, fog_t, FOG_SECS);
         // Puddles fill while it rains hard on soaked ground, and outlast the wet look: they take ~12 minutes to go.
@@ -359,7 +362,7 @@ impl Weather {
         }
         // Lightning: storms only, every 8 to 30 s, a double flicker; its thunder after one to five seconds.
         self.flash = (self.flash - dt * 4.0).max(0.0);
-        if self.frozen && self.bolt_seed > 0.0 {
+        if self.frozen && self.held_flash {
             // A capture of a bolt holds the flash.
             self.flash = 0.95;
         }
@@ -491,6 +494,12 @@ impl Weather {
         self.held_fog = (word == "fog").then_some(1.0);
         self.rainbow = 0.0;
         self.fog = 0.0;
+        // Nothing carries over from the preset before (a bolt held for one shot must not light the next).
+        self.flash = 0.0;
+        self.held_flash = false;
+        self.bolt_seed = 0.0;
+        self.restrike = 0.0;
+        self.thunder.clear();
         match word {
             "fog" => {
                 self.forced = Some((Forced::Kind(Kind::Clear), None));
@@ -501,9 +510,11 @@ impl Weather {
             }
             "bolt" => {
                 self.forced = Some((Forced::Kind(Kind::Storm), None));
+                self.held_flash = true;
                 self.flash = 0.95;
                 self.bolt_az = 0.0;
-                self.bolt_seed = 31.0;
+                // `TERRANE_LIGHTNING=off` keeps the sky flash and draws no bolt.
+                self.bolt_seed = if lightning_on() { 31.0 } else { 0.0 };
             }
             "rainbow" => {
                 self.forced = Some((Forced::Kind(Kind::Cloudy), None));
