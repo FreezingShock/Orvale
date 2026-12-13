@@ -1643,6 +1643,92 @@ pub const ITEMS: &[ItemDef] = &[
         ],
     ),
     talisman(
+        "orvale:pine_cone",
+        "Pine Cone",
+        1,
+        &[("spruce_log", 3), ("orvale:gem_dust", 1)],
+    ),
+    talisman(
+        "orvale:sugar_cone",
+        "Sugar Cone",
+        2,
+        &[
+            ("spruce_log", 5),
+            ("orvale:gem_dust", 2),
+            ("orvale:gold_ingot", 1),
+        ],
+    ),
+    talisman(
+        "orvale:elder_cone",
+        "Elder Cone",
+        3,
+        &[
+            ("spruce_log", 8),
+            ("orvale:gem_dust", 4),
+            ("orvale:glow_steel_ingot", 1),
+        ],
+    ),
+    talisman(
+        "orvale:tiny_hammer",
+        "Tiny Hammer",
+        1,
+        &[("stone", 6), ("orvale:gem_dust", 1), ("orvale:stick", 1)],
+    ),
+    talisman(
+        "orvale:sledge_charm",
+        "Sledge Charm",
+        2,
+        &[
+            ("stone", 10),
+            ("orvale:gem_dust", 2),
+            ("orvale:gold_ingot", 1),
+            ("orvale:stick", 1),
+        ],
+    ),
+    talisman(
+        "orvale:titans_hammer",
+        "Titan's Hammer",
+        3,
+        &[
+            ("stone", 16),
+            ("orvale:gem_dust", 4),
+            ("orvale:glow_steel_ingot", 1),
+            ("orvale:stick", 1),
+        ],
+    ),
+    talisman(
+        "orvale:painted_lure",
+        "Painted Lure",
+        1,
+        &[
+            ("orvale:raw_perch", 3),
+            ("orvale:gem_dust", 1),
+            ("orvale:wool", 1),
+        ],
+    ),
+    talisman(
+        "orvale:silver_lure",
+        "Silver Lure",
+        2,
+        &[
+            ("orvale:raw_perch", 5),
+            ("orvale:gem_dust", 2),
+            ("orvale:gold_ingot", 1),
+            ("orvale:wool", 1),
+        ],
+    ),
+    talisman(
+        "orvale:moonlit_lure",
+        "Moonlit Lure",
+        3,
+        &[
+            ("orvale:raw_perch", 8),
+            ("orvale:gem_dust", 4),
+            ("orvale:glow_steel_ingot", 1),
+            ("orvale:wool", 1),
+        ],
+    ),
+    talisman(
         "orvale:lucky_die",
         "Lucky Die",
         1,
