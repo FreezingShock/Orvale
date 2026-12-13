@@ -12,3 +12,6 @@
 
 ## Next
 - Family set bonus (waits on Nate), effects for existing talismans, rank II/III sources.
+
+## Added later (same PR)
+- Sigil Bond (`talisman::BOND`): 3, 6 or 9 different sigils add +6 Health; +4 Defense and Strength; +3 Crit Chance and +8 Crit Damage, shown as "Sigil Bond (n)" in the talisman part of stat breakdowns. Numbers are my first picks. Each sigil is its own family and each attribute family has its own shape, so a per-shape bonus could never trigger; the bond counts sigils overall instead.

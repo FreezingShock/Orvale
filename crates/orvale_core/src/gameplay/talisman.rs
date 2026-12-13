@@ -961,6 +961,44 @@ pub fn outranked_by(profile: &Profile, gear: &Gear) -> Option<&'static Talisman>
         .find(|t| t.family == family)
 }
 
+/// One tier of the Sigil Bond: carry this many different sigils to get these stats.
+pub struct BondTier {
+    pub sigils: usize,
+    pub stats: &'static [(Stat, f32)],
+}
+
+/// The Sigil Bond. Sigils each count on their own (one family per attribute); gathering several as a set is what
+/// this adds on top of their stats. The numbers are first picks for Nate to tune.
+pub const BOND: &[BondTier] = &[
+    BondTier {
+        sigils: 3,
+        stats: &[(Stat::Health, 6.0)],
+    },
+    BondTier {
+        sigils: 6,
+        stats: &[(Stat::Defense, 4.0), (Stat::Strength, 4.0)],
+    },
+    BondTier {
+        sigils: 9,
+        stats: &[(Stat::CritChance, 3.0), (Stat::CritDamage, 8.0)],
+    },
+];
+
+/// How many sigils count for the Sigil Bond (each is its own family, so this is the distinct sigils carried).
+pub fn sigils_counted(profile: &Profile) -> usize {
+    active(profile)
+        .into_iter()
+        .filter_map(|g| of(g.item))
+        .filter(|t| matches!(t.model, Model::Sigil(_)))
+        .count()
+}
+
+/// The tiers of the Sigil Bond this profile has reached.
+pub fn bond_reached(profile: &Profile) -> impl Iterator<Item = &'static BondTier> {
+    let n = sigils_counted(profile);
+    BOND.iter().filter(move |t| n >= t.sigils)
+}
+
 /// How many talismans count, and how many are carried but outranked.
 pub fn tally(profile: &Profile) -> (usize, usize) {
     let counted = active(profile).len();
@@ -971,6 +1009,16 @@ pub fn tally(profile: &Profile) -> (usize, usize) {
 mod tests {
     use super::*;
     use crate::gameplay::data;
+
+    #[test]
+    fn bond_tiers_climb_and_sigils_are_enough_to_reach_them() {
+        let sigils = ALL
+            .iter()
+            .filter(|t| matches!(t.model, Model::Sigil(_)))
+            .count();
+        assert!(BOND.windows(2).all(|w| w[0].sigils < w[1].sigils));
+        assert!(BOND.last().is_some_and(|t| t.sigils <= sigils));
+    }
 
     #[test]
     fn every_talisman_has_an_item_and_every_talisman_item_has_a_row() {
