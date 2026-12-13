@@ -929,6 +929,14 @@ impl App {
             panels
         });
         crate::gpu_ab::record_ui("p closure", closure_ms);
+        if crate::gpu_ab::ui_timing() {
+            let t = gpu.ui.times();
+            crate::gpu_ab::record_ui("run input", t.input);
+            crate::gpu_ab::record_ui("run pass", t.pass);
+            crate::gpu_ab::record_ui("run platform", t.platform);
+            crate::gpu_ab::record_ui("run sense", t.sense);
+            crate::gpu_ab::record_ui("run tessellate", t.tessellate);
+        }
         crate::gpu_ab::record_ui(
             if self.hud.pack_open {
                 "hud run pack"

@@ -111,7 +111,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "coarse_dirt" | "forest_floor" | "tile" | "thatch" | "brick" => "Break it, or craft it",
         "pebble" => "Pick up pebbles",
         "orvale:wool" => "Shear a sheep, or hunt one",
-        "orvale:hide" => "Hunt deer and hares",
+        "orvale:hide" => "Hunt deer, hares and foxes",
         "orvale:antler" => "Hunt deer (the stags of pine woods and highlands)",
         "orvale:raw_venison" => "Hunt deer",
         "orvale:raw_rabbit" => "Hunt hares",

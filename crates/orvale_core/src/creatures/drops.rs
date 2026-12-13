@@ -105,6 +105,7 @@ const DEER: &[Rule] = &[
     Rule::sometimes(ANTLER, 0.2),
     Rule::always(RAW_VENISON, 1, 3),
 ];
+const FOX: &[Rule] = &[Rule::sometimes(HIDE, 0.6)];
 const HARE: &[Rule] = &[Rule::sometimes(HIDE, 0.5), Rule::always(RAW_RABBIT, 1, 2)];
 /// Hostiles drop only XP for now (Nate, 12 Dec). Level-gated rows go here, for example
 /// `Rule::sometimes("orvale:some_talisman", 0.02).only(When::level(20))`.
@@ -117,6 +118,7 @@ pub fn table(kind: Kind) -> &'static [Rule] {
         Kind::Sheep => &[],
         Kind::Deer => DEER,
         Kind::Hare => HARE,
+        Kind::Fox => FOX,
         Kind::Zombie => ZOMBIE,
         Kind::Skeleton => SKELETON,
     }

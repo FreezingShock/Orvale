@@ -281,6 +281,8 @@ pub fn enchant(
     let mut gear = gear_in(&profile.inventory, slot)
         .ok_or(EnchantError::NoGear)?
         .clone();
+    // Enchanting Wisdom (worn gear, talismans, companions) raises the skill XP this enchant gives.
+    let wisdom = crate::stats::totals(profile).get(crate::stats::Stat::WisdomEnchanting);
     let level = u8::try_from(level).map_err(|_| EnchantError::NotOffered)?;
     let needs = enchant_levels(id, u32::from(level));
     super::enchant::can_apply(
@@ -301,7 +303,7 @@ pub fn enchant(
         &mut gear,
         &mut profile.inventory,
         &mut profile.enchanting,
-        0.0,
+        wisdom,
         id,
         level,
         roll,
@@ -575,5 +577,8 @@ mod tests {
             1
         );
         assert_eq!(enchant(&mut p, 5, id, 1, 99), Err(EnchantError::NoGear));
+        // The table trains the Enchanting skill by what it reports.
+        assert!(done.xp > 0);
+        assert_eq!(p.enchanting.xp, crate::buttons::xp_for(40) + done.xp);
     }
 }

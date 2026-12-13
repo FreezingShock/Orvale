@@ -75,7 +75,7 @@ pub(super) fn think(
     let wish = match c.kind {
         Kind::Zombie => zombie(c, w, s, dt, to, dist, eye, chest, events),
         Kind::Skeleton => skeleton(c, w, s, dt, to, dist, eye, chest, arrows, events),
-        Kind::Sheep | Kind::Hare | Kind::Deer => [0.0, 0.0],
+        Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox => [0.0, 0.0],
     };
     Drive {
         wish,

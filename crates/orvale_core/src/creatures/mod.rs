@@ -50,6 +50,13 @@ pub const SHEEP_CAP: usize = 12;
 /// Most hares and most deer alive at once.
 pub const HARE_CAP: usize = 8;
 pub const DEER_CAP: usize = 8;
+/// Most foxes alive at once.
+pub const FOX_CAP: usize = 6;
+/// A fox stalks a hare this close, and pounces from this close, in blocks.
+pub const STALK_RANGE: f32 = 9.0;
+pub const POUNCE_RANGE: f32 = 1.7;
+/// Seconds before a fox hunts again.
+pub const POUNCE_REST: f32 = 14.0;
 /// Most creatures alive at once, of every kind.
 pub const HARD_CAP: usize = 48;
 /// Seconds before a herd that lost members to the player is whole again.
@@ -111,6 +118,7 @@ pub enum Kind {
     Skeleton,
     Hare,
     Deer,
+    Fox,
 }
 
 /// A kind's fixed numbers.
@@ -201,13 +209,28 @@ const DEER: Def = Def {
     hit_height: 2.2,
 };
 
+/// A fox: small, quick and wary; it keeps well clear of a player and stalks hares.
+const FOX: Def = Def {
+    name: "Fox",
+    health: 16.0,
+    half: 0.2,
+    height: 0.6,
+    walk: 1.4,
+    run: 6.6,
+    xp: 2,
+    skittish: 15.0,
+    hit_half: 0.5,
+    hit_height: 0.95,
+};
+
 impl Kind {
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 6] = [
         Kind::Sheep,
         Kind::Zombie,
         Kind::Skeleton,
         Kind::Hare,
         Kind::Deer,
+        Kind::Fox,
     ];
 
     pub fn def(self) -> &'static Def {
@@ -217,6 +240,7 @@ impl Kind {
             Kind::Skeleton => &SKELETON,
             Kind::Hare => &HARE,
             Kind::Deer => &DEER,
+            Kind::Fox => &FOX,
         }
     }
 
@@ -413,9 +437,14 @@ impl Creature {
         if self.kind.hostile() {
             return LookKey::of(self.kind);
         }
+        // A fox is red (Cream) or grey (Grey); any other fleece means red.
+        let fleece = match self.kind {
+            Kind::Fox if self.fleece != Fleece::Grey => Fleece::Cream,
+            _ => self.fleece,
+        };
         LookKey {
             kind: self.kind,
-            fleece: self.fleece,
+            fleece,
             shorn: self.shorn,
         }
     }
@@ -814,6 +843,14 @@ impl Creatures {
                 (n > 0.0).then(|| (h.slot.cell, [x / n, z / n]))
             })
             .collect();
+        // Live hares, for the foxes that stalk them; a pounce frightens one, collected and applied after the round.
+        let hares: Vec<(u32, [f32; 3])> = self
+            .list
+            .iter()
+            .filter(|c| c.kind == Kind::Hare && c.alive())
+            .map(|c| (c.id, c.body.feet))
+            .collect();
+        let mut scares: Vec<(u32, [f32; 2])> = Vec::new();
         self.separate();
         let ticks = self.ticks;
         let arrows = &mut self.arrows;
@@ -837,6 +874,10 @@ impl Creatures {
                     c.drive = match c.kind {
                         Kind::Sheep | Kind::Hare | Kind::Deer => {
                             sheep::think(c, w, s, herd, step, events)
+                        }
+                        Kind::Fox => {
+                            let drive = sheep::think(c, w, s, herd, step, events);
+                            sheep::fox_hunt(c, w, drive, &hares, step, &mut scares)
                         }
                         Kind::Zombie | Kind::Skeleton => {
                             hostile::think(c, w, s, step, arrows, events)
@@ -895,6 +936,15 @@ impl Creatures {
             }
             if c.body.on_ground {
                 c.body.landed_from = 0.0;
+            }
+        }
+        // A hare a fox has pounced on bolts, away from the fox.
+        for (id, from) in scares {
+            if let Some(h) = self.list.iter_mut().find(|c| c.id == id && c.alive()) {
+                h.mind = Mind::Flee {
+                    t: 3.0 + h.roll(),
+                    from,
+                };
             }
         }
         // Arrows: fly, stick, or hit the player.
@@ -1084,6 +1134,7 @@ impl Creatures {
         let size = match kind {
             Kind::Hare => slot.size.min(2),
             Kind::Deer => slot.size.min(3),
+            Kind::Fox => slot.size.min(2),
             _ => slot.size,
         };
         let lost = self
@@ -1110,7 +1161,11 @@ impl Creatures {
                 id,
                 kind,
                 [fx, t as f32 + 1.0, fz],
-                spawn::fleece(slot, i),
+                if kind == Kind::Fox {
+                    fox_coat(slot, biome)
+                } else {
+                    spawn::fleece(slot, i)
+                },
                 self.seed ^ slot.salt,
             );
             c.herd = Some(slot.cell);
@@ -1498,7 +1553,7 @@ impl Creatures {
         c.stagger = match c.kind {
             Kind::Zombie => STAGGER_ZOMBIE,
             Kind::Skeleton => STAGGER_SKELETON,
-            Kind::Sheep | Kind::Hare | Kind::Deer => 0.0,
+            Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox => 0.0,
         };
         if knock > 0.0 {
             let dir = [c.body.feet[0] - from[0], c.body.feet[2] - from[2]];
@@ -1526,6 +1581,7 @@ impl Creatures {
             Kind::Skeleton => [0xE8, 0xE0, 0xCE],
             Kind::Hare => [0xA8, 0x84, 0x60],
             Kind::Deer => [0x9C, 0x70, 0x52],
+            Kind::Fox => [0xD0, 0x74, 0x3A],
         };
         let killed = c.health <= 0.0;
         let mut wool = 0;
@@ -1691,6 +1747,7 @@ pub fn cap_of(kind: Kind) -> usize {
     match kind {
         Kind::Hare => HARE_CAP,
         Kind::Deer => DEER_CAP,
+        Kind::Fox => FOX_CAP,
         _ => SHEEP_CAP,
     }
 }
@@ -1712,9 +1769,41 @@ pub fn species(slot: &spawn::Slot, biome: Biome) -> Kind {
         Kind::Deer
     } else if roll < deer + hare {
         Kind::Hare
+    } else if fox_roll(slot) < fox_share(biome) {
+        // Foxes take over some of the flock slots in wooded country; deer and hare slots stay as they were.
+        Kind::Fox
     } else {
         Kind::Sheep
     }
+}
+
+/// Percent of a biome's sheep slots that hold foxes instead: woods first, then the autumn and high country.
+fn fox_share(biome: Biome) -> u32 {
+    match biome {
+        Biome::PineForest => 45,
+        Biome::Forest => 40,
+        Biome::Autumn => 40,
+        Biome::Highland => 20,
+        Biome::Steppe => 10,
+        _ => 0,
+    }
+}
+
+/// A fox herd's coat: grey in the high and dry country, mostly red in the woods; the whole herd matches.
+fn fox_coat(slot: &spawn::Slot, biome: Biome) -> Fleece {
+    let grey = match biome {
+        Biome::Highland | Biome::Steppe => 70,
+        _ => 25,
+    };
+    if ((spawn::mix(slot.salt ^ 0x009E_F0C5) % 100) as u32) < grey {
+        Fleece::Grey
+    } else {
+        Fleece::Cream
+    }
+}
+
+fn fox_roll(slot: &spawn::Slot) -> u32 {
+    (spawn::mix(slot.salt ^ 0xF0C5_7A11) % 100) as u32
 }
 
 /// Biomes with grass for a flock.

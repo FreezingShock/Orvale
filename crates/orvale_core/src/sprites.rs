@@ -872,27 +872,41 @@ fn moss_carpet() -> Vec<Voxel> {
     c.done()
 }
 
-/// A bluebell: one arching stem with four bells hanging from it, pale at the lip, and two long leaves.
+/// A bluebell: one stem arching over to the right with five bells hanging in a row from it, each a small cup that is
+/// pale at the lip, and two long leaves at the foot. The bells are a cell apart so they read as separate.
 fn bluebell() -> Vec<Voxel> {
     const BELL: Rgb = [0x78, 0xA8, 0xE0];
     const BELL_D: Rgb = [0x56, 0x80, 0xC4];
     const BELL_L: Rgb = [0xB4, 0xD4, 0xF4];
     let mut c = Canvas::new();
-    c.column(3, 4, 0, 4, LEAF);
-    c.set(3, 0, 4, LEAF_D);
-    c.set(4, 5, 4, LEAF);
-    c.set(5, 6, 4, LEAF);
-    c.set(6, 6, 4, LEAF);
-    c.set(2, 1, 4, LEAF_L);
-    c.set(1, 2, 4, LEAF_L);
-    c.set(4, 1, 5, LEAF_L);
-    c.set(5, 2, 5, LEAF_L);
-    for &(x, y) in &[(4, 4), (5, 5), (6, 5), (7, 5)] {
-        c.set(x, y + 1, 4, BELL_D);
-        c.set(x, y, 4, BELL);
-        c.set(x, y - 1, 4, BELL_L);
+    // the stem: up, then arching to the right and down at the tip
+    c.column(2, 4, 0, 6, LEAF);
+    c.set(2, 0, 4, LEAF_D);
+    c.set(3, 7, 4, LEAF);
+    c.set(4, 8, 4, LEAF);
+    c.set(5, 8, 4, LEAF);
+    c.set(6, 8, 4, LEAF);
+    c.set(7, 7, 4, LEAF);
+    // two long leaves leaning out at the foot
+    c.set(1, 1, 4, LEAF_L);
+    c.set(0, 2, 4, LEAF_L);
+    c.set(3, 1, 5, LEAF_L);
+    c.set(4, 2, 5, LEAF_L);
+    // bells: each hangs from the stem on a short pedicel, a cup of three cells with a pale lip that flares wider,
+    // alternating front and back of the stem so they read as separate from any side
+    for &(x, y, z) in &[(3, 6, 3), (4, 7, 5), (5, 7, 3), (6, 7, 5)] {
+        c.set(x, y, 4, LEAF);
+        c.set(x, y - 1, z, BELL_D);
+        c.set(x, y - 2, z, BELL);
+        c.set(x, y - 3, z, BELL_L);
+        c.set(x, y - 3, z - 1, BELL_L);
+        c.set(x, y - 3, z + 1, BELL_L);
     }
-    c.set(7, 6, 4, BELL);
+    c.set(7, 6, 4, BELL_D);
+    c.set(7, 5, 4, BELL);
+    c.set(7, 4, 4, BELL_L);
+    c.set(7, 4, 3, BELL_L);
+    c.set(7, 4, 5, BELL_L);
     c.done()
 }
 

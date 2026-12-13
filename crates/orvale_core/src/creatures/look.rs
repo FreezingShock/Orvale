@@ -48,6 +48,13 @@ impl LookKey {
         out.push(LookKey::of(Kind::Skeleton));
         out.push(LookKey::of(Kind::Hare));
         out.push(LookKey::of(Kind::Deer));
+        for fleece in [Fleece::Cream, Fleece::Grey] {
+            out.push(LookKey {
+                kind: Kind::Fox,
+                fleece,
+                shorn: false,
+            });
+        }
         out
     }
 
@@ -64,6 +71,8 @@ impl LookKey {
             Kind::Skeleton => sheep + 1,
             Kind::Hare => sheep + 2,
             Kind::Deer => sheep + 3,
+            // Two foxes: the red one (Cream) and the grey one (Grey).
+            Kind::Fox => sheep + 4 + (self.fleece == Fleece::Grey) as usize,
         }
     }
 }
@@ -147,6 +156,7 @@ pub fn rig(key: LookKey) -> Rig {
         Kind::Skeleton => super::humanoid::skeleton(),
         Kind::Hare => hare(),
         Kind::Deer => deer(),
+        Kind::Fox => fox(key.fleece == Fleece::Grey),
     }
 }
 
@@ -332,6 +342,22 @@ const DEER_COAT: [[u8; 3]; 4] = [
     [0x84, 0x5E, 0x48],
     [0xDA, 0xC6, 0xA8],
 ];
+const FOX_COAT: [[u8; 3]; 4] = [
+    [0xD0, 0x74, 0x3A],
+    [0xDE, 0x88, 0x4A],
+    [0xB0, 0x58, 0x32],
+    [0xF0, 0xE4, 0xCC],
+];
+/// The grey fox: ash and lilac, with rust on the legs.
+const GREY_FOX_COAT: [[u8; 3]; 4] = [
+    [0x92, 0x8C, 0x9C],
+    [0xA6, 0xA0, 0xB2],
+    [0x78, 0x72, 0x88],
+    [0xF0, 0xE4, 0xCC],
+];
+const GREY_FOX_RUST: [u8; 3] = [0xB8, 0x6A, 0x48];
+/// A fox's dark stockings and ear tips: a warm, blue-purple brown, never black.
+const FOX_SOCK: [u8; 3] = [0x4E, 0x3A, 0x48];
 const ANTLER: [u8; 3] = [0xE0, 0xD2, 0xB4];
 const TAIL_WHITE: [u8; 3] = [0xF6, 0xF0, 0xE4];
 
@@ -477,6 +503,123 @@ fn hare() -> Rig {
         parts,
         pivots,
         scale: 0.075,
+    }
+}
+
+/// A fox on a 0.07 voxel: about 0.9 blocks nose to rump and 1.4 with the brush, 0.45 to the back: a lean russet body,
+/// dark stockings, a pointed face with cream cheeks, tall dark-tipped ears and a thick tail with a white tip.
+fn fox(grey: bool) -> Rig {
+    let t = if grey { &GREY_FOX_COAT } else { &FOX_COAT };
+    // The grey fox keeps rust on its legs and ear backs and a dark brush tip; the red one has dark stockings.
+    let (sock, tip) = if grey {
+        (GREY_FOX_RUST, FOX_SOCK)
+    } else {
+        (FOX_SOCK, TAIL_WHITE)
+    };
+    let mut body = Vec::new();
+    rounded(&mut body, (-2, 2), (3, 7), (-4, 2), |x, y, z| {
+        coat_at(t, x, y, z, 3, 0xF0C1)
+    });
+    // The brush: thick, hanging a little low, tipped white.
+    rounded(&mut body, (-1, 1), (4, 7), (-8, -5), |x, y, z| {
+        coat_at(t, x, y, z, 0, 0xF0C2)
+    });
+    rounded(&mut body, (-1, 1), (3, 6), (-11, -9), |_, _, _| tip);
+    // A pale chest bib under the front.
+    for x in -1..=1i16 {
+        push(&mut body, x, 4, 3, t[3]);
+    }
+    let mut head = Vec::new();
+    rounded(&mut head, (-2, 2), (5, 8), (2, 5), |x, y, z| {
+        if x.abs() == 2 && y == 7 && z == 5 {
+            EYE
+        } else if y == 5 || (x.abs() == 2 && y == 6 && z >= 4) {
+            // Chin and cheeks are cream.
+            t[3]
+        } else {
+            coat_at(t, x, y, z, 0, 0xF0C3)
+        }
+    });
+    // The muzzle: long and narrow, cream underneath, with a dark nose.
+    for x in -1..=1i16 {
+        for z in 6..=8i16 {
+            push(&mut head, x, 6, z, t[3]);
+            if x == 0 || z < 8 {
+                push(
+                    &mut head,
+                    x,
+                    7,
+                    z,
+                    if z == 8 && x == 0 { NOSE } else { t[0] },
+                );
+            }
+        }
+    }
+    // Ears: tall and pointed, dark at the tip, pink inside.
+    for x in [-2i16, 2] {
+        for y in 9..=11i16 {
+            let tip = y == 11;
+            push(&mut head, x, y, 2, if tip { sock } else { t[0] });
+            push(
+                &mut head,
+                x,
+                y,
+                3,
+                if tip {
+                    sock
+                } else if y == 10 {
+                    EAR_IN
+                } else {
+                    t[0]
+                },
+            );
+        }
+    }
+    let [mut fl, mut fr, mut bl, mut br] = legs(3, 1, -4, t, 0xF0C4);
+    // Stockings: the lower leg is dark.
+    for leg in [&mut fl, &mut fr, &mut bl, &mut br] {
+        for c in leg.iter_mut().filter(|c| c.p[1] <= 2) {
+            c.rgb = sock;
+        }
+    }
+    let parts = vec![
+        Part {
+            joint: HIPS,
+            cells: body,
+        },
+        Part {
+            joint: HEAD,
+            cells: head,
+        },
+        Part {
+            joint: ARM_L,
+            cells: fl,
+        },
+        Part {
+            joint: ARM_R,
+            cells: fr,
+        },
+        Part {
+            joint: LEG_L,
+            cells: bl,
+        },
+        Part {
+            joint: LEG_R,
+            cells: br,
+        },
+    ];
+    let mut pivots = [[0.0f32, 3.5, 0.0]; JOINTS];
+    pivots[HIPS] = [0.0, 3.5, 0.0];
+    pivots[TORSO] = [0.0, 5.0, 1.0];
+    pivots[HEAD] = [0.0, 6.0, 2.5];
+    pivots[ARM_L] = [1.5, 3.5, 1.5];
+    pivots[ARM_R] = [-1.5, 3.5, 1.5];
+    pivots[LEG_L] = [1.5, 3.5, -3.5];
+    pivots[LEG_R] = [-1.5, 3.5, -3.5];
+    Rig {
+        parts,
+        pivots,
+        scale: 0.07,
     }
 }
 
@@ -650,7 +793,7 @@ fn flinch(p: &mut Pose, g: &Gait, kind: Kind) {
     }
     // Quick in, slow out.
     let k = g.hurt * g.hurt;
-    let big = if matches!(kind, Kind::Sheep | Kind::Hare | Kind::Deer) {
+    let big = if matches!(kind, Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox) {
         0.7
     } else {
         1.0
@@ -671,7 +814,7 @@ pub fn pose(kind: Kind, facing: f32, g: &Gait) -> Pose {
         ..Pose::default()
     };
     match kind {
-        Kind::Sheep | Kind::Hare | Kind::Deer => {
+        Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox => {
             // Diagonal pairs move together: front left with back right.
             let stride = (g.speed / g.walk.max(0.1)).clamp(0.0, 1.8);
             let amp = match kind {
