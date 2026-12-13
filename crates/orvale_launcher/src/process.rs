@@ -1,9 +1,9 @@
 //! Running git, cargo and the helper scripts from the launcher, without ever showing a console window.
 //! The launcher is a windows-subsystem program, so any console child it starts would get a window of its
 //! own unless it is told not to. Every child goes through `quiet`.
-use orvale_core::history::{self, Commit};
-use orvale_core::patch_notes;
-use orvale_core::update::{self, Status};
+use orvale_shell::history::{self, Commit};
+use orvale_shell::patch_notes;
+use orvale_shell::update::{self, Status};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -28,8 +28,8 @@ pub enum Event {
     Checked(Status),
     /// The update feed: recent commits on origin/main, newest first.
     History(Vec<Commit>),
-    /// Player notes from the PR bodies of the same commits (`orvale_core::patch_notes`).
-    Notes(orvale_core::patch_notes::Notes),
+    /// Player notes from the PR bodies of the same commits (`orvale_shell::patch_notes`).
+    Notes(orvale_shell::patch_notes::Notes),
     /// A new stage started, with the overall progress (0 to 1) at its start.
     Stage { label: &'static str, progress: f32 },
     /// One line of output from git or cargo, shown under the bar.
@@ -308,11 +308,12 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
     });
 }
 
-/// Whether a changed file is part of the launcher's own build: its crate, the shared core crate, the workspace
-/// manifests or the start scripts.
+/// Whether a changed file is part of the launcher's own build: its crate, the shared shell crate, the workspace
+/// manifests or the start scripts. Game content in `orvale_core` is not: the launcher does not depend on it, so most
+/// merges no longer rebuild and restart the launcher after an update.
 fn affects_launcher(path: &str) -> bool {
     path.starts_with("crates/orvale_launcher/")
-        || path.starts_with("crates/orvale_core/")
+        || path.starts_with("crates/orvale_shell/")
         || path.starts_with("scripts/")
         || path == "Cargo.toml"
         || path == "Cargo.lock"
@@ -344,14 +345,14 @@ fn write_history_file(root: &Path) -> Result<(), String> {
     let dir = root.join("target").join("release");
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
     std::fs::write(
-        dir.join(orvale_core::history::HISTORY_FILE),
+        dir.join(orvale_shell::history::HISTORY_FILE),
         format!("{log}\n"),
     )
     .map_err(|e| format!("Could not write the update history: {e}"))
 }
 
 /// Write `target/release/version.txt`: the newest tag and the short hash of HEAD. The game and the launcher read it at
-/// run time (`orvale_core::version`), so the version they show follows the checkout without a rebuild.
+/// run time (`orvale_shell::version`), so the version they show follows the checkout without a rebuild.
 fn write_version_file(root: &Path) -> Result<(), String> {
     let tag = git(
         root,
@@ -365,8 +366,8 @@ fn write_version_file(root: &Path) -> Result<(), String> {
     let dir = root.join("target").join("release");
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
     std::fs::write(
-        dir.join(orvale_core::version::VERSION_FILE),
-        orvale_core::version::file_text(&tag, &hash),
+        dir.join(orvale_shell::version::VERSION_FILE),
+        orvale_shell::version::file_text(&tag, &hash),
     )
     .map_err(|e| format!("Could not write the version file: {e}"))
 }

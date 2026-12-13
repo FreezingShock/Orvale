@@ -1,5 +1,5 @@
 //! The Orvale app icon as raw RGBA pixels, for the window icon of the launcher and the game. The pixels are
-//! `brand/icon/png/orvale-icon-256.png` converted once with Pillow (`crates/orvale_core/assets/icon/`), so no image
+//! `brand/icon/png/orvale-icon-256.png` converted once with Pillow (`crates/orvale_shell/assets/icon/`), so no image
 //! decoder is needed at run time. The Windows executable icon is set separately, from `brand/icon/orvale.ico`.
 
 /// The side of the icon in pixels.

@@ -6,7 +6,7 @@
 
 use std::sync::OnceLock;
 
-/// The milestone version, from `crates/orvale_core/Cargo.toml`. The Versions cards match it to their newest
+/// The milestone version, from `crates/orvale_shell/Cargo.toml`. The Versions cards match it to their newest
 /// release, so it moves only when a card is written for a new milestone.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

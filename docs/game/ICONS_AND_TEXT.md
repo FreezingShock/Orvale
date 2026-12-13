@@ -47,8 +47,8 @@ never a sprite and an icon is never a glyph.
 
 ## 2. Micro 5 for numbers
 
-- **Font:** `crates/orvale_core/assets/fonts/Micro5-Regular.ttf` (SIL Open Font License, `OFL-Micro5.txt` beside it).
-  Loaded as `FONT_NUMBERS` in `crates/orvale_core/src/theme.rs`, registered as the family `micro5` in
+- **Font:** `crates/orvale_shell/assets/fonts/Micro5-Regular.ttf` (SIL Open Font License, `OFL-Micro5.txt` beside it).
+  Loaded as `FONT_NUMBERS` in `crates/orvale_shell/src/theme.rs`, registered as the family `micro5` in
   `crates/terrane_app/src/menu/look.rs`, with Spectral as the fallback for any glyph Micro 5 lacks.
 - **Use it for numbers only:** hotbar counts, the health and mana bar values, and tooltip stat amounts
   (`AMOUNT_SIZE` = 15 in `menu/tooltip.rs`). Names stay in Spectral. Titles stay in Marcellus.
@@ -60,7 +60,7 @@ never a sprite and an icon is never a glyph.
 
 ## 3. The 16-colour chat palette
 
-- **Source:** `crates/orvale_core/src/chat_palette.rs`. Sixteen colours in code order `0` to `f`: Black, DarkBlue,
+- **Source:** `crates/orvale_shell/src/chat_palette.rs`. Sixteen colours in code order `0` to `f`: Black, DarkBlue,
   DarkGreen, DarkAqua, DarkRed, DarkPurple, Gold, Gray, DarkGray, Blue, Green, Aqua, Red, LightPurple, Yellow, White.
   Nate's 10 Dec pick.
 - **Single colour source:** tooltips, stat names, rarities, the bevelled pills and the rarity halo read these. Do not

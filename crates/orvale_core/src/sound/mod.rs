@@ -35,14 +35,7 @@ pub use steps::{Cue, Footsteps, Gait};
 pub use synth::RATE;
 pub use ui::Ui;
 
-/// Which volume slider a sound follows: the interface's, or the world's (blocks, feet and the body).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Category {
-    Ui,
-    World,
-    /// The place's own sound: wind, water, birds, night and caves.
-    Ambient,
-}
+pub use orvale_shell::sound_category::Category;
 
 /// The ground under a footstep or a landing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

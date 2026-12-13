@@ -1,0 +1,10 @@
+[package]
+name = "orvale_shell"
+# The milestone version the game and launcher show (`version::VERSION`). tag-main.yml reads it.
+version = "0.20.0"
+edition = "2021"
+description = "Orvale's launcher-facing pieces: version, settings file, update history and patch notes, crash reports, the Orvale look tokens and fonts. Depends only on terrane_core. Split out of orvale_core so a change to game content does not rebuild and restart the launcher."
+
+[dependencies]
+# Engine types only (seasons: calendar, biome, weather). The launcher already depends on it.
+terrane_core = { path = "../terrane_core" }

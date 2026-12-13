@@ -73,7 +73,7 @@ Ranked by risk first, then by cost. Sizes: S is under a day, M is one or two PRs
 
 ## 10. "Farcairn" still appears in a live doc comment (risk: low, size: S)
 
-- **Weak:** `orvale_core/src/theme.rs:2` says the look "was called Farcairn". The project rule says never write Farcairn in new text. This is old text, but it is in the code a new reader reads first.
+- **Weak:** `orvale_shell/src/theme.rs:2` says the look "was called Farcairn". The project rule says never write Farcairn in new text. This is old text, but it is in the code a new reader reads first.
 - **Fix:** keep the history in the docs, and reword the comment to "formerly the Farcairn look" or drop it. The `docs/game/BRAND_DIRECTIONS.md` title is history and can stay.
 
 ## 11. Balance numbers are placeholders across five files (risk: low now, size: Nate-sized)

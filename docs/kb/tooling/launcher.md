@@ -23,7 +23,7 @@ game closes. It is a windows-subsystem program on Windows, so it never shows a c
 - `crates/orvale_launcher/src/graphics.rs`: the Graphics sheet (the second icon in the icon row) and the benchmark runner.
   `State` (picked card, last report, the run in progress), `body` (three preset cards, the Apply card that lists exactly
   what would change, the Test card), `worker` and `run_one` (a thread that runs the game and reads its frame log),
-  `icon` (the monitor glyph). The logic is in `crates/orvale_core/src/graphics_preset.rs`: `Preset` (Low, Medium, High),
+  `icon` (the monitor glyph). The logic is in `crates/orvale_shell/src/graphics_preset.rs`: `Preset` (Low, Medium, High),
   `apply`, `changes`, `detect`, `bench_settings`, `summarize` (frame log to `Sample`), `next_step` (which run is next),
   `BenchReport` (saved as `graphics_bench.txt` in the config folder).
 - `crates/orvale_launcher/src/worlds.rs`: `load()` lists `saves/seed_<n>/` with each world's `time.txt`; `ago(played)` for

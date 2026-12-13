@@ -23,7 +23,7 @@ These placements are Nate's (3 Dec 2026). Change them only on his word.
 
 The look is the "Orvale look" (it was called Farcairn until 30 Nov 2026; do not use the old name in new text). The
 colours, type sizes, control rules and motion values are in `docs/game/ORVALE_LOOK.md`, and the values live in
-`crates/orvale_core/src/theme.rs`. If the two disagree, fix both.
+`crates/orvale_shell/src/theme.rs`. If the two disagree, fix both.
 
 - Sunset palette. Blue-purple shade, never black.
 - Type: Marcellus for titles, buttons and labels; Spectral for body text. Both are bundled under the SIL OFL.
@@ -38,8 +38,8 @@ This rewrites the logo and icon files, the in-game icon bytes and the review she
 
 ## Used by code
 
-- `crates/orvale_core/src/theme.rs` and `crates/terrane_app/src/menu/look.rs`: the cairn drawn in code (the in-game mark).
-- `crates/orvale_core/src/icon.rs` and `crates/orvale_core/assets/icon/`: the in-game window icon.
+- `crates/orvale_shell/src/theme.rs` and `crates/terrane_app/src/menu/look.rs`: the cairn drawn in code (the in-game mark).
+- `crates/orvale_shell/src/icon.rs` and `crates/orvale_shell/assets/icon/`: the in-game window icon.
 - `crates/orvale_game/build.rs` and `crates/orvale_launcher/build.rs`: embed `brand/icon/orvale.ico` in the Windows executables.
 - `tools/make_shortcut.ps1`: the shortcut icon, `brand/icon/orvale.ico`.
 

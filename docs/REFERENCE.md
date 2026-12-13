@@ -9,7 +9,7 @@ disagrees with the code, the code is right: fix this file in your PR.
 
 | What | Where |
 | --- | --- |
-| Default view distance (6 chunks) and detail levels (5) | `Settings::default` in `crates/orvale_core/src/settings.rs`. Ranges: view 2 to 12, levels 3 to 6 |
+| Default view distance (6 chunks) and detail levels (5) | `Settings::default` in `crates/orvale_shell/src/settings.rs`. Ranges: view 2 to 12, levels 3 to 6 |
 | Shadow map size (4096), reach (300 blocks), sun direction | `crates/terrane_app/src/render/shadow.rs` (`SHADOW_SIZE`, `SHADOW_REACH`, `SUN`) |
 | Shadow grid (4 blocks) | `SHADOW_GRID` in `crates/terrane_app/src/shader.wgsl` and `water.wgsl` (the shade is duplicated; see PITFALLS) |
 | Sky, fog and atmosphere | `crates/terrane_app/src/atmosphere.wgsl` (`FOG_DENSITY` and the sky terms). Shared by `shader.wgsl`, `water.wgsl` and the actor shader |
@@ -25,7 +25,7 @@ disagrees with the code, the code is right: fix this file in your PR.
 | Ground plants | `crates/orvale_core/src/placement.rs` (rules per biome), `sprites.rs` (templates), `ground.rs` (`PLANTS`) |
 | Breaking times and crack stages | `crates/orvale_core/src/breaking.rs` (`break_seconds`, `crack_stage`) |
 | Game modes | `crates/orvale_core/src/mode.rs` |
-| Default keys | `DEFAULT_KEYS` in `crates/orvale_core/src/settings.rs` |
+| Default keys | `DEFAULT_KEYS` in `crates/orvale_shell/src/settings.rs` |
 | Build palette (1 cobble, 2 glass) | `crates/orvale_core/src/palette.rs` (`SLOTS`) |
 | Hearthbook data | `crates/orvale_core/src/hub/` |
 
@@ -84,7 +84,7 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_TERRAIN_LAB` | `terrane_app/src/worker.rs` | Any value builds the terrain lab (`orvale_core::block_art::terrain_lab_cells`: coarse dirt, forest floor, granite, andesite, slate as cubes, bottom slabs and top slabs on a stone platform at 1100, 180, 1100) into a world with no saves. Use with the `terrain_lab` presets. |
 | `TERRANE_BLOCK_GALLERY` | `terrane_app/src/worker.rs` | Any value builds the block-art gallery (every block of `orvale_core::block_art::GALLERY` as a 4 by 4 patch, at x 300, y 180, z 300) into a world with no saves. Use with the `block_gallery` presets. |
 | `TERRANE_INNER_DEPTH` | `terrane_core/src/mesh.rs` | Set to `2` to keep the inner leaf faces two cells deep, as before #702. Default is 3. For comparing the GPU fill cost of the third layer. |
-| Performance options | `orvale_core/src/settings.rs` | `Settings::perf_env` turns the Options > Performance switches (`godrays`, `sky_half`, `ground_blend`, `block_art`, `gpu_timer`, `worker_threads`) into `TERRANE_GODRAYS`, `TERRANE_SKY_HALF`, `TERRANE_BLEND`, `TERRANE_BLOCK_ART`, `TERRANE_GPU_TIME` and `TERRANE_MESH_THREADS`. `app::run` sets each one that is not already set, once at start, so a variable on the command line wins. |
+| Performance options | `orvale_shell/src/settings.rs` | `Settings::perf_env` turns the Options > Performance switches (`godrays`, `sky_half`, `ground_blend`, `block_art`, `gpu_timer`, `worker_threads`) into `TERRANE_GODRAYS`, `TERRANE_SKY_HALF`, `TERRANE_BLEND`, `TERRANE_BLOCK_ART`, `TERRANE_GPU_TIME` and `TERRANE_MESH_THREADS`. `app::run` sets each one that is not already set, once at start, so a variable on the command line wins. |
 | `TERRANE_GODRAYS` | `terrane_app/src/godrays.rs` | God ray quality: `off` (no rays, for comparing captures), `low` (16 samples a pixel) or `high` (32, the default). Screen-space, one pass after the water. |
 | `TERRANE_WATER` | `terrane_app/src/water.rs` | `low` keeps the old translucent water sheet (no frame copy, refraction or bed light). Anything else is the high path when the surface can be copied. |
 | `TERRANE_WATER_SHAFTS` | `terrane_app/src/water.rs` | `off` drops the underwater light shafts. Default strength 1.2. |
@@ -109,7 +109,7 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_ICON_SHEET` | `terrane_app/src/hud/model.rs` | A file path. Writes every item icon into one PNG sheet, for looking at by eye. |
 | `TERRANE_MORPH_FROM` | `orvale_game/src/menu/mod.rs` | `title` or `pause`: the menu a capture's morph starts from. Default `pause`. |
 | `TERRANE_MORPH_AT` | `orvale_game/src/menu/mod.rs` | Seconds into a menu change at which a capture holds the morph still. Unset means at rest. |
-| `ORVALE_CONFIG_DIR` | `orvale_core/src/settings.rs` | A folder that replaces the user's config folder (`%APPDATA%\Orvale`, `~/Library/Application Support/Orvale`) for this process: settings, saved buttons, last error. The launcher's graphics test sets it to `<config>/bench/`, so a test never touches the player's own files. |
+| `ORVALE_CONFIG_DIR` | `orvale_shell/src/settings.rs` | A folder that replaces the user's config folder (`%APPDATA%\Orvale`, `~/Library/Application Support/Orvale`) for this process: settings, saved buttons, last error. The launcher's graphics test sets it to `<config>/bench/`, so a test never touches the player's own files. |
 | `TERRANE_BENCH_QUICK` | `terrane_core/src/bin/bench.rs` | `1` stops the bench after phase 2 (generate and mesh cost), short enough for callgrind. |
 | `ORVALE_THREADS` | `orvale_launcher` (sets it) | The launcher's Worker threads setting. The game does not read it yet (audit 2026-12, finding 20). |
 | `ORVALE_CHEATS` | `orvale_launcher` (sets it) | `1` or `0` from the launcher's Allow cheats setting. Not read by the game: the game reads `cheats` from the settings file, and the chat's cheat commands check that (audit 2026-12, finding 19). |

@@ -35,14 +35,14 @@ Hearthbook hub tip). It is built on the shared plate, `follow_pos` and `timed_re
 | Need | Use | Prevents |
 | --- | --- | --- |
 | Item look (tool, sword, material model) | `crates/orvale_core/src/item_look.rs`, `item_forge.rs` | A new icon per screen |
-| Icon in a menu or slot | `crates/orvale_core/src/icon.rs`; `crates/terrane_app/src/hud/icons.rs` | A second icon painter |
+| Icon in a menu or slot | `crates/orvale_shell/src/icon.rs`; `crates/terrane_app/src/hud/icons.rs` | A second icon painter |
 | Block face pixels, code-generated | `crates/terrane_core/src/art.rs`, `art_paint.rs` (`paint`) | An image texture file (not allowed) |
 | Armour model | `crates/orvale_core/src/armour_model.rs` | A second armour shape |
 | Model blocks (lantern and later) | `crates/terrane_core/src/model.rs`, see `memory/decisions/2026-12-07-model-blocks.md` | A special case in meshing |
 | Palette and colour constants | `crates/orvale_core/src/palette.rs`, `crates/terrane_core/src/color.rs` | Duplicate RGB values |
 | Pixel icon from the icon set (14 by 14, one colour, drop shadow) | `crates/orvale_core/src/glyphs.rs` `glyph(code)` drawn by `terrane_app::menu::sprite::draw_mono`; the stat's own icon is `Stat::icon()` in `stats.rs` | A second icon painter or a scaled-up smooth icon. Scale in whole points (`docs/game/ICONS_AND_TEXT.md`) |
 | Number in a menu or tooltip (counts, bar values, stat amounts) | `crates/terrane_app/src/menu/look.rs` `number_font` (Micro 5, whole-pixel size) | A random number size that blurs |
-| Text colour codes (`&a`, `&l`, `&r`) in tooltip text | `crates/orvale_core/src/chat_palette.rs` (16 colours) and `paint_tagged` in `crates/orvale_game/src/hud_tip.rs` | A hex colour typed into a tooltip |
+| Text colour codes (`&a`, `&l`, `&r`) in tooltip text | `crates/orvale_shell/src/chat_palette.rs` (16 colours) and `paint_tagged` in `crates/orvale_game/src/hud_tip.rs` | A hex colour typed into a tooltip |
 | Recipe (any craft, grid, book, viewer) | `crates/orvale_core/src/gameplay/recipe.rs` `all()`; families in `gameplay/recipe_sets.rs` | A second recipe list the book and grid can disagree on |
 | Container menu (chest, furnace, any new block menu) | `crates/orvale_core/src/containers/mod.rs` `Kind` and `Layout` | A new shift-click or slot rule per block |
 | Collection reward card (unlock card) | `crates/orvale_core/src/tier_card.rs` (timeline, queue) and `crates/orvale_game/src/tier_card.rs` (drawing) | A second timing list in the drawing |
