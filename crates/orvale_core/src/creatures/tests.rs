@@ -953,3 +953,49 @@ fn every_hitbox_is_a_plain_box_bigger_than_the_body() {
     let h = Kind::Hare.def();
     assert!(h.height <= 0.4 && h.hit_height >= 0.7);
 }
+
+/// Perf bench (ignored): `cargo test --release -p orvale_core creature_bench -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn creature_bench() {
+    for (label, stress) in [("natural night", false), ("hard cap", true)] {
+        let mut c = Creatures::new(7);
+        let mut w = Flat::meadow();
+        let mut s = senses(OUT);
+        s.daylight = 0.0;
+        s.target = false;
+        run(&mut c, &mut w, &s, 20.0);
+        if stress {
+            let mut i = 0;
+            while c
+                .summon(
+                    if i % 3 == 0 {
+                        Kind::Zombie
+                    } else {
+                        Kind::Sheep
+                    },
+                    [
+                        OUT[0] + (i % 12) as f32 * 1.5 - 9.0,
+                        61.0,
+                        OUT[2] + (i / 12) as f32 * 1.5 - 9.0,
+                    ],
+                    Fleece::Cream,
+                )
+                .is_some()
+            {
+                i += 1;
+            }
+        }
+        let frames = 6000;
+        let t = std::time::Instant::now();
+        let mut ev = 0;
+        for _ in 0..frames {
+            ev += c.update(&mut w, &s, 1.0 / 60.0).len();
+        }
+        let us = t.elapsed().as_secs_f64() * 1e6 / frames as f64;
+        println!(
+            "BENCH {label}: {} creatures, {us:.2} us/frame, {ev} events",
+            c.len()
+        );
+    }
+}
