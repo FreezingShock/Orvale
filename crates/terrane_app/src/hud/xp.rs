@@ -1,7 +1,7 @@
 //! Player XP in the world and on the HUD: orbs that pop out of a kill, an ore or a level-up, hover and bob, drift
 //! slowly to the player (they ease in, they never snap), and add their XP on touch; and the XP bar, a small upright
 //! glass panel just right of the hotbar with the level beside it, that eases up as orbs land and pops when the level
-//! changes. A new level also shows a short toast above the hotbar.
+//! changes. A new level is announced through the shared notice stack by the app.
 //!
 //! Orbs are small glowing voxel balls (a core cube with six bumps) whose colour drifts through a bright palette, with a
 //! soft halo in the same colour. Look-wise only: the app owns the XP rules and passes in the numbers.
@@ -29,15 +29,13 @@ const STEER: f32 = 3.5;
 const GRAVITY: f32 = 14.0;
 /// How high an orb hovers over the ground it rests on.
 const HOVER: f32 = 0.28;
+/// Radians a second an orb turns about its upright axis.
+const SPIN: f32 = 1.8;
 /// Orbs are drawn only this close, in blocks.
 const DRAW_RANGE: f32 = 40.0;
-/// Seconds the bar takes to ease to a new fill, and the level pop and toast run.
+/// Seconds the bar takes to ease to a new fill, and the level pop runs.
 const BAR_EASE: f32 = 0.35;
 const POP_TIME: f32 = 0.45;
-/// The toast fades in, holds fully readable, then fades out over `TOAST_FADE`.
-pub const TOAST_TIME: f32 = 3.6;
-const TOAST_IN: f32 = 0.2;
-const TOAST_FADE: f32 = 0.6;
 
 /// The bar's mint and its lighter top, and the trough it sits in.
 pub const MINT: [u8; 3] = [0x7F, 0xE3, 0xA0];
@@ -77,11 +75,8 @@ pub struct XpHud {
     /// The bar's shown fill and level, eased toward the real ones.
     shown_fill: f32,
     shown_level: u32,
-    /// Seconds since the level changed (the pop), and the toast's level and age.
+    /// Seconds since the level changed (the pop).
     pop: f32,
-    pub toast: Option<(u32, f32)>,
-    /// Captures only: keeps the toast at this age so a still shows it mid-hold.
-    pub toast_hold: Option<f32>,
     /// Seconds since the last orb landed, for the bar's glow.
     since_gain: f32,
     /// A count of orbs spawned, mixed into each new orb's scatter.
@@ -169,11 +164,6 @@ impl Hud {
         (gained, touched)
     }
 
-    /// Starts the level-up toast for `level`.
-    pub fn xp_toast(&mut self, level: u32) {
-        self.xp.toast = Some((level, 0.0));
-    }
-
     /// Adds this frame's orbs to the actor frame, seen from `eye`.
     pub fn draw_orbs(&self, frame: &mut Frame, now: f32, eye: Vec3) {
         for o in &self.xp.orbs {
@@ -192,27 +182,36 @@ impl Hud {
             let size = base * (1.0 + 0.10 * (now * 6.0 + o.phase).sin());
             let rgb = orb_colour(now, o.phase);
             frame.halo(c, eye, size * 3.6, rgb, 0.55);
-            frame.cube(c, size, rgb, 255, true);
+            // The orb turns round like a dropped item, with a slight tilt, so its bumps sweep in circles.
+            let spin = now * SPIN + o.phase * 6.283;
+            let m = glam::Mat4::from_translation(c)
+                * glam::Mat4::from_rotation_y(spin)
+                * glam::Mat4::from_rotation_x(0.35)
+                * glam::Mat4::from_scale(Vec3::splat(size));
+            let cube = |at: Vec3, e: f32, rgb: [u8; 3]| crate::icon_bake::Bx {
+                min: (at - Vec3::splat(e * 0.5)).to_array(),
+                max: (at + Vec3::splat(e * 0.5)).to_array(),
+                rgb,
+                glow: true,
+            };
+            let mut bx = [cube(Vec3::ZERO, 1.0, rgb); 8];
             // Six bumps round the core make it read as a ball, not a box.
-            let bump = size * 0.62;
-            for d in [
+            for (i, d) in [
                 Vec3::X,
                 Vec3::NEG_X,
                 Vec3::Y,
                 Vec3::NEG_Y,
                 Vec3::Z,
                 Vec3::NEG_Z,
-            ] {
-                frame.cube(c + d * (size * 0.5), bump, lighten(rgb, 0.18), 255, true);
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                bx[i + 1] = cube(d * 0.5, 0.62, lighten(rgb, 0.18));
             }
             // A white heart that shows through as the orb turns its colour.
-            frame.cube(
-                c + Vec3::Y * (size * 0.18),
-                size * 0.35,
-                [255, 255, 255],
-                255,
-                true,
-            );
+            bx[7] = cube(Vec3::new(0.0, 0.18, 0.0), 0.35, [255, 255, 255]);
+            frame.boxes(crate::actor::Layer::World, m, &bx, 255);
             if !resting {
                 // A short tail of fading motes behind a drifting orb.
                 for k in 1..=3 {
@@ -254,7 +253,7 @@ pub fn bar_rect(hotbar_panel: Rect) -> Rect {
     )
 }
 
-/// Draws the XP bar right of the hotbar and the level-up toast above it, and eases their motion by `dt`. `level` and
+/// Draws the XP bar right of the hotbar and eases their motion by `dt`. `level` and
 /// `fill` (0 to 1) are the player's.
 pub fn show(
     ctx: &Context,
@@ -287,16 +286,7 @@ pub fn show(
     }
     s.pop += dt;
     s.since_gain += dt;
-    if let Some((_, age)) = s.toast.as_mut() {
-        *age = s.toast_hold.unwrap_or(*age + dt);
-        if *age >= TOAST_TIME {
-            s.toast = None;
-        }
-    }
-    let moving = (s.shown_fill - fill).abs() > 0.002
-        || s.pop < POP_TIME
-        || s.toast.is_some()
-        || s.since_gain < 1.0;
+    let moving = (s.shown_fill - fill).abs() > 0.002 || s.pop < POP_TIME || s.since_gain < 1.0;
     if moving {
         ctx.request_repaint();
     }
@@ -307,7 +297,6 @@ pub fn show(
         s.pop,
         (1.0 - s.since_gain).clamp(0.0, 1.0),
     );
-    let toast = s.toast;
     Area::new(Id::unique("hud_xp_bar"))
         .fixed_pos(panel.min)
         .interactable(false)
@@ -401,83 +390,4 @@ pub fn show(
                 rgb(lighten(MINT, 0.35 * (1.0 - t))),
             );
         });
-    if let Some((lv, age)) = toast {
-        paint_toast(ctx, hotbar_panel, lv, age);
-    }
-}
-
-/// Toast opacity at `age` seconds: 0 to 1 over `TOAST_IN`, exactly 1 through the hold, 1 to 0 over `TOAST_FADE`.
-pub fn toast_fade(age: f32) -> f32 {
-    (age / TOAST_IN)
-        .min((TOAST_TIME - age) / TOAST_FADE)
-        .clamp(0.0, 1.0)
-}
-
-/// The level-up toast: "LEVEL 12" in gold display type with a mint rule, rising a little out of the hotbar and fading.
-fn paint_toast(ctx: &Context, hotbar_panel: Rect, level: u32, age: f32) {
-    let p = ctx.layer_painter(egui::LayerId::new(
-        egui::Order::Foreground,
-        Id::unique("hud_xp_toast"),
-    ));
-    let rise = 1.0 - (1.0 - (age / 0.4).min(1.0)).powi(3);
-    let fade = toast_fade(age);
-    // Sit clear above the held-item name line, never on it.
-    let title_top =
-        super::stack::title_bottom(hotbar_panel, super::stack::placement()) - super::item_title::H;
-    let c = pos2(hotbar_panel.center().x, title_top - 52.0 - 14.0 * rise);
-    let scale = 1.0 + 0.25 * (1.0 - rise);
-    // A solid plate behind the words so they read over a bright sky on any GPU.
-    let label = format!("XP Level {level}");
-    let tw = plate::measure(&p, &label, look::display_font(28.0)).max(90.0);
-    let back = Rect::from_center_size(c + vec2(0.0, -6.0), vec2(tw + 64.0, 64.0));
-    // Opaque fill (not the 94% tooltip glass) so the words read at full strength over any sky.
-    look::chamfer_fill(
-        &p,
-        back.translate(vec2(0.0, 3.0)),
-        6.0,
-        look::alpha(plate::palette::SHADE, fade * 0.6),
-    );
-    look::chamfer_fill(&p, back, 6.0, plate::col(plate::palette::NIGHT, fade));
-    plate::tooltip_plate(&p, back, fade, MINT, GOLD);
-    plate::text(
-        &p,
-        c + vec2(0.0, -20.0),
-        Align2::CENTER_CENTER,
-        "EXPERIENCE",
-        look::display_font(13.0),
-        MINT,
-        fade,
-    );
-    let r = plate::text(
-        &p,
-        c + vec2(0.0, 2.0),
-        Align2::CENTER_CENTER,
-        &label,
-        look::display_font(28.0 * scale),
-        GOLD,
-        fade,
-    );
-    let w = (r.width() * 0.5 + 40.0) * rise;
-    for side in [-1.0f32, 1.0] {
-        let x0 = c.x + side * (r.width() * 0.5 + 8.0);
-        let x1 = c.x + side * w.max(r.width() * 0.5 + 8.0);
-        p.line_segment(
-            [pos2(x0, c.y + 3.0), pos2(x1, c.y + 3.0)],
-            egui::Stroke::new(1.5, plate::col(MINT, fade * 0.8)),
-        );
-    }
-}
-
-#[cfg(test)]
-mod toast_tests {
-    use super::*;
-
-    #[test]
-    fn toast_holds_at_full_opacity() {
-        assert_eq!(toast_fade(0.0), 0.0);
-        for age in [TOAST_IN, 1.0, 2.0, TOAST_TIME - TOAST_FADE] {
-            assert!((toast_fade(age) - 1.0).abs() < 1e-5, "age {age}");
-        }
-        assert!(toast_fade(TOAST_TIME) <= 0.0);
-    }
 }

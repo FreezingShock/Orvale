@@ -158,7 +158,12 @@ impl App {
             }
             if gained > 0 && self.profile.xp.gain(gained) > 0 {
                 self.hud.cues.push(orvale_core::sound::Event::XpLevelUp);
-                self.hud.xp_toast(self.profile.xp.level());
+                let lv = self.profile.xp.level();
+                self.notify(
+                    orvale_core::notice::Kind::LevelUp,
+                    &format!("XP Level {lv}"),
+                    None,
+                );
                 self.xp_level_fx();
             }
         }
@@ -1148,15 +1153,7 @@ impl App {
                                 count: 16,
                             }),
                         );
-                        // Only hud_xp shows the XP toast, frozen mid-hold; hud_full already shows a Hearth
-                        // Level notice and two level-ups at once read as a clash.
-                        if p.name == "hud_xp" {
-                            self.hud.xp_toast(12);
-                            self.hud.xp.toast_hold = Some(1.5);
-                        }
-                    } else {
-                        self.hud.xp.toast = None;
-                        self.hud.xp.toast_hold = None;
+                        // hud_xp's level-up notice is placed by `toast_preset` (notify.rs).
                     }
                     if p.name == "hud_tip_chest" {
                         crate::hud::chest_demo(&mut self.profile);
