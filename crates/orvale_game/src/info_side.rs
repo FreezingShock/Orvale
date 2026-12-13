@@ -92,7 +92,7 @@ impl Row {
 impl InfoSide {
     /// Capture presets: `hud_info_side` poses the session gains and a companion's level by hand.
     pub fn preset(&mut self, name: &str) {
-        if name.split('+').next() == Some("hud_info_side") {
+        if matches!(name.split('+').next(), Some("hud_info_side" | "hud_full")) {
             self.demo = true;
         }
     }

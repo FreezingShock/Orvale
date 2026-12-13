@@ -33,12 +33,12 @@ impl App {
     /// arrives. `toast_burst` drops twelve at once, so the cap of three shows.
     pub(super) fn toast_preset(&mut self, name: &str) {
         let base = name.split('+').next().unwrap_or(name);
-        if base != "toast_stack" && base != "toast_burst" {
+        if base != "toast_stack" && base != "toast_burst" && base != "hud_full" {
             return;
         }
         let now = self.wave_clock();
         self.toasts = Default::default();
-        if base == "toast_stack" {
+        if base == "toast_stack" || base == "hud_full" {
             self.notify_at(
                 Kind::Announcement,
                 "Night is coming to Orvale",

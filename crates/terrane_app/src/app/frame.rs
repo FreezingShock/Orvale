@@ -1135,7 +1135,7 @@ impl App {
                         );
                     }
                     // XP orbs on the ground ahead and in the air, the bar part full, and the level-up toast.
-                    if p.name == "hud_xp" {
+                    if p.name == "hud_xp" || p.name.starts_with("hud_full") {
                         self.profile.xp.total = orvale_core::gameplay::xp::total_for(12) + 17;
                         self.hud.xp.demo = true;
                         self.profile.inventory.set_slot(
@@ -2468,7 +2468,10 @@ impl App {
             .filter(|c| !c.done)
             .map(|c| c.current().name.clone());
         if let Some(name) = shot.as_deref() {
-            if name.starts_with("mob_") || name.starts_with("hand_hold_oak_bow__bow_s") {
+            if name.starts_with("mob_")
+                || name.starts_with("hud_full")
+                || name.starts_with("hand_hold_oak_bow__bow_s")
+            {
                 self.stage_creatures(name);
             } else if !self.creatures.is_empty() {
                 self.creatures.clear();
@@ -2613,6 +2616,32 @@ impl App {
         let right = Vec3::new(-fwd.z, 0.0, fwd.x);
         let facing = |a: f32| (yaw + std::f32::consts::PI + a).rem_euclid(std::f32::consts::TAU);
         let base = name.split('+').next().unwrap_or(name);
+        if base == "hud_full" {
+            // Everything on screen at once: a hurt sheep and a hurt zombie, each under its nameplate.
+            if let Some(id) = self.creatures.summon(
+                Kind::Sheep,
+                floor_of(&self.collision, eye + fwd * 11.0 + right * 2.6).to_array(),
+                Fleece::Cream,
+            ) {
+                self.creatures
+                    .pose_for_capture(id, facing(0.7), false, false, 0.0);
+                let _ = self
+                    .creatures
+                    .hit(id, 7.0, (eye - fwd * 2.0).to_array(), true, 0.0);
+            }
+            if let Some(id) = self.creatures.summon(
+                Kind::Zombie,
+                floor_of(&self.collision, eye + fwd * 12.5 + right * -2.4).to_array(),
+                Fleece::Cream,
+            ) {
+                let _ = self
+                    .creatures
+                    .hit(id, 9.0, (eye - fwd * 2.0).to_array(), false, 0.0);
+                self.creatures
+                    .pose_hostile_for_capture(id, facing(0.2), true, 0.0, 0.0);
+            }
+            return;
+        }
         if base == "mob_hostiles" || base == "mob_fight" {
             // (kind, ahead, across, turn, alert, strike, draw)
             let scene: &[(Kind, f32, f32, f32, bool, f32, f32)] = if base == "mob_fight" {
