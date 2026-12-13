@@ -308,7 +308,7 @@ fn table(
         action_button(ui, p, button_rect(col), "Enchant", false, a, live);
         return;
     };
-    let offers = station::enchant_offers(&gear);
+    let offers = station::enchant_offers(&gear, profile.enchanting.level());
     if offers.is_empty() {
         ghost_rows(p, col, y, a * 0.6);
         let name = gear.def().map_or("This piece", |d| d.name);
@@ -447,7 +447,20 @@ fn table(
         .map(|(k, n)| (k, n, profile.inventory.count(k)))
         .collect();
     cost_row(p, pos2(col.left(), y), &cost, a);
-    let can = offer.locked.is_none() && cost.iter().all(|&(_, need, held)| held >= need);
+    let need_lv = station::enchant_levels(offer.id, hud.station_level);
+    let have_lv = profile.xp.level();
+    plate::text(
+        p,
+        pos2(col.right(), y + 4.0),
+        Align2::RIGHT_TOP,
+        &format!("{need_lv} XP levels  ({have_lv})"),
+        display(14.0),
+        if have_lv >= need_lv { XP_GREEN } else { RED },
+        a,
+    );
+    let can = offer.locked.is_none()
+        && have_lv >= need_lv
+        && cost.iter().all(|&(_, need, held)| held >= need);
     if let Some((text, rgb, _)) = hud.station_note.clone() {
         plate::text(
             p,
@@ -461,14 +474,44 @@ fn table(
     }
     if action_button(ui, p, button_rect(col), "Enchant", can, a, live) {
         let slot = hud.station_slot.unwrap_or(0);
-        let note = match station::enchant(&profile.inventory, slot, offer.id, hud.station_level) {
-            Ok(()) => (format!("Set {}", offer.name), theme::GLOW),
-            Err(_) => ("It cannot be set right now.".to_owned(), RED),
-        };
-        hud.station_note = Some((note.0, note.1, 0.0));
-        hud.cues.push(Event::SlotClick);
+        hud.station_rolls = hud.station_rolls.wrapping_add(1);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as u64);
+        let roll =
+            Rng::new(nanos ^ hud.station_rolls.wrapping_mul(0x9E37_79B9_7F4A_7C15)).below(100);
+        match station::enchant(profile, slot, offer.id, hud.station_level, roll) {
+            Ok(done) => {
+                let numeral = orvale_core::gameplay::enchant::numeral(done.level);
+                let text = if done.surged {
+                    format!("Surge! {} {numeral}", offer.name)
+                } else {
+                    format!("Set {} {numeral}", offer.name)
+                };
+                hud.station_note = Some((text, theme::GLOW, 0.0));
+                let rgb = station::gear_in(&profile.inventory, slot)
+                    .and_then(orvale_core::gameplay::enchant::glint)
+                    .unwrap_or([110, 150, 255]);
+                hud.enchant_bursts.push((rgb, done.surged));
+                hud.cues.push(Event::EnchantApply);
+            }
+            Err(e) => {
+                let why = match e {
+                    station::EnchantError::Levels { needs } => {
+                        format!("You need {needs} XP levels.")
+                    }
+                    station::EnchantError::Cost => "You are short of materials.".to_owned(),
+                    _ => "It cannot be set right now.".to_owned(),
+                };
+                hud.station_note = Some((why, RED, 0.0));
+                hud.cues.push(Event::CommandError);
+            }
+        }
     }
 }
+
+/// The XP colour (mint), shared with the XP bar.
+const XP_GREEN: [u8; 3] = [127, 227, 160];
 
 /// Three dim rows where the enchantments will list, so an empty table still reads as a table.
 fn ghost_rows(p: &Painter, col: Rect, y: f32, a: f32) {
