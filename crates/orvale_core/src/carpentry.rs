@@ -21,11 +21,15 @@
 //!
 //! The engine's part is generic (`terrane_core::block` slabs and colliders, `terrane_core::model` states): nothing
 //! there names a block.
-use crate::blocks::{self, FENCES, POLISH_SLABS, SLABS, WALLS};
+use crate::blocks::{self, FENCES, POLISH_SLABS, SLABS, TERRAIN2_SLABS, TERRAIN_SLABS, WALLS};
 
-/// Every slab the engine knows: the carpentry set, then the dressed stones'.
+/// Every slab the engine knows: the carpentry set, the two terrain sets', then the dressed stones'.
 fn all_slabs() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> {
-    SLABS.iter().chain(POLISH_SLABS.iter())
+    SLABS
+        .iter()
+        .chain(TERRAIN_SLABS.iter())
+        .chain(TERRAIN2_SLABS.iter())
+        .chain(POLISH_SLABS.iter())
 }
 use crate::models::GRID;
 use terrane_core::block::BlockId;
@@ -1106,5 +1110,33 @@ mod tests {
         assert!(piece_voxels(i, 1).iter().any(|v| v.x == 15));
         assert!(piece_voxels(i, 5).iter().any(|v| v.x == 15 && v.z == 0));
         assert!(piece_voxels(i, 7).iter().any(|v| v.x == 0 && v.z == 15));
+    }
+
+    #[test]
+    fn every_slab_block_is_an_engine_slab_with_its_base() {
+        crate::models::register();
+        let mut n = 0;
+        for d in blocks::DEFS.iter() {
+            if !matches!(d.shape, terrane_core::registry::Shape::Slab { .. }) {
+                continue;
+            }
+            n += 1;
+            let info = terrane_core::block::slab_info(id(d.name))
+                .unwrap_or_else(|| panic!("{} has no slab_info", d.name));
+            assert_eq!(
+                slab_of(id(d.name)).map(|s| s.0),
+                Some(info.base),
+                "{}",
+                d.name
+            );
+        }
+        assert!(n >= 70, "only {n} slab blocks found");
+        for name in blocks::DEFS
+            .iter()
+            .map(|d| d.name)
+            .filter(|n| n.ends_with("_slab"))
+        {
+            assert!(terrane_core::block::slab_info(id(name)).is_some(), "{name}");
+        }
     }
 }
