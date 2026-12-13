@@ -820,7 +820,7 @@ fn cherry_petals(stage: u32) -> Vec<Voxel> {
             c.set((cx + 1).min(9), 0, cz, petal);
             continue;
         }
-        c.set(cx, 0, cz, if h % 3 == 0 { DEEP } else { PALE });
+        c.set(cx, 0, cz, if h.is_multiple_of(3) { DEEP } else { PALE });
         for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
             let (x, z) = (cx + dx, cz + dz);
             if (0..10).contains(&x) && (0..10).contains(&z) {
@@ -844,7 +844,7 @@ fn maple_leaf_litter(stage: u32) -> Vec<Voxel> {
         c.set(cx, 0, cz, col);
         c.set(cx + 1, 0, cz, col);
         c.set(cx, 0, cz + 1, col);
-        if h % 2 == 0 {
+        if h.is_multiple_of(2) {
             c.set(cx + 1, 0, cz + 1, CRIMSON);
         }
     }
@@ -860,11 +860,11 @@ fn moss_carpet() -> Vec<Voxel> {
     for z in 0..10i32 {
         for x in 0..10i32 {
             let h = hash(x as u32 * 7 + 1, z as u32 * 11 + 2);
-            if h % 9 == 0 {
+            if h.is_multiple_of(9) {
                 continue;
             }
             c.set(x, 0, z, [MOSS_D, MOSS, MOSS, MOSS_L][(h % 4) as usize]);
-            if h % 13 == 0 {
+            if h.is_multiple_of(13) {
                 c.set(x, 1, z, MOSS_L);
             }
         }
@@ -931,7 +931,7 @@ pub fn carpet_sprites() -> Vec<(&'static str, Vec<Voxel>)> {
                         seam
                     } else if (x + z) % 2 == 0 {
                         base
-                    } else if hash(x as u32 * 5 + i as u32, z as u32 * 3 + 1) % 7 == 0 {
+                    } else if hash(x as u32 * 5 + i as u32, z as u32 * 3 + 1).is_multiple_of(7) {
                         fluff
                     } else {
                         mix(base, dark, 0.28)

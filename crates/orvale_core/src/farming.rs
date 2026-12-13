@@ -187,7 +187,7 @@ pub fn bloom(centre: [i32; 3], tick: u64, nonce: u64) -> Vec<([i32; 2], &'static
             let h = crate::crops::hash(x, y, z, t, 0xB1 + i);
             let dx = (h % span) as i32 - BLOOM_REACH;
             let dz = ((h >> 8) % span) as i32 - BLOOM_REACH;
-            let pick = if (h >> 16) % 4 == 0 {
+            let pick = if (h >> 16).is_multiple_of(4) {
                 (h >> 24) as usize % names.len()
             } else {
                 lead

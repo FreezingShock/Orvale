@@ -969,8 +969,8 @@ mod tests {
             let (a, b): (&[Move], &[Move]) = (set, set);
             assert!(std::ptr::eq(a.as_ptr(), b.as_ptr()), "{name}");
         }
-        assert!(std::ptr::eq(SLAM.as_ptr(), (&SLAM[..]).as_ptr()));
-        assert!(std::ptr::eq(GUARD.as_ptr(), (&GUARD[..]).as_ptr()));
+        assert!(std::ptr::eq(SLAM.as_ptr(), SLAM[..].as_ptr()));
+        assert!(std::ptr::eq(GUARD.as_ptr(), GUARD[..].as_ptr()));
     }
 
     fn all() -> Vec<(&'static str, &'static [Move])> {

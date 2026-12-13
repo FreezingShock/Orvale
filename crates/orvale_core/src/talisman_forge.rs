@@ -451,16 +451,6 @@ fn circle_sd(x: f32, y: f32, cx: f32, cy: f32, r: f32) -> f32 {
     ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() - r
 }
 
-/// A regular polygon with `n` corners, radius `r`, first corner at angle `a0`.
-fn ngon(n: usize, r: f32, a0: f32) -> Vec<(f32, f32)> {
-    (0..n)
-        .map(|i| {
-            let a = a0 + i as f32 * std::f32::consts::TAU / n as f32;
-            (r * a.cos(), r * a.sin())
-        })
-        .collect()
-}
-
 /// A plate with depth, from a signed-distance function: a proud rim (5 cells thick), a stepped lip inside it (3
 /// thick) and a recessed face (2 thick), so the glyph stands out of a real bowl. `rough` chips the rim.
 fn plate(b: &mut Build, sd: impl Fn(f32, f32) -> f32, metal: Ramp, face: Ramp, rough: bool) {

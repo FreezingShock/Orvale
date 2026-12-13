@@ -186,7 +186,7 @@ fn sheep(f: Fleece, shorn: bool) -> Rig {
                     }
                     let rgb = if y == 6 {
                         SKIN_DARK
-                    } else if y == 10 && speck(x, y, z, 0x57B) % 4 == 0 {
+                    } else if y == 10 && speck(x, y, z, 0x57B).is_multiple_of(4) {
                         t[0]
                     } else {
                         SKIN
