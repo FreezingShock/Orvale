@@ -70,6 +70,11 @@ every lake. `memory/decisions/2026/2026-12-07-drainage-rivers.md` has the causes
   node's ground, at most `Site::cap` under it (4 in lowlands, about 22 in mountains, up to 60 in dry high country).
   The river below always stays lower, so water never runs uphill. A steep wet stretch steps down in pools with falls of
   up to 6 (`seg_level`, `FALL_STEP`).
+- Water never stands over a lower valley's floor (13 Dec 2026, `memory/decisions/2026/2026-12-13-river-floor-cap.md`):
+  `landform::river_under` caps a channel's level and lip at the valley floor under the column minus `BANK`. Where
+  another river's valley has cut the land under a stream, the stream comes down to that floor in small steps along
+  the valley side instead of standing in a tall column held up by stone banks. `TERRANE_RIVER_CAP=off` restores the old
+  levels. Falls only come from real height differences; no stream is raised on purpose.
 - Valleys: every segment, wet or dry, has a floor at its bed plus a bank, flat across a plain that widens in the
   lowlands, then rising `Site::wall` per block (0.6 to 2.7, steepest in dry country). `sample` returns the lowest floor
   and `landform::carve_valley` cuts the land down to it with a rounded rim (`VALLEY_ROUND`), never taking dry land under
