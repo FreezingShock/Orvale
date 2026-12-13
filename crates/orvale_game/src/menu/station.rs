@@ -699,7 +699,11 @@ fn table(
                 }
                 hud.station_note = Some((text, theme::GLOW, 0.0));
                 hud.enchant_bursts.push((rgb, done.surged));
-                hud.cues.push(Event::EnchantApply);
+                hud.cues.push(if book {
+                    Event::BookBind
+                } else {
+                    Event::EnchantApply
+                });
             }
             Err(e) => {
                 let why = match e {

@@ -242,6 +242,31 @@ pub fn reforge(prefix: &super::reforge::Prefix, parts: &[crate::stats::Part]) ->
     out
 }
 
+/// A family's display name, worded like the items in it: `crest_combat` reads "Combat Crest", `sigil_speed` "Speed
+/// Sigil", `crest_general` "Hearth Crest" (the General crest is the Hearth Crest).
+fn family_name(family: &str) -> String {
+    let (rest, suffix) = match family.split_once('_') {
+        Some(("crest", rest)) => (
+            if rest == "general" { "hearth" } else { rest },
+            Some("crest"),
+        ),
+        Some(("sigil", rest)) => (rest, Some("sigil")),
+        _ => (family, None),
+    };
+    let mut out = String::new();
+    for w in rest.split('_').chain(suffix) {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        let mut cs = w.chars();
+        if let Some(f) = cs.next() {
+            out.extend(f.to_uppercase());
+            out.push_str(cs.as_str());
+        }
+    }
+    out
+}
+
 /// A talisman's family section: the rank in pips, the one-line rule, and where it counts from.
 pub fn talisman(t: &super::talisman::Talisman) -> Vec<Block> {
     let ranks = super::talisman::ALL
@@ -249,18 +274,7 @@ pub fn talisman(t: &super::talisman::Talisman) -> Vec<Block> {
         .filter(|x| x.family == t.family)
         .count()
         .max(1) as u8;
-    let family = t.family.replace('_', " ");
-    let mut name = String::new();
-    for (i, w) in family.split(' ').enumerate() {
-        if i > 0 {
-            name.push(' ');
-        }
-        let mut cs = w.chars();
-        if let Some(f) = cs.next() {
-            name.extend(f.to_uppercase());
-            name.push_str(cs.as_str());
-        }
-    }
+    let name = family_name(&t.family);
     let green = Chat::Green.rgb();
     let mut out = vec![title(format!("Family: {name}"), Chat::Blue.rgb())];
     if ranks > 1 {
@@ -271,9 +285,11 @@ pub fn talisman(t: &super::talisman::Talisman) -> Vec<Block> {
             rgb: Chat::Blue.rgb(),
         });
     }
-    out.push(text(
-        "&7Only your best rank in the family counts. A duplicate counts once.",
-    ));
+    out.push(text(if ranks > 1 {
+        "&7Only your best rank in the family counts. A duplicate counts once."
+    } else {
+        "&7A duplicate counts once."
+    }));
     out.push(title("Counts from", Chat::DarkGray.rgb()));
     out.push(Block::Chips(vec![
         chip("Pouch", Some(GLYPH_CHECK), green),

@@ -225,7 +225,7 @@ pub fn back_rect(bar: Rect) -> Rect {
 
 /// Draws one slot's rarity in `look`, at `alpha`, on a cell `r` whose bevel is cut `cut`. The outside treatments sit in
 /// the gap between cells (BAR_GAP is 10), so neighbours never touch. Book-page slots call this too.
-pub fn paint_rarity(p: &Painter, r: Rect, cut: f32, rgb: Rgb, alpha: f32, look: RarityLook) {
+pub fn paint_rarity(p: &Painter, r: Rect, _cut: f32, rgb: Rgb, alpha: f32, look: RarityLook) {
     match look {
         RarityLook::Underglow => {
             // Five bands from the foot of the well, each fainter than the one below, so the glow steps up like pixels.

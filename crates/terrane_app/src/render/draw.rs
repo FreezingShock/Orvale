@@ -420,7 +420,7 @@ impl Gpu {
             if self.cull_mode == gpu_cull::Mode::Off {
                 None
             } else {
-                Some(&frustum)
+                Some(frustum)
             },
             [g.cam[0], g.cam[1], g.cam[2]],
         );
