@@ -18,3 +18,8 @@
 
 ## Next
 - Enchanting table UI feel.
+
+## Enchanting table feel (same PR)
+- Made: table plays its open knock (Event::TableOpen from hud::use_block); offer description renders its colour tags via hud_tip::tagged_galley instead of raw "&7" codes. Script enchant_table_xp.input.
+- Verified: headless scripted run, Enchant returns Ok and spends levels; shots in /mnt/project-files/xp-system/.
+- Not verified: GPU look, sound by ear.

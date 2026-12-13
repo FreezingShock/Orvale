@@ -770,6 +770,8 @@ impl Hud {
         } else {
             self.station = Some(station);
             self.container_at = None;
+            // A wooden knock as the block's menu comes up.
+            self.cues.push(orvale_core::sound::Event::TableOpen);
             self.open_station_face()
         };
         Some(opened)

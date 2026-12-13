@@ -557,12 +557,7 @@ fn table(
     }
     let offer = &offers[hud.station_row];
     let mut y = y + rows_room.min(offers.len()) as f32 * (row_h + 4.0) + 6.0;
-    let galley = p.layout(
-        offer.desc.clone(),
-        body(14.0),
-        colour(theme::FAINT),
-        col.width(),
-    );
+    let galley = crate::hud_tip::tagged_galley(p, &offer.desc, 14.0, col.width(), theme::FAINT);
     let h = galley.size().y.min(48.0);
     p.galley(
         pos2(col.left(), y),
@@ -655,7 +650,8 @@ fn table(
             .map_or(0, |d| d.as_nanos() as u64);
         let roll =
             Rng::new(nanos ^ hud.station_rolls.wrapping_mul(0x9E37_79B9_7F4A_7C15)).below(100);
-        match station::enchant(profile, slot, offer.id, hud.station_level, roll) {
+        let result = station::enchant(profile, slot, offer.id, hud.station_level, roll);
+        match result {
             Ok(done) => {
                 let numeral = orvale_core::gameplay::enchant::numeral(done.level);
                 let text = if done.surged {
