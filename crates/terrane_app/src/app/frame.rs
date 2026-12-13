@@ -2566,6 +2566,53 @@ impl App {
             }
             return;
         }
+        if base == "mob_bow_stuck" {
+            // Arrows that struck: three in a zombie's body (they ride with it until it dies), one in a skeleton, and two
+            // fallen ones standing in the ground to be picked up.
+            let feet = floor_of(&self.collision, eye + fwd * 6.0 - right * 1.0);
+            if let Some(id) = self
+                .creatures
+                .summon(Kind::Zombie, feet.to_array(), Fleece::Cream)
+            {
+                self.creatures
+                    .pose_hostile_for_capture(id, facing(0.6), true, 0.0, 0.0);
+                for (d, lift, side) in [
+                    (right + fwd * 0.25, 0.62_f32, 0.12_f32),
+                    (right - Vec3::Y * 0.15, 0.45, -0.15),
+                    (right + fwd * 0.4 - Vec3::Y * 0.3, 0.8, 0.05),
+                ] {
+                    self.creatures.arrow_in_creature_for_capture(
+                        id,
+                        d.normalize().to_array(),
+                        lift,
+                        side,
+                    );
+                }
+            }
+            let feet = floor_of(&self.collision, eye + fwd * 7.5 + right * 2.4);
+            if let Some(id) = self
+                .creatures
+                .summon(Kind::Skeleton, feet.to_array(), Fleece::Cream)
+            {
+                self.creatures
+                    .pose_hostile_for_capture(id, facing(0.0), true, 0.0, 0.0);
+                self.creatures.arrow_in_creature_for_capture(
+                    id,
+                    (-right + fwd * 0.2).normalize().to_array(),
+                    0.62,
+                    0.0,
+                );
+            }
+            for (ahead, across) in [(3.6_f32, 0.6_f32), (4.4, -1.5)] {
+                let at =
+                    floor_of(&self.collision, eye + fwd * ahead + right * across) + Vec3::Y * 0.2;
+                self.creatures.stuck_arrow_for_capture(
+                    at.to_array(),
+                    (fwd - Vec3::Y * 0.9).normalize().to_array(),
+                );
+            }
+            return;
+        }
         if base == "mob_bow" {
             // The player's three draw stages in the air side by side (low, medium, full: the full draw flies flattest
             // and furthest), each with its trail, a zombie they are loosed at, and one arrow standing in the ground to

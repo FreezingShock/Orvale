@@ -784,6 +784,13 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Holding grass, a cobble block and the axe from hotbar key 1, west of the plaza tree.
             // `hand_hold_<item>` holds any catalogue item on hotbar key 1 (see `demo_hold`).
             // `grip_<class>_<A|B|C>` holds the class's item at the same spot, with that pick (see hud::model::grip_preset).
+            // The bow's draw and release strips look out level, so the loosed arrow flies down the plaza instead of
+            // into the paving a step ahead.
+            bow if bow.starts_with("hand_hold_oak_bow__bow_s") => (
+                Vec3::new(-5.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.04,
+            ),
             hold if hold.starts_with("hand_hold_") || hold.starts_with("grip_") => (
                 Vec3::new(-5.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
@@ -888,7 +895,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // `TERRANE_MOB_LOD=0` draws them on the coarse model, to judge it up close.
             // Zombies and skeletons, posed mid-attack with an arrow in the air; add `+night` for the night.
             "mob_hostiles" | "mob_fight" | "mob_poses" | "mob_damage_numbers" | "mob_bow"
-            | "mob_bow_side" => (
+            | "mob_bow_side" | "mob_bow_stuck" => (
                 Vec3::new(0.0, ground + 2.2, -16.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.06,

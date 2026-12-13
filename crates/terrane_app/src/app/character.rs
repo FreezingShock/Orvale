@@ -761,6 +761,7 @@ impl App {
                 _ => (name.as_str(), None),
             };
             self.character.bow.snap_pull = 1.0;
+            self.character.bow.shot_stage = 2;
             self.character.bow.snap_pin = rel.filter(|n| *n > 0).map(|n| n as f32 / 100.0);
             let (head, t) = crate::hud::model::split_swing(name);
             if let Some((set, step)) = crate::hud::model::split_move(head).1 {
@@ -905,7 +906,7 @@ impl App {
                     if let Some(stack) = s.holds.as_ref() {
                         let model = self.character.model_worn(s.kind, s.armour);
                         let arm = model.joints(&pose, feet)[terrane_core::anim::FORE_R];
-                        crate::hud::model::draw_held(
+                        let m = crate::hud::model::draw_held(
                             &mut frame,
                             stack,
                             arm,
@@ -915,6 +916,10 @@ impl App {
                             0.0,
                             &s.beat,
                         );
+                        // A held bow shows its string and arrow as far drawn as the pose's arm.
+                        if let Some(nock) = showcase_nock(stack, s.moving) {
+                            crate::hud::model::draw_nock(&mut frame, m, false, &nock);
+                        }
                     }
                     if !high {
                         frame.blob(Vec3::new(feet.x, ground, feet.z), 0.55, 0.45);
@@ -1481,6 +1486,25 @@ pub(crate) struct Shown {
     moving: f32,
 }
 
+/// The string and nocked arrow of a bow held by a showcase figure, drawn as far as `share` of the draw move.
+fn showcase_nock(
+    stack: &orvale_core::gameplay::inventory::Stack,
+    share: f32,
+) -> Option<Vec<orvale_core::item_look::Piece>> {
+    let orvale_core::gameplay::inventory::Stack::Gear(g) = stack else {
+        return None;
+    };
+    let def = bow::def(g.item)?;
+    let pull = (share / 0.9).clamp(0.0, 1.0);
+    Some(orvale_core::item_forge::bow_string(
+        &def.look,
+        bow::FLINT_ARROW.head,
+        pull,
+        ((share - 0.9) / 0.1).clamp(0.0, 1.0),
+        share > 0.05,
+    ))
+}
+
 /// A sword ability capture name, `ability_<name>_<pct>` (`ability_cleave_50`), as the ability and the share of its move
 /// to freeze at. Without `_<pct>` it is half way.
 pub(crate) fn ability_shot(name: &str) -> Option<(&'static abilities::Ability, f32)> {
@@ -1852,6 +1876,11 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
         // the camera, each frozen at a later share of one keyed move (see `orvale_core::combat_moves::named`), holding
         // the move's item. Read left to right: wind-up, strike, hit, follow-through, recovery.
         n if n.starts_with("combat_") => {
+            // `_side` on the end turns the row side-on to the camera (the bow's draw reads from there).
+            let (n, side) = match n.strip_suffix("_side") {
+                Some(head) => (head, true),
+                None => (n, false),
+            };
             // `_kN` on the end shows only the Nth figure of the row, close up.
             let (n, only) = match n.rsplit_once("_k") {
                 Some((head, k)) => (head, k.parse::<usize>().ok()),
@@ -1879,7 +1908,12 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                 shares = vec![*shares.get(k)?];
             }
             let dist = if only.is_some() { 3.4 } else { 4.6 };
-            let facing = (toward - 0.75).rem_euclid(std::f32::consts::TAU);
+            let turn = if side {
+                std::f32::consts::FRAC_PI_2
+            } else {
+                0.75
+            };
+            let facing = (toward - turn).rem_euclid(std::f32::consts::TAU);
             let stack = orvale_core::gameplay::creative::stack_for(&format!("orvale:{item}"), 1);
             Some(
                 row(dist, shares.len(), 1.75)
@@ -3517,6 +3551,8 @@ pub(crate) struct Draw {
     snap_pull: f32,
     /// A capture pins the snap at this many seconds.
     snap_pin: Option<f32>,
+    /// The 0-based stage of the last arrow loosed (how fast it slides off the string).
+    shot_stage: usize,
     /// The nocked arrow's tail and head in world blocks, as last drawn; a loosed arrow starts exactly there.
     pub(crate) nock_world: Option<([f32; 3], [f32; 3])>,
 }
@@ -3589,23 +3625,29 @@ impl App {
         pinned: Option<f32>,
     ) -> Option<Vec<orvale_core::item_look::Piece>> {
         let def = self.held_bow()?;
-        let (pull, full, nocked) = self.nock_state(def, pinned);
-        let head = self
-            .character
-            .bow
+        let b = &self.character.bow;
+        let head = b
             .loaded
             .or_else(|| bow::ARROWS.first())
             .map_or(bow::FLINT_ARROW.head, |a| a.head);
-        let mut pieces = orvale_core::item_forge::bow_string(&def.look, head, pull, full, nocked);
-        // At full draw the string and arrow tremble a little (sideways to the arrow, a fraction of a voxel).
-        if full >= 1.0 {
-            let shake = 0.14 * (self.character.time * 63.0).sin();
-            for p in &mut pieces {
-                p.min[1] += shake;
-                p.max[1] += shake;
+        // Just after the release the arrow is still the hand's: it slides off the string at the shot's speed (in the
+        // bow's cells: one arrow length is 16) until the flying arrow takes over (`arrow::HANDOFF`).
+        if let Some(t) = b.snap_pin.or(b.snap) {
+            if t < orvale_core::creatures::arrow::HANDOFF {
+                let (pull, _, _) = self.nock_state(def, pinned);
+                let speed = def.stages[b.shot_stage.min(2)].speed;
+                let slide = speed * t / orvale_core::creatures::arrow::RIG_LENGTH * 16.0;
+                return Some(orvale_core::item_forge::bow_loosed(
+                    &def.look, head, pull, slide,
+                ));
             }
         }
-        Some(pieces)
+        let (pull, full, nocked) = self.nock_state(def, pinned);
+        // The full-draw tremble moves the whole bow with its arrow (`bow::tremble`, through the bow's kick), never the
+        // string alone.
+        Some(orvale_core::item_forge::bow_string(
+            &def.look, head, pull, full, nocked,
+        ))
     }
 
     /// How many arrows the bag holds of the kind a drawn bow would loose (for the reticle's count).
@@ -3729,6 +3771,7 @@ impl App {
         if let Some(l) = look {
             a = a.leaving(l);
         }
+        self.character.bow.shot_stage = stage;
         self.creatures.shoot(a);
         self.character.bow.snap = Some(0.0);
         self.character.bow.cool = bow::RECOVER;
@@ -3741,6 +3784,11 @@ impl App {
     /// One frame of the draw: it grows while the button is held, slows the walk, and ends if the bow is put away, a
     /// menu opens or the player can no longer act. Stage steps give a glint at the bow. Also picks up arrows walked over.
     pub(super) fn bow_frame(&mut self, dt: f32) {
+        // A capture pins the hold time, so its frames show the same sway each run.
+        let sway = match (self.character.bow.held, self.held_bow()) {
+            (Some(t), Some(def)) => bow::tremble(def, t),
+            _ => [0.0; 3],
+        };
         let ch = &mut self.character.bow;
         ch.cool = (ch.cool - dt).max(0.0);
         ch.nag = (ch.nag - dt).max(0.0);
@@ -3750,7 +3798,7 @@ impl App {
         }
         // Recoil: the bow jolts back toward the player and settles.
         let kick = ch.snap.map_or(0.0, |t| 0.05 * (-t * 14.0).exp());
-        crate::hud::model::set_bow_kick([0.0, 0.0, kick]);
+        crate::hud::model::set_bow_kick([sway[0], sway[1], kick + sway[2]]);
         if ch.queued && ch.cool <= 0.0 {
             ch.queued = false;
             self.bow_press();

@@ -436,9 +436,31 @@ pub fn bow_string(
     full: f32,
     nocked: bool,
 ) -> Vec<Piece> {
+    let nock = nock_x(pull, full);
+    let mut out = string_at(look, nock);
+    if nocked {
+        out.extend(arrow_at(look, head, nock.round(), 0.0));
+    }
+    out
+}
+
+/// Where the string's nock sits along the bow's x axis (cells) at `pull` and `full`.
+fn nock_x(pull: f32, full: f32) -> f32 {
+    13.0 + 5.0 * pull.clamp(-0.5, 1.0) + 3.0 * full.clamp(0.0, 1.0)
+}
+
+/// The moment after the release: the string springing at `pull` (it rings past rest, so it may be negative) and the
+/// arrow that was on it sliding off toward the belly, `slide` cells past where it sat at full draw. The arrow is the
+/// same voxels as the nocked one, so the hand shows it leaving the bow before the flying arrow takes over.
+pub fn bow_loosed(look: &crate::bow::BowLook, head: [u8; 3], pull: f32, slide: f32) -> Vec<Piece> {
+    let mut out = string_at(look, nock_x(pull, 0.0));
+    out.extend(arrow_at(look, head, nock_x(1.0, 1.0).round(), slide));
+    out
+}
+
+/// The string from each tip to the nock at `nock` (cells along x).
+fn string_at(look: &crate::bow::BowLook, nock: f32) -> Vec<Piece> {
     let (_, c) = bow_raw(look);
-    let pull = pull.clamp(-0.5, 1.0);
-    let nock = 13.0 + 5.0 * pull + 3.0 * full.clamp(0.0, 1.0);
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     let mut put = |at: [i32; 3], rgb: Rgb, out: &mut Vec<Piece>| {
@@ -466,23 +488,38 @@ pub fn bow_string(
             );
         }
     }
-    if nocked {
-        let rows = ARROW.len() as i32;
-        for (row, line) in ARROW.iter().enumerate() {
-            for (px, ch) in line.bytes().enumerate() {
-                let rgb = match ch {
-                    // Nocked in the hand the head is one tip voxel (the full barb filled the view).
-                    b'M' if px == 7 && row == 0 => head,
-                    b'M' if px == 7 => [0xB2, 0x7E, 0x4A],
-                    b'M' => continue,
-                    b'H' => [0xB2, 0x7E, 0x4A],
-                    b'W' => [0xD8, 0x5E, 0x50],
-                    _ => continue,
-                };
-                let x = nock.round() as i32 - (rows - 1) + row as i32;
-                let y = 8 + 7 - px as i32;
-                put([x, y, 0], rgb, &mut out);
-            }
+    out
+}
+
+/// The nocked arrow with its nock at cell `nock` along x, moved `slide` cells toward the belly (-x).
+fn arrow_at(look: &crate::bow::BowLook, head: [u8; 3], nock: f32, slide: f32) -> Vec<Piece> {
+    let (_, c) = bow_raw(look);
+    let rows = ARROW.len() as i32;
+    let mut out = Vec::new();
+    for (row, line) in ARROW.iter().enumerate() {
+        for (px, ch) in line.bytes().enumerate() {
+            let rgb = match ch {
+                // Nocked in the hand the head is one tip voxel (the full barb filled the view).
+                b'M' if px == 7 && row == 0 => head,
+                b'M' if px == 7 => [0xB2, 0x7E, 0x4A],
+                b'M' => continue,
+                b'H' => [0xB2, 0x7E, 0x4A],
+                b'W' => [0xD8, 0x5E, 0x50],
+                _ => continue,
+            };
+            let x = nock as i32 - (rows - 1) + row as i32;
+            let y = 8 + 7 - px as i32;
+            let mut p = shifted(
+                vox_piece(&Vox {
+                    at: [x, y, 0],
+                    rgb,
+                    glow: false,
+                }),
+                c,
+            );
+            p.min[0] -= slide * CELL;
+            p.max[0] -= slide * CELL;
+            out.push(p);
         }
     }
     out
