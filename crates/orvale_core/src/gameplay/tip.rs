@@ -289,6 +289,14 @@ fn material_lines(key: &str) -> Vec<String> {
     if super::super::bow::arrow_def(key).is_some() {
         return vec!["&7Ammo for any bow.".to_string()];
     }
+    let k = key.strip_prefix("orvale:").unwrap_or(key);
+    // Food is an item for now: nothing eats it. Say so, and say how to cook the raw kind.
+    if k.starts_with("raw_") {
+        return vec!["&7Smelt it in a furnace to cook it.".to_string()];
+    }
+    if k.starts_with("cooked_") {
+        return vec!["&7Cooked through. Nothing eats it yet.".to_string()];
+    }
     Vec::new()
 }
 
@@ -630,5 +638,26 @@ mod wording_tests {
                 "{text}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod food_tests {
+    use super::*;
+
+    #[test]
+    fn raw_and_cooked_food_have_a_line() {
+        let raw = content(&Stack::Material {
+            key: "orvale:raw_venison",
+            count: 1,
+        })
+        .unwrap();
+        let cooked = content(&Stack::Material {
+            key: "orvale:cooked_carp",
+            count: 1,
+        })
+        .unwrap();
+        assert_eq!(raw.lines.len(), 1);
+        assert_eq!(cooked.lines.len(), 1);
     }
 }

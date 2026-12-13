@@ -15,8 +15,8 @@ Read for wording, tags, footers and sections. Not seen on a GPU; the painters we
 
 ## Open, not fixed (needs Nate or a thread that owns the file)
 
-1. Oak Axe (CHOP tag, no "Faster on" line) beside Wood Axe (WOOD tag, "Faster on wood blocks: 2x"): two items for one job.
-2. Food and fish have no tooltip text at all (no "cannot be eaten yet" or "Cook it in a furnace"). Venison and rabbit are items only by Nate's pick, so a one-line hint would be honest.
+1. Oak Axe (a Chop-action item wired into the parked press system, ChopPower and ~30 test sites; it breaks nothing, see `breaking.rs`) beside Wood Axe (the real break tool). Not unified yet: needs the press system decision first.
+2. Done in this PR: raw food says how to cook it, cooked food says nothing eats it yet.
 3. Spears show Reach as a stat but no line says "first poke reaches further"; swords and spears read the same.
 4. The Enchanted Book hint has no key pill while the station hints say RIGHT CLICK. Beds use the same plain hint, so left as is.
 5. Dyes, Hide, Antler, Bone Meal have no lore or use line. Wait for the bestiary and dye threads (PRs #1294, #1297 add more materials; they fall back to their family tag until they add a `material_tag` row).
