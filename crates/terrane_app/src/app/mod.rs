@@ -344,6 +344,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
     let on_battery = crate::power::on_battery();
+    crate::thread_priority::install();
     let (to_world, from_world, world_thread, map_link, backlog) = worker::start_world(
         seed,
         view,

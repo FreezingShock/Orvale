@@ -144,7 +144,8 @@ const BIOMES: [Biome; 11] = [
 ];
 
 /// `=off` toggles that change generated columns (`generator_version`).
-const WORLD_TOGGLES: [&str; 5] = [
+const WORLD_TOGGLES: [&str; 6] = [
+    "TERRANE_SPRING_TAPER",
     "TERRANE_DELTA_OPEN",
     "TERRANE_MOUNTAIN_KNOLLS",
     "TERRANE_RIVER_CAP",

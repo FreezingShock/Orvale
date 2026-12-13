@@ -269,6 +269,7 @@ pub(crate) fn start_world(
     let thread = std::thread::Builder::new()
         .name("world".into())
         .spawn(move || {
+            crate::thread_priority::lower_if_enabled();
             worker(
                 seed,
                 view,

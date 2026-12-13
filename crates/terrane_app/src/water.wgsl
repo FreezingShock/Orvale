@@ -637,15 +637,8 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     if (fs > 0.01 && wat.t.w > 0.5) {
         streak_w = flow_streaks(in.world.xz, fdir, fs, t, surf_d, field);
     }
-    // Wave crests on still water: two slow swells, lighter where both ride high, stepped on the texel grid.
-    // Only on still tops within 90 blocks (beyond, a crest is under a pixel and reads as noise).
-    // They give way to the current as it strengthens, the other side of the same fade.
-    if (top > 0.5 && fs < 0.99 && surf_d < 90.0) {
-        let cq = floor(in.world.xz * 16.0) / 16.0;
-        let swell = cos(dot(cq, vec2<f32>(0.21, 0.13)) + t * 0.9) * cos(dot(cq, vec2<f32>(-0.09, 0.27)) + t * 0.7);
-        let crest = smoothstep(0.55, 0.9, swell) * 0.07 * (1.0 - smoothstep(60.0, 90.0, surf_d)) * (1.0 - fs);
-        c += vec3<f32>(0.85, 0.95, 1.0) * crest * max(light, 0.3);
-    }
+    // (No wave-crest blobs here: two crossed cosines drew a lattice of soft round pale spots on open water, from above
+    // a field of blurry dots. The glare cells and the rain rings are the surface's only still-water detail.)
     // The shore lines belong to flat water; on a ramp the shares' gradient solve degenerates into speckle.
     let flat = 1.0 - smoothstep(0.04, 0.1, tilt);
     let streaks_on = wat.t.w > 0.5;

@@ -11,6 +11,7 @@
 pub mod actor;
 pub mod skin;
 pub mod gpu_particles;
+pub mod thread_priority;
 pub mod app;
 pub mod block_art;
 pub mod capture;

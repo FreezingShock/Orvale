@@ -67,6 +67,7 @@ pub fn view(
         }
     }
     profile.pouch = Pouch::Talismans;
+    profile.sync_talisman_room();
     let bag = &profile.talismans;
     capacity_pill(ui, inner, hud, "BAG", bag.len(), bag.capacity(), cas.at(0));
     body(ui, inner, hud, profile, &cas);

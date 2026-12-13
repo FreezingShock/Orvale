@@ -299,6 +299,36 @@ impl App {
             self.close_pack();
             return;
         }
+        // With the switcher open the keys steer it: 1 to 4 pick a card, the arrows step, Enter or Space apply at once.
+        if self.switcher.open && !repeat {
+            let n = self.switcher.count();
+            let pick = match code {
+                KeyCode::Digit1 | KeyCode::Numpad1 => Some(0),
+                KeyCode::Digit2 | KeyCode::Numpad2 => Some(1),
+                KeyCode::Digit3 | KeyCode::Numpad3 => Some(2),
+                KeyCode::Digit4 | KeyCode::Numpad4 => Some(3),
+                _ => None,
+            };
+            if let Some(k) = pick.filter(|&k| k < n) {
+                self.switcher.select(k);
+                return;
+            }
+            match code {
+                KeyCode::ArrowRight | KeyCode::ArrowDown => {
+                    self.switcher.step_sel(1);
+                    return;
+                }
+                KeyCode::ArrowLeft | KeyCode::ArrowUp => {
+                    self.switcher.step_sel(-1);
+                    return;
+                }
+                KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => {
+                    self.switcher.confirm();
+                    return;
+                }
+                _ => {}
+            }
+        }
         if !repeat && !self.game.menu_open() && !self.switcher.open {
             if let Some(slot) = action.and_then(Action::hotbar_slot) {
                 self.profile.hotbar.select(slot);
@@ -390,7 +420,12 @@ impl App {
             self.buttons.pinned = !self.buttons.pinned;
         }
         if is(Action::Mode) && !repeat && !self.game.menu_open() {
-            self.switcher.press(self.mode.mode());
+            // Shift with the key goes back a card.
+            if mods.shift {
+                self.switcher.press_back(self.mode.mode());
+            } else {
+                self.switcher.press(self.mode.mode());
+            }
         }
         // Spectator is first person only: there is no body for the other views to orbit.
         if is(Action::View)
@@ -737,6 +772,7 @@ impl App {
                 self.grab(false);
             }
             crate::game::HudAct::Map => self.open_map(),
+            crate::game::HudAct::Mode => self.switcher.press(self.mode.mode()),
         }
     }
 
@@ -776,6 +812,11 @@ impl App {
             MouseScrollDelta::LineDelta(_, y) => y,
             MouseScrollDelta::PixelDelta(p) => p.y as f32,
         };
+        // The open switcher steps a card a notch: up or left goes back, down or right goes forward.
+        if self.switcher.open && y != 0.0 {
+            self.switcher.step_sel(if y < 0.0 { 1 } else { -1 });
+            return;
+        }
         // The open world map zooms with the wheel: a pixel delta (trackpads) counts about 40 pixels a notch.
         if self.map.full.open {
             self.map.full.wheel += match delta {
