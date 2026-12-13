@@ -162,6 +162,8 @@ Perf and look A/B toggles:
 | `TERRANE_SWITCH_SEEDS=5,2026,99` | `seed.rs` | random | Random seed picks take the list in turn, for repeatable switch checks. |
 | `TERRANE_AO=off` | `app/frame.rs` | on | Flat lighting, for an A/B. |
 | `TERRANE_BLOCK_LIGHT=1` | `mesh.rs` | off | Baked block light in the vertex corners; the per-pixel lantern path stays the default. |
+| `TERRANE_SHAPE_AO=0` | `terrane_core/src/mesh.rs` | on | Turns off ambient occlusion on stairs (shaped faces) and the flat faces of slabs, to compare. Needs smooth lighting on to show. |
+| `TERRANE_PROP_AO=0` | `terrane_app/src/mesher.rs`, `terrane_props/src/fine.wgsl` | on | Turns off contact occlusion on model blocks drawn by the prop layer (trapdoors, signs, beds, doors, lanterns) where they touch a solid block. |
 | `TERRANE_BLOCK_ART_FAST=1` | `block_art.rs` | off | Pruned Voronoi search in the block patterns. Same pixels. |
 | `TERRANE_LAMP_FADE=0` | `render/mod.rs` | fade | Lantern light snaps on and off (old behaviour). |
 | `TERRANE_LAMP_FAR=0` | `mesh.rs` | on | Only the finest level's lanterns light the world (old rule). |

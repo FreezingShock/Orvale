@@ -32,6 +32,10 @@ pub struct ShapeFace {
     pub at: u8,
     pub rect: [u8; 4],
     pub block: BlockId,
+    /// Occlusion key of the cell face this rectangle lies on (the same two bits per corner as a quad's bits 48-55,
+    /// corner order `ca + 2 cb`). `0xFF` is fully open. The expander reads a rectangle's corners off it by
+    /// bilinear weights, so a stair's tread darkens where it meets a wall.
+    pub ao: u8,
 }
 
 pub struct Mesh {
@@ -120,6 +124,12 @@ fn coincident(
     })
 }
 
+/// Whether stairs and slabs take ambient occlusion (the default). `TERRANE_SHAPE_AO=0` turns it off, to compare.
+fn shape_ao_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_SHAPE_AO").map_or(true, |v| v.trim() != "0"))
+}
+
 /// The faces of every shaped block in the chunk (stairs and panes): one rectangle per box face. A box face on the cell's edge
 /// is dropped only when a whole cube covers it. Faces that meet another part of the same block stay.
 fn shaped_faces(p: &[BlockId], out: &mut Vec<ShapeFace>, glass: &mut Vec<ShapeFace>) {
@@ -165,17 +175,33 @@ fn shaped_faces(p: &[BlockId], out: &mut Vec<ShapeFace>, glass: &mut Vec<ShapeFa
                                     continue;
                                 }
                             }
-                            let dst = if is_translucent(b) {
-                                &mut *glass
+                            let translucent = is_translucent(b);
+                            let key = if translucent || !shape_ao_on() {
+                                0xFF
                             } else {
-                                &mut *out
+                                // A face on the cell's edge reads the layer outside it; a face inside the cell (a
+                                // step's tread) reads the cell's own layer, so walls beside it darken its corners.
+                                let ci = pidx(px as usize, py as usize, pz as usize);
+                                let step = STRIDE[d] as isize;
+                                let off = if at == outward {
+                                    if sign == 0 {
+                                        step
+                                    } else {
+                                        -step
+                                    }
+                                } else {
+                                    0
+                                };
+                                (ao(p, ci, off, STRIDE[u] as isize, STRIDE[v] as isize) >> 8) as u8
                             };
+                            let dst = if translucent { &mut *glass } else { &mut *out };
                             dst.push(ShapeFace {
                                 cell: [x as u8, y as u8, z as u8],
                                 face: (2 * d + sign) as u8,
                                 at,
                                 rect,
                                 block: b,
+                                ao: key,
                             });
                         }
                     }
@@ -215,8 +241,23 @@ fn slab_quads(p: &[BlockId], quads: &mut Vec<u64>, faces: &mut u32) {
                     if hidden {
                         continue;
                     }
+                    // Flat faces take occlusion from the neighbours around them; the sides stay open (a slab's
+                    // sides are cut at the half, which the cell's corner levels do not describe).
+                    let key = if d == 1 && shape_ao_on() {
+                        let ci = pidx(x + 1, y + 1, z + 1);
+                        let off = if inner {
+                            0
+                        } else if plus {
+                            STRIDE[1] as isize
+                        } else {
+                            -(STRIDE[1] as isize)
+                        };
+                        u64::from(ao(p, ci, off, STRIDE[2] as isize, STRIDE[0] as isize) >> 8)
+                    } else {
+                        0xFF
+                    };
                     let q = pack(x, y, z, 1, 1, face, id)
-                        | 0xFFu64 << 48
+                        | key << 48
                         | 1u64 << SLAB_BIT
                         | u64::from(top) << SLAB_TOP_BIT;
                     quads.push(q);
@@ -1010,6 +1051,39 @@ mod tests {
         let f = slab_faces(&mesh_padded(&p));
         assert_eq!(f.len(), 6);
         assert!(f.iter().all(|q| (q >> SLAB_TOP_BIT) & 1 == 1));
+    }
+
+    /// Occlusion levels of a slab quad's four corners, in corner order `ca + 2 cb`.
+    fn slab_levels(q: u64) -> [u8; 4] {
+        let key = (q >> 48) & 0xff;
+        [0, 1, 2, 3].map(|c| ((key >> (2 * c)) & 3) as u8)
+    }
+
+    #[test]
+    fn a_slabs_flat_faces_darken_beside_a_wall_and_a_lone_slab_stays_open() {
+        slabs_known();
+        let stone = Block::Stone as BlockId;
+        let top_of = |m: &Mesh| {
+            *slab_faces(m)
+                .iter()
+                .find(|q| (**q >> 28) & 7 == 2)
+                .expect("the slab's top face")
+        };
+        let mut p = vec![0 as BlockId; P * P * P];
+        p[pidx(5, 5, 5)] = LOW;
+        assert_eq!(
+            slab_levels(top_of(&mesh_padded(&p))),
+            [3; 4],
+            "a lone slab is open"
+        );
+        // A wall block in the slab's own layer, beside it: the cut top (inside the cell) takes shade on that side.
+        p[pidx(6, 5, 5)] = stone;
+        let lv = slab_levels(top_of(&mesh_padded(&p)));
+        assert!(lv.iter().any(|&l| l < 3), "the wall side darkens: {lv:?}");
+        assert!(
+            lv.iter().any(|&l| l == 3),
+            "the far side stays open: {lv:?}"
+        );
     }
 
     // A shaved block (tilled dirt): a full cell with its top at 15/16. Its faces are flagged like a slab's, the top

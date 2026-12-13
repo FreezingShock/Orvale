@@ -306,10 +306,10 @@ impl App {
                     // Each prop keeps its baked block light (None when block light is off). The seabed's props stay unlit.
                     let tagged = props
                         .into_iter()
-                        .zip(prop_light.into_iter().chain(std::iter::repeat(None)));
+                        .zip(prop_light.into_iter().chain(std::iter::repeat(0)));
                     let (sea, plants): (Vec<_>, Vec<_>) =
                         tagged.partition(|(q, _)| q.y <= terrane_core::SEA);
-                    let plant_light: std::collections::HashMap<[i32; 3], Option<u8>> =
+                    let plant_light: std::collections::HashMap<[i32; 3], u16> =
                         plants.iter().map(|(q, l)| ([q.x, q.y, q.z], *l)).collect();
                     let plants: Vec<_> = plants.into_iter().map(|(q, _)| q).collect();
                     let sea: Vec<_> = sea.into_iter().map(|(q, _)| q).collect();
