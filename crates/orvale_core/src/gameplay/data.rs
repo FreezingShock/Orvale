@@ -1463,6 +1463,12 @@ pub const ITEMS: &[ItemDef] = &[
             ("orvale:glow_steel_ingot", 1),
         ],
     ),
+    // The Hearth Mark: no recipe, Hearth Level hands it over.
+    talisman("orvale:hearth_mark_1", "Faded Hearth Mark", 1, &[]),
+    talisman("orvale:hearth_mark_2", "Lit Hearth Mark", 2, &[]),
+    talisman("orvale:hearth_mark_3", "Kindled Hearth Mark", 3, &[]),
+    talisman("orvale:hearth_mark_4", "Blazing Hearth Mark", 4, &[]),
+    talisman("orvale:hearth_mark_5", "Radiant Hearth Mark", 5, &[]),
     talisman(
         "orvale:pebble_cairn",
         "Pebble Cairn",

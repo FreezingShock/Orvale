@@ -841,6 +841,7 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
             stats::Source::Bestiary => "Bestiary",
             stats::Source::Reforge => "Reforge",
             stats::Source::Enchant => "Enchants",
+            stats::Source::Hearth => "Hearth Level",
             stats::Source::Collections => "Collections",
         };
         let c = plate::col(stats::source_colour(source), 1.0);

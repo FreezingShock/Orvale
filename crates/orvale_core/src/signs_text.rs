@@ -358,7 +358,10 @@ mod tests {
         // Missing file = no writing, not an error.
         assert_eq!(read(&dir).unwrap(), SignTexts::new());
         // An empty world encodes to a valid file that decodes empty.
-        assert_eq!(decode(&encode(&SignTexts::new())).unwrap(), SignTexts::new());
+        assert_eq!(
+            decode(&encode(&SignTexts::new())).unwrap(),
+            SignTexts::new()
+        );
         let mut s = SignTexts::new();
         set(&mut s, [5, 70, -9], text(["Hello", "", "", "bye"]));
         fs::write(dir.join(FILE), encode(&s)).unwrap();

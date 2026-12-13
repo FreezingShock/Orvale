@@ -227,7 +227,9 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
     if let Layer::Tool(super::action::Action::Fight) = def.layer {
         if crate::gameplay::weapons::kind_of(def.key) == crate::gameplay::weapons::Kind::Spear {
             let r = crate::gameplay::weapons::spear_reach(def.tier.max(1));
-            lines.push(format!("&7Held, it lengthens your Reach by &f+{r:.1}&7 blocks."));
+            lines.push(format!(
+                "&7Held, it lengthens your Reach by &f+{r:.1}&7 blocks."
+            ));
         }
     }
     if let Layer::Break(class) = def.layer {
@@ -660,7 +662,11 @@ mod wording_tests {
         let spear = Stack::Gear(Gear::new("orvale:iron_spear"));
         assert_eq!(kind::line(&spear), "RARE SPEAR");
         let c = content(&spear).unwrap();
-        assert!(c.lines.iter().any(|l| l.contains("Reach by")), "{:?}", c.lines);
+        assert!(
+            c.lines.iter().any(|l| l.contains("Reach by")),
+            "{:?}",
+            c.lines
+        );
         let tip = super::material_lines("orvale:red_tipped_arrow");
         assert!(tip.iter().any(|l| l.contains("Red")), "{tip:?}");
         let bow = content(&Stack::Gear(Gear::new("orvale:oak_bow"))).unwrap();
