@@ -459,6 +459,8 @@ pub enum Source {
     Enchant,
     /// The companion at your side (`gameplay/companion.rs`).
     Companion,
+    /// Bestiary milestones (`gameplay/bestiary.rs`).
+    Bestiary,
 }
 
 /// One part of a piece's stat: the stat, where it comes from, its value, and the label a tooltip shows for it.
@@ -598,6 +600,14 @@ pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
     if companion != 0.0 {
         parts.push((Source::Companion, companion));
     }
+    let bestiary: f32 = bestiary_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat)
+        .map(|part| part.value)
+        .sum();
+    if bestiary != 0.0 {
+        parts.push((Source::Bestiary, bestiary));
+    }
     parts
 }
 
@@ -611,6 +621,7 @@ pub fn source_colour(source: Source) -> [u8; 3] {
         Source::Talisman => [120, 230, 160],
         Source::Enchant => [100, 110, 255],
         Source::Companion => [255, 150, 110],
+        Source::Bestiary => [220, 90, 90],
     }
 }
 
@@ -1037,6 +1048,20 @@ pub fn companion_parts(profile: &Profile) -> Vec<Part> {
         .collect()
 }
 
+/// The parts the Bestiary's milestones add: their Health, as `Source::Bestiary`.
+pub fn bestiary_parts(profile: &Profile) -> Vec<Part> {
+    let health = profile.bestiary.health();
+    if health == 0 {
+        return Vec::new();
+    }
+    vec![Part {
+        stat: Stat::Health,
+        source: Source::Bestiary,
+        value: health as f32,
+        label: "Bestiary".to_string(),
+    }]
+}
+
 /// The set bonus this profile gets for one stat: each set's rows, once enough of its pieces are worn.
 fn set_bonus_total(profile: &Profile, stat: Stat) -> f32 {
     let mut counts: Vec<(&str, u8)> = Vec::new();
@@ -1069,6 +1094,7 @@ pub fn totals(profile: &Profile) -> Totals {
         .into_iter()
         .chain(talisman_parts(profile))
         .chain(companion_parts(profile))
+        .chain(bestiary_parts(profile))
     {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
             values[i] += part.value;
