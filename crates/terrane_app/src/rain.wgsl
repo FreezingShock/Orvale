@@ -84,6 +84,10 @@ fn fs_rain(in: RainOut) -> @location(0) vec4<f32> {
             let hk = fract(hc * 17.31 + fk * 0.618);
             if (hk > 0.25 + rain * 0.75) { continue; }
             let lane = 0.12 + 0.76 * fract(hk * 9.7 + 0.13);
+            // Most of a quad is empty air between the lanes: skip the streak's maths unless this pixel is near it.
+            // (The line below is 0 from `w + px` out, so this changes nothing in the picture.)
+            let w = max(0.010, px * 0.55);
+            if (abs(in.uv.x - lane) >= w + px) { continue; }
             let speed = 14.0 + 6.0 * fract(hk * 5.3);
             let spacing = 4.5 + 3.0 * fract(hk * 3.1);
             let len = 0.7 + 0.6 * fract(hk * 7.9);
@@ -92,7 +96,6 @@ fn fs_rain(in: RainOut) -> @location(0) vec4<f32> {
             if (along > len) { continue; }
             // Brightest at the head (the bottom end), tapering up the tail.
             let streak = 1.0 - along / len;
-            let w = max(0.010, px * 0.55);
             let line = 1.0 - smoothstep(w, w + px, abs(in.uv.x - lane));
             rain_a = max(rain_a, line * (0.35 + 0.65 * streak));
         }
@@ -115,9 +118,11 @@ fn fs_rain(in: RainOut) -> @location(0) vec4<f32> {
             let fu = 0.2 + 0.6 * fract(hf * 13.7) + sway;
             let size = 0.022 + 0.018 * fract(hf * 5.1);
             let d = length(vec2<f32>(in.uv.x - fu, (fy - 0.5) * cellh));
+            let flake = 1.0 - smoothstep(size, size + px * 1.2, d);
+            if (flake <= 0.0) { continue; }
             // Flakes close to the eye would read as blobs: they fade out over the first few blocks.
             let near = smoothstep(1.5, 4.0, length(in.world.xz - g.cam.xz));
-            snow_a = max(snow_a, (1.0 - smoothstep(size, size + px * 1.2, d)) * near);
+            snow_a = max(snow_a, flake * near);
         }
         snow_a *= 0.85 * min(1.0, snow * 1.5);
     }

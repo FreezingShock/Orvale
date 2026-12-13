@@ -34,8 +34,8 @@ const BASE_DEFS: [BlockDef; 85] = [
     BlockDef::cube("leaf", [63, 154, 52], 0.6, Material::Leaf),
     BlockDef::cube("light_leaf", [111, 191, 74], 0.6, Material::Leaf),
     BlockDef::cube("pine_leaf", [31, 90, 51], 0.6, Material::Leaf),
-    BlockDef::cube("autumn_leaf", [176, 52, 56], 0.6, Material::Leaf),
-    BlockDef::cube("gold_leaf", [252, 180, 186], 0.6, Material::Leaf),
+    BlockDef::cube("autumn_leaf", [217, 112, 42], 0.6, Material::Leaf),
+    BlockDef::cube("gold_leaf", [201, 161, 58], 0.6, Material::Leaf),
     // The lantern is a model block (`models`): this id is its floor state, the one the item places. The other states
     // (hanging, four wall facings) are ids 80 to 84, at the end of the table.
     lantern("lantern"),
@@ -797,7 +797,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + WOOL_DEFS.len()
     + BEDS.len() * 8
     + 1 // anvil_z
-    + STATE_DEFS.len(); // the container states, last of all
+    + STATE_DEFS.len() // the container states
+    + NATURE_DEFS.len(); // the new leaves, ground carpets and moss, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1018,8 +1019,33 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         st += 1;
     }
+    let mut n = 0;
+    while n < NATURE_DEFS.len() {
+        out[at] = NATURE_DEFS[n];
+        at += 1;
+        n += 1;
+    }
     out
 }
+
+/// The nature blocks, last of all: the leaves of the red maple and the cherry (leaf blocks the game marks as leaves for
+/// the engine, `ground::mark_prop_blocks`), the moss block, and the ground carpets. A carpet is a walk-through plant
+/// drawn as a flat fine-voxel sprite; Cherry Petals and Maple Leaf Litter come in four stages (more of them on the
+/// ground), and placing one on a carpet of its kind adds a stage (`carpets`). Moss carpet has one.
+pub const NATURE_DEFS: [BlockDef; 12] = [
+    BlockDef::cube("maple_leaf", [176, 52, 56], 0.6, Material::Leaf),
+    BlockDef::cube("cherry_leaf", [252, 180, 186], 0.6, Material::Leaf),
+    BlockDef::cube("moss_block", [96, 132, 70], 0.6, Material::Earth),
+    plant("moss_carpet", [104, 140, 74]),
+    plant("cherry_petals", [244, 176, 196]),
+    plant("cherry_petals_2", [244, 176, 196]),
+    plant("cherry_petals_3", [244, 176, 196]),
+    plant("cherry_petals_4", [244, 176, 196]),
+    plant("maple_leaf_litter", [184, 58, 50]),
+    plant("maple_leaf_litter_2", [184, 58, 50]),
+    plant("maple_leaf_litter_3", [184, 58, 50]),
+    plant("maple_leaf_litter_4", [184, 58, 50]),
+];
 
 /// One state of a bed: a model the body stands on (its box is `beds::HEIGHT` tall), coloured as its wool, quick to break.
 const fn bed_def(c: usize, i: usize) -> BlockDef {
@@ -1297,11 +1323,14 @@ mod tests {
 
     #[test]
     fn new_blocks_start_at_the_first_new_id_and_have_unique_names() {
+        // The nature blocks (new leaves, ground carpets, moss) are last of all; the rest are counted from before them.
+        let end = DEFS.len() - NATURE_DEFS.len();
+        assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            85 + SLABS.len() * 2
+            NATURE_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2
@@ -1330,34 +1359,31 @@ mod tests {
         let st = STATION_DEFS.len() + beds;
         let t2 = TERRAIN2_DEFS.len() + TERRAIN2_SLABS.len() * 2;
         let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + pane + t2 + st;
-        assert_eq!(DEFS[DEFS.len() - tail].name, "coarse_dirt");
+        assert_eq!(DEFS[end - tail].name, "coarse_dirt");
         assert_eq!(
-            DEFS[DEFS.len() - st - t2 - pane - stairs - doors - 1].name,
+            DEFS[end - st - t2 - pane - stairs - doors - 1].name,
             "slate_slab_top"
         );
-        assert_eq!(DEFS[DEFS.len() - st - t2 - 1].name, "glass_pane");
-        assert_eq!(DEFS[DEFS.len() - st - t2 - 2].name, "gravel_stair_west_top");
-        assert_eq!(DEFS[DEFS.len() - st - 1].name, "calcite_slab_top");
-        assert_eq!(DEFS[DEFS.len() - beds - 1].name, "enchanting_table");
-        assert_eq!(DEFS[DEFS.len() - beds].name, "white_wool");
-        assert_eq!(DEFS[DEFS.len() - 2 - STATE_DEFS.len()].name, "pink_bed_7");
-        assert_eq!(DEFS[DEFS.len() - 1 - STATE_DEFS.len()].name, "anvil_z");
-        assert_eq!(DEFS[DEFS.len() - STATE_DEFS.len()].name, "furnace_lit");
-        assert_eq!(DEFS[DEFS.len() - STATE_DEFS.len() + 1].name, "chest_open");
-        assert_eq!(DEFS[DEFS.len() - 1].name, "chest_open_e");
-        assert_eq!(DEFS[DEFS.len() - tail - 1].name, "wheat_flower");
+        assert_eq!(DEFS[end - st - t2 - 1].name, "glass_pane");
+        assert_eq!(DEFS[end - st - t2 - 2].name, "gravel_stair_west_top");
+        assert_eq!(DEFS[end - st - 1].name, "calcite_slab_top");
+        assert_eq!(DEFS[end - beds - 1].name, "enchanting_table");
+        assert_eq!(DEFS[end - beds].name, "white_wool");
+        assert_eq!(DEFS[end - 2 - STATE_DEFS.len()].name, "pink_bed_7");
+        assert_eq!(DEFS[end - 1 - STATE_DEFS.len()].name, "anvil_z");
+        assert_eq!(DEFS[end - STATE_DEFS.len()].name, "furnace_lit");
+        assert_eq!(DEFS[end - STATE_DEFS.len() + 1].name, "chest_open");
+        assert_eq!(DEFS[end - 1].name, "chest_open_e");
+        assert_eq!(DEFS[end - tail - 1].name, "wheat_flower");
         // The farming blocks come after the logs, and the crop stages after them.
+        assert_eq!(DEFS[end - tail - CROP_DEFS.len() - 2].name, "tilled_dirt");
         assert_eq!(
-            DEFS[DEFS.len() - tail - CROP_DEFS.len() - 2].name,
-            "tilled_dirt"
-        );
-        assert_eq!(
-            DEFS[DEFS.len() - tail - CROP_DEFS.len() - 1].name,
+            DEFS[end - tail - CROP_DEFS.len() - 1].name,
             "wet_tilled_dirt"
         );
         // The log variants come before the farming blocks: `trunk_x` is the first of them.
         assert_eq!(
-            DEFS[DEFS.len() - tail - CROP_DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
+            DEFS[end - tail - CROP_DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
             "trunk_x"
         );
         // The first carpentry set keeps its ids: 20 slab pairs, then 3 fences, then the species woods, then the rest.

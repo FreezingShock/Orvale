@@ -137,6 +137,29 @@ impl App {
             if self.mode.mode().can_interact() {
                 self.hud.pick_up(&mut self.profile, feet, now);
             }
+            // A capture leaves its orbs where they are, so the frame shows them.
+            let take =
+                self.mode.mode().can_interact() && !self.vitals.dead && self.capture.is_none();
+            if std::mem::take(&mut self.hud.xp.demo) {
+                // Sample orbs for the `hud_xp` capture: a ring round the eye, resting just under it (the preset's eye
+                // sits low over raised paving), so they show whichever way it faces.
+                let floor = self.player.pos.y - 0.45;
+                for k in 0..12 {
+                    let a = k as f32 * std::f32::consts::TAU / 12.0;
+                    let r = 2.6 + (k % 3) as f32 * 0.8;
+                    let at = Vec3::new(feet.x + a.cos() * r, floor + 0.9, feet.z + a.sin() * r);
+                    self.hud.spawn_orbs(at, floor, &[1 + k as u64 * 11, 3], now);
+                }
+            }
+            let (gained, touched) = self.hud.step_orbs(feet, now, dt, take);
+            if touched > 0 {
+                self.hud.cues.push(orvale_core::sound::Event::XpOrb);
+            }
+            if gained > 0 && self.profile.xp.gain(gained) > 0 {
+                self.hud.cues.push(orvale_core::sound::Event::XpLevelUp);
+                self.hud.xp_toast(self.profile.xp.level());
+                self.xp_level_fx();
+            }
         }
         self.creatures_frame(dt);
         self.sky_step(dt);
@@ -471,6 +494,12 @@ impl App {
                     );
                     self.character
                         .break_burst(centre, orvale_core::blocks::color(block));
+                    if let Some(amount) = orvale_core::blocks::def(block)
+                        .and_then(|d| orvale_core::gameplay::xp::ore_xp(d.name))
+                    {
+                        let values = orvale_core::gameplay::xp::split(amount, 8);
+                        self.hud.spawn_orbs(centre, cell[1] as f32, &values, now);
+                    }
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
                     if self.capture.is_none() {
                         if let Some(sound) = orvale_core::sound::broke(block) {
@@ -1054,6 +1083,12 @@ impl App {
                             )),
                         );
                     }
+                    // XP orbs on the ground ahead and in the air, the bar part full, and the level-up toast.
+                    if p.name == "hud_xp" {
+                        self.profile.xp.total = orvale_core::gameplay::xp::total_for(12) + 17;
+                        self.hud.xp.demo = true;
+                        self.hud.xp_toast(12);
+                    }
                     if p.name == "hud_tip_chest" {
                         crate::hud::chest_demo(&mut self.profile);
                     }
@@ -1448,6 +1483,7 @@ impl App {
         let (fwd, right, _) = self.player.basis();
         let mut input = self.input.body(fwd, right, self.player.flying());
         input.speed = self.character.speed * self.cheat_speed;
+        input.crisp_stop = self.settings.crisp_stop;
         self.switcher_step(dt);
         self.collision.unloaded_air = self.player.flying();
         self.player.head_bob = self.settings.head_bob;
@@ -1557,6 +1593,7 @@ impl App {
         let eye = self.camera_eye();
         let (fwd, _, _) = self.player.view_basis();
         self.hud.draw_drops(frame, now, eye, fwd);
+        self.hud.draw_orbs(frame, now, eye);
         let (Some(cut), Some(screen)) = (self.hud.preview_rect, self.hud.screen) else {
             return;
         };
@@ -2566,6 +2603,78 @@ impl App {
             }
             return;
         }
+        if base == "mob_skeleton_draw" {
+            // A skeleton's draw through the player's bow stages, left to right, side-on: slack, stage one, stage two
+            // (its stage), and the hold just before it looses. The string and arrow come back with the draw.
+            let full = orvale_core::bow::OAK_BOW.stages[2].at;
+            let at = |i: usize| orvale_core::bow::OAK_BOW.stages[i].at;
+            let draws = [0.0, at(0), at(1), at(1) + 0.2];
+            for (i, d) in draws.iter().enumerate() {
+                let spot = eye + fwd * 4.2 + right * (-3.0 + 2.0 * i as f32);
+                let feet = floor_of(&self.collision, spot);
+                if let Some(id) =
+                    self.creatures
+                        .summon(Kind::Skeleton, feet.to_array(), Fleece::Cream)
+                {
+                    self.creatures.pose_hostile_for_capture(
+                        id,
+                        facing(std::f32::consts::FRAC_PI_2),
+                        true,
+                        0.0,
+                        d / orvale_core::creatures::hostile_draw_time(),
+                    );
+                }
+            }
+            let _ = full;
+            return;
+        }
+        if base == "mob_bow_stuck" {
+            // Arrows that struck: three in a zombie's body (they ride with it until it dies), one in a skeleton, and two
+            // fallen ones standing in the ground to be picked up.
+            let feet = floor_of(&self.collision, eye + fwd * 6.0 - right * 1.0);
+            if let Some(id) = self
+                .creatures
+                .summon(Kind::Zombie, feet.to_array(), Fleece::Cream)
+            {
+                self.creatures
+                    .pose_hostile_for_capture(id, facing(0.6), true, 0.0, 0.0);
+                for (d, lift, side) in [
+                    (right + fwd * 0.25, 0.62_f32, 0.12_f32),
+                    (right - Vec3::Y * 0.15, 0.45, -0.15),
+                    (right + fwd * 0.4 - Vec3::Y * 0.3, 0.8, 0.05),
+                ] {
+                    self.creatures.arrow_in_creature_for_capture(
+                        id,
+                        d.normalize().to_array(),
+                        lift,
+                        side,
+                    );
+                }
+            }
+            let feet = floor_of(&self.collision, eye + fwd * 7.5 + right * 2.4);
+            if let Some(id) = self
+                .creatures
+                .summon(Kind::Skeleton, feet.to_array(), Fleece::Cream)
+            {
+                self.creatures
+                    .pose_hostile_for_capture(id, facing(0.0), true, 0.0, 0.0);
+                self.creatures.arrow_in_creature_for_capture(
+                    id,
+                    (-right + fwd * 0.2).normalize().to_array(),
+                    0.62,
+                    0.0,
+                );
+            }
+            for (ahead, across) in [(3.6_f32, 0.6_f32), (4.4, -1.5)] {
+                let at =
+                    floor_of(&self.collision, eye + fwd * ahead + right * across) + Vec3::Y * 0.2;
+                self.creatures.stuck_arrow_for_capture(
+                    at.to_array(),
+                    (fwd - Vec3::Y * 0.9).normalize().to_array(),
+                );
+            }
+            return;
+        }
         if base == "mob_bow" {
             // The player's three draw stages in the air side by side (low, medium, full: the full draw flies flattest
             // and furthest), each with its trail, a zombie they are loosed at, and one arrow standing in the ground to
@@ -2837,8 +2946,35 @@ impl App {
         self.hud.edge_add = add;
     }
 
-    /// A skill level up: a spiral of motes in the skill's colour around the body and a soft glow at the edges.
+    /// Drops `amount` player XP as orbs at `at`, to settle at height `floor` (`gameplay::xp::split`).
+    pub(super) fn drop_xp(&mut self, at: Vec3, floor: f32, amount: u64, now: f32) {
+        let values = orvale_core::gameplay::xp::split(amount, 8);
+        self.hud.spawn_orbs(at, floor, &values, now);
+    }
+
+    /// A new XP level: a spiral of mint motes round the body and a soft mint glow at the edges (the sound and the toast
+    /// come from the HUD).
+    pub(super) fn xp_level_fx(&mut self) {
+        let t = self.character.time;
+        orvale_core::character_fx::level_up(
+            &mut self.character.particles,
+            self.player.body.feet,
+            crate::hud::xp::MINT,
+            t,
+        );
+        self.flash_edges(crate::hud::xp::MINT, 0.7, 0.0, false);
+    }
+
+    /// A skill level up: a spiral of motes in the skill's colour around the body and a soft glow at the edges, and a
+    /// lump of player XP as orbs round the player.
     pub(super) fn level_up_fx(&mut self, rgb: [u8; 3]) {
+        let feet = Vec3::from_array(self.player.body.feet);
+        let now = self.started.elapsed().as_secs_f32();
+        let amount =
+            orvale_core::gameplay::xp::amount(orvale_core::gameplay::xp::Source::SkillLevel {
+                level: 2,
+            });
+        self.drop_xp(feet + Vec3::Y * 2.2, feet.y, amount, now);
         let t = self.character.time;
         orvale_core::character_fx::level_up(
             &mut self.character.particles,
@@ -2878,6 +3014,19 @@ impl App {
         }
         if s.wool > 0 {
             self.drop_wool(s.at, s.wool);
+        }
+        {
+            let health = match s.kind {
+                Kind::Sheep => 8,
+                Kind::Zombie | Kind::Skeleton => 20,
+            };
+            let amount =
+                orvale_core::gameplay::xp::amount(orvale_core::gameplay::xp::Source::Kill {
+                    health,
+                });
+            let at = Vec3::from_array(s.at);
+            let now = self.started.elapsed().as_secs_f32();
+            self.drop_xp(at, at.y - 0.6, amount, now);
         }
         let combat = orvale_core::buttons::Skill::Combat.index();
         let lv = |xp: u64| {
@@ -3032,13 +3181,12 @@ impl App {
             rigs.push(orvale_core::creatures::humanoid::arrow());
             crate::crowd::Crowd::new(&rigs, &orvale_core::creatures::look::glow())
         });
-        let mut figures: Vec<crate::crowd::Figure> = self
-            .creatures
-            .shown()
-            .into_iter()
+        let shown = self.creatures.shown();
+        let mut figures: Vec<crate::crowd::Figure> = shown
+            .iter()
             .map(|s| crate::crowd::Figure {
                 model: s.look.index(),
-                pose: s.pose,
+                pose: s.pose.clone(),
                 feet: Vec3::from(s.feet),
                 flash: s.flash,
                 radius: if s.look.kind.hostile() { 0.4 } else { 0.55 },
@@ -3063,6 +3211,21 @@ impl App {
             collision.ground_under([p.x, p.y + 0.5, p.z])
         });
         self.crowd_drawn = drawn;
+        // A skeleton's string and arrow, drawn as far as its bow is (the same stages as the player's), on its bow arm.
+        for s in &shown {
+            let Some((pull, nocked)) = s.bow else {
+                continue;
+            };
+            let feet = Vec3::from(s.feet);
+            if feet.distance(eye) > 40.0 {
+                continue;
+            }
+            if let Some(model) = crowd.model(s.look.index()) {
+                let arm = model.joints(&s.pose, feet)[terrane_core::anim::ARM_L];
+                let pieces = orvale_core::creatures::humanoid::skeleton_string(pull, nocked);
+                crate::hud::model::draw_nock(frame, arm, false, &pieces);
+            }
+        }
     }
 
     /// The health bars and floating numbers over the creatures, for the HUD's egui pass.

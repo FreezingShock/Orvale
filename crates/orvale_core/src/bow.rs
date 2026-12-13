@@ -74,7 +74,7 @@ pub const CRIT_FACTOR: f32 = 1.5;
 /// Seconds before a drawn bow may be drawn again, so a click cannot machine-gun.
 pub const RECOVER: f32 = 0.18;
 /// Fraction of arrows that survive a hit or a block and may be picked up again.
-pub const SURVIVE: f32 = 0.5;
+pub const SURVIVE: f32 = 1.0;
 /// The bag holds this many arrows a stack (the material limit applies; here for Creative's starter).
 pub const STARTER_ARROWS: u32 = 32;
 
@@ -156,6 +156,29 @@ pub fn stage_of(def: &BowDef, held: f32) -> usize {
 pub fn pull(def: &BowDef, held: f32) -> f32 {
     (held / def.stages[2].at).clamp(0.0, 1.0)
 }
+
+/// The full-draw hold's tremble: how far the whole bow, with its arrow, drifts from its rest place (blocks, in the
+/// hand's view axes), `held` seconds into the draw. Nothing before the last stage; then it eases in over most of a
+/// second to a slow sway under a hundredth of a block (two sines at 1.9 and 3.1 Hz, so it never ticks or flickers at
+/// any frame rate). The bow and the arrow move as one: the string is never shaken on its own.
+pub fn tremble(def: &BowDef, held: f32) -> [f32; 3] {
+    let past = held - def.stages[2].at - 0.2;
+    if past <= 0.0 {
+        return [0.0; 3];
+    }
+    let u = (past / 0.8).clamp(0.0, 1.0);
+    let ramp = u * u * (3.0 - 2.0 * u);
+    let (a, b) = (held * 12.0, held * 19.5);
+    let amp = TREMBLE * ramp;
+    [
+        amp * (0.7 * a.sin() + 0.3 * (b + 1.1).sin()),
+        amp * (0.6 * (a * 0.83 + 2.0).sin() + 0.4 * (b * 0.9).sin()),
+        0.0,
+    ]
+}
+
+/// The largest drift of the full-draw tremble, blocks.
+pub const TREMBLE: f32 = 0.0045;
 
 /// A shot ready to fly: its velocity, damage (before Strength), knockback and whether it crits.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -247,6 +270,27 @@ mod tests {
     fn keys_are_unique() {
         for (i, a) in BOWS.iter().enumerate() {
             assert!(BOWS.iter().skip(i + 1).all(|b| b.key != a.key));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tremble_tests {
+    use super::*;
+
+    #[test]
+    fn tremble_is_small_smooth_and_only_at_full_draw() {
+        let d = &OAK_BOW;
+        assert_eq!(tremble(d, d.stages[2].at), [0.0; 3]);
+        let mut last = tremble(d, d.stages[2].at + 0.2);
+        let mut t = d.stages[2].at + 0.2;
+        while t < d.stages[2].at + 5.0 {
+            t += 1.0 / 60.0;
+            let v = tremble(d, t);
+            assert!(v[0].abs() <= TREMBLE && v[1].abs() <= TREMBLE);
+            // Frame to frame at 60 fps it moves well under a thousandth of a block.
+            assert!((v[0] - last[0]).abs() < 0.0012 && (v[1] - last[1]).abs() < 0.0012);
+            last = v;
         }
     }
 }

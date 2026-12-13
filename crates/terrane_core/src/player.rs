@@ -30,6 +30,9 @@ pub const SPRINT_SPEED: f32 = 7.0;
 /// How fast the walking speed builds (on ground) and changes (in the air), in blocks per second squared.
 pub const GROUND_ACCEL: f32 = 40.0;
 pub const AIR_ACCEL: f32 = 8.0;
+/// How fast the body brakes on the ground when no direction is held and `Input::crisp_stop` is on, in blocks per
+/// second squared. A sprint (7 b/s) stops in 0.07 s and about a quarter block; a walk in 0.05 s. Air keeps `AIR_ACCEL`.
+pub const GROUND_STOP_ACCEL: f32 = 100.0;
 /// The speed a fall levels off at, in blocks per second. A fall speeds up more slowly the faster it goes (see
 /// `gravity_step`), so it approaches this speed instead of hitting a hard cap. Never exceeded.
 pub const MAX_FALL: f32 = 60.0;
@@ -78,8 +81,8 @@ pub const HARD_LANDING_TIME: f32 = 0.18;
 
 // ---- Slide ----
 
-/// Ground speed needed to start a slide, as a fraction of the sprint speed. Below the walking speed, so a
-/// slide starts from a walk as well as a run.
+/// Ground speed needed to start a slide, as a fraction of the sprint speed. A slide also needs a sprint, so
+/// crouching at a walk only crouches.
 pub const SLIDE_START: f32 = 0.6;
 /// Crouching (crouch held, not sliding) walks at this fraction of the walking speed.
 pub const CROUCH_FACTOR: f32 = 0.4;
@@ -173,12 +176,15 @@ pub struct Input {
     pub sneak: bool,
     /// Held. Walks faster, flies faster. Walking fast needs stamina.
     pub sprint: bool,
-    /// Held. On ground while running fast it starts a slide; the slide lasts while it is held.
+    /// Held. On ground while sprinting it starts a slide; the slide lasts while it is held.
     pub crouch: bool,
     /// Held. Flying much faster (`FLY_BOOST`).
     pub boost: bool,
     /// Multiplies every ground speed (walk, sprint, slide). 1.0 is normal. Stats and gear feed it.
     pub speed: f32,
+    /// On: letting go of every direction on the ground brakes hard (`GROUND_STOP_ACCEL`), so the body stops at once.
+    /// Off: the old softer stop (`GROUND_ACCEL`). Air momentum and slides are the same either way.
+    pub crisp_stop: bool,
 }
 
 impl Default for Input {
@@ -191,6 +197,7 @@ impl Default for Input {
             crouch: false,
             boost: false,
             speed: 1.0,
+            crisp_stop: true,
         }
     }
 }
@@ -446,6 +453,7 @@ impl Player {
             && crouch_pressed
             && was_grounded
             && self.slide_cool <= 0.0
+            && self.sprinting
             && speed_now > SLIDE_START * SPRINT_SPEED * mult
         {
             self.sliding = true;
@@ -518,7 +526,11 @@ impl Player {
                 None => (0.0, 0.0),
             };
             let accel = (if was_grounded {
-                GROUND_ACCEL
+                if dir.is_none() && input.crisp_stop {
+                    GROUND_STOP_ACCEL
+                } else {
+                    GROUND_ACCEL
+                }
             } else {
                 AIR_ACCEL
             }) * h;
@@ -1051,6 +1063,144 @@ mod tests {
         run(&mut b, &mut w, boost, 2.0);
         let (da, db) = (a.feet[0] - 0.5, b.feet[0] - 0.5);
         assert!(db > da * 4.0, "plain {da}, boosted {db}");
+    }
+
+    /// Distance (blocks) and time (s) from letting go of the keys until the body is still, on the floor.
+    fn stop_from(sprint: bool, crisp: bool) -> (f32, f32) {
+        let mut w = floor();
+        let mut p = walk(0.5, 10.0, 0.5);
+        let held = Input {
+            wish: [1.0, 0.0, 0.0],
+            sprint,
+            crisp_stop: crisp,
+            ..Input::default()
+        };
+        run(&mut p, &mut w, held, 1.5);
+        let x0 = p.feet[0];
+        let free = Input {
+            crisp_stop: crisp,
+            ..Input::default()
+        };
+        let mut t = 0.0;
+        while p.vel[0].abs() > 0.01 && t < 3.0 {
+            p.step(&mut w, free, DT);
+            t += DT;
+        }
+        (p.feet[0] - x0, t)
+    }
+
+    /// Prints speed over time for each stop, as CSV (run with --nocapture). Used for the before/after chart.
+    #[test]
+    fn measure_stops() {
+        for (name, sprint, crisp) in [
+            ("walk_old", false, false),
+            ("walk_new", false, true),
+            ("sprint_old", true, false),
+            ("sprint_new", true, true),
+        ] {
+            let mut w = floor();
+            let mut p = walk(0.5, 10.0, 0.5);
+            let held = Input {
+                wish: [1.0, 0.0, 0.0],
+                sprint,
+                crisp_stop: crisp,
+                ..Input::default()
+            };
+            run(&mut p, &mut w, held, 1.5);
+            let x0 = p.feet[0];
+            let free = Input {
+                crisp_stop: crisp,
+                ..Input::default()
+            };
+            for i in 0..30 {
+                println!(
+                    "TRACE,{name},{:.4},{:.3},{:.3}",
+                    i as f32 * DT,
+                    p.feet[0] - x0,
+                    p.vel[0]
+                );
+                p.step(&mut w, free, DT);
+            }
+        }
+        // Slide and air, for the verdict.
+        let mut w = floor();
+        let mut p = walk(0.5, 10.0, 0.5);
+        let held = Input {
+            wish: [1.0, 0.0, 0.0],
+            sprint: true,
+            ..Input::default()
+        };
+        run(&mut p, &mut w, held, 1.5);
+        let x0 = p.feet[0];
+        let slide = Input {
+            crouch: true,
+            ..held
+        };
+        p.step(&mut w, slide, DT);
+        let mut t = 0.0;
+        while p.sliding && t < 5.0 {
+            p.step(
+                &mut w,
+                Input {
+                    crouch: true,
+                    ..Input::default()
+                },
+                DT,
+            );
+            t += DT;
+        }
+        println!(
+            "SLIDE {:.2} blocks, {t:.2} s (then ground stop)",
+            p.feet[0] - x0
+        );
+        let mut p = walk(0.5, 10.0, 0.5);
+        run(&mut p, &mut w, held, 1.5);
+        p.step(&mut w, Input { jump: true, ..held }, DT);
+        let x0 = p.feet[0];
+        let mut t = 0.0;
+        while !p.on_ground && t < 3.0 {
+            p.step(&mut w, Input::default(), DT);
+            t += DT;
+        }
+        println!(
+            "AIR sprint-jump, keys released: {:.2} blocks, {t:.2} s airborne",
+            p.feet[0] - x0
+        );
+    }
+
+    #[test]
+    fn measure_stops_summary() {
+        for crisp in [false, true] {
+            for sprint in [false, true] {
+                let (d, t) = stop_from(sprint, crisp);
+                println!("STOP crisp={crisp} sprint={sprint}: {d:.2} blocks, {t:.3} s");
+            }
+        }
+    }
+
+    #[test]
+    fn a_crisp_stop_is_nearly_instant_on_the_ground() {
+        let (d, t) = stop_from(true, true);
+        assert!(d < 0.35 && t < 0.12, "sprint stop {d} blocks {t} s");
+        let (d, t) = stop_from(false, true);
+        assert!(d < 0.2 && t < 0.1, "walk stop {d} blocks {t} s");
+        let (old, _) = stop_from(true, false);
+        assert!(old > 0.5, "the old stop is the longer one: {old}");
+    }
+
+    #[test]
+    fn a_crisp_stop_keeps_air_momentum() {
+        let mut w = floor();
+        let mut p = walk(0.5, 10.0, 0.5);
+        let held = Input {
+            wish: [1.0, 0.0, 0.0],
+            sprint: true,
+            ..Input::default()
+        };
+        run(&mut p, &mut w, held, 1.0);
+        p.step(&mut w, Input { jump: true, ..held }, DT);
+        run(&mut p, &mut w, Input::default(), 0.2);
+        assert!(!p.on_ground && p.vel[0] > 3.0, "air vx {}", p.vel[0]);
     }
 
     #[test]
@@ -1653,7 +1803,7 @@ mod tests {
         assert!(p.ground_speed() > SPRINT_SPEED * 1.2);
         run(&mut p, &mut w, slide, 2.0);
         assert!(!p.sliding, "the slide never ended");
-        // A walk starts one too.
+        // A walk does not: crouching at walking speed only crouches.
         let mut q = walk(0.5, 10.0, 0.5);
         run(&mut q, &mut w, forward(1.0, 0.0), 0.6);
         q.step(
@@ -1664,7 +1814,7 @@ mod tests {
             },
             DT,
         );
-        assert!(q.sliding);
+        assert!(!q.sliding && q.crouching);
         // Standing still, crouch is a slow low walk instead.
         let mut r = walk(0.5, 10.0, 0.5);
         run(&mut r, &mut w, Input::default(), 0.3);

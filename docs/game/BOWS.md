@@ -28,8 +28,26 @@ A new arrow kind is a row of `ARROWS` plus a `MaterialDef`, a rarity row and a r
 Oak Bow: stage 1 (0.35 s) 18 b/s, 6 damage; stage 2 (0.75 s) 24 b/s, 10 damage; stage 3 (1.2 s) 34 b/s, 14 x 1.5 crit,
 knockback 4.5. Gravity 16 b/s squared. Damage is scaled by Strength like a melee hit. Walking is 55% while drawing.
 
+## How an arrow behaves (overhaul, 13 Dec 2026)
+
+- Full draw: past the last stage the whole bow and its arrow sway together (`bow::tremble`, under 0.0045 blocks, two
+  slow sines, eased in over 0.8 s). The string is never shaken on its own.
+- Release: for the first `arrow::HANDOFF` (35 ms) the hand still draws the arrow sliding off the string
+  (`item_forge::bow_loosed`); then the flying arrow appears, starting on the nocked arrow's line and easing onto its
+  true flight over `arrow::MERGE_TIME` (0.16 s), turning and growing over the same time. One arrow on screen, no jump.
+- A player's arrow that hits a creature stays in its body (`Arrow::on`, head a fifth of a block in) and rides with it.
+  When the creature dies or goes, the arrow drops (`drop_loose`), falls, and sticks in the ground.
+- Every player arrow in the ground can be picked up by walking over it (`SURVIVE` is 1.0); it stays 90 s. It is the 3D
+  arrow in the world and goes into the bag as an Arrow item.
+- Skeletons draw the same oak bow through the player's stages up to `skeleton_stage` (0.75 s), hold 0.25 s, then
+  loose; a glint at each stage. Their rig has no string: the app draws `humanoid::skeleton_string(pull, nocked)` on the
+  bow arm each frame, so the string comes back and the arrow sits on it as the draw grows (preset `mob_skeleton_draw`).
+- Third person: the bow turns half about the fist's x (`held_grip`), so the string faces the archer.
+
 ## Checks
 
 Presets `mob_bow_side` (the same flights seen side-on: shafts lie along their paths), `mob_bow` (three stages in the air with trails, a stuck arrow, a zombie), `hand_hold_oak_bow`,
-`hand_hold_oak_bow__bow_s60` (the draw pose pinned), `combat_bow`, `hand_hold_arrow`. Script
+`hand_hold_oak_bow__bow_s60` (the draw pose pinned), `hand_hold_oak_bow__bow_s100_rNN` (the release, NN hundredths
+after letting go; r0, r2, r3, r4, r6, r9, r13 make the filmstrip), `mob_bow_stuck` (arrows in a zombie and a skeleton,
+two fallen in the ground), `combat_bow`, `combat_bow_side` (the same row side-on, strings drawn), `hand_hold_arrow`. Script
 `docs/workflow/input-scripts/bow_draw_fire.input` (needs `cheats = true`).

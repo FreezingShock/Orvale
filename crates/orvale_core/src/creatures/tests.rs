@@ -834,3 +834,38 @@ fn the_nocked_axis_follows_the_string() {
     );
     assert!((h0[0] - t0[0]).abs() > 0.1, "the arrow has length");
 }
+
+#[test]
+fn a_players_arrow_rides_in_a_creature_then_drops_and_can_be_picked_up() {
+    let mut w = Flat::meadow();
+    let mut c = Creatures::new(7);
+    let id = c
+        .summon(Kind::Sheep, [410.0, 61.0, 400.5], Fleece::Cream)
+        .unwrap();
+    let mut a = players_arrow(2, [400.5, 62.0, 400.5], [1.0, 0.0, 0.0]);
+    let mut body = c.get(id).unwrap().body.bounds();
+    for _ in 0..60 {
+        if let arrow::Flight::HitCreature(i) = a.step(&mut w, None, &[(id, body)]) {
+            a.stick_in(i, body);
+            break;
+        }
+    }
+    assert!(a.on.is_some() && a.stuck, "it stays in the body");
+    let before = a.pos;
+    // The creature walks two blocks: the arrow goes with it.
+    body[0] += 2.0;
+    body[3] += 2.0;
+    assert_eq!(a.step(&mut w, None, &[(id, body)]), arrow::Flight::Riding);
+    assert!((a.pos[0] - before[0] - 2.0).abs() < 1e-4);
+    // The creature is gone: the arrow drops, falls, and lands stuck in the ground.
+    assert_eq!(a.step(&mut w, None, &[]), arrow::Flight::Dropped);
+    let mut landed = false;
+    for _ in 0..200 {
+        if a.step(&mut w, None, &[(id, body)]) == arrow::Flight::Stuck {
+            landed = true;
+            break;
+        }
+    }
+    assert!(landed, "it reaches the ground and hits nothing on the way");
+    assert!(a.pos[1] < 61.0 && a.on.is_none());
+}

@@ -577,11 +577,11 @@ mod tests {
     #[test]
     fn every_door_is_a_block_with_a_sprite() {
         let sprites = sprites();
-        assert_eq!(sprites.len(), 128);
+        assert_eq!(sprites.len(), DOORS.len() * 16);
         for (_, v) in &sprites {
             assert!(!v.is_empty());
         }
-        for w in 0..8 {
+        for w in 0..DOORS.len() {
             for s in 0..8 {
                 let (ww, d) = door_of(door_id(w, s)).unwrap();
                 assert_eq!((ww, d.index()), (w, s));

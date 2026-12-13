@@ -143,8 +143,3 @@ pub const RIVER_ROUGH: u64 = 0xC370;
 pub const LAKE_SHELF: u64 = 0xC380;
 // --- watersheds (12 Dec 2026): which hollows a river fills to a lake instead of cutting through ---
 pub const LAKE_FILL: u64 = 0xC390;
-// --- new biomes (13 Dec 2026): the maple-spruce belt's warp, the cherry grove patches, petals on the ground ---
-pub const MAPLE_BELT: u64 = 0xC400;
-pub const CHERRY_PATCH: u64 = 0xC410;
-pub const PETALS: u64 = 0xC420;
-pub const GIANT_SPRUCE: u64 = 0xC430;

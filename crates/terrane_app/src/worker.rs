@@ -454,8 +454,8 @@ fn worker(
             orvale_core::carpentry::stress_cells()
         } else if mode == "woods" {
             orvale_core::carpentry::wood_showcase_cells(&[
-                ("maple_log", "maple_plank", "autumn_leaf", "maple"),
-                ("cherry_log", "cherry_plank", "gold_leaf", "cherry"),
+                ("maple_log", "maple_plank", "maple_leaf"),
+                ("cherry_log", "cherry_plank", "cherry_leaf"),
             ])
         } else {
             orvale_core::carpentry::lab_cells()
@@ -1393,6 +1393,12 @@ fn break_block(
     }
     let [x, y, z] = hit.block;
     let was = world.get_block(x, y, z);
+    // A carpet of several layers loses one and drops one; a single layer breaks as usual below.
+    if let Some((left, drop)) = orvale_core::carpets::peel(was) {
+        world.set_block(x, y, z, left);
+        remesh(sent, hit.block);
+        return Some((drop, hit.block));
+    }
     // A door or a bed takes its other half with it, and drops once.
     let other = if orvale_core::doors::is_door(was) {
         orvale_core::door_edits::partner_of(world, hit.block)
@@ -1451,6 +1457,12 @@ fn place_block(
     reach: f32,
 ) -> Option<[i32; 3]> {
     let hit = edit_hit(world, eye, dir, reach)?;
+    // A carpet (petals, leaf litter) placed on a carpet of its kind adds a layer to that cell instead.
+    if let Some(thicker) = orvale_core::carpets::thicken(hit.id, block) {
+        world.set_block(hit.block[0], hit.block[1], hit.block[2], thicker);
+        remesh(sent, hit.block);
+        return Some(hit.block);
+    }
     let cell = hit.cell_in_front()?;
     // A door is two cells tall: its bottom half goes in front of the face, and a hinge side and facing come from the aim.
     if orvale_core::doors::is_door(block) {

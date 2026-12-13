@@ -26,8 +26,9 @@ pub static PLANTS: GroundPlants = GroundPlants;
 pub fn plant_block(sprite: &str) -> Option<BlockId> {
     let name = match sprite {
         "grass_tall" | "grass_tall_sparse" | "fern" | "bracken" | "reeds" => "tall_grass",
-        "grass_short" | "grass_short_sparse" | "grass_dry" | "grass_seed" | "leaf_pile"
-        | "cherry_petals" | "cherry_petals_2" | "maple_litter" => "grass_tuft",
+        "grass_short" | "grass_short_sparse" | "grass_dry" | "grass_seed" | "leaf_pile" => {
+            "grass_tuft"
+        }
         "daisy_white" | "buttercup" | "clover" | "yarrow" | "marigold" | "sunflower" => {
             "flower_yellow"
         }
@@ -185,6 +186,12 @@ pub fn mark_prop_blocks() {
     for (id, def) in DEFS.iter().enumerate() {
         if def.shape == terrane_core::registry::Shape::Cross {
             terrane_core::block::mark_prop_block(id as BlockId);
+        }
+    }
+    // Every leaf block of the game's own table is drawn as foliage (the legacy ids are leaves in the engine already).
+    for (id, def) in DEFS.iter().enumerate() {
+        if def.material == terrane_core::registry::Material::Leaf {
+            terrane_core::block::mark_leaf_block(id as BlockId);
         }
     }
     // The models (the lantern's states) are prop blocks too, with a box to aim at and light to give.

@@ -103,6 +103,8 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         "dark_stone" => Art::same(P::Rock, [102, 99, 110], [78, 76, 92], [128, 124, 132]).seed(11),
         "cobble" => Art::same(P::Cobble, [152, 149, 152], MORTAR, STONE_LIGHT).contrast(88),
         "mossy_cobble" => Art::same(P::MossyCobble, [142, 142, 140], MORTAR, MOSS),
+        // Moss: a soft mat of greens with darker hollows (the turf pattern on every face).
+        "moss_block" => Art::same(P::Turf, [100, 136, 72], [76, 108, 58], [132, 164, 86]).seed(41),
         "chiselled_stone" => Art::faces(
             P::Framed,
             P::Framed,
@@ -336,6 +338,7 @@ pub const GALLERY: &[&str] = &[
     "willow_plank",
     "palm_plank",
     "cherry_plank",
+    "moss_block",
     "coal_ore",
     "iron_ore",
     "gold_ore",

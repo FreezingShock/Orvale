@@ -221,47 +221,6 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("yarrow", 20),
             ],
         },
-        // Fern and bracken under the spruce, red leaf litter round the maples, berry-red mushrooms.
-        Biome::MapleSpruce => Rules {
-            density: 0.9,
-            patch_lo: 0.46,
-            flower_lo: 0.55,
-            lush: 0.0,
-            fill: (0.25, 0.85),
-            mix: &[
-                ("fern", 26),
-                ("bracken", 10),
-                ("grass_short", 22),
-                ("grass_tall", 16),
-                ("maple_litter", 18),
-                ("mushroom_red", 4),
-                ("mushroom_brown", 4),
-            ],
-            flowers: 0.06,
-            flower_mix: &[("foxglove", 50), ("aster", 50)],
-        },
-        // Soft short grass, drifts of fallen blossom, and pink and white flowers between the trees.
-        Biome::Cherry => Rules {
-            density: 1.0,
-            patch_lo: 0.30,
-            flower_lo: 0.46,
-            lush: 0.0,
-            fill: (0.55, 0.95),
-            mix: &[
-                ("grass_short", 30),
-                ("grass_tall", 18),
-                ("cherry_petals", 30),
-                ("cherry_petals_2", 22),
-            ],
-            flowers: 0.30,
-            flower_mix: &[
-                ("daisy_pink", 30),
-                ("daisy_white", 25),
-                ("clover", 15),
-                ("lavender", 15),
-                ("heather", 15),
-            ],
-        },
         Biome::PineForest => Rules {
             density: 0.8,
             patch_lo: 0.5,

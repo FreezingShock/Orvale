@@ -386,6 +386,13 @@ pub fn river(seed: u64, x: f32, z: f32) -> Rivers {
     river_under(seed, x, z, f32::MAX)
 }
 
+/// Whether a channel's water is capped at the valley floor under it (`river_under`). `TERRANE_RIVER_CAP=off` keeps
+/// the old levels (for A/B checks). Read once.
+fn shapes_capped() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_RIVER_CAP").is_none_or(|v| v != "off"))
+}
+
 /// `river`, with the valley floor only looked for under `cap` (`f32::MAX` in `Rivers::1` where none comes under it).
 /// The land at height `h` only changes where the floor is under `h + VALLEY_ROUND`, so `shape` passes that and the
 /// segments that cannot carve this column are skipped. `f32::NEG_INFINITY` skips the floor: the cuts alone.
@@ -394,7 +401,15 @@ pub fn river_under(seed: u64, x: f32, z: f32, cap: f32) -> Rivers {
     let (near, floor) = crate::rivernet::sample(seed, wx, wz, cap);
     let mut out = Rivers([RiverCut::NONE; 2], floor);
     for (slot, near) in near.into_iter().enumerate() {
-        let Some(n) = near else { continue };
+        let Some(mut n) = near else { continue };
+        // Water never stands over a lower valley's floor: where another river's valley has cut the land under this
+        // channel, the channel's water comes down to that floor and runs down the valley side in small steps, instead
+        // of standing in a tall column held up by stone banks (the "rock walls and huge falls" of 13 Dec 2026).
+        if floor < f32::MAX && shapes_capped() {
+            let top = floor - BANK;
+            n.level = n.level.min(top);
+            n.lip = n.lip.min(top);
+        }
         out.0[slot] = RiverCut {
             depth: n.depth,
             channel: smoothstep(n.half + 2.5, n.half - 0.5, n.d),

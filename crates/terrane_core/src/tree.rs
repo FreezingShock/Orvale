@@ -30,13 +30,9 @@ pub enum Species {
     Bush,
     /// A young tree: a thin stem with a small tuft on top. Forest edges and thin groves.
     Sapling,
-    /// A towering spruce, two blocks thick at the foot, with long drooping skirts. The maple-spruce wood.
-    GiantSpruce,
-    /// A crooked trunk that forks into arching limbs, each under a broad flat pad of blossom. Cherry groves.
-    Cherry,
 }
 
-pub const SPECIES: [Species; 11] = [
+pub const SPECIES: [Species; 9] = [
     Species::Spruce,
     Species::Oak,
     Species::Birch,
@@ -46,15 +42,13 @@ pub const SPECIES: [Species; 11] = [
     Species::Palm,
     Species::Bush,
     Species::Sapling,
-    Species::GiantSpruce,
-    Species::Cherry,
 ];
 
 /// The block id a species' wood is placed as, when the game gave it one (`set_wood_id`); 0 means "none, use
 /// `Species::wood`". The id is only what lands in a level-0 chunk: the coarse levels keep the plain wood block, which
 /// is hidden under the leaves anyway.
-static WOOD_IDS: [std::sync::atomic::AtomicU16; 11] =
-    [const { std::sync::atomic::AtomicU16::new(0) }; 11];
+static WOOD_IDS: [std::sync::atomic::AtomicU16; 9] =
+    [const { std::sync::atomic::AtomicU16::new(0) }; 9];
 
 /// Gives a species its own wood block id. Called once at start, before any chunk is generated.
 pub fn set_wood_id(species: Species, id: BlockId) {
@@ -94,13 +88,7 @@ impl Species {
     /// Spruce keeps its own dark needle color everywhere.
     pub fn leaves(self, biome: Biome) -> [B; 2] {
         match (self, biome) {
-            (Species::Spruce | Species::GiantSpruce, _) => [B::LeafPine, B::LeafPineLight],
-            (Species::Cherry, _) => [B::GoldLeaf, B::GoldLeaf],
-            // The maple-spruce wood's maples are the one red leaf, whatever the season.
-            (Species::Maple | Species::Bush | Species::Sapling, Biome::MapleSpruce) => {
-                [B::AutumnLeaf, B::AutumnLeaf]
-            }
-            (Species::Bush | Species::Sapling, Biome::Cherry) => [B::GoldLeaf, B::LeafMeadow],
+            (Species::Spruce, _) => [B::LeafPine, B::LeafPineLight],
             (Species::Palm, _) => [B::Palm, B::Palm],
             (_, Biome::Forest) => [B::LeafForest, B::LeafForestLight],
             // Autumn leaves are the one blended leaf: they take the autumn grass colour, shade and all.
@@ -150,18 +138,6 @@ pub fn choose(biome: Biome, ground: i32, roll: f32) -> Species {
         return Species::Willow;
     }
     match biome {
-        Biome::MapleSpruce => {
-            // Maples on the low ground, spruce taking over up the slopes; the giants stand among both.
-            let spruce = 0.34 + 0.30 * crate::noise::smoothstep(10.0, 60.0, above);
-            if roll < 0.12 {
-                Species::GiantSpruce
-            } else if roll < 0.12 + spruce {
-                Species::Spruce
-            } else {
-                Species::Maple
-            }
-        }
-        Biome::Cherry => Species::Cherry,
         Biome::PineForest | Biome::Snow => Species::Spruce,
         Biome::Beach => Species::Palm,
         Biome::Autumn => {
@@ -274,11 +250,7 @@ pub fn grow_axes(tree: &Tree, put: &mut dyn FnMut(i32, i32, i32, B, Axis)) {
 
     match tree.species {
         Species::Spruce => {
-            let th = if tree.biome == Biome::MapleSpruce {
-                r.range(13, 19)
-            } else {
-                r.range(9, 14)
-            };
+            let th = r.range(9, 14);
             for y in 1..=th {
                 wood.push((0, y, 0));
             }
@@ -350,145 +322,6 @@ pub fn grow_axes(tree: &Tree, put: &mut dyn FnMut(i32, i32, i32, B, Axis)) {
                 &mut leaf_at,
             );
             leaves.push((top.0, th + 2, 0, lead));
-        }
-        Species::Maple if tree.biome == Biome::MapleSpruce => {
-            // A tall maple: a long clear trunk, then a crown of three stacked lobes that narrow upward, so it stands
-            // as high as the spruce beside it and reads as a rounded spire of red, not a dome.
-            let th = r.range(7, 10);
-            for y in 1..=th {
-                wood.push((0, y, 0));
-            }
-            // Two short limbs out of the upper trunk, hidden in the lower lobe.
-            for (sx, sz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                if r.f() < 0.5 {
-                    wood.push((sx, th - 1, sz));
-                }
-            }
-            wood.push((0, th + 1, 0));
-            wood.push((0, th + 2, 0));
-            let w = 3.2 + r.f() * 0.8;
-            clump(&mut r, &mut leaves, (0, th - 1, 0), w, 2.4, &mut leaf_at);
-            clump(
-                &mut r,
-                &mut leaves,
-                (0, th + 2, 0),
-                w * 0.8,
-                2.3,
-                &mut leaf_at,
-            );
-            clump(
-                &mut r,
-                &mut leaves,
-                (0, th + 5, 0),
-                w * 0.55,
-                1.9,
-                &mut leaf_at,
-            );
-            leaves.push((0, th + 7, 0, lead));
-        }
-        Species::GiantSpruce => {
-            // Two blocks thick at the foot (a 2x2 trunk), thinning to one past a third of the height. Tiers of
-            // drooping skirts step up to a spire; the lowest tiers start high, so there is room to walk under.
-            let th = r.range(22, 29);
-            let thick = th / 3;
-            for y in 1..=th {
-                wood.push((0, y, 0));
-                if y <= thick {
-                    wood.push((1, y, 0));
-                    wood.push((0, y, 1));
-                    wood.push((1, y, 1));
-                }
-            }
-            // Roots: a block of flare at two corners.
-            wood.push((-1, 1, 0));
-            wood.push((2, 1, 1));
-            let top = th + 1;
-            let first = th / 3 + 2;
-            let mut y = first;
-            while y <= top {
-                let frac = (y - first) as f32 / (top - first).max(1) as f32;
-                let rad = 5.2 * (1.0 - frac) + 1.0;
-                // Each tier: a flat disc, then the rim one block lower (the droop).
-                for a in -6..=6i32 {
-                    for b in -6..=6i32 {
-                        let d = ((a * a + b * b) as f32).sqrt();
-                        if d > rad + 0.4 {
-                            continue;
-                        }
-                        if d > rad - 0.7 && r.f() < 0.3 {
-                            continue;
-                        }
-                        let droop = i32::from(d > rad - 1.2 && rad > 2.0);
-                        leaves.push((a, y - droop, b, leaf_at(&mut r)));
-                        if d < rad * 0.55 {
-                            leaves.push((a, y + 1, b, lead));
-                        }
-                    }
-                }
-                y += if frac < 0.5 { 3 } else { 2 };
-            }
-            leaves.push((0, top + 1, 0, lead));
-            leaves.push((0, top + 2, 0, lead));
-        }
-        Species::Cherry => {
-            // A short crooked trunk that forks into two to four limbs. Each limb arches out and up, then carries a
-            // broad flat pad of blossom: a wide lower layer and a smaller upper one, so the crown is a cluster of
-            // shelves with sky between them, not a ball.
-            let th = r.range(3, 5);
-            let mut tip = (0, 0);
-            for y in 1..=th {
-                if y == th - 1 && r.f() < 0.6 {
-                    tip.0 += if r.f() < 0.5 { 1 } else { -1 };
-                }
-                wood.push((tip.0, y, tip.1));
-            }
-            let n = r.range(2, 4);
-            let a0 = r.f() * std::f32::consts::TAU;
-            for i in 0..n {
-                let ang = a0 + i as f32 * std::f32::consts::TAU / n as f32 + (r.f() - 0.5) * 0.8;
-                let len = r.range(2, 4);
-                let (cx, cz) = (ang.cos(), ang.sin());
-                let mut last = (tip.0, th, tip.1);
-                for t in 1..=len {
-                    let p = (
-                        tip.0 + (cx * t as f32).round() as i32,
-                        th + (t + 1) / 2,
-                        tip.1 + (cz * t as f32).round() as i32,
-                    );
-                    // A step that moves sideways and up at once gets a joint, so the limb never touches only at an edge.
-                    if p.0 != last.0 && p.2 != last.2 {
-                        wood.push((p.0, last.1, last.2));
-                    }
-                    if p.1 != last.1 {
-                        wood.push((p.0, last.1, p.2));
-                    }
-                    wood.push(p);
-                    last = p;
-                }
-                let rad = 2.6 + r.f() * 1.1;
-                pad(
-                    &mut r,
-                    &mut leaves,
-                    (last.0, last.1 + 1, last.2),
-                    rad,
-                    &mut leaf_at,
-                );
-                pad(
-                    &mut r,
-                    &mut leaves,
-                    (last.0, last.1 + 2, last.2),
-                    rad * 0.62,
-                    &mut leaf_at,
-                );
-            }
-            // A cap over the fork ties the limbs' pads into one crown.
-            pad(
-                &mut r,
-                &mut leaves,
-                (tip.0, th + 3, tip.1),
-                2.4,
-                &mut leaf_at,
-            );
         }
         Species::Maple => {
             let th = r.range(4, 6);
@@ -649,35 +482,6 @@ pub fn grow_axes(tree: &Tree, put: &mut dyn FnMut(i32, i32, i32, B, Axis)) {
     }
 }
 
-/// A flat pad of leaves one block thick, centred on `c`, radius `rad`, with a ragged rim and a few blocks hanging
-/// one below the rim (the droop of a blossom shelf).
-fn pad(
-    r: &mut Rolls,
-    out: &mut Vec<(i32, i32, i32, B)>,
-    c: (i32, i32, i32),
-    rad: f32,
-    leaf_at: &mut dyn FnMut(&mut Rolls) -> B,
-) {
-    let ri = rad.ceil() as i32 + 1;
-    for dx in -ri..=ri {
-        for dz in -ri..=ri {
-            let (x, z) = (c.0 + dx, c.2 + dz);
-            if x.abs() > MAX_REACH || z.abs() > MAX_REACH || c.1 > MAX_HEIGHT {
-                continue;
-            }
-            let d = ((dx * dx + dz * dz) as f32).sqrt();
-            let roll = r.f();
-            if d > rad + 0.5 || (d > rad - 0.6 && roll < 0.35) {
-                continue;
-            }
-            out.push((x, c.1, z, leaf_at(r)));
-            if d > rad - 1.4 && roll > 0.72 {
-                out.push((x, c.1 - 1, z, leaf_at(r)));
-            }
-        }
-    }
-}
-
 /// An ellipsoid of leaves centred on `c`, ragged at the shell. Horizontal radius `rh`, vertical `rv`.
 fn clump(
     r: &mut Rolls,
@@ -747,7 +551,7 @@ fn clump(
 /// around each tree cell, so `gen.rs` must scan at least this far beyond a chunk's edge.
 pub const MAX_REACH: i32 = 6;
 /// Highest block of any species above its base, in blocks.
-pub const MAX_HEIGHT: i32 = 32;
+pub const MAX_HEIGHT: i32 = 18;
 
 /// Wood blocks overwrite leaves when two trees meet; leaves only fill air.
 pub fn is_wood(b: B) -> bool {
