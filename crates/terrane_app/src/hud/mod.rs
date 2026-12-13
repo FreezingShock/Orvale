@@ -372,6 +372,8 @@ pub struct Hud {
     pub station_other: Option<usize>,
     /// The enchanting table's picked row and level, as indexes into the offers the game lists.
     pub station_row: usize,
+    /// The enchanting table's mode: bind to a new book (true) or enchant the picked piece.
+    pub station_book: bool,
     pub station_level: u32,
     /// A line the block menu shows under its action (why a job was refused, or what it did), with its colour and how
     /// long it has been up, in seconds.
@@ -810,6 +812,7 @@ impl Hud {
         self.station_slot = None;
         self.station_other = None;
         self.station_row = 0;
+        self.station_book = false;
         self.station_level = 1;
         self.station_note = None;
         if self.pack_open {

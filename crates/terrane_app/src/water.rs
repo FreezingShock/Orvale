@@ -770,7 +770,9 @@ impl Renderer {
             if out.len() >= max {
                 break;
             }
-            if out.iter().all(|o| (o[0] - f[0]).powi(2) + (o[1] - f[1]).powi(2) + (o[2] - f[2]).powi(2) > 6.25) {
+            if out.iter().all(|o| {
+                (o[0] - f[0]).powi(2) + (o[1] - f[1]).powi(2) + (o[2] - f[2]).powi(2) > 6.25
+            }) {
                 out.push(f);
             }
         }

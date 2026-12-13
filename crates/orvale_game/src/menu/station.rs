@@ -466,39 +466,48 @@ fn table(
     live: bool,
 ) {
     section_title(p, col.min, col.width(), "Enchantments", a);
-    let y = col.top() + SECTION_TITLE_H + 6.0;
-    let gear = hud
-        .station_slot
-        .and_then(|s| station::gear_in(&profile.inventory, s))
-        .cloned();
-    let Some(gear) = gear else {
-        ghost_rows(p, col, y, a * 0.6);
-        empty_state(
-            p,
-            col,
-            y,
-            "Pick a piece of gear.",
-            "The table lists what fits it.",
-            a,
-        );
-        action_button(ui, p, button_rect(col), "Enchant", false, a, live);
-        return;
+    let chips_y = col.top() + SECTION_TITLE_H + 6.0;
+    mode_chips(ui, p, col, chips_y, hud, a, live);
+    let y = chips_y + 32.0;
+    let book = hud.station_book;
+    let label = if book { "Bind book" } else { "Enchant" };
+    let offers = if book {
+        station::book_offers(profile.enchanting.level())
+    } else {
+        let gear = hud
+            .station_slot
+            .and_then(|s| station::gear_in(&profile.inventory, s))
+            .cloned();
+        let Some(gear) = gear else {
+            ghost_rows(p, col, y, a * 0.6);
+            empty_state(
+                p,
+                col,
+                y,
+                "Pick a piece of gear.",
+                "The table lists what fits it, or switch to Book.",
+                a,
+            );
+            action_button(ui, p, button_rect(col), label, false, a, live);
+            return;
+        };
+        let offers = station::enchant_offers(&gear, profile.enchanting.level());
+        if offers.is_empty() {
+            ghost_rows(p, col, y, a * 0.6);
+            let name = gear.def().map_or("This piece", |d| d.name);
+            empty_state(
+                p,
+                col,
+                y,
+                &format!("Nothing fits {name} yet."),
+                "No enchantment can be set on it.",
+                a,
+            );
+            action_button(ui, p, button_rect(col), label, false, a, live);
+            return;
+        }
+        offers
     };
-    let offers = station::enchant_offers(&gear, profile.enchanting.level());
-    if offers.is_empty() {
-        ghost_rows(p, col, y, a * 0.6);
-        let name = gear.def().map_or("This piece", |d| d.name);
-        empty_state(
-            p,
-            col,
-            y,
-            &format!("Nothing fits {name} yet."),
-            "No enchantment can be set on it.",
-            a,
-        );
-        action_button(ui, p, button_rect(col), "Enchant", false, a, live);
-        return;
-    }
     hud.station_row = hud.station_row.min(offers.len() - 1);
     let row_h = 32.0;
     let rows_room = ((button_rect(col).top() - 120.0 - y) / (row_h + 4.0))
@@ -613,7 +622,12 @@ fn table(
         );
     }
     y += 26.0;
-    let cost: Vec<(&'static str, u32, u32)> = station::enchant_cost(offer.id, hud.station_level)
+    let cost_list = if book {
+        station::book_cost(offer.id, hud.station_level)
+    } else {
+        station::enchant_cost(offer.id, hud.station_level)
+    };
+    let cost: Vec<(&'static str, u32, u32)> = cost_list
         .into_iter()
         .map(|(k, n)| (k, n, profile.inventory.count(k)))
         .collect();
@@ -643,7 +657,7 @@ fn table(
             a,
         );
     }
-    if action_button(ui, p, button_rect(col), "Enchant", can, a, live) {
+    if action_button(ui, p, button_rect(col), label, can, a, live) {
         let slot = hud.station_slot.unwrap_or(0);
         hud.station_rolls = hud.station_rolls.wrapping_add(1);
         let nanos = std::time::SystemTime::now()
@@ -651,14 +665,25 @@ fn table(
             .map_or(0, |d| d.as_nanos() as u64);
         let roll =
             Rng::new(nanos ^ hud.station_rolls.wrapping_mul(0x9E37_79B9_7F4A_7C15)).below(100);
-        let result = station::enchant(profile, slot, offer.id, hud.station_level, roll);
+        let result = if book {
+            station::bind_book(profile, offer.id, hud.station_level, roll)
+                .map(|b| (b.applied, b.glint))
+        } else {
+            station::enchant(profile, slot, offer.id, hud.station_level, roll).map(|done| {
+                let rgb = station::gear_in(&profile.inventory, slot)
+                    .and_then(orvale_core::gameplay::enchant::glint)
+                    .unwrap_or([110, 150, 255]);
+                (done, rgb)
+            })
+        };
         match result {
-            Ok(done) => {
+            Ok((done, rgb)) => {
                 let numeral = orvale_core::gameplay::enchant::numeral(done.level);
+                let verb = if book { "Bound" } else { "Set" };
                 let head = if done.surged {
                     format!("Surge! {} {numeral}", offer.name)
                 } else {
-                    format!("Set {} {numeral}", offer.name)
+                    format!("{verb} {} {numeral}", offer.name)
                 };
                 let text = if done.level_up {
                     format!(
@@ -673,9 +698,6 @@ fn table(
                     hud.cues.push(Event::LevelUp);
                 }
                 hud.station_note = Some((text, theme::GLOW, 0.0));
-                let rgb = station::gear_in(&profile.inventory, slot)
-                    .and_then(orvale_core::gameplay::enchant::glint)
-                    .unwrap_or([110, 150, 255]);
                 hud.enchant_bursts.push((rgb, done.surged));
                 hud.cues.push(Event::EnchantApply);
             }
@@ -691,6 +713,47 @@ fn table(
                 hud.cues.push(Event::CommandError);
             }
         }
+    }
+}
+
+/// The Piece / Book switch under the title: enchant the picked piece, or bind the enchant to a new book.
+fn mode_chips(ui: &mut Ui, p: &Painter, col: Rect, y: f32, hud: &mut Hud, a: f32, live: bool) {
+    for (i, (label, book)) in [("Piece", false), ("Book", true)].into_iter().enumerate() {
+        let r = Rect::from_min_size(pos2(col.left() + i as f32 * 88.0, y), vec2(82.0, 26.0));
+        let resp = ui.interact(
+            r,
+            Id::unique(("station_mode", i)),
+            if live { Sense::click() } else { Sense::hover() },
+        );
+        if resp.clicked() && hud.station_book != book {
+            hud.station_book = book;
+            hud.station_row = 0;
+            hud.station_level = 1;
+            hud.station_note = None;
+            hud.cues.push(Event::SlotClick);
+        }
+        let on = hud.station_book == book;
+        plate::fill_bevel(
+            p,
+            r,
+            BUTTON_CUT,
+            plate::col(if on { theme::PANEL_HI } else { theme::PANEL }, a),
+        );
+        plate::stroke_bevel(
+            p,
+            r,
+            BUTTON_CUT,
+            plate::col(if on { theme::GLOW } else { theme::RULE }, a),
+        );
+        plate::text(
+            p,
+            r.center(),
+            Align2::CENTER_CENTER,
+            label,
+            display(14.0),
+            if on { theme::CREAM } else { theme::STONE },
+            a,
+        );
     }
 }
 
