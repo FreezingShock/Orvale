@@ -813,6 +813,29 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
         [232, 234, 242],
         [58, 61, 76],
     );
+    // Armour in a set gets a third pill, themed to the set: the set's own colour for border, fill and ink.
+    if let Some((set_label, set_rgb)) = set_pill(stack) {
+        let set_w = pill_width(p, &set_label, false);
+        let set_rect = Rect::from_min_size(pos2(kind_rect.right() + 6.0, py), vec2(set_w, pill_h));
+        pill(
+            p,
+            set_rect,
+            &set_label,
+            set_rgb,
+            mix(set_rgb, [255, 255, 255], 0.8),
+            mix(set_rgb, [0, 0, 0], 0.62),
+        );
+    }
+}
+
+/// The set pill's label ("GLOW STEEL SET") and colour for a piece of armour, or None for anything outside a set.
+fn set_pill(stack: &Stack) -> Option<(String, [u8; 3])> {
+    let Stack::Gear(gear) = stack else { return None };
+    let set = orvale_core::gameplay::sets::set_of(gear.item)?;
+    Some((
+        format!("{} SET", set.name.to_uppercase()),
+        orvale_core::stats::set_colour(set.key),
+    ))
 }
 
 /// `tip_width`, remembered per tooltip. Measuring the width lays out every stat row's text, and a tooltip redraws every
@@ -868,7 +891,8 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
         .layout_no_wrap(c.name.clone(), display(TIP_HEAD_NAME), Color32::WHITE)
         .size()
         .x;
-    let pills_w = pill_width(p, &label, stars) + 6.0 + pill_width(p, kind, false);
+    let set_w = set_pill(stack).map_or(0.0, |(l, _)| 6.0 + pill_width(p, &l, false));
+    let pills_w = pill_width(p, &label, stars) + 6.0 + pill_width(p, kind, false) + set_w;
     let head_w = TIP_PAD + TIP_HEAD_ICON + 10.0 + name_w.max(pills_w) + TIP_PAD;
     let mut need = head_w;
     // Four or more enchants get a wider plate, so their chips sit about three to a row instead of one or two.
