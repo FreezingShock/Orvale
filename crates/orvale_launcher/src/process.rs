@@ -37,7 +37,8 @@ pub enum Event {
     /// Progress estimate inside the current stage.
     Progress(f32),
     /// The update finished and the game is built.
-    Updated,
+    /// `true` when the launcher's own code changed, so the window must restart; `false` for a game-only update.
+    Updated(bool),
     /// The update stopped; the message says where.
     Failed(String),
     /// A panorama bake finished: the new set's folder, or why it failed (the last good set stays).
@@ -302,7 +303,7 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
             }
         }
         let _ = tx.send(match result {
-            Ok(_) => Event::Updated,
+            Ok(launcher_changed) => Event::Updated(launcher_changed),
             Err(e) => Event::Failed(e),
         });
     });
