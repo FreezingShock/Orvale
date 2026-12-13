@@ -942,23 +942,40 @@ fn leaf_motion(p: vec3<f32>) -> vec3<f32> {
 const FOG_TOP_LO = 54.0;
 const FOG_TOP_HI = 84.0;
 const FOG_DEPTH = 12.0;
-const FOG_K = 0.045;
+const FOG_K = 0.035;
 fn fog_density(p: vec3<f32>, drift: vec2<f32>) -> f32 {
     let q = p.xz * 0.0045 + drift;
     let top = FOG_TOP_LO + (FOG_TOP_HI - FOG_TOP_LO) * avn(q * 0.55 + vec2<f32>(5.1, 1.7));
-    let cover = smoothstep(0.30, 0.62, avn(q) * 0.7 + avn(q * 2.7 + vec2<f32>(9.3, 4.4)) * 0.3);
+    let cover = smoothstep(0.46, 0.70, avn(q) * 0.7 + avn(q * 2.7 + vec2<f32>(9.3, 4.4)) * 0.3);
     return cover * (1.0 - smoothstep(top - FOG_DEPTH, top + 3.0, p.y));
 }
 fn fog_bank(eye: vec3<f32>, world: vec3<f32>, dir: vec3<f32>, dist: f32) -> vec4<f32> {
-    let reach = min(dist, 260.0);
+    // Only the part of the ray inside the fog slab counts: clip the ray to the layer's height range first, so a view
+    // from high above (or a far hill) does not pay for the empty air, and the four samples sit where the fog is.
+    let y_lo = FOG_TOP_LO - FOG_DEPTH;
+    let y_hi = FOG_TOP_HI + 3.0;
+    var t0 = 0.0;
+    var t1 = min(dist, 260.0);
+    if (abs(dir.y) > 0.0001) {
+        let ta = (y_lo - eye.y) / dir.y;
+        let tb = (y_hi - eye.y) / dir.y;
+        t0 = max(t0, min(ta, tb));
+        t1 = min(t1, max(ta, tb));
+    } else if (eye.y < y_lo || eye.y > y_hi) {
+        t1 = 0.0;
+    }
+    let seg = max(t1 - t0, 0.0);
     let drift = vec2<f32>(g.wind.x, g.wind.y) * g.sky_time.z * 0.00006 * (0.6 + g.wind.z);
     var od = 0.0;
-    let h = reach / 4.0;
+    let h = seg / 4.0;
     for (var i = 0; i < 4; i++) {
-        let p = eye + dir * (h * (f32(i) + 0.5));
+        let p = eye + dir * (t0 + h * (f32(i) + 0.5));
         od += fog_density(p, drift) * h;
     }
-    let amount = (1.0 - exp(-od * FOG_K * g.wx2.z)) * (1.0 - smoothstep(0.0, 0.5, g.weather.x));
+    // Looking down from well above the banks, they read as a thin mist in the valleys, never a veil.
+    let above = 1.0 - 0.85 * smoothstep(FOG_TOP_LO, FOG_TOP_LO + 36.0, eye.y);
+    od *= above;
+    let amount = min(1.0 - exp(-od * FOG_K * g.wx2.z), 0.7) * (1.0 - smoothstep(0.0, 0.5, g.weather.x));
     let day = daylight();
     let hd = normalize(vec3<f32>(dir.x, 0.05, dir.z));
     var col = mix(sky_color(hd), vec3<f32>(0.80, 0.76, 0.90), 0.45) * mix(0.42, 1.0, day);
