@@ -40,8 +40,8 @@ knockback 4.5. Gravity 16 b/s squared. Damage is scaled by Strength like a melee
 - Every player arrow in the ground can be picked up by walking over it (`SURVIVE` is 1.0); it stays 90 s. It is the 3D
   arrow in the world and goes into the bag as an Arrow item.
 - Skeletons draw the same oak bow through the player's stages up to `skeleton_stage` (0.75 s), hold 0.25 s, then
-  loose; a glint at each stage. Their rig has no string: the app draws `humanoid::skeleton_string(pull, nocked)` on the
-  bow arm each frame, so the string comes back and the arrow sits on it as the draw grows (preset `mob_skeleton_draw`).
+  loose; a glint at each stage. Their rig has no bow: the app draws the player's own oak bow, `bow_string` and nocked arrow
+  in the skeleton's hand (`SKELETON_FIST`, `model::draw_held_fist`), so the draw looks exactly like the player's (preset `mob_skeleton_draw`).
 - Third person: the bow turns half about the fist's x (`held_grip`), so the string faces the archer.
 
 ## Checks

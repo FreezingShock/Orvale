@@ -207,10 +207,6 @@ const BONE: [u8; 3] = [0xE8, 0xE0, 0xCE];
 const BONE_LIGHT: [u8; 3] = [0xF6, 0xF0, 0xE2];
 const BONE_SHADE: [u8; 3] = [0xC4, 0xBA, 0xB4];
 const GAP: [u8; 3] = [0x5E, 0x56, 0x72];
-/// The skeleton's bow is the same item the player holds: its colours come from the bow table.
-const BOW: [u8; 3] = crate::bow::OAK_BOW.look.wood;
-const BOW_DARK: [u8; 3] = crate::bow::OAK_BOW.look.wood_dark;
-const STRING: [u8; 3] = [0xD8, 0xD2, 0xC4];
 /// The sockets glow pale teal (drawn unshaded).
 pub const SOCKET_GLOW: [u8; 3] = [0x9E, 0xE6, 0xDE];
 
@@ -222,48 +218,8 @@ fn bone(x: i16, y: i16, z: i16) -> [u8; 3] {
     }
 }
 
-/// A skeleton's bow string and nocked arrow, in its rig's cells (drawn with the left arm's joint): the string runs
-/// from the tips (row 6, z = +-5) to the nock, which comes back toward the shoulder (+y) as `pull` goes 0 to 1, as the
-/// player's does through the same stages. With `nocked` an arrow lies from the nock forward past the bow, its head
-/// at the belly. The rig itself has no string, so the draw is always this one.
-pub fn skeleton_string(pull: f32, nocked: bool) -> Vec<crate::item_look::Piece> {
-    let pull = pull.clamp(0.0, 1.0);
-    let nock = 6.0 + 4.5 * pull;
-    let cell = |at: [f32; 3], rgb: [u8; 3], w: f32| crate::item_look::Piece {
-        min: [at[0] + 0.5 - w, at[1], at[2] + 0.5 - w],
-        max: [at[0] + 0.5 + w, at[1] + 1.0, at[2] + 0.5 + w],
-        rgb,
-        glow: false,
-    };
-    let mut out = Vec::new();
-    for side in [-1.0_f32, 1.0] {
-        for i in 0..=8 {
-            let t = i as f32 / 8.0;
-            let z = side * 4.5 * (1.0 - t);
-            let y = 6.0 + (nock - 6.0) * t;
-            out.push(cell([4.0, y.floor(), z.floor()], STRING, 0.3));
-        }
-    }
-    if nocked {
-        // Shaft from the nock down past the belly (y = 3), the head one cell beyond, fletching at the nock.
-        let mut y = nock;
-        while y > 2.0 {
-            out.push(cell(
-                [4.0, y.floor(), 0.0],
-                crate::bow::OAK_BOW.look.wood,
-                0.3,
-            ));
-            y -= 1.0;
-        }
-        out.push(cell([4.0, 1.0, 0.0], crate::bow::FLINT_ARROW.head, 0.3));
-        out.push(cell(
-            [4.0, nock.floor() - 1.0, 0.0],
-            [0xD8, 0x5E, 0x50],
-            0.4,
-        ));
-    }
-    out
-}
+/// Where a skeleton's bow hand is, in its left arm's model units: the player's bow is held here.
+pub const SKELETON_FIST: [f32; 3] = [4.5, 2.5, 0.5];
 
 /// A skeleton, about 1.95 blocks tall, with its bow.
 pub fn skeleton() -> Rig {
@@ -317,22 +273,8 @@ pub fn skeleton() -> Rig {
         push(&mut c, x0, 6, 0, BONE_SHADE); // hand
         c
     };
-    let mut left = arm(4);
-    for z in -5i16..=5 {
-        let belly = match z.abs() {
-            0 | 1 => 2,
-            2 | 3 => 1,
-            _ => 0,
-        };
-        let y = 6 - belly;
-        push(
-            &mut left,
-            4,
-            y,
-            z,
-            if z.abs() == 5 { BOW_DARK } else { BOW },
-        );
-    }
+    let left = arm(4);
+    // The bow is the player's own oak bow, drawn by the app in this hand (`SKELETON_FIST`), with its string and arrow.
     let parts = vec![
         Part {
             joint: TORSO,

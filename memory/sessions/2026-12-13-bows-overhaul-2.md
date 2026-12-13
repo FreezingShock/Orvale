@@ -16,3 +16,9 @@
 
 ## Next
 - Third-person draw pose with the bow arm out; stuck arrows turn with the creature's facing.
+
+## Part 3 (same day, Nate: "string and arrow should look like the player's")
+- The skeleton rig no longer has a bow. The app draws the player's oak bow item, `item_forge::bow_string` and the nocked
+  arrow in its left hand (`humanoid::SKELETON_FIST`, `hud::model::draw_held_fist`, no dwarf fist). `skeleton_string` removed.
+- Verified: tests pass; `mob_skeleton_draw` captured and zoomed (/mnt/project-files/bows-overhaul/skeleton_player_bow_zoom.png).
+- Not verified: GPU; the bow's tilt in the skeleton's hand follows the player's third-person grip and may want its own.
