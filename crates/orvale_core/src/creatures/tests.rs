@@ -914,7 +914,6 @@ fn a_players_arrow_rides_in_a_creature_then_drops_and_can_be_picked_up() {
 }
 
 #[test]
-<<<<<<< Updated upstream
 fn an_arrow_in_a_creature_turns_with_it() {
     let mut w = Flat::meadow();
     let body = [409.7, 61.0, 400.2, 410.3, 62.8, 400.8];
@@ -927,7 +926,9 @@ fn an_arrow_in_a_creature_turns_with_it() {
     let mid = 410.0;
     assert!(((a.pos[0] - mid) + (before[0] - mid)).abs() < 1e-3);
     assert!(a.dir()[0] < -0.9);
-=======
+}
+
+#[test]
 fn every_hitbox_is_a_plain_box_bigger_than_the_body() {
     for kind in Kind::ALL {
         let d = kind.def();
@@ -951,5 +952,4 @@ fn every_hitbox_is_a_plain_box_bigger_than_the_body() {
     // And a hare is a smaller body than before but still a fair target.
     let h = Kind::Hare.def();
     assert!(h.height <= 0.4 && h.hit_height >= 0.7);
->>>>>>> Stashed changes
 }
