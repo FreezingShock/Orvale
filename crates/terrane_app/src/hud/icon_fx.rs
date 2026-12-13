@@ -204,7 +204,7 @@ fn rarity_light(rgb: [u8; 3]) -> [u8; 3] {
 /// The burst when an item lands in a slot: a ring that opens and sparks thrown outward, in the item's colour.
 /// `age` is seconds since it landed; nothing draws past `BURST_TIME`.
 pub fn burst(p: &Painter, centre: Pos2, rgb: [u8; 3], age: f32, seed: u64) {
-    if age < 0.0 || age >= BURST_TIME {
+    if !(0.0..BURST_TIME).contains(&age) {
         return;
     }
     let k = age / BURST_TIME;

@@ -56,3 +56,16 @@ Presets `mob_bow_side` (the same flights seen side-on: shafts lie along their pa
 after letting go; r0, r2, r3, r4, r6, r9, r13 make the filmstrip), `mob_bow_stuck` (arrows in a zombie and a skeleton,
 two fallen in the ground), `combat_bow`, `combat_bow_side` (the same row side-on, strings drawn), `hand_hold_arrow`. Script
 `docs/workflow/input-scripts/bow_draw_fire.input` (needs `cheats = true`).
+
+## Fletching, flint and tipped arrows (13 Dec 2026)
+
+- **Arrow** = 1 Stick + 1 Flint + 1 Feather makes 4 (it was cobble and wool while neither existed).
+- **Feather**: a bird startled into flight sheds one about one time in eight (`Life::take_shed`, `SHED_CHANCE`), left on
+  the ground where it sat. Birds are still scenery you cannot hit, so there is no bird drop table.
+- **Flint**: about one gravel break in four gives one, as a Mining bonus row (`loot::MINING_BONUS`; Ore Luck raises it).
+- **Tipped arrows**: 4 Arrows + 1 Dye make 4 Tipped Arrows, one kind per dye (16, `bow::ARROWS[1..]`). Head and trail
+  take the wool colour and each does `TIPPED_BONUS` (2) more damage. No status effect yet: that is an open question.
+- Ammo choice: the player looses the last kind in `ARROWS` the bag holds, so tipped arrows go first and plain ones last.
+  A recovered arrow comes back as its own kind (`Arrow::kind`). Skeletons still shoot plain arrows.
+- **Stag Charm** (3 Antler + Hide + Gem Dust; Health 10, Defense 3) and **Fox Tail Charm** (Fox Tail + Hide + Gem Dust;
+  Speed 3, Fall Guard 8) are Uncommon talismans of their own families. Foxes drop a Fox Tail half the time.

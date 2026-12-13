@@ -66,7 +66,7 @@ pub fn vertices(pos: ChunkPos, quads: &[u64], light: Option<&[u8]>) -> Vec<Verte
         let face = ((q >> 28) & 7) as usize;
         let d = face / 2;
         let (u, v) = ((d + 1) % 3, (d + 2) % 3);
-        if face % 2 == 0 {
+        if face.is_multiple_of(2) {
             base[d] += 1.0;
         }
         let corner = |a: f32, b: f32| {
@@ -77,7 +77,7 @@ pub fn vertices(pos: ChunkPos, quads: &[u64], light: Option<&[u8]>) -> Vec<Verte
             let rgb = match light {
                 Some(l) => lit(
                     rgb,
-                    corner_light(l, base, u, v, d, face % 2 == 0, p[u], p[v]),
+                    corner_light(l, base, u, v, d, face.is_multiple_of(2), p[u], p[v]),
                 ),
                 None => rgb,
             };

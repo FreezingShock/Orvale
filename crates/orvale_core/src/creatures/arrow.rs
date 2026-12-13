@@ -43,6 +43,8 @@ pub struct Arrow {
     pub crit: bool,
     pub gravity: f32,
     pub head: [u8; 3],
+    /// Which kind it is, an index into `bow::ARROWS` (0 the plain arrow): what picking it up gives back, and its trail.
+    pub kind: u8,
     /// A player's arrow that stuck and survived: walking over it picks it up.
     pub recover: bool,
     pub pos: [f32; 3],
@@ -187,6 +189,7 @@ impl Arrow {
             crit: false,
             gravity: GRAVITY,
             head: bow::FLINT_ARROW.head,
+            kind: 0,
             recover: false,
             pos: at,
             prev: at,
@@ -212,6 +215,7 @@ impl Arrow {
             crit: shot.crit,
             gravity: shot.gravity,
             head,
+            kind: 0,
             recover: false,
             pos: at,
             prev: at,
@@ -229,6 +233,12 @@ impl Arrow {
                 + shot.vel[2] * shot.vel[2])
                 .sqrt(),
         }
+    }
+
+    /// The same arrow, of kind `k` of `bow::ARROWS`.
+    pub fn of_kind(mut self, k: usize) -> Arrow {
+        self.kind = k as u8;
+        self
     }
 
     /// Riding in a creature now facing `yaw`: its place about the body's anchor and its direction turn by however far

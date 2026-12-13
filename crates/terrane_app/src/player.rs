@@ -98,7 +98,7 @@ impl Bits {
                 } else {
                     0
                 };
-                bits.tops[i % (CS * CS)] = (i / (CS * CS)) as u8 + 1 | flag;
+                bits.tops[i % (CS * CS)] = ((i / (CS * CS)) as u8 + 1) | flag;
             }
         }
         bits

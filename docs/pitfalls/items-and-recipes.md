@@ -40,3 +40,5 @@ rules are in `PITFALLS.md`. How the code works: `docs/kb/game/items-recipes-loot
   terrain block would panic at build time. Add each new table to every lookup the build reads.
 - **The aim name is the drop name.** `profile.block_name` maps every stair state to its drop, so an upside-down stair looked
   like the bottom one. Check with `blocks::def(id).name`; use the drop name only for hardness and drops.
+
+- **Make an item, then walk every list it belongs to.** New items today (cactus, sugarcane, paper, hide, antler) each needed recipe viewer, Collections and Codex entries added by separate follow-up sweeps (13 Dec). Instead: Use the item checklist in the same PR: recipe, Collection, icon, Codex row, then run the icon audit.

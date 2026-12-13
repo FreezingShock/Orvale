@@ -84,8 +84,16 @@ const PAPER: Rgb = [0xF2, 0xE8, 0xD0];
 const PAPER_SHADE: Rgb = [0xCC, 0xC2, 0xB4];
 const ANTLER_BONE: Rgb = [0xE0, 0xD2, 0xB4];
 const ANTLER_DARK: Rgb = [0xA8, 0x98, 0x88];
+const FEATHER: Rgb = [0xE6, 0xE0, 0xD6];
+const FEATHER_SHADE: Rgb = [0xB4, 0xB0, 0xC8];
+const FEATHER_RIB: Rgb = [0xC8, 0xB8, 0x98];
+const FLINT: Rgb = [0x4A, 0x4E, 0x68];
+const FLINT_EDGE: Rgb = [0x8E, 0x94, 0xB0];
+const FOX: Rgb = [0xD8, 0x6E, 0x32];
+const FOX_LIGHT: Rgb = [0xEA, 0x8C, 0x4A];
+const FOX_DARK: Rgb = [0xA8, 0x4E, 0x2E];
+const FOX_TIP: Rgb = [0xF2, 0xEC, 0xE0];
 const BONE_LIGHT: Rgb = [0xF2, 0xEA, 0xD2];
-const BONE_SHADE: Rgb = [0xC4, 0xB4, 0x92];
 const WOOL: Rgb = [0xEE, 0xEA, 0xE0];
 /// A folded bolt of cloth: cream weave, a shaded fold and a brass-thread stripe.
 const CLOTH: Rgb = [0xE6, 0xDC, 0xC8];
@@ -796,7 +804,7 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Tool,
             glow: [0x3C, 0x8C, 0xBE],
         },
-        "orvale:arrow" => {
+        k if crate::bow::arrow_def(k).is_some() => {
             let head = crate::bow::arrow_def(key).map_or([0x9A, 0x96, 0xA8], |a| a.head);
             Look {
                 pieces: forge::arrow(head),
@@ -939,6 +947,42 @@ fn material_look(key: &str) -> Option<Look> {
                 boxed([0.14, 0.2, 0.0], [0.08, 0.2, 0.08], ANTLER_BONE),
             ],
             ANTLER_BONE,
+        ),
+        // A feather: a pale quill with a vane that curves to a point, split by a darker rib.
+        "orvale:feather" => small(
+            vec![
+                boxed([0.0, -0.36, 0.0], [0.05, 0.16, 0.05], FEATHER_RIB),
+                boxed([0.0, -0.18, 0.0], [0.05, 0.28, 0.05], FEATHER_RIB),
+                boxed([0.0, 0.0, 0.0], [0.26, 0.2, 0.05], FEATHER),
+                boxed([0.02, 0.18, 0.0], [0.3, 0.2, 0.05], FEATHER),
+                boxed([0.05, 0.34, 0.0], [0.2, 0.16, 0.05], FEATHER),
+                boxed([0.08, 0.46, 0.0], [0.1, 0.1, 0.05], FEATHER_SHADE),
+                boxed([-0.1, 0.1, 0.0], [0.08, 0.3, 0.04], FEATHER_SHADE),
+            ],
+            FEATHER,
+        ),
+        // A chip of flint: a dark blue-grey shard with a pale chipped edge.
+        "orvale:flint" => small(
+            vec![
+                boxed([0.0, -0.1, 0.0], [0.42, 0.3, 0.26], FLINT),
+                boxed([0.04, 0.14, 0.0], [0.3, 0.2, 0.22], FLINT),
+                boxed([0.08, 0.3, 0.0], [0.16, 0.14, 0.16], FLINT),
+                boxed([-0.2, -0.1, 0.0], [0.06, 0.26, 0.2], FLINT_EDGE),
+                boxed([0.1, 0.2, 0.12], [0.1, 0.14, 0.04], FLINT_EDGE),
+            ],
+            FLINT_EDGE,
+        ),
+        // A fox's brush: thick at the root, bellied in the middle, ending in a white tip.
+        "orvale:fox_tail" => small(
+            vec![
+                boxed([-0.14, -0.34, 0.0], [0.18, 0.2, 0.18], FOX),
+                boxed([-0.08, -0.14, 0.0], [0.28, 0.24, 0.26], FOX),
+                boxed([0.0, 0.08, 0.0], [0.34, 0.26, 0.3], FOX_LIGHT),
+                boxed([0.1, 0.28, 0.0], [0.3, 0.22, 0.26], FOX),
+                boxed([0.18, 0.44, 0.0], [0.2, 0.18, 0.18], FOX_TIP),
+                boxed([-0.08, -0.04, 0.0], [0.08, 0.36, 0.2], FOX_DARK),
+            ],
+            FOX,
         ),
         // Leather: a flat tanned panel, warm brown with a darker edge stitched along one side.
         "orvale:leather" => small(
@@ -1468,6 +1512,10 @@ mod tests {
             "orvale:raw_carp",
             "orvale:cooked_bream",
             "orvale:arrow",
+            "orvale:feather",
+            "orvale:flint",
+            "orvale:fox_tail",
+            "orvale:red_tipped_arrow",
             "orvale:ember",
             "stone",
             "grass",

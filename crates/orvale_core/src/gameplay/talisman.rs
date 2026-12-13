@@ -73,6 +73,10 @@ pub enum Model {
     Hearth,
     Cairn,
     Fang,
+    /// A pair of antlers on a cord.
+    Antler,
+    /// A fox's brush with a white tip.
+    Tail,
     Geode,
     Pick,
     Acorn,
@@ -1046,6 +1050,26 @@ pub const ALL: &[Talisman] = &[
         &[(Health, 20.0), (Intelligence, 20.0)],
         Model::Crest(CrestOf::General),
         "Crowned at the cairn.",
+    ),
+    // Stag: hardier. Made from a deer's antlers.
+    t(
+        "orvale:stag_charm",
+        "stag",
+        1,
+        Uncommon,
+        &[(Health, 10.0), (Defense, 3.0)],
+        Model::Antler,
+        "The stag does not run from the cold.",
+    ),
+    // Fox Tail: quick on the feet and light on the landing.
+    t(
+        "orvale:fox_tail_charm",
+        "fox_tail",
+        1,
+        Uncommon,
+        &[(Speed, 3.0), (FallGuard, 8.0)],
+        Model::Tail,
+        "A fox always lands on its feet.",
     ),
 ];
 

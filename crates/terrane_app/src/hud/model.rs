@@ -1104,8 +1104,8 @@ fn held_grip(held: &HeldMesh, first: Option<Mat4>, arc: f32, beat: &Beat) -> Mat
         Some(to_arm) if held.bow => to_arm * bow_pose(),
         Some(to_arm) => {
             // The swing turns the item in view axes before the view is turned into the arm's.
-            let g = grip_first(&held, to_arm);
-            let turn = to_arm * view_turn(beat) * swing_turn(&held, arc) * to_arm.inverse();
+            let g = grip_first(held, to_arm);
+            let turn = to_arm * view_turn(beat) * swing_turn(held, arc) * to_arm.inverse();
             let moved = Vec3::from_array(beat.view_pos);
             if held.form == Form::Tool {
                 // No arm is drawn (as in Minecraft): the tool is a little larger and sits low and to the right, its

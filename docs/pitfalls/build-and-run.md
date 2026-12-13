@@ -103,3 +103,5 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **Linux builds do not compile platform-gated code.** An import used only under `cfg(target_os = "macos")` looked unused on
   Linux; removing it broke `app-macos` (#734). Grep for `cfg(` blocks before you delete an item.
 - **wgpu is pinned to 30 with egui 0.38** (#785, 9 Dec). Check with `cargo tree -p terrane_app -i wgpu`.
+
+- **Bench the binary you changed.** A bench built from the wrong package gave identical Ir three times (13 Dec, water thread): bench is built by -p terrane_core --bins, not -p orvale_game. Instead: Rebuild with the package that owns the bench binary and check its mtime before trusting a before/after.
