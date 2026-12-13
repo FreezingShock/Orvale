@@ -1,17 +1,27 @@
 # Version tags on main
 
-Every merge to `main` gets a version tag. `.github/workflows/tag-main.yml` makes it, so nobody tags by hand.
+Releases are batched: one release per about 25 merged changes (Nate, 13 Dec 2026; this replaces "tag every merge").
+`.github/workflows/tag-main.yml` makes them, so nobody tags by hand.
 
 ## The scheme
 
-- Each push to `main` tags its commit with the next **patch** version: `v0.1.1`, `v0.1.2`, and so on.
-- A commit subject with `[minor]` bumps the minor part and resets patch (`v0.2.0`). A subject with `[major]` bumps
-  the major part (`v1.0.0`). Squash merges use the PR title as the subject, so put the marker in the PR title.
-- The first run has no tag yet, so it starts from the version in `crates/orvale_core/Cargo.toml` (`0.1.0`). Its first
-  tag is therefore `v0.1.1`.
-- Tags are annotated, and each one names the commit subject it came from.
-- Runs queue (`concurrency: tag-main`), so two quick merges get two different tags.
-- A commit that already has a version tag is skipped. A tag that exists on another commit fails the run; fix it by hand.
+- Every push to `main` counts the changes since the newest version tag (`git rev-list --first-parent --count`, one
+  per squash merge). At **25 or more** the run tags that commit and publishes a GitHub release whose notes list the
+  merged changes. Below 25 it does nothing.
+- Change the threshold with the repo variable `RELEASE_EVERY` (Settings > Variables), no code change needed.
+- **Cut one early:** Actions > "Tag main" > Run workflow. It releases at once if there is at least one change since
+  the last tag.
+- Bump: `[minor]` or `[major]` in any PR title since the last tag raises the bump (highest wins); otherwise patch
+  (`v0.1.4` to `v0.1.5`). Put the marker in the PR title; squash merges use it as the subject.
+- Tags are annotated. A commit that already has a version tag is skipped. A tag that exists on another commit fails
+  the run; fix it by hand.
+- Runs queue (`concurrency: tag-main`).
+
+## Updates between releases
+
+The launcher updates from `origin/main` commits (`crates/orvale_launcher/src/process.rs`), not from tags, so players
+and Nate get every merge whether or not a release was cut. Between releases the build label shows the last tag plus
+the commit hash (`v0.1.4 · 3f2a9c1`).
 
 ## What the game shows
 
