@@ -24,8 +24,8 @@ sheep 4 / 2 / 1, zombie 10 / 6 / 3, skeleton 8 / 5 / 3, hare 2 / 1 / 1, deer 7 /
 
 ## What looks weak (for Nate)
 - The tier curve is linear (+3 per tier) over a flat creature health, so a T8 sword makes a zombie a two-hit mob
-  (0.3 s) while T1 takes seven. Hostiles go trivial well before the top tier. Cheapest fix is health that scales with
-  distance from spawn, or a Defense stat on hostiles; both are Nate's picks, so nothing changed.
+  (0.3 s) while T1 takes seven. **Decision (Nate, 13 Dec): keep enemy health as it is.** An automatic level system for
+  all enemies is planned and parked; it is not built. Do not retune health before it lands.
 - Stage 1 and stage 2 of the bow give the same damage per second, so the half draw has no reason to exist.
   The bow thread owns that table; not touched.
 
