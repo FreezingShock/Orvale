@@ -1237,7 +1237,7 @@ fn health_shot(name: &str) -> Option<(f32, f32)> {
     match name.split('+').next().unwrap_or("") {
         "hud_health_full" => Some((1.0, 0.0)),
         "hud_health_low" => Some((0.3, 0.0)),
-        "hud_health_hit" => Some((0.6, 12.0)),
+        "hud_health_hit" | "hud_full" => Some((0.6, 12.0)),
         _ => None,
     }
 }

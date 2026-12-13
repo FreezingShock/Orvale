@@ -901,7 +901,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_chat_box" | "hud_stamina_full" | "hud_stamina_half" | "hud_stamina_empty"
             | "hud_health_full" | "hud_health_low" | "hud_health_hit" | "hud_stamina_refuse"
             | "hud_shift_stack" | "hud_shift_beside" | "hud_stack_all" | "hud_xp"
-            | "hud_info_side" => (
+            | "hud_info_side" | "hud_full" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
