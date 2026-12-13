@@ -632,7 +632,7 @@ pub fn sigil(family: SigilFamily, glyph: &[&str; 14], colour: Rgb, rank: u8) -> 
             // Four compass points, and a target ring standing off the face.
             for s in 0..4 {
                 let (ux, uy) = [(1, 0), (0, 1), (-1, 0), (0, -1)][s];
-                for t in 0..5i32 {
+                for t in 0..4i32 {
                     let w = 2 - t / 2;
                     for q in -w..=w {
                         let (x, y) = (ux * (11 + t) - uy * q, uy * (11 + t) + ux * q);
@@ -651,18 +651,18 @@ pub fn sigil(family: SigilFamily, glyph: &[&str; 14], colour: Rgb, rank: u8) -> 
                     }
                 }
             }
-            top = 16;
+            top = 14;
             dy = 6;
         }
         SigilFamily::Ruin => {
             let burst = [
-                (0.0, 15.0),
+                (0.0, 13.0),
                 (4.0, 8.0),
                 (11.0, 7.0),
                 (8.0, 1.0),
                 (13.0, -6.0),
                 (5.0, -6.0),
-                (3.0, -14.0),
+                (3.0, -13.0),
                 (-2.0, -7.0),
                 (-11.0, -9.0),
                 (-8.0, -1.0),
@@ -670,7 +670,7 @@ pub fn sigil(family: SigilFamily, glyph: &[&str; 14], colour: Rgb, rank: u8) -> 
                 (-5.0, 7.0),
             ];
             plate(&mut b, |x, y| poly_sd(&burst, x, y), metal, SLATE, true);
-            top = 15;
+            top = 13;
             dy = 6;
         }
         SigilFamily::Swift => {
@@ -684,7 +684,7 @@ pub fn sigil(family: SigilFamily, glyph: &[&str; 14], colour: Rgb, rank: u8) -> 
             let wing = if gold { WHITE } else { SILVER };
             for s in [-1i32, 1] {
                 for k in 0..(2 + i32::from(rank.clamp(1, 3))) {
-                    let len = 9 - k;
+                    let len = 5 - k / 2;
                     for t in 0..len {
                         let y = 1 + k * 2 + t / 4;
                         for z in -1..=1i32 {
@@ -732,7 +732,7 @@ pub fn sigil(family: SigilFamily, glyph: &[&str; 14], colour: Rgb, rank: u8) -> 
             // Eight rays, long at the compass points, standing proud like wheat awns.
             for i in 0..8 {
                 let a = i as f32 * std::f32::consts::FRAC_PI_4;
-                let len = if i % 2 == 0 { 6 } else { 4 };
+                let len = if i % 2 == 0 { 4 } else { 3 };
                 for t in 0..len {
                     let r = 10.0 + t as f32;
                     let (x, y) = ((r * a.cos()).round() as i32, (r * a.sin()).round() as i32);
@@ -745,7 +745,7 @@ pub fn sigil(family: SigilFamily, glyph: &[&str; 14], colour: Rgb, rank: u8) -> 
                     }
                 }
             }
-            top = 16;
+            top = 14;
             dy = 6;
         }
         SigilFamily::Grove => {
@@ -768,12 +768,12 @@ pub fn sigil(family: SigilFamily, glyph: &[&str; 14], colour: Rgb, rank: u8) -> 
         }
         SigilFamily::Arcane => {
             let gem = [
-                (0.0, 15.0),
-                (11.0, 6.0),
-                (11.0, -6.0),
-                (0.0, -15.0),
-                (-11.0, -6.0),
-                (-11.0, 6.0),
+                (0.0, 13.0),
+                (10.0, 5.0),
+                (10.0, -5.0),
+                (0.0, -13.0),
+                (-10.0, -5.0),
+                (-10.0, 5.0),
             ];
             plate(&mut b, |x, y| poly_sd(&gem, x, y), metal, SLATE, rough);
             for (x, y) in [(-14, 8), (14, 8), (-14, -8), (14, -8)] {
@@ -781,7 +781,7 @@ pub fn sigil(family: SigilFamily, glyph: &[&str; 14], colour: Rgb, rank: u8) -> 
                     b.put([x, y, z], crown);
                 }
             }
-            top = 15;
+            top = 13;
             dy = 6;
         }
     }
@@ -819,16 +819,16 @@ pub fn crest(of: talisman::CrestOf, glyph: &[&str; 14], field: Rgb, rank: u8) ->
             ];
             plate(&mut b, |x, y| poly_sd(&shield, x, y), metal, face, false);
             // A blade standing out of the top, and a cross-guard.
-            for y in 11..=16i32 {
+            for y in 11..=14i32 {
                 for z in 0..=1i32 {
                     b.put([0, y, z], Fill::Ramp(SILVER));
-                    if y <= 13 {
+                    if y <= 12 {
                         b.put([-1, y, z], Fill::Ramp(SILVER));
                         b.put([1, y, z], Fill::Ramp(SILVER));
                     }
                 }
             }
-            top = 16;
+            top = 14;
         }
         CrestOf::Mining => {
             let slab = [
@@ -856,7 +856,7 @@ pub fn crest(of: talisman::CrestOf, glyph: &[&str; 14], field: Rgb, rank: u8) ->
                 (-9.0, 6.0),
             ];
             plate(&mut b, |x, y| poly_sd(&leaf, x, y), metal, face, false);
-            for y in -16..=-12i32 {
+            for y in -14..=-12i32 {
                 b.put([0, y, 0], rim);
                 b.put([0, y, 1], rim);
             }
@@ -883,7 +883,7 @@ pub fn crest(of: talisman::CrestOf, glyph: &[&str; 14], field: Rgb, rank: u8) ->
                 false,
             );
             for x in (-8..=8i32).step_by(4) {
-                for y in -16..=-13i32 {
+                for y in -15..=-13i32 {
                     for z in 0..=1i32 {
                         b.put([x, y, z], rim);
                     }
