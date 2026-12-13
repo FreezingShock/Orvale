@@ -347,6 +347,21 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        if base == "blend_audit" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::blocks::blend_audit_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         if base == "blend_lab" || base == "blend_side" || base == "blend_top" {
             let rest = &name[base.len()..];
             let views = match base {

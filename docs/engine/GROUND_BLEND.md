@@ -45,3 +45,17 @@ Nate's name for this is "connected textures" (PR #781). It is ground blend, not 
 - Decide the default with a GPU run, then remove the switch or flip it.
 - Confirm the sides and bottoms behaviour against the PC captures.
 - Measure the cost of the extra page words on load (the `bench` and `parbench` tools).
+
+## Audit of 13 Dec 2026 (lab `TERRANE_BLEND_LAB=1`, preset `blend_audit`)
+
+Three rows of strips, one edge per neighbouring pair: full ground cubes, slabs and stairs beside cubes, and cover
+blocks (moss carpet, petals, leaf litter) on grass. Captured headless on lavapipe (not a real GPU).
+
+- **Fixed:** `snow` (rank 41, tops the list) and `moss_block` (rank 35) had rank 0, so a snow edge and a moss edge stayed
+  hard against grass and ground. They now blend like the rest.
+- **On purpose, unchanged:** farmland (`tilled_dirt`, `wet_tilled_dirt`) stays rank 0 so a field keeps a crisp edge.
+- **Cover blocks** (carpet, petals, leaf litter) sit above the ground and do not change the blend under or beside them.
+- **Still open: slabs and stairs.** Shaped blocks carry no fringe (`mesh.rs`: "slabs have none") and have rank 0, so a path
+  slab, grass slab or snow slab keeps a hard edge to every neighbour. Lower slabs sit half a block down, so no blend is
+  right there; only `*_slab_top` is flush. Fixing the flush case needs a parent-block lookup for the pattern, because the
+  shader reads the pattern by block id. Not done.

@@ -1448,13 +1448,16 @@ pub fn blend_ranks() -> Vec<u8> {
 
 /// Every block that reads as ground and so takes part in connected ground, with its rank: higher spills onto lower, and
 /// no two ground blocks share a rank, so any two that meet at one height blend one way. Grass tops first, then the
-/// soils with path just under dirt, then the stones and paved blocks. Snow and the rest are missing on purpose (rank 0).
+/// soils with path just under dirt, then the stones and paved blocks. Snow tops the list: its edge is the snow line, melting
+/// into whatever it meets. Farmland (`tilled_dirt`, `wet_tilled_dirt`) is missing on purpose (rank 0): a field keeps a crisp edge.
 pub const BLEND_GROUND: &[(&str, u8)] = &[
+    ("snow", 41),
     ("grass", 40),
     ("forest_grass", 39),
     ("olive_grass", 38),
     ("pine_grass", 37),
     ("worn_grass", 36),
+    ("moss_block", 35),
     ("forest_floor", 34),
     ("dirt", 33),
     ("coarse_dirt", 32),
@@ -1507,7 +1510,7 @@ mod blend_rank_tests {
     }
 
     #[test]
-    fn grass_tops_the_ground_order_and_snow_never_blends() {
+    fn snow_then_grass_top_the_ground_order() {
         let r = blend_ranks();
         assert!(r[Block::Grass as usize] > r[Block::ForestGrass as usize]);
         assert!(r[Block::ForestGrass as usize] > r[Block::OliveGrass as usize]);
@@ -1519,7 +1522,7 @@ mod blend_rank_tests {
         assert!(r[Block::Sand as usize] > r[Block::Gravel as usize]);
         assert!(r[Block::Gravel as usize] > r[Block::Stone as usize]);
         assert!(r[Block::Stone as usize] > 0);
-        assert_eq!(r[Block::Snow as usize], 0);
+        assert!(r[Block::Snow as usize] > r[Block::Grass as usize]);
         assert_eq!(r[Block::Air as usize], 0);
     }
 }
@@ -1611,4 +1614,128 @@ pub fn blend_lab_side_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("blend_lab_side_grass", [4.0, 0.0, -4.0], [4.0, -0.5, 0.0]),
         look("blend_lab_side_path", [17.5, 0.0, -4.0], [17.5, -0.5, 0.0]),
     ]
+}
+
+/// The ground blend audit lab (`TERRANE_BLEND_LAB=1`, preset `blend_audit`): three rows of strips, each 3 blocks wide,
+/// so every neighbouring pair of strips shows one edge. Row A (z 0..=5) holds the full ground cubes, row B (z 16..=21)
+/// the half blocks and stairs beside full ones, row C (z 32..=37) thin cover blocks (carpet, petals, litter) over
+/// grass. Away from the blend lab proper, at x +40 of `BLEND_LAB_AT`.
+pub const BLEND_AUDIT_ROWS: [&[&str]; 3] = [
+    &[
+        "grass",
+        "snow",
+        "moss_block",
+        "tilled_dirt",
+        "wet_tilled_dirt",
+        "dirt",
+        "path",
+        "sand",
+        "gravel",
+        "stone",
+    ],
+    &[
+        "grass",
+        "path_slab",
+        "dirt",
+        "grass_slab",
+        "sand",
+        "sand_slab",
+        "grass",
+        "path_stair_south",
+        "path",
+        "snow_slab",
+        "snow",
+    ],
+    &[
+        "grass",
+        "moss_carpet",
+        "grass",
+        "cherry_petals",
+        "grass",
+        "maple_leaf_litter",
+        "dirt",
+        "moss_carpet",
+        "sand",
+    ],
+];
+
+fn block_by_name(name: &str) -> BlockId {
+    crate::ids::BLOCK_NAMES
+        .iter()
+        .position(|n| *n == name)
+        .unwrap_or_else(|| panic!("blend audit block {name} is not in blocks::DEFS")) as BlockId
+}
+
+/// The audit lab's blocks, in world cells (see `BLEND_AUDIT_ROWS`).
+pub fn blend_audit_cells() -> Vec<([i32; 3], BlockId)> {
+    let [x0, y0, z0] = BLEND_LAB_AT;
+    let (x0, z0) = (x0 + 40, z0);
+    let mut out = Vec::new();
+    for (row, names) in BLEND_AUDIT_ROWS.iter().enumerate() {
+        let z_start = z0 + row as i32 * 16;
+        let width = names.len() as i32 * 3;
+        // Stone base under the row; its front face (z = z_start) shows the side blend of the strips above.
+        for x in 0..width {
+            for z in 0..6 {
+                out.push(([x0 + x, y0 - 1, z_start + z], block_by_name("dirt")));
+                out.push(([x0 + x, y0 - 2, z_start + z], block_by_name("stone")));
+            }
+        }
+        for (i, name) in names.iter().enumerate() {
+            let id = block_by_name(name);
+            for dx in 0..3 {
+                for z in 0..6 {
+                    let x = x0 + i as i32 * 3 + dx;
+                    // Row C is cover blocks resting on grass; the ground under them is the strip before it.
+                    if row == 2 {
+                        let ground = if matches!(
+                            *name,
+                            "moss_carpet" | "cherry_petals" | "maple_leaf_litter"
+                        ) {
+                            "grass"
+                        } else {
+                            name
+                        };
+                        out.push(([x, y0, z_start + z], block_by_name(ground)));
+                        if ground != *name {
+                            out.push(([x, y0 + 1, z_start + z], id));
+                        }
+                    } else {
+                        out.push(([x, y0, z_start + z], id));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Camera views of the audit lab: one straight-down view and one low oblique view per row.
+pub fn blend_audit_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = BLEND_LAB_AT;
+    let mut out = Vec::new();
+    let names = [
+        ("a", "audit_a_top", "audit_a_low"),
+        ("b", "audit_b_top", "audit_b_low"),
+        ("c", "audit_c_top", "audit_c_low"),
+    ];
+    for (row, (_, top, low)) in names.iter().enumerate() {
+        let w = BLEND_AUDIT_ROWS[row].len() as f32 * 3.0;
+        let cx = bx as f32 + 40.0 + w / 2.0;
+        let z = bz as f32 + row as f32 * 16.0;
+        // Straight down: yaw is irrelevant, pitch -90 degrees nudged off the pole.
+        out.push((
+            *top,
+            [cx, by as f32 + w * 0.42 + 4.0, z + 3.0],
+            std::f32::consts::FRAC_PI_2,
+            -1.5,
+        ));
+        out.push((
+            *low,
+            [cx, by as f32 + 2.5, z - 6.0],
+            std::f32::consts::FRAC_PI_2,
+            -0.28,
+        ));
+    }
+    out
 }
