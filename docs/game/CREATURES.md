@@ -11,6 +11,7 @@ Nate's picks (12 Dec 2026, thread "Build zombies, skeletons and sheep"). Sheep c
 | Coarse model for distance (2x2x2 voxels merged) | `terrane_core::anim::Rig::coarse` |
 | Drawing many figures: two levels of detail, culling, blob shadows, hit flash, health bars, damage numbers | `terrane_app::crowd` |
 | The creatures: herds, spawning, AI, hits, shears | `orvale_core::creatures` (`mod.rs`, `sheep.rs`, `spawn.rs`, `look.rs`, `damage.rs`) |
+| Hostile levels and what they scale; kill drop tables with level conditions | `orvale_core::creatures::level`, `orvale_core::creatures::drops` |
 | Glue: world view, strikes, abilities, wool, sounds, `/summon` | `app/frame.rs` (creature section), `character.rs`, `input.rs`, `chat_keys.rs` |
 
 Creatures are fine voxels (0.1 block) on the same rig and `actor::Frame` path as the dwarf. They think on a fixed
@@ -122,5 +123,38 @@ Nate's picks: add hares and deer; drops are hide, antler and meat, and the meat 
 - **Sounds:** hares are silent, deer reuse the sheep's call, hurt and death until the sound thread gives them a voice.
 - `/summon hare`, `/summon deer`; capture preset `mob_wild`.
 
+## Levels (13 Dec 2026, Nate's picks)
+
+Every zombie and skeleton has a level from Lv. 1 to Lv. 100, set once when it spawns. Passive creatures have none.
+
+- **Where it comes from.** The flat distance from the world origin (the spawn plaza). Inside 60 blocks it is Lv. 1;
+  past that the smooth level rises one per 30 blocks, so Lv. 10 is about 330 blocks out, Lv. 50 about 1,530 and Lv. 100
+  about 3,030. Each creature strays from that smooth level by up to about two levels either way (a triangular roll:
+  most land within one), hashed from the block it spawns on and the seed, so levels feel like a natural range and the
+  same spot always gives the same levels. Ground far past Lv. 100 always rolls 100.
+- **What it scales** (`level::Scale`, one table): health +4% a level (Lv. 100 zombie about 298 HP), damage +2.5% a
+  level (zombie blow and skeleton arrow; Lv. 100 zombie about 28, arrow about 35), Combat XP and the XP orbs +3% a
+  level, move speed up to +15% at Lv. 100, skeleton reload up to 20% shorter at Lv. 100. Burning in daylight takes the
+  same share of health at any level.
+- **Nameplate.** "Lv. 12 Zombie": the tag is in the pixel number font (Micro 5), coloured by band: cream 1-24, gold
+  25-49, orange 50-74, red 75-100 (`level::tag`). The engine's `crowd::Bar` takes a generic `tag` (text and colour).
+- **Testing.** `/summon <creature> [count] [level]` sets a level (hostiles only). Capture preset `mob_levels` shows one
+  of each band.
+
+## Drops
+
+`creatures::drops` holds one table of `Rule`s per kind: an item key, a count range, a chance, and a `When` (min and
+max level today; biome, time of day or weapon go there later with an always-true default). `Struck.loot` carries what a
+kill rolled; the app drops each entry as an item. Deer and hares moved onto the table unchanged; wool stays in the
+creature code (fleece colour, shorn). Hostiles' tables are empty: they drop only XP (Nate, 12 Dec). A level-gated drop
+is one row, for example in `SKELETON`:
+
+```rust
+Rule::sometimes("orvale:some_talisman", 0.02).only(When::level(20)),
+```
+
+A rule whose conditions fail draws no random number, so adding a gated row never changes the other rows' rolls below
+its level. The tests in `drops.rs` prove the gate with a hidden test table.
+
 ## Foxes (13 Dec)
-Fox: 16 HP, skittish 10, cap 6, herds of 1-2 in PineForest/Forest/Autumn (some Highland/Steppe). Calm foxes creep at hares within 9 blocks and pounce; the hare bolts unharmed. Drops 60% one hide. Preset `mob_fox`. Code: `sheep::fox_hunt`, `look::fox`, `fox_share` in creatures/mod.rs.
+Fox: 16 HP, skittish 10, cap 6, herds of 1-2 in PineForest/Forest/Autumn (some Highland/Steppe). Calm foxes creep at hares within 9 blocks and pounce; the hare bolts unharmed. Drops 60% one hide (`drops::FOX`). Preset `mob_fox`. Code: `sheep::fox_hunt`, `look::fox`, `fox_share` in creatures/mod.rs.

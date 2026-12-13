@@ -2648,9 +2648,10 @@ impl App {
             return None;
         }
         let (eye, dir) = self.aim();
-        let (id, t) = self
-            .creatures
-            .aim(eye, dir, orvale_core::creatures::damage::MELEE_REACH)?;
+        let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
+        let (id, t) =
+            self.creatures
+                .aim(eye, dir, orvale_core::creatures::damage::melee_reach(held))?;
         if let Some(a) = self.aimed {
             let c = a.block.map(|v| v as f32);
             let cell = [c[0], c[1], c[2], c[0] + 1.0, c[1] + 1.0, c[2] + 1.0];
@@ -2695,6 +2696,27 @@ impl App {
                     .hit(id, 9.0, (eye - fwd * 2.0).to_array(), false, 0.0);
                 self.creatures
                     .pose_hostile_for_capture(id, facing(0.2), true, 0.0, 0.0);
+            }
+            return;
+        }
+        if base == "mob_levels" {
+            // (kind, ahead, across, level): one of each level band, each nicked so its nameplate shows.
+            let scene = [
+                (Kind::Zombie, 5.0, -2.6, 1),
+                (Kind::Skeleton, 6.2, -0.9, 24),
+                (Kind::Zombie, 6.2, 0.9, 51),
+                (Kind::Skeleton, 5.0, 2.6, 88),
+            ];
+            for (kind, ahead, across, lv) in scene {
+                let feet = floor_of(&self.collision, eye + fwd * ahead + right * across);
+                if let Some(id) = self.creatures.summon(kind, feet.to_array(), Fleece::Cream) {
+                    self.creatures.set_level(id, lv);
+                    let _ = self
+                        .creatures
+                        .hit(id, 6.0, (eye - fwd * 2.0).to_array(), false, 0.0);
+                    self.creatures
+                        .pose_hostile_for_capture(id, facing(0.0), true, 0.0, 0.0);
+                }
             }
             return;
         }
@@ -3034,7 +3056,12 @@ impl App {
     }
 
     /// `/summon`: `count` creatures of the kind named `kind` on the ground three blocks ahead, in a little ring.
-    pub(super) fn summon_creatures(&mut self, kind: &str, count: u32) -> Result<u32, String> {
+    pub(super) fn summon_creatures(
+        &mut self,
+        kind: &str,
+        count: u32,
+        level: Option<u8>,
+    ) -> Result<u32, String> {
         use orvale_core::creatures::{Fleece, Kind};
         if !creatures_enabled() {
             return Err("Creatures are turned off (TERRANE_MOBS=0).".into());
@@ -3057,7 +3084,10 @@ impl App {
             let spot = centre + Vec3::new(a.cos() * r, 0.0, a.sin() * r);
             let feet = floor_of(&self.collision, spot);
             let fleece = Fleece::ALL[(i as usize) % Fleece::ALL.len()];
-            if self.creatures.summon(k, feet.to_array(), fleece).is_some() {
+            if let Some(id) = self.creatures.summon(k, feet.to_array(), fleece) {
+                if let Some(lv) = level {
+                    self.creatures.set_level(id, lv);
+                }
                 put += 1;
             }
         }
@@ -3081,13 +3111,18 @@ impl App {
             }
             let look = self.player.forward();
             let chest = [feet[0], feet[1] + 1.0, feet[2]];
-            self.creatures
-                .around(
-                    chest,
-                    [look.x, look.z],
-                    damage::SWEEP_REACH,
-                    damage::SWEEP_CONE,
+            // A spear's jab is narrow and long: it keeps the sweep's reach plus what the spear adds, in a tight cone.
+            let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
+            let (extra, cone) = if self.held_class() == orvale_core::combat_moves::Class::Spear {
+                (
+                    damage::melee_reach(held) - damage::MELEE_REACH,
+                    damage::SWEEP_CONE * 0.6,
                 )
+            } else {
+                (0.0, damage::SWEEP_CONE)
+            };
+            self.creatures
+                .around(chest, [look.x, look.z], damage::SWEEP_REACH + extra, cone)
                 .first()
                 .copied()
         });
@@ -3352,26 +3387,17 @@ impl App {
         if s.wool > 0 {
             self.drop_wool(s.at, s.wool);
         }
-        let meat = if s.kind == Kind::Deer {
-            "orvale:raw_venison"
-        } else {
-            "orvale:raw_rabbit"
-        };
-        for (key, n) in [
-            ("orvale:hide", s.hide),
-            ("orvale:antler", s.antler),
-            (meat, s.meat),
-        ] {
-            if n > 0 {
-                self.drop_item(s.at, key, n);
-            }
+        for (key, n) in s.loot.iter() {
+            self.drop_item(s.at, key, n);
         }
         {
             let health = match s.kind {
                 Kind::Sheep | Kind::Hare => 8,
                 Kind::Fox => 10,
                 Kind::Deer => 12,
-                Kind::Zombie | Kind::Skeleton => 20,
+                Kind::Zombie | Kind::Skeleton => {
+                    (20.0 * orvale_core::creatures::level::Scale::of(s.level).xp).round() as u32
+                }
             };
             let amount =
                 orvale_core::gameplay::xp::amount(orvale_core::gameplay::xp::Source::Kill {
@@ -3650,6 +3676,7 @@ impl App {
                     fill,
                     alpha,
                     name: s.look.kind.name().to_string(),
+                    tag: s.level.map(orvale_core::creatures::level::tag),
                     value: format!("{}/{}", s.health.ceil() as i32, s.max as i32),
                 })
             })

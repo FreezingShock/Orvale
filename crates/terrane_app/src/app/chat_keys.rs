@@ -373,10 +373,12 @@ impl App {
                 self.profile.xp.total = orvale_core::gameplay::xp::total_for(level);
                 self.say(now, format!("XP level set to {level}."));
             }
-            Action::Summon { kind, count } => match self.summon_creatures(&kind, count) {
-                Ok(n) => self.say(now, format!("Summoned {n} {kind}.")),
-                Err(e) => self.chat.log.push(Kind::Error, e, now),
-            },
+            Action::Summon { kind, count, level } => {
+                match self.summon_creatures(&kind, count, level) {
+                    Ok(n) => self.say(now, format!("Summoned {n} {kind}.")),
+                    Err(e) => self.chat.log.push(Kind::Error, e, now),
+                }
+            }
             Action::Speed(None) => {
                 let s = coord::tidy(f64::from(self.cheat_speed));
                 self.say(now, format!("Running speed is {s}x."));
@@ -651,6 +653,8 @@ impl App {
         let map_key = bind_text(crate::keys::Action::Map);
         let hub_key = bind_text(crate::keys::Action::Hub);
         let pack_key = bind_text(crate::keys::Action::Pack);
+        let mode_key = bind_text(crate::keys::Action::Mode);
+        let mode_glyph = orvale_core::glyphs::mode_code(self.mode.mode().key());
         self.hud.hub_key.clone_from(&hub_key);
         self.hud.pack_key.clone_from(&pack_key);
         // The HUD (hotbar, Pack, crafting) joins this pass too, so a second `run` never happens in one frame.
@@ -830,7 +834,12 @@ impl App {
                     crate::gpu_ab::record_ui("p sky ui", __t.elapsed().as_secs_f32() * 1e3);
                 }
             }
-            hud_click = game.hud_buttons(ctx, hud_on, [&map_key, &hub_key, &pack_key, "Esc"]);
+            hud_click = game.hud_buttons(
+                ctx,
+                hud_on,
+                [&map_key, &hub_key, &pack_key, "Esc", &mode_key],
+                mode_glyph,
+            );
             if line_show {
                 super::character::buttons_ui(ctx, line, &profile.buttons, line_t);
             }

@@ -26,6 +26,22 @@ pub const KNOCK_CRIT: f32 = 2.0;
 pub const KNOCK_ABILITY: f32 = 8.0;
 /// The furthest a melee hit reaches, in blocks, whatever the Reach stat (Reach is a building reach).
 pub const MELEE_REACH: f32 = 3.5;
+/// The furthest a melee hit reaches for a player holding `held`: `MELEE_REACH`, plus the Reach a held spear adds (the
+/// Reach line its tooltip shows). Swords and everything else reach `MELEE_REACH`.
+pub fn melee_reach(held: Option<&Stack>) -> f32 {
+    MELEE_REACH
+        + match held {
+            Some(Stack::Gear(g)) => data::item(g.item)
+                .filter(|d| {
+                    d.layer == Layer::Tool(Action::Fight)
+                        && crate::gameplay::weapons::kind_of(d.key)
+                            == crate::gameplay::weapons::Kind::Spear
+                })
+                .map_or(0.0, |d| crate::gameplay::weapons::spear_reach(d.tier)),
+            _ => 0.0,
+        }
+}
+
 /// A swing with no creature under the crosshair still hits one this close in front, inside this half-angle.
 /// How far from the landing an air slam hurts, in blocks.
 pub const SLAM_REACH: f32 = 2.5;

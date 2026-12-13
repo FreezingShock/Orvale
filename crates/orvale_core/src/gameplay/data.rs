@@ -471,12 +471,23 @@ const fn sword(
     tier: u8,
     recipe: &'static [Cost],
 ) -> ItemDef {
+    weapon(super::weapons::Kind::Sword, key, name, tier, recipe)
+}
+
+/// A fighting weapon of a line (`gameplay/weapons.rs`): the same layer as a sword, with the line's own power.
+const fn weapon(
+    kind: super::weapons::Kind,
+    key: &'static str,
+    name: &'static str,
+    tier: u8,
+    recipe: &'static [Cost],
+) -> ItemDef {
     ItemDef {
         key,
         name,
         layer: Layer::Tool(Action::Fight),
         tier,
-        power: 1.0 + 3.0 * tier as f32,
+        power: super::weapons::power(kind, tier),
         recipe,
         reforge_cost: &[],
         effects: &[],
@@ -597,6 +608,35 @@ pub const ITEMS: &[ItemDef] = &[
             ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
+    ),
+    // Weapon lines beside the sword: spears (long), four tiers.
+    weapon(
+        super::weapons::Kind::Spear,
+        "orvale:hunters_spear",
+        "Hunter's Spear",
+        1,
+        &[("orvale:stick", 3), ("orvale:antler", 1)],
+    ),
+    weapon(
+        super::weapons::Kind::Spear,
+        "orvale:iron_spear",
+        "Iron Spear",
+        3,
+        &[("orvale:iron_bars", 2), ("orvale:stick", 2)],
+    ),
+    weapon(
+        super::weapons::Kind::Spear,
+        "orvale:azure_spear",
+        "Azure Spear",
+        5,
+        &[("orvale:azure_steel_ingot", 2), ("orvale:stick", 2)],
+    ),
+    weapon(
+        super::weapons::Kind::Spear,
+        "orvale:rime_spear",
+        "Rime Spear",
+        7,
+        &[("orvale:rime_diamond_ingot", 2), ("orvale:stick", 2)],
     ),
     breaker(
         "orvale:wood_pickaxe",
@@ -1101,6 +1141,47 @@ pub const ITEMS: &[ItemDef] = &[
         tier: 8,
         power: 0.0,
         recipe: &[("orvale:verdant_ingot", 4)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    // Leather: tier 1, sewn from the hide of hares and deer.
+    ItemDef {
+        key: "orvale:leather_helmet",
+        name: "Leather Helmet",
+        layer: Layer::Armour(Armour::Helmet),
+        tier: 1,
+        power: 0.0,
+        recipe: &[("orvale:hide", 3)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:leather_chestplate",
+        name: "Leather Chestplate",
+        layer: Layer::Armour(Armour::Chestplate),
+        tier: 1,
+        power: 0.0,
+        recipe: &[("orvale:hide", 5)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:leather_leggings",
+        name: "Leather Leggings",
+        layer: Layer::Armour(Armour::Leggings),
+        tier: 1,
+        power: 0.0,
+        recipe: &[("orvale:hide", 4)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:leather_boots",
+        name: "Leather Boots",
+        layer: Layer::Armour(Armour::Boots),
+        tier: 1,
+        power: 0.0,
+        recipe: &[("orvale:hide", 2)],
         reforge_cost: &[],
         effects: &[],
     },

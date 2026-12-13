@@ -1731,6 +1731,10 @@ impl Terrain {
                 && matches!(top, Block::Grass | Block::ForestGrass | Block::PineGrass)
                 && matches!(biome, Biome::Forest | Biome::Autumn | Biome::PineForest)
                 && tree_density >= 0.5
+                // Only ground that can grow the trees: `gen` plants none within 2 blocks of the water's level, so a
+                // flat at the sea's level showed a bare fan of forest floor with no wood over it (13 Dec 2026, seed
+                // 9257 at -1522,2202, a glade edge on a sea-level flat).
+                && dry > 2
                 && self.spawn_zone(xf, zf, 24.0) <= 0.0
                 && !self
                     .plan
