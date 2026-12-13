@@ -266,6 +266,29 @@ impl App {
         self.step_cues = cues;
     }
 
+    /// Tells the music where the player is: the title screen or the world, the mode, biome, hour, season and rain.
+    /// Off in a capture run and on the death screen. The music thread chooses and fades on its own.
+    pub(super) fn music_frame(&mut self) {
+        use orvale_core::mode::GameMode;
+        use orvale_core::music::{Moment, Place};
+        let place = if self.capture.is_some() || self.vitals.dead {
+            Place::Off
+        } else if self.title_showing() {
+            Place::Title
+        } else {
+            Place::World
+        };
+        let m = Moment {
+            place,
+            creative: matches!(self.mode.mode(), GameMode::Creative | GameMode::Spectator),
+            biome: self.listen_biome,
+            hour: self.sky.time.hour() as f32,
+            season: self.sky.time.season(&self.sky.cal),
+            raining: self.weather.rain() > 0.25,
+        };
+        self.music.set(m, self.settings.music_gain());
+    }
+
     /// The weather as the ambience hears it at the eye: how hard it rains and snows, the wind, and what is over and
     /// around the eye (rain_grid.rs `Cover`).
     fn weather_scene(&self, eye: Vec3) -> orvale_core::sound::WeatherScene {

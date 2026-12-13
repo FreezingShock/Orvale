@@ -60,6 +60,7 @@ pub mod memory;
 pub mod mining;
 pub mod mode;
 pub mod models;
+pub mod music;
 pub mod notice;
 pub mod palette;
 pub mod panes;

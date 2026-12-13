@@ -77,6 +77,8 @@ struct App {
     power_check: Option<std::time::Instant>,
     /// Sound out. Silent when no output device could be opened.
     audio: orvale_core::sound::playback::Audio,
+    /// The music: its thread and stream (`orvale_core::music::stream`).
+    music: orvale_core::music::stream::Player,
     /// When feet fall and what each footfall layers (`sound::steps`).
     footsteps: orvale_core::sound::Footsteps,
     /// The footstep cues of this frame, kept to reuse the allocation.
@@ -366,6 +368,10 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     let keymap = crate::keys::Map::from_settings(&settings);
     keymap.publish();
     crate::startup::mark("plan");
+    let audio = orvale_core::sound::playback::Audio::open(settings.sound_prewarm);
+    crate::startup::mark("audio");
+    // The score plays on its own thread from the mixer; it never waits on the game (`orvale_core::music`).
+    let music = orvale_core::music::stream::Player::start(&audio, seed);
     let mut app = App {
         seed,
         terrain: terrane_core::terrain::Terrain {
@@ -375,11 +381,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         last_draw: None,
         on_battery,
         power_check: None,
-        audio: {
-            let audio = orvale_core::sound::playback::Audio::open(settings.sound_prewarm);
-            crate::startup::mark("audio");
-            audio
-        },
+        audio,
+        music,
         footsteps: orvale_core::sound::Footsteps::new(),
         step_cues: Vec::new(),
         feet_blocks: (terrane_core::block::AIR, terrane_core::block::AIR),
