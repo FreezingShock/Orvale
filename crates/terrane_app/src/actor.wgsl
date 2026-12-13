@@ -48,6 +48,31 @@ fn vs_skin(@location(0) pos: vec4<f32>, @location(1) nrm: vec3<f32>, @location(2
     return out;
 }
 
+// Instanced boxes (gpu_particles.rs, TERRANE_GPU_PARTICLES): the 12 triangles Frame::cube / Frame::streak write,
+// from the vertex index. Face k (0..2) lies along half-axis k, + side then - side; its corners go -u-w, +u-w, +u+w,
+// -u+w with u, w the next two half-axes.
+@vertex
+fn vs_box(@builtin(vertex_index) vi: u32, @location(0) centre: vec4<f32>, @location(1) a0: vec3<f32>,
+          @location(2) a1: vec3<f32>, @location(3) a2: vec3<f32>, @location(4) color: vec4<f32>) -> AOut {
+    let axes = array<vec3<f32>, 3>(a0, a1, a2);
+    let face = vi / 6u;
+    let k = face / 2u;
+    var sign = 1.0;
+    if (face % 2u == 1u) { sign = -1.0; }
+    let corner = array<u32, 6>(0u, 1u, 2u, 0u, 2u, 3u)[vi % 6u];
+    let su = array<f32, 4>(-1.0, 1.0, 1.0, -1.0)[corner];
+    let sw = array<f32, 4>(-1.0, -1.0, 1.0, 1.0)[corner];
+    let out_ = axes[k] * sign;
+    let w = centre.xyz + out_ + axes[(k + 1u) % 3u] * su + axes[(k + 2u) % 3u] * sw;
+    var o: AOut;
+    o.clip = g.view_proj * vec4<f32>(w, 1.0);
+    o.world = w;
+    o.nrm = normalize(out_);
+    o.color = color;
+    o.kind = centre.w;
+    return o;
+}
+
 // Fog toward the sky, or the underwater mix, as the world does it.
 fn actor_fog(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     if (g.cam.w > 0.5) { return under_mix(lit, world); }

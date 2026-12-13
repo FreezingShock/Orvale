@@ -194,11 +194,14 @@ pub struct Frame {
     pub preview: Vec<Vert>,
     /// Figures skinned on the GPU this frame (`TERRANE_GPU_SKIN`); empty when the toggle is off.
     pub skinned: Vec<crate::skin::Draw>,
+    /// Instanced boxes (particles) this frame (`TERRANE_GPU_PARTICLES`); empty when the toggle is off.
+    pub boxes: Vec<crate::gpu_particles::BoxInst>,
 }
 
 impl Frame {
     pub fn clear(&mut self) {
         self.skinned.clear();
+        self.boxes.clear();
         self.world.clear();
         self.screen.clear();
         self.hand.clear();
@@ -321,8 +324,23 @@ impl Frame {
     }
 
     /// A cube of edge `size` centred at `c`.
+    /// One instanced box (`TERRANE_GPU_PARTICLES`): centre `c`, half-axes `axes`.
+    fn push_box(&mut self, c: Vec3, axes: [Vec3; 3], rgb: [u8; 3], alpha: u8, glow: bool) {
+        self.boxes.push(crate::gpu_particles::BoxInst {
+            centre: [c.x, c.y, c.z, if glow { GLOW } else { LIT }],
+            a0: axes[0].to_array(),
+            a1: axes[1].to_array(),
+            a2: axes[2].to_array(),
+            rgba: [rgb[0], rgb[1], rgb[2], alpha],
+        });
+    }
+
     pub fn cube(&mut self, c: Vec3, size: f32, rgb: [u8; 3], alpha: u8, glow: bool) {
         let h = size * 0.5;
+        if crate::gpu_particles::on() {
+            self.push_box(c, [Vec3::X * h, Vec3::Y * h, Vec3::Z * h], rgb, alpha, glow);
+            return;
+        }
         for (f, n) in NORMALS.iter().enumerate() {
             let n = Vec3::from_array(*n);
             let a = f / 2;
@@ -575,6 +593,10 @@ impl Frame {
         let n = a.cross(b);
         // Half extents along each axis; faces are +axis and -axis for each.
         let axes = [a * (length * 0.5), b * (width * 0.5), n * (width * 0.5)];
+        if crate::gpu_particles::on() {
+            self.push_box(c, axes, rgb, alpha, glow);
+            return;
+        }
         let kind = if glow { GLOW } else { LIT };
         for k in 0..3 {
             let (u, w) = (axes[(k + 1) % 3], axes[(k + 2) % 3]);
@@ -693,6 +715,13 @@ pub struct Renderer {
     preview: (u32, u32),
     /// GPU-skinned figures (`TERRANE_GPU_SKIN`).
     skin: crate::skin::Skinner,
+    /// Instanced boxes (`TERRANE_GPU_PARTICLES`): pipeline, buffer, capacity in bytes, solid count, total count.
+    boxes: wgpu::RenderPipeline,
+    box_buffer: wgpu::Buffer,
+    box_capacity: u64,
+    box_split: u32,
+    box_count: u32,
+    box_order: Vec<crate::gpu_particles::BoxInst>,
 }
 
 /// Adds a figure in `pose` with its feet at `feet` to `out`, as world triangles.
@@ -787,6 +816,38 @@ impl Renderer {
             blend.clone().expect("actor blend"),
             depth,
         );
+        let boxes = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("actor boxes"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_box"),
+                buffers: &[Some(crate::gpu_particles::layout())],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_actor"),
+                targets: &[blend.clone()],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let box_capacity = 1024 * crate::gpu_particles::BOX_BYTES;
+        let box_buffer = Self::box_buffer(device, box_capacity);
         let world = make("actor world", true, wgpu::CompareFunction::Less);
         let screen = make("actor screen", false, wgpu::CompareFunction::Always);
         let capacity = 64 * 1024 * VERT_BYTES;
@@ -807,12 +868,57 @@ impl Renderer {
             hand: (0, 0),
             preview: (0, 0),
             skin,
+            boxes,
+            box_buffer,
+            box_capacity,
+            box_split: 0,
+            box_count: 0,
+            box_order: Vec::new(),
         }
+    }
+
+    fn box_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("actor boxes"),
+            size,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    }
+
+    /// Sends this frame's instanced boxes, solid ones first.
+    fn upload_boxes(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) {
+        self.box_order.clear();
+        self.box_order
+            .extend(frame.boxes.iter().filter(|b| b.solid()).copied());
+        self.box_split = self.box_order.len() as u32;
+        self.box_order
+            .extend(frame.boxes.iter().filter(|b| !b.solid()).copied());
+        self.box_count = self.box_order.len() as u32;
+        if self.box_order.is_empty() {
+            return;
+        }
+        let need = self.box_order.len() as u64 * crate::gpu_particles::BOX_BYTES;
+        if need > self.box_capacity {
+            self.box_capacity = need.next_power_of_two();
+            self.box_buffer = Self::box_buffer(device, self.box_capacity);
+        }
+        queue.write_buffer(&self.box_buffer, 0, bytemuck::cast_slice(&self.box_order));
+    }
+
+    fn draw_boxes<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, range: std::ops::Range<u32>) {
+        if range.is_empty() {
+            return;
+        }
+        pass.set_pipeline(&self.boxes);
+        pass.set_vertex_buffer(0, self.box_buffer.slice(..));
+        pass.draw(0..36, range);
     }
 
     /// Copy this frame's triangles to the GPU. The buffer grows when a frame needs more room.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) {
         self.skin.upload(device, queue, &frame.skinned);
+        self.upload_boxes(device, queue, frame);
         let n = (frame.world.len() + frame.screen.len() + frame.hand.len() + frame.preview.len())
             as u64;
         if n * VERT_BYTES > self.capacity {
@@ -922,6 +1028,7 @@ impl Renderer {
             pass.draw(0..self.split, 0..1);
         }
         self.skin.draw(pass);
+        self.draw_boxes(pass, 0..self.box_split);
     }
 
     /// Bytes the GPU-skinned figures sent this frame (joint matrices plus any newly cached meshes).
@@ -932,12 +1039,12 @@ impl Renderer {
     /// The see-through world shapes (soft shadows, fading particles), drawn after the water.
     pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
         let (w, _) = self.counts;
-        if w <= self.split {
-            return;
+        if w > self.split {
+            pass.set_vertex_buffer(0, self.buffer.slice(..));
+            pass.set_pipeline(&self.world);
+            pass.draw(self.split..w, 0..1);
         }
-        pass.set_vertex_buffer(0, self.buffer.slice(..));
-        pass.set_pipeline(&self.world);
-        pass.draw(self.split..w, 0..1);
+        self.draw_boxes(pass, self.box_split..self.box_count);
     }
 
     /// Is there any flat screen shape (the HUD's sprint bar, crosshair and item title) to draw this frame?
@@ -1301,4 +1408,26 @@ fn merge_rects(mut rs: Vec<[f32; 4]>) -> Vec<[f32; 4]> {
             return rs;
         }
     }
+}
+
+/// The CPU half of `Renderer::upload` (the solid / see-through split), timed in seconds, for benches.
+#[cfg(test)]
+pub fn bench_split(frame: &Frame) -> f64 {
+    let t = std::time::Instant::now();
+    let mut order: Vec<Vert> = Vec::new();
+    let solid =
+        |v: &Vert| v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || v.pos[3] == PROP);
+    let tris = frame.world.chunks_exact(3);
+    for t in tris.clone() {
+        if t.iter().all(solid) {
+            order.extend_from_slice(t);
+        }
+    }
+    for t in tris {
+        if !t.iter().all(solid) {
+            order.extend_from_slice(t);
+        }
+    }
+    std::hint::black_box(&order);
+    t.elapsed().as_secs_f64()
 }

@@ -354,3 +354,47 @@ mod tests {
         assert!(fx.pool.len() <= after);
     }
 }
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+    use crate::actor::Frame;
+
+    /// `cargo test --release -p terrane_app --lib water_fx_bench -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn water_fx_bench() {
+        let mut fx = WaterFx::new();
+        fx.on = true;
+        let falls: Vec<[f32; 4]> = (0..8).map(|i| [i as f32 * 3.0, 48.0, 4.0, 6.0]).collect();
+        let eye = [10.0, 50.0, 0.0];
+        for _ in 0..600 {
+            fx.update(1.0 / 60.0, eye, &falls, [0.0; 3], false, 0.0, 0.0, false);
+        }
+        let mut frame = Frame::default();
+        let n = 2000;
+        let (mut up, mut dr, mut split) = (0.0, 0.0, 0.0);
+        for _ in 0..n {
+            let t0 = std::time::Instant::now();
+            fx.update(1.0 / 60.0, eye, &falls, [0.0; 3], false, 0.0, 0.0, false);
+            let t1 = std::time::Instant::now();
+            frame.clear();
+            frame.particles(&fx.pool, glam::Vec3::from_array(eye));
+            let t2 = std::time::Instant::now();
+            split += crate::actor::bench_split(&frame);
+            up += (t1 - t0).as_secs_f64();
+            dr += (t2 - t1).as_secs_f64();
+        }
+        println!(
+            "BENCH water_fx (gpu particles {}): {} particles, update {:.4} ms, draw {:.4} ms, upload split {:.4} ms, {} verts + {} boxes, {:.1} KB",
+            crate::gpu_particles::on(),
+            fx.pool.len(),
+            up * 1e3 / n as f64,
+            dr * 1e3 / n as f64,
+            split * 1e3 / n as f64,
+            frame.world.len(),
+            frame.boxes.len(),
+            (frame.world.len() * 32 + frame.boxes.len() * crate::gpu_particles::BOX_BYTES as usize) as f64 / 1024.0
+        );
+    }
+}
