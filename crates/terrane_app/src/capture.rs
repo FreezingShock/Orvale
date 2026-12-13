@@ -944,6 +944,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "mob_fight"
             | "mob_poses"
             | "mob_wild"
+            | "mob_fox"
             | "mob_damage_numbers"
             | "mob_bow"
             | "mob_bow_side"

@@ -18,6 +18,7 @@ pub fn level_trim(c: Creature) -> f32 {
         Creature::HareCall => 0.5,
         Creature::HareHurt | Creature::HareDeath => 0.55,
         Creature::DeerCall | Creature::DeerHurt | Creature::DeerDeath => 0.6,
+        Creature::FoxCall | Creature::FoxHurt | Creature::FoxDeath => 0.55,
         _ => 1.0,
     }
 }
@@ -71,11 +72,17 @@ pub enum Creature {
     DeerHurt,
     /// A deer dies: a low groan that sinks, a heavy body settling.
     DeerDeath,
+    /// A fox's rare call: a thin, rising yip with a rasp of breath.
+    FoxCall,
+    /// A fox is struck: a sharp bark-yelp over a small thud.
+    FoxHurt,
+    /// A fox dies: a yelp that breaks and falls away.
+    FoxDeath,
 }
 
 impl Creature {
     /// Every creature sound, in key order.
-    pub const ALL: [Creature; 23] = [
+    pub const ALL: [Creature; 26] = [
         Creature::SheepCall,
         Creature::SheepHurt,
         Creature::SheepDeath,
@@ -99,6 +106,9 @@ impl Creature {
         Creature::DeerCall,
         Creature::DeerHurt,
         Creature::DeerDeath,
+        Creature::FoxCall,
+        Creature::FoxHurt,
+        Creature::FoxDeath,
     ];
 
     /// The catalogue name of this sound, such as `sheep_call`.
@@ -127,6 +137,9 @@ impl Creature {
             Creature::DeerCall => "deer_call",
             Creature::DeerHurt => "deer_hurt",
             Creature::DeerDeath => "deer_death",
+            Creature::FoxCall => "fox_call",
+            Creature::FoxHurt => "fox_hurt",
+            Creature::FoxDeath => "fox_death",
         }
     }
 
@@ -455,6 +468,56 @@ impl Creature {
                 });
                 v.push(breath(0.0, 900.0, 0.05, 0.05, 0.2));
                 v.push(thud(0.85, 85.0, 0.34, 0.08));
+                v
+            }
+            // A fox: a thin, high yip that climbs, with a rasp; hurt, a short bark-yelp; dying, a yelp that breaks.
+            Creature::FoxCall => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 640.0,
+                    to: 980.0,
+                    glide: 0.35,
+                    rate: 14.0,
+                    wobble: 0.05,
+                    gain: 0.1,
+                    rise: 0.01,
+                    decay: 0.08,
+                    formant: 2.2,
+                });
+                v.push(breath(0.0, 3800.0, 0.04, 0.01, 0.06));
+                v
+            }
+            Creature::FoxHurt => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 1100.0,
+                    to: 720.0,
+                    glide: 0.6,
+                    rate: 20.0,
+                    wobble: 0.07,
+                    gain: 0.13,
+                    rise: 0.004,
+                    decay: 0.07,
+                    formant: 2.4,
+                });
+                v.push(breath(0.0, 2800.0, 0.06, 0.004, 0.05));
+                v.push(thud(0.0, 150.0, 0.18, 0.04));
+                v
+            }
+            Creature::FoxDeath => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 1000.0,
+                    to: 380.0,
+                    glide: 0.85,
+                    rate: 17.0,
+                    wobble: 0.09,
+                    gain: 0.12,
+                    rise: 0.005,
+                    decay: 0.12,
+                    formant: 2.2,
+                });
+                v.push(thud(0.6, 110.0, 0.2, 0.06));
                 v
             }
             Creature::ArrowThud => vec![

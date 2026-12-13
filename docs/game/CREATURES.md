@@ -121,3 +121,6 @@ Nate's picks: add hares and deer; drops are hide, antler and meat, and the meat 
   There is no eating yet, so cooked meat is an item only.
 - **Sounds:** hares are silent, deer reuse the sheep's call, hurt and death until the sound thread gives them a voice.
 - `/summon hare`, `/summon deer`; capture preset `mob_wild`.
+
+## Foxes (13 Dec)
+Fox: 16 HP, skittish 10, cap 6, herds of 1-2 in PineForest/Forest/Autumn (some Highland/Steppe). Calm foxes creep at hares within 9 blocks and pounce; the hare bolts unharmed. Drops 60% one hide. Preset `mob_fox`. Code: `sheep::fox_hunt`, `look::fox`, `fox_share` in creatures/mod.rs.
