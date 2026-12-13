@@ -382,121 +382,548 @@ fn bail(b: &mut Build, x: i32, y: i32, f: Fill) {
     }
 }
 
-/// The Sigil: a round slate stone with an attribute glyph inlaid in its colour. `rank` 1 has a rough stone rim, 2 a
-/// silver rim, 3 a gold rim with studs and a bail.
-pub fn sigil(glyph: &[&str; 14], glow: Rgb, rank: u8) -> Vec<Piece> {
+/// A sigil's family decides its silhouette and its ornaments. Each attribute family has its own shape, so a bag of
+/// sigils reads as a set of different objects, and a family's three ranks add metal and ornament to one shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SigilFamily {
+    /// Health and Regeneration: a teardrop vial plate with leaf curls.
+    Vitality,
+    /// Defense: a chamfered tower plate with four proud rivets.
+    Aegis,
+    /// Strength: a spiked kite.
+    Fury,
+    /// Crit Chance: a target ring with four compass points.
+    Precision,
+    /// Crit Damage: a splintered burst.
+    Ruin,
+    /// Every speed: a ring with wings.
+    Swift,
+    /// Mining Fortune: a rough ore chunk with crystals.
+    Delve,
+    /// Farming Fortune: a sun disc with rays.
+    Harvest,
+    /// Foraging Fortune: a four-lobed clover.
+    Grove,
+    /// Intelligence: a tall crystal with floating shards.
+    Arcane,
+}
+
+impl SigilFamily {
+    pub fn of(stat: crate::stats::Stat) -> SigilFamily {
+        use crate::stats::Stat::*;
+        match stat {
+            Health | Regeneration => SigilFamily::Vitality,
+            Defense => SigilFamily::Aegis,
+            Strength => SigilFamily::Fury,
+            CritChance => SigilFamily::Precision,
+            CritDamage => SigilFamily::Ruin,
+            Speed | AttackSpeed | MiningSpeed | FishingSpeed => SigilFamily::Swift,
+            MiningFortune => SigilFamily::Delve,
+            FarmingFortune => SigilFamily::Harvest,
+            ForagingFortune => SigilFamily::Grove,
+            _ => SigilFamily::Arcane,
+        }
+    }
+}
+
+/// Signed distance (in grid cells, negative inside) from `(x, y)` to a polygon's edge.
+fn poly_sd(pts: &[(f32, f32)], x: f32, y: f32) -> f32 {
+    let mut inside = false;
+    let mut best = f32::MAX;
+    for i in 0..pts.len() {
+        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+        if (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0 {
+            inside = !inside;
+        }
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+        let (px, py) = (a.0 + t * dx - x, a.1 + t * dy - y);
+        best = best.min((px * px + py * py).sqrt());
+    }
+    if inside {
+        -best
+    } else {
+        best
+    }
+}
+
+fn circle_sd(x: f32, y: f32, cx: f32, cy: f32, r: f32) -> f32 {
+    ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() - r
+}
+
+/// A regular polygon with `n` corners, radius `r`, first corner at angle `a0`.
+fn ngon(n: usize, r: f32, a0: f32) -> Vec<(f32, f32)> {
+    (0..n)
+        .map(|i| {
+            let a = a0 + i as f32 * std::f32::consts::TAU / n as f32;
+            (r * a.cos(), r * a.sin())
+        })
+        .collect()
+}
+
+/// A plate with depth, from a signed-distance function: a proud rim (5 cells thick), a stepped lip inside it (3
+/// thick) and a recessed face (2 thick), so the glyph stands out of a real bowl. `rough` chips the rim.
+fn plate(b: &mut Build, sd: impl Fn(f32, f32) -> f32, metal: Ramp, face: Ramp, rough: bool) {
+    for x in -18..=18i32 {
+        for y in -18..=18i32 {
+            let d = sd(x as f32, y as f32);
+            if d > 0.0 {
+                continue;
+            }
+            if d > -1.7 {
+                if rough && d > -1.1 && hash(x, y, 0, 3) < 0.3 {
+                    continue;
+                }
+                for z in -2..=2i32 {
+                    b.put([x, y, z], Fill::Ramp(metal));
+                }
+            } else if d > -3.0 {
+                for z in -1..=1i32 {
+                    b.put([x, y, z], Fill::Ramp(metal));
+                }
+            } else {
+                for z in -1..=0i32 {
+                    b.put([x, y, z], Fill::Ramp(face));
+                }
+            }
+        }
+    }
+}
+
+/// The glyph, raised two cells off the front in the glyph's own lit ramp with a glowing crown, and carved into the
+/// back where it shows as a glowing groove.
+fn glyph_relief(b: &mut Build, glyph: &[&str; 14], dy: i32, colour: Rgb, glow: bool) {
+    let ramp = ramp_of(colour);
+    for (row, line) in glyph.iter().enumerate() {
+        for (col, ch) in line.bytes().enumerate() {
+            if ch == b'.' {
+                continue;
+            }
+            let (x, y) = (col as i32 - 7, dy - row as i32);
+            b.put([x, y, 1], Fill::Ramp(ramp));
+            b.put([x, y, 2], Fill::Ramp(ramp));
+            b.put(
+                [x, y, 3],
+                if glow {
+                    Fill::Glow(colour)
+                } else {
+                    Fill::Ramp(ramp)
+                },
+            );
+            b.put([x, y, -1], Fill::Glow(ramp[1]));
+        }
+    }
+}
+
+/// A raised stud (a short column) at a cell, `h` cells off the front.
+fn stud(b: &mut Build, x: i32, y: i32, h: i32, f: Fill) {
+    for z in 0..=h {
+        b.put([x, y, z], f);
+    }
+}
+
+/// The Sigil: a stone plate in its family's silhouette, with an attribute glyph raised off the front in that
+/// attribute's colour and carved into the back. `rank` 1 has a rough stone rim, 2 a silver rim, 3 a gold rim with
+/// glowing ornament. A bail at the top lets it hang on the bag's cord like the other charms.
+pub fn sigil(family: SigilFamily, glyph: &[&str; 14], colour: Rgb, rank: u8) -> Vec<Piece> {
     let mut b = Build::default();
-    let rim = match rank {
+    let metal = match rank {
         0 | 1 => STONE,
         2 => SILVER,
         _ => GOLD,
     };
-    let r = 11.6_f32;
-    for x in -12..=12i32 {
-        for y in -12..=12i32 {
-            let d = ((x * x + y * y) as f32).sqrt();
-            if d > r {
-                continue;
-            }
-            let rough = rank <= 1 && d > r - 1.2 && hash(x, y, 0, 3) < 0.35;
-            if rough {
-                continue;
-            }
-            if d > r - 1.6 {
-                for z in -2..=2i32 {
-                    b.put([x, y, z], Fill::Ramp(rim));
+    let rim = Fill::Ramp(metal);
+    let rough = rank <= 1;
+    let gold = rank >= 3;
+    let crown = Fill::Glow(colour);
+    let top;
+    let dy;
+    match family {
+        SigilFamily::Vitality => {
+            let drop = [
+                (0.0, 15.0),
+                (5.0, 9.0),
+                (10.0, 2.0),
+                (10.0, -5.0),
+                (5.0, -11.0),
+                (0.0, -12.0),
+                (-5.0, -11.0),
+                (-10.0, -5.0),
+                (-10.0, 2.0),
+                (-5.0, 9.0),
+            ];
+            plate(&mut b, |x, y| poly_sd(&drop, x, y), metal, SLATE, rough);
+            // Leaf curls climbing the shoulders, one more pair per rank.
+            for k in 0..i32::from(rank.clamp(1, 3)) {
+                for s in [-1, 1] {
+                    for (x, y) in [(11, -2 + k * 3), (12, -1 + k * 3), (12, k * 3)] {
+                        b.put([s * x, y, 0], Fill::Ramp(MOSS_STONE));
+                        b.put([s * x, y, 1], Fill::Ramp(MOSS_STONE));
+                    }
                 }
-            } else {
-                for z in -1..=1i32 {
-                    b.put([x, y, z], Fill::Ramp(SLATE));
+            }
+            top = 15;
+            dy = 4;
+        }
+        SigilFamily::Aegis => {
+            let pts = [
+                (-8.0, 12.0),
+                (8.0, 12.0),
+                (12.0, 8.0),
+                (12.0, -8.0),
+                (8.0, -12.0),
+                (-8.0, -12.0),
+                (-12.0, -8.0),
+                (-12.0, 8.0),
+            ];
+            plate(&mut b, |x, y| poly_sd(&pts, x, y), metal, SLATE, rough);
+            for (x, y) in [(-9, 9), (9, 9), (-9, -9), (9, -9)] {
+                stud(&mut b, x, y, 3, rim);
+            }
+            // A bar along each edge, proud of the rim, on silver and gold.
+            if rank >= 2 {
+                for t in -4..=4 {
+                    for z in 3..=3 {
+                        b.put([t, 11, z], rim);
+                        b.put([t, -11, z], rim);
+                        b.put([11, t, z], rim);
+                        b.put([-11, t, z], rim);
+                    }
                 }
             }
+            top = 12;
+            dy = 6;
+        }
+        SigilFamily::Fury => {
+            let kite = [
+                (0.0, 14.0),
+                (10.0, 3.0),
+                (7.0, -12.0),
+                (-7.0, -12.0),
+                (-10.0, 3.0),
+            ];
+            plate(&mut b, |x, y| poly_sd(&kite, x, y), metal, SLATE, rough);
+            // Thorns on both flanks, a longer set for each rank.
+            for k in 0..i32::from(rank.clamp(1, 3)) {
+                for s in [-1, 1] {
+                    for t in 0..(5 - k) {
+                        for z in -1..=1i32 {
+                            for dy in 0..=(2 - t.min(4) / 2).max(0) {
+                                b.put([s * (10 + t), 1 + k * 3 + t / 2 + dy, z], rim);
+                            }
+                        }
+                    }
+                }
+            }
+            // A raised blade ridge down the top point.
+            for y in 8..=14i32 {
+                b.put([0, y, 3], rim);
+            }
+            top = 14;
+            dy = 5;
+        }
+        SigilFamily::Precision => {
+            plate(
+                &mut b,
+                |x, y| circle_sd(x, y, 0.0, 0.0, 11.0),
+                metal,
+                SLATE,
+                rough,
+            );
+            // Four compass points, and a target ring standing off the face.
+            for s in 0..4 {
+                let (ux, uy) = [(1, 0), (0, 1), (-1, 0), (0, -1)][s];
+                for t in 0..4i32 {
+                    let w = 2 - t / 2 + i32::from(t == 0);
+                    for q in -w..=w {
+                        let (x, y) = (ux * (11 + t) - uy * q, uy * (11 + t) + ux * q);
+                        for z in -1..=1i32 {
+                            b.put([x, y, z], rim);
+                        }
+                    }
+                }
+            }
+            for x in -9..=9i32 {
+                for y in -9..=9i32 {
+                    let d = ((x * x + y * y) as f32).sqrt();
+                    if (7.2..8.4).contains(&d) {
+                        b.put([x, y, 1], rim);
+                        b.put([x, y, 2], rim);
+                    }
+                }
+            }
+            top = 14;
+            dy = 6;
+        }
+        SigilFamily::Ruin => {
+            let burst = [
+                (0.0, 13.0),
+                (4.0, 8.0),
+                (11.0, 7.0),
+                (8.0, 1.0),
+                (13.0, -6.0),
+                (5.0, -6.0),
+                (3.0, -13.0),
+                (-2.0, -7.0),
+                (-11.0, -9.0),
+                (-8.0, -1.0),
+                (-13.0, 6.0),
+                (-5.0, 7.0),
+            ];
+            plate(&mut b, |x, y| poly_sd(&burst, x, y), metal, SLATE, true);
+            top = 13;
+            dy = 6;
+        }
+        SigilFamily::Swift => {
+            plate(
+                &mut b,
+                |x, y| circle_sd(x, y, 0.0, 0.0, 10.5),
+                metal,
+                SLATE,
+                rough,
+            );
+            let wing = if gold { WHITE } else { SILVER };
+            for s in [-1i32, 1] {
+                for k in 0..(2 + i32::from(rank.clamp(1, 3))) {
+                    let len = 5 - k / 2;
+                    for t in 0..len {
+                        let y = 1 + k * 2 + t / 4;
+                        for z in -1..=1i32 {
+                            b.put([s * (11 + t), y, z], Fill::Ramp(wing));
+                            b.put([s * (11 + t), y + 1, z], Fill::Ramp(wing));
+                        }
+                    }
+                }
+            }
+            top = 11;
+            dy = 6;
+        }
+        SigilFamily::Delve => {
+            let rock = [
+                (-11.0, 4.0),
+                (-7.0, 11.0),
+                (3.0, 12.0),
+                (11.0, 8.0),
+                (12.0, -4.0),
+                (6.0, -11.0),
+                (-6.0, -11.0),
+                (-12.0, -5.0),
+            ];
+            plate(&mut b, |x, y| poly_sd(&rock, x, y), metal, SLATE, true);
+            // Ore crystals pushing out of the rim, more on higher ranks.
+            let crystals = [(-9, 8), (9, 9), (-10, -7), (10, -6)];
+            for (i, (x, y)) in crystals.iter().enumerate() {
+                if (i as u8) < rank.clamp(1, 3) + 1 {
+                    for z in 0..=3i32 {
+                        b.put([*x, *y, z], crown);
+                        b.put([*x + 1, *y, z.min(2)], crown);
+                    }
+                }
+            }
+            top = 12;
+            dy = 6;
+        }
+        SigilFamily::Harvest => {
+            plate(
+                &mut b,
+                |x, y| circle_sd(x, y, 0.0, 0.0, 9.5),
+                metal,
+                SLATE,
+                rough,
+            );
+            // Eight rays, long at the compass points, standing proud like wheat awns.
+            for i in 0..8 {
+                let a = i as f32 * std::f32::consts::FRAC_PI_4;
+                let len = if i % 2 == 0 { 4 } else { 3 };
+                for t in 0..len {
+                    let r = 10.0 + t as f32;
+                    let (x, y) = ((r * a.cos()).round() as i32, (r * a.sin()).round() as i32);
+                    for z in -1..=1i32 {
+                        b.put([x, y, z], rim);
+                        if t < 3 {
+                            b.put([x + 1, y, z], rim);
+                            b.put([x, y + 1, z], rim);
+                        }
+                    }
+                }
+            }
+            top = 14;
+            dy = 6;
+        }
+        SigilFamily::Grove => {
+            let lobes = |x: f32, y: f32| {
+                circle_sd(x, y, 5.5, 5.5, 6.5)
+                    .min(circle_sd(x, y, -5.5, 5.5, 6.5))
+                    .min(circle_sd(x, y, 5.5, -5.5, 6.5))
+                    .min(circle_sd(x, y, -5.5, -5.5, 6.5))
+                    .min(circle_sd(x, y, 0.0, 0.0, 8.0))
+            };
+            plate(&mut b, lobes, metal, SLATE, rough);
+            // A curled stem at the foot.
+            for (x, y) in [(0, -12), (1, -13), (2, -14), (3, -14)] {
+                for z in 0..=1i32 {
+                    b.put([x, y, z], Fill::Ramp(MOSS_STONE));
+                }
+            }
+            top = 12;
+            dy = 6;
+        }
+        SigilFamily::Arcane => {
+            let gem = [
+                (0.0, 13.0),
+                (10.0, 5.0),
+                (10.0, -5.0),
+                (0.0, -13.0),
+                (-10.0, -5.0),
+                (-10.0, 5.0),
+            ];
+            plate(&mut b, |x, y| poly_sd(&gem, x, y), metal, SLATE, rough);
+            for (x, y) in [(-14, 8), (14, 8), (-14, -8), (14, -8)] {
+                for z in 0..=1i32 {
+                    b.put([x, y, z], crown);
+                }
+            }
+            top = 13;
+            dy = 6;
         }
     }
-    for (row, line) in glyph.iter().enumerate() {
-        for (col, ch) in line.bytes().enumerate() {
-            if ch != b'.' {
-                let (x, y) = (col as i32 - 7, 6 - row as i32);
-                for z in [2, -2] {
-                    b.put([x, y, z], Fill::Glow(glow));
-                }
-            }
+    glyph_relief(&mut b, glyph, dy, colour, true);
+    if gold {
+        // Four glowing studs on the front of the rim, and a glowing bail.
+        for (x, y) in [(-6, 0), (6, 0), (0, 6), (0, -6)] {
+            b.put([x, y - 1, 3], Fill::Ramp(GOLD));
         }
     }
-    if rank >= 3 {
-        for (x, y) in [(0, 11), (0, -11), (11, 0), (-11, 0)] {
-            for z in [-3, 3] {
-                b.put([x, y, z], Fill::Ramp(GOLD));
-            }
-        }
-        bail(&mut b, 0, 12, Fill::Ramp(GOLD));
-    }
+    bail(&mut b, 0, top + 1, rim);
     b.finish()
 }
 
-/// The Crest: a small heater shield in a skill's colour with the skill's glyph in gold. `rank` 3 adds a crown.
-pub fn crest(glyph: &[&str; 14], field: Rgb, rank: u8) -> Vec<Piece> {
+/// The Crest: a small emblem in a skill's colour with the skill's glyph, each skill in its own silhouette (a shield,
+/// a rock slab, a leaf, a pennant, a scale, a hearth arch). `rank` 1 has a silver trim, 2 gold, 3 gold with a crown.
+/// The glyph stands off the front and is carved into the back, like the Sigil's.
+pub fn crest(of: talisman::CrestOf, glyph: &[&str; 14], field: Rgb, rank: u8) -> Vec<Piece> {
+    use talisman::CrestOf;
     let mut b = Build::default();
-    let w = |t: f32| -> Rgb {
-        [0, 1, 2].map(|i| (field[i] as f32 + (255.0 - field[i] as f32) * t) as u8)
-    };
-    let d = |t: f32| -> Rgb {
-        [0, 1, 2]
-            .map(|i| (field[i] as f32 + ([0x2A, 0x24, 0x48][i] as f32 - field[i] as f32) * t) as u8)
-    };
-    let field: Ramp = [d(0.45), d(0.1), w(0.2), w(0.5)];
-    let trim = if rank >= 2 { GOLD } else { SILVER };
-    // The outline: straight sides to the middle, then curving in to a point.
-    let inside = |x: i32, y: i32| -> Option<bool> {
-        let (fx, fy) = (x as f32, y as f32);
-        if !(-11..=10).contains(&y) {
-            return None;
-        }
-        let half = if y >= -1 {
-            9.5
-        } else {
-            9.5 * (1.0 - ((-1.0 - fy) / 10.5).powf(1.6))
-        };
-        if fx.abs() > half {
-            return None;
-        }
-        let edge = fx.abs() > half - 1.5 || y >= 9 || (y < -1 && fx.abs() > half - 2.0);
-        Some(edge)
-    };
-    for x in -10..=10i32 {
-        for y in -12..=10i32 {
-            match inside(x, y) {
-                Some(true) => {
-                    for z in -2..=2i32 {
-                        b.put([x, y, z], Fill::Ramp(trim));
+    let metal = if rank >= 2 { GOLD } else { SILVER };
+    let face = ramp_of(field);
+    let rim = Fill::Ramp(metal);
+    let top;
+    match of {
+        CrestOf::Combat => {
+            let shield = [
+                (-10.0, 10.0),
+                (10.0, 10.0),
+                (10.0, -1.0),
+                (6.0, -7.0),
+                (0.0, -12.0),
+                (-6.0, -7.0),
+                (-10.0, -1.0),
+            ];
+            plate(&mut b, |x, y| poly_sd(&shield, x, y), metal, face, false);
+            // A blade standing out of the top, and a cross-guard.
+            for y in 11..=14i32 {
+                for z in 0..=1i32 {
+                    b.put([0, y, z], Fill::Ramp(SILVER));
+                    if y <= 12 {
+                        b.put([-1, y, z], Fill::Ramp(SILVER));
+                        b.put([1, y, z], Fill::Ramp(SILVER));
                     }
                 }
-                Some(false) => {
-                    for z in -1..=1i32 {
-                        b.put([x, y, z], Fill::Ramp(field));
-                    }
-                }
-                None => {}
             }
+            top = 14;
         }
-    }
-    for (row, line) in glyph.iter().enumerate() {
-        for (col, ch) in line.bytes().enumerate() {
-            if ch != b'.' {
-                let (x, y) = (col as i32 - 7, 7 - row as i32);
-                for z in [2, -2] {
-                    let f = if rank >= 3 {
-                        Fill::Glow([0xFF, 0xF2, 0xC0])
+        CrestOf::Mining => {
+            let slab = [
+                (-11.0, 4.0),
+                (-7.0, 11.0),
+                (3.0, 12.0),
+                (11.0, 7.0),
+                (12.0, -4.0),
+                (5.0, -11.0),
+                (-6.0, -10.0),
+                (-12.0, -4.0),
+            ];
+            plate(&mut b, |x, y| poly_sd(&slab, x, y), metal, face, true);
+            top = 12;
+        }
+        CrestOf::Foraging => {
+            let leaf = [
+                (0.0, 13.0),
+                (9.0, 6.0),
+                (11.0, -2.0),
+                (6.0, -9.0),
+                (0.0, -12.0),
+                (-6.0, -9.0),
+                (-11.0, -2.0),
+                (-9.0, 6.0),
+            ];
+            plate(&mut b, |x, y| poly_sd(&leaf, x, y), metal, face, false);
+            for y in -14..=-12i32 {
+                b.put([0, y, 0], rim);
+                b.put([0, y, 1], rim);
+            }
+            top = 13;
+        }
+        CrestOf::Farming => {
+            let flag = [
+                (-11.0, 9.0),
+                (11.0, 9.0),
+                (11.0, -6.0),
+                (0.0, -12.0),
+                (-11.0, -6.0),
+            ];
+            plate(&mut b, |x, y| poly_sd(&flag, x, y), metal, face, false);
+            b.cube([-13, 10, -1], [13, 11, 1], rim);
+            top = 11;
+        }
+        CrestOf::Fishing => {
+            plate(
+                &mut b,
+                |x, y| ((x / 10.5).powi(2) + (y / 12.0).powi(2)).sqrt() * 10.5 - 10.5,
+                metal,
+                face,
+                false,
+            );
+            for x in (-8..=8i32).step_by(4) {
+                for y in -15..=-13i32 {
+                    for z in 0..=1i32 {
+                        b.put([x, y, z], rim);
+                    }
+                }
+            }
+            top = 12;
+        }
+        CrestOf::General => {
+            plate(
+                &mut b,
+                |x, y| {
+                    if y > 1.0 {
+                        (x * x + (y - 1.0) * (y - 1.0)).sqrt() - 11.0
                     } else {
-                        Fill::Ramp(WHITE)
-                    };
-                    b.put([x, y, z], f);
-                }
-            }
+                        let half = 11.0 - (1.0 - y).max(0.0) * 0.45;
+                        (x.abs() - half).max(-12.0 - y)
+                    }
+                },
+                metal,
+                face,
+                false,
+            );
+            top = 12;
         }
     }
+    let gold_glyph: Rgb = [0xFF, 0xF2, 0xC0];
+    glyph_relief(
+        &mut b,
+        glyph,
+        7,
+        if rank >= 3 {
+            gold_glyph
+        } else {
+            [0xEE, 0xF2, 0xF8]
+        },
+        rank >= 3,
+    );
     if rank >= 3 {
-        // A three-point crown on the top edge, with a gem in the middle point.
         for (x, h) in [
             (-7, 3),
             (-6, 2),
@@ -508,12 +935,12 @@ pub fn crest(glyph: &[&str; 14], field: Rgb, rank: u8) -> Vec<Piece> {
             (6, 2),
             (7, 3),
         ] {
-            for y in 11..11 + h {
+            for y in top + 1..top + 1 + h {
                 b.put([x, y, 0], Fill::Ramp(GOLD));
                 b.put([x, y, 1], Fill::Ramp(GOLD));
             }
         }
-        b.put([0, 13, 2], Fill::Glow(field[2]));
+        b.put([0, top + 3, 2], Fill::Glow(face[2]));
     }
     b.finish()
 }
@@ -1300,14 +1727,15 @@ pub fn look(key: &str) -> Option<Look> {
         Model::Shard => (shard(r), Form::Plant),
         Model::Sigil(stat) => (
             sigil(
+                SigilFamily::of(stat),
                 crate::glyphs::glyph(stat_code(stat)),
                 crate::stats::colour(stat),
-                2,
+                r,
             ),
             Form::Plant,
         ),
         Model::Crest(of) => (
-            crest(crate::glyphs::glyph(of.glyph()), of.colour(), r),
+            crest(of, crate::glyphs::glyph(of.glyph()), of.colour(), r),
             Form::Plant,
         ),
     };

@@ -1073,6 +1073,15 @@ fn spear_reach_part(gear: &Gear) -> Vec<Part> {
 
 /// The parts every talisman that counts adds: its own lines and its prefix, all as `Source::Talisman`.
 pub fn talisman_parts(profile: &Profile) -> Vec<Part> {
+    let n = crate::gameplay::talisman::sigils_counted(profile);
+    let bond = crate::gameplay::talisman::bond_reached(profile).flat_map(|tier| {
+        tier.stats.iter().map(move |&(stat, value)| Part {
+            stat,
+            source: Source::Talisman,
+            value,
+            label: format!("Sigil Bond ({n})"),
+        })
+    });
     crate::gameplay::talisman::active(profile)
         .into_iter()
         .flat_map(piece_parts)
@@ -1080,6 +1089,7 @@ pub fn talisman_parts(profile: &Profile) -> Vec<Part> {
             source: Source::Talisman,
             ..part
         })
+        .chain(bond)
         .collect()
 }
 
