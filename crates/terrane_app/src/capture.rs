@@ -940,8 +940,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // row of every fleece with one grazing and one shorn, and one hurt with its bar and a crit number (seed 7).
             // `TERRANE_MOB_LOD=0` draws them on the coarse model, to judge it up close.
             // Zombies and skeletons, posed mid-attack with an arrow in the air; add `+night` for the night.
+            // `mob_levels`: four hostiles at Lv. 1, 24, 51 and 88, each hurt so its nameplate shows the level tag.
             "mob_hostiles"
             | "mob_fight"
+            | "mob_levels"
             | "mob_poses"
             | "mob_wild"
             | "mob_damage_numbers"

@@ -24,9 +24,11 @@
 
 pub mod arrow;
 pub mod damage;
+pub mod drops;
 pub mod fx;
 mod hostile;
 pub mod humanoid;
+pub mod level;
 pub mod look;
 mod sheep;
 pub mod spawn;
@@ -276,6 +278,9 @@ pub struct Creature {
     pub kind: Kind,
     pub body: Body,
     pub health: f32,
+    /// Its level (`level`): set once when a hostile spawns, from how far from the origin it stands. Passive creatures
+    /// stay Lv. 1.
+    pub level: u8,
     /// Where it faces, as a yaw (it looks along (cos, 0, sin)).
     pub yaw: f32,
     pub fleece: Fleece,
@@ -316,6 +321,7 @@ impl Creature {
             kind,
             body: Body::new(feet, d.half, d.height),
             health: d.health,
+            level: level::MIN,
             yaw: 0.0,
             fleece,
             shorn: false,
@@ -345,6 +351,30 @@ impl Creature {
         };
         c.bleat_in = 6.0 + c.roll() * 14.0;
         c
+    }
+
+    /// What its level multiplies (all ones for a passive creature).
+    pub fn scale(&self) -> level::Scale {
+        if self.kind.hostile() {
+            level::Scale::of(self.level)
+        } else {
+            level::Scale::ONE
+        }
+    }
+
+    /// Full health at its level.
+    pub fn max_health(&self) -> f32 {
+        self.kind.def().health * self.scale().health
+    }
+
+    /// Sets its level (held to 1..=100; passive creatures stay Lv. 1) and fills its health to the new full.
+    pub fn set_level(&mut self, lv: u8) {
+        self.level = if self.kind.hostile() {
+            level::clamp(i32::from(lv))
+        } else {
+            level::MIN
+        };
+        self.health = self.max_health();
     }
 
     /// The box a blow, an aim or an arrow tests against: a plain box round the feet, bigger than the body.
@@ -524,11 +554,10 @@ pub struct Struck {
     pub killed: bool,
     /// Wool a kill drops (shorn sheep drop none).
     pub wool: u32,
-    /// Hide, antlers and raw meat a kill drops (deer and hares).
-    pub hide: u32,
-    pub antler: u32,
-    pub meat: u32,
-    /// Combat XP a kill gives.
+    /// Everything else a kill drops, from the kind's drop table (`drops`), already rolled for its level.
+    pub loot: drops::Loot,
+    /// The creature's level, and the Combat XP a kill gives (already scaled by level).
+    pub level: u8,
     pub xp: u64,
     /// The hit was a crit, and the colour of the chips it knocks off (fleece, tunic or bone).
     pub crit: bool,
@@ -560,6 +589,8 @@ pub struct Shown {
     pub health: f32,
     pub max: f32,
     pub height: f32,
+    /// A hostile's level, for its nameplate (None for passive creatures).
+    pub level: Option<u8>,
     /// A skeleton's bow: how far its string is drawn on the player's scale (0 slack to 1 the bow's last stage) and
     /// whether an arrow is on it. The app draws the string and arrow from `humanoid::skeleton_string`.
     pub bow: Option<(f32, bool)>,
@@ -847,7 +878,7 @@ impl Creatures {
                 }
             }
             if c.burning.is_some() && c.alive() {
-                c.health -= c.kind.def().health / BURN_TIME * TICK;
+                c.health -= c.max_health() / BURN_TIME * TICK;
                 if c.health <= 0.0 {
                     c.health = 0.0;
                     c.dying = Some(0.0);
@@ -1147,6 +1178,7 @@ impl Creatures {
                 self.seed ^ spawn::mix(self.rng),
             );
             c.body.on_ground = true;
+            c.set_level(level::roll(c.body.feet, self.seed));
             if c.body.overlaps(w) {
                 continue;
             }
@@ -1164,8 +1196,20 @@ impl Creatures {
         self.next_id += 1;
         let mut c = Creature::new(id, kind, feet, fleece, self.seed);
         c.body.on_ground = true;
+        c.set_level(level::roll(feet, self.seed));
         self.list.push(c);
         Some(id)
+    }
+
+    /// Sets creature `id`'s level (a command, a capture, a test) and fills its health. False if there is none.
+    pub fn set_level(&mut self, id: u32, lv: u8) -> bool {
+        match self.list.iter_mut().find(|c| c.id == id) {
+            Some(c) => {
+                c.set_level(lv);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Sets a creature's facing and what it is doing, for a capture's still scene.
@@ -1180,7 +1224,7 @@ impl Creatures {
                 Mind::Idle { t: 1e9 }
             };
             if hurt > 0.0 {
-                c.health = (c.kind.def().health - hurt).max(1.0);
+                c.health = (c.max_health() - hurt).max(1.0);
                 c.since_hit = 0.5;
             }
         }
@@ -1485,25 +1529,17 @@ impl Creatures {
         };
         let killed = c.health <= 0.0;
         let mut wool = 0;
-        let (mut hide, mut antler, mut meat) = (0, 0, 0);
+        let mut loot = drops::Loot::default();
+        let lv = c.level;
+        let scale = c.scale();
         if killed {
             c.dying = Some(0.0);
             c.health = 0.0;
             if kind == Kind::Sheep && !c.shorn {
                 wool = 1 + (c.roll() < 0.5) as u32;
             }
-            match kind {
-                Kind::Deer => {
-                    hide = 1 + (c.roll() < 0.5) as u32;
-                    antler = (c.roll() < 0.7) as u32 + (c.roll() < 0.2) as u32;
-                    meat = 1 + (c.roll() * 3.0).min(2.99) as u32;
-                }
-                Kind::Hare => {
-                    hide = (c.roll() < 0.5) as u32;
-                    meat = 1 + (c.roll() < 0.5) as u32;
-                }
-                _ => {}
-            }
+            let kill = drops::Kill { kind, level: lv };
+            loot = drops::roll(&kill, || c.roll());
             if let Some(cell) = c.herd {
                 match self.rest.iter_mut().find(|r| r.0 == cell) {
                     Some(r) => {
@@ -1554,10 +1590,13 @@ impl Creatures {
             at,
             killed,
             wool,
-            hide,
-            antler,
-            meat,
-            xp: if killed { kind.def().xp } else { 0 },
+            loot,
+            level: lv,
+            xp: if killed {
+                (kind.def().xp as f32 * scale.xp).round() as u64
+            } else {
+                0
+            },
             crit,
             rgb,
         })
@@ -1589,7 +1628,7 @@ impl Creatures {
                     } else {
                         0.0
                     },
-                    walk: d.walk,
+                    walk: d.walk * c.scale().speed,
                     graze: c.graze,
                     turn: c.turn,
                     airborne: !c.body.on_ground && !c.body.in_water && c.body.vel[1].abs() > 1.0,
@@ -1615,7 +1654,7 @@ impl Creatures {
                     } else {
                         ((BAR_TIME - c.since_hit) / 1.0).clamp(0.0, 1.0)
                     };
-                    Some((fade, (c.health / d.health).clamp(0.0, 1.0)))
+                    Some((fade, (c.health / c.max_health()).clamp(0.0, 1.0)))
                 } else {
                     None
                 };
@@ -1632,8 +1671,9 @@ impl Creatures {
                     flash: (c.flash / FLASH).clamp(0.0, 1.0),
                     bar,
                     health: c.health.max(0.0),
-                    max: d.health,
+                    max: c.max_health(),
                     height: d.height,
+                    level: c.kind.hostile().then_some(c.level),
                 }
             })
             .collect()
