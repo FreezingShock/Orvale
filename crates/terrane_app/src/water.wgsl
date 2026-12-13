@@ -687,8 +687,9 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         let tq = floor(face_in * 16.0) / 16.0;
         var roll = sin(tq.y * 2.2 + t * 4.6 + (tq.x + tq.z) * 1.3) * sin((tq.x + tq.z) * 2.7 - tq.y * 0.6 + t * 1.1);
         if (under_top) {
-            // Quarter-block cells that churn lighter and darker over time: moving water with no lines to converge.
-            let cq = floor(tq.xz * 4.0);
+            // Cells that churn lighter and darker over time: moving water with no lines to converge.
+            // Half-block cells drifting along the surface, so the lip reads as water sliding, not grain.
+            let cq = floor(tq.xz * 2.0 + vec2<f32>(t * 0.9, -t * 0.9));
             roll = sin(hash3(vec3<f32>(cq, 57.0)) * 6.283 + t * (2.0 + 2.0 * hash3(vec3<f32>(cq, 59.0))));
         }
         // Stronger bulges on the lip seen from below, so it reads as moving water rather than a flat pane.
