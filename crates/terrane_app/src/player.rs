@@ -321,6 +321,14 @@ pub struct Player {
     pub fov: f32,
     /// Head bob and landing dip are on (the setting `head_bob`). Set from the settings each frame.
     pub head_bob: bool,
+    /// The snappy feel is on (the setting `snappy_feel`): a wider view while sprinting and a smooth step up ledges.
+    pub snappy: bool,
+    /// Sprint view widening, 0 to 1, eased toward whether the body is sprinting.
+    sprint_fov: f32,
+    /// How far the first-person eye still sits below where a step up put the body, in blocks. Settles to 0.
+    step_off: f32,
+    last_feet_y: f32,
+    last_grounded: bool,
     /// Mouse look still to apply: yaw and pitch in radians. Only used with smooth look on; raw look applies at once.
     look_pending: (f32, f32),
     /// The walk cycle's phase, in radians, and how far the eye is down from a landing (blocks, decays to 0).
@@ -372,6 +380,13 @@ const BOB_RATE: f32 = 10.5;
 const LAND_DIP_PER_SPEED: f32 = 0.006;
 const LAND_DIP_MAX: f32 = 0.2;
 const LAND_DIP_DECAY: f32 = 9.0;
+/// The landing dip settles faster with the snappy feel.
+const SNAPPY_LAND_DIP_DECAY: f32 = 14.0;
+/// Sprint view: widens the field of view by this fraction at full sprint, and how fast it follows (per second).
+const SPRINT_FOV: f32 = 0.08;
+const SPRINT_FOV_RATE: f32 = 9.0;
+/// A step up a stair or slab is hidden from the first-person eye, which catches up at this rate per second.
+const STEP_EASE_RATE: f32 = 16.0;
 
 /// The camera orbits this far above the feet: just over the figure's head.
 pub const PIVOT_HEIGHT: f32 = 1.62; // eye height, the pivot Minecraft orbits
@@ -398,6 +413,11 @@ impl Player {
             orbit_front: Orbit::default(),
             fov: 1.0,
             head_bob: true,
+            snappy: true,
+            sprint_fov: 0.0,
+            step_off: 0.0,
+            last_feet_y: 0.0,
+            last_grounded: false,
             look_pending: (0.0, 0.0),
             bob_phase: 0.0,
             land_dip: 0.0,
@@ -544,6 +564,29 @@ impl Player {
         }
         let (fwd, right, _) = self.basis();
         let f = self.body.feet;
+        // A step up onto a stair or slab moves the feet at once; the eye eases up instead of jolting.
+        let rose = f[1] - self.last_feet_y;
+        if self.snappy
+            && self.last_grounded
+            && self.body.on_ground
+            && !self.body.fly
+            && rose > 0.05
+            && rose <= 1.01
+        {
+            self.step_off += rose;
+        }
+        self.last_feet_y = f[1];
+        self.last_grounded = self.body.on_ground;
+        self.step_off *= (-dt * STEP_EASE_RATE).exp();
+        if !self.snappy || self.step_off < 0.002 {
+            self.step_off = 0.0;
+        }
+        let want = if self.snappy && self.body.sprinting && !self.body.fly {
+            1.0
+        } else {
+            0.0
+        };
+        self.sprint_fov += (want - self.sprint_fov) * (1.0 - (-dt * SPRINT_FOV_RATE).exp());
         let run = SPRINT_SPEED * speed_mult.max(0.1);
         let mut speed = self.body.ground_speed() / run;
         if self.body.sliding {
@@ -576,7 +619,9 @@ impl Player {
         let spot = |v: Perspective| -> (Vec3, f32, f32, f32) {
             match v {
                 Perspective::First => {
-                    (Vec3::from_array(self.body.eye()), self.yaw, self.pitch, 1.0)
+                    let mut eye = Vec3::from_array(self.body.eye());
+                    eye.y -= self.step_off;
+                    (eye, self.yaw, self.pitch, 1.0)
                 }
                 Perspective::Behind => (
                     Vec3::from_array(behind.eye),
@@ -616,7 +661,8 @@ impl Player {
         self.pos = eye;
         // Head bob: the eye rises and falls with each step, only on the ground and only as fast as the walk.
         // The landing dip settles back over a fraction of a second. Both are off with the head-bob setting.
-        self.land_dip *= (-dt * LAND_DIP_DECAY).exp();
+        self.land_dip *=
+            (-dt * if self.snappy { SNAPPY_LAND_DIP_DECAY } else { LAND_DIP_DECAY }).exp();
         let walking = if self.body.on_ground && !self.body.fly {
             speed.min(1.0)
         } else {
@@ -633,7 +679,7 @@ impl Player {
             yaw.sin() * pitch.cos(),
         )
         .normalize();
-        self.fov = fov * (1.0 + 0.3 * self.body.fly_boost);
+        self.fov = fov * (1.0 + 0.3 * self.body.fly_boost + SPRINT_FOV * self.sprint_fov);
     }
 
     /// The camera's forward, right and up (the look direction, which the front view turns around).

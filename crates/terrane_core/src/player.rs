@@ -30,6 +30,11 @@ pub const SPRINT_SPEED: f32 = 7.0;
 /// How fast the walking speed builds (on ground) and changes (in the air), in blocks per second squared.
 pub const GROUND_ACCEL: f32 = 40.0;
 pub const AIR_ACCEL: f32 = 8.0;
+/// The snappy feel (`Input::snappy`): steering in the air with a direction held, drifting in the air with none held,
+/// and moving through water. The old values are `AIR_ACCEL` for all three.
+pub const SNAPPY_AIR_ACCEL: f32 = 20.0;
+pub const SNAPPY_AIR_COAST: f32 = 10.0;
+pub const SNAPPY_WATER_ACCEL: f32 = 18.0;
 /// How fast the body brakes on the ground when no direction is held and `Input::crisp_stop` is on, in blocks per
 /// second squared. A sprint (7 b/s) stops in 0.07 s and about a quarter block; a walk in 0.05 s. Air keeps `AIR_ACCEL`.
 pub const GROUND_STOP_ACCEL: f32 = 100.0;
@@ -45,6 +50,8 @@ pub const SWIM_DIVE: f32 = 2.6;
 pub const SWIM_SINK: f32 = 0.8;
 /// How fast the swim speed changes, in blocks per second squared.
 pub const SWIM_ACCEL: f32 = 8.0;
+/// The same with the snappy feel: the vertical swim speed is reached in about 0.15 s instead of 0.33 s.
+pub const SNAPPY_SWIM_ACCEL: f32 = 18.0;
 /// Fly mode speeds, the same as the old free camera.
 pub const FLY_SPEED: f32 = 34.0;
 pub const FLY_SPRINT_SPEED: f32 = 90.0;
@@ -78,6 +85,9 @@ pub const AIR_JUMP_HEIGHT: f32 = 1.05;
 /// A landing faster than this (blocks per second, downward) is hard: the body is slowed for a moment.
 pub const HARD_LANDING: f32 = 17.0;
 pub const HARD_LANDING_TIME: f32 = 0.18;
+/// The snappy feel: a hard landing slows the body for less time, and to a higher fraction of its speed (old: 0.18 s, 0.5).
+pub const SNAPPY_HARD_LANDING_TIME: f32 = 0.12;
+pub const SNAPPY_HARD_LANDING_SPEED: f32 = 0.7;
 
 // ---- Slide ----
 
@@ -185,6 +195,10 @@ pub struct Input {
     /// On: letting go of every direction on the ground brakes hard (`GROUND_STOP_ACCEL`), so the body stops at once.
     /// Off: the old softer stop (`GROUND_ACCEL`). Air momentum and slides are the same either way.
     pub crisp_stop: bool,
+    /// On: firmer control in the air and in water, a swim that answers faster and a shorter hard-landing slow. Off:
+    /// the old values (`AIR_ACCEL`, `SWIM_ACCEL`, `HARD_LANDING_TIME`). Jump height, gravity and ground speed are the
+    /// same either way.
+    pub snappy: bool,
 }
 
 impl Default for Input {
@@ -198,6 +212,7 @@ impl Default for Input {
             boost: false,
             speed: 1.0,
             crisp_stop: true,
+            snappy: true,
         }
     }
 }
@@ -516,7 +531,11 @@ impl Player {
                         speed *= WATER_SPEED_FACTOR;
                     }
                     if self.land_slow > 0.0 {
-                        speed *= 0.5;
+                        speed *= if input.snappy {
+                            SNAPPY_HARD_LANDING_SPEED
+                        } else {
+                            0.5
+                        };
                     }
                     if self.crouching {
                         speed = WALK_SPEED * mult * CROUCH_FACTOR;
@@ -531,8 +550,14 @@ impl Player {
                 } else {
                     GROUND_ACCEL
                 }
-            } else {
+            } else if !input.snappy {
                 AIR_ACCEL
+            } else if water {
+                SNAPPY_WATER_ACCEL
+            } else if dir.is_none() {
+                SNAPPY_AIR_COAST
+            } else {
+                SNAPPY_AIR_ACCEL
             }) * h;
             self.vel[0] = approach(self.vel[0], tx, accel);
             self.vel[2] = approach(self.vel[2], tz, accel);
@@ -552,7 +577,12 @@ impl Player {
             } else {
                 -SWIM_SINK
             };
-            self.vel[1] = approach(self.vel[1], target, SWIM_ACCEL * h);
+            let swim_accel = if input.snappy {
+                SNAPPY_SWIM_ACCEL
+            } else {
+                SWIM_ACCEL
+            };
+            self.vel[1] = approach(self.vel[1], target, swim_accel * h);
         } else if ground_jump {
             // The jump starts at full speed at the beginning of this step.
             prev_y = jump_speed();
@@ -635,7 +665,11 @@ impl Player {
             self.events |= EV_LAND;
             if fall > HARD_LANDING {
                 self.events |= EV_HARD_LAND;
-                self.land_slow = HARD_LANDING_TIME;
+                self.land_slow = if input.snappy {
+                    SNAPPY_HARD_LANDING_TIME
+                } else {
+                    HARD_LANDING_TIME
+                };
             }
         }
     }
@@ -1186,6 +1220,76 @@ mod tests {
         assert!(d < 0.2 && t < 0.1, "walk stop {d} blocks {t} s");
         let (old, _) = stop_from(true, false);
         assert!(old > 0.5, "the old stop is the longer one: {old}");
+    }
+
+    /// Seconds from a standing jump to landing, and the peak height.
+    fn jump_arc(snappy: bool) -> (f32, f32) {
+        let mut w = floor();
+        let mut p = walk(0.5, 10.0, 0.5);
+        let inp = Input { snappy, ..Input::default() };
+        run(&mut p, &mut w, inp, 0.2);
+        let y0 = p.feet[1];
+        p.step(&mut w, Input { jump: true, ..inp }, DT);
+        let (mut t, mut peak) = (DT, 0.0f32);
+        while !p.on_ground && t < 3.0 {
+            p.step(&mut w, inp, DT);
+            peak = peak.max(p.feet[1] - y0);
+            t += DT;
+        }
+        (t, peak)
+    }
+
+    /// Seconds in the air from a jump until the sideways speed reaches 90% of a walk after the wish turns 90 degrees.
+    fn air_turn(snappy: bool) -> f32 {
+        let mut w = floor();
+        let mut p = walk(0.5, 10.0, 0.5);
+        let go = Input { wish: [1.0, 0.0, 0.0], snappy, ..Input::default() };
+        run(&mut p, &mut w, go, 1.0);
+        p.step(&mut w, Input { jump: true, ..go }, DT);
+        let side = Input { wish: [0.0, 0.0, 1.0], snappy, ..Input::default() };
+        let mut t = 0.0;
+        while p.vel[2] < 0.9 * WALK_SPEED && !p.on_ground && t < 1.0 {
+            p.step(&mut w, side, DT);
+            t += DT;
+        }
+        t
+    }
+
+    /// Seconds to reach 90% of the swim-up speed from a sink, in deep water.
+    fn swim_up_time(snappy: bool) -> f32 {
+        let mut w = Grid(|_, _, _| WATER);
+        let mut p = walk(0.5, 10.0, 0.5);
+        let sink = Input { snappy, ..Input::default() };
+        run(&mut p, &mut w, sink, 1.0);
+        let up = Input { jump: true, snappy, ..sink };
+        let mut t = 0.0;
+        while p.vel[1] < 0.9 * SWIM_UP && t < 2.0 {
+            p.step(&mut w, up, DT);
+            t += DT;
+        }
+        t
+    }
+
+    /// Prints the feel numbers for the old and the snappy values (run with --nocapture).
+    #[test]
+    fn measure_feel() {
+        for snappy in [false, true] {
+            let (t, peak) = jump_arc(snappy);
+            println!(
+                "FEEL snappy={snappy}: jump peak {peak:.2} blocks, air time {t:.2} s, air turn {:.2} s, swim up {:.2} s",
+                air_turn(snappy),
+                swim_up_time(snappy)
+            );
+        }
+    }
+
+    #[test]
+    fn the_snappy_feel_turns_and_swims_faster_with_the_same_jump() {
+        let (t0, h0) = jump_arc(false);
+        let (t1, h1) = jump_arc(true);
+        assert!((t0 - t1).abs() < 0.02 && (h0 - h1).abs() < 0.01, "jump {t0} {h0} vs {t1} {h1}");
+        assert!(air_turn(true) < air_turn(false) * 0.6);
+        assert!(swim_up_time(true) < swim_up_time(false) * 0.6);
     }
 
     #[test]

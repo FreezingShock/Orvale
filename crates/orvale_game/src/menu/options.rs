@@ -451,6 +451,16 @@ const DEFS: &[Def] = &[
     },
     Def {
         tab: Tab::Controls,
+        group: "Movement",
+        label: "Snappy feel",
+        words: "movement air control swim landing sprint fov stairs step floaty",
+        tip: "Firmer steering in the air and in water, a quicker landing, a wider view while sprinting and a smooth step up stairs. Off brings back the old floaty values.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Snappy feel", &mut s.snappy_feel, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
         group: "Mouse and camera",
         label: "Sword slash trail",
         words: "combat sword swing blade",
