@@ -833,7 +833,8 @@ fn worker(
                     block: cell,
                     id,
                     name: aim_name(id),
-                    swings: orvale_core::doors::is_door(id),
+                    swings: orvale_core::doors::is_door(id)
+                        || orvale_core::trapdoors::is_trapdoor(id),
                     rests: orvale_core::beds::is_bed(id),
                     other: if orvale_core::doors::is_door(id) {
                         orvale_core::door_edits::partner_of(&mut world, cell)
@@ -1477,6 +1478,18 @@ fn place_block(
             at,
         );
     }
+    // A trapdoor takes the half and hinge side the aim asks for.
+    if let Some((wood, _)) = orvale_core::trapdoors::trapdoor_of(block) {
+        let at_y = eye[1] + dir[1] * hit.distance - hit.block[1] as f32;
+        let t = orvale_core::trapdoors::place_from_aim(hit.normal, at_y, dir);
+        let placed = orvale_core::trapdoors::trapdoor_id(wood, t.index());
+        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
+    }
     // A bed is two cells long: its foot goes in front of the face, its head one cell further the way the player looks.
     if orvale_core::beds::is_bed(block) {
         return orvale_core::bed_edits::place(
@@ -1649,6 +1662,13 @@ fn use_on(
         UseKind::Door => {
             let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3]);
             let cell = match hit {
+                // A trapdoor swings by swapping to its other state, at once.
+                Some(h) if orvale_core::trapdoors::is_trapdoor(h.id) => {
+                    let to = orvale_core::trapdoors::toggled(h.id)?;
+                    world.set_block(h.block[0], h.block[1], h.block[2], to);
+                    remesh(sent, h.block);
+                    return Some(h.block);
+                }
                 Some(h) if orvale_core::doors::is_door(h.id) => h.block,
                 // The gap between an open double door's leaves is a hit area of its own.
                 other => orvale_core::door_edits::seam_hit(

@@ -418,6 +418,8 @@ pub fn register() {
     crate::panes::register_shapes();
     groups.extend(doors.iter().map(|g| g.as_slice()));
     groups.extend(beds.iter().map(|g| g.as_slice()));
+    let trapdoors = crate::trapdoors::groups();
+    groups.extend(trapdoors.iter().map(|g| g.as_slice()));
     model::register(&groups);
     for d in &lantern {
         terrane_core::block::mark_lamp_block(d.id);

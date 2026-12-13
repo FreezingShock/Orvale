@@ -78,6 +78,7 @@ pub mod talisman_forge;
 pub mod taskbar;
 pub mod theme;
 pub mod tier_card;
+pub mod trapdoors;
 pub mod update;
 pub mod updates;
 pub mod variants;
