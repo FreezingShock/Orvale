@@ -224,6 +224,12 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
             "&7Hold right-click to draw. Damage &f{a:.0}&7, &f{b:.0}&7, &f{c:.0}&7 by draw stage."
         ));
     }
+    if let Layer::Tool(super::action::Action::Fight) = def.layer {
+        if crate::gameplay::weapons::kind_of(def.key) == crate::gameplay::weapons::Kind::Spear {
+            let r = crate::gameplay::weapons::spear_reach(def.tier.max(1));
+            lines.push(format!("&7Held, it lengthens your Reach by &f+{r:.1}&7 blocks."));
+        }
+    }
     if let Layer::Break(class) = def.layer {
         // A hoe speeds up no block yet, so it gets no "faster on" line: its stat line shows its Farming bonus.
         if class == terrane_core::registry::Tool::Hoe {
@@ -314,7 +320,17 @@ fn material_tag(key: &str, family: super::stat::Family) -> String {
 /// A material's own text lines: an arrow says what it is for.
 fn material_lines(key: &str) -> Vec<String> {
     if super::super::bow::arrow_def(key).is_some() {
-        return vec!["&7Ammo for any bow.".to_string()];
+        let mut out = vec!["&7Ammo for any bow.".to_string()];
+        if let Some(def) = super::super::bow::arrow_def(key) {
+            if def.bonus > 0.0 {
+                let colour = def.name.strip_suffix(" Tipped Arrow").unwrap_or(def.name);
+                out.push(format!(
+                    "&7Tipped in &f{colour}&7 dye: &f+{:.0}&7 damage.",
+                    def.bonus
+                ));
+            }
+        }
+        return out;
     }
     let k = key.strip_prefix("orvale:").unwrap_or(key);
     // Food is an item for now: nothing eats it. Say so, and say how to cook the raw kind.
@@ -643,6 +659,10 @@ mod wording_tests {
     fn spears_say_spear_and_bows_show_their_damage() {
         let spear = Stack::Gear(Gear::new("orvale:iron_spear"));
         assert_eq!(kind::line(&spear), "RARE SPEAR");
+        let c = content(&spear).unwrap();
+        assert!(c.lines.iter().any(|l| l.contains("Reach by")), "{:?}", c.lines);
+        let tip = super::material_lines("orvale:red_tipped_arrow");
+        assert!(tip.iter().any(|l| l.contains("Red")), "{tip:?}");
         let bow = content(&Stack::Gear(Gear::new("orvale:oak_bow"))).unwrap();
         assert!(bow.tags.contains(&"RANGED".to_string()));
         assert!(
