@@ -1064,6 +1064,7 @@ impl App {
                 self.player.set_eye(p.pos);
                 // The first-person hand presets look out of the eye; every other pose is the usual behind view.
                 let first = p.name.starts_with("hand_")
+                    || p.name.starts_with("fish_")
                     || p.name.starts_with("grip_")
                     || p.name.starts_with("spectator_")
                     || p.name.starts_with("item_");
@@ -1103,6 +1104,7 @@ impl App {
                     .0
                     .strip_prefix("hand_hold_")
                     .or(grip.map(|(item, _)| item))
+                    .or(p.name.starts_with("fish_").then_some("fishing_rod"))
                     .or((p.name.starts_with("night_") && p.name.ends_with("_block"))
                         .then_some("block"));
                 if let Some(what) = held {
@@ -2492,6 +2494,9 @@ impl App {
             } else if !self.creatures.is_empty() {
                 self.creatures.clear();
             }
+            if name.starts_with("fish_") {
+                self.stage_fishing(name);
+            }
         }
         // The world stands still while the menus are open, on the title, and in a capture.
         let frozen = self.game.menu_open() || self.capture.is_some() || self.title_showing();
@@ -3424,7 +3429,7 @@ impl App {
     }
 
     /// Puts `n` of the material `key` on the ground at `at` and counts it for its Collection, if it has one.
-    fn drop_item(&mut self, at: [f32; 3], key: &'static str, n: u32) {
+    pub(super) fn drop_item(&mut self, at: [f32; 3], key: &'static str, n: u32) {
         use orvale_core::gameplay::inventory::Stack;
         let now = self.started.elapsed().as_secs_f32();
         self.hud.spawn(
@@ -3471,16 +3476,22 @@ impl App {
     /// Adds the creatures to this frame's figures. Their models are meshed on first use.
     pub(super) fn draw_creatures(&mut self, frame: &mut crate::actor::Frame) {
         use orvale_core::creatures::look::{rig, LookKey};
-        if self.creatures.is_empty() && self.creatures.arrow_count() == 0 {
+        if self.creatures.is_empty()
+            && self.creatures.arrow_count() == 0
+            && self.character.fishing.line.is_none()
+        {
             return;
         }
         let eye = self.camera_eye();
         let (fwd, _, _) = self.frame_view();
         // Every look, then the arrow last.
         let arrow_model = LookKey::all().len();
+        let fishing = self.fishing_figures(arrow_model + 1, arrow_model + 2);
         let crowd = self.crowd.get_or_insert_with(|| {
             let mut rigs: Vec<_> = LookKey::all().into_iter().map(rig).collect();
             rigs.push(orvale_core::creatures::humanoid::arrow());
+            rigs.push(orvale_core::creatures::humanoid::bobber());
+            rigs.push(orvale_core::creatures::humanoid::line_segment());
             crate::crowd::Crowd::new(&rigs, &orvale_core::creatures::look::glow())
         });
         let shown = self.creatures.shown();
@@ -3508,6 +3519,7 @@ impl App {
                     radius: 0.0,
                 }),
         );
+        figures.extend(fishing);
         let collision = &self.collision;
         let drawn = crate::crowd::draw(frame, crowd, &figures, eye, fwd, |p| {
             collision.ground_under([p.x, p.y + 0.5, p.z])

@@ -786,6 +786,18 @@ fn material_look(key: &str) -> Option<Look> {
                 glow: head,
             }
         }
+        "orvale:fishing_rod" => Look {
+            pieces: forge::fishing_rod(),
+            form: Form::Tool,
+            glow: [0xE8, 0x5A, 0x4A],
+        },
+        k if crate::fishing::fish_of(k).is_some() => {
+            let f = crate::fishing::fish_of(k).expect("checked");
+            small(
+                forge::fish(f.body, f.belly, f.fin, crate::fishing::is_cooked(k)),
+                f.body,
+            )
+        }
         "orvale:shears" => Look {
             pieces: forge::shears(),
             form: Form::Tool,
@@ -1299,6 +1311,9 @@ mod tests {
             "orvale:raw_rabbit",
             "orvale:cooked_rabbit",
             "orvale:shears",
+            "orvale:fishing_rod",
+            "orvale:raw_carp",
+            "orvale:cooked_bream",
             "orvale:arrow",
             "orvale:ember",
             "stone",

@@ -44,6 +44,7 @@ pub fn category(r: &Recipe) -> Cat {
             k if k.ends_with("_ingot") => Cat::Mining,
             "brick" | "chiselled_stone" | "glass" | "sandstone" | "mossy_cobble" | "dark_brick"
             | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" | "anvil" => Cat::Mining,
+            "orvale:fishing_rod" => Cat::Fishing,
             "orvale:bucket" | "orvale:shears" => Cat::General,
             "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame"
             | "crafting_table" => Cat::Carpentry,
@@ -115,6 +116,8 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:raw_venison" => "Hunt deer",
         "orvale:raw_rabbit" => "Hunt hares",
         "orvale:cooked_venison" | "orvale:cooked_rabbit" => "Cook the raw meat in a furnace",
+        "orvale:fishing_rod" => "Craft it from sticks, wool and an iron bar",
+        k if crate::fishing::source_text(k).is_some() => crate::fishing::source_text(k)?,
         "orvale:sapling" => "Leaves (one break in four)",
         "poppy" | "rose" | "flower_yellow" | "flower_blue" | "grass_tuft" => {
             "Pick it in the meadows"

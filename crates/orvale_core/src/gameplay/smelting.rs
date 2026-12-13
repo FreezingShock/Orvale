@@ -64,6 +64,47 @@ pub const SMELTS: &[Smelt] = &[
         output: "orvale:cooked_rabbit",
         ticks: 100,
     },
+    // Fish, cooked like meat.
+    Smelt {
+        input: "orvale:raw_carp",
+        output: "orvale:cooked_carp",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_perch",
+        output: "orvale:cooked_perch",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_trout",
+        output: "orvale:cooked_trout",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_char",
+        output: "orvale:cooked_char",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_catfish",
+        output: "orvale:cooked_catfish",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_pike",
+        output: "orvale:cooked_pike",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_cod",
+        output: "orvale:cooked_cod",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_bream",
+        output: "orvale:cooked_bream",
+        ticks: 100,
+    },
     Smelt {
         input: "clay",
         output: "brick",

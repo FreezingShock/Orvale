@@ -345,6 +345,60 @@ pub fn arrow() -> Rig {
     }
 }
 
+const BOBBER_WHITE: [u8; 3] = [0xF0, 0xEC, 0xF2];
+const BOBBER_RED: [u8; 3] = [0xD8, 0x4C, 0x48];
+const HOOK: [u8; 3] = [0x4A, 0x44, 0x62];
+/// The line's colour: a dark blue-purple, never black.
+const LINE: [u8; 3] = [0x2E, 0x28, 0x44];
+
+/// A fishing bobber: a small cube, white top and bottom with a red band, and the hook hanging under it. Its origin is
+/// at the waterline (the red band's foot).
+pub fn bobber() -> Rig {
+    let mut c = Vec::new();
+    for x in -2i16..=1 {
+        for z in -2i16..=1 {
+            push(&mut c, x, -1, z, BOBBER_WHITE);
+            push(&mut c, x, 0, z, BOBBER_RED);
+            push(&mut c, x, 1, z, BOBBER_RED);
+            push(&mut c, x, 2, z, BOBBER_WHITE);
+            push(&mut c, x, 3, z, BOBBER_WHITE);
+        }
+    }
+    for y in [-2i16, -3] {
+        push(&mut c, 0, y, 0, HOOK);
+    }
+    push(&mut c, 1, -3, 0, HOOK);
+    Rig {
+        parts: vec![Part {
+            joint: HIPS,
+            cells: c,
+        }],
+        pivots: [[0.0; 3]; JOINTS],
+        scale: 0.055,
+    }
+}
+
+/// How long one line segment is, in blocks, at pose size 1.
+pub const LINE_SEG: f32 = 0.4;
+
+/// One piece of fishing line: a hair-thin rod 0.4 blocks long pointing along +z, centred on the origin (`arrow_pose`
+/// turns it, the pose's size stretches it). 0.01 blocks across reads as a thin dark line at arm's length and keeps
+/// thin at range, as the reference shows.
+pub fn line_segment() -> Rig {
+    let mut c = Vec::new();
+    for z in -20i16..20 {
+        push(&mut c, 0, 0, z, LINE);
+    }
+    Rig {
+        parts: vec![Part {
+            joint: HIPS,
+            cells: c,
+        }],
+        pivots: [[0.0; 3]; JOINTS],
+        scale: LINE_SEG / 40.0,
+    }
+}
+
 /// The pose that points an arrow along unit `dir`: its facing and its pitch (the pose's lean).
 pub fn arrow_pose(dir: [f32; 3]) -> Pose {
     let flat = (dir[0] * dir[0] + dir[2] * dir[2]).sqrt();

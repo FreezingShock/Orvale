@@ -277,6 +277,91 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Wool,
     },
     MaterialDef {
+        key: "orvale:fishing_rod",
+        name: "Fishing Rod",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:raw_carp",
+        name: "Raw Meadow Carp",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_carp",
+        name: "Cooked Carp",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:raw_perch",
+        name: "Raw Amber Perch",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_perch",
+        name: "Cooked Perch",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:raw_trout",
+        name: "Raw Brook Trout",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_trout",
+        name: "Cooked Trout",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:raw_char",
+        name: "Raw Frost Char",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_char",
+        name: "Cooked Char",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:raw_catfish",
+        name: "Raw Dune Catfish",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_catfish",
+        name: "Cooked Catfish",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:raw_pike",
+        name: "Raw Reed Pike",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_pike",
+        name: "Cooked Pike",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:raw_cod",
+        name: "Raw Dusk Cod",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_cod",
+        name: "Cooked Cod",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:raw_bream",
+        name: "Raw Sunset Bream",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:cooked_bream",
+        name: "Cooked Bream",
+        family: Family::Pearl,
+    },
+    MaterialDef {
         key: "orvale:ember",
         name: "Ember",
         family: Family::Elements,
@@ -2899,6 +2984,16 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 1,
         },
         ingredients: &[("orvale:iron_bars", 2)],
+    },
+    // A fishing rod: the bow's own wood and wool (no string exists yet). Right-click casts, right-click again reels.
+    Recipe {
+        key: "orvale:fishing_rod",
+        name: "Fishing Rod",
+        makes: Makes::Items {
+            key: "orvale:fishing_rod",
+            count: 1,
+        },
+        ingredients: crate::fishing::ROD_RECIPE,
     },
     // Arrows: ammo for any bow. The head is stone, the tail wool tufts.
     Recipe {

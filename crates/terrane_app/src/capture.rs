@@ -748,6 +748,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "water_lake" => (Vec3::new(-168.0, 90.0, -1470.0), 0.0, -1.0),
             "water_ocean" => (Vec3::new(330.0, 90.0, 110.0), 0.0, -1.0),
             // The same shore at a standing eye height, looking along it: the sky's reflection takes over at a glance.
+            // Fishing (13 Dec, seed 7): the same shore, rod in hand and a held line on the water ahead: floating, a
+            // nibble (small dips), a bite (the bobber dragged under). Add `+wx=rain` for rain rings around it.
+            "fish_float" | "fish_nibble" | "fish_bite" => {
+                (Vec3::new(284.0, 49.2, 108.0), 0.35, -0.22)
+            }
             "water_coast_low" => (Vec3::new(284.0, 49.2, 108.0), 0.35, -0.22),
             // In the deepest part of the bay, 3 blocks over the bed, looking along it: the fog, the light shafts and
             // the caustics on the bed.
