@@ -122,16 +122,6 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         "cobble" => Art::same(P::Cobble, [152, 149, 152], MORTAR, STONE_LIGHT).contrast(88),
         "mossy_cobble" => Art::same(P::MossyCobble, [142, 142, 140], MORTAR, MOSS),
         // Moss: a soft mat of greens with darker hollows (the turf pattern on every face).
-        // Cactus: ribbed green flesh with pale spine tufts in the furrows; a smooth, slightly paler cap and base.
-        "cactus" => Art::faces(
-            P::Plaster,
-            P::Ribs,
-            P::Plaster,
-            [74, 140, 82],
-            [44, 96, 74],
-            [244, 226, 168],
-        )
-        .seed(53),
         "moss_block" => Art::same(P::Turf, [100, 136, 72], [76, 108, 58], [132, 164, 86]).seed(41),
         "chiselled_stone" => Art::faces(
             P::Framed,
@@ -367,7 +357,6 @@ pub const GALLERY: &[&str] = &[
     "palm_plank",
     "cherry_plank",
     "moss_block",
-    "cactus",
     "coal_ore",
     "iron_ore",
     "gold_ore",

@@ -761,7 +761,7 @@ impl Generator {
         let id = crate::cactus::block_id();
         crate::cactus::plant(
             &self.terrain.plan,
-            (ox, oy, oz),
+            (ox, oz),
             CS as i32,
             &|x, z| self.tree_column(x, z),
             &mut |x, y, z| {

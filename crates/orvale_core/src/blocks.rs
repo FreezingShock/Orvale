@@ -1213,15 +1213,14 @@ const fn build() -> [BlockDef; TOTAL] {
     out
 }
 
-/// The cactus (13 Dec 2026), last of all so no id above moves. A whole block of green flesh that grows in desert sand
+/// The cactus (13 Dec 2026), last of all so no id above moves. A model 14/16 across and a block tall (`cactus`) that grows in desert sand
 /// (`cactus::plant`, the world's own rule) and pricks whoever stands against it (`cactus::touching`). A plant by
 /// material, so it breaks by hand in under a second, and it drops itself.
-pub const CACTUS_DEFS: [BlockDef; 1] = [BlockDef::cube(
-    "cactus",
-    [74, 140, 82],
-    0.4,
-    Material::Plant,
-)];
+pub const CACTUS_DEFS: [BlockDef; 1] = [BlockDef {
+    shape: Shape::Model,
+    solid: false,
+    ..BlockDef::cube("cactus", [74, 140, 82], 0.4, Material::Plant)
+}];
 
 /// The dressed stones (Nate, 13 Dec 2026): the three polished rocks and stone bricks. They come before the walls, so no
 /// id above moves; each can be a wall's material.

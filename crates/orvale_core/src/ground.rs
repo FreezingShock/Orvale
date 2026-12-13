@@ -143,6 +143,9 @@ impl PlantContent for GroundPlants {
         if let Some(door) = crate::doors::prop(block, x, y, z, near(0, -1, 0)) {
             return Some(door);
         }
+        if let Some(cactus) = crate::cactus::prop(block, x, y, z, near(0, 1, 0)) {
+            return Some(cactus);
+        }
         if let Some(sign) = crate::signs::prop(block, x, y, z) {
             return Some(sign);
         }

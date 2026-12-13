@@ -1505,6 +1505,19 @@ fn place_block(
             at,
         );
     }
+    // A cactus needs open air on all four sides: no block and no other cactus beside it.
+    if orvale_core::cactus::is_cactus(block) {
+        if cell[1] < 1
+            || overlaps_player(cell, eye)
+            || !may_place(world, cell, block)
+            || !orvale_core::cactus::may_stand(cell, &mut |x, y, z| world.get_block(x, y, z))
+        {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], block);
+        remesh(sent, cell);
+        return Some(cell);
+    }
     // A sign goes on a wall or on the ground, its writing toward the player.
     if let Some((wood, _)) = orvale_core::signs::sign_of(block) {
         let s = orvale_core::signs::place_from_aim(hit.normal, dir)?;
