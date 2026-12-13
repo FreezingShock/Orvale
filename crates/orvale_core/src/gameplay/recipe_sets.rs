@@ -233,7 +233,7 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
             ingredients: keep_costs(vec![(c.wool, 2)]),
         });
     }
-    // Cloth and banners (`banners`): three wool weave a cloth, two tattered cloth patch one once that drop exists; six
+    // Cloth and banners (`banners`): three wool weave a cloth, two tattered cloth (a zombie drop) patch one; six
     // cloth and a stick make a white banner, and with a dye that colour of banner.
     push(Recipe {
         key: "orvale:cloth",
@@ -244,20 +244,15 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
         },
         ingredients: keep_costs(vec![("orvale:wool", 3)]),
     });
-    if crate::gameplay::data::MATERIALS
-        .iter()
-        .any(|m| m.key == "orvale:tattered_cloth")
-    {
-        push(Recipe {
-            key: "cloth_from_tattered_cloth",
-            name: "Cloth",
-            makes: Makes::Items {
-                key: "orvale:cloth",
-                count: 1,
-            },
-            ingredients: keep_costs(vec![("orvale:tattered_cloth", 2)]),
-        });
-    }
+    push(Recipe {
+        key: "cloth_from_tattered_cloth",
+        name: "Cloth",
+        makes: Makes::Items {
+            key: "orvale:cloth",
+            count: 1,
+        },
+        ingredients: keep_costs(vec![(crate::creatures::drops::TATTERED_CLOTH, 2)]),
+    });
     for (c, (_, names)) in crate::blocks::BANNERS.iter().enumerate() {
         let banner = names[0];
         let mut ingredients = vec![("orvale:cloth", 6), ("orvale:stick", 1)];

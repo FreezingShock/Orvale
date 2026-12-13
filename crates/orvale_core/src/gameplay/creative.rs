@@ -484,3 +484,13 @@ mod banner_list_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod cloth_recipe_tests {
+    #[test]
+    fn tattered_cloth_makes_cloth() {
+        assert!(crate::gameplay::recipe::all()
+            .iter()
+            .any(|r| r.key == "cloth_from_tattered_cloth"));
+    }
+}
