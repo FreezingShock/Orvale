@@ -453,7 +453,11 @@ fn graded_level(seed: u64, i: i32, j: i32, d: Down, below: f32) -> f32 {
     let a = acc(seed, i, j);
     let graded = (below + graded_slope(a) * dist).min(h - MIN_INCISION);
     let pinned = h - cap_at(seed, i, j, a);
-    let mut l = graded.max(pinned).min(sea_cap(seed, i, j)).max(below);
+    // Near the sea the river comes down to the sea's level, but never deeper under its land than the valley's cap: on
+    // a high coast it stays in a valley of the planned depth and comes down to the sea in falls, instead of cutting a
+    // trench 100 blocks deep through the plateau (13 Dec 2026).
+    let sea = sea_cap(seed, i, j).max(pinned);
+    let mut l = graded.max(pinned).min(sea).max(below);
     // A pit whose river cuts out through the rim of its hollow: where the cut would be deeper than `BREACH_MAX`, the
     // hollow fills to a lake instead, its water that far under the pass, and the river leaves it through a notch.
     if slope_down(seed, i, j) == Down::Pit {
@@ -467,7 +471,7 @@ fn graded_level(seed: u64, i: i32, j: i32, d: Down, below: f32) -> f32 {
             );
         }
         // Near the coast the river still comes down to the sea's level.
-        l = l.min(sea_cap(seed, i, j)).max(below);
+        l = l.min(sea).max(below);
     }
     l
 }
@@ -609,6 +613,11 @@ struct Seg {
     near_reach: f32,
     /// The lowest valley floor anywhere on the line: the lower end's bed plus its bank.
     floor_min: f32,
+    /// The deepest the valley may cut under the land (`cap_at` of the deeper end): `sample` keeps the floor within it.
+    cap: f32,
+    /// How far from the line the valley reaches: the margin round `core` in `bbox`. The depth allowed falls to nothing
+    /// there, so the valley side always meets the land inside the box instead of ending in a cliff at its edge.
+    reach: f32,
 }
 
 /// A lake in a pit.
@@ -790,6 +799,8 @@ fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
         wet,
         plain,
         wall,
+        cap,
+        reach,
         core: bbox,
         near_reach: (half.0 * 5.0 + valley.0 * VALLEY_WIDEN)
             .max(half.1 * 5.0 + valley.1 * VALLEY_WIDEN),
@@ -1132,6 +1143,14 @@ const SAMPLE_NEAR: f32 = 12.0;
 const GULLY_FLOOR: f32 = 1.0;
 /// Blocks over which the valley floor and the land round off into each other at the top of a valley wall.
 pub const VALLEY_ROUND: f32 = 5.0;
+/// How much a valley side's steepness varies along it (a share either way, `side_noise`), so the sides wander in and
+/// out in spurs and bays instead of standing as a perfect bowl round the line.
+const SIDE_NOISE: f32 = 0.35;
+
+/// -1..=1, slowly over the land: the valley-side variation at (x, z).
+fn side_noise(seed: u64, x: f32, z: f32) -> f32 {
+    ((fbm(seed ^ salt::VALLEY_SIDE, x * 0.022, z * 0.022, 2) - 0.5) * 3.0).clamp(-1.0, 1.0)
+}
 
 /// The nearest great river and stream (as `nearest`), and the valley floor at warped point (x, z): the lowest of every
 /// river's and gully's valley profile there (flat floor at its bank, then walls rising at the site's slope), or
@@ -1142,6 +1161,9 @@ pub fn sample(seed: u64, x: f32, z: f32, cap: f32) -> ([Option<Near>; 2], f32) {
     let c = cell(seed, ci, cj);
     let mut out: [Option<Near>; 2] = [None, None];
     let mut floor = cap;
+    // The land under the point, before valleys (`terrain::shape` passes it plus `VALLEY_ROUND`), when it is known.
+    let ground = (cap.is_finite() && cap < f32::MAX).then_some(cap - VALLEY_ROUND);
+    let mut wander: Option<f32> = None;
     let t = |v: f32, o: f32| (((v - o) / TILE).floor() as i32).clamp(0, TILES as i32 - 1) as usize;
     let tile = &c.tiles[t(x, ci as f32 * side) + t(z, cj as f32 * side) * TILES];
     // The segments whose box holds the point, with a lower bound on their distance: the line lies inside `core`, so
@@ -1170,7 +1192,8 @@ pub fn sample(seed: u64, x: f32, z: f32, cap: f32) -> ([Option<Near>; 2], f32) {
                 && lower <= s.near_reach
                 && out[slot].is_none_or(|o| lower - half_max < o.d - o.half);
             let plain_max = s.plain.0.max(s.plain.1);
-            let floor_ok = s.floor_min + s.wall * (lower - plain_max).max(0.0) < floor;
+            let floor_ok =
+                s.floor_min + s.wall * (1.0 - SIDE_NOISE) * (lower - plain_max).max(0.0) < floor;
             if !near_ok && !floor_ok {
                 continue;
             }
@@ -1182,7 +1205,17 @@ pub fn sample(seed: u64, x: f32, z: f32, cap: f32) -> ([Option<Near>; 2], f32) {
                 } else {
                     GULLY_FLOOR
                 };
-            let f = bank + s.wall * (d - lerp(s.plain.0, s.plain.1, t)).max(0.0);
+            let plain = lerp(s.plain.0, s.plain.1, t);
+            let n = *wander.get_or_insert_with(|| side_noise(seed, x, z));
+            let mut f = bank + s.wall * (1.0 + SIDE_NOISE * n) * (d - plain).max(0.0);
+            // Never deeper under the land than the valley's cap, and less and less so out to the edge of the box,
+            // where it reaches nothing: the side meets the land before the box ends, never as a cliff at its edge.
+            if let Some(g) = ground {
+                let allowed = s.cap
+                    * (1.0 + 0.5 * SIDE_NOISE * n)
+                    * (1.0 - crate::noise::smoothstep(plain, s.reach, d));
+                f = f.max(g - allowed);
+            }
             floor = floor.min(f);
             if !s.wet {
                 continue;

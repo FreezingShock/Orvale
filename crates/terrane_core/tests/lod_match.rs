@@ -68,7 +68,7 @@ const UNDER_WATER_LIMIT: i64 = 350;
 
 #[test]
 fn level_one_tops_match_the_fine_columns_better_than_the_centre_sample() {
-    for (seed, limit) in [(7u64, 745i64), (2026, 2600), (1, 745)] {
+    for (seed, limit) in [(7u64, 745i64), (2026, 2850), (1, 745)] {
         let (cells, bad, sum, under) = mismatch(seed, 2);
         eprintln!(
             "LODMATCH seed {seed}: cells {cells} differ {bad} sum_abs {sum} under_sea {under}"
@@ -95,3 +95,7 @@ fn level_one_tops_match_the_fine_columns_better_than_the_centre_sample() {
 // seed 1 is 735, with seed 2026 at 2537. The extra mismatch is spread over many cells (about 500 of 1984 edge cells
 // differ, most by a block or two), so it is not one bad edge. Limits are set just above the new totals: seed 7 and
 // seed 1 go to 745; seed 2026 stays at 2600.
+// Valley depth capped (13 Dec 2026, rivers near the sea no longer forced 100 blocks under a high coast): seed 2026's
+// mountain square keeps its streams up in valleys of the planned depth, which come down to the sea in falls, so it has
+// more valley relief for level 1 to miss: 2800 (from 2554); seeds 7 and 1 are 630 and 678. Same cells differ (1251
+// vs 1239), each by a little more. Seed 2026 goes to 2850; check mountain LOD seams on the GPU.

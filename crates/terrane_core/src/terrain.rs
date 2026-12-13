@@ -706,11 +706,17 @@ pub fn seal_bank(c: &mut Column, beside: [Surface; 4]) {
             }
         }
     }
+    let was = c.height;
     for o in beside {
         if (o.h.floor() as i32) < o.water && o.water > c.height {
             c.height = o.water;
             c.low = c.height;
         }
+    }
+    // A trail column lifted to hold a pond in is the pond's bank, not the path: it stays out of the
+    // walkable strip so the path's own steps stay one block (tests/trail_profile.rs, seed 7 at -445, 703).
+    if c.top == Block::Path && c.height > was {
+        c.top = Block::Sand;
     }
 }
 

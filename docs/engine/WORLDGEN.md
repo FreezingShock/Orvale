@@ -84,6 +84,16 @@ every lake. `memory/decisions/2026/2026-12-07-drainage-rivers.md` has the causes
   round an island (a side channel bowing off and rejoining, both sides on a great river). Side channels are
   `Features::extra`, half as wide, and take the other river class so `sample` sees both. No meanders or braids where
   the river is within 2 of the sea's level (they left flush bars at the coast). About 9-13 deltas per 3.2 km square.
+- Valley depth is capped (13 Dec 2026, `memory/decisions/2026/2026-12-13-valley-depth-cap.md`): Nate saw 80-105
+  block walls and smooth bowls. Two causes. `sea_cap` pulled every river within 12 drainage steps of the sea down to
+  sea + 0.6 per step, whatever the land, so on a high coast beds sat ~100 under the land; it now never goes deeper
+  than `cap_at` under the node's ground (the river comes down to the sea in falls where the land does). And a
+  segment's floor cone was cut off at its box edge (`Seg::reach`) where the land stood higher than the cone reached:
+  `sample` now keeps each floor within `Seg::cap` of the land under the point (known from `shape`'s floor cap), the
+  allowed depth falling to nothing at the box edge, so the side meets the land before the box ends. Valley walls vary
+  35% either way in steepness over the land (`SIDE_NOISE`, `side_noise`), so no valley is a perfect bowl. Steep steps
+  (6+ blocks between neighbours) at seed 7 near 1200,-1200: 0.51% of land on main, 0.07% now, 0.15% with
+  `TERRANE_VALLEYS=off`; 20+ block steps 2411 to 0.
 - Valleys: every segment, wet or dry, has a floor at its bed plus a bank, flat across a plain that widens in the
   lowlands, then rising `Site::wall` per block (0.6 to 2.7, steepest in dry country). `sample` returns the lowest floor
   and `landform::carve_valley` cuts the land down to it with a rounded rim (`VALLEY_ROUND`), never taking dry land under
