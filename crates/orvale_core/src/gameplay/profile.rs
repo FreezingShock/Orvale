@@ -149,15 +149,27 @@ impl Profile {
         }
     }
 
+    /// Grows the Talismans bag to what the Enchanting level allows (`talisman::room_for`). It never shrinks.
+    pub fn sync_talisman_room(&mut self) {
+        let room = super::talisman::room_for(self.enchanting.level());
+        if room > self.talismans.capacity() {
+            self.talismans.set_capacity(room);
+        }
+    }
+
     pub fn pouch_is_full(&self) -> bool {
         match self.pouch {
-            Pouch::Talismans => self.talismans.is_full(),
+            Pouch::Talismans => {
+                self.talismans.is_full()
+                    && self.talismans.len() >= super::talisman::room_for(self.enchanting.level())
+            }
             Pouch::Companions => self.companions.is_full(),
         }
     }
 
     /// Puts `gear` in the open pouch in its sorted place and returns the index, or gives it back when refused.
     pub fn pouch_insert(&mut self, gear: Gear) -> Result<usize, Gear> {
+        self.sync_talisman_room();
         match self.pouch {
             Pouch::Talismans => self.talismans.insert(gear).map_err(|(_, g)| g),
             Pouch::Companions => self.companions.insert(gear).map_err(|(_, g)| g),

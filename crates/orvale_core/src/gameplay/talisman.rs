@@ -22,6 +22,12 @@ pub const START_CAPACITY: usize = 12;
 /// How many more each later bag upgrade adds.
 pub const UPGRADE_STEP: usize = 3;
 
+/// How many talismans the bag holds at an Enchanting level: `START_CAPACITY`, and `UPGRADE_STEP` more at every tenth
+/// level (22 at level 30, 27 at level 50).
+pub fn room_for(enchanting_level: u32) -> usize {
+    START_CAPACITY + UPGRADE_STEP * (enchanting_level / 10) as usize
+}
+
 /// A skill a Crest stands for, with its glyph and colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CrestOf {
@@ -80,6 +86,8 @@ pub enum Model {
     Seedling,
     Spyglass,
     Shard,
+    Compass,
+    Bell,
     /// A round stone with an attribute's glyph inlaid in that attribute's colour.
     Sigil(Stat),
     /// A shield in a skill's colour with its glyph.
@@ -509,6 +517,62 @@ pub const ALL: &[Talisman] = &[
         &[(CritDamage, 12.0), (AttackSpeed, 3.0)],
         Model::Shard,
         "Its edge glows blue in the dark.",
+    ),
+    // Compass: never lost; quicker feet and better finds.
+    t(
+        "orvale:brass_compass",
+        "compass",
+        1,
+        Uncommon,
+        &[(Speed, 2.0), (MagicFind, 3.0)],
+        Model::Compass,
+        "It points somewhere worth going.",
+    ),
+    t(
+        "orvale:explorers_compass",
+        "compass",
+        2,
+        Rare,
+        &[(Speed, 4.0), (MagicFind, 6.0)],
+        Model::Compass,
+        "The needle wanders toward treasure.",
+    ),
+    t(
+        "orvale:star_compass",
+        "compass",
+        3,
+        Epic,
+        &[(Speed, 6.0), (MagicFind, 10.0), (Reach, 0.5)],
+        Model::Compass,
+        "Its needle has never once been wrong.",
+    ),
+    // Bell: a ward that turns hits aside.
+    t(
+        "orvale:copper_bell",
+        "bell",
+        1,
+        Uncommon,
+        &[(Ward, 2.0)],
+        Model::Bell,
+        "One clear note, and the worst of it passes.",
+    ),
+    t(
+        "orvale:silver_bell",
+        "bell",
+        2,
+        Rare,
+        &[(Ward, 4.0), (Defense, 4.0)],
+        Model::Bell,
+        "Heard from three valleys away.",
+    ),
+    t(
+        "orvale:dusk_bell",
+        "bell",
+        3,
+        Epic,
+        &[(Ward, 7.0), (Defense, 8.0), (Health, 10.0)],
+        Model::Bell,
+        "It rings only when something is near.",
     ),
     // Sigils: one stone per attribute, each its own family.
     t(
@@ -1026,6 +1090,25 @@ pub fn tally(profile: &Profile) -> (usize, usize) {
 mod tests {
     use super::*;
     use crate::gameplay::data;
+
+    #[test]
+    fn the_bag_grows_with_enchanting() {
+        assert_eq!(room_for(1), START_CAPACITY);
+        assert_eq!(room_for(9), START_CAPACITY);
+        assert_eq!(room_for(10), START_CAPACITY + UPGRADE_STEP);
+        assert_eq!(room_for(50), START_CAPACITY + 5 * UPGRADE_STEP);
+        let mut p = Profile::new();
+        p.enchanting.xp = crate::buttons::xp_for(20);
+        p.sync_talisman_room();
+        assert_eq!(p.talismans.capacity(), room_for(20));
+        p.enchanting.xp = 0;
+        p.sync_talisman_room();
+        assert_eq!(
+            p.talismans.capacity(),
+            room_for(20),
+            "the bag never shrinks"
+        );
+    }
 
     #[test]
     fn bond_tiers_climb_and_sigils_are_enough_to_reach_them() {
