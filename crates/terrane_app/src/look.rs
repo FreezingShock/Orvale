@@ -8,6 +8,7 @@
 //! | `TERRANE_LEAF_GLOW=0` | `LEAF_GLOW` | Leaves and grass glow warm when the sun is behind them |
 //! | `TERRANE_HAZE=0` | `HAZE` | Light-filled haze toward the sun, bluer haze away from it, a little more aerial depth |
 //! | `TERRANE_SHOULDER=0` | `SHOULDER` | Soft highlight shoulder: bright light eases toward white instead of clipping |
+//! | `TERRANE_WATER_REFLECT=0` | `REFLECT` | Water mirrors the world on screen (screen-space reflections, water.wgsl `ssr`), not only the sky |
 //!
 //! `TERRANE_LIGHTING=old` turns every part off at once (the look before the overhaul). The post pass (tone curve,
 //! bloom, colour grade) has its own switches in `post.rs`.
@@ -21,6 +22,7 @@ pub const GOLDEN: u32 = 2;
 pub const LEAF_GLOW: u32 = 4;
 pub const HAZE: u32 = 8;
 pub const SHOULDER: u32 = 16;
+pub const REFLECT: u32 = 32;
 
 /// True unless the variable is set to `0`, `off` or `false`.
 pub fn on_unless_off(value: Option<&str>) -> bool {
@@ -38,6 +40,7 @@ pub fn flags_from(get: impl Fn(&str) -> Option<String>) -> u32 {
         ("TERRANE_LEAF_GLOW", LEAF_GLOW),
         ("TERRANE_HAZE", HAZE),
         ("TERRANE_SHOULDER", SHOULDER),
+        ("TERRANE_WATER_REFLECT", REFLECT),
     ]
     .into_iter()
     .filter(|(name, _)| on_unless_off(get(name).as_deref()))
@@ -73,7 +76,7 @@ mod tests {
     fn every_part_is_on_by_default() {
         assert_eq!(
             flags_from(env(&[])),
-            NIGHT | GOLDEN | LEAF_GLOW | HAZE | SHOULDER
+            NIGHT | GOLDEN | LEAF_GLOW | HAZE | SHOULDER | REFLECT
         );
     }
 
@@ -93,8 +96,8 @@ mod tests {
 
     #[test]
     fn bits_survive_the_float_trip() {
-        // The shader reads u32(look.x + 0.5); every combination of the five bits is exact in an f32.
-        for b in 0..32u32 {
+        // The shader reads u32(look.x + 0.5); every combination of the six bits is exact in an f32.
+        for b in 0..64u32 {
             assert_eq!((b as f32 + 0.5) as u32, b);
         }
     }

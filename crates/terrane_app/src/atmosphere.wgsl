@@ -151,6 +151,7 @@ const LOOK_GOLDEN: u32 = 2u;
 const LOOK_LEAF_GLOW: u32 = 4u;
 const LOOK_HAZE: u32 = 8u;
 const LOOK_SHOULDER: u32 = 16u;
+const LOOK_REFLECT: u32 = 32u;
 fn look_on(bit: u32) -> bool { return (u32(g.look.x + 0.5) & bit) != 0u; }
 fn look_f(bit: u32) -> f32 { return select(0.0, 1.0, look_on(bit)); }
 // The moon's light, 0 to 1 (phase times height, app/sky.rs `moon_light`). A full moon high up lights the night; a
