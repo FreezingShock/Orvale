@@ -400,8 +400,9 @@ mod tests {
 
     #[test]
     fn bloom_varies_with_tick_and_only_grass_blooms() {
-        let all: std::collections::HashSet<_> =
-            (0..40).map(|t| format!("{:?}", bloom([0, 50, 0], t, 1))).collect();
+        let all: std::collections::HashSet<_> = (0..40)
+            .map(|t| format!("{:?}", bloom([0, 50, 0], t, 1)))
+            .collect();
         assert!(all.len() > 1, "different ticks give different patches");
         assert!(blooms_on("grass") && blooms_on("pine_grass"));
         assert!(!blooms_on("sand") && !blooms_on("stone"));

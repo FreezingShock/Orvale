@@ -168,6 +168,9 @@ impl App {
                 self.xp_level_fx();
             }
         }
+        if self.capture.is_none() {
+            self.hearth_tick();
+        }
         self.creatures_frame(dt);
         self.sky_step(dt);
         self.wind
@@ -545,9 +548,12 @@ impl App {
                         }
                     }
                     // A broken banner takes its painting with it (either cell may be the one broken).
+                    let mut painted = None;
                     if orvale_core::banners::is_banner(block) {
                         for c in [cell, [cell[0], cell[1] - 1, cell[2]]] {
-                            self.hud.banner_designs.remove(&c);
+                            if let Some(d) = self.hud.banner_designs.remove(&c) {
+                                painted = Some(d);
+                            }
                             if self.hud.banner_at.is_some_and(|(at, _)| at == c) {
                                 self.hud.banner_at = None;
                             }
@@ -579,6 +585,22 @@ impl App {
                         .broke_n(block, cell, count, mods.ore_luck, now, |x, y, z| {
                             collision.solid_at(x, y, z)
                         });
+                    // A painted banner drops as that painted banner (its design rides in the stack's key).
+                    if let (Some(d), Some(base)) = (
+                        painted,
+                        orvale_core::gameplay::loot::material_for_block(block, cell),
+                    ) {
+                        let keyed = orvale_core::banner_designs::item_key(base, &d);
+                        if let Some(drop) = self.hud.drops.iter_mut().rev().find(|x| {
+                            matches!(&x.stack, orvale_core::gameplay::inventory::Stack::Material { key, .. } if *key == base)
+                        }) {
+                            if let orvale_core::gameplay::inventory::Stack::Material { key, .. } =
+                                &mut drop.stack
+                            {
+                                *key = keyed;
+                            }
+                        }
+                    }
                     let centre = Vec3::new(
                         cell[0] as f32 + 0.5,
                         cell[1] as f32 + 0.5,
@@ -1238,6 +1260,14 @@ impl App {
                         .strip_prefix("hud_book_swap_")
                         .and_then(|n| n.parse::<f32>().ok())
                         .map(|n| (n / 100.0).clamp(0.0, 1.0));
+                    // `+lv=37` fills the profile to that Hearth Level so the Hearth Level pages have something to show.
+                    if let Some(n) = p
+                        .name
+                        .split('+')
+                        .find_map(|s| s.strip_prefix("lv=")?.parse::<u32>().ok())
+                    {
+                        orvale_core::hub::hearth::demo_fill(&mut self.profile, n);
+                    }
                     crate::hud::iconfx_capture(&mut self.hud, &mut self.profile, p.name.as_str());
                     crate::hud::hotbar_capture_pose(
                         &mut self.hud,
@@ -3449,6 +3479,9 @@ impl App {
         if !s.killed {
             return;
         }
+        self.profile
+            .hearth
+            .record(orvale_core::gameplay::hearth::Find::Slay, s.kind.def().name);
         if s.wool > 0 {
             self.drop_wool(s.at, s.wool);
         }

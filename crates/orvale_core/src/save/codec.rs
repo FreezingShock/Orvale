@@ -21,6 +21,7 @@
 //! - Gear lines (`bag`, `equip`, `drop`) may end in one more word, the enchants: `orvale:keenedge*5,orvale:siphon*2`
 //! - `enchanting <xp>`: the Enchanting skill's XP, a whole number
 //! - `player_xp <xp>`: the player's XP total (`gameplay/xp.rs`)
+//! - `hearth_emblem <n>` (the emblem worn), `hearth_find <kind> <key>` (a first-time find: biome, craft, catch or slay; spaces in the key are `~`)
 //! - `companion <item> <prefix|->` (one per companion in the pen), `companion_room <n>`, `companion_xp <item> <xp>`,
 //!   `companion_active <item>` (after the companions, so the one at your side is already in the pen)
 //! - `bestiary <creature> <kills> <deaths>`: the Bestiary's counts, one line per creature met (`gameplay/bestiary.rs`)
@@ -263,6 +264,13 @@ pub fn encode_body(s: &Snapshot) -> String {
     }
     if s.profile.xp.total != 0 {
         let _ = writeln!(o, "player_xp {}", s.profile.xp.total);
+    }
+    // Hearth Level's first-time finds (the level itself is derived). Older builds skip the unknown first word.
+    for (kind, key) in s.profile.hearth.finds() {
+        let _ = writeln!(o, "hearth_find {} {}", kind.word(), key.replace(' ', "~"));
+    }
+    if let Some(i) = s.profile.hearth.emblem {
+        let _ = writeln!(o, "hearth_emblem {i}");
     }
     // The Companions pen, each companion's XP (kept by key, in or out of the pen) and the one at your side.
     let pen = &s.profile.companions;
@@ -725,6 +733,16 @@ impl Reader {
                 }
                 true
             }
+            ["hearth_emblem", n] => self.set(n.parse().ok(), |r, n: usize| {
+                r.profile.hearth.emblem = Some(n)
+            }),
+            ["hearth_find", kind, key] => match crate::gameplay::hearth::Find::from_word(kind) {
+                Some(kind) => {
+                    self.profile.hearth.record(kind, &key.replace('~', " "));
+                    true
+                }
+                None => false,
+            },
             ["companion_room", n] => self.set(n.parse().ok(), |r, n: usize| {
                 r.profile.companions.set_capacity(n)
             }),
@@ -1163,6 +1181,22 @@ pub(crate) mod tests {
         assert_eq!(back.snapshot, s);
         assert_eq!(back.saved_at, 1_765_000_000);
         assert!(back.notes.is_empty());
+    }
+
+    #[test]
+    fn hearth_finds_round_trip_with_spaces_and_colons() {
+        use crate::gameplay::hearth::Find;
+        let mut s = sample();
+        s.profile.hearth.record(Find::Biome, "Pine Forest");
+        s.profile.hearth.record(Find::Craft, "orvale:iron_pick");
+        let read = decode(&encode(&s, 0)).expect("reads back");
+        let h = &read.snapshot.profile.hearth;
+        assert!(h.has(Find::Biome, "Pine Forest") && h.has(Find::Craft, "orvale:iron_pick"));
+        assert_eq!(h.count(Find::Biome), 1);
+        let mut s = sample();
+        s.profile.hearth.emblem = Some(3);
+        let read = decode(&encode(&s, 0)).expect("reads back");
+        assert_eq!(read.snapshot.profile.hearth.emblem, Some(3));
     }
 
     #[test]

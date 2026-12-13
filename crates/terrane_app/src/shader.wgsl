@@ -463,10 +463,20 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     // Coverage falls with edgeance: the border texels are always the spill's, and deeper ones are kept at random, so the
     // edge is grainy rather than a band. A texel's own speckle decides it, so the same texel gives the same answer.
     // The band is 4 to 6 texels deep, varying along the edge it hangs from, so its outer edge is ragged.
+    // The front (how far the spill reaches) wanders along the edge as smooth value noise over ~3 texels, so the band
+    // swells and thins in clumps instead of holding one width. A texel's own grain nudges it by up to 1.5 texels, so
+    // the outer edge is grainy but contiguous: no loose specks beyond it and no straight strip along it. The border
+    // texel is always the spill's, so the seam against the spilling block never shows a gap. (13 Dec: the old rule
+    // kept inner rows nearly solid and sprinkled sparse specks outside, which read as a hard band plus stray dots.)
     let along = select(tv, tu, along_u);
-    let depth = 4.0 + floor(fringe_hash(vec2<i32>(along, 7)) * 3.0);
-    let speck = fringe_hash(vec2<i32>(tu, tv));
-    let keep = edge < depth && speck > edge / depth;
+    let perp = select(tu, tv, along_u) >> 4u;
+    let ac = along / 3 - select(0, 1, along < 0 && along % 3 != 0);
+    let af = f32(along - ac * 3) / 3.0;
+    let n0 = fringe_hash(vec2<i32>(ac, perp * 4 + 7));
+    let n1 = fringe_hash(vec2<i32>(ac + 1, perp * 4 + 7));
+    let front = 1.6 + 3.0 * mix(n0, n1, smoothstep(0.0, 1.0, af));
+    let grain = fringe_hash(vec2<i32>(tu, tv)) * 1.5;
+    let keep = edge < 0.5 || edge + grain < front;
     if (!keep) { return surf; }
     // The source of the nearest edge: its grass flag and block id, from the U word or the V word.
     let spill = select((in.fringe >> 8u) & 65535u, in.fringe2 & 65535u, pick_v);

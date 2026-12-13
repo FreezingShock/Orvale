@@ -373,8 +373,8 @@ mod tests {
     #[test]
     fn mining_shows_every_item_and_a_claimed_tier_lights_the_pips() {
         let mut p = Profile::default();
-        assert_eq!(counts(&p, Cat::Mining).1, 21);
-        assert_eq!(items(&p, Cat::Mining).len(), 21);
+        assert_eq!(counts(&p, Cat::Mining).1, 22);
+        assert_eq!(items(&p, Cat::Mining).len(), 22);
         p.collections.record("orvale:coal", 60);
         let coal = items(&p, Cat::Mining)
             .into_iter()

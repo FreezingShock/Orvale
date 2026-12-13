@@ -21,6 +21,7 @@ pub mod data;
 pub mod effect;
 pub mod enchant;
 pub mod equipment;
+pub mod hearth;
 pub mod inventory;
 #[cfg(test)]
 mod inventory_fuzz;
