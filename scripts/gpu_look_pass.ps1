@@ -56,7 +56,8 @@ New-Item -ItemType Directory -Force -Path $capDir | Out-Null
 Remove-Item (Join-Path $capDir '*.png') -ErrorAction SilentlyContinue
 
 function Run-Capture($list, $tag, $extraEnv) {
-    $env:TERRANE_CAPTURE = 'preset:' + ($list -join ',')
+    # A single .capture file path runs that pose script instead of presets.
+    $env:TERRANE_CAPTURE = if ($list.Count -eq 1 -and "$($list[0])" -like '*.capture') { "$($list[0])" } else { 'preset:' + ($list -join ',') }
     $env:TERRANE_CAPTURE_SIZE = '1280x720'
     foreach ($k in $extraEnv.Keys) { Set-Item -Path "Env:$k" -Value $extraEnv[$k] }
     try {
@@ -79,6 +80,8 @@ function Run-Capture($list, $tag, $extraEnv) {
 }
 $notes = @()
 $notes += Run-Capture $presets 'presets' @{}
+# Sugarcane on a river shore (poses from the sugarcane thread).
+$notes += Run-Capture @((Join-Path $Repo 'docs\workflow\input-scripts\look_pass_cane.capture')) 'cane' @{}
 # The block-art gallery (needs TERRANE_BLOCK_GALLERY=1): the bone block and every other block patch, from above.
 $notes += Run-Capture @('block_gallery_wide', 'block_gallery') 'gallery' @{ TERRANE_BLOCK_GALLERY = '1' }
 
