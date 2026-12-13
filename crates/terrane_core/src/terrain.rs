@@ -890,7 +890,18 @@ impl Terrain {
     }
     /// The ground height and water level. `trails` is false for the shore search, which only needs to know where
     /// the water is; the trail levelling is a small change near paths and costs a lot to compute.
+    /// The ground height at (x, z) with no trail on it: what a trail's profile must stay close to (tests).
+    #[doc(hidden)]
+    pub fn natural_height(&self, x: f32, z: f32) -> f32 {
+        self.shape_with(x, z, false, true).h
+    }
+
     fn shape(&self, x: f32, z: f32, trails: bool) -> Surface {
+        self.shape_with(x, z, trails, false)
+    }
+
+    /// `no_extra` drops the rare landforms, as a trail's own sinking does, for the test's reference ground.
+    fn shape_with(&self, x: f32, z: f32, trails: bool, no_extra: bool) -> Surface {
         let seed = self.plan.seed;
         let BaseParts {
             h: base,
@@ -907,7 +918,11 @@ impl Terrain {
         };
         let td = trail.map_or(f32::MAX, |(d, _)| d);
         let trail_profile = trail.map(|(_, ph)| ph);
-        let keep = smoothstep(3.0, 12.0, td);
+        let keep = if no_extra {
+            0.0
+        } else {
+            smoothstep(3.0, 12.0, td)
+        };
         let mut h = base + extra * keep;
         h = offshore(seed, x, z, h);
         let a = h - SEA as f32;
@@ -1038,6 +1053,22 @@ impl Terrain {
         // is a long gradual band instead of a cliff. Water and the coastline itself do not move.
         h = shore_profile(h);
         // Trails: level the small bumps so a path is walkable. The big shape of the land stays.
+        // The profile follows the land's base height, but rivers, gullies and graded valleys carve below it, and the
+        // sea shore slopes it down. Where the carved ground is further under the profile than a trail can level
+        // (`trail::MAX_RAISE`), the trail is not here: it would stand on a causeway between the valley's walls. The
+        // pull fades out over `trail::RAISE_FADE` blocks of that gap, so the ground eases back to its natural shape.
+        let gap = trail_profile.map_or(0.0, |ph| (ph - h).abs());
+        let gate = 1.0
+            - smoothstep(
+                crate::trail::MAX_RAISE,
+                crate::trail::MAX_RAISE + crate::trail::RAISE_FADE,
+                gap,
+            );
+        let td = if gap > crate::trail::MAX_RAISE {
+            f32::MAX
+        } else {
+            td
+        };
         let cover = crate::trail::cover(seed, x, z, td);
         let on_trail = (cover == crate::trail::Cover::Path || td <= crate::trail::STEP_REACH)
             && td <= crate::trail::PULL_FULL
@@ -1047,8 +1078,9 @@ impl Terrain {
         // Near a walkable trail the ground is pulled to the trail's profile (see `plan::trail_segments`), which
         // is the same at every column across the trail, so the path climbs at a limited grade and never jumps.
         // It comes before the landmarks, whose own pull then fades over the trail as it does over any ground.
-        if let Some(ph) = trail_profile.filter(|_| td < 12.0) {
-            h += (ph - h) * (1.0 - smoothstep(crate::trail::PULL_FULL, 9.0, td));
+        if let Some(ph) = trail_profile.filter(|_| trail.map_or(false, |(d, _)| d < 12.0)) {
+            let d = trail.map_or(f32::MAX, |(d, _)| d);
+            h += (ph - h) * (1.0 - smoothstep(crate::trail::PULL_FULL, 9.0, d)) * gate;
         }
         // Landmarks: pull the ground to the height the structure needs, fading out with distance.
         for lm in &self.plan.landmarks {
