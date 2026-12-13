@@ -127,6 +127,7 @@ Logs and probes (off unless set):
 | --- | --- | --- |
 | `TERRANE_CHUNK_LOG=<file>` | `pool.rs` | One line per chunk insert: pool clock, assemble window, reveal start and rise. |
 | `TERRANE_STREAM_LOG=1` | `worker.rs` | Every 2 s, the wait from a chunk being queued to its batch starting, and each hole an unload opens. |
+| `TERRANE_STREAM_CHECK=all\|<names>` | `stream_check.rs` | Windowless streaming check: world thread + real pool along scripted camera paths (spawn, stand, fly34, fly90, flyup, teleport, zigzag); prints holes, LOD lag, clear times, drops; writes `stream_check/` coverage maps and CSVs, then exits. `TERRANE_STREAM_VIEW=r,levels`, `TERRANE_STREAM_LEAF`, `TERRANE_STREAM_DEBUG=1` (prints hole samples mid-flight and a coverage-mask census after settling), `TERRANE_STREAM_AT=x,y,z` (start there). Use with `TERRANE_NO_GEN_CACHE=1` for a cold world. |
 | `TERRANE_LOAD_LOG=1` | `load_log.rs` | `load <event> t=<ms>ms` lines: when the near chunks, then every chunk in view, finished. |
 | `TERRANE_MEM_LOG=<file>` | `mem_log.rs` | Every 2 s: resident memory, world chunks and bytes, mesh queue, pool pages and GPU bytes (fringe buffers included), live bytes split into leaf share and per level of detail (`pool_leaf_mb`, `pool_lod_mb` lod0/1/2/3/4/5+), generator caches. |
 | `TERRANE_MAP_LOG` | `map/mod.rs` | Map feed lag (send to show). |
@@ -154,6 +155,9 @@ Perf and look A/B toggles:
 | `TERRANE_FINE_WATER=1` | `terrane_core/src/gen.rs` | off | Levels 2 and up take the lowest fine ground near the sea exactly, so no coarse cell hides fine water. Costs load time. |
 | `TERRANE_EXACT_WATER_DEPTH=1` | `terrane_core/src/seabed.rs` | off | Samples every water-depth corner exactly at coarse levels (the old 5.6G Ir path). |
 | `TERRANE_TELEPORT_FILL=urgency` | `worker.rs` | coarse first | Old teleport build order. |
+| `TERRANE_COVER=off` | `pool.rs`, `worker.rs` | on | Old streaming: no coverage masks, ring bounds staged level by level (`lod::staged`, 6 s cap), stale chunks kept by `drawn_under`. |
+| `TERRANE_AHEAD=off` | `worker.rs` (`Motion`), `lod::urgency_order_ahead` | on | Build order ignores the direction of travel (ground ahead of a flight no longer builds first). |
+| `TERRANE_REVEAL_HOLD=on` | `pool.rs` | off | Old reveal: new ground waits up to 3 s for the front (`reveal_delay`, `last_start`) before it shows. |
 | `TERRANE_REPLAY_SKIP=off` | `pool.rs` | skip | Plays a reveal over ground already drawn. |
 | `TERRANE_SORT_OPAQUE=1` | `pool.rs` | off | Draws opaque chunks nearest first. Off because coplanar faces then flicker with draw order. |
 | `TERRANE_GODRAYS_HALF=1` | `render/setup.rs` | off | Godrays at half resolution. Visible edge change (max 24/255): needs Nate's yes. |

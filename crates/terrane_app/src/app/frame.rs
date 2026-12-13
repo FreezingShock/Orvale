@@ -334,7 +334,10 @@ impl App {
                     self.light.chunk_changed(p);
                     self.rain.chunk_changed(p);
                 }
-                Ok(Msg::Rings(bounds)) => gpu.rings = crate::render::pack_rings(&bounds),
+                Ok(Msg::Rings(bounds)) => {
+                    gpu.rings = crate::render::pack_rings(&bounds);
+                    gpu.pool.set_rings(&gpu.queue, &bounds);
+                }
                 Ok(m @ (Msg::SaveFailed(_) | Msg::SaveRecovered)) => self.save_news.push(m),
                 Ok(Msg::Synced(id)) => {
                     if let Some((want, done)) = self.settle_sync.as_mut() {

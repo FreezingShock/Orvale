@@ -321,6 +321,18 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
         None if capturing => 7,
         None => crate::seed::launch(),
     };
+    // `TERRANE_STREAM_CHECK`: the windowless streaming check (see `stream_check`), then exit.
+    if let Ok(list) = std::env::var("TERRANE_STREAM_CHECK") {
+        let s = Settings::load();
+        let seed = typed.unwrap_or(7);
+        let view = (s.view_distance, s.detail_levels);
+        std::process::exit(crate::stream_check::main(
+            seed,
+            &list,
+            view,
+            s.effective_leaf_quality(false),
+        ));
+    }
     if !capturing {
         crate::seed::remember(seed);
     }

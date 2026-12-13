@@ -205,18 +205,45 @@ fn inside(b: &Bounds, p: [f32; 3]) -> bool {
 /// the coarse copy also dropped by `t`: where it stood above the fine ground, a ray lost both copies at one pixel and
 /// saw through the ground (`seamscan`). `wgsl` mirrors this function.
 pub fn keep(bounds: &[Bounds], lod: usize, p: [f32; 3], t: f32) -> bool {
-    if lod > 0 {
+    keep_masked(bounds, lod, p, t, true, true)
+}
+
+/// `keep` with what is really on screen around the chunk. `covered`: the finer level draws the octant of this chunk
+/// that `p` lies in (its finer chunk there has arrived). `parent`: the coarser chunk over this one is drawn. A coarse
+/// chunk yields to the finer ring only where the finer chunks are there, and a fine chunk fades out across the band
+/// only where the coarse chunk behind it is, so ground is never left to a level that has nothing on screen there,
+/// whatever the bounds say. With both true this is `keep`. The app packs both into each chunk's instance code
+/// (`pool::Pool::cover_mask`); `wgsl` mirrors this function.
+pub fn keep_masked(
+    bounds: &[Bounds],
+    lod: usize,
+    p: [f32; 3],
+    t: f32,
+    covered: bool,
+    parent: bool,
+) -> bool {
+    if lod > 0 && covered {
         let f = &bounds[lod - 1];
         if inside(f, p) && inset(f, p) >= bounds[lod].size {
             return false;
         }
     }
-    if let Some(c) = bounds.get(lod + 1) {
-        if inside(c, p) && t >= inset(&bounds[lod], p) / c.size {
-            return false;
+    if parent {
+        if let Some(c) = bounds.get(lod + 1) {
+            if inside(c, p) && t >= inset(&bounds[lod], p) / c.size {
+                return false;
+            }
         }
     }
     true
+}
+
+/// The octant (bit 0 x, bit 1 y, bit 2 z) of a chunk of level `lod` that the point `p` lies in: which of its eight
+/// finer chunks holds `p`. `wgsl` mirrors this.
+pub fn octant(lod: u8, p: [f32; 3]) -> u32 {
+    let half = ((CS as i32) << lod) as f32 * 0.5;
+    let bit = |v: f32| ((v / half).floor() as i64 & 1) as u32;
+    bit(p[0]) | (bit(p[1]) << 1) | (bit(p[2]) << 2)
 }
 
 /// How far `face_point` moves a face fragment into its own block before `keep` tests it.
@@ -338,9 +365,27 @@ pub fn load_order_within(
 /// built.) The result depends only on the arguments.
 pub fn urgency_order(
     cam: (i32, i32, i32),
-    mut chunks: Vec<ChunkPos>,
+    chunks: Vec<ChunkPos>,
     bare: impl Fn(ChunkPos) -> bool,
 ) -> Vec<ChunkPos> {
+    urgency_order_ahead(cam, chunks, bare, [0.0; 3])
+}
+
+/// How much `urgency_order_ahead` favours chunks in the direction of travel: straight ahead a chunk ranks as if it
+/// were `1 - AHEAD_WEIGHT` times as far, straight behind `1 + AHEAD_WEIGHT` times.
+pub const AHEAD_WEIGHT: f64 = 0.5;
+
+/// `urgency_order` for a camera moving along `ahead` (a unit vector, or zero when still): within each group a chunk's
+/// distance is scaled by `1 - AHEAD_WEIGHT * cos`, the angle measured between the travel and the chunk. In a fast flight
+/// the ground ahead, which the player is looking at and flying into, builds before the ground behind, which is about
+/// to leave the view anyway. Zero `ahead` gives `urgency_order` exactly.
+pub fn urgency_order_ahead(
+    cam: (i32, i32, i32),
+    mut chunks: Vec<ChunkPos>,
+    bare: impl Fn(ChunkPos) -> bool,
+    ahead: [f32; 3],
+) -> Vec<ChunkPos> {
+    let a = [ahead[0] as f64, ahead[1] as f64, ahead[2] as f64];
     let key = |p: &ChunkPos| {
         let s = (CS as i64) << p.lod;
         let half = s / 2;
@@ -348,7 +393,13 @@ pub fn urgency_order(
         let dy = p.y as i64 * s + half - cam.1 as i64;
         let dz = p.z as i64 * s + half - cam.2 as i64;
         // Distance in chunks of the chunk's own size, fixed point (x16) so the key stays an integer.
-        let d = ((dx * dx + dy * dy + dz * dz) as f64).sqrt() / s as f64;
+        let len = ((dx * dx + dy * dy + dz * dz) as f64).sqrt();
+        let cos = if len > 0.0 {
+            (dx as f64 * a[0] + dy as f64 * a[1] + dz as f64 * a[2]) / len
+        } else {
+            0.0
+        };
+        let d = len / s as f64 * (1.0 - AHEAD_WEIGHT * cos);
         (!bare(*p), (d * 16.0) as i64, p.lod, (p.x, p.y, p.z))
     };
     chunks.sort_by_key(key);
@@ -452,6 +503,142 @@ mod tests {
 
     /// For a fragment at `p` and any threshold, exactly one selected chunk draws it. Checked at the
     /// smallest radius the view can use, from camera spots that are off the snapped grid.
+    /// The masks as the app's pool works them out from the chunks on screen (`Pool::cover_mask`).
+    fn masks_for(present: &HashSet<ChunkPos>, c: ChunkPos, p: [f32; 3]) -> (bool, bool) {
+        let child = |q: ChunkPos, o: u32| {
+            ChunkPos::new(
+                q.lod - 1,
+                q.x * 2 + (o & 1) as i32,
+                q.y * 2 + ((o >> 1) & 1) as i32,
+                q.z * 2 + ((o >> 2) & 1) as i32,
+            )
+        };
+        let covered = c.lod > 0 && {
+            let k = child(c, octant(c.lod, p));
+            present.contains(&k) || (k.lod > 0 && (0..8).all(|o| present.contains(&child(k, o))))
+        };
+        let parent = present.contains(&ChunkPos::new(c.lod + 1, c.x >> 1, c.y >> 1, c.z >> 1));
+        (covered, parent)
+    }
+
+    fn holds(c: &ChunkPos, p: [f32; 3]) -> bool {
+        let (ox, oy, oz) = c.origin();
+        let s = (CS as i32 * c.cell()) as f32;
+        let o = [ox as f32, oy as f32, oz as f32];
+        (0..3).all(|a| p[a] >= o[a] && p[a] < o[a] + s)
+    }
+
+    #[test]
+    fn with_masks_the_bounds_can_jump_to_the_new_view_while_half_of_it_is_loaded() {
+        // The old view is all on screen (its chunks stay until their ground is covered), the camera moves, the bounds
+        // go straight to the new view, and only some of its chunks have arrived. Every point the old view drew is
+        // still drawn by someone at every dither threshold.
+        let mut seed = 7u64;
+        let mut rnd = |n: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        let mut hold = Hold::default();
+        let mut cam = (5i32, 80i32, 9i32);
+        let mut old = hold.select(cam, 6, 5);
+        for step in 0..30 {
+            let d = [96i32, 40, 300, 10][step % 4];
+            cam.0 += rnd(2 * d as u64 + 1) as i32 - d;
+            cam.1 = (cam.1 + rnd(41) as i32 - 20).clamp(20, 400);
+            cam.2 += rnd(2 * d as u64 + 1) as i32 - d;
+            let new = hold.select(cam, 6, 5);
+            let b = hold.bounds(6);
+            let mut present: HashSet<ChunkPos> = old.iter().copied().collect();
+            for c in &new {
+                if rnd(2) == 0 {
+                    present.insert(*c);
+                }
+            }
+            for _ in 0..400 {
+                let p = [
+                    (cam.0 as i64 + rnd(900) as i64 - 450) as f32 + 0.3,
+                    (cam.1 as i64 + rnd(160) as i64 - 80).max(1) as f32 + 0.5,
+                    (cam.2 as i64 + rnd(900) as i64 - 450) as f32 + 0.7,
+                ];
+                if !old.iter().any(|c| holds(c, p)) {
+                    continue;
+                }
+                for t in [0.03f32, 0.35, 0.7, 0.97] {
+                    let drawn = present
+                        .iter()
+                        .filter(|c| holds(c, p))
+                        .filter(|c| {
+                            let (cov, par) = masks_for(&present, **c, p);
+                            keep_masked(&b, c.lod as usize, p, t, cov, par)
+                        })
+                        .count();
+                    assert!(
+                        drawn >= 1,
+                        "hole at {p:?} t {t}, camera {cam:?}, step {step}"
+                    );
+                }
+            }
+            old = present.into_iter().collect();
+        }
+    }
+
+    #[test]
+    fn a_flight_builds_the_ground_ahead_first_and_standing_still_changes_nothing() {
+        // Two chunks of the finest level: one five chunks ahead of the flight, one four behind.
+        let ahead_chunk = ChunkPos::new(0, 5, 0, 0);
+        let behind_chunk = ChunkPos::new(0, -4, 0, 0);
+        let cam = (16, 16, 16);
+        let list = vec![behind_chunk, ahead_chunk];
+        let still = urgency_order(cam, list.clone(), |_| true);
+        assert_eq!(still, vec![behind_chunk, ahead_chunk], "still: nearest first");
+        let flying = urgency_order_ahead(cam, list.clone(), |_| true, [1.0, 0.0, 0.0]);
+        assert_eq!(flying, vec![ahead_chunk, behind_chunk], "flying +x: the chunk ahead first");
+        assert_eq!(urgency_order_ahead(cam, list, |_| true, [0.0; 3]), still);
+        // Bare ground still goes before covered ground, whatever the direction.
+        let covered_ahead = urgency_order_ahead(
+            cam,
+            vec![ahead_chunk, behind_chunk],
+            |p| p == behind_chunk,
+            [1.0, 0.0, 0.0],
+        );
+        assert_eq!(covered_ahead, vec![behind_chunk, ahead_chunk]);
+    }
+
+    #[test]
+    fn with_the_whole_view_loaded_the_masks_change_nothing() {
+        let mut hold = Hold::default();
+        for (i, cam) in [(5, 80, 9), (700, 60, -300), (-1500, 200, 40)]
+            .into_iter()
+            .enumerate()
+        {
+            let sel = hold.select(cam, 6, 5);
+            let b = hold.bounds(6);
+            let present: HashSet<ChunkPos> = sel.iter().copied().collect();
+            let mut checked = 0;
+            for k in 0..3000 {
+                let p = [
+                    cam.0 as f32 + ((k * 37 + i * 11) % 1200) as f32 - 600.3,
+                    cam.1 as f32 + ((k * 13) % 120) as f32 - 60.5,
+                    cam.2 as f32 + ((k * 71) % 1200) as f32 - 600.7,
+                ];
+                for c in sel.iter().filter(|c| holds(c, p)) {
+                    let (cov, par) = masks_for(&present, *c, p);
+                    for t in [0.03f32, 0.5, 0.97] {
+                        assert_eq!(
+                            keep(&b, c.lod as usize, p, t),
+                            keep_masked(&b, c.lod as usize, p, t, cov, par),
+                            "{c:?} at {p:?} t {t}"
+                        );
+                        checked += 1;
+                    }
+                }
+            }
+            assert!(checked > 1000);
+        }
+    }
+
     #[test]
     fn keep_draws_each_fragment_at_least_once_and_only_in_bands() {
         let mut seed = 99u64;
