@@ -188,6 +188,7 @@ Labs and launcher:
 
 | Variable | Read by | What it does |
 | --- | --- | --- |
+| `TERRANE_CAM_FEEL`, `TERRANE_CAM_TRAUMA`, `TERRANE_CAM_PULL` | `app/frame.rs` | Camera feel (`terrane_core::camfeel`) is off in a capture run unless `TERRANE_CAM_FEEL` is set. In a capture, `TERRANE_CAM_TRAUMA=0..1` holds a shake level and `TERRANE_CAM_PULL=0..1` a bow draw for the view width. |
 | `TERRANE_PANE_LAB`, `TERRANE_STAIR_LAB`, `TERRANE_BLEND_LAB` | `worker.rs` | Lab worlds with no save: glass panes, every stair shape and a roof, the ground blend cases. |
 | `TERRANE_TIP_DEMO` | `orvale_game/src/hud_tip.rs` | Shows demo tooltips. |
 | `TERRANE_CAPTURE_CLEAN=1` | `capture.rs`, set by `orvale_launcher/src/panorama.rs` | No HUD, overlay, chat or sprint bar in captures (the launcher's panorama bake). |

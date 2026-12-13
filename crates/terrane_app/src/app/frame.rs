@@ -1558,6 +1558,21 @@ impl App {
         self.switcher_step(dt);
         self.collision.unloaded_air = self.player.flying();
         self.player.head_bob = self.settings.head_bob;
+        self.player.feel_on = self.capture.is_none() || std::env::var_os("TERRANE_CAM_FEEL").is_some();
+        self.player.shake_on = self.settings.screen_shake;
+        self.player.fov_effects = self.settings.fov_effects;
+        self.player.bob_amount = self.settings.bob_amount;
+        self.player.bow_pull = self.bow_pull();
+        if self.capture.is_some() {
+            // Capture only: hold a shake level or a bow draw for a screenshot (`TERRANE_CAM_TRAUMA`, `TERRANE_CAM_PULL`).
+            let var = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
+            if let Some(t) = var("TERRANE_CAM_TRAUMA") {
+                self.player.feel.hold(t);
+            }
+            if let Some(p) = var("TERRANE_CAM_PULL") {
+                self.player.bow_pull = p;
+            }
+        }
         self.player.flush_look(dt, self.settings.smooth_look);
         if !self.mode.mode().uses_stamina() {
             self.player.body.stamina = 1.0;
@@ -2213,15 +2228,29 @@ impl App {
 
     /// The view basis turned by the hit's shake, for drawing only. Movement and aim use the player's own basis.
     fn shaken(&self, fwd: Vec3, right: Vec3, up: Vec3) -> (Vec3, Vec3, Vec3) {
-        let a = self.vitals.shake;
-        if a <= 0.0 || !self.settings.screen_shake {
+        if !self.settings.screen_shake {
+            return (fwd, right, up);
+        }
+        let strength = self.settings.shake_strength;
+        let a = self.vitals.shake * strength;
+        let (yaw, pitch, roll) = if self.player.feel_on {
+            self.player.feel.shake(strength)
+        } else {
+            (0.0, 0.0, 0.0)
+        };
+        if a <= 0.0 && yaw == 0.0 && pitch == 0.0 && roll == 0.0 {
             return (fwd, right, up);
         }
         let t = self.wave_clock();
-        let turned = (fwd + right * a * (t * 61.0).sin() + up * a * (t * 53.0).cos()).normalize();
-        let r = (right - turned * turned.dot(right)).normalize();
-        let u = (up - turned * turned.dot(up)).normalize();
-        (turned, r, u)
+        let turned = (fwd
+            + right * (a * (t * 61.0).sin() + yaw.tan())
+            + up * (a * (t * 53.0).cos() + pitch.tan()))
+        .normalize();
+        let r0 = (right - turned * turned.dot(right)).normalize();
+        let u0 = (up - turned * turned.dot(up)).normalize();
+        // The roll turns the view about its own axis.
+        let (s, c) = roll.sin_cos();
+        (turned, r0 * c + u0 * s, u0 * c - r0 * s)
     }
 }
 
@@ -3122,6 +3151,9 @@ impl App {
             .creatures
             .around(centre, [yaw.cos(), yaw.sin()], ability.reach, cone);
         let hit = damage::ability(ability.damage, &orvale_core::stats::totals(&self.profile));
+        if !ids.is_empty() {
+            self.player.bump(0.25);
+        }
         for id in ids {
             if let Some(s) = self
                 .creatures
@@ -3284,6 +3316,10 @@ impl App {
         if s.crit {
             orvale_core::character_fx::crit_burst(&mut self.character.particles, s.at);
             self.flash_edges(CRIT_GLOW, 0.75, 0.12, true);
+            self.player.bump(0.3);
+        }
+        if s.killed {
+            self.player.bump(0.14);
         }
         if !s.killed {
             return;

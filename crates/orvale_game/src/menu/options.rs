@@ -432,11 +432,45 @@ const DEFS: &[Def] = &[
     Def {
         tab: Tab::Controls,
         group: "Mouse and camera",
-        label: "Screen shake on a hit",
-        words: "camera damage",
-        tip: "A small shake when you take damage.",
+        label: "Camera shake",
+        words: "screen shake camera damage hit crit slam landing trauma",
+        tip: "A small shake when you take damage, land a crit or a slam, or hit the ground hard.",
         draw: |ui, s| {
-            widgets::toggle(ui, "Screen shake on a hit", &mut s.screen_shake, None);
+            widgets::toggle(ui, "Camera shake", &mut s.screen_shake, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Camera shake strength",
+        words: "screen shake camera strength amount",
+        tip: "How strong the shake is. Needs Camera shake on.",
+        draw: |ui, s| {
+            if let Some(v) = slide(ui, "Camera shake strength", s.shake_strength as f64, (0.25, 1.5), None, format!("{:.2}×", s.shake_strength)) {
+                s.shake_strength = v as f32;
+            }
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Field of view effects",
+        words: "fov sprint zoom bow draw widen camera",
+        tip: "The view widens a little when you sprint and narrows as you draw a bow.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Field of view effects", &mut s.fov_effects, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Head bob height",
+        words: "camera walk bob amount",
+        tip: "How far the eye rises and falls as you walk. Needs Head bob on.",
+        draw: |ui, s| {
+            if let Some(v) = slide(ui, "Head bob height", s.bob_amount as f64, (0.25, 1.5), None, format!("{:.2}×", s.bob_amount)) {
+                s.bob_amount = v as f32;
+            }
         },
     },
     Def {

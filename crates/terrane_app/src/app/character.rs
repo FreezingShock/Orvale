@@ -627,6 +627,7 @@ impl App {
                         );
                     }
                     self.player.orbit.kick(0.45);
+                    slam_land = true;
                 }
             } else if ch.attack.holding() {
                 b.vel[1] = b.vel[1].min(-combat::SLAM_SPEED);
@@ -637,6 +638,7 @@ impl App {
         }
         if slam_land {
             self.creature_slam_hits();
+            self.player.bump(0.6);
         }
         let beat = self.character.attack.beat();
         self.player.act_beat = beat;
@@ -710,6 +712,7 @@ impl App {
                 let ground = orvale_core::blocks::color(under);
                 fx::impact(&mut ch.particles, feet.to_array(), ground, b.land_speed);
                 self.player.orbit.kick((b.land_speed / 30.0).min(1.0));
+                self.player.bump((b.land_speed / 30.0).min(1.0) * 0.6);
             }
         }
         if ev & EV_SLIDE_START != 0 {
@@ -3611,6 +3614,14 @@ impl Draw {
 }
 
 impl App {
+    /// How far the held bow is drawn, 0 to 1 (0 with no bow or no draw), for the view's zoom.
+    pub(super) fn bow_pull(&self) -> f32 {
+        match (self.character.bow.held, self.held_bow()) {
+            (Some(t), Some(def)) => bow::pull(def, t),
+            _ => 0.0,
+        }
+    }
+
     /// The bow in the selected hotbar key, if any.
     pub(super) fn held_bow(&self) -> Option<&'static BowDef> {
         match self

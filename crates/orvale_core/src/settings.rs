@@ -116,6 +116,12 @@ pub struct Settings {
     pub head_bob: bool,
     /// A small view shake when the player takes damage. Off keeps the view still.
     pub screen_shake: bool,
+    /// How strong the camera shake is (hits, crits, slams, hard landings), 0.25 to 1.5. 1 is the default.
+    pub shake_strength: f32,
+    /// A slight widening of the view when sprinting and a slight zoom as a bow is drawn. Off keeps the view width.
+    pub fov_effects: bool,
+    /// How tall the head bob is, 0.25 to 1.5, when `head_bob` is on. 1 is the default.
+    pub bob_amount: f32,
     /// A faint trail behind a sword's blade through the hit of a stroke. Off draws the blade alone.
     pub slash_trail: bool,
     /// Letting go of the walk keys on the ground stops the body at once. Off keeps the old soft, gliding stop.
@@ -233,6 +239,9 @@ impl Default for Settings {
             smooth_look: false,
             head_bob: true,
             screen_shake: true,
+            shake_strength: 1.0,
+            fov_effects: true,
+            bob_amount: 1.0,
             slash_trail: true,
             crisp_stop: true,
             snappy_feel: true,
@@ -357,6 +366,9 @@ impl Settings {
                 "invert_y" => s.invert_y = parse_bool(value).unwrap_or(s.invert_y),
                 "smooth_look" => s.smooth_look = parse_bool(value).unwrap_or(s.smooth_look),
                 "head_bob" => s.head_bob = parse_bool(value).unwrap_or(s.head_bob),
+                "shake_strength" => s.shake_strength = value.parse().unwrap_or(s.shake_strength),
+                "fov_effects" => s.fov_effects = parse_bool(value).unwrap_or(s.fov_effects),
+                "bob_amount" => s.bob_amount = value.parse().unwrap_or(s.bob_amount),
                 "screen_shake" => s.screen_shake = parse_bool(value).unwrap_or(s.screen_shake),
                 "crisp_stop" => s.crisp_stop = parse_bool(value).unwrap_or(s.crisp_stop),
                 "snappy_feel" => s.snappy_feel = parse_bool(value).unwrap_or(s.snappy_feel),
@@ -416,6 +428,9 @@ impl Settings {
              smooth_look = {}\n\
              head_bob = {}\n\
              screen_shake = {}\n\
+             shake_strength = {}\n\
+             fov_effects = {}\n\
+             bob_amount = {}\n\
              slash_trail = {}\n\
              crisp_stop = {}\n\
              snappy_feel = {}\n\
@@ -468,6 +483,9 @@ impl Settings {
             self.smooth_look,
             self.head_bob,
             self.screen_shake,
+            self.shake_strength,
+            self.fov_effects,
+            self.bob_amount,
             self.slash_trail,
             self.crisp_stop,
             self.snappy_feel,
@@ -560,6 +578,8 @@ impl Settings {
         self.view_distance = self.view_distance.clamp(2, 12) & !1; // even: 2, 4, ... 12
         self.detail_levels = self.detail_levels.clamp(3, 6);
         self.mouse_sensitivity = finite_or(self.mouse_sensitivity, 1.0).clamp(0.25, 3.0);
+        self.shake_strength = finite_or(self.shake_strength, 1.0).clamp(0.25, 1.5);
+        self.bob_amount = finite_or(self.bob_amount, 1.0).clamp(0.25, 1.5);
         self.gui_scale = finite_or(self.gui_scale, 1.0).clamp(0.75, 1.5);
         self.master_volume = self.master_volume.min(100);
         self.music_volume = self.music_volume.min(100);
@@ -961,6 +981,22 @@ mod tests {
             ..Settings::default()
         };
         assert!(!Settings::from_text(&off.to_text()).roman_numerals);
+    }
+
+    #[test]
+    fn camera_feel_settings_round_trip_and_clamp() {
+        let d = Settings::default();
+        assert!(d.fov_effects && d.shake_strength == 1.0 && d.bob_amount == 1.0);
+        let s = Settings {
+            fov_effects: false,
+            shake_strength: 0.5,
+            bob_amount: 1.25,
+            ..Settings::default()
+        };
+        let back = Settings::from_text(&s.to_text());
+        assert!(!back.fov_effects && back.shake_strength == 0.5 && back.bob_amount == 1.25);
+        let wild = Settings::from_text("shake_strength = 40\nbob_amount = -3\n");
+        assert_eq!((wild.shake_strength, wild.bob_amount), (1.5, 0.25));
     }
 
     #[test]
