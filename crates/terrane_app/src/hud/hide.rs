@@ -45,6 +45,11 @@ fn pieces() -> Vec<Piece> {
             layer: LayerId::new(Order::Foreground, Id::unique("button-side")),
             dir: Vec2::new(1.0, 0.0),
         },
+        // The info sidebar sits under the minimap and leaves toward the right edge.
+        Piece {
+            layer: LayerId::new(Order::Foreground, Id::unique("info-side")),
+            dir: Vec2::new(1.0, 0.0),
+        },
         // The minimap sits top right.
         Piece {
             layer: LayerId::new(Order::Background, Id::unique("world_map_mini")),

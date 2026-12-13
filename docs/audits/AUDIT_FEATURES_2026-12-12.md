@@ -106,6 +106,57 @@ Options that keep the picture and are worth a PC run, in order:
 3. Cache `river_under` per 4 by 4 block cell for `river_strength` (vegetation). That changes results unless the cell is
    sampled exactly, so it needs Nate's yes.
 
+## Fifth pass: rain pass and wet surfaces, look-neutral trims
+
+PC numbers from the coordinator (1080p, p50/p99): village dry 3.9/5.4 ms, rain 5.8/7.6 ms; forest dry 4.9/6.8, rain
+6.7/9.1; rain columns off 4.9 ms in the village. So rain costs about 1.9 ms, about 0.9 ms of it the column quads and the
+rest sky, fog and wet ground.
+
+Changes (shader only, no look change):
+
+- `rain.wgsl`: each pixel of a column quad ran all four streak loops, though a streak is a thin line and most of the quad
+  is empty air. The lane test (`abs(uv.x - lane) >= w + px`, where the line is already exactly 0) now comes before the
+  phase and length maths, so a pixel away from every lane skips it. Snow does the same: the flake shape is tested before
+  the near-eye fade and `length`.
+- `shader.wgsl`: `puddle` (a noise lookup) was computed twice per fragment, once for the albedo and once for the sheen.
+  It is now computed once and passed to both.
+
+Check: `weather_rain`, `weather_snow`, `weather_wet` and `weather_storm` with `TERRANE_RAIN_FX=off TERRANE_AMBIENT=off`
+(the particles are random, so they must be off for a pixel diff; with them off two runs of one build are identical).
+Pixel diff of before and after: empty in all four. Cloud box (software GPU), so the speed gain is not measured here.
+
+PC job to confirm: p50 and p99 for village and forest in rain, three-way (`default`, `TERRANE_RAIN_COLUMNS=off`,
+`TERRANE_WEATHER=off`), before and after this PR. Success is rain columns cost lower than 0.9 ms with the pictures equal.
+Ideas not done because they change the look or need a PC to judge: fewer quads in light rain (skip columns with no
+streak), a smaller radius (21 blocks), and a cheaper sky lookup for the wet sheen.
+
+## Seventh pass: watershed part 3 (#1172) and what graded rivers cost in wall time
+
+`parbench 7 4` (4 threads, cold, includes generation), fresh build of each commit, runs alternated on the same box:
+
+| Commit | Faces | total s (runs) |
+| --- | --- | --- |
+| `1ea3bf9` (before #1159) | 1,838,805 | 1.51, 1.63 |
+| `e389e66` (#1159 merged) | 1,940,728 | 1.96, 2.07 |
+| `be54ab5` (main when measured) | 1,940,728 | 2.03, 2.27 |
+| main against #1172's branch (4 runs each, alternated) | 1,940,728 against 1,943,241 | 1.99 against 1.99 (medians) |
+
+- #1172 (hanging valleys) is flat in load time, as the rivers thread's callgrind said (+0.1%). Pass.
+- #1159 is not flat in wall time: about +27% on this 4-thread load (prepare 1.14 s to 1.58 s), with 5.5% more faces. The
+  callgrind +13% instructions undersells it, perhaps because each thread builds its own river cells (thread-local memos).
+  On the 24-thread PC the share may differ; the PC `parbench` and cold-load numbers decide.
+- Line profile of `river_under` (360,000 points, `river_sample_bench`): `sample` is 2.28G of 4.5G instructions, 3,200 per
+  call. Of that `seg_distance` lines are about 0.74G (16% of the whole), the `cell` memo lookup about 0.33G (455 per call,
+  the Rc clone and thread-local access), the rest spread over bounds, `lerp`s and building `Near`.
+- A branch-free `seg_distance` (all eight pieces first, then the first nearest) gives the identical checksum but no speed
+  gain (about 1% slower). Not shipped.
+- Warning for anyone repeating this: copying `target/release/parbench` between checkouts gave two binaries that were not
+  what their names said, and a bogus "2x slower since 6334dca". Rebuild per commit and compare the face counts above
+  before trusting a time.
+
+Next cuts to try, all bit-identical: keep the current cell in the caller instead of looking it up per sample (saves the 455
+per call), and check `parbench` at 24 threads on the PC to see whether per-thread cell building is what costs wall time.
+
 ## Still to audit
 
-Camera feel #1116 (open), the rest of the watershed overhaul (after #1159). Rain trims (#1155) on a real GPU.
+Camera feel #1116 (open), crisp stops #1170 (open), water streaks #1167 and camera cycle #1169 (merged, quick look). Rain trims (#1155) on a real GPU.

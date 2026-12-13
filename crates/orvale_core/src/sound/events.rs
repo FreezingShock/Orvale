@@ -47,6 +47,20 @@ pub enum Event {
     /// A chest's lid lifts, and lands again.
     ChestOpen,
     ChestClose,
+    /// An XP orb reached the player.
+    XpOrb,
+    /// The player reached a new XP level.
+    XpLevelUp,
+    /// A menu button, tab or row is pressed.
+    ButtonClick,
+    /// A door opens, and shuts.
+    DoorOpen,
+    DoorClose,
+    /// A trapdoor opens, and shuts.
+    TrapOpen,
+    TrapClose,
+    /// An XP bottle breaks.
+    BottleShatter,
 }
 
 /// The sound an event makes.
@@ -82,5 +96,13 @@ pub fn sound_for(event: Event) -> Sound {
         Event::BedWake => Ui::BedWake,
         Event::ChestOpen => Ui::ChestOpen,
         Event::ChestClose => Ui::ChestClose,
+        Event::XpOrb => Ui::XpOrb,
+        Event::XpLevelUp => Ui::XpLevelUp,
+        Event::ButtonClick => Ui::ButtonClick,
+        Event::DoorOpen => Ui::DoorOpen,
+        Event::DoorClose => Ui::DoorClose,
+        Event::TrapOpen => Ui::TrapOpen,
+        Event::TrapClose => Ui::TrapClose,
+        Event::BottleShatter => Ui::BottleShatter,
     })
 }

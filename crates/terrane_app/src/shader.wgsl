@@ -262,7 +262,9 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     let top_open = max(n.y, 0.0) * open;
     if (seasonal == 1u) { base = mix(base, season_albedo(base, top_open, leaf, cell), surf.turf); }
     if (seasonal == 2u) { base = mix(base, winter_albedo(base, top_open, leaf, cell), surf.turf); }
-    base = weather_albedo(base, n, leaf, cell, open, in.world);
+    // The puddle shape once, for the albedo and the sheen both.
+    let pud_raw = puddle(in.world, n, leaf);
+    base = weather_albedo(base, n, leaf, cell, open, in.world, pud_raw);
     // A few percent of per-block brightness jitter so big flat areas do not look like plastic.
     let albedo = base * brighten * (0.955 + 0.09 * cell);
     // Side faces were darkened too much (up to 15%), which drew a hard dark line along each terrace step.
@@ -292,7 +294,7 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
         // Glowing texels (ore, crystal, a lamp's panel) give their own light on top of what reaches them.
         + base * surf.glow * 0.7;
     lit = lamp_shoulder(lit, lamp.r);
-    lit += wet_sheen(n, open, leaf, in.world);
+    lit += wet_sheen(n, open, leaf, in.world, pud_raw);
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
     // Fog fades into the sky color in this direction, which turns far hills into silhouettes.
     return vec4<f32>(sky_fog(lit, in.world), 1.0);
@@ -301,7 +303,7 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
 // ---------------------------------------------------------------- weather on surfaces
 // Settled snow and wet ground, only where the sky reaches (`open`). Snow settles on tops and, thinner, on leaves; wet
 // darkens tops fully and the weather side of walls a little.
-fn weather_albedo(rgb: vec3<f32>, n: vec3<f32>, leaf: f32, cell: f32, open: f32, world: vec3<f32>) -> vec3<f32> {
+fn weather_albedo(rgb: vec3<f32>, n: vec3<f32>, leaf: f32, cell: f32, open: f32, world: vec3<f32>, pud_raw: f32) -> vec3<f32> {
     var c = rgb;
     let cover = g.wx.y * open;
     if (cover > 0.001) {
@@ -314,7 +316,7 @@ fn weather_albedo(rgb: vec3<f32>, n: vec3<f32>, leaf: f32, cell: f32, open: f32,
     let wet = g.weather.w * open * (1.0 - g.wx.y);
     if (wet > 0.001) {
         // Puddles darken most: standing water over the ground reads as a deeper, glassy patch.
-        let k = wet * (max(n.y, 0.0) * 0.30 + (1.0 - abs(n.y)) * 0.10) * (1.0 - leaf * 0.4) + puddle(world, n, leaf) * 0.22 * open;
+        let k = wet * (max(n.y, 0.0) * 0.30 + (1.0 - abs(n.y)) * 0.10) * (1.0 - leaf * 0.4) + pud_raw * 0.22 * open;
         c = c * (1.0 - k);
         // A wet surface is a little more saturated.
         let lum = dot(c, vec3<f32>(0.3, 0.55, 0.15));
@@ -324,14 +326,14 @@ fn weather_albedo(rgb: vec3<f32>, n: vec3<f32>, leaf: f32, cell: f32, open: f32,
 }
 // Puddles: low spots on open tops gather water once the ground is soaked, and mirror the sky (with rain rings while
 // it rains). Everywhere wet gets a faint sheen toward the sky.
-fn wet_sheen(n: vec3<f32>, open: f32, leaf: f32, world: vec3<f32>) -> vec3<f32> {
+fn wet_sheen(n: vec3<f32>, open: f32, leaf: f32, world: vec3<f32>, pud_raw: f32) -> vec3<f32> {
     let wet = g.weather.w * open * (1.0 - g.wx.y);
     if (wet <= 0.01 || n.y < 0.5 || g.cam.w > 0.5) { return vec3<f32>(0.0); }
     let v = normalize(world - g.cam.xyz);
     let r = reflect(v, n);
     let fres = pow(1.0 - max(dot(-v, n), 0.0), 4.0);
     let sky = sky_color(normalize(vec3<f32>(r.x, max(r.y, 0.02), r.z)));
-    let pud = puddle(world, n, leaf) * open;
+    let pud = pud_raw * open;
     var ring = 0.0;
     if (pud > 0.0 && g.weather.x > 0.02) { ring = rain_rings(world.xz, g.sky_time.z) * g.weather.x; }
     let sheen = wet * (0.015 + 0.16 * fres) * (1.0 - leaf * 0.6);
@@ -345,25 +347,6 @@ fn puddle(world: vec3<f32>, n: vec3<f32>, leaf: f32) -> f32 {
     let px = floor(world.xz * 16.0) / 16.0;
     return smoothstep(0.70, 0.75, avn(px * 0.23 + 3.7)) * smoothstep(0.55, 0.9, wet) * (1.0 - leaf);
 }
-// Rings spreading from rain drops on still water or a puddle: one drop per cell of a 0.7-block grid, each at its
-// own moment, its ring growing and fading over half a second. Pixel-snapped so it reads as art, not a smear.
-fn rain_rings(p0: vec2<f32>, t: f32) -> f32 {
-    let p = floor(p0 * 16.0) / 16.0;
-    var a = 0.0;
-    for (var k = 0; k < 2; k++) {
-        let q = p / 0.7 + vec2<f32>(f32(k) * 0.37, f32(k) * 0.61);
-        let id = floor(q);
-        let f = fract(q);
-        let h = ah21(id + f32(k) * 13.1);
-        let phase = fract(t * 1.6 + h * 7.0);
-        let c = vec2<f32>(ah21(id + 2.3), ah21(id + 5.9)) * 0.6 + 0.2;
-        let d = length(f - c);
-        let r = phase * 0.45;
-        a = max(a, (1.0 - smoothstep(0.0, 0.05, abs(d - r))) * (1.0 - phase));
-    }
-    return a;
-}
-
 // ---------------------------------------------------------------- connected ground
 // A solid top face where a higher-ranked ground block touches it carries a fringe word (`Vertex::fringe`, from
 // terrane_core::blend): the side and corner mask in bits 0-7, the spilling block in bits 8-23. Along each named side a
@@ -425,19 +408,26 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     let dv_neg = fz;
     // The nearest named edge also picks the pattern: a V-axis side (+z, -z) takes the V source, everything else the U one.
     var edge = 99.0;
-    var pick_v = false;
-    if ((mask & FR_SIDE_PX) != 0u && du_pos < edge) { edge = du_pos; pick_v = false; }
-    if ((mask & FR_SIDE_NX) != 0u && du_neg < edge) { edge = du_neg; pick_v = false; }
-    if ((mask & FR_SIDE_PZ) != 0u && dv_pos < edge) { edge = dv_pos; pick_v = true; }
-    if ((mask & FR_SIDE_NZ) != 0u && dv_neg < edge) { edge = dv_neg; pick_v = true; }
-    if ((mask & FR_CORNER_PXPZ) != 0u) { edge = min(edge, length(vec2<f32>(du_pos, dv_pos))); }
-    if ((mask & FR_CORNER_NXPZ) != 0u) { edge = min(edge, length(vec2<f32>(du_neg, dv_pos))); }
-    if ((mask & FR_CORNER_PXNZ) != 0u) { edge = min(edge, length(vec2<f32>(du_pos, dv_neg))); }
-    if ((mask & FR_CORNER_NXNZ) != 0u) { edge = min(edge, length(vec2<f32>(du_neg, dv_neg))); }
+    var pick_v = false;   // the nearest edge reads source B
+    var along_u = false;  // the nearest edge is a V-axis side, so its band varies along the U axis
+    let sel = in.fringe >> 28u;
+    if ((mask & FR_SIDE_PX) != 0u && du_pos < edge) { edge = du_pos; pick_v = (sel & 1u) != 0u; along_u = false; }
+    if ((mask & FR_SIDE_NX) != 0u && du_neg < edge) { edge = du_neg; pick_v = (sel & 2u) != 0u; along_u = false; }
+    if ((mask & FR_SIDE_PZ) != 0u && dv_pos < edge) { edge = dv_pos; pick_v = (sel & 4u) != 0u; along_u = true; }
+    if ((mask & FR_SIDE_NZ) != 0u && dv_neg < edge) { edge = dv_neg; pick_v = (sel & 8u) != 0u; along_u = true; }
+    // A corner reads the slot of one side beside it (blend.rs CORNER_SLOT): (+x,+z) -> +z, (-x,+z) -> -x, (+x,-z) -> +x, (-x,-z) -> -z.
+    let c0 = length(vec2<f32>(du_pos, dv_pos));
+    let c1 = length(vec2<f32>(du_neg, dv_pos));
+    let c2 = length(vec2<f32>(du_pos, dv_neg));
+    let c3 = length(vec2<f32>(du_neg, dv_neg));
+    if ((mask & FR_CORNER_PXPZ) != 0u && c0 < edge) { edge = c0; pick_v = (sel & 4u) != 0u; along_u = false; }
+    if ((mask & FR_CORNER_NXPZ) != 0u && c1 < edge) { edge = c1; pick_v = (sel & 2u) != 0u; along_u = false; }
+    if ((mask & FR_CORNER_PXNZ) != 0u && c2 < edge) { edge = c2; pick_v = (sel & 1u) != 0u; along_u = false; }
+    if ((mask & FR_CORNER_NXNZ) != 0u && c3 < edge) { edge = c3; pick_v = (sel & 8u) != 0u; along_u = false; }
     // Coverage falls with edgeance: the border texels are always the spill's, and deeper ones are kept at random, so the
     // edge is grainy rather than a band. A texel's own speckle decides it, so the same texel gives the same answer.
     // The band is 4 to 6 texels deep, varying along the edge it hangs from, so its outer edge is ragged.
-    let along = select(tv, tu, pick_v);
+    let along = select(tv, tu, along_u);
     let depth = 4.0 + floor(fringe_hash(vec2<i32>(along, 7)) * 3.0);
     let speck = fringe_hash(vec2<i32>(tu, tv));
     let keep = edge < depth && speck > edge / depth;

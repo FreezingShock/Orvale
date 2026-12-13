@@ -66,11 +66,27 @@ pub enum Ui {
     ChestClose,
     /// A burning furnace pops: a few dry crackles with a soft low knock. A world sound (`Sound::category`).
     FurnaceCrackle,
+    /// An XP orb is taken in: a tiny glassy tick, bright and soft, so a stream of orbs sparkles rather than clatters.
+    XpOrb,
+    /// The player reached a new XP level: a bright rising chord that rings out longer than a skill's level up.
+    XpLevelUp,
+    /// A menu button, row or tab is pressed: a soft, dull wooden knock, quieter than a slot's tap.
+    ButtonClick,
+    /// A door swings open: the latch lifting, hinges creaking, the leaf easing off its frame.
+    DoorOpen,
+    /// A door swings shut: the leaf's thud on the frame and the latch dropping.
+    DoorClose,
+    /// A trapdoor lifts: a short hinge creak and a light hollow knock of the flap.
+    TrapOpen,
+    /// A trapdoor drops: a flat wooden clap and the hinge settling.
+    TrapClose,
+    /// An XP bottle shatters: thin glass cracking, a soft pop, and a scatter of shards.
+    BottleShatter,
 }
 
 impl Ui {
     /// Every interface sound, in the order of `index`.
-    pub const ALL: [Ui; 31] = [
+    pub const ALL: [Ui; 39] = [
         Ui::Hover,
         Ui::MenuOpen,
         Ui::MenuClose,
@@ -102,6 +118,14 @@ impl Ui {
         Ui::ChestOpen,
         Ui::ChestClose,
         Ui::FurnaceCrackle,
+        Ui::XpOrb,
+        Ui::XpLevelUp,
+        Ui::ButtonClick,
+        Ui::DoorOpen,
+        Ui::DoorClose,
+        Ui::TrapOpen,
+        Ui::TrapClose,
+        Ui::BottleShatter,
     ];
 
     /// The place of this sound in `ALL`, and in the names and cache.
@@ -143,6 +167,14 @@ impl Ui {
             Ui::ChestOpen => "ui_chest_open",
             Ui::ChestClose => "ui_chest_close",
             Ui::FurnaceCrackle => "ui_furnace_crackle",
+            Ui::XpOrb => "ui_xp_orb",
+            Ui::XpLevelUp => "ui_xp_level_up",
+            Ui::ButtonClick => "ui_button_click",
+            Ui::DoorOpen => "ui_door_open",
+            Ui::DoorClose => "ui_door_close",
+            Ui::TrapOpen => "ui_trap_open",
+            Ui::TrapClose => "ui_trap_close",
+            Ui::BottleShatter => "ui_bottle_shatter",
         }
     }
 
@@ -377,6 +409,69 @@ impl Ui {
                 thump(0.02, 110.0, 70.0, 0.04, 0.05),
                 band(0.0, 1800.0, 1.0, 0.015, 0.002, 0.08),
             ],
+            // A button: a dull knock with a trace of air, no note, so a run of clicks never nags.
+            Ui::ButtonClick => vec![
+                band(0.0, 1500.0, 2.5, 0.08, 0.0005, 0.016),
+                thump(0.0, 320.0, 190.0, 0.06, 0.02),
+            ],
+            // A door opening: the latch's click, then two hinge creaks gliding up, a soft knock as the leaf frees.
+            Ui::DoorOpen => vec![
+                band(0.0, 2600.0, 3.0, 0.05, 0.0005, 0.012),
+                thump(0.02, 210.0, 120.0, 0.07, 0.05),
+                band(0.05, 380.0, 7.0, 0.05, 0.10, 0.20),
+                band(0.16, 560.0, 8.0, 0.04, 0.08, 0.18),
+                crackle(0.06, 5, 2200.0, 9.0, 0.012, 0.004, 0.22),
+            ],
+            // A door closing: the leaf meets the frame with a dull thud, the latch drops over it.
+            Ui::DoorClose => vec![
+                thump(0.0, 180.0, 70.0, 0.20, 0.09),
+                band(0.0, 320.0, 2.5, 0.09, 0.001, 0.07),
+                band(0.0, 480.0, 7.0, 0.03, 0.04, 0.12),
+                band(0.075, 3000.0, 3.0, 0.045, 0.0005, 0.01),
+            ],
+            // A trapdoor lifting: a quick creak and a light hollow knock.
+            Ui::TrapOpen => vec![
+                band(0.0, 520.0, 8.0, 0.045, 0.04, 0.12),
+                thump(0.05, 260.0, 150.0, 0.08, 0.05),
+                band(0.05, 1400.0, 3.0, 0.04, 0.001, 0.03),
+            ],
+            // A trapdoor falling shut: a flat clap of wood and the hinge settling.
+            Ui::TrapClose => vec![
+                band(0.0, 1100.0, 1.6, 0.14, 0.0005, 0.035),
+                thump(0.0, 240.0, 110.0, 0.16, 0.06),
+                band(0.03, 600.0, 8.0, 0.02, 0.01, 0.08),
+            ],
+            // A bottle bursting: a glassy snap, a soft pop of released air, and shards pattering down.
+            Ui::BottleShatter => vec![
+                band(0.0, 4200.0, 2.0, 0.13, 0.0005, 0.03),
+                thump(0.0, 300.0, 130.0, 0.09, 0.04),
+                crackle(0.02, 14, 5400.0, 10.0, 0.04, 0.006, 0.28),
+                Ping {
+                    at: 0.0,
+                    hz: 3100.0,
+                    gain: 0.025,
+                    decay: 0.08,
+                },
+            ],
+            // An orb: one small high bell with a glassy overtone, and a breath of air.
+            Ui::XpOrb => mix(
+                [band(0.0, 6000.0, 1.0, 0.012, 0.002, 0.03)],
+                [
+                    bell(0.0, 2349.0, 0.045, 0.07),
+                    bell(0.008, 3520.0, 0.02, 0.05),
+                ],
+            ),
+            // An XP level: a quick rising major run into a held chord, over a warm swell.
+            Ui::XpLevelUp => {
+                let mut parts = vec![band(0.0, 3000.0, 0.7, 0.04, 0.10, 0.35)];
+                for (k, &hz) in [784.0, 988.0, 1175.0, 1568.0].iter().enumerate() {
+                    parts.extend(bell(k as f32 * 0.07, hz, 0.07, 0.20));
+                }
+                for &hz in &[1568.0, 1976.0, 2349.0] {
+                    parts.extend(bell(0.30, hz, 0.05, 0.55));
+                }
+                parts
+            }
             // Hurt: a body blow, low and short, with a dull crack.
             Ui::Hurt => vec![
                 thump(0.0, 170.0, 70.0, 0.33, 0.07),

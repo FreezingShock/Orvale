@@ -616,6 +616,9 @@ impl Generator {
             self.far_carpet(&mut d, pos, &cols, ox, oy, oz);
         } else {
             self.plant_trees(&mut d, pos, ox, oy, oz);
+            if cell == 1 {
+                self.plant_cacti(&mut d, ox, oy, oz);
+            }
         }
         Chunk::from_dense(&d)
     }
@@ -751,6 +754,24 @@ impl Generator {
             }
         }
         false
+    }
+    /// Desert cacti (`cactus`), level 0 only. Like trees they fill air and nothing else, so ground, paving and landmark
+    /// blocks are never carved or covered, and a cactus that crosses a chunk edge comes out the same from both sides.
+    fn plant_cacti(&self, d: &mut [BlockId], ox: i32, oy: i32, oz: i32) {
+        let id = crate::cactus::block_id();
+        crate::cactus::plant(
+            &self.terrain.plan,
+            (ox, oz),
+            CS as i32,
+            &|x, z| self.tree_column(x, z),
+            &mut |x, y, z| {
+                if let Some(a) = in_chunk(x - ox, y - oy, z - oz) {
+                    if d[a] == 0 {
+                        d[a] = id;
+                    }
+                }
+            },
+        );
     }
     /// One possible tree per 7x7 cell of ground. Position, species and shape all come from the cell's
     /// hash, so a tree that straddles two chunks comes out identical from both sides.

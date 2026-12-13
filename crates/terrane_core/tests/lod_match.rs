@@ -63,7 +63,7 @@ fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64, i64) {
 /// The seed 1 limit goes 680 to 695. The extra mismatch is spread over the new rolls, not one edge. Seed 2026 is the one to watch: check the LOD seams on mountains on the GPU.
 /// The most mismatch under water any seed may have. Under the sea only, main before the shelf had 95, 0 and 30 (seeds 7,
 /// 2026, 1), and the shelf made it 139, 0 and 90. Counting rivers and lakes too, the carved valleys (12 Dec 2026) give
-/// 294, 0 and 160.
+/// 294, 0 and 160. With meanders, deltas and marsh braids (13 Dec 2026): 289, 0 and 201.
 const UNDER_WATER_LIMIT: i64 = 350;
 
 #[test]

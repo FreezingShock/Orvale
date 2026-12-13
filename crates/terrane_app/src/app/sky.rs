@@ -216,6 +216,28 @@ impl Sky {
     }
 
     /// Season (0-3) and day (0-based) shown on the panel.
+    /// Whether the sun is up, and the real minutes until it next crosses the horizon. Scans the next day in
+    /// twelve-minute steps of world time, so the answer is good to a fraction of a real minute at normal speed.
+    /// Infinite while the clock is held.
+    pub(crate) fn sun_turn(&self) -> (bool, f32) {
+        let up = self.time.sun_dir(&self.cal)[1] > 0.0;
+        if self.speed <= 0.0 {
+            return (up, f32::INFINITY);
+        }
+        const STEP_HOURS: f64 = 0.2;
+        for i in 1..=120 {
+            let t = WorldTime {
+                days: self.time.days + f64::from(i) * STEP_HOURS / 24.0,
+            };
+            if (t.sun_dir(&self.cal)[1] > 0.0) != up {
+                let day_fraction = f64::from(i) * STEP_HOURS / 24.0;
+                let minutes = day_fraction * self.cal.day_seconds / self.speed / 60.0;
+                return (up, minutes as f32);
+            }
+        }
+        (up, f32::INFINITY)
+    }
+
     fn date(&self) -> (u32, u32) {
         (
             self.time.season(&self.cal),

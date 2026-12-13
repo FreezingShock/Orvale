@@ -103,7 +103,7 @@ pub const STACK_LIMIT: u32 = 99;
 pub const ANY_LOG: &str = "orvale:any_log";
 
 /// Every log kind the bag holds, the oak first, as the bag's material keys (a log block drops itself).
-pub const LOG_KINDS: [&str; 7] = [
+pub const LOG_KINDS: [&str; 8] = [
     "orvale:oak_log",
     "birch",
     "spruce_log",
@@ -111,6 +111,7 @@ pub const LOG_KINDS: [&str; 7] = [
     "acacia_log",
     "willow_log",
     "palm_log",
+    "cherry_log",
 ];
 
 /// The bag keys one recipe ingredient stands for: `ANY_LOG` is each log kind, anything else is itself.

@@ -143,3 +143,13 @@ pub const RIVER_ROUGH: u64 = 0xC370;
 pub const LAKE_SHELF: u64 = 0xC380;
 // --- watersheds (12 Dec 2026): which hollows a river fills to a lake instead of cutting through ---
 pub const LAKE_FILL: u64 = 0xC390;
+// --- river shapes (13 Dec 2026): meanders, delta distributaries, marsh braids ---
+pub const RIVER_MEANDER: u64 = 0xC393;
+pub const RIVER_DELTA: u64 = 0xC394;
+pub const RIVER_BRAID: u64 = 0xC395;
+// --- cacti (13 Dec 2026): where they stand in the desert, and how each one is shaped (`cactus.rs`) ---
+pub const CACTUS_FIELD: u64 = 0xC4A0;
+pub const CACTUS_CELL_X: u64 = 0xC4A1;
+pub const CACTUS_CELL_Z: u64 = 0xC4A2;
+pub const CACTUS_ROLL: u64 = 0xC4A3;
+pub const CACTUS_SHAPE: u64 = 0xC4A4;

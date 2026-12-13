@@ -115,6 +115,9 @@ pub fn need_line(need: Need) -> String {
 /// The block's name as the player reads it: its material's name, else its key in title case (`oak_log` reads
 /// "Oak Log").
 pub fn display_name(name: &str) -> String {
+    // One name for a family: no facing or state (`variants`).
+    let family = crate::variants::family_key(name);
+    let name = family.as_str();
     if let Some(m) = data::material(name) {
         return m.name.to_string();
     }

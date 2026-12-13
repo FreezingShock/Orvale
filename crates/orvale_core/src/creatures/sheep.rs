@@ -3,7 +3,7 @@
 //! ahead (`entity::probe`) and turns away from walls it cannot step up, drops deeper than one block, and water.
 
 use super::steer::{clear_way, rotate, scale};
-use super::{turn_toward, Creature, Event, Mind, Senses, World, LURE_RANGE};
+use super::{turn_toward, Creature, Event, Kind, Mind, Senses, World, LURE_RANGE};
 use terrane_core::entity::{probe, Ahead, Drive};
 
 /// Steering response on the ground, per second.
@@ -28,7 +28,16 @@ pub(super) fn think(
     let feet = c.body.feet;
     let to_player = [s.player[0] - feet[0], s.player[2] - feet[2]];
     let player_dist = (to_player[0].powi(2) + to_player[1].powi(2)).sqrt();
-    let lured = s.lure && player_dist < LURE_RANGE;
+    // Only sheep follow wheat.
+    let lured = c.kind == Kind::Sheep && s.lure && player_dist < LURE_RANGE;
+    // A hare or a deer bolts before it is touched: each has its own nerve, within the kind's range.
+    let nerve = d.skittish * (0.7 + 0.3 * ((c.id * 37) % 10) as f32 / 10.0);
+    if nerve > 0.0 && player_dist < nerve && !matches!(c.mind, Mind::Flee { .. }) {
+        c.mind = Mind::Flee {
+            t: 2.5 + c.roll() * 1.5,
+            from: [s.player[0], s.player[2]],
+        };
+    }
     let mut graze_to = 0.0;
     let mut turn_to = 0.0;
     let mut wish = [0.0f32; 2];

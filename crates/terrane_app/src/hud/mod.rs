@@ -19,6 +19,7 @@ pub mod pack;
 pub(crate) mod preview;
 pub mod readout;
 pub mod stack;
+pub mod xp;
 
 use crate::actor::Frame;
 use crate::menu::look;
@@ -271,6 +272,8 @@ pub struct Hud {
     /// Enchant bursts the Hud asks for this frame: the shimmer colour and whether it was a surge. The app drains them
     /// each frame and throws them round the player (`orvale_core::enchant_fx`).
     pub enchant_bursts: Vec<([u8; 3], bool)>,
+    /// XP orbs in the world and the XP bar's motion (`hud::xp`).
+    pub xp: xp::XpHud,
     /// Pickup pops the Hud asks for this frame: where, the item's colour and the step in the pickup chain. The app
     /// drains them and throws them (`orvale_core::pickup_fx`).
     pub pickup_bursts: Vec<([f32; 3], [u8; 3], u8)>,
@@ -365,6 +368,8 @@ pub struct Hud {
     pub chest_peek: Option<([i32; 3], f32)>,
     /// The bag slot of the gear the block menu works on, and, for the anvil's second job, the slot given up.
     pub station_slot: Option<usize>,
+    /// The anvil's second piece: the one merged onto `station_slot` (a book, or the same item) and used up.
+    pub station_other: Option<usize>,
     /// The enchanting table's picked row and level, as indexes into the offers the game lists.
     pub station_row: usize,
     pub station_level: u32,
@@ -379,6 +384,9 @@ pub struct Hud {
     pub creative_scroll_pos: f32,
     /// The creative face's share of the Pack's room (see `gear_t`).
     pub creative_t: Tween,
+    /// The shared well's growth over the gear face (`pack::well_extra`), eased toward the grid's or the open block
+    /// menu's own size so a menu is no taller than its content.
+    pub well_extra: f32,
     /// A tab change: 0 at the switch, 1 once the new tab has settled.
     pub creative_turn: Tween,
     /// Creative mode is on (set each frame by the app). The Pack's gear face then shows the creative tabs.
@@ -762,6 +770,8 @@ impl Hud {
         } else {
             self.station = Some(station);
             self.container_at = None;
+            // A wooden knock as the block's menu comes up.
+            self.cues.push(orvale_core::sound::Event::TableOpen);
             self.open_station_face()
         };
         Some(opened)
@@ -798,6 +808,7 @@ impl Hud {
     fn open_station_face(&mut self) -> Option<bool> {
         self.station_shown = true;
         self.station_slot = None;
+        self.station_other = None;
         self.station_row = 0;
         self.station_level = 1;
         self.station_note = None;
@@ -1796,6 +1807,16 @@ pub fn show(
                 flash: 0.0,
             },
             &hotbar_look(),
+        );
+        let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
+        xp::show(
+            ctx,
+            hud,
+            profile.xp.level(),
+            profile.xp.fill(),
+            hotbar_rect(screen),
+            &hotbar_look(),
+            dt,
         );
     }
     if std::env::var_os("TERRANE_DAMAGE_LAB").is_some() {

@@ -669,13 +669,49 @@ fn sky_full(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
 // g.cam.w is 0 while the eye is in air. Under the water it is the height of the surface over the eye (terrane_core
 // player `water_top`), so the fog and the light on the bed follow lakes at any level, not only the sea.
 
+// ---------------------------------------------------------------- water palette
+// One set of water tints for every part of the look: the surface's streaks and cascades, a river's spray, the wet lens
+// and the rain rings all take these, so a fall, a pool and the lens drops read as the same water.
+const WATER_PALE = vec3<f32>(0.62, 0.90, 0.98);
+// The body of the water: what it scatters shallow and deep, and what a block of it takes out per channel. The surface
+// (water.wgsl) shows these as they are; underwater fog is the same water seen from inside (a darker share of them and a
+// gentler extinction), so crossing the surface changes the light, not the water. `TERRANE_WATER_UNITE=off` (g.grid.w
+// bit 5) gives back the separate underwater constants.
+const WATER_SHALLOW = vec3<f32>(0.30, 0.80, 0.80);
+const WATER_DEEP = vec3<f32>(0.06, 0.30, 0.58);
+const WATER_ABSORB = vec3<f32>(0.20, 0.060, 0.048);
+const WATER_FOAM = vec3<f32>(0.95, 0.98, 1.0);
+
+// Rings spreading from rain drops on still water (the surface pass uses it too) or a puddle: one drop per cell of a 0.7-block grid, each at its
+// own moment, its ring growing and fading over half a second. Pixel-snapped so it reads as art, not a smear.
+fn rain_rings(p0: vec2<f32>, t: f32) -> f32 {
+    let p = floor(p0 * 16.0) / 16.0;
+    var a = 0.0;
+    for (var k = 0; k < 2; k++) {
+        let q = p / 0.7 + vec2<f32>(f32(k) * 0.37, f32(k) * 0.61);
+        let id = floor(q);
+        let f = fract(q);
+        let h = ah21(id + f32(k) * 13.1);
+        let phase = fract(t * 1.6 + h * 7.0);
+        let c = vec2<f32>(ah21(id + 2.3), ah21(id + 5.9)) * 0.6 + 0.2;
+        let d = length(f - c);
+        let r = phase * 0.45;
+        a = max(a, (1.0 - smoothstep(0.0, 0.05, abs(d - r))) * (1.0 - phase));
+    }
+    return a;
+}
+
 // Underwater fog colours: sunlit shallows, the deep, and the floor the light never drops under at night. Turquoise to
 // blue with depth, blue-purple at night, never black.
-const UNDER_FOG = vec3<f32>(0.11, 0.40, 0.46);
-const UNDER_DEEP = vec3<f32>(0.06, 0.17, 0.36);
+const UNDER_FOG_OLD = vec3<f32>(0.11, 0.40, 0.46);
+const UNDER_DEEP_OLD = vec3<f32>(0.06, 0.17, 0.36);
 const UNDER_NIGHT = vec3<f32>(0.035, 0.045, 0.115);
 // What the water takes out per block of path, per channel: red fades first, so far things turn teal, then blue.
-const UNDER_EXT = vec3<f32>(0.080, 0.036, 0.028);
+const UNDER_EXT_OLD = vec3<f32>(0.080, 0.036, 0.028);
+fn water_unite() -> bool { return ((u32(g.grid.w) >> 5u) & 1u) == 0u; }
+fn under_fog_c() -> vec3<f32> { return select(UNDER_FOG_OLD, mix(WATER_DEEP, WATER_SHALLOW, 0.45) * 0.60, water_unite()); }
+fn under_deep_c() -> vec3<f32> { return select(UNDER_DEEP_OLD, WATER_DEEP * 0.60, water_unite()); }
+fn under_ext_c() -> vec3<f32> { return select(UNDER_EXT_OLD, WATER_ABSORB * 0.40, water_unite()); }
 
 // How much daylight reaches the water, from the frame's sun and sky (about 1 at noon, small at night).
 fn water_daylight() -> f32 {
@@ -686,7 +722,7 @@ fn water_daylight() -> f32 {
 fn under_color(dir: vec3<f32>, deep: f32) -> vec3<f32> {
     let eye_deep = max(g.cam.w - g.cam.y, 0.0);
     let fall = exp(-0.04 * (eye_deep + deep) * 0.5);
-    var c = mix(UNDER_DEEP, UNDER_FOG, fall) * water_daylight();
+    var c = mix(under_deep_c(), under_fog_c(), fall) * water_daylight();
     // Brighter toward the lit surface, darker toward the depths.
     c *= 0.8 + 0.45 * smoothstep(-0.6, 0.9, dir.y);
     return max(c, UNDER_NIGHT);
@@ -702,7 +738,7 @@ fn under_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     if (dir.y > 1e-3) {
         path = min(dist, max(g.cam.w - g.cam.y, 0.0) / dir.y);
     }
-    let trans = exp(-UNDER_EXT * path);
+    let trans = exp(-under_ext_c() * path);
     return lit * trans + under_color(dir, max(g.cam.w - world.y, 0.0)) * (vec3<f32>(1.0) - trans);
 }
 

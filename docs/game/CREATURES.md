@@ -102,3 +102,22 @@ within 40 blocks.
 From the sound thread's creature set (`sound::Creature`): calls (bleat, groan, rattle), hurt and death for each
 kind, shears, bow, arrow hit and the burn. Panned across the view and quieter with distance, silent past 40 blocks.
 Nobody has heard them on real speakers yet.
+
+## Hares and deer (13 Dec 2026)
+
+Nate's picks: add hares and deer; drops are hide, antler and meat, and the meat can be cooked. No Scarab for now.
+
+- **Where:** they share the sheep's herd slots. The slot's salt and the biome under it pick the species
+  (`creatures::species`): Pine Forest 60% deer and 10% hares, Highland 45% and 15%, Forest and Autumn 30% and 15%,
+  Steppe 5% and 40%, Meadow 30% hares and no deer. The rest are sheep. Hare herds are 1 to 2, deer herds 1 to 3.
+  Caps: 12 sheep, 8 hares, 8 deer (48 creatures in all).
+- **Hare:** 8 health, 1 Combat XP, walks 1.3, bolts at 5.6 blocks a second. Skittish: it runs once a player comes within
+  about 5 to 7 blocks (each hare has its own nerve). Bounds with the front legs together, then the hind pair.
+- **Deer:** 40 health, 4 Combat XP, walks 1.3, runs 5.0. Runs once a player comes within about 9 to 13 blocks. Branched
+  antlers in fine voxels.
+- **Drops** (on a kill, none from a shorn-style variant): deer give 1 to 2 Hide, 0 to 2 Antler and 1 to 3 Raw Venison.
+  Hares give 0 or 1 Hide and 1 to 2 Raw Rabbit.
+- **Cooking:** a furnace smelts Raw Venison to Cooked Venison (120 ticks) and Raw Rabbit to Cooked Rabbit (100 ticks).
+  There is no eating yet, so cooked meat is an item only.
+- **Sounds:** hares are silent, deer reuse the sheep's call, hurt and death until the sound thread gives them a voice.
+- `/summon hare`, `/summon deer`; capture preset `mob_wild`.

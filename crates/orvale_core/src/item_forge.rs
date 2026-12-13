@@ -436,53 +436,103 @@ pub fn bow_string(
     full: f32,
     nocked: bool,
 ) -> Vec<Piece> {
+    let nock = nock_x(pull, full);
+    let mut out = string_at(look, nock);
+    if nocked {
+        out.extend(arrow_at(look, head, nock.round(), 0.0));
+    }
+    out
+}
+
+/// Where the string's nock sits along the bow's x axis (cells) at `pull` and `full`.
+fn nock_x(pull: f32, full: f32) -> f32 {
+    13.0 + 5.0 * pull.clamp(-0.5, 1.0) + 3.0 * full.clamp(0.0, 1.0)
+}
+
+/// The moment after the release: the string springing at `pull` (it rings past rest, so it may be negative) and the
+/// arrow that was on it sliding off toward the belly, `slide` cells past where it sat at full draw. The arrow is the
+/// same voxels as the nocked one, so the hand shows it leaving the bow before the flying arrow takes over.
+pub fn bow_loosed(look: &crate::bow::BowLook, head: [u8; 3], pull: f32, slide: f32) -> Vec<Piece> {
+    let mut out = string_at(look, nock_x(pull, 0.0));
+    out.extend(arrow_at(look, head, nock_x(1.0, 1.0).round(), slide));
+    out
+}
+
+/// The string from each tip to the nock at `nock` (cells along x).
+fn string_at(look: &crate::bow::BowLook, nock: f32) -> Vec<Piece> {
     let (_, c) = bow_raw(look);
-    let pull = pull.clamp(-0.5, 1.0);
-    let nock = 13.0 + 5.0 * pull + 3.0 * full.clamp(0.0, 1.0);
-    let mut seen = std::collections::HashSet::new();
+    // A thin cord, not whole voxels: whole voxels made a pale staircase that filled the first-person view at full
+    // draw. Each half runs from a tip, (13, 15) or (13, 0), to the nock at (nock, 7.5) as short thin boxes along the
+    // true line, a third of a voxel thick.
+    const HALF: f32 = 0.16;
+    const STEPS: usize = 14;
     let mut out = Vec::new();
-    let mut put = |at: [i32; 3], rgb: Rgb, out: &mut Vec<Piece>| {
-        if seen.insert(at) {
-            out.push(shifted(
+    for tip_y in [15.5_f32, 0.5] {
+        let (x0, y0, x1, y1) = (13.5, tip_y, nock + 0.5, 8.0);
+        for i in 0..STEPS {
+            let t0 = i as f32 / STEPS as f32;
+            let t1 = (i + 1) as f32 / STEPS as f32;
+            let (ax, ay) = (x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0);
+            let (bx, by) = (x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1);
+            let lo = [ax.min(bx) - HALF, ay.min(by) - HALF, 0.5 - HALF];
+            let hi = [ax.max(bx) + HALF, ay.max(by) + HALF, 0.5 + HALF];
+            out.push(Piece {
+                min: [
+                    lo[0] * CELL - c[0],
+                    lo[1] * CELL - c[1],
+                    lo[2] * CELL - c[2],
+                ],
+                max: [
+                    hi[0] * CELL - c[0],
+                    hi[1] * CELL - c[1],
+                    hi[2] * CELL - c[2],
+                ],
+                rgb: look.string,
+                glow: false,
+            });
+        }
+    }
+    out
+}
+
+/// The nocked arrow with its nock at cell `nock` along x, moved `slide` cells toward the belly (-x).
+fn arrow_at(look: &crate::bow::BowLook, head: [u8; 3], nock: f32, slide: f32) -> Vec<Piece> {
+    let (_, c) = bow_raw(look);
+    let rows = ARROW.len() as i32;
+    let mut out = Vec::new();
+    for (row, line) in ARROW.iter().enumerate() {
+        for (px, ch) in line.bytes().enumerate() {
+            let rgb = match ch {
+                // Nocked in the hand the head is one tip voxel (the full barb filled the view).
+                b'M' if px == 7 && row == 0 => head,
+                b'M' if px == 7 => [0xB2, 0x7E, 0x4A],
+                b'M' => continue,
+                b'H' => [0xB2, 0x7E, 0x4A],
+                b'W' => [0xD8, 0x5E, 0x50],
+                _ => continue,
+            };
+            let x = nock as i32 - (rows - 1) + row as i32;
+            let y = 8 + 7 - px as i32;
+            let mut p = shifted(
                 vox_piece(&Vox {
-                    at,
+                    at: [x, y, 0],
                     rgb,
                     glow: false,
                 }),
                 c,
-            ));
-        }
-    };
-    // From each tip (13, 15) and (13, 0) to the nock at (nock, 7.5): sample finely and snap to the grid.
-    for tip_y in [15.0_f32, 0.0] {
-        for i in 0..=40 {
-            let t = i as f32 / 40.0;
-            let x = 13.0 + (nock - 13.0) * t;
-            let y = tip_y + (7.5 - tip_y) * t;
-            put(
-                [x.round() as i32, y.floor() as i32, 0],
-                look.string,
-                &mut out,
             );
-        }
-    }
-    if nocked {
-        let rows = ARROW.len() as i32;
-        for (row, line) in ARROW.iter().enumerate() {
-            for (px, ch) in line.bytes().enumerate() {
-                let rgb = match ch {
-                    // Nocked in the hand the head is one tip voxel (the full barb filled the view).
-                    b'M' if px == 7 && row == 0 => head,
-                    b'M' if px == 7 => [0xB2, 0x7E, 0x4A],
-                    b'M' => continue,
-                    b'H' => [0xB2, 0x7E, 0x4A],
-                    b'W' => [0xD8, 0x5E, 0x50],
-                    _ => continue,
-                };
-                let x = nock.round() as i32 - (rows - 1) + row as i32;
-                let y = 8 + 7 - px as i32;
-                put([x, y, 0], rgb, &mut out);
+            p.min[0] -= slide * CELL;
+            p.max[0] -= slide * CELL;
+            // Thinner than a whole voxel across the shaft (the fletching a little less so): close to the eye in first
+            // person whole voxels read as a big block.
+            let keep = if ch == b'W' { 0.6 } else { 0.45 };
+            for i in [1, 2] {
+                let mid = (p.min[i] + p.max[i]) * 0.5;
+                let half = (p.max[i] - p.min[i]) * 0.5 * keep;
+                p.min[i] = mid - half;
+                p.max[i] = mid + half;
             }
+            out.push(p);
         }
     }
     out
@@ -1942,4 +1992,77 @@ mod tests {
             }
         }
     }
+}
+
+/// An XP bottle: a round glass flask with a short neck and a cork, full of glowing liquid in `liquid` (deep, base,
+/// light, shine). The glass shows as a pale rim round the liquid and a bright highlight on the upper left.
+pub fn flask(liquid: [Rgb; 4]) -> Vec<Piece> {
+    const GLASS: Rgb = [0xC8, 0xD6, 0xF0];
+    const GLASS_SHINE: Rgb = [0xF4, 0xFA, 0xFF];
+    const CORK: Rgb = [0x8A, 0x5E, 0x3A];
+    const CORK_TOP: Rgb = [0xAE, 0x7E, 0x52];
+    let [deep, base, light, shine] = liquid;
+    let r = 4.3f32;
+    let mut v = Vec::new();
+    for x in -5..=5i32 {
+        for y in -5..=4i32 {
+            for z in -5..=5i32 {
+                let (fx, fy, fz) = (x as f32, y as f32 + 0.5, z as f32);
+                let d2 = fx * fx + fy * fy + fz * fz;
+                if d2 > r * r {
+                    continue;
+                }
+                let rim = d2 > (r - 1.0) * (r - 1.0);
+                // The glass is clear: only its highlight streak and the empty top show; elsewhere the liquid shows
+                // through, a shade darker at the edge.
+                let (rgb, glow) = if rim && x <= -2 && (0..=2).contains(&y) {
+                    (GLASS_SHINE, false)
+                } else if rim && y >= 2 {
+                    (GLASS, false)
+                } else if rim {
+                    (if y >= 0 { base } else { deep }, true)
+                } else if y >= 2 {
+                    // A sliver of air above the liquid.
+                    (GLASS, false)
+                } else if x <= -1 && y >= 0 {
+                    (shine, true)
+                } else if y >= 0 {
+                    (light, true)
+                } else if y >= -2 {
+                    (base, true)
+                } else {
+                    (deep, true)
+                };
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow,
+                });
+            }
+        }
+    }
+    // The neck: a short glass collar, then the cork.
+    for y in 5..=6i32 {
+        for x in -1..=1i32 {
+            for z in -1..=1i32 {
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb: if x == -1 { GLASS_SHINE } else { GLASS },
+                    glow: false,
+                });
+            }
+        }
+    }
+    for y in 7..=8i32 {
+        for x in -1..=1i32 {
+            for z in -1..=1i32 {
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb: if y == 8 { CORK_TOP } else { CORK },
+                    glow: false,
+                });
+            }
+        }
+    }
+    finish(v)
 }
