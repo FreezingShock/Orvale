@@ -27,13 +27,17 @@ pub fn ui_timing() -> bool {
 }
 
 /// Adds one UI pass time in milliseconds to its name's running mean, and prints the mean every 300 frames.
-/// Costs nothing unless `ui_timing` is on.
+/// With `ui_timing` on, a single pass over 8 ms is also printed as a `ui spike` line, so a long-play log names
+/// which piece of the HUD pass took a stall. Costs nothing unless `ui_timing` is on.
 pub fn record_ui(name: &'static str, ms: f32) {
     use std::collections::HashMap;
     use std::sync::Mutex;
     static STATS: Mutex<Option<HashMap<&'static str, (f64, u32)>>> = Mutex::new(None);
     if !ui_timing() {
         return;
+    }
+    if ms > 8.0 {
+        eprintln!("ui spike {name}: {ms:.2} ms");
     }
     let mut guard = STATS.lock().unwrap_or_else(|e| e.into_inner());
     let map = guard.get_or_insert_with(HashMap::new);
