@@ -17,6 +17,15 @@ thread_local! {
     static ON_WORKER: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Runs once at the start of each pool worker, before it takes any job, when the app set one (`on_worker_start`).
+static START_HOOK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Sets a function every pool worker runs once when it starts, such as one that lowers the thread's priority. Set it
+/// before the first parallel call: workers that already started do not run it. Only the first call takes effect.
+pub fn on_worker_start(f: fn()) {
+    let _ = START_HOOK.set(f);
+}
+
 /// One inbox per worker. Grows to the most threads any call has asked for. Workers never exit, so the senders
 /// stay valid, and a send never fails.
 static POOL: Mutex<Vec<mpsc::Sender<Arc<Job>>>> = Mutex::new(Vec::new());
@@ -55,6 +64,9 @@ unsafe impl Sync for Job {}
 
 fn worker(inbox: mpsc::Receiver<Arc<Job>>) {
     ON_WORKER.with(|w| w.set(true));
+    if let Some(f) = START_HOOK.get() {
+        f();
+    }
     for job in inbox {
         take_items(&job);
         let mut st = job.state.lock().unwrap();
