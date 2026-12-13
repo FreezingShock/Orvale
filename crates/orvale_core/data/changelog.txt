@@ -2,6 +2,21 @@
 # A release starts with "## version | date | headline". Each "- " line under it is one note, in plain language:
 # what a player would notice. Edit this file to add a release; no code changes are needed.
 
+## 0.20.0 | 13 Dec 2026 | Creatures, bows, weather and living water
+- Creatures: sheep graze in herds and give wool, zombies hunt at night, and skeletons shoot real arrows you can dodge. Hits stagger, flash and show damage numbers.
+- Bows: hold right-click to draw an Oak Bow in three stages. A longer draw flies further and hits harder, and a full draw crits. Arrows stick in what they hit and can be picked up.
+- Experience: kills, ores and skill levels drop glowing orbs that drift to you. An XP bar sits beside the hotbar and the enchanting table spends levels.
+- Enchanting: 28 enchants with Gilded and Pact grades, books, a working Enchant button and an Anvil for reforges and combining.
+- Beds and wool: beds and wool in 16 colours. Sleep through the night and wake in your last bed.
+- Weather: clear, cloudy, rain and storm follow the seasons. Rain and snow stop at roofs and trees, with cozy rain sounds and thunder. Type /weather to change it.
+- Water: clear refracting water, rivers that flow and reach the sea, waterfalls with spray, a deeper sea and a muffled world underwater.
+- Stations: the crafting table, anvil, enchanting table, chests and furnaces open real block menus. Chests face you and their lids swing open.
+- Gear: talismans, worn equipment, eight armour sets with bonuses, sword abilities on X, and companions that level with your skills.
+- The Hearthbook: a Recipe Book with search and stars, Collections with reward pages, rebuilt Quests, a new Calendar, a Map tile and rarity glow on every slot.
+- Tooltips compare gear live when you hold Shift. Items and blocks come in single families: one item and one name for each stair, slab and fence.
+- Controls: R cycles first person, third person behind and third person in front. Stops on the ground are crisp.
+- Fireflies, birds and butterflies fill the world, and leaves and grass sway in one shared wind.
+
 ## 0.2.0 | 6 Dec 2026 | Hearthbook, skills and the sea
 - The Hearthbook is the main menu: press M, or click its button. Your profile sits on top with the Hearth Level ring, and the Skills pages run to 50 levels with a milestone every fifth level.
 - Skills: seven skills, each with its own page. Level colours and stars show what is done, what is next, and what is locked, with tooltips on hover.
