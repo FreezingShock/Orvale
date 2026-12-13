@@ -117,6 +117,20 @@ pub fn amount(source: Source) -> u64 {
     }
 }
 
+/// The XP an ore block gives when broken, by its block name; None for anything that is not an ore.
+pub fn ore_xp(block: &str) -> Option<u64> {
+    let tier = match block {
+        "coal_ore" => 1,
+        "iron_ore" => 2,
+        "lapis_ore" | "redspark_ore" => 3,
+        "gold_ore" => 4,
+        "emerald_ore" => 5,
+        "diamond_ore" => 6,
+        _ => return None,
+    };
+    Some(amount(Source::Ore { tier }))
+}
+
 /// The orb sizes the world drops for `xp`: bigger orbs first, at most `max` orbs, summing to exactly `xp`. Sizes
 /// follow 1, 3, 7, 17, 37, 73, 149 so a big drop is a few big orbs and a small one a few small ones.
 pub fn split(xp: u64, max: usize) -> Vec<u64> {

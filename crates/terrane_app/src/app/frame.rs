@@ -137,6 +137,29 @@ impl App {
             if self.mode.mode().can_interact() {
                 self.hud.pick_up(&mut self.profile, feet, now);
             }
+            // A capture leaves its orbs where they are, so the frame shows them.
+            let take =
+                self.mode.mode().can_interact() && !self.vitals.dead && self.capture.is_none();
+            if std::mem::take(&mut self.hud.xp.demo) {
+                // Sample orbs for the `hud_xp` capture: a ring round the eye, resting just under it (the preset's eye
+                // sits low over raised paving), so they show whichever way it faces.
+                let floor = self.player.pos.y - 0.45;
+                for k in 0..12 {
+                    let a = k as f32 * std::f32::consts::TAU / 12.0;
+                    let r = 2.6 + (k % 3) as f32 * 0.8;
+                    let at = Vec3::new(feet.x + a.cos() * r, floor + 0.9, feet.z + a.sin() * r);
+                    self.hud.spawn_orbs(at, floor, &[1 + k as u64 * 11, 3], now);
+                }
+            }
+            let (gained, touched) = self.hud.step_orbs(feet, now, dt, take);
+            if touched > 0 {
+                self.hud.cues.push(orvale_core::sound::Event::XpOrb);
+            }
+            if gained > 0 && self.profile.xp.gain(gained) > 0 {
+                self.hud.cues.push(orvale_core::sound::Event::XpLevelUp);
+                self.hud.xp_toast(self.profile.xp.level());
+                self.xp_level_fx();
+            }
         }
         self.creatures_frame(dt);
         self.sky_step(dt);
@@ -471,6 +494,12 @@ impl App {
                     );
                     self.character
                         .break_burst(centre, orvale_core::blocks::color(block));
+                    if let Some(amount) = orvale_core::blocks::def(block)
+                        .and_then(|d| orvale_core::gameplay::xp::ore_xp(d.name))
+                    {
+                        let values = orvale_core::gameplay::xp::split(amount, 8);
+                        self.hud.spawn_orbs(centre, cell[1] as f32, &values, now);
+                    }
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
                     if self.capture.is_none() {
                         if let Some(sound) = orvale_core::sound::broke(block) {
@@ -1054,6 +1083,12 @@ impl App {
                             )),
                         );
                     }
+                    // XP orbs on the ground ahead and in the air, the bar part full, and the level-up toast.
+                    if p.name == "hud_xp" {
+                        self.profile.xp.total = orvale_core::gameplay::xp::total_for(12) + 17;
+                        self.hud.xp.demo = true;
+                        self.hud.xp_toast(12);
+                    }
                     if p.name == "hud_tip_chest" {
                         crate::hud::chest_demo(&mut self.profile);
                     }
@@ -1557,6 +1592,7 @@ impl App {
         let eye = self.camera_eye();
         let (fwd, _, _) = self.player.view_basis();
         self.hud.draw_drops(frame, now, eye, fwd);
+        self.hud.draw_orbs(frame, now, eye);
         let (Some(cut), Some(screen)) = (self.hud.preview_rect, self.hud.screen) else {
             return;
         };
@@ -2837,8 +2873,35 @@ impl App {
         self.hud.edge_add = add;
     }
 
-    /// A skill level up: a spiral of motes in the skill's colour around the body and a soft glow at the edges.
+    /// Drops `amount` player XP as orbs at `at`, to settle at height `floor` (`gameplay::xp::split`).
+    pub(super) fn drop_xp(&mut self, at: Vec3, floor: f32, amount: u64, now: f32) {
+        let values = orvale_core::gameplay::xp::split(amount, 8);
+        self.hud.spawn_orbs(at, floor, &values, now);
+    }
+
+    /// A new XP level: a spiral of mint motes round the body and a soft mint glow at the edges (the sound and the toast
+    /// come from the HUD).
+    pub(super) fn xp_level_fx(&mut self) {
+        let t = self.character.time;
+        orvale_core::character_fx::level_up(
+            &mut self.character.particles,
+            self.player.body.feet,
+            crate::hud::xp::MINT,
+            t,
+        );
+        self.flash_edges(crate::hud::xp::MINT, 0.7, 0.0, false);
+    }
+
+    /// A skill level up: a spiral of motes in the skill's colour around the body and a soft glow at the edges, and a
+    /// lump of player XP as orbs round the player.
     pub(super) fn level_up_fx(&mut self, rgb: [u8; 3]) {
+        let feet = Vec3::from_array(self.player.body.feet);
+        let now = self.started.elapsed().as_secs_f32();
+        let amount =
+            orvale_core::gameplay::xp::amount(orvale_core::gameplay::xp::Source::SkillLevel {
+                level: 2,
+            });
+        self.drop_xp(feet + Vec3::Y * 2.2, feet.y, amount, now);
         let t = self.character.time;
         orvale_core::character_fx::level_up(
             &mut self.character.particles,
@@ -2878,6 +2941,19 @@ impl App {
         }
         if s.wool > 0 {
             self.drop_wool(s.at, s.wool);
+        }
+        {
+            let health = match s.kind {
+                Kind::Sheep => 8,
+                Kind::Zombie | Kind::Skeleton => 20,
+            };
+            let amount =
+                orvale_core::gameplay::xp::amount(orvale_core::gameplay::xp::Source::Kill {
+                    health,
+                });
+            let at = Vec3::from_array(s.at);
+            let now = self.started.elapsed().as_secs_f32();
+            self.drop_xp(at, at.y - 0.6, amount, now);
         }
         let combat = orvale_core::buttons::Skill::Combat.index();
         let lv = |xp: u64| {

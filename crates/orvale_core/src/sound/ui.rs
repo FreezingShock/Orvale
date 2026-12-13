@@ -66,11 +66,15 @@ pub enum Ui {
     ChestClose,
     /// A burning furnace pops: a few dry crackles with a soft low knock. A world sound (`Sound::category`).
     FurnaceCrackle,
+    /// An XP orb is taken in: a tiny glassy tick, bright and soft, so a stream of orbs sparkles rather than clatters.
+    XpOrb,
+    /// The player reached a new XP level: a bright rising chord that rings out longer than a skill's level up.
+    XpLevelUp,
 }
 
 impl Ui {
     /// Every interface sound, in the order of `index`.
-    pub const ALL: [Ui; 31] = [
+    pub const ALL: [Ui; 33] = [
         Ui::Hover,
         Ui::MenuOpen,
         Ui::MenuClose,
@@ -102,6 +106,8 @@ impl Ui {
         Ui::ChestOpen,
         Ui::ChestClose,
         Ui::FurnaceCrackle,
+        Ui::XpOrb,
+        Ui::XpLevelUp,
     ];
 
     /// The place of this sound in `ALL`, and in the names and cache.
@@ -143,6 +149,8 @@ impl Ui {
             Ui::ChestOpen => "ui_chest_open",
             Ui::ChestClose => "ui_chest_close",
             Ui::FurnaceCrackle => "ui_furnace_crackle",
+            Ui::XpOrb => "ui_xp_orb",
+            Ui::XpLevelUp => "ui_xp_level_up",
         }
     }
 
@@ -377,6 +385,25 @@ impl Ui {
                 thump(0.02, 110.0, 70.0, 0.04, 0.05),
                 band(0.0, 1800.0, 1.0, 0.015, 0.002, 0.08),
             ],
+            // An orb: one small high bell with a glassy overtone, and a breath of air.
+            Ui::XpOrb => mix(
+                [band(0.0, 6000.0, 1.0, 0.012, 0.002, 0.03)],
+                [
+                    bell(0.0, 2349.0, 0.045, 0.07),
+                    bell(0.008, 3520.0, 0.02, 0.05),
+                ],
+            ),
+            // An XP level: a quick rising major run into a held chord, over a warm swell.
+            Ui::XpLevelUp => {
+                let mut parts = vec![band(0.0, 3000.0, 0.7, 0.04, 0.10, 0.35)];
+                for (k, &hz) in [784.0, 988.0, 1175.0, 1568.0].iter().enumerate() {
+                    parts.extend(bell(k as f32 * 0.07, hz, 0.07, 0.20));
+                }
+                for &hz in &[1568.0, 1976.0, 2349.0] {
+                    parts.extend(bell(0.30, hz, 0.05, 0.55));
+                }
+                parts
+            }
             // Hurt: a body blow, low and short, with a dull crack.
             Ui::Hurt => vec![
                 thump(0.0, 170.0, 70.0, 0.33, 0.07),
