@@ -99,7 +99,8 @@ The finished main pass is copied to `scene_tex`; the water pass binds the depth 
   front of the water.
 - Bed caustics: Voronoi edges on the 16-per-block texel grid, cut by the sun's shadow map at the bed.
 - Per-channel absorption over the path in water (red first, then green), body colour from shallow to deep.
-- Schlick Fresnel sky reflection, sun glare on quarter-block cells.
+- Schlick Fresnel sky reflection, sun glare on quarter-block cells. Screen-space reflections of the world (`ssr`, look bit
+  `LOOK_REFLECT`, `TERRANE_WATER_REFLECT=0` turns them off, 13 Dec 2026): banks and trees mirror at a glancing look.
 - Foam: shore and offshore lines from the corner shares (snapped to the texel grid), contact foam where the bed is
   close under the surface (posts, rocks, figures), rings where a body crosses the surface, cascade streaks on ramps.
   Rivers and lakes above the sea get a softer shore line.
