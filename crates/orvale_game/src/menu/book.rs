@@ -161,6 +161,8 @@ pub enum BookPage {
     Material(&'static str),
     /// The last page down a trail: what one milestone or skill level gives.
     Reward(orvale_core::hub::rewards::Of),
+    /// A page under the Hearth Level tile (Ways to Climb, Level Rewards, the Journey).
+    Level(level::Lv),
     /// One Bestiary family's creatures.
     Family(orvale_core::gameplay::bestiary::Family),
     /// One creature's ten Bestiary tiers.
@@ -339,6 +341,10 @@ impl Book {
                 self.go(rewards::parent(of));
                 true
             }
+            BookPage::Level(l) => {
+                self.go(l.parent());
+                true
+            }
             BookPage::Family(_) | BookPage::BeastMilestones => {
                 self.go(BookPage::Tile(Tile::Bestiary));
                 true
@@ -427,6 +433,20 @@ pub fn page_named(name: &str) -> BookPage {
         // `item_iron_ingot`: one item in the recipe viewer (the `orvale:` name is added when the key has none).
         return viewer::resolve_page(rest);
     }
+    if let Some(rest) = name.strip_prefix("level_") {
+        // `level_climb`, `level_group_2`, `level_rewards`, `level_kind_1`, `level_journey_2`: the Hearth Level's pages.
+        use level::Lv;
+        let (head, n) = rest.rsplit_once('_').unwrap_or((rest, ""));
+        let n: u8 = n.parse().unwrap_or(0);
+        return BookPage::Level(match (rest, head) {
+            ("climb", _) => Lv::Climb,
+            ("rewards", _) => Lv::Rewards,
+            (_, "group") => Lv::Group(n),
+            (_, "kind") => Lv::Kind(n),
+            (_, "journey") => Lv::Journey(n.saturating_sub(1)),
+            _ => return BookPage::Tile(Tile::Level),
+        });
+    }
     if name == "attrs_misc" {
         return BookPage::Misc;
     }
@@ -468,10 +488,13 @@ struct Nav {
     star: Option<(&'static str, bool)>,
     /// A recipe card's "Fill the Pack grid" was pressed: the recipe's key, and whether shift was held (fill the most).
     pack_fill: Option<(&'static str, bool)>,
+    /// An emblem was picked on the Emblems page (index into the emblems); applied to the profile after the page is drawn.
+    emblem: Option<usize>,
 }
 
 mod calendar;
 mod companions;
+mod level;
 mod quests;
 mod rewards;
 mod talismans;
@@ -557,6 +580,8 @@ fn wash_of(key: &str) -> Option<Rgb> {
 /// The pixel glyph for a key: a skill's glyph, or a Hearthbook home tile's (`glyphs::tile_code`). None for the rest.
 fn glyph_for(key: &str) -> Option<&'static orvale_core::glyphs::Glyph> {
     orvale_core::glyphs::skill_glyph(key)
+        // `glyph_E05B`: any glyph by its code (the Hearth Level pages use these).
+        .or_else(|| key.strip_prefix("glyph_").map(orvale_core::glyphs::glyph))
         .or_else(|| orvale_core::glyphs::tile_code(key).map(orvale_core::glyphs::glyph))
         .or_else(|| orvale_core::glyphs::bestiary_code(key).map(orvale_core::glyphs::glyph))
 }
@@ -587,6 +612,7 @@ fn glyph_hue(key: &str) -> Rgb {
         "skill_enchanting" => Chat::LightPurple.rgb(),
         "skill_carpentry" => Chat::Blue.rgb(),
         "skill_special" => Chat::Gold.rgb(),
+        _ if key.starts_with("glyph_") => glyph_code_hue(&key[6..]),
         // The Bestiary: the paw, each family and each creature in its own chat colour.
         _ if orvale_core::hub::bestiary::colour_of(key).is_some() => {
             orvale_core::hub::bestiary::colour_of(key).unwrap_or(theme::STONE)
@@ -597,6 +623,16 @@ fn glyph_hue(key: &str) -> Rgb {
                 .find(|(k, _)| *k == key)
                 .map_or(theme::STONE, |(_, s)| profile_page::skill_hue(*s))
         }),
+    }
+}
+
+/// The colour of a glyph drawn by its code: the stat glyphs wear their attribute's colour, the rest gold.
+fn glyph_code_hue(code: &str) -> Rgb {
+    use orvale_core::chat_palette::Chat;
+    match code {
+        "E010" | "E05B" => Chat::Red.rgb(),
+        "E068" | "E02F" | "E030" => Chat::Green.rgb(),
+        _ => Chat::Gold.rgb(),
     }
 }
 
@@ -994,7 +1030,7 @@ fn hearth_ring(
         },
     );
     let h = hub::hearth_level(profile);
-    let target = h.into as f32 / hub::HEARTH_XP_PER_LEVEL as f32;
+    let target = h.fill();
     let fill = target * motion::out_cubic(ring);
     let c = face.center();
     // The track, then the gold fill from twelve o'clock, clockwise.
@@ -2465,6 +2501,24 @@ impl Book {
                     BookPage::Tile(Tile::Calendar) => {
                         calendar::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
                     }
+                    BookPage::Tile(Tile::Level) => {
+                        level::home(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Level(level::Lv::Climb) => {
+                        level::climb(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Level(level::Lv::Group(i)) => {
+                        level::group(ui, inner, book, profile, i, rp, &mut nav)
+                    }
+                    BookPage::Level(level::Lv::Rewards) => {
+                        level::rewards_home(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Level(level::Lv::Kind(i)) => {
+                        level::kind(ui, inner, book, profile, i, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Level(level::Lv::Journey(i)) => {
+                        level::journey(ui, inner, book, profile, i, rp, &mut nav, &mut tips)
+                    }
                     BookPage::Tile(Tile::Quests) => {
                         quests::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
                     }
@@ -2567,6 +2621,9 @@ impl Book {
         }
         if let Some(act) = nav.bench.take() {
             self.bench.apply(act, hud, profile);
+        }
+        if let Some(i) = nav.emblem.take() {
+            profile.hearth.emblem = Some(i);
         }
         if let Some((key, on)) = nav.star.take() {
             profile.collections.set_favourite(key, on);
@@ -3466,5 +3523,14 @@ mod tests {
             BookPage::Category(Tile::Collections, Cat::Combat)
         );
         assert_eq!(page_named("nonsense"), BookPage::Main);
+        use level::Lv;
+        assert_eq!(page_named("level"), BookPage::Tile(Tile::Level));
+        assert_eq!(page_named("level_climb"), BookPage::Level(Lv::Climb));
+        assert_eq!(page_named("level_group_3"), BookPage::Level(Lv::Group(3)));
+        assert_eq!(page_named("level_kind_2"), BookPage::Level(Lv::Kind(2)));
+        assert_eq!(
+            page_named("level_journey_2"),
+            BookPage::Level(Lv::Journey(1))
+        );
     }
 }
