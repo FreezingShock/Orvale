@@ -263,6 +263,11 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Wool,
     },
     MaterialDef {
+        key: "orvale:bone_meal",
+        name: "Bone Meal",
+        family: Family::Wool,
+    },
+    MaterialDef {
         key: "orvale:raw_venison",
         name: "Raw Venison",
         family: Family::Wool,
@@ -1191,15 +1196,31 @@ pub const ITEMS: &[ItemDef] = &[
         reforge_cost: &[],
         effects: &[],
     },
-    // Basic armour, one tier. Awaiting Nate's numbers: no stats yet, so no effects, and no recipe.
-    armour("orvale:wood_helmet", "Wood Helmet", Armour::Helmet),
+    // Wood armour, the first set: logs bound with sap. Its stats are by set tier in `stats.rs`.
+    armour(
+        "orvale:wood_helmet",
+        "Wood Helmet",
+        Armour::Helmet,
+        &[(ANY_LOG, 5), ("orvale:sap", 2)],
+    ),
     armour(
         "orvale:wood_chestplate",
         "Wood Chestplate",
         Armour::Chestplate,
+        &[(ANY_LOG, 9), ("orvale:sap", 3)],
     ),
-    armour("orvale:wood_leggings", "Wood Leggings", Armour::Leggings),
-    armour("orvale:wood_boots", "Wood Boots", Armour::Boots),
+    armour(
+        "orvale:wood_leggings",
+        "Wood Leggings",
+        Armour::Leggings,
+        &[(ANY_LOG, 7), ("orvale:sap", 3)],
+    ),
+    armour(
+        "orvale:wood_boots",
+        "Wood Boots",
+        Armour::Boots,
+        &[(ANY_LOG, 4), ("orvale:sap", 2)],
+    ),
     // Equipment: three tiers per slot (stats and lore in `gameplay/equipment.rs`). The Hearth Cloak above is the
     // first cloak.
     trinket(
@@ -1646,6 +1667,92 @@ pub const ITEMS: &[ItemDef] = &[
             ("orvale:stick", 4),
             ("orvale:gem_dust", 4),
             ("orvale:glow_steel_ingot", 1),
+        ],
+    ),
+    talisman(
+        "orvale:pine_cone",
+        "Pine Cone",
+        1,
+        &[("spruce_log", 3), ("orvale:gem_dust", 1)],
+    ),
+    talisman(
+        "orvale:sugar_cone",
+        "Sugar Cone",
+        2,
+        &[
+            ("spruce_log", 5),
+            ("orvale:gem_dust", 2),
+            ("orvale:gold_ingot", 1),
+        ],
+    ),
+    talisman(
+        "orvale:elder_cone",
+        "Elder Cone",
+        3,
+        &[
+            ("spruce_log", 8),
+            ("orvale:gem_dust", 4),
+            ("orvale:glow_steel_ingot", 1),
+        ],
+    ),
+    talisman(
+        "orvale:tiny_hammer",
+        "Tiny Hammer",
+        1,
+        &[("stone", 6), ("orvale:gem_dust", 1), ("orvale:stick", 1)],
+    ),
+    talisman(
+        "orvale:sledge_charm",
+        "Sledge Charm",
+        2,
+        &[
+            ("stone", 10),
+            ("orvale:gem_dust", 2),
+            ("orvale:gold_ingot", 1),
+            ("orvale:stick", 1),
+        ],
+    ),
+    talisman(
+        "orvale:titans_hammer",
+        "Titan's Hammer",
+        3,
+        &[
+            ("stone", 16),
+            ("orvale:gem_dust", 4),
+            ("orvale:glow_steel_ingot", 1),
+            ("orvale:stick", 1),
+        ],
+    ),
+    talisman(
+        "orvale:painted_lure",
+        "Painted Lure",
+        1,
+        &[
+            ("orvale:raw_perch", 3),
+            ("orvale:gem_dust", 1),
+            ("orvale:wool", 1),
+        ],
+    ),
+    talisman(
+        "orvale:silver_lure",
+        "Silver Lure",
+        2,
+        &[
+            ("orvale:raw_perch", 5),
+            ("orvale:gem_dust", 2),
+            ("orvale:gold_ingot", 1),
+            ("orvale:wool", 1),
+        ],
+    ),
+    talisman(
+        "orvale:moonlit_lure",
+        "Moonlit Lure",
+        3,
+        &[
+            ("orvale:raw_perch", 8),
+            ("orvale:gem_dust", 4),
+            ("orvale:glow_steel_ingot", 1),
+            ("orvale:wool", 1),
         ],
     ),
     talisman(
@@ -2129,14 +2236,19 @@ const fn talisman(
 }
 
 /// A basic piece of armour: one tier, no stats, no recipe yet.
-const fn armour(key: &'static str, name: &'static str, piece: Armour) -> ItemDef {
+const fn armour(
+    key: &'static str,
+    name: &'static str,
+    piece: Armour,
+    recipe: &'static [Cost],
+) -> ItemDef {
     ItemDef {
         key,
         name,
         layer: Layer::Armour(piece),
         tier: 1,
         power: 0.0,
-        recipe: &[],
+        recipe,
         reforge_cost: &[],
         effects: &[],
     }
@@ -4215,6 +4327,16 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         "Fertilizer",
         3,
         &[("peat", 1)],
+    ),
+    // Bone: ground to meal (a fertilizer that also coaxes flowers), and pressed into blocks that grind back.
+    // TODO(bone): the bone -> 3 bone meal recipe lands once orvale:bone is on main (bestiary PR).
+    makes("bone_block", "Bone Block", 1, &[("orvale:bone_meal", 9)]),
+    alt(
+        "bone_meal_from_block",
+        "orvale:bone_meal",
+        "Bone Meal",
+        9,
+        &[("bone_block", 1)],
     ),
 ];
 

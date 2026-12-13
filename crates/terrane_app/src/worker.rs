@@ -82,6 +82,8 @@ pub(crate) enum UseKind {
     Plant,
     /// Moves the crop above tilled dirt on by a few stages (see `crops::fertilize`).
     Fertilize,
+    /// Bone meal: moves a crop on like fertilizer, else raises a patch of flowers on the grass the aim meets.
+    BoneMeal,
     /// Swings the door the aim meets, with its other half and its double-door partner.
     Door,
     /// Rests in the bed the aim meets: the world reads what that means and answers with `Msg::Rest`.
@@ -1736,6 +1738,34 @@ fn use_on(
             remesh(sent, [x, y + 1, z]);
             Some([x, y + 1, z])
         }
+        UseKind::BoneMeal => {
+            if let Some(cell) = use_on(world, sent, eye, dir, UseKind::Fertilize, uses, reach) {
+                return Some(cell);
+            }
+            let hit = edit_hit(world, eye, dir, reach)?;
+            if !orvale_core::blocks::def(hit.id)
+                .is_some_and(|d| orvale_core::farming::blooms_on(d.name))
+            {
+                return None;
+            }
+            let mut first = None;
+            for ([dx, dz], name) in orvale_core::farming::bloom(hit.block, uses.tick, uses.nonce) {
+                let [x, y, z] = [hit.block[0] + dx, hit.block[1], hit.block[2] + dz];
+                let on_turf = orvale_core::blocks::def(world.get_block(x, y, z))
+                    .is_some_and(|d| orvale_core::farming::blooms_on(d.name));
+                if !on_turf || world.get_block(x, y + 1, z) != AIR {
+                    continue;
+                }
+                let Some(id) = orvale_core::blocks::REGISTRY.id_of(name) else {
+                    continue;
+                };
+                world.remove_plant(x, y + 1, z);
+                world.set_block(x, y + 1, z, id);
+                remesh(sent, [x, y + 1, z]);
+                first.get_or_insert([x, y + 1, z]);
+            }
+            first
+        }
         UseKind::Fertilize => {
             // The aim meets either the crop itself (when a crop is a target) or the tilled dirt under it.
             let hit = edit_hit(world, eye, dir, reach)?;
@@ -2881,6 +2911,57 @@ mod edit_tests {
         );
         let stage = orvale_core::farming::crop_stage(world.get_block(23, 251, 23)).unwrap();
         assert!((1..=3).contains(&stage), "moved 1 to 3 stages, now {stage}");
+    }
+
+    #[test]
+    fn bone_meal_moves_a_crop_and_raises_flowers_on_grass_only() {
+        // On a crop it acts as fertilizer.
+        let (mut world, eye) = tilled_scene(26, 26, true);
+        let sprout = orvale_core::farming::crop_id(0).unwrap();
+        world.set_block(26, 251, 26, sprout);
+        let down = [0.0, -1.0, 0.0];
+        let go = |w: &mut World, e, n| {
+            use_on(
+                w,
+                &mut HashSet::new(),
+                e,
+                down,
+                UseKind::BoneMeal,
+                uses(900, n),
+                reach(),
+            )
+        };
+        assert_eq!(go(&mut world, eye, 1), Some([26, 251, 26]));
+        // On grass it raises flowers around the aim, each on turf with open air above.
+        orvale_core::ground::mark_prop_blocks();
+        let mut world = World::new(5, 1 << 28, None);
+        let (x, z) = (30, 30);
+        clear(&mut world, x, z);
+        let grass = orvale_core::blocks::REGISTRY.id_of("grass").unwrap();
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                world.set_block(x + dx, 250, z + dz, grass);
+            }
+        }
+        let eye = [x as f32 + 0.5, 256.5, z as f32 + 0.5];
+        let at = go(&mut world, eye, 2).expect("flowers grow");
+        assert_eq!(at[1], 251);
+        let flowers: Vec<&str> = orvale_core::farming::bloom_flowers().collect();
+        let mut n = 0;
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                let id = world.get_block(x + dx, 251, z + dz);
+                if id != AIR {
+                    n += 1;
+                    let name = orvale_core::blocks::def(id).unwrap().name;
+                    assert!(flowers.contains(&name), "{name}");
+                }
+            }
+        }
+        assert!(n >= 1);
+        // Stone is no ground for flowers.
+        world.set_block(x, 250, z, Block::Stone as BlockId);
+        assert_eq!(go(&mut world, eye, 3), None);
     }
 
     #[test]

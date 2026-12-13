@@ -458,6 +458,7 @@ impl App {
                         UseKind::Till
                         | UseKind::Plant
                         | UseKind::Fertilize
+                        | UseKind::BoneMeal
                         | UseKind::Door
                         | UseKind::Rest => None,
                     };
@@ -466,12 +467,15 @@ impl App {
                     }
                     // A seed or a fertilizer is used up once the world has taken it (survival only: `slot` is None
                     // in creative). A fertilized crop puts up green motes.
-                    if matches!(kind, UseKind::Plant | UseKind::Fertilize) {
+                    if matches!(
+                        kind,
+                        UseKind::Plant | UseKind::Fertilize | UseKind::BoneMeal
+                    ) {
                         if let Some(slot) = slot {
                             let _ = self.profile.inventory.take_one(slot);
                         }
                     }
-                    if kind == UseKind::Fertilize {
+                    if matches!(kind, UseKind::Fertilize | UseKind::BoneMeal) {
                         let at = Vec3::new(
                             cell[0] as f32 + 0.5,
                             cell[1] as f32 + 0.3,
@@ -2120,6 +2124,8 @@ impl App {
             UseKind::Plant
         } else if orvale_core::farming::is_fertilizer(key) {
             UseKind::Fertilize
+        } else if orvale_core::farming::is_bone_meal(key) {
+            UseKind::BoneMeal
         } else {
             return None;
         };
