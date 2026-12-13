@@ -392,12 +392,12 @@ pub fn groups() -> Vec<Vec<StateDef>> {
     out
 }
 
-/// The item as held: the open board, face on, so the pull and the detail show.
+/// The item as held and in icons: the shut board, which reads as a hatch from above.
 pub fn item_voxels(wood: usize) -> Vec<Voxel> {
     voxels(
         wood,
         Trap {
-            open: true,
+            open: false,
             top: false,
             side: Dir::North,
         },
