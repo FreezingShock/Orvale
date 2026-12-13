@@ -161,6 +161,36 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Wool,
     },
     MaterialDef {
+        key: "orvale:hide",
+        name: "Hide",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:antler",
+        name: "Antler",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:raw_venison",
+        name: "Raw Venison",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cooked_venison",
+        name: "Cooked Venison",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:raw_rabbit",
+        name: "Raw Rabbit",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cooked_rabbit",
+        name: "Cooked Rabbit",
+        family: Family::Wool,
+    },
+    MaterialDef {
         key: "orvale:ember",
         name: "Ember",
         family: Family::Elements,

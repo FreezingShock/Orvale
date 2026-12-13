@@ -322,8 +322,51 @@ fn the_cap_holds_however_many_herds_are_in_range() {
     for i in 0..40 {
         let p = [OUT[0] + i as f32 * 30.0, 61.0, OUT[2]];
         run(&mut c, &mut w, &senses(p), 0.6);
-        assert!(c.len() <= SHEEP_CAP);
+        for kind in [Kind::Sheep, Kind::Hare, Kind::Deer] {
+            let n = c.iter().filter(|x| x.kind == kind).count();
+            assert!(n <= cap_of(kind), "{n} {kind:?}");
+        }
     }
+}
+
+#[test]
+fn hares_and_deer_live_where_the_ground_suits_them() {
+    use terrane_core::terrain::Biome;
+    let mut seen = std::collections::HashSet::new();
+    for cx in 0..80 {
+        let slot = spawn::Slot {
+            cell: (cx, 0),
+            at: [0, 0],
+            size: 3,
+            salt: spawn::mix(cx as u64 * 31 + 5),
+        };
+        // No deer in the open meadow.
+        assert_ne!(species(&slot, Biome::Meadow), Kind::Deer);
+        seen.insert((Biome::PineForest as u8, species(&slot, Biome::PineForest)));
+        seen.insert((Biome::Steppe as u8, species(&slot, Biome::Steppe)));
+    }
+    assert!(seen.contains(&(Biome::PineForest as u8, Kind::Deer)));
+    assert!(seen.contains(&(Biome::Steppe as u8, Kind::Hare)));
+}
+
+#[test]
+fn a_hare_bolts_before_it_is_touched_and_a_deer_drops_its_haul() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let hare = c
+        .summon(Kind::Hare, [OUT[0] + 4.0, 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    let s = Senses {
+        spawning: false,
+        ..senses(OUT)
+    };
+    run(&mut c, &mut w, &s, 1.0);
+    assert!(c.get(hare).unwrap().level_dist(OUT) > 6.0);
+    let deer = c
+        .summon(Kind::Deer, [OUT[0] + 2.0, 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    let st = c.hit(deer, 999.0, OUT, false, 0.0).unwrap();
+    assert!(st.killed && st.meat >= 1 && st.hide >= 1);
 }
 
 #[test]

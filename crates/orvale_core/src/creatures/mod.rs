@@ -45,6 +45,9 @@ pub const DESPAWN_RANGE: f32 = 80.0;
 pub const FAR: f32 = 32.0;
 /// Most sheep alive at once.
 pub const SHEEP_CAP: usize = 12;
+/// Most hares and most deer alive at once.
+pub const HARE_CAP: usize = 8;
+pub const DEER_CAP: usize = 8;
 /// Most creatures alive at once, of every kind.
 pub const HARD_CAP: usize = 48;
 /// Seconds before a herd that lost members to the player is whole again.
@@ -104,6 +107,8 @@ pub enum Kind {
     Sheep,
     Zombie,
     Skeleton,
+    Hare,
+    Deer,
 }
 
 /// A kind's fixed numbers.
@@ -119,6 +124,8 @@ pub struct Def {
     pub run: f32,
     /// Combat XP for a kill.
     pub xp: u64,
+    /// A passive kind bolts when the player comes this close (0: it only runs once hit).
+    pub skittish: f32,
 }
 
 const SHEEP: Def = Def {
@@ -129,6 +136,7 @@ const SHEEP: Def = Def {
     walk: 1.1,
     run: 3.4,
     xp: 2,
+    skittish: 0.0,
 };
 
 const ZOMBIE: Def = Def {
@@ -139,6 +147,7 @@ const ZOMBIE: Def = Def {
     walk: 0.9,
     run: 2.6,
     xp: 8,
+    skittish: 0.0,
 };
 
 const SKELETON: Def = Def {
@@ -149,16 +158,49 @@ const SKELETON: Def = Def {
     walk: 1.0,
     run: 1.7,
     xp: 10,
+    skittish: 0.0,
+};
+
+/// A hare: small, fragile, and gone the moment a player comes close.
+const HARE: Def = Def {
+    name: "Hare",
+    health: 8.0,
+    half: 0.22,
+    height: 0.5,
+    walk: 1.3,
+    run: 5.6,
+    xp: 1,
+    skittish: 7.0,
+};
+
+/// A deer: shy, long-legged, and quick over open ground once it runs.
+const DEER: Def = Def {
+    name: "Deer",
+    health: 40.0,
+    half: 0.38,
+    height: 1.55,
+    walk: 1.3,
+    run: 5.0,
+    xp: 4,
+    skittish: 13.0,
 };
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Sheep, Kind::Zombie, Kind::Skeleton];
+    pub const ALL: [Kind; 5] = [
+        Kind::Sheep,
+        Kind::Zombie,
+        Kind::Skeleton,
+        Kind::Hare,
+        Kind::Deer,
+    ];
 
     pub fn def(self) -> &'static Def {
         match self {
             Kind::Sheep => &SHEEP,
             Kind::Zombie => &ZOMBIE,
             Kind::Skeleton => &SKELETON,
+            Kind::Hare => &HARE,
+            Kind::Deer => &DEER,
         }
     }
 
@@ -454,6 +496,10 @@ pub struct Struck {
     pub killed: bool,
     /// Wool a kill drops (shorn sheep drop none).
     pub wool: u32,
+    /// Hide, antlers and raw meat a kill drops (deer and hares).
+    pub hide: u32,
+    pub antler: u32,
+    pub meat: u32,
     /// Combat XP a kill gives.
     pub xp: u64,
     /// The hit was a crit, and the colour of the chips it knocks off (fleece, tunic or bone).
@@ -730,7 +776,9 @@ impl Creatures {
                         .herd
                         .and_then(|h| centres.iter().find(|e| e.0 == h).map(|e| e.1));
                     c.drive = match c.kind {
-                        Kind::Sheep => sheep::think(c, w, s, herd, step, events),
+                        Kind::Sheep | Kind::Hare | Kind::Deer => {
+                            sheep::think(c, w, s, herd, step, events)
+                        }
                         Kind::Zombie | Kind::Skeleton => {
                             hostile::think(c, w, s, step, arrows, events)
                         }
@@ -920,7 +968,7 @@ impl Creatures {
         for cx in pcx - r..=pcx + r {
             for cz in pcz - r..=pcz + r {
                 let cell = (cx, cz);
-                if self.count(Kind::Sheep) >= SHEEP_CAP || self.list.len() >= HARD_CAP {
+                if self.list.len() >= HARD_CAP {
                     return;
                 }
                 if self.herds.iter().any(|h| h.slot.cell == cell)
@@ -956,17 +1004,27 @@ impl Creatures {
         let Some(top) = w.surface(x, z) else {
             return Placed::Waiting;
         };
-        if top < SEA_TOP || !grassy(w.biome(x, z)) {
+        let biome = w.biome(x, z);
+        if top < SEA_TOP || !grassy(biome) {
             return Placed::Unfit;
         }
+        let kind = species(slot, biome);
+        if self.count(kind) >= cap_of(kind) {
+            return Placed::Waiting;
+        }
+        let size = match kind {
+            Kind::Hare => slot.size.min(2),
+            Kind::Deer => slot.size.min(3),
+            _ => slot.size,
+        };
         let lost = self
             .rest
             .iter()
             .find(|r| r.0 == slot.cell)
             .map_or(0, |r| r.2);
         let mut members = Vec::new();
-        for i in 0..slot.size.saturating_sub(lost) {
-            if self.count(Kind::Sheep) >= SHEEP_CAP {
+        for i in 0..size.saturating_sub(lost) {
+            if self.count(kind) >= cap_of(kind) {
                 break;
             }
             let o = spawn::offset(slot, i);
@@ -981,7 +1039,7 @@ impl Creatures {
             self.next_id += 1;
             let mut c = Creature::new(
                 id,
-                Kind::Sheep,
+                kind,
                 [fx, t as f32 + 1.0, fz],
                 spawn::fleece(slot, i),
                 self.seed ^ slot.salt,
@@ -1353,7 +1411,7 @@ impl Creatures {
         c.stagger = match c.kind {
             Kind::Zombie => STAGGER_ZOMBIE,
             Kind::Skeleton => STAGGER_SKELETON,
-            Kind::Sheep => 0.0,
+            Kind::Sheep | Kind::Hare | Kind::Deer => 0.0,
         };
         if knock > 0.0 {
             let dir = [c.body.feet[0] - from[0], c.body.feet[2] - from[2]];
@@ -1379,14 +1437,29 @@ impl Creatures {
             Kind::Sheep => look::fleece_rgb(c.fleece),
             Kind::Zombie => [0x86, 0x9E, 0x76],
             Kind::Skeleton => [0xE8, 0xE0, 0xCE],
+            Kind::Hare => [0xA8, 0x84, 0x60],
+            Kind::Deer => [0x9C, 0x70, 0x52],
         };
         let killed = c.health <= 0.0;
         let mut wool = 0;
+        let (mut hide, mut antler, mut meat) = (0, 0, 0);
         if killed {
             c.dying = Some(0.0);
             c.health = 0.0;
             if kind == Kind::Sheep && !c.shorn {
                 wool = 1 + (c.roll() < 0.5) as u32;
+            }
+            match kind {
+                Kind::Deer => {
+                    hide = 1 + (c.roll() < 0.5) as u32;
+                    antler = (c.roll() < 0.7) as u32 + (c.roll() < 0.2) as u32;
+                    meat = 1 + (c.roll() * 3.0).min(2.99) as u32;
+                }
+                Kind::Hare => {
+                    hide = (c.roll() < 0.5) as u32;
+                    meat = 1 + (c.roll() < 0.5) as u32;
+                }
+                _ => {}
             }
             if let Some(cell) = c.herd {
                 match self.rest.iter_mut().find(|r| r.0 == cell) {
@@ -1438,6 +1511,9 @@ impl Creatures {
             at,
             killed,
             wool,
+            hide,
+            antler,
+            meat,
             xp: if killed { kind.def().xp } else { 0 },
             crit,
             rgb,
@@ -1525,6 +1601,37 @@ enum Placed {
     Done,
     Waiting,
     Unfit,
+}
+
+/// Most of `kind` alive at once.
+pub fn cap_of(kind: Kind) -> usize {
+    match kind {
+        Kind::Hare => HARE_CAP,
+        Kind::Deer => DEER_CAP,
+        _ => SHEEP_CAP,
+    }
+}
+
+/// What lives in a herd slot: a function of the slot's salt and the biome under it, so the same hillside holds the
+/// same animals whichever way the player comes up to it. Open grass gives hares, forest and high ground deer.
+pub fn species(slot: &spawn::Slot, biome: Biome) -> Kind {
+    let roll = (spawn::mix(slot.salt ^ 0xDEE5_0BAD) % 100) as u32;
+    let (deer, hare) = match biome {
+        Biome::PineForest => (60, 10),
+        Biome::Highland => (45, 15),
+        Biome::Forest => (30, 15),
+        Biome::Autumn => (30, 15),
+        Biome::Steppe => (5, 40),
+        Biome::Meadow => (0, 30),
+        _ => (0, 0),
+    };
+    if roll < deer {
+        Kind::Deer
+    } else if roll < deer + hare {
+        Kind::Hare
+    } else {
+        Kind::Sheep
+    }
 }
 
 /// Biomes with grass for a flock.
