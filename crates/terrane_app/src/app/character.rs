@@ -1223,6 +1223,9 @@ impl App {
         }
         self.sign_draws = self.sign_overlay();
         self.banner_draws = self.banner_overlay();
+        for d in &self.banner_draws {
+            crate::sign_view::decal_boxes(&mut frame, d);
+        }
         if let Some((cell, colour)) = self.hud.banner_recolour.take() {
             let _ = self
                 .to_world

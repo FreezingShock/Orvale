@@ -12,9 +12,9 @@ pole, with any glyph of the game painted on it in any palette colour.
 - **Painting**: right-click opens the Banner menu in the Pack's block-menu well (`orvale_game/src/menu/banner.rs`): all
   glyphs, 18 inks (16 wool colours, gold, silver), 16 cloth colours (a block change sent to the world), a live preview
   and Clear glyph. Designs live in `saves/seed_<n>/banners.dat` (`banner_designs`), by the banner's lower cell. The app
-  paints the glyph over the cloth (`sign_view::decals_ui`), up to 40 blocks away, not while the Pack is open.
+  paints the glyph as thin depth-tested boxes in the world (`sign_view::decal_boxes`), up to 40 blocks away.
 - **Creative pick**: Ctrl + pick-block on a painted banner gives a stack keyed `red_banner@E05A.gold`: it shows the glyph
-  and ink in its tooltip and places that exact banner.
+  and ink in its tooltip and places that exact banner. Breaking a painted banner drops it painted.
 - **Recipes**: 3 wool -> 1 cloth; 2 tattered cloth -> 1 cloth (switches on by itself once `orvale:tattered_cloth` exists);
   6 cloth + 1 stick -> white banner; + a dye -> that colour.
 - **Lab**: `TERRANE_DOOR_LAB=1`, views `door_lab_banners`, `door_lab_banners_close` (painted). Script
