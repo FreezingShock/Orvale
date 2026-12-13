@@ -536,6 +536,8 @@ fn wash_of(key: &str) -> Option<Rgb> {
 /// The pixel glyph for a key: a skill's glyph, or a Hearthbook home tile's (`glyphs::tile_code`). None for the rest.
 fn glyph_for(key: &str) -> Option<&'static orvale_core::glyphs::Glyph> {
     orvale_core::glyphs::skill_glyph(key)
+        // `glyph_E05B`: any glyph by its code (the Hearth Level pages use these).
+        .or_else(|| key.strip_prefix("glyph_").map(orvale_core::glyphs::glyph))
         .or_else(|| orvale_core::glyphs::tile_code(key).map(orvale_core::glyphs::glyph))
 }
 
@@ -565,12 +567,23 @@ fn glyph_hue(key: &str) -> Rgb {
         "skill_enchanting" => Chat::LightPurple.rgb(),
         "skill_carpentry" => Chat::Blue.rgb(),
         "skill_special" => Chat::Gold.rgb(),
+        _ if key.starts_with("glyph_") => glyph_code_hue(&key[6..]),
         _ => home_hue(key).unwrap_or_else(|| {
             SKILL_KEYS
                 .iter()
                 .find(|(k, _)| *k == key)
                 .map_or(theme::STONE, |(_, s)| profile_page::skill_hue(*s))
         }),
+    }
+}
+
+/// The colour of a glyph drawn by its code: the stat glyphs wear their attribute's colour, the rest gold.
+fn glyph_code_hue(code: &str) -> Rgb {
+    use orvale_core::chat_palette::Chat;
+    match code {
+        "E010" | "E05B" => Chat::Red.rgb(),
+        "E068" | "E02F" | "E030" => Chat::Green.rgb(),
+        _ => Chat::Gold.rgb(),
     }
 }
 

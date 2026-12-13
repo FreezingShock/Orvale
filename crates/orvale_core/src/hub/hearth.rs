@@ -233,14 +233,14 @@ pub fn groups(p: &Profile) -> Vec<Group> {
         Group {
             key: "hunting",
             name: "Hunting",
-            sprite: "blade",
+            sprite: "glyph_E05B",
             blurb: "Fell each kind of creature once.",
             tasks: vec![finds_task(p, Find::Slay, "First kills", "kind of creature")],
         },
         Group {
             key: "fishing",
             name: "Fishing",
-            sprite: "rod",
+            sprite: "skill_fishing",
             blurb: "Land each kind of fish once.",
             tasks: vec![finds_task(p, Find::Catch, "First catches", "kind of fish")],
         },

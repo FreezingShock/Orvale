@@ -38,7 +38,7 @@ const TIP_BASE: usize = 400;
 const KINDS: [(&str, &str, &str); 5] = [
     (
         "Stat Boosts",
-        "diamond",
+        "glyph_E010",
         "A steady lift to your stats at every level.",
     ),
     (
@@ -48,7 +48,7 @@ const KINDS: [(&str, &str, &str); 5] = [
     ),
     (
         "Emblems",
-        "charm",
+        "glyph_E044",
         "A small mark beside your title every ten levels.",
     ),
     (
@@ -82,10 +82,6 @@ fn tip(
         bar: None,
         rewards: Vec::new(),
     }
-}
-
-fn rgb_chip(level: u32) -> Rgb {
-    rules::title_of(level).rgb
 }
 
 /// The Hearth Level home page.
@@ -170,11 +166,11 @@ pub fn home(
     let n = rules::emblems_at(h.level);
     for i in 0..rules::EMBLEMS.len() {
         let at = Pos2::new(
-            right - 9.0 - (rules::EMBLEMS.len() - 1 - i) as f32 * 14.0,
+            right - 9.0 - (rules::EMBLEMS.len() - 1 - i) as f32 * 16.0,
             card.top() + 15.0,
         );
         let on = i < n;
-        emblem(&p, at, 5.0, i, if on { title.rgb } else { theme::RULE }, on);
+        emblem(&p, at, i, title.rgb, on);
     }
     let bar_rect = Rect::from_min_max(
         Pos2::new(tx, card.top() + 28.0),
@@ -247,10 +243,10 @@ pub fn home(
         ),
         (
             "Level Rewards",
-            "star",
+            "glyph_E068",
             BookPage::Level(Lv::Rewards),
             tip(
-                "star",
+                "glyph_E068",
                 "Level Rewards",
                 format!("Level {}", h.level),
                 "What each level gives: stat boosts, titles, emblems, the Hearth Mark and perks.",
@@ -555,7 +551,7 @@ pub fn rewards_home(
         "Level Rewards",
         false,
         &[("Level", level.to_string())],
-        "star",
+        "glyph_E068",
         rp,
         None,
     );
@@ -682,7 +678,7 @@ fn rows_of(kind: u8) -> Vec<Row> {
         2 => rules::EMBLEMS
             .iter()
             .enumerate()
-            .map(|(i, (n, l))| Row {
+            .map(|(i, (n, l, _))| Row {
                 level: *l,
                 text: n.to_string(),
                 ink: Some(rules::title_of(*l).rgb),
@@ -804,13 +800,12 @@ pub fn kind(
         if let Some(e) = r.emblem {
             emblem(
                 &p,
-                Pos2::new(tx + 5.0, y),
-                5.0,
+                Pos2::new(tx + 7.0, y),
                 e,
                 r.ink.unwrap_or(theme::CREAM),
                 r.level <= level,
             );
-            tx += 18.0;
+            tx += 20.0;
         }
         let ink = if r.level <= level {
             r.ink.unwrap_or(theme::CREAM)
@@ -892,9 +887,6 @@ pub fn journey(
         } else {
             LEVEL_LOCKED
         };
-        let big = rules::rewards_at(n)
-            .iter()
-            .any(|r| !matches!(r, Reward::Stat(..)));
         let face = raised(
             &p,
             rect,
@@ -909,7 +901,6 @@ pub fn journey(
                 ..Look::default()
             },
         );
-        let ink = if big { rgb_chip(n) } else { theme::CREAM };
         plate::text(
             &p,
             face.center(),
@@ -923,16 +914,6 @@ pub fn journey(
             },
             1.0,
         );
-        if big {
-            emblem(
-                &p,
-                Pos2::new(face.right() - 4.0, face.top() + 4.0),
-                2.2,
-                (n / 10).clamp(1, 10) as usize - 1,
-                ink,
-                reached,
-            );
-        }
         if on {
             let lines: Vec<(String, String)> = rules::rewards_at(n)
                 .iter()
@@ -971,108 +952,14 @@ pub fn journey(
     );
 }
 
-/// An emblem, drawn in code in a box of half-size `r` centred on `c`: a spark, a leaf, a wave, a peak, a moon, a
-/// star, a flame, a cairn, a crown, a sun. Locked ones are an outline only.
-pub fn emblem(p: &Painter, c: Pos2, r: f32, kind: usize, ink: Rgb, on: bool) {
-    let colr = col(ink, if on { 1.0 } else { 0.55 });
-    let s = Stroke::new(1.2_f32, colr);
-    let at = |x: f32, y: f32| c + Vec2::new(x, y) * r;
-    let poly = |pts: Vec<Pos2>| {
-        if on {
-            p.add(egui::Shape::convex_polygon(pts, colr, s));
-        } else {
-            p.add(egui::Shape::closed_line(pts, s));
-        }
+/// An emblem: its glyph (`rules::EMBLEMS`) in the title's colour, drawn at the glyph's own 14 pixel size and centred on
+/// `c`. Locked ones are dimmed.
+pub fn emblem(p: &Painter, c: Pos2, kind: usize, ink: Rgb, on: bool) {
+    let code = rules::EMBLEMS[kind.min(rules::EMBLEMS.len() - 1)].2;
+    let tint = if on {
+        ink
+    } else {
+        lerp(ink, theme::SHADE, 0.6)
     };
-    match kind {
-        0 => poly(vec![
-            at(0.0, -1.0),
-            at(0.3, -0.3),
-            at(1.0, 0.0),
-            at(0.3, 0.3),
-            at(0.0, 1.0),
-            at(-0.3, 0.3),
-            at(-1.0, 0.0),
-            at(-0.3, -0.3),
-        ]),
-        1 => poly(vec![
-            at(0.0, -1.0),
-            at(0.8, 0.0),
-            at(0.0, 1.0),
-            at(-0.8, 0.0),
-        ]),
-        2 => {
-            let pts = vec![
-                at(-1.0, 0.3),
-                at(-0.5, -0.4),
-                at(0.0, 0.3),
-                at(0.5, -0.4),
-                at(1.0, 0.3),
-            ];
-            p.add(egui::Shape::line(pts, Stroke::new(1.6_f32, colr)));
-        }
-        3 => poly(vec![at(0.0, -1.0), at(1.0, 0.9), at(-1.0, 0.9)]),
-        4 => {
-            p.circle_stroke(c, r, s);
-            if on {
-                p.circle_filled(c, r * 0.8, colr);
-                p.circle_filled(
-                    c + Vec2::new(r * 0.45, -r * 0.2),
-                    r * 0.7,
-                    col(theme::SHADE, 1.0),
-                );
-            }
-        }
-        5 => {
-            let pts: Vec<Pos2> = (0..10)
-                .map(|i| {
-                    let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::TAU / 10.0;
-                    let rr = if i % 2 == 0 { 1.0 } else { 0.45 };
-                    at(a.cos() * rr, a.sin() * rr)
-                })
-                .collect();
-            poly(pts);
-        }
-        6 => poly(vec![
-            at(0.1, -1.0),
-            at(0.8, 0.1),
-            at(0.5, 0.9),
-            at(-0.5, 0.9),
-            at(-0.8, 0.1),
-            at(-0.2, -0.3),
-        ]),
-        7 => {
-            for (i, w) in [1.0_f32, 0.7, 0.4].iter().enumerate() {
-                let rect = Rect::from_center_size(
-                    at(0.0, 0.7 - i as f32 * 0.7),
-                    Vec2::new(w * r * 2.0, r * 0.6),
-                );
-                if on {
-                    p.rect_filled(rect, 0.0, colr);
-                } else {
-                    p.rect_stroke(rect, 0.0, s, egui::StrokeKind::Middle);
-                }
-            }
-        }
-        8 => poly(vec![
-            at(-1.0, 0.8),
-            at(-1.0, -0.6),
-            at(-0.4, 0.0),
-            at(0.0, -0.9),
-            at(0.4, 0.0),
-            at(1.0, -0.6),
-            at(1.0, 0.8),
-        ]),
-        _ => {
-            p.circle_stroke(c, r * 0.55, s);
-            if on {
-                p.circle_filled(c, r * 0.55, colr);
-            }
-            for i in 0..8 {
-                let a = i as f32 * std::f32::consts::TAU / 8.0;
-                let d = Vec2::new(a.cos(), a.sin());
-                p.line_segment([c + d * r * 0.8, c + d * r * 1.15], s);
-            }
-        }
-    }
+    terrane_app::menu::sprite::draw_mono_centred(p, orvale_core::glyphs::glyph(code), tint, c, 1.0);
 }

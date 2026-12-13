@@ -193,18 +193,18 @@ pub fn title_of(level: u32) -> &'static Title {
         .unwrap_or(&TITLES[0])
 }
 
-/// The emblems, one per ten levels from 10: small marks drawn in code beside the title.
-pub const EMBLEMS: [(&str, u32); 10] = [
-    ("Spark", 10),
-    ("Leaf", 20),
-    ("Wave", 30),
-    ("Peak", 40),
-    ("Moon", 50),
-    ("Star", 60),
-    ("Flame", 70),
-    ("Cairn", 80),
-    ("Crown", 90),
-    ("Sun", 100),
+/// The emblems, one per ten levels from 10: a name, the level, and the glyph code (`orvale_core::glyphs`) it wears.
+pub const EMBLEMS: [(&str, u32, &str); 10] = [
+    ("Spark", 10, "E029"),
+    ("Bloom", 20, "E02B"),
+    ("Tide", 30, "E021"),
+    ("Delve", 40, "E053"),
+    ("Hourglass", 50, "E020"),
+    ("Pristine", 60, "E01C"),
+    ("Ember", 70, "E012"),
+    ("Marker", 80, "E067"),
+    ("Fortune", 90, "E01A"),
+    ("Orb", 100, "E030"),
 ];
 
 /// How many emblems a level has opened.

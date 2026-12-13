@@ -579,7 +579,13 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
         Tile::Level => {
             let mut s: Vec<Slot> = Vec::new();
             for g in hearth::groups(p) {
-                let mut slot = Slot::new(g.sprite, g.name, hearth::group_line(&g), g.blurb);
+                // The Codex's sprite table has no glyph keys; the Hearthbook draws the glyph itself.
+                let sp = if g.sprite.starts_with("glyph_") || g.sprite.starts_with("skill_") {
+                    "level"
+                } else {
+                    g.sprite
+                };
+                let mut slot = Slot::new(sp, g.name, hearth::group_line(&g), g.blurb);
                 for t in &g.tasks {
                     slot = slot.line(t.name, format!("{} XP", t.xp));
                 }
