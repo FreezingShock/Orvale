@@ -83,6 +83,10 @@ pub fn is_item_state(id: BlockId) -> bool {
     if let Some((_, stage)) = crate::carpets::stage_of(id) {
         return stage == 0;
     }
+    // A banner is its first state; the others are what a placement makes.
+    if let Some((_, b)) = crate::banners::banner_of(id) {
+        return b.index() == 0;
+    }
     // A sign is its first state (standing); the others are what a placement makes.
     if let Some((_, s)) = crate::signs::sign_of(id) {
         return s.index() == 0;

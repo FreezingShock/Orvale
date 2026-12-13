@@ -1,6 +1,7 @@
 //! The game's menus, drawn with egui over the world: the title screen, the pause menu, the options
 //! (Graphics and Controls), the seed prompt, and a gallery of every control state for captures.
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
+mod banner;
 mod book;
 mod container;
 mod creative;
@@ -539,7 +540,9 @@ impl terrane_app::game::Game for Builtin {
         profile: &mut Self::Profile,
     ) {
         // The creative face's well is shared with a block's menu (the anvil, the enchanting table).
-        if hud.station_shown && hud.container_at.is_some() {
+        if hud.station_shown && hud.banner_at.is_some() {
+            banner::show(ctx, frame, hud);
+        } else if hud.station_shown && hud.container_at.is_some() {
             container::show(ctx, frame, hud, profile);
         } else if hud.station_shown {
             station::show(ctx, frame, hud, profile);

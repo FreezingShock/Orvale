@@ -186,6 +186,11 @@ impl Profile {
         super::inventory::pick_block(&mut self.inventory, &mut self.hotbar, block)
     }
 
+    /// Creative pick-block of a stack key (a painted banner keeps its painting).
+    pub fn pick_key(&mut self, key: &'static str) -> bool {
+        super::inventory::pick_key_into(&mut self.inventory, &mut self.hotbar, key)
+    }
+
     /// The bag key of the stack in the selected hotbar slot (`none` when the hand is empty).
     pub fn held_key(&self) -> &'static str {
         match self.hotbar.selected_stack(&self.inventory) {

@@ -246,6 +246,12 @@ pub const MATERIALS: &[MaterialDef] = &[
         name: "Pink Dye",
         family: Family::Wool,
     },
+    // Cloth (13 Dec): woven from wool or patched from tattered cloth; banners are made of it.
+    MaterialDef {
+        key: "orvale:cloth",
+        name: "Cloth",
+        family: Family::Wool,
+    },
     MaterialDef {
         key: "orvale:hide",
         name: "Hide",

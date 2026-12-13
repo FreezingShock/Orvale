@@ -898,6 +898,52 @@ const fn sign_def(w: usize, i: usize) -> BlockDef {
     }
 }
 
+macro_rules! banner_names {
+    ($c:literal) => {
+        [
+            concat!($c, "_banner"),
+            concat!($c, "_banner_1"),
+            concat!($c, "_banner_2"),
+            concat!($c, "_banner_3"),
+            concat!($c, "_banner_4"),
+            concat!($c, "_banner_5"),
+            concat!($c, "_banner_6"),
+            concat!($c, "_banner_7"),
+        ]
+    };
+}
+/// The banners (13 Dec 2026), last of all after the carpets: sixteen cloth colours in `WOOL_DEFS` order, eight states
+/// each (`banners::Banner`: standing or on a wall, four facings). State 0 is the item. Both cells of a banner hold the
+/// same state; the upper one is the cell whose block below is the same banner (as doors do it).
+pub const BANNERS: [(usize, [&str; 8]); 16] = [
+    (0, banner_names!("white")),
+    (1, banner_names!("light_gray")),
+    (2, banner_names!("gray")),
+    (3, banner_names!("black")),
+    (4, banner_names!("brown")),
+    (5, banner_names!("red")),
+    (6, banner_names!("orange")),
+    (7, banner_names!("yellow")),
+    (8, banner_names!("lime")),
+    (9, banner_names!("green")),
+    (10, banner_names!("cyan")),
+    (11, banner_names!("light_blue")),
+    (12, banner_names!("blue")),
+    (13, banner_names!("purple")),
+    (14, banner_names!("magenta")),
+    (15, banner_names!("pink")),
+];
+
+const fn banner_def(c: usize, i: usize) -> BlockDef {
+    BlockDef {
+        name: BANNERS[c].1[i],
+        shape: Shape::Model,
+        solid: false,
+        hardness: Some(0.4),
+        ..WOOL_DEFS[BANNERS[c].0]
+    }
+}
+
 const fn trapdoor_def(w: usize, i: usize) -> BlockDef {
     BlockDef {
         name: TRAPDOORS[w].1[i],
@@ -925,7 +971,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + WALLS.len() // the stone walls
     + CACTUS_DEFS.len() // the cactus
     + FLOWER_DEFS.len() // the flowers that are their own block
-    + CARPET_DEFS.len(); // the wool carpets, last of all
+    + CARPET_DEFS.len() // the wool carpets
+    + BANNERS.len() * 8; // the banners, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1223,6 +1270,16 @@ const fn build() -> [BlockDef; TOTAL] {
         out[at] = CARPET_DEFS[k];
         at += 1;
         k += 1;
+    }
+    let mut c = 0;
+    while c < BANNERS.len() {
+        let mut i = 0;
+        while i < 8 {
+            out[at] = banner_def(c, i);
+            at += 1;
+            i += 1;
+        }
+        c += 1;
     }
     out
 }
@@ -1639,17 +1696,15 @@ mod tests {
             - WALLS.len()
             - CACTUS_DEFS.len()
             - FLOWER_DEFS.len()
-            - CARPET_DEFS.len();
+            - CARPET_DEFS.len()
+            - BANNERS.len() * 8;
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
-        assert_eq!(
-            DEFS[DEFS.len() - 1].name,
-            CARPET_DEFS[CARPET_DEFS.len() - 1].name
-        );
+        assert_eq!(DEFS[DEFS.len() - 1].name, BANNERS[15].1[7]);
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + FLOWER_DEFS.len() + CARPET_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + FLOWER_DEFS.len() + CARPET_DEFS.len() + BANNERS.len() * 8 + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

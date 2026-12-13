@@ -67,6 +67,16 @@ pub fn content(stack: &Stack) -> Option<Content> {
     let footer = kind::line(stack);
     match stack {
         Stack::Material { key, .. } => {
+            // A banner picked with its painting carries it in its key: the tooltip names the glyph and its ink.
+            let design = crate::banner_designs::split_key(key);
+            let key = crate::banner_designs::base_key(key);
+            let lines = design.map_or_else(Vec::new, |(_, d)| {
+                vec![
+                    format!("Glyph: {}", title_words(&d.glyph_name())),
+                    format!("Ink: {}", d.ink_name()),
+                    "Places this exact banner.".to_string(),
+                ]
+            });
             // A material has a family tag. A block item has none, but still needs a name.
             let (name, tags) = match data::material(key) {
                 Some(m) => (m.name.to_string(), vec![m.family.name().to_uppercase()]),
@@ -74,7 +84,7 @@ pub fn content(stack: &Stack) -> Option<Content> {
             };
             Some(Content {
                 name,
-                lines: Vec::new(),
+                lines,
                 stat_lines: Vec::new(),
                 stat_parts: Vec::new(),
                 enchants: Vec::new(),
@@ -92,6 +102,19 @@ pub fn content(stack: &Stack) -> Option<Content> {
         }
         Stack::Gear(gear) => gear_content(gear, footer),
     }
+}
+
+/// Words with each first letter raised ("heart up" is "Heart Up").
+fn title_words(s: &str) -> String {
+    s.split(' ')
+        .map(|w| {
+            let mut c = w.chars();
+            c.next()
+                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The tooltip for `stack` as seen by `profile`: the same as `content`, except a companion shows its stats at the

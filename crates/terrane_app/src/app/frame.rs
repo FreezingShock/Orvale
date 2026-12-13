@@ -358,6 +358,17 @@ impl App {
                 Ok(Msg::Stats(stats)) => self.world_stats = stats,
                 // A sign put down opens its box, so it can be written on at once (its id carries the way it faces).
                 Ok(Msg::SignPlaced(id, cell)) => self.sign_to_open = Some((id, cell)),
+                Ok(Msg::BannerPlaced(id, cell)) => {
+                    // A banner from a picked stack paints itself with the stack's design.
+                    let key = self.profile.held_key();
+                    if let (Some((_, mut d)), Some((_, b))) = (
+                        orvale_core::banner_designs::split_key(key),
+                        orvale_core::banners::banner_of(id),
+                    ) {
+                        d.state = b.index();
+                        self.hud.banner_designs.insert(cell, d);
+                    }
+                }
                 Ok(Msg::Placed(block, _cell, slot)) => {
                     // The world has put the block down. Survival takes one unit from the stack it came from, if that
                     // slot still holds the same block (the player may have moved on in the meantime).
@@ -512,6 +523,15 @@ impl App {
                                 now,
                                 self.capture.is_none(),
                             );
+                        }
+                    }
+                    // A broken banner takes its painting with it (either cell may be the one broken).
+                    if orvale_core::banners::is_banner(block) {
+                        for c in [cell, [cell[0], cell[1] - 1, cell[2]]] {
+                            self.hud.banner_designs.remove(&c);
+                            if self.hud.banner_at.is_some_and(|(at, _)| at == c) {
+                                self.hud.banner_at = None;
+                            }
                         }
                     }
                     if orvale_core::signs::is_sign(block) {

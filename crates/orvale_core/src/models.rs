@@ -422,6 +422,8 @@ pub fn register() {
     groups.extend(trapdoors.iter().map(|g| g.as_slice()));
     let signs = crate::signs::groups();
     groups.extend(signs.iter().map(|g| g.as_slice()));
+    let banners = crate::banners::groups();
+    groups.extend(banners.iter().map(|g| g.as_slice()));
     let cactus = crate::cactus::groups();
     groups.extend(cactus.iter().map(|g| g.as_slice()));
     model::register(&groups);
