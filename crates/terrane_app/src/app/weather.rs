@@ -424,6 +424,10 @@ impl Weather {
     pub(crate) fn wet(&self) -> f32 {
         self.wet
     }
+    /// How thick the fog bank is now, 0 to 1 (eased; 0 with `TERRANE_FOG_BANKS=off`).
+    pub(crate) fn fog(&self) -> f32 {
+        self.fog
+    }
     /// Standing water at world (x, z) from the sky's side: the puddle level less settled snow. The caller checks
     /// that the sky reaches the spot (no roof) and that the ground is dry land.
     pub(crate) fn puddle_at(&self, x: f32, z: f32) -> bool {

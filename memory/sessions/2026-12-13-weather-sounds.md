@@ -20,3 +20,7 @@
 
 ## Next
 - Weather thread (PR 1232) wires `thunder_crack`, `fog` and the puddle flag.
+
+## Wiring (after #1232 and #1235 merged)
+- character.rs: `Gait.puddle = feet_in_puddle()`, `WeatherScene.fog = weather.fog()` (new getter), thunder near > 0.7
+  plays `thunder_crack`. terrane_app tests 371 passed. Not heard in game.

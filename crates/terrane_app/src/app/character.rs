@@ -200,8 +200,7 @@ impl App {
             ground: self.feet_ground(),
             at_feet: self.feet_blocks.1,
             armour,
-            // The weather's puddle query feeds this once it exists.
-            puddle: false,
+            puddle: self.feet_in_puddle(),
         };
         let mut cues = std::mem::take(&mut self.step_cues);
         cues.clear();
@@ -301,7 +300,12 @@ impl App {
             // Where the bolt struck, against where the camera looks: -1 hard left to 1 hard right.
             let rel = th.azimuth - self.player.yaw;
             let pan = rel.sin().clamp(-1.0, 1.0) * 0.8;
-            self.ambience.thunder(th.near, pan, &scene, &mut cues);
+            // A close strike (under a second's delay) cracks before it rolls; a far one only rolls.
+            if th.near > 0.7 {
+                self.ambience.thunder_crack(th.near, pan, &scene, &mut cues);
+            } else {
+                self.ambience.thunder(th.near, pan, &scene, &mut cues);
+            }
         }
         let ambient = self.settings.ambient_gain();
         for cue in &cues {
@@ -348,8 +352,7 @@ impl App {
             open: c.open,
             leaves: c.leaves,
             wet: self.weather.wet(),
-            // Fog banks feed this once the weather exposes their thickness.
-            fog: 0.0,
+            fog: self.weather.fog(),
         }
     }
 
