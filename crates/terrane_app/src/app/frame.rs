@@ -1035,7 +1035,8 @@ impl App {
                 self.item_title.pin(
                     p.name.starts_with("hud_title")
                         || p.name.starts_with("hud_shift")
-                        || p.name == "hud_stack_all",
+                        || p.name == "hud_stack_all"
+                        || p.name == "hud_xp",
                 );
                 // The hand_hold presets put one item on hotbar key 1 and select it, so the hand holds it.
                 // `night_*_block` presets are the same hold, at night (see capture.rs `presets`).
@@ -1102,6 +1103,8 @@ impl App {
                             }),
                         );
                         self.hud.xp_toast(12);
+                        // Freeze the toast mid-hold so the still proves it at full opacity.
+                        self.hud.xp.toast_hold = Some(1.5);
                     }
                     if p.name == "hud_tip_chest" {
                         crate::hud::chest_demo(&mut self.profile);
