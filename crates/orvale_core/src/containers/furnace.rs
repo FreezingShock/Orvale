@@ -26,6 +26,8 @@ pub struct Smelting {
     pub burn_total: u32,
     /// Ticks of smelting done on the current item.
     pub progress: u32,
+    /// Player XP from finished items, held until the player takes from the output (`gameplay::xp::Source::Smelt`).
+    pub xp: u32,
 }
 
 /// How many ticks a fuel key burns for, or `None` if it does not burn.
@@ -90,6 +92,9 @@ pub fn tick(c: &mut Container) {
                     state.progress = 0;
                     take_one(&mut c.slots[input]);
                     add_one(&mut c.slots[output], smelt.output);
+                    state.xp = state.xp.saturating_add(crate::gameplay::xp::amount(
+                        crate::gameplay::xp::Source::Smelt,
+                    ) as u32);
                 }
             }
             None => state.progress = 0,
@@ -99,6 +104,33 @@ pub fn tick(c: &mut Container) {
         state.progress = 0;
     }
     c.smelting = Some(state);
+}
+
+/// How many ticks the furnaces run each second of game time.
+pub const TICKS_PER_SECOND: f32 = 20.0;
+
+/// Advances every furnace in the world by `dt` seconds. `carry` holds the part of a tick left over between calls, so
+/// the speed does not depend on the frame rate. At most a quarter second is taken at once (a hitch does not burn a
+/// whole stack). Returns whether any container changed, so the caller can tell the saver there is news.
+pub fn tick_all(containers: &mut super::Containers, carry: &mut f32, dt: f32) -> bool {
+    if !containers.values().any(|c| c.smelting.is_some()) {
+        *carry = 0.0;
+        return false;
+    }
+    *carry += dt.clamp(0.0, 0.25) * TICKS_PER_SECOND;
+    let n = carry.floor();
+    *carry -= n;
+    let mut changed = false;
+    for _ in 0..n as u32 {
+        for c in containers.values_mut() {
+            if c.smelting.is_some() {
+                let before = (c.slots.clone(), c.smelting);
+                tick(c);
+                changed |= before != (c.slots.clone(), c.smelting);
+            }
+        }
+    }
+    changed
 }
 
 fn take_one(slot: &mut Option<Stack>) {
@@ -154,6 +186,34 @@ mod tests {
 
     fn first_fuel() -> &'static smelting::Fuel {
         &smelting::FUELS[0]
+    }
+
+    #[test]
+    fn tick_all_is_steady_whatever_the_frame_rate() {
+        let run = |dt: f32| {
+            let mut all = super::super::Containers::new();
+            all.insert(
+                [0, 0, 0],
+                furnace_with(Some((first_smelt().input, 1)), Some((first_fuel().key, 1))),
+            );
+            let mut carry = 0.0;
+            // Nine seconds of game time: 180 ticks, short of the 200 that finish the smelt.
+            for _ in 0..(9.0 / dt) as u32 {
+                tick_all(&mut all, &mut carry, dt);
+            }
+            all[&[0, 0, 0]].smelting.unwrap().progress
+        };
+        let (a, b) = (run(1.0 / 60.0), run(1.0 / 144.0));
+        assert!(a.abs_diff(b) <= 2, "{a} vs {b}");
+        assert!((178..=182).contains(&a), "{a}");
+    }
+
+    #[test]
+    fn tick_all_ignores_a_world_with_no_furnace() {
+        let mut all = super::super::Containers::new();
+        all.insert([1, 1, 1], Container::new(Kind::Chest));
+        let mut carry = 0.0;
+        assert!(!tick_all(&mut all, &mut carry, 0.1));
     }
 
     #[test]

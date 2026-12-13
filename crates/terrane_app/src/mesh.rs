@@ -142,30 +142,71 @@ pub(crate) fn expand(
     use terrane_core::blend::{
         CORNER_NXNZ, CORNER_NXPZ, CORNER_PXNZ, CORNER_PXPZ, SIDE_NX, SIDE_NZ, SIDE_PX, SIDE_PZ,
     };
-    let u_bits = SIDE_PX | SIDE_NX | CORNER_PXPZ | CORNER_NXPZ | CORNER_PXNZ | CORNER_NXNZ;
-    let v_bits = SIDE_PZ | SIDE_NZ;
+    // The solid quads, then the stair treads (finest ring only, as `push_shape_face` is): a tread's table slot follows
+    // the quads', like its vertices do. A tread's synthetic quad is its whole cell face, which is what the tint
+    // sample and the band's cell grid both read.
+    let shaped_items = mesh
+        .shaped
+        .iter()
+        .zip(mesh.shaped_fringe.iter())
+        .filter(|_| pos.lod == 0)
+        .map(|(f, &fr)| {
+            let q = terrane_core::mesh::pack(
+                f.cell[0] as usize,
+                f.cell[1] as usize,
+                f.cell[2] as usize,
+                1,
+                1,
+                f.face as usize,
+                f.block,
+            );
+            (q, fr)
+        });
     let fringe_words: Vec<[u32; 4]> = mesh
         .quads
         .iter()
-        .enumerate()
-        .map(|(i, &q)| {
-            let fr = mesh.fringe[i];
+        .zip(mesh.fringe.iter())
+        .map(|(&q, &fr)| (q, fr))
+        .chain(shaped_items)
+        .map(|(q, fr)| {
             let mask = fr as u8;
-            let word = fringe_flags((fr & 0xff_ffff) as u32);
-            let tint = if word & (1 << 24) != 0 && mask & u_bits != 0 {
-                quad_tint(&mut ground, q, mask & u_bits)
+            if mask == 0 {
+                return [0; 4];
+            }
+            // Selector bit n (slot +x, -x, +z, -z) says whether that edge reads source B. A corner reads the slot of
+            // the side `CORNER_SLOT` names. `slot_b` is the mask bits drawn from B, `slot_a` the rest.
+            let sel = ((fr >> 8) & 15) as u32;
+            let (a, b) = (((fr >> 12) & 0x3fff) as u32, ((fr >> 26) & 0x3fff) as u32);
+            let mut slot_b = 0u8;
+            for (k, bit) in [SIDE_PX, SIDE_NX, SIDE_PZ, SIDE_NZ].into_iter().enumerate() {
+                if mask & bit != 0 && sel >> k & 1 == 1 {
+                    slot_b |= bit;
+                }
+            }
+            for (k, bit) in [CORNER_PXPZ, CORNER_NXPZ, CORNER_PXNZ, CORNER_NXNZ]
+                .into_iter()
+                .enumerate()
+            {
+                if mask & bit != 0 && sel >> terrane_core::blend::CORNER_SLOT[k] & 1 == 1 {
+                    slot_b |= bit;
+                }
+            }
+            let slot_a = mask & !slot_b;
+            // Word 0: mask in bits 0-7, source A block in 8-23, bit 24 when A follows the seasons, selector in 28-31.
+            let word = fringe_flags(mask as u32 | a << 8) | sel << 28;
+            let tint = if word & (1 << 24) != 0 && slot_a != 0 {
+                quad_tint(&mut ground, q, slot_a)
             } else {
                 0
             };
-            // The V word: the V-axis block, with bit 16 set when that block follows the seasons (grass).
-            let fv = ((fr >> 24) & 0xffff) as u32;
-            let v = if fv != 0 && season_mode(fv as usize) == 1 {
-                fv | 1 << 16
+            // Word 2: source B block, with bit 16 set when it follows the seasons (grass).
+            let v = if b != 0 && season_mode(b as usize) == 1 {
+                b | 1 << 16
             } else {
-                fv
+                b
             };
-            let vtint = if v & (1 << 16) != 0 && mask & v_bits != 0 {
-                quad_tint(&mut ground, q, mask & v_bits)
+            let vtint = if v & (1 << 16) != 0 && slot_b != 0 {
+                quad_tint(&mut ground, q, slot_b)
             } else {
                 0
             };
@@ -433,6 +474,14 @@ fn quad_tint(ground: &mut ground_color::GroundColor, q: u64, mask: u8) -> u32 {
 /// block coordinates (see `unit_hash`), so they fan out past the cell's edges and the cube outline is lost. Corners
 /// are in block units and the shader cuts the holes, as on leaf faces. The colour is the leaf's own flat palette colour and the season mode is the
 /// same, so a card matches the biome's leaves. Cards are double-sided (the leaf pipeline draws without culling).
+/// Stores a card's 9-bit thinning key in the three lowest mantissa bits of each coordinate (a shift of at most 7 ulp,
+/// about 0.0002 blocks at 256). `vs_main` reads it back, so which far cards thin does not depend on where the chunk
+/// sits in the pool or on the vertex layout (it used `vertex_index`, which differed between layouts).
+fn card_key_bits(p: [f32; 3], key: u32) -> [f32; 3] {
+    let f = |v: f32, bits: u32| f32::from_bits((v.to_bits() & !7) | (bits & 7));
+    [f(p[0], key), f(p[1], key >> 3), f(p[2], key >> 6)]
+}
+
 fn push_cards(
     out: &mut Vec<Vertex>,
     q: u64,
@@ -517,14 +566,19 @@ fn push_cards(
                     }
                     corner[idx] = p;
                 }
+                // The card's thinning key, 9 bits (`card_key_bits`), the same for all its corners and for any layout.
+                let thin = (unit_hash(key, salt + 3) * 512.0) as u32 & 511;
                 for ix in [0usize, 1, 2, 0, 2, 3] {
                     let p = corner[ix];
                     out.push(Vertex {
-                        pos: [
-                            origin[0] + p[0] * cell,
-                            origin[1] + p[1] * cell,
-                            origin[2] + p[2] * cell,
-                        ],
+                        pos: card_key_bits(
+                            [
+                                origin[0] + p[0] * cell,
+                                origin[1] + p[1] * cell,
+                                origin[2] + p[2] * cell,
+                            ],
+                            thin,
+                        ),
                         color: {
                             let t = tinted(rgb);
                             [
@@ -544,8 +598,9 @@ fn push_cards(
 /// The colour bytes of a vertex that carries its own colour (tint mode): the low bit of green is set, so the shader
 /// knows to use the colour as it is. At most 1/255 off the colour.
 /// One rectangle of a shaped block's face (see `terrane_core::mesh::ShapeFace`). It takes the block's id, so the
-/// shader draws its art from the world position, as it does for a full face. Light is not baked into it, and it
-/// keeps the full-light occlusion level, so it reads like an unshadowed face of the same block.
+/// shader draws its art from the world position, as it does for a full face. Light is not baked into it. Its
+/// occlusion level at each corner is the cell face's four corner levels (`ShapeFace::ao`) weighed by where the corner
+/// sits in the cell, so a stair's tread darkens where it meets a wall and an open one stays as bright as before.
 fn push_shape_face(
     out: &mut Vec<Vertex>,
     origin: [f32; 3],
@@ -572,7 +627,12 @@ fn push_shape_face(
                 origin[1] + p[1] * cell,
                 origin[2] + p[2] * cell,
             ],
-            color: [rgb[0], rgb[1], (rgb[2] & !3) | seasonal, f.face | (3 << 6)],
+            color: [
+                rgb[0],
+                rgb[1],
+                (rgb[2] & !3) | seasonal,
+                f.face | (shape_level(f, p[u], p[v], f.cell, u, v) << 6),
+            ],
         }
     };
     let first = out.len();
@@ -590,6 +650,30 @@ fn push_shape_face(
             tri.swap(1, 2);
         }
     }
+}
+
+/// The occlusion level (0 dark to 3 open) at a point on a shaped face: the cell face's four corner levels, blended by
+/// the point's place in the cell and rounded. `pu` and `pv` are the point's cell-space coordinates on the face's
+/// two axes.
+fn shape_level(
+    f: &terrane_core::mesh::ShapeFace,
+    pu: f32,
+    pv: f32,
+    cell: [u8; 3],
+    u: usize,
+    v: usize,
+) -> u8 {
+    if f.ao == 0xFF {
+        return 3;
+    }
+    let (fu, fv) = (
+        (pu - f32::from(cell[u])).clamp(0.0, 1.0),
+        (pv - f32::from(cell[v])).clamp(0.0, 1.0),
+    );
+    let lv = |c: usize| f32::from((f.ao >> (2 * c)) & 3);
+    let low = lv(0) * (1.0 - fu) + lv(1) * fu;
+    let high = lv(2) * (1.0 - fu) + lv(3) * fu;
+    (low * (1.0 - fv) + high * fv).round() as u8
 }
 
 pub(crate) fn tinted(rgb: [u8; 3]) -> [u8; 3] {

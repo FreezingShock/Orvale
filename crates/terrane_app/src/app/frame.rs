@@ -118,6 +118,14 @@ impl App {
                 .map(held_name);
             self.item_title.update(dt, sel, name.as_deref());
         }
+        // Furnaces burn on game time, lit or not, whether or not their menu is open.
+        orvale_core::containers::furnace::tick_all(
+            &mut self.hud.containers,
+            &mut self.furnace_carry,
+            dt,
+        );
+        self.furnace_xp();
+        self.containers_frame(dt);
         self.update_player(dt);
         {
             let now = self.started.elapsed().as_secs_f32();
@@ -130,9 +138,34 @@ impl App {
             if self.mode.mode().can_interact() {
                 self.hud.pick_up(&mut self.profile, feet, now);
             }
+            // A capture leaves its orbs where they are, so the frame shows them.
+            let take =
+                self.mode.mode().can_interact() && !self.vitals.dead && self.capture.is_none();
+            if std::mem::take(&mut self.hud.xp.demo) {
+                // Sample orbs for the `hud_xp` capture: a ring round the eye, resting just under it (the preset's eye
+                // sits low over raised paving), so they show whichever way it faces.
+                let floor = self.player.pos.y - 0.45;
+                for k in 0..12 {
+                    let a = k as f32 * std::f32::consts::TAU / 12.0;
+                    let r = 2.6 + (k % 3) as f32 * 0.8;
+                    let at = Vec3::new(feet.x + a.cos() * r, floor + 0.9, feet.z + a.sin() * r);
+                    self.hud.spawn_orbs(at, floor, &[1 + k as u64 * 11, 3], now);
+                }
+            }
+            let (gained, touched) = self.hud.step_orbs(feet, now, dt, take);
+            if touched > 0 {
+                self.hud.cues.push(orvale_core::sound::Event::XpOrb);
+            }
+            if gained > 0 && self.profile.xp.gain(gained) > 0 {
+                self.hud.cues.push(orvale_core::sound::Event::XpLevelUp);
+                self.hud.xp_toast(self.profile.xp.level());
+                self.xp_level_fx();
+            }
         }
         self.creatures_frame(dt);
         self.sky_step(dt);
+        self.wind
+            .step(dt, self.capture.is_none() && !self.game.menu_open());
         lap.end(crate::frame_stats::PLAYER);
         let t_aim = Instant::now();
         self.update_aim();
@@ -187,6 +220,7 @@ impl App {
                         .sqrt();
                 (d, f[3])
             }));
+            self.water_fx.daylight = self.sky.time.daylight(&self.sky.cal);
             self.water_fx.update(
                 dt,
                 eye,
@@ -225,6 +259,7 @@ impl App {
                         | Ok(Msg::Target(_))
                         | Ok(Msg::Pending(_))
                         | Ok(Msg::Feet(..))
+                        | Ok(Msg::Cactus(_))
                         | Ok(Msg::Surround(_))
                 )) as u32;
             match received {
@@ -249,6 +284,7 @@ impl App {
                     if p.lod == 0 {
                         self.collision.remove(p);
                         self.light.chunk_changed(p);
+                        self.rain.chunk_changed(p);
                         gpu.props.remove_chunk([p.x, p.y, p.z]);
                         gpu.sea_props.remove_chunk([p.x, p.y, p.z]);
                     }
@@ -272,10 +308,10 @@ impl App {
                     // Each prop keeps its baked block light (None when block light is off). The seabed's props stay unlit.
                     let tagged = props
                         .into_iter()
-                        .zip(prop_light.into_iter().chain(std::iter::repeat(None)));
+                        .zip(prop_light.into_iter().chain(std::iter::repeat(0)));
                     let (sea, plants): (Vec<_>, Vec<_>) =
                         tagged.partition(|(q, _)| q.y <= terrane_core::SEA);
-                    let plant_light: std::collections::HashMap<[i32; 3], Option<u8>> =
+                    let plant_light: std::collections::HashMap<[i32; 3], u16> =
                         plants.iter().map(|(q, l)| ([q.x, q.y, q.z], *l)).collect();
                     let plants: Vec<_> = plants.into_iter().map(|(q, _)| q).collect();
                     let sea: Vec<_> = sea.into_iter().map(|(q, _)| q).collect();
@@ -287,6 +323,7 @@ impl App {
                 Ok(Msg::Solid(p, bits)) => {
                     self.collision.insert(p, bits);
                     self.light.chunk_changed(p);
+                    self.rain.chunk_changed(p);
                 }
                 Ok(Msg::Rings(bounds)) => gpu.rings = crate::render::pack_rings(&bounds),
                 Ok(m @ (Msg::SaveFailed(_) | Msg::SaveRecovered)) => self.save_news.push(m),
@@ -303,6 +340,7 @@ impl App {
                     }
                 }
                 Ok(Msg::Feet(ground, at_feet)) => self.feet_blocks = (ground, at_feet),
+                Ok(Msg::Cactus(touching)) => self.cactus_touch = touching,
                 Ok(Msg::Surround(found)) => self.surround = found,
                 Ok(Msg::Target(target)) => {
                     self.aimed = target;
@@ -312,6 +350,8 @@ impl App {
                     );
                 }
                 Ok(Msg::Stats(stats)) => self.world_stats = stats,
+                // A sign put down opens its box, so it can be written on at once (its id carries the way it faces).
+                Ok(Msg::SignPlaced(id, cell)) => self.sign_to_open = Some((id, cell)),
                 Ok(Msg::Placed(block, _cell, slot)) => {
                     // The world has put the block down. Survival takes one unit from the stack it came from, if that
                     // slot still holds the same block (the player may have moved on in the meantime).
@@ -344,7 +384,42 @@ impl App {
                 }
                 // A bed's answer needs the whole app: it is taken up with the save news, next frame.
                 Ok(m @ Msg::Rest(_)) => self.save_news.push(m),
+                Ok(Msg::Flap(open, cell)) => {
+                    let at = [
+                        cell[0] as f32 + 0.5,
+                        cell[1] as f32 + 0.5,
+                        cell[2] as f32 + 0.5,
+                    ];
+                    let sound = if open {
+                        orvale_core::sound::Event::TrapOpen
+                    } else {
+                        orvale_core::sound::Event::TrapClose
+                    };
+                    self.spot_sounds
+                        .push((orvale_core::sound::sound_for(sound), at));
+                }
                 Ok(Msg::Swung(list)) => {
+                    // A door has no open flag of its own (a placed door is shut), so each swing of a door cell
+                    // flips what we last heard. A double door's two leaves are one sound.
+                    if let Some(first) = list.first() {
+                        let cell = first.cell;
+                        let opening = self.doors_open.insert(cell);
+                        if !opening {
+                            self.doors_open.remove(&cell);
+                        }
+                        let at = [
+                            cell[0] as f32 + 0.5,
+                            cell[1] as f32 + 1.0,
+                            cell[2] as f32 + 0.5,
+                        ];
+                        let sound = if opening {
+                            orvale_core::sound::Event::DoorOpen
+                        } else {
+                            orvale_core::sound::Event::DoorClose
+                        };
+                        self.spot_sounds
+                            .push((orvale_core::sound::sound_for(sound), at));
+                    }
                     let now = self.started.elapsed().as_secs_f32();
                     for s in list {
                         self.swings.start(s, now);
@@ -433,7 +508,32 @@ impl App {
                             );
                         }
                     }
-                    self.hud.broke_n(block, cell, count, mods.ore_luck, now);
+                    if orvale_core::signs::is_sign(block) {
+                        self.sign_texts.remove(&cell);
+                        if self.sign_edit.as_ref().is_some_and(|e| e.cell == cell) {
+                            self.sign_edit = None;
+                        }
+                    }
+                    // A broken chest or furnace spills what it held.
+                    if orvale_core::containers::Kind::of_block(block).is_some() {
+                        if let Some(mut held) = self.hud.containers.remove(&cell) {
+                            let ground = Vec3::new(
+                                cell[0] as f32 + 0.5,
+                                cell[1] as f32,
+                                cell[2] as f32 + 0.5,
+                            );
+                            for (n, stack) in held.take_all().into_iter().enumerate() {
+                                let a = n as f32 * 2.399;
+                                let off = Vec3::new(a.cos(), 0.0, a.sin()) * 0.25;
+                                self.hud.spawn_from(stack, ground, ground + off, now);
+                            }
+                        }
+                    }
+                    let collision = &self.collision;
+                    self.hud
+                        .broke_n(block, cell, count, mods.ore_luck, now, |x, y, z| {
+                            collision.solid_at(x, y, z)
+                        });
                     let centre = Vec3::new(
                         cell[0] as f32 + 0.5,
                         cell[1] as f32 + 0.5,
@@ -441,6 +541,12 @@ impl App {
                     );
                     self.character
                         .break_burst(centre, orvale_core::blocks::color(block));
+                    if let Some(amount) = orvale_core::blocks::def(block)
+                        .and_then(|d| orvale_core::gameplay::xp::ore_xp(d.name))
+                    {
+                        let values = orvale_core::gameplay::xp::split(amount, 8);
+                        self.hud.spawn_orbs(centre, cell[1] as f32, &values, now);
+                    }
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
                     if self.capture.is_none() {
                         if let Some(sound) = orvale_core::sound::broke(block) {
@@ -524,6 +630,7 @@ impl App {
         let frustum = cull::Frustum::new(view_proj);
         self.buttons.view_proj = view_proj;
         self.light.update(&self.collision, eye);
+        self.rain.update(&self.collision, eye);
         // Under the water: the body's own test when the camera is its eye, else the camera's cell (the third-person
         // view, and capture poses, which place the body without stepping it), so the view follows the camera.
         let body = &self.player.body;
@@ -548,6 +655,40 @@ impl App {
         let lens_clock = gpu.clock;
         gpu.water
             .set_lens(water_top.is_some(), near_surface, lens_clock);
+        // Bodies that bend plants: the player first, then the nearest creatures. A capture shows only what its preset
+        // asks for (`sky_preset` `+push=`), so a shot does not depend on where the body was left.
+        let wind_bodies: Vec<[f32; 3]> = if self.capture.is_some() {
+            let mut v = self.wind_preview.clone();
+            if self.wind_aim {
+                // A body where the middle of the picture meets the ground: march the view ray down to the terrain.
+                let mut p = eye;
+                for _ in 0..400 {
+                    p += fwd * 0.25;
+                    let top = self
+                        .terrain
+                        .column(p.x.floor() as i32, p.z.floor() as i32, 0)
+                        .height;
+                    if p.y < top as f32 + 1.0 {
+                        v.push([p.x.floor() + 0.5, top as f32 + 1.0, p.z.floor() + 0.5]);
+                        break;
+                    }
+                }
+            }
+            v
+        } else {
+            let feet = self.player.body.feet;
+            let mut near: Vec<[f32; 3]> =
+                self.creatures.shown().into_iter().map(|s| s.feet).collect();
+            near.retain(|f| (f[0] - feet[0]).abs() < 4.0 && (f[2] - feet[2]).abs() < 4.0);
+            near.truncate(crate::wind::PUSHERS - 1);
+            let mut v = vec![feet];
+            v.extend(near);
+            v
+        };
+        let packed = self.wind.pack(&wind_bodies);
+        let wx = self.weather.uniforms();
+        gpu.weather_falling =
+            crate::app::weather::weather_on() && wx[0][0] + wx[0][1] > 0.005 && !rain_columns_off();
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
             cam: [
@@ -563,7 +704,13 @@ impl App {
             up: [up.x, up.y, up.z, tan],
             // fwd.w is the viewport height in pixels, so the sky keeps stars and flakes a fixed size.
             fwd: [fwd.x, fwd.y, fwd.z, gpu.config.height as f32],
-            sun: [sun.x, sun.y, sun.z, sky.light_strength],
+            // Under cloud the direct light dims and the shadows soften with it.
+            sun: [
+                sun.x,
+                sun.y,
+                sun.z,
+                sky.light_strength * (1.0 - 0.62 * self.weather.overcast()),
+            ],
             light_vp: light_vp.to_cols_array_2d(),
             rings: gpu.rings,
             lamps: crate::render::pack_lamps(&mut self.lamp_fade, &gpu.pool, self.player.pos, dt),
@@ -590,9 +737,21 @@ impl App {
                         .unwrap_or(0)
                         & 15
                 });
-                o[3] = (fast | (diag << 1)) as f32;
+                // Bit 5: TERRANE_WATER_UNITE=off keeps the separate underwater colours (atmosphere.wgsl `water_unite`).
+                static UNITE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                let old =
+                    u32::from(*UNITE.get_or_init(|| {
+                        std::env::var("TERRANE_WATER_UNITE").as_deref() == Ok("off")
+                    }));
+                o[3] = (fast | (diag << 1) | (old << 5)) as f32;
                 o
             },
+            wind: packed.wind,
+            touch: packed.touch,
+            weather: wx[0],
+            wx: wx[1],
+            rain_grid: self.rain.origin(),
+            rain_top: self.rain.packed(),
         };
         lap.end(crate::frame_stats::UNIFORMS);
         // Capture mode: once the world has answered for this pose, let the frame be read back.
@@ -787,7 +946,7 @@ impl App {
     }
 
     /// Whether the title screen is the open page this frame.
-    fn title_showing(&self) -> bool {
+    pub(super) fn title_showing(&self) -> bool {
         self.game.title_showing()
     }
 
@@ -922,14 +1081,20 @@ impl App {
                 self.item_title.pin(
                     p.name.starts_with("hud_title")
                         || p.name.starts_with("hud_shift")
-                        || p.name == "hud_stack_all",
+                        || p.name == "hud_stack_all"
+                        || p.name == "hud_xp",
                 );
                 // The hand_hold presets put one item on hotbar key 1 and select it, so the hand holds it.
                 // `night_*_block` presets are the same hold, at night (see capture.rs `presets`).
                 // The grip_ presets hold one item and show one pick of the first-person poses (see hud::model::grip_preset).
                 let grip = crate::hud::model::grip_preset(&p.name);
                 crate::hud::model::set_pick_override(grip.map(|(_, pick)| pick));
-                let held = crate::hud::model::split_move(crate::hud::model::split_swing(&p.name).0)
+                // A release filmstrip frame ends `_rNN` (hundredths of a second since the shot); the item is before it.
+                let pname = match p.name.rsplit_once("_r") {
+                    Some((h, n)) if n.parse::<u32>().is_ok() => h,
+                    _ => p.name.as_str(),
+                };
+                let held = crate::hud::model::split_move(crate::hud::model::split_swing(pname).0)
                     .0
                     .strip_prefix("hand_hold_")
                     .or(grip.map(|(item, _)| item))
@@ -972,6 +1137,27 @@ impl App {
                             )),
                         );
                     }
+                    // XP orbs on the ground ahead and in the air, the bar part full, and the level-up toast.
+                    if p.name == "hud_xp" || p.name.starts_with("hud_full") {
+                        self.profile.xp.total = orvale_core::gameplay::xp::total_for(12) + 17;
+                        self.hud.xp.demo = true;
+                        self.profile.inventory.set_slot(
+                            8,
+                            Some(orvale_core::gameplay::inventory::Stack::Material {
+                                key: "orvale:xp_bottle",
+                                count: 16,
+                            }),
+                        );
+                        // Only hud_xp shows the XP toast, frozen mid-hold; hud_full already shows a Hearth
+                        // Level notice and two level-ups at once read as a clash.
+                        if p.name == "hud_xp" {
+                            self.hud.xp_toast(12);
+                            self.hud.xp.toast_hold = Some(1.5);
+                        }
+                    } else {
+                        self.hud.xp.toast = None;
+                        self.hud.xp.toast_hold = None;
+                    }
                     if p.name == "hud_tip_chest" {
                         crate::hud::chest_demo(&mut self.profile);
                     }
@@ -1011,6 +1197,7 @@ impl App {
                         .strip_prefix("hud_book_swap_")
                         .and_then(|n| n.parse::<f32>().ok())
                         .map(|n| (n / 100.0).clamp(0.0, 1.0));
+                    crate::hud::iconfx_capture(&mut self.hud, &mut self.profile, p.name.as_str());
                     crate::hud::hotbar_capture_pose(
                         &mut self.hud,
                         &mut self.profile,
@@ -1021,6 +1208,7 @@ impl App {
                     let pack_on = book_shot
                         || p.name.starts_with("hud_tip_rich_")
                         || p.name.starts_with("hud_rarity_pack")
+                        || p.name.starts_with("hud_iconfx_pack")
                         || p.name.starts_with("hud_rarity_creative")
                         || crate::hud::demo_look(p.name.as_str()).is_some()
                         || matches!(
@@ -1281,6 +1469,9 @@ impl App {
         match self.mining.update(dt, mode, held, aimed, holding) {
             Step::Break => {
                 self.last_hit = None;
+                if let Some((cell, id)) = aimed {
+                    self.tree_hit(cell, id, 1.0);
+                }
                 self.break_aimed();
                 None
             }
@@ -1289,14 +1480,53 @@ impl App {
                 let shown = aimed.map(|(cell, id)| (cell, stage, crack_span(id)));
                 if let (Some((cell, id)), Some(_)) = (aimed, shown) {
                     self.hit_tick(cell, id, stage);
+                    self.tree_hit(cell, id, 0.55);
                 }
                 shown
             }
             Step::Idle => {
-                self.last_hit = None;
+                // Holding on a block these hands cannot break (the plaza marble, an ore a tier too hard) is answered
+                // once per block with the dull knock, so the press is not met with silence. 255 marks "refused" in
+                // `last_hit`, so a held button does not repeat it.
+                let refused = holding
+                    && !mode.instant_break()
+                    && aimed.is_some_and(|(_, id)| {
+                        orvale_core::breaking::break_seconds(id, mode, held).is_none()
+                    });
+                match aimed.filter(|_| refused) {
+                    Some((cell, _)) => {
+                        if self.last_hit != Some((cell, 255)) {
+                            self.last_hit = Some((cell, 255));
+                            self.play_sound(Some(orvale_core::sound::Sound::Refused));
+                        }
+                    }
+                    None => self.last_hit = None,
+                }
                 None
             }
         }
+    }
+
+    /// A hit on a tree rattles its leaves and sheds a few (`wind.rs`). A hit on a leaf rattles round that leaf; a hit
+    /// on a trunk rattles the canopy a few blocks above it. Once per crack stage, like the tap, so a held button
+    /// shakes the tree in beats rather than every frame.
+    fn tree_hit(&mut self, cell: [i32; 3], id: BlockId, power: f32) {
+        if !terrane_core::block::is_tree(id) {
+            return;
+        }
+        let leaf = terrane_core::block::is_leaf(id);
+        let up = if leaf { 0.5 } else { 3.5 };
+        let at = [
+            cell[0] as f32 + 0.5,
+            cell[1] as f32 + up,
+            cell[2] as f32 + 0.5,
+        ];
+        let rgb = if leaf {
+            orvale_core::blocks::color(id)
+        } else {
+            [84, 142, 58]
+        };
+        self.wind.rattle(at, rgb, power);
     }
 
     /// A soft tap of the block's own material each time a crack stage starts, so a hold-to-mine has a beat from
@@ -1322,6 +1552,9 @@ impl App {
         let (fwd, right, _) = self.player.basis();
         let mut input = self.input.body(fwd, right, self.player.flying());
         input.speed = self.character.speed * self.cheat_speed;
+        input.crisp_stop = self.settings.crisp_stop;
+        input.snappy = self.settings.snappy_feel;
+        self.player.snappy = self.settings.snappy_feel;
         self.switcher_step(dt);
         self.collision.unloaded_air = self.player.flying();
         self.player.head_bob = self.settings.head_bob;
@@ -1361,7 +1594,9 @@ impl App {
         // A sleep runs on the game clock; movement asks to get up and the body holds still in bed.
         let moving =
             input.wish != [0.0; 3] || input.jump || input.sneak || input.crouch || input.sprint;
+        let mut lap = SlowLap::new();
         self.sleep_frame(dt, moving && !self.game.menu_open());
+        lap.mark("sleep_frame");
         let frozen = self.game.menu_open()
             || self.sleep.is_some()
             || self.capture.is_some()
@@ -1372,12 +1607,19 @@ impl App {
                 .loaded(self.player.body.feet, self.player.fall_reach(dt));
         if !frozen {
             self.player.step(&mut self.collision, input, dt);
+            lap.mark("player.step");
             self.player.keep_inside(crate::worker::world_limit());
             self.movement_effects(dt);
+            lap.mark("movement_effects");
             self.walk_sounds(dt);
+            lap.mark("walk_sounds");
         }
         self.update_health(dt);
+        lap.mark("update_health");
         self.ambient_sounds(dt);
+        lap.mark("ambient_sounds");
+        self.ambient_life(dt);
+        lap.mark("ambient_life");
         // Sounds the Hud asked for this frame, and a hotbar change (the slot is read here, so every way of changing it
         // plays the same sound).
         let slot = self.profile.hotbar.selected();
@@ -1385,8 +1627,31 @@ impl App {
             self.play_event(orvale_core::sound::Event::HotbarSwitch);
         }
         self.hotbar_seen = Some(slot);
+        // The pointer on the interface: any press on a clickable widget clicks, unless the widget already asked for its
+        // own sound this frame (a slot's tap), and a move onto a button or row ticks.
+        let feel = self
+            .gpu
+            .as_mut()
+            .map(|g| g.ui.take_feel())
+            .unwrap_or_default();
+        if feel.clicked && self.hud.cues.is_empty() {
+            self.hud.cues.push(orvale_core::sound::Event::ButtonClick);
+        } else if feel.hovered && self.hud.cues.is_empty() {
+            self.hud.cues.push(orvale_core::sound::Event::ButtonHover);
+        }
         for event in std::mem::take(&mut self.hud.cues) {
             self.play_event(event);
+        }
+        for (sound, at) in std::mem::take(&mut self.spot_sounds) {
+            self.world_sound_at(sound, at);
+        }
+        for (at, rgb, step) in std::mem::take(&mut self.hud.pickup_bursts) {
+            orvale_core::pickup_fx::pop(&mut self.character.particles, at, rgb, step);
+        }
+        {
+            let now = self.started.elapsed().as_secs_f32();
+            let eye = self.camera_eye();
+            self.hud.glints(&mut self.character.particles, now, eye);
         }
         for (rgb, surged) in std::mem::take(&mut self.hud.enchant_bursts) {
             orvale_core::enchant_fx::play(
@@ -1397,7 +1662,9 @@ impl App {
             );
         }
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
+        lap.mark("hud effects");
         self.audio.tick();
+        lap.mark("audio.tick");
         self.sync_stream_centre();
     }
 
@@ -1420,12 +1687,14 @@ impl App {
         let now = self.started.elapsed().as_secs_f32();
         self.pet_draw(frame, now);
         self.tables_draw(frame, now);
+        self.chests_draw(frame);
         if self.hud.hidden {
             return;
         }
         let eye = self.camera_eye();
         let (fwd, _, _) = self.player.view_basis();
         self.hud.draw_drops(frame, now, eye, fwd);
+        self.hud.draw_orbs(frame, now, eye);
         let (Some(cut), Some(screen)) = (self.hud.preview_rect, self.hud.screen) else {
             return;
         };
@@ -1515,6 +1784,169 @@ fn step_override() -> Option<f32> {
 }
 
 impl App {
+    /// Keeps the chests' and furnaces' blocks in step with what they hold: a furnace that is burning becomes its lit
+    /// block (fire in every mouth, light, and a few embers from the flue), and goes back when the fire is out. Looks at
+    /// the containers near the eye five times a second; a swap is asked once and not again for a second.
+    pub(super) fn containers_frame(&mut self, dt: f32) {
+        use orvale_core::containers::Kind;
+        const NEAR: f32 = 48.0;
+        const EMBER_NEAR: f32 = 24.0;
+        const EMBERS_PER_SECOND: f32 = 5.0;
+        const RESEND: f32 = 4.0;
+        if self.hud.containers.is_empty() {
+            return;
+        }
+        let now = self.started.elapsed().as_secs_f32();
+        let eye = self.camera_eye();
+        let near = |cell: &[i32; 3], range: f32| {
+            let d = Vec3::new(
+                cell[0] as f32 + 0.5 - eye.x,
+                cell[1] as f32 + 0.5 - eye.y,
+                cell[2] as f32 + 0.5 - eye.z,
+            );
+            d.length_squared() <= range * range
+        };
+        // Chest lids: open while the Pack shows the chest, eased shut after. A change of wish asks for the swap at once.
+        let lid_dt = step_override().unwrap_or(dt);
+        let showing = self.hud.chest_peek_tick(lid_dt);
+        let mut asked = false;
+        let mut lid_sounds = Vec::new();
+        for (cell, c) in self.hud.containers.iter() {
+            if c.kind != Kind::Chest {
+                continue;
+            }
+            let want = showing == Some(*cell);
+            if !want && !self.lids.contains_key(cell) {
+                continue;
+            }
+            let lid = self.lids.entry(*cell).or_default();
+            let (was, was_up) = (lid.block_open(), lid.openness() > 0.0);
+            lid.step(lid_dt, want);
+            asked |= was != lid.block_open();
+            // The creak as it lifts, the thud and clasp as it lands.
+            match (was_up, lid.openness() > 0.0) {
+                (false, true) => lid_sounds.push(orvale_core::sound::Event::ChestOpen),
+                (true, false) => lid_sounds.push(orvale_core::sound::Event::ChestClose),
+                _ => {}
+            }
+        }
+        for e in lid_sounds {
+            self.play_event(e);
+        }
+        self.lids
+            .retain(|cell, lid| lid.block_open() && self.hud.containers.contains_key(cell));
+        if asked {
+            self.container_look = 1.0;
+        }
+        self.container_look += dt;
+        if self.container_look >= 0.2 {
+            self.container_look = 0.0;
+            let lids = &self.lids;
+            let cells: Vec<([i32; 3], Kind, bool)> = self
+                .hud
+                .containers
+                .iter()
+                .filter(|(cell, _)| near(cell, NEAR))
+                .map(|(cell, c)| {
+                    let busy = match c.kind {
+                        Kind::Furnace => c.burning(),
+                        Kind::Chest => lids.get(cell).is_some_and(|l| l.block_open()),
+                    };
+                    (*cell, c.kind, busy)
+                })
+                .collect();
+            self.container_pending
+                .retain(|cell, _| cells.iter().any(|c| c.0 == *cell));
+            for (cell, _kind, busy) in cells {
+                // The app's collision map does not know a cube's id, so the world thread checks the block: it swaps
+                // only a block of this kind. Asked when the wish changes, and again every few seconds (a chunk
+                // that was not ready, a block placed since).
+                let again = self
+                    .container_pending
+                    .get(&cell)
+                    .is_none_or(|&(was, at)| was != busy || now - at > RESEND);
+                if again {
+                    self.container_pending.insert(cell, (busy, now));
+                    let _ = self.to_world.send(Cmd::SetBlock { cell, busy });
+                }
+            }
+        }
+        // Embers: a few sparks float up out of each burning furnace's flue.
+        let lit: Vec<[i32; 3]> = self
+            .hud
+            .containers
+            .iter()
+            .filter(|(cell, c)| c.burning() && near(cell, EMBER_NEAR))
+            .map(|(cell, _)| *cell)
+            .take(8)
+            .collect();
+        if lit.is_empty() || self.title_showing() {
+            self.ember_owed = 0.0;
+            return;
+        }
+        self.furnace_crackle(dt, &lit, eye, now);
+        self.ember_owed += dt.min(0.1) * EMBERS_PER_SECOND;
+        while self.ember_owed >= 1.0 {
+            self.ember_owed -= 1.0;
+            for (i, cell) in lit.iter().enumerate() {
+                let spin = (now * 977.0) as u32 ^ (i as u32).wrapping_mul(0x9E37_79B9);
+                orvale_core::container_fx::ember(&mut self.character.particles, *cell, spin);
+            }
+        }
+    }
+
+    /// The pop of a burning furnace, every half second or so from one of the lit furnaces near the eye: quieter and
+    /// more to one side the further off and the more sideways it is. Nothing past `CRACKLE_RANGE` blocks.
+    fn furnace_crackle(&mut self, dt: f32, lit: &[[i32; 3]], eye: Vec3, now: f32) {
+        const CRACKLE_RANGE: f32 = 14.0;
+        self.crackle_in -= dt;
+        if self.crackle_in > 0.0 {
+            return;
+        }
+        let h = (now * 1013.0) as u32 ^ (lit.len() as u32).wrapping_mul(0x9E37_79B9);
+        let h = h.wrapping_mul(2_654_435_761);
+        self.crackle_in = 0.25 + (h >> 8 & 0xFF) as f32 / 255.0 * 0.7;
+        let right = self.player.forward().cross(Vec3::Y).normalize_or_zero();
+        let nearest = lit
+            .iter()
+            .map(|c| {
+                let to = Vec3::new(c[0] as f32 + 0.5, c[1] as f32 + 0.5, c[2] as f32 + 0.5) - eye;
+                (to.length(), to)
+            })
+            .filter(|(d, _)| *d < CRACKLE_RANGE)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((d, to)) = nearest {
+            let near = 1.0 - d / CRACKLE_RANGE;
+            self.play_cue(orvale_core::sound::Cue {
+                sound: orvale_core::sound::Sound::Ui(orvale_core::sound::Ui::FurnaceCrackle),
+                gain: near * near * (0.6 + 0.4 * (h & 0xFF) as f32 / 255.0),
+                pan: (to.normalize_or_zero().dot(right) * 0.8).clamp(-0.8, 0.8),
+            });
+        }
+    }
+
+    /// The lids of the chests that are open or swinging: each hinged at the back edge, drawn a hair larger than the
+    /// block's own lid so it covers it in the frames they overlap. World content, so the HUD's hide key leaves them.
+    pub(super) fn chests_draw(&mut self, frame: &mut crate::actor::Frame) {
+        use orvale_core::chest_model as cm;
+        if self.lids.is_empty() || self.title_showing() {
+            return;
+        }
+        let model = self.lid_model.get_or_insert_with(|| {
+            let mut rig = cm::rig();
+            rig.scale *= cm::COVER;
+            crate::actor::Model::new(&rig, &[])
+        });
+        for (cell, lid) in &self.lids {
+            if !lid.drawn() {
+                continue;
+            }
+            let feet = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32, cell[2] as f32 + 0.5);
+            let quarter = self.hud.chest_facing.get(cell).copied().unwrap_or(0);
+            frame.figure(model, &lid.pose(quarter), feet);
+        }
+    }
+
     /// The books over the enchanting tables near the camera: each bobs, turns to face the eye, opens as it comes
     /// near and closes as it leaves. World content, so the HUD's hide key leaves them.
     pub(super) fn tables_draw(&mut self, frame: &mut crate::actor::Frame, now: f32) {
@@ -1732,6 +2164,16 @@ impl App {
                 }
             }
         }
+        // A cactus pricks a body that stands against it (survival only, through Ward and Defense like any hit).
+        let touching =
+            self.cactus_touch && !self.vitals.dead && !self.mode.mode().is_creative() && !settling;
+        if self.cactus_prick.step(touching, dt) {
+            self.hurt(
+                health::warded(orvale_core::cactus::DAMAGE, &t),
+                t.get(Stat::Defense),
+                max,
+            );
+        }
         if self.vitals.dead && self.vitals.dead_for == 0.0 {
             self.notify(
                 orvale_core::notice::Kind::Announcement,
@@ -1748,7 +2190,11 @@ impl App {
             }
         }
         self.hud.vitals = self.vitals;
-        self.hud.edge_flash = (self.hud.edge_flash - dt / EDGE_FLASH).max(0.0);
+        if self.hud.edge_hold > 0.0 {
+            self.hud.edge_hold -= dt;
+        } else {
+            self.hud.edge_flash = (self.hud.edge_flash - dt / EDGE_FLASH).max(0.0);
+        }
         self.hud.cooldowns = orvale_core::sword_ability::ABILITIES
             .iter()
             .zip(self.character.cooldowns)
@@ -2070,7 +2516,10 @@ impl App {
             .filter(|c| !c.done)
             .map(|c| c.current().name.clone());
         if let Some(name) = shot.as_deref() {
-            if name.starts_with("mob_") {
+            if name.starts_with("mob_")
+                || name.starts_with("hud_full")
+                || name.starts_with("hand_hold_oak_bow__bow_s")
+            {
                 self.stage_creatures(name);
             } else if !self.creatures.is_empty() {
                 self.creatures.clear();
@@ -2112,6 +2561,8 @@ impl App {
                         Kind::Sheep => orvale_core::creatures::look::fleece_rgb(fleece),
                         Kind::Zombie => [0x56, 0x64, 0x8C],
                         Kind::Skeleton => [0xE8, 0xE0, 0xCE],
+                        Kind::Hare => [0xA8, 0x84, 0x60],
+                        Kind::Deer => [0x9C, 0x70, 0x52],
                     };
                     self.character.break_burst(Vec3::from(at), rgb);
                 }
@@ -2132,12 +2583,19 @@ impl App {
                 Event::Call { kind, at } => {
                     use orvale_core::creatures::Kind;
                     use orvale_core::sound::Creature as C;
+                    // A hare is nearly silent: only about one call in four is heard.
                     let c = match kind {
-                        Kind::Sheep => C::SheepCall,
-                        Kind::Zombie => C::ZombieGroan,
-                        Kind::Skeleton => C::SkeletonRattle,
+                        Kind::Sheep => Some(C::SheepCall),
+                        Kind::Deer => Some(C::DeerCall),
+                        Kind::Zombie => Some(C::ZombieGroan),
+                        Kind::Skeleton => Some(C::SkeletonRattle),
+                        Kind::Hare => {
+                            ((at[0] * 7.0 + at[2] * 13.0).to_bits() % 4 == 0).then_some(C::HareCall)
+                        }
                     };
-                    self.creature_sound(c, at);
+                    if let Some(c) = c {
+                        self.creature_sound(c, at);
+                    }
                 }
                 Event::Nock { at } => {
                     orvale_core::creatures::fx::nock_glint(&mut self.character.particles, at);
@@ -2206,6 +2664,32 @@ impl App {
         let right = Vec3::new(-fwd.z, 0.0, fwd.x);
         let facing = |a: f32| (yaw + std::f32::consts::PI + a).rem_euclid(std::f32::consts::TAU);
         let base = name.split('+').next().unwrap_or(name);
+        if base == "hud_full" {
+            // Everything on screen at once: a hurt sheep and a hurt zombie, each under its nameplate.
+            if let Some(id) = self.creatures.summon(
+                Kind::Sheep,
+                floor_of(&self.collision, eye + fwd * 11.0 + right * 2.6).to_array(),
+                Fleece::Cream,
+            ) {
+                self.creatures
+                    .pose_for_capture(id, facing(0.7), false, false, 0.0);
+                let _ = self
+                    .creatures
+                    .hit(id, 7.0, (eye - fwd * 2.0).to_array(), true, 0.0);
+            }
+            if let Some(id) = self.creatures.summon(
+                Kind::Zombie,
+                floor_of(&self.collision, eye + fwd * 12.5 + right * -2.4).to_array(),
+                Fleece::Cream,
+            ) {
+                let _ = self
+                    .creatures
+                    .hit(id, 9.0, (eye - fwd * 2.0).to_array(), false, 0.0);
+                self.creatures
+                    .pose_hostile_for_capture(id, facing(0.2), true, 0.0, 0.0);
+            }
+            return;
+        }
         if base == "mob_hostiles" || base == "mob_fight" {
             // (kind, ahead, across, turn, alert, strike, draw)
             let scene: &[(Kind, f32, f32, f32, bool, f32, f32)] = if base == "mob_fight" {
@@ -2246,6 +2730,25 @@ impl App {
                 .arrow_for_capture(bow.to_array(), target.to_array(), 0.14);
             return;
         }
+        if let Some(since) = base
+            .strip_prefix("hand_hold_oak_bow__bow_s")
+            .and_then(|r| r.split_once("_r"))
+            .and_then(|(_, t)| t.parse::<u32>().ok())
+        {
+            // A release filmstrip frame: the arrow loosed `since` hundredths of a second ago, from the nocked arrow
+            // that the hand drew this frame (so it is where the nocked one was).
+            if let (Some((tail, head)), true) = (self.character.bow.nock_world, since > 0) {
+                let f = self.player.forward();
+                self.creatures.release_arrow_for_capture(
+                    tail,
+                    head,
+                    self.player.body.eye(),
+                    [f.x, f.y, f.z],
+                    since as f32 / 100.0,
+                );
+            }
+            return;
+        }
         if base == "mob_bow_side" {
             // The same three draws loosed across the view, so each arrow is seen side-on: its shaft must lie along its
             // path and tip down with the arc.
@@ -2259,6 +2762,108 @@ impl App {
                     start.to_array(),
                     dir.to_array(),
                     flown,
+                );
+            }
+            return;
+        }
+        if base == "mob_skeleton_draw" {
+            // A skeleton's draw through the player's bow stages, left to right, side-on: slack, stage one, stage two
+            // (its stage), and the hold just before it looses. The string and arrow come back with the draw.
+            let full = orvale_core::bow::OAK_BOW.stages[2].at;
+            let at = |i: usize| orvale_core::bow::OAK_BOW.stages[i].at;
+            let draws = [0.0, at(0), at(1), at(1) + 0.2];
+            for (i, d) in draws.iter().enumerate() {
+                let spot = eye + fwd * 4.2 + right * (-3.0 + 2.0 * i as f32);
+                let feet = floor_of(&self.collision, spot);
+                if let Some(id) =
+                    self.creatures
+                        .summon(Kind::Skeleton, feet.to_array(), Fleece::Cream)
+                {
+                    self.creatures.pose_hostile_for_capture(
+                        id,
+                        facing(std::f32::consts::FRAC_PI_2),
+                        true,
+                        0.0,
+                        d / orvale_core::creatures::hostile_draw_time(),
+                    );
+                }
+            }
+            let _ = full;
+            return;
+        }
+        if base == "mob_bow_stuck_close" {
+            // Proof that arrows stay in a body: one zombie close up, side-on, with three arrows in it (the same
+            // `stick_in` a hit uses), their shafts and fletching standing out of its side.
+            let feet = floor_of(&self.collision, eye + fwd * 3.2);
+            if let Some(id) = self
+                .creatures
+                .summon(Kind::Zombie, feet.to_array(), Fleece::Cream)
+            {
+                self.creatures.pose_hostile_for_capture(
+                    id,
+                    facing(std::f32::consts::FRAC_PI_2),
+                    false,
+                    0.0,
+                    0.0,
+                );
+                for (d, lift, side) in [
+                    (right + fwd * 0.3, 0.7_f32, 0.15_f32),
+                    (right - Vec3::Y * 0.2, 0.5, -0.12),
+                    (right + fwd * 0.5 - Vec3::Y * 0.35, 0.85, 0.0),
+                ] {
+                    self.creatures.arrow_in_creature_for_capture(
+                        id,
+                        d.normalize().to_array(),
+                        lift,
+                        side,
+                    );
+                }
+            }
+            return;
+        }
+        if base == "mob_bow_stuck" {
+            // Arrows that struck: three in a zombie's body (they ride with it until it dies), one in a skeleton, and two
+            // fallen ones standing in the ground to be picked up.
+            let feet = floor_of(&self.collision, eye + fwd * 6.0 - right * 1.0);
+            if let Some(id) = self
+                .creatures
+                .summon(Kind::Zombie, feet.to_array(), Fleece::Cream)
+            {
+                self.creatures
+                    .pose_hostile_for_capture(id, facing(0.6), true, 0.0, 0.0);
+                for (d, lift, side) in [
+                    (right + fwd * 0.25, 0.62_f32, 0.12_f32),
+                    (right - Vec3::Y * 0.15, 0.45, -0.15),
+                    (right + fwd * 0.4 - Vec3::Y * 0.3, 0.8, 0.05),
+                ] {
+                    self.creatures.arrow_in_creature_for_capture(
+                        id,
+                        d.normalize().to_array(),
+                        lift,
+                        side,
+                    );
+                }
+            }
+            let feet = floor_of(&self.collision, eye + fwd * 7.5 + right * 2.4);
+            if let Some(id) = self
+                .creatures
+                .summon(Kind::Skeleton, feet.to_array(), Fleece::Cream)
+            {
+                self.creatures
+                    .pose_hostile_for_capture(id, facing(0.0), true, 0.0, 0.0);
+                self.creatures.arrow_in_creature_for_capture(
+                    id,
+                    (-right + fwd * 0.2).normalize().to_array(),
+                    0.62,
+                    0.0,
+                );
+            }
+            for (ahead, across) in [(3.6_f32, 0.6_f32), (4.4, -1.5)] {
+                let at =
+                    floor_of(&self.collision, eye + fwd * ahead + right * across) + Vec3::Y * 0.2;
+                self.creatures.stuck_arrow_for_capture(
+                    at.to_array(),
+                    (fwd - Vec3::Y * 0.9).normalize().to_array(),
                 );
             }
             return;
@@ -2338,17 +2943,32 @@ impl App {
             }
             return;
         }
-        if name == "mob_poses" {
+        if name == "mob_poses" || name == "mob_wild" {
             // The motion poses side by side: a sheep at a run, a zombie and a skeleton flinching, the bow kick, and both
             // hostiles halfway through their fall. (kind, across, hurt, shot, fleeing, dying)
-            let scene: &[(Kind, f32, f32, f32, bool, f32)] = &[
-                (Kind::Sheep, -5.0, 0.6, 0.0, true, 0.0),
-                (Kind::Zombie, -3.0, 1.0, 0.0, false, 0.0),
-                (Kind::Skeleton, -1.0, 0.0, 1.0, false, 0.0),
-                (Kind::Zombie, 1.2, 0.0, 0.0, false, 0.6),
-                (Kind::Skeleton, 3.6, 0.0, 0.0, false, 0.6),
-                (Kind::Sheep, 5.4, 0.0, 0.0, false, 0.6),
+            // `mob_wild`: hares and deer standing, bounding, hurt and fallen, with a sheep for scale.
+            let wild: &[(Kind, f32, f32, f32, bool, f32)] = &[
+                (Kind::Hare, -5.0, 0.0, 0.0, false, 0.0),
+                (Kind::Hare, -3.6, 0.0, 0.0, true, 0.0),
+                (Kind::Hare, -2.2, 0.7, 0.0, false, 0.0),
+                (Kind::Hare, -0.8, 0.0, 0.0, false, 0.6),
+                (Kind::Sheep, 0.6, 0.0, 0.0, false, 0.0),
+                (Kind::Deer, 2.6, 0.0, 0.0, false, 0.0),
+                (Kind::Deer, 5.0, 0.0, 0.0, true, 0.0),
+                (Kind::Deer, 7.4, 0.0, 0.0, false, 0.6),
             ];
+            let scene: &[(Kind, f32, f32, f32, bool, f32)] = if name == "mob_wild" {
+                wild
+            } else {
+                &[
+                    (Kind::Sheep, -5.0, 0.6, 0.0, true, 0.0),
+                    (Kind::Zombie, -3.0, 1.0, 0.0, false, 0.0),
+                    (Kind::Skeleton, -1.0, 0.0, 1.0, false, 0.0),
+                    (Kind::Zombie, 1.2, 0.0, 0.0, false, 0.6),
+                    (Kind::Skeleton, 3.6, 0.0, 0.0, false, 0.6),
+                    (Kind::Sheep, 5.4, 0.0, 0.0, false, 0.6),
+                ]
+            };
             for &(kind, across, hurt, shot, fleeing, dying) in scene {
                 let feet = floor_of(&self.collision, eye + fwd * 7.0 + right * across);
                 if let Some(id) = self.creatures.summon(kind, feet.to_array(), Fleece::Cream) {
@@ -2423,6 +3043,7 @@ impl App {
 
     /// The swing's hit window opened: hit the creature under the crosshair, or with a sword one just in front.
     pub(super) fn creature_strike(&mut self) {
+        use orvale_core::combat_feel as feel;
         use orvale_core::creatures::damage;
         if !creatures_enabled() || !self.mode.mode().can_interact() || self.creatures.is_empty() {
             return;
@@ -2451,11 +3072,15 @@ impl App {
         let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
         let roll = self.creatures.roll();
         let hit = damage::melee(damage::weapon_power(held), &t, roll);
-        let knock = damage::KNOCK + if hit.crit { damage::KNOCK_CRIT } else { 0.0 };
+        let flat = damage::KNOCK + if hit.crit { damage::KNOCK_CRIT } else { 0.0 };
+        let on = self.settings.combat_feel;
+        let knock = self.creatures.get(id).map_or(flat, |c| {
+            feel::knock(on, flat, c.kind, hit.amount, c.kind.def().health)
+        });
         if let Some(s) = self.creatures.hit(id, hit.amount, feet, hit.crit, knock) {
             self.character
                 .attack
-                .hit_stop(orvale_core::combat_moves::HIT_STOP * 0.5);
+                .hit_stop(feel::melee_stop(on, s.crit, s.killed));
             self.on_struck(s);
         }
     }
@@ -2465,6 +3090,43 @@ impl App {
     fn arrow_strike(&mut self, id: u32, damage: f32, knock: f32, crit: bool, from: [f32; 3]) {
         if let Some(s) = self.creatures.hit(id, damage, from, crit, knock) {
             self.on_struck(s);
+        }
+    }
+
+    /// An air slam planted: every creature within `SLAM_REACH` of the landing takes a plain hit (no crit).
+    pub(super) fn creature_slam_hits(&mut self) {
+        use orvale_core::combat_feel as feel;
+        use orvale_core::creatures::damage;
+        if !creatures_enabled() || self.creatures.is_empty() {
+            return;
+        }
+        let feet = self.player.body.feet;
+        let t = orvale_core::stats::totals(&self.profile);
+        let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
+        let hit = damage::melee(damage::weapon_power(held), &t, 1.0);
+        let ids = self.creatures.around(
+            [feet[0], feet[1] + 0.9, feet[2]],
+            [1.0, 0.0],
+            damage::SLAM_REACH,
+            std::f32::consts::PI,
+        );
+        let on = self.settings.combat_feel;
+        for id in ids {
+            let knock = self.creatures.get(id).map_or(damage::KNOCK_ABILITY, |c| {
+                feel::knock(
+                    on,
+                    damage::KNOCK_ABILITY,
+                    c.kind,
+                    hit.amount,
+                    c.kind.def().health,
+                )
+            });
+            if let Some(s) = self.creatures.hit(id, hit.amount, feet, false, knock) {
+                if on {
+                    self.character.attack.hit_stop(feel::STOP_SLAM_HIT);
+                }
+                self.on_struck(s);
+            }
         }
     }
 
@@ -2501,16 +3163,119 @@ impl App {
 
     /// A brief glow at the screen's edges in `rgb`, at `strength` (0 to 1); a stronger one already showing wins.
     /// Nothing when the Screen flash setting is off.
-    pub(super) fn flash_edges(&mut self, rgb: [u8; 3], strength: f32) {
+    pub(super) fn flash_edges(&mut self, rgb: [u8; 3], strength: f32, hold: f32, add: bool) {
         if !self.settings.screen_flash || strength < self.hud.edge_flash {
             return;
         }
         self.hud.edge_flash = strength;
         self.hud.edge_rgb = rgb;
+        self.hud.edge_hold = hold;
+        self.hud.edge_add = add;
     }
 
-    /// A skill level up: a spiral of motes in the skill's colour around the body and a soft glow at the edges.
+    /// Uses up one XP bottle from the selected hotbar key, if that is what it holds: it breaks where the aim meets the
+    /// ground (at most 4 blocks out) in a puff of glass, and 6 to 12 XP of orbs spill out. True when one was used.
+    pub(super) fn bottle_use(&mut self) -> bool {
+        use orvale_core::gameplay::inventory::Stack;
+        const KEY: &str = "orvale:xp_bottle";
+        let held = self
+            .profile
+            .hotbar
+            .selected_stack(&self.profile.inventory)
+            .is_some_and(|s| matches!(s, Stack::Material { key, .. } if *key == KEY));
+        if !held || !self.mode.mode().can_interact() {
+            return false;
+        }
+        if std::mem::replace(&mut self.input.door_held, true) {
+            return true;
+        }
+        if !self.mode.mode().stocks_blocks()
+            && self.profile.inventory.take_material(KEY, 1).is_err()
+        {
+            return false;
+        }
+        self.character.hand.strike();
+        self.player.act_strike = true;
+        let (eye, dir) = self.aim();
+        let (eye, dir) = (Vec3::from_array(eye), Vec3::from_array(dir));
+        let reach = self.aimed.map_or(4.0, |a| {
+            let c = Vec3::new(
+                a.block[0] as f32 + 0.5,
+                a.block[1] as f32 + 1.0,
+                a.block[2] as f32 + 0.5,
+            );
+            (c - eye).length().min(4.0)
+        });
+        let spot = floor_of(&self.collision, eye + dir * reach);
+        let now = self.started.elapsed().as_secs_f32();
+        let amount = 6 + (now.to_bits() % 7) as u64;
+        let values = orvale_core::gameplay::xp::split(amount, 6);
+        self.hud
+            .spawn_orbs(spot + Vec3::Y * 0.4, spot.y, &values, now);
+        self.character
+            .break_burst(spot + Vec3::Y * 0.3, [0xC8, 0xFF, 0xD8]);
+        self.hud.cues.push(orvale_core::sound::Event::BottleShatter);
+        true
+    }
+
+    /// The open furnace gives up the XP its finished items hold once its output slot is emptied: the orbs pop out
+    /// of the furnace and drift to the player.
+    fn furnace_xp(&mut self) {
+        use orvale_core::containers::Process;
+        let Some(pos) = self.hud.container_at else {
+            return;
+        };
+        let Some(c) = self.hud.containers.get_mut(&pos) else {
+            return;
+        };
+        let Some(Process::Smelt { output, .. }) = c.layout().process else {
+            return;
+        };
+        let held = c.smelting.map_or(0, |s| s.xp);
+        if held == 0 || c.slots[output].is_some() {
+            return;
+        }
+        if let Some(s) = c.smelting.as_mut() {
+            s.xp = 0;
+        }
+        let at = Vec3::new(
+            pos[0] as f32 + 0.5,
+            pos[1] as f32 + 1.1,
+            pos[2] as f32 + 0.5,
+        );
+        let now = self.started.elapsed().as_secs_f32();
+        self.drop_xp(at, pos[1] as f32 + 1.0, u64::from(held), now);
+    }
+
+    /// Drops `amount` player XP as orbs at `at`, to settle at height `floor` (`gameplay::xp::split`).
+    pub(super) fn drop_xp(&mut self, at: Vec3, floor: f32, amount: u64, now: f32) {
+        let values = orvale_core::gameplay::xp::split(amount, 8);
+        self.hud.spawn_orbs(at, floor, &values, now);
+    }
+
+    /// A new XP level: a spiral of mint motes round the body and a soft mint glow at the edges (the sound and the toast
+    /// come from the HUD).
+    pub(super) fn xp_level_fx(&mut self) {
+        let t = self.character.time;
+        orvale_core::character_fx::level_up(
+            &mut self.character.particles,
+            self.player.body.feet,
+            crate::hud::xp::MINT,
+            t,
+        );
+        self.flash_edges(crate::hud::xp::MINT, 0.7, 0.0, false);
+    }
+
+    /// A skill level up: a spiral of motes in the skill's colour around the body and a soft glow at the edges, and a
+    /// lump of player XP as orbs round the player.
     pub(super) fn level_up_fx(&mut self, rgb: [u8; 3]) {
+        let feet = Vec3::from_array(self.player.body.feet);
+        let now = self.started.elapsed().as_secs_f32();
+        let amount =
+            orvale_core::gameplay::xp::amount(orvale_core::gameplay::xp::Source::SkillLevel {
+                level: 2,
+            });
+        self.drop_xp(feet + Vec3::Y * 2.2, feet.y, amount, now);
         let t = self.character.time;
         orvale_core::character_fx::level_up(
             &mut self.character.particles,
@@ -2518,7 +3283,7 @@ impl App {
             rgb,
             t,
         );
-        self.flash_edges(rgb, 0.8);
+        self.flash_edges(rgb, 0.8, 0.0, false);
     }
 
     /// What a landed hit gives: the soft knock of wool, and on a kill the drops, the Collection, Combat XP and a puff.
@@ -2528,6 +3293,10 @@ impl App {
         let sound = match (s.kind, s.killed) {
             (Kind::Sheep, false) => C::SheepHurt,
             (Kind::Sheep, true) => C::SheepDeath,
+            (Kind::Hare, false) => C::HareHurt,
+            (Kind::Hare, true) => C::HareDeath,
+            (Kind::Deer, false) => C::DeerHurt,
+            (Kind::Deer, true) => C::DeerDeath,
             (Kind::Zombie, false) => C::ZombieHurt,
             (Kind::Zombie, true) => C::ZombieDeath,
             (Kind::Skeleton, false) => C::SkeletonHurt,
@@ -2543,7 +3312,7 @@ impl App {
         );
         if s.crit {
             orvale_core::character_fx::crit_burst(&mut self.character.particles, s.at);
-            self.flash_edges(orvale_core::theme::GLOW, 0.55);
+            self.flash_edges(CRIT_GLOW, 0.75, 0.12, true);
             self.player.bump(0.3);
         }
         if s.killed {
@@ -2554,6 +3323,47 @@ impl App {
         }
         if s.wool > 0 {
             self.drop_wool(s.at, s.wool);
+        }
+        let meat = if s.kind == Kind::Deer {
+            "orvale:raw_venison"
+        } else {
+            "orvale:raw_rabbit"
+        };
+        for (key, n) in [
+            ("orvale:hide", s.hide),
+            ("orvale:antler", s.antler),
+            (meat, s.meat),
+        ] {
+            if n > 0 {
+                self.drop_item(s.at, key, n);
+            }
+        }
+        {
+            let health = match s.kind {
+                Kind::Sheep | Kind::Hare => 8,
+                Kind::Deer => 12,
+                Kind::Zombie | Kind::Skeleton => 20,
+            };
+            let amount =
+                orvale_core::gameplay::xp::amount(orvale_core::gameplay::xp::Source::Kill {
+                    health,
+                });
+            let at = Vec3::from_array(s.at);
+            let now = self.started.elapsed().as_secs_f32();
+            self.drop_xp(at, at.y - 0.6, amount, now);
+            // A hostile now and then drops an XP bottle (about one kill in twelve).
+            let roll = (at.x.to_bits() ^ at.z.to_bits().rotate_left(11) ^ now.to_bits())
+                .wrapping_mul(2_654_435_761);
+            if s.kind != Kind::Sheep && roll % 12 == 0 {
+                self.hud.spawn(
+                    orvale_core::gameplay::inventory::Stack::Material {
+                        key: "orvale:xp_bottle",
+                        count: 1,
+                    },
+                    floor_of(&self.collision, at),
+                    now,
+                );
+            }
         }
         let combat = orvale_core::buttons::Skill::Combat.index();
         let lv = |xp: u64| {
@@ -2628,6 +3438,13 @@ impl App {
         }
         let t = totals(&self.profile);
         let max = health::max_health(&t);
+        // A raised sword guard takes half the blow and half the push.
+        let guard = if self.character.attack.guarding() && self.sword_held() {
+            0.5
+        } else {
+            1.0
+        };
+        let (amount, knock) = (amount * guard, knock * guard);
         self.hurt(health::warded(amount, &t), t.get(Stat::Defense), max);
         let body = &mut self.player.body;
         let (dx, dz) = (body.feet[0] - from[0], body.feet[2] - from[2]);
@@ -2642,9 +3459,13 @@ impl App {
 
     /// Puts `n` wool on the ground at `at` and counts it for the Wool Collection, as a block's drop is counted.
     fn drop_wool(&mut self, at: [f32; 3], n: u32) {
+        self.drop_item(at, "orvale:wool", n);
+    }
+
+    /// Puts `n` of the material `key` on the ground at `at` and counts it for its Collection, if it has one.
+    fn drop_item(&mut self, at: [f32; 3], key: &'static str, n: u32) {
         use orvale_core::gameplay::inventory::Stack;
         let now = self.started.elapsed().as_secs_f32();
-        let key = "orvale:wool";
         self.hud.spawn(
             Stack::Material { key, count: n },
             floor_of(&self.collision, Vec3::from(at)),
@@ -2701,13 +3522,12 @@ impl App {
             rigs.push(orvale_core::creatures::humanoid::arrow());
             crate::crowd::Crowd::new(&rigs, &orvale_core::creatures::look::glow())
         });
-        let mut figures: Vec<crate::crowd::Figure> = self
-            .creatures
-            .shown()
-            .into_iter()
+        let shown = self.creatures.shown();
+        let mut figures: Vec<crate::crowd::Figure> = shown
+            .iter()
             .map(|s| crate::crowd::Figure {
                 model: s.look.index(),
-                pose: s.pose,
+                pose: s.pose.clone(),
                 feet: Vec3::from(s.feet),
                 flash: s.flash,
                 radius: if s.look.kind.hostile() { 0.4 } else { 0.55 },
@@ -2716,9 +3536,12 @@ impl App {
         figures.extend(
             self.creatures
                 .arrows()
-                .map(|(at, dir)| crate::crowd::Figure {
+                .map(|(at, dir, size)| crate::crowd::Figure {
                     model: arrow_model,
-                    pose: orvale_core::creatures::humanoid::arrow_pose(dir),
+                    pose: terrane_core::anim::Pose {
+                        size,
+                        ..orvale_core::creatures::humanoid::arrow_pose(dir)
+                    },
                     feet: Vec3::from(at),
                     flash: 0.0,
                     radius: 0.0,
@@ -2729,6 +3552,41 @@ impl App {
             collision.ground_under([p.x, p.y + 0.5, p.z])
         });
         self.crowd_drawn = drawn;
+        // A skeleton's string and arrow, drawn as far as its bow is (the same stages as the player's), on its bow arm.
+        let bow_stack = orvale_core::gameplay::inventory::Stack::Gear(
+            orvale_core::gameplay::item::Gear::new(orvale_core::bow::OAK_BOW.key),
+        );
+        for s in &shown {
+            let Some((pull, nocked)) = s.bow else {
+                continue;
+            };
+            let feet = Vec3::from(s.feet);
+            if feet.distance(eye) > 40.0 {
+                continue;
+            }
+            if let Some(model) = crowd.model(s.look.index()) {
+                // The player's own bow, string and nocked arrow, so a skeleton's draw reads exactly like the player's.
+                let arm = model.joints(&s.pose, feet)[terrane_core::anim::ARM_L];
+                let def = &orvale_core::bow::OAK_BOW;
+                let m = crate::hud::model::draw_held_fist(
+                    frame,
+                    &bow_stack,
+                    arm,
+                    Vec3::from(orvale_core::creatures::humanoid::SKELETON_FIST),
+                    model.unit(),
+                    &terrane_core::moves::REST,
+                );
+                let full = ((pull - 1.0) / 0.2).clamp(0.0, 1.0);
+                let pieces = orvale_core::item_forge::bow_string(
+                    &def.look,
+                    orvale_core::bow::FLINT_ARROW.head,
+                    pull,
+                    full,
+                    nocked,
+                );
+                crate::hud::model::draw_nock(frame, m, false, &pieces);
+            }
+        }
     }
 
     /// The health bars and floating numbers over the creatures, for the HUD's egui pass.
@@ -2744,6 +3602,14 @@ impl App {
             .filter_map(|s| {
                 let (alpha, fill) = s.bar?;
                 Some(crate::crowd::Bar {
+                    id: s.id,
+                    max: s.max,
+                    hostile: matches!(
+                        s.look.kind,
+                        orvale_core::creatures::Kind::Zombie
+                            | orvale_core::creatures::Kind::Skeleton
+                    ),
+                    icon: Some(orvale_core::stats::Stat::Health.icon()),
                     at: Vec3::from(s.feet) + Vec3::Y * (s.height + 0.3),
                     fill,
                     alpha,
@@ -2773,4 +3639,33 @@ impl App {
 }
 
 /// Seconds the screen-edge glow of a crit or a level up takes to fade.
-const EDGE_FLASH: f32 = 0.45;
+pub(super) const EDGE_FLASH: f32 = 0.45;
+
+/// The crit's edge glow, added as light: a warm orange-gold that stays warm over grass, sky or stone.
+pub(super) const CRIT_GLOW: [u8; 3] = [0xFF, 0xA0, 0x3C];
+
+/// `TERRANE_RAIN_COLUMNS=off` keeps the weather's sky, fog and wet ground but draws no falling rain or snow, so the
+/// column pass can be benched on its own.
+fn rain_columns_off() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| std::env::var("TERRANE_RAIN_COLUMNS").as_deref() == Ok("off"))
+}
+
+/// Times the steps of one `update_player` and prints a line to stderr for any step over 30 ms, so a rare freeze
+/// in the player span names its step (long-play audit 12 Dec: one 545 ms span). Costs one clock read a step.
+struct SlowLap(std::time::Instant);
+
+impl SlowLap {
+    fn new() -> SlowLap {
+        SlowLap(std::time::Instant::now())
+    }
+
+    fn mark(&mut self, step: &str) {
+        let now = std::time::Instant::now();
+        let ms = (now - self.0).as_secs_f32() * 1000.0;
+        if ms > 30.0 {
+            eprintln!("slow update_player step: {step} took {ms:.0} ms");
+        }
+        self.0 = now;
+    }
+}

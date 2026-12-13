@@ -207,10 +207,6 @@ const BONE: [u8; 3] = [0xE8, 0xE0, 0xCE];
 const BONE_LIGHT: [u8; 3] = [0xF6, 0xF0, 0xE2];
 const BONE_SHADE: [u8; 3] = [0xC4, 0xBA, 0xB4];
 const GAP: [u8; 3] = [0x5E, 0x56, 0x72];
-/// The skeleton's bow is the same item the player holds: its colours come from the bow table.
-const BOW: [u8; 3] = crate::bow::OAK_BOW.look.wood;
-const BOW_DARK: [u8; 3] = crate::bow::OAK_BOW.look.wood_dark;
-const STRING: [u8; 3] = [0xD8, 0xD2, 0xC4];
 /// The sockets glow pale teal (drawn unshaded).
 pub const SOCKET_GLOW: [u8; 3] = [0x9E, 0xE6, 0xDE];
 
@@ -221,6 +217,9 @@ fn bone(x: i16, y: i16, z: i16) -> [u8; 3] {
         _ => BONE,
     }
 }
+
+/// Where a skeleton's bow hand is, in its left arm's model units: the player's bow is held here.
+pub const SKELETON_FIST: [f32; 3] = [4.5, 2.5, 0.5];
 
 /// A skeleton, about 1.95 blocks tall, with its bow.
 pub fn skeleton() -> Rig {
@@ -274,28 +273,8 @@ pub fn skeleton() -> Rig {
         push(&mut c, x0, 6, 0, BONE_SHADE); // hand
         c
     };
-    let mut left = arm(4);
-    for z in -5i16..=5 {
-        let belly = match z.abs() {
-            0 | 1 => 2,
-            2 | 3 => 1,
-            _ => 0,
-        };
-        let y = 6 - belly;
-        push(
-            &mut left,
-            4,
-            y,
-            z,
-            if z.abs() == 5 { BOW_DARK } else { BOW },
-        );
-        if z.abs() <= 4 && z.abs() >= 1 {
-            // The string runs straight between the tips, on the hand's row.
-            if belly > 0 {
-                push(&mut left, 4, 6, z, STRING);
-            }
-        }
-    }
+    let left = arm(4);
+    // The bow is the player's own oak bow, drawn by the app in this hand (`SKELETON_FIST`), with its string and arrow.
     let parts = vec![
         Part {
             joint: TORSO,

@@ -9,8 +9,11 @@
 //! Generic engine code: no game names. Which rig is which, and what the bars say, is the game's.
 
 use crate::actor::{Frame, Model};
+use crate::menu::sprite::{draw_mono_centred, Mono};
 use egui::{Align2, Color32, Pos2, Shape, Stroke, Vec2};
 use glam::{Mat4, Vec3};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use terrane_core::anim::{Pose, Rig};
 
 /// Figures further than this draw with the coarse model, in blocks. `TERRANE_MOB_LOD=<blocks>` moves it (0 draws
@@ -41,6 +44,11 @@ pub struct Crowd {
 }
 
 impl Crowd {
+    /// The near model of figure number `i` (to place things on its joints).
+    pub fn model(&self, i: usize) -> Option<&Model> {
+        self.near.get(i)
+    }
+
     /// Meshes `rigs` (index = model number) at both levels of detail. Voxels in a `glow` colour draw unshaded.
     pub fn new(rigs: &[Rig], glow: &[[u8; 3]]) -> Crowd {
         Crowd {
@@ -131,6 +139,14 @@ pub fn draw(
 /// A health bar over a figure.
 #[derive(Clone, Debug)]
 pub struct Bar {
+    /// The figure's id, so a bar's trail of lost health survives from one frame to the next.
+    pub id: u32,
+    /// Health as a whole number of points, for the segment ticks (one tick every ten points).
+    pub max: f32,
+    /// A hostile bar is red; a passive one is green.
+    pub hostile: bool,
+    /// The heart tab's glyph, when the game has one.
+    pub icon: Option<&'static Mono>,
     /// The point above the head it hangs from.
     pub at: Vec3,
     /// 0 to 1 of the bar full.
@@ -185,18 +201,55 @@ fn chamfer(min: Pos2, max: Pos2, cut: f32) -> Vec<Pos2> {
         .collect()
 }
 
-/// The bar's colours: glass behind, the red fill with a lighter top row, a cream rim, blue-purple shade.
+/// The bar's colours: glass behind, a lighter top row on the fill, a cream rim, blue-purple shade.
 const GLASS: [u8; 3] = [0x22, 0x1E, 0x38];
-const FILL: [u8; 3] = [0xC8, 0x3C, 0x4C];
-const FILL_TOP: [u8; 3] = [0xE8, 0x66, 0x6E];
+const TROUGH: [u8; 3] = [0x2A, 0x1A, 0x2C];
+const RED: ([u8; 3], [u8; 3]) = ([0xC8, 0x3C, 0x4C], [0xE8, 0x66, 0x6E]);
+const GREEN: ([u8; 3], [u8; 3]) = ([0x5E, 0x9E, 0x62], [0x86, 0xC0, 0x7E]);
 const RIM: [u8; 3] = [0xF2, 0xE6, 0xD0];
 const SHADE: [u8; 3] = [0x16, 0x1A, 0x2C];
-const GOLD: [u8; 3] = [0xF7, 0xC0, 0x4A];
 const WHITE: [u8; 3] = [0xF6, 0xF0, 0xE6];
 
+/// Seconds a lost chunk of health stays on the bar before it drains, and the share of the bar it drains per second.
+const GHOST_HOLD: f32 = 0.35;
+const GHOST_DRAIN: f32 = 0.6;
+/// Under this share of health the fill pulses.
+const LOW: f32 = 0.25;
+
+/// Per figure: the fill last frame, the lost chunk's top edge, and the hold left before it drains.
+type Trail = (f32, f32, f32);
+
+thread_local! {
+    static TRAILS: RefCell<HashMap<u32, Trail>> = RefCell::new(HashMap::new());
+}
+
+/// Moves the lost-health trail one frame and returns where its top edge now sits (at or above `fill`).
+fn ghost_of(id: u32, fill: f32, dt: f32, seen: &mut HashMap<u32, Trail>) -> f32 {
+    let (prev, mut ghost, mut hold) =
+        TRAILS.with(|t| t.borrow().get(&id).copied().unwrap_or((fill, fill, 0.0)));
+    if fill < prev - 1e-4 {
+        ghost = ghost.max(prev);
+        hold = GHOST_HOLD;
+    }
+    if fill > ghost {
+        ghost = fill;
+    }
+    if hold > 0.0 {
+        hold -= dt;
+    } else {
+        ghost = (ghost - GHOST_DRAIN * dt).max(fill);
+    }
+    seen.insert(id, (fill, ghost, hold));
+    ghost
+}
+
 /// Draws `bars` and `pops` over the world in the HUD's egui pass. `view_proj` is the camera of the frame drawn.
+///
+/// A bar is the HUD's health row in small: a heart tab and a glass bar with the count printed on it, the name floating
+/// above. The bar is segmented every ten points, a cream chunk trails off after a hit, and the fill pulses when low.
 pub fn overlay_ui(ctx: &egui::Context, view_proj: Mat4, bars: &[Bar], pops: &[Pop]) {
     if bars.is_empty() && pops.is_empty() {
+        TRAILS.with(|t| t.borrow_mut().clear());
         return;
     }
     use crate::menu::look::{display_font, number_font};
@@ -205,60 +258,134 @@ pub fn overlay_ui(ctx: &egui::Context, view_proj: Mat4, bars: &[Bar], pops: &[Po
         egui::Id::unique("crowd-overlay"),
     ));
     let rect = ctx.content_rect();
+    let (dt, now) = ctx.input(|i| (i.unstable_dt.min(0.1), i.time as f32));
+    let mut seen = HashMap::new();
     for b in bars {
+        let fill = b.fill.clamp(0.0, 1.0);
+        // The trail moves even for a bar behind the camera, so it does not jump when the figure turns back.
+        let ghost = ghost_of(b.id, fill, dt, &mut seen);
         let Some((p, depth)) = project(view_proj, rect, b.at) else {
             continue;
         };
         // A bar shrinks a little with distance, but stays readable.
         let k = (10.0 / depth.max(1.0)).clamp(0.55, 1.0);
-        let (w, h) = (92.0 * k, 10.0 * k);
         let a = b.alpha;
-        let min = Pos2::new(p.x - w / 2.0, p.y - h);
-        let max = Pos2::new(p.x + w / 2.0, p.y);
+        let (tab_w, h, bar_w, gap) = (19.0 * k, 15.0 * k, 104.0 * k, 2.0 * k);
+        let x0 = p.x - (tab_w + gap + bar_w) / 2.0;
+        let (top, bottom) = (p.y - h, p.y);
+        let (fill_c, hi_c) = if b.hostile { RED } else { GREEN };
         let cut = 3.0 * k;
-        painter.add(Shape::convex_polygon(
-            chamfer(min + Vec2::new(1.5, 1.5), max + Vec2::new(1.5, 1.5), cut),
-            rgba(SHADE, a * 0.55),
-            Stroke::NONE,
-        ));
-        painter.add(Shape::convex_polygon(
-            chamfer(min, max, cut),
-            rgba(GLASS, a * 0.82),
-            Stroke::new(1.0, rgba(RIM, a * 0.7)),
-        ));
-        let inset = 2.0 * k;
-        let fill_w = (w - 2.0 * inset) * b.fill.clamp(0.0, 1.0);
-        if fill_w > 0.5 {
-            let fmin = Pos2::new(min.x + inset, min.y + inset);
-            let fmax = Pos2::new(min.x + inset + fill_w, max.y - inset);
-            painter.rect_filled(egui::Rect::from_min_max(fmin, fmax), 0.0, rgba(FILL, a));
-            let top =
-                egui::Rect::from_min_max(fmin, Pos2::new(fmax.x, fmin.y + (1.5 * k).max(1.0)));
-            painter.rect_filled(top, 0.0, rgba(FILL_TOP, a));
+        let tab = egui::Rect::from_min_max(Pos2::new(x0, top), Pos2::new(x0 + tab_w, bottom));
+        let panel = egui::Rect::from_min_max(
+            Pos2::new(x0 + tab_w + gap, top),
+            Pos2::new(x0 + tab_w + gap + bar_w, bottom),
+        );
+        for r in [tab, panel] {
+            painter.add(Shape::convex_polygon(
+                chamfer(r.min + Vec2::splat(1.5), r.max + Vec2::splat(1.5), cut),
+                rgba(SHADE, a * 0.5),
+                Stroke::NONE,
+            ));
+            painter.add(Shape::convex_polygon(
+                chamfer(r.min, r.max, cut),
+                rgba(RIM, a * 0.95),
+                Stroke::NONE,
+            ));
+            painter.add(Shape::convex_polygon(
+                chamfer(
+                    r.min + Vec2::splat(1.0),
+                    r.max - Vec2::splat(1.0),
+                    (cut - 1.0).max(1.0),
+                ),
+                rgba(GLASS, a * 0.9),
+                Stroke::NONE,
+            ));
         }
-        let nsize = (12.0 * k).round().max(8.0);
+        if let Some(icon) = b.icon {
+            // A 14 cell glyph at about 0.7 point a cell fills ten points of the tab.
+            draw_mono_centred(
+                &painter,
+                icon,
+                if b.hostile { hi_c } else { hi_c },
+                tab.center(),
+                0.7 * k,
+            );
+        }
+        // The trough, the trail, the fill (pulsing when low), and a tick every ten points.
+        let inset = 3.0 * k;
+        let trough = panel.shrink2(Vec2::new(inset, inset));
+        painter.rect_filled(trough, 0.0, rgba(TROUGH, a));
+        let at = |share: f32| trough.left() + trough.width() * share;
+        if ghost > fill + 0.002 {
+            let r = egui::Rect::from_min_max(
+                Pos2::new(at(fill), trough.top()),
+                Pos2::new(at(ghost), trough.bottom()),
+            );
+            painter.rect_filled(r, 0.0, rgba(RIM, a * 0.85));
+        }
+        if fill > 0.002 {
+            let pulse = if fill < LOW {
+                0.18 * (0.5 + 0.5 * (now * 6.0).sin())
+            } else {
+                0.0
+            };
+            let lift =
+                |c: [u8; 3]| [0, 1, 2].map(|i| (c[i] as f32 + (255.0 - c[i] as f32) * pulse) as u8);
+            let r = egui::Rect::from_min_max(trough.min, Pos2::new(at(fill), trough.bottom()));
+            painter.rect_filled(r, 0.0, rgba(lift(fill_c), a));
+            let line = egui::Rect::from_min_max(
+                trough.min,
+                Pos2::new(r.right(), trough.top() + (1.5 * k).max(1.0)),
+            );
+            painter.rect_filled(line, 0.0, rgba(lift(hi_c), a));
+        }
+        let segs = ((b.max / 10.0).round() as usize).clamp(1, 20);
+        for i in 1..segs {
+            let x = at(i as f32 / segs as f32);
+            let tick = egui::Rect::from_min_max(
+                Pos2::new(x - 0.5, trough.top()),
+                Pos2::new(x + 0.5, trough.bottom()),
+            );
+            painter.rect_filled(tick, 0.0, rgba(SHADE, a * 0.75));
+        }
+        // The count, printed on the bar with a one point outline so it reads on red, green and the trough alike.
+        let size = (7.0 * k).round().max(6.0);
+        let centre = trough.center();
+        for d in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+            painter.text(
+                centre + Vec2::new(d.0, d.1),
+                Align2::CENTER_CENTER,
+                &b.value,
+                number_font(size),
+                rgba(SHADE, a),
+            );
+        }
         painter.text(
-            Pos2::new(p.x, min.y - 2.0 * k) + Vec2::new(1.0, 1.0),
+            centre,
+            Align2::CENTER_CENTER,
+            &b.value,
+            number_font(size),
+            rgba(WHITE, a),
+        );
+        // The name floats over the row, centred, with a soft shadow.
+        let nsize = (13.0 * k).round().max(10.0);
+        let name_at = Pos2::new(p.x, top - 3.0 * k);
+        painter.text(
+            name_at + Vec2::new(1.0, 1.0),
             Align2::CENTER_BOTTOM,
             &b.name,
             display_font(nsize),
-            rgba(SHADE, a * 0.8),
+            rgba(SHADE, a * 0.85),
         );
         painter.text(
-            Pos2::new(p.x, min.y - 2.0 * k),
+            name_at,
             Align2::CENTER_BOTTOM,
             &b.name,
             display_font(nsize),
             rgba(RIM, a),
         );
-        painter.text(
-            Pos2::new(p.x, p.y + 2.0 * k),
-            Align2::CENTER_TOP,
-            &b.value,
-            number_font((10.0 * k).round().max(8.0)),
-            rgba(WHITE, a * 0.9),
-        );
     }
+    TRAILS.with(|t| *t.borrow_mut() = seen);
     // The numbers sit on the foreground layer, over the HUD, so a hit near the top of the screen is never hidden.
     let top = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,

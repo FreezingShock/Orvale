@@ -411,6 +411,10 @@ pub fn page_named(name: &str) -> BookPage {
     Tile::from_key(name).map_or(BookPage::Main, BookPage::Tile)
 }
 
+/// The dark gray "+" before a reward amount (chat palette dark gray, Nate 10 Dec): one value for the milestone tooltip
+/// and the reward pages.
+pub(super) const DARK_PLUS: Color32 = Color32::from_rgb(0x55, 0x55, 0x55);
+
 /// What the views asked for this frame.
 #[derive(Default)]
 struct Nav {
@@ -651,6 +655,8 @@ struct Look {
     big: bool,
     /// A skill's accent hue: a faint tint behind the icon and a thin edge. None for slots that are not skills.
     accent: Option<Rgb>,
+    /// The rarity colour of a Collections slot's item. Drawn only while the slot is unlocked.
+    rarity: Option<Rgb>,
 }
 
 /// A raised bevelled slot: a shadow step, a gradient face, a lit top edge, a shaded foot and an edge that
@@ -673,9 +679,6 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
     );
     let edge = if let Some(c) = l.status {
         lerp(c, theme::GLOW, l.hot)
-    } else if let (true, Some(rar)) = (l.ghost && !l.locked, l.accent) {
-        // A Collections slot's edge is its item's rarity colour.
-        lerp(rar, theme::GLOW, l.hot)
     } else if l.gold {
         lerp(theme::EMBER, theme::GLOW, l.hot)
     } else {
@@ -722,7 +725,17 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
             col(theme::EMBER, 1.0),
         );
     }
-    if let Some(a) = l.accent {
+    if let Some(rar) = l.rarity.filter(|_| l.ghost && !l.locked) {
+        // A Collections slot shows its item's rarity once it is unlocked, in the same look as the Pack's slots.
+        terrane_app::hud::hotbar::paint_rarity(
+            p,
+            face,
+            cut,
+            rar,
+            1.0,
+            terrane_app::hud::hotbar::RARITY_LOOK,
+        );
+    } else if let Some(a) = l.accent {
         // The skill's hue: a faint wash behind the icon, and a thin inset edge in the same hue.
         // The wash follows the slot's bevel, so its corners are cut like the slot's own.
         plate::fill_bevel(p, face.shrink(1.5), cut - 1.0, col(a, 0.12 + 0.08 * l.hot));
@@ -1854,10 +1867,14 @@ fn page_view(
                 ghost: s.ghost,
                 badge: s.badge,
                 status: s.status,
-                accent: collection_rarity(s)
-                    .filter(|_| s.opens_material.is_some())
-                    .map(|r| r.colour())
-                    .or_else(|| wash_of(s.sprite)),
+                // Common shows nothing, as on the hotbar and bag: a grey glow read like a progress bar.
+                rarity: collection_rarity(s)
+                    .filter(|r| {
+                        s.opens_material.is_some()
+                            && *r != orvale_core::gameplay::rarity::Rarity::Common
+                    })
+                    .map(|r| r.colour()),
+                accent: wash_of(s.sprite),
                 ..Look::default()
             };
             let (resp, on) = slot(
@@ -2609,7 +2626,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             a,
         );
         cy += 26.0;
-        let dark_plus = Color32::from_rgb(85, 85, 85);
+        let dark_plus = DARK_PLUS;
         for r in &t.rewards {
             match r {
                 SlotReward::Stat { stat, name, amount } => {
@@ -2737,13 +2754,20 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
                         ..Look::default()
                     },
                 );
+                // A darker well behind the glyph, so the colour sits on a calm ground.
+                plate::fill_bevel(
+                    p,
+                    face.shrink(6.0),
+                    3.0,
+                    Color32::from_rgba_unmultiplied(22, 26, 44, 128),
+                );
                 match act {
                     HudAct::Hub => hud_glyph(p, face.center(), "E05C"),
                     HudAct::Pack => hud_glyph(p, face.center(), "E05E"),
                     HudAct::Pause => hud_glyph(p, face.center(), "E05F"),
                     HudAct::Map => hud_glyph(p, face.center(), "E05D"),
                 }
-                plate::key_badge(
+                plate::key_cap(
                     p,
                     Pos2::new(rect.center().x, rect.bottom() + DROP_BIG + 14.0),
                     key,

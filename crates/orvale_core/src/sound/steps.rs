@@ -208,8 +208,16 @@ impl Footsteps {
     /// The layers over a footfall or a landing: plants at the legs, water at the feet, armour on the body.
     fn layers(&self, g: &Gait, weight: f32, pan: f32, out: &mut Vec<Cue>) {
         if brushes(g.at_feet) {
+            // Fallen leaves and blossom have their own scuff; every other plant is a soft brush.
+            let sound = if super::is_litter(g.at_feet) {
+                Sound::Litter
+            } else if super::is_petals(g.at_feet) {
+                Sound::Petals
+            } else {
+                Sound::Brush
+            };
             out.push(Cue {
-                sound: Sound::Brush,
+                sound,
                 gain: 0.8 * weight,
                 pan,
             });

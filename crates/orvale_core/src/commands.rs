@@ -170,6 +170,14 @@ pub const CREATURES: &[Choice] = &[
         value: "skeleton",
         blurb: "An archer that keeps its distance and shoots",
     },
+    Choice {
+        value: "hare",
+        blurb: "A skittish hare that bolts when you come close",
+    },
+    Choice {
+        value: "deer",
+        blurb: "A shy deer: hide, antlers and venison",
+    },
 ];
 /// Most creatures one `/summon` puts down.
 pub const SUMMON_MAX: u64 = 12;
@@ -189,6 +197,11 @@ const SPEED_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "multiplier",
     kind: Arg::Number,
     optional: true,
+}];
+const XP_ARGS: &[ArgSpec] = &[ArgSpec {
+    name: "levels",
+    kind: Arg::Whole,
+    optional: false,
 }];
 const SEED_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "seed",
@@ -241,6 +254,45 @@ pub const SEASONS: &[Choice] = &[
     Choice {
         value: "winter",
         blurb: "Snow, bare branches, aurora",
+    },
+];
+/// The `/weather` choices.
+pub const WEATHERS: &[Choice] = &[
+    Choice {
+        value: "clear",
+        blurb: "Sun and open sky",
+    },
+    Choice {
+        value: "cloudy",
+        blurb: "Grey and soft, no rain",
+    },
+    Choice {
+        value: "rain",
+        blurb: "A steady, cozy rain",
+    },
+    Choice {
+        value: "storm",
+        blurb: "Heavy rain, wind and thunder",
+    },
+    Choice {
+        value: "snow",
+        blurb: "Falling snow (rain where it never snows)",
+    },
+    Choice {
+        value: "auto",
+        blurb: "Let the seasons choose again",
+    },
+];
+const WEATHER_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "weather",
+        kind: Arg::Choice(WEATHERS),
+        optional: true,
+    },
+    ArgSpec {
+        name: "hours",
+        kind: Arg::Whole,
+        optional: true,
     },
 ];
 const TIME_ARGS: &[ArgSpec] = &[ArgSpec {
@@ -309,6 +361,11 @@ pub const SPECS: &[Spec] = &[
         args: ENCHANT_ARGS,
     },
     Spec {
+        name: "xp",
+        summary: "Set your XP level (the bar right of the hotbar)",
+        args: XP_ARGS,
+    },
+    Spec {
         name: "summon",
         summary: "Put a creature down in front of you",
         args: SUMMON_ARGS,
@@ -332,6 +389,11 @@ pub const SPECS: &[Spec] = &[
         name: "season",
         summary: "Jump to a season (and a day in it, 1 to 24)",
         args: SEASON_ARGS,
+    },
+    Spec {
+        name: "weather",
+        summary: "Show the weather or set it (for some game hours)",
+        args: WEATHER_ARGS,
     },
     Spec {
         name: "clear",
@@ -370,6 +432,12 @@ pub enum Action {
         season: u32,
         day: u32,
     },
+    /// Show the weather (None), give it back to the seasons (`auto`), or hold a kind for some game hours (None:
+    /// until changed).
+    Weather {
+        kind: Option<String>,
+        hours: Option<u32>,
+    },
     /// Move to this world's home point. Nothing happens if none is set.
     Home,
     /// Make the spot the player stands on the home of this world, saved with the world.
@@ -392,6 +460,8 @@ pub enum Action {
         level: Option<u8>,
     },
     ClearEnchants,
+    /// Set the player's XP to the start of this level.
+    XpLevel(u32),
     /// Put `count` creatures of the kind named `kind` down in front of the player.
     Summon {
         kind: String,
@@ -425,6 +495,7 @@ impl Action {
                 | Action::Give { .. }
                 | Action::Enchant { .. }
                 | Action::ClearEnchants
+                | Action::XpLevel(_)
                 | Action::Speed(Some(_))
         )
     }
@@ -471,6 +542,7 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
             prefix: Some(prefix.to_string()),
         },
         ("enchant", [Value::Choice("clear")]) => Action::ClearEnchants,
+        ("xp", [Value::Whole(n)]) if (0..=1000).contains(n) => Action::XpLevel(*n as u32),
         ("enchant", [Value::Choice(e)]) => Action::Enchant {
             enchant: e.to_string(),
             level: None,
@@ -515,6 +587,27 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
         }
         ("season", [Value::Choice(name)]) => season(name, 1)?,
         ("season", [Value::Choice(name), Value::Whole(day)]) => season(name, *day)?,
+        ("weather", []) => Action::Weather {
+            kind: None,
+            hours: None,
+        },
+        ("weather", [Value::Choice(k)]) => Action::Weather {
+            kind: Some(k.to_string()),
+            hours: None,
+        },
+        ("weather", [Value::Choice(k), Value::Whole(h)]) => {
+            if !(1..=240).contains(h) {
+                return Err(Error::Bad {
+                    arg: "hours",
+                    text: h.to_string(),
+                    want: "from 1 to 240".to_string(),
+                });
+            }
+            Action::Weather {
+                kind: Some(k.to_string()),
+                hours: Some(*h as u32),
+            }
+        }
         ("help", []) => Action::Say(help(None)),
         ("help", [Value::Command(name)]) => Action::Say(help(Some(*name))),
         // The table and this match agree; a mismatch is a bug in the table, not in what the player typed.
@@ -838,6 +931,8 @@ mod tests {
             })
         );
         assert_eq!(parse_line("/enchant clear"), Ok(Action::ClearEnchants));
+        assert_eq!(parse_line("/xp 30"), Ok(Action::XpLevel(30)));
+        assert!(Action::XpLevel(3).needs_cheats());
         assert!(parse_line("/enchant keenedge 256").is_err());
         assert!(Action::ClearEnchants.needs_cheats());
         let keen = enchant_choices()

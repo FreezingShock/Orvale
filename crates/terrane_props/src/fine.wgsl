@@ -93,6 +93,9 @@ struct VOut {
     @location(4) @interpolate(flat) cell: f32,
     // The prop's own cell centre, where its shadow and lantern light are looked up.
     @location(5) @interpolate(flat) center: vec3<f32>,
+    // Contact occlusion (0 open to 1 pressed into walls), worked out per vertex from the sides of the cell that a
+    // solid block touches. Interpolated across the face like a block face's corner levels.
+    @location(6) ao: f32,
 };
 
 // pos: x, y, z in 1/QUANT of a block from the prop's block cell, and the face direction 0..5 in w.
@@ -101,6 +104,35 @@ struct VOut {
 // xf: the instance's own placement (Origin::xf). xf.w is 0 for an untransformed prop, so plants keep their exact
 // output; otherwise xf.xy moves it inside its cell, xf.z turns it about the cell's middle, and xf.w scales it, with a
 // negative xf.w mirroring it across x first.
+// Ambient-light colour of a crease: the same blue-purple the block faces darken toward (shader.wgsl AO_SHADE).
+const PROP_AO_SHADE = vec3<f32>(0.52, 0.49, 0.66);
+// How far from a touching block, in blocks, a vertex still feels it, and the share of full darkness a vertex pressed
+// against it takes.
+const CONTACT_REACH = 0.45;
+const CONTACT_MAX = 0.85;
+
+// Contact occlusion of one vertex. `sides` has a bit per side of the cell (+x -x +y -y +z -z) that a solid block
+// touches; `local` is the vertex inside the cell, `face` the face it belongs to. A vertex near a touching side is
+// darkened by how close it is, most when its face looks into that block, less along it, least when it looks away.
+fn contact_ao(sides: u32, local: vec3<f32>, face: u32) -> f32 {
+    let c = clamp(local, vec3<f32>(0.0), vec3<f32>(1.0));
+    var k = 0.0;
+    for (var i = 0u; i < 6u; i = i + 1u) {
+        if ((sides & (1u << i)) == 0u) { continue; }
+        let axis = i >> 1u;
+        let plus = (i & 1u) == 0u;
+        let dist = select(c[axis], 1.0 - c[axis], plus);
+        let t = clamp(1.0 - dist / CONTACT_REACH, 0.0, 1.0);
+        // The face's own axis is face >> 1; its sign is the low bit (0 plus).
+        var w = 0.7;
+        if ((face >> 1u) == axis) {
+            w = select(0.4, 1.0, ((face & 1u) == 0u) == plus);
+        }
+        k = k + t * t * w;
+    }
+    return min(k, 1.0) * CONTACT_MAX;
+}
+
 @vertex
 fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>, @location(4) light: f32) -> VOut {
     var out: VOut;
@@ -141,6 +173,7 @@ fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location
         out.seasonal = 0.0;
         out.cell = 0.0;
         out.center = origin;
+        out.ao = 0.0;
         return out;
     }
     if (s < 1.0) {
@@ -155,6 +188,12 @@ fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location
         let lean = sway * local.y * local.y * 0.16 * gust;
         let step_ = floor(lean * 10.0 + 0.5) / 10.0;
         local = local + vec3<f32>(step_ * 0.8, 0.0, step_ * 0.6);
+        // Gusts sweeping across the field, and bodies pushing it aside, both in steps of a voxel (wind.rs).
+        let hh = local.y * local.y * sway;
+        let touched = touch_push(anchor);
+        let push = wind_lean(anchor, origin4.w) * hh + touched.xz * hh * 0.95;
+        let press = touched.y * sway;
+        local = vec3<f32>(local.x + floor(push.x * 10.0 + 0.5) / 10.0, local.y * (1.0 - 0.38 * press), local.z + floor(push.y * 10.0 + 0.5) / 10.0);
     }
     let world = anchor + local;
     out.clip = g.view_proj * vec4<f32>(world, 1.0);
@@ -162,7 +201,11 @@ fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location
     out.face = pos.w;
     // Baked block light (TERRANE_BLOCK_LIGHT): `light` is (level + 1) / 16, or 0 when not baked. The warm gain
     // matches terrane_app `mesh::lit` (BAKE_GAIN 1.2, warm weights 1.0, 0.74, 0.5), and it only brightens.
-    let level = select(0.0, light * 16.0 - 1.0, light > 0.0) / 15.0;
+    // `light` also carries the occluding sides above 2 (terrane_props `tag`): 2 * a mask of six bits.
+    let sides_mask = u32(floor(light * 0.5));
+    let light_part = light - 2.0 * f32(sides_mask);
+    let level = select(0.0, light_part * 16.0 - 1.0, light_part > 0.0) / 15.0;
+    out.ao = select(0.0, contact_ao(sides_mask, local, pos.w), sides_mask != 0u);
     out.albedo = color.rgb * (vec3<f32>(1.0) + 1.2 * level * vec3<f32>(1.0, 0.74, 0.5));
     out.seasonal = seasonal;
     out.cell = hash21(origin.xz + 7.0);
@@ -176,8 +219,11 @@ fn fs_prop(in: VOut) -> @location(0) vec4<f32> {
     let n = normals[min(in.face, 5u)];
     var albedo = in.albedo;
     if (in.seasonal > 0.5) { albedo = season_albedo(albedo, max(n.y, 0.0), 0.0, in.cell); }
-    let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(n.x) - 0.15 * abs(n.z));
-    let sun = light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * prop_shadow(in.center);
+    // Contact occlusion darkens the ambient light toward blue-purple, never black, and half as much the sun term, as a
+    // block face does. g.env.z is the smooth-lighting switch: off, the occlusion drops out.
+    let occ = mix(vec3<f32>(1.0), PROP_AO_SHADE, in.ao * g.env.z);
+    let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(n.x) - 0.15 * abs(n.z)) * occ;
+    let sun = light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * prop_shadow(in.center) * mix(vec3<f32>(1.0), occ, 0.5);
     var lit = albedo * (ambient + sun + prop_lamps(in.center));
     // A prop standing under the sea (the seabed's rocks and seagrass) takes a little of the water's colour, as it
     // did when the seabed had its own pass. Plants stand on land, above the sea, and are not touched.

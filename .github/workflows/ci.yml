@@ -18,9 +18,12 @@ on:
 permissions:
   contents: read
 
+# A new push cancels the older run of the same pull request. Runs on main are never cancelled: merges land every few
+# minutes, and cancelling each one killed app-macos (the only macOS check) and the cache save on most pushes
+# (12 Dec audit: 75 of 100 recent main runs were cancelled). GitHub still drops older *queued* runs of the group.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -66,10 +69,9 @@ jobs:
         with:
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Test terrane_core (must stay green, no dependencies, no graphics)
-        run: cargo test --release -p terrane_core
-      - name: Test orvale (settings file and version; no graphics)
-        run: cargo test --release -p orvale_core
+      # One cargo run for both crates: the two test sets compile and link side by side instead of one after the other.
+      - name: Test terrane_core (no dependencies, no graphics) and orvale_core (settings file and version)
+        run: cargo test --release -p terrane_core -p orvale_core --locked
       - name: terrane_core has no dependencies
         run: |
           if cargo tree -p terrane_core --edges normal --depth 1 --prefix none | tail -n +2 | grep -q .; then

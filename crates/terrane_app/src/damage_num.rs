@@ -183,7 +183,8 @@ pub fn paint(painter: &Painter, anchor: Pos2, screen_h: f32, n: &Number) {
     let shade = rgba(SHADE, alpha * 0.9);
     let drop = rgba(SHADE, alpha * 0.45);
     painter.add(Shape::Text(
-        TextShape::new(pos + Vec2::new(o, o * 2.0), main.clone(), drop).with_override_text_color(drop),
+        TextShape::new(pos + Vec2::new(o, o * 2.0), main.clone(), drop)
+            .with_override_text_color(drop),
     ));
     for (dx, dy) in [
         (-1.0, 0.0),
@@ -206,7 +207,11 @@ pub fn paint(painter: &Painter, anchor: Pos2, screen_h: f32, n: &Number) {
     let bands = (size.y / band).ceil().max(1.0) as usize;
     for b in 0..bands {
         let y0 = pos.y + b as f32 * band;
-        let y1 = if b + 1 == bands { pos.y + size.y + 2.0 } else { y0 + band };
+        let y1 = if b + 1 == bands {
+            pos.y + size.y + 2.0
+        } else {
+            y0 + band
+        };
         let y = (b as f32 + 0.5) / bands as f32;
         let g = layout(&|i, count| {
             let x = (i as f32 + 0.5) / count as f32;
@@ -231,9 +236,15 @@ pub fn paint(painter: &Painter, anchor: Pos2, screen_h: f32, n: &Number) {
         let top = (pos.y + size.y / 2.0 - side / 2.0).round();
         let fade = alpha * smooth(time / 0.08);
         for (x, x0) in [(pos.x - gap - side, -0.3), (pos.x + size.x + gap, 1.0)] {
-            icon_cells(painter, icon, Pos2::new(x.round(), top), cell, o, fade, |cx, cy| {
-                colour(Kind::Crit, x0 + 0.3 * cx, cy, time)
-            });
+            icon_cells(
+                painter,
+                icon,
+                Pos2::new(x.round(), top),
+                cell,
+                o,
+                fade,
+                |cx, cy| colour(Kind::Crit, x0 + 0.3 * cx, cy, time),
+            );
         }
     }
 }
@@ -267,7 +278,10 @@ fn icon_cells(
         )
     };
     for &(x, y) in &cells {
-        mesh.add_colored_rect(quad(x, y, o, Vec2::new(o, o * 2.0)), rgba(SHADE, alpha * 0.45));
+        mesh.add_colored_rect(
+            quad(x, y, o, Vec2::new(o, o * 2.0)),
+            rgba(SHADE, alpha * 0.45),
+        );
     }
     for &(x, y) in &cells {
         mesh.add_colored_rect(quad(x, y, o, Vec2::ZERO), rgba(SHADE, alpha * 0.9));
@@ -281,11 +295,7 @@ fn icon_cells(
 
 /// A still sheet of every look at several ages, for a capture or a quick look: set `TERRANE_DAMAGE_LAB=1` and any
 /// scene with the HUD shows it. Rows: hit, crit, hurt. Columns: ages across a life.
-pub fn lab(
-    painter: &Painter,
-    screen: Rect,
-    icon: Option<&'static crate::menu::sprite::Mono>,
-) {
+pub fn lab(painter: &Painter, screen: Rect, icon: Option<&'static crate::menu::sprite::Mono>) {
     const AGES: [f32; 8] = [0.02, 0.07, 0.12, 0.22, 0.38, 0.55, 0.72, 0.88];
     let rows: [(Kind, &str, bool); 3] = [
         (Kind::Hit, "27", false),
@@ -294,7 +304,11 @@ pub fn lab(
     ];
     let w = screen.width() / (AGES.len() as f32 + 0.5);
     let h = screen.height() * 0.3;
-    painter.rect_filled(screen, 0.0, Color32::from_rgba_unmultiplied(0x2A, 0x2E, 0x50, 200));
+    painter.rect_filled(
+        screen,
+        0.0,
+        Color32::from_rgba_unmultiplied(0x2A, 0x2E, 0x50, 200),
+    );
     for (r, (kind, text, far)) in rows.iter().enumerate() {
         for (c, age) in AGES.iter().enumerate() {
             let anchor = Pos2::new(

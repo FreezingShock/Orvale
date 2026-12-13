@@ -11,6 +11,14 @@ use std::time::Instant;
 use terrane_ui::glass::Panel;
 
 impl Gpu {
+    /// Writes an in-pass GPU timestamp into the main pass (see `gpu_time::GpuTimer::stamp`). Does nothing when the
+    /// timer is off.
+    fn stamp_main(&self, pass: &mut wgpu::RenderPass<'_>, split: u32) {
+        if let Some(t) = self.timer.as_ref() {
+            t.stamp(pass, split);
+        }
+    }
+
     /// `key` and `light` come from `shadow_matrix`. The sun's depth map is drawn only when the
     /// snapped box moved or a shadow caster changed; otherwise last frame's map is still valid.
     /// Returns the triangle count, or None when no frame could be acquired. With `shot`, the frame
@@ -55,6 +63,11 @@ impl Gpu {
             self.shadow_dirty = false;
             // Pass 1: depth from the sun. Only the two finest levels cast shadows, and only those
             // inside the sun's box are drawn.
+            let timing = self
+                .timer
+                .as_ref()
+                .filter(|t| t.armed())
+                .map(|t| t.render(gpu_time::SHADOW));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shadow"),
                 color_attachments: &[],
@@ -67,7 +80,7 @@ impl Gpu {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: timing,
                 occlusion_query_set: None,
             });
             pass.set_pipeline(&self.shadow_pipeline);
@@ -134,6 +147,7 @@ impl Gpu {
                 Some(_) => self.pool.draw_indirect(&mut pass, OPAQUE),
                 None => self.pool.draw_visible(&mut pass, cpu_frustum, OPAQUE, eye),
             };
+            self.stamp_main(&mut pass, gpu_time::SPLIT_TERRAIN);
             // Leaves after the opaque world, so the holes' early depth tests have something to reject against.
             // Diagnostic: `TERRANE_LEAVES=off` skips this pass, to find which pass owns a seam. Read once.
             static LEAVES_OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -149,6 +163,7 @@ impl Gpu {
                     None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES, eye),
                 };
             }
+            self.stamp_main(&mut pass, gpu_time::SPLIT_LEAVES);
             // Ground plants after the leaves. Their pipeline sets its own bind group, and this pass ends here.
             self.props.write_globals(&self.queue, bytemuck::bytes_of(g));
             self.props.draw(
@@ -171,6 +186,7 @@ impl Gpu {
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
             self.actors.draw_solid(&mut pass);
+            self.stamp_main(&mut pass, gpu_time::SPLIT_PROPS);
             // The sky last, behind everything: its depth test keeps it to the pixels the world left empty.
             // With TERRANE_SKY_HALF the sky is drawn after this pass instead (sky_half.rs).
             if self.sky_half.is_none() {
@@ -231,6 +247,11 @@ impl Gpu {
             self.water.draw(&mut pass, eye, water_frustum, &gate);
         }
         {
+            let timing = self
+                .timer
+                .as_ref()
+                .filter(|t| t.armed())
+                .map(|t| t.render(gpu_time::ACTORS));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main 2"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -251,7 +272,7 @@ impl Gpu {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: timing,
                 occlusion_query_set: None,
             });
             pass.set_bind_group(0, &self.bind, &[]);
@@ -260,8 +281,11 @@ impl Gpu {
             self.actors.draw(&mut pass);
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
-            pass.set_pipeline(&self.snow_pipeline);
-            pass.draw(0..3, 0..1);
+            // Rain and snow: one quad per column of the rain grid (rain.wgsl). Skipped when nothing falls.
+            if self.weather_falling {
+                pass.set_pipeline(&self.snow_pipeline);
+                pass.draw(0..6, 0..crate::rain_grid::COLUMNS);
+            }
             if self.outline_count > 0 {
                 // The dark halo first, then the cream line over it. Both are quads (see `build_outline`).
                 pass.set_vertex_buffer(0, self.outline_buf.slice(..));
@@ -299,6 +323,11 @@ impl Gpu {
         // The first-person hand: its own pass, with the depth cleared, so it draws over the finished world and never
         // clips into a wall. It is lit and fogged like the world (same globals and shadow map).
         if self.actors.has_hand() {
+            let timing = self
+                .timer
+                .as_ref()
+                .filter(|t| t.armed())
+                .map(|t| t.render(gpu_time::HAND));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("hand"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -319,7 +348,7 @@ impl Gpu {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: timing,
                 occlusion_query_set: None,
             });
             pass.set_bind_group(0, &self.bind, &[]);
@@ -329,6 +358,11 @@ impl Gpu {
         // The flat screen shapes (the sprint bar, the crosshair, the item title's plate): after the hand, so the HUD
         // draws over it. Same attachments, with the depth kept.
         if self.actors.has_screen() {
+            let timing = self
+                .timer
+                .as_ref()
+                .filter(|t| t.armed())
+                .map(|t| t.render(gpu_time::SCREEN));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("screen"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -349,7 +383,7 @@ impl Gpu {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: timing,
                 occlusion_query_set: None,
             });
             pass.set_bind_group(0, &self.bind, &[]);

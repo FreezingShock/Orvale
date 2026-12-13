@@ -34,7 +34,7 @@ mod steer;
 
 use look::{Gait, LookKey};
 use terrane_core::anim::Pose;
-use terrane_core::entity::{Body, Drive, Ground, MAX_TICKS, TICK};
+use terrane_core::entity::{ray_box, Body, Drive, Ground, MAX_TICKS, TICK};
 use terrane_core::terrain::Biome;
 
 /// Herds appear when their spot is this close to the player, in blocks (level distance).
@@ -45,6 +45,9 @@ pub const DESPAWN_RANGE: f32 = 80.0;
 pub const FAR: f32 = 32.0;
 /// Most sheep alive at once.
 pub const SHEEP_CAP: usize = 12;
+/// Most hares and most deer alive at once.
+pub const HARE_CAP: usize = 8;
+pub const DEER_CAP: usize = 8;
 /// Most creatures alive at once, of every kind.
 pub const HARD_CAP: usize = 48;
 /// Seconds before a herd that lost members to the player is whole again.
@@ -54,7 +57,7 @@ pub const SPAWN_EVERY: f32 = 1.0;
 /// No herd spawns closer to the world's origin than this (the spawn plaza).
 pub const PLAZA_CLEAR: f32 = 18.0;
 /// Seconds a hit creature cannot be hit again.
-pub const HIT_COOLDOWN: f32 = 0.3;
+pub const HIT_COOLDOWN: f32 = 0.2;
 /// Seconds of the red hit flash.
 pub const FLASH: f32 = 0.22;
 /// Seconds a hit shows as a flinch in the pose (a recoil that eases back).
@@ -104,6 +107,8 @@ pub enum Kind {
     Sheep,
     Zombie,
     Skeleton,
+    Hare,
+    Deer,
 }
 
 /// A kind's fixed numbers.
@@ -119,6 +124,12 @@ pub struct Def {
     pub run: f32,
     /// Combat XP for a kill.
     pub xp: u64,
+    /// A passive kind bolts when the player comes this close (0: it only runs once hit).
+    pub skittish: f32,
+    /// The box a blow or an arrow has to find: wider and taller than the body that collides, so a creature is easy to
+    /// hit. Half width (x and z) and height, from the feet.
+    pub hit_half: f32,
+    pub hit_height: f32,
 }
 
 const SHEEP: Def = Def {
@@ -129,6 +140,9 @@ const SHEEP: Def = Def {
     walk: 1.1,
     run: 3.4,
     xp: 2,
+    skittish: 0.0,
+    hit_half: 0.55,
+    hit_height: 1.5,
 };
 
 const ZOMBIE: Def = Def {
@@ -139,6 +153,9 @@ const ZOMBIE: Def = Def {
     walk: 0.9,
     run: 2.6,
     xp: 8,
+    skittish: 0.0,
+    hit_half: 0.5,
+    hit_height: 2.15,
 };
 
 const SKELETON: Def = Def {
@@ -149,16 +166,55 @@ const SKELETON: Def = Def {
     walk: 1.0,
     run: 1.7,
     xp: 10,
+    skittish: 0.0,
+    hit_half: 0.5,
+    hit_height: 2.15,
+};
+
+/// A hare: small, fragile, and gone the moment a player comes close.
+const HARE: Def = Def {
+    name: "Hare",
+    health: 8.0,
+    half: 0.16,
+    height: 0.4,
+    walk: 1.3,
+    run: 5.6,
+    xp: 1,
+    skittish: 7.0,
+    hit_half: 0.42,
+    hit_height: 0.75,
+};
+
+/// A deer: shy, long-legged, and quick over open ground once it runs.
+const DEER: Def = Def {
+    name: "Deer",
+    health: 40.0,
+    half: 0.38,
+    height: 1.55,
+    walk: 1.3,
+    run: 5.0,
+    xp: 4,
+    skittish: 13.0,
+    hit_half: 0.62,
+    hit_height: 2.2,
 };
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Sheep, Kind::Zombie, Kind::Skeleton];
+    pub const ALL: [Kind; 5] = [
+        Kind::Sheep,
+        Kind::Zombie,
+        Kind::Skeleton,
+        Kind::Hare,
+        Kind::Deer,
+    ];
 
     pub fn def(self) -> &'static Def {
         match self {
             Kind::Sheep => &SHEEP,
             Kind::Zombie => &ZOMBIE,
             Kind::Skeleton => &SKELETON,
+            Kind::Hare => &HARE,
+            Kind::Deer => &DEER,
         }
     }
 
@@ -289,6 +345,20 @@ impl Creature {
         };
         c.bleat_in = 6.0 + c.roll() * 14.0;
         c
+    }
+
+    /// The box a blow, an aim or an arrow tests against: a plain box round the feet, bigger than the body.
+    pub fn hitbox(&self) -> [f32; 6] {
+        let d = self.kind.def();
+        let [x, y, z] = self.body.feet;
+        [
+            x - d.hit_half,
+            y,
+            z - d.hit_half,
+            x + d.hit_half,
+            y + d.hit_height,
+            z + d.hit_half,
+        ]
     }
 
     /// A number in 0..1 from the creature's own stream.
@@ -454,6 +524,10 @@ pub struct Struck {
     pub killed: bool,
     /// Wool a kill drops (shorn sheep drop none).
     pub wool: u32,
+    /// Hide, antlers and raw meat a kill drops (deer and hares).
+    pub hide: u32,
+    pub antler: u32,
+    pub meat: u32,
     /// Combat XP a kill gives.
     pub xp: u64,
     /// The hit was a crit, and the colour of the chips it knocks off (fleece, tunic or bone).
@@ -486,6 +560,14 @@ pub struct Shown {
     pub health: f32,
     pub max: f32,
     pub height: f32,
+    /// A skeleton's bow: how far its string is drawn on the player's scale (0 slack to 1 the bow's last stage) and
+    /// whether an arrow is on it. The app draws the string and arrow from `humanoid::skeleton_string`.
+    pub bow: Option<(f32, bool)>,
+}
+
+/// Seconds a skeleton takes from slack to loosing (its bow's stage plus a short hold).
+pub fn hostile_draw_time() -> f32 {
+    hostile::DRAW
 }
 
 /// A herd in the world: its slot and the ids of its members still alive.
@@ -569,9 +651,12 @@ impl Creatures {
     }
 
     /// Arrows in flight or stuck, as the app draws them: where (between the last two ticks) and which way.
-    pub fn arrows(&self) -> impl Iterator<Item = ([f32; 3], [f32; 3])> + '_ {
+    pub fn arrows(&self) -> impl Iterator<Item = ([f32; 3], [f32; 3], f32)> + '_ {
         let alpha = self.alpha();
-        self.arrows.iter().map(move |a| (a.shown(alpha), a.dir()))
+        self.arrows
+            .iter()
+            .filter(|a| a.age >= a.hide)
+            .map(move |a| (a.shown(alpha), a.shown_dir(), a.shown_size()))
     }
 
     /// The player looses `a` (from `Arrow::fired`). The oldest of the player's arrows goes if too many are out.
@@ -590,6 +675,7 @@ impl Creatures {
         let mut n = 0;
         self.arrows.retain(|a| {
             let near = a.stuck
+                && a.on.is_none()
                 && a.recover
                 && a.is_players()
                 && a.age > 0.25
@@ -718,7 +804,9 @@ impl Creatures {
                         .herd
                         .and_then(|h| centres.iter().find(|e| e.0 == h).map(|e| e.1));
                     c.drive = match c.kind {
-                        Kind::Sheep => sheep::think(c, w, s, herd, step, events),
+                        Kind::Sheep | Kind::Hare | Kind::Deer => {
+                            sheep::think(c, w, s, herd, step, events)
+                        }
                         Kind::Zombie | Kind::Skeleton => {
                             hostile::think(c, w, s, step, arrows, events)
                         }
@@ -780,11 +868,15 @@ impl Creatures {
         }
         // Arrows: fly, stick, or hit the player.
         let player = s.target.then(|| s.player_box());
-        let boxes: Vec<(u32, [f32; 6])> = if self.arrows.iter().any(|a| a.is_players()) {
+        let boxes: Vec<(u32, [f32; 6])> = if self
+            .arrows
+            .iter()
+            .any(|a| a.is_players() && (!a.stuck || a.on.is_some()))
+        {
             self.list
                 .iter()
                 .filter(|c| c.alive())
-                .map(|c| (c.id, c.body.bounds()))
+                .map(|c| (c.id, c.hitbox()))
                 .collect()
         } else {
             Vec::new()
@@ -814,14 +906,13 @@ impl Creatures {
                         from: a.prev,
                         at: a.pos,
                     });
-                    // Half of the arrows that land can be picked up again: this one drops where it hit.
-                    if roll() < crate::bow::SURVIVE {
-                        a.stuck = true;
-                        a.recover = true;
-                        a.age = 0.0;
-                        a.vel = [a.vel[0] * 0.05, -2.0, a.vel[2] * 0.05];
-                    } else {
-                        a.age = f32::INFINITY;
+                    // The arrow stays in the body until the creature dies, then drops to the ground to be picked up.
+                    match boxes.iter().find(|b| b.0 == id) {
+                        Some(&(_, b)) if a.is_players() => {
+                            let yaw = self.list.iter().find(|c| c.id == id).map_or(0.0, |c| c.yaw);
+                            a.stick_in(id, b, yaw)
+                        }
+                        _ => a.age = f32::INFINITY,
                     }
                 }
                 arrow::Flight::Stuck => {
@@ -839,7 +930,14 @@ impl Creatures {
                         [0xEE, 0xE2, 0xCC]
                     },
                 }),
-                arrow::Flight::Resting => {}
+                arrow::Flight::Riding => {
+                    if let Some((id, _)) = a.on {
+                        if let Some(c) = self.list.iter().find(|c| c.id == id) {
+                            a.turn_with(c.yaw);
+                        }
+                    }
+                }
+                arrow::Flight::Resting | arrow::Flight::Dropped => {}
             }
         }
         self.rng = spawn::mix(self.rng);
@@ -908,7 +1006,7 @@ impl Creatures {
         for cx in pcx - r..=pcx + r {
             for cz in pcz - r..=pcz + r {
                 let cell = (cx, cz);
-                if self.count(Kind::Sheep) >= SHEEP_CAP || self.list.len() >= HARD_CAP {
+                if self.list.len() >= HARD_CAP {
                     return;
                 }
                 if self.herds.iter().any(|h| h.slot.cell == cell)
@@ -944,17 +1042,27 @@ impl Creatures {
         let Some(top) = w.surface(x, z) else {
             return Placed::Waiting;
         };
-        if top < SEA_TOP || !grassy(w.biome(x, z)) {
+        let biome = w.biome(x, z);
+        if top < SEA_TOP || !grassy(biome) {
             return Placed::Unfit;
         }
+        let kind = species(slot, biome);
+        if self.count(kind) >= cap_of(kind) {
+            return Placed::Waiting;
+        }
+        let size = match kind {
+            Kind::Hare => slot.size.min(2),
+            Kind::Deer => slot.size.min(3),
+            _ => slot.size,
+        };
         let lost = self
             .rest
             .iter()
             .find(|r| r.0 == slot.cell)
             .map_or(0, |r| r.2);
         let mut members = Vec::new();
-        for i in 0..slot.size.saturating_sub(lost) {
-            if self.count(Kind::Sheep) >= SHEEP_CAP {
+        for i in 0..size.saturating_sub(lost) {
+            if self.count(kind) >= cap_of(kind) {
                 break;
             }
             let o = spawn::offset(slot, i);
@@ -969,7 +1077,7 @@ impl Creatures {
             self.next_id += 1;
             let mut c = Creature::new(
                 id,
-                Kind::Sheep,
+                kind,
                 [fx, t as f32 + 1.0, fz],
                 spawn::fleece(slot, i),
                 self.seed ^ slot.salt,
@@ -1190,6 +1298,48 @@ impl Creatures {
         path
     }
 
+    /// A full-draw arrow of the oak bow loosed `since` seconds ago from the nocked arrow (`tail` and `head`, world
+    /// blocks) toward the point 30 blocks down `dir` from `eye`, as the game's release does (a capture's still frame).
+    pub fn release_arrow_for_capture(
+        &mut self,
+        tail: [f32; 3],
+        head: [f32; 3],
+        eye: [f32; 3],
+        dir: [f32; 3],
+        since: f32,
+    ) {
+        let mid = [
+            (tail[0] + head[0]) * 0.5,
+            (tail[1] + head[1]) * 0.5,
+            (tail[2] + head[2]) * 0.5,
+        ];
+        let g = [
+            eye[0] + dir[0] * 30.0 - mid[0],
+            eye[1] + dir[1] * 30.0 - mid[1],
+            eye[2] + dir[2] * 30.0 - mid[2],
+        ];
+        let n = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt().max(1e-3);
+        let aim = [g[0] / n, g[1] / n, g[2] / n];
+        let shot = crate::bow::shot(
+            &crate::bow::OAK_BOW,
+            &crate::bow::FLINT_ARROW,
+            2,
+            aim,
+            [0.0; 2],
+        );
+        let mut a = arrow::Arrow::fired(shot, shot.damage, mid, crate::bow::FLINT_ARROW.head)
+            .leaving([head[0] - tail[0], head[1] - tail[1], head[2] - tail[2]]);
+        let t = since.max(0.0);
+        for i in 0..3 {
+            a.pos[i] = mid[i] + shot.vel[i] * t;
+        }
+        a.pos[1] -= 0.5 * shot.gravity * t * t;
+        a.vel[1] -= shot.gravity * t;
+        a.prev = a.pos;
+        a.age = t;
+        self.arrows.push(a);
+    }
+
     /// A player's arrow stuck in the ground at `at`, leaning along unit `dir`, waiting to be picked up (a capture).
     pub fn stuck_arrow_for_capture(&mut self, at: [f32; 3], dir: [f32; 3]) {
         let shot = crate::bow::shot(
@@ -1206,12 +1356,48 @@ impl Creatures {
         self.arrows.push(a);
     }
 
+    /// A player's arrow stuck in creature `id`, come in along unit `dir` at `lift` (0 feet to 1 head) and `side`
+    /// (blocks across its body), as a capture shows it.
+    pub fn arrow_in_creature_for_capture(&mut self, id: u32, dir: [f32; 3], lift: f32, side: f32) {
+        let Some(b) = self.get(id).map(|c| c.body.bounds()) else {
+            return;
+        };
+        let mid = [
+            (b[0] + b[3]) * 0.5,
+            b[1] + (b[4] - b[1]) * lift,
+            (b[2] + b[5]) * 0.5,
+        ];
+        let across = [-dir[2], 0.0, dir[0]];
+        let half = (b[3] - b[0]).max(b[5] - b[2]) * 0.5;
+        let at = [
+            mid[0] - dir[0] * half + across[0] * side,
+            mid[1] - dir[1] * half,
+            mid[2] - dir[2] * half + across[2] * side,
+        ];
+        let shot = crate::bow::shot(
+            &crate::bow::OAK_BOW,
+            &crate::bow::FLINT_ARROW,
+            2,
+            dir,
+            [0.0; 2],
+        );
+        let mut a = arrow::Arrow::fired(shot, 0.0, at, crate::bow::FLINT_ARROW.head);
+        let yaw = self.get(id).map_or(0.0, |c| c.yaw);
+        a.stick_in(id, b, yaw);
+        a.prev = a.pos;
+        self.arrows.push(a);
+    }
+
     /// The nearest living creature along the ray (origin, unit `dir`) within `max` blocks, and its distance.
     pub fn aim(&self, origin: [f32; 3], dir: [f32; 3], max: f32) -> Option<(u32, f32)> {
         self.list
             .iter()
             .filter(|c| c.alive())
-            .filter_map(|c| c.body.ray(origin, dir, max).map(|t| (c.id, t)))
+            .filter_map(|c| {
+                ray_box(origin, dir, c.hitbox())
+                    .filter(|&t| t <= max)
+                    .map(|t| (c.id, t))
+            })
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
@@ -1228,12 +1414,12 @@ impl Creatures {
                 let m = c.body.centre();
                 let (dx, dy, dz) = (m[0] - at[0], m[1] - at[1], m[2] - at[2]);
                 let d = (dx * dx + dy * dy + dz * dz).sqrt();
-                let reach = radius + c.body.half;
+                let reach = radius + c.kind.def().hit_half;
                 if d > reach {
                     return None;
                 }
                 let flat = (dx * dx + dz * dz).sqrt();
-                if cone < std::f32::consts::PI && flat > c.body.half {
+                if cone < std::f32::consts::PI && flat > c.kind.def().hit_half {
                     let cos = (dx * fx + dz * fz) / flat;
                     if cos < cone.cos() {
                         return None;
@@ -1268,7 +1454,7 @@ impl Creatures {
         c.stagger = match c.kind {
             Kind::Zombie => STAGGER_ZOMBIE,
             Kind::Skeleton => STAGGER_SKELETON,
-            Kind::Sheep => 0.0,
+            Kind::Sheep | Kind::Hare | Kind::Deer => 0.0,
         };
         if knock > 0.0 {
             let dir = [c.body.feet[0] - from[0], c.body.feet[2] - from[2]];
@@ -1294,14 +1480,29 @@ impl Creatures {
             Kind::Sheep => look::fleece_rgb(c.fleece),
             Kind::Zombie => [0x86, 0x9E, 0x76],
             Kind::Skeleton => [0xE8, 0xE0, 0xCE],
+            Kind::Hare => [0xA8, 0x84, 0x60],
+            Kind::Deer => [0x9C, 0x70, 0x52],
         };
         let killed = c.health <= 0.0;
         let mut wool = 0;
+        let (mut hide, mut antler, mut meat) = (0, 0, 0);
         if killed {
             c.dying = Some(0.0);
             c.health = 0.0;
             if kind == Kind::Sheep && !c.shorn {
                 wool = 1 + (c.roll() < 0.5) as u32;
+            }
+            match kind {
+                Kind::Deer => {
+                    hide = 1 + (c.roll() < 0.5) as u32;
+                    antler = (c.roll() < 0.7) as u32 + (c.roll() < 0.2) as u32;
+                    meat = 1 + (c.roll() * 3.0).min(2.99) as u32;
+                }
+                Kind::Hare => {
+                    hide = (c.roll() < 0.5) as u32;
+                    meat = 1 + (c.roll() < 0.5) as u32;
+                }
+                _ => {}
             }
             if let Some(cell) = c.herd {
                 match self.rest.iter_mut().find(|r| r.0 == cell) {
@@ -1353,6 +1554,9 @@ impl Creatures {
             at,
             killed,
             wool,
+            hide,
+            antler,
+            meat,
             xp: if killed { kind.def().xp } else { 0 },
             crit,
             rgb,
@@ -1415,7 +1619,12 @@ impl Creatures {
                 } else {
                     None
                 };
+                let bow = (c.kind == Kind::Skeleton && c.alive()).then(|| {
+                    let full = crate::bow::OAK_BOW.stages[2].at;
+                    ((c.draw / full).clamp(0.0, 1.0), c.draw > 0.02)
+                });
                 Shown {
+                    bow,
                     id: c.id,
                     look: c.look(),
                     pose: look::pose(c.kind, c.yaw, &gait),
@@ -1435,6 +1644,37 @@ enum Placed {
     Done,
     Waiting,
     Unfit,
+}
+
+/// Most of `kind` alive at once.
+pub fn cap_of(kind: Kind) -> usize {
+    match kind {
+        Kind::Hare => HARE_CAP,
+        Kind::Deer => DEER_CAP,
+        _ => SHEEP_CAP,
+    }
+}
+
+/// What lives in a herd slot: a function of the slot's salt and the biome under it, so the same hillside holds the
+/// same animals whichever way the player comes up to it. Open grass gives hares, forest and high ground deer.
+pub fn species(slot: &spawn::Slot, biome: Biome) -> Kind {
+    let roll = (spawn::mix(slot.salt ^ 0xDEE5_0BAD) % 100) as u32;
+    let (deer, hare) = match biome {
+        Biome::PineForest => (60, 10),
+        Biome::Highland => (45, 15),
+        Biome::Forest => (30, 15),
+        Biome::Autumn => (30, 15),
+        Biome::Steppe => (5, 40),
+        Biome::Meadow => (0, 30),
+        _ => (0, 0),
+    };
+    if roll < deer {
+        Kind::Deer
+    } else if roll < deer + hare {
+        Kind::Hare
+    } else {
+        Kind::Sheep
+    }
 }
 
 /// Biomes with grass for a flock.

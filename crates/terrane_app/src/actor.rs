@@ -121,7 +121,7 @@ impl Model {
         let centre = Vec3::new(0.0, 7.0, 0.5);
         let root = Mat4::from_translation(feet + Vec3::Y * pose.lift)
             * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2 - pose.facing)
-            * Mat4::from_scale(Vec3::new(wide, sq, wide) * self.scale)
+            * Mat4::from_scale(Vec3::new(wide, sq, wide) * self.scale * pose.size.max(0.01))
             * Mat4::from_rotation_x(pose.lean)
             * Mat4::from_rotation_z(-pose.bank)
             * Mat4::from_translation(centre)
@@ -249,6 +249,41 @@ impl Frame {
         let q = [c(-1.0, -1.0), c(1.0, -1.0), c(1.0, 1.0), c(-1.0, 1.0)];
         self.world
             .extend_from_slice(&[q[0], q[2], q[1], q[0], q[3], q[2]]);
+    }
+
+    /// A soft round glow of `radius` blocks facing the eye, strongest in the middle and gone at the rim (a firefly's
+    /// light). Same fade as the shadow blob, in the light's own colour.
+    pub fn halo(&mut self, at: Vec3, eye: Vec3, radius: f32, rgb: [u8; 3], strength: f32) {
+        let a = (strength.clamp(0.0, 1.0) * 255.0) as u8;
+        if a == 0 {
+            return;
+        }
+        let dist = (eye - at).length();
+        let to = (eye - at).normalize_or_zero();
+        if to == Vec3::ZERO {
+            return;
+        }
+        // Cap the size on screen: the glow grows with nearness, so past a point it only widens by a little, and it
+        // fades out when the light is right at the eye (otherwise a near firefly is a big yellow blob).
+        let radius = radius.min(0.04 * dist + 0.08);
+        let a = (a as f32 * (dist / 2.0).clamp(0.0, 1.0)) as u8;
+        if a == 0 {
+            return;
+        }
+        let side = if to.y.abs() < 0.95 { Vec3::Y } else { Vec3::X };
+        let right = to.cross(side).normalize();
+        let up = right.cross(to);
+        let c = |dx: f32, dy: f32| {
+            let w = at + (right * dx + up * dy) * radius;
+            Vert {
+                pos: [w.x, w.y, w.z, SHADOW],
+                nrm: [dx, dy, 0.0],
+                rgba: [rgb[0], rgb[1], rgb[2], a],
+            }
+        };
+        let q = [c(-1.0, -1.0), c(1.0, -1.0), c(1.0, 1.0), c(-1.0, 1.0)];
+        self.world
+            .extend_from_slice(&[q[0], q[1], q[2], q[0], q[2], q[3]]);
     }
 
     /// A cube of edge `size` centred at `c`.

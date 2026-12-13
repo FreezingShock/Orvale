@@ -12,8 +12,9 @@ pub const TRAUMA_DECAY: f32 = 0.85;
 pub const MAX_YAW: f32 = 0.030;
 pub const MAX_PITCH: f32 = 0.022;
 pub const MAX_ROLL: f32 = 0.020;
-/// Sprinting widens the view by this fraction; a fully drawn bow narrows it by `ZOOM_IN`.
-pub const SPRINT_KICK: f32 = 0.055;
+/// The bow narrows the view by `ZOOM_IN` when fully drawn. Sprint widening is main's `snappy_feel` (`SPRINT_FOV` in player.rs), so
+/// this one stays 0 rather than add to it.
+pub const SPRINT_KICK: f32 = 0.0;
 pub const ZOOM_IN: f32 = 0.09;
 /// How fast the view width follows its goal, per second (a bigger number is snappier), and the bob weight's rate.
 pub const FOV_RATE: f32 = 7.0;

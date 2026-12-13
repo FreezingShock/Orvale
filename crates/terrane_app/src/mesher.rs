@@ -55,7 +55,7 @@ pub(crate) struct Built {
     pub(crate) props: Option<Vec<Prop>>,
     /// Block light at each prop's cell, aligned with `props`: `None` when the prop's cell is outside the chunk or
     /// block light is off (then the prop is drawn as before).
-    pub(crate) prop_light: Vec<Option<u8>>,
+    pub(crate) prop_light: Vec<u16>,
 }
 
 /// Threads for a batch: the logical cores less two, between one and `MAX_THREADS`. The environment variable
@@ -151,6 +151,53 @@ fn block_light(world: &Shared, pos: ChunkPos, padded: &[BlockId]) -> Vec<u8> {
 }
 
 /// The block light at a prop's cell, if the cell is in the chunk or its padding.
+/// One tag per prop (`terrane_props::tag`): its baked block light, when that is on, and which sides of its cell touch a
+/// solid block, so the shader can darken a model block where it meets a wall (contact occlusion). Plants stand in air
+/// and are all-open, so only the blocks the game draws as props (a trapdoor, a bed, a sign) are looked at.
+/// `TERRANE_PROP_AO=0` leaves the sides off, to compare.
+fn prop_tags(pos: ChunkPos, props: &[Prop], padded: &[BlockId], light: Option<&[u8]>) -> Vec<u16> {
+    static AO: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let ao = *AO.get_or_init(|| std::env::var("TERRANE_PROP_AO").map_or(true, |v| v.trim() != "0"));
+    if light.is_none() && !ao {
+        return Vec::new();
+    }
+    let (ox, oy, oz) = pos.origin();
+    props
+        .iter()
+        .map(|q| {
+            let baked = light.and_then(|l| prop_level(l, pos, q));
+            let (x, y, z) = (q.x - ox, q.y - oy, q.z - oz);
+            let cs = CS as i32;
+            let mut sides = 0u8;
+            if ao && (0..cs).contains(&x) && (0..cs).contains(&y) && (0..cs).contains(&z) {
+                let at = |dx: i32, dy: i32, dz: i32| {
+                    padded[terrane_core::mesh::pidx(
+                        (x + 1 + dx) as usize,
+                        (y + 1 + dy) as usize,
+                        (z + 1 + dz) as usize,
+                    )]
+                };
+                if terrane_core::block::is_prop_block(at(0, 0, 0)) {
+                    const DIRS: [[i32; 3]; 6] = [
+                        [1, 0, 0],
+                        [-1, 0, 0],
+                        [0, 1, 0],
+                        [0, -1, 0],
+                        [0, 0, 1],
+                        [0, 0, -1],
+                    ];
+                    for (i, d) in DIRS.iter().enumerate() {
+                        if terrane_core::mesh::occludes(at(d[0], d[1], d[2])) {
+                            sides |= 1 << i;
+                        }
+                    }
+                }
+            }
+            terrane_props::tag(baked, sides)
+        })
+        .collect()
+}
+
 fn prop_level(light: &[u8], pos: ChunkPos, q: &Prop) -> Option<u8> {
     let (ox, oy, oz) = pos.origin();
     let (x, y, z) = (q.x - ox, q.y - oy, q.z - oz);
@@ -209,7 +256,7 @@ fn build_one(
         light.as_deref(),
         near,
     );
-    // Indexed leaf quads (TERRANE_LEAF_INDEXED=1): the leaf part keeps four vertices a quad. The pool tells the
+    // Indexed leaf quads (default on, TERRANE_LEAF_INDEXED=0 turns them off): the leaf part keeps four vertices a quad. The pool tells the
     // layouts apart by the vertex count, so a chunk that cannot be expressed this way just stays as it was.
     let fringe_slots = verts.len();
     if crate::leaf_index::enabled() {
@@ -235,10 +282,7 @@ fn build_one(
         let mut props = ground_props(world, pos, &chunk, plants, &padded);
         // The seabed's rocks and seagrass are drawn by the prop layer too, after the plants.
         props.extend(plants.seabed(&seabed::props(world.gen(), pos)));
-        let prop_light = match &light {
-            Some(l) => props.iter().map(|q| prop_level(l, pos, q)).collect(),
-            None => Vec::new(),
-        };
+        let prop_light = prop_tags(pos, &props, &padded, light.as_deref());
         (
             Some(player::Bits::from_chunk(&chunk)),
             Some(props),

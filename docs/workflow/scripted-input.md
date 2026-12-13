@@ -71,10 +71,15 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `chat open\|close` | The chat box, as T and Escape. |
 | `chat type <text>` | Types the text into the open box, spaces and slashes kept. Fails the run if the box is closed. |
 | `chat send` | Sends the open box's line, as Enter does (the box closes). |
+| `sign type <text>` | Types the text into the open sign box's live line (spaces kept). Fails the run if the box is closed. A sign opens its box when it is placed or right-clicked. |
+| `sign enter\|back\|esc` | Enter (next line, or done on the last), Backspace, or Esc (keeps the writing and closes the box). |
+| `expect sign open\|closed` | The sign box is open or closed. |
+| `expect sign_line <i> <text>` | Line `i` (0 to 3) of the sign being written, or of the sign aimed at, says exactly this. |
 | `give <item> <n>` | Puts n of a material in the bag, as a pickup would. Setup for a count check. Item names are the material table's keys, such as `orvale:oak_log`. |
 | `shot <name>` | A PNG named `<name>.png`, taken on this frame. The script waits until it is saved. |
 | `log [label]` | A line of state in the report: whether the Pack, chat and menu are open, the selected hotbar slot, whether the mouse is captured and the held block. |
 | `expect count <item> <n>` | The bag holds exactly n of the item. |
+| `expect count_min <item> <n>` | The bag holds at least n of the item (for results that depend on game time, like smelting). |
 | `expect pack\|chat\|menu\|map open\|closed` | The state of that panel (`map` is the fullscreen world map). |
 | `expect pouch <n>` | The pouch on the open Hearthbook page (Talismans bag or Companions pen) holds exactly n pieces. |
 | `expect side <item\|none>` | The companion at your side (picked in the Companions pen) is `<item>`. |

@@ -74,6 +74,13 @@ pub enum Pattern {
     /// A workbench side (base: planks, accent: the dark corner posts and apron, second accent unused): a saw and a
     /// hammer hang on the planks between two posts, under a dark top apron.
     Workbench = 26,
+    /// A furnace side (base: the stone courses, accent: the iron posts, cap and bars, second accent: the fire): an arched
+    /// mouth with a grate over a fire bed. The fire bed and the mouth's glow light up (with the art's glow byte) when the
+    /// second accent is bright, so one pattern draws the furnace out and lit.
+    Furnace = 27,
+    /// A furnace top (base: unused, accent: the iron plate, second accent: the fire): a plate with a flue slot showing
+    /// the glow.
+    FurnaceTop = 28,
 }
 
 /// How a block looks: its colours, a pattern per face group, and three tuning bytes.

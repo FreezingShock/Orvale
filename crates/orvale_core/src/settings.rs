@@ -124,8 +124,16 @@ pub struct Settings {
     pub bob_amount: f32,
     /// A faint trail behind a sword's blade through the hit of a stroke. Off draws the blade alone.
     pub slash_trail: bool,
+    /// Letting go of the walk keys on the ground stops the body at once. Off keeps the old soft, gliding stop.
+    pub crisp_stop: bool,
+    /// Firmer control in the air and in water, and a shorter slow after a hard landing, a wider view while sprinting, and a
+    /// smooth step up stairs and slabs. Off keeps the old floaty values.
+    pub snappy_feel: bool,
     /// A brief soft glow at the screen's edges on a critical hit and a skill level up. Off keeps the view clear.
     pub screen_flash: bool,
+    /// Hits weigh what they are: hit-stop grows on a crit or a kill, and knockback follows the creature's weight and
+    /// the blow's share of its health. Off keeps the flat 0.025 s stop and the flat push.
+    pub combat_feel: bool,
     /// Scale of the menus and the HUD, 0.75 to 1.5. 1.0 is the normal size.
     pub gui_scale: f32,
     /// Sound levels, 0 to 100 percent. Master scales everything. `effects_volume` is the World slider (blocks, feet,
@@ -199,6 +207,9 @@ pub struct Settings {
     pub minimap_span: u16,
     /// Turn the minimap with the player (facing up) instead of keeping north up.
     pub minimap_rotate: bool,
+    /// Show the info sidebar (dusk countdown, weather, quest, session gains, companion) under the minimap.
+    /// Options > Interface.
+    pub info_side: bool,
     /// Where the shift (sprint) bar sits: 0 in the strip above the vitals row (the default), 1 beside the hotbar's
     /// left end. Options > Interface > Shift bar.
     pub shift_bar: u8,
@@ -232,7 +243,10 @@ impl Default for Settings {
             fov_effects: true,
             bob_amount: 1.0,
             slash_trail: true,
+            crisp_stop: true,
+            snappy_feel: true,
             screen_flash: true,
+            combat_feel: true,
             gui_scale: 1.0,
             master_volume: 80,
             music_volume: 60,
@@ -265,6 +279,7 @@ impl Default for Settings {
             minimap_size: 180,
             minimap_span: 160,
             minimap_rotate: false,
+            info_side: true,
             shift_bar: 0,
             frame_cap: 0,
             battery_saver: false,
@@ -349,8 +364,11 @@ impl Settings {
                 "fov_effects" => s.fov_effects = parse_bool(value).unwrap_or(s.fov_effects),
                 "bob_amount" => s.bob_amount = value.parse().unwrap_or(s.bob_amount),
                 "screen_shake" => s.screen_shake = parse_bool(value).unwrap_or(s.screen_shake),
+                "crisp_stop" => s.crisp_stop = parse_bool(value).unwrap_or(s.crisp_stop),
+                "snappy_feel" => s.snappy_feel = parse_bool(value).unwrap_or(s.snappy_feel),
                 "slash_trail" => s.slash_trail = parse_bool(value).unwrap_or(s.slash_trail),
                 "screen_flash" => s.screen_flash = parse_bool(value).unwrap_or(s.screen_flash),
+                "combat_feel" => s.combat_feel = parse_bool(value).unwrap_or(s.combat_feel),
                 "gui_scale" => s.gui_scale = value.parse().unwrap_or(s.gui_scale),
                 "master_volume" => s.master_volume = value.parse().unwrap_or(s.master_volume),
                 "music_volume" => s.music_volume = value.parse().unwrap_or(s.music_volume),
@@ -379,6 +397,7 @@ impl Settings {
                 "roman_numerals" => {
                     s.roman_numerals = parse_bool(value).unwrap_or(s.roman_numerals)
                 }
+                "info_side" => s.info_side = parse_bool(value).unwrap_or(s.info_side),
                 "minimap_rotate" => {
                     s.minimap_rotate = parse_bool(value).unwrap_or(s.minimap_rotate)
                 }
@@ -407,7 +426,10 @@ impl Settings {
              fov_effects = {}\n\
              bob_amount = {}\n\
              slash_trail = {}\n\
+             crisp_stop = {}\n\
+             snappy_feel = {}\n\
              screen_flash = {}\n\
+             combat_feel = {}\n\
              gui_scale = {}\n\
              master_volume = {}\n\
              music_volume = {}\n\
@@ -439,6 +461,7 @@ impl Settings {
              minimap_size = {}\n\
              minimap_span = {}\n\
              minimap_rotate = {}\n\
+             info_side = {}\n\
              shift_bar = {}\n\
              frame_cap = {}\n\
              battery_saver = {}\n\
@@ -458,7 +481,10 @@ impl Settings {
             self.fov_effects,
             self.bob_amount,
             self.slash_trail,
+            self.crisp_stop,
+            self.snappy_feel,
             self.screen_flash,
+            self.combat_feel,
             self.gui_scale,
             self.master_volume,
             self.music_volume,
@@ -490,6 +516,7 @@ impl Settings {
             self.minimap_size,
             self.minimap_span,
             self.minimap_rotate,
+            self.info_side,
             self.shift_bar,
             self.frame_cap,
             self.battery_saver,
@@ -908,6 +935,26 @@ mod tests {
             (2, true, false)
         );
         assert_eq!(Settings::from_text("frame_cap = 9").clamped().frame_cap, 2);
+    }
+
+    #[test]
+    fn snappy_feel_is_on_by_default_and_round_trips() {
+        assert!(Settings::default().snappy_feel);
+        let off = Settings {
+            snappy_feel: false,
+            ..Settings::default()
+        };
+        assert!(!Settings::from_text(&off.to_text()).snappy_feel);
+    }
+
+    #[test]
+    fn crisp_stop_is_on_by_default_and_round_trips() {
+        assert!(Settings::default().crisp_stop);
+        let off = Settings {
+            crisp_stop: false,
+            ..Settings::default()
+        };
+        assert!(!Settings::from_text(&off.to_text()).crisp_stop);
     }
 
     #[test]

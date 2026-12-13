@@ -248,6 +248,36 @@ fn face_alpha(w: f32) -> f32 {
     ((w - 0.2) / 0.8).clamp(0.0, 1.0)
 }
 
+/// The height a block's menu needs in the shared well (Nate, 13 Dec: the menus were far too big and empty). The chest's
+/// three rows of slots, the furnace's two rows, the anvil's and the enchanting table's gear grid beside a column.
+fn menu_height(hud: &Hud) -> f32 {
+    use orvale_core::containers::Kind;
+    use orvale_core::gameplay::station::Station;
+    if let Some(c) = hud.container_at.and_then(|at| hud.containers.get(&at)) {
+        return match c.kind {
+            Kind::Chest => 240.0,
+            Kind::Furnace => 198.0,
+        };
+    }
+    match hud.station {
+        Some(Station::EnchantingTable) => 320.0,
+        _ => 264.0,
+    }
+}
+
+/// How much taller than the gear face the shared well should be now: the creative grid's size, or the open block
+/// menu's own.
+fn well_target(hud: &Hud) -> f32 {
+    // `TERRANE_MENU_FIT=off` keeps the old full-size well, for a before and after.
+    static FIT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let fit = *FIT.get_or_init(|| std::env::var("TERRANE_MENU_FIT").map_or(true, |v| v != "off"));
+    if hud.station_shown && fit {
+        menu_height(hud) - GEAR_H
+    } else {
+        CREATIVE_EXTRA
+    }
+}
+
 pub fn show(
     ctx: &Context,
     hud: &mut Hud,
@@ -263,7 +293,15 @@ pub fn show(
     // The faces' shares of the room. The sheet grows upward for a taller face, so the bag and hotbar keep their place.
     let w = weights(hud);
     let room = (panel_rect(screen).top() - screen.top() - TOP_CLEAR).max(0.0);
-    let extra = [0.0, BOOK_EXTRA.min(room), CREATIVE_EXTRA.min(room)];
+    // The shared well eases to its content's size (snapping while the Pack is shut, so it opens at the right size).
+    let target = well_target(hud);
+    if hud.pack_motion.hidden() {
+        hud.well_extra = target;
+    } else {
+        let k = 1.0 - (-ctx.input(|i| i.stable_dt).min(0.1) * 14.0).exp();
+        hud.well_extra += (target - hud.well_extra) * k;
+    }
+    let extra = [0.0, BOOK_EXTRA.min(room), hud.well_extra.min(room)];
     let (rect, wells) = faces(base, extra, w);
     let [gear_well, book_well, creative_well] = wells;
     let o = base.min;
@@ -446,6 +484,24 @@ fn face_info(face: Face) -> (&'static str, fn(&Painter, Pos2, f32), &'static str
 /// The title, icon and line for the face in the shared well: the block menu while one is showing, else the creative grid.
 fn well_info(hud: &Hud) -> (&'static str, fn(&Painter, Pos2, f32), &'static str) {
     use orvale_core::gameplay::station::Station;
+    if let (true, Some(c)) = (
+        hud.station_shown,
+        hud.container_at.and_then(|at| hud.containers.get(&at)),
+    ) {
+        use orvale_core::containers::Kind;
+        return match c.kind {
+            Kind::Chest => (
+                "Chest",
+                super::icons::bag,
+                "&7Keep your &ematerials &7here. Gear stays in the bag.",
+            ),
+            Kind::Furnace => (
+                "Furnace",
+                super::icons::flame,
+                "&7Smelt ores into &eingots&7, burning &efuel&7.",
+            ),
+        };
+    }
     match (hud.station_shown, hud.station) {
         (true, Some(st)) => (
             st.title(),

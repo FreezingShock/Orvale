@@ -30,6 +30,24 @@ How water is meshed and drawn. Code: `terrane_core/src/mesh.rs` (`water_quads`, 
   (`FLOW_PERIOD` 4 s) so a current that weakens across space never shears the pattern; flecks thin out and swell crests
   come in as it weakens, so a river runs into a lake or the sea with no line between flowing and still water.
 
+- **Current streaks.** Where the current is on (`fs` > 0) the surface shows thin lanes along the flow (an eighth of a block
+  wide, texel-snapped along the flow), each a short dash of lighter water with a fading tail, its own speed, length and
+  phase, a slow sideways sway; they thin with the current's strength and with distance. Colour is the water's own
+  colour lifted toward pale aqua, not white foam; cascades on ramps and fall faces use the same tint with a little white.
+  Open sea and lakes carry no current (`river_current` is 0 there) so they get none. Coast foam is unchanged.
+  `TERRANE_WATER_STREAKS=off` brings the old white flecks back (`Params.t.w`). Presets `water_river`, `water_river_low`,
+  `water_lake`, `water_ocean` (seed 7); a filmstrip is the same pose shot repeatedly with `TERRANE_CAPTURE_HOLD`.
+
+- **Rain.** While it rains (`g.weather.x` > 0.02) open still water shows the same pixel rings the puddles show
+  (`rain_rings`, now in `atmosphere.wgsl`), only where the rain grid says the sky reaches the surface (none under a roof
+  or tree), thinning with the current and with distance (gone by 60 blocks). The old bead particles on water are no
+  longer thrown. Dry weather costs one uniform branch. `TERRANE_WATER_RAIN=off` brings the beads back (`Params.lens.z`).
+- **One palette.** `WATER_PALE` and `WATER_FOAM` (atmosphere.wgsl) are the tints for streaks, cascades, foam, rain rings
+  and the wet lens, so they read as one water. The body colour (`WATER_SHALLOW`, `WATER_DEEP`, `WATER_ABSORB`) is one set: the surface shows it as is, and underwater
+  fog is the same water from inside (deep and fog colours = 0.6 x the palette, extinction = 0.4 x `WATER_ABSORB`).
+  Crossing the surface changes the light, not the water. `TERRANE_WATER_UNITE=off` (globals `grid.w` bit 5) gives back
+  the old separate underwater constants; the largest change measured is 23/255 on one channel (lavapipe).
+
 ## Flowing water and buckets
 
 - Rules in `terrane_core/src/fluid.rs`. Water resting on something feeds only the sides with the shortest way (within

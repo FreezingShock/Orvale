@@ -85,6 +85,8 @@ impl Input {
             crouch: self.action_held(Action::Down) || self.held(KeyCode::ControlLeft),
             boost: self.held(KeyCode::Tab),
             speed: 1.0,
+            crisp_stop: true,
+            snappy: true,
         }
     }
 }
@@ -124,7 +126,7 @@ impl App {
     pub(super) fn mouse_needed(&self) -> bool {
         self.hud.pack_open
             || self.game.menu_open()
-            || self.chat.open
+            || self.text_box_open()
             || self.sky.panel
             || self.map.full.open
     }
@@ -158,7 +160,7 @@ impl App {
         };
         if event.state != ElementState::Pressed
             || event.repeat
-            || self.chat.open
+            || self.text_box_open()
             || self.map.full.open
             || self.game.listening().is_some()
         {
@@ -434,7 +436,7 @@ impl App {
         }
         // The menu takes the click; egui has already handled it. So do the chat box, the Pack and the sky panel.
         if self.game.menu_open()
-            || self.chat.open
+            || self.text_box_open()
             || self.hud.pack_open
             || self.sky.panel
             || self.map.full.open
@@ -503,7 +505,11 @@ impl App {
     /// Creative pick-block (middle click by default): the aimed block goes into the hand, as Minecraft does it. Only
     /// in Creative, and only while the mouse is captured and no menu is open, the same guards as placing.
     pub(super) fn on_pick_block(&mut self) {
-        if self.game.menu_open() || self.chat.open || self.hud.pack_open || !self.input.grabbed {
+        if self.game.menu_open()
+            || self.text_box_open()
+            || self.hud.pack_open
+            || !self.input.grabbed
+        {
             return;
         }
         if self.mode.mode().stocks_blocks() {
@@ -517,7 +523,7 @@ impl App {
 
     /// Whether the crouch key is held with a block in the selected hotbar key: a right-click then builds on the block
     /// aimed at instead of using it.
-    fn crouching_with_block(&self) -> bool {
+    pub(super) fn crouching_with_block(&self) -> bool {
         self.input.action_held(Action::Down)
             && self
                 .profile
@@ -530,7 +536,11 @@ impl App {
     /// key on the aimed face. Empty hands and items that are not blocks place nothing. The stack is used up by one
     /// when the world confirms the block is down (see `frame`), except in Creative, which builds freely.
     pub(super) fn on_place(&mut self) {
-        if self.game.menu_open() || self.chat.open || self.hud.pack_open || !self.input.grabbed {
+        if self.game.menu_open()
+            || self.text_box_open()
+            || self.hud.pack_open
+            || !self.input.grabbed
+        {
             return;
         }
         // A button under the aim takes the click: it presses, and nothing is placed.
@@ -541,11 +551,15 @@ impl App {
         if self.creature_use() {
             return;
         }
-        // A block with a menu (a crafting table, an anvil) opens it, as a door swings. Crouching with a block in hand
+        // A sign opens its box to be written on.
+        if self.use_sign() {
+            return;
+        }
+        // A block with a menu (a crafting table, an anvil, a chest, a furnace) opens it, as a door swings. Crouching with a block in hand
         // places against it instead, so a block can still be built on one.
         if self.mode.mode().can_interact() && !self.crouching_with_block() {
-            if let Some(id) = self.aimed.map(|a| a.id) {
-                if let Some(grab) = self.hud.use_block(id) {
+            if let Some((id, cell)) = self.aimed.map(|a| (a.id, a.block)) {
+                if let Some(grab) = self.hud.use_block(id, cell) {
                     self.character.hand.strike();
                     self.player.act_strike = true;
                     if let Some(grab) = grab {
@@ -590,6 +604,10 @@ impl App {
                 kind: crate::worker::UseKind::Rest,
                 slot: None,
             });
+            return;
+        }
+        // An XP bottle shatters a few blocks ahead and lets its orbs out.
+        if self.bottle_use() {
             return;
         }
         // A bow is drawn while the button is held, and looses on release.
@@ -690,7 +708,7 @@ impl App {
     /// A click on a HUD button does what its key does. The buttons are not drawn over an open menu, so only the
     /// chat and the switcher (which take their own keys) stop a click here.
     pub(super) fn hud_clicked(&mut self, act: crate::game::HudAct) {
-        if self.chat.open || self.switcher.open || self.game.menu_open() {
+        if self.text_box_open() || self.switcher.open || self.game.menu_open() {
             return;
         }
         match act {

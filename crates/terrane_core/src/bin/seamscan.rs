@@ -199,7 +199,7 @@ fn raster(
                 }
                 let mut depth = t * dot(dir, eye.f);
                 if !legacy() {
-                    depth *= 1.0 + lod::COARSE_PUSH * pos.lod as f32;
+                    depth *= lod::coarse_push(pos.lod as u32, depth);
                 }
                 let i = py * RW + px;
                 if depth >= z[i] {

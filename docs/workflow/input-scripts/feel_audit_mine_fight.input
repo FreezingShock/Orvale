@@ -1,0 +1,45 @@
+wait_ms 4000
+click left 640 466
+wait_ms 15000
+key tap KeyR
+wait 5
+wield orvale:iron_pickaxe
+give orvale:oak_log 6
+give orvale:coal 3
+stand -14.9 55 3.1 0 -0.9
+wait_ms 2500
+shot m01_aim
+mouse down left
+wait_ms 1200
+shot m02_crack_early
+wait_ms 1500
+shot m03_crack_mid
+wait_ms 3000
+shot m04_after
+mouse up left
+wait_ms 800
+shot m05_pickup_flight
+wait_ms 1500
+shot m06_collected
+log mined
+key tap KeyE
+wait_ms 2000
+shot m07_pack
+key tap Escape
+wait_ms 800
+chat open
+chat type /summon zombie
+chat send
+wait_ms 3000
+wield orvale:iron_sword
+wait 3
+shot c01_zombie
+click left
+wait_ms 400
+shot c02_swing
+click left
+wait_ms 400
+shot c03_swing2
+wait_ms 3000
+shot c04_later
+log fight

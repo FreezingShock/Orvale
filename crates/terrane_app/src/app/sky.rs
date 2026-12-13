@@ -216,6 +216,28 @@ impl Sky {
     }
 
     /// Season (0-3) and day (0-based) shown on the panel.
+    /// Whether the sun is up, and the real minutes until it next crosses the horizon. Scans the next day in
+    /// twelve-minute steps of world time, so the answer is good to a fraction of a real minute at normal speed.
+    /// Infinite while the clock is held.
+    pub(crate) fn sun_turn(&self) -> (bool, f32) {
+        let up = self.time.sun_dir(&self.cal)[1] > 0.0;
+        if self.speed <= 0.0 {
+            return (up, f32::INFINITY);
+        }
+        const STEP_HOURS: f64 = 0.2;
+        for i in 1..=120 {
+            let t = WorldTime {
+                days: self.time.days + f64::from(i) * STEP_HOURS / 24.0,
+            };
+            if (t.sun_dir(&self.cal)[1] > 0.0) != up {
+                let day_fraction = f64::from(i) * STEP_HOURS / 24.0;
+                let minutes = day_fraction * self.cal.day_seconds / self.speed / 60.0;
+                return (up, minutes as f32);
+            }
+        }
+        (up, f32::INFINITY)
+    }
+
     fn date(&self) -> (u32, u32) {
         (
             self.time.season(&self.cal),
@@ -251,8 +273,20 @@ impl App {
             .sky
             .watch_biome(dt, || terrain.column(p.x as i32, p.z as i32, 0).biome)
         {
+            self.weather.set_biome(biome);
             self.observe_biome(biome);
         }
+        let sun_y = self.sky.time.sun_dir(&self.sky.cal)[1];
+        self.weather
+            .step(dt, &self.sky.cal, self.seed, self.sky.time, sun_y, running);
+        // The weather drives the one wind field the plants, leaves and rain all read. A capture holds its own wind.
+        if let (Some((heading, strength)), true) =
+            (self.weather.wind_field(), self.capture.is_none())
+        {
+            self.wind.set_heading(heading);
+            self.wind.set_strength(strength);
+        }
+        self.weather_fx(dt);
     }
 
     /// Capture presets for the sky. Each sets the clock before its shot; `+h=<hour>` and `+d=<day of year>`
@@ -283,10 +317,24 @@ impl App {
             "season_winter" | "plants_winter" => Some((3, 12, 13.0)),
             "plants_night" => Some((2, 4, 23.0)),
             "time_panel" => Some((2, 12, 16.8)),
+            "weather_rain" | "weather_storm" | "weather_roof" | "weather_door" | "weather_tree"
+            | "weather_wet" | "weather_cloudy" => Some((0, 12, 14.0)),
+            "weather_snow" => Some((3, 12, 13.0)),
+            "weather_rainbow" => Some((0, 12, 16.5)),
             _ => None,
         };
-        // Every capture holds its clock still; the default is the start of a new world.
+        // Every capture holds its clock still; the default is the start of a new world. The weather holds clear
+        // unless the preset asks (`+wx=rain`, `storm`, `snow`, `cloudy`, `rainbow`, `wet`, or a `weather_*` preset).
         self.sky.frozen = true;
+        self.weather.set_preset(match base {
+            "weather_rain" | "weather_roof" | "weather_door" | "weather_tree" => "rain",
+            "weather_storm" => "storm",
+            "weather_snow" => "snow",
+            "weather_rainbow" => "rainbow",
+            "weather_wet" => "wet",
+            "weather_cloudy" => "cloudy",
+            _ => "clear",
+        });
         self.sky.time = seasons::start();
         if let Some((s, d, h)) = preset {
             self.sky.time = WorldTime::at(&self.sky.cal, s, d, h);
@@ -296,6 +344,9 @@ impl App {
             if part == "night" {
                 self.sky.time = WorldTime::at(&self.sky.cal, 2, 4, 23.0);
             }
+            if let Some(w) = part.strip_prefix("wx=") {
+                self.weather.set_preset(w);
+            }
             if let Some(h) = part.strip_prefix("h=").and_then(|v| v.parse::<f64>().ok()) {
                 self.sky.time.set_hour(h);
             }
@@ -303,6 +354,40 @@ impl App {
                 let hour = self.sky.time.hour();
                 self.sky.time.days = d.floor() + hour / 24.0;
             }
+        }
+        // Wind and touch for a shot: `+wind=<strength>`, `+wt=<wind clock>`, `+push=x_y_z` (a body on the plants) and
+        // `+rattle=x_y_z` (a hit on a tree there). The clock is held, so the shot repeats.
+        self.wind_preview.clear();
+        self.wind_aim = false;
+        let (mut strength, mut clock) = (self.wind.strength(), 12.0);
+        let mut rattle = None;
+        for part in name.split('+').skip(1) {
+            let xyz = |v: &str| -> Option<[f32; 3]> {
+                let n: Vec<f32> = v.split('_').filter_map(|s| s.parse().ok()).collect();
+                (n.len() == 3).then(|| [n[0], n[1], n[2]])
+            };
+            if let Some(v) = part
+                .strip_prefix("wind=")
+                .and_then(|v| v.parse::<f32>().ok())
+            {
+                strength = v;
+            }
+            if let Some(v) = part.strip_prefix("wt=").and_then(|v| v.parse::<f32>().ok()) {
+                clock = v;
+            }
+            if let Some(p) = part.strip_prefix("push=").and_then(xyz) {
+                self.wind_preview.push(p);
+            }
+            if part == "pushaim" {
+                self.wind_aim = true;
+            }
+            if let Some(p) = part.strip_prefix("rattle=").and_then(xyz) {
+                rattle = Some(p);
+            }
+        }
+        self.wind.freeze(strength, clock);
+        if let Some(p) = rattle {
+            self.wind.rattle(p, [74, 140, 52], 1.0);
         }
         self.sky.panel = base == "time_panel";
     }
@@ -834,8 +919,9 @@ mod tests {
     fn globals_match_the_shader_struct() {
         // atmosphere.wgsl's Globals: two mat4 (128 bytes), 12 ring vec4 (192), 16 lamps (256), 11 vec4 (176),
         // then the lantern
-        // occupancy: 256 vec4<u32> (4096) and the grid corner (16).
-        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 4864);
+        // occupancy: 256 vec4<u32> (4096), the grid corner (16), then the wind (16) and the touch bodies and shake
+        // (5 vec4, 80); the weather's three vec4 (48) and the rain grid's 288 vec4<u32> (4608).
+        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 9616);
     }
 
     #[test]

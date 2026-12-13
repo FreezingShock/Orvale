@@ -58,6 +58,8 @@ impl Gpu {
         };
         if timing {
             features |= wgpu::Features::TIMESTAMP_QUERY;
+            // Stamps inside the main pass split it into terrain, leaves, props and sky. Not on every adapter.
+            features |= adapter.features() & wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES;
         }
         let (device, queue) = adapter
             .request_device(
@@ -99,7 +101,9 @@ impl Gpu {
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("terrane"),
-            source: wgpu::ShaderSource::Wgsl(crate::with_atmosphere!("../shader.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                crate::with_atmosphere!("../shader.wgsl", "../rain.wgsl").into(),
+            ),
         });
         startup::mark("shader");
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
@@ -393,12 +397,13 @@ impl Gpu {
                     &pipeline_layout,
                     &shader,
                     &blend_targets,
-                    "snow",
-                    "vs_sky",
-                    "fs_snow",
+                    "weather",
+                    "vs_rain",
+                    "fs_rain",
                     &[],
                     false,
-                    wgpu::CompareFunction::Always,
+                    // The world in front hides the rain behind it; the rain writes no depth.
+                    wgpu::CompareFunction::LessEqual,
                     None,
                 );
                 startup::mark("snow_pipe");
@@ -523,7 +528,9 @@ impl Gpu {
             &layout,
             &std::env::var("TERRANE_GODRAYS").unwrap_or_default(),
             crate::godrays::half_for(&std::env::var("TERRANE_GODRAYS_HALF").unwrap_or_default()),
-            crate::godrays::cover_for(&std::env::var("TERRANE_GODRAYS_COVER").unwrap_or_else(|_| "1".into())),
+            crate::godrays::cover_for(
+                &std::env::var("TERRANE_GODRAYS_COVER").unwrap_or_else(|_| "1".into()),
+            ),
         );
         godrays.set_depth(&device, &depth, config.width, config.height);
         water.resize(&device, &depth, config.width, config.height);
@@ -560,6 +567,7 @@ impl Gpu {
             leaf_pipeline,
             sky_pipeline,
             snow_pipeline,
+            weather_falling: false,
             globals,
             bind,
             shadow_view,
