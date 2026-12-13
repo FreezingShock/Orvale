@@ -20,6 +20,9 @@ key tap Digit1
 wait 5
 click right
 wait_ms 1500
+# Back up and level the view so the whole banner is in frame (the aim view cut its top off).
+stand 0.5 54 -17.5 1.5708 -0.05
+wait_ms 1500
 shot banner_1_placed
 stand 0.5 54 -15.5 1.5708 -0.2
 wait_ms 1500
