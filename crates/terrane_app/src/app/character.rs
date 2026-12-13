@@ -210,9 +210,50 @@ impl App {
                     .clamp(0.0, 1.0);
                 self.trample_under_feet(0.03 + 0.03 * run);
             }
+            if matches!(cue.sound, orvale_core::sound::Sound::Step { .. }) && self.feet_in_puddle() {
+                self.puddle_splash(speed);
+            }
             self.play_cue(*cue);
         }
         self.step_cues = cues;
+    }
+
+    /// Whether the feet stand in a puddle: dry land under open sky (not roofed, not water), where the standing water
+    /// the surface shader draws lies. Footsteps there are watery and splash.
+    pub(super) fn feet_in_puddle(&self) -> bool {
+        let f = self.player.body.feet;
+        if !self.player.body.on_ground || self.player.body.submerged {
+            return false;
+        }
+        let Some((top, water)) = self.rain.top(f[0].floor() as i32, f[2].floor() as i32) else {
+            return false;
+        };
+        // A roof (or a branch) over the feet keeps the rain, and so the puddle, off.
+        !water && top <= f[1] + 0.3 && self.weather.puddle_at(f[0], f[2])
+    }
+
+    /// A step in a puddle: a flat ring of droplets skating out and a few that jump, at the feet.
+    fn puddle_splash(&mut self, speed: f32) {
+        let f = self.player.body.feet;
+        let at = [f[0], f[1] + 0.03, f[2]];
+        let n = 6 + (speed * 0.8) as u32;
+        for k in 0..n {
+            let ang = k as f32 * std::f32::consts::TAU / n as f32 + f[0];
+            let out = 0.6 + 0.12 * speed.min(8.0);
+            self.character.particles.add(
+                terrane_core::particles::Particle::new(
+                    at,
+                    [ang.cos() * out, 0.5 + 0.12 * speed.min(8.0), ang.sin() * out],
+                    0.38,
+                    0.04,
+                    [196, 214, 236],
+                )
+                .gravity(7.0)
+                .drag(3.0)
+                .opacity(0.6)
+                .curve(terrane_core::particles::Curve::Hold),
+            );
+        }
     }
 
     /// The place's sound (`sound::ambient`): asks the world to look around the eye twice a second, and feeds the

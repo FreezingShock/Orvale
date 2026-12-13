@@ -68,6 +68,39 @@ pub(crate) struct Thunder {
     pub(crate) azimuth: f32,
 }
 
+/// Whether the ground at world (x, z) holds a puddle at this level (0 to 1). The same shape the surface shader draws
+/// (`puddle` in shader.wgsl: two scales of value noise on the 1/16 grid), computed on the CPU for footsteps. Pass the
+/// level already reduced by settled snow.
+pub(crate) fn puddle_at(level: f32, x: f32, z: f32) -> bool {
+    if level <= 0.01 {
+        return false;
+    }
+    let (px, pz) = ((x * 16.0).floor() / 16.0, (z * 16.0).floor() / 16.0);
+    let shape = value_noise(px * 0.23 + 3.7, pz * 0.23 + 3.7) * 0.8
+        + value_noise(px * 1.1 + 11.3, pz * 1.1 + 11.3) * 0.2;
+    shape >= 0.80 - 0.30 * level
+}
+
+/// The shader's integer hash (atmosphere.wgsl `apcg`, `ah21`) and its smooth value noise `avn`.
+fn pcg(v: u32) -> u32 {
+    let s = v.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
+    let w = ((s >> ((s >> 28) + 4)) ^ s).wrapping_mul(277_803_737);
+    (w >> 22) ^ w
+}
+fn corner(x: f32, y: f32) -> f32 {
+    let bits = |v: f32| if v.to_bits() == 0x8000_0000 { 0 } else { v.to_bits() };
+    let h = pcg(bits(x) ^ pcg(bits(y).wrapping_add(0x9e37_79b9)));
+    (h >> 8) as f32 / 16_777_216.0
+}
+fn value_noise(x: f32, y: f32) -> f32 {
+    let (ix, iy) = (x.floor(), y.floor());
+    let (fx, fy) = (x - ix, y - iy);
+    let (fx, fy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
+    let a = corner(ix, iy) + (corner(ix + 1.0, iy) - corner(ix, iy)) * fx;
+    let b = corner(ix, iy + 1.0) + (corner(ix + 1.0, iy + 1.0) - corner(ix, iy + 1.0)) * fx;
+    a + (b - a) * fy
+}
+
 /// What a forced kind becomes: snow is rain that the place lets fall as snow.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Forced {
@@ -391,6 +424,11 @@ impl Weather {
     pub(crate) fn wet(&self) -> f32 {
         self.wet
     }
+    /// Standing water at world (x, z) from the sky's side: the puddle level less settled snow. The caller checks
+    /// that the sky reaches the spot (no roof) and that the ground is dry land.
+    pub(crate) fn puddle_at(&self, x: f32, z: f32) -> bool {
+        weather_on() && puddle_at(self.puddle * (1.0 - self.snow_cover), x, z)
+    }
 
     /// The globals' weather slots: `weather` (rain, snow, overcast, wet), `wind` (x, z direction, strength, gust
     /// clock), `wx` (rainbow, snow cover, lightning flash, storm) and `wx2` (bolt azimuth, bolt seed, fog banks,
@@ -649,6 +687,19 @@ mod tests {
         }
         assert!(w.snow > 0.5 && w.rain < 0.05);
         assert!(w.snow_cover > 0.5);
+    }
+
+    #[test]
+    fn puddles_spread_with_the_level_and_vanish_when_dry() {
+        let count = |lvl: f32| {
+            (0..4000)
+                .filter(|i| puddle_at(lvl, (i % 80) as f32 * 0.7 - 20.0, (i / 80) as f32 * 0.7 + 3.0))
+                .count()
+        };
+        assert_eq!(count(0.0), 0);
+        let (small, full) = (count(0.3), count(1.0));
+        assert!(small > 0 && full > small * 2, "small {small}, full {full}");
+        assert!(full < 2600, "puddles must not cover everything: {full} of 4000");
     }
 
     #[test]
