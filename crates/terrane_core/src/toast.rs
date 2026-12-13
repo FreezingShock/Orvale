@@ -33,6 +33,8 @@ pub enum Tone {
     Gain,
     /// Something to watch: a warning or a failure.
     Warn,
+    /// A notice in its own colour (a level-up in its title's colour).
+    Tinted([u8; 3]),
     /// A rare find: a lucky extra drop.
     Rare,
 }

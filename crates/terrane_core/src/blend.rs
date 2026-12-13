@@ -172,6 +172,33 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
             edge[slot] = Some((rank[id as usize], base_of(id)));
         }
     }
+    // The word holds two sources, so a face can draw at most two kinds of spiller. With three or four kinds around it
+    // (a mosaic of stone, gravel, cobble and dirt), keep the two highest-ranked kinds and leave the other edges hard:
+    // a hard edge is plain, where a borrowed source draws the wrong block's colour on that side (13 Dec, Nate).
+    let mut kept: [Option<BlockId>; 2] = [None; 2];
+    let mut order: Vec<(u8, BlockId)> = edge.iter().flatten().map(|&(r, id)| (r, id)).collect();
+    order.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    for (_, id) in order {
+        if kept.contains(&Some(id)) {
+            continue;
+        }
+        if let Some(slot) = kept.iter_mut().find(|k| k.is_none()) {
+            *slot = Some(id);
+        }
+    }
+    for slot in 0..4 {
+        if let Some((_, id)) = edge[slot] {
+            if !kept.contains(&Some(id)) {
+                edge[slot] = None;
+                mask &= !(1 << slot);
+                for (k, &cs) in CORNER_SLOT.iter().enumerate() {
+                    if cs == slot {
+                        mask &= !(1 << (4 + k));
+                    }
+                }
+            }
+        }
+    }
     if mask == 0 {
         return Fringe::NONE;
     }
@@ -399,5 +426,88 @@ mod tests {
         let f = face_fringe(&q, &rank_table(), [4, 4, 4], 0);
         assert_ne!(f.mask, 0);
         assert_eq!(f.from, Block::Path as BlockId);
+    }
+
+    /// Stress: a 14 x 14 layer of seven ground blocks laid out pseudo-randomly. Every named side must draw the block that
+    /// is actually on that side, and every corner the block on its diagonal. Counts the faces that need three or more
+    /// kinds of spiller (the word holds two sources, so the third borrows B).
+    #[test]
+    fn dense_mixed_ground_draws_each_edge_from_its_own_neighbour() {
+        let mut r = vec![0u8; ID_SPACE];
+        let kinds = [
+            (Block::Stone, 1u8),
+            (Block::Gravel, 2),
+            (Block::Cobble, 3),
+            (Block::Sand, 4),
+            (Block::Path, 5),
+            (Block::Dirt, 6),
+            (Block::Grass, 7),
+        ];
+        for (b, k) in kinds {
+            r[b as usize] = k;
+        }
+        let mut seed = 0x2545F491u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 16) as usize
+        };
+        let (mut wrong, mut overloaded, mut faces) = (0, 0, 0);
+        for _round in 0..40 {
+            let mut p = vec![0 as BlockId; P * P * P];
+            for x in 0..P {
+                for z in 0..P {
+                    for y in 0..=4 {
+                        p[pidx(x, y, z)] = kinds[next() % kinds.len()].0 as BlockId;
+                    }
+                }
+            }
+            for x in 2..P - 2 {
+                for z in 2..P - 2 {
+                    let f = top_fringe(&p, &r, x, 4, z);
+                    if f.mask == 0 {
+                        continue;
+                    }
+                    faces += 1;
+                    let at = |dx: isize, dz: isize| {
+                        p[pidx((x as isize + dx) as usize, 4, (z as isize + dz) as usize)]
+                    };
+                    let own = r[at(0, 0) as usize];
+                    let sides = [(1, 0, SIDE_PX, 0), (-1, 0, SIDE_NX, 1), (0, 1, SIDE_PZ, 2), (0, -1, SIDE_NZ, 3)];
+                    let mut kinds_seen = Vec::new();
+                    for (dx, dz, bit, slot) in sides {
+                        let n = at(dx, dz);
+                        assert!(f.mask & bit == 0 || r[n as usize] > own, "mask bit for side {slot} without a spiller");
+                        if f.mask & bit != 0 {
+                            if !kinds_seen.contains(&n) {
+                                kinds_seen.push(n);
+                            }
+                        }
+                    }
+                    let corners = [(1, 1, CORNER_PXPZ), (-1, 1, CORNER_NXPZ), (1, -1, CORNER_PXNZ), (-1, -1, CORNER_NXNZ)];
+                    for (dx, dz, bit) in corners {
+                        let n = at(dx, dz);
+                        if f.mask & bit != 0 && !kinds_seen.contains(&n) {
+                            kinds_seen.push(n);
+                        }
+                    }
+                    if kinds_seen.len() > 2 {
+                        overloaded += 1;
+                    }
+                    for (dx, dz, bit, slot) in sides {
+                        if f.mask & bit != 0 && source(&f, slot) != at(dx, dz) {
+                            wrong += 1;
+                        }
+                    }
+                    let cs = [(1, 1, CORNER_PXPZ, 0), (-1, 1, CORNER_NXPZ, 1), (1, -1, CORNER_PXNZ, 2), (-1, -1, CORNER_NXNZ, 3)];
+                    for (dx, dz, bit, k) in cs {
+                        if f.mask & bit != 0 && source(&f, CORNER_SLOT[k]) != at(dx, dz) {
+                            wrong += 1;
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!("blend stress: {faces} fringed faces, {overloaded} with 3+ spiller kinds, {wrong} edges drawn from the wrong block");
+        assert_eq!(wrong, 0);
     }
 }

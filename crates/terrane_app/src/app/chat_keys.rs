@@ -686,7 +686,6 @@ impl App {
         let line = &self.buttons;
         let crowd_overlay = &self.crowd_overlay;
         let sign_draws = &self.sign_draws;
-        let banner_draws = &self.banner_draws;
         let line_t = self.started.elapsed().as_secs_f32();
         let ui_shown = self.ui_shown.linear();
         let line_show = hud_on || self.capture.is_some();
@@ -851,7 +850,6 @@ impl App {
             }
             {
                 let __t = std::time::Instant::now();
-                crate::sign_view::decals_ui(ctx, line.view_proj, banner_draws);
                 crate::sign_view::world_ui(ctx, line.view_proj, sign_draws);
                 crate::gpu_ab::record_ui("p signs", __t.elapsed().as_secs_f32() * 1e3);
             }
@@ -1068,7 +1066,7 @@ use terrane_core::block::BlockId;
 
 /// Signs farther than this are not drawn on (blocks); the writing fades over the last 4.
 const SIGN_FAR: f32 = 14.0;
-/// Banners farther than this show a plain cloth; the glyph fades over the last 6 blocks.
+/// Banners farther than this show a plain cloth.
 const BANNER_FAR: f32 = 40.0;
 
 impl App {
@@ -1254,10 +1252,10 @@ impl App {
 
     /// The painted banners near the eye, for the HUD's egui pass: the glyph on each cloth that faces the eye with
     /// nothing solid between. The banner whose menu is open shows its live design.
-    /// The paint is part of the world, so it shows with the HUD hidden too. It is drawn over the world in the HUD
-    /// pass, so it is left out while the Pack's glass is up (it would show sharp through the blur).
+    /// The paint is part of the world (drawn as depth-tested boxes, `sign_view::decal_boxes`), so it shows with the
+    /// HUD hidden too.
     pub(super) fn banner_overlay(&self) -> Vec<crate::sign_view::DecalDraw> {
-        if self.title_showing() || self.hud.pack_open || self.game.menu_open() {
+        if self.title_showing() {
             return Vec::new();
         }
         let eye = self.camera_eye();
@@ -1280,19 +1278,17 @@ impl App {
                     cell[2] as f32 + f[2],
                 )
             });
+            // Seen from behind, the cloth hides it; only skip what faces away, to keep the boxes few.
             let step = banner.facing().step();
             let normal = Vec3::new(step[0] as f32, 0.0, step[1] as f32);
-            let face_mid = (corners[0] + corners[2]) * 0.5;
-            if (eye - face_mid).dot(normal) < 0.1
-                || self.blocked_between(eye, face_mid + normal * 0.1, *cell)
-            {
+            if (eye - (corners[0] + corners[2]) * 0.5).dot(normal) < 0.0 {
                 continue;
             }
             out.push(crate::sign_view::DecalDraw {
                 corners,
                 rows: orvale_core::glyphs::glyph(design.glyph),
                 rgb: design.rgb(),
-                alpha: ((BANNER_FAR - dist) / 6.0).clamp(0.0, 1.0),
+                alpha: 1.0,
             });
         }
         out

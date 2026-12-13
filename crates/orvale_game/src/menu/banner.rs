@@ -82,11 +82,11 @@ pub fn show(ctx: &Context, frame: BookFrame, hud: &mut Hud) {
                             state,
                         },
                     );
-                    hud.cues.push(Event::SlotClick);
+                    hud.cues.push(Event::BannerPaint);
                 }
                 Some(Pick::Clear) => {
                     hud.banner_designs.remove(&lower);
-                    hud.cues.push(Event::SlotClick);
+                    hud.cues.push(Event::BannerClear);
                 }
                 Some(Pick::Ink(i)) => {
                     hud.banner_ink = Some(i);
@@ -100,7 +100,7 @@ pub fn show(ctx: &Context, frame: BookFrame, hud: &mut Hud) {
                         hud.banner_at = Some((lower, to));
                         hud.banner_recolour = Some((lower, c));
                     }
-                    hud.cues.push(Event::SlotClick);
+                    hud.cues.push(Event::BannerPaint);
                 }
                 None => {}
             }

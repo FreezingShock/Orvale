@@ -239,6 +239,14 @@ pub(crate) const MAP_LOOK: terrane_core::map::Look = terrane_core::map::Look {
     cloud: [[0xF6, 0xF1, 0xF2], [0xE5, 0xE0, 0xEC], [0xCC, 0xC6, 0xDC]],
 };
 
+/// The world plan for `seed` with the game's spawn, as `start_world` builds it when it is given none.
+pub(crate) fn plan_for(seed: u64) -> Arc<terrane_core::plan::WorldPlan> {
+    Arc::new(terrane_core::plan::WorldPlan::with_spawn(
+        seed,
+        &orvale_core::village::SPAWN,
+    ))
+}
+
 /// Start the world thread for `seed`, and the map thread it feeds. Returns the world's channels and handle, and the
 /// map's link. The map thread is saved and joined by the world thread when it quits.
 pub(crate) fn start_world(
@@ -319,6 +327,14 @@ struct StreamWindow {
 /// more horizon at 2 s. `TERRANE_TELEPORT_FILL=urgency` keeps the old order.
 fn teleport_fill() -> bool {
     std::env::var("TERRANE_TELEPORT_FILL").as_deref() != Ok("urgency")
+}
+
+/// The first view of a world builds like the view after a teleport (`lod::teleport_order`): the ground around the
+/// player, then the coarsest level to the finest, so the whole view is drawn coarse early and sharpens, instead of
+/// growing outward ring by ring with the horizon empty until last. The coverage masks keep a coarse chunk drawn until
+/// its finer ground is on screen, so nothing opens up. `TERRANE_SPAWN_FILL=near` keeps the old nearest-first order.
+fn spawn_fill() -> bool {
+    std::env::var("TERRANE_SPAWN_FILL").as_deref() != Ok("near")
 }
 
 /// A camera step of this many blocks in one message is a teleport (see `teleported`).
@@ -564,12 +580,18 @@ fn worker(
     // The footprints the render side draws with now (empty until the first send). They trail `rings_due` while chunks
     // load, level by level (`lod::staged`).
     let mut rings_shown: Vec<lod::Bounds> = Vec::new();
+    // Coverage masks on (the default, `pool::cover_on`): the ring bounds go out with each new selection, and a chunk that
+    // left the view goes once the wanted chunks over its ground are sent (`ground_drawn`). Off: the old staging.
+    let cover = crate::pool::cover_on();
+    // The footprints of the newest selection, for `ground_drawn`.
+    let mut sel_bounds: Vec<lod::Bounds> = Vec::new();
     // Chunks of the batch being meshed. They are no longer queued and not yet on screen.
     #[allow(unused_assignments)]
     let mut inflight_pos: Vec<ChunkPos> = Vec::new();
     // A single camera step this long is a teleport, not flight: at 300 blocks/s and 25 fps a step is 12 blocks.
     let mut teleported = false;
-    let mut fill_after_jump = false; // after a teleport: build the horizon coarse first (`lod::teleport_order`)
+    let mut motion = Motion::default();
+    let mut fill_after_jump = spawn_fill(); // after a teleport (and for the first view, `spawn_fill`): build the horizon coarse first (`lod::teleport_order`)
     let mut on_screen = false; // the last pass left nothing queued, in flight or stale
     let mut holes: u32 = 0; // see `WorldStats::holes`
                             // False until the first view is fully on screen. Then the build order is coarse-first beyond `NEAR_BLOCKS`, so a
@@ -714,6 +736,9 @@ fn worker(
                 Cmd::Camera(p) => {
                     if (0..3).any(|a| (p[a] - cam[a]).abs() >= TELEPORT_STEP) {
                         teleported = true;
+                        motion = Motion::default();
+                    } else {
+                        motion.saw(p);
                     }
                     cam = p;
                     if lab_wet_pending {
@@ -983,6 +1008,7 @@ fn worker(
                 .filter(|p| limit.contains_chunk(*p))
                 .collect();
             let bounds = hold.bounds(view.0);
+            sel_bounds = bounds.clone();
             // A jump: the new finest ring barely meets the one on screen. Nothing on screen stands for the new ground,
             // so the old chunks leave at once and the new ring's bounds go out now. Waiting would draw the old
             // chunks against bounds that no longer describe them (coarse meshes beside the player, a dither ghost).
@@ -1044,6 +1070,13 @@ fn worker(
                 .copied()
                 .filter(|p| masks.get(p) != Some(&lod::open_faces(&wanted, *p)) || card_flip(p))
                 .collect();
+            if stream_log && !changed.is_empty() {
+                let walls = changed
+                    .iter()
+                    .filter(|p| masks.get(*p) != Some(&lod::open_faces(&wanted, **p)))
+                    .count();
+                eprintln!("stream remesh: {} walls, {} cards", walls, changed.len() - walls);
+            }
             for p in changed {
                 sent.remove(&p);
             }
@@ -1062,9 +1095,13 @@ fn worker(
                 })
             } else if settled {
                 let levels = view.1;
-                lod::urgency_order((cam[0], cam[1], cam[2]), pending, |p| {
-                    ground_is_bare(p, &masks, levels)
-                })
+                let ahead = motion.ahead();
+                lod::urgency_order_ahead(
+                    (cam[0], cam[1], cam[2]),
+                    pending,
+                    |p| ground_is_bare(p, &masks, levels),
+                    ahead,
+                )
             } else {
                 lod::load_order_within((cam[0], cam[1], cam[2]), pending, 1 << 30)
             };
@@ -1295,7 +1332,18 @@ fn worker(
             }
         }
         let level_ready: Vec<bool> = waiting.iter().map(|n| *n == 0).collect();
-        if let Some((latest, since)) = rings_due.as_ref() {
+        if cover {
+            // The masks keep every piece of ground drawn by whichever level has it on screen, so the bounds need not
+            // wait for anything: the finer rings move with the camera, and their chunks draw the moment they land.
+            if let Some((latest, _)) = rings_due.take() {
+                if latest != rings_shown {
+                    rings_shown = latest;
+                    if tx.send(Msg::Rings(rings_shown.clone())).is_err() {
+                        return;
+                    }
+                }
+            }
+        } else if let Some((latest, since)) = rings_due.as_ref() {
             let next = if rings_shown.is_empty() {
                 // Nothing has been sent yet: every level draws whole until the first view is on screen.
                 if level_ready.iter().all(|r| *r) {
@@ -1326,6 +1374,14 @@ fn worker(
                 .max();
             let mut dropped: Vec<ChunkPos> = Vec::new();
             stale.retain(|s| {
+                if cover {
+                    // Kept until the wanted chunks over its ground are on screen; then nothing needs it.
+                    if ground_drawn(*s, &wanted, &sent, &sel_bounds, view.1) {
+                        dropped.push(*s);
+                        return false;
+                    }
+                    return true;
+                }
                 // Kept while a replacement is still to come, and while the bounds on screen still ask for this chunk.
                 let waiting = top.is_some_and(|t| covered(*s, &queued, t))
                     || inflight_pos.iter().any(|q| covers_ground(s, q));
@@ -2209,6 +2265,112 @@ pub(crate) fn remesh(sent: &mut HashSet<ChunkPos>, block: [i32; 3]) {
     }
 }
 
+/// Whether the ground of `s`, a chunk that has left the selection, is drawn by the chunks that replace it: the first
+/// wanted chunk over it at a coarser level is sent, or else every wanted chunk inside it, at any finer level, is sent.
+/// Ground no wanted chunk covers (it left the view altogether) needs nothing. `bounds` are the newest selection's
+/// footprints: a part of `s` outside every finer footprint holds no wanted chunk, so it is not searched.
+pub(crate) fn ground_drawn(
+    s: ChunkPos,
+    wanted: &HashSet<ChunkPos>,
+    sent: &HashSet<ChunkPos>,
+    bounds: &[lod::Bounds],
+    levels: u8,
+) -> bool {
+    for l in s.lod + 1..levels {
+        let sh = (l - s.lod) as u32;
+        let a = ChunkPos::new(l, s.x >> sh, s.y >> sh, s.z >> sh);
+        if wanted.contains(&a) {
+            return sent.contains(&a);
+        }
+    }
+    fn meets(c: ChunkPos, b: &lod::Bounds) -> bool {
+        let size = (terrane_core::CS as i32 * c.cell()) as f32;
+        let (ox, oy, oz) = c.origin();
+        let lo = [ox as f32, oy as f32, oz as f32];
+        (0..3).all(|a| lo[a] < b.hi[a] && lo[a] + size > b.lo[a])
+    }
+    fn down(
+        r: ChunkPos,
+        wanted: &HashSet<ChunkPos>,
+        sent: &HashSet<ChunkPos>,
+        bounds: &[lod::Bounds],
+    ) -> bool {
+        if r.lod == 0 {
+            return true;
+        }
+        for o in 0..8 {
+            let c = ChunkPos::new(
+                r.lod - 1,
+                r.x * 2 + (o & 1),
+                r.y * 2 + ((o >> 1) & 1),
+                r.z * 2 + ((o >> 2) & 1),
+            );
+            if wanted.contains(&c) {
+                if !sent.contains(&c) {
+                    return false;
+                }
+                continue;
+            }
+            // Wanted chunks of level l lie inside footprint l: none can be inside `c` if it meets no finer footprint.
+            if !(0..c.lod as usize).any(|l| bounds.get(l).is_some_and(|b| meets(c, b))) {
+                continue;
+            }
+            if !down(c, wanted, sent, bounds) {
+                return false;
+            }
+        }
+        true
+    }
+    down(s, wanted, sent, bounds)
+}
+
+/// The camera's direction of travel, from the camera positions the world thread is sent, for the build order
+/// (`lod::urgency_order_ahead`). `TERRANE_AHEAD=off` keeps it at zero (the plain `urgency_order`).
+#[derive(Default)]
+struct Motion {
+    last: Option<([i32; 3], Instant)>,
+    /// Smoothed velocity in blocks a second.
+    vel: [f32; 3],
+}
+
+impl Motion {
+    /// Below this speed (blocks a second) the camera counts as still.
+    const MIN_SPEED: f32 = 8.0;
+    /// Seconds the velocity is smoothed over.
+    const SMOOTH: f32 = 0.5;
+
+    fn saw(&mut self, p: [i32; 3]) {
+        let now = Instant::now();
+        if let Some((q, t)) = self.last {
+            let dt = now.duration_since(t).as_secs_f32();
+            if dt > 1e-3 {
+                let k = (dt / Self::SMOOTH).min(1.0);
+                for a in 0..3 {
+                    let v = (p[a] - q[a]) as f32 / dt;
+                    self.vel[a] += (v - self.vel[a]) * k;
+                }
+            }
+        }
+        self.last = Some((p, now));
+    }
+
+    /// The unit direction of travel, or zero when still (or no camera move for half a second).
+    fn ahead(&self) -> [f32; 3] {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var("TERRANE_AHEAD").map_or(true, |v| v.trim() != "off")) {
+            return [0.0; 3];
+        }
+        let fresh = self
+            .last
+            .is_some_and(|(_, t)| t.elapsed().as_secs_f32() < Self::SMOOTH);
+        let speed = self.vel.iter().map(|v| v * v).sum::<f32>().sqrt();
+        if !fresh || speed < Self::MIN_SPEED {
+            return [0.0; 3];
+        }
+        self.vel.map(|v| v / speed)
+    }
+}
+
 /// True when a chunk in `queued` covers some of the ground `s` covers. Each level's cells are aligned
 /// to the level below, so the only candidates are the one coarser chunk that contains `s` and the finer
 /// cells inside `s`. `top` is the coarsest level in `queued`. This replaces a scan of the whole queue
@@ -2345,6 +2507,41 @@ mod tests {
         assert!(opens_hole(s, &masks, &wanted, 2));
         masks.insert(ChunkPos::new(0, 0, 0, 0), [false; 6]);
         assert!(!opens_hole(s, &masks, &wanted, 2));
+    }
+
+    #[test]
+    fn a_stale_chunk_goes_only_once_the_wanted_chunks_over_its_ground_are_sent() {
+        // Camera moved so a level-1 chunk is now deep inside the finest ring: its eight children are wanted.
+        let s = ChunkPos::new(1, 2, 1, 2);
+        let kids: Vec<ChunkPos> = (0..8)
+            .map(|o| ChunkPos::new(0, 4 + (o & 1), 2 + ((o >> 1) & 1), 4 + ((o >> 2) & 1)))
+            .collect();
+        let wanted: HashSet<ChunkPos> = kids.iter().copied().collect();
+        let mut hold = lod::Hold::default();
+        hold.select((150, 80, 150), 6, 5);
+        let bounds = hold.bounds(6);
+        let mut sent: HashSet<ChunkPos> = kids[..7].iter().copied().collect();
+        assert!(
+            !ground_drawn(s, &wanted, &sent, &bounds, 5),
+            "one child still missing"
+        );
+        sent.insert(kids[7]);
+        assert!(ground_drawn(s, &wanted, &sent, &bounds, 5));
+        // A finest chunk left behind: the coarser chunk over it is wanted, and it goes once that one is sent.
+        let f = ChunkPos::new(0, 40, 2, 40);
+        let over = ChunkPos::new(1, 20, 1, 20);
+        let wanted: HashSet<ChunkPos> = [over].into_iter().collect();
+        assert!(!ground_drawn(f, &wanted, &HashSet::new(), &bounds, 5));
+        assert!(ground_drawn(f, &wanted, &wanted, &bounds, 5));
+        // Ground nothing wants any more (far outside every ring) needs nothing.
+        let far = ChunkPos::new(2, 400, 0, 400);
+        assert!(ground_drawn(
+            far,
+            &HashSet::new(),
+            &HashSet::new(),
+            &bounds,
+            5
+        ));
     }
 
     #[test]

@@ -199,7 +199,8 @@ mod tests {
 
     #[test]
     fn it_stands_on_a_cane_or_on_ground_with_water_at_its_foot() {
-        let (sand, dirt, grass, stone) = (named("sand"), named("dirt"), named("grass"), named("stone"));
+        let (sand, dirt, grass, stone) =
+            (named("sand"), named("dirt"), named("grass"), named("stone"));
         let water = terrane_core::block::Block::Water as BlockId;
         // Ground at y = 9, the cell at y = 10; water beside the ground block at (6, 9, 5).
         let world = |ground: BlockId, wet: bool| {
@@ -212,7 +213,10 @@ mod tests {
         };
         for ground in [sand, dirt, grass] {
             assert!(may_stand([5, 10, 5], &mut world(ground, true)), "{ground}");
-            assert!(!may_stand([5, 10, 5], &mut world(ground, false)), "dry {ground}");
+            assert!(
+                !may_stand([5, 10, 5], &mut world(ground, false)),
+                "dry {ground}"
+            );
         }
         assert!(!may_stand([5, 10, 5], &mut world(stone, true)), "stone");
         // Water one block up the side (not at the ground block's row) does not count.
@@ -249,7 +253,9 @@ mod tests {
         for top in [false, true] {
             let v = voxels(top);
             assert!(!v.is_empty());
-            assert!(v.iter().all(|q| (q.x as i32) < G && (q.y as i32) < G && (q.z as i32) < G));
+            assert!(v
+                .iter()
+                .all(|q| (q.x as i32) < G && (q.y as i32) < G && (q.z as i32) < G));
             if !top {
                 assert_eq!(v.iter().map(|q| q.y).max(), Some(15));
             }

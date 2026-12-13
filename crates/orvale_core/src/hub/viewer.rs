@@ -611,7 +611,8 @@ mod tests {
             let (ways, hidden) = made_by(&p, true, key);
             assert_eq!(hidden, 0, "{} hidden in creative", r.key);
             assert!(
-                ways.iter().any(|w| matches!(w, Way::Craft(c) if c.key == r.key)),
+                ways.iter()
+                    .any(|w| matches!(w, Way::Craft(c) if c.key == r.key)),
                 "{} missing from the page of {key}",
                 r.key
             );
@@ -630,7 +631,8 @@ mod tests {
                 }
                 let (ways, _) = used_in(&p, true, k);
                 assert!(
-                    ways.iter().any(|w| matches!(w, Way::Craft(c) if c.key == r.key)),
+                    ways.iter()
+                        .any(|w| matches!(w, Way::Craft(c) if c.key == r.key)),
                     "{} missing from Used of {k}",
                     r.key
                 );

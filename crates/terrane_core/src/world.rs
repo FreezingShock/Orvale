@@ -523,7 +523,7 @@ impl World {
         // `TERRANE_PREP_PAR_COLS=1`: the column records for the cache are made on the threads too, not one by one on this
         // thread after the batch (same values: the generator is deterministic).
         let par_cols = prep_par_cols_on() && encode;
-        let made = par_map(&to_make, threads, |&p| {
+        let make = |p: ChunkPos| {
             let c = self.gen.generate(p);
             let bytes = if encode && !self.gen.outside(p) {
                 gencache::encode_chunk(&c)
@@ -536,7 +536,37 @@ impl World {
                 None
             };
             (c, bytes, cols)
-        });
+        };
+        let made = if prep_group_on() {
+            // Chunks stacked in one column share its column set (`Generator::columns`, about half the cost of a
+            // chunk). Handed out one by one, several threads started the same stack at once and each built the set,
+            // so the work grew with the thread count (the PC's 16 threads loaded a world slower than 8, 13 Dec).
+            // One thread takes a whole stack instead, largest stacks first. Same chunks, same order out.
+            let mut index: HashMap<(u8, i32, i32), usize> = HashMap::new();
+            let mut groups: Vec<Vec<usize>> = Vec::new();
+            for (i, p) in to_make.iter().enumerate() {
+                let g = *index.entry((p.lod, p.x, p.z)).or_insert_with(|| {
+                    groups.push(Vec::new());
+                    groups.len() - 1
+                });
+                groups[g].push(i);
+            }
+            groups.sort_by_key(|g| std::cmp::Reverse(g.len()));
+            let built = par_map(&groups, threads, |g| {
+                g.iter().map(|&i| make(to_make[i])).collect::<Vec<_>>()
+            });
+            let mut out: Vec<Option<_>> = (0..to_make.len()).map(|_| None).collect();
+            for (g, rs) in groups.iter().zip(built) {
+                for (&i, r) in g.iter().zip(rs) {
+                    out[i] = Some(r);
+                }
+            }
+            out.into_iter()
+                .map(|r| r.expect("every chunk is built once"))
+                .collect()
+        } else {
+            par_map(&to_make, threads, |&p| make(p))
+        };
         let t_gen = t0.elapsed().as_secs_f64();
         for (p, (c, bytes, cols)) in to_make.into_iter().zip(made) {
             self.stats.generated += 1;
@@ -876,6 +906,12 @@ impl Shared {
 fn prep_log_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("TERRANE_PREP_LOG").is_some_and(|v| v == "1"))
+}
+
+/// `TERRANE_PREP_GROUP=off` hands generation out chunk by chunk again instead of a column stack per thread.
+fn prep_group_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_PREP_GROUP").map_or(true, |v| v.trim() != "off"))
 }
 
 fn prep_par_cols_on() -> bool {

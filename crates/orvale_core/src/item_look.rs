@@ -89,9 +89,9 @@ const BONE_SHADE: Rgb = [0xBC, 0xAE, 0x96];
 const ROT: Rgb = [0x7E, 0x8C, 0x52];
 const ROT_DARK: Rgb = [0x56, 0x64, 0x3C];
 const ROT_RAW: Rgb = [0xA8, 0x6C, 0x62];
-const CLOTH: Rgb = [0x9C, 0x8E, 0x7A];
-const CLOTH_DARK: Rgb = [0x6C, 0x62, 0x5C];
-const CLOTH_EDGE: Rgb = [0x7E, 0x6E, 0x7E];
+const TATTER: Rgb = [0x9C, 0x8E, 0x7A];
+const TATTER_DARK: Rgb = [0x6C, 0x62, 0x5C];
+const TATTER_EDGE: Rgb = [0x7E, 0x6E, 0x7E];
 const FEATHER: Rgb = [0xE6, 0xE0, 0xD6];
 const FEATHER_SHADE: Rgb = [0xB4, 0xB0, 0xC8];
 const FEATHER_RIB: Rgb = [0xC8, 0xB8, 0x98];
@@ -104,7 +104,7 @@ const FOX_TIP: Rgb = [0xF2, 0xEC, 0xE0];
 const BONE_LIGHT: Rgb = [0xF2, 0xEA, 0xD2];
 const WOOL: Rgb = [0xEE, 0xEA, 0xE0];
 /// A folded bolt of cloth: cream weave, a shaded fold and a brass-thread stripe.
-const CLOTH: Rgb = [0xE6, 0xDC, 0xC8];
+const CLOTH_BOLT: Rgb = [0xE6, 0xDC, 0xC8];
 const CLOTH_FOLD: Rgb = [0xB8, 0xAC, 0xB4];
 const CLOTH_THREAD: Rgb = [0xD9, 0xA8, 0x4E];
 const WOOL_SHADE: Rgb = [0xC8, 0xC2, 0xB6];
@@ -906,12 +906,12 @@ fn material_look(key: &str) -> Option<Look> {
             vec![
                 // Three folded layers stacked, each a shade darker at its fold, with a thread stripe across the top.
                 boxed([0.0, -0.18, 0.0], [0.66, 0.12, 0.46], CLOTH_FOLD),
-                boxed([0.0, -0.06, 0.0], [0.62, 0.12, 0.44], CLOTH),
+                boxed([0.0, -0.06, 0.0], [0.62, 0.12, 0.44], CLOTH_BOLT),
                 boxed([0.0, 0.06, 0.0], [0.58, 0.12, 0.42], CLOTH_FOLD),
-                boxed([0.0, 0.17, 0.0], [0.54, 0.1, 0.4], CLOTH),
+                boxed([0.0, 0.17, 0.0], [0.54, 0.1, 0.4], CLOTH_BOLT),
                 boxed([0.0, 0.23, 0.0], [0.12, 0.03, 0.41], CLOTH_THREAD),
             ],
-            CLOTH,
+            CLOTH_BOLT,
         ),
         "orvale:hide" => small(
             vec![
@@ -984,16 +984,16 @@ fn material_look(key: &str) -> Option<Look> {
         // bottom.
         "orvale:tattered_cloth" => small(
             vec![
-                boxed([0.0, 0.04, 0.0], [0.56, 0.52, 0.06], CLOTH),
-                boxed([0.0, 0.16, 0.02], [0.56, 0.06, 0.06], CLOTH_DARK),
-                boxed([0.0, -0.04, 0.02], [0.56, 0.04, 0.06], CLOTH_DARK),
-                boxed([0.0, 0.31, 0.0], [0.56, 0.06, 0.08], CLOTH_EDGE),
-                boxed([-0.2, -0.26, 0.0], [0.1, 0.1, 0.06], CLOTH),
-                boxed([0.02, -0.28, 0.0], [0.12, 0.14, 0.06], CLOTH),
-                boxed([0.22, -0.25, 0.0], [0.08, 0.08, 0.06], CLOTH),
-                boxed([0.24, 0.1, 0.0], [0.08, 0.1, 0.08], CLOTH_DARK),
+                boxed([0.0, 0.04, 0.0], [0.56, 0.52, 0.06], TATTER),
+                boxed([0.0, 0.16, 0.02], [0.56, 0.06, 0.06], TATTER_DARK),
+                boxed([0.0, -0.04, 0.02], [0.56, 0.04, 0.06], TATTER_DARK),
+                boxed([0.0, 0.31, 0.0], [0.56, 0.06, 0.08], TATTER_EDGE),
+                boxed([-0.2, -0.26, 0.0], [0.1, 0.1, 0.06], TATTER),
+                boxed([0.02, -0.28, 0.0], [0.12, 0.14, 0.06], TATTER),
+                boxed([0.22, -0.25, 0.0], [0.08, 0.08, 0.06], TATTER),
+                boxed([0.24, 0.1, 0.0], [0.08, 0.1, 0.08], TATTER_DARK),
             ],
-            CLOTH,
+            TATTER,
         ),
         // A feather: a pale quill with a vane that curves to a point, split by a darker rib.
         "orvale:feather" => small(

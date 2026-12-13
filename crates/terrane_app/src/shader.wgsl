@@ -19,18 +19,27 @@ fn ring_inset(l: u32, p: vec3<f32>) -> f32 {
     let hi = ring_hi(l);
     return min(min(p.x - lo.x, hi.x - p.x), min(p.z - lo.z, hi.z - p.z));
 }
+// The chunk's coverage mask (pool.rs `cover_mask`, instance bits 21 up): bits 0-7 say the finer level draws that
+// octant of the chunk, bit 8 that the coarser chunk over it is drawn. Mirrors terrane_core::lod::octant.
+fn octant_covered(lod: u32, p: vec3<f32>, mask: u32) -> bool {
+    let half = ring_size(lod) * 0.5;
+    let o = vec3<u32>(vec3<i32>(floor(p / half)) & vec3<i32>(1));
+    return ((mask >> (o.x | (o.y << 1u) | (o.z << 2u))) & 1u) != 0u;
+}
 // Whether ring `lod` draws the fragment at p, for the threshold t from dither_t. Across the band where a
 // finer ring meets this one, the fine copy keeps the fragment while t is below its fade, then this copy does.
-fn ring_keep(lod: u32, p: vec3<f32>, t: f32) -> bool {
+// Mirrors terrane_core::lod::keep_masked: a coarse chunk yields only where its finer chunk is on screen, and a fine
+// chunk fades only where its coarser chunk is, so nothing yields to a level with nothing there.
+fn ring_keep(lod: u32, p: vec3<f32>, t: f32, mask: u32) -> bool {
     if (lod > 0u) {
         // The coarse copy yields only once the finer ring is a whole coarse chunk deep. Across the band it stays, a
         // little further back in depth (vs_main `COARSE_PUSH`), so a ray that the fade lets through the fine copy
         // lands on it and not on the sky (terrane_core::lod::keep_v2).
-        if (ring_inside(lod - 1u, p) && ring_inset(lod - 1u, p) >= ring_size(lod)) {
+        if (ring_inside(lod - 1u, p) && ring_inset(lod - 1u, p) >= ring_size(lod) && octant_covered(lod, p, mask)) {
             return false;
         }
     }
-    if (lod + 1u < RINGS) {
+    if (lod + 1u < RINGS && (mask & 256u) != 0u) {
         if (ring_inside(lod + 1u, p) && t >= ring_inset(lod, p) / ring_size(lod + 1u)) {
             return false;
         }
@@ -102,7 +111,7 @@ fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
     return g.light_vp * vec4<f32>(pos, 1.0);
 }
 
-struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32, @location(5) @interpolate(flat) lod: f32, @location(6) @interpolate(flat) glow: f32, @location(7) @interpolate(flat) art_id: u32, @location(8) bake: vec3<f32>, @location(9) @interpolate(flat) fringe: u32, @location(10) @interpolate(flat) tint: u32, @location(11) @interpolate(flat) fringe2: u32, @location(12) @interpolate(flat) tint2: u32 };
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32, @location(5) @interpolate(flat) lod: f32, @location(6) @interpolate(flat) glow: f32, @location(7) @interpolate(flat) art_id: u32, @location(8) bake: vec3<f32>, @location(9) @interpolate(flat) fringe: u32, @location(10) @interpolate(flat) tint: u32, @location(11) @interpolate(flat) fringe2: u32, @location(12) @interpolate(flat) tint2: u32, @location(13) @interpolate(flat) mask: u32 };
 
 // 1.0 when the block cell at `cell` (in world block units) stops lantern light, 0.0 when it is open. Cells
 // outside the occupancy cube are open: lanterns past its edge light as they did before the cube existed.
@@ -246,6 +255,7 @@ fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @
         }
     }
     out.lod = f32(inst & 15u);
+    out.mask = inst >> 21u;
     // Bits 6-7 of the alpha byte hold the occlusion level of this corner, 0 to 3 (see terrane_app::mesh).
     out.ao = f32((u32(color.a * 255.0 + 0.5) >> 6u) & 3u) / 3.0;
     if (is_card) { out.ao = 1.0; }
@@ -453,10 +463,20 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     // Coverage falls with edgeance: the border texels are always the spill's, and deeper ones are kept at random, so the
     // edge is grainy rather than a band. A texel's own speckle decides it, so the same texel gives the same answer.
     // The band is 4 to 6 texels deep, varying along the edge it hangs from, so its outer edge is ragged.
+    // The front (how far the spill reaches) wanders along the edge as smooth value noise over ~3 texels, so the band
+    // swells and thins in clumps instead of holding one width. A texel's own grain nudges it by up to 1.5 texels, so
+    // the outer edge is grainy but contiguous: no loose specks beyond it and no straight strip along it. The border
+    // texel is always the spill's, so the seam against the spilling block never shows a gap. (13 Dec: the old rule
+    // kept inner rows nearly solid and sprinkled sparse specks outside, which read as a hard band plus stray dots.)
     let along = select(tv, tu, along_u);
-    let depth = 4.0 + floor(fringe_hash(vec2<i32>(along, 7)) * 3.0);
-    let speck = fringe_hash(vec2<i32>(tu, tv));
-    let keep = edge < depth && speck > edge / depth;
+    let perp = select(tu, tv, along_u) >> 4u;
+    let ac = along / 3 - select(0, 1, along < 0 && along % 3 != 0);
+    let af = f32(along - ac * 3) / 3.0;
+    let n0 = fringe_hash(vec2<i32>(ac, perp * 4 + 7));
+    let n1 = fringe_hash(vec2<i32>(ac + 1, perp * 4 + 7));
+    let front = 1.6 + 3.0 * mix(n0, n1, smoothstep(0.0, 1.0, af));
+    let grain = fringe_hash(vec2<i32>(tu, tv)) * 1.5;
+    let keep = edge < 0.5 || edge + grain < front;
     if (!keep) { return surf; }
     // The source of the nearest edge: its grass flag and block id, from the U word or the V word.
     let spill = select((in.fringe >> 8u) & 65535u, in.fringe2 & 65535u, pick_v);
@@ -493,7 +513,7 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     // Mode 6 in bits 3-5 marks a seam wall (mesh.rs SEAM_WALL_MODE): it is shaded as a top face, so the one-block
     // steps where LOD rings meet read as ground and not as dark slivers. The geometry keeps its real face.
     let raw = u32(in.face * 255.0 + 0.5);
-    if (!ring_keep(u32(in.lod + 0.5), face_point(in.world, raw & 7u), dither_t(in.clip))) {
+    if (!ring_keep(u32(in.lod + 0.5), face_point(in.world, raw & 7u), dither_t(in.clip), in.mask)) {
         discard;
     }
     let face = select(raw & 7u, 2u, ((raw >> 3u) & 7u) == 6u);
@@ -540,11 +560,13 @@ const CARD_LOD_BAND = 10.0;
 // levels meet, so coarse leaf cells (up to 8 blocks wide) stood in the middle of the finer ring's trees. Instead the
 // leaves switch whole at the middle of the band: the finer ring's leaves win where the ground is more than half a
 // coarse chunk inside its edge, the coarser ring's leaves win everywhere else. Each fragment is drawn exactly once.
-fn leaf_ring_keep(lod: u32, p: vec3<f32>) -> bool {
-    if (lod > 0u && ring_inside(lod - 1u, p) && ring_inset(lod - 1u, p) >= 0.5 * ring_size(lod)) {
+// The coverage mask counts here as in ring_keep: coarse leaves yield only over finer chunks that are on screen, fine
+// leaves only where the coarser chunk is.
+fn leaf_ring_keep(lod: u32, p: vec3<f32>, mask: u32) -> bool {
+    if (lod > 0u && ring_inside(lod - 1u, p) && ring_inset(lod - 1u, p) >= 0.5 * ring_size(lod) && octant_covered(lod, p, mask)) {
         return false;
     }
-    if (lod + 1u < RINGS && ring_inside(lod + 1u, p) && ring_inset(lod, p) < 0.5 * ring_size(lod + 1u)) {
+    if (lod + 1u < RINGS && (mask & 256u) != 0u && ring_inside(lod + 1u, p) && ring_inset(lod, p) < 0.5 * ring_size(lod + 1u)) {
         return false;
     }
     return true;
@@ -567,7 +589,7 @@ fn leaf_texels_ramped(dist: f32, t: f32) -> f32 {
 
 @fragment
 fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
-    if (!leaf_ring_keep(u32(in.lod + 0.5), in.world)) { discard; }
+    if (!leaf_ring_keep(u32(in.lod + 0.5), in.world, in.mask)) { discard; }
     // Bits 0-5 only: the leaf face and kind. Bits 6-7 are the occlusion level.
     let code = u32(in.face * 255.0 + 0.5) & 63u;
     let face = code & 7u;
