@@ -830,7 +830,9 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
 
 /// The set pill's label ("GLOW STEEL SET") and colour for a piece of armour, or None for anything outside a set.
 fn set_pill(stack: &Stack) -> Option<(String, [u8; 3])> {
-    let Stack::Gear(gear) = stack else { return None };
+    let Stack::Gear(gear) = stack else {
+        return None;
+    };
     let set = orvale_core::gameplay::sets::set_of(gear.item)?;
     Some((
         format!("{} SET", set.name.to_uppercase()),
