@@ -379,6 +379,9 @@ pub struct Hud {
     pub creative_scroll_pos: f32,
     /// The creative face's share of the Pack's room (see `gear_t`).
     pub creative_t: Tween,
+    /// The shared well's growth over the gear face (`pack::well_extra`), eased toward the grid's or the open block
+    /// menu's own size so a menu is no taller than its content.
+    pub well_extra: f32,
     /// A tab change: 0 at the switch, 1 once the new tab has settled.
     pub creative_turn: Tween,
     /// Creative mode is on (set each frame by the app). The Pack's gear face then shows the creative tabs.

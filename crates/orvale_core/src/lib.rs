@@ -79,6 +79,7 @@ pub mod theme;
 pub mod tier_card;
 pub mod update;
 pub mod updates;
+pub mod variants;
 pub mod version;
 pub mod village;
 pub mod waypoint;

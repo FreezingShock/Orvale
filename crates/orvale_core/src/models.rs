@@ -489,6 +489,16 @@ fn chest_groups() -> Vec<Vec<StateDef>> {
         .collect()
 }
 
+/// Whether `id` is only a state of another block: a chest turned or open, the anvil's second orientation, a burning
+/// furnace. Such a block is what a placement or the app's swap makes, never an item of its own.
+pub fn is_variant(id: BlockId) -> bool {
+    blocks::def(id).is_some_and(|d| {
+        d.name == "anvil_z"
+            || d.name == "furnace_lit"
+            || CHEST.iter().skip(1).any(|(n, _)| *n == d.name)
+    })
+}
+
 /// Whether `id` is the chest with its lid shut (the one a player places).
 pub fn is_chest(id: BlockId) -> bool {
     blocks::def(id).is_some_and(|d| d.name == CHEST[0].0)

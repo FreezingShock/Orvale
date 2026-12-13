@@ -66,3 +66,11 @@ use `menu/tooltip.rs`.
 - **Drawing:** `crates/orvale_game/src/menu/station.rs`, reached through the game's `creative` hook.
 - **Anvil:** reforge (pick gear, cost, button). **Enchanting table:** rows from `station::enchant_offers`, empty until
   the enchants rules are wired. Scripts: `station_blocks.input`, `station_blocks_art.input` (delete `saves/` first).
+
+## Menu size (13 Dec 2026)
+
+A block menu no longer takes the creative grid's full height. The shared well eases to the open menu's own height (`hud::pack::menu_height`: chest 240, furnace 198, anvil 264, enchanting table 320 px; the grid keeps `CREATIVE_EXTRA`). On a short window the room is capped as before, so the change shows on taller windows (script `menu_fit_*.input` at 1280x860; `TERRANE_MENU_FIT=off` keeps the old size for a before and after).
+
+## One name per family
+
+`variants::family_key` maps a block's key to its family (`thatch_stair_north_top` to `thatch_stair`, `chest_open_w` to `chest`, `lantern_wall_e` to `lantern`, `birch_x` to `birch`). The item list, tooltips, hotbar title and the look-at plate show that family's name, and the creative list holds one item per family (`models::is_variant`). Keys in saves, recipes and `/give` do not change.
