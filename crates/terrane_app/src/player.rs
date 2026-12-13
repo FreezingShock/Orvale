@@ -340,7 +340,7 @@ pub struct Player {
     pub pose: Pose,
 }
 
-/// The three camera perspectives, cycled with R.
+/// The three camera perspectives, cycled with R: first, behind, front, first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Perspective {
     /// Behind and over the shoulder (the default).
@@ -354,9 +354,9 @@ pub enum Perspective {
 impl Perspective {
     pub fn next(self) -> Perspective {
         match self {
-            Perspective::Behind => Perspective::First,
-            Perspective::First => Perspective::Front,
-            Perspective::Front => Perspective::Behind,
+            Perspective::First => Perspective::Behind,
+            Perspective::Behind => Perspective::Front,
+            Perspective::Front => Perspective::First,
         }
     }
 }
