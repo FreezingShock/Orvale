@@ -522,8 +522,8 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         // Bulges of lighter and darker water rolling down the sheet, stepped on the texel grid, break up the box.
         let tq = floor(in.world * 16.0) / 16.0;
         let roll = sin(tq.y * 2.2 + t * 4.6 + (tq.x + tq.z) * 1.3) * sin((tq.x + tq.z) * 2.7 - tq.y * 0.6 + t * 1.1);
-        let body = vec3<f32>(0.20, 0.32, 0.60) * max(lit, 0.45) * (1.0 + 0.16 * floor(roll * 3.0) / 3.0);
-        c = mix(c * vec3<f32>(0.62, 0.66, 0.86), body, 0.7);
+        let body = vec3<f32>(0.34, 0.64, 0.80) * max(lit, 0.5) * (1.0 + 0.16 * floor(roll * 3.0) / 3.0);
+        c = mix(c, body, 0.55);
         c = mix(c, mix(WATER_PALE, WATER_FOAM, 0.4) * lit, sheet_s * 0.8);
         alpha = max(alpha, 0.9);
     }
