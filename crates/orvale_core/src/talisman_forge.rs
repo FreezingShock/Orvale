@@ -1625,6 +1625,253 @@ pub fn bell(rank: u8) -> Vec<Piece> {
     b.finish()
 }
 
+/// The War Horn: a curved horn of bone, wide at the mouth. Rank 2 adds a silver band, 3 gold bands and a glowing tip.
+pub fn horn(rank: u8) -> Vec<Piece> {
+    let mut b = Build::default();
+    let band = if rank >= 3 { GOLD } else { SILVER };
+    let steps = 40;
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        // A quarter arc from the tip (lower left) up to the mouth (upper right).
+        let a = t * std::f32::consts::FRAC_PI_2;
+        let (cx, cy) = (-9.0 + 18.0 * a.sin(), -9.0 + 15.0 * (1.0 - a.cos()));
+        let r = 1.3 + 3.6 * t.powf(1.5);
+        let n = r.ceil() as i32 + 1;
+        for dx in -n..=n {
+            for dy in -n..=n {
+                for z in -n..=n {
+                    let d = ((dx * dx + dy * dy + z * z) as f32).sqrt();
+                    // The last few steps are a hollow cup: the mouth is open.
+                    if d <= r && !(i >= 35 && d < r - 1.3) {
+                        let at = [cx as i32 + dx, cy as i32 + dy, z];
+                        let banded = (rank >= 2 && (i == 30 || (rank >= 3 && i == 20)))
+                            || (rank >= 2 && i >= 38);
+                        b.put(at, Fill::Ramp(if banded { band } else { BONE }));
+                    }
+                }
+            }
+        }
+    }
+    if rank >= 3 {
+        b.put([-9, -9, 0], Fill::Glow([0xFF, 0xE0, 0x90]));
+        b.put([-8, -9, 0], Fill::Glow([0xFF, 0xE0, 0x90]));
+    }
+    // A cord loop at the tip for hanging.
+    bail(&mut b, -10, -8, Fill::Ramp(CORD));
+    b.finish()
+}
+
+/// The Skep: a straw beehive in coiled layers with a dark doorway. Rank 2 has a honey drip, 3 glowing honey and a
+/// golden ring round the base.
+pub fn skep(rank: u8) -> Vec<Piece> {
+    let mut b = Build::default();
+    for y in -7..=7i32 {
+        let t = (y + 7) as f32 / 14.0;
+        let r = 8.0 * (1.0 - t.powf(2.4)).max(0.0).sqrt() + 0.8;
+        for x in -9..=9i32 {
+            for z in -9..=9i32 {
+                let d = ((x * x + z * z) as f32).sqrt();
+                if d <= r && (d > r - 2.2 || y == 7) {
+                    b.put(
+                        [x, y, z],
+                        Fill::Ramp(if y.rem_euclid(3) == 0 { WHEAT } else { STRAW }),
+                    );
+                }
+            }
+        }
+    }
+    // The doorway, a dark arch on the front.
+    for (x, y) in [
+        (-1, -5),
+        (0, -5),
+        (1, -5),
+        (-1, -4),
+        (0, -4),
+        (1, -4),
+        (0, -3),
+    ] {
+        b.put([x, y, 8], Fill::Flat([0x2A, 0x24, 0x48]));
+        b.put([x, y, 7], Fill::Flat([0x2A, 0x24, 0x48]));
+    }
+    if rank >= 2 {
+        let honey = if rank >= 3 {
+            Fill::Glow([0xFF, 0xC8, 0x5A])
+        } else {
+            Fill::Flat([0xE0, 0xA0, 0x30])
+        };
+        for (x, y) in [(-4, -2), (-4, -3), (3, -1), (3, -2), (3, -3), (-1, 1)] {
+            b.put([x, y, 8], honey);
+        }
+    }
+    if rank >= 3 {
+        b.ring_xz([0.0, 0.0], -8, 8.0, 1.0, Fill::Ramp(GOLD));
+    }
+    bail(&mut b, 0, 8, Fill::Ramp(CORD));
+    b.finish()
+}
+
+/// The Pine Cone: overlapping scales round a rounded cone, bark brown. Rank 2 has a green sprig on top, rank 3 golden
+/// scale tips and a glowing seed in the crown.
+pub fn cone(rank: u8) -> Vec<Piece> {
+    let mut b = Build::default();
+    for y in -9..=8i32 {
+        let t = (y + 9) as f32 / 17.0;
+        // Widest a third of the way up, tapering to a point at the top and a blunt base.
+        let r = 6.4
+            * (1.0 - ((t - 0.35) / 0.65).powi(2).min(1.0))
+                .max(0.0)
+                .sqrt()
+                .max(0.25);
+        for x in -7..=7i32 {
+            for z in -7..=7i32 {
+                let d = ((x * x + z * z) as f32).sqrt();
+                if d > r {
+                    continue;
+                }
+                // Scale rows: every other ring sits a little proud.
+                let row = y.rem_euclid(3);
+                let proud = d > r - 1.4 && row == 0;
+                let tip = rank >= 3 && proud && hash(x, y, z, 7) < 0.5;
+                let f = if tip {
+                    Fill::Ramp(GOLD)
+                } else if proud {
+                    Fill::Ramp(WOOD)
+                } else {
+                    Fill::Ramp(BARK)
+                };
+                if d > r - 2.2 || y >= 7 {
+                    b.put([x, y, z], f);
+                }
+            }
+        }
+    }
+    if rank >= 2 {
+        for (x, y, z) in [(0, 9, 0), (1, 10, 0), (2, 10, 0), (-1, 10, 1), (-2, 11, 1)] {
+            b.put([x, y, z], Fill::Ramp(LEAF));
+        }
+    }
+    if rank >= 3 {
+        b.put([0, 8, 0], Fill::Glow([0xFF, 0xE0, 0x90]));
+        b.put([0, 7, 1], Fill::Glow([0xFF, 0xE0, 0x90]));
+    }
+    b.finish()
+}
+
+/// The Hammer Charm: a stout head on a short haft. Rank 1 is iron, 2 silver banded, 3 gold with a glowing gem set in
+/// the face.
+pub fn hammer(rank: u8) -> Vec<Piece> {
+    let mut b = Build::default();
+    let head = match rank {
+        0 | 1 => IRON_DARK,
+        2 => SILVER,
+        _ => GOLD,
+    };
+    // The haft, wrapped near the grip.
+    for y in -11..=6i32 {
+        for (x, z) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let wrap = y < -5 && y.rem_euclid(2) == 0;
+            b.put([x, y, z], Fill::Ramp(if wrap { CORD } else { WOOD }));
+        }
+    }
+    // The head: a block with chamfered corners, striking faces left and right.
+    for x in -8..=9i32 {
+        for y in 4..=11i32 {
+            for z in -3..=4i32 {
+                let corner = (x == -8 || x == 9) as i32
+                    + (y == 4 || y == 11) as i32
+                    + (z == -3 || z == 4) as i32;
+                if corner >= 2 {
+                    continue;
+                }
+                b.put([x, y, z], Fill::Ramp(head));
+            }
+        }
+    }
+    if rank >= 2 {
+        for y in 4..=11i32 {
+            for z in -3..=4i32 {
+                if (y + z) % 2 == 0 {
+                    continue;
+                }
+                b.put(
+                    [-4, y, z],
+                    Fill::Ramp(if rank >= 3 { SILVER } else { GOLD }),
+                );
+                b.put([5, y, z], Fill::Ramp(if rank >= 3 { SILVER } else { GOLD }));
+            }
+        }
+    }
+    if rank >= 3 {
+        for (x, y) in [(0, 7), (1, 7), (0, 8), (1, 8)] {
+            b.put([x, y, 5], Fill::Glow([0x7A, 0xD8, 0xFF]));
+        }
+    }
+    bail(&mut b, 0, -13, Fill::Ramp(CORD));
+    b.finish()
+}
+
+/// The Lure: a painted fish with a tail fin, a glass eye and a hook. Rank 1 is red and white, 2 silver striped, 3 gold
+/// with a glowing eye.
+pub fn lure(rank: u8) -> Vec<Piece> {
+    let mut b = Build::default();
+    let back = match rank {
+        0 | 1 => RED,
+        2 => SILVER,
+        _ => GOLD,
+    };
+    for x in -9..=8i32 {
+        let t = (x + 9) as f32 / 17.0;
+        // A fish: deep at the shoulder, narrowing to the tail.
+        let h = 4.2 * (1.0 - ((t - 0.35) / 0.65).powi(2).min(1.0)).max(0.0).sqrt();
+        let hz = (h * 0.75).max(0.5);
+        for y in -5..=5i32 {
+            for z in -4..=4i32 {
+                if (y as f32 / h.max(0.5)).powi(2) + (z as f32 / hz).powi(2) <= 1.0 {
+                    let belly = y < 0;
+                    let stripe = rank >= 2 && x.rem_euclid(4) == 0;
+                    b.put(
+                        [x, y, z],
+                        Fill::Ramp(if stripe {
+                            GOLD
+                        } else if belly {
+                            WHITE
+                        } else {
+                            back
+                        }),
+                    );
+                }
+            }
+        }
+    }
+    // The tail fin, two blades.
+    for t in 0..4i32 {
+        for z in -1..=1i32 {
+            b.put([-10 - t, 3 + t, z], Fill::Ramp(back));
+            b.put([-10 - t, -3 - t, z], Fill::Ramp(back));
+            b.put([-10 - t, t / 2, z], Fill::Ramp(back));
+        }
+    }
+    // The eye, on both sides.
+    let eye = if rank >= 3 {
+        Fill::Glow([0xFF, 0xF2, 0xC0])
+    } else {
+        Fill::Flat([0x2A, 0x24, 0x48])
+    };
+    for z in [-3, 3] {
+        b.put([5, 1, z], eye);
+        b.put([5, 2, z], eye);
+    }
+    // The hook under the belly.
+    for y in -9..=-6i32 {
+        b.put([0, y, 0], Fill::Ramp(SILVER));
+    }
+    for (x, y) in [(1, -9), (2, -9), (3, -8), (3, -7)] {
+        b.put([x, y, 0], Fill::Ramp(SILVER));
+    }
+    bail(&mut b, 4, 3, Fill::Ramp(SILVER));
+    b.finish()
+}
+
 /// The Seer's Eye: a glass orb with a glowing iris, held in gold claws on a short stem. Rank 2 adds a ring of
 /// stars.
 pub fn eye(rank: u8) -> Vec<Piece> {
@@ -1825,6 +2072,11 @@ pub fn look(key: &str) -> Option<Look> {
         Model::Shard => (shard(r), Form::Plant),
         Model::Compass => (compass(r), Form::Plant),
         Model::Bell => (bell(r), Form::Small),
+        Model::Horn => (horn(r), Form::Plant),
+        Model::Skep => (skep(r), Form::Small),
+        Model::Cone => (cone(r), Form::Small),
+        Model::Hammer => (hammer(r), Form::Plant),
+        Model::Lure => (lure(r), Form::Plant),
         Model::Sigil(stat) => (
             sigil(
                 SigilFamily::of(stat),

@@ -926,7 +926,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + CACTUS_DEFS.len() // the cactus
     + CANE_DEFS.len() // the sugarcane
     + FLOWER_DEFS.len() // the flowers that are their own block
-    + CARPET_DEFS.len(); // the wool carpets, last of all
+    + CARPET_DEFS.len() // the wool carpets
+    + BONE_DEFS.len(); // the bone block, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1231,8 +1232,23 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         k += 1;
     }
+    let mut b = 0;
+    while b < BONE_DEFS.len() {
+        out[at] = BONE_DEFS[b];
+        at += 1;
+        b += 1;
+    }
     out
 }
+
+/// The bone block, last of all (14 Dec 2026): nine bone meal pressed together. Ridged strands up its sides and rings
+/// on its ends (`block_art`). Nine bone meal come back out of it.
+pub const BONE_DEFS: [BlockDef; 1] = [BlockDef::cube(
+    "bone_block",
+    [226, 218, 196],
+    2.0,
+    Material::Stone,
+)];
 
 /// The flowers that are a block of their own (13 Dec 2026), after the cactus so no id moves. Each wild flower is its own
 /// item now, and breaking one gives that flower (`ground::plant_block`); each makes a dye (`dyes`). The older
@@ -1656,17 +1672,18 @@ mod tests {
             - CACTUS_DEFS.len()
             - CANE_DEFS.len()
             - FLOWER_DEFS.len()
-            - CARPET_DEFS.len();
+            - CARPET_DEFS.len()
+            - BONE_DEFS.len();
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
         assert_eq!(
             DEFS[DEFS.len() - 1].name,
-            CARPET_DEFS[CARPET_DEFS.len() - 1].name
+            BONE_DEFS[BONE_DEFS.len() - 1].name
         );
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + CARPET_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

@@ -105,6 +105,15 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         "stone_brick" => {
             Art::same(P::Brick, [136, 138, 148], [90, 92, 106], [118, 120, 132]).seed(17)
         }
+        // Bone: ridged strands up the sides with pale gaps between, rings on the two ends like a cut shaft.
+        "bone_block" => Art::faces(
+            P::Rings,
+            P::Straw,
+            P::Rings,
+            [228, 220, 198],
+            [170, 158, 130],
+            [196, 184, 156],
+        ),
         "calcite" => Art::same(P::Veined, [226, 220, 206], [206, 198, 184], [196, 186, 174]),
         // Tilled dirt: the same soil, turned. Dry is lighter and drier; wet is darker, the same grain.
         "tilled_dirt" => Art::same(P::Soil, [122, 92, 66], [94, 70, 50], [146, 112, 82]).seed(5),
@@ -397,6 +406,7 @@ pub const GALLERY: &[&str] = &[
     "polished_granite",
     "polished_diorite",
     "stone_brick",
+    "bone_block",
 ];
 
 /// Where the gallery stands: its north-west corner, high over open ground so nothing hides it.

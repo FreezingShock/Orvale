@@ -2100,4 +2100,3 @@ mod blend_bench {
         );
     }
 }
-
