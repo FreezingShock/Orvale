@@ -244,6 +244,9 @@ struct App {
     crowd_overlay: (Vec<crate::crowd::Bar>, Vec<crate::crowd::Pop>),
     /// The body's fall since it last left the ground.
     fall: orvale_core::health::Fall,
+    /// Whether the world last reported the body against a cactus, and the timer between pricks.
+    cactus_touch: bool,
+    cactus_prick: orvale_core::cactus::Prick,
     /// The bag, hotbar and equipment the HUD and the Pack use.
     profile: orvale_core::gameplay::profile::Profile,
     /// The companion at your side, floating beside the player in the world (see `follow.rs` and `pet_draw`).
@@ -487,6 +490,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         crowd_drawn: Default::default(),
         crowd_overlay: Default::default(),
         fall: Default::default(),
+        cactus_touch: false,
+        cactus_prick: Default::default(),
         profile: crate::hud::fresh_profile(),
         pet: Default::default(),
         tables: Default::default(),

@@ -206,6 +206,8 @@ pub fn mark_prop_blocks() {
     crate::carpentry::register_woods();
     // The logs that lie along x or z (`logs`).
     crate::logs::register();
+    // The desert grows cacti from the cactus block.
+    crate::cactus::register();
 }
 
 #[cfg(test)]
