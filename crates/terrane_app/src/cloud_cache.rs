@@ -20,7 +20,10 @@ pub fn config_for(setting: &str) -> Option<(u32, u32)> {
         Some((a, b)) => (a.parse().ok()?, b.parse().ok()?),
         None => (s.parse().ok()?, 2),
     };
-    Some((u32::clamp(size, 64, 2048), u32::clamp(faces, 1, FILL_FACES.len() as u32)))
+    Some((
+        u32::clamp(size, 64, 2048),
+        u32::clamp(faces, 1, FILL_FACES.len() as u32),
+    ))
 }
 
 /// Faces that can hold clouds, in refresh order. The bottom face (3) is always below the cloud floor and is never filled.
@@ -52,7 +55,11 @@ impl Cache {
         });
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("cloud cache"),
-            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 6 },
+            size: wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: 6,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -107,8 +114,14 @@ impl Cache {
             label: Some("cloud cache"),
             layout: &cube_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&cube) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&cube),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
             ],
         });
         let fill_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -159,13 +172,25 @@ impl Cache {
             wgpu::CompareFunction::LessEqual,
             None,
         );
-        Self { fill_pipeline, sky_pipeline, sky_bind, faces, per_frame, next: 0, primed: false }
+        Self {
+            fill_pipeline,
+            sky_pipeline,
+            sky_bind,
+            faces,
+            per_frame,
+            next: 0,
+            primed: false,
+        }
     }
 
     /// Refresh this frame's faces (all of them on the first frame). Call before the main pass, with the globals for
     /// this frame already written.
     pub fn fill(&mut self, encoder: &mut wgpu::CommandEncoder, globals: &wgpu::BindGroup) {
-        let n = if self.primed { self.per_frame as usize } else { FILL_FACES.len() };
+        let n = if self.primed {
+            self.per_frame as usize
+        } else {
+            FILL_FACES.len()
+        };
         self.primed = true;
         for _ in 0..n {
             let face = FILL_FACES[self.next];
@@ -177,7 +202,12 @@ impl Cache {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }),
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.0,
+                            g: 0.0,
+                            b: 0.0,
+                            a: 1.0,
+                        }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -218,8 +248,9 @@ mod tests {
 
     #[test]
     fn cloud_cache_shader_validates() {
-        let module = wgpu::naga::front::wgsl::parse_str(crate::with_atmosphere!("cloud_cache.wgsl"))
-            .expect("cloud_cache.wgsl does not parse");
+        let module =
+            wgpu::naga::front::wgsl::parse_str(crate::with_atmosphere!("cloud_cache.wgsl"))
+                .expect("cloud_cache.wgsl does not parse");
         wgpu::naga::valid::Validator::new(
             wgpu::naga::valid::ValidationFlags::all(),
             wgpu::naga::valid::Capabilities::all(),

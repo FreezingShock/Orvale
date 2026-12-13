@@ -36,7 +36,9 @@ pub fn category(r: &Recipe) -> Cat {
             Some(Layer::Bow) => Cat::Combat,
         },
         Makes::Items { key, .. } => match key {
-            "orvale:fertilizer" | "orvale:wheat_seeds" | "thatch" => Cat::Farming,
+            "orvale:fertilizer" | "orvale:bone_meal" | "orvale:wheat_seeds" | "thatch" => {
+                Cat::Farming
+            }
             // Wool is a farming material (tufts from the flocks); each colour, its dye and its carpet sit with it.
             k if k.ends_with("_wool") || k.ends_with("_carpet") || k.ends_with("_dye") => {
                 Cat::Farming
@@ -113,6 +115,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:wool" => "Shear a sheep, or hunt one",
         "orvale:hide" => "Hunt deer, hares and foxes",
         "orvale:antler" => "Hunt deer (the stags of pine woods and highlands)",
+        "orvale:bone_meal" => "Grind bones into meal",
         "orvale:raw_venison" => "Hunt deer",
         "orvale:raw_rabbit" => "Hunt hares",
         "orvale:cooked_venison" | "orvale:cooked_rabbit" => "Cook the raw meat in a furnace",
