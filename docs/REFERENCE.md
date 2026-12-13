@@ -148,6 +148,7 @@ Perf and look A/B toggles:
 | `TERRANE_DRY_MEMO=1` | `terrane_core/src/gen.rs` | off | Caches `cell_is_dry` per cell. Same world. |
 | `TERRANE_PREP_PAR_COLS=1` | `terrane_core/src/world.rs` | off | Makes the cache column records on the pool threads. Same values. |
 | `TERRANE_FAST_HILLS=1` | `terrane_core/src/terrain.rs` | off | Drops the finest hill octave. **Changes the land.** |
+| `TERRANE_VALLEYS=off` | `terrane_core/src/terrain.rs` | on | Skips carving river and gully valleys down to their graded beds (`landform::carve_valley`). **Changes the land.** |
 | `TERRANE_FINE_WATER=1` | `terrane_core/src/gen.rs` | off | Levels 2 and up take the lowest fine ground near the sea exactly, so no coarse cell hides fine water. Costs load time. |
 | `TERRANE_EXACT_WATER_DEPTH=1` | `terrane_core/src/seabed.rs` | off | Samples every water-depth corner exactly at coarse levels (the old 5.6G Ir path). |
 | `TERRANE_TELEPORT_FILL=urgency` | `worker.rs` | coarse first | Old teleport build order. |
@@ -256,7 +257,7 @@ Run with `cargo run --release -p <crate> --bin <name> -- <args>`.
 | `bench` | `terrane_core` | Generating and meshing the chunks in view, one thread. Same view as the app. Args: `[seed]`. |
 | `parbench` | `terrane_core` | The batched build the app's world thread runs, at several thread counts. Args: `[seed] [threads,...]`, default `1,2,4,6,8,12,16,24`. Checks every run gives the same faces. |
 | `worldmap` | `terrane_core` | Stats and a top-down map of a seed. Args: `[seed] [out dir]`. |
-| `hydromap` | `terrane_core` | Water and relief: a 1024 px top-down map (hill shade, water coloured by depth) and the share of water columns 1, 2, 3-5, 6-10 and 11+ deep. Args: `<seed> <x> <z> <blocks per px> <out.ppm>`. `-- strips <seed> <r>` counts one-wide dry strips between waters of one level. |
+| `hydromap` | `terrane_core` | Water and relief: a 1024 px top-down map (hill shade, water coloured by depth) and the share of water columns 1, 2, 3-5, 6-10 and 11+ deep. Args: `<seed> <x> <z> <blocks per px> <out.ppm>`. `-- strips <seed> <r>` counts one-wide dry strips between waters of one level. `-- stats <seed> <r>`: river nodes, share reaching the sea, pit ends. `-- probe <seed> <x> <z> <r>`: heights, water, river cuts and valley floor round a column. |
 | `cachebench` | `terrane_core` | Cold and warm chunk cache timings. |
 | `foliagesheet`, `lodsheet`, `treesheet`, `villagesheet` | `terrane_core` | Contact sheets for foliage, levels of detail, trees and the village. |
 | `propbench` | `terrane_props` | Prop layer cost. |

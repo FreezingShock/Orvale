@@ -133,7 +133,7 @@ mod world_tests {
         let mut found = Vec::new();
         for x in -10..=10 {
             for z in -10..=10 {
-                for y in 0..2 {
+                for y in 0..4 {
                     let chunk = gen.generate_exact(ChunkPos::new(0, x, y, z));
                     for lx in 0..CS {
                         for ly in 0..CS {
@@ -241,10 +241,11 @@ pub fn axis_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
     ]
 }
 
-/// Natural logs lying sideways in the seed 7 world, each with a view that puts it in frame: the nearest two found by
-/// the search in this file's tests (`the_world_grows_logs_that_lie_sideways`). The coordinates are the world's own,
-/// and the test checks that each one still holds a sideways log, so a change to generation says so.
+/// Natural logs lying sideways in the seed 7 world, each with a view that puts it in frame: two of the nearest found by
+/// the search in this file's tests (`the_world_grows_logs_that_lie_sideways`), picked again on 12 Dec 2026 after the
+/// graded valleys moved the land. The coordinates are the world's own, and the test checks that each one still holds a
+/// sideways log, so a change to generation says so.
 pub const NATURAL_LOGS: [([i32; 3], [f32; 3]); 2] = [
-    ([65, 78, -254], [59.0, 80.0, -248.0]),
-    ([62, 76, -213], [56.0, 78.0, -207.0]),
+    ([163, 64, 0], [157.0, 66.0, 6.0]),
+    ([156, 58, 37], [150.0, 60.0, 43.0]),
 ];

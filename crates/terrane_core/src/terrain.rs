@@ -188,6 +188,14 @@ pub fn base_height(seed: u64, x: f32, z: f32) -> f32 {
     let b = base_parts(seed, x, z);
     b.h + b.extra
 }
+/// Whether rivers carve their valleys into the land (`landform::carve_valley`). On by default; `TERRANE_VALLEYS=off`
+/// leaves the land as the noise made it (rivers still cut their channels), for measuring what the valleys cost and
+/// change. It changes the world, so it is a separate mode with its own digests. Read once.
+pub fn valleys_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_VALLEYS").is_none_or(|v| v != "off"))
+}
+
 /// Octaves of the hill noise in `base_parts`. The default is 4, the output the world has always had. `TERRANE_FAST_HILLS=1`
 /// drops the finest octave (about one sixth of the hill term's instructions), which changes the land, so it is a
 /// separate mode with its own digests. Read once.
@@ -471,10 +479,24 @@ pub fn river_current(seed: u64, x: f32, z: f32) -> Option<(f32, f32, f32)> {
     (s > 0.0).then_some((dx, dz, s))
 }
 
+/// Lake strength at which its rim stands at full height (`shape`); water stands only inside it.
+const LAKE_RIM_FULL: f32 = 0.06;
+
+/// No lake is centred within this many blocks of the origin, where the spawn plaza stands.
+const LAKE_SPAWN_CLEAR: f32 = 170.0;
+/// Blocks past the spawn plaza's blend over which mountain valleys fade in (`shape`).
+const SPAWN_VALLEY_FADE: f32 = 160.0;
+/// Two channel edges closer than this to a column, at one level, take the ground between them under water.
+const MERGE_PAST: f32 = 3.0;
+
 /// Whether the lake whose basin is centred at (x, z) exists, from its roll (0..1): lakes lie in the lowland and the
 /// hills alike, but not up in the high ranges, and seldom in dry country. Decided once for the whole lake, at its
 /// centre, so a lake is either there in full or not at all.
 pub fn lake_allowed(seed: u64, x: f32, z: f32, roll: f32) -> bool {
+    // The spawn plaza at the origin keeps its ground dry (`shape`), so no lake sits round it.
+    if x * x + z * z < LAKE_SPAWN_CLEAR * LAKE_SPAWN_CLEAR {
+        return false;
+    }
     let (mountains, arid) = lake_site(seed, x, z);
     roll < (1.0 - smoothstep(0.45, 0.8, mountains)) * (1.0 - 0.8 * arid)
 }
@@ -665,6 +687,25 @@ pub fn seal_bank(c: &mut Column, beside: [Surface; 4]) {
         c.top = Block::Sand;
         return;
     }
+    // A dry column with the same water on two opposite sides, at most a block over it, is a one-wide strip between
+    // two waters (a bar between a channel's lobes, a ridge where a stream runs in beside a river, a sandbar off a
+    // flat shore). It goes under that water, so the two are one surface. `beside` is +x, -x, +z, -z.
+    let open = |o: &Surface| ((o.h.floor() as i32) < o.water).then_some(o.water);
+    for (a, b) in [(0, 1), (2, 3)] {
+        if let (Some(wa), Some(wb)) = (open(&beside[a]), open(&beside[b])) {
+            if wa == wb && c.height >= wa && c.height <= wa + 1 {
+                c.water = wa;
+                c.height = wa - 1;
+                c.low = c.low.min(c.height);
+                c.top = Block::Sand;
+                // Under the sea it is the sea's own ground.
+                if wa <= SEA {
+                    c.biome = Biome::Ocean;
+                }
+                return;
+            }
+        }
+    }
     for o in beside {
         if (o.h.floor() as i32) < o.water && o.water > c.height {
             c.height = o.water;
@@ -819,7 +860,7 @@ pub fn drain_height(seed: u64, x: f32, z: f32) -> f32 {
 /// How strongly a river cuts at (x, z), 0..=1, before the height gate in `landform::carve_river`. Exposed for the
 /// vegetation: willows and reeds follow the banks.
 pub fn river_strength(seed: u64, x: f32, z: f32) -> f32 {
-    landform::river(seed, x, z).strength()
+    landform::river_under(seed, x, z, f32::NEG_INFINITY).strength()
 }
 
 impl Terrain {
@@ -871,7 +912,27 @@ impl Terrain {
         h = offshore(seed, x, z, h);
         let a = h - SEA as f32;
         let in_span = a > landform::RIVER_SPAN.0 && a < landform::RIVER_SPAN.1;
-        let cut = in_span.then(|| landform::river(seed, x, z));
+        let floor_cap = if valleys_on() {
+            h + crate::rivernet::VALLEY_ROUND
+        } else {
+            f32::NEG_INFINITY
+        };
+        let cut = in_span.then(|| landform::river_under(seed, x, z, floor_cap));
+        // Every river and gully has carved its valley into the land, down to its graded bed (`rivernet::sample`).
+        if let Some(c) = cut.as_ref().filter(|_| valleys_on()) {
+            // The rounding at the top of a valley wall never takes dry land under the water: low flats beside the
+            // sea stood a hair under it and became sheets of one-deep water with dry strips through them.
+            let keep = h.min(c.1).min(SEA as f32 + 1.0);
+            let carved = landform::carve_valley(h, c.1).max(keep);
+            // Round a plaza in the mountains the valleys fade out over `SPAWN_VALLEY_FADE` blocks past its blend: the
+            // village keeps its own slopes, and gullies cut into the plaza's ramp were most of the coarse-level seams
+            // on a mountain spawn (tests/lod_match.rs, seed 2026). Lowland spawns keep their valleys.
+            let lm = &self.plan.landmarks[0];
+            let end = lm.radius * lm.kind.blend_outer();
+            let near = 1.0 - smoothstep(end, end + SPAWN_VALLEY_FADE, lm.rim_distance(x, z));
+            let w = 1.0 - near * smoothstep(0.0, 0.25, mountains);
+            h += (carved - h) * w;
+        }
         // Water stands only where a river's channel or a lake holds it. Everywhere else the water level is the sea's,
         // so a dip in a valley's side stays dry instead of filling to the river's level.
         let mut water = SEA;
@@ -890,7 +951,7 @@ impl Terrain {
                     let level = lake_level(seed, &lake);
                     let top = water_top(level);
                     let rim = top as f32 + 1.5;
-                    let raised = h.max(h + (rim - h) * smoothstep(0.0, 0.2, l));
+                    let raised = h.max(h + (rim - h) * smoothstep(0.0, LAKE_RIM_FULL, l));
                     // The bed: a shallow shelf by the shore, then a drop to a deep middle (deeper in a wider lake,
                     // up to 14 blocks), with broad shelves and holes and small lumps so it is not one smooth bowl.
                     // Real lakes shelve off fast: a narrow margin of shallows, then the slope into deep water. The
@@ -904,8 +965,12 @@ impl Terrain {
                         + 0.9 * lumps * smoothstep(0.15, 0.5, l);
                     let bed = level - deep.max(2.5);
                     h = raised.min(raised + (bed - raised) * smoothstep(0.1, 1.0, l));
-                    water = water.max(top);
-                    water_near = water_near.max(top);
+                    // The outer ring, where the rim is still rising, holds no water: a lake's water stands only inside
+                    // its full rim, even where the land round it lies lower than the lake (a river valley beside it).
+                    if l >= LAKE_RIM_FULL {
+                        water = water.max(top);
+                        water_near = water_near.max(top);
+                    }
                     lake_top = Some(level);
                     lake_w = l;
                 }
@@ -923,6 +988,15 @@ impl Terrain {
                 }
             }
             let mut carved = landform::carve_river(h, cut, mountains, 1.0);
+            // Where a stream runs in beside a great river (a confluence, or two channels into one lake) the ground
+            // between two channel edges at one level sinks under their water: a ridge one or two blocks wide stood
+            // there as a dry strip.
+            let [g, st] = cut.0;
+            if g.past < MERGE_PAST && st.past < MERGE_PAST && (g.level - st.level).abs() < 1.0 {
+                let level = g.level.min(st.level);
+                carved = carved.min(level - 1.0);
+                water = water.max(water_top(level));
+            }
             // Inside a lake the lake's bed rules. A river's banks and valley floor must not lift that bed (they stood up
             // as dry walls with their own foam across the water), and its trench eases out into the bed, so the river
             // and the lake share one bed and one surface.
@@ -950,6 +1024,15 @@ impl Terrain {
             // valley on either side instead of standing up as a wall of the old ground.
             let ford = carved.max(h.min(water as f32 + 1.5));
             h = ford + (carved - ford) * smoothstep(2.5, 9.0, td);
+            // Ground at the channel's edge that stands inside the water's top block (a bar between two lobes of the
+            // channel, or between the channel and the sea) would show as a dry strip flush with the water: it sinks
+            // just under, so the two waters join.
+            if holding(&cut).is_some_and(|c| c.channel > 0.0)
+                && h.floor() as i32 == water
+                && td > 9.0
+            {
+                h = water as f32 - 0.05;
+            }
         }
         // Shore: the land within 6 blocks of the sea is pulled down to a gentle slope, so the beach
         // is a long gradual band instead of a cliff. Water and the coastline itself do not move.
@@ -987,8 +1070,11 @@ impl Terrain {
                 let rim = lm.rim_distance(x, z);
                 let pad = lm.radius * lm.kind.blend_flat();
                 let end = lm.radius * outer;
-                h += spawn_ring_relief(seed, x, z, rim, pad, end)
-                    * smoothstep(SEA as f32 + 1.0, SEA as f32 + 6.0, h);
+                // The relief's dips never take dry land under the water (they left one-deep sheets with dry strips).
+                let keep = h.min(SEA as f32 + 1.0);
+                h = (h + spawn_ring_relief(seed, x, z, rim, pad, end)
+                    * smoothstep(SEA as f32 + 1.0, SEA as f32 + 6.0, h))
+                .max(keep);
             }
         }
         // The strip forced to path past the ragged edge stays only where nothing (a landmark's pull) moved the ground
