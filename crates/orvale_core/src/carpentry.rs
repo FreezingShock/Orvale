@@ -84,12 +84,29 @@ pub fn register_woods() {
         Species::Acacia,
         Species::Willow,
         Species::Palm,
+        Species::Cherry,
     ];
     for (&(log, ..), species) in blocks::WOODS.iter().zip(species) {
         let id = blocks::REGISTRY.id_of(log).expect("wood log block");
         set_wood_id(species, id);
         terrane_core::block::mark_tree_wood(id);
     }
+    // The giant spruce is spruce wood too.
+    set_wood_id(
+        Species::GiantSpruce,
+        blocks::REGISTRY.id_of("spruce_log").expect("spruce log"),
+    );
+    // The maple-spruce maples and the cherry trees grow the game's own red and pink leaves. The engine draws them with
+    // its two spare leaf blocks, which keep their old colours for saves (`legacy_ids_keep_their_colours`).
+    use terrane_core::block::Block;
+    terrane_core::tree::set_leaf_id(
+        Block::AutumnLeaf,
+        blocks::REGISTRY.id_of("maple_leaf").expect("maple leaf"),
+    );
+    terrane_core::tree::set_leaf_id(
+        Block::GoldLeaf,
+        blocks::REGISTRY.id_of("cherry_leaf").expect("cherry leaf"),
+    );
 }
 
 /// The aim box of a fence (a little wider than the post), and the box the body collides with: 0.6 wide, so two

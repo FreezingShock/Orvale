@@ -128,7 +128,7 @@ const BLOCKS: [Block; 42] = [
 ];
 
 /// Biomes in declaration order, so `biome as u8` indexes this table.
-const BIOMES: [Biome; 11] = [
+const BIOMES: [Biome; 13] = [
     Biome::Ocean,
     Biome::Beach,
     Biome::Meadow,
@@ -140,6 +140,8 @@ const BIOMES: [Biome; 11] = [
     Biome::Highland,
     Biome::Marsh,
     Biome::Steppe,
+    Biome::MapleSpruce,
+    Biome::Cherry,
 ];
 
 /// 64-bit FNV-1a over the format number and every listed source. Changing any listed file changes it.
@@ -785,12 +787,14 @@ mod tests {
                 Biome::Highland => 8,
                 Biome::Marsh => 9,
                 Biome::Steppe => 10,
+                Biome::MapleSpruce => 11,
+                Biome::Cherry => 12,
             }
         }
         for (i, b) in BIOMES.iter().enumerate() {
             assert_eq!(index(*b), i, "BIOMES[{i}] is out of order");
         }
-        assert_eq!(BIOMES.len(), 11);
+        assert_eq!(BIOMES.len(), 13);
     }
 
     #[test]
