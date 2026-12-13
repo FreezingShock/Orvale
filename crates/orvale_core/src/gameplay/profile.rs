@@ -105,6 +105,8 @@ pub struct Profile {
     pub enchanting: super::enchant::Enchanting,
     /// Player XP and levels (`gameplay/xp.rs`), apart from the skills; the enchanting table spends it.
     pub xp: super::xp::PlayerXp,
+    /// Hearth Level: first-time finds and the cached level (`gameplay/hearth.rs`, `hub::hearth`).
+    pub hearth: super::hearth::Ledger,
     /// The Companions pen: no slots, sorted, one companion at your side (`gameplay/companion.rs`).
     pub companions: super::companion::CompanionPen,
     /// Which bag without slots the open book page shows, so the shared pouch moves (`slots::to_pouch` and the rest)
@@ -151,17 +153,76 @@ impl Profile {
 
     /// Grows the Talismans bag to what the Enchanting level allows (`talisman::room_for`). It never shrinks.
     pub fn sync_talisman_room(&mut self) {
-        let room = super::talisman::room_for(self.enchanting.level());
+        let room = super::talisman::room_for(self.enchanting.level())
+            + super::hearth::room_for(self.hearth.level);
         if room > self.talismans.capacity() {
             self.talismans.set_capacity(room);
         }
+    }
+
+    /// Recomputes the Hearth Level from everything that feeds it and caches it on the ledger (the stat code reads
+    /// the cache). Returns the levels gained since the last call, for the toast; the first call after a load only
+    /// sets the level, so a save never announces levels it already had.
+    pub fn sync_hearth(&mut self) -> Vec<u32> {
+        let level = crate::hub::hearth_level(self).level;
+        self.hearth.level = level;
+        self.sync_talisman_room();
+        if !self.hearth.primed {
+            self.hearth.primed = true;
+            self.hearth.told = level;
+            return Vec::new();
+        }
+        let from = self.hearth.told;
+        self.hearth.told = level.max(from);
+        (from + 1..=level).collect()
+    }
+
+    /// Hands over what reaching Hearth Level `level` gives that is an item: the next Hearth Mark (which replaces the
+    /// lower one in the bag) and any Experience Bottles. Stats, titles and bag room are derived, so they need nothing
+    /// here. Returns every reward of the level, for the toast.
+    pub fn grant_hearth(&mut self, level: u32) -> Vec<super::hearth::Reward> {
+        use super::hearth::Reward;
+        let rewards = super::hearth::rewards_at(level);
+        for r in &rewards {
+            match r {
+                Reward::Mark(rank) => {
+                    let key = super::hearth::MARK_KEYS[*rank as usize - 1];
+                    let lower: Vec<usize> = self
+                        .talismans
+                        .items()
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, g)| {
+                            super::talisman::of(g.item)
+                                .is_some_and(|t| t.family == "mark" && t.rank < *rank)
+                        })
+                        .map(|(i, _)| i)
+                        .collect();
+                    for i in lower.into_iter().rev() {
+                        self.talismans.take(i);
+                    }
+                    self.sync_talisman_room();
+                    if self.talismans.is_full() {
+                        self.talismans.set_capacity(self.talismans.len() + 1);
+                    }
+                    let _ = self.talismans.insert(Gear::new(key));
+                }
+                Reward::Bottles(n) => {
+                    let _ = self.inventory.add_material("orvale:xp_bottle", *n);
+                }
+                _ => {}
+            }
+        }
+        rewards
     }
 
     pub fn pouch_is_full(&self) -> bool {
         match self.pouch {
             Pouch::Talismans => {
                 self.talismans.is_full()
-                    && self.talismans.len() >= super::talisman::room_for(self.enchanting.level())
+                    && self.talismans.len()
+                        >= super::talisman::room_for(self.enchanting.level())
+                            + super::hearth::room_for(self.hearth.level)
             }
             Pouch::Companions => self.companions.is_full(),
         }
@@ -236,6 +297,7 @@ impl Profile {
             talismans: super::talisman::TalismanBag::default(),
             enchanting: super::enchant::Enchanting::default(),
             xp: super::xp::PlayerXp::default(),
+            hearth: super::hearth::Ledger::default(),
             companions: super::companion::CompanionPen::default(),
             pouch: Pouch::default(),
         }

@@ -83,7 +83,10 @@ impl Bench {
             }
             Act::Craft { max } => {
                 match recipe::craft_cells(cells, &mut profile.inventory, max, None) {
-                    Ok(_) => {
+                    Ok(done) => {
+                        profile
+                            .hearth
+                            .record(orvale_core::gameplay::hearth::Find::Craft, done.recipe.key);
                         hud.pops.push((Slot::Craft(BENCH), 0.0));
                         hud.cues.push(orvale_core::sound::Event::SlotClick);
                         let held: Vec<&str> = hud.grid.iter().flatten().map(|&(k, _)| k).collect();

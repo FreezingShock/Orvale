@@ -260,6 +260,8 @@ struct App {
     /// Writes the chests' and furnaces' contents (`containers.dat`), and the part of a furnace tick carried over.
     container_saver: orvale_core::containers::store::ContainerSaver,
     furnace_carry: f32,
+    /// The app clock at which the Hearth Level is next recomputed (once a second).
+    hearth_next: f32,
     /// Container block swaps asked for (cell to the state asked for and when), the time since the last look at
     /// which containers should change state, and the fraction of an ember owed to the lit furnaces.
     container_pending: std::collections::HashMap<[i32; 3], (bool, f32)>,
@@ -502,6 +504,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
         container_saver: Default::default(),
         furnace_carry: 0.0,
+        hearth_next: 0.0,
         container_pending: Default::default(),
         container_look: 0.0,
         ember_owed: 0.0,

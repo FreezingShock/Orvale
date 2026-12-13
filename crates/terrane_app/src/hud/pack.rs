@@ -985,7 +985,9 @@ fn gear_face(
             // What was made can open more recipes (planks open sticks).
             let held: Vec<&str> = hud.grid.iter().flatten().map(|&(k, _)| k).collect();
             recipe::sync_unlocks(profile, &held);
-            let _ = done;
+            profile
+                .hearth
+                .record(orvale_core::gameplay::hearth::Find::Craft, done.recipe.key);
         }
     }
     if out_resp.hovered() && live && hud.drag.is_none() {

@@ -159,6 +159,8 @@ pub enum BookPage {
     Material(&'static str),
     /// The last page down a trail: what one milestone or skill level gives.
     Reward(orvale_core::hub::rewards::Of),
+    /// A page under the Hearth Level tile (Ways to Climb, Level Rewards, the Journey).
+    Level(level::Lv),
 }
 
 /// The book's own state: the page it is on, its page change and its ring. The Pack draws it each frame it shows.
@@ -331,6 +333,10 @@ impl Book {
                 self.go(rewards::parent(of));
                 true
             }
+            BookPage::Level(l) => {
+                self.go(l.parent());
+                true
+            }
         }
     }
 }
@@ -385,6 +391,20 @@ pub fn page_named(name: &str) -> BookPage {
         // `item_iron_ingot`: one item in the recipe viewer (the `orvale:` name is added when the key has none).
         return viewer::resolve_page(rest);
     }
+    if let Some(rest) = name.strip_prefix("level_") {
+        // `level_climb`, `level_group_2`, `level_rewards`, `level_kind_1`, `level_journey_2`: the Hearth Level's pages.
+        use level::Lv;
+        let (head, n) = rest.rsplit_once('_').unwrap_or((rest, ""));
+        let n: u8 = n.parse().unwrap_or(0);
+        return BookPage::Level(match (rest, head) {
+            ("climb", _) => Lv::Climb,
+            ("rewards", _) => Lv::Rewards,
+            (_, "group") => Lv::Group(n),
+            (_, "kind") => Lv::Kind(n),
+            (_, "journey") => Lv::Journey(n.saturating_sub(1)),
+            _ => return BookPage::Tile(Tile::Level),
+        });
+    }
     if name == "attrs_misc" {
         return BookPage::Misc;
     }
@@ -430,6 +450,7 @@ struct Nav {
 
 mod calendar;
 mod companions;
+mod level;
 mod quests;
 mod rewards;
 mod talismans;
@@ -947,7 +968,7 @@ fn hearth_ring(
         },
     );
     let h = hub::hearth_level(profile);
-    let target = h.into as f32 / hub::HEARTH_XP_PER_LEVEL as f32;
+    let target = h.fill();
     let fill = target * motion::out_cubic(ring);
     let c = face.center();
     // The track, then the gold fill from twelve o'clock, clockwise.
@@ -2306,6 +2327,24 @@ impl Book {
                     BookPage::Tile(Tile::Calendar) => {
                         calendar::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
                     }
+                    BookPage::Tile(Tile::Level) => {
+                        level::home(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Level(level::Lv::Climb) => {
+                        level::climb(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Level(level::Lv::Group(i)) => {
+                        level::group(ui, inner, book, profile, i, rp, &mut nav)
+                    }
+                    BookPage::Level(level::Lv::Rewards) => {
+                        level::rewards_home(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Level(level::Lv::Kind(i)) => {
+                        level::kind(ui, inner, book, profile, i, rp, &mut nav)
+                    }
+                    BookPage::Level(level::Lv::Journey(i)) => {
+                        level::journey(ui, inner, book, profile, i, rp, &mut nav, &mut tips)
+                    }
                     BookPage::Tile(Tile::Quests) => {
                         quests::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
                     }
@@ -3217,5 +3256,14 @@ mod tests {
             BookPage::Category(Tile::Collections, Cat::Combat)
         );
         assert_eq!(page_named("nonsense"), BookPage::Main);
+        use level::Lv;
+        assert_eq!(page_named("level"), BookPage::Tile(Tile::Level));
+        assert_eq!(page_named("level_climb"), BookPage::Level(Lv::Climb));
+        assert_eq!(page_named("level_group_3"), BookPage::Level(Lv::Group(3)));
+        assert_eq!(page_named("level_kind_2"), BookPage::Level(Lv::Kind(2)));
+        assert_eq!(
+            page_named("level_journey_2"),
+            BookPage::Level(Lv::Journey(1))
+        );
     }
 }

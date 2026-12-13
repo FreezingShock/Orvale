@@ -460,6 +460,8 @@ pub enum Source {
     Enchant,
     /// The companion at your side (`gameplay/companion.rs`).
     Companion,
+    /// Hearth Level: its stat rewards, and the Hearth Mark's growth (`gameplay/hearth.rs`).
+    Hearth,
 }
 
 /// One part of a piece's stat: the stat, where it comes from, its value, and the label a tooltip shows for it.
@@ -599,6 +601,14 @@ pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
     if companion != 0.0 {
         parts.push((Source::Companion, companion));
     }
+    let hearth: f32 = hearth_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat)
+        .map(|part| part.value)
+        .sum();
+    if hearth != 0.0 {
+        parts.push((Source::Hearth, hearth));
+    }
     parts
 }
 
@@ -612,6 +622,7 @@ pub fn source_colour(source: Source) -> [u8; 3] {
         Source::Talisman => [120, 230, 160],
         Source::Enchant => [100, 110, 255],
         Source::Companion => [255, 150, 110],
+        Source::Hearth => [255, 176, 74],
     }
 }
 
@@ -1107,6 +1118,42 @@ pub fn companion_parts(profile: &Profile) -> Vec<Part> {
         .collect()
 }
 
+/// The parts Hearth Level adds: every level's stat boost, and the carried Hearth Mark's growth per level. All as
+/// `Source::Hearth`. Reads the level cached on the ledger (`Profile::sync_hearth`).
+pub fn hearth_parts(profile: &Profile) -> Vec<Part> {
+    use crate::gameplay::hearth;
+    let level = profile.hearth.level;
+    if level == 0 {
+        return Vec::new();
+    }
+    let mut parts: Vec<Part> = hearth::stat_total(level)
+        .into_iter()
+        .map(|(stat, value)| Part {
+            stat,
+            source: Source::Hearth,
+            value,
+            label: format!("Hearth Level {level}"),
+        })
+        .collect();
+    let rank = crate::gameplay::talisman::active(profile)
+        .into_iter()
+        .filter_map(|g| crate::gameplay::talisman::of(g.item))
+        .filter(|t| t.family == "mark")
+        .map(|t| t.rank)
+        .max();
+    if let Some(rank) = rank {
+        for (stat, per) in hearth::mark_per_level(rank) {
+            parts.push(Part {
+                stat,
+                source: Source::Hearth,
+                value: (per * level as f32 * 10.0).round() / 10.0,
+                label: "Hearth Mark".to_string(),
+            });
+        }
+    }
+    parts
+}
+
 /// The set bonus this profile gets for one stat: each set's rows, once enough of its pieces are worn.
 fn set_bonus_total(profile: &Profile, stat: Stat) -> f32 {
     let mut counts: Vec<(&str, u8)> = Vec::new();
@@ -1139,6 +1186,7 @@ pub fn totals(profile: &Profile) -> Totals {
         .into_iter()
         .chain(talisman_parts(profile))
         .chain(companion_parts(profile))
+        .chain(hearth_parts(profile))
     {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
             values[i] += part.value;

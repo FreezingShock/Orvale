@@ -10,6 +10,7 @@ impl App {
         if self.capture.is_some() {
             return;
         }
+        self.note_first_biome(biome);
         let now = self.wave_clock();
         self.game.biome_sampled(biome, now);
     }

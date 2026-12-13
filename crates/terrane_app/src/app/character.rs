@@ -4350,6 +4350,11 @@ impl App {
         self.drop_item(at, key, 1);
         self.splashes.push((at, 0.4));
         let xp = fishing::catch_xp(key);
+        if fishing::fish_of(key).is_some() {
+            self.profile
+                .hearth
+                .record(orvale_core::gameplay::hearth::Find::Catch, key);
+        }
         let now = self.started.elapsed().as_secs_f32();
         self.drop_xp(
             Vec3::from(at) + Vec3::Y * 0.6,

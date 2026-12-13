@@ -168,6 +168,9 @@ impl App {
                 self.xp_level_fx();
             }
         }
+        if self.capture.is_none() {
+            self.hearth_tick();
+        }
         self.creatures_frame(dt);
         self.sky_step(dt);
         self.wind
@@ -1203,6 +1206,14 @@ impl App {
                         .strip_prefix("hud_book_swap_")
                         .and_then(|n| n.parse::<f32>().ok())
                         .map(|n| (n / 100.0).clamp(0.0, 1.0));
+                    // `+lv=37` fills the profile to that Hearth Level so the Hearth Level pages have something to show.
+                    if let Some(n) = p
+                        .name
+                        .split('+')
+                        .find_map(|s| s.strip_prefix("lv=")?.parse::<u32>().ok())
+                    {
+                        orvale_core::hub::hearth::demo_fill(&mut self.profile, n);
+                    }
                     crate::hud::iconfx_capture(&mut self.hud, &mut self.profile, p.name.as_str());
                     crate::hud::hotbar_capture_pose(
                         &mut self.hud,
@@ -3390,6 +3401,9 @@ impl App {
         if !s.killed {
             return;
         }
+        self.profile
+            .hearth
+            .record(orvale_core::gameplay::hearth::Find::Slay, s.kind.def().name);
         if s.wool > 0 {
             self.drop_wool(s.at, s.wool);
         }

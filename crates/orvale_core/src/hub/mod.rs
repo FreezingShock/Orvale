@@ -7,6 +7,7 @@
 //! has no page: it opens the world map. Design: `docs/game/HEARTHBOOK.md`.
 pub mod accent;
 pub mod collections;
+pub mod hearth;
 pub mod quests;
 pub mod recipes;
 pub mod rewards;
@@ -320,76 +321,7 @@ pub fn category_page(tile: Tile, cat: collections::Cat, p: &Profile) -> PageView
     }
 }
 
-/// Hearth XP per Hearth Level. Flat for now; the balance pass tunes it.
-pub const HEARTH_XP_PER_LEVEL: u32 = 100;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HearthLevel {
-    pub level: u32,
-    pub xp: u32,
-    /// XP into the current level.
-    pub into: u32,
-}
-
-fn hearth_sources(p: &Profile) -> [(&'static str, &'static str, &'static str, u32); 6] {
-    let stat_levels: u32 = p
-        .xp_by_index()
-        .iter()
-        .map(|&xp| stat::level_from_xp(xp))
-        .sum();
-    let found = data::MATERIALS
-        .iter()
-        .filter(|m| p.collections.count(m.key) > 0)
-        .count() as u32;
-    let tiers: u32 = data::MATERIALS
-        .iter()
-        .map(|m| collection_tier(p.collections.count(m.key)).0)
-        .sum();
-    let gear = p.equipment.iter().count() as u32;
-    let button_levels = p.buttons.total_level();
-    [
-        (
-            "skills",
-            "Skill levels",
-            "10 per level in a button skill",
-            button_levels * 10,
-        ),
-        (
-            "skills",
-            "Stat levels",
-            "10 per level in any stat",
-            stat_levels * 10,
-        ),
-        (
-            "collections",
-            "Materials found",
-            "5 per new material",
-            found * 5,
-        ),
-        (
-            "log",
-            "Collection milestones",
-            "5 per milestone reached",
-            tiers * crate::gameplay::collection::HEARTH_XP_PER_MILESTONE,
-        ),
-        ("profile", "Gear worn", "20 per piece equipped", gear * 20),
-        (
-            "quests",
-            "Quests done",
-            "Each quest's reward",
-            quests::hearth_xp(p),
-        ),
-    ]
-}
-
-pub fn hearth_level(p: &Profile) -> HearthLevel {
-    let xp: u32 = hearth_sources(p).iter().map(|s| s.3).sum();
-    HearthLevel {
-        level: xp / HEARTH_XP_PER_LEVEL,
-        xp,
-        into: xp % HEARTH_XP_PER_LEVEL,
-    }
-}
+pub use hearth::{hearth_level, HearthLevel};
 
 /// Collection tiers: the count needed for each (balance table: docs/game/BALANCE.md).
 pub use crate::gameplay::collection::{collection_tier, COLLECTION_TIERS};
@@ -482,11 +414,11 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
     match tile {
         Tile::Level => {
             let h = hearth_level(p);
-            format!(
-                "{} / {HEARTH_XP_PER_LEVEL} XP to Level {}",
-                h.into,
-                h.level + 1
-            )
+            if h.level >= crate::gameplay::hearth::LEVEL_CAP {
+                "Top level".to_string()
+            } else {
+                format!("{} / {} XP to Level {}", h.into, h.need, h.level + 1)
+            }
         }
         Tile::Profile => match p.equipment.iter().count() {
             0 => "Nothing worn yet".into(),
@@ -645,41 +577,13 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
     let mut note = None;
     let (chips, slots): (Vec<(&'static str, String)>, Vec<Slot>) = match tile {
         Tile::Level => {
-            let mut s: Vec<Slot> = hearth_sources(p)
-                .iter()
-                .map(|&(sp, n, how, xp)| {
-                    Slot::new(sp, n, format!("{xp} XP"), how).line("Earned", format!("{xp} XP"))
-                })
-                .collect();
-            for (lvl, sp, name, text) in [
-                (2, "storage", "Bigger Pack", "Pack +3 slots."),
-                (
-                    3,
-                    "workbench",
-                    "Smithy Plans",
-                    "The village can raise the Smithy.",
-                ),
-                (
-                    5,
-                    "talismans",
-                    "Bigger Talisman Bag",
-                    "The Talismans bag holds three more.",
-                ),
-                (8, "map", "Second Ring", "The roads past the clearing open."),
-                (
-                    12,
-                    "pets",
-                    "Bigger Companion Pen",
-                    "The Companions pen holds three more.",
-                ),
-            ] {
-                let slot = Slot::new(sp, name, format!("Lv {lvl}"), text)
-                    .line("Needs", format!("Hearth Level {lvl}"));
-                s.push(if h.level >= lvl {
-                    slot.lit(true)
-                } else {
-                    slot.locked()
-                });
+            let mut s: Vec<Slot> = Vec::new();
+            for g in hearth::groups(p) {
+                let mut slot = Slot::new(g.sprite, g.name, hearth::group_line(&g), g.blurb);
+                for t in &g.tasks {
+                    slot = slot.line(t.name, format!("{} XP", t.xp));
+                }
+                s.push(slot.lit(g.xp() > 0));
             }
             note = Some("Every system feeds Hearth XP. Milestones open as the level climbs.");
             (vec![level_chip, ("Total XP", h.xp.to_string())], s)
@@ -1223,10 +1127,7 @@ pub fn hero(tile: Tile, p: &Profile) -> Hero {
     let (title, progress) = match tile {
         Tile::Level => {
             let h = hearth_level(p);
-            (
-                format!("Hearth Level {}", h.level),
-                Some(h.into as f32 / HEARTH_XP_PER_LEVEL as f32),
-            )
+            (format!("Hearth Level {}", h.level), Some(h.fill()))
         }
         Tile::Profile => ("Your Profile".into(), None),
         Tile::Skills => {
