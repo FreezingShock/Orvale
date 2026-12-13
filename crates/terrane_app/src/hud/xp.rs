@@ -80,6 +80,8 @@ pub struct XpHud {
     /// Seconds since the level changed (the pop), and the toast's level and age.
     pop: f32,
     pub toast: Option<(u32, f32)>,
+    /// Captures only: keeps the toast at this age so a still shows it mid-hold.
+    pub toast_hold: Option<f32>,
     /// Seconds since the last orb landed, for the bar's glow.
     since_gain: f32,
     /// A count of orbs spawned, mixed into each new orb's scatter.
@@ -286,7 +288,7 @@ pub fn show(
     s.pop += dt;
     s.since_gain += dt;
     if let Some((_, age)) = s.toast.as_mut() {
-        *age += dt;
+        *age = s.toast_hold.unwrap_or(*age + dt);
         if *age >= TOAST_TIME {
             s.toast = None;
         }
@@ -404,6 +406,13 @@ pub fn show(
     }
 }
 
+/// Toast opacity at `age` seconds: 0 to 1 over `TOAST_IN`, exactly 1 through the hold, 1 to 0 over `TOAST_FADE`.
+pub fn toast_fade(age: f32) -> f32 {
+    (age / TOAST_IN)
+        .min((TOAST_TIME - age) / TOAST_FADE)
+        .clamp(0.0, 1.0)
+}
+
 /// The level-up toast: "LEVEL 12" in gold display type with a mint rule, rising a little out of the hotbar and fading.
 fn paint_toast(ctx: &Context, hotbar_panel: Rect, level: u32, age: f32) {
     let p = ctx.layer_painter(egui::LayerId::new(
@@ -411,18 +420,24 @@ fn paint_toast(ctx: &Context, hotbar_panel: Rect, level: u32, age: f32) {
         Id::unique("hud_xp_toast"),
     ));
     let rise = 1.0 - (1.0 - (age / 0.4).min(1.0)).powi(3);
-    let fade = (age / TOAST_IN)
-        .min((TOAST_TIME - age) / TOAST_FADE)
-        .clamp(0.0, 1.0);
-    let c = pos2(
-        hotbar_panel.center().x,
-        hotbar_panel.top() - 96.0 - 18.0 * rise,
-    );
+    let fade = toast_fade(age);
+    // Sit clear above the held-item name line, never on it.
+    let title_top =
+        super::stack::title_bottom(hotbar_panel, super::stack::placement()) - super::item_title::H;
+    let c = pos2(hotbar_panel.center().x, title_top - 52.0 - 14.0 * rise);
     let scale = 1.0 + 0.25 * (1.0 - rise);
     // A solid plate behind the words so they read over a bright sky on any GPU.
     let label = format!("Level {level}");
     let tw = plate::measure(&p, &label, look::display_font(28.0)).max(90.0);
     let back = Rect::from_center_size(c + vec2(0.0, -6.0), vec2(tw + 64.0, 64.0));
+    // Opaque fill (not the 94% tooltip glass) so the words read at full strength over any sky.
+    look::chamfer_fill(
+        &p,
+        back.translate(vec2(0.0, 3.0)),
+        6.0,
+        look::alpha(plate::palette::SHADE, fade * 0.6),
+    );
+    look::chamfer_fill(&p, back, 6.0, plate::col(plate::palette::NIGHT, fade));
     plate::tooltip_plate(&p, back, fade, MINT, GOLD);
     plate::text(
         &p,
@@ -450,5 +465,19 @@ fn paint_toast(ctx: &Context, hotbar_panel: Rect, level: u32, age: f32) {
             [pos2(x0, c.y + 3.0), pos2(x1, c.y + 3.0)],
             egui::Stroke::new(1.5, plate::col(MINT, fade * 0.8)),
         );
+    }
+}
+
+#[cfg(test)]
+mod toast_tests {
+    use super::*;
+
+    #[test]
+    fn toast_holds_at_full_opacity() {
+        assert_eq!(toast_fade(0.0), 0.0);
+        for age in [TOAST_IN, 1.0, 2.0, TOAST_TIME - TOAST_FADE] {
+            assert!((toast_fade(age) - 1.0).abs() < 1e-5, "age {age}");
+        }
+        assert!(toast_fade(TOAST_TIME) <= 0.0);
     }
 }
