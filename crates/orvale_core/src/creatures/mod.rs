@@ -573,6 +573,7 @@ impl Creatures {
         let alpha = self.alpha();
         self.arrows
             .iter()
+            .filter(|a| a.age >= a.hide)
             .map(move |a| (a.shown(alpha), a.shown_dir(), a.shown_size()))
     }
 
@@ -592,6 +593,7 @@ impl Creatures {
         let mut n = 0;
         self.arrows.retain(|a| {
             let near = a.stuck
+                && a.on.is_none()
                 && a.recover
                 && a.is_players()
                 && a.age > 0.25
@@ -782,7 +784,11 @@ impl Creatures {
         }
         // Arrows: fly, stick, or hit the player.
         let player = s.target.then(|| s.player_box());
-        let boxes: Vec<(u32, [f32; 6])> = if self.arrows.iter().any(|a| a.is_players()) {
+        let boxes: Vec<(u32, [f32; 6])> = if self
+            .arrows
+            .iter()
+            .any(|a| a.is_players() && (!a.stuck || a.on.is_some()))
+        {
             self.list
                 .iter()
                 .filter(|c| c.alive())
@@ -816,14 +822,10 @@ impl Creatures {
                         from: a.prev,
                         at: a.pos,
                     });
-                    // Half of the arrows that land can be picked up again: this one drops where it hit.
-                    if roll() < crate::bow::SURVIVE {
-                        a.stuck = true;
-                        a.recover = true;
-                        a.age = 0.0;
-                        a.vel = [a.vel[0] * 0.05, -2.0, a.vel[2] * 0.05];
-                    } else {
-                        a.age = f32::INFINITY;
+                    // The arrow stays in the body until the creature dies, then drops to the ground to be picked up.
+                    match boxes.iter().find(|b| b.0 == id) {
+                        Some(&(_, b)) if a.is_players() => a.stick_in(id, b),
+                        _ => a.age = f32::INFINITY,
                     }
                 }
                 arrow::Flight::Stuck => {
@@ -841,7 +843,7 @@ impl Creatures {
                         [0xEE, 0xE2, 0xCC]
                     },
                 }),
-                arrow::Flight::Resting => {}
+                arrow::Flight::Resting | arrow::Flight::Riding | arrow::Flight::Dropped => {}
             }
         }
         self.rng = spawn::mix(self.rng);
@@ -1247,6 +1249,37 @@ impl Creatures {
         a.stuck = true;
         a.recover = true;
         a.age = 1.0;
+        self.arrows.push(a);
+    }
+
+    /// A player's arrow stuck in creature `id`, come in along unit `dir` at `lift` (0 feet to 1 head) and `side`
+    /// (blocks across its body), as a capture shows it.
+    pub fn arrow_in_creature_for_capture(&mut self, id: u32, dir: [f32; 3], lift: f32, side: f32) {
+        let Some(b) = self.get(id).map(|c| c.body.bounds()) else {
+            return;
+        };
+        let mid = [
+            (b[0] + b[3]) * 0.5,
+            b[1] + (b[4] - b[1]) * lift,
+            (b[2] + b[5]) * 0.5,
+        ];
+        let across = [-dir[2], 0.0, dir[0]];
+        let half = (b[3] - b[0]).max(b[5] - b[2]) * 0.5;
+        let at = [
+            mid[0] - dir[0] * half + across[0] * side,
+            mid[1] - dir[1] * half,
+            mid[2] - dir[2] * half + across[2] * side,
+        ];
+        let shot = crate::bow::shot(
+            &crate::bow::OAK_BOW,
+            &crate::bow::FLINT_ARROW,
+            2,
+            dir,
+            [0.0; 2],
+        );
+        let mut a = arrow::Arrow::fired(shot, 0.0, at, crate::bow::FLINT_ARROW.head);
+        a.stick_in(id, b);
+        a.prev = a.pos;
         self.arrows.push(a);
     }
 

@@ -1069,7 +1069,14 @@ fn held_grip(held: &HeldMesh, first: Option<Mat4>, arc: f32, beat: &Beat) -> Mat
         // The wrist tips the item from pointing out of the fist toward lying along the arm (about the fist's x), then
         // the grip roll turns it about the forearm.
         None => {
-            Mat4::from_rotation_y(beat.grip_roll)
+            // A bow turns half about the arm's x, at the fist: its string then sits toward the archer and the arrow points
+            // out past the bow hand (the straight grip had the string on the target's side: the bow read as backwards).
+            let flip = if held.bow {
+                Mat4::from_rotation_x(std::f32::consts::PI)
+            } else {
+                Mat4::IDENTITY
+            };
+            flip * Mat4::from_rotation_y(beat.grip_roll)
                 * Mat4::from_rotation_x(beat.wrist)
                 * grip_third(held.form)
         }
