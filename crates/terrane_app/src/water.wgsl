@@ -424,7 +424,15 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let line2 = (1.0 - smoothstep(band2 * 0.5, band2, abs(s_deep + wob2 - LINE_S))) * in.ring * 0.75;
     // The sea gets the full lines; rivers and lakes above it a softer rim.
     let at_sea = 1.0 - 0.45 * smoothstep(SEA_F + 1.5, SEA_F + 2.0, in.world.y);
-    let rings = ripples(in.world, t, fw) * top;
+    var rings = ripples(in.world, t, fw) * top;
+    // Rain on open still water: the same rings the puddles show (`rain_rings`), only where the sky reaches the surface
+    // (no rings under a roof or a tree), fading with the current (a river's surface is moving) and with distance.
+    // `TERRANE_WATER_RAIN=off` leaves it to the old beads (wat.lens.z).
+    if (wat.lens.z > 0.5 && g.weather.x > 0.02 && top > 0.5 && g.cam.w < 0.5) {
+        let open = sky_open(in.world + vec3<f32>(0.0, 0.3, 0.0));
+        let near = 1.0 - smoothstep(30.0, 60.0, surf_d);
+        rings = max(rings, rain_rings(in.world.xz, g.sky_time.z) * g.weather.x * open * near * (1.0 - fs * 0.8) * 0.75);
+    }
     // Cascade: on a sloped top, and down every side face (a fall's sheet, a step's face), the water runs downhill in
     // white streaks, on the texel grid like the rest of the foam. A side face is upright, so it takes the full look.
     let tilt = select(1.0 - abs(geo_n.y), 1.0, in.face != 2.0 && in.face != 3.0);
@@ -485,9 +493,9 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let cas_foam = select(cascade, cascade * 0.3, streaks_on);
     let foam = clamp(max(max(line * 0.92, line2) * top * at_sea * flat, max(max(contact * 0.85, rings * 0.9), max(cas_foam, fleck))), 0.0, 1.0);
     let lit = max(light, 0.35);
-    c = mix(c, vec3<f32>(0.97, 0.98, 1.0) * lit * mix(1.0, sh, 0.5), foam);
+    c = mix(c, WATER_FOAM * lit * mix(1.0, sh, 0.5), foam);
     if (streaks_on) {
-        let wet = mix(c, vec3<f32>(0.62, 0.90, 0.98) * lit, 0.6);
+        let wet = mix(c, WATER_PALE * lit, 0.6);
         let cas_w = cascade * 0.7;
         c = mix(c, wet, max(streak_w * 0.8, cas_w));
         alpha = max(alpha, max(streak_w * 0.7, cas_w * 0.9));
@@ -627,7 +635,7 @@ fn fs_lens(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
             a = 0.82 + 0.15 * clamp(-dir.y * 2.0, 0.0, 1.0);
         }
         let rim = 1.0 - smoothstep(0.0012, 0.003, abs(p));
-        col = mix(col, vec3<f32>(0.92, 0.97, 1.0) * max(water_daylight(), 0.35), rim);
+        col = mix(col, WATER_FOAM * max(water_daylight(), 0.35), rim);
         a = max(a, rim * 0.75);
     }
     let wet = wat.lens.y;
@@ -644,7 +652,7 @@ fn fs_lens(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         let trail = step(0.9, hash3(vec3<f32>(lane, row + 1.0, 2.0))) * step(0.35, lh) * 0.4;
         let rimv = smoothstep(0.45, 0.75, length((uv - vec2<f32>(0.5)) * vec2<f32>(1.0, 0.8)));
         let k = max(drop, trail) * 0.28 + rimv * 0.22;
-        let c2 = mix(vec3<f32>(0.36, 0.62, 0.66), vec3<f32>(0.9, 0.97, 1.0), drop);
+        let c2 = mix(vec3<f32>(0.36, 0.62, 0.66), WATER_FOAM, drop);
         let aw = k * wet;
         col = mix(col, c2 * max(water_daylight(), 0.4), aw / max(a + aw, 1e-4));
         a = max(a, aw);

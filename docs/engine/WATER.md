@@ -38,6 +38,13 @@ How water is meshed and drawn. Code: `terrane_core/src/mesh.rs` (`water_quads`, 
   `TERRANE_WATER_STREAKS=off` brings the old white flecks back (`Params.t.w`). Presets `water_river`, `water_river_low`,
   `water_lake`, `water_ocean` (seed 7); a filmstrip is the same pose shot repeatedly with `TERRANE_CAPTURE_HOLD`.
 
+- **Rain.** While it rains (`g.weather.x` > 0.02) open still water shows the same pixel rings the puddles show
+  (`rain_rings`, now in `atmosphere.wgsl`), only where the rain grid says the sky reaches the surface (none under a roof
+  or tree), thinning with the current and with distance (gone by 60 blocks). The old bead particles on water are no
+  longer thrown. Dry weather costs one uniform branch. `TERRANE_WATER_RAIN=off` brings the beads back (`Params.lens.z`).
+- **One palette.** `WATER_PALE` and `WATER_FOAM` (atmosphere.wgsl) are the tints for streaks, cascades, foam, rain rings
+  and the wet lens, so they read as one water. Body colour (surface) and fog (underwater) are still separate constants.
+
 ## Flowing water and buckets
 
 - Rules in `terrane_core/src/fluid.rs`. Water resting on something feeds only the sides with the shortest way (within
