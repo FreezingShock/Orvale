@@ -15,3 +15,5 @@ Code: `orvale_core/src/dyes.rs` (the tables), `blocks::FLOWER_DEFS` and `CARPET_
 - Wool: 1 white wool + 1 dye. Carpet: 2 wool -> 3 carpets (a flat walk-through mat, 1/10 block, woven pattern).
 - Carpets are plant-type blocks (like the moss carpet): no collision, break at once, drop themselves.
 - Old pigment recipes (gravel, dirt, lapis, saplings) are gone. Saves are not migrated (Nate, 8 Dec).
+- Dye items are corked glass bottles full of the colour (`item_look::DYE_CONTAINER`; Nate picked bottles over pouches on
+  13 Dec; the pouch model stays in `dye_container` as the other `DyeContainer`). The bluebell has five separate bells.
