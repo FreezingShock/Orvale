@@ -75,6 +75,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `shot <name>` | A PNG named `<name>.png`, taken on this frame. The script waits until it is saved. |
 | `log [label]` | A line of state in the report: whether the Pack, chat and menu are open, the selected hotbar slot, whether the mouse is captured and the held block. |
 | `expect count <item> <n>` | The bag holds exactly n of the item. |
+| `expect count_min <item> <n>` | The bag holds at least n of the item (for results that depend on game time, like smelting). |
 | `expect pack\|chat\|menu\|map open\|closed` | The state of that panel (`map` is the fullscreen world map). |
 | `expect pouch <n>` | The pouch on the open Hearthbook page (Talismans bag or Companions pen) holds exactly n pieces. |
 | `expect side <item\|none>` | The companion at your side (picked in the Companions pen) is `<item>`. |

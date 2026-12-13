@@ -42,6 +42,8 @@ pub(crate) struct RainGrid {
     heights: Box<[u16; (SIDE * SIDE) as usize]>,
     dirty: bool,
     packed: bool,
+    /// Chunk columns (x, z) changed since the last pack, while fewer than a full repack is worth.
+    pending: Vec<(i32, i32)>,
 }
 
 impl Default for RainGrid {
@@ -51,6 +53,7 @@ impl Default for RainGrid {
             heights: Box::new([0; (SIDE * SIDE) as usize]),
             dirty: true,
             packed: false,
+            pending: Vec::new(),
         }
     }
 }
@@ -61,32 +64,51 @@ fn origin_for(eye: Vec3) -> [i32; 2] {
 }
 
 impl RainGrid {
-    /// Pack the grid around `eye` if the camera moved a step or a chunk changed since the last pack.
+    /// Pack the grid around `eye` if the camera moved a step or a chunk changed since the last pack. When only a few
+    /// chunks changed (streaming), only the columns under those chunks are packed again; the result is the same as a
+    /// full pack.
     pub(crate) fn update(&mut self, coll: &Collision, eye: Vec3) {
         let origin = origin_for(eye);
-        if self.packed && !self.dirty && origin == self.origin {
+        let moved = origin != self.origin;
+        if self.packed && !self.dirty && !moved {
+            if self.pending.is_empty() {
+                return;
+            }
+            let c = terrane_core::CS as i32;
+            for (px, pz) in std::mem::take(&mut self.pending) {
+                for gz in (pz * c - origin[1]).max(0)..((pz + 1) * c - origin[1]).min(SIDE) {
+                    for gx in (px * c - origin[0]).max(0)..((px + 1) * c - origin[0]).min(SIDE) {
+                        self.heights[(gx + gz * SIDE) as usize] =
+                            Self::column(coll, origin[0] + gx, origin[1] + gz);
+                    }
+                }
+            }
             return;
         }
         self.origin = origin;
         self.dirty = false;
         self.packed = true;
+        self.pending.clear();
         for gz in 0..SIDE {
             for gx in 0..SIDE {
-                let h = coll
-                    .rain_top(origin[0] + gx, origin[1] + gz)
-                    .map_or(0, |(y, f)| {
-                        let mut v = (y.clamp(0, H_MASK as i32)) as u16;
-                        if f & TOP_LEAF != 0 {
-                            v |= H_LEAF;
-                        }
-                        if f & TOP_WATER != 0 {
-                            v |= H_WATER;
-                        }
-                        v
-                    });
-                self.heights[(gx + gz * SIDE) as usize] = h;
+                self.heights[(gx + gz * SIDE) as usize] =
+                    Self::column(coll, origin[0] + gx, origin[1] + gz);
             }
         }
+    }
+
+    /// The packed height of one world column.
+    fn column(coll: &Collision, x: i32, z: i32) -> u16 {
+        coll.rain_top(x, z).map_or(0, |(y, f)| {
+            let mut v = (y.clamp(0, H_MASK as i32)) as u16;
+            if f & TOP_LEAF != 0 {
+                v |= H_LEAF;
+            }
+            if f & TOP_WATER != 0 {
+                v |= H_WATER;
+            }
+            v
+        })
     }
 
     /// The chunk at `pos` arrived or left: repack if it lies under the grid.
@@ -97,7 +119,13 @@ impl RainGrid {
         let c = terrane_core::CS as i32;
         let hit = |p: i32, o: i32| p * c < o + SIDE && (p + 1) * c > o;
         if hit(pos.x, self.origin[0]) && hit(pos.z, self.origin[1]) {
-            self.dirty = true;
+            // Chunks stack in y: one column of chunks is one entry. Past a handful, pack the whole grid.
+            if !self.pending.contains(&(pos.x, pos.z)) {
+                self.pending.push((pos.x, pos.z));
+            }
+            if self.pending.len() > 6 {
+                self.dirty = true;
+            }
         }
     }
 
@@ -241,5 +269,66 @@ mod tests {
         let c = g.cover(Vec3::new(3.0, 70.0, 3.0));
         assert!(!c.covered);
         assert_eq!(c.open, 1.0);
+    }
+
+    #[test]
+    fn a_partial_repack_equals_a_full_one() {
+        let mut coll = Collision::default();
+        let mut seed = 11u64;
+        let eye = Vec3::new(0.0, 60.0, 0.0);
+        for cx in -3..4 {
+            for cz in -3..4 {
+                for cy in 0..terrane_core::WORLD_CHUNKS_Y {
+                    coll.insert_test_chunk(terrane_core::ChunkPos::new(0, cx, cy, cz), &mut seed);
+                }
+            }
+        }
+        let mut a = RainGrid::default();
+        a.update(&coll, eye);
+        // One chunk changes; `a` repacks only under it, `b` packs everything.
+        let pos = terrane_core::ChunkPos::new(0, 0, 3, -1);
+        coll.insert_test_chunk(pos, &mut seed);
+        a.chunk_changed(pos);
+        a.update(&coll, eye);
+        let mut b = RainGrid::default();
+        b.update(&coll, eye);
+        assert_eq!(a.heights[..], b.heights[..]);
+    }
+
+    /// Cost of one full repack of the grid over a loaded world (the work done each time a chunk under it changes).
+    /// Ignored by default: `cargo test --release -p terrane_app --lib -- --ignored rain_grid_bench --nocapture`.
+    #[test]
+    #[ignore]
+    fn rain_grid_bench() {
+        let mut coll = Collision::default();
+        let mut seed = 7u64;
+        for cx in -3..4 {
+            for cz in -3..4 {
+                for cy in 0..terrane_core::WORLD_CHUNKS_Y {
+                    coll.insert_test_chunk(terrane_core::ChunkPos::new(0, cx, cy, cz), &mut seed);
+                }
+            }
+        }
+        let mut g = RainGrid::default();
+        let eye = Vec3::new(0.0, 60.0, 0.0);
+        let n = 2000;
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            g.mark_dirty();
+            g.update(&coll, eye);
+        }
+        let repack = t.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        let t = std::time::Instant::now();
+        let mut sink = 0u32;
+        for _ in 0..n {
+            sink ^= g.packed()[7][1];
+        }
+        let pack = t.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            g.update(&coll, eye);
+        }
+        let idle = t.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        println!("rain_grid_bench: repack {repack:.4} ms, packed() copy {pack:.4} ms, idle update {idle:.6} ms ({sink})");
     }
 }

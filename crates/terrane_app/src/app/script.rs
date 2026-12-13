@@ -198,7 +198,7 @@ impl App {
             Act::Shot(_) => {}
             Act::Log(label) => {
                 let line = format!(
-                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2} hp {:.1}",
+                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2} hp {:.1} particles {}/{} dropped {} seed {} ground {}",
                     self.mode.mode(),
                     open_word(self.hud.pack_open),
                     open_word(self.hud.book_open),
@@ -216,6 +216,13 @@ impl App {
                     self.player.body.feet[1],
                     self.player.body.feet[2],
                     self.vitals.hp,
+                    self.character.particles.len(),
+                    self.character.particles.cap(),
+                    self.character.particles.dropped,
+                    self.seed,
+                    self.collision
+                        .ground_under(self.player.body.feet)
+                        .map_or("unloaded".to_string(), |y| format!("{y:.0}")),
                 );
                 let text = if label.is_empty() {
                     line
@@ -258,6 +265,13 @@ impl App {
             Check::Count { item, n } => {
                 let got = self.profile.inventory.count(item);
                 (got == *n, format!("expect count {item} {n} (got {got})"))
+            }
+            Check::CountMin { item, n } => {
+                let got = self.profile.inventory.count(item);
+                (
+                    got >= *n,
+                    format!("expect count_min {item} {n} (got {got})"),
+                )
             }
             Check::Pouch { n } => {
                 let got = self.profile.pouch_len();

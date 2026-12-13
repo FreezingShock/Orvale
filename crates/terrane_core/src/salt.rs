@@ -135,7 +135,11 @@ pub const ROCK_DEEP: u64 = 0xC340;
 pub const PLAIN_ROUGH: u64 = 0xC260;
 pub const ROCK_CAP: u64 = 0xC270;
 pub const ROCK_CALCITE: u64 = 0xC350;
+/// Flat rock outcrops that break up the open desert sand.
+pub const DESERT_OUTCROP: u64 = 0xC351;
 // --- river and lake beds (water part 3, 12 Dec 2026): pools and riffles, bed roughness, lake shelves ---
 pub const RIVER_POOL: u64 = 0xC360;
 pub const RIVER_ROUGH: u64 = 0xC370;
 pub const LAKE_SHELF: u64 = 0xC380;
+// --- watersheds (12 Dec 2026): which hollows a river fills to a lake instead of cutting through ---
+pub const LAKE_FILL: u64 = 0xC390;

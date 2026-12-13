@@ -220,9 +220,11 @@ impl Lid {
     }
 
     /// The pose to draw the lid with.
-    pub fn pose(&self) -> Pose {
+    pub fn pose(&self, quarter: u8) -> Pose {
+        // The rig is drawn facing south; a quarter turn per step carries the clasp to west, north, east
+        // (`models::chest_quarter`), the way `Canvas::turned` turns the block's model.
         let mut p = Pose {
-            facing: std::f32::consts::FRAC_PI_2,
+            facing: std::f32::consts::FRAC_PI_2 * (1.0 + (quarter % 4) as f32),
             ..Pose::default()
         };
         p.joints[ARM_L].swing = self.angle();

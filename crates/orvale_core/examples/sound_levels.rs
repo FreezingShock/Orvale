@@ -60,12 +60,21 @@ fn centroid(x: &[f32]) -> f32 {
 }
 
 fn main() {
-    let out = std::env::args().nth(1).unwrap_or_else(|| "levels.csv".into());
+    let out = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "levels.csv".into());
     let mut f = std::fs::File::create(&out).unwrap();
-    writeln!(f, "name,bucket,variant,seconds,peak_db,rms_db,short_db,centroid_hz,clipped").unwrap();
+    writeln!(
+        f,
+        "name,bucket,variant,seconds,peak_db,rms_db,short_db,centroid_hz,clipped"
+    )
+    .unwrap();
     for s in cache::every() {
         for v in 0..cache::variants(s) {
-            let c: Vec<f32> = cache::render(s, v).iter().map(|&x| cache::to_f32(x)).collect();
+            let c: Vec<f32> = cache::render(s, v)
+                .iter()
+                .map(|&x| cache::to_f32(x))
+                .collect();
             if c.is_empty() {
                 continue;
             }
@@ -80,7 +89,10 @@ fn main() {
             let mut short = 0.0f32;
             let mut i = 0;
             while i < k.len() {
-                let e = (k[i..(i + win).min(k.len())].iter().map(|x| x * x).sum::<f32>()
+                let e = (k[i..(i + win).min(k.len())]
+                    .iter()
+                    .map(|x| x * x)
+                    .sum::<f32>()
                     / win as f32)
                     .sqrt();
                 short = short.max(e);

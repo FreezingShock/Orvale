@@ -149,9 +149,11 @@ impl Kind {
     /// The kind a block id opens, if it is a chest or a furnace.
     pub fn of_block(id: terrane_core::block::BlockId) -> Option<Kind> {
         let name = crate::blocks::def(id)?.name;
+        if crate::models::chest_quarter(id).is_some() {
+            return Some(Kind::Chest);
+        }
         match name {
             "furnace_lit" => Some(Kind::Furnace),
-            "chest_open" => Some(Kind::Chest),
             _ => Kind::from_name(name),
         }
     }
@@ -170,6 +172,24 @@ impl Kind {
         let (a, b) = self.block_names();
         let id = |n: &str| crate::blocks::REGISTRY.id_of(n).expect("container block");
         (id(a), id(b))
+    }
+
+    /// The block that `here` (a block of this kind, any facing) becomes when the container is busy or idle, keeping its
+    /// facing; `None` for a block of another kind.
+    pub fn busy_block(
+        here: terrane_core::block::BlockId,
+        busy: bool,
+    ) -> Option<terrane_core::block::BlockId> {
+        match Kind::of_block(here)? {
+            Kind::Chest => Some(crate::models::chest_state(
+                crate::models::chest_quarter(here)?,
+                busy,
+            )),
+            Kind::Furnace => {
+                let (plain, lit) = Kind::Furnace.block_ids();
+                Some(if busy { lit } else { plain })
+            }
+        }
     }
 
     pub fn from_name(name: &str) -> Option<Kind> {
@@ -357,6 +377,20 @@ mod tests {
         let id = |n: &str| crate::blocks::REGISTRY.id_of(n).unwrap();
         assert_eq!(Kind::of_block(id("furnace_lit")), Some(Kind::Furnace));
         assert_eq!(Kind::of_block(id("chest_open")), Some(Kind::Chest));
+        for q in 0..4 {
+            for open in [false, true] {
+                let b = crate::models::chest_state(q, open);
+                assert_eq!(Kind::of_block(b), Some(Kind::Chest));
+                assert_eq!(crate::models::chest_quarter(b), Some(q));
+                let back = Kind::busy_block(b, !open).unwrap();
+                assert_eq!(
+                    crate::models::chest_quarter(back),
+                    Some(q),
+                    "facing is kept"
+                );
+                assert_eq!(back, crate::models::chest_state(q, !open));
+            }
+        }
         for k in [Kind::Chest, Kind::Furnace] {
             let (plain, busy) = k.block_ids();
             assert_ne!(plain, busy);

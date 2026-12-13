@@ -159,7 +159,7 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
     // A busy container (a lit furnace, a chest with its lid up) drops the plain block.
     let name = match def.name {
         "furnace_lit" => "furnace",
-        "chest_open" => "chest",
+        n if crate::models::chest_quarter(block).is_some() && n.starts_with("chest") => "chest",
         other => other,
     };
     // Any other block drops itself, if it is an item (air and water are not).
@@ -230,7 +230,7 @@ mod tests {
                     "{} gives the dirt it was turned from",
                     def.name
                 );
-            } else if def.name == "furnace_lit" || def.name == "chest_open" {
+            } else if def.name == "furnace_lit" || crate::models::chest_quarter(id).is_some() {
                 let plain = if def.name == "furnace_lit" {
                     "furnace"
                 } else {

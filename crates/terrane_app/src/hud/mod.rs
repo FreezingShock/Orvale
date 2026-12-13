@@ -357,6 +357,12 @@ pub struct Hud {
     /// Pack is open on. The app ticks, saves and loads the map; the block menu draws and edits it.
     pub containers: orvale_core::containers::Containers,
     pub container_at: Option<orvale_core::containers::Pos>,
+    /// Which way each chest opened this session faces (`models::chest_quarter`), read from its block when it was used:
+    /// the lid is drawn turned to match.
+    pub chest_facing: std::collections::HashMap<[i32; 3], u8>,
+    /// A chest being opened from a closed Pack: its place and the seconds left before the panel rises, so the lid is
+    /// seen lifting first (`CHEST_PEEK`; ticked by `chest_peek_tick`).
+    pub chest_peek: Option<([i32; 3], f32)>,
     /// The bag slot of the gear the block menu works on, and, for the anvil's second job, the slot given up.
     pub station_slot: Option<usize>,
     /// The enchanting table's picked row and level, as indexes into the offers the game lists.
@@ -623,6 +629,9 @@ pub fn spawn_plank_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(
     );
 }
 
+/// Seconds a chest's panel waits after the click, so its lid is seen lifting.
+pub const CHEST_PEEK: f32 = 0.3;
+
 impl Hud {
     /// Advance the Pack's open motion and the face weights by `dt`. A face switch must not outlive its own time on the
     /// wall clock: the step moves a little per frame, so at a low frame rate a switch could run for seconds and keep
@@ -726,6 +735,14 @@ impl Hud {
             }
             self.station = None;
             self.container_at = Some(cell);
+            if let Some(q) = orvale_core::models::chest_quarter(id) {
+                self.chest_facing.insert(cell, q);
+                // From a closed Pack the panel waits a moment, so the lid is seen lifting before the glass rises.
+                if !self.pack_open && self.pack_motion.hidden() {
+                    self.chest_peek = Some((cell, CHEST_PEEK));
+                    return Some(Some(true));
+                }
+            }
             return Some(self.open_station_face());
         }
         let station = Station::of_block(id)?;
@@ -748,6 +765,24 @@ impl Hud {
             self.open_station_face()
         };
         Some(opened)
+    }
+
+    /// Counts down a chest's peek and opens its panel when it ends. Returns the chest whose lid should be up now (the
+    /// one waiting, or the one showing). Call once a frame.
+    pub fn chest_peek_tick(&mut self, dt: f32) -> Option<[i32; 3]> {
+        if let Some((cell, left)) = self.chest_peek {
+            let left = left - dt;
+            if left <= 0.0 || self.pack_open {
+                self.chest_peek = None;
+                if !self.pack_open {
+                    self.open_station_face();
+                }
+            } else {
+                self.chest_peek = Some((cell, left));
+            }
+            return Some(cell);
+        }
+        self.open_container()
     }
 
     /// The chest or furnace the Pack is showing now: its place, or `None` when the Pack shows anything else.

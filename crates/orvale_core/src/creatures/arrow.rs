@@ -58,6 +58,9 @@ pub struct Arrow {
 
 /// Seconds a loosed arrow takes to turn from the way it sat on the bow to the way it flies.
 pub const TURN_TIME: f32 = 0.1;
+/// Seconds for a loosed arrow to grow from the size of the nocked one to full size, and the drawn arrow's length (blocks).
+pub const GROW_TIME: f32 = 0.12;
+pub const RIG_LENGTH: f32 = 0.9;
 
 /// The unit vector a fraction `t` of the way from `a` to `b` along the great circle between them. For opposite
 /// vectors it turns through the vertical, so the arrow tips over rather than collapsing.
@@ -195,6 +198,22 @@ impl Arrow {
         }
         let u = (self.age / TURN_TIME).clamp(0.0, 1.0);
         slerp(from, to, u * u * (3.0 - 2.0 * u))
+    }
+
+    /// The size to draw it at (1 = full): just off the bow it is the size of the nocked arrow (the length of `look`, so
+    /// it is not huge beside the small hand view), growing to full size.
+    pub fn shown_size(&self) -> f32 {
+        let Some(l) = self.look else {
+            return 1.0;
+        };
+        // The rig's cells are chunkier than the nocked arrow's thin voxels, so it starts at half that length.
+        let from =
+            (0.5 * (l[0] * l[0] + l[1] * l[1] + l[2] * l[2]).sqrt() / RIG_LENGTH).clamp(0.1, 1.0);
+        if self.stuck || self.age >= GROW_TIME {
+            return 1.0;
+        }
+        let u = (self.age / GROW_TIME).clamp(0.0, 1.0);
+        from + (1.0 - from) * u * u * (3.0 - 2.0 * u)
     }
 
     /// The way it points (along its flight; a stuck arrow keeps the way it flew in).

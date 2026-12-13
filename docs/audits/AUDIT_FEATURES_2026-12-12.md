@@ -59,9 +59,52 @@ World generation changed (the sea shelves off faster, deeper lakes and rivers), 
 1.61, 1.62, 1.80 before and 1.67, 1.73, 1.84, 1.61 after. Medians 1.67 and 1.70, inside the 1.5 to 1.8 run-to-run spread, so
 no load regression. Cloud box only.
 
-## Still to audit
+## Fourth pass: weather (#1123, `87d470c`)
 
-Weather #1123 (open), camera feel #1116 (open), the rest of the watershed overhaul. Wind and leaf cards and rain on a real GPU (PC job queued by the coordinator, per-pass GPU ms now available after #1125).
+Cloud box, CPU only, by diff and bench. The GPU side (one rain quad per grid column, 2,304 quads with 6 vertices each, the
+`sky_open` grid lookup in the world fragment shader, puddles and rain rings) needs the PC job the coordinator queued;
+`TERRANE_WEATHER=off`, `TERRANE_RAIN_COLUMNS=off` and `TERRANE_RAIN_FX=off` already split the pieces for that A/B.
+
+| Piece | Cost | Verdict |
+| --- | --- | --- |
+| Rain height grid, full repack (`rain_grid.rs`) | New `rain_grid_bench`: 0.41 to 0.48 ms per repack (2,304 columns, each scans up to 10 chunks). A chunk arriving under the grid forced a full repack, so streaming could pay it every frame. Idle frames: 0 ms. `packed()` copy: 0.0005 ms. | Fixed in this PR. |
+| Rain height grid, after the fix | A chunk change repacks only the columns under that chunk column (256 at most), up to 6 chunk columns, then a full repack. Output is identical (`a_partial_repack_equals_a_full_one`). About 9x fewer lookups per streamed chunk. | Fix. |
+| `RainGrid::cover` | 113 columns a frame. | Fine. |
+| Rain splashes and drips (`weather_fx`) | Full rain adds about 55 splashes a second, 3 to 4 particles each, short lived: about 50 alive, into the shared 900 pool. | Fine, but see the pool note in the second pass. |
+| World fragment shader | `sky_open` is looked up only when wet, snow or winter is on ("a dry day pays nothing"). In winter it is on all season. | PC check: forest in winter and in rain. |
+
+## Sixth pass: graded rivers and carved valleys (#1159, branch `claude/project-thread-j8uoet`, `af6f22e`)
+
+Generation costs +13% instructions on callgrind `bench 7`, mostly `rivernet::sample`. A bench (an ignored test, `river_sample_bench.rs`, prints a checksum so builds can be compared) runs
+`landform::river_under` over 360,000 points. It needs #1159's `river_under`, so it is not on main yet; the source is kept in
+the project files (`perf-audit/river_sample_bench.rs`) to add to `crates/terrane_core/tests/` once #1159 merges. Cloud box, seed 7.
+
+| Measure | Value |
+| --- | --- |
+| Time per sample | 450 ns with no cap, 520 ns with the `shape` cap (run to run spread under 2%) |
+| Instructions per sample | about 4,600 in `sample` itself (74% of `river_under`); `river_warp` 5%, `fbm` 2% |
+| Segments per call | 20 in the tile, 16 inside their box, 5 to 6 measured with `seg_distance` (8 pieces each) |
+
+So the cost is `seg_distance`: five or six segments, eight line pieces each. `sample` is already tiled, bounded and
+pruned in two passes, so the cheap early-outs are taken.
+
+Tried, and why nothing was shipped:
+
+- Dropping the per-call `Vec` of candidates (walk the tile twice, work the bound out each time): checksum identical, but
+  15% slower. The allocation was not the cost. Reverted.
+- Measuring only the two line pieces beside the nearest vertex instead of all eight: 492 and 1,028 of about 3.6 million
+  calls gave a different nearest point, so the world would change. Not look-neutral. Reverted.
+- Memoising `Terrain::surface` (`TERRANE_SURFACE_MEMO=1`) already exists and was 4 to 7% slower on the PC (10 Dec).
+
+Options that keep the picture and are worth a PC run, in order:
+
+1. `TERRANE_RING_FROM_CACHE` on by default (#1015, digests equal): it cuts the `shape` calls that call `sample`, and was
+   already measured at -3.3% Ir before #1159. Under the rule that perf must not drop, this is the way to pay for the +13%.
+2. A per-segment bound that is exact: store each line piece's box and skip a piece when the point's distance to its box
+   exceeds the best found so far. Exact, but about the same flop count as the piece itself, so only a win if boxes are
+   tight; needs a bench on the branch.
+3. Cache `river_under` per 4 by 4 block cell for `river_strength` (vegetation). That changes results unless the cell is
+   sampled exactly, so it needs Nate's yes.
 
 ## Fifth pass: rain pass and wet surfaces, look-neutral trims
 
@@ -86,3 +129,7 @@ PC job to confirm: p50 and p99 for village and forest in rain, three-way (`defau
 `TERRANE_WEATHER=off`), before and after this PR. Success is rain columns cost lower than 0.9 ms with the pictures equal.
 Ideas not done because they change the look or need a PC to judge: fewer quads in light rain (skip columns with no
 streak), a smaller radius (21 blocks), and a cheaper sky lookup for the wet sheen.
+
+## Still to audit
+
+Camera feel #1116 (open), crisp stops #1170 (open), watershed part 3 #1172 (open). Rain trims (#1155) on a real GPU.

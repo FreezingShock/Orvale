@@ -17,7 +17,7 @@ const SEEDS: [u64; 2] = [7, 2026];
 const RADIUS: i32 = 1;
 /// Chunks in y from the ground up, covering blocks 0..128.
 const Y_CHUNKS: i32 = 4;
-const N: i32 = 640;
+const N: i32 = 1024;
 const H: i32 = N / 2;
 
 fn generator(seed: u64) -> Generator {
@@ -28,7 +28,7 @@ fn wet(s: &Surface) -> bool {
     (s.h.floor() as i32) < s.water
 }
 
-/// The first river fall above the sea in the 640 by 640 square around the origin, as a block (x, z).
+/// The first river fall above the sea in the 1024 by 1024 square around the origin, as a block (x, z).
 fn find_fall(g: &Generator) -> Option<(i32, i32)> {
     let mut s = Vec::with_capacity((N * N) as usize);
     for k in 0..N {

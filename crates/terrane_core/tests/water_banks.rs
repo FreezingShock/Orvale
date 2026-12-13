@@ -4,9 +4,10 @@
 use std::sync::Arc;
 use terrane_core::{gen::Generator, plan::WorldPlan, terrain::WATER_STEP};
 
-/// The most two side-by-side water surfaces may differ: a river's own steps are `WATER_STEP`, and where two streams
-/// meet at a sharp angle their water can differ by two steps for a block or two (a short cascade).
-const MAX_JUMP: i32 = 2 * WATER_STEP as i32;
+/// The most two side-by-side water surfaces may differ: a steep river comes down in falls of up to
+/// `rivernet::FALL_STEP` (rounded to whole water steps), the tallest `gen::add_falls` draws as flowing water (12 Dec
+/// 2026; before, 2 water steps).
+const MAX_JUMP: i32 = 8;
 
 /// Checks the `n` by `n` square of columns centred on (cx, cz). Returns how many wet columns it saw.
 fn check(seed: u64, cx: i32, cz: i32, n: i32) -> usize {
@@ -19,6 +20,7 @@ fn check(seed: u64, cx: i32, cz: i32, n: i32) -> usize {
         .collect();
     let at = |i: i32, k: i32| s[(i + k * n) as usize];
     let mut wet = 0;
+    let mut low_banks = 0;
     for k in 1..n - 1 {
         for i in 1..n - 1 {
             let c = at(i, k);
@@ -39,8 +41,13 @@ fn check(seed: u64, cx: i32, cz: i32, n: i32) -> usize {
                     );
                 } else {
                     // A dry bank may sit a step under the water: the generator raises it to the water (`seal_bank`).
+                    // At the corner of a fall, or where two rivers at different levels run side by side, it can sit
+                    // lower; `seal_bank` raises those too. They must stay rare (`LOW_BANK_SHARE`).
+                    if c.water - ground > WATER_STEP as i32 {
+                        low_banks += 1;
+                    }
                     assert!(
-                        c.water - ground <= WATER_STEP as i32,
+                        c.water - ground <= MAX_JUMP,
                         "seed {seed}: water at {} beside dry ground at {ground} at ({x}, {z})",
                         c.water
                     );
@@ -48,8 +55,16 @@ fn check(seed: u64, cx: i32, cz: i32, n: i32) -> usize {
             }
         }
     }
+    assert!(
+        low_banks as f32 <= LOW_BANK_SHARE * wet as f32,
+        "seed {seed}: {low_banks} dry banks more than a water step under the water, of {wet} wet columns"
+    );
     wet
 }
+
+/// The largest share of wet columns that may have a dry bank more than a water step under their water (12 Dec 2026:
+/// at most about 0.2% in six 640-block squares on seeds 7, 2026 and 1).
+const LOW_BANK_SHARE: f32 = 0.004;
 
 #[test]
 fn water_never_stands_over_its_banks_near_the_origin() {

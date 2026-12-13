@@ -1472,7 +1472,9 @@ impl App {
         // A sleep runs on the game clock; movement asks to get up and the body holds still in bed.
         let moving =
             input.wish != [0.0; 3] || input.jump || input.sneak || input.crouch || input.sprint;
+        let mut lap = SlowLap::new();
         self.sleep_frame(dt, moving && !self.game.menu_open());
+        lap.mark("sleep_frame");
         let frozen = self.game.menu_open()
             || self.sleep.is_some()
             || self.capture.is_some()
@@ -1483,13 +1485,19 @@ impl App {
                 .loaded(self.player.body.feet, self.player.fall_reach(dt));
         if !frozen {
             self.player.step(&mut self.collision, input, dt);
+            lap.mark("player.step");
             self.player.keep_inside(crate::worker::world_limit());
             self.movement_effects(dt);
+            lap.mark("movement_effects");
             self.walk_sounds(dt);
+            lap.mark("walk_sounds");
         }
         self.update_health(dt);
+        lap.mark("update_health");
         self.ambient_sounds(dt);
+        lap.mark("ambient_sounds");
         self.ambient_life(dt);
+        lap.mark("ambient_life");
         // Sounds the Hud asked for this frame, and a hotbar change (the slot is read here, so every way of changing it
         // plays the same sound).
         let slot = self.profile.hotbar.selected();
@@ -1517,7 +1525,9 @@ impl App {
             );
         }
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
+        lap.mark("hud effects");
         self.audio.tick();
+        lap.mark("audio.tick");
         self.sync_stream_centre();
     }
 
@@ -1659,9 +1669,10 @@ impl App {
             d.length_squared() <= range * range
         };
         // Chest lids: open while the Pack shows the chest, eased shut after. A change of wish asks for the swap at once.
-        let showing = self.hud.open_container();
         let lid_dt = step_override().unwrap_or(dt);
+        let showing = self.hud.chest_peek_tick(lid_dt);
         let mut asked = false;
+        let mut lid_sounds = Vec::new();
         for (cell, c) in self.hud.containers.iter() {
             if c.kind != Kind::Chest {
                 continue;
@@ -1671,9 +1682,18 @@ impl App {
                 continue;
             }
             let lid = self.lids.entry(*cell).or_default();
-            let was = lid.block_open();
+            let (was, was_up) = (lid.block_open(), lid.openness() > 0.0);
             lid.step(lid_dt, want);
             asked |= was != lid.block_open();
+            // The creak as it lifts, the thud and clasp as it lands.
+            match (was_up, lid.openness() > 0.0) {
+                (false, true) => lid_sounds.push(orvale_core::sound::Event::ChestOpen),
+                (true, false) => lid_sounds.push(orvale_core::sound::Event::ChestClose),
+                _ => {}
+            }
+        }
+        for e in lid_sounds {
+            self.play_event(e);
         }
         self.lids
             .retain(|cell, lid| lid.block_open() && self.hud.containers.contains_key(cell));
@@ -1699,7 +1719,7 @@ impl App {
                 .collect();
             self.container_pending
                 .retain(|cell, _| cells.iter().any(|c| c.0 == *cell));
-            for (cell, kind, busy) in cells {
+            for (cell, _kind, busy) in cells {
                 // The app's collision map does not know a cube's id, so the world thread checks the block: it swaps
                 // only a block of this kind. Asked when the wish changes, and again every few seconds (a chunk
                 // that was not ready, a block placed since).
@@ -1708,13 +1728,8 @@ impl App {
                     .get(&cell)
                     .is_none_or(|&(was, at)| was != busy || now - at > RESEND);
                 if again {
-                    let (plain, busy_id) = kind.block_ids();
                     self.container_pending.insert(cell, (busy, now));
-                    let _ = self.to_world.send(Cmd::SetBlock {
-                        cell,
-                        pair: [plain, busy_id],
-                        to: if busy { busy_id } else { plain },
-                    });
+                    let _ = self.to_world.send(Cmd::SetBlock { cell, busy });
                 }
             }
         }
@@ -1731,6 +1746,7 @@ impl App {
             self.ember_owed = 0.0;
             return;
         }
+        self.furnace_crackle(dt, &lit, eye, now);
         self.ember_owed += dt.min(0.1) * EMBERS_PER_SECOND;
         while self.ember_owed >= 1.0 {
             self.ember_owed -= 1.0;
@@ -1738,6 +1754,36 @@ impl App {
                 let spin = (now * 977.0) as u32 ^ (i as u32).wrapping_mul(0x9E37_79B9);
                 orvale_core::container_fx::ember(&mut self.character.particles, *cell, spin);
             }
+        }
+    }
+
+    /// The pop of a burning furnace, every half second or so from one of the lit furnaces near the eye: quieter and
+    /// more to one side the further off and the more sideways it is. Nothing past `CRACKLE_RANGE` blocks.
+    fn furnace_crackle(&mut self, dt: f32, lit: &[[i32; 3]], eye: Vec3, now: f32) {
+        const CRACKLE_RANGE: f32 = 14.0;
+        self.crackle_in -= dt;
+        if self.crackle_in > 0.0 {
+            return;
+        }
+        let h = (now * 1013.0) as u32 ^ (lit.len() as u32).wrapping_mul(0x9E37_79B9);
+        let h = h.wrapping_mul(2_654_435_761);
+        self.crackle_in = 0.25 + (h >> 8 & 0xFF) as f32 / 255.0 * 0.7;
+        let right = self.player.forward().cross(Vec3::Y).normalize_or_zero();
+        let nearest = lit
+            .iter()
+            .map(|c| {
+                let to = Vec3::new(c[0] as f32 + 0.5, c[1] as f32 + 0.5, c[2] as f32 + 0.5) - eye;
+                (to.length(), to)
+            })
+            .filter(|(d, _)| *d < CRACKLE_RANGE)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((d, to)) = nearest {
+            let near = 1.0 - d / CRACKLE_RANGE;
+            self.play_cue(orvale_core::sound::Cue {
+                sound: orvale_core::sound::Sound::Ui(orvale_core::sound::Ui::FurnaceCrackle),
+                gain: near * near * (0.6 + 0.4 * (h & 0xFF) as f32 / 255.0),
+                pan: (to.normalize_or_zero().dot(right) * 0.8).clamp(-0.8, 0.8),
+            });
         }
     }
 
@@ -1758,7 +1804,8 @@ impl App {
                 continue;
             }
             let feet = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32, cell[2] as f32 + 0.5);
-            frame.figure(model, &lid.pose(), feet);
+            let quarter = self.hud.chest_facing.get(cell).copied().unwrap_or(0);
+            frame.figure(model, &lid.pose(quarter), feet);
         }
     }
 
@@ -3000,9 +3047,12 @@ impl App {
         figures.extend(
             self.creatures
                 .arrows()
-                .map(|(at, dir)| crate::crowd::Figure {
+                .map(|(at, dir, size)| crate::crowd::Figure {
                     model: arrow_model,
-                    pose: orvale_core::creatures::humanoid::arrow_pose(dir),
+                    pose: terrane_core::anim::Pose {
+                        size,
+                        ..orvale_core::creatures::humanoid::arrow_pose(dir)
+                    },
                     feet: Vec3::from(at),
                     flash: 0.0,
                     radius: 0.0,
@@ -3067,4 +3117,23 @@ pub(super) const CRIT_GLOW: [u8; 3] = [0xFF, 0xA0, 0x3C];
 fn rain_columns_off() -> bool {
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *OFF.get_or_init(|| std::env::var("TERRANE_RAIN_COLUMNS").as_deref() == Ok("off"))
+}
+
+/// Times the steps of one `update_player` and prints a line to stderr for any step over 30 ms, so a rare freeze
+/// in the player span names its step (long-play audit 12 Dec: one 545 ms span). Costs one clock read a step.
+struct SlowLap(std::time::Instant);
+
+impl SlowLap {
+    fn new() -> SlowLap {
+        SlowLap(std::time::Instant::now())
+    }
+
+    fn mark(&mut self, step: &str) {
+        let now = std::time::Instant::now();
+        let ms = (now - self.0).as_secs_f32() * 1000.0;
+        if ms > 30.0 {
+            eprintln!("slow update_player step: {step} took {ms:.0} ms");
+        }
+        self.0 = now;
+    }
 }

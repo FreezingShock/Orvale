@@ -103,6 +103,8 @@ pub struct Profile {
     pub talismans: super::talisman::TalismanBag,
     /// The Enchanting skill's XP (`gameplay/enchant.rs`). The table trains it; the button line does not.
     pub enchanting: super::enchant::Enchanting,
+    /// Player XP and levels (`gameplay/xp.rs`), apart from the skills; the enchanting table spends it.
+    pub xp: super::xp::PlayerXp,
     /// The Companions pen: no slots, sorted, one companion at your side (`gameplay/companion.rs`).
     pub companions: super::companion::CompanionPen,
     /// Which bag without slots the open book page shows, so the shared pouch moves (`slots::to_pouch` and the rest)
@@ -221,6 +223,7 @@ impl Profile {
             collections: super::collection::Collections::default(),
             talismans: super::talisman::TalismanBag::default(),
             enchanting: super::enchant::Enchanting::default(),
+            xp: super::xp::PlayerXp::default(),
             companions: super::companion::CompanionPen::default(),
             pouch: Pouch::default(),
         }
