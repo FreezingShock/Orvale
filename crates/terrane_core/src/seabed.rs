@@ -442,16 +442,9 @@ mod tests {
                         if (1..CS).contains(&i) && (1..CS).contains(&k) {
                             continue;
                         }
-                        let s = w
-                            .gen
-                            .terrain
-                            .surface((ox + i as i32 * cell) as f32, (oz + k as i32 * cell) as f32);
+                        let s = w.gen.terrain.surface((ox + i as i32 * cell) as f32, (oz + k as i32 * cell) as f32);
                         let want = (s.water - s.h.floor() as i32).clamp(0, 255) as u8;
-                        assert_eq!(
-                            d[i + k * (CS + 1)],
-                            want,
-                            "lod {lod} chunk {x},{z} corner {i},{k}"
-                        );
+                        assert_eq!(d[i + k * (CS + 1)], want, "lod {lod} chunk {x},{z} corner {i},{k}");
                     }
                 }
             }
