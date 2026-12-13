@@ -95,7 +95,7 @@ every lake. `memory/decisions/2026/2026-12-07-drainage-rivers.md` has the causes
   segment's floor cone was cut off at its box edge (`Seg::reach`) where the land stood higher than the cone reached:
   `sample` now keeps each floor within `Seg::cap` of the land under the point (known from `shape`'s floor cap), the
   allowed depth falling to nothing at the box edge, so the side meets the land before the box ends. Valley walls vary
-  35% either way in steepness over the land (`SIDE_NOISE`, `side_noise`), so no valley is a perfect bowl. Steep steps
+  35% either way in steepness over the land (`SIDE_NOISE`, `side_noise`), so no valley is a perfect bowl. The side's contours also wander up to 6 blocks in and out (`SIDE_JAG`, spurs and hollows about 25 blocks apart, none on the flat floor), so a valley head is a ragged hollow, not a round amphitheatre of even one-block terrace rings (PC look, 13 Dec 2026). Steep steps
   (6+ blocks between neighbours) at seed 7 near 1200,-1200: 0.51% of land on main, 0.07% now, 0.15% with
   `TERRANE_VALLEYS=off`; 20+ block steps 2411 to 0.
 - Valleys: every segment, wet or dry, has a floor at its bed plus a bank, flat across a plain that widens in the

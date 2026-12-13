@@ -1235,9 +1235,17 @@ pub const VALLEY_ROUND: f32 = 5.0;
 /// out in spurs and bays instead of standing as a perfect bowl round the line.
 const SIDE_NOISE: f32 = 0.35;
 
-/// -1..=1, slowly over the land: the valley-side variation at (x, z).
-fn side_noise(seed: u64, x: f32, z: f32) -> f32 {
-    ((fbm(seed ^ salt::VALLEY_SIDE, x * 0.022, z * 0.022, 2) - 0.5) * 3.0).clamp(-1.0, 1.0)
+/// Blocks a valley side's contours wander in or out (`side_noise`'s second value).
+const SIDE_JAG: f32 = 6.0;
+
+/// The valley-side variation at (x, z), each -1..=1: the steepness, slowly over the land, and the contours' wander,
+/// over spurs and hollows about 25 blocks apart.
+fn side_noise(seed: u64, x: f32, z: f32) -> (f32, f32) {
+    let slow =
+        ((fbm(seed ^ salt::VALLEY_SIDE, x * 0.022, z * 0.022, 2) - 0.5) * 3.0).clamp(-1.0, 1.0);
+    let jag =
+        ((fbm(seed ^ salt::VALLEY_SIDE ^ 1, x * 0.04, z * 0.04, 2) - 0.5) * 3.0).clamp(-1.0, 1.0);
+    (slow, jag)
 }
 
 /// The nearest great river and stream (as `nearest`), and the valley floor at warped point (x, z): the lowest of every
@@ -1251,7 +1259,7 @@ pub fn sample(seed: u64, x: f32, z: f32, cap: f32) -> ([Option<Near>; 2], f32) {
     let mut floor = cap;
     // The land under the point, before valleys (`terrain::shape` passes it plus `VALLEY_ROUND`), when it is known.
     let ground = (cap.is_finite() && cap < f32::MAX).then_some(cap - VALLEY_ROUND);
-    let mut wander: Option<f32> = None;
+    let mut wander: Option<(f32, f32)> = None;
     let t = |v: f32, o: f32| (((v - o) / TILE).floor() as i32).clamp(0, TILES as i32 - 1) as usize;
     let tile = &c.tiles[t(x, ci as f32 * side) + t(z, cj as f32 * side) * TILES];
     // The segments whose box holds the point, with a lower bound on their distance: the line lies inside `core`, so
@@ -1280,8 +1288,9 @@ pub fn sample(seed: u64, x: f32, z: f32, cap: f32) -> ([Option<Near>; 2], f32) {
                 && lower <= s.near_reach
                 && out[slot].is_none_or(|o| lower - half_max < o.d - o.half);
             let plain_max = s.plain.0.max(s.plain.1);
-            let floor_ok =
-                s.floor_min + s.wall * (1.0 - SIDE_NOISE) * (lower - plain_max).max(0.0) < floor;
+            let floor_ok = s.floor_min
+                + s.wall * (1.0 - SIDE_NOISE) * (lower - SIDE_JAG - plain_max).max(0.0)
+                < floor;
             if !near_ok && !floor_ok {
                 continue;
             }
@@ -1294,7 +1303,10 @@ pub fn sample(seed: u64, x: f32, z: f32, cap: f32) -> ([Option<Near>; 2], f32) {
                     GULLY_FLOOR
                 };
             let plain = lerp(s.plain.0, s.plain.1, t);
-            let n = *wander.get_or_insert_with(|| side_noise(seed, x, z));
+            let (n, jag) = *wander.get_or_insert_with(|| side_noise(seed, x, z));
+            // The side's contours wander in and out by up to `SIDE_JAG` blocks (none on the flat floor), so a valley
+            // head is a ragged hollow with spurs, not a round amphitheatre of even one-block rings.
+            let d = d + SIDE_JAG * jag * crate::noise::smoothstep(plain, plain + 12.0, d);
             let mut f = bank + s.wall * (1.0 + SIDE_NOISE * n) * (d - plain).max(0.0);
             // Never deeper under the land than the valley's cap, and less and less so out to the edge of the box,
             // where it reaches nothing: the side meets the land before the box ends, never as a cliff at its edge.
