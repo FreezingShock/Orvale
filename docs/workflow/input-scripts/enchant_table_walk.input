@@ -1,3 +1,5 @@
+# env: TERRANE_TABLE_LAB=1
+# env: TERRANE_TABLE_STEP=0.25
 # Enchanting table book: walk up to a table and away again. The book floats closed (cover turned to you) while you are far,
 # turns to face you, opens its covers as you come near (inside 4.5 blocks) and closes again past 6 blocks.
 # First person (R). TERRANE_TABLE_STEP=0.25 keeps the books

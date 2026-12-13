@@ -218,6 +218,7 @@ $scriptAppData = Join-Path $runDir 'script-appdata'
 New-Item -ItemType Directory -Force -Path (Join-Path $scriptAppData 'Orvale') | Out-Null
 Set-Content -Path (Join-Path $scriptAppData 'Orvale\settings.txt') -Value 'cheats = true' -Encoding ASCII
 $realAppData = $env:APPDATA
+$realCfgDir = $env:ORVALE_CONFIG_DIR   # the game prefers this over APPDATA, so scripts must set it too
 foreach ($script in Get-ChildItem (Join-Path $Repo 'docs\workflow\input-scripts') -Filter '*.input' -ErrorAction SilentlyContinue) {
     $name = $script.BaseName
     $outDir = Join-Path $inputDir $name
@@ -225,6 +226,7 @@ foreach ($script in Get-ChildItem (Join-Path $Repo 'docs\workflow\input-scripts'
     $env:TERRANE_INPUT = $script.FullName
     $env:TERRANE_INPUT_OUT = $outDir
     $env:APPDATA = $scriptAppData
+    $env:ORVALE_CONFIG_DIR = (Join-Path $scriptAppData 'Orvale')
     # A script can ask for environment variables with header lines `# env: NAME=VALUE` (a lab such as TERRANE_DOOR_LAB).
     $scriptEnv = @(Select-String -Path $script.FullName -Pattern '^# env: ([A-Za-z0-9_]+)=(.*)$')
     foreach ($m in $scriptEnv) { Set-Item -Path ("Env:" + $m.Matches[0].Groups[1].Value) -Value $m.Matches[0].Groups[2].Value.Trim() }
@@ -243,6 +245,7 @@ foreach ($script in Get-ChildItem (Join-Path $Repo 'docs\workflow\input-scripts'
         Remove-Item Env:TERRANE_INPUT, Env:TERRANE_INPUT_OUT -ErrorAction SilentlyContinue
         foreach ($m in $scriptEnv) { Remove-Item -Path ("Env:" + $m.Matches[0].Groups[1].Value) -ErrorAction SilentlyContinue }
         $env:APPDATA = $realAppData
+        if ($realCfgDir) { $env:ORVALE_CONFIG_DIR = $realCfgDir } else { Remove-Item Env:ORVALE_CONFIG_DIR -ErrorAction SilentlyContinue }
     }
     if (-not $finished) { $inputRows += "| $name | timed out | FAIL |"; $inputFails++; continue }
     # A script that wrote no PASS or FAIL line checked nothing, so it fails loudly even when it exits 0.
