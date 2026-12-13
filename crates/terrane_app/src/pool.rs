@@ -382,9 +382,11 @@ fn make_record(
 
 /// Seconds of pool time between compaction steps, chunks moved per step, and the used share below which a page
 /// is emptied into the others.
-const COMPACT_EVERY: f32 = 0.5;
-const COMPACT_MOVES: usize = 24;
-const COMPACT_BELOW: f64 = 0.5;
+const COMPACT_EVERY: f32 = 0.25;
+const COMPACT_MOVES: usize = 96;
+const COMPACT_BELOW: f64 = 0.75;
+/// Compaction runs only while at least this share of the live pages is free space (below it, moving chunks gains little).
+const COMPACT_SLACK: f64 = 0.2;
 
 fn compact_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -392,16 +394,27 @@ fn compact_on() -> bool {
 }
 
 impl Pool {
-    /// Once per frame. `TERRANE_POOL_COMPACT=0` turns it off. A page after the first that is under half used is
+    /// Once per frame. `TERRANE_POOL_COMPACT=0` turns it off. A page after the first that is under three quarters used is
     /// emptied into fuller pages, a few chunks at a time with GPU buffer copies, so that `trim` can give the page
     /// back. Fragmentation otherwise keeps every page half alive after a long flight (audit 12 Dec: 2.5 GB of pages
     /// for 0.3 to 0.6 GB of chunks). The picture does not change: a chunk keeps its vertices and its record values,
     /// only its place in the buffers moves. Chunks still revealing stay where they are.
     pub fn maintain(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        // Trim runs every frame, not only when a chunk arrives: after a flight ends or a seed switch nothing is inserted
+        // for a while, and the emptied pages must still go back (long-play audit 13 Dec: 65 pages held at idle).
+        self.trim(device);
         if !compact_on() || self.clock - self.last_compact < COMPACT_EVERY {
             return;
         }
         self.last_compact = self.clock;
+        let (cap, used): (u64, u64) = self
+            .pages
+            .iter()
+            .filter(|p| !p.ranges.is_retired())
+            .fold((0, 0), |(c, u), p| (c + p.ranges.capacity as u64, u + p.ranges.used() as u64));
+        if cap == 0 || ((cap - used) as f64 / cap as f64) < COMPACT_SLACK {
+            return;
+        }
         // The sparse pages, emptiest first. A page whose chunks cannot move now (still revealing, or no free range
         // big enough elsewhere) is skipped for the next one, so one stuck page does not stall the rest.
         let share = |p: &Page| p.ranges.used() as f64 / p.ranges.capacity.max(1) as f64;

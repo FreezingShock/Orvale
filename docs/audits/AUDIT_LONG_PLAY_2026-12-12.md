@@ -97,3 +97,19 @@ process private bytes on the PC to see where the missing ~2 GB sits.
   already exists and is the first thing to A/B on the PC with `gpu_reserved_mb`; not made the default without a measurement.
 - chunk_fringe is 1/6 of the pool by construction (16 bytes per 6-vertex quad, every page). Cutting it means indexing fringe words only
   for opaque ground quads, a shader change (not look-neutral without a picture check), so it is left alone.
+
+## Run 4 (13 Dec, main f0dca847, logs long-play-pc-4.zip): why memory only rose
+- Runs 3 and 4 are not comparable chunk for chunk: each F6 picks a random seed, so forest-heavy seeds (leaves 0.8 GB) give a higher peak. The
+  seed-switch marks showed the old 55 to 95 ms is not in load_player or ring start (coordinator): collision swap is 1.7 to 36 ms,
+  `plan` is the main cost, then "gpu reset" 4 to 38 ms.
+- Pool pages 25, 35, 48, 65 over 500 s and GPU reserved 1.5, 1.8, 2.3, 2.8, 3.3 GB, never falling. Two causes found in `pool.rs`:
+  1. `trim` ran only inside `insert`. After a flight ends or a seed switch no chunk arrives, so empty pages were never
+     given back. Fixed: `maintain` (every frame) calls `trim`. Cloud: pool 417 MB fell to 230 MB at idle; before, it stayed.
+  2. Compaction only touched pages under 50% used and moved 24 chunks per 0.5 s, far too slow and too narrow when every page sat at
+     45 to 60% (PC: 65 pages, 45% used overall, found by the streaming thread). Now pages under 75% used, 96 chunks per 0.25 s, only
+     while 20% or more of the pages is free space.
+- GPU `reserved` (the allocator's memory blocks) is a high-water mark: it did not fall even when allocated memory fell to 0.66 GB, with
+  or without `TERRANE_AB_MEMORY=usage` (reserved peak 3292 vs 3328 MB). So the memory the process keeps is set by the most pages alive at
+  once during a flight. Compaction that keeps pace with a flight lowers that peak; trimming at idle only helps the pool figure and the
+  next seed. If the PC shows reserved still climbing, the next lever is smaller pages (PAGE_VERTICES 2^21 to 2^19), which empties and
+  compacts better but makes more draw calls: needs a perf bench first.
