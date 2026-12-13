@@ -335,11 +335,28 @@ impl Life {
         let mut s = *scene;
         s.dt = 0.1;
         let mut t = 0.0;
+        self.last_eye = Some(scene.eye);
         while t < secs {
             self.step(&s, ground);
             t += s.dt;
         }
         self.build(scene);
+    }
+
+    /// True when the eye is somewhere new (the first look, or a jump of over 40 blocks: a teleport, a seed switch, the
+    /// next capture pose). The crowd is cleared then. A capture run answers it with `prewarm`, so a shot taken a few
+    /// frames after the move already shows a full crowd (spawning takes seconds of game time, and a fast machine
+    /// has run only a few frames of it by then).
+    pub fn jumped(&mut self, eye: V3) -> bool {
+        let far = match self.last_eye {
+            None => true,
+            Some(e) => ((e[0] - eye[0]).powi(2) + (e[2] - eye[2]).powi(2)).sqrt() > 40.0,
+        };
+        if far {
+            self.list.clear();
+        }
+        self.last_eye = Some(eye);
+        far
     }
 
     /// Moves everything by `scene.dt`, spawns and removes, and rebuilds `pool()`.
@@ -1023,6 +1040,19 @@ mod tests {
         l.density = 0.0;
         l.update(&scene(19.5, 1), &mut g);
         assert!(l.is_empty() && l.pool().is_empty());
+    }
+
+    #[test]
+    fn a_jump_asks_for_a_warm_start() {
+        let mut g = flat(Biome::Meadow);
+        let mut l = Life::new();
+        let s = scene(12.0, 1);
+        assert!(l.jumped(s.eye), "first look is a jump");
+        l.prewarm(&s, 14.0, &mut g);
+        assert!(l.count(Kind::Butterfly) >= 5 && l.count(Kind::Bird) >= 4);
+        assert!(!l.jumped(s.eye));
+        assert!(l.jumped([200.0, 62.0, 0.0]));
+        assert!(l.is_empty());
     }
 
     #[test]

@@ -317,6 +317,10 @@ impl App {
             "season_winter" | "plants_winter" => Some((3, 12, 13.0)),
             "plants_night" => Some((2, 4, 23.0)),
             "time_panel" => Some((2, 12, 16.8)),
+            // Ambient life: a summer morning, a summer night, and a summer forest morning.
+            "ambient_day" => Some((1, 12, 10.5)),
+            "ambient_night" => Some((1, 12, 22.0)),
+            "ambient_forest_day" => Some((1, 12, 10.0)),
             "weather_rain" | "weather_storm" | "weather_roof" | "weather_door" | "weather_tree"
             | "weather_wet" | "weather_cloudy" => Some((0, 12, 14.0)),
             "weather_snow" => Some((3, 12, 13.0)),
