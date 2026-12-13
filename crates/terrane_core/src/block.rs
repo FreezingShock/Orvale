@@ -294,6 +294,27 @@ pub fn is_translucent(b: BlockId) -> bool {
     TRANSLUCENT_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
 }
 
+static GLASS_MARKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
+
+/// Marks `b` as a glass cube: the mesher gives it the glass class (see-through, drawn by the glass pass, faces
+/// between glass cubes hidden), as it does for the built-in `GLASS`. A game's stained glass is marked this way.
+pub fn mark_glass(b: BlockId) {
+    if b != AIR {
+        let (w, m) = bit_of(b);
+        GLASS_MARKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Whether `b` is a glass cube: the built-in `GLASS`, or a block marked with `mark_glass`.
+#[inline]
+pub fn is_glass(b: BlockId) -> bool {
+    b == GLASS || {
+        let (w, m) = bit_of(b);
+        GLASS_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
+    }
+}
+
 /// Marks `b` as a block whose collision comes from the shape rule, not from its one box.
 pub fn mark_shaped(b: BlockId) {
     if b != AIR {

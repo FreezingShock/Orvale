@@ -233,9 +233,13 @@ fn build_one(
         ),
         glass: {
             // Shaped translucent blocks (panes) draw at the finest ring only, like the other shaped faces.
-            let mut g = crate::glass::vertices(pos, &mesh.glass, light.as_deref());
+            let mut g = crate::glass::vertices(pos, &mesh.glass, light.as_deref(), colors);
             if pos.lod == 0 {
-                g.extend(crate::glass::shaped_vertices(pos, &mesh.shaped_glass));
+                g.extend(crate::glass::shaped_vertices(
+                    pos,
+                    &mesh.shaped_glass,
+                    colors,
+                ));
             }
             g
         },

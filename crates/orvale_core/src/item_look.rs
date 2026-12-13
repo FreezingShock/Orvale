@@ -599,7 +599,7 @@ pub fn block_look(id: BlockId) -> Look {
     if crate::panes::is_pane(id) {
         // A pane is its post with an arm either side, held upright like a fence.
         return Look {
-            pieces: voxel_pieces(&crate::panes::item_voxels(), crate::models::GRID),
+            pieces: voxel_pieces(&crate::panes::item_voxels(id), crate::models::GRID),
             form: Form::Plant,
             glow,
         };
