@@ -67,6 +67,11 @@ pub enum Check {
         item: String,
         n: u32,
     },
+    /// At least `min` kills of the creature named `creature` are on record (`expect kills zombie 3`).
+    Kills {
+        creature: String,
+        min: u32,
+    },
     /// The pouch (the bag without slots in the book) holds exactly n pieces.
     Pouch {
         n: usize,
@@ -723,6 +728,10 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "count_min", item, n] => ops.push(Op::Act(Act::Expect(Check::CountMin {
             item: item.to_string(),
             n: num(n)?,
+        }))),
+        ["expect", "kills", creature, min] => ops.push(Op::Act(Act::Expect(Check::Kills {
+            creature: creature.to_string(),
+            min: num(min)?,
         }))),
         ["expect", "pouch", n] => ops.push(Op::Act(Act::Expect(Check::Pouch { n: num(n)? }))),
         ["expect", "pack", s] => ops.push(Op::Act(Act::Expect(Check::Pack(open(s)?)))),

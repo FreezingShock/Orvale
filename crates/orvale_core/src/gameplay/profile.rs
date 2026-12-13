@@ -107,6 +107,8 @@ pub struct Profile {
     pub xp: super::xp::PlayerXp,
     /// The Companions pen: no slots, sorted, one companion at your side (`gameplay/companion.rs`).
     pub companions: super::companion::CompanionPen,
+    /// Kills and knock-outs per creature, and the tiers they reach (`gameplay/bestiary.rs`).
+    pub bestiary: super::bestiary::Bestiary,
     /// Which bag without slots the open book page shows, so the shared pouch moves (`slots::to_pouch` and the rest)
     /// reach the right one. The page sets it each frame it draws; it is not saved.
     pub pouch: Pouch,
@@ -131,6 +133,12 @@ impl Profile {
     /// `expect pouch`.
     pub fn pouch_len(&self) -> usize {
         self.pouch_items().len()
+    }
+
+    /// Kills of the creature named `name` (`zombie`, any case) on record, 0 for a name no creature has. Scripted checks
+    /// read it as `expect kills`.
+    pub fn creature_kills(&self, name: &str) -> u32 {
+        crate::creatures::Kind::from_name(name).map_or(0, |k| self.bestiary.kills(k))
     }
 
     /// The pieces in the open pouch, in its sorted order.
@@ -242,6 +250,7 @@ impl Profile {
             enchanting: super::enchant::Enchanting::default(),
             xp: super::xp::PlayerXp::default(),
             companions: super::companion::CompanionPen::default(),
+            bestiary: super::bestiary::Bestiary::default(),
             pouch: Pouch::default(),
         }
     }

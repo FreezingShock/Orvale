@@ -263,6 +263,21 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Wool,
     },
     MaterialDef {
+        key: "orvale:rotting_flesh",
+        name: "Rotting Flesh",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:tattered_cloth",
+        name: "Tattered Cloth",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:bone",
+        name: "Bone",
+        family: Family::Wool,
+    },
+    MaterialDef {
         key: "orvale:feather",
         name: "Feather",
         family: Family::Wool,
@@ -3232,7 +3247,7 @@ pub const PREFIXES: &[Prefix] = &[
                     by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
                 },
                 Bonus {
-                    stat: Stat::MagicFind,
+                    stat: Stat::TreasureChance,
                     by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0],
                 },
             ],
@@ -3250,7 +3265,7 @@ pub const PREFIXES: &[Prefix] = &[
             categories: &[Category::Fishing],
             bonuses: &[
                 Bonus {
-                    stat: Stat::MagicFind,
+                    stat: Stat::TreasureChance,
                     by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
                 },
                 Bonus {
@@ -3298,7 +3313,7 @@ pub const PREFIXES: &[Prefix] = &[
                     by_rarity: [0.0, 10.0, 20.0, 30.0, 45.0, 60.0, 80.0],
                 },
                 Bonus {
-                    stat: Stat::MagicFind,
+                    stat: Stat::TreasureChance,
                     by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
                 },
                 Bonus {

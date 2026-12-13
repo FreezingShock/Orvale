@@ -30,6 +30,8 @@ const ROW_SLOT: f32 = 30.0;
 #[derive(Default)]
 pub struct TierCard {
     queue: RefCell<Queue>,
+    /// The creature of the last Bestiary card answered, so the book key opens its page.
+    last_beast: std::cell::Cell<Option<orvale_core::creatures::Kind>>,
 }
 
 impl TierCard {
@@ -40,6 +42,18 @@ impl TierCard {
         }
     }
 
+    /// A creature reached a Bestiary tier: the same card, with its glyph and the tier's bonuses.
+    pub fn beast_up(&mut self, kind: orvale_core::creatures::Kind, tier: u32, now: f32) {
+        if let Some(u) = Unlock::for_beast(kind, tier) {
+            self.queue.get_mut().push(u, now);
+        }
+    }
+
+    /// The creature of the Bestiary card the book key last answered (None for a collection card).
+    pub fn last_beast(&self) -> Option<orvale_core::creatures::Kind> {
+        self.last_beast.get()
+    }
+
     /// True while an armed card is on screen, so the next click or the Collections key answers it.
     pub fn answerable(&self, now: f32) -> bool {
         self.queue.borrow().answerable(now)
@@ -47,6 +61,12 @@ impl TierCard {
 
     /// Dismisses the card. True when there was one.
     pub fn dismiss(&mut self, now: f32) -> bool {
+        let beast = self
+            .queue
+            .borrow()
+            .live(now)
+            .and_then(|(l, _)| l.unlock.beast);
+        self.last_beast.set(beast);
         self.queue.get_mut().dismiss(now)
     }
 
@@ -61,6 +81,13 @@ impl TierCard {
             "tier_card_rows" => ("cobble", 3, 1.15),
             "tier_card_exit" => ("cobble", 3, rules::HOLD + 0.2),
             "tier_card_iron" => ("orvale:iron_bars", 4, 3.5),
+            "tier_card_beast" => {
+                // A Bestiary tier: the Zombie's tier IV, settled.
+                if let Some(u) = Unlock::for_beast(orvale_core::creatures::Kind::Zombie, 4) {
+                    self.queue.get_mut().set_preset(u, now, 3.5);
+                }
+                return;
+            }
             _ => return,
         };
         if let Some(u) = Unlock::for_tier(key, tier) {
@@ -251,7 +278,11 @@ fn content(
     let mut y = r.top() + 6.0;
 
     // Header: the label between two diamonds, which spread as it appears.
-    let label = "COLLECTION LEVEL UP";
+    let label = if u.beast.is_some() {
+        "BESTIARY TIER UP"
+    } else {
+        "COLLECTION LEVEL UP"
+    };
     let lf = look::display_font(14.0);
     let lw = plate::measure(p, label, lf.clone());
     let hy = y + HEAD_H * 0.5 + 1.0;
@@ -289,11 +320,21 @@ fn content(
         look::alpha(lerp(accent, theme::SHADE, 0.82), a * tt),
     );
     plate::stroke_bevel(p, slot, 4.0, look::alpha(accent, a * tt));
-    let stack = orvale_core::hub::viewer::stack_of(u.item);
     let icon = slot.shrink(7.0);
-    // `paint_icon` takes no tint, so the icon waits until the slot is mostly in.
-    if a * tt > 0.55 {
-        terrane_app::hud::model::paint_icon(&p.with_clip_rect(r), icon, &stack);
+    if let Some(kind) = u.beast {
+        // A creature's card shows its Bestiary glyph in its own colour.
+        let e = orvale_core::gameplay::bestiary::entry(kind);
+        if let Some(code) = glyphs::bestiary_code(e.sprite) {
+            let mut q = p.clone();
+            q.multiply_opacity(a * tt);
+            sprite::draw_mono_centred(&q, glyphs::glyph(code), e.colour.rgb(), icon.center(), 2.0);
+        }
+    } else {
+        let stack = orvale_core::hub::viewer::stack_of(u.item);
+        // `paint_icon` takes no tint, so the icon waits until the slot is mostly in.
+        if a * tt > 0.55 {
+            terrane_app::hud::model::paint_icon(&p.with_clip_rect(r), icon, &stack);
+        }
     }
     plate::text(
         p,
@@ -399,7 +440,10 @@ fn content(
             p,
             Pos2::new(r.left() + PAD, y + LABEL_H * 0.5 + 2.0),
             Align2::LEFT_CENTER,
-            "PERMANENT BUFFS",
+            &match u.beast {
+                Some(k) => format!("BONUSES AGAINST {}S", k.name().to_uppercase()),
+                None => "PERMANENT BUFFS".to_string(),
+            },
             look::display_font(12.0),
             Chat::Green.rgb(),
             a * k,
@@ -440,7 +484,11 @@ fn content(
             );
             // The value counts up as the row lands.
             let shown = (b.amount as f32 * k).round() as u32;
-            let amount = format!("+{shown}%");
+            let amount = if b.percent {
+                format!("+{shown}%")
+            } else {
+                format!("+{shown}")
+            };
             let vr = plate::text(
                 p,
                 Pos2::new(r.right() - PAD, mid),
@@ -526,8 +574,13 @@ fn content(
     let key = if hub_key.is_empty() { "M" } else { hub_key };
     let pulse = 0.75 + 0.25 * (age * 3.0).sin();
     let f = look::display_font(13.0);
+    let book_word = if u.beast.is_some() {
+        "Bestiary"
+    } else {
+        "Collections"
+    };
     let (w1, w2) = (
-        plate::measure(p, "Collections", f.clone()),
+        plate::measure(p, book_word, f.clone()),
         plate::measure(p, "Dismiss", f.clone()),
     );
     let total = 44.0 + 8.0 + w1 + 26.0 + 44.0 + 8.0 + w2;
@@ -538,7 +591,7 @@ fn content(
         p,
         Pos2::new(x, fy),
         Align2::LEFT_CENTER,
-        "Collections",
+        book_word,
         f.clone(),
         theme::MUTED,
         a * fk,

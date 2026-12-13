@@ -2695,7 +2695,7 @@ pub fn verdant_demo(profile: &mut Profile) {
 
 /// Clears the bag and fills it with one set of items for an icon sheet: `hud_icons_ore` shows the ore chain's
 /// ingots and pickaxes (tiers 3 to 8), `hud_icons_armour` every armour piece from wood to tier 8, `hud_icons_hoe`
-/// every hoe from wood to tier 8.
+/// every hoe from wood to tier 8, `hud_icons_drops` every creature drop.
 pub fn icons_demo(profile: &mut Profile, preset: &str) {
     use orvale_core::gameplay::data;
     use orvale_core::gameplay::item::Layer;
@@ -2729,6 +2729,24 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
     } else if preset == "hud_icons_books" {
         for gear in book_demo_set() {
             let _ = profile.inventory.add_gear(gear);
+        }
+    } else if preset == "hud_icons_drops" {
+        for key in [
+            "orvale:rotting_flesh",
+            "orvale:tattered_cloth",
+            "orvale:bone",
+            "orvale:arrow",
+            "orvale:ember",
+            "orvale:hide",
+            "orvale:antler",
+            "orvale:raw_venison",
+            "orvale:raw_rabbit",
+        ] {
+            if data::material(key).is_some() {
+                let _ = profile.inventory.add_material(key, 3);
+            } else {
+                let _ = profile.inventory.add_gear(Gear::new(key));
+            }
         }
     } else if preset == "hud_icons_hoe" {
         for item in data::ITEMS

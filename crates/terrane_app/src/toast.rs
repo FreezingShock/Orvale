@@ -54,6 +54,8 @@ fn accent(tone: Tone) -> (Rgb, Rgb) {
         Tone::Plain => (theme::EMBER, theme::EMBER),
         Tone::Gain => (theme::GLOW, theme::GLOW),
         Tone::Warn => (theme::ROSE, theme::CREAM),
+        // A rare find wears the light purple of luck (chat code d).
+        Tone::Rare => ([0xFF, 0x55, 0xFF], [0xFF, 0x55, 0xFF]),
     }
 }
 
