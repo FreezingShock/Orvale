@@ -400,12 +400,17 @@ fn ground_props(
 }
 
 /// Connected ground log (TERRANE_BLEND=1): chunks meshed, solid quads and quads that carry a fringe. Printed every 64
-/// chunks, so a run shows whether the fringe reaches the GPU path at all.
+/// chunks, only with `TERRANE_FRINGE_LOG=1`, so a run shows whether the fringe reaches the GPU path at all.
 fn log_fringe(quads: usize, fringed: usize) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static CHUNKS: AtomicUsize = AtomicUsize::new(0);
     static QUADS: AtomicUsize = AtomicUsize::new(0);
     static FRINGED: AtomicUsize = AtomicUsize::new(0);
+    // Quiet unless asked: a long play run printed this about 2,500 times (audit 12 Dec).
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var("TERRANE_FRINGE_LOG").as_deref() == Ok("1")) {
+        return;
+    }
     let n = CHUNKS.fetch_add(1, Ordering::Relaxed) + 1;
     let q = QUADS.fetch_add(quads, Ordering::Relaxed) + quads;
     let f = FRINGED.fetch_add(fringed, Ordering::Relaxed) + fringed;
