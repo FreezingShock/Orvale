@@ -30,6 +30,10 @@ pub fn ink_for(field: [u8; 3]) -> [u8; 3] {
     }
 }
 
+fn ink_is_dark(ink: [u8; 3]) -> bool {
+    ink[0] < 0x80
+}
+
 /// The canvas the four lines are set on, in points. 12 by 6 voxels of board is 2 : 1.
 const CANVAS: Vec2 = Vec2::new(300.0, 150.0);
 const LINE_H: f32 = CANVAS.y / 4.0;
@@ -71,7 +75,17 @@ pub fn world_ui(ctx: &egui::Context, view_proj: Mat4, signs: &[SignDraw]) {
         }
         let color =
             Color32::from_rgb(sign.ink[0], sign.ink[1], sign.ink[2]).gamma_multiply(sign.alpha);
+        // A shadow under the writing in the other ink: the light board is bright in sun and dark in shade, so one ink
+        // alone is lost in one of them (cream on oak at noon, plum on oak at dusk).
+        let shadow_ink = if ink_is_dark(sign.ink) {
+            [0xF4, 0xE8, 0xD2]
+        } else {
+            [0x2B, 0x20, 0x40]
+        };
+        let shadow = Color32::from_rgb(shadow_ink[0], shadow_ink[1], shadow_ink[2])
+            .gamma_multiply(sign.alpha * 0.8);
         let mut mesh = Mesh::with_texture(TextureId::default());
+        let mut shade_mesh = Mesh::with_texture(TextureId::default());
         for (i, line) in sign.lines.iter().enumerate() {
             if line.trim().is_empty() {
                 continue;
@@ -84,30 +98,41 @@ pub fn world_ui(ctx: &egui::Context, view_proj: Mat4, signs: &[SignDraw]) {
                 i as f32 * LINE_H + (LINE_H - size.y * k) / 2.0,
             );
             for row in &galley.rows {
-                let base = mesh.vertices.len() as u32;
-                for v in &row.visuals.mesh.vertices {
-                    let local = origin + (row.pos.to_vec2() + v.pos.to_vec2()) * k;
-                    let (s, t) = (local.x / CANVAS.x, local.y / CANVAS.y);
-                    let world = tl + (tr - tl) * s + (bl - tl) * t;
-                    let Some(pos) = project(view_proj, rect, world) else {
-                        continue;
-                    };
-                    mesh.vertices.push(Vertex {
-                        pos,
-                        uv: (v.uv.to_vec2() * uv_scale).to_pos2(),
-                        color: v.color,
-                    });
-                }
-                // A dropped vertex would shift the indices; corners were checked above, so all of them land.
-                if mesh.vertices.len() as u32 - base == row.visuals.mesh.vertices.len() as u32 {
-                    mesh.indices
-                        .extend(row.visuals.mesh.indices.iter().map(|i| i + base));
-                } else {
-                    mesh.vertices.truncate(base as usize);
+                // The shadow first (one canvas point right and down), then the writing over it.
+                for (target, shift, tint) in [
+                    (&mut shade_mesh, Vec2::splat(1.5), Some(shadow)),
+                    (&mut mesh, Vec2::ZERO, None),
+                ] {
+                    let base = target.vertices.len() as u32;
+                    for v in &row.visuals.mesh.vertices {
+                        let local =
+                            origin + (row.pos.to_vec2() + v.pos.to_vec2()) * k + shift;
+                        let (s, t) = (local.x / CANVAS.x, local.y / CANVAS.y);
+                        let world = tl + (tr - tl) * s + (bl - tl) * t;
+                        let Some(pos) = project(view_proj, rect, world) else {
+                            continue;
+                        };
+                        target.vertices.push(Vertex {
+                            pos,
+                            uv: (v.uv.to_vec2() * uv_scale).to_pos2(),
+                            color: tint.unwrap_or(v.color),
+                        });
+                    }
+                    // A dropped vertex would shift the indices; corners were checked above, so all of them land.
+                    if target.vertices.len() as u32 - base
+                        == row.visuals.mesh.vertices.len() as u32
+                    {
+                        target
+                            .indices
+                            .extend(row.visuals.mesh.indices.iter().map(|i| i + base));
+                    } else {
+                        target.vertices.truncate(base as usize);
+                    }
                 }
             }
         }
         if !mesh.is_empty() {
+            painter.add(Shape::mesh(shade_mesh));
             painter.add(Shape::mesh(mesh));
         }
     }
