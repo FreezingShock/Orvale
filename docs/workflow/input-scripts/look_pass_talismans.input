@@ -1,5 +1,5 @@
 # Look pass: every sigil and crest in the Talismans pouch, then a tooltip on each family. Capture only (no checks but the
-# pouch counts). Coordinates are window pixels at 1280x720, as in talisman_pouch.input: Talismans tile (603, 258), hotbar
+# pouch counts). Coordinates are window pixels at 1280x720, as in talisman_pouch.input: Talismans tile (565, 258), hotbar
 # cells at x 416 + 56 * i, y 585, first pouch place (418, 182). Needs cheats = true for nothing here; `give` is enough.
 # Seen only in a CPU preview before: this is the first real-GPU look at the ten sigil shapes and six crests.
 wait_ms 6000
@@ -16,7 +16,7 @@ give orvale:farming_fortune_sigil 1
 give orvale:intelligence_sigil 1
 key tap KeyM
 wait 45
-mouse move 603 258
+mouse move 565 258
 wait 3
 mouse down left
 mouse up left
