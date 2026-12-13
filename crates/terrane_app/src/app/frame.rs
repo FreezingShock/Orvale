@@ -1472,7 +1472,9 @@ impl App {
         // A sleep runs on the game clock; movement asks to get up and the body holds still in bed.
         let moving =
             input.wish != [0.0; 3] || input.jump || input.sneak || input.crouch || input.sprint;
+        let mut lap = SlowLap::new();
         self.sleep_frame(dt, moving && !self.game.menu_open());
+        lap.mark("sleep_frame");
         let frozen = self.game.menu_open()
             || self.sleep.is_some()
             || self.capture.is_some()
@@ -1483,13 +1485,19 @@ impl App {
                 .loaded(self.player.body.feet, self.player.fall_reach(dt));
         if !frozen {
             self.player.step(&mut self.collision, input, dt);
+            lap.mark("player.step");
             self.player.keep_inside(crate::worker::world_limit());
             self.movement_effects(dt);
+            lap.mark("movement_effects");
             self.walk_sounds(dt);
+            lap.mark("walk_sounds");
         }
         self.update_health(dt);
+        lap.mark("update_health");
         self.ambient_sounds(dt);
+        lap.mark("ambient_sounds");
         self.ambient_life(dt);
+        lap.mark("ambient_life");
         // Sounds the Hud asked for this frame, and a hotbar change (the slot is read here, so every way of changing it
         // plays the same sound).
         let slot = self.profile.hotbar.selected();
@@ -1517,7 +1525,9 @@ impl App {
             );
         }
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
+        lap.mark("hud effects");
         self.audio.tick();
+        lap.mark("audio.tick");
         self.sync_stream_centre();
     }
 
@@ -3107,4 +3117,23 @@ pub(super) const CRIT_GLOW: [u8; 3] = [0xFF, 0xA0, 0x3C];
 fn rain_columns_off() -> bool {
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *OFF.get_or_init(|| std::env::var("TERRANE_RAIN_COLUMNS").as_deref() == Ok("off"))
+}
+
+/// Times the steps of one `update_player` and prints a line to stderr for any step over 30 ms, so a rare freeze
+/// in the player span names its step (long-play audit 12 Dec: one 545 ms span). Costs one clock read a step.
+struct SlowLap(std::time::Instant);
+
+impl SlowLap {
+    fn new() -> SlowLap {
+        SlowLap(std::time::Instant::now())
+    }
+
+    fn mark(&mut self, step: &str) {
+        let now = std::time::Instant::now();
+        let ms = (now - self.0).as_secs_f32() * 1000.0;
+        if ms > 30.0 {
+            eprintln!("slow update_player step: {step} took {ms:.0} ms");
+        }
+        self.0 = now;
+    }
 }
