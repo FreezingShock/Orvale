@@ -663,6 +663,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "button_plaza" => (Vec3::new(2.0, ground + 8.0, -8.0), 0.35, -0.22),
             // Inland desert, looking east across the straw ground toward the coast (seed 7).
             "desert_far" => (Vec3::new(180.0, 130.0, -90.0), 0.1, -0.3),
+            // The densest cactus stand found in the seed 7 desert (woodfind), at a distance and then close (seed 7).
+            "cactus_field" => (Vec3::new(-690.0, 106.0, -850.0), 3.14, -0.18),
+            "cactus_ground" => (Vec3::new(-704.0, 102.0, -860.0), 0.3, -0.12),
+            "cactus_close" => (Vec3::new(-706.0, 101.0, -856.0), 0.0, -0.12),
             // Stepped ground on the desert edge, close and looking down (seed 7).
             "terraces" => (Vec3::new(195.0, 75.0, -95.0), 0.25, -0.6),
             // Above the plaza, looking down at the ground: the aim meets a block within reach, so the F3 panel
@@ -895,8 +899,16 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // row of every fleece with one grazing and one shorn, and one hurt with its bar and a crit number (seed 7).
             // `TERRANE_MOB_LOD=0` draws them on the coarse model, to judge it up close.
             // Zombies and skeletons, posed mid-attack with an arrow in the air; add `+night` for the night.
-            "mob_hostiles" | "mob_fight" | "mob_poses" | "mob_wild" | "mob_damage_numbers"
-            | "mob_bow" | "mob_bow_side" | "mob_bow_stuck" | "mob_bow_stuck_close" | "mob_skeleton_draw" => (
+            "mob_hostiles"
+            | "mob_fight"
+            | "mob_poses"
+            | "mob_wild"
+            | "mob_damage_numbers"
+            | "mob_bow"
+            | "mob_bow_side"
+            | "mob_bow_stuck"
+            | "mob_bow_stuck_close"
+            | "mob_skeleton_draw" => (
                 Vec3::new(0.0, ground + 2.2, -16.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.06,

@@ -258,6 +258,7 @@ impl App {
                         | Ok(Msg::Target(_))
                         | Ok(Msg::Pending(_))
                         | Ok(Msg::Feet(..))
+                        | Ok(Msg::Cactus(_))
                         | Ok(Msg::Surround(_))
                 )) as u32;
             match received {
@@ -338,6 +339,7 @@ impl App {
                     }
                 }
                 Ok(Msg::Feet(ground, at_feet)) => self.feet_blocks = (ground, at_feet),
+                Ok(Msg::Cactus(touching)) => self.cactus_touch = touching,
                 Ok(Msg::Surround(found)) => self.surround = found,
                 Ok(Msg::Target(target)) => {
                     self.aimed = target;
@@ -2132,6 +2134,16 @@ impl App {
                 }
             }
         }
+        // A cactus pricks a body that stands against it (survival only, through Ward and Defense like any hit).
+        let touching =
+            self.cactus_touch && !self.vitals.dead && !self.mode.mode().is_creative() && !settling;
+        if self.cactus_prick.step(touching, dt) {
+            self.hurt(
+                health::warded(orvale_core::cactus::DAMAGE, &t),
+                t.get(Stat::Defense),
+                max,
+            );
+        }
         if self.vitals.dead && self.vitals.dead_for == 0.0 {
             self.notify(
                 orvale_core::notice::Kind::Announcement,
@@ -2714,14 +2726,24 @@ impl App {
                 .creatures
                 .summon(Kind::Zombie, feet.to_array(), Fleece::Cream)
             {
-                self.creatures
-                    .pose_hostile_for_capture(id, facing(std::f32::consts::FRAC_PI_2), false, 0.0, 0.0);
+                self.creatures.pose_hostile_for_capture(
+                    id,
+                    facing(std::f32::consts::FRAC_PI_2),
+                    false,
+                    0.0,
+                    0.0,
+                );
                 for (d, lift, side) in [
                     (right + fwd * 0.3, 0.7_f32, 0.15_f32),
                     (right - Vec3::Y * 0.2, 0.5, -0.12),
                     (right + fwd * 0.5 - Vec3::Y * 0.35, 0.85, 0.0),
                 ] {
-                    self.creatures.arrow_in_creature_for_capture(id, d.normalize().to_array(), lift, side);
+                    self.creatures.arrow_in_creature_for_capture(
+                        id,
+                        d.normalize().to_array(),
+                        lift,
+                        side,
+                    );
                 }
             }
             return;
@@ -3018,7 +3040,13 @@ impl App {
         let on = self.settings.combat_feel;
         for id in ids {
             let knock = self.creatures.get(id).map_or(damage::KNOCK_ABILITY, |c| {
-                feel::knock(on, damage::KNOCK_ABILITY, c.kind, hit.amount, c.kind.def().health)
+                feel::knock(
+                    on,
+                    damage::KNOCK_ABILITY,
+                    c.kind,
+                    hit.amount,
+                    c.kind.def().health,
+                )
             });
             if let Some(s) = self.creatures.hit(id, hit.amount, feet, false, knock) {
                 if on {

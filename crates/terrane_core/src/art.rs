@@ -81,6 +81,9 @@ pub enum Pattern {
     /// A furnace top (base: unused, accent: the iron plate, second accent: the fire): a plate with a flue slot showing
     /// the glow.
     FurnaceTop = 28,
+    /// Vertical ribs four texels wide, lit along the crest, with a dark furrow between them (accent) and a pale spine
+    /// tuft (second accent) set in the furrows.
+    Ribs = 29,
 }
 
 /// How a block looks: its colours, a pattern per face group, and three tuning bytes.

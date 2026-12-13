@@ -170,6 +170,8 @@ pub(crate) enum Msg {
     Target(Option<Aimed>),
     /// The block under the feet and the block the feet stand in (air, a plant, water). Sent only when either changes.
     Feet(BlockId, BlockId),
+    /// Whether the body stands against a cactus (`orvale_core::cactus::touching`). Sent only when it changes.
+    Cactus(bool),
     /// What a `Cmd::Listen` found around the eye.
     Surround(orvale_core::sound::Surround),
     /// What the debug overlay shows of the world (see `WorldStats`), sent about four times a second.
@@ -555,7 +557,8 @@ fn worker(
     let mut aim_moved = false; // the aim or the world changed, so the target must be found again
     let mut feet: Option<[f32; 3]> = None; // where the feet are, from the last `Cmd::Feet`
     let mut feet_blocks: Option<(BlockId, BlockId)> = None; // the blocks last reported for them
-                                                            // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
+    let mut cactus_touch = false; // whether the body was last reported against a cactus
+                                  // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
     let mut inflight: Option<mesher::Pending> = None;
     let mut last_pending: Option<f32> = None; // the last `Msg::Pending` sent
                                               // Cells held back from the mesh while a swing plays, and when each shows again (just before the swing ends, so the
@@ -830,6 +833,13 @@ fn worker(
             if feet_blocks != Some(now) {
                 feet_blocks = Some(now);
                 if tx.send(Msg::Feet(now.0, now.1)).is_err() {
+                    return;
+                }
+            }
+            let touch = orvale_core::cactus::touching(f, &mut |x, y, z| world.get_block(x, y, z));
+            if touch != cactus_touch {
+                cactus_touch = touch;
+                if tx.send(Msg::Cactus(touch)).is_err() {
                     return;
                 }
             }

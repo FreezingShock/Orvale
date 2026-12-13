@@ -922,7 +922,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + SIGNS.len() * 8 // the signs
     + POLISH_DEFS.len() // polished stones and stone bricks
     + POLISH_SLABS.len() * 2
-    + WALLS.len(); // the stone walls, last of all
+    + WALLS.len() // the stone walls
+    + CACTUS_DEFS.len(); // the cactus, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1203,8 +1204,24 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         w += 1;
     }
+    let mut c = 0;
+    while c < CACTUS_DEFS.len() {
+        out[at] = CACTUS_DEFS[c];
+        at += 1;
+        c += 1;
+    }
     out
 }
+
+/// The cactus (13 Dec 2026), last of all so no id above moves. A whole block of green flesh that grows in desert sand
+/// (`cactus::plant`, the world's own rule) and pricks whoever stands against it (`cactus::touching`). A plant by
+/// material, so it breaks by hand in under a second, and it drops itself.
+pub const CACTUS_DEFS: [BlockDef; 1] = [BlockDef::cube(
+    "cactus",
+    [74, 140, 82],
+    0.4,
+    Material::Plant,
+)];
 
 /// The dressed stones (Nate, 13 Dec 2026): the three polished rocks and stone bricks. They come before the walls, so no
 /// id above moves; each can be a wall's material.
@@ -1566,14 +1583,18 @@ mod tests {
             - SIGNS.len() * 8
             - POLISH_DEFS.len()
             - POLISH_SLABS.len() * 2
-            - WALLS.len();
+            - WALLS.len()
+            - CACTUS_DEFS.len();
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
-        assert_eq!(DEFS[DEFS.len() - 1].name, WALLS[WALLS.len() - 1].1);
+        assert_eq!(
+            DEFS[DEFS.len() - 1].name,
+            CACTUS_DEFS[CACTUS_DEFS.len() - 1].name
+        );
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

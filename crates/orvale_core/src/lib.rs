@@ -15,6 +15,7 @@ pub mod book_forge;
 pub mod bow;
 pub mod breaking;
 pub mod buttons;
+pub mod cactus;
 pub mod calendar;
 pub mod carpentry;
 pub mod carpets;

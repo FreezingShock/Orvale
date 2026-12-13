@@ -1201,6 +1201,7 @@ mod tests {
             ("WORKBENCH", Pattern::Workbench),
             ("FURNACE", Pattern::Furnace),
             ("FURNACE_TOP", Pattern::FurnaceTop),
+            ("RIBS", Pattern::Ribs),
         ];
         for (name, pattern) in all {
             let line = format!("const P_{name}: u32 = {}u;", pattern as u8);
