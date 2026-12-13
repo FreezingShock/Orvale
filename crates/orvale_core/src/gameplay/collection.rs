@@ -591,6 +591,13 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
         ladder: &[&[], &[], &[], &[], &[]],
     },
     SkillItem {
+        skill: "mining",
+        key: "orvale:flint",
+        name: "Flint",
+        source: "Found in broken gravel, about one in four.",
+        ladder: &[&[], &[], &[], &[], &[]],
+    },
+    SkillItem {
         skill: "foraging",
         key: "orvale:feather",
         name: "Feather",
