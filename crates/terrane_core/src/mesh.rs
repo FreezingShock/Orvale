@@ -924,15 +924,24 @@ fn poured_cell(p: &[BlockId], px: usize, yp: usize, pz: usize) -> bool {
         return true;
     }
     b == WATER
-        && [(1i32, 0i32, 0i32), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
-            .iter()
-            .any(|&(dx, dy, dz)| {
-                crate::block::is_flow(p[pidx(
+        && [
+            (1i32, 0i32, 0i32),
+            (-1, 0, 0),
+            (0, 1, 0),
+            (0, -1, 0),
+            (0, 0, 1),
+            (0, 0, -1),
+        ]
+        .iter()
+        .any(|&(dx, dy, dz)| {
+            crate::block::is_flow(
+                p[pidx(
                     (px as i32 + dx) as usize,
                     (yp as i32 + dy) as usize,
                     (pz as i32 + dz) as usize,
-                )])
-            })
+                )],
+            )
+        })
 }
 
 /// The drawn height of poured water in a column, 0 to 1 of a cell: a flow of amount 1 stands about a fifth of a block
@@ -973,7 +982,11 @@ fn pour_corner(
             weight += 1.0;
         }
     }
-    let height = if full || weight == 0.0 { 1.0 } else { sum / weight };
+    let height = if full || weight == 0.0 {
+        1.0
+    } else {
+        sum / weight
+    };
     // The way: the mean level of the water columns on each side, solid or air columns filled with the mean.
     let known: Vec<f32> = hs.iter().copied().filter(|h| !h.is_nan()).collect();
     if known.len() < 2 {
@@ -2009,7 +2022,11 @@ mod blend_bench {
 
     fn top_of(m: &Mesh, x: u64) -> usize {
         (0..m.water.len())
-            .find(|&i| (m.water[i] >> 28) & 7 == 2 && (m.water[i] & 63) == x - 1 && ((m.water[i] >> 12) & 63) == 9)
+            .find(|&i| {
+                (m.water[i] >> 28) & 7 == 2
+                    && (m.water[i] & 63) == x - 1
+                    && ((m.water[i] >> 12) & 63) == 9
+            })
             .expect("top face")
     }
 
@@ -2020,14 +2037,31 @@ mod blend_bench {
         pour_water(&mut m, &p);
         let src = top_of(&m, 10);
         let far = top_of(&m, 14);
-        assert!(m.water.iter().all(|q| (q >> POURED_BIT) & 1 == 1), "every quad is poured");
-        assert!(m.water_corners.iter().all(|&c| c == 0), "no shore or deeper counts");
+        assert!(
+            m.water.iter().all(|q| (q >> POURED_BIT) & 1 == 1),
+            "every quad is poured"
+        );
+        assert!(
+            m.water_corners.iter().all(|&c| c == 0),
+            "no shore or deeper counts"
+        );
         // No corner is at the 255 no-limit byte, so a poured quad never merges away.
-        assert!(m.water_ramps.iter().all(|r| (0..4).all(|c| (r >> (8 * c)) & 255 != 255)));
+        assert!(m
+            .water_ramps
+            .iter()
+            .all(|r| (0..4).all(|c| (r >> (8 * c)) & 255 != 255)));
         let height = |i: usize, c: u32| ((m.water_ramps[i] >> (8 * c)) & 255) as f32 / 16.0 - 1.0;
         // The source's corners stand higher than the end of the run, and every corner is a visible height.
-        assert!(height(src, 0) > height(far, 3) + 0.1, "{} vs {}", height(src, 0), height(far, 3));
-        assert!(height(far, 3) >= 0.1, "an edge tapers but never sinks under its floor");
+        assert!(
+            height(src, 0) > height(far, 3) + 0.1,
+            "{} vs {}",
+            height(src, 0),
+            height(far, 3)
+        );
+        assert!(
+            height(far, 3) >= 0.1,
+            "an edge tapers but never sinks under its floor"
+        );
     }
 
     #[test]
@@ -2042,7 +2076,10 @@ mod blend_bench {
                 let b = (m.water_depths[i] >> (8 * c)) & 255;
                 let (strength, angle) = (b >> 6, b & 63);
                 assert!(strength > 0, "water on the run moves (x {x} corner {c})");
-                assert!(angle <= 8 || angle >= 56, "x {x} corner {c} runs the wrong way: angle {angle}");
+                assert!(
+                    angle <= 8 || angle >= 56,
+                    "x {x} corner {c} runs the wrong way: angle {angle}"
+                );
             }
         }
     }
@@ -2056,7 +2093,10 @@ mod blend_bench {
         let mut m = mesh_padded(&p);
         let before = (m.water.clone(), m.water_ramps.clone());
         pour_water(&mut m, &p);
-        assert_eq!(before, (m.water.clone(), m.water_ramps.clone()), "a row of plain sources is left alone");
+        assert_eq!(
+            before,
+            (m.water.clone(), m.water_ramps.clone()),
+            "a row of plain sources is left alone"
+        );
     }
-
 }

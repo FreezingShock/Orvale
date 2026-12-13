@@ -76,11 +76,15 @@ every lake. `memory/decisions/2026/2026-12-07-drainage-rivers.md` has the causes
   the valley side instead of standing in a tall column held up by stone banks. `TERRANE_RIVER_CAP=off` restores the old
   levels. Falls only come from real height differences; no stream is raised on purpose.
   Where the cap pulls the water down, the channel narrows to a 1-block-half creek (`CASCADE_HALF`), so a river
-  coming down a valley side is a narrow cascade, not a full-width staircase of 2-block terraces.
+  coming down a valley side is a narrow cascade, not a full-width staircase of 2-block terraces. A stepped stretch
+  (pools and falls, `Seg::steps`) narrows to a half-width of at most 2.5 (`STEEP_HALF`, or half its own if wider), so a
+  big river coming down a steep reach is a cascade, not a staircase of wide flat spillway steps (13 Dec 2026).
 - River shapes (13 Dec 2026, `memory/decisions/2026/2026-12-13-river-shapes.md`, toggle `TERRANE_RIVER_SHAPES=off`):
   wet segments on flat lowland meander (one S-bend per segment, up to 20% of its length sideways, `rivernet::meander`);
-  a great river whose last segment reaches the sea over a flat coast (land one node up under sea + 8) splits into a
-  delta of two distributaries turning off 26-46 degrees at 40% along; on wet lowland (marsh) 45% of segments braid
+  a great river near the sea over a flat coast (land one node up under sea + 8) splits into a delta: on the segment one
+  node up from the coast's last node (the last one is often only 20-30 blocks long), up to four distributaries fan out
+  (an inner pair at 13-22 degrees, an outer pair 21 degrees wider, `delta_apex`, `DELTA_TURN`, `DELTA_FAN`), each
+  running until it ends 10 blocks out in the sea (`DELTA_PAST`) or is left out when no sea lies within 72 blocks; on wet lowland (marsh) 45% of segments braid
   round an island (a side channel bowing off and rejoining, both sides on a great river). Side channels are
   `Features::extra`, half as wide, and take the other river class so `sample` sees both. No meanders or braids where
   the river is within 2 of the sea's level (they left flush bars at the coast). About 9-13 deltas per 3.2 km square.

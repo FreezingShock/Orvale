@@ -222,7 +222,14 @@ pub fn sample(climate: &Climate, cal: &Calendar, seed: u64, t: WorldTime) -> Sam
 
 /// Morning fog: each day draws whether the dawn brings banks (more likely in the damp seasons) and how thick. The
 /// banks gather from about 3:30, are thickest round 6:00 to 8:30 and are gone by 11:30. Rain and gales keep them away.
-pub fn fog_at(climate: &Climate, cal: &Calendar, seed: u64, t: WorldTime, precip: f32, wind: f32) -> f32 {
+pub fn fog_at(
+    climate: &Climate,
+    cal: &Calendar,
+    seed: u64,
+    t: WorldTime,
+    precip: f32,
+    wind: f32,
+) -> f32 {
     let day = t.days.floor();
     let hour = ((t.days - day) * 24.0) as f32;
     let dawn = smooth(3.5, 6.0, hour) * (1.0 - smooth(8.5, 11.5, hour));
@@ -282,7 +289,18 @@ mod tests {
         let (c, cal) = (Climate::default(), cal());
         let (mut foggy, mut clear) = (0, 0);
         for d in 0..200 {
-            let at = |h: f64| fog_at(&c, &cal, 5, WorldTime { days: d as f64 + h / 24.0 }, 0.0, 0.2);
+            let at = |h: f64| {
+                fog_at(
+                    &c,
+                    &cal,
+                    5,
+                    WorldTime {
+                        days: d as f64 + h / 24.0,
+                    },
+                    0.0,
+                    0.2,
+                )
+            };
             assert_eq!(at(1.0), 0.0, "no fog at night");
             assert_eq!(at(13.0), 0.0, "no fog in the afternoon");
             assert_eq!(at(18.0), 0.0);
@@ -299,7 +317,9 @@ mod tests {
     fn rain_and_gales_clear_the_fog() {
         let (c, cal) = (Climate::default(), cal());
         for d in 0..100 {
-            let t = WorldTime { days: d as f64 + 7.0 / 24.0 };
+            let t = WorldTime {
+                days: d as f64 + 7.0 / 24.0,
+            };
             if fog_at(&c, &cal, 5, t, 0.0, 0.2) > 0.3 {
                 assert_eq!(fog_at(&c, &cal, 5, t, 0.6, 0.2), 0.0);
                 assert_eq!(fog_at(&c, &cal, 5, t, 0.0, 0.95), 0.0);

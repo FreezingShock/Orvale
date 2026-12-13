@@ -509,6 +509,8 @@ const WET_SLOPE: f32 = 0.8;
 const STEP_SLOPE: f32 = 0.12;
 /// The tallest single fall in a stepped stretch, in blocks. `gen::add_falls` draws falls up to 8 tall.
 pub const FALL_STEP: f32 = 6.0;
+/// Most channel half-width on a stepped stretch (pools and falls), unless half the river's own is wider.
+const STEEP_HALF: f32 = 2.5;
 
 /// Whether the segment from node (i, j) holds water: it drains enough land (`STREAM_ACC`), falls no steeper than
 /// `WET_SLOPE`, and the river below it is wet too (or it reaches the sea or a lake), so water never runs into a dry bed.
@@ -792,7 +794,16 @@ fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
         }),
         pts,
         level: (level(seed, i, j), level(seed, ni, nj)),
-        half,
+        // A river coming down a steep stretch in pools and falls runs narrower (a real river's channel tightens
+        // where it steepens), so a big river's stepped reach is a cascade, not a staircase of wide flat terraces.
+        half: if steps > 0 {
+            (
+                half.0.min(STEEP_HALF.max(half.0 * 0.5)),
+                half.1.min(STEEP_HALF.max(half.1 * 0.5)),
+            )
+        } else {
+            half
+        },
         depth: (lerp(DEPTH.0, DEPTH.1, s0), lerp(DEPTH.0, DEPTH.1, s1)),
         valley,
         great: acc(seed, ni, nj) >= GREAT_ACC,
@@ -830,10 +841,16 @@ pub fn shapes_on() -> bool {
 const MEANDER: f32 = 0.2;
 /// How far past its node a side channel or a meander can take a segment's line (`cell` pads by it).
 const SHAPE_REACH: f32 = NODE;
-/// Distributaries leave a delta's main channel this far along its last segment.
-const DELTA_AT: f32 = 0.4;
+/// Distributaries leave a delta's main channel this many blocks inland of the coast (`delta_apex`).
+const DELTA_BACK: f32 = 80.0;
+/// A distributary runs on this far past the first point it finds under the sea, so it opens into the water.
+const DELTA_PAST: f32 = 10.0;
 /// A distributary's turn off the main channel, radians (seeded within the range).
-const DELTA_TURN: (f32, f32) = (0.45, 0.8);
+const DELTA_TURN: (f32, f32) = (0.22, 0.38);
+/// How far a distributary may search past the main channel's length for the sea, in 4-block steps.
+const DELTA_REACH_STEPS: usize = 18;
+/// The outer pair of distributaries turns this much further than the inner pair, so the channels fan out.
+const DELTA_FAN: f32 = 0.36;
 /// A delta forms only where the land one node up the river stands under this many blocks over the sea.
 const DELTA_FLAT: f32 = 8.0;
 /// Meanders and braids start only where the river stands this far over the sea (`meander`, `braids`).
@@ -914,6 +931,57 @@ fn side_seg(main: &Seg, pts: [(f32, f32); PTS], scale: f32, level: (f32, f32)) -
     s
 }
 
+/// Where a delta's channels leave the main line: `DELTA_BACK` blocks inland of the first point along it whose land
+/// lies under the sea. Returns the point, its share along the segment, and the line's direction there.
+fn delta_apex(seed: u64, s: &Seg) -> Option<(f32, f32, f32, f32, f32)> {
+    let mut walked = 0.0;
+    let mut coast = None;
+    'find: for k in 0..PTS - 1 {
+        let (ax, az) = s.pts[k];
+        let (bx, bz) = s.pts[k + 1];
+        let l = s.inv_l2[k].powf(-0.5);
+        let steps = (l / 3.0).ceil().max(1.0) as usize;
+        for q in 0..steps {
+            let f = q as f32 / steps as f32;
+            let (x, z) = (ax + (bx - ax) * f, az + (bz - az) * f);
+            if crate::terrain::coarse_height(seed, x, z) < SEA as f32 - 1.0 {
+                coast = Some(walked + l * f);
+                break 'find;
+            }
+        }
+        walked += l;
+    }
+    // A line that never reaches the land's sea: the coast lies within reach past its end (`sea_within`).
+    let coast = coast.unwrap_or(s.len);
+    let target = (coast - DELTA_BACK).max(s.len * 0.1);
+    let mut walked = 0.0;
+    for k in 0..PTS - 1 {
+        let l = s.inv_l2[k].powf(-0.5);
+        if walked + l >= target || k == PTS - 2 {
+            let f = ((target - walked) / l).clamp(0.0, 1.0);
+            let (ax, az) = s.pts[k];
+            let (bx, bz) = s.pts[k + 1];
+            let t = (k as f32 + f) / (PTS - 1) as f32;
+            return Some((ax + (bx - ax) * f, az + (bz - az) * f, t, bx - ax, bz - az));
+        }
+        walked += l;
+    }
+    None
+}
+
+/// Whether the land's own coast lies within reach of a segment's end: its end, or a point up to
+/// `DELTA_REACH_STEPS` 4-block steps further along its last direction, is under the sea.
+fn sea_within(seed: u64, s: &Seg) -> bool {
+    let (ax, az) = s.pts[PTS - 2];
+    let (bx, bz) = s.pts[PTS - 1];
+    let l = ((bx - ax).powi(2) + (bz - az).powi(2)).sqrt().max(1e-3);
+    let (ux, uz) = ((bx - ax) / l, (bz - az) / l);
+    (0..=DELTA_REACH_STEPS).any(|k| {
+        let d = k as f32 * 4.0;
+        crate::terrain::coarse_height(seed, bx + ux * d, bz + uz * d) < SEA as f32 - 1.0
+    })
+}
+
 /// The extra channels of the segment from node (i, j): where a great river reaches the sea over a flat coast it splits
 /// into a delta (two distributaries fanning out to the sea); where a river crosses wet lowland (marsh) it braids into
 /// a side channel that leaves and rejoins it, with an island between.
@@ -929,25 +997,40 @@ fn side_channels(seed: u64, i: i32, j: i32, ni: i32, nj: i32, main: &Seg) -> Vec
         main_upstream(seed, i, j)
             .is_some_and(|(ui, uj)| node(seed, ui, uj).2 < SEA as f32 + DELTA_FLAT)
     };
-    if acc(seed, i, j) >= GREAT_ACC && down(seed, ni, nj) == Down::Sea && flat_coast() {
-        // Delta: from DELTA_AT along the main line, two channels turn off to either side and run on to the sea.
-        let k0 = ((PTS - 1) as f32 * DELTA_AT).round() as usize;
-        let (px, pz) = main.pts[k0];
-        let (bx, bz) = main.pts[PTS - 1];
-        let (tx, tz) = (main.pts[k0 + 1].0 - px, main.pts[k0 + 1].1 - pz);
+    // The segment one node up from the coast's last node, so the fan has room to open: the last segment is often
+    // only 20-30 blocks from the sea, too short for distributaries that read as a delta.
+    let second_last =
+        matches!(down(seed, ni, nj), Down::To(ai, aj) if down(seed, ai, aj) == Down::Sea);
+    if acc(seed, i, j) >= GREAT_ACC && second_last && flat_coast() && sea_within(seed, main) {
+        // Delta: the main line splits a little inland of where it meets the sea (the drainage nodes sit well off the
+        // land's own coast, so the coast is found by walking the line), and four channels fan out from that apex (an
+        // inner and an outer one each side), each running on until it ends out in the water.
+        let Some((px, pz, t0, tx, tz)) = delta_apex(seed, main) else {
+            return out;
+        };
         let tl = (tx * tx + tz * tz).sqrt().max(1e-3);
-        let (dx, dz) = (bx - px, bz - pz);
-        let dl = (dx * dx + dz * dz).sqrt().max(1e-3);
-        let at = lerp(main.level.0, main.level.1, DELTA_AT);
-        for (n, side) in [(0u64, -1.0f32), (1, 1.0)] {
+        let (dx, dz) = (tx / tl, tz / tl);
+        let at = lerp(main.level.0, main.level.1, t0);
+        for (n, side, fan) in [
+            (0u64, -1.0f32, 0.0f32),
+            (1, 1.0, 0.0),
+            (2, -1.0, DELTA_FAN),
+            (3, 1.0, DELTA_FAN),
+        ] {
             let r = rand(seed ^ salt::RIVER_DELTA ^ n, i, j);
-            let a = side * lerp(DELTA_TURN.0, DELTA_TURN.1, r);
-            let reach = dl * (1.1 + 0.4 * r);
+            let a = side * (lerp(DELTA_TURN.0, DELTA_TURN.1, r) + fan);
             let (c, s) = (a.cos(), a.sin());
-            let (ex, ez) = (
-                px + (dx * c - dz * s) / dl * reach,
-                pz + (dx * s + dz * c) / dl * reach,
-            );
+            let (ux, uz) = (dx * c - dz * s, dx * s + dz * c);
+            let Some(reach) = (2..DELTA_REACH_STEPS)
+                .map(|k| k as f32 * 4.0)
+                .find(|&l| {
+                    crate::terrain::coarse_height(seed, px + ux * l, pz + uz * l) < SEA as f32 - 1.0
+                })
+                .map(|l| l + DELTA_PAST)
+            else {
+                continue;
+            };
+            let (ex, ez) = (px + ux * reach, pz + uz * reach);
             // A Hermite curve leaving along the main channel and arriving straight at its end.
             let (tax, taz) = (tx / tl * reach, tz / tl * reach);
             let (tbx, tbz) = (ex - px, ez - pz);
@@ -965,7 +1048,12 @@ fn side_channels(seed: u64, i: i32, j: i32, ni: i32, nj: i32, main: &Seg) -> Vec
                     h00 * pz + h10 * taz + h01 * ez + h11 * tbz,
                 )
             });
-            out.push(side_seg(main, pts, SIDE_HALF, (at, main.level.1)));
+            out.push(side_seg(
+                main,
+                pts,
+                SIDE_HALF * (0.85 - 0.25 * fan),
+                (at, main.level.1),
+            ));
         }
         return out;
     }
