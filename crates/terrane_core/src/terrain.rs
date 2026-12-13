@@ -954,10 +954,12 @@ const DIP_RAY: [f32; 3] = [24.0, 64.0, 128.0];
 /// Rays the open-sea test casts.
 const DIP_DIRS: usize = 12;
 
-/// Whether `TERRANE_INLAND_FILL=off` leaves inland ground under the sea's level flooded (A/B for the look).
+/// Whether `TERRANE_INLAND_FILL=on` fills inland ground under the sea's level. Off by default: on the PC (3060 Ti,
+/// seed 7, view 12) it cost about 9% of the load before the shared memo, and the larger river network it makes still
+/// costs about 2.5% of the instructions (13 Dec 2026), so it waits for a cheaper form.
 fn inland_fill_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("TERRANE_INLAND_FILL").is_none_or(|v| v != "off"))
+    *ON.get_or_init(|| std::env::var_os("TERRANE_INLAND_FILL").is_some_and(|v| v == "on"))
 }
 
 /// Inland ground a little under the sea's level with no open sea beyond it stands just over the sea instead, so a
@@ -984,10 +986,18 @@ fn inland_fill(seed: u64, x: f32, z: f32, h: f32, max: f32) -> f32 {
     h + (lifted - h) * (1.0 - open) * shallow
 }
 
-type DipMemo = HashMap<(i32, i32, u64), bool, std::hash::BuildHasherDefault<MemoHasher>>;
+/// Open-sea answers per `DIP_GRID` grid point, keyed by (grid x, grid z, seed), shared by every generation thread
+/// (each grid point costs up to 36 height reads, and neighbouring chunks on other threads ask for the same ones).
+type DipShard = HashMap<(i32, i32, u64), bool, std::hash::BuildHasherDefault<MemoHasher>>;
+const DIP_SHARDS: usize = 64;
+const DIP_SHARD_MAX: usize = 1 << 14;
+static DIP_MEMO: std::sync::OnceLock<Box<[std::sync::Mutex<DipShard>]>> =
+    std::sync::OnceLock::new();
+
 thread_local! {
-    /// Open-sea answers per `DIP_GRID` grid point, keyed by (cell x, cell z, seed).
-    static DIP_MEMO: RefCell<DipMemo> = RefCell::new(DipMemo::default());
+    /// The ray that found open sea last on this thread: tried first next time. Only the order of the tries
+    /// changes, never the answer (`open_sea_at` asks whether any ray is open).
+    static DIP_LAST: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Whether the `DIP_GRID` grid point (gx, gz) lies on open sea: along at least one of `DIP_DIRS` rays from it the
@@ -995,24 +1005,35 @@ thread_local! {
 /// a bay or an estuary opens to the sea along one. Decided per cell, from the seed alone, so every chunk agrees.
 fn open_sea_at(seed: u64, gx: i32, gz: i32) -> bool {
     let key = (gx, gz, seed);
-    if let Some(v) = DIP_MEMO.with(|m| m.borrow().get(&key).copied()) {
+    let shards = DIP_MEMO.get_or_init(|| {
+        (0..DIP_SHARDS)
+            .map(|_| std::sync::Mutex::new(DipShard::default()))
+            .collect()
+    });
+    let shard = &shards[(gx.wrapping_mul(0x9E37_79B1u32 as i32)
+        ^ gz.wrapping_mul(0x85EB_CA77u32 as i32)) as u32 as usize
+        % DIP_SHARDS];
+    if let Some(&v) = shard.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return v;
     }
     let (cx, cz) = ((gx * DIP_GRID) as f32, (gz * DIP_GRID) as f32);
-    let open = (0..DIP_DIRS).any(|k| {
+    let first = DIP_LAST.with(|c| c.get());
+    let open_ray = (0..DIP_DIRS).map(|i| (first + i) % DIP_DIRS).find(|&k| {
         let a = k as f32 * std::f32::consts::TAU / DIP_DIRS as f32;
         let (ux, uz) = (a.cos(), a.sin());
         DIP_RAY
             .iter()
             .all(|&r| coarse_raw(seed, cx + ux * r, cz + uz * r) < SEA as f32)
     });
-    DIP_MEMO.with(|m| {
-        let mut m = m.borrow_mut();
-        if m.len() >= 1 << 16 {
-            m.clear();
-        }
-        m.insert(key, open);
-    });
+    if let Some(k) = open_ray {
+        DIP_LAST.with(|c| c.set(k));
+    }
+    let open = open_ray.is_some();
+    let mut m = shard.lock().unwrap_or_else(|e| e.into_inner());
+    if m.len() >= DIP_SHARD_MAX {
+        m.clear();
+    }
+    m.insert(key, open);
     open
 }
 

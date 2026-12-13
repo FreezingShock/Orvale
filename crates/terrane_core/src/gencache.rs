@@ -144,7 +144,7 @@ const BIOMES: [Biome; 11] = [
     Biome::Steppe,
 ];
 
-/// `=off` toggles that change generated columns (`generator_version`).
+/// Toggles that change generated columns (`generator_version`).
 const WORLD_TOGGLES: [&str; 7] = [
     "TERRANE_INLAND_FILL",
     "TERRANE_SPRING_TAPER",
@@ -169,8 +169,10 @@ pub fn generator_version() -> u64 {
     feed(&[std::env::var("TERRANE_FINE_WATER").is_ok_and(|v| v == "1") as u8]);
     // Look toggles that change the ground are part of the key too, so an A/B launch never shows the other side's
     // cached columns (13 Dec 2026: TERRANE_MOUNTAIN_KNOLLS=off looked identical because the cache was reused).
+    // The whole value, so opt-in toggles (`=on`) key the cache as well as opt-out ones (`=off`).
     for key in WORLD_TOGGLES {
-        feed(&[std::env::var(key).is_ok_and(|v| v == "off") as u8]);
+        feed(std::env::var(key).unwrap_or_default().as_bytes());
+        feed(&[0]);
     }
     for (name, text) in SOURCES {
         feed(name.as_bytes());
