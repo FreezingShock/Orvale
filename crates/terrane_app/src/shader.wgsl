@@ -340,7 +340,7 @@ fn wet_sheen(n: vec3<f32>, open: f32, leaf: f32, world: vec3<f32>, pud_raw: f32)
     let sheen = wet * (0.015 + 0.16 * fres) * (1.0 - leaf * 0.6);
     // A puddle is a little mirror: it takes the sky and, for a blink, the lightning; a still one holds a soft glint.
     let flash = vec3<f32>(0.55, 0.56, 0.80) * g.wx.z * 0.35 * pud;
-    return sky * (sheen + pud * (0.18 + 0.45 * fres)) + vec3<f32>(0.85, 0.88, 1.0) * ring * 0.08 * pud + flash;
+    return sky * (sheen + pud * (0.10 + 0.30 * fres)) + vec3<f32>(0.85, 0.88, 1.0) * ring * 0.08 * pud + flash;
 }
 // How much standing water lies on this face, 0 to 1: flat upward faces only. Puddles gather where a slow noise on the
 // block grid runs high, in two scales so the edges are ragged, and spread as the level (g.wx2.w) rises. Their shape is
