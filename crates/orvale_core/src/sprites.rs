@@ -1570,6 +1570,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The cactus: the capped top and the plain stem.
+    .chain(
+        crate::cactus::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     // The trapdoors: every wood and state.
     .chain(
         crate::trapdoors::sprites()
@@ -1730,7 +1741,10 @@ mod tests {
         let beds = crate::blocks::BEDS.len() * terrane_core::bed::Bed::COUNT;
         let trapdoors = crate::blocks::TRAPDOORS.len() * 16; // 16 states a wood (`trapdoors::sprites`)
         let signs = crate::blocks::SIGNS.len() * 8;
-        assert_eq!(all.len(), 275 + 16 + 9 + 9 + 135 + beds + trapdoors + signs);
+        assert_eq!(
+            all.len(),
+            275 + 16 + 9 + 9 + 135 + 2 + beds + trapdoors + signs
+        );
     }
 
     #[test]

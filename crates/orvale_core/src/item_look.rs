@@ -564,6 +564,14 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if crate::cactus::is_cactus(id) {
+        // A cactus item is the capped cactus, held upright like a plant.
+        return Look {
+            pieces: voxel_pieces(&crate::cactus::item_voxels(), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
     if let Some((wood, _)) = crate::signs::sign_of(id) {
         // A sign item is a standing sign, held upright.
         return Look {
@@ -1201,7 +1209,6 @@ mod tests {
             ("WORKBENCH", Pattern::Workbench),
             ("FURNACE", Pattern::Furnace),
             ("FURNACE_TOP", Pattern::FurnaceTop),
-            ("RIBS", Pattern::Ribs),
         ];
         for (name, pattern) in all {
             let line = format!("const P_{name}: u32 = {}u;", pattern as u8);

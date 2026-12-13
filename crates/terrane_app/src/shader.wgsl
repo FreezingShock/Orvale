@@ -701,7 +701,6 @@ const P_WOOL: u32 = 25u;
 const P_WORKBENCH: u32 = 26u;
 const P_FURNACE: u32 = 27u;
 const P_FURNACE_TOP: u32 = 28u;
-const P_RIBS: u32 = 29u;
 
 fn art_rgb(w: u32) -> vec3<f32> {
     return vec3<f32>(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) / 255.0;
@@ -1054,21 +1053,6 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
                     out.rgb = a1 * 0.9;
                     out.glow = 0.0;
                 }
-            }
-        }
-        case 29u: { // vertical ribs lit along the crest, dark furrows between them, a pale spine tuft in some furrows
-            let x = lt.x;
-            let y = lt.y;
-            let r = x % 4;
-            var k = 0.80;
-            if (r == 1) { k = 1.0; }
-            if (r == 2) { k = 1.10; }
-            if (r == 3) { k = 0.97; }
-            k = k * (0.97 + 0.06 * th(t.x, t.y, s + 261u));
-            out.rgb = base * lean(k);
-            if (r == 0) {
-                out.rgb = a1 * lean(0.92 + 0.1 * th(0, y, s + 262u));
-                if ((y + (x / 4) * 2) % 5 == 0 && th(x / 4, y / 5, s + 263u) > 0.33) { out.rgb = a2; }
             }
         }
         case 28u: { // furnace top: an iron plate with a rim and a flue slot showing the fire
