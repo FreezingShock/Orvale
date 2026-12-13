@@ -982,6 +982,26 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
             &[stat("seed_luck", 2)],
         ],
     },
+    SkillItem {
+        skill: "farming",
+        key: "sugarcane",
+        name: "Sugarcane",
+        source: "Cut from the shores, where it grows beside water.",
+        ladder: &[
+            &[],
+            &[stat("seed_luck", 1)],
+            &[],
+            &[],
+            &[stat("seed_luck", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "farming",
+        key: "orvale:paper",
+        name: "Paper",
+        source: "Pressed from sugarcane.",
+        ladder: &[&[], &[], &[], &[], &[]],
+    },
 ];
 
 /// The name and ladder of any collectable, by key.
