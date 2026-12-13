@@ -82,6 +82,8 @@ pub(crate) struct Character {
     pub(crate) speed: f32,
     /// The player's bow draw (`app/bow.rs`).
     pub(crate) bow: Draw,
+    /// The player's fishing line (see "The player's fishing").
+    pub(crate) fishing: Fishing,
 }
 
 impl Character {
@@ -113,6 +115,7 @@ impl Character {
             time: 0.0,
             speed: 1.0,
             bow: Default::default(),
+            fishing: Default::default(),
         }
     }
 
@@ -642,6 +645,7 @@ impl App {
         self.player.act_working = sword_digs;
         self.attack_frame(dt, digging);
         self.bow_frame(dt);
+        self.fishing_frame(dt);
         // Falling: how far the ground is, for the landing brace (only worked out while falling).
         self.player.ground_gap = if !b.on_ground && !b.fly && b.vel[1] < -4.0 {
             self.collision
@@ -753,6 +757,7 @@ impl App {
             .map(|c| c.current().name.clone());
         if let Some(name) = &shot {
             if !(name.starts_with("hand_")
+                || name.starts_with("fish_")
                 || name.starts_with("grip_")
                 || name.starts_with("item_"))
             {
@@ -3962,4 +3967,319 @@ impl App {
             );
         }
     }
+}
+
+// ---- The player's fishing ------------------------------------------------------------------------------------------
+// Right-click with a fishing rod casts the line (`orvale_core::fishing::Line`): the bobber flies in an arc, lands on
+// water, floats, nibbles and bites. Right-click again reels it in; reeling during a bite lands a fish of the water's
+// biome. All rules live in `orvale_core::fishing`; this section moves the line each frame, plays its sounds and
+// effects, hands out the catch with its Fishing XP, and draws the bobber and the sagging line (as figures of the
+// creature crowd, like arrows).
+use orvale_core::fishing::{self, Event as FishEvent, Line, Phase, Probe};
+
+/// The cast line, if any, and what the app remembers about it.
+#[derive(Default)]
+pub(crate) struct Fishing {
+    pub(crate) line: Option<Line>,
+    /// Casts so far this run: the seed of each, so a capture repeats.
+    casts: u64,
+    /// Seconds since the last notice, so a held click does not stack them.
+    nag: f32,
+    /// Seconds to the next bubble ring while the bobber floats.
+    ring: f32,
+    /// The biome of the water the last bite was in.
+    biome: Option<terrane_core::terrain::Biome>,
+    /// A capture can pin a line here (it is drawn and stepped like a cast one).
+    pub(crate) pinned: bool,
+}
+
+/// What the line asks of the world: water and solid blocks.
+struct World<'a>(&'a crate::player::Collision);
+
+impl Probe for World<'_> {
+    fn water_top(&self, p: [f32; 3]) -> Option<f32> {
+        self.0.water_top_at(p)
+    }
+    fn solid(&self, p: [f32; 3]) -> bool {
+        self.0.solid_at(
+            p[0].floor() as i32,
+            p[1].floor() as i32,
+            p[2].floor() as i32,
+        )
+    }
+}
+
+impl App {
+    /// Whether the selected hotbar stack is a fishing rod.
+    pub(super) fn rod_held(&self) -> bool {
+        matches!(
+            self.profile
+                .hotbar
+                .selected_stack(&self.profile.inventory),
+            Some(Stack::Material { key, .. }) if *key == fishing::ROD
+        )
+    }
+
+    /// Where the line leaves the rod: to the right of the aim and a little ahead, from the player's own eye (so it
+    /// is the same in the third-person views).
+    fn rod_tip(&self) -> [f32; 3] {
+        let (eye, dir) = self.aim();
+        let (fwd, right, up) = fishing_axes(dir);
+        let at = |k: usize| eye[k] + fwd[k] * 0.9 + right[k] * 0.23 + up[k] * -0.06;
+        [at(0), at(1), at(2)]
+    }
+
+    /// Right-click with a rod: cast the line, or reel it in. Returns true when the click was the rod's.
+    pub(super) fn fishing_press(&mut self) -> bool {
+        if !self.rod_held() || !self.mode.mode().can_interact() {
+            return false;
+        }
+        self.character.hand.strike();
+        self.player.act_strike = true;
+        if let Some(line) = self.character.fishing.line.as_mut() {
+            line.reel();
+            return true;
+        }
+        let (eye, dir) = self.aim();
+        let (fwd, right, _) = fishing_axes(dir);
+        let t = orvale_core::stats::totals(&self.profile);
+        let speed = 1.0 + t.get(orvale_core::stats::Stat::FishingSpeed).max(0.0) / 100.0;
+        self.character.fishing.casts += 1;
+        let seed = self.character.fishing.casts ^ (self.player.body.feet[0].to_bits() as u64) << 20;
+        let from = [
+            eye[0] + right[0] * 0.3,
+            eye[1] + right[1] * 0.3,
+            eye[2] + right[2] * 0.3,
+        ];
+        let _ = fwd;
+        self.character.fishing.line = Some(Line::cast(from, dir, seed, speed));
+        self.character.fishing.ring = 0.0;
+        true
+    }
+
+    /// One frame of the line: it flies, floats and bites; its events become sounds, droplets and rings; a line that
+    /// came back with a fish lands it. The line is dropped when the rod is put away or a menu opens.
+    pub(super) fn fishing_frame(&mut self, dt: f32) {
+        self.character.fishing.nag = (self.character.fishing.nag - dt).max(0.0);
+        if self.character.fishing.line.is_none() {
+            return;
+        }
+        let busy = self.game.menu_open()
+            || self.chat.open
+            || self.hud.pack_open
+            || !self.input.grabbed
+            || !self.mode.mode().can_interact();
+        let pinned = self.character.fishing.pinned;
+        if !pinned && (!self.rod_held() || busy || self.vitals.dead) {
+            if busy && self.rod_held() && !self.vitals.dead {
+                return; // a menu is open: the line waits
+            }
+            self.character.fishing.line = None;
+            return;
+        }
+        let anchor = self.rod_tip();
+        let Some(mut line) = self.character.fishing.line.take() else {
+            return;
+        };
+        let events = line.step(dt, &World(&self.collision), anchor);
+        let t = self.character.time;
+        for e in events {
+            match e {
+                FishEvent::Splash(at, force) => {
+                    orvale_core::fishing_fx::splash(&mut self.character.particles, at, force);
+                    orvale_core::fishing_fx::ring(&mut self.character.particles, at, force);
+                    self.splashes.push((at, force));
+                    let col = self
+                        .terrain
+                        .column(at[0].floor() as i32, at[2].floor() as i32, 0);
+                    self.character.fishing.biome = Some(col.biome);
+                }
+                FishEvent::Nibble(at) => {
+                    orvale_core::fishing_fx::ring(&mut self.character.particles, at, 0.2);
+                    orvale_core::fishing_fx::bubbles(&mut self.character.particles, at);
+                    self.splashes.push((at, 0.1));
+                }
+                FishEvent::Bite(at) => {
+                    orvale_core::fishing_fx::splash(&mut self.character.particles, at, 0.8);
+                    orvale_core::fishing_fx::ring(&mut self.character.particles, at, 1.0);
+                    orvale_core::fishing_fx::bubbles(&mut self.character.particles, at);
+                    self.splashes.push((at, 0.7));
+                    self.character.hand.strike();
+                }
+                FishEvent::Escaped(at) => {
+                    orvale_core::fishing_fx::ring(&mut self.character.particles, at, 0.5);
+                    self.splashes.push((at, 0.3));
+                    self.fishing_notice("It got away");
+                }
+                FishEvent::Dry(_) => self.fishing_notice("Cast it onto water"),
+                FishEvent::Slack => self.fishing_notice("The line went slack"),
+            }
+        }
+        // A floating bobber sends a slow ring now and then.
+        let fs = &mut self.character.fishing;
+        if line.on_water() && line.phase != Phase::Bite {
+            fs.ring -= dt;
+            if fs.ring <= 0.0 {
+                fs.ring = 2.4;
+                orvale_core::fishing_fx::ring(&mut self.character.particles, line.pos, 0.0);
+            }
+        }
+        let _ = t;
+        if let Phase::Done { catch } = line.phase {
+            if catch {
+                self.land_fish(&mut line);
+            }
+            if !self.character.fishing.pinned {
+                return; // the line is dropped (it was taken out of the slot above)
+            }
+        }
+        self.character.fishing.line = Some(line);
+    }
+
+    /// A capture's still scene of the line (presets `fish_float`, `fish_nibble`, `fish_bite`): a held line on the first
+    /// water ahead of the camera, built again every frame until the water's chunks have arrived.
+    pub(super) fn stage_fishing(&mut self, name: &str) {
+        let eye = self.player.pos;
+        let (fwd, _, _) = fishing_axes([self.player.yaw.cos(), 0.0, self.player.yaw.sin()]);
+        let phase = match name.split('+').next().unwrap_or(name) {
+            "fish_bite" => Phase::Bite,
+            "fish_nibble" => Phase::Nibble,
+            _ => Phase::Floating,
+        };
+        if self
+            .character
+            .fishing
+            .line
+            .as_ref()
+            .is_some_and(|l| l.phase == phase)
+        {
+            return;
+        }
+        self.character.fishing.line = None;
+        for k in 0..60 {
+            let d = 4.0 + 0.5 * k as f32;
+            let (x, z) = (eye.x + fwd[0] * d, eye.z + fwd[2] * d);
+            for j in 0..24 {
+                let y = eye.y - 0.25 * j as f32;
+                if let Some(top) = self.collision.water_top_at([x, y, z]) {
+                    self.character.fishing.pinned = true;
+                    self.character.fishing.line = Some(Line::pinned([x, top, z], top, phase));
+                    return;
+                }
+            }
+        }
+    }
+
+    /// A notice, at most one every two seconds.
+    fn fishing_notice(&mut self, text: &str) {
+        if self.character.fishing.nag > 0.0 || self.capture.is_some() {
+            return;
+        }
+        self.character.fishing.nag = 2.0;
+        self.notify(orvale_core::notice::Kind::Announcement, text, None);
+    }
+
+    /// The fish came in: pick it from the water's biome, drop it at the angler's feet, count it for its Collection,
+    /// and give Fishing XP and a few XP orbs.
+    fn land_fish(&mut self, line: &mut Line) {
+        let biome = self
+            .character
+            .fishing
+            .biome
+            .unwrap_or(terrane_core::terrain::Biome::Meadow);
+        let luck = orvale_core::stats::totals(&self.profile)
+            .get(orvale_core::stats::Stat::MagicFind)
+            .max(0.0);
+        let (a, b) = (line.roll(), line.roll());
+        let key = fishing::catch(biome, a, b, luck);
+        let feet = Vec3::from_array(self.player.body.feet);
+        let (_, dir) = self.aim();
+        let at = [feet.x + dir[0] * 0.8, feet.y + 0.5, feet.z + dir[2] * 0.8];
+        self.drop_item(at, key, 1);
+        self.splashes.push((at, 0.4));
+        let xp = fishing::catch_xp(key);
+        let now = self.started.elapsed().as_secs_f32();
+        self.drop_xp(
+            Vec3::from(at) + Vec3::Y * 0.6,
+            feet.y,
+            orvale_core::gameplay::xp::amount(orvale_core::gameplay::xp::Source::Fish),
+            now,
+        );
+        let skill = orvale_core::buttons::Skill::Fishing;
+        let idx = skill.index();
+        let lv = |xp: u64| {
+            orvale_core::buttons::level_for(xp.saturating_sub(orvale_core::buttons::BASE[idx].xp))
+        };
+        let before = lv(self.profile.buttons.skill_xp[idx]);
+        self.profile.buttons.skill_xp[idx] = self.profile.buttons.skill_xp[idx].saturating_add(xp);
+        if lv(self.profile.buttons.skill_xp[idx]) > before {
+            self.play_event(orvale_core::sound::Event::LevelUp);
+            self.level_up_fx(orvale_core::buttons::look::colour(skill));
+        }
+    }
+
+    /// The bobber and the line as crowd figures: the bobber on the water (pulled under by a bite), the line as short
+    /// segments along its sag. Empty with no line.
+    pub(super) fn fishing_figures(
+        &self,
+        bobber_model: usize,
+        line_model: usize,
+    ) -> Vec<crate::crowd::Figure> {
+        use orvale_core::creatures::humanoid::{arrow_pose, LINE_SEG};
+        let Some(line) = self.character.fishing.line.as_ref() else {
+            return Vec::new();
+        };
+        let tip = self.rod_tip();
+        let bob = line.draw_pos();
+        let len =
+            ((bob[0] - tip[0]).powi(2) + (bob[1] - tip[1]).powi(2) + (bob[2] - tip[2]).powi(2))
+                .sqrt();
+        let n = ((len / LINE_SEG).ceil() as usize).clamp(2, 56);
+        let pts = fishing::line_points(tip, bob, n, fishing::slack_for(len, line.phase));
+        let mut out = Vec::with_capacity(n + 1);
+        for w in pts.windows(2) {
+            let d = [w[1][0] - w[0][0], w[1][1] - w[0][1], w[1][2] - w[0][2]];
+            let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+            if l < 1e-4 {
+                continue;
+            }
+            let mid = [
+                (w[0][0] + w[1][0]) / 2.0,
+                (w[0][1] + w[1][1]) / 2.0,
+                (w[0][2] + w[1][2]) / 2.0,
+            ];
+            out.push(crate::crowd::Figure {
+                model: line_model,
+                pose: terrane_core::anim::Pose {
+                    // A little longer than its share so neighbours overlap at the bends.
+                    size: l / LINE_SEG * 1.08,
+                    ..arrow_pose([d[0] / l, d[1] / l, d[2] / l])
+                },
+                feet: Vec3::from(mid),
+                flash: 0.0,
+                radius: 0.0,
+            });
+        }
+        out.push(crate::crowd::Figure {
+            model: bobber_model,
+            pose: terrane_core::anim::Pose::default(),
+            feet: Vec3::from(bob),
+            flash: 0.0,
+            radius: 0.0,
+        });
+        out
+    }
+}
+
+/// The aim's forward, right and up as unit vectors.
+fn fishing_axes(dir: [f32; 3]) -> ([f32; 3], [f32; 3], [f32; 3]) {
+    let flat = (dir[0] * dir[0] + dir[2] * dir[2]).sqrt().max(1e-4);
+    let right = [-dir[2] / flat, 0.0, dir[0] / flat];
+    // up = right x forward, so it points toward the sky for a level aim.
+    let up = [
+        right[1] * dir[2] - right[2] * dir[1],
+        right[2] * dir[0] - right[0] * dir[2],
+        right[0] * dir[1] - right[1] * dir[0],
+    ];
+    (dir, right, up)
 }

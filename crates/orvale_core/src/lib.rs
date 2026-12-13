@@ -41,6 +41,8 @@ pub mod enchant_fx;
 pub mod enchant_table;
 pub mod equipment_forge;
 pub mod farming;
+pub mod fishing;
+pub mod fishing_fx;
 pub mod gameplay;
 pub mod glyphs;
 pub mod graphics_preset;

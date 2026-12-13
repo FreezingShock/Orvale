@@ -1789,6 +1789,78 @@ const BUCKET_WATER: &[&str] = &[
     "....KKKKKKKK....",
 ];
 
+/// A fishing rod: a wooden rod rising to the right with a cork grip and reel, and a short line with its hook hanging
+/// from the tip (the cast line itself is drawn in the world).
+pub fn fishing_rod() -> Vec<Piece> {
+    let sw = Swatch {
+        base: [0xD8, 0xD6, 0xE4],
+        light: [0xEE, 0xEC, 0xF6],
+        deep: [0xA8, 0xA6, 0xBC],
+        handle: [0xA8, 0x7B, 0x4B],
+        handle_dark: [0x8A, 0x62, 0x3A],
+        wrap: [0xC9, 0x9A, 0x5E],
+        wrap_dark: [0xA8, 0x7C, 0x48],
+        gem: Some([0xE8, 0x5A, 0x4A]),
+        ..SWATCHES[0]
+    };
+    extrude(ROD, &sw)
+}
+
+const ROD: &[&str] = &[
+    ".............HHM",
+    "............HH.M",
+    "...........HH..M",
+    "..........HH...M",
+    ".........HH....M",
+    "........HH.....M",
+    ".......HH......K",
+    "......HH........",
+    ".....HH.........",
+    "....HH..........",
+    "...WW...........",
+    "..WWK...........",
+    ".WW.............",
+    ".W..............",
+];
+
+/// A fish: body, belly and fins in the given colours; `cooked` browns it and takes the eye's shine away.
+pub fn fish(body: [u8; 3], belly: [u8; 3], fin: [u8; 3], cooked: bool) -> Vec<Piece> {
+    let mix = |a: [u8; 3], b: [u8; 3], k: f32| {
+        [0, 1, 2].map(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * k) as u8)
+    };
+    let (body, belly, fin) = if cooked {
+        (
+            mix(body, [0xA8, 0x74, 0x42], 0.7),
+            mix(belly, [0xE8, 0xCC, 0x96], 0.7),
+            mix(fin, [0x80, 0x58, 0x3A], 0.7),
+        )
+    } else {
+        (body, belly, fin)
+    };
+    let sw = Swatch {
+        deep: [body[0] / 2 + 10, body[1] / 2 + 10, body[2] / 2 + 14],
+        base: body,
+        light: belly,
+        shine: mix(belly, [255, 255, 255], 0.5),
+        dark: fin,
+        ..SWATCHES[0]
+    };
+    extrude(FISH, &sw)
+}
+
+const FISH: &[&str] = &[
+    "................",
+    "................",
+    "......KKK.......",
+    ".....MMMMMM.....",
+    "..MMMMMMMMMM..K.",
+    ".MMKMMMMMMMMMKKK",
+    ".MMMMMMMMMMMMKKK",
+    "..LLLLLLLLLL.KK.",
+    "....LLLLLL......",
+    "................",
+];
+
 /// Spring shears: two iron blades joined by a bow at the bottom, with leather-wrapped grips.
 pub fn shears() -> Vec<Piece> {
     let sw = Swatch {

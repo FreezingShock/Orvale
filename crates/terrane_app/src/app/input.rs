@@ -614,6 +614,10 @@ impl App {
         if self.bow_press() {
             return;
         }
+        // A fishing rod casts, and reels the cast line in.
+        if self.fishing_press() {
+            return;
+        }
         // A sword raises its guard while the button is held, and places nothing.
         if self.guard_press() {
             return;
