@@ -40,6 +40,7 @@ pub mod doors;
 pub mod enchant_fx;
 pub mod enchant_table;
 pub mod equipment_forge;
+pub mod equipment_wear;
 pub mod farming;
 pub mod gameplay;
 pub mod glyphs;
