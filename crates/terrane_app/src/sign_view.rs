@@ -105,8 +105,7 @@ pub fn world_ui(ctx: &egui::Context, view_proj: Mat4, signs: &[SignDraw]) {
                 ] {
                     let base = target.vertices.len() as u32;
                     for v in &row.visuals.mesh.vertices {
-                        let local =
-                            origin + (row.pos.to_vec2() + v.pos.to_vec2()) * k + shift;
+                        let local = origin + (row.pos.to_vec2() + v.pos.to_vec2()) * k + shift;
                         let (s, t) = (local.x / CANVAS.x, local.y / CANVAS.y);
                         let world = tl + (tr - tl) * s + (bl - tl) * t;
                         let Some(pos) = project(view_proj, rect, world) else {
@@ -119,8 +118,7 @@ pub fn world_ui(ctx: &egui::Context, view_proj: Mat4, signs: &[SignDraw]) {
                         });
                     }
                     // A dropped vertex would shift the indices; corners were checked above, so all of them land.
-                    if target.vertices.len() as u32 - base
-                        == row.visuals.mesh.vertices.len() as u32
+                    if target.vertices.len() as u32 - base == row.visuals.mesh.vertices.len() as u32
                     {
                         target
                             .indices

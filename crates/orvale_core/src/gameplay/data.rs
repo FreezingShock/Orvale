@@ -257,6 +257,11 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Wool,
     },
     MaterialDef {
+        key: "orvale:bone_meal",
+        name: "Bone Meal",
+        family: Family::Wool,
+    },
+    MaterialDef {
         key: "orvale:raw_venison",
         name: "Raw Venison",
         family: Family::Wool,
@@ -4316,6 +4321,16 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         "Fertilizer",
         3,
         &[("peat", 1)],
+    ),
+    // Bone: ground to meal (a fertilizer that also coaxes flowers), and pressed into blocks that grind back.
+    // TODO(bone): the bone -> 3 bone meal recipe lands once orvale:bone is on main (bestiary PR).
+    makes("bone_block", "Bone Block", 1, &[("orvale:bone_meal", 9)]),
+    alt(
+        "bone_meal_from_block",
+        "orvale:bone_meal",
+        "Bone Meal",
+        9,
+        &[("bone_block", 1)],
     ),
 ];
 

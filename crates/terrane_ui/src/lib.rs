@@ -12,10 +12,10 @@ pub mod glass;
 pub mod motion;
 pub mod reveal;
 
-use std::time::Instant;
 use egui::epaint::ClippedPrimitive;
 use egui::{Context, FullOutput, TexturesDelta, ViewportId};
 use egui_wgpu::ScreenDescriptor;
+use std::time::Instant;
 use winit::event::WindowEvent;
 use winit::window::Window;
 
