@@ -1345,7 +1345,7 @@ impl Terrain {
         // The pull comes after the landmarks, because the profile was laid on the ground with their pull in it: pulling
         // the ground before the landmarks lifted a trail on a plaza's apron by the landmark's own offset. It fades out
         // with the landmark's own weight, so a pad stays as flat as the landmark made it.
-        if let Some(ph) = trail_profile.filter(|_| trail.map_or(false, |(d, _)| d < 12.0)) {
+        if let Some(ph) = trail_profile.filter(|_| trail.is_some_and(|(d, _)| d < 12.0)) {
             let d = trail.map_or(f32::MAX, |(d, _)| d);
             h += (ph - h)
                 * (1.0 - smoothstep(crate::trail::PULL_FULL, 9.0, d))
@@ -1356,9 +1356,9 @@ impl Terrain {
         // off the profile.
         let on_trail = on_trail
             && (cover == crate::trail::Cover::Path
-                || trail_profile.map_or(false, |ph| (h - ph).abs() < 0.3));
+                || trail_profile.is_some_and(|ph| (h - ph).abs() < 0.3));
         let path_step = on_trail
-            && trail_profile.map_or(false, |ph| (h - ph).abs() < 0.02)
+            && trail_profile.is_some_and(|ph| (h - ph).abs() < 0.02)
             && td <= crate::trail::STEP_REACH
             && h - h.floor() >= 0.5;
         Surface {
@@ -1487,8 +1487,8 @@ impl Terrain {
         }
         // Every other row or so: a hash of the row and of a 16-block stretch of it.
         let (row, run) = if along_x { (x, z >> 4) } else { (z, x >> 4) };
-        let hsh = crate::noise::hash(self.plan.seed ^ 0x57A1_25, row, run);
-        if hsh % 3 != 0 {
+        let hsh = crate::noise::hash(self.plan.seed ^ 0x0057_A125, row, run);
+        if !hsh.is_multiple_of(3) {
             return None;
         }
         Some(match (along_x, d > 0.0) {
