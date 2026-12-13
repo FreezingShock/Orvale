@@ -200,6 +200,8 @@ impl App {
             ground: self.feet_ground(),
             at_feet: self.feet_blocks.1,
             armour,
+            // The weather's puddle query feeds this once it exists.
+            puddle: false,
         };
         let mut cues = std::mem::take(&mut self.step_cues);
         cues.clear();
@@ -346,6 +348,8 @@ impl App {
             open: c.open,
             leaves: c.leaves,
             wet: self.weather.wet(),
+            // Fog banks feed this once the weather exposes their thickness.
+            fog: 0.0,
         }
     }
 

@@ -33,7 +33,12 @@ pub fn cooldown(sound: Sound) -> f32 {
         Sound::Land { .. } => 0.12,
         Sound::Slide(_) => 0.3,
         // Layers come with a step, so they follow a step's pace.
-        Sound::Brush | Sound::Litter | Sound::Petals | Sound::Wade | Sound::Jingle => 0.09,
+        Sound::Brush
+        | Sound::Litter
+        | Sound::Petals
+        | Sound::Wade
+        | Sound::Puddle
+        | Sound::Jingle => 0.09,
         Sound::Whoosh => 0.15,
         // A spreading spill lands cell after cell; a splash a fifth of a second is plenty.
         Sound::Splash { .. } => 0.2,

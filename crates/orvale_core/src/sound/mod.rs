@@ -179,6 +179,8 @@ pub enum Sound {
     Petals,
     /// A foot moving through shallow water.
     Wade,
+    /// A foot landing in a rain puddle: a light, flat slap and a few drops, smaller than wading.
+    Puddle,
     /// Flowing water landing after a drop: `force` 0 for a spill off a ledge, 1 for a tall fall.
     Splash { force: f32 },
     /// Worn armour moving with a step or a landing.
@@ -226,10 +228,11 @@ const K_WHOOSH: usize = 106;
 const K_SPLASH: usize = 107;
 const K_LITTER: usize = 108;
 const K_PETALS: usize = 109;
+const K_PUDDLE: usize = 110;
 const K_UI: usize = 112;
 const K_BED: usize = 160;
 const K_SPOT: usize = 172;
-const K_CREATURE: usize = 184;
+const K_CREATURE: usize = 188;
 
 impl Sound {
     /// Which sound this is. Two sounds with the same key are the same sound, for the limits in `limit`.
@@ -246,6 +249,7 @@ impl Sound {
             Sound::Brush => K_BRUSH,
             Sound::Litter => K_LITTER,
             Sound::Petals => K_PETALS,
+            Sound::Puddle => K_PUDDLE,
             Sound::Wade => K_WADE,
             Sound::Jingle => K_JINGLE,
             Sound::Whoosh => K_WHOOSH,
@@ -318,6 +322,7 @@ impl Sound {
             Sound::Brush => voices::brush(),
             Sound::Litter => voices::litter(),
             Sound::Petals => voices::petals(),
+            Sound::Puddle => voices::puddle(),
             Sound::Wade => voices::wade(),
             Sound::Splash { force } => voices::splash(force),
             Sound::Jingle => voices::jingle(),
@@ -402,6 +407,7 @@ pub fn clip(sound: Sound, seed: u64) -> Vec<f32> {
         Sound::Brush => (0.85, 1.0),
         Sound::Litter => (0.8, 1.0),
         Sound::Petals => (0.7, 1.0),
+        Sound::Puddle => (0.7, 1.0),
         Sound::Wade => (0.6, 1.0),
         Sound::Jingle => (0.7, 1.0),
         Sound::Whoosh => (0.7, 1.0),
@@ -566,7 +572,7 @@ const BUTTON_NAMES: [&str; 7] = [
 ];
 
 /// The body's own sounds, by catalogue name.
-const BODY_NAMES: [&str; 7] = [
+const BODY_NAMES: [&str; 8] = [
     "body_brush",
     "body_wade",
     "body_jingle",
@@ -574,10 +580,11 @@ const BODY_NAMES: [&str; 7] = [
     "water_splash",
     "body_litter",
     "body_petals",
+    "body_puddle",
 ];
 
 /// The ambience, by catalogue name: beds in `Bed::ALL` order, then spots in `Spot::ALL` order.
-const BED_NAMES: [&str; 10] = [
+const BED_NAMES: [&str; 11] = [
     "ambient_wind",
     "ambient_gale",
     "ambient_leaves",
@@ -588,8 +595,9 @@ const BED_NAMES: [&str; 10] = [
     "ambient_rain",
     "ambient_rain_roof",
     "ambient_rain_leaves",
+    "ambient_fog",
 ];
-const SPOT_NAMES: [&str; 11] = [
+const SPOT_NAMES: [&str; 12] = [
     "ambient_trill",
     "ambient_whistle",
     "ambient_song",
@@ -601,6 +609,7 @@ const SPOT_NAMES: [&str; 11] = [
     "ambient_drip",
     "ambient_eave_drip",
     "ambient_thunder",
+    "ambient_thunder_crack",
 ];
 
 /// Every catalogue name of a kind that is `prefix_` and a word, for each word.
@@ -672,6 +681,7 @@ impl Sound {
             Sound::Brush => BODY_NAMES[0],
             Sound::Litter => BODY_NAMES[5],
             Sound::Petals => BODY_NAMES[6],
+            Sound::Puddle => BODY_NAMES[7],
             Sound::Wade => BODY_NAMES[1],
             Sound::Jingle => BODY_NAMES[2],
             Sound::Whoosh => BODY_NAMES[3],
