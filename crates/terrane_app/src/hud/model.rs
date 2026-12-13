@@ -962,6 +962,23 @@ pub fn draw_nock(frame: &mut Frame, m: Mat4, first: bool, pieces: &[item_look::P
     frame.boxes_faces(layer, m, &bx, None, 255);
 }
 
+/// `draw_held` on a figure whose fist is at `fist` in its arm joint's model units (not the dwarf's `FIST`): a
+/// creature holding a player's item (a skeleton's bow).
+pub fn draw_held_fist(
+    frame: &mut Frame,
+    stack: &Stack,
+    arm: Mat4,
+    fist: Vec3,
+    unit: f32,
+    beat: &Beat,
+) -> Mat4 {
+    // No modelled fist: the creature's own hand is in its rig.
+    let held = held_mesh(stack);
+    let m = held_matrix(&held, arm * Mat4::from_translation(fist - FIST), unit, None, 0.0, beat);
+    frame.boxes_faces(Layer::World, m, &held.boxes, Some(&held.faces), 255);
+    m
+}
+
 /// Where `draw_held` puts a held item on a figure (third person), without drawing it.
 pub fn held_world_matrix(stack: &Stack, arm: Mat4, unit: f32, beat: &Beat) -> Mat4 {
     held_matrix(&held_mesh(stack), arm, unit, None, 0.0, beat)

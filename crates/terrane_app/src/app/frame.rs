@@ -3212,6 +3212,9 @@ impl App {
         });
         self.crowd_drawn = drawn;
         // A skeleton's string and arrow, drawn as far as its bow is (the same stages as the player's), on its bow arm.
+        let bow_stack = orvale_core::gameplay::inventory::Stack::Gear(
+            orvale_core::gameplay::item::Gear::new(orvale_core::bow::OAK_BOW.key),
+        );
         for s in &shown {
             let Some((pull, nocked)) = s.bow else {
                 continue;
@@ -3221,9 +3224,26 @@ impl App {
                 continue;
             }
             if let Some(model) = crowd.model(s.look.index()) {
+                // The player's own bow, string and nocked arrow, so a skeleton's draw reads exactly like the player's.
                 let arm = model.joints(&s.pose, feet)[terrane_core::anim::ARM_L];
-                let pieces = orvale_core::creatures::humanoid::skeleton_string(pull, nocked);
-                crate::hud::model::draw_nock(frame, arm, false, &pieces);
+                let def = &orvale_core::bow::OAK_BOW;
+                let m = crate::hud::model::draw_held_fist(
+                    frame,
+                    &bow_stack,
+                    arm,
+                    Vec3::from(orvale_core::creatures::humanoid::SKELETON_FIST),
+                    model.unit(),
+                    &terrane_core::moves::REST,
+                );
+                let full = ((pull - 1.0) / 0.2).clamp(0.0, 1.0);
+                let pieces = orvale_core::item_forge::bow_string(
+                    &def.look,
+                    orvale_core::bow::FLINT_ARROW.head,
+                    pull,
+                    full,
+                    nocked,
+                );
+                crate::hud::model::draw_nock(frame, m, false, &pieces);
             }
         }
     }
