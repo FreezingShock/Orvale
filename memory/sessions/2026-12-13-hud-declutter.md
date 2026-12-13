@@ -8,6 +8,8 @@
   row (health, stamina, armour) because the stack only cleared the hotbar plate. `chat.rs`: `status_top`, `line_foot`
   lift the stack onto the row when a full-width line could reach it; in the narrow mode the box now rests above the row
   too (it overlapped it before). Test `lines_and_box_clear_the_vitals_row_at_common_sizes` covers 11 window sizes.
+- `toast.rs`: under 800 pt tall the stack shows the newest two toasts (older one fades as it glides up), so it stops covering
+  the creature nameplate zone. Shot: /mnt/project-files/hud-declutter/toast_cap_1280x720.png (`toast_stack` preset).
 
 ## Verified (and how)
 - `cargo test --release -p terrane_app chat::` (5 pass). Headless lavapipe captures before and after at 1470x956: lines no
