@@ -40,6 +40,8 @@ pub enum Stat {
     FarmingFortune,
     ForagingFortune,
     FishingSpeed,
+    /// Each point adds 0.05 points of pearl chance on a catch (Nate, 13 Dec: pearl luck moved here from Magic Find).
+    TreasureChance,
     PerfectChance,
     XpGain,
     PerfectYield,
@@ -208,6 +210,13 @@ pub const REGISTRY: &[Info] = &[
         keep: "Wiki Fishing Speed. Fishing is not built, so it shows only.",
     },
     Info {
+        stat: Stat::TreasureChance,
+        name: "Treasure Chance",
+        group: Group::Fishing,
+        text: "Better odds of a pearl instead of a fish.",
+        keep: "Wiki Treasure Chance. Pearl luck on every catch (fishing::pearl_chance).",
+    },
+    Info {
         stat: Stat::PerfectChance,
         name: "Perfect Chance",
         group: Group::Bonus,
@@ -246,8 +255,8 @@ pub const REGISTRY: &[Info] = &[
         stat: Stat::MagicFind,
         name: "Magic Find",
         group: Group::Misc,
-        text: "Better chance of rare drops from monsters and bosses.",
-        keep: "Stands in for wiki Magic Find. Display only for now.",
+        text: "Chance of a second copy of each drop from a creature at Bestiary Tier I or higher.",
+        keep: "Second copy at base x (1 + MF / 100), base 10% or the drop's own chance (gameplay::bestiary).",
     },
     Info {
         stat: Stat::Respiration,
@@ -462,6 +471,8 @@ pub enum Source {
     Companion,
     /// Hearth Level: its stat rewards, and the Hearth Mark's growth (`gameplay/hearth.rs`).
     Hearth,
+    /// Bestiary milestones (`gameplay/bestiary.rs`).
+    Bestiary,
     /// Claimed collection milestones (`gameplay/collection.rs`).
     Collections,
 }
@@ -611,6 +622,14 @@ pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
     if hearth != 0.0 {
         parts.push((Source::Hearth, hearth));
     }
+    let bestiary: f32 = bestiary_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat)
+        .map(|part| part.value)
+        .sum();
+    if bestiary != 0.0 {
+        parts.push((Source::Bestiary, bestiary));
+    }
     let collections: f32 = collection_stats(profile)
         .iter()
         .filter(|(s, _)| *s == stat)
@@ -633,6 +652,7 @@ pub fn source_colour(source: Source) -> [u8; 3] {
         Source::Enchant => [100, 110, 255],
         Source::Companion => [255, 150, 110],
         Source::Hearth => [255, 176, 74],
+        Source::Bestiary => [220, 90, 90],
         Source::Collections => [130, 214, 230],
     }
 }
@@ -728,6 +748,7 @@ pub const ICONS: &[(Stat, &str)] = &[
     (Stat::FarmingFortune, "E02B"),
     (Stat::ForagingFortune, "E054"),
     (Stat::FishingSpeed, "E00C"),
+    (Stat::TreasureChance, "E025"),
     (Stat::PerfectChance, "E01A"),
     (Stat::XpGain, "E029"),
     (Stat::PerfectYield, "E01C"),
@@ -766,6 +787,7 @@ pub fn chat(stat: Stat) -> crate::chat_palette::Chat {
         Stat::MiningSpeed | Stat::BreakingPower | Stat::MiningFortune => Gold,
         Stat::ChopPower | Stat::ForagingFortune => DarkGreen,
         Stat::FishingSpeed => Aqua,
+        Stat::TreasureChance => Gold,
         Stat::PerfectChance | Stat::PerfectYield | Stat::Regeneration => LightPurple,
         Stat::MagicFind => LightPurple,
         Stat::Respiration => Blue,
@@ -1165,6 +1187,20 @@ pub fn hearth_parts(profile: &Profile) -> Vec<Part> {
     parts
 }
 
+/// The parts the Bestiary's milestones add: their Health, as `Source::Bestiary`.
+pub fn bestiary_parts(profile: &Profile) -> Vec<Part> {
+    let health = profile.bestiary.health();
+    if health == 0 {
+        return Vec::new();
+    }
+    vec![Part {
+        stat: Stat::Health,
+        source: Source::Bestiary,
+        value: health as f32,
+        label: "Bestiary".to_string(),
+    }]
+}
+
 /// The set bonus this profile gets for one stat: each set's rows, once enough of its pieces are worn.
 fn set_bonus_total(profile: &Profile, stat: Stat) -> f32 {
     let mut counts: Vec<(&str, u8)> = Vec::new();
@@ -1235,6 +1271,7 @@ pub fn totals(profile: &Profile) -> Totals {
         .chain(talisman_parts(profile))
         .chain(companion_parts(profile))
         .chain(hearth_parts(profile))
+        .chain(bestiary_parts(profile))
     {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
             values[i] += part.value;

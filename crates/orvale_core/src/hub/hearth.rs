@@ -6,6 +6,7 @@
 //! (biomes, crafts, catches, kills) live on `profile.hearth` and are recorded by the game as they happen.
 
 use super::{quests, skills::HubSkill};
+use crate::gameplay::bestiary;
 use crate::gameplay::collection::{collection_tier, HEARTH_XP_PER_MILESTONE};
 use crate::gameplay::hearth::{self, Find};
 use crate::gameplay::profile::Profile;
@@ -167,6 +168,9 @@ pub fn groups(p: &Profile) -> Vec<Group> {
         .iter()
         .map(|g| p.companions.level_of(g.item).saturating_sub(1))
         .sum();
+    let bt = bestiary::HEARTH_XP_PER_TIER;
+    let bm = bestiary::HEARTH_XP_PER_MILESTONE;
+    let best_max_tiers = bestiary::ENTRIES.len() as u32 * bestiary::MAX_TIER as u32;
     let quest_max: u32 = quests::ALL.iter().map(|q| q.reward).sum();
     vec![
         Group {
@@ -235,7 +239,21 @@ pub fn groups(p: &Profile) -> Vec<Group> {
             name: "Hunting",
             sprite: "glyph_E05B",
             blurb: "Fell each kind of creature once.",
-            tasks: vec![finds_task(p, Find::Slay, "First kills", "kind of creature")],
+            tasks: vec![
+                finds_task(p, Find::Slay, "First kills", "kind of creature"),
+                task(
+                    "Bestiary tiers",
+                    format!("+{bt} per creature tier"),
+                    p.bestiary.total_tiers() * bt,
+                    best_max_tiers * bt,
+                ),
+                task(
+                    "Bestiary milestones",
+                    format!("+{bm} per milestone"),
+                    p.bestiary.milestone() * bm,
+                    bestiary::MILESTONES * bm,
+                ),
+            ],
         },
         Group {
             key: "fishing",

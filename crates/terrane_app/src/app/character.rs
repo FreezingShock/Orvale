@@ -1222,6 +1222,12 @@ impl App {
             self.open_sign_editor(id, cell);
         }
         self.sign_draws = self.sign_overlay();
+        self.banner_draws = self.banner_overlay();
+        if let Some((cell, colour)) = self.hud.banner_recolour.take() {
+            let _ = self
+                .to_world
+                .send(crate::worker::Cmd::Recolour { cell, colour });
+        }
         // The HUD's drops and preview go in before the upload, so they reach the GPU this frame.
         if !self.capture_clean() {
             self.hud_draw(&mut frame);
@@ -4360,7 +4366,7 @@ impl App {
             .biome
             .unwrap_or(terrane_core::terrain::Biome::Meadow);
         let luck = orvale_core::stats::totals(&self.profile)
-            .get(orvale_core::stats::Stat::MagicFind)
+            .get(orvale_core::stats::Stat::TreasureChance)
             .max(0.0);
         let (a, b) = (line.roll(), line.roll());
         let key = fishing::catch(biome, a, b, luck);

@@ -361,6 +361,17 @@ impl App {
                 Ok(Msg::Stats(stats)) => self.world_stats = stats,
                 // A sign put down opens its box, so it can be written on at once (its id carries the way it faces).
                 Ok(Msg::SignPlaced(id, cell)) => self.sign_to_open = Some((id, cell)),
+                Ok(Msg::BannerPlaced(id, cell)) => {
+                    // A banner from a picked stack paints itself with the stack's design.
+                    let key = self.profile.held_key();
+                    if let (Some((_, mut d)), Some((_, b))) = (
+                        orvale_core::banner_designs::split_key(key),
+                        orvale_core::banners::banner_of(id),
+                    ) {
+                        d.state = b.index();
+                        self.hud.banner_designs.insert(cell, d);
+                    }
+                }
                 Ok(Msg::Placed(block, _cell, slot)) => {
                     // The world has put the block down. Survival takes one unit from the stack it came from, if that
                     // slot still holds the same block (the player may have moved on in the meantime).
@@ -531,6 +542,15 @@ impl App {
                                 now,
                                 self.capture.is_none(),
                             );
+                        }
+                    }
+                    // A broken banner takes its painting with it (either cell may be the one broken).
+                    if orvale_core::banners::is_banner(block) {
+                        for c in [cell, [cell[0], cell[1] - 1, cell[2]]] {
+                            self.hud.banner_designs.remove(&c);
+                            if self.hud.banner_at.is_some_and(|(at, _)| at == c) {
+                                self.hud.banner_at = None;
+                            }
                         }
                     }
                     if orvale_core::signs::is_sign(block) {
@@ -1272,6 +1292,7 @@ impl App {
                                 | "hud_icons_ore"
                                 | "hud_icons_armour"
                                 | "hud_icons_hoe"
+                                | "hud_icons_drops"
                         );
                     self.hud.set_pack_open(pack_on);
                     self.hud.pack_motion.pose(if pack_on { 1.0 } else { 0.0 });
@@ -1300,6 +1321,7 @@ impl App {
                     if book_shot {
                         // The book reads the player's button progress, so the shot carries some.
                         self.profile.buttons = orvale_core::hub::sample_profile().buttons;
+                        self.profile.bestiary = orvale_core::hub::sample_profile().bestiary;
                     }
                     // The grid preset holds one log in the first cell, so the output shows the plank recipe.
                     if p.name == "hud_grid" {
@@ -2604,11 +2626,11 @@ impl App {
                 }
                 Event::Regrown { at } => self.character.sprout(Vec3::from(at), 6),
                 Event::PlayerHit {
+                    kind,
                     amount,
                     from,
                     knock,
-                    ..
-                } => self.hostile_hit(amount, from, knock),
+                } => self.hostile_hit(kind, amount, from, knock),
                 Event::Burn { at } => {
                     orvale_core::creatures::fx::flames(&mut self.character.particles, at);
                 }
@@ -3161,7 +3183,8 @@ impl App {
         let t = orvale_core::stats::totals(&self.profile);
         let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
         let roll = self.creatures.roll();
-        let hit = damage::melee(damage::weapon_power(held), &t, roll);
+        let mut hit = damage::melee(damage::weapon_power(held), &t, roll);
+        hit.amount = self.beast_strength(id, hit.amount);
         let flat = damage::KNOCK + if hit.crit { damage::KNOCK_CRIT } else { 0.0 };
         let on = self.settings.combat_feel;
         let knock = self.creatures.get(id).map_or(flat, |c| {
@@ -3179,9 +3202,24 @@ impl App {
         }
     }
 
+    /// `amount` against creature `id` with its Bestiary tier's Strength added (`gameplay/bestiary.rs`).
+    fn beast_strength(&self, id: u32, amount: f32) -> f32 {
+        let Some(kind) = self.creatures.get(id).map(|c| c.kind) else {
+            return amount;
+        };
+        let bonus = self.profile.bestiary.strength(kind) as f32;
+        if bonus == 0.0 {
+            return amount;
+        }
+        let strength =
+            orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::Strength);
+        orvale_core::gameplay::bestiary::strengthen(amount, strength, bonus)
+    }
+
     /// The player's arrow reached creature `id`: the hit lands like a blow, with the damage and knockback the shot
     /// carried, and Combat XP comes with a kill.
     fn arrow_strike(&mut self, id: u32, damage: f32, knock: f32, crit: bool, from: [f32; 3]) {
+        let damage = self.beast_strength(id, damage);
         if let Some(s) = self.creatures.hit(id, damage, from, crit, knock) {
             self.on_struck(s);
         }
@@ -3215,7 +3253,8 @@ impl App {
                     c.kind.def().health,
                 )
             });
-            if let Some(s) = self.creatures.hit(id, hit.amount, feet, false, knock) {
+            let amount = self.beast_strength(id, hit.amount);
+            if let Some(s) = self.creatures.hit(id, amount, feet, false, knock) {
                 if on {
                     self.character.attack.hit_stop(feel::STOP_SLAM_HIT);
                 }
@@ -3246,9 +3285,10 @@ impl App {
             self.player.bump(0.25);
         }
         for id in ids {
+            let amount = self.beast_strength(id, hit.amount);
             if let Some(s) = self
                 .creatures
-                .hit(id, hit.amount, feet, false, damage::KNOCK_ABILITY)
+                .hit(id, amount, feet, false, damage::KNOCK_ABILITY)
             {
                 self.on_struck(s);
             }
@@ -3426,6 +3466,39 @@ impl App {
         for (key, n) in s.loot.iter() {
             self.drop_item(s.at, key, n);
         }
+        // The Bestiary counts the kill (creative too, Nate 13 Dec); a new tier shows its unlock card.
+        if let Some(tier) = self.profile.bestiary.record_kill(s.kind) {
+            let now = self.wave_clock();
+            self.game
+                .creature_tier_up(s.kind.name(), u32::from(tier), now);
+            self.play_event(orvale_core::sound::Event::LevelUp);
+        }
+        // Magic Find, only on a creature at Bestiary tier I or higher: each drop may come twice.
+        let player_mf =
+            orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::MagicFind);
+        if let Some(mf) = orvale_core::gameplay::bestiary::kill_magic_find(
+            &self.profile.bestiary,
+            s.kind,
+            player_mf,
+        ) {
+            let mut all = s.loot;
+            all.add("orvale:wool", s.wool);
+            let extra =
+                orvale_core::creatures::drops::lucky(s.kind, &all, mf, || self.creatures.roll());
+            for (key, n) in extra.iter() {
+                self.drop_item(s.at, key, n);
+                let text = format!(
+                    "+{n} {} ({} Magic Find)",
+                    orvale_core::hub::viewer::name_of(key),
+                    mf.round() as i32
+                );
+                self.notify(orvale_core::notice::Kind::LuckyFind, &text, None);
+            }
+            // One chime per kill, however many items came twice.
+            if !extra.is_empty() {
+                self.play_event(orvale_core::sound::Event::LuckyFind);
+            }
+        }
         {
             let health = match s.kind {
                 Kind::Sheep | Kind::Hare => 8,
@@ -3463,8 +3536,10 @@ impl App {
             )
         };
         let before = lv(self.profile.buttons.skill_xp[combat]);
+        // A Bestiary tier adds its share of Combat XP from that creature.
+        let xp = self.profile.bestiary.boosted_xp(s.kind, s.xp);
         self.profile.buttons.skill_xp[combat] =
-            self.profile.buttons.skill_xp[combat].saturating_add(s.xp);
+            self.profile.buttons.skill_xp[combat].saturating_add(xp);
         if lv(self.profile.buttons.skill_xp[combat]) > before {
             self.play_event(orvale_core::sound::Event::LevelUp);
             self.level_up_fx(orvale_core::buttons::look::colour(
@@ -3521,7 +3596,13 @@ impl App {
 
     /// A hostile's blow or arrow on the player: Ward, then Defense (in `hurt`), and a push away from where it came
     /// from. A push off a ledge is a fall like any other, so Fall Guard applies when the body lands.
-    fn hostile_hit(&mut self, amount: f32, from: [f32; 3], knock: f32) {
+    fn hostile_hit(
+        &mut self,
+        kind: orvale_core::creatures::Kind,
+        amount: f32,
+        from: [f32; 3],
+        knock: f32,
+    ) {
         use orvale_core::health;
         use orvale_core::stats::{totals, Stat};
         if self.mode.mode().is_creative() || self.vitals.dead {
@@ -3537,6 +3618,10 @@ impl App {
         };
         let (amount, knock) = (amount * guard, knock * guard);
         self.hurt(health::warded(amount, &t), t.get(Stat::Defense), max);
+        // A knock-out by a creature counts in its Bestiary entry.
+        if self.vitals.dead {
+            self.profile.bestiary.record_death(kind);
+        }
         let body = &mut self.player.body;
         let (dx, dz) = (body.feet[0] - from[0], body.feet[2] - from[2]);
         let len = (dx * dx + dz * dz).sqrt();

@@ -80,18 +80,18 @@ wait_ms 900
 shot back_crafting
 click left 714 263
 wait_ms 1200
-shot c_prestige
-log prestige
+shot c_bestiary
+log bestiary
 key tap Escape
 wait_ms 900
-shot back_prestige
+shot back_bestiary
 click left 714 329
 wait_ms 1200
-shot c_warps
-log warps
+shot c_map
+log map
 key tap Escape
 wait_ms 900
-shot back_warps
+shot back_map
 click left 565 329
 wait_ms 1200
 shot c_options

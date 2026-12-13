@@ -74,6 +74,8 @@ pub mod save;
 pub mod sea_props;
 pub use orvale_shell::seasons;
 pub use orvale_shell::settings;
+pub mod banner_designs;
+pub mod banners;
 pub mod signs;
 pub mod signs_text;
 pub mod sky_look;

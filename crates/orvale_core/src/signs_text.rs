@@ -351,6 +351,28 @@ mod tests {
     }
 
     #[test]
+    fn a_fresh_world_folder_has_no_signs_and_a_written_file_reads_back() {
+        let dir = std::env::temp_dir().join(format!("orvale_signs_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // Missing file = no writing, not an error.
+        assert_eq!(read(&dir).unwrap(), SignTexts::new());
+        // An empty world encodes to a valid file that decodes empty.
+        assert_eq!(
+            decode(&encode(&SignTexts::new())).unwrap(),
+            SignTexts::new()
+        );
+        let mut s = SignTexts::new();
+        set(&mut s, [5, 70, -9], text(["Hello", "", "", "bye"]));
+        fs::write(dir.join(FILE), encode(&s)).unwrap();
+        assert_eq!(read(&dir).unwrap(), s);
+        // A cut-short file is reported, not silently loaded.
+        let cut = encode(&s).replace("end\n", "");
+        assert!(decode(&cut).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_blank_sign_is_forgotten() {
         let mut s = SignTexts::new();
         set(&mut s, [0, 0, 0], text(["hi", "", "", ""]));

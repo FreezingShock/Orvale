@@ -6,6 +6,7 @@
 //! Systems that are not built yet show their designed content as locked slots with what opens them. The Map tile
 //! has no page: it opens the world map. Design: `docs/game/HEARTHBOOK.md`.
 pub mod accent;
+pub mod bestiary;
 pub mod collections;
 pub mod hearth;
 pub mod quests;
@@ -42,11 +43,13 @@ pub enum Tile {
     Storage,
     Pets,
     Talismans,
+    /// Every creature fought: families, tiers and Bestiary milestones (`hub::bestiary`).
+    Bestiary,
 }
 
 impl Tile {
     /// Every tile, in the order the tests and captures walk them. Profile is the big slot on the main page.
-    pub const ALL: [Tile; 12] = [
+    pub const ALL: [Tile; 13] = [
         Tile::Level,
         Tile::Profile,
         Tile::Skills,
@@ -59,6 +62,7 @@ impl Tile {
         Tile::Storage,
         Tile::Pets,
         Tile::Talismans,
+        Tile::Bestiary,
     ];
 
     /// The name a capture preset uses: `hub_skills` opens the Skills page.
@@ -76,6 +80,7 @@ impl Tile {
             Tile::Storage => "storage",
             Tile::Pets => "pets",
             Tile::Talismans => "talismans",
+            Tile::Bestiary => "bestiary",
         }
     }
 
@@ -102,6 +107,7 @@ impl Tile {
             Tile::Storage => "Storage",
             Tile::Pets => "Companions",
             Tile::Talismans => "Talismans",
+            Tile::Bestiary => "Bestiary",
         }
     }
 
@@ -119,6 +125,9 @@ impl Tile {
             Tile::Storage => "Your pack, the barn and the family satchels.",
             Tile::Pets => "Critters who follow you. The one at your side lends you its stats.",
             Tile::Talismans => "Charms you carry. The best of each family adds to your stats.",
+            Tile::Bestiary => {
+                "Every creature you have fought. Kills raise its tier and its rewards."
+            }
         }
     }
 }
@@ -185,6 +194,8 @@ pub struct Slot {
     pub rewards: Vec<SlotReward>,
     /// The real item the slot shows instead of its sprite (a recipe's output), when it has one.
     pub stack: Option<crate::gameplay::inventory::Stack>,
+    /// Clicking opens this Bestiary page (a family, a creature, the milestones or a reward page).
+    pub bestiary: Option<bestiary::Link>,
 }
 
 impl Slot {
@@ -214,6 +225,7 @@ impl Slot {
             status: None,
             rewards: Vec::new(),
             stack: None,
+            bestiary: None,
         }
     }
     fn item(mut self, stack: crate::gameplay::inventory::Stack) -> Slot {
@@ -275,6 +287,10 @@ pub enum SlotReward {
     Recipe(String),
     /// Hearth XP (aqua, with a dark gray "+").
     HearthXp(u32),
+    /// A section heading inside the rewards ("Zombie Bonuses", "Tier V Rewards"), in green.
+    Head(String),
+    /// A line in chat colour codes ("&8+&35% &7Combat XP from Zombies").
+    Line(String),
 }
 
 /// One page: chips for its header, and its slots in grid order.
@@ -454,6 +470,7 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
             None if p.companions.is_empty() => "None yet".into(),
             None => "Nobody at your side".into(),
         },
+        Tile::Bestiary => bestiary::badge(p),
         Tile::Talismans => format!(
             "{} / {} in the bag",
             p.talismans.len(),
@@ -543,6 +560,7 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
                     .map_or("Nobody".into(), |d| d.name.to_string()),
             ),
         ],
+        Tile::Bestiary => bestiary::tile_lines(p),
         Tile::Talismans => vec![
             v(
                 "Bag",
@@ -885,6 +903,10 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                 s,
             )
         }
+        Tile::Bestiary => {
+            let v = bestiary::home(p);
+            (v.chips, v.slots)
+        }
         Tile::Talismans => {
             // The bag, sorted. The Hearthbook draws its own pouch for this page; this list is the fallback and what
             // tests read.
@@ -1015,6 +1037,16 @@ pub fn sample_profile() -> Profile {
     let _ = p.inventory.add_material("orvale:oak_log", 64);
     let _ = p.inventory.add_material("orvale:sap", 12);
     let _ = p.inventory.add_material("orvale:gem_dust", 3);
+    // A Bestiary part way: zombies at tier IV, deer maxed, a few sheep and hares, foxes and skeletons met by a knock-out
+    // or not at all.
+    {
+        use crate::creatures::Kind;
+        p.bestiary.set(Kind::Zombie, 72, 3);
+        p.bestiary.set(Kind::Deer, 1000, 0);
+        p.bestiary.set(Kind::Sheep, 18, 0);
+        p.bestiary.set(Kind::Hare, 4, 0);
+        p.bestiary.set(Kind::Fox, 0, 1);
+    }
     // A Talismans bag part full, with one charm outranked by a better one of its family.
     for key in [
         "orvale:undying_hearth",
@@ -1054,8 +1086,10 @@ mod tests {
         let p = sample_profile();
         for t in Tile::ALL {
             assert_eq!(Tile::from_key(t.key()), Some(t));
+            // A tile is a hub sprite or one of Nate's glyphs (the Bestiary has only its glyph).
             assert!(
-                sprites::SPRITES.iter().any(|(k, _)| *k == t.key()),
+                sprites::SPRITES.iter().any(|(k, _)| *k == t.key())
+                    || crate::glyphs::tile_code(t.key()).is_some(),
                 "{t:?} sprite"
             );
             let v = page(t, &p);
@@ -1069,7 +1103,9 @@ mod tests {
                 // A slot icon is a hub sprite, or one of Nate's skill glyphs (drawn by key in the book).
                 assert!(
                     sprites::SPRITES.iter().any(|(k, _)| *k == s.sprite)
-                        || crate::glyphs::skill_glyph(s.sprite).is_some(),
+                        || crate::glyphs::skill_glyph(s.sprite).is_some()
+                        || crate::glyphs::tile_code(s.sprite).is_some()
+                        || crate::glyphs::bestiary_code(s.sprite).is_some(),
                     "{} sprite {}",
                     s.name,
                     s.sprite
@@ -1136,6 +1172,17 @@ pub fn hero(tile: Tile, p: &Profile) -> Hero {
             (format!("Hearth Level {}", h.level), Some(h.fill()))
         }
         Tile::Profile => ("Your Profile".into(), None),
+        Tile::Bestiary => {
+            let bs = &p.bestiary;
+            let max = bestiary::MAX_TIERS;
+            (
+                format!(
+                    "Bestiary Milestone {}",
+                    crate::gameplay::bestiary::roman(bs.milestone())
+                ),
+                Some(bs.total_tiers() as f32 / max as f32),
+            )
+        }
         Tile::Skills => {
             let sum = p.buttons.total_level();
             let shown = p.buttons.shown_total_level();

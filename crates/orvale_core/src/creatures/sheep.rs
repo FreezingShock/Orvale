@@ -12,7 +12,7 @@ use terrane_core::entity::{probe, Ahead, Drive};
 /// Steering response on the ground, per second.
 const ACCEL: f32 = 10.0;
 /// A sheep wanders back toward its herd once it is this far from the herd's middle.
-const HERD_PULL: f32 = 6.0;
+const HERD_PULL: f32 = 4.5;
 /// A following sheep stops this close to the player.
 const FOLLOW_STOP: f32 = 2.2;
 /// Each finished graze of a shorn sheep has this chance to grow its wool back.
@@ -171,7 +171,12 @@ fn next(c: &mut Creature, herd: Option<[f32; 2]>) -> Mind {
             _ => {
                 let a = c.roll() * std::f32::consts::TAU;
                 let dist = 2.5 + c.roll() * 4.5;
-                [feet[0] + a.cos() * dist, feet[2] + a.sin() * dist]
+                let to = [feet[0] + a.cos() * dist, feet[2] + a.sin() * dist];
+                // Within the herd's range it still drifts toward the middle a little, so the herd stays a herd.
+                match herd {
+                    Some(h) => [to[0] + (h[0] - to[0]) * 0.3, to[1] + (h[1] - to[1]) * 0.3],
+                    None => to,
+                }
             }
         };
         Mind::Walk { to, t: 9.0 }
