@@ -88,6 +88,10 @@ every lake. `memory/decisions/2026/2026-12-07-drainage-rivers.md` has the causes
   round an island (a side channel bowing off and rejoining, both sides on a great river). Side channels are
   `Features::extra`, half as wide, and take the other river class so `sample` sees both. No meanders or braids where
   the river is within 2 of the sea's level (they left flush bars at the coast). About 9-13 deltas per 3.2 km square.
+- Spring heads (13 Dec 2026, toggle `TERRANE_SPRING_TAPER=off`): the first wet segment below a dry gully
+  (`Seg::spring`) starts as a trickle: over its first 60% the water's half-width grows from 0.45 (`SPRING_HALF`) and
+  the channel's sloping edge (`Near::taper`, 2.5 blocks past the half-width elsewhere) from a fifth of its usual
+  reach, so a stream no longer begins as a round 5-wide pool. Only the water narrows; the valley floor is unchanged.
 - Mountain knolls (13 Dec 2026, `memory/decisions/2026/2026-12-13-mountain-knolls.md`, toggle
   `TERRANE_MOUNTAIN_KNOLLS=off`): after the valleys are carved, `mountain_knoll` adds +-10 blocks of 2-octave fbm
   (about 14-block features) on high mountain ground, so wide valley sides and slopes break into knolls and hollows
