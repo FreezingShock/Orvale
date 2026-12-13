@@ -20,3 +20,7 @@
 ## Next
 - Bestiary tier XP group; Hearth Mark model look; show title and emblem on the nameplate and profile; a toast toggle;
   a TERRANE_INPUT script that earns a level and checks the toast.
+
+## Update: main merged again, bestiary wired
+- Merged main (bestiary #1305, banners #1298); Bestiary tiers (+5) and milestones (+10) are two tasks in the Hunting group. Old `hearth_sources` removed.
+- main had two `CLOTH` consts in item_look.rs (banner vs tattered cloth); renamed the tattered one to `TATTER*` so it builds.
