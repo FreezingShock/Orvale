@@ -503,7 +503,21 @@ impl Player {
 
     /// Is the figure drawn? Not in first person, once the change into it is mostly done. Flying keeps the figure.
     pub fn figure_visible(&self) -> bool {
-        !(self.view == Perspective::First && self.blend > 0.7)
+        !(self.view == Perspective::First && self.blend > 0.7) && !self.camera_in_figure()
+    }
+
+    /// Is the camera inside the figure's own box (feet to just over the hat, a little wider than the body)? Under a
+    /// low roof or a canopy the third-person boom pulls the camera in to the pivot over the head, and the screen
+    /// filled with the inside of the hat: one flat box colour (PC stream run, 13 Dec 2026). There the figure is left
+    /// out, as Minecraft does when its camera ends up inside the player.
+    pub fn camera_in_figure(&self) -> bool {
+        let f = self.body.feet;
+        let p = self.pos;
+        let half = 0.6;
+        (p.x - f[0]).abs() < half
+            && (p.z - f[2]).abs() < half
+            && p.y > f[1] - 0.1
+            && p.y < f[1] + PIVOT_HEIGHT + 0.5
     }
 
     /// Is the camera behind or in front of the figure (not at the eye)?
@@ -815,6 +829,18 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_figure_hides_while_the_camera_is_inside_it() {
+        let mut p = Player::new(Vec3::new(0.5, 61.62, 0.5), 0.0, 0.0);
+        p.view = Perspective::Behind;
+        p.blend = 1.0;
+        let f = p.body.feet;
+        p.pos = Vec3::new(f[0], f[1] + PIVOT_HEIGHT, f[2]);
+        assert!(!p.figure_visible(), "camera pulled in to the pivot");
+        p.pos = Vec3::new(f[0] - 3.5, f[1] + 2.5, f[2]);
+        assert!(p.figure_visible(), "camera on its boom");
+    }
 
     #[test]
     fn a_fall_waits_for_the_chunk_it_drops_into() {
