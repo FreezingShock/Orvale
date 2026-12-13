@@ -33,14 +33,15 @@ pub fn encode(containers: &Containers) -> String {
     for (pos, c) in containers {
         match c.smelting {
             Some(s) => out.push_str(&format!(
-                "block {} {} {} {} {} {} {}\n",
+                "block {} {} {} {} {} {} {} {}\n",
                 c.kind.name(),
                 pos[0],
                 pos[1],
                 pos[2],
                 s.burn_left,
                 s.burn_total,
-                s.progress
+                s.progress,
+                s.xp
             )),
             None => out.push_str(&format!(
                 "block {} {} {} {}\n",
@@ -99,6 +100,8 @@ pub fn decode(text: &str) -> Result<Containers, String> {
                     s.burn_left = num(f.next(), line)?;
                     s.burn_total = num(f.next(), line)?;
                     s.progress = num(f.next(), line)?;
+                    // The XP the furnace holds; older files leave it out.
+                    s.xp = f.next().and_then(|w| w.parse().ok()).unwrap_or(0);
                 }
                 current = Some((pos, c));
             }
@@ -181,6 +184,7 @@ mod tests {
             burn_left: 120,
             burn_total: 300,
             progress: 35,
+            xp: 4,
         });
         c.insert([4, 64, 7], f);
         c

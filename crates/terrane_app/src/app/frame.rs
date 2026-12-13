@@ -124,6 +124,7 @@ impl App {
             &mut self.furnace_carry,
             dt,
         );
+        self.furnace_xp();
         self.containers_frame(dt);
         self.update_player(dt);
         {
@@ -1087,6 +1088,13 @@ impl App {
                     if p.name == "hud_xp" {
                         self.profile.xp.total = orvale_core::gameplay::xp::total_for(12) + 17;
                         self.hud.xp.demo = true;
+                        self.profile.inventory.set_slot(
+                            8,
+                            Some(orvale_core::gameplay::inventory::Stack::Material {
+                                key: "orvale:xp_bottle",
+                                count: 16,
+                            }),
+                        );
                         self.hud.xp_toast(12);
                     }
                     if p.name == "hud_tip_chest" {
@@ -2946,6 +2954,35 @@ impl App {
         self.hud.edge_add = add;
     }
 
+    /// The open furnace gives up the XP its finished items hold once its output slot is emptied: the orbs pop out
+    /// of the furnace and drift to the player.
+    fn furnace_xp(&mut self) {
+        use orvale_core::containers::Process;
+        let Some(pos) = self.hud.container_at else {
+            return;
+        };
+        let Some(c) = self.hud.containers.get_mut(&pos) else {
+            return;
+        };
+        let Some(Process::Smelt { output, .. }) = c.layout().process else {
+            return;
+        };
+        let held = c.smelting.map_or(0, |s| s.xp);
+        if held == 0 || c.slots[output].is_some() {
+            return;
+        }
+        if let Some(s) = c.smelting.as_mut() {
+            s.xp = 0;
+        }
+        let at = Vec3::new(
+            pos[0] as f32 + 0.5,
+            pos[1] as f32 + 1.1,
+            pos[2] as f32 + 0.5,
+        );
+        let now = self.started.elapsed().as_secs_f32();
+        self.drop_xp(at, pos[1] as f32 + 1.0, u64::from(held), now);
+    }
+
     /// Drops `amount` player XP as orbs at `at`, to settle at height `floor` (`gameplay::xp::split`).
     pub(super) fn drop_xp(&mut self, at: Vec3, floor: f32, amount: u64, now: f32) {
         let values = orvale_core::gameplay::xp::split(amount, 8);
@@ -3027,6 +3064,19 @@ impl App {
             let at = Vec3::from_array(s.at);
             let now = self.started.elapsed().as_secs_f32();
             self.drop_xp(at, at.y - 0.6, amount, now);
+            // A hostile now and then drops an XP bottle (about one kill in twelve).
+            let roll = (at.x.to_bits() ^ at.z.to_bits().rotate_left(11) ^ now.to_bits())
+                .wrapping_mul(2_654_435_761);
+            if s.kind != Kind::Sheep && roll % 12 == 0 {
+                self.hud.spawn(
+                    orvale_core::gameplay::inventory::Stack::Material {
+                        key: "orvale:xp_bottle",
+                        count: 1,
+                    },
+                    floor_of(&self.collision, at),
+                    now,
+                );
+            }
         }
         let combat = orvale_core::buttons::Skill::Combat.index();
         let lv = |xp: u64| {
