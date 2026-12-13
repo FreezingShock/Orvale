@@ -486,6 +486,14 @@ pub struct Shown {
     pub health: f32,
     pub max: f32,
     pub height: f32,
+    /// A skeleton's bow: how far its string is drawn on the player's scale (0 slack to 1 the bow's last stage) and
+    /// whether an arrow is on it. The app draws the string and arrow from `humanoid::skeleton_string`.
+    pub bow: Option<(f32, bool)>,
+}
+
+/// Seconds a skeleton takes from slack to loosing (its bow's stage plus a short hold).
+pub fn hostile_draw_time() -> f32 {
+    hostile::DRAW
 }
 
 /// A herd in the world: its slot and the ids of its members still alive.
@@ -1492,7 +1500,12 @@ impl Creatures {
                 } else {
                     None
                 };
+                let bow = (c.kind == Kind::Skeleton && c.alive()).then(|| {
+                    let full = crate::bow::OAK_BOW.stages[2].at;
+                    ((c.draw / full).clamp(0.0, 1.0), c.draw > 0.02)
+                });
                 Shown {
+                    bow,
                     id: c.id,
                     look: c.look(),
                     pose: look::pose(c.kind, c.yaw, &gait),

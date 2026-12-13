@@ -2603,6 +2603,31 @@ impl App {
             }
             return;
         }
+        if base == "mob_skeleton_draw" {
+            // A skeleton's draw through the player's bow stages, left to right, side-on: slack, stage one, stage two
+            // (its stage), and the hold just before it looses. The string and arrow come back with the draw.
+            let full = orvale_core::bow::OAK_BOW.stages[2].at;
+            let at = |i: usize| orvale_core::bow::OAK_BOW.stages[i].at;
+            let draws = [0.0, at(0), at(1), at(1) + 0.2];
+            for (i, d) in draws.iter().enumerate() {
+                let spot = eye + fwd * 4.2 + right * (-3.0 + 2.0 * i as f32);
+                let feet = floor_of(&self.collision, spot);
+                if let Some(id) =
+                    self.creatures
+                        .summon(Kind::Skeleton, feet.to_array(), Fleece::Cream)
+                {
+                    self.creatures.pose_hostile_for_capture(
+                        id,
+                        facing(std::f32::consts::FRAC_PI_2),
+                        true,
+                        0.0,
+                        d / orvale_core::creatures::hostile_draw_time(),
+                    );
+                }
+            }
+            let _ = full;
+            return;
+        }
         if base == "mob_bow_stuck" {
             // Arrows that struck: three in a zombie's body (they ride with it until it dies), one in a skeleton, and two
             // fallen ones standing in the ground to be picked up.
@@ -3156,13 +3181,12 @@ impl App {
             rigs.push(orvale_core::creatures::humanoid::arrow());
             crate::crowd::Crowd::new(&rigs, &orvale_core::creatures::look::glow())
         });
-        let mut figures: Vec<crate::crowd::Figure> = self
-            .creatures
-            .shown()
-            .into_iter()
+        let shown = self.creatures.shown();
+        let mut figures: Vec<crate::crowd::Figure> = shown
+            .iter()
             .map(|s| crate::crowd::Figure {
                 model: s.look.index(),
-                pose: s.pose,
+                pose: s.pose.clone(),
                 feet: Vec3::from(s.feet),
                 flash: s.flash,
                 radius: if s.look.kind.hostile() { 0.4 } else { 0.55 },
@@ -3187,6 +3211,21 @@ impl App {
             collision.ground_under([p.x, p.y + 0.5, p.z])
         });
         self.crowd_drawn = drawn;
+        // A skeleton's string and arrow, drawn as far as its bow is (the same stages as the player's), on its bow arm.
+        for s in &shown {
+            let Some((pull, nocked)) = s.bow else {
+                continue;
+            };
+            let feet = Vec3::from(s.feet);
+            if feet.distance(eye) > 40.0 {
+                continue;
+            }
+            if let Some(model) = crowd.model(s.look.index()) {
+                let arm = model.joints(&s.pose, feet)[terrane_core::anim::ARM_L];
+                let pieces = orvale_core::creatures::humanoid::skeleton_string(pull, nocked);
+                crate::hud::model::draw_nock(frame, arm, false, &pieces);
+            }
+        }
     }
 
     /// The health bars and floating numbers over the creatures, for the HUD's egui pass.

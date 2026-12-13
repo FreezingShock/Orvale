@@ -41,6 +41,11 @@ pub struct Crowd {
 }
 
 impl Crowd {
+    /// The near model of figure number `i` (to place things on its joints).
+    pub fn model(&self, i: usize) -> Option<&Model> {
+        self.near.get(i)
+    }
+
     /// Meshes `rigs` (index = model number) at both levels of detail. Voxels in a `glow` colour draw unshaded.
     pub fn new(rigs: &[Rig], glow: &[[u8; 3]]) -> Crowd {
         Crowd {
