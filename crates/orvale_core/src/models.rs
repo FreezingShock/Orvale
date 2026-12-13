@@ -424,6 +424,8 @@ pub fn register() {
     groups.extend(signs.iter().map(|g| g.as_slice()));
     let cactus = crate::cactus::groups();
     groups.extend(cactus.iter().map(|g| g.as_slice()));
+    let cane = crate::sugarcane::groups();
+    groups.extend(cane.iter().map(|g| g.as_slice()));
     model::register(&groups);
     for d in &lantern {
         terrane_core::block::mark_lamp_block(d.id);
@@ -556,6 +558,10 @@ pub fn supports(support: BlockId, attach: Attach) -> bool {
     }
     // A cactus grows on a cactus: a stem stands on its own kind.
     if attach == Attach::Floor && crate::cactus::is_cactus(support) {
+        return true;
+    }
+    // Sugarcane grows on sugarcane too.
+    if attach == Attach::Floor && crate::sugarcane::is_cane(support) {
         return true;
     }
     blocks::def(support).is_some_and(|d| {
