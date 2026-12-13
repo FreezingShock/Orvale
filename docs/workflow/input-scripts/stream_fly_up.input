@@ -8,6 +8,9 @@ say /gamemode creative
 wait_ms 500
 key tap KeyF
 wait_ms 500
+# The spawn sits under a canopy, where Space never lifts the player (PC run 13 Dec): start in open sky.
+say /tp 40 120 40
+wait_near 20000
 shot up_0_start
 key down Space
 wait_ms 4000

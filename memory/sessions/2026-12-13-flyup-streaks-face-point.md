@@ -20,3 +20,12 @@
 
 ## Next
 - PC fly-up capture across heights (stream_fly_up). Plaza not filled after seed switch (long-play run 4) and chunk_pool 1.5-2.1 GB: open.
+
+## Follow-up (07:40 UTC): camera inside the hat
+- PC stream run on d689fbd8: fly-up captures at 60/120/180/250 show no streaks (#1255 verified on GPU).
+- Under the spawn canopy the third-person boom pulled the camera to the pivot, and the screen showed the inside of the
+  hat (one flat purple box). `Player::camera_in_figure` now hides the figure while the camera is inside its box; test
+  `the_figure_hides_while_the_camera_is_inside_it`. Not seen on a GPU.
+- stream_fly_up.input never flew (canopy at spawn): it now teleports to open sky first.
+- Long play 5: 33k live chunks is the byte-capped voxel cache (159 MB), not over-request. Worst frame 229 ms is the
+  egui chat/HUD span on a seed-switch frame (188 ms): lead for the UI owner.
