@@ -1,4 +1,4 @@
-//! GPU skinning for figures (toggle `TERRANE_GPU_SKIN=1`, off by default until a GPU run confirms it).
+//! GPU skinning for figures (on by default since the PC check of 13 Dec; `TERRANE_GPU_SKIN=0` goes back to the CPU).
 //!
 //! With it off, `actor::Frame` builds every figure's triangles on the CPU each frame and uploads them all (about
 //! 4,700 vertices, 150 KB, per creature). With it on, each `Model`'s faces go to the GPU once, in model units with
@@ -16,13 +16,17 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use terrane_core::anim::JOINTS;
 
-/// Whether figures are skinned on the GPU (`TERRANE_GPU_SKIN=1`).
+/// Whether figures are skinned on the GPU (default yes; `TERRANE_GPU_SKIN=0` or `off` turns it off).
 pub fn on() -> bool {
+    // Unit tests read the CPU triangles in `Frame::world`, so they keep the CPU path.
+    if cfg!(test) {
+        return false;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         std::env::var("TERRANE_GPU_SKIN")
-            .map(|v| v == "1" || v == "on")
-            .unwrap_or(false)
+            .map(|v| v != "0" && v != "off")
+            .unwrap_or(true)
     })
 }
 
