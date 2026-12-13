@@ -628,9 +628,9 @@ impl Ambience {
         ]
     }
 
-    /// Thunder the weather heard: `near` 0 (far, soft) to 1 (close). It rolls in at its own pan and is softened
-    /// under a roof, never loud enough to startle.
-    pub fn thunder(&mut self, near: f32, s: &Scene, out: &mut Vec<Cue>) {
+    /// Thunder the weather heard: `near` 0 (far, soft) to 1 (close), from the side given by `pan` (-1 left to 1
+    /// right; where the bolt struck). Softened under a roof, never loud enough to startle.
+    pub fn thunder(&mut self, near: f32, pan: f32, s: &Scene, out: &mut Vec<Cue>) {
         if s.underwater {
             return;
         }
@@ -638,7 +638,7 @@ impl Ambience {
         out.push(Cue {
             sound: Sound::Spot(Spot::Thunder),
             gain: LEVEL * (0.22 + 0.33 * near.clamp(0.0, 1.0)) * roof,
-            pan: self.rng.bipolar() * 0.6,
+            pan: pan.clamp(-1.0, 1.0),
         });
     }
 

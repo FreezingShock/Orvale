@@ -321,6 +321,9 @@ impl App {
             | "weather_wet" | "weather_cloudy" => Some((0, 12, 14.0)),
             "weather_snow" => Some((3, 12, 13.0)),
             "weather_rainbow" => Some((0, 12, 16.5)),
+            "weather_fog" | "weather_fog_low" => Some((2, 12, 7.0)),
+            "weather_puddles" => Some((0, 12, 10.0)),
+            "weather_bolt" => Some((1, 12, 19.6)),
             _ => None,
         };
         // Every capture holds its clock still; the default is the start of a new world. The weather holds clear
@@ -333,6 +336,9 @@ impl App {
             "weather_rainbow" => "rainbow",
             "weather_wet" => "wet",
             "weather_cloudy" => "cloudy",
+            "weather_fog" | "weather_fog_low" => "fog",
+            "weather_puddles" => "puddles",
+            "weather_bolt" => "bolt",
             _ => "clear",
         });
         self.sky.time = seasons::start();

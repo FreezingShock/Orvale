@@ -258,7 +258,7 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     // (rain_grid.rs). The cell in front of the face is the one tested.
     // Only looked up when something depends on it (wet ground, settled snow, winter), so a dry day pays nothing.
     var open = 1.0;
-    if (g.weather.w + g.wx.y + g.season.w > 0.001) { open = sky_open(in.world + n * 0.5); }
+    if (g.weather.w + g.wx.y + g.season.w + g.wx2.w > 0.001) { open = sky_open(in.world + n * 0.5); }
     let top_open = max(n.y, 0.0) * open;
     if (seasonal == 1u) { base = mix(base, season_albedo(base, top_open, leaf, cell), surf.turf); }
     if (seasonal == 2u) { base = mix(base, winter_albedo(base, top_open, leaf, cell), surf.turf); }
@@ -315,20 +315,21 @@ fn weather_albedo(rgb: vec3<f32>, n: vec3<f32>, leaf: f32, cell: f32, open: f32,
     }
     let wet = g.weather.w * open * (1.0 - g.wx.y);
     if (wet > 0.001) {
-        // Puddles darken most: standing water over the ground reads as a deeper, glassy patch.
-        let k = wet * (max(n.y, 0.0) * 0.30 + (1.0 - abs(n.y)) * 0.10) * (1.0 - leaf * 0.4) + pud_raw * 0.22 * open;
+        let k = wet * (max(n.y, 0.0) * 0.30 + (1.0 - abs(n.y)) * 0.10) * (1.0 - leaf * 0.4);
         c = c * (1.0 - k);
         // A wet surface is a little more saturated.
         let lum = dot(c, vec3<f32>(0.3, 0.55, 0.15));
         c = mix(c, mix(vec3<f32>(lum), c, 1.15), wet * 0.5);
     }
+    // Puddles darken most: standing water over the ground reads as a deeper, glassy patch. They outlast the wet look.
+    if (pud_raw > 0.0) { c = c * (1.0 - pud_raw * 0.38 * open); }
     return c;
 }
 // Puddles: low spots on open tops gather water once the ground is soaked, and mirror the sky (with rain rings while
 // it rains). Everywhere wet gets a faint sheen toward the sky.
 fn wet_sheen(n: vec3<f32>, open: f32, leaf: f32, world: vec3<f32>, pud_raw: f32) -> vec3<f32> {
     let wet = g.weather.w * open * (1.0 - g.wx.y);
-    if (wet <= 0.01 || n.y < 0.5 || g.cam.w > 0.5) { return vec3<f32>(0.0); }
+    if ((wet <= 0.01 && pud_raw <= 0.0) || n.y < 0.5 || g.cam.w > 0.5) { return vec3<f32>(0.0); }
     let v = normalize(world - g.cam.xyz);
     let r = reflect(v, n);
     let fres = pow(1.0 - max(dot(-v, n), 0.0), 4.0);
@@ -337,15 +338,21 @@ fn wet_sheen(n: vec3<f32>, open: f32, leaf: f32, world: vec3<f32>, pud_raw: f32)
     var ring = 0.0;
     if (pud > 0.0 && g.weather.x > 0.02) { ring = rain_rings(world.xz, g.sky_time.z) * g.weather.x; }
     let sheen = wet * (0.015 + 0.16 * fres) * (1.0 - leaf * 0.6);
-    return sky * (sheen + pud * (0.05 + 0.28 * fres)) + vec3<f32>(0.85, 0.88, 1.0) * ring * 0.08 * pud;
+    // A puddle is a little mirror: it takes the sky and, for a blink, the lightning; a still one holds a soft glint.
+    let flash = vec3<f32>(0.55, 0.56, 0.80) * g.wx.z * 0.35 * pud;
+    return sky * (sheen + pud * (0.18 + 0.45 * fres)) + vec3<f32>(0.85, 0.88, 1.0) * ring * 0.08 * pud + flash;
 }
-// How much standing water lies on this face, 0 to 1: upward faces only, once the ground is soaked. The shapes are a
-// slow value noise on the block grid, snapped to the 1/16 pixel grid like the block art.
+// How much standing water lies on this face, 0 to 1: flat upward faces only. Puddles gather where a slow noise on the
+// block grid runs high, in two scales so the edges are ragged, and spread as the level (g.wx2.w) rises. Their shape is
+// snapped to the 1/16 pixel grid like the block art and they have a hard edge, never a soft blur.
 fn puddle(world: vec3<f32>, n: vec3<f32>, leaf: f32) -> f32 {
-    let wet = g.weather.w * (1.0 - g.wx.y);
-    if (wet <= 0.5 || n.y < 0.5) { return 0.0; }
+    let lvl = g.wx2.w * (1.0 - g.wx.y);
+    if (lvl <= 0.01 || n.y < 0.9) { return 0.0; }
     let px = floor(world.xz * 16.0) / 16.0;
-    return smoothstep(0.70, 0.75, avn(px * 0.23 + 3.7)) * smoothstep(0.55, 0.9, wet) * (1.0 - leaf);
+    let shape = avn(px * 0.23 + 3.7) * 0.8 + avn(px * 1.1 + 11.3) * 0.2;
+    // The cut-off falls from 0.82 (a few small pools) to 0.56 (wide ones) as the level rises.
+    let cut = 0.80 - 0.30 * lvl;
+    return step(cut, shape) * (1.0 - leaf);
 }
 // ---------------------------------------------------------------- connected ground
 // A solid top face where a higher-ranked ground block touches it carries a fringe word (`Vertex::fringe`, from

@@ -252,8 +252,11 @@ impl App {
         let mut cues = std::mem::take(&mut self.step_cues);
         cues.clear();
         self.ambience.update(&scene, &mut cues);
-        for near in self.weather.take_thunder() {
-            self.ambience.thunder(near, &scene, &mut cues);
+        for th in self.weather.take_thunder() {
+            // Where the bolt struck, against where the camera looks: -1 hard left to 1 hard right.
+            let rel = th.azimuth - self.player.yaw;
+            let pan = rel.sin().clamp(-1.0, 1.0) * 0.8;
+            self.ambience.thunder(th.near, pan, &scene, &mut cues);
         }
         let ambient = self.settings.ambient_gain();
         for cue in &cues {

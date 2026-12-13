@@ -43,6 +43,8 @@ struct Globals {
     weather: vec4<f32>,
     // x rainbow, y snow settled on tops, z lightning flash, w storm.
     wx: vec4<f32>,
+    // x lightning bolt azimuth, y bolt shape seed (0 none), z fog bank thickness, w puddle level (app/weather.rs).
+    wx2: vec4<f32>,
     // The rain height grid (rain_grid.rs): xy its corner column, z its side, w 1 once packed.
     rain_grid: vec4<f32>,
     // Each column's rain top: the top of its highest solid, leaf or water cell. 16 bits each, two to a u32: bit 14
@@ -282,7 +284,13 @@ fn sky_fog(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     // It is the sky colour, so it reads as haze. Higher ground and near ground stay clear, so the far view keeps its colour.
     let low = 1.0 - smoothstep(MIST_BASE + 4.0, MIST_BASE + 14.0, world.y);
     let mist = morning_light() * 0.14 * low * smoothstep(50.0, 160.0, dist);
-    return mix(lit, sky_color(normalize(dir)), 1.0 - (1.0 - fog) * (1.0 - mist));
+    var fogged = mix(lit, sky_color(normalize(dir)), 1.0 - (1.0 - fog) * (1.0 - mist));
+    // Morning fog banks (weather.rs `fog`): a few steps along the ray through low, patchy cloud-of-mist.
+    if (g.wx2.z > 0.001) {
+        let b = fog_bank(g.cam.xyz, world, v / dist, dist);
+        fogged = mix(fogged, b.rgb, b.a);
+    }
+    return fogged;
 }
 
 // ---------------------------------------------------------------- night sky
@@ -657,6 +665,7 @@ fn sky_full(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
         col = col * (1.0 - v.a) + v.xyz;
     }
     col += rainbow(d);
+    if (g.wx2.y > 0.0) { col += lightning_bolt(d, px); }
     // A gentle shoulder so bright cores do not clip, then a floor that keeps the darkest sky off black.
     col = col / (1.0 + col * 0.18) * 1.1;
     // Half a step of 8-bit dither, so the long smooth gradients of the galaxy and aurora do not band.
@@ -842,4 +851,71 @@ fn leaf_motion(p: vec3<f32>) -> vec3<f32> {
         }
     }
     return o;
+}
+
+
+// ---------------------------------------------------------------- fog banks
+// Morning fog lies in sheets over low ground: a layer whose top wanders between about 54 and 84 blocks (so hills stand
+// out of it and valleys fill), broken into banks by a slow noise that drifts with the wind. `g.wx2.z` is how thick the
+// morning is. Returns (colour, amount) for the ray from `eye` to `world`. Four samples along the ray, only on foggy
+// mornings. The colour is the sky's own at the horizon, lifted toward a pale lavender and warmed toward a low sun,
+// never grey.
+const FOG_TOP_LO = 54.0;
+const FOG_TOP_HI = 84.0;
+const FOG_DEPTH = 12.0;
+const FOG_K = 0.045;
+fn fog_density(p: vec3<f32>, drift: vec2<f32>) -> f32 {
+    let q = p.xz * 0.0045 + drift;
+    let top = FOG_TOP_LO + (FOG_TOP_HI - FOG_TOP_LO) * avn(q * 0.55 + vec2<f32>(5.1, 1.7));
+    let cover = smoothstep(0.30, 0.62, avn(q) * 0.7 + avn(q * 2.7 + vec2<f32>(9.3, 4.4)) * 0.3);
+    return cover * (1.0 - smoothstep(top - FOG_DEPTH, top + 3.0, p.y));
+}
+fn fog_bank(eye: vec3<f32>, world: vec3<f32>, dir: vec3<f32>, dist: f32) -> vec4<f32> {
+    let reach = min(dist, 260.0);
+    let drift = vec2<f32>(g.wind.x, g.wind.y) * g.sky_time.z * 0.00006 * (0.6 + g.wind.z);
+    var od = 0.0;
+    let h = reach / 4.0;
+    for (var i = 0; i < 4; i++) {
+        let p = eye + dir * (h * (f32(i) + 0.5));
+        od += fog_density(p, drift) * h;
+    }
+    let amount = (1.0 - exp(-od * FOG_K * g.wx2.z)) * (1.0 - smoothstep(0.0, 0.5, g.weather.x));
+    let day = daylight();
+    let hd = normalize(vec3<f32>(dir.x, 0.05, dir.z));
+    var col = mix(sky_color(hd), vec3<f32>(0.80, 0.76, 0.90), 0.45) * mix(0.42, 1.0, day);
+    // A low sun lights the bank from behind: warm gold toward it.
+    col += vec3<f32>(1.0, 0.70, 0.45) * 0.30 * low_light() * pow(max(dot(hd, normalize(vec3<f32>(g.sky_sun.x, 0.0, g.sky_sun.z))), 0.0), 3.0);
+    return vec4<f32>(col, amount);
+}
+
+// ---------------------------------------------------------------- lightning bolt
+// A forked bolt hanging from the cloud base to the horizon at azimuth `g.wx2.x`, shaped by the seed `g.wx2.y` (0: no
+// bolt). Drawn in the sky, so hills and trees in front hide its foot. Brightness follows the flash (`g.wx.z`), so the
+// bolt flickers with the sky. `px` is pixels per radian, so the line is never thinner than a pixel.
+fn bolt_sway(e: f32, seed: f32) -> f32 {
+    return (avn(vec2<f32>(e * 7.0 + seed, seed * 1.7)) - 0.5) * 0.16 + (avn(vec2<f32>(e * 23.0 + seed * 3.1, 2.0)) - 0.5) * 0.05;
+}
+fn lightning_bolt(d: vec3<f32>, px: f32) -> vec3<f32> {
+    let seed = g.wx2.y;
+    let fl = smoothstep(0.30, 0.75, g.wx.z);
+    if (seed <= 0.0 || fl <= 0.0 || d.y <= 0.0) { return vec3<f32>(0.0); }
+    let e = asin(clamp(d.y, 0.0, 1.0));
+    let top = 0.62 + 0.18 * fract(seed * 0.37);
+    if (e > top) { return vec3<f32>(0.0); }
+    let a = atan2(d.z, d.x);
+    let lean = 0.10 * (fract(seed * 0.61) - 0.5);
+    // Main stroke, and a fork that leaves it a third of the way up and leans the other way.
+    var da = a - g.wx2.x - bolt_sway(e, seed) - lean * e;
+    da = (fract(da / TAU + 0.5) - 0.5) * TAU;
+    let fork_from = 0.18 + 0.12 * fract(seed * 0.83);
+    var da2 = a - g.wx2.x - bolt_sway(fork_from, seed) - lean * fork_from - (e - fork_from) * 0.55 - bolt_sway(e, seed + 7.0) * 0.6;
+    da2 = (fract(da2 / TAU + 0.5) - 0.5) * TAU;
+    let wid = max(0.007, 1.2 / px);
+    let c = cos(e);
+    let main = exp(-pow(abs(da) * c / wid, 2.0));
+    let fork = exp(-pow(abs(da2) * c / (wid * 0.7), 2.0)) * step(fork_from, e) * (1.0 - smoothstep(top * 0.55, top * 0.8, e));
+    let glow = exp(-abs(da) * c / (wid * 7.0)) * 0.18;
+    // Thinner and dimmer toward the cloud: the stroke fades into the base over its top fifth.
+    let fade = 1.0 - smoothstep(top * 0.8, top, e);
+    return vec3<f32>(0.86, 0.88, 1.0) * (main + fork * 0.7 + glow) * fade * fl * 2.0;
 }

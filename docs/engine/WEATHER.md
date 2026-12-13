@@ -1,6 +1,6 @@
 # Weather
 
-Rain, snow, cloud, wind, wet ground, rainbows and storms. Added 12 Dec 2026.
+Rain, snow, cloud, wind, wet ground, rainbows, storms, morning fog banks, lightning bolts and puddles. Added 12 Dec 2026; fog banks, bolts and puddles 13 Dec.
 
 ## Where it lives
 
@@ -34,3 +34,24 @@ packed) and `rain_top` (288 `vec4<u32>`). The wind is the shared `wind` slot (di
 - A column whose chunks have not arrived counts as open sky until they do.
 - The rain grid is packed when the camera crosses a 4-block step or a chunk under it arrives; an edit repacks it
   through the chunk's new bits.
+
+## Fog banks, bolts, puddles (13 Dec)
+
+- **Fog banks.** `terrane_core::weather::fog_at` (inside `sample`, `Sample::fog`): each day draws whether the dawn brings
+  banks (`Climate::fog_chance`, per season: misty autumn and spring, rare in summer) and how thick. They gather from
+  about 3:30, peak 6:00 to 8:30, are gone by 11:30, and rain or a gale clears them. The app eases `fog` over 40 s and
+  sends it as `wx2.z`. `atmosphere.wgsl` `fog_bank` (called from the end of `sky_fog`, only when `wx2.z > 0`) marches
+  four steps along the ray through a layer whose top wanders between about 54 and 84 blocks, broken into patches by a
+  slow noise that drifts with the wind. So valleys, shores and rivers fill and hills stand out. The colour is the
+  sky's horizon lifted toward lavender, warmed toward a low sun. Shared by everything that calls `sky_fog`.
+- **Lightning bolt.** A strike near enough to see (`near > 0.25`) draws a forked bolt in the sky (`lightning_bolt`
+  in `sky_full`, seed and azimuth in `wx2.x/y`), flickering with the flash, with a second stroke 0.10 to 0.18 s later.
+  Hills hide its foot. Thunder follows by distance (0.3 s close, about 4.5 s far) and comes with the strike's azimuth, so
+  the sound pans toward the side it struck (`Ambience::thunder(near, pan, ..)`).
+- **Puddles.** A separate level `wx2.w` fills while it rains hard on soaked ground (about a minute) and dries over
+  about twelve minutes (faster in sun), so puddles outlast the wet look. Flat tops only, two-scale noise snapped to the
+  1/16 grid, hard edges, spreading as the level rises; they mirror the sky, the lightning and the rain rings.
+- Toggles (`=off`): `TERRANE_FOG_BANKS`, `TERRANE_LIGHTNING` (flash without the bolt), `TERRANE_PUDDLES`.
+- Presets: `weather_fog`, `weather_fog_low` (inside a bank), `weather_puddles`, `weather_bolt`; `+wx=fog|puddles|bolt`.
+- Cost: nothing on a clear day (every branch is on a uniform). Fog is four noise taps per fragment on a foggy morning;
+  the bolt only while it shows. Not benched on a real GPU yet (lavapipe cannot tell the difference).
