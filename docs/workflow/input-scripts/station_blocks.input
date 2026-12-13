@@ -22,22 +22,22 @@ give orvale:hearth_cloak 1
 wait 10
 expect count anvil 1
 # 1. Place the anvil on the ground ahead, then face it.
-stand -6.6 55 0.5 -1.5708 -0.9
+stand 0.5 54 -14.5 1.5708 -0.9
 wait_ms 3000
 key tap Digit1
 wait 5
 click right
 wait_ms 2000
 # The aim only refreshes when the view moves, so put the view back to see the new block.
-stand -6.6 55 0.5 -1.5708 -0.9
+stand 0.5 54 -14.5 1.5708 -0.9
 wait_ms 2500
 expect aimed anvil
 shot station_1_anvil_block
 # Back up for a second picture that shows the whole anvil (the aim view above is a close-up of its top).
-stand -6.6 55 3.5 -1.5708 -0.35
+stand 0.5 54 -17.5 1.5708 -0.35
 wait_ms 2000
 shot station_1b_anvil_whole
-stand -6.6 55 0.5 -1.5708 -0.9
+stand 0.5 54 -14.5 1.5708 -0.9
 wait_ms 1500
 # 2. A right-click on it opens the Pack on the anvil face, with the mouse free.
 click right

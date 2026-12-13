@@ -15,3 +15,10 @@
 
 ## Next
 - Rerun the look pass; then banners and sugarcane shots.
+
+## Round 2 (rerun on cbcbbc36)
+- Runner: read `$p.Handle` after Start-Process so ExitCode is not empty; an empty code no longer reads as failure. Added hand_hold_sugarcane/paper, shore_band, waterline presets and the banner_menu script.
+- enchant_table_walk: `wait_settled` before the first shot (platform chunks meshed late, so far shots were sky) and stepped `stand` positions instead of a real walk (it crossed the 4.5 to 6 block book range in under a second, so all shots looked alike).
+- station_blocks and banner_menu moved from (-6.6, 55, 0.5), which sits beside a tall wall since the village rebuild, to open paving at (0.5, 54, -14.5) facing +z (the hud_full spot). menu_fit_* scripts still use the old spot; they passed, so left.
+- collections_milestones: 8 s wait so the Hearth Level-up banner is gone before the book opens.
+- Not verified: any of this on a GPU; the new anvil spot is a guess from hud_full's ground height.
