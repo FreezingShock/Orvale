@@ -51,3 +51,10 @@ chunk log, report `particles` lines, FAIL lines from `wait_settled`.
 - y 8 "fall-through": not a bug in the cloud reading. Third round runs on the third seed, whose column at x -19, z 4 only has a
   meshed chunk at y 0 to 15 (chunk log) and spawn is elsewhere; the player was dropped from y 62 into sea
   (sea level 47) and sank to the seabed. Not reproduced on seed 7. If a PC check wants certainty: log the block at the feet.
+
+## Memory log now shows the whole GPU (13 Dec)
+`TERRANE_MEM_LOG` lines end with `gpu_alloc_mb` (live allocations), `gpu_reserved_mb` (memory blocks the allocator holds, including
+free space inside them) and `gpu_top=` (the five largest allocation names in MiB, such as `chunk_pool`, `shadow`, `chunk_fringe`).
+It comes from wgpu's allocator report, so it exists on Vulkan and DX12 and is absent on Metal. Cloud sample (lavapipe, spawn loaded):
+alloc 527, reserved 832 MB. Reserved above allocated is memory freed buffers leave behind inside blocks: compare the two to the
+process private bytes on the PC to see where the missing ~2 GB sits.
