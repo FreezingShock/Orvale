@@ -2435,6 +2435,8 @@ impl App {
                         Kind::Sheep => orvale_core::creatures::look::fleece_rgb(fleece),
                         Kind::Zombie => [0x56, 0x64, 0x8C],
                         Kind::Skeleton => [0xE8, 0xE0, 0xCE],
+                        Kind::Hare => [0xA8, 0x84, 0x60],
+                        Kind::Deer => [0x9C, 0x70, 0x52],
                     };
                     self.character.break_burst(Vec3::from(at), rgb);
                 }
@@ -2455,12 +2457,16 @@ impl App {
                 Event::Call { kind, at } => {
                     use orvale_core::creatures::Kind;
                     use orvale_core::sound::Creature as C;
+                    // Hares stay quiet; deer share the sheep's calls until they get their own voice.
                     let c = match kind {
-                        Kind::Sheep => C::SheepCall,
-                        Kind::Zombie => C::ZombieGroan,
-                        Kind::Skeleton => C::SkeletonRattle,
+                        Kind::Sheep | Kind::Deer => Some(C::SheepCall),
+                        Kind::Zombie => Some(C::ZombieGroan),
+                        Kind::Skeleton => Some(C::SkeletonRattle),
+                        Kind::Hare => None,
                     };
-                    self.creature_sound(c, at);
+                    if let Some(c) = c {
+                        self.creature_sound(c, at);
+                    }
                 }
                 Event::Nock { at } => {
                     orvale_core::creatures::fx::nock_glint(&mut self.character.particles, at);
@@ -2752,17 +2758,32 @@ impl App {
             }
             return;
         }
-        if name == "mob_poses" {
+        if name == "mob_poses" || name == "mob_wild" {
             // The motion poses side by side: a sheep at a run, a zombie and a skeleton flinching, the bow kick, and both
             // hostiles halfway through their fall. (kind, across, hurt, shot, fleeing, dying)
-            let scene: &[(Kind, f32, f32, f32, bool, f32)] = &[
-                (Kind::Sheep, -5.0, 0.6, 0.0, true, 0.0),
-                (Kind::Zombie, -3.0, 1.0, 0.0, false, 0.0),
-                (Kind::Skeleton, -1.0, 0.0, 1.0, false, 0.0),
-                (Kind::Zombie, 1.2, 0.0, 0.0, false, 0.6),
-                (Kind::Skeleton, 3.6, 0.0, 0.0, false, 0.6),
-                (Kind::Sheep, 5.4, 0.0, 0.0, false, 0.6),
+            // `mob_wild`: hares and deer standing, bounding, hurt and fallen, with a sheep for scale.
+            let wild: &[(Kind, f32, f32, f32, bool, f32)] = &[
+                (Kind::Hare, -5.0, 0.0, 0.0, false, 0.0),
+                (Kind::Hare, -3.6, 0.0, 0.0, true, 0.0),
+                (Kind::Hare, -2.2, 0.7, 0.0, false, 0.0),
+                (Kind::Hare, -0.8, 0.0, 0.0, false, 0.6),
+                (Kind::Sheep, 0.6, 0.0, 0.0, false, 0.0),
+                (Kind::Deer, 2.6, 0.0, 0.0, false, 0.0),
+                (Kind::Deer, 5.0, 0.0, 0.0, true, 0.0),
+                (Kind::Deer, 7.4, 0.0, 0.0, false, 0.6),
             ];
+            let scene: &[(Kind, f32, f32, f32, bool, f32)] = if name == "mob_wild" {
+                wild
+            } else {
+                &[
+                    (Kind::Sheep, -5.0, 0.6, 0.0, true, 0.0),
+                    (Kind::Zombie, -3.0, 1.0, 0.0, false, 0.0),
+                    (Kind::Skeleton, -1.0, 0.0, 1.0, false, 0.0),
+                    (Kind::Zombie, 1.2, 0.0, 0.0, false, 0.6),
+                    (Kind::Skeleton, 3.6, 0.0, 0.0, false, 0.6),
+                    (Kind::Sheep, 5.4, 0.0, 0.0, false, 0.6),
+                ]
+            };
             for &(kind, across, hurt, shot, fleeing, dying) in scene {
                 let feet = floor_of(&self.collision, eye + fwd * 7.0 + right * across);
                 if let Some(id) = self.creatures.summon(kind, feet.to_array(), Fleece::Cream) {
@@ -2992,8 +3013,8 @@ impl App {
         use orvale_core::creatures::Kind;
         use orvale_core::sound::Creature as C;
         let sound = match (s.kind, s.killed) {
-            (Kind::Sheep, false) => C::SheepHurt,
-            (Kind::Sheep, true) => C::SheepDeath,
+            (Kind::Sheep | Kind::Hare | Kind::Deer, false) => C::SheepHurt,
+            (Kind::Sheep | Kind::Hare | Kind::Deer, true) => C::SheepDeath,
             (Kind::Zombie, false) => C::ZombieHurt,
             (Kind::Zombie, true) => C::ZombieDeath,
             (Kind::Skeleton, false) => C::SkeletonHurt,
@@ -3017,9 +3038,24 @@ impl App {
         if s.wool > 0 {
             self.drop_wool(s.at, s.wool);
         }
+        let meat = if s.kind == Kind::Deer {
+            "orvale:raw_venison"
+        } else {
+            "orvale:raw_rabbit"
+        };
+        for (key, n) in [
+            ("orvale:hide", s.hide),
+            ("orvale:antler", s.antler),
+            (meat, s.meat),
+        ] {
+            if n > 0 {
+                self.drop_item(s.at, key, n);
+            }
+        }
         {
             let health = match s.kind {
-                Kind::Sheep => 8,
+                Kind::Sheep | Kind::Hare => 8,
+                Kind::Deer => 12,
                 Kind::Zombie | Kind::Skeleton => 20,
             };
             let amount =
@@ -3124,9 +3160,13 @@ impl App {
 
     /// Puts `n` wool on the ground at `at` and counts it for the Wool Collection, as a block's drop is counted.
     fn drop_wool(&mut self, at: [f32; 3], n: u32) {
+        self.drop_item(at, "orvale:wool", n);
+    }
+
+    /// Puts `n` of the material `key` on the ground at `at` and counts it for its Collection, if it has one.
+    fn drop_item(&mut self, at: [f32; 3], key: &'static str, n: u32) {
         use orvale_core::gameplay::inventory::Stack;
         let now = self.started.elapsed().as_secs_f32();
-        let key = "orvale:wool";
         self.hud.spawn(
             Stack::Material { key, count: n },
             floor_of(&self.collision, Vec3::from(at)),

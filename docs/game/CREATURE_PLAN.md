@@ -1,6 +1,6 @@
 # Next creatures (proposal, 13 Dec 2026)
 
-Status: proposal, waiting on Nate. Mockup: `creature-plan/new_creatures.png` in the project files. Nothing here is built.
+Status: Hare and Deer built (13 Dec, see `CREATURES.md`); the Dune Scarab is parked at Nate's call. Mockup: `creature-plan/new_creatures.png` in the project files. Nothing here is built.
 
 | Creature | Biomes | Behaviour | Why |
 | --- | --- | --- | --- |
