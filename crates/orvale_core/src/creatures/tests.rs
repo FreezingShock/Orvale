@@ -846,7 +846,7 @@ fn a_players_arrow_rides_in_a_creature_then_drops_and_can_be_picked_up() {
     let mut body = c.get(id).unwrap().body.bounds();
     for _ in 0..60 {
         if let arrow::Flight::HitCreature(i) = a.step(&mut w, None, &[(id, body)]) {
-            a.stick_in(i, body);
+            a.stick_in(i, body, 0.0);
             break;
         }
     }
@@ -868,4 +868,19 @@ fn a_players_arrow_rides_in_a_creature_then_drops_and_can_be_picked_up() {
     }
     assert!(landed, "it reaches the ground and hits nothing on the way");
     assert!(a.pos[1] < 61.0 && a.on.is_none());
+}
+
+#[test]
+fn an_arrow_in_a_creature_turns_with_it() {
+    let mut w = Flat::meadow();
+    let body = [409.7, 61.0, 400.2, 410.3, 62.8, 400.8];
+    let mut a = players_arrow(2, [409.0, 62.0, 400.5], [1.0, 0.0, 0.0]);
+    a.stick_in(1, body, 0.0);
+    let before = a.pos;
+    assert_eq!(a.step(&mut w, None, &[(1, body)]), arrow::Flight::Riding);
+    a.turn_with(std::f32::consts::PI);
+    // Half a turn: it sticks out of the other side, pointing back.
+    let mid = 410.0;
+    assert!(((a.pos[0] - mid) + (before[0] - mid)).abs() < 1e-3);
+    assert!(a.dir()[0] < -0.9);
 }
