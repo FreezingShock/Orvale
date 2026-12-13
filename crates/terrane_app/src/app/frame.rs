@@ -690,7 +690,12 @@ impl App {
                         .unwrap_or(0)
                         & 15
                 });
-                o[3] = (fast | (diag << 1)) as f32;
+                // Bit 5: TERRANE_WATER_UNITE=off keeps the separate underwater colours (atmosphere.wgsl `water_unite`).
+                static UNITE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                let old = u32::from(*UNITE.get_or_init(|| {
+                    std::env::var("TERRANE_WATER_UNITE").as_deref() == Ok("off")
+                }));
+                o[3] = (fast | (diag << 1) | (old << 5)) as f32;
                 o
             },
             wind: packed.wind,

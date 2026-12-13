@@ -77,13 +77,10 @@ const SHADOW_GRID = 4.0;
 const SKY_DEPTH: f32 = 0.99999;
 
 // Water colour: what the water itself scatters, shallow (turquoise) to deep (blue), by the depth in blocks.
-const SHALLOW = vec3<f32>(0.30, 0.80, 0.80);
-const DEEP = vec3<f32>(0.06, 0.30, 0.58);
 // Low path only: slow fade, so the teal-to-blue gradient spans the sand's 6 to 10 blocks of depth.
 const DEPTH_FADE = 0.2;
 // High path: what a block of water takes out of the light from the bed, per channel. Low, so the water is clear:
 // a stepped bed shows through 6 to 8 blocks, turning turquoise, then blue.
-const ABSORB = vec3<f32>(0.20, 0.060, 0.048);
 // Caustic light on the bed, and how far it reaches down (per block).
 const CAUSTIC = 0.85;
 const CAUSTIC_FADE = 0.10;
@@ -372,8 +369,8 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
             }
         }
         // The light from the bed travels down and back up: the water takes red first, then green.
-        let trans = exp(-ABSORB * (thick + deep));
-        let body = mix(SHALLOW, DEEP, 1.0 - exp(-0.12 * deep)) * light * sh;
+        let trans = exp(-WATER_ABSORB * (thick + deep));
+        let body = mix(WATER_SHALLOW, WATER_DEEP, 1.0 - exp(-0.12 * deep)) * light * sh;
         c = bed_col * trans + body * (vec3<f32>(1.0) - trans);
         // A line where something stands in the water: the straight-down depth to it is less than CONTACT.
         let deep0 = in.world.y - b0.y;
@@ -386,7 +383,7 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         c = mix(c, sky_color(r), fres * 0.85);
     } else {
         let k = 1.0 - exp(-clamp(in.depth, 0.0, 15.0) * DEPTH_FADE);
-        c = mix(SHALLOW, DEEP, k) * light * sh;
+        c = mix(WATER_SHALLOW, WATER_DEEP, k) * light * sh;
         alpha = mix(0.5, 0.93, k);
     }
     // Glare: every quarter-block cell tilts its normal a little, by a hash that drifts over time. Only

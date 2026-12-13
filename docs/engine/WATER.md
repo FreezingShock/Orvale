@@ -43,7 +43,10 @@ How water is meshed and drawn. Code: `terrane_core/src/mesh.rs` (`water_quads`, 
   or tree), thinning with the current and with distance (gone by 60 blocks). The old bead particles on water are no
   longer thrown. Dry weather costs one uniform branch. `TERRANE_WATER_RAIN=off` brings the beads back (`Params.lens.z`).
 - **One palette.** `WATER_PALE` and `WATER_FOAM` (atmosphere.wgsl) are the tints for streaks, cascades, foam, rain rings
-  and the wet lens, so they read as one water. Body colour (surface) and fog (underwater) are still separate constants.
+  and the wet lens, so they read as one water. The body colour (`WATER_SHALLOW`, `WATER_DEEP`, `WATER_ABSORB`) is one set: the surface shows it as is, and underwater
+  fog is the same water from inside (deep and fog colours = 0.6 x the palette, extinction = 0.4 x `WATER_ABSORB`).
+  Crossing the surface changes the light, not the water. `TERRANE_WATER_UNITE=off` (globals `grid.w` bit 5) gives back
+  the old separate underwater constants; the largest change measured is 23/255 on one channel (lavapipe).
 
 ## Flowing water and buckets
 
