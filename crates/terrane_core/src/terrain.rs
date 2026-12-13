@@ -710,6 +710,10 @@ pub fn seal_bank(c: &mut Column, beside: [Surface; 4]) {
         c.height -= 1;
         c.low = c.height;
         c.top = Block::Sand;
+        // An islet top sunk under the sea is the sea's own ground (a narrow spring at the sea's level left some).
+        if islet {
+            c.biome = Biome::Ocean;
+        }
         return;
     }
     // A dry column with the same water on two opposite sides, at most two blocks over it, is a one-wide strip between
