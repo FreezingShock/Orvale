@@ -18,7 +18,7 @@ pub(super) fn clear_way(
     if ok(dir) {
         return dir;
     }
-    let side = if c.id % 2 == 0 { 1.0 } else { -1.0 };
+    let side = if c.id.is_multiple_of(2) { 1.0 } else { -1.0 };
     for a in [0.8, -0.8, 1.6, -1.6, 2.6, -2.6] {
         let d = rotate(dir, a * side);
         if ok(d) {

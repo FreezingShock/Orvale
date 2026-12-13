@@ -38,6 +38,7 @@ pub fn cooldown(sound: Sound) -> f32 {
         | Sound::Petals
         | Sound::Wade
         | Sound::Puddle
+        | Sound::Reeds
         | Sound::Jingle => 0.09,
         Sound::Whoosh => 0.15,
         // A spreading spill lands cell after cell; a splash a fifth of a second is plenty.
@@ -167,7 +168,7 @@ mod tests {
     use super::super::{Matter, Surface};
     use super::*;
 
-    const MATERIALS: [Matter; 14] = Matter::ALL;
+    const MATERIALS: [Matter; 15] = Matter::ALL;
 
     /// A mix of requests from a fixed pattern (no random crate), spread over every sound kind and key.
     fn sound_for(i: u64) -> Sound {
@@ -256,10 +257,10 @@ mod tests {
     fn a_request_that_waits_too_long_is_dropped_not_played_late() {
         let mut lim: Limiter<f32> = Limiter::new();
         let mut played = Vec::new();
-        // Fill every voice with a different sound at time 0: 14 placed, 14 broken and 4 struck blocks is 32 keys.
+        // Fill every voice with a different sound at time 0: 15 placed, 15 broken and 2 struck blocks is 32 keys.
         let mut fill: Vec<Sound> = MATERIALS.iter().map(|m| Sound::Place(*m)).collect();
         fill.extend(MATERIALS.iter().map(|m| Sound::Break(*m)));
-        fill.extend(MATERIALS.iter().take(4).map(|m| Sound::Hit(*m)));
+        fill.extend(MATERIALS.iter().take(2).map(|m| Sound::Hit(*m)));
         for s in &fill {
             lim.request(*s, 1.0, 0.0, &mut |s, g| played.push((s, g)));
         }

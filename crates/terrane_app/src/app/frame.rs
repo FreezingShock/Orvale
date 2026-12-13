@@ -474,6 +474,18 @@ impl App {
                             cell[2] as f32 + 0.5,
                         );
                         self.character.sprout(at, 10);
+                        // The meal scatters, and the plant answers with a small green pop. Field borrows only:
+                        // `gpu` holds `self` here.
+                        if self.capture.is_none() {
+                            for e in [
+                                orvale_core::sound::Event::BoneMeal,
+                                orvale_core::sound::Event::Sprout,
+                            ] {
+                                let sound = orvale_core::sound::sound_for(e);
+                                let gain = self.settings.gain_for(sound.category());
+                                self.audio.play(sound, gain);
+                            }
+                        }
                     }
                 }
                 Ok(Msg::Broke(block, cell)) => {
@@ -984,7 +996,7 @@ impl App {
     pub(super) fn camera_eye(&self) -> Vec3 {
         if self.title_showing() {
             let plaza = &self.terrain.plan.landmarks[0];
-            let ground = plaza.ground as f32;
+            let ground = plaza.ground;
             let (x, z) = (plaza.x as f32 + TITLE_EYE_XZ, plaza.z as f32 + TITLE_EYE_XZ);
             Vec3::new(x, ground + TITLE_EYE_HEIGHT, z)
         } else if let Some(v) = &self.rest_view {
@@ -3155,10 +3167,14 @@ impl App {
         let knock = self.creatures.get(id).map_or(flat, |c| {
             feel::knock(on, flat, c.kind, hit.amount, c.kind.def().health)
         });
+        let spear = self.held_class() == orvale_core::combat_moves::Class::Spear;
         if let Some(s) = self.creatures.hit(id, hit.amount, feet, hit.crit, knock) {
             self.character
                 .attack
                 .hit_stop(feel::melee_stop(on, s.crit, s.killed));
+            if spear {
+                self.creature_sound(orvale_core::sound::Creature::SpearHit, s.at);
+            }
             self.on_struck(s);
         }
     }
@@ -3429,7 +3445,7 @@ impl App {
             // A hostile now and then drops an XP bottle (about one kill in twelve).
             let roll = (at.x.to_bits() ^ at.z.to_bits().rotate_left(11) ^ now.to_bits())
                 .wrapping_mul(2_654_435_761);
-            if s.kind != Kind::Sheep && roll % 12 == 0 {
+            if s.kind != Kind::Sheep && roll.is_multiple_of(12) {
                 self.hud.spawn(
                     orvale_core::gameplay::inventory::Stack::Material {
                         key: "orvale:xp_bottle",
@@ -3608,7 +3624,7 @@ impl App {
             .iter()
             .map(|s| crate::crowd::Figure {
                 model: s.look.index(),
-                pose: s.pose.clone(),
+                pose: s.pose,
                 feet: Vec3::from(s.feet),
                 flash: s.flash,
                 radius: if s.look.kind.hostile() { 0.4 } else { 0.55 },

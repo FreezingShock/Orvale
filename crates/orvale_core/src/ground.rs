@@ -145,6 +145,9 @@ impl PlantContent for GroundPlants {
         if let Some(cactus) = crate::cactus::prop(block, x, y, z, near(0, 1, 0)) {
             return Some(cactus);
         }
+        if let Some(cane) = crate::sugarcane::prop(block, x, y, z, near(0, 1, 0)) {
+            return Some(cane);
+        }
         if let Some(sign) = crate::signs::prop(block, x, y, z) {
             return Some(sign);
         }
@@ -210,6 +213,8 @@ pub fn mark_prop_blocks() {
     crate::logs::register();
     // The desert grows cacti from the cactus block.
     crate::cactus::register();
+    // Shores grow sugarcane from the sugarcane block.
+    crate::sugarcane::register();
 }
 
 #[cfg(test)]

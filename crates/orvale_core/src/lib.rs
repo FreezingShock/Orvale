@@ -20,6 +20,7 @@ pub mod calendar;
 pub mod carpentry;
 pub mod carpets;
 pub mod catalog;
+pub mod sugarcane;
 pub use orvale_shell::changelog;
 pub mod character;
 pub mod character_fx;

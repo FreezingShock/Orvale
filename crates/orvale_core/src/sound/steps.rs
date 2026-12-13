@@ -9,7 +9,7 @@
 //! with a step, a jump in mid-air whooshes, and a slide scrapes along the surface.
 //!
 //! This is pure: no clock, no device, no randomness. The same frames give the same cues.
-use super::{brushes, is_water, landed, stepped, surface_of, Sound};
+use super::{brushes, is_reeds, is_water, landed, stepped, surface_of, Sound};
 use terrane_core::block::BlockId;
 use terrane_core::player::{
     EV_AIR_JUMP, EV_JUMP, EV_LAND, EV_MANTLE, EV_SLIDE_START, SPRINT_SPEED, WALK_SPEED,
@@ -233,7 +233,9 @@ impl Footsteps {
     fn layers(&self, g: &Gait, weight: f32, pan: f32, land: bool, out: &mut Vec<Cue>) {
         if brushes(g.at_feet) {
             // Fallen leaves and blossom have their own scuff; every other plant is a soft brush.
-            let sound = if super::is_litter(g.at_feet) {
+            let sound = if is_reeds(g.at_feet) {
+                Sound::Reeds
+            } else if super::is_litter(g.at_feet) {
                 Sound::Litter
             } else if super::is_petals(g.at_feet) {
                 Sound::Petals

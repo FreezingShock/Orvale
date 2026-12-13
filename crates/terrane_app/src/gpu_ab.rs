@@ -44,7 +44,7 @@ pub fn record_ui(name: &'static str, ms: f32) {
     let entry = map.entry(name).or_insert((0.0, 0));
     entry.0 += ms as f64;
     entry.1 += 1;
-    if entry.1 % 300 == 0 {
+    if entry.1.is_multiple_of(300) {
         eprintln!(
             "ui timing {name}: mean {:.3} ms over {} frames",
             entry.0 / entry.1 as f64,

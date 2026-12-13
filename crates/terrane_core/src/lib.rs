@@ -40,6 +40,7 @@ pub mod plan;
 pub mod player;
 pub mod png;
 pub mod ray;
+pub mod reeds;
 pub mod region;
 pub mod registry;
 pub mod rivernet;

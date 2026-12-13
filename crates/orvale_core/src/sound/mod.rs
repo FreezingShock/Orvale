@@ -30,7 +30,7 @@ use voices::Touch;
 
 pub use ambient::{scan, Ambience, Bed, Scene, Spot, Surround, WeatherScene};
 pub use creatures::Creature;
-pub use events::{sound_for, Event};
+pub use events::{craft_event, sound_for, Event};
 pub use steps::{Cue, Footsteps, Gait};
 pub use synth::RATE;
 pub use ui::Ui;
@@ -107,11 +107,13 @@ pub enum Matter {
     Metal,
     Cloth,
     Water,
+    /// Sugarcane and reeds: hollow stalks that snap crisply and knock together.
+    Reed,
 }
 
 impl Matter {
     /// Every matter, in the order of their keys.
-    pub const ALL: [Matter; 14] = [
+    pub const ALL: [Matter; 15] = [
         Matter::Stone,
         Matter::Ore,
         Matter::Wood,
@@ -126,6 +128,7 @@ impl Matter {
         Matter::Metal,
         Matter::Cloth,
         Matter::Water,
+        Matter::Reed,
     ];
 
     /// The catalogue word for this matter, as in `break_stone`.
@@ -145,6 +148,7 @@ impl Matter {
             Matter::Metal => "metal",
             Matter::Cloth => "cloth",
             Matter::Water => "water",
+            Matter::Reed => "reed",
         }
     }
 }
@@ -172,6 +176,8 @@ pub enum Sound {
     Petals,
     /// A foot moving through shallow water.
     Wade,
+    /// Legs pushing through sugarcane or reeds: stiff stalks knocking hollowly, and their leaves.
+    Reeds,
     /// A foot landing in a rain puddle: a light, flat slap and a few drops, smaller than wading.
     Puddle,
     /// Flowing water landing after a drop: `force` 0 for a spill off a ledge, 1 for a tall fall.
@@ -222,6 +228,7 @@ const K_SPLASH: usize = 107;
 const K_LITTER: usize = 108;
 const K_PETALS: usize = 109;
 const K_PUDDLE: usize = 110;
+const K_REEDS: usize = 111;
 const K_UI: usize = 112;
 const K_BED: usize = 160;
 const K_SPOT: usize = 172;
@@ -243,6 +250,7 @@ impl Sound {
             Sound::Litter => K_LITTER,
             Sound::Petals => K_PETALS,
             Sound::Puddle => K_PUDDLE,
+            Sound::Reeds => K_REEDS,
             Sound::Wade => K_WADE,
             Sound::Jingle => K_JINGLE,
             Sound::Whoosh => K_WHOOSH,
@@ -316,6 +324,7 @@ impl Sound {
             Sound::Litter => voices::litter(),
             Sound::Petals => voices::petals(),
             Sound::Puddle => voices::puddle(),
+            Sound::Reeds => voices::reeds(),
             Sound::Wade => voices::wade(),
             Sound::Splash { force } => voices::splash(force),
             Sound::Jingle => voices::jingle(),
@@ -401,6 +410,7 @@ pub fn clip(sound: Sound, seed: u64) -> Vec<f32> {
         Sound::Litter => (0.8, 1.0),
         Sound::Petals => (0.7, 1.0),
         Sound::Puddle => (0.7, 1.0),
+        Sound::Reeds => (0.8, 1.0),
         Sound::Wade => (0.6, 1.0),
         Sound::Jingle => (0.7, 1.0),
         Sound::Whoosh => (0.7, 1.0),
@@ -461,9 +471,22 @@ fn is_turf(name: &str) -> bool {
     name.contains("grass") || matches!(name, "forest_light" | "olive_light" | "pine_light")
 }
 
+/// True for sugarcane and reeds, by name.
+fn is_reed(name: &str) -> bool {
+    name.contains("cane") || name.contains("reed")
+}
+
+/// True when `block` is a sugarcane or reed stalk the legs push through: its step layer is `Reeds`, not `Brush`.
+pub fn is_reeds(block: BlockId) -> bool {
+    block != AIR && crate::blocks::def(block).is_some_and(|d| is_reed(base_name(d.name)))
+}
+
 /// True for wool, beds and carpet. Matched by name so the wool and bed blocks need no sound code of their own.
 fn is_cloth(name: &str) -> bool {
-    name.contains("wool") || name.contains("bed") || name.contains("carpet")
+    name.contains("wool")
+        || name.contains("bed")
+        || name.contains("carpet")
+        || name.contains("banner")
 }
 
 /// The surface a block gives under a foot. Named blocks take their own surface, and the rest follow their material.
@@ -512,6 +535,7 @@ pub fn matter_of(block: BlockId) -> Option<Matter> {
     }
     Some(match name {
         n if n.ends_with("_ore") => Matter::Ore,
+        n if is_reed(n) => Matter::Reed,
         n if n.contains("snow") => Matter::Snow,
         n if n.contains("gravel") || n == "pebble" => Matter::Gravel,
         "thatch" => Matter::Leaf,
@@ -565,7 +589,7 @@ const BUTTON_NAMES: [&str; 7] = [
 ];
 
 /// The body's own sounds, by catalogue name.
-const BODY_NAMES: [&str; 8] = [
+const BODY_NAMES: [&str; 9] = [
     "body_brush",
     "body_wade",
     "body_jingle",
@@ -574,6 +598,7 @@ const BODY_NAMES: [&str; 8] = [
     "body_litter",
     "body_petals",
     "body_puddle",
+    "body_reeds",
 ];
 
 /// The ambience, by catalogue name: beds in `Bed::ALL` order, then spots in `Spot::ALL` order.
@@ -675,6 +700,7 @@ impl Sound {
             Sound::Litter => BODY_NAMES[5],
             Sound::Petals => BODY_NAMES[6],
             Sound::Puddle => BODY_NAMES[7],
+            Sound::Reeds => BODY_NAMES[8],
             Sound::Wade => BODY_NAMES[1],
             Sound::Jingle => BODY_NAMES[2],
             Sound::Whoosh => BODY_NAMES[3],

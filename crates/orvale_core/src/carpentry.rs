@@ -751,7 +751,7 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     out.push((at(10, 1, 6), id("stone_brick")));
     out.push((at(10, 2, 6), id("stone_brick")));
     for k in 0..4 {
-        out.push((at(0 + k, 1, 3 + k), wall("polished_granite")));
+        out.push((at(k, 1, 3 + k), wall("polished_granite")));
     }
     out.push((at(5, 1, 3), wall("polished_andesite")));
     // A stair: slab, block, slab.
