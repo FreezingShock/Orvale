@@ -806,6 +806,7 @@ impl Generator {
                         | tree::Species::Birch
                         | tree::Species::Maple
                         | tree::Species::Acacia
+                        | tree::Species::Cherry
                 ) && rand(seed ^ salt::TREE_SMALL, gx, gz) < tree::small_share(c.tree_density)
                 {
                     species = tree::small_species(rand(seed ^ salt::TREE_SMALL_KIND, gx, gz));

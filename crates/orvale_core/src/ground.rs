@@ -26,9 +26,8 @@ pub static PLANTS: GroundPlants = GroundPlants;
 pub fn plant_block(sprite: &str) -> Option<BlockId> {
     let name = match sprite {
         "grass_tall" | "grass_tall_sparse" | "fern" | "bracken" | "reeds" => "tall_grass",
-        "grass_short" | "grass_short_sparse" | "grass_dry" | "grass_seed" | "leaf_pile" => {
-            "grass_tuft"
-        }
+        "grass_short" | "grass_short_sparse" | "grass_dry" | "grass_seed" | "leaf_pile"
+        | "cherry_petals" | "cherry_petals_2" | "maple_litter" => "grass_tuft",
         "daisy_white" | "buttercup" | "clover" | "yarrow" | "marigold" | "sunflower" => {
             "flower_yellow"
         }

@@ -69,10 +69,11 @@ enum Style {
     Round,
     Louver,
     Panels,
+    Blossom,
 }
 
 /// Per wood: base, light, dark, glass glint, style. In `DOORS` order.
-const LOOKS: [(&str, &str, &str, &str, Style); 8] = [
+const LOOKS: [(&str, &str, &str, &str, Style); 9] = [
     ("#b8894e", "#cfa468", "#8a6234", "#7fa9c4", Style::Panes),
     ("#d9cfae", "#ece4c8", "#a89f80", "#9fb7d6", Style::Arch),
     ("#4b3426", "#614633", "#2d1f17", "#a58cc8", Style::Panels),
@@ -81,6 +82,7 @@ const LOOKS: [(&str, &str, &str, &str, Style); 8] = [
     ("#c9733f", "#de8b52", "#954f2b", "#d9a45a", Style::Diamond),
     ("#7d8a52", "#97a468", "#58633a", "#8fb7a0", Style::Round),
     ("#d6b577", "#e8cc90", "#a8895a", "#6fb8b4", Style::Louver),
+    ("#eaa898", "#f6c4b4", "#b0706c", "#c79ac8", Style::Blossom),
 ];
 const IRON: Rgb = [58, 63, 85];
 const BRASS: Rgb = [232, 176, 74];
@@ -166,6 +168,15 @@ fn face(wood: usize) -> Face {
                 rect(&mut f, 3, y + 1, 12, y + 1, Some(dark));
             }
         }
+        Style::Blossom => {
+            // A five-petal flower cut through the upper half: four petals round a centre, the fifth on top.
+            win(&mut f, 6, 3, 9, 5);
+            win(&mut f, 3, 6, 6, 9);
+            win(&mut f, 9, 6, 12, 9);
+            win(&mut f, 4, 10, 7, 12);
+            win(&mut f, 8, 10, 11, 12);
+            rect(&mut f, 7, 7, 8, 8, Some(light));
+        }
         Style::Panels => {
             rect(&mut f, 3, 3, 12, 13, Some(dark));
             win(&mut f, 4, 4, 6, 12);
@@ -174,7 +185,7 @@ fn face(wood: usize) -> Face {
     }
     // The lower half: raised panels or planks.
     match style {
-        Style::Panels | Style::Panes | Style::Arch => {
+        Style::Panels | Style::Panes | Style::Arch | Style::Blossom => {
             rect(&mut f, 3, 19, 12, 29, Some(light));
             rect(&mut f, 4, 20, 11, 28, Some(base));
         }
@@ -518,7 +529,7 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
         door_id(wood, Door::new(edge, toward).unwrap().index())
     };
     // The eight woods in a row, facing south, each hung from the east.
-    for w in 0..8 {
+    for w in 0..crate::blocks::DOORS.len() {
         let id = door(w, Dir::North, Dir::East);
         let x = w as i32 * 2 - 8;
         out.push((at(x, 1, -4), id));

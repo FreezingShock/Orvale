@@ -449,8 +449,14 @@ fn worker(
         }
     }
     if carpentry {
-        let cells = if std::env::var("TERRANE_CARPENTRY_LAB").is_ok_and(|v| v == "stress") {
+        let mode = std::env::var("TERRANE_CARPENTRY_LAB").unwrap_or_default();
+        let cells = if mode == "stress" {
             orvale_core::carpentry::stress_cells()
+        } else if mode == "woods" {
+            orvale_core::carpentry::wood_showcase_cells(&[
+                ("maple_log", "maple_plank", "autumn_leaf", "maple"),
+                ("cherry_log", "cherry_plank", "gold_leaf", "cherry"),
+            ])
         } else {
             orvale_core::carpentry::lab_cells()
         };

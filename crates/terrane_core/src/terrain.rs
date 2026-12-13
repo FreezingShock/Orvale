@@ -124,9 +124,16 @@ pub fn grass_color(biome: Biome) -> [u8; 3] {
     match biome {
         Biome::Desert => DRY_GRASS,
         Biome::Autumn | Biome::Steppe => OLIVE_GRASS,
+        Biome::MapleSpruce => MAPLE_SPRUCE_GRASS,
+        Biome::Cherry => CHERRY_GRASS,
         _ => COLORS[grass_for(biome) as usize],
     }
 }
+
+/// The maple-spruce wood's grass: a cool sage between the pine and forest greens.
+pub const MAPLE_SPRUCE_GRASS: [u8; 3] = [70, 128, 80];
+/// The cherry grove's grass: a pale fresh spring green, lighter than the meadow.
+pub const CHERRY_GRASS: [u8; 3] = [138, 194, 104];
 
 /// The desert's grass colour: dry straw (the old desert ground colour).
 pub const DRY_GRASS: [u8; 3] = [214, 182, 98];
@@ -151,6 +158,8 @@ pub fn grass_for(biome: Biome) -> Block {
         Biome::Highland => Block::WornGrass,
         Biome::Marsh => Block::PineGrass,
         Biome::Steppe => Block::Grass,
+        Biome::MapleSpruce => Block::ForestGrass,
+        Biome::Cherry => Block::Grass,
     }
 }
 
@@ -170,6 +179,10 @@ pub enum Biome {
     Marsh,
     /// Dry open grass between meadow and desert: olive-tinted grass with sparse acacias.
     Steppe,
+    /// Cool mixed wood between the pine forest and the broadleaf forest: tall spruce among red maples.
+    MapleSpruce,
+    /// Rolling upland groves of blossom trees on pale spring grass, where meadow meets forest.
+    Cherry,
 }
 
 /// Raw land height before landmarks touch it. Continents, climate-shaped hills, ridged mountains and the rare
@@ -183,6 +196,51 @@ pub const CLIFF_SLOPE: i32 = 3;
 /// Desert sand holds steeper banks than grass does: only real cliffs show stone there, so the stepped benches stop
 /// leaving thin dark stone slivers in the sand (audit 12 Dec 2026).
 pub const DESERT_CLIFF_SLOPE: i32 = 5;
+
+/// Whether a column is cherry grove: temperate, between the meadow's and the forest's moisture, on rising ground off
+/// the valley floors, inside a slow patch field so groves come as a few hills' worth of blossom, not as a band.
+/// Reads only the column's own climate and the seed, so every chunk agrees.
+pub fn cherry_here(
+    seed: u64,
+    x: f32,
+    z: f32,
+    temp: f32,
+    moist: f32,
+    above: i32,
+    slope: i32,
+) -> bool {
+    if !(0.42..0.58).contains(&temp)
+        || !(0.37..0.54).contains(&moist)
+        || above < 6
+        || slope >= CLIFF_SLOPE
+    {
+        return false;
+    }
+    let patch = fbm(seed ^ salt::CHERRY_PATCH, x * 0.0028, z * 0.0028, 3);
+    // The climate window shrinks the patch at its edges, so a grove fades out where its climate does.
+    let fit = cherry_fit(temp, moist);
+    patch + 0.08 * fit > CHERRY_PATCH_AT
+}
+
+/// Patch field value above which a column is grove (with the climate fit added). Lower it for more groves.
+const CHERRY_PATCH_AT: f32 = 0.60;
+
+/// How well a climate suits blossom: 1 at the window's heart, 0 at its edge.
+fn cherry_fit(temp: f32, moist: f32) -> f32 {
+    ((1.0 - ((temp - 0.50) / 0.08).abs()) * (1.0 - ((moist - 0.455) / 0.085).abs())).max(0.0)
+}
+
+/// The soft share of cherry grass on a column, 0 to 1: the grove's patch field over a ramp a little wider than the
+/// biome's own edge, so the pale grass fades in round a grove instead of stopping at its last tree.
+pub fn cherry_weight(seed: u64, x: f32, z: f32, temp: f32, moist: f32, above: i32) -> f32 {
+    if !(0.42..0.58).contains(&temp) || !(0.37..0.54).contains(&moist) || above < 2 {
+        return 0.0;
+    }
+    let patch = fbm(seed ^ salt::CHERRY_PATCH, x * 0.0028, z * 0.0028, 3);
+    let v = patch + 0.08 * cherry_fit(temp, moist);
+    smoothstep(CHERRY_PATCH_AT - 0.06, CHERRY_PATCH_AT + 0.01, v)
+        * smoothstep(2.0, 6.0, above as f32)
+}
 
 pub fn base_height(seed: u64, x: f32, z: f32) -> f32 {
     let b = base_parts(seed, x, z);
@@ -1281,9 +1339,16 @@ impl Terrain {
             Biome::Meadow
         } else if above < 12 && moist > 0.52 && slope < 2 {
             Biome::Marsh
+        } else if cherry_here(seed, xf, zf, temp, moist, above, slope) {
+            Biome::Cherry
         } else if moist > 0.45 {
-            if temp < 0.40 {
+            // The maple-spruce belt sits on the warm edge of the pine forest. Its edges wander with a slow warp, so
+            // the belt widens and narrows instead of running as a stripe.
+            let warp = 0.03 * (fbm(seed ^ salt::MAPLE_BELT, xf * 0.004, zf * 0.004, 2) - 0.5) * 2.0;
+            if temp < 0.37 + warp {
                 Biome::PineForest
+            } else if temp < 0.46 + warp {
+                Biome::MapleSpruce
             } else if autumn {
                 Biome::Autumn
             } else {
@@ -1329,6 +1394,8 @@ impl Terrain {
                     | Biome::PineForest
                     | Biome::Marsh
                     | Biome::Steppe
+                    | Biome::MapleSpruce
+                    | Biome::Cherry
             )
         {
             // The path breaking up into coarse dirt reads as a wide brown band under green woods and meadow, so
@@ -1340,7 +1407,12 @@ impl Terrain {
                 Biome::Highland => Block::Gravel,
                 _ => Block::Dirt,
             }
-        } else if slope >= if biome == Biome::Desert { DESERT_CLIFF_SLOPE } else { CLIFF_SLOPE }
+        } else if slope
+            >= if biome == Biome::Desert {
+                DESERT_CLIFF_SLOPE
+            } else {
+                CLIFF_SLOPE
+            }
             && !(biome == Biome::Snow && slope < 5 && above > 30)
         {
             // A steep bank is stone at the shore, and stone or dark stone further up. Snow holds on the
@@ -1439,6 +1511,10 @@ impl Terrain {
                     // Autumn is patchier: open glades between thick woods.
                     Biome::Autumn => (0.20 + 0.65 * wood()) * rim * glade(),
                     Biome::PineForest => (0.80 + 0.15 * wood()) * rim * glade(),
+                    // Tall and close, with glades: the giant spruces need the room the glades leave.
+                    Biome::MapleSpruce => (0.62 + 0.30 * wood()) * rim * glade(),
+                    // Groves, not woods: blossom trees stand apart over open grass, thicker in the patch's heart.
+                    Biome::Cherry => 0.46 + 0.26 * grove() + 0.14 * copse(),
                     Biome::Meadow => {
                         (0.24 - 0.12 * open)
                             + 0.55 * grove()
@@ -1544,7 +1620,10 @@ impl Terrain {
                 cover = pal.coarse_dirt;
             } else if pal.forest_floor != 0
                 && matches!(top, Block::Grass | Block::ForestGrass | Block::PineGrass)
-                && matches!(biome, Biome::Forest | Biome::Autumn | Biome::PineForest)
+                && matches!(
+                    biome,
+                    Biome::Forest | Biome::Autumn | Biome::PineForest | Biome::MapleSpruce
+                )
                 && tree_density >= 0.5
                 && self.spawn_zone(xf, zf, 24.0) <= 0.0
                 && !self
@@ -1577,14 +1656,23 @@ impl Terrain {
         }
         // Soft weights from the same fields that pick the biome, so the grass color changes gradually.
         let wet = smoothstep(0.42, 0.48, moist);
-        let pine = 1.0 - smoothstep(0.36, 0.44, temp);
+        // The maple-spruce belt sits between pine and forest, on the same warped edges the biome uses.
+        let warp = if wet > 0.0 {
+            0.03 * (fbm(seed ^ salt::MAPLE_BELT, xf * 0.004, zf * 0.004, 2) - 0.5) * 2.0
+        } else {
+            0.0
+        };
+        let pine = 1.0 - smoothstep(0.34, 0.40, temp - warp);
+        let maple = (1.0 - pine) * (1.0 - smoothstep(0.43, 0.49, temp - warp));
         let aut = smoothstep(0.58, 0.68, autumn_f);
-        let autumn_w = wet * (1.0 - pine) * aut;
+        let broad = 1.0 - pine - maple;
+        let autumn_w = wet * broad * aut;
         let weights = [
             (Biome::Meadow, 1.0 - wet),
             (Biome::PineForest, wet * pine),
+            (Biome::MapleSpruce, wet * maple),
             (Biome::Autumn, autumn_w),
-            (Biome::Forest, wet * (1.0 - pine) * (1.0 - aut)),
+            (Biome::Forest, wet * broad * (1.0 - aut)),
         ];
         let mut mix = [0f32; 3];
         for (b, w) in weights {
@@ -1606,6 +1694,10 @@ impl Terrain {
             (Biome::Marsh, marsh),
             (Biome::Steppe, steppe),
             (Biome::Desert, desert),
+            (
+                Biome::Cherry,
+                cherry_weight(seed, xf, zf, temp, moist, above),
+            ),
         ] {
             let c = grass_color(b);
             for (m, &v) in mix.iter_mut().zip(c.iter()) {

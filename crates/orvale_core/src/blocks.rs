@@ -34,8 +34,8 @@ const BASE_DEFS: [BlockDef; 85] = [
     BlockDef::cube("leaf", [63, 154, 52], 0.6, Material::Leaf),
     BlockDef::cube("light_leaf", [111, 191, 74], 0.6, Material::Leaf),
     BlockDef::cube("pine_leaf", [31, 90, 51], 0.6, Material::Leaf),
-    BlockDef::cube("autumn_leaf", [217, 112, 42], 0.6, Material::Leaf),
-    BlockDef::cube("gold_leaf", [201, 161, 58], 0.6, Material::Leaf),
+    BlockDef::cube("autumn_leaf", [176, 52, 56], 0.6, Material::Leaf),
+    BlockDef::cube("gold_leaf", [252, 180, 186], 0.6, Material::Leaf),
     // The lantern is a model block (`models`): this id is its floor state, the one the item places. The other states
     // (hanging, four wall facings) are ids 80 to 84, at the end of the table.
     lantern("lantern"),
@@ -153,7 +153,7 @@ const BASE_DEFS: [BlockDef; 85] = [
 /// same colour, hardness, tool and material, and the same art (`block_art`, looked up by the base). Ground slabs
 /// (turf, soil, sand, snow, trails, rock) pave paths; the wood ones follow the planks. A bottom slab is the item: it
 /// is what the bag holds, what a break drops and what the creative menu lists. The top slab is its other state.
-pub const SLABS: [(&str, &str, &str); 27] = [
+pub const SLABS: [(&str, &str, &str); 28] = [
     ("plank", "plank_slab", "plank_slab_top"),
     ("birch_plank", "birch_plank_slab", "birch_plank_slab_top"),
     ("dark_plank", "dark_plank_slab", "dark_plank_slab_top"),
@@ -180,13 +180,14 @@ pub const SLABS: [(&str, &str, &str); 27] = [
     ("acacia_plank", "acacia_plank_slab", "acacia_plank_slab_top"),
     ("willow_plank", "willow_plank_slab", "willow_plank_slab_top"),
     ("palm_plank", "palm_plank_slab", "palm_plank_slab_top"),
+    ("cherry_plank", "cherry_plank_slab", "cherry_plank_slab_top"),
     ("tile", "tile_slab", "tile_slab_top"),
     ("thatch", "thatch_slab", "thatch_slab_top"),
 ];
 
 /// The fences: the plank each is made of, and the fence's name. A fence is one block id; the posts and rails it draws
 /// follow its neighbours (`carpentry`), so there is no id per connection.
-pub const FENCES: [(&str, &str); 8] = [
+pub const FENCES: [(&str, &str); 9] = [
     ("plank", "plank_fence"),
     ("birch_plank", "birch_plank_fence"),
     ("dark_plank", "dark_plank_fence"),
@@ -195,6 +196,7 @@ pub const FENCES: [(&str, &str); 8] = [
     ("acacia_plank", "acacia_plank_fence"),
     ("willow_plank", "willow_plank_fence"),
     ("palm_plank", "palm_plank_fence"),
+    ("cherry_plank", "cherry_plank_fence"),
 ];
 
 /// How many slabs and fences the first carpentry set had. They keep their ids; the species woods come after them.
@@ -203,7 +205,7 @@ const FIRST_FENCES: usize = 3;
 
 /// The woods of the other tree species: a log each (what the world grows, `tree::set_wood_id`) and its planks. Oak is
 /// `trunk` and `plank`, birch is `birch` and `birch_plank`, and dark oak is the village's `dark_plank`.
-pub const WOODS: [(&str, &str, [u8; 3], [u8; 3]); 5] = [
+pub const WOODS: [(&str, &str, [u8; 3], [u8; 3]); 6] = [
     ("spruce_log", "spruce_plank", [78, 58, 46], [150, 118, 82]),
     ("maple_log", "maple_plank", [112, 66, 50], [190, 112, 72]),
     (
@@ -214,12 +216,13 @@ pub const WOODS: [(&str, &str, [u8; 3], [u8; 3]); 5] = [
     ),
     ("willow_log", "willow_plank", [92, 90, 66], [186, 168, 112]),
     ("palm_log", "palm_plank", [136, 110, 78], [216, 178, 110]),
+    ("cherry_log", "cherry_plank", [100, 66, 84], [238, 172, 156]),
 ];
 
 /// The logs that lie along an axis: each log's base, then its `x` and `z` variants (`terrane_core::block::mark_axis_block`).
 /// The variants are new ids, after the carpentry set, so no existing id moves. A variant is the base block in every
 /// way but its grain, the one a log shows on its cut ends, and a break drops the base log (`terrane_core::block::unvariant`).
-pub const AXIS_LOGS: [(&str, &str, &str); 8] = [
+pub const AXIS_LOGS: [(&str, &str, &str); 9] = [
     ("trunk", "trunk_x", "trunk_z"),
     ("birch", "birch_x", "birch_z"),
     ("stripped_trunk", "stripped_trunk_x", "stripped_trunk_z"),
@@ -228,10 +231,11 @@ pub const AXIS_LOGS: [(&str, &str, &str); 8] = [
     ("acacia_log", "acacia_log_x", "acacia_log_z"),
     ("willow_log", "willow_log_x", "willow_log_z"),
     ("palm_log", "palm_log_x", "palm_log_z"),
+    ("cherry_log", "cherry_log_x", "cherry_log_z"),
 ];
 
-const WOOD_DEFS: [BlockDef; 10] = {
-    let mut out = [BlockDef::cube("spruce_log", [0; 3], 1.2, Material::Wood); 10];
+const WOOD_DEFS: [BlockDef; 12] = {
+    let mut out = [BlockDef::cube("spruce_log", [0; 3], 1.2, Material::Wood); 12];
     let mut i = 0;
     while i < WOODS.len() {
         out[i] = BlockDef::cube(WOODS[i].0, WOODS[i].2, 1.2, Material::Wood);
@@ -583,7 +587,7 @@ pub const BEDS: [(&str, [&str; 8]); 16] = [
 /// The stairs: 20 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
 /// times half (bottom, then top = upside down). The first state of each material is the item: a bag holds the south
 /// bottom stair, and a break drops it. The corner shape is not an id: it comes from the neighbours (`stairs`).
-pub const STAIR_BASES: [&str; 20] = [
+pub const STAIR_BASES: [&str; 21] = [
     "plank",
     "birch_plank",
     "dark_plank",
@@ -592,6 +596,7 @@ pub const STAIR_BASES: [&str; 20] = [
     "acacia_plank",
     "willow_plank",
     "palm_plank",
+    "cherry_plank",
     "cobble",
     "stone",
     "tile",
@@ -606,7 +611,7 @@ pub const STAIR_BASES: [&str; 20] = [
     "gravel",
 ];
 /// Stair block names, `STAIR_STATES` per material in the order of `STAIR_BASES`.
-const STAIR_NAMES: [&str; 160] = [
+const STAIR_NAMES: [&str; 168] = [
     "plank_stair_south",
     "plank_stair_south_top",
     "plank_stair_north",
@@ -671,6 +676,14 @@ const STAIR_NAMES: [&str; 160] = [
     "palm_plank_stair_east_top",
     "palm_plank_stair_west",
     "palm_plank_stair_west_top",
+    "cherry_plank_stair_south",
+    "cherry_plank_stair_south_top",
+    "cherry_plank_stair_north",
+    "cherry_plank_stair_north_top",
+    "cherry_plank_stair_east",
+    "cherry_plank_stair_east_top",
+    "cherry_plank_stair_west",
+    "cherry_plank_stair_west_top",
     "cobble_stair_south",
     "cobble_stair_south_top",
     "cobble_stair_north",
@@ -1040,7 +1053,7 @@ const fn fence_def(f: usize) -> BlockDef {
 
 /// Doors: one row per wood, the plank whose colour it takes and the eight shapes of a door (`terrane_core::door`). Shape 0
 /// is the base: the item, and what a broken door drops. Each shape is a block of its own, last of all.
-pub const DOORS: [(&str, [&str; 8]); 8] = [
+pub const DOORS: [(&str, [&str; 8]); 9] = [
     (
         "plank",
         [
@@ -1143,6 +1156,19 @@ pub const DOORS: [(&str, [&str; 8]); 8] = [
             "palm_door_5",
             "palm_door_6",
             "palm_door_7",
+        ],
+    ),
+    (
+        "cherry_plank",
+        [
+            "cherry_door",
+            "cherry_door_1",
+            "cherry_door_2",
+            "cherry_door_3",
+            "cherry_door_4",
+            "cherry_door_5",
+            "cherry_door_6",
+            "cherry_door_7",
         ],
     ),
 ];

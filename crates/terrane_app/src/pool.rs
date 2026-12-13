@@ -324,7 +324,6 @@ impl RangeAlloc {
     }
 }
 
-
 /// The culler record of one part (`kind`) of a chunk placed at vertex `first` of its page, with `pad` vertices
 /// skipped before an indexed leaf part. Shared by `insert` and the compaction step.
 #[allow(clippy::too_many_arguments)]
@@ -535,7 +534,9 @@ impl Pool {
         queue.submit([enc.finish()]);
         if moved > 0 {
             self.compacted += moved;
-            log_mark(&format!("pool compact: moved {moved} chunks out of page {src}"));
+            log_mark(&format!(
+                "pool compact: moved {moved} chunks out of page {src}"
+            ));
         }
         moved
     }

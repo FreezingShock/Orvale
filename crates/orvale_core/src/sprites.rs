@@ -788,6 +788,48 @@ fn leaf_pile() -> Vec<Voxel> {
     c.done()
 }
 
+/// Fallen blossom: flat four-petal flowers and loose petals lying on the grass, one voxel thick, in pale and deep pink.
+/// Several clusters per block, each petal a plus of five voxels, so the ground reads as strewn, not painted.
+fn cherry_petals(seed: u32) -> Vec<Voxel> {
+    const PALE: Rgb = [0xF6, 0xD2, 0xDE];
+    const MID: Rgb = [0xEC, 0xA8, 0xC2];
+    const DEEP: Rgb = [0xD8, 0x78, 0xA0];
+    let mut c = Canvas::new();
+    let cols = [PALE, MID, MID, DEEP];
+    let mut k = 0u32;
+    for (cx, cz) in [(2, 2), (6, 3), (3, 7), (7, 7), (5, 5), (1, 5), (8, 1)] {
+        k += 1;
+        let h = hash(cx as u32 * 13 + seed, cz as u32 * 7 + k);
+        if h % 5 == 0 {
+            continue;
+        }
+        let col = cols[(h % 4) as usize];
+        c.set(cx, 0, cz, if h % 3 == 0 { DEEP } else { PALE });
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            if (h >> (dx + 2 + dz * 3i32).unsigned_abs()) & 1 == 0 || h % 7 == 0 {
+                c.set(cx + dx, 0, cz + dz, col);
+            }
+        }
+    }
+    c.done()
+}
+
+/// Fallen maple leaves: a flat litter of red and crimson leaves with a few amber ones, one voxel thick.
+fn maple_litter() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    let cols = [RED, CRIMSON, RED, EMBER, CRIMSON];
+    for z in 0..10i32 {
+        for x in 0..10i32 {
+            let h = hash(x as u32 + 31, z as u32 * 3 + 5);
+            if h % 3 != 0 {
+                continue;
+            }
+            c.set(x, 0, z, cols[(h % 5) as usize]);
+        }
+    }
+    c.done()
+}
+
 fn pebbles() -> Vec<Voxel> {
     let mut c = Canvas::new();
     c.fill((1, 4), (0, 2), (4, 7), STONE);
@@ -1397,6 +1439,9 @@ pub fn all() -> Vec<Sprite> {
         s("pumpkin", Debris, pumpkin()),
         s("leaf_pile", Debris, leaf_pile()),
         s("pebbles", Debris, pebbles()),
+        s("cherry_petals", Debris, cherry_petals(1)),
+        s("cherry_petals_2", Debris, cherry_petals(7)),
+        s("maple_litter", Debris, maple_litter()),
         s("cairn_small", Debris, cairn_small()),
         s("stump", Debris, stump()),
         s("log_fallen", Debris, log_fallen()),

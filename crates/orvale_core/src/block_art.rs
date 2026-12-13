@@ -171,6 +171,8 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         "acacia_log" => log([128, 116, 106], [84, 74, 74], [208, 132, 84]),
         "willow_log" => log([98, 96, 70], [62, 62, 52], [196, 178, 120]),
         "palm_log" => log([140, 112, 80], [96, 74, 60], [226, 190, 122]),
+        // Cherry: dark plum bark (shade leans blue-purple, never black), pale rose heartwood on the cut ends.
+        "cherry_log" => log([100, 66, 84], [66, 44, 66], [226, 166, 158]),
         "spruce_plank" => {
             Art::same(P::Boards, [158, 124, 86], [104, 80, 58], [138, 106, 72]).seed(21)
         }
@@ -182,6 +184,9 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         }
         "willow_plank" => {
             Art::same(P::Boards, [190, 172, 116], [132, 118, 84], [172, 154, 100]).seed(29)
+        }
+        "cherry_plank" => {
+            Art::same(P::Boards, [238, 172, 156], [178, 110, 106], [224, 152, 140]).seed(33)
         }
         "palm_plank" => {
             Art::same(P::Boards, [222, 184, 114], [160, 124, 84], [204, 166, 98]).seed(31)
@@ -324,11 +329,13 @@ pub const GALLERY: &[&str] = &[
     "acacia_log",
     "willow_log",
     "palm_log",
+    "cherry_log",
     "spruce_plank",
     "maple_plank",
     "acacia_plank",
     "willow_plank",
     "palm_plank",
+    "cherry_plank",
     "coal_ore",
     "iron_ore",
     "gold_ore",
