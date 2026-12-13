@@ -43,9 +43,10 @@ fn trails_run_over_land_only() {
                 if near_lm || plan.trail_distance(x, z) > 0.6 {
                     continue;
                 }
-                let h = terrane_core::terrain::coarse_height(seed, x, z);
+                // The profile is built on the carved ground, so a walkable point is judged by its profile height.
+                let Some((_, h)) = plan.trail_ground(x, z) else { continue };
                 assert!(
-                    h >= SEA as f32 - 0.5,
+                    h > SEA as f32,
                     "seed {seed} route {a}-{b}: trail point ({x:.0}, {z:.0}) is under the sea (ground {h:.1})"
                 );
             }
