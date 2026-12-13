@@ -3,6 +3,12 @@
 > **Order of work: see `docs/game/PRIORITIES.md`** (decided by Nate, 10 Dec). The stable render and streaming gate comes
 > first, then entities, then underground. The top-5 ranking below is an older proposal and is superseded where they differ.
 
+> **Update 13 Dec 2026:** the entities step of the order of work has started. Landed that day: enchanting, leather armour and
+> spears, talismans and sigils, bottled dyes, stained glass, foxes, hares and deer, enemy levels by distance, the Bestiary,
+> Hearth Level (cap 100), banners, sign text, stone walls, music, graded rivers and waterfalls. See `VISION.md` "Built on
+> 13 Dec 2026". The stability gate (LOD seams, unloading) is still the first priority; graded rivers cost about 28% world
+> load on the PC, so perf work on them is open. G14 is partly fixed: VISION is current to 13 Dec.
+
 Status: **proposal, docs only.** Written 10 Dec 2026 for Nate. Nothing here is decided until Nate says so in a
 `VISION.md` line or a decision file. Each item says what it is, why it matters, what it depends on, and how we would know
 it worked.
