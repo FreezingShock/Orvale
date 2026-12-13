@@ -1480,16 +1480,16 @@ fn drop_unsupported(
     sent: &mut HashSet<ChunkPos>,
     cell: [i32; 3],
 ) -> Vec<(BlockId, [i32; 3])> {
-    let leaning = model::dependents(cell, |p| world.get_block(p[0], p[1], p[2]));
     let mut fell = Vec::new();
-    if let Some(door) = orvale_core::door_edits::fall(world, &mut |c| remesh(sent, c), cell) {
-        fell.push(door);
-    }
     // A cactus needs a cactus or ground below it: every one stacked above the broken cell falls and drops.
     for at in orvale_core::cactus::stacked_above(cell, &mut |x, y, z| world.get_block(x, y, z)) {
         world.set_block(at[0], at[1], at[2], AIR);
         remesh(sent, at);
         fell.push((orvale_core::cactus::id(), at));
+    }
+    let leaning = model::dependents(cell, |p| world.get_block(p[0], p[1], p[2]));
+    if let Some(door) = orvale_core::door_edits::fall(world, &mut |c| remesh(sent, c), cell) {
+        fell.push(door);
     }
     for (at, id) in leaning {
         let attach = model::info(id).map(|i| i.attach);
