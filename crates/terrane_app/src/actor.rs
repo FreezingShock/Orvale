@@ -155,11 +155,13 @@ impl Model {
                 ARM_L
                 | terrane_core::anim::LEG_L
                 | terrane_core::anim::FORE_L
-                | terrane_core::anim::SHIN_L => 1.0,
+                | terrane_core::anim::SHIN_L
+                | terrane_core::anim::EAR_L => 1.0,
                 ARM_R
                 | terrane_core::anim::LEG_R
                 | terrane_core::anim::FORE_R
-                | terrane_core::anim::SHIN_R => -1.0,
+                | terrane_core::anim::SHIN_R
+                | terrane_core::anim::EAR_R => -1.0,
                 _ => 0.0,
             };
             let r = Mat4::from_rotation_y(jt.twist)

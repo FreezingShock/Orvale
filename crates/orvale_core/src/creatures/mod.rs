@@ -39,6 +39,11 @@ use terrane_core::anim::Pose;
 use terrane_core::entity::{ray_box, Body, Drive, Ground, MAX_TICKS, TICK};
 use terrane_core::terrain::Biome;
 
+/// A herd-mate this close to a creature that bolts is startled too, and a flee with more than `ALARM_T` seconds left
+/// is what startles it.
+const ALARM_RANGE: f32 = 9.0;
+const ALARM_T: f32 = 2.4;
+
 /// Herds appear when their spot is this close to the player, in blocks (level distance).
 pub const SPAWN_RANGE: f32 = 56.0;
 /// Creatures further than this from the player leave the world.
@@ -938,6 +943,34 @@ impl Creatures {
                 c.body.landed_from = 0.0;
             }
         }
+        // A herd moves as one when it is scared: a member that has just bolted (a fresh, long flee) startles the
+        // herd-mates within `ALARM_RANGE`, who run from the same spot for a shorter spell (too short to alarm others in
+        // turn).
+        let alarms: Vec<((i32, i32), Kind, [f32; 3], [f32; 2])> = self
+            .list
+            .iter()
+            .filter(|c| c.alive() && !c.kind.hostile())
+            .filter_map(|c| match (c.herd, c.mind) {
+                (Some(h), Mind::Flee { t, from }) if t > ALARM_T => {
+                    Some((h, c.kind, c.body.feet, from))
+                }
+                _ => None,
+            })
+            .collect();
+        for (h, kind, at, from) in alarms {
+            for m in self.list.iter_mut().filter(|m| {
+                m.alive()
+                    && m.kind == kind
+                    && m.herd == Some(h)
+                    && !matches!(m.mind, Mind::Flee { .. })
+                    && (m.body.feet[0] - at[0]).hypot(m.body.feet[2] - at[2]) < ALARM_RANGE
+            }) {
+                m.mind = Mind::Flee {
+                    t: 1.2 + m.roll() * (ALARM_T - 1.4),
+                    from,
+                };
+            }
+        }
         // A hare a fox has pounced on bolts, away from the fox.
         for (id, from) in scares {
             if let Some(h) = self.list.iter_mut().find(|c| c.id == id && c.alive()) {
@@ -1698,6 +1731,12 @@ impl Creatures {
                     hurt: (1.0 - c.since_hit / FLINCH).clamp(0.0, 1.0),
                     shot: (1.0 - c.since_shot / SHOT_KICK).clamp(0.0, 1.0),
                     fleeing: matches!(c.mind, Mind::Flee { .. }),
+                    seed: (c.id.wrapping_mul(2654435761) >> 8 & 0xFFFF) as f32 / 65536.0,
+                    level: if c.kind.hostile() {
+                        f32::from(c.level - level::MIN) / f32::from(level::MAX - level::MIN)
+                    } else {
+                        0.0
+                    },
                     alert: matches!(
                         c.mind,
                         Mind::Hunt { .. } | Mind::Strike { .. } | Mind::Keep { .. }
