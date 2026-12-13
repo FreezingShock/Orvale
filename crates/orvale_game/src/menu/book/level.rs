@@ -32,6 +32,19 @@ impl Lv {
     }
 }
 
+/// The sprite keys of the emblems' glyphs, in `rules::EMBLEMS` order.
+const EMBLEM_KEYS: [&str; 10] = [
+    "glyph_E029",
+    "glyph_E02B",
+    "glyph_E021",
+    "glyph_E053",
+    "glyph_E020",
+    "glyph_E01C",
+    "glyph_E012",
+    "glyph_E067",
+    "glyph_E01A",
+    "glyph_E030",
+];
 const SLOT: f32 = 38.0;
 const STEP_X: f32 = 76.0;
 const TIP_BASE: usize = 400;
@@ -62,6 +75,12 @@ const KINDS: [(&str, &str, &str); 5] = [
         "Talismans bag room and Experience Bottles.",
     ),
 ];
+
+/// The top of content `h` tall, centred between the page's header and its Back and Close slots.
+fn mid(inner: Rect, h: f32) -> f32 {
+    let (a, b) = (inner.top() + HEAD_H + HEAD_GAP, inner.bottom() - FOOT_H);
+    a + ((b - a - h) / 2.0).max(2.0)
+}
 
 fn tip(
     sprite: &'static str,
@@ -114,7 +133,7 @@ pub fn home(
             *tips = Some((head_.icon, HEAD_ICON, t));
         }
     }
-    let top = inner.top() + HEAD_H + HEAD_GAP + 4.0;
+    let top = mid(inner, 84.0 + 8.0 + SLOT + 16.0);
     let w = (inner.width() - 40.0).min(380.0);
     let x = inner.center().x - w / 2.0;
     // The card: ring and level on the left; title, bar and next reward on the right.
@@ -162,15 +181,15 @@ pub fn home(
         title.rgb,
         1.0,
     );
-    // The emblems opened so far, small, to the right of the title.
-    let n = rules::emblems_at(h.level);
-    for i in 0..rules::EMBLEMS.len() {
-        let at = Pos2::new(
-            right - 9.0 - (rules::EMBLEMS.len() - 1 - i) as f32 * 16.0,
-            card.top() + 15.0,
+    // The emblem worn, to the right of the title (chosen on Level Rewards, Emblems).
+    if let Some(e) = rules::worn_emblem(profile.hearth.emblem, h.level) {
+        emblem(
+            &p,
+            Pos2::new(right - 9.0, card.top() + 15.0),
+            e,
+            title.rgb,
+            true,
         );
-        let on = i < n;
-        emblem(&p, at, i, title.rgb, on);
     }
     let bar_rect = Rect::from_min_max(
         Pos2::new(tx, card.top() + 28.0),
@@ -349,7 +368,7 @@ pub fn climb(
         None,
     );
     let per_row = 4usize;
-    let top = inner.top() + HEAD_H + HEAD_GAP + 4.0;
+    let top = mid(inner, 2.0 * SLOT + 64.0 + 6.0);
     let row_w = per_row as f32 * STEP_X;
     let x0 = inner.center().x - row_w / 2.0;
     for (i, g) in groups.iter().enumerate() {
@@ -465,8 +484,8 @@ pub fn group(
     let p = faded(ui.painter(), b);
     let w = (inner.width() - 40.0).min(380.0);
     let x = inner.center().x - w / 2.0;
-    let top = inner.top() + HEAD_H + HEAD_GAP + 6.0;
     let rows_h = g.tasks.len() as f32 * 34.0 + 34.0;
+    let top = mid(inner, rows_h);
     let card = Rect::from_min_size(Pos2::new(x, top + b.rise), Vec2::new(w, rows_h));
     plate::fill_bevel(&p, card, CUT, col(theme::SHADE, 0.9));
     plate::stroke_bevel(&p, card, CUT, col(theme::RULE, 1.0));
@@ -555,7 +574,7 @@ pub fn rewards_home(
         rp,
         None,
     );
-    let top = inner.top() + HEAD_H + HEAD_GAP + 14.0;
+    let top = mid(inner, SLOT + 26.0);
     let row_w = KINDS.len() as f32 * STEP_X;
     let x0 = inner.center().x - row_w / 2.0;
     for (i, (name, sprite_key, blurb)) in KINDS.iter().enumerate() {
@@ -735,6 +754,7 @@ pub fn kind(
     index: u8,
     rp: f32,
     nav: &mut Nav,
+    tips: &mut Tips,
 ) {
     let level = profile.hearth.level.max(hub::hearth_level(profile).level);
     let (name, sprite_key, blurb) = KINDS[(index as usize).min(KINDS.len() - 1)];
@@ -750,16 +770,20 @@ pub fn kind(
         rp,
         None,
     );
+    if index == 2 {
+        emblem_grid(ui, inner, book, profile, level, blurb, &cas, nav, tips);
+        return;
+    }
     let rows = rows_of(index);
     let b = cas.at(1);
     let p = faded(ui.painter(), b);
     let w = (inner.width() - 40.0).min(400.0);
     let x = inner.center().x - w / 2.0;
-    let top = inner.top() + HEAD_H + HEAD_GAP + 6.0;
-    // Long lists (titles, emblems) run in two columns so they fit above the Back and Close slots.
+    // Long lists (titles) run in two columns so they fit above the Back and Close slots.
     let cols = if rows.len() > 7 { 2 } else { 1 };
     let per_col = rows.len().div_ceil(cols);
     let row_h = 17.0;
+    let top = mid(inner, 30.0 + per_col as f32 * row_h + 4.0);
     let card = Rect::from_min_size(
         Pos2::new(x, top + b.rise),
         Vec2::new(w, 30.0 + per_col as f32 * row_h + 4.0),
@@ -962,4 +986,110 @@ pub fn emblem(p: &Painter, c: Pos2, kind: usize, ink: Rgb, on: bool) {
         lerp(ink, theme::SHADE, 0.6)
     };
     terrane_app::menu::sprite::draw_mono_centred(p, orvale_core::glyphs::glyph(code), tint, c, 1.0);
+}
+
+/// The Emblems page: the ten emblems as slots. A click on an open one wears it (it shows beside your title); the
+/// worn one has a cream edge.
+#[allow(clippy::too_many_arguments)]
+fn emblem_grid(
+    ui: &mut Ui,
+    inner: Rect,
+    book: &Book,
+    profile: &Profile,
+    level: u32,
+    blurb: &str,
+    cas: &Cascade,
+    nav: &mut Nav,
+    tips: &mut Tips,
+) {
+    let worn = rules::worn_emblem(profile.hearth.emblem, level);
+    let ink = rules::title_of(level).rgb;
+    let (s, pitch_x, pitch_y) = (36.0, 66.0, 62.0);
+    let top = mid(inner, 2.0 * pitch_y - 8.0 + 16.0);
+    let x0 = inner.center().x - (5.0 * pitch_x - (pitch_x - s)) / 2.0;
+    let p0 = ui.painter().clone();
+    plate::text(
+        &p0,
+        Pos2::new(inner.center().x, top - 6.0),
+        Align2::CENTER_CENTER,
+        blurb,
+        body_font(11.5),
+        theme::FAINT,
+        1.0,
+    );
+    for (i, (name, at_level, _)) in rules::EMBLEMS.iter().enumerate() {
+        let b = cas.at(1 + i.min(3));
+        let p = faded(ui.painter(), b);
+        let open = level >= *at_level;
+        let rect = Rect::from_min_size(
+            Pos2::new(
+                x0 + (i % 5) as f32 * pitch_x,
+                top + 6.0 + (i / 5) as f32 * pitch_y + b.rise,
+            ),
+            Vec2::splat(s),
+        );
+        let (resp, hot, on) = hover(
+            ui,
+            Id::unique(("hearth_emblem", i)),
+            rect,
+            book.tip == Some(TIP_BASE + i),
+        );
+        let state = if open { LEVEL_DONE } else { LEVEL_LOCKED };
+        let face = raised(
+            &p,
+            rect,
+            Look {
+                hot,
+                press: resp.is_pointer_button_down_on(),
+                gold: open,
+                warm: open,
+                locked: !open,
+                status: Some(state),
+                small: true,
+                ..Look::default()
+            },
+        );
+        emblem(&p, face.center(), i, ink, open);
+        if !open {
+            lock(&p, Pos2::new(face.right() - 6.0, face.top() + 6.0));
+        }
+        if worn == Some(i) {
+            plate::stroke_bevel(&p, face.expand(2.5), 6.0, col(theme::CREAM, 0.9));
+        }
+        plate::text(
+            &p,
+            Pos2::new(rect.center().x, rect.bottom() + 12.0),
+            Align2::CENTER_CENTER,
+            name,
+            body_font(11.0),
+            if open { theme::CREAM } else { theme::FAINT },
+            1.0,
+        );
+        if on {
+            let mut t = tip(
+                EMBLEM_KEYS[i],
+                name,
+                if worn == Some(i) {
+                    "Worn".into()
+                } else if open {
+                    "Open".into()
+                } else {
+                    "Locked".into()
+                },
+                "Shown beside your title.",
+                vec![("Opens at".into(), format!("Level {at_level}"))],
+            );
+            t.accent = Some(state);
+            t.hint = if open {
+                "Click to wear!".into()
+            } else {
+                String::new()
+            };
+            *tips = Some((rect, TIP_BASE + i, t));
+        }
+        if resp.clicked() && open {
+            nav.emblem = Some(i);
+        }
+    }
+    footer(ui, inner, BookPage::Level(Lv::Rewards), nav, cas.at(4));
 }

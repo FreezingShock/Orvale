@@ -446,6 +446,8 @@ struct Nav {
     star: Option<(&'static str, bool)>,
     /// A recipe card's "Fill the Pack grid" was pressed: the recipe's key, and whether shift was held (fill the most).
     pack_fill: Option<(&'static str, bool)>,
+    /// An emblem was picked on the Emblems page (index into the emblems); applied to the profile after the page is drawn.
+    emblem: Option<usize>,
 }
 
 mod calendar;
@@ -2353,7 +2355,7 @@ impl Book {
                         level::rewards_home(ui, inner, book, profile, rp, &mut nav, &mut tips)
                     }
                     BookPage::Level(level::Lv::Kind(i)) => {
-                        level::kind(ui, inner, book, profile, i, rp, &mut nav)
+                        level::kind(ui, inner, book, profile, i, rp, &mut nav, &mut tips)
                     }
                     BookPage::Level(level::Lv::Journey(i)) => {
                         level::journey(ui, inner, book, profile, i, rp, &mut nav, &mut tips)
@@ -2418,6 +2420,9 @@ impl Book {
         }
         if let Some(act) = nav.bench.take() {
             self.bench.apply(act, hud, profile);
+        }
+        if let Some(i) = nav.emblem.take() {
+            profile.hearth.emblem = Some(i);
         }
         if let Some((key, on)) = nav.star.take() {
             profile.collections.set_favourite(key, on);

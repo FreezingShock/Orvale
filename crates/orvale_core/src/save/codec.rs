@@ -21,7 +21,7 @@
 //! - Gear lines (`bag`, `equip`, `drop`) may end in one more word, the enchants: `orvale:keenedge*5,orvale:siphon*2`
 //! - `enchanting <xp>`: the Enchanting skill's XP, a whole number
 //! - `player_xp <xp>`: the player's XP total (`gameplay/xp.rs`)
-//! - `hearth_find <kind> <key>` (a first-time find: biome, craft, catch or slay; spaces in the key are `~`)
+//! - `hearth_emblem <n>` (the emblem worn), `hearth_find <kind> <key>` (a first-time find: biome, craft, catch or slay; spaces in the key are `~`)
 //! - `companion <item> <prefix|->` (one per companion in the pen), `companion_room <n>`, `companion_xp <item> <xp>`,
 //!   `companion_active <item>` (after the companions, so the one at your side is already in the pen)
 //! - `xp <stat key> <milli-XP>` (v4: a whole number, 1 XP = 1000; v3 and older wrote decimal XP), `press <action key> <count>`, `streak <count>`
@@ -267,6 +267,9 @@ pub fn encode_body(s: &Snapshot) -> String {
     // Hearth Level's first-time finds (the level itself is derived). Older builds skip the unknown first word.
     for (kind, key) in s.profile.hearth.finds() {
         let _ = writeln!(o, "hearth_find {} {}", kind.word(), key.replace(' ', "~"));
+    }
+    if let Some(i) = s.profile.hearth.emblem {
+        let _ = writeln!(o, "hearth_emblem {i}");
     }
     // The Companions pen, each companion's XP (kept by key, in or out of the pen) and the one at your side.
     let pen = &s.profile.companions;
@@ -721,6 +724,9 @@ impl Reader {
                 }
                 true
             }
+            ["hearth_emblem", n] => self.set(n.parse().ok(), |r, n: usize| {
+                r.profile.hearth.emblem = Some(n)
+            }),
             ["hearth_find", kind, key] => match crate::gameplay::hearth::Find::from_word(kind) {
                 Some(kind) => {
                     self.profile.hearth.record(kind, &key.replace('~', " "));
@@ -1150,6 +1156,10 @@ pub(crate) mod tests {
         let h = &read.snapshot.profile.hearth;
         assert!(h.has(Find::Biome, "Pine Forest") && h.has(Find::Craft, "orvale:iron_pick"));
         assert_eq!(h.count(Find::Biome), 1);
+        let mut s = sample();
+        s.profile.hearth.emblem = Some(3);
+        let read = decode(&encode(&s, 0)).expect("reads back");
+        assert_eq!(read.snapshot.profile.hearth.emblem, Some(3));
     }
 
     #[test]

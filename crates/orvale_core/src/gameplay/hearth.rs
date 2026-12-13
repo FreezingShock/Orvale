@@ -90,6 +90,8 @@ pub struct Ledger {
     pub told: u32,
     /// False until the first sync, which only sets `told`.
     pub primed: bool,
+    /// The emblem the player chose to wear (index into `EMBLEMS`), if any.
+    pub emblem: Option<usize>,
     seen: BTreeSet<String>,
 }
 
@@ -210,6 +212,15 @@ pub const EMBLEMS: [(&str, u32, &str); 10] = [
 /// How many emblems a level has opened.
 pub fn emblems_at(level: u32) -> usize {
     EMBLEMS.iter().filter(|e| level >= e.1).count()
+}
+
+/// The emblem worn at `level`: the chosen one if it is open, else the newest open one, else none.
+pub fn worn_emblem(chosen: Option<usize>, level: u32) -> Option<usize> {
+    let open = emblems_at(level);
+    match chosen {
+        Some(i) if i < open => Some(i),
+        _ => open.checked_sub(1),
+    }
 }
 
 /// The Hearth Mark talisman: its five ranks, each handed over at a level, and the stats that grow with every level.
@@ -379,6 +390,14 @@ mod tests {
         assert_eq!(emblems_at(35), 3);
         assert_eq!(next_milestone(1), Some(5));
         assert_eq!(next_milestone(101), None);
+    }
+
+    #[test]
+    fn the_worn_emblem_is_the_chosen_open_one_or_the_newest() {
+        assert_eq!(worn_emblem(None, 5), None);
+        assert_eq!(worn_emblem(None, 35), Some(2));
+        assert_eq!(worn_emblem(Some(0), 35), Some(0));
+        assert_eq!(worn_emblem(Some(7), 35), Some(2));
     }
 
     #[test]
