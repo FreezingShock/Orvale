@@ -437,9 +437,7 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
                     ((q >> 12) & 63) as usize + 1,
                 ];
                 let f = crate::blend::face_fringe(p, r, c, 1);
-                if f.mask != 0 {
-                    fringe[i] = f.mask as u64 | (f.from as u64) << 8 | (f.from_v as u64) << 24;
-                }
+                fringe[i] = crate::blend::pack_word(f);
             }
         }
     }
@@ -681,7 +679,7 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
 }
 
 /// The fringe word of the solid face at padded cell (x, y, z), in cell bits 24-63: the mask in bits 0-7, the U-axis
-/// spilling block in bits 8-23 and the V-axis one in bits 24-39. Zero when the face is plain (see `blend::face_fringe`).
+/// source selector in bits 8-11, source A in 12-25 and source B in 26-39. Zero when the face is plain (see `blend::face_fringe`).
 #[inline]
 fn fringe_word(p: &[BlockId], rank: &[u8], d: usize, s: usize, t: usize, a1: usize) -> u64 {
     // The cell of this face in padded coordinates: `s` along the face's normal axis `d`, `a1` along `u` and `t` along
@@ -692,11 +690,7 @@ fn fringe_word(p: &[BlockId], rank: &[u8], d: usize, s: usize, t: usize, a1: usi
     c[u] = a1;
     c[v] = t;
     let f = crate::blend::face_fringe(p, rank, c, d);
-    if f.mask == 0 {
-        0
-    } else {
-        f.mask as u64 | (f.from as u64) << 8 | (f.from_v as u64) << 24
-    }
+    crate::blend::pack_word(f)
 }
 
 /// Merge one layer of a slice into rectangles. `axes` is [d, u, v]; `i` the slice along d; `side` 0 (+d) or 1 (-d).
@@ -1711,7 +1705,7 @@ mod blend_mesh_tests {
 
     /// Stone tops that have a grass fringe on their +x side, at the cell (11, 5, 10).
     fn stone_fringed_by_grass(m: &Mesh) -> bool {
-        let want = SIDE_PX as u64 | (Block::Grass as u64) << 8;
+        let want = SIDE_PX as u64 | (Block::Grass as u64) << 12;
         (0..m.quads.len()).any(|i| {
             m.fringe[i] == want
                 && (m.quads[i] >> 28) & 7 == 2
@@ -1759,7 +1753,7 @@ mod blend_mesh_tests {
         let m = mesh_padded_blend(&p, &[], false, &rank());
         assert_eq!(m.fringe.len(), m.quads.len());
         // A top quad of stone with the grass on its +x side: mask SIDE_PX, spilling block Grass.
-        let want = SIDE_PX as u64 | (Block::Grass as u64) << 8;
+        let want = SIDE_PX as u64 | (Block::Grass as u64) << 12;
         let hits: Vec<usize> = (0..m.quads.len())
             .filter(|&i| m.fringe[i] == want && (m.quads[i] >> 28) & 7 == 2)
             .collect();

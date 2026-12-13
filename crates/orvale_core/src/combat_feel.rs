@@ -89,9 +89,7 @@ mod tests {
         let zombie = knock(true, 5.0, Kind::Zombie, 5.0, 60.0);
         assert!(hare > 5.0 && zombie < 5.0);
         // The same blow shoves a creature harder when it is a bigger share of its health.
-        assert!(
-            knock(true, 5.0, Kind::Deer, 30.0, 40.0) > knock(true, 5.0, Kind::Deer, 3.0, 40.0)
-        );
+        assert!(knock(true, 5.0, Kind::Deer, 30.0, 40.0) > knock(true, 5.0, Kind::Deer, 3.0, 40.0));
     }
 
     /// Prints the table `docs/game/COMBAT_NUMBERS.md` quotes: `cargo test -p orvale_core ttk_table -- --nocapture`.
@@ -101,14 +99,22 @@ mod tests {
         let kinds = Kind::ALL;
         let mut rows = vec![("hand".to_string(), BASE)];
         for tier in 1..=8 {
-            rows.push((format!("sword T{tier}"), formula(1.0 + 3.0 * tier as f32, 0.0, None)));
+            rows.push((
+                format!("sword T{tier}"),
+                formula(1.0 + 3.0 * tier as f32, 0.0, None),
+            ));
         }
         for (name, dmg) in &rows {
             let cells: Vec<String> = kinds
                 .iter()
                 .map(|k| {
                     let h = k.def().health;
-                    format!("{} {}h {:.1}s", k.def().name, hits_to_kill(h, *dmg), time_to_kill(h, *dmg, 0.3))
+                    format!(
+                        "{} {}h {:.1}s",
+                        k.def().name,
+                        hits_to_kill(h, *dmg),
+                        time_to_kill(h, *dmg, 0.3)
+                    )
                 })
                 .collect();
             println!("{name} ({dmg}): {}", cells.join(" | "));

@@ -408,19 +408,26 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     let dv_neg = fz;
     // The nearest named edge also picks the pattern: a V-axis side (+z, -z) takes the V source, everything else the U one.
     var edge = 99.0;
-    var pick_v = false;
-    if ((mask & FR_SIDE_PX) != 0u && du_pos < edge) { edge = du_pos; pick_v = false; }
-    if ((mask & FR_SIDE_NX) != 0u && du_neg < edge) { edge = du_neg; pick_v = false; }
-    if ((mask & FR_SIDE_PZ) != 0u && dv_pos < edge) { edge = dv_pos; pick_v = true; }
-    if ((mask & FR_SIDE_NZ) != 0u && dv_neg < edge) { edge = dv_neg; pick_v = true; }
-    if ((mask & FR_CORNER_PXPZ) != 0u) { edge = min(edge, length(vec2<f32>(du_pos, dv_pos))); }
-    if ((mask & FR_CORNER_NXPZ) != 0u) { edge = min(edge, length(vec2<f32>(du_neg, dv_pos))); }
-    if ((mask & FR_CORNER_PXNZ) != 0u) { edge = min(edge, length(vec2<f32>(du_pos, dv_neg))); }
-    if ((mask & FR_CORNER_NXNZ) != 0u) { edge = min(edge, length(vec2<f32>(du_neg, dv_neg))); }
+    var pick_v = false;   // the nearest edge reads source B
+    var along_u = false;  // the nearest edge is a V-axis side, so its band varies along the U axis
+    let sel = in.fringe >> 28u;
+    if ((mask & FR_SIDE_PX) != 0u && du_pos < edge) { edge = du_pos; pick_v = (sel & 1u) != 0u; along_u = false; }
+    if ((mask & FR_SIDE_NX) != 0u && du_neg < edge) { edge = du_neg; pick_v = (sel & 2u) != 0u; along_u = false; }
+    if ((mask & FR_SIDE_PZ) != 0u && dv_pos < edge) { edge = dv_pos; pick_v = (sel & 4u) != 0u; along_u = true; }
+    if ((mask & FR_SIDE_NZ) != 0u && dv_neg < edge) { edge = dv_neg; pick_v = (sel & 8u) != 0u; along_u = true; }
+    // A corner reads the slot of one side beside it (blend.rs CORNER_SLOT): (+x,+z) -> +z, (-x,+z) -> -x, (+x,-z) -> +x, (-x,-z) -> -z.
+    let c0 = length(vec2<f32>(du_pos, dv_pos));
+    let c1 = length(vec2<f32>(du_neg, dv_pos));
+    let c2 = length(vec2<f32>(du_pos, dv_neg));
+    let c3 = length(vec2<f32>(du_neg, dv_neg));
+    if ((mask & FR_CORNER_PXPZ) != 0u && c0 < edge) { edge = c0; pick_v = (sel & 4u) != 0u; along_u = false; }
+    if ((mask & FR_CORNER_NXPZ) != 0u && c1 < edge) { edge = c1; pick_v = (sel & 2u) != 0u; along_u = false; }
+    if ((mask & FR_CORNER_PXNZ) != 0u && c2 < edge) { edge = c2; pick_v = (sel & 1u) != 0u; along_u = false; }
+    if ((mask & FR_CORNER_NXNZ) != 0u && c3 < edge) { edge = c3; pick_v = (sel & 8u) != 0u; along_u = false; }
     // Coverage falls with edgeance: the border texels are always the spill's, and deeper ones are kept at random, so the
     // edge is grainy rather than a band. A texel's own speckle decides it, so the same texel gives the same answer.
     // The band is 4 to 6 texels deep, varying along the edge it hangs from, so its outer edge is ragged.
-    let along = select(tv, tu, pick_v);
+    let along = select(tv, tu, along_u);
     let depth = 4.0 + floor(fringe_hash(vec2<i32>(along, 7)) * 3.0);
     let speck = fringe_hash(vec2<i32>(tu, tv));
     let keep = edge < depth && speck > edge / depth;

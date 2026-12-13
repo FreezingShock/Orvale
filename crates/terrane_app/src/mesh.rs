@@ -142,8 +142,6 @@ pub(crate) fn expand(
     use terrane_core::blend::{
         CORNER_NXNZ, CORNER_NXPZ, CORNER_PXNZ, CORNER_PXPZ, SIDE_NX, SIDE_NZ, SIDE_PX, SIDE_PZ,
     };
-    let u_bits = SIDE_PX | SIDE_NX | CORNER_PXPZ | CORNER_NXPZ | CORNER_PXNZ | CORNER_NXNZ;
-    let v_bits = SIDE_PZ | SIDE_NZ;
     let fringe_words: Vec<[u32; 4]> = mesh
         .quads
         .iter()
@@ -151,21 +149,43 @@ pub(crate) fn expand(
         .map(|(i, &q)| {
             let fr = mesh.fringe[i];
             let mask = fr as u8;
-            let word = fringe_flags((fr & 0xff_ffff) as u32);
-            let tint = if word & (1 << 24) != 0 && mask & u_bits != 0 {
-                quad_tint(&mut ground, q, mask & u_bits)
+            if mask == 0 {
+                return [0; 4];
+            }
+            // Selector bit n (slot +x, -x, +z, -z) says whether that edge reads source B. A corner reads the slot of
+            // the side `CORNER_SLOT` names. `slot_b` is the mask bits drawn from B, `slot_a` the rest.
+            let sel = ((fr >> 8) & 15) as u32;
+            let (a, b) = (((fr >> 12) & 0x3fff) as u32, ((fr >> 26) & 0x3fff) as u32);
+            let mut slot_b = 0u8;
+            for (k, bit) in [SIDE_PX, SIDE_NX, SIDE_PZ, SIDE_NZ].into_iter().enumerate() {
+                if mask & bit != 0 && sel >> k & 1 == 1 {
+                    slot_b |= bit;
+                }
+            }
+            for (k, bit) in [CORNER_PXPZ, CORNER_NXPZ, CORNER_PXNZ, CORNER_NXNZ]
+                .into_iter()
+                .enumerate()
+            {
+                if mask & bit != 0 && sel >> terrane_core::blend::CORNER_SLOT[k] & 1 == 1 {
+                    slot_b |= bit;
+                }
+            }
+            let slot_a = mask & !slot_b;
+            // Word 0: mask in bits 0-7, source A block in 8-23, bit 24 when A follows the seasons, selector in 28-31.
+            let word = fringe_flags(mask as u32 | a << 8) | sel << 28;
+            let tint = if word & (1 << 24) != 0 && slot_a != 0 {
+                quad_tint(&mut ground, q, slot_a)
             } else {
                 0
             };
-            // The V word: the V-axis block, with bit 16 set when that block follows the seasons (grass).
-            let fv = ((fr >> 24) & 0xffff) as u32;
-            let v = if fv != 0 && season_mode(fv as usize) == 1 {
-                fv | 1 << 16
+            // Word 2: source B block, with bit 16 set when it follows the seasons (grass).
+            let v = if b != 0 && season_mode(b as usize) == 1 {
+                b | 1 << 16
             } else {
-                fv
+                b
             };
-            let vtint = if v & (1 << 16) != 0 && mask & v_bits != 0 {
-                quad_tint(&mut ground, q, mask & v_bits)
+            let vtint = if v & (1 << 16) != 0 && slot_b != 0 {
+                quad_tint(&mut ground, q, slot_b)
             } else {
                 0
             };

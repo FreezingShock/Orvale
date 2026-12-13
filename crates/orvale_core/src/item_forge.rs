@@ -477,8 +477,16 @@ fn string_at(look: &crate::bow::BowLook, nock: f32) -> Vec<Piece> {
             let lo = [ax.min(bx) - HALF, ay.min(by) - HALF, 0.5 - HALF];
             let hi = [ax.max(bx) + HALF, ay.max(by) + HALF, 0.5 + HALF];
             out.push(Piece {
-                min: [lo[0] * CELL - c[0], lo[1] * CELL - c[1], lo[2] * CELL - c[2]],
-                max: [hi[0] * CELL - c[0], hi[1] * CELL - c[1], hi[2] * CELL - c[2]],
+                min: [
+                    lo[0] * CELL - c[0],
+                    lo[1] * CELL - c[1],
+                    lo[2] * CELL - c[2],
+                ],
+                max: [
+                    hi[0] * CELL - c[0],
+                    hi[1] * CELL - c[1],
+                    hi[2] * CELL - c[2],
+                ],
                 rgb: look.string,
                 glow: false,
             });

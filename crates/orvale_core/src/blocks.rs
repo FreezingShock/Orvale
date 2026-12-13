@@ -1900,7 +1900,7 @@ pub fn blend_lab_side_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
 /// so every neighbouring pair of strips shows one edge. Row A (z 0..=5) holds the full ground cubes, row B (z 16..=21)
 /// the half blocks and stairs beside full ones, row C (z 32..=37) thin cover blocks (carpet, petals, litter) over
 /// grass, row D upper-half slabs and row E lower-half slabs. Away from the blend lab proper, at x +40 of `BLEND_LAB_AT`.
-pub const BLEND_AUDIT_ROWS: [&[&str]; 5] = [
+pub const BLEND_AUDIT_ROWS: [&[&str]; 6] = [
     &[
         "grass",
         "snow",
@@ -1948,6 +1948,10 @@ pub const BLEND_AUDIT_ROWS: [&[&str]; 5] = [
         "snow_slab_top",
         "grass",
     ],
+    // Row F: blocks with a different neighbour on each side (13 Dec bug: both edges wore the higher-ranked one).
+    &[
+        "grass", "stone", "path", "gravel", "sand", "gravel", "dirt", "stone", "sand",
+    ],
     // Row E: lower-half slabs beside each other, level at the half.
     &[
         "grass_slab",
@@ -1958,6 +1962,15 @@ pub const BLEND_AUDIT_ROWS: [&[&str]; 5] = [
         "grass_slab",
     ],
 ];
+
+/// Blocks across one strip of an audit row: 3, except row F (index 4) where each strip is a single block.
+fn strip_width(row: usize) -> i32 {
+    if row == 4 {
+        1
+    } else {
+        3
+    }
+}
 
 fn block_by_name(name: &str) -> BlockId {
     crate::ids::BLOCK_NAMES
@@ -1973,7 +1986,18 @@ pub fn blend_audit_cells() -> Vec<([i32; 3], BlockId)> {
     let mut out = Vec::new();
     for (row, names) in BLEND_AUDIT_ROWS.iter().enumerate() {
         let z_start = z0 + row as i32 * 16;
-        let width = names.len() as i32 * 3;
+        // Row F is one block wide per strip: a block with a different neighbour on each side needs a strip that thin.
+        let cw = strip_width(row);
+        let width = names.len() as i32 * cw;
+        // Clear the air above and in front of the row, so a camera never starts inside terrain (a mountain on some
+        // seeds reaches this height). The row's own blocks are pushed after, so they overwrite this.
+        for x in -3..width + 3 {
+            for z in -9..8 {
+                for y in 1..26 {
+                    out.push(([x0 + x, y0 + y, z_start + z], 0));
+                }
+            }
+        }
         // Stone base under the row; its front face (z = z_start) shows the side blend of the strips above.
         for x in 0..width {
             for z in 0..6 {
@@ -1983,9 +2007,9 @@ pub fn blend_audit_cells() -> Vec<([i32; 3], BlockId)> {
         }
         for (i, name) in names.iter().enumerate() {
             let id = block_by_name(name);
-            for dx in 0..3 {
+            for dx in 0..cw {
                 for z in 0..6 {
-                    let x = x0 + i as i32 * 3 + dx;
+                    let x = x0 + i as i32 * cw + dx;
                     // Row C is cover blocks resting on grass; the ground under them is the strip before it.
                     if row == 2 {
                         let ground = if matches!(
@@ -2019,10 +2043,11 @@ pub fn blend_audit_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         ("b", "audit_b_top", "audit_b_low"),
         ("c", "audit_c_top", "audit_c_low"),
         ("d", "audit_d_top", "audit_d_low"),
+        ("f", "audit_f_top", "audit_f_low"),
         ("e", "audit_e_top", "audit_e_low"),
     ];
     for (row, (_, top, low)) in names.iter().enumerate() {
-        let w = BLEND_AUDIT_ROWS[row].len() as f32 * 3.0;
+        let w = BLEND_AUDIT_ROWS[row].len() as f32 * strip_width(row) as f32;
         let cx = bx as f32 + 40.0 + w / 2.0;
         let z = bz as f32 + row as f32 * 16.0;
         // Straight down: yaw is irrelevant, pitch -90 degrees nudged off the pole.
