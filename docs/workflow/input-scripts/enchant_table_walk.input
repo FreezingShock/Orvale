@@ -2,7 +2,8 @@
 # env: TERRANE_TABLE_STEP=0.25
 # Enchanting table book: walk up to a table and away again. The book floats closed (cover turned to you) while you are far,
 # turns to face you, opens its covers as you come near (inside 4.5 blocks) and closes again past 6 blocks.
-# First person (R). TERRANE_TABLE_STEP=0.25 keeps the books
+# First person: the game starts behind the player, one R is the front view (looking back at the player, so the table is
+# behind the camera: the 13 Dec look pass saw sky), two R are first person. TERRANE_TABLE_STEP=0.25 keeps the books
 # moving at a fixed pace per frame when the headless frame rate is low.
 # Run: TERRANE_TABLE_STEP=0.25 TERRANE_TABLE_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
 # Bugs this catches: a book that stays shut, pops open in one frame, faces away, or never closes after you leave.
@@ -15,6 +16,9 @@ click left 640 360
 wait 10
 # Flight with no body in view: the lab is far from spawn, so the player must not fall while its chunks mesh.
 key tap KeyR
+wait_ms 500
+key tap KeyR
+wait_ms 1000
 hold
 nobody
 stand 512.5 182 1543.5 -1.5708 -0.3

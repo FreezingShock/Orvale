@@ -14,14 +14,14 @@ wait_ms 1500
 give red_banner 4
 wait 10
 expect count red_banner 4
-stand 0.5 54 -14.5 1.5708 -0.9
+stand 0.5 54 -14.5 1.5708 -0.5
 wait_ms 3000
 key tap Digit1
 wait 5
 click right
 wait_ms 1500
 shot banner_1_placed
-stand 0.5 54 -14.5 1.5708 -0.25
+stand 0.5 54 -15.5 1.5708 -0.2
 wait_ms 1500
 click right
 wait_ms 2500

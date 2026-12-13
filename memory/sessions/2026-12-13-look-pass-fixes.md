@@ -22,3 +22,8 @@
 - station_blocks and banner_menu moved from (-6.6, 55, 0.5), which sits beside a tall wall since the village rebuild, to open paving at (0.5, 54, -14.5) facing +z (the hud_full spot). menu_fit_* scripts still use the old spot; they passed, so left.
 - collections_milestones: 8 s wait so the Hearth Level-up banner is gone before the book opens.
 - Not verified: any of this on a GPU; the new anvil spot is a guess from hud_full's ground height.
+
+## Round 3 (rerun on bb517251)
+- Root cause of the table "selected but not drawn", the dark anvil shot, the figure hiding the anvil and the banner close-ups: the camera was in the FRONT view. The game starts behind the player; R goes Behind -> Front -> First. station_blocks and enchant_table_walk pressed R once (front view: camera ahead of the player, looking back), so the table was behind the camera and the aim outline streaked. Not a draw bug. Both now press R twice (banner_menu already did).
+- Shallower aim for station_blocks and banner_menu (pitch -0.5, about 2.8 blocks to the target) so the object is not a full-screen close-up.
+- Lesson: a script that wants first person presses R twice from a fresh start; check the HUD for the hand and no figure.

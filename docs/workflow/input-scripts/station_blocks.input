@@ -9,6 +9,10 @@ click left 640 466
 wait_ms 9000
 click left 640 360
 wait 10
+# The game starts behind the player: R goes to the front view, a second R to first person. One tap left the camera in
+# front of the player looking back (13 Dec look pass: dark close-ups and the figure hiding the anvil).
+key tap KeyR
+wait_ms 500
 key tap KeyR
 wait_ms 1500
 give anvil 1
@@ -22,22 +26,22 @@ give orvale:hearth_cloak 1
 wait 10
 expect count anvil 1
 # 1. Place the anvil on the ground ahead, then face it.
-stand 0.5 54 -14.5 1.5708 -0.9
+stand 0.5 54 -14.5 1.5708 -0.5
 wait_ms 3000
 key tap Digit1
 wait 5
 click right
 wait_ms 2000
 # The aim only refreshes when the view moves, so put the view back to see the new block.
-stand 0.5 54 -14.5 1.5708 -0.9
+stand 0.5 54 -14.5 1.5708 -0.5
 wait_ms 2500
 expect aimed anvil
 shot station_1_anvil_block
 # Back up for a second picture that shows the whole anvil (the aim view above is a close-up of its top).
-stand 0.5 54 -17.5 1.5708 -0.35
+stand 0.5 54 -17.5 1.5708 -0.3
 wait_ms 2000
 shot station_1b_anvil_whole
-stand 0.5 54 -14.5 1.5708 -0.9
+stand 0.5 54 -14.5 1.5708 -0.5
 wait_ms 1500
 # 2. A right-click on it opens the Pack on the anvil face, with the mouse free.
 click right
