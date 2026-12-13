@@ -2874,6 +2874,16 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         },
         ingredients: &[("glass", 6)],
     },
+    // Coal and a stick make four torches (13 Dec 2026).
+    Recipe {
+        key: "torch",
+        name: "Torch",
+        makes: Makes::Items {
+            key: "torch",
+            count: 4,
+        },
+        ingredients: &[("orvale:coal", 1), ("orvale:stick", 1)],
+    },
     Recipe {
         key: "lantern",
         name: "Lantern",

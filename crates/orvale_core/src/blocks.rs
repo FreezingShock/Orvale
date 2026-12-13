@@ -923,7 +923,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + POLISH_DEFS.len() // polished stones and stone bricks
     + POLISH_SLABS.len() * 2
     + WALLS.len() // the stone walls
-    + CACTUS_DEFS.len(); // the cactus, last of all
+    + CACTUS_DEFS.len() // the cactus
+    + TORCH_DEFS.len(); // the torch, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1210,10 +1211,35 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         c += 1;
     }
+    let mut t = 0;
+    while t < TORCH_DEFS.len() {
+        out[at] = TORCH_DEFS[t];
+        at += 1;
+        t += 1;
+    }
     out
 }
 
-/// The cactus (13 Dec 2026), last of all so no id above moves. A model 14/16 across and a block tall (`cactus`) that grows in desert sand
+/// The torch (13 Dec 2026), last of all: a floor state (the item) and four wall states, `torch::TORCH`. A model the body
+/// walks through; a plant by material, so it breaks by hand at once. The colour is what the far map and particles use.
+const fn torch(name: &'static str) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        light: 12,
+        ..BlockDef::cube(name, [244, 172, 86], 0.05, Material::Plant)
+    }
+}
+
+pub const TORCH_DEFS: [BlockDef; 5] = [
+    torch("torch"),
+    torch("torch_wall_e"),
+    torch("torch_wall_w"),
+    torch("torch_wall_s"),
+    torch("torch_wall_n"),
+];
+
+/// The cactus (13 Dec 2026) so no id above moves. A model 14/16 across and a block tall (`cactus`) that grows in desert sand
 /// (`cactus::plant`, the world's own rule) and pricks whoever stands against it (`cactus::touching`). A plant by
 /// material, so it breaks by hand in under a second, and it drops itself.
 pub const CACTUS_DEFS: [BlockDef; 1] = [BlockDef {
@@ -1583,17 +1609,18 @@ mod tests {
             - POLISH_DEFS.len()
             - POLISH_SLABS.len() * 2
             - WALLS.len()
-            - CACTUS_DEFS.len();
+            - CACTUS_DEFS.len()
+            - TORCH_DEFS.len();
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
         assert_eq!(
             DEFS[DEFS.len() - 1].name,
-            CACTUS_DEFS[CACTUS_DEFS.len() - 1].name
+            TORCH_DEFS[TORCH_DEFS.len() - 1].name
         );
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + TORCH_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

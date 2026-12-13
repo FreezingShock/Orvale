@@ -1570,6 +1570,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The torch: floor and four wall states.
+    .chain(
+        crate::torch::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     // The cactus: the capped top and the plain stem.
     .chain(
         crate::cactus::sprites()
@@ -1743,7 +1754,7 @@ mod tests {
         let signs = crate::blocks::SIGNS.len() * 8;
         assert_eq!(
             all.len(),
-            275 + 16 + 9 + 9 + 135 + 2 + beds + trapdoors + signs
+            275 + 16 + 9 + 9 + 135 + 2 + 5 + beds + trapdoors + signs
         );
     }
 
@@ -1788,6 +1799,8 @@ mod tests {
                 && !s.name.contains("_trapdoor")
                 // a wall sign hangs on its wall at board height
                 && !s.name.contains("_sign")
+                // a torch on a wall leans out from the wall, above the floor
+                && !s.name.starts_with("model_torch_wall")
             {
                 assert!(s.voxels.iter().any(|v| v.y == 0), "{} floats", s.name);
             }
