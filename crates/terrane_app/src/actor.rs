@@ -45,7 +45,9 @@ const NORMALS: [[f32; 3]; 6] = [
 /// The visible faces of one part, in model units, and the joint they hang from.
 struct PartMesh {
     joint: usize,
-    verts: Vec<(Vec3, u8, [u8; 3])>,
+    /// Position, face (index into `NORMALS`), colour, and the shading kind (`LIT` or `GLOW`), fixed at build so
+    /// the per-frame loop does no glow lookup.
+    verts: Vec<(Vec3, u8, [u8; 3], f32)>,
 }
 
 /// A rig meshed for drawing.
@@ -53,8 +55,6 @@ pub struct Model {
     parts: Vec<PartMesh>,
     pivots: [Vec3; JOINTS],
     scale: f32,
-    /// Colours that glow (lamps): drawn unlit.
-    glow: Vec<[u8; 3]>,
 }
 
 impl Model {
@@ -83,7 +83,10 @@ impl Model {
                 let off = Vec3::new(lo[0] as f32, lo[1] as f32, lo[2] as f32);
                 let verts = fine::mesh(&voxels, grid)
                     .into_iter()
-                    .map(|v| (Vec3::from_array(v.pos) * g + off, v.face, v.rgb))
+                    .map(|v| {
+                        let kind = if glow.contains(&v.rgb) { GLOW } else { LIT };
+                        (Vec3::from_array(v.pos) * g + off, v.face, v.rgb, kind)
+                    })
                     .collect();
                 PartMesh {
                     joint: p.joint,
@@ -95,7 +98,6 @@ impl Model {
             parts,
             pivots: rig.pivots.map(Vec3::from_array),
             scale: rig.scale,
-            glow: glow.to_vec(),
         }
     }
 
@@ -222,12 +224,11 @@ impl Frame {
     pub fn view_part(&mut self, model: &Model, joint: usize, m: Mat4) {
         let normal = m.inverse().transpose();
         for part in model.parts.iter().filter(|p| p.joint == joint) {
-            for &(p, face, rgb) in &part.verts {
+            for &(p, face, rgb, kind) in &part.verts {
                 let w = m.transform_point3(p);
                 let n = normal
                     .transform_vector3(Vec3::from_array(NORMALS[face as usize]))
                     .normalize_or_zero();
-                let kind = if model.glow.contains(&rgb) { GLOW } else { LIT };
                 self.hand.push(Vert {
                     pos: [w.x, w.y, w.z, kind],
                     nrm: n.to_array(),
@@ -640,20 +641,23 @@ pub struct Renderer {
 /// Adds a figure in `pose` with its feet at `feet` to `out`, as world triangles.
 fn push_figure(out: &mut Vec<Vert>, model: &Model, pose: &Pose, feet: Vec3) {
     let m = model.joints(pose, feet);
+    out.reserve(model.parts.iter().map(|p| p.verts.len()).sum());
     for part in &model.parts {
         let mj = m[part.joint];
-        for &(p, face, rgb) in &part.verts {
+        // The six face normals through this joint, once per part rather than once per vertex (same values).
+        let normals = NORMALS.map(|n| {
+            mj.transform_vector3(Vec3::from_array(n))
+                .normalize_or_zero()
+                .to_array()
+        });
+        out.extend(part.verts.iter().map(|&(p, face, rgb, kind)| {
             let w = mj.transform_point3(p);
-            let n = mj
-                .transform_vector3(Vec3::from_array(NORMALS[face as usize]))
-                .normalize_or_zero();
-            let kind = if model.glow.contains(&rgb) { GLOW } else { LIT };
-            out.push(Vert {
+            Vert {
                 pos: [w.x, w.y, w.z, kind],
-                nrm: n.to_array(),
+                nrm: normals[face as usize],
                 rgba: [rgb[0], rgb[1], rgb[2], 255],
-            });
-        }
+            }
+        }));
     }
 }
 
@@ -1009,6 +1013,42 @@ mod tests {
         assert_eq!(ps.len(), 1);
         ps.step(0.3);
         assert!(ps.is_empty());
+    }
+
+    #[test]
+    fn a_posed_figure_matches_per_vertex_skinning() {
+        // The per-part normals and build-time glow kind give the same vertices as transforming each one alone.
+        let r = rig();
+        let glow = [r.parts[0].cells[0].rgb];
+        let model = Model::new(&r, &glow);
+        let mut pose = Pose::default();
+        pose.joints[HEAD].swing = 0.3;
+        pose.joints[HEAD].twist = -0.7;
+        pose.joints[LEG_L].spread = 0.9;
+        let feet = Vec3::new(3.0, 61.0, -2.0);
+        let mut got = Vec::new();
+        push_figure(&mut got, &model, &pose, feet);
+        let m = model.joints(&pose, feet);
+        let mut want = Vec::new();
+        for part in &model.parts {
+            for &(p, face, rgb, _) in &part.verts {
+                let w = m[part.joint].transform_point3(p);
+                let n = m[part.joint]
+                    .transform_vector3(Vec3::from_array(NORMALS[face as usize]))
+                    .normalize_or_zero();
+                let kind = if glow.contains(&rgb) { GLOW } else { LIT };
+                want.push((w.x, w.y, w.z, kind, n.to_array(), rgb));
+            }
+        }
+        assert_eq!(got.len(), want.len());
+        assert!(want.iter().any(|v| v.3 == GLOW));
+        for (g, w) in got.iter().zip(&want) {
+            assert_eq!(
+                (g.pos[0], g.pos[1], g.pos[2], g.pos[3], g.nrm),
+                (w.0, w.1, w.2, w.3, w.4)
+            );
+            assert_eq!(&g.rgba[..3], &w.5[..]);
+        }
     }
 
     #[test]

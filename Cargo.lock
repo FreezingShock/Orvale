@@ -2340,6 +2340,7 @@ version = "0.1.0"
 dependencies = [
  "dhat",
  "egui 0.38.0",
+ "glam",
  "orvale_core",
  "terrane_app",
  "terrane_core",
