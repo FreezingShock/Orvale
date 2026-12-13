@@ -652,24 +652,11 @@ pub fn block_look(id: BlockId) -> Look {
 /// The model of an ingredient material that is not a block.
 fn material_look(key: &str) -> Option<Look> {
     Some(match key {
-        // A dye is a small heap of fine pigment in its colour, lit at the top, shaded toward blue-purple at the foot.
+        // A dye is a corked glass bottle in its colour (`DYE_CONTAINER`; Nate chose bottles over pouches, 13 Dec).
         k if crate::dyes::of_dye(k).is_some() => {
             let i = crate::dyes::COLOURS.iter().position(|c| c.dye == k)?;
             let base = crate::dyes::rgb(i);
-            let toward = |t: Rgb, f: f32| {
-                let m =
-                    |j: usize| (base[j] as f32 + (t[j] as f32 - base[j] as f32) * f).round() as u8;
-                [m(0), m(1), m(2)]
-            };
-            let (deep, light, shine) = (
-                toward([0x3A, 0x34, 0x58], 0.35),
-                toward([0xFF, 0xF4, 0xE0], 0.25),
-                toward([0xFF, 0xFF, 0xFF], 0.55),
-            );
-            small(
-                forge::pile(37 + i as u32, [deep, base, light, shine], shine, 0.06),
-                base,
-            )
+            small(dye_container(DYE_CONTAINER, base), base)
         }
         "orvale:iron_ingot" => ingot_look(3),
         "orvale:gold_ingot" => small(forge::ingot(&forge::GOLD), GOLD),
@@ -951,6 +938,79 @@ fn meat(flesh: Rgb, bone: Rgb, shade: Rgb) -> Look {
         ],
         flesh,
     )
+}
+
+/// What a dye item is drawn as.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DyeContainer {
+    /// A drawstring cloth pouch dyed in the colour.
+    Pouch,
+    /// A corked glass bottle full of the colour.
+    Bottle,
+}
+
+/// The container every dye item uses.
+pub const DYE_CONTAINER: DyeContainer = DyeContainer::Bottle;
+
+/// `base` pulled toward `t` by `f`.
+fn toward(base: Rgb, t: Rgb, f: f32) -> Rgb {
+    let m = |j: usize| (base[j] as f32 + (t[j] as f32 - base[j] as f32) * f).round() as u8;
+    [m(0), m(1), m(2)]
+}
+
+/// A dye's model: shades lean to blue-purple, never black.
+pub fn dye_container(kind: DyeContainer, base: Rgb) -> Vec<Piece> {
+    let deep = toward(base, [0x3A, 0x34, 0x58], 0.38);
+    let light = toward(base, [0xFF, 0xF4, 0xE0], 0.28);
+    let shine = toward(base, [0xFF, 0xFF, 0xFF], 0.6);
+    match kind {
+        DyeContainer::Pouch => {
+            const CORD: Rgb = [0xC8, 0xA8, 0x70];
+            const CORD_D: Rgb = [0x8E, 0x70, 0x4A];
+            const TAG: Rgb = [0xEE, 0xE2, 0xC4];
+            vec![
+                // The sack: a wide belly, a round shoulder, a gathered neck and a ruffled mouth.
+                boxed([0.0, -0.22, 0.0], [0.46, 0.12, 0.40], deep),
+                boxed([0.0, -0.10, 0.0], [0.56, 0.16, 0.48], base),
+                boxed([0.0, 0.05, 0.0], [0.58, 0.16, 0.50], base),
+                boxed([0.0, 0.18, 0.0], [0.46, 0.12, 0.40], light),
+                boxed([0.0, 0.27, 0.0], [0.26, 0.08, 0.24], base),
+                // The drawstring, wound twice with two loose ends, and the ruffle above it.
+                boxed([0.0, 0.25, 0.0], [0.32, 0.04, 0.30], CORD),
+                boxed([0.0, 0.31, 0.0], [0.38, 0.07, 0.34], light),
+                boxed([0.0, 0.35, 0.0], [0.30, 0.04, 0.26], base),
+                boxed([0.17, 0.19, 0.12], [0.04, 0.10, 0.04], CORD_D),
+                boxed([0.19, 0.14, 0.14], [0.04, 0.06, 0.04], CORD),
+                // A cream tag on the belly, a fleck of the colour on it, and a highlight on the shoulder.
+                boxed([0.0, -0.06, 0.25], [0.22, 0.16, 0.02], TAG),
+                boxed([0.0, -0.06, 0.26], [0.10, 0.08, 0.02], base),
+                boxed([-0.17, 0.12, 0.2], [0.10, 0.08, 0.08], shine),
+            ]
+        }
+        DyeContainer::Bottle => {
+            const GLASS: Rgb = [0xC8, 0xD6, 0xF0];
+            const GLASS_SHINE: Rgb = [0xF4, 0xFA, 0xFF];
+            const CORK: Rgb = [0x8A, 0x5E, 0x3A];
+            const CORK_TOP: Rgb = [0xAE, 0x7E, 0x52];
+            vec![
+                // A squat, wide-shouldered bottle: the colour fills it to the neck, glass rim round it.
+                boxed([0.0, -0.20, 0.0], [0.46, 0.10, 0.40], deep),
+                boxed([0.0, -0.10, 0.0], [0.50, 0.12, 0.44], base),
+                boxed([0.0, 0.02, 0.0], [0.50, 0.14, 0.44], base),
+                boxed([0.0, 0.14, 0.0], [0.40, 0.10, 0.34], light),
+                boxed([0.0, 0.0, 0.0], [0.54, 0.04, 0.48], GLASS),
+                boxed([0.0, 0.20, 0.0], [0.44, 0.03, 0.38], GLASS),
+                boxed([0.0, 0.27, 0.0], [0.20, 0.12, 0.20], GLASS),
+                boxed([0.0, 0.26, 0.0], [0.12, 0.10, 0.12], light),
+                boxed([0.0, 0.36, 0.0], [0.24, 0.05, 0.24], GLASS_SHINE),
+                boxed([0.0, 0.42, 0.0], [0.18, 0.08, 0.18], CORK),
+                boxed([0.0, 0.47, 0.0], [0.14, 0.03, 0.14], CORK_TOP),
+                // The highlight streak down the upper left, and a bright fleck of the colour.
+                boxed([-0.2, 0.0, 0.2], [0.05, 0.30, 0.04], GLASS_SHINE),
+                boxed([-0.12, 0.08, 0.2], [0.06, 0.10, 0.04], shine),
+            ]
+        }
+    }
 }
 
 fn small(pieces: Vec<Piece>, glow: Rgb) -> Look {
