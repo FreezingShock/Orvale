@@ -725,7 +725,7 @@ impl Generator {
                 for j in 0..CS {
                     let y = oy + j as i32 * cell;
                     if y > c.height && y <= c.height + tall * cell {
-                        d[idx(i, j, k)] = leaf as BlockId;
+                        d[idx(i, j, k)] = tree::leaf_id(leaf);
                     }
                 }
             }
@@ -827,6 +827,7 @@ impl Generator {
                         | tree::Species::Birch
                         | tree::Species::Maple
                         | tree::Species::Acacia
+                        | tree::Species::Cherry
                 ) && rand(seed ^ salt::TREE_SMALL, gx, gz) < tree::small_share(c.tree_density)
                 {
                     species = tree::small_species(rand(seed ^ salt::TREE_SMALL_KIND, gx, gz));
@@ -865,7 +866,7 @@ impl Generator {
                             d[a] = if tree::is_wood(b) {
                                 tree.species.wood_id_along(axis)
                             } else {
-                                b as BlockId
+                                tree::leaf_id(b)
                             };
                         }
                     } else if over[a] == B::Air || (!tree::is_wood(b) && tree::is_wood(over[a])) {
@@ -947,7 +948,7 @@ impl Generator {
                     d[a] = if tree::is_wood(b) && over_wood[a] != 0 {
                         over_wood[a]
                     } else {
-                        b as BlockId
+                        tree::leaf_id(b)
                     };
                 }
             }

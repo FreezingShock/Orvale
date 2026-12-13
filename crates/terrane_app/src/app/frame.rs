@@ -630,7 +630,16 @@ impl App {
         static LEAF_RAMP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let leaf_ramp =
             *LEAF_RAMP.get_or_init(|| std::env::var("TERRANE_LEAF_RAMP").as_deref() == Ok("1"));
-        let env = [lantern, night, smooth, if leaf_ramp { 1.0 } else { 0.0 }];
+        // Bit 1 of w: a warmer dusk and night sky light on foliage (shader.wgsl). On by default; TERRANE_LEAF_WARM=0 or off turns it off.
+        static LEAF_WARM: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let leaf_warm =
+            *LEAF_WARM.get_or_init(|| !matches!(std::env::var("TERRANE_LEAF_WARM").as_deref(), Ok("0" | "off")));
+        let env = [
+            lantern,
+            night,
+            smooth,
+            (leaf_ramp as u8 + 2 * leaf_warm as u8) as f32,
+        ];
         let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
         self.buttons.view_proj = view_proj;
