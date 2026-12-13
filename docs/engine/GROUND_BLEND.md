@@ -45,3 +45,22 @@ Nate's name for this is "connected textures" (PR #781). It is ground blend, not 
 - Decide the default with a GPU run, then remove the switch or flip it.
 - Confirm the sides and bottoms behaviour against the PC captures.
 - Measure the cost of the extra page words on load (the `bench` and `parbench` tools).
+
+## Audit of 13 Dec 2026 (lab `TERRANE_BLEND_LAB=1`, preset `blend_audit`)
+
+Three rows of strips, one edge per neighbouring pair: full ground cubes, slabs and stairs beside cubes, and cover
+blocks (moss carpet, petals, leaf litter) on grass. Captured headless on lavapipe (not a real GPU).
+
+- **Fixed:** `snow` (rank 41, tops the list) and `moss_block` (rank 35) had rank 0, so a snow edge and a moss edge stayed
+  hard against grass and ground. They now blend like the rest.
+- **On purpose, unchanged:** farmland (`tilled_dirt`, `wet_tilled_dirt`) stays rank 0 so a field keeps a crisp edge.
+- **Cover blocks** (carpet, petals, leaf litter) sit above the ground and do not change the blend under or beside them.
+- **Slabs (round 2, same day):** a slab top blends with a neighbour whose top is level with it: upper-half slabs beside
+  cubes, lower-half slabs beside lower-half slabs. A lower slab beside a cube stays hard (the step is the edge). The slab
+  takes its base block's rank (`blocks::blend_ranks`, names ending `_slab` / `_slab_top`) and the engine checks the span
+  (`blend::face_fringe`, `mesh.rs` slab quads). `TERRANE_SLAB_BLEND=0` turns it off for a capture A/B. Rows D and E of the
+  audit lab show it.
+- **Still open: stairs.** Stairs are shaped blocks (box faces cut per rectangle), so a tread has no cell-wide fringe.
+  Not done.
+- **New biomes:** Cherry Blossom and Maple Spruce ground is not on main yet; only the petals and leaf litter covers are.
+  Row C shows those on grass; re-audit when the biome ground lands.

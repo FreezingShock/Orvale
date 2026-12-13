@@ -86,7 +86,18 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
         q[va] += dv;
         p[pidx(q[0] as usize, q[1] as usize, q[2] as usize)]
     };
-    let spills = |id: BlockId| rank[id as usize] > own_rank;
+    // Slabs share their base block's rank (the game's table), but only the flat tops that sit at the same height blend:
+    // a top face beside a block whose top is level with it. Side and bottom faces ignore slabs.
+    let top_of = |id: BlockId| crate::block::slab_info(id).map_or(16u8, |s| s.hi);
+    let own_top = if d == 1 { top_of(own) } else { 16 };
+    let spills = |id: BlockId| {
+        rank[id as usize] > own_rank
+            && if d == 1 {
+                top_of(id) == own_top
+            } else {
+                !crate::block::is_slab(id)
+            }
+    };
     // On a top face the spiller must show its own top at this height: a ground block (rank > 0) over the neighbour
     // means its surface is higher up, so the face is beside a wall, not beside a patch of grass, and gets no spill.
     let covered = |du: isize, dv: isize| {
@@ -152,8 +163,10 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
         return Fringe::NONE;
     }
     // Corners borrow the U pattern when no U side spills, else the V pattern, so every texel has a source.
-    let u = best_u.or(best_c).or(best_v).map_or(0, |(_, id)| id);
-    let v = best_v.map_or(0, |(_, id)| id);
+    // A slab spills with its base block's pattern.
+    let base = |id: BlockId| crate::block::slab_info(id).map_or(id, |s| s.base);
+    let u = best_u.or(best_c).or(best_v).map_or(0, |(_, id)| base(id));
+    let v = best_v.map_or(0, |(_, id)| base(id));
     Fringe {
         mask,
         from: u,

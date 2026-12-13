@@ -436,6 +436,9 @@ fn worker(
         for ([x, y, z], id) in orvale_core::blocks::blend_lab_cells() {
             world.set_block(x, y, z, id);
         }
+        for ([x, y, z], id) in orvale_core::blocks::blend_audit_cells() {
+            world.set_block(x, y, z, id);
+        }
     }
     if terrain {
         for ([x, y, z], id) in orvale_core::block_art::terrain_lab_cells() {
