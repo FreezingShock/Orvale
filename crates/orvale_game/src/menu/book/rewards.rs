@@ -25,6 +25,8 @@ pub fn parent(of: Of) -> BookPage {
     match of {
         Of::Milestone(key, _) => BookPage::Material(key),
         Of::Level(s, n) => BookPage::Track(s, u8::from(n > skills::PAGE_LEVELS as u8)),
+        Of::Tier(k, _) => BookPage::Mob(k),
+        Of::Bestiary(_) => BookPage::BeastMilestones,
     }
 }
 
@@ -47,6 +49,8 @@ pub fn view(
     let (chip_k, chip_v) = match of {
         Of::Milestone(..) => ("Milestone", format!("{} / {}", v.index + 1, v.count)),
         Of::Level(..) => ("Level", format!("{} / {}", v.index + 1, v.count)),
+        Of::Tier(..) => ("Tier", format!("{} / {}", v.index + 1, v.count)),
+        Of::Bestiary(..) => ("Milestone", format!("{} / {}", v.index + 1, v.count)),
     };
     let h = head(
         ui,
@@ -321,6 +325,21 @@ fn reward_list(
                 let g = crate::hud_tip::tagged_galley(
                     &p,
                     &format!("&7Milestone: &6{text}"),
+                    tip::LINE_SIZE,
+                    r.right() - r.left() - 24.0,
+                    theme::CREAM,
+                );
+                p.galley(
+                    Pos2::new(r.left() + tip::ICON_BOX + tip::ICON_GAP, y + 1.0),
+                    g,
+                    Color32::WHITE,
+                );
+            }
+            Row::Line { sprite: icon, text } => {
+                sprite(&p, icon, Pos2::new(r.left(), y), 1.15, false);
+                let g = crate::hud_tip::tagged_galley(
+                    &p,
+                    text,
                     tip::LINE_SIZE,
                     r.right() - r.left() - 24.0,
                     theme::CREAM,

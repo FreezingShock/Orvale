@@ -204,6 +204,10 @@ pub trait Game {
     /// Default: nothing.
     fn tier_up(&mut self, _key: &str, _tier: u32, _now: f32) {}
 
+    /// A creature's kill count reached a new tier (`creature` is its name, `tier` the tier reached). The game shows
+    /// its unlock card. Default: nothing.
+    fn creature_tier_up(&mut self, _creature: &str, _tier: u32, _now: f32) {}
+
     /// A capture preset that sets the unlock card by hand. Default: nothing.
     fn tier_card_preset(&mut self, _name: &str, _now: f32) {}
 

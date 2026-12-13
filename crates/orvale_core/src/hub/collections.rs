@@ -224,6 +224,7 @@ fn reward_rows(rewards: &[Reward]) -> Vec<SlotReward> {
         SlotReward::Stat { .. } => 0,
         SlotReward::Recipe(_) => 1,
         SlotReward::HearthXp(_) => 2,
+        SlotReward::Head(_) | SlotReward::Line(_) => 3,
     });
     out.push(SlotReward::HearthXp(
         crate::gameplay::collection::HEARTH_XP_PER_MILESTONE,

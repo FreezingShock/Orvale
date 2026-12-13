@@ -585,6 +585,27 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
     },
     SkillItem {
         skill: "combat",
+        key: "orvale:rotting_flesh",
+        name: "Rotting Flesh",
+        source: "Dropped by zombies.",
+        ladder: &[&[], &[], &[], &[], &[]],
+    },
+    SkillItem {
+        skill: "combat",
+        key: "orvale:tattered_cloth",
+        name: "Tattered Cloth",
+        source: "Torn from zombies' clothes.",
+        ladder: &[&[], &[], &[], &[], &[]],
+    },
+    SkillItem {
+        skill: "combat",
+        key: "orvale:bone",
+        name: "Bone",
+        source: "Dropped by skeletons.",
+        ladder: &[&[], &[], &[], &[], &[]],
+    },
+    SkillItem {
+        skill: "combat",
         key: "orvale:fox_tail",
         name: "Fox Tail",
         source: "Taken from foxes.",
@@ -636,7 +657,7 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
         skill: "special",
         key: "orvale:ember",
         name: "Ember",
-        source: "A rare drop.",
+        source: "A rare drop from zombies and skeletons of Lv. 10 and up.",
         ladder: &[&[], &[], &[], &[], &[]],
     },
     SkillItem {

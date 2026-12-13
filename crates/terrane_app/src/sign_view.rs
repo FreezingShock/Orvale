@@ -136,6 +136,78 @@ pub fn world_ui(ctx: &egui::Context, view_proj: Mat4, signs: &[SignDraw]) {
     }
 }
 
+/// One pixel picture painted on a face in the world (a glyph on a cloth): the corners of its square (top left, top
+/// right, bottom right, bottom left, as seen from the front), its rows (`X` set, anything else clear, all the same
+/// width), its colour and how much of it shows.
+#[derive(Clone, Debug)]
+pub struct DecalDraw {
+    pub corners: [Vec3; 4],
+    pub rows: &'static [&'static str],
+    pub rgb: [u8; 3],
+    pub alpha: f32,
+}
+
+/// Paints every decal in `decals`: each run of set pixels in a row is one quad carried through the camera, with a
+/// hard shadow one pixel right and down in the blue-purple shade, as the menus draw glyphs.
+pub fn decals_ui(ctx: &egui::Context, view_proj: Mat4, decals: &[DecalDraw]) {
+    if decals.is_empty() {
+        return;
+    }
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Background,
+        egui::Id::unique("world-decals"),
+    ));
+    let rect = ctx.content_rect();
+    let uv = egui::epaint::WHITE_UV;
+    for d in decals {
+        if d.corners
+            .iter()
+            .any(|&c| project(view_proj, rect, c).is_none())
+        {
+            continue;
+        }
+        let rows = d.rows.len().max(1) as f32;
+        let cols = d.rows.first().map_or(1, |r| r.len()).max(1) as f32;
+        let [tl, tr, _, bl] = d.corners;
+        let at = |s: f32, t: f32| tl + (tr - tl) * (s / cols) + (bl - tl) * (t / rows);
+        let ink = Color32::from_rgb(d.rgb[0], d.rgb[1], d.rgb[2]).gamma_multiply(d.alpha);
+        let shade = Color32::from_rgb(0x2B, 0x20, 0x40).gamma_multiply(d.alpha * 0.75);
+        let mut mesh = Mesh::with_texture(TextureId::default());
+        for (shift, color) in [(0.6f32, shade), (0.0, ink)] {
+            for (y, row) in d.rows.iter().enumerate() {
+                let bytes = row.as_bytes();
+                let mut x = 0;
+                while x < bytes.len() {
+                    if bytes[x] != b'X' {
+                        x += 1;
+                        continue;
+                    }
+                    let start = x;
+                    while x < bytes.len() && bytes[x] == b'X' {
+                        x += 1;
+                    }
+                    let (s0, s1) = (start as f32 + shift, x as f32 + shift);
+                    let (t0, t1) = (y as f32 + shift, y as f32 + 1.0 + shift);
+                    let quad = [at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)]
+                        .map(|w| project(view_proj, rect, w));
+                    if quad.iter().any(Option::is_none) {
+                        continue;
+                    }
+                    let base = mesh.vertices.len() as u32;
+                    for p in quad.into_iter().flatten() {
+                        mesh.vertices.push(Vertex { pos: p, uv, color });
+                    }
+                    mesh.indices
+                        .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+                }
+            }
+        }
+        if !mesh.is_empty() {
+            painter.add(Shape::mesh(mesh));
+        }
+    }
+}
+
 const GLASS: Color32 = Color32::from_rgb(0x22, 0x1E, 0x38);
 const RIM: Color32 = Color32::from_rgb(0xF2, 0xE6, 0xD0);
 const GOLD: Color32 = Color32::from_rgb(0xF7, 0xC0, 0x4A);

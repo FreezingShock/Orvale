@@ -553,6 +553,10 @@ impl App {
         let Some(aimed) = self.aimed else {
             return;
         };
+        // Ctrl + pick on a painted banner picks that exact banner.
+        if Mods::from_keys(&self.input.keys).ctrl && self.pick_painted(aimed) {
+            return;
+        }
         self.profile.pick_block(aimed.id);
     }
 
@@ -594,7 +598,9 @@ impl App {
         // places against it instead, so a block can still be built on one.
         if self.mode.mode().can_interact() && !self.crouching_with_block() {
             if let Some((id, cell)) = self.aimed.map(|a| (a.id, a.block)) {
-                if let Some(grab) = self.hud.use_block(id, cell) {
+                // A banner opens its own menu (the game's rule, in the sign glue).
+                let banner = self.banner_menu(id, cell);
+                if let Some(grab) = banner.or_else(|| self.hud.use_block(id, cell)) {
                     self.character.hand.strike();
                     self.player.act_strike = true;
                     if let Some(grab) = grab {

@@ -4,9 +4,10 @@ Status: built on main, 4 Dec 2026 (layout in #161); main page re-laid out 6 Dec 
 Checked with `cargo test -p orvale_core` and headless captures (Linux, lavapipe). Not yet seen on the PC GPU, and the M key
 and the animations have not been watched live. M opens it in the world; Esc steps back a page, then closes.
 
-- **Hub:** one centred grid. Your Profile is the one big slot across the top. Below it, rows of 7, then 2, then a blank
-  row, then 3. Order: Skills, Collections, Recipe Book, **Hearth Level** (a ring tile in the middle), Quests, Calendar,
-  Companions; Talismans, Workbench; (blank row); Options, Resume, **Map**. Map opens the fullscreen world map (no page).
+- **Hub:** one centred grid. Your Profile is the one big slot across the top. Below it, rows of 7, then 3, then 3.
+  Order: Skills, Collections, Recipe Book, **Hearth Level** (a ring tile in the middle), Quests, Calendar,
+  Companions; Talismans, Workbench, **Bestiary** (13 Dec, `docs/game/BESTIARY.md`); Options, Resume, **Map**. Map opens
+  the fullscreen world map (no page).
   Heirlooms was removed on 12 Dec. Decisions: `memory/decisions/2026/2026-12-06-hearthbook-main-layout.md`, changed by
   `memory/decisions/2026-12-12-hearthbook-pages.md`.
 - **Hearth Level ring:** the tile keeps the usual square and hover. Inside it, a gold ring fills to the next level (100 XP),

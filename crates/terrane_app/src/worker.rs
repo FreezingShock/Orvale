@@ -137,6 +137,12 @@ pub(crate) enum Cmd {
         cell: [i32; 3],
         busy: bool,
     },
+    /// Give the banner at `cell` (either of its cells) the cloth colour `colour` (`dyes::COLOURS` order), keeping its
+    /// state. Nothing happens when `cell` holds no banner.
+    Recolour {
+        cell: [i32; 3],
+        colour: usize,
+    },
     /// Look around the eye for the ambience (open sky, water, foliage; `sound::scan`). Sent about twice a second;
     /// answered with `Msg::Surround`.
     Listen([f32; 3]),
@@ -186,6 +192,8 @@ pub(crate) enum Msg {
     Placed(BlockId, [i32; 3], Option<usize>),
     /// A sign was put down: the block as it stands (its state is the way it faces) and its cell, for its writing box.
     SignPlaced(BlockId, [i32; 3]),
+    /// A banner was put down: the block as it stands and its lower cell, so a banner carrying a painting is painted.
+    BannerPlaced(BlockId, [i32; 3]),
     /// A tool or bucket was used on a cell (see `Cmd::Use`): what it did, the cell that changed, and its bag slot.
     Used(UseKind, [i32; 3], Option<usize>),
     /// A rest on a bed was asked for (`UseKind::Rest`): what the bed and the cells round it allow.
@@ -767,6 +775,21 @@ fn worker(
                         }
                     }
                 }
+                Cmd::Recolour { cell, colour } => {
+                    // A banner's cloth colour changed in its menu: both cells take the new colour, same state.
+                    let here = world.get_block(cell[0], cell[1], cell[2]);
+                    if let Some(to) =
+                        orvale_core::banners::recoloured(here, colour).filter(|&t| t != here)
+                    {
+                        let other = banner_partner(&mut world, cell);
+                        for c in std::iter::once(cell).chain(other) {
+                            world.set_block(c[0], c[1], c[2], to);
+                            remesh(&mut sent, c);
+                        }
+                        dirty = true;
+                        aim_moved = true;
+                    }
+                }
                 Cmd::SetBlock { cell, busy } => {
                     let here = world.get_block(cell[0], cell[1], cell[2]);
                     if let Some(to) =
@@ -793,6 +816,10 @@ fn worker(
                         if orvale_core::signs::is_sign(block) {
                             let at = world.get_block(cell[0], cell[1], cell[2]);
                             let _ = tx.send(Msg::SignPlaced(at, cell));
+                        }
+                        if orvale_core::banners::is_banner(block) {
+                            let at = world.get_block(cell[0], cell[1], cell[2]);
+                            let _ = tx.send(Msg::BannerPlaced(at, cell));
                         }
                     }
                 }
@@ -897,6 +924,8 @@ fn worker(
                         orvale_core::door_edits::partner_of(&mut world, cell)
                     } else if orvale_core::beds::is_bed(id) {
                         orvale_core::bed_edits::partner_of(&mut world, cell)
+                    } else if orvale_core::banners::is_banner(id) {
+                        banner_partner(&mut world, cell)
                     } else {
                         None
                     },
@@ -1457,11 +1486,13 @@ fn break_block(
         remesh(sent, hit.block);
         return Some((drop, hit.block));
     }
-    // A door or a bed takes its other half with it, and drops once.
+    // A door, a bed or a banner takes its other half with it, and drops once.
     let other = if orvale_core::doors::is_door(was) {
         orvale_core::door_edits::partner_of(world, hit.block)
     } else if orvale_core::beds::is_bed(was) {
         orvale_core::bed_edits::partner_of(world, hit.block)
+    } else if orvale_core::banners::is_banner(was) {
+        banner_partner(world, hit.block)
     } else {
         None
     };
@@ -1559,6 +1590,21 @@ fn place_block(
         world.set_block(cell[0], cell[1], cell[2], block);
         remesh(sent, cell);
         return Some(cell);
+    }
+    // A banner hangs from a wall into the cell below, or stands on the ground reaching into the cell above. Both cells
+    // must be free.
+    if let Some((colour, _)) = orvale_core::banners::banner_of(block) {
+        let b = orvale_core::banners::place_from_aim(hit.normal, dir)?;
+        let placed = orvale_core::banners::banner_id(colour, b.index());
+        let [lo, hi] = orvale_core::banners::cells(cell, b);
+        if lo[1] < 1 || !may_place(world, lo, placed) || !may_place(world, hi, placed) {
+            return None;
+        }
+        world.set_block(lo[0], lo[1], lo[2], placed);
+        world.set_block(hi[0], hi[1], hi[2], placed);
+        remesh(sent, lo);
+        remesh(sent, hi);
+        return Some(lo);
     }
     // Sugarcane goes on a cane, or on sand, dirt or grass with water beside the ground block.
     if orvale_core::sugarcane::is_cane(block) {
@@ -3142,4 +3188,10 @@ mod hydration_tests {
         rehydrate(&mut world, &mut sent, w);
         assert_eq!(world.get_block(T[0], T[1], T[2]), dry);
     }
+}
+
+/// The other cell of the banner at `cell`, read before `cell` is cleared.
+fn banner_partner(world: &mut World, cell: [i32; 3]) -> Option<[i32; 3]> {
+    let w = std::cell::RefCell::new(world);
+    orvale_core::banners::other_half(cell, &|p| w.borrow_mut().get_block(p[0], p[1], p[2]))
 }

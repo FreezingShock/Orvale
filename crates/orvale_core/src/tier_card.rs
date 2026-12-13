@@ -36,8 +36,9 @@ pub struct Buff {
     /// The icon's name in `glyphs`.
     pub icon: &'static str,
     pub colour: Rgb,
-    /// Whole percent.
+    /// Whole percent, or a flat amount when `percent` is false (a Bestiary tier's Magic Find).
     pub amount: u32,
+    pub percent: bool,
 }
 
 /// One tier-up: what to show.
@@ -52,6 +53,8 @@ pub struct Unlock {
     pub buffs: Vec<Buff>,
     /// Recipe keys (see `recipe::by_key`).
     pub recipes: Vec<&'static str>,
+    /// A Bestiary tier instead of a collection: the creature, drawn as its glyph (`item` is empty).
+    pub beast: Option<crate::creatures::Kind>,
 }
 
 /// The Mining stat keys' look. A stat the game has no attribute for yet gets its own icon and colour.
@@ -82,6 +85,7 @@ fn buff(key: &'static str, amount: u32) -> Buff {
         icon,
         colour,
         amount,
+        percent: true,
     }
 }
 
@@ -104,6 +108,7 @@ impl Unlock {
             of: COLLECTION_TIERS.len() as u32,
             buffs: Vec::new(),
             recipes: Vec::new(),
+            beast: None,
         };
         for r in rewards_at(key, tier as usize - 1) {
             match r {
@@ -114,8 +119,57 @@ impl Unlock {
         Some(u)
     }
 
+    /// The card for a creature's Bestiary tier `tier` (1 to 10): what one tier adds against it. None past the top.
+    pub fn for_beast(kind: crate::creatures::Kind, tier: u32) -> Option<Unlock> {
+        use crate::gameplay::bestiary as b;
+        if tier == 0 || tier > u32::from(b::MAX_TIER) {
+            return None;
+        }
+        let flat = |name, icon, stat: Stat, amount, percent| Buff {
+            name,
+            icon,
+            colour: crate::stats::colour(stat),
+            amount,
+            percent,
+        };
+        Some(Unlock {
+            item: "",
+            name: kind.name(),
+            tier,
+            of: u32::from(b::MAX_TIER),
+            buffs: vec![
+                flat(
+                    "Magic Find",
+                    "magic_find",
+                    Stat::MagicFind,
+                    b::MAGIC_FIND_PER_TIER,
+                    false,
+                ),
+                flat(
+                    "Strength",
+                    "strength",
+                    Stat::Strength,
+                    b::STRENGTH_PER_TIER,
+                    false,
+                ),
+                Buff {
+                    name: "Combat XP",
+                    icon: "xp",
+                    colour: Chat::DarkAqua.rgb(),
+                    amount: b::XP_PERCENT_PER_TIER,
+                    percent: true,
+                },
+            ],
+            recipes: Vec::new(),
+            beast: Some(kind),
+        })
+    }
+
     /// The card's accent: the colour of its first buff, or gold.
     pub fn accent(&self) -> Rgb {
+        if let Some(k) = self.beast {
+            return crate::gameplay::bestiary::entry(k).colour.rgb();
+        }
         self.buffs.first().map_or(Chat::Gold.rgb(), |b| b.colour)
     }
 

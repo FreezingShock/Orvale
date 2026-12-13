@@ -603,6 +603,41 @@ mod tests {
         assert_ne!(log.skill, super::super::collections::Cat::General);
     }
 
+    #[test]
+    fn every_craftable_item_page_shows_its_recipe() {
+        let p = profile();
+        for r in recipe::all() {
+            let key = out_key(&r);
+            let (ways, hidden) = made_by(&p, true, key);
+            assert_eq!(hidden, 0, "{} hidden in creative", r.key);
+            assert!(
+                ways.iter().any(|w| matches!(w, Way::Craft(c) if c.key == r.key)),
+                "{} missing from the page of {key}",
+                r.key
+            );
+            let v = item_view(&p, true, resolve(key).unwrap());
+            assert!(!v.made.is_empty(), "{key} page has no Made tab entry");
+        }
+    }
+
+    #[test]
+    fn every_ingredient_page_lists_its_use() {
+        let p = profile();
+        for r in recipe::all() {
+            for &(k, _) in r.ingredients {
+                if k == ANY_LOG {
+                    continue;
+                }
+                let (ways, _) = used_in(&p, true, k);
+                assert!(
+                    ways.iter().any(|w| matches!(w, Way::Craft(c) if c.key == r.key)),
+                    "{} missing from Used of {k}",
+                    r.key
+                );
+            }
+        }
+    }
+
     fn profile() -> Profile {
         Profile::default()
     }

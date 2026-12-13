@@ -33,6 +33,8 @@ pub enum Tone {
     Gain,
     /// Something to watch: a warning or a failure.
     Warn,
+    /// A rare find: a lucky extra drop.
+    Rare,
 }
 
 /// One toast in the stack.

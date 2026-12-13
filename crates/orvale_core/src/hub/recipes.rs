@@ -115,6 +115,9 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:wool" => "Shear a sheep, or hunt one",
         "orvale:hide" => "Hunt deer, hares and foxes",
         "orvale:antler" => "Hunt deer (the stags of pine woods and highlands)",
+        "orvale:rotting_flesh" | "orvale:tattered_cloth" => "Defeat zombies",
+        "orvale:bone" => "Defeat skeletons",
+        "orvale:ember" => "Rare drop from zombies and skeletons, Lv. 10 and up",
         "orvale:fox_tail" => "Hunt foxes",
         "orvale:feather" => "Startle a bird (it may shed one)",
         "orvale:flint" => "Break gravel (about one in four)",
@@ -296,7 +299,7 @@ mod tests {
 
     /// Items that nothing gives yet (audit of 13 Dec, `docs/audits/RECIPE_GAPS_2026-12-13.md`). Fill one, then delete
     /// its line here: the test below fails when a listed item turns out to have a source.
-    const KNOWN_NO_SOURCE: &[&str] = &["orvale:honeycomb", "orvale:ember"];
+    const KNOWN_NO_SOURCE: &[&str] = &["orvale:honeycomb"];
 
     fn has_source(key: &str) -> bool {
         use crate::gameplay::recipe::Makes;
