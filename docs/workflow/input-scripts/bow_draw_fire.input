@@ -1,0 +1,35 @@
+# Bow: right-click draws (three stages), release looses an arrow from the bag, the arrow flies and hits a creature,
+# a short draw loosed too early keeps the arrow. First person (R toggles the view), seed 7 spawn, Survival.
+# Needs cheats = true in the settings file for /summon (point XDG_CONFIG_HOME at a folder with it).
+# Shots: bow_draw_1 (stage 1), bow_draw_3 (full draw), bow_flight (arrow in the air), bow_hit (after the hit).
+wait_ms 4000
+click left 640 466
+wait_ms 15000
+key tap KeyR
+wait 5
+wield orvale:oak_bow
+give orvale:arrow 8
+expect count orvale:arrow 8
+chat open
+chat type /summon sheep
+chat send
+wait 15
+# A tap too short for stage 1 looses nothing and keeps the arrow.
+mouse down right
+wait 1
+mouse up right
+wait_ms 400
+expect count orvale:arrow 8
+# A full draw (1.2 s of game time) looses one.
+mouse down right
+wait_ms 500
+shot bow_draw_1
+wait_ms 1500
+shot bow_draw_3
+mouse up right
+wait 2
+shot bow_flight
+wait_ms 1200
+shot bow_hit
+expect count orvale:arrow 7
+log after_shot

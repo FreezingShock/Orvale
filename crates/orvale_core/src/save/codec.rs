@@ -20,6 +20,7 @@
 //! - `talisman <item> <prefix|->` (one per talisman in the Talismans bag), `talisman_room <n>` (its capacity)
 //! - Gear lines (`bag`, `equip`, `drop`) may end in one more word, the enchants: `orvale:keenedge*5,orvale:siphon*2`
 //! - `enchanting <xp>`: the Enchanting skill's XP, a whole number
+//! - `player_xp <xp>`: the player's XP total (`gameplay/xp.rs`)
 //! - `companion <item> <prefix|->` (one per companion in the pen), `companion_room <n>`, `companion_xp <item> <xp>`,
 //!   `companion_active <item>` (after the companions, so the one at your side is already in the pen)
 //! - `xp <stat key> <milli-XP>` (v4: a whole number, 1 XP = 1000; v3 and older wrote decimal XP), `press <action key> <count>`, `streak <count>`
@@ -258,6 +259,9 @@ pub fn encode_body(s: &Snapshot) -> String {
     // The Enchanting skill. Older builds skip the unknown first word, so no version bump.
     if s.profile.enchanting.xp != 0 {
         let _ = writeln!(o, "enchanting {}", s.profile.enchanting.xp);
+    }
+    if s.profile.xp.total != 0 {
+        let _ = writeln!(o, "player_xp {}", s.profile.xp.total);
     }
     // The Companions pen, each companion's XP (kept by key, in or out of the pen) and the one at your side.
     let pen = &s.profile.companions;
@@ -692,6 +696,9 @@ impl Reader {
             }
             ["enchanting", xp] => self.set(xp.parse().ok(), |r, xp: u64| {
                 r.profile.enchanting.xp = xp;
+            }),
+            ["player_xp", xp] => self.set(xp.parse().ok(), |r, xp: u64| {
+                r.profile.xp.total = xp;
             }),
             ["talisman_room", n] => self.set(n.parse().ok(), |r, n: usize| {
                 r.profile.talismans.set_capacity(n)
@@ -1642,6 +1649,7 @@ pub(crate) mod tests {
         ];
         s.profile.inventory.add_gear(sword.clone()).unwrap();
         s.profile.enchanting.xp = 4321;
+        s.profile.xp.total = 777;
         let text = encode(&s, 1);
         assert!(String::from_utf8_lossy(&text).contains("orvale:bulwark*6,orvale:vigor*2"));
         let back = decode(&text).unwrap();
@@ -1662,6 +1670,25 @@ pub(crate) mod tests {
                 level: 2
             }]
         );
+    }
+
+    #[test]
+    fn an_enchanted_book_round_trips_with_its_enchants() {
+        use crate::gameplay::book::book_with;
+        let mut s = sample();
+        let mut book = book_with("orvale:keenedge", 5);
+        book.enchants.push(crate::gameplay::enchant::Enchantment {
+            key: "orvale:siphon",
+            level: 2,
+        });
+        s.profile.inventory.add_gear(book).unwrap();
+        s.profile
+            .inventory
+            .add_gear(Gear::new("orvale:enchanted_book"))
+            .unwrap();
+        let back = decode(&encode(&s, 1)).unwrap();
+        assert_eq!(back.snapshot, s);
+        assert!(back.notes.is_empty());
     }
 
     #[test]

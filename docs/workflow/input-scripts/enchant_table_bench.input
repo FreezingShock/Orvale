@@ -1,0 +1,15 @@
+# Enchanting table books, cost: stand over the stress lab (a hundred tables, ten rows of ten) and let the frame log run.
+# Run twice and compare the frame log (cpu_p99 and p50): once as is, once with TERRANE_TABLE_BOOK=off (no books drawn).
+#   TERRANE_TABLE_LAB=stress TERRANE_FRAME_LOG=<file> [TERRANE_TABLE_BOOK=off] TERRANE_INPUT=<this file> target/release/terrane_app 7
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+hold
+nobody
+stand 512.5 186 1530.0 -1.5708 -0.6
+wait_ms 12000
+shot bench_view
+wait_ms 25000

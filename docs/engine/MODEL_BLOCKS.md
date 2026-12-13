@@ -62,3 +62,33 @@ Rules in `terrane_core/src/door.rs` (no ids), game table and art in `orvale_core
 - **Art**: each wood has its own design in code (16x32 face, window cut clean through the top half, 4 voxel edges with hinges and handle, grain on the ends). Sprites `model_<wood>_door[_n]_{bottom,top}` are 128 voxel props on the 16 grid.
 - Testing: `TERRANE_DOOR_LAB=1`, preset `door_lab`, script `docs/workflow/input-scripts/door_swing.input`, unit tests in `door.rs`, `doors.rs` and `player.rs`.
 - Not done: a door does not open by itself, has no sound, and the lantern cannot hang on one.
+
+## Enchanting table and its floating book (12 Dec 2026)
+
+The table is a one-state model block like the anvil (`models::TABLE_MODEL`, art in `orvale_core/src/enchant_table.rs`: dark
+stone foot and column, red cloth with gold hem and sigil, a diamond on each corner; aim and collider are the 16 by 12 by 16
+box). The book above it is not a block: it is a live figure (`enchant_table::rig`, a `terrane_core::anim::Rig` that borrows
+the creature joints) posed each frame by `enchant_table::Book` and drawn by `App::tables_draw` (`app/frame.rs`).
+
+- **Finding tables.** The mesher's placed-prop scan calls `PlantContent::placed_more` for each model block in a chunk; the game's
+  impl notes tables in `enchant_table::Registry`. The app asks for those within 24 blocks of the camera and checks the block is
+  still there through `Collision::block` (the table has a collider, so the real id comes back). No new per-chunk data.
+- **Animation** (`Book::step`, pure, tested): opens inside 4.5 blocks and closes past 6 (a gap, so no flicker), 0.9 s with a
+  smootherstep ease; closed, it turns to show its cover and squares up as the covers part; yaw chases the player with an
+  exponential ease along the short way round; bob, nod and sway are slow sines with a per-table phase; while open one page
+  turns every 4 s and the leaves breathe.
+- **Cost.** Full detail within 10 blocks, half detail (`Rig::coarse`) to 24, nothing beyond or outside the view. Stress lab
+  (`TERRANE_TABLE_LAB=stress`, 106 tables, software GPU): books add 4.3 ms of main-thread time (0.04 ms a book), 0 with
+  `TERRANE_TABLE_BOOK=off`. Before the half-detail step it was 8.5 ms. Real GPU not measured.
+- **Debug and film.** `TERRANE_TABLE_BOOK=off` draws no books; `TERRANE_TABLE_STEP=<s>` moves them that much per frame so a
+  slow headless run can film a smooth open.
+
+## The chest (12 Dec 2026)
+
+`chest` is a model block (the whole chest, lid shut) and `chest_open` is its lidless state (`orvale_core/src/chest_model.rs`, `models::CHEST`). Each is its own one-state group (a group may hold one state per attach). The lid is a live rig on the ARM_L joint, hinged at the back edge, drawn by `App::chests_draw` and eased by `chest_model::Lid`. The app asks the world thread for the swap with `Cmd::SetBlock` before the lid lifts (`LEAD`) and keeps the lid drawn, shut and slightly larger (`COVER`), for `HOLD` seconds after it lands so the swap back lands under it. One orientation: the clasp faces +z.
+
+A burning furnace (`furnace_lit`) is a plain cube marked as a lamp (`mark_lamp_block` in `models::register`), so the light flood treats it like a lantern.
+
+### Chest facing (12 Dec 2026, follow-up)
+
+The chest has four facings, each shut and open (`models::CHEST`, eight blocks, quarter 0 south, 1 west, 2 north, 3 east = where the clasp points). A placed chest faces the player (`models::chest_for_look`, used in `worker::place_block`). The app asks for a busy or idle state with `Cmd::SetBlock { cell, busy }`; the world thread picks the block with `Kind::busy_block`, which keeps the facing. The live lid is turned by `Lid::pose(quarter)`; the quarter is read from the block when the chest is used (`Hud::chest_facing`). The furnace has a mouth on every side, so it has no facing.

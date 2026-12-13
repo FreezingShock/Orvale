@@ -2,6 +2,7 @@
 //! (Graphics and Controls), the seed prompt, and a gallery of every control state for captures.
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
 mod book;
+mod container;
 mod creative;
 mod credits;
 mod gallery;
@@ -387,6 +388,8 @@ pub struct Builtin {
     menu: Menu,
     /// The biome entry card: the rules and the card on screen (see `biome_card.rs`).
     biome: crate::biome_card::BiomeCard,
+    /// The info sidebar under the minimap (see `info_side.rs`).
+    info_side: crate::info_side::InfoSide,
     /// The collection unlock card (see `tier_card.rs`).
     tier: crate::tier_card::TierCard,
     /// The block info panel at the top middle (see `block_info.rs`).
@@ -418,6 +421,7 @@ impl Builtin {
         Builtin {
             menu,
             biome: Default::default(),
+            info_side: Default::default(),
             tier: Default::default(),
             block_info: Default::default(),
             book: Default::default(),
@@ -471,6 +475,21 @@ impl terrane_app::game::Game for Builtin {
             .go(book::BookPage::Category(Tile::Collections, Cat::Mining));
     }
 
+    fn info_side_ui(
+        &self,
+        ctx: &Context,
+        profile: &Self::Profile,
+        sky: &terrane_app::game::HudFeed,
+        column: egui::Rect,
+        now: f32,
+    ) {
+        self.info_side.ui(ctx, profile, sky, column, now);
+    }
+
+    fn info_side_preset(&mut self, name: &str) {
+        self.info_side.preset(name);
+    }
+
     fn biome_card_ui(&self, ctx: &Context, now: f32) {
         self.biome.ui(ctx, now);
     }
@@ -520,7 +539,9 @@ impl terrane_app::game::Game for Builtin {
         profile: &mut Self::Profile,
     ) {
         // The creative face's well is shared with a block's menu (the anvil, the enchanting table).
-        if hud.station_shown {
+        if hud.station_shown && hud.container_at.is_some() {
+            container::show(ctx, frame, hud, profile);
+        } else if hud.station_shown {
             station::show(ctx, frame, hud, profile);
         } else {
             creative::show(ctx, frame, hud, profile);

@@ -1,3 +1,4 @@
+# env: TERRANE_STAIR_LAB=1
 # Walking up stairs in the stair lab: three walks, each starting on bare cobble and walking into a stair.
 # Every check prints PASS or FAIL in report.txt. The walks are timed in wall-clock ms (the frame rate on a GPU PC differs
 # from the cloud box, so a frame count gave 0.2 blocks on the PC). The expected end points are from the engine's lab tests;

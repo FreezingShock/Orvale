@@ -7,6 +7,21 @@
 //! The app plays these where the creature stands (pan and distance are the caller's), through `Sound::Creature`.
 use super::synth::Part::{self, Band, Crackle, Pulses, Thump, Warble};
 
+/// A creature sound's level trim, from the sound-mix audit (docs/audits/AUDIT_SOUND_MIX_2026-12-12.md). The zombie and
+/// sheep clips measured 5 to 12 dB hotter than the skeleton, steps and blocks, with peaks at -3 to -4 dBFS. This brings
+/// the zombie and sheep down to sit with the rest; the skeleton and the bow were already in line.
+pub fn level_trim(c: Creature) -> f32 {
+    match c {
+        Creature::ZombieGroan | Creature::ZombieDeath => 0.5,
+        Creature::ZombieHurt => 0.45,
+        Creature::SheepCall | Creature::SheepHurt | Creature::SheepDeath => 0.6,
+        Creature::HareCall => 0.5,
+        Creature::HareHurt | Creature::HareDeath => 0.55,
+        Creature::DeerCall | Creature::DeerHurt | Creature::DeerDeath => 0.6,
+        _ => 1.0,
+    }
+}
+
 /// A creature sound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Creature {
@@ -36,11 +51,31 @@ pub enum Creature {
     ArrowHit,
     /// A mob catching fire at sunrise: a hiss and sizzle.
     MobBurn,
+    /// A bow drawn to the next stage: a short wood-and-string creak. Played once per stage reached.
+    BowDraw,
+    /// A bow at full draw: a tighter, higher creak with the string's strain.
+    BowFull,
+    /// An arrow picked up from the ground: a light wooden rattle.
+    ArrowPickup,
+    /// An arrow striking a creature: a dull, soft thud (`ArrowHit` is the thwock into a block).
+    ArrowThud,
+    /// A hare's rare small squeak: a thin, soft chirp with a sniff.
+    HareCall,
+    /// A hare is struck: a short, sharp squeal over a tiny thud.
+    HareHurt,
+    /// A hare dies: a squeal that falls away and a light drop.
+    HareDeath,
+    /// A deer's call: a low, breathy grunt with a nasal edge.
+    DeerCall,
+    /// A deer is struck: a hard snort and a short bark over a thud.
+    DeerHurt,
+    /// A deer dies: a low groan that sinks, a heavy body settling.
+    DeerDeath,
 }
 
 impl Creature {
     /// Every creature sound, in key order.
-    pub const ALL: [Creature; 13] = [
+    pub const ALL: [Creature; 23] = [
         Creature::SheepCall,
         Creature::SheepHurt,
         Creature::SheepDeath,
@@ -54,6 +89,16 @@ impl Creature {
         Creature::BowShoot,
         Creature::ArrowHit,
         Creature::MobBurn,
+        Creature::BowDraw,
+        Creature::BowFull,
+        Creature::ArrowPickup,
+        Creature::ArrowThud,
+        Creature::HareCall,
+        Creature::HareHurt,
+        Creature::HareDeath,
+        Creature::DeerCall,
+        Creature::DeerHurt,
+        Creature::DeerDeath,
     ];
 
     /// The catalogue name of this sound, such as `sheep_call`.
@@ -72,6 +117,16 @@ impl Creature {
             Creature::BowShoot => "bow_shoot",
             Creature::ArrowHit => "arrow_hit",
             Creature::MobBurn => "mob_burn",
+            Creature::BowDraw => "bow_draw",
+            Creature::BowFull => "bow_full",
+            Creature::ArrowPickup => "arrow_pickup",
+            Creature::ArrowThud => "arrow_thud",
+            Creature::HareCall => "hare_call",
+            Creature::HareHurt => "hare_hurt",
+            Creature::HareDeath => "hare_death",
+            Creature::DeerCall => "deer_call",
+            Creature::DeerHurt => "deer_hurt",
+            Creature::DeerDeath => "deer_death",
         }
     }
 
@@ -265,6 +320,154 @@ impl Creature {
                     decay: 0.07,
                 },
             ],
+            Creature::BowDraw => vec![creak(0.0, 520.0, 0.14, 0.14), creak(0.06, 690.0, 0.08, 0.1)],
+            Creature::BowFull => vec![
+                creak(0.0, 760.0, 0.16, 0.12),
+                creak(0.05, 980.0, 0.1, 0.1),
+                // The string under strain: a thin, wavering whine.
+                Warble {
+                    at: 0.02,
+                    from: 1250.0,
+                    to: 1320.0,
+                    glide: 0.15,
+                    rate: 18.0,
+                    wobble: 0.01,
+                    gain: 0.025,
+                    rise: 0.04,
+                    decay: 0.06,
+                },
+            ],
+            Creature::ArrowPickup => vec![
+                Crackle {
+                    at: 0.0,
+                    count: 5,
+                    hz: 1900.0,
+                    q: 4.0,
+                    gain: 0.07,
+                    decay: 0.008,
+                    window: 0.07,
+                },
+                Band {
+                    at: 0.0,
+                    hz: 900.0,
+                    q: 2.5,
+                    gain: 0.05,
+                    rise: 0.002,
+                    decay: 0.02,
+                },
+            ],
+            // A hare: small throat, high thin voice. Calls are rare and tiny; a hurt hare squeals sharply.
+            Creature::HareCall => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 1250.0,
+                    to: 1500.0,
+                    glide: 0.5,
+                    rate: 18.0,
+                    wobble: 0.04,
+                    gain: 0.06,
+                    rise: 0.01,
+                    decay: 0.04,
+                    formant: 2.0,
+                });
+                v.push(breath(0.0, 5200.0, 0.025, 0.01, 0.03));
+                v
+            }
+            Creature::HareHurt => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 1900.0,
+                    to: 1300.0,
+                    glide: 0.5,
+                    rate: 24.0,
+                    wobble: 0.06,
+                    gain: 0.12,
+                    rise: 0.004,
+                    decay: 0.07,
+                    formant: 2.0,
+                });
+                v.push(thud(0.0, 170.0, 0.14, 0.03));
+                v
+            }
+            Creature::HareDeath => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 1700.0,
+                    to: 600.0,
+                    glide: 0.8,
+                    rate: 20.0,
+                    wobble: 0.07,
+                    gain: 0.10,
+                    rise: 0.005,
+                    decay: 0.11,
+                    formant: 2.0,
+                });
+                v.push(thud(0.5, 130.0, 0.16, 0.05));
+                v
+            }
+            // A deer: a low, breathy grunt, longer than a sheep's bleat and flatter.
+            Creature::DeerCall => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 155.0,
+                    to: 125.0,
+                    glide: 0.55,
+                    rate: 5.0,
+                    wobble: 0.03,
+                    gain: 0.14,
+                    rise: 0.05,
+                    decay: 0.18,
+                    formant: 2.5,
+                });
+                v.push(breath(0.0, 700.0, 0.06, 0.06, 0.18));
+                v
+            }
+            Creature::DeerHurt => {
+                let mut v = voice(Voice {
+                    at: 0.06,
+                    from: 260.0,
+                    to: 180.0,
+                    glide: 0.2,
+                    rate: 10.0,
+                    wobble: 0.05,
+                    gain: 0.13,
+                    rise: 0.01,
+                    decay: 0.06,
+                    formant: 3.0,
+                });
+                // The snort: a hard puff of air through the nose before the bark.
+                v.push(breath(0.0, 2400.0, 0.09, 0.005, 0.06));
+                v.push(thud(0.0, 120.0, 0.28, 0.05));
+                v
+            }
+            Creature::DeerDeath => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 190.0,
+                    to: 85.0,
+                    glide: 0.9,
+                    rate: 6.0,
+                    wobble: 0.06,
+                    gain: 0.14,
+                    rise: 0.03,
+                    decay: 0.15,
+                    formant: 2.5,
+                });
+                v.push(breath(0.0, 900.0, 0.05, 0.05, 0.2));
+                v.push(thud(0.85, 85.0, 0.34, 0.08));
+                v
+            }
+            Creature::ArrowThud => vec![
+                thud(0.0, 170.0, 0.35, 0.035),
+                Band {
+                    at: 0.0,
+                    hz: 600.0,
+                    q: 1.0,
+                    gain: 0.1,
+                    rise: 0.001,
+                    decay: 0.03,
+                },
+            ],
             Creature::MobBurn => vec![
                 Band {
                     at: 0.0,
@@ -396,6 +599,19 @@ fn knock(at: f32, gain: f32) -> Part {
         gain,
         rise: 0.0005,
         decay: 0.025,
+    }
+}
+
+/// Wood bending under the string: a burst of dense, low clicks through a ringing band.
+fn creak(at: f32, hz: f32, gain: f32, window: f32) -> Part {
+    Crackle {
+        at,
+        count: (window * 180.0) as u32,
+        hz,
+        q: 12.0,
+        gain,
+        decay: 0.004,
+        window,
     }
 }
 

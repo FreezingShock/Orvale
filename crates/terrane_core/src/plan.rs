@@ -93,7 +93,7 @@ struct TrailIndex {
 }
 
 /// Blocks past the nearest trail leg over which its height is blended with the next leg's (see `trail_ground`).
-const SOFT_BAND: f32 = 3.0;
+const SOFT_BAND: f32 = 6.0;
 /// How far `trail_distance` searches, in blocks. The terrain only compares its answer with values under 12, so 16 is enough.
 const TRAIL_QUERY: f32 = 16.0;
 /// Side of a near-trail mask square, in blocks.
@@ -106,7 +106,7 @@ const MASK_REACH: f32 = 68.0;
 const PROFILE_HALF: usize = 6;
 /// Steepest climb a trail's profile may take, in blocks of height per block along the trail. A trail climbs by a
 /// slab at each half block and by a full step where this allows, never up a wall.
-const PROFILE_GRADE: f32 = 0.34;
+const PROFILE_GRADE: f32 = 0.25;
 /// How far the raw ground may sit from the profile before the trail is cut there. A bigger gap is a cliff or a bluff.
 const CUT_DEVIATION: f32 = 2.5;
 /// A run of walkable trail shorter than this many blocks is dropped, so a trail never stubs out on a slope.
@@ -1026,18 +1026,19 @@ impl WorldPlan {
             x + (fbm(self.seed ^ salt::TRAIL_WARP_X, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
             z + (fbm(self.seed ^ salt::TRAIL_WARP_Z, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
         );
-        let mut hits: Vec<(f32, f32)> = Vec::new();
-        for seg in self.trail_index.near(wx, wz, TRAIL_QUERY) {
-            hits.push(seg_hit(wx, wz, seg));
-        }
-        let near = hits.iter().map(|h| h.0).fold(f32::MAX, f32::min);
+        let near = self
+            .trail_index
+            .near(wx, wz, TRAIL_QUERY)
+            .map(|seg| seg_hit(wx, wz, seg).0)
+            .fold(f32::MAX, f32::min);
         if near == f32::MAX {
             return None;
         }
         // Where two legs of a trail pass close, their heights are averaged with weights that fall to zero `SOFT_BAND`
         // blocks past the nearest leg, so the ground never jumps from one leg's height to the other's.
         let (mut wsum, mut hsum) = (0.0f32, 0.0f32);
-        for &(d, h) in &hits {
+        for seg in self.trail_index.near(wx, wz, TRAIL_QUERY) {
+            let (d, h) = seg_hit(wx, wz, seg);
             let t = 1.0 - (d - near) / SOFT_BAND;
             if t > 0.0 {
                 let w = t * t;

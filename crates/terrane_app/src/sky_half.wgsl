@@ -9,7 +9,6 @@
 @group(1) @binding(2) var sky_smp: sampler;
 
 const SKY_DEPTH: f32 = 0.99999;
-const UNDER_FOG_SKY = vec3<f32>(0.10, 0.34, 0.42);
 
 struct SkyOut { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32> };
 
@@ -27,7 +26,7 @@ fn half_px_per_rad() -> f32 { return 1.0 / max(g.up.w, 0.01) * g.fwd.w * 0.5; }
 
 fn sky_colour(in: SkyOut) -> vec3<f32> {
     let d = normalize(g.fwd.xyz + in.ndc.x * g.right.w * g.right.xyz + in.ndc.y * g.up.w * g.up.xyz);
-    if (g.cam.w > 0.5) { return mix(UNDER_FOG_SKY, UNDER_FOG_SKY * 1.5 + vec3<f32>(0.04), clamp(d.y, 0.0, 1.0)); }
+    if (g.cam.w > 0.5) { return under_color(d, 0.0); }
     let jitter = fract(sin(dot(in.clip.xy, vec2<f32>(12.9898, 78.233))) * 43758.5453);
     return sky_full(d, half_px_per_rad(), jitter);
 }

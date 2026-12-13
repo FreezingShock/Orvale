@@ -41,6 +41,7 @@ fn main() {
     );
     walk_demo(&out);
     ambient_demo(&out);
+    rain_demo(&out);
 }
 
 fn write_wav(path: &str, clip: &[f32]) {
@@ -192,6 +193,8 @@ fn ambient_demo(out: &str) {
         water: 0.0,
         leaves: 0.1,
         underwater: false,
+        falls: 0.0,
+        weather: Default::default(),
     };
     let script = [
         (12.0, base),
@@ -253,6 +256,128 @@ fn ambient_demo(out: &str) {
     }
     write_wav_stereo(&format!("{out}/ambient_demo.wav"), &mix);
     println!("ambient_demo.wav: {total:.1} s");
+}
+
+/// A rainy afternoon through the ambience: rain on a meadow, under a tree, a doorway, under a roof, a storm with
+/// thunder, and the drips after. `rain_demo.wav`, stereo.
+fn rain_demo(out: &str) {
+    use orvale_core::sound::{Ambience, Scene, WeatherScene};
+    use terrane_core::terrain::Biome;
+    let dt = 1.0 / 60.0;
+    let rain = WeatherScene {
+        rain: 0.7,
+        wind: 0.55,
+        open: 1.0,
+        leaves: 0.1,
+        wet: 1.0,
+        ..WeatherScene::default()
+    };
+    let base = Scene {
+        dt,
+        biome: Biome::Meadow,
+        hour: 15.0,
+        season: 0,
+        eye_y: 70.0,
+        open: 1.0,
+        water: 0.0,
+        leaves: 0.1,
+        underwater: false,
+        falls: 0.0,
+        weather: rain,
+    };
+    let script = [
+        (14.0, base, 0),
+        (
+            12.0,
+            Scene {
+                leaves: 0.8,
+                weather: WeatherScene {
+                    under_leaves: true,
+                    open: 0.5,
+                    leaves: 0.8,
+                    ..rain
+                },
+                ..base
+            },
+            0,
+        ),
+        (
+            10.0,
+            Scene {
+                open: 0.4,
+                weather: WeatherScene {
+                    roof: true,
+                    open: 0.3,
+                    ..rain
+                },
+                ..base
+            },
+            0,
+        ),
+        (
+            16.0,
+            Scene {
+                open: 0.1,
+                weather: WeatherScene {
+                    roof: true,
+                    open: 0.0,
+                    ..rain
+                },
+                ..base
+            },
+            0,
+        ),
+        (
+            16.0,
+            Scene {
+                weather: WeatherScene {
+                    rain: 1.0,
+                    wind: 0.95,
+                    ..rain
+                },
+                ..base
+            },
+            3,
+        ),
+        (
+            12.0,
+            Scene {
+                open: 0.4,
+                weather: WeatherScene {
+                    rain: 0.0,
+                    roof: true,
+                    open: 0.3,
+                    wet: 0.8,
+                    ..rain
+                },
+                ..base
+            },
+            0,
+        ),
+    ];
+    let total: f32 = script.iter().map(|s| s.0).sum::<f32>() + 9.0;
+    let mut mix = vec![0.0_f32; (total * sound::RATE as f32) as usize * 2];
+    let mut amb = Ambience::new();
+    let mut cues = Vec::new();
+    let mut t = 0.0_f32;
+    let mut variant = 0u8;
+    for (secs, scene, thunders) in script {
+        let frames = (secs / dt) as usize;
+        for f in 0..frames {
+            cues.clear();
+            amb.update(&scene, &mut cues);
+            if thunders > 0 && f % (frames / thunders) == frames / thunders / 2 {
+                amb.thunder(0.3 + 0.3 * (f as f32 / frames as f32), &scene, &mut cues);
+            }
+            for c in &cues {
+                variant = (variant + 1) % cache::variants(c.sound);
+                add(&mut mix, t, &cache::render(c.sound, variant), c.gain, c.pan);
+            }
+            t += dt;
+        }
+    }
+    write_wav_stereo(&format!("{out}/rain_demo.wav"), &mix);
+    println!("rain_demo.wav: {total:.1} s");
 }
 
 /// Adds a mono clip into an interleaved stereo mix at `t` seconds, at `gain` and `pan`.

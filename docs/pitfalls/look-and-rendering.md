@@ -102,3 +102,8 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
   and the side rule had cut non-grass spill from above. Keep side faces spilling from non-grass blocks above or below.
 - **Compute every per-source word from its own source.** A grass tint computed only when the U source was grass gave a
   grass V source tint 0, which drew black (#963). A zero tint is a bug.
+- **Captures place the body without stepping it.** Player state such as `submerged` stays false in a capture, so the old
+  underwater presets were never under water. Read state for the camera from the world at the eye (the water pass uses
+  `Collision::water_top_at`), and check a new preset's picture, not its name.
+- **Keep the level of detail out of bytes other data shares.** Water once packed the level with the block light: far
+  water read lantern-lit and took the wrong crossfade level. Give each field its own bits and test the decode.

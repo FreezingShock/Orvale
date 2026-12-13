@@ -78,8 +78,46 @@ within 40 blocks.
 - **Crowds:** overlapping bodies push apart a little each tick.
 - `/summon zombie [n]`, `/summon skeleton [n]` (cheats).
 
+## Feel (creature polish, 12 Dec)
+
+- **Flinch:** every hit rocks the body back, snaps the head back and squashes the figure a little, easing out over
+  0.38 s (`look::flinch`, `Gait::hurt`), on top of the red flash and the knockback.
+- **Stagger:** a hit zombie stops thinking and walking for 0.26 s, a skeleton for 0.34 s, with a loose grip so the push
+  carries. Sheep do not stagger, they bolt. Timers pause while it staggers, so a hit also delays the swing or the shot a
+  little. Damage, health and speeds are unchanged.
+- **Hit chips:** a spray of chips in the creature's own colour (fleece, tunic, bone) on every hit, more and higher on a
+  kill, plus bright sparks on a crit (`fx::hit_chips`, the one particle system).
+- **Death:** it speeds up as it topples, lands a little past flat and settles (`look::fall`). The zombie falls straight
+  back with its arms flung up. The skeleton goes down on its side with the skull lolling and the limbs loose.
+- **Zombie walk:** a shamble: the right leg drags, the body leans into the hunt, and the blow throws the body forward as
+  the arms come down.
+- **Skeleton shot:** a glint at the bow 0.35 s before the arrow leaves (`Event::Nock`), then the bow arm kicks and the
+  string hand snaps back. Arrows leave a faint mote trail (`Event::Trail`) so their path reads against the sky. Speed,
+  lead and spread are unchanged.
+- **Sheep:** grazing has a chew and now and then a tug that lifts the head. Fleeing sheep bound: longer reach, higher bob,
+  head thrown up.
+
 ## Sounds
 
 From the sound thread's creature set (`sound::Creature`): calls (bleat, groan, rattle), hurt and death for each
 kind, shears, bow, arrow hit and the burn. Panned across the view and quieter with distance, silent past 40 blocks.
 Nobody has heard them on real speakers yet.
+
+## Hares and deer (13 Dec 2026)
+
+Nate's picks: add hares and deer; drops are hide, antler and meat, and the meat can be cooked. No Scarab for now.
+
+- **Where:** they share the sheep's herd slots. The slot's salt and the biome under it pick the species
+  (`creatures::species`): Pine Forest 60% deer and 10% hares, Highland 45% and 15%, Forest and Autumn 30% and 15%,
+  Steppe 5% and 40%, Meadow 30% hares and no deer. The rest are sheep. Hare herds are 1 to 2, deer herds 1 to 3.
+  Caps: 12 sheep, 8 hares, 8 deer (48 creatures in all).
+- **Hare:** 8 health, 1 Combat XP, walks 1.3, bolts at 5.6 blocks a second. Skittish: it runs once a player comes within
+  about 5 to 7 blocks (each hare has its own nerve). Bounds with the front legs together, then the hind pair.
+- **Deer:** 40 health, 4 Combat XP, walks 1.3, runs 5.0. Runs once a player comes within about 9 to 13 blocks. Branched
+  antlers in fine voxels.
+- **Drops** (on a kill, none from a shorn-style variant): deer give 1 to 2 Hide, 0 to 2 Antler and 1 to 3 Raw Venison.
+  Hares give 0 or 1 Hide and 1 to 2 Raw Rabbit.
+- **Cooking:** a furnace smelts Raw Venison to Cooked Venison (120 ticks) and Raw Rabbit to Cooked Rabbit (100 ticks).
+  There is no eating yet, so cooked meat is an item only.
+- **Sounds:** hares are silent, deer reuse the sheep's call, hurt and death until the sound thread gives them a voice.
+- `/summon hare`, `/summon deer`; capture preset `mob_wild`.

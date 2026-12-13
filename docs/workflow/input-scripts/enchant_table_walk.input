@@ -1,0 +1,46 @@
+# Enchanting table book: walk up to a table and away again. The book floats closed (cover turned to you) while you are far,
+# turns to face you, opens its covers as you come near (inside 4.5 blocks) and closes again past 6 blocks.
+# First person (R). TERRANE_TABLE_STEP=0.25 keeps the books
+# moving at a fixed pace per frame when the headless frame rate is low.
+# Run: TERRANE_TABLE_STEP=0.25 TERRANE_TABLE_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Bugs this catches: a book that stays shut, pops open in one frame, faces away, or never closes after you leave.
+# The lab platform is at 512 180 1536 (`enchant_table::LAB_BASE`); the table is two blocks in front of its middle, at z 1534.
+# Yaw -1.5708 looks along -z, toward the table. Walking is real, so the shot times are in wall milliseconds.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+# Flight with no body in view: the lab is far from spawn, so the player must not fall while its chunks mesh.
+key tap KeyR
+hold
+nobody
+stand 512.5 182 1543.5 -1.5708 -0.3
+wait_ms 9000
+shot table_walk_0_far
+key down KeyW
+wait_ms 600
+shot table_walk_1_approach
+wait_ms 600
+shot table_walk_2_opening
+wait_ms 600
+shot table_walk_3_near
+key up KeyW
+wait_ms 4000
+shot table_walk_4_open
+# Turn the player to the side: the book follows round.
+stand 515.5 182 1536.5 3.1416 -0.3
+wait_ms 3000
+shot table_walk_5_turned
+# Walk away, backwards, until the book closes.
+stand 512.5 182 1537.0 -1.5708 -0.3
+wait 5
+key down KeyS
+wait_ms 900
+shot table_walk_6_leaving
+wait_ms 900
+shot table_walk_7_closing
+wait_ms 3000
+key up KeyS
+wait_ms 3000
+shot table_walk_8_closed

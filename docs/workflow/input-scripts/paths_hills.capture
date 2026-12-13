@@ -1,0 +1,16 @@
+# Trails on hills, two shots per seed. Each pose stands 6 blocks behind the start of a steep walked stretch of path and
+# looks 25 blocks along it. Found with the trail profile on 12 Dec 2026 (steepest stretches, away from the spawn plaza).
+# Run (from an empty folder): TERRANE_CAPTURE=docs/workflow/input-scripts/paths_hills.capture terrane_app
+out captures
+seed 7
+shot path_7_1 559.0 78.0 -454.0 0.000 -0.397
+shot path_7_2 -591.0 78.0 671.0 3.142 -0.064
+seed 2026
+shot path_2026_1 -629.4 80.0 -538.4 -2.356 -0.101
+shot path_2026_2 -266.0 68.0 721.0 1.571 -0.096
+seed 1
+shot path_1_1 -1195.8 67.0 -290.5 2.398 -0.067
+shot path_1_2 551.3 89.0 -866.8 -1.682 -0.328
+seed 42
+shot path_42_1 233.0 65.0 -389.0 0.000 -0.032
+shot path_42_2 -572.6 79.0 139.7 -2.678 -0.035

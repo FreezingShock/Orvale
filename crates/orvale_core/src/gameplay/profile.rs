@@ -36,7 +36,9 @@ impl Equipment {
             super::item::Layer::Armour(piece) => &mut self.armour[piece.index()],
             super::item::Layer::Break(_)
             | super::item::Layer::Talisman
-            | super::item::Layer::Companion => return Err(EquipError::NotWearable),
+            | super::item::Layer::Companion
+            | super::item::Layer::Book
+            | super::item::Layer::Bow => return Err(EquipError::NotWearable),
             super::item::Layer::Accessory(slot) => &mut self.accessories[slot.index()],
         };
         Ok(slot.replace(gear))
@@ -101,6 +103,8 @@ pub struct Profile {
     pub talismans: super::talisman::TalismanBag,
     /// The Enchanting skill's XP (`gameplay/enchant.rs`). The table trains it; the button line does not.
     pub enchanting: super::enchant::Enchanting,
+    /// Player XP and levels (`gameplay/xp.rs`), apart from the skills; the enchanting table spends it.
+    pub xp: super::xp::PlayerXp,
     /// The Companions pen: no slots, sorted, one companion at your side (`gameplay/companion.rs`).
     pub companions: super::companion::CompanionPen,
     /// Which bag without slots the open book page shows, so the shared pouch moves (`slots::to_pouch` and the rest)
@@ -219,6 +223,7 @@ impl Profile {
             collections: super::collection::Collections::default(),
             talismans: super::talisman::TalismanBag::default(),
             enchanting: super::enchant::Enchanting::default(),
+            xp: super::xp::PlayerXp::default(),
             companions: super::companion::CompanionPen::default(),
             pouch: Pouch::default(),
         }

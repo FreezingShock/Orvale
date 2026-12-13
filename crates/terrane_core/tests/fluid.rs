@@ -127,3 +127,79 @@ fn a_tick_stops_at_its_budget_and_keeps_the_rest_pending() {
     assert_eq!(done, 5);
     assert!(f.pending() > 0);
 }
+
+/// Every block of the grid, sorted, to compare two runs.
+fn cells(g: Grid) -> Vec<([i32; 3], BlockId)> {
+    let mut c: Vec<_> = g.0.into_iter().collect();
+    c.sort();
+    c
+}
+
+#[test]
+fn waves_creep_out_a_cell_at_a_time_and_settle_where_a_tick_does() {
+    let mut settled = floor_and_source();
+    let mut f = Fluid::new();
+    f.touch([0, 8, 0]);
+    f.settle(&mut settled);
+
+    let mut g = floor_and_source();
+    let mut f = Fluid::new();
+    f.touch([0, 8, 0]);
+    let mut waves = 0;
+    let mut reach_at = Vec::new();
+    loop {
+        while f.in_wave() > 0 {
+            f.step(&mut g, 3);
+        }
+        // How far along +x the floor sheet has run after this wave.
+        let reach = (1..=8)
+            .take_while(|&x| amount(&mut g, [x, 6, 0]).is_some())
+            .count();
+        reach_at.push(reach);
+        waves += 1;
+        if !f.advance() {
+            break;
+        }
+        assert!(waves < 200, "the waves must end");
+    }
+    // The column pours down a cell a wave, then the sheet spreads a cell a wave: never two at once.
+    assert!(
+        reach_at.windows(2).all(|w| w[1] <= w[0] + 1),
+        "{reach_at:?}"
+    );
+    assert!(waves > 8, "{waves} waves: water must not appear in one go");
+    assert_eq!(cells(g), cells(settled));
+}
+
+#[test]
+fn water_runs_toward_the_nearest_drop_and_not_away_from_it() {
+    let mut g = floor_and_source();
+    // A hole in the floor three cells east of the column (x = 3), two deep.
+    g.put([3, 5, 0], AIR);
+    g.put([3, 4, 0], AIR);
+    let mut f = Fluid::new();
+    f.touch([0, 8, 0]);
+    f.settle(&mut g);
+    // Toward the hole it runs on and pours in.
+    assert!(amount(&mut g, [1, 6, 0]).is_some());
+    assert!(amount(&mut g, [2, 6, 0]).is_some());
+    assert!(
+        amount(&mut g, [3, 4, 0]).is_some(),
+        "water must pour into the hole"
+    );
+    // Away from it, and to the sides, the landed column feeds nothing.
+    assert_eq!(g.block([-1, 6, 0]), AIR);
+    assert_eq!(g.block([0, 6, 1]), AIR);
+    assert_eq!(g.block([0, 6, -1]), AIR);
+}
+
+#[test]
+fn with_no_drop_in_reach_water_spreads_every_way() {
+    let mut g = floor_and_source();
+    let mut f = Fluid::new();
+    f.touch([0, 8, 0]);
+    f.settle(&mut g);
+    for c in [[1, 6, 0], [-1, 6, 0], [0, 6, 1], [0, 6, -1]] {
+        assert_eq!(amount(&mut g, c), Some(7), "{c:?}");
+    }
+}

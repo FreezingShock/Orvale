@@ -75,7 +75,12 @@ fn main() -> std::io::Result<()> {
                     || grid[at(x, y + 1, z)] == 0
                     || grid[at(x, y, z + 1)] == 0;
                 if exposed {
-                    vox.push((x, y, z, COLORS.get(b as usize).copied().unwrap_or([128, 128, 128])));
+                    vox.push((
+                        x,
+                        y,
+                        z,
+                        COLORS.get(b as usize).copied().unwrap_or([128, 128, 128]),
+                    ));
                 }
             }
         }
@@ -158,7 +163,11 @@ fn main() -> std::io::Result<()> {
             let me = hgt(x as i64, z as i64);
             let slope = (hgt(x as i64 - 1, z as i64) - me) + (hgt(x as i64, z as i64 - 1) - me);
             let shade = (1.0 + (slope as f32 * 0.08)).clamp(0.6, 1.25);
-            let c = COLORS.get(b as usize).copied().unwrap_or([128, 128, 128]).map(|v| (v as f32 * shade).min(255.0) as u8);
+            let c = COLORS
+                .get(b as usize)
+                .copied()
+                .unwrap_or([128, 128, 128])
+                .map(|v| (v as f32 * shade).min(255.0) as u8);
             for dz in 0..s {
                 for dx in 0..s {
                     let o = ((z * s + dz) * mw + x * s + dx) * 3;

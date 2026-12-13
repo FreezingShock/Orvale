@@ -1,7 +1,7 @@
 # Workbench grid (10 Dec: real slots): open the Hearthbook's Workbench (anvil tile, row 2), click the first
 # recommendation (Plank) to move one log from the bag into the grid, craft once, shift-click the recommendation to lay
 # out every log the bag holds, shift-click the output to craft them all, then right-click the output to clear.
-# Coordinates are window pixels at 1280x720: Workbench tile (640, 255); first recommendation slot (702, 231);
+# Coordinates are window pixels at 1280x720: Workbench tile (677, 258); first recommendation slot (702, 231);
 # grid cell 0 (461, 180); output (631, 224). Bag: 8 oak logs, 2 sap. Clicks are move, wait, down, up.
 give orvale:oak_log 8
 give orvale:sap 2
@@ -10,7 +10,7 @@ click left 640 466
 wait_ms 2500
 key tap KeyM
 wait 40
-mouse move 640 255
+mouse move 677 258
 wait 3
 mouse down left
 mouse up left

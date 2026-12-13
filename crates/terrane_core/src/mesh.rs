@@ -32,11 +32,18 @@ pub struct ShapeFace {
     pub at: u8,
     pub rect: [u8; 4],
     pub block: BlockId,
+    /// Occlusion key of the cell face this rectangle lies on (the same two bits per corner as a quad's bits 48-55,
+    /// corner order `ca + 2 cb`). `0xFF` is fully open. The expander reads a rectangle's corners off it by
+    /// bilinear weights, so a stair's tread darkens where it meets a wall.
+    pub ao: u8,
 }
 
 pub struct Mesh {
     /// Faces of shaped blocks (stairs), cut to their boxes. Not greedy-merged; drawn with the solid faces.
     pub shaped: Vec<ShapeFace>,
+    /// One fringe word per entry of `shaped`, same packing as `fringe` (zero when plain or blend is off). Only the flat
+    /// top of a stair that sits at the cell top carries one.
+    pub shaped_fringe: Vec<u64>,
     /// Faces of translucent shaped blocks (panes), cut to their boxes. Drawn by the glass pass, after the opaque world.
     pub shaped_glass: Vec<ShapeFace>,
     /// Opaque solid faces, greedy-merged. Drawn opaque. Each carries its ambient occlusion key (bits 48-55).
@@ -64,6 +71,16 @@ pub struct Mesh {
     /// per corner (corner c in bits 8c..8c+7, with c = dx + 2 dz). The corners are grid points, so each level
     /// reads the same depth where two levels meet.
     pub water_depths: Vec<u32>,
+    /// One u32 per water quad, same order as `water`: for each corner (byte c, c = dx + 2 dz), the height above the
+    /// cell's bottom, in sixteenths of a cell, that no vertex of the quad at that grid corner may rise over; 255 is no
+    /// limit. Where a water surface meets a lower one beside it (a river step, a river mouth over the sea, a fall),
+    /// the corners they share drop to the lower surface, so the step draws as a ramp instead of a wall of water. See
+    /// `water_ramp`.
+    pub water_ramps: Vec<u32>,
+    /// The feet of falling water in this chunk, one u32 each (see `water_falls`): bits 0-5 x, 6-11 y, 12-17 z of the
+    /// lowest cell of a falling sheet, bits 18-25 the sheet's height in cells (to 255). The app throws splashes and
+    /// mist there. Empty without water.
+    pub water_falls: Vec<u32>,
     /// One u64 per quad of `quads`, same order: bits 0-7 the fringe side and corner mask, bits 8-23 the block whose
     /// pattern the U-axis edges and corners show, bits 24-39 the block for the V-axis edges (see `blend::face_fringe`).
     /// Zero everywhere when no rank table is given.
@@ -108,6 +125,12 @@ fn coincident(
         let plane = if sign == 0 { g[d] == 0 } else { g[d + 3] == 16 };
         plane && [g[u], g[w], g[u + 3], g[w + 3]] == rect
     })
+}
+
+/// Whether stairs and slabs take ambient occlusion (the default). `TERRANE_SHAPE_AO=0` turns it off, to compare.
+fn shape_ao_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_SHAPE_AO").map_or(true, |v| v.trim() != "0"))
 }
 
 /// The faces of every shaped block in the chunk (stairs and panes): one rectangle per box face. A box face on the cell's edge
@@ -155,17 +178,33 @@ fn shaped_faces(p: &[BlockId], out: &mut Vec<ShapeFace>, glass: &mut Vec<ShapeFa
                                     continue;
                                 }
                             }
-                            let dst = if is_translucent(b) {
-                                &mut *glass
+                            let translucent = is_translucent(b);
+                            let key = if translucent || !shape_ao_on() {
+                                0xFF
                             } else {
-                                &mut *out
+                                // A face on the cell's edge reads the layer outside it; a face inside the cell (a
+                                // step's tread) reads the cell's own layer, so walls beside it darken its corners.
+                                let ci = pidx(px as usize, py as usize, pz as usize);
+                                let step = STRIDE[d] as isize;
+                                let off = if at == outward {
+                                    if sign == 0 {
+                                        step
+                                    } else {
+                                        -step
+                                    }
+                                } else {
+                                    0
+                                };
+                                (ao(p, ci, off, STRIDE[u] as isize, STRIDE[v] as isize) >> 8) as u8
                             };
+                            let dst = if translucent { &mut *glass } else { &mut *out };
                             dst.push(ShapeFace {
                                 cell: [x as u8, y as u8, z as u8],
                                 face: (2 * d + sign) as u8,
                                 at,
                                 rect,
                                 block: b,
+                                ao: key,
                             });
                         }
                     }
@@ -205,8 +244,23 @@ fn slab_quads(p: &[BlockId], quads: &mut Vec<u64>, faces: &mut u32) {
                     if hidden {
                         continue;
                     }
+                    // Flat faces take occlusion from the neighbours around them; the sides stay open (a slab's
+                    // sides are cut at the half, which the cell's corner levels do not describe).
+                    let key = if d == 1 && shape_ao_on() {
+                        let ci = pidx(x + 1, y + 1, z + 1);
+                        let off = if inner {
+                            0
+                        } else if plus {
+                            STRIDE[1] as isize
+                        } else {
+                            -(STRIDE[1] as isize)
+                        };
+                        u64::from(ao(p, ci, off, STRIDE[2] as isize, STRIDE[0] as isize) >> 8)
+                    } else {
+                        0xFF
+                    };
                     let q = pack(x, y, z, 1, 1, face, id)
-                        | 0xFFu64 << 48
+                        | key << 48
                         | 1u64 << SLAB_BIT
                         | u64::from(top) << SLAB_TOP_BIT;
                     quads.push(q);
@@ -374,8 +428,42 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
     let mut shaped = Vec::new();
     let mut shaped_glass = Vec::new();
     shaped_faces(p, &mut shaped, &mut shaped_glass);
+    // A stair's top tread at the cell top blends with level neighbours like a cube's top. The band is drawn per cell
+    // edge, so it shows only where the tread's rectangle reaches that edge.
+    let shaped_fringe: Vec<u64> = match rank {
+        Some(r) => shaped
+            .iter()
+            .map(|f| {
+                if f.face == 2 && f.at == 16 {
+                    let c = [
+                        f.cell[0] as usize + 1,
+                        f.cell[1] as usize + 1,
+                        f.cell[2] as usize + 1,
+                    ];
+                    crate::blend::pack_word(crate::blend::face_fringe(p, r, c, 1))
+                } else {
+                    0
+                }
+            })
+            .collect(),
+        None => vec![0; shaped.len()],
+    };
     // One fringe word per quad, kept in step with `quads`: slabs have none, solid quads take theirs from the cell.
     let mut fringe: Vec<u64> = vec![0; quads.len()];
+    // A slab's flat top blends with level neighbours like a cube's top (`blend::face_fringe` reads the slab's span).
+    if let Some(r) = rank {
+        for (i, &q) in quads.iter().enumerate() {
+            if (q >> SLAB_BIT) & 1 == 1 && (q >> 28) & 7 == 2 {
+                let c = [
+                    (q & 63) as usize + 1,
+                    ((q >> 6) & 63) as usize + 1,
+                    ((q >> 12) & 63) as usize + 1,
+                ];
+                let f = crate::blend::face_fringe(p, r, c, 1);
+                fringe[i] = crate::blend::pack_word(f);
+            }
+        }
+    }
     // One cell per face position in a slice. Every cell is zero between slices: `greedy` clears the cells it
     // consumes, and a layer is only merged when some cell in it is set.
     let deep = inner_depth_three();
@@ -585,13 +673,19 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
             }
         }
     }
-    let (water, water_corners, water_depths) = if any_water {
+    let (water, water_corners, water_depths, water_ramps) = if any_water {
         water_quads(p, depth)
     } else {
-        (Vec::new(), Vec::new(), Vec::new())
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new())
+    };
+    let water_falls = if any_water {
+        water_falls(p)
+    } else {
+        Vec::new()
     };
     Mesh {
         shaped,
+        shaped_fringe,
         shaped_glass,
         fringe,
         quads,
@@ -603,11 +697,13 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
         water,
         water_corners,
         water_depths,
+        water_ramps,
+        water_falls,
     }
 }
 
 /// The fringe word of the solid face at padded cell (x, y, z), in cell bits 24-63: the mask in bits 0-7, the U-axis
-/// spilling block in bits 8-23 and the V-axis one in bits 24-39. Zero when the face is plain (see `blend::face_fringe`).
+/// source selector in bits 8-11, source A in 12-25 and source B in 26-39. Zero when the face is plain (see `blend::face_fringe`).
 #[inline]
 fn fringe_word(p: &[BlockId], rank: &[u8], d: usize, s: usize, t: usize, a1: usize) -> u64 {
     // The cell of this face in padded coordinates: `s` along the face's normal axis `d`, `a1` along `u` and `t` along
@@ -618,11 +714,7 @@ fn fringe_word(p: &[BlockId], rank: &[u8], d: usize, s: usize, t: usize, a1: usi
     c[u] = a1;
     c[v] = t;
     let f = crate::blend::face_fringe(p, rank, c, d);
-    if f.mask == 0 {
-        0
-    } else {
-        f.mask as u64 | (f.from as u64) << 8 | (f.from_v as u64) << 24
-    }
+    crate::blend::pack_word(f)
 }
 
 /// Merge one layer of a slice into rectangles. `axes` is [d, u, v]; `i` the slice along d; `side` 0 (+d) or 1 (-d).
@@ -747,10 +839,146 @@ fn corner_counts(p: &[BlockId], gx: usize, yp: usize, gz: usize) -> (u32, u32) {
 /// One quad per water face that touches air. Bits 48-55 carry the depth at the cell's low corner. The second
 /// vector holds the packed corner counts for each cell (see `Mesh::water_corners`), and the third the depth
 /// at each of its four corners (see `Mesh::water_depths`).
-fn water_quads(p: &[BlockId], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>) {
+/// The surface height of the water column at padded (px, pz), seen from padded layer `yp`, in cells above the padded
+/// origin: up through the water from `yp`, or down through at most two cells of air under `yp` to water, or the bottom
+/// of `yp` when dry ground stands right under it. None when the column is solid at `yp`, or holds nothing that close
+/// under it. A column that runs past the padding's top reads as
+/// unlimited.
+fn column_surface(p: &[BlockId], px: usize, yp: usize, pz: usize) -> Option<f32> {
+    let b = p[pidx(px, yp, pz)];
+    if is_water(b) {
+        let (mut y, mut top) = (yp, b);
+        while y + 1 < P && is_water(p[pidx(px, y + 1, pz)]) {
+            y += 1;
+            top = p[pidx(px, y, pz)];
+        }
+        if y + 1 >= P {
+            return Some(f32::MAX);
+        }
+        return Some(y as f32 + crate::block::water_surface(top));
+    }
+    if b != AIR {
+        return None;
+    }
+    for k in 1..=2 {
+        if yp < k {
+            return None;
+        }
+        let below = p[pidx(px, yp - k, pz)];
+        if is_water(below) {
+            return Some((yp - k) as f32 + crate::block::water_surface(below));
+        }
+        if below != AIR {
+            // Dry ground with its top level with this layer's bottom: the water's edge runs down onto it, so a bank
+            // a little lower than the water is not walled by a sheet of water. Lower ground keeps its wall.
+            return (k == 1).then_some(yp as f32);
+        }
+    }
+    None
+}
+
+/// The ramp word for the water cell at padded (xp, yp, zp) (see `Mesh::water_ramps`): at each grid corner, the lowest
+/// surface of the up to four water columns around it, as a height over the cell's bottom in sixteenths, 255 when it
+/// is at or over the cell's top.
+fn water_ramp(p: &[BlockId], xp: usize, yp: usize, zp: usize, own_top: f32) -> u32 {
+    let mut word = 0u32;
+    for c in 0..4usize {
+        let (dx, dz) = (c & 1, c >> 1);
+        let mut low = f32::MAX;
+        for (ax, az) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            // The columns around grid corner (xp - 1 + dx + 1, zp - 1 + dz + 1) in padded cells.
+            let (px, pz) = (xp + dx - 1 + ax, zp + dz - 1 + az);
+            if let Some(h) = column_surface(p, px, yp, pz) {
+                low = low.min(h);
+            }
+        }
+        let byte = if low >= yp as f32 + own_top {
+            255
+        } else {
+            ((low - yp as f32 + 1.0) * 16.0).round().clamp(0.0, 254.0) as u32
+        };
+        word |= byte << (8 * c);
+    }
+    word
+}
+
+/// Shortest falling sheet that counts as a fall: two cells are the ramp's (`water_ramp`), not a fall.
+const FALL_MIN: usize = 3;
+
+/// A water cell at padded (px, py, pz) with air beside it, level with it: part of a sheet of water that shows.
+fn water_shows_side(p: &[BlockId], px: usize, py: usize, pz: usize) -> bool {
+    is_water(p[pidx(px, py, pz)])
+        && [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)]
+            .iter()
+            .any(|&(dx, dz)| {
+                p[pidx((px as i32 + dx) as usize, py, (pz as i32 + dz) as usize)] == AIR
+            })
+}
+
+/// The feet of the falls in a chunk (`Mesh::water_falls`): in each column, every run of at least `FALL_MIN` water
+/// cells that show air beside them, one above another, ends at a foot. A run that carries on into the chunk below is
+/// left to that chunk, so a tall fall has one foot. Each ramp step (`water_ramp`) is a two-cell fall too.
+fn water_falls(p: &[BlockId]) -> Vec<u32> {
+    let mut out = Vec::new();
+    for z in 0..CS {
+        for x in 0..CS {
+            let (px, pz) = (x + 1, z + 1);
+            let mut run = 0usize;
+            for y in (0..CS).rev() {
+                if water_shows_side(p, px, y + 1, pz) {
+                    run += 1;
+                    continue;
+                }
+                if run >= FALL_MIN {
+                    let foot = y + 1;
+                    out.push(
+                        x as u32
+                            | (foot as u32) << 6
+                            | (z as u32) << 12
+                            | (run.min(255) as u32) << 18,
+                    );
+                }
+                run = 0;
+            }
+            if run >= FALL_MIN && !water_shows_side(p, px, 0, pz) {
+                out.push(x as u32 | (z as u32) << 12 | (run.min(255) as u32) << 18);
+            }
+            // A ramp's step: a top cell whose corner drops under its own bottom to a lower water beside it (a river
+            // stepping down, a river meeting the sea). Its foot is the lower water's top cell, two cells down.
+            for y in 2..CS {
+                let yp = y + 1;
+                let b = p[pidx(px, yp, pz)];
+                if !is_water(b) || p[pidx(px, yp + 1, pz)] != AIR {
+                    continue;
+                }
+                let lower_beside =
+                    [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)]
+                        .iter()
+                        .any(|&(dx, dz)| {
+                            let (nx, nz) = ((px as i32 + dx) as usize, (pz as i32 + dz) as usize);
+                            p[pidx(nx, yp, nz)] == AIR
+                                && (is_water(p[pidx(nx, yp - 1, nz)])
+                                    || (p[pidx(nx, yp - 1, nz)] == AIR
+                                        && is_water(p[pidx(nx, yp - 2, nz)])))
+                        });
+                if !lower_beside {
+                    continue;
+                }
+                let ramp = water_ramp(p, px, yp, pz, crate::block::water_surface(b));
+                if (0..4).any(|c| (ramp >> (8 * c)) & 255 < 16) {
+                    out.push(x as u32 | ((y - 2) as u32) << 6 | (z as u32) << 12 | 2 << 18);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn water_quads(p: &[BlockId], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>, Vec<u32>) {
     let mut out = Vec::new();
     let mut corners = Vec::new();
     let mut depths = Vec::new();
+    let mut ramps = Vec::new();
     let n = CS + 1;
     let depth_at = |gx: usize, gz: usize| depth.get(gx + gz * n).copied().unwrap_or(0) as u32;
     for y in 0..CS {
@@ -789,6 +1017,13 @@ fn water_quads(p: &[BlockId], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>) {
                     packed |= (land << (4 * c)) | (deeper << (16 + 4 * c));
                     at_corner |= depth_at(x + dx, z + dz) << (8 * c);
                 }
+                // A cell with water over it has its top at the cell's top; the column's own surface is higher still.
+                let own_top = if is_water(p[pidx(x + 1, y + 2, z + 1)]) {
+                    1.0
+                } else {
+                    crate::block::water_surface(block)
+                };
+                let ramp = water_ramp(p, x + 1, yp, z + 1, own_top);
                 for (face, &open) in exposed.iter().enumerate() {
                     if !open {
                         continue;
@@ -796,11 +1031,12 @@ fn water_quads(p: &[BlockId], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>) {
                     out.push(pack(x, y, z, 1, 1, face, block) | dq << 48);
                     corners.push(packed);
                     depths.push(at_corner);
+                    ramps.push(ramp);
                 }
             }
         }
     }
-    (out, corners, depths)
+    (out, corners, depths, ramps)
 }
 
 #[cfg(test)]
@@ -849,6 +1085,39 @@ mod tests {
         let f = slab_faces(&mesh_padded(&p));
         assert_eq!(f.len(), 6);
         assert!(f.iter().all(|q| (q >> SLAB_TOP_BIT) & 1 == 1));
+    }
+
+    /// Occlusion levels of a slab quad's four corners, in corner order `ca + 2 cb`.
+    fn slab_levels(q: u64) -> [u8; 4] {
+        let key = (q >> 48) & 0xff;
+        [0, 1, 2, 3].map(|c| ((key >> (2 * c)) & 3) as u8)
+    }
+
+    #[test]
+    fn a_slabs_flat_faces_darken_beside_a_wall_and_a_lone_slab_stays_open() {
+        slabs_known();
+        let stone = Block::Stone as BlockId;
+        let top_of = |m: &Mesh| {
+            *slab_faces(m)
+                .iter()
+                .find(|q| (**q >> 28) & 7 == 2)
+                .expect("the slab's top face")
+        };
+        let mut p = vec![0 as BlockId; P * P * P];
+        p[pidx(5, 5, 5)] = LOW;
+        assert_eq!(
+            slab_levels(top_of(&mesh_padded(&p))),
+            [3; 4],
+            "a lone slab is open"
+        );
+        // A wall block in the slab's own layer, beside it: the cut top (inside the cell) takes shade on that side.
+        p[pidx(6, 5, 5)] = stone;
+        let lv = slab_levels(top_of(&mesh_padded(&p)));
+        assert!(lv.iter().any(|&l| l < 3), "the wall side darkens: {lv:?}");
+        assert!(
+            lv.iter().any(|&l| l == 3),
+            "the far side stays open: {lv:?}"
+        );
     }
 
     // A shaved block (tilled dirt): a full cell with its top at 15/16. Its faces are flagged like a slab's, the top
@@ -952,7 +1221,12 @@ mod tests {
         p
     }
     /// Corner counts of the water quads at one cell (position bits only; the face is ignored).
-    fn corners_at(m: &(Vec<u64>, Vec<u32>, Vec<u32>), x: u64, y: u64, z: u64) -> Vec<u32> {
+    fn corners_at(
+        m: &(Vec<u64>, Vec<u32>, Vec<u32>, Vec<u32>),
+        x: u64,
+        y: u64,
+        z: u64,
+    ) -> Vec<u32> {
         let at = (x & 63) | (y & 63) << 6 | (z & 63) << 12;
         m.0.iter()
             .zip(m.1.iter())
@@ -1051,6 +1325,59 @@ mod tests {
         let open = corners_at(&m, 3, 1, 3);
         assert!(!open.is_empty());
         assert!(open.iter().all(|&c| (0..4).all(|k| land_at(c, k) == 0)));
+    }
+
+    #[test]
+    fn a_river_two_cells_over_the_sea_ramps_down_at_the_step() {
+        // Sea at padded layer 2 (x 1-8), a river reach two cells higher at layers 2-4 (x 9-CS), both over stone.
+        let mut p = vec![0 as BlockId; P * P * P];
+        for z in 1..=CS {
+            for x in 1..=CS {
+                p[pidx(x, 1, z)] = Block::Stone as BlockId;
+                let top = if x <= 8 { 2 } else { 4 };
+                for y in 2..=top {
+                    p[pidx(x, y, z)] = WATER;
+                }
+            }
+        }
+        let depth = vec![1u8; (CS + 1) * (CS + 1)];
+        let m = water_quads(&p, &depth);
+        let ramps_at = |x: u64, y: u64, z: u64| -> Vec<u32> {
+            let at = (x & 63) | (y & 63) << 6 | (z & 63) << 12;
+            m.0.iter()
+                .zip(m.3.iter())
+                .filter(|(&q, _)| (q & 0x3FFFF) == at && (q >> 28) & 7 == 2)
+                .map(|(_, &r)| r)
+                .collect()
+        };
+        // The river's first cell (chunk x 8, top layer 3): its -x corners drop to the sea's surface, one cell plus
+        // a full cell under its bottom (sea top at padded 3.0, cell bottom at padded 4, so 0 sixteenths over 3).
+        let edge = ramps_at(8, 3, 5);
+        assert_eq!(edge.len(), 1);
+        assert_eq!(edge[0] & 255, 0, "-x corner falls to the sea");
+        assert_eq!((edge[0] >> 16) & 255, 0, "-x corner falls to the sea");
+        assert_eq!((edge[0] >> 8) & 255, 255, "+x corner stays");
+        // Further up the river nothing ramps, and nor does the open sea.
+        assert!(ramps_at(11, 3, 5).iter().all(|&r| r == u32::MAX));
+        assert!(ramps_at(3, 1, 5).iter().all(|&r| r == u32::MAX));
+    }
+
+    #[test]
+    fn a_falling_column_has_one_foot_and_a_ramp_has_none() {
+        let mut p = vec![0 as BlockId; P * P * P];
+        // A column of water five cells tall at chunk (4, 2..=6, 4), air all round, stone under it.
+        p[pidx(5, 2, 5)] = Block::Stone as BlockId;
+        for y in 3..=7 {
+            p[pidx(5, y, 5)] = WATER;
+        }
+        // Two cells of water beside air (a ramp's step) elsewhere.
+        for y in 3..=4 {
+            p[pidx(10, y, 10)] = WATER;
+        }
+        let f = water_falls(&p);
+        assert_eq!(f.len(), 1);
+        let (x, y, z, h) = (f[0] & 63, (f[0] >> 6) & 63, (f[0] >> 12) & 63, f[0] >> 18);
+        assert_eq!((x, y, z, h), (4, 2, 4, 5));
     }
 
     fn area(q: u64) -> u64 {
@@ -1396,13 +1723,61 @@ mod blend_mesh_tests {
         assert_eq!(blended.fringe.len(), blended.quads.len());
     }
 
+    // Slab ids for the blend tests (246 and 247 are used by nothing else): grass slabs, upper and lower half.
+    const GRASS_HIGH: BlockId = 246;
+    const GRASS_LOW: BlockId = 247;
+
+    /// Stone tops that have a grass fringe on their +x side, at the cell (11, 5, 10).
+    fn stone_fringed_by_grass(m: &Mesh) -> bool {
+        let want = SIDE_PX as u64 | (Block::Grass as u64) << 12;
+        (0..m.quads.len()).any(|i| {
+            m.fringe[i] == want
+                && (m.quads[i] >> 28) & 7 == 2
+                && (m.quads[i] >> SLAB_BIT) & 1 == 0
+                && (m.quads[i] & 63) as usize <= 10
+        })
+    }
+
+    #[test]
+    fn a_level_grass_slab_spills_onto_stone_and_a_lower_one_does_not() {
+        crate::block::mark_slab_block(
+            GRASS_HIGH,
+            Block::Grass as BlockId,
+            crate::block::SlabHalf::Top,
+        );
+        crate::block::mark_slab_block(
+            GRASS_LOW,
+            Block::Grass as BlockId,
+            crate::block::SlabHalf::Bottom,
+        );
+        let mut r = rank();
+        r[GRASS_HIGH as usize] = r[Block::Grass as usize];
+        r[GRASS_LOW as usize] = r[Block::Grass as usize];
+        // Grass is not in the floor here: stone cells only, with one slab beside the stone at (11, 5, 10).
+        for (slab, level) in [(GRASS_HIGH, true), (GRASS_LOW, false)] {
+            let mut p = vec![0 as BlockId; P * P * P];
+            for x in 0..P {
+                for z in 0..P {
+                    p[pidx(x, 5, z)] = Block::Stone as BlockId;
+                }
+            }
+            p[pidx(12, 5, 10)] = slab;
+            let m = mesh_padded_blend(&p, &[], false, &r);
+            assert_eq!(
+                stone_fringed_by_grass(&m),
+                level,
+                "slab {slab}: level = {level}"
+            );
+        }
+    }
+
     #[test]
     fn the_stone_beside_grass_carries_grass_as_its_fringe() {
         let p = stone_floor_with_grass();
         let m = mesh_padded_blend(&p, &[], false, &rank());
         assert_eq!(m.fringe.len(), m.quads.len());
         // A top quad of stone with the grass on its +x side: mask SIDE_PX, spilling block Grass.
-        let want = SIDE_PX as u64 | (Block::Grass as u64) << 8;
+        let want = SIDE_PX as u64 | (Block::Grass as u64) << 12;
         let hits: Vec<usize> = (0..m.quads.len())
             .filter(|&i| m.fringe[i] == want && (m.quads[i] >> 28) & 7 == 2)
             .collect();

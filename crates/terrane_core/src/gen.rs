@@ -55,6 +55,8 @@ fn window_low(hs: &[Surface], n: usize, i: usize, k: usize) -> i32 {
     }
     low
 }
+/// Side of the cell that holds one possible tree (`plant_trees`).
+const TREE_GRID: i32 = 7;
 /// Where a river steps down, the higher water spills over the lip onto the lower: a column of flowing water stands
 /// on the lower side, full blocks with amount 7 on top, so the step reads as a short fall instead of a wall of
 /// still water. These are exactly the blocks the fluid rule settles to (`fluid.rs`), so an edit beside a fall changes
@@ -166,6 +168,7 @@ impl Generator {
         let blank = Surface {
             h: 0.0,
             on_trail: false,
+            path_step: false,
             trail_coarse: false,
             trail_near: false,
             water: SEA,
@@ -329,19 +332,22 @@ impl Generator {
                         continue;
                     }
                     let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
-                    let (mut sum, mut low) = (centre.h, centre.h.floor() as i32);
+                    let (mut tops, mut low) = ([step_height(centre); 4], centre.h.floor() as i32);
                     let mut water = centre.water;
                     let mut wet = (centre.h.floor() as i32) < centre.water;
-                    for (a, b) in [(0, 0), (1, 0), (0, 1)] {
+                    for (t, (a, b)) in [(0, 0), (1, 0), (0, 1)].into_iter().enumerate() {
                         let f = self.terrain.surface((x0 + a) as f32, (z0 + b) as f32);
-                        sum += f.h;
+                        tops[t + 1] = step_height(f);
                         low = low.min(f.h.floor() as i32);
                         if (f.h.floor() as i32) < f.water {
                             water = water.max(f.water);
                             wet = true;
                         }
                     }
-                    c.height = (sum / 4.0).floor() as i32;
+                    // The middle of the four tops: any height between the two middle ones leaves the least total
+                    // difference from the fine columns under the cell, so this never does worse than the mean did.
+                    tops.sort_by(f32::total_cmp);
+                    c.height = ((tops[1] + tops[2]) * 0.5).floor() as i32;
                     // A steep bank can lift the mean over the water: the cell then tops out at the water, as its
                     // wet fine column does.
                     if wet {
@@ -485,7 +491,10 @@ impl Generator {
             .collect();
         if exits && near.is_empty() {
             // cheap exits: all sky, or all deep rock
-            if oy > hi + 16 {
+            // A tree on higher ground just outside the footprint can lean its crown in, so sky is only sky when no
+            // tree within reach grows this high (valley walls put that ground far above the chunk's own columns).
+            // Trees are only planted up to level 2 (`plant_trees`); coarser levels need no look.
+            if oy > hi + 16 && (pos.lod > 2 || !self.tree_reaches(ox, oy, oz, span)) {
                 return Chunk::uniform(B::Air as BlockId);
             }
             // Deep rock is plain stone only where the columns hold no rock or slate variant (`build` fills those).
@@ -520,11 +529,28 @@ impl Generator {
             deep[c_idx] = if c.deep != 0 { c.deep } else { band };
             under[c_idx] = match c.top {
                 B::Sand => B::Sand as BlockId,
+                // Snow ground sits on snow, so steps in a snow slope show white sides, not dirt (audit 12 Dec 2026).
+                B::Snow => B::Snow as BlockId,
                 B::Stone | B::DarkStone => band,
                 _ => B::Dirt as BlockId,
             };
         }
         let (water, air) = (B::Water as BlockId, B::Air as BlockId);
+        // A coarse cell spans `cell` blocks, so a full water cell would put the surface at the cell's top, up to
+        // `cell - 1` blocks over the true level `w + 1` (a level-5 sea sat at 64, not 48). The top water cell is a
+        // flowing amount instead, the share of the cell under the true surface in eighths, so every level of detail
+        // draws its water at the fine level, within an eighth of a cell. The fine level (cell 1) is unchanged.
+        let top_water = |y: i32, w: i32| -> BlockId {
+            if cell == 1 || y + cell <= w + 1 {
+                return water;
+            }
+            let a = (((w + 1 - y) * 8 + cell / 2) / cell).clamp(1, 8) as u8;
+            if a == 8 {
+                water
+            } else {
+                crate::block::flow_block(a).unwrap_or(water)
+            }
+        };
         // The stone band: slate below `SLATE_DEPTH`, otherwise the column's own rock (plain stone by default).
         let slate_y = crate::terrain::SLATE_DEPTH;
         let mut d = vec![0 as BlockId; CS3];
@@ -540,7 +566,7 @@ impl Generator {
                 columns.zip(top.iter().zip(under.iter())).zip(bands)
             {
                 *out = if y <= w && y + cell - 1 > lo {
-                    water
+                    top_water(y, w)
                 } else if y > hi {
                     air
                 } else if y + cell > hi {
@@ -590,6 +616,9 @@ impl Generator {
             self.far_carpet(&mut d, pos, &cols, ox, oy, oz);
         } else {
             self.plant_trees(&mut d, pos, ox, oy, oz);
+            if cell == 1 {
+                self.plant_cacti(&mut d, ox, oy, oz);
+            }
         }
         Chunk::from_dense(&d)
     }
@@ -703,12 +732,53 @@ impl Generator {
         }
     }
 
+    /// Whether any tree candidate within `MAX_REACH` of the footprint could reach height `oy`. Conservative: it
+    /// skips only what `plant_trees` would skip by density and height, so a `true` just means the full build runs.
+    fn tree_reaches(&self, ox: i32, oy: i32, oz: i32, span: i32) -> bool {
+        const G: i32 = TREE_GRID;
+        let seed = self.terrain.plan.seed;
+        for gz in (oz - MAX_REACH).div_euclid(G)..=(oz + span + MAX_REACH).div_euclid(G) {
+            for gx in (ox - MAX_REACH).div_euclid(G)..=(ox + span + MAX_REACH).div_euclid(G) {
+                let r = rand(seed ^ salt::TREE_CELL_ROLL, gx, gz);
+                if r >= MAX_TREE_DENSITY {
+                    continue;
+                }
+                let (tx, tz) = (
+                    gx * G + (rand(seed ^ salt::TREE_CELL_X, gx, gz) * G as f32) as i32,
+                    gz * G + (rand(seed ^ salt::TREE_CELL_Z, gx, gz) * G as f32) as i32,
+                );
+                let c = self.tree_column(tx, tz);
+                if r < c.tree_density && c.height + MAX_HEIGHT >= oy {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    /// Desert cacti (`cactus`), level 0 only. Like trees they fill air and nothing else, so ground, paving and landmark
+    /// blocks are never carved or covered, and a cactus that crosses a chunk edge comes out the same from both sides.
+    fn plant_cacti(&self, d: &mut [BlockId], ox: i32, oy: i32, oz: i32) {
+        let id = crate::cactus::block_id();
+        crate::cactus::plant(
+            &self.terrain.plan,
+            (ox, oz),
+            CS as i32,
+            &|x, z| self.tree_column(x, z),
+            &mut |x, y, z| {
+                if let Some(a) = in_chunk(x - ox, y - oy, z - oz) {
+                    if d[a] == 0 {
+                        d[a] = id;
+                    }
+                }
+            },
+        );
+    }
     /// One possible tree per 7x7 cell of ground. Position, species and shape all come from the cell's
     /// hash, so a tree that straddles two chunks comes out identical from both sides.
     /// At level 0 the trees are placed block for block. At a coarser level the same trees are drawn
     /// into the coarse cells they cover, so a far forest has the silhouette of the near one.
     fn plant_trees(&self, d: &mut [BlockId], pos: ChunkPos, ox: i32, oy: i32, oz: i32) {
-        const G: i32 = 7;
+        const G: i32 = TREE_GRID;
         let cell = pos.cell();
         let span = CS as i32 * cell;
         let plan = &self.terrain.plan;
@@ -1076,6 +1146,13 @@ mod lock_tests {
         assert!(m.is_poisoned());
         assert_eq!(*m.lock_cache(), 7);
     }
+}
+
+/// The height a fine column of a surface contributes to a coarse mean: its floor, plus one on a trail's half-step
+/// column (see `Terrain::column_full`), so a coarse cell over a trail agrees with the fine columns under it.
+fn step_height(s: Surface) -> f32 {
+    let fl = s.h.floor();
+    fl + if s.path_step { 1.0 } else { 0.0 }
 }
 
 #[cfg(test)]

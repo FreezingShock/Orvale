@@ -187,6 +187,14 @@ pub fn apply(ctx: &Context) {
         Arc::new(FontData::from_static(theme::FONT_TEXT_BOLD)),
     );
     fonts.font_data.insert(
+        "chakra".into(),
+        Arc::new(FontData::from_static(theme::FONT_TIP)),
+    );
+    fonts.font_data.insert(
+        "chakra-bold".into(),
+        Arc::new(FontData::from_static(theme::FONT_TIP_BOLD)),
+    );
+    fonts.font_data.insert(
         "micro5".into(),
         Arc::new(FontData::from_static(theme::FONT_NUMBERS)),
     );
@@ -201,6 +209,15 @@ pub fn apply(ctx: &Context) {
     fonts.families.insert(
         FontFamily::Name("bold".into()),
         vec!["spectral-bold".into(), "spectral".into()],
+    );
+    // Tooltip body text: Chakra Petch, falling back to Spectral for any glyph it lacks.
+    fonts.families.insert(
+        FontFamily::Name("tip".into()),
+        vec!["chakra".into(), "spectral".into()],
+    );
+    fonts.families.insert(
+        FontFamily::Name("tip-bold".into()),
+        vec!["chakra-bold".into(), "chakra".into(), "spectral".into()],
     );
     let text = fonts.families.entry(FontFamily::Proportional).or_default();
     text.insert(0, "spectral".into());

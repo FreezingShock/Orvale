@@ -1,0 +1,74 @@
+# Anvil merge: two Verdant Swords with Keenedge III each merge into one with Keenedge IV, for lapis and XP levels.
+# Bugs this catches: the second pick not becoming the merge piece, no preview of the raised enchant, the button
+# staying grey with the cost and levels held, the second sword not used up, the levels not spent.
+# Run: ORVALE_CONFIG_DIR=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+wait_ms 3000
+click left 640 498
+wait_ms 9000
+click left 640 430
+wait 10
+key tap KeyR
+wait_ms 1500
+give anvil 1
+give orvale:verdant_sword 1
+give orvale:verdant_sword 1
+give orvale:lapis_lazuli 20
+wait 10
+key tap Digit2
+wait 5
+chat open
+wait 5
+chat type /enchant keenedge 3
+chat send
+wait 10
+key tap Digit3
+wait 5
+chat open
+wait 5
+chat type /enchant keenedge 3
+chat send
+wait 10
+chat open
+wait 5
+chat type /xp 20
+chat send
+wait 10
+stand -6.6 55 0.5 -1.5708 -0.9
+wait_ms 3000
+key tap Digit1
+wait 5
+click right
+wait_ms 2000
+stand -6.6 55 0.5 -1.5708 -0.9
+wait_ms 2500
+expect aimed anvil
+click right
+wait_ms 2500
+expect pack open
+mouse move 416 183
+wait 3
+mouse down left
+wait 3
+mouse up left
+wait_ms 600
+mouse move 472 183
+wait 3
+mouse down left
+wait 3
+mouse up left
+wait_ms 800
+mouse move 960 520
+wait_ms 600
+shot anvil_merge_quote
+log merge quoted
+mouse move 789 335
+wait 3
+mouse down left
+wait 3
+mouse up left
+wait_ms 900
+mouse move 960 520
+wait_ms 600
+shot anvil_merge_done
+log merged
+quit

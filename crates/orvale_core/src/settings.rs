@@ -118,6 +118,16 @@ pub struct Settings {
     pub screen_shake: bool,
     /// A faint trail behind a sword's blade through the hit of a stroke. Off draws the blade alone.
     pub slash_trail: bool,
+    /// Letting go of the walk keys on the ground stops the body at once. Off keeps the old soft, gliding stop.
+    pub crisp_stop: bool,
+    /// Firmer control in the air and in water, and a shorter slow after a hard landing, a wider view while sprinting, and a
+    /// smooth step up stairs and slabs. Off keeps the old floaty values.
+    pub snappy_feel: bool,
+    /// A brief soft glow at the screen's edges on a critical hit and a skill level up. Off keeps the view clear.
+    pub screen_flash: bool,
+    /// Hits weigh what they are: hit-stop grows on a crit or a kill, and knockback follows the creature's weight and
+    /// the blow's share of its health. Off keeps the flat 0.025 s stop and the flat push.
+    pub combat_feel: bool,
     /// Scale of the menus and the HUD, 0.75 to 1.5. 1.0 is the normal size.
     pub gui_scale: f32,
     /// Sound levels, 0 to 100 percent. Master scales everything. `effects_volume` is the World slider (blocks, feet,
@@ -127,6 +137,8 @@ pub struct Settings {
     pub music_volume: u8,
     pub effects_volume: u8,
     pub ui_volume: u8,
+    /// The Ambient slider: the place's own sound (wind, water, birds, night, caves). Master scales it too.
+    pub ambient_volume: u8,
     /// Renders every sound's clips in a background thread when the game starts, so the first use of each is instant.
     /// Off, clips are made on first use instead. A perf toggle: it changes timing only, never the sound.
     pub sound_prewarm: bool,
@@ -189,6 +201,9 @@ pub struct Settings {
     pub minimap_span: u16,
     /// Turn the minimap with the player (facing up) instead of keeping north up.
     pub minimap_rotate: bool,
+    /// Show the info sidebar (dusk countdown, weather, quest, session gains, companion) under the minimap.
+    /// Options > Interface.
+    pub info_side: bool,
     /// Where the shift (sprint) bar sits: 0 in the strip above the vitals row (the default), 1 beside the hotbar's
     /// left end. Options > Interface > Shift bar.
     pub shift_bar: u8,
@@ -219,11 +234,16 @@ impl Default for Settings {
             head_bob: true,
             screen_shake: true,
             slash_trail: true,
+            crisp_stop: true,
+            snappy_feel: true,
+            screen_flash: true,
+            combat_feel: true,
             gui_scale: 1.0,
             master_volume: 80,
             music_volume: 60,
             effects_volume: 80,
             ui_volume: 80,
+            ambient_volume: 80,
             sound_prewarm: true,
             keys: DEFAULT_KEYS.iter().map(|k| k.to_string()).collect(),
             check_updates: true,
@@ -250,6 +270,7 @@ impl Default for Settings {
             minimap_size: 180,
             minimap_span: 160,
             minimap_rotate: false,
+            info_side: true,
             shift_bar: 0,
             frame_cap: 0,
             battery_saver: false,
@@ -272,11 +293,18 @@ impl Settings {
         level(self.master_volume) * level(self.ui_volume)
     }
 
+    /// The level of the ambience, from 0 to 1: master times Ambient.
+    pub fn ambient_gain(&self) -> f32 {
+        let level = |v: u8| f32::from(v.min(100)) / 100.0;
+        level(self.master_volume) * level(self.ambient_volume)
+    }
+
     /// The level for a sound in `category`.
     pub fn gain_for(&self, category: crate::sound::Category) -> f32 {
         match category {
             crate::sound::Category::Ui => self.ui_gain(),
             crate::sound::Category::World => self.world_gain(),
+            crate::sound::Category::Ambient => self.ambient_gain(),
         }
     }
 
@@ -324,12 +352,17 @@ impl Settings {
                 "smooth_look" => s.smooth_look = parse_bool(value).unwrap_or(s.smooth_look),
                 "head_bob" => s.head_bob = parse_bool(value).unwrap_or(s.head_bob),
                 "screen_shake" => s.screen_shake = parse_bool(value).unwrap_or(s.screen_shake),
+                "crisp_stop" => s.crisp_stop = parse_bool(value).unwrap_or(s.crisp_stop),
+                "snappy_feel" => s.snappy_feel = parse_bool(value).unwrap_or(s.snappy_feel),
                 "slash_trail" => s.slash_trail = parse_bool(value).unwrap_or(s.slash_trail),
+                "screen_flash" => s.screen_flash = parse_bool(value).unwrap_or(s.screen_flash),
+                "combat_feel" => s.combat_feel = parse_bool(value).unwrap_or(s.combat_feel),
                 "gui_scale" => s.gui_scale = value.parse().unwrap_or(s.gui_scale),
                 "master_volume" => s.master_volume = value.parse().unwrap_or(s.master_volume),
                 "music_volume" => s.music_volume = value.parse().unwrap_or(s.music_volume),
                 "effects_volume" => s.effects_volume = value.parse().unwrap_or(s.effects_volume),
                 "ui_volume" => s.ui_volume = value.parse().unwrap_or(s.ui_volume),
+                "ambient_volume" => s.ambient_volume = value.parse().unwrap_or(s.ambient_volume),
                 "sound_prewarm" => s.sound_prewarm = parse_bool(value).unwrap_or(s.sound_prewarm),
                 "memory_mb" => s.memory_mb = value.parse().unwrap_or(s.memory_mb),
                 "worker_threads" => s.worker_threads = value.parse().unwrap_or(s.worker_threads),
@@ -352,6 +385,7 @@ impl Settings {
                 "roman_numerals" => {
                     s.roman_numerals = parse_bool(value).unwrap_or(s.roman_numerals)
                 }
+                "info_side" => s.info_side = parse_bool(value).unwrap_or(s.info_side),
                 "minimap_rotate" => {
                     s.minimap_rotate = parse_bool(value).unwrap_or(s.minimap_rotate)
                 }
@@ -377,11 +411,16 @@ impl Settings {
              head_bob = {}\n\
              screen_shake = {}\n\
              slash_trail = {}\n\
+             crisp_stop = {}\n\
+             snappy_feel = {}\n\
+             screen_flash = {}\n\
+             combat_feel = {}\n\
              gui_scale = {}\n\
              master_volume = {}\n\
              music_volume = {}\n\
              effects_volume = {}\n\
              ui_volume = {}\n\
+             ambient_volume = {}\n\
              check_updates = {}\n\
              leaf_quality = {}\n\
              cloud_quality = {}\n\
@@ -407,6 +446,7 @@ impl Settings {
              minimap_size = {}\n\
              minimap_span = {}\n\
              minimap_rotate = {}\n\
+             info_side = {}\n\
              shift_bar = {}\n\
              frame_cap = {}\n\
              battery_saver = {}\n\
@@ -423,11 +463,16 @@ impl Settings {
             self.head_bob,
             self.screen_shake,
             self.slash_trail,
+            self.crisp_stop,
+            self.snappy_feel,
+            self.screen_flash,
+            self.combat_feel,
             self.gui_scale,
             self.master_volume,
             self.music_volume,
             self.effects_volume,
             self.ui_volume,
+            self.ambient_volume,
             self.check_updates,
             self.leaf_quality,
             self.cloud_quality,
@@ -453,6 +498,7 @@ impl Settings {
             self.minimap_size,
             self.minimap_span,
             self.minimap_rotate,
+            self.info_side,
             self.shift_bar,
             self.frame_cap,
             self.battery_saver,
@@ -513,6 +559,7 @@ impl Settings {
         self.music_volume = self.music_volume.min(100);
         self.effects_volume = self.effects_volume.min(100);
         self.ui_volume = self.ui_volume.min(100);
+        self.ambient_volume = self.ambient_volume.min(100);
         self.leaf_quality = self.leaf_quality.min(3);
         self.seed_switch = self.seed_switch.min(1);
         self.cloud_quality = self.cloud_quality.min(2);
@@ -795,6 +842,8 @@ mod tests {
         s.ui_volume = 20;
         assert!((s.gain_for(Category::Ui) - 0.2).abs() < 1e-6);
         assert_eq!(s.gain_for(Category::World), s.world_gain());
+        s.ambient_volume = 50;
+        assert!((s.gain_for(Category::Ambient) - 0.5).abs() < 1e-6);
     }
 
     #[test]
@@ -866,6 +915,26 @@ mod tests {
             (2, true, false)
         );
         assert_eq!(Settings::from_text("frame_cap = 9").clamped().frame_cap, 2);
+    }
+
+    #[test]
+    fn snappy_feel_is_on_by_default_and_round_trips() {
+        assert!(Settings::default().snappy_feel);
+        let off = Settings {
+            snappy_feel: false,
+            ..Settings::default()
+        };
+        assert!(!Settings::from_text(&off.to_text()).snappy_feel);
+    }
+
+    #[test]
+    fn crisp_stop_is_on_by_default_and_round_trips() {
+        assert!(Settings::default().crisp_stop);
+        let off = Settings {
+            crisp_stop: false,
+            ..Settings::default()
+        };
+        assert!(!Settings::from_text(&off.to_text()).crisp_stop);
     }
 
     #[test]

@@ -59,3 +59,31 @@ star layers, unmeasured).
 mode), settled frame log p50. Writes `target\pc-out\night-sky\summary.csv` and prints medians. Expect the GPU gain to
 be at least the lavapipe ratio, since the skipped work is pure ALU. Also diff one night preset on the GPU (expect
 max 1/255).
+
+## Round 2 (12 Dec, after the PC numbers)
+PC, 3060 Ti, 1080p, frame p50 (fast 0 -> 1): night_sky_up 26.3 -> 20.0, night_seam 28.5 -> 22.3, sky_aurora
+28.9 -> 24.1 ms. A day view is 4-6 ms, so the night parts still cost ~15-18 ms. The fast path was already the default.
+- Each star is now culled on distance before its magnitude hash (exact bound, 4.1 px). Lavapipe: no measurable change;
+  diffs still max 1/255 on all sky presets.
+- `TERRANE_SKY_DIAG` + `bench_night_sky.ps1 -Split` measure each part on the GPU (galaxy, star layers,
+  constellations, aurora). The star catalogue (30-40 MB, large change) is only worth building if the star layers are
+  the biggest share there; the split decides it.
+
+## Round 3: the GPU split, and the aurora limit
+PC split (main 80fa9a5a, 1080p, vsync off, p50 over night_sky_up + sky_aurora): frame 13.86 ms. Dropping each part:
+galaxy -0.04, star layers -1.1, constellations -0.1, aurora -5.1, all four -7.2 (floor 6.7 ms). So the aurora is
+~70% of the night sky cost, and the star catalogue (worth at most ~1 ms) is **not worth building**.
+
+Aurora per slice is one value noise plus two 5-octave noises (the fold one is already skipped where the curtain is dark).
+The look-neutral levers are gone. Measured on a NumPy copy of the shader (`tools/sky/aurora_model.py`, 640x360,
+after the tone curve):
+| Candidate | Max diff | Pixels > 1/255 |
+| --- | --- | --- |
+| Half-resolution aurora, bilinear up | 60/255 | 12% |
+| Fold noise 4 octaves (of 5) | 24/255 | 31% |
+| Fold noise 3 octaves | 70/255 | 41% |
+| Same pixel, aurora one frame (1/60 s) old | 1.1/255 | - |
+So space and octave cuts are visible. The only near-neutral one is in time: the aurora drifts slowly, so a frame-old
+value is within ~1/255. A cache that refreshes half the pixels each frame while the camera is still would halve the
+aurora cost when standing or looking around slowly, and fall back to full cost while turning (worst case unchanged).
+That is a look change by the strict rule (up to ~1/255 when still, more if extended to reprojection), so it waits on Nate.

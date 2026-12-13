@@ -319,7 +319,10 @@ fn wheat() -> Vec<Voxel> {
                 for k in 0..3 {
                     for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                         let (gx, gz) = (x + dx, z + dz);
-                        if (0..10).contains(&gx) && (0..10).contains(&gz) && (k + dx.abs() + h as i32) % 2 == 0 {
+                        if (0..10).contains(&gx)
+                            && (0..10).contains(&gz)
+                            && (k + dx.abs() + h as i32) % 2 == 0
+                        {
                             c.set(gx, ht + k, gz, if k == 2 { EAR_L } else { EAR_D });
                         }
                     }
@@ -779,6 +782,90 @@ fn leaf_pile() -> Vec<Voxel> {
                     let col = cols[(hash(x as u32 + y as u32 * 7, z as u32) % 6) as usize];
                     c.set(x, y, z, col);
                 }
+            }
+        }
+    }
+    c.done()
+}
+
+/// Fallen blossom for a carpet of `stage` 1 to 4: flat four-petal flowers and loose petals lying on the ground, one voxel
+/// thick, in pale, mid and deep pink. Each stage adds clusters, so stage 4 nearly covers the block. The petals keep to
+/// whole voxels on the 10 grid, so a carpet tiles with its neighbours without a seam pattern.
+fn cherry_petals(stage: u32) -> Vec<Voxel> {
+    const PALE: Rgb = [0xF8, 0xD6, 0xE0];
+    const MID: Rgb = [0xF0, 0xAE, 0xC4];
+    const DEEP: Rgb = [0xDC, 0x7E, 0xA4];
+    const SPOTS: [(i32, i32); 12] = [
+        (2, 2),
+        (7, 6),
+        (3, 7),
+        (7, 1),
+        (5, 4),
+        (1, 5),
+        (8, 8),
+        (4, 0),
+        (0, 8),
+        (5, 8),
+        (9, 4),
+        (0, 1),
+    ];
+    let mut c = Canvas::new();
+    let n = (stage as usize * 3).min(SPOTS.len());
+    for (k, &(cx, cz)) in SPOTS.iter().take(n).enumerate() {
+        let h = hash(cx as u32 * 13 + 5, cz as u32 * 7 + k as u32);
+        let petal = [PALE, MID, MID, DEEP][(h % 4) as usize];
+        // A flower: a centre and its four petals. Every third cluster is a loose petal pair instead.
+        if k % 3 == 2 {
+            c.set(cx, 0, cz, petal);
+            c.set((cx + 1).min(9), 0, cz, petal);
+            continue;
+        }
+        c.set(cx, 0, cz, if h % 3 == 0 { DEEP } else { PALE });
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let (x, z) = (cx + dx, cz + dz);
+            if (0..10).contains(&x) && (0..10).contains(&z) {
+                c.set(x, 0, z, petal);
+            }
+        }
+    }
+    c.done()
+}
+
+/// Fallen maple leaves for a carpet of `stage` 1 to 4: a flat litter of red, crimson and a few amber leaves, one voxel
+/// thick, each leaf a small three-lobed cluster. More leaves each stage.
+fn maple_leaf_litter(stage: u32) -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    let cols = [RED, CRIMSON, RED, EMBER, CRIMSON, ORANGE];
+    let leaves = 3 + stage as i32 * 3;
+    for k in 0..leaves {
+        let h = hash(k as u32 * 31 + 11, k as u32 * 17 + 3);
+        let (cx, cz) = ((h % 9) as i32, ((h / 9) % 9) as i32);
+        let col = cols[((h / 81) % 6) as usize];
+        c.set(cx, 0, cz, col);
+        c.set(cx + 1, 0, cz, col);
+        c.set(cx, 0, cz + 1, col);
+        if h % 2 == 0 {
+            c.set(cx + 1, 0, cz + 1, CRIMSON);
+        }
+    }
+    c.done()
+}
+
+/// A moss carpet: a soft, uneven green mat, one voxel thick with a few raised tufts, in three greens.
+fn moss_carpet() -> Vec<Voxel> {
+    const MOSS_D: Rgb = [0x4E, 0x6E, 0x3A];
+    const MOSS: Rgb = [0x6A, 0x8C, 0x46];
+    const MOSS_L: Rgb = [0x8E, 0xAA, 0x56];
+    let mut c = Canvas::new();
+    for z in 0..10i32 {
+        for x in 0..10i32 {
+            let h = hash(x as u32 * 7 + 1, z as u32 * 11 + 2);
+            if h % 9 == 0 {
+                continue;
+            }
+            c.set(x, 0, z, [MOSS_D, MOSS, MOSS, MOSS_L][(h % 4) as usize]);
+            if h % 13 == 0 {
+                c.set(x, 1, z, MOSS_L);
             }
         }
     }
@@ -1394,6 +1481,15 @@ pub fn all() -> Vec<Sprite> {
         s("pumpkin", Debris, pumpkin()),
         s("leaf_pile", Debris, leaf_pile()),
         s("pebbles", Debris, pebbles()),
+        s("petal_drift_1", Debris, cherry_petals(1)),
+        s("petal_drift_2", Debris, cherry_petals(2)),
+        s("petal_drift_3", Debris, cherry_petals(3)),
+        s("petal_drift_4", Debris, cherry_petals(4)),
+        s("litter_drift_1", Debris, maple_leaf_litter(1)),
+        s("litter_drift_2", Debris, maple_leaf_litter(2)),
+        s("litter_drift_3", Debris, maple_leaf_litter(3)),
+        s("litter_drift_4", Debris, maple_leaf_litter(4)),
+        s("moss_mat", Debris, moss_carpet()),
         s("cairn_small", Debris, cairn_small()),
         s("stump", Debris, stump()),
         s("log_fallen", Debris, log_fallen()),
@@ -1455,6 +1551,39 @@ pub fn all() -> Vec<Sprite> {
     // The doors: every wood, shape and half, on the same grid.
     .chain(
         crate::doors::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
+    // The signs: every wood and state.
+    .chain(
+        crate::signs::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
+    // The cactus: the capped top and the plain stem.
+    .chain(
+        crate::cactus::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
+    // The trapdoors: every wood and state.
+    .chain(
+        crate::trapdoors::sprites()
             .into_iter()
             .map(|(name, voxels)| Sprite {
                 name,
@@ -1607,9 +1736,15 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        // 266 before the beds, then 16 colours x 8 shapes of bed (`beds::sprites`).
+        // 275 before the beds (the chest adds eight), then 16 colours x 8 shapes of bed (`beds::sprites`). The cherry
+        // wood adds 16 door halves and 9 fence shapes; the petal and litter drifts (4 stages each) and the moss mat 9; the 15 stone walls 135 (9 pieces each).
         let beds = crate::blocks::BEDS.len() * terrane_core::bed::Bed::COUNT;
-        assert_eq!(all.len(), 266 + beds);
+        let trapdoors = crate::blocks::TRAPDOORS.len() * 16; // 16 states a wood (`trapdoors::sprites`)
+        let signs = crate::blocks::SIGNS.len() * 8;
+        assert_eq!(
+            all.len(),
+            275 + 16 + 9 + 9 + 135 + 2 + beds + trapdoors + signs
+        );
     }
 
     #[test]
@@ -1649,6 +1784,10 @@ mod tests {
                 && !(s.name.starts_with("model_fence_") && !s.name.ends_with("_post"))
                 // a pane is cut off at its top and bottom rows; `panes` tests those rows
                 && !s.name.starts_with("glass_pane_")
+                // a trapdoor hung from the ceiling, or open, has its own box (`trapdoors` tests it)
+                && !s.name.contains("_trapdoor")
+                // a wall sign hangs on its wall at board height
+                && !s.name.contains("_sign")
             {
                 assert!(s.voxels.iter().any(|v| v.y == 0), "{} floats", s.name);
             }
@@ -1664,4 +1803,3 @@ mod tests {
         assert_eq!(lib.prop_count(), ids.len());
     }
 }
-

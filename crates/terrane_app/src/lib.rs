@@ -15,6 +15,7 @@ pub mod capture;
 pub mod chat;
 pub mod crowd;
 pub mod cull;
+pub mod damage_num;
 pub mod follow;
 pub mod frame_stats;
 pub mod game;
@@ -43,16 +44,20 @@ pub mod pacing;
 pub mod player;
 pub mod pool;
 mod power;
+pub mod rain_grid;
 pub mod ram;
 pub mod render;
 pub mod script_input;
 pub mod seed;
 mod shown_index;
+pub mod sign_view;
 pub mod sky_half;
 pub mod startup;
 pub mod test_fault;
 pub mod toast;
 pub mod water;
+pub mod water_fx;
+pub mod wind;
 pub mod worker;
 
 #[cfg(test)]

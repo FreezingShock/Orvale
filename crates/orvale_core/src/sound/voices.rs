@@ -217,6 +217,27 @@ pub fn brush() -> Vec<Part> {
     ]
 }
 
+/// A foot scuffing through fallen leaves: sparse, dry, crisp crackles over a papery swish. Louder and crunchier than
+/// `brush`, which is a soft pass through living stems.
+pub fn litter() -> Vec<Part> {
+    vec![
+        band(0.0, 2400.0, 0.7, 0.07, 0.02, 0.07),
+        crackle(0.0, 9, 4200.0, 2.5, 0.07, 0.006, 0.20),
+        crackle(0.03, 5, 6200.0, 3.0, 0.035, 0.004, 0.16),
+        thump(0.0, 120.0, 80.0, 0.03, 0.03),
+    ]
+}
+
+/// A foot through fallen blossom: almost nothing, a faint silky hush and a few tiny ticks, kept quiet so a cherry
+/// grove stays soft underfoot.
+pub fn petals() -> Vec<Part> {
+    vec![
+        band(0.0, 5200.0, 0.5, 0.035, 0.05, 0.10),
+        band(0.0, 2400.0, 0.5, 0.02, 0.06, 0.10),
+        crackle(0.01, 4, 7000.0, 2.0, 0.02, 0.004, 0.14),
+    ]
+}
+
 /// A foot moving through shallow water: a low slosh, a brighter splash and a scatter of drops.
 pub fn wade() -> Vec<Part> {
     vec![
@@ -224,6 +245,40 @@ pub fn wade() -> Vec<Part> {
         band(0.0, 900.0, 0.7, 0.13, 0.02, 0.09),
         band(0.0, 300.0, 0.8, 0.10, 0.03, 0.11),
         crackle(0.03, 30, 3000.0, 4.0, 0.035, 0.012, 0.25),
+    ]
+}
+
+/// Water landing on water or ground after a drop: `force` 0 for a spill off a ledge, 1 for a tall fall. A hollow plop
+/// (a low thump that drops in pitch), a wet slap of mid noise, then a spray of bright droplets falling back over a
+/// quarter second. Bigger falls are lower, longer and carry more droplets.
+pub fn splash(force: f32) -> Vec<Part> {
+    let f = force.clamp(0.0, 1.0);
+    vec![
+        thump(
+            0.0,
+            220.0 - 90.0 * f,
+            70.0 - 25.0 * f,
+            0.10 + 0.14 * f,
+            0.04 + 0.05 * f,
+        ),
+        band(
+            0.0,
+            700.0 - 250.0 * f,
+            0.7,
+            0.10 + 0.10 * f,
+            0.004,
+            0.05 + 0.08 * f,
+        ),
+        band(0.01, 2400.0, 0.9, 0.05 + 0.05 * f, 0.01, 0.06 + 0.10 * f),
+        crackle(
+            0.03,
+            14 + (40.0 * f) as u32,
+            3200.0,
+            5.0,
+            0.035,
+            0.01,
+            0.2 + 0.35 * f,
+        ),
     ]
 }
 

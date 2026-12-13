@@ -6,6 +6,8 @@ covers the same ground, the "Read instead" column says which. Newest first.
 | Date | Page | Scope | Read instead |
 | --- | --- | --- | --- |
 | 12 Dec 2026 | `AUDIT_FEATURES_PERF_2026-12-12.md` | Perf after the 11-12 Dec features (creatures, particles, beds, sound, stations): Ir, sound warm-up, open PC jobs | |
+| 12 Dec 2026 | `AUDIT_LIGHTING_2026-12-12.md` | Lighting and colour by time, season and weather; no bugs, 7 look findings for Nate | |
+| 11 Dec 2026 | `AUDIT_SKY_PERF_2026-12-11.md` | Sky, clouds, god rays: cost model, what was done, the limit, PC batch | |
 | 12 Dec 2026 | `AUDIT_NIGHT_SKY_PERF_2026-12-12.md` | Night sky (stars, galaxy, aurora) 1.6x look-neutral; limit and star-catalogue path | |
 | 11 Dec 2026 | `AUDIT_LEAVES_2026-12-11.md` | Leaf cost: cards are 62% of quads; lazy cards; limits | |
 | 11 Dec 2026 | `LIMITS_LOAD_2026-12-11.md` | Can load and seed switch be 10x faster? Amdahl proof, no | |
@@ -27,6 +29,7 @@ covers the same ground, the "Read instead" column says which. Newest first.
 | 8 Dec 2026 | `AUDIT_2026-12-08-overnight.md` | Overnight sweep, 7 to 8 Dec | |
 | 8 Dec 2026 | `AUDIT_2026-12-08-polish-list.md` | What to audit, refine and polish | |
 | 8 Dec 2026 | `AUDIT_RENDER_2026-12-08.md` | Render and streaming, first pass | `AUDIT_RENDER_2026-12-11.md`, `AUDIT_CHUNKS_2026-12-11.md` |
+| 12 Dec 2026 | `AUDIT_COMBAT_FEEL_2026-12-12.md` | Combat feel (code read, not run) | |
 | 7 Dec 2026 | `AUDIT_2026-12-07.md` | Code, boundary, performance | |
 | 7 Dec 2026 | `AUDIT_2026-12-07-merges.md` | Merges #496 to #534 | |
 | 7 Dec 2026 | `AUDIT_2026-12-07-merges-437-484.md` | Merges #437 to #484, git state | |

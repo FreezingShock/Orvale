@@ -42,6 +42,11 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Iron,
     },
     MaterialDef {
+        key: "orvale:arrow",
+        name: "Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:shears",
         name: "Shears",
         family: Family::Iron,
@@ -64,6 +69,11 @@ pub const MATERIALS: &[MaterialDef] = &[
     MaterialDef {
         key: "orvale:gem_dust",
         name: "Glowstone Dust",
+        family: Family::Gems,
+    },
+    MaterialDef {
+        key: "orvale:xp_bottle",
+        name: "Experience Bottle",
         family: Family::Gems,
     },
     MaterialDef {
@@ -153,6 +163,36 @@ pub const MATERIALS: &[MaterialDef] = &[
     MaterialDef {
         key: "orvale:wool",
         name: "Wool",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:hide",
+        name: "Hide",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:antler",
+        name: "Antler",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:raw_venison",
+        name: "Raw Venison",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cooked_venison",
+        name: "Cooked Venison",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:raw_rabbit",
+        name: "Raw Rabbit",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cooked_rabbit",
+        name: "Cooked Rabbit",
         family: Family::Wool,
     },
     MaterialDef {
@@ -277,8 +317,23 @@ const fn sword(
     }
 }
 
+/// A bow item from its row in `crate::bow::BOWS`: the table owns the numbers, this only files it with the gear.
+pub const fn bow_item(def: &'static crate::bow::BowDef) -> ItemDef {
+    ItemDef {
+        key: def.key,
+        name: def.name,
+        layer: Layer::Bow,
+        tier: def.tier,
+        power: 0.0,
+        recipe: def.recipe,
+        reforge_cost: &[],
+        effects: &[],
+    }
+}
+
 /// Items: tools (one per action), armour and accessories, and the break tools.
 pub const ITEMS: &[ItemDef] = &[
+    bow_item(&crate::bow::OAK_BOW),
     ItemDef {
         key: "orvale:oak_axe",
         name: "Oak Axe",
@@ -1195,7 +1250,22 @@ pub const ITEMS: &[ItemDef] = &[
             ("orvale:coal", 16),
         ],
     ),
+    book("orvale:enchanted_book", "Enchanted Book"),
 ];
+
+/// The enchanted book: one item, never crafted. The table binds an enchant onto it (`gameplay/book.rs`).
+const fn book(key: &'static str, name: &'static str) -> ItemDef {
+    ItemDef {
+        key,
+        name,
+        layer: Layer::Book,
+        tier: 1,
+        power: 0.0,
+        recipe: &[],
+        reforge_cost: &[],
+        effects: &[],
+    }
+}
 
 /// A companion's item: tier 1 (its rarity is in `companion.rs`), no reforge.
 const fn companion(key: &'static str, name: &'static str, recipe: &'static [Cost]) -> ItemDef {
@@ -2749,6 +2819,16 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         },
         ingredients: &[("orvale:iron_bars", 2)],
     },
+    // Arrows: ammo for any bow. The head is stone, the tail wool tufts.
+    Recipe {
+        key: "orvale:arrow",
+        name: "Arrow",
+        makes: Makes::Items {
+            key: "orvale:arrow",
+            count: crate::bow::FLINT_ARROW.makes,
+        },
+        ingredients: crate::bow::FLINT_ARROW.recipe,
+    },
     Recipe {
         key: "orvale:fertilizer",
         name: "Fertilizer",
@@ -3144,6 +3224,33 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 3,
         },
         ingredients: &[("palm_plank", 4), ("orvale:stick", 2)],
+    },
+    Recipe {
+        key: "cherry_plank",
+        name: "Cherry Plank",
+        makes: Makes::Items {
+            key: "cherry_plank",
+            count: 4,
+        },
+        ingredients: &[("cherry_log", 1)],
+    },
+    Recipe {
+        key: "cherry_plank_slab",
+        name: "Cherry Plank Slab",
+        makes: Makes::Items {
+            key: "cherry_plank_slab",
+            count: 6,
+        },
+        ingredients: &[("cherry_plank", 3)],
+    },
+    Recipe {
+        key: "cherry_plank_fence",
+        name: "Cherry Plank Fence",
+        makes: Makes::Items {
+            key: "cherry_plank_fence",
+            count: 3,
+        },
+        ingredients: &[("cherry_plank", 4), ("orvale:stick", 2)],
     },
     // The forge (10 Dec 2026). Until the furnace has a menu, the metals are refined at the grid with coal as the
     // fuel, the way the furnace tables in `smelting.rs` make them. Each step needs the metal before it, so the

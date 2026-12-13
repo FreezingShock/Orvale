@@ -51,3 +51,75 @@ pub fn arrow_thud(pool: &mut Pool, at: V3) {
         );
     }
 }
+
+/// Chips knocked off a creature by a hit at `at` (its middle), in `rgb` (fleece, tunic or bone): a spray that
+/// flies off to the sides and falls. A crit adds bright sparks; a kill throws more, and higher.
+pub fn hit_chips(pool: &mut Pool, at: V3, rgb: [u8; 3], crit: bool, killed: bool) {
+    let n = if killed { 9 } else { 5 };
+    for (i, d) in pool.ring(n).into_iter().enumerate() {
+        let up = 1.6 + (i % 3) as f32 * 0.5 + if killed { 1.2 } else { 0.0 };
+        pool.add(
+            Particle::new(
+                at,
+                [d[0] * 2.2, up, d[2] * 2.2],
+                0.45,
+                0.07 + (i % 2) as f32 * 0.03,
+                rgb,
+            )
+            .gravity(9.0)
+            .drag(1.5),
+        );
+    }
+    if crit {
+        for d in pool.ring(6) {
+            pool.add(
+                Particle::new(at, [d[0] * 3.4, 1.4, d[2] * 3.4], 0.28, 0.05, theme::GLOW)
+                    .gravity(3.0)
+                    .drag(2.5)
+                    .glow()
+                    .streak(0.04),
+            );
+        }
+    }
+}
+
+/// The glint at a skeleton's bow just before it looses: the warning to dodge.
+pub fn nock_glint(pool: &mut Pool, at: V3) {
+    for d in pool.ring(3) {
+        pool.add(
+            Particle::new(at, [d[0] * 0.5, 0.3, d[2] * 0.5], 0.3, 0.07, theme::GLOW)
+                .drag(3.0)
+                .glow(),
+        );
+    }
+}
+
+/// A trail of motes between where an arrow was a tick ago and where it is, so its path reads against the sky even
+/// at full draw speed, when a tick carries it over a block. The motes are in `rgb`, each fading as the arrow leaves.
+pub fn arrow_trail(pool: &mut Pool, at: V3, prev: V3, rgb: [u8; 3]) {
+    // The arrow is drawn between its last two ticks, so the motes fill the tick before, never ahead of its head.
+    let (at, prev) = (
+        prev,
+        [
+            prev[0] * 2.0 - at[0],
+            prev[1] * 2.0 - at[1],
+            prev[2] * 2.0 - at[2],
+        ],
+    );
+    let len =
+        ((at[0] - prev[0]).powi(2) + (at[1] - prev[1]).powi(2) + (at[2] - prev[2]).powi(2)).sqrt();
+    let n = ((len / 0.35).ceil() as usize).clamp(1, 5);
+    for i in 0..n {
+        let t = (i as f32 + 0.5) / n as f32;
+        let p = [
+            prev[0] + (at[0] - prev[0]) * t,
+            prev[1] + (at[1] - prev[1]) * t,
+            prev[2] + (at[2] - prev[2]) * t,
+        ];
+        pool.add(
+            Particle::new(p, [0.0, 0.0, 0.0], 0.28, 0.03, rgb)
+                .drag(2.0)
+                .glow(),
+        );
+    }
+}

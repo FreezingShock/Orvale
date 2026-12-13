@@ -136,6 +136,8 @@ fn gear_fits(i: usize, gear: &Gear) -> bool {
         | Some(Layer::Break(_))
         | Some(Layer::Talisman)
         | Some(Layer::Companion)
+        | Some(Layer::Book)
+        | Some(Layer::Bow)
         | None => false,
     }
 }

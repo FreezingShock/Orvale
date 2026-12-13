@@ -1,0 +1,4 @@
+# Trails stop where valleys carve under their profile
+Status: accepted (13 Dec 2026)
+
+The trail profile follows `base_height` (land before rivers and valleys). Once graded valleys and gullies (#1159 and after) carved far under it, the trail's pull filled them up to the profile: a path on a tall causeway with rock cliffs either side (up to 110 blocks off the natural ground). Now `shape` measures the gap between the carved ground and the profile; past `trail::MAX_RAISE` (2.6) the column is not on the trail (no path, no coarse fade) and the pull fades out over `RAISE_FADE` (2) more blocks. Paths end at a valley and pick up on the far side. River fords (a low causeway a few blocks over the water) are unchanged. Test `trail_causeway.rs`: before the fix 37% of path tiles on seed 7 stood over 4 blocks off the natural ground; after, none.

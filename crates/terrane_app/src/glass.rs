@@ -154,6 +154,11 @@ impl Pass {
     }
 
     /// Replace a chunk's glass. An empty list removes it.
+    /// Whether any chunk holds glass.
+    pub fn any(&self) -> bool {
+        !self.chunks.is_empty()
+    }
+
     pub fn upload(&mut self, device: &wgpu::Device, pos: ChunkPos, verts: &[Vertex]) {
         if verts.is_empty() {
             self.chunks.remove(&pos);

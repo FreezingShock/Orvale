@@ -21,7 +21,7 @@ pub const QUEUE_MAX: usize = 24;
 /// Seconds a waiting request may stay in the queue before it is dropped.
 pub const MAX_WAIT: f32 = 0.15;
 /// How many distinct keys there are (`Sound::key` is below this).
-pub const KEYS: usize = 192;
+pub const KEYS: usize = 224;
 
 /// How long a sound must wait after one of its kind starts before it may start again, in seconds.
 pub fn cooldown(sound: Sound) -> f32 {
@@ -33,8 +33,10 @@ pub fn cooldown(sound: Sound) -> f32 {
         Sound::Land { .. } => 0.12,
         Sound::Slide(_) => 0.3,
         // Layers come with a step, so they follow a step's pace.
-        Sound::Brush | Sound::Wade | Sound::Jingle => 0.09,
+        Sound::Brush | Sound::Litter | Sound::Petals | Sound::Wade | Sound::Jingle => 0.09,
         Sound::Whoosh => 0.15,
+        // A spreading spill lands cell after cell; a splash a fifth of a second is plenty.
+        Sound::Splash { .. } => 0.2,
         // Bed copies start every 1.5 s by design; spots are spaced by the ambience itself.
         Sound::Bed(_) => 1.0,
         Sound::Spot(_) => 0.3,

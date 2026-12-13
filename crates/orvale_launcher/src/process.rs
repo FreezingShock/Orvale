@@ -238,11 +238,17 @@ fn first_line(text: &str) -> String {
 pub fn update(root: PathBuf, tx: Sender<Event>) {
     thread::spawn(move || {
         let result = (|| -> Result<bool, String> {
-            stage(&tx, "Switching to main", 0.0);
-            run_streamed(&root, "git", &["switch", "main"], &tx, 0.0, 0.0)?;
+            stage(&tx, STEPS[0], 0.0);
+            // Already on main is the usual case; skipping the switch saves a git start (about a second on Windows).
+            let on_main = git(&root, &["rev-parse", "--abbrev-ref", "HEAD"])
+                .map(|b| b.trim() == "main")
+                .unwrap_or(false);
+            if !on_main {
+                run_streamed(&root, "git", &["switch", "main"], &tx, 0.0, 0.0)?;
+            }
             // The commit the last good build was made from, read before the pull moves HEAD.
             let built_before = read_target(&root, update::BUILT_HEAD_FILE);
-            stage(&tx, "Pulling the latest main", 0.05);
+            stage(&tx, STEPS[1], 0.05);
             run_streamed(&root, "git", &["pull", "--ff-only"], &tx, 0.05, 0.0)?;
             let head = git(&root, &["rev-parse", "HEAD"])?.trim().to_string();
             // The version is read at run time, so it is written before the build decision: a docs-only pull shows
@@ -254,15 +260,11 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
             if let Some(changed) = built_before.and_then(|b| changed_paths(&root, &b, &head)) {
                 launcher_changed = changed.iter().any(|p| affects_launcher(p));
                 if update::docs_only(&changed.iter().map(String::as_str).collect::<Vec<_>>()) {
-                    stage(
-                        &tx,
-                        "Only docs changed, so the game does not need a rebuild",
-                        1.0,
-                    );
+                    stage(&tx, "Only notes changed, so nothing needs building", 1.0);
                     return Ok(false);
                 }
             }
-            stage(&tx, "Building the game", 0.1);
+            stage(&tx, STEPS[2], 0.1);
             run_streamed(
                 &root,
                 "cargo",
@@ -373,6 +375,15 @@ fn write_version_file(root: &Path) -> Result<(), String> {
 fn read_target(root: &Path, name: &str) -> Option<String> {
     std::fs::read_to_string(root.join("target").join(name)).ok()
 }
+
+/// The update's steps in plain words, in order. The launcher lists them above the button with a tick on each one
+/// done; the last runs after this window hands over to the restart script.
+pub const STEPS: [&str; 4] = [
+    "Getting ready",
+    "Downloading the latest changes",
+    "Building the game",
+    "Restarting the launcher",
+];
 
 fn stage(tx: &Sender<Event>, label: &'static str, progress: f32) {
     let _ = tx.send(Event::Stage { label, progress });

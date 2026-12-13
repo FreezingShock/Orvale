@@ -2,7 +2,7 @@
 # Rebuild the Orvale Codex from origin/main when its content changed.
 #   tools/codex/update.sh [out_dir] [--force]
 # Writes <out_dir>/index.html and <out_dir>/last_commit.txt. Exit 0 = rebuilt, 3 = nothing changed.
-# Content it watches: items, blocks, stats, sets, glyphs, item models (crates/orvale_core), lore (tools/codex,
+# Content it watches: items, blocks, stats, sets, glyphs, item models, enchants, reforges, talismans, equipment, companions (crates/orvale_core), lore (tools/codex,
 # docs/game/LORE.md) and the glyph tools. Add a new content table to codexdump and it shows up with no Codex edit.
 set -euo pipefail
 OUT="${1:-/mnt/project-files/codex}"; FORCE="${2:-}"

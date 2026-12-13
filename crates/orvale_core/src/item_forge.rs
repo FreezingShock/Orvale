@@ -225,6 +225,11 @@ fn finish(v: Vec<Vox>) -> Vec<Piece> {
 
 /// Builds a model from an upright pattern (row 0 at the top) in a swatch. See the module notes for the roles.
 pub fn extrude(pattern: &[&str], sw: &Swatch) -> Vec<Piece> {
+    finish(extrude_vox(pattern, sw))
+}
+
+/// `extrude`'s voxels, before they are made into centred pieces.
+fn extrude_vox(pattern: &[&str], sw: &Swatch) -> Vec<Vox> {
     let rows = pattern.len() as i32;
     let at = |x: i32, y: i32| -> u8 {
         if x < 0 || y < 0 || y >= rows {
@@ -327,7 +332,7 @@ pub fn extrude(pattern: &[&str], sw: &Swatch) -> Vec<Piece> {
             }
         }
     }
-    finish(v)
+    v
 }
 
 /// A pickaxe of a tier, 1 to 8.
@@ -359,6 +364,254 @@ pub fn hoe(tier: u8) -> Vec<Piece> {
     let t = tier.clamp(1, 8);
     extrude(HOE[(t - 1) as usize], swatch(t))
 }
+
+/// A bow from its row in `crate::bow`: a curved wooden stave with a grip, a taut string down the right side. Its
+/// colours come from the row, so a new bow is a new row and no new drawing code unless it wants its own shape.
+pub fn bow(look: &crate::bow::BowLook) -> Vec<Piece> {
+    extrude(BOW, &bow_swatch(look))
+}
+
+fn bow_swatch(look: &crate::bow::BowLook) -> Swatch {
+    // The string is the `K` role, one voxel deep, so it reads as a thread and not a slab.
+    Swatch {
+        deep: look.wood_dark,
+        base: look.wood,
+        light: look.wood,
+        shine: look.wood,
+        dark: look.string,
+        handle: look.grip,
+        handle_dark: look.grip,
+        ..*swatch(1)
+    }
+}
+
+/// The bow's raw voxels, the centre of their bounds, and a function to make a raw voxel into a piece in the bow's
+/// centred frame. The frame and the string are drawn apart (`bow_frame`, `bow_string`) so the string can bend.
+fn bow_raw(look: &crate::bow::BowLook) -> (Vec<Vox>, [f32; 3]) {
+    let v = extrude_vox(BOW, &bow_swatch(look));
+    let pieces: Vec<Piece> = v.iter().map(|x| vox_piece(x)).collect();
+    let (lo, hi) = crate::item_look::bounds(&pieces);
+    let c = [
+        (lo[0] + hi[0]) / 2.0,
+        (lo[1] + hi[1]) / 2.0,
+        (lo[2] + hi[2]) / 2.0,
+    ];
+    (v, c)
+}
+
+fn vox_piece(v: &Vox) -> Piece {
+    let lo = v.at.map(|c| c as f32 * CELL);
+    Piece {
+        min: lo,
+        max: [lo[0] + CELL, lo[1] + CELL, lo[2] + CELL],
+        rgb: v.rgb,
+        glow: v.glow,
+    }
+}
+
+fn shifted(mut p: Piece, c: [f32; 3]) -> Piece {
+    for i in 0..3 {
+        p.min[i] -= c[i];
+        p.max[i] -= c[i];
+    }
+    p
+}
+
+/// The bow without its string, centred as `bow` is: what the hand holds (the string is `bow_string`).
+pub fn bow_frame(look: &crate::bow::BowLook) -> Vec<Piece> {
+    let (v, c) = bow_raw(look);
+    v.iter()
+        .filter(|x| x.rgb != look.string)
+        .map(|x| shifted(vox_piece(x), c))
+        .collect()
+}
+
+/// The string, in the bow model's frame: straight at `pull` 0, drawn back into a V to the nock as `pull` grows to 1.
+/// With `nocked`, an arrow lies along the bow's x axis from the nock, head toward the belly (past the grip). `full`
+/// (0 to 1) is how far past the last stage's draw it is: the string goes three voxels deeper, so a full draw reads.
+pub fn bow_string(
+    look: &crate::bow::BowLook,
+    head: [u8; 3],
+    pull: f32,
+    full: f32,
+    nocked: bool,
+) -> Vec<Piece> {
+    let nock = nock_x(pull, full);
+    let mut out = string_at(look, nock);
+    if nocked {
+        out.extend(arrow_at(look, head, nock.round(), 0.0));
+    }
+    out
+}
+
+/// Where the string's nock sits along the bow's x axis (cells) at `pull` and `full`.
+fn nock_x(pull: f32, full: f32) -> f32 {
+    13.0 + 5.0 * pull.clamp(-0.5, 1.0) + 3.0 * full.clamp(0.0, 1.0)
+}
+
+/// The moment after the release: the string springing at `pull` (it rings past rest, so it may be negative) and the
+/// arrow that was on it sliding off toward the belly, `slide` cells past where it sat at full draw. The arrow is the
+/// same voxels as the nocked one, so the hand shows it leaving the bow before the flying arrow takes over.
+pub fn bow_loosed(look: &crate::bow::BowLook, head: [u8; 3], pull: f32, slide: f32) -> Vec<Piece> {
+    let mut out = string_at(look, nock_x(pull, 0.0));
+    out.extend(arrow_at(look, head, nock_x(1.0, 1.0).round(), slide));
+    out
+}
+
+/// The string from each tip to the nock at `nock` (cells along x).
+fn string_at(look: &crate::bow::BowLook, nock: f32) -> Vec<Piece> {
+    let (_, c) = bow_raw(look);
+    // A thin cord, not whole voxels: whole voxels made a pale staircase that filled the first-person view at full
+    // draw. Each half runs from a tip, (13, 15) or (13, 0), to the nock at (nock, 7.5) as short thin boxes along the
+    // true line, a third of a voxel thick.
+    const HALF: f32 = 0.16;
+    const STEPS: usize = 14;
+    let mut out = Vec::new();
+    for tip_y in [15.5_f32, 0.5] {
+        let (x0, y0, x1, y1) = (13.5, tip_y, nock + 0.5, 8.0);
+        for i in 0..STEPS {
+            let t0 = i as f32 / STEPS as f32;
+            let t1 = (i + 1) as f32 / STEPS as f32;
+            let (ax, ay) = (x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0);
+            let (bx, by) = (x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1);
+            let lo = [ax.min(bx) - HALF, ay.min(by) - HALF, 0.5 - HALF];
+            let hi = [ax.max(bx) + HALF, ay.max(by) + HALF, 0.5 + HALF];
+            out.push(Piece {
+                min: [
+                    lo[0] * CELL - c[0],
+                    lo[1] * CELL - c[1],
+                    lo[2] * CELL - c[2],
+                ],
+                max: [
+                    hi[0] * CELL - c[0],
+                    hi[1] * CELL - c[1],
+                    hi[2] * CELL - c[2],
+                ],
+                rgb: look.string,
+                glow: false,
+            });
+        }
+    }
+    out
+}
+
+/// The nocked arrow with its nock at cell `nock` along x, moved `slide` cells toward the belly (-x).
+fn arrow_at(look: &crate::bow::BowLook, head: [u8; 3], nock: f32, slide: f32) -> Vec<Piece> {
+    let (_, c) = bow_raw(look);
+    let rows = ARROW.len() as i32;
+    let mut out = Vec::new();
+    for (row, line) in ARROW.iter().enumerate() {
+        for (px, ch) in line.bytes().enumerate() {
+            let rgb = match ch {
+                // Nocked in the hand the head is one tip voxel (the full barb filled the view).
+                b'M' if px == 7 && row == 0 => head,
+                b'M' if px == 7 => [0xB2, 0x7E, 0x4A],
+                b'M' => continue,
+                b'H' => [0xB2, 0x7E, 0x4A],
+                b'W' => [0xD8, 0x5E, 0x50],
+                _ => continue,
+            };
+            let x = nock as i32 - (rows - 1) + row as i32;
+            let y = 8 + 7 - px as i32;
+            let mut p = shifted(
+                vox_piece(&Vox {
+                    at: [x, y, 0],
+                    rgb,
+                    glow: false,
+                }),
+                c,
+            );
+            p.min[0] -= slide * CELL;
+            p.max[0] -= slide * CELL;
+            // Thinner than a whole voxel across the shaft (the fletching a little less so): close to the eye in first
+            // person whole voxels read as a big block.
+            let keep = if ch == b'W' { 0.6 } else { 0.45 };
+            for i in [1, 2] {
+                let mid = (p.min[i] + p.max[i]) * 0.5;
+                let half = (p.max[i] - p.min[i]) * 0.5 * keep;
+                p.min[i] = mid - half;
+                p.max[i] = mid + half;
+            }
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// The nocked arrow's axis in the bow model's frame (where `bow_string` puts it): its tail at the nock and its tip,
+/// so the app can place the flying arrow exactly where the nocked one was.
+pub fn bow_nock_axis(look: &crate::bow::BowLook, pull: f32, full: f32) -> ([f32; 3], [f32; 3]) {
+    let (_, c) = bow_raw(look);
+    let nock = 13.0 + 5.0 * pull.clamp(-0.5, 1.0) + 3.0 * full.clamp(0.0, 1.0);
+    let rows = ARROW.len() as f32;
+    let at = |x: f32| {
+        [
+            x * CELL - c[0],
+            (8.0 + 0.5) * CELL - c[1],
+            0.5 * CELL - c[2],
+        ]
+    };
+    (at(nock.round() + 1.0), at(nock.round() - (rows - 1.0)))
+}
+
+const BOW: &[&str] = &[
+    "...........MMK..",
+    ".........MMMMK..",
+    "........MMM..K..",
+    ".......MMM...K..",
+    ".......MM....K..",
+    "......MM.....K..",
+    "......MM.....K..",
+    "......HH.....K..",
+    "......HH.....K..",
+    "......MM.....K..",
+    "......MM.....K..",
+    ".......MM....K..",
+    ".......MMM...K..",
+    "........MMM..K..",
+    ".........MMMMK..",
+    "...........MMK..",
+];
+
+/// An arrow: a pointed head, a wooden shaft and a tail of feathers (wool tufts), in the bow's colours.
+pub fn arrow(head: [u8; 3]) -> Vec<Piece> {
+    let sw = Swatch {
+        deep: [head[0] / 2, head[1] / 2, head[2] / 2],
+        base: head,
+        light: head,
+        shine: [
+            head[0].saturating_add(40),
+            head[1].saturating_add(40),
+            head[2].saturating_add(40),
+        ],
+        dark: [0x4E, 0x34, 0x3E],
+        handle: [0xB2, 0x7E, 0x4A],
+        handle_dark: [0x8A, 0x62, 0x3A],
+        // Red fletching, as the arrow in flight has it, so it can be followed against the sky.
+        wrap: [0xD8, 0x5E, 0x50],
+        wrap_dark: [0xB0, 0x48, 0x40],
+        ..*swatch(1)
+    };
+    extrude(ARROW, &sw)
+}
+
+const ARROW: &[&str] = &[
+    ".......M........",
+    "......MMM.......",
+    "......MMM.......",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    ".......H........",
+    "......WHW.......",
+    "......WHW.......",
+    ".....WW.WW......",
+    ".....W...W......",
+];
 
 /// A sickle in iron: a crescent blade on a wrapped handle.
 pub fn sickle() -> Vec<Piece> {
@@ -1235,16 +1488,30 @@ pub fn seed_pouch() -> Vec<Piece> {
     const CORD: Rgb = [0x5A, 0x3C, 0x24];
     const GRAIN: [Rgb; 3] = [[0xC8, 0x96, 0x2E], [0xF2, 0xC2, 0x4A], [0xFF, 0xE8, 0x9A]];
     let mut v = Vec::new();
-    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb, glow: bool| v.push(Vox { at: [x, y, z], rgb, glow });
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb, glow: bool| {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb,
+            glow,
+        })
+    };
     // Belly: an ellipsoid, shaded light on top and left, deep below and right.
     for x in -5..=5i32 {
         for y in -5..=2i32 {
             for z in -5..=5i32 {
-                let d = (x as f32 / 4.6).powi(2) + (y as f32 / 3.4 + 0.45).powi(2) + (z as f32 / 4.2).powi(2);
+                let d = (x as f32 / 4.6).powi(2)
+                    + (y as f32 / 3.4 + 0.45).powi(2)
+                    + (z as f32 / 4.2).powi(2);
                 if d > 1.0 {
                     continue;
                 }
-                let shade = if y > 0 || x < -2 { 2 } else if y < -2 || x > 2 { 0 } else { 1 };
+                let shade = if y > 0 || x < -2 {
+                    2
+                } else if y < -2 || x > 2 {
+                    0
+                } else {
+                    1
+                };
                 put(x, y, z, CLOTH[shade], false);
             }
         }
@@ -1725,4 +1992,77 @@ mod tests {
             }
         }
     }
+}
+
+/// An XP bottle: a round glass flask with a short neck and a cork, full of glowing liquid in `liquid` (deep, base,
+/// light, shine). The glass shows as a pale rim round the liquid and a bright highlight on the upper left.
+pub fn flask(liquid: [Rgb; 4]) -> Vec<Piece> {
+    const GLASS: Rgb = [0xC8, 0xD6, 0xF0];
+    const GLASS_SHINE: Rgb = [0xF4, 0xFA, 0xFF];
+    const CORK: Rgb = [0x8A, 0x5E, 0x3A];
+    const CORK_TOP: Rgb = [0xAE, 0x7E, 0x52];
+    let [deep, base, light, shine] = liquid;
+    let r = 4.3f32;
+    let mut v = Vec::new();
+    for x in -5..=5i32 {
+        for y in -5..=4i32 {
+            for z in -5..=5i32 {
+                let (fx, fy, fz) = (x as f32, y as f32 + 0.5, z as f32);
+                let d2 = fx * fx + fy * fy + fz * fz;
+                if d2 > r * r {
+                    continue;
+                }
+                let rim = d2 > (r - 1.0) * (r - 1.0);
+                // The glass is clear: only its highlight streak and the empty top show; elsewhere the liquid shows
+                // through, a shade darker at the edge.
+                let (rgb, glow) = if rim && x <= -2 && (0..=2).contains(&y) {
+                    (GLASS_SHINE, false)
+                } else if rim && y >= 2 {
+                    (GLASS, false)
+                } else if rim {
+                    (if y >= 0 { base } else { deep }, true)
+                } else if y >= 2 {
+                    // A sliver of air above the liquid.
+                    (GLASS, false)
+                } else if x <= -1 && y >= 0 {
+                    (shine, true)
+                } else if y >= 0 {
+                    (light, true)
+                } else if y >= -2 {
+                    (base, true)
+                } else {
+                    (deep, true)
+                };
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow,
+                });
+            }
+        }
+    }
+    // The neck: a short glass collar, then the cork.
+    for y in 5..=6i32 {
+        for x in -1..=1i32 {
+            for z in -1..=1i32 {
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb: if x == -1 { GLASS_SHINE } else { GLASS },
+                    glow: false,
+                });
+            }
+        }
+    }
+    for y in 7..=8i32 {
+        for x in -1..=1i32 {
+            for z in -1..=1i32 {
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb: if y == 8 { CORK_TOP } else { CORK },
+                    glow: false,
+                });
+            }
+        }
+    }
+    finish(v)
 }

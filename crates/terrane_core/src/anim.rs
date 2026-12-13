@@ -156,6 +156,8 @@ pub struct Pose {
     pub roll: f32,
     /// Vertical stretch: below 1 squashes (landing), above 1 stretches (take-off). Width scales the other way.
     pub squash: f32,
+    /// Whole-figure size (1 = as built); a thing that grows from a smaller size (an arrow leaving a bow).
+    pub size: f32,
     /// A foot touched the ground this frame (for footstep dust and sounds).
     pub footstep: bool,
 }
@@ -170,6 +172,7 @@ impl Default for Pose {
             bank: 0.0,
             roll: 0.0,
             squash: 1.0,
+            size: 1.0,
             footstep: false,
         }
     }
@@ -723,6 +726,7 @@ impl Animator {
             bank: self.bank + sway + 0.03 * shift + m.beat.bank,
             roll: self.roll,
             squash: self.squash,
+            size: 1.0,
             footstep,
         }
     }

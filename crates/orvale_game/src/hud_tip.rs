@@ -2,13 +2,14 @@
 //! tooltip itself: it asks the `TipSource` this crate registers in `Builtin::new`, so the names, rarities, sets and
 //! stat rows of the game are drawn here, using the toolkit pieces in `terrane_app::menu::tooltip`.
 
+use crate::hud_tip_motion::{self as motion, Anim};
 use egui::{pos2, vec2, Align2, Color32, Context, Id, LayerId, Order, Painter, Pos2, Rect, Stroke};
 use orvale_core::gameplay::inventory::Stack;
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::rarity::{self, Rarity};
 use orvale_core::gameplay::tip;
 use orvale_core::theme;
-use terrane_app::hud::{body, colour, display, TipSource};
+use terrane_app::hud::{colour, display, tip_body as body, TipSource};
 use terrane_app::menu::tooltip::{follow_pos, mix, pill, pill_width, sparkle, stat_row};
 
 /// The game's item tooltips, as the engine HUD's source.
@@ -33,6 +34,8 @@ pub static ITEM_TIPS: ItemTips = ItemTips;
 
 /// The tooltip's layout, in egui points: a sharp panel of this width, with these paddings, lines and tags.
 const TIP_WIDTH: f32 = 264.0;
+/// The width of a tooltip that holds rich sections (level plate, tiers, chips).
+const BLOCKS_WIDTH: f32 = 312.0;
 const TIP_PAD: f32 = 14.0;
 const TIP_NAME_SIZE: f32 = 22.0;
 const TIP_LINE_SIZE: f32 = terrane_app::menu::tooltip::LINE_SIZE;
@@ -43,8 +46,6 @@ const STAT_ROW_H: f32 = terrane_app::menu::tooltip::ROW_H;
 const TIP_HEAD_ICON: f32 = 48.0;
 const TIP_HEAD_H: f32 = TIP_HEAD_ICON;
 /// The set bonus label's column (centred "2 PIECES" / "4 PIECES") and the set labels' text size.
-const SET_LABEL_COL: f32 = 76.0;
-const TIP_SET_SIZE: f32 = 12.5;
 const TIP_HEAD_NAME: f32 = 16.0;
 const TIP_HEAD_CUT: f32 = 6.0;
 /// How far the tooltip sits from the pointer.
@@ -96,7 +97,7 @@ pub fn tagged_galley(
     for run in orvale_core::chat_palette::parse(src) {
         let c = run.colour.map_or(base, |k| k.rgb());
         let font = if run.bold {
-            terrane_app::hud::body_bold(size)
+            terrane_app::hud::tip_bold(size)
         } else {
             body(size)
         };
@@ -171,30 +172,55 @@ fn draw_tip(
 ) {
     let rar = rarity::of(stack).colour();
     let screen = ctx.content_rect();
-    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("hud_tip")));
+    let mut p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("hud_tip")));
+    let anim = motion::tick(ctx, hover_key(c));
+    // Live compare: what this piece changes against the one held, worn or carried (`tip_compare`).
+    let cmp = match (stack, profile) {
+        (Stack::Gear(g), Some(pr)) => orvale_core::gameplay::tip_compare::compare(g, pr),
+        _ => None,
+    };
+    let lost: Vec<orvale_core::gameplay::tip_compare::Delta> =
+        cmp.as_ref().map_or(Vec::new(), |k| {
+            k.deltas
+                .iter()
+                .filter(|d| !c.stat_lines.iter().any(|(s, _)| *s == d.stat))
+                .copied()
+                .collect()
+        });
     // The panel grows to hold the header row (the name, and the rarity and kind pills beside each other) and any
     // set row that runs wider than the standard width, so nothing spills past the plate's right edge.
-    let width = cached_tip_width(ctx, &p, stack, c);
+    let delta_w = cmp
+        .as_ref()
+        .map_or(0.0, |k| crate::hud_tip_compare::column_w(&p, k));
+    let width = cached_tip_width(ctx, &p, stack, c) + delta_w;
+    let vs_h = if cmp.is_some() { TIP_LINE_H } else { 0.0 };
+    let rows = c.stat_lines.len() + lost.len();
 
-    let stats_h = if c.stat_lines.is_empty() {
+    let stats_h = if rows == 0 {
         0.0
     } else {
-        8.0 + c.stat_lines.len() as f32 * STAT_ROW_H
+        8.0 + rows as f32 * STAT_ROW_H
     };
-    let set_h = c.set.as_ref().map_or(0.0, |s| {
-        10.0 + TIP_LINE_H + STAT_ROW_H * s.rows.len() as f32
-    });
     let text_w = width - 2.0 * TIP_PAD;
-    let expand = ability_expand(ctx, c);
+    let top = crate::hud_tip_blocks::Layout::new(&p, &c.top, text_w);
+    let mid = crate::hud_tip_blocks::Layout::new(&p, &c.blocks, text_w);
+    let set_l = crate::hud_tip_blocks::Layout::new(&p, &c.set_blocks, text_w);
+    let set_h = set_l.height;
+    let expand = ability_expand(c, &anim);
     let sections = Sections::new(&p, c, text_w, expand);
     // The enchant block: centred caps names with rarity level badges; each effect follows while Shift is held.
-    let shift =
-        ctx.input(|i| i.modifiers.shift) || std::env::var_os("TERRANE_TIP_EXPAND").is_some();
+    let shift = anim.shift;
     let enchants =
         crate::hud_tip_enchants::Block::new(&p, &c.enchants, text_w, TIP_LINE_SIZE, shift);
     let enchants_h = enchants.height;
-    let lines_h =
-        stats_h + enchants_h + c.lines.len() as f32 * TIP_LINE_H + set_h + sections.height();
+    let lines_h = vs_h
+        + top.height
+        + stats_h
+        + enchants_h
+        + c.lines.len() as f32 * TIP_LINE_H
+        + mid.height
+        + set_h
+        + sections.height();
     // The header's gap is only needed when lines follow it; a header-only tooltip ends at its pills, not below them.
     let head_gap = if lines_h > 0.0 { 10.0 } else { 0.0 };
     let height = TIP_PAD + TIP_HEAD_H + head_gap + lines_h + TIP_PAD;
@@ -206,19 +232,32 @@ fn draw_tip(
     if at.y + height > screen.bottom() {
         at.y = pointer.y - TIP_OFFSET - height;
     }
+    // A tall tooltip (a companion, a set) never starts above the screen.
+    at.y = at.y.max(screen.top() + 4.0);
+    // The entrance: the tooltip fades in and rises into place.
+    at.y += (1.0 - anim.enter) * 10.0;
+    p.set_opacity(anim.enter);
     let r = Rect::from_min_size(at, vec2(width, height));
     let stat_w = width - 2.0 * TIP_PAD;
 
     // The shared tooltip plate (the shrine tooltip's style), with the outline and inner border in the rarity colour.
+    motion::glow(&p, r, rarity::of(stack), &anim);
     terrane_app::menu::plate::tooltip_plate(&p, r, 1.0, rar, rar);
     terrane_app::menu::plate::stroke_bevel(&p, r, terrane_app::menu::plate::BEVEL, colour(rar));
     crate::hud_tip_frame::ornaments(&p, r, rarity::of(stack));
+    motion::shimmer(&p, r, rarity::of(stack), &anim);
 
     let x = r.left() + TIP_PAD;
     let mut y = r.top() + TIP_PAD;
     header(&p, x, y, stack, &c.name, rarity::of(stack));
     y += TIP_HEAD_H + if lines_h > 0.0 { 10.0 } else { 0.0 };
-    if !c.stat_lines.is_empty() {
+    if let Some(k) = &cmp {
+        crate::hud_tip_compare::vs_line(&p, pos2(x, y), k);
+        y += vs_h;
+    }
+    top.paint(&p, x, y, stat_w);
+    y += top.height;
+    if rows > 0 {
         p.line_segment(
             [pos2(x, y + 2.0), pos2(x + stat_w, y + 2.0)],
             Stroke::new(1.0_f32, colour(theme::RULE)),
@@ -226,24 +265,66 @@ fn draw_tip(
         y += 8.0;
     }
     // The stats section: one row per stat, its pixel icon, its name in its colour, a dotted leader, and the amount.
-    for (stat, value) in &c.stat_lines {
+    for (i, (stat, value)) in c.stat_lines.iter().enumerate() {
         let info = stat.info();
         let parts: Vec<_> = c
             .stat_parts
             .iter()
             .filter(|part| part.stat == *stat)
             .collect();
-        let amount = amount_segments(*stat, *value, &parts);
+        let max = c.stat_max.iter().find(|(s, _)| s == stat).map(|(_, v)| *v);
+        let amount = amount_segments(*stat, *value, &parts, max);
+        // Each row slides in from the left and fades up, one after another.
+        let k = anim.row(i, rows);
+        let mut rp = p.clone();
+        rp.multiply_opacity(k);
+        let rx = x - (1.0 - k) * 8.0;
         stat_row(
-            &p,
-            x,
+            &rp,
+            rx,
             y,
             stat.icon(),
-            x + 22.0,
+            rx + 22.0,
             info.name,
             colour(orvale_core::profile_page::tint(info.name)),
             &amount,
-            x + stat_w,
+            x + stat_w - delta_w,
+        );
+        if let Some(d) = cmp.as_ref().and_then(|k| k.delta(*stat)) {
+            crate::hud_tip_compare::paint_delta(
+                &rp,
+                x + stat_w - delta_w,
+                y,
+                d,
+                (anim.t - 0.35 - i as f32 * 0.05).max(0.0),
+            );
+        }
+        y += STAT_ROW_H;
+    }
+    // A stat the compared piece has and this one lacks: shown at nothing, with the loss.
+    for (j, d) in lost.iter().enumerate() {
+        let info = d.stat.info();
+        let k = anim.row(c.stat_lines.len() + j, rows);
+        let mut rp = p.clone();
+        rp.multiply_opacity(k);
+        let rx = x - (1.0 - k) * 8.0;
+        stat_row(
+            &rp,
+            rx,
+            y,
+            d.stat.icon(),
+            rx + 22.0,
+            info.name,
+            colour(orvale_core::profile_page::tint(info.name)),
+            &[("+0".to_string(), colour([0x6B, 0x6F, 0x93]))],
+            x + stat_w - delta_w,
+        );
+        crate::hud_tip_compare::paint_delta(
+            &rp,
+            x + stat_w - delta_w,
+            y,
+            d,
+            (anim.t - 0.35).max(0.0),
         );
         y += STAT_ROW_H;
     }
@@ -259,54 +340,24 @@ fn draw_tip(
         );
         y += TIP_LINE_H;
     }
-    // The armour set's section: a rule, the set's name in its own colour, then each bonus row. The piece count is
-    // gold on every set, and the attribute it raises shows in that attribute's colour, with its icon.
-    if let Some(section) = &c.set {
-        p.line_segment(
-            [pos2(x, y + 3.0), pos2(x + stat_w, y + 3.0)],
-            Stroke::new(1.0_f32, colour(theme::RULE)),
-        );
-        y += 10.0;
-        p.text(
-            pos2(x, y),
-            Align2::LEFT_TOP,
-            set_title(section, profile),
-            body(TIP_SET_SIZE),
-            colour(orvale_core::stats::set_colour(section.key)),
-        );
-        y += TIP_LINE_H;
-        for row in section.rows {
-            // The piece label is centred in a fixed column, so every bonus's icon and name line up under it.
-            let label = format!("{} PIECES", row.pieces);
-            p.text(
-                pos2(x + SET_LABEL_COL / 2.0, y),
-                Align2::CENTER_TOP,
-                &label,
-                body(TIP_SET_SIZE),
-                colour(theme::GLOW),
-            );
-            let info = row.stat.info();
-            let icon_x = x + SET_LABEL_COL + 4.0;
-            let stat_colour = colour(orvale_core::profile_page::tint(info.name));
-            let amount = vec![(
-                orvale_core::stats::amount_text(row.stat, row.amount),
-                stat_colour,
-            )];
-            stat_row(
-                &p,
-                icon_x,
-                y,
-                row.stat.icon(),
-                icon_x + 22.0,
-                info.name,
-                stat_colour,
-                &amount,
-                x + stat_w,
-            );
-            y += STAT_ROW_H;
-        }
-    }
+    // Reforge, perks, family, book, station and bedding sections, then the set's tiers.
+    mid.paint(&p, x, y, stat_w);
+    y += mid.height;
+    set_l.paint(&p, x, y, stat_w);
+    y += set_l.height;
     sections.paint(&p, x, y, stat_w, rarity::of(stack));
+}
+
+/// What identifies the item the tooltip shows, so its clock restarts when the hover moves to another.
+fn hover_key(c: &orvale_core::gameplay::tip::Content) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    c.name.hash(&mut h);
+    for (stat, value) in &c.stat_lines {
+        (*stat as u8, value.to_bits()).hash(&mut h);
+    }
+    c.enchants.len().hash(&mut h);
+    h.finish()
 }
 
 /// The optional sections under the stats: gem sockets, the ability, and the lore line. Each exists only when the
@@ -317,7 +368,7 @@ struct Sections {
     ability: Option<AbilityLayout>,
     /// How many abilities the item has, for the header's "Ability" or "Abilities".
     ability_count: usize,
-    lore: Option<std::sync::Arc<egui::Galley>>,
+    lore: Option<crate::hud_tip_rich::Rich>,
 }
 
 struct AbilityLayout {
@@ -342,54 +393,23 @@ pub struct Expand {
 /// Typing speed of the ability body, in characters a second.
 const TYPE_RATE: f64 = 420.0;
 
-/// Shift toggles the ability section open and closed (the choice stays for later tooltips). Opening types the body in
-/// fast; hovering a different ability while open types it in again. Collapsing is instant.
-fn ability_expand(ctx: &Context, c: &orvale_core::gameplay::tip::Content) -> Expand {
-    #[derive(Clone, Copy, Default)]
-    struct State {
-        open: bool,
-        shift: bool,
-        start: f64,
-        key: u64,
-    }
-    let Some(a) = &c.ability else {
+/// The ability body is open only while Shift is physically held on the item shown (Nate, 12 Dec): letting go, or
+/// moving to another item, collapses it. Opening types the body in fast.
+fn ability_expand(c: &orvale_core::gameplay::tip::Content, a: &Anim) -> Expand {
+    if c.ability.is_none() || !a.shift {
         return Expand {
             open: false,
             reveal: None,
         };
-    };
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    (&a.name, &a.text).hash(&mut h);
-    let key = h.finish();
-    let id = Id::unique("hud_tip_ability_expand");
-    let (shift, now) = ctx.input(|i| (i.modifiers.shift, i.time));
-    let mut st = ctx.data(|d| d.get_temp::<State>(id)).unwrap_or_default();
-    if std::env::var_os("TERRANE_TIP_EXPAND").is_some() && st.key == 0 {
-        st.open = true;
-        st.start = now;
     }
-    if shift && !st.shift {
-        st.open = !st.open;
-        st.start = now;
-    }
-    if st.key != key {
-        st.key = key;
-        st.start = now;
-    }
-    st.shift = shift;
-    ctx.data_mut(|d| d.insert_temp(id, st));
-    let typed = ((now - st.start).max(0.0) * TYPE_RATE) as usize;
+    let typed = (f64::from(a.shift_t) * TYPE_RATE) as usize;
     // Capture only: freeze the typing at a character count to show the mid-type state.
     let typed = std::env::var("TERRANE_TIP_REVEAL")
         .ok()
         .and_then(|v| v.parse().ok())
         .map_or(typed, |n: usize| typed.min(n));
-    if st.open {
-        ctx.request_repaint();
-    }
     Expand {
-        open: st.open,
+        open: true,
         reveal: Some(typed),
     }
 }
@@ -430,11 +450,11 @@ fn thousands(n: u64) -> String {
 
 const SOCKET: f32 = 28.0;
 const SOCKET_GAP: f32 = 10.0;
-const SECTION_RULE_H: f32 = 22.0;
+pub(crate) const SECTION_RULE_H: f32 = 22.0;
 /// The ability name's gold (chat `&6`), shared by the name and its icon.
 const ABILITY_GOLD: [u8; 3] = [0xFF, 0xAA, 0x00];
 /// Key cap height, and the pixel font size inside it.
-const CAP_H: f32 = 18.0;
+pub(crate) const CAP_H: f32 = 18.0;
 const CAP_FONT: f32 = 22.0;
 
 /// The trigger's key cap text: the key bound to the sword ability right now (rebinding updates it), or the trigger
@@ -449,7 +469,7 @@ fn trigger_label(a: &orvale_core::gameplay::tip::Ability) -> String {
 }
 
 /// Width of a key cap holding `text`.
-fn cap_w(p: &Painter, text: &str) -> f32 {
+pub(crate) fn cap_w(p: &Painter, text: &str) -> f32 {
     let g = p.layout_no_wrap(
         text.to_string(),
         terrane_app::menu::look::number_font(CAP_FONT),
@@ -459,7 +479,7 @@ fn cap_w(p: &Painter, text: &str) -> f32 {
 }
 
 /// A key cap: a dark plate with a lit top edge and a darker base, its label in the pixel font. Returns its width.
-fn keycap(p: &Painter, left: Pos2, text: &str, ink: [u8; 3], edge: [u8; 3]) -> f32 {
+pub(crate) fn keycap(p: &Painter, left: Pos2, text: &str, ink: [u8; 3], edge: [u8; 3]) -> f32 {
     let w = cap_w(p, text);
     let r = Rect::from_min_size(left, vec2(w, CAP_H));
     p.rect_filled(r, 2.0, colour(mix(edge, [16, 16, 26], 0.8)));
@@ -486,20 +506,27 @@ fn keycap(p: &Painter, left: Pos2, text: &str, ink: [u8; 3], edge: [u8; 3]) -> f
     w
 }
 
-/// Width of the Shift toggle: `[+] [SHIFT]`.
-fn shift_w(p: &Painter, open: bool) -> f32 {
-    cap_w(p, if open { "-" } else { "+" }) + 4.0 + cap_w(p, "SHIFT")
+/// The Shift cap's label: `HOLD SHIFT` while collapsed, `SHIFT` while it is held and the body is open.
+fn shift_label(open: bool) -> &'static str {
+    if open {
+        "SHIFT"
+    } else {
+        "HOLD SHIFT"
+    }
 }
 
-/// The Shift toggle at the right of the title row, `[+] [SHIFT]` (minus when open), its right edge at `right`.
+/// Width of the Shift toggle, one key cap.
+fn shift_w(p: &Painter, open: bool) -> f32 {
+    cap_w(p, shift_label(open))
+}
+
+/// The Shift toggle at the right of the title row, one cap `+ SHIFT` (minus when open), its right edge at `right`.
 fn shift_caps(p: &Painter, right: f32, top: f32, open: bool, rgb: [u8; 3]) {
-    let sign = if open { "-" } else { "+" };
     let left = right - shift_w(p, open);
-    let sw = keycap(p, pos2(left, top), sign, ABILITY_GOLD, rgb);
     keycap(
         p,
-        pos2(left + sw + 4.0, top),
-        "SHIFT",
+        pos2(left, top),
+        shift_label(open),
         [0xDD, 0xDD, 0xE6],
         rgb,
     );
@@ -536,10 +563,9 @@ impl Sections {
             }),
             reveal: ex.reveal,
         });
-        let lore = c
-            .lore
-            .as_ref()
-            .map(|l| tagged_galley(p, l, TIP_LINE_SIZE, wrap_w, theme::FAINT));
+        let lore = c.lore.as_ref().map(|l| {
+            crate::hud_tip_rich::rich_aligned(p, l, TIP_LINE_SIZE, wrap_w, theme::FAINT, None, true)
+        });
         Self {
             gems: c.gems.clone(),
             ability_count: ability.is_some() as usize,
@@ -560,7 +586,7 @@ impl Sections {
             }
         }
         if let Some(l) = &self.lore {
-            h += 6.0 + l.size().y;
+            h += 6.0 + l.height();
         }
         h
     }
@@ -627,7 +653,7 @@ impl Sections {
             }
         }
         if let Some(l) = &self.lore {
-            p.galley(pos2(x, y + 6.0), l.clone(), Color32::WHITE);
+            crate::hud_tip_rich::paint(p, pos2(x, y + 6.0), l, None);
         }
     }
 }
@@ -637,7 +663,7 @@ pub fn labelled_rule(p: &Painter, x: f32, y: f32, w: f32, label: &str, rgb: [u8;
     let rc = colour(mix(rgb, theme::RULE, 0.65));
     let galley = p.layout_no_wrap(
         label.to_string(),
-        terrane_app::hud::body_bold(TIP_LINE_SIZE),
+        terrane_app::hud::tip_bold(TIP_LINE_SIZE),
         colour(mix(rgb, [255, 255, 255], 0.35)),
     );
     let cx = x + w / 2.0;
@@ -814,6 +840,7 @@ fn cached_tip_width(
     if let Some(set) = &c.set {
         set.key.hash(&mut h);
     }
+    (c.top.len(), c.blocks.len(), c.set_blocks.len()).hash(&mut h);
     for chip in &c.enchants {
         (&chip.name, &chip.level).hash(&mut h);
     }
@@ -878,42 +905,19 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
             .iter()
             .filter(|part| part.stat == *stat)
             .collect();
-        let amount_w: f32 = amount_segments(*stat, *value, &parts)
+        let max = c.stat_max.iter().find(|(s, _)| s == stat).map(|(_, v)| *v);
+        let amount_w: f32 = amount_segments(*stat, *value, &parts, max)
             .iter()
             .map(|(text, _)| text_w(text))
             .sum();
         let row_w = TIP_PAD + 22.0 + text_w(stat.info().name) + 36.0 + amount_w + TIP_PAD;
         need = need.max(row_w);
     }
-    if let Some(section) = &c.set {
-        for row in section.rows {
-            let amount = orvale_core::stats::amount_text(row.stat, row.amount);
-            // The name, then at least a short leader of dots, then the amount: a row never runs into its value.
-            let row_w = TIP_PAD
-                + SET_LABEL_COL
-                + 4.0
-                + 22.0
-                + text_w(row.stat.info().name)
-                + 22.0
-                + text_w(&amount)
-                + TIP_PAD;
-            need = need.max(row_w);
-        }
+    // Sections with plates, cells and chips read better a little wider than a bare stat tooltip.
+    if !c.top.is_empty() || !c.blocks.is_empty() || !c.set_blocks.is_empty() {
+        need = need.max(BLOCKS_WIDTH);
     }
     need.max(TIP_WIDTH).ceil()
-}
-
-/// The set's header: its name, and the worn count when the tooltip knows the profile, e.g. `SLATE (2/4)`.
-fn set_title(section: &orvale_core::stats::SetSection, profile: Option<&Profile>) -> String {
-    let name = section.name.to_uppercase();
-    match profile {
-        Some(p) => format!(
-            "{name} ({}/{})",
-            orvale_core::stats::worn_in_set(p, section.key),
-            orvale_core::stats::SET_PIECES
-        ),
-        None => name,
-    }
 }
 
 /// The amount of a stat row as coloured segments: the total in the stat's colour, then the bracketed parts when a
@@ -922,11 +926,19 @@ fn amount_segments(
     stat: orvale_core::stats::Stat,
     value: f32,
     parts: &[&orvale_core::stats::Part],
+    max: Option<f32>,
 ) -> Vec<(String, Color32)> {
     use orvale_core::stats::{amount_text, source_colour, Source};
     let tint = colour(orvale_core::profile_page::tint(stat.info().name));
     let total = amount_text(stat, value);
     let mut out: Vec<(String, Color32)> = Vec::new();
+    // A companion's stat shows its top value first, dim, so the player sees what levelling buys.
+    if let Some(m) = max {
+        out.push((
+            format!("[max {}] ", amount_text(stat, m)),
+            colour([0x6B, 0x6F, 0x93]),
+        ));
+    }
     // A stat with more than one part shows each part before the total, in its source's colour: a base or item line in
     // square brackets, a reforge bonus in round brackets. A stat with one part shows its total alone.
     if parts.len() > 1 {

@@ -88,6 +88,7 @@ pub fn named(name: &str) -> Option<(&'static [Move], &'static str)> {
         "sweep" => (&SLIDE_SWEEP, "iron_sword"),
         "stab" => (&CROUCH_STAB, "iron_sword"),
         "guard" => (&GUARD, "iron_sword"),
+        "bow" => (&BOW_DRAW, "oak_bow"),
         "pick" => (&PICK, "iron_pickaxe"),
         "axe" => (&AXE, "iron_axe"),
         "shovel" => (&SHOVEL, "iron_shovel"),
@@ -111,12 +112,22 @@ pub fn stance(on_ground: bool, sliding: bool, crouching: bool, air_below: f32) -
 
 /// The guard: right-click with a sword raises the blade flat across the body and holds it there until the button is
 /// let go.
-pub const GUARD: [Move; 1] = [Move {
+pub static GUARD: [Move; 1] = [Move {
     seconds: 0.36,
     keys: &GUARD_KEYS,
     hit: (2.0, 2.0),
     chain_from: 2.0,
     hold_at: Some(0.5),
+}];
+
+/// Drawing a bow: right-click raises the bow out in front, held upright, and holds it there until the button is let
+/// go; the release plays the rest of the move, the bow arm kicking up a little as the string snaps.
+pub static BOW_DRAW: [Move; 1] = [Move {
+    seconds: 0.42,
+    keys: &BOW_DRAW_KEYS,
+    hit: (2.0, 2.0),
+    chain_from: 2.0,
+    hold_at: Some(0.55),
 }];
 
 const fn key(at: f32, ease: Ease, beat: Beat) -> Key {
@@ -305,7 +316,7 @@ const OVERHEAD_KEYS: [Key; 5] = [
 ];
 
 /// The three-hit sword combo: slash, backhand, overhead.
-pub const SWORD_COMBO: [Move; 3] = [
+pub static SWORD_COMBO: [Move; 3] = [
     Move {
         seconds: 0.36,
         keys: &SLASH_KEYS,
@@ -405,7 +416,7 @@ const SLAM_KEYS: [Key; 6] = [
 ];
 
 /// The air slam. It holds at its dive (0.42) until the body lands; the game then releases it into the impact.
-pub const SLAM: [Move; 1] = [Move {
+pub static SLAM: [Move; 1] = [Move {
     seconds: 0.7,
     keys: &SLAM_KEYS,
     hit: (0.42, 0.62),
@@ -466,7 +477,7 @@ const SWEEP_KEYS: [Key; 5] = [
     END,
 ];
 
-pub const SLIDE_SWEEP: [Move; 1] = [Move {
+pub static SLIDE_SWEEP: [Move; 1] = [Move {
     seconds: 0.42,
     keys: &SWEEP_KEYS,
     hit: (0.25, 0.52),
@@ -522,7 +533,7 @@ const STAB_KEYS: [Key; 5] = [
     END,
 ];
 
-pub const CROUCH_STAB: [Move; 1] = [Move {
+pub static CROUCH_STAB: [Move; 1] = [Move {
     seconds: 0.32,
     keys: &STAB_KEYS,
     hit: (0.3, 0.5),
@@ -546,6 +557,41 @@ const GUARD_KEYS: [Key; 3] = [
             grip_roll: 1.5,
             view_pos: [-0.05, 0.55, 0.05],
             view_rot: [0.3, 0.0, 0.95],
+            ..REST
+        },
+    ),
+    END_SOFT,
+];
+
+/// The draw: the bow arm reaches out, the string arm comes back toward the cheek.
+const BOW_DRAW_KEYS: [Key; 4] = [
+    START,
+    key(
+        0.55,
+        Ease::Out,
+        Beat {
+            arm: joint(1.45, 0.0, 0.0),
+            elbow: -1.6,
+            off: joint(1.2, 0.0, -0.4),
+            torso: joint(0.0, 0.0, 0.08),
+            lean: -0.03,
+            wrist: 0.2,
+            view_pos: [0.0, 0.08, -0.1],
+            view_rot: [0.12, -0.9, 0.55],
+            ..REST
+        },
+    ),
+    key(
+        0.75,
+        Ease::Out,
+        Beat {
+            arm: joint(1.55, 0.0, 0.0),
+            elbow: -1.6,
+            off: joint(1.2, 0.0, -0.4),
+            torso: joint(0.0, 0.0, 0.08),
+            wrist: 0.2,
+            view_pos: [0.0, 0.1, -0.12],
+            view_rot: [0.12, -0.9, 0.55],
             ..REST
         },
     ),
@@ -610,7 +656,7 @@ const fn pick_keys(side: f32) -> [Key; 5] {
 const PICK_A: [Key; 5] = pick_keys(0.0);
 const PICK_B: [Key; 5] = pick_keys(-0.12);
 
-pub const PICK: [Move; 2] = [
+pub static PICK: [Move; 2] = [
     Move {
         seconds: 0.4,
         keys: &PICK_A,
@@ -684,7 +730,7 @@ const fn axe_keys(side: f32) -> [Key; 5] {
 const AXE_A: [Key; 5] = axe_keys(0.0);
 const AXE_B: [Key; 5] = axe_keys(0.15);
 
-pub const AXE: [Move; 2] = [
+pub static AXE: [Move; 2] = [
     Move {
         seconds: 0.42,
         keys: &AXE_A,
@@ -754,7 +800,7 @@ const fn shovel_keys(side: f32) -> [Key; 5] {
 const SHOVEL_A: [Key; 5] = shovel_keys(0.0);
 const SHOVEL_B: [Key; 5] = shovel_keys(-0.1);
 
-pub const SHOVEL: [Move; 2] = [
+pub static SHOVEL: [Move; 2] = [
     Move {
         seconds: 0.4,
         keys: &SHOVEL_A,
@@ -823,7 +869,7 @@ const fn jab_keys(hook: f32) -> [Key; 5] {
 const JAB_A: [Key; 5] = jab_keys(0.0);
 const JAB_B: [Key; 5] = jab_keys(0.35);
 
-pub const JAB: [Move; 2] = [
+pub static JAB: [Move; 2] = [
     Move {
         seconds: 0.3,
         keys: &JAB_A,
@@ -844,6 +890,18 @@ pub const JAB: [Move; 2] = [
 mod tests {
     use super::*;
 
+    /// The app tells "is this set playing" by address. A `const` array gets a fresh copy per use (release builds
+    /// differ), so the sets must be statics: two views of one set share an address.
+    #[test]
+    fn a_set_has_one_address() {
+        for (name, set) in all() {
+            let (a, b): (&[Move], &[Move]) = (set, set);
+            assert!(std::ptr::eq(a.as_ptr(), b.as_ptr()), "{name}");
+        }
+        assert!(std::ptr::eq(SLAM.as_ptr(), (&SLAM[..]).as_ptr()));
+        assert!(std::ptr::eq(GUARD.as_ptr(), (&GUARD[..]).as_ptr()));
+    }
+
     fn all() -> Vec<(&'static str, &'static [Move])> {
         vec![
             ("combo", &SWORD_COMBO),
@@ -851,6 +909,7 @@ mod tests {
             ("sweep", &SLIDE_SWEEP),
             ("stab", &CROUCH_STAB),
             ("guard", &GUARD),
+            ("bow", &BOW_DRAW),
             ("pick", &PICK),
             ("axe", &AXE),
             ("shovel", &SHOVEL),

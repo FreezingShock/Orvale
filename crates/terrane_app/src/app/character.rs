@@ -55,7 +55,9 @@ pub(crate) struct Character {
     /// The hotbar key selected last frame: a change puts any move away.
     held_key: usize,
     /// An air slam is driving the body down.
-    slamming: bool,
+    pub(super) slamming: bool,
+    /// Which foot the next footprint is under: +1 right, -1 left.
+    foot_side: f32,
     /// The sword ability playing: which, its burst timeline, the facing it started with and whether its dash is on.
     ability: Option<Live>,
     /// Seconds left before each ability (by its place in `sword_ability::ABILITIES`) can be used again.
@@ -75,9 +77,11 @@ pub(crate) struct Character {
     bar_alpha: f32,
     /// Seconds left on the refused-sprint shake: set when sprint is held while the bar is still locked.
     refuse: f32,
-    time: f32,
+    pub(super) time: f32,
     /// Multiplies the body's ground speeds. The stats hook: `orvale_core::gameplay` action speed feeds this later.
     pub(crate) speed: f32,
+    /// The player's bow draw (`app/bow.rs`).
+    pub(crate) bow: Draw,
 }
 
 impl Character {
@@ -105,8 +109,10 @@ impl Character {
             bar_ghost: 1.0,
             bar_alpha: 0.0,
             refuse: 0.0,
+            foot_side: 1.0,
             time: 0.0,
             speed: 1.0,
+            bow: Default::default(),
         }
     }
 
@@ -234,19 +240,48 @@ impl App {
             open: self.surround.open,
             water: self.surround.water,
             leaves: self.surround.leaves,
-            underwater: self.surround.underwater,
+            // The body's own test, every frame: the world's look-around comes only twice a second, and the sound
+            // must turn with the picture as the head crosses the surface.
+            underwater: self.player.body.submerged,
+            falls: self.falls_loud,
+            weather: self.weather_scene(eye),
         };
+        self.play_splashes();
+        self.audio
+            .set_muffle(if self.player.body.submerged { 1.0 } else { 0.0 });
         let mut cues = std::mem::take(&mut self.step_cues);
         cues.clear();
         self.ambience.update(&scene, &mut cues);
+        for near in self.weather.take_thunder() {
+            self.ambience.thunder(near, &scene, &mut cues);
+        }
+        let ambient = self.settings.ambient_gain();
         for cue in &cues {
-            self.play_cue(*cue);
+            self.audio
+                .play_panned(cue.sound, ambient * cue.gain, cue.pan);
         }
         self.step_cues = cues;
     }
 
+    /// The weather as the ambience hears it at the eye: how hard it rains and snows, the wind, and what is over and
+    /// around the eye (rain_grid.rs `Cover`).
+    fn weather_scene(&self, eye: Vec3) -> orvale_core::sound::WeatherScene {
+        let c = self.rain.cover(eye);
+        let (_, wind) = self.weather.wind();
+        orvale_core::sound::WeatherScene {
+            rain: self.weather.rain(),
+            snow: self.weather.snow(),
+            wind,
+            roof: c.covered && !c.leafy,
+            under_leaves: c.leafy,
+            open: c.open,
+            leaves: c.leaves,
+            wet: self.weather.wet(),
+        }
+    }
+
     /// Plays one footstep cue at the World level times its own, at its pan. Nothing in a capture run.
-    fn play_cue(&mut self, cue: orvale_core::sound::Cue) {
+    pub(super) fn play_cue(&mut self, cue: orvale_core::sound::Cue) {
         if self.capture.is_some() {
             return;
         }
@@ -540,6 +575,7 @@ impl App {
         }
         let held_glow = self.held_item_key().and_then(abilities::edge_glow);
         self.ability_frame(dt, held_glow);
+        let mut slam_land = false;
         if self.character.slamming {
             let feet = Vec3::from_array(self.player.body.feet);
             let b = &mut self.player.body;
@@ -549,8 +585,13 @@ impl App {
             } else if b.on_ground || b.in_water || b.fly {
                 ch.slamming = false;
                 ch.attack.land();
-                ch.attack.hit_stop(combat::HIT_STOP);
+                ch.attack.hit_stop(if self.settings.combat_feel {
+                    orvale_core::combat_feel::STOP_SLAM_EMPTY
+                } else {
+                    combat::HIT_STOP
+                });
                 if b.on_ground {
+                    slam_land = true;
                     ch.dust(feet, 26, 4.2, 0.35, 0.16);
                     if let Some(rgb) = held_glow {
                         abilities::SLAM_RING.emit_tinted(
@@ -567,6 +608,9 @@ impl App {
                 // The raise: the body hangs a moment at the top before the dive.
                 b.vel[1] = b.vel[1].clamp(-1.0, 1.5);
             }
+        }
+        if slam_land {
+            self.creature_slam_hits();
         }
         let beat = self.character.attack.beat();
         self.player.act_beat = beat;
@@ -597,6 +641,7 @@ impl App {
         self.character.hand.update(dt, sword_digs, speed, ready);
         self.player.act_working = sword_digs;
         self.attack_frame(dt, digging);
+        self.bow_frame(dt);
         // Falling: how far the ground is, for the landing brace (only worked out while falling).
         self.player.ground_gap = if !b.on_ground && !b.fly && b.vel[1] < -4.0 {
             self.collision
@@ -605,6 +650,15 @@ impl App {
         } else {
             None
         };
+        // The block underfoot, read only on a step or a landing: its colour tints landing dust and footprints.
+        let stepped = self.player.pose.footstep || ev & EV_HARD_LAND != 0;
+        let under = if stepped && b.on_ground {
+            self.ground_block()
+        } else {
+            terrane_core::block::AIR
+        };
+        let soft = orvale_core::blocks::def(under)
+            .is_some_and(|d| matches!(d.name, "sand" | "snow" | "sand_slab" | "snow_slab"));
         // Sprint held while the bar is still locked below the recover mark: the bar refuses it with a red shake.
         let trying = b.exhausted && self.input.action_held(Action::Sprint);
         let ch = &mut self.character;
@@ -625,6 +679,9 @@ impl App {
             let n = ((b.land_speed * 1.2) as usize).clamp(4, 26);
             ch.dust(feet, n, 1.0 + b.land_speed * 0.12, 0.6, 0.14);
             if ev & EV_HARD_LAND != 0 {
+                // A big fall: a wide ring of dust and kicked-up chunks in the ground's own colour.
+                let ground = orvale_core::blocks::color(under);
+                fx::impact(&mut ch.particles, feet.to_array(), ground, b.land_speed);
                 self.player.orbit.kick((b.land_speed / 30.0).min(1.0));
             }
         }
@@ -646,6 +703,23 @@ impl App {
         }
         if self.player.pose.footstep && b.sprinting && b.on_ground {
             ch.dust(feet, 3, 0.8, 0.5, 0.1);
+        }
+        // Footprints in soft ground (sand, snow), one per step, left and right in turn, fading over a few seconds.
+        if self.player.pose.footstep && b.on_ground && soft {
+            let facing = if speed > 0.1 {
+                [b.vel[0], 0.0, b.vel[2]]
+            } else {
+                [self.player.yaw.cos(), 0.0, self.player.yaw.sin()]
+            };
+            let ground = orvale_core::blocks::color(under);
+            fx::footprint(
+                &mut ch.particles,
+                feet.to_array(),
+                facing,
+                ground,
+                ch.foot_side,
+            );
+            ch.foot_side = -ch.foot_side;
         }
         ch.particles.step(dt);
         if b.stamina >= 1.0 {
@@ -670,6 +744,7 @@ impl App {
     /// only for a `hand_` preset, which also pins the swing, so the frame is the same every run.
     fn first_person_hand(&mut self, frame: &mut Frame) {
         let mut pinned = None;
+        let mut pinned_share = None;
         let mut pinned_trail = Vec::new();
         let shot = self
             .capture
@@ -684,6 +759,14 @@ impl App {
                 return;
             }
             self.character.hand.settle();
+            // `..._rNN` after a pinned bow draw: let go NN hundredths of a second ago (a release filmstrip).
+            let (name, rel) = match name.rsplit_once("_r") {
+                Some((h, n)) if n.parse::<u32>().is_ok() => (h, n.parse::<u32>().ok()),
+                _ => (name.as_str(), None),
+            };
+            self.character.bow.snap_pull = 1.0;
+            self.character.bow.shot_stage = 2;
+            self.character.bow.snap_pin = rel.filter(|n| *n > 0).map(|n| n as f32 / 100.0);
             let (head, t) = crate::hud::model::split_swing(name);
             if let Some((set, step)) = crate::hud::model::split_move(head).1 {
                 // A keyed move pinned at a share: the plain swing rests and the move's beat poses the item.
@@ -691,6 +774,7 @@ impl App {
                 if let Some((moves, _)) = combat::named(set) {
                     if let Some(mv) = moves.get(step) {
                         pinned = Some(mv.sample(t.unwrap_or(0.45)));
+                        pinned_share = Some(t.unwrap_or(0.45));
                         pinned_trail = super::attack::trail_beats(mv, t.unwrap_or(0.45));
                     }
                 }
@@ -760,6 +844,23 @@ impl App {
                 arc,
                 &pinned.unwrap_or_else(|| self.character.attack.beat()),
             );
+            if let Some(nock) = self.nock_pieces(pinned_share) {
+                crate::hud::model::draw_nock(frame, m, true, &nock);
+                if let Some(def) = self.held_bow() {
+                    let (pull, full, nocked) = self.nock_state(def, pinned_share);
+                    let pinned_snap = self.character.bow.snap_pin.is_some();
+                    if nocked || pinned_snap {
+                        let (pull, full) = if pinned_snap {
+                            (1.0, 1.0)
+                        } else {
+                            (pull, full)
+                        };
+                        let (t, h) = orvale_core::item_forge::bow_nock_axis(&def.look, pull, full);
+                        let (t, h) = (m.transform_point3(t.into()), m.transform_point3(h.into()));
+                        self.character.bow.nock_world = Some((t.into(), h.into()));
+                    }
+                }
+            }
             self.character.tip = Some(crate::hud::model::held_tip(stack, m));
         }
     }
@@ -792,6 +893,8 @@ impl App {
             Some(list) => {
                 if let Some(name) = self.capture.as_ref().map(|c| c.current().name.clone()) {
                     self.ability_preview(&mut frame, &name);
+                    self.enchant_preview(&mut frame, &name);
+                    self.juicy_preview(&mut frame, &name);
                 }
                 for s in list {
                     let ground = self
@@ -807,7 +910,7 @@ impl App {
                     if let Some(stack) = s.holds.as_ref() {
                         let model = self.character.model_worn(s.kind, s.armour);
                         let arm = model.joints(&pose, feet)[terrane_core::anim::FORE_R];
-                        crate::hud::model::draw_held(
+                        let m = crate::hud::model::draw_held(
                             &mut frame,
                             stack,
                             arm,
@@ -817,6 +920,10 @@ impl App {
                             0.0,
                             &s.beat,
                         );
+                        // A held bow shows its string and arrow as far drawn as the pose's arm.
+                        if let Some(nock) = showcase_nock(stack, s.moving) {
+                            crate::hud::model::draw_nock(&mut frame, m, false, &nock);
+                        }
                     }
                     if !high {
                         frame.blob(Vec3::new(feet.x, ground, feet.z), 0.55, 0.45);
@@ -905,6 +1012,9 @@ impl App {
                             0.0,
                             &self.character.attack.beat(),
                         );
+                        if let Some(nock) = self.nock_pieces(None) {
+                            crate::hud::model::draw_nock(&mut frame, m, false, &nock);
+                        }
                         self.character.tip = Some(crate::hud::model::held_tip(stack, m));
                         if stroke {
                             let t = &mut self.character.trail;
@@ -926,6 +1036,18 @@ impl App {
                 self.draw_creatures(&mut frame);
                 let body = &self.player.body;
                 frame.particles(&self.character.particles, self.player.pos);
+                frame.particles(&self.water_fx.pool, self.player.pos);
+                frame.particles(self.ambient.pool(), self.player.pos);
+                for h in self.ambient.halos() {
+                    frame.halo(
+                        Vec3::from_array(h.pos),
+                        self.player.pos,
+                        h.radius,
+                        h.rgb,
+                        h.strength,
+                    );
+                }
+                frame.particles(&self.wind.leaves, self.player.pos);
                 let (stamina, exhausted) = (body.stamina, body.exhausted);
                 if self.sleep.is_none() {
                     self.first_person_hand(&mut frame);
@@ -994,12 +1116,21 @@ impl App {
             if self.player.third() && self.input.grabbed && !self.ui_hidden {
                 crosshair(&mut frame, screen);
             }
+            // A drawn bow's reticle: ticks close in as the draw grows, three pips light with the stages.
+            if let Some((pull, stage)) = self.held_bow().and_then(|d| self.character.bow.reticle(d))
+            {
+                bow_reticle(&mut frame, screen, pull, stage, self.character.time);
+            }
         }
         {
             let now = self.started.elapsed().as_secs_f32();
             self.swings.draw(&mut frame, now);
         }
         self.crowd_overlay = self.creature_overlay();
+        if let Some((id, cell)) = self.sign_to_open.take() {
+            self.open_sign_editor(id, cell);
+        }
+        self.sign_draws = self.sign_overlay();
         // The HUD's drops and preview go in before the upload, so they reach the GPU this frame.
         if !self.capture_clean() {
             self.hud_draw(&mut frame);
@@ -1106,7 +1237,7 @@ fn health_shot(name: &str) -> Option<(f32, f32)> {
     match name.split('+').next().unwrap_or("") {
         "hud_health_full" => Some((1.0, 0.0)),
         "hud_health_low" => Some((0.3, 0.0)),
-        "hud_health_hit" => Some((0.6, 12.0)),
+        "hud_health_hit" | "hud_full" => Some((0.6, 12.0)),
         _ => None,
     }
 }
@@ -1289,6 +1420,65 @@ fn crosshair(f: &mut Frame, screen: [f32; 2]) {
     }
 }
 
+/// The bow's reticle: four ticks that close in on the centre as the draw grows (`pull`, 0 to 1), and three pips under
+/// them, one lit for each stage reached. The full draw turns gold and pulses, so it reads without a number.
+fn bow_reticle(f: &mut Frame, screen: [f32; 2], pull: f32, stage: usize, time: f32) {
+    let s = (screen[1] / 1080.0).clamp(0.7, 2.0);
+    let (cx, cy) = (screen[0] * 0.5, screen[1] * 0.5);
+    let full = stage >= 3;
+    let pulse = if full {
+        0.75 + 0.25 * (time * 12.0).sin()
+    } else {
+        1.0
+    };
+    let tone = if full { theme::GLOW } else { theme::CREAM };
+    let c = rgba(tone, 0.95 * pulse);
+    let shade = rgba(theme::NIGHT, 0.55);
+    let gap = (26.0 - 19.0 * pull) * s;
+    for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0f32)] {
+        let a = [cx + dx * gap, cy + dy * gap];
+        let b = [cx + dx * (gap + 7.0 * s), cy + dy * (gap + 7.0 * s)];
+        let (lo, hi) = (
+            [a[0].min(b[0]), a[1].min(b[1])],
+            [a[0].max(b[0]), a[1].max(b[1])],
+        );
+        f.rect(
+            screen,
+            [lo[0] - 2.0 * s, lo[1] - 2.0 * s],
+            [hi[0] + 2.0 * s, hi[1] + 2.0 * s],
+            shade,
+        );
+        f.rect(
+            screen,
+            [lo[0] - 1.0 * s, lo[1] - 1.0 * s],
+            [hi[0] + 1.0 * s, hi[1] + 1.0 * s],
+            c,
+        );
+    }
+    for i in 0..3usize {
+        let x = cx + (i as f32 - 1.0) * 11.0 * s;
+        let y = cy + 44.0 * s;
+        let lit = i < stage;
+        f.rect(
+            screen,
+            [x - 4.0 * s, y - 4.0 * s],
+            [x + 4.0 * s, y + 4.0 * s],
+            shade,
+        );
+        let col = if lit {
+            rgba(theme::GLOW, 1.0)
+        } else {
+            rgba(theme::CREAM, 0.25)
+        };
+        f.rect(
+            screen,
+            [x - 3.0 * s, y - 3.0 * s],
+            [x + 3.0 * s, y + 3.0 * s],
+            col,
+        );
+    }
+}
+
 /// One dwarf placed for a capture showcase.
 pub(crate) struct Shown {
     kind: Kind,
@@ -1304,6 +1494,25 @@ pub(crate) struct Shown {
     moving: f32,
 }
 
+/// The string and nocked arrow of a bow held by a showcase figure, drawn as far as `share` of the draw move.
+fn showcase_nock(
+    stack: &orvale_core::gameplay::inventory::Stack,
+    share: f32,
+) -> Option<Vec<orvale_core::item_look::Piece>> {
+    let orvale_core::gameplay::inventory::Stack::Gear(g) = stack else {
+        return None;
+    };
+    let def = bow::def(g.item)?;
+    let pull = (share / 0.9).clamp(0.0, 1.0);
+    Some(orvale_core::item_forge::bow_string(
+        &def.look,
+        bow::FLINT_ARROW.head,
+        pull,
+        ((share - 0.9) / 0.1).clamp(0.0, 1.0),
+        share > 0.05,
+    ))
+}
+
 /// A sword ability capture name, `ability_<name>_<pct>` (`ability_cleave_50`), as the ability and the share of its move
 /// to freeze at. Without `_<pct>` it is half way.
 pub(crate) fn ability_shot(name: &str) -> Option<(&'static abilities::Ability, f32)> {
@@ -1315,7 +1524,127 @@ pub(crate) fn ability_shot(name: &str) -> Option<(&'static abilities::Ability, f
     Some((abilities::named(which)?, share.clamp(0.0, 1.0)))
 }
 
+/// An enchant burst capture name, `enchant_burst_<kind>_<pct>` (`enchant_burst_gilded_40`): the shimmer colour (normal,
+/// gilded, pact; or surge, which is a normal burst with the second ring) and the share of one second to freeze at.
+pub(crate) fn enchant_shot(name: &str) -> Option<([u8; 3], bool, f32)> {
+    use orvale_core::gameplay::enchant::{name_rgb, Kind};
+    let rest = name.strip_prefix("enchant_burst_")?;
+    let (kind, pct) = rest.rsplit_once('_')?;
+    let share = pct.parse::<f32>().ok()? / 100.0;
+    let (rgb, surged) = match kind {
+        "normal" => (name_rgb(Kind::Normal), false),
+        "surge" => (name_rgb(Kind::Normal), true),
+        "gilded" => (name_rgb(Kind::Gilded), false),
+        "pact" => (name_rgb(Kind::Pact), false),
+        _ => return None,
+    };
+    Some((rgb, surged, share.clamp(0.0, 1.0)))
+}
+
+/// A feedback effect capture name, `juicy_<kind>_<pct>` (`juicy_break_15`): which effect (break, impact, crit,
+/// levelup, prints) and the share of one second to freeze at.
+pub(crate) fn juicy_shot(name: &str) -> Option<(&str, f32)> {
+    let (kind, pct) = name.strip_prefix("juicy_")?.rsplit_once('_')?;
+    let ok = matches!(
+        kind,
+        "break" | "impact" | "crit" | "levelup" | "prints" | "glow" | "critglow"
+    );
+    ok.then_some((kind, (pct.parse::<f32>().ok()? / 100.0).clamp(0.0, 1.0)))
+}
+
 impl App {
+    /// Capture only: one feedback effect 3.2 blocks ahead on the ground (`juicy_shot`), simulated to its moment at 120
+    /// steps a second. Block break and impact use stone grey and sand; prints are a short trail in sand walking right.
+    fn juicy_preview(&mut self, frame: &mut Frame, name: &str) {
+        let Some((kind, share)) = juicy_shot(name) else {
+            return;
+        };
+        let eye = self.player.pos;
+        let yaw = self.player.yaw;
+        let fwd = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+        let start = eye + fwd * 3.2;
+        let ground = self
+            .collision
+            .ground_under([start.x, start.y + 6.0, start.z])
+            .unwrap_or(start.y - 3.0);
+        let feet = [start.x, ground, start.z];
+        let mut pool = Particles::default();
+        let sand = [214, 201, 140];
+        match kind {
+            "break" => fx::debris(&mut pool, [feet[0], ground + 0.5, feet[2]], [150, 140, 150]),
+            "impact" => fx::impact(&mut pool, feet, sand, 28.0),
+            "crit" => fx::crit_burst(&mut pool, [feet[0], ground + 1.0, feet[2]]),
+            "levelup" => fx::level_up(&mut pool, feet, [0xE8, 0x6A, 0x4A], 0.0),
+            // The screen-edge glow alone, as a level up (`glow`) or a crit (`critglow`) shows it `pct`% through.
+            "glow" | "critglow" => {
+                let (rgb, peak, hold, add) = if kind == "glow" {
+                    ([0xE8, 0x6A, 0x4A], 0.8, 0.0, false)
+                } else {
+                    (super::frame::CRIT_GLOW, 0.75, 0.12, true)
+                };
+                self.hud.edge_add = add;
+                let fade = (share - hold).max(0.0) / super::frame::EDGE_FLASH;
+                self.hud.edge_rgb = rgb;
+                self.hud.edge_flash = (peak - fade).max(0.0);
+                self.hud.edge_hold = 1.0;
+                return;
+            }
+            _ => {
+                let right = [-fwd.z, 0.0, fwd.x];
+                for k in 0..8 {
+                    let d = (k as f32 - 4.0) * 0.45;
+                    let at = [feet[0] + right[0] * d, ground, feet[2] + right[2] * d];
+                    let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+                    fx::footprint(&mut pool, at, right, sand, side);
+                    pool.step(0.4);
+                }
+            }
+        }
+        let dt = 1.0 / 120.0;
+        for _ in 0..(share / dt).round() as usize {
+            pool.step(dt);
+        }
+        frame.particles(&pool, eye);
+    }
+
+    /// Capture only: a dwarf 4.5 blocks ahead, facing the camera, with the enchant burst frozen `pct`% through its
+    /// second, simulated at 120 steps a second as the game plays it (`orvale_core::enchant_fx::play`).
+    fn enchant_preview(&mut self, frame: &mut Frame, name: &str) {
+        let Some((rgb, surged, share)) = enchant_shot(name) else {
+            return;
+        };
+        let eye = self.player.pos;
+        let yaw = self.player.yaw;
+        let fwd = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+        let start = eye + fwd * 3.2;
+        let ground = self
+            .collision
+            .ground_under([start.x, start.y + 6.0, start.z])
+            .unwrap_or(start.y - 3.0);
+        let feet = Vec3::new(start.x, ground, start.z);
+        let facing = (yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU);
+        let model = self.character.model(Kind::Delver);
+        let rest = Motion {
+            on_ground: true,
+            look_yaw: facing,
+            ..Motion::default()
+        };
+        let mut anim = Animator::new(facing);
+        let mut pose = Pose::default();
+        for _ in 0..40 {
+            pose = anim.update(&rest, 1.0 / 60.0);
+        }
+        let mut pool = Particles::default();
+        orvale_core::enchant_fx::play(&mut pool, feet.to_array(), rgb, surged);
+        let dt = 1.0 / 120.0;
+        for _ in 0..(share / dt).round() as usize {
+            pool.step(dt);
+        }
+        frame.figure(model, &pose, feet);
+        frame.blob(feet, 0.55, 0.45);
+        frame.particles(&pool, eye);
+    }
+
     /// Capture only: one dwarf playing a sword ability, frozen `pct`% through its move, with the ability's particles
     /// simulated up to that moment at 120 steps a second: the same cues, anchors, dash and edge sparks the game plays,
     /// with the figure's own pose and blade tip at every step. The dwarf stands 6.5 blocks ahead of the camera; for the
@@ -1476,7 +1805,9 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
     let vel = |facing: f32, s: f32| [facing.cos() * s, 0.0, facing.sin() * s];
     match name {
         // Drawn by `App::ability_preview`, which simulates the ability's particles; no figure comes from here.
-        n if ability_shot(n).is_some() => Some(Vec::new()),
+        n if ability_shot(n).is_some() || enchant_shot(n).is_some() || juicy_shot(n).is_some() => {
+            Some(Vec::new())
+        }
         "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_hold" | "dwarf_hold_forge"
         | "dwarf_hold_forge2" | "dwarf_hold_hoe" => {
             let dist = if name == "dwarf_lineup_far" { 6.0 } else { 3.6 };
@@ -1553,6 +1884,11 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
         // the camera, each frozen at a later share of one keyed move (see `orvale_core::combat_moves::named`), holding
         // the move's item. Read left to right: wind-up, strike, hit, follow-through, recovery.
         n if n.starts_with("combat_") => {
+            // `_side` on the end turns the row side-on to the camera (the bow's draw reads from there).
+            let (n, side) = match n.strip_suffix("_side") {
+                Some(head) => (head, true),
+                None => (n, false),
+            };
             // `_kN` on the end shows only the Nth figure of the row, close up.
             let (n, only) = match n.rsplit_once("_k") {
                 Some((head, k)) => (head, k.parse::<usize>().ok()),
@@ -1580,7 +1916,12 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                 shares = vec![*shares.get(k)?];
             }
             let dist = if only.is_some() { 3.4 } else { 4.6 };
-            let facing = (toward - 0.75).rem_euclid(std::f32::consts::TAU);
+            let turn = if side {
+                std::f32::consts::FRAC_PI_2
+            } else {
+                0.75
+            };
+            let facing = (toward - turn).rem_euclid(std::f32::consts::TAU);
             let stack = orvale_core::gameplay::creative::stack_for(&format!("orvale:{item}"), 1);
             Some(
                 row(dist, shares.len(), 1.75)
@@ -1907,6 +2248,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_arrow_points_along_its_velocity() {
+        // The arrow's long axis is its rig's +z; `arrow_pose` must turn it to every direction it can fly: along the
+        // axes, up and down at an angle, and a falling diagonal.
+        let m = crate::actor::Model::new(&orvale_core::creatures::humanoid::arrow(), &[]);
+        for dir in [
+            [1.0f32, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [-1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0],
+            [0.6, 0.4, 0.69],
+            [0.5, -0.5, 0.707],
+            [-0.3, -0.8, -0.5],
+        ] {
+            let d = Vec3::from(dir).normalize();
+            let pose = orvale_core::creatures::humanoid::arrow_pose(d.to_array());
+            let j = m.joints(&pose, Vec3::ZERO);
+            let f = j[terrane_core::anim::HIPS]
+                .transform_vector3(Vec3::Z)
+                .normalize();
+            assert!((f - d).length() < 1e-3, "dir {d} came out {f}");
+        }
+    }
+
+    #[test]
     fn showcases_place_dwarves_ahead_of_the_camera() {
         let eye = Vec3::new(0.0, 60.0, 12.0);
         let yaw = -std::f32::consts::FRAC_PI_2; // looking toward -z
@@ -2173,6 +2538,9 @@ impl App {
 
     /// Once per frame: gather every press input, press through the shared clock, start the effects, save.
     pub(super) fn button_frame(&mut self) {
+        if !layout::ENABLED {
+            return;
+        }
         self.line_world();
         let now = self.press_clock();
         let o = self.buttons.origin();
@@ -2281,6 +2649,7 @@ impl App {
                 if level > before {
                     self.play_event(orvale_core::sound::Event::LevelUp);
                     self.buttons.level_up[i] = Some(t);
+                    self.level_up_fx(blook::colour(skill));
                 }
                 let line = &mut self.buttons;
                 let c = layout::model_centre(i);
@@ -2407,6 +2776,9 @@ impl App {
     pub(super) fn draw_buttons(&self, frame: &mut Frame) {
         use crate::actor::{Bx, Layer};
         use glam::{Mat4, Quat};
+        if !layout::ENABLED {
+            return;
+        }
         let o = self.buttons.origin();
         let eye = self.camera_eye();
         if eye.distance(o + Vec3::new(26.0, 2.0, 3.0)) > LINE_DRAW {
@@ -3164,4 +3536,430 @@ fn group(n: u64) -> String {
         out.push(ch);
     }
     out
+}
+
+// ---- The player's bow ----------------------------------------------------------------------------------------------
+// Right-click with a bow in the hand draws it (`combat_moves::BOW_DRAW` holds the arm out while the button is down);
+// the longer it is held the further the draw stage (`orvale_core::bow`: three stages, each with its own speed, damage
+// and knockback). Letting go looses an arrow from the bag (Creative has no limit). The arrow is one of the creature
+// world's own (`creatures::arrow::Arrow::fired`), so it flies on the same fixed tick as a skeleton's and is drawn
+// between the last two ticks: smooth at any frame rate. What a bow is lives in the bow table, never here.
+use orvale_core::bow::{self, ArrowDef, BowDef};
+use orvale_core::creatures::arrow::Arrow;
+use orvale_core::gameplay::inventory::Stack;
+
+/// The player's draw: how long the button has been held, the arrow loaded when it began, the stage last reached and
+/// seconds before the bow may be drawn again.
+#[derive(Default)]
+pub(crate) struct Draw {
+    pub(crate) held: Option<f32>,
+    loaded: Option<&'static ArrowDef>,
+    stage: usize,
+    cool: f32,
+    /// A right-click that came while the bow was recovering; it starts the draw as soon as the bow is ready.
+    queued: bool,
+    /// Seconds since the last "no arrows" notice, so a held click does not stack them.
+    nag: f32,
+    /// Seconds since the string was let go (it snaps and settles for a moment), and the pull it was let go from.
+    snap: Option<f32>,
+    snap_pull: f32,
+    /// A capture pins the snap at this many seconds.
+    snap_pin: Option<f32>,
+    /// The 0-based stage of the last arrow loosed (how fast it slides off the string).
+    shot_stage: usize,
+    /// The nocked arrow's tail and head in world blocks, as last drawn; a loosed arrow starts exactly there.
+    pub(crate) nock_world: Option<([f32; 3], [f32; 3])>,
+}
+
+/// How long the string takes to settle after a shot, seconds.
+const SNAP_TIME: f32 = 0.4;
+
+impl Draw {
+    /// The reticle's state while drawing: how far (0 to 1) and the stage reached (0 to 3).
+    pub(crate) fn reticle(&self, def: &BowDef) -> Option<(f32, usize)> {
+        self.held
+            .map(|t| (bow::pull(def, t), bow::stage_of(def, t)))
+    }
+}
+
+impl App {
+    /// The bow in the selected hotbar key, if any.
+    pub(super) fn held_bow(&self) -> Option<&'static BowDef> {
+        match self
+            .profile
+            .hotbar
+            .selected_stack(&self.profile.inventory)?
+        {
+            Stack::Gear(g) => bow::def(g.item),
+            _ => None,
+        }
+    }
+
+    /// Arrows the player can loose now, and which kind: the first kind in the bag. Creative has the first kind always.
+    fn arrow_loaded(&self) -> Option<&'static ArrowDef> {
+        if !self.mode.mode().stocks_blocks() {
+            return bow::ARROWS.first();
+        }
+        bow::ARROWS
+            .iter()
+            .find(|a| self.profile.inventory.count(a.key) > 0)
+    }
+
+    /// The string (and, while drawn, the arrow nocked on it) of the bow in the hand, in the bow model's frame: straight
+    /// at rest, drawn back as the draw grows. A capture pinned mid-move (`pinned` holds its share) draws to that share.
+    /// The string's state: pull, extra depth at full draw, and whether an arrow is nocked.
+    fn nock_state(&self, def: &BowDef, pinned: Option<f32>) -> (f32, f32, bool) {
+        let b = &self.character.bow;
+        if let Some(t) = b.snap_pin.or(b.snap) {
+            // Let go: the string springs forward past rest and rings out (damped), with no arrow on it.
+            return (
+                b.snap_pull * (-t * 16.0).exp() * (t * 55.0).cos(),
+                0.0,
+                false,
+            );
+        }
+        match (b.held, pinned) {
+            // Past the last stage the string eases three voxels deeper over a quarter second.
+            (Some(t), _) => (
+                bow::pull(def, t),
+                ((t - def.stages[2].at) / 0.25).clamp(0.0, 1.0),
+                true,
+            ),
+            (None, Some(share)) => (
+                (share / 0.55).clamp(0.0, 1.0),
+                ((share - 0.55) / 0.35).clamp(0.0, 1.0),
+                share > 0.05,
+            ),
+            _ => (0.0, 0.0, false),
+        }
+    }
+
+    pub(super) fn nock_pieces(
+        &self,
+        pinned: Option<f32>,
+    ) -> Option<Vec<orvale_core::item_look::Piece>> {
+        let def = self.held_bow()?;
+        let b = &self.character.bow;
+        let head = b
+            .loaded
+            .or_else(|| bow::ARROWS.first())
+            .map_or(bow::FLINT_ARROW.head, |a| a.head);
+        // Just after the release the arrow is still the hand's: it slides off the string at the shot's speed (in the
+        // bow's cells: one arrow length is 16) until the flying arrow takes over (`arrow::HANDOFF`).
+        if let Some(t) = b.snap_pin.or(b.snap) {
+            if t < orvale_core::creatures::arrow::HANDOFF {
+                let (pull, _, _) = self.nock_state(def, pinned);
+                let speed = def.stages[b.shot_stage.min(2)].speed;
+                let slide = speed * t / orvale_core::creatures::arrow::RIG_LENGTH * 16.0;
+                return Some(orvale_core::item_forge::bow_loosed(
+                    &def.look, head, pull, slide,
+                ));
+            }
+        }
+        let (pull, full, nocked) = self.nock_state(def, pinned);
+        // The full-draw tremble moves the whole bow with its arrow (`bow::tremble`, through the bow's kick), never the
+        // string alone.
+        Some(orvale_core::item_forge::bow_string(
+            &def.look, head, pull, full, nocked,
+        ))
+    }
+
+    /// How many arrows the bag holds of the kind a drawn bow would loose (for the reticle's count).
+    pub(crate) fn arrows_left(&self) -> Option<u32> {
+        if !self.mode.mode().stocks_blocks() {
+            return None;
+        }
+        Some(
+            bow::ARROWS
+                .iter()
+                .map(|a| self.profile.inventory.count(a.key))
+                .sum(),
+        )
+    }
+
+    /// Right-click with a bow: start to draw it. Returns true when the click was the bow's.
+    pub(super) fn bow_press(&mut self) -> bool {
+        if self.held_bow().is_none() || !self.mode.mode().can_interact() {
+            return false;
+        }
+        let d = &self.character.bow;
+        if d.held.is_some() {
+            return true;
+        }
+        if d.cool > 0.0 {
+            // Too soon after a release: remember the click, and start the draw when the bow is ready.
+            self.character.bow.queued = true;
+            return true;
+        }
+        let Some(arrow) = self.arrow_loaded() else {
+            if self.character.bow.nag <= 0.0 {
+                self.character.bow.nag = 1.5;
+                self.notify(
+                    orvale_core::notice::Kind::Announcement,
+                    "No arrows to draw",
+                    None,
+                );
+            }
+            return true;
+        };
+        self.character.slamming = false;
+        self.character.attack.hold(&combat::BOW_DRAW);
+        self.character.bow.held = Some(0.0);
+        self.character.bow.snap = None;
+        self.character.bow.nock_world = None;
+        self.character.bow.loaded = Some(arrow);
+        self.character.bow.stage = 0;
+        true
+    }
+
+    /// The right button went up: a bow drawn to a stage looses its arrow; one let go too early keeps it.
+    pub(super) fn bow_release(&mut self) {
+        self.character.bow.queued = false;
+        let Some(t) = self.character.bow.held.take() else {
+            return;
+        };
+        self.character.attack.release_guard();
+        let (Some(def), Some(arrow)) = (self.held_bow(), self.character.bow.loaded.take()) else {
+            return;
+        };
+        let stage = bow::stage_of(def, t);
+        if stage == 0 {
+            self.character.bow.cool = 0.05;
+            return;
+        }
+        self.character.bow.snap_pull = bow::pull(def, t);
+        self.loose(def, arrow, stage - 1);
+    }
+
+    /// Loose an arrow at 0-based `stage`: spend it, build the shot from the table, and send it into the creature world.
+    fn loose(&mut self, def: &'static BowDef, arrow: &'static ArrowDef, stage: usize) {
+        use orvale_core::stats::{totals, Stat};
+        if self.mode.mode().stocks_blocks()
+            && self.profile.inventory.take_material(arrow.key, 1).is_err()
+        {
+            return;
+        }
+        let (eye, dir) = self.aim();
+        // The arrow leaves from where the nocked one was drawn (its middle), so nothing jumps; it is aimed at the
+        // point 30 blocks down the view so it still flies to the crosshair, and it turns from the nocked pose to
+        // its flight line over a tenth of a second (Arrow::leaving).
+        let nocked = self.character.bow.nock_world.take();
+        let (start, look) = match nocked {
+            Some((t, h)) => (
+                Some([
+                    (t[0] + h[0]) * 0.5,
+                    (t[1] + h[1]) * 0.5,
+                    (t[2] + h[2]) * 0.5,
+                ]),
+                Some([h[0] - t[0], h[1] - t[1], h[2] - t[2]]),
+            ),
+            None => (None, None),
+        };
+        let dir = match start {
+            Some(s) => {
+                let g = [
+                    eye[0] + dir[0] * 30.0 - s[0],
+                    eye[1] + dir[1] * 30.0 - s[1],
+                    eye[2] + dir[2] * 30.0 - s[2],
+                ];
+                let n = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt().max(1e-3);
+                [g[0] / n, g[1] / n, g[2] / n]
+            }
+            None => dir,
+        };
+        let spread = def.stages[stage].spread;
+        let turn = [
+            (self.creatures.roll() - 0.5) * 2.0 * spread,
+            (self.creatures.roll() - 0.5) * 2.0 * spread,
+        ];
+        let shot = bow::shot(def, arrow, stage, dir, turn);
+        let strength = totals(&self.profile).get(Stat::Strength).max(0.0);
+        let damage = shot.damage * (1.0 + strength / 100.0);
+        // From just in front of the eye and a little low, where the bow's string is, so it reads as leaving the bow.
+        let at = start.unwrap_or([
+            eye[0] + dir[0] * 0.5,
+            eye[1] + dir[1] * 0.5 - 0.12,
+            eye[2] + dir[2] * 0.5,
+        ]);
+        let mut a = Arrow::fired(shot, damage, at, arrow.head);
+        if let Some(l) = look {
+            a = a.leaving(l);
+        }
+        self.character.bow.shot_stage = stage;
+        self.creatures.shoot(a);
+        self.character.bow.snap = Some(0.0);
+        self.character.bow.cool = bow::RECOVER;
+        self.character.hand.strike();
+        self.player.act_strike = true;
+        self.player.orbit.kick(0.12 + 0.12 * stage as f32);
+        self.creature_sound(orvale_core::sound::Creature::BowShoot, at);
+    }
+
+    /// One frame of the draw: it grows while the button is held, slows the walk, and ends if the bow is put away, a
+    /// menu opens or the player can no longer act. Stage steps give a glint at the bow. Also picks up arrows walked over.
+    pub(super) fn bow_frame(&mut self, dt: f32) {
+        // A capture pins the hold time, so its frames show the same sway each run.
+        let sway = match (self.character.bow.held, self.held_bow()) {
+            (Some(t), Some(def)) => bow::tremble(def, t),
+            _ => [0.0; 3],
+        };
+        let ch = &mut self.character.bow;
+        ch.cool = (ch.cool - dt).max(0.0);
+        ch.nag = (ch.nag - dt).max(0.0);
+        if let Some(t) = ch.snap {
+            let t = t + dt;
+            ch.snap = (t < SNAP_TIME).then_some(t);
+        }
+        // Recoil: the bow jolts back toward the player and settles.
+        let kick = ch.snap.map_or(0.0, |t| 0.05 * (-t * 14.0).exp());
+        crate::hud::model::set_bow_kick([sway[0], sway[1], kick + sway[2]]);
+        if ch.queued && ch.cool <= 0.0 {
+            ch.queued = false;
+            self.bow_press();
+        }
+        let def = self.held_bow();
+        let busy = self.game.menu_open()
+            || self.chat.open
+            || self.hud.pack_open
+            || !self.input.grabbed
+            || !self.mode.mode().can_interact();
+        if self.character.bow.held.is_some() && (def.is_none() || busy || self.vitals.dead) {
+            self.character.bow.held = None;
+            self.character.bow.loaded = None;
+            self.character.attack.release_guard();
+        }
+        match (self.character.bow.held, def) {
+            (Some(t), Some(def)) => {
+                let t = t + dt;
+                self.character.bow.held = Some(t);
+                self.character.speed = def.draw_slow;
+                let stage = bow::stage_of(def, t);
+                if stage > self.character.bow.stage {
+                    self.character.bow.stage = stage;
+                    // A glint at the string, a click's worth of feedback for each stage reached.
+                    let (eye, dir) = self.aim();
+                    let at = [
+                        eye[0] + dir[0] * 0.7,
+                        eye[1] + dir[1] * 0.7 - 0.15,
+                        eye[2] + dir[2] * 0.7,
+                    ];
+                    orvale_core::creatures::fx::nock_glint(&mut self.character.particles, at);
+                    self.own_sound(if stage >= 3 {
+                        orvale_core::sound::Creature::BowFull
+                    } else {
+                        orvale_core::sound::Creature::BowDraw
+                    });
+                }
+            }
+            _ => {
+                if self.character.speed < 1.0 {
+                    self.character.speed = 1.0;
+                }
+            }
+        }
+        // Stuck arrows of the player's own that survived are picked up by walking over them.
+        if self.mode.mode().stocks_blocks() && !self.vitals.dead {
+            let n = self.creatures.collect_arrows(self.player.body.feet);
+            if n > 0 {
+                self.own_sound(orvale_core::sound::Creature::ArrowPickup);
+                let key = bow::FLINT_ARROW.key;
+                if self.profile.inventory.add_material(key, n).is_err() {
+                    let now = self.started.elapsed().as_secs_f32();
+                    let at = glam::Vec3::from(self.player.body.feet);
+                    self.hud.spawn(
+                        Stack::Material { key, count: n },
+                        super::frame::floor_of(&self.collision, at),
+                        now,
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The ambient life setting from the environment: 1 by default, `off` for 0, or a share from 0 to 1.
+pub(super) fn ambient_density_from_env() -> f32 {
+    match std::env::var("TERRANE_AMBIENT") {
+        Ok(v) if v == "off" => 0.0,
+        Ok(v) => v.parse::<f32>().map(|d| d.clamp(0.0, 1.0)).unwrap_or(1.0),
+        Err(_) => 1.0,
+    }
+}
+
+// ---- Ambient life: fireflies, leaves, motes, butterflies and birds (`orvale_core::ambient_life`) ----
+
+impl App {
+    /// One frame of ambient life. Nothing on the title screen or while dead.
+    pub(super) fn ambient_life(&mut self, dt: f32) {
+        if self.title_showing() || self.vitals.dead {
+            self.ambient.clear();
+            return;
+        }
+        let b = &self.player.body;
+        let scene = orvale_core::ambient_life::Scene {
+            dt,
+            eye: self.player.pos.to_array(),
+            yaw: self.player.yaw,
+            speed: (b.vel[0] * b.vel[0] + b.vel[2] * b.vel[2]).sqrt(),
+            sprinting: b.sprinting,
+            hour: self.sky.time.hour() as f32,
+            season: self.sky.time.season(&self.sky.cal),
+            open: self.surround.open,
+            leaves: self.surround.leaves,
+            submerged: b.submerged,
+            // The real wind (`wind.rs`): its direction and strength set the drift, so motes and leaves go with the grass.
+            wind: {
+                let w = self.wind.pack(&[]).wind;
+                let speed = 0.1 + 1.0 * w[2];
+                [w[0] * speed, w[1] * speed]
+            },
+            rain: false,
+        };
+        let terrain = &self.terrain;
+        // A capture run never looks around the eye (the sound's scan is off), so the trees' share stands in for the foliage.
+        let mut scene = scene;
+        if self.capture.is_some() {
+            let mut best = 0.0f32;
+            for k in 0..8 {
+                let a = k as f32 * std::f32::consts::FRAC_PI_4;
+                let c = terrain.column(
+                    (scene.eye[0] + a.cos() * 9.0) as i32,
+                    (scene.eye[2] + a.sin() * 9.0) as i32,
+                    0,
+                );
+                best = best.max(c.tree_density);
+            }
+            scene.leaves = (best * 2.5).min(1.0);
+        }
+        let mut ground = |x: i32, z: i32| {
+            let c = terrain.column(x, z, 0);
+            orvale_core::ambient_life::Ground {
+                top: c.height as f32 + 1.0,
+                biome: c.biome,
+                trees: c.tree_density,
+                grass: c.grass,
+                wet: c.height < c.water,
+            }
+        };
+        if self.ambient.is_empty() && self.capture.is_some() {
+            self.ambient.prewarm(&scene, 14.0, &mut ground);
+        } else {
+            self.ambient.update(&scene, &mut ground);
+        }
+        if std::env::var("TERRANE_AMBIENT_LOG").is_ok() {
+            use orvale_core::ambient_life::Kind;
+            let l = &self.ambient;
+            eprintln!(
+                "ambient: fireflies {} leaves {} motes {} butterflies {} birds {} cubes {} (leaves in scene {:.2}, hour {:.1})",
+                l.count(Kind::Firefly),
+                l.count(Kind::Leaf),
+                l.count(Kind::Mote),
+                l.count(Kind::Butterfly),
+                l.count(Kind::Bird),
+                l.pool().len(),
+                scene.leaves,
+                scene.hour
+            );
+        }
+    }
 }

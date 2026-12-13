@@ -28,7 +28,7 @@ use terrane_core::block::AIR;
 use terrane_core::registry::Material;
 use voices::Touch;
 
-pub use ambient::{scan, Ambience, Bed, Scene, Spot, Surround};
+pub use ambient::{scan, Ambience, Bed, Scene, Spot, Surround, WeatherScene};
 pub use creatures::Creature;
 pub use events::{sound_for, Event};
 pub use steps::{Cue, Footsteps, Gait};
@@ -40,6 +40,8 @@ pub use ui::Ui;
 pub enum Category {
     Ui,
     World,
+    /// The place's own sound: wind, water, birds, night and caves.
+    Ambient,
 }
 
 /// The ground under a footstep or a landing.
@@ -171,8 +173,14 @@ pub enum Sound {
     Slide(Surface),
     /// Legs pushing through plants.
     Brush,
+    /// A foot through fallen leaf litter: dry and crisp.
+    Litter,
+    /// A foot through fallen blossom petals: a faint silk hush.
+    Petals,
     /// A foot moving through shallow water.
     Wade,
+    /// Flowing water landing after a drop: `force` 0 for a spill off a ledge, 1 for a tall fall.
+    Splash { force: f32 },
     /// Worn armour moving with a step or a landing.
     Jingle,
     /// Air past the body: a jump in mid-air.
@@ -215,10 +223,13 @@ const K_BRUSH: usize = 103;
 const K_WADE: usize = 104;
 const K_JINGLE: usize = 105;
 const K_WHOOSH: usize = 106;
+const K_SPLASH: usize = 107;
+const K_LITTER: usize = 108;
+const K_PETALS: usize = 109;
 const K_UI: usize = 112;
 const K_BED: usize = 160;
-const K_SPOT: usize = 168;
-const K_CREATURE: usize = 178;
+const K_SPOT: usize = 172;
+const K_CREATURE: usize = 184;
 
 impl Sound {
     /// Which sound this is. Two sounds with the same key are the same sound, for the limits in `limit`.
@@ -233,9 +244,12 @@ impl Sound {
             Sound::Press(i) => K_PRESS + (i as usize).min(5),
             Sound::Refused => K_REFUSED,
             Sound::Brush => K_BRUSH,
+            Sound::Litter => K_LITTER,
+            Sound::Petals => K_PETALS,
             Sound::Wade => K_WADE,
             Sound::Jingle => K_JINGLE,
             Sound::Whoosh => K_WHOOSH,
+            Sound::Splash { .. } => K_SPLASH,
             Sound::Ui(u) => K_UI + u.index(),
             Sound::Bed(b) => K_BED + b as usize,
             Sound::Spot(sp) => K_SPOT + sp as usize,
@@ -246,6 +260,7 @@ impl Sound {
     /// Which volume slider this sound follows. Buttons and the interface are UI; blocks and the body are the world.
     pub fn category(self) -> Category {
         match self {
+            Sound::Ui(Ui::FurnaceCrackle) => Category::World,
             Sound::Press(_) | Sound::Refused | Sound::Ui(_) => Category::Ui,
             _ => Category::World,
         }
@@ -265,6 +280,9 @@ impl Sound {
                 surface,
                 force: centre(bucket_of(force)),
             },
+            Sound::Splash { force } => Sound::Splash {
+                force: centre(bucket_of(force)),
+            },
             other => other,
         }
     }
@@ -274,6 +292,7 @@ impl Sound {
         match self {
             Sound::Step { loud, .. } => bucket_of(loud),
             Sound::Land { force, .. } => bucket_of(force),
+            Sound::Splash { force } => bucket_of(force),
             _ => 0,
         }
     }
@@ -297,7 +316,10 @@ impl Sound {
             Sound::Land { surface, force } => voices::land(surface, force),
             Sound::Slide(s) => voices::slide(s),
             Sound::Brush => voices::brush(),
+            Sound::Litter => voices::litter(),
+            Sound::Petals => voices::petals(),
             Sound::Wade => voices::wade(),
+            Sound::Splash { force } => voices::splash(force),
             Sound::Jingle => voices::jingle(),
             Sound::Whoosh => voices::whoosh(),
             Sound::Bed(b) => ambient::bed_parts(b),
@@ -378,14 +400,17 @@ pub fn clip(sound: Sound, seed: u64) -> Vec<f32> {
         ),
         Sound::Slide(_) => (0.7, 1.0),
         Sound::Brush => (0.85, 1.0),
+        Sound::Litter => (0.8, 1.0),
+        Sound::Petals => (0.7, 1.0),
         Sound::Wade => (0.6, 1.0),
         Sound::Jingle => (0.7, 1.0),
         Sound::Whoosh => (0.7, 1.0),
+        Sound::Splash { force } => (0.6 + 0.5 * force, 0.9 + 0.5 * force),
         Sound::Bed(_) | Sound::Spot(_) => (1.0, 1.0),
         Sound::Press(_) => (0.5, 1.0),
         Sound::Refused => (0.4, 1.0),
         Sound::Ui(_) => (0.9, 1.0),
-        Sound::Creature(_) => (1.0, 1.0),
+        Sound::Creature(c) => (creatures::level_trim(c), 1.0),
     };
     render(&parts, &mut rng, gain, decay)
 }
@@ -513,6 +538,17 @@ pub fn brushes(block: BlockId) -> bool {
             .is_some_and(|d| d.material == Material::Plant && d.name != "pebble")
 }
 
+/// True for fallen maple leaves lying on the ground.
+pub fn is_litter(block: BlockId) -> bool {
+    block != AIR
+        && crate::blocks::def(block).is_some_and(|d| d.name.starts_with("maple_leaf_litter"))
+}
+
+/// True for cherry petals lying on the ground.
+pub fn is_petals(block: BlockId) -> bool {
+    block != AIR && crate::blocks::def(block).is_some_and(|d| d.name.starts_with("cherry_petals"))
+}
+
 /// True when `block` is water, still or flowing: a step there wades.
 pub fn is_water(block: BlockId) -> bool {
     block != AIR && crate::blocks::def(block).is_some_and(|d| d.material == Material::Water)
@@ -530,18 +566,30 @@ const BUTTON_NAMES: [&str; 7] = [
 ];
 
 /// The body's own sounds, by catalogue name.
-const BODY_NAMES: [&str; 4] = ["body_brush", "body_wade", "body_jingle", "body_whoosh"];
+const BODY_NAMES: [&str; 7] = [
+    "body_brush",
+    "body_wade",
+    "body_jingle",
+    "body_whoosh",
+    "water_splash",
+    "body_litter",
+    "body_petals",
+];
 
 /// The ambience, by catalogue name: beds in `Bed::ALL` order, then spots in `Spot::ALL` order.
-const BED_NAMES: [&str; 6] = [
+const BED_NAMES: [&str; 10] = [
     "ambient_wind",
     "ambient_gale",
     "ambient_leaves",
     "ambient_water",
     "ambient_cave",
     "ambient_underwater",
+    "ambient_falls",
+    "ambient_rain",
+    "ambient_rain_roof",
+    "ambient_rain_leaves",
 ];
-const SPOT_NAMES: [&str; 9] = [
+const SPOT_NAMES: [&str; 11] = [
     "ambient_trill",
     "ambient_whistle",
     "ambient_song",
@@ -551,6 +599,8 @@ const SPOT_NAMES: [&str; 9] = [
     "ambient_woodpecker",
     "ambient_gull",
     "ambient_drip",
+    "ambient_eave_drip",
+    "ambient_thunder",
 ];
 
 /// Every catalogue name of a kind that is `prefix_` and a word, for each word.
@@ -620,9 +670,12 @@ impl Sound {
             Sound::Press(i) => BUTTON_NAMES[(i as usize).min(5)],
             Sound::Refused => BUTTON_NAMES[6],
             Sound::Brush => BODY_NAMES[0],
+            Sound::Litter => BODY_NAMES[5],
+            Sound::Petals => BODY_NAMES[6],
             Sound::Wade => BODY_NAMES[1],
             Sound::Jingle => BODY_NAMES[2],
             Sound::Whoosh => BODY_NAMES[3],
+            Sound::Splash { .. } => BODY_NAMES[4],
             Sound::Bed(b) => BED_NAMES[b as usize],
             Sound::Spot(sp) => SPOT_NAMES[sp as usize],
             Sound::Ui(u) => u.name(),
@@ -844,5 +897,15 @@ mod tests {
         assert_eq!(stepped(AIR, 0.0), None);
         assert_eq!(landed(AIR, 0.0), None);
         assert!(stepped(id("grass"), 0.5).is_some());
+    }
+
+    #[test]
+    fn litter_and_petals_are_their_own_sounds() {
+        assert!(is_litter(id("maple_leaf_litter")));
+        assert!(is_petals(id("cherry_petals_2")));
+        assert!(!is_litter(id("cherry_petals")) && !is_petals(id("maple_leaf_litter")));
+        assert_ne!(Sound::Litter.key(), Sound::Petals.key());
+        assert_eq!(Sound::Litter.name(), "body_litter");
+        assert_eq!(Sound::Petals.name(), "body_petals");
     }
 }

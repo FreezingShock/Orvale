@@ -1,0 +1,74 @@
+//! The container lab (`TERRANE_CONTAINER_LAB=1`): a stone platform far from spawn with a furnace out and a furnace lit
+//! side by side, a row of chests, and a wall behind, for captures of the block art, the glow at night and the chest.
+//! Nothing here is gameplay: cells and camera views only.
+use terrane_core::block::BlockId;
+
+/// Where the lab stands: x, y, z of its middle front.
+pub const LAB_BASE: [i32; 3] = [512, 180, 2048];
+
+/// Every cell the lab sets: the platform, the back wall, then the blocks.
+pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
+    use crate::blocks::REGISTRY;
+    let id = |n: &str| REGISTRY.id_of(n).expect(n);
+    let (stone, cobble) = (id("cobble"), id("stone"));
+    let [bx, by, bz] = LAB_BASE;
+    let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
+    let mut out = Vec::new();
+    for x in -8..=8 {
+        for z in -10..=4 {
+            out.push((at(x, 0, z), if (x + z) % 2 == 0 { stone } else { cobble }));
+        }
+    }
+    for x in -8..=8 {
+        for y in 1..=5 {
+            out.push((at(x, y, -10), cobble));
+        }
+    }
+    // The furnaces, out and lit, with a gap between.
+    out.push((at(-2, 1, -6), id("furnace")));
+    out.push((at(0, 1, -6), id("furnace_lit")));
+    out.push((at(2, 1, -6), id("furnace")));
+    // A glow stone for scale: the furnace's light should read next to it.
+    out.push((at(5, 1, -6), id("glow_stone")));
+    // The chests: closed, then with the lid up.
+    out.push((at(-5, 1, -3), id("chest")));
+    out.push((at(-3, 1, -3), id("chest_open")));
+    out.push((at(3, 1, -3), id("chest_w")));
+    out
+}
+
+/// Capture views of the lab: (name, eye, yaw, pitch), looking from the platform's front.
+pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = LAB_BASE;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    vec![
+        // The three furnaces, close, level with their mouths.
+        look("container_lab_furnaces", [0.5, 2.6, -2.2], [0.5, 1.7, -5.5]),
+        // One furnace lit, closer, from above its flue.
+        look("container_lab_flue", [0.5, 3.6, -3.8], [0.5, 1.8, -5.5]),
+        // The whole row, from the front.
+        look("container_lab_row", [0.5, 3.0, 1.5], [0.5, 1.6, -4.5]),
+        // The chests.
+        look("container_lab_chests", [-2.0, 2.6, -0.2], [-3.5, 1.6, -2.5]),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_lab_block_exists_and_nothing_is_set_twice() {
+        let cells = lab_cells();
+        let mut seen = std::collections::HashSet::new();
+        for (cell, id) in &cells {
+            assert!(*id != 0);
+            assert!(seen.insert(*cell), "{cell:?} set twice");
+        }
+        assert!(cells.len() > 100);
+    }
+}

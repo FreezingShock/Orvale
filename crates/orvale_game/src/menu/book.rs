@@ -25,7 +25,7 @@ use orvale_core::profile_page;
 use orvale_core::theme::{self, Rgb};
 use terrane_app::game::{BookAct, BookFrame, HudAct};
 use terrane_app::hud::model::paint_icon;
-use terrane_app::hud::{icons, Hud};
+use terrane_app::hud::Hud;
 use terrane_ui::motion::{self, Tween};
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
 
@@ -411,6 +411,10 @@ pub fn page_named(name: &str) -> BookPage {
     Tile::from_key(name).map_or(BookPage::Main, BookPage::Tile)
 }
 
+/// The dark gray "+" before a reward amount (chat palette dark gray, Nate 10 Dec): one value for the milestone tooltip
+/// and the reward pages.
+pub(super) const DARK_PLUS: Color32 = Color32::from_rgb(0x55, 0x55, 0x55);
+
 /// What the views asked for this frame.
 #[derive(Default)]
 struct Nav {
@@ -510,7 +514,8 @@ fn wash_of(key: &str) -> Option<Rgb> {
 
 /// The pixel glyph for a key: a skill's glyph, or a Hearthbook home tile's (`glyphs::tile_code`). None for the rest.
 fn glyph_for(key: &str) -> Option<&'static orvale_core::glyphs::Glyph> {
-    orvale_core::glyphs::skill_glyph(key).or_else(|| orvale_core::glyphs::tile_code(key).map(orvale_core::glyphs::glyph))
+    orvale_core::glyphs::skill_glyph(key)
+        .or_else(|| orvale_core::glyphs::tile_code(key).map(orvale_core::glyphs::glyph))
 }
 
 /// The colour of a Hearthbook home tile's glyph (the chat colour the tile is drawn in). Chosen per tile, one colour each.
@@ -521,7 +526,9 @@ fn home_hue(key: &str) -> Option<Rgb> {
         "collections" | "quests" => Chat::Gold.rgb(),
         "recipes" | "crafting" | "workbench" => Chat::Yellow.rgb(),
         "level" | "pets" => Chat::Green.rgb(),
-        "calendar" | "warps" => Chat::Blue.rgb(),
+        "calendar" | "warps" | "map" => Chat::Blue.rgb(),
+        // Your Profile wears General's glyph (E05A) in General's colour, so the two read as one thing.
+        "profile" => return Some(glyph_hue("skill_general")),
         "storage" => Chat::Gray.rgb(),
         "talismans" | "heirlooms" => Chat::LightPurple.rgb(),
         "options" => Chat::White.rgb(),
@@ -648,6 +655,8 @@ struct Look {
     big: bool,
     /// A skill's accent hue: a faint tint behind the icon and a thin edge. None for slots that are not skills.
     accent: Option<Rgb>,
+    /// The rarity colour of a Collections slot's item. Drawn only while the slot is unlocked.
+    rarity: Option<Rgb>,
 }
 
 /// A raised bevelled slot: a shadow step, a gradient face, a lit top edge, a shaded foot and an edge that
@@ -670,9 +679,6 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
     );
     let edge = if let Some(c) = l.status {
         lerp(c, theme::GLOW, l.hot)
-    } else if let (true, Some(rar)) = (l.ghost && !l.locked, l.accent) {
-        // A Collections slot's edge is its item's rarity colour.
-        lerp(rar, theme::GLOW, l.hot)
     } else if l.gold {
         lerp(theme::EMBER, theme::GLOW, l.hot)
     } else {
@@ -719,7 +725,17 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
             col(theme::EMBER, 1.0),
         );
     }
-    if let Some(a) = l.accent {
+    if let Some(rar) = l.rarity.filter(|_| l.ghost && !l.locked) {
+        // A Collections slot shows its item's rarity once it is unlocked, in the same look as the Pack's slots.
+        terrane_app::hud::hotbar::paint_rarity(
+            p,
+            face,
+            cut,
+            rar,
+            1.0,
+            terrane_app::hud::hotbar::RARITY_LOOK,
+        );
+    } else if let Some(a) = l.accent {
         // The skill's hue: a faint wash behind the icon, and a thin inset edge in the same hue.
         // The wash follows the slot's bevel, so its corners are cut like the slot's own.
         plate::fill_bevel(p, face.shrink(1.5), cut - 1.0, col(a, 0.12 + 0.08 * l.hot));
@@ -1851,10 +1867,14 @@ fn page_view(
                 ghost: s.ghost,
                 badge: s.badge,
                 status: s.status,
-                accent: collection_rarity(s)
-                    .filter(|_| s.opens_material.is_some())
-                    .map(|r| r.colour())
-                    .or_else(|| wash_of(s.sprite)),
+                // Common shows nothing, as on the hotbar and bag: a grey glow read like a progress bar.
+                rarity: collection_rarity(s)
+                    .filter(|r| {
+                        s.opens_material.is_some()
+                            && *r != orvale_core::gameplay::rarity::Rarity::Common
+                    })
+                    .map(|r| r.colour()),
+                accent: wash_of(s.sprite),
                 ..Look::default()
             };
             let (resp, on) = slot(
@@ -2606,7 +2626,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             a,
         );
         cy += 26.0;
-        let dark_plus = Color32::from_rgb(85, 85, 85);
+        let dark_plus = DARK_PLUS;
         for r in &t.rewards {
             match r {
                 SlotReward::Stat { stat, name, amount } => {
@@ -2734,13 +2754,20 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
                         ..Look::default()
                     },
                 );
+                // A darker well behind the glyph, so the colour sits on a calm ground.
+                plate::fill_bevel(
+                    p,
+                    face.shrink(6.0),
+                    3.0,
+                    Color32::from_rgba_unmultiplied(22, 26, 44, 128),
+                );
                 match act {
-                    HudAct::Hub => icons::flame(p, face.center(), 3.0),
-                    HudAct::Pack => icons::bag(p, face.center(), 3.0),
-                    HudAct::Pause => hud_pause_icon(p, face.center()),
-                    HudAct::Map => hud_map_icon(p, face.center()),
+                    HudAct::Hub => hud_glyph(p, face.center(), "E05C"),
+                    HudAct::Pack => hud_glyph(p, face.center(), "E05E"),
+                    HudAct::Pause => hud_glyph(p, face.center(), "E05F"),
+                    HudAct::Map => hud_glyph(p, face.center(), "E05D"),
                 }
-                plate::key_badge(
+                plate::key_cap(
                     p,
                     Pos2::new(rect.center().x, rect.bottom() + DROP_BIG + 14.0),
                     key,
@@ -2754,46 +2781,11 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
     clicked
 }
 
-/// The world map's icon: a map folded in three panels, the middle one in shade, with a small cairn mark on it.
-fn hud_map_icon(p: &Painter, at: Pos2) {
-    let (w, h, dip) = (9.0_f32, 18.0_f32, 2.5_f32);
-    let left = at.x - 1.5 * w;
-    for i in 0..3 {
-        let x = left + i as f32 * w;
-        // Panels alternate high and low at their outer edges, as a folded sheet does.
-        let (a, b) = if i % 2 == 0 { (0.0, dip) } else { (dip, 0.0) };
-        let pts = vec![
-            Pos2::new(x, at.y - h / 2.0 + a),
-            Pos2::new(x + w, at.y - h / 2.0 + b),
-            Pos2::new(x + w, at.y + h / 2.0 + b),
-            Pos2::new(x, at.y + h / 2.0 + a),
-        ];
-        let fill = if i == 1 {
-            theme::EMBER_PRESSED
-        } else {
-            theme::EMBER_SOFT
-        };
-        p.add(egui::Shape::convex_polygon(
-            pts,
-            col(fill, 1.0),
-            egui::Stroke::NONE,
-        ));
-    }
-    // A cairn of three stones on the middle panel.
-    for (dy, r) in [(3.0_f32, 2.6_f32), (-1.2, 2.0), (-4.6, 1.4)] {
-        p.circle_filled(at + Vec2::new(0.0, dy), r, col(theme::CREAM, 1.0));
-    }
-}
-
-/// The pause menu's icon: two bars, as on a media key.
-fn hud_pause_icon(p: &Painter, at: Pos2) {
-    for dx in [-4.0_f32, 4.0] {
-        p.rect_filled(
-            Rect::from_center_size(at + Vec2::new(dx, 0.0), Vec2::new(4.0, 16.0)),
-            0.0,
-            col(theme::CREAM, 1.0),
-        );
-    }
+/// A HUD button's glyph: in the colour of what it opens (`glyphs::face_hue`), two points a cell (28 across, a bit over
+/// half of the 52 point plate), centred on `at`.
+fn hud_glyph(p: &Painter, at: Pos2, code: &str) {
+    let hue = orvale_core::glyphs::face_hue(code);
+    terrane_app::menu::sprite::draw_mono_centred(p, orvale_core::glyphs::glyph(code), hue, at, 2.0);
 }
 
 #[cfg(test)]
