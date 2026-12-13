@@ -5,6 +5,7 @@ covers the same ground, the "Read instead" column says which. Newest first.
 
 | Date | Page | Scope | Read instead |
 | --- | --- | --- | --- |
+| 13 Dec 2026 | `AUDIT_TOOLTIPS_2026-12-13.md` | Item tooltip wording, tags and footers for all 563 items | |
 | 12 Dec 2026 | `AUDIT_TESTS_CI_2026-12-12.md` | Tests, input scripts, presets and CI timings; CI no longer cancels main | |
 | 12 Dec 2026 | `AUDIT_LIGHTING_2026-12-12.md` | Lighting and colour by time, season and weather; no bugs, 7 look findings for Nate | |
 | 11 Dec 2026 | `AUDIT_SKY_PERF_2026-12-11.md` | Sky, clouds, god rays: cost model, what was done, the limit, PC batch | |

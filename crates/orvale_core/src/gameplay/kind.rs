@@ -16,6 +16,11 @@ pub fn kind(stack: &Stack) -> &'static str {
     match stack {
         Stack::Material { .. } => material_kind(stack),
         Stack::Gear(gear) => match gear.def().map(|d| d.layer) {
+            Some(Layer::Tool(Action::Fight))
+                if super::weapons::kind_of(gear.item) == super::weapons::Kind::Spear =>
+            {
+                "SPEAR"
+            }
             Some(Layer::Tool(action)) => tool_kind(action),
             Some(Layer::Break(class)) => break_kind(class),
             Some(Layer::Armour(piece)) => armour_kind(piece),
