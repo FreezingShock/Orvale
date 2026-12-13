@@ -88,6 +88,8 @@ pub enum Model {
     Shard,
     Compass,
     Bell,
+    Horn,
+    Skep,
     /// A round stone with an attribute's glyph inlaid in that attribute's colour.
     Sigil(Stat),
     /// A shield in a skill's colour with its glyph.
@@ -573,6 +575,75 @@ pub const ALL: &[Talisman] = &[
         &[(Ward, 7.0), (Defense, 8.0), (Health, 10.0)],
         Model::Bell,
         "It rings only when something is near.",
+    ),
+    // Horn: a call to arms; harder, faster fights.
+    t(
+        "orvale:bone_horn",
+        "horn",
+        1,
+        Uncommon,
+        &[(Strength, 3.0), (WisdomCombat, 2.0)],
+        Model::Horn,
+        "Cut from a stag's antler, it carries.",
+    ),
+    t(
+        "orvale:silver_horn",
+        "horn",
+        2,
+        Rare,
+        &[(Strength, 6.0), (AttackSpeed, 2.0), (WisdomCombat, 4.0)],
+        Model::Horn,
+        "The valley answers back.",
+    ),
+    t(
+        "orvale:war_horn",
+        "horn",
+        3,
+        Epic,
+        &[
+            (Strength, 10.0),
+            (AttackSpeed, 4.0),
+            (CritDamage, 8.0),
+            (WisdomCombat, 8.0),
+        ],
+        Model::Horn,
+        "One blast and every banner turns.",
+    ),
+    // Skep: a hive that pays out in the field.
+    t(
+        "orvale:straw_skep",
+        "skep",
+        1,
+        Uncommon,
+        &[(FarmingFortune, 6.0), (WisdomFarming, 2.0)],
+        Model::Skep,
+        "Humming faintly, even in a drawer.",
+    ),
+    t(
+        "orvale:honey_skep",
+        "skep",
+        2,
+        Rare,
+        &[
+            (FarmingFortune, 14.0),
+            (WisdomFarming, 4.0),
+            (Regeneration, 1.0),
+        ],
+        Model::Skep,
+        "Sweet enough to heal on the smell alone.",
+    ),
+    t(
+        "orvale:golden_skep",
+        "skep",
+        3,
+        Epic,
+        &[
+            (FarmingFortune, 28.0),
+            (WisdomFarming, 8.0),
+            (Regeneration, 3.0),
+        ],
+        Model::Skep,
+        "Every comb is full, every flower open.",
     ),
     // Sigils: one stone per attribute, each its own family.
     t(
@@ -1074,6 +1145,18 @@ pub fn sigils_counted(profile: &Profile) -> usize {
         .count()
 }
 
+/// The talismans that may drop from a creature of this level (the bestiary's level-gated drops, later): ranks climb
+/// with the level, rank 2 from level 10 and rank 3 from level 25. Sigils and crests are crafted, not dropped.
+pub fn drop_pool(creature_level: u32) -> impl Iterator<Item = &'static Talisman> {
+    let top = match creature_level {
+        0..=9 => 1,
+        10..=24 => 2,
+        _ => 3,
+    };
+    ALL.iter()
+        .filter(move |t| t.rank <= top && !matches!(t.model, Model::Sigil(_) | Model::Crest(_)))
+}
+
 /// The tiers of the Sigil Bond this profile has reached.
 pub fn bond_reached(profile: &Profile) -> impl Iterator<Item = &'static BondTier> {
     let n = sigils_counted(profile);
@@ -1090,6 +1173,15 @@ pub fn tally(profile: &Profile) -> (usize, usize) {
 mod tests {
     use super::*;
     use crate::gameplay::data;
+
+    #[test]
+    fn creature_levels_unlock_higher_ranks_of_dropped_talismans() {
+        assert!(drop_pool(1).all(|t| t.rank == 1));
+        assert!(drop_pool(10).any(|t| t.rank == 2));
+        assert!(drop_pool(24).all(|t| t.rank <= 2));
+        assert!(drop_pool(25).any(|t| t.rank == 3));
+        assert!(drop_pool(99).all(|t| !matches!(t.model, Model::Sigil(_) | Model::Crest(_))));
+    }
 
     #[test]
     fn the_bag_grows_with_enchanting() {
