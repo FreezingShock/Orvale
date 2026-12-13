@@ -1226,7 +1226,10 @@ mod tests {
     fn jump_arc(snappy: bool) -> (f32, f32) {
         let mut w = floor();
         let mut p = walk(0.5, 10.0, 0.5);
-        let inp = Input { snappy, ..Input::default() };
+        let inp = Input {
+            snappy,
+            ..Input::default()
+        };
         run(&mut p, &mut w, inp, 0.2);
         let y0 = p.feet[1];
         p.step(&mut w, Input { jump: true, ..inp }, DT);
@@ -1243,10 +1246,18 @@ mod tests {
     fn air_turn(snappy: bool) -> f32 {
         let mut w = floor();
         let mut p = walk(0.5, 10.0, 0.5);
-        let go = Input { wish: [1.0, 0.0, 0.0], snappy, ..Input::default() };
+        let go = Input {
+            wish: [1.0, 0.0, 0.0],
+            snappy,
+            ..Input::default()
+        };
         run(&mut p, &mut w, go, 1.0);
         p.step(&mut w, Input { jump: true, ..go }, DT);
-        let side = Input { wish: [0.0, 0.0, 1.0], snappy, ..Input::default() };
+        let side = Input {
+            wish: [0.0, 0.0, 1.0],
+            snappy,
+            ..Input::default()
+        };
         let mut t = 0.0;
         while p.vel[2] < 0.9 * WALK_SPEED && !p.on_ground && t < 1.0 {
             p.step(&mut w, side, DT);
@@ -1259,9 +1270,16 @@ mod tests {
     fn swim_up_time(snappy: bool) -> f32 {
         let mut w = Grid(|_, _, _| WATER);
         let mut p = walk(0.5, 10.0, 0.5);
-        let sink = Input { snappy, ..Input::default() };
+        let sink = Input {
+            snappy,
+            ..Input::default()
+        };
         run(&mut p, &mut w, sink, 1.0);
-        let up = Input { jump: true, snappy, ..sink };
+        let up = Input {
+            jump: true,
+            snappy,
+            ..sink
+        };
         let mut t = 0.0;
         while p.vel[1] < 0.9 * SWIM_UP && t < 2.0 {
             p.step(&mut w, up, DT);
@@ -1287,7 +1305,10 @@ mod tests {
     fn the_snappy_feel_turns_and_swims_faster_with_the_same_jump() {
         let (t0, h0) = jump_arc(false);
         let (t1, h1) = jump_arc(true);
-        assert!((t0 - t1).abs() < 0.02 && (h0 - h1).abs() < 0.01, "jump {t0} {h0} vs {t1} {h1}");
+        assert!(
+            (t0 - t1).abs() < 0.02 && (h0 - h1).abs() < 0.01,
+            "jump {t0} {h0} vs {t1} {h1}"
+        );
         assert!(air_turn(true) < air_turn(false) * 0.6);
         assert!(swim_up_time(true) < swim_up_time(false) * 0.6);
     }

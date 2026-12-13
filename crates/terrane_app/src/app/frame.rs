@@ -692,9 +692,10 @@ impl App {
                 });
                 // Bit 5: TERRANE_WATER_UNITE=off keeps the separate underwater colours (atmosphere.wgsl `water_unite`).
                 static UNITE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-                let old = u32::from(*UNITE.get_or_init(|| {
-                    std::env::var("TERRANE_WATER_UNITE").as_deref() == Ok("off")
-                }));
+                let old =
+                    u32::from(*UNITE.get_or_init(|| {
+                        std::env::var("TERRANE_WATER_UNITE").as_deref() == Ok("off")
+                    }));
                 o[3] = (fast | (diag << 1) | (old << 5)) as f32;
                 o
             },
@@ -3308,6 +3309,14 @@ impl App {
             .filter_map(|s| {
                 let (alpha, fill) = s.bar?;
                 Some(crate::crowd::Bar {
+                    id: s.id,
+                    max: s.max,
+                    hostile: matches!(
+                        s.look.kind,
+                        orvale_core::creatures::Kind::Zombie
+                            | orvale_core::creatures::Kind::Skeleton
+                    ),
+                    icon: Some(orvale_core::stats::Stat::Health.icon()),
                     at: Vec3::from(s.feet) + Vec3::Y * (s.height + 0.3),
                     fill,
                     alpha,
