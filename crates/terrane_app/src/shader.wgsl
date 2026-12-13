@@ -37,6 +37,15 @@ fn ring_keep(lod: u32, p: vec3<f32>, t: f32) -> bool {
     }
     return true;
 }
+// The point ring_keep tests for a face fragment: moved FACE_INSET against the face normal (0 +x, 1 -x, 2 +y, 3 -y,
+// 4 +z, 5 -z), into the block that owns the face. Mirrors terrane_core::lod::face_point. Without it a top lying on a
+// ring box's floor (a chunk line) was dropped by both rings: streaks of sky in the ground when flying up.
+const FACE_INSET = 0.01;
+fn face_point(p: vec3<f32>, f: u32) -> vec3<f32> {
+    let s = select(FACE_INSET, -FACE_INSET, (f & 1u) == 0u);
+    let a = f / 2u;
+    return p + vec3<f32>(select(0.0, s, a == 0u), select(0.0, s, a == 1u), select(0.0, s, a == 2u));
+}
 // Ordered 4x4 dither threshold in (0, 1) for this pixel, from the fragment position.
 fn dither_t(frag: vec4<f32>) -> f32 {
     let x = u32(frag.x) & 3u;
@@ -470,13 +479,13 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
 // The vertex alpha byte: face in bits 0-2, leaf kind in bits 3-5, and the season mode in bits 6-7.
 @fragment
 fn fs_main(in: VOut) -> @location(0) vec4<f32> {
-    if (!ring_keep(u32(in.lod + 0.5), in.world, dither_t(in.clip))) {
-        discard;
-    }
     // Bits 0-2 are the face; bits 6-7 the occlusion level, read in vs_main. The season mode rides in in.seasonal.
     // Mode 6 in bits 3-5 marks a seam wall (mesh.rs SEAM_WALL_MODE): it is shaded as a top face, so the one-block
     // steps where LOD rings meet read as ground and not as dark slivers. The geometry keeps its real face.
     let raw = u32(in.face * 255.0 + 0.5);
+    if (!ring_keep(u32(in.lod + 0.5), face_point(in.world, raw & 7u), dither_t(in.clip))) {
+        discard;
+    }
     let face = select(raw & 7u, 2u, ((raw >> 3u) & 7u) == 6u);
     // Mode 7 marks a side face of a bottom slab (mesh.rs SLAB_SIDE_MODE): its turf fringe hangs from the slab's own top.
     let low = ((raw >> 3u) & 7u) == 7u;
