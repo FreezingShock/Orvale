@@ -1,0 +1,32 @@
+# Block info panel (top middle): open, change of target, and close, on the live aim.
+# Run from an empty folder:
+#   TERRANE_INPUT=docs/workflow/input-scripts/block_info.input TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Shots: bi_0_none (aim at sky, no panel), bi_1_open (just after the aim meets the ground), bi_2_settled,
+# bi_3_change (just after the aim moves to another block), bi_4_changed, bi_5_close (aim back at the sky, after the
+# 0.22 s grace), bi_6_gone. Frame counts depend on the machine, so the "just after" shots land partway on most.
+wait_ms 8000
+click left 640 466
+wait_ms 15000
+click left 640 360
+wait 10
+hold
+nobody
+stand -6.6 56 0.5 -1.5708 0.6
+wait_ms 1500
+shot bi_0_none
+log sky
+stand -6.6 56 0.5 -1.5708 -1.45
+wait 3
+shot bi_1_open
+wait_ms 800
+shot bi_2_settled
+stand -6.6 56 0.5 0.0 -0.35
+wait 3
+shot bi_3_change
+wait_ms 800
+shot bi_4_changed
+stand -6.6 56 0.5 -1.5708 0.6
+wait_ms 260
+shot bi_5_close
+wait_ms 600
+shot bi_6_gone

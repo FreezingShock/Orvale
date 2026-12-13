@@ -71,15 +71,24 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `chat open\|close` | The chat box, as T and Escape. |
 | `chat type <text>` | Types the text into the open box, spaces and slashes kept. Fails the run if the box is closed. |
 | `chat send` | Sends the open box's line, as Enter does (the box closes). |
+| `sign type <text>` | Types the text into the open sign box's live line (spaces kept). Fails the run if the box is closed. A sign opens its box when it is placed or right-clicked. |
+| `sign enter\|back\|esc` | Enter (next line, or done on the last), Backspace, or Esc (keeps the writing and closes the box). |
+| `expect sign open\|closed` | The sign box is open or closed. |
+| `expect sign_line <i> <text>` | Line `i` (0 to 3) of the sign being written, or of the sign aimed at, says exactly this. |
 | `give <item> <n>` | Puts n of a material in the bag, as a pickup would. Setup for a count check. Item names are the material table's keys, such as `orvale:oak_log`. |
 | `shot <name>` | A PNG named `<name>.png`, taken on this frame. The script waits until it is saved. |
 | `log [label]` | A line of state in the report: whether the Pack, chat and menu are open, the selected hotbar slot, whether the mouse is captured and the held block. |
 | `expect count <item> <n>` | The bag holds exactly n of the item. |
-| `expect pack\|chat\|menu open\|closed` | The state of that panel. |
+| `expect count_min <item> <n>` | The bag holds at least n of the item (for results that depend on game time, like smelting). |
+| `expect pack\|chat\|menu\|map open\|closed` | The state of that panel (`map` is the fullscreen world map). |
+| `expect pouch <n>` | The pouch on the open Hearthbook page (Talismans bag or Companions pen) holds exactly n pieces. |
+| `expect side <item\|none>` | The companion at your side (picked in the Companions pen) is `<item>`. |
 | `expect selected <slot>` | The hotbar slot picked, 0 to 8. |
 | `expect creative tab <n>` | The creative window's category tab, 0 is All, then the categories in order. |
 | `expect creative search [text]` | The creative window's search text (one word; leave it out for an empty search). |
+| `menu key <enter\|up\|down>` | Presses that key in the focused menu field (scripted keys skip egui, so Enter in a search bar needs this). |
 | `menu type <text>` | Types into the focused menu field (egui text), such as the creative search. Use `chat type` for the chat box. |
+| `expect debug fps\|compact\|full` | The debug plate's preset (F3 steps through them). |
 | `expect held <item>` | The bag key of the stack in the selected hotbar slot, or `none`. |
 | `expect aimed <name>` | The block the aim meets, by its block name (`gold_leaf`, `cobble`), or `none`. |
 | `expect gear <slot> <item>` | The armour slot `helmet`, `chestplate` (or `chest`), `leggings` or `boots` holds the item key, such as `orvale:wood_helmet`. `none` means the slot is empty. |
@@ -87,6 +96,10 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect bind <name> <text>` | The bind text in the settings for an action, by its file name (`forward`, `pack`, `hotbar_3`). Text is `Ctrl+KeyP`, `MouseLeft` or `none`. |
 | `mark` | Remembers where the feet are now, for `expect moved`. |
 | `expect moved <blocks>` | The feet moved at least this far across the ground (x and z) since the last `mark`. Use it when a walk may be stopped by a wall, and read the report's `moved` figure. |
+| `wait_settled <ms>` | Waits until the world thread has caught up (it is asked directly, after at least 700 ms) and no chunk is still revealing. The report says how long it took (PASS) or why it did not (FAIL: what is still hidden or queued). Use it after `/tp` or a flight to time streaming. |
+| `wield <item>` | Puts one of the item in the selected hotbar slot, replacing what was there (setup for an ability or a held-item check). Item names are bag keys such as `orvale:rime_sword`. |
+| `expect mana <min> <max>` | The mana left is between min and max (inclusive). |
+| `expect holes <max>` | At most `max` chunks were dropped so far while the ground they covered was still wanted and nothing else drew it (a hole opened by an unload). Should stay 0. A teleport's deliberate clear is not counted. |
 | `quit` | Ends the run here. |
 
 Two shortcuts expand at parse time: `key tap` and `click` are a press and a release on the next frame, so a
@@ -105,12 +118,20 @@ before, and each checks what it can:
 | `creative_first_open.input` | Creative window on first open (E): the All tab shows its items without a tab click | The window reports 142 items and the shot shows them. Before the fix the grid was blank. Needs `cheats = true`. |
 | `creative_menu.input` | Creative window: a click takes a stack, a drag from the grid drops one on an empty hotbar slot, and the Pack tab opens the gear face | Two stacks of 64 autumn leaf in the bag after the click and the drag. Needs `cheats = true` for `/gamemode`. |
 | `chat_commands.input` | Chat commands: /help, /home, /sethome, /give, /speed, /clear | The bag holds 16 oak logs after `/give`. Shots of the help list, the errors and the cleared log. Needs `cheats = true` in the settings file (`XDG_CONFIG_HOME` pointed at a folder with `settings.txt`). |
+| `chat_enchant.input` | /enchant: suggestions with each enchant's max, Keenedge XL past the peak, Bulwark off its fit on a sword | Shots of the list and the sword tooltip with both badges. Needs `cheats = true`. |
 | `sprint_while_empty.input` | Sprint with an empty stamina bar | Holds Shift and W for about two seconds with shots. The stamina bar is checked by eye, because the game does not expose stamina to `expect` yet. |
 | `workbench_grid_craft.input` | Workbench grid: fill from a recommendation, craft once, shift-craft the bag, right-click to clear | Eight checks on the bag's counts after each craft. Holding `key down ShiftLeft` makes the next click a shift-click. |
 | `chat_suggest_scroll.input` | Chat suggestions: `/give ` list scrolls with the wheel, the hotbar does not move, a later-argument row shows the whole command | Three checks (box open, hotbar still slot 0, box open again). Shots of the first-argument list, the scrolled list and the third-argument rows. |
 | `creative_tabs_all.input` | Every creative category tab clicked in turn, each checked for the switch | Eight checks on the tab index. Lost clicks in headless runs were the bug. |
+| `options_search.input` | Options search: type, results list, Enter jumps to the row, Esc clears before leaving | Shots only (no expects on the list yet); coordinates for 1280x720. |
+| `recipe_viewer.input` | Hearthbook recipe viewer: search box takes typing (E and a digit do nothing), open an item, Made/Used/Raw tabs, star, follow an ingredient, Back up the trail, hand a recipe to the Workbench | Six checks (pack open, selected slot 0, pack open after Back). Shots rv_*. Clicks are `mouse move`, `wait 3`, `mouse down left`, `mouse up left` (see the click lesson below). |
+| `recipe_links.input` | Recipe links: right-click a recipe in the Pack's Recipe Book opens its Hearthbook page; the card's "Fill Pack grid" fills the Pack grid; the output crafts it | Four checks (pack open, bars 5, coal 5, iron ingot 1). Shots rl_*. Coordinates for 1280x720. |
+| `options_search_recipe.input` | Pause > Options search finds a recipe; Enter closes the menus and opens the book on that item | Three checks (pack open, book open, pack open after Back). Opens the Pack once so recipes unlock. |
 | `creative_search_focus.input` | Creative search takes typing on open; Escape and the empty-search Pack key still close | Four checks on the search text and the window state. |
+| `debug_plate_presets.input` | F3 steps the debug plate: FPS only, compact, full, back; F3 is ignored with a menu open | Seven checks on the preset and the menu. Shots of each preset. |
 | `keybinds_rebind_check.input` | Rebind a key to a combo, a clash, a reset and an unbind; then check the defaults still answer | Eleven checks on the bind text and the game state. Shots of the Controls tab. |
+| `sword_abilities.input` | Sword abilities: Wildstep dashes, Arclight Cleave casts, Frostfall is refused for low mana | Five checks: moved at least 4 blocks, then mana after each cast in its band (Survival, mana starts full). Shots abil_*. |
+| `talisman_pouch.input` | Talismans pouch: shift-click a talisman in from the hotbar, drag one in, shift-click one out | Eight checks on the pouch count and the hotbar cells. Shots of the flight, the carry over the pouch and the sorted landing. |
 
 The coordinates in the scripts are window pixels at the default 1280x720. They were read from the screenshots
 of a run on Linux, so they hold for that size. For another `TERRANE_CAPTURE_SIZE`-style size, or after a
@@ -154,3 +175,8 @@ layout change, run the script once, open the shot, and move the coordinates.
 - `crates/terrane_app/src/app/mod.rs`: `headless()`, `give_material`, and the exit status.
 
 Tests: `cargo test --release -p terrane_app script_input` (the parser, the key names, the wait logic).
+
+## Click lesson: a slow frame turns `click` into no click (10 Dec)
+
+egui drops a press held longer than 0.8 s as a click. A software-GPU (lavapipe) frame takes about 0.8 s, so a scripted `click` (which holds the button across a frame) often does nothing in a headless run. Use `mouse move X Y`, `wait 3`, then `mouse down left` and `mouse up left` on consecutive lines: both land in one frame. Hover first, as a real mouse does.
+

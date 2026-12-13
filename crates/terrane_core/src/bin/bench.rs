@@ -161,6 +161,11 @@ fn main() {
         world.stats.generated, world.stats.hits, world.stats.evicted
     );
 
+    // TERRANE_BENCH_QUICK=1 stops here: phases 1 and 2 are the generate and mesh cost, and phase 3 is too long for callgrind.
+    if std::env::var_os("TERRANE_BENCH_QUICK").is_some_and(|v| v == "1") {
+        return;
+    }
+
     // Phase 3: the order the app builds the view in. Each chunk is generated and meshed in turn, on one
     // world, and the clock is read after each one. Compares the old distance bias with `lod::load_order`.
     println!("\nbuild order, seed {seed}, camera {cam:?} (one thread, generate + mesh, in order):");

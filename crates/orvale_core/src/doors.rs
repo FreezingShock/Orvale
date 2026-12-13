@@ -69,10 +69,11 @@ enum Style {
     Round,
     Louver,
     Panels,
+    Blossom,
 }
 
 /// Per wood: base, light, dark, glass glint, style. In `DOORS` order.
-const LOOKS: [(&str, &str, &str, &str, Style); 8] = [
+const LOOKS: [(&str, &str, &str, &str, Style); 9] = [
     ("#b8894e", "#cfa468", "#8a6234", "#7fa9c4", Style::Panes),
     ("#d9cfae", "#ece4c8", "#a89f80", "#9fb7d6", Style::Arch),
     ("#4b3426", "#614633", "#2d1f17", "#a58cc8", Style::Panels),
@@ -81,7 +82,13 @@ const LOOKS: [(&str, &str, &str, &str, Style); 8] = [
     ("#c9733f", "#de8b52", "#954f2b", "#d9a45a", Style::Diamond),
     ("#7d8a52", "#97a468", "#58633a", "#8fb7a0", Style::Round),
     ("#d6b577", "#e8cc90", "#a8895a", "#6fb8b4", Style::Louver),
+    ("#eaa898", "#f6c4b4", "#b0706c", "#c79ac8", Style::Blossom),
 ];
+/// A wood's base, light and dark colours, shared by the trapdoors of the same wood.
+pub(crate) fn palette(wood: usize) -> (Rgb, Rgb, Rgb) {
+    let (b, l, d, _, _) = LOOKS[wood];
+    (hx(b), hx(l), hx(d))
+}
 const IRON: Rgb = [58, 63, 85];
 const BRASS: Rgb = [232, 176, 74];
 
@@ -92,7 +99,7 @@ fn face(wood: usize) -> Face {
     let (b, l, d, glass, style) = LOOKS[wood];
     let (base, light, dark, glass) = (hx(b), hx(l), hx(d), hx(glass));
     let mut f: Face = [[Some(base); 16]; 32];
-    let mut rect = |f: &mut Face, x0: usize, y0: usize, x1: usize, y1: usize, c: Option<Rgb>| {
+    let rect = |f: &mut Face, x0: usize, y0: usize, x1: usize, y1: usize, c: Option<Rgb>| {
         for y in y0..=y1 {
             for x in x0..=x1 {
                 f[y][x] = c;
@@ -166,6 +173,15 @@ fn face(wood: usize) -> Face {
                 rect(&mut f, 3, y + 1, 12, y + 1, Some(dark));
             }
         }
+        Style::Blossom => {
+            // A five-petal flower cut through the upper half: four petals round a centre, the fifth on top.
+            win(&mut f, 6, 3, 9, 5);
+            win(&mut f, 3, 6, 6, 9);
+            win(&mut f, 9, 6, 12, 9);
+            win(&mut f, 4, 10, 7, 12);
+            win(&mut f, 8, 10, 11, 12);
+            rect(&mut f, 7, 7, 8, 8, Some(light));
+        }
         Style::Panels => {
             rect(&mut f, 3, 3, 12, 13, Some(dark));
             win(&mut f, 4, 4, 6, 12);
@@ -174,7 +190,7 @@ fn face(wood: usize) -> Face {
     }
     // The lower half: raised panels or planks.
     match style {
-        Style::Panels | Style::Panes | Style::Arch => {
+        Style::Panels | Style::Panes | Style::Arch | Style::Blossom => {
             rect(&mut f, 3, 19, 12, 29, Some(light));
             rect(&mut f, 4, 20, 11, 28, Some(base));
         }
@@ -510,7 +526,7 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     let stone = blocks::REGISTRY.id_of("stone").expect("stone");
     let mut out = Vec::new();
     for x in -12..=12 {
-        for z in -8..=8 {
+        for z in -8..=22 {
             out.push((at(x, 0, z), stone));
         }
     }
@@ -518,7 +534,7 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
         door_id(wood, Door::new(edge, toward).unwrap().index())
     };
     // The eight woods in a row, facing south, each hung from the east.
-    for w in 0..8 {
+    for w in 0..crate::blocks::DOORS.len() {
         let id = door(w, Dir::North, Dir::East);
         let x = w as i32 * 2 - 8;
         out.push((at(x, 1, -4), id));
@@ -542,6 +558,52 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     for y in 1..=2 {
         out.push((at(-6, y, 2), door_id(3, open.index())));
     }
+    // The trapdoors: a row shut on the floor (z 6), the same woods standing open (z 8), and a pair hung from a stone
+    // roof (z 10, one shut, one open).
+    use crate::trapdoors::{trapdoor_id, Trap};
+    for w in 0..8 {
+        let x = w as i32 * 2 - 8;
+        for (z, open, top) in [(6, false, false), (8, true, false)] {
+            let t = Trap {
+                open,
+                top,
+                side: Dir::North,
+            };
+            out.push((at(x, 1, z), trapdoor_id(w, t.index())));
+        }
+    }
+    // The signs: a row of standing signs (z 13), facing south, and wall signs on the stone wall's south face.
+    use crate::signs::{sign_id, Sign};
+    for w in 0..crate::blocks::SIGNS.len() {
+        let st = Sign {
+            wall: false,
+            side: Dir::South,
+        };
+        out.push((at(w as i32 * 2 - 8, 1, 13), sign_id(w, st.index())));
+    }
+    for (i, x) in (5..=10).enumerate() {
+        let st = Sign {
+            wall: true,
+            side: Dir::North,
+        };
+        out.push((at(x, 3, 3), sign_id(i, st.index())));
+    }
+    for (x, open) in [(-8, false), (-6, true)] {
+        out.push((at(x, 3, 10), stone));
+        out.push((at(x, 3, 11), stone));
+        let t = Trap {
+            open,
+            top: true,
+            side: Dir::North,
+        };
+        out.push((at(x, 2, 10), trapdoor_id(5, t.index())));
+        let t = Trap {
+            open,
+            top: true,
+            side: Dir::East,
+        };
+        out.push((at(x, 2, 11), trapdoor_id(0, t.index())));
+    }
     out
 }
 
@@ -556,6 +618,14 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("door_lab_row", [-1.0, 3.0, 2.0], [-1.0, 2.0, -4.0]),
         look("door_lab_double", [7.5, 2.8, 8.0], [7.5, 2.0, 2.0]),
         look("door_lab_open", [-6.0, 2.8, 8.0], [-6.0, 2.0, 2.0]),
+        look("door_lab_trapdoors", [-1.0, 8.0, 11.0], [-1.0, 1.0, 6.5]),
+        look("door_lab_signs", [-1.0, 3.0, 20.0], [-1.0, 1.5, 13.0]),
+        look("door_lab_wall_signs", [7.5, 3.0, 9.0], [7.5, 3.0, 3.0]),
+        look(
+            "door_lab_trapdoor_roof",
+            [-7.0, 1.2, 14.0],
+            [-7.0, 2.4, 10.0],
+        ),
     ]
 }
 
@@ -566,11 +636,11 @@ mod tests {
     #[test]
     fn every_door_is_a_block_with_a_sprite() {
         let sprites = sprites();
-        assert_eq!(sprites.len(), 128);
+        assert_eq!(sprites.len(), DOORS.len() * 16);
         for (_, v) in &sprites {
             assert!(!v.is_empty());
         }
-        for w in 0..8 {
+        for w in 0..DOORS.len() {
             for s in 0..8 {
                 let (ww, d) = door_of(door_id(w, s)).unwrap();
                 assert_eq!((ww, d.index()), (w, s));

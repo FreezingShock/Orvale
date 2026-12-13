@@ -68,6 +68,18 @@ pub(crate) struct Globals {
     pub(crate) occ: [[u32; 4]; crate::light_grid::WORDS],
     /// xyz: the block at the corner of `occ`. w unused.
     pub(crate) grid: [f32; 4],
+    /// Wind: direction x and z, strength, the wind's clock in seconds (`wind.rs`).
+    pub(crate) wind: [f32; 4],
+    /// Four bending bodies (feet xyz and radius, radius 0 for none), then the leaf shake (xyz, strength).
+    pub(crate) touch: [[f32; 4]; crate::wind::PUSHERS + 1],
+    /// The weather (app/weather.rs): x rain, y snow, z overcast, w how wet the open ground is.
+    pub(crate) weather: [f32; 4],
+    /// x rainbow, y snow settled on tops, z lightning flash, w storm.
+    pub(crate) wx: [f32; 4],
+    /// The rain height grid's corner (x, z), its side, and w 1 once packed. See `rain_grid`.
+    pub(crate) rain_grid: [f32; 4],
+    /// Each column's rain top, two 16-bit heights to a `u32`. See `rain_grid::RainGrid::packed`.
+    pub(crate) rain_top: [[u32; 4]; crate::rain_grid::WORDS],
 }
 
 /// The shared atmosphere (globals, sky, light, fog) goes in front of every world shader: WGSL has no include.
@@ -303,8 +315,10 @@ pub(crate) struct Gpu {
     /// Leaves: the same vertices, with holes cut by `fs_leaf`. Drawn after the opaque world.
     pub(crate) leaf_pipeline: wgpu::RenderPipeline,
     pub(crate) sky_pipeline: wgpu::RenderPipeline,
-    /// Falling snow over the world in winter, alpha blended after the water.
+    /// Falling rain and snow (rain.wgsl), one quad per rain-grid column, alpha blended after the water.
     pub(crate) snow_pipeline: wgpu::RenderPipeline,
+    /// Anything is falling this frame, so the weather pass draws.
+    pub(crate) weather_falling: bool,
     pub(crate) globals: wgpu::Buffer,
     pub(crate) bind: wgpu::BindGroup,
     pub(crate) shadow_view: wgpu::TextureView,
@@ -317,7 +331,7 @@ pub(crate) struct Gpu {
     pub(crate) cull_mode: gpu_cull::Mode,
     /// Draw calls issued for the last frame.
     pub(crate) calls: u32,
-    /// GPU pass timings, from TERRANE_GPU_TIME. None when off or unsupported.
+    /// GPU pass timings. None unless TERRANE_GPU_TIME is `f3` or `1` and the adapter has timestamp queries. Records only while armed.
     pub(crate) timer: Option<gpu_time::GpuTimer>,
     /// Milliseconds of the last draw spent waiting for the display and submitting (acquire, submit, present).
     pub(crate) waits: [f32; 3],
@@ -333,6 +347,8 @@ pub(crate) struct Gpu {
     pub(crate) water: water::Renderer,
     /// Screen-space god rays, added over the frame after the water (godrays.rs).
     pub(crate) godrays: crate::godrays::Pass,
+    /// Half-resolution sky (sky_half.rs), when `TERRANE_SKY_HALF` is on. `None` keeps the full-resolution sky pass.
+    pub(crate) sky_half: Option<crate::sky_half::Pass>,
     /// Figures, particles and the HUD's flat shapes, drawn after the water (see `actor.rs`).
     pub(crate) actors: crate::actor::Renderer,
     /// The egui layer for the pause menu, drawn over the world.
@@ -347,8 +363,10 @@ pub(crate) struct Gpu {
     pub(crate) ring: ring::Reveal,
     /// The snapped shadow box the depth map was last drawn for. None means it must be drawn again.
     pub(crate) shadow_key: Option<[i32; 3]>,
-    /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves.
+    /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves inside the sun's box.
     pub(crate) shadow_dirty: bool,
+    /// The sun matrix the depth map was last drawn with, so a chunk outside that box does not force a redraw.
+    pub(crate) shadow_light: Option<glam::Mat4>,
     /// The ring footprints for the crossfade, from the last `Msg::Rings`. See `pack_rings`.
     pub(crate) rings: [[f32; 4]; RING_SLOTS * 2],
     /// The target outline: a 2 px cream line drawn as quads, with a dark halo under it, both after the water. The
@@ -375,6 +393,7 @@ impl Gpu {
     /// Moves the pool on. `held` is true while the spawn is still loading, so a switch's reveal waits for it.
     pub(crate) fn advance_pool(&mut self, dt: f32, held: bool) {
         self.pool.advance_held(&self.queue, dt, held);
+        self.pool.maintain(&self.device, &self.queue);
     }
 
     /// Forget every chunk on screen, used when the seed changes.
@@ -385,6 +404,22 @@ impl Gpu {
         self.props.clear();
         self.sea_props.clear();
         self.shadow_dirty = true;
+    }
+
+    /// A level 0 or 1 chunk arrived or left. The depth map needs a redraw only if that chunk lies in the box it was
+    /// last drawn for: a chunk outside draws nothing into it. If the box moves later, the key changes and the map is
+    /// drawn again anyway, so the picture is the same as redrawing every time (TERRANE_SHADOW_ALWAYS=1 restores that).
+    pub(crate) fn shadow_caster_changed(&mut self, p: terrane_core::ChunkPos) {
+        if p.lod > 1 {
+            return;
+        }
+        static ALWAYS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let always =
+            *ALWAYS.get_or_init(|| std::env::var("TERRANE_SHADOW_ALWAYS").as_deref() == Ok("1"));
+        match self.shadow_light {
+            Some(m) if !always && !shadow::chunk_in_light(&m, &p) => {}
+            _ => self.shadow_dirty = true,
+        }
     }
 
     /// Turn vsync on or off. Reconfigures the surface only when the mode actually changes.
@@ -536,7 +571,11 @@ impl Gpu {
         self.config.height = h;
         self.surface.configure(&self.device, &self.config);
         self.depth = make_depth(&self.device, &self.config);
-        self.godrays.set_depth(&self.device, &self.depth);
+        self.godrays.set_depth(&self.device, &self.depth, w, h);
+        self.water.resize(&self.device, &self.depth, w, h);
+        if let Some(sky) = self.sky_half.as_mut() {
+            sky.set_target(&self.device, &self.depth, w, h);
+        }
     }
 }
 

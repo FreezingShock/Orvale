@@ -12,6 +12,11 @@
 use terrane_core::block::Block as B;
 
 /// West edge of the first slot.
+/// Whether the button pad is in the world. Parked (Nathan, 13 Dec 2026): the pad is off until the buttons come back
+/// as part of gameplay. Off, the pad draws nothing, paves nothing and answers no clicks or steps; the code stays so it
+/// can return by flipping this one flag.
+pub const ENABLED: bool = false;
+
 pub const X0: i32 = 15;
 /// Slot width and the step between slots (3 wide, 1 gap).
 pub const SLOT_W: i32 = 3;
@@ -59,7 +64,7 @@ pub fn plate_centre(i: usize) -> [f32; 3] {
 
 /// The pad's ground block at a column, or None off the pad. Plates are marked in the paving by a marble rim.
 pub fn ground(dx: i32, dz: i32) -> Option<B> {
-    if !(PAD_X.0..=PAD_X.1).contains(&dx) || !(PAD_Z.0..=PAD_Z.1).contains(&dz) {
+    if !ENABLED || !(PAD_X.0..=PAD_X.1).contains(&dx) || !(PAD_Z.0..=PAD_Z.1).contains(&dz) {
         return None;
     }
     // The rim reads as the plaza's own edging: solid marble at the far end, and on the long sides marble in
@@ -81,7 +86,7 @@ pub fn ground(dx: i32, dz: i32) -> Option<B> {
 /// The feet count from just above the plate's top (a jump off it stops the presses) to the paving under it.
 pub fn standing(feet: [f32; 3]) -> Option<usize> {
     let [x, y, z] = feet;
-    if !(0.9..=1.35).contains(&y) {
+    if !ENABLED || !(0.9..=1.35).contains(&y) {
         return None;
     }
     let (cx, cz) = (x.floor() as i32, z.floor() as i32);
@@ -102,6 +107,9 @@ pub fn hit_box(i: usize) -> ([f32; 3], [f32; 3]) {
 
 /// The button a ray hits first within `max` blocks, and the distance. `eye` is an offset from spawn.
 pub fn aimed(eye: [f32; 3], dir: [f32; 3], max: f32) -> Option<(usize, f32)> {
+    if !ENABLED {
+        return None;
+    }
     let mut best: Option<(usize, f32)> = None;
     for i in 0..super::BASE.len() {
         let (lo, hi) = hit_box(i);
@@ -155,6 +163,9 @@ mod tests {
 
     #[test]
     fn standing_on_each_plate() {
+        if !ENABLED {
+            return; // the pad is parked
+        }
         for i in 0..6 {
             let p = plate_centre(i);
             assert_eq!(standing([p[0], 1.0, p[2]]), Some(i));
@@ -174,6 +185,9 @@ mod tests {
 
     #[test]
     fn looking_at_a_button_aims_it() {
+        if !ENABLED {
+            return; // the pad is parked
+        }
         let c = model_centre(2);
         let eye = [c[0], 2.6, 9.0];
         let d = [0.0, -0.1, -1.0];
@@ -197,6 +211,9 @@ mod tests {
 
     #[test]
     fn the_pad_has_no_solid_blocks_in_the_way() {
+        if !ENABLED {
+            return; // the pad is parked
+        }
         for i in 0..6 {
             let x = slot_x(i);
             for dz in PLATE_Z.0..=PLATE_Z.1 {

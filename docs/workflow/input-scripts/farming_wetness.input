@@ -1,3 +1,4 @@
+# env: TERRANE_FARM_LAB=1
 # Farming follow-up: wetness spreads from the lab's water pool across the dry row at z = -6, tile by tile, and the dry
 # row at z = +6 (out of the pool's reach) reverts to dirt after about a minute.
 # Run on the farm lab: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_FARM_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7

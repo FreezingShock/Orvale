@@ -1,0 +1,33 @@
+# Pack header crafting button (10 Dec): the anvil sits on the face buttons' square left of them, warms on hover with a
+# tooltip, and a click opens the crafting window (gold bar under it); a second click closes it. Window 1280x720.
+# Gear well check: the gear, equipment and crafting groups sit centred in their well (see the shot).
+wait_ms 3000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 2500
+key tap KeyE
+wait 20
+expect pack open
+shot craft_btn_rest
+mouse move 755 88
+wait 4
+mouse move 755 88
+wait 12
+shot craft_btn_hover
+mouse down left
+mouse up left
+wait 15
+shot craft_btn_open
+mouse move 755 88
+wait 3
+mouse down left
+mouse up left
+wait 15
+shot craft_btn_closed
+key tap Escape
+wait 8
+expect pack closed
+log done
+quit

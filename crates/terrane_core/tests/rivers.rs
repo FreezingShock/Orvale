@@ -1,13 +1,7 @@
 //! Rivers and lakes above the sea: each holds its own flat water level, the water stays inside its banks, a river
-//! steps down in short falls of at most `WATER_STEP` blocks, and the falls are flowing water.
+//! steps down in falls of at most `MAX_FALL` blocks, and the falls are flowing water.
 use std::sync::Arc;
-use terrane_core::{
-    block,
-    gen::Generator,
-    plan::WorldPlan,
-    terrain::{Surface, WATER_STEP},
-    ChunkPos, CS, SEA,
-};
+use terrane_core::{block, gen::Generator, plan::WorldPlan, terrain::Surface, ChunkPos, CS};
 
 const SEEDS: [u64; 3] = [7, 2026, 1];
 
@@ -30,22 +24,24 @@ fn wet(s: &Surface) -> bool {
     (s.h.floor() as i32) < s.water
 }
 
+/// The tallest step from a river's water to the column beside it.
+const MAX_FALL: f32 = 8.0;
+
 #[test]
 fn water_stays_in_its_banks_and_steps_down_in_short_falls() {
     for seed in SEEDS {
         let g = generator(seed);
         let n = 640;
         let s = surfaces(&g, -320, -320, n);
-        let (mut above_sea, mut falls) = (0, 0);
+        // Rivers that reach the sea settle to its level, so the count is every wet column, not only those above it.
+        let (mut wet_cols, mut falls) = (0, 0);
         for k in 1..n - 1 {
             for i in 1..n - 1 {
                 let c = s[(k * n + i) as usize];
                 if !wet(&c) {
                     continue;
                 }
-                if c.water > SEA {
-                    above_sea += 1;
-                }
+                wet_cols += 1;
                 for (di, dk) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                     let o = s[((k + dk) * n + i + di) as usize];
                     // The block beside the water's top is ground, water as high, or (at a fall) water a step lower.
@@ -54,8 +50,10 @@ fn water_stays_in_its_banks_and_steps_down_in_short_falls() {
                         continue;
                     }
                     let drop = c.water - beside;
+                    // A steep stretch comes down in falls of up to `FALL_STEP` (rounded to whole water steps), the
+                    // tallest `gen::add_falls` draws as flowing water (8).
                     assert!(
-                        drop as f32 <= WATER_STEP,
+                        drop as f32 <= MAX_FALL,
                         "seed {seed}: water at ({}, {}) stands {drop} blocks over the column beside it",
                         i - 320,
                         k - 320
@@ -64,14 +62,11 @@ fn water_stays_in_its_banks_and_steps_down_in_short_falls() {
                 }
             }
         }
-        assert!(
-            above_sea > 500,
-            "seed {seed}: only {above_sea} wet columns above the sea"
-        );
+        assert!(wet_cols > 500, "seed {seed}: only {wet_cols} wet columns");
         // A fall is a short stretch across a river; most of the water has none.
         assert!(
-            falls * 10 < above_sea,
-            "seed {seed}: {falls} fall faces for {above_sea} wet columns above the sea"
+            falls * 10 < wet_cols,
+            "seed {seed}: {falls} fall faces for {wet_cols} wet columns"
         );
     }
 }

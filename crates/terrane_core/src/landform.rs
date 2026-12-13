@@ -296,6 +296,16 @@ pub struct RiverCut {
     /// The water level (a height in blocks) at the nearest point of the middle line, so it is the same right across
     /// the channel and only changes along the river's course, never rising downstream.
     pub level: f32,
+    /// The water level a few blocks upstream (`rivernet::Near::lip`): the banks and levees stand over it, so beside a
+    /// fall the lower pool's banks still hold the upper pool's water.
+    pub lip: f32,
+    /// How near the middle line the column is across the channel: 1 on it, 0 at the channel's edge and beyond, on a
+    /// round curve, so the bed is a trough deepest in the middle instead of a flat trench.
+    pub mid: f32,
+    /// The bed's depth along the course, as a multiple: pools (over 1) and riffles (under 1) take turns down the river.
+    pub pool: f32,
+    /// Lumps of the bed, -0.5 to 0.5 blocks: stones and hollows, strongest in the middle.
+    pub rough: f32,
 }
 
 impl RiverCut {
@@ -306,6 +316,10 @@ impl RiverCut {
         valley: 1.0,
         great: false,
         level: SEA_F,
+        lip: SEA_F,
+        mid: 0.0,
+        pool: 1.0,
+        rough: 0.0,
     };
     /// Whether a river is near enough to shape this column at all.
     pub fn present(&self) -> bool {
@@ -340,19 +354,71 @@ fn river_warp(seed: u64, x: f32, z: f32) -> (f32, f32) {
     )
 }
 
+/// Width of the old valley shoulder in the mountains, where the graded valley takes over (`carve_one`).
+const MOUNTAIN_SHOULDER: f32 = 4.0;
+
+/// How far past a channel's edge the current fades out, in blocks (`river_flow`).
+pub const FLOW_FADE: f32 = 6.0;
+
+/// Which way river water runs at (x, z), and how strongly: a unit vector in x and z, downstream, and a strength that
+/// is 1 on the channel and fades to 0 at `FLOW_FADE` blocks past its edge, so the current eases out into a lake or the
+/// sea instead of stopping at a line. The larger river first. None away from rivers. Read by the renderer to move the
+/// water's surface with the current.
+pub fn river_flow(seed: u64, x: f32, z: f32) -> Option<(f32, f32, f32)> {
+    let (wx, wz) = river_warp(seed, x, z);
+    crate::rivernet::nearest(seed, wx, wz)
+        .into_iter()
+        .flatten()
+        .find(|n| n.d < n.half + FLOW_FADE)
+        .map(|n| {
+            (
+                n.dir.0,
+                n.dir.1,
+                smoothstep(n.half + FLOW_FADE, n.half, n.d),
+            )
+        })
+}
+
 /// Rivers at (x, z), from the drainage network (`rivernet`): streams run down from the hills, join at angles into
 /// larger rivers, and reach the sea or a lake. Each river is a channel cut under its own water level, which steps
 /// down along the course and never rises. A valley slopes down to it from either side.
 pub fn river(seed: u64, x: f32, z: f32) -> Rivers {
+    river_under(seed, x, z, f32::MAX)
+}
+
+/// Half-width of a channel where it runs down a valley side to a lower valley's floor (`river_under`).
+const CASCADE_HALF: f32 = 1.0;
+
+/// Whether a channel's water is capped at the valley floor under it (`river_under`). `TERRANE_RIVER_CAP=off` keeps
+/// the old levels (for A/B checks). Read once.
+fn shapes_capped() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_RIVER_CAP").is_none_or(|v| v != "off"))
+}
+
+/// `river`, with the valley floor only looked for under `cap` (`f32::MAX` in `Rivers::1` where none comes under it).
+/// The land at height `h` only changes where the floor is under `h + VALLEY_ROUND`, so `shape` passes that and the
+/// segments that cannot carve this column are skipped. `f32::NEG_INFINITY` skips the floor: the cuts alone.
+pub fn river_under(seed: u64, x: f32, z: f32, cap: f32) -> Rivers {
     let (wx, wz) = river_warp(seed, x, z);
-    let mut out = Rivers([RiverCut::NONE; 2]);
-    for (slot, near) in crate::rivernet::nearest(seed, wx, wz)
-        .into_iter()
-        .enumerate()
-    {
-        let Some(n) = near else { continue };
-        if n.d > n.half * 5.0 + n.valley * VALLEY_WIDEN {
-            continue;
+    let (near, floor) = crate::rivernet::sample(seed, wx, wz, cap);
+    let mut out = Rivers([RiverCut::NONE; 2], floor);
+    for (slot, near) in near.into_iter().enumerate() {
+        let Some(mut n) = near else { continue };
+        // Water never stands over a lower valley's floor: where another river's valley has cut the land under this
+        // channel, the channel's water comes down to that floor and runs down the valley side in small steps, instead
+        // of standing in a tall column held up by stone banks (the "rock walls and huge falls" of 13 Dec 2026).
+        if floor < f32::MAX && shapes_capped() {
+            let top = floor - BANK;
+            // Coming down a valley side, the water runs as a narrow creek of small cascades, not a full-width
+            // staircase of terraces.
+            let drop = n.level - top;
+            if drop > 0.0 {
+                let w = smoothstep(0.0, 1.5, drop);
+                n.half = n.half.min(n.half + (CASCADE_HALF - n.half) * w);
+            }
+            n.level = n.level.min(top);
+            n.lip = n.lip.min(top);
         }
         out.0[slot] = RiverCut {
             depth: n.depth,
@@ -361,15 +427,36 @@ pub fn river(seed: u64, x: f32, z: f32) -> Rivers {
             valley: n.valley,
             great: slot == 0,
             level: n.level,
+            lip: n.lip,
+            mid: 1.0 - (n.d / (n.half + 1.0)).clamp(0.0, 1.0).powi(2),
+            // Pools and riffles about five channel widths apart (a natural river's spacing), from a noise on the
+            // ground so both banks and every chunk agree.
+            pool: {
+                let f = 0.1 / (n.half + 2.0);
+                0.75 + 0.6 * value(seed ^ salt::RIVER_POOL, x * f, z * f)
+            },
+            rough: value(seed ^ salt::RIVER_ROUGH, x * 0.3, z * 0.3) - 0.5,
         };
     }
     out
 }
 
-/// Both river classes' cuts at one column. Each class carves on its own and the lower ground wins, so where a
-/// stream meets a great river the two valleys merge without a seam.
+/// Both river classes' cuts at one column, and the valley floor every river and gully carves the land down to
+/// (`f32::MAX` where none reaches). Each class carves on its own and the lower ground wins, so where a stream meets a
+/// great river the two valleys merge without a seam.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rivers(pub [RiverCut; 2]);
+pub struct Rivers(pub [RiverCut; 2], pub f32);
+
+/// The land carved down to a valley floor (`Rivers::1`): the lower of the two, rounded off over `VALLEY_ROUND` blocks
+/// where the wall meets the land above, so the top of a valley side is a soft edge, not a crease. Never raises ground.
+pub fn carve_valley(h: f32, floor: f32) -> f32 {
+    let r = crate::rivernet::VALLEY_ROUND;
+    let gap = (h - floor).abs();
+    if gap >= r {
+        return h.min(floor);
+    }
+    h.min(floor) - (r - gap).powi(2) / (4.0 * r)
+}
 
 impl Rivers {
     /// How strongly any river shapes this column, 0..=1.
@@ -388,17 +475,15 @@ impl Rivers {
 /// How far a river's carve reaches into mountain country. `mountains` is the smooth mountain mask (0 in the
 /// lowland and hills, 1 in the ranges). It is a broad field, not the local height, so the fade never makes a cliff:
 /// a stream thins to a spring and then a dry gully as the ranges begin, and a great river runs a little farther in.
-fn reach(mountains: f32, great: bool) -> f32 {
-    if great {
-        1.0 - smoothstep(0.35, 0.85, mountains)
-    } else {
-        1.0 - smoothstep(0.15, 0.6, mountains)
-    }
+fn reach(_mountains: f32, _great: bool) -> f32 {
+    // Rivers run on up into the ranges (12 Dec 2026): their valleys there are the drainage network's own, carved down
+    // to a graded bed (`rivernet::graded_level`), so there is no fade.
+    1.0
 }
 
 /// Rivers only change ground between these heights (blocks relative to the sea), so the caller can skip the
 /// river fields everywhere else: the deep sea and the high peaks.
-pub const RIVER_SPAN: (f32, f32) = (-8.0, 140.0);
+pub const RIVER_SPAN: (f32, f32) = (-8.0, 260.0);
 /// How high a river's banks stand over its water, in blocks.
 pub const BANK: f32 = 1.5;
 
@@ -423,25 +508,47 @@ pub fn carve_river(h: f32, rivers: Rivers, mountains: f32, fade: f32) -> f32 {
 fn carve_one(h: f32, cut: RiverCut, mountains: f32, fade: f32) -> f32 {
     let level = cut.level;
     let top = crate::terrain::water_top(level);
+    let lip_top = crate::terrain::water_top(cut.lip.max(level));
     let a = h - level;
     let valley = cut.valley * (1.0 + a.max(0.0) / 20.0).min(VALLEY_WIDEN);
+    // In the mountains the graded valley (`carve_valley`) shapes the valley sides, so this older shoulder keeps only a
+    // narrow bank there: both together left a wide second slope the coarse levels could not follow (LOD seams).
+    let valley = if crate::terrain::valleys_on() {
+        let narrow = valley.min(MOUNTAIN_SHOULDER);
+        narrow + (valley - narrow) * (1.0 - smoothstep(0.2, 0.6, mountains))
+    } else {
+        valley
+    };
     let s = shoulder(cut.past, valley);
     let r = reach(mountains, cut.great) * fade;
     // 0.97 at the channel's edge: the bank is a step of a block or two and the valley floor lies low beside it.
+    // The banks of the channel itself follow its own water; the lip (the water just upstream, over a fall) only
+    // lifts the levee beside it (`levee`), so a channel's bed always lies under its own water.
     let bank = level + BANK;
     let floor = h + (bank - h) * (0.97 * s * s * r);
-    // Half a block under the top block's middle, so even the shallowest ford holds a block of water.
-    let bed = top as f32 + 0.5 - cut.depth;
+    // The bed is a trough: shallow at the banks, deepest along the middle line (a stream's middle holds two blocks of
+    // water, a great river's six or seven), deeper in the pools and shallower over the riffles, with lumps of stone
+    // and hollows in the middle. Never higher than a fifth of a block under the water's top block, so even the
+    // shallowest edge holds a block of water.
+    let deep = cut.depth * (0.7 + 0.9 * cut.mid) * cut.pool + 0.6 * cut.mid;
+    let bed = (top as f32 + 0.5 - deep + 0.9 * cut.rough * cut.mid).min(top as f32 - 0.2);
     let carved = floor + (bed - floor) * (cut.channel * r);
     // The bank may rise over the old ground up to a block over the water, never more.
-    carved.min(h.max(top as f32 + 1.2))
+    carved.min(h.max(lip_top as f32 + 1.2))
 }
 
 /// The levee: just outside a channel (where no water stands) the ground rises to a block over the river's water, so
 /// a river held above a hollow never spills into it.
+///
+/// A river at the sea's level needs none: the only ground under its water there is the sea's own bed, which holds the
+/// same water. A levee there stood as a thin dry strip between the river and the sea, with foam on both sides.
 fn levee(g: f32, cut: &RiverCut) -> f32 {
+    let top_block = crate::terrain::water_top(cut.lip.max(cut.level));
+    if top_block <= crate::SEA {
+        return g;
+    }
     let lift = smoothstep(6.0, 2.5, cut.past);
-    let top = crate::terrain::water_top(cut.level) as f32 + 1.2;
+    let top = top_block as f32 + 1.2;
     g + (top - g).max(0.0) * lift
 }
 
@@ -449,6 +556,32 @@ fn levee(g: f32, cut: &RiverCut) -> f32 {
 mod tests {
     use super::*;
     use crate::SEA;
+
+    #[test]
+    fn a_river_at_the_sea_level_raises_no_levee_but_a_higher_one_does() {
+        // Just outside the channel, over ground a block and a half under the sea (the sea's own bed).
+        let at_sea = RiverCut {
+            depth: 2.0,
+            past: 3.0,
+            valley: 30.0,
+            level: SEA as f32,
+            ..RiverCut::NONE
+        };
+        let bed = SEA as f32 - 1.5;
+        assert_eq!(
+            levee(bed, &at_sea),
+            bed,
+            "no dry strip between a sea-level river and the sea"
+        );
+        let above = RiverCut {
+            level: SEA as f32 + 4.0,
+            ..at_sea
+        };
+        assert!(
+            levee(bed, &above) > bed,
+            "a river held over a hollow still gets its bank"
+        );
+    }
 
     #[test]
     fn terraces_keep_the_order_of_heights() {

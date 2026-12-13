@@ -1,4 +1,4 @@
-//! Small icons drawn from shapes on a 12 by 12 grid, the same each time: a flame and the inventory's bag.
+//! Small icons drawn from shapes on a 12 by 12 grid, the same each time: a flame, the inventory's bag and the creative grid.
 //! The HUD's buttons use them at 3 points a cell; the Pack's header uses them larger.
 use egui::{Painter, Pos2, Rect, Vec2};
 
@@ -88,6 +88,45 @@ pub fn bag(p: &Painter, at: Pos2, px: f32) {
             [0x5E, 0x3A, 0x28]
         } else {
             [0x8A, 0x5A, 0x3C]
+        }
+    };
+    pixel_icon(p, at, 12, px, inside, fill, SHADE);
+}
+
+/// The creative grid's icon: four blocks of colour in a square, a catalogue of every item, generated from shapes on a
+/// 12 by 12 grid. A spark of light sits on the top-left block.
+pub fn creative(p: &Painter, at: Pos2, px: f32) {
+    let span = |v: f32| (1.0..=5.6).contains(&v) || (6.4..=11.0).contains(&v);
+    let inside = |x: f32, y: f32| span(x) && span(y);
+    let fill = |x: f32, y: f32| {
+        if (2.0..3.0).contains(&x) && (2.0..3.0).contains(&y) {
+            return GLOW;
+        }
+        match (x < 6.0, y < 6.0) {
+            (true, true) => EMBER,
+            (false, true) => [0x7F, 0xB8, 0xE0],
+            (true, false) => [0x9C, 0xC2, 0x7E],
+            (false, false) => [0xC4, 0x9A, 0xE0],
+        }
+    };
+    pixel_icon(p, at, 12, px, inside, fill, SHADE);
+}
+
+/// The enchanting table's icon: a four-point spark in violet and rose with a pale core, on a 12 by 12 grid.
+pub fn spark(p: &Painter, at: Pos2, px: f32) {
+    let inside = |x: f32, y: f32| {
+        let (dx, dy) = ((x - 6.0).abs(), (y - 6.0).abs());
+        // A four-point star: long thin arms along the axes, a round centre.
+        dx.powf(0.55) + dy.powf(0.55) <= 2.5
+    };
+    let fill = |x: f32, y: f32| {
+        let d = ((x - 6.0).powi(2) + (y - 6.0).powi(2)).sqrt();
+        if d < 1.3 {
+            GLOW
+        } else if d < 3.2 {
+            [0xE8, 0x9C, 0xD8]
+        } else {
+            [0xA0, 0x78, 0xE0]
         }
     };
     pixel_icon(p, at, 12, px, inside, fill, SHADE);

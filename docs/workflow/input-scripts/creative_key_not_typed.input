@@ -1,0 +1,42 @@
+# Creative window: the Pack key (E) that opens it, or closes it with an empty search, is not typed into the search;
+# with text in the search, E is typed (it does not close the window). 10 Dec. Window at 1280x720 in the 1280x800 screen.
+# Needs `cheats = true` in the settings file for /gamemode.
+# Bug this catches: the opening E leaves an "e" in the search box, or E with text in the search closes the window.
+# Limit: scripted keys skip egui (see docs/workflow/scripted-input.md), so the typed-letter leak itself is covered by
+# the unit test `pack_key_press` and a real key press; this run checks the state the keys reach.
+wait_ms 3000
+mouse move 640 466
+wait 4
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 2500
+chat open
+chat type /gamemode creative
+chat send
+wait 10
+key tap KeyE
+wait 8
+expect pack open
+expect creative search
+menu type stone
+wait 8
+expect creative search stone
+shot creative_typed_stone
+key tap KeyE
+wait 8
+expect pack open
+expect creative search stone
+key tap Escape
+wait 8
+expect pack closed
+key tap KeyE
+wait 8
+expect pack open
+expect creative search
+key tap KeyE
+wait 8
+expect pack closed
+log done
+quit

@@ -5,10 +5,10 @@
 use crate::player::{is_solid, Blocks};
 
 /// Distance from the pivot, in blocks, standing and at full speed.
-pub const DISTANCE: f32 = 4.2;
-pub const DISTANCE_FAST: f32 = 5.0;
-/// How far right of the pivot the camera sits (over the shoulder), in blocks.
-pub const SHOULDER: f32 = 0.55;
+pub const DISTANCE: f32 = 4.0;
+pub const DISTANCE_FAST: f32 = 4.0;
+/// How far right of the pivot the camera sits. Minecraft keeps the camera on the centre line, so 0.
+pub const SHOULDER: f32 = 0.0;
 /// The camera keeps this far from any block, in blocks.
 const CLEARANCE: f32 = 0.22;
 /// How quickly the camera eases back out after a block stopped pulling it in, per second.
@@ -119,7 +119,7 @@ impl Orbit {
 }
 
 /// How far from `from` along unit `dir` the camera can go, up to `max`, keeping `CLEARANCE` from blocks.
-fn clear_distance(blocks: &mut impl Blocks, from: [f32; 3], dir: [f32; 3], max: f32) -> f32 {
+pub fn clear_distance(blocks: &mut impl Blocks, from: [f32; 3], dir: [f32; 3], max: f32) -> f32 {
     let step = 0.05;
     let mut d = 0.0;
     while d < max {

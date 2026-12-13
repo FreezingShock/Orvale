@@ -17,3 +17,26 @@ rules are in `PITFALLS.md`. How the code works: `docs/kb/game/items-recipes-loot
 - **Scripted scroll must reach egui.** Act::Scroll only called on_scroll, which returns early while a menu is open, so wheel scrolling in menus could not be scripted or seen in captures. Instead: Use the script's scroll step (now injects egui::Event::MouseWheel via Ui::inject_wheel) and capture after it.
 
 - **Early return skips the new art path.** Leaf blocks returned a solid box before the textured-block path in item_look cube_pieces, so the leaf art never reached icons or the hand (PR #726). Instead: Before adding an art path, read the early returns above it in that function and in its caller, and capture a block of each material.
+
+- **Two recipes with the same ingredients can never both be made.** The grid is shapeless, so the wood sword and the wood shovel (and every pickaxe and hoe) took the same kinds and counts, and the grid always picked one (10 Dec). Instead: give each recipe its own set; `no_two_recipes_take_the_same_ingredients` guards it.
+- **An ore block is not a drop.** Iron tools asked for `iron_ore`, but breaking ore gives bars, so nothing could make them, and the source line hid it (10 Dec). Instead: name what `loot.rs` gives (`orvale:iron_bars`), and check the key against `ORES` before using an ore in a recipe.
+
+- **A second way to a piece of gear.** recipe::craft built gear from the item's own recipe and ignored the recipe it was given, so a wood axe from birch took oak logs; the inventory fuzz caught it (10 Dec, #883). Instead: Craft from recipe.ingredients for every Makes; add a test that crafts each alternate recipe from a bag holding only its own ingredients.
+
+- **Stair branch merged a stale main and conflicted again.** Merging an old origin/main into the stair branch conflicted in blocks.rs after #757 had landed, so the merge was redone against the new main. Instead: Fetch origin/main right before a merge and push. If main moved mid-merge, abort and redo the merge, reapplying the branch's table additions to main's copy of the file.
+
+## Block table (moved from PITFALLS.md, 11 Dec 2026, audit phase 5a)
+
+- **The block table is append-only.** Terrain, doors, stairs and the glass pane each landed mid-table or after another
+  section's id and forced a renumber or a merge conflict. Append a new section after every section already on `main`, in
+  its own const block. Merge `main` right before you open the PR, and check digests for seeds 7, 2026 and 1.
+- **Growing the table breaks hard-coded sizes.** The u16 change left the registry, the ids test and two asserts at 256;
+  adding eight ids broke a `[&str; 72]` in `crates/orvale_core/src/ids.rs`, seen only in the no-ALSA app build. Grep for the old count
+  and "one byte", then build every crate that reads the table (`orvale_core`, and `terrane_app --no-default-features`).
+- **Tests that name the last block or count a family break when it grows.** Adding a block after the stairs broke three
+  tests; five stair materials broke the sprite count with a bare number. Give a new block a named offset in the test, assert
+  the last block by name, and add the per-member count with a comment.
+- **A const base lookup must cover every table.** `base_def` searched only `BASE_DEFS` and `WOOD_DEFS`, so a stair on a
+  terrain block would panic at build time. Add each new table to every lookup the build reads.
+- **The aim name is the drop name.** `profile.block_name` maps every stair state to its drop, so an upside-down stair looked
+  like the bottom one. Check with `blocks::def(id).name`; use the drop name only for hardness and drops.

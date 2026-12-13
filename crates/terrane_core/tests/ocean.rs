@@ -208,8 +208,11 @@ fn shore_is_beach_then_land() {
                 }
                 // Land in the first three blocks above the sea is beach on the coast, and sand lines the water edge.
                 // A river bank is low too, but cut from higher ground, so it keeps the country's biome (7 Dec 2026).
+                // Beach is the strip within about six blocks of the real ocean (10 Dec 2026): low ground farther out is
+                // the land biome, even at the sea's level.
                 let coast = terrane_core::terrain::coarse_height(seed, x as f32, z as f32)
-                    < (SEA + 4) as f32;
+                    < (SEA + 4) as f32
+                    && terrane_core::terrain::near_ocean(seed, x as f32, z as f32);
                 if is_land(h) && h <= SEA + 2 && coast {
                     assert_eq!(
                         grid.biome[j * grid.n + i],
@@ -288,9 +291,12 @@ fn island_ground_has_gentle_slopes() {
                     terrane_core::terrain::river_strength(seed, x as f32, z as f32) > 0.2
                         || terrane_core::landform::lake_strength(seed, x as f32, z as f32) > 0.0
                 };
+                // Under the sea the floor shelves off steeply on purpose (`terrain::sea_drop`, 12 Dec 2026): a drop
+                // of up to 3 blocks per block there is the shelf edge, more is a wall.
+                let per_block = if a.min(b) >= SEA - 1 { 1.5 } else { 3.0 };
                 if a.min(b) >= SEA - 6 && a.max(b) < SEA + 8 && !river(x) && !river(x + grid.step) {
                     assert!(
-                        (a - b).abs() as f32 <= 1.5 * grid.step as f32,
+                        (a - b).abs() as f32 <= per_block * grid.step as f32,
                         "seed {seed} at ({x}, {z}): step of {} blocks in 4 is a cliff",
                         (a - b).abs()
                     );
@@ -347,9 +353,15 @@ fn chunk_borders_are_continuous() {
                     let (bx, bz) = ((ox + CS as i32) as f32, (oz + k as i32) as f32);
                     let river = terrane_core::terrain::river_strength(seed, bx, bz) > 0.2
                         || terrane_core::terrain::river_strength(seed, bx - 1.0, bz) > 0.2;
+                    // Under the sea the shelf edge drops up to 3 blocks per block (`terrain::sea_drop`).
+                    let most = if edge.height.min(next.height) >= SEA - 1 {
+                        4
+                    } else {
+                        6
+                    };
                     if edge.height < SEA + 8 && next.height < SEA + 8 && !river {
                         assert!(
-                            (edge.height - next.height).abs() <= 4,
+                            (edge.height - next.height).abs() <= most,
                             "seed {seed}: seam jump of {} at chunk ({cx}, {cz})",
                             (edge.height - next.height).abs()
                         );

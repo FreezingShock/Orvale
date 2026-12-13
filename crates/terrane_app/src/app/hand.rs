@@ -14,7 +14,7 @@
 //! Held items: the selected hotbar stack hangs from the fist (`arm_matrix` with `hud::model::draw_held`).
 
 use glam::{Mat4, Vec3, Vec4};
-use orvale_core::character::{dwarf, Kind};
+use orvale_core::character::{dwarf_base, Kind};
 use terrane_core::anim::ARM_R;
 use terrane_core::player::SPRINT_SPEED;
 
@@ -59,6 +59,9 @@ pub(crate) struct Hand {
     time: f32,
     /// The view copy of each dwarf's arm, meshed once.
     arms: Vec<(Kind, Model)>,
+    /// A keyed move on the bare arm (a jab), in view terms: set each frame while the hand is empty. A held item takes
+    /// the move itself (`hud::model::draw_held`), so this stays at rest then.
+    pub(crate) beat: terrane_core::moves::Beat,
 }
 
 impl Hand {
@@ -72,8 +75,9 @@ impl Hand {
             time: 0.0,
             arms: Kind::ALL
                 .iter()
-                .map(|&k| (k, Model::new(&dwarf(k), &[])))
+                .map(|&k| (k, Model::new(&dwarf_base(k), &[])))
                 .collect(),
+            beat: terrane_core::moves::REST,
         }
     }
 
@@ -224,7 +228,12 @@ impl Hand {
         // The model's shoulder pivot goes to the origin, is scaled to blocks (with the view scale) and turned by
         // `hold`, then the turn and the shoulder's place apply.
         let pivot = model.pivot(ARM_R);
-        Mat4::from_translation(shoulder + lift + sway + bob)
+        let [pitch, yaw, roll_k] = self.beat.view_rot;
+        let keyed = Mat4::from_rotation_y(-yaw)
+            * Mat4::from_rotation_x(pitch * 0.5)
+            * Mat4::from_rotation_z(roll_k);
+        Mat4::from_translation(shoulder + lift + sway + bob + Vec3::from_array(self.beat.view_pos))
+            * keyed
             * turn
             * hold()
             * Mat4::from_scale(Vec3::splat(model.unit()))
@@ -359,7 +368,7 @@ mod tests {
         assert!(!frame.hand.is_empty());
         assert!(frame.world.is_empty() && frame.screen.is_empty());
         // Every triangle comes from the right arm's own colours (sleeve and skin), none from the head or torso.
-        let rig = dwarf(Kind::Delver);
+        let rig = dwarf_base(Kind::Delver);
         let arm: Vec<[u8; 3]> = rig
             .parts
             .iter()
@@ -377,13 +386,13 @@ mod tests {
         // No changed fist and no view scale: the hand's model is the figure's own arm, at the figure's unit.
         let hand = Hand::new();
         let arm = hand.arm(Kind::Delver);
-        let third = Model::new(&dwarf(Kind::Delver), &[]);
+        let third = Model::new(&dwarf_base(Kind::Delver), &[]);
         assert_eq!(
             arm.triangles(),
             third.triangles(),
             "the hand's arm changed size or shape"
         );
-        assert_eq!(arm.unit(), dwarf(Kind::Delver).scale);
+        assert_eq!(arm.unit(), dwarf_base(Kind::Delver).scale);
     }
 
     #[test]

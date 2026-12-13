@@ -17,7 +17,7 @@ wait 20
 give orvale:wheat_seeds 4
 give orvale:fertilizer 20
 wait 10
-stand -4 56 -14 0 -1.2
+stand -19 56 4 0 -1.2
 wait_ms 4000
 key tap Digit1
 wait 10

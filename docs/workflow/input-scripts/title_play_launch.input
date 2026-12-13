@@ -1,0 +1,10 @@
+# Title screen, PLAY: click PLAY on the title panorama and let the world load.
+# Used for launch timing (TERRANE_FRAME_LOG, TERRANE_LOAD_LOG). Window at 1280x720; PLAY is at (640, 470).
+# Fixed wait before the click, as in the other title scripts. The game sets its play mark when the world starts,
+# not at the click, so the play mark is compared with the click time in the frame log.
+wait_ms 3000
+click left 640 470
+log title_play_clicked
+wait_ms 8000
+log done
+quit

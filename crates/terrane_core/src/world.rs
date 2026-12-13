@@ -211,8 +211,8 @@ pub struct World {
     pub stats: Stats,
     /// Keep the faces between neighbouring leaf blocks (finest ring), for see-through canopies. Costs quads.
     pub inner_leaves: bool,
-    /// Blend rank per block id (see `blend`): when set, level-0 top faces get connected-ground fringes. Off by default;
-    /// the game turns it on with `TERRANE_BLEND`.
+    /// Blend rank per block id (see `blend`): when set, level-0 top faces get connected-ground fringes. Off in the
+    /// engine by default; the game sets it unless `TERRANE_BLEND=0`.
     pub blend_rank: Option<std::sync::Arc<Vec<u8>>>,
 }
 
@@ -488,6 +488,8 @@ impl World {
     /// memory. Generation runs on up to `threads` threads. Each chunk is the same one `chunk` gives, so a mesh
     /// made from a prepared world matches one made in turn.
     pub fn prepare(&mut self, positions: &[ChunkPos], threads: usize) {
+        let log = prep_log_on();
+        let t0 = std::time::Instant::now();
         let mut seen = HashSet::new();
         let mut missing: Vec<ChunkPos> = Vec::new();
         for &p in positions {
@@ -515,7 +517,12 @@ impl World {
             }
         }
         // Generated chunks are encoded for the cache on the threads too, so the world thread only stores bytes.
+        let t_lookup = t0.elapsed().as_secs_f64();
+        let n_make = to_make.len();
         let encode = self.gcache.is_some();
+        // `TERRANE_PREP_PAR_COLS=1`: the column records for the cache are made on the threads too, not one by one on this
+        // thread after the batch (same values: the generator is deterministic).
+        let par_cols = prep_par_cols_on() && encode;
         let made = par_map(&to_make, threads, |&p| {
             let c = self.gen.generate(p);
             let bytes = if encode && !self.gen.outside(p) {
@@ -523,18 +530,28 @@ impl World {
             } else {
                 Vec::new()
             };
-            (c, bytes)
+            let cols = if par_cols && !self.gen.outside(p) {
+                Some(self.gen.columns(p.lod, p.x, p.z))
+            } else {
+                None
+            };
+            (c, bytes, cols)
         });
-        for (p, (c, bytes)) in to_make.into_iter().zip(made) {
+        let t_gen = t0.elapsed().as_secs_f64();
+        for (p, (c, bytes, cols)) in to_make.into_iter().zip(made) {
             self.stats.generated += 1;
             if let Some(gc) = self.gcache.as_mut().filter(|_| !self.gen.outside(p)) {
                 // The cache holds the unedited chunk, so it is written before the edits go over it.
                 gc.put_encoded(p, bytes);
-                let cols = self.gen.columns(p.lod, p.x, p.z);
+                let cols = match cols {
+                    Some(cols) => cols,
+                    None => self.gen.columns(p.lod, p.x, p.z),
+                };
                 gc.put_columns(p.lod, p.x, p.z, &cols);
             }
             ready.push((p, c));
         }
+        let t_write = t0.elapsed().as_secs_f64();
         for (p, mut c) in ready {
             if self.apply_edits(p, &mut c) {
                 self.stats.loaded += 1;
@@ -547,6 +564,19 @@ impl World {
                     chunk: Arc::new(c),
                     used: self.tick,
                 },
+            );
+        }
+        if log {
+            let t_end = t0.elapsed().as_secs_f64();
+            eprintln!(
+                "prepare reads {} generated {} | lookup {:.1} ms, generate {:.1} ms, write {:.1} ms, insert {:.1} ms, threads {}",
+                positions.len(),
+                n_make,
+                t_lookup * 1e3,
+                (t_gen - t_lookup) * 1e3,
+                (t_write - t_gen) * 1e3,
+                (t_end - t_write) * 1e3,
+                threads
             );
         }
         if self.bytes > self.budget {
@@ -832,6 +862,19 @@ impl Shared {
 /// A coarse cell takes one block for its whole span, so a coarse water cell often stands beside a cell that rounded
 /// to air where the real shore is land: the wall between them is not real, and it draws as a see-through slab
 /// standing up from the sea. Real waterfalls and river banks are too small to show at these levels.
+/// `TERRANE_PREP_PAR_COLS=1` turns on the parallel column records in `World::prepare` (off by default).
+/// `TERRANE_PREP_LOG=1`: each `prepare` prints how its time splits between the cache lookup, generation,
+/// the cache write and the insert. Read once.
+fn prep_log_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_PREP_LOG").is_some_and(|v| v == "1"))
+}
+
+fn prep_par_cols_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_PREP_PAR_COLS").is_some_and(|v| v == "1"))
+}
+
 pub fn keep_water_tops(m: &mut Mesh) {
     let mut at = 0;
     let keep = |q: u64| (q >> 28) & 7 == 2;
@@ -844,7 +887,13 @@ pub fn keep_water_tops(m: &mut Mesh) {
         at += 1;
         keep(m.water[at - 1])
     });
+    let mut at = 0;
+    m.water_ramps.retain(|_| {
+        at += 1;
+        keep(m.water[at - 1])
+    });
     m.water.retain(|&q| keep(q));
+    m.water_falls.clear();
 }
 
 /// Marks every solid quad that lies on a walled chunk face (`open`) with `SEAM_WALL_BIT`. Those walls stand
@@ -903,6 +952,7 @@ mod border_tests {
         assert_eq!(m.water.len(), 1);
         assert_eq!(m.water_corners.len(), 1);
         assert_eq!(m.water_depths.len(), 1);
+        assert_eq!(m.water_ramps.len(), 1);
     }
 
     #[test]
@@ -928,12 +978,21 @@ mod blend_world_bench {
     fn blend_world_mesh_cost() {
         use crate::block::Block;
         let mut rank = vec![0u8; crate::block::ID_SPACE];
+        // The game's ground set as far as the engine enum names it (the game-side ground table, `BLEND_GROUND`), same order.
         for (b, r) in [
-            (Block::Grass, 7u8),
-            (Block::ForestGrass, 6),
-            (Block::Dirt, 4),
+            (Block::Grass, 11u8),
+            (Block::ForestGrass, 10),
+            (Block::OliveGrass, 9),
+            (Block::PineGrass, 8),
+            (Block::WornGrass, 7),
+            (Block::Dirt, 6),
+            (Block::Path, 5),
+            (Block::Clay, 4),
             (Block::Sand, 3),
-            (Block::Path, 2),
+            (Block::Gravel, 2),
+            (Block::Cobble, 19),
+            (Block::Marble, 24),
+            (Block::DarkStone, 13),
             (Block::Stone, 1),
         ] {
             rank[b as usize] = r;

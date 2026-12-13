@@ -1,0 +1,145 @@
+# Hearthbook pages (12 Dec 2026): Quests, Calendar, the reward pages and the Map tile. Collects some logs, cobble and
+# coal first so quests and milestones show progress, then walks every new page. Each click is move, wait, mouse down,
+# mouse up (see recipe_viewer.input). Coordinates are for a 1280x720 window.
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+# 12 logs finish Kindling (and reach Oak Log milestone I: one unlock card).
+collect orvale:oak_log 12
+wait_ms 3500
+click left
+wait 3
+# 45 cobble reach Cobblestone milestones I and II (two cards, shown one after the other).
+collect cobble 45
+wait_ms 3500
+click left
+wait_ms 2500
+click left
+wait 3
+collect orvale:coal 6
+wait 5
+expect card closed
+key tap KeyM
+wait 8
+expect pack open
+expect book open
+# Quests tile.
+mouse move 715 196
+wait 3
+mouse down left
+mouse up left
+wait 8
+shot hp_quests
+# The third quest on the board goes on the card.
+mouse move 503 173
+wait 3
+mouse down left
+mouse up left
+wait 12
+shot hp_quest_pick
+# Back to the main page, then the Calendar.
+mouse move 613 340
+wait 3
+mouse down left
+mouse up left
+wait 8
+mouse move 789 196
+wait 3
+mouse down left
+mouse up left
+wait 8
+shot hp_calendar
+# Winter on the ribbon, then its day 24 (Lantern Night).
+mouse move 820 168
+wait 3
+mouse down left
+mouse up left
+wait 8
+mouse move 645 250
+wait 3
+mouse down left
+mouse up left
+wait 8
+shot hp_calendar_winter
+# The festival's quest link opens Quests on that quest.
+mouse move 779 270
+wait 3
+mouse down left
+mouse up left
+wait 8
+shot hp_quest_from_calendar
+# Back to the main page; Collections > Mining > Cobblestone > milestone II.
+mouse move 613 340
+wait 3
+mouse down left
+mouse up left
+wait 8
+mouse move 490 196
+wait 3
+mouse down left
+mouse up left
+wait 8
+mouse move 640 233
+wait 3
+mouse down left
+mouse up left
+wait 8
+mouse move 472 224
+wait 3
+mouse down left
+mouse up left
+wait 8
+mouse move 584 240
+wait 3
+mouse down left
+mouse up left
+wait 12
+shot hp_reward_milestone
+# The Slate Boots recipe row opens the recipe viewer; Esc comes back.
+mouse move 740 217
+wait 3
+mouse down left
+mouse up left
+wait 8
+shot hp_reward_recipe
+key tap Escape
+wait 8
+expect book open
+shot hp_reward_back
+# M twice: the book closes and opens on its main page. Skills > Mining > level 5.
+key tap KeyM
+wait 8
+key tap KeyM
+wait 8
+expect book open
+mouse move 415 196
+wait 3
+mouse down left
+mouse up left
+wait 8
+mouse move 497 230
+wait 3
+mouse down left
+mouse up left
+wait 8
+mouse move 639 175
+wait 3
+mouse down left
+mouse up left
+wait 12
+shot hp_reward_level
+# The Map tile shuts the Pack and opens the world map.
+key tap KeyM
+wait 8
+key tap KeyM
+wait 8
+expect book open
+mouse move 715 330
+wait 3
+mouse down left
+mouse up left
+wait 12
+expect map open
+expect pack closed
+shot hp_map
+quit

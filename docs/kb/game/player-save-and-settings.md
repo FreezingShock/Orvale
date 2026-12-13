@@ -14,7 +14,7 @@ Player save (`crates/orvale_core/src/save/`):
   gives `saves/seed_<n>/`. `Pose` (eye, yaw, pitch, flying). `Snapshot` (everything the player file holds). `Start` (what
   to do when a world opens: `New`, `Restored { snapshot, notes }`, `Newer { version }`, `Damaged { ... }`). `start(root,
   seed)` reads and decides. `Saver` (`new`, `open`, `writable`, `failing`, `autosave_due`, `save(snapshot)`).
-- `codec.rs` (about 930 lines): the text format. `MAGIC` = `ORVALE-SAVE`, `VERSION` = 2, `MIGRATIONS` (one step so far,
+- `codec.rs` (about 1,470 lines): the text format. `MAGIC` = `ORVALE-SAVE`, `VERSION` = 2, `MIGRATIONS` (one step so far,
   `to_canonical_keys`), `encode`, `encode_body`, `decode` (returns `Decoded` or `DecodeError`), `upgrade`, `crc32`.
 - `store.rs`: the files. `write_atomic` (temporary file, sync, rename), `write_player`, `read_one`, `set_aside` (moves a
   damaged file aside), `world_dir`. Keeps the last good save as `player.sav.bak`.

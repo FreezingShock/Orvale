@@ -304,6 +304,12 @@ pub fn mark_shaped(b: BlockId) {
 
 /// The boxes of block `b` from the shape rule, when it is a shaped block and the rule covers it.
 #[inline]
+/// Whether `b` is a shaped block (`mark_shaped`): its collision comes from a shape rule, from its neighbours.
+pub fn is_shaped(b: BlockId) -> bool {
+    let (w, m) = bit_of(b);
+    SHAPED_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
+}
+
 pub fn shaped_boxes(b: BlockId, near: &mut dyn FnMut(i32, i32, i32) -> BlockId) -> Option<Boxes> {
     let (w, m) = bit_of(b);
     if SHAPED_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m == 0 {
@@ -422,12 +428,29 @@ pub fn is_lamp(b: BlockId) -> bool {
     LAMP_BLOCKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
 }
 
-/// Leaf blocks: drawn as a cutout (holes in the canopy) rather than as opaque cubes.
+/// Leaf blocks: drawn as a cutout (holes in the canopy) rather than as opaque cubes. The built-in foliage, plus any
+/// block the game marked as a leaf (`mark_leaf_block`).
 #[inline]
 pub fn is_leaf(b: BlockId) -> bool {
     (Block::Leaf as BlockId..=Block::GoldLeaf as BlockId).contains(&b)
         || b == Block::Palm as BlockId
         || (Block::LeafMeadow as BlockId..=Block::LeafPineLight as BlockId).contains(&b)
+        || {
+            let (w, m) = bit_of(b);
+            LEAF_BLOCKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
+        }
+}
+
+static LEAF_BLOCKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
+
+/// Marks a game block as tree foliage, so it is meshed and drawn like the built-in leaves (cutout, cards, wind). Called
+/// once at start, before any chunk is meshed. Air cannot be marked.
+pub fn mark_leaf_block(b: BlockId) {
+    if b != AIR {
+        let (w, m) = bit_of(b);
+        LEAF_BLOCKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 /// Blocks of a tree for the world map: its foliage and its trunk. Both are drawn without a wall under them, so a

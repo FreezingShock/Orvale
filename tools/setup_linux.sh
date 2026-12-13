@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the Linux packages that builds and headless captures need on a fresh Ubuntu or Debian container:
 # ALSA and udev headers (the alsa-sys and libudev crates), pkg-config, the X11 and xkbcommon libraries (winit and
-# egui), Mesa's Vulkan driver, and Xvfb for headless captures. Safe to run twice. Run from the repo root:
+# egui), Mesa's Vulkan driver, Xvfb for headless captures, and xdotool to click in a headless launcher capture. Safe to run twice. Run from the repo root:
 #
 #   sh tools/setup_linux.sh
 #
@@ -28,6 +28,7 @@ $SUDO apt-get install -y -q \
   libwayland-dev \
   libgl1-mesa-dev \
   mesa-vulkan-drivers \
-  xvfb
+  xvfb \
+  xdotool
 
 echo "setup_linux: done. Build with: cargo build --release -p orvale_game -p orvale_launcher --locked"

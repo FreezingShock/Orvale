@@ -5,9 +5,10 @@
 
 use super::action::Action;
 use super::effect::{Effect, Target};
+use super::inventory::ANY_LOG;
 use super::item::{Armour, Cost, ItemDef, Layer, MaterialDef, Trinket};
 use super::recipe::{Makes, Recipe};
-use super::reforge::{Bonus, Category, Prefix, PrefixKind};
+use super::reforge::{Bonus, Category, Grade, Prefix, PrefixKind};
 use super::stat::{Family, StatDef, TrainedBy};
 use crate::ids::same_key;
 use crate::stats::Stat;
@@ -41,6 +42,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Iron,
     },
     MaterialDef {
+        key: "orvale:arrow",
+        name: "Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:shears",
+        name: "Shears",
+        family: Family::Iron,
+    },
+    MaterialDef {
         key: "orvale:water_bucket",
         name: "Water Bucket",
         family: Family::Iron,
@@ -58,6 +69,11 @@ pub const MATERIALS: &[MaterialDef] = &[
     MaterialDef {
         key: "orvale:gem_dust",
         name: "Glowstone Dust",
+        family: Family::Gems,
+    },
+    MaterialDef {
+        key: "orvale:xp_bottle",
+        name: "Experience Bottle",
         family: Family::Gems,
     },
     MaterialDef {
@@ -89,6 +105,18 @@ pub const MATERIALS: &[MaterialDef] = &[
     MaterialDef {
         key: "orvale:diamond",
         name: "Diamond",
+        family: Family::Mineral,
+    },
+    // The first two metals of the ore chain (docs/plans/ore-progression.md, tier 3): refined from the bars an ore
+    // gives, with coal. They feed the alloys below.
+    MaterialDef {
+        key: "orvale:iron_ingot",
+        name: "Iron Ingot",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:gold_ingot",
+        name: "Gold Ingot",
         family: Family::Mineral,
     },
     MaterialDef {
@@ -135,6 +163,36 @@ pub const MATERIALS: &[MaterialDef] = &[
     MaterialDef {
         key: "orvale:wool",
         name: "Wool",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:hide",
+        name: "Hide",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:antler",
+        name: "Antler",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:raw_venison",
+        name: "Raw Venison",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cooked_venison",
+        name: "Cooked Venison",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:raw_rabbit",
+        name: "Raw Rabbit",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cooked_rabbit",
+        name: "Cooked Rabbit",
         family: Family::Wool,
     },
     MaterialDef {
@@ -259,8 +317,23 @@ const fn sword(
     }
 }
 
+/// A bow item from its row in `crate::bow::BOWS`: the table owns the numbers, this only files it with the gear.
+pub const fn bow_item(def: &'static crate::bow::BowDef) -> ItemDef {
+    ItemDef {
+        key: def.key,
+        name: def.name,
+        layer: Layer::Bow,
+        tier: def.tier,
+        power: 0.0,
+        recipe: def.recipe,
+        reforge_cost: &[],
+        effects: &[],
+    }
+}
+
 /// Items: tools (one per action), armour and accessories, and the break tools.
 pub const ITEMS: &[ItemDef] = &[
+    bow_item(&crate::bow::OAK_BOW),
     ItemDef {
         key: "orvale:oak_axe",
         name: "Oak Axe",
@@ -291,19 +364,23 @@ pub const ITEMS: &[ItemDef] = &[
         "orvale:wood_sword",
         "Wood Sword",
         1,
-        &[("orvale:oak_log", 2), ("orvale:sap", 1)],
+        &[("orvale:stick", 2), ("orvale:sap", 1)],
     ),
     sword(
         "orvale:stone_sword",
         "Stone Sword",
         2,
-        &[("orvale:oak_log", 1), ("orvale:sap", 1), ("cobble", 2)],
+        &[("orvale:stick", 1), ("orvale:sap", 1), ("cobble", 2)],
     ),
     sword(
         "orvale:iron_sword",
         "Iron Sword",
         3,
-        &[("orvale:oak_log", 1), ("orvale:sap", 1), ("iron_ore", 2)],
+        &[
+            ("orvale:stick", 1),
+            ("orvale:sap", 1),
+            ("orvale:iron_bars", 2),
+        ],
     ),
     sword(
         "orvale:sunbrass_sword",
@@ -311,7 +388,7 @@ pub const ITEMS: &[ItemDef] = &[
         4,
         &[
             ("orvale:sunbrass_ingot", 2),
-            ("orvale:oak_log", 1),
+            ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
     ),
@@ -321,7 +398,7 @@ pub const ITEMS: &[ItemDef] = &[
         5,
         &[
             ("orvale:azure_steel_ingot", 2),
-            ("orvale:oak_log", 1),
+            ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
     ),
@@ -331,7 +408,7 @@ pub const ITEMS: &[ItemDef] = &[
         6,
         &[
             ("orvale:glow_steel_ingot", 2),
-            ("orvale:oak_log", 1),
+            ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
     ),
@@ -341,7 +418,7 @@ pub const ITEMS: &[ItemDef] = &[
         7,
         &[
             ("orvale:rime_diamond_ingot", 2),
-            ("orvale:oak_log", 1),
+            ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
     ),
@@ -351,7 +428,7 @@ pub const ITEMS: &[ItemDef] = &[
         8,
         &[
             ("orvale:verdant_ingot", 2),
-            ("orvale:oak_log", 1),
+            ("orvale:stick", 1),
             ("orvale:sap", 1),
         ],
     ),
@@ -360,7 +437,7 @@ pub const ITEMS: &[ItemDef] = &[
         "Wood Pickaxe",
         Tool::Pick,
         1,
-        &[("orvale:oak_log", 3), ("orvale:sap", 2)],
+        &[(ANY_LOG, 3), ("orvale:sap", 2)],
     ),
     breaker(
         "orvale:stone_pickaxe",
@@ -429,14 +506,18 @@ pub const ITEMS: &[ItemDef] = &[
         "Iron Pickaxe",
         Tool::Pick,
         3,
-        &[("orvale:oak_log", 2), ("orvale:sap", 2), ("iron_ore", 3)],
+        &[
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+            ("orvale:iron_bars", 3),
+        ],
     ),
     breaker(
         "orvale:wood_axe",
         "Wood Axe",
         Tool::Axe,
         1,
-        &[("orvale:oak_log", 4), ("orvale:sap", 1)],
+        &[(ANY_LOG, 4), ("orvale:sap", 1)],
     ),
     breaker(
         "orvale:stone_axe",
@@ -450,14 +531,18 @@ pub const ITEMS: &[ItemDef] = &[
         "Iron Axe",
         Tool::Axe,
         3,
-        &[("orvale:oak_log", 2), ("orvale:sap", 1), ("iron_ore", 3)],
+        &[
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+            ("orvale:iron_bars", 3),
+        ],
     ),
     breaker(
         "orvale:wood_shovel",
         "Wood Shovel",
         Tool::Shovel,
         1,
-        &[("orvale:oak_log", 2), ("orvale:sap", 1)],
+        &[(ANY_LOG, 2), ("orvale:sap", 1)],
     ),
     breaker(
         "orvale:stone_shovel",
@@ -471,28 +556,36 @@ pub const ITEMS: &[ItemDef] = &[
         "Iron Shovel",
         Tool::Shovel,
         3,
-        &[("orvale:oak_log", 1), ("orvale:sap", 1), ("iron_ore", 2)],
+        &[
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+            ("orvale:iron_bars", 2),
+        ],
     ),
     breaker(
         "orvale:wood_hoe",
         "Wood Hoe",
         Tool::Hoe,
         1,
-        &[("orvale:oak_log", 3), ("orvale:sap", 2)],
+        &[("orvale:stick", 3), ("orvale:sap", 2)],
     ),
     breaker(
         "orvale:stone_hoe",
         "Stone Hoe",
         Tool::Hoe,
         2,
-        &[("orvale:oak_log", 2), ("orvale:sap", 2), ("cobble", 3)],
+        &[("orvale:stick", 2), ("orvale:sap", 2), ("cobble", 3)],
     ),
     breaker(
         "orvale:iron_hoe",
         "Iron Hoe",
         Tool::Hoe,
         3,
-        &[("orvale:oak_log", 2), ("orvale:sap", 2), ("iron_ore", 3)],
+        &[
+            ("orvale:stick", 2),
+            ("orvale:sap", 2),
+            ("orvale:iron_bars", 3),
+        ],
     ),
     breaker(
         "orvale:sunbrass_hoe",
@@ -501,7 +594,7 @@ pub const ITEMS: &[ItemDef] = &[
         4,
         &[
             ("orvale:sunbrass_ingot", 3),
-            ("orvale:oak_log", 2),
+            ("orvale:stick", 2),
             ("orvale:sap", 2),
         ],
     ),
@@ -512,7 +605,7 @@ pub const ITEMS: &[ItemDef] = &[
         5,
         &[
             ("orvale:azure_steel_ingot", 3),
-            ("orvale:oak_log", 2),
+            ("orvale:stick", 2),
             ("orvale:sap", 2),
         ],
     ),
@@ -523,7 +616,7 @@ pub const ITEMS: &[ItemDef] = &[
         6,
         &[
             ("orvale:glow_steel_ingot", 3),
-            ("orvale:oak_log", 2),
+            ("orvale:stick", 2),
             ("orvale:sap", 2),
         ],
     ),
@@ -534,7 +627,7 @@ pub const ITEMS: &[ItemDef] = &[
         7,
         &[
             ("orvale:rime_diamond_ingot", 3),
-            ("orvale:oak_log", 2),
+            ("orvale:stick", 2),
             ("orvale:sap", 2),
         ],
     ),
@@ -545,14 +638,14 @@ pub const ITEMS: &[ItemDef] = &[
         8,
         &[
             ("orvale:verdant_ingot", 3),
-            ("orvale:oak_log", 2),
+            ("orvale:stick", 2),
             ("orvale:sap", 2),
         ],
     ),
     ItemDef {
         key: "orvale:seedling_charm",
         name: "Seedling Charm",
-        layer: Layer::Accessory(Trinket::Necklace),
+        layer: Layer::Talisman,
         tier: 1,
         power: 0.0,
         recipe: &[("orvale:oak_log", 2), ("orvale:gem_dust", 1)],
@@ -854,10 +947,358 @@ pub const ITEMS: &[ItemDef] = &[
     ),
     armour("orvale:wood_leggings", "Wood Leggings", Armour::Leggings),
     armour("orvale:wood_boots", "Wood Boots", Armour::Boots),
-    // Belt and Gloves trinkets. Awaiting Nate's numbers: no effects and no recipe yet.
-    trinket("orvale:twine_belt", "Twine Belt", Trinket::Belt),
-    trinket("orvale:bark_gloves", "Bark Gloves", Trinket::Gloves),
+    // Equipment: three tiers per slot (stats and lore in `gameplay/equipment.rs`). The Hearth Cloak above is the
+    // first cloak.
+    trinket(
+        "orvale:bead_necklace",
+        "Bead Necklace",
+        Trinket::Necklace,
+        1,
+        &[("orvale:stick", 2), ("orvale:sap", 2)],
+    ),
+    trinket(
+        "orvale:amber_pendant",
+        "Amber Pendant",
+        Trinket::Necklace,
+        2,
+        &[("orvale:sap", 12), ("orvale:gold_ingot", 1)],
+    ),
+    trinket(
+        "orvale:hearthstone_amulet",
+        "Hearthstone Amulet",
+        Trinket::Necklace,
+        3,
+        &[
+            ("orvale:gold_ingot", 3),
+            ("orvale:gem_dust", 6),
+            ("orvale:coal", 8),
+        ],
+    ),
+    trinket(
+        "orvale:wayfarer_cloak",
+        "Wayfarer Cloak",
+        Trinket::Cloak,
+        2,
+        &[("wheat", 10), ("orvale:sap", 6), ("orvale:iron_ingot", 1)],
+    ),
+    trinket(
+        "orvale:dusk_mantle",
+        "Dusk Mantle",
+        Trinket::Cloak,
+        3,
+        &[
+            ("wheat", 20),
+            ("orvale:lapis_lazuli", 6),
+            ("orvale:gold_ingot", 2),
+        ],
+    ),
+    trinket(
+        "orvale:twine_belt",
+        "Twine Belt",
+        Trinket::Belt,
+        1,
+        &[("wheat", 6), ("orvale:sap", 1)],
+    ),
+    trinket(
+        "orvale:brass_buckle_belt",
+        "Brass Buckle Belt",
+        Trinket::Belt,
+        2,
+        &[("orvale:oak_log", 4), ("orvale:sunbrass_ingot", 1)],
+    ),
+    trinket(
+        "orvale:ironbound_girdle",
+        "Ironbound Girdle",
+        Trinket::Belt,
+        3,
+        &[
+            ("orvale:iron_ingot", 6),
+            ("orvale:oak_log", 4),
+            ("orvale:gem_dust", 3),
+        ],
+    ),
+    trinket(
+        "orvale:bark_gloves",
+        "Bark Gloves",
+        Trinket::Gloves,
+        1,
+        &[("orvale:oak_log", 3), ("orvale:sap", 2)],
+    ),
+    trinket(
+        "orvale:delver_gloves",
+        "Delver Gloves",
+        Trinket::Gloves,
+        2,
+        &[("orvale:iron_ingot", 3), ("orvale:sap", 4)],
+    ),
+    trinket(
+        "orvale:ember_gauntlets",
+        "Ember Gauntlets",
+        Trinket::Gloves,
+        3,
+        &[
+            ("orvale:iron_ingot", 8),
+            ("orvale:coal", 12),
+            ("orvale:gem_dust", 4),
+        ],
+    ),
+    // Talismans (`gameplay/talisman.rs` holds their family, rarity, stats and model). The tier is the rank.
+    talisman(
+        "orvale:ember_shard",
+        "Ember Shard",
+        1,
+        &[("orvale:coal", 6), ("orvale:gem_dust", 1)],
+    ),
+    talisman("orvale:hearth_lantern", "Hearth Lantern", 2, &[]),
+    talisman("orvale:undying_hearth", "Undying Hearth", 3, &[]),
+    talisman(
+        "orvale:pebble_cairn",
+        "Pebble Cairn",
+        1,
+        &[("pebble", 3), ("cobble", 3)],
+    ),
+    talisman("orvale:cairn_totem", "Cairn Totem", 2, &[]),
+    talisman("orvale:ward_cairn", "Ward Cairn", 3, &[]),
+    talisman("orvale:wolf_fang", "Wolf Fang", 1, &[]),
+    talisman("orvale:fang_necklace", "Fang Necklace", 2, &[]),
+    talisman("orvale:moon_fang", "Moon Fang", 3, &[]),
+    talisman(
+        "orvale:cracked_geode",
+        "Cracked Geode",
+        1,
+        &[("orvale:lapis_lazuli", 4), ("orvale:gem_dust", 2)],
+    ),
+    talisman("orvale:banded_geode", "Banded Geode", 2, &[]),
+    talisman("orvale:heart_geode", "Heart Geode", 3, &[]),
+    talisman(
+        "orvale:copper_pick_charm",
+        "Copper Pick Charm",
+        1,
+        &[("orvale:iron_ingot", 2), ("orvale:stick", 1)],
+    ),
+    talisman("orvale:silver_pick_charm", "Silver Pick Charm", 2, &[]),
+    talisman("orvale:delvers_pick", "Delver's Pick", 3, &[]),
+    talisman(
+        "orvale:acorn_charm",
+        "Acorn Charm",
+        1,
+        &[("orvale:oak_log", 2), ("orvale:sap", 2)],
+    ),
+    talisman("orvale:oakleaf_acorn", "Oakleaf Acorn", 2, &[]),
+    talisman("orvale:elder_seed", "Elder Seed", 3, &[]),
+    talisman(
+        "orvale:twine_sheaf",
+        "Twine Sheaf",
+        1,
+        &[("wheat", 8), ("orvale:sap", 1)],
+    ),
+    talisman("orvale:harvest_sheaf", "Harvest Sheaf", 2, &[]),
+    talisman("orvale:golden_sheaf", "Golden Sheaf", 3, &[]),
+    talisman(
+        "orvale:cork_bobber",
+        "Cork Bobber",
+        1,
+        &[("plank", 2), ("orvale:gem_dust", 1)],
+    ),
+    talisman("orvale:gilded_bobber", "Gilded Bobber", 2, &[]),
+    talisman("orvale:tidal_pearl", "Tidal Pearl", 1, &[]),
+    talisman("orvale:dusk_pearl", "Dusk Pearl", 2, &[]),
+    talisman("orvale:swift_feather", "Swift Feather", 1, &[]),
+    talisman("orvale:wind_plume", "Wind Plume", 2, &[]),
+    talisman("orvale:gale_wing", "Gale Wing", 3, &[]),
+    talisman(
+        "orvale:lucky_die",
+        "Lucky Die",
+        1,
+        &[("calcite", 2), ("orvale:gem_dust", 1)],
+    ),
+    talisman("orvale:gilded_die", "Gilded Die", 2, &[]),
+    talisman("orvale:seers_eye", "Seer's Eye", 1, &[]),
+    talisman("orvale:starlit_eye", "Starlit Eye", 2, &[]),
+    talisman("orvale:sandglass", "Sandglass", 1, &[]),
+    talisman("orvale:gilded_sandglass", "Gilded Sandglass", 2, &[]),
+    talisman("orvale:brass_spyglass", "Brass Spyglass", 1, &[]),
+    talisman("orvale:gilded_spyglass", "Gilded Spyglass", 2, &[]),
+    talisman("orvale:blade_shard", "Blade Shard", 1, &[]),
+    talisman("orvale:azure_shard", "Azure Shard", 2, &[]),
+    talisman("orvale:health_sigil", "Health Sigil", 1, &[]),
+    talisman("orvale:defense_sigil", "Defense Sigil", 1, &[]),
+    talisman("orvale:strength_sigil", "Strength Sigil", 1, &[]),
+    talisman("orvale:intelligence_sigil", "Intelligence Sigil", 1, &[]),
+    talisman("orvale:speed_sigil", "Speed Sigil", 1, &[]),
+    talisman("orvale:crit_chance_sigil", "Crit Chance Sigil", 1, &[]),
+    talisman("orvale:crit_damage_sigil", "Crit Damage Sigil", 1, &[]),
+    talisman("orvale:attack_speed_sigil", "Attack Speed Sigil", 1, &[]),
+    talisman("orvale:mining_speed_sigil", "Mining Speed Sigil", 1, &[]),
+    talisman(
+        "orvale:mining_fortune_sigil",
+        "Mining Fortune Sigil",
+        1,
+        &[],
+    ),
+    talisman(
+        "orvale:farming_fortune_sigil",
+        "Farming Fortune Sigil",
+        1,
+        &[],
+    ),
+    talisman(
+        "orvale:foraging_fortune_sigil",
+        "Foraging Fortune Sigil",
+        1,
+        &[],
+    ),
+    talisman("orvale:fishing_speed_sigil", "Fishing Speed Sigil", 1, &[]),
+    talisman("orvale:regeneration_sigil", "Regeneration Sigil", 1, &[]),
+    talisman("orvale:combat_crest", "Combat Crest", 1, &[]),
+    talisman("orvale:combat_crest_ii", "Combat Crest II", 2, &[]),
+    talisman("orvale:combat_crest_iii", "Combat Crest III", 3, &[]),
+    talisman("orvale:mining_crest", "Mining Crest", 1, &[]),
+    talisman("orvale:mining_crest_ii", "Mining Crest II", 2, &[]),
+    talisman("orvale:mining_crest_iii", "Mining Crest III", 3, &[]),
+    talisman("orvale:foraging_crest", "Foraging Crest", 1, &[]),
+    talisman("orvale:foraging_crest_ii", "Foraging Crest II", 2, &[]),
+    talisman("orvale:foraging_crest_iii", "Foraging Crest III", 3, &[]),
+    talisman("orvale:farming_crest", "Farming Crest", 1, &[]),
+    talisman("orvale:farming_crest_ii", "Farming Crest II", 2, &[]),
+    talisman("orvale:farming_crest_iii", "Farming Crest III", 3, &[]),
+    talisman("orvale:fishing_crest", "Fishing Crest", 1, &[]),
+    talisman("orvale:fishing_crest_ii", "Fishing Crest II", 2, &[]),
+    talisman("orvale:fishing_crest_iii", "Fishing Crest III", 3, &[]),
+    talisman("orvale:hearth_crest", "Hearth Crest", 1, &[]),
+    talisman("orvale:hearth_crest_ii", "Hearth Crest II", 2, &[]),
+    talisman("orvale:hearth_crest_iii", "Hearth Crest III", 3, &[]),
+    // Companions (`gameplay/companion.rs` holds their skill, rarity, stats, perks and model). Until critters roam the
+    // world, each is befriended at the Workbench with its favourite treats.
+    companion(
+        "orvale:hearth_cat",
+        "Hearth Cat",
+        &[("wheat", 6), ("clay", 2)],
+    ),
+    companion(
+        "orvale:cairn_owl",
+        "Cairn Owl",
+        &[("orvale:diamond", 2), ("orvale:gem_dust", 8), ("birch", 8)],
+    ),
+    companion(
+        "orvale:ember_fox",
+        "Ember Fox",
+        &[
+            ("orvale:oak_log", 16),
+            ("orvale:sap", 4),
+            ("orvale:gem_dust", 1),
+        ],
+    ),
+    companion(
+        "orvale:moss_tortoise",
+        "Moss Tortoise",
+        &[
+            ("spruce_log", 16),
+            ("mossy_cobble", 8),
+            ("orvale:emerald", 1),
+        ],
+    ),
+    companion(
+        "orvale:burrow_hedgehog",
+        "Burrow Hedgehog",
+        &[("cobble", 16), ("pebble", 6), ("orvale:coal", 4)],
+    ),
+    companion(
+        "orvale:deep_mole",
+        "Deep Mole",
+        &[
+            ("orvale:iron_ingot", 6),
+            ("orvale:gold_ingot", 3),
+            ("orvale:diamond", 1),
+        ],
+    ),
+    companion(
+        "orvale:meadow_bee",
+        "Meadow Bee",
+        &[("wheat", 12), ("orvale:sap", 2)],
+    ),
+    companion(
+        "orvale:harvest_hen",
+        "Harvest Hen",
+        &[("wheat", 24), ("orvale:gold_ingot", 1)],
+    ),
+    companion(
+        "orvale:pond_frog",
+        "Pond Frog",
+        &[("clay", 6), ("sand", 6), ("wheat", 2)],
+    ),
+    companion(
+        "orvale:river_otter",
+        "River Otter",
+        &[
+            ("orvale:lapis_lazuli", 6),
+            ("glass", 4),
+            ("orvale:iron_ingot", 2),
+        ],
+    ),
+    companion(
+        "orvale:ridge_wolf",
+        "Ridge Wolf",
+        &[("orvale:iron_ingot", 8), ("granite", 8), ("orvale:coal", 6)],
+    ),
+    companion(
+        "orvale:ember_drake",
+        "Ember Drake",
+        &[
+            ("orvale:gold_ingot", 6),
+            ("orvale:diamond", 2),
+            ("orvale:coal", 16),
+        ],
+    ),
+    book("orvale:enchanted_book", "Enchanted Book"),
 ];
+
+/// The enchanted book: one item, never crafted. The table binds an enchant onto it (`gameplay/book.rs`).
+const fn book(key: &'static str, name: &'static str) -> ItemDef {
+    ItemDef {
+        key,
+        name,
+        layer: Layer::Book,
+        tier: 1,
+        power: 0.0,
+        recipe: &[],
+        reforge_cost: &[],
+        effects: &[],
+    }
+}
+
+/// A companion's item: tier 1 (its rarity is in `companion.rs`), no reforge.
+const fn companion(key: &'static str, name: &'static str, recipe: &'static [Cost]) -> ItemDef {
+    ItemDef {
+        key,
+        name,
+        layer: Layer::Companion,
+        tier: 1,
+        power: 0.0,
+        recipe,
+        reforge_cost: &[],
+        effects: &[],
+    }
+}
+
+/// A talisman's item: its rank is its tier; it has no reforge cost yet.
+const fn talisman(
+    key: &'static str,
+    name: &'static str,
+    rank: u8,
+    recipe: &'static [Cost],
+) -> ItemDef {
+    ItemDef {
+        key,
+        name,
+        layer: Layer::Talisman,
+        tier: rank,
+        power: 0.0,
+        recipe,
+        reforge_cost: &[],
+        effects: &[],
+    }
+}
 
 /// A basic piece of armour: one tier, no stats, no recipe yet.
 const fn armour(key: &'static str, name: &'static str, piece: Armour) -> ItemDef {
@@ -873,16 +1314,27 @@ const fn armour(key: &'static str, name: &'static str, piece: Armour) -> ItemDef
     }
 }
 
-/// A trinket with no effects and no recipe yet.
-const fn trinket(key: &'static str, name: &'static str, slot: Trinket) -> ItemDef {
+/// A piece of equipment: its slot, tier and recipe. Its stats are in `gameplay/equipment.rs`; the reforge cost grows
+/// with the tier.
+const fn trinket(
+    key: &'static str,
+    name: &'static str,
+    slot: Trinket,
+    tier: u8,
+    recipe: &'static [Cost],
+) -> ItemDef {
     ItemDef {
         key,
         name,
         layer: Layer::Accessory(slot),
-        tier: 1,
+        tier,
         power: 0.0,
-        recipe: &[],
-        reforge_cost: &[],
+        recipe,
+        reforge_cost: match tier {
+            1 => &[("orvale:gem_dust", 1), ("orvale:sap", 2)],
+            2 => &[("orvale:gem_dust", 2), ("orvale:iron_ingot", 1)],
+            _ => &[("orvale:gem_dust", 4), ("orvale:iron_ingot", 2)],
+        },
         effects: &[],
     }
 }
@@ -894,7 +1346,9 @@ pub const PREFIXES: &[Prefix] = &[
     Prefix {
         key: "orvale:swift",
         name: "Swift",
-        weight: 14,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "Faster presses for the tool's own action.",
         kind: PrefixKind::ToolSpeed,
         tier1: 0.15,
         tier3: 0.30,
@@ -902,17 +1356,19 @@ pub const PREFIXES: &[Prefix] = &[
     Prefix {
         key: "orvale:keen",
         name: "Keen",
-        weight: 12,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "A Good press is more often Perfect.",
         kind: PrefixKind::PerfectChance,
         tier1: 0.04,
         tier3: 0.08,
     },
-    // Attribute prefixes. Values by rarity: [Common (unused), Uncommon, Rare, Epic, Legendary, Mythic, Divine].
-    // Percent stats (Crit Chance, Crit Damage, XP Gain, Perfect Yield) are written in points: 2.0 is +2%.
     Prefix {
         key: "orvale:cinder",
         name: "Cinder",
-        weight: 10,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "Plain hitting power.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Weapon],
             bonuses: &[Bonus {
@@ -926,7 +1382,9 @@ pub const PREFIXES: &[Prefix] = &[
     Prefix {
         key: "orvale:ardent",
         name: "Ardent",
-        weight: 8,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "Bigger crits for builds that already land them.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Weapon],
             bonuses: &[Bonus {
@@ -940,7 +1398,9 @@ pub const PREFIXES: &[Prefix] = &[
     Prefix {
         key: "orvale:flintedge",
         name: "Flintedge",
-        weight: 8,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "More crits, for builds short on Crit Chance.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Weapon],
             bonuses: &[Bonus {
@@ -954,7 +1414,9 @@ pub const PREFIXES: &[Prefix] = &[
     Prefix {
         key: "orvale:quick",
         name: "Quick",
-        weight: 8,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "Faster swings with any held tool.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Weapon, Category::Tool],
             bonuses: &[Bonus {
@@ -966,9 +1428,829 @@ pub const PREFIXES: &[Prefix] = &[
         tier3: 0.0,
     },
     Prefix {
+        key: "orvale:vesper",
+        name: "Vesper",
+        weight: Grade::Uncommon.weight(),
+        grade: Grade::Uncommon,
+        blurb: "An even spread: the safe pick while gear is still mixed.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Strength,
+                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                },
+                Bonus {
+                    stat: Stat::CritChance,
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:lancing",
+        name: "Lancing",
+        weight: Grade::Uncommon.weight(),
+        grade: Grade::Uncommon,
+        blurb: "Hit from further off at the cost of a slower swing.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Reach,
+                    by_rarity: [0.0, 0.2, 0.4, 0.6, 0.9, 1.2, 1.6],
+                },
+                Bonus {
+                    stat: Stat::AttackSpeed,
+                    by_rarity: [0.0, -2.0, -4.0, -6.0, -9.0, -12.0, -16.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:brutish",
+        name: "Brutish",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "Heavy, slow blows: best on slam and charged attacks.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Strength,
+                    by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
+                },
+                Bonus {
+                    stat: Stat::AttackSpeed,
+                    by_rarity: [0.0, -4.0, -8.0, -12.0, -18.0, -24.0, -32.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:needlepoint",
+        name: "Needlepoint",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "Fishes for crits, gives up base damage.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::CritChance,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+                Bonus {
+                    stat: Stat::Strength,
+                    by_rarity: [0.0, -2.0, -4.0, -6.0, -9.0, -12.0, -16.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:parrying",
+        name: "Parrying",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "A guard-minded blade that also hardens you.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Defense,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+                Bonus {
+                    stat: Stat::Strength,
+                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:runed",
+        name: "Runed",
+        weight: Grade::Epic.weight(),
+        grade: Grade::Epic,
+        blurb: "More mana for sword abilities.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Intelligence,
+                    by_rarity: [0.0, 8.0, 16.0, 24.0, 36.0, 48.0, 64.0],
+                },
+                Bonus {
+                    stat: Stat::Strength,
+                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:stormcall",
+        name: "Stormcall",
+        weight: Grade::Epic.weight(),
+        grade: Grade::Epic,
+        blurb: "Fast crit flurries for combo chains.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::AttackSpeed,
+                    by_rarity: [0.0, 5.0, 10.0, 15.0, 22.0, 30.0, 40.0],
+                },
+                Bonus {
+                    stat: Stat::CritChance,
+                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:bloodmoon",
+        name: "Bloodmoon",
+        weight: Grade::Epic.weight(),
+        grade: Grade::Epic,
+        blurb: "A glass cannon: huge crits, thinner life.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::CritDamage,
+                    by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
+                },
+                Bonus {
+                    stat: Stat::Health,
+                    by_rarity: [0.0, -5.0, -10.0, -15.0, -22.0, -30.0, -40.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:kingsfall",
+        name: "Kingsfall",
+        weight: Grade::Legendary.weight(),
+        grade: Grade::Legendary,
+        blurb: "The top damage roll, paid for in armour.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Weapon],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Strength,
+                    by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
+                },
+                Bonus {
+                    stat: Stat::CritDamage,
+                    by_rarity: [0.0, 5.0, 10.0, 15.0, 22.0, 30.0, 40.0],
+                },
+                Bonus {
+                    stat: Stat::CritChance,
+                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                },
+                Bonus {
+                    stat: Stat::Defense,
+                    by_rarity: [0.0, -3.0, -6.0, -9.0, -14.0, -18.0, -24.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:tireless",
+        name: "Tireless",
+        weight: Grade::Uncommon.weight(),
+        grade: Grade::Uncommon,
+        blurb: "Move and work a little faster on long trips.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::AttackSpeed,
+                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                },
+                Bonus {
+                    stat: Stat::Speed,
+                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:seeking",
+        name: "Seeking",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "Rare drops come up more often, whatever you gather.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool],
+            bonuses: &[Bonus {
+                stat: Stat::MagicFind,
+                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:masterwork",
+        name: "Masterwork",
+        weight: Grade::Epic.weight(),
+        grade: Grade::Epic,
+        blurb: "For press play: more Perfects, and each one pays more.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Tool],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::PerfectChance,
+                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                },
+                Bonus {
+                    stat: Stat::PerfectYield,
+                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:cragged",
+        name: "Cragged",
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "Breaks stone faster.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Mining],
+            bonuses: &[Bonus {
+                stat: Stat::MiningSpeed,
+                by_rarity: [0.0, 3.0, 6.0, 9.0, 12.0, 15.0, 18.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:verge",
+        name: "Verge",
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "Reaches harder blocks a step sooner.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Mining, Category::Digging],
+            bonuses: &[Bonus {
+                stat: Stat::BreakingPower,
+                by_rarity: [0.0, 1.0, 2.0, 2.0, 3.0, 4.0, 5.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:deepcut",
+        name: "Deepcut",
+        weight: Grade::Uncommon.weight(),
+        grade: Grade::Uncommon,
+        blurb: "Speed and reach together for the early climb.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Mining],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::MiningSpeed,
+                    by_rarity: [0.0, 4.0, 8.0, 12.0, 18.0, 24.0, 32.0],
+                },
+                Bonus {
+                    stat: Stat::BreakingPower,
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:delver",
+        name: "Delver",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "Built for Deepdelve: shrugs off depth pressure.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Mining],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::PressureResist,
+                    by_rarity: [0.0, 4.0, 8.0, 12.0, 18.0, 24.0, 32.0],
+                },
+                Bonus {
+                    stat: Stat::MiningSpeed,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:veinseeker",
+        name: "Veinseeker",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "Slower, but every ore gives more.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Mining],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::MiningFortune,
+                    by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
+                },
+                Bonus {
+                    stat: Stat::MiningSpeed,
+                    by_rarity: [0.0, -4.0, -8.0, -12.0, -18.0, -24.0, -32.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:quarryborn",
+        name: "Quarryborn",
+        weight: Grade::Epic.weight(),
+        grade: Grade::Epic,
+        blurb: "Clears stone fast for tunnels, not for ore.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Mining],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::MiningSpeed,
+                    by_rarity: [0.0, 10.0, 20.0, 30.0, 45.0, 60.0, 80.0],
+                },
+                Bonus {
+                    stat: Stat::MiningFortune,
+                    by_rarity: [0.0, -3.0, -6.0, -9.0, -14.0, -18.0, -24.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:motherlode",
+        name: "Motherlode",
+        weight: Grade::Legendary.weight(),
+        grade: Grade::Legendary,
+        blurb: "The best pickaxe roll with no catch.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Mining],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::MiningFortune,
+                    by_rarity: [0.0, 10.0, 20.0, 30.0, 45.0, 60.0, 80.0],
+                },
+                Bonus {
+                    stat: Stat::MiningSpeed,
+                    by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
+                },
+                Bonus {
+                    stat: Stat::MagicFind,
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:trenching",
+        name: "Trenching",
+        weight: Grade::Uncommon.weight(),
+        grade: Grade::Uncommon,
+        blurb: "Fast earthworks and quick footing.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Digging],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::MiningSpeed,
+                    by_rarity: [0.0, 4.0, 8.0, 12.0, 18.0, 24.0, 32.0],
+                },
+                Bonus {
+                    stat: Stat::Speed,
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:sifting",
+        name: "Sifting",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "Finds more in sand and gravel.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Digging],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::MagicFind,
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0],
+                },
+                Bonus {
+                    stat: Stat::MiningFortune,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:earthmover",
+        name: "Earthmover",
+        weight: Grade::Epic.weight(),
+        grade: Grade::Epic,
+        blurb: "Moves hills; clumsy for anything else.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Digging],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::MiningSpeed,
+                    by_rarity: [0.0, 10.0, 20.0, 30.0, 45.0, 60.0, 80.0],
+                },
+                Bonus {
+                    stat: Stat::AttackSpeed,
+                    by_rarity: [0.0, -3.0, -6.0, -9.0, -14.0, -18.0, -24.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:wildwood",
+        name: "Wildwood",
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "Fells trees faster.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Chopping],
+            bonuses: &[Bonus {
+                stat: Stat::ChopPower,
+                by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 15.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:greenway",
+        name: "Greenway",
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "More logs from each tree.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Chopping],
+            bonuses: &[Bonus {
+                stat: Stat::ForagingFortune,
+                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:timberline",
+        name: "Timberline",
+        weight: Grade::Uncommon.weight(),
+        grade: Grade::Uncommon,
+        blurb: "An all-round woodcutter's edge.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Chopping],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::ChopPower,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+                Bonus {
+                    stat: Stat::ForagingFortune,
+                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:splitgrain",
+        name: "Splitgrain",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "Big chops, slow swing.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Chopping],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::ChopPower,
+                    by_rarity: [0.0, 8.0, 16.0, 24.0, 36.0, 48.0, 64.0],
+                },
+                Bonus {
+                    stat: Stat::AttackSpeed,
+                    by_rarity: [0.0, -3.0, -6.0, -9.0, -14.0, -18.0, -24.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:elderbough",
+        name: "Elderbough",
+        weight: Grade::Epic.weight(),
+        grade: Grade::Epic,
+        blurb: "Logs, and now and then a rare find in the canopy.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Chopping],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::ForagingFortune,
+                    by_rarity: [0.0, 8.0, 16.0, 24.0, 36.0, 48.0, 64.0],
+                },
+                Bonus {
+                    stat: Stat::MagicFind,
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:oldgrowth",
+        name: "Oldgrowth",
+        weight: Grade::Legendary.weight(),
+        grade: Grade::Legendary,
+        blurb: "The top axe roll; you walk a touch slower.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Chopping],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::ChopPower,
+                    by_rarity: [0.0, 10.0, 20.0, 30.0, 45.0, 60.0, 80.0],
+                },
+                Bonus {
+                    stat: Stat::ForagingFortune,
+                    by_rarity: [0.0, 8.0, 16.0, 24.0, 36.0, 48.0, 64.0],
+                },
+                Bonus {
+                    stat: Stat::Speed,
+                    by_rarity: [0.0, -3.0, -6.0, -9.0, -14.0, -18.0, -24.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:furrowed",
+        name: "Furrowed",
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "More crops per harvest.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Farming],
+            bonuses: &[Bonus {
+                stat: Stat::FarmingFortune,
+                by_rarity: [0.0, 2.0, 3.0, 5.0, 6.0, 8.0, 10.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:harvestide",
+        name: "Harvestide",
+        weight: Grade::Uncommon.weight(),
+        grade: Grade::Uncommon,
+        blurb: "Crops and Perfect pay both rise.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Farming],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::FarmingFortune,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+                Bonus {
+                    stat: Stat::PerfectYield,
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:rainfed",
+        name: "Rainfed",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "Patient farming: big harvests, slow feet.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Farming],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::FarmingFortune,
+                    by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
+                },
+                Bonus {
+                    stat: Stat::Speed,
+                    by_rarity: [0.0, -3.0, -6.0, -9.0, -14.0, -18.0, -24.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:sowsong",
+        name: "Sowsong",
+        weight: Grade::Epic.weight(),
+        grade: Grade::Epic,
+        blurb: "For players who land Perfect presses in the field.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Farming],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::PerfectYield,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+                Bonus {
+                    stat: Stat::PerfectChance,
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:cornucopian",
+        name: "Cornucopian",
+        weight: Grade::Legendary.weight(),
+        grade: Grade::Legendary,
+        blurb: "The top farming roll, with a farmhand's toughness.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Farming],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::FarmingFortune,
+                    by_rarity: [0.0, 10.0, 20.0, 30.0, 45.0, 60.0, 80.0],
+                },
+                Bonus {
+                    stat: Stat::PerfectYield,
+                    by_rarity: [0.0, 4.0, 8.0, 12.0, 18.0, 24.0, 32.0],
+                },
+                Bonus {
+                    stat: Stat::Health,
+                    by_rarity: [0.0, 5.0, 10.0, 15.0, 22.0, 30.0, 40.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:tidewise",
+        name: "Tidewise",
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "Bites come sooner.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Fishing],
+            bonuses: &[Bonus {
+                stat: Stat::FishingSpeed,
+                by_rarity: [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:driftline",
+        name: "Driftline",
+        weight: Grade::Uncommon.weight(),
+        grade: Grade::Uncommon,
+        blurb: "Quicker bites, now and then a rare one.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Fishing],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::FishingSpeed,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+                Bonus {
+                    stat: Stat::MagicFind,
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:stillwater",
+        name: "Stillwater",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "Waits longer for better catches.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Fishing],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::MagicFind,
+                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                },
+                Bonus {
+                    stat: Stat::FishingSpeed,
+                    by_rarity: [0.0, -4.0, -8.0, -12.0, -18.0, -24.0, -32.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:brineborn",
+        name: "Brineborn",
+        weight: Grade::Epic.weight(),
+        grade: Grade::Epic,
+        blurb: "For fishing from under the surface.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Fishing],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::FishingSpeed,
+                    by_rarity: [0.0, 8.0, 16.0, 24.0, 36.0, 48.0, 64.0],
+                },
+                Bonus {
+                    stat: Stat::Respiration,
+                    by_rarity: [0.0, 5.0, 10.0, 15.0, 22.0, 30.0, 40.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:leviathan",
+        name: "Leviathan",
+        weight: Grade::Legendary.weight(),
+        grade: Grade::Legendary,
+        blurb: "The top rod roll; hits back at what it hooks.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Fishing],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::FishingSpeed,
+                    by_rarity: [0.0, 10.0, 20.0, 30.0, 45.0, 60.0, 80.0],
+                },
+                Bonus {
+                    stat: Stat::MagicFind,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+                Bonus {
+                    stat: Stat::Strength,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
         key: "orvale:hearty",
         name: "Hearty",
-        weight: 10,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "More life.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Armour],
             bonuses: &[Bonus {
@@ -982,7 +2264,9 @@ pub const PREFIXES: &[Prefix] = &[
     Prefix {
         key: "orvale:stoneheart",
         name: "Stoneheart",
-        weight: 10,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "Takes less from each hit.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Armour],
             bonuses: &[Bonus {
@@ -996,7 +2280,9 @@ pub const PREFIXES: &[Prefix] = &[
     Prefix {
         key: "orvale:ironbark",
         name: "Ironbark",
-        weight: 6,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "A little life and a little armour.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Armour],
             bonuses: &[
@@ -1016,7 +2302,9 @@ pub const PREFIXES: &[Prefix] = &[
     Prefix {
         key: "orvale:mossy",
         name: "Mossy",
-        weight: 8,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "Heals faster between fights.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Armour, Category::Accessory],
             bonuses: &[Bonus {
@@ -1030,7 +2318,9 @@ pub const PREFIXES: &[Prefix] = &[
     Prefix {
         key: "orvale:sunlit",
         name: "Sunlit",
-        weight: 8,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "Walks faster.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Armour, Category::Accessory],
             bonuses: &[Bonus {
@@ -1042,9 +2332,213 @@ pub const PREFIXES: &[Prefix] = &[
         tier3: 0.0,
     },
     Prefix {
+        key: "orvale:wayfarer",
+        name: "Wayfarer",
+        weight: Grade::Uncommon.weight(),
+        grade: Grade::Uncommon,
+        blurb: "For explorers: pace and a cushion.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Speed,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+                Bonus {
+                    stat: Stat::Health,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:tidebound",
+        name: "Tidebound",
+        weight: Grade::Uncommon.weight(),
+        grade: Grade::Uncommon,
+        blurb: "Longer under water and deeper down.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Respiration,
+                    by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
+                },
+                Bonus {
+                    stat: Stat::PressureResist,
+                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:rampart",
+        name: "Rampart",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "A wall: much harder to hurt, slower to move.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Defense,
+                    by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
+                },
+                Bonus {
+                    stat: Stat::Speed,
+                    by_rarity: [0.0, -3.0, -6.0, -9.0, -14.0, -18.0, -24.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:featherstep",
+        name: "Featherstep",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "Light kit for runners.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Speed,
+                    by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
+                },
+                Bonus {
+                    stat: Stat::Defense,
+                    by_rarity: [0.0, -2.0, -4.0, -6.0, -9.0, -12.0, -16.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:cragmantle",
+        name: "Cragmantle",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "Mining gear that still blocks.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::MiningSpeed,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+                Bonus {
+                    stat: Stat::Defense,
+                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:fieldworn",
+        name: "Fieldworn",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "Farm clothes with some padding.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::FarmingFortune,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+                Bonus {
+                    stat: Stat::Health,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:warcrest",
+        name: "Warcrest",
+        weight: Grade::Epic.weight(),
+        grade: Grade::Epic,
+        blurb: "Armour that hits: for fighters who trust their dodge.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Strength,
+                    by_rarity: [0.0, 4.0, 8.0, 12.0, 18.0, 24.0, 32.0],
+                },
+                Bonus {
+                    stat: Stat::CritDamage,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:sagewoven",
+        name: "Sagewoven",
+        weight: Grade::Epic.weight(),
+        grade: Grade::Epic,
+        blurb: "Mana over armour, for ability users.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Intelligence,
+                    by_rarity: [0.0, 8.0, 16.0, 24.0, 36.0, 48.0, 64.0],
+                },
+                Bonus {
+                    stat: Stat::Defense,
+                    by_rarity: [0.0, -2.0, -4.0, -6.0, -9.0, -12.0, -16.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:dawnward",
+        name: "Dawnward",
+        weight: Grade::Legendary.weight(),
+        grade: Grade::Legendary,
+        blurb: "The top armour roll.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Armour],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Health,
+                    by_rarity: [0.0, 10.0, 20.0, 30.0, 45.0, 60.0, 80.0],
+                },
+                Bonus {
+                    stat: Stat::Defense,
+                    by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
+                },
+                Bonus {
+                    stat: Stat::Regeneration,
+                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
         key: "orvale:thrifty",
         name: "Thrifty",
-        weight: 8,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "More skill XP.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Accessory],
             bonuses: &[Bonus {
@@ -1058,7 +2552,9 @@ pub const PREFIXES: &[Prefix] = &[
     Prefix {
         key: "orvale:brassleaf",
         name: "Brassleaf",
-        weight: 8,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "Perfect presses pay more.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Accessory],
             bonuses: &[Bonus {
@@ -1072,7 +2568,9 @@ pub const PREFIXES: &[Prefix] = &[
     Prefix {
         key: "orvale:trefoil",
         name: "Trefoil",
-        weight: 12,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "More from foraging.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Accessory],
             bonuses: &[Bonus {
@@ -1086,7 +2584,9 @@ pub const PREFIXES: &[Prefix] = &[
     Prefix {
         key: "orvale:dusk",
         name: "Dusk",
-        weight: 6,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "More mana.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Accessory],
             bonuses: &[Bonus {
@@ -1098,99 +2598,147 @@ pub const PREFIXES: &[Prefix] = &[
         tier3: 0.0,
     },
     Prefix {
-        key: "orvale:wildwood",
-        name: "Wildwood",
-        weight: 10,
-        kind: PrefixKind::Attribute {
-            categories: &[Category::Tool],
-            bonuses: &[Bonus {
-                stat: Stat::ChopPower,
-                by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 15.0],
-            }],
-        },
-        tier1: 0.0,
-        tier3: 0.0,
-    },
-    Prefix {
-        key: "orvale:cragged",
-        name: "Cragged",
-        weight: 10,
-        kind: PrefixKind::Attribute {
-            categories: &[Category::Tool],
-            bonuses: &[Bonus {
-                stat: Stat::MiningSpeed,
-                by_rarity: [0.0, 3.0, 6.0, 9.0, 12.0, 15.0, 18.0],
-            }],
-        },
-        tier1: 0.0,
-        tier3: 0.0,
-    },
-    Prefix {
-        key: "orvale:verge",
-        name: "Verge",
-        weight: 6,
-        kind: PrefixKind::Attribute {
-            categories: &[Category::Tool],
-            bonuses: &[Bonus {
-                stat: Stat::BreakingPower,
-                by_rarity: [0.0, 1.0, 2.0, 2.0, 3.0, 4.0, 5.0],
-            }],
-        },
-        tier1: 0.0,
-        tier3: 0.0,
-    },
-    Prefix {
-        key: "orvale:furrowed",
-        name: "Furrowed",
-        weight: 8,
-        kind: PrefixKind::Attribute {
-            categories: &[Category::Tool],
-            bonuses: &[Bonus {
-                stat: Stat::FarmingFortune,
-                by_rarity: [0.0, 2.0, 3.0, 5.0, 6.0, 8.0, 10.0],
-            }],
-        },
-        tier1: 0.0,
-        tier3: 0.0,
-    },
-    Prefix {
-        key: "orvale:tidewise",
-        name: "Tidewise",
-        weight: 8,
-        kind: PrefixKind::Attribute {
-            categories: &[Category::Tool],
-            bonuses: &[Bonus {
-                stat: Stat::FishingSpeed,
-                by_rarity: [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0],
-            }],
-        },
-        tier1: 0.0,
-        tier3: 0.0,
-    },
-    Prefix {
-        key: "orvale:greenway",
-        name: "Greenway",
-        weight: 8,
-        kind: PrefixKind::Attribute {
-            categories: &[Category::Tool],
-            bonuses: &[Bonus {
-                stat: Stat::ForagingFortune,
-                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
-            }],
-        },
-        tier1: 0.0,
-        tier3: 0.0,
-    },
-    Prefix {
         key: "orvale:glimmer",
         name: "Glimmer",
-        weight: 8,
+        weight: Grade::Common.weight(),
+        grade: Grade::Common,
+        blurb: "More ore.",
         kind: PrefixKind::Attribute {
-            categories: &[Category::Tool, Category::Accessory],
+            categories: &[Category::Mining, Category::Accessory],
             bonuses: &[Bonus {
                 stat: Stat::MiningFortune,
                 by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
             }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:starlit",
+        name: "Starlit",
+        weight: Grade::Uncommon.weight(),
+        grade: Grade::Uncommon,
+        blurb: "A small nudge to rare drops.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Accessory],
+            bonuses: &[Bonus {
+                stat: Stat::MagicFind,
+                by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0],
+            }],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:wandering",
+        name: "Wandering",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "Travel fast and learn on the way.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Accessory],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::Speed,
+                    by_rarity: [0.0, 4.0, 8.0, 12.0, 18.0, 24.0, 32.0],
+                },
+                Bonus {
+                    stat: Stat::XpGain,
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:whetted",
+        name: "Whetted",
+        weight: Grade::Rare.weight(),
+        grade: Grade::Rare,
+        blurb: "A fighter's charm.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Accessory],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::CritChance,
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0],
+                },
+                Bonus {
+                    stat: Stat::Strength,
+                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:lodestone",
+        name: "Lodestone",
+        weight: Grade::Epic.weight(),
+        grade: Grade::Epic,
+        blurb: "A miner's charm.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Accessory],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::MiningFortune,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+                Bonus {
+                    stat: Stat::MiningSpeed,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:twinfate",
+        name: "Twinfate",
+        weight: Grade::Epic.weight(),
+        grade: Grade::Epic,
+        blurb: "Luck at a price.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Accessory],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::MagicFind,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+                Bonus {
+                    stat: Stat::Health,
+                    by_rarity: [0.0, -5.0, -10.0, -15.0, -22.0, -30.0, -40.0],
+                },
+            ],
+        },
+        tier1: 0.0,
+        tier3: 0.0,
+    },
+    Prefix {
+        key: "orvale:hearthbound",
+        name: "Hearthbound",
+        weight: Grade::Legendary.weight(),
+        grade: Grade::Legendary,
+        blurb: "The top charm roll: learn faster, and a bit of everything.",
+        kind: PrefixKind::Attribute {
+            categories: &[Category::Accessory],
+            bonuses: &[
+                Bonus {
+                    stat: Stat::XpGain,
+                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                },
+                Bonus {
+                    stat: Stat::Intelligence,
+                    by_rarity: [0.0, 5.0, 10.0, 15.0, 22.0, 30.0, 40.0],
+                },
+                Bonus {
+                    stat: Stat::Health,
+                    by_rarity: [0.0, 5.0, 10.0, 15.0, 22.0, 30.0, 40.0],
+                },
+            ],
         },
         tier1: 0.0,
         tier3: 0.0,
@@ -1202,6 +2750,38 @@ pub const PREFIXES: &[Prefix] = &[
 /// materials the player can get from the world: a block is in the bag when it breaks (`loot`), and a material
 /// comes from `loot::bonus_for_block` or a press.
 pub const BLOCK_RECIPES: &[Recipe] = &[
+    // The station blocks (12 Dec 2026). Each ingredient has a source in `hub::recipes::source`.
+    Recipe {
+        key: "crafting_table",
+        name: "Crafting Table",
+        makes: Makes::Items {
+            key: "crafting_table",
+            count: 1,
+        },
+        ingredients: &[("plank", 4)],
+    },
+    Recipe {
+        key: "anvil",
+        name: "Anvil",
+        makes: Makes::Items {
+            key: "anvil",
+            count: 1,
+        },
+        ingredients: &[("orvale:iron_bars", 6), ("cobble", 2)],
+    },
+    Recipe {
+        key: "enchanting_table",
+        name: "Enchanting Table",
+        makes: Makes::Items {
+            key: "enchanting_table",
+            count: 1,
+        },
+        ingredients: &[
+            ("orvale:gem_dust", 3),
+            ("orvale:lapis_lazuli", 2),
+            ("dark_stone", 2),
+        ],
+    },
     Recipe {
         key: "plank",
         name: "Plank",
@@ -1228,6 +2808,26 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 1,
         },
         ingredients: &[("orvale:iron_bars", 3)],
+    },
+    // Shears: two iron bars, bent into a spring. Right-click a sheep with them for its wool.
+    Recipe {
+        key: "orvale:shears",
+        name: "Shears",
+        makes: Makes::Items {
+            key: "orvale:shears",
+            count: 1,
+        },
+        ingredients: &[("orvale:iron_bars", 2)],
+    },
+    // Arrows: ammo for any bow. The head is stone, the tail wool tufts.
+    Recipe {
+        key: "orvale:arrow",
+        name: "Arrow",
+        makes: Makes::Items {
+            key: "orvale:arrow",
+            count: crate::bow::FLINT_ARROW.makes,
+        },
+        ingredients: crate::bow::FLINT_ARROW.recipe,
     },
     Recipe {
         key: "orvale:fertilizer",
@@ -1625,7 +3225,187 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         },
         ingredients: &[("palm_plank", 4), ("orvale:stick", 2)],
     },
+    Recipe {
+        key: "cherry_plank",
+        name: "Cherry Plank",
+        makes: Makes::Items {
+            key: "cherry_plank",
+            count: 4,
+        },
+        ingredients: &[("cherry_log", 1)],
+    },
+    Recipe {
+        key: "cherry_plank_slab",
+        name: "Cherry Plank Slab",
+        makes: Makes::Items {
+            key: "cherry_plank_slab",
+            count: 6,
+        },
+        ingredients: &[("cherry_plank", 3)],
+    },
+    Recipe {
+        key: "cherry_plank_fence",
+        name: "Cherry Plank Fence",
+        makes: Makes::Items {
+            key: "cherry_plank_fence",
+            count: 3,
+        },
+        ingredients: &[("cherry_plank", 4), ("orvale:stick", 2)],
+    },
+    // The forge (10 Dec 2026). Until the furnace has a menu, the metals are refined at the grid with coal as the
+    // fuel, the way the furnace tables in `smelting.rs` make them. Each step needs the metal before it, so the
+    // ore chain's order holds (docs/plans/ore-progression.md).
+    makes(
+        "orvale:iron_ingot",
+        "Iron Ingot",
+        1,
+        &[("orvale:iron_bars", 1), ("orvale:coal", 1)],
+    ),
+    makes(
+        "orvale:gold_ingot",
+        "Gold Ingot",
+        1,
+        &[("orvale:gold_bars", 1), ("orvale:coal", 1)],
+    ),
+    makes(
+        "orvale:sunbrass_ingot",
+        "Sunbrass Ingot",
+        1,
+        &[
+            ("orvale:iron_ingot", 2),
+            ("orvale:gold_ingot", 1),
+            ("orvale:coal", 1),
+        ],
+    ),
+    makes(
+        "orvale:azure_steel_ingot",
+        "Azure Steel Ingot",
+        1,
+        &[
+            ("orvale:iron_ingot", 1),
+            ("orvale:lapis_lazuli", 1),
+            ("orvale:sunbrass_ingot", 1),
+        ],
+    ),
+    makes(
+        "orvale:glow_steel_ingot",
+        "Glow Steel Ingot",
+        1,
+        &[
+            ("orvale:azure_steel_ingot", 1),
+            ("orvale:gem_dust", 1),
+            ("orvale:sunbrass_ingot", 1),
+        ],
+    ),
+    makes(
+        "orvale:rime_diamond_ingot",
+        "Rime Diamond Ingot",
+        1,
+        &[("orvale:glow_steel_ingot", 1), ("orvale:diamond", 1)],
+    ),
+    makes(
+        "orvale:verdant_ingot",
+        "Verdant Ingot",
+        1,
+        &[("orvale:rime_diamond_ingot", 2), ("orvale:emerald", 1)],
+    ),
+    // Stone and earth.
+    makes("sandstone", "Sandstone", 1, &[("sand", 4)]),
+    makes(
+        "mossy_cobble",
+        "Mossy Cobble",
+        4,
+        &[("cobble", 4), ("orvale:sap", 1)],
+    ),
+    makes(
+        "dark_brick",
+        "Dark Brick",
+        4,
+        &[("brick", 4), ("orvale:coal", 1)],
+    ),
+    makes("tile", "Tile", 2, &[("brick", 2)]),
+    makes("whitewash", "Whitewash", 4, &[("clay", 2), ("sand", 2)]),
+    makes(
+        "packed_earth",
+        "Packed Earth",
+        2,
+        &[("dirt", 2), ("clay", 1)],
+    ),
+    makes(
+        "coarse_dirt",
+        "Coarse Dirt",
+        4,
+        &[("dirt", 2), ("gravel", 2)],
+    ),
+    makes("path", "Path", 2, &[("packed_earth", 2)]),
+    alt(
+        "cobble_from_pebbles",
+        "cobble",
+        "Cobble",
+        1,
+        &[("pebble", 4)],
+    ),
+    makes("glow_stone", "Glow Stone", 1, &[("orvale:gem_dust", 4)]),
+    makes(
+        "furnace",
+        "Furnace",
+        1,
+        &[("cobble", 8), ("orvale:coal", 1)],
+    ),
+    // Wood.
+    makes("dark_plank", "Dark Plank", 4, &[("stripped_trunk", 1)]),
+    makes(
+        "timber_frame",
+        "Timber Frame",
+        2,
+        &[("plank", 2), ("orvale:stick", 2)],
+    ),
+    makes("thatch", "Thatch", 2, &[("wheat", 4)]),
+    // A second way to a lantern: coal for the flame and an iron frame, as mods add.
+    alt(
+        "lantern_iron",
+        "lantern",
+        "Lantern",
+        2,
+        &[("orvale:iron_bars", 1), ("orvale:coal", 1), ("glass", 1)],
+    ),
+    // Farming.
+    makes("orvale:wheat_seeds", "Wheat Seeds", 2, &[("wheat", 1)]),
+    alt(
+        "fertilizer_peat",
+        "orvale:fertilizer",
+        "Fertilizer",
+        3,
+        &[("peat", 1)],
+    ),
 ];
+
+/// A recipe that makes `count` of `key`, under the output's own key.
+const fn makes(
+    key: &'static str,
+    name: &'static str,
+    count: u32,
+    ingredients: &'static [Cost],
+) -> Recipe {
+    alt(key, key, name, count, ingredients)
+}
+
+/// A recipe under a key of its own that makes `count` of `output`: a second way to an item another recipe makes
+/// (`lantern_iron` makes `lantern`). Recipe keys are unique; outputs need not be.
+const fn alt(
+    key: &'static str,
+    output: &'static str,
+    name: &'static str,
+    count: u32,
+    ingredients: &'static [Cost],
+) -> Recipe {
+    Recipe {
+        key,
+        name,
+        makes: Makes::Items { key: output, count },
+        ingredients,
+    }
+}
 
 /// What each action yields per press, before the judge's multiplier. Actions not listed yield nothing yet.
 pub const YIELDS: &[(Action, &str)] = &[(Action::Chop, "orvale:oak_log")];
@@ -1680,7 +3460,9 @@ mod tests {
         // A cost is a material, or a block item (its key is the block's name, such as `cobble`).
         for &(key, _) in costs {
             assert!(
-                material(key).is_some() || crate::gameplay::inventory::item_block(key).is_some(),
+                material(key).is_some()
+                    || crate::gameplay::inventory::item_block(key).is_some()
+                    || key == ANY_LOG,
                 "unknown material {key}"
             );
         }

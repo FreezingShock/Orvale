@@ -15,6 +15,31 @@ use super::profile::Profile;
 /// The 2 by 2 crafting grid: each cell is a material key and how many of it, or empty.
 pub type Grid = [Option<(&'static str, u32)>; 4];
 
+/// One crafting cell: a material key and how many of it, or empty. The rules below take any run of cells, so the
+/// Pack's 2 by 2 grid and the Hearthbook Workbench's 3 by 3 grid share them.
+pub type Cell = Option<(&'static str, u32)>;
+/// The HUD keeps every crafting cell in one row: the Pack's four first (`Slot::Craft(0)` to `Craft(3)`), then the
+/// Workbench's nine (`Slot::Craft(BENCH)` on). Both are real slots: what sits in them has left the bag.
+pub const PACK_CELLS: usize = 4;
+/// The index of the Workbench's first cell.
+pub const BENCH: usize = PACK_CELLS;
+pub const BENCH_CELLS: usize = 9;
+pub const CELLS: usize = PACK_CELLS + BENCH_CELLS;
+/// Every crafting cell the HUD holds.
+pub type AllCells = [Cell; CELLS];
+
+/// The Pack's four cells out of the whole row.
+pub fn pack_cells(all: &AllCells) -> &Grid {
+    all[..PACK_CELLS].try_into().expect("four pack cells")
+}
+
+/// The Pack's four cells out of the whole row, to change.
+pub fn pack_cells_mut(all: &mut AllCells) -> &mut Grid {
+    (&mut all[..PACK_CELLS])
+        .try_into()
+        .expect("four pack cells")
+}
+
 /// A slot in the Pack, the hotbar or the crafting grid. `Bag` and `Hotbar` hold the bag index and the hotbar key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Slot {
@@ -24,6 +49,11 @@ pub enum Slot {
     Gear(usize),
     /// One of the four crafting cells.
     Craft(usize),
+    /// The pouch (the Talismans bag or the Companions pen, whichever `Profile::pouch` names) as one drop target: a
+    /// piece dropped anywhere on it lands in its sorted place.
+    Pouch,
+    /// One piece in the pouch, by its sorted index.
+    PouchItem(usize),
 }
 
 /// The bag index a slot holds, if it holds one: a bag slot, or the bag slot a hotbar key points at.
@@ -31,19 +61,52 @@ pub fn bag_of(slot: Slot, profile: &Profile) -> Option<usize> {
     match slot {
         Slot::Bag(a) => Some(a),
         Slot::Hotbar(k) => profile.hotbar.binding(k),
-        Slot::Gear(_) | Slot::Craft(_) => None,
+        Slot::Gear(_) | Slot::Craft(_) | Slot::Pouch | Slot::PouchItem(_) => None,
     }
 }
 
 /// The stack a slot shows, if any.
-pub fn source_stack(grid: &Grid, profile: &Profile, slot: Slot) -> Option<Stack> {
+pub fn source_stack(grid: &[Cell], profile: &Profile, slot: Slot) -> Option<Stack> {
     match slot {
         Slot::Bag(_) | Slot::Hotbar(_) => bag_of(slot, profile)
             .and_then(|a| profile.inventory.get(a))
             .cloned(),
         Slot::Gear(i) => gear_slot(profile, i).clone().map(Stack::Gear),
         Slot::Craft(c) => grid[c].map(|(key, count)| Stack::Material { key, count }),
+        Slot::Pouch => None,
+        Slot::PouchItem(i) => profile.pouch_items().get(i).cloned().map(Stack::Gear),
     }
+}
+
+/// Whether `stack` may go in the pouch now: the pouch's kind (a talisman, or a companion), and the pouch has room.
+pub fn pouch_takes(profile: &Profile, stack: &Stack) -> bool {
+    matches!(stack, Stack::Gear(g) if profile.pouch_accepts(g)) && !profile.pouch_is_full()
+}
+
+/// Moves the talisman in a bag or hotbar slot into the pouch, where it lands in its sorted place. Returns the index
+/// it landed at, or None (and changes nothing) when the slot holds no talisman or the pouch is full.
+pub fn to_pouch(profile: &mut Profile, from: Slot) -> Option<usize> {
+    let a = bag_of(from, profile)?;
+    let stack = profile.inventory.get(a)?.clone();
+    if !pouch_takes(profile, &stack) {
+        return None;
+    }
+    let Stack::Gear(gear) = stack else {
+        return None;
+    };
+    let at = profile.pouch_insert(gear).ok()?;
+    profile.inventory.set_slot(a, None);
+    Some(at)
+}
+
+/// Moves the talisman at pouch index `i` into the first free bag slot, and returns that slot. None, and nothing
+/// changes, when the bag is full or there is no talisman there.
+pub fn from_pouch(profile: &mut Profile, i: usize) -> Option<usize> {
+    if i >= profile.pouch_len() || profile.inventory.free_slots() == 0 {
+        return None;
+    }
+    let gear = profile.pouch_take(i)?;
+    profile.inventory.add_gear(gear).ok()
 }
 
 /// Gear slots 0 to 3 are the four armour pieces; 4 to 7 are the four trinket slots.
@@ -69,7 +132,13 @@ fn gear_fits(i: usize, gear: &Gear) -> bool {
     match gear.def().map(|d| d.layer) {
         Some(Layer::Armour(piece)) => i < 4 && piece.index() == i,
         Some(Layer::Accessory(t)) => i == 4 + t.index(),
-        Some(Layer::Tool(_)) | Some(Layer::Break(_)) | None => false,
+        Some(Layer::Tool(_))
+        | Some(Layer::Break(_))
+        | Some(Layer::Talisman)
+        | Some(Layer::Companion)
+        | Some(Layer::Book)
+        | Some(Layer::Bow)
+        | None => false,
     }
 }
 
@@ -111,7 +180,7 @@ fn split(held: Stack, one: bool) -> (Stack, Option<Stack>) {
 
 /// Click pickup. Takes the whole stack from `from`, or one item when `one` is set, and returns it for the hand.
 /// Nothing is taken from an empty slot. The slot keeps the rest. A crafting cell gives its material back like a bag slot.
-pub fn pick(grid: &mut Grid, profile: &mut Profile, from: Slot, one: bool) -> Option<Stack> {
+pub fn pick(grid: &mut [Cell], profile: &mut Profile, from: Slot, one: bool) -> Option<Stack> {
     match from {
         Slot::Craft(c) => {
             let (key, count) = grid[c]?;
@@ -120,6 +189,8 @@ pub fn pick(grid: &mut Grid, profile: &mut Profile, from: Slot, one: bool) -> Op
             Some(Stack::Material { key, count: take })
         }
         Slot::Gear(i) => gear_slot_mut(profile, i).take().map(Stack::Gear),
+        Slot::Pouch => None,
+        Slot::PouchItem(i) => profile.pouch_take(i).map(Stack::Gear),
         Slot::Bag(_) | Slot::Hotbar(_) => {
             let a = bag_of(from, profile)?;
             if one {
@@ -141,7 +212,7 @@ pub fn pick(grid: &mut Grid, profile: &mut Profile, from: Slot, one: bool) -> Op
 /// fits, and the piece it replaces comes into the hand. A crafting cell takes the kind of a material, and the hand
 /// keeps it.
 pub fn place_held(
-    grid: &mut Grid,
+    grid: &mut [Cell],
     profile: &mut Profile,
     hand: &mut Option<Stack>,
     to: Slot,
@@ -177,6 +248,12 @@ pub fn place_held(
         }
         (Slot::Bag(_) | Slot::Hotbar(_), piece) => {
             bag_of(to, profile).and_then(|b| put_in_bag(profile, b, piece, rest, one, held_items))
+        }
+        // A held piece of the pouch's kind goes in, in its sorted place, whichever piece the click was on.
+        (Slot::Pouch | Slot::PouchItem(_), Stack::Gear(gear))
+            if pouch_takes(profile, &Stack::Gear(gear.clone())) =>
+        {
+            profile.pouch_insert(gear).ok().map(|_| rest)
         }
         _ => None,
     };
@@ -253,7 +330,7 @@ pub fn stow(profile: &mut Profile, held: Stack) -> Result<(), Stack> {
 }
 
 /// Makes the change a drop asks for. Returns false, and changes nothing, when the stack cannot go there.
-pub fn apply(grid: &mut Grid, profile: &mut Profile, from: Slot, to: Slot) -> bool {
+pub fn apply(grid: &mut [Cell], profile: &mut Profile, from: Slot, to: Slot) -> bool {
     if from == to {
         return false;
     }
@@ -262,6 +339,34 @@ pub fn apply(grid: &mut Grid, profile: &mut Profile, from: Slot, to: Slot) -> bo
     };
     if let (Slot::Craft(s), Slot::Bag(_) | Slot::Hotbar(_)) = (from, to) {
         return cell_to_bag(grid, profile, s, to, stack);
+    }
+    // Into the pouch: from the bag or the hotbar only. Inside the pouch nothing moves, since it keeps its own order.
+    if matches!(to, Slot::Pouch | Slot::PouchItem(_)) {
+        return matches!(from, Slot::Bag(_) | Slot::Hotbar(_)) && to_pouch(profile, from).is_some();
+    }
+    // Out of the pouch: onto an empty bag slot, or a swap with a piece of the pouch's kind there.
+    if let Slot::PouchItem(i) = from {
+        let Some(b) = bag_of(to, profile) else {
+            return false;
+        };
+        return match profile.inventory.get(b).cloned() {
+            None => {
+                let Some(gear) = profile.pouch_take(i) else {
+                    return false;
+                };
+                profile.inventory.set_slot(b, Some(Stack::Gear(gear)));
+                true
+            }
+            Some(Stack::Gear(other)) if profile.pouch_accepts(&other) => {
+                let Some(gear) = profile.pouch_take(i) else {
+                    return false;
+                };
+                profile.pouch_restore(other);
+                profile.inventory.set_slot(b, Some(Stack::Gear(gear)));
+                true
+            }
+            Some(_) => false,
+        };
     }
     match to {
         Slot::Craft(c) => {
@@ -288,7 +393,7 @@ pub fn apply(grid: &mut Grid, profile: &mut Profile, from: Slot, to: Slot) -> bo
                     profile.inventory.set_slot(a, left);
                     true
                 }
-                Slot::Gear(_) => false,
+                Slot::Gear(_) | Slot::Pouch | Slot::PouchItem(_) => false,
             }
         }
         // A hotbar key is its own bag slot, so a drop on it is a drop on that slot.
@@ -306,6 +411,7 @@ pub fn apply(grid: &mut Grid, profile: &mut Profile, from: Slot, to: Slot) -> bo
             true
         }
         Slot::Bag(b) => to_bag(profile, from, b, stack),
+        Slot::Pouch | Slot::PouchItem(_) => false,
     }
 }
 
@@ -314,8 +420,8 @@ pub fn apply(grid: &mut Grid, profile: &mut Profile, from: Slot, to: Slot) -> bo
 fn to_bag(profile: &mut Profile, from: Slot, b: usize, stack: Stack) -> bool {
     let target = profile.inventory.get(b).cloned();
     match from {
-        // Craft cells are handled in `apply_from_cell`, which needs the grid.
-        Slot::Craft(_) => false,
+        // Craft cells are handled in `apply_from_cell`, which needs the grid; the pouch in `apply`.
+        Slot::Craft(_) | Slot::Pouch | Slot::PouchItem(_) => false,
         Slot::Gear(i) => {
             let Stack::Gear(gear) = stack else {
                 return false;
@@ -467,7 +573,7 @@ fn join(rest: Option<Stack>, left: Option<Stack>) -> Option<Stack> {
 
 /// A crafting cell's stack dropped on a bag or hotbar slot: moved, merged or swapped. Gear in the target refuses it,
 /// because a cell holds only materials.
-fn cell_to_bag(grid: &mut Grid, profile: &mut Profile, s: usize, to: Slot, stack: Stack) -> bool {
+fn cell_to_bag(grid: &mut [Cell], profile: &mut Profile, s: usize, to: Slot, stack: Stack) -> bool {
     let Some(b) = bag_of(to, profile) else {
         return false;
     };
@@ -486,7 +592,7 @@ fn cell_to_bag(grid: &mut Grid, profile: &mut Profile, s: usize, to: Slot, stack
 /// Where a shift-click sends a stack, Minecraft's way: a bag stack moves between the hotbar and the storage rows
 /// (armour goes on instead), a stack in a crafting cell or a gear slot goes back to the bag. The grid is never a
 /// target of a shift-click. Returns true when something moved.
-pub fn shift_move(grid: &mut Grid, profile: &mut Profile, from: Slot) -> bool {
+pub fn shift_move(grid: &mut [Cell], profile: &mut Profile, from: Slot) -> bool {
     let Some(stack) = source_stack(grid, profile, from) else {
         return false;
     };
@@ -529,6 +635,8 @@ pub fn shift_move(grid: &mut Grid, profile: &mut Profile, from: Slot) -> bool {
                 .collect();
             move_into(profile, a, stack, &targets)
         }
+        Slot::PouchItem(i) => from_pouch(profile, i).is_some(),
+        Slot::Pouch => false,
     }
 }
 
@@ -592,7 +700,7 @@ fn move_into(profile: &mut Profile, a: usize, stack: Stack, targets: &[usize]) -
 
 /// Puts every crafting cell's stack back in the bag when the Pack closes. A cell the bag has no room for keeps its
 /// stack. Returns true when every cell is empty afterwards.
-pub fn return_grid(grid: &mut Grid, profile: &mut Profile) -> bool {
+pub fn return_grid(grid: &mut [Cell], profile: &mut Profile) -> bool {
     for cell in grid.iter_mut() {
         if let Some((key, count)) = *cell {
             if profile.inventory.add_material(key, count).is_ok() {
@@ -1179,7 +1287,7 @@ mod grid_tests {
     }
 
     /// Every item of `key` anywhere: bag, grid and hand.
-    fn total(grid: &Grid, profile: &Profile, hand: &Option<Stack>, key: &str) -> u32 {
+    fn total(grid: &[Cell], profile: &Profile, hand: &Option<Stack>, key: &str) -> u32 {
         let cells: u32 = grid
             .iter()
             .flatten()
@@ -1511,5 +1619,81 @@ mod grid_tests {
         grid[0] = Some((LOG, 8));
         assert!(!return_grid(&mut grid, &mut profile));
         assert_eq!(grid[0], Some((LOG, 8)));
+    }
+
+    fn charm(key: &'static str) -> Stack {
+        Stack::Gear(crate::gameplay::item::Gear::new(key))
+    }
+
+    #[test]
+    fn a_talisman_shift_clicks_or_drops_into_the_pouch_in_its_sorted_place() {
+        let (mut grid, mut profile) = setup();
+        profile
+            .inventory
+            .set_slot(3, Some(charm("orvale:ember_shard")));
+        profile
+            .inventory
+            .set_slot(12, Some(charm("orvale:undying_hearth")));
+        assert_eq!(to_pouch(&mut profile, Slot::Hotbar(3)), Some(0));
+        assert_eq!(profile.inventory.get(3), None);
+        // A higher rarity lands ahead of it, dropped anywhere on the pouch.
+        assert!(apply(
+            &mut grid,
+            &mut profile,
+            Slot::Bag(12),
+            Slot::PouchItem(1)
+        ));
+        assert_eq!(profile.talismans.items()[0].item, "orvale:undying_hearth");
+        assert_eq!(profile.talismans.len(), 2);
+    }
+
+    #[test]
+    fn the_pouch_refuses_other_items_and_a_full_pouch() {
+        let (mut grid, mut profile) = setup();
+        profile
+            .inventory
+            .set_slot(10, Some(Stack::Material { key: LOG, count: 4 }));
+        assert!(!apply(&mut grid, &mut profile, Slot::Bag(10), Slot::Pouch));
+        assert_eq!(
+            profile.inventory.get(10),
+            Some(&Stack::Material { key: LOG, count: 4 })
+        );
+        profile.talismans.set_capacity(0);
+        profile
+            .inventory
+            .set_slot(11, Some(charm("orvale:lucky_die")));
+        assert_eq!(to_pouch(&mut profile, Slot::Bag(11)), None);
+        assert_eq!(profile.inventory.get(11), Some(&charm("orvale:lucky_die")));
+    }
+
+    #[test]
+    fn a_talisman_leaves_the_pouch_to_a_free_slot_or_swaps_with_one() {
+        let (mut grid, mut profile) = setup();
+        profile
+            .talismans
+            .insert(crate::gameplay::item::Gear::new("orvale:ember_shard"))
+            .unwrap();
+        assert!(shift_move(&mut grid, &mut profile, Slot::PouchItem(0)));
+        assert!(profile.talismans.is_empty());
+        let b = (0..36)
+            .find(|&i| profile.inventory.get(i).is_some())
+            .unwrap();
+        assert_eq!(profile.inventory.get(b), Some(&charm("orvale:ember_shard")));
+        // Drag it back in, then drag it out onto a slot holding another talisman: they swap.
+        assert!(apply(&mut grid, &mut profile, Slot::Bag(b), Slot::Pouch));
+        profile
+            .inventory
+            .set_slot(20, Some(charm("orvale:lucky_die")));
+        assert!(apply(
+            &mut grid,
+            &mut profile,
+            Slot::PouchItem(0),
+            Slot::Bag(20)
+        ));
+        assert_eq!(
+            profile.inventory.get(20),
+            Some(&charm("orvale:ember_shard"))
+        );
+        assert_eq!(profile.talismans.items()[0].item, "orvale:lucky_die");
     }
 }

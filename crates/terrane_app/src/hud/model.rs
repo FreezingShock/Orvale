@@ -21,6 +21,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 use std::rc::Rc;
+use terrane_core::moves::Beat;
 
 /// Pixels along each edge of a baked icon. Drawn at about 34 points, so it stays sharp on a 2x screen.
 pub const ICON_PX: usize = 64;
@@ -34,6 +35,14 @@ pub fn colour(stack: &Stack) -> [u8; 3] {
 fn key(stack: &Stack) -> String {
     match stack {
         Stack::Material { key, .. } => format!("m:{key}"),
+        // A book's cover and glow follow its enchant kind, so each look has its own icon (`book_forge`).
+        Stack::Gear(g) if orvale_core::gameplay::book::is_book(g) => {
+            format!(
+                "g:{}:{:?}",
+                g.item,
+                orvale_core::gameplay::enchant::glint(g)
+            )
+        }
         Stack::Gear(g) => format!("g:{}", g.item),
     }
 }
@@ -84,7 +93,22 @@ pub fn view(form: Form) -> View {
 /// A stack's icon as RGBA pixels, `ICON_PX` square.
 pub fn icon_pixels(stack: &Stack) -> Vec<u8> {
     let look = item_look::of(stack);
-    icon_bake::bake(&boxes(&look), ICON_PX, view(look.form), Some(theme::NIGHT))
+    let mut v = view(look.form);
+    // Ground cover (petals, leaf litter, moss) is wide and a few voxels thick. Side on it is a thin streak, so it is
+    // shown from nearly above, where its spread reads. Decided from the shape, so new ground cover gets it for free.
+    if look.form == Form::Plant {
+        let (lo, hi) = item_look::bounds(&look.pieces);
+        let flat = hi[1] - lo[1];
+        if flat < 0.25 * (hi[0] - lo[0]).max(hi[2] - lo[2]) {
+            v = View {
+                yaw: 0.6,
+                pitch: 0.95,
+                roll: 0.0,
+                fill: 0.9,
+            };
+        }
+    }
+    icon_bake::bake(&boxes(&look), ICON_PX, v, Some(theme::NIGHT))
 }
 
 /// A stack's icon texture, baked the first time it is asked for and kept in its egui context. Each context has its own
@@ -103,7 +127,48 @@ pub fn texture(ctx: &Context, stack: &Stack) -> TextureHandle {
     t
 }
 
-/// Paints a stack's icon into `rect`.
+/// A white copy of a stack's icon alpha, baked the first time the icon shimmers. The shimmer's light is masked by it.
+fn mask_texture(ctx: &Context, stack: &Stack) -> TextureHandle {
+    let k = key(stack);
+    let id = egui::Id::unique(("item-icon-mask", k.as_str()));
+    if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
+        return t;
+    }
+    let mut px = icon_pixels(stack);
+    for q in px.chunks_exact_mut(4) {
+        q[0] = 255;
+        q[1] = 255;
+        q[2] = 255;
+    }
+    let image = egui::ColorImage::from_rgba_unmultiplied([ICON_PX, ICON_PX], &px);
+    let t = ctx.load_texture(format!("item-mask-{k}"), image, TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+    t
+}
+
+/// The lowest rarity that sparkles in a slot (Nate's pick, 12 Dec: Rare and above).
+const SPARKLE_FROM: rarity::Rarity = rarity::Rarity::Rare;
+
+/// What the icon polish draws for a stack, from its data: any enchanted piece shimmers, Rare and above sparkles in its
+/// rarity colour (more stars for higher rarity). Nothing is listed per item, so new items get it with no work.
+pub fn fx_wants(stack: &Stack) -> super::icon_fx::Wants {
+    use orvale_core::gameplay::rarity::Rarity;
+    let shimmer =
+        matches!(stack, Stack::Gear(g) if orvale_core::gameplay::enchant::glint(g).is_some());
+    let rar = rarity::of(stack);
+    let sparkles = (rar >= SPARKLE_FROM).then(|| {
+        let n = match rar {
+            Rarity::Rare => 2,
+            Rarity::Epic => 3,
+            _ => 4,
+        };
+        (rar.colour(), n)
+    });
+    super::icon_fx::Wants { shimmer, sparkles }
+}
+
+/// Paints a stack's icon into `rect`, then the icon polish over it (enchant shimmer, rarity sparkles; see
+/// `icon_fx`). The polish is read from the stack, so every item gets it.
 pub fn paint_icon(p: &Painter, rect: Rect, stack: &Stack) {
     let t = texture(p.ctx(), stack);
     p.image(
@@ -112,6 +177,9 @@ pub fn paint_icon(p: &Painter, rect: Rect, stack: &Stack) {
         Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
         Color32::WHITE,
     );
+    super::icon_fx::decorate(p, rect, fx_wants(stack), &key(stack), || {
+        mask_texture(p.ctx(), stack).id()
+    });
 }
 
 /// Paints a stack's icon centred at `centre`, `half` points from the middle to an edge, turned by `tilt` radians.
@@ -395,6 +463,7 @@ pub fn draw_drop(
     copies: usize,
     eye: Vec3,
     ground: Vec3,
+    fade: f32,
     detail: Detail,
 ) {
     let size = mesh.size * scale;
@@ -448,7 +517,9 @@ pub fn draw_drop(
     }
     if detail == Detail::Full {
         let lift = (at.y - ground.y).max(0.0);
-        frame.pool(ground, 0.42, mesh.glow, 0.5 / (1.0 + 2.0 * lift));
+        if fade > 0.0 {
+            frame.pool(ground, 0.42, mesh.glow, 0.5 / (1.0 + 2.0 * lift) * fade);
+        }
     }
 }
 
@@ -588,6 +659,19 @@ pub fn split_swing(name: &str) -> (&str, Option<f32>) {
         }
     }
     (name, None)
+}
+
+/// A `hand_hold_<item>__<set><step>` capture preset (the swing share as `_sNN` after it): the name before the `__`,
+/// and the move set's name with its step (0 when no digit follows). `hand_hold_iron_sword__combo2_s48` holds the iron
+/// sword at 48 per cent of the third hit of the combo.
+pub fn split_move(name: &str) -> (&str, Option<(&str, usize)>) {
+    let Some((head, tail)) = name.split_once("__") else {
+        return (name, None);
+    };
+    let digits = tail.trim_start_matches(|c: char| !c.is_ascii_digit());
+    let set = &tail[..tail.len() - digits.len()];
+    let step = digits.parse::<usize>().map_or(0, |d| d.saturating_sub(1));
+    (head, Some((set, step)))
 }
 
 /// A `grip_<class>_<X>` capture preset: the item it holds in hotbar key 1, and the pick it shows. `class` is `hand`
@@ -746,8 +830,59 @@ fn grip_first(held: &HeldMesh, to_arm: Mat4) -> Mat4 {
 const TOOL_OFFSET: Vec3 = Vec3::new(0.12, -0.3, 0.0);
 /// How far a tool moves in a full swing (view axes, blocks): up and forward, so the head stays on screen as it chops.
 const TOOL_LIFT: Vec3 = Vec3::new(-0.05, 0.28, 0.12);
+/// Where the bow's grip sits in the hand's view axes (x right, y up, z toward the viewer, so forward is -z; blocks, from the fist): low at the
+/// right, as in a drawn bow's first-person view.
+const BOW_AT: [f32; 3] = [-0.02, 0.33, 0.0];
+/// The point the arrow aims at (blocks, view axes from the fist): ahead and to the left of the grip, so the arrow runs
+/// from the lower right toward the crosshair.
+const BOW_AIM: [f32; 3] = [0.091, 0.41, 0.630];
+/// How far the limbs lean from straight up (radians; negative leans the top toward the left, as a bow held counter-clockwise).
+const BOW_ROLL: f32 = 0.25;
+/// The bow's size in the hand, against its model.
+const BOW_SCALE: f32 = 1.0;
+
+/// The held bow's one first-person pose, in view axes about the fist. The arrow lies along the line from the grip to
+/// a point on the view's centre line, so it points where it will fly; the limbs stand across it (up, leaning a
+/// little right); the model's -x (toward its belly and the arrow's head) is that line. It never changes between rest
+/// and the draw: only the string and arrow move.
+fn bow_pose() -> Mat4 {
+    let at = Vec3::from(BOW_AT) + Vec3::from(BOW_KICK.with(|k| k.get()));
+    let d = (Vec3::from(BOW_AIM) - at).normalize();
+    let up = (Vec3::Y - d * Vec3::Y.dot(d)).normalize();
+    let right = d.cross(up);
+    let limb = up * BOW_ROLL.cos() + right * BOW_ROLL.sin();
+    let x = -d;
+    let z = x.cross(limb);
+    Mat4::from_translation(at)
+        * Mat4::from_cols(
+            x.extend(0.0),
+            limb.extend(0.0),
+            z.extend(0.0),
+            glam::Vec4::W,
+        )
+        * Mat4::from_scale(Vec3::splat(BOW_SCALE))
+}
+
+thread_local! {
+    /// The bow's recoil: a small shove of the held bow in the hand's view axes, set by the app each frame after a shot.
+    static BOW_KICK: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
+}
+
+/// Shove the held bow by `v` (hand view axes, +z toward the player) for this frame; pass zero to rest.
+pub fn set_bow_kick(v: [f32; 3]) {
+    BOW_KICK.with(|k| k.set(v));
+}
+
 /// How much larger a first-person tool is drawn than the item model.
 const TOOL_SCALE: f32 = 1.2;
+
+/// A keyed move's first-person turn of the held item, in the hand's view axes about the fist: roll (positive lays the
+/// item's top over to the left), then pitch (positive tips it away from the eye), then yaw (positive turns it left; a
+/// turn about +y takes forward toward +x, the right, so the yaw goes in negated).
+fn view_turn(beat: &Beat) -> Mat4 {
+    let [pitch, yaw, roll] = beat.view_rot;
+    Mat4::from_rotation_y(-yaw) * Mat4::from_rotation_x(pitch) * Mat4::from_rotation_z(roll)
+}
 
 /// How the held item turns in a swing, in the hand's view axes (x right, y up, z forward), about the fist. `arc` is
 /// the swing's progress (0 at rest, 1 at the hit). A tool chops: its head pitches forward and down toward the
@@ -793,7 +928,10 @@ fn fist_boxes(rgb: [u8; 3]) -> Vec<Bx> {
 
 /// Draws a held item. `arm` is the right arm's matrix (arm model units in, world blocks out) and `unit` blocks per
 /// model unit. `first` is `Some(view_to_arm)` for the first-person hand (its own pass), `None` for a figure. `fist` is
-/// the colour of the hand closed on a tool, and `arc` how far into a swing it is (0 at rest, 1 at the hit).
+/// the colour of the hand closed on a tool, and `arc` how far into a swing it is (0 at rest, 1 at the hit). `beat` is a
+/// keyed move playing on the arm (`terrane_core::moves`): in first person its view offsets move and turn the item about
+/// the fist; on a figure its wrist and grip roll turn the item in the fist (the arm itself is already posed).
+#[allow(clippy::too_many_arguments)]
 pub fn draw_held(
     frame: &mut Frame,
     stack: &Stack,
@@ -802,41 +940,10 @@ pub fn draw_held(
     first: Option<Mat4>,
     fist: [u8; 3],
     arc: f32,
-) {
+    beat: &Beat,
+) -> Mat4 {
     let held = held_mesh(stack);
-    let grip = match first {
-        Some(to_arm) => {
-            // The swing turns the item in view axes before the view is turned into the arm's.
-            let g = grip_first(&held, to_arm);
-            let turn = to_arm * swing_turn(&held, arc) * to_arm.inverse();
-            if held.form == Form::Tool {
-                // No arm is drawn (as in Minecraft): the tool is a little larger and sits low and to the right, its
-                // handle running off the bottom of the screen where the hand would be.
-                let off = to_arm
-                    * Mat4::from_translation(TOOL_OFFSET + TOOL_LIFT * arc)
-                    * to_arm.inverse();
-                off * turn * Mat4::from_scale(Vec3::splat(TOOL_SCALE)) * g
-            } else {
-                // A block or material floats low at the right, as it does in Minecraft.
-                let off =
-                    to_arm * Mat4::from_translation(Vec3::new(0.22, -0.1, 0.0)) * to_arm.inverse();
-                off * turn * g
-            }
-        }
-        None => grip_third(held.form),
-    };
-    // A tool's handle goes through the fist. In first person anything else rests on the knuckles (posed from GRIP);
-    // on a figure it sits in the fist.
-    let at = if held.form == Form::Tool || first.is_none() {
-        FIST
-    } else {
-        GRIP
-    };
-    let m = arm
-        * Mat4::from_translation(at)
-        * Mat4::from_scale(Vec3::splat(1.0 / unit))
-        * grip
-        * Mat4::from_translation(-held.grip);
+    let m = held_matrix(&held, arm, unit, first, arc, beat);
     let layer = if first.is_some() {
         Layer::Hand
     } else {
@@ -845,18 +952,173 @@ pub fn draw_held(
     frame.boxes_faces(layer, m, &held.boxes, Some(&held.faces), 255);
     if held.form == Form::Tool && first.is_none() {
         // The fist closes on the handle, turned with it: y along the handle, thumb toward the body (+x of the arm).
-        // The wrist turns only half as far as the tool, so the fist stays on the end of the sleeve.
-        let dir = match first {
-            Some(to_arm) => {
-                let half = to_arm * swing_turn(&held, arc * 0.5) * to_arm.inverse();
-                (half * grip_first(&held, to_arm)).transform_vector3(Vec3::Y)
-            }
-            None => grip.transform_vector3(Vec3::Y),
-        };
+        let grip = held_grip(&held, first, arc, beat);
+        let dir = grip.transform_vector3(Vec3::Y);
         let frame_of_fist = aim(dir, Vec3::X);
         let m =
-            arm * Mat4::from_translation(at) * frame_of_fist * Mat4::from_scale(Vec3::splat(0.8));
+            arm * Mat4::from_translation(FIST) * frame_of_fist * Mat4::from_scale(Vec3::splat(0.8));
         frame.boxes_faces(layer, m, &fist_boxes(fist), None, 255);
+    }
+    m
+}
+
+/// Extra pieces drawn with a held item's matrix `m` (as `draw_held` returned it): the arrow nocked on a drawn bow.
+pub fn draw_nock(frame: &mut Frame, m: Mat4, first: bool, pieces: &[item_look::Piece]) {
+    let bx: Vec<Bx> = pieces
+        .iter()
+        .map(|p| Bx {
+            min: p.min,
+            max: p.max,
+            rgb: p.rgb,
+            glow: p.glow,
+        })
+        .collect();
+    let layer = if first { Layer::Hand } else { Layer::World };
+    frame.boxes_faces(layer, m, &bx, None, 255);
+}
+
+/// `draw_held` on a figure whose fist is at `fist` in its arm joint's model units (not the dwarf's `FIST`): a
+/// creature holding a player's item (a skeleton's bow).
+pub fn draw_held_fist(
+    frame: &mut Frame,
+    stack: &Stack,
+    arm: Mat4,
+    fist: Vec3,
+    unit: f32,
+    beat: &Beat,
+) -> Mat4 {
+    // No modelled fist: the creature's own hand is in its rig.
+    let held = held_mesh(stack);
+    let m = held_matrix(
+        &held,
+        arm * Mat4::from_translation(fist - FIST),
+        unit,
+        None,
+        0.0,
+        beat,
+    );
+    frame.boxes_faces(Layer::World, m, &held.boxes, Some(&held.faces), 255);
+    m
+}
+
+/// Where `draw_held` puts a held item on a figure (third person), without drawing it.
+pub fn held_world_matrix(stack: &Stack, arm: Mat4, unit: f32, beat: &Beat) -> Mat4 {
+    held_matrix(&held_mesh(stack), arm, unit, None, 0.0, beat)
+}
+
+/// The point of a held item (the top of its model: a blade's tip) and the unit direction from its grip to that point,
+/// placed by `m` (the matrix `draw_held` returns), in world blocks. Particles run from here (edge sparks, ability bursts).
+pub fn held_tip(stack: &Stack, m: Mat4) -> (Vec3, Vec3) {
+    let held = held_mesh(stack);
+    let grip = m.transform_point3(held.grip);
+    let Some(b) = held
+        .boxes
+        .iter()
+        .max_by(|a, b| a.max[1].total_cmp(&b.max[1]))
+    else {
+        return (grip, Vec3::Y);
+    };
+    let top = Vec3::new(
+        (b.min[0] + b.max[0]) * 0.5,
+        b.max[1],
+        (b.min[2] + b.max[2]) * 0.5,
+    );
+    let tip = m.transform_point3(top);
+    (tip, (tip - grip).normalize_or(Vec3::Y))
+}
+
+/// The colour a slash trail fades toward: the warm cream of the lamp glow, so the trail reads as light on the blade.
+const TRAIL_RGB: [u8; 3] = [0xFD, 0xFC, 0xC1];
+
+/// A ghost of a held item drawn at matrix `m` (as `draw_held` returned it, now or on an earlier frame): the item's
+/// boxes tinted toward the trail cream at `alpha`. A slash trail is a few of these behind the blade.
+pub fn draw_ghost(frame: &mut Frame, stack: &Stack, m: Mat4, first: bool, alpha: u8) {
+    let held = held_mesh(stack);
+    let tint: Vec<Bx> = held
+        .boxes
+        .iter()
+        .map(|b| Bx {
+            rgb: terrane_core::color::mix_rgb(b.rgb, TRAIL_RGB, 0.6),
+            glow: true,
+            ..*b
+        })
+        .collect();
+    let layer = if first { Layer::Hand } else { Layer::World };
+    frame.boxes_faces(layer, m, &tint, Some(&held.faces), alpha);
+}
+
+/// Where a held item sits: model units of the item in, world out (see `draw_held`).
+pub fn held_item_matrix(
+    stack: &Stack,
+    arm: Mat4,
+    unit: f32,
+    first: Option<Mat4>,
+    arc: f32,
+    beat: &Beat,
+) -> Mat4 {
+    held_matrix(&held_mesh(stack), arm, unit, first, arc, beat)
+}
+
+fn held_matrix(
+    held: &HeldMesh,
+    arm: Mat4,
+    unit: f32,
+    first: Option<Mat4>,
+    arc: f32,
+    beat: &Beat,
+) -> Mat4 {
+    let grip = held_grip(held, first, arc, beat);
+    // A tool's handle goes through the fist. In first person anything else rests on the knuckles (posed from GRIP);
+    // on a figure it sits in the fist.
+    let at = if held.form == Form::Tool || first.is_none() {
+        FIST
+    } else {
+        GRIP
+    };
+    arm * Mat4::from_translation(at)
+        * Mat4::from_scale(Vec3::splat(1.0 / unit))
+        * grip
+        * Mat4::from_translation(-held.grip)
+}
+
+fn held_grip(held: &HeldMesh, first: Option<Mat4>, arc: f32, beat: &Beat) -> Mat4 {
+    match first {
+        // The item's own axes go straight into view axes (as `grip_first` does): no turn back into the arm's.
+        Some(to_arm) if held.bow => to_arm * bow_pose(),
+        Some(to_arm) => {
+            // The swing turns the item in view axes before the view is turned into the arm's.
+            let g = grip_first(&held, to_arm);
+            let turn = to_arm * view_turn(beat) * swing_turn(&held, arc) * to_arm.inverse();
+            let moved = Vec3::from_array(beat.view_pos);
+            if held.form == Form::Tool {
+                // No arm is drawn (as in Minecraft): the tool is a little larger and sits low and to the right, its
+                // handle running off the bottom of the screen where the hand would be.
+                let off = to_arm
+                    * Mat4::from_translation(TOOL_OFFSET + TOOL_LIFT * arc + moved)
+                    * to_arm.inverse();
+                off * turn * Mat4::from_scale(Vec3::splat(TOOL_SCALE)) * g
+            } else {
+                // A block or material floats low at the right, as it does in Minecraft.
+                let off = to_arm
+                    * Mat4::from_translation(Vec3::new(0.22, -0.1, 0.0) + moved)
+                    * to_arm.inverse();
+                off * turn * g
+            }
+        }
+        // The wrist tips the item from pointing out of the fist toward lying along the arm (about the fist's x), then
+        // the grip roll turns it about the forearm.
+        None => {
+            // A bow turns half about the arm's x, at the fist: its string then sits toward the archer and the arrow points
+            // out past the bow hand (the straight grip had the string on the target's side: the bow read as backwards).
+            let flip = if held.bow {
+                Mat4::from_rotation_x(std::f32::consts::PI)
+            } else {
+                Mat4::IDENTITY
+            };
+            flip * Mat4::from_rotation_y(beat.grip_roll)
+                * Mat4::from_rotation_x(beat.wrist)
+                * grip_third(held.form)
+        }
     }
 }
 
@@ -874,6 +1136,8 @@ pub struct HeldMesh {
     pub grip: Vec3,
     /// A hoe whose blade is swung to the other side of the hand (see `item_look::holds_mirrored`).
     pub mirrored: bool,
+    /// A bow: held in one fixed first-person pose, whatever the move (only its string and arrow change).
+    pub bow: bool,
 }
 
 thread_local! {
@@ -996,9 +1260,29 @@ fn mirror_about_handle(look: &Look, boxes: &mut [Bx], grip: &mut Vec3) {
 }
 
 fn build_held(stack: &Stack) -> HeldMesh {
-    let look = item_look::of(stack);
+    let mut look = item_look::of(stack);
+    // A bow in the hand is its frame alone: the string is drawn each frame (`bow_string`), straight or drawn back.
+    if let Stack::Gear(g) = stack {
+        if let Some(def) = orvale_core::bow::def(g.item) {
+            look.pieces = orvale_core::item_forge::bow_frame(&def.look);
+        }
+    }
     let mut boxes = boxes(&look);
     let mut grip = grip_point(&look);
+    // A bow is held at its handle, the middle of the hand-coloured voxels.
+    if let Stack::Gear(g) = stack {
+        if let Some(def) = orvale_core::bow::def(g.item) {
+            let hands: Vec<&Bx> = boxes.iter().filter(|b| b.rgb == def.look.grip).collect();
+            if !hands.is_empty() {
+                let n = hands.len() as f32;
+                let mut c = Vec3::ZERO;
+                for b in &hands {
+                    c += (Vec3::from(b.min) + Vec3::from(b.max)) * 0.5 / n;
+                }
+                grip = c;
+            }
+        }
+    }
     if item_look::holds_mirrored(stack) {
         mirror_about_handle(&look, &mut boxes, &mut grip);
     }
@@ -1009,6 +1293,7 @@ fn build_held(stack: &Stack) -> HeldMesh {
     HeldMesh {
         grip,
         mirrored: item_look::holds_mirrored(stack),
+        bow: matches!(stack, Stack::Gear(g) if orvale_core::bow::def(g.item).is_some()),
         form: look.form,
         sword: is_sword(stack),
         boxes,
@@ -1017,7 +1302,7 @@ fn build_held(stack: &Stack) -> HeldMesh {
 }
 
 /// Is the stack a sword: a gear piece whose tool layer is the fight action.
-fn is_sword(stack: &Stack) -> bool {
+pub(crate) fn is_sword(stack: &Stack) -> bool {
     match stack {
         Stack::Gear(gear) => matches!(
             gear.def().map(|d| d.layer),
@@ -1059,6 +1344,7 @@ mod tests {
                     None,
                     [200, 150, 120],
                     0.0,
+                    &terrane_core::moves::REST,
                 );
             }
             let per = t.elapsed().as_secs_f64() * 1e3 / n as f64;
@@ -1103,6 +1389,58 @@ mod tests {
         assert!(drawn < ICON_PX * ICON_PX / 2, "drawn {drawn}");
     }
 
+    /// Contact sheet of the creative menu's items (the ones whose id has one of the comma-separated words in
+    /// `TERRANE_ICON_FILTER`, or all) written to `TERRANE_ICON_AUDIT`, with their ids, row by row, in `<file>.txt`.
+    /// Unlike `icon_sheet` it reads the creative list, so every item the menu offers is on it, trapdoors and signs
+    /// included.
+    #[test]
+    fn icon_audit_sheet() {
+        let Ok(out) = std::env::var("TERRANE_ICON_AUDIT") else {
+            return;
+        };
+        // The game registers its axis logs at startup; without it the lying logs would be listed as items.
+        orvale_core::logs::register();
+        let filter = std::env::var("TERRANE_ICON_FILTER").unwrap_or_default();
+        let words: Vec<&str> = filter.split(',').filter(|w| !w.is_empty()).collect();
+        let list: Vec<_> = orvale_core::gameplay::creative::by_id()
+            .into_iter()
+            .filter(|l| words.is_empty() || words.iter().any(|w| l.id.contains(w)))
+            .collect();
+        let cols = 16usize;
+        let cell = ICON_PX + 4;
+        let (w, h) = (cols * cell, list.len().div_ceil(cols).max(1) * cell);
+        let mut img = vec![0u8; w * h * 4];
+        for px in img.chunks_exact_mut(4) {
+            px.copy_from_slice(&[0x2A, 0x2F, 0x43, 255]);
+        }
+        let mut names = String::new();
+        for (i, l) in list.iter().enumerate() {
+            let Some(stack) = orvale_core::gameplay::creative::stack_for(&l.id, 1) else {
+                continue;
+            };
+            let icon = icon_pixels(&stack);
+            let (ox, oy) = ((i % cols) * cell + 2, (i / cols) * cell + 2);
+            for y in 0..ICON_PX {
+                for x in 0..ICON_PX {
+                    let src = &icon[(y * ICON_PX + x) * 4..][..4];
+                    let a = src[3] as u32;
+                    let o = ((oy + y) * w + ox + x) * 4;
+                    for c in 0..3 {
+                        img[o + c] =
+                            ((src[c] as u32 * a + img[o + c] as u32 * (255 - a)) / 255) as u8;
+                    }
+                }
+            }
+            names.push_str(&format!("row {} col {}: {}\n", i / cols, i % cols, l.id));
+        }
+        let file = std::fs::File::create(&out).unwrap();
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&img).unwrap();
+        std::fs::write(format!("{out}.txt"), names).unwrap();
+    }
+
     /// Writes every item's icon into one sheet when `TERRANE_ICON_SHEET` names a file, for looking at by eye.
     #[test]
     fn icon_sheet() {
@@ -1137,6 +1475,7 @@ mod tests {
             "orvale:ember",
             "orvale:pearl",
             "orvale:honeycomb",
+            "orvale:wheat_seeds",
         ] {
             forged.push(mat(k));
         }
@@ -1173,5 +1512,187 @@ mod tests {
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
         enc.write_header().unwrap().write_image_data(&img).unwrap();
+    }
+}
+
+/// The companion at your side as the world draws it: its motion (`crate::follow`) and its model, built once per
+/// companion and kept until another takes its place.
+#[derive(Default)]
+pub struct Pet {
+    pub follow: crate::follow::Follow,
+    /// The item key, its model's boxes and open faces, and the middle of its bounds (model units).
+    mesh: Option<(&'static str, Rc<DropMesh>, Vec3)>,
+}
+
+/// Block edge of the companion model at the two sizes. A companion fits a unit box, so this is its size in blocks.
+pub const PET_SIZE: f32 = 0.46;
+pub const PET_SIZE_SMALL: f32 = 0.32;
+/// Closer to the eye than this, the companion is not drawn, so it never fills the screen as the camera passes it.
+const PET_NEAR: f32 = 0.45;
+
+impl Pet {
+    /// Draws the companion `key` (or nothing, and forgets its place, for `None`). `eye` is the player's eye, `fwd` the
+    /// view direction, `cam` the camera, `now` a clock in seconds.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(
+        &mut self,
+        frame: &mut Frame,
+        key: Option<&'static str>,
+        show: orvale_core::gameplay::companion::Show,
+        eye: Vec3,
+        fwd: Vec3,
+        cam: Vec3,
+        now: f32,
+    ) {
+        let Some(key) = key.filter(|_| show.visible) else {
+            self.follow.reset();
+            return;
+        };
+        if self.mesh.as_ref().map(|m| m.0) != Some(key) {
+            let stack = Stack::Gear(orvale_core::gameplay::item::Gear::new(key));
+            let mesh = drop_mesh(&stack);
+            let (lo, hi) = item_look::bounds(&item_look::of(&stack).pieces);
+            let mid = (Vec3::from_array(lo) + Vec3::from_array(hi)) * 0.5;
+            self.mesh = Some((key, mesh, mid));
+        }
+        let Some((_, mesh, mid)) = self.mesh.as_ref() else {
+            return;
+        };
+        let size = if show.small { PET_SIZE_SMALL } else { PET_SIZE };
+        let spec = crate::follow::Spec {
+            side: if show.right { 0.85 } else { -0.85 },
+            bob: if show.bob { 0.07 } else { 0.0 },
+            // The smaller one rides a little higher, nearer the shoulder.
+            up: if show.small { -0.28 } else { -0.38 },
+            ..crate::follow::Spec::default()
+        };
+        let target = crate::follow::anchor(eye, fwd, &spec);
+        let face = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or(Vec3::Z);
+        let (at, yaw) = self.follow.step(target, face, now, &spec);
+        if at.distance(cam) < PET_NEAR {
+            return;
+        }
+        // A slight nod with the bob, so it floats rather than slides on a rail.
+        let tilt = if show.bob {
+            0.06 * (now * 2.1 + 0.9).cos()
+        } else {
+            0.0
+        };
+        let m = Mat4::from_translation(at)
+            * Mat4::from_rotation_y(yaw)
+            * Mat4::from_rotation_x(tilt)
+            * Mat4::from_scale(Vec3::splat(size))
+            * Mat4::from_translation(-*mid);
+        frame.boxes_faces(Layer::World, m, &mesh.boxes, Some(&mesh.open), 255);
+    }
+}
+
+/// `cargo test --release -p terrane_app pet_sheet -- --ignored`: every companion from the front, three-quarter, side
+/// and back, at 192 pixels each, one row per companion, written to `PET_SHEET` (default `/tmp/pet_sheet.png`). For
+/// reviewing the models, not a check.
+#[cfg(test)]
+mod pet_sheet {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn pet_sheet() {
+        const PX: usize = 192;
+        let views = [0.0f32, 0.7, FRAC_PI_2, std::f32::consts::PI];
+        let all = orvale_core::gameplay::companion::ALL;
+        let (w, h) = (PX * views.len(), PX * all.len());
+        let mut img = vec![0u8; w * h * 4];
+        for (row, c) in all.iter().enumerate() {
+            let look = item_look::of(&Stack::Gear(orvale_core::gameplay::item::Gear::new(c.key)));
+            let bx = boxes(&look);
+            for (col, yaw) in views.iter().enumerate() {
+                let v = View {
+                    yaw: *yaw,
+                    pitch: 0.25,
+                    roll: 0.0,
+                    fill: 0.86,
+                };
+                let pic = icon_bake::bake(&bx, PX, v, None);
+                for y in 0..PX {
+                    for x in 0..PX {
+                        let s = (y * PX + x) * 4;
+                        let d = ((row * PX + y) * w + col * PX + x) * 4;
+                        let a = pic[s + 3] as u32;
+                        // Over the night panel colour, so the shade reads as it does in the book.
+                        let bg = [0x2Au32, 0x2F, 0x43];
+                        for i in 0..3 {
+                            img[d + i] = ((pic[s + i] as u32 * a + bg[i] * (255 - a)) / 255) as u8;
+                        }
+                        img[d + 3] = 255;
+                    }
+                }
+            }
+        }
+        let path = std::env::var("PET_SHEET").unwrap_or_else(|_| "/tmp/pet_sheet.png".into());
+        let f = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+        let mut enc = png::Encoder::new(f, w as u32, h as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&img).unwrap();
+    }
+}
+
+/// `cargo test --release -p terrane_app pet_bench -- --ignored --nocapture`: the cost of drawing the companion for a
+/// frame (the follow step and its triangles), for each companion. For the perf rule, not a check.
+#[cfg(test)]
+mod pet_bench {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn pet_bench() {
+        let show = orvale_core::gameplay::companion::Show::default();
+        for c in orvale_core::gameplay::companion::ALL {
+            let mut pet = Pet::default();
+            let mut frame = Frame::default();
+            let n = 20_000;
+            let t = std::time::Instant::now();
+            let mut tris = 0;
+            for i in 0..n {
+                frame.clear();
+                let x = i as f32 * 0.05;
+                pet.draw(
+                    &mut frame,
+                    Some(c.key),
+                    show,
+                    Vec3::new(x, 60.0, 0.0),
+                    Vec3::X,
+                    Vec3::new(x - 4.0, 61.0, 0.0),
+                    i as f32 / 60.0,
+                );
+                tris = frame.world.len() / 3;
+            }
+            let us = t.elapsed().as_secs_f64() * 1e6 / n as f64;
+            println!("pet_bench {:24} {:5} tris {:6.2} us/frame", c.key, tris, us);
+        }
+    }
+}
+
+#[cfg(test)]
+mod fx_tests {
+    use super::*;
+
+    #[test]
+    fn common_material_wants_nothing() {
+        let w = fx_wants(&Stack::Material {
+            key: "orvale:oak_log",
+            count: 1,
+        });
+        assert!(!w.shimmer);
+        assert!(w.sparkles.is_none());
+    }
+
+    #[test]
+    fn divine_gear_sparkles_with_four_stars() {
+        let w = fx_wants(&Stack::Gear(orvale_core::gameplay::item::Gear::new(
+            "orvale:rime_helmet",
+        )));
+        assert_eq!(w.sparkles.map(|s| s.1), Some(4));
+        assert!(!w.shimmer);
     }
 }

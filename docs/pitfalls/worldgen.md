@@ -58,6 +58,7 @@ a landmark or the spawn plaza's ground. The always-read rules are in `PITFALLS.m
   into bare grey stone (about 10% of seed 7). It now needs dry ground too. Check a rule's share with `worldmap`
   before merging.
 
+- **Digest only covers the spawn area.** Seed digests (±3 chunks around spawn) stayed equal after a change that altered tree wood ids; the change was real (36 sideways-log palette entries within ±10 chunks of origin, seed 7). Checked by a test that counts ids outside the digest area. Instead: After a block-id change, add a test that counts the new ids in a wider area as well as running digest.
 - **New relief in the raw height breaks trail grades.** Adding mountain crags to the raw height made tests/trails.rs fail (seed 7 grade 2.59). Trails route over the raw height. Instead: Put new relief in landform extra, which trails route round and shape levels. Then run the trails and lod_match tests.
 
 - **LOD seam limits move with terrain detail.** Crags on mountains raised the seed 2026 level-1 mismatch from 1854 to 2581 (seeds 7 and 1 stayed under limit). The limit was moved in tests/lod_match.rs. Instead: Record the new per-seed numbers in the test comment, move the limit with a reason, and check LOD seams on the GPU (the headless run cannot see them).
@@ -69,3 +70,11 @@ a landmark or the spawn plaza's ground. The always-read rules are in `PITFALLS.m
 - **Check formatting before push.** PR 720 went red on lint for rustfmt line breaks in gen.rs and terrain.rs, one push after it was ready. Instead: Run cargo fmt --all -- --check before every push. A lint failure costs a full CI cycle.
 
 - **Callgrind can crash on the cloud box.** valgrind callgrind on the bench binary died with a brk segment overflow, so no instruction count. Timing is noisy (25 to 27 s on one box). Instead: Use wall-clock runs (3 each, alternating before and after) and say so, or fall back to a smaller view if callgrind is needed.
+
+- **Lazy noise saves nothing when the branch always runs.** Moving two palette fbm calls into their branches left Ir unchanged (318.36G vs 318.37G). Instead: Check the branch rate with a count before making a noise call lazy.
+
+- **Village state blocks and the coarse fallback.** A roof stair is a state block: at the finest level it takes the cell over, but a coarse level reads only village.rs block(), so a cell with no block there vanishes at distance (the market awning did when it became stairs, only its counter stayed). Instead: Keep the plain block in block() under a state block that matters at a distance, and let the test that checks state cells sit in clear air skip stair cells. Checked: orvale_core tests, headless captures on seed 7.
+
+- **A derived cost figure needs its own count.** The 11 Dec audit said shape ran about 7 times per column by dividing all shape calls by columns built; the real cause was a 7-block shore ring (about 2,116 samples per 1,024-column set). Instead: Count the thing you claim (calls per set from callgrind's caller list), not a ratio of two totals.
+
+- **bench 7 understates cache wins.** bench builds a fresh World for each build order, so a cache shared between column sets (TERRANE_RING_FROM_CACHE) gets few hits there; Ir fell only 3.3%. Instead: Judge a cross-chunk cache on parbench and the PC load log as well as callgrind bench.

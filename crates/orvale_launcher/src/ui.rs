@@ -128,32 +128,6 @@ fn ridge(
     painter.add(egui::Shape::convex_polygon(points, fill, Stroke::NONE));
 }
 
-/// The shadow and face of a raised stone panel: a `PANEL` fill, a hard `SHADE` shadow stepped down `drop`
-/// px (blur 0, so it is sharp), and a 1 px `STROKE` edge. Add `inner_frame` after the content for the double line.
-pub fn raised_frame(drop: i8, margin: i8) -> egui::Frame {
-    egui::Frame::new()
-        .fill(color(theme::PANEL))
-        .stroke(Stroke::new(1.0, color(theme::STROKE)))
-        .corner_radius(0.0)
-        .shadow(egui::Shadow {
-            offset: [0, drop],
-            blur: 0,
-            spread: 0,
-            color: color(theme::SHADE),
-        })
-        .inner_margin(margin)
-}
-
-/// The inner `RULE` line of a double frame, 4 px inside the panel's edge. Call after the content is drawn.
-pub fn inner_frame(painter: &egui::Painter, rect: Rect) {
-    painter.rect_stroke(
-        rect.shrink(4.0),
-        0.0,
-        Stroke::new(1.0, color(theme::RULE)),
-        egui::StrokeKind::Inside,
-    );
-}
-
 /// Blend two colours by `t` (0 gives `a`, 1 gives `b`), for the animated switch and slider.
 fn mix(a: theme::Rgb, b: theme::Rgb, t: f32) -> Color32 {
     let t = t.clamp(0.0, 1.0);
@@ -247,7 +221,7 @@ pub fn stone_slider_marked(
         Pos2::new(row.left() + 6.0, row.top() + 6.0),
         Align2::LEFT_TOP,
         label,
-        FontId::proportional(16.0),
+        FontId::proportional(theme::SIZE_BODY),
         color(theme::CREAM),
     );
     painter.text(
@@ -288,7 +262,7 @@ pub fn stone_slider_marked(
             at,
             anchor,
             "Recommended",
-            FontId::proportional(13.0),
+            FontId::proportional(theme::MIN_TEXT),
             color(theme::EMBER),
         );
     }
@@ -369,7 +343,7 @@ pub fn stone_toggle(ui: &mut egui::Ui, label: &str, value: &mut bool) -> bool {
         Pos2::new(row.left() + 6.0, row.center().y),
         Align2::LEFT_CENTER,
         label,
-        FontId::proportional(16.0),
+        FontId::proportional(theme::SIZE_BODY),
         color(theme::CREAM),
     );
     let track = Rect::from_min_size(
@@ -412,9 +386,6 @@ fn arc(center: Pos2, radius: f32, start: f32, sweep: f32) -> Vec<Pos2> {
         .collect()
 }
 
-/// The big action button: Play, Update. A stepped stone rectangle, the same shape as the game's menu buttons: a hard
-/// `SHADE` shadow under it, an ember rim as its thickness, and a lit top edge. It lifts 2 px on hover with a soft
-/// halo, sinks 3 px while pressed, and `pulse` adds a slow ring to draw the eye (used for Update).
 /// The bevel: a sharp plate with its corners cut at 45 degrees, as in the game's hotbar and menus. `cut` is the depth
 /// of each corner in pixels.
 pub fn bevel_points(rect: Rect, cut: f32) -> Vec<Pos2> {
@@ -470,9 +441,12 @@ pub fn plate_card_sized<R>(
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (R, Rect) {
     let slot = ui.painter().add(egui::Shape::Noop);
+    // The card's outer width is what the parent has; the content gets that less the margins, so a full-width card
+    // never runs past its column.
+    let outer = ui.available_width();
     let framed = egui::Frame::new().inner_margin(margin).show(ui, |ui| {
         if full_width {
-            ui.set_width(ui.available_width());
+            ui.set_width((outer - 2.0 * margin).max(0.0));
         }
         add(ui)
     });
@@ -719,20 +693,37 @@ pub fn progress_button(
     );
     // The percentage sits above the current stage, so a long build still says what it is doing.
     let pct_at = face.center() - Vec2::new(0.0, 7.0);
+    let pct = format!("{}%", (p * 100.0).round() as u32);
+    painter.text(
+        pct_at + Vec2::new(0.0, 1.5),
+        Align2::CENTER_CENTER,
+        &pct,
+        display(20.0),
+        color(theme::SHADE),
+    );
     painter.text(
         pct_at,
         Align2::CENTER_CENTER,
-        format!("{}%", (p * 100.0).round() as u32),
+        pct,
         display(20.0),
         color(theme::CREAM),
     );
     if !stage.is_empty() {
+        // A shade copy one point down keeps the stage readable over the ember fill as well as the dark plate.
+        let at = face.center() + Vec2::new(0.0, 14.0);
         painter.text(
-            face.center() + Vec2::new(0.0, 13.0),
+            at + Vec2::new(0.0, 1.0),
             Align2::CENTER_CENTER,
             stage,
-            display(11.0),
-            color(theme::FAINT),
+            display(12.0),
+            color(theme::SHADE),
+        );
+        painter.text(
+            at,
+            Align2::CENTER_CENTER,
+            stage,
+            display(12.0),
+            color(theme::CREAM),
         );
     }
     response
@@ -930,7 +921,7 @@ pub fn stone_text(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str
             .show(ui, |ui| {
                 let edit = egui::TextEdit::singleline(value)
                     .hint_text(egui::RichText::new(hint).color(color(theme::FAINT)))
-                    .font(egui::FontId::proportional(16.0))
+                    .font(egui::FontId::proportional(theme::SIZE_BODY))
                     .text_color(color(theme::CREAM))
                     .frame(egui::Frame::NONE)
                     .desired_width(ui.available_width());
@@ -939,4 +930,34 @@ pub fn stone_text(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str
     });
     ui.add_space(6.0);
     changed
+}
+
+/// The game's raised stone panel over a known rectangle (the in-game menus' `panel_shapes`): a hard shade
+/// stepped down, the panel face with a lit band along its top, an outer stroke and an inner rule, corners cut.
+pub fn game_panel(r: Rect) -> Vec<egui::Shape> {
+    let c = theme::PANEL_CHAMFER;
+    let inner = r.shrink(theme::PANEL_FRAME_INSET);
+    let (l, t, rr, b) = (r.left(), r.top(), r.right(), r.top() + 10.0);
+    let band_pts = vec![
+        Pos2::new(l + c, t),
+        Pos2::new(rr - c, t),
+        Pos2::new(rr, t + c),
+        Pos2::new(rr, b),
+        Pos2::new(l, b),
+        Pos2::new(l, t + c),
+    ];
+    vec![
+        egui::Shape::convex_polygon(
+            bevel_points(r.translate(Vec2::new(0.0, theme::PANEL_SHADOW)), c),
+            color(theme::SHADE),
+            Stroke::NONE,
+        ),
+        egui::Shape::convex_polygon(bevel_points(r, c), color(theme::PANEL), Stroke::NONE),
+        egui::Shape::convex_polygon(band_pts, color(theme::PANEL_HI), Stroke::NONE),
+        egui::Shape::closed_line(bevel_points(r, c), Stroke::new(1.0, color(theme::STROKE))),
+        egui::Shape::closed_line(
+            bevel_points(inner, (c - theme::PANEL_FRAME_INSET).max(1.0)),
+            Stroke::new(1.0, color(theme::RULE)),
+        ),
+    ]
 }

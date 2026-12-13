@@ -6,8 +6,8 @@
 //! Orvale keeps the stats that match a system it has, and renames them its own way. Each stat's `keep` note says why it
 //! is in, or which wiki stat it stands in for. Numbers are placeholders for the balance pass.
 //!
-//! Icons: each stat has a 12 by 12 pixel icon drawn in code (`ICONS`), in front of its line on the profile and in the
-//! item tooltips. Font glyphs were tried first, but Marcellus and Spectral lack most symbols, so they were dropped.
+//! Icons: each stat has one of Nate's 14 by 14 pixel glyphs (`ICONS`, art in `glyphs.rs`), in front of its line on the
+//! profile and in the item tooltips. They are pixel arrays, not a font, so they stay crisp at any whole pixel scale.
 
 use crate::buttons::{Attribute, Skill};
 use crate::gameplay::action::Action;
@@ -17,7 +17,6 @@ use crate::gameplay::profile::Profile;
 use crate::gameplay::rarity;
 use crate::gameplay::reforge::PrefixKind;
 use crate::gameplay::sets;
-use crate::hub::sprites::Sprite;
 use crate::theme::{self, Rgb};
 use terrane_core::registry::Tool;
 
@@ -44,6 +43,20 @@ pub enum Stat {
     XpGain,
     PerfectYield,
     Regeneration,
+    MagicFind,
+    Respiration,
+    PressureResist,
+    /// Percent of every hit turned aside after Defense (enchants: Sanctum). Capped at `enchant::WARD_CAP`.
+    Ward,
+    /// Percent of fall damage taken off before Defense (enchants: Cushion). Capped at `enchant::FALL_GUARD_CAP`.
+    FallGuard,
+    WisdomCombat,
+    WisdomMining,
+    WisdomForaging,
+    WisdomFarming,
+    WisdomFishing,
+    WisdomEnchanting,
+    WisdomCarpentry,
 }
 
 /// Where a stat is grouped on the profile.
@@ -55,6 +68,8 @@ pub enum Group {
     Foraging,
     Farming,
     Fishing,
+    /// Speed, Magic Find, Respiration and the per-skill Wisdom. Its own Your Profile tile, not a skill.
+    Misc,
     /// Stats that come from set bonuses and the gameplay effects.
     Bonus,
 }
@@ -87,6 +102,20 @@ pub const REGISTRY: &[Info] = &[
         keep: "Wiki Defense. Effective Health is Health x (1 + Defense / 100).",
     },
     Info {
+        stat: Stat::Ward,
+        name: "Ward",
+        group: Group::Body,
+        text: "Turns aside a share of every hit, after Defense.",
+        keep: "Stands in for the wiki's True Defense: a flat share off every hit. From enchants (Sanctum). Cap 60%.",
+    },
+    Info {
+        stat: Stat::FallGuard,
+        name: "Fall Guard",
+        group: Group::Body,
+        text: "Takes a share off fall damage.",
+        keep: "Minecraft's Feather Falling as a stat. From enchants (Cushion). Cap 80%.",
+    },
+    Info {
         stat: Stat::Strength,
         name: "Strength",
         group: Group::Combat,
@@ -96,7 +125,7 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::Speed,
         name: "Speed",
-        group: Group::Body,
+        group: Group::Misc,
         text: "How fast you move. 100 is the base.",
         keep: "Wiki Speed (base 100). Kept as the movement number.",
     },
@@ -212,6 +241,76 @@ pub const REGISTRY: &[Info] = &[
         text: "Health you regain each second.",
         keep: "Stands in for wiki Health Regen. Set bonus on rime.",
     },
+    Info {
+        stat: Stat::MagicFind,
+        name: "Magic Find",
+        group: Group::Misc,
+        text: "Better chance of rare drops from monsters and bosses.",
+        keep: "Stands in for wiki Magic Find. Display only for now.",
+    },
+    Info {
+        stat: Stat::Respiration,
+        name: "Respiration",
+        group: Group::Misc,
+        text: "Longer breath underwater. 30 is the base.",
+        keep: "Stands in for wiki Respiration (base 30). Display only for now.",
+    },
+    Info {
+        stat: Stat::PressureResist,
+        name: "Pressure Resist",
+        group: Group::Misc,
+        text: "Eases the pressure when diving.",
+        keep: "Stands in for wiki Pressure Resistance. Display only for now.",
+    },
+    Info {
+        stat: Stat::WisdomCombat,
+        name: "Combat Wisdom",
+        group: Group::Misc,
+        text: "Extra Combat XP from every fight.",
+        keep: "Wisdom for one skill. Display only for now.",
+    },
+    Info {
+        stat: Stat::WisdomMining,
+        name: "Mining Wisdom",
+        group: Group::Misc,
+        text: "Extra Mining XP from every block.",
+        keep: "Wisdom for one skill. Display only for now.",
+    },
+    Info {
+        stat: Stat::WisdomForaging,
+        name: "Foraging Wisdom",
+        group: Group::Misc,
+        text: "Extra Foraging XP from every log.",
+        keep: "Wisdom for one skill. Display only for now.",
+    },
+    Info {
+        stat: Stat::WisdomFarming,
+        name: "Farming Wisdom",
+        group: Group::Misc,
+        text: "Extra Farming XP from every crop.",
+        keep: "Wisdom for one skill. Display only for now.",
+    },
+    Info {
+        stat: Stat::WisdomFishing,
+        name: "Fishing Wisdom",
+        group: Group::Misc,
+        text: "Extra Fishing XP from every catch.",
+        keep: "Wisdom for one skill. Display only for now.",
+    },
+    Info {
+        stat: Stat::WisdomEnchanting,
+        name: "Enchanting Wisdom",
+        group: Group::Misc,
+        text: "Extra Enchanting XP from every enchant.",
+        keep: "Wisdom for one skill. Display only for now.",
+    },
+    Info {
+        stat: Stat::WisdomCarpentry,
+        name: "Carpentry Wisdom",
+        group: Group::Misc,
+        text: "Extra Carpentry XP from every build.",
+        keep: "Wisdom for one skill. Display only for now.",
+    },
 ];
 
 impl Stat {
@@ -228,12 +327,12 @@ impl Stat {
         self.info().name
     }
 
-    /// The stat's pixel icon: 12 by 12, drawn in code in the Orvale palette.
-    pub fn icon(self) -> &'static Sprite {
+    /// The stat's pixel icon: one of Nate's 14 by 14 glyphs, drawn in the stat's colour.
+    pub fn icon(self) -> &'static crate::glyphs::Glyph {
         ICONS
             .iter()
             .find(|(s, _)| *s == self)
-            .map(|(_, art)| art)
+            .map(|(_, code)| crate::glyphs::glyph(code))
             .expect("every Stat has an icon")
     }
 
@@ -253,6 +352,7 @@ impl Stat {
     pub fn base(self) -> f32 {
         match self {
             Stat::Intelligence => 100.0,
+            Stat::Respiration => 30.0,
             _ => self.body().map_or(0.0, Attribute::base),
         }
     }
@@ -262,7 +362,12 @@ impl Stat {
 pub fn is_percent(stat: Stat) -> bool {
     matches!(
         stat,
-        Stat::CritChance | Stat::PerfectChance | Stat::XpGain | Stat::PerfectYield
+        Stat::CritChance
+            | Stat::PerfectChance
+            | Stat::XpGain
+            | Stat::PerfectYield
+            | Stat::Ward
+            | Stat::FallGuard
     )
 }
 
@@ -284,7 +389,8 @@ pub fn amount_text(stat: Stat, value: f32) -> String {
     let sign = if value < 0.0 { "-" } else { "+" };
     if is_percent(stat) {
         format!("{sign}{:.0}%", value.abs())
-    } else if stat == Stat::Reach {
+    } else if stat == Stat::Reach || value.fract().abs() > 1e-4 {
+        // Reach, and any part that is not whole (Siphon's +0.5 Regeneration), keep one decimal.
         format!("{sign}{:.1}", value.abs())
     } else {
         format!("{sign}{}", grouped(value))
@@ -293,12 +399,38 @@ pub fn amount_text(stat: Stat, value: f32) -> String {
 
 /// A total as the profile shows it: the number, with a % for a percent stat. No sign.
 pub fn total_text(stat: Stat, value: f32) -> String {
+    let text = plain_text(stat, value);
+    match cap(stat) {
+        Some(max) => format!("{text} / {}", plain_text(stat, max)),
+        None => text,
+    }
+}
+
+/// A value in the stat's own format, with no cap.
+fn plain_text(stat: Stat, value: f32) -> String {
     if is_percent(stat) {
         format!("{value:.0}%")
     } else if stat == Stat::Reach {
         format!("{value:.1}")
     } else {
         format!("{value:.0}")
+    }
+}
+
+/// The display cap for the stats that have one (display only: nothing clamps to it yet). None for the rest.
+/// Values from the attribute proposal (11 Dec 2026): Speed 400, Attack Speed 100, Crit Chance 100%, Fishing Speed 300,
+/// Magic Find 900, Swing Range 15.
+pub fn cap(stat: Stat) -> Option<f32> {
+    match stat {
+        Stat::Speed => Some(400.0),
+        Stat::AttackSpeed => Some(100.0),
+        Stat::CritChance => Some(100.0),
+        Stat::FishingSpeed => Some(300.0),
+        Stat::MagicFind => Some(900.0),
+        Stat::Reach => Some(15.0),
+        Stat::Ward => Some(crate::gameplay::enchant::WARD_CAP),
+        Stat::FallGuard => Some(crate::gameplay::enchant::FALL_GUARD_CAP),
+        _ => None,
     }
 }
 
@@ -321,6 +453,12 @@ pub enum Source {
     Item,
     Reforge,
     Set,
+    /// The talismans that count (`gameplay/talisman.rs`).
+    Talisman,
+    /// Enchantments on worn gear (`gameplay/enchant.rs`).
+    Enchant,
+    /// The companion at your side (`gameplay/companion.rs`).
+    Companion,
 }
 
 /// One part of a piece's stat: the stat, where it comes from, its value, and the label a tooltip shows for it.
@@ -335,6 +473,10 @@ pub struct Part {
 /// The parts one piece of gear gives: its item line for each stat, then its reforge prefix (if it has one). A
 /// ToolSpeed prefix adds its percent of the tool's own line; a PerfectChance prefix adds its percent to Perfect chance.
 pub fn piece_parts(gear: &Gear) -> Vec<Part> {
+    // A book's enchants count only once they are on a piece (`gameplay/book.rs`).
+    if gear.def().is_some_and(|d| d.layer == Layer::Book) {
+        return Vec::new();
+    }
     let mut out: Vec<Part> = gear_lines(gear)
         .into_iter()
         .map(|(stat, value)| Part {
@@ -344,11 +486,25 @@ pub fn piece_parts(gear: &Gear) -> Vec<Part> {
             label: "base".to_string(),
         })
         .collect();
+    prefix_parts(gear, &mut out);
+    for (stat, value, label) in crate::gameplay::enchant::piece_stats(gear) {
+        out.push(Part {
+            stat,
+            source: Source::Enchant,
+            value,
+            label,
+        });
+    }
+    out
+}
+
+/// A piece's reforge prefix parts, pushed after its item lines.
+fn prefix_parts(gear: &Gear, out: &mut Vec<Part>) {
     let (Some(def), Some(key)) = (gear.def(), gear.prefix) else {
-        return out;
+        return;
     };
     let Some(prefix) = data::prefix(key) else {
-        return out;
+        return;
     };
     let share = prefix.value(def.tier);
     match prefix.kind {
@@ -384,7 +540,6 @@ pub fn piece_parts(gear: &Gear) -> Vec<Part> {
             }
         }
     }
-    out
 }
 
 /// The parts of one stat's total, in order, with zero parts left out. They add up to `Totals::get`.
@@ -410,9 +565,38 @@ pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
     if reforge != 0.0 {
         parts.push((Source::Reforge, reforge));
     }
+    let enchant: f32 = worn_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat && part.source == Source::Enchant)
+        .map(|part| part.value)
+        .sum::<f32>()
+        + crate::gameplay::enchant::profile_stats(profile)
+            .iter()
+            .filter(|p| p.0 == stat)
+            .map(|p| p.1)
+            .sum::<f32>();
+    if enchant != 0.0 {
+        parts.push((Source::Enchant, enchant));
+    }
     let set: f32 = set_bonus_total(profile, stat);
     if set != 0.0 {
         parts.push((Source::Set, set));
+    }
+    let talismans: f32 = talisman_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat)
+        .map(|part| part.value)
+        .sum();
+    if talismans != 0.0 {
+        parts.push((Source::Talisman, talismans));
+    }
+    let companion: f32 = companion_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat)
+        .map(|part| part.value)
+        .sum();
+    if companion != 0.0 {
+        parts.push((Source::Companion, companion));
     }
     parts
 }
@@ -424,6 +608,9 @@ pub fn source_colour(source: Source) -> [u8; 3] {
         Source::Item => [255, 104, 220],
         Source::Reforge => [190, 140, 255],
         Source::Set => [255, 196, 80],
+        Source::Talisman => [120, 230, 160],
+        Source::Enchant => [100, 110, 255],
+        Source::Companion => [255, 150, 110],
     }
 }
 
@@ -456,7 +643,20 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
                 Tool::Hand => Vec::new(),
             }
         }
-        Layer::Accessory(_) => Vec::new(),
+        Layer::Accessory(_) => {
+            crate::gameplay::equipment::of(def.key).map_or(Vec::new(), |e| e.stats.to_vec())
+        }
+        Layer::Talisman => {
+            crate::gameplay::talisman::of(def.key).map_or(Vec::new(), |t| t.stats.to_vec())
+        }
+        // A book gives nothing while it is carried: its enchants only count once they are on a piece.
+        Layer::Book => Vec::new(),
+        // A bow adds no stats: Strength scales its arrows' damage.
+        Layer::Bow => Vec::new(),
+        // A companion's lines at level 1; its level and perks come from the pen (`companion_parts`).
+        Layer::Companion => crate::gameplay::companion::of(def.key).map_or(Vec::new(), |c| {
+            c.stats.iter().map(|&(s, a, _)| (s, a)).collect()
+        }),
     }
 }
 
@@ -472,306 +672,78 @@ fn tool_stat(action: Action) -> Stat {
     }
 }
 
-/// The attribute glyphs: 12 by 12, one character per pixel. `X` is the stat colour, `x` its light edge, `d` its
-/// shade. The shadow is drawn by the menu, one pixel down and right, so none is written here.
-/// Each stat's colour is in `colour`, from the Minecraft chat palette.
-const GLYPH_AXE: Sprite = [
-    "............",
-    "....XXXX....",
-    "...XxXXXX...",
-    "...XxXXXXd..",
-    "...XxXXXXd..",
-    "...XxXXXd...",
-    "....XXd.....",
-    "....Xd......",
-    "...Xd.......",
-    "..Xd........",
-    ".Xd.........",
-    "dd..........",
-];
-const GLYPH_BOOT: Sprite = [
-    "............",
-    "..XXXXX.....",
-    "..XxxXX.....",
-    "..XxxXX.....",
-    "..XxxXX.....",
-    "..XxxXXXXX..",
-    ".XXxxXXXXXX.",
-    ".XxxXXXXXXXd",
-    ".XXXXXXXXXXd",
-    "..dddddddddd",
-    "............",
-    "............",
-];
-const GLYPH_CLOVER: Sprite = [
-    "............",
-    "..xxx..xxx..",
-    ".xXXd..xXXx.",
-    ".xXXXxxXXXd.",
-    ".xdXd..xXdd.",
-    "...x....x...",
-    ".xxXx..xXxx.",
-    ".xXXXxxXXXd.",
-    ".xXXXXXXXXd.",
-    "..xddXXddd..",
-    ".....xd.....",
-    ".....xd.....",
-];
-const GLYPH_CRACK: Sprite = [
-    "............",
-    ".XXXXXXXXXX.",
-    ".XxxxxxxxxXd",
-    ".XxXXXXXdXXd",
-    ".XxXXXXdXXXd",
-    ".XxXXXXXdXXd",
-    ".XxXXdXXXXXd",
-    ".XxXXXXdXXXd",
-    ".XXXXXXXXXXd",
-    "..dddddddddd",
-    "............",
-    "............",
-];
-const GLYPH_CROSS: Sprite = [
-    "....XXXX....",
-    "....XxxX....",
-    "....XXXX....",
-    "XXXXXXXXXXXX",
-    "XxxxXXXXXXXd",
-    "XXXXXXXXXXXd",
-    "dddddddddddd",
-    "....XXXX....",
-    "....XXXX....",
-    "....dddd....",
-    "............",
-    "............",
-];
-const GLYPH_DIAMOND: Sprite = [
-    "............",
-    ".....xx.....",
-    "...xxXXx....",
-    "..xXXXXXxx..",
-    ".xXXXXXXXXx.",
-    "..xXXXXXXd..",
-    "..xXXXXXd...",
-    "...xXXXXd...",
-    "....xXXd....",
-    "....xXd.....",
-    ".....x......",
-    "............",
-];
-const GLYPH_HEART: Sprite = [
-    "............",
-    ".XXX....XXX.",
-    "XxxXX..XXXXX",
-    "XxXXXXXXXXXd",
-    "XXXXXXXXXXdd",
-    "XXXXXXXXXddd",
-    ".XXXXXXXXdd.",
-    "..XXXXXXddd.",
-    "...XXXXddd..",
-    "....XXddd...",
-    ".....dd.....",
-    "............",
-];
-const GLYPH_LIGHTNING_ROD: Sprite = [
-    "......XX....",
-    ".....XxXd...",
-    "....XXXXd...",
-    "....XXXXd...",
-    ".....XXd....",
-    ".....XXd....",
-    ".....XXd....",
-    ".....XXd....",
-    "....XXXXd...",
-    "...XXXXXXd..",
-    "..dddddddd..",
-    "............",
-];
-const GLYPH_PICKAXE: Sprite = [
-    "....XXXX....",
-    "..XXxxxxXX..",
-    ".XxX.XXXXdX.",
-    "XxX..XX..dXd",
-    "Xd...XXd...d",
-    "....XXd.....",
-    "...XXd......",
-    "..XXd.......",
-    ".XXd........",
-    ".Xd.........",
-    "Xd..........",
-    "d...........",
-];
-/// A double-headed arrow across the middle: the distance a player can reach.
-const GLYPH_REACH: Sprite = [
-    "............",
-    "............",
-    "...X....X...",
-    "..X......X..",
-    ".X........X.",
-    "XXXXXXXXXXXX",
-    ".X........X.",
-    "..X......X..",
-    "...X....X...",
-    "............",
-    "............",
-    "............",
-];
-
-const GLYPH_ROD: Sprite = [
-    "...........X",
-    "..........XX",
-    ".........XXd",
-    "........XXd.",
-    ".......XXd..",
-    "......XXd...",
-    ".....XXd....",
-    "....XXd.....",
-    "....Xd......",
-    "....x.......",
-    "....x.......",
-    "...dX.......",
-];
-const GLYPH_SHIELD: Sprite = [
-    "............",
-    ".XXXXXXXXXX.",
-    "XxxxxXXXXXXd",
-    "XxXXXXXXXXdd",
-    "XxXXXXXXXddd",
-    "XxXXXXXXddd.",
-    "XXXXXXXXdd..",
-    ".XXXXXXddd..",
-    ".XXXXXXdd...",
-    "..XXXXddd...",
-    "...XXddd....",
-    "....dd......",
-];
-const GLYPH_SKULL: Sprite = [
-    "............",
-    "...xxxxx....",
-    "..xddXddx...",
-    "..x..x..x...",
-    "..x..x..x...",
-    "..xxxXxxd...",
-    "...xdddd....",
-    "....dddd....",
-    ".xxxx...xxxx",
-    ".....xxx....",
-    "...xxd.xxx..",
-    ".xx.......xx",
-];
-const GLYPH_STAR: Sprite = [
-    ".....x......",
-    ".....x......",
-    ".....x......",
-    "....xXx.....",
-    ".xxxXXXxxx..",
-    "..xXXXXXd...",
-    "...xXXXd....",
-    "...xXdXd....",
-    "...xd.xd....",
-    "..x.....x...",
-    "............",
-    "............",
-];
-const GLYPH_SWORD: Sprite = [
-    "..........xX",
-    ".........xXX",
-    "........xXXd",
-    ".......xXXd.",
-    "......xXXd..",
-    ".....xXXd...",
-    "d...xXXd....",
-    "dd.xXXd.....",
-    ".dXXXd......",
-    "..dXd.......",
-    ".dXXd.......",
-    "dddd........",
-];
-const GLYPH_TARGET: Sprite = [
-    "....XXXX....",
-    "..XXxxxxXX..",
-    ".XxXXXXXXdX.",
-    ".XxX....XdX.",
-    "XXX..XX..XXd",
-    "XxX.XXXX.XXd",
-    "XxX.XXXX.dXd",
-    "XdX..XX..dXd",
-    ".XdX....XdX.",
-    ".XddXXXXdd..",
-    "..ddddddd...",
-    "............",
-];
-const GLYPH_YINYANG: Sprite = [
-    "...XXXdd....",
-    "..XXXXddd...",
-    ".XXXddXddd..",
-    "XXXXddXdddd.",
-    "XXXXXXddddd.",
-    "XXXXXXddddd.",
-    "XXXXXXddddd.",
-    "XXXXXXddddd.",
-    ".XXXXXdddd..",
-    "..XXXXddd...",
-    "...XXXdd....",
-    "............",
-];
-
-/// Intelligence: a pencil, tip at the bottom left.
-const GLYPH_PENCIL: Sprite = [
-    "............",
-    "........X...",
-    ".......dXX..",
-    "......ddXXX.",
-    ".....ddXxx..",
-    "....ddXxx...",
-    "...ddXxx....",
-    "..ddXxx.....",
-    "..dXxx......",
-    ".dxxx.......",
-    ".xx.........",
-    "............",
-];
-
-/// The sprite of each attribute, by stat.
-pub const ICONS: &[(Stat, Sprite)] = &[
-    (Stat::Health, GLYPH_HEART),
-    (Stat::Defense, GLYPH_SHIELD),
-    (Stat::Intelligence, GLYPH_PENCIL),
-    (Stat::Strength, GLYPH_SWORD),
-    (Stat::Speed, GLYPH_BOOT),
-    (Stat::Reach, GLYPH_REACH),
-    (Stat::CritChance, GLYPH_TARGET),
-    (Stat::CritDamage, GLYPH_SKULL),
-    (Stat::AttackSpeed, GLYPH_LIGHTNING_ROD),
-    (Stat::MiningSpeed, GLYPH_PICKAXE),
-    (Stat::BreakingPower, GLYPH_CRACK),
-    (Stat::MiningFortune, GLYPH_CLOVER),
-    (Stat::ChopPower, GLYPH_AXE),
-    (Stat::FarmingFortune, GLYPH_CLOVER),
-    (Stat::ForagingFortune, GLYPH_CLOVER),
-    (Stat::FishingSpeed, GLYPH_ROD),
-    (Stat::PerfectChance, GLYPH_STAR),
-    (Stat::XpGain, GLYPH_YINYANG),
-    (Stat::PerfectYield, GLYPH_DIAMOND),
-    (Stat::Regeneration, GLYPH_CROSS),
+/// Each stat's colour is in `colour`, from the Minecraft chat palette. The menu draws each glyph's shadow, one pixel
+/// down and right, so none is written in the art.
+/// Each stat's icon: the code of one of Nate's 14 by 14 glyphs (`glyphs.rs`), read off the font's layout.
+pub const ICONS: &[(Stat, &str)] = &[
+    (Stat::Health, "E010"),
+    (Stat::Defense, "E008"),
+    (Stat::Intelligence, "E003"),
+    (Stat::Strength, "E00D"),
+    (Stat::Speed, "E022"),
+    (Stat::Reach, "E024"),
+    (Stat::CritChance, "E02C"),
+    (Stat::CritDamage, "E007"),
+    (Stat::AttackSpeed, "E001"),
+    (Stat::MiningSpeed, "E015"),
+    (Stat::BreakingPower, "E005"),
+    (Stat::MiningFortune, "E016"),
+    (Stat::ChopPower, "E02E"),
+    (Stat::FarmingFortune, "E02B"),
+    (Stat::ForagingFortune, "E054"),
+    (Stat::FishingSpeed, "E00C"),
+    (Stat::PerfectChance, "E01A"),
+    (Stat::XpGain, "E029"),
+    (Stat::PerfectYield, "E01C"),
+    (Stat::Regeneration, "E011"),
+    (Stat::MagicFind, "E01A"),
+    (Stat::Respiration, "E01D"),
+    (Stat::PressureResist, "E01B"),
+    (Stat::Ward, "E027"),
+    (Stat::FallGuard, "E00E"),
+    (Stat::WisdomCombat, "E031"),
+    (Stat::WisdomMining, "E031"),
+    (Stat::WisdomForaging, "E031"),
+    (Stat::WisdomFarming, "E031"),
+    (Stat::WisdomFishing, "E031"),
+    (Stat::WisdomEnchanting, "E031"),
+    (Stat::WisdomCarpentry, "E031"),
 ];
 
 /// The colour of each attribute, from the Minecraft chat palette: red for combat and health, gold for mining,
 /// dark aqua for wisdom, light purple for the Pristine stats. Shadows are darker versions of these.
 pub fn colour(stat: Stat) -> Rgb {
+    chat(stat).rgb()
+}
+
+/// A stat's chat colour (its `&` code is `chat(stat).code()`), for tagged text such as enchant lines.
+pub fn chat(stat: Stat) -> crate::chat_palette::Chat {
+    use crate::chat_palette::Chat::*;
     match stat {
-        Stat::Health | Stat::Strength => [0xFF, 0x55, 0x55],
-        Stat::Defense => [0x55, 0xFF, 0x55],
-        Stat::Intelligence => [0x55, 0xFF, 0xFF],
-        Stat::Speed => [0xFF, 0xFF, 0xFF],
-        Stat::Reach => [0xFF, 0x33, 0x33],
-        Stat::CritChance | Stat::CritDamage => [0x55, 0x55, 0xFF],
-        Stat::AttackSpeed | Stat::FarmingFortune => [0xFF, 0xFF, 0x55],
-        Stat::MiningSpeed | Stat::BreakingPower | Stat::MiningFortune => [0xFF, 0xAA, 0x00],
-        Stat::ChopPower | Stat::ForagingFortune => [0x00, 0xAA, 0x00],
-        Stat::FishingSpeed => [0x55, 0xFF, 0xFF],
-        Stat::PerfectChance | Stat::PerfectYield | Stat::Regeneration => [0xFF, 0x55, 0xFF],
-        Stat::XpGain => [0x00, 0xAA, 0xAA],
+        Stat::Health | Stat::Strength => Red,
+        Stat::Defense => Green,
+        Stat::Intelligence => Aqua,
+        Stat::Speed => White,
+        Stat::Reach => White,
+        Stat::CritChance | Stat::CritDamage => Blue,
+        Stat::AttackSpeed | Stat::FarmingFortune => Yellow,
+        Stat::MiningSpeed | Stat::BreakingPower | Stat::MiningFortune => Gold,
+        Stat::ChopPower | Stat::ForagingFortune => DarkGreen,
+        Stat::FishingSpeed => Aqua,
+        Stat::PerfectChance | Stat::PerfectYield | Stat::Regeneration => LightPurple,
+        Stat::MagicFind => LightPurple,
+        Stat::Respiration => Blue,
+        Stat::PressureResist => Gray,
+        Stat::Ward => White,
+        Stat::FallGuard => Aqua,
+        Stat::WisdomCombat
+        | Stat::WisdomMining
+        | Stat::WisdomForaging
+        | Stat::WisdomFarming
+        | Stat::WisdomFishing
+        | Stat::WisdomEnchanting
+        | Stat::WisdomCarpentry => DarkAqua,
+        Stat::XpGain => DarkAqua,
     }
 }
 
@@ -996,6 +968,15 @@ pub fn page_stats(skill: Skill) -> Vec<Stat> {
         .collect()
 }
 
+/// The Misc tile's stats, in registry order. It is not a skill, so it has its own list.
+pub fn misc_stats() -> Vec<Stat> {
+    REGISTRY
+        .iter()
+        .filter(|row| row.group == Group::Misc)
+        .map(|row| row.stat)
+        .collect()
+}
+
 /// Every category with the stats it lists, in the order the header tooltip shows them: General first, then the skills.
 pub fn all_categories() -> Vec<(Skill, Vec<Stat>)> {
     [
@@ -1030,6 +1011,32 @@ pub fn worn_parts(profile: &Profile) -> Vec<Part> {
     profile.equipment.iter().flat_map(piece_parts).collect()
 }
 
+/// The parts every talisman that counts adds: its own lines and its prefix, all as `Source::Talisman`.
+pub fn talisman_parts(profile: &Profile) -> Vec<Part> {
+    crate::gameplay::talisman::active(profile)
+        .into_iter()
+        .flat_map(piece_parts)
+        .map(|part| Part {
+            source: Source::Talisman,
+            ..part
+        })
+        .collect()
+}
+
+/// The parts the companion at your side adds: its stats at its level, labelled "Level", and each open perk by name,
+/// all as `Source::Companion`.
+pub fn companion_parts(profile: &Profile) -> Vec<Part> {
+    crate::gameplay::companion::active_lines(profile)
+        .into_iter()
+        .map(|(stat, value, label)| Part {
+            stat,
+            source: Source::Companion,
+            value,
+            label: label.to_string(),
+        })
+        .collect()
+}
+
 /// The set bonus this profile gets for one stat: each set's rows, once enough of its pieces are worn.
 fn set_bonus_total(profile: &Profile, stat: Stat) -> f32 {
     let mut counts: Vec<(&str, u8)> = Vec::new();
@@ -1058,9 +1065,18 @@ pub fn totals(profile: &Profile) -> Totals {
     for (i, row) in REGISTRY.iter().enumerate() {
         values[i] = row.stat.base();
     }
-    for part in worn_parts(profile) {
+    for part in worn_parts(profile)
+        .into_iter()
+        .chain(talisman_parts(profile))
+        .chain(companion_parts(profile))
+    {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
             values[i] += part.value;
+        }
+    }
+    for (stat, value, _) in crate::gameplay::enchant::profile_stats(profile) {
+        if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
+            values[i] += value;
         }
     }
     // Set bonuses: each set counts the armour pieces worn from it, and a row applies once enough are worn.
@@ -1103,6 +1119,7 @@ mod tests {
         let listed: Vec<Stat> = all_categories()
             .into_iter()
             .flat_map(|(_, list)| list)
+            .chain(misc_stats())
             .collect();
         assert_eq!(listed.len(), REGISTRY.len());
         for row in REGISTRY {
@@ -1119,7 +1136,15 @@ mod tests {
     fn reach_is_a_body_stat_with_the_attribute_base() {
         assert_eq!(Stat::Reach.base(), 7.5);
         assert!(page_stats(Skill::General).contains(&Stat::Reach));
-        assert_eq!(total_text(Stat::Reach, 7.5), "7.5");
+        assert_eq!(total_text(Stat::Reach, 7.5), "7.5 / 15.0");
+    }
+
+    #[test]
+    fn caps_show_after_the_total_and_only_where_set() {
+        assert_eq!(total_text(Stat::Speed, 100.0), "100 / 400");
+        assert_eq!(total_text(Stat::CritChance, 30.0), "30% / 100%");
+        assert_eq!(total_text(Stat::Strength, 5.0), "5");
+        assert_eq!(cap(Stat::Defense), None);
     }
 
     #[test]
@@ -1128,10 +1153,10 @@ mod tests {
         for row in REGISTRY {
             assert_eq!(row.stat.info().name, row.name);
             let art = row.stat.icon();
-            assert_eq!(art.len(), 12);
+            assert_eq!(art.len(), 14);
             assert!(
-                art.iter().all(|r| r.chars().count() == 12),
-                "{} icon is not 12 by 12",
+                art.iter().all(|r| r.chars().count() == 14),
+                "{} icon is not 14 by 14",
                 row.name
             );
         }

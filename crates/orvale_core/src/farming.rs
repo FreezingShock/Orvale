@@ -91,11 +91,14 @@ pub fn tilled_for(wet: bool) -> BlockId {
     }
 }
 
-/// Whether a block can be tilled: dirt and the grounds that are dirt under their turf.
+/// Whether a block can be tilled: dirt and the grounds that are dirt under their turf. Forest floor and coarse dirt
+/// are worldgen covers that replace grass in patches, so they till like the grass they stand in for.
 pub fn tillable(name: &str) -> bool {
     matches!(
         name,
         "dirt"
+            | "coarse_dirt"
+            | "forest_floor"
             | "grass"
             | "forest_grass"
             | "forest_light"
@@ -215,6 +218,9 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("farm_lab_channel", [2.5, 1.8, -3.5], [-3.5, 0.0, 0.0]),
         // The stage row at z = 3, seen from its front edge so all eight crops fit the frame.
         look("farm_lab_stages", [-2.0, 3.2, -4.5], [-2.0, 1.0, 3.0]),
+        // Close views of the stage row, four crops each: stages 0 to 3, then 4 to 7 (ripe).
+        look("farm_lab_stages_a", [-4.5, 2.3, 0.6], [-4.5, 1.1, 3.0]),
+        look("farm_lab_stages_b", [-0.5, 2.3, 0.6], [-0.5, 1.1, 3.0]),
         // Both dry rows and the water pool from above, for every farming capture: 12 blocks up, looking down at the rows.
         look("farm_lab_wet_rows", [-3.5, 12.0, -3.0], [-3.5, 0.0, 0.0]),
     ]
@@ -246,6 +252,7 @@ mod tests {
     fn only_dirt_and_its_turf_till() {
         assert!(tillable("dirt") && tillable("grass") && tillable("worn_grass"));
         assert!(tillable("pine_light"));
+        assert!(tillable("forest_floor") && tillable("coarse_dirt"));
         assert!(
             !tillable("stone")
                 && !tillable("sand")

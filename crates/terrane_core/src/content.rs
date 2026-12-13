@@ -50,6 +50,23 @@ pub trait SpawnContent: Sync {
     fn source(&self) -> &'static str;
 }
 
+/// A trail material other than the plain path: what shows on the trail's flat columns (`top`, 0 keeps the path
+/// block), its half-height block and its bottom stairs (south, north, east, west). A zero `slab` means none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PathKit {
+    pub top: BlockId,
+    pub slab: BlockId,
+    pub stairs: [BlockId; 4],
+}
+
+impl PathKit {
+    pub const NONE: PathKit = PathKit {
+        top: 0,
+        slab: 0,
+        stairs: [0; 4],
+    };
+}
+
 /// The game's terrain block ids, read by the generator. Ids, not names: the engine never names a game block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
@@ -58,6 +75,17 @@ pub struct Palette {
     pub granite: BlockId,
     pub andesite: BlockId,
     pub slate: BlockId,
+    pub diorite: BlockId,
+    pub calcite: BlockId,
+    /// The path's half-height block: a path column half a block above the whole block below shows this on its top.
+    /// 0: none, and the path climbs in whole blocks only.
+    pub path_slab: BlockId,
+    /// The path's bottom stairs, facing (the low front) south, north, east, west: placed on a path slab where the
+    /// trail climbs along one axis. All 0: none.
+    pub path_stairs: [BlockId; 4],
+    /// Trails across desert and across high bare ground can wear their own material (a `PathKit::NONE` keeps the path).
+    pub desert_path: PathKit,
+    pub highland_path: PathKit,
 }
 
 impl Palette {
@@ -68,6 +96,12 @@ impl Palette {
         granite: 0,
         andesite: 0,
         slate: 0,
+        diorite: 0,
+        calcite: 0,
+        path_slab: 0,
+        path_stairs: [0; 4],
+        desert_path: PathKit::NONE,
+        highland_path: PathKit::NONE,
     };
 }
 
@@ -115,6 +149,8 @@ pub trait PlantContent: Sync {
     /// so a placed plant looks the same however its chunk loads. `near(dx, dy, dz)` reads the block at an offset of at
     /// most one cell in each axis from (`x`, `y`, `z`), for a prop that joins its neighbours (a fence); it is the
     /// chunk's padded view, so it reads the same across a chunk border. `None` draws nothing.
+    // The prop hook takes the plan, the cell, the column, the block and the neighbour reader: one argument each.
+    #[allow(clippy::too_many_arguments)]
     fn placed(
         &self,
         plan: &WorldPlan,
@@ -130,6 +166,7 @@ pub trait PlantContent: Sync {
     }
     /// More props for the same placed block, pushed to `out`: the rails of a fence that join the post `placed`
     /// returned. Same rules as `placed`. Draws nothing by default.
+    #[allow(clippy::too_many_arguments)]
     fn placed_more(
         &self,
         plan: &WorldPlan,

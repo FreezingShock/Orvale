@@ -1,11 +1,12 @@
 # Creative pick-block (middle click, rebindable as "Pick block" under Controls). Needs `cheats = true` for /gamemode.
 # Survival first: a middle click there must do nothing. Then Creative: the aimed block goes into the empty selected
 # slot, and a second pick of the same block selects that slot instead of copying it.
-# The stand spot looks down at the plaza; the aim settles on gold_leaf once the chunks under it have loaded.
+# The stand spot is the seed 7 spawn (-19 57 4), looking straight down: the aim is gravel there. The old spot (-6, -6) aimed
+# at a gold leaf from an earlier tree layout; trees changed (#845), so that check was stale.
 wait_ms 3000
 click left 640 466
 wait_ms 2500
-stand -6 55.5 -6 0.785 -0.9
+stand -19 57 4 0 -1.2
 wait_ms 6000
 wait 60
 log survival_start
@@ -21,7 +22,7 @@ expect held none
 log creative_set
 click middle
 wait 20
-expect held gold_leaf
+expect held gravel
 expect selected 0
 log creative_picked_into_slot_0
 shot pick_block_creative
@@ -31,8 +32,8 @@ expect selected 1
 click middle
 wait 20
 expect selected 0
-expect held gold_leaf
-expect count gold_leaf 99
+expect held gravel
+expect count gravel 99
 log creative_pick_selects_existing_slot
 shot pick_block_selected
 quit

@@ -1,0 +1,111 @@
+# Recipe viewer: open the Hearthbook's Recipes page, click the search box, type, and check that typing does not play
+# the game (E would close the Pack, a digit would pick a hotbar slot). Then open a result, switch tabs, star the item,
+# follow an ingredient down the chain, and step Back up the trail. Read the shots; the checks guard the keys.
+# Waits are in frames, not milliseconds: a software-GPU frame can take most of a second. Each click is a pointer move,
+# a short wait (the button is hovered, as with a real mouse), then `mouse down` and `mouse up` on the same frame. A
+# `click` holds the button across a frame, and egui drops a press held for more than 0.8 s as no click at all, which
+# a slow software frame always exceeds.
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+# A sample player knows no recipes: two materials open the oak recipes.
+give orvale:oak_log 20
+give orvale:sap 4
+wait 3
+key tap KeyM
+wait 6
+expect pack open
+expect book open
+# The Recipes tile.
+mouse move 565 204
+wait 3
+mouse down left
+mouse up left
+wait 8
+shot rv_home
+# Click the search box and type. The keys that normally play must do nothing while it has the keyboard.
+mouse move 560 167
+wait 3
+mouse down left
+mouse up left
+wait 4
+menu type oak axe
+wait 6
+key tap KeyE
+wait 2
+key tap Digit4
+wait 4
+expect pack open
+expect selected 0
+shot rv_results
+# The first result opens its page.
+mouse move 416 218
+wait 3
+mouse down left
+mouse up left
+wait 8
+shot rv_item_made
+# The Used tab, then the Raw tab, then the star on the left.
+mouse move 665 163
+wait 3
+mouse down left
+mouse up left
+wait 8
+shot rv_item_used
+mouse move 728 163
+wait 3
+mouse down left
+mouse up left
+wait 8
+shot rv_item_raw
+mouse move 528 170
+wait 3
+mouse down left
+mouse up left
+wait 6
+shot rv_item_starred
+# Back to the Made tab; the first ingredient (the oak log) opens its own page.
+mouse move 592 163
+wait 3
+mouse down left
+mouse up left
+wait 8
+mouse move 644 222
+wait 3
+mouse down left
+mouse up left
+wait 8
+shot rv_chain_oak_log
+# Back climbs the trail to the axe, then to the results, which kept the search. Escape once more clears the search.
+key tap Escape
+wait 8
+shot rv_back_to_axe
+key tap Escape
+wait 8
+shot rv_back_to_results
+expect pack open
+key tap Escape
+wait 8
+shot rv_search_cleared
+expect pack open
+# Search again, open the axe and hand the recipe to the Workbench with the chip under the card.
+mouse move 560 167
+wait 3
+mouse down left
+mouse up left
+wait 4
+menu type oak axe
+wait 6
+mouse move 416 218
+wait 3
+mouse down left
+mouse up left
+wait 8
+mouse move 816 274
+wait 3
+mouse down left
+mouse up left
+wait 10
+shot rv_workbench
+expect pack open
+quit

@@ -1,11 +1,14 @@
 name: Tag main
 
-# Every merge to main gets a version tag (Nate's standing rule, 5 Dec). Each push to main tags its commit
-# with the next patch version: v0.1.1, v0.1.2, and so on. The commit subject can bump more: "[minor]"
-# gives the next minor (v0.2.0) and "[major]" the next major (v1.0.0). Squash merges use the PR title as the
-# subject, so put the marker in the PR title. Scheme and reasons: docs/workflow/version-tags.md.
+# Releases are batched (Nate, 13 Dec, replaces the 5 Dec "tag every merge" rule). Every push to main counts the
+# merged changes (first-parent commits, one per squash merge) since the newest version tag. Once there are
+# RELEASE_EVERY (25) or more, this run tags the commit and publishes a GitHub release whose notes list the merged
+# changes. Below that it does nothing: main still moves, the launcher updates from origin/main commits, and the
+# build label shows the last tag plus the commit hash.
+# Cut one early: Actions > Tag main > Run workflow (needs at least one change since the last tag).
+# Bump: "[major]" or "[minor]" in any PR title since the last tag raises the bump (highest wins), else patch.
+# The repo variable RELEASE_EVERY overrides the threshold. Scheme and reasons: docs/workflow/version-tags.md.
 #
-# The first run has no tag yet, so it starts from the version in crates/orvale_core/Cargo.toml (0.1.0).
 # A tag pushed with GITHUB_TOKEN does not start other workflows, so this run cannot loop.
 
 on:
@@ -32,30 +35,45 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Tag this commit with the next version
+      - name: Cut a release once enough changes have built up
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          THRESHOLD: ${{ vars.RELEASE_EVERY || '25' }}
         run: |
           set -euo pipefail
           sha="$(git rev-parse HEAD)"
-          subject="$(git log -1 --format=%s "$sha")"
 
           if git tag --points-at "$sha" | grep -q '^v[0-9]'; then
             echo "This commit already has a version tag. Nothing to do."
             exit 0
           fi
 
-          latest="$(git tag -l 'v[0-9]*' | sed 's/^v//' | sort -V | tail -1)"
-          if [ -z "$latest" ]; then
+          last_tag="$(git tag -l 'v[0-9]*' | sort -V | tail -1)"
+          if [ -n "$last_tag" ]; then
+            range="$last_tag..$sha"
+            latest="${last_tag#v}"
+          else
+            range="$sha"
             latest="$(sed -n 's/^version = "\([0-9][0-9.]*\)"/\1/p' crates/orvale_core/Cargo.toml | head -1)"
           fi
-          IFS=. read -r major minor patch <<< "$latest"
 
-          case "$subject" in
-            *"[major]"*) major=$((major + 1)); minor=0; patch=0 ;;
-            *"[minor]"*) minor=$((minor + 1)); patch=0 ;;
-            *)           patch=$((patch + 1)) ;;
-          esac
+          count="$(git rev-list --first-parent --count "$range")"
+          echo "$count change(s) since ${last_tag:-the start}. Threshold $THRESHOLD."
+          if [ "$count" -lt 1 ]; then
+            echo "Nothing new since $last_tag."
+            exit 0
+          fi
+          if [ "$EVENT" != "workflow_dispatch" ] && [ "$count" -lt "$THRESHOLD" ]; then
+            echo "Below the threshold. No release yet."
+            exit 0
+          fi
+
+          subjects="$(git log --first-parent --format=%s "$range")"
+          IFS=. read -r major minor patch <<< "$latest"
+          if grep -qF '[major]' <<< "$subjects"; then major=$((major + 1)); minor=0; patch=0
+          elif grep -qF '[minor]' <<< "$subjects"; then minor=$((minor + 1)); patch=0
+          else patch=$((patch + 1)); fi
 
           tag="v${major}.${minor}.${patch}"
           if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
@@ -63,9 +81,17 @@ jobs:
             exit 1
           fi
 
+          # Release notes: one line per merged change, newest first. Squash subjects end in "(#123)".
+          {
+            echo "$count merged change(s) since ${last_tag:-the start}."
+            echo
+            git log --first-parent --format='- %s' "$range"
+          } > release-notes.md
+
           # Annotated tags need a committer identity. Runners have none, so name the Actions bot.
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$tag" -m "Release $tag: $subject" "$sha"
+          git tag -a "$tag" -m "Release $tag ($count changes)" "$sha"
           git push origin "refs/tags/$tag"
-          echo "Tagged $sha as $tag."
+          gh release create "$tag" --verify-tag --title "Orvale $tag" --notes-file release-notes.md
+          echo "Released $sha as $tag with $count changes."

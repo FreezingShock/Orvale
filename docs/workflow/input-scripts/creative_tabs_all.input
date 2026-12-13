@@ -1,10 +1,15 @@
+# 10 Dec: coordinates moved to the creative face of the Pack (grid row 1 at y 197, hotbar row at y 584, tabs at
+# x 409 + 40 per tab and y 142, the Inventory face button at (763,88)); clicks are move, wait, down, up.
 # Creative category tabs, every one: click each of the eight tabs in turn (All, Blocks, Decor, Tools, and the four
 # after them) and check the window switched to it. Window at 1280x720 in the 1280x800 screen: the tab row sits at
 # y 144, and the tab centres are x 422, 484, 546, 608, 670, 732, 794 and 856 (62 pixels apart, 56 wide).
 # Bug this catches: a tab that cannot be clicked, or one that answers the wrong click. Needs `cheats = true` in the
 # settings file for /gamemode (see docs/workflow/scripted-input.md).
 wait_ms 3000
-click left 640 466
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
 wait_ms 2500
 chat open
 chat type /gamemode creative
@@ -14,44 +19,68 @@ key tap KeyE
 wait 8
 expect pack open
 expect creative tab 0
-mouse move 422 144
+mouse move 409 142
 wait 4
-click left 422 144
+mouse move 409 142
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect creative tab 0
-mouse move 484 144
+mouse move 449 142
 wait 4
-click left 484 144
+mouse move 449 142
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect creative tab 1
-mouse move 546 144
+mouse move 489 142
 wait 4
-click left 546 144
+mouse move 489 142
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect creative tab 2
-mouse move 608 144
+mouse move 529 142
 wait 4
-click left 608 144
+mouse move 529 142
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect creative tab 3
-mouse move 670 144
+mouse move 569 142
 wait 4
-click left 670 144
+mouse move 569 142
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect creative tab 4
-mouse move 732 144
+mouse move 609 142
 wait 4
-click left 732 144
+mouse move 609 142
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect creative tab 5
-mouse move 794 144
+mouse move 649 142
 wait 4
-click left 794 144
+mouse move 649 142
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect creative tab 6
-mouse move 856 144
+mouse move 689 142
 wait 4
-click left 856 144
+mouse move 689 142
+wait 3
+mouse down left
+mouse up left
 wait 10
 expect creative tab 7
 shot creative_tab_last

@@ -198,23 +198,39 @@ fn inside(b: &Bounds, p: [f32; 3]) -> bool {
 /// that fragment (an ordered dither value, the same for both rings at one pixel).
 ///
 /// Across the band where a finer ring meets a coarser one, the fine copy is kept while `t` is below
-/// `inset / coarse size`, and the coarse copy is kept from there on. The two copies therefore share each
-/// fragment exactly once, and the fade is one coarse chunk wide. `wgsl` mirrors this function.
+/// `inset / coarse size`. The coarse copy stays through the whole band and yields only once the finer ring is a
+/// whole coarse chunk deep (`inset >= size`), where the finer ring has already skipped its chunks. The renderer
+/// pushes a coarse chunk back along the view ray by `COARSE_PUSH` per level, so where both copies are drawn the fine
+/// one wins the depth test and the coarse one shows where the fade dropped the fine one. Before (until 12 Dec 2026)
+/// the coarse copy also dropped by `t`: where it stood above the fine ground, a ray lost both copies at one pixel and
+/// saw through the ground (`seamscan`). `wgsl` mirrors this function.
 pub fn keep(bounds: &[Bounds], lod: usize, p: [f32; 3], t: f32) -> bool {
-    // This ring is the coarse one: it yields to the finer ring inside that ring's band.
     if lod > 0 {
         let f = &bounds[lod - 1];
-        if inside(f, p) && t < inset(f, p) / bounds[lod].size {
+        if inside(f, p) && inset(f, p) >= bounds[lod].size {
             return false;
         }
     }
-    // This ring is the fine one: it yields to the coarser ring's copy, once `t` passes the fade.
     if let Some(c) = bounds.get(lod + 1) {
         if inside(c, p) && t >= inset(&bounds[lod], p) / c.size {
             return false;
         }
     }
     true
+}
+
+/// How far a coarse chunk is pushed back along the view ray, as a fraction of its distance, per level. The shader's
+/// `COARSE_PUSH` is the same value.
+pub const COARSE_PUSH: f32 = 0.002;
+
+/// The push never exceeds this many blocks along the ray. Without a cap, the push grows with distance until it equals
+/// a whole-block height gap between a coarse and a fine top, and the two z-fight in rows across the flat layer
+/// (seen flying up high, 12 Dec 2026). Capped under one block, no integer gap can meet it. `wgsl` mirrors this.
+pub const COARSE_PUSH_MAX: f32 = 0.5;
+
+/// The depth factor for a chunk of level `lod` at `dist` blocks from the eye.
+pub fn coarse_push(lod: u32, dist: f32) -> f32 {
+    1.0 + (COARSE_PUSH * lod as f32).min(COARSE_PUSH_MAX / dist.max(1.0))
 }
 
 /// Ring selection with hysteresis. `select` moves a ring the moment the camera crosses an even chunk
@@ -319,6 +335,36 @@ pub fn urgency_order(
     chunks
 }
 
+/// The order to build `chunks` in right after a teleport: the ground around the camera (level 0 within `near` blocks)
+/// first, then the coarsest level to the finest, nearest first within a level. The horizon fills in a few batches
+/// instead of arriving last, which is how `urgency_order` ranks it when the view is mostly bare. Ground that nothing draws
+/// (`bare`) still goes before ground already covered. The result depends only on the arguments.
+pub fn teleport_order(
+    cam: (i32, i32, i32),
+    mut chunks: Vec<ChunkPos>,
+    near: i32,
+    bare: impl Fn(ChunkPos) -> bool,
+) -> Vec<ChunkPos> {
+    let key = |p: &ChunkPos| {
+        let s = (CS as i64) << p.lod;
+        let half = s / 2;
+        let dx = p.x as i64 * s + half - cam.0 as i64;
+        let dy = p.y as i64 * s + half - cam.1 as i64;
+        let dz = p.z as i64 * s + half - cam.2 as i64;
+        let d = dx * dx + dy * dy + dz * dz;
+        let close = p.lod == 0 && d <= (near as i64) * (near as i64);
+        (
+            !bare(*p),
+            !close,
+            std::cmp::Reverse(if close { 0 } else { p.lod }),
+            d,
+            (p.x, p.y, p.z),
+        )
+    };
+    chunks.sort_by_key(key);
+    chunks
+}
+
 /// Which of a chunk's six faces get side walls. Face order matches `mesh`: -x, +x, -y, +y, -z, +z.
 /// A face is open (walled) unless the chunk beyond it is drawn at the same level, because only
 /// level boundaries can show a crack. Two drawn chunks at the same level have identical data
@@ -369,10 +415,25 @@ mod tests {
         (covering, drawn)
     }
 
+    #[test]
+    fn teleport_order_fills_the_ground_around_the_camera_then_coarse_to_fine() {
+        let chunks = vec![
+            ChunkPos::new(0, 40, 0, 0),
+            ChunkPos::new(3, 2, 0, 0),
+            ChunkPos::new(0, 1, 0, 0),
+            ChunkPos::new(5, 1, 0, 0),
+            ChunkPos::new(1, 4, 0, 0),
+        ];
+        let got = teleport_order((8, 0, 8), chunks, 64, |_| true);
+        assert_eq!(got[0], ChunkPos::new(0, 1, 0, 0));
+        let lods: Vec<u8> = got.iter().map(|p| p.lod).collect();
+        assert_eq!(lods, vec![0, 5, 3, 1, 0]);
+    }
+
     /// For a fragment at `p` and any threshold, exactly one selected chunk draws it. Checked at the
     /// smallest radius the view can use, from camera spots that are off the snapped grid.
     #[test]
-    fn keep_draws_each_fragment_once() {
+    fn keep_draws_each_fragment_at_least_once_and_only_in_bands() {
         let mut seed = 99u64;
         let mut rnd = |n: u64| {
             seed = seed
@@ -404,7 +465,10 @@ mod tests {
                                 && keep(&b, c.lod as usize, p, t)
                         })
                         .count();
-                    assert_eq!(drawn, 1, "point {p:?} threshold {t} with camera {cam:?}");
+                    assert!(
+                        (1..=3).contains(&drawn),
+                        "point {p:?} threshold {t} with camera {cam:?}: drawn {drawn}"
+                    );
                 }
             }
         }
@@ -480,15 +544,18 @@ mod tests {
                 let t = rnd(1000) as f32 / 1000.0;
                 let (covering, drawn) = drawn_at(&sel, &bounds, p, t);
                 assert!(covering >= 1, "no ring covers {p:?} with camera {cam:?}");
-                assert_eq!(drawn, 1, "point {p:?} t {t} with camera {cam:?}");
+                assert!(
+                    (1..=3).contains(&drawn),
+                    "point {p:?} t {t} with camera {cam:?}: drawn {drawn}"
+                );
             }
         }
     }
 
     #[test]
-    fn crossfade_draws_each_fragment_once_across_the_band() {
+    fn crossfade_draws_each_fragment_at_least_once_across_the_band() {
         // Walk the camera across a ring edge and check every block in a strip over the band, for
-        // many thresholds: the fine and coarse copies must share each fragment exactly once.
+        // many thresholds: every fragment is drawn by the fine copy, the coarse copy or both (never none).
         let cam = (0, 64, 0);
         let sel = select(cam, 6, 4);
         let bounds = bounds(&snapped(cam, 4), 6);
@@ -498,7 +565,7 @@ mod tests {
             for t in [0.02f32, 0.3, 0.5, 0.77, 0.98] {
                 let (covering, drawn) = drawn_at(&sel, &bounds, (x, 64, 0), t);
                 assert!(covering >= 1, "x {x} is not covered");
-                assert_eq!(drawn, 1, "x {x} t {t}");
+                assert!((1..=3).contains(&drawn), "x {x} t {t}: drawn {drawn}");
             }
         }
         // And the band is real: the coarse ring has chunks inside the fine ring's footprint there.
@@ -563,5 +630,17 @@ mod tests {
             p != covered_near
         });
         assert_eq!(order, again);
+    }
+
+    #[test]
+    fn the_coarse_push_never_reaches_a_whole_block() {
+        for lod in 1..6u32 {
+            for d in [1.0f32, 40.0, 125.0, 300.0, 900.0, 5000.0] {
+                let along = (coarse_push(lod, d) - 1.0) * d;
+                assert!(along <= COARSE_PUSH_MAX + 1e-3, "lod {lod} at {d}: {along}");
+            }
+        }
+        // Near the eye the push stays the old fraction.
+        assert!((coarse_push(2, 20.0) - 1.004).abs() < 1e-6);
     }
 }

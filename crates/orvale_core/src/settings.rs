@@ -8,7 +8,7 @@ use std::path::PathBuf;
 /// The actions that have a rebindable bind, in the order of `Settings::keys`. The file names them `key_<action>`.
 /// The game's `keys` module holds the matching `Action` enum; keep the two lists in the same order.
 /// `debug` is the F3 info key (its name predates the rest and is kept so old files still work).
-pub const KEY_ACTIONS: [&str; 37] = [
+pub const KEY_ACTIONS: [&str; 38] = [
     "forward",
     "left",
     "back",
@@ -46,12 +46,13 @@ pub const KEY_ACTIONS: [&str; 37] = [
     "map",
     "pick_block",
     "hide_ui",
+    "sword_ability",
 ];
 
 /// The bind each action starts with, as text: a winit key name ("KeyW", "Space"), a modifier chord
 /// ("Ctrl+KeyS"), a mouse button ("MouseLeft"), or "none" for an action with no bind. Read by the game's `keys`
 /// module.
-pub const DEFAULT_KEYS: [&str; 37] = [
+pub const DEFAULT_KEYS: [&str; 38] = [
     "KeyW",
     "KeyA",
     "KeyS",
@@ -89,6 +90,7 @@ pub const DEFAULT_KEYS: [&str; 37] = [
     "KeyN",
     "MouseMiddle",
     "F1",
+    "KeyX",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -114,6 +116,18 @@ pub struct Settings {
     pub head_bob: bool,
     /// A small view shake when the player takes damage. Off keeps the view still.
     pub screen_shake: bool,
+    /// A faint trail behind a sword's blade through the hit of a stroke. Off draws the blade alone.
+    pub slash_trail: bool,
+    /// Letting go of the walk keys on the ground stops the body at once. Off keeps the old soft, gliding stop.
+    pub crisp_stop: bool,
+    /// Firmer control in the air and in water, and a shorter slow after a hard landing, a wider view while sprinting, and a
+    /// smooth step up stairs and slabs. Off keeps the old floaty values.
+    pub snappy_feel: bool,
+    /// A brief soft glow at the screen's edges on a critical hit and a skill level up. Off keeps the view clear.
+    pub screen_flash: bool,
+    /// Hits weigh what they are: hit-stop grows on a crit or a kill, and knockback follows the creature's weight and
+    /// the blow's share of its health. Off keeps the flat 0.025 s stop and the flat push.
+    pub combat_feel: bool,
     /// Scale of the menus and the HUD, 0.75 to 1.5. 1.0 is the normal size.
     pub gui_scale: f32,
     /// Sound levels, 0 to 100 percent. Master scales everything. `effects_volume` is the World slider (blocks, feet,
@@ -123,6 +137,8 @@ pub struct Settings {
     pub music_volume: u8,
     pub effects_volume: u8,
     pub ui_volume: u8,
+    /// The Ambient slider: the place's own sound (wind, water, birds, night, caves). Master scales it too.
+    pub ambient_volume: u8,
     /// Renders every sound's clips in a background thread when the game starts, so the first use of each is instant.
     /// Off, clips are made on first use instead. A perf toggle: it changes timing only, never the sound.
     pub sound_prewarm: bool,
@@ -133,12 +149,23 @@ pub struct Settings {
     /// Leaf quality: 0 solid cubes, 1 holes only, 2 holes and bushy edge (default), 3 fancy (adds inner leaves
     /// and a second bushy layer). Lower is faster on weak GPUs.
     pub leaf_quality: u8,
-    /// Cloud quality: 0 off, 1 low (the default on macOS), 2 high. The volumetric clouds are the most
+    /// Cloud quality: 0 off, 1 low (the default everywhere since 10 Dec; it is the Medium graphics preset), 2 high. The volumetric clouds are the most
     /// expensive part of the sky.
     pub cloud_quality: u8,
     /// Smooth lighting: soft darkening in the corners and creases where blocks meet (ambient occlusion), in the
     /// blue-purple shade, never black. Off gives the flat look. The game also reads TERRANE_AO=off for an A/B check.
     pub smooth_lighting: bool,
+    /// God rays (the light shafts, one screen-space pass): 0 off, 1 low, 2 high (the default). Read once when the game
+    /// starts (see `perf_env`); TERRANE_GODRAYS still wins when it is set.
+    pub godrays: u8,
+    /// Draw the sky at half resolution (TERRANE_SKY_HALF). Cheaper, a little softer. Off by default. Read at start.
+    pub sky_half: bool,
+    /// Connected ground: the soft blend between neighbouring ground blocks (TERRANE_BLEND). On by default. Read at start.
+    pub ground_blend: bool,
+    /// The pixel pattern on every block face (TERRANE_BLOCK_ART). Off draws flat palette colours, for timing. Read at start.
+    pub block_art: bool,
+    /// The GPU timer (TERRANE_GPU_TIME): 0 off, 1 while F3 shows a readout, 2 all run. The timer itself costs frame time.
+    pub gpu_timer: u8,
     /// How a new world comes in on a seed switch: 0 ring (the old frame, with the new world growing in from the
     /// middle, the default), 1 assemble (new chunks rise into place as they arrive).
     pub seed_switch: u8,
@@ -174,6 +201,9 @@ pub struct Settings {
     pub minimap_span: u16,
     /// Turn the minimap with the player (facing up) instead of keeping north up.
     pub minimap_rotate: bool,
+    /// Show the info sidebar (dusk countdown, weather, quest, session gains, companion) under the minimap.
+    /// Options > Interface.
+    pub info_side: bool,
     /// Where the shift (sprint) bar sits: 0 in the strip above the vitals row (the default), 1 beside the hotbar's
     /// left end. Options > Interface > Shift bar.
     pub shift_bar: u8,
@@ -184,8 +214,10 @@ pub struct Settings {
     /// values, so turning it off restores them. Read through `effective_*`, never directly, when drawing.
     pub battery_saver: bool,
     /// Turn the battery saver on by itself while the Mac runs on battery (macOS only; `pmset` reports the power
-    /// source). On by default on macOS, a no-op elsewhere.
+    /// source). Opt-in (off by default): it was on by default on macOS and capped 8 GB Airs at 30 fps unasked. A no-op off macOS.
     pub auto_battery_saver: bool,
+    /// Enchant levels as Roman numerals (V) in tooltips; off shows plain numbers (5).
+    pub roman_numerals: bool,
 }
 
 impl Default for Settings {
@@ -201,17 +233,28 @@ impl Default for Settings {
             smooth_look: false,
             head_bob: true,
             screen_shake: true,
+            slash_trail: true,
+            crisp_stop: true,
+            snappy_feel: true,
+            screen_flash: true,
+            combat_feel: true,
             gui_scale: 1.0,
             master_volume: 80,
             music_volume: 60,
             effects_volume: 80,
             ui_volume: 80,
+            ambient_volume: 80,
             sound_prewarm: true,
             keys: DEFAULT_KEYS.iter().map(|k| k.to_string()).collect(),
             check_updates: true,
             leaf_quality: 2,
-            cloud_quality: if cfg!(target_os = "macos") { 1 } else { 2 },
+            cloud_quality: 1,
             smooth_lighting: true,
+            godrays: 2,
+            sky_half: false,
+            ground_blend: true,
+            block_art: true,
+            gpu_timer: 0,
             seed_switch: 0,
             memory_mb: 0,
             worker_threads: 0,
@@ -227,10 +270,12 @@ impl Default for Settings {
             minimap_size: 180,
             minimap_span: 160,
             minimap_rotate: false,
+            info_side: true,
             shift_bar: 0,
             frame_cap: 0,
             battery_saver: false,
-            auto_battery_saver: cfg!(target_os = "macos"),
+            auto_battery_saver: false,
+            roman_numerals: true,
         }
     }
 }
@@ -248,11 +293,18 @@ impl Settings {
         level(self.master_volume) * level(self.ui_volume)
     }
 
+    /// The level of the ambience, from 0 to 1: master times Ambient.
+    pub fn ambient_gain(&self) -> f32 {
+        let level = |v: u8| f32::from(v.min(100)) / 100.0;
+        level(self.master_volume) * level(self.ambient_volume)
+    }
+
     /// The level for a sound in `category`.
     pub fn gain_for(&self, category: crate::sound::Category) -> f32 {
         match category {
             crate::sound::Category::Ui => self.ui_gain(),
             crate::sound::Category::World => self.world_gain(),
+            crate::sound::Category::Ambient => self.ambient_gain(),
         }
     }
 
@@ -286,6 +338,11 @@ impl Settings {
                 "smooth_lighting" => {
                     s.smooth_lighting = parse_bool(value).unwrap_or(s.smooth_lighting)
                 }
+                "godrays" => s.godrays = value.parse().unwrap_or(s.godrays),
+                "sky_half" => s.sky_half = parse_bool(value).unwrap_or(s.sky_half),
+                "ground_blend" => s.ground_blend = parse_bool(value).unwrap_or(s.ground_blend),
+                "block_art" => s.block_art = parse_bool(value).unwrap_or(s.block_art),
+                "gpu_timer" => s.gpu_timer = value.parse().unwrap_or(s.gpu_timer),
                 "seed_switch" => s.seed_switch = value.parse().unwrap_or(s.seed_switch),
                 "check_updates" => s.check_updates = parse_bool(value).unwrap_or(s.check_updates),
                 "mouse_sensitivity" => {
@@ -295,11 +352,17 @@ impl Settings {
                 "smooth_look" => s.smooth_look = parse_bool(value).unwrap_or(s.smooth_look),
                 "head_bob" => s.head_bob = parse_bool(value).unwrap_or(s.head_bob),
                 "screen_shake" => s.screen_shake = parse_bool(value).unwrap_or(s.screen_shake),
+                "crisp_stop" => s.crisp_stop = parse_bool(value).unwrap_or(s.crisp_stop),
+                "snappy_feel" => s.snappy_feel = parse_bool(value).unwrap_or(s.snappy_feel),
+                "slash_trail" => s.slash_trail = parse_bool(value).unwrap_or(s.slash_trail),
+                "screen_flash" => s.screen_flash = parse_bool(value).unwrap_or(s.screen_flash),
+                "combat_feel" => s.combat_feel = parse_bool(value).unwrap_or(s.combat_feel),
                 "gui_scale" => s.gui_scale = value.parse().unwrap_or(s.gui_scale),
                 "master_volume" => s.master_volume = value.parse().unwrap_or(s.master_volume),
                 "music_volume" => s.music_volume = value.parse().unwrap_or(s.music_volume),
                 "effects_volume" => s.effects_volume = value.parse().unwrap_or(s.effects_volume),
                 "ui_volume" => s.ui_volume = value.parse().unwrap_or(s.ui_volume),
+                "ambient_volume" => s.ambient_volume = value.parse().unwrap_or(s.ambient_volume),
                 "sound_prewarm" => s.sound_prewarm = parse_bool(value).unwrap_or(s.sound_prewarm),
                 "memory_mb" => s.memory_mb = value.parse().unwrap_or(s.memory_mb),
                 "worker_threads" => s.worker_threads = value.parse().unwrap_or(s.worker_threads),
@@ -319,6 +382,10 @@ impl Settings {
                 "auto_battery_saver" => {
                     s.auto_battery_saver = parse_bool(value).unwrap_or(s.auto_battery_saver)
                 }
+                "roman_numerals" => {
+                    s.roman_numerals = parse_bool(value).unwrap_or(s.roman_numerals)
+                }
+                "info_side" => s.info_side = parse_bool(value).unwrap_or(s.info_side),
                 "minimap_rotate" => {
                     s.minimap_rotate = parse_bool(value).unwrap_or(s.minimap_rotate)
                 }
@@ -343,15 +410,26 @@ impl Settings {
              smooth_look = {}\n\
              head_bob = {}\n\
              screen_shake = {}\n\
+             slash_trail = {}\n\
+             crisp_stop = {}\n\
+             snappy_feel = {}\n\
+             screen_flash = {}\n\
+             combat_feel = {}\n\
              gui_scale = {}\n\
              master_volume = {}\n\
              music_volume = {}\n\
              effects_volume = {}\n\
              ui_volume = {}\n\
+             ambient_volume = {}\n\
              check_updates = {}\n\
              leaf_quality = {}\n\
              cloud_quality = {}\n\
              smooth_lighting = {}\n\
+             godrays = {}\n\
+             sky_half = {}\n\
+             ground_blend = {}\n\
+             block_art = {}\n\
+             gpu_timer = {}\n\
              seed_switch = {}\n\
              memory_mb = {}\n\
              worker_threads = {}\n\
@@ -368,10 +446,12 @@ impl Settings {
              minimap_size = {}\n\
              minimap_span = {}\n\
              minimap_rotate = {}\n\
+             info_side = {}\n\
              shift_bar = {}\n\
              frame_cap = {}\n\
              battery_saver = {}\n\
-             auto_battery_saver = {}\n",
+             auto_battery_saver = {}\n\
+             roman_numerals = {}\n",
             self.vsync,
             self.fullscreen,
             self.fov_deg,
@@ -382,15 +462,26 @@ impl Settings {
             self.smooth_look,
             self.head_bob,
             self.screen_shake,
+            self.slash_trail,
+            self.crisp_stop,
+            self.snappy_feel,
+            self.screen_flash,
+            self.combat_feel,
             self.gui_scale,
             self.master_volume,
             self.music_volume,
             self.effects_volume,
             self.ui_volume,
+            self.ambient_volume,
             self.check_updates,
             self.leaf_quality,
             self.cloud_quality,
             self.smooth_lighting,
+            self.godrays,
+            self.sky_half,
+            self.ground_blend,
+            self.block_art,
+            self.gpu_timer,
             self.seed_switch,
             self.memory_mb,
             self.worker_threads,
@@ -407,10 +498,12 @@ impl Settings {
             self.minimap_size,
             self.minimap_span,
             self.minimap_rotate,
+            self.info_side,
             self.shift_bar,
             self.frame_cap,
             self.battery_saver,
             self.auto_battery_saver,
+            self.roman_numerals,
         );
         for (action, key) in KEY_ACTIONS.iter().zip(&self.keys) {
             text.push_str(&format!("key_{action} = {key}\n"));
@@ -466,9 +559,12 @@ impl Settings {
         self.music_volume = self.music_volume.min(100);
         self.effects_volume = self.effects_volume.min(100);
         self.ui_volume = self.ui_volume.min(100);
+        self.ambient_volume = self.ambient_volume.min(100);
         self.leaf_quality = self.leaf_quality.min(3);
         self.seed_switch = self.seed_switch.min(1);
         self.cloud_quality = self.cloud_quality.min(2);
+        self.godrays = self.godrays.min(2);
+        self.gpu_timer = self.gpu_timer.min(2);
         self.minimap_shape = self.minimap_shape.min(5);
         self.minimap_size = self.minimap_size.clamp(120, 280);
         self.minimap_span = self.minimap_span.clamp(48, 512);
@@ -501,6 +597,36 @@ impl Settings {
         self
     }
 
+    /// The environment variables these settings stand for, as (name, value). The game sets each one that is not already
+    /// set when it starts, so a variable on the command line still wins. Only the values that differ from the game's
+    /// own default are listed, so a settings file that never touched them changes nothing.
+    pub fn perf_env(&self) -> Vec<(&'static str, String)> {
+        let mut out = Vec::new();
+        match self.godrays {
+            0 => out.push(("TERRANE_GODRAYS", "off".to_string())),
+            1 => out.push(("TERRANE_GODRAYS", "low".to_string())),
+            _ => {}
+        }
+        if self.sky_half {
+            out.push(("TERRANE_SKY_HALF", "1".to_string()));
+        }
+        if !self.ground_blend {
+            out.push(("TERRANE_BLEND", "0".to_string()));
+        }
+        if !self.block_art {
+            out.push(("TERRANE_BLOCK_ART", "0".to_string()));
+        }
+        if self.worker_threads > 0 {
+            out.push(("TERRANE_MESH_THREADS", self.worker_threads.to_string()));
+        }
+        match self.gpu_timer {
+            1 => out.push(("TERRANE_GPU_TIME", "f3".to_string())),
+            2 => out.push(("TERRANE_GPU_TIME", "1".to_string())),
+            _ => {}
+        }
+        out
+    }
+
     /// Field of view in radians, for the projection matrix.
     pub fn fov_rad(&self) -> f32 {
         self.fov_deg.to_radians()
@@ -508,10 +634,12 @@ impl Settings {
 
     /// Read the settings file. Any failure gives the defaults, so the game always starts.
     pub fn load() -> Settings {
-        path()
+        let s: Settings = path()
             .and_then(|p| fs::read_to_string(p).ok())
             .map(|text| Settings::from_text(&text))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        crate::gameplay::enchant::set_roman(s.roman_numerals);
+        s
     }
 
     /// Write the settings file, creating its folder if needed.
@@ -543,12 +671,17 @@ fn finite_or(value: f32, fallback: f32) -> f32 {
 /// The user's config folder for Orvale, created by nobody here; callers create it when they write.
 /// Windows: `%APPDATA%\Orvale`. macOS: `~/Library/Application Support/Orvale`.
 /// Elsewhere: `$XDG_CONFIG_HOME/orvale`, or `~/.config/orvale`.
+/// `ORVALE_CONFIG_DIR`, when set and not empty, replaces all three (the launcher sets it for a graphics test).
 pub fn config_dir() -> Option<PathBuf> {
     let var = |key: &str| {
         std::env::var_os(key)
             .map(PathBuf::from)
             .filter(|p| !p.as_os_str().is_empty())
     };
+    // A benchmark run points the game at its own folder, so it never reads or writes the player's settings.
+    if let Some(dir) = var("ORVALE_CONFIG_DIR") {
+        return Some(dir);
+    }
     if cfg!(windows) {
         Some(var("APPDATA")?.join("Orvale"))
     } else if cfg!(target_os = "macos") {
@@ -709,6 +842,8 @@ mod tests {
         s.ui_volume = 20;
         assert!((s.gain_for(Category::Ui) - 0.2).abs() < 1e-6);
         assert_eq!(s.gain_for(Category::World), s.world_gain());
+        s.ambient_volume = 50;
+        assert!((s.gain_for(Category::Ambient) - 0.5).abs() < 1e-6);
     }
 
     #[test]
@@ -745,6 +880,13 @@ mod tests {
     }
 
     #[test]
+    fn battery_saver_is_opt_in_by_default() {
+        let d = Settings::default();
+        assert!(!d.battery_saver && !d.auto_battery_saver);
+        assert!(!d.saver_on(true));
+    }
+
+    #[test]
     fn auto_saver_follows_the_power_source_only_when_enabled() {
         let auto = Settings {
             auto_battery_saver: true,
@@ -776,6 +918,46 @@ mod tests {
     }
 
     #[test]
+    fn snappy_feel_is_on_by_default_and_round_trips() {
+        assert!(Settings::default().snappy_feel);
+        let off = Settings {
+            snappy_feel: false,
+            ..Settings::default()
+        };
+        assert!(!Settings::from_text(&off.to_text()).snappy_feel);
+    }
+
+    #[test]
+    fn crisp_stop_is_on_by_default_and_round_trips() {
+        assert!(Settings::default().crisp_stop);
+        let off = Settings {
+            crisp_stop: false,
+            ..Settings::default()
+        };
+        assert!(!Settings::from_text(&off.to_text()).crisp_stop);
+    }
+
+    #[test]
+    fn slash_trail_is_on_by_default_and_round_trips() {
+        assert!(Settings::default().slash_trail);
+        let off = Settings {
+            slash_trail: false,
+            ..Settings::default()
+        };
+        assert!(!Settings::from_text(&off.to_text()).slash_trail);
+    }
+
+    #[test]
+    fn roman_numerals_are_on_by_default_and_round_trip() {
+        assert!(Settings::default().roman_numerals);
+        let off = Settings {
+            roman_numerals: false,
+            ..Settings::default()
+        };
+        assert!(!Settings::from_text(&off.to_text()).roman_numerals);
+    }
+
+    #[test]
     fn screen_shake_is_on_by_default_and_round_trips() {
         assert!(Settings::default().screen_shake);
         let off = Settings {
@@ -784,5 +966,39 @@ mod tests {
         };
         assert!(!Settings::from_text(&off.to_text()).screen_shake);
         assert!(Settings::from_text(&Settings::default().to_text()).screen_shake);
+    }
+}
+
+#[cfg(test)]
+mod perf_env_tests {
+    use super::*;
+
+    #[test]
+    fn defaults_set_no_variables_and_each_switch_maps_to_one() {
+        assert!(Settings::default().perf_env().is_empty());
+        let s = Settings {
+            godrays: 0,
+            sky_half: true,
+            ground_blend: false,
+            block_art: false,
+            gpu_timer: 2,
+            worker_threads: 6,
+            ..Settings::default()
+        };
+        let env = s.perf_env();
+        for name in [
+            "TERRANE_GODRAYS",
+            "TERRANE_SKY_HALF",
+            "TERRANE_BLEND",
+            "TERRANE_BLOCK_ART",
+            "TERRANE_GPU_TIME",
+            "TERRANE_MESH_THREADS",
+        ] {
+            assert!(env.iter().any(|(n, _)| *n == name), "{name} missing");
+        }
+        let round = Settings::from_text(&s.to_text());
+        assert_eq!(round.godrays, 0);
+        assert!(round.sky_half && !round.ground_blend && !round.block_art);
+        assert_eq!(round.gpu_timer, 2);
     }
 }

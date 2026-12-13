@@ -125,6 +125,14 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
         let font = body_font(theme::SIZE_BODY);
         // A dark halo around the words, so the pale text reads against the bright sky.
         let p = ui.painter();
+        // A soft glass plate behind the line as well, so it reads over the trees and not only over the sky.
+        let words = p.layout_no_wrap(
+            theme::TAGLINE.to_string(),
+            font.clone(),
+            alpha(theme::CREAM, 1.0),
+        );
+        let plate_rect = Rect::from_center_size(at, words.size() + Vec2::new(28.0, 10.0));
+        p.rect_filled(plate_rect, 9.0, alpha(theme::SHADE, 0.5 * slide));
         let halo = alpha(theme::SHADE, 0.9 * slide);
         for d in [
             Vec2::new(-1.5, 0.0),

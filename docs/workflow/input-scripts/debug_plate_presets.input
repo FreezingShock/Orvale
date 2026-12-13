@@ -1,0 +1,29 @@
+# Debug plate presets: F3 steps the FPS plate through FPS only, compact, full, and back to FPS only.
+# Bug this catches: F3 stuck open or closed, a preset skipped, or F3 working while a menu is open.
+# Shots show each preset settled (the script waits past the 0.5 s opening motion).
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+expect menu closed
+expect debug fps
+shot debug_0_fps_only
+key tap F3
+wait_ms 900
+expect debug compact
+shot debug_1_compact
+key tap F3
+wait_ms 900
+expect debug full
+shot debug_2_full
+key tap F3
+wait_ms 600
+expect debug fps
+shot debug_3_back_to_fps_only
+# F3 does nothing while a menu is open.
+key tap Escape
+wait 20
+expect menu open
+key tap F3
+wait 20
+expect debug fps
+quit

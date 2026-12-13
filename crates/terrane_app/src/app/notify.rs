@@ -33,12 +33,12 @@ impl App {
     /// arrives. `toast_burst` drops twelve at once, so the cap of three shows.
     pub(super) fn toast_preset(&mut self, name: &str) {
         let base = name.split('+').next().unwrap_or(name);
-        if base != "toast_stack" && base != "toast_burst" {
+        if base != "toast_stack" && base != "toast_burst" && base != "hud_full" {
             return;
         }
         let now = self.wave_clock();
         self.toasts = Default::default();
-        if base == "toast_stack" {
+        if base == "toast_stack" || base == "hud_full" {
             self.notify_at(
                 Kind::Announcement,
                 "Night is coming to Orvale",
@@ -47,8 +47,8 @@ impl App {
             );
             self.notify_at(
                 Kind::LevelUp,
-                "Level 4 reached",
-                Some("Level 4: you have 2 stat points to spend. Health is up by 2."),
+                "Hearth Level 4 reached",
+                Some("Hearth Level 4: you have 2 stat points to spend. Health is up by 2."),
                 now - 1.6,
             );
             self.notify_at(
@@ -80,5 +80,28 @@ impl App {
             }
         }
         self.toasts.update(now);
+    }
+}
+
+/// A collection tier was claimed: its recipe rewards unlock (a repeat does nothing) and the game shows its unlock
+/// card (`show` is false in captures, which set the card by hand). The permanent buffs need no step, since they are
+/// read from the claimed tiers. A free function over the fields it needs, so the block-break handler can call it
+/// while it holds the GPU.
+pub(super) fn tier_up_effects<G: crate::game::Game + ?Sized>(
+    collections: &mut orvale_core::gameplay::collection::Collections,
+    game: &mut G,
+    key: &str,
+    tier: u32,
+    now: f32,
+    show: bool,
+) {
+    use orvale_core::gameplay::collection::{rewards_at, Reward};
+    for reward in rewards_at(key, tier as usize - 1) {
+        if let Reward::Recipe(r) = reward {
+            collections.unlock_recipe(r);
+        }
+    }
+    if show {
+        game.tier_up(key, tier, now);
     }
 }

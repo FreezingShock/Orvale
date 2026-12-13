@@ -17,6 +17,18 @@ pub enum Icon {
     Update,
     /// A scroll with its lines: the credits.
     Scroll,
+    /// An eye: the Graphics tab.
+    Eye,
+    /// A gauge with its needle: the Performance tab.
+    Gauge,
+    /// A speaker with two waves: the Sound tab.
+    Speaker,
+    /// A key cap: the Controls tab.
+    Keys,
+    /// A framed panel with a header bar: the Interface tab.
+    Panel,
+    /// A die showing five: a random seed.
+    Dice,
 }
 
 /// Where a title button's icon sits, from its left edge. The label rules stop `widgets::ICON_LEAD` in, so they clear it.
@@ -88,6 +100,107 @@ pub fn draw_icon(painter: &egui::Painter, at: Pos2, icon: Icon, ink: theme::Rgb,
                 );
             }
         }
+        Icon::Eye => {
+            let stroke = Stroke::new(1.6 * scale, c);
+            let pts: Vec<Pos2> = (0..=16)
+                .map(|i| {
+                    let u = i as f32 / 16.0;
+                    let dx = (u - 0.5) * 2.0;
+                    Pos2::new(x + s(10.0) * dx, y - s(6.0) * (1.0 - dx * dx))
+                })
+                .collect();
+            let low: Vec<Pos2> = pts.iter().map(|p| Pos2::new(p.x, 2.0 * y - p.y)).collect();
+            painter.add(egui::Shape::line(pts, stroke));
+            painter.add(egui::Shape::line(low, stroke));
+            painter.circle_filled(Pos2::new(x, y), s(3.2), c);
+        }
+        Icon::Gauge => {
+            let stroke = Stroke::new(1.8 * scale, c);
+            let arc: Vec<Pos2> = (0..=14)
+                .map(|i| {
+                    let a = std::f32::consts::PI * (1.0 + i as f32 / 14.0);
+                    Pos2::new(x + s(9.5) * a.cos(), y + s(5.0) + s(9.5) * a.sin())
+                })
+                .collect();
+            painter.add(egui::Shape::line(arc, stroke));
+            painter.line_segment(
+                [Pos2::new(x, y + s(5.0)), Pos2::new(x + s(5.0), y - s(2.5))],
+                stroke,
+            );
+            painter.circle_filled(Pos2::new(x, y + s(5.0)), s(2.0), c);
+        }
+        Icon::Speaker => {
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    Pos2::new(x - s(9.0), y - s(3.0)),
+                    Pos2::new(x - s(4.5), y - s(3.0)),
+                    Pos2::new(x + s(0.5), y - s(7.5)),
+                    Pos2::new(x + s(0.5), y + s(7.5)),
+                    Pos2::new(x - s(4.5), y + s(3.0)),
+                    Pos2::new(x - s(9.0), y + s(3.0)),
+                ],
+                c,
+                Stroke::NONE,
+            ));
+            for r in [4.5_f32, 8.0] {
+                let wave: Vec<Pos2> = (0..=8)
+                    .map(|i| {
+                        let a = (i as f32 / 8.0 - 0.5) * 1.6;
+                        Pos2::new(x + s(1.5) + s(r) * a.cos(), y + s(r) * a.sin())
+                    })
+                    .collect();
+                painter.add(egui::Shape::line(wave, Stroke::new(1.5 * scale, c)));
+            }
+        }
+        Icon::Keys => {
+            let stroke = Stroke::new(1.7 * scale, c);
+            let cap = egui::Rect::from_center_size(
+                Pos2::new(x, y - s(1.0)),
+                egui::vec2(s(19.0), s(15.0)),
+            );
+            painter.rect_stroke(cap, s(3.0), stroke, egui::StrokeKind::Inside);
+            painter.line_segment(
+                [
+                    Pos2::new(x - s(5.0), y + s(2.5)),
+                    Pos2::new(x + s(5.0), y + s(2.5)),
+                ],
+                stroke,
+            );
+            painter.circle_filled(Pos2::new(x - s(4.0), y - s(3.5)), s(1.3), c);
+            painter.circle_filled(Pos2::new(x + s(0.5), y - s(3.5)), s(1.3), c);
+            painter.circle_filled(Pos2::new(x + s(5.0), y - s(3.5)), s(1.3), c);
+        }
+        Icon::Panel => {
+            let stroke = Stroke::new(1.7 * scale, c);
+            let frame = egui::Rect::from_center_size(Pos2::new(x, y), egui::vec2(s(19.0), s(16.0)));
+            painter.rect_stroke(frame, s(2.5), stroke, egui::StrokeKind::Inside);
+            painter.line_segment(
+                [
+                    Pos2::new(frame.left(), y - s(3.0)),
+                    Pos2::new(frame.right(), y - s(3.0)),
+                ],
+                stroke,
+            );
+            painter.rect_filled(
+                egui::Rect::from_min_size(Pos2::new(x - s(6.0), y), egui::vec2(s(7.0), s(4.5))),
+                s(1.0),
+                c,
+            );
+        }
+        Icon::Dice => {
+            let stroke = Stroke::new(1.7 * scale, c);
+            let die = egui::Rect::from_center_size(Pos2::new(x, y), egui::vec2(s(17.0), s(17.0)));
+            painter.rect_stroke(die, s(3.5), stroke, egui::StrokeKind::Inside);
+            for (dx, dy) in [
+                (-4.5, -4.5),
+                (4.5, -4.5),
+                (0.0, 0.0),
+                (-4.5, 4.5),
+                (4.5, 4.5),
+            ] {
+                painter.circle_filled(Pos2::new(x + s(dx), y + s(dy)), s(1.5), c);
+            }
+        }
         Icon::Cross => {
             let r = s(7.5);
             let stroke = Stroke::new(2.0 * scale, c);
@@ -100,9 +213,49 @@ pub fn draw_icon(painter: &egui::Painter, at: Pos2, icon: Icon, ink: theme::Rgb,
 /// An icon-only button: a square stone face with its icon, no label. It lifts on hover and sinks on press, as the
 /// labelled buttons do. Returns the response; `clicked()` says it was pressed.
 pub fn icon_button(ui: &mut egui::Ui, icon: Icon) -> egui::Response {
-    const SIDE: f32 = 44.0;
-    let slot = Vec2::new(SIDE, theme::LIFT + SIDE + theme::SHADOW_STEP);
+    icon_button_label(ui, icon, None, false)
+}
+
+/// The width of an icon button at rest.
+pub const ICON_SIDE: f32 = 44.0;
+
+/// An icon button that, on hover, grows to the right to show `label` inside its face, as the launcher's do. The
+/// button takes the grown width in the layout, so the buttons to its right are pushed over and glide back when
+/// the pointer leaves. Without a label it stays square. `held_open` keeps it grown, for a capture.
+pub fn icon_button_label(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: Option<&str>,
+    held_open: bool,
+) -> egui::Response {
+    const SIDE: f32 = ICON_SIDE;
+    let font = egui::FontId::proportional(theme::SIZE_BODY);
+    let label_w = label.map_or(0.0, |l| {
+        ui.painter()
+            .layout_no_wrap(l.to_owned(), font.clone(), Color32::WHITE)
+            .size()
+            .x
+    });
+    // The id comes from the position the button sits at in its row, which does not move with its own growth.
+    let id = ui.next_auto_id();
+    let open = ui.ctx().animate_bool_with_time_and_easing(
+        id.with("open"),
+        ui.ctx()
+            .data(|d| d.get_temp::<bool>(id.with("over")))
+            .unwrap_or(false)
+            || held_open,
+        0.22,
+        egui::emath::easing::cubic_out,
+    );
+    let extra = if label.is_some() {
+        (label_w + 18.0) * open
+    } else {
+        0.0
+    };
+    let slot = Vec2::new(SIDE + extra, theme::LIFT + SIDE + theme::SHADOW_STEP);
     let (slot_rect, resp) = ui.allocate_exact_size(slot, Sense::click());
+    let over = resp.hovered() || resp.has_focus();
+    ui.ctx().data_mut(|d| d.insert_temp(id.with("over"), over));
     let hot = ui.ctx().animate_bool_with_time(
         resp.id.with("hot"),
         resp.hovered(),
@@ -115,7 +268,7 @@ pub fn icon_button(ui: &mut egui::Ui, icon: Icon) -> egui::Response {
     );
     let base = Rect::from_min_size(
         slot_rect.min + Vec2::new(0.0, theme::LIFT),
-        Vec2::splat(SIDE),
+        Vec2::new(SIDE + extra, SIDE),
     );
     let face = base.translate(Vec2::new(
         0.0,
@@ -146,9 +299,25 @@ pub fn icon_button(ui: &mut egui::Ui, icon: Icon) -> egui::Response {
     } else {
         theme::CREAM
     };
-    draw_icon(painter, face.center(), icon, ink, 1.1);
+    let icon_at = Pos2::new(face.left() + SIDE * 0.5, face.center().y);
+    draw_icon(painter, icon_at, icon, ink, 1.1);
+    if let Some(label) = label {
+        // The label shows inside the face once there is room for it, fading in with the growth.
+        let a = ((open - 0.35) / 0.65).clamp(0.0, 1.0);
+        if a > 0.0 {
+            let clip = painter.with_clip_rect(face.shrink2(Vec2::new(4.0, 0.0)));
+            clip.text(
+                Pos2::new(face.left() + SIDE - 2.0, face.center().y),
+                egui::Align2::LEFT_CENTER,
+                label,
+                font,
+                Color32::from_rgba_unmultiplied(ink[0], ink[1], ink[2], (a * 255.0) as u8),
+            );
+        }
+    }
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        ui.ctx().request_repaint();
     }
     resp
 }

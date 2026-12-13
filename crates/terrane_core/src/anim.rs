@@ -1,6 +1,6 @@
 //! Procedural animation for a two-legged figure built from fine-voxel parts. Nothing is keyframed: every pose
 //! is worked out each frame from how the body moves (speed, falling, sliding, mantling), so the same code animates
-//! any figure that has the seven joints below. Generic engine code: what a figure looks like is the game's data.
+//! any figure that has the joints below. Generic engine code: what a figure looks like is the game's data.
 //!
 //! - `Rig`: the parts of a figure, each a set of fine voxels hung from one joint.
 //! - `Motion`: what the body did this frame (read off `player::Player`).
@@ -21,7 +21,13 @@ pub const ARM_L: usize = 3;
 pub const ARM_R: usize = 4;
 pub const LEG_L: usize = 5;
 pub const LEG_R: usize = 6;
-pub const JOINTS: usize = 7;
+/// Elbows, knees and eyelids: the forearm hangs from its arm, the shin from its leg, the lids from the head.
+pub const FORE_L: usize = 7;
+pub const FORE_R: usize = 8;
+pub const SHIN_L: usize = 9;
+pub const SHIN_R: usize = 10;
+pub const LIDS: usize = 11;
+pub const JOINTS: usize = 12;
 
 /// The joint each joint hangs from. The hips hang from the body's root.
 pub const PARENT: [Option<usize>; JOINTS] = [
@@ -32,6 +38,11 @@ pub const PARENT: [Option<usize>; JOINTS] = [
     Some(TORSO),
     Some(HIPS),
     Some(HIPS),
+    Some(ARM_L),
+    Some(ARM_R),
+    Some(LEG_L),
+    Some(LEG_R),
+    Some(HEAD),
 ];
 
 /// One fine voxel of a part, in model units relative to the figure's feet (not to the joint).
@@ -69,6 +80,55 @@ impl Rig {
             .unwrap_or(0);
         top as f32 * self.scale
     }
+
+    /// The same figure at half the resolution, for drawing far away: every 2 x 2 x 2 block of voxels becomes one
+    /// voxel twice the size, in the colour most of them have (ties go to the lowest colour, so it is stable).
+    /// Pivots and the scale follow, so the coarse figure stands in the same place and poses the same way, with
+    /// about a quarter of the faces.
+    pub fn coarse(&self) -> Rig {
+        let parts = self
+            .parts
+            .iter()
+            .map(|p| {
+                let mut groups: Vec<([i16; 3], Vec<[u8; 3]>)> = Vec::new();
+                for c in &p.cells {
+                    let key = c.p.map(|v| v.div_euclid(2));
+                    match groups.iter_mut().find(|g| g.0 == key) {
+                        Some(g) => g.1.push(c.rgb),
+                        None => groups.push((key, vec![c.rgb])),
+                    }
+                }
+                let cells = groups
+                    .into_iter()
+                    .map(|(key, mut cols)| {
+                        cols.sort_unstable();
+                        let mut best = (0, cols[0]);
+                        let mut i = 0;
+                        while i < cols.len() {
+                            let n = cols[i..].iter().take_while(|&&c| c == cols[i]).count();
+                            if n > best.0 {
+                                best = (n, cols[i]);
+                            }
+                            i += n;
+                        }
+                        Cell {
+                            p: key,
+                            rgb: best.1,
+                        }
+                    })
+                    .collect();
+                Part {
+                    joint: p.joint,
+                    cells,
+                }
+            })
+            .collect();
+        Rig {
+            parts,
+            pivots: self.pivots.map(|v| v.map(|x| x * 0.5)),
+            scale: self.scale * 2.0,
+        }
+    }
 }
 
 /// A joint's turn, in radians. `swing` turns forward (a leg or arm reaching ahead is positive), `spread` turns
@@ -96,6 +156,8 @@ pub struct Pose {
     pub roll: f32,
     /// Vertical stretch: below 1 squashes (landing), above 1 stretches (take-off). Width scales the other way.
     pub squash: f32,
+    /// Whole-figure size (1 = as built); a thing that grows from a smaller size (an arrow leaving a bow).
+    pub size: f32,
     /// A foot touched the ground this frame (for footstep dust and sounds).
     pub footstep: bool,
 }
@@ -110,6 +172,7 @@ impl Default for Pose {
             bank: 0.0,
             roll: 0.0,
             squash: 1.0,
+            size: 1.0,
             footstep: false,
         }
     }
@@ -143,7 +206,21 @@ pub struct Motion {
     /// Hip to sole in blocks; 0 means the default. The leg swing is worked out from it so a planted foot keeps
     /// pace with the ground instead of sliding.
     pub leg: f32,
+    /// The right arm started a swing this frame (a block was broken or placed, or an attack began).
+    pub strike: bool,
+    /// The right arm keeps swinging while this holds (mining a block); the swings run back to back.
+    pub working: bool,
+    /// The body was hit this frame: it flinches, leaning back with its head snapped up.
+    pub hurt: bool,
+    /// Blocks from the feet down to the ground while in the air (None when not known). A fall about to land braces.
+    pub ground_gap: Option<f32>,
+    /// A keyed move playing on top of the pose (a sword stroke, a slam, a tool's swing): see `moves`. Rest adds
+    /// nothing. While one plays the game leaves `strike` off, so the two never stack.
+    pub beat: crate::moves::Beat,
 }
+
+/// Seconds one arm swing takes: wind up, strike, recover.
+const STRIKE_TIME: f32 = 0.36;
 
 /// Length of one step in blocks at a walk, and at a run.
 const STRIDE_WALK: f32 = 0.62;
@@ -197,6 +274,14 @@ pub struct Animator {
     mantle_w: f32,
     mantle_t: f32,
     crouch: f32,
+    /// Swing progress 0..1 while `striking`.
+    act: f32,
+    striking: bool,
+    /// Flinch offset and its velocity (a spring that a hit kicks).
+    flinch: f32,
+    flinch_v: f32,
+    /// How braced the body is for a landing, eased.
+    brace: f32,
 }
 
 impl Animator {
@@ -290,6 +375,44 @@ impl Animator {
         self.squash =
             spring(self.squash, &mut self.squash_v, 1.0, 180.0, 11.0, dt).clamp(0.6, 1.35);
 
+        // Swing: a hit of the arm starts it; mining keeps it going back to back.
+        if m.strike && (!self.striking || self.act > 0.55) {
+            self.striking = true;
+            self.act = 0.0;
+        }
+        if self.striking {
+            self.act += dt / STRIKE_TIME;
+            if self.act >= 1.0 {
+                if m.working {
+                    self.act -= 1.0;
+                } else {
+                    self.striking = false;
+                    self.act = 0.0;
+                }
+            }
+        }
+        let (arm_act, twist_act, dip_act, fore_act) = if self.striking {
+            strike_curve(self.act)
+        } else {
+            (0.0, 0.0, 0.0, 0.0)
+        };
+        // Landing anticipation: falling, with the ground about a tenth of a second away, the legs reach down
+        // straight and the arms drop out, ready to take the weight.
+        let soon = match m.ground_gap {
+            Some(gap) if !m.on_ground && !m.in_water && !m.flying && m.vel[1] < -4.0 => {
+                (gap / -m.vel[1] < 0.14) as u8 as f32
+            }
+            _ => 0.0,
+        };
+        self.brace = ease(self.brace, soon, 20.0, dt);
+
+        // Flinch: a hit kicks a spring, which throws the body back and settles with a small overshoot.
+        if m.hurt {
+            self.flinch_v -= 11.0;
+            self.squash_v -= 1.2;
+        }
+        self.flinch = spring(self.flinch, &mut self.flinch_v, 0.0, 150.0, 9.0, dt).clamp(-1.0, 1.0);
+
         // Air jump: a forward flip. Landing early does not snap it: the roll eases on to the next full turn.
         if m.air_jump {
             self.flipping = true;
@@ -344,6 +467,13 @@ impl Animator {
         j[HEAD].twist = 0.08 * (self.time * 0.45).sin() * idle;
         j[ARM_L].spread = 0.07 + 0.025 * breathe * idle;
         j[ARM_R].spread = 0.07 + 0.025 * breathe * idle;
+        // Now and then a glance to one side, and a slow shift of weight from foot to foot.
+        let glance = (self.time * 0.23).sin() * (self.time * 0.37 + 1.0).sin();
+        let glance = glance * glance * glance * 6.0;
+        j[HEAD].twist += 0.5 * glance.clamp(-1.0, 1.0) * idle;
+        j[TORSO].twist += 0.1 * glance.clamp(-1.0, 1.0) * idle;
+        let shift = (self.time * 0.5).sin() * idle;
+        j[ARM_L].swing += 0.04 * (self.time * 0.9).sin() * idle;
 
         // Walk and run. Legs swing opposite; the swing is set by the stride so the planted foot does not slide.
         // A leg drawing forward lifts its foot (it has no knee, so the whole leg rises into the hips).
@@ -368,6 +498,8 @@ impl Animator {
         // At a run the forearm-less arms bend forward a little overall.
         j[ARM_L].swing += 0.25 * runny;
         j[ARM_R].swing += 0.25 * runny;
+        let (walk_arm_l, walk_arm_r) = (j[ARM_L].swing, j[ARM_R].swing);
+        let (walk_raise_l, walk_raise_r) = (j[LEG_L].raise, j[LEG_R].raise);
         // Hips roll over the standing leg; the shoulders twist against the hips; the head stays level.
         j[HIPS].twist = -s * 0.1 * g;
         j[TORSO].twist = s * 0.16 * g;
@@ -408,6 +540,13 @@ impl Animator {
         j[ARM_L].spread = mix(j[ARM_L].spread, 0.9, sl);
         j[HEAD].swing = mix(j[HEAD].swing, 0.35, sl);
         j[TORSO].twist = mix(j[TORSO].twist, 0.25, sl);
+        // Falling fast, the arms flail wide.
+        let fall = ((-vy - 9.0) / 12.0).clamp(0.0, 1.0) * a;
+        let flail = (self.time * 17.0).sin();
+        j[ARM_L].spread += fall * (0.5 + 0.2 * flail);
+        j[ARM_R].spread += fall * (0.5 - 0.2 * flail);
+        j[ARM_L].swing += fall * 0.4 * flail;
+        j[ARM_R].swing -= fall * 0.4 * flail;
         let mut lean = mix(self.lean, -0.85, sl);
         lift = mix(lift, -0.12, sl);
 
@@ -437,11 +576,14 @@ impl Animator {
         // Fly: a slow hover with dangling, paddling legs when still; stretched out flat into a dive as it speeds
         // up, arms swept back along the body. Rising tips the body up, sinking tips it forward.
         let f = self.fly;
+        let mut fly_dash = 0.0f32;
+        let mut mantle_bend = 0.0f32;
         if f > 1e-3 {
             let v = m.vel;
             let flat = (v[0] * v[0] + v[2] * v[2]).sqrt();
             let dash = (flat / 14.0).clamp(0.0, 1.0);
             let dash = dash * dash * (3.0 - 2.0 * dash);
+            fly_dash = dash;
             let hover = 1.0 - dash;
             let bob = (self.time * 2.1).sin();
             let paddle = (self.time * 3.3).sin();
@@ -480,6 +622,7 @@ impl Animator {
             let t = self.mantle_t;
             let reach = 1.0 - ((t - 0.15) / 0.6).clamp(0.0, 1.0);
             let reach = reach * reach * (3.0 - 2.0 * reach);
+            mantle_bend = 1.0 - reach;
             let scramble = (t * 20.0).sin();
             j[ARM_L].swing = mix(j[ARM_L].swing, 2.9 * reach + 0.3, mw);
             j[ARM_R].swing = mix(j[ARM_R].swing, 2.9 * reach + 0.3, mw);
@@ -491,17 +634,147 @@ impl Animator {
             lean = mix(lean, 0.45 * (1.0 - (2.0 * t - 1.0).abs()) + 0.1, mw);
         }
 
+        // Landing brace: after the air pose, so it pulls the legs and arms toward a ready stance.
+        let b = self.brace;
+        if b > 1e-3 {
+            j[LEG_L].swing = mix(j[LEG_L].swing, 0.3, b);
+            j[LEG_R].swing = mix(j[LEG_R].swing, 0.05, b);
+            j[LEG_L].raise = mix(j[LEG_L].raise, 0.0, b);
+            j[LEG_R].raise = mix(j[LEG_R].raise, 0.0, b);
+            j[ARM_L].swing = mix(j[ARM_L].swing, -0.25, b);
+            j[ARM_R].swing = mix(j[ARM_R].swing, -0.25, b);
+            j[ARM_L].spread = mix(j[ARM_L].spread, 0.4, b);
+            j[ARM_R].spread = mix(j[ARM_R].spread, 0.4, b);
+            lean = mix(lean, 0.12, b);
+        }
+
+        // Elbows and knees. At rest an easy bend; a stride bends the knee of the leg being drawn through and the
+        // elbow of the arm swinging forward; the other states then pull them to where they belong.
+        let mut fore = [
+            0.15 + (0.25 + 0.8 * runny) * g + 0.35 * walk_arm_l.max(0.0),
+            0.15 + (0.25 + 0.8 * runny) * g + 0.35 * walk_arm_r.max(0.0),
+        ];
+        let mut shin = [
+            -(0.55 * walk_raise_l).min(1.6),
+            -(0.55 * walk_raise_r).min(1.6),
+        ];
+        let (kick_l, kick_r) = (kick, -kick);
+        for i in 0..2 {
+            let k = if i == 0 { kick_l } else { kick_r };
+            fore[i] = mix(fore[i], 0.5, a);
+            shin[i] = mix(shin[i], if i == 0 { -0.9 } else { -0.4 }, a);
+            fore[i] = mix(fore[i], 0.3, sl);
+            shin[i] = mix(shin[i], if i == 0 { -0.1 } else { -1.1 }, sl);
+            fore[i] = mix(fore[i], 0.7, cr);
+            shin[i] = mix(shin[i], -0.9, cr);
+            fore[i] = mix(fore[i], 0.5, w);
+            shin[i] = mix(shin[i], -0.3 - 0.3 * k, w);
+            fore[i] = mix(fore[i], 0.4, f);
+            shin[i] = mix(shin[i], -0.5 * (1.0 - fly_dash), f);
+            fore[i] = mix(fore[i], 0.3 + 1.0 * mantle_bend, mw);
+            shin[i] = mix(shin[i], -mantle_bend * (i as f32 * 0.4 + 0.6), mw);
+            shin[i] = mix(shin[i], 0.0, b);
+            fore[i] = mix(fore[i], 0.15, b);
+        }
+        j[FORE_L].swing = fore[0];
+        j[FORE_R].swing = fore[1];
+        j[SHIN_L].swing = shin[0];
+        j[SHIN_R].swing = shin[1];
+        // Blinks: a quick shut every few seconds, and a wince on a hit.
+        let shut = (self.time % 3.9) < 0.13
+            || ((self.time + 1.7) % 7.3) < 0.13
+            || self.flinch.abs() > 0.25;
+        j[LIDS].raise = if shut { -1.0 } else { 0.0 };
+
+        // The swing and the flinch sit on top of whatever the body is doing, so they work while walking too.
+        j[FORE_R].swing += fore_act;
+        j[FORE_L].swing += 0.3 * fl_wince(self.flinch);
+        j[ARM_R].swing += arm_act;
+        j[ARM_L].swing -= 0.25 * arm_act;
+        j[TORSO].twist += twist_act;
+        j[HEAD].twist -= 0.5 * twist_act;
+        lean += 0.12 * dip_act + 0.45 * self.flinch;
+        lift -= 0.025 * dip_act;
+        j[HEAD].swing += 0.9 * self.flinch;
+        let fl = self.flinch.abs();
+        j[ARM_L].spread += 0.5 * fl;
+        j[ARM_R].spread += 0.5 * fl;
+        j[ARM_L].swing += 0.6 * self.flinch;
+        j[ARM_R].swing += 0.6 * self.flinch;
+
+        // A keyed move: its offsets add on top, so a slash works while walking and the slide still drives the legs.
+        let bt = &m.beat;
+        add_joint(&mut j[ARM_R], bt.arm);
+        add_joint(&mut j[ARM_L], bt.off);
+        add_joint(&mut j[TORSO], bt.torso);
+        add_joint(&mut j[HEAD], bt.head);
+        j[FORE_R].swing += bt.elbow;
+        // A low stance: thighs forward and shins back by twice as much keep the feet under the hips; the body drops
+        // by what the bend shortens the legs.
+        for (leg, shin) in [(LEG_L, SHIN_L), (LEG_R, SHIN_R)] {
+            j[leg].swing += 0.55 * bt.knees;
+            j[shin].swing -= 1.1 * bt.knees;
+        }
+        lean += bt.lean;
+        lift += bt.lift - 0.07 * bt.knees;
+
         Pose {
             joints: j,
             facing: self.facing,
             lift,
             lean,
-            bank: self.bank + sway,
+            bank: self.bank + sway + 0.03 * shift + m.beat.bank,
             roll: self.roll,
             squash: self.squash,
+            size: 1.0,
             footstep,
         }
     }
+}
+
+/// One arm swing at progress `u` (0..1): the arm's swing, the torso's twist, and a dip of the body. The arm rises
+/// slowly (wind-up), snaps down past the mark (strike) and eases home (recover), which gives it weight.
+fn strike_curve(u: f32) -> (f32, f32, f32, f32) {
+    let sm = |x: f32| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    if u < 0.32 {
+        let k = sm(u / 0.32);
+        (
+            mix(0.0, 1.9, k),
+            mix(0.0, -0.28, k),
+            mix(0.0, -0.4, k),
+            mix(0.0, 1.1, k),
+        )
+    } else if u < 0.5 {
+        let k = sm((u - 0.32) / 0.18);
+        (
+            mix(1.9, -0.35, k),
+            mix(-0.28, 0.32, k),
+            mix(-0.4, 1.0, k),
+            mix(1.1, -0.1, k),
+        )
+    } else {
+        let k = sm((u - 0.5) / 0.5);
+        (
+            mix(-0.35, 0.0, k),
+            mix(0.32, 0.0, k),
+            mix(1.0, 0.0, k),
+            mix(-0.1, 0.0, k),
+        )
+    }
+}
+
+fn add_joint(j: &mut Joint, b: Joint) {
+    j.swing += b.swing;
+    j.spread += b.spread;
+    j.twist += b.twist;
+    j.raise += b.raise;
+}
+
+fn fl_wince(f: f32) -> f32 {
+    f.abs()
 }
 
 fn mix(a: f32, b: f32, t: f32) -> f32 {
@@ -510,6 +783,29 @@ fn mix(a: f32, b: f32, t: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn coarse_rig_halves_the_grid_and_keeps_the_size() {
+        let mut cells = Vec::new();
+        for x in 0..4i16 {
+            for y in 0..6i16 {
+                for z in 0..2i16 {
+                    let rgb = if y < 2 { [1, 2, 3] } else { [9, 9, 9] };
+                    cells.push(Cell { p: [x, y, z], rgb });
+                }
+            }
+        }
+        let rig = Rig {
+            parts: vec![Part { joint: HIPS, cells }],
+            pivots: [[0.0, 4.0, 0.0]; JOINTS],
+            scale: 0.1,
+        };
+        let c = rig.coarse();
+        assert_eq!(c.parts[0].cells.len(), 2 * 3);
+        assert!((c.height() - rig.height()).abs() < 1e-6);
+        assert_eq!(c.pivots[HIPS], [0.0, 2.0, 0.0]);
+        assert!(c.parts[0].cells.iter().any(|c| c.rgb == [1, 2, 3]));
+    }
+
     use super::*;
 
     fn moving(vx: f32) -> Motion {
@@ -649,5 +945,97 @@ mod tests {
             last = a.update(&moving(3.0), 1.0 / 60.0).roll;
         }
         assert!(last.rem_euclid(TAU).min(TAU - last.rem_euclid(TAU)) < 0.01);
+    }
+
+    #[test]
+    fn a_strike_raises_the_arm_then_brings_it_down_and_rests() {
+        let mut a = Animator::new(0.0);
+        let mut top: f32 = 0.0;
+        let mut low: f32 = 0.0;
+        for i in 0..40 {
+            let m = Motion {
+                strike: i == 0,
+                ..moving(0.0)
+            };
+            let p = a.update(&m, 1.0 / 60.0);
+            top = top.max(p.joints[ARM_R].swing);
+            low = low.min(p.joints[ARM_R].swing);
+        }
+        assert!(top > 1.5, "wind-up {top}");
+        assert!(low < 0.0, "follow-through {low}");
+        let rest = a.update(&moving(0.0), 1.0 / 60.0).joints[ARM_R].swing;
+        assert!(rest.abs() < 0.2, "arm back at rest, {rest}");
+    }
+
+    #[test]
+    fn working_keeps_swinging_and_stops_when_released() {
+        let mut a = Animator::new(0.0);
+        let mut ups = 0;
+        let mut was_up = false;
+        for i in 0..120 {
+            let m = Motion {
+                strike: i == 0,
+                working: true,
+                ..moving(0.0)
+            };
+            let up = a.update(&m, 1.0 / 60.0).joints[ARM_R].swing > 1.5;
+            ups += (up && !was_up) as u32;
+            was_up = up;
+        }
+        assert!(ups >= 4, "{ups} swings in two seconds");
+        for _ in 0..60 {
+            a.update(&moving(0.0), 1.0 / 60.0);
+        }
+        assert!(a.update(&moving(0.0), 1.0 / 60.0).joints[ARM_R].swing.abs() < 0.2);
+    }
+
+    #[test]
+    fn a_hit_throws_the_body_back_and_it_settles() {
+        let mut a = Animator::new(0.0);
+        let mut back: f32 = 0.0;
+        for i in 0..90 {
+            let m = Motion {
+                hurt: i == 0,
+                ..moving(0.0)
+            };
+            let p = a.update(&m, 1.0 / 60.0);
+            back = back.min(p.lean);
+        }
+        assert!(back < -0.1, "lean {back}");
+        assert!(a.update(&moving(0.0), 1.0 / 60.0).lean.abs() < 0.05);
+    }
+
+    #[test]
+    fn knees_and_elbows_bend_in_a_run_and_the_eyes_blink() {
+        let mut a = Animator::new(0.0);
+        let (mut knee, mut elbow, mut shut) = (0.0f32, 0.0f32, false);
+        for _ in 0..600 {
+            let p = a.update(&moving(7.0), 1.0 / 60.0);
+            knee = knee.min(p.joints[SHIN_L].swing).min(p.joints[SHIN_R].swing);
+            elbow = elbow.max(p.joints[FORE_L].swing);
+            shut |= p.joints[LIDS].raise < -0.5;
+        }
+        assert!(knee < -0.5, "knee {knee}");
+        assert!(elbow > 0.6, "elbow {elbow}");
+        assert!(shut, "no blink in ten seconds");
+    }
+
+    #[test]
+    fn a_fall_about_to_land_braces_the_legs() {
+        let falling = |gap: f32| Motion {
+            vel: [0.0, -12.0, 0.0],
+            on_ground: false,
+            ground_gap: Some(gap),
+            run_speed: 7.0,
+            ..Motion::default()
+        };
+        let (mut far, mut near) = (Animator::new(0.0), Animator::new(0.0));
+        let (mut pf, mut pn) = (Pose::default(), Pose::default());
+        for _ in 0..30 {
+            pf = far.update(&falling(8.0), 1.0 / 60.0);
+            pn = near.update(&falling(0.5), 1.0 / 60.0);
+        }
+        assert!(pn.joints[SHIN_L].swing > pf.joints[SHIN_L].swing + 0.5);
+        assert!(pn.joints[LEG_L].raise < pf.joints[LEG_L].raise);
     }
 }

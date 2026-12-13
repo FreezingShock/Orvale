@@ -22,12 +22,24 @@ pub const CORNER_NXNZ: u8 = 1 << 7;
 pub struct Fringe {
     /// Side and corner bits (`SIDE_*`, `CORNER_*`). Zero means the face is plain.
     pub mask: u8,
-    /// The highest-ranked spilling block (the one whose pattern the fringe shows). Meaningful only when `mask != 0`.
+    /// The pattern the fringe shows on the U-axis edges (+x and -x sides) and on corners: the highest-ranked of those
+    /// spillers, or the best corner when no U side spills. Meaningful only when `mask != 0`.
     pub from: BlockId,
+    /// The pattern on the V-axis edges (+z and -z sides), so an edge takes its own neighbour's colour. Zero when no V
+    /// side spills.
+    pub from_v: BlockId,
+    /// Which source each edge reads: bit n set means slot n takes `from_v`, clear means `from`. Slots: 0 = +x, 1 = -x,
+    /// 2 = +z, 3 = -z; a corner reads the slot of the side `CORNER_SLOT` names.
+    pub sel: u8,
 }
 
 impl Fringe {
-    pub const NONE: Fringe = Fringe { mask: 0, from: 0 };
+    pub const NONE: Fringe = Fringe {
+        mask: 0,
+        from: 0,
+        from_v: 0,
+        sel: 0,
+    };
 }
 
 /// In-plane axes of a face with normal along axis `d` (0 = x, 1 = y, 2 = z): the first axis is `u`, the second `v`.
@@ -47,6 +59,25 @@ fn is_grass(id: BlockId) -> bool {
     ]
     .iter()
     .any(|&b| b as BlockId == id)
+}
+
+/// The side slot a corner borrows its source from: one of the two sides beside it (never one that spills, since a corner
+/// is only named when both are quiet). Indexed like the corner bits 4 to 7: (+x,+z), (-x,+z), (+x,-z), (-x,-z).
+pub const CORNER_SLOT: [usize; 4] = [2, 1, 0, 3];
+
+/// The fringe word the mesher stores per quad (40 bits): the mask in bits 0-7, the source selector in bits 8-11, the
+/// source A block in bits 12-25 and the source B block in bits 26-39 (ids below 16384; a higher id draws no spill).
+pub fn pack_word(f: Fringe) -> u64 {
+    if f.mask == 0 {
+        return 0;
+    }
+    f.mask as u64 | (f.sel as u64) << 8 | (f.from as u64) << 12 | (f.from_v as u64) << 26
+}
+
+/// The two in-plane axes of a face with normal along `d`, in blend's own naming: the `PX`/`NX` bits run along the
+/// first, `PZ`/`NZ` along the second. The app samples the spilling cell's colour along these axes.
+pub fn spill_axes(d: usize) -> (usize, usize) {
+    (U_AXIS[d], V_AXIS[d])
 }
 
 /// The fringe on the top face of the block at padded cell (x, y, z) (see `mesh::pidx`). The caller only asks for
@@ -72,56 +103,113 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
         q[va] += dv;
         p[pidx(q[0] as usize, q[1] as usize, q[2] as usize)]
     };
-    let spills = |id: BlockId| rank[id as usize] > own_rank;
+    // Slabs share their base block's rank (the game's table), but only the flat tops that sit at the same height blend:
+    // a top face beside a block whose top is level with it. Side and bottom faces ignore slabs.
+    let top_of = |id: BlockId| crate::block::slab_info(id).map_or(16u8, |s| s.hi);
+    let own_top = if d == 1 { top_of(own) } else { 16 };
+    let spills = |id: BlockId| {
+        rank[id as usize] > own_rank
+            && id < 1 << 14
+            // Stairs take a spill on their top but never give one: their top is level with a neighbour only on part of
+            // the edge, which the cell-wide band cannot follow.
+            && !crate::block::is_prop_block(id)
+            && if d == 1 {
+                top_of(id) == own_top
+            } else {
+                !crate::block::is_slab(id)
+            }
+    };
+    // On a top face the spiller must show its own top at this height: a ground block (rank > 0) over the neighbour
+    // means its surface is higher up, so the face is beside a wall, not beside a patch of grass, and gets no spill.
+    let covered = |du: isize, dv: isize| {
+        d == 1
+            && c[1] + 1 < crate::mesh::P
+            && rank[p[pidx(
+                (c[0] as isize + du) as usize,
+                c[1] + 1,
+                (c[2] as isize + dv) as usize,
+            )] as usize]
+                > 0
+    };
     // A side face takes no grass spill from the block above or below: a grass side has dirt along its bottom edge, so
     // green from above would sit on the dirt with nothing under it. Other blocks above or below do spill, since their
     // side at the shared edge is what the face shows (a path above gravel shows the path's side pattern).
     let beside_only = d != 1;
     let mut mask = 0u8;
-    let mut from: Option<(u8, BlockId)> = None;
-    let note = |id: BlockId, r: u8, from: &mut Option<(u8, BlockId)>| {
-        if from.map_or(true, |(best, _)| r > best) {
-            *from = Some((r, id));
-        }
-    };
-    // Sides first: the four cells that share an edge with this face.
+    // Each named edge has its own spiller. Edges are keyed by a side slot (PX 0, NX 1, PZ 2, NZ 3); a corner borrows the
+    // slot of one adjacent side, which is free because a corner is only named when both its sides are not spilling.
+    let mut edge: [Option<(u8, BlockId)>; 4] = [None; 4];
     let sides = [
-        (1isize, 0isize, SIDE_PX),
-        (-1, 0, SIDE_NX),
-        (0, 1, SIDE_PZ),
-        (0, -1, SIDE_NZ),
+        (1isize, 0isize, SIDE_PX, 0usize),
+        (-1, 0, SIDE_NX, 1),
+        (0, 1, SIDE_PZ, 2),
+        (0, -1, SIDE_NZ, 3),
     ];
-    for &(du, dv, bit) in &sides {
+    for &(du, dv, bit, slot) in &sides {
         let id = at(du, dv);
         if beside_only && dv != 0 && is_grass(id) {
             continue;
         }
-        if spills(id) {
+        if spills(id) && !covered(du, dv) {
             mask |= bit;
-            note(id, rank[id as usize], &mut from);
+            edge[slot] = Some((rank[id as usize], base_of(id)));
         }
     }
     // Corners: only when the diagonal spills and both sides beside it do not, so a corner never doubles an edge.
     let corners = [
-        (1isize, 1isize, CORNER_PXPZ, SIDE_PX | SIDE_PZ),
-        (-1, 1, CORNER_NXPZ, SIDE_NX | SIDE_PZ),
-        (1, -1, CORNER_PXNZ, SIDE_PX | SIDE_NZ),
-        (-1, -1, CORNER_NXNZ, SIDE_NX | SIDE_NZ),
+        (1isize, 1isize, CORNER_PXPZ, SIDE_PX | SIDE_PZ, 2usize),
+        (-1, 1, CORNER_NXPZ, SIDE_NX | SIDE_PZ, 1),
+        (1, -1, CORNER_PXNZ, SIDE_PX | SIDE_NZ, 0),
+        (-1, -1, CORNER_NXNZ, SIDE_NX | SIDE_NZ, 3),
     ];
-    for &(du, dv, bit, sides_bit) in &corners {
+    for &(du, dv, bit, sides_bit, slot) in &corners {
         let id = at(du, dv);
         if beside_only && dv != 0 && is_grass(id) {
             continue;
         }
-        if spills(id) && mask & sides_bit == 0 {
+        if spills(id) && !covered(du, dv) && mask & sides_bit == 0 {
             mask |= bit;
-            note(id, rank[id as usize], &mut from);
+            edge[slot] = Some((rank[id as usize], base_of(id)));
         }
     }
-    match from {
-        Some((_, id)) => Fringe { mask, from: id },
-        None => Fringe::NONE,
+    if mask == 0 {
+        return Fringe::NONE;
     }
+    // Two sources per face: A is the highest-ranked spiller, B the highest of the others. Every edge draws its own
+    // block when that is A or B; a third kind (rare) borrows B. The selector says which source each slot reads.
+    let mut best: Option<(u8, BlockId)> = None;
+    for e in edge.iter().flatten() {
+        if best.is_none_or(|(r, _)| e.0 > r) {
+            best = Some(*e);
+        }
+    }
+    let a = best.map_or(0, |(_, id)| id);
+    let mut second: Option<(u8, BlockId)> = None;
+    for e in edge.iter().flatten() {
+        if e.1 != a && second.is_none_or(|(r, _)| e.0 > r) {
+            second = Some(*e);
+        }
+    }
+    let b = second.map_or(0, |(_, id)| id);
+    let mut sel = 0u8;
+    for (slot, e) in edge.iter().enumerate() {
+        if let Some((_, id)) = e {
+            if *id != a {
+                sel |= 1 << slot;
+            }
+        }
+    }
+    Fringe {
+        mask,
+        from: a,
+        from_v: b,
+        sel,
+    }
+}
+
+/// A slab spills with its base block's pattern.
+fn base_of(id: BlockId) -> BlockId {
+    crate::block::slab_info(id).map_or(id, |s| s.base)
 }
 
 #[cfg(test)]
@@ -142,11 +230,38 @@ mod tests {
         r
     }
 
+    /// Air over every cell above layer `y`, so the tops at that height are exposed.
+    fn open_sky(p: &mut [BlockId], y: usize) {
+        for yy in y + 1..P {
+            for xx in 0..P {
+                for zz in 0..P {
+                    p[pidx(xx, yy, zz)] = 0;
+                }
+            }
+        }
+    }
+
     /// A padded chunk of stone with one grass block at the given padded cell.
     fn stone_with_grass(x: usize, y: usize, z: usize) -> Vec<BlockId> {
         let mut p = vec![Block::Stone as BlockId; P * P * P];
         p[pidx(x, y, z)] = Block::Grass as BlockId;
+        // Open sky over the whole layer, so every top at this height is exposed.
+        for yy in y + 1..P {
+            for xx in 0..P {
+                for zz in 0..P {
+                    p[pidx(xx, yy, zz)] = 0;
+                }
+            }
+        }
         p
+    }
+
+    #[test]
+    fn a_grass_block_with_ground_above_it_spills_nothing_onto_a_lower_top() {
+        // Stone top at y = 4, grass beside it at y = 4 but covered by a stone block at y = 5: a wall, not a patch.
+        let mut p = stone_with_grass(5, 4, 4);
+        p[pidx(5, 5, 4)] = Block::Stone as BlockId;
+        assert_eq!(top_fringe(&p, &rank_table(), 4, 4, 4), Fringe::NONE);
     }
 
     #[test]
@@ -173,6 +288,7 @@ mod tests {
     fn grass_beside_stone_spills_onto_the_stone_on_the_side_it_touches() {
         // Stone (rank 1) face at (4,4,4) with grass (rank 3) to its +x side: the grass spills onto the stone.
         let mut q = vec![Block::Stone as BlockId; P * P * P];
+        open_sky(&mut q, 4);
         q[pidx(5, 4, 4)] = Block::Grass as BlockId;
         let f = top_fringe(&q, &rank_table(), 4, 4, 4);
         assert_eq!(f.mask, SIDE_PX);
@@ -182,6 +298,7 @@ mod tests {
     #[test]
     fn a_diagonal_spill_is_a_corner_only_when_its_sides_are_plain() {
         let mut q = vec![Block::Stone as BlockId; P * P * P];
+        open_sky(&mut q, 4);
         q[pidx(5, 4, 5)] = Block::Grass as BlockId;
         let f = top_fringe(&q, &rank_table(), 4, 4, 4);
         assert_eq!(f.mask, CORNER_PXPZ);
@@ -194,6 +311,7 @@ mod tests {
     #[test]
     fn the_highest_ranked_spiller_is_the_one_drawn() {
         let mut q = vec![Block::Stone as BlockId; P * P * P];
+        open_sky(&mut q, 4);
         let mut r = rank_table();
         r[Block::Dirt as usize] = 2;
         q[pidx(3, 4, 4)] = Block::Dirt as BlockId; // rank 2 spills onto stone (rank 1)
@@ -204,9 +322,53 @@ mod tests {
     }
 
     #[test]
+    fn each_edge_keeps_its_own_neighbour_when_two_sides_spill() {
+        // Stone top face with gravel on +x (the U edge) and grass on +z (the V edge): each edge keeps its own pattern.
+        let mut q = vec![Block::Stone as BlockId; P * P * P];
+        open_sky(&mut q, 4);
+        q[pidx(5, 4, 4)] = Block::Gravel as BlockId;
+        q[pidx(4, 4, 5)] = Block::Grass as BlockId;
+        let f = face_fringe(&q, &rank_table(), [4, 4, 4], 1);
+        assert_eq!(f.mask & (SIDE_PX | SIDE_PZ), SIDE_PX | SIDE_PZ);
+        assert_eq!(source(&f, 0), Block::Gravel as BlockId);
+        assert_eq!(source(&f, 2), Block::Grass as BlockId);
+    }
+
+    /// The block the edge in `slot` (0 = +x, 1 = -x, 2 = +z, 3 = -z) draws.
+    fn source(f: &Fringe, slot: usize) -> BlockId {
+        if f.sel >> slot & 1 == 1 {
+            f.from_v
+        } else {
+            f.from
+        }
+    }
+
+    #[test]
+    fn opposite_sides_with_different_neighbours_each_draw_their_own() {
+        // Stone with grass on +x and gravel on -x: the -x edge must not wear grass (the bug Nate saw on 13 Dec).
+        let mut q = vec![Block::Stone as BlockId; P * P * P];
+        open_sky(&mut q, 4);
+        q[pidx(5, 4, 4)] = Block::Grass as BlockId;
+        q[pidx(3, 4, 4)] = Block::Gravel as BlockId;
+        let f = top_fringe(&q, &rank_table(), 4, 4, 4);
+        assert_eq!(f.mask, SIDE_PX | SIDE_NX);
+        assert_eq!(source(&f, 0), Block::Grass as BlockId);
+        assert_eq!(source(&f, 1), Block::Gravel as BlockId);
+        // And the same on the z axis, with the roles swapped.
+        let mut q = vec![Block::Stone as BlockId; P * P * P];
+        open_sky(&mut q, 4);
+        q[pidx(4, 4, 5)] = Block::Gravel as BlockId;
+        q[pidx(4, 4, 3)] = Block::Grass as BlockId;
+        let f = top_fringe(&q, &rank_table(), 4, 4, 4);
+        assert_eq!(source(&f, 2), Block::Gravel as BlockId);
+        assert_eq!(source(&f, 3), Block::Grass as BlockId);
+    }
+
+    #[test]
     fn a_side_face_takes_its_in_plane_neighbours() {
         // A stone x-face: its plane runs along z and y, so grass at +z is the +u side (SIDE_PX).
         let mut q = vec![Block::Stone as BlockId; P * P * P];
+        open_sky(&mut q, 4);
         q[pidx(4, 4, 5)] = Block::Grass as BlockId;
         let f = face_fringe(&q, &rank_table(), [4, 4, 4], 0);
         assert_eq!(f.mask, SIDE_PX);
@@ -220,6 +382,7 @@ mod tests {
     fn a_side_face_takes_no_spill_from_the_block_above_or_below() {
         // Grass above a stone x-face: the grass sits in the face's plane along y, so it must not spill down the side.
         let mut q = vec![Block::Stone as BlockId; P * P * P];
+        open_sky(&mut q, 4);
         q[pidx(4, 5, 4)] = Block::Grass as BlockId;
         let above = face_fringe(&q, &rank_table(), [4, 4, 4], 0);
         assert_eq!(above.mask, 0);

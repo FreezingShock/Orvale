@@ -5,7 +5,7 @@ look of the chat: a sharp bevelled plate, serif type, a lined border inside each
 chosen row. Nate picked it for the chat and asked for it to be the second style for the whole game.
 
 Code: `crates/terrane_app/src/menu/plate.rs`. The chat is built from it in `crates/terrane_app/src/chat.rs`. The
-toasts (`toast.rs`) and the contents of the Hearthbook (`menu/hub.rs`) use it too.
+toasts (`toast.rs`) and the contents of the Hearthbook (`crates/orvale_game/src/menu/book.rs`) use it too.
 
 ## The rules
 

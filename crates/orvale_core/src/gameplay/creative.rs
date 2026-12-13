@@ -59,6 +59,10 @@ pub struct Listing {
 /// lantern) are what a placement picks, so they are not items of their own.
 pub fn is_item_state(id: BlockId) -> bool {
     use terrane_core::{block::SlabHalf, model::Attach};
+    // A turned or open chest, the anvil's other orientation and a lit furnace are states of one block.
+    if crate::models::is_variant(id) {
+        return false;
+    }
     // A log lying along an axis is the upright log's other state: the bag holds the upright one.
     if terrane_core::block::axis_info(id).is_some() {
         return false;
@@ -75,14 +79,34 @@ pub fn is_item_state(id: BlockId) -> bool {
     if let Some((_, d)) = crate::doors::door_of(id) {
         return d.index() == 0;
     }
+    // A carpet of petals or leaf litter is one layer; the thicker stages are what stacking makes.
+    if let Some((_, stage)) = crate::carpets::stage_of(id) {
+        return stage == 0;
+    }
+    // A sign is its first state (standing); the others are what a placement makes.
+    if let Some((_, s)) = crate::signs::sign_of(id) {
+        return s.index() == 0;
+    }
+    // A trapdoor is its first state; the other fifteen are what a placement or a right click makes.
+    if let Some((_, t)) = crate::trapdoors::trapdoor_of(id) {
+        return t.index() == 0;
+    }
+    // A bed is its first shape (the east-facing foot); the others are what a placement makes.
+    if let Some((_, b)) = crate::beds::bed_of(id) {
+        return b.index() == 0;
+    }
     crate::models::attach_of(id).is_none_or(|a| a == Attach::Floor)
 }
 
 /// The category of a gear piece by its layer. Exhaustive: a new `Layer` must be placed here.
 pub const fn gear_category(layer: Layer) -> Category {
     match layer {
-        Layer::Tool(_) | Layer::Break(_) => Category::Tools,
-        Layer::Armour(_) | Layer::Accessory(_) => Category::Equipment,
+        Layer::Tool(_) | Layer::Break(_) | Layer::Bow => Category::Tools,
+        Layer::Armour(_)
+        | Layer::Accessory(_)
+        | Layer::Talisman
+        | Layer::Companion
+        | Layer::Book => Category::Equipment,
     }
 }
 
@@ -94,6 +118,8 @@ pub fn block_category(name: &str) -> Category {
         | "grass_tuft" | "tall_grass" | "bush" | "mushroom" | "pebble" | "timber_frame"
         | "whitewash" | "tile" | "marble" => Category::Decor,
         "wheat" => Category::Food,
+        // A bed is furniture.
+        n if n.ends_with("_bed") => Category::Decor,
         _ => Category::Blocks,
     }
 }
@@ -135,7 +161,7 @@ pub fn items() -> Vec<Listing> {
                 .filter(|&id| is_item_state(id))
                 .map(|_| Listing {
                     id: entry.id(),
-                    name: title(entry.name),
+                    name: title(&crate::variants::family_key(entry.name)),
                     category: block_category(entry.name),
                 }),
             Kind::Material => {
@@ -182,25 +208,53 @@ pub fn stack_for(id: &str, count: u32) -> Option<Stack> {
 /// The items the creative menu shows, ordered by id, as the menu's grid reads them. Ids are unique, so the order is
 /// total and the same on every run.
 pub fn by_id() -> Vec<Listing> {
-    let mut listed = items();
-    listed.sort_by(|a, b| a.id.cmp(&b.id));
-    listed
+    sorted().to_vec()
+}
+
+/// The sorted list, built once: the catalog never changes while the game runs.
+fn sorted() -> &'static [Listing] {
+    static SORTED: std::sync::OnceLock<Vec<Listing>> = std::sync::OnceLock::new();
+    SORTED.get_or_init(|| {
+        let mut listed = items();
+        listed.sort_by(|a, b| a.id.cmp(&b.id));
+        listed
+    })
 }
 
 /// The grid's contents for a category tab and a search. `None` is the All view. The search is case-insensitive and
 /// matches the shown name or the id, so `stone` finds `Stone` and `orvale:stone`. An empty search matches everything.
 /// The order is `by_id`.
-pub fn shown(category: Option<Category>, search: &str) -> Vec<Listing> {
-    let needle = search.trim().to_lowercase();
-    by_id()
-        .into_iter()
+/// The menu asks for this many times a frame (tab counts, the search count, the grid), so the answer is kept for the
+/// last few (tab, search) pairs and handed out as a shared list. Nothing is rebuilt while a menu just sits open.
+pub fn shown(category: Option<Category>, search: &str) -> std::sync::Arc<Vec<Listing>> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    type Key = (Option<u8>, String);
+    static CACHE: Mutex<Option<HashMap<Key, Arc<Vec<Listing>>>>> = Mutex::new(None);
+    let key: Key = (category.map(|c| c as u8), search.trim().to_lowercase());
+    let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let map = guard.get_or_insert_with(HashMap::new);
+    if let Some(hit) = map.get(&key) {
+        return Arc::clone(hit);
+    }
+    let needle = &key.1;
+    let list: Vec<Listing> = sorted()
+        .iter()
         .filter(|l| category.is_none_or(|c| l.category == c))
         .filter(|l| {
             needle.is_empty()
-                || l.name.to_lowercase().contains(&needle)
-                || l.id.to_lowercase().contains(&needle)
+                || l.name.to_lowercase().contains(needle.as_str())
+                || l.id.to_lowercase().contains(needle.as_str())
         })
-        .collect()
+        .cloned()
+        .collect();
+    // Typing walks through many searches; start over rather than let the map grow without bound.
+    if map.len() >= 64 {
+        map.clear();
+    }
+    let list = Arc::new(list);
+    map.insert(key, Arc::clone(&list));
+    list
 }
 
 #[cfg(test)]
@@ -216,7 +270,7 @@ mod tests {
 
     #[test]
     fn the_all_view_shows_everything_in_id_order() {
-        assert_eq!(shown(None, ""), by_id());
+        assert_eq!(*shown(None, ""), by_id());
     }
 
     #[test]
@@ -324,6 +378,27 @@ mod tests {
         assert!(stack_for("orvale:water", 1).is_none());
     }
 
+    /// A chest, an anvil and a furnace are one item each, whatever their facing or state.
+    #[test]
+    fn a_stateful_block_is_one_creative_item() {
+        let listed = items();
+        for family in ["chest", "anvil", "furnace", "enchanting_table"] {
+            // Its own states ("chest_w", "anvil_z", "furnace_lit") start with the name; other items ("chestplate") do not
+            // continue with an underscore.
+            let n = listed
+                .iter()
+                .filter(|l| {
+                    let rest = l.id.strip_prefix("orvale:").unwrap_or(&l.id);
+                    rest == family
+                        || rest
+                            .strip_prefix(family)
+                            .is_some_and(|r| r.starts_with('_'))
+                })
+                .count();
+            assert_eq!(n, 1, "{family} is listed {n} times");
+        }
+    }
+
     /// The list has no duplicates and no empty names.
     #[test]
     fn creative_list_has_unique_ids_and_names() {
@@ -345,6 +420,39 @@ mod tests {
                 "{} has no items",
                 cat.label()
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    /// The kept answer is the same list a fresh filter of `by_id` gives, for every tab and a few searches, twice.
+    #[test]
+    fn the_kept_list_matches_a_fresh_filter() {
+        let tabs = [
+            None,
+            Some(Category::Blocks),
+            Some(Category::Tools),
+            Some(Category::Food),
+        ];
+        for _ in 0..2 {
+            for tab in tabs {
+                for search in ["", "  Oak ", "STONE", "zzz-none"] {
+                    let needle = search.trim().to_lowercase();
+                    let fresh: Vec<Listing> = by_id()
+                        .into_iter()
+                        .filter(|l| tab.is_none_or(|c| l.category == c))
+                        .filter(|l| {
+                            needle.is_empty()
+                                || l.name.to_lowercase().contains(&needle)
+                                || l.id.to_lowercase().contains(&needle)
+                        })
+                        .collect();
+                    assert_eq!(*shown(tab, search), fresh);
+                }
+            }
         }
     }
 }

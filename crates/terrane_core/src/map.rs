@@ -777,8 +777,8 @@ fn summary_cell(src: &MapStore, sx: i32, sz: i32, level: u8) -> Cell {
             }
             n += 1;
             h += c.h as u32;
-            for k in 0..3 {
-                rgb[k] += c.rgb[k] as u32;
+            for (acc, &v) in rgb.iter_mut().zip(c.rgb.iter()) {
+                *acc += v as u32;
             }
             water += c.water as u32;
             leaves += u32::from(c.kind == KIND_LEAF);

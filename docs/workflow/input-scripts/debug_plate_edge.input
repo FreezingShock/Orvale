@@ -1,0 +1,50 @@
+# Debug plate edge cases (F3). F3 cycles fps only, compact, full, so ten taps from fps land on compact (10 mod 3 = 1).
+# Then three taps come back to compact. F3 still steps while the chat is open (Minecraft does the same), but it is ignored
+# while the pause menu is open, and it works again once the menu closes.
+# Bug this catches: a rapid toggle that skips or sticks, or F3 that goes through the open pause menu.
+# Writes no settings.
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+expect debug fps
+key tap F3
+key tap F3
+key tap F3
+key tap F3
+key tap F3
+key tap F3
+key tap F3
+key tap F3
+key tap F3
+key tap F3
+wait 30
+expect debug compact
+shot edge_f3_after_ten_taps
+key tap F3
+wait 10
+key tap F3
+wait 10
+key tap F3
+wait 20
+expect debug compact
+chat open
+wait 10
+key tap F3
+wait 20
+expect debug full
+chat close
+wait 10
+key tap Escape
+wait 20
+expect menu open
+key tap F3
+wait 20
+expect debug full
+key tap Escape
+wait 20
+expect menu closed
+key tap F3
+wait 20
+expect debug fps
+shot edge_f3_after_menu
+quit

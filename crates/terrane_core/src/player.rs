@@ -30,6 +30,14 @@ pub const SPRINT_SPEED: f32 = 7.0;
 /// How fast the walking speed builds (on ground) and changes (in the air), in blocks per second squared.
 pub const GROUND_ACCEL: f32 = 40.0;
 pub const AIR_ACCEL: f32 = 8.0;
+/// The snappy feel (`Input::snappy`): steering in the air with a direction held, drifting in the air with none held,
+/// and moving through water. The old values are `AIR_ACCEL` for all three.
+pub const SNAPPY_AIR_ACCEL: f32 = 20.0;
+pub const SNAPPY_AIR_COAST: f32 = 10.0;
+pub const SNAPPY_WATER_ACCEL: f32 = 18.0;
+/// How fast the body brakes on the ground when no direction is held and `Input::crisp_stop` is on, in blocks per
+/// second squared. A sprint (7 b/s) stops in 0.07 s and about a quarter block; a walk in 0.05 s. Air keeps `AIR_ACCEL`.
+pub const GROUND_STOP_ACCEL: f32 = 100.0;
 /// The speed a fall levels off at, in blocks per second. A fall speeds up more slowly the faster it goes (see
 /// `gravity_step`), so it approaches this speed instead of hitting a hard cap. Never exceeded.
 pub const MAX_FALL: f32 = 60.0;
@@ -42,6 +50,8 @@ pub const SWIM_DIVE: f32 = 2.6;
 pub const SWIM_SINK: f32 = 0.8;
 /// How fast the swim speed changes, in blocks per second squared.
 pub const SWIM_ACCEL: f32 = 8.0;
+/// The same with the snappy feel: the vertical swim speed is reached in about 0.15 s instead of 0.33 s.
+pub const SNAPPY_SWIM_ACCEL: f32 = 18.0;
 /// Fly mode speeds, the same as the old free camera.
 pub const FLY_SPEED: f32 = 34.0;
 pub const FLY_SPRINT_SPEED: f32 = 90.0;
@@ -75,11 +85,14 @@ pub const AIR_JUMP_HEIGHT: f32 = 1.05;
 /// A landing faster than this (blocks per second, downward) is hard: the body is slowed for a moment.
 pub const HARD_LANDING: f32 = 17.0;
 pub const HARD_LANDING_TIME: f32 = 0.18;
+/// The snappy feel: a hard landing slows the body for less time, and to a higher fraction of its speed (old: 0.18 s, 0.5).
+pub const SNAPPY_HARD_LANDING_TIME: f32 = 0.12;
+pub const SNAPPY_HARD_LANDING_SPEED: f32 = 0.7;
 
 // ---- Slide ----
 
-/// Ground speed needed to start a slide, as a fraction of the sprint speed. Below the walking speed, so a
-/// slide starts from a walk as well as a run.
+/// Ground speed needed to start a slide, as a fraction of the sprint speed. A slide also needs a sprint, so
+/// crouching at a walk only crouches.
 pub const SLIDE_START: f32 = 0.6;
 /// Crouching (crouch held, not sliding) walks at this fraction of the walking speed.
 pub const CROUCH_FACTOR: f32 = 0.4;
@@ -173,12 +186,19 @@ pub struct Input {
     pub sneak: bool,
     /// Held. Walks faster, flies faster. Walking fast needs stamina.
     pub sprint: bool,
-    /// Held. On ground while running fast it starts a slide; the slide lasts while it is held.
+    /// Held. On ground while sprinting it starts a slide; the slide lasts while it is held.
     pub crouch: bool,
     /// Held. Flying much faster (`FLY_BOOST`).
     pub boost: bool,
     /// Multiplies every ground speed (walk, sprint, slide). 1.0 is normal. Stats and gear feed it.
     pub speed: f32,
+    /// On: letting go of every direction on the ground brakes hard (`GROUND_STOP_ACCEL`), so the body stops at once.
+    /// Off: the old softer stop (`GROUND_ACCEL`). Air momentum and slides are the same either way.
+    pub crisp_stop: bool,
+    /// On: firmer control in the air and in water, a swim that answers faster and a shorter hard-landing slow. Off:
+    /// the old values (`AIR_ACCEL`, `SWIM_ACCEL`, `HARD_LANDING_TIME`). Jump height, gravity and ground speed are the
+    /// same either way.
+    pub snappy: bool,
 }
 
 impl Default for Input {
@@ -191,6 +211,8 @@ impl Default for Input {
             crouch: false,
             boost: false,
             speed: 1.0,
+            crisp_stop: true,
+            snappy: true,
         }
     }
 }
@@ -218,6 +240,9 @@ pub struct Player {
     /// The eye is under the water surface. Only this turns on the underwater view. A body can be in water
     /// (`in_water`) with its eye in the air, as when wading.
     pub submerged: bool,
+    /// Height of the water surface over the eye while `submerged`, else over the feet while `in_water`, else 0. The
+    /// renderer reads it for the underwater view (fog depth, light on the bed) and for the rings a wading body makes.
+    pub water_top: f32,
     /// Fly mode: no gravity. It still collides with blocks unless `noclip` is set.
     pub fly: bool,
     /// Free flight through blocks: while flying, no collision at all. Off by default. The app sets it for a
@@ -264,6 +289,7 @@ impl Player {
             on_ground: false,
             in_water: false,
             submerged: false,
+            water_top: 0.0,
             fly: false,
             noclip: false,
             fly_boost: 0.0,
@@ -328,6 +354,13 @@ impl Player {
             }
         }
         self.submerged = eye_submerged(world, self.eye());
+        self.water_top = if self.submerged {
+            water_top(world, self.eye())
+        } else if self.in_water {
+            water_top(world, self.feet)
+        } else {
+            0.0
+        };
     }
 
     fn fly_step(&mut self, world: &mut impl Blocks, input: Input, h: f32) {
@@ -435,6 +468,7 @@ impl Player {
             && crouch_pressed
             && was_grounded
             && self.slide_cool <= 0.0
+            && self.sprinting
             && speed_now > SLIDE_START * SPRINT_SPEED * mult
         {
             self.sliding = true;
@@ -497,7 +531,11 @@ impl Player {
                         speed *= WATER_SPEED_FACTOR;
                     }
                     if self.land_slow > 0.0 {
-                        speed *= 0.5;
+                        speed *= if input.snappy {
+                            SNAPPY_HARD_LANDING_SPEED
+                        } else {
+                            0.5
+                        };
                     }
                     if self.crouching {
                         speed = WALK_SPEED * mult * CROUCH_FACTOR;
@@ -507,9 +545,19 @@ impl Player {
                 None => (0.0, 0.0),
             };
             let accel = (if was_grounded {
-                GROUND_ACCEL
-            } else {
+                if dir.is_none() && input.crisp_stop {
+                    GROUND_STOP_ACCEL
+                } else {
+                    GROUND_ACCEL
+                }
+            } else if !input.snappy {
                 AIR_ACCEL
+            } else if water {
+                SNAPPY_WATER_ACCEL
+            } else if dir.is_none() {
+                SNAPPY_AIR_COAST
+            } else {
+                SNAPPY_AIR_ACCEL
             }) * h;
             self.vel[0] = approach(self.vel[0], tx, accel);
             self.vel[2] = approach(self.vel[2], tz, accel);
@@ -529,7 +577,12 @@ impl Player {
             } else {
                 -SWIM_SINK
             };
-            self.vel[1] = approach(self.vel[1], target, SWIM_ACCEL * h);
+            let swim_accel = if input.snappy {
+                SNAPPY_SWIM_ACCEL
+            } else {
+                SWIM_ACCEL
+            };
+            self.vel[1] = approach(self.vel[1], target, swim_accel * h);
         } else if ground_jump {
             // The jump starts at full speed at the beginning of this step.
             prev_y = jump_speed();
@@ -612,7 +665,11 @@ impl Player {
             self.events |= EV_LAND;
             if fall > HARD_LANDING {
                 self.events |= EV_HARD_LAND;
-                self.land_slow = HARD_LANDING_TIME;
+                self.land_slow = if input.snappy {
+                    SNAPPY_HARD_LANDING_TIME
+                } else {
+                    HARD_LANDING_TIME
+                };
             }
         }
     }
@@ -811,6 +868,26 @@ fn eye_submerged(world: &mut impl Blocks, eye: [f32; 3]) -> bool {
     crate::block::is_water(b) && eye[1] - (c[1] as f32) < crate::block::water_surface(b)
 }
 
+/// The surface of the water column that holds `at`: up from `at`'s cell while the cells are water (at most 64), then
+/// the top cell's own surface. 0 when `at`'s cell is not water.
+fn water_top(world: &mut impl Blocks, at: [f32; 3]) -> f32 {
+    let (x, z) = (at[0].floor() as i32, at[2].floor() as i32);
+    let mut y = at[1].floor() as i32;
+    let mut b = world.block(x, y, z);
+    if !crate::block::is_water(b) {
+        return 0.0;
+    }
+    for _ in 0..64 {
+        let up = world.block(x, y + 1, z);
+        if !crate::block::is_water(up) {
+            break;
+        }
+        y += 1;
+        b = up;
+    }
+    y as f32 + crate::block::water_surface(b)
+}
+
 /// Does the body overlap any cell that is water (`water`), or any solid cell (`!water`)?
 fn touches(world: &mut impl Blocks, feet: [f32; 3], water: bool) -> bool {
     let (a, b) = cells(feet);
@@ -913,7 +990,23 @@ fn step_up(
     feet[1] += drop;
 
     let progress = |f: [f32; 3]| (f[0] - start[0]).powi(2) + (f[2] - start[2]).powi(2);
-    (progress(feet) > progress(normal) + EPS).then_some((feet, landed))
+    if step_log() {
+        let ok = progress(feet) > progress(normal) + 1e-9;
+        eprintln!(
+            "STEP start {start:?} d {d:?} normal {normal:?} lift {rise:.4} feet {feet:?} drop {drop:.4} landed {landed} {}",
+            if ok { "ACCEPT" } else { "REFUSE: no horizontal gain" }
+        );
+    }
+    // Any real gain counts. A step's gain is one frame's walk (small when the body starts from rest at a wall), so
+    // a gate of `EPS` in squared distance, about a 1 cm move, refused every stair climbed from a standstill.
+    (progress(feet) > progress(normal) + 1e-9).then_some((feet, landed))
+}
+
+/// Whether step-up attempts are printed (`TERRANE_STEP_LOG=1`): one line per attempt with the lift, the move and the
+/// drop, and whether it was taken. For tracing why a stair is not climbed. Read once.
+fn step_log() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_STEP_LOG").is_some_and(|v| v == "1"))
 }
 
 /// A ledge the body can pull itself onto, moving along (`dx`, `dz`): the feet position on top of it, or None.
@@ -1004,6 +1097,235 @@ mod tests {
         run(&mut b, &mut w, boost, 2.0);
         let (da, db) = (a.feet[0] - 0.5, b.feet[0] - 0.5);
         assert!(db > da * 4.0, "plain {da}, boosted {db}");
+    }
+
+    /// Distance (blocks) and time (s) from letting go of the keys until the body is still, on the floor.
+    fn stop_from(sprint: bool, crisp: bool) -> (f32, f32) {
+        let mut w = floor();
+        let mut p = walk(0.5, 10.0, 0.5);
+        let held = Input {
+            wish: [1.0, 0.0, 0.0],
+            sprint,
+            crisp_stop: crisp,
+            ..Input::default()
+        };
+        run(&mut p, &mut w, held, 1.5);
+        let x0 = p.feet[0];
+        let free = Input {
+            crisp_stop: crisp,
+            ..Input::default()
+        };
+        let mut t = 0.0;
+        while p.vel[0].abs() > 0.01 && t < 3.0 {
+            p.step(&mut w, free, DT);
+            t += DT;
+        }
+        (p.feet[0] - x0, t)
+    }
+
+    /// Prints speed over time for each stop, as CSV (run with --nocapture). Used for the before/after chart.
+    #[test]
+    fn measure_stops() {
+        for (name, sprint, crisp) in [
+            ("walk_old", false, false),
+            ("walk_new", false, true),
+            ("sprint_old", true, false),
+            ("sprint_new", true, true),
+        ] {
+            let mut w = floor();
+            let mut p = walk(0.5, 10.0, 0.5);
+            let held = Input {
+                wish: [1.0, 0.0, 0.0],
+                sprint,
+                crisp_stop: crisp,
+                ..Input::default()
+            };
+            run(&mut p, &mut w, held, 1.5);
+            let x0 = p.feet[0];
+            let free = Input {
+                crisp_stop: crisp,
+                ..Input::default()
+            };
+            for i in 0..30 {
+                println!(
+                    "TRACE,{name},{:.4},{:.3},{:.3}",
+                    i as f32 * DT,
+                    p.feet[0] - x0,
+                    p.vel[0]
+                );
+                p.step(&mut w, free, DT);
+            }
+        }
+        // Slide and air, for the verdict.
+        let mut w = floor();
+        let mut p = walk(0.5, 10.0, 0.5);
+        let held = Input {
+            wish: [1.0, 0.0, 0.0],
+            sprint: true,
+            ..Input::default()
+        };
+        run(&mut p, &mut w, held, 1.5);
+        let x0 = p.feet[0];
+        let slide = Input {
+            crouch: true,
+            ..held
+        };
+        p.step(&mut w, slide, DT);
+        let mut t = 0.0;
+        while p.sliding && t < 5.0 {
+            p.step(
+                &mut w,
+                Input {
+                    crouch: true,
+                    ..Input::default()
+                },
+                DT,
+            );
+            t += DT;
+        }
+        println!(
+            "SLIDE {:.2} blocks, {t:.2} s (then ground stop)",
+            p.feet[0] - x0
+        );
+        let mut p = walk(0.5, 10.0, 0.5);
+        run(&mut p, &mut w, held, 1.5);
+        p.step(&mut w, Input { jump: true, ..held }, DT);
+        let x0 = p.feet[0];
+        let mut t = 0.0;
+        while !p.on_ground && t < 3.0 {
+            p.step(&mut w, Input::default(), DT);
+            t += DT;
+        }
+        println!(
+            "AIR sprint-jump, keys released: {:.2} blocks, {t:.2} s airborne",
+            p.feet[0] - x0
+        );
+    }
+
+    #[test]
+    fn measure_stops_summary() {
+        for crisp in [false, true] {
+            for sprint in [false, true] {
+                let (d, t) = stop_from(sprint, crisp);
+                println!("STOP crisp={crisp} sprint={sprint}: {d:.2} blocks, {t:.3} s");
+            }
+        }
+    }
+
+    #[test]
+    fn a_crisp_stop_is_nearly_instant_on_the_ground() {
+        let (d, t) = stop_from(true, true);
+        assert!(d < 0.35 && t < 0.12, "sprint stop {d} blocks {t} s");
+        let (d, t) = stop_from(false, true);
+        assert!(d < 0.2 && t < 0.1, "walk stop {d} blocks {t} s");
+        let (old, _) = stop_from(true, false);
+        assert!(old > 0.5, "the old stop is the longer one: {old}");
+    }
+
+    /// Seconds from a standing jump to landing, and the peak height.
+    fn jump_arc(snappy: bool) -> (f32, f32) {
+        let mut w = floor();
+        let mut p = walk(0.5, 10.0, 0.5);
+        let inp = Input {
+            snappy,
+            ..Input::default()
+        };
+        run(&mut p, &mut w, inp, 0.2);
+        let y0 = p.feet[1];
+        p.step(&mut w, Input { jump: true, ..inp }, DT);
+        let (mut t, mut peak) = (DT, 0.0f32);
+        while !p.on_ground && t < 3.0 {
+            p.step(&mut w, inp, DT);
+            peak = peak.max(p.feet[1] - y0);
+            t += DT;
+        }
+        (t, peak)
+    }
+
+    /// Seconds in the air from a jump until the sideways speed reaches 90% of a walk after the wish turns 90 degrees.
+    fn air_turn(snappy: bool) -> f32 {
+        let mut w = floor();
+        let mut p = walk(0.5, 10.0, 0.5);
+        let go = Input {
+            wish: [1.0, 0.0, 0.0],
+            snappy,
+            ..Input::default()
+        };
+        run(&mut p, &mut w, go, 1.0);
+        p.step(&mut w, Input { jump: true, ..go }, DT);
+        let side = Input {
+            wish: [0.0, 0.0, 1.0],
+            snappy,
+            ..Input::default()
+        };
+        let mut t = 0.0;
+        while p.vel[2] < 0.9 * WALK_SPEED && !p.on_ground && t < 1.0 {
+            p.step(&mut w, side, DT);
+            t += DT;
+        }
+        t
+    }
+
+    /// Seconds to reach 90% of the swim-up speed from a sink, in deep water.
+    fn swim_up_time(snappy: bool) -> f32 {
+        let mut w = Grid(|_, _, _| WATER);
+        let mut p = walk(0.5, 10.0, 0.5);
+        let sink = Input {
+            snappy,
+            ..Input::default()
+        };
+        run(&mut p, &mut w, sink, 1.0);
+        let up = Input {
+            jump: true,
+            snappy,
+            ..sink
+        };
+        let mut t = 0.0;
+        while p.vel[1] < 0.9 * SWIM_UP && t < 2.0 {
+            p.step(&mut w, up, DT);
+            t += DT;
+        }
+        t
+    }
+
+    /// Prints the feel numbers for the old and the snappy values (run with --nocapture).
+    #[test]
+    fn measure_feel() {
+        for snappy in [false, true] {
+            let (t, peak) = jump_arc(snappy);
+            println!(
+                "FEEL snappy={snappy}: jump peak {peak:.2} blocks, air time {t:.2} s, air turn {:.2} s, swim up {:.2} s",
+                air_turn(snappy),
+                swim_up_time(snappy)
+            );
+        }
+    }
+
+    #[test]
+    fn the_snappy_feel_turns_and_swims_faster_with_the_same_jump() {
+        let (t0, h0) = jump_arc(false);
+        let (t1, h1) = jump_arc(true);
+        assert!(
+            (t0 - t1).abs() < 0.02 && (h0 - h1).abs() < 0.01,
+            "jump {t0} {h0} vs {t1} {h1}"
+        );
+        assert!(air_turn(true) < air_turn(false) * 0.6);
+        assert!(swim_up_time(true) < swim_up_time(false) * 0.6);
+    }
+
+    #[test]
+    fn a_crisp_stop_keeps_air_momentum() {
+        let mut w = floor();
+        let mut p = walk(0.5, 10.0, 0.5);
+        let held = Input {
+            wish: [1.0, 0.0, 0.0],
+            sprint: true,
+            ..Input::default()
+        };
+        run(&mut p, &mut w, held, 1.0);
+        p.step(&mut w, Input { jump: true, ..held }, DT);
+        run(&mut p, &mut w, Input::default(), 0.2);
+        assert!(!p.on_ground && p.vel[0] > 3.0, "air vx {}", p.vel[0]);
     }
 
     #[test]
@@ -1606,7 +1928,7 @@ mod tests {
         assert!(p.ground_speed() > SPRINT_SPEED * 1.2);
         run(&mut p, &mut w, slide, 2.0);
         assert!(!p.sliding, "the slide never ended");
-        // A walk starts one too.
+        // A walk does not: crouching at walking speed only crouches.
         let mut q = walk(0.5, 10.0, 0.5);
         run(&mut q, &mut w, forward(1.0, 0.0), 0.6);
         q.step(
@@ -1617,7 +1939,7 @@ mod tests {
             },
             DT,
         );
-        assert!(q.sliding);
+        assert!(!q.sliding && q.crouching);
         // Standing still, crouch is a slow low walk instead.
         let mut r = walk(0.5, 10.0, 0.5);
         run(&mut r, &mut w, Input::default(), 0.3);
@@ -1740,6 +2062,10 @@ mod tests {
         p.step(&mut Grid(grid(AIR)), Input::default(), 0.01);
         assert!(p.in_water);
         assert!(!p.submerged, "eye in air must not be submerged");
+        assert_eq!(
+            p.water_top, 10.5,
+            "a wading body reads the flow's surface over its feet"
+        );
         // Deep: a source fills the eye's cell, eye at 11.62 is below its top at 12.
         let mut q = Player::new([0.5, 10.0, 0.5]);
         q.step(
@@ -1748,6 +2074,10 @@ mod tests {
             0.01,
         );
         assert!(q.submerged);
+        assert_eq!(
+            q.water_top, 12.0,
+            "the eye reads the surface of the source cell above it"
+        );
     }
     // Block ids for the collision-box tests. The marks are global, so these ids are the ones nothing else uses.
     const SLAB_LOW: BlockId = 250;

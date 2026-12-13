@@ -315,9 +315,9 @@ fn view_outer_zoom() {
         let t = Instant::now();
         view.show(1, keys);
         let deadline = Instant::now() + Duration::from_secs(60);
-        let mut have = 0;
+        let mut have;
         loop {
-            ctx.run_ui(Default::default(), |_| {
+            let _ = ctx.run_ui(Default::default(), |_| {
                 view.pump(&ctx);
             });
             have = shown
@@ -378,7 +378,7 @@ fn coarse_has_pixels() {
 #[test]
 #[ignore]
 fn summary_pictures() {
-    use terrane_core::map::{raster, raster_smooth, summary_store};
+    use terrane_core::map::{raster_smooth, summary_store};
     let dir = std::env::temp_dir().join("terrane-map-pictures");
     saved_store(&dir, 8);
     let mut store = MapStore::load(&dir);

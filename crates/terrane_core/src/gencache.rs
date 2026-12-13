@@ -75,6 +75,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("model.rs", include_str!("model.rs")),
     ("rivernet.rs", include_str!("rivernet.rs")),
     ("tree.rs", include_str!("tree.rs")),
+    ("cactus.rs", include_str!("cactus.rs")),
     ("region.rs", include_str!("region.rs")),
     ("seabed.rs", include_str!("seabed.rs")),
     ("salt.rs", include_str!("salt.rs")),
@@ -152,6 +153,8 @@ pub fn generator_version() -> u64 {
         }
     };
     feed(&FORMAT.to_le_bytes());
+    // The fine-water toggle changes the columns (`Generator::exact_near_sea`), so its state is part of the key.
+    feed(&[std::env::var("TERRANE_FINE_WATER").is_ok_and(|v| v == "1") as u8]);
     for (name, text) in SOURCES {
         feed(name.as_bytes());
         feed(&[0]);

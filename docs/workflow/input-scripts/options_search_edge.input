@@ -1,0 +1,43 @@
+# Options search edge cases: Enter on a query with no hits keeps the bar focused (a single-line field gave focus up on
+# Enter, so the next typed word went nowhere). Then a no-hit query, a 120-character query, and Esc clears the bar before
+# it leaves. Unicode is typed too: the bar takes it, but Marcellus and Spectral have no CJK glyphs, so those show as boxes
+# (a font gap for the GUI lane, not checked by a PASS here). Shots: edge_* in captures/input. Writes no settings.
+# Coordinates are for 1280x720: Options on the title screen, the search bar top right.
+wait_ms 3000
+expect menu open
+mouse move 640 537
+wait 30
+click left 640 537
+wait 40
+mouse move 870 88
+wait 10
+click left 870 88
+wait 10
+menu key enter
+wait 20
+expect menu open
+menu type é漢字 ß
+wait 15
+shot edge_unicode
+key tap Backspace
+key tap Backspace
+key tap Backspace
+key tap Backspace
+key tap Backspace
+key tap Backspace
+wait 10
+menu type zzzzqqqqnotathing
+wait 15
+shot edge_no_hits
+menu key enter
+wait 20
+expect menu open
+menu type aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+wait 15
+shot edge_long
+key tap Escape
+wait 15
+expect menu open
+key tap Escape
+wait 15
+shot edge_after_esc2

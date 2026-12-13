@@ -18,7 +18,7 @@
 pub mod furnace;
 pub mod store;
 
-use crate::gameplay::inventory::{item_block, Inventory, Stack, STACK_LIMIT};
+use crate::gameplay::inventory::{Inventory, Stack, STACK_LIMIT};
 use std::collections::BTreeMap;
 
 /// A block's position in the world, in whole blocks.
@@ -146,6 +146,52 @@ impl Kind {
         }
     }
 
+    /// The kind a block id opens, if it is a chest or a furnace.
+    pub fn of_block(id: terrane_core::block::BlockId) -> Option<Kind> {
+        let name = crate::blocks::def(id)?.name;
+        if crate::models::chest_quarter(id).is_some() {
+            return Some(Kind::Chest);
+        }
+        match name {
+            "furnace_lit" => Some(Kind::Furnace),
+            _ => Kind::from_name(name),
+        }
+    }
+
+    /// The block names of this kind: its plain block, then the one the app swaps in while it is busy (a furnace
+    /// burning, a chest with its lid up).
+    pub fn block_names(self) -> (&'static str, &'static str) {
+        match self {
+            Kind::Chest => ("chest", "chest_open"),
+            Kind::Furnace => ("furnace", "furnace_lit"),
+        }
+    }
+
+    /// The two block ids of `block_names`.
+    pub fn block_ids(self) -> (terrane_core::block::BlockId, terrane_core::block::BlockId) {
+        let (a, b) = self.block_names();
+        let id = |n: &str| crate::blocks::REGISTRY.id_of(n).expect("container block");
+        (id(a), id(b))
+    }
+
+    /// The block that `here` (a block of this kind, any facing) becomes when the container is busy or idle, keeping its
+    /// facing; `None` for a block of another kind.
+    pub fn busy_block(
+        here: terrane_core::block::BlockId,
+        busy: bool,
+    ) -> Option<terrane_core::block::BlockId> {
+        match Kind::of_block(here)? {
+            Kind::Chest => Some(crate::models::chest_state(
+                crate::models::chest_quarter(here)?,
+                busy,
+            )),
+            Kind::Furnace => {
+                let (plain, lit) = Kind::Furnace.block_ids();
+                Some(if busy { lit } else { plain })
+            }
+        }
+    }
+
     pub fn from_name(name: &str) -> Option<Kind> {
         match name {
             "chest" => Some(Kind::Chest),
@@ -176,6 +222,11 @@ impl Container {
 
     pub fn layout(&self) -> &'static Layout {
         self.kind.layout()
+    }
+
+    /// Whether a furnace is burning now (its fire is lit). A chest is never busy by itself: its lid follows the player.
+    pub fn burning(&self) -> bool {
+        self.smelting.is_some_and(|s| s.burn_left > 0)
     }
 
     /// Whether slot `index` would take a material with this key. Gear is never accepted.
@@ -219,6 +270,13 @@ impl Container {
             }
         }
         count - left
+    }
+
+    /// Empties the container and returns what was in it, for a broken block to spill.
+    pub fn take_all(&mut self) -> Vec<Stack> {
+        let out = self.slots.iter_mut().filter_map(Option::take).collect();
+        self.smelting = self.layout().process.map(|_| furnace::Smelting::default());
+        out
     }
 
     /// Shift-click on a bag slot: moves the stack in as far as the accepting slots take it, and leaves the rest in
@@ -268,16 +326,6 @@ impl Container {
     }
 }
 
-/// The static key a material stack names, for a key read from outside (a save or a test).
-pub fn static_key(key: &str) -> Option<&'static str> {
-    crate::save::codec::stack_key(key)
-}
-
-/// Whether a block name is an item that can be stored (any block item or material). Air and water are not.
-pub fn is_storable(key: &str) -> bool {
-    item_block(key).is_some() || crate::gameplay::data::material(key).is_some()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,6 +364,53 @@ mod tests {
     }
 
     #[test]
+    fn blocks_name_their_kind() {
+        let id = |n: &str| crate::blocks::REGISTRY.id_of(n).unwrap();
+        assert_eq!(Kind::of_block(id("chest")), Some(Kind::Chest));
+        assert_eq!(Kind::of_block(id("furnace")), Some(Kind::Furnace));
+        assert_eq!(Kind::of_block(id("stone")), None);
+        assert_eq!(Kind::of_block(0), None);
+    }
+
+    #[test]
+    fn busy_states_belong_to_their_kind() {
+        let id = |n: &str| crate::blocks::REGISTRY.id_of(n).unwrap();
+        assert_eq!(Kind::of_block(id("furnace_lit")), Some(Kind::Furnace));
+        assert_eq!(Kind::of_block(id("chest_open")), Some(Kind::Chest));
+        for q in 0..4 {
+            for open in [false, true] {
+                let b = crate::models::chest_state(q, open);
+                assert_eq!(Kind::of_block(b), Some(Kind::Chest));
+                assert_eq!(crate::models::chest_quarter(b), Some(q));
+                let back = Kind::busy_block(b, !open).unwrap();
+                assert_eq!(
+                    crate::models::chest_quarter(back),
+                    Some(q),
+                    "facing is kept"
+                );
+                assert_eq!(back, crate::models::chest_state(q, !open));
+            }
+        }
+        for k in [Kind::Chest, Kind::Furnace] {
+            let (plain, busy) = k.block_ids();
+            assert_ne!(plain, busy);
+            assert_eq!(Kind::of_block(plain), Some(k));
+            assert_eq!(Kind::of_block(busy), Some(k));
+        }
+    }
+
+    #[test]
+    fn take_all_empties_the_container_and_stops_the_fire() {
+        let mut f = Container::new(Kind::Furnace);
+        f.shift_in("orvale:oak_log", 5);
+        f.smelting.as_mut().unwrap().burn_left = 10;
+        let out = f.take_all();
+        assert_eq!(out.len(), 1);
+        assert!(f.slots.iter().all(Option::is_none));
+        assert_eq!(f.smelting, Some(furnace::Smelting::default()));
+    }
+
+    #[test]
     fn kind_names_round_trip() {
         for kind in [Kind::Chest, Kind::Furnace] {
             assert_eq!(Kind::from_name(kind.name()), Some(kind));
@@ -335,7 +430,7 @@ mod tests {
         let f = Container::new(Kind::Furnace);
         assert!(f.accepts(1, "orvale:oak_log"));
         assert!(!f.accepts(1, "cobble"));
-        assert!(f.accepts(0, "orvale:iron_ore"));
+        assert!(f.accepts(0, "orvale:iron_bars"));
         assert!(
             !f.accepts(0, "orvale:oak_log"),
             "fuel is not smeltable, so it stays out of the input"
@@ -397,7 +492,7 @@ mod tests {
         b.set_slot(
             0,
             Some(Stack::Material {
-                key: "orvale:iron_ore",
+                key: "orvale:iron_bars",
                 count: 3,
             }),
         );
@@ -405,7 +500,7 @@ mod tests {
         assert_eq!(
             f.slots[0],
             Some(Stack::Material {
-                key: "orvale:iron_ore",
+                key: "orvale:iron_bars",
                 count: 3
             })
         );

@@ -72,3 +72,27 @@ Output goes to `./captures/`.
 
 - Only mode changes call `notify` so far. Level-ups, milestones and announcements wait for the character
   thread and the story code to call it.
+
+## The collection unlock card
+
+A claimed collection tier shows its own card, not a stack toast (Nate, 10 Dec 2026: "C for the collection level up").
+It is a plate at the top middle, under the season pill. Rules and timings: `crates/orvale_core/src/tier_card.rs`
+(`Unlock::for_tier`, `Queue`, `timeline`, `spark`, `ember`; no graphics). Drawing: `crates/orvale_game/src/tier_card.rs`,
+called from `chat_frame` through `Game::tier_card_ui`. The break handler calls `app::notify::tier_up_effects` for every
+tier `Collections::record` returns, which unlocks the tier's recipes and calls `Game::tier_up`.
+
+- Motion: a light line grows from the middle (0.30 s), the plate unfolds from it with a small overshoot and a spark
+  burst, the title and item slot come in, the pips fill with the new one flashing last, the Roman numeral drops in,
+  then each reward row slides in 0.14 s after the last (buffs count up). Embers drift under the plate while it holds.
+  It holds 9 s, then fades and lifts away (0.4 s). A second card waits in the queue.
+- Content: the item's slot, name and tier; PERMANENT BUFFS (Nate's glyph, coloured name, dotted leader, "+N%");
+  RECIPES UNLOCKED (an item slot with a rarity-coloured edge, then the name; no extra panel).
+- Colour: the card's accent is the colour of its first buff (`stats::colour`, the 16-colour chat palette), gold if none.
+- Keys: the Hearthbook key (M by default) dismisses the card and opens the book on Collections (an open book is only
+  turned to them). A left click dismisses it and does not break a block. Both are ignored for the first 0.9 s (`ARM`).
+- Adding rewards: put `Reward::Recipe("<recipe key>")` or `stat(..)` in an item's ladder (`gameplay/collection.rs`). A
+  test checks every recipe key is real. Iron Bars and Cobblestone grant the Forgeplate and Slate armour recipes from
+  tier II. Those recipes also unlock by holding the material (`recipe::sync_unlocks`), so the tier does not gate
+  them yet. Only the Mining ladders exist, so only they raise a card.
+- Captures: `tier_card_wind`, `tier_card_open`, `tier_card_rows`, `tier_card`, `tier_card_exit`, `tier_card_iron`.
+  Script: `docs/workflow/input-scripts/collection_unlock_card.input` (uses the new `collect` and `expect card` lines).

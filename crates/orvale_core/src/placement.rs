@@ -8,15 +8,13 @@
 //! The grass-like sprites (`TINTED`) are drawn in the colour of the ground block of their biome, so the plants
 //! read as the ground under them (the same colour the ground and the leaves share).
 use std::collections::HashMap;
-#[cfg(test)]
-use terrane_core::SEA;
 use terrane_core::{
     block::COLORS,
     fine::{Place, Prop},
     noise::{fbm, hash, rand, smoothstep},
     plan::WorldPlan,
     terrain::{grass_color, grass_for, Biome, Column},
-    CS,
+    CS, SEA,
 };
 
 // Salts for this module. Any value that no other salt uses; changing one re-rolls that choice for every seed.
@@ -89,6 +87,30 @@ pub fn ground_tint(biome: Biome) -> [u8; 3] {
     }
 }
 
+/// The colour of a column's grass plants: the colour of the ground under them (`Column.grass`), snapped to the
+/// nearest tint in the sprite library, so a tuft on sand is sand and a tuft on green ground is green. The snap keeps
+/// every plant on a library tint (the library is keyed by exact colour), and it is a pure function of the column.
+pub fn plant_tint(c: &Column) -> [u8; 3] {
+    let dist = |t: &[u8; 3]| -> i32 {
+        (0..3)
+            .map(|i| {
+                let d = t[i] as i32 - c.grass[i] as i32;
+                d * d
+            })
+            .sum()
+    };
+    let mut best = ground_tint(c.biome);
+    let mut best_d = dist(&best);
+    for t in tints() {
+        let d = dist(&t);
+        if d < best_d {
+            best = t;
+            best_d = d;
+        }
+    }
+    best
+}
+
 /// The distinct ground colours of `BIOMES`, in a fixed order.
 pub fn tints() -> Vec<[u8; 3]> {
     let mut out: Vec<[u8; 3]> = Vec::new();
@@ -136,7 +158,7 @@ fn rules(biome: Biome) -> Option<Rules> {
             patch_lo: 0.30,
             flower_lo: 0.44,
             lush: 0.10,
-            fill: (0.45, 0.95),
+            fill: (0.60, 0.95),
             mix: &[("grass_tall", 58), ("grass_short", 42)],
             flowers: 0.55,
             flower_mix: &[
@@ -274,7 +296,7 @@ fn rules(biome: Biome) -> Option<Rules> {
         },
         // Mostly bare: a scatter of dry tufts so the ground is not dead.
         Biome::Desert => Rules {
-            density: 0.3,
+            density: 0.5,
             patch_lo: 0.46,
             flower_lo: 0.55,
             lush: 0.0,
@@ -366,7 +388,10 @@ fn plant_biome(c: &Column) -> Biome {
 
 pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<Placed> {
     let biome = plant_biome(c);
-    if c.height <= c.water + 1 || c.top != grass_for(biome) {
+    // Standing water (a river, lake or the sea under the ground) keeps plants off its edge. Dry ground at the sea's
+    // level is not water: the default water level is the sea, so it is not counted as wet (10 Dec 2026).
+    let wet = c.height <= c.water + 1 && (c.water > SEA || c.height < SEA);
+    if wet || c.top != grass_for(biome) {
         return None;
     }
     // The desert's olive patches were bare ground before they became grass (8 Dec 2026): keep them bare, so the
@@ -409,11 +434,17 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
     // Lusher near the spawn: the cover starts lower there and the effect fades out by LUSH_END blocks.
     let home = 1.0 - smoothstep(LUSH_START, LUSH_END, ((x * x + z * z) as f32).sqrt());
     let patch_lo = rules.patch_lo - rules.lush * home;
-    let cover = smoothstep(
-        patch_lo,
-        patch_lo + 0.16,
-        fbm(seed ^ S_COVER, fx * 0.05, fz * 0.05, 3),
-    );
+    // Low flat meadow near the sea (within 6 blocks of it) has no bare gaps: the cover field only thins the plants
+    // on higher or farther ground (10 Dec 2026, seed 1675 flats).
+    let cover = if c.biome == Biome::Meadow && c.height <= SEA + 6 {
+        1.0
+    } else {
+        smoothstep(
+            patch_lo,
+            patch_lo + 0.16,
+            fbm(seed ^ S_COVER, fx * 0.05, fz * 0.05, 3),
+        )
+    };
     if roll >= density * rules.fill.1 * cover {
         return None;
     }
@@ -449,7 +480,7 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
     } else {
         1
     };
-    let tint = tinted.then(|| ground_tint(c.biome));
+    let tint = tinted.then(|| plant_tint(c));
     Some(Placed { name, tint, step })
 }
 
@@ -468,7 +499,7 @@ pub fn placed_grass(seed: u64, x: i32, z: i32, c: &Column) -> Placed {
     } else {
         1
     };
-    let tint = tinted.then(|| ground_tint(c.biome));
+    let tint = tinted.then(|| plant_tint(c));
     Placed { name, tint, step }
 }
 
@@ -601,8 +632,10 @@ mod tests {
         for b in [Biome::Desert, Biome::Snow, Biome::Beach] {
             assert!(total(b) < 0.06, "{b:?} covered {}", total(b));
         }
+        // Nathan wants lots of grass at Minecraft-like density (5 Dec and 10 Dec 2026), so the meadow cap is 0.65 (measured 0.61).
+        // The old 0.55 cap predates the clump fill floor of 0.60 below; the spec's 22 to 28 percent target was dropped.
         assert!(
-            total(Biome::Meadow) > 0.30 && total(Biome::Meadow) < 0.55,
+            total(Biome::Meadow) > 0.30 && total(Biome::Meadow) < 0.65,
             "meadow covered {}",
             total(Biome::Meadow)
         );
@@ -642,8 +675,9 @@ mod tests {
     #[test]
     fn nothing_grows_on_water_paths_or_inside_a_landmark() {
         let plan = WorldPlan::new(7);
+        // Ground under the sea stays bare. Ground exactly at the sea's level with no standing water is dry (10 Dec 2026).
         let mut c = column(Biome::Meadow);
-        c.height = SEA;
+        c.height = SEA - 1;
         assert!((0..2000).all(|x| place(7, &plan, x + 4000, 4000, &c).is_none()));
         let mut c = column(Biome::Meadow);
         c.top = Block::Stone;
@@ -757,6 +791,60 @@ mod tests {
             }
         }
         assert!(generated > 0, "snow grows some grass to check");
+    }
+
+    /// Beach tufts on sand keep the sand colour (the look of the beige tufts before), and tufts on green grass on
+    /// the beach are the meadow green, generated and placed alike.
+    #[test]
+    fn beach_sand_tufts_are_sand_and_grass_tufts_are_green() {
+        let green = COLORS[grass_for(Biome::Meadow) as usize];
+        let sand_col = column(Biome::Beach);
+        let mut grass_col = column(Biome::Beach);
+        grass_col.top = Block::Grass;
+        grass_col.grass = green;
+        let mut sand_hits = 0;
+        let mut grass_hits = 0;
+        for seed in [7u64, 2026, 99] {
+            let plan = WorldPlan::new(seed);
+            for x in 0..200 {
+                for z in 0..200 {
+                    if let Some(p) = place(seed, &plan, x, z, &sand_col) {
+                        sand_hits += 1;
+                        if p.tint.is_some() {
+                            assert_eq!(
+                                p.tint,
+                                Some(ground_tint(Biome::Beach)),
+                                "sand tuft at {x},{z} is not sand"
+                            );
+                        }
+                        assert_ne!(
+                            p.name, "grass_tall",
+                            "sand tufts keep the beige grass_dry look"
+                        );
+                    }
+                    if let Some(p) = place(seed, &plan, x, z, &grass_col) {
+                        grass_hits += 1;
+                        if p.tint.is_some() {
+                            assert_eq!(
+                                p.tint,
+                                Some(green),
+                                "beach grass-top tuft at {x},{z} is not green"
+                            );
+                        }
+                        let placed = placed_grass(seed, x, z, &grass_col);
+                        if placed.tint.is_some() {
+                            assert_eq!(
+                                placed.tint,
+                                Some(green),
+                                "placed tuft on beach grass is not green"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(sand_hits > 0, "the beach sand grows tufts to check");
+        assert!(grass_hits > 0, "the beach grass top grows tufts to check");
     }
 }
 

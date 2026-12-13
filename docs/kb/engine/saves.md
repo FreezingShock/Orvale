@@ -30,8 +30,7 @@ separate format; see `game/player-save-and-settings.md`.
 - A flush appends one batch with only the changed chunks, so its cost follows the edits, not the region size.
 - When a file holds many more records than chunks (`COMPACT_SLACK` = 64 spare records), the next flush rewrites it as
   one batch.
-- Older formats are read and rewritten on the next flush: `TRN4` (one batch of canonical names), `TRN3` (bare names),
-  `TRN2` (numbers, read through `BlockIds::legacy`). A build older than TRN5 reads a TRN5 file as damaged.
+- Older formats are read and rewritten on the next flush: `TRN4` (one batch of canonical names), `TRN3` (bare names). `TRN2` (numbers) is no longer read (10 Dec: saves may break). A build older than TRN5 reads a TRN5 file as damaged.
 - Damaged files: the readable chunks are used; before the region is first written, its bytes are copied aside
   (`keep_damaged_copy`), so a rewrite cannot erase edits the damage hid.
 - Unreadable regions (the file exists but cannot be read) are not written until a later read succeeds.

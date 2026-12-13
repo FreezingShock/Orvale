@@ -1,0 +1,495 @@
+//! Many moving figures at once (creatures, later townsfolk): their models at two levels of detail, the per-frame
+//! draw into `actor::Frame` with culling, and the health bars and floating numbers over them.
+//!
+//! - `Crowd`: every model meshed once at start, near and coarse (`Rig::coarse`, a quarter of the faces). A figure
+//!   past `LOD_FAR` blocks draws coarse; past `DRAW_FAR` or behind the camera it is not drawn at all.
+//! - `draw`: one frame's figures, each with its hit flash (`Frame::figure_tinted`) and a soft shadow when near.
+//! - `overlay_ui`: the bars and numbers, drawn with egui at each figure's head projected by the camera.
+//!
+//! Generic engine code: no game names. Which rig is which, and what the bars say, is the game's.
+
+use crate::actor::{Frame, Model};
+use crate::menu::sprite::{draw_mono_centred, Mono};
+use egui::{Align2, Color32, Pos2, Shape, Stroke, Vec2};
+use glam::{Mat4, Vec3};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use terrane_core::anim::{Pose, Rig};
+
+/// Figures further than this draw with the coarse model, in blocks. `TERRANE_MOB_LOD=<blocks>` moves it (0 draws
+/// every figure coarse, to judge the coarse look up close).
+pub const LOD_FAR: f32 = 22.0;
+
+fn lod_far() -> f32 {
+    static FAR: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *FAR.get_or_init(|| {
+        std::env::var("TERRANE_MOB_LOD")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(LOD_FAR)
+    })
+}
+/// Figures further than this are not drawn.
+pub const DRAW_FAR: f32 = 96.0;
+/// Figures further than this cast no shadow.
+const SHADOW_FAR: f32 = 40.0;
+/// The hit flash's colour and its strongest pull.
+const FLASH_RGB: [u8; 3] = [0xE8, 0x3A, 0x48];
+const FLASH_MAX: f32 = 0.55;
+
+/// Every model of the crowd, near and far.
+pub struct Crowd {
+    near: Vec<Model>,
+    far: Vec<Model>,
+}
+
+impl Crowd {
+    /// The near model of figure number `i` (to place things on its joints).
+    pub fn model(&self, i: usize) -> Option<&Model> {
+        self.near.get(i)
+    }
+
+    /// Meshes `rigs` (index = model number) at both levels of detail. Voxels in a `glow` colour draw unshaded.
+    pub fn new(rigs: &[Rig], glow: &[[u8; 3]]) -> Crowd {
+        Crowd {
+            near: rigs.iter().map(|r| Model::new(r, glow)).collect(),
+            far: rigs.iter().map(|r| Model::new(&r.coarse(), glow)).collect(),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.near.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.near.is_empty()
+    }
+}
+
+/// One figure to draw this frame.
+#[derive(Clone, Copy, Debug)]
+pub struct Figure {
+    pub model: usize,
+    pub pose: Pose,
+    pub feet: Vec3,
+    /// 0 to 1: the red hit flash.
+    pub flash: f32,
+    /// Shadow radius, in blocks (about half the body's width).
+    pub radius: f32,
+}
+
+/// What a frame's draw did, for the frame log.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Drawn {
+    pub near: u32,
+    pub far: u32,
+    pub culled: u32,
+}
+
+/// Adds `figures` to `frame`, seen from `eye` looking along `fwd`. `ground` gives the floor under a point for the
+/// shadow, or None to skip it.
+pub fn draw(
+    frame: &mut Frame,
+    crowd: &Crowd,
+    figures: &[Figure],
+    eye: Vec3,
+    fwd: Vec3,
+    mut ground: impl FnMut(Vec3) -> Option<f32>,
+) -> Drawn {
+    let mut out = Drawn::default();
+    for f in figures {
+        let Some(near) = crowd.near.get(f.model) else {
+            continue;
+        };
+        let to = f.feet + Vec3::Y * 0.6 - eye;
+        let dist = to.length();
+        // Behind the camera (with room for the body) or past the draw distance: skip it.
+        if dist > DRAW_FAR || (dist > 2.5 && to.dot(fwd) < -1.5) {
+            out.culled += 1;
+            continue;
+        }
+        let model = if dist > lod_far() {
+            out.far += 1;
+            &crowd.far[f.model]
+        } else {
+            out.near += 1;
+            near
+        };
+        frame.figure_tinted(
+            model,
+            &f.pose,
+            f.feet,
+            FLASH_RGB,
+            f.flash.clamp(0.0, 1.0) * FLASH_MAX,
+        );
+        if dist < SHADOW_FAR && f.radius > 0.0 {
+            if let Some(g) = ground(f.feet) {
+                let h = (f.feet.y - g).max(0.0);
+                frame.blob(
+                    Vec3::new(f.feet.x, g, f.feet.z),
+                    f.radius * (1.0 - 0.05 * h.min(6.0)),
+                    0.42 / (1.0 + 0.4 * h),
+                );
+            }
+        }
+    }
+    out
+}
+
+/// A health bar over a figure.
+#[derive(Clone, Debug)]
+pub struct Bar {
+    /// The figure's id, so a bar's trail of lost health survives from one frame to the next.
+    pub id: u32,
+    /// Health as a whole number of points, for the segment ticks (one tick every ten points).
+    pub max: f32,
+    /// A hostile bar is red; a passive one is green.
+    pub hostile: bool,
+    /// The heart tab's glyph, when the game has one.
+    pub icon: Option<&'static Mono>,
+    /// The point above the head it hangs from.
+    pub at: Vec3,
+    /// 0 to 1 of the bar full.
+    pub fill: f32,
+    /// 0 to 1: its fade.
+    pub alpha: f32,
+    /// The name over the bar, and the value on it ("12/20").
+    pub name: String,
+    pub value: String,
+}
+
+/// A floating number.
+#[derive(Clone, Debug)]
+pub struct Pop {
+    pub at: Vec3,
+    pub text: String,
+    /// Drawn large and gold.
+    pub crit: bool,
+    /// 0 to 1 through its rise and fade.
+    pub age: f32,
+    /// The icon drawn each side of a crit.
+    pub icon: Option<&'static crate::menu::sprite::Mono>,
+}
+
+/// Where `w` lands on the screen `rect`, or None behind the camera.
+fn project(view_proj: Mat4, rect: egui::Rect, w: Vec3) -> Option<(Pos2, f32)> {
+    let clip = view_proj * w.extend(1.0);
+    if clip.w <= 0.1 {
+        return None;
+    }
+    let ndc = clip.truncate() / clip.w;
+    if ndc.x.abs() > 1.2 || ndc.y.abs() > 1.2 {
+        return None;
+    }
+    Some((
+        Pos2::new(
+            rect.left() + (ndc.x * 0.5 + 0.5) * rect.width(),
+            rect.top() + (0.5 - ndc.y * 0.5) * rect.height(),
+        ),
+        clip.w,
+    ))
+}
+
+fn rgba(c: [u8; 3], a: f32) -> Color32 {
+    Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (a.clamp(0.0, 1.0) * 255.0) as u8)
+}
+
+fn chamfer(min: Pos2, max: Pos2, cut: f32) -> Vec<Pos2> {
+    terrane_core::chamfer::chamfer_corners([min.x, min.y], [max.x, max.y], cut)
+        .iter()
+        .map(|p| Pos2::new(p[0], p[1]))
+        .collect()
+}
+
+/// The bar's colours: glass behind, a lighter top row on the fill, a cream rim, blue-purple shade.
+const GLASS: [u8; 3] = [0x22, 0x1E, 0x38];
+const TROUGH: [u8; 3] = [0x2A, 0x1A, 0x2C];
+const RED: ([u8; 3], [u8; 3]) = ([0xC8, 0x3C, 0x4C], [0xE8, 0x66, 0x6E]);
+const GREEN: ([u8; 3], [u8; 3]) = ([0x5E, 0x9E, 0x62], [0x86, 0xC0, 0x7E]);
+const RIM: [u8; 3] = [0xF2, 0xE6, 0xD0];
+const SHADE: [u8; 3] = [0x16, 0x1A, 0x2C];
+const WHITE: [u8; 3] = [0xF6, 0xF0, 0xE6];
+
+/// Seconds a lost chunk of health stays on the bar before it drains, and the share of the bar it drains per second.
+const GHOST_HOLD: f32 = 0.35;
+const GHOST_DRAIN: f32 = 0.6;
+/// Under this share of health the fill pulses.
+const LOW: f32 = 0.25;
+
+/// Per figure: the fill last frame, the lost chunk's top edge, and the hold left before it drains.
+type Trail = (f32, f32, f32);
+
+thread_local! {
+    static TRAILS: RefCell<HashMap<u32, Trail>> = RefCell::new(HashMap::new());
+}
+
+/// Moves the lost-health trail one frame and returns where its top edge now sits (at or above `fill`).
+fn ghost_of(id: u32, fill: f32, dt: f32, seen: &mut HashMap<u32, Trail>) -> f32 {
+    let (prev, mut ghost, mut hold) =
+        TRAILS.with(|t| t.borrow().get(&id).copied().unwrap_or((fill, fill, 0.0)));
+    if fill < prev - 1e-4 {
+        ghost = ghost.max(prev);
+        hold = GHOST_HOLD;
+    }
+    if fill > ghost {
+        ghost = fill;
+    }
+    if hold > 0.0 {
+        hold -= dt;
+    } else {
+        ghost = (ghost - GHOST_DRAIN * dt).max(fill);
+    }
+    seen.insert(id, (fill, ghost, hold));
+    ghost
+}
+
+/// Draws `bars` and `pops` over the world in the HUD's egui pass. `view_proj` is the camera of the frame drawn.
+///
+/// A bar is the HUD's health row in small: a heart tab and a glass bar with the count printed on it, the name floating
+/// above. The bar is segmented every ten points, a cream chunk trails off after a hit, and the fill pulses when low.
+pub fn overlay_ui(ctx: &egui::Context, view_proj: Mat4, bars: &[Bar], pops: &[Pop]) {
+    if bars.is_empty() && pops.is_empty() {
+        TRAILS.with(|t| t.borrow_mut().clear());
+        return;
+    }
+    use crate::menu::look::{display_font, number_font};
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Background,
+        egui::Id::unique("crowd-overlay"),
+    ));
+    let rect = ctx.content_rect();
+    let (dt, now) = ctx.input(|i| (i.unstable_dt.min(0.1), i.time as f32));
+    let mut seen = HashMap::new();
+    for b in bars {
+        let fill = b.fill.clamp(0.0, 1.0);
+        // The trail moves even for a bar behind the camera, so it does not jump when the figure turns back.
+        let ghost = ghost_of(b.id, fill, dt, &mut seen);
+        let Some((p, depth)) = project(view_proj, rect, b.at) else {
+            continue;
+        };
+        // A bar shrinks a little with distance, but stays readable.
+        let k = (10.0 / depth.max(1.0)).clamp(0.55, 1.0);
+        let a = b.alpha;
+        let (tab_w, h, bar_w, gap) = (19.0 * k, 15.0 * k, 104.0 * k, 2.0 * k);
+        let x0 = p.x - (tab_w + gap + bar_w) / 2.0;
+        let (top, bottom) = (p.y - h, p.y);
+        let (fill_c, hi_c) = if b.hostile { RED } else { GREEN };
+        let cut = 3.0 * k;
+        let tab = egui::Rect::from_min_max(Pos2::new(x0, top), Pos2::new(x0 + tab_w, bottom));
+        let panel = egui::Rect::from_min_max(
+            Pos2::new(x0 + tab_w + gap, top),
+            Pos2::new(x0 + tab_w + gap + bar_w, bottom),
+        );
+        for r in [tab, panel] {
+            painter.add(Shape::convex_polygon(
+                chamfer(r.min + Vec2::splat(1.5), r.max + Vec2::splat(1.5), cut),
+                rgba(SHADE, a * 0.5),
+                Stroke::NONE,
+            ));
+            painter.add(Shape::convex_polygon(
+                chamfer(r.min, r.max, cut),
+                rgba(RIM, a * 0.95),
+                Stroke::NONE,
+            ));
+            painter.add(Shape::convex_polygon(
+                chamfer(
+                    r.min + Vec2::splat(1.0),
+                    r.max - Vec2::splat(1.0),
+                    (cut - 1.0).max(1.0),
+                ),
+                rgba(GLASS, a * 0.9),
+                Stroke::NONE,
+            ));
+        }
+        if let Some(icon) = b.icon {
+            // A 14 cell glyph at about 0.7 point a cell fills ten points of the tab.
+            draw_mono_centred(
+                &painter,
+                icon,
+                if b.hostile { hi_c } else { hi_c },
+                tab.center(),
+                0.7 * k,
+            );
+        }
+        // The trough, the trail, the fill (pulsing when low), and a tick every ten points.
+        let inset = 3.0 * k;
+        let trough = panel.shrink2(Vec2::new(inset, inset));
+        painter.rect_filled(trough, 0.0, rgba(TROUGH, a));
+        let at = |share: f32| trough.left() + trough.width() * share;
+        if ghost > fill + 0.002 {
+            let r = egui::Rect::from_min_max(
+                Pos2::new(at(fill), trough.top()),
+                Pos2::new(at(ghost), trough.bottom()),
+            );
+            painter.rect_filled(r, 0.0, rgba(RIM, a * 0.85));
+        }
+        if fill > 0.002 {
+            let pulse = if fill < LOW {
+                0.18 * (0.5 + 0.5 * (now * 6.0).sin())
+            } else {
+                0.0
+            };
+            let lift =
+                |c: [u8; 3]| [0, 1, 2].map(|i| (c[i] as f32 + (255.0 - c[i] as f32) * pulse) as u8);
+            let r = egui::Rect::from_min_max(trough.min, Pos2::new(at(fill), trough.bottom()));
+            painter.rect_filled(r, 0.0, rgba(lift(fill_c), a));
+            let line = egui::Rect::from_min_max(
+                trough.min,
+                Pos2::new(r.right(), trough.top() + (1.5 * k).max(1.0)),
+            );
+            painter.rect_filled(line, 0.0, rgba(lift(hi_c), a));
+        }
+        let segs = ((b.max / 10.0).round() as usize).clamp(1, 20);
+        for i in 1..segs {
+            let x = at(i as f32 / segs as f32);
+            let tick = egui::Rect::from_min_max(
+                Pos2::new(x - 0.5, trough.top()),
+                Pos2::new(x + 0.5, trough.bottom()),
+            );
+            painter.rect_filled(tick, 0.0, rgba(SHADE, a * 0.75));
+        }
+        // The count, printed on the bar with a one point outline so it reads on red, green and the trough alike.
+        let size = (7.0 * k).round().max(6.0);
+        let centre = trough.center();
+        for d in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+            painter.text(
+                centre + Vec2::new(d.0, d.1),
+                Align2::CENTER_CENTER,
+                &b.value,
+                number_font(size),
+                rgba(SHADE, a),
+            );
+        }
+        painter.text(
+            centre,
+            Align2::CENTER_CENTER,
+            &b.value,
+            number_font(size),
+            rgba(WHITE, a),
+        );
+        // The name floats over the row, centred, with a soft shadow.
+        let nsize = (13.0 * k).round().max(10.0);
+        let name_at = Pos2::new(p.x, top - 3.0 * k);
+        painter.text(
+            name_at + Vec2::new(1.0, 1.0),
+            Align2::CENTER_BOTTOM,
+            &b.name,
+            display_font(nsize),
+            rgba(SHADE, a * 0.85),
+        );
+        painter.text(
+            name_at,
+            Align2::CENTER_BOTTOM,
+            &b.name,
+            display_font(nsize),
+            rgba(RIM, a),
+        );
+    }
+    TRAILS.with(|t| *t.borrow_mut() = seen);
+    // The numbers sit on the foreground layer, over the HUD, so a hit near the top of the screen is never hidden.
+    let top = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::unique("crowd-numbers"),
+    ));
+    for pop in pops {
+        let Some((p, depth)) = project(view_proj, rect, pop.at) else {
+            continue;
+        };
+        // The side the arc leans to comes from where the hit landed, so quick hits fan out rather than stack.
+        let seed = pop.at.x.to_bits() ^ pop.at.z.to_bits().rotate_left(7);
+        crate::damage_num::paint(
+            &top,
+            p,
+            rect.height(),
+            &crate::damage_num::Number {
+                text: &pop.text,
+                kind: if pop.crit {
+                    crate::damage_num::Kind::Crit
+                } else {
+                    crate::damage_num::Kind::Hit
+                },
+                age: pop.age,
+                seed,
+                life: POPUP_SECONDS,
+                far: depth > 28.0,
+                icon: pop.icon,
+            },
+        );
+    }
+}
+
+/// How long a floating number lives, in seconds (the game's `POPUP_TIME`), for the shimmer's clock.
+const POPUP_SECONDS: f32 = 1.2;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use terrane_core::anim::{Cell, Part, HIPS, JOINTS};
+
+    fn block_rig(n: i16) -> Rig {
+        let mut cells = Vec::new();
+        for x in 0..n {
+            for y in 0..n {
+                for z in 0..n {
+                    cells.push(Cell {
+                        p: [x - n / 2, y, z - n / 2],
+                        rgb: [200, 180, 160],
+                    });
+                }
+            }
+        }
+        Rig {
+            parts: vec![Part { joint: HIPS, cells }],
+            pivots: [[0.0, 4.0, 0.0]; JOINTS],
+            scale: 0.1,
+        }
+    }
+
+    #[test]
+    fn far_figures_draw_coarse_and_hidden_ones_not_at_all() {
+        let crowd = Crowd::new(&[block_rig(8)], &[]);
+        let fig = |z: f32| Figure {
+            model: 0,
+            pose: Pose::default(),
+            feet: Vec3::new(0.0, 0.0, z),
+            flash: 0.0,
+            radius: 0.4,
+        };
+        let mut f = Frame::default();
+        let d = draw(&mut f, &crowd, &[fig(-5.0)], Vec3::Y, Vec3::NEG_Z, |_| None);
+        assert_eq!(d.near, 1);
+        let near_verts = f.world.len();
+        f.clear();
+        let d = draw(&mut f, &crowd, &[fig(-40.0)], Vec3::Y, Vec3::NEG_Z, |_| {
+            None
+        });
+        assert_eq!(d.far, 1);
+        assert!(f.world.len() * 3 < near_verts, "coarse is cheaper");
+        f.clear();
+        let d = draw(
+            &mut f,
+            &crowd,
+            &[fig(10.0), fig(-200.0)],
+            Vec3::Y,
+            Vec3::NEG_Z,
+            |_| None,
+        );
+        assert_eq!(d.culled, 2);
+        assert!(f.world.is_empty());
+    }
+
+    #[test]
+    fn a_flash_turns_the_figure_red() {
+        let crowd = Crowd::new(&[block_rig(4)], &[]);
+        let mut f = Frame::default();
+        let fig = Figure {
+            model: 0,
+            pose: Pose::default(),
+            feet: Vec3::new(0.0, 0.0, -4.0),
+            flash: 1.0,
+            radius: 0.4,
+        };
+        draw(&mut f, &crowd, &[fig], Vec3::Y, Vec3::NEG_Z, |_| None);
+        assert!(f.world.iter().all(|v| v.rgba[0] > v.rgba[2]));
+    }
+}

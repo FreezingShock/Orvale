@@ -20,10 +20,11 @@ expect count oak_door 3
 stand -6.6 55 0.5 -1.5708 0
 wait_ms 500
 key down KeyW
-wait_ms 1500
+wait_ms 500
 key up KeyW
 wait_ms 500
-expect pos -6.6 55 -0.5 3.0
+# 500 ms is about 2 blocks of walking on a real GPU (1500 ms ran 7 blocks past the door on the PC); the slab is left behind.
+expect pos -6.6 55 -1.5 2.0
 # 3. Swing it from outside and capture the turn in steps: windup, mid-turn, rest.
 stand -6.6 55 2.6 -1.5708 -0.1
 wait_ms 1500

@@ -1,0 +1,47 @@
+# Glyph check (12 Dec): the HUD buttons, the Pack faces (Inventory, Hearthbook, Creative), the Hearthbook tiles and
+# the empty gear slots, then Your Profile beside General. Window 1280x720; needs cheats = true for /gamemode.
+wait_ms 3000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 3000
+shot g_hud
+chat open
+chat type /gamemode creative
+chat send
+wait 10
+key tap KeyE
+wait_ms 1500
+shot g_pack_creative
+mouse move 763 88
+wait_ms 300
+shot g_pack_creative_tip
+mouse move 763 88
+wait 3
+mouse down left
+mouse up left
+wait_ms 1500
+shot g_pack_inventory
+mouse move 640 145
+wait_ms 200
+shot g_pack_inventory_hover
+key tap KeyM
+wait_ms 2500
+shot g_book_home
+click left 640 145
+wait_ms 1200
+shot g_book_profile
+key tap Escape
+wait_ms 900
+click left 416 204
+wait_ms 1200
+shot g_book_skills
+key tap Escape
+wait_ms 800
+key tap Escape
+wait_ms 800
+key tap Escape
+wait_ms 1500
+shot g_pause
+quit

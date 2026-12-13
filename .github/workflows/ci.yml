@@ -18,9 +18,12 @@ on:
 permissions:
   contents: read
 
+# A new push cancels the older run of the same pull request. Runs on main are never cancelled: merges land every few
+# minutes, and cancelling each one killed app-macos (the only macOS check) and the cache save on most pushes
+# (12 Dec audit: 75 of 100 recent main runs were cancelled). GitHub still drops older *queued* runs of the group.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -66,10 +69,9 @@ jobs:
         with:
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Test terrane_core (must stay green, no dependencies, no graphics)
-        run: cargo test --release -p terrane_core
-      - name: Test orvale (settings file and version; no graphics)
-        run: cargo test --release -p orvale_core
+      # One cargo run for both crates: the two test sets compile and link side by side instead of one after the other.
+      - name: Test terrane_core (no dependencies, no graphics) and orvale_core (settings file and version)
+        run: cargo test --release -p terrane_core -p orvale_core --locked
       - name: terrane_core has no dependencies
         run: |
           if cargo tree -p terrane_core --edges normal --depth 1 --prefix none | tail -n +2 | grep -q .; then
@@ -80,20 +82,63 @@ jobs:
       - name: Docs and convention drift check (ratchet, see docs/workflow/drift-baseline.txt)
         run: sh tools/check_drift.sh --strict
 
-  app-windows:
-    name: app-windows
+  # Picks where app-windows runs: the PC ("nate-pc") when it is online, otherwise GitHub's windows-latest.
+  # Override with the repo variable WINDOWS_SELF_HOSTED: "true" forces the PC, "false" forces GitHub's machine.
+  # Fork pull requests always use GitHub's machine. Needs the repo secret RUNNER_STATUS_TOKEN (a fine-grained
+  # token with Administration: read on this repo). It falls back to the older UPDATE_BRANCH_TOKEN secret, and without
+  # either the job uses GitHub's machine.
+  pick-runner:
+    name: pick-runner
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    # Self-hosted only when the repo variable WINDOWS_SELF_HOSTED is "true" (see docs/workflow/self-hosted-runner.md).
-    # Pull requests from forks always use GitHub's machine, never the PC.
-    runs-on: ${{ (vars.WINDOWS_SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","Windows","X64"]') || 'windows-latest' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runner: ${{ steps.pick.outputs.runner }}
+    steps:
+      - name: Choose self-hosted or GitHub's Windows machine
+        id: pick
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN || secrets.UPDATE_BRANCH_TOKEN }}
+          OVERRIDE: ${{ vars.WINDOWS_SELF_HOSTED }}
+          REPO: ${{ github.repository }}
+          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          choose() {
+            echo "runner=$1" >> "$GITHUB_OUTPUT"
+            echo "Windows runner: $1 ($2)"
+          }
+          if [ "$OVERRIDE" = "false" ]; then choose github-hosted "manual override WINDOWS_SELF_HOSTED=false"; exit 0; fi
+          if [ "$FORK" = "true" ]; then choose github-hosted "fork pull request"; exit 0; fi
+          if [ "$OVERRIDE" = "true" ]; then choose self-hosted "manual override WINDOWS_SELF_HOSTED=true"; exit 0; fi
+          if [ -z "$GH_TOKEN" ]; then choose github-hosted "RUNNER_STATUS_TOKEN secret not set"; exit 0; fi
+          # A failed API call stops here with its error text, and the job uses GitHub's machine.
+          if ! out=$(gh api "repos/$REPO/actions/runners?per_page=100" 2>&1); then
+            choose github-hosted "runner API call failed: $(printf '%s' "$out" | head -c 300)"
+            exit 0
+          fi
+          state=$(printf '%s' "$out" | jq -r '.runners[] | select(.name == "nate-pc") | .status' | head -1)
+          if [ "$state" = "online" ]; then
+            choose self-hosted "nate-pc is online"
+          else
+            choose github-hosted "nate-pc is ${state:-missing or the API call failed}"
+          fi
+
+  app-windows:
+    name: app-windows
+    needs: [changes, pick-runner]
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    # See pick-runner above. Self-hosted only when it picked the PC. A queued job waits for the PC; if the PC goes
+    # offline after the pick, the job waits in GitHub's queue until the PC returns (GitHub does not time out queued jobs
+    # against timeout-minutes), so cancel it by hand in that case.
+    runs-on: ${{ needs.pick-runner.outputs.runner == 'self-hosted' && fromJSON('["self-hosted","Windows","X64"]') || 'windows-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       # Self-hosted only: keep the PC responsive while a build runs. Lower the runner's priority so the game and
       # the desktop win the CPU, and cap cargo's parallel jobs (12 of 24 threads). GitHub's machine skips both.
       - name: Keep the PC responsive (self-hosted only)
-        if: ${{ vars.WINDOWS_SELF_HOSTED == 'true' }}
+        if: ${{ needs.pick-runner.outputs.runner == 'self-hosted' }}
         # Windows PowerShell (always installed on Windows), not pwsh, and never fails the job: a missed priority only
         # costs responsiveness, not a result.
         shell: powershell
@@ -108,7 +153,7 @@ jobs:
       # Self-hosted only: the toolchain action runs bash. Git for Windows provides bash, so put its bin folder on PATH
       # for the steps after this one, and stop with a clear message if it isn't installed.
       - name: Put Git for Windows bash on PATH (self-hosted only)
-        if: ${{ vars.WINDOWS_SELF_HOSTED == 'true' }}
+        if: ${{ needs.pick-runner.outputs.runner == 'self-hosted' }}
         shell: powershell
         run: |
           $gitBin = 'C:\Program Files\Git\bin'

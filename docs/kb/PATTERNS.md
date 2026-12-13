@@ -12,20 +12,23 @@ Paths are as of `main` on 8 Dec 2026. Grep for the name to confirm before you re
 | --- | --- | --- |
 | Any tooltip: where it goes | `crates/terrane_app/src/menu/tooltip.rs` `follow_pos` | A second placement rule that lags or snaps |
 | Any tooltip: the plate | `menu/plate.rs` `tooltip_plate`, `fill_bevel`, `stroke_bevel` | A second bevel or outline |
-| Eight-point chamfered outline of a box | `crates/terrane_core/src/chamfer.rs` `chamfer_corners` | A second corner-cut list (`map/draw.rs` now uses it; the launcher's `bevel_points` still has its own copy, see the 9 Dec audit) |
+| Eight-point chamfered outline of a box | `crates/terrane_core/src/chamfer.rs` `chamfer_corners` | A second corner-cut list (`map/draw.rs` and the launcher's `bevel_points` both use it) |
 | Tooltip rows: header, rule, pill, stat row | `menu/tooltip.rs` `header`, `rule`, `pill`, `stat_row`, `sparkle` | A second stat layout |
 | Panel fill with no glass, or with glass | `menu/plate.rs` `panel`, `well`; `menu/look.rs` `panel_frame`, `panel_box`, `chamfer_fill` | A second chamfer maths |
 | Buttons, toggles, sliders, tabs, headings | `menu/widgets.rs` `button`, `toggle`, `slider`, `tab`, `heading` | A button with its own hover |
+| Many moving figures (creatures, later townsfolk): models at two levels of detail, culling, blob shadows, hit flash, health bars and damage numbers | `crates/terrane_app/src/crowd.rs` `Crowd`, `draw`, `overlay_ui` | A second figure loop or a second health bar painter |
+| A creature's body: collision, step up, swim, knockback, ledge probe | `crates/terrane_core/src/entity.rs` `Body`, `probe`, `ray_box` | A second physics step beside the player's |
 | Scrollable area and scrollbar | `menu/scroll.rs` `area`, `bar`, `wheel_px` | A second wheel step |
+| Rich tooltip section (level plate, cost cells, chips, pips, tiers, hints, swatches) | `orvale_core::gameplay::tip_blocks` (data, builders) drawn by `crates/orvale_game/src/hud_tip_blocks.rs` | A bespoke painter per item kind |
 | Colours, Orvale fonts | `menu/look.rs` `color`, `alpha`, `mix`, `display`, `body_font` | A hex value typed into a panel |
 | Sunset backdrop, cairn mark, logo lockup | `menu/look.rs` `sunset`, `cairn`, `lockup_horizontal`, `logo_mark` | A redrawn logo |
 | Liquid morph, glass sheet | `menu/liquid.rs`; `crates/terrane_ui/src/glass.rs` | A second glass pass |
 | Any open, close, slide, reveal timing | `crates/terrane_ui/src/motion.rs` (`FAST`, `BASE`, `SLOW`, `CLOSE`, `Tween`, `stagger`, `spring`) | A new duration per panel |
 | Each element of a surface coming in (fade and rise, word by word) | `crates/terrane_ui/src/reveal.rs` (`Beat`, `words`) | A second fade loop |
 
-Known duplicates still in the tree (in `drift-baseline.txt`, to fold into the shared module later):
-`crates/orvale_game/src/menu/book.rs` `tooltip` (the Hearthbook hub tip) and `crates/terrane_app/src/hud/pack.rs` `bag_tooltip`. Read
-them before you add a third.
+The drift check still lists one painter in `drift-baseline.txt`: `crates/orvale_game/src/menu/book.rs` `tooltip` (the
+Hearthbook hub tip). It is built on the shared plate, `follow_pos` and `timed_reveal`; only its row layout is its own
+(audit, 11 Dec). Read it before you add another tooltip.
 
 ## Game data, items and icons
 
@@ -37,11 +40,20 @@ them before you add a third.
 | Armour model | `crates/orvale_core/src/armour_model.rs` | A second armour shape |
 | Model blocks (lantern and later) | `crates/terrane_core/src/model.rs`, see `memory/decisions/2026-12-07-model-blocks.md` | A special case in meshing |
 | Palette and colour constants | `crates/orvale_core/src/palette.rs`, `crates/terrane_core/src/color.rs` | Duplicate RGB values |
+| Pixel icon from the icon set (14 by 14, one colour, drop shadow) | `crates/orvale_core/src/glyphs.rs` `glyph(code)` drawn by `terrane_app::menu::sprite::draw_mono`; the stat's own icon is `Stat::icon()` in `stats.rs` | A second icon painter or a scaled-up smooth icon. Scale in whole points (`docs/game/ICONS_AND_TEXT.md`) |
+| Number in a menu or tooltip (counts, bar values, stat amounts) | `crates/terrane_app/src/menu/look.rs` `number_font` (Micro 5, whole-pixel size) | A random number size that blurs |
+| Text colour codes (`&a`, `&l`, `&r`) in tooltip text | `crates/orvale_core/src/chat_palette.rs` (16 colours) and `paint_tagged` in `crates/orvale_game/src/hud_tip.rs` | A hex colour typed into a tooltip |
+| Recipe (any craft, grid, book, viewer) | `crates/orvale_core/src/gameplay/recipe.rs` `all()`; families in `gameplay/recipe_sets.rs` | A second recipe list the book and grid can disagree on |
+| Container menu (chest, furnace, any new block menu) | `crates/orvale_core/src/containers/mod.rs` `Kind` and `Layout` | A new shift-click or slot rule per block |
+| Collection reward card (unlock card) | `crates/orvale_core/src/tier_card.rs` (timeline, queue) and `crates/orvale_game/src/tier_card.rs` (drawing) | A second timing list in the drawing |
+| Calendar events (festivals, market, moon) | `crates/orvale_core/src/calendar.rs` | A date rule written in the menu |
 
 ## Engine, world and tests
 
 | Need | Use | Prevents |
 | --- | --- | --- |
+| An arm move with wind-up, hit and recovery (swing, slash, slam, guard) | `terrane_core::moves` (`Move`, `Key`, `Ease`, `Chain`), game tables in `orvale_core::combat_moves`, played by `app/attack.rs` | A second hand-rolled swing curve like `anim::strike_curve` or `hand::strike_arc` |
+| Any particle: dust, sparks, break bits, trails, sword ability effects, later enchant and spell effects | `terrane_core::particles` (`Particle` builder, `Pool`, `Burst` with `Shape`, `Cue` and `Timeline` for effects keyed to a move's share); game recipes in `orvale_core::character_fx` and `orvale_core::sword_ability`; drawn by `actor::Frame::particles` (cubes, `streak` boxes, near-camera fade) | A second particle list, pool or draw loop |
 | Deterministic randomness | Hash of seed and world position (`crates/terrane_core/src/gen.rs`, `salt.rs`) | Generation that depends on load order |
 | A speed change that must not change the world | `cargo run --release -p orvale_core --bin digest` (`crates/orvale_core/src/bin/digest.rs`) | "Faster" that quietly changes terrain |
 | Biome registration | `docs/pitfalls/worldgen.md` (the four places); `crates/terrane_core/src/gencache.rs` `BIOMES` | A biome missing from the cache |

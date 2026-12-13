@@ -25,11 +25,23 @@ fn log(bark: [u8; 3], bark_dark: [u8; 3], rings: [u8; 3]) -> Art {
     Art::faces(P::Rings, P::Bark, P::Rings, bark, bark_dark, rings)
 }
 
+/// Knitted wool in `c`: a darker seam toward the blue-purple shade (never black) and pale fluff.
+fn wool(c: [u8; 3]) -> Art {
+    let f = |v: u8, k: f32, add: f32| (v as f32 * k + add).clamp(0.0, 255.0) as u8;
+    let seam = [f(c[0], 0.72, 4.0), f(c[1], 0.70, 4.0), f(c[2], 0.76, 14.0)];
+    let fluff = [f(c[0], 0.8, 52.0), f(c[1], 0.8, 50.0), f(c[2], 0.8, 44.0)];
+    Art::same(P::Wool, c, seam, fluff).seed(23)
+}
+
 /// The art for a block, by its name in `blocks::DEFS`. `color` is the block's table colour, used where the art keeps
 /// it (the biome greens, plants) and for anything this list does not name.
 pub fn art_for(name: &str, color: [u8; 3]) -> Art {
     // A slab is cut from its block and a fence is made of its plank: both wear that block's art.
     // A stair wears its material's art, as a slab does: `birch_plank_stair_south_top` is birch planks.
+    // Wool is knitted in its own colour: the seams lean into the blue-purple shade, the fluff lifts toward cream.
+    if blocks::WOOL_DEFS.iter().any(|d| d.name == name) {
+        return wool(color);
+    }
     if let Some(at) = name.find("_stair_") {
         return art_for(&name[..at], color);
     }
@@ -37,11 +49,16 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         .iter()
         .chain(blocks::TERRAIN_SLABS.iter())
         .chain(blocks::TERRAIN2_SLABS.iter())
+        .chain(blocks::POLISH_SLABS.iter())
         .find(|s| s.1 == name || s.2 == name)
     {
         return art_for(base, color);
     }
-    if let Some(&(plank, _)) = blocks::FENCES.iter().find(|f| f.1 == name) {
+    if let Some(&(plank, _)) = blocks::FENCES
+        .iter()
+        .chain(blocks::WALLS.iter())
+        .find(|f| f.1 == name)
+    {
         return art_for(plank, color);
     }
     // A stair wears its material's art, as its slab and fence do: the name starts with the base's name.
@@ -75,10 +92,23 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         "slate" => Art::same(P::Layers, [96, 102, 118], [118, 126, 146], [70, 72, 92]),
         // Diorite: salt-and-pepper speckle, light and dark grains. Calcite: pale, with faint veins.
         "diorite" => Art::same(P::Grain, [196, 192, 198], [60, 58, 70], [236, 234, 240]),
+        // Dressed stone: the polished rocks are smooth with only a faint vein; stone brick is grey courses in dark mortar.
+        "polished_andesite" => {
+            Art::same(P::Veined, [132, 130, 136], [118, 116, 124], [150, 150, 156]).seed(21)
+        }
+        "polished_granite" => {
+            Art::same(P::Veined, [186, 158, 152], [164, 134, 130], [208, 182, 174]).seed(22)
+        }
+        "polished_diorite" => {
+            Art::same(P::Veined, [208, 205, 210], [186, 182, 192], [228, 226, 230]).seed(23)
+        }
+        "stone_brick" => {
+            Art::same(P::Brick, [136, 138, 148], [90, 92, 106], [118, 120, 132]).seed(17)
+        }
         "calcite" => Art::same(P::Veined, [226, 220, 206], [206, 198, 184], [196, 186, 174]),
         // Tilled dirt: the same soil, turned. Dry is lighter and drier; wet is darker, the same grain.
         "tilled_dirt" => Art::same(P::Soil, [122, 92, 66], [94, 70, 50], [146, 112, 82]).seed(5),
-        "wet_tilled_dirt" => Art::same(P::Soil, [34, 18, 22], [22, 10, 14], [52, 30, 34]).seed(5),
+        "wet_tilled_dirt" => Art::same(P::Soil, [74, 50, 60], [58, 38, 50], [96, 68, 80]).seed(5),
         "path" => Art::same(P::Plaster, [150, 124, 100], [118, 96, 80], [176, 152, 126]).seed(3),
         "packed_earth" => {
             Art::same(P::Plaster, [128, 98, 76], [100, 76, 64], [150, 124, 100]).seed(7)
@@ -91,6 +121,8 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         "dark_stone" => Art::same(P::Rock, [102, 99, 110], [78, 76, 92], [128, 124, 132]).seed(11),
         "cobble" => Art::same(P::Cobble, [152, 149, 152], MORTAR, STONE_LIGHT).contrast(88),
         "mossy_cobble" => Art::same(P::MossyCobble, [142, 142, 140], MORTAR, MOSS),
+        // Moss: a soft mat of greens with darker hollows (the turf pattern on every face).
+        "moss_block" => Art::same(P::Turf, [100, 136, 72], [76, 108, 58], [132, 164, 86]).seed(41),
         "chiselled_stone" => Art::faces(
             P::Framed,
             P::Framed,
@@ -159,6 +191,8 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         "acacia_log" => log([128, 116, 106], [84, 74, 74], [208, 132, 84]),
         "willow_log" => log([98, 96, 70], [62, 62, 52], [196, 178, 120]),
         "palm_log" => log([140, 112, 80], [96, 74, 60], [226, 190, 122]),
+        // Cherry: dark plum bark (shade leans blue-purple, never black), pale rose heartwood on the cut ends.
+        "cherry_log" => log([100, 66, 84], [66, 44, 66], [226, 166, 158]),
         "spruce_plank" => {
             Art::same(P::Boards, [158, 124, 86], [104, 80, 58], [138, 106, 72]).seed(21)
         }
@@ -170,6 +204,9 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         }
         "willow_plank" => {
             Art::same(P::Boards, [190, 172, 116], [132, 118, 84], [172, 154, 100]).seed(29)
+        }
+        "cherry_plank" => {
+            Art::same(P::Boards, [238, 172, 156], [178, 110, 106], [224, 152, 140]).seed(33)
         }
         "palm_plank" => {
             Art::same(P::Boards, [222, 184, 114], [160, 124, 84], [204, 166, 98]).seed(31)
@@ -208,14 +245,53 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
 
         // Menu blocks.
         "chest" => Art::same(P::Framed, [176, 124, 72], [74, 62, 76], [204, 154, 96]),
+        // The furnace: arched mouth on every side (it has no front), a flue on top. Out, its fire is dark embers; lit, the
+        // same pattern shows bright fire and gives light (`furnace_lit`, swapped in by the app while it burns).
         "furnace" => Art::faces(
-            P::Framed,
-            P::Brick,
+            P::FurnaceTop,
+            P::Furnace,
             P::Rock,
             [124, 120, 128],
-            [82, 78, 92],
-            [100, 96, 108],
+            [64, 58, 80],
+            [92, 52, 54],
         ),
+        "furnace_lit" => Art::faces(
+            P::FurnaceTop,
+            P::Furnace,
+            P::Rock,
+            [124, 120, 128],
+            [64, 58, 80],
+            [255, 156, 58],
+        )
+        .glow(190),
+
+        // Station blocks (12 Dec 2026). The crafting table is a plank top with a framed grid and board sides; the anvil
+        // is dark iron with an ember-lit face; the enchanting table is rock under a glowing crystal top.
+        "crafting_table" => Art::faces(
+            P::Framed,
+            P::Workbench,
+            P::Boards,
+            [176, 128, 78],
+            [86, 60, 70],
+            [214, 166, 104],
+        ),
+        "anvil" | "anvil_z" => Art::faces(
+            P::Rock,
+            P::Framed,
+            P::Rock,
+            [124, 128, 154],
+            [66, 64, 92],
+            [236, 164, 100],
+        ),
+        "enchanting_table" => Art::faces(
+            P::Crystal,
+            P::Framed,
+            P::Rock,
+            [104, 74, 142],
+            [52, 40, 84],
+            [236, 168, 220],
+        )
+        .glow(60),
 
         // Light.
         "glow_stone" => {
@@ -273,11 +349,14 @@ pub const GALLERY: &[&str] = &[
     "acacia_log",
     "willow_log",
     "palm_log",
+    "cherry_log",
     "spruce_plank",
     "maple_plank",
     "acacia_plank",
     "willow_plank",
     "palm_plank",
+    "cherry_plank",
+    "moss_block",
     "coal_ore",
     "iron_ore",
     "gold_ore",
@@ -288,6 +367,10 @@ pub const GALLERY: &[&str] = &[
     "emerald_ore",
     "chest",
     "furnace",
+    "furnace_lit",
+    "crafting_table",
+    "anvil",
+    "enchanting_table",
     "brick",
     "dark_brick",
     "tile",
@@ -310,6 +393,10 @@ pub const GALLERY: &[&str] = &[
     "slate",
     "diorite",
     "calcite",
+    "polished_andesite",
+    "polished_granite",
+    "polished_diorite",
+    "stone_brick",
 ];
 
 /// Where the gallery stands: its north-west corner, high over open ground so nothing hides it.
@@ -360,6 +447,7 @@ pub fn terrain_lab_cells() -> Vec<([i32; 3], BlockId)> {
     for (i, &(base, bottom, top)) in blocks::TERRAIN_SLABS
         .iter()
         .chain(blocks::TERRAIN2_SLABS.iter())
+        .chain(blocks::POLISH_SLABS.iter())
         .enumerate()
     {
         let x = 1 + i as i32 * 3;
@@ -453,6 +541,23 @@ mod tests {
         // Shade is blue-purple, never black: the dark tones of the stone family have more blue than red or green.
         for c in [STONE, STONE_DARK, MORTAR] {
             assert!(c[2] > c[0] && c[2] > c[1], "{c:?}");
+        }
+    }
+
+    #[test]
+    fn no_block_colour_is_near_black() {
+        // Same floor as the item swatches (item_forge.rs): a colour's channels must sum to more than 90. Shade is
+        // blue-purple, never black, so a block tone darker than this is an outlier to lift, not a style.
+        for (i, d) in DEFS.iter().enumerate() {
+            let a = art(i as BlockId);
+            // Flat blocks keep their table colour (air, water, glass, plants): that is not block art to tune here.
+            if a.top == P::Flat && a.side == P::Flat && a.bottom == P::Flat {
+                continue;
+            }
+            for c in [a.base, a.accent, a.accent2] {
+                let sum: u32 = c.iter().map(|&v| v as u32).sum();
+                assert!(sum > 90, "{} has a near-black colour {c:?}", d.name);
+            }
         }
     }
 

@@ -29,6 +29,9 @@ pub enum Act {
     Save,
     /// Leave the game. The world is saved on the way out.
     Quit,
+    /// Close the menus and open the Pack on its book, where the game has set the page it should land on (a search
+    /// hit that names a book page, such as an item's recipes).
+    OpenBook,
 }
 
 /// Where the Pack lends the game room for its book (the second face of the Pack, beside Gear), for one frame.
@@ -53,6 +56,8 @@ pub enum BookAct {
     Options,
     /// Close the Pack (the book's Resume tile).
     Close,
+    /// Close the Pack and open the fullscreen world map (the book's Map tile).
+    Map,
 }
 
 /// A press on one of the HUD's bottom-right buttons: the world map, the hub, the Pack, or the pause menu.
@@ -96,14 +101,12 @@ pub trait Game {
         hud: &mut Hud,
         profile: &mut Self::Profile,
     ) -> BookAct;
-    /// Draw the creative window in the Pack's place (E in Creative mode). `open` is the Pack's open motion, 0 to 1.
-    /// The default draws nothing, so a game without a creative window needs no code here.
-    fn creative(&self, _ctx: &Context, _hud: &mut Hud, _profile: &mut Self::Profile, _open: f32) {}
-    /// Draw the creative tab strip in the Pack's gear face, in `rect` (Creative mode only). The default draws nothing.
-    fn creative_strip(
+    /// Draw the creative grid into its well of the Pack (Creative mode; see `BookFrame`, which it shares with the book).
+    /// The default draws nothing, so a game without a creative grid needs no code here.
+    fn creative(
         &self,
         _ctx: &Context,
-        _rect: egui::Rect,
+        _frame: BookFrame,
         _hud: &mut Hud,
         _profile: &mut Self::Profile,
     ) {
@@ -154,8 +157,85 @@ pub trait Game {
     /// A capture preset that sets the biome card by hand. Default: nothing.
     fn biome_preset(&mut self, _name: &str, _now: f32) {}
 
+    /// Draws the right-hand info sidebar in the chat's egui pass, in the column `column` (the minimap block's left and right and its bottom, so the sidebar lines up under it). `sky` is this frame's sky and weather. Only called while the HUD shows and the sidebar is on.
+    /// Default: nothing.
+    fn info_side_ui(
+        &self,
+        _ctx: &Context,
+        _profile: &Self::Profile,
+        _sky: &HudFeed,
+        _column: egui::Rect,
+        _now: f32,
+    ) {
+    }
+
+    /// A capture preset that poses the sidebar by hand (it shows made-up session gains). Default: nothing.
+    fn info_side_preset(&mut self, _name: &str) {}
+
     /// Draws the biome card under the season pill, in the chat's egui pass. Default: nothing.
     fn biome_card_ui(&self, _ctx: &Context, _now: f32) {}
+
+    /// One frame's aim for the block info panel: the block under the crosshair (its id and its base name), or None
+    /// when there is none or a menu, the Pack or the chat has the screen; and what the selected stack breaks with
+    /// (tool class and tier, 0 for bare hands). Default: nothing.
+    fn block_aimed(
+        &mut self,
+        _block: Option<(terrane_core::block::BlockId, &'static str)>,
+        _held: (terrane_core::registry::Tool, u8),
+        _now: f32,
+    ) {
+    }
+
+    /// A capture preset that poses the block info panel by hand. Default: nothing.
+    fn block_info_preset(&mut self, _name: &str, _now: f32) {}
+
+    /// Draws the block info panel at the top middle, in the chat's egui pass. Default: nothing.
+    fn block_info_ui(&self, _ctx: &Context, _now: f32) {}
+
+    /// A tier of a collection was claimed: `key` is the item, `tier` the tier reached. The game shows its unlock card.
+    /// Default: nothing.
+    fn tier_up(&mut self, _key: &str, _tier: u32, _now: f32) {}
+
+    /// A capture preset that sets the unlock card by hand. Default: nothing.
+    fn tier_card_preset(&mut self, _name: &str, _now: f32) {}
+
+    /// Draws the unlock card at the top middle, in the chat's egui pass. `hub_key` is the label of the book key,
+    /// shown as a hint. Default: nothing.
+    fn tier_card_ui(&self, _ctx: &Context, _now: f32, _hub_key: &str) {}
+
+    /// True while an unlock card is on screen and can be answered by a click or the book key.
+    fn tier_card_answerable(&self, _now: f32) -> bool {
+        false
+    }
+
+    /// Dismisses the unlock card. Returns true when there was one.
+    fn tier_card_dismiss(&mut self, _now: f32) -> bool {
+        false
+    }
+
+    /// Turns the open book to the page the unlock card names, the Collections. Default: nothing.
+    fn book_show_collections(&self) {}
+}
+
+/// What the window tells a HUD readout, one frame's worth: the season, how long until the sun crosses the horizon, the
+/// weather, and how far the respawn bed is. The window fills it from its clock and weather; a game draws what it likes from it (`Game::info_side_ui`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HudFeed {
+    /// The season, 0 to 3.
+    pub season: u32,
+    /// The sun is above the horizon.
+    pub sun_up: bool,
+    /// Real minutes until the sun next crosses the horizon (sets when it is up, rises when it is down). Infinite
+    /// while the clock is held.
+    pub turn_minutes: f32,
+    /// How hard it rains, 0 to 1.
+    pub rain: f32,
+    /// How hard it snows, 0 to 1.
+    pub snow: f32,
+    /// How much cloud covers the sky, 0 to 1.
+    pub overcast: f32,
+    /// Blocks from the player to the respawn bed, or None when no bed is set.
+    pub bed_blocks: Option<f32>,
 }
 
 /// The launch splash for one frame: how far it has faded out (1 is fully shown), how far the start has got
@@ -165,4 +245,6 @@ pub struct SplashLook {
     pub alpha: f32,
     pub progress: f32,
     pub status: &'static str,
+    /// How many of the launch steps in `app::splash::STEPS` have finished (0 to `STEPS.len()`).
+    pub steps: usize,
 }

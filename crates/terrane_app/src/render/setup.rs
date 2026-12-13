@@ -28,6 +28,7 @@ impl Gpu {
             .expect("No graphics adapter found. Orvale needs a GPU with Vulkan, Direct3D 12 or Metal, and an up-to-date driver.");
         startup::mark("adapter");
         startup::set_backend(&format!("{:?}", adapter.get_info().backend));
+        startup::set_adapter(&adapter.get_info().name);
         // Multi-draw is an optional feature. Ask for it only where the culler will use it.
         let cull_mode = gpu_cull::Mode::from_env();
         // Indirect draws also need a non-zero first instance, which carries the level of detail.
@@ -42,6 +43,12 @@ impl Gpu {
                 .features()
                 .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE);
         let gpu_cull = gpu_cull::use_gpu(cull_mode, indirect, adapter.get_info().backend);
+        if crate::leaf_index::enabled() {
+            eprintln!(
+                "indexed leaf quads on: {} draw path",
+                if gpu_cull { "GPU culler" } else { "CPU" }
+            );
+        }
         let timing =
             gpu_time::enabled(adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY));
         let mut features = if gpu_cull {
@@ -51,6 +58,8 @@ impl Gpu {
         };
         if timing {
             features |= wgpu::Features::TIMESTAMP_QUERY;
+            // Stamps inside the main pass split it into terrain, leaves, props and sky. Not on every adapter.
+            features |= adapter.features() & wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES;
         }
         let (device, queue) = adapter
             .request_device(
@@ -92,7 +101,9 @@ impl Gpu {
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("terrane"),
-            source: wgpu::ShaderSource::Wgsl(crate::with_atmosphere!("../shader.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                crate::with_atmosphere!("../shader.wgsl", "../rain.wgsl").into(),
+            ),
         });
         startup::mark("shader");
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
@@ -321,7 +332,7 @@ impl Gpu {
             outline,
             outline_halo,
             crack,
-            water,
+            mut water,
             actors,
             mut props,
             mut sea_props,
@@ -386,12 +397,13 @@ impl Gpu {
                     &pipeline_layout,
                     &shader,
                     &blend_targets,
-                    "snow",
-                    "vs_sky",
-                    "fs_snow",
+                    "weather",
+                    "vs_rain",
+                    "fs_rain",
                     &[],
                     false,
-                    wgpu::CompareFunction::Always,
+                    // The world in front hides the rain behind it; the rain writes no depth.
+                    wgpu::CompareFunction::LessEqual,
                     None,
                 );
                 startup::mark("snow_pipe");
@@ -445,8 +457,17 @@ impl Gpu {
                 layer
             });
             let water = s.spawn(|| {
-                let renderer =
-                    water::Renderer::new(&device, config.format, &layout, &shadow_layout);
+                let renderer = water::Renderer::new(
+                    &device,
+                    config.format,
+                    &layout,
+                    &shadow_layout,
+                    water::high_for(
+                        &std::env::var("TERRANE_WATER").unwrap_or_default(),
+                        can_copy,
+                    ),
+                    water::shafts_for(&std::env::var("TERRANE_WATER_SHAFTS").unwrap_or_default()),
+                );
                 startup::mark("water");
                 renderer
             });
@@ -506,8 +527,25 @@ impl Gpu {
             config.format,
             &layout,
             &std::env::var("TERRANE_GODRAYS").unwrap_or_default(),
+            crate::godrays::half_for(&std::env::var("TERRANE_GODRAYS_HALF").unwrap_or_default()),
+            crate::godrays::cover_for(
+                &std::env::var("TERRANE_GODRAYS_COVER").unwrap_or_else(|_| "1".into()),
+            ),
         );
-        godrays.set_depth(&device, &depth);
+        godrays.set_depth(&device, &depth, config.width, config.height);
+        water.resize(&device, &depth, config.width, config.height);
+        let sky_half =
+            crate::sky_half::enabled_for(&std::env::var("TERRANE_SKY_HALF").unwrap_or_default())
+                .then(|| {
+                    crate::sky_half::Pass::new(
+                        &device,
+                        config.format,
+                        &layout,
+                        &depth,
+                        config.width,
+                        config.height,
+                    )
+                });
         let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
         let ui = terrane_ui::Ui::new(&window, &device, config.format);
@@ -524,10 +562,12 @@ impl Gpu {
             config,
             depth,
             godrays,
+            sky_half,
             world_pipeline,
             leaf_pipeline,
             sky_pipeline,
             snow_pipeline,
+            weather_falling: false,
             globals,
             bind,
             shadow_view,
@@ -551,6 +591,7 @@ impl Gpu {
             ring,
             shadow_key: None,
             shadow_dirty: true,
+            shadow_light: None,
             rings: [[0.0; 4]; super::RING_SLOTS * 2],
             outline,
             outline_halo,

@@ -8,28 +8,20 @@ use orvale_core::buttons::Skill;
 use orvale_core::gameplay::item::Gear;
 use orvale_core::profile_page;
 use orvale_core::stats;
+use terrane_app::hud::pack;
 use terrane_app::menu::tooltip;
 
-/// The vertical gap between gear slots.
-const GEAR_ROW_GAP: f32 = 6.0;
-/// Gear slots are the Pack's slot size.
-const GEAR_S: f32 = 50.0;
-/// The Pack's gutter between the armour and the dwarf's frame; the equipment column touches the frame.
-const FRAME_GAP: f32 = 12.0;
-/// The dwarf's frame, the Pack's preview width.
-const FRAME_W: f32 = 112.0;
-/// How far the figure's cutout is inset from the frame, so the dwarf reads smaller than the frame.
-const FIGURE_INSET_X: f32 = 10.0;
-const FIGURE_INSET_Y: f32 = 30.0;
 /// The gap between skill slots.
 const SKILL_GAP: f32 = 8.0;
+/// The wider gap between the Misc tile and the 3 by 2 grid.
+const MISC_SEP: f32 = 20.0;
 /// The attribute grid's slot size and gap, the Hearthbook's own slot size.
 const ATTR_SLOT: f32 = 64.0;
 const ATTR_GAP: f32 = 14.0;
 /// The most columns the attribute grid shows, so a group reads as a block.
 const ATTR_COLS: usize = 5;
-/// A sharp label panel's height.
-const LABEL_H: f32 = 14.0;
+/// The Misc page's columns: it lists eleven stats, so six across makes two full rows.
+const MISC_COLS: usize = 6;
 
 /// The armour column, top to bottom: helmet, chestplate, leggings, boots.
 /// The six skill slots: General first, then the five skills.
@@ -74,27 +66,46 @@ pub(super) fn view(
         all_tip(ui.ctx(), head_geo.icon.right_bottom(), &cats);
     }
     let top = inner.top() + HEAD_H + 6.0;
-    let bottom = inner.bottom() - FOOT_H - 8.0;
-    let column_top = top + LABEL_H + 6.0;
-    // The page's parts rise in one after another, as every Hearthbook page does: the gear label, the gear, the frame,
-    // the skills label and skills, then the footer.
+    // The page's parts rise in one after another, as every Hearthbook page does: the gear titles, the gear, the
+    // frame, the skills title and skills, then the footer.
     let cas = Cascade::new(rp, 6, RISE);
-    // One row, balanced: armour, the dwarf's frame, then equipment, with the skills to the right. The Pack's own
-    // proportions: slots of its size, a gutter before the frame, and the equipment column touching the frame.
-    let slot = GEAR_S.min((bottom - column_top - 3.0 * GEAR_ROW_GAP) / 4.0);
-    let group_h = 4.0 * slot + 3.0 * GEAR_ROW_GAP;
+    // The gear block is the Pack's, piece for piece (Nate, 10 Dec): its slot size, row gap and frame, a gutter each
+    // side of the frame, the same blanks and titles, and the whole block centred top to bottom in the room.
+    // Where the book's well is shorter than the Pack's gear well, the whole block shrinks by one factor, so it keeps
+    // the Pack's proportions and stays clear of the footer.
+    // The footer's two buttons sit centred, so the block may run down beside them as long as it ends left of them.
     let gear_x = inner.left() + 16.0;
-    let frame_x = gear_x + slot + FRAME_GAP;
-    let trinket_x = frame_x + FRAME_W;
-    let group_w = trinket_x + slot - gear_x;
-    label_panel(
-        &faded(&p, cas.at(0)),
-        Rect::from_min_size(Pos2::new(gear_x, top), Vec2::new(group_w, LABEL_H)),
-        "GEAR",
+    // On this page the footer sits under the attributes (see below), so the gear block may run down to the page's
+    // foot and keeps the Pack's size wherever there is room.
+    let bottom = inner.bottom() - 8.0;
+    let k = ((bottom - top - pack::SECTION_TITLE_H) / pack::PREVIEW_H).clamp(0.6, 1.0);
+    let slot = pack::GEAR_SLOT * k;
+    let row_gap = pack::GAP * k;
+    let group_h = pack::PREVIEW_H * k;
+    let block_h = pack::SECTION_TITLE_H + group_h;
+    let title_top = top + ((bottom - top) - block_h).max(0.0) / 2.0;
+    let column_top = title_top + pack::SECTION_TITLE_H;
+    let frame_w = pack::PREVIEW_W * k;
+    let frame_x = gear_x + slot + pack::PREVIEW_GAP;
+    let trinket_x = frame_x + frame_w + pack::PREVIEW_GAP;
+    let titles = faded(&p, cas.at(0));
+    pack::section_title(
+        &titles,
+        Pos2::new(gear_x, title_top),
+        trinket_x - pack::PREVIEW_GAP - gear_x,
+        "Gear",
+        1.0,
+    );
+    pack::section_title(
+        &titles,
+        Pos2::new(trinket_x, title_top),
+        slot,
+        "Equipment",
+        1.0,
     );
     let gear_p = faded(&p, cas.at(1));
     for i in 0..4 {
-        let y = column_top + i as f32 * (slot + GEAR_ROW_GAP);
+        let y = column_top + i as f32 * (slot + row_gap);
         gear_slot(
             ui,
             &gear_p,
@@ -117,26 +128,49 @@ pub(super) fn view(
         );
     }
 
-    // The dwarf's frame: the same sharp frame as the Pack's cutout. The figure stands in a smaller cutout inside it,
-    // so the dwarf reads smaller than the frame.
-    let frame = Rect::from_min_size(Pos2::new(frame_x, column_top), Vec2::new(FRAME_W, group_h));
+    // The dwarf's frame: the Pack's cutout, with clear glass inside it (the Pack's window) and the dwarf filling it.
+    let frame = Rect::from_min_size(Pos2::new(frame_x, column_top), Vec2::new(frame_w, group_h));
+    if terrane_app::menu::liquid::on(ui.ctx()) && rp > 0.5 {
+        terrane_app::menu::liquid::window(ui.ctx(), frame);
+    }
     terrane_app::hud::pack::cutout_frame(&faded(&p, cas.at(2)), frame);
-    let figure = frame.shrink2(Vec2::new(FIGURE_INSET_X, FIGURE_INSET_Y));
+    let figure = frame;
+    let equipment_w = p
+        .layout_no_wrap(
+            "Equipment".to_string(),
+            terrane_app::hud::display(17.0),
+            egui::Color32::WHITE,
+        )
+        .size()
+        .x;
 
-    // The skills: a 3 by 2 grid to the right of the equipment, under an ATTRIBUTES label, centred in the group's height.
-    let region_left = trinket_x + slot + 16.0;
+    // The skills: a 3 by 2 grid under an ATTRIBUTES label, centred in the group's height. The Misc tile is not part of
+    // that grid: it sits in a column of its own to the grid's left, centred on the seam between the two rows, with a
+    // wider gap in between so it reads as a separate group (Nate, 11 Dec).
+    let region_left = (trinket_x + slot).max(trinket_x + equipment_w) + 32.0;
     let region_right = inner.right() - 16.0;
-    let skill_s = ((region_right - region_left - 2.0 * SKILL_GAP) / 3.0).clamp(36.0, 64.0);
-    let skills_w = skill_s * 3.0 + SKILL_GAP * 2.0;
-    let skills_x = region_left + ((region_right - region_left) - skills_w) / 2.0;
-    label_panel(
+    // The attributes stand above the footer, which is centred under them.
+    let skills_room = inner.bottom() - FOOT_H - 6.0 - column_top;
+    // Four slot columns in all: Misc, then the grid's three, with one separation gap between Misc and the grid.
+    let block_room = region_right - region_left;
+    let skill_s = ((block_room - MISC_SEP - 2.0 * SKILL_GAP) / 4.0)
+        .min((skills_room - SKILL_GAP) / 2.0)
+        .clamp(36.0, 64.0);
+    let grid_w = skill_s * 3.0 + SKILL_GAP * 2.0;
+    let block_w = skill_s + MISC_SEP + grid_w;
+    let block_x = region_left + ((block_room - block_w) / 2.0).max(0.0);
+    let misc_x = block_x;
+    let skills_x = block_x + skill_s + MISC_SEP;
+    pack::section_title(
         &faded(&p, cas.at(3)),
-        Rect::from_min_size(Pos2::new(skills_x, top), Vec2::new(skills_w, LABEL_H)),
-        "ATTRIBUTES",
+        Pos2::new(skills_x, title_top),
+        grid_w,
+        "Attributes",
+        1.0,
     );
     let skills_p = faded(&p, cas.at(3));
     let grid_h = 2.0 * skill_s + SKILL_GAP;
-    let skills_top = column_top + (group_h - grid_h) / 2.0;
+    let skills_top = column_top + ((skills_room - grid_h) / 2.0).max(0.0);
     for (i, (skill, key, name)) in SKILLS.iter().enumerate() {
         let (col, row) = (i % 3, i / 3);
         let at = Pos2::new(
@@ -150,9 +184,8 @@ pub(super) fn view(
             attribute_tip(
                 ui.ctx(),
                 r.right_top(),
-                *skill,
+                profile_page::skill_hue(*skill),
                 name,
-                level,
                 &tip_rows(*skill, profile),
             );
         }
@@ -168,8 +201,19 @@ pub(super) fn view(
             nav,
         );
     }
+    // Misc sits on the seam between the two rows: its centre is the midpoint of the gap between them.
+    let seam_y = skills_top + skill_s + SKILL_GAP / 2.0;
+    let misc_rect = Rect::from_min_size(
+        Pos2::new(misc_x, seam_y - skill_s / 2.0),
+        Vec2::splat(skill_s),
+    );
+    misc_slot(ui, &skills_p, misc_rect, profile, nav);
 
-    footer(ui, inner, BookPage::Main, nav, cas.at(5));
+    let foot = Rect::from_min_max(
+        Pos2::new(region_left, inner.top()),
+        Pos2::new(region_right, inner.bottom()),
+    );
+    footer(ui, foot, BookPage::Main, nav, cas.at(5));
     figure
 }
 
@@ -199,56 +243,32 @@ fn gear_slot(
         None,
         resp.hovered(),
     );
-}
-
-/// A sharp label panel with a caption, in the Hearthbook's shade and rule colours.
-fn label_panel(p: &Painter, rect: Rect, caption: &str) {
-    // A small caption over a thin rule: a heading, not a box, so it does not compete with the slots.
-    plate::text(
-        p,
-        Pos2::new(rect.left() + 2.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        caption,
-        display_font(10.0),
-        theme::EMBER,
-        1.0,
-    );
-    p.line_segment(
-        [
-            Pos2::new(rect.left(), rect.bottom()),
-            Pos2::new(rect.right(), rect.bottom()),
-        ],
-        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
-    );
+    if stack.is_none() {
+        pack::blank_slot(p, r, index);
+    }
 }
 
 /// One gear slot: a beveled face with the worn piece's art, or the slot's silhouette greyed when empty. Hovering a
 /// worn piece shows its name at the cursor.
-fn skill_slot(
-    ui: &mut Ui,
-    p: &Painter,
-    rect: Rect,
-    icon: &str,
-    name: &str,
-    skill: Skill,
-    level: u32,
-    profile: &Profile,
-    nav: &mut Nav,
-) {
-    let id = Id::unique(("pf_skill", name));
-    let (resp, hot, _on) = hover(ui, id, rect, false);
+/// One attribute slot's face: the raised tile in `accent`, its bevel and shine. The skill slots and the Misc slot both
+/// draw through it, so the two never drift apart. Returns the face the icon is centred in.
+fn slot_face(p: &Painter, rect: Rect, hot: f32, pressed: bool, gold: bool, accent: Rgb) -> Rect {
     let face = raised(
         p,
         rect,
         Look {
             hot,
-            press: resp.is_pointer_button_down_on(),
-            gold: hot > 0.0 || level > 0,
+            press: pressed,
+            gold,
             warm: false,
             locked: false,
+            ghost: false,
+            badge: None,
+            status: None,
             small: false,
             big: true,
-            accent: Some(profile_page::skill_hue(skill)),
+            accent: Some(accent),
+            rarity: None,
         },
     );
     // Bevel and shine: a bright gloss over the top half, a light inner edge and a dark inner edge. The gloss and the
@@ -276,6 +296,65 @@ fn skill_slot(
         ],
         Stroke::new(2.0_f32, col([20, 18, 40], 0.55)),
     );
+    face
+}
+
+/// The Misc tile: the same slot as a skill, with Speed's glyph in the centre. It opens the Misc subpage.
+fn misc_slot(ui: &mut Ui, p: &Painter, rect: Rect, profile: &Profile, nav: &mut Nav) {
+    let (resp, hot, _on) = hover(ui, Id::unique("pf_misc"), rect, false);
+    let face = slot_face(
+        p,
+        rect,
+        hot,
+        resp.is_pointer_button_down_on(),
+        hot > 0.0,
+        profile_page::misc_hue(),
+    );
+    // The glyph is 14 pixels; it fills about 60 percent of the slot, in whole pixels so its edges stay crisp.
+    let px = (rect.width() * 0.6 / 14.0).round().max(1.0);
+    let side = 14.0 * px;
+    terrane_app::menu::sprite::draw_mono(
+        p,
+        stats::Stat::Speed.icon(),
+        profile_page::misc_hue(),
+        face.center() - Vec2::splat(side / 2.0),
+        px,
+    );
+    if resp.clicked() {
+        nav.to = Some(BookPage::Misc);
+    }
+    if resp.hovered() {
+        let totals = stats::totals(profile);
+        let rows: Vec<(stats::Stat, String)> = stats::misc_stats()
+            .into_iter()
+            .map(|stat| (stat, stats::total_text(stat, totals.get(stat))))
+            .collect();
+        let at = Pos2::new(rect.right() + 8.0, rect.top());
+        attribute_tip(ui.ctx(), at, profile_page::misc_hue(), "Misc", &rows);
+    }
+}
+
+fn skill_slot(
+    ui: &mut Ui,
+    p: &Painter,
+    rect: Rect,
+    icon: &str,
+    name: &str,
+    skill: Skill,
+    level: u32,
+    profile: &Profile,
+    nav: &mut Nav,
+) {
+    let id = Id::unique(("pf_skill", name));
+    let (resp, hot, _on) = hover(ui, id, rect, false);
+    let face = slot_face(
+        p,
+        rect,
+        hot,
+        resp.is_pointer_button_down_on(),
+        hot > 0.0 || level > 0,
+        profile_page::skill_hue(skill),
+    );
     // The icon is centred in the slot, with no level label.
     let s = sprite_size(PX_BANNER);
     sprite(
@@ -292,7 +371,13 @@ fn skill_slot(
     if resp.hovered() {
         // The card sits beside the tile, not over it, so a click on the card cannot reach the tile and open Skills.
         let at = Pos2::new(rect.right() + 8.0, rect.top());
-        attribute_tip(ui.ctx(), at, skill, name, level, &tip_rows(skill, profile));
+        attribute_tip(
+            ui.ctx(),
+            at,
+            profile_page::skill_hue(skill),
+            name,
+            &tip_rows(skill, profile),
+        );
     }
 }
 
@@ -434,22 +519,14 @@ fn all_tip(ctx: &Context, at: Pos2, cats: &[(Skill, Vec<(stats::Stat, String)>)]
     }
 }
 
-/// The hover card for a skill: a header with the skill's mark, the level, then each attribute as a stat row (its
+/// The hover card for a skill: a header with the skill's mark, then each attribute as a stat row (its
 /// icon, its name in its colour, the value with a `+`), and a footer hint. It uses the shared tooltip toolkit and
 /// follows the pointer.
-fn attribute_tip(
-    ctx: &Context,
-    at: Pos2,
-    skill: Skill,
-    name: &str,
-    level: u32,
-    rows: &[(stats::Stat, String)],
-) {
+fn attribute_tip(ctx: &Context, at: Pos2, hue: Rgb, name: &str, rows: &[(stats::Stat, String)]) {
     const W: f32 = 268.0;
     const PAD: f32 = 14.0;
-    let hue = profile_page::skill_hue(skill);
     let inner_w = W - 2.0 * PAD;
-    let rows_top = PAD + 62.0;
+    let rows_top = PAD + 50.0;
     let rows_end = rows_top + rows.len() as f32 * tooltip::ROW_H;
     let hint_rule = rows_end + 6.0;
     let h = hint_rule + 34.0;
@@ -480,19 +557,10 @@ fn attribute_tip(
         plate::col(hue, 1.0),
         None,
     );
-    plate::text(
-        &p,
-        Pos2::new(left, rect.top() + PAD + 36.0),
-        Align2::LEFT_CENTER,
-        &format!("LEVEL {level}"),
-        display_font(10.5),
-        theme::STONE_LIGHT,
-        1.0,
-    );
     tooltip::rule(
         &p,
         left,
-        rect.top() + PAD + 52.0,
+        rect.top() + PAD + 40.0,
         inner_w,
         plate::col(hue, 0.5),
     );
@@ -545,25 +613,74 @@ pub(super) fn attrs_view(
     rp: f32,
     nav: &mut Nav,
 ) {
-    let p = ui.painter().clone();
     let (name, key) = SKILLS
         .iter()
         .find(|(s, _, _)| *s == skill)
         .map(|(_, key, name)| (*name, *key))
         .unwrap_or(("General", "skill_general"));
     let title = format!("{name} Attributes");
-    let _ = head(ui, inner, book, &title, false, &[], key, rp, None);
+    attrs_page(
+        ui,
+        inner,
+        book,
+        profile,
+        &title,
+        key,
+        &stats::page_stats(skill),
+        ATTR_COLS,
+        rp,
+        nav,
+    );
+}
+
+/// The Misc subpage: the same grid as a skill's attribute page, listing the Misc tile's stats.
+pub(super) fn misc_view(
+    ui: &mut Ui,
+    inner: Rect,
+    book: &Book,
+    profile: &Profile,
+    rp: f32,
+    nav: &mut Nav,
+) {
+    attrs_page(
+        ui,
+        inner,
+        book,
+        profile,
+        "Misc Attributes",
+        "skill_misc",
+        &stats::misc_stats(),
+        // Eleven stats: six across makes two rows, where five would make three and crowd the title.
+        MISC_COLS,
+        rp,
+        nav,
+    );
+}
+
+/// One attribute page: a header with `title` and the `key` icon, then the stats as a grid, then Back and Close.
+fn attrs_page(
+    ui: &mut Ui,
+    inner: Rect,
+    book: &Book,
+    profile: &Profile,
+    title: &str,
+    key: &str,
+    list: &[stats::Stat],
+    max_cols: usize,
+    rp: f32,
+    nav: &mut Nav,
+) {
+    let p = ui.painter().clone();
+    let _ = head(ui, inner, book, title, false, &[], key, rp, None);
 
     let top = inner.top() + HEAD_H + 6.0;
     let bottom = inner.bottom() - FOOT_H - 8.0;
-    let list = stats::page_stats(skill);
     let totals = stats::totals(profile);
-    let _ = skill;
 
     // The grid: up to four columns, in the registry's order, centred in the body.
     let width = inner.width() - 32.0;
     let fit = (((width + ATTR_GAP) / (ATTR_SLOT + ATTR_GAP)).floor() as usize).max(1);
-    let cols = fit.min(ATTR_COLS).min(list.len().max(1));
+    let cols = fit.min(max_cols).min(list.len().max(1));
     let rows = list.len().div_ceil(cols).max(1);
     let grid_w = cols as f32 * ATTR_SLOT + (cols as f32 - 1.0) * ATTR_GAP;
     let grid_h = rows as f32 * ATTR_SLOT + (rows as f32 - 1.0) * ATTR_GAP;
@@ -599,14 +716,18 @@ pub(super) fn attrs_view(
                 gold: hot > 0.0,
                 warm: false,
                 locked: false,
+                ghost: false,
+                badge: None,
+                status: None,
                 small: false,
                 big: false,
                 accent: Some(stats::colour(*stat)),
+                rarity: None,
             },
         );
-        // The stat's own 12 pixel icon, three points a pixel, centred in the slot.
-        let px = 3.0;
-        let s = 12.0 * px;
+        // The stat's own 14 pixel icon, two points a pixel, centred in the slot.
+        let px = 2.0;
+        let s = stat.icon().len() as f32 * px;
         terrane_app::menu::sprite::draw_mono(
             &slot_p,
             stat.icon(),
@@ -714,8 +835,11 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
         let label = match source {
             stats::Source::Base => "Base",
             stats::Source::Item => "Gear",
-            stats::Source::Reforge => "Reforge",
             stats::Source::Set => "Set bonus",
+            stats::Source::Talisman => "Talismans",
+            stats::Source::Companion => "Companion",
+            stats::Source::Reforge => "Reforge",
+            stats::Source::Enchant => "Enchants",
         };
         let c = plate::col(stats::source_colour(source), 1.0);
         let amount = vec![(stats::amount_text(stat, value), c)];

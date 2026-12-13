@@ -83,6 +83,25 @@ fn stack_width(screen: Rect) -> f32 {
     (screen.width() - 2.0 * EDGE).clamp(160.0, MAX_WIDTH)
 }
 
+/// Top edge of the vitals row (health, stamina, armour) that sits above the hotbar, in points.
+fn status_top(screen: Rect) -> f32 {
+    hud::hotbar_rect(screen).top() - hud::health::GAP - hud::health::PANEL_H
+}
+
+/// Where the lines' stack may rest its foot. When a full-width line could reach into the vitals row's side (the
+/// screen is too narrow to leave the room beside the hotbar), the whole stack stands on top of the row, so the
+/// lines keep one steady edge and never overlap it. `foot` is the wanted foot.
+fn line_foot(screen: Rect, foot: f32) -> f32 {
+    let bar = hud::hotbar_rect(screen);
+    let widest = (stack_width(screen) - 24.0).min(560.0) + 20.0;
+    let top = status_top(screen) - GAP;
+    if EDGE + widest > bar.left() - CLEAR && foot > top {
+        top
+    } else {
+        foot
+    }
+}
+
 /// Where the box rests. Beside the hotbar on the left when the screen has the room, so the two never share a point.
 /// On a narrow window, above the hotbar instead.
 fn rest_rect(screen: Rect) -> Rect {
@@ -96,7 +115,8 @@ fn rest_rect(screen: Rect) -> Rect {
         )
     } else {
         Rect::from_min_size(
-            Pos2::new(EDGE, bar.top() - CLEAR - BOX_H),
+            // Above the vitals row, which sits between the box and the hotbar.
+            Pos2::new(EDGE, status_top(screen) - CLEAR - BOX_H),
             Vec2::new(stack_width(screen), BOX_H),
         )
     }
@@ -168,13 +188,10 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
         let top_rel = first - cap - PAD_Y;
         let bottom_rel = last + PAD_Y;
         let plate_h = bottom_rel - top_rel;
-        let plate_rect = Rect::from_min_size(
-            Pos2::new(EDGE, y - plate_h),
-            Vec2::new(
-                10.0 + tag.size().x + TAG_GAP + text.size().x + 10.0,
-                plate_h,
-            ),
-        );
+        let plate_w = 10.0 + tag.size().x + TAG_GAP + text.size().x + 10.0;
+        let foot = line_foot(screen, y);
+        let plate_rect =
+            Rect::from_min_size(Pos2::new(EDGE, foot - plate_h), Vec2::new(plate_w, plate_h));
         if plate_rect.top() < screen.top() + EDGE {
             break;
         }
@@ -389,6 +406,28 @@ mod bench {
             assert!(
                 rest.width() >= 160.0 && rest.bottom() <= s.bottom(),
                 "{w}x{h}: the box {rest:?} is too small or off the screen"
+            );
+        }
+    }
+
+    #[test]
+    fn lines_and_box_clear_the_vitals_row_at_common_sizes() {
+        for (w, h) in SIZES {
+            let s = screen(w, h);
+            let top = status_top(s);
+            let bar = hud::hotbar_rect(s);
+            let rest = rest_rect(s);
+            // The box is beside the hotbar or above the vitals row.
+            assert!(
+                rest.right() <= bar.left() - CLEAR || rest.bottom() <= top - CLEAR,
+                "{w}x{h}: the box {rest:?} overlaps the vitals row"
+            );
+            // The stack lands clear of the row, or the screen leaves room beside the hotbar for the widest line.
+            let foot = line_foot(s, rest.top() - GAP);
+            let widest = (stack_width(s) - 24.0).min(560.0) + 20.0;
+            assert!(
+                EDGE + widest <= bar.left() - CLEAR || foot <= top - GAP + 0.01,
+                "{w}x{h}: the lines at foot {foot} overlap the vitals row (top {top})"
             );
         }
     }

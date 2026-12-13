@@ -74,6 +74,10 @@ const STEM: Rgb = [0x66, 0x44, 0x3A];
 const HONEY: Rgb = [0xE8, 0xB0, 0x3A];
 const PEARL: Rgb = [0xF2, 0xEE, 0xE6];
 const PEARL_SHADE: Rgb = [0xC9, 0xC4, 0xD6];
+const HIDE: Rgb = [0x94, 0x6C, 0x4E];
+const HIDE_LIGHT: Rgb = [0xAC, 0x84, 0x62];
+const ANTLER_BONE: Rgb = [0xE0, 0xD2, 0xB4];
+const ANTLER_DARK: Rgb = [0xA8, 0x98, 0x88];
 const WOOL: Rgb = [0xEE, 0xEA, 0xE0];
 const WOOL_SHADE: Rgb = [0xC8, 0xC2, 0xB6];
 const EMBER_HOT: Rgb = [0xF7, 0x8A, 0x3A];
@@ -96,11 +100,6 @@ fn boxed(c: [f32; 3], s: [f32; 3], rgb: Rgb) -> Piece {
     )
 }
 
-fn scale(c: Rgb, k: f32) -> Rgb {
-    let m = |v: u8| (v as f32 * k).round().clamp(0.0, 255.0) as u8;
-    [m(c[0]), m(c[1]), m(c[2])]
-}
-
 /// The sprite a plant block is drawn with, in the world when placed and as its item. Every cross-shaped block in
 /// `blocks::DEFS` has one (a test checks).
 pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
@@ -116,6 +115,15 @@ pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
         "pebble" => "pebbles",
         "rose" => "rose",
         "wheat" => "wheat",
+        "cherry_petals" => "petal_drift_1",
+        "cherry_petals_2" => "petal_drift_2",
+        "cherry_petals_3" => "petal_drift_3",
+        "cherry_petals_4" => "petal_drift_4",
+        "maple_leaf_litter" => "litter_drift_1",
+        "maple_leaf_litter_2" => "litter_drift_2",
+        "maple_leaf_litter_3" => "litter_drift_3",
+        "maple_leaf_litter_4" => "litter_drift_4",
+        "moss_carpet" => "moss_mat",
         "wheat_sprout" => "wheat_grow_0",
         "wheat_seedling" => "wheat_grow_1",
         "wheat_shoot" => "wheat_grow_2",
@@ -556,6 +564,38 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if crate::cactus::is_cactus(id) {
+        // A cactus item is the capped cactus, held upright like a plant.
+        return Look {
+            pieces: voxel_pieces(&crate::cactus::item_voxels(), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
+    if let Some((wood, _)) = crate::signs::sign_of(id) {
+        // A sign item is a standing sign, held upright.
+        return Look {
+            pieces: voxel_pieces(&crate::signs::item_voxels(wood), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
+    if let Some((wood, _)) = crate::trapdoors::trapdoor_of(id) {
+        // A trapdoor item is the shut board, shown from above like a slab, so it reads as a hatch and not as a picture.
+        return Look {
+            pieces: voxel_pieces(&crate::trapdoors::item_voxels(wood), crate::models::GRID),
+            form: Form::Block,
+            glow,
+        };
+    }
+    if let Some((c, _)) = crate::beds::bed_of(id) {
+        // A bed item is the whole bed, both halves end to end, shown from above like a block.
+        return Look {
+            pieces: voxel_pieces(&crate::beds::item_voxels(c), 32),
+            form: Form::Block,
+            glow,
+        };
+    }
     if crate::panes::is_pane(id) {
         // A pane is its post with an arm either side, held upright like a fence.
         return Look {
@@ -599,6 +639,8 @@ pub fn block_look(id: BlockId) -> Look {
 /// The model of an ingredient material that is not a block.
 fn material_look(key: &str) -> Option<Look> {
     Some(match key {
+        "orvale:iron_ingot" => ingot_look(3),
+        "orvale:gold_ingot" => small(forge::ingot(&forge::GOLD), GOLD),
         "orvale:sunbrass_ingot" => ingot_look(4),
         "orvale:azure_steel_ingot" => ingot_look(5),
         "orvale:glow_steel_ingot" => ingot_look(6),
@@ -656,6 +698,15 @@ fn material_look(key: &str) -> Option<Look> {
             ),
             [0x4C, 0xE0, 0x88],
         ),
+        "orvale:xp_bottle" => small(
+            forge::flask([
+                [0x2E, 0x9A, 0x62],
+                [0x5C, 0xD8, 0x8E],
+                [0x9C, 0xF6, 0xBC],
+                [0xE4, 0xFF, 0xEE],
+            ]),
+            [0x7F, 0xE3, 0xA0],
+        ),
         "orvale:redspark_dust" => small(
             forge::pile(
                 5,
@@ -695,24 +746,25 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Tool,
             glow: [0x3C, 0x8C, 0xBE],
         },
+        "orvale:arrow" => {
+            let head = crate::bow::arrow_def(key).map_or([0x9A, 0x96, 0xA8], |a| a.head);
+            Look {
+                pieces: forge::arrow(head),
+                form: Form::Tool,
+                glow: head,
+            }
+        }
+        "orvale:shears" => Look {
+            pieces: forge::shears(),
+            form: Form::Tool,
+            glow: IRON,
+        },
         "orvale:stick" => Look {
             pieces: forge::stick(),
             form: Form::Tool,
             glow: [0xA8, 0x7B, 0x4B],
         },
-        "orvale:wheat_seeds" => small(
-            forge::lump(
-                7,
-                [
-                    [0x8A, 0x62, 0x2E],
-                    [0xC8, 0xA0, 0x52],
-                    [0xE2, 0xC2, 0x78],
-                    [0xFA, 0xEC, 0xB4],
-                ],
-                None,
-            ),
-            [0xC8, 0xA0, 0x52],
-        ),
+        "orvale:wheat_seeds" => small(forge::seed_pouch(), [0xF2, 0xC2, 0x4A]),
         "orvale:fertilizer" => small(
             forge::lump(
                 11,
@@ -772,6 +824,39 @@ fn material_look(key: &str) -> Option<Look> {
                 glow: WOOL,
             }
         }
+        "orvale:hide" => small(
+            vec![
+                boxed([0.0, 0.0, 0.0], [0.62, 0.1, 0.5], HIDE),
+                boxed([0.0, 0.08, 0.0], [0.5, 0.06, 0.38], HIDE_LIGHT),
+                boxed([-0.3, -0.04, 0.2], [0.14, 0.1, 0.14], HIDE),
+                boxed([0.3, -0.04, -0.2], [0.14, 0.1, 0.14], HIDE),
+            ],
+            HIDE,
+        ),
+        // A rack of two beams in a V, each stepped outward with a tine or two, on a dark burr: wide enough to fill
+        // an icon like a block does.
+        "orvale:antler" => small(
+            vec![
+                boxed([0.0, -0.34, 0.0], [0.2, 0.1, 0.12], ANTLER_DARK),
+                boxed([-0.08, -0.22, 0.0], [0.12, 0.16, 0.1], ANTLER_DARK),
+                boxed([0.08, -0.22, 0.0], [0.12, 0.16, 0.1], ANTLER_DARK),
+                boxed([-0.16, -0.08, 0.0], [0.1, 0.16, 0.1], ANTLER_BONE),
+                boxed([-0.24, 0.08, 0.0], [0.1, 0.18, 0.1], ANTLER_BONE),
+                boxed([-0.3, 0.26, 0.0], [0.1, 0.18, 0.1], ANTLER_BONE),
+                boxed([-0.4, 0.14, 0.0], [0.14, 0.08, 0.08], ANTLER_BONE),
+                boxed([-0.14, 0.2, 0.0], [0.08, 0.2, 0.08], ANTLER_BONE),
+                boxed([0.16, -0.08, 0.0], [0.1, 0.16, 0.1], ANTLER_BONE),
+                boxed([0.24, 0.08, 0.0], [0.1, 0.18, 0.1], ANTLER_BONE),
+                boxed([0.3, 0.26, 0.0], [0.1, 0.18, 0.1], ANTLER_BONE),
+                boxed([0.4, 0.14, 0.0], [0.14, 0.08, 0.08], ANTLER_BONE),
+                boxed([0.14, 0.2, 0.0], [0.08, 0.2, 0.08], ANTLER_BONE),
+            ],
+            ANTLER_BONE,
+        ),
+        "orvale:raw_venison" => meat([0xB8, 0x54, 0x62], [0xE6, 0xD6, 0xC8], [0x8E, 0x3C, 0x50]),
+        "orvale:cooked_venison" => meat([0x9A, 0x62, 0x3E], [0xD8, 0xBE, 0x92], [0x6E, 0x42, 0x32]),
+        "orvale:raw_rabbit" => meat([0xE0, 0x8C, 0x8C], [0xF0, 0xE4, 0xD8], [0xB8, 0x66, 0x72]),
+        "orvale:cooked_rabbit" => meat([0xC8, 0x92, 0x58], [0xEC, 0xD4, 0xA4], [0x92, 0x62, 0x44]),
         "orvale:ember" => small(forge::ember(), EMBER_HOT),
         _ => return None,
     })
@@ -810,6 +895,20 @@ fn ingot_look(tier: u8) -> Look {
 }
 
 /// A small model held in the palm.
+/// A cut of meat: a thick slab with a bone knob at one end and a darker underside (`flesh`, `bone`, `shade`).
+fn meat(flesh: Rgb, bone: Rgb, shade: Rgb) -> Look {
+    small(
+        vec![
+            boxed([0.0, -0.06, 0.0], [0.5, 0.12, 0.34], shade),
+            boxed([0.0, 0.06, 0.0], [0.52, 0.16, 0.36], flesh),
+            boxed([0.02, 0.18, 0.02], [0.34, 0.06, 0.22], flesh),
+            boxed([-0.34, 0.04, 0.0], [0.2, 0.1, 0.1], bone),
+            boxed([-0.46, 0.04, 0.06], [0.08, 0.14, 0.14], bone),
+        ],
+        flesh,
+    )
+}
+
 fn small(pieces: Vec<Piece>, glow: Rgb) -> Look {
     Look {
         pieces,
@@ -880,6 +979,28 @@ pub fn of(stack: &Stack) -> Look {
                     glow: tier_metal(tier),
                 }
             }
+            Some(Layer::Accessory(_)) if crate::equipment_forge::look(gear.item).is_some() => {
+                crate::equipment_forge::look(gear.item).expect("checked by the guard")
+            }
+            Some(Layer::Companion) => crate::companion_forge::look(gear.item).unwrap_or(Look {
+                pieces: vec![boxed([0.0; 3], [0.3; 3], GOLD)],
+                form: Form::Small,
+                glow: GOLD,
+            }),
+            Some(Layer::Book) => crate::book_forge::look(gear),
+            Some(Layer::Bow) => {
+                let look = crate::bow::def(gear.item).map_or(crate::bow::OAK_BOW.look, |b| b.look);
+                Look {
+                    pieces: forge::bow(&look),
+                    form: Form::Tool,
+                    glow: look.wood,
+                }
+            }
+            Some(Layer::Talisman) => crate::talisman_forge::look(gear.item).unwrap_or(Look {
+                pieces: vec![boxed([0.0; 3], [0.3; 3], GOLD)],
+                form: Form::Small,
+                glow: GOLD,
+            }),
             Some(Layer::Armour(piece)) => {
                 let tier = set_tier(def_key(gear));
                 let slot = match piece {
@@ -940,8 +1061,6 @@ pub fn of(stack: &Stack) -> Look {
         },
     }
 }
-
-/// The pieces of one armour piece: each slot has its own shape, all in the plate colours of the breastplate.
 
 /// The model of a material key: its block if it is one, else its own shape.
 pub fn of_key(key: &str) -> Look {
@@ -1086,6 +1205,10 @@ mod tests {
             ("CRYSTAL", Pattern::Crystal),
             ("PLASTER", Pattern::Plaster),
             ("FIBRE", Pattern::Fibre),
+            ("WOOL", Pattern::Wool),
+            ("WORKBENCH", Pattern::Workbench),
+            ("FURNACE", Pattern::Furnace),
+            ("FURNACE_TOP", Pattern::FurnaceTop),
         ];
         for (name, pattern) in all {
             let line = format!("const P_{name}: u32 = {}u;", pattern as u8);
@@ -1135,6 +1258,14 @@ mod tests {
             "orvale:honeycomb",
             "orvale:pearl",
             "orvale:wool",
+            "orvale:hide",
+            "orvale:antler",
+            "orvale:raw_venison",
+            "orvale:cooked_venison",
+            "orvale:raw_rabbit",
+            "orvale:cooked_rabbit",
+            "orvale:shears",
+            "orvale:arrow",
             "orvale:ember",
             "stone",
             "grass",

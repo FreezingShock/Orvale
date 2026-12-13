@@ -6,6 +6,8 @@ use egui::{Color32, Painter, Pos2, Rect, Vec2};
 
 /// One sprite: twelve rows of twelve characters. `.` is clear; `color` says what each other character draws.
 pub type Grid = [&'static str; 12];
+/// One one-colour glyph of any size: rows of equal length, `X` main, `x` light, `d` shade, `.` clear. A `Grid` is one.
+pub type Mono = [&'static str];
 /// The colour of a sprite character, or None for clear.
 pub type Palette = fn(char) -> Option<Rgb>;
 
@@ -75,20 +77,52 @@ fn grey_of(c: Rgb) -> Rgb {
 /// Draws a one-colour glyph: `X` is `main`, `x` a light edge toward white, `d` a shade. Under it, the same glyph in a
 /// dark version of `main` sits one cell down and right: a hard 1 cell drop shadow. Every cell is a whole number of
 /// points at an integer `px`, with no outline and no smoothing, so the edges stay crisp.
-pub fn draw_mono(p: &Painter, s: &Grid, main: Rgb, at: Pos2, px: f32) {
+/// Draws `s` so the centre of its ink (the set pixels, not the whole 14 by 14 grid) sits on `centre`. A glyph whose
+/// art sits to one side of its grid (General's figure, Foraging's axe) then looks centred in its slot. The offset is
+/// in whole cells, so the pixels stay crisp; the one-cell drop shadow is not counted.
+pub fn draw_mono_centred(p: &Painter, s: &Mono, main: Rgb, centre: Pos2, px: f32) {
+    let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0usize, 0usize);
+    for (y, row) in s.iter().enumerate() {
+        for (x, ch) in row.bytes().enumerate() {
+            if ch != b'.' {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x);
+                y1 = y1.max(y);
+            }
+        }
+    }
+    if x0 > x1 || y0 > y1 {
+        return draw_mono(p, s, main, centre, px);
+    }
+    // Ink centre in cells from the grid's top left: the middle of the lit range, edges included.
+    let cx = (x0 + x1 + 1) as f32 / 2.0;
+    let cy = (y0 + y1 + 1) as f32 / 2.0;
+    let origin = centre - Vec2::new(cx * px, cy * px);
+    let origin = Pos2::new(origin.x.round(), origin.y.round());
+    draw_mono(p, s, main, origin, px);
+}
+
+pub fn draw_mono(p: &Painter, s: &Mono, main: Rgb, at: Pos2, px: f32) {
     let light = lerp(main, [255, 255, 255], 0.35);
     let shade = lerp(main, [0, 0, 0], 0.55);
     let ink = lerp(main, [0, 0, 0], 0.7);
-    let cell = |x: usize, y: usize, off: f32| {
-        Rect::from_min_size(
-            at + Vec2::new(x as f32 * px + off, y as f32 * px + off),
-            Vec2::splat(px),
-        )
+    // One mesh of plain quads, not a rect_filled per cell: egui's rectangle path drops a cell of one point or less,
+    // which erased the 28 pixel icons drawn at a point a pixel.
+    let mut mesh = egui::Mesh::default();
+    let mut cell = |x: usize, y: usize, off: f32, c: Rgb| {
+        mesh.add_colored_rect(
+            Rect::from_min_size(
+                at + Vec2::new(x as f32 * px + off, y as f32 * px + off),
+                Vec2::splat(px),
+            ),
+            col(c, 1.0),
+        );
     };
     for (y, row) in s.iter().enumerate() {
         for (x, ch) in row.bytes().enumerate() {
             if ch != b'.' {
-                p.rect_filled(cell(x, y, px), 0.0, col(ink, 1.0));
+                cell(x, y, px, ink);
             }
         }
     }
@@ -100,7 +134,65 @@ pub fn draw_mono(p: &Painter, s: &Grid, main: Rgb, at: Pos2, px: f32) {
                 b'd' => shade,
                 _ => continue,
             };
-            p.rect_filled(cell(x, y, 0.0), 0.0, col(c, 1.0));
+            cell(x, y, 0.0, c);
         }
     }
+    p.add(egui::Shape::mesh(mesh));
+}
+
+/// A soft colour halo centred on `centre`, fading smoothly to nothing at `radius`. It is a fan of rings of vertex
+/// colours, not a texture or a blur, so it costs one small mesh a frame. The alpha follows a quadratic falloff
+/// (`strength` at the centre, 0 at the edge) across four rings, so no ring edge shows. `strength` is 0 to 1.
+pub fn draw_glow(p: &Painter, centre: Pos2, radius: f32, main: Rgb, strength: f32) {
+    use egui::epaint::Vertex;
+    // egui meshes take premultiplied colours. `col` gives unmultiplied ones, which read as too bright and spread the
+    // colour over the whole tile. Premultiply here so the halo fades into the slot instead of tinting it.
+    let glow = |a: f32| {
+        let a = a.clamp(0.0, 1.0);
+        let k = |c: u8| (c as f32 * a).round() as u8;
+        Color32::from_rgba_premultiplied(
+            k(main[0]),
+            k(main[1]),
+            k(main[2]),
+            (a * 255.0).round() as u8,
+        )
+    };
+    const SEGS: usize = 40;
+    // Fraction of the radius and the share of `strength` at each ring, from the centre out. The alpha is (1 - t)^2.
+    const RINGS: [(f32, f32); 4] = [(0.25, 0.56), (0.5, 0.25), (0.75, 0.0625), (1.0, 0.0)];
+    let uv = Pos2::ZERO;
+    let mut mesh = egui::Mesh::default();
+    mesh.vertices.push(Vertex {
+        pos: centre,
+        uv,
+        color: glow(strength),
+    });
+    for (frac, a) in RINGS {
+        for i in 0..SEGS {
+            let t = i as f32 / SEGS as f32 * std::f32::consts::TAU;
+            let (s, c) = t.sin_cos();
+            mesh.vertices.push(Vertex {
+                pos: centre + Vec2::new(c, s) * (radius * frac),
+                uv,
+                color: glow(strength * a),
+            });
+        }
+    }
+    let ring = |r: usize, i: usize| 1 + (r * SEGS + i % SEGS) as u32;
+    for i in 0..SEGS {
+        mesh.indices
+            .extend_from_slice(&[0, ring(0, i), ring(0, i + 1)]);
+    }
+    for r in 0..RINGS.len() - 1 {
+        for i in 0..SEGS {
+            let (a0, a1, b0, b1) = (
+                ring(r, i),
+                ring(r, i + 1),
+                ring(r + 1, i),
+                ring(r + 1, i + 1),
+            );
+            mesh.indices.extend_from_slice(&[a0, b0, b1, a0, b1, a1]);
+        }
+    }
+    p.add(egui::Shape::mesh(mesh));
 }

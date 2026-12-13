@@ -6,6 +6,7 @@ use super::pause;
 use super::widgets::{self, Tone};
 use super::Menu;
 use egui::{Color32, Context, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2};
+use orvale_core::patch_notes;
 use orvale_core::theme;
 use orvale_core::updates::{self, Group, Icon, Prim};
 use terrane_ui::reveal::{self, Cascade, RISE};
@@ -119,17 +120,18 @@ fn patches(ui: &mut egui::Ui, group: &Group, accent: Color32) {
                 patch_accent(group),
             ));
         }
-        for commit in patch
-            .changes
-            .iter()
-            .filter(|c| updates::player_facing(&c.title))
-        {
+        let notes = patch_notes::bundled_static();
+        for (commit, line) in patch.changes.iter().flat_map(|c| {
+            patch_notes::lines(&c.title, &c.hash, notes)
+                .into_iter()
+                .map(move |l| (c, l))
+        }) {
             ui.horizontal_top(|ui| {
                 ui.label(RichText::new("•").size(theme::SIZE_BODY).color(accent));
                 ui.vertical(|ui| {
                     ui.add(
                         egui::Label::new(
-                            RichText::new(&commit.title)
+                            RichText::new(&line)
                                 .size(theme::SIZE_BODY)
                                 .color(color(theme::CREAM)),
                         )
