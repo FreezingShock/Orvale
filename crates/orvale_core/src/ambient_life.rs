@@ -133,6 +133,8 @@ enum Mood {
     Flee,
     /// A leaf on the ground.
     Landed,
+    /// A bird gliding in slow circles overhead (against the sky, where it is seen).
+    Glide,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -239,8 +241,8 @@ pub fn want(k: Kind, s: &Scene) -> f32 {
             sun * cover * (1.0 - 0.8 * (s.rain as u32 as f32)) * (0.4 + 0.6 * s.open.max(s.leaves))
         }
         Kind::Butterfly => {
-            let season = [1.0, 1.0, 0.3, 0.0][(s.season % 4) as usize];
-            day(s.hour, 8.0, 18.0) * season * shy
+            let season = [1.0, 1.0, 0.6, 0.0][(s.season % 4) as usize];
+            day(s.hour, 7.0, 18.0) * season * shy
         }
         Kind::Bird => {
             let season = [1.0, 1.0, 0.8, 0.45][(s.season % 4) as usize];
@@ -483,6 +485,12 @@ impl Life {
                 c.pos[1] = g.top;
                 c.rgb = BIRD[((w * BIRD.len() as f32) as usize).min(BIRD.len() - 1)];
                 c.timer = 1.0 + 3.0 * u; // until its next hop
+                                         // Four in ten glide overhead in slow circles instead of sitting.
+                if self.rnd(16) < 0.4 {
+                    c.mood = Mood::Glide;
+                    c.pos[1] = g.top + 3.5 + 4.0 * v;
+                    c.timer = 0.0;
+                }
             }
         }
         self.list.push(c);
@@ -632,6 +640,17 @@ impl Life {
 
     fn move_bird(&mut self, c: &mut Critter, s: &Scene) {
         let dt = s.dt;
+        if c.mood == Mood::Glide {
+            // Slow circles: the heading turns steadily (one way or the other by bird), the height eases to a cruise
+            // between 3.5 and 7.5 blocks over the ground, and it never lands. A runner does not bother it.
+            let turn = if c.phase.sin() > 0.0 { 0.55 } else { -0.55 };
+            c.heading += turn * dt;
+            c.pos[0] += c.heading.cos() * 2.6 * dt;
+            c.pos[2] += c.heading.sin() * 2.6 * dt;
+            let cruise = c.ground + 5.5 + 2.0 * (c.phase * 2.0 + self.clock * 0.25).sin();
+            c.pos[1] += (cruise - c.pos[1]).clamp(-1.0, 1.0) * dt * 0.8;
+            return;
+        }
         if c.mood == Mood::Calm {
             if let Some(away) = self.scare(c, s) {
                 c.mood = Mood::Flee;
@@ -866,7 +885,11 @@ fn bird_parts(out: &mut Pool, c: &Critter, t: f32, a: f32) {
         a,
         false,
     );
-    let ang = if flying {
+    let gliding = c.mood == Mood::Glide;
+    let ang = if gliding {
+        // A slow, shallow beat now and then, wings mostly out flat.
+        0.1 + 0.35 * (t * 4.0 + c.phase).sin().max(-0.3)
+    } else if flying {
         -0.5 + 1.6 * (t * 17.0 + c.phase).sin()
     } else {
         -1.15
@@ -1023,7 +1046,7 @@ mod tests {
         let near = l
             .list
             .iter()
-            .filter(|c| matches!(c.kind, Kind::Bird | Kind::Butterfly))
+            .filter(|c| matches!(c.kind, Kind::Bird | Kind::Butterfly) && c.mood != Mood::Glide)
             .filter(|c| (c.pos[0].powi(2) + c.pos[2].powi(2)).sqrt() < SCARE_RUN)
             .count();
         l.update(&s, &mut g);
@@ -1053,6 +1076,23 @@ mod tests {
         assert!(!l.jumped(s.eye));
         assert!(l.jumped([200.0, 62.0, 0.0]));
         assert!(l.is_empty());
+    }
+
+    #[test]
+    fn some_birds_glide_overhead_and_stay_up() {
+        let mut g = flat(Biome::Meadow);
+        let mut l = Life::new();
+        run(&mut l, &scene(12.0, 1), 25.0, &mut g);
+        let gliders: Vec<_> = l.list.iter().filter(|c| c.mood == Mood::Glide).collect();
+        assert!(
+            !gliders.is_empty(),
+            "no glider among {} birds",
+            l.count(Kind::Bird)
+        );
+        assert!(
+            gliders.iter().all(|c| c.pos[1] > 62.5),
+            "a glider came down"
+        );
     }
 
     #[test]
