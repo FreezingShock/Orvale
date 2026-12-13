@@ -1704,9 +1704,9 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), all.len());
         // 275 before the beds (the chest adds eight), then 16 colours x 8 shapes of bed (`beds::sprites`). The cherry
-        // wood adds 16 door halves and 9 fence shapes; the petal and litter drifts (4 stages each) and the moss mat 9.
+        // wood adds 16 door halves and 9 fence shapes; the petal and litter drifts (4 stages each) and the moss mat 9; the 15 stone walls 135 (9 pieces each).
         let beds = crate::blocks::BEDS.len() * terrane_core::bed::Bed::COUNT;
-        assert_eq!(all.len(), 275 + 16 + 9 + 9 + beds);
+        assert_eq!(all.len(), 275 + 16 + 9 + 9 + 135 + beds);
     }
 
     #[test]

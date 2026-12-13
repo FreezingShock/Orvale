@@ -661,8 +661,13 @@ impl Player {
         self.pos = eye;
         // Head bob: the eye rises and falls with each step, only on the ground and only as fast as the walk.
         // The landing dip settles back over a fraction of a second. Both are off with the head-bob setting.
-        self.land_dip *=
-            (-dt * if self.snappy { SNAPPY_LAND_DIP_DECAY } else { LAND_DIP_DECAY }).exp();
+        self.land_dip *= (-dt
+            * if self.snappy {
+                SNAPPY_LAND_DIP_DECAY
+            } else {
+                LAND_DIP_DECAY
+            })
+        .exp();
         let walking = if self.body.on_ground && !self.body.fly {
             speed.min(1.0)
         } else {

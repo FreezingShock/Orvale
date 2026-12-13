@@ -798,7 +798,9 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + BEDS.len() * 8
     + 1 // anvil_z
     + STATE_DEFS.len() // the container states
-    + NATURE_DEFS.len(); // the new leaves, ground carpets and moss, last of all
+    + NATURE_DEFS.len() // the new leaves, ground carpets and moss
+    + POLISH_DEFS.len() // polished stones and stone bricks
+    + WALLS.len(); // the stone walls, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -843,6 +845,13 @@ const fn base_def(name: &str) -> BlockDef {
     while i < TERRAIN2_DEFS.len() {
         if same_name(TERRAIN2_DEFS[i].name, name) {
             return TERRAIN2_DEFS[i];
+        }
+        i += 1;
+    }
+    let mut i = 0;
+    while i < POLISH_DEFS.len() {
+        if same_name(POLISH_DEFS[i].name, name) {
+            return POLISH_DEFS[i];
         }
         i += 1;
     }
@@ -1025,7 +1034,57 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         n += 1;
     }
+    let mut p = 0;
+    while p < POLISH_DEFS.len() {
+        out[at] = POLISH_DEFS[p];
+        at += 1;
+        p += 1;
+    }
+    let mut w = 0;
+    while w < WALLS.len() {
+        out[at] = wall_def(w);
+        at += 1;
+        w += 1;
+    }
     out
+}
+
+/// The dressed stones (Nate, 13 Dec 2026): the three polished rocks and stone bricks. They come before the walls, so no
+/// id above moves; each can be a wall's material.
+pub const POLISH_DEFS: [BlockDef; 4] = [
+    BlockDef::cube("polished_andesite", [132, 130, 136], 2.0, Material::Stone),
+    BlockDef::cube("polished_granite", [186, 158, 152], 2.0, Material::Stone),
+    BlockDef::cube("polished_diorite", [208, 205, 210], 2.0, Material::Stone),
+    BlockDef::cube("stone_brick", [134, 136, 146], 2.0, Material::Stone),
+];
+
+/// The stone walls, last of all: the block each is cut from (it gives the colour, the art and the hardness) and the
+/// wall's name. Like a fence, a wall is one block id; the post and arms it draws follow its neighbours (`carpentry`).
+pub const WALLS: [(&str, &str); 15] = [
+    ("cobble", "cobble_wall"),
+    ("mossy_cobble", "mossy_cobble_wall"),
+    ("stone", "stone_wall"),
+    ("dark_stone", "dark_stone_wall"),
+    ("granite", "granite_wall"),
+    ("andesite", "andesite_wall"),
+    ("slate", "slate_wall"),
+    ("diorite", "diorite_wall"),
+    ("calcite", "calcite_wall"),
+    ("sandstone", "sandstone_wall"),
+    ("brick", "brick_wall"),
+    ("stone_brick", "stone_brick_wall"),
+    ("polished_andesite", "polished_andesite_wall"),
+    ("polished_granite", "polished_granite_wall"),
+    ("polished_diorite", "polished_diorite_wall"),
+];
+
+const fn wall_def(w: usize) -> BlockDef {
+    BlockDef {
+        name: WALLS[w].1,
+        shape: Shape::Model,
+        solid: false,
+        ..base_def(WALLS[w].0)
+    }
 }
 
 /// The nature blocks, last of all: the leaves of the red maple and the cherry (leaf blocks the game marks as leaves for
@@ -1324,13 +1383,13 @@ mod tests {
     #[test]
     fn new_blocks_start_at_the_first_new_id_and_have_unique_names() {
         // The nature blocks (new leaves, ground carpets, moss) are last of all; the rest are counted from before them.
-        let end = DEFS.len() - NATURE_DEFS.len();
+        let end = DEFS.len() - NATURE_DEFS.len() - POLISH_DEFS.len() - WALLS.len();
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + WALLS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

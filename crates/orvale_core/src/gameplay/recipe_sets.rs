@@ -1,7 +1,7 @@
 //! Recipe families built from the block tables, the way modded games fill out a block set: every slab, stair and door
 //! the game registers gets its recipe, every slab turns back into its block, every plank makes sticks and a chest, and
 //! the wood tools take any log through `ANY_LOG` (their own entry in `data::ITEMS`), not through a family here.
-//! A new wood or stone added to `blocks::SLABS`, `STAIR_BASES`, `DOORS` or `FENCES` gets its recipes with no other
+//! A new wood or stone added to `blocks::SLABS`, `STAIR_BASES`, `DOORS`, `FENCES` or `WALLS` gets its recipes with no other
 //! change.
 //!
 //! A family recipe never replaces a hand-written one: a key already in `data::BLOCK_RECIPES` (the oak slab, say) is
@@ -10,7 +10,7 @@
 use super::item::Cost;
 use super::recipe::{Makes, Recipe};
 use crate::blocks::{self, DOORS, FENCES, FIRST_STAIR_ID, SLABS, STAIR_BASES, STAIR_STATES};
-use crate::blocks::{BEDS, TERRAIN2_SLABS, TERRAIN_SLABS};
+use crate::blocks::{BEDS, TERRAIN2_SLABS, TERRAIN_SLABS, WALLS};
 use crate::ids;
 use terrane_core::block::BlockId;
 
@@ -112,6 +112,38 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
                 count: 4,
             },
             ingredients: keep_costs(vec![(base, 6)]),
+        });
+    }
+    // Four of a rock make four polished; four stone make four stone bricks.
+    for (base, made) in [
+        ("andesite", "polished_andesite"),
+        ("granite", "polished_granite"),
+        ("diorite", "polished_diorite"),
+        ("stone", "stone_brick"),
+    ] {
+        push(Recipe {
+            key: made,
+            name: keep(title(made)),
+            makes: Makes::Items {
+                key: made,
+                count: 4,
+            },
+            ingredients: keep_costs(vec![(base, 4)]),
+        });
+    }
+    // Five blocks make six walls (five, so a wall is told apart from the stairs' six and the slabs' three).
+    for &(base, wall) in WALLS.iter() {
+        if ids::is_retired(base) {
+            continue;
+        }
+        push(Recipe {
+            key: wall,
+            name: keep(title(wall)),
+            makes: Makes::Items {
+                key: wall,
+                count: 6,
+            },
+            ingredients: keep_costs(vec![(base, 5)]),
         });
     }
     // Six planks and a stick make three doors. The stick keeps the door apart from the stairs' six planks.
