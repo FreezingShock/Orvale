@@ -104,7 +104,7 @@ const FOX_TIP: Rgb = [0xF2, 0xEC, 0xE0];
 const BONE_LIGHT: Rgb = [0xF2, 0xEA, 0xD2];
 const WOOL: Rgb = [0xEE, 0xEA, 0xE0];
 /// A folded bolt of cloth: cream weave, a shaded fold and a brass-thread stripe.
-const CLOTH: Rgb = [0xE6, 0xDC, 0xC8];
+const CLOTH_BOLT: Rgb = [0xE6, 0xDC, 0xC8];
 const CLOTH_FOLD: Rgb = [0xB8, 0xAC, 0xB4];
 const CLOTH_THREAD: Rgb = [0xD9, 0xA8, 0x4E];
 const WOOL_SHADE: Rgb = [0xC8, 0xC2, 0xB6];
@@ -906,12 +906,12 @@ fn material_look(key: &str) -> Option<Look> {
             vec![
                 // Three folded layers stacked, each a shade darker at its fold, with a thread stripe across the top.
                 boxed([0.0, -0.18, 0.0], [0.66, 0.12, 0.46], CLOTH_FOLD),
-                boxed([0.0, -0.06, 0.0], [0.62, 0.12, 0.44], CLOTH),
+                boxed([0.0, -0.06, 0.0], [0.62, 0.12, 0.44], CLOTH_BOLT),
                 boxed([0.0, 0.06, 0.0], [0.58, 0.12, 0.42], CLOTH_FOLD),
-                boxed([0.0, 0.17, 0.0], [0.54, 0.1, 0.4], CLOTH),
+                boxed([0.0, 0.17, 0.0], [0.54, 0.1, 0.4], CLOTH_BOLT),
                 boxed([0.0, 0.23, 0.0], [0.12, 0.03, 0.41], CLOTH_THREAD),
             ],
-            CLOTH,
+            CLOTH_BOLT,
         ),
         "orvale:hide" => small(
             vec![
