@@ -101,9 +101,11 @@ const MASK_REACH: f32 = 40.0;
 
 /// Blocks either side of a trail sample over which the terrain is averaged to make the trail's profile.
 const PROFILE_HALF: usize = 6;
-/// Steepest climb a trail's profile may take, in blocks of height per block along the trail. A trail climbs by a
-/// slab at each half block and by a full step where this allows, never up a wall.
-const PROFILE_GRADE: f32 = 0.25;
+/// Steepest climb a trail's profile may take, in blocks of height per block along the trail. 0.4 is a gentle
+/// staircase (a block of rise every 2.5 blocks); a trail climbs by a slab at each half block and by a full step where
+/// this allows, never up a wall. It was 0.25, which cut about half of the mountain trail once the profile followed
+/// the carved ground. 0.45 and up break the one-block adjacency rule (`tests/trail_profile.rs`).
+const PROFILE_GRADE: f32 = 0.4;
 /// How far the raw ground may sit from the profile before the trail is cut there. A bigger gap is a cliff or a bluff.
 const CUT_DEVIATION: f32 = 2.5;
 /// A run of walkable trail shorter than this many blocks is dropped, so a trail never stubs out on a slope.
