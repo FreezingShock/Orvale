@@ -34,3 +34,20 @@ the known lavapipe limit; 8 others passed). It reached 30 log points, no panic.
 `TERRANE_CHUNK_LOG`, `TERRANE_GPU_TIME=1`, run `target\release\terrane_app.exe 7`. Read: `os_private_mb` first vs last
 quarter at similar chunk counts (a creep above 100 MB is a leak candidate), frame-log p99 and max per round, `holes` from
 chunk log, report `particles` lines, FAIL lines from `wait_settled`.
+
+## PC result (12 Dec, orvale-test, raw logs in project files long-play-pc-2026-12-12.zip) and follow-up
+- Memory never came back: pool pages 1.0 to 2.5 GB holding 0.3 to 0.6 GB live. Cause: `trim` was off by default and only
+  frees a page with no chunk at all; chunks that stay scattered keep every page partly alive.
+  Fix in this PR: trim on by default, plus compaction (`Pool::maintain`): pages under 50% used are emptied into fuller
+  pages, 24 chunks per 0.5 s via GPU copies, chunks still revealing stay put. `TERRANE_POOL_COMPACT=0` / `TERRANE_POOL_TRIM=0` turn off.
+  Cloud check only (small pool, software renderer): 55 steps, no error, pool size within noise of the off run (530 vs 531 MB
+  final; run to run flight differs). The effect at PC scale and the picture are NOT verified: PC rerun must compare
+  `pool_gpu_mb` vs `pool_used_mb` and the frame holes counter, and shots before and after.
+- 172 ms hitch: not a streaming stall (recv_max under 51 ms, pump small). The three worst windows (172, 166, 135 ms) each
+  contain `span_menu_max` 59 to 98 ms and `span_chat_max` 93 to 150 ms, i.e. the Pack, map and Hearthbook opens of the
+  script's menu step. Chat span here is the whole HUD egui frame. Not fixed yet: needs a menu-only PC run with the frame
+  log (key E, M, E, repeated) to say which page costs it. Other spikes: span_water 17 to 31 ms, span_shadow 10 to 17 ms in
+  seed switch and teleport windows.
+- y 8 "fall-through": not a bug in the cloud reading. Third round runs on the third seed, whose column at x -19, z 4 only has a
+  meshed chunk at y 0 to 15 (chunk log) and spawn is elsewhere; the player was dropped from y 62 into sea
+  (sea level 47) and sank to the seabed. Not reproduced on seed 7. If a PC check wants certainty: log the block at the feet.

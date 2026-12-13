@@ -393,6 +393,7 @@ impl Gpu {
     /// Moves the pool on. `held` is true while the spawn is still loading, so a switch's reveal waits for it.
     pub(crate) fn advance_pool(&mut self, dt: f32, held: bool) {
         self.pool.advance_held(&self.queue, dt, held);
+        self.pool.maintain(&self.device, &self.queue);
     }
 
     /// Forget every chunk on screen, used when the seed changes.
