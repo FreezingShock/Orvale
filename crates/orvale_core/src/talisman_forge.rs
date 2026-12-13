@@ -607,9 +607,10 @@ pub fn sigil(family: SigilFamily, glyph: &[&str; 14], colour: Rgb, rank: u8) -> 
             for k in 0..i32::from(rank.clamp(1, 3)) {
                 for s in [-1, 1] {
                     for t in 0..(5 - k) {
-                        for z in 0..=1i32 {
-                            b.put([s * (10 + t), 1 + k * 3 + t / 2, z], rim);
-                            b.put([s * (10 + t), 2 + k * 3 + t / 2, z], rim);
+                        for z in -1..=1i32 {
+                            for dy in 0..=(2 - t.min(4) / 2).max(0) {
+                                b.put([s * (10 + t), 1 + k * 3 + t / 2 + dy, z], rim);
+                            }
                         }
                     }
                 }
@@ -633,10 +634,10 @@ pub fn sigil(family: SigilFamily, glyph: &[&str; 14], colour: Rgb, rank: u8) -> 
             for s in 0..4 {
                 let (ux, uy) = [(1, 0), (0, 1), (-1, 0), (0, -1)][s];
                 for t in 0..4i32 {
-                    let w = 2 - t / 2;
+                    let w = 2 - t / 2 + i32::from(t == 0);
                     for q in -w..=w {
                         let (x, y) = (ux * (11 + t) - uy * q, uy * (11 + t) + ux * q);
-                        for z in 0..=1i32 {
+                        for z in -1..=1i32 {
                             b.put([x, y, z], rim);
                         }
                     }
@@ -689,6 +690,7 @@ pub fn sigil(family: SigilFamily, glyph: &[&str; 14], colour: Rgb, rank: u8) -> 
                         let y = 1 + k * 2 + t / 4;
                         for z in -1..=1i32 {
                             b.put([s * (11 + t), y, z], Fill::Ramp(wing));
+                            b.put([s * (11 + t), y + 1, z], Fill::Ramp(wing));
                         }
                     }
                 }
@@ -736,7 +738,7 @@ pub fn sigil(family: SigilFamily, glyph: &[&str; 14], colour: Rgb, rank: u8) -> 
                 for t in 0..len {
                     let r = 10.0 + t as f32;
                     let (x, y) = ((r * a.cos()).round() as i32, (r * a.sin()).round() as i32);
-                    for z in 0..=1i32 {
+                    for z in -1..=1i32 {
                         b.put([x, y, z], rim);
                         if t < 3 {
                             b.put([x + 1, y, z], rim);
