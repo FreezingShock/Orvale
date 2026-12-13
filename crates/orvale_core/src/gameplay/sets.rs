@@ -23,7 +23,7 @@ pub struct ArmourSet {
     pub bonus: &'static [Effect],
 }
 
-/// Every set, tier 0 (wood, from #463) to tier 8.
+/// Every set, tier 0 (wood, from #463) to tier 8; leather is tier 1, made from hide.
 pub const SETS: &[ArmourSet] = &[
     ArmourSet {
         key: "wood",
@@ -33,6 +33,16 @@ pub const SETS: &[ArmourSet] = &[
         bonus: &[Effect::Flat {
             target: Target::PerfectChance,
             amount: 0.02,
+        }],
+    },
+    ArmourSet {
+        key: "leather",
+        name: "Leather",
+        tier: 1,
+        bonus_text: "+3% Forage speed",
+        bonus: &[Effect::Flat {
+            target: Target::Speed(Action::Forage),
+            amount: 0.03,
         }],
     },
     ArmourSet {
@@ -110,6 +120,7 @@ pub const SETS: &[ArmourSet] = &[
 /// Placeholder numbers for one armour piece: the flat amount a piece adds, by its set's tier. One table, so it is
 /// easy to tune once Nate has seen the screenshots. Wood (tier 0) has no piece stats yet.
 pub const PIECE_AMOUNT: &[(u8, f32)] = &[
+    (1, 0.005),
     (2, 0.01),
     (3, 0.02),
     (4, 0.03),

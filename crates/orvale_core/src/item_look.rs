@@ -16,6 +16,7 @@ use crate::blocks;
 use crate::gameplay::action::Action;
 use crate::gameplay::inventory::{item_block, Stack};
 use crate::gameplay::item::{Armour, Gear, Layer, Trinket};
+use crate::gameplay::weapons::Kind;
 use crate::item_forge as forge;
 use crate::sprites;
 use std::sync::OnceLock;
@@ -1065,8 +1066,12 @@ pub fn of(stack: &Stack) -> Look {
         Stack::Gear(gear) => match gear.def().map(|d| d.layer) {
             Some(Layer::Tool(action)) => {
                 let tier = gear.def().map_or(1, |d| d.tier);
+                let pieces = match (action, crate::gameplay::weapons::kind_of(def_key(gear))) {
+                    (Action::Fight, Kind::Spear) => forge::spear(tier),
+                    _ => tool_pieces(action, tier),
+                };
                 Look {
-                    pieces: tool_pieces(action, tier),
+                    pieces,
                     form: Form::Tool,
                     glow: if action == Action::Fight {
                         tier_metal(tier)
@@ -1107,6 +1112,8 @@ pub fn of(stack: &Stack) -> Look {
             }),
             Some(Layer::Armour(piece)) => {
                 let tier = set_tier(def_key(gear));
+                let leather = crate::gameplay::sets::set_of(def_key(gear))
+                    .is_some_and(|s| s.key == "leather");
                 let slot = match piece {
                     Armour::Helmet => 0,
                     Armour::Chestplate => 1,
@@ -1114,10 +1121,18 @@ pub fn of(stack: &Stack) -> Look {
                     Armour::Boots => 3,
                 };
                 Look {
-                    pieces: forge::armour(slot, tier),
+                    pieces: if leather {
+                        forge::leather_armour(slot)
+                    } else {
+                        forge::armour(slot, tier)
+                    },
                     // Flat and upright, so its front-on silhouette reads, as a plant's does.
                     form: Form::Plant,
-                    glow: tier_metal(tier),
+                    glow: if leather {
+                        forge::LEATHER.light
+                    } else {
+                        tier_metal(tier)
+                    },
                 }
             }
             Some(Layer::Accessory(Trinket::Belt)) => Look {
@@ -1389,6 +1404,12 @@ mod tests {
             "orvale:wood_chestplate",
             "orvale:wood_leggings",
             "orvale:wood_boots",
+            "orvale:leather_helmet",
+            "orvale:leather_chestplate",
+            "orvale:leather_leggings",
+            "orvale:leather_boots",
+            "orvale:hunters_spear",
+            "orvale:rime_spear",
             "orvale:twine_belt",
             "orvale:bark_gloves",
         ] {

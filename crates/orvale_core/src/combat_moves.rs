@@ -35,6 +35,8 @@ pub enum Class {
     /// An empty hand, a block, a material or anything without its own swing.
     Hand,
     Sword,
+    /// A spear: one long jab, whatever the stance.
+    Spear,
     Pick,
     Axe,
     Shovel,
@@ -72,6 +74,7 @@ pub fn moves(class: Class, stance: Stance) -> &'static [Move] {
         (Class::Sword, Stance::Air) => &SLAM,
         (Class::Sword, Stance::Slide) => &SLIDE_SWEEP,
         (Class::Sword, Stance::Crouch) => &CROUCH_STAB,
+        (Class::Spear, _) => &SPEAR_JAB,
         (Class::Pick, _) => &PICK,
         (Class::Axe, _) => &AXE,
         (Class::Shovel | Class::Hoe, _) => &SHOVEL,
@@ -93,6 +96,7 @@ pub fn named(name: &str) -> Option<(&'static [Move], &'static str)> {
         "axe" => (&AXE, "iron_axe"),
         "shovel" => (&SHOVEL, "iron_shovel"),
         "jab" => (&JAB, "cobble"),
+        "spear" => (&SPEAR_JAB, "iron_spear"),
         _ => return None,
     })
 }
@@ -886,6 +890,73 @@ pub static JAB: [Move; 2] = [
     },
 ];
 
+// ---- Spear jab -----------------------------------------------------------------------------------------------------
+
+/// The spear's jab: the hand draws back along the shaft, then the whole spear drives straight out, tip first, and
+/// comes back. On a figure the arm swings up level and the elbow straightens; in first person the spear slides
+/// forward along its own length (`view_pos` z) with the tip held on the crosshair, so the reach reads.
+const SPEAR_KEYS: [Key; 5] = [
+    START,
+    key(
+        0.3,
+        Ease::Out,
+        Beat {
+            arm: joint(0.85, 0.0, 0.15),
+            elbow: 1.0,
+            off: joint(0.4, 0.2, 0.0),
+            torso: joint(0.0, 0.0, -0.18),
+            lean: -0.05,
+            knees: 0.25,
+            wrist: 1.0,
+            view_pos: [0.02, -0.04, -0.3],
+            view_rot: [0.12, 0.0, 0.0],
+            ..REST
+        },
+    ),
+    key(
+        0.48,
+        Ease::In,
+        Beat {
+            arm: joint(1.4, 0.0, 0.05),
+            elbow: -0.2,
+            off: joint(0.55, 0.15, 0.0),
+            torso: joint(0.0, 0.0, 0.2),
+            lean: 0.18,
+            knees: 0.3,
+            wrist: 1.4,
+            view_pos: [-0.02, 0.05, 0.7],
+            view_rot: [-0.02, 0.0, 0.0],
+            ..REST
+        },
+    ),
+    key(
+        0.62,
+        Ease::Out,
+        Beat {
+            arm: joint(1.42, 0.0, 0.05),
+            elbow: -0.2,
+            off: joint(0.55, 0.15, 0.0),
+            torso: joint(0.0, 0.0, 0.22),
+            lean: 0.2,
+            knees: 0.3,
+            wrist: 1.42,
+            view_pos: [-0.02, 0.05, 0.74],
+            view_rot: [-0.02, 0.0, 0.0],
+            ..REST
+        },
+    ),
+    END,
+];
+
+/// One jab, then another a press later: a spear does not combo, but it stays quick.
+pub static SPEAR_JAB: [Move; 1] = [Move {
+    seconds: 0.42,
+    keys: &SPEAR_KEYS,
+    hit: (0.4, 0.62),
+    chain_from: 0.7,
+    hold_at: None,
+}];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -914,6 +985,7 @@ mod tests {
             ("axe", &AXE),
             ("shovel", &SHOVEL),
             ("jab", &JAB),
+            ("spear", &SPEAR_JAB),
         ]
     }
 
