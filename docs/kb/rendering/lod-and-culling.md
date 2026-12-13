@@ -66,6 +66,12 @@ Per frame: frustum (CPU or GPU) -> draw list per page -> multi-draw indirect. Fr
 
 - Level of detail: `select` gives about the same chunk count per ring, so cost grows with the area seen, not the distance.
 - Hysteresis (`Hold`) cuts rebuild storms when the camera hovers near a boundary.
+- Dive lead (`Motion::lead` in `worker.rs`, `TERRANE_RING_LEAD=off`): descending faster than 16 blocks/s, the rings
+  centre 1 s of the descent below the camera (at most 48 blocks), so a dive wants the fine ground below before it
+  arrives; `Hold::recenter` puts them back on the camera when it ends. Leading sideways or up was measured and dropped
+  (turns faced the coarse side; a climb coarsened the ground early). Chunks under an empty coarser chunk build last (`TERRANE_BLANK_LAST=off`).
+- Gliding the ring boxes in the shader (tried 13 Dec) did not lower the level switches: the coverage masks hand whole
+  chunks over when a box moves, so a slide of the blend band alone changes nothing.
 - Frustum culling: CPU planes test per chunk, or on the GPU with one compute pass per frame.
 - `TERRANE_CULL=off|cpu|frustum` (default `frustum`). Use `cpu` or `off` to measure the cull's own cost.
 - `TERRANE_SORT_OPAQUE=1|on`: nearest-first opaque draw order for early depth rejection. Off by default (#289). The

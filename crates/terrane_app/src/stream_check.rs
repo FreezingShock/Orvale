@@ -298,6 +298,11 @@ struct Check {
     front_holes: u32,
     front_lag: u32,
     front_base: u32,
+    /// Samples drawn at a different level than at the last check (a level switch the player can see).
+    switches: u32,
+    /// Switches where the new level's chunks were already there at the last check: the ring bounds moved (a ring pop),
+    /// not a chunk arriving.
+    ring_switches: u32,
     hidden_chunks: u32,
     queued: u32,
     upload_ms: f32,
@@ -391,6 +396,8 @@ struct Run<'a> {
     look: Option<[f32; 2]>,
     /// The camera at the last frame.
     eye: [f32; 3],
+    /// The level each ground sample showed at the last check, to count how many switch level at once (a pop).
+    prev_level: HashMap<(i32, i32), (u8, [bool; 8])>,
 }
 
 impl<'a> Run<'a> {
@@ -544,6 +551,16 @@ impl<'a> Run<'a> {
                     }
                 }
             }
+            if let Seen::Drawn(l) = seen {
+                if let Some((old, old_has)) = self.prev_level.insert((x, z), (l, has)) {
+                    if old != l {
+                        c.switches += 1;
+                        if old_has[l as usize] {
+                            c.ring_switches += 1;
+                        }
+                    }
+                }
+            }
             match seen {
                 Seen::Drawn(l) => {
                     if lagbase {
@@ -610,9 +627,18 @@ impl<'a> Run<'a> {
                 ideal_level(&bounds, [x as f32 + 0.5, h as f32 + 0.99, z as f32 + 0.5])
                     .unwrap_or((ideal, lagbase));
             let (seen, _) = self.screen.see(x, h, z, levels, &self.sel);
+            // The world's own rings (the last `Msg::Rings`) can sit a ring step away from this harness's, because the
+            // world moved them with the flight lead (`TERRANE_RING_LEAD`) and `Hold` keeps them until the camera moves.
+            // Ground right for those rings is not wrong.
+            let own = ideal_level(
+                &self.screen.rings,
+                [x as f32 + 0.5, h as f32 + 0.99, z as f32 + 0.5],
+            )
+            .map(|(l, _)| l);
             let bad = match seen {
-                Seen::Drawn(l) => !holes && lagbase && l > ideal,
-                _ => true,
+                Seen::Drawn(l) => !holes && lagbase && l > ideal && own.map_or(true, |o| l > o),
+                // Outside every one of the world's own rings: beyond its view edge, not a hole.
+                _ => self.screen.rings.is_empty() || own.is_some(),
             };
             if !bad {
                 continue;
@@ -935,7 +961,7 @@ fn summarize(name: &str, phase: &str, log: &PhaseLog) -> String {
     let fmax = f.last().copied().unwrap_or(0.0);
     let last = log.checks.last().copied().unwrap_or_default();
     format!(
-        "{name:9} {phase:6} holes mean {:5.2}% max {:5.1}% (hidden {:4.1}% bounds {:4.1}%) clear {:5.1}s{} | lag mean {:5.2}% (bounds {:4.1}%) max {:5.1}% clear {:5.1}s{} | end holes {} lag {} hidden {} | drops {} wanted-drops {} world-holes {} meshes {} (remeshes {}) | recv p99 {:.1} ms max {:.1} ms | front holes {:5.2}% lag {:5.2}%",
+        "{name:9} {phase:6} holes mean {:5.2}% max {:5.1}% (hidden {:4.1}% bounds {:4.1}%) clear {:5.1}s{} | lag mean {:5.2}% (bounds {:4.1}%) max {:5.1}% clear {:5.1}s{} | end holes {} lag {} hidden {} | drops {} wanted-drops {} world-holes {} meshes {} (remeshes {}) | recv p99 {:.1} ms max {:.1} ms | front holes {:5.2}% lag {:5.2}% | switches mean {:5.2}% max {:5.2}% per check (ring moves mean {:5.3}% max {:5.2}%)",
         mean(&hole),
         max(&hole),
         mean(&|c| pct(c.hidden_holes, c.samples)),
@@ -959,6 +985,10 @@ fn summarize(name: &str, phase: &str, log: &PhaseLog) -> String {
         fmax,
         front_hole,
         front_lag,
+        mean(&|c| pct(c.switches, c.samples)),
+        max(&|c| pct(c.switches, c.samples)),
+        mean(&|c| pct(c.ring_switches, c.samples)),
+        max(&|c| pct(c.ring_switches, c.samples)),
     )
 }
 
@@ -1027,6 +1057,7 @@ pub fn main(seed: u64, list: &str, view: (i32, u8), leaf: u8) -> i32 {
             hold_cam: [i32::MIN / 2; 3],
             sent_cam: [i32::MIN; 3],
             look: None,
+            prev_level: HashMap::new(),
             eye: [0.0; 3],
             clock: Instant::now(),
             last_seen: HashMap::new(),

@@ -127,7 +127,7 @@ Logs and probes (off unless set):
 | --- | --- | --- |
 | `TERRANE_CHUNK_LOG=<file>` | `pool.rs` | One line per chunk insert: pool clock, assemble window, reveal start and rise. |
 | `TERRANE_STREAM_LOG=1` | `worker.rs` | Every 2 s, the wait from a chunk being queued to its batch starting, and each hole an unload opens. |
-| `TERRANE_STREAM_CHECK=all\|<names>` | `stream_check.rs` | Windowless streaming check: world thread + real pool along scripted camera paths (spawn, stand, fly34, fly90, flyup, flydown, teleport, zigzag); prints holes, LOD lag, clear times, drops; writes `stream_check/` coverage maps and CSVs, then exits. `TERRANE_STREAM_VIEW=r,levels`, `TERRANE_STREAM_LEAF`, `TERRANE_STREAM_DEBUG=1` (prints hole samples mid-flight and a coverage-mask census after settling), `TERRANE_STREAM_AT=x,y,z` (start there). Use with `TERRANE_NO_GEN_CACHE=1` for a cold world. |
+| `TERRANE_STREAM_CHECK=all\|<names>` | `stream_check.rs` | Windowless streaming check: world thread + real pool along scripted camera paths (spawn, stand, fly34, fly90, flyup, flydown, teleport, zigzag); prints holes, LOD lag, clear times, drops, level switches per 0.1 s check (and how many are ring moves rather than chunk arrivals); writes `stream_check/` coverage maps and CSVs, then exits. `TERRANE_STREAM_VIEW=r,levels`, `TERRANE_STREAM_LEAF`, `TERRANE_STREAM_DEBUG=1` (prints hole samples mid-flight and a coverage-mask census after settling), `TERRANE_STREAM_AT=x,y,z` (start there). Use with `TERRANE_NO_GEN_CACHE=1` for a cold world. |
 | `TERRANE_LOAD_LOG=1` | `load_log.rs` | `load <event> t=<ms>ms` lines: when the near chunks, then every chunk in view, finished. |
 | `TERRANE_MEM_LOG=<file>` | `mem_log.rs` | Every 2 s: resident memory, world chunks and bytes, mesh queue, pool pages and GPU bytes (fringe buffers included), live bytes split into leaf share and per level of detail (`pool_leaf_mb`, `pool_lod_mb` lod0/1/2/3/4/5+), generator caches. |
 | `TERRANE_MAP_LOG` | `map/mod.rs` | Map feed lag (send to show). |
@@ -159,6 +159,8 @@ Perf and look A/B toggles:
 | `TERRANE_SPAWN_FILL=near` | `worker.rs` (`spawn_fill`) | coarse first | First view of a world builds nearest-first, ring by ring (the horizon stays empty until last), instead of like a teleport (`lod::teleport_order`). |
 | `TERRANE_PREP_GROUP=off` | `terrane_core/src/world.rs` (`prepare`) | on | Generation handed out chunk by chunk instead of one column stack per thread (stacked chunks then rebuild the same column set on several threads: +42% column work at 16 threads). |
 | `TERRANE_AHEAD=off` | `worker.rs` (`Motion`), `lod::urgency_order_ahead` | on | Build order ignores the direction of travel (ground ahead of a flight no longer builds first). |
+| `TERRANE_RING_LEAD=off` | `worker.rs` (`Motion::lead`) | on | Rings stay centred on the camera in a fast descent (above 16 blocks/s down they centre 1 s of the descent below it, at most 48 blocks, and recentre when it ends). |
+| `TERRANE_BLANK_LAST=off` | `worker.rs` (`blank_last`, `under_blank`) | on | After the first view, chunks under an empty coarser chunk (air, buried ground) no longer build after the rest; beyond 64 blocks of the camera only. |
 | `TERRANE_REVEAL_HOLD=on` | `pool.rs` | off | Old reveal: new ground waits up to 3 s for the front (`reveal_delay`, `last_start`) before it shows. |
 | `TERRANE_REPLAY_SKIP=off` | `pool.rs` | skip | Plays a reveal over ground already drawn. |
 | `TERRANE_SORT_OPAQUE=1` | `pool.rs` | off | Draws opaque chunks nearest first. Off because coplanar faces then flicker with draw order. |
