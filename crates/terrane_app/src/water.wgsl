@@ -625,18 +625,23 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     }
     // Falls v2 (TERRANE_FALLS_V2, wat.t.w = 2): an upright face is a falling sheet. Deeper and nearly opaque, with
     // thin pale streaks racing down sixteenth-block lanes, each lane its own speed and gap, faster lower down.
-    let sheet_on = wat.t.w > 1.5 && in.face != 2.0 && in.face != 3.0;
+    // A top seen from below its level with the eye in the air is the lip of a fall bent down toward the eye (the
+    // ramp slope): it takes the sheet look too, or it reads as a flat turquoise pane of glass (PC check, 13 Dec).
+    let under_top = in.face == 2.0 && eye.y < in.world.y && g.cam.w < 0.5;
+    let sheet_on = wat.t.w > 1.5 && ((in.face != 2.0 && in.face != 3.0) || under_top);
     var sheet_s = 0.0;
     if (sheet_on) {
         let tex = floor(face_in * 16.0) / 16.0;
         // Lanes sway sideways as the water drops (snapped to the texel grid), so streaks wriggle instead of ruling
         // straight lines down the block.
-        let across = tex.x + tex.z;
-        let sway = floor((sin(tex.y * 1.9 + t * 2.6 + across * 3.1) * 0.05 + sin(tex.y * 4.3 - t * 1.7) * 0.025) * 16.0) / 16.0;
+        // On a bent-down top the fall runs along the face toward the eye, not down y.
+        let ty = select(tex.y, tex.y - length(tex.xz - eye.xz) * 0.5, under_top);
+        let across = select(tex.x + tex.z, dot(tex.xz, normalize(vec2<f32>(-vd.z, vd.x) + vec2<f32>(1e-4, 0.0))), under_top);
+        let sway = floor((sin(ty * 1.9 + t * 2.6 + across * 3.1) * 0.05 + sin(ty * 4.3 - t * 1.7) * 0.025) * 16.0) / 16.0;
         let lane = floor((across + sway) * 16.0);
         let lh = hash3(vec3<f32>(lane, 0.0, 41.0));
         let lh2 = hash3(vec3<f32>(lane, 1.0, 43.0));
-        let ph = fract(tex.y * (0.22 + 0.2 * lh2) + t * (1.4 + 1.3 * lh) + lh * 7.0);
+        let ph = fract(ty * (0.22 + 0.2 * lh2) + t * (1.4 + 1.3 * lh) + lh * 7.0);
         let len = 0.10 + 0.22 * lh2;
         sheet_s = step(1.0 - len, ph) * mix(0.55, 1.0, (ph - (1.0 - len)) / len) * step(0.25, fract(lh * 5.3));
         sheet_s *= (1.0 - smoothstep(40.0, 80.0, surf_d)) * tex_fade;
