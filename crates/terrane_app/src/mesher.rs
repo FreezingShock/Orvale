@@ -24,8 +24,10 @@ const MIN_BATCH: usize = 32;
 /// Chunks per thread in one batch. Keeps every thread busy when the thread count grows.
 const PER_THREAD: usize = 8;
 
-/// Most threads the batch uses, unless `TERRANE_MESH_THREADS` says otherwise.
-const MAX_THREADS: usize = 16;
+/// Most threads the batch uses, unless `TERRANE_MESH_THREADS` says otherwise. Measured on the 24-thread PC (13 Dec
+/// 2026, view 12, a new world, generation grouped by column stack): 8 threads cleared the view in 9.9 s with a peak of
+/// 1,219 MB, 16 threads in 10.7 s with 2,076 MB. Generation stops scaling past 8 (parbench x4.9 at 8, x5.6 at 16).
+const MAX_THREADS: usize = 8;
 
 /// Chunks in one batch for `threads` threads: at least `MIN_BATCH`, and `PER_THREAD` for each thread.
 pub(crate) fn batch_size(threads: usize) -> usize {
