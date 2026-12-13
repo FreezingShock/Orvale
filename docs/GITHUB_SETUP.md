@@ -36,9 +36,9 @@ PR and auto-merge waits forever.
 - `cache-on-failure` is on, so a fix pushed after a red run reuses the dependencies it already built.
 - Merge queue is not available. GitHub offers it only for organization-owned repositories, and this one is
   owned by a user account. Instead, PRs must contain the latest `main` before they merge ("Require branches
-  to be up to date"), and `.github/workflows/update-open-prs.yml` keeps open auto-merge PRs current after each
-  merge. Decided 4 Dec 2026 after #283 and #286 each passed alone and broke `main` together. See
-  `docs/workflow/update-rule-setup.md`, for the setup.
+  to be up to date"). Decided 4 Dec 2026 after #283 and #286 each passed alone and broke `main` together.
+  `.github/workflows/update-open-prs.yml` (which kept open auto-merge PRs current) was removed in #796.
+  See `docs/workflow/update-rule-setup.md`, for the setup.
 
 ## Settings already on (set by Nathan, checked 30 Nov 2026)
 
