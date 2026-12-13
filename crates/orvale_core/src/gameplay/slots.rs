@@ -1658,7 +1658,12 @@ mod grid_tests {
             profile.inventory.get(10),
             Some(&Stack::Material { key: LOG, count: 4 })
         );
-        profile.talismans.set_capacity(0);
+        // Fill the bag; the Enchanting level gives it no more room.
+        while profile
+            .talismans
+            .insert(Gear::new("orvale:lucky_die"))
+            .is_ok()
+        {}
         profile
             .inventory
             .set_slot(11, Some(charm("orvale:lucky_die")));

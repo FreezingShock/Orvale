@@ -1354,6 +1354,22 @@ pub const ITEMS: &[ItemDef] = &[
     talisman("orvale:wind_plume", "Wind Plume", 2, &[]),
     talisman("orvale:gale_wing", "Gale Wing", 3, &[]),
     talisman(
+        "orvale:brass_compass",
+        "Brass Compass",
+        1,
+        &[("orvale:iron_ingot", 2), ("orvale:gem_dust", 1)],
+    ),
+    talisman("orvale:explorers_compass", "Explorer's Compass", 2, &[]),
+    talisman("orvale:star_compass", "Star Compass", 3, &[]),
+    talisman(
+        "orvale:copper_bell",
+        "Copper Bell",
+        1,
+        &[("orvale:iron_ingot", 3), ("orvale:gem_dust", 1)],
+    ),
+    talisman("orvale:silver_bell", "Silver Bell", 2, &[]),
+    talisman("orvale:dusk_bell", "Dusk Bell", 3, &[]),
+    talisman(
         "orvale:lucky_die",
         "Lucky Die",
         1,

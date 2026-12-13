@@ -1527,6 +1527,104 @@ pub fn die(rank: u8) -> Vec<Piece> {
     b.finish()
 }
 
+/// The Compass: a round case with a needle, red end north. Rank 1 is copper, 2 silver with glowing bearings, 3 gold with a
+/// glowing star at the pivot.
+pub fn compass(rank: u8) -> Vec<Piece> {
+    let mut b = Build::default();
+    let metal = match rank {
+        0 | 1 => COPPER,
+        2 => SILVER,
+        _ => GOLD,
+    };
+    for x in -10..=10i32 {
+        for y in -10..=10i32 {
+            let d = ((x * x + y * y) as f32).sqrt();
+            if d > 10.0 {
+                continue;
+            }
+            if d > 8.2 {
+                for z in -2..=2i32 {
+                    b.put([x, y, z], Fill::Ramp(metal));
+                }
+            } else {
+                for z in -1..=0i32 {
+                    b.put([x, y, z], Fill::Ramp(SLATE));
+                }
+            }
+        }
+    }
+    // Bearings at the four points, raised off the face.
+    for (x, y) in [(0, 7), (0, -7), (7, 0), (-7, 0)] {
+        let f = if rank >= 2 {
+            Fill::Glow([0xFF, 0xE0, 0x90])
+        } else {
+            Fill::Ramp(BONE)
+        };
+        b.put([x, y, 1], f);
+        b.put([x, y, 2], f);
+    }
+    // The needle: red north-east half, pale south-west half, standing off the face.
+    for t in 1..=6i32 {
+        for z in 1..=2i32 {
+            b.put([t, t, z], Fill::Flat([0xD8, 0x40, 0x3C]));
+            b.put([t - 1, t, z], Fill::Flat([0xD8, 0x40, 0x3C]));
+            b.put([-t, -t, z], Fill::Ramp(BONE));
+            b.put([-t + 1, -t, z], Fill::Ramp(BONE));
+        }
+    }
+    let pivot = if rank >= 3 {
+        Fill::Glow([0xFF, 0xF2, 0xC0])
+    } else {
+        Fill::Ramp(GOLD)
+    };
+    b.cube([-1, -1, 1], [0, 0, 3], pivot);
+    bail(&mut b, 0, 11, Fill::Ramp(metal));
+    b.finish()
+}
+
+/// The Warding Bell: a flared bell with a clapper. Rank 1 is copper, 2 silver, 3 gold with a glowing clapper and a
+/// glowing ring round the lip.
+pub fn bell(rank: u8) -> Vec<Piece> {
+    let mut b = Build::default();
+    let metal = match rank {
+        0 | 1 => COPPER,
+        2 => SILVER,
+        _ => GOLD,
+    };
+    for y in -8..=7i32 {
+        let t = (y + 8) as f32 / 15.0;
+        let r = 3.2 + 5.0 * (1.0 - t).powf(1.9);
+        for x in -9..=9i32 {
+            for z in -9..=9i32 {
+                let d = ((x * x + z * z) as f32).sqrt();
+                let shell = d <= r && (d > r - 2.0 || y >= 6);
+                if shell {
+                    let lip = y <= -7;
+                    b.put([x, y, z], Fill::Ramp(if lip { GOLD } else { metal }));
+                }
+            }
+        }
+    }
+    if rank >= 3 {
+        b.ring_xz([0.0, 0.0], -7, 8.6, 1.0, Fill::Glow([0xFF, 0xE0, 0x90]));
+    }
+    // The clapper hangs inside, its tip just below the lip.
+    for y in -9..=-4i32 {
+        b.put([0, y, 0], Fill::Ramp(IRON_DARK));
+    }
+    b.cube(
+        [-1, -10, -1],
+        [0, -9, 0],
+        if rank >= 3 {
+            Fill::Glow([0xFF, 0xE0, 0x90])
+        } else {
+            Fill::Ramp(IRON_DARK)
+        },
+    );
+    bail(&mut b, 0, 8, Fill::Ramp(metal));
+    b.finish()
+}
+
 /// The Seer's Eye: a glass orb with a glowing iris, held in gold claws on a short stem. Rank 2 adds a ring of
 /// stars.
 pub fn eye(rank: u8) -> Vec<Piece> {
@@ -1725,6 +1823,8 @@ pub fn look(key: &str) -> Option<Look> {
         Model::Seedling => (seedling(), Form::Small),
         Model::Spyglass => (spyglass(r), Form::Small),
         Model::Shard => (shard(r), Form::Plant),
+        Model::Compass => (compass(r), Form::Plant),
+        Model::Bell => (bell(r), Form::Small),
         Model::Sigil(stat) => (
             sigil(
                 SigilFamily::of(stat),
