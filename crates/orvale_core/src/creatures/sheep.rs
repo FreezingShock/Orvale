@@ -37,7 +37,8 @@ pub(super) fn think(
     let nerve = d.skittish * (0.7 + 0.3 * ((c.id * 37) % 10) as f32 / 10.0);
     if nerve > 0.0 && player_dist < nerve && !matches!(c.mind, Mind::Flee { .. }) {
         c.mind = Mind::Flee {
-            t: 2.5 + c.roll() * 1.5,
+            // A fox runs the longest: it keeps going well after the player is out of sight.
+            t: 2.5 + c.roll() * 1.5 + if c.kind == Kind::Fox { 3.0 } else { 0.0 },
             from: [s.player[0], s.player[2]],
         };
     }

@@ -2967,11 +2967,13 @@ impl App {
             ];
             // `mob_fox`: foxes standing, bounding, hurt and fallen, with a hare for scale.
             let foxes: &[(Kind, f32, f32, f32, bool, f32)] = &[
-                (Kind::Fox, -2.6, 0.0, 0.0, false, 0.0),
-                (Kind::Fox, -1.0, 0.0, 0.0, true, 0.0),
-                (Kind::Hare, 0.2, 0.0, 0.0, false, 0.0),
-                (Kind::Fox, 1.4, 0.7, 0.0, false, 0.0),
-                (Kind::Fox, 3.0, 0.0, 0.0, false, 0.6),
+                (Kind::Fox, -3.4, 0.0, 0.0, false, 0.0),
+                (Kind::Fox, -2.0, 0.0, 0.0, true, 0.0),
+                (Kind::Hare, -0.6, 0.0, 0.0, false, 0.0),
+                (Kind::Fox, 0.8, 0.0, 0.0, false, 0.0),
+                (Kind::Fox, 2.2, 0.0, 0.0, true, 0.0),
+                (Kind::Fox, 3.6, 0.7, 0.0, false, 0.0),
+                (Kind::Fox, 5.0, 0.0, 0.0, false, 0.6),
             ];
             let scene: &[(Kind, f32, f32, f32, bool, f32)] = if name == "mob_fox" {
                 foxes
@@ -2989,7 +2991,13 @@ impl App {
             };
             for &(kind, across, hurt, shot, fleeing, dying) in scene {
                 let feet = floor_of(&self.collision, eye + fwd * 7.0 + right * across);
-                if let Some(id) = self.creatures.summon(kind, feet.to_array(), Fleece::Cream) {
+                // In `mob_fox` the foxes from the middle on are the grey kind.
+                let fleece = if kind == Kind::Fox && across > 0.0 {
+                    Fleece::Grey
+                } else {
+                    Fleece::Cream
+                };
+                if let Some(id) = self.creatures.summon(kind, feet.to_array(), fleece) {
                     let alert = shot > 0.0;
                     self.creatures
                         .pose_hostile_for_capture(id, facing(0.5), alert, 0.0, 0.0);

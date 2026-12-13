@@ -214,9 +214,9 @@ const FOX: Def = Def {
     half: 0.2,
     height: 0.6,
     walk: 1.4,
-    run: 5.8,
+    run: 6.6,
     xp: 2,
-    skittish: 10.0,
+    skittish: 15.0,
     hit_half: 0.5,
     hit_height: 0.95,
 };
@@ -407,9 +407,14 @@ impl Creature {
         if self.kind.hostile() {
             return LookKey::of(self.kind);
         }
+        // A fox is red (Cream) or grey (Grey); any other fleece means red.
+        let fleece = match self.kind {
+            Kind::Fox if self.fleece != Fleece::Grey => Fleece::Cream,
+            _ => self.fleece,
+        };
         LookKey {
             kind: self.kind,
-            fleece: self.fleece,
+            fleece,
             shorn: self.shorn,
         }
     }
@@ -1125,7 +1130,11 @@ impl Creatures {
                 id,
                 kind,
                 [fx, t as f32 + 1.0, fz],
-                spawn::fleece(slot, i),
+                if kind == Kind::Fox {
+                    fox_coat(slot, biome)
+                } else {
+                    spawn::fleece(slot, i)
+                },
                 self.seed ^ slot.salt,
             );
             c.herd = Some(slot.cell);
@@ -1740,6 +1749,19 @@ fn fox_share(biome: Biome) -> u32 {
         Biome::Highland => 20,
         Biome::Steppe => 10,
         _ => 0,
+    }
+}
+
+/// A fox herd's coat: grey in the high and dry country, mostly red in the woods; the whole herd matches.
+fn fox_coat(slot: &spawn::Slot, biome: Biome) -> Fleece {
+    let grey = match biome {
+        Biome::Highland | Biome::Steppe => 70,
+        _ => 25,
+    };
+    if ((spawn::mix(slot.salt ^ 0x009E_F0C5) % 100) as u32) < grey {
+        Fleece::Grey
+    } else {
+        Fleece::Cream
     }
 }
 

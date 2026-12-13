@@ -48,7 +48,13 @@ impl LookKey {
         out.push(LookKey::of(Kind::Skeleton));
         out.push(LookKey::of(Kind::Hare));
         out.push(LookKey::of(Kind::Deer));
-        out.push(LookKey::of(Kind::Fox));
+        for fleece in [Fleece::Cream, Fleece::Grey] {
+            out.push(LookKey {
+                kind: Kind::Fox,
+                fleece,
+                shorn: false,
+            });
+        }
         out
     }
 
@@ -65,7 +71,8 @@ impl LookKey {
             Kind::Skeleton => sheep + 1,
             Kind::Hare => sheep + 2,
             Kind::Deer => sheep + 3,
-            Kind::Fox => sheep + 4,
+            // Two foxes: the red one (Cream) and the grey one (Grey).
+            Kind::Fox => sheep + 4 + (self.fleece == Fleece::Grey) as usize,
         }
     }
 }
@@ -149,7 +156,7 @@ pub fn rig(key: LookKey) -> Rig {
         Kind::Skeleton => super::humanoid::skeleton(),
         Kind::Hare => hare(),
         Kind::Deer => deer(),
-        Kind::Fox => fox(),
+        Kind::Fox => fox(key.fleece == Fleece::Grey),
     }
 }
 
@@ -341,6 +348,14 @@ const FOX_COAT: [[u8; 3]; 4] = [
     [0xB0, 0x58, 0x32],
     [0xF0, 0xE4, 0xCC],
 ];
+/// The grey fox: ash and lilac, with rust on the legs.
+const GREY_FOX_COAT: [[u8; 3]; 4] = [
+    [0x92, 0x8C, 0x9C],
+    [0xA6, 0xA0, 0xB2],
+    [0x78, 0x72, 0x88],
+    [0xF0, 0xE4, 0xCC],
+];
+const GREY_FOX_RUST: [u8; 3] = [0xB8, 0x6A, 0x48];
 /// A fox's dark stockings and ear tips: a warm, blue-purple brown, never black.
 const FOX_SOCK: [u8; 3] = [0x4E, 0x3A, 0x48];
 const ANTLER: [u8; 3] = [0xE0, 0xD2, 0xB4];
@@ -493,8 +508,14 @@ fn hare() -> Rig {
 
 /// A fox on a 0.07 voxel: about 0.9 blocks nose to rump and 1.4 with the brush, 0.45 to the back: a lean russet body,
 /// dark stockings, a pointed face with cream cheeks, tall dark-tipped ears and a thick tail with a white tip.
-fn fox() -> Rig {
-    let t = &FOX_COAT;
+fn fox(grey: bool) -> Rig {
+    let t = if grey { &GREY_FOX_COAT } else { &FOX_COAT };
+    // The grey fox keeps rust on its legs and ear backs and a dark brush tip; the red one has dark stockings.
+    let (sock, tip) = if grey {
+        (GREY_FOX_RUST, FOX_SOCK)
+    } else {
+        (FOX_SOCK, TAIL_WHITE)
+    };
     let mut body = Vec::new();
     rounded(&mut body, (-2, 2), (3, 7), (-4, 2), |x, y, z| {
         coat_at(t, x, y, z, 3, 0xF0C1)
@@ -503,7 +524,7 @@ fn fox() -> Rig {
     rounded(&mut body, (-1, 1), (4, 7), (-8, -5), |x, y, z| {
         coat_at(t, x, y, z, 0, 0xF0C2)
     });
-    rounded(&mut body, (-1, 1), (3, 6), (-11, -9), |_, _, _| TAIL_WHITE);
+    rounded(&mut body, (-1, 1), (3, 6), (-11, -9), |_, _, _| tip);
     // A pale chest bib under the front.
     for x in -1..=1i16 {
         push(&mut body, x, 4, 3, t[3]);
@@ -538,14 +559,14 @@ fn fox() -> Rig {
     for x in [-2i16, 2] {
         for y in 9..=11i16 {
             let tip = y == 11;
-            push(&mut head, x, y, 2, if tip { FOX_SOCK } else { t[0] });
+            push(&mut head, x, y, 2, if tip { sock } else { t[0] });
             push(
                 &mut head,
                 x,
                 y,
                 3,
                 if tip {
-                    FOX_SOCK
+                    sock
                 } else if y == 10 {
                     EAR_IN
                 } else {
@@ -558,7 +579,7 @@ fn fox() -> Rig {
     // Stockings: the lower leg is dark.
     for leg in [&mut fl, &mut fr, &mut bl, &mut br] {
         for c in leg.iter_mut().filter(|c| c.p[1] <= 2) {
-            c.rgb = FOX_SOCK;
+            c.rgb = sock;
         }
     }
     let parts = vec![

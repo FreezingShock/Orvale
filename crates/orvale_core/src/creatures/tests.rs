@@ -422,6 +422,51 @@ fn a_fox_stalks_a_hare_pounces_and_the_hare_bolts_unharmed() {
 }
 
 #[test]
+fn foxes_come_red_and_grey_and_both_models_exist() {
+    use terrane_core::terrain::Biome;
+    let (mut red, mut grey) = (false, false);
+    for cx in 0..60 {
+        let slot = spawn::Slot {
+            cell: (cx, 0),
+            at: [0, 0],
+            size: 2,
+            salt: spawn::mix(cx as u64 * 13 + 1),
+        };
+        match fox_coat(&slot, Biome::Highland) {
+            Fleece::Grey => grey = true,
+            _ => red = true,
+        }
+    }
+    assert!(red && grey);
+    let keys: Vec<_> = look::LookKey::all()
+        .into_iter()
+        .filter(|k| k.kind == Kind::Fox)
+        .collect();
+    assert_eq!(keys.len(), 2);
+    let coat = |k: look::LookKey| -> Vec<[u8; 3]> {
+        look::rig(k).parts[0].cells.iter().map(|c| c.rgb).collect()
+    };
+    assert_ne!(coat(keys[0]), coat(keys[1]));
+}
+
+#[test]
+fn a_fox_bolts_from_a_player_far_off_and_keeps_running() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let fox = c
+        .summon(Kind::Fox, [OUT[0] + 13.0, 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    let s = Senses {
+        spawning: false,
+        ..senses(OUT)
+    };
+    run(&mut c, &mut w, &s, 0.5);
+    assert!(matches!(c.get(fox).unwrap().mind, Mind::Flee { .. }));
+    run(&mut c, &mut w, &s, 3.0);
+    assert!(c.get(fox).unwrap().level_dist(OUT) > 20.0);
+}
+
+#[test]
 fn a_fox_drops_at_most_a_hide() {
     let mut c = Creatures::new(7);
     let fox = c
