@@ -42,6 +42,15 @@ fn ring_keep(lod: u32, p: vec3<f32>, t: f32) -> bool {
     }
     return true;
 }
+// The point ring_keep tests for a face fragment: moved FACE_INSET against the face normal (0 +x, 1 -x, 2 +y, 3 -y,
+// 4 +z, 5 -z), into the cell that owns the face. Mirrors terrane_core::lod::face_point and shader.wgsl: a water top
+// lying exactly on a chunk line was dropped by both rings, a streak when flying up.
+const FACE_INSET = 0.01;
+fn face_point(p: vec3<f32>, f: u32) -> vec3<f32> {
+    let s = select(FACE_INSET, -FACE_INSET, (f & 1u) == 0u);
+    let a = f / 2u;
+    return p + vec3<f32>(select(0.0, s, a == 0u), select(0.0, s, a == 1u), select(0.0, s, a == 2u));
+}
 // Ordered 4x4 dither threshold in (0, 1) for this pixel, from the fragment position.
 fn dither_t(frag: vec4<f32>) -> f32 {
     let x = u32(frag.x) & 3u;
@@ -385,7 +394,7 @@ fn ssr(p: vec3<f32>, r: vec3<f32>, surf_d: f32) -> vec4<f32> {
 
 @fragment
 fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
-    if (!ring_keep(u32(in.lod + 0.5), in.world, dither_t(in.clip))) {
+    if (!ring_keep(u32(in.lod + 0.5), face_point(in.world, u32(in.face + 0.5)), dither_t(in.clip))) {
         discard;
     }
     let t = wat.t.x;
