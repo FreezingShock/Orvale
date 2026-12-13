@@ -395,6 +395,28 @@ impl Frame {
         }
     }
 
+    /// `boxes_faces` from faces worked out once (`cached_faces`): the same vertices, without rebuilding each face's
+    /// corners every frame, and each corner moved once rather than once per triangle that uses it.
+    pub fn faces_cached(&mut self, layer: Layer, m: Mat4, faces: &[CachedFace], alpha: u8) {
+        let normal = m.inverse().transpose();
+        let out = match layer {
+            Layer::World => &mut self.world,
+            Layer::Hand => &mut self.hand,
+        };
+        out.reserve(faces.len() * 6);
+        for f in faces {
+            let n = normal.transform_vector3(f.n).normalize_or_zero().to_array();
+            let w = f.q.map(|c| m.transform_point3(c));
+            for i in [0, 1, 2, 0, 2, 3] {
+                out.push(Vert {
+                    pos: [w[i].x, w[i].y, w[i].z, f.kind],
+                    nrm: n,
+                    rgba: [f.rgb[0], f.rgb[1], f.rgb[2], alpha],
+                });
+            }
+        }
+    }
+
     /// `boxes_faces` for a block's picture in motion: each box is lit as the prop layer lights it, with the sun's shadow
     /// and the lanterns read at `centre(box)` (the middle of the cell the box belongs to), so it matches the mesh at rest.
     pub fn boxes_prop(
@@ -1188,5 +1210,95 @@ mod tests {
         .validate(&module)
         .expect("actor shader does not validate");
         assert!(module.entry_points.iter().any(|e| e.name == "fs_actor"));
+    }
+}
+
+/// One box face in model space, ready for `Frame::faces_cached`.
+#[derive(Clone, Copy)]
+pub struct CachedFace {
+    n: Vec3,
+    q: [Vec3; 4],
+    kind: f32,
+    rgb: [u8; 3],
+}
+
+/// The faces `Frame::boxes_faces` would draw for these boxes and masks, with coplanar faces of one colour that share
+/// a whole edge merged into one rectangle (`merge_rects`). Lighting is per face (one normal) and positions interpolate
+/// linearly, so the merged face covers the same pixels with the same colours, in far fewer vertices.
+pub fn cached_faces(boxes: &[Bx], faces: Option<&[u8]>) -> Vec<CachedFace> {
+    use std::collections::HashMap;
+    // Key: face, plane, glow, colour. Value: rectangles [lo_u, hi_u, lo_w, hi_w] in that plane.
+    let mut groups: HashMap<(usize, u32, bool, [u8; 3]), Vec<[f32; 4]>> = HashMap::new();
+    let mut order = Vec::new();
+    for (bi, b) in boxes.iter().enumerate() {
+        let mask = faces.and_then(|f| f.get(bi).copied()).unwrap_or(0x3F);
+        for f in 0..6 {
+            if mask & (1 << f) == 0 {
+                continue;
+            }
+            let axis = f / 2;
+            let (u, w) = ((axis + 1) % 3, (axis + 2) % 3);
+            let plane = if f % 2 == 0 { b.max[axis] } else { b.min[axis] };
+            let key = (f, plane.to_bits(), b.glow, b.rgb);
+            let g = groups.entry(key).or_insert_with(|| {
+                order.push(key);
+                Vec::new()
+            });
+            g.push([b.min[u], b.max[u], b.min[w], b.max[w]]);
+        }
+    }
+    let mut out = Vec::new();
+    for key in order {
+        let (f, plane, glow, rgb) = key;
+        let axis = f / 2;
+        let (u, w) = ((axis + 1) % 3, (axis + 2) % 3);
+        for r in merge_rects(groups.remove(&key).unwrap_or_default()) {
+            let mut min = [0.0f32; 3];
+            let mut max = [0.0f32; 3];
+            min[axis] = f32::from_bits(plane);
+            max[axis] = f32::from_bits(plane);
+            (min[u], max[u], min[w], max[w]) = (r[0], r[1], r[2], r[3]);
+            let b = Bx {
+                min,
+                max,
+                rgb,
+                glow,
+            };
+            let (n, q) = box_face(&b, f, 0.0);
+            let kind = if glow { GLOW } else { LIT };
+            out.push(CachedFace { n, q, kind, rgb });
+        }
+    }
+    out
+}
+
+/// Joins rectangles `[lo_u, hi_u, lo_w, hi_w]` that share a whole edge, until no two do. Built once per model.
+fn merge_rects(mut rs: Vec<[f32; 4]>) -> Vec<[f32; 4]> {
+    loop {
+        let mut joined = false;
+        'outer: for i in 0..rs.len() {
+            for j in 0..rs.len() {
+                if i == j {
+                    continue;
+                }
+                let (a, b) = (rs[i], rs[j]);
+                let m = if a[2] == b[2] && a[3] == b[3] && a[1] == b[0] {
+                    Some([a[0], b[1], a[2], a[3]])
+                } else if a[0] == b[0] && a[1] == b[1] && a[3] == b[2] {
+                    Some([a[0], a[1], a[2], b[3]])
+                } else {
+                    None
+                };
+                if let Some(m) = m {
+                    rs[i] = m;
+                    rs.swap_remove(j);
+                    joined = true;
+                    break 'outer;
+                }
+            }
+        }
+        if !joined {
+            return rs;
+        }
     }
 }

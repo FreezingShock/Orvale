@@ -316,6 +316,8 @@ pub struct DropMesh {
     pub form: Form,
     pub glow: [u8; 3],
     pub rarity: [u8; 3],
+    /// `boxes` and `open` as faces, built once (`actor::cached_faces`).
+    cached: Vec<crate::actor::CachedFace>,
 }
 
 impl DropMesh {
@@ -363,8 +365,14 @@ impl DropMesh {
                 })
                 .collect()
         };
-        let open = open_faces(&boxes);
+        let mut open = open_faces(&boxes);
+        // A block's boards: drop the faces no view can see, as the held block does (`hide_shell_faces`, #586).
+        if look.form == Form::Block {
+            hide_shell_faces(&boxes, &mut open);
+        }
+        let cached = crate::actor::cached_faces(&boxes, Some(&open));
         DropMesh {
+            cached,
             open,
             boxes,
             shell,
@@ -490,7 +498,7 @@ pub fn draw_drop(
             frame.boxes(Layer::World, m, &mesh.proxy, 255);
             continue;
         }
-        frame.boxes_faces(Layer::World, m, &mesh.boxes, Some(&mesh.open), 255);
+        frame.faces_cached(Layer::World, m, &mesh.cached, 255);
         frame.boxes(Layer::World, m, &mesh.clear, 0);
         frame.hull_faces(
             Layer::World,
