@@ -20,6 +20,7 @@ Output: `target\pc-out\look-pass\<sha7>\` (PNGs, `report.md`, `input\<script>\re
 | Bone block, bone meal | `hand_hold_bone_block`, `hand_hold_bone_meal`, `block_gallery_*` (needs `TERRANE_BLOCK_GALLERY=1`, set by the runner) |
 | Bluebell, dye | `hand_hold_bluebell`, `hand_hold_blue_dye` |
 | Mode switcher | presets `mode_switcher`, `mode_toast`, script `mode_switcher.input` |
+| Tooltips: spear, bow, arrow, dye, sigil, crest (PR 1306 text) | script `look_pass_tooltips.input` (shots `lpt_*`) |
 | Sigils, crests (the ten and six shapes, ranks) | script `look_pass_talismans.input` (shots `lp_tal_*`) |
 | Collections pages | script `collections_milestones.input` |
 | Enchanting table (menu, walk-up) | `station_blocks`, `enchant_table_walk`, `menu_fit_enchanting_table` |

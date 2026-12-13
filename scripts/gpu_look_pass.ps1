@@ -69,7 +69,7 @@ $appData = Join-Path $out 'script-appdata'
 New-Item -ItemType Directory -Force -Path (Join-Path $appData 'Orvale') | Out-Null
 Set-Content -Path (Join-Path $appData 'Orvale\settings.txt') -Value 'cheats = true' -Encoding ASCII
 $real = $env:APPDATA
-$scripts = @('look_pass_talismans', 'mode_switcher', 'collections_milestones', 'station_blocks', 'enchant_table_walk', 'menu_fit_enchanting_table', 'hearthbook_profile_gear_art')
+$scripts = @('look_pass_talismans', 'look_pass_tooltips', 'mode_switcher', 'collections_milestones', 'station_blocks', 'enchant_table_walk', 'menu_fit_enchanting_table', 'hearthbook_profile_gear_art')
 $rows = @()
 foreach ($name in $scripts) {
     $file = Join-Path $Repo "docs\workflow\input-scripts\$name.input"
