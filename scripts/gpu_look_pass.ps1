@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   One batched real-GPU look pass over a day's new features: presets in one launch, a bone-block gallery launch,
   and the look-pass input scripts. Pictures only: nothing here is compared with a baseline.
@@ -6,7 +6,7 @@
 .DESCRIPTION
   Run it in the PC's testing clone (C:\dev\orvale-test), never in C:\dev\Orvale, after building
   `cargo build --release -p orvale_game --locked`. It never sends keystrokes to the desktop: the window stays hidden,
-  like gpu_check.ps1. Scripts run with APPDATA pointed at a private folder (cheats = true), so the real settings
+  like gpu_check.ps1. Scripts run with APPDATA and ORVALE_CONFIG_DIR pointed at a private folder (cheats = true), so the real settings
   are never touched. Output: target\pc-out\look-pass\<sha7>\ (PNGs, report.md). A preset the build does not know logs
   "capture failed" in capture.err.txt and is listed as missing; that is expected for features not merged yet.
 #>
@@ -39,6 +39,17 @@ $presets = @(
     'hud_icons_armour', 'hud_icons_books',
     'mob_fox+night', 'mob_levels+night'
 )
+# Every launch reads a private settings folder, never the PC's real one. APPDATA alone is not enough: the game's
+# ORVALE_CONFIG_DIR wins over it, and a session that has it set (or a settings file with rebound keys) made the
+# 13 Dec run press M with the Hearthbook on Z, so three scripts opened no menu.
+$appData = Join-Path $out 'script-appdata'
+$cfgDir = Join-Path $appData 'Orvale'
+New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
+Set-Content -Path (Join-Path $cfgDir 'settings.txt') -Value 'cheats = true' -Encoding ASCII
+$realAppData = $env:APPDATA
+$realCfg = $env:ORVALE_CONFIG_DIR
+$env:APPDATA = $appData
+$env:ORVALE_CONFIG_DIR = $cfgDir
 $capDir = Join-Path $Repo 'captures'
 New-Item -ItemType Directory -Force -Path $capDir | Out-Null
 Remove-Item (Join-Path $capDir '*.png') -ErrorAction SilentlyContinue
@@ -50,25 +61,24 @@ function Run-Capture($list, $tag, $extraEnv) {
     try {
         $p = Start-Process -FilePath $exe -ArgumentList "$Seed" -WorkingDirectory $Repo -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput (Join-Path $out "$tag.out.txt") -RedirectStandardError (Join-Path $out "$tag.err.txt")
-        if (-not (Wait-Run $p)) { return "$tag timed out" }
+        if (-not (Wait-Run $p)) { return "$tag TIMED OUT" }
+        $code = $p.ExitCode
     } finally {
         Remove-Item Env:TERRANE_CAPTURE, Env:TERRANE_CAPTURE_SIZE -ErrorAction SilentlyContinue
         foreach ($k in $extraEnv.Keys) { Remove-Item -Path "Env:$k" -ErrorAction SilentlyContinue }
     }
     Copy-Item (Join-Path $capDir '*.png') $out -ErrorAction SilentlyContinue
     Remove-Item (Join-Path $capDir '*.png') -ErrorAction SilentlyContinue
+    $failed = @(Select-String -Path (Join-Path $out "$tag.err.txt") -Pattern 'capture failed' -SimpleMatch -ErrorAction SilentlyContinue).Count
+    if ($code -ne 0 -or $failed -gt 0) { return "$tag FAILED (exit $code, $failed failed shots, see $tag.err.txt)" }
     return "$tag ok"
 }
 $notes = @()
 $notes += Run-Capture $presets 'presets' @{}
 # The block-art gallery (needs TERRANE_BLOCK_GALLERY=1): the bone block and every other block patch, from above.
-$notes += Run-Capture @('block_gallery_wide', 'block_gallery_0', 'block_gallery_1', 'block_gallery_2') 'gallery' @{ TERRANE_BLOCK_GALLERY = '1' }
+$notes += Run-Capture @('block_gallery_wide', 'block_gallery') 'gallery' @{ TERRANE_BLOCK_GALLERY = '1' }
 
 # Input scripts, each in its own empty folder with isolated settings (same rules as gpu_check.ps1).
-$appData = Join-Path $out 'script-appdata'
-New-Item -ItemType Directory -Force -Path (Join-Path $appData 'Orvale') | Out-Null
-Set-Content -Path (Join-Path $appData 'Orvale\settings.txt') -Value 'cheats = true' -Encoding ASCII
-$real = $env:APPDATA
 $scripts = @('look_pass_talismans', 'look_pass_tooltips', 'mode_switcher', 'collections_milestones', 'station_blocks', 'enchant_table_walk', 'menu_fit_enchanting_table', 'hearthbook_profile_gear_art')
 $rows = @()
 foreach ($name in $scripts) {
@@ -76,7 +86,7 @@ foreach ($name in $scripts) {
     if (-not (Test-Path $file)) { $rows += "| $name | missing | - |"; continue }
     $dir = Join-Path $out "input\$name"; $work = Join-Path $dir 'work'
     New-Item -ItemType Directory -Force -Path $work | Out-Null
-    $env:TERRANE_INPUT = $file; $env:TERRANE_INPUT_OUT = $dir; $env:APPDATA = $appData
+    $env:TERRANE_INPUT = $file; $env:TERRANE_INPUT_OUT = $dir
     $extra = @(Select-String -Path $file -Pattern '^# env: ([A-Za-z0-9_]+)=(.*)$')
     foreach ($m in $extra) { Set-Item -Path ("Env:" + $m.Matches[0].Groups[1].Value) -Value $m.Matches[0].Groups[2].Value.Trim() }
     try {
@@ -85,7 +95,6 @@ foreach ($name in $scripts) {
     } finally {
         Remove-Item Env:TERRANE_INPUT, Env:TERRANE_INPUT_OUT -ErrorAction SilentlyContinue
         foreach ($m in $extra) { Remove-Item -Path ("Env:" + $m.Matches[0].Groups[1].Value) -ErrorAction SilentlyContinue }
-        $env:APPDATA = $real
         Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
     }
     $fails = 0; $pngs = @(Get-ChildItem $dir -Filter '*.png' -ErrorAction SilentlyContinue).Count
@@ -94,6 +103,8 @@ foreach ($name in $scripts) {
     $rows += "| $name | $(if ($done) { "exit $($p.ExitCode)" } else { 'timed out' }) | $pngs shots, $fails failed checks |"
 }
 
+$env:APPDATA = $realAppData
+if ($realCfg) { $env:ORVALE_CONFIG_DIR = $realCfg } else { Remove-Item Env:ORVALE_CONFIG_DIR -ErrorAction SilentlyContinue }
 $shots = @(Get-ChildItem $out -Filter '*.png').Count
 $missing = $presets | Where-Object { -not (Test-Path (Join-Path $out "$_.png")) }
 @(

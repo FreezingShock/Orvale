@@ -1251,7 +1251,13 @@ impl App {
                     let base = p.name.split('+').next().unwrap_or("");
                     // `hud_book...` presets show the Pack on its book; `hud_book_swap_40` holds the swap 40% through.
                     let book_shot = base.starts_with("hud_book");
-                    if book_shot {
+                    // The icon sheets and rarity sheets also show a panel alone: start-up toasts (milestone, game
+                    // mode) drew over the Pack title in the 13 Dec look pass.
+                    let panel_shot = book_shot
+                        || base.starts_with("hud_icons_")
+                        || base.starts_with("hud_rarity_")
+                        || base.starts_with("hud_iconfx_");
+                    if panel_shot {
                         // A book picture shows the book alone: a level-up or other notice from the run must not land
                         // on the page, so the toast stack is cleared for these presets.
                         self.toasts = Default::default();
