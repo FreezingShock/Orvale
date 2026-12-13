@@ -5,3 +5,11 @@ The trail profile follows `base_height` (land before rivers and valleys). Once g
 
 ## Second cause and the real fix (same day)
 The gate was a safety net; the deeper bug was that routes are laid out in a warped space (`trail_ground` warped each query by up to 30 blocks), so the profile was measured on ground up to 42 blocks from where the path really is. Now `WorldPlan::new` bakes the warp in (`unwarp`, fixed-point inverse) so `trails` and the index are in real positions, queries no longer warp, and the profile is levelled on `Terrain::trail_ground_height` (carved ground with no trail and no rare landforms, or the water surface at a ford) from a trail-less terrain over the same landmarks. Walkable share of route length is unchanged (23/17/24/15%); plan build +50 ms per seed, columns near trails skip two fbm samples. The gate (`MAX_RAISE`) stays as a cheap net where the pull and the ground still disagree (landmark pads, shore).
+
+## Third change: profile grade 0.25 -> 0.4 (13 Dec, after the PC check of #1219)
+Status: accepted.
+The PC pictures of high snowy spots showed no trail. Measured on seeds 7/2026/1/42: above height 90 about half of the
+route points were cut because the raw carved ground sat more than `CUT_DEVIATION` from the profile, which the 0.25
+grade cap could not follow on mountain slopes. Walkable share of route points above 90: seed 7 45/44/32% -> 78/74/70%
+(heights 90-115/115-140/140-165) at grade 0.4; 0.5 gave 88/86/86% but broke the one-block adjacency test (2 steps on
+seed 2026), 0.45 broke it once on seed 42. 0.4 keeps it at 0. Seed 42 mountains stay about 40% walkable (real cliffs).
