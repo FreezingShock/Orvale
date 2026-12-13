@@ -40,6 +40,9 @@ pub fn category(r: &Recipe) -> Cat {
             // Wool is a farming material (tufts from the flocks); each colour sits with it.
             k if k.ends_with("_wool") => Cat::Farming,
             k if k.ends_with("_ingot") => Cat::Mining,
+            // Stained glass sits with glass; its panes with the plain pane.
+            k if k.ends_with("_glass_pane") => Cat::Carpentry,
+            k if k.ends_with("_glass") => Cat::Mining,
             "brick" | "chiselled_stone" | "glass" | "sandstone" | "mossy_cobble" | "dark_brick"
             | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" | "anvil" => Cat::Mining,
             "orvale:bucket" | "orvale:shears" => Cat::General,
@@ -67,6 +70,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:gem_dust" => "Glow stone (one break in three)",
         "orvale:stick" | "plank" | "glass" => "Crafted in the 2 by 2 grid",
         "glass_pane" => "Crafted in the 2 by 2 grid",
+        k if k.ends_with("_glass") => "Stained with dye, from glass",
         "stone" | "cobble" => "Break stone",
         "iron_ore" => "Mine iron ore in the first ring",
         "sand" => "Break sand",

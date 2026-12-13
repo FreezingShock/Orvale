@@ -923,7 +923,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + POLISH_DEFS.len() // polished stones and stone bricks
     + POLISH_SLABS.len() * 2
     + WALLS.len() // the stone walls
-    + CACTUS_DEFS.len(); // the cactus, last of all
+    + CACTUS_DEFS.len() // the cactus
+    + STAINED_GLASS.len() * 2; // the stained glass and panes, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1210,7 +1211,70 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         c += 1;
     }
+    let mut g = 0;
+    while g < STAINED_GLASS.len() {
+        out[at] = stained_glass_def(g);
+        out[at + 1] = stained_pane_def(g);
+        at += 2;
+        g += 1;
+    }
     out
+}
+
+/// Stained glass (13 Dec 2026), last of all so no id above moves: sixteen glass cubes and sixteen glass panes, one pair
+/// per wool colour in `WOOL_DEFS` order. A stained cube is a glass cube (the mesher marks it, `panes::register_shapes`)
+/// in the wool's colour; a stained pane is a pane of that colour (`panes`).
+pub const STAINED_GLASS: [&str; 16] = [
+    "white_glass",
+    "light_gray_glass",
+    "gray_glass",
+    "black_glass",
+    "brown_glass",
+    "red_glass",
+    "orange_glass",
+    "yellow_glass",
+    "lime_glass",
+    "green_glass",
+    "cyan_glass",
+    "light_blue_glass",
+    "blue_glass",
+    "purple_glass",
+    "magenta_glass",
+    "pink_glass",
+];
+pub const STAINED_PANES: [&str; 16] = [
+    "white_glass_pane",
+    "light_gray_glass_pane",
+    "gray_glass_pane",
+    "black_glass_pane",
+    "brown_glass_pane",
+    "red_glass_pane",
+    "orange_glass_pane",
+    "yellow_glass_pane",
+    "lime_glass_pane",
+    "green_glass_pane",
+    "cyan_glass_pane",
+    "light_blue_glass_pane",
+    "blue_glass_pane",
+    "purple_glass_pane",
+    "magenta_glass_pane",
+    "pink_glass_pane",
+];
+
+const fn stained_glass_def(c: usize) -> BlockDef {
+    BlockDef {
+        name: STAINED_GLASS[c],
+        ..BlockDef::cube(STAINED_GLASS[c], WOOL_DEFS[c].color, 0.3, Material::Glass)
+    }
+}
+
+const fn stained_pane_def(c: usize) -> BlockDef {
+    BlockDef {
+        name: STAINED_PANES[c],
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(STAINED_PANES[c], WOOL_DEFS[c].color, 0.3, Material::Glass)
+    }
 }
 
 /// The cactus (13 Dec 2026), last of all so no id above moves. A model 14/16 across and a block tall (`cactus`) that grows in desert sand
@@ -1583,17 +1647,18 @@ mod tests {
             - POLISH_DEFS.len()
             - POLISH_SLABS.len() * 2
             - WALLS.len()
-            - CACTUS_DEFS.len();
+            - CACTUS_DEFS.len()
+            - STAINED_GLASS.len() * 2;
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
         assert_eq!(
             DEFS[DEFS.len() - 1].name,
-            CACTUS_DEFS[CACTUS_DEFS.len() - 1].name
+            STAINED_PANES[STAINED_PANES.len() - 1]
         );
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + STAINED_GLASS.len() * 2 + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

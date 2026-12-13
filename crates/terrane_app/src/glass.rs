@@ -4,18 +4,22 @@
 //! chunks are drawn back to front. Inside one chunk the panes are not sorted; they are small and rarely overlap.
 use crate::mesh::{corner_light, lit, Vertex};
 use std::collections::BTreeMap;
-use terrane_core::{block::COLORS, block::GLASS, ChunkPos, CS};
+use terrane_core::{block::BlockId, ChunkPos, CS};
 use wgpu::util::DeviceExt;
 
 /// The translucent shaped faces of one chunk (glass panes): one rectangle per box face, in world space, in the glass
 /// pass's layout. Each vertex's alpha is its face, as for the quads above. Colour is the block's own.
-pub fn shaped_vertices(pos: ChunkPos, faces: &[terrane_core::mesh::ShapeFace]) -> Vec<Vertex> {
+pub fn shaped_vertices(
+    pos: ChunkPos,
+    faces: &[terrane_core::mesh::ShapeFace],
+    color_of: fn(BlockId) -> [u8; 3],
+) -> Vec<Vertex> {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
     let mut out = Vec::with_capacity(faces.len() * 6);
     for f in faces {
-        let rgb = COLORS[GLASS as usize];
+        let rgb = color_of(f.block);
         let d = usize::from(f.face / 2);
         let (u, v) = ((d + 1) % 3, (d + 2) % 3);
         let corner = |a: f32, b: f32| {
@@ -50,13 +54,18 @@ pub fn shaped_vertices(pos: ChunkPos, faces: &[terrane_core::mesh::ShapeFace]) -
 
 /// Glass quads of one chunk as triangles in world space. Each quad is packed like the mesher's other quads.
 /// The alpha of a vertex is its face (0 to 5), as in the solid vertices; the colour is the glass block's colour.
-pub fn vertices(pos: ChunkPos, quads: &[u64], light: Option<&[u8]>) -> Vec<Vertex> {
+pub fn vertices(
+    pos: ChunkPos,
+    quads: &[u64],
+    light: Option<&[u8]>,
+    color_of: fn(BlockId) -> [u8; 3],
+) -> Vec<Vertex> {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
-    let rgb = COLORS[GLASS as usize];
     let mut out = Vec::with_capacity(quads.len() * 6);
     for &q in quads {
+        let rgb = color_of(((q >> 32) & 0xffff) as BlockId);
         let mut base = [
             (q & 63) as f32,
             ((q >> 6) & 63) as f32,
@@ -219,7 +228,12 @@ mod tests {
 
     #[test]
     fn a_quad_is_two_triangles_with_its_face_in_alpha() {
-        let v = vertices(ChunkPos::new(0, 0, 1, 0), &[quad(3, 4, 5, 2, 3, 2)], None);
+        let v = vertices(
+            ChunkPos::new(0, 0, 1, 0),
+            &[quad(3, 4, 5, 2, 3, 2)],
+            None,
+            |_| [9, 8, 7],
+        );
         assert_eq!(v.len(), 6);
         assert!(v.iter().all(|x| x.color[3] == 2));
     }
@@ -233,6 +247,7 @@ mod tests {
             pos,
             &[quad(0, 0, 0, 1, 1, 0), quad(31, 31, 31, 1, 1, 5)],
             None,
+            |_| [9, 8, 7],
         ) {
             assert!(v.pos[0] >= ox as f32 && v.pos[0] <= ox as f32 + span);
             assert!(v.pos[1] >= oy as f32 && v.pos[1] <= oy as f32 + span);

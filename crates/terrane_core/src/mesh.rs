@@ -6,7 +6,7 @@
 //! because each one carries the depth of the seabed under it, and depth changes from column to column.
 use crate::block::{is_translucent, BlockId, AIR};
 use crate::{
-    block::{is_leaf, is_water, Block, GLASS},
+    block::{is_glass, is_leaf, is_water, Block},
     CS,
 };
 pub const P: usize = CS + 2; // padded edge: the chunk plus one cell of each neighbour
@@ -313,8 +313,8 @@ const C_SOLID: usize = 4;
 /// Interior bits of a padded row: the chunk's own cells, which sit at padded coordinates 1 to CS.
 const INTERIOR: u64 = ((1u64 << CS) - 1) << 1;
 
-/// The class of a block. Glass is checked before leaves, as the face rules do (`is_leaf(GLASS)` is false,
-/// see the tests).
+/// The class of a block. A glass block is never a leaf (`is_leaf(GLASS)` is false, see the tests), so the order of
+/// the two checks does not matter; leaves go first because most blocks that reach it are solid.
 #[inline]
 fn class_of(b: BlockId) -> usize {
     if b == 0 || crate::block::is_prop_block(b) || crate::block::is_slab(b) {
@@ -322,10 +322,10 @@ fn class_of(b: BlockId) -> usize {
         C_AIR
     } else if is_water(b) {
         C_WATER
-    } else if b == GLASS {
-        C_GLASS
     } else if is_leaf(b) {
         C_LEAF
+    } else if is_glass(b) {
+        C_GLASS
     } else {
         C_SOLID
     }
@@ -782,7 +782,7 @@ const NO_AO: u16 = 0xFF << 8;
 pub fn occludes(b: BlockId) -> bool {
     b != 0
         && !is_water(b)
-        && b != GLASS
+        && !is_glass(b)
         && !is_leaf(b)
         && !crate::block::is_prop_block(b)
         && !crate::block::is_slab(b)
@@ -1042,6 +1042,7 @@ fn water_quads(p: &[BlockId], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>, Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::block::GLASS;
 
     /// The class rules assume glass is never a leaf, so a glass voxel is glass and not a leaf.
     #[test]

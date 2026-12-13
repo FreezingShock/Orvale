@@ -10,6 +10,10 @@
 //! meet the same faces of the pane above or below. The mesher drops a translucent face that a same-block neighbour has
 //! exactly on the shared plane, so a stack shows one sheet and no frame between panes.
 //!
+//! Stained glass (13 Dec 2026): sixteen more panes, one per wool colour (`blocks::STAINED_PANES`), and sixteen glass cubes
+//! (`blocks::STAINED_GLASS`). They are the same block as the plain ones in every rule, so a pane of any colour joins
+//! a pane of any other, and any glass cube; only the colour of its faces comes from the block.
+//!
 //! The pane is marked as a prop block (the mesher treats it as air) and as shaped and translucent. It has no prop of
 //! its own: the prop layer draws nothing for it.
 use crate::blocks;
@@ -17,7 +21,7 @@ use crate::carpentry;
 use crate::models::GRID;
 use std::sync::OnceLock;
 use terrane_core::block::{
-    mark_prop_block, mark_shaped, mark_translucent, BlockId, Boxes, GLASS, MAX_BOXES,
+    is_glass, mark_glass, mark_prop_block, mark_shaped, mark_translucent, BlockId, Boxes, MAX_BOXES,
 };
 use terrane_core::fine::Voxel;
 
@@ -35,21 +39,47 @@ const ARMS: [([i32; 2], [f32; 6]); 4] = [
     ([0, -1], [0.4375, 0.0, 0.0, 0.5625, 1.0, 0.4375]),
 ];
 
-/// The glass pane block's id, if the table has it.
+/// The plain glass pane block's id, if the table has it.
 fn pane_id() -> Option<BlockId> {
     static ID: OnceLock<Option<BlockId>> = OnceLock::new();
     *ID.get_or_init(|| blocks::REGISTRY.id_of(blocks::PANE))
 }
 
-/// Whether a block id is a glass pane.
-#[inline]
-pub fn is_pane(id: BlockId) -> bool {
-    pane_id() == Some(id)
+/// The ids of every pane: the plain one and the sixteen stained ones.
+fn pane_ids() -> Vec<BlockId> {
+    std::iter::once(blocks::PANE)
+        .chain(blocks::STAINED_PANES)
+        .filter_map(|n| blocks::REGISTRY.id_of(n))
+        .collect()
 }
 
-/// Whether a neighbour joins an arm: a pane or a whole solid cube (the same cubes a fence joins).
+/// A bit per block id that is a pane, built once.
+fn pane_table() -> &'static [bool] {
+    static T: OnceLock<Vec<bool>> = OnceLock::new();
+    T.get_or_init(|| {
+        let ids = pane_ids();
+        let mut t = vec![false; ids.iter().copied().max().map_or(0, |m| m as usize + 1)];
+        for id in ids {
+            t[id as usize] = true;
+        }
+        t
+    })
+}
+
+/// Whether a block id is a glass pane, plain or stained.
+#[inline]
+pub fn is_pane(id: BlockId) -> bool {
+    pane_table().get(id as usize).copied().unwrap_or(false)
+}
+
+/// The id of the glass cube of wool colour `c` (index into `WOOL_DEFS`), or the plain glass for `None`.
+pub fn stained_glass_id(c: usize) -> Option<BlockId> {
+    blocks::REGISTRY.id_of(blocks::STAINED_GLASS[c])
+}
+
+/// Whether a neighbour joins an arm: a pane, a glass cube, or a whole solid cube (the same cubes a fence joins).
 fn joins(id: BlockId) -> bool {
-    is_pane(id) || carpentry::is_joinable_cube(id)
+    is_pane(id) || is_glass(id) || carpentry::is_joinable_cube(id)
 }
 
 /// The boxes of a pane from its neighbours: the post, and an arm toward each joined side.
@@ -80,12 +110,16 @@ fn pane_rule(b: BlockId, near: &mut dyn FnMut(i32, i32, i32) -> BlockId) -> Opti
 /// Tells the engine about the panes: each is a shaped, translucent prop block, and its shape rule. Called with the
 /// models (`models::register`), after the stairs.
 pub fn register_shapes() {
-    let Some(id) = pane_id() else {
-        return;
-    };
-    mark_shaped(id);
-    mark_prop_block(id);
-    mark_translucent(id);
+    for id in pane_ids() {
+        mark_shaped(id);
+        mark_prop_block(id);
+        mark_translucent(id);
+    }
+    for n in blocks::STAINED_GLASS {
+        if let Some(id) = blocks::REGISTRY.id_of(n) {
+            mark_glass(id);
+        }
+    }
     terrane_core::block::set_shape_rule(pane_rule);
 }
 
@@ -121,6 +155,23 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
         out.push((at(x, 1, 0), pane));
     }
     out.push((at(-3, 2, 0), pane));
+    // Stained glass at z 6: panes on y 1 to 2, and above them glass cubes on y 3 to 4, one colour a column,
+    // so the sheet and the cube can be compared.
+    for c in 0..blocks::STAINED_GLASS.len() {
+        let x = c as i32 - 8;
+        for z in 5..=7 {
+            out.push((at(x, 0, z), stone));
+        }
+        if let (Some(g), Some(p)) = (
+            stained_glass_id(c),
+            blocks::REGISTRY.id_of(blocks::STAINED_PANES[c]),
+        ) {
+            out.push((at(x, 3, 6), g));
+            out.push((at(x, 4, 6), g));
+            out.push((at(x, 1, 6), p));
+            out.push((at(x, 2, 6), p));
+        }
+    }
     out
 }
 
@@ -137,6 +188,15 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
             -std::f32::consts::FRAC_PI_2,
             -0.1,
         ),
+        // Looking south at the stained cubes and panes: sixteen colours in a row.
+        (
+            "stained_row",
+            [bx - 0.5, by + 2.5, bz - 1.5],
+            std::f32::consts::FRAC_PI_2,
+            0.05,
+        ),
+        // Close and slanted at the panes of the colour row, to see the panes join and take their colours.
+        ("stained_close", [bx + 3.0, by + 2.6, bz + 3.2], 2.0, -0.15),
         // Looking at the pane against the stone wall.
         (
             "pane_wall",
@@ -147,9 +207,9 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
     ]
 }
 
-/// The pane as an item shows it: the post with an arm either side, in the glass colour, on the 16 grid.
-pub fn item_voxels() -> Vec<Voxel> {
-    let rgb = glass_colour();
+/// The pane `id` as an item shows it: the post with an arm either side, in its glass colour, on the 16 grid.
+pub fn item_voxels(id: BlockId) -> Vec<Voxel> {
+    let rgb = crate::block_art::art(id).base;
     let mut v = Vec::new();
     for bx in [POST, ARMS[0].1, ARMS[1].1] {
         let lo = |c: f32| (c * G as f32).round() as i32;
@@ -169,11 +229,6 @@ pub fn item_voxels() -> Vec<Voxel> {
         }
     }
     v
-}
-
-/// The glass colour: the glass block's art base.
-fn glass_colour() -> Rgb {
-    crate::block_art::art(GLASS).base
 }
 
 #[cfg(test)]
@@ -226,7 +281,7 @@ mod tests {
 
     #[test]
     fn the_item_icon_has_voxels_on_the_grid() {
-        let v = item_voxels();
+        let v = item_voxels(pane());
         assert!(!v.is_empty());
         assert!(v
             .iter()
@@ -254,5 +309,66 @@ mod tests {
         let id = pane();
         assert!(terrane_core::block::is_translucent(id));
         assert!(terrane_core::block::is_prop_block(id));
+    }
+
+    fn stained(c: usize) -> BlockId {
+        stained_glass_id(c).expect("stained glass")
+    }
+
+    fn stained_pane(c: usize) -> BlockId {
+        blocks::REGISTRY
+            .id_of(blocks::STAINED_PANES[c])
+            .expect("stained pane")
+    }
+
+    #[test]
+    fn every_stained_pane_is_a_pane_and_every_stained_cube_is_glass() {
+        register_shapes();
+        for c in 0..blocks::STAINED_GLASS.len() {
+            assert!(is_pane(stained_pane(c)), "{c}");
+            assert!(!is_pane(stained(c)), "{c}");
+            assert!(is_glass(stained(c)), "{c}");
+            assert!(terrane_core::block::is_translucent(stained_pane(c)), "{c}");
+            assert!(terrane_core::block::is_prop_block(stained_pane(c)), "{c}");
+        }
+        assert!(!is_glass(blocks::REGISTRY.id_of("stone").expect("stone")));
+    }
+
+    #[test]
+    fn panes_of_any_colour_join_each_other_and_glass_cubes() {
+        register_shapes();
+        let red_pane = stained_pane(5);
+        let east = boxes_with(stained_pane(12), &[(1, 0, 0)]);
+        assert_eq!(east, vec![POST, ARMS[0].1]);
+        let west = boxes_with(stained(3), &[(-1, 0, 0)]);
+        assert_eq!(west, vec![POST, ARMS[1].1]);
+        assert!(is_pane(red_pane));
+    }
+
+    #[test]
+    fn a_stained_pane_item_takes_its_colour() {
+        let red = item_voxels(stained_pane(5));
+        let blue = item_voxels(stained_pane(12));
+        assert!(!red.is_empty());
+        assert_ne!(red[0].rgb, blue[0].rgb);
+        assert_eq!(red[0].rgb, blocks::WOOL_DEFS[5].color);
+    }
+
+    #[test]
+    fn two_stained_cubes_side_by_side_hide_the_faces_between_them() {
+        register_shapes();
+        let p = terrane_core::mesh::P;
+        let mut padded = vec![0 as BlockId; p * p * p];
+        padded[terrane_core::mesh::pidx(16, 5, 16)] = stained(5);
+        padded[terrane_core::mesh::pidx(17, 5, 16)] = stained(12);
+        let m = terrane_core::mesh::mesh_padded(&padded);
+        // Five faces each, and the two that meet are dropped; the colours never merge into one quad.
+        assert_eq!(m.glass.len(), 10);
+        let blocks_seen: std::collections::BTreeSet<_> = m
+            .glass
+            .iter()
+            .map(|q| ((q >> 32) & 0xffff) as BlockId)
+            .collect();
+        assert_eq!(blocks_seen.len(), 2);
     }
 }
