@@ -157,6 +157,22 @@ pub trait Game {
     /// A capture preset that sets the biome card by hand. Default: nothing.
     fn biome_preset(&mut self, _name: &str, _now: f32) {}
 
+    /// Draws the right-hand info sidebar in the chat's egui pass, with its top at `top` (below the minimap and its
+    /// plate). `sky` is this frame's sky and weather. Only called while the HUD shows and the sidebar is on.
+    /// Default: nothing.
+    fn info_side_ui(
+        &self,
+        _ctx: &Context,
+        _profile: &Self::Profile,
+        _sky: &SkyFeed,
+        _top: f32,
+        _now: f32,
+    ) {
+    }
+
+    /// A capture preset that poses the sidebar by hand (it shows made-up session gains). Default: nothing.
+    fn info_side_preset(&mut self, _name: &str) {}
+
     /// Draws the biome card under the season pill, in the chat's egui pass. Default: nothing.
     fn biome_card_ui(&self, _ctx: &Context, _now: f32) {}
 
@@ -200,6 +216,25 @@ pub trait Game {
 
     /// Turns the open book to the page the unlock card names, the Collections. Default: nothing.
     fn book_show_collections(&self) {}
+}
+
+/// What the sky tells a HUD readout, one frame's worth: the season, how long until the sun crosses the horizon, and the
+/// weather. The window fills it from its clock and weather; a game draws what it likes from it (`Game::info_side_ui`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SkyFeed {
+    /// The season, 0 to 3.
+    pub season: u32,
+    /// The sun is above the horizon.
+    pub sun_up: bool,
+    /// Real minutes until the sun next crosses the horizon (sets when it is up, rises when it is down). Infinite
+    /// while the clock is held.
+    pub turn_minutes: f32,
+    /// How hard it rains, 0 to 1.
+    pub rain: f32,
+    /// How hard it snows, 0 to 1.
+    pub snow: f32,
+    /// How much cloud covers the sky, 0 to 1.
+    pub overcast: f32,
 }
 
 /// The launch splash for one frame: how far it has faded out (1 is fully shown), how far the start has got
