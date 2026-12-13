@@ -441,6 +441,16 @@ const DEFS: &[Def] = &[
     },
     Def {
         tab: Tab::Controls,
+        group: "Movement",
+        label: "Crisp stops",
+        words: "movement slide ice momentum stop friction",
+        tip: "Letting go of the walk keys stops you at once on the ground. Off brings back the softer glide.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Crisp stops", &mut s.crisp_stop, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
         group: "Mouse and camera",
         label: "Sword slash trail",
         words: "combat sword swing blade",
