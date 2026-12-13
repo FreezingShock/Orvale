@@ -386,6 +386,22 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
     shaped_faces(p, &mut shaped, &mut shaped_glass);
     // One fringe word per quad, kept in step with `quads`: slabs have none, solid quads take theirs from the cell.
     let mut fringe: Vec<u64> = vec![0; quads.len()];
+    // A slab's flat top blends with level neighbours like a cube's top (`blend::face_fringe` reads the slab's span).
+    if let Some(r) = rank {
+        for (i, &q) in quads.iter().enumerate() {
+            if (q >> SLAB_BIT) & 1 == 1 && (q >> 28) & 7 == 2 {
+                let c = [
+                    (q & 63) as usize + 1,
+                    ((q >> 6) & 63) as usize + 1,
+                    ((q >> 12) & 63) as usize + 1,
+                ];
+                let f = crate::blend::face_fringe(p, r, c, 1);
+                if f.mask != 0 {
+                    fringe[i] = f.mask as u64 | (f.from as u64) << 8 | (f.from_v as u64) << 24;
+                }
+            }
+        }
+    }
     // One cell per face position in a slice. Every cell is zero between slices: `greedy` clears the cells it
     // consumes, and a layer is only merged when some cell in it is set.
     let deep = inner_depth_three();
@@ -1613,6 +1629,54 @@ mod blend_mesh_tests {
         assert_eq!(plain.quads, blended.quads);
         assert!(blended.fringe.iter().all(|&f| f == 0));
         assert_eq!(blended.fringe.len(), blended.quads.len());
+    }
+
+    // Slab ids for the blend tests (246 and 247 are used by nothing else): grass slabs, upper and lower half.
+    const GRASS_HIGH: BlockId = 246;
+    const GRASS_LOW: BlockId = 247;
+
+    /// Stone tops that have a grass fringe on their +x side, at the cell (11, 5, 10).
+    fn stone_fringed_by_grass(m: &Mesh) -> bool {
+        let want = SIDE_PX as u64 | (Block::Grass as u64) << 8;
+        (0..m.quads.len()).any(|i| {
+            m.fringe[i] == want
+                && (m.quads[i] >> 28) & 7 == 2
+                && (m.quads[i] >> SLAB_BIT) & 1 == 0
+                && (m.quads[i] & 63) as usize <= 10
+        })
+    }
+
+    #[test]
+    fn a_level_grass_slab_spills_onto_stone_and_a_lower_one_does_not() {
+        crate::block::mark_slab_block(
+            GRASS_HIGH,
+            Block::Grass as BlockId,
+            crate::block::SlabHalf::Top,
+        );
+        crate::block::mark_slab_block(
+            GRASS_LOW,
+            Block::Grass as BlockId,
+            crate::block::SlabHalf::Bottom,
+        );
+        let mut r = rank();
+        r[GRASS_HIGH as usize] = r[Block::Grass as usize];
+        r[GRASS_LOW as usize] = r[Block::Grass as usize];
+        // Grass is not in the floor here: stone cells only, with one slab beside the stone at (11, 5, 10).
+        for (slab, level) in [(GRASS_HIGH, true), (GRASS_LOW, false)] {
+            let mut p = vec![0 as BlockId; P * P * P];
+            for x in 0..P {
+                for z in 0..P {
+                    p[pidx(x, 5, z)] = Block::Stone as BlockId;
+                }
+            }
+            p[pidx(12, 5, 10)] = slab;
+            let m = mesh_padded_blend(&p, &[], false, &r);
+            assert_eq!(
+                stone_fringed_by_grass(&m),
+                level,
+                "slab {slab}: level = {level}"
+            );
+        }
     }
 
     #[test]

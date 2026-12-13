@@ -1443,6 +1443,20 @@ pub fn blend_ranks() -> Vec<u8> {
             .unwrap_or_else(|| panic!("blend ground block {name} is not in blocks::DEFS"));
         r[id] = *rank;
     }
+    // A slab or a stair-free half block wears its base block's rank, so a flat slab top blends like the block it is cut
+    // from (the engine only lets level tops meet, see `terrane_core::blend`).
+    // TERRANE_SLAB_BLEND=0 turns this off, so a capture can compare.
+    let slabs = std::env::var("TERRANE_SLAB_BLEND").map_or(true, |v| v.trim() != "0");
+    for (id, name) in crate::ids::BLOCK_NAMES.iter().enumerate().filter(|_| slabs) {
+        let base = name
+            .strip_suffix("_slab_top")
+            .or_else(|| name.strip_suffix("_slab"));
+        if let Some(b) = base {
+            if let Some(bid) = crate::ids::BLOCK_NAMES.iter().position(|n| *n == b) {
+                r[id] = r[bid];
+            }
+        }
+    }
     r
 }
 
@@ -1619,8 +1633,8 @@ pub fn blend_lab_side_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
 /// The ground blend audit lab (`TERRANE_BLEND_LAB=1`, preset `blend_audit`): three rows of strips, each 3 blocks wide,
 /// so every neighbouring pair of strips shows one edge. Row A (z 0..=5) holds the full ground cubes, row B (z 16..=21)
 /// the half blocks and stairs beside full ones, row C (z 32..=37) thin cover blocks (carpet, petals, litter) over
-/// grass. Away from the blend lab proper, at x +40 of `BLEND_LAB_AT`.
-pub const BLEND_AUDIT_ROWS: [&[&str]; 3] = [
+/// grass, row D upper-half slabs and row E lower-half slabs. Away from the blend lab proper, at x +40 of `BLEND_LAB_AT`.
+pub const BLEND_AUDIT_ROWS: [&[&str]; 5] = [
     &[
         "grass",
         "snow",
@@ -1656,6 +1670,26 @@ pub const BLEND_AUDIT_ROWS: [&[&str]; 3] = [
         "dirt",
         "moss_carpet",
         "sand",
+    ],
+    // Row D: upper-half slabs, level with the cubes beside them.
+    &[
+        "grass",
+        "path_slab_top",
+        "dirt",
+        "grass_slab_top",
+        "sand_slab_top",
+        "sand",
+        "snow_slab_top",
+        "grass",
+    ],
+    // Row E: lower-half slabs beside each other, level at the half.
+    &[
+        "grass_slab",
+        "path_slab",
+        "dirt_slab",
+        "sand_slab",
+        "snow_slab",
+        "grass_slab",
     ],
 ];
 
@@ -1718,6 +1752,8 @@ pub fn blend_audit_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         ("a", "audit_a_top", "audit_a_low"),
         ("b", "audit_b_top", "audit_b_low"),
         ("c", "audit_c_top", "audit_c_low"),
+        ("d", "audit_d_top", "audit_d_low"),
+        ("e", "audit_e_top", "audit_e_low"),
     ];
     for (row, (_, top, low)) in names.iter().enumerate() {
         let w = BLEND_AUDIT_ROWS[row].len() as f32 * 3.0;
