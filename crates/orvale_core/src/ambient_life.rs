@@ -125,6 +125,9 @@ const SCARE_RUN: f32 = 9.0;
 /// Ground speed that counts as running, blocks per second.
 const RUNNING: f32 = 4.4;
 
+/// Chance a bird that takes off in fright sheds a feather where it sat.
+const SHED_CHANCE: f32 = 0.125;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Mood {
     /// Wandering, or (a bird) sitting on the ground.
@@ -180,6 +183,8 @@ pub struct Life {
     last_eye: Option<V3>,
     /// Ground lookups made since `new`, for the bench.
     pub lookups: u64,
+    /// Where startled birds shed a feather since the last `take_shed`.
+    shed: Vec<V3>,
 }
 
 impl Default for Life {
@@ -290,6 +295,7 @@ impl Life {
             range: 1.0,
             last_eye: None,
             lookups: 0,
+            shed: Vec::new(),
         }
     }
 
@@ -313,6 +319,12 @@ impl Life {
 
     pub fn is_empty(&self) -> bool {
         self.list.is_empty()
+    }
+
+    /// The places birds startled since the last call shed a feather, for the game to leave on the ground. A bird sheds
+    /// at most one, and about one in eight does (so a flock rising leaves a feather or two, not a pillow).
+    pub fn take_shed(&mut self) -> Vec<V3> {
+        std::mem::take(&mut self.shed)
     }
 
     pub fn clear(&mut self) {
@@ -657,6 +669,9 @@ impl Life {
                 c.timer = 0.0;
                 c.heading = away + (self.rnd(13) - 0.5) * 0.9;
                 c.vel = [0.0, 3.2, 0.0];
+                if c.keep && self.rnd(16) < SHED_CHANCE && self.shed.len() < 4 {
+                    self.shed.push([c.pos[0], c.ground, c.pos[2]]);
+                }
             }
             // Sitting: hop now and then, and turn a little.
             c.timer -= dt;

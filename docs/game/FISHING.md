@@ -12,7 +12,7 @@ then bites (the bobber is dragged under, a splash and a ring). Right-click durin
 other click reels the line in empty. A missed bite floats again. A cast onto land rests there ("Cast it onto water");
 past 28 blocks the line goes slack and comes back. Putting the rod away or dying drops the line; a menu pauses it.
 
-A catch is a raw fish of the water's biome (or a Pearl, 2%, 6% in the sea, more with Magic Find). It lands at your
+A catch is a raw fish of the water's biome (or a Pearl, 2%, 6% in the sea, more with Treasure Chance). It lands at your
 feet, counts for its Fishing Collection, gives Fishing skill XP (3, 5 for an uncommon fish, 9 for a pearl) and a few
 player XP orbs.
 

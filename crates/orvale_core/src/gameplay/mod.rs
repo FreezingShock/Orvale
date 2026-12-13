@@ -12,6 +12,7 @@
 //! Oak chain and the pieces it needs. The rest are rows to add later.
 
 pub mod action;
+pub mod bestiary;
 pub mod book;
 pub mod collection;
 pub mod companion;
@@ -42,5 +43,6 @@ pub mod talisman;
 pub mod tip;
 pub mod tip_blocks;
 pub mod tip_compare;
+pub mod weapons;
 pub mod workbench;
 pub mod xp;

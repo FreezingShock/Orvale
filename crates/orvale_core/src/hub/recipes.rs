@@ -36,7 +36,9 @@ pub fn category(r: &Recipe) -> Cat {
             Some(Layer::Bow) => Cat::Combat,
         },
         Makes::Items { key, .. } => match key {
-            "orvale:fertilizer" | "orvale:wheat_seeds" | "thatch" => Cat::Farming,
+            "orvale:fertilizer" | "orvale:bone_meal" | "orvale:wheat_seeds" | "thatch" => {
+                Cat::Farming
+            }
             // Wool is a farming material (tufts from the flocks); each colour, its dye and its carpet sit with it.
             k if k.ends_with("_wool") || k.ends_with("_carpet") || k.ends_with("_dye") => {
                 Cat::Farming
@@ -111,12 +113,23 @@ pub fn source(key: &str) -> Option<&'static str> {
         "coarse_dirt" | "forest_floor" | "tile" | "thatch" | "brick" => "Break it, or craft it",
         "pebble" => "Pick up pebbles",
         "orvale:wool" => "Shear a sheep, or hunt one",
-        "orvale:hide" => "Hunt deer and hares",
+        "orvale:hide" => "Hunt deer, hares and foxes",
         "orvale:antler" => "Hunt deer (the stags of pine woods and highlands)",
+        "orvale:rotting_flesh" | "orvale:tattered_cloth" => "Defeat zombies",
+        "orvale:bone" => "Defeat skeletons",
+        "orvale:ember" => "Rare drop from zombies and skeletons, Lv. 10 and up",
+        "orvale:fox_tail" => "Hunt foxes",
+        "orvale:feather" => "Startle a bird (it may shed one)",
+        "orvale:flint" => "Break gravel (about one in four)",
+        "orvale:bone_meal" => "Grind bones into meal",
         "orvale:raw_venison" => "Hunt deer",
         "orvale:raw_rabbit" => "Hunt hares",
         "orvale:cooked_venison" | "orvale:cooked_rabbit" => "Cook the raw meat in a furnace",
         "orvale:fishing_rod" => "Craft it from sticks, wool and an iron bar",
+        "orvale:water_bucket" => "Fill a Bucket from still water",
+        "orvale:xp_bottle" => "Bottle your own experience at the Enchanting Table",
+        "orvale:redspark_dust" => "Break redspark ore, or dark stone (Deepdelve floor)",
+        "orvale:enchanted_book" => "Bind enchantments into a Book at the Enchanting Table",
         k if crate::fishing::source_text(k).is_some() => crate::fishing::source_text(k)?,
         "orvale:sapling" => "Leaves (one break in four)",
         "poppy" | "rose" | "flower_yellow" | "flower_blue" | "grass_tuft" => {
@@ -127,6 +140,9 @@ pub fn source(key: &str) -> Option<&'static str> {
         "bluebell" => "Pick it in forests and marshes",
         "mushroom" => "Pick it in forests",
         "cactus" => "Break a cactus in the desert",
+        "sugarcane" => "Break the cane on beaches and riverbanks",
+        "orvale:paper" => "Craft it from sugarcane",
+        "orvale:leather" => "Cook a hide in a furnace",
         "wheat" => "Harvest ripe wheat",
         "stripped_trunk" => "Break a village building",
         // Anything a recipe makes is sourced by that recipe (slabs, stairs, planks of every wood).
@@ -277,6 +293,43 @@ mod tests {
                     "{} needs {key}, which has no source",
                     r.name
                 );
+            }
+        }
+    }
+
+    /// Items that nothing gives yet (audit of 13 Dec, `docs/audits/RECIPE_GAPS_2026-12-13.md`). Fill one, then delete
+    /// its line here: the test below fails when a listed item turns out to have a source.
+    const KNOWN_NO_SOURCE: &[&str] = &["orvale:honeycomb"];
+
+    fn has_source(key: &str) -> bool {
+        use crate::gameplay::recipe::Makes;
+        use crate::gameplay::smelting::{ALLOYS, SMELTS, TOP_ALLOYS};
+        source(key).is_some()
+            || crate::gameplay::talisman::of(key).is_some()
+            || recipe::list().iter().any(|r| match r.makes {
+                Makes::Gear(k) => k == key,
+                Makes::Items { key: k, .. } => k == key,
+            })
+            || SMELTS.iter().any(|s| s.output == key)
+            || ALLOYS.iter().chain(TOP_ALLOYS).any(|a| a.output == key)
+    }
+
+    /// Every material and gear piece can be got: a recipe, a smelt, a drop or a shop-free source text. The few that
+    /// cannot yet are listed in `KNOWN_NO_SOURCE`, so a new dead-end item fails here.
+    #[test]
+    fn every_item_has_a_source_but_the_known_gaps() {
+        let all = crate::gameplay::data::MATERIALS
+            .iter()
+            .map(|m| m.key)
+            .chain(crate::gameplay::data::ITEMS.iter().map(|i| i.key));
+        for key in all {
+            if KNOWN_NO_SOURCE.contains(&key) {
+                assert!(
+                    !has_source(key),
+                    "{key} has a source now: drop it from KNOWN_NO_SOURCE"
+                );
+            } else {
+                assert!(has_source(key), "{key} has no recipe, drop or source text");
             }
         }
     }

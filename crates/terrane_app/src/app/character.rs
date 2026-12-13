@@ -426,6 +426,9 @@ impl App {
     /// What the selected hotbar stack swings as: a sword, a tool's class, or a bare hand (blocks and materials too).
     pub(super) fn held_class(&self) -> Class {
         let stack = self.profile.hotbar.selected_stack(&self.profile.inventory);
+        if stack.is_some_and(crate::hud::model::is_spear) {
+            return Class::Spear;
+        }
         if stack.is_some_and(crate::hud::model::is_sword) {
             return Class::Sword;
         }
@@ -457,6 +460,9 @@ impl App {
         );
         if slam && started.is_some() {
             self.character.slamming = true;
+        }
+        if class == Class::Spear && started.is_some() {
+            self.own_sound(orvale_core::sound::Creature::SpearJab);
         }
     }
 
@@ -621,9 +627,9 @@ impl App {
         }
     }
 
-    /// True while a sword is in the hand.
+    /// True while a fighting weapon is in the hand: a sword or a spear (both strike, trail and sweep for a target).
     pub(super) fn sword_held(&self) -> bool {
-        self.held_class() == Class::Sword
+        matches!(self.held_class(), Class::Sword | Class::Spear)
     }
 
     /// Right-click with a sword: raise the guard. Returns true when it took the click.
@@ -646,7 +652,7 @@ impl App {
             self.character.slamming = false;
             self.character.ability = None;
         }
-        if digging && !self.character.attack.playing() && self.held_class() != Class::Sword {
+        if digging && !self.character.attack.playing() && !self.sword_held() {
             self.attack_press();
         }
         let events = self.character.attack.update(dt, combat::INPUT_CAP);
@@ -719,8 +725,7 @@ impl App {
         // The view is first person once the blend has mostly settled into it: the hand rises then.
         let ready = self.player.view == Perspective::First && self.player.blend >= 0.7;
         // A sword mines with the plain swing; every other hold mines with its own keyed strokes (`attack_frame`).
-        let sword_digs =
-            digging && self.held_class() == Class::Sword && !self.character.attack.playing();
+        let sword_digs = digging && self.sword_held() && !self.character.attack.playing();
         self.character.hand.update(dt, sword_digs, speed, ready);
         self.player.act_working = sword_digs;
         self.attack_frame(dt, digging);
@@ -1217,6 +1222,12 @@ impl App {
             self.open_sign_editor(id, cell);
         }
         self.sign_draws = self.sign_overlay();
+        self.banner_draws = self.banner_overlay();
+        if let Some((cell, colour)) = self.hud.banner_recolour.take() {
+            let _ = self
+                .to_world
+                .send(crate::worker::Cmd::Recolour { cell, colour });
+        }
         // The HUD's drops and preview go in before the upload, so they reach the GPU this frame.
         if !self.capture_clean() {
             self.hud_draw(&mut frame);
@@ -3676,7 +3687,7 @@ fn group(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push('\u{2009}');
         }
         out.push(ch);
@@ -3749,13 +3760,15 @@ impl App {
         }
     }
 
-    /// Arrows the player can loose now, and which kind: the first kind in the bag. Creative has the first kind always.
+    /// Arrows the player can loose now, and which kind: the last kind in `bow::ARROWS` the bag holds (tipped first). Creative has the first kind always.
     fn arrow_loaded(&self) -> Option<&'static ArrowDef> {
         if !self.mode.mode().stocks_blocks() {
             return bow::ARROWS.first();
         }
+        // Tipped arrows go first (a player who made them means to shoot them); the plain kind is the last resort.
         bow::ARROWS
             .iter()
+            .rev()
             .find(|a| self.profile.inventory.count(a.key) > 0)
     }
 
@@ -3935,7 +3948,8 @@ impl App {
             eye[1] + dir[1] * 0.5 - 0.12,
             eye[2] + dir[2] * 0.5,
         ]);
-        let mut a = Arrow::fired(shot, damage, at, arrow.head);
+        let mut a = Arrow::fired(shot, damage, at, arrow.head)
+            .of_kind(bow::arrow_index(arrow.key).unwrap_or(0));
         if let Some(l) = look {
             a = a.leaving(l);
         }
@@ -4013,18 +4027,25 @@ impl App {
         }
         // Stuck arrows of the player's own that survived are picked up by walking over them.
         if self.mode.mode().stocks_blocks() && !self.vitals.dead {
-            let n = self.creatures.collect_arrows(self.player.body.feet);
-            if n > 0 {
+            let got = self.creatures.collect_arrow_kinds(self.player.body.feet);
+            if !got.is_empty() {
                 self.own_sound(orvale_core::sound::Creature::ArrowPickup);
-                let key = bow::FLINT_ARROW.key;
-                if self.profile.inventory.add_material(key, n).is_err() {
-                    let now = self.started.elapsed().as_secs_f32();
-                    let at = glam::Vec3::from(self.player.body.feet);
-                    self.hud.spawn(
-                        Stack::Material { key, count: n },
-                        super::frame::floor_of(&self.collision, at),
-                        now,
-                    );
+                // Each kind goes back into the bag as the kind it was loosed as.
+                for (kind, def) in bow::ARROWS.iter().enumerate() {
+                    let n = got.iter().filter(|&&k| usize::from(k) == kind).count() as u32;
+                    if n == 0 {
+                        continue;
+                    }
+                    let key = def.key;
+                    if self.profile.inventory.add_material(key, n).is_err() {
+                        let now = self.started.elapsed().as_secs_f32();
+                        let at = glam::Vec3::from(self.player.body.feet);
+                        self.hud.spawn(
+                            Stack::Material { key, count: n },
+                            super::frame::floor_of(&self.collision, at),
+                            now,
+                        );
+                    }
                 }
             }
         }
@@ -4100,6 +4121,13 @@ impl App {
             self.ambient.prewarm(&scene, 14.0, &mut ground);
         } else {
             self.ambient.update(&scene, &mut ground);
+        }
+        // A bird that took off in fright may have shed a feather where it sat (a capture lets none fall).
+        let shed = self.ambient.take_shed();
+        if self.capture.is_none() && self.mode.mode().can_interact() {
+            for at in shed {
+                self.drop_item([at[0], at[1] + 0.2, at[2]], "orvale:feather", 1);
+            }
         }
         if std::env::var("TERRANE_AMBIENT_LOG").is_ok() {
             use orvale_core::ambient_life::Kind;
@@ -4338,7 +4366,7 @@ impl App {
             .biome
             .unwrap_or(terrane_core::terrain::Biome::Meadow);
         let luck = orvale_core::stats::totals(&self.profile)
-            .get(orvale_core::stats::Stat::MagicFind)
+            .get(orvale_core::stats::Stat::TreasureChance)
             .max(0.0);
         let (a, b) = (line.roll(), line.roll());
         let key = fishing::catch(biome, a, b, luck);

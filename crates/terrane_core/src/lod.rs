@@ -258,7 +258,11 @@ pub const FACE_INSET: f32 = 0.01;
 pub fn face_point(p: [f32; 3], face: u32) -> [f32; 3] {
     let mut q = p;
     let a = (face / 2) as usize % 3;
-    q[a] += if face % 2 == 0 { -FACE_INSET } else { FACE_INSET };
+    q[a] += if face.is_multiple_of(2) {
+        -FACE_INSET
+    } else {
+        FACE_INSET
+    };
     q
 }
 

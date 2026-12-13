@@ -54,6 +54,22 @@ The area plans say how each part is built. This file says what the game should b
   dawn, creative and one per biome family; 25 to 70 s of quiet between tracks; a biome or mode change never cuts a track.
   Listening files: `/mnt/project-files/music/`. Unheard by Nate so far: tune by ear.
 
+## Built on 13 Dec 2026
+
+Features that landed in one day. Details live in the area docs and the Codex. Numbers marked as defaults are mine, not yet
+Nate's, and none of it was judged by eye on a GPU unless a session log says so.
+
+- **Enchanting**: enchantments, an enchanting table that only enchants (no anvil combine or repair) and grants Enchanting XP.
+- **Gear**: leather armour set, spears and new weapon variants; talismans with sigils by family.
+- **Dyes** are pouches or bottles, not powder (Nate's pick), with flowers, carpets and stained glass.
+- **Creatures**: foxes, hares and deer (hide, antler and meat are plain items), and **enemy levels** 1 to 100 by distance
+  from spawn, scaling health and damage with hooks for level-gated drops.
+- **Bestiary** page in the Hearthbook with tiers and Magic Find. **Hearth Level** caps at 100, with prefix colours every ten.
+- **Building**: banners with a glyph menu, signs with four lines of text, thicker stone walls, polished andesite, granite and
+  diorite, stone bricks.
+- **World**: graded rivers, waterfalls, Maple Spruce and Cherry Blossom biomes.
+- **Music**: see "Music and sound" above.
+
 ## Interface and process
 
 - **Quality presets: three** (5 Dec).

@@ -24,9 +24,11 @@
 
 pub mod arrow;
 pub mod damage;
+pub mod drops;
 pub mod fx;
 mod hostile;
 pub mod humanoid;
+pub mod level;
 pub mod look;
 mod sheep;
 pub mod spawn;
@@ -36,6 +38,11 @@ use look::{Gait, LookKey};
 use terrane_core::anim::Pose;
 use terrane_core::entity::{ray_box, Body, Drive, Ground, MAX_TICKS, TICK};
 use terrane_core::terrain::Biome;
+
+/// A herd-mate this close to a creature that bolts is startled too, and a flee with more than `ALARM_T` seconds left
+/// is what startles it.
+const ALARM_RANGE: f32 = 9.0;
+const ALARM_T: f32 = 2.4;
 
 /// Herds appear when their spot is this close to the player, in blocks (level distance).
 pub const SPAWN_RANGE: f32 = 56.0;
@@ -48,6 +55,13 @@ pub const SHEEP_CAP: usize = 12;
 /// Most hares and most deer alive at once.
 pub const HARE_CAP: usize = 8;
 pub const DEER_CAP: usize = 8;
+/// Most foxes alive at once.
+pub const FOX_CAP: usize = 6;
+/// A fox stalks a hare this close, and pounces from this close, in blocks.
+pub const STALK_RANGE: f32 = 9.0;
+pub const POUNCE_RANGE: f32 = 1.7;
+/// Seconds before a fox hunts again.
+pub const POUNCE_REST: f32 = 14.0;
 /// Most creatures alive at once, of every kind.
 pub const HARD_CAP: usize = 48;
 /// Seconds before a herd that lost members to the player is whole again.
@@ -109,6 +123,7 @@ pub enum Kind {
     Skeleton,
     Hare,
     Deer,
+    Fox,
 }
 
 /// A kind's fixed numbers.
@@ -199,13 +214,28 @@ const DEER: Def = Def {
     hit_height: 2.2,
 };
 
+/// A fox: small, quick and wary; it keeps well clear of a player and stalks hares.
+const FOX: Def = Def {
+    name: "Fox",
+    health: 16.0,
+    half: 0.2,
+    height: 0.6,
+    walk: 1.4,
+    run: 6.6,
+    xp: 2,
+    skittish: 15.0,
+    hit_half: 0.5,
+    hit_height: 0.95,
+};
+
 impl Kind {
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 6] = [
         Kind::Sheep,
         Kind::Zombie,
         Kind::Skeleton,
         Kind::Hare,
         Kind::Deer,
+        Kind::Fox,
     ];
 
     pub fn def(self) -> &'static Def {
@@ -215,6 +245,7 @@ impl Kind {
             Kind::Skeleton => &SKELETON,
             Kind::Hare => &HARE,
             Kind::Deer => &DEER,
+            Kind::Fox => &FOX,
         }
     }
 
@@ -276,6 +307,9 @@ pub struct Creature {
     pub kind: Kind,
     pub body: Body,
     pub health: f32,
+    /// Its level (`level`): set once when a hostile spawns, from how far from the origin it stands. Passive creatures
+    /// stay Lv. 1.
+    pub level: u8,
     /// Where it faces, as a yaw (it looks along (cos, 0, sin)).
     pub yaw: f32,
     pub fleece: Fleece,
@@ -316,6 +350,7 @@ impl Creature {
             kind,
             body: Body::new(feet, d.half, d.height),
             health: d.health,
+            level: level::MIN,
             yaw: 0.0,
             fleece,
             shorn: false,
@@ -345,6 +380,30 @@ impl Creature {
         };
         c.bleat_in = 6.0 + c.roll() * 14.0;
         c
+    }
+
+    /// What its level multiplies (all ones for a passive creature).
+    pub fn scale(&self) -> level::Scale {
+        if self.kind.hostile() {
+            level::Scale::of(self.level)
+        } else {
+            level::Scale::ONE
+        }
+    }
+
+    /// Full health at its level.
+    pub fn max_health(&self) -> f32 {
+        self.kind.def().health * self.scale().health
+    }
+
+    /// Sets its level (held to 1..=100; passive creatures stay Lv. 1) and fills its health to the new full.
+    pub fn set_level(&mut self, lv: u8) {
+        self.level = if self.kind.hostile() {
+            level::clamp(i32::from(lv))
+        } else {
+            level::MIN
+        };
+        self.health = self.max_health();
     }
 
     /// The box a blow, an aim or an arrow tests against: a plain box round the feet, bigger than the body.
@@ -383,9 +442,14 @@ impl Creature {
         if self.kind.hostile() {
             return LookKey::of(self.kind);
         }
+        // A fox is red (Cream) or grey (Grey); any other fleece means red.
+        let fleece = match self.kind {
+            Kind::Fox if self.fleece != Fleece::Grey => Fleece::Cream,
+            _ => self.fleece,
+        };
         LookKey {
             kind: self.kind,
-            fleece: self.fleece,
+            fleece,
             shorn: self.shorn,
         }
     }
@@ -524,11 +588,10 @@ pub struct Struck {
     pub killed: bool,
     /// Wool a kill drops (shorn sheep drop none).
     pub wool: u32,
-    /// Hide, antlers and raw meat a kill drops (deer and hares).
-    pub hide: u32,
-    pub antler: u32,
-    pub meat: u32,
-    /// Combat XP a kill gives.
+    /// Everything else a kill drops, from the kind's drop table (`drops`), already rolled for its level.
+    pub loot: drops::Loot,
+    /// The creature's level, and the Combat XP a kill gives (already scaled by level).
+    pub level: u8,
     pub xp: u64,
     /// The hit was a crit, and the colour of the chips it knocks off (fleece, tunic or bone).
     pub crit: bool,
@@ -560,6 +623,8 @@ pub struct Shown {
     pub health: f32,
     pub max: f32,
     pub height: f32,
+    /// A hostile's level, for its nameplate (None for passive creatures).
+    pub level: Option<u8>,
     /// A skeleton's bow: how far its string is drawn on the player's scale (0 slack to 1 the bow's last stage) and
     /// whether an arrow is on it. The app draws the string and arrow from `humanoid::skeleton_string`.
     pub bow: Option<(f32, bool)>,
@@ -672,7 +737,12 @@ impl Creatures {
 
     /// The player at `feet` walks over their stuck arrows: each one that survived is picked up. Returns how many.
     pub fn collect_arrows(&mut self, feet: [f32; 3]) -> u32 {
-        let mut n = 0;
+        self.collect_arrow_kinds(feet).len() as u32
+    }
+
+    /// The same, answering the kind (an index into `bow::ARROWS`) of each arrow picked up.
+    pub fn collect_arrow_kinds(&mut self, feet: [f32; 3]) -> Vec<u8> {
+        let mut got = Vec::new();
         self.arrows.retain(|a| {
             let near = a.stuck
                 && a.on.is_none()
@@ -682,10 +752,12 @@ impl Creatures {
                 && (a.pos[0] - feet[0]).hypot(a.pos[2] - feet[2]) < arrow::PICKUP_REACH
                 && a.pos[1] > feet[1] - 0.8
                 && a.pos[1] < feet[1] + 2.2;
-            n += u32::from(near);
+            if near {
+                got.push(a.kind);
+            }
             !near
         });
-        n
+        got
     }
 
     /// Arrows alive now (tests and the bench).
@@ -783,6 +855,14 @@ impl Creatures {
                 (n > 0.0).then(|| (h.slot.cell, [x / n, z / n]))
             })
             .collect();
+        // Live hares, for the foxes that stalk them; a pounce frightens one, collected and applied after the round.
+        let hares: Vec<(u32, [f32; 3])> = self
+            .list
+            .iter()
+            .filter(|c| c.kind == Kind::Hare && c.alive())
+            .map(|c| (c.id, c.body.feet))
+            .collect();
+        let mut scares: Vec<(u32, [f32; 2])> = Vec::new();
         self.separate();
         let ticks = self.ticks;
         let arrows = &mut self.arrows;
@@ -806,6 +886,10 @@ impl Creatures {
                     c.drive = match c.kind {
                         Kind::Sheep | Kind::Hare | Kind::Deer => {
                             sheep::think(c, w, s, herd, step, events)
+                        }
+                        Kind::Fox => {
+                            let drive = sheep::think(c, w, s, herd, step, events);
+                            sheep::fox_hunt(c, w, drive, &hares, step, &mut scares)
                         }
                         Kind::Zombie | Kind::Skeleton => {
                             hostile::think(c, w, s, step, arrows, events)
@@ -847,7 +931,7 @@ impl Creatures {
                 }
             }
             if c.burning.is_some() && c.alive() {
-                c.health -= c.kind.def().health / BURN_TIME * TICK;
+                c.health -= c.max_health() / BURN_TIME * TICK;
                 if c.health <= 0.0 {
                     c.health = 0.0;
                     c.dying = Some(0.0);
@@ -864,6 +948,43 @@ impl Creatures {
             }
             if c.body.on_ground {
                 c.body.landed_from = 0.0;
+            }
+        }
+        // A herd moves as one when it is scared: a member that has just bolted (a fresh, long flee) startles the
+        // herd-mates within `ALARM_RANGE`, who run from the same spot for a shorter spell (too short to alarm others in
+        // turn).
+        let alarms: Vec<((i32, i32), Kind, [f32; 3], [f32; 2])> = self
+            .list
+            .iter()
+            .filter(|c| c.alive() && !c.kind.hostile())
+            .filter_map(|c| match (c.herd, c.mind) {
+                (Some(h), Mind::Flee { t, from }) if t > ALARM_T => {
+                    Some((h, c.kind, c.body.feet, from))
+                }
+                _ => None,
+            })
+            .collect();
+        for (h, kind, at, from) in alarms {
+            for m in self.list.iter_mut().filter(|m| {
+                m.alive()
+                    && m.kind == kind
+                    && m.herd == Some(h)
+                    && !matches!(m.mind, Mind::Flee { .. })
+                    && (m.body.feet[0] - at[0]).hypot(m.body.feet[2] - at[2]) < ALARM_RANGE
+            }) {
+                m.mind = Mind::Flee {
+                    t: 1.2 + m.roll() * (ALARM_T - 1.4),
+                    from,
+                };
+            }
+        }
+        // A hare a fox has pounced on bolts, away from the fox.
+        for (id, from) in scares {
+            if let Some(h) = self.list.iter_mut().find(|c| c.id == id && c.alive()) {
+                h.mind = Mind::Flee {
+                    t: 3.0 + h.roll(),
+                    from,
+                };
             }
         }
         // Arrows: fly, stick, or hit the player.
@@ -925,7 +1046,10 @@ impl Creatures {
                     at: a.pos,
                     prev: a.prev,
                     rgb: if a.is_players() {
-                        crate::bow::FLINT_ARROW.trail
+                        crate::bow::ARROWS
+                            .get(usize::from(a.kind))
+                            .unwrap_or(&crate::bow::FLINT_ARROW)
+                            .trail
                     } else {
                         [0xEE, 0xE2, 0xCC]
                     },
@@ -1053,6 +1177,7 @@ impl Creatures {
         let size = match kind {
             Kind::Hare => slot.size.min(2),
             Kind::Deer => slot.size.min(3),
+            Kind::Fox => slot.size.min(2),
             _ => slot.size,
         };
         let lost = self
@@ -1079,7 +1204,11 @@ impl Creatures {
                 id,
                 kind,
                 [fx, t as f32 + 1.0, fz],
-                spawn::fleece(slot, i),
+                if kind == Kind::Fox {
+                    fox_coat(slot, biome)
+                } else {
+                    spawn::fleece(slot, i)
+                },
                 self.seed ^ slot.salt,
             );
             c.herd = Some(slot.cell);
@@ -1147,6 +1276,7 @@ impl Creatures {
                 self.seed ^ spawn::mix(self.rng),
             );
             c.body.on_ground = true;
+            c.set_level(level::roll(c.body.feet, self.seed));
             if c.body.overlaps(w) {
                 continue;
             }
@@ -1164,8 +1294,20 @@ impl Creatures {
         self.next_id += 1;
         let mut c = Creature::new(id, kind, feet, fleece, self.seed);
         c.body.on_ground = true;
+        c.set_level(level::roll(feet, self.seed));
         self.list.push(c);
         Some(id)
+    }
+
+    /// Sets creature `id`'s level (a command, a capture, a test) and fills its health. False if there is none.
+    pub fn set_level(&mut self, id: u32, lv: u8) -> bool {
+        match self.list.iter_mut().find(|c| c.id == id) {
+            Some(c) => {
+                c.set_level(lv);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Sets a creature's facing and what it is doing, for a capture's still scene.
@@ -1180,7 +1322,7 @@ impl Creatures {
                 Mind::Idle { t: 1e9 }
             };
             if hurt > 0.0 {
-                c.health = (c.kind.def().health - hurt).max(1.0);
+                c.health = (c.max_health() - hurt).max(1.0);
                 c.since_hit = 0.5;
             }
         }
@@ -1454,7 +1596,7 @@ impl Creatures {
         c.stagger = match c.kind {
             Kind::Zombie => STAGGER_ZOMBIE,
             Kind::Skeleton => STAGGER_SKELETON,
-            Kind::Sheep | Kind::Hare | Kind::Deer => 0.0,
+            Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox => 0.0,
         };
         if knock > 0.0 {
             let dir = [c.body.feet[0] - from[0], c.body.feet[2] - from[2]];
@@ -1482,28 +1624,21 @@ impl Creatures {
             Kind::Skeleton => [0xE8, 0xE0, 0xCE],
             Kind::Hare => [0xA8, 0x84, 0x60],
             Kind::Deer => [0x9C, 0x70, 0x52],
+            Kind::Fox => [0xD0, 0x74, 0x3A],
         };
         let killed = c.health <= 0.0;
         let mut wool = 0;
-        let (mut hide, mut antler, mut meat) = (0, 0, 0);
+        let mut loot = drops::Loot::default();
+        let lv = c.level;
+        let scale = c.scale();
         if killed {
             c.dying = Some(0.0);
             c.health = 0.0;
             if kind == Kind::Sheep && !c.shorn {
                 wool = 1 + (c.roll() < 0.5) as u32;
             }
-            match kind {
-                Kind::Deer => {
-                    hide = 1 + (c.roll() < 0.5) as u32;
-                    antler = (c.roll() < 0.7) as u32 + (c.roll() < 0.2) as u32;
-                    meat = 1 + (c.roll() * 3.0).min(2.99) as u32;
-                }
-                Kind::Hare => {
-                    hide = (c.roll() < 0.5) as u32;
-                    meat = 1 + (c.roll() < 0.5) as u32;
-                }
-                _ => {}
-            }
+            let kill = drops::Kill { kind, level: lv };
+            loot = drops::roll(&kill, || c.roll());
             if let Some(cell) = c.herd {
                 match self.rest.iter_mut().find(|r| r.0 == cell) {
                     Some(r) => {
@@ -1554,10 +1689,13 @@ impl Creatures {
             at,
             killed,
             wool,
-            hide,
-            antler,
-            meat,
-            xp: if killed { kind.def().xp } else { 0 },
+            loot,
+            level: lv,
+            xp: if killed {
+                (kind.def().xp as f32 * scale.xp).round() as u64
+            } else {
+                0
+            },
             crit,
             rgb,
         })
@@ -1589,7 +1727,7 @@ impl Creatures {
                     } else {
                         0.0
                     },
-                    walk: d.walk,
+                    walk: d.walk * c.scale().speed,
                     graze: c.graze,
                     turn: c.turn,
                     airborne: !c.body.on_ground && !c.body.in_water && c.body.vel[1].abs() > 1.0,
@@ -1603,6 +1741,12 @@ impl Creatures {
                     hurt: (1.0 - c.since_hit / FLINCH).clamp(0.0, 1.0),
                     shot: (1.0 - c.since_shot / SHOT_KICK).clamp(0.0, 1.0),
                     fleeing: matches!(c.mind, Mind::Flee { .. }),
+                    seed: (c.id.wrapping_mul(2654435761) >> 8 & 0xFFFF) as f32 / 65536.0,
+                    level: if c.kind.hostile() {
+                        f32::from(c.level - level::MIN) / f32::from(level::MAX - level::MIN)
+                    } else {
+                        0.0
+                    },
                     alert: matches!(
                         c.mind,
                         Mind::Hunt { .. } | Mind::Strike { .. } | Mind::Keep { .. }
@@ -1615,7 +1759,7 @@ impl Creatures {
                     } else {
                         ((BAR_TIME - c.since_hit) / 1.0).clamp(0.0, 1.0)
                     };
-                    Some((fade, (c.health / d.health).clamp(0.0, 1.0)))
+                    Some((fade, (c.health / c.max_health()).clamp(0.0, 1.0)))
                 } else {
                     None
                 };
@@ -1632,8 +1776,9 @@ impl Creatures {
                     flash: (c.flash / FLASH).clamp(0.0, 1.0),
                     bar,
                     health: c.health.max(0.0),
-                    max: d.health,
+                    max: c.max_health(),
                     height: d.height,
+                    level: c.kind.hostile().then_some(c.level),
                 }
             })
             .collect()
@@ -1651,6 +1796,7 @@ pub fn cap_of(kind: Kind) -> usize {
     match kind {
         Kind::Hare => HARE_CAP,
         Kind::Deer => DEER_CAP,
+        Kind::Fox => FOX_CAP,
         _ => SHEEP_CAP,
     }
 }
@@ -1672,9 +1818,41 @@ pub fn species(slot: &spawn::Slot, biome: Biome) -> Kind {
         Kind::Deer
     } else if roll < deer + hare {
         Kind::Hare
+    } else if fox_roll(slot) < fox_share(biome) {
+        // Foxes take over some of the flock slots in wooded country; deer and hare slots stay as they were.
+        Kind::Fox
     } else {
         Kind::Sheep
     }
+}
+
+/// Percent of a biome's sheep slots that hold foxes instead: woods first, then the autumn and high country.
+fn fox_share(biome: Biome) -> u32 {
+    match biome {
+        Biome::PineForest => 45,
+        Biome::Forest => 40,
+        Biome::Autumn => 40,
+        Biome::Highland => 20,
+        Biome::Steppe => 10,
+        _ => 0,
+    }
+}
+
+/// A fox herd's coat: grey in the high and dry country, mostly red in the woods; the whole herd matches.
+fn fox_coat(slot: &spawn::Slot, biome: Biome) -> Fleece {
+    let grey = match biome {
+        Biome::Highland | Biome::Steppe => 70,
+        _ => 25,
+    };
+    if ((spawn::mix(slot.salt ^ 0x009E_F0C5) % 100) as u32) < grey {
+        Fleece::Grey
+    } else {
+        Fleece::Cream
+    }
+}
+
+fn fox_roll(slot: &spawn::Slot) -> u32 {
+    (spawn::mix(slot.salt ^ 0xF0C5_7A11) % 100) as u32
 }
 
 /// Biomes with grass for a flock.

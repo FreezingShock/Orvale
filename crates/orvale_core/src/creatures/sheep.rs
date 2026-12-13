@@ -3,13 +3,16 @@
 //! ahead (`entity::probe`) and turns away from walls it cannot step up, drops deeper than one block, and water.
 
 use super::steer::{clear_way, rotate, scale};
-use super::{turn_toward, Creature, Event, Kind, Mind, Senses, World, LURE_RANGE};
+use super::{
+    turn_toward, Creature, Event, Kind, Mind, Senses, World, LURE_RANGE, POUNCE_RANGE, POUNCE_REST,
+    STALK_RANGE,
+};
 use terrane_core::entity::{probe, Ahead, Drive};
 
 /// Steering response on the ground, per second.
 const ACCEL: f32 = 10.0;
 /// A sheep wanders back toward its herd once it is this far from the herd's middle.
-const HERD_PULL: f32 = 6.0;
+const HERD_PULL: f32 = 4.5;
 /// A following sheep stops this close to the player.
 const FOLLOW_STOP: f32 = 2.2;
 /// Each finished graze of a shorn sheep has this chance to grow its wool back.
@@ -34,7 +37,8 @@ pub(super) fn think(
     let nerve = d.skittish * (0.7 + 0.3 * ((c.id * 37) % 10) as f32 / 10.0);
     if nerve > 0.0 && player_dist < nerve && !matches!(c.mind, Mind::Flee { .. }) {
         c.mind = Mind::Flee {
-            t: 2.5 + c.roll() * 1.5,
+            // A fox runs the longest: it keeps going well after the player is out of sight.
+            t: 2.5 + c.roll() * 1.5 + if c.kind == Kind::Fox { 3.0 } else { 0.0 },
             from: [s.player[0], s.player[2]],
         };
     }
@@ -167,7 +171,12 @@ fn next(c: &mut Creature, herd: Option<[f32; 2]>) -> Mind {
             _ => {
                 let a = c.roll() * std::f32::consts::TAU;
                 let dist = 2.5 + c.roll() * 4.5;
-                [feet[0] + a.cos() * dist, feet[2] + a.sin() * dist]
+                let to = [feet[0] + a.cos() * dist, feet[2] + a.sin() * dist];
+                // Within the herd's range it still drifts toward the middle a little, so the herd stays a herd.
+                match herd {
+                    Some(h) => [to[0] + (h[0] - to[0]) * 0.3, to[1] + (h[1] - to[1]) * 0.3],
+                    None => to,
+                }
             }
         };
         Mind::Walk { to, t: 9.0 }
@@ -180,4 +189,52 @@ fn next(c: &mut Creature, herd: Option<[f32; 2]>) -> Mind {
             t: 1.5 + c.roll() * 3.5,
         }
     }
+}
+
+/// A fox's hunting, laid over the wandering `think` gave it: while it is calm it creeps toward the nearest hare in range
+/// and, close enough, pounces. The hare is frightened (the caller makes it bolt), never killed, so herds stay whole. A
+/// fox that was scared by the player or is resting between hunts just wanders.
+pub(super) fn fox_hunt(
+    c: &mut Creature,
+    w: &mut impl World,
+    mut drive: Drive,
+    hares: &[(u32, [f32; 3])],
+    dt: f32,
+    scares: &mut Vec<(u32, [f32; 2])>,
+) -> Drive {
+    c.reload = (c.reload - dt).max(0.0);
+    if c.reload > 0.0 || matches!(c.mind, Mind::Flee { .. }) {
+        return drive;
+    }
+    let feet = c.body.feet;
+    let near = hares
+        .iter()
+        .map(|&(id, f)| {
+            (
+                id,
+                f,
+                ((f[0] - feet[0]).powi(2) + (f[2] - feet[2]).powi(2)).sqrt(),
+            )
+        })
+        .filter(|h| h.2 < STALK_RANGE && (h.1[1] - feet[1]).abs() < 2.0)
+        .min_by(|a, b| a.2.total_cmp(&b.2));
+    let Some((id, at, dist)) = near else {
+        return drive;
+    };
+    let dir = [at[0] - feet[0], at[2] - feet[2]];
+    turn_toward(&mut c.yaw, dir[1].atan2(dir[0]), 0.4);
+    if dist < POUNCE_RANGE {
+        // The spring: a hop at the hare, then a rest.
+        drive.wish = scale(dir, c.kind.def().run);
+        drive.jump = true;
+        scares.push((id, [feet[0], feet[2]]));
+        c.reload = POUNCE_REST + c.roll() * 6.0;
+        c.mind = Mind::Idle { t: 1.5 };
+    } else {
+        // The creep: slow and straight at it, round walls.
+        let way = clear_way(c, w, dir, 1);
+        drive.wish = scale(way, c.kind.def().walk * 0.9);
+        c.mind = Mind::Idle { t: 0.6 };
+    }
+    drive
 }

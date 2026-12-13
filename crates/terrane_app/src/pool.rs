@@ -441,7 +441,9 @@ impl Pool {
             .pages
             .iter()
             .filter(|p| !p.ranges.is_retired())
-            .fold((0, 0), |(c, u), p| (c + p.ranges.capacity as u64, u + p.ranges.used() as u64));
+            .fold((0, 0), |(c, u), p| {
+                (c + p.ranges.capacity as u64, u + p.ranges.used() as u64)
+            });
         if cap == 0 || ((cap - used) as f64 / cap as f64) < COMPACT_SLACK {
             return;
         }

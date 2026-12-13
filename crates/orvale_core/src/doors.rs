@@ -588,6 +588,30 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
         };
         out.push((at(x, 3, 3), sign_id(i, st.index())));
     }
+    // The banners: eight colours standing (z 17) and eight on a stone wall (z 21), all facing north.
+    use crate::banners::{banner_id, cells, Banner};
+    for x in -10..=10 {
+        for y in 1..=4 {
+            out.push((at(x, y, 21), stone));
+        }
+    }
+    for i in 0..8 {
+        let x = i as i32 * 2 - 8;
+        let stand = Banner {
+            wall: false,
+            side: Dir::North,
+        };
+        for c in cells(at(x, 1, 17), stand) {
+            out.push((c, banner_id(i * 2 + 1, stand.index())));
+        }
+        let wall = Banner {
+            wall: true,
+            side: Dir::South,
+        };
+        for c in cells(at(x, 3, 20), wall) {
+            out.push((c, banner_id(i * 2, wall.index())));
+        }
+    }
     for (x, open) in [(-8, false), (-6, true)] {
         out.push((at(x, 3, 10), stone));
         out.push((at(x, 3, 11), stone));
@@ -607,6 +631,45 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     out
 }
 
+/// The lab banners' paintings (by lower cell), so a capture shows glyphs on the cloth: one glyph per banner, inks
+/// cycling through the palette.
+pub fn lab_banner_designs() -> Vec<([i32; 3], crate::banner_designs::Design)> {
+    use crate::banners::Banner;
+    use terrane_core::model::Dir;
+    let [bx, by, bz] = LAB_BASE;
+    let codes = [
+        "E05A", "E050", "E000", "E053", "E054", "E051", "E052", "E055",
+    ];
+    let mut out = Vec::new();
+    for i in 0..8 {
+        let x = bx + i as i32 * 2 - 8;
+        let stand = Banner {
+            wall: false,
+            side: Dir::North,
+        }
+        .index();
+        let wall = Banner {
+            wall: true,
+            side: Dir::South,
+        }
+        .index();
+        for (cell, state, ink, code) in [
+            ([x, by + 1, bz + 17], stand, 16 + i % 2, codes[i]),
+            ([x, by + 2, bz + 20], wall, (i * 5 + 3) % 16, codes[7 - i]),
+        ] {
+            out.push((
+                cell,
+                crate::banner_designs::Design {
+                    glyph: crate::banner_designs::known_glyph(code).unwrap_or("E000"),
+                    ink,
+                    state,
+                },
+            ));
+        }
+    }
+    out
+}
+
 pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
     let [bx, by, bz] = LAB_BASE;
     let look = |name, e: [f32; 3], t: [f32; 3]| {
@@ -620,6 +683,12 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("door_lab_open", [-6.0, 2.8, 8.0], [-6.0, 2.0, 2.0]),
         look("door_lab_trapdoors", [-1.0, 8.0, 11.0], [-1.0, 1.0, 6.5]),
         look("door_lab_signs", [-1.0, 3.0, 20.0], [-1.0, 1.5, 13.0]),
+        look("door_lab_banners", [-1.0, 3.5, 9.0], [-1.0, 2.5, 19.0]),
+        look(
+            "door_lab_banners_close",
+            [-4.0, 2.6, 15.0],
+            [-4.0, 2.2, 20.0],
+        ),
         look("door_lab_wall_signs", [7.5, 3.0, 9.0], [7.5, 3.0, 3.0]),
         look(
             "door_lab_trapdoor_roof",

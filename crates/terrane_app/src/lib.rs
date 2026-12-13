@@ -9,12 +9,11 @@
 //!
 //! The module map and the per-frame order are in docs/engine/APP_STRUCTURE.md.
 pub mod actor;
-pub mod skin;
-pub mod gpu_particles;
 pub mod app;
 pub mod block_art;
 pub mod capture;
 pub mod chat;
+pub mod cloud_cache;
 pub mod crowd;
 pub mod cull;
 pub mod damage_num;
@@ -25,6 +24,7 @@ pub mod glass;
 pub mod godrays;
 pub mod gpu_ab;
 pub mod gpu_cull;
+pub mod gpu_particles;
 pub mod gpu_time;
 pub mod ground_color;
 pub mod hud;
@@ -55,11 +55,12 @@ pub mod script_input;
 pub mod seed;
 mod shown_index;
 pub mod sign_view;
+pub mod skin;
 pub mod sky_half;
-pub mod cloud_cache;
 pub mod startup;
 pub mod stream_check;
 pub mod test_fault;
+pub mod thread_priority;
 pub mod toast;
 pub mod water;
 pub mod water_fx;

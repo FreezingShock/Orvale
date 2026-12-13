@@ -18,6 +18,7 @@ pub fn level_trim(c: Creature) -> f32 {
         Creature::HareCall => 0.5,
         Creature::HareHurt | Creature::HareDeath => 0.55,
         Creature::DeerCall | Creature::DeerHurt | Creature::DeerDeath => 0.6,
+        Creature::FoxCall | Creature::FoxHurt | Creature::FoxDeath => 0.55,
         _ => 1.0,
     }
 }
@@ -71,11 +72,21 @@ pub enum Creature {
     DeerHurt,
     /// A deer dies: a low groan that sinks, a heavy body settling.
     DeerDeath,
+    /// A fox's rare call: a thin, rising yip with a rasp of breath.
+    FoxCall,
+    /// A fox is struck: a sharp bark-yelp over a small thud.
+    FoxHurt,
+    /// A fox dies: a yelp that breaks and falls away.
+    FoxDeath,
+    /// A spear thrust: a fast, narrow whoosh along the shaft and the grip's creak.
+    SpearJab,
+    /// A spear point striking: a sharp, dense puncture thunk.
+    SpearHit,
 }
 
 impl Creature {
     /// Every creature sound, in key order.
-    pub const ALL: [Creature; 23] = [
+    pub const ALL: [Creature; 28] = [
         Creature::SheepCall,
         Creature::SheepHurt,
         Creature::SheepDeath,
@@ -99,6 +110,11 @@ impl Creature {
         Creature::DeerCall,
         Creature::DeerHurt,
         Creature::DeerDeath,
+        Creature::FoxCall,
+        Creature::FoxHurt,
+        Creature::FoxDeath,
+        Creature::SpearJab,
+        Creature::SpearHit,
     ];
 
     /// The catalogue name of this sound, such as `sheep_call`.
@@ -127,6 +143,11 @@ impl Creature {
             Creature::DeerCall => "deer_call",
             Creature::DeerHurt => "deer_hurt",
             Creature::DeerDeath => "deer_death",
+            Creature::FoxCall => "fox_call",
+            Creature::FoxHurt => "fox_hurt",
+            Creature::FoxDeath => "fox_death",
+            Creature::SpearJab => "spear_jab",
+            Creature::SpearHit => "spear_hit",
         }
     }
 
@@ -457,6 +478,56 @@ impl Creature {
                 v.push(thud(0.85, 85.0, 0.34, 0.08));
                 v
             }
+            // A fox: a thin, high yip that climbs, with a rasp; hurt, a short bark-yelp; dying, a yelp that breaks.
+            Creature::FoxCall => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 640.0,
+                    to: 980.0,
+                    glide: 0.35,
+                    rate: 14.0,
+                    wobble: 0.05,
+                    gain: 0.1,
+                    rise: 0.01,
+                    decay: 0.08,
+                    formant: 2.2,
+                });
+                v.push(breath(0.0, 3800.0, 0.04, 0.01, 0.06));
+                v
+            }
+            Creature::FoxHurt => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 1100.0,
+                    to: 720.0,
+                    glide: 0.6,
+                    rate: 20.0,
+                    wobble: 0.07,
+                    gain: 0.13,
+                    rise: 0.004,
+                    decay: 0.07,
+                    formant: 2.4,
+                });
+                v.push(breath(0.0, 2800.0, 0.06, 0.004, 0.05));
+                v.push(thud(0.0, 150.0, 0.18, 0.04));
+                v
+            }
+            Creature::FoxDeath => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 1000.0,
+                    to: 380.0,
+                    glide: 0.85,
+                    rate: 17.0,
+                    wobble: 0.09,
+                    gain: 0.12,
+                    rise: 0.005,
+                    decay: 0.12,
+                    formant: 2.2,
+                });
+                v.push(thud(0.6, 110.0, 0.2, 0.06));
+                v
+            }
             Creature::ArrowThud => vec![
                 thud(0.0, 170.0, 0.35, 0.035),
                 Band {
@@ -466,6 +537,44 @@ impl Creature {
                     gain: 0.1,
                     rise: 0.001,
                     decay: 0.03,
+                },
+            ],
+            Creature::SpearJab => vec![
+                Band {
+                    at: 0.0,
+                    hz: 1800.0,
+                    q: 1.4,
+                    gain: 0.09,
+                    rise: 0.025,
+                    decay: 0.04,
+                },
+                Band {
+                    at: 0.0,
+                    hz: 700.0,
+                    q: 1.0,
+                    gain: 0.04,
+                    rise: 0.02,
+                    decay: 0.05,
+                },
+                creak(0.0, 600.0, 0.05, 0.04),
+            ],
+            Creature::SpearHit => vec![
+                thud(0.0, 220.0, 0.3, 0.03),
+                Band {
+                    at: 0.0,
+                    hz: 2400.0,
+                    q: 3.0,
+                    gain: 0.10,
+                    rise: 0.0005,
+                    decay: 0.012,
+                },
+                Band {
+                    at: 0.005,
+                    hz: 500.0,
+                    q: 1.2,
+                    gain: 0.08,
+                    rise: 0.002,
+                    decay: 0.04,
                 },
             ],
             Creature::MobBurn => vec![

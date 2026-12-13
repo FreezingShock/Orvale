@@ -11,7 +11,8 @@
 
 use super::{Fleece, Kind};
 use terrane_core::anim::{
-    Cell, Joint, Part, Pose, Rig, ARM_L, ARM_R, HEAD, HIPS, JOINTS, LEG_L, LEG_R, TORSO,
+    Cell, Joint, Part, Pose, Rig, ARM_L, ARM_R, EAR_L, EAR_R, HEAD, HIPS, JOINTS, LEG_L, LEG_R,
+    TAIL, TORSO,
 };
 
 /// Which model to draw: the kind and its variant (the fleece colour, and whether it was shorn).
@@ -48,6 +49,13 @@ impl LookKey {
         out.push(LookKey::of(Kind::Skeleton));
         out.push(LookKey::of(Kind::Hare));
         out.push(LookKey::of(Kind::Deer));
+        for fleece in [Fleece::Cream, Fleece::Grey] {
+            out.push(LookKey {
+                kind: Kind::Fox,
+                fleece,
+                shorn: false,
+            });
+        }
         out
     }
 
@@ -64,6 +72,8 @@ impl LookKey {
             Kind::Skeleton => sheep + 1,
             Kind::Hare => sheep + 2,
             Kind::Deer => sheep + 3,
+            // Two foxes: the red one (Cream) and the grey one (Grey).
+            Kind::Fox => sheep + 4 + (self.fleece == Fleece::Grey) as usize,
         }
     }
 }
@@ -147,6 +157,7 @@ pub fn rig(key: LookKey) -> Rig {
         Kind::Skeleton => super::humanoid::skeleton(),
         Kind::Hare => hare(),
         Kind::Deer => deer(),
+        Kind::Fox => fox(key.fleece == Fleece::Grey),
     }
 }
 
@@ -176,7 +187,7 @@ fn sheep(f: Fleece, shorn: bool) -> Rig {
                     }
                     let rgb = if y == 6 {
                         SKIN_DARK
-                    } else if y == 10 && speck(x, y, z, 0x57B) % 4 == 0 {
+                    } else if y == 10 && speck(x, y, z, 0x57B).is_multiple_of(4) {
                         t[0]
                     } else {
                         SKIN
@@ -209,9 +220,10 @@ fn sheep(f: Fleece, shorn: bool) -> Rig {
     // The tail: a little tuft at the back.
     let tail = if shorn { SKIN } else { t[1] };
     let back = if shorn { -6 } else { -7 };
+    let mut tail_cells = Vec::new();
     for x in -1..=0i16 {
         for y in 9..=10i16 {
-            push(&mut body, x, y, back, tail);
+            push(&mut tail_cells, x, y, back, tail);
         }
     }
 
@@ -253,9 +265,11 @@ fn sheep(f: Fleece, shorn: bool) -> Rig {
             push(&mut head, x, 12, z, fleece_at(f, x, 12, z, 99));
         }
     }
+    let (mut ear_l, mut ear_r) = (Vec::new(), Vec::new());
     for x in [3i16, -3] {
-        push(&mut head, x, 11, 7, FACE);
-        push(&mut head, x, 10, 7, EAR_IN);
+        let ear = if x > 0 { &mut ear_l } else { &mut ear_r };
+        push(ear, x, 11, 7, FACE);
+        push(ear, x, 10, 7, EAR_IN);
     }
 
     // Legs: two by two voxels, hooves at the bottom, a fleece cuff at the top when not shorn.
@@ -305,7 +319,12 @@ fn sheep(f: Fleece, shorn: bool) -> Rig {
             cells: leg(-3, -5),
         },
     ];
+    let mut parts = parts;
+    extras(&mut parts, tail_cells, ear_l, ear_r);
     let mut pivots = [[0.0f32, 6.0, 0.0]; JOINTS];
+    pivots[TAIL] = [0.0, 10.0, -6.0];
+    pivots[EAR_L] = [2.5, 10.5, 7.0];
+    pivots[EAR_R] = [-2.5, 10.5, 7.0];
     pivots[HIPS] = [0.0, 6.0, 0.0];
     pivots[TORSO] = [0.0, 8.0, 3.0];
     pivots[HEAD] = [0.0, 10.0, 6.0];
@@ -332,6 +351,22 @@ const DEER_COAT: [[u8; 3]; 4] = [
     [0x84, 0x5E, 0x48],
     [0xDA, 0xC6, 0xA8],
 ];
+const FOX_COAT: [[u8; 3]; 4] = [
+    [0xD0, 0x74, 0x3A],
+    [0xDE, 0x88, 0x4A],
+    [0xB0, 0x58, 0x32],
+    [0xF0, 0xE4, 0xCC],
+];
+/// The grey fox: ash and lilac, with rust on the legs.
+const GREY_FOX_COAT: [[u8; 3]; 4] = [
+    [0x92, 0x8C, 0x9C],
+    [0xA6, 0xA0, 0xB2],
+    [0x78, 0x72, 0x88],
+    [0xF0, 0xE4, 0xCC],
+];
+const GREY_FOX_RUST: [u8; 3] = [0xB8, 0x6A, 0x48];
+/// A fox's dark stockings and ear tips: a warm, blue-purple brown, never black.
+const FOX_SOCK: [u8; 3] = [0x4E, 0x3A, 0x48];
 const ANTLER: [u8; 3] = [0xE0, 0xD2, 0xB4];
 const TAIL_WHITE: [u8; 3] = [0xF6, 0xF0, 0xE4];
 
@@ -394,6 +429,15 @@ fn legs(top: i16, front: i16, back: i16, coat: &[[u8; 3]; 4], salt: u32) -> [Vec
     [leg(1, front), leg(-2, front), leg(1, back), leg(-2, back)]
 }
 
+/// Adds the tail and the two ears as parts of their own, so the pose can swish and flick them.
+fn extras(parts: &mut Vec<Part>, tail: Vec<Cell>, ear_l: Vec<Cell>, ear_r: Vec<Cell>) {
+    for (joint, cells) in [(TAIL, tail), (EAR_L, ear_l), (EAR_R, ear_r)] {
+        if !cells.is_empty() {
+            parts.push(Part { joint, cells });
+        }
+    }
+}
+
 /// A hare, drawn on a smaller voxel (0.075 of a block): about 0.35 blocks tall to the back and 0.55 with the ears up: a round body on big hind legs, long ears and
 /// a white scut.
 fn hare() -> Rig {
@@ -406,10 +450,11 @@ fn hare() -> Rig {
     rounded(&mut body, (-3, 3), (3, 7), (-5, -2), |x, y, z| {
         coat_at(t, x, y, z, 3, 0x4A5F)
     });
+    let mut tail_cells = Vec::new();
     for x in -1..=0i16 {
         for y in 5..=6i16 {
-            push(&mut body, x, y, -6, TAIL_WHITE);
-            push(&mut body, x, y, -7, TAIL_WHITE);
+            push(&mut tail_cells, x, y, -6, TAIL_WHITE);
+            push(&mut tail_cells, x, y, -7, TAIL_WHITE);
         }
     }
     let mut head = Vec::new();
@@ -425,7 +470,9 @@ fn hare() -> Rig {
         push(&mut head, x, 7, 8, if x == 0 { NOSE } else { t[3] });
     }
     // Ears: tall, pink inside, tipped dark.
+    let (mut ear_l, mut ear_r) = (Vec::new(), Vec::new());
     for x in [-1i16, 1] {
+        let ear = if x > 0 { &mut ear_l } else { &mut ear_r };
         for y in 10..=15i16 {
             let rgb = if y == 15 {
                 t[2]
@@ -434,8 +481,8 @@ fn hare() -> Rig {
             } else {
                 t[0]
             };
-            push(&mut head, x, y, 5, t[0]);
-            push(&mut head, x, y, 6, rgb);
+            push(ear, x, y, 5, t[0]);
+            push(ear, x, y, 6, rgb);
         }
     }
     let [fl, fr, bl, br] = legs(3, 2, -4, t, 0x4A61);
@@ -465,6 +512,8 @@ fn hare() -> Rig {
             cells: br,
         },
     ];
+    let mut parts = parts;
+    extras(&mut parts, tail_cells, ear_l, ear_r);
     let mut pivots = [[0.0f32, 4.0, 0.0]; JOINTS];
     pivots[HIPS] = [0.0, 4.0, 0.0];
     pivots[TORSO] = [0.0, 6.0, 2.0];
@@ -473,10 +522,138 @@ fn hare() -> Rig {
     pivots[ARM_R] = [-1.5, 3.5, 2.5];
     pivots[LEG_L] = [1.5, 3.5, -3.5];
     pivots[LEG_R] = [-1.5, 3.5, -3.5];
+    pivots[TAIL] = [0.0, 5.5, -5.0];
+    pivots[EAR_L] = [1.0, 10.0, 5.0];
+    pivots[EAR_R] = [-1.0, 10.0, 5.0];
     Rig {
         parts,
         pivots,
         scale: 0.075,
+    }
+}
+
+/// A fox on a 0.07 voxel: about 0.9 blocks nose to rump and 1.4 with the brush, 0.45 to the back: a lean russet body,
+/// dark stockings, a pointed face with cream cheeks, tall dark-tipped ears and a thick tail with a white tip.
+fn fox(grey: bool) -> Rig {
+    let t = if grey { &GREY_FOX_COAT } else { &FOX_COAT };
+    // The grey fox keeps rust on its legs and ear backs and a dark brush tip; the red one has dark stockings.
+    let (sock, tip) = if grey {
+        (GREY_FOX_RUST, FOX_SOCK)
+    } else {
+        (FOX_SOCK, TAIL_WHITE)
+    };
+    let mut body = Vec::new();
+    rounded(&mut body, (-2, 2), (3, 7), (-4, 2), |x, y, z| {
+        coat_at(t, x, y, z, 3, 0xF0C1)
+    });
+    // The brush: thick, hanging a little low, tipped white.
+    let mut tail_cells = Vec::new();
+    rounded(&mut tail_cells, (-1, 1), (4, 7), (-8, -5), |x, y, z| {
+        coat_at(t, x, y, z, 0, 0xF0C2)
+    });
+    rounded(&mut tail_cells, (-1, 1), (3, 6), (-11, -9), |_, _, _| tip);
+    // A pale chest bib under the front.
+    for x in -1..=1i16 {
+        push(&mut body, x, 4, 3, t[3]);
+    }
+    let mut head = Vec::new();
+    rounded(&mut head, (-2, 2), (5, 8), (2, 5), |x, y, z| {
+        if x.abs() == 2 && y == 7 && z == 5 {
+            EYE
+        } else if y == 5 || (x.abs() == 2 && y == 6 && z >= 4) {
+            // Chin and cheeks are cream.
+            t[3]
+        } else {
+            coat_at(t, x, y, z, 0, 0xF0C3)
+        }
+    });
+    // The muzzle: long and narrow, cream underneath, with a dark nose.
+    for x in -1..=1i16 {
+        for z in 6..=8i16 {
+            push(&mut head, x, 6, z, t[3]);
+            if x == 0 || z < 8 {
+                push(
+                    &mut head,
+                    x,
+                    7,
+                    z,
+                    if z == 8 && x == 0 { NOSE } else { t[0] },
+                );
+            }
+        }
+    }
+    // Ears: tall and pointed, dark at the tip, pink inside.
+    let (mut ear_l, mut ear_r) = (Vec::new(), Vec::new());
+    for x in [-2i16, 2] {
+        let ear = if x > 0 { &mut ear_l } else { &mut ear_r };
+        for y in 9..=11i16 {
+            let tip = y == 11;
+            push(ear, x, y, 2, if tip { sock } else { t[0] });
+            push(
+                ear,
+                x,
+                y,
+                3,
+                if tip {
+                    sock
+                } else if y == 10 {
+                    EAR_IN
+                } else {
+                    t[0]
+                },
+            );
+        }
+    }
+    let [mut fl, mut fr, mut bl, mut br] = legs(3, 1, -4, t, 0xF0C4);
+    // Stockings: the lower leg is dark.
+    for leg in [&mut fl, &mut fr, &mut bl, &mut br] {
+        for c in leg.iter_mut().filter(|c| c.p[1] <= 2) {
+            c.rgb = sock;
+        }
+    }
+    let parts = vec![
+        Part {
+            joint: HIPS,
+            cells: body,
+        },
+        Part {
+            joint: HEAD,
+            cells: head,
+        },
+        Part {
+            joint: ARM_L,
+            cells: fl,
+        },
+        Part {
+            joint: ARM_R,
+            cells: fr,
+        },
+        Part {
+            joint: LEG_L,
+            cells: bl,
+        },
+        Part {
+            joint: LEG_R,
+            cells: br,
+        },
+    ];
+    let mut parts = parts;
+    extras(&mut parts, tail_cells, ear_l, ear_r);
+    let mut pivots = [[0.0f32, 3.5, 0.0]; JOINTS];
+    pivots[HIPS] = [0.0, 3.5, 0.0];
+    pivots[TORSO] = [0.0, 5.0, 1.0];
+    pivots[HEAD] = [0.0, 6.0, 2.5];
+    pivots[ARM_L] = [1.5, 3.5, 1.5];
+    pivots[ARM_R] = [-1.5, 3.5, 1.5];
+    pivots[LEG_L] = [1.5, 3.5, -3.5];
+    pivots[LEG_R] = [-1.5, 3.5, -3.5];
+    pivots[TAIL] = [0.0, 5.5, -4.5];
+    pivots[EAR_L] = [2.0, 9.0, 2.5];
+    pivots[EAR_R] = [-2.0, 9.0, 2.5];
+    Rig {
+        parts,
+        pivots,
+        scale: 0.07,
     }
 }
 
@@ -489,14 +666,16 @@ fn deer() -> Rig {
         coat_at(t, x, y, z, 8, 0xDE31)
     });
     // A white rump patch and a short tail.
+    let mut tail_cells = Vec::new();
     for x in -2..=2i16 {
         for y in 10..=13i16 {
-            push(&mut body, x, y, -9, if y >= 12 { TAIL_WHITE } else { t[1] });
+            let part = if y >= 12 { &mut tail_cells } else { &mut body };
+            push(part, x, y, -9, if y >= 12 { TAIL_WHITE } else { t[1] });
         }
     }
     for x in -1..=0i16 {
-        push(&mut body, x, 14, -9, TAIL_WHITE);
-        push(&mut body, x, 15, -9, TAIL_WHITE);
+        push(&mut tail_cells, x, 14, -9, TAIL_WHITE);
+        push(&mut tail_cells, x, 15, -9, TAIL_WHITE);
     }
     // Neck, rising forward from the shoulders, part of the head so it lifts with it.
     let mut head = Vec::new();
@@ -533,11 +712,13 @@ fn deer() -> Rig {
             }
         }
     }
+    let (mut ear_l, mut ear_r) = (Vec::new(), Vec::new());
     for x in [3i16, -3] {
-        push(&mut head, x, 24, 10, t[0]);
-        push(&mut head, x, 25, 10, t[0]);
-        push(&mut head, x, 24, 11, EAR_IN);
-        push(&mut head, x, 25, 11, EAR_IN);
+        let ear = if x > 0 { &mut ear_l } else { &mut ear_r };
+        push(ear, x, 24, 10, t[0]);
+        push(ear, x, 25, 10, t[0]);
+        push(ear, x, 24, 11, EAR_IN);
+        push(ear, x, 25, 11, EAR_IN);
     }
     // Antlers: a main beam with a forward tine, a middle tine and a fork at the top, on each side.
     for s in [-1i16, 1] {
@@ -582,6 +763,8 @@ fn deer() -> Rig {
             cells: br,
         },
     ];
+    let mut parts = parts;
+    extras(&mut parts, tail_cells, ear_l, ear_r);
     let mut pivots = [[0.0f32, 8.0, 0.0]; JOINTS];
     pivots[HIPS] = [0.0, 8.0, 0.0];
     pivots[TORSO] = [0.0, 11.0, 4.0];
@@ -590,6 +773,9 @@ fn deer() -> Rig {
     pivots[ARM_R] = [-1.5, 7.5, 5.5];
     pivots[LEG_L] = [1.5, 7.5, -6.5];
     pivots[LEG_R] = [-1.5, 7.5, -6.5];
+    pivots[TAIL] = [0.0, 12.0, -8.5];
+    pivots[EAR_L] = [3.0, 24.0, 10.0];
+    pivots[EAR_R] = [-3.0, 24.0, 10.0];
     Rig {
         parts,
         pivots,
@@ -627,6 +813,78 @@ pub struct Gait {
     pub shot: f32,
     /// A sheep running from a hit.
     pub fleeing: bool,
+    /// 0 to 1, fixed per creature: staggers its flicks, glances and tail so a herd never moves in step.
+    pub seed: f32,
+    /// 0 to 1: how far up the level ladder a hostile is (0 for passive creatures); it stands a little bigger.
+    pub level: f32,
+}
+
+/// A short smooth bump that comes round `rate` times a second: 0 most of the time, easing up to 1 and back over `width`
+/// of the cycle. `seed` shifts the cycle, so each creature (and each ear) has its own rhythm.
+fn pulse(time: f32, rate: f32, seed: f32, width: f32) -> f32 {
+    let ph = (time * rate + seed * 7.31).rem_euclid(1.0);
+    if ph < width {
+        (std::f32::consts::PI * ph / width).sin()
+    } else {
+        0.0
+    }
+}
+
+/// The ears and tail of a sheep, hare, deer or fox, laid over the pose: an ear flick now and then (each ear on its own
+/// beat), ears laid back when it runs and perked when it looks up, a tail that swishes as it walks, wags as it grazes
+/// and lifts as it flees. `stride` is 0 standing still to 1 at a walk; `look` is how far it has its head up, watching.
+/// Positive ear and tail `swing` lays them back / down; a negative `spread` opens an ear outward.
+fn ears_and_tail(p: &mut Pose, kind: Kind, g: &Gait, stride: f32, look: f32) {
+    let t = g.time;
+    let sd = g.seed;
+    let calm = (1.0 - stride) * (1.0 - g.graze);
+    // Ear size scales the swing: a hare's long ears swing slowly through a lot, a sheep's stubs barely move.
+    let amp = match kind {
+        Kind::Hare => 1.0,
+        Kind::Deer => 0.9,
+        Kind::Fox => 0.9,
+        _ => 0.6,
+    };
+    let rate = if kind == Kind::Sheep { 0.12 } else { 0.18 };
+    let flick = [
+        pulse(t, rate, sd, 0.07) * calm,
+        pulse(t, rate * 0.85, sd + 0.5, 0.07) * calm,
+    ];
+    let back = if g.fleeing { 0.7 } else { 0.0 };
+    let chew = (t * 9.0).sin() * 0.1 * g.graze;
+    let walk = (g.phase * 2.0).sin() * 0.07 * stride;
+    for (i, joint) in [EAR_L, EAR_R].into_iter().enumerate() {
+        let side = if i == 0 { 0.0 } else { 1.3 };
+        let swing = back + 0.6 * flick[i] + 0.12 * g.graze + chew + walk - 0.35 * look;
+        p.joints[joint].swing = swing * amp;
+        p.joints[joint].spread =
+            -(0.3 * flick[i] + 0.12 * look + 0.1 * (t * 0.5 + sd * 6.0 + side).sin() * calm) * amp
+                + if g.fleeing { 0.15 } else { 0.0 };
+    }
+    // The tail.
+    let (sway, lift, wag_when_grazing) = match kind {
+        Kind::Sheep => (0.2, 0.0, 0.45),
+        Kind::Hare => (0.15, -0.1, 0.0),
+        Kind::Deer => (0.2, 0.0, 0.25),
+        _ => (0.4, 0.15, 0.0),
+    };
+    let swish = (t * 1.1 + sd * 6.0).sin() * sway * (1.0 - 0.6 * stride);
+    let gait = (g.phase).sin() * 0.3 * stride;
+    let wag = (t * 8.0 + sd * 3.0).sin() * wag_when_grazing * g.graze;
+    let raised = if g.fleeing {
+        match kind {
+            // A deer flags its white tail; a hare's scut and a fox's brush stream out; a sheep lifts it.
+            Kind::Deer => -0.9,
+            Kind::Hare => -0.5,
+            Kind::Fox => -0.3,
+            _ => -0.35,
+        }
+    } else {
+        0.0
+    };
+    let flick_tail = pulse(t, 0.11, sd + 0.2, 0.1) * calm * 0.5;
+    p.joints[TAIL].twist = swish + gait + wag;
+    p.joints[TAIL].swing = lift + raised - flick_tail;
 }
 
 /// The fall of a dying creature as a curve of the 0..1 progress: it speeds up as it topples, lands a little past flat
@@ -650,7 +908,7 @@ fn flinch(p: &mut Pose, g: &Gait, kind: Kind) {
     }
     // Quick in, slow out.
     let k = g.hurt * g.hurt;
-    let big = if matches!(kind, Kind::Sheep | Kind::Hare | Kind::Deer) {
+    let big = if matches!(kind, Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox) {
         0.7
     } else {
         1.0
@@ -671,7 +929,7 @@ pub fn pose(kind: Kind, facing: f32, g: &Gait) -> Pose {
         ..Pose::default()
     };
     match kind {
-        Kind::Sheep | Kind::Hare | Kind::Deer => {
+        Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox => {
             // Diagonal pairs move together: front left with back right.
             let stride = (g.speed / g.walk.max(0.1)).clamp(0.0, 1.8);
             let amp = match kind {
@@ -701,7 +959,22 @@ pub fn pose(kind: Kind, facing: f32, g: &Gait) -> Pose {
             let sway = (g.time * 0.7 + g.phase * 0.1).sin() * 0.05 * (1.0 - stride.min(1.0));
             let alarm = if g.fleeing { 0.2 } else { 0.0 };
             j[HEAD].swing = -1.05 * g.graze + chew + sway + alarm;
-            j[HEAD].twist = g.turn * (1.0 - g.graze);
+            // A deer, hare or fox stops now and then, head up, and scans left and right. A deer lifts out of the grass
+            // between bites to look about.
+            let calm = (1.0 - stride.min(1.0)) * (1.0 - g.graze);
+            let lookout = if kind == Kind::Sheep || g.fleeing {
+                0.0
+            } else {
+                pulse(g.time, 0.085, g.seed, 0.24) * calm
+            };
+            let scan = (g.time * 1.6 + g.seed * 6.0).sin() * 0.55 * lookout;
+            let up = if kind == Kind::Deer {
+                pulse(g.time, 0.14, g.seed + 0.3, 0.3).powi(2) * g.graze * 1.1
+            } else {
+                0.0
+            };
+            j[HEAD].swing += 0.3 * lookout + up;
+            j[HEAD].twist = g.turn * (1.0 - g.graze) + scan + 0.4 * up * (g.time * 1.3).sin();
             p.joints = j;
             // A small bob with each step.
             let bob = if g.fleeing { 0.075 } else { 0.03 };
@@ -721,6 +994,7 @@ pub fn pose(kind: Kind, facing: f32, g: &Gait) -> Pose {
                     g.phase.sin().abs() * 0.1 * stride.min(1.0) * if g.fleeing { 1.6 } else { 1.0 };
                 p.lean = -0.18 * g.phase.sin().abs() * stride.min(1.0);
             }
+            ears_and_tail(&mut p, kind, g, stride.min(1.0), lookout + up);
             // Death: the body tips onto its side.
             p.bank = fall(g.dying) * std::f32::consts::FRAC_PI_2;
         }
@@ -728,6 +1002,8 @@ pub fn pose(kind: Kind, facing: f32, g: &Gait) -> Pose {
         Kind::Skeleton => p = super::humanoid::skeleton_pose(facing, g),
     }
     flinch(&mut p, g, kind);
+    // A hostile far from the origin stands a little bigger (6% at level 100).
+    p.size *= 1.0 + 0.06 * g.level;
     p
 }
 
@@ -797,5 +1073,56 @@ mod tests {
         });
         let n = |r: &Rig| r.parts.iter().map(|p| p.cells.len()).sum::<usize>();
         assert!(n(&shorn) < n(&full) * 3 / 4);
+    }
+
+    #[test]
+    fn animals_have_ears_and_a_tail_that_move() {
+        for kind in [Kind::Sheep, Kind::Hare, Kind::Deer, Kind::Fox] {
+            let key = LookKey::all().into_iter().find(|k| k.kind == kind).unwrap();
+            let joints: Vec<usize> = rig(key).parts.iter().map(|p| p.joint).collect();
+            for j in [TAIL, EAR_L, EAR_R] {
+                assert!(joints.contains(&j), "{kind:?} lacks joint {j}");
+            }
+            // Over a minute standing still, an ear flicks and the tail swishes.
+            let (mut ear, mut tail) = (0.0f32, 0.0f32);
+            for i in 0..600 {
+                let g = Gait {
+                    walk: 1.0,
+                    time: i as f32 * 0.1,
+                    seed: 0.3,
+                    ..Gait::default()
+                };
+                let p = pose(kind, 0.0, &g);
+                ear = ear.max(p.joints[EAR_L].swing.abs());
+                tail = tail.max(p.joints[TAIL].twist.abs());
+            }
+            assert!(ear > 0.2 && tail > 0.05, "{kind:?} {ear} {tail}");
+        }
+    }
+
+    #[test]
+    fn a_fleeing_deer_flags_its_tail_and_lays_its_ears_back() {
+        let g = Gait {
+            walk: 1.0,
+            speed: 2.0,
+            fleeing: true,
+            ..Gait::default()
+        };
+        let p = pose(Kind::Deer, 0.0, &g);
+        assert!(p.joints[TAIL].swing < -0.5);
+        assert!(p.joints[EAR_L].swing > 0.3 && p.joints[EAR_R].swing > 0.3);
+    }
+
+    #[test]
+    fn high_level_hostiles_stand_bigger() {
+        let size = |level| {
+            let g = Gait {
+                walk: 1.0,
+                level,
+                ..Gait::default()
+            };
+            pose(Kind::Zombie, 0.0, &g).size
+        };
+        assert!(size(1.0) > size(0.0) * 1.05 && size(1.0) < size(0.0) * 1.07);
     }
 }

@@ -17,6 +17,7 @@ use crate::gameplay::profile::Profile;
 use crate::gameplay::rarity;
 use crate::gameplay::reforge::PrefixKind;
 use crate::gameplay::sets;
+use crate::gameplay::weapons::Kind;
 use crate::theme::{self, Rgb};
 use terrane_core::registry::Tool;
 
@@ -39,6 +40,8 @@ pub enum Stat {
     FarmingFortune,
     ForagingFortune,
     FishingSpeed,
+    /// Each point adds 0.05 points of pearl chance on a catch (Nate, 13 Dec: pearl luck moved here from Magic Find).
+    TreasureChance,
     PerfectChance,
     XpGain,
     PerfectYield,
@@ -207,6 +210,13 @@ pub const REGISTRY: &[Info] = &[
         keep: "Wiki Fishing Speed. Fishing is not built, so it shows only.",
     },
     Info {
+        stat: Stat::TreasureChance,
+        name: "Treasure Chance",
+        group: Group::Fishing,
+        text: "Better odds of a pearl instead of a fish.",
+        keep: "Wiki Treasure Chance. Pearl luck on every catch (fishing::pearl_chance).",
+    },
+    Info {
         stat: Stat::PerfectChance,
         name: "Perfect Chance",
         group: Group::Bonus,
@@ -245,8 +255,8 @@ pub const REGISTRY: &[Info] = &[
         stat: Stat::MagicFind,
         name: "Magic Find",
         group: Group::Misc,
-        text: "Better chance of rare drops from monsters and bosses.",
-        keep: "Stands in for wiki Magic Find. Display only for now.",
+        text: "Chance of a second copy of each drop from a creature at Bestiary Tier I or higher.",
+        keep: "Second copy at base x (1 + MF / 100), base 10% or the drop's own chance (gameplay::bestiary).",
     },
     Info {
         stat: Stat::Respiration,
@@ -459,6 +469,10 @@ pub enum Source {
     Enchant,
     /// The companion at your side (`gameplay/companion.rs`).
     Companion,
+    /// Bestiary milestones (`gameplay/bestiary.rs`).
+    Bestiary,
+    /// Claimed collection milestones (`gameplay/collection.rs`).
+    Collections,
 }
 
 /// One part of a piece's stat: the stat, where it comes from, its value, and the label a tooltip shows for it.
@@ -598,6 +612,22 @@ pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
     if companion != 0.0 {
         parts.push((Source::Companion, companion));
     }
+    let bestiary: f32 = bestiary_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat)
+        .map(|part| part.value)
+        .sum();
+    if bestiary != 0.0 {
+        parts.push((Source::Bestiary, bestiary));
+    }
+    let collections: f32 = collection_stats(profile)
+        .iter()
+        .filter(|(s, _)| *s == stat)
+        .map(|(_, v)| v)
+        .sum();
+    if collections != 0.0 {
+        parts.push((Source::Collections, collections));
+    }
     parts
 }
 
@@ -611,6 +641,8 @@ pub fn source_colour(source: Source) -> [u8; 3] {
         Source::Talisman => [120, 230, 160],
         Source::Enchant => [100, 110, 255],
         Source::Companion => [255, 150, 110],
+        Source::Bestiary => [220, 90, 90],
+        Source::Collections => [130, 214, 230],
     }
 }
 
@@ -628,6 +660,19 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
                 (Stat::Health, 5.0 + 5.0 * t),
                 (Stat::Defense, 2.0 + 2.0 * t),
             ]
+        }
+        Layer::Tool(Action::Fight) => {
+            let t = f32::from(def.tier.max(1));
+            match crate::gameplay::weapons::kind_of(def.key) {
+                Kind::Sword => vec![(Stat::Strength, 5.0 * t)],
+                Kind::Spear => vec![
+                    (Stat::Strength, 4.0 * t),
+                    (
+                        Stat::Reach,
+                        crate::gameplay::weapons::spear_reach(def.tier.max(1)),
+                    ),
+                ],
+            }
         }
         Layer::Tool(action) => {
             let scale = 5.0 * f32::from(def.tier.max(1));
@@ -692,6 +737,7 @@ pub const ICONS: &[(Stat, &str)] = &[
     (Stat::FarmingFortune, "E02B"),
     (Stat::ForagingFortune, "E054"),
     (Stat::FishingSpeed, "E00C"),
+    (Stat::TreasureChance, "E025"),
     (Stat::PerfectChance, "E01A"),
     (Stat::XpGain, "E029"),
     (Stat::PerfectYield, "E01C"),
@@ -730,6 +776,7 @@ pub fn chat(stat: Stat) -> crate::chat_palette::Chat {
         Stat::MiningSpeed | Stat::BreakingPower | Stat::MiningFortune => Gold,
         Stat::ChopPower | Stat::ForagingFortune => DarkGreen,
         Stat::FishingSpeed => Aqua,
+        Stat::TreasureChance => Gold,
         Stat::PerfectChance | Stat::PerfectYield | Stat::Regeneration => LightPurple,
         Stat::MagicFind => LightPurple,
         Stat::Respiration => Blue,
@@ -768,6 +815,21 @@ pub const SET_BONUSES: &[(&str, [SetRow; 2])] = &[
             SetRow {
                 pieces: 4,
                 stat: Stat::ChopPower,
+                amount: 5.0,
+            },
+        ],
+    ),
+    (
+        "leather",
+        [
+            SetRow {
+                pieces: 2,
+                stat: Stat::Speed,
+                amount: 5.0,
+            },
+            SetRow {
+                pieces: 4,
+                stat: Stat::ForagingFortune,
                 amount: 5.0,
             },
         ],
@@ -891,6 +953,7 @@ pub fn set_rows(key: &str) -> &'static [SetRow] {
 pub fn set_colour(key: &str) -> Rgb {
     match key {
         "wood" => [0x9A, 0x6B, 0x3F],
+        "leather" => [0xB0, 0x70, 0x48],
         "slate" => [0x6F, 0x7F, 0x96],
         "forgeplate" => [0xB0, 0x7A, 0x4E],
         "sunbrass" => [0xE0, 0xA0, 0x3C],
@@ -1008,11 +1071,50 @@ pub const SET_PIECES: usize = 4;
 
 /// The parts of every worn piece (armour, tools and trinkets).
 pub fn worn_parts(profile: &Profile) -> Vec<Part> {
-    profile.equipment.iter().flat_map(piece_parts).collect()
+    let mut parts: Vec<Part> = profile.equipment.iter().flat_map(piece_parts).collect();
+    parts.extend(held_spear_parts(profile));
+    parts
+}
+
+/// A spear in the selected hotbar slot lengthens the player's Reach while it is held, so the Reach attribute and the
+/// melee range (`creatures::damage::melee_reach`) both read it. Only the Reach line counts: a sword's or spear's
+/// Strength line is display only, since a hit already adds the weapon's own power.
+pub fn held_spear_parts(profile: &Profile) -> Vec<Part> {
+    match profile.hotbar.selected_stack(&profile.inventory) {
+        Some(crate::gameplay::inventory::Stack::Gear(gear)) => spear_reach_part(gear),
+        _ => Vec::new(),
+    }
+}
+
+/// The Reach part of one gear piece if it is a spear.
+fn spear_reach_part(gear: &Gear) -> Vec<Part> {
+    let Some(def) = gear.def() else {
+        return Vec::new();
+    };
+    if def.layer != Layer::Tool(Action::Fight)
+        || crate::gameplay::weapons::kind_of(def.key) != Kind::Spear
+    {
+        return Vec::new();
+    }
+    vec![Part {
+        stat: Stat::Reach,
+        source: Source::Item,
+        value: crate::gameplay::weapons::spear_reach(def.tier.max(1)),
+        label: "base".to_string(),
+    }]
 }
 
 /// The parts every talisman that counts adds: its own lines and its prefix, all as `Source::Talisman`.
 pub fn talisman_parts(profile: &Profile) -> Vec<Part> {
+    let n = crate::gameplay::talisman::sigils_counted(profile);
+    let bond = crate::gameplay::talisman::bond_reached(profile).flat_map(|tier| {
+        tier.stats.iter().map(move |&(stat, value)| Part {
+            stat,
+            source: Source::Talisman,
+            value,
+            label: format!("Sigil Bond ({n})"),
+        })
+    });
     crate::gameplay::talisman::active(profile)
         .into_iter()
         .flat_map(piece_parts)
@@ -1020,6 +1122,7 @@ pub fn talisman_parts(profile: &Profile) -> Vec<Part> {
             source: Source::Talisman,
             ..part
         })
+        .chain(bond)
         .collect()
 }
 
@@ -1035,6 +1138,20 @@ pub fn companion_parts(profile: &Profile) -> Vec<Part> {
             label: label.to_string(),
         })
         .collect()
+}
+
+/// The parts the Bestiary's milestones add: their Health, as `Source::Bestiary`.
+pub fn bestiary_parts(profile: &Profile) -> Vec<Part> {
+    let health = profile.bestiary.health();
+    if health == 0 {
+        return Vec::new();
+    }
+    vec![Part {
+        stat: Stat::Health,
+        source: Source::Bestiary,
+        value: health as f32,
+        label: "Bestiary".to_string(),
+    }]
 }
 
 /// The set bonus this profile gets for one stat: each set's rows, once enough of its pieces are worn.
@@ -1059,6 +1176,43 @@ fn set_bonus_total(profile: &Profile, stat: Stat) -> f32 {
     total
 }
 
+/// The stat a collection reward key stands for, or None for the four Mining keys (those are read by
+/// `pipeline::mining_mods`, so they are not added here a second time).
+fn collection_stat(key: &str) -> Option<Stat> {
+    Some(match key {
+        "health" => Stat::Health,
+        "intelligence" => Stat::Intelligence,
+        "chop_power" => Stat::ChopPower,
+        "wood_yield" | "sapling_luck" => Stat::ForagingFortune,
+        "crop_yield" | "harvest_speed" | "seed_luck" => Stat::FarmingFortune,
+        "catch_luck" => Stat::FishingSpeed,
+        _ => return None,
+    })
+}
+
+/// What the claimed collection milestones add, per stat: Health, Intelligence and the Foraging, Farming and Fishing
+/// rewards the cards show. Derived on every call, so a load gives the same numbers.
+pub fn collection_stats(profile: &Profile) -> Vec<(Stat, f32)> {
+    use crate::gameplay::collection::{rewards_at, Reward, MINING_ITEMS, SKILL_ITEMS};
+    let mut out: Vec<(Stat, f32)> = Vec::new();
+    let keys = MINING_ITEMS
+        .iter()
+        .map(|i| i.key)
+        .chain(SKILL_ITEMS.iter().map(|i| i.key));
+    for key in keys {
+        for index in 0..profile.collections.claimed_tier(key) as usize {
+            for reward in rewards_at(key, index) {
+                if let Reward::Stat { stat, amount } = reward {
+                    if let Some(st) = collection_stat(stat) {
+                        out.push((st, amount as f32));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Every stat's total for a profile: the base, plus every piece of equipment.
 pub fn totals(profile: &Profile) -> Totals {
     let mut values = [0.0_f32; REGISTRY.len()];
@@ -1069,12 +1223,18 @@ pub fn totals(profile: &Profile) -> Totals {
         .into_iter()
         .chain(talisman_parts(profile))
         .chain(companion_parts(profile))
+        .chain(bestiary_parts(profile))
     {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
             values[i] += part.value;
         }
     }
     for (stat, value, _) in crate::gameplay::enchant::profile_stats(profile) {
+        if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
+            values[i] += value;
+        }
+    }
+    for (stat, value) in collection_stats(profile) {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
             values[i] += value;
         }
@@ -1130,6 +1290,24 @@ mod tests {
                 row.name
             );
         }
+    }
+
+    #[test]
+    fn claimed_collection_milestones_raise_the_totals() {
+        let mut p = Profile::default();
+        let (h, c) = (
+            totals(&p).get(Stat::Health),
+            totals(&p).get(Stat::ChopPower),
+        );
+        p.collections.record("orvale:oak_log", 400);
+        let t = totals(&p);
+        // Four milestones: +5 Health once, and Chop Power +1 and +2.
+        assert_eq!(t.get(Stat::Health), h + 5.0);
+        assert_eq!(t.get(Stat::ChopPower), c + 3.0);
+        let line = breakdown(&p, Stat::ChopPower)
+            .into_iter()
+            .find(|(s, _)| *s == Source::Collections);
+        assert_eq!(line, Some((Source::Collections, 3.0)));
     }
 
     #[test]
@@ -1215,6 +1393,7 @@ mod tests {
     fn every_set_has_two_bonus_rows_that_raise_a_registered_stat() {
         for key in [
             "wood",
+            "leather",
             "slate",
             "forgeplate",
             "sunbrass",

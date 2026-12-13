@@ -39,6 +39,8 @@ pub fn placed_block(stack: &Stack) -> Option<BlockId> {
 /// The block a material key puts down, by its key alone. Shared by the bag (`placed_block`) and the item models, so
 /// the held model of an item is always the model of the block it places.
 pub fn placed_block_of_key(key: &str) -> Option<BlockId> {
+    // A banner carrying its painting (`banner_designs::item_key`) places the plain banner; the app paints it.
+    let key = crate::banner_designs::base_key(key);
     item_block(key).or_else(|| placed_as(key))
 }
 
@@ -428,6 +430,12 @@ pub fn pick_block(bag: &mut Inventory, hotbar: &mut Hotbar, block: BlockId) -> b
     let Some(key) = pick_key(block) else {
         return false;
     };
+    pick_key_into(bag, hotbar, key)
+}
+
+/// Pick-block with the stack key given (a banner with its painting, `banner_designs::item_key`): the same rules as
+/// `pick_block`.
+pub fn pick_key_into(bag: &mut Inventory, hotbar: &mut Hotbar, key: &'static str) -> bool {
     let holds = |s: usize| matches!(bag.get(s), Some(Stack::Material { key: k, .. }) if *k == key);
     if let Some(slot) = (0..HOTBAR_SIZE).find(|&s| holds(s)) {
         return hotbar.select(slot);

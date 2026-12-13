@@ -476,6 +476,7 @@ pub fn dwarf_base(kind: Kind) -> Rig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use terrane_core::anim::{EAR_L, EAR_R, TAIL};
 
     #[test]
     fn every_dwarf_is_about_a_block_and_a_half_tall_and_has_every_part() {
@@ -483,7 +484,8 @@ mod tests {
             let r = dwarf(k);
             let h = r.height();
             assert!((1.4..=2.2).contains(&h), "{} is {h} blocks tall", k.name());
-            for j in 0..JOINTS {
+            // The tail and ears are the animals' joints; a dwarf has neither.
+            for j in (0..JOINTS).filter(|j| ![TAIL, EAR_L, EAR_R].contains(j)) {
                 assert!(
                     r.parts.iter().any(|p| p.joint == j && !p.cells.is_empty()),
                     "{} has no part {j}",

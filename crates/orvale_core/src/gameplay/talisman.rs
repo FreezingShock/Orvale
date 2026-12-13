@@ -22,6 +22,12 @@ pub const START_CAPACITY: usize = 12;
 /// How many more each later bag upgrade adds.
 pub const UPGRADE_STEP: usize = 3;
 
+/// How many talismans the bag holds at an Enchanting level: `START_CAPACITY`, and `UPGRADE_STEP` more at every tenth
+/// level (22 at level 30, 27 at level 50).
+pub fn room_for(enchanting_level: u32) -> usize {
+    START_CAPACITY + UPGRADE_STEP * (enchanting_level / 10) as usize
+}
+
 /// A skill a Crest stands for, with its glyph and colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CrestOf {
@@ -67,6 +73,10 @@ pub enum Model {
     Hearth,
     Cairn,
     Fang,
+    /// A pair of antlers on a cord.
+    Antler,
+    /// A fox's brush with a white tip.
+    Tail,
     Geode,
     Pick,
     Acorn,
@@ -80,6 +90,13 @@ pub enum Model {
     Seedling,
     Spyglass,
     Shard,
+    Compass,
+    Bell,
+    Horn,
+    Skep,
+    Cone,
+    Hammer,
+    Lure,
     /// A round stone with an attribute's glyph inlaid in that attribute's colour.
     Sigil(Stat),
     /// A shield in a skill's colour with its glyph.
@@ -160,7 +177,7 @@ pub const ALL: &[Talisman] = &[
         "cairn",
         1,
         Common,
-        &[(Defense, 5.0)],
+        &[(Defense, 5.0), (FallGuard, 5.0)],
         Model::Cairn,
         "Three stones, set by a careful hand.",
     ),
@@ -169,7 +186,7 @@ pub const ALL: &[Talisman] = &[
         "cairn",
         2,
         Rare,
-        &[(Defense, 12.0)],
+        &[(Defense, 12.0), (FallGuard, 10.0)],
         Model::Cairn,
         "Moss holds it together better than mortar.",
     ),
@@ -178,7 +195,7 @@ pub const ALL: &[Talisman] = &[
         "cairn",
         3,
         Epic,
-        &[(Defense, 20.0), (Health, 10.0)],
+        &[(Defense, 20.0), (Health, 10.0), (FallGuard, 15.0)],
         Model::Cairn,
         "A ward runs round the middle stone.",
     ),
@@ -188,7 +205,7 @@ pub const ALL: &[Talisman] = &[
         "fang",
         1,
         Uncommon,
-        &[(Strength, 5.0)],
+        &[(Strength, 5.0), (WisdomCombat, 2.0)],
         Model::Fang,
         "Taken fairly, kept proudly.",
     ),
@@ -197,7 +214,7 @@ pub const ALL: &[Talisman] = &[
         "fang",
         2,
         Rare,
-        &[(Strength, 10.0), (CritDamage, 5.0)],
+        &[(Strength, 10.0), (CritDamage, 5.0), (WisdomCombat, 4.0)],
         Model::Fang,
         "Three fangs, three stories.",
     ),
@@ -206,7 +223,7 @@ pub const ALL: &[Talisman] = &[
         "fang",
         3,
         Legendary,
-        &[(Strength, 20.0), (CritDamage, 10.0)],
+        &[(Strength, 20.0), (CritDamage, 10.0), (WisdomCombat, 8.0)],
         Model::Fang,
         "It hums when the moon is full.",
     ),
@@ -216,7 +233,7 @@ pub const ALL: &[Talisman] = &[
         "geode",
         1,
         Uncommon,
-        &[(MiningFortune, 10.0)],
+        &[(MiningFortune, 10.0), (WisdomMining, 2.0)],
         Model::Geode,
         "Split open, and full of promise.",
     ),
@@ -225,7 +242,7 @@ pub const ALL: &[Talisman] = &[
         "geode",
         2,
         Rare,
-        &[(MiningFortune, 20.0)],
+        &[(MiningFortune, 20.0), (WisdomMining, 4.0)],
         Model::Geode,
         "Bound in silver so it keeps its shape.",
     ),
@@ -234,7 +251,7 @@ pub const ALL: &[Talisman] = &[
         "geode",
         3,
         Epic,
-        &[(MiningFortune, 35.0)],
+        &[(MiningFortune, 35.0), (WisdomMining, 8.0)],
         Model::Geode,
         "Something at its core still beats.",
     ),
@@ -272,7 +289,7 @@ pub const ALL: &[Talisman] = &[
         "acorn",
         1,
         Common,
-        &[(ForagingFortune, 5.0)],
+        &[(ForagingFortune, 5.0), (WisdomForaging, 2.0)],
         Model::Acorn,
         "Every oak starts somewhere.",
     ),
@@ -281,7 +298,11 @@ pub const ALL: &[Talisman] = &[
         "acorn",
         2,
         Uncommon,
-        &[(ForagingFortune, 10.0), (ChopPower, 5.0)],
+        &[
+            (ForagingFortune, 10.0),
+            (ChopPower, 5.0),
+            (WisdomForaging, 4.0),
+        ],
         Model::Acorn,
         "The leaf never browns.",
     ),
@@ -290,7 +311,11 @@ pub const ALL: &[Talisman] = &[
         "acorn",
         3,
         Epic,
-        &[(ForagingFortune, 25.0), (ChopPower, 10.0)],
+        &[
+            (ForagingFortune, 25.0),
+            (ChopPower, 10.0),
+            (WisdomForaging, 8.0),
+        ],
         Model::Acorn,
         "Planted, it would grow a giant.",
     ),
@@ -300,7 +325,7 @@ pub const ALL: &[Talisman] = &[
         "sheaf",
         1,
         Common,
-        &[(FarmingFortune, 5.0)],
+        &[(FarmingFortune, 5.0), (WisdomFarming, 2.0)],
         Model::Sheaf,
         "The first stalks of the year, kept.",
     ),
@@ -309,7 +334,7 @@ pub const ALL: &[Talisman] = &[
         "sheaf",
         2,
         Uncommon,
-        &[(FarmingFortune, 12.0)],
+        &[(FarmingFortune, 12.0), (WisdomFarming, 4.0)],
         Model::Sheaf,
         "Tied with the festival ribbon.",
     ),
@@ -318,7 +343,7 @@ pub const ALL: &[Talisman] = &[
         "sheaf",
         3,
         Epic,
-        &[(FarmingFortune, 30.0)],
+        &[(FarmingFortune, 30.0), (WisdomFarming, 8.0)],
         Model::Sheaf,
         "Every grain of it is gilded.",
     ),
@@ -328,7 +353,7 @@ pub const ALL: &[Talisman] = &[
         "bobber",
         1,
         Common,
-        &[(FishingSpeed, 5.0)],
+        &[(FishingSpeed, 5.0), (WisdomFishing, 2.0)],
         Model::Bobber,
         "Bobs politely until something bites.",
     ),
@@ -337,7 +362,7 @@ pub const ALL: &[Talisman] = &[
         "bobber",
         2,
         Rare,
-        &[(FishingSpeed, 12.0)],
+        &[(FishingSpeed, 12.0), (WisdomFishing, 4.0)],
         Model::Bobber,
         "The fish come to look at it.",
     ),
@@ -347,7 +372,11 @@ pub const ALL: &[Talisman] = &[
         "pearl",
         1,
         Rare,
-        &[(FishingSpeed, 5.0), (PerfectChance, 3.0)],
+        &[
+            (FishingSpeed, 5.0),
+            (PerfectChance, 3.0),
+            (Respiration, 15.0),
+        ],
         Model::Pearl,
         "It rolls toward the sea.",
     ),
@@ -356,7 +385,12 @@ pub const ALL: &[Talisman] = &[
         "pearl",
         2,
         Epic,
-        &[(FishingSpeed, 10.0), (PerfectChance, 6.0)],
+        &[
+            (FishingSpeed, 10.0),
+            (PerfectChance, 6.0),
+            (Respiration, 30.0),
+            (PressureResist, 10.0),
+        ],
         Model::Pearl,
         "Pink as the last of the sunset.",
     ),
@@ -366,7 +400,7 @@ pub const ALL: &[Talisman] = &[
         "feather",
         1,
         Uncommon,
-        &[(Speed, 3.0)],
+        &[(Speed, 3.0), (FallGuard, 6.0)],
         Model::Feather,
         "Light enough to lift your step.",
     ),
@@ -375,7 +409,7 @@ pub const ALL: &[Talisman] = &[
         "feather",
         2,
         Rare,
-        &[(Speed, 6.0)],
+        &[(Speed, 6.0), (FallGuard, 12.0)],
         Model::Feather,
         "Smells of high places.",
     ),
@@ -384,7 +418,7 @@ pub const ALL: &[Talisman] = &[
         "feather",
         3,
         Legendary,
-        &[(Speed, 12.0)],
+        &[(Speed, 12.0), (FallGuard, 20.0)],
         Model::Feather,
         "Three plumes that never stop moving.",
     ),
@@ -394,7 +428,7 @@ pub const ALL: &[Talisman] = &[
         "die",
         1,
         Uncommon,
-        &[(CritChance, 3.0)],
+        &[(CritChance, 3.0), (MagicFind, 4.0)],
         Model::Die,
         "It always lands on five.",
     ),
@@ -403,7 +437,7 @@ pub const ALL: &[Talisman] = &[
         "die",
         2,
         Epic,
-        &[(CritChance, 8.0)],
+        &[(CritChance, 8.0), (MagicFind, 10.0)],
         Model::Die,
         "Its pips glow when it means it.",
     ),
@@ -413,7 +447,7 @@ pub const ALL: &[Talisman] = &[
         "eye",
         1,
         Rare,
-        &[(Intelligence, 15.0)],
+        &[(Intelligence, 15.0), (WisdomEnchanting, 4.0)],
         Model::Eye,
         "It watches what you read.",
     ),
@@ -422,7 +456,7 @@ pub const ALL: &[Talisman] = &[
         "eye",
         2,
         Epic,
-        &[(Intelligence, 30.0)],
+        &[(Intelligence, 30.0), (WisdomEnchanting, 8.0)],
         Model::Eye,
         "Stars turn slowly round it.",
     ),
@@ -432,7 +466,7 @@ pub const ALL: &[Talisman] = &[
         "sandglass",
         1,
         Rare,
-        &[(XpGain, 3.0)],
+        &[(XpGain, 3.0), (Regeneration, 1.0)],
         Model::Sandglass,
         "Time spent well runs slower.",
     ),
@@ -441,7 +475,7 @@ pub const ALL: &[Talisman] = &[
         "sandglass",
         2,
         Legendary,
-        &[(XpGain, 8.0)],
+        &[(XpGain, 8.0), (Regeneration, 3.0)],
         Model::Sandglass,
         "Its sand glows as it falls.",
     ),
@@ -451,7 +485,7 @@ pub const ALL: &[Talisman] = &[
         "seedling",
         1,
         Common,
-        &[(ForagingFortune, 2.0)],
+        &[(ForagingFortune, 2.0), (ChopPower, 2.0)],
         Model::Seedling,
         "Every tenth chop, a sapling.",
     ),
@@ -461,7 +495,7 @@ pub const ALL: &[Talisman] = &[
         "spyglass",
         1,
         Uncommon,
-        &[(Reach, 0.5)],
+        &[(Reach, 0.5), (MagicFind, 3.0)],
         Model::Spyglass,
         "Things look closer than they are.",
     ),
@@ -470,7 +504,7 @@ pub const ALL: &[Talisman] = &[
         "spyglass",
         2,
         Epic,
-        &[(Reach, 1.0)],
+        &[(Reach, 1.0), (MagicFind, 6.0)],
         Model::Spyglass,
         "Closer still.",
     ),
@@ -492,6 +526,240 @@ pub const ALL: &[Talisman] = &[
         &[(CritDamage, 12.0), (AttackSpeed, 3.0)],
         Model::Shard,
         "Its edge glows blue in the dark.",
+    ),
+    // Compass: never lost; quicker feet and better finds.
+    t(
+        "orvale:brass_compass",
+        "compass",
+        1,
+        Uncommon,
+        &[(Speed, 2.0), (MagicFind, 3.0)],
+        Model::Compass,
+        "It points somewhere worth going.",
+    ),
+    t(
+        "orvale:explorers_compass",
+        "compass",
+        2,
+        Rare,
+        &[(Speed, 4.0), (MagicFind, 6.0)],
+        Model::Compass,
+        "The needle wanders toward treasure.",
+    ),
+    t(
+        "orvale:star_compass",
+        "compass",
+        3,
+        Epic,
+        &[(Speed, 6.0), (MagicFind, 10.0), (Reach, 0.5)],
+        Model::Compass,
+        "Its needle has never once been wrong.",
+    ),
+    // Bell: a ward that turns hits aside.
+    t(
+        "orvale:copper_bell",
+        "bell",
+        1,
+        Uncommon,
+        &[(Ward, 2.0)],
+        Model::Bell,
+        "One clear note, and the worst of it passes.",
+    ),
+    t(
+        "orvale:silver_bell",
+        "bell",
+        2,
+        Rare,
+        &[(Ward, 4.0), (Defense, 4.0)],
+        Model::Bell,
+        "Heard from three valleys away.",
+    ),
+    t(
+        "orvale:dusk_bell",
+        "bell",
+        3,
+        Epic,
+        &[(Ward, 7.0), (Defense, 8.0), (Health, 10.0)],
+        Model::Bell,
+        "It rings only when something is near.",
+    ),
+    // Horn: a call to arms; harder, faster fights.
+    t(
+        "orvale:bone_horn",
+        "horn",
+        1,
+        Uncommon,
+        &[(Strength, 3.0), (WisdomCombat, 2.0)],
+        Model::Horn,
+        "Cut from a stag's antler, it carries.",
+    ),
+    t(
+        "orvale:silver_horn",
+        "horn",
+        2,
+        Rare,
+        &[(Strength, 6.0), (AttackSpeed, 2.0), (WisdomCombat, 4.0)],
+        Model::Horn,
+        "The valley answers back.",
+    ),
+    t(
+        "orvale:war_horn",
+        "horn",
+        3,
+        Epic,
+        &[
+            (Strength, 10.0),
+            (AttackSpeed, 4.0),
+            (CritDamage, 8.0),
+            (WisdomCombat, 8.0),
+        ],
+        Model::Horn,
+        "One blast and every banner turns.",
+    ),
+    // Skep: a hive that pays out in the field.
+    t(
+        "orvale:straw_skep",
+        "skep",
+        1,
+        Uncommon,
+        &[(FarmingFortune, 6.0), (WisdomFarming, 2.0)],
+        Model::Skep,
+        "Humming faintly, even in a drawer.",
+    ),
+    t(
+        "orvale:honey_skep",
+        "skep",
+        2,
+        Rare,
+        &[
+            (FarmingFortune, 14.0),
+            (WisdomFarming, 4.0),
+            (Regeneration, 1.0),
+        ],
+        Model::Skep,
+        "Sweet enough to heal on the smell alone.",
+    ),
+    t(
+        "orvale:golden_skep",
+        "skep",
+        3,
+        Epic,
+        &[
+            (FarmingFortune, 28.0),
+            (WisdomFarming, 8.0),
+            (Regeneration, 3.0),
+        ],
+        Model::Skep,
+        "Every comb is full, every flower open.",
+    ),
+    // Cone: the forest gives more, and the axe bites deeper.
+    t(
+        "orvale:pine_cone",
+        "cone",
+        1,
+        Uncommon,
+        &[(ForagingFortune, 5.0), (ChopPower, 2.0)],
+        Model::Cone,
+        "Still sticky, still smelling of resin.",
+    ),
+    t(
+        "orvale:sugar_cone",
+        "cone",
+        2,
+        Rare,
+        &[
+            (ForagingFortune, 10.0),
+            (ChopPower, 4.0),
+            (WisdomForaging, 3.0),
+        ],
+        Model::Cone,
+        "Its scales open for those who listen.",
+    ),
+    t(
+        "orvale:elder_cone",
+        "cone",
+        3,
+        Epic,
+        &[
+            (ForagingFortune, 20.0),
+            (ChopPower, 8.0),
+            (WisdomForaging, 6.0),
+        ],
+        Model::Cone,
+        "One seed in it is older than the village.",
+    ),
+    // Hammer: harder stone breaks faster.
+    t(
+        "orvale:tiny_hammer",
+        "hammer",
+        1,
+        Uncommon,
+        &[(MiningSpeed, 4.0), (BreakingPower, 2.0)],
+        Model::Hammer,
+        "Too small to swing, big enough to trust.",
+    ),
+    t(
+        "orvale:sledge_charm",
+        "hammer",
+        2,
+        Rare,
+        &[
+            (MiningSpeed, 8.0),
+            (BreakingPower, 4.0),
+            (WisdomMining, 3.0),
+        ],
+        Model::Hammer,
+        "Dwarf-forged, miniature, and humming.",
+    ),
+    t(
+        "orvale:titans_hammer",
+        "hammer",
+        3,
+        Epic,
+        &[
+            (MiningSpeed, 14.0),
+            (BreakingPower, 8.0),
+            (WisdomMining, 6.0),
+        ],
+        Model::Hammer,
+        "Every strike is the first of a landslide.",
+    ),
+    // Lure: faster bites, cleaner catches.
+    t(
+        "orvale:painted_lure",
+        "lure",
+        1,
+        Uncommon,
+        &[(FishingSpeed, 4.0), (PerfectChance, 2.0)],
+        Model::Lure,
+        "Fish cannot resist a good paint job.",
+    ),
+    t(
+        "orvale:silver_lure",
+        "lure",
+        2,
+        Rare,
+        &[
+            (FishingSpeed, 8.0),
+            (PerfectChance, 4.0),
+            (WisdomFishing, 3.0),
+        ],
+        Model::Lure,
+        "It flashes like a fish already caught.",
+    ),
+    t(
+        "orvale:moonlit_lure",
+        "lure",
+        3,
+        Epic,
+        &[
+            (FishingSpeed, 14.0),
+            (PerfectChance, 7.0),
+            (WisdomFishing, 6.0),
+            (Respiration, 10.0),
+        ],
+        Model::Lure,
+        "Even the deep ones swim up to look.",
     ),
     // Sigils: one stone per attribute, each its own family.
     t(
@@ -783,6 +1051,26 @@ pub const ALL: &[Talisman] = &[
         Model::Crest(CrestOf::General),
         "Crowned at the cairn.",
     ),
+    // Stag: hardier. Made from a deer's antlers.
+    t(
+        "orvale:stag_charm",
+        "stag",
+        1,
+        Uncommon,
+        &[(Health, 10.0), (Defense, 3.0)],
+        Model::Antler,
+        "The stag does not run from the cold.",
+    ),
+    // Fox Tail: quick on the feet and light on the landing.
+    t(
+        "orvale:fox_tail_charm",
+        "fox_tail",
+        1,
+        Uncommon,
+        &[(Speed, 3.0), (FallGuard, 8.0)],
+        Model::Tail,
+        "A fox always lands on its feet.",
+    ),
 ];
 
 /// A talisman's data by its item key (with or without the `orvale:` namespace).
@@ -961,6 +1249,56 @@ pub fn outranked_by(profile: &Profile, gear: &Gear) -> Option<&'static Talisman>
         .find(|t| t.family == family)
 }
 
+/// One tier of the Sigil Bond: carry this many different sigils to get these stats.
+pub struct BondTier {
+    pub sigils: usize,
+    pub stats: &'static [(Stat, f32)],
+}
+
+/// The Sigil Bond. Sigils each count on their own (one family per attribute); gathering several as a set is what
+/// this adds on top of their stats. The numbers are first picks for Nate to tune.
+pub const BOND: &[BondTier] = &[
+    BondTier {
+        sigils: 3,
+        stats: &[(Stat::Health, 6.0)],
+    },
+    BondTier {
+        sigils: 6,
+        stats: &[(Stat::Defense, 4.0), (Stat::Strength, 4.0)],
+    },
+    BondTier {
+        sigils: 9,
+        stats: &[(Stat::CritChance, 3.0), (Stat::CritDamage, 8.0)],
+    },
+];
+
+/// How many sigils count for the Sigil Bond (each is its own family, so this is the distinct sigils carried).
+pub fn sigils_counted(profile: &Profile) -> usize {
+    active(profile)
+        .into_iter()
+        .filter_map(|g| of(g.item))
+        .filter(|t| matches!(t.model, Model::Sigil(_)))
+        .count()
+}
+
+/// The talismans that may drop from a creature of this level (the bestiary's level-gated drops, later): ranks climb
+/// with the level, rank 2 from level 10 and rank 3 from level 25. Sigils and crests are crafted, not dropped.
+pub fn drop_pool(creature_level: u32) -> impl Iterator<Item = &'static Talisman> {
+    let top = match creature_level {
+        0..=9 => 1,
+        10..=24 => 2,
+        _ => 3,
+    };
+    ALL.iter()
+        .filter(move |t| t.rank <= top && !matches!(t.model, Model::Sigil(_) | Model::Crest(_)))
+}
+
+/// The tiers of the Sigil Bond this profile has reached.
+pub fn bond_reached(profile: &Profile) -> impl Iterator<Item = &'static BondTier> {
+    let n = sigils_counted(profile);
+    BOND.iter().filter(move |t| n >= t.sigils)
+}
+
 /// How many talismans count, and how many are carried but outranked.
 pub fn tally(profile: &Profile) -> (usize, usize) {
     let counted = active(profile).len();
@@ -971,6 +1309,44 @@ pub fn tally(profile: &Profile) -> (usize, usize) {
 mod tests {
     use super::*;
     use crate::gameplay::data;
+
+    #[test]
+    fn creature_levels_unlock_higher_ranks_of_dropped_talismans() {
+        assert!(drop_pool(1).all(|t| t.rank == 1));
+        assert!(drop_pool(10).any(|t| t.rank == 2));
+        assert!(drop_pool(24).all(|t| t.rank <= 2));
+        assert!(drop_pool(25).any(|t| t.rank == 3));
+        assert!(drop_pool(99).all(|t| !matches!(t.model, Model::Sigil(_) | Model::Crest(_))));
+    }
+
+    #[test]
+    fn the_bag_grows_with_enchanting() {
+        assert_eq!(room_for(1), START_CAPACITY);
+        assert_eq!(room_for(9), START_CAPACITY);
+        assert_eq!(room_for(10), START_CAPACITY + UPGRADE_STEP);
+        assert_eq!(room_for(50), START_CAPACITY + 5 * UPGRADE_STEP);
+        let mut p = Profile::new();
+        p.enchanting.xp = crate::buttons::xp_for(20);
+        p.sync_talisman_room();
+        assert_eq!(p.talismans.capacity(), room_for(20));
+        p.enchanting.xp = 0;
+        p.sync_talisman_room();
+        assert_eq!(
+            p.talismans.capacity(),
+            room_for(20),
+            "the bag never shrinks"
+        );
+    }
+
+    #[test]
+    fn bond_tiers_climb_and_sigils_are_enough_to_reach_them() {
+        let sigils = ALL
+            .iter()
+            .filter(|t| matches!(t.model, Model::Sigil(_)))
+            .count();
+        assert!(BOND.windows(2).all(|w| w[0].sigils < w[1].sigils));
+        assert!(BOND.last().is_some_and(|t| t.sigils <= sigils));
+    }
 
     #[test]
     fn every_talisman_has_an_item_and_every_talisman_item_has_a_row() {

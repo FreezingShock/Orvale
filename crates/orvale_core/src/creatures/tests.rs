@@ -366,7 +366,118 @@ fn a_hare_bolts_before_it_is_touched_and_a_deer_drops_its_haul() {
         .summon(Kind::Deer, [OUT[0] + 2.0, 61.0, OUT[2]], Fleece::Cream)
         .unwrap();
     let st = c.hit(deer, 999.0, OUT, false, 0.0).unwrap();
-    assert!(st.killed && st.meat >= 1 && st.hide >= 1);
+    assert!(st.killed && st.loot.count(drops::RAW_VENISON) >= 1 && st.loot.count(drops::HIDE) >= 1);
+}
+
+#[test]
+fn foxes_live_in_wooded_country_and_never_in_meadow() {
+    use terrane_core::terrain::Biome;
+    let (mut forest, mut meadow) = (false, false);
+    for cx in 0..120 {
+        let slot = spawn::Slot {
+            cell: (cx, 0),
+            at: [0, 0],
+            size: 3,
+            salt: spawn::mix(cx as u64 * 17 + 3),
+        };
+        forest |= species(&slot, Biome::PineForest) == Kind::Fox;
+        meadow |= species(&slot, Biome::Meadow) == Kind::Fox;
+    }
+    assert!(forest && !meadow);
+}
+
+#[test]
+fn a_fox_stalks_a_hare_pounces_and_the_hare_bolts_unharmed() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let far = [OUT[0] + 60.0, OUT[1], OUT[2]];
+    let s = Senses {
+        spawning: false,
+        ..senses(far)
+    };
+    let fox = c
+        .summon(Kind::Fox, [OUT[0], 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    let hare = c
+        .summon(Kind::Hare, [OUT[0] + 5.0, 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    let gap = |c: &Creatures| {
+        let (f, h) = (
+            c.get(fox).unwrap().body.feet,
+            c.get(hare).unwrap().body.feet,
+        );
+        ((f[0] - h[0]).powi(2) + (f[2] - h[2]).powi(2)).sqrt()
+    };
+    let start = gap(&c);
+    let mut closest = start;
+    let mut bolted = false;
+    for _ in 0..400 {
+        run(&mut c, &mut w, &s, 0.05);
+        closest = closest.min(gap(&c));
+        bolted |= matches!(c.get(hare).unwrap().mind, Mind::Flee { .. });
+    }
+    assert!(closest < 3.0, "the fox never closed in: {closest}");
+    assert!(bolted, "the hare never bolted");
+    assert!(c.get(hare).unwrap().health > 7.9);
+}
+
+#[test]
+fn foxes_come_red_and_grey_and_both_models_exist() {
+    use terrane_core::terrain::Biome;
+    let (mut red, mut grey) = (false, false);
+    for cx in 0..60 {
+        let slot = spawn::Slot {
+            cell: (cx, 0),
+            at: [0, 0],
+            size: 2,
+            salt: spawn::mix(cx as u64 * 13 + 1),
+        };
+        match fox_coat(&slot, Biome::Highland) {
+            Fleece::Grey => grey = true,
+            _ => red = true,
+        }
+    }
+    assert!(red && grey);
+    let keys: Vec<_> = look::LookKey::all()
+        .into_iter()
+        .filter(|k| k.kind == Kind::Fox)
+        .collect();
+    assert_eq!(keys.len(), 2);
+    let coat = |k: look::LookKey| -> Vec<[u8; 3]> {
+        look::rig(k).parts[0].cells.iter().map(|c| c.rgb).collect()
+    };
+    assert_ne!(coat(keys[0]), coat(keys[1]));
+}
+
+#[test]
+fn a_fox_bolts_from_a_player_far_off_and_keeps_running() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let fox = c
+        .summon(Kind::Fox, [OUT[0] + 13.0, 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    let s = Senses {
+        spawning: false,
+        ..senses(OUT)
+    };
+    run(&mut c, &mut w, &s, 0.5);
+    assert!(matches!(c.get(fox).unwrap().mind, Mind::Flee { .. }));
+    run(&mut c, &mut w, &s, 3.0);
+    assert!(c.get(fox).unwrap().level_dist(OUT) > 20.0);
+}
+
+#[test]
+fn a_fox_drops_at_most_a_hide() {
+    let mut c = Creatures::new(7);
+    let fox = c
+        .summon(Kind::Fox, [OUT[0], 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    let st = c.hit(fox, 999.0, OUT, false, 0.0).unwrap();
+    assert!(
+        st.killed
+            && st.loot.count(drops::HIDE) <= 1
+            && st.loot.iter().all(|(k, _)| k == drops::HIDE)
+    );
 }
 
 #[test]
@@ -494,6 +605,8 @@ fn a_zombie_hunts_the_player_and_hits_for_eight() {
     let id = c
         .summon(Kind::Zombie, [OUT[0] + 9.0, 61.0, OUT[2]], Fleece::Cream)
         .unwrap();
+    // The Lv. 1 numbers (levels have their own test).
+    c.set_level(id, 1);
     let s = Senses {
         spawning: false,
         ..night(OUT)
@@ -543,6 +656,7 @@ fn a_skeleton_keeps_its_distance_and_its_arrows_hit_for_ten() {
     let id = c
         .summon(Kind::Skeleton, [OUT[0] + 3.0, 61.0, OUT[2]], Fleece::Cream)
         .unwrap();
+    c.set_level(id, 1);
     let s = Senses {
         spawning: false,
         ..night(OUT)
@@ -603,6 +717,7 @@ fn arrows_fall_stick_in_blocks_and_go_after_a_while() {
 fn a_hit_turns_a_hostile_on_whoever_hit_it() {
     let mut c = Creatures::new(7);
     let id = c.summon(Kind::Zombie, OUT, Fleece::Cream).unwrap();
+    c.set_level(id, 1);
     let st = c
         .hit(id, 10.0, [OUT[0] - 2.0, 61.0, OUT[2]], false, 0.0)
         .unwrap();
@@ -998,4 +1113,100 @@ fn creature_bench() {
             c.len()
         );
     }
+}
+
+// ---- Levels ----
+
+#[test]
+fn hostiles_level_up_with_distance_and_passives_stay_level_one() {
+    let mut c = Creatures::new(7);
+    let near = c
+        .summon(Kind::Zombie, [70.0, 61.0, 0.0], Fleece::Cream)
+        .unwrap();
+    let far = c
+        .summon(Kind::Zombie, [1_530.0, 61.0, 0.0], Fleece::Cream)
+        .unwrap();
+    let edge = c
+        .summon(Kind::Skeleton, [5_000.0, 61.0, 0.0], Fleece::Cream)
+        .unwrap();
+    let sheep = c
+        .summon(Kind::Sheep, [1_530.0, 61.0, 3.0], Fleece::Cream)
+        .unwrap();
+    let lv = |c: &Creatures, id| c.get(id).unwrap().level;
+    assert!(lv(&c, near) <= 3, "{}", lv(&c, near));
+    assert!((47..=53).contains(&lv(&c, far)), "{}", lv(&c, far));
+    assert_eq!(lv(&c, edge), level::MAX);
+    assert_eq!(lv(&c, sheep), 1);
+    // Health is full at the level's maximum, and the nameplate sees the level.
+    let z = c.get(far).unwrap();
+    assert_eq!(z.health, z.max_health());
+    assert!(z.max_health() > Kind::Zombie.def().health * 2.0);
+    let shown = c.shown();
+    let of = |id| shown.iter().find(|s| s.id == id).unwrap();
+    assert_eq!(of(far).level, Some(lv(&c, far)));
+    assert_eq!(of(far).max, c.get(far).unwrap().max_health());
+    assert_eq!(of(sheep).level, None);
+    // Setting a level clamps, and passives refuse one.
+    assert!(c.set_level(far, 250));
+    assert_eq!(lv(&c, far), level::MAX);
+    c.set_level(sheep, 40);
+    assert_eq!(lv(&c, sheep), 1);
+}
+
+#[test]
+fn a_levelled_zombie_hits_harder_and_gives_more_xp() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let id = c
+        .summon(Kind::Zombie, [OUT[0] + 9.0, 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    c.set_level(id, 41);
+    let s = Senses {
+        spawning: false,
+        ..night(OUT)
+    };
+    let h = hits(&run(&mut c, &mut w, &s, 8.0), Kind::Zombie);
+    assert!(!h.is_empty(), "the zombie reached the player");
+    let want = ZOMBIE_HIT * level::Scale::of(41).damage;
+    assert!(
+        h.iter().all(|&a| (a - want).abs() < 1e-3),
+        "{h:?} vs {want}"
+    );
+    let st = c.hit(id, 1.0e6, OUT, false, 0.0).unwrap();
+    assert_eq!(st.level, 41);
+    assert!(st.killed);
+    assert_eq!(
+        st.xp,
+        (Kind::Zombie.def().xp as f32 * level::Scale::of(41).xp).round() as u64
+    );
+    assert!(
+        st.loot.count(super::drops::ROTTING_FLESH) <= 2 && st.loot.count(super::drops::BONE) == 0,
+        "a zombie drops from its own table: {:?}",
+        st.loot
+    );
+}
+
+#[test]
+fn spawned_hostiles_carry_their_ground_level() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let s = Senses {
+        target: false,
+        ..night(OUT)
+    };
+    run(&mut c, &mut w, &s, 40.0);
+    let mut any = false;
+    for h in c.iter().filter(|x| x.kind.hostile()) {
+        any = true;
+        let smooth = level::smooth(level::distance(h.body.feet));
+        let off = f32::from(h.level) - smooth;
+        assert!(
+            off.abs() <= level::SPREAD + 0.5,
+            "{} at {:?}",
+            h.level,
+            h.body.feet
+        );
+        assert_eq!(h.health, h.max_health());
+    }
+    assert!(any);
 }

@@ -373,10 +373,12 @@ impl App {
                 self.profile.xp.total = orvale_core::gameplay::xp::total_for(level);
                 self.say(now, format!("XP level set to {level}."));
             }
-            Action::Summon { kind, count } => match self.summon_creatures(&kind, count) {
-                Ok(n) => self.say(now, format!("Summoned {n} {kind}.")),
-                Err(e) => self.chat.log.push(Kind::Error, e, now),
-            },
+            Action::Summon { kind, count, level } => {
+                match self.summon_creatures(&kind, count, level) {
+                    Ok(n) => self.say(now, format!("Summoned {n} {kind}.")),
+                    Err(e) => self.chat.log.push(Kind::Error, e, now),
+                }
+            }
             Action::Speed(None) => {
                 let s = coord::tidy(f64::from(self.cheat_speed));
                 self.say(now, format!("Running speed is {s}x."));
@@ -651,6 +653,8 @@ impl App {
         let map_key = bind_text(crate::keys::Action::Map);
         let hub_key = bind_text(crate::keys::Action::Hub);
         let pack_key = bind_text(crate::keys::Action::Pack);
+        let mode_key = bind_text(crate::keys::Action::Mode);
+        let mode_glyph = orvale_core::glyphs::mode_code(self.mode.mode().key());
         self.hud.hub_key.clone_from(&hub_key);
         self.hud.pack_key.clone_from(&pack_key);
         // The HUD (hotbar, Pack, crafting) joins this pass too, so a second `run` never happens in one frame.
@@ -682,6 +686,7 @@ impl App {
         let line = &self.buttons;
         let crowd_overlay = &self.crowd_overlay;
         let sign_draws = &self.sign_draws;
+        let banner_draws = &self.banner_draws;
         let line_t = self.started.elapsed().as_secs_f32();
         let ui_shown = self.ui_shown.linear();
         let line_show = hud_on || self.capture.is_some();
@@ -830,7 +835,12 @@ impl App {
                     crate::gpu_ab::record_ui("p sky ui", __t.elapsed().as_secs_f32() * 1e3);
                 }
             }
-            hud_click = game.hud_buttons(ctx, hud_on, [&map_key, &hub_key, &pack_key, "Esc"]);
+            hud_click = game.hud_buttons(
+                ctx,
+                hud_on,
+                [&map_key, &hub_key, &pack_key, "Esc", &mode_key],
+                mode_glyph,
+            );
             if line_show {
                 super::character::buttons_ui(ctx, line, &profile.buttons, line_t);
             }
@@ -841,6 +851,7 @@ impl App {
             }
             {
                 let __t = std::time::Instant::now();
+                crate::sign_view::decals_ui(ctx, line.view_proj, banner_draws);
                 crate::sign_view::world_ui(ctx, line.view_proj, sign_draws);
                 crate::gpu_ab::record_ui("p signs", __t.elapsed().as_secs_f32() * 1e3);
             }
@@ -1057,6 +1068,8 @@ use terrane_core::block::BlockId;
 
 /// Signs farther than this are not drawn on (blocks); the writing fades over the last 4.
 const SIGN_FAR: f32 = 14.0;
+/// Banners farther than this show a plain cloth; the glyph fades over the last 6 blocks.
+const BANNER_FAR: f32 = 40.0;
 
 impl App {
     /// A text box has the keyboard: the chat, or a sign being written.
@@ -1202,6 +1215,84 @@ impl App {
                 lines: text.lines.clone(),
                 ink: crate::sign_view::ink_for(orvale_core::signs::field_colour(wood)),
                 alpha: ((SIGN_FAR - dist) / 4.0).clamp(0.0, 1.0),
+            });
+        }
+        out
+    }
+
+    /// A right-click on block `id` at `cell`: a banner opens its menu, kept by its lower cell (the aim knows its
+    /// other half). `None` when it is no banner; otherwise what `Hud::use_block` returns.
+    pub(super) fn banner_menu(&mut self, id: BlockId, cell: [i32; 3]) -> Option<Option<bool>> {
+        if !orvale_core::banners::is_banner(id) {
+            return None;
+        }
+        let lower = self
+            .aimed
+            .and_then(|a| a.other)
+            .filter(|o| o[1] < cell[1])
+            .unwrap_or(cell);
+        Some(self.hud.open_banner(id, lower))
+    }
+
+    /// Creative pick of a painted banner: the stack's key carries the painting
+    /// (`orvale_core::banner_designs::item_key`). False when `aimed` is no painted banner.
+    pub(super) fn pick_painted(&mut self, aimed: crate::worker::Aimed) -> bool {
+        if !orvale_core::banners::is_banner(aimed.id) {
+            return false;
+        }
+        let lower = aimed
+            .other
+            .filter(|o| o[1] < aimed.block[1])
+            .unwrap_or(aimed.block);
+        let base = orvale_core::gameplay::inventory::pick_key(aimed.id);
+        let (Some(design), Some(base)) = (self.hud.banner_designs.get(&lower), base) else {
+            return false;
+        };
+        let key = orvale_core::banner_designs::item_key(base, design);
+        self.profile.pick_key(key)
+    }
+
+    /// The painted banners near the eye, for the HUD's egui pass: the glyph on each cloth that faces the eye with
+    /// nothing solid between. The banner whose menu is open shows its live design.
+    /// The paint is part of the world, so it shows with the HUD hidden too. It is drawn over the world in the HUD
+    /// pass, so it is left out while the Pack's glass is up (it would show sharp through the blur).
+    pub(super) fn banner_overlay(&self) -> Vec<crate::sign_view::DecalDraw> {
+        if self.title_showing() || self.hud.pack_open || self.game.menu_open() {
+            return Vec::new();
+        }
+        let eye = self.camera_eye();
+        let mut out = Vec::new();
+        for (cell, design) in &self.hud.banner_designs {
+            let centre = Vec3::new(
+                cell[0] as f32 + 0.5,
+                cell[1] as f32 + 1.0,
+                cell[2] as f32 + 0.5,
+            );
+            let dist = (centre - eye).length();
+            if dist > BANNER_FAR {
+                continue;
+            }
+            let banner = orvale_core::banners::Banner::from_index(design.state.min(7));
+            let corners = banner.glyph_face().map(|f| {
+                Vec3::new(
+                    cell[0] as f32 + f[0],
+                    cell[1] as f32 + f[1],
+                    cell[2] as f32 + f[2],
+                )
+            });
+            let step = banner.facing().step();
+            let normal = Vec3::new(step[0] as f32, 0.0, step[1] as f32);
+            let face_mid = (corners[0] + corners[2]) * 0.5;
+            if (eye - face_mid).dot(normal) < 0.1
+                || self.blocked_between(eye, face_mid + normal * 0.1, *cell)
+            {
+                continue;
+            }
+            out.push(crate::sign_view::DecalDraw {
+                corners,
+                rows: orvale_core::glyphs::glyph(design.glyph),
+                rgb: design.rgb(),
+                alpha: ((BANNER_FAR - dist) / 6.0).clamp(0.0, 1.0),
             });
         }
         out

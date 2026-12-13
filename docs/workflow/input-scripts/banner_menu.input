@@ -1,0 +1,39 @@
+# Banners: place a red banner on the ground in the spawn world, right-click it to open the banner menu, click a glyph,
+# an ink and a cloth colour, close, and look at the painted banner.
+# Run: XDG_CONFIG_HOME=<temp folder with orvale/settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Same paved ground as door_swing and sign_text: feet at (-6.6, 55, 0.5). Delete saves/ before a run.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait 5
+key tap KeyR
+wait_ms 1500
+give red_banner 4
+wait 10
+expect count red_banner 4
+stand -6.6 55 0.5 -1.5708 -0.9
+wait_ms 3000
+key tap Digit1
+wait 5
+click right
+wait_ms 1500
+shot banner_1_placed
+stand -6.6 55 0.5 -1.5708 -0.25
+wait_ms 1500
+click right
+wait_ms 2500
+shot banner_2_menu
+# The first glyph (heart), the purple ink, then the blue cloth (1280 x 720 layout).
+click left 527 165
+wait_ms 600
+click left 796 205
+wait_ms 600
+click left 775 304
+wait_ms 1500
+shot banner_3_painted_menu
+key tap Escape
+wait_ms 2000
+shot banner_4_world

@@ -360,6 +360,15 @@ pub struct Hud {
     /// Pack is open on. The app ticks, saves and loads the map; the block menu draws and edits it.
     pub containers: orvale_core::containers::Containers,
     pub container_at: Option<orvale_core::containers::Pos>,
+    /// Every painted banner (`orvale_core::banner_designs`), by its lower cell; the app loads and saves the map. The
+    /// banner whose menu the Pack is open on: its lower cell and its block as it stands (the cloth colour).
+    pub banner_designs: orvale_core::banner_designs::Designs,
+    pub banner_at: Option<([i32; 3], BlockId)>,
+    /// A cloth colour picked in the banner menu, for the app to send to the world: the banner's lower cell and the
+    /// colour (`dyes::COLOURS` order).
+    pub banner_recolour: Option<([i32; 3], usize)>,
+    /// The ink the banner menu paints a new glyph in (`banner_designs::INKS`), kept between banners.
+    pub banner_ink: Option<usize>,
     /// Which way each chest opened this session faces (`models::chest_quarter`), read from its block when it was used:
     /// the lid is drawn turned to match.
     pub chest_facing: std::collections::HashMap<[i32; 3], u8>,
@@ -372,6 +381,8 @@ pub struct Hud {
     pub station_other: Option<usize>,
     /// The enchanting table's picked row and level, as indexes into the offers the game lists.
     pub station_row: usize,
+    /// The enchanting table's mode: bind to a new book (true) or enchant the picked piece.
+    pub station_book: bool,
     pub station_level: u32,
     /// A line the block menu shows under its action (why a job was refused, or what it did), with its colour and how
     /// long it has been up, in seconds.
@@ -732,6 +743,7 @@ impl Hud {
     pub fn use_block(&mut self, id: BlockId, cell: [i32; 3]) -> Option<Option<bool>> {
         use orvale_core::containers::{Container, Kind};
         use orvale_core::gameplay::station::Station;
+        self.banner_at = None;
         if let Some(kind) = Kind::of_block(id) {
             // A chest or furnace opens its own contents, made empty the first time it is opened.
             let c = self
@@ -777,6 +789,16 @@ impl Hud {
         Some(opened)
     }
 
+    /// A right-click on a banner (`lower` is its lower cell): opens the banner menu in the Pack's shared well. Returns
+    /// what `use_block` returns when it opens.
+    pub fn open_banner(&mut self, id: BlockId, lower: [i32; 3]) -> Option<bool> {
+        self.station = None;
+        self.container_at = None;
+        self.banner_at = Some((lower, id));
+        self.cues.push(orvale_core::sound::Event::TableOpen);
+        self.open_station_face()
+    }
+
     /// Counts down a chest's peek and opens its panel when it ends. Returns the chest whose lid should be up now (the
     /// one waiting, or the one showing). Call once a frame.
     pub fn chest_peek_tick(&mut self, dt: f32) -> Option<[i32; 3]> {
@@ -810,6 +832,7 @@ impl Hud {
         self.station_slot = None;
         self.station_other = None;
         self.station_row = 0;
+        self.station_book = false;
         self.station_level = 1;
         self.station_note = None;
         if self.pack_open {
@@ -2672,7 +2695,7 @@ pub fn verdant_demo(profile: &mut Profile) {
 
 /// Clears the bag and fills it with one set of items for an icon sheet: `hud_icons_ore` shows the ore chain's
 /// ingots and pickaxes (tiers 3 to 8), `hud_icons_armour` every armour piece from wood to tier 8, `hud_icons_hoe`
-/// every hoe from wood to tier 8.
+/// every hoe from wood to tier 8, `hud_icons_drops` every creature drop.
 pub fn icons_demo(profile: &mut Profile, preset: &str) {
     use orvale_core::gameplay::data;
     use orvale_core::gameplay::item::Layer;
@@ -2706,6 +2729,24 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
     } else if preset == "hud_icons_books" {
         for gear in book_demo_set() {
             let _ = profile.inventory.add_gear(gear);
+        }
+    } else if preset == "hud_icons_drops" {
+        for key in [
+            "orvale:rotting_flesh",
+            "orvale:tattered_cloth",
+            "orvale:bone",
+            "orvale:arrow",
+            "orvale:ember",
+            "orvale:hide",
+            "orvale:antler",
+            "orvale:raw_venison",
+            "orvale:raw_rabbit",
+        ] {
+            if data::material(key).is_some() {
+                let _ = profile.inventory.add_material(key, 3);
+            } else {
+                let _ = profile.inventory.add_gear(Gear::new(key));
+            }
         }
     } else if preset == "hud_icons_hoe" {
         for item in data::ITEMS

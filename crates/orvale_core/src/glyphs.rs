@@ -1,7 +1,7 @@
 //! Nate's icon set (Custom Icons, Dec 2026): 112 pixel glyphs, 14 by 14, one character per pixel. `X` is a set pixel,
 //! `.` is clear. They are drawn in one colour with a hard drop shadow (`terrane_app::menu::sprite::draw_mono`), so each
 //! takes the colour of the thing it marks. The codes follow the font's own layout: `E000` to `E02E` attributes, `E02F` to `E046` slots, XP and Hearthbook
-//! tiles (11 Dec, source `tools/glyphs/new_glyphs.g7`), `E050` to `E05B` skills, `E060` to `E068` arrows and marks, `E070` to `E088` mob types, `E090` onward weather,
+//! tiles (11 Dec, source `tools/glyphs/new_glyphs.g7`), `E050` to `E05B` skills, `E060` to `E068` arrows and marks, `E070` to `E088` mob types, `E090` onward weather, `E0A0` to `E0A5` Bestiary creatures and `E0A6` the Bestiary's paw (13 Dec),
 //! `2714` check, `2716` cross. The names in `NAME` are a reading of that layout and the shapes, not the font's own.
 //! The font's pixels were read straight from its outlines (every outline sits on a 128 unit grid), so no pixel moved.
 
@@ -2879,6 +2879,206 @@ pub const GLYPHS: &[(&str, &str, Glyph)] = &[
             "......XX......",
         ],
     ),
+    (
+        "E048",
+        "mode_survival",
+        [
+            "..XXXX..XXXX..",
+            "..XXXX..XXXX..",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "......XX......",
+            "......XX......",
+        ],
+    ),
+    (
+        "E049",
+        "mode_adventure",
+        [
+            "XXXXXXXXXX....",
+            "XXXXXXXXXX....",
+            "XXXXXXXXXXXX..",
+            "XXXXXXXXXXXX..",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXX..",
+            "XXXXXXXXXXXX..",
+            "XXXXXXXXXX....",
+            "XXXXXXXXXX....",
+            "XX............",
+            "XX............",
+            "XX............",
+            "XX............",
+        ],
+    ),
+    (
+        "E04A",
+        "mode_spectator",
+        [
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXX..XX..XXXX",
+            "XXXX..XX..XXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XX..XX..XX..XX",
+            "XX..XX..XX..XX",
+        ],
+    ),
+    (
+        "E0A0",
+        "mob_zombie",
+        [
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XX..XXXXXX..XX",
+            "XX..XXXXXX..XX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "..XX..XX..XX..",
+            "..XX..XX..XX..",
+            "..XX......XX..",
+            "..XX......XX..",
+        ],
+    ),
+    (
+        "E0A1",
+        "mob_skeleton",
+        [
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XX....XX....XX",
+            "XX....XX....XX",
+            "XXXXXX..XXXXXX",
+            "XXXXXX..XXXXXX",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "..XX..XX..XX..",
+            "..XX..XX..XX..",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+        ],
+    ),
+    (
+        "E0A2",
+        "mob_sheep",
+        [
+            "..XXXXXXXX....",
+            "..XXXXXXXX....",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXX..XX",
+            "XXXXXXXXXX..XX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXX....",
+            "XXXXXXXXXX....",
+            "XX..XX..XX....",
+            "XX..XX..XX....",
+            "XX..XX..XX....",
+            "XX..XX..XX....",
+        ],
+    ),
+    (
+        "E0A3",
+        "mob_hare",
+        [
+            "....XX..XX....",
+            "....XX..XX....",
+            "....XX..XX....",
+            "....XX..XX....",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "..XX..XX..XX..",
+            "..XX..XX..XX..",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+        ],
+    ),
+    (
+        "E0A4",
+        "mob_deer",
+        [
+            "XX..XX..XX..XX",
+            "XX..XX..XX..XX",
+            "XXXXXX..XXXXXX",
+            "XXXXXX..XXXXXX",
+            "..XXXX..XXXX..",
+            "..XXXX..XXXX..",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "..XX..XX..XX..",
+            "..XX..XX..XX..",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "......XX......",
+            "......XX......",
+        ],
+    ),
+    (
+        "E0A5",
+        "mob_fox",
+        [
+            "XXXX......XXXX",
+            "XXXX......XXXX",
+            "XXXXXX..XXXXXX",
+            "XXXXXX..XXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XX..XXXXXX..XX",
+            "XX..XXXXXX..XX",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "......XX......",
+            "......XX......",
+        ],
+    ),
+    (
+        "E0A6",
+        "bestiary",
+        [
+            "....XX..XX....",
+            "....XX..XX....",
+            "XX..XX..XX..XX",
+            "XX..XX..XX..XX",
+            "XX..........XX",
+            "XX..........XX",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "....XX..XX....",
+            "....XX..XX....",
+        ],
+    ),
 ];
 
 /// The glyph code for a Hearthbook home tile key (`hub::Tile::key`), or None for a tile with no glyph of its own
@@ -2899,6 +3099,23 @@ pub fn tile_code(key: &str) -> Option<&'static str> {
         "resume" => "E046",
         "map" => "E05D",
         "profile" => "E05A",
+        "bestiary" => "E0A6",
+        _ => return None,
+    })
+}
+
+/// The glyph code for a Bestiary sprite key: a family (`family_undead`, from Nate's mob-type glyphs) or one creature
+/// (`mob_zombie`, the creature glyphs `E0A0` to `E0A5`, drawn for the Bestiary on 13 Dec). None for any other key.
+pub fn bestiary_code(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "family_undead" => "E081",
+        "family_wild" => "E071",
+        "mob_zombie" => "E0A0",
+        "mob_skeleton" => "E0A1",
+        "mob_sheep" => "E0A2",
+        "mob_hare" => "E0A3",
+        "mob_deer" => "E0A4",
+        "mob_fox" => "E0A5",
         _ => return None,
     })
 }
@@ -2915,9 +3132,23 @@ pub fn face_hue(code: &str) -> crate::theme::Rgb {
         "E05E" => Chat::Aqua,
         "E064" => Chat::LightPurple,
         "E05F" => Chat::White,
+        "E048" => Chat::Red,
+        "E049" => Chat::Yellow,
+        "E04A" => Chat::Aqua,
         _ => Chat::Gold,
     }
     .rgb()
+}
+
+/// The glyph code of a game mode, by its command word (`GameMode::key`): a heart for Survival, the sparkle for
+/// Creative, a banner for Adventure, a ghost for Spectator. Any other word gets the Survival heart.
+pub fn mode_code(key: &str) -> &'static str {
+    match key {
+        "creative" => "E064",
+        "adventure" => "E049",
+        "spectator" => "E04A",
+        _ => "E048",
+    }
 }
 
 /// The glyph for a worn-gear slot name: the four armour slots and the four equipment slots.
@@ -2975,6 +3206,7 @@ mod tests {
             "options",
             "resume",
             "map",
+            "bestiary",
         ] {
             let c = tile_code(k).unwrap();
             assert!(GLYPHS.iter().any(|g| g.0 == c), "{k} {c}");
@@ -2991,6 +3223,14 @@ mod tests {
         ] {
             let c = slot_code(s).unwrap();
             assert!(GLYPHS.iter().any(|g| g.0 == c), "{s} {c}");
+        }
+        for e in &crate::gameplay::bestiary::ENTRIES {
+            let c = bestiary_code(e.sprite).unwrap();
+            assert!(GLYPHS.iter().any(|g| g.0 == c), "{} {c}", e.sprite);
+        }
+        for f in crate::gameplay::bestiary::Family::ALL {
+            let c = bestiary_code(f.sprite()).unwrap();
+            assert!(GLYPHS.iter().any(|g| g.0 == c), "{} {c}", f.sprite());
         }
     }
 }

@@ -83,9 +83,9 @@ impl Bench {
             }
             Act::Craft { max } => {
                 match recipe::craft_cells(cells, &mut profile.inventory, max, None) {
-                    Ok(_) => {
+                    Ok(made) => {
                         hud.pops.push((Slot::Craft(BENCH), 0.0));
-                        hud.cues.push(orvale_core::sound::Event::SlotClick);
+                        hud.cues.push(orvale_core::sound::craft_event(&made.recipe));
                         let held: Vec<&str> = hud.grid.iter().flatten().map(|&(k, _)| k).collect();
                         recipe::sync_unlocks(profile, &held);
                     }

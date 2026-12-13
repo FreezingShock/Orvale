@@ -512,6 +512,15 @@ pub const FALL_STEP: f32 = 6.0;
 /// Most channel half-width on a stepped stretch (pools and falls), unless half the river's own is wider.
 const STEEP_HALF: f32 = 2.5;
 
+/// Channel half-width where a spring's water begins (`segment`): about one block wide.
+const SPRING_HALF: f32 = 0.45;
+
+/// Whether `TERRANE_SPRING_TAPER=off` keeps stream heads full width (A/B for the look).
+fn spring_taper_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_SPRING_TAPER").is_none_or(|v| v != "off"))
+}
+
 /// Whether the segment from node (i, j) holds water: it drains enough land (`STREAM_ACC`), falls no steeper than
 /// `WET_SLOPE`, and the river below it is wet too (or it reaches the sea or a lake), so water never runs into a dry bed.
 fn wet(seed: u64, i: i32, j: i32) -> bool {
@@ -589,6 +598,8 @@ fn lake_here(seed: u64, i: i32, j: i32, acc: u16) -> bool {
 /// One stretch of river from a node to the node it drains into, bent into a soft curve.
 #[derive(Clone, Debug)]
 struct Seg {
+    /// The first wet segment below a dry gully: its water starts as a trickle (`Near::taper`).
+    spring: bool,
     pts: [(f32, f32); PTS],
     /// One over the squared length of each piece between two points (`seg_distance`).
     inv_l2: [f32; PTS - 1],
@@ -758,6 +769,12 @@ fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
     }
     let a = acc(seed, i, j);
     let wet = wet(seed, i, j);
+    // A spring: the first wet segment below a dry gully starts as a trickle and widens to its own width, so the
+    // water does not begin as a full-width channel with a round end in open ground (13 Dec 2026, seed 9257 at
+    // -1522,2202). Only the water narrows (`Near`); the valley round it keeps its shape.
+    let head = wet
+        && spring_taper_on()
+        && main_upstream(seed, i, j).is_none_or(|(ui, uj)| !self::wet(seed, ui, uj));
     let half = if wet {
         (lerp(HALF.0, HALF.1, s0), lerp(HALF.0, HALF.1, s1))
     } else {
@@ -786,6 +803,7 @@ fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
         0
     };
     Seg {
+        spring: head,
         steps,
         len,
         inv_l2: std::array::from_fn(|k| {
@@ -915,6 +933,7 @@ fn side_seg(main: &Seg, pts: [(f32, f32); PTS], scale: f32, level: (f32, f32)) -
     // The other class from its river, so `sample` sees both and the ground between them merges (`MERGE_PAST`).
     s.great = !main.great;
     s.steps = 0;
+    s.spring = false;
     s.level = level;
     s.floor_min = level.0.min(level.1) + crate::landform::BANK;
     let mut core = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
@@ -1188,6 +1207,9 @@ pub struct Near {
     pub lip: f32,
     /// The way the water runs at the nearest point of the middle line: a unit vector in x and z, downstream.
     pub dir: (f32, f32),
+    /// How far the channel's sloping edge reaches past its half-width, as a share of the usual: under 1 near a
+    /// spring, so the water there is a narrow trickle, not a round pool (`landform::river_under`).
+    pub taper: f32,
 }
 
 /// Blocks upstream the banks look for the water they must hold (`Near::lip`).
@@ -1338,6 +1360,16 @@ pub fn sample(seed: u64, x: f32, z: f32, cap: f32) -> ([Option<Near>; 2], f32) {
             if d > half * 5.0 + valley * VALLEY_WIDEN {
                 continue;
             }
+            // Near a spring the water narrows to a trickle (`Seg::spring`).
+            let (half, taper) = if s.spring {
+                let k = crate::noise::smoothstep(0.0, 0.6, t);
+                (
+                    half.min(SPRING_HALF + (half - SPRING_HALF) * k),
+                    0.2 + 0.8 * k,
+                )
+            } else {
+                (half, 1.0)
+            };
             let better = out[slot].is_none_or(|o| d - half < o.d - o.half);
             if better {
                 out[slot] = Some(Near {
@@ -1348,6 +1380,7 @@ pub fn sample(seed: u64, x: f32, z: f32, cap: f32) -> ([Option<Near>; 2], f32) {
                     level,
                     lip: seg_level(s, (t - LIP / s.len).max(0.0)),
                     dir,
+                    taper,
                 });
             }
         }

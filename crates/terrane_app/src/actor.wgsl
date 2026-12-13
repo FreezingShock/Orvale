@@ -26,7 +26,7 @@ fn vs_actor(@location(0) pos: vec4<f32>, @location(1) nrm: vec3<f32>, @location(
 
 // GPU skinning (skin.rs, TERRANE_GPU_SKIN): one figure's joint matrices and hit-flash tint, picked by instance.
 struct SkinFigure {
-    mats: array<mat4x4<f32>, 12>,
+    mats: array<mat4x4<f32>, 15>,
     tint: vec4<f32>,
 };
 @group(2) @binding(1) var<storage, read> skin_figures: array<SkinFigure>;

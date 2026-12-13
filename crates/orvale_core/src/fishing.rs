@@ -157,7 +157,7 @@ pub fn pearl_chance(biome: Biome, luck: f32) -> f32 {
     (base + luck.max(0.0) * 0.0005).min(0.25)
 }
 
-/// What a bite brings, from two rolls in `[0, 1)`: the item key. `luck` is Magic Find or the like (0 for none).
+/// What a bite brings, from two rolls in `[0, 1)`: the item key. `luck` is Treasure Chance (0 for none).
 pub fn catch(biome: Biome, roll: f32, pick: f32, luck: f32) -> &'static str {
     if roll < pearl_chance(biome, luck) {
         return PEARL;

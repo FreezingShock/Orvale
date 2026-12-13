@@ -44,11 +44,7 @@ in the same step (required checks `core-tests`, `app-windows`, `app-macos`). If 
 `## Player notes` section with one `- ` bullet per change in plain words. Fix a failing check on the same branch; never
 skip a test to get green. Check a PR number on GitHub before you call it open or merged.
 
-- Where `gh` works: `gh pr create --fill`, then `gh pr merge <n> --auto --squash`.
-- Cloud sessions (REST only): `gh api repos/FreezingShock/Orvale/pulls -f title=... -f head=<branch> -f base=main -f body="$(cat pr.md)"`, then
-  `gh api -X PUT repos/FreezingShock/Orvale/pulls/<n>/ccr/auto_merge -f merge_method=squash`.
-
-Details (pause auto-merge, up-to-date rule, after-merge Codex rebuild and retro, session and decision file format,
+Commands (`gh pr create`, or the REST commands for cloud sessions) and details (pause auto-merge, up-to-date rule, after-merge Codex rebuild and retro, session and decision file format,
 hand-back): `docs/workflow/pr-steps.md`. After a merge run the retro (`docs/workflow/retro.md`, `tools/lesson.sh`).
 
 ## 5. Parallel threads and lanes

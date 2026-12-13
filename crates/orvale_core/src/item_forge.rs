@@ -710,6 +710,138 @@ const ARMOUR: [&[&str]; 4] = [
     ],
 ];
 
+/// The leather swatch: saddle-brown hide with a blue-purple dark, dark straps, cream fur trim and a brass buckle.
+/// Not a tier of the metal chain, so it is its own constant (leather is tier 1 as armour, `leather_armour`).
+pub const LEATHER: Swatch = Swatch {
+    deep: [0x5A, 0x34, 0x36],
+    base: [0x96, 0x58, 0x3A],
+    light: [0xB0, 0x70, 0x48],
+    shine: [0xCC, 0x92, 0x62],
+    dark: [0x4A, 0x30, 0x40],
+    glow: None,
+    trim: [0x62, 0x3C, 0x34],
+    trim_light: [0x7C, 0x52, 0x40],
+    handle: [0xE0, 0xD2, 0xB4],
+    handle_dark: [0xB8, 0xA8, 0x8A],
+    wrap: [0xEC, 0xE0, 0xC4],
+    wrap_dark: [0xC8, 0xB8, 0x98],
+    gem: Some([0xD8, 0xA8, 0x4A]),
+};
+
+/// A piece of leather armour as an icon and drop: 0 helmet, 1 chestplate, 2 leggings, 3 boots. A fur-brim cap with ear
+/// flaps, a laced tunic with a brass buckle, strapped trousers and fur-cuff boots.
+pub fn leather_armour(piece: usize) -> Vec<Piece> {
+    extrude(LEATHER_ARMOUR[piece.min(3)], &LEATHER)
+}
+
+const LEATHER_ARMOUR: [&[&str]; 4] = [
+    &[
+        "................",
+        ".....SSSSSS.....",
+        "...SMMMLLMMMS...",
+        "..SMMMMLLMMMMS..",
+        "..MMMMMMMMMMMM..",
+        ".SMMMMMMMMMMMMS.",
+        ".WWWWWWWWWWWWWW.",
+        ".WWWW......WWWW.",
+        ".MMMM......MMMM.",
+        ".MMMM......MMMM.",
+        ".MMMM......MMMM.",
+        "..AA........AA..",
+        "..AA........AA..",
+        "..KK........KK..",
+        "................",
+        "................",
+    ],
+    &[
+        "................",
+        "................",
+        ".SSSS..WW..SSSS.",
+        ".MMMMSWWWWSMMMM.",
+        ".MMMMMMWWMMMMMM.",
+        ".WMMMMMLLMMMMMW.",
+        "...MMMMALMMMM...",
+        "...MMMMLAMMMM...",
+        "...MMMMALMMMM...",
+        "...MMMMLAMMMM...",
+        "...KKKKKKKKKK...",
+        "...AAAEEAAAA....",
+        "...MMMMMMMMMM...",
+        "....MMMMMMMM....",
+        "................",
+        "................",
+    ],
+    &[
+        "................",
+        "...KKKKKKKKKK...",
+        "...AMMMLLMMMA...",
+        "...MMMMKKMMMM...",
+        "...MMMM..MMMM...",
+        "...MLMM..MMLM...",
+        "...MMMM..MMMM...",
+        "...AAAA..AAAA...",
+        "...MMMM..MMMM...",
+        "...MMMM..MMMM...",
+        "...MMMM..MMMM...",
+        "...WWWW..WWWW...",
+        "...MMMM..MMMM...",
+        "................",
+        "................",
+        "................",
+    ],
+    &[
+        "................",
+        "................",
+        "................",
+        "...WWWW.....WWWW",
+        "...WWWW.....WWWW",
+        "...MMMM.....MMMM",
+        "...MLMM.....MLMM",
+        "...AAAA.....AAAA",
+        "..MMMMM....MMMMM",
+        "MMMMMMM..MMMMMMM",
+        "MMMMMMM..MMMMMMM",
+        "KKKKKKK..KKKKKKK",
+        "................",
+        "................",
+        "................",
+        "................",
+    ],
+];
+
+/// A spear of a tier, 1 to 8: a leaf-shaped head on a long wrapped shaft, a half longer than a sword (24 voxels to the
+/// sword's 16).
+pub fn spear(tier: u8) -> Vec<Piece> {
+    extrude(SPEAR, swatch(tier.clamp(1, 8)))
+}
+
+const SPEAR: &[&str; 24] = &[
+    ".......SS.......",
+    "......SMMS......",
+    "......MMMM......",
+    ".....SMLMMS.....",
+    ".....MMLMMM.....",
+    ".....MMLMMM.....",
+    "......MMMM......",
+    "......MMMM......",
+    ".....AAAAAA.....",
+    ".......HH.......",
+    ".......WW.......",
+    ".......HH.......",
+    ".......WW.......",
+    ".......HH.......",
+    ".......WW.......",
+    ".......HH.......",
+    ".......WW.......",
+    ".......HH.......",
+    ".......WW.......",
+    ".......HH.......",
+    ".......WW.......",
+    ".......HH.......",
+    "......AAAA......",
+    "................",
+];
+
 const SICKLE: &[&str] = &[
     ".....SSSS.......",
     "...SMMMMMS......",
@@ -1998,6 +2130,20 @@ mod tests {
                 assert!(row.bytes().all(|c| b".MKLSGEARHW".contains(&c)), "{row}");
             }
         }
+        for p in LEATHER_ARMOUR {
+            assert_eq!(p.len(), 16);
+            for row in p.iter() {
+                assert_eq!(row.len(), 16, "{row}");
+                assert!(row.bytes().all(|c| b".MKLSGEARHWE".contains(&c)), "{row}");
+            }
+        }
+        for p in [SPEAR] {
+            assert_eq!(p.len(), 24);
+            for row in p.iter() {
+                assert_eq!(row.len(), 16, "{row}");
+                assert!(row.bytes().all(|c| b".MKLSGEARHW".contains(&c)), "{row}");
+            }
+        }
         for p in [SICKLE, HAMMER] {
             assert_eq!(p.len(), 16);
             assert!(p.iter().all(|r| r.len() == 16));
@@ -2019,14 +2165,32 @@ mod tests {
     }
 
     #[test]
+    fn a_spear_is_visibly_longer_than_a_sword_and_as_thin() {
+        for t in 1..=8 {
+            let (slo, shi) = bounds(&sword(t));
+            let (plo, phi) = bounds(&spear(t));
+            let (sword_len, spear_len) = (shi[1] - slo[1], phi[1] - plo[1]);
+            assert!(
+                spear_len >= 1.4 * sword_len,
+                "tier {t}: {spear_len} vs {sword_len}"
+            );
+            assert!(
+                phi[0] - plo[0] <= shi[0] - slo[0],
+                "tier {t}: a spear is no wider"
+            );
+        }
+    }
+
+    #[test]
     fn models_stay_under_the_drop_outline_limit() {
         // hud::model keeps a per-voxel rim up to 320 boxes; past that a drop falls back to a banded outline.
         let mut all = Vec::new();
         for t in 1..=8 {
-            all.extend([pickaxe(t), sword(t), axe(t), shovel(t), hoe(t)]);
+            all.extend([pickaxe(t), sword(t), axe(t), shovel(t), hoe(t), spear(t)]);
             all.push(ingot(swatch(t)));
             all.extend((0..4).map(|p| armour(p, t)));
         }
+        all.extend((0..4).map(leather_armour));
         all.push(bars(swatch(3)));
         all.push(brilliant([[0; 3]; 4], [0; 3]));
         all.push(crystal([[0; 3]; 4], [0; 3]));

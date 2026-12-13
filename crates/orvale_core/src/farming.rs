@@ -30,6 +30,9 @@ pub const SEEDS: &str = "orvale:wheat_seeds";
 /// Fertilizer. Right-click tilled dirt with a crop in it to move the crop on by 1 to 3 stages.
 pub const FERTILIZER: &str = "orvale:fertilizer";
 
+/// Bone meal. Like fertilizer on a crop; on grass it coaxes a small patch of wild flowers (`bloom`).
+pub const BONE_MEAL: &str = "orvale:bone_meal";
+
 static IDS: OnceLock<(BlockId, BlockId)> = OnceLock::new();
 static CROPS: OnceLock<Vec<(BlockId, u8)>> = OnceLock::new();
 
@@ -144,6 +147,54 @@ pub fn is_seed(key: &str) -> bool {
 /// Whether a held item key is fertilizer.
 pub fn is_fertilizer(key: &str) -> bool {
     key == FERTILIZER
+}
+
+/// Whether a held item key is bone meal.
+pub fn is_bone_meal(key: &str) -> bool {
+    key == BONE_MEAL
+}
+
+/// Flowers bone meal can raise: the older four, then the twelve of `blocks::FLOWER_DEFS`.
+pub fn bloom_flowers() -> impl Iterator<Item = &'static str> {
+    ["flower_yellow", "flower_blue", "poppy"]
+        .into_iter()
+        .chain(blocks::FLOWER_DEFS.iter().map(|d| d.name))
+}
+
+/// Whether a ground block is turf that wild flowers grow from (bone meal's flower patch).
+pub fn blooms_on(name: &str) -> bool {
+    matches!(
+        name,
+        "grass" | "forest_grass" | "forest_light" | "pine_grass" | "pine_light" | "worn_grass"
+    )
+}
+
+/// How many flowers one bone meal tries to raise on grass, and how far from the aimed block (in each direction).
+pub const BLOOM_TRIES: usize = 6;
+pub const BLOOM_REACH: i32 = 2;
+
+/// Where bone meal used at `centre` tries to raise flowers, and which: `BLOOM_TRIES` offsets `(dx, dz)` within
+/// `BLOOM_REACH` of the centre, each with a flower name. A patch leans to one flower (each try is that one three times
+/// in four), so it reads as a clump. Depends on the centre, the tick and the nonce alone.
+pub fn bloom(centre: [i32; 3], tick: u64, nonce: u64) -> Vec<([i32; 2], &'static str)> {
+    let names: Vec<&'static str> = bloom_flowers().collect();
+    let [x, y, z] = centre;
+    let t = tick ^ nonce.rotate_left(17);
+    let lead = crate::crops::hash(x, y, z, t, 0xB0) as usize % names.len();
+    let span = (BLOOM_REACH * 2 + 1) as u64;
+    (0..BLOOM_TRIES as u64)
+        .map(|i| {
+            let h = crate::crops::hash(x, y, z, t, 0xB1 + i);
+            let dx = (h % span) as i32 - BLOOM_REACH;
+            let dz = ((h >> 8) % span) as i32 - BLOOM_REACH;
+            let pick = if (h >> 16).is_multiple_of(4) {
+                (h >> 24) as usize % names.len()
+            } else {
+                lead
+            };
+            ([dx, dz], names[pick])
+        })
+        .collect()
 }
 
 /// The one place that says which held tools till: a hoe of any tier (`Tool::Hoe`, the forge's hoes, PR #609).
@@ -262,6 +313,22 @@ mod tests {
     }
 
     #[test]
+    fn bone_meal_is_not_fertilizer_and_blooms_are_real_flower_blocks() {
+        assert!(is_bone_meal(BONE_MEAL) && !is_bone_meal(FERTILIZER) && !is_fertilizer(BONE_MEAL));
+        for name in bloom_flowers() {
+            assert!(blocks::REGISTRY.id_of(name).is_some(), "{name}");
+        }
+        let a = bloom([5, 60, 9], 100, 1);
+        assert_eq!(a.len(), BLOOM_TRIES);
+        assert_eq!(a, bloom([5, 60, 9], 100, 1), "deterministic");
+        assert_ne!(a, bloom([5, 60, 9], 100, 2), "a second use differs");
+        for ([dx, dz], _) in a {
+            assert!(dx.abs() <= BLOOM_REACH && dz.abs() <= BLOOM_REACH);
+        }
+        assert!(blooms_on("grass") && !blooms_on("sand") && !blooms_on("dirt"));
+    }
+
+    #[test]
     fn only_a_hoe_tills() {
         use crate::gameplay::item::Gear;
         let gear = |item: &'static str| Stack::Gear(Gear::new(item));
@@ -317,5 +384,26 @@ mod tests {
         let info = terrane_core::block::slab_info(dry).expect("dry tilled is cut");
         assert_eq!((info.lo, info.hi), (0, SHAVED_TOP));
         assert!(is_tilled(wet) && !is_tilled(blocks::REGISTRY.id_of("dirt").unwrap()));
+    }
+
+    #[test]
+    fn bloom_is_deterministic_and_stays_within_reach() {
+        let a = bloom([5, 60, -9], 7, 99);
+        assert_eq!(a, bloom([5, 60, -9], 7, 99), "same inputs, same patch");
+        assert_eq!(a.len(), BLOOM_TRIES);
+        let names: Vec<_> = bloom_flowers().collect();
+        for ([dx, dz], n) in &a {
+            assert!(dx.abs() <= BLOOM_REACH && dz.abs() <= BLOOM_REACH);
+            assert!(names.contains(n), "{n} is a bloomable flower");
+        }
+    }
+
+    #[test]
+    fn bloom_varies_with_tick_and_only_grass_blooms() {
+        let all: std::collections::HashSet<_> =
+            (0..40).map(|t| format!("{:?}", bloom([0, 50, 0], t, 1))).collect();
+        assert!(all.len() > 1, "different ticks give different patches");
+        assert!(blooms_on("grass") && blooms_on("pine_grass"));
+        assert!(!blooms_on("sand") && !blooms_on("stone"));
     }
 }

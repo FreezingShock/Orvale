@@ -502,6 +502,13 @@ fn well_info(hud: &Hud) -> (&'static str, fn(&Painter, Pos2, f32), &'static str)
             ),
         };
     }
+    if hud.station_shown && hud.banner_at.is_some() {
+        return (
+            "Banner",
+            super::icons::spark,
+            "&7Paint any &eglyph &7in any &ecolour&7, and dye the cloth.",
+        );
+    }
     match (hud.station_shown, hud.station) {
         (true, Some(st)) => (
             st.title(),
@@ -981,7 +988,7 @@ fn gear_face(
         hud.craft_failed = result.is_err();
         if let Ok(done) = result {
             hud.pops.push((Slot::Craft(0), 0.0));
-            hud.cues.push(orvale_core::sound::Event::SlotClick);
+            hud.cues.push(orvale_core::sound::craft_event(&done.recipe));
             // What was made can open more recipes (planks open sticks).
             let held: Vec<&str> = hud.grid.iter().flatten().map(|&(k, _)| k).collect();
             recipe::sync_unlocks(profile, &held);

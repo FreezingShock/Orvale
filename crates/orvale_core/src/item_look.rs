@@ -16,6 +16,7 @@ use crate::blocks;
 use crate::gameplay::action::Action;
 use crate::gameplay::inventory::{item_block, Stack};
 use crate::gameplay::item::{Armour, Gear, Layer, Trinket};
+use crate::gameplay::weapons::Kind;
 use crate::item_forge as forge;
 use crate::sprites;
 use std::sync::OnceLock;
@@ -76,9 +77,36 @@ const PEARL: Rgb = [0xF2, 0xEE, 0xE6];
 const PEARL_SHADE: Rgb = [0xC9, 0xC4, 0xD6];
 const HIDE: Rgb = [0x94, 0x6C, 0x4E];
 const HIDE_LIGHT: Rgb = [0xAC, 0x84, 0x62];
+const LEATHER: Rgb = [0xB0, 0x70, 0x48];
+const LEATHER_LIGHT: Rgb = [0xC4, 0x88, 0x5C];
+const LEATHER_EDGE: Rgb = [0x7C, 0x4C, 0x4C];
+const PAPER: Rgb = [0xF2, 0xE8, 0xD0];
+const PAPER_SHADE: Rgb = [0xCC, 0xC2, 0xB4];
 const ANTLER_BONE: Rgb = [0xE0, 0xD2, 0xB4];
 const ANTLER_DARK: Rgb = [0xA8, 0x98, 0x88];
+const BONE: Rgb = [0xEC, 0xE2, 0xC8];
+const BONE_SHADE: Rgb = [0xBC, 0xAE, 0x96];
+const ROT: Rgb = [0x7E, 0x8C, 0x52];
+const ROT_DARK: Rgb = [0x56, 0x64, 0x3C];
+const ROT_RAW: Rgb = [0xA8, 0x6C, 0x62];
+const CLOTH: Rgb = [0x9C, 0x8E, 0x7A];
+const CLOTH_DARK: Rgb = [0x6C, 0x62, 0x5C];
+const CLOTH_EDGE: Rgb = [0x7E, 0x6E, 0x7E];
+const FEATHER: Rgb = [0xE6, 0xE0, 0xD6];
+const FEATHER_SHADE: Rgb = [0xB4, 0xB0, 0xC8];
+const FEATHER_RIB: Rgb = [0xC8, 0xB8, 0x98];
+const FLINT: Rgb = [0x4A, 0x4E, 0x68];
+const FLINT_EDGE: Rgb = [0x8E, 0x94, 0xB0];
+const FOX: Rgb = [0xD8, 0x6E, 0x32];
+const FOX_LIGHT: Rgb = [0xEA, 0x8C, 0x4A];
+const FOX_DARK: Rgb = [0xA8, 0x4E, 0x2E];
+const FOX_TIP: Rgb = [0xF2, 0xEC, 0xE0];
+const BONE_LIGHT: Rgb = [0xF2, 0xEA, 0xD2];
 const WOOL: Rgb = [0xEE, 0xEA, 0xE0];
+/// A folded bolt of cloth: cream weave, a shaded fold and a brass-thread stripe.
+const CLOTH: Rgb = [0xE6, 0xDC, 0xC8];
+const CLOTH_FOLD: Rgb = [0xB8, 0xAC, 0xB4];
+const CLOTH_THREAD: Rgb = [0xD9, 0xA8, 0x4E];
 const WOOL_SHADE: Rgb = [0xC8, 0xC2, 0xB6];
 const EMBER_HOT: Rgb = [0xF7, 0x8A, 0x3A];
 
@@ -577,10 +605,29 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if crate::sugarcane::is_cane(id) {
+        // A sugarcane item is the bladed cane, held upright like a plant.
+        return Look {
+            pieces: voxel_pieces(&crate::sugarcane::item_voxels(), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
     if crate::cactus::is_cactus(id) {
         // A cactus item is the capped cactus, held upright like a plant.
         return Look {
             pieces: voxel_pieces(&crate::cactus::item_voxels(), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
+    if let Some((colour, _)) = crate::banners::banner_of(id) {
+        // A banner item is the whole hanging banner, both cells and the rod, on a grid twice as fine.
+        return Look {
+            pieces: voxel_pieces(
+                &crate::banners::item_voxels(colour),
+                crate::banners::ITEM_GRID,
+            ),
             form: Form::Plant,
             glow,
         };
@@ -765,7 +812,7 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Tool,
             glow: [0x3C, 0x8C, 0xBE],
         },
-        "orvale:arrow" => {
+        k if crate::bow::arrow_def(k).is_some() => {
             let head = crate::bow::arrow_def(key).map_or([0x9A, 0x96, 0xA8], |a| a.head);
             Look {
                 pieces: forge::arrow(head),
@@ -855,6 +902,17 @@ fn material_look(key: &str) -> Option<Look> {
                 glow: WOOL,
             }
         }
+        "orvale:cloth" => small(
+            vec![
+                // Three folded layers stacked, each a shade darker at its fold, with a thread stripe across the top.
+                boxed([0.0, -0.18, 0.0], [0.66, 0.12, 0.46], CLOTH_FOLD),
+                boxed([0.0, -0.06, 0.0], [0.62, 0.12, 0.44], CLOTH),
+                boxed([0.0, 0.06, 0.0], [0.58, 0.12, 0.42], CLOTH_FOLD),
+                boxed([0.0, 0.17, 0.0], [0.54, 0.1, 0.4], CLOTH),
+                boxed([0.0, 0.23, 0.0], [0.12, 0.03, 0.41], CLOTH_THREAD),
+            ],
+            CLOTH,
+        ),
         "orvale:hide" => small(
             vec![
                 boxed([0.0, 0.0, 0.0], [0.62, 0.1, 0.5], HIDE),
@@ -863,6 +921,20 @@ fn material_look(key: &str) -> Option<Look> {
                 boxed([0.3, -0.04, -0.2], [0.14, 0.1, 0.14], HIDE),
             ],
             HIDE,
+        ),
+        // Ground bone: a pale heap, like fertilizer's lump but white.
+        "orvale:bone_meal" => small(
+            forge::lump(
+                17,
+                [
+                    [0xA8, 0x9C, 0x84],
+                    [0xC8, 0xBC, 0xA0],
+                    [0xE6, 0xDE, 0xC6],
+                    [0xFA, 0xF6, 0xE8],
+                ],
+                None,
+            ),
+            BONE_LIGHT,
         ),
         // A rack of two beams in a V, each stepped outward with a tine or two, on a dark burr: wide enough to fill
         // an icon like a block does.
@@ -883,6 +955,100 @@ fn material_look(key: &str) -> Option<Look> {
                 boxed([0.14, 0.2, 0.0], [0.08, 0.2, 0.08], ANTLER_BONE),
             ],
             ANTLER_BONE,
+        ),
+        // A long shaft with two knuckles at each end, lit on top and shaded under.
+        "orvale:bone" => small(
+            vec![
+                boxed([0.0, 0.0, 0.0], [0.62, 0.12, 0.12], BONE),
+                boxed([0.0, -0.06, 0.0], [0.58, 0.04, 0.1], BONE_SHADE),
+                boxed([-0.38, 0.08, 0.0], [0.16, 0.16, 0.16], BONE),
+                boxed([-0.38, -0.08, 0.0], [0.16, 0.16, 0.16], BONE_SHADE),
+                boxed([0.38, 0.08, 0.0], [0.16, 0.16, 0.16], BONE),
+                boxed([0.38, -0.08, 0.0], [0.16, 0.16, 0.16], BONE_SHADE),
+            ],
+            BONE,
+        ),
+        // A ragged lump of spoiled meat: a sickly green slab, darker rot patches and a raw pink tear.
+        "orvale:rotting_flesh" => small(
+            vec![
+                boxed([0.0, -0.04, 0.0], [0.54, 0.14, 0.38], ROT_DARK),
+                boxed([0.02, 0.06, 0.0], [0.5, 0.14, 0.34], ROT),
+                boxed([-0.22, 0.12, 0.12], [0.16, 0.08, 0.12], ROT_DARK),
+                boxed([0.16, 0.14, -0.08], [0.2, 0.06, 0.14], ROT_RAW),
+                boxed([0.3, 0.02, 0.14], [0.1, 0.1, 0.1], ROT),
+                boxed([-0.32, 0.0, -0.14], [0.08, 0.1, 0.1], ROT_DARK),
+            ],
+            ROT,
+        ),
+        // A worn linen scrap: a flat sheet with two dark stripes, a blue-purple hem and frayed tabs along the
+        // bottom.
+        "orvale:tattered_cloth" => small(
+            vec![
+                boxed([0.0, 0.04, 0.0], [0.56, 0.52, 0.06], CLOTH),
+                boxed([0.0, 0.16, 0.02], [0.56, 0.06, 0.06], CLOTH_DARK),
+                boxed([0.0, -0.04, 0.02], [0.56, 0.04, 0.06], CLOTH_DARK),
+                boxed([0.0, 0.31, 0.0], [0.56, 0.06, 0.08], CLOTH_EDGE),
+                boxed([-0.2, -0.26, 0.0], [0.1, 0.1, 0.06], CLOTH),
+                boxed([0.02, -0.28, 0.0], [0.12, 0.14, 0.06], CLOTH),
+                boxed([0.22, -0.25, 0.0], [0.08, 0.08, 0.06], CLOTH),
+                boxed([0.24, 0.1, 0.0], [0.08, 0.1, 0.08], CLOTH_DARK),
+            ],
+            CLOTH,
+        ),
+        // A feather: a pale quill with a vane that curves to a point, split by a darker rib.
+        "orvale:feather" => small(
+            vec![
+                boxed([0.0, -0.36, 0.0], [0.05, 0.16, 0.05], FEATHER_RIB),
+                boxed([0.0, -0.18, 0.0], [0.05, 0.28, 0.05], FEATHER_RIB),
+                boxed([0.0, 0.0, 0.0], [0.26, 0.2, 0.05], FEATHER),
+                boxed([0.02, 0.18, 0.0], [0.3, 0.2, 0.05], FEATHER),
+                boxed([0.05, 0.34, 0.0], [0.2, 0.16, 0.05], FEATHER),
+                boxed([0.08, 0.46, 0.0], [0.1, 0.1, 0.05], FEATHER_SHADE),
+                boxed([-0.1, 0.1, 0.0], [0.08, 0.3, 0.04], FEATHER_SHADE),
+            ],
+            FEATHER,
+        ),
+        // A chip of flint: a dark blue-grey shard with a pale chipped edge.
+        "orvale:flint" => small(
+            vec![
+                boxed([0.0, -0.1, 0.0], [0.42, 0.3, 0.26], FLINT),
+                boxed([0.04, 0.14, 0.0], [0.3, 0.2, 0.22], FLINT),
+                boxed([0.08, 0.3, 0.0], [0.16, 0.14, 0.16], FLINT),
+                boxed([-0.2, -0.1, 0.0], [0.06, 0.26, 0.2], FLINT_EDGE),
+                boxed([0.1, 0.2, 0.12], [0.1, 0.14, 0.04], FLINT_EDGE),
+            ],
+            FLINT_EDGE,
+        ),
+        // A fox's brush: thick at the root, bellied in the middle, ending in a white tip.
+        "orvale:fox_tail" => small(
+            vec![
+                boxed([-0.14, -0.34, 0.0], [0.18, 0.2, 0.18], FOX),
+                boxed([-0.08, -0.14, 0.0], [0.28, 0.24, 0.26], FOX),
+                boxed([0.0, 0.08, 0.0], [0.34, 0.26, 0.3], FOX_LIGHT),
+                boxed([0.1, 0.28, 0.0], [0.3, 0.22, 0.26], FOX),
+                boxed([0.18, 0.44, 0.0], [0.2, 0.18, 0.18], FOX_TIP),
+                boxed([-0.08, -0.04, 0.0], [0.08, 0.36, 0.2], FOX_DARK),
+            ],
+            FOX,
+        ),
+        // Leather: a flat tanned panel, warm brown with a darker edge stitched along one side.
+        "orvale:leather" => small(
+            vec![
+                boxed([0.0, 0.0, 0.0], [0.6, 0.08, 0.5], LEATHER_EDGE),
+                boxed([0.0, 0.05, 0.0], [0.54, 0.06, 0.44], LEATHER),
+                boxed([-0.1, 0.09, 0.0], [0.3, 0.03, 0.3], LEATHER_LIGHT),
+                boxed([0.24, 0.09, 0.0], [0.04, 0.03, 0.34], LEATHER_EDGE),
+            ],
+            LEATHER,
+        ),
+        // Paper: a pale sheet with a curled corner, over a second sheet a little askew.
+        "orvale:paper" => small(
+            vec![
+                boxed([0.04, -0.02, 0.03], [0.5, 0.05, 0.5], PAPER_SHADE),
+                boxed([0.0, 0.03, 0.0], [0.5, 0.05, 0.5], PAPER),
+                boxed([0.22, 0.08, 0.22], [0.1, 0.06, 0.1], PAPER_SHADE),
+            ],
+            PAPER,
         ),
         "orvale:raw_venison" => meat([0xB8, 0x54, 0x62], [0xE6, 0xD6, 0xC8], [0x8E, 0x3C, 0x50]),
         "orvale:cooked_venison" => meat([0x9A, 0x62, 0x3E], [0xD8, 0xBE, 0x92], [0x6E, 0x42, 0x32]),
@@ -1065,8 +1231,12 @@ pub fn of(stack: &Stack) -> Look {
         Stack::Gear(gear) => match gear.def().map(|d| d.layer) {
             Some(Layer::Tool(action)) => {
                 let tier = gear.def().map_or(1, |d| d.tier);
+                let pieces = match (action, crate::gameplay::weapons::kind_of(def_key(gear))) {
+                    (Action::Fight, Kind::Spear) => forge::spear(tier),
+                    _ => tool_pieces(action, tier),
+                };
                 Look {
-                    pieces: tool_pieces(action, tier),
+                    pieces,
                     form: Form::Tool,
                     glow: if action == Action::Fight {
                         tier_metal(tier)
@@ -1107,6 +1277,8 @@ pub fn of(stack: &Stack) -> Look {
             }),
             Some(Layer::Armour(piece)) => {
                 let tier = set_tier(def_key(gear));
+                let leather = crate::gameplay::sets::set_of(def_key(gear))
+                    .is_some_and(|s| s.key == "leather");
                 let slot = match piece {
                     Armour::Helmet => 0,
                     Armour::Chestplate => 1,
@@ -1114,10 +1286,18 @@ pub fn of(stack: &Stack) -> Look {
                     Armour::Boots => 3,
                 };
                 Look {
-                    pieces: forge::armour(slot, tier),
+                    pieces: if leather {
+                        forge::leather_armour(slot)
+                    } else {
+                        forge::armour(slot, tier)
+                    },
                     // Flat and upright, so its front-on silhouette reads, as a plant's does.
                     form: Form::Plant,
-                    glow: tier_metal(tier),
+                    glow: if leather {
+                        forge::LEATHER.light
+                    } else {
+                        tier_metal(tier)
+                    },
                 }
             }
             Some(Layer::Accessory(Trinket::Belt)) => Look {
@@ -1365,7 +1545,14 @@ mod tests {
             "orvale:red_dye",
             "orvale:white_dye",
             "orvale:hide",
+            "orvale:cloth",
             "orvale:antler",
+            "orvale:rotting_flesh",
+            "orvale:tattered_cloth",
+            "orvale:bone",
+            "orvale:leather",
+            "orvale:paper",
+            "orvale:bone_meal",
             "orvale:raw_venison",
             "orvale:cooked_venison",
             "orvale:raw_rabbit",
@@ -1375,6 +1562,10 @@ mod tests {
             "orvale:raw_carp",
             "orvale:cooked_bream",
             "orvale:arrow",
+            "orvale:feather",
+            "orvale:flint",
+            "orvale:fox_tail",
+            "orvale:red_tipped_arrow",
             "orvale:ember",
             "stone",
             "grass",
@@ -1389,6 +1580,12 @@ mod tests {
             "orvale:wood_chestplate",
             "orvale:wood_leggings",
             "orvale:wood_boots",
+            "orvale:leather_helmet",
+            "orvale:leather_chestplate",
+            "orvale:leather_leggings",
+            "orvale:leather_boots",
+            "orvale:hunters_spear",
+            "orvale:rime_spear",
             "orvale:twine_belt",
             "orvale:bark_gloves",
         ] {

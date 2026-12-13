@@ -898,6 +898,52 @@ const fn sign_def(w: usize, i: usize) -> BlockDef {
     }
 }
 
+macro_rules! banner_names {
+    ($c:literal) => {
+        [
+            concat!($c, "_banner"),
+            concat!($c, "_banner_1"),
+            concat!($c, "_banner_2"),
+            concat!($c, "_banner_3"),
+            concat!($c, "_banner_4"),
+            concat!($c, "_banner_5"),
+            concat!($c, "_banner_6"),
+            concat!($c, "_banner_7"),
+        ]
+    };
+}
+/// The banners (13 Dec 2026), last of all after the carpets: sixteen cloth colours in `WOOL_DEFS` order, eight states
+/// each (`banners::Banner`: standing or on a wall, four facings). State 0 is the item. Both cells of a banner hold the
+/// same state; the upper one is the cell whose block below is the same banner (as doors do it).
+pub const BANNERS: [(usize, [&str; 8]); 16] = [
+    (0, banner_names!("white")),
+    (1, banner_names!("light_gray")),
+    (2, banner_names!("gray")),
+    (3, banner_names!("black")),
+    (4, banner_names!("brown")),
+    (5, banner_names!("red")),
+    (6, banner_names!("orange")),
+    (7, banner_names!("yellow")),
+    (8, banner_names!("lime")),
+    (9, banner_names!("green")),
+    (10, banner_names!("cyan")),
+    (11, banner_names!("light_blue")),
+    (12, banner_names!("blue")),
+    (13, banner_names!("purple")),
+    (14, banner_names!("magenta")),
+    (15, banner_names!("pink")),
+];
+
+const fn banner_def(c: usize, i: usize) -> BlockDef {
+    BlockDef {
+        name: BANNERS[c].1[i],
+        shape: Shape::Model,
+        solid: false,
+        hardness: Some(0.4),
+        ..WOOL_DEFS[BANNERS[c].0]
+    }
+}
+
 const fn trapdoor_def(w: usize, i: usize) -> BlockDef {
     BlockDef {
         name: TRAPDOORS[w].1[i],
@@ -924,8 +970,11 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + POLISH_SLABS.len() * 2
     + WALLS.len() // the stone walls
     + CACTUS_DEFS.len() // the cactus
+    + CANE_DEFS.len() // the sugarcane
     + FLOWER_DEFS.len() // the flowers that are their own block
-    + CARPET_DEFS.len(); // the wool carpets, last of all
+    + CARPET_DEFS.len() // the wool carpets
+    + BONE_DEFS.len() // the bone block
+    + BANNERS.len() * 8; // the banners, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1212,6 +1261,12 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         c += 1;
     }
+    let mut sc = 0;
+    while sc < CANE_DEFS.len() {
+        out[at] = CANE_DEFS[sc];
+        at += 1;
+        sc += 1;
+    }
     let mut f = 0;
     while f < FLOWER_DEFS.len() {
         out[at] = FLOWER_DEFS[f];
@@ -1224,8 +1279,33 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         k += 1;
     }
+    let mut b = 0;
+    while b < BONE_DEFS.len() {
+        out[at] = BONE_DEFS[b];
+        at += 1;
+        b += 1;
+    }
+    let mut c = 0;
+    while c < BANNERS.len() {
+        let mut i = 0;
+        while i < 8 {
+            out[at] = banner_def(c, i);
+            at += 1;
+            i += 1;
+        }
+        c += 1;
+    }
     out
 }
+
+/// The bone block, last of all (14 Dec 2026): nine bone meal pressed together. Ridged strands up its sides and rings
+/// on its ends (`block_art`). Nine bone meal come back out of it.
+pub const BONE_DEFS: [BlockDef; 1] = [BlockDef::cube(
+    "bone_block",
+    [226, 218, 196],
+    2.0,
+    Material::Stone,
+)];
 
 /// The flowers that are a block of their own (13 Dec 2026), after the cactus so no id moves. Each wild flower is its own
 /// item now, and breaking one gives that flower (`ground::plant_block`); each makes a dye (`dyes`). The older
@@ -1274,6 +1354,15 @@ pub const CACTUS_DEFS: [BlockDef; 1] = [BlockDef {
     shape: Shape::Model,
     solid: false,
     ..BlockDef::cube("cactus", [74, 140, 82], 0.4, Material::Plant)
+}];
+
+/// The sugarcane (13 Dec 2026), after the cactus so no id above moves. A model of slim stalks a block tall
+/// (`sugarcane`) that grows on shores (`terrane_core::reeds`) and is placed on sand, dirt or grass beside water. A plant
+/// by material: it breaks by hand in under a second, and it drops itself.
+pub const CANE_DEFS: [BlockDef; 1] = [BlockDef {
+    shape: Shape::Model,
+    solid: false,
+    ..BlockDef::cube("sugarcane", [130, 190, 98], 0.3, Material::Plant)
 }];
 
 /// The dressed stones (Nate, 13 Dec 2026): the three polished rocks and stone bricks. They come before the walls, so no
@@ -1638,18 +1727,18 @@ mod tests {
             - POLISH_SLABS.len() * 2
             - WALLS.len()
             - CACTUS_DEFS.len()
+            - CANE_DEFS.len()
             - FLOWER_DEFS.len()
-            - CARPET_DEFS.len();
+            - CARPET_DEFS.len()
+            - BONE_DEFS.len()
+            - BANNERS.len() * 8;
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
-        assert_eq!(
-            DEFS[DEFS.len() - 1].name,
-            CARPET_DEFS[CARPET_DEFS.len() - 1].name
-        );
+        assert_eq!(DEFS[DEFS.len() - 1].name, BANNERS[15].1[7]);
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + FLOWER_DEFS.len() + CARPET_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

@@ -82,6 +82,8 @@ pub(crate) enum UseKind {
     Plant,
     /// Moves the crop above tilled dirt on by a few stages (see `crops::fertilize`).
     Fertilize,
+    /// Bone meal: moves a crop on like fertilizer, else raises a patch of flowers on the grass the aim meets.
+    BoneMeal,
     /// Swings the door the aim meets, with its other half and its double-door partner.
     Door,
     /// Rests in the bed the aim meets: the world reads what that means and answers with `Msg::Rest`.
@@ -135,6 +137,12 @@ pub(crate) enum Cmd {
         cell: [i32; 3],
         busy: bool,
     },
+    /// Give the banner at `cell` (either of its cells) the cloth colour `colour` (`dyes::COLOURS` order), keeping its
+    /// state. Nothing happens when `cell` holds no banner.
+    Recolour {
+        cell: [i32; 3],
+        colour: usize,
+    },
     /// Look around the eye for the ambience (open sky, water, foliage; `sound::scan`). Sent about twice a second;
     /// answered with `Msg::Surround`.
     Listen([f32; 3]),
@@ -184,6 +192,8 @@ pub(crate) enum Msg {
     Placed(BlockId, [i32; 3], Option<usize>),
     /// A sign was put down: the block as it stands (its state is the way it faces) and its cell, for its writing box.
     SignPlaced(BlockId, [i32; 3]),
+    /// A banner was put down: the block as it stands and its lower cell, so a banner carrying a painting is painted.
+    BannerPlaced(BlockId, [i32; 3]),
     /// A tool or bucket was used on a cell (see `Cmd::Use`): what it did, the cell that changed, and its bag slot.
     Used(UseKind, [i32; 3], Option<usize>),
     /// A rest on a bed was asked for (`UseKind::Rest`): what the bed and the cells round it allow.
@@ -269,6 +279,7 @@ pub(crate) fn start_world(
     let thread = std::thread::Builder::new()
         .name("world".into())
         .spawn(move || {
+            crate::thread_priority::lower_if_enabled();
             worker(
                 seed,
                 view,
@@ -777,6 +788,21 @@ fn worker(
                         }
                     }
                 }
+                Cmd::Recolour { cell, colour } => {
+                    // A banner's cloth colour changed in its menu: both cells take the new colour, same state.
+                    let here = world.get_block(cell[0], cell[1], cell[2]);
+                    if let Some(to) =
+                        orvale_core::banners::recoloured(here, colour).filter(|&t| t != here)
+                    {
+                        let other = banner_partner(&mut world, cell);
+                        for c in std::iter::once(cell).chain(other) {
+                            world.set_block(c[0], c[1], c[2], to);
+                            remesh(&mut sent, c);
+                        }
+                        dirty = true;
+                        aim_moved = true;
+                    }
+                }
                 Cmd::SetBlock { cell, busy } => {
                     let here = world.get_block(cell[0], cell[1], cell[2]);
                     if let Some(to) =
@@ -803,6 +829,10 @@ fn worker(
                         if orvale_core::signs::is_sign(block) {
                             let at = world.get_block(cell[0], cell[1], cell[2]);
                             let _ = tx.send(Msg::SignPlaced(at, cell));
+                        }
+                        if orvale_core::banners::is_banner(block) {
+                            let at = world.get_block(cell[0], cell[1], cell[2]);
+                            let _ = tx.send(Msg::BannerPlaced(at, cell));
                         }
                     }
                 }
@@ -907,6 +937,8 @@ fn worker(
                         orvale_core::door_edits::partner_of(&mut world, cell)
                     } else if orvale_core::beds::is_bed(id) {
                         orvale_core::bed_edits::partner_of(&mut world, cell)
+                    } else if orvale_core::banners::is_banner(id) {
+                        banner_partner(&mut world, cell)
                     } else {
                         None
                     },
@@ -1487,11 +1519,13 @@ fn break_block(
         remesh(sent, hit.block);
         return Some((drop, hit.block));
     }
-    // A door or a bed takes its other half with it, and drops once.
+    // A door, a bed or a banner takes its other half with it, and drops once.
     let other = if orvale_core::doors::is_door(was) {
         orvale_core::door_edits::partner_of(world, hit.block)
     } else if orvale_core::beds::is_bed(was) {
         orvale_core::bed_edits::partner_of(world, hit.block)
+    } else if orvale_core::banners::is_banner(was) {
+        banner_partner(world, hit.block)
     } else {
         None
     };
@@ -1513,8 +1547,20 @@ fn drop_unsupported(
     sent: &mut HashSet<ChunkPos>,
     cell: [i32; 3],
 ) -> Vec<(BlockId, [i32; 3])> {
-    let leaning = model::dependents(cell, |p| world.get_block(p[0], p[1], p[2]));
     let mut fell = Vec::new();
+    // A cactus needs a cactus or ground below it: every one stacked above the broken cell falls and drops.
+    for at in orvale_core::cactus::stacked_above(cell, &mut |x, y, z| world.get_block(x, y, z)) {
+        world.set_block(at[0], at[1], at[2], AIR);
+        remesh(sent, at);
+        fell.push((orvale_core::cactus::id(), at));
+    }
+    // The same for sugarcane.
+    for at in orvale_core::sugarcane::stacked_above(cell, &mut |x, y, z| world.get_block(x, y, z)) {
+        world.set_block(at[0], at[1], at[2], AIR);
+        remesh(sent, at);
+        fell.push((orvale_core::sugarcane::id(), at));
+    }
+    let leaning = model::dependents(cell, |p| world.get_block(p[0], p[1], p[2]));
     if let Some(door) = orvale_core::door_edits::fall(world, &mut |c| remesh(sent, c), cell) {
         fell.push(door);
     }
@@ -1571,6 +1617,33 @@ fn place_block(
             || overlaps_player(cell, eye)
             || !may_place(world, cell, block)
             || !orvale_core::cactus::may_stand(cell, &mut |x, y, z| world.get_block(x, y, z))
+        {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], block);
+        remesh(sent, cell);
+        return Some(cell);
+    }
+    // A banner hangs from a wall into the cell below, or stands on the ground reaching into the cell above. Both cells
+    // must be free.
+    if let Some((colour, _)) = orvale_core::banners::banner_of(block) {
+        let b = orvale_core::banners::place_from_aim(hit.normal, dir)?;
+        let placed = orvale_core::banners::banner_id(colour, b.index());
+        let [lo, hi] = orvale_core::banners::cells(cell, b);
+        if lo[1] < 1 || !may_place(world, lo, placed) || !may_place(world, hi, placed) {
+            return None;
+        }
+        world.set_block(lo[0], lo[1], lo[2], placed);
+        world.set_block(hi[0], hi[1], hi[2], placed);
+        remesh(sent, lo);
+        remesh(sent, hi);
+        return Some(lo);
+    }
+    // Sugarcane goes on a cane, or on sand, dirt or grass with water beside the ground block.
+    if orvale_core::sugarcane::is_cane(block) {
+        if cell[1] < 1
+            || !may_place(world, cell, block)
+            || !orvale_core::sugarcane::may_stand(cell, &mut |x, y, z| world.get_block(x, y, z))
         {
             return None;
         }
@@ -1715,6 +1788,34 @@ fn use_on(
             world.set_block(x, y + 1, z, sprout);
             remesh(sent, [x, y + 1, z]);
             Some([x, y + 1, z])
+        }
+        UseKind::BoneMeal => {
+            if let Some(cell) = use_on(world, sent, eye, dir, UseKind::Fertilize, uses, reach) {
+                return Some(cell);
+            }
+            let hit = edit_hit(world, eye, dir, reach)?;
+            if !orvale_core::blocks::def(hit.id)
+                .is_some_and(|d| orvale_core::farming::blooms_on(d.name))
+            {
+                return None;
+            }
+            let mut first = None;
+            for ([dx, dz], name) in orvale_core::farming::bloom(hit.block, uses.tick, uses.nonce) {
+                let [x, y, z] = [hit.block[0] + dx, hit.block[1], hit.block[2] + dz];
+                let on_turf = orvale_core::blocks::def(world.get_block(x, y, z))
+                    .is_some_and(|d| orvale_core::farming::blooms_on(d.name));
+                if !on_turf || world.get_block(x, y + 1, z) != AIR {
+                    continue;
+                }
+                let Some(id) = orvale_core::blocks::REGISTRY.id_of(name) else {
+                    continue;
+                };
+                world.remove_plant(x, y + 1, z);
+                world.set_block(x, y + 1, z, id);
+                remesh(sent, [x, y + 1, z]);
+                first.get_or_insert([x, y + 1, z]);
+            }
+            first
         }
         UseKind::Fertilize => {
             // The aim meets either the crop itself (when a crop is a target) or the tilled dirt under it.
@@ -2614,6 +2715,22 @@ mod edit_tests {
     }
 
     #[test]
+    fn breaking_a_cactus_drops_every_cactus_stacked_above_it() {
+        let (x, z) = (40, 140);
+        let mut world = lantern_scene(x, z);
+        let mut sent = HashSet::new();
+        let c = orvale_core::cactus::id();
+        for y in 251..254 {
+            world.set_block(x, y, z, c);
+        }
+        world.set_block(x, 251, z, AIR);
+        let fell = drop_unsupported(&mut world, &mut sent, [x, 251, z]);
+        assert_eq!(fell, vec![(c, [x, 252, z]), (c, [x, 253, z])]);
+        assert_eq!(world.get_block(x, 252, z), AIR);
+        assert_eq!(world.get_block(x, 253, z), AIR);
+    }
+
+    #[test]
     fn a_wall_lantern_falls_when_its_support_across_a_chunk_border_is_broken() {
         // The stone is in the chunk x 1 (x 32), the lantern on its west face in chunk x 0 (x 31).
         let (x, z) = (32, 140);
@@ -2942,6 +3059,57 @@ mod edit_tests {
     }
 
     #[test]
+    fn bone_meal_moves_a_crop_and_raises_flowers_on_grass_only() {
+        // On a crop it acts as fertilizer.
+        let (mut world, eye) = tilled_scene(26, 26, true);
+        let sprout = orvale_core::farming::crop_id(0).unwrap();
+        world.set_block(26, 251, 26, sprout);
+        let down = [0.0, -1.0, 0.0];
+        let go = |w: &mut World, e, n| {
+            use_on(
+                w,
+                &mut HashSet::new(),
+                e,
+                down,
+                UseKind::BoneMeal,
+                uses(900, n),
+                reach(),
+            )
+        };
+        assert_eq!(go(&mut world, eye, 1), Some([26, 251, 26]));
+        // On grass it raises flowers around the aim, each on turf with open air above.
+        orvale_core::ground::mark_prop_blocks();
+        let mut world = World::new(5, 1 << 28, None);
+        let (x, z) = (30, 30);
+        clear(&mut world, x, z);
+        let grass = orvale_core::blocks::REGISTRY.id_of("grass").unwrap();
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                world.set_block(x + dx, 250, z + dz, grass);
+            }
+        }
+        let eye = [x as f32 + 0.5, 256.5, z as f32 + 0.5];
+        let at = go(&mut world, eye, 2).expect("flowers grow");
+        assert_eq!(at[1], 251);
+        let flowers: Vec<&str> = orvale_core::farming::bloom_flowers().collect();
+        let mut n = 0;
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                let id = world.get_block(x + dx, 251, z + dz);
+                if id != AIR {
+                    n += 1;
+                    let name = orvale_core::blocks::def(id).unwrap().name;
+                    assert!(flowers.contains(&name), "{name}");
+                }
+            }
+        }
+        assert!(n >= 1);
+        // Stone is no ground for flowers.
+        world.set_block(x, 250, z, Block::Stone as BlockId);
+        assert_eq!(go(&mut world, eye, 3), None);
+    }
+
+    #[test]
     fn a_plant_goes_on_grass_and_not_on_stone() {
         let mut world = World::new(5, 1 << 28, None);
         let (x, z) = (15, 15);
@@ -3147,4 +3315,10 @@ mod hydration_tests {
         rehydrate(&mut world, &mut sent, w);
         assert_eq!(world.get_block(T[0], T[1], T[2]), dry);
     }
+}
+
+/// The other cell of the banner at `cell`, read before `cell` is cleared.
+fn banner_partner(world: &mut World, cell: [i32; 3]) -> Option<[i32; 3]> {
+    let w = std::cell::RefCell::new(world);
+    orvale_core::banners::other_half(cell, &|p| w.borrow_mut().get_block(p[0], p[1], p[2]))
 }

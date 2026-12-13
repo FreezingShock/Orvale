@@ -18,6 +18,10 @@ pub enum Of {
     Milestone(&'static str, u8),
     /// A skill's level, from 1.
     Level(HubSkill, u8),
+    /// A creature's Bestiary tier, from 1 (`hub::bestiary`).
+    Tier(crate::creatures::Kind, u8),
+    /// A Bestiary milestone, from 1.
+    Bestiary(u8),
 }
 
 /// Where the step stands.
@@ -69,6 +73,11 @@ pub enum Row {
     Unlock(&'static str),
     /// What every level of a skill adds ("+4% Mining Wisdom").
     Bonus(&'static str),
+    /// A line in chat colour codes with the sprite drawn before it ("&8+&35% &7Combat XP from Zombies").
+    Line {
+        sprite: &'static str,
+        text: String,
+    },
 }
 
 /// One reward page.
@@ -120,9 +129,77 @@ pub fn milestone_rows(key: &str, index: usize) -> Vec<Row> {
     stats
 }
 
+/// A Bestiary tooltip reward as a reward-page row.
+fn row_of(r: super::SlotReward, sprite: &'static str) -> Row {
+    use super::SlotReward as R;
+    match r {
+        R::Stat { stat, name, amount } => Row::Stat { stat, name, amount },
+        R::Recipe(name) => Row::Line {
+            sprite: "recipes",
+            text: format!("&9{name} &7Recipe"),
+        },
+        R::HearthXp(n) => Row::HearthXp(n),
+        R::Head(text) | R::Line(text) => Row::Line { sprite, text },
+    }
+}
+
 /// The page for one step, or None for a material or skill the game does not have.
 pub fn view(of: Of, p: &Profile) -> Option<View> {
     match of {
+        Of::Tier(kind, t) => {
+            use crate::gameplay::bestiary::{entry, kills_for, roman};
+            let need = kills_for(t)?;
+            let e = entry(kind);
+            let kills = p.bestiary.kills(kind);
+            let tier = p.bestiary.tier(kind);
+            let status = match (kills >= need, t == tier + 1) {
+                (true, _) => Status::Reached,
+                (_, true) => Status::Next,
+                _ => Status::Later,
+            };
+            Some(View {
+                title: format!("{} {}", kind.name(), roman(u32::from(t))),
+                item: None,
+                sprite: e.sprite,
+                status,
+                bar: ("Kills".into(), u64::from(kills.min(need)), u64::from(need)),
+                blurb: format!("Defeat {need} {}s over the whole save.", kind.name()),
+                rows: super::bestiary::tier_rewards(e)
+                    .into_iter()
+                    .map(|r| row_of(r, "skill_combat"))
+                    .collect(),
+                index: usize::from(t) - 1,
+                count: usize::from(crate::gameplay::bestiary::MAX_TIER),
+            })
+        }
+        Of::Bestiary(n) => {
+            use crate::gameplay::bestiary::{roman, MILESTONES, TIERS_PER_MILESTONE};
+            let n = u32::from(n);
+            if n == 0 || n > MILESTONES {
+                return None;
+            }
+            let need = n * TIERS_PER_MILESTONE;
+            let tiers = p.bestiary.total_tiers();
+            let status = match (tiers >= need, n == p.bestiary.milestone() + 1) {
+                (true, _) => Status::Reached,
+                (_, true) => Status::Next,
+                _ => Status::Later,
+            };
+            Some(View {
+                title: format!("Bestiary Milestone {}", roman(n)),
+                item: None,
+                sprite: super::bestiary::SPRITE,
+                status,
+                bar: ("Tiers".into(), u64::from(tiers.min(need)), u64::from(need)),
+                blurb: format!("Unlock {need} creature tiers across the Bestiary."),
+                rows: super::bestiary::milestone_rewards()
+                    .into_iter()
+                    .map(|r| row_of(r, super::bestiary::SPRITE))
+                    .collect(),
+                index: n as usize - 1,
+                count: MILESTONES as usize,
+            })
+        }
         Of::Milestone(key, i) => {
             let i = i as usize;
             let need = *COLLECTION_TIERS.get(i)?;
@@ -208,6 +285,18 @@ pub fn step(of: Of, by: i32) -> Option<Of> {
                 .contains(&j)
                 .then_some(Of::Level(s, j as u8))
         }
+        Of::Tier(k, t) => {
+            let j = t as i32 + by;
+            (1..=crate::gameplay::bestiary::MAX_TIER as i32)
+                .contains(&j)
+                .then_some(Of::Tier(k, j as u8))
+        }
+        Of::Bestiary(n) => {
+            let j = n as i32 + by;
+            (1..=crate::gameplay::bestiary::MILESTONES as i32)
+                .contains(&j)
+                .then_some(Of::Bestiary(j as u8))
+        }
     }
 }
 
@@ -238,6 +327,31 @@ mod tests {
         );
         assert!(view(Of::Milestone("cobble", 5), &p).is_none());
         assert!(view(Of::Milestone("nothing", 0), &p).is_none());
+    }
+
+    #[test]
+    fn bestiary_tier_and_milestone_pages() {
+        use crate::creatures::Kind;
+        let mut p = Profile::new();
+        p.bestiary.set(Kind::Skeleton, 20, 0);
+        let v = view(Of::Tier(Kind::Skeleton, 2), &p).unwrap();
+        assert_eq!(v.title, "Skeleton II");
+        assert_eq!(v.status, Status::Reached);
+        assert_eq!(v.rows.last(), Some(&Row::HearthXp(5)));
+        assert_eq!(
+            view(Of::Tier(Kind::Skeleton, 3), &p).unwrap().status,
+            Status::Next
+        );
+        assert!(view(Of::Tier(Kind::Skeleton, 11), &p).is_none());
+        assert!(view(Of::Tier(Kind::Skeleton, 0), &p).is_none());
+        assert_eq!(step(Of::Tier(Kind::Skeleton, 10), 1), None);
+        let m = view(Of::Bestiary(1), &p).unwrap();
+        assert_eq!(m.status, Status::Next);
+        assert!(m
+            .rows
+            .iter()
+            .any(|r| matches!(r, Row::Stat { amount: 2, .. })));
+        assert!(view(Of::Bestiary(0), &p).is_none());
     }
 
     #[test]

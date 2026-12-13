@@ -422,7 +422,7 @@ pub fn river_under(seed: u64, x: f32, z: f32, cap: f32) -> Rivers {
         }
         out.0[slot] = RiverCut {
             depth: n.depth,
-            channel: smoothstep(n.half + 2.5, n.half - 0.5, n.d),
+            channel: smoothstep(n.half + 2.5 * n.taper, n.half - 0.5 * n.taper, n.d),
             past: (n.d - n.half).max(0.0),
             valley: n.valley,
             great: slot == 0,

@@ -155,6 +155,9 @@ pub struct Bar {
     pub alpha: f32,
     /// The name over the bar, and the value on it ("12/20").
     pub name: String,
+    /// A tag printed before the name in the pixel number font, in its own colour (a level, "Lv. 12"), if the game
+    /// gives one.
+    pub tag: Option<(String, [u8; 3])>,
     pub value: String,
 }
 
@@ -369,7 +372,31 @@ pub fn overlay_ui(ctx: &egui::Context, view_proj: Mat4, bars: &[Bar], pops: &[Po
         );
         // The name floats over the row, centred, with a soft shadow.
         let nsize = (13.0 * k).round().max(10.0);
-        let name_at = Pos2::new(p.x, top - 3.0 * k);
+        let mut name_at = Pos2::new(p.x, top - 3.0 * k);
+        if let Some((tag, rgb)) = &b.tag {
+            // The tag and the name share one centred line: the tag's left edge is where the pair starts.
+            let tfont = number_font(nsize * 1.4);
+            let gap = 4.0 * k;
+            let tw = painter
+                .layout_no_wrap(tag.clone(), tfont.clone(), Color32::WHITE)
+                .size()
+                .x;
+            let nw = painter
+                .layout_no_wrap(b.name.clone(), display_font(nsize), Color32::WHITE)
+                .size()
+                .x;
+            let left = p.x - (tw + gap + nw) * 0.5;
+            let tag_at = Pos2::new(left, name_at.y + 2.0 * k);
+            painter.text(
+                tag_at + Vec2::new(1.0, 1.0),
+                Align2::LEFT_BOTTOM,
+                tag,
+                tfont.clone(),
+                rgba(SHADE, a * 0.85),
+            );
+            painter.text(tag_at, Align2::LEFT_BOTTOM, tag, tfont, rgba(*rgb, a));
+            name_at.x = left + tw + gap + nw * 0.5;
+        }
         painter.text(
             name_at + Vec2::new(1.0, 1.0),
             Align2::CENTER_BOTTOM,

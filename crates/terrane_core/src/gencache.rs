@@ -76,6 +76,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("rivernet.rs", include_str!("rivernet.rs")),
     ("tree.rs", include_str!("tree.rs")),
     ("cactus.rs", include_str!("cactus.rs")),
+    ("reeds.rs", include_str!("reeds.rs")),
     ("region.rs", include_str!("region.rs")),
     ("seabed.rs", include_str!("seabed.rs")),
     ("salt.rs", include_str!("salt.rs")),
@@ -144,7 +145,9 @@ const BIOMES: [Biome; 11] = [
 ];
 
 /// `=off` toggles that change generated columns (`generator_version`).
-const WORLD_TOGGLES: [&str; 5] = [
+const WORLD_TOGGLES: [&str; 7] = [
+    "TERRANE_INLAND_FILL",
+    "TERRANE_SPRING_TAPER",
     "TERRANE_DELTA_OPEN",
     "TERRANE_MOUNTAIN_KNOLLS",
     "TERRANE_RIVER_CAP",

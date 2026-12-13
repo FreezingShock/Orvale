@@ -633,6 +633,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "tier_card_rows"
             | "tier_card_exit"
             | "tier_card_iron"
+            | "tier_card_beast"
             | "night_village"
             | "noon_village"
             | "time"
@@ -940,10 +941,13 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // row of every fleece with one grazing and one shorn, and one hurt with its bar and a crit number (seed 7).
             // `TERRANE_MOB_LOD=0` draws them on the coarse model, to judge it up close.
             // Zombies and skeletons, posed mid-attack with an arrow in the air; add `+night` for the night.
+            // `mob_levels`: four hostiles at Lv. 1, 24, 51 and 88, each hurt so its nameplate shows the level tag.
             "mob_hostiles"
             | "mob_fight"
+            | "mob_levels"
             | "mob_poses"
             | "mob_wild"
+            | "mob_fox"
             | "mob_damage_numbers"
             | "mob_bow"
             | "mob_bow_side"
@@ -998,7 +1002,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_icons_books"
             | "hud_icons_ore"
             | "hud_icons_armour"
-            | "hud_icons_hoe" => (
+            | "hud_icons_hoe"
+            | "hud_icons_drops" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,

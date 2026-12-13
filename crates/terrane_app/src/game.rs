@@ -67,6 +67,8 @@ pub enum HudAct {
     Hub,
     Pack,
     Pause,
+    /// The game mode switcher (G).
+    Mode,
 }
 
 /// What the window lends the game for one frame of its menus.
@@ -140,7 +142,13 @@ pub trait Game {
     fn frame(&mut self, ctx: &Context, io: MenuIo<'_, Self::Settings, Self::Profile>) -> Vec<Act>;
     /// Draw the HUD's bottom-right buttons (map, hub, Pack, pause), each with its key label, and return the one
     /// clicked this frame. `shown` is false while the HUD is hidden. `keys` are the map, hub, Pack and pause key labels.
-    fn hud_buttons(&self, ctx: &Context, shown: bool, keys: [&str; 4]) -> Option<HudAct>;
+    fn hud_buttons(
+        &self,
+        ctx: &Context,
+        shown: bool,
+        keys: [&str; 5],
+        mode_glyph: &str,
+    ) -> Option<HudAct>;
     /// Set the menus' look once the egui context exists.
     fn apply_look(&self, ctx: &Context);
     /// Capture presets only: show the menu page a preset name asks for, or close the menus when it asks for none.
@@ -195,6 +203,10 @@ pub trait Game {
     /// A tier of a collection was claimed: `key` is the item, `tier` the tier reached. The game shows its unlock card.
     /// Default: nothing.
     fn tier_up(&mut self, _key: &str, _tier: u32, _now: f32) {}
+
+    /// A creature's kill count reached a new tier (`creature` is its name, `tier` the tier reached). The game shows
+    /// its unlock card. Default: nothing.
+    fn creature_tier_up(&mut self, _creature: &str, _tier: u32, _now: f32) {}
 
     /// A capture preset that sets the unlock card by hand. Default: nothing.
     fn tier_card_preset(&mut self, _name: &str, _now: f32) {}

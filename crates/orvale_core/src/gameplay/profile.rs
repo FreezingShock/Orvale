@@ -107,6 +107,8 @@ pub struct Profile {
     pub xp: super::xp::PlayerXp,
     /// The Companions pen: no slots, sorted, one companion at your side (`gameplay/companion.rs`).
     pub companions: super::companion::CompanionPen,
+    /// Kills and knock-outs per creature, and the tiers they reach (`gameplay/bestiary.rs`).
+    pub bestiary: super::bestiary::Bestiary,
     /// Which bag without slots the open book page shows, so the shared pouch moves (`slots::to_pouch` and the rest)
     /// reach the right one. The page sets it each frame it draws; it is not saved.
     pub pouch: Pouch,
@@ -133,6 +135,12 @@ impl Profile {
         self.pouch_items().len()
     }
 
+    /// Kills of the creature named `name` (`zombie`, any case) on record, 0 for a name no creature has. Scripted checks
+    /// read it as `expect kills`.
+    pub fn creature_kills(&self, name: &str) -> u32 {
+        crate::creatures::Kind::from_name(name).map_or(0, |k| self.bestiary.kills(k))
+    }
+
     /// The pieces in the open pouch, in its sorted order.
     pub fn pouch_items(&self) -> &[Gear] {
         match self.pouch {
@@ -149,15 +157,27 @@ impl Profile {
         }
     }
 
+    /// Grows the Talismans bag to what the Enchanting level allows (`talisman::room_for`). It never shrinks.
+    pub fn sync_talisman_room(&mut self) {
+        let room = super::talisman::room_for(self.enchanting.level());
+        if room > self.talismans.capacity() {
+            self.talismans.set_capacity(room);
+        }
+    }
+
     pub fn pouch_is_full(&self) -> bool {
         match self.pouch {
-            Pouch::Talismans => self.talismans.is_full(),
+            Pouch::Talismans => {
+                self.talismans.is_full()
+                    && self.talismans.len() >= super::talisman::room_for(self.enchanting.level())
+            }
             Pouch::Companions => self.companions.is_full(),
         }
     }
 
     /// Puts `gear` in the open pouch in its sorted place and returns the index, or gives it back when refused.
     pub fn pouch_insert(&mut self, gear: Gear) -> Result<usize, Gear> {
+        self.sync_talisman_room();
         match self.pouch {
             Pouch::Talismans => self.talismans.insert(gear).map_err(|(_, g)| g),
             Pouch::Companions => self.companions.insert(gear).map_err(|(_, g)| g),
@@ -184,6 +204,11 @@ impl Profile {
     /// the block.
     pub fn pick_block(&mut self, block: BlockId) -> bool {
         super::inventory::pick_block(&mut self.inventory, &mut self.hotbar, block)
+    }
+
+    /// Creative pick-block of a stack key (a painted banner keeps its painting).
+    pub fn pick_key(&mut self, key: &'static str) -> bool {
+        super::inventory::pick_key_into(&mut self.inventory, &mut self.hotbar, key)
     }
 
     /// The bag key of the stack in the selected hotbar slot (`none` when the hand is empty).
@@ -225,6 +250,7 @@ impl Profile {
             enchanting: super::enchant::Enchanting::default(),
             xp: super::xp::PlayerXp::default(),
             companions: super::companion::CompanionPen::default(),
+            bestiary: super::bestiary::Bestiary::default(),
             pouch: Pouch::default(),
         }
     }

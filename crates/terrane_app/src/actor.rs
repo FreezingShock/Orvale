@@ -155,11 +155,13 @@ impl Model {
                 ARM_L
                 | terrane_core::anim::LEG_L
                 | terrane_core::anim::FORE_L
-                | terrane_core::anim::SHIN_L => 1.0,
+                | terrane_core::anim::SHIN_L
+                | terrane_core::anim::EAR_L => 1.0,
                 ARM_R
                 | terrane_core::anim::LEG_R
                 | terrane_core::anim::FORE_R
-                | terrane_core::anim::SHIN_R => -1.0,
+                | terrane_core::anim::SHIN_R
+                | terrane_core::anim::EAR_R => -1.0,
                 _ => 0.0,
             };
             let r = Mat4::from_rotation_y(jt.twist)
@@ -790,7 +792,7 @@ impl Renderer {
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some("fs_actor"),
-                    targets: &[blend.clone()],
+                    targets: std::slice::from_ref(&blend),
                     compilation_options: Default::default(),
                 }),
                 primitive: wgpu::PrimitiveState {
@@ -828,7 +830,7 @@ impl Renderer {
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_actor"),
-                targets: &[blend.clone()],
+                targets: std::slice::from_ref(&blend),
                 compilation_options: Default::default(),
             }),
             primitive: wgpu::PrimitiveState {
@@ -1293,9 +1295,9 @@ mod tests {
         )
         .gravity(4.0)
         .drag(2.0)
-        .lit(k as u32 % 2 == 0);
+        .lit((k as u32).is_multiple_of(2));
         // Every fourth one a streak, as sparks are.
-        if streaks && k as u32 % 4 == 0 {
+        if streaks && (k as u32).is_multiple_of(4) {
             p.streak(0.03)
         } else {
             p

@@ -14,6 +14,8 @@ pub enum Kind {
     Milestone,
     /// The play style changed (creative, survival, adventure).
     ModeChange,
+    /// Magic Find gave a second copy of a drop (`gameplay/bestiary.rs`).
+    LuckyFind,
 }
 
 impl Kind {
@@ -24,6 +26,7 @@ impl Kind {
             Kind::LevelUp => "LEVEL UP",
             Kind::Milestone => "MILESTONE",
             Kind::ModeChange => "GAME MODE",
+            Kind::LuckyFind => "LUCKY FIND!",
         }
     }
 
@@ -32,6 +35,7 @@ impl Kind {
         match self {
             Kind::Announcement | Kind::ModeChange => Tone::Plain,
             Kind::LevelUp | Kind::Milestone => Tone::Gain,
+            Kind::LuckyFind => Tone::Rare,
         }
     }
 }

@@ -283,6 +283,8 @@ struct App {
     sign_texts: orvale_core::signs_text::SignTexts,
     sign_edit: Option<orvale_core::signs_text::SignEdit>,
     sign_saver: orvale_core::signs_text::SignSaver,
+    banner_saver: orvale_core::banner_designs::DesignSaver,
+    banner_draws: Vec<crate::sign_view::DecalDraw>,
     /// The signs to draw on this frame, and the box's lines (rebuilt every frame).
     sign_draws: Vec<crate::sign_view::SignDraw>,
     /// A sign the world just put down: its box opens at the end of the frame's world messages.
@@ -354,6 +356,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
     let on_battery = crate::power::on_battery();
+    crate::thread_priority::install();
     let (to_world, from_world, world_thread, map_link, backlog) = worker::start_world(
         seed,
         view,
@@ -532,6 +535,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         sign_texts: Default::default(),
         sign_edit: None,
         sign_saver: Default::default(),
+        banner_saver: Default::default(),
+        banner_draws: Vec::new(),
         sign_draws: Vec::new(),
         sign_to_open: None,
         sky: Default::default(),
@@ -1323,16 +1328,25 @@ impl App {
         // Chests and furnaces belong to the world: none carry over a seed switch.
         self.hud.containers.clear();
         self.hud.container_at = None;
+        self.hud.banner_designs.clear();
+        self.hud.banner_at = None;
         self.furnace_carry = 0.0;
         self.container_saver.open(false);
         self.sign_texts.clear();
         self.sign_edit = None;
         self.sign_saver.open(false);
+        self.banner_saver.open(false);
         self.waypoints = orvale_core::save::waypoints::read(
             std::path::Path::new(orvale_core::save::SAVES),
             seed,
         );
         self.refresh_builtin_waypoints();
+        // The door lab's banners come painted, so a capture shows the glyphs.
+        if std::env::var_os("TERRANE_DOOR_LAB").is_some() {
+            self.hud
+                .banner_designs
+                .extend(orvale_core::doors::lab_banner_designs());
+        }
         if self.headless() {
             self.save.open(false);
             return;
@@ -1357,6 +1371,13 @@ impl App {
             }
             // A damaged file is left alone (never overwritten) so it can be looked at.
             Err(e) => eprintln!("containers not loaded: {e}"),
+        }
+        match orvale_core::banner_designs::read(&folder) {
+            Ok(found) => {
+                self.hud.banner_designs = found;
+                self.banner_saver.open(self.save.writable());
+            }
+            Err(e) => eprintln!("banners not loaded: {e}"),
         }
         match orvale_core::signs_text::read(&folder) {
             Ok(found) => {
@@ -1502,6 +1523,7 @@ impl App {
         }
         self.save_containers();
         self.save_signs();
+        self.save_banners();
         let snapshot = self.player_snapshot();
         let was_failing = self.save.failing();
         if let Err(e) = self.save.save(&snapshot) {
@@ -1521,6 +1543,16 @@ impl App {
     }
 
     /// Writes the chests and furnaces when their contents changed since the last write.
+    fn save_banners(&mut self) {
+        let folder = orvale_core::save::store::world_dir(
+            std::path::Path::new(orvale_core::save::SAVES),
+            self.seed,
+        );
+        if let Err(e) = self.banner_saver.save(&folder, &self.hud.banner_designs) {
+            eprintln!("banners not saved: {e}");
+        }
+    }
+
     fn save_containers(&mut self) {
         let folder = orvale_core::save::store::world_dir(
             std::path::Path::new(orvale_core::save::SAVES),

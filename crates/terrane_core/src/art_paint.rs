@@ -502,12 +502,12 @@ fn pattern(
                 out.rgb = scale(a1, 0.8);
             }
             // The mouth: a lighter lip round an arch, a dark inside, the fire bed glowing at its foot.
-            let mouth = (x >= 4 && x <= 11 && y >= 2 && y <= 8)
-                || (x >= 5 && x <= 10 && y == 9)
-                || (x >= 6 && x <= 9 && y == 10);
-            let lip = (x >= 3 && x <= 12 && y >= 1 && y <= 9)
-                || (x >= 4 && x <= 11 && y == 10)
-                || (x >= 5 && x <= 10 && y == 11);
+            let mouth = ((4..=11).contains(&x) && (2..=8).contains(&y))
+                || ((5..=10).contains(&x) && y == 9)
+                || ((6..=9).contains(&x) && y == 10);
+            let lip = ((3..=12).contains(&x) && (1..=9).contains(&y))
+                || ((4..=11).contains(&x) && y == 10)
+                || ((5..=10).contains(&x) && y == 11);
             if lip {
                 out.rgb = scale(base, 1.2);
             }
@@ -539,7 +539,7 @@ fn pattern(
                 out.rgb = scale(out.rgb, 1.2);
             }
             // The flue: a slot showing the fire below it.
-            if x >= 5 && x <= 10 && y >= 6 && y <= 9 {
+            if (5..=10).contains(&x) && (6..=9).contains(&y) {
                 out.rgb = mix(scale(a1, 0.6), a2, if y == 7 || y == 8 { 0.9 } else { 0.5 });
                 out.glow = 1.0;
             }

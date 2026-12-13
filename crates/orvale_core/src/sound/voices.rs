@@ -238,6 +238,15 @@ pub fn petals() -> Vec<Part> {
     ]
 }
 
+/// Legs through sugarcane: stalks knocking hollowly against each other, and their long leaves brushing.
+pub fn reeds() -> Vec<Part> {
+    vec![
+        crackle(0.0, 4, 900.0, 6.0, 0.05, 0.012, 0.12),
+        band(0.0, 2600.0, 0.7, 0.05, 0.03, 0.07),
+        band(0.02, 5000.0, 0.6, 0.02, 0.03, 0.05),
+    ]
+}
+
 /// A foot coming down in a rain puddle: a wet step. A soft low slap where the sole meets the water, a quick flat
 /// splash, a short suck as the foot lifts, and drops scattering back. Thinner than wading (no deep slosh), since a
 /// puddle is only a skin of water, but plainly watery.
@@ -452,6 +461,15 @@ fn recipe(m: Matter) -> Recipe {
             click: (1000.0, 1.0, 0.0),
             debris: (1500.0, 1.0, 0, 0.1, 0.01, 0.0),
             rings: &[],
+        },
+        // Hollow stalks: a dry, bright snap with a short woody knock and a leafy rustle after.
+        Matter::Reed => Recipe {
+            thump: (240.0, 140.0, 0.06, 0.015),
+            body: (1400.0, 2.5, 0.10, 0.0005, 0.02),
+            body2: (3200.0, 0.8, 0.04, 0.01, 0.05),
+            click: (3600.0, 3.0, 0.09),
+            debris: (4600.0, 1.8, 10, 0.14, 0.004, 0.04),
+            rings: &[(820.0, 0.02, 0.03)],
         },
         Matter::Water => Recipe {
             thump: (130.0, 60.0, 0.09, 0.06),

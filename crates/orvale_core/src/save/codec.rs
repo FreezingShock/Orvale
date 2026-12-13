@@ -23,6 +23,7 @@
 //! - `player_xp <xp>`: the player's XP total (`gameplay/xp.rs`)
 //! - `companion <item> <prefix|->` (one per companion in the pen), `companion_room <n>`, `companion_xp <item> <xp>`,
 //!   `companion_active <item>` (after the companions, so the one at your side is already in the pen)
+//! - `bestiary <creature> <kills> <deaths>`: the Bestiary's counts, one line per creature met (`gameplay/bestiary.rs`)
 //! - `xp <stat key> <milli-XP>` (v4: a whole number, 1 XP = 1000; v3 and older wrote decimal XP), `press <action key> <count>`, `streak <count>`
 //! - `grid <cell 0-3> <material key|-> <count>`: what the crafting cell really holds (v6; before, a cell was a copy of a
 //!   kind and the line is dropped on upgrade)
@@ -279,6 +280,14 @@ pub fn encode_body(s: &Snapshot) -> String {
     }
     if pen.show != crate::gameplay::companion::Show::default() {
         let _ = writeln!(o, "companion_show {}", pen.show.words().join(" "));
+    }
+    // The Bestiary. Older builds skip the unknown first word, so no version bump.
+    for (kind, kills, deaths) in s.profile.bestiary.entries() {
+        let _ = writeln!(
+            o,
+            "bestiary {} {kills} {deaths}",
+            kind.name().to_ascii_lowercase()
+        );
     }
     for (i, milli) in s.profile.xp_milli_by_index().iter().enumerate() {
         if *milli != 0 {
@@ -722,6 +731,21 @@ impl Reader {
             ["companion_xp", item, xp] => self.set(xp.parse().ok(), |r, xp: u64| {
                 r.profile.companions.set_xp(item, xp)
             }),
+            ["bestiary", creature, kills, deaths] => {
+                match (
+                    crate::creatures::Kind::from_name(creature),
+                    kills.parse::<u32>(),
+                    deaths.parse::<u32>(),
+                ) {
+                    (Some(kind), Ok(k), Ok(d)) => {
+                        self.profile.bestiary.set(kind, k, d);
+                        true
+                    }
+                    // A creature this build does not have: drop the line.
+                    (None, Ok(_), Ok(_)) => true,
+                    _ => false,
+                }
+            }
             ["companion_active", item] => {
                 self.profile.companions.set_active(item);
                 true
@@ -1042,6 +1066,19 @@ pub(crate) mod tests {
             s.profile.inventory.get(31).cloned(),
             "a grass tuft stack was dropped on load"
         );
+    }
+
+    #[test]
+    fn the_bestiary_survives_a_save() {
+        use crate::creatures::Kind;
+        let mut s = sample();
+        s.profile.bestiary.set(Kind::Zombie, 61, 3);
+        s.profile.bestiary.set(Kind::Fox, 0, 1);
+        let text = String::from_utf8(encode(&s, 0)).unwrap();
+        assert!(text.contains("bestiary zombie 61 3"));
+        let read = decode(&encode(&s, 0)).expect("a fresh save reads back");
+        assert_eq!(read.snapshot.profile.bestiary, s.profile.bestiary);
+        assert_eq!(read.snapshot.profile.bestiary.tier(Kind::Zombie), 4);
     }
 
     /// Wraps a body in a valid header, so a test can check the body rules alone.
