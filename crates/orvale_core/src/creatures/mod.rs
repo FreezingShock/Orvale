@@ -732,7 +732,12 @@ impl Creatures {
 
     /// The player at `feet` walks over their stuck arrows: each one that survived is picked up. Returns how many.
     pub fn collect_arrows(&mut self, feet: [f32; 3]) -> u32 {
-        let mut n = 0;
+        self.collect_arrow_kinds(feet).len() as u32
+    }
+
+    /// The same, answering the kind (an index into `bow::ARROWS`) of each arrow picked up.
+    pub fn collect_arrow_kinds(&mut self, feet: [f32; 3]) -> Vec<u8> {
+        let mut got = Vec::new();
         self.arrows.retain(|a| {
             let near = a.stuck
                 && a.on.is_none()
@@ -742,10 +747,12 @@ impl Creatures {
                 && (a.pos[0] - feet[0]).hypot(a.pos[2] - feet[2]) < arrow::PICKUP_REACH
                 && a.pos[1] > feet[1] - 0.8
                 && a.pos[1] < feet[1] + 2.2;
-            n += u32::from(near);
+            if near {
+                got.push(a.kind);
+            }
             !near
         });
-        n
+        got
     }
 
     /// Arrows alive now (tests and the bench).
@@ -1006,7 +1013,10 @@ impl Creatures {
                     at: a.pos,
                     prev: a.prev,
                     rgb: if a.is_players() {
-                        crate::bow::FLINT_ARROW.trail
+                        crate::bow::ARROWS
+                            .get(usize::from(a.kind))
+                            .unwrap_or(&crate::bow::FLINT_ARROW)
+                            .trail
                     } else {
                         [0xEE, 0xE2, 0xCC]
                     },
