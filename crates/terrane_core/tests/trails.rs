@@ -1,4 +1,5 @@
-//! Trails run over land and bend round water. The plan routes each trail before any chunk exists.
+//! Trails run over land and bend round water (a trail point under the sea is cut, never walkable). The plan routes
+//! each trail before any chunk exists.
 use std::sync::Arc;
 use terrane_core::{block::Block, gen::Generator, plan::WorldPlan, SEA};
 
@@ -37,7 +38,9 @@ fn trails_run_over_land_only() {
                     .landmarks
                     .iter()
                     .any(|lm| lm.rim_distance(x, z) < lm.radius * 1.6);
-                if near_lm {
+                // The route is laid out in warped space and stands at its real position now; where that is under the
+                // sea the profile cuts the trail, so only walkable points must be on land.
+                if near_lm || plan.trail_distance(x, z) > 0.6 {
                     continue;
                 }
                 let h = terrane_core::terrain::coarse_height(seed, x, z);
