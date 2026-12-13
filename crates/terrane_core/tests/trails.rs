@@ -44,7 +44,9 @@ fn trails_run_over_land_only() {
                     continue;
                 }
                 // The profile is built on the carved ground, so a walkable point is judged by its profile height.
-                let Some((_, h)) = plan.trail_ground(x, z) else { continue };
+                let Some((_, h)) = plan.trail_ground(x, z) else {
+                    continue;
+                };
                 assert!(
                     h > SEA as f32,
                     "seed {seed} route {a}-{b}: trail point ({x:.0}, {z:.0}) is under the sea (ground {h:.1})"
