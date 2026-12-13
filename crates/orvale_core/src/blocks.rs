@@ -923,7 +923,9 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + POLISH_DEFS.len() // polished stones and stone bricks
     + POLISH_SLABS.len() * 2
     + WALLS.len() // the stone walls
-    + CACTUS_DEFS.len(); // the cactus, last of all
+    + CACTUS_DEFS.len() // the cactus
+    + FLOWER_DEFS.len() // the flowers that are their own block
+    + CARPET_DEFS.len(); // the wool carpets, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1210,8 +1212,60 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         c += 1;
     }
+    let mut f = 0;
+    while f < FLOWER_DEFS.len() {
+        out[at] = FLOWER_DEFS[f];
+        at += 1;
+        f += 1;
+    }
+    let mut k = 0;
+    while k < CARPET_DEFS.len() {
+        out[at] = CARPET_DEFS[k];
+        at += 1;
+        k += 1;
+    }
     out
 }
+
+/// The flowers that are a block of their own (13 Dec 2026), after the cactus so no id moves. Each wild flower is its own
+/// item now, and breaking one gives that flower (`ground::plant_block`); each makes a dye (`dyes`). The older
+/// `flower_yellow` (buttercup), `flower_blue` (cornflower), `poppy` and `rose` keep their ids. A flower's block is
+/// drawn with the sprite of the same name (`item_look::plant_sprite`).
+pub const FLOWER_DEFS: [BlockDef; 12] = [
+    plant("daisy_white", [244, 235, 208]),
+    plant("daisy_pink", [224, 143, 168]),
+    plant("aster", [138, 112, 200]),
+    plant("poppy_orange", [224, 122, 44]),
+    plant("heather", [176, 112, 168]),
+    plant("marigold", [242, 184, 60]),
+    plant("sunflower", [242, 190, 60]),
+    plant("lavender", [160, 130, 214]),
+    plant("foxglove", [214, 130, 170]),
+    plant("clover", [150, 190, 110]),
+    plant("yarrow", [232, 217, 168]),
+    plant("bluebell", [120, 168, 224]),
+];
+
+/// The wool carpets, last of all: a walk-through plant drawn as a flat woven mat in the wool's colour
+/// (`dyes::carpet_sprite`). The sixteen colours of `WOOL_DEFS`, in its order.
+pub const CARPET_DEFS: [BlockDef; 16] = [
+    plant("white_carpet", [232, 226, 214]),
+    plant("light_gray_carpet", [176, 172, 180]),
+    plant("gray_carpet", [116, 112, 128]),
+    plant("black_carpet", [48, 42, 62]),
+    plant("brown_carpet", [124, 84, 58]),
+    plant("red_carpet", [178, 58, 60]),
+    plant("orange_carpet", [220, 124, 54]),
+    plant("yellow_carpet", [230, 190, 72]),
+    plant("lime_carpet", [146, 188, 74]),
+    plant("green_carpet", [80, 124, 60]),
+    plant("cyan_carpet", [58, 144, 150]),
+    plant("light_blue_carpet", [120, 170, 212]),
+    plant("blue_carpet", [64, 86, 168]),
+    plant("purple_carpet", [118, 72, 160]),
+    plant("magenta_carpet", [180, 74, 158]),
+    plant("pink_carpet", [224, 140, 162]),
+];
 
 /// The cactus (13 Dec 2026), last of all so no id above moves. A model 14/16 across and a block tall (`cactus`) that grows in desert sand
 /// (`cactus::plant`, the world's own rule) and pricks whoever stands against it (`cactus::touching`). A plant by
@@ -1583,17 +1637,19 @@ mod tests {
             - POLISH_DEFS.len()
             - POLISH_SLABS.len() * 2
             - WALLS.len()
-            - CACTUS_DEFS.len();
+            - CACTUS_DEFS.len()
+            - FLOWER_DEFS.len()
+            - CARPET_DEFS.len();
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
         assert_eq!(
             DEFS[DEFS.len() - 1].name,
-            CACTUS_DEFS[CACTUS_DEFS.len() - 1].name
+            CARPET_DEFS[CARPET_DEFS.len() - 1].name
         );
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + FLOWER_DEFS.len() + CARPET_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

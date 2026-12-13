@@ -165,6 +165,87 @@ pub const MATERIALS: &[MaterialDef] = &[
         name: "Wool",
         family: Family::Wool,
     },
+    // The sixteen dyes (`dyes`): pressed from flowers, mixed from each other, and dropped into the grid with white wool.
+    MaterialDef {
+        key: "orvale:white_dye",
+        name: "White Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:light_gray_dye",
+        name: "Light Gray Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:gray_dye",
+        name: "Gray Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:black_dye",
+        name: "Black Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:brown_dye",
+        name: "Brown Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:red_dye",
+        name: "Red Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:orange_dye",
+        name: "Orange Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:yellow_dye",
+        name: "Yellow Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:lime_dye",
+        name: "Lime Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:green_dye",
+        name: "Green Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cyan_dye",
+        name: "Cyan Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:light_blue_dye",
+        name: "Light Blue Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:blue_dye",
+        name: "Blue Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:purple_dye",
+        name: "Purple Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:magenta_dye",
+        name: "Magenta Dye",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:pink_dye",
+        name: "Pink Dye",
+        family: Family::Wool,
+    },
     MaterialDef {
         key: "orvale:hide",
         name: "Hide",

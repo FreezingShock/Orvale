@@ -298,7 +298,7 @@ pub fn book(fits: &[&'static str]) -> Vec<Block> {
     out
 }
 
-/// The sixteen dye colours of beds and wool, in the order of `recipe_sets::DYES`.
+/// The sixteen dye colours of beds and wool, (a different order from `dyes::COLOURS`: look a colour up by name in `DYE_NAMES`).
 pub const DYE_RGB: [Rgb; 16] = [
     [240, 240, 240],
     [232, 154, 58],
@@ -344,13 +344,21 @@ pub fn bedding(key: &str) -> Vec<Block> {
         .strip_suffix("_bed")
         .map(|d| (d, true))
         .or_else(|| key.strip_suffix("_wool").map(|d| (d, false)))
+        .or_else(|| key.strip_suffix("_carpet").map(|d| (d, false)))
     {
         Some(x) => x,
         None => return Vec::new(),
     };
     let me = DYE_NAMES.iter().position(|d| *d == dye);
     let mut out = Vec::new();
-    if bed {
+    if key.ends_with("_carpet") {
+        out.push(title("Made from", Chat::Aqua.rgb()));
+        out.push(Block::Chips(vec![chip(
+            format!("2 {} wool", dye.replace('_', " ")),
+            None,
+            me.map_or(Chat::Gray.rgb(), |i| DYE_RGB[i]),
+        )]));
+    } else if bed {
         out.push(title("Sleep", Chat::Aqua.rgb()));
         out.push(text(
             "&7Night only, after dusk.\n&7Sets your respawn point.\n&7Skips to morning.",
@@ -360,7 +368,7 @@ pub fn bedding(key: &str) -> Vec<Block> {
         out.push(Block::Chips(vec![
             chip("Wool fibre", None, Chat::Gray.rgb()),
             chip(
-                format!("{} pigment", dye.replace('_', " ")),
+                format!("{} dye", dye.replace('_', " ")),
                 None,
                 me.map_or(Chat::Gray.rgb(), |i| DYE_RGB[i]),
             ),

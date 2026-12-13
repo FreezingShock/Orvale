@@ -89,6 +89,78 @@ pub const SHARED: &[(&str, Kind, Kind, &str)] = &[
         Kind::Prop,
         "the rose block is the plant drawn with the rose prop (item_look::plant_sprite)",
     ),
+    (
+        "aster",
+        Kind::Block,
+        Kind::Prop,
+        "the aster block is the flower drawn with the aster prop (item_look::plant_sprite)",
+    ),
+    (
+        "bluebell",
+        Kind::Block,
+        Kind::Prop,
+        "the bluebell block is the flower drawn with the bluebell prop (item_look::plant_sprite)",
+    ),
+    (
+        "clover",
+        Kind::Block,
+        Kind::Prop,
+        "the clover block is the flower drawn with the clover prop (item_look::plant_sprite)",
+    ),
+    (
+        "daisy_pink",
+        Kind::Block,
+        Kind::Prop,
+        "the daisy pink block is the flower drawn with the daisy_pink prop (item_look::plant_sprite)",
+    ),
+    (
+        "daisy_white",
+        Kind::Block,
+        Kind::Prop,
+        "the daisy white block is the flower drawn with the daisy_white prop (item_look::plant_sprite)",
+    ),
+    (
+        "foxglove",
+        Kind::Block,
+        Kind::Prop,
+        "the foxglove block is the flower drawn with the foxglove prop (item_look::plant_sprite)",
+    ),
+    (
+        "heather",
+        Kind::Block,
+        Kind::Prop,
+        "the heather block is the flower drawn with the heather prop (item_look::plant_sprite)",
+    ),
+    (
+        "lavender",
+        Kind::Block,
+        Kind::Prop,
+        "the lavender block is the flower drawn with the lavender prop (item_look::plant_sprite)",
+    ),
+    (
+        "marigold",
+        Kind::Block,
+        Kind::Prop,
+        "the marigold block is the flower drawn with the marigold prop (item_look::plant_sprite)",
+    ),
+    (
+        "poppy_orange",
+        Kind::Block,
+        Kind::Prop,
+        "the poppy orange block is the flower drawn with the poppy_orange prop (item_look::plant_sprite)",
+    ),
+    (
+        "sunflower",
+        Kind::Block,
+        Kind::Prop,
+        "the sunflower block is the flower drawn with the sunflower prop (item_look::plant_sprite)",
+    ),
+    (
+        "yarrow",
+        Kind::Block,
+        Kind::Prop,
+        "the yarrow block is the flower drawn with the yarrow prop (item_look::plant_sprite)",
+    ),
 ];
 
 fn build() -> Vec<Entry> {

@@ -872,6 +872,64 @@ fn moss_carpet() -> Vec<Voxel> {
     c.done()
 }
 
+/// A bluebell: one arching stem with four bells hanging from it, pale at the lip, and two long leaves.
+fn bluebell() -> Vec<Voxel> {
+    const BELL: Rgb = [0x78, 0xA8, 0xE0];
+    const BELL_D: Rgb = [0x56, 0x80, 0xC4];
+    const BELL_L: Rgb = [0xB4, 0xD4, 0xF4];
+    let mut c = Canvas::new();
+    c.column(3, 4, 0, 4, LEAF);
+    c.set(3, 0, 4, LEAF_D);
+    c.set(4, 5, 4, LEAF);
+    c.set(5, 6, 4, LEAF);
+    c.set(6, 6, 4, LEAF);
+    c.set(2, 1, 4, LEAF_L);
+    c.set(1, 2, 4, LEAF_L);
+    c.set(4, 1, 5, LEAF_L);
+    c.set(5, 2, 5, LEAF_L);
+    for &(x, y) in &[(4, 4), (5, 5), (6, 5), (7, 5)] {
+        c.set(x, y + 1, 4, BELL_D);
+        c.set(x, y, 4, BELL);
+        c.set(x, y - 1, 4, BELL_L);
+    }
+    c.set(7, 6, 4, BELL);
+    c.done()
+}
+
+/// The woven mats of the wool carpets, one per colour of `dyes::COLOURS`: a tenth of a block thick across the whole
+/// block, a plain weave (every other cell a shade darker, a lighter fleck now and then) and a darker border so a row
+/// of carpets reads as laid cloth. The colours lean toward blue-purple in the shade, never black.
+pub fn carpet_sprites() -> Vec<(&'static str, Vec<Voxel>)> {
+    crate::dyes::COLOURS
+        .iter()
+        .enumerate()
+        .map(|(i, col)| {
+            let base = crate::dyes::rgb(i);
+            let dark = mix(base, [0x4A, 0x42, 0x66], 0.22);
+            let seam = mix(base, dark, 0.55);
+            let fluff = mix(base, [0xFF, 0xF4, 0xE0], 0.22);
+            let mut c = Canvas::new();
+            let g = GRID as i32;
+            for z in 0..g {
+                for x in 0..g {
+                    let edge = x == 0 || z == 0 || x == g - 1 || z == g - 1;
+                    let rgb = if edge {
+                        seam
+                    } else if (x + z) % 2 == 0 {
+                        base
+                    } else if hash(x as u32 * 5 + i as u32, z as u32 * 3 + 1) % 7 == 0 {
+                        fluff
+                    } else {
+                        mix(base, dark, 0.28)
+                    };
+                    c.set(x, 0, z, rgb);
+                }
+            }
+            (col.sprite, c.done())
+        })
+        .collect()
+}
+
 fn pebbles() -> Vec<Voxel> {
     let mut c = Canvas::new();
     c.fill((1, 4), (0, 2), (4, 7), STONE);
@@ -1581,6 +1639,19 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The bluebell and the woven carpets (13 Dec 2026), after every older sprite so earlier ids stay put.
+    .chain(std::iter::once(Sprite {
+        name: "bluebell",
+        kind: Flower,
+        grid: GRID,
+        voxels: bluebell(),
+    }))
+    .chain(carpet_sprites().into_iter().map(|(name, voxels)| Sprite {
+        name,
+        kind: Debris,
+        grid: GRID,
+        voxels,
+    }))
     // The trapdoors: every wood and state.
     .chain(
         crate::trapdoors::sprites()
@@ -1677,7 +1748,7 @@ fn sway_of(name: &str) -> f32 {
         | "wheat_boot" | "wheat_flower" => 1.0,
         "grass_short" | "grass_short_sparse" | "fern" | "bracken" => 0.55,
         "daisy_white" | "daisy_pink" | "aster" | "poppy_red" | "poppy_orange" | "heather"
-        | "marigold" | "sunflower" => 0.8,
+        | "marigold" | "sunflower" | "bluebell" => 0.8,
         _ => 0.0,
     }
 }
@@ -1737,13 +1808,13 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), all.len());
         // 275 before the beds (the chest adds eight), then 16 colours x 8 shapes of bed (`beds::sprites`). The cherry
-        // wood adds 16 door halves and 9 fence shapes; the petal and litter drifts (4 stages each) and the moss mat 9; the 15 stone walls 135 (9 pieces each).
+        // wood adds 16 door halves and 9 fence shapes; the petal and litter drifts (4 stages each) and the moss mat 9; the 15 stone walls 135 (9 pieces each); the bluebell and the 16 carpet mats.
         let beds = crate::blocks::BEDS.len() * terrane_core::bed::Bed::COUNT;
         let trapdoors = crate::blocks::TRAPDOORS.len() * 16; // 16 states a wood (`trapdoors::sprites`)
         let signs = crate::blocks::SIGNS.len() * 8;
         assert_eq!(
             all.len(),
-            275 + 16 + 9 + 9 + 135 + 2 + beds + trapdoors + signs
+            275 + 16 + 9 + 9 + 135 + 2 + 1 + 16 + beds + trapdoors + signs
         );
     }
 
