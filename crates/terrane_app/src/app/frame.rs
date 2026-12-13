@@ -1145,9 +1145,15 @@ impl App {
                                 count: 16,
                             }),
                         );
-                        self.hud.xp_toast(12);
-                        // Freeze the toast mid-hold so the still proves it at full opacity.
-                        self.hud.xp.toast_hold = Some(1.5);
+                        // Only hud_xp shows the XP toast, frozen mid-hold; hud_full already shows a Hearth
+                        // Level notice and two level-ups at once read as a clash.
+                        if p.name == "hud_xp" {
+                            self.hud.xp_toast(12);
+                            self.hud.xp.toast_hold = Some(1.5);
+                        }
+                    } else {
+                        self.hud.xp.toast = None;
+                        self.hud.xp.toast_hold = None;
                     }
                     if p.name == "hud_tip_chest" {
                         crate::hud::chest_demo(&mut self.profile);

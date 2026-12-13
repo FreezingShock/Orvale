@@ -47,8 +47,8 @@ impl App {
             );
             self.notify_at(
                 Kind::LevelUp,
-                "Level 4 reached",
-                Some("Level 4: you have 2 stat points to spend. Health is up by 2."),
+                "Hearth Level 4 reached",
+                Some("Hearth Level 4: you have 2 stat points to spend. Health is up by 2."),
                 now - 1.6,
             );
             self.notify_at(
