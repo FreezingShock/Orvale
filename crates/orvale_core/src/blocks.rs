@@ -2194,6 +2194,35 @@ pub fn blend_audit_cells() -> Vec<([i32; 3], BlockId)> {
             }
         }
     }
+    out.extend(blend_mosaic_cells());
+    out
+}
+
+/// Stress patch (13 Dec): a 20 x 14 mosaic of seven ground blocks laid out by a fixed hash, so most blocks have three or
+/// four kinds of neighbour. Every edge must wear the block that is really on that side (`blend_mosaic_top`).
+pub const BLEND_MOSAIC_AT: [i32; 2] = [40, 7 * 16];
+const MOSAIC_BLOCKS: [&str; 7] = ["stone", "gravel", "cobble", "sand", "path", "dirt", "grass"];
+
+fn blend_mosaic_cells() -> Vec<([i32; 3], BlockId)> {
+    let [x0, y0, z0] = BLEND_LAB_AT;
+    let (x0, z0) = (x0 + BLEND_MOSAIC_AT[0], z0 + BLEND_MOSAIC_AT[1]);
+    let mut out = Vec::new();
+    for x in -3..23 {
+        for z in -9..20 {
+            for y in 1..26 {
+                out.push(([x0 + x, y0 + y, z0 + z], 0));
+            }
+        }
+    }
+    for x in 0..20i32 {
+        for z in 0..14i32 {
+            let h = (x as u32).wrapping_mul(0x9E3779B1) ^ (z as u32).wrapping_mul(0x85EBCA6B);
+            let h = (h ^ h >> 15).wrapping_mul(0x2C1B3C6D);
+            let name = MOSAIC_BLOCKS[((h >> 13) % 7) as usize];
+            out.push(([x0 + x, y0 - 1, z0 + z], block_by_name("stone")));
+            out.push(([x0 + x, y0, z0 + z], block_by_name(name)));
+        }
+    }
     out
 }
 
@@ -2228,5 +2257,18 @@ pub fn blend_audit_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
             -0.28,
         ));
     }
+    let (mx, mz) = (bx as f32 + BLEND_MOSAIC_AT[0] as f32, bz as f32 + BLEND_MOSAIC_AT[1] as f32);
+    out.push((
+        "audit_mosaic_top",
+        [mx + 10.0, by as f32 + 14.0, mz + 8.0],
+        std::f32::consts::FRAC_PI_2,
+        -1.5,
+    ));
+    out.push((
+        "audit_mosaic_close",
+        [mx + 6.0, by as f32 + 7.0, mz + 4.0],
+        std::f32::consts::FRAC_PI_2,
+        -1.5,
+    ));
     out
 }
