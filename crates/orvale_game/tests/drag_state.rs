@@ -103,7 +103,7 @@ fn a_run_of_clicks_drags_and_closes_never_loses_or_duplicates_an_item() {
             let mut label = "click";
             match rng.below(7) {
                 // A left or right click on a slot. Holding: the click places (one item on a right click) and is consumed.
-                0 | 1 | 2 => {
+                0..=2 => {
                     let slot = slots[rng.below(slots.len() as u32) as usize];
                     let index = match slot {
                         Slot::Bag(i) => i,

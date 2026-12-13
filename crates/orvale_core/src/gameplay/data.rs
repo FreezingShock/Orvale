@@ -272,6 +272,101 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Wool,
     },
     MaterialDef {
+        key: "orvale:feather",
+        name: "Feather",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:flint",
+        name: "Flint",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:fox_tail",
+        name: "Fox Tail",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:white_tipped_arrow",
+        name: "White Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:light_gray_tipped_arrow",
+        name: "Light Gray Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:gray_tipped_arrow",
+        name: "Gray Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:black_tipped_arrow",
+        name: "Black Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:brown_tipped_arrow",
+        name: "Brown Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:red_tipped_arrow",
+        name: "Red Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:orange_tipped_arrow",
+        name: "Orange Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:yellow_tipped_arrow",
+        name: "Yellow Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:lime_tipped_arrow",
+        name: "Lime Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:green_tipped_arrow",
+        name: "Green Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:cyan_tipped_arrow",
+        name: "Cyan Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:light_blue_tipped_arrow",
+        name: "Light Blue Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:blue_tipped_arrow",
+        name: "Blue Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:purple_tipped_arrow",
+        name: "Purple Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:magenta_tipped_arrow",
+        name: "Magenta Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:pink_tipped_arrow",
+        name: "Pink Tipped Arrow",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:leather",
         name: "Leather",
         family: Family::Wool,
@@ -1415,6 +1510,26 @@ pub const ITEMS: &[ItemDef] = &[
         ],
     ),
     talisman(
+        "orvale:stag_charm",
+        "Stag Charm",
+        1,
+        &[
+            ("orvale:antler", 3),
+            ("orvale:hide", 1),
+            ("orvale:gem_dust", 1),
+        ],
+    ),
+    talisman(
+        "orvale:fox_tail_charm",
+        "Fox Tail Charm",
+        1,
+        &[
+            ("orvale:fox_tail", 1),
+            ("orvale:hide", 1),
+            ("orvale:gem_dust", 1),
+        ],
+    ),
+    talisman(
         "orvale:cracked_geode",
         "Cracked Geode",
         1,
@@ -1554,14 +1669,14 @@ pub const ITEMS: &[ItemDef] = &[
         "orvale:swift_feather",
         "Swift Feather",
         1,
-        &[("orvale:wool", 3), ("orvale:gem_dust", 1)],
+        &[("orvale:feather", 3), ("orvale:gem_dust", 1)],
     ),
     talisman(
         "orvale:wind_plume",
         "Wind Plume",
         2,
         &[
-            ("orvale:wool", 5),
+            ("orvale:feather", 5),
             ("orvale:gem_dust", 2),
             ("orvale:gold_ingot", 1),
         ],
@@ -1571,7 +1686,7 @@ pub const ITEMS: &[ItemDef] = &[
         "Gale Wing",
         3,
         &[
-            ("orvale:wool", 8),
+            ("orvale:feather", 8),
             ("orvale:gem_dust", 4),
             ("orvale:glow_steel_ingot", 1),
         ],
@@ -3807,6 +3922,150 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 3,
         },
         ingredients: &[("sugarcane", 3)],
+    },
+    Recipe {
+        key: "orvale:white_tipped_arrow",
+        name: "White Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:white_tipped_arrow",
+            count: crate::bow::ARROWS[1].makes,
+        },
+        ingredients: crate::bow::ARROWS[1].recipe,
+    },
+    Recipe {
+        key: "orvale:light_gray_tipped_arrow",
+        name: "Light Gray Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:light_gray_tipped_arrow",
+            count: crate::bow::ARROWS[2].makes,
+        },
+        ingredients: crate::bow::ARROWS[2].recipe,
+    },
+    Recipe {
+        key: "orvale:gray_tipped_arrow",
+        name: "Gray Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:gray_tipped_arrow",
+            count: crate::bow::ARROWS[3].makes,
+        },
+        ingredients: crate::bow::ARROWS[3].recipe,
+    },
+    Recipe {
+        key: "orvale:black_tipped_arrow",
+        name: "Black Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:black_tipped_arrow",
+            count: crate::bow::ARROWS[4].makes,
+        },
+        ingredients: crate::bow::ARROWS[4].recipe,
+    },
+    Recipe {
+        key: "orvale:brown_tipped_arrow",
+        name: "Brown Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:brown_tipped_arrow",
+            count: crate::bow::ARROWS[5].makes,
+        },
+        ingredients: crate::bow::ARROWS[5].recipe,
+    },
+    Recipe {
+        key: "orvale:red_tipped_arrow",
+        name: "Red Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:red_tipped_arrow",
+            count: crate::bow::ARROWS[6].makes,
+        },
+        ingredients: crate::bow::ARROWS[6].recipe,
+    },
+    Recipe {
+        key: "orvale:orange_tipped_arrow",
+        name: "Orange Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:orange_tipped_arrow",
+            count: crate::bow::ARROWS[7].makes,
+        },
+        ingredients: crate::bow::ARROWS[7].recipe,
+    },
+    Recipe {
+        key: "orvale:yellow_tipped_arrow",
+        name: "Yellow Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:yellow_tipped_arrow",
+            count: crate::bow::ARROWS[8].makes,
+        },
+        ingredients: crate::bow::ARROWS[8].recipe,
+    },
+    Recipe {
+        key: "orvale:lime_tipped_arrow",
+        name: "Lime Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:lime_tipped_arrow",
+            count: crate::bow::ARROWS[9].makes,
+        },
+        ingredients: crate::bow::ARROWS[9].recipe,
+    },
+    Recipe {
+        key: "orvale:green_tipped_arrow",
+        name: "Green Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:green_tipped_arrow",
+            count: crate::bow::ARROWS[10].makes,
+        },
+        ingredients: crate::bow::ARROWS[10].recipe,
+    },
+    Recipe {
+        key: "orvale:cyan_tipped_arrow",
+        name: "Cyan Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:cyan_tipped_arrow",
+            count: crate::bow::ARROWS[11].makes,
+        },
+        ingredients: crate::bow::ARROWS[11].recipe,
+    },
+    Recipe {
+        key: "orvale:light_blue_tipped_arrow",
+        name: "Light Blue Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:light_blue_tipped_arrow",
+            count: crate::bow::ARROWS[12].makes,
+        },
+        ingredients: crate::bow::ARROWS[12].recipe,
+    },
+    Recipe {
+        key: "orvale:blue_tipped_arrow",
+        name: "Blue Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:blue_tipped_arrow",
+            count: crate::bow::ARROWS[13].makes,
+        },
+        ingredients: crate::bow::ARROWS[13].recipe,
+    },
+    Recipe {
+        key: "orvale:purple_tipped_arrow",
+        name: "Purple Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:purple_tipped_arrow",
+            count: crate::bow::ARROWS[14].makes,
+        },
+        ingredients: crate::bow::ARROWS[14].recipe,
+    },
+    Recipe {
+        key: "orvale:magenta_tipped_arrow",
+        name: "Magenta Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:magenta_tipped_arrow",
+            count: crate::bow::ARROWS[15].makes,
+        },
+        ingredients: crate::bow::ARROWS[15].recipe,
+    },
+    Recipe {
+        key: "orvale:pink_tipped_arrow",
+        name: "Pink Tipped Arrow",
+        makes: Makes::Items {
+            key: "orvale:pink_tipped_arrow",
+            count: crate::bow::ARROWS[16].makes,
+        },
+        ingredients: crate::bow::ARROWS[16].recipe,
     },
     Recipe {
         key: "orvale:fertilizer",

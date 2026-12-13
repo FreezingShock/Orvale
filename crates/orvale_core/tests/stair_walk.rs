@@ -132,7 +132,11 @@ fn stair_from_state(k: usize) -> Stair {
     let facings = [Dir::South, Dir::North, Dir::East, Dir::West];
     Stair {
         facing: facings[k / 2],
-        half: if k % 2 == 0 { Half::Bottom } else { Half::Top },
+        half: if k.is_multiple_of(2) {
+            Half::Bottom
+        } else {
+            Half::Top
+        },
     }
 }
 

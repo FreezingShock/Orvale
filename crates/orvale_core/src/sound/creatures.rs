@@ -78,11 +78,15 @@ pub enum Creature {
     FoxHurt,
     /// A fox dies: a yelp that breaks and falls away.
     FoxDeath,
+    /// A spear thrust: a fast, narrow whoosh along the shaft and the grip's creak.
+    SpearJab,
+    /// A spear point striking: a sharp, dense puncture thunk.
+    SpearHit,
 }
 
 impl Creature {
     /// Every creature sound, in key order.
-    pub const ALL: [Creature; 26] = [
+    pub const ALL: [Creature; 28] = [
         Creature::SheepCall,
         Creature::SheepHurt,
         Creature::SheepDeath,
@@ -109,6 +113,8 @@ impl Creature {
         Creature::FoxCall,
         Creature::FoxHurt,
         Creature::FoxDeath,
+        Creature::SpearJab,
+        Creature::SpearHit,
     ];
 
     /// The catalogue name of this sound, such as `sheep_call`.
@@ -140,6 +146,8 @@ impl Creature {
             Creature::FoxCall => "fox_call",
             Creature::FoxHurt => "fox_hurt",
             Creature::FoxDeath => "fox_death",
+            Creature::SpearJab => "spear_jab",
+            Creature::SpearHit => "spear_hit",
         }
     }
 
@@ -529,6 +537,44 @@ impl Creature {
                     gain: 0.1,
                     rise: 0.001,
                     decay: 0.03,
+                },
+            ],
+            Creature::SpearJab => vec![
+                Band {
+                    at: 0.0,
+                    hz: 1800.0,
+                    q: 1.4,
+                    gain: 0.09,
+                    rise: 0.025,
+                    decay: 0.04,
+                },
+                Band {
+                    at: 0.0,
+                    hz: 700.0,
+                    q: 1.0,
+                    gain: 0.04,
+                    rise: 0.02,
+                    decay: 0.05,
+                },
+                creak(0.0, 600.0, 0.05, 0.04),
+            ],
+            Creature::SpearHit => vec![
+                thud(0.0, 220.0, 0.3, 0.03),
+                Band {
+                    at: 0.0,
+                    hz: 2400.0,
+                    q: 3.0,
+                    gain: 0.10,
+                    rise: 0.0005,
+                    decay: 0.012,
+                },
+                Band {
+                    at: 0.005,
+                    hz: 500.0,
+                    q: 1.2,
+                    gain: 0.08,
+                    rise: 0.002,
+                    decay: 0.04,
                 },
             ],
             Creature::MobBurn => vec![

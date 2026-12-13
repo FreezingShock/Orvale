@@ -1666,7 +1666,7 @@ fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
         rows: (tile == Tile::Collections).then(|| {
             let n = hub::category_page(tile, cat, profile).slots.len();
             let mut rows = vec![7; n / 7];
-            if n % 7 > 0 {
+            if !n.is_multiple_of(7) {
                 rows.push(n % 7);
             }
             rows

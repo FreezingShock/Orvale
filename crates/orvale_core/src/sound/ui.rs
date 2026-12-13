@@ -82,11 +82,25 @@ pub enum Ui {
     TrapClose,
     /// An XP bottle shatters: thin glass cracking, a soft pop, and a scatter of shards.
     BottleShatter,
+    /// Painting a glyph cell on a banner: a soft brush dab on cloth.
+    BannerPaint,
+    /// Clearing a banner: a cloth whisk and a flap.
+    BannerClear,
+    /// Bone meal sprinkled: a dry, dusty scatter with a faint sparkle.
+    BoneMeal,
+    /// A crop grows a stage or a flower springs up: a small green pop and a rising leafy rustle.
+    Sprout,
+    /// An enchant bound to a book: pages riffling shut, a leather press, and a low two-note chime.
+    BookBind,
+    /// Arrows fletched: a feather swish, a quick thread wrap and a shaft tap.
+    Fletch,
+    /// A LUCKY FIND toast: a bright sparkle and a quick rising run that lands on a ringing note.
+    LuckyFind,
 }
 
 impl Ui {
     /// Every interface sound, in the order of `index`.
-    pub const ALL: [Ui; 39] = [
+    pub const ALL: [Ui; 46] = [
         Ui::Hover,
         Ui::MenuOpen,
         Ui::MenuClose,
@@ -126,6 +140,13 @@ impl Ui {
         Ui::TrapOpen,
         Ui::TrapClose,
         Ui::BottleShatter,
+        Ui::BannerPaint,
+        Ui::BannerClear,
+        Ui::BoneMeal,
+        Ui::Sprout,
+        Ui::BookBind,
+        Ui::Fletch,
+        Ui::LuckyFind,
     ];
 
     /// The place of this sound in `ALL`, and in the names and cache.
@@ -175,6 +196,13 @@ impl Ui {
             Ui::TrapOpen => "ui_trap_open",
             Ui::TrapClose => "ui_trap_close",
             Ui::BottleShatter => "ui_bottle_shatter",
+            Ui::BannerPaint => "ui_banner_paint",
+            Ui::BannerClear => "ui_banner_clear",
+            Ui::BoneMeal => "ui_bone_meal",
+            Ui::Sprout => "ui_sprout",
+            Ui::BookBind => "ui_book_bind",
+            Ui::Fletch => "ui_fletch",
+            Ui::LuckyFind => "ui_lucky_find",
         }
     }
 
@@ -224,7 +252,7 @@ impl Ui {
             Ui::ItemPickup => pickup_chime(1.0),
             Ui::ItemPickupRise1 => pickup_chime(1.1225),
             Ui::ItemPickupRise2 => pickup_chime(1.2599),
-            Ui::ItemPickupRise3 => pickup_chime(1.4142),
+            Ui::ItemPickupRise3 => pickup_chime(std::f32::consts::SQRT_2),
             // Out of the bag: a toss and a soft landing.
             Ui::ItemDrop => vec![
                 band(0.0, 700.0, 0.8, 0.07, 0.02, 0.04),
@@ -453,6 +481,66 @@ impl Ui {
                     decay: 0.08,
                 },
             ],
+            // A brush dab: a short, soft, mid band with a little bristle texture.
+            Ui::BannerPaint => vec![
+                band(0.0, 1800.0, 0.8, 0.07, 0.01, 0.035),
+                crackle(0.0, 5, 3800.0, 3.0, 0.02, 0.005, 0.05),
+            ],
+            // A whisk across cloth, then the banner flapping once.
+            Ui::BannerClear => vec![
+                band(0.0, 2200.0, 0.6, 0.06, 0.05, 0.07),
+                band(0.12, 600.0, 0.9, 0.08, 0.006, 0.04),
+                thump(0.12, 120.0, 70.0, 0.05, 0.03),
+            ],
+            // Dry powder falling: fine, dense, soft grains and a hush, with one faint high glint.
+            Ui::BoneMeal => mix(
+                [
+                    crackle(0.0, 30, 4200.0, 2.5, 0.03, 0.004, 0.3),
+                    band(0.0, 3200.0, 0.6, 0.03, 0.04, 0.12),
+                ],
+                [bell(0.12, 2637.0, 0.025, 0.12)],
+            ),
+            // A plant springing up: a soft round pop, then a leafy rustle rising in pitch.
+            Ui::Sprout => vec![
+                thump(0.0, 260.0, 520.0, 0.06, 0.03),
+                band(0.02, 1600.0, 1.2, 0.05, 0.06, 0.06),
+                band(0.08, 3000.0, 1.0, 0.04, 0.05, 0.06),
+                crackle(0.03, 8, 5200.0, 2.5, 0.02, 0.004, 0.18),
+            ],
+            // Pages riffling shut, a leather cover pressed flat, and a low chime as the enchant takes.
+            Ui::BookBind => mix(
+                [
+                    crackle(0.0, 14, 2600.0, 1.5, 0.04, 0.006, 0.22),
+                    thump(0.24, 140.0, 80.0, 0.12, 0.04),
+                    band(0.24, 500.0, 1.0, 0.06, 0.003, 0.04),
+                ],
+                [bell(0.30, 587.0, 0.06, 0.35), bell(0.38, 880.0, 0.05, 0.45)],
+            ),
+            // A feather drawn quick through the fingers, a few turns of thread, and a tap of the shaft on the bench.
+            Ui::Fletch => vec![
+                band(0.0, 4400.0, 0.6, 0.05, 0.03, 0.05),
+                Pulses {
+                    at: 0.1,
+                    hz: 1900.0,
+                    gain: 0.025,
+                    decay: 0.008,
+                    count: 4,
+                    rate: 22.0,
+                    tail: 0.6,
+                },
+                band(0.3, 1500.0, 3.0, 0.08, 0.0005, 0.02),
+                thump(0.3, 400.0, 260.0, 0.04, 0.015),
+            ],
+            // Luck: a shimmer of tiny bells, a fast pentatonic run up, and a bright note ringing out.
+            Ui::LuckyFind => {
+                let mut parts = vec![crackle(0.0, 12, 7000.0, 4.0, 0.025, 0.01, 0.25)];
+                for (k, &hz) in [1046.5, 1174.7, 1318.5, 1568.0, 1760.0].iter().enumerate() {
+                    parts.extend(bell(k as f32 * 0.05, hz, 0.06, 0.1));
+                }
+                parts.extend(bell(0.27, 2093.0, 0.07, 0.5));
+                parts.extend(bell(0.27, 2637.0, 0.03, 0.4));
+                parts
+            }
             // An orb: one small high bell with a glassy overtone, and a breath of air.
             Ui::XpOrb => mix(
                 [band(0.0, 6000.0, 1.0, 0.012, 0.002, 0.03)],

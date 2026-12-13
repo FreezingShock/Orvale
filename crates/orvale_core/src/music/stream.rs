@@ -96,7 +96,7 @@ mod with_device {
                 }
             }
             let x = self.block[self.at];
-            if self.at % 2 == 0 {
+            if self.at.is_multiple_of(2) {
                 let goal = f32::from_bits(self.gain.load(Ordering::Relaxed));
                 self.level += (goal - self.level) * 0.0005;
             }

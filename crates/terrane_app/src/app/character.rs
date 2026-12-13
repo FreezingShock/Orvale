@@ -461,6 +461,9 @@ impl App {
         if slam && started.is_some() {
             self.character.slamming = true;
         }
+        if class == Class::Spear && started.is_some() {
+            self.own_sound(orvale_core::sound::Creature::SpearJab);
+        }
     }
 
     /// The item key of the selected hotbar stack, if it is gear (a sword's `orvale:<metal>_sword`).
@@ -3678,7 +3681,7 @@ fn group(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push('\u{2009}');
         }
         out.push(ch);
@@ -3751,13 +3754,15 @@ impl App {
         }
     }
 
-    /// Arrows the player can loose now, and which kind: the first kind in the bag. Creative has the first kind always.
+    /// Arrows the player can loose now, and which kind: the last kind in `bow::ARROWS` the bag holds (tipped first). Creative has the first kind always.
     fn arrow_loaded(&self) -> Option<&'static ArrowDef> {
         if !self.mode.mode().stocks_blocks() {
             return bow::ARROWS.first();
         }
+        // Tipped arrows go first (a player who made them means to shoot them); the plain kind is the last resort.
         bow::ARROWS
             .iter()
+            .rev()
             .find(|a| self.profile.inventory.count(a.key) > 0)
     }
 
@@ -3937,7 +3942,8 @@ impl App {
             eye[1] + dir[1] * 0.5 - 0.12,
             eye[2] + dir[2] * 0.5,
         ]);
-        let mut a = Arrow::fired(shot, damage, at, arrow.head);
+        let mut a = Arrow::fired(shot, damage, at, arrow.head)
+            .of_kind(bow::arrow_index(arrow.key).unwrap_or(0));
         if let Some(l) = look {
             a = a.leaving(l);
         }
@@ -4015,18 +4021,25 @@ impl App {
         }
         // Stuck arrows of the player's own that survived are picked up by walking over them.
         if self.mode.mode().stocks_blocks() && !self.vitals.dead {
-            let n = self.creatures.collect_arrows(self.player.body.feet);
-            if n > 0 {
+            let got = self.creatures.collect_arrow_kinds(self.player.body.feet);
+            if !got.is_empty() {
                 self.own_sound(orvale_core::sound::Creature::ArrowPickup);
-                let key = bow::FLINT_ARROW.key;
-                if self.profile.inventory.add_material(key, n).is_err() {
-                    let now = self.started.elapsed().as_secs_f32();
-                    let at = glam::Vec3::from(self.player.body.feet);
-                    self.hud.spawn(
-                        Stack::Material { key, count: n },
-                        super::frame::floor_of(&self.collision, at),
-                        now,
-                    );
+                // Each kind goes back into the bag as the kind it was loosed as.
+                for (kind, def) in bow::ARROWS.iter().enumerate() {
+                    let n = got.iter().filter(|&&k| usize::from(k) == kind).count() as u32;
+                    if n == 0 {
+                        continue;
+                    }
+                    let key = def.key;
+                    if self.profile.inventory.add_material(key, n).is_err() {
+                        let now = self.started.elapsed().as_secs_f32();
+                        let at = glam::Vec3::from(self.player.body.feet);
+                        self.hud.spawn(
+                            Stack::Material { key, count: n },
+                            super::frame::floor_of(&self.collision, at),
+                            now,
+                        );
+                    }
                 }
             }
         }
@@ -4102,6 +4115,13 @@ impl App {
             self.ambient.prewarm(&scene, 14.0, &mut ground);
         } else {
             self.ambient.update(&scene, &mut ground);
+        }
+        // A bird that took off in fright may have shed a feather where it sat (a capture lets none fall).
+        let shed = self.ambient.take_shed();
+        if self.capture.is_none() && self.mode.mode().can_interact() {
+            for at in shed {
+                self.drop_item([at[0], at[1] + 0.2, at[2]], "orvale:feather", 1);
+            }
         }
         if std::env::var("TERRANE_AMBIENT_LOG").is_ok() {
             use orvale_core::ambient_life::Kind;

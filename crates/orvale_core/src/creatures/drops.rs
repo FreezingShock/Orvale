@@ -96,6 +96,7 @@ impl Rule {
 
 pub const HIDE: &str = "orvale:hide";
 pub const ANTLER: &str = "orvale:antler";
+pub const FOX_TAIL: &str = "orvale:fox_tail";
 pub const RAW_VENISON: &str = "orvale:raw_venison";
 pub const RAW_RABBIT: &str = "orvale:raw_rabbit";
 
@@ -105,7 +106,7 @@ const DEER: &[Rule] = &[
     Rule::sometimes(ANTLER, 0.2),
     Rule::always(RAW_VENISON, 1, 3),
 ];
-const FOX: &[Rule] = &[Rule::sometimes(HIDE, 0.6)];
+const FOX: &[Rule] = &[Rule::sometimes(HIDE, 0.6), Rule::sometimes(FOX_TAIL, 0.5)];
 const HARE: &[Rule] = &[Rule::sometimes(HIDE, 0.5), Rule::always(RAW_RABBIT, 1, 2)];
 pub const ROTTING_FLESH: &str = "orvale:rotting_flesh";
 pub const TATTERED_CLOTH: &str = "orvale:tattered_cloth";

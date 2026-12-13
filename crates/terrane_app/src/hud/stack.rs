@@ -202,7 +202,8 @@ mod tests {
     fn without_a_stack_slot_the_title_sits_on_the_vitals_row() {
         let hb = hotbar720();
         let [left, _, _] = vitals(hb);
-        for p in [Placement::Beside] {
+        {
+            let p = Placement::Beside;
             assert!(stack_slot(hb, p).is_none());
             assert!((title_bottom(hb, p) - (left.top() - GAP)).abs() < 1e-4);
         }
