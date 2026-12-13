@@ -36,6 +36,15 @@ const TREE_SHARDS: usize = 16;
 const COLUMN_CACHE_SETS: usize = 2048;
 /// Surface grids kept for `TERRANE_RING_FROM_CACHE` (about 20 KB each, so about 10 MB at the cap; 2048 measured no better on `bench 7`).
 const SURFACE_CACHE_SETS: usize = 512;
+/// Exact water depths kept by world corner point for `seabed::water_depths` (about 1.6 MB of entries at the cap).
+const CORNER_DEPTH_POINTS: usize = 1 << 16;
+
+/// Whether `water_depths` reads its exact border corners through `Generator::corner_depths`
+/// (`TERRANE_WATER_DEPTH_CACHE=off` samples them every time, as before). The values are the same either way.
+fn corner_cache_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var_os("TERRANE_WATER_DEPTH_CACHE").is_some_and(|v| v == "off"))
+}
 
 /// Whether `TERRANE_RING_FROM_CACHE=1` reads a column set's outer samples from its neighbours' cached surfaces instead
 /// of sampling them again. Off by default until a PC bench. `Terrain::surface` is a pure function of the position, so
@@ -133,6 +142,9 @@ pub struct Generator {
     surfaces: Mutex<SurfaceMap>,
     /// Whether `columns` reads ring samples from `surfaces` (`TERRANE_RING_FROM_CACHE`; tests set it directly).
     pub ring_from_cache: bool,
+    /// Exact water depth (water level minus whole-block ground, 0..=255) by world corner point. Filled by level 0's
+    /// column ring, which samples exactly these points, and by `corner_depths`. Off with `TERRANE_WATER_DEPTH_CACHE=off`.
+    corners: Option<Mutex<HashMap<(i32, i32), u8>>>,
     /// Exact ground under tree candidates, split across `TREE_SHARDS` locks by position (see `tree_column`).
     tree_cols: [Mutex<HashMap<(i32, i32), Column>>; TREE_SHARDS],
     /// The world border, if the game sets one. A chunk that does not overlap it is never generated: it is air.
@@ -148,10 +160,42 @@ impl Generator {
             columns: Mutex::new(HashMap::new()),
             surfaces: Mutex::new(HashMap::new()),
             ring_from_cache: ring_from_cache_on(),
+            corners: corner_cache_on().then(|| Mutex::new(HashMap::new())),
             tree_cols: std::array::from_fn(|_| Mutex::new(HashMap::new())),
             limit: None,
             exact_near_sea: std::env::var("TERRANE_FINE_WATER").is_ok_and(|v| v == "1"),
         }
+    }
+    /// The exact water depth at each world point in `pts` (water level minus whole-block ground, 0..=255), the value
+    /// `terrain.surface` gives there. Points already known (shared chunk borders, level 0's ring) are not sampled again.
+    pub fn corner_depths(&self, pts: &[(i32, i32)]) -> Vec<u8> {
+        let exact = |(x, z): (i32, i32)| {
+            let s = self.terrain.surface(x as f32, z as f32);
+            (s.water - s.h.floor() as i32).clamp(0, 255) as u8
+        };
+        let Some(m) = &self.corners else {
+            return pts.iter().map(|&p| exact(p)).collect();
+        };
+        let mut out: Vec<Option<u8>> = {
+            let map = m.lock_cache();
+            pts.iter().map(|p| map.get(p).copied()).collect()
+        };
+        let mut fresh = Vec::new();
+        for (o, &p) in out.iter_mut().zip(pts) {
+            if o.is_none() {
+                let d = exact(p);
+                *o = Some(d);
+                fresh.push((p, d));
+            }
+        }
+        if !fresh.is_empty() {
+            let mut map = m.lock_cache();
+            if map.len() > CORNER_DEPTH_POINTS {
+                map.clear();
+            }
+            map.extend(fresh);
+        }
+        out.into_iter().map(|d| d.unwrap_or(0)).collect()
     }
     /// Whether `pos` lies wholly past the world border, so it is not generated and reads as air.
     pub fn outside(&self, pos: ChunkPos) -> bool {
@@ -204,6 +248,26 @@ impl Generator {
         for k in 0..n {
             for i in 0..n {
                 hs[i + k * n] = sample(cx * cs + i as i32 - 1, cz * cs + k as i32 - 1);
+            }
+        }
+        // Level 0's ring samples sit on whole block points, the same points as the border corners of this chunk's water
+        // grid, so their depths are kept for `corner_depths` instead of being sampled again.
+        if lod == 0 {
+            if let Some(m) = &self.corners {
+                let mut map = m.lock_cache();
+                if map.len() > CORNER_DEPTH_POINTS {
+                    map.clear();
+                }
+                for k in 0..n {
+                    for i in 0..n {
+                        if (1..=CS).contains(&i) && (1..=CS).contains(&k) {
+                            continue;
+                        }
+                        let s = hs[i + k * n];
+                        let d = (s.water - s.h.floor() as i32).clamp(0, 255) as u8;
+                        map.insert((cx * cs + i as i32 - 1, cz * cs + k as i32 - 1), d);
+                    }
+                }
             }
         }
         if self.ring_from_cache {
