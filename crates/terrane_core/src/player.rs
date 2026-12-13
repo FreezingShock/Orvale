@@ -81,8 +81,8 @@ pub const HARD_LANDING_TIME: f32 = 0.18;
 
 // ---- Slide ----
 
-/// Ground speed needed to start a slide, as a fraction of the sprint speed. Below the walking speed, so a
-/// slide starts from a walk as well as a run.
+/// Ground speed needed to start a slide, as a fraction of the sprint speed. A slide also needs a sprint, so
+/// crouching at a walk only crouches.
 pub const SLIDE_START: f32 = 0.6;
 /// Crouching (crouch held, not sliding) walks at this fraction of the walking speed.
 pub const CROUCH_FACTOR: f32 = 0.4;
@@ -176,7 +176,7 @@ pub struct Input {
     pub sneak: bool,
     /// Held. Walks faster, flies faster. Walking fast needs stamina.
     pub sprint: bool,
-    /// Held. On ground while running fast it starts a slide; the slide lasts while it is held.
+    /// Held. On ground while sprinting it starts a slide; the slide lasts while it is held.
     pub crouch: bool,
     /// Held. Flying much faster (`FLY_BOOST`).
     pub boost: bool,
@@ -453,6 +453,7 @@ impl Player {
             && crouch_pressed
             && was_grounded
             && self.slide_cool <= 0.0
+            && self.sprinting
             && speed_now > SLIDE_START * SPRINT_SPEED * mult
         {
             self.sliding = true;
@@ -1802,7 +1803,7 @@ mod tests {
         assert!(p.ground_speed() > SPRINT_SPEED * 1.2);
         run(&mut p, &mut w, slide, 2.0);
         assert!(!p.sliding, "the slide never ended");
-        // A walk starts one too.
+        // A walk does not: crouching at walking speed only crouches.
         let mut q = walk(0.5, 10.0, 0.5);
         run(&mut q, &mut w, forward(1.0, 0.0), 0.6);
         q.step(
@@ -1813,7 +1814,7 @@ mod tests {
             },
             DT,
         );
-        assert!(q.sliding);
+        assert!(!q.sliding && q.crouching);
         // Standing still, crouch is a slow low walk instead.
         let mut r = walk(0.5, 10.0, 0.5);
         run(&mut r, &mut w, Input::default(), 0.3);

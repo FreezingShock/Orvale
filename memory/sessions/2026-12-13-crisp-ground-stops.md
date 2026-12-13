@@ -2,6 +2,7 @@
 
 ## Made
 - `Input::crisp_stop` (default on) and `GROUND_STOP_ACCEL = 100` in `terrane_core/src/player.rs`: with no direction held on the ground the body brakes at 100 b/s² instead of 40. Option "Crisp stops" (Controls > Movement, `crisp_stop` in settings) turns the old stop back on.
+- Slide now starts only from a sprint (Nate, 13 Dec); crouching at a walk just crouches.
 - Air (8 b/s²), slide (friction 6) and fly momentum untouched.
 - Tests: `a_crisp_stop_is_nearly_instant_on_the_ground`, `a_crisp_stop_keeps_air_momentum`, `measure_stops` (prints CSV), settings round trip.
 - Chart: /mnt/project-files/movement/stop_before_after.png (simulated stepper trace, not a render).
