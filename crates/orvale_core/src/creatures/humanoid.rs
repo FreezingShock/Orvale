@@ -222,6 +222,49 @@ fn bone(x: i16, y: i16, z: i16) -> [u8; 3] {
     }
 }
 
+/// A skeleton's bow string and nocked arrow, in its rig's cells (drawn with the left arm's joint): the string runs
+/// from the tips (row 6, z = +-5) to the nock, which comes back toward the shoulder (+y) as `pull` goes 0 to 1, as the
+/// player's does through the same stages. With `nocked` an arrow lies from the nock forward past the bow, its head
+/// at the belly. The rig itself has no string, so the draw is always this one.
+pub fn skeleton_string(pull: f32, nocked: bool) -> Vec<crate::item_look::Piece> {
+    let pull = pull.clamp(0.0, 1.0);
+    let nock = 6.0 + 4.5 * pull;
+    let cell = |at: [f32; 3], rgb: [u8; 3], w: f32| crate::item_look::Piece {
+        min: [at[0] + 0.5 - w, at[1], at[2] + 0.5 - w],
+        max: [at[0] + 0.5 + w, at[1] + 1.0, at[2] + 0.5 + w],
+        rgb,
+        glow: false,
+    };
+    let mut out = Vec::new();
+    for side in [-1.0_f32, 1.0] {
+        for i in 0..=8 {
+            let t = i as f32 / 8.0;
+            let z = side * 4.5 * (1.0 - t);
+            let y = 6.0 + (nock - 6.0) * t;
+            out.push(cell([4.0, y.floor(), z.floor()], STRING, 0.3));
+        }
+    }
+    if nocked {
+        // Shaft from the nock down past the belly (y = 3), the head one cell beyond, fletching at the nock.
+        let mut y = nock;
+        while y > 2.0 {
+            out.push(cell(
+                [4.0, y.floor(), 0.0],
+                crate::bow::OAK_BOW.look.wood,
+                0.3,
+            ));
+            y -= 1.0;
+        }
+        out.push(cell([4.0, 1.0, 0.0], crate::bow::FLINT_ARROW.head, 0.3));
+        out.push(cell(
+            [4.0, nock.floor() - 1.0, 0.0],
+            [0xD8, 0x5E, 0x50],
+            0.4,
+        ));
+    }
+    out
+}
+
 /// A skeleton, about 1.95 blocks tall, with its bow.
 pub fn skeleton() -> Rig {
     // Legs: one voxel thin, with a knee knob and a foot.
@@ -289,12 +332,6 @@ pub fn skeleton() -> Rig {
             z,
             if z.abs() == 5 { BOW_DARK } else { BOW },
         );
-        if z.abs() <= 4 && z.abs() >= 1 {
-            // The string runs straight between the tips, on the hand's row.
-            if belly > 0 {
-                push(&mut left, 4, 6, z, STRING);
-            }
-        }
     }
     let parts = vec![
         Part {

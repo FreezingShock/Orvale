@@ -33,10 +33,11 @@ const DETOUR: f32 = 1.2;
 const BOW_NOTICE: f32 = 20.0;
 const KEEP_NEAR: f32 = 6.0;
 const KEEP_FAR: f32 = 10.0;
-/// Seconds to draw the bow, and between shots (plus a random share of `RELOAD_SPREAD`).
-pub(super) const DRAW: f32 = 0.9;
-/// The glint that warns of a shot comes this long before the arrow leaves.
-const NOCK: f32 = 0.35;
+/// Seconds to draw the bow: the same oak bow as the player's, through the same stages, to its `skeleton_stage`, then a
+/// short hold at that draw before the release (so a player can see it coming and dodge).
+pub(super) const DRAW: f32 =
+    crate::bow::OAK_BOW.stages[crate::bow::OAK_BOW.skeleton_stage].at + HOLD;
+const HOLD: f32 = 0.25;
 const RELOAD: f32 = 1.9;
 const RELOAD_SPREAD: f32 = 0.8;
 /// Height of the bow above the feet, where the arrow leaves.
@@ -200,7 +201,9 @@ fn skeleton(
             if seen && c.reload <= 0.0 {
                 let before = c.draw;
                 c.draw += dt;
-                if before < DRAW - NOCK && c.draw >= DRAW - NOCK {
+                // A glint at each stage the draw passes, as the player's bow gives.
+                let stages = &crate::bow::OAK_BOW.stages[..=crate::bow::OAK_BOW.skeleton_stage];
+                if stages.iter().any(|st| before < st.at && c.draw >= st.at) {
                     events.push(Event::Nock { at: bow });
                 }
                 if c.draw >= DRAW {
