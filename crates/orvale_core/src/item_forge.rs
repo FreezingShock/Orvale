@@ -461,31 +461,27 @@ pub fn bow_loosed(look: &crate::bow::BowLook, head: [u8; 3], pull: f32, slide: f
 /// The string from each tip to the nock at `nock` (cells along x).
 fn string_at(look: &crate::bow::BowLook, nock: f32) -> Vec<Piece> {
     let (_, c) = bow_raw(look);
-    let mut seen = std::collections::HashSet::new();
+    // A thin cord, not whole voxels: whole voxels made a pale staircase that filled the first-person view at full
+    // draw. Each half runs from a tip, (13, 15) or (13, 0), to the nock at (nock, 7.5) as short thin boxes along the
+    // true line, a third of a voxel thick.
+    const HALF: f32 = 0.16;
+    const STEPS: usize = 14;
     let mut out = Vec::new();
-    let mut put = |at: [i32; 3], rgb: Rgb, out: &mut Vec<Piece>| {
-        if seen.insert(at) {
-            out.push(shifted(
-                vox_piece(&Vox {
-                    at,
-                    rgb,
-                    glow: false,
-                }),
-                c,
-            ));
-        }
-    };
-    // From each tip (13, 15) and (13, 0) to the nock at (nock, 7.5): sample finely and snap to the grid.
-    for tip_y in [15.0_f32, 0.0] {
-        for i in 0..=40 {
-            let t = i as f32 / 40.0;
-            let x = 13.0 + (nock - 13.0) * t;
-            let y = tip_y + (7.5 - tip_y) * t;
-            put(
-                [x.round() as i32, y.floor() as i32, 0],
-                look.string,
-                &mut out,
-            );
+    for tip_y in [15.5_f32, 0.5] {
+        let (x0, y0, x1, y1) = (13.5, tip_y, nock + 0.5, 8.0);
+        for i in 0..STEPS {
+            let t0 = i as f32 / STEPS as f32;
+            let t1 = (i + 1) as f32 / STEPS as f32;
+            let (ax, ay) = (x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0);
+            let (bx, by) = (x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1);
+            let lo = [ax.min(bx) - HALF, ay.min(by) - HALF, 0.5 - HALF];
+            let hi = [ax.max(bx) + HALF, ay.max(by) + HALF, 0.5 + HALF];
+            out.push(Piece {
+                min: [lo[0] * CELL - c[0], lo[1] * CELL - c[1], lo[2] * CELL - c[2]],
+                max: [hi[0] * CELL - c[0], hi[1] * CELL - c[1], hi[2] * CELL - c[2]],
+                rgb: look.string,
+                glow: false,
+            });
         }
     }
     out
@@ -519,6 +515,15 @@ fn arrow_at(look: &crate::bow::BowLook, head: [u8; 3], nock: f32, slide: f32) ->
             );
             p.min[0] -= slide * CELL;
             p.max[0] -= slide * CELL;
+            // Thinner than a whole voxel across the shaft (the fletching a little less so): close to the eye in first
+            // person whole voxels read as a big block.
+            let keep = if ch == b'W' { 0.6 } else { 0.45 };
+            for i in [1, 2] {
+                let mid = (p.min[i] + p.max[i]) * 0.5;
+                let half = (p.max[i] - p.min[i]) * 0.5 * keep;
+                p.min[i] = mid - half;
+                p.max[i] = mid + half;
+            }
             out.push(p);
         }
     }

@@ -2650,6 +2650,26 @@ impl App {
             let _ = full;
             return;
         }
+        if base == "mob_bow_stuck_close" {
+            // Proof that arrows stay in a body: one zombie close up, side-on, with three arrows in it (the same
+            // `stick_in` a hit uses), their shafts and fletching standing out of its side.
+            let feet = floor_of(&self.collision, eye + fwd * 3.2);
+            if let Some(id) = self
+                .creatures
+                .summon(Kind::Zombie, feet.to_array(), Fleece::Cream)
+            {
+                self.creatures
+                    .pose_hostile_for_capture(id, facing(std::f32::consts::FRAC_PI_2), false, 0.0, 0.0);
+                for (d, lift, side) in [
+                    (right + fwd * 0.3, 0.7_f32, 0.15_f32),
+                    (right - Vec3::Y * 0.2, 0.5, -0.12),
+                    (right + fwd * 0.5 - Vec3::Y * 0.35, 0.85, 0.0),
+                ] {
+                    self.creatures.arrow_in_creature_for_capture(id, d.normalize().to_array(), lift, side);
+                }
+            }
+            return;
+        }
         if base == "mob_bow_stuck" {
             // Arrows that struck: three in a zombie's body (they ride with it until it dies), one in a skeleton, and two
             // fallen ones standing in the ground to be picked up.
