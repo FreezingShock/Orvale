@@ -340,13 +340,15 @@ fn sky_fog(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     if (look_on(LOOK_HAZE)) {
         // Aerial depth (LOOK_HAZE): a little more haze over distance, warm and light-filled toward the sun, cooler and
         // bluer away from it. Still the sky's own colour family, so far hills keep reading as silhouettes.
-        let day = daylight() * (1.0 - overcast() * 0.7);
+        // A morning fog bank (g.wx2.z) is haze of its own: the aerial haze steps back so the two never stack into white.
+        let bank = 1.0 - 0.8 * clamp(g.wx2.z, 0.0, 1.0);
+        let day = daylight() * (1.0 - overcast() * 0.7) * bank;
         let sunward = max(dot(v / dist, g.sky_sun.xyz), 0.0);
         let glow = pow(sunward, 6.0) * (0.07 + 0.18 * low_light()) + pow(sunward, 32.0) * 0.12;
         fogc = fogc + light_color() * glow * day;
         fogc = mix(fogc, fogc * vec3<f32>(0.90, 0.96, 1.08), (1.0 - sunward) * 0.35 * day);
         let extra = 1.0 - exp(-pow(dist * FOG_DENSITY * 0.30 * g.tint.w, 1.6));
-        amount = 1.0 - (1.0 - amount) * (1.0 - extra * (0.6 + 0.4 * day));
+        amount = 1.0 - (1.0 - amount) * (1.0 - extra * (0.6 + 0.4 * day) * bank);
     }
     var fogged = mix(lit, fogc, amount);
     // Morning fog banks (weather.rs `fog`): a few steps along the ray through low, patchy cloud-of-mist.
