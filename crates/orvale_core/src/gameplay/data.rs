@@ -1185,15 +1185,31 @@ pub const ITEMS: &[ItemDef] = &[
         reforge_cost: &[],
         effects: &[],
     },
-    // Basic armour, one tier. Awaiting Nate's numbers: no stats yet, so no effects, and no recipe.
-    armour("orvale:wood_helmet", "Wood Helmet", Armour::Helmet),
+    // Wood armour, the first set: logs bound with sap. Its stats are by set tier in `stats.rs`.
+    armour(
+        "orvale:wood_helmet",
+        "Wood Helmet",
+        Armour::Helmet,
+        &[(ANY_LOG, 5), ("orvale:sap", 2)],
+    ),
     armour(
         "orvale:wood_chestplate",
         "Wood Chestplate",
         Armour::Chestplate,
+        &[(ANY_LOG, 9), ("orvale:sap", 3)],
     ),
-    armour("orvale:wood_leggings", "Wood Leggings", Armour::Leggings),
-    armour("orvale:wood_boots", "Wood Boots", Armour::Boots),
+    armour(
+        "orvale:wood_leggings",
+        "Wood Leggings",
+        Armour::Leggings,
+        &[(ANY_LOG, 7), ("orvale:sap", 3)],
+    ),
+    armour(
+        "orvale:wood_boots",
+        "Wood Boots",
+        Armour::Boots,
+        &[(ANY_LOG, 4), ("orvale:sap", 2)],
+    ),
     // Equipment: three tiers per slot (stats and lore in `gameplay/equipment.rs`). The Hearth Cloak above is the
     // first cloak.
     trinket(
@@ -1564,14 +1580,19 @@ const fn talisman(
 }
 
 /// A basic piece of armour: one tier, no stats, no recipe yet.
-const fn armour(key: &'static str, name: &'static str, piece: Armour) -> ItemDef {
+const fn armour(
+    key: &'static str,
+    name: &'static str,
+    piece: Armour,
+    recipe: &'static [Cost],
+) -> ItemDef {
     ItemDef {
         key,
         name,
         layer: Layer::Armour(piece),
         tier: 1,
         power: 0.0,
-        recipe: &[],
+        recipe,
         reforge_cost: &[],
         effects: &[],
     }

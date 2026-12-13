@@ -287,14 +287,7 @@ mod tests {
 
     /// Items that nothing gives yet (audit of 13 Dec, `docs/audits/RECIPE_GAPS_2026-12-13.md`). Fill one, then delete
     /// its line here: the test below fails when a listed item turns out to have a source.
-    const KNOWN_NO_SOURCE: &[&str] = &[
-        "orvale:honeycomb",
-        "orvale:ember",
-        "orvale:wood_helmet",
-        "orvale:wood_chestplate",
-        "orvale:wood_leggings",
-        "orvale:wood_boots",
-    ];
+    const KNOWN_NO_SOURCE: &[&str] = &["orvale:honeycomb", "orvale:ember"];
 
     fn has_source(key: &str) -> bool {
         use crate::gameplay::recipe::Makes;

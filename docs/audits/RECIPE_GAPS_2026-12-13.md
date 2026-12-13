@@ -11,9 +11,12 @@ Not run in the game. Items other threads own were checked but not changed.
 |---|---|---|
 | Honeycomb | Farming collection says "Cut from the hives", quest "Gather 12 honeycomb" exists, but no hive block or drop does. The quest cannot be finished. | PR #1290 adds a Skep family; check it ships a hive. Otherwise ask Nate. |
 | Ember | Collection says "A rare drop"; no creature table gives it. | Bestiary drops thread. |
-| Wood Helmet, Chestplate, Leggings, Boots | `data.rs` comment: "awaiting Nate's numbers": no stats and no recipe. | Nate: stats, then a log-and-sap recipe. |
 
 ## Fixed here
+
+Wood armour had stats (+5 Health, +2 Defense per piece, plus a 2/4-piece set bonus, all in `stats.rs`) but no recipe; the
+`data.rs` comment was stale. Recipes added from any log and sap: helmet 5+2, chestplate 9+3, leggings 7+3, boots 4+2.
+PR #1290 (Skep talismans) gives honeycomb no source, so it stays listed.
 
 Source text was missing (the Hearthbook showed no "where from" line) for Water Bucket, Experience Bottle, Redspark Dust and
 Enchanted Book. Added to `hub::recipes::source`. New test `every_item_has_a_source_but_the_known_gaps` fails for any
