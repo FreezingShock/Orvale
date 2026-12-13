@@ -1340,7 +1340,12 @@ impl Terrain {
                 Biome::Highland => Block::Gravel,
                 _ => Block::Dirt,
             }
-        } else if slope >= if biome == Biome::Desert { DESERT_CLIFF_SLOPE } else { CLIFF_SLOPE }
+        } else if slope
+            >= if biome == Biome::Desert {
+                DESERT_CLIFF_SLOPE
+            } else {
+                CLIFF_SLOPE
+            }
             && !(biome == Biome::Snow && slope < 5 && above > 30)
         {
             // A steep bank is stone at the shore, and stone or dark stone further up. Snow holds on the
