@@ -61,6 +61,32 @@ pub enum Event {
     TrapClose,
     /// An XP bottle breaks.
     BottleShatter,
+    /// Painting a glyph cell on a banner: a soft brush dab on cloth.
+    BannerPaint,
+    /// Clearing a banner: a cloth whisk and a flap.
+    BannerClear,
+    /// Bone meal sprinkled: a dry, dusty scatter with a faint sparkle.
+    BoneMeal,
+    /// A crop grows a stage or a flower springs up: a small green pop and a rising leafy rustle.
+    Sprout,
+    /// An enchant bound to a book: pages riffling shut, a leather press, and a low two-note chime.
+    BookBind,
+    /// Arrows fletched: a feather swish, a quick thread wrap and a shaft tap.
+    Fletch,
+    /// A LUCKY FIND toast: a bright sparkle and a quick rising run that lands on a ringing note.
+    LuckyFind,
+}
+
+/// The sound of crafting `recipe`: fletching for arrows, the slot click for everything else.
+pub fn craft_event(recipe: &crate::gameplay::recipe::Recipe) -> Event {
+    match recipe.makes {
+        crate::gameplay::recipe::Makes::Items { key, .. }
+            if crate::bow::arrow_def(key).is_some() =>
+        {
+            Event::Fletch
+        }
+        _ => Event::SlotClick,
+    }
 }
 
 /// The sound an event makes.
@@ -104,5 +130,33 @@ pub fn sound_for(event: Event) -> Sound {
         Event::TrapOpen => Ui::TrapOpen,
         Event::TrapClose => Ui::TrapClose,
         Event::BottleShatter => Ui::BottleShatter,
+        Event::BannerPaint => Ui::BannerPaint,
+        Event::BannerClear => Ui::BannerClear,
+        Event::BoneMeal => Ui::BoneMeal,
+        Event::Sprout => Ui::Sprout,
+        Event::BookBind => Ui::BookBind,
+        Event::Fletch => Ui::Fletch,
+        Event::LuckyFind => Ui::LuckyFind,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gameplay::recipe::{all, Makes};
+
+    #[test]
+    fn crafting_arrows_fletches_and_other_crafts_click() {
+        let recipes = all();
+        let arrow = recipes
+            .iter()
+            .find(|r| matches!(r.makes, Makes::Items { key, .. } if crate::bow::arrow_def(key).is_some()))
+            .expect("an arrow recipe");
+        assert_eq!(craft_event(arrow), Event::Fletch);
+        let other = recipes
+            .iter()
+            .find(|r| matches!(r.makes, Makes::Gear(_)))
+            .expect("a gear recipe");
+        assert_eq!(craft_event(other), Event::SlotClick);
+    }
 }

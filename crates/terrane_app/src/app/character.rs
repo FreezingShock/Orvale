@@ -461,6 +461,9 @@ impl App {
         if slam && started.is_some() {
             self.character.slamming = true;
         }
+        if class == Class::Spear && started.is_some() {
+            self.own_sound(orvale_core::sound::Creature::SpearJab);
+        }
     }
 
     /// The item key of the selected hotbar stack, if it is gear (a sword's `orvale:<metal>_sword`).
