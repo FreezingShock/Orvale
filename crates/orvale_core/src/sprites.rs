@@ -1631,6 +1631,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The banners: every colour and state, a sprite per cell.
+    .chain(
+        crate::banners::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     // The signs: every wood and state.
     .chain(
         crate::signs::sprites()
@@ -1837,9 +1848,10 @@ mod tests {
         let beds = crate::blocks::BEDS.len() * terrane_core::bed::Bed::COUNT;
         let trapdoors = crate::blocks::TRAPDOORS.len() * 16; // 16 states a wood (`trapdoors::sprites`)
         let signs = crate::blocks::SIGNS.len() * 8;
+        let banners = crate::blocks::BANNERS.len() * 16; // 8 states a colour, a sprite per cell
         assert_eq!(
             all.len(),
-            275 + 16 + 9 + 9 + 135 + 2 + 2 + 1 + 16 + beds + trapdoors + signs
+            275 + 16 + 9 + 9 + 135 + 2 + 2 + 1 + 16 + beds + trapdoors + signs + banners
         );
     }
 

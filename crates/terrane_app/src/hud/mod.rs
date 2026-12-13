@@ -360,6 +360,15 @@ pub struct Hud {
     /// Pack is open on. The app ticks, saves and loads the map; the block menu draws and edits it.
     pub containers: orvale_core::containers::Containers,
     pub container_at: Option<orvale_core::containers::Pos>,
+    /// Every painted banner (`orvale_core::banner_designs`), by its lower cell; the app loads and saves the map. The
+    /// banner whose menu the Pack is open on: its lower cell and its block as it stands (the cloth colour).
+    pub banner_designs: orvale_core::banner_designs::Designs,
+    pub banner_at: Option<([i32; 3], BlockId)>,
+    /// A cloth colour picked in the banner menu, for the app to send to the world: the banner's lower cell and the
+    /// colour (`dyes::COLOURS` order).
+    pub banner_recolour: Option<([i32; 3], usize)>,
+    /// The ink the banner menu paints a new glyph in (`banner_designs::INKS`), kept between banners.
+    pub banner_ink: Option<usize>,
     /// Which way each chest opened this session faces (`models::chest_quarter`), read from its block when it was used:
     /// the lid is drawn turned to match.
     pub chest_facing: std::collections::HashMap<[i32; 3], u8>,
@@ -734,6 +743,7 @@ impl Hud {
     pub fn use_block(&mut self, id: BlockId, cell: [i32; 3]) -> Option<Option<bool>> {
         use orvale_core::containers::{Container, Kind};
         use orvale_core::gameplay::station::Station;
+        self.banner_at = None;
         if let Some(kind) = Kind::of_block(id) {
             // A chest or furnace opens its own contents, made empty the first time it is opened.
             let c = self
@@ -777,6 +787,16 @@ impl Hud {
             self.open_station_face()
         };
         Some(opened)
+    }
+
+    /// A right-click on a banner (`lower` is its lower cell): opens the banner menu in the Pack's shared well. Returns
+    /// what `use_block` returns when it opens.
+    pub fn open_banner(&mut self, id: BlockId, lower: [i32; 3]) -> Option<bool> {
+        self.station = None;
+        self.container_at = None;
+        self.banner_at = Some((lower, id));
+        self.cues.push(orvale_core::sound::Event::TableOpen);
+        self.open_station_face()
     }
 
     /// Counts down a chest's peek and opens its panel when it ends. Returns the chest whose lid should be up now (the

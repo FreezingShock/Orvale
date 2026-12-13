@@ -502,6 +502,13 @@ fn well_info(hud: &Hud) -> (&'static str, fn(&Painter, Pos2, f32), &'static str)
             ),
         };
     }
+    if hud.station_shown && hud.banner_at.is_some() {
+        return (
+            "Banner",
+            super::icons::spark,
+            "&7Paint any &eglyph &7in any &ecolour&7, and dye the cloth.",
+        );
+    }
     match (hud.station_shown, hud.station) {
         (true, Some(st)) => (
             st.title(),
