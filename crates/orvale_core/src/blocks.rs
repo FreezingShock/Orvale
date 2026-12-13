@@ -924,6 +924,7 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + POLISH_SLABS.len() * 2
     + WALLS.len() // the stone walls
     + CACTUS_DEFS.len() // the cactus
+    + CANE_DEFS.len() // the sugarcane
     + FLOWER_DEFS.len() // the flowers that are their own block
     + CARPET_DEFS.len(); // the wool carpets, last of all
 
@@ -1212,6 +1213,12 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         c += 1;
     }
+    let mut sc = 0;
+    while sc < CANE_DEFS.len() {
+        out[at] = CANE_DEFS[sc];
+        at += 1;
+        sc += 1;
+    }
     let mut f = 0;
     while f < FLOWER_DEFS.len() {
         out[at] = FLOWER_DEFS[f];
@@ -1274,6 +1281,15 @@ pub const CACTUS_DEFS: [BlockDef; 1] = [BlockDef {
     shape: Shape::Model,
     solid: false,
     ..BlockDef::cube("cactus", [74, 140, 82], 0.4, Material::Plant)
+}];
+
+/// The sugarcane (13 Dec 2026), after the cactus so no id above moves. A model of slim stalks a block tall
+/// (`sugarcane`) that grows on shores (`terrane_core::reeds`) and is placed on sand, dirt or grass beside water. A plant
+/// by material: it breaks by hand in under a second, and it drops itself.
+pub const CANE_DEFS: [BlockDef; 1] = [BlockDef {
+    shape: Shape::Model,
+    solid: false,
+    ..BlockDef::cube("sugarcane", [130, 190, 98], 0.3, Material::Plant)
 }];
 
 /// The dressed stones (Nate, 13 Dec 2026): the three polished rocks and stone bricks. They come before the walls, so no
@@ -1638,6 +1654,7 @@ mod tests {
             - POLISH_SLABS.len() * 2
             - WALLS.len()
             - CACTUS_DEFS.len()
+            - CANE_DEFS.len()
             - FLOWER_DEFS.len()
             - CARPET_DEFS.len();
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
@@ -1649,7 +1666,7 @@ mod tests {
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + FLOWER_DEFS.len() + CARPET_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + CARPET_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2
