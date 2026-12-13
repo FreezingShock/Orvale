@@ -385,4 +385,25 @@ mod tests {
         assert_eq!((info.lo, info.hi), (0, SHAVED_TOP));
         assert!(is_tilled(wet) && !is_tilled(blocks::REGISTRY.id_of("dirt").unwrap()));
     }
+
+    #[test]
+    fn bloom_is_deterministic_and_stays_within_reach() {
+        let a = bloom([5, 60, -9], 7, 99);
+        assert_eq!(a, bloom([5, 60, -9], 7, 99), "same inputs, same patch");
+        assert_eq!(a.len(), BLOOM_TRIES);
+        let names: Vec<_> = bloom_flowers().collect();
+        for ([dx, dz], n) in &a {
+            assert!(dx.abs() <= BLOOM_REACH && dz.abs() <= BLOOM_REACH);
+            assert!(names.contains(n), "{n} is a bloomable flower");
+        }
+    }
+
+    #[test]
+    fn bloom_varies_with_tick_and_only_grass_blooms() {
+        let all: std::collections::HashSet<_> =
+            (0..40).map(|t| format!("{:?}", bloom([0, 50, 0], t, 1))).collect();
+        assert!(all.len() > 1, "different ticks give different patches");
+        assert!(blooms_on("grass") && blooms_on("pine_grass"));
+        assert!(!blooms_on("sand") && !blooms_on("stone"));
+    }
 }
