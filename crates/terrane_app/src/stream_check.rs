@@ -120,6 +120,18 @@ const SCENARIOS: &[Scenario] = &[
         },
         still: 25.0,
     },
+    // Diving from high above (the view settled up there) down to the ground: the finer rings must come in on the way.
+    Scenario {
+        name: "flydown",
+        settle_first: true,
+        lift: 300.0,
+        moves: Move::Line {
+            dir: [0.0, -1.0, 0.0],
+            speed: 34.0,
+            secs: 8.5,
+        },
+        still: 25.0,
+    },
     // A teleport far away.
     Scenario {
         name: "teleport",
@@ -166,6 +178,8 @@ struct Screen {
     stats: Option<crate::worker::WorldStats>,
     drops: u32,
     meshes: u32,
+    /// Meshes of chunks already on screen (a remesh: new walls, new leaf cards, a level swap of a neighbour).
+    remeshes: u32,
     /// Drops of chunks the harness's own selection still wants (with the world thread's hysteresis).
     wanted_drops: u32,
 }
@@ -296,6 +310,8 @@ struct PhaseLog {
     drops: u32,
     wanted_drops: u32,
     meshes: u32,
+    /// Meshes of chunks already on screen (a remesh: new walls, new leaf cards, a level swap of a neighbour).
+    remeshes: u32,
     world_holes: u32,
 }
 
@@ -422,6 +438,9 @@ impl<'a> Run<'a> {
                 Msg::Pending(b) => self.screen.pool.set_pending(b),
                 Msg::Mesh(p, verts, ranges, _extra, lamps) => {
                     self.screen.meshes += 1;
+                    if self.screen.present.contains(&p) {
+                        self.screen.remeshes += 1;
+                    }
                     self.screen.present.insert(p);
                     self.screen.pool.insert(
                         self.device,
@@ -916,7 +935,7 @@ fn summarize(name: &str, phase: &str, log: &PhaseLog) -> String {
     let fmax = f.last().copied().unwrap_or(0.0);
     let last = log.checks.last().copied().unwrap_or_default();
     format!(
-        "{name:9} {phase:6} holes mean {:5.2}% max {:5.1}% (hidden {:4.1}% bounds {:4.1}%) clear {:5.1}s{} | lag mean {:5.2}% (bounds {:4.1}%) max {:5.1}% clear {:5.1}s{} | end holes {} lag {} hidden {} | drops {} wanted-drops {} world-holes {} meshes {} | recv p99 {:.1} ms max {:.1} ms | front holes {:5.2}% lag {:5.2}%",
+        "{name:9} {phase:6} holes mean {:5.2}% max {:5.1}% (hidden {:4.1}% bounds {:4.1}%) clear {:5.1}s{} | lag mean {:5.2}% (bounds {:4.1}%) max {:5.1}% clear {:5.1}s{} | end holes {} lag {} hidden {} | drops {} wanted-drops {} world-holes {} meshes {} (remeshes {}) | recv p99 {:.1} ms max {:.1} ms | front holes {:5.2}% lag {:5.2}%",
         mean(&hole),
         max(&hole),
         mean(&|c| pct(c.hidden_holes, c.samples)),
@@ -935,6 +954,7 @@ fn summarize(name: &str, phase: &str, log: &PhaseLog) -> String {
         log.wanted_drops,
         log.world_holes,
         log.meshes,
+        log.remeshes,
         p99,
         fmax,
         front_hole,
@@ -997,6 +1017,7 @@ pub fn main(seed: u64, list: &str, view: (i32, u8), leaf: u8) -> i32 {
                 stats: None,
                 drops: 0,
                 meshes: 0,
+                remeshes: 0,
                 wanted_drops: 0,
             },
             gen: terrane_core::gen::Generator::new(plan.clone()),
@@ -1119,6 +1140,7 @@ fn run_phase(
     let mut log = PhaseLog::default();
     let begin = Instant::now();
     let (drops0, wanted0, meshes0) = (run.screen.drops, run.screen.wanted_drops, run.screen.meshes);
+    let remeshes0 = run.screen.remeshes;
     let world_holes0 = run.screen.stats.map_or(0, |s| s.holes);
     let origin = *cam;
     let mut next_check = 0.0f32;
@@ -1225,6 +1247,7 @@ fn run_phase(
     log.drops = run.screen.drops - drops0;
     log.wanted_drops = run.screen.wanted_drops - wanted0;
     log.meshes = run.screen.meshes - meshes0;
+    log.remeshes = run.screen.remeshes - remeshes0;
     log.world_holes = run.screen.stats.map_or(0, |s| s.holes) - world_holes0;
     log
 }
