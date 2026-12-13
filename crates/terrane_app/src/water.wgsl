@@ -58,7 +58,7 @@ fn dither_t(frag: vec4<f32>) -> f32 {
 // bed's own position, for the caustics and its shadow. On the low path (no copy) both are 1x1 stand-ins and the
 // surface blends over the world as a tinted sheet.
 struct Water {
-    // x: the wave clock in seconds. y: 1 on the high path. z: the underwater shafts' strength. w: unused.
+    // x: the wave clock in seconds. y: 1 on the high path. z: the underwater shafts' strength. w: 1 for the current streaks (0 = the old white flecks, TERRANE_WATER_STREAKS=off).
     t: vec4<f32>,
     // The inverse of view_proj, to turn a depth-buffer pixel back into a world position.
     inv_vp: mat4x4<f32>,
@@ -441,10 +441,32 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     // Flecks of foam riding the current, on the texel grid, so a river reads as moving from any distance.
     // They thin out with the current's strength (fewer of them, never slower), so they fade into still water.
     var fleck = 0.0;
-    if (fs > 0.01) {
+    var streak_w = 0.0;
+    if (fs > 0.01 && wat.t.w < 0.5) {
         let fq = floor(drift * 8.0);
         let fh = hash3(vec3<f32>(fq, 11.0));
         fleck = step(1.0 - 0.025 * fs, fh) * 0.7 * (1.0 - smoothstep(24.0, 60.0, surf_d));
+    }
+    if (fs > 0.01 && wat.t.w > 0.5) {
+        // Current streaks: thin lanes along the flow, each a short lighter-water dash that slides downstream, with a
+        // soft tail. Lanes are an eighth of a block wide and snapped to the texel grid along the flow; each has its
+        // own speed, length, phase and a slow sideways sway, so the river never reads as one scrolling sheet. They
+        // thin out with the current's strength and with distance, and never exist where the current is 0.
+        let perp = vec2<f32>(-fdir.y, fdir.x);
+        let base = in.world.xz;
+        let across = dot(base, perp);
+        let lane_f = floor((across + 0.12 * sin(dot(base, fdir) * 0.35 + t * 0.4)) * 8.0);
+        let lh = hash3(vec3<f32>(lane_f, floor(dot(base, fdir) / 11.0), 17.0));
+        let lh2 = hash3(vec3<f32>(lane_f, 5.0, 29.0));
+        let speed = FLOW_SPEED * (0.75 + 0.6 * lh2) * (0.55 + 0.45 * fs);
+        let along = floor(dot(base, fdir) * 16.0) / 16.0 - t * speed + lh * 13.0;
+        let period = 2.6 + 3.0 * lh2;
+        let ph = fract(along / period);
+        let len = 0.10 + 0.12 * lh;
+        // Head sharp, tail fading: ph is 0 at the head and grows behind it.
+        let dash = step(0.0, len - ph) * (1.0 - ph / len);
+        let keep = step(1.0 - (0.22 + 0.2 * fs), fract(lh * 7.0 + lh2 * 3.1));
+        streak_w = dash * keep * (1.0 - smoothstep(30.0, 70.0, surf_d)) * smoothstep(0.02, 0.35, fs);
     }
     // Wave crests on still water: two slow swells, lighter where both ride high, stepped on the texel grid.
     // Only on still tops within 90 blocks (beyond, a crest is under a pixel and reads as noise).
@@ -457,8 +479,19 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     }
     // The shore lines belong to flat water; on a ramp the shares' gradient solve degenerates into speckle.
     let flat = 1.0 - smoothstep(0.04, 0.1, tilt);
-    let foam = clamp(max(max(line * 0.92, line2) * top * at_sea * flat, max(max(contact * 0.85, rings * 0.9), max(cascade, fleck))), 0.0, 1.0);
-    c = mix(c, vec3<f32>(0.97, 0.98, 1.0) * max(light, 0.35) * mix(1.0, sh, 0.5), foam);
+    let streaks_on = wat.t.w > 0.5;
+    // With the streaks on, cascades and current streaks are water, not foam: a lighter, bluer body colour. A little
+    // white stays in the cascade where it falls steeply.
+    let cas_foam = select(cascade, cascade * 0.3, streaks_on);
+    let foam = clamp(max(max(line * 0.92, line2) * top * at_sea * flat, max(max(contact * 0.85, rings * 0.9), max(cas_foam, fleck))), 0.0, 1.0);
+    let lit = max(light, 0.35);
+    c = mix(c, vec3<f32>(0.97, 0.98, 1.0) * lit * mix(1.0, sh, 0.5), foam);
+    if (streaks_on) {
+        let wet = mix(c, vec3<f32>(0.62, 0.90, 0.98) * lit, 0.6);
+        let cas_w = cascade * 0.7;
+        c = mix(c, wet, max(streak_w * 0.8, cas_w));
+        alpha = max(alpha, max(streak_w * 0.7, cas_w * 0.9));
+    }
     // Warm block light (TERRANE_BLOCK_LIGHT): the same warm gain as the solid blocks (mesh::lit), and it only brightens.
     c = c * (vec3<f32>(1.0) + 1.2 * in.lamp * vec3<f32>(1.0, 0.74, 0.5));
     alpha = max(alpha, foam);

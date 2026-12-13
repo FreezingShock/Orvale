@@ -721,6 +721,13 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Eye 0.06 blocks over the bay's surface, looking a little down: the view splits at the waterline.
             "water_line" => (Vec3::new(356.0, 47.94, 100.0), 0.0, -0.22),
             "water_mouth_top" => (Vec3::new(-226.0, 60.0, -58.0), (-3.0f32).atan2(-7.0), -0.95),
+            // Current streaks (12 Dec, seed 7): a river that forks, from above (streaks run with the flow); the same
+            // river from lower; a big still lake (no streaks); the open sea (none). `TERRANE_WATER_STREAKS=off` for
+            // the old white flecks. Take several shots of one pose with TERRANE_CAPTURE_HOLD for a filmstrip.
+            "water_river" => (Vec3::new(150.0, 80.0, -1300.0), 0.0, -1.0),
+            "water_river_low" => (Vec3::new(40.0, 70.0, -1330.0), 0.0, -0.75),
+            "water_lake" => (Vec3::new(-168.0, 90.0, -1470.0), 0.0, -1.0),
+            "water_ocean" => (Vec3::new(330.0, 90.0, 110.0), 0.0, -1.0),
             // The same shore at a standing eye height, looking along it: the sky's reflection takes over at a glance.
             "water_coast_low" => (Vec3::new(284.0, 49.2, 108.0), 0.35, -0.22),
             // In the deepest part of the bay, 3 blocks over the bed, looking along it: the fog, the light shafts and
