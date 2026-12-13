@@ -619,7 +619,7 @@ impl App {
                 }),
             }
         };
-        let mut side_top = 0.0_f32;
+        let mut side_col = egui::Rect::NOTHING;
         let bind_text = |action| {
             self.input
                 .map
@@ -733,8 +733,7 @@ impl App {
                         ui_shown,
                     ),
                 );
-                side_top =
-                    crate::map::draw::minimap(ctx, map, &map_style, &info, &map_markers).bottom();
+                side_col = crate::map::draw::minimap(ctx, map, &map_style, &info, &map_markers);
                 crate::menu::liquid::set_slide(ctx, egui::Vec2::ZERO);
             } else {
                 map.hide(0);
@@ -744,13 +743,17 @@ impl App {
             crate::toast::show(ctx, toasts, now);
             game.biome_card_ui(ctx, now);
             if side_on && !map.full.open {
-                // Without the minimap the sidebar starts where the minimap would have.
-                let top = if side_top > 0.0 {
-                    side_top + 14.0
+                // Without the minimap the sidebar takes the minimap's corner.
+                let column = if side_col.is_positive() {
+                    side_col
                 } else {
-                    ctx.content_rect().top() + 16.0
+                    let screen = ctx.content_rect();
+                    egui::Rect::from_min_size(
+                        egui::pos2(screen.right() - 16.0 - 200.0, screen.top() + 2.0),
+                        egui::vec2(200.0, 0.0),
+                    )
                 };
-                game.info_side_ui(ctx, profile, &side_feed, top, now);
+                game.info_side_ui(ctx, profile, &side_feed, column, now);
             }
             game.block_info_ui(ctx, now);
             game.tier_card_ui(ctx, now, &hub_key);

@@ -157,15 +157,14 @@ pub trait Game {
     /// A capture preset that sets the biome card by hand. Default: nothing.
     fn biome_preset(&mut self, _name: &str, _now: f32) {}
 
-    /// Draws the right-hand info sidebar in the chat's egui pass, with its top at `top` (below the minimap and its
-    /// plate). `sky` is this frame's sky and weather. Only called while the HUD shows and the sidebar is on.
+    /// Draws the right-hand info sidebar in the chat's egui pass, in the column `column` (the minimap block's left and right and its bottom, so the sidebar lines up under it). `sky` is this frame's sky and weather. Only called while the HUD shows and the sidebar is on.
     /// Default: nothing.
     fn info_side_ui(
         &self,
         _ctx: &Context,
         _profile: &Self::Profile,
         _sky: &HudFeed,
-        _top: f32,
+        _column: egui::Rect,
         _now: f32,
     ) {
     }

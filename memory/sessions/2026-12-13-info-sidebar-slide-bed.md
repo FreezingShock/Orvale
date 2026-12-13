@@ -14,3 +14,8 @@
 
 ## Next
 - A HUD spacing pass may change the sidebar's top gap (coordinator is relaying that).
+
+## Layout fixes (declutter audit, same PR)
+- The sidebar takes the minimap block's right edge and width (min 200), via `Game::info_side_ui(column: Rect)` (the rect `map::draw::minimap` returns).
+- Its bottom stays 24 points above the bottom-right buttons (button top is 109 points up, `book::hud_buttons`); a section that does not fit is dropped, session/companion first, then the quest. Under 800 points tall the XP lines are left out.
+- Seen at 1280x720 and 1920x1080 (headless). Not seen at 1470x956 or on a real GPU. The 109-point figure is copied from `book::hud_buttons`; if that changes, update `BUTTONS_CLEAR` in `info_side.rs`.

@@ -480,10 +480,10 @@ impl terrane_app::game::Game for Builtin {
         ctx: &Context,
         profile: &Self::Profile,
         sky: &terrane_app::game::HudFeed,
-        top: f32,
+        column: egui::Rect,
         now: f32,
     ) {
-        self.info_side.ui(ctx, profile, sky, top, now);
+        self.info_side.ui(ctx, profile, sky, column, now);
     }
 
     fn info_side_preset(&mut self, name: &str) {

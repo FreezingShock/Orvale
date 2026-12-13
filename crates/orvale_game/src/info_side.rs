@@ -17,10 +17,14 @@ use orvale_core::{glyphs, theme::EMBER};
 use terrane_app::game::HudFeed;
 use terrane_app::menu::{look, plate, sprite};
 
-/// Width of the plate, in points.
-const W: f32 = 224.0;
-/// Gap from the right edge of the screen: the minimap's.
-const EDGE: f32 = 16.0;
+/// The narrowest the plate goes, in points. It is as wide as the minimap block above it when that is wider.
+const MIN_W: f32 = 200.0;
+/// Gap under the minimap block, in points.
+const GAP: f32 = 14.0;
+/// Space kept clear at the bottom: the bottom-right buttons (top at 109 points up, `book::hud_buttons`) and 24 more.
+const BUTTONS_CLEAR: f32 = 109.0 + 24.0;
+/// Windows shorter than this leave out the XP lines.
+const GAINS_MIN_HEIGHT: f32 = 800.0;
 /// Height of a text row, in points.
 const ROW: f32 = 24.0;
 /// Size of a glyph's pixel, in points: a 14 pixel glyph is 14 points across.
@@ -97,7 +101,13 @@ impl InfoSide {
         }
     }
 
-    pub fn ui(&self, ctx: &Context, profile: &Profile, sky: &HudFeed, top: f32, now: f32) {
+    pub fn ui(&self, ctx: &Context, profile: &Profile, sky: &HudFeed, column: Rect, now: f32) {
+        let screen = ctx.content_rect();
+        // Under the minimap block, with its right edge and its width (never narrower than the rows need).
+        let top = column.bottom() + GAP;
+        let width = column.width().max(MIN_W);
+        // Stops one margin above the bottom-right buttons.
+        let max_h = screen.bottom() - BUTTONS_CLEAR - top;
         let mut rows: Vec<Row> = Vec::new();
         rows.push(Row::Line(
             "E020",
@@ -141,36 +151,53 @@ impl InfoSide {
             ),
         });
 
-        let quest = self.quest(profile, sky.season, now);
-        if let Some(q) = quest {
-            rows.push(Row::Rule);
-            rows.push(Row::Title("E03E", q.name, theme::EMBER));
-            rows.push(Row::Goal(q.goal, q.have, q.need));
+        let mut quest_g: Vec<Row> = Vec::new();
+        if let Some(q) = self.quest(profile, sky.season, now) {
+            quest_g.push(Row::Rule);
+            quest_g.push(Row::Title("E03E", q.name, theme::EMBER));
+            quest_g.push(Row::Goal(q.goal, q.have, q.need));
         }
 
         let mut tail: Vec<Row> = Vec::new();
-        for g in self.gains(profile) {
-            tail.push(Row::Line(
-                g.code,
-                g.name.to_string(),
-                format!("+{} XP", thousands(g.xp)),
-                g.hue,
-                g.hue,
-            ));
+        // Short windows leave out the XP lines.
+        if screen.height() >= GAINS_MIN_HEIGHT {
+            for g in self.gains(profile) {
+                tail.push(Row::Line(
+                    g.code,
+                    g.name.to_string(),
+                    format!("+{} XP", thousands(g.xp)),
+                    g.hue,
+                    g.hue,
+                ));
+            }
         }
         if let Some((name, level)) = self.companion(profile) {
             tail.push(Row::Line("E041", name, format!("Lv {level}"), ROSE, ROSE));
         }
+        let mut tail_g: Vec<Row> = Vec::new();
         if !tail.is_empty() {
-            rows.push(Row::Rule);
-            rows.extend(tail);
+            tail_g.push(Row::Rule);
+            tail_g.extend(tail);
         }
 
+        // Whatever still does not fit above the buttons goes, last section first.
+        let pad2 = 2.0 * (PAD - 2.0);
+        let total = |rows: &[Row], a: &[Row], b: &[Row]| -> f32 {
+            rows.iter().chain(a).chain(b).map(Row::height).sum::<f32>() + pad2
+        };
+        if total(&rows, &quest_g, &tail_g) > max_h {
+            tail_g.clear();
+        }
+        if total(&rows, &quest_g, &tail_g) > max_h {
+            quest_g.clear();
+        }
+        rows.extend(quest_g);
+        rows.extend(tail_g);
+
         let body: f32 = rows.iter().map(Row::height).sum();
-        let screen = ctx.content_rect();
         let rect = Rect::from_min_size(
-            Pos2::new(screen.right() - EDGE - W, top),
-            Vec2::new(W, body + 2.0 * (PAD - 2.0)),
+            Pos2::new(column.right() - width, top),
+            Vec2::new(width, body + pad2),
         );
         let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("info-side")));
         plate::panel(&painter, rect, 1.0);
