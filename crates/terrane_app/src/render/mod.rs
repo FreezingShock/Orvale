@@ -355,6 +355,8 @@ pub(crate) struct Gpu {
     pub(crate) post: Option<crate::post::Pass>,
     /// Half-resolution sky (sky_half.rs), when `TERRANE_SKY_HALF` is on. `None` keeps the full-resolution sky pass.
     pub(crate) sky_half: Option<crate::sky_half::Pass>,
+    /// Cloud cache (cloud_cache.rs), when `TERRANE_CLOUD_CACHE` is on. `None` marches the clouds per sky pixel.
+    pub(crate) cloud_cache: Option<crate::cloud_cache::Cache>,
     /// Figures, particles and the HUD's flat shapes, drawn after the water (see `actor.rs`).
     pub(crate) actors: crate::actor::Renderer,
     /// The egui layer for the pause menu, drawn over the world.

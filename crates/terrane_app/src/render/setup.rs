@@ -552,6 +552,11 @@ impl Gpu {
                         config.height,
                     )
                 });
+        let cloud_cache =
+            crate::cloud_cache::config_for(&std::env::var("TERRANE_CLOUD_CACHE").unwrap_or_default())
+                .map(|(size, per_frame)| {
+                    crate::cloud_cache::Cache::new(&device, &layout, &targets, size, per_frame)
+                });
         let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
         let ui = terrane_ui::Ui::new(&window, &device, config.format);
@@ -570,6 +575,7 @@ impl Gpu {
             godrays,
             post,
             sky_half,
+            cloud_cache,
             world_pipeline,
             leaf_pipeline,
             sky_pipeline,

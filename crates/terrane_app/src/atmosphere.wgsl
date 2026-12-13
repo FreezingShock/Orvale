@@ -653,23 +653,6 @@ fn vol_clouds(d: vec3<f32>, day: f32, w: vec4<f32>, steps: i32, light_steps: i32
     let fade = smoothstep(0.015, 0.2, d.y);
     return vec4<f32>(acc * fade, (1.0 - trans) * fade);
 }
-// Flat cloud layers above and around the volumetric ones: high cirrus streaks and overcast sheets.
-fn flat_clouds(d: vec3<f32>, sky: vec3<f32>, day: f32, w: vec4<f32>) -> vec4<f32> {
-    if (d.y <= 0.01) { return vec4<f32>(sky, 0.0); }
-    let fade = smoothstep(0.01, 0.22, d.y);
-    let wd = wind().xz;
-    var col = sky;
-    var cov = 0.0;
-    let p = d.xz / d.y * 0.5 + wd * 0.25;
-    let n = afbm(vec2<f32>(p.x * 0.6, p.y * 4.0) + vec2<f32>(afbm(p * 1.5) * 1.5, 0.0));
-    let m = smoothstep(0.55, 0.85, n) * w.y * 0.55 * fade;
-    col = mix(col, cloud_tones(0.9, day) * 1.03, m);
-    cov = max(cov, m * 0.4);
-    let o = w.w * smoothstep(0.0, 0.15, d.y) * (0.75 + 0.25 * afbm(d.xz / d.y * 0.8 + wd));
-    col = mix(col, cloud_tones(0.45, day) * 0.92, o * 0.85);
-    cov = max(cov, o);
-    return vec4<f32>(col, cov);
-}
 // A rainbow after rain: the primary bow at 42 degrees from the point opposite the sun, red outside, and a faint
 // secondary at 51 with its colours turned round. Soft and see-through, in the sunset palette's warm-to-violet run.
 fn bow_band(x: f32) -> vec3<f32> {
@@ -697,14 +680,18 @@ fn rainbow(d: vec3<f32>) -> vec3<f32> {
 // screen-space now (godrays.wgsl), so the sky does not draw them.
 // `px` is pixels per radian; `jitter` breaks up cloud banding (0..1, per pixel).
 fn sky_full(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
-    let day = daylight();
+    if (d.y < 0.0) { return sky_below(d); }
+    return sky_finish(sky_apply(sky_base(d, px, jitter), sky_clouds(d, jitter, 1)), d, px, jitter);
+}
+// Below the horizon the world covers the sky; any gap shows the horizon colour, a little darker.
+fn sky_below(d: vec3<f32>) -> vec3<f32> {
+    return sky_color(normalize(vec3<f32>(d.x, 0.0, d.z))) * mix(1.0, 0.9, smoothstep(0.0, -0.3, d.y));
+}
+// The sky under the clouds: gradient, stars, aurora, moon and sun (sharp, per pixel).
+fn sky_base(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
     let night = night_amount();
     let q = g.sky_sun.w;
     var col = sky_color(d);
-    if (d.y < 0.0) {
-        // Below the horizon the world covers the sky; any gap shows the horizon colour, a little darker.
-        return sky_color(normalize(vec3<f32>(d.x, 0.0, d.z))) * mix(1.0, 0.9, smoothstep(0.0, -0.3, d.y));
-    }
     col += stars(d, night, px);
     var aurora_steps = 12;
     if (q > 1.5) { aurora_steps = 24; }
@@ -718,16 +705,41 @@ fn sky_full(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
     let sd = smoothstep(0.9990, 0.9993, dot(d, sun));
     let sun_c = mix(vec3<f32>(1.0, 0.97, 0.86), vec3<f32>(1.0, 0.55, 0.30), 1.0 - smoothstep(0.0, 0.25, sun.y));
     col = mix(col, sun_c * 1.15, sd * smoothstep(-0.03, 0.0, d.y));
+    return col;
+}
+// Every cloud layer along d as one affine step on the colour behind it: out = behind * a + rgb. The layers only mix
+// toward their own tones, so they compose into this form exactly, and the result depends on d and the globals alone.
+// That is what lets the cloud cache (cloud_cache.rs) keep it per direction.
+fn sky_clouds(d: vec3<f32>, jitter: f32, step_mul: i32) -> vec4<f32> {
+    if (d.y <= 0.01) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+    let day = daylight();
     let w = weather();
-    let fl = flat_clouds(d, col, day, w);
-    col = fl.xyz;
+    let q = g.sky_sun.w;
+    // flat_clouds: two mixes, first the cirrus (m) toward a, then the overcast sheet (o) toward b.
+    let fade = smoothstep(0.01, 0.22, d.y);
+    let wd = wind().xz;
+    let p = d.xz / d.y * 0.5 + wd * 0.25;
+    let n = afbm(vec2<f32>(p.x * 0.6, p.y * 4.0) + vec2<f32>(afbm(p * 1.5) * 1.5, 0.0));
+    let m = smoothstep(0.55, 0.85, n) * w.y * 0.55 * fade;
+    let o = w.w * smoothstep(0.0, 0.15, d.y) * (0.75 + 0.25 * afbm(d.xz / d.y * 0.8 + wd)) * 0.85;
+    let ca = cloud_tones(0.9, day) * 1.03;
+    let cb = cloud_tones(0.45, day) * 0.92;
+    var k = (1.0 - m) * (1.0 - o);
+    var c = ca * m * (1.0 - o) + cb * o;
     if (q > 0.5) {
         var steps = 20;
         var lsteps = 2;
         if (q > 1.5) { steps = 40; lsteps = 3; }
-        let v = vol_clouds(d, day, w, steps, lsteps, jitter);
-        col = col * (1.0 - v.a) + v.xyz;
+        let v = vol_clouds(d, day, w, steps * step_mul, lsteps, jitter);
+        k = k * (1.0 - v.a);
+        c = c * (1.0 - v.a) + v.xyz;
     }
+    return vec4<f32>(c, k);
+}
+fn sky_apply(col: vec3<f32>, cl: vec4<f32>) -> vec3<f32> { return col * cl.w + cl.xyz; }
+// After the clouds: rainbow, bolt, the shoulder and the floor.
+fn sky_finish(c0: vec3<f32>, d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
+    var col = c0;
     col += rainbow(d);
     if (g.wx2.y > 0.0) { col += lightning_bolt(d, px); }
     // A gentle shoulder so bright cores do not clip, then a floor that keeps the darkest sky off black.

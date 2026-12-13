@@ -54,6 +54,7 @@ pub mod seed;
 mod shown_index;
 pub mod sign_view;
 pub mod sky_half;
+pub mod cloud_cache;
 pub mod startup;
 pub mod test_fault;
 pub mod toast;
