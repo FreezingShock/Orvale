@@ -90,7 +90,7 @@ pub fn zombie() -> Rig {
                 0 => BOOT,
                 1 if z == 0 => BOOT,
                 2 | 3 if torn && (x + z) % 2 == 0 => moss(x, y, z),
-                _ if speck(x, y, z, 0x7A) % 5 == 0 => dark,
+                _ if speck(x, y, z, 0x7A).is_multiple_of(5) => dark,
                 _ => main,
             })
         });
@@ -100,7 +100,7 @@ pub fn zombie() -> Rig {
     let mut torso = Vec::new();
     fill(&mut torso, [-3, 7, -2], [2, 13, 1], |x, y, z| {
         let edge = x == -3 || x == 2 || z == -2 || z == 1;
-        if y == 7 && edge && speck(x, y, z, 0x41) % 3 == 0 {
+        if y == 7 && edge && speck(x, y, z, 0x41).is_multiple_of(3) {
             return None; // ragged hem
         }
         Some(if y == 8 {
@@ -145,7 +145,7 @@ pub fn zombie() -> Rig {
         fill(&mut c, [x0, 6, -1], [x0 + 1, 13, 0], |x, y, z| {
             let sleeve_to = if short { 12 } else { 10 };
             Some(if y >= sleeve_to {
-                if speck(x, y, z, 0x31) % 4 == 0 {
+                if speck(x, y, z, 0x31).is_multiple_of(4) {
                     TUNIC_DARK
                 } else {
                     TUNIC

@@ -252,7 +252,7 @@ impl Ui {
             Ui::ItemPickup => pickup_chime(1.0),
             Ui::ItemPickupRise1 => pickup_chime(1.1225),
             Ui::ItemPickupRise2 => pickup_chime(1.2599),
-            Ui::ItemPickupRise3 => pickup_chime(1.4142),
+            Ui::ItemPickupRise3 => pickup_chime(std::f32::consts::SQRT_2),
             // Out of the bag: a toss and a soft landing.
             Ui::ItemDrop => vec![
                 band(0.0, 700.0, 0.8, 0.07, 0.02, 0.04),

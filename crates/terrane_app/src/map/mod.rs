@@ -967,7 +967,7 @@ impl MapView {
             }
         }
         // Every 2 s at 60 fps: how many textures were dropped, and how many are held, when `TERRANE_MAP_LOG` is set.
-        if self.log_on && self.frame % 120 == 0 {
+        if self.log_on && self.frame.is_multiple_of(120) {
             eprintln!(
                 "map view: {} textures held (cap {}), {} dropped since last report, upload budget {}",
                 self.textures.len(),

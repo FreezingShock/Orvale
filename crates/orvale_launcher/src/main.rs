@@ -1818,13 +1818,13 @@ fn plain_error(error: &str) -> String {
 fn eta_text(run: &Running) -> Option<String> {
     let spent = run.started.elapsed().as_secs_f32();
     let p = run.progress.clamp(0.0, 1.0);
-    if spent < 5.0 || p < 0.08 || p >= 0.995 {
+    if spent < 5.0 || !(0.08..0.995).contains(&p) {
         return None;
     }
     let left = (spent * (1.0 - p) / p).round() as u32;
     Some(match left {
         0..=9 => "almost done".into(),
-        10..=59 => format!("~{} s left", (left + 4) / 5 * 5),
+        10..=59 => format!("~{} s left", left.div_ceil(5) * 5),
         _ => format!("~{} min {} s left", left / 60, left % 60 / 10 * 10),
     })
 }

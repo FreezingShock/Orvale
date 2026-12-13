@@ -346,7 +346,7 @@ impl Gpu {
                     "world",
                     "vs_main",
                     "fs_main",
-                    &[vertex_layout.clone()],
+                    std::slice::from_ref(&vertex_layout),
                     true,
                     wgpu::CompareFunction::Less,
                     // Back faces are culled. Every solid face is wound to face out (see mesh.rs), so a back face is
@@ -365,7 +365,7 @@ impl Gpu {
                     "leaf",
                     "vs_main",
                     "fs_leaf",
-                    &[vertex_layout.clone()],
+                    std::slice::from_ref(&vertex_layout),
                     true,
                     wgpu::CompareFunction::Less,
                     None,

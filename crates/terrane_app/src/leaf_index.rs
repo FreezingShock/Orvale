@@ -63,7 +63,7 @@ fn quad_of(six: &[Vertex]) -> Option<[Vertex; 4]> {
 /// that way; the chunk then stays in the plain six-vertex layout, which the pool draws as before.
 pub fn compact(verts: &[Vertex], solid: usize) -> Option<Vec<Vertex>> {
     let leaf = &verts[solid..];
-    if leaf.is_empty() || leaf.len() % 6 != 0 {
+    if leaf.is_empty() || !leaf.len().is_multiple_of(6) {
         return None;
     }
     let mut out = Vec::with_capacity(solid + leaf.len() / 6 * 4);

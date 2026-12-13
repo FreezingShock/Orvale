@@ -136,7 +136,7 @@ pub fn events_on(day: u64) -> Vec<Event> {
             "The grass, the leaves and the weather turn with the season.",
         );
     }
-    if day % MARKET_EVERY == 0 {
+    if day.is_multiple_of(MARKET_EVERY) {
         push(
             Kind::Market,
             "Market Day".into(),
