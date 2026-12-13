@@ -644,51 +644,6 @@ impl App {
 
     /// Where the body's eye is and which way the player faces, as the world thread wants it. This is the
     /// player's own eye, not the camera: in the third-person views the camera is pulled back from it.
-    /// Uses up one XP bottle from the selected hotbar key, if that is what it holds: it breaks where the aim meets the
-    /// ground (at most 4 blocks out) in a puff of glass, and 6 to 12 XP of orbs spill out. True when one was used.
-    pub(super) fn bottle_use(&mut self) -> bool {
-        use orvale_core::gameplay::inventory::Stack;
-        const KEY: &str = "orvale:xp_bottle";
-        let held = self
-            .profile
-            .hotbar
-            .selected_stack(&self.profile.inventory)
-            .is_some_and(|s| matches!(s, Stack::Material { key, .. } if *key == KEY));
-        if !held || !self.mode.mode().can_interact() {
-            return false;
-        }
-        if std::mem::replace(&mut self.input.door_held, true) {
-            return true;
-        }
-        if !self.mode.mode().stocks_blocks()
-            && self.profile.inventory.take_material(KEY, 1).is_err()
-        {
-            return false;
-        }
-        self.character.hand.strike();
-        self.player.act_strike = true;
-        let (eye, dir) = self.aim();
-        let (eye, dir) = (Vec3::from_array(eye), Vec3::from_array(dir));
-        let reach = self.aimed.map_or(4.0, |a| {
-            let c = Vec3::new(
-                a.block[0] as f32 + 0.5,
-                a.block[1] as f32 + 1.0,
-                a.block[2] as f32 + 0.5,
-            );
-            (c - eye).length().min(4.0)
-        });
-        let spot = super::frame::floor_of(&self.collision, eye + dir * reach);
-        let now = self.started.elapsed().as_secs_f32();
-        let amount = 6 + (now.to_bits() % 7) as u64;
-        let values = orvale_core::gameplay::xp::split(amount, 6);
-        self.hud
-            .spawn_orbs(spot + Vec3::Y * 0.4, spot.y, &values, now);
-        self.character
-            .break_burst(spot + Vec3::Y * 0.3, [0xC8, 0xFF, 0xD8]);
-        self.hud.cues.push(orvale_core::sound::Event::XpOrb);
-        true
-    }
-
     pub(super) fn aim(&self) -> ([f32; 3], [f32; 3]) {
         let f = self.player.forward();
         let e = self.player.body.eye();
