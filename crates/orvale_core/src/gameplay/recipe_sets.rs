@@ -13,6 +13,7 @@ use crate::blocks::{
     self, DOORS, FENCES, FIRST_STAIR_ID, SIGNS, SLABS, STAIR_BASES, STAIR_STATES, TRAPDOORS,
 };
 use crate::blocks::{BEDS, POLISH_SLABS, TERRAIN2_SLABS, TERRAIN_SLABS, WALLS};
+use crate::dyes;
 use crate::ids;
 use terrane_core::block::BlockId;
 
@@ -30,26 +31,6 @@ fn keep_costs(costs: Vec<Cost>) -> &'static [Cost] {
 fn title(key: &str) -> String {
     super::recipe::kind_name(key)
 }
-
-/// What colours white wool, per colour: the flowers, earth and ores of the world, one or two of them (Orvale has no
-/// dye items; a pigment goes straight into the grid with the wool). White wool itself comes from tufts.
-pub const DYES: [(&str, &[&str]); 15] = [
-    ("light_gray", &["gravel"]),
-    ("gray", &["cobble"]),
-    ("black", &["orvale:coal"]),
-    ("brown", &["dirt"]),
-    ("red", &["poppy"]),
-    ("orange", &["poppy", "flower_yellow"]),
-    ("yellow", &["flower_yellow"]),
-    ("lime", &["grass_tuft"]),
-    ("green", &["orvale:sapling"]),
-    ("cyan", &["orvale:lapis_lazuli", "orvale:sapling"]),
-    ("light_blue", &["flower_blue"]),
-    ("blue", &["orvale:lapis_lazuli"]),
-    ("purple", &["orvale:lapis_lazuli", "poppy"]),
-    ("magenta", &["orvale:lapis_lazuli", "rose"]),
-    ("pink", &["rose"]),
-];
 
 /// The stair item of each stair material: the first (south, bottom) state, the one a bag holds.
 pub fn stair_item(material: usize) -> Option<&'static str> {
@@ -188,7 +169,7 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
             ingredients: keep_costs(vec![(plank, 5), ("orvale:stick", 1)]),
         });
     }
-    // Four tufts of wool make a white wool block; white wool and a pigment make each colour; three wool of a colour and
+    // Four tufts of wool make a white wool block; white wool and a dye make each colour; three wool of a colour and
     // three planks make its bed.
     push(Recipe {
         key: "white_wool",
@@ -199,18 +180,57 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
         },
         ingredients: keep_costs(vec![("orvale:wool", 4)]),
     });
-    for &(colour, pigments) in DYES.iter() {
-        let wool = keep(format!("{colour}_wool"));
-        let mut costs = vec![("white_wool", 1)];
-        costs.extend(pigments.iter().map(|&p| (p, 1)));
+    // Dyes (`dyes`): a flower or other plain source makes two of its colour, two dyes make a mixed colour, white wool and
+    // a dye make that colour of wool, and two wool make three carpets.
+    for &(source, colour) in dyes::FLOWERS.iter() {
+        let c = dyes::colour_of(colour).expect("a dye colour");
+        let src = source.strip_prefix("orvale:").unwrap_or(source);
         push(Recipe {
-            key: wool,
-            name: keep(title(wool)),
+            key: keep(format!("{colour}_dye_from_{src}")),
+            name: c.dye_name,
             makes: Makes::Items {
-                key: wool,
+                key: c.dye,
+                count: dyes::FLOWER_YIELD,
+            },
+            ingredients: keep_costs(vec![(source, 1)]),
+        });
+    }
+    for &(made, a, b) in dyes::MIXES.iter() {
+        let c = dyes::colour_of(made).expect("a dye colour");
+        let (pa, pb) = (
+            dyes::colour_of(a).expect("a dye"),
+            dyes::colour_of(b).expect("a dye"),
+        );
+        push(Recipe {
+            key: keep(format!("{made}_dye_from_{a}_and_{b}")),
+            name: c.dye_name,
+            makes: Makes::Items {
+                key: c.dye,
+                count: 2,
+            },
+            ingredients: keep_costs(vec![(pa.dye, 1), (pb.dye, 1)]),
+        });
+    }
+    for c in dyes::COLOURS.iter().skip(1) {
+        push(Recipe {
+            key: c.wool,
+            name: keep(title(c.wool)),
+            makes: Makes::Items {
+                key: c.wool,
                 count: 1,
             },
-            ingredients: keep_costs(costs),
+            ingredients: keep_costs(vec![("white_wool", 1), (c.dye, 1)]),
+        });
+    }
+    for c in dyes::COLOURS.iter() {
+        push(Recipe {
+            key: c.carpet,
+            name: keep(title(c.carpet)),
+            makes: Makes::Items {
+                key: c.carpet,
+                count: 3,
+            },
+            ingredients: keep_costs(vec![(c.wool, 2)]),
         });
     }
     for (wool, names) in BEDS.iter() {
