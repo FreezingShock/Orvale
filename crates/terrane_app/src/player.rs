@@ -118,6 +118,11 @@ pub struct Collision {
 }
 
 impl Collision {
+    /// How many finest-level chunks the table holds.
+    pub(crate) fn chunk_count(&self) -> usize {
+        self.chunks.len()
+    }
+
     pub(crate) fn insert(&mut self, pos: ChunkPos, bits: Box<Bits>) {
         self.chunks.insert(pos, bits);
     }
