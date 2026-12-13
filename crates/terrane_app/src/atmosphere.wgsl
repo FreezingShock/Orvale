@@ -669,47 +669,17 @@ fn sky_full(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
 // g.cam.w is 0 while the eye is in air. Under the water it is the height of the surface over the eye (terrane_core
 // player `water_top`), so the fog and the light on the bed follow lakes at any level, not only the sea.
 
-// Underwater fog colours: sunlit shallows, the deep, and the floor the light never drops under at night. Turquoise to
-// blue with depth, blue-purple at night, never black.
-const UNDER_FOG = vec3<f32>(0.11, 0.40, 0.46);
-const UNDER_DEEP = vec3<f32>(0.06, 0.17, 0.36);
-const UNDER_NIGHT = vec3<f32>(0.035, 0.045, 0.115);
-// What the water takes out per block of path, per channel: red fades first, so far things turn teal, then blue.
-const UNDER_EXT = vec3<f32>(0.080, 0.036, 0.028);
-
-// How much daylight reaches the water, from the frame's sun and sky (about 1 at noon, small at night).
-fn water_daylight() -> f32 {
-    return clamp(dot(ambient_sky(), vec3<f32>(0.45)) + dot(light_color(), vec3<f32>(0.33)) * max(g.sun.y, 0.15), 0.0, 1.6);
-}
-
-// The colour of the water itself around the eye, looking along `dir`, for a point `deep` blocks under the surface.
-fn under_color(dir: vec3<f32>, deep: f32) -> vec3<f32> {
-    let eye_deep = max(g.cam.w - g.cam.y, 0.0);
-    let fall = exp(-0.04 * (eye_deep + deep) * 0.5);
-    var c = mix(UNDER_DEEP, UNDER_FOG, fall) * water_daylight();
-    // Brighter toward the lit surface, darker toward the depths.
-    c *= 0.8 + 0.45 * smoothstep(-0.6, 0.9, dir.y);
-    return max(c, UNDER_NIGHT);
-}
-
-// The underwater view of a lit point: the water between the eye and the point takes its light per channel and adds
-// its own colour. A point above the surface (seen up through it) only pays for the water part of the path.
-fn under_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
-    let v = world - g.cam.xyz;
-    let dist = length(v);
-    let dir = v / max(dist, 1e-4);
-    var path = dist;
-    if (dir.y > 1e-3) {
-        path = min(dist, max(g.cam.w - g.cam.y, 0.0) / dir.y);
-    }
-    let trans = exp(-UNDER_EXT * path);
-    return lit * trans + under_color(dir, max(g.cam.w - world.y, 0.0)) * (vec3<f32>(1.0) - trans);
-}
-
 // ---------------------------------------------------------------- water palette
 // One set of water tints for every part of the look: the surface's streaks and cascades, a river's spray, the wet lens
 // and the rain rings all take these, so a fall, a pool and the lens drops read as the same water.
 const WATER_PALE = vec3<f32>(0.62, 0.90, 0.98);
+// The body of the water: what it scatters shallow and deep, and what a block of it takes out per channel. The surface
+// (water.wgsl) shows these as they are; underwater fog is the same water seen from inside (a darker share of them and a
+// gentler extinction), so crossing the surface changes the light, not the water. `TERRANE_WATER_UNITE=off` (g.grid.w
+// bit 5) gives back the separate underwater constants.
+const WATER_SHALLOW = vec3<f32>(0.30, 0.80, 0.80);
+const WATER_DEEP = vec3<f32>(0.06, 0.30, 0.58);
+const WATER_ABSORB = vec3<f32>(0.20, 0.060, 0.048);
 const WATER_FOAM = vec3<f32>(0.95, 0.98, 1.0);
 
 // Rings spreading from rain drops on still water (the surface pass uses it too) or a puddle: one drop per cell of a 0.7-block grid, each at its
@@ -729,6 +699,47 @@ fn rain_rings(p0: vec2<f32>, t: f32) -> f32 {
         a = max(a, (1.0 - smoothstep(0.0, 0.05, abs(d - r))) * (1.0 - phase));
     }
     return a;
+}
+
+// Underwater fog colours: sunlit shallows, the deep, and the floor the light never drops under at night. Turquoise to
+// blue with depth, blue-purple at night, never black.
+const UNDER_FOG_OLD = vec3<f32>(0.11, 0.40, 0.46);
+const UNDER_DEEP_OLD = vec3<f32>(0.06, 0.17, 0.36);
+const UNDER_NIGHT = vec3<f32>(0.035, 0.045, 0.115);
+// What the water takes out per block of path, per channel: red fades first, so far things turn teal, then blue.
+const UNDER_EXT_OLD = vec3<f32>(0.080, 0.036, 0.028);
+fn water_unite() -> bool { return ((u32(g.grid.w) >> 5u) & 1u) == 0u; }
+fn under_fog_c() -> vec3<f32> { return select(UNDER_FOG_OLD, mix(WATER_DEEP, WATER_SHALLOW, 0.45) * 0.60, water_unite()); }
+fn under_deep_c() -> vec3<f32> { return select(UNDER_DEEP_OLD, WATER_DEEP * 0.60, water_unite()); }
+fn under_ext_c() -> vec3<f32> { return select(UNDER_EXT_OLD, WATER_ABSORB * 0.40, water_unite()); }
+
+// How much daylight reaches the water, from the frame's sun and sky (about 1 at noon, small at night).
+fn water_daylight() -> f32 {
+    return clamp(dot(ambient_sky(), vec3<f32>(0.45)) + dot(light_color(), vec3<f32>(0.33)) * max(g.sun.y, 0.15), 0.0, 1.6);
+}
+
+// The colour of the water itself around the eye, looking along `dir`, for a point `deep` blocks under the surface.
+fn under_color(dir: vec3<f32>, deep: f32) -> vec3<f32> {
+    let eye_deep = max(g.cam.w - g.cam.y, 0.0);
+    let fall = exp(-0.04 * (eye_deep + deep) * 0.5);
+    var c = mix(under_deep_c(), under_fog_c(), fall) * water_daylight();
+    // Brighter toward the lit surface, darker toward the depths.
+    c *= 0.8 + 0.45 * smoothstep(-0.6, 0.9, dir.y);
+    return max(c, UNDER_NIGHT);
+}
+
+// The underwater view of a lit point: the water between the eye and the point takes its light per channel and adds
+// its own colour. A point above the surface (seen up through it) only pays for the water part of the path.
+fn under_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    let v = world - g.cam.xyz;
+    let dist = length(v);
+    let dir = v / max(dist, 1e-4);
+    var path = dist;
+    if (dir.y > 1e-3) {
+        path = min(dist, max(g.cam.w - g.cam.y, 0.0) / dir.y);
+    }
+    let trans = exp(-under_ext_c() * path);
+    return lit * trans + under_color(dir, max(g.cam.w - world.y, 0.0)) * (vec3<f32>(1.0) - trans);
 }
 
 fn wh21(p: vec2<f32>) -> vec2<f32> {
