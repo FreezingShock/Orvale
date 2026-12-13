@@ -1,5 +1,6 @@
 //! Perf bench for the creature crowd draw (ignored):
-//! `cargo test --release -p orvale_game --test crowd_bench crowd_bench -- --ignored --nocapture`.
+//! `cargo test --release -p orvale_game --test crowd_bench crowd_bench -- --ignored --nocapture`, and again with
+//! `TERRANE_GPU_SKIN=1` for the GPU-skinned path (its CPU side and upload).
 use glam::Vec3;
 use orvale_core::creatures::look::{glow, rig, LookKey};
 use terrane_app::actor::Frame;
@@ -41,9 +42,14 @@ fn crowd_bench() {
             );
         }
         let ms = t.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        let bytes = frame.world.len() * std::mem::size_of::<terrane_app::actor::Vert>()
+            + frame.skinned.len() * std::mem::size_of::<terrane_app::skin::FigureGpu>();
         println!(
-            "BENCH crowd {label}: {ms:.3} ms/frame, {} verts",
-            frame.world.len()
+            "BENCH crowd {label} (gpu skin {}): {ms:.3} ms/frame, {} verts, {} skinned, upload {:.1} KB/frame",
+            terrane_app::skin::on(),
+            frame.world.len(),
+            frame.skinned.len(),
+            bytes as f64 / 1024.0
         );
     }
 }

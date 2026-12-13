@@ -24,6 +24,30 @@ fn vs_actor(@location(0) pos: vec4<f32>, @location(1) nrm: vec3<f32>, @location(
     return out;
 }
 
+// GPU skinning (skin.rs, TERRANE_GPU_SKIN): one figure's joint matrices and hit-flash tint, picked by instance.
+struct SkinFigure {
+    mats: array<mat4x4<f32>, 12>,
+    tint: vec4<f32>,
+};
+@group(2) @binding(1) var<storage, read> skin_figures: array<SkinFigure>;
+
+@vertex
+fn vs_skin(@location(0) pos: vec4<f32>, @location(1) nrm: vec3<f32>, @location(2) color: vec4<f32>,
+           @location(3) joint: u32, @builtin(instance_index) fig: u32) -> AOut {
+    let f = skin_figures[fig];
+    let m = f.mats[joint];
+    let w = (m * vec4<f32>(pos.xyz, 1.0)).xyz;
+    var out: AOut;
+    out.clip = g.view_proj * vec4<f32>(w, 1.0);
+    out.world = w;
+    out.nrm = normalize((m * vec4<f32>(nrm, 0.0)).xyz);
+    // The hit flash as the CPU path does it: each 0..255 channel pulled toward the tint and rounded.
+    let c = color.rgb * 255.0;
+    out.color = vec4<f32>(round(c + (f.tint.rgb - c) * f.tint.a) / 255.0, color.a);
+    out.kind = pos.w;
+    return out;
+}
+
 // Fog toward the sky, or the underwater mix, as the world does it.
 fn actor_fog(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     if (g.cam.w > 0.5) { return under_mix(lit, world); }

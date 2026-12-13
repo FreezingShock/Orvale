@@ -2,8 +2,8 @@
 //!
 //! - `Model`: a rig's parts meshed once (the visible voxel faces), in model units.
 //! - `Frame`: this frame's triangles, built on the CPU: every figure's parts moved by its pose, every particle
-//!   as a small cube, soft shadows under figures, and screen-space quads for the HUD. A figure is a few thousand
-//!   triangles, so building them each frame is cheaper than a skinning pipeline and keeps the GPU side small.
+//!   as a small cube, soft shadows under figures, and screen-space quads for the HUD. With `TERRANE_GPU_SKIN=1`
+//!   figures are skinned on the GPU instead (`skin.rs`): meshes go up once, a frame sends joint matrices only.
 //! - `Renderer`: one buffer, two pipelines (world shapes with depth, and screen shapes on top).
 //!
 //! The shader is the world shader with `actor.wgsl` appended, so figures share the sun, the shadows, the
@@ -55,12 +55,14 @@ pub struct Model {
     parts: Vec<PartMesh>,
     pivots: [Vec3; JOINTS],
     scale: f32,
+    /// The same faces for GPU skinning, in model units with their joint (built once; see `skin.rs`).
+    skin: crate::skin::Mesh,
 }
 
 impl Model {
     /// Mesh every part of `rig`. Colours listed in `glow` are drawn without shading.
     pub fn new(rig: &Rig, glow: &[[u8; 3]]) -> Model {
-        let parts = rig
+        let parts: Vec<PartMesh> = rig
             .parts
             .iter()
             .filter(|p| !p.cells.is_empty())
@@ -94,8 +96,24 @@ impl Model {
                 }
             })
             .collect();
+        let skin = crate::skin::Mesh::new(
+            parts
+                .iter()
+                .flat_map(|p: &PartMesh| {
+                    p.verts
+                        .iter()
+                        .map(|&(v, face, rgb, kind)| crate::skin::SkinVert {
+                            pos: [v.x, v.y, v.z, kind],
+                            nrm: NORMALS[face as usize],
+                            rgba: [rgb[0], rgb[1], rgb[2], 255],
+                            joint: p.joint as u32,
+                        })
+                })
+                .collect(),
+        );
         Model {
             parts,
+            skin,
             pivots: rig.pivots.map(Vec3::from_array),
             scale: rig.scale,
         }
@@ -174,10 +192,13 @@ pub struct Frame {
     /// Figures drawn over the finished frame, after the liquid glass, with the depth cleared: the Pack's dwarf, which
     /// sits in a cutout of the blurred glass and must stay sharp (see `Renderer::draw_preview`).
     pub preview: Vec<Vert>,
+    /// Figures skinned on the GPU this frame (`TERRANE_GPU_SKIN`); empty when the toggle is off.
+    pub skinned: Vec<crate::skin::Draw>,
 }
 
 impl Frame {
     pub fn clear(&mut self) {
+        self.skinned.clear();
         self.world.clear();
         self.screen.clear();
         self.hand.clear();
@@ -186,6 +207,12 @@ impl Frame {
 
     /// A figure in `pose` with its feet at `feet`.
     pub fn figure(&mut self, model: &Model, pose: &Pose, feet: Vec3) {
+        if crate::skin::on() {
+            let m = model.joints(pose, feet);
+            self.skinned
+                .push(crate::skin::Draw::new(&model.skin, &m, [0; 3], 0.0));
+            return;
+        }
         push_figure(&mut self.world, model, pose, feet);
     }
 
@@ -199,6 +226,12 @@ impl Frame {
         tint: [u8; 3],
         amount: f32,
     ) {
+        if crate::skin::on() {
+            let m = model.joints(pose, feet);
+            self.skinned
+                .push(crate::skin::Draw::new(&model.skin, &m, tint, amount));
+            return;
+        }
         let start = self.world.len();
         push_figure(&mut self.world, model, pose, feet);
         let k = amount.clamp(0.0, 1.0);
@@ -636,6 +669,8 @@ pub struct Renderer {
     hand: (u32, u32),
     /// First vertex and count of the figures drawn after the glass, after the hand.
     preview: (u32, u32),
+    /// GPU-skinned figures (`TERRANE_GPU_SKIN`).
+    skin: crate::skin::Skinner,
 }
 
 /// Adds a figure in `pose` with its feet at `feet` to `out`, as world triangles.
@@ -669,6 +704,7 @@ impl Renderer {
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         layout: &wgpu::PipelineLayout,
+        groups: [&wgpu::BindGroupLayout; 2],
         depth: wgpu::TextureFormat,
     ) -> Renderer {
         let source = format!(
@@ -722,6 +758,13 @@ impl Renderer {
                 cache: None,
             })
         };
+        let skin = crate::skin::Skinner::new(
+            device,
+            &shader,
+            groups,
+            blend.clone().expect("actor blend"),
+            depth,
+        );
         let world = make("actor world", true, wgpu::CompareFunction::Less);
         let screen = make("actor screen", false, wgpu::CompareFunction::Always);
         let capacity = 64 * 1024 * VERT_BYTES;
@@ -741,11 +784,13 @@ impl Renderer {
             order: Vec::new(),
             hand: (0, 0),
             preview: (0, 0),
+            skin,
         }
     }
 
     /// Copy this frame's triangles to the GPU. The buffer grows when a frame needs more room.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) {
+        self.skin.upload(device, queue, &frame.skinned);
         let n = (frame.world.len() + frame.screen.len() + frame.hand.len() + frame.preview.len())
             as u64;
         if n * VERT_BYTES > self.capacity {
@@ -849,12 +894,17 @@ impl Renderer {
     /// The solid figures (every opaque triangle of the world shapes), drawn before the water. Bind groups 0 and 1 are
     /// the world's globals and shadow map.
     pub fn draw_solid<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
-        if self.split == 0 {
-            return;
+        if self.split > 0 {
+            pass.set_vertex_buffer(0, self.buffer.slice(..));
+            pass.set_pipeline(&self.world);
+            pass.draw(0..self.split, 0..1);
         }
-        pass.set_vertex_buffer(0, self.buffer.slice(..));
-        pass.set_pipeline(&self.world);
-        pass.draw(0..self.split, 0..1);
+        self.skin.draw(pass);
+    }
+
+    /// Bytes the GPU-skinned figures sent this frame (joint matrices plus any newly cached meshes).
+    pub fn skin_uploaded(&self) -> u64 {
+        self.skin.uploaded
     }
 
     /// The see-through world shapes (soft shadows, fading particles), drawn after the water.
