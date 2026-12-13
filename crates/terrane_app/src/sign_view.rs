@@ -138,7 +138,7 @@ pub fn world_ui(ctx: &egui::Context, view_proj: Mat4, signs: &[SignDraw]) {
 
 /// One pixel picture painted on a face in the world (a glyph on a cloth): the corners of its square (top left, top
 /// right, bottom right, bottom left, as seen from the front), its rows (`X` set, anything else clear, all the same
-/// width), its colour and how much of it shows.
+/// width), its colour and how much of it shows (unused by `decal_boxes`, which draws it whole).
 #[derive(Clone, Debug)]
 pub struct DecalDraw {
     pub corners: [Vec3; 4],
@@ -147,65 +147,57 @@ pub struct DecalDraw {
     pub alpha: f32,
 }
 
-/// Paints every decal in `decals`: each run of set pixels in a row is one quad carried through the camera, with a
-/// hard shadow one pixel right and down in the blue-purple shade, as the menus draw glyphs.
-pub fn decals_ui(ctx: &egui::Context, view_proj: Mat4, decals: &[DecalDraw]) {
-    if decals.is_empty() {
-        return;
-    }
-    let painter = ctx.layer_painter(egui::LayerId::new(
-        egui::Order::Background,
-        egui::Id::unique("world-decals"),
-    ));
-    let rect = ctx.content_rect();
-    let uv = egui::epaint::WHITE_UV;
-    for d in decals {
-        if d.corners
-            .iter()
-            .any(|&c| project(view_proj, rect, c).is_none())
-        {
-            continue;
+/// Puts a decal into the world as thin boxes (one per run of set pixels, front face only), so the depth buffer hides
+/// it behind whatever stands in front, as it hides the surface it is painted on. The face must be axis-aligned.
+pub fn decal_boxes(frame: &mut crate::actor::Frame, d: &DecalDraw) {
+    let rows = d.rows.len().max(1) as f32;
+    let cols = d.rows.first().map_or(1, |r| r.len()).max(1) as f32;
+    let [tl, tr, _, bl] = d.corners;
+    // Out of the face, toward the viewer in front of it.
+    let out = -(tr - tl).cross(bl - tl).normalize_or_zero();
+    let face = if out.x.abs() > out.z.abs() {
+        if out.x > 0.0 {
+            0
+        } else {
+            1
         }
-        let rows = d.rows.len().max(1) as f32;
-        let cols = d.rows.first().map_or(1, |r| r.len()).max(1) as f32;
-        let [tl, tr, _, bl] = d.corners;
-        let at = |s: f32, t: f32| tl + (tr - tl) * (s / cols) + (bl - tl) * (t / rows);
-        let ink = Color32::from_rgb(d.rgb[0], d.rgb[1], d.rgb[2]).gamma_multiply(d.alpha);
-        let shade = Color32::from_rgb(0x2B, 0x20, 0x40).gamma_multiply(d.alpha * 0.75);
-        let mut mesh = Mesh::with_texture(TextureId::default());
-        for (shift, color) in [(0.6f32, shade), (0.0, ink)] {
-            for (y, row) in d.rows.iter().enumerate() {
-                let bytes = row.as_bytes();
-                let mut x = 0;
-                while x < bytes.len() {
-                    if bytes[x] != b'X' {
-                        x += 1;
-                        continue;
-                    }
-                    let start = x;
-                    while x < bytes.len() && bytes[x] == b'X' {
-                        x += 1;
-                    }
-                    let (s0, s1) = (start as f32 + shift, x as f32 + shift);
-                    let (t0, t1) = (y as f32 + shift, y as f32 + 1.0 + shift);
-                    let quad = [at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)]
-                        .map(|w| project(view_proj, rect, w));
-                    if quad.iter().any(Option::is_none) {
-                        continue;
-                    }
-                    let base = mesh.vertices.len() as u32;
-                    for p in quad.into_iter().flatten() {
-                        mesh.vertices.push(Vertex { pos: p, uv, color });
-                    }
-                    mesh.indices
-                        .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
-                }
+    } else if out.z > 0.0 {
+        4
+    } else {
+        5
+    };
+    let at = |s: f32, t: f32| tl + (tr - tl) * (s / cols) + (bl - tl) * (t / rows);
+    let mut boxes = Vec::new();
+    for (y, row) in d.rows.iter().enumerate() {
+        let bytes = row.as_bytes();
+        let mut x = 0;
+        while x < bytes.len() {
+            if bytes[x] != b'X' {
+                x += 1;
+                continue;
             }
-        }
-        if !mesh.is_empty() {
-            painter.add(Shape::mesh(mesh));
+            let start = x;
+            while x < bytes.len() && bytes[x] == b'X' {
+                x += 1;
+            }
+            let a = at(start as f32, y as f32);
+            let b = at(x as f32, y as f32 + 1.0) + out * 0.004;
+            boxes.push(crate::icon_bake::Bx {
+                min: a.min(b).to_array(),
+                max: a.max(b).to_array(),
+                rgb: d.rgb,
+                glow: false,
+            });
         }
     }
+    let faces = vec![1u8 << face; boxes.len()];
+    frame.boxes_faces(
+        crate::actor::Layer::World,
+        Mat4::IDENTITY,
+        &boxes,
+        Some(&faces),
+        255,
+    );
 }
 
 const GLASS: Color32 = Color32::from_rgb(0x22, 0x1E, 0x38);

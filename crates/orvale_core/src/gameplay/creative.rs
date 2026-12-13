@@ -130,6 +130,8 @@ pub fn block_category(name: &str) -> Category {
         "wheat" => Category::Food,
         // A bed is furniture.
         n if n.ends_with("_bed") => Category::Decor,
+        // A banner is a hanging.
+        n if n.ends_with("_banner") => Category::Decor,
         _ => Category::Blocks,
     }
 }
@@ -464,5 +466,31 @@ mod cache_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod banner_list_tests {
+    #[test]
+    fn every_banner_colour_is_in_the_creative_list() {
+        let items = super::items();
+        for (_, names) in crate::blocks::BANNERS.iter() {
+            assert!(
+                items.iter().any(|l| crate::ids::bare(&l.id) == names[0]),
+                "{} missing",
+                names[0]
+            );
+            assert_eq!(super::block_category(names[0]), super::Category::Decor);
+        }
+    }
+}
+
+#[cfg(test)]
+mod cloth_recipe_tests {
+    #[test]
+    fn tattered_cloth_makes_cloth() {
+        assert!(crate::gameplay::recipe::all()
+            .iter()
+            .any(|r| r.key == "cloth_from_tattered_cloth"));
     }
 }
