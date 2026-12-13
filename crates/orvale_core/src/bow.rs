@@ -92,9 +92,9 @@ pub const OAK_BOW: BowDef = BowDef {
             spread: 0.05,
         },
         Stage {
-            at: 0.75,
+            at: 0.7,
             speed: 24.0,
-            damage: 10.0,
+            damage: 12.0,
             knock: 2.5,
             crit: false,
             spread: 0.02,
