@@ -9,7 +9,9 @@
 
 use super::item::Cost;
 use super::recipe::{Makes, Recipe};
-use crate::blocks::{self, DOORS, FENCES, FIRST_STAIR_ID, SLABS, STAIR_BASES, STAIR_STATES};
+use crate::blocks::{
+    self, DOORS, FENCES, FIRST_STAIR_ID, SIGNS, SLABS, STAIR_BASES, STAIR_STATES, TRAPDOORS,
+};
 use crate::blocks::{BEDS, TERRAIN2_SLABS, TERRAIN_SLABS};
 use crate::ids;
 use terrane_core::block::BlockId;
@@ -127,6 +129,32 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
             ingredients: keep_costs(vec![(plank, 6), ("orvale:stick", 1)]),
         });
     }
+    // Four planks and a stick make two signs.
+    for (plank, names) in SIGNS.iter() {
+        let sign = names[0];
+        push(Recipe {
+            key: sign,
+            name: keep(title(sign)),
+            makes: Makes::Items {
+                key: sign,
+                count: 2,
+            },
+            ingredients: keep_costs(vec![(plank, 4), ("orvale:stick", 1)]),
+        });
+    }
+    // Five planks and a stick make two trapdoors (six planks alone is the stairs' recipe, four and two sticks a fence).
+    for (plank, names) in TRAPDOORS.iter() {
+        let trapdoor = names[0];
+        push(Recipe {
+            key: trapdoor,
+            name: keep(title(trapdoor)),
+            makes: Makes::Items {
+                key: trapdoor,
+                count: 2,
+            },
+            ingredients: keep_costs(vec![(plank, 5), ("orvale:stick", 1)]),
+        });
+    }
     // Four tufts of wool make a white wool block; white wool and a pigment make each colour; three wool of a colour and
     // three planks make its bed.
     push(Recipe {
@@ -238,6 +266,12 @@ mod tests {
             assert!(made(item), "no recipe for {item}");
         }
         for (_, names) in DOORS.iter() {
+            assert!(made(names[0]), "no recipe for {}", names[0]);
+        }
+        for (_, names) in TRAPDOORS.iter() {
+            assert!(made(names[0]), "no recipe for {}", names[0]);
+        }
+        for (_, names) in SIGNS.iter() {
             assert!(made(names[0]), "no recipe for {}", names[0]);
         }
         // Every wool and every bed.

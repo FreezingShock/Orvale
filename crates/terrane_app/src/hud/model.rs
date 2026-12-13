@@ -974,7 +974,14 @@ pub fn draw_held_fist(
 ) -> Mat4 {
     // No modelled fist: the creature's own hand is in its rig.
     let held = held_mesh(stack);
-    let m = held_matrix(&held, arm * Mat4::from_translation(fist - FIST), unit, None, 0.0, beat);
+    let m = held_matrix(
+        &held,
+        arm * Mat4::from_translation(fist - FIST),
+        unit,
+        None,
+        0.0,
+        beat,
+    );
     frame.boxes_faces(Layer::World, m, &held.boxes, Some(&held.faces), 255);
     m
 }

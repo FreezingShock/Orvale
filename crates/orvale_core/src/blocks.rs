@@ -788,6 +788,89 @@ pub const FIRST_STAIR_ID: usize = TOTAL_BEFORE_STAIRS;
 /// The glass pane, last of all (`panes`): one id.
 pub const PANE: &str = "glass_pane";
 
+/// Trapdoors: one row per wood (the same eight as `DOORS`, in the same order), sixteen states each: open or closed
+/// times bottom or top half times the side the hinge is on (`trapdoors`). State 0 is the item and what a break drops.
+/// They come after the container states, so no id above moves. A new wood adds a row here and one to `DOORS`.
+macro_rules! trapdoor_names {
+    ($w:literal) => {
+        [
+            concat!($w, "_trapdoor"),
+            concat!($w, "_trapdoor_1"),
+            concat!($w, "_trapdoor_2"),
+            concat!($w, "_trapdoor_3"),
+            concat!($w, "_trapdoor_4"),
+            concat!($w, "_trapdoor_5"),
+            concat!($w, "_trapdoor_6"),
+            concat!($w, "_trapdoor_7"),
+            concat!($w, "_trapdoor_8"),
+            concat!($w, "_trapdoor_9"),
+            concat!($w, "_trapdoor_10"),
+            concat!($w, "_trapdoor_11"),
+            concat!($w, "_trapdoor_12"),
+            concat!($w, "_trapdoor_13"),
+            concat!($w, "_trapdoor_14"),
+            concat!($w, "_trapdoor_15"),
+        ]
+    };
+}
+pub const TRAPDOORS: [(&str, [&str; 16]); 9] = [
+    ("plank", trapdoor_names!("oak")),
+    ("birch_plank", trapdoor_names!("birch")),
+    ("dark_plank", trapdoor_names!("dark_oak")),
+    ("spruce_plank", trapdoor_names!("spruce")),
+    ("maple_plank", trapdoor_names!("maple")),
+    ("acacia_plank", trapdoor_names!("acacia")),
+    ("willow_plank", trapdoor_names!("willow")),
+    ("palm_plank", trapdoor_names!("palm")),
+    ("cherry_plank", trapdoor_names!("cherry")),
+];
+
+/// Signs: one row per wood, eight states each: standing or on a wall, times the side (`signs`). State 0 is the item.
+macro_rules! sign_names {
+    ($w:literal) => {
+        [
+            concat!($w, "_sign"),
+            concat!($w, "_sign_1"),
+            concat!($w, "_sign_2"),
+            concat!($w, "_sign_3"),
+            concat!($w, "_sign_4"),
+            concat!($w, "_sign_5"),
+            concat!($w, "_sign_6"),
+            concat!($w, "_sign_7"),
+        ]
+    };
+}
+pub const SIGNS: [(&str, [&str; 8]); 9] = [
+    ("plank", sign_names!("oak")),
+    ("birch_plank", sign_names!("birch")),
+    ("dark_plank", sign_names!("dark_oak")),
+    ("spruce_plank", sign_names!("spruce")),
+    ("maple_plank", sign_names!("maple")),
+    ("acacia_plank", sign_names!("acacia")),
+    ("willow_plank", sign_names!("willow")),
+    ("palm_plank", sign_names!("palm")),
+    ("cherry_plank", sign_names!("cherry")),
+];
+
+const fn sign_def(w: usize, i: usize) -> BlockDef {
+    BlockDef {
+        name: SIGNS[w].1[i],
+        shape: Shape::Model,
+        solid: false,
+        hardness: Some(0.6),
+        ..base_def(SIGNS[w].0)
+    }
+}
+
+const fn trapdoor_def(w: usize, i: usize) -> BlockDef {
+    BlockDef {
+        name: TRAPDOORS[w].1[i],
+        shape: Shape::Model,
+        solid: false,
+        ..base_def(TRAPDOORS[w].0)
+    }
+}
+
 const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + STAIR_BASES.len() * STAIR_STATES
     + 1
@@ -798,7 +881,9 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + BEDS.len() * 8
     + 1 // anvil_z
     + STATE_DEFS.len() // the container states
-    + NATURE_DEFS.len(); // the new leaves, ground carpets and moss, last of all
+    + NATURE_DEFS.len() // the new leaves, ground carpets and moss
+    + TRAPDOORS.len() * 16 // the trapdoors
+    + SIGNS.len() * 8; // the signs, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1024,6 +1109,26 @@ const fn build() -> [BlockDef; TOTAL] {
         out[at] = NATURE_DEFS[n];
         at += 1;
         n += 1;
+    }
+    let mut w = 0;
+    while w < TRAPDOORS.len() {
+        let mut i = 0;
+        while i < 16 {
+            out[at] = trapdoor_def(w, i);
+            at += 1;
+            i += 1;
+        }
+        w += 1;
+    }
+    let mut w = 0;
+    while w < SIGNS.len() {
+        let mut i = 0;
+        while i < 8 {
+            out[at] = sign_def(w, i);
+            at += 1;
+            i += 1;
+        }
+        w += 1;
     }
     out
 }
@@ -1324,8 +1429,9 @@ mod tests {
     #[test]
     fn new_blocks_start_at_the_first_new_id_and_have_unique_names() {
         // The nature blocks (new leaves, ground carpets, moss) are last of all; the rest are counted from before them.
-        let end = DEFS.len() - NATURE_DEFS.len();
+        let end = DEFS.len() - NATURE_DEFS.len() - TRAPDOORS.len() * 16 - SIGNS.len() * 8;
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
+        assert_eq!(DEFS[DEFS.len() - 1].name, SIGNS[SIGNS.len() - 1].1[7]);
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
@@ -1347,7 +1453,9 @@ mod tests {
                 + WOOL_DEFS.len()
                 + BEDS.len() * 8 // eight states per bed colour
                 + 1 // anvil_z
-                + STATE_DEFS.len() // the container states, last of all
+                + STATE_DEFS.len() // the container states
+                + TRAPDOORS.len() * 16 // the trapdoors
+                + SIGNS.len() * 8 // the signs, last of all
         );
         // The terrain set, the doors, the stairs, then the second terrain set (diorite and calcite) last of all.
         let stairs = STAIR_BASES.len() * STAIR_STATES;
@@ -1355,7 +1463,7 @@ mod tests {
         // The glass pane comes after the stairs; the second terrain set is last of all.
         let pane = 1;
         // The station blocks, then wool and the beds, come after the second terrain set, last of all.
-        let beds = WOOL_DEFS.len() + BEDS.len() * 8 + 1 + STATE_DEFS.len(); // anvil_z, then the states at the very end
+        let beds = WOOL_DEFS.len() + BEDS.len() * 8 + 1 + STATE_DEFS.len(); // anvil_z, then the states
         let st = STATION_DEFS.len() + beds;
         let t2 = TERRAIN2_DEFS.len() + TERRAIN2_SLABS.len() * 2;
         let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + pane + t2 + st;
