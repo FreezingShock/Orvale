@@ -181,8 +181,13 @@ pub fn water_vertices(
             // lower river reach or to the sea becomes a slope. Side faces drop at both ends, so the wall under the
             // slope shrinks to nothing instead of turning inside out.
             let byte = (ramp >> (8 * c)) & 255;
-            if byte != 255 && (top || d != 1) {
-                p[1] = p[1].min(cell_y - 1.0 + byte as f32 / 16.0);
+            // Only a part-full surface cell shrinks its sides. A full cell (a falling column's sheet over the pool at
+            // a fall's foot) keeps its walls: dropping them opened a hole down to the bed, where the pool has no top
+            // of its own under the falling water.
+            if byte != 255 && ((d == 1 && top) || (d != 1 && surface < 0.99)) {
+                let drop = cell_y - 1.0 + byte as f32 / 16.0;
+                // A side face never sinks under its own cell: the cells below keep their walls, so no gap opens.
+                p[1] = if d != 1 { p[1].min(drop.max(cell_y)) } else { p[1].min(drop) };
             }
             let land = (packed >> (4 * c)) & 15;
             let deeper = (packed >> (16 + 4 * c)) & 15;
