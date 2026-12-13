@@ -514,7 +514,9 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     }
     if (sheet_on) {
         // Shade toward the blue-purple of deep water (never black), then lay the streaks over it.
-        c = mix(c, c * vec3<f32>(0.62, 0.66, 0.86), 0.45);
+        // A solid curtain like the refs: mostly the falls' own deep blue, little of the world behind.
+        let body = vec3<f32>(0.20, 0.32, 0.60) * max(lit, 0.45);
+        c = mix(c * vec3<f32>(0.62, 0.66, 0.86), body, 0.7);
         c = mix(c, mix(WATER_PALE, WATER_FOAM, 0.4) * lit, sheet_s * 0.8);
         alpha = max(alpha, 0.9);
     }

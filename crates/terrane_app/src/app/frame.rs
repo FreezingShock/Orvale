@@ -220,6 +220,7 @@ impl App {
                         .sqrt();
                 (d, f[3])
             }));
+            self.water_fx.daylight = self.sky.time.daylight(&self.sky.cal);
             self.water_fx.update(
                 dt,
                 eye,

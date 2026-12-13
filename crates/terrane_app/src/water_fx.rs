@@ -38,6 +38,7 @@ const FOAM: Burst = Burst {
     drag: 1.6,
     curve: Curve::Puff,
     opacity: 0.95,
+    glow: true,
     ..BURST
 };
 
@@ -159,6 +160,8 @@ pub struct WaterFx {
     pub pool: Pool,
     on: bool,
     v2: bool,
+    /// The sky's daylight, 0 at night to 1 at noon: the self-lit foam dims with it (set each frame by the app).
+    pub daylight: f32,
     /// Fractional particles carried to the next frame, so slow rates still throw.
     carry: f32,
     /// The body was in the water last frame.
@@ -177,6 +180,7 @@ impl WaterFx {
             pool: Pool::with_cap(if falls_v2() { CAP_V2 } else { CAP }),
             on: std::env::var("TERRANE_WATER_FX").as_deref() != Ok("off"),
             v2: falls_v2(),
+            daylight: 1.0,
             carry: 0.0,
             was_in: false,
         }
@@ -224,7 +228,11 @@ impl WaterFx {
                 let k = v2_scale(f[3]) * near;
                 let n = self.take(80.0 * k, dt);
                 if n > 0 {
-                    FOAM.emit_count(&mut self.pool, &place, n, None);
+                    // Near-white by day, a cool blue-purple grey at night (never black); a third take a slight shade.
+                    let d = self.daylight.clamp(0.0, 1.0);
+                    let l = |a: f32, b: f32| (a + (b - a) * d) as u8;
+                    let tint = [l(92.0, 248.0), l(100.0, 250.0), l(138.0, 252.0)];
+                    FOAM.emit_count(&mut self.pool, &place, n, Some(tint));
                 }
                 let n = self.take(45.0 * k, dt);
                 if n > 0 {
