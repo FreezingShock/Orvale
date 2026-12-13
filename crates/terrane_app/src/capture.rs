@@ -910,8 +910,16 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // row of every fleece with one grazing and one shorn, and one hurt with its bar and a crit number (seed 7).
             // `TERRANE_MOB_LOD=0` draws them on the coarse model, to judge it up close.
             // Zombies and skeletons, posed mid-attack with an arrow in the air; add `+night` for the night.
-            "mob_hostiles" | "mob_fight" | "mob_poses" | "mob_wild" | "mob_damage_numbers"
-            | "mob_bow" | "mob_bow_side" | "mob_bow_stuck" | "mob_bow_stuck_close" | "mob_skeleton_draw" => (
+            "mob_hostiles"
+            | "mob_fight"
+            | "mob_poses"
+            | "mob_wild"
+            | "mob_damage_numbers"
+            | "mob_bow"
+            | "mob_bow_side"
+            | "mob_bow_stuck"
+            | "mob_bow_stuck_close"
+            | "mob_skeleton_draw" => (
                 Vec3::new(0.0, ground + 2.2, -16.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.06,

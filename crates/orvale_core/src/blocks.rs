@@ -1968,6 +1968,15 @@ pub fn blend_audit_cells() -> Vec<([i32; 3], BlockId)> {
         // Row F is one block wide per strip: a block with a different neighbour on each side needs a strip that thin.
         let cw = strip_width(row);
         let width = names.len() as i32 * cw;
+        // Clear the air above and in front of the row, so a camera never starts inside terrain (a mountain on some
+        // seeds reaches this height). The row's own blocks are pushed after, so they overwrite this.
+        for x in -3..width + 3 {
+            for z in -9..8 {
+                for y in 1..26 {
+                    out.push(([x0 + x, y0 + y, z_start + z], 0));
+                }
+            }
+        }
         // Stone base under the row; its front face (z = z_start) shows the side blend of the strips above.
         for x in 0..width {
             for z in 0..6 {

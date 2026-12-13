@@ -437,13 +437,7 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
                     ((q >> 12) & 63) as usize + 1,
                 ];
                 let f = crate::blend::face_fringe(p, r, c, 1);
-<<<<<<< HEAD
                 fringe[i] = crate::blend::pack_word(f);
-=======
-                if f.mask != 0 {
-                    fringe[i] = f.mask as u64 | (f.from as u64) << 8 | (f.from_v as u64) << 24;
-                }
->>>>>>> origin/main
             }
         }
     }
@@ -1711,11 +1705,7 @@ mod blend_mesh_tests {
 
     /// Stone tops that have a grass fringe on their +x side, at the cell (11, 5, 10).
     fn stone_fringed_by_grass(m: &Mesh) -> bool {
-<<<<<<< HEAD
         let want = SIDE_PX as u64 | (Block::Grass as u64) << 12;
-=======
-        let want = SIDE_PX as u64 | (Block::Grass as u64) << 8;
->>>>>>> origin/main
         (0..m.quads.len()).any(|i| {
             m.fringe[i] == want
                 && (m.quads[i] >> 28) & 7 == 2
