@@ -365,9 +365,27 @@ pub fn load_order_within(
 /// built.) The result depends only on the arguments.
 pub fn urgency_order(
     cam: (i32, i32, i32),
-    mut chunks: Vec<ChunkPos>,
+    chunks: Vec<ChunkPos>,
     bare: impl Fn(ChunkPos) -> bool,
 ) -> Vec<ChunkPos> {
+    urgency_order_ahead(cam, chunks, bare, [0.0; 3])
+}
+
+/// How much `urgency_order_ahead` favours chunks in the direction of travel: straight ahead a chunk ranks as if it
+/// were `1 - AHEAD_WEIGHT` times as far, straight behind `1 + AHEAD_WEIGHT` times.
+pub const AHEAD_WEIGHT: f64 = 0.5;
+
+/// `urgency_order` for a camera moving along `ahead` (a unit vector, or zero when still): within each group a chunk's
+/// distance is scaled by `1 - AHEAD_WEIGHT * cos`, the angle measured between the travel and the chunk. In a fast flight
+/// the ground ahead, which the player is looking at and flying into, builds before the ground behind, which is about
+/// to leave the view anyway. Zero `ahead` gives `urgency_order` exactly.
+pub fn urgency_order_ahead(
+    cam: (i32, i32, i32),
+    mut chunks: Vec<ChunkPos>,
+    bare: impl Fn(ChunkPos) -> bool,
+    ahead: [f32; 3],
+) -> Vec<ChunkPos> {
+    let a = [ahead[0] as f64, ahead[1] as f64, ahead[2] as f64];
     let key = |p: &ChunkPos| {
         let s = (CS as i64) << p.lod;
         let half = s / 2;
@@ -375,7 +393,13 @@ pub fn urgency_order(
         let dy = p.y as i64 * s + half - cam.1 as i64;
         let dz = p.z as i64 * s + half - cam.2 as i64;
         // Distance in chunks of the chunk's own size, fixed point (x16) so the key stays an integer.
-        let d = ((dx * dx + dy * dy + dz * dz) as f64).sqrt() / s as f64;
+        let len = ((dx * dx + dy * dy + dz * dz) as f64).sqrt();
+        let cos = if len > 0.0 {
+            (dx as f64 * a[0] + dy as f64 * a[1] + dz as f64 * a[2]) / len
+        } else {
+            0.0
+        };
+        let d = len / s as f64 * (1.0 - AHEAD_WEIGHT * cos);
         (!bare(*p), (d * 16.0) as i64, p.lod, (p.x, p.y, p.z))
     };
     chunks.sort_by_key(key);
@@ -558,6 +582,28 @@ mod tests {
             }
             old = present.into_iter().collect();
         }
+    }
+
+    #[test]
+    fn a_flight_builds_the_ground_ahead_first_and_standing_still_changes_nothing() {
+        // Two chunks of the finest level: one five chunks ahead of the flight, one four behind.
+        let ahead_chunk = ChunkPos::new(0, 5, 0, 0);
+        let behind_chunk = ChunkPos::new(0, -4, 0, 0);
+        let cam = (16, 16, 16);
+        let list = vec![behind_chunk, ahead_chunk];
+        let still = urgency_order(cam, list.clone(), |_| true);
+        assert_eq!(still, vec![behind_chunk, ahead_chunk], "still: nearest first");
+        let flying = urgency_order_ahead(cam, list.clone(), |_| true, [1.0, 0.0, 0.0]);
+        assert_eq!(flying, vec![ahead_chunk, behind_chunk], "flying +x: the chunk ahead first");
+        assert_eq!(urgency_order_ahead(cam, list, |_| true, [0.0; 3]), still);
+        // Bare ground still goes before covered ground, whatever the direction.
+        let covered_ahead = urgency_order_ahead(
+            cam,
+            vec![ahead_chunk, behind_chunk],
+            |p| p == behind_chunk,
+            [1.0, 0.0, 0.0],
+        );
+        assert_eq!(covered_ahead, vec![behind_chunk, ahead_chunk]);
     }
 
     #[test]

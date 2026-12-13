@@ -11,6 +11,9 @@
   `Pool::set_rings`, mask bits 21-29 in the instance code, read by `shader.wgsl` and `water.wgsl`. Ring bounds go out at
   once; stale chunks drop on `worker::ground_drawn`. `TERRANE_COVER=off` is the old path.
 - Reveal hold off (`TERRANE_REVEAL_HOLD=on` brings it back).
+- Build order follows the flight (`lod::urgency_order_ahead`, `worker::Motion`, `TERRANE_AHEAD=off` = old): distance is
+  scaled by `1 - 0.5 cos` against the smoothed camera velocity (above 8 blocks/s). Stream check gained "front" counts
+  (samples within 60 degrees of the travel direction).
 - Tests: two in `lod.rs` (the jump test fails with plain `keep`), `worker::a_stale_chunk_goes_only_once_...`.
 
 ## Verified (and how)
@@ -18,6 +21,9 @@
   - view 12, fly90: holes during flight mean 11.9% (max 37.2%) -> 0.08% (max 0.2%); after stopping 7.1% for 28 s -> 0.03%.
   - view 12, spawn: complete at 45.0 s -> 40.2 s. Teleport: holes clear 48.4 s -> 32.2 s.
   - view 6: spawn 13.0 s -> 9.2 s; fly90 LOD lag mean 20.4% (max 39%) -> 2.6% with holes 0.00%; teleport 11.0 -> 8.3 s.
+- Ahead order, view 12, same binary A/B (TERRANE_AHEAD off -> on): fly34 coarse ground in front 7.6% -> 2.2%, drops
+  2,682 -> 1,204; after fly90 stops 11.7% -> 4.0%; during fly90 32.9% -> 30.4% (box is generation-bound there). Holes
+  outside the view cone 0.01% -> 0.06% at fly34 (front holes 0.00% both).
 - Settled captures (plaza, forest_edge_wide, lake_bed_top) match main within run-to-run noise (plaza 0.06% of pixels vs
   0.03% between two main runs; the other two are below their own noise from fish and foam).
 - `cargo test --release -p terrane_core` (359, boundaries included) and `-p terrane_app --lib` (383, shader validation).

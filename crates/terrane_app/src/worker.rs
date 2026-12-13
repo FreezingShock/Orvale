@@ -582,6 +582,7 @@ fn worker(
     let mut inflight_pos: Vec<ChunkPos> = Vec::new();
     // A single camera step this long is a teleport, not flight: at 300 blocks/s and 25 fps a step is 12 blocks.
     let mut teleported = false;
+    let mut motion = Motion::default();
     let mut fill_after_jump = false; // after a teleport: build the horizon coarse first (`lod::teleport_order`)
     let mut on_screen = false; // the last pass left nothing queued, in flight or stale
     let mut holes: u32 = 0; // see `WorldStats::holes`
@@ -727,6 +728,9 @@ fn worker(
                 Cmd::Camera(p) => {
                     if (0..3).any(|a| (p[a] - cam[a]).abs() >= TELEPORT_STEP) {
                         teleported = true;
+                        motion = Motion::default();
+                    } else {
+                        motion.saw(p);
                     }
                     cam = p;
                     if lab_wet_pending {
@@ -1076,9 +1080,13 @@ fn worker(
                 })
             } else if settled {
                 let levels = view.1;
-                lod::urgency_order((cam[0], cam[1], cam[2]), pending, |p| {
-                    ground_is_bare(p, &masks, levels)
-                })
+                let ahead = motion.ahead();
+                lod::urgency_order_ahead(
+                    (cam[0], cam[1], cam[2]),
+                    pending,
+                    |p| ground_is_bare(p, &masks, levels),
+                    ahead,
+                )
             } else {
                 lod::load_order_within((cam[0], cam[1], cam[2]), pending, 1 << 30)
             };
@@ -2299,6 +2307,53 @@ pub(crate) fn ground_drawn(
         true
     }
     down(s, wanted, sent, bounds)
+}
+
+/// The camera's direction of travel, from the camera positions the world thread is sent, for the build order
+/// (`lod::urgency_order_ahead`). `TERRANE_AHEAD=off` keeps it at zero (the plain `urgency_order`).
+#[derive(Default)]
+struct Motion {
+    last: Option<([i32; 3], Instant)>,
+    /// Smoothed velocity in blocks a second.
+    vel: [f32; 3],
+}
+
+impl Motion {
+    /// Below this speed (blocks a second) the camera counts as still.
+    const MIN_SPEED: f32 = 8.0;
+    /// Seconds the velocity is smoothed over.
+    const SMOOTH: f32 = 0.5;
+
+    fn saw(&mut self, p: [i32; 3]) {
+        let now = Instant::now();
+        if let Some((q, t)) = self.last {
+            let dt = now.duration_since(t).as_secs_f32();
+            if dt > 1e-3 {
+                let k = (dt / Self::SMOOTH).min(1.0);
+                for a in 0..3 {
+                    let v = (p[a] - q[a]) as f32 / dt;
+                    self.vel[a] += (v - self.vel[a]) * k;
+                }
+            }
+        }
+        self.last = Some((p, now));
+    }
+
+    /// The unit direction of travel, or zero when still (or no camera move for half a second).
+    fn ahead(&self) -> [f32; 3] {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var("TERRANE_AHEAD").map_or(true, |v| v.trim() != "off")) {
+            return [0.0; 3];
+        }
+        let fresh = self
+            .last
+            .is_some_and(|(_, t)| t.elapsed().as_secs_f32() < Self::SMOOTH);
+        let speed = self.vel.iter().map(|v| v * v).sum::<f32>().sqrt();
+        if !fresh || speed < Self::MIN_SPEED {
+            return [0.0; 3];
+        }
+        self.vel.map(|v| v / speed)
+    }
 }
 
 /// True when a chunk in `queued` covers some of the ground `s` covers. Each level's cells are aligned

@@ -279,6 +279,11 @@ struct Check {
     lag_bounds: u32,
     /// Samples that could lag (not in a ring's outer band).
     lag_base: u32,
+    /// The same counts for the samples in front of the player (within 60 degrees of `Run::look`).
+    front_samples: u32,
+    front_holes: u32,
+    front_lag: u32,
+    front_base: u32,
     hidden_chunks: u32,
     queued: u32,
     upload_ms: f32,
@@ -366,6 +371,10 @@ struct Run<'a> {
     last_seen: HashMap<(u8, i32, i32), Seen>,
     /// The selection the world thread's `Hold` makes for the same camera (reselected after the same 4-block step).
     sel: HashSet<ChunkPos>,
+    /// Where the player looks (horizontal unit vector): along the flight, kept after it stops. `None` before any move.
+    look: Option<[f32; 2]>,
+    /// The camera at the last frame.
+    eye: [f32; 3],
 }
 
 impl<'a> Run<'a> {
@@ -380,6 +389,7 @@ impl<'a> Run<'a> {
     /// One frame: the camera goes to the world thread, finished chunks come in under the frame's budget, the pool's
     /// clock moves on. Returns the milliseconds the receive took.
     fn frame(&mut self, cam: [f32; 3], dt: f32) -> f32 {
+        self.eye = cam;
         let c = cam.map(|v| v.floor() as i32);
         if c != self.sent_cam {
             self.sent_cam = c;
@@ -491,6 +501,30 @@ impl<'a> Run<'a> {
                     .unwrap_or((ideal, lagbase));
             let (seen, has) = self.screen.see(x, h, z, levels, &self.sel);
             c.samples += 1;
+            let front = self.look.is_some_and(|l| {
+                let (dx, dz) = (x as f32 + 0.5 - self.eye[0], z as f32 + 0.5 - self.eye[2]);
+                let d = (dx * dx + dz * dz).sqrt().max(1e-3);
+                (dx * l[0] + dz * l[1]) / d >= 0.5
+            });
+            if front {
+                c.front_samples += 1;
+                match seen {
+                    Seen::Drawn(l) => {
+                        if lagbase {
+                            c.front_base += 1;
+                            if l > ideal {
+                                c.front_lag += 1;
+                            }
+                        }
+                    }
+                    _ => {
+                        c.front_holes += 1;
+                        if lagbase {
+                            c.front_base += 1;
+                        }
+                    }
+                }
+            }
             match seen {
                 Seen::Drawn(l) => {
                     if lagbase {
@@ -858,13 +892,31 @@ fn summarize(name: &str, phase: &str, log: &PhaseLog) -> String {
     let lag = |c: &Check| pct(c.lag, c.lag_base);
     let (t_hole, hole_end) = clear_after(&log.checks, |c| c.holes > 0);
     let (t_lag, lag_end) = clear_after(&log.checks, |c| pct(c.lag, c.lag_base) > 0.5);
+    let fronted = log
+        .checks
+        .iter()
+        .filter(|c| c.front_samples > 0)
+        .count()
+        .max(1) as f32;
+    let front_hole = log
+        .checks
+        .iter()
+        .map(|c| pct(c.front_holes, c.front_samples))
+        .sum::<f32>()
+        / fronted;
+    let front_lag = log
+        .checks
+        .iter()
+        .map(|c| pct(c.front_lag, c.front_base))
+        .sum::<f32>()
+        / fronted;
     let mut f = log.frame_ms.clone();
     f.sort_by(|a, b| a.total_cmp(b));
     let p99 = f.get(f.len() * 99 / 100).copied().unwrap_or(0.0);
     let fmax = f.last().copied().unwrap_or(0.0);
     let last = log.checks.last().copied().unwrap_or_default();
     format!(
-        "{name:9} {phase:6} holes mean {:5.2}% max {:5.1}% (hidden {:4.1}% bounds {:4.1}%) clear {:5.1}s{} | lag mean {:5.2}% (bounds {:4.1}%) max {:5.1}% clear {:5.1}s{} | end holes {} lag {} hidden {} | drops {} wanted-drops {} world-holes {} meshes {} | recv p99 {:.1} ms max {:.1} ms",
+        "{name:9} {phase:6} holes mean {:5.2}% max {:5.1}% (hidden {:4.1}% bounds {:4.1}%) clear {:5.1}s{} | lag mean {:5.2}% (bounds {:4.1}%) max {:5.1}% clear {:5.1}s{} | end holes {} lag {} hidden {} | drops {} wanted-drops {} world-holes {} meshes {} | recv p99 {:.1} ms max {:.1} ms | front holes {:5.2}% lag {:5.2}%",
         mean(&hole),
         max(&hole),
         mean(&|c| pct(c.hidden_holes, c.samples)),
@@ -885,6 +937,8 @@ fn summarize(name: &str, phase: &str, log: &PhaseLog) -> String {
         log.meshes,
         p99,
         fmax,
+        front_hole,
+        front_lag,
     )
 }
 
@@ -951,6 +1005,8 @@ pub fn main(seed: u64, list: &str, view: (i32, u8), leaf: u8) -> i32 {
             hold: lod::Hold::default(),
             hold_cam: [i32::MIN / 2; 3],
             sent_cam: [i32::MIN; 3],
+            look: None,
+            eye: [0.0; 3],
             clock: Instant::now(),
             last_seen: HashMap::new(),
             sel: HashSet::new(),
@@ -1093,6 +1149,21 @@ fn run_phase(
                     ph * 4.0 - 4.0
                 };
                 cam[0] = origin[0] + amp * tri;
+            }
+            _ => {}
+        }
+        match moves {
+            Move::Line { dir, .. } => {
+                let h = (dir[0] * dir[0] + dir[2] * dir[2]).sqrt();
+                if h > 0.1 {
+                    run.look = Some([dir[0] / h, dir[2] / h]);
+                }
+            }
+            Move::Zigzag { amp, speed, .. } => {
+                let period = 4.0 * amp / speed;
+                let ph = (t % period) / period;
+                let out = !(0.25..0.75).contains(&ph);
+                run.look = Some([if out { 1.0 } else { -1.0 }, 0.0]);
             }
             _ => {}
         }
