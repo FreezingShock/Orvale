@@ -186,6 +186,8 @@ pub(crate) enum Msg {
     Rest(orvale_core::beds::Rest),
     /// Hinged shapes that started turning (a door swung): the picture of the turn, for the renderer to play.
     Swung(Vec<terrane_core::swing::Swing>),
+    /// A trapdoor was swung: whether it is now open, and its cell. The app plays the flap.
+    Flap(bool, [i32; 3]),
     /// Flowing water just came down onto something: the cell it landed in and how far it fell, in blocks (a spill off
     /// a one-block ledge is 1). The app plays a splash there.
     Splash([i32; 3], u8),
@@ -788,6 +790,12 @@ fn worker(
                             }
                             if !swings.is_empty() {
                                 let _ = tx.send(Msg::Swung(swings));
+                            }
+                        }
+                        if kind == UseKind::Door {
+                            let id = world.get_block(cell[0], cell[1], cell[2]);
+                            if let Some((_, t)) = orvale_core::trapdoors::trapdoor_of(id) {
+                                let _ = tx.send(Msg::Flap(t.open, cell));
                             }
                         }
                         let _ = tx.send(Msg::Used(kind, cell, slot));
