@@ -34,6 +34,7 @@ pub fn melee_stop(on: bool, crit: bool, killed: bool) -> f32 {
 pub fn weight(kind: Kind) -> f32 {
     match kind {
         Kind::Hare => 1.25,
+        Kind::Fox => 1.1,
         Kind::Sheep => 1.0,
         Kind::Skeleton => 0.9,
         Kind::Deer => 0.85,

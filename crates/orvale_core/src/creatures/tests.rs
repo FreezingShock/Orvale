@@ -370,6 +370,68 @@ fn a_hare_bolts_before_it_is_touched_and_a_deer_drops_its_haul() {
 }
 
 #[test]
+fn foxes_live_in_wooded_country_and_never_in_meadow() {
+    use terrane_core::terrain::Biome;
+    let (mut forest, mut meadow) = (false, false);
+    for cx in 0..120 {
+        let slot = spawn::Slot {
+            cell: (cx, 0),
+            at: [0, 0],
+            size: 3,
+            salt: spawn::mix(cx as u64 * 17 + 3),
+        };
+        forest |= species(&slot, Biome::PineForest) == Kind::Fox;
+        meadow |= species(&slot, Biome::Meadow) == Kind::Fox;
+    }
+    assert!(forest && !meadow);
+}
+
+#[test]
+fn a_fox_stalks_a_hare_pounces_and_the_hare_bolts_unharmed() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let far = [OUT[0] + 60.0, OUT[1], OUT[2]];
+    let s = Senses {
+        spawning: false,
+        ..senses(far)
+    };
+    let fox = c
+        .summon(Kind::Fox, [OUT[0], 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    let hare = c
+        .summon(Kind::Hare, [OUT[0] + 5.0, 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    let gap = |c: &Creatures| {
+        let (f, h) = (
+            c.get(fox).unwrap().body.feet,
+            c.get(hare).unwrap().body.feet,
+        );
+        ((f[0] - h[0]).powi(2) + (f[2] - h[2]).powi(2)).sqrt()
+    };
+    let start = gap(&c);
+    let mut closest = start;
+    let mut bolted = false;
+    for _ in 0..400 {
+        run(&mut c, &mut w, &s, 0.05);
+        closest = closest.min(gap(&c));
+        bolted |= matches!(c.get(hare).unwrap().mind, Mind::Flee { .. });
+    }
+    assert!(closest < 3.0, "the fox never closed in: {closest}");
+    assert!(bolted, "the hare never bolted");
+    assert!(c.get(hare).unwrap().health > 7.9);
+}
+
+#[test]
+fn a_fox_drops_at_most_a_hide() {
+    let mut c = Creatures::new(7);
+    let fox = c
+        .summon(Kind::Fox, [OUT[0], 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    let st = c.hit(fox, 999.0, OUT, false, 0.0).unwrap();
+    assert!(st.killed && st.hide <= 1 && st.meat == 0 && st.antler == 0);
+}
+
+#[test]
 fn a_herd_that_lost_sheep_comes_back_smaller_until_it_rests() {
     let mut c = Creatures::new(7);
     let mut w = Flat::meadow();

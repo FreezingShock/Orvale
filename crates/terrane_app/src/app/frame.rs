@@ -2569,6 +2569,7 @@ impl App {
                         Kind::Skeleton => [0xE8, 0xE0, 0xCE],
                         Kind::Hare => [0xA8, 0x84, 0x60],
                         Kind::Deer => [0x9C, 0x70, 0x52],
+                        Kind::Fox => [0xD0, 0x74, 0x3A],
                     };
                     self.character.break_burst(Vec3::from(at), rgb);
                 }
@@ -2593,6 +2594,7 @@ impl App {
                     let c = match kind {
                         Kind::Sheep => Some(C::SheepCall),
                         Kind::Deer => Some(C::DeerCall),
+                        Kind::Fox => Some(C::FoxCall),
                         Kind::Zombie => Some(C::ZombieGroan),
                         Kind::Skeleton => Some(C::SkeletonRattle),
                         Kind::Hare => {
@@ -2949,7 +2951,7 @@ impl App {
             }
             return;
         }
-        if name == "mob_poses" || name == "mob_wild" {
+        if name == "mob_poses" || name == "mob_wild" || name == "mob_fox" {
             // The motion poses side by side: a sheep at a run, a zombie and a skeleton flinching, the bow kick, and both
             // hostiles halfway through their fall. (kind, across, hurt, shot, fleeing, dying)
             // `mob_wild`: hares and deer standing, bounding, hurt and fallen, with a sheep for scale.
@@ -2963,7 +2965,17 @@ impl App {
                 (Kind::Deer, 5.0, 0.0, 0.0, true, 0.0),
                 (Kind::Deer, 7.4, 0.0, 0.0, false, 0.6),
             ];
-            let scene: &[(Kind, f32, f32, f32, bool, f32)] = if name == "mob_wild" {
+            // `mob_fox`: foxes standing, bounding, hurt and fallen, with a hare for scale.
+            let foxes: &[(Kind, f32, f32, f32, bool, f32)] = &[
+                (Kind::Fox, -2.6, 0.0, 0.0, false, 0.0),
+                (Kind::Fox, -1.0, 0.0, 0.0, true, 0.0),
+                (Kind::Hare, 0.2, 0.0, 0.0, false, 0.0),
+                (Kind::Fox, 1.4, 0.7, 0.0, false, 0.0),
+                (Kind::Fox, 3.0, 0.0, 0.0, false, 0.6),
+            ];
+            let scene: &[(Kind, f32, f32, f32, bool, f32)] = if name == "mob_fox" {
+                foxes
+            } else if name == "mob_wild" {
                 wild
             } else {
                 &[
@@ -3303,6 +3315,8 @@ impl App {
             (Kind::Hare, true) => C::HareDeath,
             (Kind::Deer, false) => C::DeerHurt,
             (Kind::Deer, true) => C::DeerDeath,
+            (Kind::Fox, false) => C::FoxHurt,
+            (Kind::Fox, true) => C::FoxDeath,
             (Kind::Zombie, false) => C::ZombieHurt,
             (Kind::Zombie, true) => C::ZombieDeath,
             (Kind::Skeleton, false) => C::SkeletonHurt,
@@ -3347,6 +3361,7 @@ impl App {
         {
             let health = match s.kind {
                 Kind::Sheep | Kind::Hare => 8,
+                Kind::Fox => 10,
                 Kind::Deer => 12,
                 Kind::Zombie | Kind::Skeleton => 20,
             };

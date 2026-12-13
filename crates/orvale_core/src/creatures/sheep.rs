@@ -3,7 +3,10 @@
 //! ahead (`entity::probe`) and turns away from walls it cannot step up, drops deeper than one block, and water.
 
 use super::steer::{clear_way, rotate, scale};
-use super::{turn_toward, Creature, Event, Kind, Mind, Senses, World, LURE_RANGE};
+use super::{
+    turn_toward, Creature, Event, Kind, Mind, Senses, World, LURE_RANGE, POUNCE_RANGE, POUNCE_REST,
+    STALK_RANGE,
+};
 use terrane_core::entity::{probe, Ahead, Drive};
 
 /// Steering response on the ground, per second.
@@ -180,4 +183,52 @@ fn next(c: &mut Creature, herd: Option<[f32; 2]>) -> Mind {
             t: 1.5 + c.roll() * 3.5,
         }
     }
+}
+
+/// A fox's hunting, laid over the wandering `think` gave it: while it is calm it creeps toward the nearest hare in range
+/// and, close enough, pounces. The hare is frightened (the caller makes it bolt), never killed, so herds stay whole. A
+/// fox that was scared by the player or is resting between hunts just wanders.
+pub(super) fn fox_hunt(
+    c: &mut Creature,
+    w: &mut impl World,
+    mut drive: Drive,
+    hares: &[(u32, [f32; 3])],
+    dt: f32,
+    scares: &mut Vec<(u32, [f32; 2])>,
+) -> Drive {
+    c.reload = (c.reload - dt).max(0.0);
+    if c.reload > 0.0 || matches!(c.mind, Mind::Flee { .. }) {
+        return drive;
+    }
+    let feet = c.body.feet;
+    let near = hares
+        .iter()
+        .map(|&(id, f)| {
+            (
+                id,
+                f,
+                ((f[0] - feet[0]).powi(2) + (f[2] - feet[2]).powi(2)).sqrt(),
+            )
+        })
+        .filter(|h| h.2 < STALK_RANGE && (h.1[1] - feet[1]).abs() < 2.0)
+        .min_by(|a, b| a.2.total_cmp(&b.2));
+    let Some((id, at, dist)) = near else {
+        return drive;
+    };
+    let dir = [at[0] - feet[0], at[2] - feet[2]];
+    turn_toward(&mut c.yaw, dir[1].atan2(dir[0]), 0.4);
+    if dist < POUNCE_RANGE {
+        // The spring: a hop at the hare, then a rest.
+        drive.wish = scale(dir, c.kind.def().run);
+        drive.jump = true;
+        scares.push((id, [feet[0], feet[2]]));
+        c.reload = POUNCE_REST + c.roll() * 6.0;
+        c.mind = Mind::Idle { t: 1.5 };
+    } else {
+        // The creep: slow and straight at it, round walls.
+        let way = clear_way(c, w, dir, 1);
+        drive.wish = scale(way, c.kind.def().walk * 0.9);
+        c.mind = Mind::Idle { t: 0.6 };
+    }
+    drive
 }
