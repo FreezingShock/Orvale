@@ -106,6 +106,30 @@ Options that keep the picture and are worth a PC run, in order:
 3. Cache `river_under` per 4 by 4 block cell for `river_strength` (vegetation). That changes results unless the cell is
    sampled exactly, so it needs Nate's yes.
 
+## Fifth pass: rain pass and wet surfaces, look-neutral trims
+
+PC numbers from the coordinator (1080p, p50/p99): village dry 3.9/5.4 ms, rain 5.8/7.6 ms; forest dry 4.9/6.8, rain
+6.7/9.1; rain columns off 4.9 ms in the village. So rain costs about 1.9 ms, about 0.9 ms of it the column quads and the
+rest sky, fog and wet ground.
+
+Changes (shader only, no look change):
+
+- `rain.wgsl`: each pixel of a column quad ran all four streak loops, though a streak is a thin line and most of the quad
+  is empty air. The lane test (`abs(uv.x - lane) >= w + px`, where the line is already exactly 0) now comes before the
+  phase and length maths, so a pixel away from every lane skips it. Snow does the same: the flake shape is tested before
+  the near-eye fade and `length`.
+- `shader.wgsl`: `puddle` (a noise lookup) was computed twice per fragment, once for the albedo and once for the sheen.
+  It is now computed once and passed to both.
+
+Check: `weather_rain`, `weather_snow`, `weather_wet` and `weather_storm` with `TERRANE_RAIN_FX=off TERRANE_AMBIENT=off`
+(the particles are random, so they must be off for a pixel diff; with them off two runs of one build are identical).
+Pixel diff of before and after: empty in all four. Cloud box (software GPU), so the speed gain is not measured here.
+
+PC job to confirm: p50 and p99 for village and forest in rain, three-way (`default`, `TERRANE_RAIN_COLUMNS=off`,
+`TERRANE_WEATHER=off`), before and after this PR. Success is rain columns cost lower than 0.9 ms with the pictures equal.
+Ideas not done because they change the look or need a PC to judge: fewer quads in light rain (skip columns with no
+streak), a smaller radius (21 blocks), and a cheaper sky lookup for the wet sheen.
+
 ## Still to audit
 
-Camera feel #1116 (open), the rest of the watershed overhaul (after #1159). Rain trims (#1155) on a real GPU.
+Camera feel #1116 (open), crisp stops #1170 (open), watershed part 3 #1172 (open). Rain trims (#1155) on a real GPU.
