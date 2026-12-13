@@ -5,7 +5,9 @@
   `Ambience::thunder_crack(near, pan, scene, out)` plays it; the weather calls it instead of `thunder` when near > 0.7.
 - `Bed::Fog` (`ambient_fog`): damp low hush with rare faint drips. `WeatherScene::fog` (0..1) drives it (0.7 x fog,
   less under cover) and cuts bird rates by up to 70%. App passes `fog: 0.0` until the weather PR exposes fog banks.
-- `Sound::Puddle` (`body_puddle`): light slap and drops; `Gait::puddle` adds it to a step (deep water's wade wins).
+- `Sound::Puddle` (`body_puddle`): a wet step (low slap, flat splash, lift suck, drops). Nate (13 Dec): puddle steps
+  must sound watery, so with `Gait::puddle` EVERY step plays it at 1.2x, weight varied per step, and the dry ground step
+  drops to 0.3 under it. A landing in a puddle splashes too. Deep water's wade wins.
   App passes `puddle: false` until a puddle query exists.
 - `K_CREATURE` 184 to 188 (spots now run 172 to 183).
 

@@ -238,13 +238,16 @@ pub fn petals() -> Vec<Part> {
     ]
 }
 
-/// A foot landing in a rain puddle: a flat, light slap and a quick scatter of drops. Thinner and shorter than
-/// wading, with no deep slosh, since a puddle is only a skin of water.
+/// A foot coming down in a rain puddle: a wet step. A soft low slap where the sole meets the water, a quick flat
+/// splash, a short suck as the foot lifts, and drops scattering back. Thinner than wading (no deep slosh), since a
+/// puddle is only a skin of water, but plainly watery.
 pub fn puddle() -> Vec<Part> {
     vec![
-        band(0.0, 1300.0, 0.8, 0.10, 0.003, 0.03),
-        band(0.0, 450.0, 0.9, 0.05, 0.004, 0.035),
-        crackle(0.01, 12, 3400.0, 4.0, 0.03, 0.008, 0.12),
+        thump(0.0, 170.0, 95.0, 0.06, 0.025),
+        band(0.0, 1100.0, 0.8, 0.12, 0.003, 0.035),
+        band(0.005, 2600.0, 1.0, 0.05, 0.004, 0.025),
+        band(0.09, 650.0, 1.4, 0.04, 0.02, 0.03),
+        crackle(0.015, 16, 3200.0, 4.0, 0.035, 0.008, 0.16),
     ]
 }
 
