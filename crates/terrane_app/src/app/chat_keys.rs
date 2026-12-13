@@ -605,13 +605,18 @@ impl App {
         // What the info sidebar reads from the sky and the weather (see `Game::info_side_ui`).
         let side_feed = {
             let (sun_up, turn_minutes) = sky.sun_turn();
-            crate::game::SkyFeed {
+            crate::game::HudFeed {
                 season: sky.time.season(&sky.cal),
                 sun_up,
                 turn_minutes,
                 rain: self.weather.rain(),
                 snow: self.weather.snow(),
                 overcast: self.weather.overcast(),
+                bed_blocks: self.bed_spawn.map(|b| {
+                    let f = self.player.body.feet;
+                    let d = [b.feet[0] - f[0], b.feet[1] - f[1], b.feet[2] - f[2]];
+                    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+                }),
             }
         };
         let mut side_top = 0.0_f32;

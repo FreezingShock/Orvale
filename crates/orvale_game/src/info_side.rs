@@ -4,7 +4,7 @@
 //!
 //! Every icon is one of Nate's glyphs (`orvale_core::glyphs`), drawn in the colour of the thing it marks. Names are
 //! Spectral; every value is Micro 5, the pixel face (`look::number_font`). The window calls `Game::info_side_ui` with the
-//! profile and this frame's sky (`terrane_app::game::SkyFeed`).
+//! profile and this frame's sky (`terrane_app::game::HudFeed`).
 use std::cell::RefCell;
 
 use egui::{Align2, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, Vec2};
@@ -14,7 +14,7 @@ use orvale_core::gameplay::profile::Profile;
 use orvale_core::hub::{accent, quests, skills::HubSkill};
 use orvale_core::theme::{self, Rgb};
 use orvale_core::{glyphs, theme::EMBER};
-use terrane_app::game::SkyFeed;
+use terrane_app::game::HudFeed;
 use terrane_app::menu::{look, plate, sprite};
 
 /// Width of the plate, in points.
@@ -97,7 +97,7 @@ impl InfoSide {
         }
     }
 
-    pub fn ui(&self, ctx: &Context, profile: &Profile, sky: &SkyFeed, top: f32, now: f32) {
+    pub fn ui(&self, ctx: &Context, profile: &Profile, sky: &HudFeed, top: f32, now: f32) {
         let mut rows: Vec<Row> = Vec::new();
         rows.push(Row::Line(
             "E020",
@@ -119,6 +119,27 @@ impl InfoSide {
             hue,
             hue,
         ));
+        let bed = if self.demo {
+            Some(212.0)
+        } else {
+            sky.bed_blocks
+        };
+        rows.push(match bed {
+            Some(d) => Row::Line(
+                "E067",
+                "Bed".to_string(),
+                format!("{} blocks", thousands(d.round() as u64)),
+                ROSE,
+                GREEN,
+            ),
+            None => Row::Line(
+                "E067",
+                "Bed".to_string(),
+                "Not set".to_string(),
+                theme::FAINT,
+                theme::FAINT,
+            ),
+        });
 
         let quest = self.quest(profile, sky.season, now);
         if let Some(q) = quest {
@@ -315,7 +336,7 @@ fn brighten(c: Rgb) -> Rgb {
 }
 
 /// The weather's glyph, word and colour from the sky: snow, storm, rain (light, plain, heavy), cloud or clear.
-fn weather(sky: &SkyFeed) -> (&'static str, &'static str, Rgb) {
+fn weather(sky: &HudFeed) -> (&'static str, &'static str, Rgb) {
     if sky.snow > 0.05 {
         (
             "E006",
@@ -451,9 +472,9 @@ mod tests {
 
     #[test]
     fn weather_follows_the_sky() {
-        let mut s = SkyFeed {
+        let mut s = HudFeed {
             sun_up: true,
-            ..SkyFeed::default()
+            ..HudFeed::default()
         };
         assert_eq!(weather(&s).1, "Clear");
         s.overcast = 0.7;

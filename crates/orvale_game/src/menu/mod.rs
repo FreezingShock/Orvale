@@ -479,7 +479,7 @@ impl terrane_app::game::Game for Builtin {
         &self,
         ctx: &Context,
         profile: &Self::Profile,
-        sky: &terrane_app::game::SkyFeed,
+        sky: &terrane_app::game::HudFeed,
         top: f32,
         now: f32,
     ) {

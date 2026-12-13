@@ -164,7 +164,7 @@ pub trait Game {
         &self,
         _ctx: &Context,
         _profile: &Self::Profile,
-        _sky: &SkyFeed,
+        _sky: &HudFeed,
         _top: f32,
         _now: f32,
     ) {
@@ -218,10 +218,10 @@ pub trait Game {
     fn book_show_collections(&self) {}
 }
 
-/// What the sky tells a HUD readout, one frame's worth: the season, how long until the sun crosses the horizon, and the
-/// weather. The window fills it from its clock and weather; a game draws what it likes from it (`Game::info_side_ui`).
+/// What the window tells a HUD readout, one frame's worth: the season, how long until the sun crosses the horizon, the
+/// weather, and how far the respawn bed is. The window fills it from its clock and weather; a game draws what it likes from it (`Game::info_side_ui`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct SkyFeed {
+pub struct HudFeed {
     /// The season, 0 to 3.
     pub season: u32,
     /// The sun is above the horizon.
@@ -235,6 +235,8 @@ pub struct SkyFeed {
     pub snow: f32,
     /// How much cloud covers the sky, 0 to 1.
     pub overcast: f32,
+    /// Blocks from the player to the respawn bed, or None when no bed is set.
+    pub bed_blocks: Option<f32>,
 }
 
 /// The launch splash for one frame: how far it has faded out (1 is fully shown), how far the start has got
