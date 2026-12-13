@@ -8,9 +8,9 @@
 use terrane_core::particles::{hash, Burst, Curve, Place, Pool, Shape, BURST};
 
 /// Falls further than this from the eye throw nothing.
-pub const FALL_REACH: f32 = 40.0;
+pub const FALL_REACH: f32 = 56.0;
 /// At most this many falls throw at once, the nearest.
-pub const FALL_MAX: usize = 10;
+pub const FALL_MAX: usize = 16;
 /// The pool's size: the spray, mist, splashes and bubbles together.
 const CAP: usize = 700;
 /// With falls v2 the foam needs room of its own.
