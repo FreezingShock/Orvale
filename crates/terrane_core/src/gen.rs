@@ -55,9 +55,6 @@ fn window_low(hs: &[Surface], n: usize, i: usize, k: usize) -> i32 {
     }
     low
 }
-/// Tallest fall drawn as flowing water (`add_falls`): a hanging valley's fall is up to 14 blocks
-/// (`rivernet::hang_lift`), plus up to two of rounding (`WATER_STEP`).
-const FALL_MAX: i32 = 16;
 /// Side of the cell that holds one possible tree (`plant_trees`).
 const TREE_GRID: i32 = 7;
 /// Where a river steps down, the higher water spills over the lip onto the lower: a column of flowing water stands
@@ -286,7 +283,7 @@ impl Generator {
                     ] {
                         let o = hs[a];
                         if (o.h.floor() as i32) < o.water && o.water > c.water {
-                            c.fall = c.fall.max((o.water - c.water).min(FALL_MAX) as u8);
+                            c.fall = c.fall.max((o.water - c.water).min(8) as u8);
                         }
                     }
                 }

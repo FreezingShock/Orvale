@@ -25,7 +25,7 @@ fn wet(s: &Surface) -> bool {
 }
 
 /// The tallest step from a river's water to the column beside it.
-const MAX_FALL: f32 = 16.0;
+const MAX_FALL: f32 = 8.0;
 
 #[test]
 fn water_stays_in_its_banks_and_steps_down_in_short_falls() {
@@ -51,7 +51,7 @@ fn water_stays_in_its_banks_and_steps_down_in_short_falls() {
                     }
                     let drop = c.water - beside;
                     // A steep stretch comes down in falls of up to `FALL_STEP` (rounded to whole water steps), the
-                    // tallest `gen::add_falls` draws as flowing water (16, a hanging valley's fall).
+                    // tallest `gen::add_falls` draws as flowing water (8).
                     assert!(
                         drop as f32 <= MAX_FALL,
                         "seed {seed}: water at ({}, {}) stands {drop} blocks over the column beside it",
