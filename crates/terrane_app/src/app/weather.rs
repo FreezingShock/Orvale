@@ -390,6 +390,10 @@ impl super::App {
             }
             let at = [x, top + 0.02, z];
             let pool = &mut self.character.particles;
+            if water && crate::water::rain_rings_on() {
+                // The water surface draws its own rain rings (water.wgsl).
+                continue;
+            }
             if water {
                 // A ring of four tiny beads skating out flat: reads as a ripple on the water.
                 for k in 0..4 {

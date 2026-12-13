@@ -706,6 +706,31 @@ fn under_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     return lit * trans + under_color(dir, max(g.cam.w - world.y, 0.0)) * (vec3<f32>(1.0) - trans);
 }
 
+// ---------------------------------------------------------------- water palette
+// One set of water tints for every part of the look: the surface's streaks and cascades, a river's spray, the wet lens
+// and the rain rings all take these, so a fall, a pool and the lens drops read as the same water.
+const WATER_PALE = vec3<f32>(0.62, 0.90, 0.98);
+const WATER_FOAM = vec3<f32>(0.95, 0.98, 1.0);
+
+// Rings spreading from rain drops on still water (the surface pass uses it too) or a puddle: one drop per cell of a 0.7-block grid, each at its
+// own moment, its ring growing and fading over half a second. Pixel-snapped so it reads as art, not a smear.
+fn rain_rings(p0: vec2<f32>, t: f32) -> f32 {
+    let p = floor(p0 * 16.0) / 16.0;
+    var a = 0.0;
+    for (var k = 0; k < 2; k++) {
+        let q = p / 0.7 + vec2<f32>(f32(k) * 0.37, f32(k) * 0.61);
+        let id = floor(q);
+        let f = fract(q);
+        let h = ah21(id + f32(k) * 13.1);
+        let phase = fract(t * 1.6 + h * 7.0);
+        let c = vec2<f32>(ah21(id + 2.3), ah21(id + 5.9)) * 0.6 + 0.2;
+        let d = length(f - c);
+        let r = phase * 0.45;
+        a = max(a, (1.0 - smoothstep(0.0, 0.05, abs(d - r))) * (1.0 - phase));
+    }
+    return a;
+}
+
 fn wh21(p: vec2<f32>) -> vec2<f32> {
     let a = sin(vec2<f32>(dot(p, vec2<f32>(127.1, 311.7)), dot(p, vec2<f32>(269.5, 183.3)))) * 43758.5453;
     return fract(a);

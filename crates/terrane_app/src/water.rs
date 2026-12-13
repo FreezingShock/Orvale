@@ -339,6 +339,13 @@ struct Params {
     lens: [f32; 4],
 }
 
+/// Rain rings on the water surface (water.wgsl, shared `rain_rings`) instead of the bead particles; high path only.
+/// `TERRANE_WATER_RAIN=off` brings the beads back.
+pub fn rain_rings_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_WATER_RAIN").as_deref() != Ok("off"))
+}
+
 /// Current streaks (water-tinted dashes along the flow) instead of white flecks; `TERRANE_WATER_STREAKS=off` for the old look.
 fn streaks_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -717,7 +724,7 @@ impl Renderer {
             ],
             inv_vp: inv.to_cols_array_2d(),
             ripples: self.ripples,
-            lens: self.lens,
+            lens: [self.lens[0], self.lens[1], if rain_rings_on() { 1.0 } else { 0.0 }, 0.0],
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
     }

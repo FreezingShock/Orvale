@@ -347,25 +347,6 @@ fn puddle(world: vec3<f32>, n: vec3<f32>, leaf: f32) -> f32 {
     let px = floor(world.xz * 16.0) / 16.0;
     return smoothstep(0.70, 0.75, avn(px * 0.23 + 3.7)) * smoothstep(0.55, 0.9, wet) * (1.0 - leaf);
 }
-// Rings spreading from rain drops on still water or a puddle: one drop per cell of a 0.7-block grid, each at its
-// own moment, its ring growing and fading over half a second. Pixel-snapped so it reads as art, not a smear.
-fn rain_rings(p0: vec2<f32>, t: f32) -> f32 {
-    let p = floor(p0 * 16.0) / 16.0;
-    var a = 0.0;
-    for (var k = 0; k < 2; k++) {
-        let q = p / 0.7 + vec2<f32>(f32(k) * 0.37, f32(k) * 0.61);
-        let id = floor(q);
-        let f = fract(q);
-        let h = ah21(id + f32(k) * 13.1);
-        let phase = fract(t * 1.6 + h * 7.0);
-        let c = vec2<f32>(ah21(id + 2.3), ah21(id + 5.9)) * 0.6 + 0.2;
-        let d = length(f - c);
-        let r = phase * 0.45;
-        a = max(a, (1.0 - smoothstep(0.0, 0.05, abs(d - r))) * (1.0 - phase));
-    }
-    return a;
-}
-
 // ---------------------------------------------------------------- connected ground
 // A solid top face where a higher-ranked ground block touches it carries a fringe word (`Vertex::fringe`, from
 // terrane_core::blend): the side and corner mask in bits 0-7, the spilling block in bits 8-23. Along each named side a
