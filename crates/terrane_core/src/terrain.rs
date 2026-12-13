@@ -890,6 +890,13 @@ impl Terrain {
     }
     /// The ground height and water level. `trails` is false for the shore search, which only needs to know where
     /// the water is; the trail levelling is a small change near paths and costs a lot to compute.
+    /// The height a trail's profile is levelled on at (x, z): the carved ground with no trail and no rare landform, or
+    /// the water's surface where a river or lake lies over it (a ford crosses at the water).
+    pub fn trail_ground_height(&self, x: f32, z: f32) -> f32 {
+        let s = self.shape_with(x, z, false, true);
+        s.h.max(s.water as f32 + 1.0)
+    }
+
     /// The ground height at (x, z) with no trail on it: what a trail's profile must stay close to (tests).
     #[doc(hidden)]
     pub fn natural_height(&self, x: f32, z: f32) -> f32 {
