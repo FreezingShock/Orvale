@@ -526,7 +526,9 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         c = bed_col * trans + body * (vec3<f32>(1.0) - trans);
         // A line where something stands in the water: the straight-down depth to it is less than CONTACT.
         let deep0 = in.world.y - b0.y;
-        contact = (1.0 - smoothstep(CONTACT * 0.6, CONTACT, deep0)) * select(0.0, 1.0, b0.w < SKY_DEPTH) * top * (1.0 - in.placed);
+        // Only from above: seen from under its level (the upper river behind a fall, from a low view), the depth behind
+        // lies above the surface, deep0 goes negative and the contact line filled the whole top with white foam.
+        contact = (1.0 - smoothstep(CONTACT * 0.6, CONTACT, deep0)) * select(0.0, 1.0, b0.w < SKY_DEPTH && deep0 > -0.05 && eye.y > in.world.y) * top * (1.0 - in.placed);
         // Sky reflection, strongest at a glancing look (Schlick's Fresnel term, water f0 = 0.02).
         let cosv = max(dot(-vd, n), 0.0);
         let fres = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
@@ -544,6 +546,11 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
             let hit = ssr(in.world, rr, surf_d);
             mirror = mix(mirror, hit.rgb, hit.a);
             kr = mix(kr, max(kr, REFLECT_FLOOR * smoothstep(0.04, 0.15, fres)), hit.a);
+        }
+        // A top seen from underneath with the eye out of the water (the upper river behind a translucent fall, from
+        // below its level): no sky mirror from below.
+        if (top > 0.5 && eye.y < in.world.y) {
+            kr = 0.0;
         }
         c = mix(c, mirror, kr);
     } else {
