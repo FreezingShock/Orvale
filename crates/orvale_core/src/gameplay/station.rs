@@ -312,6 +312,107 @@ pub fn enchant(
     Ok(applied)
 }
 
+// ----------------------------------------------------------------------------------------------------------------
+// The anvil's merge: a book onto gear (or a book onto a book), or two of the same piece into one.
+// ----------------------------------------------------------------------------------------------------------------
+
+/// What a merge on the anvil would do: the enchants raised, the items it takes and the XP levels it takes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MergeQuote {
+    pub merge: super::enchant::Combined,
+    pub cost: Vec<Cost>,
+    pub levels: u32,
+    /// The second slot holds a book (it is used up either way; the label says "Apply" rather than "Combine").
+    pub book: bool,
+}
+
+/// Why the anvil refused a merge. A refused merge takes nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MergeError {
+    NoGear,
+    /// The two cannot merge: not the same item and the second is not a book, or nothing would change.
+    Cannot,
+    Cost,
+    Levels {
+        needs: u32,
+    },
+}
+
+/// The XP levels a merge takes: one for each enchant level raised, at least one.
+pub fn merge_levels(merge: &super::enchant::Combined) -> u32 {
+    merge
+        .raised
+        .iter()
+        .map(|e| u32::from(e.level))
+        .sum::<u32>()
+        .max(1)
+}
+
+/// Quotes merging the piece in `other` onto the piece in `target`. None when they cannot merge.
+pub fn merge_quote(bag: &Inventory, target: usize, other: usize) -> Option<MergeQuote> {
+    if target == other {
+        return None;
+    }
+    let t = gear_in(bag, target)?;
+    let o = gear_in(bag, other)?;
+    let (merge, cost, book) = if super::book::is_book(o) {
+        let (m, c) = super::book::preview(bag, target, other).ok()?;
+        (m, c, true)
+    } else {
+        let m = super::enchant::combine_preview(t, o).ok()?;
+        let c = super::enchant::combine_cost(&m);
+        (m, c, false)
+    };
+    let levels = merge_levels(&merge);
+    Some(MergeQuote {
+        merge,
+        cost,
+        levels,
+        book,
+    })
+}
+
+/// Merges `other` onto `target`: takes the items and the XP levels and uses `other` up. Returns what changed and the
+/// result's shimmer colour, for the burst.
+pub fn merge(
+    profile: &mut super::profile::Profile,
+    target: usize,
+    other: usize,
+) -> Result<(super::enchant::Combined, [u8; 3]), MergeError> {
+    if gear_in(&profile.inventory, target).is_none() || gear_in(&profile.inventory, other).is_none()
+    {
+        return Err(MergeError::NoGear);
+    }
+    let q = merge_quote(&profile.inventory, target, other).ok_or(MergeError::Cannot)?;
+    if !profile.inventory.has_all(&q.cost) {
+        return Err(MergeError::Cost);
+    }
+    if profile.xp.level() < q.levels {
+        return Err(MergeError::Levels { needs: q.levels });
+    }
+    let done = if q.book {
+        super::book::apply(&mut profile.inventory, target, other).map_err(|_| MergeError::Cannot)?
+    } else {
+        let mut piece = gear_in(&profile.inventory, target)
+            .ok_or(MergeError::NoGear)?
+            .clone();
+        let sacrifice = gear_in(&profile.inventory, other)
+            .ok_or(MergeError::NoGear)?
+            .clone();
+        profile
+            .inventory
+            .take_all(&q.cost)
+            .map_err(|_| MergeError::Cost)?;
+        let m = super::enchant::combine(&mut piece, &sacrifice).map_err(|_| MergeError::Cannot)?;
+        let glint = super::enchant::glint(&piece).unwrap_or([110, 150, 255]);
+        profile.inventory.set_slot(target, Some(Stack::Gear(piece)));
+        profile.inventory.set_slot(other, None);
+        (m, glint)
+    };
+    profile.xp.spend_levels(q.levels);
+    Ok(done)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,6 +506,39 @@ mod tests {
             reforge(&mut bag, 0, &mut Rng::new(seed)).unwrap()
         };
         assert_eq!(roll(7), roll(7));
+    }
+
+    #[test]
+    fn two_of_one_piece_merge_for_levels() {
+        let mut p = super::super::profile::Profile::new();
+        p.inventory = Inventory::new(12);
+        let mut a = Gear::new("orvale:oak_axe");
+        let e = super::super::enchant::ENCHANTS
+            .iter()
+            .find(|d| d.fits_layer(a.def().unwrap().layer) && d.max >= 2)
+            .unwrap();
+        super::super::enchant::force(&mut a, e.key, 1);
+        let b = a.clone();
+        p.inventory.add_gear(a).unwrap();
+        p.inventory.add_gear(b).unwrap();
+        let q = merge_quote(&p.inventory, 0, 1).expect("two equal levels raise one");
+        assert_eq!(q.merge.raised[0].level, 2);
+        assert!(!q.book);
+        for &(k, n) in &q.cost {
+            p.inventory.add_material(k, n).unwrap();
+        }
+        assert_eq!(
+            merge(&mut p, 0, 1),
+            Err(MergeError::Levels { needs: q.levels })
+        );
+        p.xp.total = super::super::xp::total_for(q.levels);
+        merge(&mut p, 0, 1).unwrap();
+        assert!(p.inventory.get(1).is_none());
+        assert_eq!(
+            super::super::enchant::level_on(gear_in(&p.inventory, 0).unwrap(), e.key),
+            2
+        );
+        assert_eq!(p.xp.level(), 0);
     }
 
     #[test]

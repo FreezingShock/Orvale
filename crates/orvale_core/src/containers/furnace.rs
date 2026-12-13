@@ -92,9 +92,9 @@ pub fn tick(c: &mut Container) {
                     state.progress = 0;
                     take_one(&mut c.slots[input]);
                     add_one(&mut c.slots[output], smelt.output);
-                    state.xp = state.xp.saturating_add(
-                        crate::gameplay::xp::amount(crate::gameplay::xp::Source::Smelt) as u32,
-                    );
+                    state.xp = state.xp.saturating_add(crate::gameplay::xp::amount(
+                        crate::gameplay::xp::Source::Smelt,
+                    ) as u32);
                 }
             }
             None => state.progress = 0,

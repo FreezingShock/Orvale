@@ -190,6 +190,11 @@ const SPEED_ARGS: &[ArgSpec] = &[ArgSpec {
     kind: Arg::Number,
     optional: true,
 }];
+const XP_ARGS: &[ArgSpec] = &[ArgSpec {
+    name: "levels",
+    kind: Arg::Whole,
+    optional: false,
+}];
 const SEED_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "seed",
     kind: Arg::Whole,
@@ -348,6 +353,11 @@ pub const SPECS: &[Spec] = &[
         args: ENCHANT_ARGS,
     },
     Spec {
+        name: "xp",
+        summary: "Set your XP level (the bar right of the hotbar)",
+        args: XP_ARGS,
+    },
+    Spec {
         name: "summon",
         summary: "Put a creature down in front of you",
         args: SUMMON_ARGS,
@@ -442,6 +452,8 @@ pub enum Action {
         level: Option<u8>,
     },
     ClearEnchants,
+    /// Set the player's XP to the start of this level.
+    XpLevel(u32),
     /// Put `count` creatures of the kind named `kind` down in front of the player.
     Summon {
         kind: String,
@@ -475,6 +487,7 @@ impl Action {
                 | Action::Give { .. }
                 | Action::Enchant { .. }
                 | Action::ClearEnchants
+                | Action::XpLevel(_)
                 | Action::Speed(Some(_))
         )
     }
@@ -521,6 +534,7 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
             prefix: Some(prefix.to_string()),
         },
         ("enchant", [Value::Choice("clear")]) => Action::ClearEnchants,
+        ("xp", [Value::Whole(n)]) if (0..=1000).contains(n) => Action::XpLevel(*n as u32),
         ("enchant", [Value::Choice(e)]) => Action::Enchant {
             enchant: e.to_string(),
             level: None,
@@ -909,6 +923,8 @@ mod tests {
             })
         );
         assert_eq!(parse_line("/enchant clear"), Ok(Action::ClearEnchants));
+        assert_eq!(parse_line("/xp 30"), Ok(Action::XpLevel(30)));
+        assert!(Action::XpLevel(3).needs_cheats());
         assert!(parse_line("/enchant keenedge 256").is_err());
         assert!(Action::ClearEnchants.needs_cheats());
         let keen = enchant_choices()

@@ -369,6 +369,10 @@ impl App {
                 Ok(line) => self.say(now, line),
                 Err(e) => self.chat.log.push(Kind::Error, e, now),
             },
+            Action::XpLevel(level) => {
+                self.profile.xp.total = orvale_core::gameplay::xp::total_for(level);
+                self.say(now, format!("XP level set to {level}."));
+            }
             Action::Summon { kind, count } => match self.summon_creatures(&kind, count) {
                 Ok(n) => self.say(now, format!("Summoned {n} {kind}.")),
                 Err(e) => self.chat.log.push(Kind::Error, e, now),
