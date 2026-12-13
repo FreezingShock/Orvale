@@ -309,7 +309,7 @@ fn aim_finds_the_nearest_sheep_on_the_ray() {
         .unwrap();
     let (id, t) = c.aim([0.0, 0.6, 0.0], [1.0, 0.0, 0.0], 20.0).unwrap();
     assert_eq!(id, a);
-    assert!((t - (5.0 - Kind::Sheep.def().half)).abs() < 1e-4);
+    assert!((t - (5.0 - Kind::Sheep.def().hit_half)).abs() < 1e-4);
     assert!(c.aim([0.0, 0.6, 0.0], [-1.0, 0.0, 0.0], 20.0).is_none());
     let near = c.around([0.0, 0.6, 0.0], [1.0, 0.0], 6.0, 0.5);
     assert_eq!(near, vec![a]);
@@ -926,4 +926,30 @@ fn an_arrow_in_a_creature_turns_with_it() {
     let mid = 410.0;
     assert!(((a.pos[0] - mid) + (before[0] - mid)).abs() < 1e-3);
     assert!(a.dir()[0] < -0.9);
+}
+
+#[test]
+fn every_hitbox_is_a_plain_box_bigger_than_the_body() {
+    for kind in Kind::ALL {
+        let d = kind.def();
+        assert!(
+            d.hit_half >= d.half + 0.1,
+            "{kind:?} is hard to hit sideways"
+        );
+        assert!(
+            d.hit_height >= d.height + 0.1,
+            "{kind:?} is hard to hit high"
+        );
+        assert!(d.hit_half >= 0.4, "{kind:?} hit box under 0.8 wide");
+    }
+    // A shot that passes beside a zombie's body still finds the box.
+    let mut c = Creatures::new(7);
+    let id = c
+        .summon(Kind::Zombie, [10.0, 61.0, 0.0], Fleece::Cream)
+        .unwrap();
+    let past = c.aim([0.0, 62.0, 0.42], [1.0, 0.0, 0.0], 20.0);
+    assert_eq!(past.map(|h| h.0), Some(id));
+    // And a hare is a smaller body than before but still a fair target.
+    let h = Kind::Hare.def();
+    assert!(h.height <= 0.4 && h.hit_height >= 0.7);
 }

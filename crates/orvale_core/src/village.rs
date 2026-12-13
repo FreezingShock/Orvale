@@ -787,7 +787,11 @@ fn house(h: &House, dx: i32, dy: i32, dz: i32) -> Option<B> {
         }
         if h.two && dy == 4 {
             // The stairwell is open over the stair (`loft_stair`).
-            return if stairwell(h, lx, lz) { None } else { Some(h.floor) };
+            return if stairwell(h, lx, lz) {
+                None
+            } else {
+                Some(h.floor)
+            };
         }
         if loft_stair(h, lx, lz, dy) {
             return None; // a state block (`furnishing`)
@@ -1578,7 +1582,8 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         });
     }
     // The avenue's mouth: the pad's paving flares out to meet the disc's rim, so the two read as one space.
-    if crate::buttons::layout::ENABLED && (13..14).contains(&dx) && (-1..=PAD_MOUTH_Z).contains(&dz) {
+    if crate::buttons::layout::ENABLED && (13..14).contains(&dx) && (-1..=PAD_MOUTH_Z).contains(&dz)
+    {
         return Some(B::Cobble);
     }
     if let Some(b) = crate::buttons::layout::ground(dx, dz) {
@@ -1770,7 +1775,9 @@ fn wood_ids(wood: usize) -> (BlockId, BlockId) {
 }
 
 fn station(name: &str) -> BlockId {
-    crate::blocks::REGISTRY.id_of(name).expect("village station")
+    crate::blocks::REGISTRY
+        .id_of(name)
+        .expect("village station")
 }
 
 /// A local step (house frame) as a world direction for house `h`.
@@ -1781,7 +1788,14 @@ fn world_dir(h: &House, x: i32, z: i32) -> Dir {
 
 /// A two-cell bed whose head lies at local (`hx`, `hz`) and foot one step back along (`fx`, `fz`) toward the head.
 /// Returns the bed id for local cell (`lx`, `lz`), if it is one of the two.
-fn bed_cell(h: &House, colour: usize, head: (i32, i32), toward: (i32, i32), lx: i32, lz: i32) -> Option<BlockId> {
+fn bed_cell(
+    h: &House,
+    colour: usize,
+    head: (i32, i32),
+    toward: (i32, i32),
+    lx: i32,
+    lz: i32,
+) -> Option<BlockId> {
     let foot = (head.0 - toward.0, head.1 - toward.1);
     let is_head = (lx, lz) == head;
     if !is_head && (lx, lz) != foot {
@@ -1797,7 +1811,8 @@ fn bed_cell(h: &House, colour: usize, head: (i32, i32), toward: (i32, i32), lx: 
 /// The bed colour of house `i`: drawn from a warm sunset set so a village reads as one palette, not sixteen.
 fn bed_colour(seed: u64, i: usize) -> usize {
     const WARM: [&str; 6] = ["red", "orange", "yellow", "brown", "purple", "light_blue"];
-    let pick = WARM[(rand(seed ^ salt::VILLAGE_ROCK, i as i32, 77) * WARM.len() as f32) as usize % WARM.len()];
+    let pick = WARM
+        [(rand(seed ^ salt::VILLAGE_ROCK, i as i32, 77) * WARM.len() as f32) as usize % WARM.len()];
     (0..crate::blocks::WOOL_DEFS.len())
         .find(|&c| crate::beds::colour_name(c) == pick)
         .unwrap_or(0)
@@ -1816,7 +1831,10 @@ fn furnishing(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -> Opti
             facing: world_dir(h, 0, -1),
             half: crate::stairs::Half::Bottom,
         };
-        return Some(crate::stairs::stair_id(wood_for(terrane_core::terrain::spawn_biome(seed)), stair));
+        return Some(crate::stairs::stair_id(
+            wood_for(terrane_core::terrain::spawn_biome(seed)),
+            stair,
+        ));
     }
     let colour = bed_colour(seed, i);
     match (use_of(h), dy) {
@@ -1888,7 +1906,8 @@ mod interior_tests {
             for lz in 1..=2 {
                 for dy in 1..=2 {
                     assert!(
-                        interior(h, mid, lz, dy).is_none() && furnishing(h, i, mid, lz, dy, 7).is_none(),
+                        interior(h, mid, lz, dy).is_none()
+                            && furnishing(h, i, mid, lz, dy, 7).is_none(),
                         "house {i}: the way in is blocked at lz {lz}, dy {dy}"
                     );
                 }
