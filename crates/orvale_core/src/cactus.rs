@@ -224,9 +224,53 @@ pub fn may_stand(cell: [i32; 3], block: &mut dyn FnMut(i32, i32, i32) -> BlockId
         })
 }
 
+/// The cactus cells stacked straight above `cell`, bottom first. A cactus needs a cactus or ground below it, so when
+/// `cell` has just gone, every one of these goes too. `block` reads the world.
+pub fn stacked_above(
+    cell: [i32; 3],
+    block: &mut dyn FnMut(i32, i32, i32) -> BlockId,
+) -> Vec<[i32; 3]> {
+    let mut out = Vec::new();
+    let mut y = cell[1] + 1;
+    while is_cactus(block(cell[0], y, cell[2])) {
+        out.push([cell[0], y, cell[2]]);
+        y += 1;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn breaking_a_cactus_takes_every_one_stacked_above_it() {
+        let c = id();
+        let col = |x: i32, y: i32, z: i32| {
+            if x == 3 && z == 4 && (10..14).contains(&y) {
+                c
+            } else {
+                AIR
+            }
+        };
+        // Cell 11 was just broken: 12 and 13 follow, 10 below stays, and nothing past a gap is taken.
+        assert_eq!(
+            stacked_above([3, 11, 4], &mut |x, y, z| col(x, y, z)),
+            vec![[3, 12, 4], [3, 13, 4]]
+        );
+        assert!(stacked_above([3, 13, 4], &mut |x, y, z| col(x, y, z)).is_empty());
+        let gap = |x: i32, y: i32, z: i32| {
+            if x == 3 && z == 4 && (y == 12 || y == 14) {
+                c
+            } else {
+                AIR
+            }
+        };
+        assert_eq!(
+            stacked_above([3, 11, 4], &mut |x, y, z| gap(x, y, z)),
+            vec![[3, 12, 4]]
+        );
+    }
 
     #[test]
     fn the_cactus_is_a_quick_plant_model_that_drops_itself() {
