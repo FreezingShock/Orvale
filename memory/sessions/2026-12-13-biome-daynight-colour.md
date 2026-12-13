@@ -18,3 +18,8 @@
 - At 17:36 and night, cherry still reads lilac and the maples dark maroon: the ambient sky colour (`ambient_sky` in
   `atmosphere.wgsl`) is blue-purple for every biome. A leaf-only warm bias would fix it but changes every canopy: Nate's call.
 - Cherry grass (Block::Grass) follows the seasons and goes olive in autumn; Nate wants pale green all year (biome thread, PR4).
+
+## Added: TERRANE_LEAF_WARM (off by default)
+- Leaf-only warm sky light at dusk and night (`shader.wgsl`, bit 1 of `g.env.w`, set in `app/frame.rs`). Sheets for cherry, maple and
+  an oak forest (seed 7, (100,76,-300) yaw 1.5708) at sunset and night, off vs on: `/mnt/project-files/biome-daynight/warm_off.png`, `warm_on.png`.
+- Finding: at sunset cherry goes from lilac to clear pink and maples brighten; oak turns slightly olive; the night effect is subtle. Lavapipe only.
