@@ -1679,6 +1679,91 @@ pub fn bell(rank: u8) -> Vec<Piece> {
     b.finish()
 }
 
+/// The War Horn: a curved horn of bone, wide at the mouth. Rank 2 adds a silver band, 3 gold bands and a glowing tip.
+pub fn horn(rank: u8) -> Vec<Piece> {
+    let mut b = Build::default();
+    let band = if rank >= 3 { GOLD } else { SILVER };
+    let steps = 40;
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        // A quarter arc from the tip (lower left) up to the mouth (upper right).
+        let a = t * std::f32::consts::FRAC_PI_2;
+        let (cx, cy) = (-9.0 + 18.0 * a.sin(), -9.0 + 15.0 * (1.0 - a.cos()));
+        let r = 1.3 + 3.6 * t.powf(1.5);
+        let n = r.ceil() as i32 + 1;
+        for dx in -n..=n {
+            for dy in -n..=n {
+                for z in -n..=n {
+                    let d = ((dx * dx + dy * dy + z * z) as f32).sqrt();
+                    // The last few steps are a hollow cup: the mouth is open.
+                    if d <= r && !(i >= 35 && d < r - 1.3) {
+                        let at = [cx as i32 + dx, cy as i32 + dy, z];
+                        let banded = (rank >= 2 && (i == 30 || (rank >= 3 && i == 20)))
+                            || (rank >= 2 && i >= 38);
+                        b.put(at, Fill::Ramp(if banded { band } else { BONE }));
+                    }
+                }
+            }
+        }
+    }
+    if rank >= 3 {
+        b.put([-9, -9, 0], Fill::Glow([0xFF, 0xE0, 0x90]));
+        b.put([-8, -9, 0], Fill::Glow([0xFF, 0xE0, 0x90]));
+    }
+    // A cord loop at the tip for hanging.
+    bail(&mut b, -10, -8, Fill::Ramp(CORD));
+    b.finish()
+}
+
+/// The Skep: a straw beehive in coiled layers with a dark doorway. Rank 2 has a honey drip, 3 glowing honey and a
+/// golden ring round the base.
+pub fn skep(rank: u8) -> Vec<Piece> {
+    let mut b = Build::default();
+    for y in -7..=7i32 {
+        let t = (y + 7) as f32 / 14.0;
+        let r = 8.0 * (1.0 - t.powf(2.4)).max(0.0).sqrt() + 0.8;
+        for x in -9..=9i32 {
+            for z in -9..=9i32 {
+                let d = ((x * x + z * z) as f32).sqrt();
+                if d <= r && (d > r - 2.2 || y == 7) {
+                    b.put(
+                        [x, y, z],
+                        Fill::Ramp(if y.rem_euclid(3) == 0 { WHEAT } else { STRAW }),
+                    );
+                }
+            }
+        }
+    }
+    // The doorway, a dark arch on the front.
+    for (x, y) in [
+        (-1, -5),
+        (0, -5),
+        (1, -5),
+        (-1, -4),
+        (0, -4),
+        (1, -4),
+        (0, -3),
+    ] {
+        b.put([x, y, 8], Fill::Flat([0x2A, 0x24, 0x48]));
+        b.put([x, y, 7], Fill::Flat([0x2A, 0x24, 0x48]));
+    }
+    if rank >= 2 {
+        let honey = if rank >= 3 {
+            Fill::Glow([0xFF, 0xC8, 0x5A])
+        } else {
+            Fill::Flat([0xE0, 0xA0, 0x30])
+        };
+        for (x, y) in [(-4, -2), (-4, -3), (3, -1), (3, -2), (3, -3), (-1, 1)] {
+            b.put([x, y, 8], honey);
+        }
+    }
+    if rank >= 3 {
+        b.ring_xz([0.0, 0.0], -8, 8.0, 1.0, Fill::Ramp(GOLD));
+    }
+    bail(&mut b, 0, 8, Fill::Ramp(CORD));
+    b.finish()
+}
+
 /// The Seer's Eye: a glass orb with a glowing iris, held in gold claws on a short stem. Rank 2 adds a ring of
 /// stars.
 pub fn eye(rank: u8) -> Vec<Piece> {
@@ -1881,6 +1966,8 @@ pub fn look(key: &str) -> Option<Look> {
         Model::Shard => (shard(r), Form::Plant),
         Model::Compass => (compass(r), Form::Plant),
         Model::Bell => (bell(r), Form::Small),
+        Model::Horn => (horn(r), Form::Plant),
+        Model::Skep => (skep(r), Form::Small),
         Model::Sigil(stat) => (
             sigil(
                 SigilFamily::of(stat),

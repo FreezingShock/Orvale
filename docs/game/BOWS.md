@@ -67,5 +67,5 @@ two fallen in the ground), `combat_bow`, `combat_bow_side` (the same row side-on
   take the wool colour and each does `TIPPED_BONUS` (2) more damage. No status effect yet: that is an open question.
 - Ammo choice: the player looses the last kind in `ARROWS` the bag holds, so tipped arrows go first and plain ones last.
   A recovered arrow comes back as its own kind (`Arrow::kind`). Skeletons still shoot plain arrows.
-- **Stag Charm** (2 Antler + Hide + Gem Dust; Health 10, Defense 3) and **Fox Tail Charm** (Fox Tail + Hide + Gem Dust;
+- **Stag Charm** (3 Antler + Hide + Gem Dust; Health 10, Defense 3) and **Fox Tail Charm** (Fox Tail + Hide + Gem Dust;
   Speed 3, Fall Guard 8) are Uncommon talismans of their own families. Foxes drop a Fox Tail half the time.
