@@ -606,16 +606,21 @@ impl App {
         // What the info sidebar reads from the sky and the weather (see `Game::info_side_ui`).
         let side_feed = {
             let (sun_up, turn_minutes) = sky.sun_turn();
-            crate::game::SkyFeed {
+            crate::game::HudFeed {
                 season: sky.time.season(&sky.cal),
                 sun_up,
                 turn_minutes,
                 rain: self.weather.rain(),
                 snow: self.weather.snow(),
                 overcast: self.weather.overcast(),
+                bed_blocks: self.bed_spawn.map(|b| {
+                    let f = self.player.body.feet;
+                    let d = [b.feet[0] - f[0], b.feet[1] - f[1], b.feet[2] - f[2]];
+                    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+                }),
             }
         };
-        let mut side_top = 0.0_f32;
+        let mut side_col = egui::Rect::NOTHING;
         let bind_text = |action| {
             self.input
                 .map
@@ -730,8 +735,7 @@ impl App {
                         ui_shown,
                     ),
                 );
-                side_top =
-                    crate::map::draw::minimap(ctx, map, &map_style, &info, &map_markers).bottom();
+                side_col = crate::map::draw::minimap(ctx, map, &map_style, &info, &map_markers);
                 crate::menu::liquid::set_slide(ctx, egui::Vec2::ZERO);
             } else {
                 map.hide(0);
@@ -741,13 +745,17 @@ impl App {
             crate::toast::show(ctx, toasts, now);
             game.biome_card_ui(ctx, now);
             if side_on && !map.full.open {
-                // Without the minimap the sidebar starts where the minimap would have.
-                let top = if side_top > 0.0 {
-                    side_top + 14.0
+                // Without the minimap the sidebar takes the minimap's corner.
+                let column = if side_col.is_positive() {
+                    side_col
                 } else {
-                    ctx.content_rect().top() + 16.0
+                    let screen = ctx.content_rect();
+                    egui::Rect::from_min_size(
+                        egui::pos2(screen.right() - 16.0 - 200.0, screen.top() + 2.0),
+                        egui::vec2(200.0, 0.0),
+                    )
                 };
-                game.info_side_ui(ctx, profile, &side_feed, top, now);
+                game.info_side_ui(ctx, profile, &side_feed, column, now);
             }
             game.block_info_ui(ctx, now);
             game.tier_card_ui(ctx, now, &hub_key);
