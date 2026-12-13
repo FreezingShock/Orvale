@@ -531,6 +531,9 @@ fn worker(
     let mut sent: HashSet<ChunkPos> = HashSet::new();
     let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
     let mut masks: HashMap<ChunkPos, [bool; 6]> = HashMap::new(); // faces each sent chunk was meshed with
+    // Sent chunks that drew nothing (air, or ground buried under other ground). Only read together with `masks`, so an
+    // entry left behind by a drop is harmless; it is trimmed when the build order is made (`blank_last`).
+    let mut blank: HashSet<ChunkPos> = HashSet::new();
     let mut carded = crate::lazy_cards::Carded::default(); // finest chunks last built with leaf cards (`lazy_cards`)
     let mut queue: Vec<ChunkPos> = Vec::new();
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
@@ -546,6 +549,7 @@ fn worker(
     // (`mesher::start`, serial on this thread), waiting for meshes (`send_batch`), and in the reselect.
     let mut win = StreamWindow::default();
     let mut sel_cam = [i32::MIN / 2; 3]; // the camera the current selection was made for
+    let mut sel_lead = [0i32; 3]; // the ring lead (`Motion::lead`) the current selection was made with
                                          // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
     let mut fluid = terrane_core::fluid::Fluid::new();
     // When the next wave of flowing water is due (`fluid::STEP_SECS` after the last one began).
@@ -716,6 +720,7 @@ fn worker(
                     &wanted,
                     &mut sent,
                     &mut masks,
+                    &mut blank,
                     &mut carded,
                     &tx,
                     &backlog,
@@ -996,14 +1001,32 @@ fn worker(
             last_save = Instant::now();
             let _ = save_world(&mut world, &tx, &mut failing);
         }
+        // The lead changes without a camera move when the flight slows or stops: reselect, or the rings would stay
+        // ahead of a camera standing still.
+        let lead = motion.lead();
+        if lead == [0; 3] && sel_lead != [0; 3] {
+            // The descent ended: centre the rings on the camera again. `Hold` alone would keep the coarse rings where
+            // the lead left them (up to a ring step off), and the ground behind would stay a level coarser.
+            hold.recenter();
+            dirty = true;
+        } else if (0..3).any(|a| (lead[a] - sel_lead[a]).abs() >= CAMERA_STEP) {
+            dirty = true;
+        }
         if dirty {
             let select_t = Instant::now();
             dirty = false;
             sel_cam = cam;
+            sel_lead = lead;
             // Past the world border nothing is wanted: no chunk is queued, generated or meshed there.
             let limit = world_limit();
+            // In a fast descent the rings centre a little below the camera (`Motion::lead`), so the ground it dives
+            // towards is wanted, and built, before it arrives.
             let selection: Vec<ChunkPos> = hold
-                .select((cam[0], cam[1], cam[2]), view.0, view.1)
+                .select(
+                    (cam[0] + lead[0], cam[1] + lead[1], cam[2] + lead[2]),
+                    view.0,
+                    view.1,
+                )
                 .into_iter()
                 .filter(|p| limit.contains_chunk(*p))
                 .collect();
@@ -1096,12 +1119,21 @@ fn worker(
             } else if settled {
                 let levels = view.1;
                 let ahead = motion.ahead();
-                lod::urgency_order_ahead(
-                    (cam[0], cam[1], cam[2]),
-                    pending,
-                    |p| ground_is_bare(p, &masks, levels),
-                    ahead,
-                )
+                let c = (cam[0], cam[1], cam[2]);
+                let order = |list: Vec<ChunkPos>| {
+                    lod::urgency_order_ahead(c, list, |p| ground_is_bare(p, &masks, levels), ahead)
+                };
+                if blank_last() {
+                    blank.retain(|p| masks.contains_key(p));
+                    let (later, now): (Vec<ChunkPos>, Vec<ChunkPos>) = pending
+                        .into_iter()
+                        .partition(|p| under_blank(*p, c, &masks, &blank, levels));
+                    let mut q = order(now);
+                    q.extend(order(later));
+                    q
+                } else {
+                    order(pending)
+                }
             } else {
                 lod::load_order_within((cam[0], cam[1], cam[2]), pending, 1 << 30)
             };
@@ -1270,6 +1302,7 @@ fn worker(
                     &wanted,
                     &mut sent,
                     &mut masks,
+                    &mut blank,
                     &mut carded,
                     &tx,
                     &backlog,
@@ -1287,6 +1320,7 @@ fn worker(
                     &wanted,
                     &mut sent,
                     &mut masks,
+                    &mut blank,
                     &mut carded,
                     &tx,
                     &backlog,
@@ -1427,6 +1461,7 @@ fn send_batch(
     wanted: &HashSet<ChunkPos>,
     sent: &mut HashSet<ChunkPos>,
     masks: &mut HashMap<ChunkPos, [bool; 6]>,
+    blank: &mut HashSet<ChunkPos>,
     carded: &mut crate::lazy_cards::Carded,
     tx: &mpsc::Sender<Msg>,
     backlog: &AtomicUsize,
@@ -1440,6 +1475,11 @@ fn send_batch(
         }
         sent.insert(built.pos);
         masks.insert(built.pos, built.open);
+        if built.verts.is_empty() && built.extra.water.is_empty() && built.extra.glass.is_empty() {
+            blank.insert(built.pos);
+        } else {
+            blank.remove(&built.pos);
+        }
         carded.set(built.pos, built.near, built.leafy);
         // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
         if let Some(bits) = built.bits {
@@ -2324,6 +2364,48 @@ pub(crate) fn ground_drawn(
     down(s, wanted, sent, bounds)
 }
 
+/// After the first view, chunks whose drawn coarser chunk is blank (`under_blank`) build after every other chunk: a dive
+/// from high up wants the finer ground below, not the empty air around the eye, which is nearer and used to go first.
+/// Look-neutral (the same chunks, in another order). `TERRANE_BLANK_LAST=off` keeps the old order.
+fn blank_last() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_BLANK_LAST").map_or(true, |v| v.trim() != "off"))
+}
+
+/// Chunks within this many blocks of the camera keep their place in the build order even under a blank coarser chunk:
+/// the player's own air and cave chunks carry the collision bits.
+const BLANK_NEAR: i64 = 64;
+
+/// True when the nearest coarser chunk on screen over `p` (`masks`) drew nothing (`blank`), so `p` most likely draws
+/// nothing either, and `p` is more than `BLANK_NEAR` blocks from the camera.
+fn under_blank(
+    p: ChunkPos,
+    cam: (i32, i32, i32),
+    masks: &HashMap<ChunkPos, [bool; 6]>,
+    blank: &HashSet<ChunkPos>,
+    levels: u8,
+) -> bool {
+    let (ox, oy, oz) = p.origin();
+    let h = terrane_core::CS as i32 * p.cell() / 2;
+    let c = [ox + h, oy + h, oz + h];
+    let d = [
+        (c[0] - cam.0) as i64,
+        (c[1] - cam.1) as i64,
+        (c[2] - cam.2) as i64,
+    ];
+    if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= BLANK_NEAR * BLANK_NEAR {
+        return false;
+    }
+    for l in p.lod + 1..levels {
+        let s = (terrane_core::CS as i32) << l;
+        let a = ChunkPos::new(l, c[0].div_euclid(s), c[1].div_euclid(s), c[2].div_euclid(s));
+        if masks.contains_key(&a) {
+            return blank.contains(&a);
+        }
+    }
+    false
+}
+
 /// The camera's direction of travel, from the camera positions the world thread is sent, for the build order
 /// (`lod::urgency_order_ahead`). `TERRANE_AHEAD=off` keeps it at zero (the plain `urgency_order`).
 #[derive(Default)]
@@ -2352,6 +2434,32 @@ impl Motion {
             }
         }
         self.last = Some((p, now));
+    }
+
+    /// Seconds of descent the rings are centred below the camera (`lead`).
+    const LEAD_SECS: f32 = 1.0;
+    /// The most the rings lead, in blocks: the finest ring is 4 to 5 chunks tall, so 48 keeps the camera well inside it.
+    const LEAD_MAX: f32 = 48.0;
+    /// No lead below this many blocks (a descent under 16 blocks a second: falling a few blocks, plain creative
+    /// flight), so a speed that hovers near the threshold does not move the rings up and down.
+    const LEAD_MIN: f32 = 16.0;
+
+    /// How far below the camera the rings are centred in a fast descent, in blocks (zero otherwise, or with
+    /// `TERRANE_RING_LEAD=off`): `LEAD_SECS` of the descent, at most `LEAD_MAX`. A dive then wants the finer ground below
+    /// a second before it gets there; the air the lead gives up above the camera draws nothing.
+    /// Only down: a sideways lead cost more than it gave (stream check, 13 Dec: fly34 front lag 0.61% to 0.19%, fly90
+    /// unchanged, zigzag 0.15% to 2.54% as each turn faced the coarser side), and an upward one only coarsens the ground
+    /// under a climb early.
+    fn lead(&self) -> [i32; 3] {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var("TERRANE_RING_LEAD").map_or(true, |v| v.trim() != "off")) {
+            return [0; 3];
+        }
+        let down = -self.vel[1] * Self::LEAD_SECS;
+        if self.ahead() == [0.0; 3] || down < Self::LEAD_MIN {
+            return [0; 3];
+        }
+        [0, -(down.min(Self::LEAD_MAX).round() as i32), 0]
     }
 
     /// The unit direction of travel, or zero when still (or no camera move for half a second).
@@ -2712,6 +2820,25 @@ mod edit_tests {
             Block::Stone as BlockId,
             "the stone is untouched"
         );
+    }
+
+    #[test]
+    fn chunks_under_an_empty_coarse_chunk_build_last_unless_near_the_camera() {
+        // A level 2 chunk (128 blocks) of air high up, sent and blank; another one lower down that drew ground.
+        let air = ChunkPos::new(2, 0, 2, 0);
+        let ground = ChunkPos::new(2, 0, 0, 0);
+        let masks: HashMap<ChunkPos, [bool; 6]> = [(air, [false; 6]), (ground, [false; 6])].into();
+        let blank: HashSet<ChunkPos> = [air].into();
+        let far = (0, 2000, 0);
+        // A level 0 chunk inside the air chunk waits; one inside the ground chunk does not.
+        assert!(under_blank(ChunkPos::new(0, 1, 9, 1), far, &masks, &blank, 5));
+        assert!(!under_blank(ChunkPos::new(0, 1, 1, 1), far, &masks, &blank, 5));
+        // The camera's own air keeps its place (collision bits).
+        let at = ChunkPos::new(0, 1, 9, 1);
+        let (ox, oy, oz) = at.origin();
+        assert!(!under_blank(at, (ox + 16, oy + 16, oz + 16), &masks, &blank, 5));
+        // Nothing coarser on screen: not deferred.
+        assert!(!under_blank(ChunkPos::new(0, 40, 9, 40), far, &masks, &blank, 5));
     }
 
     #[test]

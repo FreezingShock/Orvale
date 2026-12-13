@@ -291,6 +291,12 @@ pub struct Hold {
 }
 
 impl Hold {
+    /// Forgets the held centres, so the next `select` centres every ring on its camera exactly as `select` would
+    /// for a fresh `Hold`. For when the point the rings follow jumps back to the camera (a flight lead ends).
+    pub fn recenter(&mut self) {
+        self.centers.clear();
+    }
+
     /// Chunks to show for `cam`, keeping the previous centres while the camera stays inside the band.
     pub fn select(&mut self, cam: (i32, i32, i32), radius: i32, levels: u8) -> Vec<ChunkPos> {
         let radius = radius.max(MIN_RADIUS);
