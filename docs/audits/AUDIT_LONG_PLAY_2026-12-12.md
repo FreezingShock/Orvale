@@ -51,3 +51,23 @@ chunk log, report `particles` lines, FAIL lines from `wait_settled`.
 - y 8 "fall-through": not a bug in the cloud reading. Third round runs on the third seed, whose column at x -19, z 4 only has a
   meshed chunk at y 0 to 15 (chunk log) and spawn is elsewhere; the player was dropped from y 62 into sea
   (sea level 47) and sank to the seabed. Not reproduced on seed 7. If a PC check wants certainty: log the block at the feet.
+
+## PC rerun after #1164 and round 2 (13 Dec, logs in project files long-play-pc-2.zip)
+- Pool compaction works on the PC: compact_on pool_gpu fell 2.2 GB to 0.55 GB (t=401 to 421) while compact_off stayed at
+  2.08 GB from t=241 to the end. Picture and frame times matched (coordinator's check).
+- Total process memory does not follow the pool: compact_on private bytes stay 5.2 to 5.4 GB even when the pool is 0.55 GB, and
+  the pool freed on the GPU side was not given back to the OS commit. Private bytes at t=0 are 0.9 GB, at t=20 (spawn
+  loaded, 10k chunks) 3.4 GB with heap 1.4 GB and pool 1.0 GB. The "1.4 GB jump" is t=201 to 241 (round 2 flight): private
+  4.0 to 5.2 GB while pool_gpu went 1.25 to 2.23 GB and heap +0.25 GB. So about 1 GB of it is pool pages being created; the rest
+  of the 5.3 GB (about 2 GB beyond heap + pool + 0.7 GB base) is unaccounted: GPU resources outside the pool (water and
+  glass buffers, shadow maps, props, textures) or driver commit. Not located. Next step: add those buffers to the mem log, and
+  A/B a run with a smaller TERRANE_MEMORY_MB (heap 1.4 GB for 10k chunks is itself large).
+- Fall-through: NOT reproduced. The long-play script presses F6 each round, which picks a random seed, so the ground at x -19, z 4 is
+  different every round (the 55 in the brief is seed 7). The odd y values (12, 26, 40, 59, 97 to 144) are the player's position at the log
+  line, which runs after `/gamemode creative` plus an F tap turns flight on mid-air (flight clears velocity, so the body
+  hangs where it was). A fixed-seed cloud run of 8 fight rounds with the same combat (sword, X ability, zombie, skeleton, sheep)
+  ended at y 60.0 each time (standing on the plaza). Script `log` lines now print `seed` and `ground` (ground height under the feet),
+  so the next PC run can show a real fall (y far below ground) at once.
+- 545 ms freeze: one window only (t=63, first flight end); `span_player_max=542 ms`, everything else normal. Cause not
+  found by reading. `update_player` now prints `slow update_player step: <name> took N ms` to stderr for any step over 30 ms.
+  Rerun the long script and read err.txt.
