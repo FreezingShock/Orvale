@@ -722,6 +722,52 @@ pub fn seal_bank(c: &mut Column, beside: [Surface; 4]) {
 
 pub struct Terrain {
     pub plan: std::sync::Arc<WorldPlan>,
+    /// Surfaces already computed, shared by every thread (`Terrain::surface`).
+    surfaces: SharedSurfaces,
+}
+
+/// Whether `TERRANE_SURFACE_SHARED=off` turns off the shared surface memo in `Terrain::surface`.
+fn surface_shared_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_SURFACE_SHARED").is_none_or(|v| v != "off"))
+}
+
+/// Shards of the shared surface memo. A column set asks for its 34 x 34 ring and its shore pad, most of which its
+/// neighbours (often built on other threads) ask for too: on `bench 7` two thirds of the surfaces asked for are
+/// repeats. Shards keep the locks short and apart.
+const SURFACE_SHARDS: usize = 64;
+/// Surfaces kept per shard; a full shard starts over. Clearing changes speed, never results.
+const SURFACE_SHARD_MAX: usize = 1 << 14;
+
+type SurfaceShard = HashMap<(u32, u32), Surface, std::hash::BuildHasherDefault<MemoHasher>>;
+
+/// The shared surface memo: every surface is a pure function of the plan and the point, so whichever thread computed
+/// it, the value is the same.
+struct SharedSurfaces(Box<[std::sync::Mutex<SurfaceShard>]>);
+
+impl SharedSurfaces {
+    fn new() -> Self {
+        Self(
+            (0..SURFACE_SHARDS)
+                .map(|_| std::sync::Mutex::new(SurfaceShard::default()))
+                .collect(),
+        )
+    }
+    fn shard(&self, key: (u32, u32)) -> &std::sync::Mutex<SurfaceShard> {
+        // Points a chunk apart land in different shards, so threads on different chunks rarely meet on a lock.
+        let h = ((key.0 >> 5) as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ ((key.1 >> 5) as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+        &self.0[(h >> 58) as usize % SURFACE_SHARDS]
+    }
+}
+
+impl Terrain {
+    pub fn new(plan: std::sync::Arc<WorldPlan>) -> Self {
+        Self {
+            plan,
+            surfaces: SharedSurfaces::new(),
+        }
+    }
 }
 /// Underwater ground by place and depth: Perlin patches of sand, gravel and clay. Shallows are mostly
 /// sand in fine patches; deeper water has broader patches with more gravel, and clay pools in the deep.
@@ -877,7 +923,22 @@ impl Terrain {
     /// The ground height, whether it is a trail, and the water level over it.
     pub fn surface(&self, x: f32, z: f32) -> Surface {
         if !surface_memo_on() {
-            return self.shape(x, z, true);
+            if !surface_shared_on() {
+                return self.shape(x, z, true);
+            }
+            let key = (x.to_bits(), z.to_bits());
+            let shard = self.surfaces.shard(key);
+            if let Some(s) = shard.lock().ok().and_then(|m| m.get(&key).copied()) {
+                return s;
+            }
+            let s = self.shape(x, z, true);
+            if let Ok(mut m) = shard.lock() {
+                if m.len() >= SURFACE_SHARD_MAX {
+                    m.clear();
+                }
+                m.insert(key, s);
+            }
+            return s;
         }
         // A pure function of the seed and the point, so the memo changes speed, never results (as `shore_height`).
         let key = (x.to_bits() as i32, z.to_bits() as i32, self.plan.seed);

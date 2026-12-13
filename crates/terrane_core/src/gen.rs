@@ -156,7 +156,7 @@ pub struct Generator {
 impl Generator {
     pub fn new(plan: Arc<WorldPlan>) -> Self {
         Self {
-            terrain: Terrain { plan },
+            terrain: Terrain::new(plan),
             columns: Mutex::new(HashMap::new()),
             surfaces: Mutex::new(HashMap::new()),
             ring_from_cache: ring_from_cache_on(),
