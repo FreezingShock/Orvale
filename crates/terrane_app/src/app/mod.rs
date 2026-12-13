@@ -35,6 +35,7 @@ mod sky;
 mod splash;
 mod swings;
 mod switcher;
+mod weather;
 
 use crate::capture::Capture;
 
@@ -91,6 +92,10 @@ struct App {
     listen_biome: terrane_core::terrain::Biome,
     /// The hotbar slot last frame, so a change plays its sound. None until the first frame.
     hotbar_seen: Option<usize>,
+    /// Doors (by lowest cell) last heard opening, so the next swing of one is heard shutting.
+    /// Sounds the world thread's news asked for at a place (a door, a trapdoor), played with the frame's cues.
+    spot_sounds: Vec<(orvale_core::sound::Sound, [f32; 3])>,
+    doors_open: std::collections::HashSet<[i32; 3]>,
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
@@ -118,6 +123,10 @@ struct App {
     collision: crate::player::Collision,
     /// The blocks around the camera that stop lantern light, packed for the shaders. See `light_grid`.
     light: crate::light_grid::LightGrid,
+    /// The top of what stops rain over each column around the camera, packed for the shaders. See `rain_grid`.
+    rain: crate::rain_grid::RainGrid,
+    /// Rain, snow, cloud, wind, wet ground and rainbows, eased from the world clock. See `app/weather.rs`.
+    weather: weather::Weather,
     /// Each lantern's fade in and out, so its light eases in and out instead of snapping. See `render::LampFade`.
     lamp_fade: crate::render::LampFade,
     /// True until the body is set down on the ground under the spawn (see `App::update_player`).
@@ -235,6 +244,9 @@ struct App {
     crowd_overlay: (Vec<crate::crowd::Bar>, Vec<crate::crowd::Pop>),
     /// The body's fall since it last left the ground.
     fall: orvale_core::health::Fall,
+    /// Whether the world last reported the body against a cactus, and the timer between pricks.
+    cactus_touch: bool,
+    cactus_prick: orvale_core::cactus::Prick,
     /// The bag, hotbar and equipment the HUD and the Pack use.
     profile: orvale_core::gameplay::profile::Profile,
     /// The companion at your side, floating beside the player in the world (see `follow.rs` and `pet_draw`).
@@ -246,6 +258,15 @@ struct App {
     /// Writes the chests' and furnaces' contents (`containers.dat`), and the part of a furnace tick carried over.
     container_saver: orvale_core::containers::store::ContainerSaver,
     furnace_carry: f32,
+    /// Container block swaps asked for (cell to the state asked for and when), the time since the last look at
+    /// which containers should change state, and the fraction of an ember owed to the lit furnaces.
+    container_pending: std::collections::HashMap<[i32; 3], (bool, f32)>,
+    container_look: f32,
+    ember_owed: f32,
+    crackle_in: f32,
+    /// The chests with a lid in play (open, opening, or just landed), and the lid's model (`chests_draw`).
+    lids: std::collections::HashMap<[i32; 3], orvale_core::chest_model::Lid>,
+    lid_model: Option<crate::actor::Model>,
     /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
     hud_panels: Vec<terrane_ui::glass::Panel>,
     /// The HUD's show and hide move (the hide bind, F1 by default). At rest it reads 1 when the HUD is shown.
@@ -256,6 +277,14 @@ struct App {
     last_space: Option<std::time::Instant>,
     /// The chat lines and the command box (see `chat.rs` and `chat_keys.rs`).
     chat: crate::chat::Chat,
+    /// What is written on the world's signs, the box a sign is being written in, and the file writer (see `sign_keys.rs`).
+    sign_texts: orvale_core::signs_text::SignTexts,
+    sign_edit: Option<orvale_core::signs_text::SignEdit>,
+    sign_saver: orvale_core::signs_text::SignSaver,
+    /// The signs to draw on this frame, and the box's lines (rebuilt every frame).
+    sign_draws: Vec<crate::sign_view::SignDraw>,
+    /// A sign the world just put down: its box opens at the end of the frame's world messages.
+    sign_to_open: Option<(terrane_core::block::BlockId, [i32; 3])>,
     /// The world clock, the seasons and the time panel (see `sky.rs`).
     sky: sky::Sky,
     /// The toasts on screen (see `toast.rs` and `notify.rs`).
@@ -363,6 +392,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         listen_in: 0.0,
         listen_biome: terrane_core::terrain::Biome::Meadow,
         hotbar_seen: None,
+        spot_sounds: Vec::new(),
+        doors_open: std::collections::HashSet::new(),
         settings,
         gpu: None,
         to_world,
@@ -382,6 +413,11 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         },
         collision: Default::default(),
         light: Default::default(),
+        rain: Default::default(),
+        weather: weather::Weather::new(
+            orvale_core::seasons::climate(),
+            orvale_core::seasons::weather_local,
+        ),
         lamp_fade: Default::default(),
         spawn_settle: true,
         back: None,
@@ -454,12 +490,20 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         crowd_drawn: Default::default(),
         crowd_overlay: Default::default(),
         fall: Default::default(),
+        cactus_touch: false,
+        cactus_prick: Default::default(),
         profile: crate::hud::fresh_profile(),
         pet: Default::default(),
         tables: Default::default(),
         save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
         container_saver: Default::default(),
         furnace_carry: 0.0,
+        container_pending: Default::default(),
+        container_look: 0.0,
+        ember_owed: 0.0,
+        crackle_in: 0.0,
+        lids: Default::default(),
+        lid_model: None,
         hud_panels: Vec::new(),
         ui_hidden: false,
         ui_shown: {
@@ -470,6 +514,11 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         },
         last_space: None,
         chat: Default::default(),
+        sign_texts: Default::default(),
+        sign_edit: None,
+        sign_saver: Default::default(),
+        sign_draws: Vec::new(),
+        sign_to_open: None,
         sky: Default::default(),
         toasts: Default::default(),
         world_view: view,
@@ -796,6 +845,7 @@ impl App {
         // The new world's chunks are not here yet; the body waits for the chunk under its feet.
         self.collision = Default::default();
         self.light.mark_dirty();
+        self.rain.mark_dirty();
         self.spawn_settle = true;
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.ring.start();
@@ -1083,6 +1133,9 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 // The chat takes the presses it needs (T, /, and the keys in the box). The rest go to the game.
+                if event.state == ElementState::Pressed && self.sign_key(&event) {
+                    return;
+                }
                 if event.state == ElementState::Pressed
                     && !self.map.full.open
                     && self.chat_key(&event)
@@ -1242,6 +1295,9 @@ impl App {
         self.hud.container_at = None;
         self.furnace_carry = 0.0;
         self.container_saver.open(false);
+        self.sign_texts.clear();
+        self.sign_edit = None;
+        self.sign_saver.open(false);
         self.waypoints = orvale_core::save::waypoints::read(
             std::path::Path::new(orvale_core::save::SAVES),
             seed,
@@ -1271,6 +1327,13 @@ impl App {
             }
             // A damaged file is left alone (never overwritten) so it can be looked at.
             Err(e) => eprintln!("containers not loaded: {e}"),
+        }
+        match orvale_core::signs_text::read(&folder) {
+            Ok(found) => {
+                self.sign_texts = found;
+                self.sign_saver.open(self.save.writable());
+            }
+            Err(e) => eprintln!("signs not loaded: {e}"),
         }
         // A world with no player save yet may still have an old buttons file (from before player saves).
         let legacy_new = if matches!(start, Start::New) {
@@ -1408,6 +1471,7 @@ impl App {
             return;
         }
         self.save_containers();
+        self.save_signs();
         let snapshot = self.player_snapshot();
         let was_failing = self.save.failing();
         if let Err(e) = self.save.save(&snapshot) {

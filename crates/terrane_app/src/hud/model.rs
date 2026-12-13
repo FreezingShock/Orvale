@@ -93,7 +93,22 @@ pub fn view(form: Form) -> View {
 /// A stack's icon as RGBA pixels, `ICON_PX` square.
 pub fn icon_pixels(stack: &Stack) -> Vec<u8> {
     let look = item_look::of(stack);
-    icon_bake::bake(&boxes(&look), ICON_PX, view(look.form), Some(theme::NIGHT))
+    let mut v = view(look.form);
+    // Ground cover (petals, leaf litter, moss) is wide and a few voxels thick. Side on it is a thin streak, so it is
+    // shown from nearly above, where its spread reads. Decided from the shape, so new ground cover gets it for free.
+    if look.form == Form::Plant {
+        let (lo, hi) = item_look::bounds(&look.pieces);
+        let flat = hi[1] - lo[1];
+        if flat < 0.25 * (hi[0] - lo[0]).max(hi[2] - lo[2]) {
+            v = View {
+                yaw: 0.6,
+                pitch: 0.95,
+                roll: 0.0,
+                fill: 0.9,
+            };
+        }
+    }
+    icon_bake::bake(&boxes(&look), ICON_PX, v, Some(theme::NIGHT))
 }
 
 /// A stack's icon texture, baked the first time it is asked for and kept in its egui context. Each context has its own
@@ -962,6 +977,30 @@ pub fn draw_nock(frame: &mut Frame, m: Mat4, first: bool, pieces: &[item_look::P
     frame.boxes_faces(layer, m, &bx, None, 255);
 }
 
+/// `draw_held` on a figure whose fist is at `fist` in its arm joint's model units (not the dwarf's `FIST`): a
+/// creature holding a player's item (a skeleton's bow).
+pub fn draw_held_fist(
+    frame: &mut Frame,
+    stack: &Stack,
+    arm: Mat4,
+    fist: Vec3,
+    unit: f32,
+    beat: &Beat,
+) -> Mat4 {
+    // No modelled fist: the creature's own hand is in its rig.
+    let held = held_mesh(stack);
+    let m = held_matrix(
+        &held,
+        arm * Mat4::from_translation(fist - FIST),
+        unit,
+        None,
+        0.0,
+        beat,
+    );
+    frame.boxes_faces(Layer::World, m, &held.boxes, Some(&held.faces), 255);
+    m
+}
+
 /// Where `draw_held` puts a held item on a figure (third person), without drawing it.
 pub fn held_world_matrix(stack: &Stack, arm: Mat4, unit: f32, beat: &Beat) -> Mat4 {
     held_matrix(&held_mesh(stack), arm, unit, None, 0.0, beat)
@@ -1069,7 +1108,14 @@ fn held_grip(held: &HeldMesh, first: Option<Mat4>, arc: f32, beat: &Beat) -> Mat
         // The wrist tips the item from pointing out of the fist toward lying along the arm (about the fist's x), then
         // the grip roll turns it about the forearm.
         None => {
-            Mat4::from_rotation_y(beat.grip_roll)
+            // A bow turns half about the arm's x, at the fist: its string then sits toward the archer and the arrow points
+            // out past the bow hand (the straight grip had the string on the target's side: the bow read as backwards).
+            let flip = if held.bow {
+                Mat4::from_rotation_x(std::f32::consts::PI)
+            } else {
+                Mat4::IDENTITY
+            };
+            flip * Mat4::from_rotation_y(beat.grip_roll)
                 * Mat4::from_rotation_x(beat.wrist)
                 * grip_third(held.form)
         }
@@ -1341,6 +1387,58 @@ mod tests {
         assert!(green * 2 > drawn, "green {green} of {drawn}");
         // Not a filled square: well under the whole picture is drawn.
         assert!(drawn < ICON_PX * ICON_PX / 2, "drawn {drawn}");
+    }
+
+    /// Contact sheet of the creative menu's items (the ones whose id has one of the comma-separated words in
+    /// `TERRANE_ICON_FILTER`, or all) written to `TERRANE_ICON_AUDIT`, with their ids, row by row, in `<file>.txt`.
+    /// Unlike `icon_sheet` it reads the creative list, so every item the menu offers is on it, trapdoors and signs
+    /// included.
+    #[test]
+    fn icon_audit_sheet() {
+        let Ok(out) = std::env::var("TERRANE_ICON_AUDIT") else {
+            return;
+        };
+        // The game registers its axis logs at startup; without it the lying logs would be listed as items.
+        orvale_core::logs::register();
+        let filter = std::env::var("TERRANE_ICON_FILTER").unwrap_or_default();
+        let words: Vec<&str> = filter.split(',').filter(|w| !w.is_empty()).collect();
+        let list: Vec<_> = orvale_core::gameplay::creative::by_id()
+            .into_iter()
+            .filter(|l| words.is_empty() || words.iter().any(|w| l.id.contains(w)))
+            .collect();
+        let cols = 16usize;
+        let cell = ICON_PX + 4;
+        let (w, h) = (cols * cell, list.len().div_ceil(cols).max(1) * cell);
+        let mut img = vec![0u8; w * h * 4];
+        for px in img.chunks_exact_mut(4) {
+            px.copy_from_slice(&[0x2A, 0x2F, 0x43, 255]);
+        }
+        let mut names = String::new();
+        for (i, l) in list.iter().enumerate() {
+            let Some(stack) = orvale_core::gameplay::creative::stack_for(&l.id, 1) else {
+                continue;
+            };
+            let icon = icon_pixels(&stack);
+            let (ox, oy) = ((i % cols) * cell + 2, (i / cols) * cell + 2);
+            for y in 0..ICON_PX {
+                for x in 0..ICON_PX {
+                    let src = &icon[(y * ICON_PX + x) * 4..][..4];
+                    let a = src[3] as u32;
+                    let o = ((oy + y) * w + ox + x) * 4;
+                    for c in 0..3 {
+                        img[o + c] =
+                            ((src[c] as u32 * a + img[o + c] as u32 * (255 - a)) / 255) as u8;
+                    }
+                }
+            }
+            names.push_str(&format!("row {} col {}: {}\n", i / cols, i % cols, l.id));
+        }
+        let file = std::fs::File::create(&out).unwrap();
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&img).unwrap();
+        std::fs::write(format!("{out}.txt"), names).unwrap();
     }
 
     /// Writes every item's icon into one sheet when `TERRANE_ICON_SHEET` names a file, for looking at by eye.

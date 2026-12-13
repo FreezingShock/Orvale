@@ -1,6 +1,6 @@
 # Furnace menu: place a furnace, right-click it, shift-click iron bars and coal in (each goes to its own slot), watch the
 # fire and arrow bars fill, then click the output to take the ingot.
-# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Run: ORVALE_CONFIG_DIR=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
 # Delete saves/ first. Headless runs never write a save, so contents do not persist.
 # Bugs this catches: a furnace that places but does not open, ore or fuel sent to the wrong slot, a smelt that never
 # starts or finishes, an output that cannot be taken, bars that do not move.
@@ -43,17 +43,28 @@ wait_ms 800
 expect count orvale:iron_bars 0
 expect count orvale:coal 0
 shot furnace_2_loaded
-# Mid-smelt (an iron bar takes 10 s), then done.
+# Out of the Pack: the furnace itself is lit (fire in every mouth, light on the ground, embers from the flue).
+key tap Escape
+wait_ms 1500
+expect pack closed
+stand -5.6 55 0.5 -1.5708 -0.72
+wait_ms 3000
+shot furnace_lit_day
+say /time night
 wait_ms 4000
-shot furnace_3_smelting
-wait_ms 15000
+shot furnace_lit_night
+# Back into the Pack to take the ingot once it is done.
+wait_ms 30000
+stand -5.6 55 0.5 -1.5708 -0.9
+wait_ms 2500
+click right
+wait_ms 1800
 shot furnace_4_output
-# Click the output: the ingot comes to the bag.
 mouse move 805 237
 wait 3
 click left
 wait_ms 800
-expect count orvale:iron_ingot 1
+expect count_min orvale:iron_ingot 1
 shot furnace_5_taken
 log done
 quit

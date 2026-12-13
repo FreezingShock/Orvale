@@ -46,6 +46,8 @@ impl LookKey {
         }
         out.push(LookKey::of(Kind::Zombie));
         out.push(LookKey::of(Kind::Skeleton));
+        out.push(LookKey::of(Kind::Hare));
+        out.push(LookKey::of(Kind::Deer));
         out
     }
 
@@ -60,6 +62,8 @@ impl LookKey {
             Kind::Sheep => f * 2 + self.shorn as usize,
             Kind::Zombie => sheep,
             Kind::Skeleton => sheep + 1,
+            Kind::Hare => sheep + 2,
+            Kind::Deer => sheep + 3,
         }
     }
 }
@@ -141,6 +145,8 @@ pub fn rig(key: LookKey) -> Rig {
         Kind::Sheep => sheep(key.fleece, key.shorn),
         Kind::Zombie => super::humanoid::zombie(),
         Kind::Skeleton => super::humanoid::skeleton(),
+        Kind::Hare => hare(),
+        Kind::Deer => deer(),
     }
 }
 
@@ -314,6 +320,283 @@ fn sheep(f: Fleece, shorn: bool) -> Rig {
     }
 }
 
+const HARE_FUR: [[u8; 3]; 4] = [
+    [0xA2, 0x7E, 0x5C],
+    [0xB6, 0x92, 0x6C],
+    [0x88, 0x68, 0x50],
+    [0xE2, 0xD4, 0xBA],
+];
+const DEER_COAT: [[u8; 3]; 4] = [
+    [0x9C, 0x70, 0x52],
+    [0xAC, 0x80, 0x5E],
+    [0x84, 0x5E, 0x48],
+    [0xDA, 0xC6, 0xA8],
+];
+const ANTLER: [u8; 3] = [0xE0, 0xD2, 0xB4];
+const TAIL_WHITE: [u8; 3] = [0xF6, 0xF0, 0xE4];
+
+/// A coat voxel: mostly the main tone with light and dark flecks, the belly shade on the bottom row.
+fn coat_at(t: &[[u8; 3]; 4], x: i16, y: i16, z: i16, bottom: i16, salt: u32) -> [u8; 3] {
+    if y == bottom {
+        return t[3];
+    }
+    match speck(x, y, z, salt) % 9 {
+        0 | 1 => t[1],
+        2 => t[2],
+        _ => t[0],
+    }
+}
+
+/// A box of voxels with its corners rounded off.
+fn rounded(
+    cells: &mut Vec<Cell>,
+    x: (i16, i16),
+    y: (i16, i16),
+    z: (i16, i16),
+    mut rgb: impl FnMut(i16, i16, i16) -> [u8; 3],
+) {
+    for xx in x.0..=x.1 {
+        for yy in y.0..=y.1 {
+            for zz in z.0..=z.1 {
+                let edge = (xx == x.0 || xx == x.1) as u8
+                    + (yy == y.0 || yy == y.1) as u8
+                    + (zz == z.0 || zz == z.1) as u8;
+                if edge >= 3 {
+                    continue;
+                }
+                push(cells, xx, yy, zz, rgb(xx, yy, zz));
+            }
+        }
+    }
+}
+
+/// The four legs of a quadruped on the sheep's joint layout: `top` is the height of the leg's top, `front` and `back`
+/// the z of each pair, `spread` the x of the right-hand pair's near edge.
+fn legs(top: i16, front: i16, back: i16, coat: &[[u8; 3]; 4], salt: u32) -> [Vec<Cell>; 4] {
+    let leg = |x0: i16, z0: i16| {
+        let mut cells = Vec::new();
+        for x in x0..=x0 + 1 {
+            for z in z0..=z0 + 1 {
+                for y in 0..=top {
+                    let rgb = if y == 0 {
+                        HOOF
+                    } else if y <= 2 {
+                        coat[2]
+                    } else {
+                        coat_at(coat, x, y, z, 99, salt)
+                    };
+                    push(&mut cells, x, y, z, rgb);
+                }
+            }
+        }
+        cells
+    };
+    [leg(1, front), leg(-2, front), leg(1, back), leg(-2, back)]
+}
+
+/// A hare, drawn on a smaller voxel (0.075 of a block): about 0.35 blocks tall to the back and 0.55 with the ears up: a round body on big hind legs, long ears and
+/// a white scut.
+fn hare() -> Rig {
+    let t = &HARE_FUR;
+    let mut body = Vec::new();
+    rounded(&mut body, (-2, 2), (3, 8), (-5, 3), |x, y, z| {
+        coat_at(t, x, y, z, 3, 0x4A5E)
+    });
+    // The haunch: a heavier rear.
+    rounded(&mut body, (-3, 3), (3, 7), (-5, -2), |x, y, z| {
+        coat_at(t, x, y, z, 3, 0x4A5F)
+    });
+    for x in -1..=0i16 {
+        for y in 5..=6i16 {
+            push(&mut body, x, y, -6, TAIL_WHITE);
+            push(&mut body, x, y, -7, TAIL_WHITE);
+        }
+    }
+    let mut head = Vec::new();
+    rounded(&mut head, (-2, 2), (6, 9), (4, 7), |x, y, z| {
+        if x.abs() == 2 && y == 8 && z == 6 {
+            EYE
+        } else {
+            coat_at(t, x, y, z, 6, 0x4A60)
+        }
+    });
+    for x in -1..=0i16 {
+        push(&mut head, x, 6, 8, t[3]);
+        push(&mut head, x, 7, 8, if x == 0 { NOSE } else { t[3] });
+    }
+    // Ears: tall, pink inside, tipped dark.
+    for x in [-1i16, 1] {
+        for y in 10..=15i16 {
+            let rgb = if y == 15 {
+                t[2]
+            } else if y > 10 {
+                EAR_IN
+            } else {
+                t[0]
+            };
+            push(&mut head, x, y, 5, t[0]);
+            push(&mut head, x, y, 6, rgb);
+        }
+    }
+    let [fl, fr, bl, br] = legs(3, 2, -4, t, 0x4A61);
+    let parts = vec![
+        Part {
+            joint: HIPS,
+            cells: body,
+        },
+        Part {
+            joint: HEAD,
+            cells: head,
+        },
+        Part {
+            joint: ARM_L,
+            cells: fl,
+        },
+        Part {
+            joint: ARM_R,
+            cells: fr,
+        },
+        Part {
+            joint: LEG_L,
+            cells: bl,
+        },
+        Part {
+            joint: LEG_R,
+            cells: br,
+        },
+    ];
+    let mut pivots = [[0.0f32, 4.0, 0.0]; JOINTS];
+    pivots[HIPS] = [0.0, 4.0, 0.0];
+    pivots[TORSO] = [0.0, 6.0, 2.0];
+    pivots[HEAD] = [0.0, 7.0, 4.0];
+    pivots[ARM_L] = [1.5, 3.5, 2.5];
+    pivots[ARM_R] = [-1.5, 3.5, 2.5];
+    pivots[LEG_L] = [1.5, 3.5, -3.5];
+    pivots[LEG_R] = [-1.5, 3.5, -3.5];
+    Rig {
+        parts,
+        pivots,
+        scale: 0.075,
+    }
+}
+
+/// A deer, about 1.3 blocks to the back and 2.2 to the antlers: long legs, a deep chest, a neck that carries the
+/// head high, big ears and branched antlers.
+fn deer() -> Rig {
+    let t = &DEER_COAT;
+    let mut body = Vec::new();
+    rounded(&mut body, (-3, 3), (8, 14), (-8, 7), |x, y, z| {
+        coat_at(t, x, y, z, 8, 0xDE31)
+    });
+    // A white rump patch and a short tail.
+    for x in -2..=2i16 {
+        for y in 10..=13i16 {
+            push(&mut body, x, y, -9, if y >= 12 { TAIL_WHITE } else { t[1] });
+        }
+    }
+    for x in -1..=0i16 {
+        push(&mut body, x, 14, -9, TAIL_WHITE);
+        push(&mut body, x, 15, -9, TAIL_WHITE);
+    }
+    // Neck, rising forward from the shoulders, part of the head so it lifts with it.
+    let mut head = Vec::new();
+    for i in 0..7i16 {
+        for x in -1..=1i16 {
+            for z in 0..=2i16 {
+                push(
+                    &mut head,
+                    x,
+                    13 + i,
+                    6 + i / 2 + z,
+                    coat_at(t, x, 13 + i, z, 99, 0xDE32),
+                );
+            }
+        }
+    }
+    rounded(&mut head, (-2, 2), (20, 24), (9, 13), |x, y, z| {
+        if x.abs() == 2 && y == 23 && z == 12 {
+            EYE
+        } else {
+            coat_at(t, x, y, z, 99, 0xDE33)
+        }
+    });
+    // Muzzle.
+    for x in -1..=1i16 {
+        for y in 20..=22i16 {
+            for z in 14..=15i16 {
+                let rgb = if y == 22 && x == 0 && z == 15 {
+                    NOSE
+                } else {
+                    t[3]
+                };
+                push(&mut head, x, y, z, rgb);
+            }
+        }
+    }
+    for x in [3i16, -3] {
+        push(&mut head, x, 24, 10, t[0]);
+        push(&mut head, x, 25, 10, t[0]);
+        push(&mut head, x, 24, 11, EAR_IN);
+        push(&mut head, x, 25, 11, EAR_IN);
+    }
+    // Antlers: a main beam with a forward tine, a middle tine and a fork at the top, on each side.
+    for s in [-1i16, 1] {
+        let a = |x: i16, y: i16, z: i16, h: &mut Vec<Cell>| push(h, s * x, y, z, ANTLER);
+        for y in 25..=30 {
+            a(2, y, 10, &mut head);
+        }
+        for y in 27..=28 {
+            a(3, y, 10, &mut head);
+        }
+        a(3, 30, 10, &mut head);
+        a(3, 31, 10, &mut head);
+        a(2, 28, 11, &mut head);
+        a(2, 29, 12, &mut head);
+        a(2, 31, 10, &mut head);
+        a(1, 32, 10, &mut head);
+    }
+    let [fl, fr, bl, br] = legs(7, 5, -7, t, 0xDE34);
+    let parts = vec![
+        Part {
+            joint: HIPS,
+            cells: body,
+        },
+        Part {
+            joint: HEAD,
+            cells: head,
+        },
+        Part {
+            joint: ARM_L,
+            cells: fl,
+        },
+        Part {
+            joint: ARM_R,
+            cells: fr,
+        },
+        Part {
+            joint: LEG_L,
+            cells: bl,
+        },
+        Part {
+            joint: LEG_R,
+            cells: br,
+        },
+    ];
+    let mut pivots = [[0.0f32, 8.0, 0.0]; JOINTS];
+    pivots[HIPS] = [0.0, 8.0, 0.0];
+    pivots[TORSO] = [0.0, 11.0, 4.0];
+    pivots[HEAD] = [0.0, 14.0, 7.0];
+    pivots[ARM_L] = [1.5, 7.5, 5.5];
+    pivots[ARM_R] = [-1.5, 7.5, 5.5];
+    pivots[LEG_L] = [1.5, 7.5, -6.5];
+    pivots[LEG_R] = [-1.5, 7.5, -6.5];
+    Rig {
+        parts,
+        pivots,
+        scale: 0.1,
+    }
+}
+
 /// What a creature is doing, as the pose needs it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Gait {
@@ -367,11 +650,15 @@ fn flinch(p: &mut Pose, g: &Gait, kind: Kind) {
     }
     // Quick in, slow out.
     let k = g.hurt * g.hurt;
-    let big = if kind == Kind::Sheep { 0.7 } else { 1.0 };
+    let big = if matches!(kind, Kind::Sheep | Kind::Hare | Kind::Deer) {
+        0.7
+    } else {
+        1.0
+    };
     p.lean -= 0.28 * k * big;
     p.joints[HEAD].swing += 0.55 * k;
     p.squash *= 1.0 - 0.07 * k;
-    if kind != Kind::Sheep {
+    if kind.hostile() {
         p.joints[ARM_L].swing -= 0.5 * k;
         p.joints[ARM_R].swing -= 0.5 * k;
     }
@@ -384,10 +671,14 @@ pub fn pose(kind: Kind, facing: f32, g: &Gait) -> Pose {
         ..Pose::default()
     };
     match kind {
-        Kind::Sheep => {
+        Kind::Sheep | Kind::Hare | Kind::Deer => {
             // Diagonal pairs move together: front left with back right.
             let stride = (g.speed / g.walk.max(0.1)).clamp(0.0, 1.8);
-            let amp = 0.55 * stride.min(1.0) + 0.15 * (stride - 1.0).max(0.0);
+            let amp = match kind {
+                Kind::Deer => 0.45,
+                _ => 0.55,
+            } * stride.min(1.0)
+                + 0.15 * (stride - 1.0).max(0.0);
             // A fleeing sheep bounds: longer reach, a higher bob, the head thrown up.
             let amp = if g.fleeing { amp * 1.35 } else { amp };
             let s = g.phase.sin() * amp;
@@ -417,6 +708,18 @@ pub fn pose(kind: Kind, facing: f32, g: &Gait) -> Pose {
             p.lift = (g.phase * 2.0).sin().abs() * bob * stride.min(1.0);
             if g.fleeing {
                 p.lean = -0.05 * stride.min(1.0);
+            }
+            // A hare hops: front legs together, then the hind pair, with a high arc.
+            if kind == Kind::Hare {
+                let hop = g.phase.sin() * amp * 1.5;
+                j[ARM_L].swing = -hop;
+                j[ARM_R].swing = -hop;
+                j[LEG_L].swing = hop;
+                j[LEG_R].swing = hop;
+                p.joints = j;
+                p.lift =
+                    g.phase.sin().abs() * 0.1 * stride.min(1.0) * if g.fleeing { 1.6 } else { 1.0 };
+                p.lean = -0.18 * g.phase.sin().abs() * stride.min(1.0);
             }
             // Death: the body tips onto its side.
             p.bank = fall(g.dying) * std::f32::consts::FRAC_PI_2;

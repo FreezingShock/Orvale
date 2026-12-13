@@ -53,6 +53,17 @@ pub const SMELTS: &[Smelt] = &[
         output: "stone",
         ticks: 160,
     },
+    // Cooking: raw meat to cooked, quicker than ore.
+    Smelt {
+        input: "orvale:raw_venison",
+        output: "orvale:cooked_venison",
+        ticks: 120,
+    },
+    Smelt {
+        input: "orvale:raw_rabbit",
+        output: "orvale:cooked_rabbit",
+        ticks: 100,
+    },
     Smelt {
         input: "clay",
         output: "brick",

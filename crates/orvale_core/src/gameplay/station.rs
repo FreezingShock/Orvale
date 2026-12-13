@@ -223,37 +223,194 @@ pub struct EnchantOffer {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EnchantError {
     NoGear,
-    /// The offer is not on the table for this item.
+    /// The offer is not on the table for this item, or the level is not open.
     NotOffered,
     /// The bag does not hold the cost.
     Cost,
+    /// The player does not have enough XP levels.
+    Levels {
+        needs: u32,
+    },
 }
 
-/// The enchantments the table offers for `gear`. Empty until the enchants thread adds them: the menu shows its empty
-/// state and a line saying so.
-pub fn enchant_offers(_gear: &Gear) -> Vec<EnchantOffer> {
-    Vec::new()
+/// The enchantments the table offers for `gear` at Enchanting level `skill_level`: every enchant that fits it
+/// (`enchant::table_rows`).
+pub fn enchant_offers(gear: &Gear, skill_level: u32) -> Vec<EnchantOffer> {
+    let Some(layer) = gear.def().map(|d| d.layer) else {
+        return Vec::new();
+    };
+    super::enchant::table_rows(gear, skill_level)
+        .into_iter()
+        .map(|r| EnchantOffer {
+            id: r.def.key,
+            name: r.def.name.to_string(),
+            desc: r
+                .def
+                .text(r.offered.max(r.current + 1).min(r.def.max), layer),
+            level: u32::from(r.current),
+            max_level: u32::from(r.def.max),
+            unlocked_level: u32::from(r.offered),
+            locked: r.locked,
+        })
+        .collect()
 }
 
-/// The cost of enchantment `id` at `level`: key and count, as for a recipe. Empty until the enchants thread adds them.
-pub fn enchant_cost(_id: &str, _level: u32) -> Vec<Cost> {
-    Vec::new()
+/// The item cost of enchantment `id` at `level`: key and count, as for a recipe (lapis, gem dust from IV, and the
+/// rest `enchant::cost` names). Empty for an unknown id.
+pub fn enchant_cost(id: &str, level: u32) -> Vec<Cost> {
+    super::enchant::def(id).map_or_else(Vec::new, |d| super::enchant::cost(d, level.min(255) as u8))
 }
 
-/// Sets the offer `id` at `level` on the gear in bag slot `slot`, paying its cost. Refused until the enchants thread
-/// adds enchants.
+/// The XP levels enchantment `id` at `level` takes (`xp::enchant_levels`). 0 for an unknown id.
+pub fn enchant_levels(id: &str, level: u32) -> u32 {
+    super::enchant::def(id).map_or(0, |d| {
+        super::xp::enchant_levels(d.kind, level.min(255) as u8)
+    })
+}
+
+/// Sets enchantment `id` at `level` on the gear in bag slot `slot`: takes the items and the XP levels, trains
+/// Enchanting, and rolls the surge with `roll` (below 100, from the caller's seeded `Rng`). Nothing is taken on a
+/// refusal.
 pub fn enchant(
-    inventory: &Inventory,
+    profile: &mut super::profile::Profile,
     slot: usize,
     id: &str,
-    _level: u32,
-) -> Result<(), EnchantError> {
-    let gear = gear_in(inventory, slot).ok_or(EnchantError::NoGear)?;
-    enchant_offers(gear)
+    level: u32,
+    roll: u32,
+) -> Result<super::enchant::Applied, EnchantError> {
+    let mut gear = gear_in(&profile.inventory, slot)
+        .ok_or(EnchantError::NoGear)?
+        .clone();
+    let level = u8::try_from(level).map_err(|_| EnchantError::NotOffered)?;
+    let needs = enchant_levels(id, u32::from(level));
+    super::enchant::can_apply(
+        &gear,
+        &profile.inventory,
+        profile.enchanting.level(),
+        id,
+        level,
+    )
+    .map_err(|e| match e {
+        super::enchant::EnchantError::Cost(_) => EnchantError::Cost,
+        _ => EnchantError::NotOffered,
+    })?;
+    if profile.xp.level() < needs {
+        return Err(EnchantError::Levels { needs });
+    }
+    let applied = super::enchant::apply(
+        &mut gear,
+        &mut profile.inventory,
+        &mut profile.enchanting,
+        0.0,
+        id,
+        level,
+        roll,
+    )
+    .map_err(|_| EnchantError::NotOffered)?;
+    profile.xp.spend_levels(needs);
+    profile.inventory.set_slot(slot, Some(Stack::Gear(gear)));
+    Ok(applied)
+}
+
+// ----------------------------------------------------------------------------------------------------------------
+// The anvil's merge: a book onto gear (or a book onto a book), or two of the same piece into one.
+// ----------------------------------------------------------------------------------------------------------------
+
+/// What a merge on the anvil would do: the enchants raised, the items it takes and the XP levels it takes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MergeQuote {
+    pub merge: super::enchant::Combined,
+    pub cost: Vec<Cost>,
+    pub levels: u32,
+    /// The second slot holds a book (it is used up either way; the label says "Apply" rather than "Combine").
+    pub book: bool,
+}
+
+/// Why the anvil refused a merge. A refused merge takes nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MergeError {
+    NoGear,
+    /// The two cannot merge: not the same item and the second is not a book, or nothing would change.
+    Cannot,
+    Cost,
+    Levels {
+        needs: u32,
+    },
+}
+
+/// The XP levels a merge takes: one for each enchant level raised, at least one.
+pub fn merge_levels(merge: &super::enchant::Combined) -> u32 {
+    merge
+        .raised
         .iter()
-        .find(|o| o.id == id)
-        .ok_or(EnchantError::NotOffered)
-        .map(|_| ())
+        .map(|e| u32::from(e.level))
+        .sum::<u32>()
+        .max(1)
+}
+
+/// Quotes merging the piece in `other` onto the piece in `target`. None when they cannot merge.
+pub fn merge_quote(bag: &Inventory, target: usize, other: usize) -> Option<MergeQuote> {
+    if target == other {
+        return None;
+    }
+    let t = gear_in(bag, target)?;
+    let o = gear_in(bag, other)?;
+    let (merge, cost, book) = if super::book::is_book(o) {
+        let (m, c) = super::book::preview(bag, target, other).ok()?;
+        (m, c, true)
+    } else {
+        let m = super::enchant::combine_preview(t, o).ok()?;
+        let c = super::enchant::combine_cost(&m);
+        (m, c, false)
+    };
+    let levels = merge_levels(&merge);
+    Some(MergeQuote {
+        merge,
+        cost,
+        levels,
+        book,
+    })
+}
+
+/// Merges `other` onto `target`: takes the items and the XP levels and uses `other` up. Returns what changed and the
+/// result's shimmer colour, for the burst.
+pub fn merge(
+    profile: &mut super::profile::Profile,
+    target: usize,
+    other: usize,
+) -> Result<(super::enchant::Combined, [u8; 3]), MergeError> {
+    if gear_in(&profile.inventory, target).is_none() || gear_in(&profile.inventory, other).is_none()
+    {
+        return Err(MergeError::NoGear);
+    }
+    let q = merge_quote(&profile.inventory, target, other).ok_or(MergeError::Cannot)?;
+    if !profile.inventory.has_all(&q.cost) {
+        return Err(MergeError::Cost);
+    }
+    if profile.xp.level() < q.levels {
+        return Err(MergeError::Levels { needs: q.levels });
+    }
+    let done = if q.book {
+        super::book::apply(&mut profile.inventory, target, other).map_err(|_| MergeError::Cannot)?
+    } else {
+        let mut piece = gear_in(&profile.inventory, target)
+            .ok_or(MergeError::NoGear)?
+            .clone();
+        let sacrifice = gear_in(&profile.inventory, other)
+            .ok_or(MergeError::NoGear)?
+            .clone();
+        profile
+            .inventory
+            .take_all(&q.cost)
+            .map_err(|_| MergeError::Cost)?;
+        let m = super::enchant::combine(&mut piece, &sacrifice).map_err(|_| MergeError::Cannot)?;
+        let glint = super::enchant::glint(&piece).unwrap_or([110, 150, 255]);
+        profile.inventory.set_slot(target, Some(Stack::Gear(piece)));
+        profile.inventory.set_slot(other, None);
+        (m, glint)
+    };
+    profile.xp.spend_levels(q.levels);
+    Ok(done)
 }
 
 #[cfg(test)]
@@ -352,14 +509,71 @@ mod tests {
     }
 
     #[test]
-    fn the_table_offers_nothing_until_enchants_exist() {
-        let bag = bag_with("orvale:oak_axe", 0, 0);
-        let gear = gear_in(&bag, 0).unwrap();
-        assert!(enchant_offers(gear).is_empty());
+    fn two_of_one_piece_merge_for_levels() {
+        let mut p = super::super::profile::Profile::new();
+        p.inventory = Inventory::new(12);
+        let mut a = Gear::new("orvale:oak_axe");
+        let e = super::super::enchant::ENCHANTS
+            .iter()
+            .find(|d| d.fits_layer(a.def().unwrap().layer) && d.max >= 2)
+            .unwrap();
+        super::super::enchant::force(&mut a, e.key, 1);
+        let b = a.clone();
+        p.inventory.add_gear(a).unwrap();
+        p.inventory.add_gear(b).unwrap();
+        let q = merge_quote(&p.inventory, 0, 1).expect("two equal levels raise one");
+        assert_eq!(q.merge.raised[0].level, 2);
+        assert!(!q.book);
+        for &(k, n) in &q.cost {
+            p.inventory.add_material(k, n).unwrap();
+        }
         assert_eq!(
-            enchant(&bag, 0, "sharpness", 1),
-            Err(EnchantError::NotOffered)
+            merge(&mut p, 0, 1),
+            Err(MergeError::Levels { needs: q.levels })
         );
-        assert_eq!(enchant(&bag, 5, "sharpness", 1), Err(EnchantError::NoGear));
+        p.xp.total = super::super::xp::total_for(q.levels);
+        merge(&mut p, 0, 1).unwrap();
+        assert!(p.inventory.get(1).is_none());
+        assert_eq!(
+            super::super::enchant::level_on(gear_in(&p.inventory, 0).unwrap(), e.key),
+            2
+        );
+        assert_eq!(p.xp.level(), 0);
+    }
+
+    #[test]
+    fn the_table_takes_items_and_levels() {
+        let mut p = super::super::profile::Profile::new();
+        p.inventory = bag_with("orvale:oak_axe", 0, 0);
+        p.enchanting.xp = crate::buttons::xp_for(40);
+        let gear = gear_in(&p.inventory, 0).unwrap().clone();
+        let offers = enchant_offers(&gear, p.enchanting.level());
+        let open = offers
+            .iter()
+            .find(|o| o.locked.is_none())
+            .expect("one opens at Enchanting 40");
+        let id = open.id;
+        let cost = enchant_cost(id, 1);
+        assert!(!cost.is_empty());
+        let needs = enchant_levels(id, 1);
+        assert!(needs > 0);
+        assert_eq!(enchant(&mut p, 0, id, 1, 99), Err(EnchantError::Cost));
+        for &(k, n) in &cost {
+            p.inventory.add_material(k, n).unwrap();
+        }
+        assert_eq!(
+            enchant(&mut p, 0, id, 1, 99),
+            Err(EnchantError::Levels { needs })
+        );
+        p.xp.total = super::super::xp::total_for(needs) + 3;
+        let done = enchant(&mut p, 0, id, 1, 99).unwrap();
+        assert_eq!(done.level, 1);
+        assert_eq!(p.xp.progress().0, 0);
+        assert!(cost.iter().all(|&(k, _)| p.inventory.count(k) == 0));
+        assert_eq!(
+            super::super::enchant::level_on(gear_in(&p.inventory, 0).unwrap(), id),
+            1
+        );
+        assert_eq!(enchant(&mut p, 5, id, 1, 99), Err(EnchantError::NoGear));
     }
 }

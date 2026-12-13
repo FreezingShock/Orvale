@@ -35,6 +35,52 @@ pub fn calendar() -> Calendar {
     }
 }
 
+/// Orvale's weather: rainy springs, mostly fair summers with the odd thunderstorm, grey autumns, snowy winters. A
+/// weather slot is 7 game hours (7 real minutes), and two slots hand over across about an hour and a half.
+pub fn climate() -> terrane_core::weather::Climate {
+    terrane_core::weather::Climate {
+        // [clear, cloudy, rain, storm]
+        chances: [
+            [0.30, 0.22, 0.38, 0.10],
+            [0.62, 0.18, 0.10, 0.10],
+            [0.36, 0.30, 0.26, 0.08],
+            [0.34, 0.30, 0.33, 0.03],
+        ],
+        cold: [0.15, 0.0, 0.25, 1.0],
+        slot_hours: 7.0,
+        blend_hours: 1.6,
+    }
+}
+
+/// What falls in each biome: the desert is nearly dry and never snows, the steppe never snows (winter rain
+/// instead), the snow fields always snow, everywhere else follows the season.
+pub fn weather_local(b: terrane_core::terrain::Biome) -> terrane_core::weather::Local {
+    use terrane_core::terrain::Biome;
+    use terrane_core::weather::Local;
+    match b {
+        Biome::Desert => Local {
+            wet: 0.12,
+            never_snow: true,
+            always_snow: false,
+        },
+        Biome::Steppe => Local {
+            wet: 0.8,
+            never_snow: true,
+            always_snow: false,
+        },
+        Biome::Snow => Local {
+            wet: 1.0,
+            never_snow: false,
+            always_snow: true,
+        },
+        _ => Local {
+            wet: 1.0,
+            never_snow: false,
+            always_snow: false,
+        },
+    }
+}
+
 /// The moment a new world begins.
 pub fn start() -> WorldTime {
     WorldTime::at(&calendar(), START_SEASON, 0, START_HOUR)

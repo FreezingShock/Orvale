@@ -2754,13 +2754,20 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
                         ..Look::default()
                     },
                 );
+                // A darker well behind the glyph, so the colour sits on a calm ground.
+                plate::fill_bevel(
+                    p,
+                    face.shrink(6.0),
+                    3.0,
+                    Color32::from_rgba_unmultiplied(22, 26, 44, 128),
+                );
                 match act {
                     HudAct::Hub => hud_glyph(p, face.center(), "E05C"),
                     HudAct::Pack => hud_glyph(p, face.center(), "E05E"),
                     HudAct::Pause => hud_glyph(p, face.center(), "E05F"),
                     HudAct::Map => hud_glyph(p, face.center(), "E05D"),
                 }
-                plate::key_badge(
+                plate::key_cap(
                     p,
                     Pos2::new(rect.center().x, rect.bottom() + DROP_BIG + 14.0),
                     key,

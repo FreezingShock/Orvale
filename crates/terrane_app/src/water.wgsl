@@ -58,7 +58,7 @@ fn dither_t(frag: vec4<f32>) -> f32 {
 // bed's own position, for the caustics and its shadow. On the low path (no copy) both are 1x1 stand-ins and the
 // surface blends over the world as a tinted sheet.
 struct Water {
-    // x: the wave clock in seconds. y: 1 on the high path. z: the underwater shafts' strength. w: unused.
+    // x: the wave clock in seconds. y: 1 on the high path. z: the underwater shafts' strength. w: 1 for the current streaks (0 = the old white flecks, TERRANE_WATER_STREAKS=off).
     t: vec4<f32>,
     // The inverse of view_proj, to turn a depth-buffer pixel back into a world position.
     inv_vp: mat4x4<f32>,
@@ -77,13 +77,10 @@ const SHADOW_GRID = 4.0;
 const SKY_DEPTH: f32 = 0.99999;
 
 // Water colour: what the water itself scatters, shallow (turquoise) to deep (blue), by the depth in blocks.
-const SHALLOW = vec3<f32>(0.30, 0.80, 0.80);
-const DEEP = vec3<f32>(0.06, 0.30, 0.58);
 // Low path only: slow fade, so the teal-to-blue gradient spans the sand's 6 to 10 blocks of depth.
 const DEPTH_FADE = 0.2;
 // High path: what a block of water takes out of the light from the bed, per channel. Low, so the water is clear:
 // a stepped bed shows through 6 to 8 blocks, turning turquoise, then blue.
-const ABSORB = vec3<f32>(0.20, 0.060, 0.048);
 // Caustic light on the bed, and how far it reaches down (per block).
 const CAUSTIC = 0.85;
 const CAUSTIC_FADE = 0.10;
@@ -372,8 +369,8 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
             }
         }
         // The light from the bed travels down and back up: the water takes red first, then green.
-        let trans = exp(-ABSORB * (thick + deep));
-        let body = mix(SHALLOW, DEEP, 1.0 - exp(-0.12 * deep)) * light * sh;
+        let trans = exp(-WATER_ABSORB * (thick + deep));
+        let body = mix(WATER_SHALLOW, WATER_DEEP, 1.0 - exp(-0.12 * deep)) * light * sh;
         c = bed_col * trans + body * (vec3<f32>(1.0) - trans);
         // A line where something stands in the water: the straight-down depth to it is less than CONTACT.
         let deep0 = in.world.y - b0.y;
@@ -386,7 +383,7 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         c = mix(c, sky_color(r), fres * 0.85);
     } else {
         let k = 1.0 - exp(-clamp(in.depth, 0.0, 15.0) * DEPTH_FADE);
-        c = mix(SHALLOW, DEEP, k) * light * sh;
+        c = mix(WATER_SHALLOW, WATER_DEEP, k) * light * sh;
         alpha = mix(0.5, 0.93, k);
     }
     // Glare: every quarter-block cell tilts its normal a little, by a hash that drifts over time. Only
@@ -424,7 +421,15 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let line2 = (1.0 - smoothstep(band2 * 0.5, band2, abs(s_deep + wob2 - LINE_S))) * in.ring * 0.75;
     // The sea gets the full lines; rivers and lakes above it a softer rim.
     let at_sea = 1.0 - 0.45 * smoothstep(SEA_F + 1.5, SEA_F + 2.0, in.world.y);
-    let rings = ripples(in.world, t, fw) * top;
+    var rings = ripples(in.world, t, fw) * top;
+    // Rain on open still water: the same rings the puddles show (`rain_rings`), only where the sky reaches the surface
+    // (no rings under a roof or a tree), fading with the current (a river's surface is moving) and with distance.
+    // `TERRANE_WATER_RAIN=off` leaves it to the old beads (wat.lens.z).
+    if (wat.lens.z > 0.5 && g.weather.x > 0.02 && top > 0.5 && g.cam.w < 0.5) {
+        let open = sky_open(in.world + vec3<f32>(0.0, 0.3, 0.0));
+        let near = 1.0 - smoothstep(30.0, 60.0, surf_d);
+        rings = max(rings, rain_rings(in.world.xz, g.sky_time.z) * g.weather.x * open * near * (1.0 - fs * 0.8) * 0.75);
+    }
     // Cascade: on a sloped top, and down every side face (a fall's sheet, a step's face), the water runs downhill in
     // white streaks, on the texel grid like the rest of the foam. A side face is upright, so it takes the full look.
     let tilt = select(1.0 - abs(geo_n.y), 1.0, in.face != 2.0 && in.face != 3.0);
@@ -438,13 +443,50 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         let streak = step(0.5 + 0.25 * h, fract(tex.y * 0.8 + t * (0.9 + 0.6 * h) + h * 9.0));
         cascade = streak * smoothstep(0.08, 0.35, tilt) * 0.7 + smoothstep(0.15, 0.6, tilt) * 0.3;
     }
+    // Falls v2 (TERRANE_FALLS_V2, wat.t.w = 2): an upright face is a falling sheet. Deeper and nearly opaque, with
+    // thin pale streaks racing down sixteenth-block lanes, each lane its own speed and gap, faster lower down.
+    let sheet_on = wat.t.w > 1.5 && in.face != 2.0 && in.face != 3.0;
+    var sheet_s = 0.0;
+    if (sheet_on) {
+        let tex = floor(in.world * 16.0) / 16.0;
+        let lane = floor((tex.x + tex.z) * 16.0);
+        let lh = hash3(vec3<f32>(lane, 0.0, 41.0));
+        let lh2 = hash3(vec3<f32>(lane, 1.0, 43.0));
+        let ph = fract(tex.y * (0.22 + 0.2 * lh2) + t * (1.4 + 1.3 * lh) + lh * 7.0);
+        let len = 0.10 + 0.22 * lh2;
+        sheet_s = step(1.0 - len, ph) * mix(0.55, 1.0, (ph - (1.0 - len)) / len) * step(0.25, fract(lh * 5.3));
+        sheet_s *= 1.0 - smoothstep(40.0, 80.0, surf_d);
+        cascade = 0.0;
+    }
     // Flecks of foam riding the current, on the texel grid, so a river reads as moving from any distance.
     // They thin out with the current's strength (fewer of them, never slower), so they fade into still water.
     var fleck = 0.0;
-    if (fs > 0.01) {
+    var streak_w = 0.0;
+    if (fs > 0.01 && wat.t.w < 0.5) {
         let fq = floor(drift * 8.0);
         let fh = hash3(vec3<f32>(fq, 11.0));
         fleck = step(1.0 - 0.025 * fs, fh) * 0.7 * (1.0 - smoothstep(24.0, 60.0, surf_d));
+    }
+    if (fs > 0.01 && wat.t.w > 0.5) {
+        // Current streaks: thin lanes along the flow, each a short lighter-water dash that slides downstream, with a
+        // soft tail. Lanes are an eighth of a block wide and snapped to the texel grid along the flow; each has its
+        // own speed, length, phase and a slow sideways sway, so the river never reads as one scrolling sheet. They
+        // thin out with the current's strength and with distance, and never exist where the current is 0.
+        let perp = vec2<f32>(-fdir.y, fdir.x);
+        let base = in.world.xz;
+        let across = dot(base, perp);
+        let lane_f = floor((across + 0.12 * sin(dot(base, fdir) * 0.35 + t * 0.4)) * 8.0);
+        let lh = hash3(vec3<f32>(lane_f, floor(dot(base, fdir) / 11.0), 17.0));
+        let lh2 = hash3(vec3<f32>(lane_f, 5.0, 29.0));
+        let speed = FLOW_SPEED * (0.75 + 0.6 * lh2) * (0.55 + 0.45 * fs);
+        let along = floor(dot(base, fdir) * 16.0) / 16.0 - t * speed + lh * 13.0;
+        let period = 2.6 + 3.0 * lh2;
+        let ph = fract(along / period);
+        let len = 0.10 + 0.12 * lh;
+        // Head sharp, tail fading: ph is 0 at the head and grows behind it.
+        let dash = step(0.0, len - ph) * (1.0 - ph / len);
+        let keep = step(1.0 - (0.22 + 0.2 * fs), fract(lh * 7.0 + lh2 * 3.1));
+        streak_w = dash * keep * (1.0 - smoothstep(30.0, 70.0, surf_d)) * smoothstep(0.02, 0.35, fs);
     }
     // Wave crests on still water: two slow swells, lighter where both ride high, stepped on the texel grid.
     // Only on still tops within 90 blocks (beyond, a crest is under a pixel and reads as noise).
@@ -457,8 +499,27 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     }
     // The shore lines belong to flat water; on a ramp the shares' gradient solve degenerates into speckle.
     let flat = 1.0 - smoothstep(0.04, 0.1, tilt);
-    let foam = clamp(max(max(line * 0.92, line2) * top * at_sea * flat, max(max(contact * 0.85, rings * 0.9), max(cascade, fleck))), 0.0, 1.0);
-    c = mix(c, vec3<f32>(0.97, 0.98, 1.0) * max(light, 0.35) * mix(1.0, sh, 0.5), foam);
+    let streaks_on = wat.t.w > 0.5;
+    // With the streaks on, cascades and current streaks are water, not foam: a lighter, bluer body colour. A little
+    // white stays in the cascade where it falls steeply.
+    let cas_foam = select(cascade, cascade * 0.3, streaks_on);
+    let foam = clamp(max(max(line * 0.92, line2) * top * at_sea * flat, max(max(contact * 0.85, rings * 0.9), max(cas_foam, fleck))), 0.0, 1.0);
+    let lit = max(light, 0.35);
+    c = mix(c, WATER_FOAM * lit * mix(1.0, sh, 0.5), foam);
+    if (streaks_on) {
+        let wet = mix(c, WATER_PALE * lit, 0.6);
+        let cas_w = cascade * 0.7;
+        c = mix(c, wet, max(streak_w * 0.8, cas_w));
+        alpha = max(alpha, max(streak_w * 0.7, cas_w * 0.9));
+    }
+    if (sheet_on) {
+        // Shade toward the blue-purple of deep water (never black), then lay the streaks over it.
+        // A solid curtain like the refs: mostly the falls' own deep blue, little of the world behind.
+        let body = vec3<f32>(0.20, 0.32, 0.60) * max(lit, 0.45);
+        c = mix(c * vec3<f32>(0.62, 0.66, 0.86), body, 0.7);
+        c = mix(c, mix(WATER_PALE, WATER_FOAM, 0.4) * lit, sheet_s * 0.8);
+        alpha = max(alpha, 0.9);
+    }
     // Warm block light (TERRANE_BLOCK_LIGHT): the same warm gain as the solid blocks (mesh::lit), and it only brightens.
     c = c * (vec3<f32>(1.0) + 1.2 * in.lamp * vec3<f32>(1.0, 0.74, 0.5));
     alpha = max(alpha, foam);
@@ -594,7 +655,7 @@ fn fs_lens(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
             a = 0.82 + 0.15 * clamp(-dir.y * 2.0, 0.0, 1.0);
         }
         let rim = 1.0 - smoothstep(0.0012, 0.003, abs(p));
-        col = mix(col, vec3<f32>(0.92, 0.97, 1.0) * max(water_daylight(), 0.35), rim);
+        col = mix(col, WATER_FOAM * max(water_daylight(), 0.35), rim);
         a = max(a, rim * 0.75);
     }
     let wet = wat.lens.y;
@@ -611,7 +672,7 @@ fn fs_lens(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         let trail = step(0.9, hash3(vec3<f32>(lane, row + 1.0, 2.0))) * step(0.35, lh) * 0.4;
         let rimv = smoothstep(0.45, 0.75, length((uv - vec2<f32>(0.5)) * vec2<f32>(1.0, 0.8)));
         let k = max(drop, trail) * 0.28 + rimv * 0.22;
-        let c2 = mix(vec3<f32>(0.36, 0.62, 0.66), vec3<f32>(0.9, 0.97, 1.0), drop);
+        let c2 = mix(vec3<f32>(0.36, 0.62, 0.66), WATER_FOAM, drop);
         let aw = k * wet;
         col = mix(col, c2 * max(water_daylight(), 0.4), aw / max(a + aw, 1e-4));
         a = max(a, aw);

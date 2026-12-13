@@ -51,6 +51,13 @@ pub fn show(ctx: &Context, frame: BookFrame, hud: &mut Hud, profile: &mut Profil
             hud.station_slot = None;
         }
     }
+    if hud.station_slot.is_none()
+        || hud
+            .station_other
+            .is_some_and(|s| station::gear_in(&profile.inventory, s).is_none())
+    {
+        hud.station_other = None;
+    }
     let dt = ctx.input(|i| i.stable_dt).min(0.1);
     if let Some((_, _, t)) = hud.station_note.as_mut() {
         *t += dt;
@@ -135,10 +142,24 @@ fn gear_grid(
             if live { Sense::click() } else { Sense::hover() },
         );
         let picked = hud.station_slot == Some(slot);
+        let other = hud.station_other == Some(slot);
         if resp.clicked() {
-            hud.station_slot = if picked { None } else { Some(slot) };
-            hud.station_row = 0;
-            hud.station_level = 1;
+            // At the anvil, a second piece that can merge onto the first (a book, or the same item) becomes the
+            // piece given up; anything else picks afresh.
+            let merges = hud.station == Some(Station::Anvil)
+                && hud.station_slot.is_some_and(|t| {
+                    t != slot && station::merge_quote(&profile.inventory, t, slot).is_some()
+                });
+            if other {
+                hud.station_other = None;
+            } else if merges {
+                hud.station_other = Some(slot);
+            } else {
+                hud.station_slot = if picked { None } else { Some(slot) };
+                hud.station_other = None;
+                hud.station_row = 0;
+                hud.station_level = 1;
+            }
             hud.station_note = None;
             hud.cues.push(Event::SlotClick);
         }
@@ -149,10 +170,22 @@ fn gear_grid(
             &sp,
             sr,
             stack.as_ref(),
-            picked,
+            picked || other,
             None,
             resp.hovered() && live,
         );
+        if other {
+            // The piece given up wears a small ember plus in its corner.
+            plate::text(
+                p,
+                sr.right_top() + vec2(-6.0, 4.0),
+                Align2::RIGHT_TOP,
+                "+",
+                display(16.0),
+                theme::EMBER,
+                a,
+            );
+        }
         if let (true, Some(stack), Some(at)) = (resp.hovered(), stack, pointer) {
             show_tip(ui.ctx(), &stack, at, Some(profile));
         }
@@ -180,6 +213,10 @@ fn anvil(
     a: f32,
     live: bool,
 ) {
+    if let (Some(t), Some(o)) = (hud.station_slot, hud.station_other) {
+        merge_column(ui, p, col, hud, profile, t, o, a, live);
+        return;
+    }
     section_title(p, col.min, col.width(), "Reforge", a);
     let y = col.top() + SECTION_TITLE_H + 6.0;
     let quote = hud
@@ -191,7 +228,7 @@ fn anvil(
             col,
             y,
             "Pick a piece of gear.",
-            "Reforging rerolls its one prefix.",
+            "Or add a book or its twin to merge.",
             a,
         );
         action_button(ui, p, button_rect(col), "Reforge", false, a, live);
@@ -248,6 +285,144 @@ fn anvil(
     p.galley(pos2(col.left(), y), galley, colour(ink).gamma_multiply(a));
     if action_button(ui, p, button_rect(col), "Reforge", can, a, live) {
         reforge(hud, profile);
+    }
+}
+
+/// The anvil's merge: the piece, the one given up beside it, the enchants it raises, the cost in items and XP
+/// levels, and the button.
+#[allow(clippy::too_many_arguments)]
+fn merge_column(
+    ui: &mut Ui,
+    p: &Painter,
+    col: Rect,
+    hud: &mut Hud,
+    profile: &mut Profile,
+    target: usize,
+    other: usize,
+    a: f32,
+    live: bool,
+) {
+    let Some(q) = station::merge_quote(&profile.inventory, target, other) else {
+        hud.station_other = None;
+        return;
+    };
+    let verb = if q.book { "Apply" } else { "Combine" };
+    section_title(p, col.min, col.width(), verb, a);
+    let y = col.top() + SECTION_TITLE_H + 6.0;
+    let mut sp = p.clone();
+    sp.multiply_opacity(a);
+    let first = Rect::from_min_size(pos2(col.left(), y), vec2(SLOT, SLOT));
+    let second = first.translate(vec2(SLOT + 30.0, 0.0));
+    paint_slot(
+        &sp,
+        first,
+        profile.inventory.get(target),
+        false,
+        None,
+        false,
+    );
+    paint_slot(
+        &sp,
+        second,
+        profile.inventory.get(other),
+        false,
+        None,
+        false,
+    );
+    plate::text(
+        p,
+        pos2((first.right() + second.left()) / 2.0, first.center().y),
+        Align2::CENTER_CENTER,
+        "+",
+        display(20.0),
+        theme::EMBER,
+        a,
+    );
+    // What the merge raises, as "Keenedge III" lines in the enchant colour.
+    let mut ly = first.bottom() + 10.0;
+    for e in q.merge.raised.iter().take(4) {
+        if let Some(d) = orvale_core::gameplay::enchant::def(e.key) {
+            plate::text(
+                p,
+                pos2(col.left(), ly),
+                Align2::LEFT_TOP,
+                &format!(
+                    "{} {}",
+                    d.name,
+                    orvale_core::gameplay::enchant::numeral(e.level)
+                ),
+                body(14.0),
+                orvale_core::gameplay::enchant::name_rgb(d.kind),
+                a,
+            );
+            ly += 18.0;
+        }
+    }
+    if q.merge.raised.len() > 4 {
+        plate::text(
+            p,
+            pos2(col.left(), ly),
+            Align2::LEFT_TOP,
+            &format!("and {} more", q.merge.raised.len() - 4),
+            body(13.0),
+            theme::FAINT,
+            a,
+        );
+        ly += 18.0;
+    }
+    ly += 4.0;
+    let cost: Vec<(&'static str, u32, u32)> = q
+        .cost
+        .iter()
+        .map(|&(k, n)| (k, n, profile.inventory.count(k)))
+        .collect();
+    cost_row(p, pos2(col.left(), ly), &cost, a);
+    let have = profile.xp.level();
+    plate::text(
+        p,
+        pos2(col.right(), ly + 4.0),
+        Align2::RIGHT_TOP,
+        &format!("{} XP levels  ({have})", q.levels),
+        display(14.0),
+        if have >= q.levels { XP_GREEN } else { RED },
+        a,
+    );
+    if let Some((text, rgb, _)) = hud.station_note.clone() {
+        plate::text(
+            p,
+            pos2(col.left(), button_rect(col).top() - 10.0),
+            Align2::LEFT_BOTTOM,
+            &text,
+            body(14.0),
+            rgb,
+            a,
+        );
+    }
+    let can = have >= q.levels && cost.iter().all(|&(_, need, held)| held >= need);
+    if action_button(ui, p, button_rect(col), verb, can, a, live) {
+        match station::merge(profile, target, other) {
+            Ok((_, glint)) => {
+                hud.station_other = None;
+                let done = if q.book {
+                    "The book is bound in."
+                } else {
+                    "Merged into one."
+                };
+                hud.station_note = Some((done.to_owned(), theme::GLOW, 0.0));
+                hud.enchant_bursts.push((glint, false));
+                hud.cues.push(Event::AnvilUse);
+                hud.cues.push(Event::EnchantApply);
+            }
+            Err(e) => {
+                let why = match e {
+                    station::MergeError::Levels { needs } => format!("You need {needs} XP levels."),
+                    station::MergeError::Cost => "You are short of materials.".to_owned(),
+                    _ => "These two cannot be merged.".to_owned(),
+                };
+                hud.station_note = Some((why, RED, 0.0));
+                hud.cues.push(Event::CommandError);
+            }
+        }
     }
 }
 
@@ -308,7 +483,7 @@ fn table(
         action_button(ui, p, button_rect(col), "Enchant", false, a, live);
         return;
     };
-    let offers = station::enchant_offers(&gear);
+    let offers = station::enchant_offers(&gear, profile.enchanting.level());
     if offers.is_empty() {
         ghost_rows(p, col, y, a * 0.6);
         let name = gear.def().map_or("This piece", |d| d.name);
@@ -382,12 +557,7 @@ fn table(
     }
     let offer = &offers[hud.station_row];
     let mut y = y + rows_room.min(offers.len()) as f32 * (row_h + 4.0) + 6.0;
-    let galley = p.layout(
-        offer.desc.clone(),
-        body(14.0),
-        colour(theme::FAINT),
-        col.width(),
-    );
+    let galley = crate::hud_tip::tagged_galley(p, &offer.desc, 14.0, col.width(), theme::FAINT);
     let h = galley.size().y.min(48.0);
     p.galley(
         pos2(col.left(), y),
@@ -447,7 +617,20 @@ fn table(
         .map(|(k, n)| (k, n, profile.inventory.count(k)))
         .collect();
     cost_row(p, pos2(col.left(), y), &cost, a);
-    let can = offer.locked.is_none() && cost.iter().all(|&(_, need, held)| held >= need);
+    let need_lv = station::enchant_levels(offer.id, hud.station_level);
+    let have_lv = profile.xp.level();
+    plate::text(
+        p,
+        pos2(col.right(), y + 4.0),
+        Align2::RIGHT_TOP,
+        &format!("{need_lv} XP levels  ({have_lv})"),
+        display(14.0),
+        if have_lv >= need_lv { XP_GREEN } else { RED },
+        a,
+    );
+    let can = offer.locked.is_none()
+        && have_lv >= need_lv
+        && cost.iter().all(|&(_, need, held)| held >= need);
     if let Some((text, rgb, _)) = hud.station_note.clone() {
         plate::text(
             p,
@@ -461,14 +644,45 @@ fn table(
     }
     if action_button(ui, p, button_rect(col), "Enchant", can, a, live) {
         let slot = hud.station_slot.unwrap_or(0);
-        let note = match station::enchant(&profile.inventory, slot, offer.id, hud.station_level) {
-            Ok(()) => (format!("Set {}", offer.name), theme::GLOW),
-            Err(_) => ("It cannot be set right now.".to_owned(), RED),
-        };
-        hud.station_note = Some((note.0, note.1, 0.0));
-        hud.cues.push(Event::SlotClick);
+        hud.station_rolls = hud.station_rolls.wrapping_add(1);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as u64);
+        let roll =
+            Rng::new(nanos ^ hud.station_rolls.wrapping_mul(0x9E37_79B9_7F4A_7C15)).below(100);
+        let result = station::enchant(profile, slot, offer.id, hud.station_level, roll);
+        match result {
+            Ok(done) => {
+                let numeral = orvale_core::gameplay::enchant::numeral(done.level);
+                let text = if done.surged {
+                    format!("Surge! {} {numeral}", offer.name)
+                } else {
+                    format!("Set {} {numeral}", offer.name)
+                };
+                hud.station_note = Some((text, theme::GLOW, 0.0));
+                let rgb = station::gear_in(&profile.inventory, slot)
+                    .and_then(orvale_core::gameplay::enchant::glint)
+                    .unwrap_or([110, 150, 255]);
+                hud.enchant_bursts.push((rgb, done.surged));
+                hud.cues.push(Event::EnchantApply);
+            }
+            Err(e) => {
+                let why = match e {
+                    station::EnchantError::Levels { needs } => {
+                        format!("You need {needs} XP levels.")
+                    }
+                    station::EnchantError::Cost => "You are short of materials.".to_owned(),
+                    _ => "It cannot be set right now.".to_owned(),
+                };
+                hud.station_note = Some((why, RED, 0.0));
+                hud.cues.push(Event::CommandError);
+            }
+        }
     }
 }
+
+/// The XP colour (mint), shared with the XP bar.
+const XP_GREEN: [u8; 3] = [127, 227, 160];
 
 /// Three dim rows where the enchantments will list, so an empty table still reads as a table.
 fn ghost_rows(p: &Painter, col: Rect, y: f32, a: f32) {

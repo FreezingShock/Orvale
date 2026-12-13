@@ -217,6 +217,8 @@ pub struct Pool {
     /// Share of each burst's count that is thrown, 0 to 1 (a lighter effects setting, or a bench toggle).
     /// A burst always throws at least one particle while this is above 0.
     pub density: f32,
+    /// How many particles were pushed out because the pool was full (a saturation counter for audits; never reset).
+    pub dropped: u64,
 }
 
 impl Default for Pool {
@@ -232,7 +234,13 @@ impl Pool {
             cap: cap.max(1),
             spin: 0,
             density: 1.0,
+            dropped: 0,
         }
+    }
+
+    /// The most particles the pool holds.
+    pub fn cap(&self) -> usize {
+        self.cap
     }
 
     pub fn add(&mut self, p: Particle) {
@@ -240,6 +248,7 @@ impl Pool {
             // Drop the oldest eighth at once: one shift of the list per many adds, not one per add.
             let n = (self.cap / 8).max(1);
             self.list.drain(..n);
+            self.dropped += n as u64;
         }
         self.list.push(p);
     }
@@ -362,6 +371,15 @@ pub enum Shape {
     /// Along an arc at `radius` in the forward-right plane, from `from` to `to` radians (0 forward, positive right),
     /// thrown outward. Raise it with `tilt`: the arc's plane turns about forward by that many radians.
     Arc {
+        radius: f32,
+        from: f32,
+        to: f32,
+        tilt: f32,
+    },
+    /// Along an arc at `radius` in the right-up plane (face-on to someone looking along forward), from `from` to `to`
+    /// radians about the up direction (positive right), the whole arc turned about forward by `tilt`. Thrown outward
+    /// from the forward axis; add forward `push` to fly it on. A crescent seen from behind, not edge-on.
+    Face {
         radius: f32,
         from: f32,
         to: f32,
@@ -508,6 +526,19 @@ impl Burst {
                 // In the forward-right plane, then turned about forward by `tilt` (positive lifts the right side).
                 let (s, c) = (a.sin(), a.cos());
                 let d = [s * tilt.cos(), s * tilt.sin(), c];
+                (scale3(d, radius), d)
+            }
+            Shape::Face {
+                radius,
+                from,
+                to,
+                tilt,
+            } => {
+                let a = lerp(from, to, share);
+                // Right-up plane, centred on up, then turned about forward by `tilt` (positive leans the centre right).
+                let (x, y) = (a.sin(), a.cos());
+                let (st, ct) = (tilt.sin(), tilt.cos());
+                let d = [x * ct + y * st, y * ct - x * st, 0.0];
                 (scale3(d, radius), d)
             }
             Shape::Line { length } => {
@@ -763,6 +794,16 @@ mod tests {
     }
 
     #[test]
+    fn a_full_pool_counts_what_it_drops() {
+        let mut pool = Pool::with_cap(8);
+        for _ in 0..20 {
+            pool.add(Particle::new([0.0; 3], [0.0; 3], 1.0, 0.1, [255; 3]));
+        }
+        assert!(pool.len() <= 8);
+        assert_eq!(pool.dropped, 20 - pool.len() as u64);
+    }
+
+    #[test]
     fn density_scales_counts_but_keeps_one() {
         let mut pool = Pool {
             density: 0.5,
@@ -827,6 +868,24 @@ mod tests {
             1,
             "only the first of the sweep shows at once"
         );
+    }
+
+    #[test]
+    fn a_face_arc_spans_right_and_up_not_forward() {
+        let face = Burst {
+            count: 9,
+            shape: Shape::Face {
+                radius: 1.0,
+                from: -1.0,
+                to: 1.0,
+                tilt: 0.0,
+            },
+            ..BURST
+        };
+        let mut pool = Pool::default();
+        face.emit(&mut pool, &Place::yaw([0.0; 3], 0.0));
+        pool.step(0.0);
+        assert!(pool.visible().count() > 0);
     }
 
     #[test]

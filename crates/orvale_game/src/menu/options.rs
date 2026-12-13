@@ -441,6 +441,26 @@ const DEFS: &[Def] = &[
     },
     Def {
         tab: Tab::Controls,
+        group: "Movement",
+        label: "Crisp stops",
+        words: "movement slide ice momentum stop friction",
+        tip: "Letting go of the walk keys stops you at once on the ground. Off brings back the softer glide.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Crisp stops", &mut s.crisp_stop, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Movement",
+        label: "Snappy feel",
+        words: "movement air control swim landing sprint fov stairs step floaty",
+        tip: "Firmer steering in the air and in water, a quicker landing, a wider view while sprinting and a smooth step up stairs. Off brings back the old floaty values.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Snappy feel", &mut s.snappy_feel, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
         group: "Mouse and camera",
         label: "Sword slash trail",
         words: "combat sword swing blade",
@@ -457,6 +477,16 @@ const DEFS: &[Def] = &[
         tip: "A soft glow at the screen's edges on a critical hit and a level up.",
         draw: |ui, s| {
             widgets::toggle(ui, "Screen flash", &mut s.screen_flash, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Weighty hits",
+        words: "combat hit stop knockback feel weight freeze creature",
+        tip: "Crits and kills pause the swing a little longer, and heavy creatures are pushed less than light ones.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Weighty hits", &mut s.combat_feel, None);
         },
     },
     Def {
@@ -558,6 +588,16 @@ const DEFS: &[Def] = &[
         tip: "The map turns with you so ahead is always up.",
         draw: |ui, s| {
             widgets::toggle(ui, "Turn with you (facing up)", &mut s.minimap_rotate, None);
+        },
+    },
+    Def {
+        tab: Tab::Interface,
+        group: "Minimap",
+        label: "Info sidebar",
+        words: "sidebar info quest weather dusk session xp companion",
+        tip: "A panel under the minimap: time to dusk, weather, your quest, XP gained this session and your companion.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Info sidebar", &mut s.info_side, None);
         },
     },
 ];

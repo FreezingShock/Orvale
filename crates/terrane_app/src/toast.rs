@@ -24,6 +24,9 @@ const SEP: f32 = 14.0;
 /// The line that says a longer breakdown is in the chat.
 const DETAIL: &str = "details in chat";
 
+/// Under this height in points the stack shows two toasts, not three.
+const SHORT_SCREEN: f32 = 800.0;
+
 /// Draw the stack for this frame at `now`, centred at the top of the screen.
 pub fn show(ctx: &Context, stack: &Stack, now: f32) {
     if stack.is_empty() {
@@ -31,7 +34,15 @@ pub fn show(ctx: &Context, stack: &Stack, now: f32) {
     }
     let screen = ctx.content_rect();
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("toasts")));
-    for view in stack.views(now) {
+    let views = stack.views(now);
+    // On a short window the full stack would cover the creature nameplates: show the newest two, the older ones
+    // fading out as they glide up.
+    let cap = (screen.height() < SHORT_SCREEN).then_some(2.0_f32);
+    let last = views.iter().map(|v| v.slot).fold(0.0_f32, f32::max);
+    for mut view in views {
+        if let Some(cap) = cap {
+            view.alpha *= (view.slot - (last - cap)).clamp(0.0, 1.0);
+        }
         draw_one(&painter, screen, view);
     }
 }

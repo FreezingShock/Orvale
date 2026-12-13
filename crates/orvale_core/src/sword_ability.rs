@@ -182,7 +182,7 @@ const CLEAVE_KEYS: [Key; 5] = [
     END_SOFT,
 ];
 
-const CLEAVE_MOVE: [Move; 1] = [Move {
+static CLEAVE_MOVE: [Move; 1] = [Move {
     seconds: 0.62,
     keys: &CLEAVE_KEYS,
     hit: (0.4, 0.55),
@@ -194,17 +194,17 @@ const CLEAVE_MOVE: [Move; 1] = [Move {
 /// blocks a second down the line of sight in three layers (white-hot core, lime body, dull sparks that drop), and
 /// crackles where it passes.
 const CRESCENT: Burst = Burst {
-    count: 46,
-    shape: Shape::Arc {
-        radius: 1.5,
-        from: -1.15,
-        to: 1.15,
+    count: 54,
+    shape: Shape::Face {
+        radius: 1.1,
+        from: -1.2,
+        to: 1.2,
         tilt: 0.45,
     },
     speed: [0.2, 0.6],
     push: [0.0, 0.0, 16.0],
     life: [0.55, 0.62],
-    size: [0.07, 0.1],
+    size: [0.1, 0.14],
     colors: &[LIME_HOT, LIME, LIME],
     fade: Some(LIME_DEEP),
     drag: 0.6,
@@ -215,10 +215,10 @@ const CRESCENT: Burst = Burst {
 };
 const CRESCENT_HALO: Burst = Burst {
     count: 34,
-    shape: Shape::Arc {
-        radius: 1.25,
-        from: -1.05,
-        to: 1.05,
+    shape: Shape::Face {
+        radius: 0.92,
+        from: -1.1,
+        to: 1.1,
         tilt: 0.45,
     },
     speed: [0.4, 1.4],
@@ -234,8 +234,8 @@ const CRESCENT_HALO: Burst = Burst {
 };
 const CRESCENT_DROPS: Burst = Burst {
     count: 18,
-    shape: Shape::Arc {
-        radius: 1.2,
+    shape: Shape::Face {
+        radius: 1.3,
         from: -1.1,
         to: 1.1,
         tilt: 0.45,
@@ -282,9 +282,9 @@ const CLEAVE_FLASH: Burst = Burst {
 const CLEAVE_CUES: [Cue; 10] = [
     Cue::stream(0.3, 0.46, 90.0, Anchor::Tip, [0.0; 3], CLEAVE_FLASH),
     Cue::once(0.44, Anchor::Tip, [0.0; 3], CLEAVE_FLASH),
-    Cue::once(0.46, Anchor::Chest, [0.0, 0.1, 0.4], CRESCENT),
-    Cue::once(0.46, Anchor::Chest, [0.0, 0.1, 0.3], CRESCENT_HALO),
-    Cue::once(0.46, Anchor::Chest, [0.0, 0.1, 0.3], CRESCENT_DROPS),
+    Cue::once(0.46, Anchor::Chest, [0.0, -0.5, 0.5], CRESCENT),
+    Cue::once(0.46, Anchor::Chest, [0.0, -0.5, 0.45], CRESCENT_HALO),
+    Cue::once(0.46, Anchor::Chest, [0.0, -0.5, 0.45], CRESCENT_DROPS),
     Cue::once(0.47, Anchor::Chest, [0.9, 0.2, 2.5], crackle(0.1)),
     Cue::once(0.47, Anchor::Chest, [-0.8, 0.0, 4.3], crackle(0.2)),
     Cue::once(0.47, Anchor::Chest, [0.6, 0.3, 6.1], crackle(0.31)),
@@ -391,7 +391,7 @@ const FROSTFALL_KEYS: [Key; 6] = [
     END_SOFT,
 ];
 
-const FROSTFALL_MOVE: [Move; 1] = [Move {
+static FROSTFALL_MOVE: [Move; 1] = [Move {
     seconds: 0.95,
     keys: &FROSTFALL_KEYS,
     hit: (0.44, 0.62),
@@ -599,7 +599,7 @@ const WILDSTEP_KEYS: [Key; 6] = [
     END_SOFT,
 ];
 
-const WILDSTEP_MOVE: [Move; 1] = [Move {
+static WILDSTEP_MOVE: [Move; 1] = [Move {
     seconds: 0.72,
     keys: &WILDSTEP_KEYS,
     hit: (0.46, 0.64),
