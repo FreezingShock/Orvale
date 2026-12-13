@@ -1398,6 +1398,8 @@ mod tests {
         let Ok(out) = std::env::var("TERRANE_ICON_AUDIT") else {
             return;
         };
+        // The game registers its axis logs at startup; without it the lying logs would be listed as items.
+        orvale_core::logs::register();
         let filter = std::env::var("TERRANE_ICON_FILTER").unwrap_or_default();
         let words: Vec<&str> = filter.split(',').filter(|w| !w.is_empty()).collect();
         let list: Vec<_> = orvale_core::gameplay::creative::by_id()
