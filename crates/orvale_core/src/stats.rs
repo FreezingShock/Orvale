@@ -460,6 +460,8 @@ pub enum Source {
     Enchant,
     /// The companion at your side (`gameplay/companion.rs`).
     Companion,
+    /// Claimed collection milestones (`gameplay/collection.rs`).
+    Collections,
 }
 
 /// One part of a piece's stat: the stat, where it comes from, its value, and the label a tooltip shows for it.
@@ -599,6 +601,14 @@ pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
     if companion != 0.0 {
         parts.push((Source::Companion, companion));
     }
+    let collections: f32 = collection_stats(profile)
+        .iter()
+        .filter(|(s, _)| *s == stat)
+        .map(|(_, v)| v)
+        .sum();
+    if collections != 0.0 {
+        parts.push((Source::Collections, collections));
+    }
     parts
 }
 
@@ -612,6 +622,7 @@ pub fn source_colour(source: Source) -> [u8; 3] {
         Source::Talisman => [120, 230, 160],
         Source::Enchant => [100, 110, 255],
         Source::Companion => [255, 150, 110],
+        Source::Collections => [130, 214, 230],
     }
 }
 
@@ -1256,6 +1267,10 @@ mod tests {
         // Four milestones: +5 Health once, and Chop Power +1 and +2.
         assert_eq!(t.get(Stat::Health), h + 5.0);
         assert_eq!(t.get(Stat::ChopPower), c + 3.0);
+        let line = breakdown(&p, Stat::ChopPower)
+            .into_iter()
+            .find(|(s, _)| *s == Source::Collections);
+        assert_eq!(line, Some((Source::Collections, 3.0)));
     }
 
     #[test]
