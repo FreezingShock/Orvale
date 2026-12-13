@@ -573,10 +573,10 @@ pub fn block_look(id: BlockId) -> Look {
         };
     }
     if let Some((wood, _)) = crate::trapdoors::trapdoor_of(id) {
-        // A trapdoor item is the open board, face on.
+        // A trapdoor item is the shut board, shown from above like a slab, so it reads as a hatch and not as a picture.
         return Look {
             pieces: voxel_pieces(&crate::trapdoors::item_voxels(wood), crate::models::GRID),
-            form: Form::Plant,
+            form: Form::Block,
             glow,
         };
     }
@@ -825,13 +825,23 @@ fn material_look(key: &str) -> Option<Look> {
             ],
             HIDE,
         ),
+        // A rack of two beams in a V, each stepped outward with a tine or two, on a dark burr: wide enough to fill
+        // an icon like a block does.
         "orvale:antler" => small(
             vec![
-                boxed([0.0, -0.1, 0.0], [0.1, 0.5, 0.1], ANTLER_BONE),
-                boxed([0.1, 0.15, 0.0], [0.28, 0.08, 0.08], ANTLER_BONE),
-                boxed([-0.1, 0.25, 0.0], [0.26, 0.08, 0.08], ANTLER_BONE),
-                boxed([0.0, 0.5, 0.0], [0.08, 0.18, 0.08], ANTLER_BONE),
-                boxed([0.0, -0.36, 0.0], [0.16, 0.08, 0.16], ANTLER_DARK),
+                boxed([0.0, -0.34, 0.0], [0.2, 0.1, 0.12], ANTLER_DARK),
+                boxed([-0.08, -0.22, 0.0], [0.12, 0.16, 0.1], ANTLER_DARK),
+                boxed([0.08, -0.22, 0.0], [0.12, 0.16, 0.1], ANTLER_DARK),
+                boxed([-0.16, -0.08, 0.0], [0.1, 0.16, 0.1], ANTLER_BONE),
+                boxed([-0.24, 0.08, 0.0], [0.1, 0.18, 0.1], ANTLER_BONE),
+                boxed([-0.3, 0.26, 0.0], [0.1, 0.18, 0.1], ANTLER_BONE),
+                boxed([-0.4, 0.14, 0.0], [0.14, 0.08, 0.08], ANTLER_BONE),
+                boxed([-0.14, 0.2, 0.0], [0.08, 0.2, 0.08], ANTLER_BONE),
+                boxed([0.16, -0.08, 0.0], [0.1, 0.16, 0.1], ANTLER_BONE),
+                boxed([0.24, 0.08, 0.0], [0.1, 0.18, 0.1], ANTLER_BONE),
+                boxed([0.3, 0.26, 0.0], [0.1, 0.18, 0.1], ANTLER_BONE),
+                boxed([0.4, 0.14, 0.0], [0.14, 0.08, 0.08], ANTLER_BONE),
+                boxed([0.14, 0.2, 0.0], [0.08, 0.2, 0.08], ANTLER_BONE),
             ],
             ANTLER_BONE,
         ),
