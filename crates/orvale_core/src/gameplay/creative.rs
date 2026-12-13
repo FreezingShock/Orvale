@@ -130,6 +130,8 @@ pub fn block_category(name: &str) -> Category {
         "wheat" => Category::Food,
         // A bed is furniture.
         n if n.ends_with("_bed") => Category::Decor,
+        // A banner is a hanging.
+        n if n.ends_with("_banner") => Category::Decor,
         _ => Category::Blocks,
     }
 }
@@ -463,6 +465,22 @@ mod cache_tests {
                     assert_eq!(*shown(tab, search), fresh);
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod banner_list_tests {
+    #[test]
+    fn every_banner_colour_is_in_the_creative_list() {
+        let items = super::items();
+        for (_, names) in crate::blocks::BANNERS.iter() {
+            assert!(
+                items.iter().any(|l| crate::ids::bare(&l.id) == names[0]),
+                "{} missing",
+                names[0]
+            );
+            assert_eq!(super::block_category(names[0]), super::Category::Decor);
         }
     }
 }
