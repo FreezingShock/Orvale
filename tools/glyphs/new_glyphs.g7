@@ -254,3 +254,30 @@ XXXXXX.
 ..XXX..
 .XXXXX.
 XXXXXXX
+
+@ E048 mode_survival red | Game mode: Survival (heart)
+.XX.XX.
+XXXXXXX
+XXXXXXX
+XXXXXXX
+.XXXXX.
+..XXX..
+...X...
+
+@ E049 mode_adventure yellow | Game mode: Adventure (banner on a pole)
+XXXXX..
+XXXXXX.
+XXXXXXX
+XXXXXX.
+XXXXX..
+X......
+X......
+
+@ E04A mode_spectator aqua | Game mode: Spectator (ghost)
+.XXXXX.
+XXXXXXX
+XX.X.XX
+XXXXXXX
+XXXXXXX
+XXXXXXX
+X.X.X.X

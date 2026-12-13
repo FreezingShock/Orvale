@@ -2879,6 +2879,66 @@ pub const GLYPHS: &[(&str, &str, Glyph)] = &[
             "......XX......",
         ],
     ),
+    (
+        "E048",
+        "mode_survival",
+        [
+            "..XXXX..XXXX..",
+            "..XXXX..XXXX..",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "......XX......",
+            "......XX......",
+        ],
+    ),
+    (
+        "E049",
+        "mode_adventure",
+        [
+            "XXXXXXXXXX....",
+            "XXXXXXXXXX....",
+            "XXXXXXXXXXXX..",
+            "XXXXXXXXXXXX..",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXX..",
+            "XXXXXXXXXXXX..",
+            "XXXXXXXXXX....",
+            "XXXXXXXXXX....",
+            "XX............",
+            "XX............",
+            "XX............",
+            "XX............",
+        ],
+    ),
+    (
+        "E04A",
+        "mode_spectator",
+        [
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXX..XX..XXXX",
+            "XXXX..XX..XXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XX..XX..XX..XX",
+            "XX..XX..XX..XX",
+        ],
+    ),
 ];
 
 /// The glyph code for a Hearthbook home tile key (`hub::Tile::key`), or None for a tile with no glyph of its own
@@ -2915,9 +2975,23 @@ pub fn face_hue(code: &str) -> crate::theme::Rgb {
         "E05E" => Chat::Aqua,
         "E064" => Chat::LightPurple,
         "E05F" => Chat::White,
+        "E048" => Chat::Red,
+        "E049" => Chat::Yellow,
+        "E04A" => Chat::Aqua,
         _ => Chat::Gold,
     }
     .rgb()
+}
+
+/// The glyph code of a game mode, by its command word (`GameMode::key`): a heart for Survival, the sparkle for
+/// Creative, a banner for Adventure, a ghost for Spectator. Any other word gets the Survival heart.
+pub fn mode_code(key: &str) -> &'static str {
+    match key {
+        "creative" => "E064",
+        "adventure" => "E049",
+        "spectator" => "E04A",
+        _ => "E048",
+    }
 }
 
 /// The glyph for a worn-gear slot name: the four armour slots and the four equipment slots.

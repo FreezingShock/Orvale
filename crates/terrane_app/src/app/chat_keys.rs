@@ -651,6 +651,8 @@ impl App {
         let map_key = bind_text(crate::keys::Action::Map);
         let hub_key = bind_text(crate::keys::Action::Hub);
         let pack_key = bind_text(crate::keys::Action::Pack);
+        let mode_key = bind_text(crate::keys::Action::Mode);
+        let mode_glyph = orvale_core::glyphs::mode_code(self.mode.mode().key());
         self.hud.hub_key.clone_from(&hub_key);
         self.hud.pack_key.clone_from(&pack_key);
         // The HUD (hotbar, Pack, crafting) joins this pass too, so a second `run` never happens in one frame.
@@ -830,7 +832,12 @@ impl App {
                     crate::gpu_ab::record_ui("p sky ui", __t.elapsed().as_secs_f32() * 1e3);
                 }
             }
-            hud_click = game.hud_buttons(ctx, hud_on, [&map_key, &hub_key, &pack_key, "Esc"]);
+            hud_click = game.hud_buttons(
+                ctx,
+                hud_on,
+                [&map_key, &hub_key, &pack_key, "Esc", &mode_key],
+                mode_glyph,
+            );
             if line_show {
                 super::character::buttons_ui(ctx, line, &profile.buttons, line_t);
             }

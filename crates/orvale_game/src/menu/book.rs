@@ -2710,14 +2710,16 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     }
 }
 
-/// The HUD's bottom-right buttons: the Hearthbook (M), the Pack (E) and the pause menu (Esc). Each is a raised
+/// The HUD's bottom-right buttons: the map, the Hearthbook (M), the Pack (E), the pause menu (Esc) and the game mode
+/// switcher (G, showing the current mode's glyph). Each is a raised
 /// gold-edged plate with its key under it, and it turns gold on hover and sinks on press. A click returns the
 /// button's action; the window does what its key does. Returns the one clicked this frame.
-pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
-    const SIZE: f32 = 52.0;
-    const GAP: f32 = 12.0;
+pub fn hud_buttons(ctx: &Context, keys: [&str; 5], mode_glyph: &str) -> Option<HudAct> {
+    // Five plates a little smaller than the old four (52), so the row still clears the XP panel beside the hotbar.
+    const SIZE: f32 = 44.0;
+    const GAP: f32 = 8.0;
     let screen = ctx.content_rect();
-    let total = 4.0 * SIZE + 3.0 * GAP;
+    let total = 5.0 * SIZE + 4.0 * GAP;
     let left = screen.right() - total - 24.0;
     let top = screen.bottom() - SIZE - DROP_BIG - 28.0 - 24.0;
     let buttons = [
@@ -2725,6 +2727,7 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
         (HudAct::Hub, keys[1]),
         (HudAct::Pack, keys[2]),
         (HudAct::Pause, keys[3]),
+        (HudAct::Mode, keys[4]),
     ];
     let mut clicked = None;
     for (i, (act, key)) in buttons.into_iter().enumerate() {
@@ -2766,6 +2769,8 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
                     HudAct::Pack => hud_glyph(p, face.center(), "E05E"),
                     HudAct::Pause => hud_glyph(p, face.center(), "E05F"),
                     HudAct::Map => hud_glyph(p, face.center(), "E05D"),
+                    // The mode button shows the glyph of the mode you are in, in that mode's colour.
+                    HudAct::Mode => hud_glyph(p, face.center(), mode_glyph),
                 }
                 plate::key_cap(
                     p,
