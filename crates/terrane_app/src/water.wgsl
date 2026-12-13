@@ -443,6 +443,21 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         let streak = step(0.5 + 0.25 * h, fract(tex.y * 0.8 + t * (0.9 + 0.6 * h) + h * 9.0));
         cascade = streak * smoothstep(0.08, 0.35, tilt) * 0.7 + smoothstep(0.15, 0.6, tilt) * 0.3;
     }
+    // Falls v2 (TERRANE_FALLS_V2, wat.t.w = 2): an upright face is a falling sheet. Deeper and nearly opaque, with
+    // thin pale streaks racing down sixteenth-block lanes, each lane its own speed and gap, faster lower down.
+    let sheet_on = wat.t.w > 1.5 && in.face != 2.0 && in.face != 3.0;
+    var sheet_s = 0.0;
+    if (sheet_on) {
+        let tex = floor(in.world * 16.0) / 16.0;
+        let lane = floor((tex.x + tex.z) * 16.0);
+        let lh = hash3(vec3<f32>(lane, 0.0, 41.0));
+        let lh2 = hash3(vec3<f32>(lane, 1.0, 43.0));
+        let ph = fract(tex.y * (0.22 + 0.2 * lh2) + t * (1.4 + 1.3 * lh) + lh * 7.0);
+        let len = 0.10 + 0.22 * lh2;
+        sheet_s = step(1.0 - len, ph) * mix(0.55, 1.0, (ph - (1.0 - len)) / len) * step(0.25, fract(lh * 5.3));
+        sheet_s *= 1.0 - smoothstep(40.0, 80.0, surf_d);
+        cascade = 0.0;
+    }
     // Flecks of foam riding the current, on the texel grid, so a river reads as moving from any distance.
     // They thin out with the current's strength (fewer of them, never slower), so they fade into still water.
     var fleck = 0.0;
@@ -496,6 +511,14 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         let cas_w = cascade * 0.7;
         c = mix(c, wet, max(streak_w * 0.8, cas_w));
         alpha = max(alpha, max(streak_w * 0.7, cas_w * 0.9));
+    }
+    if (sheet_on) {
+        // Shade toward the blue-purple of deep water (never black), then lay the streaks over it.
+        // A solid curtain like the refs: mostly the falls' own deep blue, little of the world behind.
+        let body = vec3<f32>(0.20, 0.32, 0.60) * max(lit, 0.45);
+        c = mix(c * vec3<f32>(0.62, 0.66, 0.86), body, 0.7);
+        c = mix(c, mix(WATER_PALE, WATER_FOAM, 0.4) * lit, sheet_s * 0.8);
+        alpha = max(alpha, 0.9);
     }
     // Warm block light (TERRANE_BLOCK_LIGHT): the same warm gain as the solid blocks (mesh::lit), and it only brightens.
     c = c * (vec3<f32>(1.0) + 1.2 * in.lamp * vec3<f32>(1.0, 0.74, 0.5));
