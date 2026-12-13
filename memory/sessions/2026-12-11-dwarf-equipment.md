@@ -20,3 +20,6 @@
 
 ## Rebuilt 13 Dec
 Ported onto current main (PR 1002 conflicted after the character.rs showcase growth). Same design; rebuilt `Worn`, `dwarf_worn`, `equipment_wear` and the `dwarf_gear_*` showcase on today's code. Release build, `cargo test -p orvale_core` equipment_wear and armour_model (10 pass), lavapipe captures of all four presets seen. Not seen on a real GPU.
+
+## 13 Dec follow-up (PC look at #1234)
+Cloak slimmed (inset one voxel, no flare, pointed hem, centre slit low down, stars gold not lit); belt, glove and necklace gems calmed with `soft()` so only the hearthstone pendant and shoulder clasps are lit. Lavapipe captures in /mnt/project-files/dwarf-gear/v2/. Not seen on a real GPU.
