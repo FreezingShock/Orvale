@@ -585,6 +585,20 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
     },
     SkillItem {
         skill: "combat",
+        key: "orvale:fox_tail",
+        name: "Fox Tail",
+        source: "Taken from foxes.",
+        ladder: &[&[], &[], &[], &[], &[]],
+    },
+    SkillItem {
+        skill: "foraging",
+        key: "orvale:feather",
+        name: "Feather",
+        source: "Shed by birds startled into flight.",
+        ladder: &[&[], &[], &[], &[], &[]],
+    },
+    SkillItem {
+        skill: "combat",
         key: "orvale:raw_venison",
         name: "Raw Venison",
         source: "Cut from a deer.",

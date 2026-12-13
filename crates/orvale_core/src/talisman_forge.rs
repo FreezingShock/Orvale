@@ -1158,6 +1158,60 @@ pub fn fang(rank: u8) -> Vec<Piece> {
     b.finish()
 }
 
+/// The Stag Charm: a pair of antlers (a beam with three tines each) standing on a bone burr, hung from a cord loop.
+pub fn antler() -> Vec<Piece> {
+    let mut b = Build::default();
+    for s in [-1.0f32, 1.0] {
+        // The main beam sweeps up and out, then back in at the top.
+        for i in 0..=26 {
+            let t = i as f32 / 26.0;
+            let x = s * (2.5 + 8.0 * t - 3.0 * t * t * t);
+            let y = -7.0 + 17.0 * t;
+            b.blob(
+                [x, y, 0.0],
+                [1.6 - t * 0.6, 1.0, 1.4 - t * 0.5],
+                Fill::Ramp(BONE),
+            );
+        }
+        // Three tines leave the beam and point up.
+        for (t0, len) in [(0.25f32, 6.0f32), (0.5, 7.0), (0.75, 5.0)] {
+            let bx = s * (2.5 + 8.0 * t0 - 3.0 * t0 * t0 * t0);
+            let by = -7.0 + 17.0 * t0;
+            for k in 0..=(len as i32 * 2) {
+                let u = k as f32 / (len * 2.0);
+                b.blob(
+                    [bx - s * 1.2 * u * len * 0.3, by + u * len, 0.0],
+                    [1.0 - u * 0.3, 0.9, 0.9 - u * 0.3],
+                    Fill::Ramp(BONE),
+                );
+            }
+        }
+    }
+    // The burr both beams grow from, and the cord loop to hang it by.
+    b.cube([-4, -10, -2], [4, -7, 2], Fill::Ramp(BARK));
+    b.cube([-2, -8, -2], [2, -7, 2], Fill::Ramp(WOOD));
+    b.ring_xy([0.0, 15.0], 3.5, 1.2, 0..=0, Fill::Ramp(CORD));
+    b.cube([-1, 10, 0], [1, 12, 0], Fill::Ramp(CORD));
+    b.finish()
+}
+
+/// The Fox Tail Charm: a brush that swells in the middle and tapers to a white tip, bound with a cord at the root.
+pub fn tail() -> Vec<Piece> {
+    let mut b = Build::default();
+    for i in 0..=44 {
+        let t = i as f32 / 44.0;
+        let x = -5.0 + 11.0 * t + 2.5 * (t * 3.1).sin();
+        let y = -11.0 + 22.0 * t;
+        let r = 1.8 + 3.6 * (t.powf(0.7) * std::f32::consts::PI).sin();
+        let ramp = if t > 0.8 { WHITE } else { COPPER };
+        b.blob([x, y, 0.0], [r, 1.3, r * 0.85], Fill::Ramp(ramp));
+    }
+    // The cord binding at the root and the loop above it.
+    b.cube([-8, -12, -3], [-3, -10, 3], Fill::Ramp(CORD));
+    b.ring_xy([-6.0, -8.0], 3.0, 1.2, 0..=0, Fill::Ramp(CORD));
+    b.finish()
+}
+
 /// The Geode family: a stone split open, lined with crystals. Rank 1 amethyst, 2 a bigger one with a silver band, 3
 /// a Heart Geode with a gold band and a glowing core.
 pub fn geode(rank: u8) -> Vec<Piece> {
@@ -2057,6 +2111,8 @@ pub fn look(key: &str) -> Option<Look> {
         Model::Hearth => (hearth(r), Form::Small),
         Model::Cairn => (cairn(r), Form::Small),
         Model::Fang => (fang(r), Form::Plant),
+        Model::Antler => (antler(), Form::Plant),
+        Model::Tail => (tail(), Form::Plant),
         Model::Geode => (geode(r), Form::Plant),
         Model::Pick => (pick(r), Form::Plant),
         Model::Acorn => (acorn(r), Form::Small),
