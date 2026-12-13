@@ -137,6 +137,9 @@ pub fn source(key: &str) -> Option<&'static str> {
         "bluebell" => "Pick it in forests and marshes",
         "mushroom" => "Pick it in forests",
         "cactus" => "Break a cactus in the desert",
+        "sugarcane" => "Break the cane on beaches and riverbanks",
+        "orvale:paper" => "Craft it from sugarcane",
+        "orvale:leather" => "Cook a hide in a furnace",
         "wheat" => "Harvest ripe wheat",
         "stripped_trunk" => "Break a village building",
         // Anything a recipe makes is sourced by that recipe (slabs, stairs, planks of every wood).
