@@ -17,6 +17,17 @@ Engine (`crates/terrane_core/src/lod.rs`):
 - `Hold` (hysteresis): keeps each level's centre until the camera is half a chunk of that level past the ring edge, so a
   jittering camera does not rebuild a whole edge.
 - `bounds(centers, radius)` and `Bounds` (`lo`, `hi`, `size`): each ring's footprint in blocks, for the crossfade.
+- `keep_masked(bounds, lod, p, t, covered, parent)` (13 Dec 2026): `keep` with what is on screen. A coarse chunk yields
+  to the finer ring only where its finer chunk in that octant (`octant`) is drawn; a fine chunk fades across the band
+  only where its parent is drawn. The pool works the bits out per chunk (`Pool::cover_mask`: 8 octant bits, a parent
+  bit) and packs them in the instance code from bit 21 (`MASK_SHIFT`); `shader.wgsl` (terrain, leaves) and
+  `water.wgsl` read them. Because ground can never be left to a level with nothing there, the world thread sends the
+  newest ring bounds at once and drops a stale chunk only when the wanted chunks over its ground are sent
+  (`worker::ground_drawn`). `TERRANE_COVER=off` gives every chunk `MASK_ALL` and brings back the staging.
+  An octant whose finer chunk lies outside the finer ring counts as covered (`Pool::set_rings` rewrites those bits when
+  the rings move): such an octant is never inside the finer ring, but geometry that reaches past its chunk (coarse
+  leaf tufts poking into the chunk above) reads its bit by position, and without this stayed drawn over the finer
+  ring's trees.
 - `keep(bounds, lod, p, t)`: whether ring `lod` draws fragment `p` at dither threshold `t`. The finer ring keeps its copy
   until `t` passes the fade; the coarser keeps the rest. The finer copy fades out across the band; the coarse copy stays through it, pushed back in depth (`COARSE_PUSH`), and yields only a whole coarse chunk inside the finer ring (12 Dec 2026, `seamscan`). The shaders mirror this.
 - `load_order` and `load_order_within` (with `NEAR_BLOCKS` = 208): build the nearest chunks first.
@@ -64,6 +75,9 @@ Per frame: frustum (CPU or GPU) -> draw list per page -> multi-draw indirect. Fr
   each level).
 
 ## How to test
+
+- Streaming as the player sees it: `TERRANE_STREAM_CHECK=all` (see `crates/terrane_app/src/stream_check.rs`). Capture
+  presets set `Pool::instant`, so they never show the reveal or the ring timing: do not judge streaming from captures.
 
 - `cargo test --release -p terrane_core`: `tests/core.rs` and the `lod.rs` unit tests (`keep_draws_each_fragment_at_least_once_and_only_in_bands`,
   and the ring tests; find them with `grep -n "fn " crates/terrane_core/src/lod.rs` under `#[cfg(test)]`).

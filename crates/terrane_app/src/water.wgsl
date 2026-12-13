@@ -29,13 +29,20 @@ fn ring_inset(l: u32, p: vec3<f32>) -> f32 {
 }
 // Whether ring `lod` draws the fragment at p, for the threshold t from dither_t. Across the band where a
 // finer ring meets this one, the fine copy keeps the fragment while t is below its fade, then this copy does.
-fn ring_keep(lod: u32, p: vec3<f32>, t: f32) -> bool {
+// The chunk's coverage mask (pool.rs `cover_mask`, instance bits 21 up), as in shader.wgsl: a coarse copy yields
+// only where the finer chunk is on screen, a fine copy fades only where the coarser chunk is.
+fn octant_covered(lod: u32, p: vec3<f32>, mask: u32) -> bool {
+    let half = ring_size(lod) * 0.5;
+    let o = vec3<u32>(vec3<i32>(floor(p / half)) & vec3<i32>(1));
+    return ((mask >> (o.x | (o.y << 1u) | (o.z << 2u))) & 1u) != 0u;
+}
+fn ring_keep(lod: u32, p: vec3<f32>, t: f32, mask: u32) -> bool {
     if (lod > 0u) {
-        if (ring_inside(lod - 1u, p) && t < ring_inset(lod - 1u, p) / ring_size(lod)) {
+        if (ring_inside(lod - 1u, p) && t < ring_inset(lod - 1u, p) / ring_size(lod) && octant_covered(lod, p, mask)) {
             return false;
         }
     }
-    if (lod + 1u < RINGS) {
+    if (lod + 1u < RINGS && (mask & 256u) != 0u) {
         if (ring_inside(lod + 1u, p) && t >= ring_inset(lod, p) / ring_size(lod + 1u)) {
             return false;
         }
@@ -190,6 +197,8 @@ struct SurfOut {
     @location(12) flow_v: vec2<f32>,
     // 1 for poured water (a bucket's): a body of its own, with no shore lines and no ties to the water around it.
     @location(13) @interpolate(flat) placed: f32,
+    // The chunk's coverage mask, from the instance (pool.rs `cover_mask`).
+    @location(14) @interpolate(flat) mask: u32,
 };
 
 // Vertex colour (terrane_app water.rs `water_vertices`): red the seabed depth in blocks at this corner; green the
@@ -214,6 +223,7 @@ fn vs_surface(@builtin(instance_index) inst: u32, v: SurfIn) -> SurfOut {
     out.lamp = lamp / 3.0;
     out.ring = ring;
     out.lod = lod;
+    out.mask = inst >> 21u;
     out.clip = g.view_proj * vec4<f32>(p, 1.0);
     out.world = p;
     out.depth = v.color.r * 255.0;
@@ -394,7 +404,7 @@ fn ssr(p: vec3<f32>, r: vec3<f32>, surf_d: f32) -> vec4<f32> {
 
 @fragment
 fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
-    if (!ring_keep(u32(in.lod + 0.5), face_point(in.world, u32(in.face + 0.5)), dither_t(in.clip))) {
+    if (!ring_keep(u32(in.lod + 0.5), face_point(in.world, u32(in.face + 0.5)), dither_t(in.clip), in.mask)) {
         discard;
     }
     let t = wat.t.x;

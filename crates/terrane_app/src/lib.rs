@@ -58,6 +58,7 @@ pub mod sign_view;
 pub mod sky_half;
 pub mod cloud_cache;
 pub mod startup;
+pub mod stream_check;
 pub mod test_fault;
 pub mod toast;
 pub mod water;

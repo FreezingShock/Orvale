@@ -5,7 +5,7 @@
 //! The range and slot bookkeeping is plain Rust with no GPU types, so it is tested by `cargo test`.
 
 use crate::cull::Frustum;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::sync::OnceLock;
 use terrane_core::{ChunkPos, CS};
@@ -24,6 +24,37 @@ pub const PAGE_SLOTS: u32 = 4096;
 /// Kind k of a page uses record and argument indices `k * PAGE_SLOTS ..`.
 /// Instance bit 20: the draw is an indexed leaf part (four vertices a quad). Read by `vs_main`.
 pub const INDEXED_BIT: u32 = 1 << 20;
+/// Bit where a chunk's coverage mask starts in its instance code (`Pool::cover_mask`; bit 20 is `INDEXED_BIT`).
+pub const MASK_SHIFT: u32 = 21;
+/// The mask bit that says the chunk's parent (the next coarser chunk over it) is drawn.
+pub const PARENT_BIT: u32 = 1 << 8;
+/// Every octant covered and the parent drawn: the ring crossfade exactly as it was before the masks.
+pub const MASK_ALL: u32 = 0x1FF;
+
+/// Whether chunks carry coverage masks (the default). `TERRANE_COVER=off` gives every chunk `MASK_ALL` and puts the
+/// world thread back on staged ring bounds (see `worker`), for an A/B against the old streaming.
+pub fn cover_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_COVER").as_deref() != Ok("off"))
+}
+
+/// Whether new ground waits for the reveal front before it shows (the old way: up to `SPREAD_SECS` after it arrived,
+/// and never before a reveal given out earlier). Off by default: a chunk over new ground shows the frame it arrives,
+/// with its rim glow (or its rise, in the assemble style). `TERRANE_REVEAL_HOLD=on` brings the hold back.
+fn reveal_hold() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_REVEAL_HOLD").as_deref() == Ok("on"))
+}
+
+/// The chunk of the next finer level in octant `o` of `p` (bit 0 x, bit 1 y, bit 2 z). `p.lod` must be above 0.
+fn child(p: ChunkPos, o: u32) -> ChunkPos {
+    ChunkPos::new(
+        p.lod - 1,
+        p.x * 2 + (o & 1) as i32,
+        p.y * 2 + ((o >> 1) & 1) as i32,
+        p.z * 2 + ((o >> 2) & 1) as i32,
+    )
+}
 /// Seconds of pool time an empty page waits before `trim` gives its buffers back.
 const TRIM_AFTER: f32 = 20.0;
 pub const OPAQUE: usize = 0;
@@ -335,8 +366,7 @@ fn make_record(
     first: u32,
     pad: u32,
     hidden: bool,
-    rise: u32,
-    glow: u32,
+    code: u32,
 ) -> Record {
     let (ox, oy, oz) = pos.origin();
     let size = (CS as i32 * pos.cell()) as f32;
@@ -360,7 +390,7 @@ fn make_record(
         first: part_first,
         max,
         count: if hidden { 0 } else { count },
-        lod: instance_code(pos.lod as u32, rise, glow)
+        lod: code
             | if kind == LEAVES && indexed {
                 INDEXED_BIT
             } else {
@@ -525,7 +555,16 @@ impl Pool {
                 let Some(old) = e.slots[kind] else { continue };
                 let slot = b.slots[kind].alloc().expect("room checked");
                 slots[kind] = Some(slot);
-                let rec = make_record(pos, &e.ranges, e.indexed, kind, first, new_pad, false, 0, 0);
+                let rec = make_record(
+                    pos,
+                    &e.ranges,
+                    e.indexed,
+                    kind,
+                    first,
+                    new_pad,
+                    false,
+                    e.code(),
+                );
                 let index = kind as u64 * PAGE_SLOTS as u64 + slot as u64;
                 queue.write_buffer(&b.records, index * RECORD_BYTES, bytemuck::bytes_of(&rec));
                 a.slots[kind].release(old);
@@ -583,6 +622,23 @@ pub struct Entry {
     released: bool,
     /// Seconds this chunk has been due to reveal but held back by the order (see `advance`).
     blocked: f32,
+    /// Its coverage mask (`Pool::cover_mask`), carried in the instance code from `MASK_SHIFT` up.
+    mask: u32,
+    /// Some octant bit of `mask` is set only because its finer chunk lies outside the finer ring (`Pool::set_rings`
+    /// looks at these again when the rings move).
+    ruled: bool,
+}
+
+impl Entry {
+    /// Its coverage mask (`Pool::cover_mask`), as last written.
+    pub fn mask_bits(&self) -> u32 {
+        self.mask
+    }
+
+    /// The instance code the shaders get for this chunk: level, rise, glow and coverage mask.
+    fn code(&self) -> u32 {
+        instance_code(self.pos.lod as u32, self.rise, self.glow) | (self.mask << MASK_SHIFT)
+    }
 }
 
 /// When a footprint's reveal started, and whether it has been released. Kept for the world's life, so a chunk that
@@ -705,6 +761,11 @@ pub struct Pool {
     last_compact: f32,
     /// Chunks moved by compaction so far (informational, logged).
     pub compacted: u64,
+    /// Chunks whose mesh arrived empty (all air, or water only) and have not been dropped. They draw nothing, but
+    /// their ground is on screen: a coarser chunk over them must yield there (`cover_mask`).
+    empty: HashSet<ChunkPos>,
+    /// The ring footprints the shaders draw with (the last `Msg::Rings`), for `cover_mask`.
+    rings: Vec<terrane_core::lod::Bounds>,
 }
 
 impl Pool {
@@ -925,7 +986,12 @@ impl Pool {
                     // (offset 32) carries the rise and the glow.
                     let count = if hidden { 0 } else { e.counts[kind] };
                     queue.write_buffer(&p.records, base + 28, &count.to_le_bytes());
-                    let code = instance_code(e.pos.lod as u32, rise, glow);
+                    let code = e.code()
+                        | if kind == LEAVES && e.indexed {
+                            INDEXED_BIT
+                        } else {
+                            0
+                        };
                     queue.write_buffer(&p.records, base + 32, &code.to_le_bytes());
                 }
             }
@@ -935,6 +1001,7 @@ impl Pool {
         }
         for pos in shown_now {
             self.shown.add(pos);
+            self.refresh_masks(queue, pos);
         }
         self.assembling.retain(|p| !done.contains(p));
     }
@@ -947,12 +1014,14 @@ impl Pool {
     /// below it in the same column, which holds the seabed or floor, and shows at once when ground over it is already
     /// on screen (a level swap). With nothing below it in the pool it shows: there is no ground to wait for.
     pub fn chunk_gate(&self, pos: ChunkPos) -> Option<u32> {
-        let code = |e: &Entry| (!e.hidden).then(|| instance_code(pos.lod as u32, e.rise, e.glow));
+        let mask = self.cover_mask(pos) << MASK_SHIFT;
+        let code =
+            |e: &Entry| (!e.hidden).then(|| instance_code(pos.lod as u32, e.rise, e.glow) | mask);
         if let Some(e) = self.chunks.get(&pos) {
             return code(e);
         }
         if self.instant || self.plain || self.on_screen(pos) {
-            return Some(instance_code(pos.lod as u32, 0, 0));
+            return Some(instance_code(pos.lod as u32, 0, 0) | mask);
         }
         for dy in 1..=WATER_GATE_DEPTH {
             if let Some(e) = self
@@ -962,7 +1031,172 @@ impl Pool {
                 return code(e);
             }
         }
-        Some(instance_code(pos.lod as u32, 0, 0))
+        Some(instance_code(pos.lod as u32, 0, 0) | mask)
+    }
+
+    /// Whether `p`'s ground is on screen: drawn and not held hidden, or arrived empty. A chunk above the world's top
+    /// counts as drawn, since nothing will ever stand there.
+    fn drawn(&self, p: ChunkPos) -> bool {
+        let size = CS as i32 * p.cell();
+        if p.y * size >= terrane_core::WORLD_CHUNKS_Y * CS as i32 {
+            return true;
+        }
+        self.empty.contains(&p) || self.chunks.get(&p).is_some_and(|e| !e.hidden)
+    }
+
+    /// A chunk's coverage mask. Bits 0 to 7, one per octant (bit 0 x, bit 1 y, bit 2 z): the finer level draws that
+    /// eighth of it, as the finer chunk there or, one level further down, all eight of that chunk's own children.
+    /// Bit 8 (`PARENT_BIT`): the coarser chunk over it is drawn.
+    ///
+    /// The shaders read it with the ring bounds (`terrane_core::lod::keep_masked`): a coarse chunk yields to the finer
+    /// ring only where the finer chunks are really on screen, and a fine chunk fades out across the band only where
+    /// the coarse chunk behind it is. So whatever has or has not arrived, the ground is drawn by someone, and the ring
+    /// bounds can follow the camera at once instead of waiting for whole levels to load (the old staging held the
+    /// finest detail back for seconds in a fast flight). With every chunk loaded the mask is `MASK_ALL` where it
+    /// matters, so the picture is the crossfade as before.
+    pub fn cover_mask(&self, pos: ChunkPos) -> u32 {
+        self.cover_mask_ruled(pos).0
+    }
+
+    /// `cover_mask`, and whether some octant bit is set only because its finer chunk lies outside the finer ring.
+    /// Such an octant is never inside the finer ring, so the bit cannot make the chunk yield there; it matters for the
+    /// geometry a chunk draws past its own footprint (a coarse tree's leaf tufts reach up into the chunk above), which
+    /// would otherwise read the bit of an octant below the finer ring and stay drawn over the finer ring's own trees.
+    fn cover_mask_ruled(&self, pos: ChunkPos) -> (u32, bool) {
+        if !cover_on() {
+            return (MASK_ALL, false);
+        }
+        let mut m = 0;
+        let mut ruled = false;
+        if pos.lod > 0 {
+            for o in 0..8 {
+                let c = child(pos, o);
+                let covered =
+                    self.drawn(c) || (c.lod > 0 && (0..8).all(|o2| self.drawn(child(c, o2))));
+                if covered {
+                    m |= 1 << o;
+                } else if self.outside_finer(c) {
+                    m |= 1 << o;
+                    ruled = true;
+                }
+            }
+        }
+        if pos.lod < MAX_LOD
+            && self.drawn(ChunkPos::new(
+                pos.lod + 1,
+                pos.x >> 1,
+                pos.y >> 1,
+                pos.z >> 1,
+            ))
+        {
+            m |= PARENT_BIT;
+        }
+        (m, ruled)
+    }
+
+    /// Whether the chunk `c` lies outside the ring of its own level (no rings yet: false).
+    fn outside_finer(&self, c: ChunkPos) -> bool {
+        let Some(b) = self.rings.get(c.lod as usize) else {
+            return false;
+        };
+        let size = (CS as i32 * c.cell()) as f32;
+        let mid = [
+            (c.x as f32 + 0.5) * size,
+            (c.y as f32 + 0.5) * size,
+            (c.z as f32 + 0.5) * size,
+        ];
+        !(0..3).all(|a| mid[a] >= b.lo[a] && mid[a] < b.hi[a])
+    }
+
+    /// Takes the ring footprints the shaders now draw with (`Msg::Rings`) and rewrites the coverage masks that depend
+    /// on them: the coarse chunks with an octant not drawn by the finer level. Settled, that is the chunks along each
+    /// ring's edge, not the whole view.
+    pub fn set_rings(&mut self, queue: &wgpu::Queue, rings: &[terrane_core::lod::Bounds]) {
+        if self.rings.as_slice() == rings {
+            return;
+        }
+        self.rings = rings.to_vec();
+        if !cover_on() {
+            return;
+        }
+        let due: Vec<ChunkPos> = self
+            .chunks
+            .values()
+            .filter(|e| e.pos.lod > 0 && (e.ruled || e.mask & 0xFF != 0xFF))
+            .map(|e| e.pos)
+            .collect();
+        for q in due {
+            let (m, ruled) = self.cover_mask_ruled(q);
+            let Some(e) = self.chunks.get_mut(&q) else {
+                continue;
+            };
+            e.ruled = ruled;
+            if e.mask != m {
+                e.mask = m;
+                let e = &self.chunks[&q];
+                self.write_code(queue, e);
+            }
+        }
+    }
+
+    /// Writes a chunk's instance code (level, rise, glow, mask) into its records.
+    fn write_code(&self, queue: &wgpu::Queue, e: &Entry) {
+        let p = &self.pages[e.page];
+        let code = e.code();
+        for (kind, slot) in e.slots.iter().enumerate() {
+            let Some(slot) = *slot else { continue };
+            let index = kind as u64 * PAGE_SLOTS as u64 + slot as u64;
+            let word = code
+                | if kind == LEAVES && e.indexed {
+                    INDEXED_BIT
+                } else {
+                    0
+                };
+            queue.write_buffer(&p.records, index * RECORD_BYTES + 32, &word.to_le_bytes());
+        }
+    }
+
+    /// `pos` came on screen or left it: the masks that read it (its parent's and grandparent's octants, its children's
+    /// parent bit) are worked out again, and rewritten where they changed.
+    fn refresh_masks(&mut self, queue: &wgpu::Queue, pos: ChunkPos) {
+        if !cover_on() {
+            return;
+        }
+        let mut near: Vec<ChunkPos> = Vec::with_capacity(10);
+        if pos.lod < MAX_LOD {
+            near.push(ChunkPos::new(
+                pos.lod + 1,
+                pos.x >> 1,
+                pos.y >> 1,
+                pos.z >> 1,
+            ));
+        }
+        if pos.lod + 1 < MAX_LOD {
+            near.push(ChunkPos::new(
+                pos.lod + 2,
+                pos.x >> 2,
+                pos.y >> 2,
+                pos.z >> 2,
+            ));
+        }
+        if pos.lod > 0 {
+            near.extend((0..8).map(|o| child(pos, o)));
+        }
+        for q in near {
+            if !self.chunks.contains_key(&q) {
+                continue;
+            }
+            let (m, ruled) = self.cover_mask_ruled(q);
+            let Some(e) = self.chunks.get_mut(&q) else {
+                continue;
+            };
+            e.ruled = ruled;
+            if e.mask != m {
+                e.mask = m;
+                let e = &self.chunks[&q];
+                self.write_code(queue, e);
+            }
+        }
     }
 
     /// True when ground that `pos` covers is already drawn by a revealed chunk of any level: the chunk itself (a
@@ -1009,9 +1243,12 @@ impl Pool {
             self.shown.clear();
         }
         let seen = self.on_screen(pos);
-        self.remove(queue, pos);
+        self.remove_quiet(queue, pos);
         self.trim(device);
         if ranges.total == 0 {
+            // Nothing to draw, but its ground is on screen: the masks around it change as for a drawn chunk.
+            self.empty.insert(pos);
+            self.refresh_masks(queue, pos);
             return;
         }
         let opaque = ranges.solid > 0;
@@ -1048,6 +1285,21 @@ impl Pool {
                 pos.x, pos.y, pos.z, pos.lod
             ));
             (self.clock, 0, false, 0, true)
+        } else if !self.instant && !self.plain && !reveal_hold() {
+            // New ground shows the frame it arrives, with the rim glow (front) or the rise (assemble), and counts as
+            // revealed for the world's life.
+            self.reveals.insert(
+                footprint,
+                Reveal {
+                    start: self.clock,
+                    released: true,
+                },
+            );
+            if self.front {
+                (self.clock, 0, false, 255, true)
+            } else {
+                (self.clock, 255, false, 0, true)
+            }
         } else if !self.instant && !self.plain {
             let now = self.clock;
             let reveal = match self.reveals.get(&footprint) {
@@ -1075,6 +1327,8 @@ impl Pool {
         };
         log_insert(self.clock, !self.instant, pos, start, rise, hidden);
         let counts = [ranges.solid, ranges.total - ranges.solid];
+        let (mask, ruled) = self.cover_mask_ruled(pos);
+        let code = instance_code(pos.lod as u32, rise, glow) | (mask << MASK_SHIFT);
         let p = &mut self.pages[page];
         if indexed {
             let split = (ranges.solid as u64 * VERTEX_BYTES) as usize;
@@ -1101,7 +1355,7 @@ impl Pool {
             }
             let slot = p.slots[kind].alloc().expect("room checked");
             slots[kind] = Some(slot);
-            let record = make_record(pos, &ranges, indexed, kind, first, pad, hidden, rise, glow);
+            let record = make_record(pos, &ranges, indexed, kind, first, pad, hidden, code);
             let index = kind as u64 * PAGE_SLOTS as u64 + slot as u64;
             queue.write_buffer(
                 &p.records,
@@ -1134,8 +1388,11 @@ impl Pool {
                 glow,
                 released,
                 blocked: 0.0,
+                mask,
+                ruled,
             },
         );
+        self.refresh_masks(queue, pos);
     }
 
     /// Takes a chunk off the pool. Its records are zeroed, so the culler never draws the freed range.
@@ -1179,6 +1436,16 @@ impl Pool {
     }
 
     pub fn remove(&mut self, queue: &wgpu::Queue, pos: ChunkPos) {
+        let had = self.empty.contains(&pos) || self.chunks.contains_key(&pos);
+        self.remove_quiet(queue, pos);
+        if had {
+            self.refresh_masks(queue, pos);
+        }
+    }
+
+    /// `remove` without the mask update around it (`insert` replaces the chunk and updates them after).
+    fn remove_quiet(&mut self, queue: &wgpu::Queue, pos: ChunkPos) {
+        self.empty.remove(&pos);
         let Some(e) = self.chunks.remove(&pos) else {
             return;
         };
@@ -1202,6 +1469,7 @@ impl Pool {
     /// Forgets every chunk. Records are left as they are: slots above the high-water marks are never read.
     pub fn clear(&mut self) {
         self.shown.clear();
+        self.empty.clear();
         // A big map is freed on another thread: dropping tens of thousands of entries cost the main thread milliseconds.
         let old = std::mem::take(&mut self.chunks);
         if old.len() > 256 {
@@ -1360,7 +1628,7 @@ impl Pool {
                 continue;
             }
             // The instance carries the level of detail (for the shaders' ring crossfade), the chunk's rise and its rim glow.
-            let inst = instance_code(e.pos.lod as u32, e.rise, e.glow);
+            let inst = e.code();
             match (&self.leaf_indices, kind == LEAVES && e.indexed) {
                 (Some((indices, _)), true) => {
                     // Four vertices a quad from `first`; the index count is the six-vertex count, so the trim
@@ -1389,7 +1657,7 @@ impl Pool {
                 continue;
             }
             let first = e.first + e.ranges.solid;
-            let inst = instance_code(e.pos.lod as u32, e.rise, e.glow);
+            let inst = e.code();
             pass.set_vertex_buffer(0, self.pages[e.page].vertices.slice(..));
             pass.set_bind_group(2, &self.pages[e.page].fringe_bind, &[]);
             pass.draw(first..first + count, inst..inst + 1);
@@ -1493,6 +1761,8 @@ mod tests {
             glow: 0,
             released,
             blocked: 0.0,
+            mask: MASK_ALL,
+            ruled: false,
         }
     }
 

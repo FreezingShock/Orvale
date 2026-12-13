@@ -1,6 +1,6 @@
 # Ring bounds follow the chunks, level by level
 
-Status: Decided (9 Dec 2026, render audit thread; changes the jump rule of 2026-12-07 and the build order of 2026-11-30 after the first view).
+Status: Superseded by memory/decisions/2026-12-13-coverage-masks.md (13 Dec 2026); kept behind `TERRANE_COVER=off`. Was: Decided (9 Dec 2026, render audit thread; changes the jump rule of 2026-12-07 and the build order of 2026-11-30 after the first view).
 
 ## Decision
 - The world thread sends ring bounds per level, and a level moves to its new footprint only when its own chunks and those of the next coarser level are on screen (`lod::staged`). Until then the render side keeps the old footprint, so the crossfade never discards a coarse chunk before the fine one that replaces it is drawn.
