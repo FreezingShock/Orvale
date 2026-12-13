@@ -59,6 +59,10 @@ pub struct Listing {
 /// lantern) are what a placement picks, so they are not items of their own.
 pub fn is_item_state(id: BlockId) -> bool {
     use terrane_core::{block::SlabHalf, model::Attach};
+    // A turned or open chest, the anvil's other orientation and a lit furnace are states of one block.
+    if crate::models::is_variant(id) {
+        return false;
+    }
     // A log lying along an axis is the upright log's other state: the bag holds the upright one.
     if terrane_core::block::axis_info(id).is_some() {
         return false;
@@ -145,7 +149,7 @@ pub fn items() -> Vec<Listing> {
                 .filter(|&id| is_item_state(id))
                 .map(|_| Listing {
                     id: entry.id(),
-                    name: title(entry.name),
+                    name: title(&crate::variants::family_key(entry.name)),
                     category: block_category(entry.name),
                 }),
             Kind::Material => {
@@ -360,6 +364,27 @@ mod tests {
             .any(|l| l.id == "orvale:air" || l.id == "orvale:water"));
         assert!(stack_for("orvale:air", 1).is_none());
         assert!(stack_for("orvale:water", 1).is_none());
+    }
+
+    /// A chest, an anvil and a furnace are one item each, whatever their facing or state.
+    #[test]
+    fn a_stateful_block_is_one_creative_item() {
+        let listed = items();
+        for family in ["chest", "anvil", "furnace", "enchanting_table"] {
+            // Its own states ("chest_w", "anvil_z", "furnace_lit") start with the name; other items ("chestplate") do not
+            // continue with an underscore.
+            let n = listed
+                .iter()
+                .filter(|l| {
+                    let rest = l.id.strip_prefix("orvale:").unwrap_or(&l.id);
+                    rest == family
+                        || rest
+                            .strip_prefix(family)
+                            .is_some_and(|r| r.starts_with('_'))
+                })
+                .count();
+            assert_eq!(n, 1, "{family} is listed {n} times");
+        }
     }
 
     /// The list has no duplicates and no empty names.
