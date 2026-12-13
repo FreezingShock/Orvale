@@ -26,6 +26,20 @@ pub struct Ui {
     pending: Option<Pending>,
     /// Texture changes from every `run` that `paint` has not applied yet. See `carry`.
     owed: TexturesDelta,
+    /// What the pointer did to interactive widgets since `take_feel` last ran.
+    feel: Feel,
+    /// The widget the pointer was over after the last `run`, to tell when it moves onto a new one.
+    hovered: Option<egui::Id>,
+}
+
+/// What the pointer did to the interface: a feel for the app to answer with sound, with no idea what the widgets are.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Feel {
+    /// A clickable widget was clicked.
+    pub clicked: bool,
+    /// The pointer moved onto a clickable widget that is clearly a button or a row (wider than it is tall), not a
+    /// square slot or icon, which would tick on every cell of a grid.
+    pub hovered: bool,
 }
 
 struct Pending {
@@ -72,6 +86,8 @@ impl Ui {
             renderer,
             pending: None,
             owed: TexturesDelta::default(),
+            feel: Feel::default(),
+            hovered: None,
         }
     }
 
@@ -178,6 +194,35 @@ impl Ui {
             .push(egui::Event::PointerGone);
     }
 
+    /// Read what the pointer did to the widgets in the pass that just ran, into `feel`.
+    fn sense_pointer(&mut self) {
+        let (clicked, hovered) = self
+            .ctx
+            .interaction_snapshot(|s| (s.clicked, s.hovered.iter().next().copied()));
+        let widget = |id: egui::Id| {
+            self.ctx
+                .viewport(|v| v.prev_pass.widgets.get(id).map(|w| (w.sense, w.rect)))
+        };
+        if let Some((sense, _)) = clicked.and_then(widget) {
+            if sense.senses_click() {
+                self.feel.clicked = true;
+            }
+        }
+        if hovered != self.hovered {
+            if let Some((sense, rect)) = hovered.and_then(widget) {
+                if sense.senses_click() && rect.width() > rect.height() * 1.6 {
+                    self.feel.hovered = true;
+                }
+            }
+            self.hovered = hovered;
+        }
+    }
+
+    /// What the pointer did to interactive widgets since the last call. The app turns it into sound.
+    pub fn take_feel(&mut self) -> Feel {
+        std::mem::take(&mut self.feel)
+    }
+
     /// Run the egui code for this frame. Returns what `f` returned. Call `paint` later in the
     /// same frame to draw it.
     pub fn run<R>(&mut self, window: &Window, f: impl FnOnce(&Context) -> R) -> R {
@@ -191,6 +236,7 @@ impl Ui {
         });
         self.input
             .handle_platform_output(window, out.platform_output);
+        self.sense_pointer();
         let primitives = self.ctx.tessellate(out.shapes, out.pixels_per_point);
         carry(&mut self.owed, out.textures_delta);
         self.pending = Some(Pending {

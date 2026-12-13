@@ -7,4 +7,4 @@ Status: Decided (4 Dec 2026, Nate, via the coordinator; PR re-land of the LOD cr
 - **Leaves take no crossfade.** Nate's rule is that leaves stay transparent and bushy at every distance. The dotted stipple on far canopy comes from two copies at different depths showing different holes, and it cannot be hidden cheaply. A ring's leaves therefore switch whole at the edge.
 - **Six ring slots** (`RING_SLOTS`, `RINGS` in both shaders), so the menu's six detail levels crossfade.
 
-**How to apply:** do not lower `MIN_RADIUS` without re-running `keep_draws_each_fragment_once`. Do not add the crossfade back to `fs_leaf` without a new decision.
+**How to apply:** do not lower `MIN_RADIUS` without re-running `keep_draws_each_fragment_at_least_once_and_only_in_bands` and `seamscan`. Do not add the crossfade back to `fs_leaf` without a new decision.

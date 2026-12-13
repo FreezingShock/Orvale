@@ -34,6 +34,8 @@ Everything here is pure data and rules in `crates/orvale_core/src/gameplay/` plu
 - `gameplay/tip.rs`: the tooltip text. `gameplay/kind.rs`: the caps footer (a material is a BLOCK, a tool names its job,
   armour its piece, an accessory is a CHARM).
 - `gameplay/reforge.rs`: prefixes. A reforge pays a cost and rerolls the one prefix by weight.
+- `gameplay/enchant.rs`: enchants (`ENCHANTS`), the table (`table_rows`, `apply`), the anvil (`combine`), the Enchanting
+  skill's XP (`Enchanting`, on `Profile`) and the tooltip lines. Gear holds them in `Gear::enchants`. Design: `docs/game/ENCHANTING.md`.
 - `gameplay/rng.rs`: `Rng`, SplitMix64. Seeded, cloneable, so a drop or a reforge replays exactly.
 - `gameplay/effect.rs`: what a numeric effect changes. A new kind of effect needs a variant here and a line in `Modifiers::apply`.
 - `item_look.rs` (about 1,150 lines): one model per item (flat-coloured boxes on a grid), used for the icon, the drop, and

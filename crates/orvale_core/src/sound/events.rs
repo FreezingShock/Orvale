@@ -15,6 +15,8 @@ pub enum Event {
     HotbarSwitch,
     SlotClick,
     ItemPickup,
+    /// A pickup in a chain: the step (1 to 3) is how many semitone pairs the chime climbs.
+    ItemPickupRise(u8),
     ItemDrop,
     ChatOpen,
     CommandOk,
@@ -27,6 +29,38 @@ pub enum Event {
     Unequip,
     /// The player takes damage: a low thud.
     Hurt,
+    /// An anvil reforges or repairs an item.
+    AnvilUse,
+    /// An enchantment is applied.
+    EnchantApply,
+    /// A crafting or enchanting table's menu opens.
+    TableOpen,
+    /// A sword ability fires, by ability: Arclight Cleave, Frostfall, Wildstep.
+    ArcCleave,
+    Frostfall,
+    Wildstep,
+    /// A sword ability press that cannot fire (no mana, on cooldown).
+    Fizzle,
+    /// The player lies down in a bed, and gets up again.
+    BedLieDown,
+    BedWake,
+    /// A chest's lid lifts, and lands again.
+    ChestOpen,
+    ChestClose,
+    /// An XP orb reached the player.
+    XpOrb,
+    /// The player reached a new XP level.
+    XpLevelUp,
+    /// A menu button, tab or row is pressed.
+    ButtonClick,
+    /// A door opens, and shuts.
+    DoorOpen,
+    DoorClose,
+    /// A trapdoor opens, and shuts.
+    TrapOpen,
+    TrapClose,
+    /// An XP bottle breaks.
+    BottleShatter,
 }
 
 /// The sound an event makes.
@@ -39,6 +73,9 @@ pub fn sound_for(event: Event) -> Sound {
         Event::HotbarSwitch => Ui::HotbarSwitch,
         Event::SlotClick => Ui::SlotClick,
         Event::ItemPickup => Ui::ItemPickup,
+        Event::ItemPickupRise(1) => Ui::ItemPickupRise1,
+        Event::ItemPickupRise(2) => Ui::ItemPickupRise2,
+        Event::ItemPickupRise(_) => Ui::ItemPickupRise3,
         Event::ItemDrop => Ui::ItemDrop,
         Event::ChatOpen => Ui::ChatOpen,
         Event::CommandOk => Ui::CommandOk,
@@ -48,5 +85,24 @@ pub fn sound_for(event: Event) -> Sound {
         Event::Equip => Ui::Equip,
         Event::Unequip => Ui::Unequip,
         Event::Hurt => Ui::Hurt,
+        Event::AnvilUse => Ui::AnvilUse,
+        Event::EnchantApply => Ui::EnchantApply,
+        Event::TableOpen => Ui::TableOpen,
+        Event::ArcCleave => Ui::ArcCleave,
+        Event::Frostfall => Ui::Frostfall,
+        Event::Wildstep => Ui::Wildstep,
+        Event::Fizzle => Ui::Fizzle,
+        Event::BedLieDown => Ui::BedLieDown,
+        Event::BedWake => Ui::BedWake,
+        Event::ChestOpen => Ui::ChestOpen,
+        Event::ChestClose => Ui::ChestClose,
+        Event::XpOrb => Ui::XpOrb,
+        Event::XpLevelUp => Ui::XpLevelUp,
+        Event::ButtonClick => Ui::ButtonClick,
+        Event::DoorOpen => Ui::DoorOpen,
+        Event::DoorClose => Ui::DoorClose,
+        Event::TrapOpen => Ui::TrapOpen,
+        Event::TrapClose => Ui::TrapClose,
+        Event::BottleShatter => Ui::BottleShatter,
     })
 }

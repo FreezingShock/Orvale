@@ -1,0 +1,18 @@
+# Hearthbook to Options and back: M opens the book, the Options tile opens the Options page straight away (no pause page
+# first), and Escape returns to the Hearthbook, not the game. Bug this catches: Options opening through the pause page,
+# or Back landing in the world. Coordinates are for 1280x720.
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+key tap KeyM
+wait_ms 2500
+expect pack open
+expect book open
+click left 565 329
+wait_ms 1500
+shot bo_options
+key tap Escape
+wait_ms 1500
+expect pack open
+expect book open
+shot bo_back

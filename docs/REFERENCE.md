@@ -55,6 +55,11 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_FARM_LAB` | `worker.rs`, `orvale_core/src/farming.rs` | Starts a world with no save and a floating platform with a water channel and wet and dry tilled rows, at x, z about 1536, 1024 (`farming::lab_cells`). Capture preset `farm_lab` (views `farm_lab_rows`, `farm_lab_channel`). Build `-p orvale_game` for captures. |
 | `TERRANE_CARPENTRY_LAB` | `worker.rs`, `orvale_core/src/carpentry.rs` | Starts a world with no save and a floating platform of every slab and fence at x, z about 1024, y 180 (`carpentry::lab_cells`). Capture preset `carpentry_lab`; place script `docs/workflow/input-scripts/carpentry_place.input`. `TERRANE_CARPENTRY_LAB=stress` builds the stress fixture (`carpentry::stress_cells`, shots in `carpentry_stress.capture`). Build `-p orvale_game` for captures. |
 | `TERRANE_DOOR_LAB` | `worker.rs`, `orvale_core/src/doors.rs` | Starts a world with no save and a floating platform with all eight woods of door, a double door in a wall and an open door at x, z about 1024, 1100, y 180 (`doors::lab_cells`). Capture preset `door_lab`; swing script `docs/workflow/input-scripts/door_swing.input`. Build `-p orvale_game` for captures. |
+| `TERRANE_BED_LAB` | `worker.rs`, `orvale_core/src/beds.rs` | Starts a world with no save and a floating stone platform at x, z about 1024, 1160, y 180: all sixteen colours of bed in two rows, a wall of every wool and a small plank room with a red bed (`beds::lab_cells`). Capture preset `bed_lab`; sleep script `docs/workflow/input-scripts/bed_sleep.input` (needs `cheats = true` in a temp settings file). |
+| `TERRANE_TABLE_LAB` | `worker.rs`, `orvale_core/src/enchant_table.rs` | Starts a world with no save and a stone platform at x 512, z 1536, y 180: a row of five enchanting tables and one to walk up to (`=stress`: a hundred more, for timing). Capture preset `table_lab`; scripts `enchant_table_walk.input` (walk toward and away), `enchant_table_open.input` (frame-by-frame open and close, needs `TERRANE_TABLE_STEP=0.1`), `enchant_table_bench.input` (run with and without `TERRANE_TABLE_BOOK=off`). |
+| `TERRANE_CONTAINER_LAB` | `worker.rs`, `orvale_core/src/container_lab.rs` | Starts a world with no save and a stone platform at x 512, z 2048, y 180: three furnaces (the middle one lit), a glow stone for scale, and three chests (the middle one open). Capture preset `container_lab` (add `+h=22` for night). `TERRANE_TABLE_STEP` also steps the chest lids (scripts `chest_lid.input`, `chest_lid_east.input`). |
+| `TERRANE_MOBS` | `app/frame.rs` | `0` turns the creatures off (no spawning, no drawing, no AI). Any other value or unset: on. |
+| `TERRANE_MOB_LOD` | `terrane_app/src/crowd.rs` | Blocks from the camera where creatures switch to their coarse model (default 22). Set it to `0` to see the coarse model up close in a capture. |
 | `TERRANE_LOG_LAB` | `worker.rs`, `orvale_core/src/logs.rs` | Starts a world with no save and a platform at x 1024, y 180, z 1152 with every log in its upright, x and z placements (`logs::lab_cells`). Capture preset `log_lab`. `log_axis` gives one close view per axis of the strip at z 11 (`logs::axis_views`: `log_axis_x` and `log_axis_z`). `log_natural` shows two seed 7 trees with sideways wood (`logs::NATURAL_LOGS`). Build `-p orvale_game` for captures. |
 | `TERRANE_CAPTURE_SEARCH` | `app/frame.rs` | The text the `hud_creative_search` preset types in the creative menu's search box (default `stone`). |
 | `TERRANE_STATE_TABLES` | `orvale_core/src/carpentry.rs` | `off` goes back to looking fences up by name and sprite ids by hash (the old path), to compare. Default on: one table read per cell. |
@@ -70,14 +75,31 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_CULL` | `gpu_cull.rs` | Culling mode: `frustum` (default), `cpu`, or `off`. For tests on any machine. |
 | `TERRANE_FRAME_LOG` | `frame_stats.rs` | Path of a file. Writes frame-time percentiles there. Off unless set. |
 | `TERRANE_FRAME_LOG_SETTLED` | `frame_stats.rs` | Set to `1`. Writes nothing until a window with no streaming (`quiet=1`) has passed, so the numbers start after loading. Use it with `TERRANE_FRAME_LOG`. |
-| `TERRANE_GPU_TIME` | `gpu_time.rs` | Unset or `0`: no timer (the plate's GPU row says how to turn it on). `f3`: the timer records only while F3 shows Compact or Full. `1`: it records all run, prints medians and slow frame phases. All stderr output goes through a thread of its own. |
+| `TERRANE_STARS_FAST` | `app/frame.rs`, `atmosphere.wgsl` | On unless `0`. Night sky fast path: skips star cells, constellation figures, galaxy and dust noise and aurora fold noise that cannot change a pixel by a quarter of an 8-bit step. `0` is the old path, for A/B (`scripts/bench_night_sky.ps1`). Audit: `docs/audits/AUDIT_NIGHT_SKY_PERF_2026-12-12.md`. |
+| `TERRANE_SKY_DIAG=<mask>` | `app/frame.rs`, `atmosphere.wgsl` | Diagnostic only, changes the picture: drops night sky parts (1 galaxy, 2 star layers, 4 constellations, 8 aurora) so a GPU bench can split their cost (`scripts/bench_night_sky.ps1 -Split`). |
+| `TERRANE_GPU_TIME` | `gpu_time.rs` | Unset or `0`: no timer (the plate's GPU row says how to turn it on). `f3`: the timer records only while F3 shows Compact or Full. `1`: it records all run, prints per-pass medians (shadow, cull, terrain, leaves, props, sky, main, water, particles, hand, screen, total) to stderr every 60 frames and appends `gpu_<pass>=..ms` to each `TERRANE_FRAME_LOG` line; prints slow frame phases. Readback is a ring of slots, never waited on. Splitting `main` needs TIMESTAMP_QUERY_INSIDE_PASSES. The egui HUD is not timed. All stderr output goes through a thread of its own (until 12 Dec that thread re-queued every line to itself, so nothing printed). |
 | `TERRANE_MESH_THREADS` | `terrane_app/src/mesher.rs` | Number of threads that mesh chunks. Replaces the default (logical cores minus 2, from 1 to 16). For measuring. |
 | `TERRANE_BLOCK_ART` | `terrane_app/src/block_art.rs` | `0` or `off` draws every block in its palette colour with no pixel pattern, for before-and-after timings and captures. On by default. |
 | `TERRANE_TERRAIN_LAB` | `terrane_app/src/worker.rs` | Any value builds the terrain lab (`orvale_core::block_art::terrain_lab_cells`: coarse dirt, forest floor, granite, andesite, slate as cubes, bottom slabs and top slabs on a stone platform at 1100, 180, 1100) into a world with no saves. Use with the `terrain_lab` presets. |
 | `TERRANE_BLOCK_GALLERY` | `terrane_app/src/worker.rs` | Any value builds the block-art gallery (every block of `orvale_core::block_art::GALLERY` as a 4 by 4 patch, at x 300, y 180, z 300) into a world with no saves. Use with the `block_gallery` presets. |
 | `TERRANE_INNER_DEPTH` | `terrane_core/src/mesh.rs` | Set to `2` to keep the inner leaf faces two cells deep, as before #702. Default is 3. For comparing the GPU fill cost of the third layer. |
+| Performance options | `orvale_core/src/settings.rs` | `Settings::perf_env` turns the Options > Performance switches (`godrays`, `sky_half`, `ground_blend`, `block_art`, `gpu_timer`, `worker_threads`) into `TERRANE_GODRAYS`, `TERRANE_SKY_HALF`, `TERRANE_BLEND`, `TERRANE_BLOCK_ART`, `TERRANE_GPU_TIME` and `TERRANE_MESH_THREADS`. `app::run` sets each one that is not already set, once at start, so a variable on the command line wins. |
 | `TERRANE_GODRAYS` | `terrane_app/src/godrays.rs` | God ray quality: `off` (no rays, for comparing captures), `low` (16 samples a pixel) or `high` (32, the default). Screen-space, one pass after the water. |
+| `TERRANE_WATER` | `terrane_app/src/water.rs` | `low` keeps the old translucent water sheet (no frame copy, refraction or bed light). Anything else is the high path when the surface can be copied. |
+| `TERRANE_WATER_SHAFTS` | `terrane_app/src/water.rs` | `off` drops the underwater light shafts. Default strength 1.2. |
+| `TERRANE_WATER_MERGE` | `terrane_app/src/water.rs` | `off` keeps one water quad per cell (A/B for the open-water merge; the picture is the same). |
+| `TERRANE_WATER_RAMP` | `terrane_app/src/water.rs` | `off` drops the water ramps (`Mesh::water_ramps`): a river two blocks over the sea shows its old wall again. For A/B shots. |
+| `TERRANE_WATER_FX` | `terrane_app/src/water_fx.rs` | `off` drops the water particles: spray and mist at falls, splashes, bubbles. |
+| `TERRANE_AMBIENT` | `orvale_core/src/ambient_life.rs` | `off`, or a share 0 to 1: fireflies, falling leaves, sun motes, butterflies, birds. Default 1. |
+| `TERRANE_AMBIENT_RANGE` | `terrane_app/src/app/character.rs` | 0.2 to 1: scales the ring the ambient life spawns in (captures use 0.45 to bring it near the camera). |
+| `TERRANE_AMBIENT_LOG` | `terrane_app/src/app/character.rs` | Set: prints the ambient life counts every frame to stderr. |
+| `TERRANE_WIND` | `terrane_app/src/wind.rs` | `off` turns off the wind gusts, plant bending round bodies and leaf rattle (plants keep their old fixed sway). `TERRANE_TOUCH=off` turns off only the bending and the rattle. Capture suffixes: `+wind=<0..1.5>`, `+wt=<clock>`, `+push=x_y_z`, `+pushaim` (a body where the picture's middle meets the ground), `+rattle=x_y_z`. |
+| `TERRANE_WEATHER` | `terrane_app/src/app/weather.rs` | `off`: no weather at all (clear sky, no rain, snow, wet ground or rainbows), for benching and A/B shots. Rules: `docs/engine/WEATHER.md`. |
+| `TERRANE_RAIN_COLUMNS` | `terrane_app/src/app/frame.rs` | `off` keeps the weather's sky, fog, wet ground and sound but draws no falling rain or snow (the column pass, `rain.wgsl`). |
+| `TERRANE_RAIN_FX` | `terrane_app/src/app/weather.rs` | `off` drops the rain splashes, water rings and the drips under trees (particles). |
+| `TERRANE_WATER_LENS` | `terrane_app/src/water.rs` | `off` drops the waterline split and the wet lens after surfacing. |
 | `TERRANE_LEAF_SHELLS` | `terrane_app/src/mesh.rs` | `1` brings back the quality-3 inner leaf faces and offset shells. Off by default since 10 Dec (Nate's pick): leaves are holed faces plus angled leaf cards. The tuft experiment after Bushy Leaves Enhanced (Doomed_Artemis, MIT) was removed; see memory/sessions/2026-12-10-leaf-baseline.md. |
+| `TERRANE_LEAF_TRIM` | `terrane_app/src/gpu_cull.rs` | Leaf-range trim (default on, GPU culling path): a chunk whose box is more than 49 blocks from the eye draws only its leaf faces; between 29 and 49 blocks, faces and cards; nearer, also the inner planes. `0` draws every chunk's whole leaf range (A/B). |
 | `TERRANE_NO_GEN_CACHE` | `terrane_core/src/gencache.rs` | Turns off the generated-chunk cache under `cache/gen`. Use it to time cold generation. |
 | `TERRANE_NOPAUSE` | `scripts/run.bat` | Set to `1` so `scripts/run.bat` does not wait at its `pause` line. Needed for automated runs. |
 | `TERRANE_MEMORY_MB` | `terrane_app/src/memory.rs` | Chunk memory budget in MiB, set by the launcher from its Memory setting (clamped to 1024 to 32768). Without it, the machine's own budget applies, and on Windows and Linux that is always the full budget. |
@@ -87,9 +109,88 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_MORPH_FROM` | `orvale_game/src/menu/mod.rs` | `title` or `pause`: the menu a capture's morph starts from. Default `pause`. |
 | `TERRANE_MORPH_AT` | `orvale_game/src/menu/mod.rs` | Seconds into a menu change at which a capture holds the morph still. Unset means at rest. |
 | `ORVALE_CONFIG_DIR` | `orvale_core/src/settings.rs` | A folder that replaces the user's config folder (`%APPDATA%\Orvale`, `~/Library/Application Support/Orvale`) for this process: settings, saved buttons, last error. The launcher's graphics test sets it to `<config>/bench/`, so a test never touches the player's own files. |
+| `TERRANE_BENCH_QUICK` | `terrane_core/src/bin/bench.rs` | `1` stops the bench after phase 2 (generate and mesh cost), short enough for callgrind. |
 | `ORVALE_THREADS` | `orvale_launcher` (sets it) | The launcher's Worker threads setting. The game does not read it yet (audit 2026-12, finding 20). |
 | `ORVALE_CHEATS` | `orvale_launcher` (sets it) | `1` or `0` from the launcher's Allow cheats setting. Not read by the game: the game reads `cheats` from the settings file, and the chat's cheat commands check that (audit 2026-12, finding 19). |
 | `ORVALE_RELAUNCH` | `orvale_launcher/src/single.rs` | Set by the launcher when it restarts itself after an update. Internal, not for players. |
+
+### More variables (listed in the 11 Dec 2026 audit)
+
+These were read by the code but missing from the table above. "Default" is what an unset variable gives. Perf toggles stay
+off until a PC bench says on (`CLAUDE.md`).
+
+Logs and probes (off unless set):
+
+| Variable | Read by | What it does |
+| --- | --- | --- |
+| `TERRANE_CHUNK_LOG=<file>` | `pool.rs` | One line per chunk insert: pool clock, assemble window, reveal start and rise. |
+| `TERRANE_STREAM_LOG=1` | `worker.rs` | Every 2 s, the wait from a chunk being queued to its batch starting, and each hole an unload opens. |
+| `TERRANE_LOAD_LOG=1` | `load_log.rs` | `load <event> t=<ms>ms` lines: when the near chunks, then every chunk in view, finished. |
+| `TERRANE_MEM_LOG=<file>` | `mem_log.rs` | Every 2 s: resident memory, world chunks and bytes, mesh queue, pool pages and GPU bytes (fringe buffers included), live bytes split into leaf share and per level of detail (`pool_leaf_mb`, `pool_lod_mb` lod0/1/2/3/4/5+), generator caches. |
+| `TERRANE_MAP_LOG` | `map/mod.rs` | Map feed lag (send to show). |
+| `TERRANE_PREP_LOG=1` | `terrane_core/src/world.rs` | Each `World::prepare` prints its split: cache lookup, generation, write, insert. |
+| `TERRANE_STEP_LOG=1` | `terrane_core/src/player.rs` | One line per step-up attempt: lift, move, drop, taken or not. |
+| `TERRANE_SPLASH_LOG=1` | `app/splash.rs` | Each splash state change and chunk count change. |
+| `TERRANE_SPLASH_AT=0.3,1.5,fade` | `app/splash.rs` | Saves the real frame at those times, into `TERRANE_SPLASH_OUT` (default `splash-shots`). |
+| `TERRANE_SPLASH_OUT=<dir>` | `app/frame.rs` | Folder for `TERRANE_SPLASH_AT` shots. |
+| `TERRANE_TEST_PANIC` | `test_fault.rs` | Fires one panic when the window first settles, to check the crash reporter. |
+
+Perf and look A/B toggles:
+
+| Variable | Read by | Default | What it does |
+| --- | --- | --- | --- |
+| `TERRANE_SURFACE_MEMO=1` | `terrane_core/src/terrain.rs` | off | Per-thread memo of `Terrain::surface`. Fewer instructions, but 4 to 7% slower load on the PC (10 Dec). Same world. |
+| `TERRANE_LEAF_INDEXED=0` | `terrane_app/src/leaf_index.rs` | on | Turns OFF indexed leaf quads. By default the leaf part of a chunk is stored four vertices a quad and drawn with a shared index buffer (CPU path and GPU culler both): the pool is about 27% smaller (cloud, seed 7: 568 to 417 MB). Far card thinning uses a per-card key stored in the vertex position's low bits, so the picture is the same in both modes. Limits: docs/audits/AUDIT_LEAF_INDEXED_2026-12-12.md. |
+| `TERRANE_LAZY_CARDS=1` | `terrane_app/src/lazy_cards.rs` | off | Leaf cards and inner planes are built only for finest chunks whose box is within 88 blocks of the eye (remesh at 88 in, 112 out). Cloud: 4.2x fewer card and inner quads, pool quads 464 to 230 MB. Pictures equal except which far cards thin (pool-layout hash). Not yet GPU-checked. |
+| `TERRANE_POOL_TRIM=0` | `terrane_app/src/pool.rs` | on | Turns off page trim: a pool page (not the first) that has held no chunk for 20 s gives its vertex and fringe buffers back (about 38 MB); the next new page reuses it. On by default since 12 Dec. |
+| `TERRANE_POOL_COMPACT=0` | `terrane_app/src/pool.rs` | on | Turns off compaction: a page under half used is emptied into fuller pages (24 chunks per half second, GPU buffer copies), so trim can free it. Look-neutral by design; real GPU check pending. |
+| `TERRANE_RING_FROM_CACHE=1` | `terrane_core/src/gen.rs` | off | A column set reads its outer samples (the shore ring) from neighbour sets already built, not fresh. Same world (digests equal); keeps up to 512 surface grids, about 10 MB. |
+| `TERRANE_DRY_MEMO=1` | `terrane_core/src/gen.rs` | off | Caches `cell_is_dry` per cell. Same world. |
+| `TERRANE_PREP_PAR_COLS=1` | `terrane_core/src/world.rs` | off | Makes the cache column records on the pool threads. Same values. |
+| `TERRANE_FAST_HILLS=1` | `terrane_core/src/terrain.rs` | off | Drops the finest hill octave. **Changes the land.** |
+| `TERRANE_VALLEYS=off` | `terrane_core/src/terrain.rs` | on | Skips carving river and gully valleys down to their graded beds (`landform::carve_valley`). **Changes the land.** |
+| `TERRANE_FINE_WATER=1` | `terrane_core/src/gen.rs` | off | Levels 2 and up take the lowest fine ground near the sea exactly, so no coarse cell hides fine water. Costs load time. |
+| `TERRANE_EXACT_WATER_DEPTH=1` | `terrane_core/src/seabed.rs` | off | Samples every water-depth corner exactly at coarse levels (the old 5.6G Ir path). |
+| `TERRANE_TELEPORT_FILL=urgency` | `worker.rs` | coarse first | Old teleport build order. |
+| `TERRANE_REPLAY_SKIP=off` | `pool.rs` | skip | Plays a reveal over ground already drawn. |
+| `TERRANE_SORT_OPAQUE=1` | `pool.rs` | off | Draws opaque chunks nearest first. Off because coplanar faces then flicker with draw order. |
+| `TERRANE_GODRAYS_HALF=1` | `render/setup.rs` | off | Godrays at half resolution. Visible edge change (max 24/255): needs Nate's yes. |
+| `TERRANE_GODRAYS_COVER=0` | `render/setup.rs` | on | Turns off the quarter-size cloud-cover target the god-ray march reads (look-neutral, max 3/255). |
+| `TERRANE_RING=off`, `TERRANE_RING_PIN=<0..1>` | `render/ring.rs` | on | Turns the seed-switch reveal off to measure it; or holds the ring at one size for a capture. |
+| `TERRANE_SWITCH=screen` | `render/mod.rs` | assemble | Old screen-space seed-switch ring. |
+| `TERRANE_SWITCH_FAST=0`, `TERRANE_SWITCH_PREFETCH=0` | `app/mod.rs` | on | Seed switch: `0` turns off building the plan off the main thread, and starting the next world early. |
+| `TERRANE_SWITCH_SEEDS=5,2026,99` | `seed.rs` | random | Random seed picks take the list in turn, for repeatable switch checks. |
+| `TERRANE_AO=off` | `app/frame.rs` | on | Flat lighting, for an A/B. |
+| `TERRANE_BLOCK_LIGHT=1` | `mesh.rs` | off | Baked block light in the vertex corners; the per-pixel lantern path stays the default. |
+| `TERRANE_SHAPE_AO=0` | `terrane_core/src/mesh.rs` | on | Turns off ambient occlusion on stairs (shaped faces) and the flat faces of slabs, to compare. Needs smooth lighting on to show. |
+| `TERRANE_PROP_AO=0` | `terrane_app/src/mesher.rs`, `terrane_props/src/fine.wgsl` | on | Turns off contact occlusion on model blocks drawn by the prop layer (trapdoors, signs, beds, doors, lanterns) where they touch a solid block. |
+| `TERRANE_BLOCK_ART_FAST=1` | `block_art.rs` | off | Pruned Voronoi search in the block patterns. Same pixels. |
+| `TERRANE_LAMP_FADE=0` | `render/mod.rs` | fade | Lantern light snaps on and off (old behaviour). |
+| `TERRANE_LAMP_FAR=0` | `mesh.rs` | on | Only the finest level's lanterns light the world (old rule). |
+| `TERRANE_CARD_STYLE=classic` | `mesh.rs` | soft | Earlier leaf cards (Nate picked soft, 9 Dec). |
+| `TERRANE_LEAF_HIDE_FACE=1` | `mesh.rs` | off | Hides the leaf cube face under the cards near the eye (old look). |
+| `TERRANE_LEAF_RAMP=1` | `app/frame.rs` | off | Leaf texel grid dissolves across each distance band. |
+| `TERRANE_NUMBER_FONT=spectral` | `menu/look.rs` | Micro 5 | Old number face, for a before and after. |
+| `TERRANE_AB_LATENCY=<n>`, `TERRANE_AB_MEMORY=usage`, `TERRANE_AB_NO_INDIRECT=1`, `TERRANE_AB_UI_TIMING=1` | `gpu_ab.rs` | 2, performance, indirect, off | wgpu 30 port suspects. The file says to remove them once the port is measured. |
+
+Map:
+
+| Variable | Read by | What it does |
+| --- | --- | --- |
+| `TERRANE_MAP_THREADS=<n>` | `map/mod.rs` | Map worker threads. |
+| `TERRANE_MAP_RENDER_CACHE=0` | `map/mod.rs` | Turns the drawn-tile cache off. |
+| `TERRANE_MAP_SUMMARY=1` | `map/mod.rs` | Coarse tiles from saved summary cells. Off until the PC bench. |
+| `TERRANE_MAP_TEXTURES=<n>` | `map/mod.rs` | Most tile textures kept on the GPU (default 320). |
+| `TERRANE_MAP_UPLOADS=<n>` | `map/mod.rs` | Most tile uploads per frame. |
+| `TERRANE_PARITY_SPIKES` | `map/stress.rs` | Stress test only: tall one-block features every fifth chunk column. |
+
+Labs and launcher:
+
+| Variable | Read by | What it does |
+| --- | --- | --- |
+| `TERRANE_PANE_LAB`, `TERRANE_STAIR_LAB`, `TERRANE_BLEND_LAB` | `worker.rs` | Lab worlds with no save: glass panes, every stair shape and a roof, the ground blend cases. |
+| `TERRANE_TIP_DEMO` | `orvale_game/src/hud_tip.rs` | Shows demo tooltips. |
+| `TERRANE_CAPTURE_CLEAN=1` | `capture.rs`, set by `orvale_launcher/src/panorama.rs` | No HUD, overlay, chat or sprint bar in captures (the launcher's panorama bake). |
 
 Reading the frame log (`TERRANE_FRAME_LOG` with `TERRANE_FRAME_LOG_SETTLED=1` and `TERRANE_GPU_TIME=1`):
 high `cpu_max` with high `recv_max` or `pump_max` means main-thread streaming work. High `present_max` or
@@ -128,18 +229,23 @@ Built-in presets (from `presets()` and the lists in `capture.rs`):
 
 | Group | Presets |
 | --- | --- |
-| Menus and HUD | `spawn`, `title`, `pause`, `pause_menu`, `options`, `options_controls` (or `options_keys`), `options_sound`, `options_interface`, `seed`, `gallery`, `gallery_sliders`, `mode_switcher`, `mode_toast`, `chat_lines`, `chat_box`, `chat_tp`, `toast_stack`, `toast_burst`, `biome_card`, `biome_card_enter` |
-| Hearthbook (the Pack's book) | `hud_book`, `hud_book_<page>`, `hud_book_track_<skill>` (`_2` for levels 26 to 50), `hud_book_swap_<percent>` holds the Gear to book swap part-way; `+tipN` or `+tiphead` hold a tooltip. Recipe viewer: `hud_book_recipes`, `hud_book_item_<name>` (`item_plank`, `item_oak_axe`, `item_glass`) with `+q=<words_with_underscores>`, `+stars`, `+tab=made\|used\|raw`, `+card=N` |
+| Menus and HUD | `spawn`, `title`, `pause`, `pause_menu`, `options`, `options_controls` (or `options_keys`), `options_sound`, `options_performance`, `options_interface`, `seed`, `gallery`, `gallery_sliders`, `mode_switcher`, `mode_toast`, `chat_lines`, `chat_box`, `chat_tp`, `toast_stack`, `toast_burst`, `biome_card`, `biome_card_enter`, `block_info`, `block_info_ok`, `block_info_open`, `block_info_change`, `block_info_mark`, `block_info_close`, `block_info_hand`, `block_info_biome` |
+| Hearthbook (the Pack's book) | `hud_book`, `hud_book_<page>`, `hud_book_track_<skill>` (`_2` for levels 26 to 50), `hud_book_swap_<percent>` holds the Gear to book swap part-way; `+tipN` or `+tiphead` hold a tooltip. Recipe viewer: `hud_book_recipes`, `hud_book_item_<name>` (`item_plank`, `item_oak_axe`, `item_glass`) with `+q=<words_with_underscores>`, `+stars`, `+tab=made\|used\|raw`, `+card=N`. Reward pages: `hud_book_reward_<material>_<1-5>` (`reward_cobble_2`), `hud_book_reward_level_<skill>_<n>` (`reward_level_farming_5`) |
+| Full HUD | `hud_full`: every HUD piece at once (toast stack, level-up popup, XP bar, hurt vitals, info sidebar with demo gains, a hurt sheep and zombie under their nameplates, chat lines). Take it at `TERRANE_CAPTURE_SIZE` 1280x720, 1920x1080 and 1470x956 to check crowding. |
 | Terrain lab | `terrain_lab` (`terrain_lab_front`, `terrain_lab_close`; needs `TERRANE_TERRAIN_LAB=1`). Add `+d=36+h=13` for summer noon. |
 | Block art | `block_gallery` (one shot per row of four patches, `block_gallery_0` to `_8`; needs `TERRANE_BLOCK_GALLERY=1`), `block_gallery_wide` (the whole gallery from above). Add `+d=36+h=13` for summer noon. |
 | Village and plaza | `plaza`, `stand_plaza`, `village_windows`, `village_flowers` (close on a flower bed: the rose sprites), `night_village`, `noon_village`, `shadow_close`, `leaves`, `leaves_close`, `dwarf_lineup`, `dwarf_lineup_far`, `dwarf_action`, `dwarf_flight`, `dwarf_third_person`, `dwarf_fly_chase`, `dwarf_walk` (8 frames), `dwarf_run` (8 frames), `near_far` (4 frames), `hand_idle` and `hand_swing` (first-person hand, idle and mid-swing), `fps_counter` (the spawn view with the FPS counter on, and the coordinates above it, top left), `fps_compact` (the compact card open under the FPS plate: frame-time graph, lows, CPU, GPU, biome, chunks), `fps_debug` (the same view with the full F3 panel open, two columns, top left, settled: the capture skips the opening motion), `fps_full` (the same as `fps_debug`), `fps_aim` (above the plaza looking down, with the full panel open, so the Target row names a block), `fps_ram` (the full panel open, settled, with the RAM group at the bottom: this process's memory as MiB and GB, its share of the Memory budget and of the system RAM. The budget share shows when the run sets `TERRANE_MEMORY_MB`, for example `4096`; without it the row reads `not set`), `hud_title` (the hotbar with the equipped-item title shown above it), `hud_chat_box` (the chat box open over the hotbar, for checking the two do not overlap) |
-| Held items | `hand_hold_<key>` (first-person hand holding that item or material, its key without `orvale:`, e.g. `hand_hold_verdant_pickaxe`, `hand_hold_diamond`; `grass` and `block` are shorthands), `dwarf_hold` (the lineup holding grass, a block, the axe and a sapling), `dwarf_hold_forge` and `dwarf_hold_forge2` (the lineup east of the plaza tree holding forged tools and materials) |
-| Rarity mockups | `hud_rarity_<surface>_<look>`: `surface` is `hotbar`, `pack` or `creative`; `look` is `halo`, `glow`, `tint`, `corners`, `strip` or `inner_ring` (`hud_rarity_pack_halo`). Each fills bag slots 0 to 6 with one item of each rarity (Common to Divine) and forces that treatment on every slot (`hud::rarity_demo`, `hud::set_rarity_preview`). A plain `hud_rarity_pack` draws `RARITY_LOOK` (`hud/hotbar.rs`). Build `-p orvale_game` for captures. |
+| Held items | `hand_hold_<key>` (first-person hand holding that item or material, its key without `orvale:`, e.g. `hand_hold_verdant_pickaxe`, `hand_hold_diamond`; `grass` and `block` are shorthands), `dwarf_hold` (the lineup holding grass, a block, the axe and a sapling), `dwarf_hold_forge` and `dwarf_hold_forge2` (the lineup east of the plaza tree holding forged tools and materials), `dwarf_hold_hoe` |
+| Combat moves | `combat_<set>` and `combat_<set><step>` (five dwarves frozen through one keyed move: wind-up, mid-strike, hit, follow-through, recovery; sets `combo` (steps 1 to 3), `slam`, `sweep`, `stab`, `guard`, `pick`, `axe`, `shovel`, `jab`), add `_kN` for figure N alone, close up. First person: `hand_hold_<item>__<set><step>_sNN` holds the item with that move pinned at NN per cent, slash trail included (e.g. `hand_hold_iron_sword__combo1_s42`) |
+| Sword abilities | `ability_<name>_<pct>` (`cleave`, `frostfall`, `wildstep`; pct 0 to 100 of the move), e.g. `ability_frostfall_62`: the dwarf frozen at that point of the ability with its particles simulated up to it, open ground at (-6, 42). `hud_tip_ability`: the Rime Sword's tooltip with its ability line (collapsed) |
+| Creatures | `mob_sheep`: five sheep on the plaza (every fleece, two grazing, one shorn), seed 7. `mob_sheep_hurt`: one sheep just hit, with its health bar and a gold crit number. Script: `docs/workflow/input-scripts/sheep_loop.input` (wild herd, shears, Frostfall kill; needs `cheats = true`). `mob_hostiles`: two zombies and two skeletons, one drawing with an arrow in the air (add `+night`). Damage numbers: `TERRANE_DAMAGE_LAB=1` with any HUD preset (for example `hud_tip`) draws a still sheet of hit, crit and hurt numbers at eight ages; script `docs/workflow/input-scripts/damage_numbers.input` hits a zombie live (a software renderer is too slow to catch a crit; check the lab sheet). `mob_fight`: a zombie mid-swing with its bar, a skeleton drawing behind. `mob_bow`: the player's three draw stages in flight with trails, a stuck arrow and a zombie (`docs/game/BOWS.md`; script `bow_draw_fire.input`). Script `docs/workflow/input-scripts/night_fight.input` (skeleton, zombie, sunrise) |
+| Rarity mockups | `hud_rarity_<surface>_<look>`: `surface` is `hotbar`, `pack` or `creative`; `look` is `underglow` (`hud_rarity_pack_underglow`; the 12 Dec round's other looks were removed, see `memory/decisions/2026/2026-12-12-rarity-underglow.md`). Each fills bag slots 0 to 6 with one item of each rarity (Common to Divine) and forces that treatment on every slot (`hud::rarity_demo`, `hud::set_rarity_preview`). A plain `hud_rarity_pack` draws `RARITY_LOOK` (`hud/hotbar.rs`). Build `-p orvale_game` for captures. |
 | Spectator | `spectator_inside` (the eye 2.5 blocks under the plaza paving, inside the terrain; the app sets Spectator for any `spectator_` pose) |
 | Edit and breaking | `edit_target`, `edit_break`, `edit_place`, `edit_adventure`, `crack_<n>` (the list has `crack_2`, `crack_5` and `crack_8`; the number sets the break stage, capped at 9) |
-| Far terrain | `far_view`, `desert_far`, `terraces`, `ring_water` |
+| Far terrain | `far_view`, `desert_far`, `terraces`, `ring_water`, `cactus_field`, `cactus_ground`, `cactus_close` (seed 7 desert) |
 | Forest edge | `forest_edge` (close, the rim of a wood at seed 7 near (-70, -226)), `forest_edge_wide` (the same rim from higher up) |
 | Sea and water | `shore_band`, `waterline`, `sea_high`, `sea_high_noon`, `sea_high_back`, `sea_low`, `shelf_high`, `underwater`, `underwater_up`, `underwater_godrays` |
+| Weather | `weather_rain` (the spawn view in spring rain), `weather_storm`, `weather_snow` (winter), `weather_cloudy`, `weather_wet` (clear sky over soaked ground: puddles), `weather_roof` (inside the plaster cottage looking out of its door into the rain), `weather_door` (the cottage front in rain: none under the eaves), `weather_tree` (beside the plaza tree: dry under the canopy), `weather_rainbow` (facing away from the 16:30 sun). Any preset takes `+wx=<rain\|storm\|snow\|cloudy\|clear\|rainbow\|wet>`; captures are clear unless asked. |
 | Plants | `plants_meadow`, `plants_forest`, `plants_autumn`, `plants_pine`, `plants_highland`, `plants_steppe`, `plants_desert`, `plants_snow` |
 
 Rule (from `docs/WORKFLOW.md`): a PR that changes how the game looks adds a preset for that feature, runs the
@@ -154,10 +260,12 @@ Run with `cargo run --release -p <crate> --bin <name> -- <args>`.
 | `bench` | `terrane_core` | Generating and meshing the chunks in view, one thread. Same view as the app. Args: `[seed]`. |
 | `parbench` | `terrane_core` | The batched build the app's world thread runs, at several thread counts. Args: `[seed] [threads,...]`, default `1,2,4,6,8,12,16,24`. Checks every run gives the same faces. |
 | `worldmap` | `terrane_core` | Stats and a top-down map of a seed. Args: `[seed] [out dir]`. |
+| `hydromap` | `terrane_core` | Water and relief: a 1024 px top-down map (hill shade, water coloured by depth) and the share of water columns 1, 2, 3-5, 6-10 and 11+ deep. Args: `<seed> <x> <z> <blocks per px> <out.ppm>`. `-- strips <seed> <r>` counts one-wide dry strips between waters of one level. `-- stats <seed> <r>`: river nodes, share reaching the sea, pit ends. `-- probe <seed> <x> <z> <r>`: heights, water, river cuts and valley floor round a column. |
 | `cachebench` | `terrane_core` | Cold and warm chunk cache timings. |
 | `foliagesheet`, `lodsheet`, `treesheet`, `villagesheet` | `terrane_core` | Contact sheets for foliage, levels of detail, trees and the village. |
 | `propbench` | `terrane_props` | Prop layer cost. |
 | `placebench` | `orvale_core` | Cost of placing plants per chunk (about 6.5 to 6.9 microseconds on the Linux box, 4 Dec). |
+| `mobbench` | `orvale_core` | Creature update plus pose cost per frame: 12 sheep, 48 sheep, and a night fight (12 sheep, 6 zombies, 4 skeletons shooting at a player). 4-core cloud box, 12 Dec: 1.6 µs, about 6 to 9 µs, and 3.1 µs a frame on average. |
 | `spritebench`, `spritesheet` | `orvale_core` | Sprite library timing and a sheet of the templates. |
 | `digest` | `orvale_core` | One FNV digest per seed (7, 2026, 1) over the chunks around spawn, at three detail levels. Run before and after a change that must not change the world, and compare. |
 | `mapsheet` | `orvale_core` | The world map from generated chunks around spawn, as the map thread draws it: `map_full.png`, `map_explored.png` (a walked path, the rest under cloud), `map_far.png` (one level coarser), and timings for summary, raster, downsample, save and load. `-- [seed] [folder] [radius in chunks]`. |
@@ -170,6 +278,7 @@ Timing numbers depend on the machine. Record the core count and the seed with an
 | --- | --- |
 | `tools/memory_index.sh decisions [keyword]` | Lists decision files: file, status, title. Keyword matches the name or any line |
 | `tools/memory_index.sh sessions [keyword]` | Lists session logs, newest first, archive included: file, title |
+| `tools/verify_cloud.sh [--digest] [--tests] [--lint] [--bench] [--callgrind] [--app] [--captures] [--all] [VAR=VALUE ...]` | Cloud half of `docs/audits/VERIFY_PLAN_2026-12-11.md`: digests, test counts, warnings, quads, parbench, callgrind, headless scripts and captures, written to `target/verify/<commit>/summary.txt`. `--compare A B` prints the keys that differ with the % change |
 | `tools/make_shortcut.ps1` | Refreshes the Orvale desktop shortcut with the cairn icon. `scripts/update_and_run.bat` runs it |
 
 ## Tests and builds

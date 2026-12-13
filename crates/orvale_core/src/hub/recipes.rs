@@ -28,23 +28,29 @@ pub fn category(r: &Recipe) -> Cat {
             Some(Layer::Break(Tool::Axe)) => Cat::Foraging,
             Some(Layer::Break(Tool::Hoe)) => Cat::Farming,
             Some(Layer::Break(_)) => Cat::Mining,
-            Some(Layer::Accessory(_)) if key == "orvale:seedling_charm" => Cat::Farming,
-            Some(Layer::Accessory(_)) | Some(Layer::Armour(_)) | None => Cat::General,
+            Some(Layer::Talisman) => talisman_cat(key),
+            Some(Layer::Companion) => companion_cat(key),
+            Some(Layer::Accessory(_)) | Some(Layer::Armour(_)) | Some(Layer::Book) | None => {
+                Cat::General
+            }
+            Some(Layer::Bow) => Cat::Combat,
         },
         Makes::Items { key, .. } => match key {
             "orvale:fertilizer" | "orvale:wheat_seeds" | "thatch" => Cat::Farming,
+            // Wool is a farming material (tufts from the flocks); each colour sits with it.
+            k if k.ends_with("_wool") => Cat::Farming,
             k if k.ends_with("_ingot") => Cat::Mining,
             "brick" | "chiselled_stone" | "glass" | "sandstone" | "mossy_cobble" | "dark_brick"
-            | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" => Cat::Mining,
-            "orvale:bucket" => Cat::General,
-            "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame" => {
-                Cat::Carpentry
-            }
+            | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" | "anvil" => Cat::Mining,
+            "orvale:bucket" | "orvale:shears" => Cat::General,
+            "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame"
+            | "crafting_table" => Cat::Carpentry,
             k if k.ends_with("_plank")
                 || k.ends_with("_slab")
                 || k.ends_with("_fence")
                 || k.ends_with("_stair_south")
-                || k.ends_with("_door") =>
+                || k.ends_with("_door")
+                || k.ends_with("_bed") =>
             {
                 Cat::Carpentry
             }
@@ -77,6 +83,8 @@ pub fn source(key: &str) -> Option<&'static str> {
         "willow_plank" => "Crafted from a willow log",
         "palm_log" => "Chop palm trees",
         "palm_plank" => "Crafted from a palm log",
+        "cherry_log" => "Chop cherry trees",
+        "cherry_plank" => "Crafted from a cherry log",
         "dark_plank" => "Break a village building",
         "grass" | "forest_grass" | "pine_grass" => "Dig grass",
         "dirt" | "peat" | "packed_earth" => "Dig earth",
@@ -99,12 +107,51 @@ pub fn source(key: &str) -> Option<&'static str> {
         "granite" | "andesite" | "slate" | "diorite" | "calcite" => "Break the stone",
         "coarse_dirt" | "forest_floor" | "tile" | "thatch" | "brick" => "Break it, or craft it",
         "pebble" => "Pick up pebbles",
+        "orvale:wool" => "Shear a sheep, or hunt one",
+        "orvale:hide" => "Hunt deer and hares",
+        "orvale:antler" => "Hunt deer (the stags of pine woods and highlands)",
+        "orvale:raw_venison" => "Hunt deer",
+        "orvale:raw_rabbit" => "Hunt hares",
+        "orvale:cooked_venison" | "orvale:cooked_rabbit" => "Cook the raw meat in a furnace",
+        "orvale:sapling" => "Leaves (one break in four)",
+        "poppy" | "rose" | "flower_yellow" | "flower_blue" | "grass_tuft" => {
+            "Pick it in the meadows"
+        }
         "wheat" => "Harvest ripe wheat",
         "stripped_trunk" => "Break a village building",
         // Anything a recipe makes is sourced by that recipe (slabs, stairs, planks of every wood).
         k if crafted(k) => "Crafted at the grid",
         _ => return None,
     })
+}
+
+/// A talisman's recipe sits with the skill of its first stat; the Seedling Charm is a farmer's charm.
+fn talisman_cat(key: &str) -> Cat {
+    use crate::stats::Stat::*;
+    if key == "orvale:seedling_charm" {
+        return Cat::Farming;
+    }
+    match crate::gameplay::talisman::of(key).and_then(|t| t.stats.first()) {
+        Some((Strength | CritChance | CritDamage | AttackSpeed, _)) => Cat::Combat,
+        Some((MiningSpeed | MiningFortune | BreakingPower, _)) => Cat::Mining,
+        Some((ChopPower | ForagingFortune, _)) => Cat::Foraging,
+        Some((FarmingFortune, _)) => Cat::Farming,
+        Some((FishingSpeed, _)) => Cat::Fishing,
+        _ => Cat::General,
+    }
+}
+
+/// A companion's recipe sits with the skill that feeds it.
+fn companion_cat(key: &str) -> Cat {
+    use crate::buttons::Skill;
+    match crate::gameplay::companion::of(key).map(|c| c.skill) {
+        Some(Skill::Combat) => Cat::Combat,
+        Some(Skill::Mining) => Cat::Mining,
+        Some(Skill::Foraging) => Cat::Foraging,
+        Some(Skill::Farming) => Cat::Farming,
+        Some(Skill::Fishing) => Cat::Fishing,
+        Some(Skill::General) | None => Cat::General,
+    }
 }
 
 /// Whether some crafting recipe makes `key`.
@@ -371,10 +418,14 @@ mod tests {
     }
 
     #[test]
-    fn fishing_has_no_recipe_yet_and_says_so_in_its_count() {
+    fn fishing_lists_its_talisman_recipe_and_nothing_else() {
         let p = Profile::default();
-        assert_eq!(counts(&p, Cat::Fishing), (0, 0));
-        assert!(items(&p, Cat::Fishing).is_empty());
+        let fishing: Vec<_> = recipe::all()
+            .into_iter()
+            .filter(|r| category(r) == Cat::Fishing)
+            .collect();
+        assert_eq!(counts(&p, Cat::Fishing).1, fishing.len());
+        assert!(fishing.iter().any(|r| r.key == "orvale:cork_bobber"));
     }
 
     #[test]

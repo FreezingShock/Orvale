@@ -68,6 +68,19 @@ pub enum Pattern {
     Plaster = 23,
     /// Dark fibrous ground with short streaks (accent).
     Fibre = 24,
+    /// Knitted wool: staggered stitches four texels wide and three tall, lit at the top of each loop, with soft
+    /// fluff (a dark seam between stitches is the accent, light fibre flecks the second accent).
+    Wool = 25,
+    /// A workbench side (base: planks, accent: the dark corner posts and apron, second accent unused): a saw and a
+    /// hammer hang on the planks between two posts, under a dark top apron.
+    Workbench = 26,
+    /// A furnace side (base: the stone courses, accent: the iron posts, cap and bars, second accent: the fire): an arched
+    /// mouth with a grate over a fire bed. The fire bed and the mouth's glow light up (with the art's glow byte) when the
+    /// second accent is bright, so one pattern draws the furnace out and lit.
+    Furnace = 27,
+    /// A furnace top (base: unused, accent: the iron plate, second accent: the fire): a plate with a flue slot showing
+    /// the glow.
+    FurnaceTop = 28,
 }
 
 /// How a block looks: its colours, a pattern per face group, and three tuning bytes.

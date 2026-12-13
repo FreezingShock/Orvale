@@ -15,6 +15,7 @@ pub fn bonus_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str> {
     if block == Block::Trunk as BlockId || is_log(block) {
         return one_in(cell, 4, 0x5bd1_e995).then_some("orvale:sap");
     }
+    // Wool comes from sheep now (shears, or a kill), not from bushes (Nate, 12 Dec 2026).
     if blocks::REGISTRY.id_of("glow_stone") == Some(block) {
         return one_in(cell, 3, 0x2545_f491).then_some("orvale:gem_dust");
     }
@@ -155,8 +156,14 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
             ^ cell[2].wrapping_mul(83_492_791);
         return (h as u32).is_multiple_of(4).then_some("orvale:sapling");
     }
+    // A busy container (a lit furnace, a chest with its lid up) drops the plain block.
+    let name = match def.name {
+        "furnace_lit" => "furnace",
+        n if crate::models::chest_quarter(block).is_some() && n.starts_with("chest") => "chest",
+        other => other,
+    };
     // Any other block drops itself, if it is an item (air and water are not).
-    item_block(def.name).map(|_| def.name)
+    item_block(name).map(|_| name)
 }
 
 #[cfg(test)]
@@ -223,12 +230,39 @@ mod tests {
                     "{} gives the dirt it was turned from",
                     def.name
                 );
+            } else if def.name == "furnace_lit" || crate::models::chest_quarter(id).is_some() {
+                let plain = if def.name == "furnace_lit" {
+                    "furnace"
+                } else {
+                    "chest"
+                };
+                assert_eq!(drop, Some(plain), "{} drops the plain block", def.name);
             } else if item_block(def.name).is_some() {
                 assert_eq!(drop, Some(def.name), "{} drops itself", def.name);
             } else {
                 assert_eq!(
                     drop, None,
                     "{} is not an item, so it gives nothing",
+                    def.name
+                );
+            }
+        }
+    }
+
+    /// The only blocks that may give nothing when broken are liquids and leaves (a sapling one time in four). Every
+    /// other block in the table, doors, beds, stairs, lanterns and wool included, drops an item.
+    #[test]
+    fn only_liquids_and_leaves_ever_give_nothing() {
+        use terrane_core::registry::Material;
+        for id in 1..blocks::DEFS.len() as BlockId {
+            let def = blocks::def(id).expect("the table has this id");
+            if def.material == Material::Water || def.material == Material::Leaf {
+                continue;
+            }
+            for x in 0..8 {
+                assert!(
+                    material_for_block(id, [x, 5, 0]).is_some(),
+                    "{} (id {id}) gives nothing when broken",
                     def.name
                 );
             }

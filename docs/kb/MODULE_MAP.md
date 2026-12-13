@@ -28,7 +28,7 @@ Read this file after `docs/INDEX.md` has sent you here. Read the subsystem file 
 | Determinism cache | `gencache.rs` (biome table; exhaustive test) | `stability-next.md` |
 | Blocks, ids | `block.rs`, `ids.rs`, `registry.rs`, `content.rs`, `fine.rs` | none |
 | Sky, toast, chat, commands | `sky.rs`, `anim.rs`, `toast.rs`, `chat.rs`, `command.rs` | `world-immersion.md`, `menus-ui.md` |
-| Player and camera | `player.rs`, `camera.rs`, `ray.rs` | `animation-characters.md` |
+| Player, creatures and camera | `player.rs`, `entity.rs` (creature bodies: collision, step-up, ledge probe), `camera.rs`, `ray.rs` | `animation-characters.md` |
 | Parallel helpers | `par.rs` | `stability-next.md` |
 | Bench and dev binaries | `bin/bench.rs`, `parbench`, `cachebench`, `cullcount`, `foliagesheet`, `lodsheet`, `regionbench`, `treesheet`, `worldmap` | none (`docs/REFERENCE.md`) |
 
@@ -48,12 +48,13 @@ Boundary guard: `crates/terrane_core/tests/boundaries.rs` (`KNOWN_BREAKS`, 36 fi
 | Menu drawing (shared) | `menu/mod.rs`, `menu/liquid.rs`, `menu/look.rs`, `menu/plate.rs`, `menu/widgets.rs` | `menus-ui.md` |
 | Memory, settings of run | `memory.rs`, `ram.rs`, `startup.rs`, `seed.rs`, `keys.rs`, `chat.rs` | `launcher-devtools.md` |
 | Player data (engine side) | `player.rs`, `actor.rs` | `animation-characters.md` |
+| Crowds of figures | `crowd.rs` (two-level models, culling, blob shadows, health bars and damage numbers) | `docs/game/CREATURES.md` |
 
 ## Game: `crates/orvale_core/src`
 
 | Area | Key files | Owning plan (by name) |
 | --- | --- | --- |
-| Items and recipes | `hub/viewer.rs` (recipe viewer data: search, Made, Used, Raw), `gameplay/` (`item.rs`, `recipe.rs`, `loot.rs`, `rarity.rs`, `reforge.rs`, `tip.rs`, `inventory.rs`, `slots.rs`, `kind.rs`, `data.rs`, `pipeline.rs`); `catalog.rs`, `item_look.rs`, `item_forge.rs` | `systems-mechanics.md`, `skill-stats.md` |
+| Items and recipes | `hub/viewer.rs` (recipe viewer data: search, Made, Used, Raw), `gameplay/` (`item.rs`, `recipe.rs`, `loot.rs`, `rarity.rs`, `reforge.rs`, `enchant.rs`, `tip.rs`, `inventory.rs`, `slots.rs`, `kind.rs`, `data.rs`, `pipeline.rs`); `catalog.rs`, `item_look.rs`, `item_forge.rs` | `systems-mechanics.md`, `skill-stats.md` |
 | Stats and actions | `gameplay/stat.rs`, `gameplay/action.rs`, `gameplay/profile.rs`, `gameplay/effect.rs`, `gameplay/rng.rs` | `skill-stats.md`, `systems-mechanics.md` |
 | Button line | `buttons/` (`layout.rs`, `look.rs`, `perks.rs`, `save.rs`, `sidebar.rs`, `tracks.rs`) | `button-hub-v2.md` |
 | Hub data | `hub/mod.rs`, `hub/sprites.rs` | `menus-ui.md` (Hearthbook, MU-9) |
@@ -64,6 +65,7 @@ Boundary guard: `crates/terrane_core/tests/boundaries.rs` (`KNOWN_BREAKS`, 36 fi
 | Sound | `sound/` (`synth.rs`, `playback.rs`, `limit.rs`) | `world-immersion.md` |
 | Look and palette | `palette.rs`, `theme.rs`, `sky_look.rs`, `sprites.rs`, `icon.rs`, `notice.rs` | `menus-ui.md` |
 | Update | `update.rs`, `start_error.rs` | `launcher-devtools.md` |
+| Creatures | `creatures/` (`mod.rs` world and herds, `sheep.rs` AI, `spawn.rs` herd slots, `look.rs` models and poses, `damage.rs` hit formula); engine side `terrane_core::entity` (bodies, collision, ledge probe) | `docs/game/CREATURES.md` |
 | Commands | `commands.rs` | none |
 | Bench and dev binaries | `bin/digest.rs` (FNV world digests), `placebench.rs`, `spritebench.rs`, `spritesheet.rs`, `villagesheet.rs` | none |
 
@@ -124,6 +126,7 @@ Found by listing every `src` file and checking its name against this map; the su
 | `crates/orvale_core/src/bin/waterfind.rs` | Finds sea columns near the spawn for the water-landing input script: a column whose surface is water at |
 | `crates/orvale_core/src/bin/woodfind.rs` | Finds where each species log grows in the generated world, to aim capture shots at a real forest of each wood. |
 | `crates/orvale_core/src/biome_entry.rs` | The biome entry card: the popup that names the biome the player has just walked into. This module holds the |
+| `crates/orvale_core/src/combat_moves.rs` | The game's arm moves: three-hit sword combo, air slam, slide sweep, crouch stab, guard, and each tool's stroke; which plays for what is held and how the body stands. |
 | `crates/orvale_core/src/carpentry.rs` | Carpentry: the slabs and fences of the block table (`blocks::SLABS`, `blocks::FENCES`). |
 | `crates/orvale_core/src/crash_report.rs` | Plain-language crash reports: turns the raw reason the game recorded (`start_error`) or its exit status into a |
 | `crates/orvale_core/src/crops.rs` | Crops: a seed planted on tilled dirt grows through stages to wheat (Nathan's farming spec, `docs/plans/farming.md`). |
@@ -138,11 +141,13 @@ Found by listing every `src` file and checking its name against this map; the su
 | `crates/orvale_core/src/hub/skills.rs` | The Hearthbook's Skills page: seven skills, each with its own page of 50 levels. |
 | `crates/orvale_core/src/hub/workbench.rs` | The Workbench page's tooltips: what a grid cell, the output and a recommended recipe say when hovered. They reuse |
 | `crates/orvale_core/src/logs.rs` | Logs that lie along an axis: the game's part of the axis variants. `blocks::AXIS_LOGS` names each log and its `x` |
+| `crates/orvale_core/src/enchant_table.rs` | The enchanting table (model block art) and its floating book: rig, `Book` animation state, table registry, `TERRANE_TABLE_LAB`. Drawn by `App::tables_draw` in `app/frame.rs`. |
 | `crates/orvale_core/src/models.rs` | Orvale's model blocks: the lantern first. The engine's rules are in `terrane_core::model` (states, placement, |
 | `crates/orvale_core/src/panes.rs` | Glass panes: one block id, a thin see-through sheet that joins its neighbours the way fences do. |
 | `crates/orvale_core/src/patch_notes.rs` | Patch notes in player language, built from merged pull requests. The update feed (`history`) carries each merge |
 | `crates/orvale_core/src/save/home.rs` | A world's home point: the place `/home` goes to, set with `/sethome`. One small text file in the world's |
 | `crates/orvale_core/src/save/waypoints.rs` | A world's waypoints on disk: `saves/seed_<n>/waypoints.txt`, beside the player save and `home.txt`. The format and the |
+| `crates/orvale_core/src/ambient_life.rs` | Ambient life: fireflies, falling leaves, sun motes, butterflies and birds as particles. `Life::update(&Scene, ground)` each frame; `pool()` is drawn with the other particles. Glue: `app/character.rs` `ambient_life`. Toggle `TERRANE_AMBIENT`. |
 | `crates/orvale_core/src/sound/events.rs` | The event table: which game event makes which sound. This is the one place to add a sound for an event. The app |
 | `crates/orvale_core/src/updates.rs` | The Updates screens, shared by the launcher and the game. Both draw from here, so they show the same groups in the |
 | `crates/orvale_core/src/waypoint.rs` | Waypoints: named places in a world, each with an icon, a tint, a position and where it shows (the map, the world, or |
@@ -155,6 +160,7 @@ Found by listing every `src` file and checking its name against this map; the su
 | `crates/orvale_launcher/src/crash.rs` | The crash card: when the game stopped with an error, say what happened in plain words, give likely fixes, and offer |
 | `crates/orvale_launcher/src/panorama.rs` | The launcher's panoramas: a set of pictures of the game itself, baked once per milestone. |
 | `crates/terrane_app/src/app/swings.rs` | Plays hinged shapes turning (see `terrane_core::swing`): a shape swings about its hinge in the actor frame while the |
+| `crates/terrane_app/src/app/attack.rs` | The arm's keyed moves as the player plays them: the live set, the combo chain, a held guard, a dive waiting for the ground, and the slash trail beats. |
 | `crates/terrane_app/src/godrays.rs` | Screen-space god rays: the sun's shafts, drawn as one additive fullscreen pass over the finished frame. The shader |
 | `crates/terrane_app/src/gpu_ab.rs` | A/B toggles for the wgpu 30 port's performance suspects. One PC run can compare them. Each reads one |
 | `crates/terrane_app/src/hud/frame_graph.rs` | The frame-time history behind the debug plate's graph and its "1% low" reading. |
@@ -182,6 +188,7 @@ Found by listing every `src` file and checking its name against this map; the su
 | `crates/terrane_core/src/door.rs` | Door geometry and rules, with no block ids in it. A door is a thin slab hung on one edge of a cell. Its whole state is |
 | `crates/terrane_core/src/fluid.rs` | Flowing water. A cell is re-checked from its six neighbours, so the water settles to one state that depends only |
 | `crates/terrane_core/src/landform.rs` | Landforms: generic height-field shapes the terrain is built from. Climate fields, terrain styles that read the |
+| `crates/terrane_core/src/moves.rs` | Eased, key-posed arm moves (swings, slashes, slams) played on top of the procedural pose, and the combo chain that links them. |
 | `crates/terrane_core/src/png.rs` | A minimal PNG writer for the dev tools (the sheet and debug-image tools under `src/bin/` and the game's tools). It writes |
 | `crates/terrane_core/src/rivernet.rs` | Rivers as a drainage network. The land is sampled at nodes on a jittered grid `NODE` blocks apart. Each node above |
 | `crates/terrane_core/src/swing.rs` | A hinged block swinging between two poses: the shape a renderer draws while a block turns about a vertical axis. |

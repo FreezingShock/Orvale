@@ -25,7 +25,7 @@ use orvale_core::profile_page;
 use orvale_core::theme::{self, Rgb};
 use terrane_app::game::{BookAct, BookFrame, HudAct};
 use terrane_app::hud::model::paint_icon;
-use terrane_app::hud::{icons, Hud};
+use terrane_app::hud::Hud;
 use terrane_ui::motion::{self, Tween};
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
 
@@ -77,14 +77,19 @@ const TIP_W: f32 = 300.0;
 /// The tooltip header's preview frame, as the item tooltips draw it.
 const FRAME: f32 = 42.0;
 /// A collection's progress bar for the shared tooltip helper: gold, with its milestone label.
-fn collection_bar(label: &str, have: u64, need: u64) -> terrane_app::hud::TipBar<'_> {
+fn collection_bar<'a>(
+    label: &'a str,
+    have: u64,
+    need: u64,
+    footer: &'a str,
+) -> terrane_app::hud::TipBar<'a> {
     terrane_app::hud::TipBar {
         label: (!label.is_empty()).then_some(label),
         have,
         need,
         rgb: theme::GLOW,
         percent: false,
-        footer: Some("Click to view!"),
+        footer: (!footer.is_empty()).then_some(footer),
     }
 }
 /// The one-line banner under a page's header.
@@ -105,8 +110,8 @@ enum Entry {
 }
 
 /// The main page's cells after the wide Your Profile slot, left to right: seven on the first row (the Hearth Level
-/// ring in the middle), three on the second, then a short gap, then Options, Resume and Waystones.
-const MAIN: [Entry; 13] = [
+/// ring in the middle), two on the second, then a short gap, then Options, Resume and Map (which opens the world map).
+const MAIN: [Entry; 12] = [
     Entry::Tile(Tile::Skills),
     Entry::Tile(Tile::Collections),
     Entry::Tile(Tile::Recipes),
@@ -116,18 +121,17 @@ const MAIN: [Entry; 13] = [
     Entry::Tile(Tile::Pets),
     Entry::Tile(Tile::Talismans),
     Entry::Tile(Tile::Crafting),
-    Entry::Tile(Tile::Prestige),
     Entry::Options,
     Entry::Resume,
-    Entry::Tile(Tile::Warps),
+    Entry::Tile(Tile::Map),
 ];
 /// How many main-page entries sit on each row under the Profile slot.
-const MAIN_ROWS: [usize; 3] = [7, 3, 3];
+const MAIN_ROWS: [usize; 3] = [7, 2, 3];
 /// The gap above the main page's first row (the Pack's header already names the book), and before the last row.
 const MAIN_TOP: f32 = 2.0;
 /// The room kept under the bottom row's names, above the well's edge.
 const MAIN_BOTTOM: f32 = 10.0;
-/// The open space under the Workbench row, before Options, Resume and Waystones. It sets that row apart from the rest,
+/// The open space under the Workbench row, before Options, Resume and Map. It sets that row apart from the rest,
 /// and is kept small so the rows still read as one even grid.
 const BLANK_H: f32 = 4.0;
 /// The name band under each main-page icon (one line, like the Skills labels but without the tag).
@@ -147,10 +151,14 @@ pub enum BookPage {
     Category(Tile, Cat),
     /// One attribute group on Your Profile: General, or one skill's stats (its own subpage, not the Skills page).
     Attrs(Skill),
+    /// The Misc attribute page on Your Profile: Speed, Magic Find, Respiration and the Wisdom rows.
+    Misc,
     /// One item in the recipe viewer: how it is made, what it is used in, what it costs raw.
     Item(&'static str),
     /// One Collections material: its five milestones.
     Material(&'static str),
+    /// The last page down a trail: what one milestone or skill level gives.
+    Reward(orvale_core::hub::rewards::Of),
 }
 
 /// The book's own state: the page it is on, its page change and its ring. The Pack draws it each frame it shows.
@@ -179,6 +187,11 @@ pub struct Book {
     scroll: std::cell::Cell<usize>,
     scroll_max: std::cell::Cell<usize>,
     scroll_acc: std::cell::Cell<f32>,
+    /// The quest on the Quests page's card, by key (None: the first open one).
+    quest: std::cell::Cell<Option<&'static str>>,
+    /// The Calendar page's chosen day (days since the world began) and the season it shows (None: today's).
+    cal_day: std::cell::Cell<Option<u64>>,
+    cal_season: std::cell::Cell<Option<u32>>,
 }
 
 impl Default for Book {
@@ -201,6 +214,9 @@ impl Default for Book {
             scroll: Default::default(),
             scroll_max: Default::default(),
             scroll_acc: Default::default(),
+            quest: Default::default(),
+            cal_day: Default::default(),
+            cal_season: Default::default(),
         }
     }
 }
@@ -210,6 +226,8 @@ impl Book {
     pub fn reset(&mut self) {
         self.page = BookPage::Main;
         self.viewer = Default::default();
+        self.cal_day.set(None);
+        self.cal_season.set(None);
         self.turned = false;
         self.slide = Tween::new(motion::BASE, motion::CLOSE);
         self.slide.pose(0.0);
@@ -231,10 +249,12 @@ impl Book {
         // Walking from item to item keeps a trail, so Back climbs the chain; any other page forgets it.
         match (self.page, page) {
             (BookPage::Item(a), BookPage::Item(b)) if a == b => return,
+            // A recipe opened from a reward page goes back to that page too.
             (
                 from @ (BookPage::Item(_)
                 | BookPage::Category(Tile::Recipes, _)
-                | BookPage::Tile(Tile::Recipes)),
+                | BookPage::Tile(Tile::Recipes)
+                | BookPage::Reward(_)),
                 BookPage::Item(_),
             ) => {
                 self.viewer.trail.push(from);
@@ -298,13 +318,17 @@ impl Book {
                 self.go(BookPage::Tile(tile));
                 true
             }
-            BookPage::Attrs(_) => {
+            BookPage::Attrs(_) | BookPage::Misc => {
                 self.go(BookPage::Tile(Tile::Profile));
                 true
             }
             BookPage::Material(key) => {
                 let cat = orvale_core::hub::collections::cat_of(key).unwrap_or(Cat::Mining);
                 self.go(BookPage::Category(Tile::Collections, cat));
+                true
+            }
+            BookPage::Reward(of) => {
+                self.go(rewards::parent(of));
                 true
             }
         }
@@ -339,6 +363,18 @@ pub fn page_named(name: &str) -> BookPage {
             _ => BookPage::Main,
         };
     }
+    if let Some(rest) = name.strip_prefix("reward_") {
+        // `reward_coal_3`: a material's milestone III; `reward_level_mining_10`: Mining's level 10.
+        use orvale_core::hub::rewards::Of;
+        let (head, n) = rest.rsplit_once('_').unwrap_or((rest, ""));
+        let n: u8 = n.parse().unwrap_or(1);
+        if let Some(skill) = head.strip_prefix("level_").and_then(HubSkill::from_key) {
+            return BookPage::Reward(Of::Level(skill, n.max(1)));
+        }
+        return orvale_core::hub::collections::find(head).map_or(BookPage::Main, |k| {
+            BookPage::Reward(Of::Milestone(k, n.saturating_sub(1)))
+        });
+    }
     if let Some(rest) = name.strip_prefix("material_") {
         // `material_coal`: one Collections material's milestone page.
         return orvale_core::hub::viewer::resolve(rest)
@@ -348,6 +384,9 @@ pub fn page_named(name: &str) -> BookPage {
     if let Some(rest) = name.strip_prefix("item_") {
         // `item_iron_ingot`: one item in the recipe viewer (the `orvale:` name is added when the key has none).
         return viewer::resolve_page(rest);
+    }
+    if name == "attrs_misc" {
+        return BookPage::Misc;
     }
     if let Some(rest) = name.strip_prefix("attrs_") {
         // `attrs_combat`: one attribute group on Your Profile.
@@ -372,6 +411,10 @@ pub fn page_named(name: &str) -> BookPage {
     Tile::from_key(name).map_or(BookPage::Main, BookPage::Tile)
 }
 
+/// The dark gray "+" before a reward amount (chat palette dark gray, Nate 10 Dec): one value for the milestone tooltip
+/// and the reward pages.
+pub(super) const DARK_PLUS: Color32 = Color32::from_rgb(0x55, 0x55, 0x55);
+
 /// What the views asked for this frame.
 #[derive(Default)]
 struct Nav {
@@ -386,6 +429,10 @@ struct Nav {
 }
 
 mod calendar;
+mod companions;
+mod quests;
+mod rewards;
+mod talismans;
 mod workbench;
 
 /// What the tooltip is for this frame: the slot's rectangle, its index and what it says.
@@ -444,7 +491,7 @@ fn lerp(a: Rgb, b: Rgb, t: f32) -> Rgb {
 }
 
 /// The pixel size of a sprite drawn `px` wide, outline included.
-/// The Profile skill icon keys and their skills, for the colour of a glyph.
+/// The skill glyph keys that have a profile skill, and their skills, for the colour of a glyph.
 const SKILL_KEYS: [(&str, Skill); 6] = [
     ("skill_general", Skill::General),
     ("skill_combat", Skill::Combat),
@@ -453,6 +500,58 @@ const SKILL_KEYS: [(&str, Skill); 6] = [
     ("skill_mining", Skill::Mining),
     ("skill_foraging", Skill::Foraging),
 ];
+
+/// The wash behind a skill tile: the glyph's own colour, so the tint matches the icon it sits behind. General gets a
+/// light cream tint (its glyph is white, so the wash must be visible on the slate), Special its gold.
+fn wash_of(key: &str) -> Option<Rgb> {
+    match key {
+        "skill_general" => Some([236, 228, 206]),
+        "skill_special" => Some(orvale_core::chat_palette::Chat::Gold.rgb()),
+        _ if glyph_for(key).is_some() => Some(glyph_hue(key)),
+        _ => None,
+    }
+}
+
+/// The pixel glyph for a key: a skill's glyph, or a Hearthbook home tile's (`glyphs::tile_code`). None for the rest.
+fn glyph_for(key: &str) -> Option<&'static orvale_core::glyphs::Glyph> {
+    orvale_core::glyphs::skill_glyph(key)
+        .or_else(|| orvale_core::glyphs::tile_code(key).map(orvale_core::glyphs::glyph))
+}
+
+/// The colour of a Hearthbook home tile's glyph (the chat colour the tile is drawn in). Chosen per tile, one colour each.
+fn home_hue(key: &str) -> Option<Rgb> {
+    use orvale_core::chat_palette::Chat;
+    Some(match key {
+        "skills" | "resume" => Chat::Red.rgb(),
+        "collections" | "quests" => Chat::Gold.rgb(),
+        "recipes" | "crafting" | "workbench" => Chat::Yellow.rgb(),
+        "level" | "pets" => Chat::Green.rgb(),
+        "calendar" | "warps" | "map" => Chat::Blue.rgb(),
+        // Your Profile wears General's glyph (E05A) in General's colour, so the two read as one thing.
+        "profile" => return Some(glyph_hue("skill_general")),
+        "storage" => Chat::Gray.rgb(),
+        "talismans" | "heirlooms" => Chat::LightPurple.rgb(),
+        "options" => Chat::White.rgb(),
+        _ => return None,
+    })
+}
+
+/// The colour of a skill glyph: its skill's chat colour (the profile tiles' colour). Enchanting, Carpentry and Special
+/// are not profile skills yet, so each gets its own chat colour.
+fn glyph_hue(key: &str) -> Rgb {
+    use orvale_core::chat_palette::Chat;
+    match key {
+        "skill_enchanting" => Chat::LightPurple.rgb(),
+        "skill_carpentry" => Chat::Blue.rgb(),
+        "skill_special" => Chat::Gold.rgb(),
+        _ => home_hue(key).unwrap_or_else(|| {
+            SKILL_KEYS
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map_or(theme::STONE, |(_, s)| profile_page::skill_hue(*s))
+        }),
+    }
+}
 
 fn sprite_size(px: f32) -> f32 {
     14.0 * px
@@ -463,18 +562,33 @@ fn sprite_size(px: f32) -> f32 {
 fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
     // The skill icons are Nate's own glyphs (14 by 14), drawn flat in the skill's colour at a whole-number scale, in
     // the same footprint as the 12 pixel sprite with its outline.
-    if let Some(g) = orvale_core::glyphs::skill_glyph(key) {
-        let skill = SKILL_KEYS.iter().find(|(k, _)| *k == key).map(|(_, s)| *s);
-        let hue = skill.map_or(theme::STONE, profile_page::skill_hue);
+    if let Some(g) = glyph_for(key) {
+        let hue = glyph_hue(key);
         let tint = if grey { [110, 108, 120] } else { hue };
         let cell = px.floor().max(1.0);
-        // Centre the glyph and its one cell drop shadow in the sprite's footprint.
-        let off = (14.0 * px - 15.0 * cell) / 2.0;
-        terrane_app::menu::sprite::draw_mono(p, g, tint, at + Vec2::splat(off), cell);
+        // Centre the glyph's ink in the sprite's footprint (the shared helper, not a per-slot offset).
+        let centre = at + Vec2::splat(sprite_size(px) / 2.0);
+        terrane_app::menu::sprite::draw_mono_centred(p, g, tint, centre, cell);
         return;
     }
     let s = profile_page::icon(key).unwrap_or_else(|| sprites::get(key));
     terrane_app::menu::sprite::draw(p, s, sprites::color, at, px, grey);
+}
+
+/// `sprite`, with a soft colour halo behind a skill glyph (the large header and category icons). The halo is centred
+/// on the glyph's ink, the same point `sprite` centres the glyph on, so the two line up. Other sprites are unchanged.
+fn sprite_lit(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
+    if !grey && orvale_core::glyphs::skill_glyph(key).is_some() {
+        let centre = at + Vec2::splat(sprite_size(px) / 2.0);
+        terrane_app::menu::sprite::draw_glow(
+            p,
+            centre,
+            sprite_size(px) * 0.62,
+            glyph_hue(key),
+            0.9,
+        );
+    }
+    sprite(p, key, at, px, grey);
 }
 
 /// The milestone star in one tint, drawn like `sprite`: the same dark outline and the same light from the top left,
@@ -541,6 +655,8 @@ struct Look {
     big: bool,
     /// A skill's accent hue: a faint tint behind the icon and a thin edge. None for slots that are not skills.
     accent: Option<Rgb>,
+    /// The rarity colour of a Collections slot's item. Drawn only while the slot is unlocked.
+    rarity: Option<Rgb>,
 }
 
 /// A raised bevelled slot: a shadow step, a gradient face, a lit top edge, a shaded foot and an edge that
@@ -563,9 +679,6 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
     );
     let edge = if let Some(c) = l.status {
         lerp(c, theme::GLOW, l.hot)
-    } else if let (true, Some(rar)) = (l.ghost && !l.locked, l.accent) {
-        // A Collections slot's edge is its item's rarity colour.
-        lerp(rar, theme::GLOW, l.hot)
     } else if l.gold {
         lerp(theme::EMBER, theme::GLOW, l.hot)
     } else {
@@ -593,14 +706,7 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
         let clip = p.with_clip_rect(band.intersect(p.clip_rect()));
         plate::fill_bevel(&clip, body, cut - 1.0, col(lerp(top, bottom, a), 1.0));
     }
-    // Lit top line and shaded foot.
-    p.line_segment(
-        [
-            Pos2::new(body.left() + cut, body.top() + 1.0),
-            Pos2::new(body.right() - cut, body.top() + 1.0),
-        ],
-        Stroke::new(1.0_f32, col(theme::FIRST_LIGHT, 0.35)),
-    );
+    // Shaded foot. The gradient runs right up to the outer bevel: no separate top line, which read as a flat strip.
     p.line_segment(
         [
             Pos2::new(body.left() + cut, body.bottom() - 1.5),
@@ -619,7 +725,17 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
             col(theme::EMBER, 1.0),
         );
     }
-    if let Some(a) = l.accent {
+    if let Some(rar) = l.rarity.filter(|_| l.ghost && !l.locked) {
+        // A Collections slot shows its item's rarity once it is unlocked, in the same look as the Pack's slots.
+        terrane_app::hud::hotbar::paint_rarity(
+            p,
+            face,
+            cut,
+            rar,
+            1.0,
+            terrane_app::hud::hotbar::RARITY_LOOK,
+        );
+    } else if let Some(a) = l.accent {
         // The skill's hue: a faint wash behind the icon, and a thin inset edge in the same hue.
         // The wash follows the slot's bevel, so its corners are cut like the slot's own.
         plate::fill_bevel(p, face.shrink(1.5), cut - 1.0, col(a, 0.12 + 0.08 * l.hot));
@@ -706,7 +822,10 @@ fn slot(
             ..look_
         },
     );
-    let has_small = (!small.is_empty() || pips.is_some()) && look_.badge.is_none();
+    // A skill glyph tile is icon only: its name and level sit in the caption under it, so the icon is centred in the
+    // tile with no text or pips inside.
+    let glyph = glyph_for(key).is_some();
+    let has_small = !glyph && (!small.is_empty() || pips.is_some()) && look_.badge.is_none();
     let s = sprite_size(PX);
     let top = if has_small {
         face.top() + 2.0
@@ -759,7 +878,7 @@ fn slot(
             col(theme::SHADE, 1.0),
         );
         p.text(at, Align2::RIGHT_BOTTOM, &text, font, ink);
-    } else if let Some(n) = pips {
+    } else if let Some(n) = pips.filter(|_| !glyph) {
         let y = face.bottom() - 6.0;
         for i in 0..5 {
             let r = Rect::from_center_size(
@@ -778,7 +897,7 @@ fn slot(
                 );
             }
         }
-    } else if !small.is_empty() {
+    } else if !small.is_empty() && !glyph {
         // The tag shrinks to fit the slot.
         let size = 10.5;
         let w = plate::measure(p, small, body_font(size));
@@ -1093,7 +1212,7 @@ fn head(
         },
     );
     let s = sprite_size(px);
-    sprite(
+    sprite_lit(
         &icon_p,
         key,
         face.center() - Vec2::splat(s / 2.0),
@@ -1214,10 +1333,11 @@ fn main_layout(inner: Rect) -> (Rect, Vec<Rect>) {
         if r == MAIN_ROWS.len() - 1 {
             y += BLANK_H;
         }
-        let first = (cols - n) / 2;
+        // A row centres on the middle column; an even row sits half a column over, so it centres too.
+        let first = (cols - n) as f32 / 2.0;
         for c in 0..n {
             cells.push(Rect::from_min_size(
-                Pos2::new(col_x(first + c), y),
+                Pos2::new(inner.left() + (first + c as f32) * pitch, y),
                 Vec2::splat(S),
             ));
         }
@@ -1397,6 +1517,8 @@ fn main_view(
             }
             if resp.clicked() {
                 match e {
+                    // The Map tile has no page: it shuts the Pack and opens the world map.
+                    Entry::Tile(Tile::Map) => nav.act = Some(BookAct::Map),
                     Entry::Tile(t) => nav.to = Some(BookPage::Tile(t)),
                     Entry::Options => nav.act = Some(BookAct::Options),
                     Entry::Resume => nav.act = Some(BookAct::Close),
@@ -1456,7 +1578,7 @@ fn tile_spec(tile: Tile, profile: &Profile) -> PageSpec {
         spread: tile == Tile::Skills,
         rows: match tile {
             Tile::Skills => Some(vec![HubSkill::ALL.len()]),
-            Tile::Collections => Some(vec![Cat::TOP_ROW, Cat::ALL.len() - Cat::TOP_ROW]),
+            Tile::Collections => Some(vec![Cat::ALL.len()]),
             Tile::Recipes => Some(vec![4, 3]),
             _ => None,
         },
@@ -1745,10 +1867,14 @@ fn page_view(
                 ghost: s.ghost,
                 badge: s.badge,
                 status: s.status,
-                accent: collection_rarity(s)
-                    .filter(|_| s.opens_material.is_some())
-                    .map(|r| r.colour())
-                    .or_else(|| accent::of_sprite(s.sprite)),
+                // Common shows nothing, as on the hotbar and bag: a grey glow read like a progress bar.
+                rarity: collection_rarity(s)
+                    .filter(|r| {
+                        s.opens_material.is_some()
+                            && *r != orvale_core::gameplay::rarity::Rarity::Common
+                    })
+                    .map(|r| r.colour()),
+                accent: wash_of(s.sprite),
                 ..Look::default()
             };
             let (resp, on) = slot(
@@ -1789,9 +1915,15 @@ fn page_view(
                     dim,
                 );
             }
-            if resp.clicked() && (!s.locked || s.opens_material.is_some()) {
+            if resp.clicked()
+                && (!s.locked || s.opens_material.is_some() || s.opens_milestone.is_some())
+            {
                 if let Some(skill) = s.opens {
                     nav.to = Some(BookPage::Track(skill, 0));
+                } else if let Some((key, i)) = s.opens_milestone {
+                    nav.to = Some(BookPage::Reward(orvale_core::hub::rewards::Of::Milestone(
+                        key, i,
+                    )));
                 } else if let Some(key) = s.opens_material {
                     nav.to = Some(BookPage::Material(key));
                 } else if let Some(cat) = s.opens_category {
@@ -1854,7 +1986,7 @@ fn track_view(
     tips: &mut Tips,
 ) {
     let key = skill.sprite();
-    let lv = skills::level(&profile.buttons, skill);
+    let lv = skills::level(profile, skill);
     let h = head(
         ui,
         inner,
@@ -1867,10 +1999,10 @@ fn track_view(
         ],
         key,
         rp,
-        accent::of_sprite(key),
+        wash_of(key),
     );
     if h.icon_on {
-        if let Some(s) = skills::overview(&profile.buttons)
+        if let Some(s) = skills::overview(profile)
             .into_iter()
             .find(|s| s.opens == Some(skill))
         {
@@ -1888,7 +2020,7 @@ fn track_view(
     let row_w = COLS as f32 * S + (COLS as f32 - 1.0) * GAP;
     let x0 = inner.center().x - row_w / 2.0;
     let top = inner.top() + HEAD_H + HEAD_GAP + 4.0;
-    let track = skills::track(&profile.buttons, skill);
+    let track = skills::track(profile, skill);
     let cells: Vec<Rect> = (0..range.len())
         .map(|i| {
             let (r, c) = (i / COLS, i % COLS);
@@ -2034,13 +2166,19 @@ fn track_view(
                         None => format!("Another step in {}.", skill.name()),
                     },
                     lines: l.lines.clone(),
-                    hint: "".into(),
+                    hint: "Click to see its rewards".into(),
                     accent: Some(state_c),
                     item: None,
                     bar: None,
                     rewards: Vec::new(),
                 },
             ));
+        }
+        if resp.clicked() {
+            nav.to = Some(BookPage::Reward(orvale_core::hub::rewards::Of::Level(
+                skill,
+                l.level as u8,
+            )));
         }
     }
     let other = 1 - half;
@@ -2074,7 +2212,10 @@ impl Book {
         let hub_key = hud.hub_key.clone();
         // A right-click on a recipe in the crafting window turns the book to that item's page.
         if let Some(key) = hud.book_jump.take() {
-            if let Some(key) = orvale_core::hub::viewer::resolve(key) {
+            if key == terrane_app::hud::BENCH_JUMP {
+                // The crafting table: the book opens on its Workbench page.
+                self.go(BookPage::Tile(Tile::Crafting));
+            } else if let Some(key) = orvale_core::hub::viewer::resolve(key) {
                 self.go(BookPage::Item(key));
             }
         }
@@ -2156,11 +2297,23 @@ impl Book {
                     BookPage::Attrs(skill) => {
                         profile::attrs_view(ui, inner, book, profile, skill, rp, &mut nav);
                     }
+                    BookPage::Misc => {
+                        profile::misc_view(ui, inner, book, profile, rp, &mut nav);
+                    }
                     BookPage::Tile(Tile::Crafting) => {
                         workbench::view(ui, inner, book, hud, profile, rp, &mut nav, &mut tips)
                     }
                     BookPage::Tile(Tile::Calendar) => {
                         calendar::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Tile(Tile::Quests) => {
+                        quests::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Tile(Tile::Pets) => {
+                        companions::view(ui, inner, book, hud, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Tile(Tile::Talismans) => {
+                        talismans::view(ui, inner, book, hud, profile, rp, &mut nav, &mut tips)
                     }
                     BookPage::Tile(Tile::Recipes) => {
                         typing = viewer::home(
@@ -2191,6 +2344,9 @@ impl Book {
                         }
                         None => nav.to = Some(BookPage::Main),
                     },
+                    BookPage::Reward(of) => {
+                        rewards::view(ui, inner, book, profile, of, rp, &mut nav, &mut tips)
+                    }
                     BookPage::Category(t, c) => {
                         let spec = category_spec(t, c, profile);
                         let view = hub::category_page(t, c, profile);
@@ -2264,7 +2420,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             26.0 + 22.0 * t.rewards.len() as f32
         }
         + t.bar.as_ref().map_or(0.0, |(l, h, n)| {
-            crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n))
+            crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n, &t.hint))
         })
         + if t.hint.is_empty() || t.bar.is_some() {
             10.0
@@ -2424,12 +2580,29 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             p.galley(at, g, Color32::WHITE);
         } else {
             let gold = v.starts_with(|c: char| c.is_ascii_digit() || c == '+');
+            // A long value (a skill's "The Combat button by the plaza") shrinks to the room the key label leaves, so
+            // it never runs over the key on the same row. It shrinks by at most 30%.
+            let size = terrane_app::menu::tooltip::LINE_SIZE;
+            let key_w = lay
+                .layout_no_wrap(k_.clone(), body_font(size), col(theme::MUTED, 1.0))
+                .size()
+                .x;
+            let room = (full.right() - 22.0) - (x0 + key_w + 14.0);
+            let val_w = lay
+                .layout_no_wrap(v.clone(), body_font(size), col(theme::CREAM, 1.0))
+                .size()
+                .x;
+            let size = if room > 0.0 && val_w > room {
+                (size * room / val_w).max(size * 0.7)
+            } else {
+                size
+            };
             plate::text(
                 &p,
                 Pos2::new(full.right() - 22.0, cy + 13.0),
                 Align2::RIGHT_CENTER,
                 v,
-                body_font(terrane_app::menu::tooltip::LINE_SIZE),
+                body_font(size),
                 if gold { theme::EMBER } else { theme::CREAM },
                 a,
             );
@@ -2453,7 +2626,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             a,
         );
         cy += 26.0;
-        let dark_plus = Color32::from_rgb(85, 85, 85);
+        let dark_plus = DARK_PLUS;
         for r in &t.rewards {
             match r {
                 SlotReward::Stat { stat, name, amount } => {
@@ -2503,7 +2676,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         }
     }
     if let Some((label, have, need)) = &t.bar {
-        let bar = collection_bar(label, *have, *need);
+        let bar = collection_bar(label, *have, *need, &t.hint);
         let id = Id::unique(("collection_bar", &t.name));
         cy += crate::hud_tip_bar::tip_progress(
             &p,
@@ -2581,13 +2754,20 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
                         ..Look::default()
                     },
                 );
+                // A darker well behind the glyph, so the colour sits on a calm ground.
+                plate::fill_bevel(
+                    p,
+                    face.shrink(6.0),
+                    3.0,
+                    Color32::from_rgba_unmultiplied(22, 26, 44, 128),
+                );
                 match act {
-                    HudAct::Hub => icons::flame(p, face.center(), 3.0),
-                    HudAct::Pack => icons::bag(p, face.center(), 3.0),
-                    HudAct::Pause => hud_pause_icon(p, face.center()),
-                    HudAct::Map => hud_map_icon(p, face.center()),
+                    HudAct::Hub => hud_glyph(p, face.center(), "E05C"),
+                    HudAct::Pack => hud_glyph(p, face.center(), "E05E"),
+                    HudAct::Pause => hud_glyph(p, face.center(), "E05F"),
+                    HudAct::Map => hud_glyph(p, face.center(), "E05D"),
                 }
-                plate::key_badge(
+                plate::key_cap(
                     p,
                     Pos2::new(rect.center().x, rect.bottom() + DROP_BIG + 14.0),
                     key,
@@ -2601,46 +2781,11 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
     clicked
 }
 
-/// The world map's icon: a map folded in three panels, the middle one in shade, with a small cairn mark on it.
-fn hud_map_icon(p: &Painter, at: Pos2) {
-    let (w, h, dip) = (9.0_f32, 18.0_f32, 2.5_f32);
-    let left = at.x - 1.5 * w;
-    for i in 0..3 {
-        let x = left + i as f32 * w;
-        // Panels alternate high and low at their outer edges, as a folded sheet does.
-        let (a, b) = if i % 2 == 0 { (0.0, dip) } else { (dip, 0.0) };
-        let pts = vec![
-            Pos2::new(x, at.y - h / 2.0 + a),
-            Pos2::new(x + w, at.y - h / 2.0 + b),
-            Pos2::new(x + w, at.y + h / 2.0 + b),
-            Pos2::new(x, at.y + h / 2.0 + a),
-        ];
-        let fill = if i == 1 {
-            theme::EMBER_PRESSED
-        } else {
-            theme::EMBER_SOFT
-        };
-        p.add(egui::Shape::convex_polygon(
-            pts,
-            col(fill, 1.0),
-            egui::Stroke::NONE,
-        ));
-    }
-    // A cairn of three stones on the middle panel.
-    for (dy, r) in [(3.0_f32, 2.6_f32), (-1.2, 2.0), (-4.6, 1.4)] {
-        p.circle_filled(at + Vec2::new(0.0, dy), r, col(theme::CREAM, 1.0));
-    }
-}
-
-/// The pause menu's icon: two bars, as on a media key.
-fn hud_pause_icon(p: &Painter, at: Pos2) {
-    for dx in [-4.0_f32, 4.0] {
-        p.rect_filled(
-            Rect::from_center_size(at + Vec2::new(dx, 0.0), Vec2::new(4.0, 16.0)),
-            0.0,
-            col(theme::CREAM, 1.0),
-        );
-    }
+/// A HUD button's glyph: in the colour of what it opens (`glyphs::face_hue`), two points a cell (28 across, a bit over
+/// half of the 52 point plate), centred on `at`.
+fn hud_glyph(p: &Painter, at: Pos2, code: &str) {
+    let hue = orvale_core::glyphs::face_hue(code);
+    terrane_app::menu::sprite::draw_mono_centred(p, orvale_core::glyphs::glyph(code), hue, at, 2.0);
 }
 
 #[cfg(test)]
@@ -2747,6 +2892,10 @@ mod tests {
                 }
                 let act = run(&ctx, &mut book, frame, Some(at), true);
                 match entry {
+                    Entry::Tile(Tile::Map) => {
+                        assert_eq!(act, BookAct::Map, "{height}: the Map tile opens the map");
+                        assert_eq!(book.page, BookPage::Main);
+                    }
                     Entry::Tile(t) => {
                         assert_eq!(book.page, BookPage::Tile(*t), "{height}: slot {i}");
                         assert!(book.back(), "Esc on a page steps back");
@@ -2937,6 +3086,80 @@ mod tests {
         assert_eq!(*book.viewer.query.borrow(), "oak axe");
     }
 
+    /// Clicks across the page on a grid of points until the book leaves `from`; returns where it went.
+    fn click_until_it_leaves(from: BookPage) -> Option<BookPage> {
+        let frame = room(256.0);
+        let inner = inner_of(frame);
+        let ctx = new_ctx();
+        let mut y = inner.top() + 40.0;
+        while y < inner.bottom() - 50.0 {
+            let mut x = inner.left() + 8.0;
+            while x < inner.right() {
+                let mut book = Book {
+                    page: from,
+                    ..Default::default()
+                };
+                let at = Pos2::new(x, y);
+                for _ in 0..3 {
+                    run(&ctx, &mut book, frame, Some(at), false);
+                }
+                run(&ctx, &mut book, frame, Some(at), true);
+                if book.page != from {
+                    return Some(book.page);
+                }
+                x += 14.0;
+            }
+            y += 14.0;
+        }
+        None
+    }
+
+    #[test]
+    fn a_milestone_and_a_level_open_their_reward_pages_and_back_returns() {
+        use orvale_core::hub::rewards::Of;
+        let to = click_until_it_leaves(BookPage::Material("cobble"));
+        assert!(
+            matches!(to, Some(BookPage::Reward(Of::Milestone("cobble", _)))),
+            "{to:?}"
+        );
+        let to = click_until_it_leaves(BookPage::Track(HubSkill::Mining, 1));
+        let Some(BookPage::Reward(of @ Of::Level(HubSkill::Mining, n))) = to else {
+            panic!("{to:?}");
+        };
+        assert!(n > 25, "the second half's levels: {n}");
+        let mut book = Book {
+            page: BookPage::Reward(of),
+            ..Default::default()
+        };
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Track(HubSkill::Mining, 1));
+        book.page = BookPage::Reward(Of::Milestone("cobble", 2));
+        // A recipe opened from the reward page steps back to it, then to the material.
+        book.go(BookPage::Item("orvale:slate_boots"));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Reward(Of::Milestone("cobble", 2)));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Material("cobble"));
+    }
+
+    #[test]
+    fn capture_names_pick_reward_pages() {
+        use orvale_core::hub::rewards::Of;
+        assert_eq!(
+            page_named("reward_coal_3"),
+            BookPage::Reward(Of::Milestone("orvale:coal", 2))
+        );
+        assert_eq!(
+            page_named("reward_cobble_1"),
+            BookPage::Reward(Of::Milestone("cobble", 0))
+        );
+        assert_eq!(
+            page_named("reward_level_farming_5"),
+            BookPage::Reward(Of::Level(HubSkill::Farming, 5))
+        );
+        assert_eq!(page_named("reward_nothing_2"), BookPage::Main);
+    }
+
     #[test]
     fn a_category_goes_back_to_its_grid_then_the_main_page() {
         let mut book = Book::default();
@@ -2947,6 +3170,7 @@ mod tests {
         assert_eq!(book.page, BookPage::Main);
     }
 
+    #[test]
     fn a_track_goes_back_to_skills_then_the_main_page_then_nowhere() {
         let mut book = Book::default();
         book.page = BookPage::Track(HubSkill::Mining, 0);
@@ -2977,6 +3201,7 @@ mod tests {
         assert_eq!(page_named(""), BookPage::Main);
         assert_eq!(page_named("skills"), BookPage::Tile(Tile::Skills));
         assert_eq!(page_named("attrs_combat"), BookPage::Attrs(Skill::Combat));
+        assert_eq!(page_named("attrs_misc"), BookPage::Misc);
         assert_eq!(page_named("attrs_nope"), BookPage::Main);
         assert_eq!(
             page_named("track_mining_2"),

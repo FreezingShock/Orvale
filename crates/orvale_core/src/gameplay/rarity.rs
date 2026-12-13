@@ -20,6 +20,17 @@ pub enum Rarity {
     Divine,
 }
 
+/// Every rarity, lowest first.
+pub const ALL: [Rarity; 7] = [
+    Rarity::Common,
+    Rarity::Uncommon,
+    Rarity::Rare,
+    Rarity::Epic,
+    Rarity::Legendary,
+    Rarity::Mythic,
+    Rarity::Divine,
+];
+
 impl Rarity {
     pub const fn name(self) -> &'static str {
         match self {
@@ -52,6 +63,8 @@ pub const MATERIAL_RARITY: &[(&str, Rarity)] = &[
     ("orvale:sap", Rarity::Common),
     ("orvale:stick", Rarity::Common),
     ("orvale:bucket", Rarity::Common),
+    ("orvale:shears", Rarity::Common),
+    ("orvale:arrow", Rarity::Common),
     ("orvale:water_bucket", Rarity::Common),
     ("orvale:wheat_seeds", Rarity::Common),
     ("orvale:fertilizer", Rarity::Common),
@@ -64,11 +77,18 @@ pub const MATERIAL_RARITY: &[(&str, Rarity)] = &[
     ("orvale:gold_ingot", Rarity::Uncommon),
     ("orvale:lapis_lazuli", Rarity::Uncommon),
     ("orvale:redspark_dust", Rarity::Uncommon),
+    ("orvale:xp_bottle", Rarity::Rare),
     ("orvale:diamond", Rarity::Epic),
     ("orvale:emerald", Rarity::Epic),
     ("orvale:honeycomb", Rarity::Uncommon),
     ("orvale:pearl", Rarity::Rare),
     ("orvale:wool", Rarity::Common),
+    ("orvale:hide", Rarity::Common),
+    ("orvale:antler", Rarity::Uncommon),
+    ("orvale:raw_venison", Rarity::Common),
+    ("orvale:raw_rabbit", Rarity::Common),
+    ("orvale:cooked_venison", Rarity::Uncommon),
+    ("orvale:cooked_rabbit", Rarity::Uncommon),
     ("orvale:ember", Rarity::Epic),
     ("orvale:sunbrass_ingot", Rarity::Rare),
     ("orvale:azure_steel_ingot", Rarity::Epic),
@@ -95,6 +115,25 @@ pub fn of(stack: &Stack) -> Rarity {
 
 /// The rarity of one piece of gear: its tier, plus one step when it has a prefix.
 pub fn of_gear(gear: &Gear) -> Rarity {
+    // A talisman has its own rarity; a reforge prefix lifts it one step, as it does other gear.
+    if let Some(t) = super::talisman::of(gear.item) {
+        let steps = t.rarity as usize + usize::from(gear.prefix.is_some());
+        return ALL[steps.min(6)];
+    }
+    if let Some(c) = super::companion::of(gear.item) {
+        return c.rarity;
+    }
+    // An enchanted book is as rare as its best enchant: how far its level is toward that enchant's peak.
+    if super::book::is_book(gear) {
+        return gear
+            .enchants
+            .iter()
+            .filter_map(|e| {
+                super::enchant::def(e.key).map(|d| super::enchant::level_rarity(d, e.level))
+            })
+            .max()
+            .unwrap_or(Rarity::Common);
+    }
     let tier = gear.def().map_or(1, |d| d.tier.max(1));
     let steps = usize::from(tier - 1) + usize::from(gear.prefix.is_some());
     [

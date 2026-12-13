@@ -87,6 +87,13 @@ pub fn text(attr: Attribute, level: u32) -> String {
     }
 }
 
+/// The Misc tile's colour: Speed, Magic Find and the Wisdom rows share it (Nate, 11 Dec: Wisdom is dark aqua, so the tile
+/// takes light purple to stay apart from it).
+pub fn misc_hue() -> Rgb {
+    use crate::chat_palette::Chat;
+    Chat::LightPurple.rgb()
+}
+
 /// The skill's level from the profile, the number a slot's header shows.
 pub fn level(profile: &Profile, skill: Skill) -> u32 {
     profile.buttons.skill_level(skill)
@@ -108,6 +115,23 @@ pub const ICONS: &[(&str, Sprite)] = &[
             "..ssdddddd..",
             "..dddddddd..",
             "............",
+            "............",
+        ],
+    ),
+    (
+        "skill_misc",
+        [
+            "............",
+            ".....GG.....",
+            ".....GG.....",
+            ".....cc.....",
+            ".....cc.....",
+            ".GGccSSccGG.",
+            ".GGccSSccGG.",
+            ".....cc.....",
+            ".....cc.....",
+            ".....GG.....",
+            ".....GG.....",
             "............",
         ],
     ),

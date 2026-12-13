@@ -11,6 +11,14 @@ use std::time::Instant;
 use terrane_ui::glass::Panel;
 
 impl Gpu {
+    /// Writes an in-pass GPU timestamp into the main pass (see `gpu_time::GpuTimer::stamp`). Does nothing when the
+    /// timer is off.
+    fn stamp_main(&self, pass: &mut wgpu::RenderPass<'_>, split: u32) {
+        if let Some(t) = self.timer.as_ref() {
+            t.stamp(pass, split);
+        }
+    }
+
     /// `key` and `light` come from `shadow_matrix`. The sun's depth map is drawn only when the
     /// snapped box moved or a shadow caster changed; otherwise last frame's map is still valid.
     /// Returns the triangle count, or None when no frame could be acquired. With `shot`, the frame
@@ -51,9 +59,15 @@ impl Gpu {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         if redraw_shadow {
             self.shadow_key = Some(key);
+            self.shadow_light = Some(light);
             self.shadow_dirty = false;
             // Pass 1: depth from the sun. Only the two finest levels cast shadows, and only those
             // inside the sun's box are drawn.
+            let timing = self
+                .timer
+                .as_ref()
+                .filter(|t| t.armed())
+                .map(|t| t.render(gpu_time::SHADOW));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shadow"),
                 color_attachments: &[],
@@ -66,7 +80,7 @@ impl Gpu {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: timing,
                 occlusion_query_set: None,
             });
             pass.set_pipeline(&self.shadow_pipeline);
@@ -76,7 +90,7 @@ impl Gpu {
                     continue;
                 }
                 pass.set_vertex_buffer(0, self.pool.pages[e.page].vertices.slice(..));
-                pass.draw(e.first..e.first + e.ranges.shadow, 0..1);
+                self.pool.draw_shadow(&mut pass, e);
             }
         }
         lap.end(crate::frame_stats::SHADOW);
@@ -89,7 +103,7 @@ impl Gpu {
         self.pool.write_order(&self.queue, eye);
         let mut calls = 0;
         if let Some(c) = self.culler.as_mut() {
-            c.write_params(&self.queue, frustum);
+            c.write_params(&self.queue, frustum, eye);
             let timing = self
                 .timer
                 .as_ref()
@@ -133,6 +147,7 @@ impl Gpu {
                 Some(_) => self.pool.draw_indirect(&mut pass, OPAQUE),
                 None => self.pool.draw_visible(&mut pass, cpu_frustum, OPAQUE, eye),
             };
+            self.stamp_main(&mut pass, gpu_time::SPLIT_TERRAIN);
             // Leaves after the opaque world, so the holes' early depth tests have something to reject against.
             // Diagnostic: `TERRANE_LEAVES=off` skips this pass, to find which pass owns a seam. Read once.
             static LEAVES_OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -141,10 +156,14 @@ impl Gpu {
             if !leaves_off {
                 pass.set_pipeline(&self.leaf_pipeline);
                 calls += match self.culler {
-                    Some(_) => self.pool.draw_indirect(&mut pass, LEAVES),
+                    Some(_) => {
+                        self.pool.draw_indirect(&mut pass, LEAVES)
+                            + self.pool.draw_plain_leaves(&mut pass, eye)
+                    }
                     None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES, eye),
                 };
             }
+            self.stamp_main(&mut pass, gpu_time::SPLIT_LEAVES);
             // Ground plants after the leaves. Their pipeline sets its own bind group, and this pass ends here.
             self.props.write_globals(&self.queue, bytemuck::bytes_of(g));
             self.props.draw(
@@ -162,6 +181,12 @@ impl Gpu {
                 crate::render::SEA_PROP_LOD,
                 &self.shadow_bind,
             );
+            // Solid figures before the water, so one wading or swimming is seen through the water like the bed
+            // (actor.rs `draw_solid`). Their see-through parts draw after the water.
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
+            self.actors.draw_solid(&mut pass);
+            self.stamp_main(&mut pass, gpu_time::SPLIT_PROPS);
             // The sky last, behind everything: its depth test keeps it to the pixels the world left empty.
             // With TERRANE_SKY_HALF the sky is drawn after this pass instead (sky_half.rs).
             if self.sky_half.is_none() {
@@ -176,13 +201,57 @@ impl Gpu {
             sky.draw_composite(&mut encoder, &view, &self.bind);
         }
         lap.end(crate::frame_stats::WORLD_DRAW);
-        // Water comes last so it blends over all the opaque world.
-        {
+        // Water comes last so it lies over all the opaque world. On the high path the surface composites itself over
+        // a copy of the frame taken here, and reads the depth buffer, which its pass holds read-only (water.rs).
+        let water_frustum = (self.cull_mode != gpu_cull::Mode::Off).then_some(frustum);
+        let under = g.cam[3] > 0.5;
+        let water_on = {
+            let gate = |p| self.pool.chunk_gate(p);
+            self.water.any_visible(water_frustum, &gate)
+        };
+        self.water
+            .write_params(&self.queue, self.clock, g.view_proj);
+        if water_on {
+            self.water.copy_scene(&mut encoder, &frame.texture);
+        }
+        if water_on || self.water.any_glass() {
             let timing = self
                 .timer
                 .as_ref()
                 .filter(|t| t.armed())
                 .map(|t| t.render(gpu_time::WATER));
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("water"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                multiview_mask: None,
+                // Read-only depth: the surface tests against it and reads it as a texture in the same pass.
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth,
+                    depth_ops: None,
+                    stencil_ops: None,
+                }),
+                timestamp_writes: timing,
+                occlusion_query_set: None,
+            });
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
+            let gate = |p| self.pool.chunk_gate(p);
+            self.water.draw(&mut pass, eye, water_frustum, &gate);
+        }
+        {
+            let timing = self
+                .timer
+                .as_ref()
+                .filter(|t| t.armed())
+                .map(|t| t.render(gpu_time::ACTORS));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main 2"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -208,19 +277,15 @@ impl Gpu {
             });
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
-            self.water.draw(
-                &self.queue,
-                &mut pass,
-                self.clock,
-                [g.cam[0], g.cam[1], g.cam[2]],
-                &|p| self.pool.chunk_gate(p),
-            );
             // Figures and particles after the water, then falling snow, then the HUD's flat shapes on top.
             self.actors.draw(&mut pass);
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
-            pass.set_pipeline(&self.snow_pipeline);
-            pass.draw(0..3, 0..1);
+            // Rain and snow: one quad per column of the rain grid (rain.wgsl). Skipped when nothing falls.
+            if self.weather_falling {
+                pass.set_pipeline(&self.snow_pipeline);
+                pass.draw(0..6, 0..crate::rain_grid::COLUMNS);
+            }
             if self.outline_count > 0 {
                 // The dark halo first, then the cream line over it. Both are quads (see `build_outline`).
                 pass.set_vertex_buffer(0, self.outline_buf.slice(..));
@@ -237,20 +302,32 @@ impl Gpu {
         }
         lap.end(crate::frame_stats::WATER);
         // Screen-space god rays over the water (godrays.rs). The pass reads the depth buffer and has none of its own,
-        // so it runs after the water and before the hand and the HUD. cam[3] is 1 while the eye is under the water.
-        self.godrays.run(
-            &self.queue,
-            &mut encoder,
-            &view,
-            &self.bind,
-            g.view_proj,
-            [g.sky_sun[0], g.sky_sun[1], g.sky_sun[2]],
-            g.cam[3] > 0.5,
-            g.sky_time[2],
-        );
+        // so it runs after the water and before the hand and the HUD.
+        // Under the water the sky rays give way to the water's own light shafts (water.rs `draw_shafts`).
+        if !under {
+            self.godrays.run(
+                &self.queue,
+                &mut encoder,
+                &view,
+                &self.bind,
+                g.view_proj,
+                [g.sky_sun[0], g.sky_sun[1], g.sky_sun[2]],
+                g.sky_time[2],
+            );
+        }
+        self.water
+            .draw_shafts(&mut encoder, &view, &self.bind, &self.shadow_bind, under);
+        // The waterline split and the wet lens, over everything in the world (water.rs `draw_lens`).
+        self.water
+            .draw_lens(&mut encoder, &view, &self.bind, &self.shadow_bind);
         // The first-person hand: its own pass, with the depth cleared, so it draws over the finished world and never
         // clips into a wall. It is lit and fogged like the world (same globals and shadow map).
         if self.actors.has_hand() {
+            let timing = self
+                .timer
+                .as_ref()
+                .filter(|t| t.armed())
+                .map(|t| t.render(gpu_time::HAND));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("hand"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -271,7 +348,7 @@ impl Gpu {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: timing,
                 occlusion_query_set: None,
             });
             pass.set_bind_group(0, &self.bind, &[]);
@@ -281,6 +358,11 @@ impl Gpu {
         // The flat screen shapes (the sprint bar, the crosshair, the item title's plate): after the hand, so the HUD
         // draws over it. Same attachments, with the depth kept.
         if self.actors.has_screen() {
+            let timing = self
+                .timer
+                .as_ref()
+                .filter(|t| t.armed())
+                .map(|t| t.render(gpu_time::SCREEN));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("screen"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -301,7 +383,7 @@ impl Gpu {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: timing,
                 occlusion_query_set: None,
             });
             pass.set_bind_group(0, &self.bind, &[]);
@@ -312,13 +394,14 @@ impl Gpu {
             t.resolve(&mut encoder);
         }
         self.calls = calls;
-        let triangles = self
-            .pool
-            .triangles(if self.cull_mode == gpu_cull::Mode::Off {
+        let triangles = self.pool.triangles(
+            if self.cull_mode == gpu_cull::Mode::Off {
                 None
             } else {
                 Some(&frustum)
-            });
+            },
+            [g.cam[0], g.cam[1], g.cam[2]],
+        );
         // The under layer (the hotbar while the Pack is open) is drawn before the glass, so the glass blurs it
         // with the world. Its command buffers go to the queue ahead of the encoder, like the UI's.
         let under_t = Instant::now();

@@ -483,13 +483,19 @@ const BLOCK_NAMES: &[(&str, &str)] = &[("grass_tuft", "Grass")];
 
 /// A block's display name: its entry in `BLOCK_NAMES`, else its key with each word in Title Case.
 fn block_name(key: &str) -> String {
+    // A stair's facing, a slab's half, a chest's lid: one name for the family (`variants`).
+    let family = crate::variants::family_key(key);
+    let key = family.as_str();
     if let Some((_, name)) = BLOCK_NAMES.iter().find(|(k, _)| *k == key) {
         return name.to_string();
     }
-    // A door shape (`oak_door_3`) reads as its door.
+    // A door or bed shape (`oak_door_3`, `red_bed_5`) reads as its item.
     let key = key
         .rsplit_once('_')
-        .filter(|(head, n)| head.ends_with("_door") && n.chars().all(|c| c.is_ascii_digit()))
+        .filter(|(head, n)| {
+            (head.ends_with("_door") || head.ends_with("_bed"))
+                && n.chars().all(|c| c.is_ascii_digit())
+        })
         .map_or(key, |(head, _)| head);
     key.split('_')
         .filter(|w| !w.is_empty())

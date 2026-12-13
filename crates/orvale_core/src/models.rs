@@ -88,12 +88,12 @@ pub const fn lantern_id(attach: Attach) -> BlockId {
 /// Voxels under construction: later writes replace earlier ones. A write outside the grid panics, so a mistake shows
 /// in the tests and is not clipped.
 #[derive(Default)]
-struct Canvas {
+pub(crate) struct Canvas {
     cells: BTreeMap<(u8, u8, u8), Rgb>,
 }
 
 impl Canvas {
-    fn set(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
+    pub(crate) fn set(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
         for v in [x, y, z] {
             assert!((0..G).contains(&v), "voxel outside grid: {x},{y},{z}");
         }
@@ -101,7 +101,7 @@ impl Canvas {
     }
 
     /// An inclusive box.
-    fn fill(&mut self, x: (i32, i32), y: (i32, i32), z: (i32, i32), c: Rgb) {
+    pub(crate) fn fill(&mut self, x: (i32, i32), y: (i32, i32), z: (i32, i32), c: Rgb) {
         for yy in y.0..=y.1 {
             for zz in z.0..=z.1 {
                 for xx in x.0..=x.1 {
@@ -114,7 +114,7 @@ impl Canvas {
     /// The same model turned about the cell's vertical axis, so one wall lantern serves every direction. The model
     /// is drawn with its wall at the low-z edge (north); `quarter` turns carry that edge to east (1), south (2) or
     /// west (3).
-    fn turned(&self, quarter: u8) -> Canvas {
+    pub(crate) fn turned(&self, quarter: u8) -> Canvas {
         let mut out = Canvas::default();
         for (&(x, y, z), &c) in &self.cells {
             let (x, z) = (x as i32, z as i32);
@@ -130,7 +130,7 @@ impl Canvas {
         out
     }
 
-    fn done(self) -> Vec<Voxel> {
+    pub(crate) fn done(self) -> Vec<Voxel> {
         self.cells
             .into_iter()
             .map(|((x, y, z), rgb)| Voxel { x, y, z, rgb })
@@ -228,8 +228,98 @@ pub fn voxels_of(sprite: &str) -> Option<Vec<Voxel>> {
         "model_lantern_wall_e" => wall_north().turned(1).done(),
         "model_lantern_wall_s" => wall_north().turned(2).done(),
         "model_lantern_wall_w" => wall_north().turned(3).done(),
+        "model_anvil_x" => anvil().done(),
+        "model_anvil_z" => anvil().turned(1).done(),
+        "model_enchanting_table" => crate::enchant_table::table().done(),
+        _ if sprite.starts_with("model_chest") => {
+            let (_, i) = CHEST
+                .iter()
+                .zip(0usize..)
+                .find(|((_, sp), _)| *sp == sprite)?;
+            let (q, open) = ((i % 4) as u8, i >= 4);
+            let c = if open {
+                crate::chest_model::open_body()
+            } else {
+                crate::chest_model::closed()
+            };
+            c.turned(q).done()
+        }
         _ => return None,
     })
+}
+
+/// The anvil, long axis along x: a stepped foot, a narrow waist, a wide face and a tapering horn on the low-x end.
+fn anvil() -> Canvas {
+    const BODY: Rgb = [0x4A, 0x50, 0x6E];
+    const BODY_D: Rgb = [0x36, 0x3B, 0x58];
+    const FACE: Rgb = [0x8C, 0x94, 0xB8];
+    const EDGE: Rgb = [0x66, 0x6E, 0x92];
+    let mut c = Canvas::default();
+    c.fill((2, 13), (0, 2), (3, 12), BODY_D);
+    c.fill((2, 13), (2, 2), (3, 12), BODY);
+    c.fill((4, 11), (3, 4), (5, 10), BODY);
+    c.fill((5, 10), (5, 9), (5, 10), BODY_D);
+    c.fill((4, 11), (10, 10), (4, 11), BODY);
+    // The face: full width over the waist, the horn narrowing toward x = 0.
+    c.fill((4, 15), (11, 15), (3, 12), BODY);
+    c.fill((2, 3), (12, 15), (4, 11), BODY);
+    c.fill((0, 1), (13, 15), (6, 9), BODY);
+    c.fill((4, 15), (15, 15), (3, 12), FACE);
+    c.fill((2, 3), (15, 15), (4, 11), FACE);
+    c.fill((0, 1), (15, 15), (6, 9), FACE);
+    c.fill((4, 15), (15, 15), (3, 3), EDGE);
+    c.fill((4, 15), (15, 15), (12, 12), EDGE);
+    c
+}
+
+/// The anvil's two sprites, long axis along x and along z (`blocks::STATION_DEFS`).
+pub const ANVIL: [(&str, &str); 2] = [("anvil", "model_anvil_x"), ("anvil_z", "model_anvil_z")];
+
+/// The enchanting table's sprite (`enchant_table::table`); the book above it is drawn live (`enchant_table`).
+pub const TABLE_MODEL: (&str, &str) = ("enchanting_table", "model_enchanting_table");
+
+/// The chest's two states: the whole chest with its lid shut, and the body alone while the lid is up
+/// (`chest_model`; the lid is drawn live).
+pub const CHEST: [(&str, &str); 8] = [
+    ("chest", "model_chest"),
+    ("chest_w", "model_chest_w"),
+    ("chest_n", "model_chest_n"),
+    ("chest_e", "model_chest_e"),
+    ("chest_open", "model_chest_open"),
+    ("chest_open_w", "model_chest_open_w"),
+    ("chest_open_n", "model_chest_open_n"),
+    ("chest_open_e", "model_chest_open_e"),
+];
+
+/// The chest state facing `quarter` (0 south, 1 west, 2 north, 3 east: where its clasp points), lid shut or `open`.
+pub fn chest_state(quarter: u8, open: bool) -> BlockId {
+    let i = (quarter % 4) as usize + if open { 4 } else { 0 };
+    blocks::REGISTRY.id_of(CHEST[i].0).expect("chest block")
+}
+
+/// Which way a chest block faces (0 south, 1 west, 2 north, 3 east), and `None` for any other block.
+pub fn chest_quarter(id: BlockId) -> Option<u8> {
+    let name = blocks::def(id)?.name;
+    CHEST
+        .iter()
+        .position(|(n, _)| *n == name)
+        .map(|i| (i % 4) as u8)
+}
+
+/// The chest a player placing it while looking along `look` gets: the clasp faces them.
+pub fn chest_for_look(look: [f32; 3]) -> BlockId {
+    let q = if look[0].abs() >= look[2].abs() {
+        if look[0] > 0.0 {
+            1
+        } else {
+            3
+        }
+    } else if look[2] > 0.0 {
+        2
+    } else {
+        0
+    };
+    chest_state(q, false)
 }
 
 /// Every model sprite, in a fixed order, for the sprite table (`sprites::all`).
@@ -237,6 +327,20 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
     LANTERN
         .iter()
         .map(|&(_, _, sprite)| (sprite, voxels_of(sprite).expect("lantern sprite")))
+        .chain(
+            ANVIL
+                .iter()
+                .map(|&(_, sprite)| (sprite, voxels_of(sprite).expect("anvil sprite"))),
+        )
+        .chain(std::iter::once((
+            TABLE_MODEL.1,
+            voxels_of(TABLE_MODEL.1).expect("table sprite"),
+        )))
+        .chain(
+            CHEST
+                .iter()
+                .map(|&(_, sprite)| (sprite, voxels_of(sprite).expect("chest sprite"))),
+        )
         .collect()
 }
 
@@ -251,7 +355,20 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                 t[id as usize] = LANTERN
                     .iter()
                     .find(|(n, _, _)| *n == def.name)
-                    .map(|&(_, _, sprite)| sprite);
+                    .map(|&(_, _, sprite)| sprite)
+                    .or_else(|| {
+                        ANVIL
+                            .iter()
+                            .find(|(n, _)| *n == def.name)
+                            .map(|&(_, sprite)| sprite)
+                    })
+                    .or((def.name == TABLE_MODEL.0).then_some(TABLE_MODEL.1))
+                    .or_else(|| {
+                        CHEST
+                            .iter()
+                            .find(|(n, _)| *n == def.name)
+                            .map(|&(_, sprite)| sprite)
+                    });
             }
         }
         t
@@ -286,17 +403,131 @@ pub fn register() {
     // The slabs and fences are model groups too (their boxes, their states, what a break drops).
     let carpentry = crate::carpentry::groups();
     let doors = crate::doors::groups();
+    let beds = crate::beds::groups();
     crate::farming::register();
+    let anvils = anvil_groups();
+    let table = table_group();
     let mut groups: Vec<&[StateDef]> = vec![&lantern];
+    groups.extend(anvils.iter().map(|g| g.as_slice()));
+    groups.push(&table);
+    let chests = chest_groups();
+    groups.extend(chests.iter().map(|g| g.as_slice()));
     groups.extend(carpentry.iter().map(|g| g.as_slice()));
     // The stairs: prop blocks with a collision rule, and each state drops the bag's stair (not a model group).
     crate::stairs::register_shapes();
     crate::panes::register_shapes();
     groups.extend(doors.iter().map(|g| g.as_slice()));
+    groups.extend(beds.iter().map(|g| g.as_slice()));
+    let trapdoors = crate::trapdoors::groups();
+    groups.extend(trapdoors.iter().map(|g| g.as_slice()));
+    let signs = crate::signs::groups();
+    groups.extend(signs.iter().map(|g| g.as_slice()));
+    let cactus = crate::cactus::groups();
+    groups.extend(cactus.iter().map(|g| g.as_slice()));
     model::register(&groups);
     for d in &lantern {
         terrane_core::block::mark_lamp_block(d.id);
     }
+    // A burning furnace is a light source too (a cube, not a model: only the light flood reads the mark).
+    if let Some(id) = blocks::REGISTRY.id_of("furnace_lit") {
+        terrane_core::block::mark_lamp_block(id);
+    }
+}
+
+/// The anvil's two orientations as model groups: each stands anywhere, has a body-sized collider, and breaks into
+/// the `anvil` item.
+fn anvil_groups() -> Vec<Vec<StateDef>> {
+    let base = blocks::REGISTRY.id_of("anvil").expect("anvil block");
+    ANVIL
+        .iter()
+        .map(|&(name, sprite)| {
+            let id = blocks::REGISTRY.id_of(name).expect("anvil block");
+            let b = bounds(&voxels_of(sprite).expect("anvil sprite"));
+            vec![StateDef {
+                id,
+                attach: Attach::Floor,
+                bounds: b,
+                collide: Some(b),
+                free: true,
+                prop: true,
+                joins: false,
+                base_override: (id != base).then_some(base),
+            }]
+        })
+        .collect()
+}
+
+/// The enchanting table: one state, stands anywhere, body-sized collider.
+fn table_group() -> Vec<StateDef> {
+    let id = blocks::REGISTRY.id_of(TABLE_MODEL.0).expect("table block");
+    let b = bounds(&voxels_of(TABLE_MODEL.1).expect("table sprite"));
+    vec![StateDef {
+        id,
+        attach: Attach::Floor,
+        bounds: b,
+        collide: Some(b),
+        free: true,
+        prop: true,
+        joins: false,
+        base_override: None,
+    }]
+}
+
+/// The chest's two states: stand anywhere, a body-sized collider, and both break into the `chest` item.
+fn chest_groups() -> Vec<Vec<StateDef>> {
+    let base = blocks::REGISTRY.id_of(CHEST[0].0).expect("chest block");
+    let b = bounds(&voxels_of(CHEST[0].1).expect("chest sprite"));
+    CHEST
+        .iter()
+        .map(|&(name, _)| {
+            let id = blocks::REGISTRY.id_of(name).expect("chest block");
+            vec![StateDef {
+                id,
+                attach: Attach::Floor,
+                bounds: b,
+                collide: Some(b),
+                free: true,
+                prop: true,
+                joins: false,
+                base_override: (id != base).then_some(base),
+            }]
+        })
+        .collect()
+}
+
+/// Whether `id` is only a state of another block: a chest turned or open, the anvil's second orientation, a burning
+/// furnace. Such a block is what a placement or the app's swap makes, never an item of its own.
+pub fn is_variant(id: BlockId) -> bool {
+    blocks::def(id).is_some_and(|d| {
+        d.name == "anvil_z"
+            || d.name == "furnace_lit"
+            || CHEST.iter().skip(1).any(|(n, _)| *n == d.name)
+    })
+}
+
+/// Whether `id` is the chest with its lid shut (the one a player places).
+pub fn is_chest(id: BlockId) -> bool {
+    blocks::def(id).is_some_and(|d| d.name == CHEST[0].0)
+}
+
+/// Whether `id` is the enchanting table.
+pub fn is_table(id: BlockId) -> bool {
+    blocks::def(id).is_some_and(|d| d.name == TABLE_MODEL.0)
+}
+
+/// The anvil block that fits a player looking along `look`: its long axis lies across the view, as in Minecraft.
+pub fn anvil_for_look(look: [f32; 3]) -> BlockId {
+    let name = if look[0].abs() >= look[2].abs() {
+        "anvil_z"
+    } else {
+        "anvil"
+    };
+    blocks::REGISTRY.id_of(name).expect("anvil block")
+}
+
+/// Whether `id` is either orientation of the anvil.
+pub fn is_anvil(id: BlockId) -> bool {
+    blocks::def(id).is_some_and(|d| ANVIL.iter().any(|(n, _)| *n == d.name))
 }
 
 /// Whether `support` (the block in the cell a model state leans on) can hold it. A whole solid cube can: stone, wood,
@@ -322,6 +553,10 @@ pub fn supports(support: BlockId, attach: Attach) -> bool {
             (Attach::Ceiling, crate::stairs::Half::Bottom)
                 | (Attach::Floor, crate::stairs::Half::Top)
         );
+    }
+    // A cactus grows on a cactus: a stem stands on its own kind.
+    if attach == Attach::Floor && crate::cactus::is_cactus(support) {
+        return true;
     }
     blocks::def(support).is_some_and(|d| {
         d.solid

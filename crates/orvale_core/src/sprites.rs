@@ -293,49 +293,78 @@ fn grass_dry() -> Vec<Voxel> {
     tufts(3, 4, 8, [DRY_D, DRY, DRY_L])
 }
 
+/// Ripe wheat, the grandest stage: a dense stand with a second, shorter rank between the tall stalks, long gold ears
+/// with grain on both flanks, bright awns at the tips and a head that leans over under its own weight.
 fn wheat() -> Vec<Voxel> {
-    // The ripe plant in the same style as the growing stages: separate stalks on the 2-cell lattice, each with its
-    // own height, and a gold ear on top.
+    const EAR: Rgb = [0xFF, 0xC8, 0x3C];
+    const EAR_L: Rgb = [0xFF, 0xE2, 0x80];
+    const EAR_D: Rgb = [0xD9, 0x9A, 0x2A];
     let mut c = Canvas::new();
-    for z in (1..10i32).step_by(2) {
-        for x in (1..10i32).step_by(2) {
+    for z in 0..10i32 {
+        for x in 0..10i32 {
+            let tall = x % 2 == 1 && z % 2 == 1;
             let h = hash(x as u32 + 9, z as u32 + 211);
-            if h % 100 >= 70 {
-                continue;
+            if tall {
+                if h % 100 >= 88 {
+                    continue;
+                }
+                let ht = 6 + ((h >> 8) % 2) as i32;
+                for y in 0..ht {
+                    c.set(x, y, z, if y < ht / 2 { DRY_D } else { DRY });
+                }
+                for k in 0..3 {
+                    c.set(x, ht + k, z, if k == 1 { EAR_L } else { EAR });
+                }
+                // Grain on the flanks of the ear, and a heavy head leaning one way.
+                for k in 0..3 {
+                    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let (gx, gz) = (x + dx, z + dz);
+                        if (0..10).contains(&gx)
+                            && (0..10).contains(&gz)
+                            && (k + dx.abs() + h as i32) % 2 == 0
+                        {
+                            c.set(gx, ht + k, gz, if k == 2 { EAR_L } else { EAR_D });
+                        }
+                    }
+                }
+                let lean = if h & 1 == 0 { 1 } else { -1 };
+                if (0..10).contains(&(x + lean)) && ht + 3 < 10 {
+                    c.set(x + lean, ht + 3, z, EAR_L);
+                }
+            } else if (x + z) % 2 == 0 && h % 100 < 55 {
+                // The lower rank, so the field reads full from the side.
+                let ht = 3 + (h >> 8) as i32 % 3;
+                for y in 0..ht {
+                    c.set(x, y, z, if y < 2 { DRY_D } else { DRY });
+                }
+                c.set(x, ht, z, EAR);
             }
-            let ht = 6 + ((h >> 8) % 3) as i32;
-            for y in 0..ht {
-                c.set(x, y, z, if y < ht / 2 { DRY_D } else { DRY });
-            }
-            c.set(x, ht, z, GOLD);
-            c.set(x, ht + 1, z, DRY_L);
         }
     }
     c.flat()
 }
 
-/// A growing wheat plant at `stage` (0 sprout to 6 golden), built in green and turning gold as it grows. Stage 7 is
-/// the ripe `wheat` shape above. Stalks stand apart on a 2-cell lattice, each with its own height, so a stage reads as
-/// separate stalks and not a solid block. Each stage has its own height range, colours and ear length:
-/// 0 sprout (a few short green blades), 1 leafy, 2 tall green, 3 heading (light green ear tips), 4 joint (ears
-/// turning), 5 boot (gold ears forming), 6 golden (full gold ears).
+/// A growing wheat plant at `stage` (0 sprout to 6 flower). Stage 7 is the ripe `wheat` shape above. Every stage has
+/// its own silhouette so a field reads at a glance:
+/// 0 sprout (a few tiny bright blades), 1 seedling (short, one leaf each), 2 shoot (taller, leaves in pairs),
+/// 3 stalk (tall green, a swelling below the top), 4 joint (the head forms, green), 5 boot (the head turns
+/// yellow-green and fills with grain), 6 flower (pale gold head dusted with cream pollen).
 fn wheat_growing(stage: u8) -> Vec<Voxel> {
-    // The golden stage's ears: brighter than the boot stage's, so the last two read apart.
-    const WHEAT_RIPE_GOLD: Rgb = [0xFF, 0xD2, 0x5A];
-    // (share of lattice cells holding a stalk, out of 100, height range, stalk low and high colour, ear colour and
-    // its length in voxels)
-    let (fill, lo, hi, low, high, ear): (u32, i32, i32, Rgb, Rgb, Option<(Rgb, i32)>) = match stage
-    {
-        0 => (45, 1, 2, LEAF_D, LEAF, None),
-        1 => (55, 2, 3, LEAF_D, LEAF, None),
-        2 => (65, 3, 5, LEAF_D, LEAF_L, None),
-        3 => (65, 5, 6, LEAF, LEAF_L, Some((LEAF_L, 2))),
-        4 => (65, 6, 7, LEAF, DRY, Some((DRY_L, 2))),
-        5 => (65, 7, 7, DRY_D, DRY, Some((GOLD, 2))),
-        _ => (65, 6, 6, DRY_D, DRY, Some((WHEAT_RIPE_GOLD, 3))),
+    const SPROUT: Rgb = [0x8C, 0xC0, 0x4A];
+    const HEAD_G: Rgb = [0xB4, 0xC4, 0x5A];
+    const HEAD_Y: Rgb = [0xD6, 0xC0, 0x5A];
+    const POLLEN: Rgb = [0xFA, 0xF0, 0xB4];
+    // (share of cells holding a plant out of 100, min and max height, colour low and high on the stalk)
+    let (fill, lo, hi, low, high): (u32, i32, i32, Rgb, Rgb) = match stage {
+        0 => (40, 1, 2, LEAF, SPROUT),
+        1 => (55, 2, 3, LEAF_D, LEAF),
+        2 => (65, 4, 5, LEAF_D, LEAF_L),
+        3 => (70, 6, 7, LEAF_D, LEAF),
+        4 => (72, 6, 7, LEAF, LEAF_L),
+        5 => (75, 6, 7, LEAF, HEAD_G),
+        _ => (78, 6, 7, DRY_D, DRY),
     };
     let mut c = Canvas::new();
-    // Stalks sit on the odd cells of a 2-cell lattice, so there is a gap between any two.
     for z in (1..10i32).step_by(2) {
         for x in (1..10i32).step_by(2) {
             let h = hash(x as u32 + 9, z as u32 + 211);
@@ -346,9 +375,51 @@ fn wheat_growing(stage: u8) -> Vec<Voxel> {
             for y in 0..ht {
                 c.set(x, y, z, if y < ht / 2 { low } else { high });
             }
-            if let Some((colour, len)) = ear {
-                for k in 0..len {
-                    c.set(x, ht + k, z, colour);
+            let side = |c: &mut Canvas, dx: i32, dz: i32, y: i32, col: Rgb| {
+                let (gx, gz) = (x + dx, z + dz);
+                if (0..10).contains(&gx) && (0..10).contains(&gz) && y >= 0 {
+                    c.set(gx, y, gz, col);
+                }
+            };
+            let dir = if h & 2 == 0 { 1 } else { -1 };
+            match stage {
+                0 => {}
+                1 => side(&mut c, dir, 0, ht - 1, LEAF_L),
+                2 => {
+                    side(&mut c, dir, 0, ht - 2, LEAF_L);
+                    side(&mut c, 0, -dir, ht - 3, LEAF);
+                }
+                3 => {
+                    side(&mut c, dir, 0, 2, LEAF);
+                    side(&mut c, -dir, 0, 4, LEAF);
+                    side(&mut c, 0, dir, ht - 1, LEAF_L);
+                    side(&mut c, 0, -dir, ht - 2, LEAF_L);
+                    c.set(x, ht, z, LEAF_L);
+                }
+                4 => {
+                    side(&mut c, dir, 0, 2, LEAF);
+                    side(&mut c, -dir, 0, 3, LEAF);
+                    for k in 0..2 {
+                        c.set(x, ht + k, z, HEAD_G);
+                    }
+                    side(&mut c, 0, dir, ht, LEAF_L);
+                }
+                5 => {
+                    side(&mut c, -dir, 0, 3, DRY_D);
+                    for k in 0..3 {
+                        c.set(x, ht + k, z, HEAD_Y);
+                    }
+                    side(&mut c, dir, 0, ht + 1, HEAD_G);
+                    side(&mut c, -dir, 0, ht, HEAD_G);
+                }
+                _ => {
+                    for k in 0..3 {
+                        c.set(x, ht + k, z, if k == 1 { DRY_L } else { GOLD });
+                    }
+                    side(&mut c, dir, 0, ht + 1, DRY);
+                    side(&mut c, -dir, 0, ht, DRY);
+                    side(&mut c, 0, dir, ht + 2, POLLEN);
+                    side(&mut c, 0, -dir, ht + 1, POLLEN);
                 }
             }
         }
@@ -711,6 +782,90 @@ fn leaf_pile() -> Vec<Voxel> {
                     let col = cols[(hash(x as u32 + y as u32 * 7, z as u32) % 6) as usize];
                     c.set(x, y, z, col);
                 }
+            }
+        }
+    }
+    c.done()
+}
+
+/// Fallen blossom for a carpet of `stage` 1 to 4: flat four-petal flowers and loose petals lying on the ground, one voxel
+/// thick, in pale, mid and deep pink. Each stage adds clusters, so stage 4 nearly covers the block. The petals keep to
+/// whole voxels on the 10 grid, so a carpet tiles with its neighbours without a seam pattern.
+fn cherry_petals(stage: u32) -> Vec<Voxel> {
+    const PALE: Rgb = [0xF8, 0xD6, 0xE0];
+    const MID: Rgb = [0xF0, 0xAE, 0xC4];
+    const DEEP: Rgb = [0xDC, 0x7E, 0xA4];
+    const SPOTS: [(i32, i32); 12] = [
+        (2, 2),
+        (7, 6),
+        (3, 7),
+        (7, 1),
+        (5, 4),
+        (1, 5),
+        (8, 8),
+        (4, 0),
+        (0, 8),
+        (5, 8),
+        (9, 4),
+        (0, 1),
+    ];
+    let mut c = Canvas::new();
+    let n = (stage as usize * 3).min(SPOTS.len());
+    for (k, &(cx, cz)) in SPOTS.iter().take(n).enumerate() {
+        let h = hash(cx as u32 * 13 + 5, cz as u32 * 7 + k as u32);
+        let petal = [PALE, MID, MID, DEEP][(h % 4) as usize];
+        // A flower: a centre and its four petals. Every third cluster is a loose petal pair instead.
+        if k % 3 == 2 {
+            c.set(cx, 0, cz, petal);
+            c.set((cx + 1).min(9), 0, cz, petal);
+            continue;
+        }
+        c.set(cx, 0, cz, if h % 3 == 0 { DEEP } else { PALE });
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let (x, z) = (cx + dx, cz + dz);
+            if (0..10).contains(&x) && (0..10).contains(&z) {
+                c.set(x, 0, z, petal);
+            }
+        }
+    }
+    c.done()
+}
+
+/// Fallen maple leaves for a carpet of `stage` 1 to 4: a flat litter of red, crimson and a few amber leaves, one voxel
+/// thick, each leaf a small three-lobed cluster. More leaves each stage.
+fn maple_leaf_litter(stage: u32) -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    let cols = [RED, CRIMSON, RED, EMBER, CRIMSON, ORANGE];
+    let leaves = 3 + stage as i32 * 3;
+    for k in 0..leaves {
+        let h = hash(k as u32 * 31 + 11, k as u32 * 17 + 3);
+        let (cx, cz) = ((h % 9) as i32, ((h / 9) % 9) as i32);
+        let col = cols[((h / 81) % 6) as usize];
+        c.set(cx, 0, cz, col);
+        c.set(cx + 1, 0, cz, col);
+        c.set(cx, 0, cz + 1, col);
+        if h % 2 == 0 {
+            c.set(cx + 1, 0, cz + 1, CRIMSON);
+        }
+    }
+    c.done()
+}
+
+/// A moss carpet: a soft, uneven green mat, one voxel thick with a few raised tufts, in three greens.
+fn moss_carpet() -> Vec<Voxel> {
+    const MOSS_D: Rgb = [0x4E, 0x6E, 0x3A];
+    const MOSS: Rgb = [0x6A, 0x8C, 0x46];
+    const MOSS_L: Rgb = [0x8E, 0xAA, 0x56];
+    let mut c = Canvas::new();
+    for z in 0..10i32 {
+        for x in 0..10i32 {
+            let h = hash(x as u32 * 7 + 1, z as u32 * 11 + 2);
+            if h % 9 == 0 {
+                continue;
+            }
+            c.set(x, 0, z, [MOSS_D, MOSS, MOSS, MOSS_L][(h % 4) as usize]);
+            if h % 13 == 0 {
+                c.set(x, 1, z, MOSS_L);
             }
         }
     }
@@ -1326,6 +1481,15 @@ pub fn all() -> Vec<Sprite> {
         s("pumpkin", Debris, pumpkin()),
         s("leaf_pile", Debris, leaf_pile()),
         s("pebbles", Debris, pebbles()),
+        s("petal_drift_1", Debris, cherry_petals(1)),
+        s("petal_drift_2", Debris, cherry_petals(2)),
+        s("petal_drift_3", Debris, cherry_petals(3)),
+        s("petal_drift_4", Debris, cherry_petals(4)),
+        s("litter_drift_1", Debris, maple_leaf_litter(1)),
+        s("litter_drift_2", Debris, maple_leaf_litter(2)),
+        s("litter_drift_3", Debris, maple_leaf_litter(3)),
+        s("litter_drift_4", Debris, maple_leaf_litter(4)),
+        s("moss_mat", Debris, moss_carpet()),
         s("cairn_small", Debris, cairn_small()),
         s("stump", Debris, stump()),
         s("log_fallen", Debris, log_fallen()),
@@ -1373,9 +1537,53 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The beds: every colour, facing and half, on the same grid.
+    .chain(
+        crate::beds::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     // The doors: every wood, shape and half, on the same grid.
     .chain(
         crate::doors::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
+    // The signs: every wood and state.
+    .chain(
+        crate::signs::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
+    // The cactus: the capped top and the plain stem.
+    .chain(
+        crate::cactus::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
+    // The trapdoors: every wood and state.
+    .chain(
+        crate::trapdoors::sprites()
             .into_iter()
             .map(|(name, voxels)| Sprite {
                 name,
@@ -1528,7 +1736,15 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 264);
+        // 275 before the beds (the chest adds eight), then 16 colours x 8 shapes of bed (`beds::sprites`). The cherry
+        // wood adds 16 door halves and 9 fence shapes; the petal and litter drifts (4 stages each) and the moss mat 9; the 15 stone walls 135 (9 pieces each).
+        let beds = crate::blocks::BEDS.len() * terrane_core::bed::Bed::COUNT;
+        let trapdoors = crate::blocks::TRAPDOORS.len() * 16; // 16 states a wood (`trapdoors::sprites`)
+        let signs = crate::blocks::SIGNS.len() * 8;
+        assert_eq!(
+            all.len(),
+            275 + 16 + 9 + 9 + 135 + 2 + beds + trapdoors + signs
+        );
     }
 
     #[test]
@@ -1568,6 +1784,10 @@ mod tests {
                 && !(s.name.starts_with("model_fence_") && !s.name.ends_with("_post"))
                 // a pane is cut off at its top and bottom rows; `panes` tests those rows
                 && !s.name.starts_with("glass_pane_")
+                // a trapdoor hung from the ceiling, or open, has its own box (`trapdoors` tests it)
+                && !s.name.contains("_trapdoor")
+                // a wall sign hangs on its wall at board height
+                && !s.name.contains("_sign")
             {
                 assert!(s.voxels.iter().any(|v| v.y == 0), "{} floats", s.name);
             }

@@ -3,9 +3,11 @@
 pub mod anim;
 pub mod art;
 pub mod art_paint;
+pub mod bed;
 pub mod blend;
 pub mod block;
 pub mod bounds;
+pub mod cactus;
 pub mod camera;
 pub mod chamfer;
 pub mod chat;
@@ -16,6 +18,7 @@ pub mod content;
 pub mod coord;
 pub mod door;
 pub mod edit;
+pub mod entity;
 pub mod fine;
 pub mod fluid;
 pub mod foliage;
@@ -28,8 +31,10 @@ pub mod lod;
 pub mod map;
 pub mod mesh;
 pub mod model;
+pub mod moves;
 pub mod noise;
 pub mod par;
+pub mod particles;
 pub mod plan;
 pub mod player;
 pub mod png;
@@ -47,6 +52,7 @@ pub mod toast;
 pub mod toss;
 pub mod trail;
 pub mod tree;
+pub mod weather;
 pub mod world;
 
 /// Blocks per chunk edge. Every level of detail uses 32^3 cells; coarser levels use bigger cells.

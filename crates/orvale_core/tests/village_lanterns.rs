@@ -58,10 +58,17 @@ fn a_lantern_never_replaces_a_wall_or_a_log() {
                 // A roof stair or eave slab deliberately takes over the roof block under it at the finest level (the block stays
                 // for the coarse levels), so only the other state blocks must stand in clear air.
                 let state = village::state_block(dx, dy, dz, SEED);
-                if state.is_some_and(|id| {
-                    orvale_core::stairs::stair_of(id).is_none()
-                        && orvale_core::carpentry::slab_of(id).is_none()
-                }) {
+                // The biome's planks and logs take over the authored oak ones (`village::house_state`).
+                let wood = matches!(
+                    village::block(dx, dy, dz, SEED),
+                    Some(terrane_core::block::Block::Plank | terrane_core::block::Block::Trunk)
+                );
+                if !wood
+                    && state.is_some_and(|id| {
+                        orvale_core::stairs::stair_of(id).is_none()
+                            && orvale_core::carpentry::slab_of(id).is_none()
+                    })
+                {
                     assert_eq!(
                         village::block(dx, dy, dz, SEED),
                         None,

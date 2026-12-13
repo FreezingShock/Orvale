@@ -1,0 +1,18 @@
+# Info sidebar and the F1 hide move: shown, partway out, hidden, back.
+# Run from an empty folder:
+#   TERRANE_INPUT=docs/workflow/input-scripts/info_side_hide.input TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Shots: is_0_shown, is_1_mid (partway toward the right edge), is_2_hidden, is_3_back.
+wait_ms 3000
+click left 640 466
+wait_ms 12000
+click left 640 360
+wait 10
+shot is_0_shown
+key tap F1
+wait 8
+shot is_1_mid
+wait 60
+shot is_2_hidden
+key tap F1
+wait 80
+shot is_3_back

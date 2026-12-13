@@ -347,6 +347,21 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        if base == "blend_audit" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::blocks::blend_audit_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         if base == "blend_lab" || base == "blend_side" || base == "blend_top" {
             let rest = &name[base.len()..];
             let views = match base {
@@ -430,10 +445,58 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The bed lab (TERRANE_BED_LAB=1): sixteen beds, a wall of every wool and a bed in a room.
+        if base == "bed_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::beds::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         // The door lab (TERRANE_DOOR_LAB=1): the eight woods, a double door and an open door.
         if base == "door_lab" {
             let rest = &name[base.len()..];
             for (view, eye, yaw, pitch) in orvale_core::doors::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The table lab (TERRANE_TABLE_LAB=1): enchanting tables with their books, close, far and from the side.
+        if base == "table_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::enchant_table::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The container lab (TERRANE_CONTAINER_LAB=1): furnaces out and lit, and chests, close and from the front.
+        if base == "container_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::container_lab::lab_views() {
                 out.push(Pose {
                     name: format!("{view}{rest}"),
                     pos: Vec3::from_array(eye),
@@ -530,22 +593,67 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
         }
         let (pos, yaw, pitch) = match base {
             // The start view, the same one the app opens on (village::spawn_view).
-            "spawn" | "mode_switcher" | "mode_toast" | "pause_menu" | "pause" | "title"
-            | "options" | "options_controls" | "options_keys" | "options_sound"
-            | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
-            | "chat_box" | "chat_tp" | "chat_give" | "chat_give_later" | "chat_give_scrolled"
-            | "toast_stack" | "toast_burst" | "biome_card" | "biome_card_enter" | "tier_card"
-            | "tier_card_wind" | "tier_card_open" | "tier_card_rows" | "tier_card_exit"
-            | "tier_card_iron" | "night_village" | "noon_village" | "time" | "season"
-            | "versions" | "fps_counter" | "fps_debug" | "fps_ram" | "fps_compact" | "fps_full" => {
-                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+            "spawn"
+            | "mode_switcher"
+            | "mode_toast"
+            | "pause_menu"
+            | "pause"
+            | "title"
+            | "options"
+            | "options_controls"
+            | "options_keys"
+            | "options_sound"
+            | "options_interface"
+            | "options_performance"
+            | "options_perf"
+            | "seed"
+            | "gallery"
+            | "gallery_sliders"
+            | "chat_lines"
+            | "chat_box"
+            | "chat_tp"
+            | "chat_give"
+            | "chat_give_later"
+            | "chat_give_scrolled"
+            | "toast_stack"
+            | "toast_burst"
+            | "biome_card"
+            | "biome_card_enter"
+            | "block_info"
+            | "block_info_ok"
+            | "block_info_open"
+            | "block_info_change"
+            | "block_info_mark"
+            | "block_info_close"
+            | "block_info_hand"
+            | "block_info_biome"
+            | "tier_card"
+            | "tier_card_wind"
+            | "tier_card_open"
+            | "tier_card_rows"
+            | "tier_card_exit"
+            | "tier_card_iron"
+            | "night_village"
+            | "noon_village"
+            | "time"
+            | "season"
+            | "versions"
+            | "fps_counter"
+            | "fps_debug"
+            | "fps_ram"
+            | "fps_compact"
+            | "fps_full" => {
+                // The capture presets are placed round the origin, which is the spawn on mainland seeds (seed 7 is one).
+                let (eye, yaw, pitch) = orvale_core::village::spawn_view([0.0, 0.0], ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
             // The sky and season views share the start view; their own arm keeps this list from conflicting.
             "time_panel" | "season_spring" | "season_summer" | "season_autumn"
             | "season_winter" | "sky_dawn" | "sky_noon" | "sky_golden" | "sky_dusk"
-            | "sky_night" => {
-                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+            | "sky_night" | "weather_rain" | "weather_storm" | "weather_snow" | "weather_wet"
+            | "weather_cloudy" => {
+                // The capture presets are placed round the origin, which is the spawn on mainland seeds (seed 7 is one).
+                let (eye, yaw, pitch) = orvale_core::village::spawn_view([0.0, 0.0], ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
             // The skill button line on its pad east of the plaza: the whole row, then two buttons close up.
@@ -570,6 +678,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "button_plaza" => (Vec3::new(2.0, ground + 8.0, -8.0), 0.35, -0.22),
             // Inland desert, looking east across the straw ground toward the coast (seed 7).
             "desert_far" => (Vec3::new(180.0, 130.0, -90.0), 0.1, -0.3),
+            // The densest cactus stand found in the seed 7 desert (woodfind), at a distance and then close (seed 7).
+            "cactus_field" => (Vec3::new(-690.0, 106.0, -850.0), 3.14, -0.18),
+            "cactus_ground" => (Vec3::new(-704.0, 102.0, -860.0), 0.3, -0.12),
+            "cactus_close" => (Vec3::new(-706.0, 101.0, -856.0), 0.0, -0.12),
             // Stepped ground on the desert edge, close and looking down (seed 7).
             "terraces" => (Vec3::new(195.0, 75.0, -95.0), 0.25, -0.6),
             // Above the plaza, looking down at the ground: the aim meets a block within reach, so the F3 panel
@@ -606,12 +718,46 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // crossfade band runs through this view, so it shows whether the copies trade places cleanly.
             "ring_band" => (Vec3::new(340.0, 120.0, 90.0), -0.6, -0.7),
             // Under the sea, looking along the seabed, to judge the depth fog and tint (seed 7).
-            "underwater" => (Vec3::new(300.0, 46.0, 110.0), 0.0, -0.05),
+            "underwater" => (Vec3::new(356.0, 42.0, 100.0), 0.0, -0.05),
             // Under the sea, looking up at the surface (seed 7).
-            "underwater_up" => (Vec3::new(330.0, 44.5, 110.0), 0.0, 0.7),
-            // Under the sea in shallow water, looking up and a little ahead, where the sun's streaks reach down from
-            // the surface (seed 7). The underwater god ray variant of godrays.rs is the check.
-            "underwater_godrays" => (Vec3::new(300.0, 44.5, 110.0), 0.0, 0.25),
+            "underwater_up" => (Vec3::new(366.0, 40.0, 100.0), 0.0, 0.7),
+            // Under the sea, looking up and a little ahead, where the light shafts reach down from the surface (seed 7).
+            // The water's own shafts (water.rs `draw_shafts`) are the check. The three underwater poses moved into the
+            // deepest part of the bay on 12 Dec: the old ones stood in 1 to 2 blocks of water or in the air.
+            "underwater_godrays" => (Vec3::new(360.0, 41.0, 100.0), 0.0, 0.25),
+            // Water overhaul (12 Dec, seed 7). The bay east of the spawn is 2 to 9 blocks deep, deepest near (370, 100).
+            // At the shore, looking down into the shallows: foam lines on the texel grid, the stepped bed through clear
+            // water, the caustics on it.
+            "water_coast" => (Vec3::new(281.0, 51.0, 110.0), 0.0, -0.45),
+            // A wide river two blocks over the sea meeting it on a diagonal (seed 7, x -234, z -64): the step is a
+            // ramp with a cascade on it (`Mesh::water_ramps`; `TERRANE_WATER_RAMP=off` for the old wall). From the
+            // sea, then from above.
+            "water_mouth" => (
+                Vec3::new(-221.0, 52.5, -55.0),
+                (-7.0f32).atan2(-12.0),
+                -0.28,
+            ),
+            // Eye 0.06 blocks over the bay's surface, looking a little down: the view splits at the waterline.
+            "water_line" => (Vec3::new(356.0, 47.94, 100.0), 0.0, -0.22),
+            "water_mouth_top" => (Vec3::new(-226.0, 60.0, -58.0), (-3.0f32).atan2(-7.0), -0.95),
+            // Current streaks (12 Dec, seed 7): a river that forks, from above (streaks run with the flow); the same
+            // river from lower; a big still lake (no streaks); the open sea (none). `TERRANE_WATER_STREAKS=off` for
+            // the old white flecks. Take several shots of one pose with TERRANE_CAPTURE_HOLD for a filmstrip.
+            "water_river" => (Vec3::new(150.0, 80.0, -1300.0), 0.0, -1.0),
+            "water_river_low" => (Vec3::new(40.0, 70.0, -1330.0), 0.0, -0.75),
+            "water_lake" => (Vec3::new(-168.0, 90.0, -1470.0), 0.0, -1.0),
+            "water_ocean" => (Vec3::new(330.0, 90.0, 110.0), 0.0, -1.0),
+            // The same shore at a standing eye height, looking along it: the sky's reflection takes over at a glance.
+            "water_coast_low" => (Vec3::new(284.0, 49.2, 108.0), 0.35, -0.22),
+            // In the deepest part of the bay, 3 blocks over the bed, looking along it: the fog, the light shafts and
+            // the caustics on the bed.
+            "water_under" => (Vec3::new(356.0, 41.0, 100.0), 0.0, -0.08),
+            // The same spot looking up: Snell's window, the mirror outside it, the shafts coming down.
+            "water_under_up" => (Vec3::new(366.0, 40.0, 100.0), 0.0, 0.85),
+            // Over the bay toward the horizon: far water across the detail levels.
+            "water_far" => (Vec3::new(300.0, 72.0, 110.0), 0.0, -0.12),
+            // High over the sea, looking down across several rings: the water's level-of-detail seams.
+            "water_lod" => (Vec3::new(330.0, 210.0, 110.0), 0.0, -0.95),
             // The cottage east of the plaza (house at x 8, z -24, door toward the plaza), seen from the plaza side
             // so its front windows show their glass (seed 7). Checks the dark windows and the build palette's glass.
             "village_windows" => (
@@ -657,11 +803,42 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Holding grass, a cobble block and the axe from hotbar key 1, west of the plaza tree.
             // `hand_hold_<item>` holds any catalogue item on hotbar key 1 (see `demo_hold`).
             // `grip_<class>_<A|B|C>` holds the class's item at the same spot, with that pick (see hud::model::grip_preset).
+            // The bow's draw and release strips look out level, so the loosed arrow flies down the plaza instead of
+            // into the paving a step ahead.
+            bow if bow.starts_with("hand_hold_oak_bow__bow_s") => (
+                Vec3::new(-5.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.04,
+            ),
             hold if hold.starts_with("hand_hold_") || hold.starts_with("grip_") => (
                 Vec3::new(-5.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.3,
             ),
+            // Weather (app/weather.rs, rain.wgsl): inside the plaster cottage by day looking out of its north door into the
+            // rain (no rain indoors, rain beyond the door), and in front of the cottage (rain stops on the roof and eaves).
+            "weather_roof" => (
+                Vec3::new(16.5, ground + 1.0 + terrane_core::player::EYE_HEIGHT, 17.5),
+                -std::f32::consts::FRAC_PI_2,
+                -0.05,
+            ),
+            "weather_door" => (
+                Vec3::new(16.5, ground + 2.5, 3.0),
+                std::f32::consts::FRAC_PI_2,
+                0.05,
+            ),
+            // Over a broadleaf wood in the rain (the `leaves` canopy, seed 7): the rain stops on the leaf tops.
+            "weather_tree" => (Vec3::new(-220.0, 76.0, 82.0), 0.0, -0.25),
+            // Up over the plaza, facing away from the afternoon sun, where the rainbow stands (spring, 16:30).
+            "weather_rainbow" => {
+                let cal = orvale_core::seasons::calendar();
+                let sun = terrane_core::sky::WorldTime::at(&cal, 0, 12, 16.5).sun_dir(&cal);
+                (
+                    Vec3::new(0.0, ground + 16.0, 0.0),
+                    (-sun[2]).atan2(-sun[0]),
+                    0.12,
+                )
+            }
             // Inside the plaster cottage at night (door north, lit), with a cobble block in the right hand. The
             // room is lit by its own lantern and the window light, and the arm and held block stand in it. Checks that the
             // figure and hand take the same light as the walls (player-lighting thread).
@@ -727,10 +904,39 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "hud_drops" | "hud_hotbar" | "hud_hotbar_slide" | "hud_title" | "hud_title_rise"
             | "hud_chat_box" | "hud_stamina_full" | "hud_stamina_half" | "hud_stamina_empty"
             | "hud_health_full" | "hud_health_low" | "hud_health_hit" | "hud_stamina_refuse"
-            | "hud_shift_stack" | "hud_shift_beside" | "hud_stack_all" => (
+            | "hud_shift_stack" | "hud_shift_beside" | "hud_stack_all" | "hud_xp"
+            | "hud_info_side" | "hud_full" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
+            ),
+            // Creatures on the plaza paving, put down ahead of the camera each frame (`App::stage_creatures`): a
+            // row of every fleece with one grazing and one shorn, and one hurt with its bar and a crit number (seed 7).
+            // `TERRANE_MOB_LOD=0` draws them on the coarse model, to judge it up close.
+            // Zombies and skeletons, posed mid-attack with an arrow in the air; add `+night` for the night.
+            "mob_hostiles"
+            | "mob_fight"
+            | "mob_poses"
+            | "mob_wild"
+            | "mob_damage_numbers"
+            | "mob_bow"
+            | "mob_bow_side"
+            | "mob_bow_stuck"
+            | "mob_bow_stuck_close"
+            | "mob_skeleton_draw" => (
+                Vec3::new(0.0, ground + 2.2, -16.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.06,
+            ),
+            "mob_sheep" | "mob_sheep_hurt" => (
+                Vec3::new(0.0, ground + 3.0, -16.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.28,
+            ),
+            name if name.starts_with("hud_tip_rich_") => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.12,
             ),
             "hud_pack"
             | "hud_creative"
@@ -755,10 +961,15 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_tip_prefix_cloak"
             | "hud_tip_armour"
             | "hud_tip_sword"
+            | "hud_tip_ability"
             | "hud_tip_chest"
             | "hud_tip_bar"
             | "hud_tip_stats"
             | "hud_tip_verdant"
+            | "hud_tip_enchant"
+            | "hud_tip_enchant_helmet"
+            | "hud_tip_enchant_book"
+            | "hud_icons_books"
             | "hud_icons_ore"
             | "hud_icons_armour"
             | "hud_icons_hoe" => (
@@ -801,13 +1012,33 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),
-            // The lineup east of the plaza tree, each dwarf holding a forged tool or material.
+            // The lineup east of the plaza tree, each dwarf holding a forged tool or material. The `combat_*` rows
+            // (keyed moves frozen through a stroke, see app::character::showcase) stand in the same spot.
+            // `ability_<name>_<pct>`: one dwarf playing a sword ability, frozen that far through it, with its particles
+            // (see app::character::ability_preview), from far enough back that a crescent or a dash has room to cross.
+            // Open ground south of the village on seed 7, looking north.
+            n if n.starts_with("enchant_burst_") || n.starts_with("juicy_") => (
+                Vec3::new(-6.0, ground + 2.6, 42.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.18,
+            ),
+            n if n.starts_with("ability_") => (
+                Vec3::new(-6.0, ground + 3.6, 42.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.3,
+            ),
+            n if n.starts_with("combat_") => (
+                Vec3::new(5.0, ground + 2.4, 17.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.28,
+            ),
             "dwarf_hold_forge" | "dwarf_hold_forge2" | "dwarf_hold_hoe" => (
                 Vec3::new(5.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),
-            "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" | "dwarf_flight" => (
+            "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" | "dwarf_flight"
+            | "dwarf_work" | "dwarf_back" => (
                 Vec3::new(0.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
@@ -852,6 +1083,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Raised and pulled back past the hedge, looking down over the south-east wheat rows (seed 7).
             "village_fields" => (Vec3::new(36.0, ground + 14.0, 34.0), -2.37, -0.70),
             // Raised and pulled back past the orchard's east side, looking down into the apple rows (seed 7).
+            // The biome village (run with a seed argument to pick the spawn biome): the timber cottage's door and wood
+            // from the plaza side, its room (bed, crafting table, furnace, chest), the smithy's front (anvil, furnace),
+            // and the chapel's aisle to the enchanting table.
+            "village_door" => (
+                Vec3::new(-14.0, ground + 3.2, 11.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.12,
+            ),
+            "village_inside" => (Vec3::new(-14.4, ground + 2.5, 18.7), 1.75, -0.55),
+            "village_smithy" => (
+                Vec3::new(8.5, ground + 3.0, -13.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.2,
+            ),
+            "village_loft" => (Vec3::new(-20.3, ground + 2.6, -9.5), 1.85, 0.05),
+            "village_chapel" => (Vec3::new(21.5, ground + 2.6, -13.5), 0.0, -0.2),
             "village_orchard" => (Vec3::new(34.0, ground + 14.0, -40.0), 2.44, -0.62),
             "sky_clouds" | "sky_aurora" => (Vec3::new(0.0, ground + 30.0, 0.0), 0.6, 0.55),
             // Straight up at the galaxy and aurora at night: checks the sky noise for seams and stripes.
@@ -861,6 +1108,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "night_seam" => (Vec3::new(0.0, ground + 30.0, 0.0), 2.2, 0.9),
             // Toward the low afternoon sun in the south west, to judge the sun shafts at cloud edges (seed 7).
             "sky_rays" => (Vec3::new(0.0, ground + 30.0, 0.0), 2.4, 0.12),
+            // Nate's desert in world seed 5197, looking up at the sun. Run it with `+h=12.78` for 12:47 PM. Yaw and
+            // pitch are a first guess; check the sun is in frame on the PC and adjust.
+            "desert_sun" => (Vec3::new(781.0, 194.8, -40.3), 0.0, 0.45),
             // A wide look over the woods west of the village, to judge the season colours (seed 7).
             "season_woods" => (Vec3::new(-150.0, 110.0, 60.0), 0.3, -0.3),
             // West of the plaza, looking east across the rolling ground past the village's farms (seed 7).
@@ -904,6 +1154,24 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 (-14.0f32).atan2(10.0),
                 (-5.0f32 / 17.2).atan(),
             ),
+            // Rivers running into a lake on seed 7 (lake at x -240, z -368): before the join fix, strips of dry ground
+            // stood across the water along the river banks, each with its own foam. Wide, then close.
+            "lake_join" => (
+                Vec3::new(-200.0, 112.0, -325.0),
+                (-40.0f32).atan2(-42.0),
+                (-37.0f32 / 58.0).atan(),
+            ),
+            "lake_join_close" => (
+                Vec3::new(-222.0, 92.0, -340.0),
+                (-25.0f32).atan2(-18.0),
+                (-17.0f32 / 31.0).atan(),
+            ),
+            // Water part 3 (12 Dec): river and lake beds are troughs with pools, riffles and lumps, deeper in the middle.
+            // Under the lake of `lake_join` (water top 75, bed down to 66), looking west across it, and from above;
+            // then under the river of `water_mouth` (water top 49, bed 44), looking along the channel.
+            "lake_bed_under" => (Vec3::new(-222.0, 71.5, -366.0), std::f32::consts::PI, -0.28),
+            "lake_bed_top" => (Vec3::new(-206.0, 90.0, -368.0), std::f32::consts::PI, -0.62),
+            "river_bed_under" => (Vec3::new(-252.0, 46.5, -64.0), 0.0, -0.18),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),
@@ -936,11 +1204,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // The title panorama with the camera turned to a fixed yaw in degrees (`title_yaw_90+title`). One shot
             // per side, so a check sees every direction the title camera can face (see `title_yaw` in frame.rs).
             turn if turn.starts_with("title_yaw_") => {
-                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+                // The capture presets are placed round the origin, which is the spawn on mainland seeds (seed 7 is one).
+                let (eye, yaw, pitch) = orvale_core::village::spawn_view([0.0, 0.0], ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
             // The rarity mockups: `hud_rarity_hotbar_<look>` stands where the hotbar presets do, and
             // `hud_rarity_pack_<look>` and `hud_rarity_creative_<look>` where the Pack presets do (see `rarity_capture_look`).
+            fx if fx.starts_with("hud_iconfx_hotbar") || fx.starts_with("hud_iconfx_burst") => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.4,
+            ),
+            fx if fx.starts_with("hud_iconfx_pack") => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.12,
+            ),
             rarity if rarity.starts_with("hud_rarity_hotbar") => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
@@ -959,15 +1238,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -0.14,
             ),
             "trail_s2026" => (
-                Vec3::new(-437.0, 56.4, -141.0),
-                std::f32::consts::FRAC_PI_4,
+                Vec3::new(-611.0, 69.6, -482.0),
+                -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),
-            "trail_s1" => (
-                Vec3::new(-110.0, 53.4, 170.0),
-                std::f32::consts::FRAC_PI_2,
-                -0.14,
-            ),
+            "trail_s1" => (Vec3::new(-46.0, 55.6, 0.0), std::f32::consts::PI, -0.14),
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {

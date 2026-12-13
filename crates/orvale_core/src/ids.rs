@@ -110,6 +110,11 @@ pub fn terrain_palette() -> terrane_core::content::Palette {
             .id_of(name)
             .map_or(0, |i| i as terrane_core::block::BlockId)
     };
+    let kit = |m: &str| terrane_core::content::PathKit {
+        top: id(m),
+        slab: id(&format!("{m}_slab")),
+        stairs: ["south", "north", "east", "west"].map(|f| id(&format!("{m}_stair_{f}"))),
+    };
     terrane_core::content::Palette {
         forest_floor: id("forest_floor"),
         coarse_dirt: id("coarse_dirt"),
@@ -118,6 +123,11 @@ pub fn terrain_palette() -> terrane_core::content::Palette {
         slate: id("slate"),
         diorite: id("diorite"),
         calcite: id("calcite"),
+        path_slab: id("path_slab"),
+        // Desert trails keep the brown path: sand there would hide the trail.
+        desert_path: terrane_core::content::PathKit::NONE,
+        highland_path: kit("gravel"),
+        path_stairs: ["south", "north", "east", "west"].map(|f| id(&format!("path_stair_{f}"))),
     }
 }
 

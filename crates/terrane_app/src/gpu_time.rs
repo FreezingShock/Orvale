@@ -5,9 +5,14 @@
 //! all run, prints medians and runs the slow-phase check (`slow`). Everything that writes to stderr goes through a
 //! thread of its own (`log_line`), so the frame loop never waits on a console.
 //!
-//! The PC bench (10 Dec, 3060 Ti) reported p50 unchanged but p99 of 24 to 34 ms against 5.5 ms with `=1`. The stderr
-//! print every 60 samples is the first suspect; the readback itself is a ring of 8 slots mapped without waiting.
-//! `f3` stays opt-in until a PC run shows its p99 clean.
+//! The PC bench (10 Dec, 3060 Ti) saw nothing printed and p99 of 24 to 34 ms against 5.5 ms with `=1`. Cause (12 Dec):
+//! the log thread called `log_line` on itself, so every line went back into its own channel. Nothing ever reached
+//! stderr, and the thread spun on one core. It now writes with `eprintln!`. The readback was already a ring of slots
+//! mapped without waiting, so it stays.
+//!
+//! The timer splits the frame into: shadow, cull, terrain, leaves, props, sky (the last four need
+//! TIMESTAMP_QUERY_INSIDE_PASSES, otherwise they are one `main` figure), water, particles (figures, snow, outline;
+//! the "main 2" pass), hand and screen (flat HUD shapes). The egui HUD has its own encoders and is not timed.
 //!
 //! GPU timing needs the TIMESTAMP_QUERY feature. Each timed pass writes a timestamp when it starts and when
 //! it ends. At the end of the frame the values are copied into a small ring of staging buffers. They are read
@@ -23,15 +28,44 @@ use std::time::Instant;
 
 /// The culling pass (start and end at 0 and 1 of the query set).
 pub const CULL_A: u32 = 0;
-/// The opaque and leaf draws.
+/// The sky, opaque and leaf draws.
 pub const MAIN: u32 = 1;
 /// The water pass.
 pub const WATER: u32 = 2;
-const PASSES: usize = 3;
-const NAMES: [&str; PASSES] = ["cull", "main", "water"];
-/// Two timestamps per pass.
-const QUERIES: u32 = 2 * PASSES as u32;
+/// The shadow map pass.
+pub const SHADOW: u32 = 3;
+/// Figures, particles, snow and the target outline (the "main 2" pass).
+pub const ACTORS: u32 = 4;
+/// The first-person hand.
+pub const HAND: u32 = 5;
+/// The flat screen shapes.
+pub const SCREEN: u32 = 6;
+const PASSES: usize = 7;
+/// Timestamps written inside the main pass: after the opaque terrain, after the leaves, after props and solid figures.
+pub const SPLIT_TERRAIN: u32 = 2 * PASSES as u32;
+pub const SPLIT_LEAVES: u32 = SPLIT_TERRAIN + 1;
+pub const SPLIT_PROPS: u32 = SPLIT_TERRAIN + 2;
+/// Two timestamps per pass, and the three splits.
+const QUERIES: u32 = 2 * PASSES as u32 + 3;
 const BYTES: u64 = QUERIES as u64 * 8;
+/// Bit in `ran` set when the in-pass splits were written this frame.
+const SPLITS_RAN: u32 = 1 << PASSES;
+/// Reported figures, in order. The first seven are not all passes: see `pass_ms`.
+const NAMES: [&str; OUT] = [
+    "shadow",
+    "cull",
+    "terrain",
+    "leaves",
+    "props",
+    "sky",
+    "main",
+    "water",
+    "particles",
+    "hand",
+    "screen",
+];
+/// Named figures, then the whole-frame span after them.
+const OUT: usize = 11;
 /// Staging buffers in flight. At 600 fps the readback takes several frames, and three slots left about
 /// two frames in three untimed on the PC. Eight covers that without a stall.
 const RING: usize = 8;
@@ -95,7 +129,7 @@ fn log_line(line: String) {
         let (tx, rx) = std::sync::mpsc::channel::<String>();
         std::thread::spawn(move || {
             for line in rx {
-                log_line(line);
+                eprintln!("{line}");
             }
         });
         tx
@@ -149,7 +183,7 @@ pub struct GpuTimer {
     /// The slot resolved this frame, waiting for `after_submit` to start its mapping.
     pending: Option<usize>,
     /// Milliseconds per pass, and the whole frame (cull start to water end) last.
-    samples: [Vec<f64>; PASSES + 1],
+    samples: [Vec<f64>; OUT + 1],
     /// Frames whose timestamps could not be taken because every staging slot was still in use.
     skipped: u32,
     /// The last whole-frame GPU time read back, in milliseconds (cull start to water end), for the debug plate.
@@ -158,6 +192,8 @@ pub struct GpuTimer {
     armed: bool,
     /// Passes that were recorded with timestamps this frame (bit `p` for pass `p`). Cleared by `resolve`.
     ran: AtomicU32,
+    /// True when the device can write timestamps inside a pass.
+    inside: bool,
 }
 
 impl GpuTimer {
@@ -197,6 +233,9 @@ impl GpuTimer {
             last_ms: None,
             armed: requested(),
             ran: AtomicU32::new(0),
+            inside: device
+                .features()
+                .contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES),
         }
     }
 
@@ -241,6 +280,15 @@ impl GpuTimer {
             query_set: &self.set,
             beginning_of_pass_write_index: Some(2 * pass),
             end_of_pass_write_index: Some(2 * pass + 1),
+        }
+    }
+
+    /// Writes an in-pass timestamp (`SPLIT_*`) into the main render pass, when the timer is armed and the device has
+    /// TIMESTAMP_QUERY_INSIDE_PASSES.
+    pub fn stamp(&self, pass: &mut wgpu::RenderPass<'_>, split: u32) {
+        if self.armed && self.inside {
+            pass.write_timestamp(&self.set, split);
+            self.ran.fetch_or(SPLITS_RAN, Ordering::Relaxed);
         }
     }
 
@@ -309,7 +357,7 @@ impl GpuTimer {
             slot.buf.unmap();
             slot.busy = false;
             slot.ready.store(false, Ordering::SeqCst);
-            if let Some(&total) = ms.get(PASSES).filter(|m| !m.is_nan()) {
+            if let Some(&total) = ms.get(OUT).filter(|m| !m.is_nan()) {
                 self.last_ms = Some(total as f32);
             }
             // The stderr medians are for `TERRANE_GPU_TIME=1` runs; the debug plate only needs `last_ms`.
@@ -320,7 +368,7 @@ impl GpuTimer {
                         self.samples[p].push(m);
                     }
                 }
-                due |= self.samples[PASSES].len() >= WINDOW;
+                due |= self.samples[OUT].len() >= WINDOW;
             }
         }
         if due {
@@ -335,21 +383,39 @@ impl GpuTimer {
         } else {
             format!("gpu ms (median of 60) pose={pose}:")
         };
+        let mut log = String::new();
         for (p, name) in NAMES.iter().enumerate() {
             let m = median(&mut self.samples[p]);
             line.push_str(&format!(" {name} {} |", fmt_ms(m)));
+            if !m.is_nan() {
+                log.push_str(&format!(" gpu_{name}={m:.3}ms"));
+            }
         }
-        let total = median(&mut self.samples[PASSES]);
+        let total = median(&mut self.samples[OUT]);
         line.push_str(&format!(" total {}", fmt_ms(total)));
+        if !total.is_nan() {
+            log.push_str(&format!(" gpu_total={total:.3}ms"));
+        }
         if self.skipped > 0 {
             line.push_str(&format!(" ({} frames not timed)", self.skipped));
             self.skipped = 0;
         }
         log_line(line);
+        if let Ok(mut l) = LAST_REPORT.lock() {
+            *l = log;
+        }
         for s in self.samples.iter_mut() {
             s.clear();
         }
     }
+}
+
+/// The latest medians as ` gpu_terrain=1.234ms ...` for the frame log, or empty before the first window.
+static LAST_REPORT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// The latest GPU medians, to append to a frame-log line. Empty unless `TERRANE_GPU_TIME=1` has filled a window.
+pub fn last_report() -> String {
+    LAST_REPORT.lock().map(|l| l.clone()).unwrap_or_default()
 }
 
 /// Milliseconds to three decimals, or "-" when no frame produced a sample (a pass that never ran).
@@ -361,26 +427,50 @@ fn fmt_ms(ms: f64) -> String {
     }
 }
 
-/// Milliseconds for each timed pass, and the whole timed span last, from one slot's timestamps.
+/// Milliseconds for each reported figure (`NAMES`), and the whole timed span last, from one slot's timestamps.
 ///
-/// `ran` holds bit `p` for each pass `p` that was recorded this frame. A pass that did not run (the cull pass
-/// when the GPU culler is off) has stale or zero timestamps, so it is NaN and it is left out of the span. The
-/// span runs from the earliest start to the latest end among the passes that ran. It is NaN when none ran.
-fn pass_ms(ran: u32, t: &[u64], period_ns: f64) -> [f64; PASSES + 1] {
-    let mut ms = [f64::NAN; PASSES + 1];
+/// `ran` holds bit `p` for each pass `p` that was recorded this frame, and `SPLITS_RAN` when the main pass wrote its
+/// in-pass stamps. A pass that did not run has stale or zero timestamps, so its figure is NaN and it is left out of
+/// the span. The span runs from the earliest start to the latest end among the passes that ran, so it includes the
+/// gaps between passes. Without the splits, `terrain`, `leaves`, `props` and `sky` are NaN and only `main` is set.
+fn pass_ms(ran: u32, t: &[u64], period_ns: f64) -> [f64; OUT + 1] {
+    let ms_of = |a: u64, b: u64| b.saturating_sub(a) as f64 * period_ns / 1e6;
+    let mut ms = [f64::NAN; OUT + 1];
     let mut start = u64::MAX;
     let mut end = 0u64;
+    // Slot in `NAMES` for each pass.
+    let slot = |p: usize| match p as u32 {
+        SHADOW => 0,
+        CULL_A => 1,
+        MAIN => 6,
+        WATER => 7,
+        ACTORS => 8,
+        HAND => 9,
+        _ => 10,
+    };
     for p in 0..PASSES {
         if ran & (1 << p) == 0 {
             continue;
         }
         let (s, e) = (t[2 * p], t[2 * p + 1]);
-        ms[p] = e.saturating_sub(s) as f64 * period_ns / 1e6;
+        ms[slot(p)] = ms_of(s, e);
         start = start.min(s);
         end = end.max(e);
     }
+    if ran & (1 << MAIN) != 0 && ran & SPLITS_RAN != 0 {
+        let (s, e) = (t[2 * MAIN as usize], t[2 * MAIN as usize + 1]);
+        let (a, b, c) = (
+            t[SPLIT_TERRAIN as usize],
+            t[SPLIT_LEAVES as usize],
+            t[SPLIT_PROPS as usize],
+        );
+        ms[2] = ms_of(s, a);
+        ms[3] = ms_of(a, b);
+        ms[4] = ms_of(b, c);
+        ms[5] = ms_of(c, e);
+    }
     if ran & ((1 << PASSES) - 1) != 0 {
-        ms[PASSES] = end.saturating_sub(start) as f64 * period_ns / 1e6;
+        ms[OUT] = ms_of(start, end);
     }
     ms
 }
@@ -422,27 +512,61 @@ mod tests {
 
     #[test]
     fn total_leaves_out_a_pass_that_did_not_run() {
-        // The cull pass (0, 1) did not run, so its slots still hold zero. Main is 1 ms, water is 0.5 ms, and
-        // the timer ticks in 1 ns. The total must be main's start to water's end, not water's end from zero.
-        let t = [0, 0, 5_000_000, 6_000_000, 6_000_000, 6_500_000];
+        // Only main (pass 1) and water (pass 2) ran. Main is 1 ms, water is 0.5 ms, 1 ns per tick. The total must be
+        // main's start to water's end.
+        let mut t = [0u64; QUERIES as usize];
+        t[2..6].copy_from_slice(&[5_000_000, 6_000_000, 6_000_000, 6_500_000]);
         let ms = pass_ms(0b110, &t, 1.0);
-        assert!(ms[0].is_nan());
-        assert!((ms[1] - 1.0).abs() < 1e-9);
-        assert!((ms[2] - 0.5).abs() < 1e-9);
-        assert!((ms[PASSES] - 1.5).abs() < 1e-9);
+        assert!(ms[1].is_nan());
+        assert!((ms[6] - 1.0).abs() < 1e-9);
+        assert!((ms[7] - 0.5).abs() < 1e-9);
+        assert!(ms[2].is_nan());
+        assert!((ms[OUT] - 1.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn main_splits_into_terrain_leaves_props_and_sky() {
+        let mut t = [0u64; QUERIES as usize];
+        // main: 1_000_000 to 5_000_000 ns.
+        t[2] = 1_000_000;
+        t[3] = 5_000_000;
+        t[SPLIT_TERRAIN as usize] = 2_000_000;
+        t[SPLIT_LEAVES as usize] = 3_500_000;
+        t[SPLIT_PROPS as usize] = 4_000_000;
+        let ms = pass_ms((1 << MAIN) | SPLITS_RAN, &t, 1.0);
+        assert!((ms[2] - 1.0).abs() < 1e-9);
+        assert!((ms[3] - 1.5).abs() < 1e-9);
+        assert!((ms[4] - 0.5).abs() < 1e-9);
+        assert!((ms[5] - 1.0).abs() < 1e-9);
+        assert!((ms[6] - 4.0).abs() < 1e-9);
+        // Without the splits only the whole pass is known.
+        let ms = pass_ms(1 << MAIN, &t, 1.0);
+        assert!(ms[2].is_nan() && ms[5].is_nan());
+        assert!((ms[6] - 4.0).abs() < 1e-9);
     }
 
     #[test]
     fn total_spans_every_pass_when_all_run() {
-        let t = [1_000, 2_000, 3_000, 4_000, 4_500, 6_000];
-        let ms = pass_ms(0b111, &t, 1.0);
-        assert!((ms[PASSES] - 5_000.0 / 1e6).abs() < 1e-12);
-        assert!(pass_ms(0, &t, 1.0)[PASSES].is_nan());
+        let mut t = [0u64; QUERIES as usize];
+        t[0] = 1_000;
+        t[2 * SCREEN as usize + 1] = 6_000;
+        for p in 0..PASSES {
+            if t[2 * p] == 0 {
+                t[2 * p] = 2_000;
+            }
+            if t[2 * p + 1] == 0 {
+                t[2 * p + 1] = 3_000;
+            }
+        }
+        let ms = pass_ms((1 << PASSES) - 1, &t, 1.0);
+        assert!((ms[OUT] - 5_000.0 / 1e6).abs() < 1e-12);
+        assert!(pass_ms(0, &t, 1.0)[OUT].is_nan());
     }
 
     #[test]
     fn pass_indices_fit_the_query_set() {
-        assert_eq!(2 * WATER + 1, QUERIES - 1);
+        assert_eq!(SPLIT_PROPS, QUERIES - 1);
+        assert!(2 * SCREEN + 1 < SPLIT_TERRAIN);
         assert_eq!(2 * MAIN + 1, 3);
     }
 }

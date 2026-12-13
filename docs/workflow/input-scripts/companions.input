@@ -1,0 +1,86 @@
+# Companions pen (12 Dec 2026): shift-click a companion in, drag one in, pick who is at your side, hover for the
+# tooltip, shift-click one back out. Coordinates are window pixels at 1280x720: Pets tile (864, 193); hotbar cells
+# 0, 1, 2 at (416, 585), (472, 585), (528, 585); pen places 0, 1, 2 at (418, 183), (468, 183), (518, 183).
+# Lavapipe runs at 1-2 fps, so the waits are in frames (a flight needs ~40). Run: see docs/workflow/scripted-input.md.
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+give orvale:ember_fox 1
+give orvale:hearth_cat 1
+give orvale:cairn_owl 1
+key tap KeyM
+wait 45
+mouse move 864 193
+wait 3
+mouse down left
+mouse up left
+wait_ms 1500
+shot c1_empty
+expect pouch 0
+expect side none
+# Shift-click the fox on hotbar cell 0: it flies in, and the first companion in comes to your side.
+key down ShiftLeft
+wait 4
+mouse move 416 585
+wait 3
+mouse down left
+mouse up left
+wait 10
+key up ShiftLeft
+wait 45
+shot c2_fox_in
+expect pouch 1
+expect side orvale:ember_fox
+# Drag the cat from hotbar cell 1 onto the pen.
+mouse move 472 585
+wait 4
+mouse move 472 585
+wait 3
+mouse down left
+wait 3
+mouse move 480 540
+wait 2
+mouse move 470 400
+wait 2
+mouse move 460 260
+wait 2
+mouse move 470 230
+wait 3
+mouse up left
+wait 45
+expect pouch 2
+# Shift-click the owl in: a Legendary sorts first.
+key down ShiftLeft
+wait 4
+mouse move 528 585
+wait 3
+mouse down left
+mouse up left
+wait 10
+key up ShiftLeft
+wait 45
+shot c3_three_in
+expect pouch 3
+# Click the owl (place 0): it comes to your side.
+mouse move 418 183
+wait 3
+mouse down left
+mouse up left
+wait 12
+expect side orvale:cairn_owl
+mouse move 419 184
+wait 8
+shot c4_owl_side_tip
+# Shift-click the cat out (it sorts last: place 2). The owl stays at your side.
+key down ShiftLeft
+wait 4
+mouse move 518 183
+wait 3
+mouse down left
+mouse up left
+wait 10
+key up ShiftLeft
+wait 45
+shot c5_cat_out
+expect pouch 2
+expect side orvale:cairn_owl

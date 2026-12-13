@@ -39,7 +39,11 @@ use `menu/tooltip.rs`.
   (`containers/store.rs`). The saver only writes when a container changed (a dirty-checked saver, commit af1accb).
 - **Adding a block menu:** add a `Kind` and a `Layout`. The module comment says nothing else in that file changes.
   The panel drawing is in `crates/terrane_app/src/hud/`.
-- **Not checked:** the panel drawing for chests and furnaces on screen, and the furnace's burn and progress bars.
+- **Panel (12 Dec):** `crates/orvale_game/src/menu/container.rs`, opened by `Hud::use_block(id, cell)` on a right-click and
+  drawn in the shared well (`Face::Station`, `Hud::container_at`). Contents live in `Hud::containers`; all furnaces tick in
+  `App::frame` (`furnace::tick_all`); saved with the player autosave. Shift-click in the bag goes in via `hud::shift_click`.
+  Scripts: `containers_chest.input`, `containers_furnace.input` (delete `saves/` first).
+- **Not checked:** the panels on a real GPU or a Mac, and a real save and reload of `containers.dat`.
 
 ## Checks
 
@@ -52,3 +56,21 @@ use `menu/tooltip.rs`.
 - Look at all three faces on the PC (GPU). The morph between faces is animated and was not checked on a GPU.
 - Look at the chest and furnace panels on the PC and the Mac, including the furnace bars.
 - Decide whether shift-click should also top up the 2 by 2 grid (a Minecraft detail that the memory notes say is not built).
+
+## Station blocks (12 Dec 2026): crafting table, anvil, enchanting table
+
+- **Blocks:** `blocks::STATION_DEFS` (last in the table). Rules: `crates/orvale_core/src/gameplay/station.rs`.
+- **Opening:** right-click calls `Hud::use_block` (`input.rs` `on_place`). The crafting table turns the Hearthbook to its
+  Workbench page; the others open `Face::Station`, which shares the creative well (`Hud::station_shown` picks what the
+  well draws). Crouching with a block in hand builds instead.
+- **Drawing:** `crates/orvale_game/src/menu/station.rs`, reached through the game's `creative` hook.
+- **Anvil:** reforge (pick gear, cost, button). **Enchanting table:** rows from `station::enchant_offers`, empty until
+  the enchants rules are wired. Scripts: `station_blocks.input`, `station_blocks_art.input` (delete `saves/` first).
+
+## Menu size (13 Dec 2026)
+
+A block menu no longer takes the creative grid's full height. The shared well eases to the open menu's own height (`hud::pack::menu_height`: chest 240, furnace 198, anvil 264, enchanting table 320 px; the grid keeps `CREATIVE_EXTRA`). On a short window the room is capped as before, so the change shows on taller windows (script `menu_fit_*.input` at 1280x860; `TERRANE_MENU_FIT=off` keeps the old size for a before and after).
+
+## One name per family
+
+`variants::family_key` maps a block's key to its family (`thatch_stair_north_top` to `thatch_stair`, `chest_open_w` to `chest`, `lantern_wall_e` to `lantern`, `birch_x` to `birch`). The item list, tooltips, hotbar title and the look-at plate show that family's name, and the creative list holds one item per family (`models::is_variant`). Keys in saves, recipes and `/give` do not change.

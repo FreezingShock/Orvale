@@ -21,7 +21,11 @@ Pack's slot (50 pt, 6 pt gap, nine across). The data behind it is pure game logi
 - `crates/orvale_game/src/menu/book.rs`: the book. `Book` (page, page-change tween, Hearth Level ring tween),
   `BookPage` (Main, Tile, Track), `main_layout`, `main_view`, `page_view`, `track_view`, `head`, `tooltip`, and the
   HUD's bottom-right buttons (`hud_buttons`). `Book::draw` is the entry point.
-- `crates/orvale_game/src/menu/book/calendar.rs`: the Calendar page (season grid, Coming up list, crop line); data in `orvale_core::calendar`. Capture `hud_book_calendar`, with `+tip100` (first day) or `+tip200` (first listed event).
+- `crates/orvale_game/src/menu/book/calendar.rs`: the Calendar page (season ribbon, day grid, day card, clock strip); data in `orvale_core::calendar`. `Book.cal_season` and `Book.cal_day` hold the shown season and day (cleared on open). Capture `hud_book_calendar`, with `+tip100` (first day), `+tip140` (Spring on the ribbon).
+- `crates/orvale_game/src/menu/book/quests.rs`: the Quests page (board and card); data in `orvale_core::hub::quests`. `Book.quest` is the quest on the card.
+- `crates/orvale_game/src/menu/book/companions.rs`: the Companions page (Pets tile): the pen (the shared pouch, `Profile::pouch = Companions`; a plain click picks who is at your side) and the side column. Data `orvale_core::gameplay::companion`, models `orvale_core::companion_forge`; `talismans::capacity_pill` and `talismans::draw_piece` are shared.
+- `crates/orvale_game/src/menu/book/rewards.rs`: the reward page under a Collections milestone or a skill level (`BookPage::Reward(rewards::Of)`); data in `orvale_core::hub::rewards`. Back goes to the material or the level track; a recipe opened from it comes back to it.
+- The Map tile has no page: a click returns `BookAct::Map`, and the window shuts the Pack and opens the fullscreen map.
 - Game data (`crates/orvale_core/src/hub/`): unchanged. `Tile`, `page`, `hero`, `badge`, `tile_lines`, `skills`.
 
 ## Data flow
@@ -38,7 +42,7 @@ for the Calendar page.
 - Pages change vertically: the new page rises into place. Nothing slides sideways.
 - A slot is its icon and a short tag. Names, blurbs and numbers are in the tooltip. Do not put long text on a slot.
 - The book takes clicks only while `BookFrame::live` (the swap has finished). While it moves nothing lights.
-- The Storage tile is gone from the main page: the Pack's own bag is always below the book.
+- The Storage tile is gone from the main page: the Pack's own bag is always below the book. Heirlooms is gone too (12 Dec), and Waystones became Map.
 - The Hearth Level ring is drawn in `hearth_ring`; its fill eases in from `Book::reset`.
 - Your Profile must not name Hearth Level (its badge, its page chips and its banner). A test for this is not yet written.
 - Sprites are 12 by 12, with a fixed palette. New colours and type come from `orvale_core::theme`.

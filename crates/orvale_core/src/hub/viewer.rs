@@ -136,7 +136,11 @@ pub fn kind_of(key: &str) -> &'static str {
     match data::item(key).map(|i| i.layer) {
         Some(Layer::Tool(_)) | Some(Layer::Break(_)) => "Tool",
         Some(Layer::Armour(_)) => "Armour",
-        Some(Layer::Accessory(_)) => "Talisman",
+        Some(Layer::Accessory(_)) => "Equipment",
+        Some(Layer::Talisman) => "Talisman",
+        Some(Layer::Companion) => "Companion",
+        Some(Layer::Book) => "Enchanted book",
+        Some(Layer::Bow) => "Bow",
         None if item_block(key).is_some() => "Block",
         None => "Material",
     }

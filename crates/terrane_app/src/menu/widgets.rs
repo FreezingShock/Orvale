@@ -677,17 +677,17 @@ pub fn slider(
     let knob_x = track.left() + track.width() * t;
     let painter = ui.painter();
     painter.text(
-        Pos2::new(rect.left() + 8.0, rect.top() + 8.0),
+        Pos2::new(rect.left() + 2.0, rect.top() + 8.0),
         Align2::LEFT_TOP,
         label,
         egui::FontId::proportional(theme::SIZE_BODY),
         alpha(theme::CREAM, 1.0),
     );
     painter.text(
-        Pos2::new(rect.right() - 8.0, rect.top() + 6.0),
+        Pos2::new(rect.right() - 2.0, rect.top() + 8.0),
         Align2::RIGHT_TOP,
         shown,
-        display_font(theme::SIZE_BODY),
+        egui::FontId::proportional(theme::SIZE_BODY),
         if dragging {
             color(theme::FIRST_LIGHT)
         } else {
@@ -787,6 +787,18 @@ pub fn slider(
 
 /// One tab in a side rail. Returns true when it was clicked.
 pub fn tab(ui: &mut Ui, label: &str, selected: bool, force: Option<State>) -> bool {
+    tab_lead(ui, label, selected, force, 0.0).0
+}
+
+/// A tab with `lead` points of room before its label, for an icon the caller draws. Returns whether it was clicked
+/// and the tab's rect. The icon belongs at `rect.left() + 28.0`, vertically centred.
+pub fn tab_lead(
+    ui: &mut Ui,
+    label: &str,
+    selected: bool,
+    force: Option<State>,
+    lead: f32,
+) -> (bool, Rect) {
     let (rect, resp) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), theme::TARGET_MIN),
         Sense::click(),
@@ -832,7 +844,7 @@ pub fn tab(ui: &mut Ui, label: &str, selected: bool, force: Option<State>) -> bo
         theme::MUTED
     };
     painter.text(
-        Pos2::new(rect.left() + 18.0, rect.center().y),
+        Pos2::new(rect.left() + 18.0 + lead, rect.center().y),
         Align2::LEFT_CENTER,
         label.to_uppercase(),
         display_font(theme::SIZE_BUTTON),
@@ -841,7 +853,7 @@ pub fn tab(ui: &mut Ui, label: &str, selected: bool, force: Option<State>) -> bo
     if resp.has_focus() {
         focus_ring(painter, rect, 4.0);
     }
-    resp.clicked() && force.is_none()
+    (resp.clicked() && force.is_none(), rect)
 }
 
 fn alpha_color(c: theme::Rgb) -> egui::Color32 {

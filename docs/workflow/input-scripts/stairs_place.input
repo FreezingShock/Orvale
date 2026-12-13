@@ -1,3 +1,4 @@
+# env: TERRANE_STAIR_LAB=1
 # Stair placement: a stair takes the half the aim asks for (the underside gives an upside-down one), faces the player,
 # and a break gives the bag its stair back. Run in the stair lab, on a machine where the game is not open to the user:
 #   TERRANE_STAIR_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7

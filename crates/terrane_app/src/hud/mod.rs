@@ -11,6 +11,7 @@ pub mod frame_graph;
 pub mod health;
 pub mod hide;
 pub mod hotbar;
+pub mod icon_fx;
 pub mod icons;
 pub mod item_title;
 pub mod model;
@@ -18,6 +19,7 @@ pub mod pack;
 pub(crate) mod preview;
 pub mod readout;
 pub mod stack;
+pub mod xp;
 
 use crate::actor::Frame;
 use crate::menu::look;
@@ -77,9 +79,11 @@ const HOVER: f32 = 0.55;
 /// Most drops kept in the world at once. The oldest go first.
 const DROP_CAP: usize = 256;
 /// Drops of the same item lying closer than this (across the ground, in blocks) merge into one stack.
-pub const MERGE_RANGE: f32 = 1.0;
+pub const MERGE_RANGE: f32 = 1.6;
+/// Drops of one item may merge when their heights differ by no more than this (a step, a stair), in blocks.
+const MERGE_RISE: f32 = 1.0;
 /// How often resting drops look for a neighbour to merge with, in seconds.
-const MERGE_EVERY: f32 = 0.2;
+const MERGE_EVERY: f32 = 0.1;
 /// How long a merged drop takes to slide into the one it joined, in seconds.
 pub const MERGE_TIME: f32 = 0.22;
 /// How long the pulse lasts on the drop that took in another, in seconds.
@@ -122,6 +126,8 @@ pub struct Drop {
     toss_start: f32,
     /// The height of the real ground under the item (the top of the solid block below it), for its shadow.
     shadow_y: f32,
+    /// Seconds a broken block's drop spends falling to the ground under it before it lands. Zero for most drops.
+    fall: f32,
 }
 
 /// A drop that has joined another: drawn sliding from where it lay into `to`, shrinking, then removed.
@@ -148,6 +154,12 @@ impl Flight {
         let arc = ARC_HEIGHT * (std::f32::consts::PI * t).sin();
         self.from.lerp(self.to, pull) + Vec3::Y * arc
     }
+
+    /// The item's size on the way in: it swells a little as it lifts off, then shrinks into the player.
+    fn scale(&self, now: f32) -> f32 {
+        let t = ((now - self.start) / FLY_TIME).clamp(0.0, 1.0);
+        (1.0 + 0.18 * (std::f32::consts::PI * (t * 2.0).min(1.0)).sin()) * (1.0 - 0.55 * t * t)
+    }
 }
 
 /// The height of the real ground under `pos`: the top of the first solid block below it, found by stepping down the
@@ -164,6 +176,26 @@ fn floor_below(pos: [f32; 3], solid: &impl Fn(i32, i32, i32) -> bool) -> f32 {
         }
     }
     0.0
+}
+
+/// The top of the first solid block at or below cell height `start` in column (`x`, `z`), searching `SHADOW_SEARCH`
+/// cells down; 0 when there is none.
+fn floor_from(x: i32, start: i32, z: i32, solid: &impl Fn(i32, i32, i32) -> bool) -> f32 {
+    for y in (start - SHADOW_SEARCH..=start).rev() {
+        if y < 0 {
+            return 0.0;
+        }
+        if solid(x, y, z) {
+            return (y + 1) as f32;
+        }
+    }
+    0.0
+}
+
+/// How strong a thrown item's shadow is, by its height above the ground under it (blocks): full on the ground, gone
+/// from 1.5 blocks up, eased between.
+pub fn shadow_fade(height: f32) -> f32 {
+    1.0 - smoothstep(0.3, 1.5, height)
 }
 
 /// A deterministic value in [0, 1) from a seed and an index (a small integer hash), for a throw's spread.
@@ -208,7 +240,14 @@ pub enum Face {
     Gear,
     Book,
     Creative,
+    /// A block's menu (the anvil, the enchanting table), opened by a right-click on the block, never by a button. It
+    /// shares the creative face's well: the Pack morphs to it the same way (`Hud::station_shown` picks what the well
+    /// draws).
+    Station,
 }
+
+/// The `book_jump` key that turns the book to its Workbench page (the crafting table's menu).
+pub const BENCH_JUMP: &str = "@workbench";
 
 /// The HUD's state. The bag, hotbar and equipment are in the `Profile`, which the app owns.
 #[derive(Default)]
@@ -216,9 +255,32 @@ pub struct Hud {
     /// The player's health, copied in by the app each frame (see `orvale_core::health`). The bar and the red
     /// screen edge read it.
     pub vitals: orvale_core::health::Vitals,
+    /// A brief glow at the screen's edges, 1 just struck to 0 gone, and its colour: a critical hit, a level up. The
+    /// app sets and fades it (`App::flash_edges`).
+    pub edge_flash: f32,
+    pub edge_rgb: [u8; 3],
+    /// Seconds the glow holds at full before it starts to fade.
+    pub edge_hold: f32,
+    /// The glow adds light (a crit: stays warm over any colour) instead of mixing over the picture.
+    pub edge_add: bool,
+    /// Items waiting out an ability cooldown: the item key and the share of the cooldown left (1 just used, 0 ready).
+    /// The hotbar shades each such item's cell from the bottom by that share.
+    pub cooldowns: Vec<(&'static str, f32)>,
     /// Sounds the Hud asks for this frame (a pickup, a drop, a Pack or book change). The app drains them each frame and
     /// plays them, so the Hud itself never touches audio.
     pub cues: Vec<orvale_core::sound::Event>,
+    /// Enchant bursts the Hud asks for this frame: the shimmer colour and whether it was a surge. The app drains them
+    /// each frame and throws them round the player (`orvale_core::enchant_fx`).
+    pub enchant_bursts: Vec<([u8; 3], bool)>,
+    /// XP orbs in the world and the XP bar's motion (`hud::xp`).
+    pub xp: xp::XpHud,
+    /// Pickup pops the Hud asks for this frame: where, the item's colour and the step in the pickup chain. The app
+    /// drains them and throws them (`orvale_core::pickup_fx`).
+    pub pickup_bursts: Vec<([f32; 3], [u8; 3], u8)>,
+    /// The run of pickups, for the chime that climbs (`pickup_feel`).
+    pub chain: orvale_core::pickup_fx::Chain,
+    /// The app clock at the last `glints` call.
+    pub glint_seen: f32,
     /// The Pack is open (E). While it is, the mouse is free and the world does not dig.
     pub pack_open: bool,
     /// The label of the key bound to the Hearthbook and to the Pack, as the player set them in Settings (for example
@@ -255,6 +317,11 @@ pub struct Hud {
     pub preview: preview::Preview,
     /// Hides the HUD. Set in capture mode for every preset that is not a `hud_*` one, so the scenery shots stay as they were.
     pub hidden: bool,
+    /// A sleep's fade over the whole screen, 0 (none) to 1 (full night shade), and its colour. Set by the app each frame.
+    pub sleep_fade: f32,
+    pub sleep_shade: [u8; 3],
+    /// The line under a sleep's fade while the sleeper lies down (how to get up). Empty for none.
+    pub sleep_hint: &'static str,
     /// When resting drops next look for a neighbour to merge with (`merge_drops`), on the app clock.
     merge_at: f32,
     /// Sample drops a capture asked for, as (eye, forward), waiting until the terrain under them has arrived.
@@ -285,12 +352,41 @@ pub struct Hud {
     /// An item page the book should turn to the next frame it draws: a right-click on a recipe in the crafting
     /// window sets it with the book's face, and the game's book takes it.
     pub book_jump: Option<&'static str>,
+    /// The block menu the Pack is open on (a right-click on its block set it), and whether the shared creative well
+    /// draws it (true from the open until the creative face is chosen).
+    pub station: Option<orvale_core::gameplay::station::Station>,
+    pub station_shown: bool,
+    /// Every chest and furnace in the world with what it holds (`orvale_core::containers`), and the one whose menu the
+    /// Pack is open on. The app ticks, saves and loads the map; the block menu draws and edits it.
+    pub containers: orvale_core::containers::Containers,
+    pub container_at: Option<orvale_core::containers::Pos>,
+    /// Which way each chest opened this session faces (`models::chest_quarter`), read from its block when it was used:
+    /// the lid is drawn turned to match.
+    pub chest_facing: std::collections::HashMap<[i32; 3], u8>,
+    /// A chest being opened from a closed Pack: its place and the seconds left before the panel rises, so the lid is
+    /// seen lifting first (`CHEST_PEEK`; ticked by `chest_peek_tick`).
+    pub chest_peek: Option<([i32; 3], f32)>,
+    /// The bag slot of the gear the block menu works on, and, for the anvil's second job, the slot given up.
+    pub station_slot: Option<usize>,
+    /// The anvil's second piece: the one merged onto `station_slot` (a book, or the same item) and used up.
+    pub station_other: Option<usize>,
+    /// The enchanting table's picked row and level, as indexes into the offers the game lists.
+    pub station_row: usize,
+    pub station_level: u32,
+    /// A line the block menu shows under its action (why a job was refused, or what it did), with its colour and how
+    /// long it has been up, in seconds.
+    pub station_note: Option<(String, [u8; 3], f32)>,
+    /// How many times a block menu rolled, so two rolls in one clock tick differ.
+    pub station_rolls: u64,
     /// The first visible row of the creative grid (the target).
     pub creative_scroll: usize,
     /// The grid's scroll as it eases toward `creative_scroll`, in rows.
     pub creative_scroll_pos: f32,
     /// The creative face's share of the Pack's room (see `gear_t`).
     pub creative_t: Tween,
+    /// The shared well's growth over the gear face (`pack::well_extra`), eased toward the grid's or the open block
+    /// menu's own size so a menu is no taller than its content.
+    pub well_extra: f32,
     /// A tab change: 0 at the switch, 1 once the new tab has settled.
     pub creative_turn: Tween,
     /// Creative mode is on (set each frame by the app). The Pack's gear face then shows the creative tabs.
@@ -324,6 +420,8 @@ pub struct Hud {
     pub slots: Vec<(Slot, Rect)>,
     /// Slots whose stack just landed, with how long ago (seconds). They pop in as the age runs out.
     pub pops: Vec<(Slot, f32)>,
+    /// Pickup bursts over slots that just gained a stack: the slot, seconds since, the item's colour (`icon_fx`).
+    pub bursts: Vec<(Slot, f32, [u8; 3])>,
     /// The stack under the pointer this frame, whose tooltip is drawn at the end of the frame.
     pub tip: Option<Stack>,
     /// Where a demo tooltip sits, for a capture. Unset, the tooltip sits at the pointer.
@@ -336,6 +434,15 @@ pub struct Hud {
     pub under_glass: bool,
     /// The hotbar's frame motion (`hotbar::Motion`), stepped each frame by `show_hotbar`.
     pub hotbar_motion: hotbar::Motion,
+    /// The talisman pouch's drop area, set by its page while the page is drawn this frame. `update` moves it to
+    /// `pouch_seen` at the end of the frame.
+    pub pouch_now: Option<Rect>,
+    /// The pouch's drop area as drawn last frame. While it is set, a shift-click on a talisman in the bag sends it into
+    /// the pouch, and a talisman flying in aims for it.
+    pub pouch_seen: Option<Rect>,
+    /// When (egui time, seconds) the pouch last refused a talisman: full, or the bag had no room for one coming out.
+    /// The page flashes its capacity pill.
+    pub pouch_refused: Option<f64>,
 }
 
 /// A fresh profile for a new game: hotbar keys 1 to 9 point at bag slots 1 to 9.
@@ -347,8 +454,8 @@ pub fn fresh_profile() -> Profile {
     profile
 }
 
-/// Fills the bag for a `hud_*` capture: a few materials, a reforged axe on hotbar key 3, two pieces of armour and
-/// the charm, and, when `drops` is set, three drops on the ground ahead of the eye. `floor` gives the ground under a
+/// Fills the bag for a `hud_*` capture: a few materials, a reforged axe on hotbar key 3, two pieces of armour, the
+/// four Equipment pieces, and, when `drops` is set, three drops on the ground ahead of the eye. `floor` gives the ground under a
 /// spot, so the drops land on the terrain. Only the capture scripts call this.
 pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drops: bool) {
     let _ = profile.inventory.add_material("orvale:oak_log", 64);
@@ -361,8 +468,8 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
     let _ = profile.inventory.add_gear(Gear::new("orvale:hearth_cloak"));
     let _ = profile
         .inventory
-        .add_gear(Gear::new("orvale:seedling_charm"));
-    // The axe sits in bag slot 4: hotbar key 3 points there. The cloak and charm are worn.
+        .add_gear(Gear::new("orvale:amber_pendant"));
+    // The axe sits in bag slot 4: hotbar key 3 points there. The cloak and necklace are worn.
     // Eight logs and two sap in the 2 by 2 grid, the axe's real counts, so the output shows the axe the bag can make.
     hud.grid = [None; slots::CELLS];
     hud.grid[0] = Some(("orvale:oak_log", 8));
@@ -373,6 +480,12 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
 
     let _ = profile.equip(5);
     let _ = profile.equip(6);
+    // Gloves and a belt as well, so all four Equipment slots are filled, in three tiers.
+    for key in ["orvale:delver_gloves", "orvale:twine_belt"] {
+        if let Ok(at) = profile.inventory.add_gear(Gear::new(key)) {
+            let _ = profile.equip(at);
+        }
+    }
     // Blocks and a plant, so the hotbar and the Pack show block and plant icons beside the gear.
     let _ = profile.inventory.add_material("grass_tuft", 12);
     let _ = profile.inventory.add_material("cobble", 32);
@@ -391,6 +504,33 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
             .inventory
             .set_slot(slot, Some(Stack::Material { key, count }));
     }
+    // A Talismans bag part full (the Hearthbook's Talismans page), with one charm outranked by a better one.
+    for key in [
+        "orvale:undying_hearth",
+        "orvale:heart_geode",
+        "orvale:mining_crest_iii",
+        "orvale:cairn_totem",
+        "orvale:fang_necklace",
+        "orvale:seers_eye",
+        "orvale:silver_pick_charm",
+        "orvale:swift_feather",
+        "orvale:health_sigil",
+        "orvale:ember_shard",
+    ] {
+        let _ = profile.talismans.insert(Gear::new(key));
+    }
+    // A Companions pen with a levelled fox at your side (the Hearthbook's Companions page).
+    for (key, xp) in [
+        ("orvale:ember_fox", 5200),
+        ("orvale:cairn_owl", 900),
+        ("orvale:hearth_cat", 2400),
+        ("orvale:ridge_wolf", 300),
+        ("orvale:meadow_bee", 0),
+    ] {
+        let _ = profile.companions.insert(Gear::new(key));
+        profile.companions.set_xp(key, xp);
+    }
+    profile.companions.set_active("orvale:ember_fox");
     hud.demo_drops = drops.then_some((eye, forward));
 }
 
@@ -497,6 +637,9 @@ pub fn spawn_plank_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(
     );
 }
 
+/// Seconds a chest's panel waits after the click, so its lid is seen lifting.
+pub const CHEST_PEEK: f32 = 0.3;
+
 impl Hud {
     /// Advance the Pack's open motion and the face weights by `dt`. A face switch must not outlive its own time on the
     /// wall clock: the step moves a little per frame, so at a low frame rate a switch could run for seconds and keep
@@ -548,6 +691,9 @@ impl Hud {
             self.creative_turn.go(true);
             self.creative_search.clear();
         }
+        if face == Face::Creative {
+            self.station_shown = false;
+        }
         for t in [&mut self.gear_t, &mut self.book_t, &mut self.creative_t] {
             if !t.moving() {
                 // At rest each takes the face timings (longer than a menu's: it is a bigger move).
@@ -562,7 +708,8 @@ impl Hud {
         self.creative_open = face == Face::Creative;
         self.gear_t.go(face == Face::Gear);
         self.book_t.go(face == Face::Book);
-        self.creative_t.go(face == Face::Creative);
+        self.creative_t
+            .go(face == Face::Creative || face == Face::Station);
         if face != Face::Gear {
             self.craft_open = false;
         }
@@ -574,8 +721,104 @@ impl Hud {
             .pose(f32::from(u8::from(self.face == Face::Gear)));
         self.book_t
             .pose(f32::from(u8::from(self.face == Face::Book)));
-        self.creative_t
-            .pose(f32::from(u8::from(self.face == Face::Creative)));
+        self.creative_t.pose(f32::from(u8::from(
+            self.face == Face::Creative || self.face == Face::Station,
+        )));
+    }
+
+    /// A right-click on block `id`: opens its menu when the block is a station. `None` when it is not one (the click
+    /// goes on to place a block). `Some(grab)` when it opened: `Some(true)` when the Pack was shut and has opened, so
+    /// the app takes the mouse off the world; `None` inside when the Pack was already open.
+    pub fn use_block(&mut self, id: BlockId, cell: [i32; 3]) -> Option<Option<bool>> {
+        use orvale_core::containers::{Container, Kind};
+        use orvale_core::gameplay::station::Station;
+        if let Some(kind) = Kind::of_block(id) {
+            // A chest or furnace opens its own contents, made empty the first time it is opened.
+            let c = self
+                .containers
+                .entry(cell)
+                .or_insert_with(|| Container::new(kind));
+            if c.kind != kind {
+                *c = Container::new(kind);
+            }
+            self.station = None;
+            self.container_at = Some(cell);
+            if let Some(q) = orvale_core::models::chest_quarter(id) {
+                self.chest_facing.insert(cell, q);
+                // From a closed Pack the panel waits a moment, so the lid is seen lifting before the glass rises.
+                if !self.pack_open && self.pack_motion.hidden() {
+                    self.chest_peek = Some((cell, CHEST_PEEK));
+                    return Some(Some(true));
+                }
+            }
+            return Some(self.open_station_face());
+        }
+        let station = Station::of_block(id)?;
+        let opened = if station.is_workbench() {
+            // The crafting table is the book's Workbench page: the book turns to it the next frame it draws.
+            self.book_jump = Some(BENCH_JUMP);
+            self.container_at = None;
+            if self.pack_open && self.face == Face::Book {
+                None
+            } else if self.pack_open {
+                self.set_face(Face::Book);
+                None
+            } else {
+                self.open_face(Face::Book);
+                Some(true)
+            }
+        } else {
+            self.station = Some(station);
+            self.container_at = None;
+            // A wooden knock as the block's menu comes up.
+            self.cues.push(orvale_core::sound::Event::TableOpen);
+            self.open_station_face()
+        };
+        Some(opened)
+    }
+
+    /// Counts down a chest's peek and opens its panel when it ends. Returns the chest whose lid should be up now (the
+    /// one waiting, or the one showing). Call once a frame.
+    pub fn chest_peek_tick(&mut self, dt: f32) -> Option<[i32; 3]> {
+        if let Some((cell, left)) = self.chest_peek {
+            let left = left - dt;
+            if left <= 0.0 || self.pack_open {
+                self.chest_peek = None;
+                if !self.pack_open {
+                    self.open_station_face();
+                }
+            } else {
+                self.chest_peek = Some((cell, left));
+            }
+            return Some(cell);
+        }
+        self.open_container()
+    }
+
+    /// The chest or furnace the Pack is showing now: its place, or `None` when the Pack shows anything else.
+    pub fn open_container(&self) -> Option<orvale_core::containers::Pos> {
+        if self.pack_open && self.face == Face::Station && self.station_shown {
+            self.container_at
+        } else {
+            None
+        }
+    }
+
+    /// Resets the block menu's picks and shows the Station face (the shared well). Returns what `use_block` returns.
+    fn open_station_face(&mut self) -> Option<bool> {
+        self.station_shown = true;
+        self.station_slot = None;
+        self.station_other = None;
+        self.station_row = 0;
+        self.station_level = 1;
+        self.station_note = None;
+        if self.pack_open {
+            self.set_face(Face::Station);
+            None
+        } else {
+            self.open_face(Face::Station);
+            Some(true)
+        }
     }
 
     /// Opens the Pack on `face`. When the Pack is already on screen (open, or still fading out) the face morphs in
@@ -649,12 +892,25 @@ impl Hud {
 
     /// A block was broken at `cell`. The material it gives (if any) lands where it was, with any bonus beside it.
     pub fn broke(&mut self, block: BlockId, cell: [i32; 3], now: f32) {
-        self.broke_n(block, cell, 1, 0.0, now);
+        // A flat world: everything below the cell is solid.
+        self.broke_n(block, cell, 1, 0.0, now, |_, y, _| y < cell[1]);
     }
 
     /// `broke`, with `count` of the main drop (Mining Fortune can make it more than 1) and `ore_luck`,
     /// the Ore Luck fraction that raises the rare bonus rolls (see `loot::bonus_drop`).
-    pub fn broke_n(&mut self, block: BlockId, cell: [i32; 3], count: u32, ore_luck: f32, now: f32) {
+    ///
+    /// `solid` tells whether a block cell is solid: the drops fall from the block's centre to the real ground under
+    /// the cell (the top of the first solid block below it), however far that is, and never to the cell's own height
+    /// in mid-air.
+    pub fn broke_n(
+        &mut self,
+        block: BlockId,
+        cell: [i32; 3],
+        count: u32,
+        ore_luck: f32,
+        now: f32,
+        solid: impl Fn(i32, i32, i32) -> bool,
+    ) {
         let ground = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32, cell[2] as f32 + 0.5);
         // Each drop pops out of the block's centre and slides to a spot a little off it, picked from the cell so the
         // same break always scatters the same way. A bonus drop (sap, gem dust) goes the other way.
@@ -662,7 +918,31 @@ impl Hud {
             ^ cell[1].wrapping_mul(19_349_663)
             ^ cell[2].wrapping_mul(83_492_791)) as u32;
         let angle = (h % 360) as f32 * std::f32::consts::PI / 180.0;
-        let off = Vec3::new(angle.cos(), 0.0, angle.sin()) * 0.22;
+        let mut off = Vec3::new(angle.cos(), 0.0, angle.sin()) * 0.22;
+        // A scatter that would end inside the wall beside the block stays in the block's own column.
+        let beside = |o: Vec3| {
+            solid(
+                (ground.x + o.x).floor() as i32,
+                cell[1],
+                (ground.z + o.z).floor() as i32,
+            )
+        };
+        if beside(off) || beside(-off * 1.4) {
+            off = Vec3::ZERO;
+        }
+        // The ground under a spot: the broken cell itself may still read solid for a frame, so look below it.
+        let floor_at = |o: Vec3| {
+            let (x, z) = (
+                (ground.x + o.x).floor() as i32,
+                (ground.z + o.z).floor() as i32,
+            );
+            let start = if o == Vec3::ZERO {
+                cell[1] - 1
+            } else {
+                cell[1]
+            };
+            floor_from(x, start, z, &solid)
+        };
         if let Some(key) = loot::material_for_block(block, cell) {
             self.spawn_from(
                 Stack::Material {
@@ -670,7 +950,7 @@ impl Hud {
                     count: count.max(1),
                 },
                 ground,
-                ground + off,
+                (ground + off).with_y(floor_at(off)),
                 now,
             );
         }
@@ -678,7 +958,7 @@ impl Hud {
             self.spawn_from(
                 Stack::Material { key, count: 1 },
                 ground,
-                ground - off * 1.4,
+                (ground - off * 1.4).with_y(floor_at(-off * 1.4)),
                 now,
             );
         }
@@ -690,7 +970,7 @@ impl Hud {
                     count: u32::from(n),
                 },
                 ground,
-                ground - off,
+                (ground - off).with_y(floor_at(-off)),
                 now,
             );
         }
@@ -701,6 +981,12 @@ impl Hud {
         self.spawn(stack, ground, now);
         if let Some(d) = self.drops.last_mut() {
             d.from = from;
+            // A drop from a block above the ground falls to it under gravity before it lands.
+            let drop_h = (from.y - ground.y).max(0.0);
+            if drop_h > 0.6 {
+                d.fall = (2.0 * drop_h / DROP_GRAVITY).sqrt();
+                d.pickup_at += d.fall;
+            }
         }
     }
 
@@ -716,7 +1002,7 @@ impl Hud {
             d.flight.is_none()
                 && d.ghost.is_none()
                 && d.toss.is_none()
-                && now - d.born >= SCATTER_TIME + 0.2
+                && now - d.born >= SCATTER_TIME.max(d.fall) + 0.2
         };
         let n = self.drops.len();
         for i in 0..n {
@@ -735,7 +1021,7 @@ impl Hud {
                 };
                 let (a, b) = (self.drops[i].ground, self.drops[j].ground);
                 let flat = Vec3::new(a.x - b.x, 0.0, a.z - b.z).length();
-                if k2 != key || flat > MERGE_RANGE || (a.y - b.y).abs() > 0.6 {
+                if k2 != key || flat > MERGE_RANGE || (a.y - b.y).abs() > MERGE_RISE {
                     continue;
                 }
                 let total = count + c2;
@@ -780,6 +1066,7 @@ impl Hud {
             toss: None,
             toss_start: now,
             shadow_y: ground.y,
+            fall: 0.0,
         });
     }
 
@@ -834,6 +1121,7 @@ impl Hud {
                     toss: Some(toss),
                     toss_start: now,
                     shadow_y: pos.y,
+                    fall: 0.0,
                 });
             }
             None => {
@@ -867,6 +1155,7 @@ impl Hud {
     pub fn pick_up(&mut self, profile: &mut Profile, feet: Vec3, now: f32) {
         let centre = feet + Vec3::Y * (terrane_core::player::HEIGHT * 0.5);
         self.merge_drops(now);
+        let mut taken: Vec<([u8; 3], Vec<usize>)> = Vec::new();
         self.drops.retain_mut(|d| {
             // A merged drop is only an animation now; it goes once it has slid into the drop it joined.
             if let Some(g) = d.ghost {
@@ -881,8 +1170,12 @@ impl Hud {
                 if now - flight.start < FLY_TIME {
                     return true;
                 }
+                let before: Vec<Option<Stack>> = profile.inventory.slots().to_vec();
                 if profile.inventory.add_stack(d.stack.clone()).is_ok() {
-                    self.cues.push(orvale_core::sound::Event::ItemPickup);
+                    let changed = (0..before.len())
+                        .filter(|&i| before[i].as_ref() != profile.inventory.get(i))
+                        .collect();
+                    taken.push((model::colour(&d.stack), changed));
                     return false;
                 }
                 d.flight = None;
@@ -905,6 +1198,9 @@ impl Hud {
             }
             true
         });
+        for (rgb, changed) in taken {
+            self.picked_up(rgb, &changed, centre, now);
+        }
     }
 
     /// Adds this frame's drops to the actor frame: each the item's own model spinning, hovering and bobbing, with a
@@ -939,20 +1235,31 @@ impl Hud {
             let hover = HOVER + 0.05 * bob;
             let spin = now * 1.8 + d.phase;
             let age = now - d.born;
+            // A thrown item is drawn where its flight is between the last two ticks, not at the tick itself.
+            let flying = d
+                .toss
+                .map(|t| Vec3::from_array(t.shown(now - d.toss_start)));
             // A new drop falls onto its hover and bounces there (`landing_height`), sliding out from where it came
             // from; a flying drop follows its curve; a merged one slides into the drop it joined, shrinking.
             let slide = smoothstep(0.0, 1.0, age / SCATTER_TIME);
-            let rest = d.from.lerp(d.ground, slide);
+            let mut rest = d.from.lerp(d.ground, slide);
+            // A drop from a block above the ground falls under gravity, not along a straight slide.
+            if d.fall > 0.0 {
+                rest.y = (d.from.y - 0.5 * DROP_GRAVITY * age * age).max(d.ground.y);
+            }
             let (base, mut scale) = match (d.ghost, d.flight) {
                 (Some(g), _) => {
                     let t = smoothstep(0.0, 1.0, (now - g.start) / MERGE_TIME);
                     let p = (d.ground + Vec3::Y * hover).lerp(g.to + Vec3::Y * hover, t);
                     (p, 1.0 - 0.7 * t)
                 }
-                (None, Some(f)) => (f.position(now), 1.0),
+                (None, Some(f)) => (f.position(now), f.scale(now)),
                 // A thrown item is drawn at its flight, with no landing bounce; a dropped one bounces on landing.
-                (None, None) if d.toss.is_some() => (d.ground + Vec3::Y * hover, 1.0),
-                (None, None) => (rest + Vec3::Y * (hover + landing_height(age)), 1.0),
+                (None, None) if flying.is_some() => {
+                    let at = flying.unwrap_or(d.ground);
+                    (at + Vec3::Y * hover, 1.0)
+                }
+                (None, None) => (rest + Vec3::Y * (hover + landing_height(age - d.fall)), 1.0),
             };
             // The drop that took in another swells and settles back.
             let p = (now - d.pop) / MERGE_POP_TIME;
@@ -966,14 +1273,20 @@ impl Hud {
             } else {
                 model::Detail::Far
             };
+            let mut shadow = None;
+            let mut fade = 1.0;
             if detail != model::Detail::Far {
-                // The shadow lies on the real ground under the item. The higher it is above that ground, the smaller
-                // and fainter it gets, so a thrown item in the air casts a small, light shadow far below it.
-                let height = (d.ground.y - d.shadow_y).max(0.0);
-                let fall = 1.0 / (1.0 + height * 0.6);
-                let radius = (0.22 - 0.03 * (hover - 0.5)) * fall.max(0.35);
-                let ground_at = Vec3::new(d.ground.x, d.shadow_y, d.ground.z);
-                frame.blob(ground_at, radius, 0.4 * fall);
+                // The shadow lies on the real ground under the item, never at the item's own height: it fades out
+                // over the first 1.5 blocks the item is above that ground and is gone higher up. A resting item
+                // is always on the ground, so its shadow is full.
+                let height = (base.y - hover - d.shadow_y).max(0.0);
+                shadow = Some(Vec3::new(base.x, d.shadow_y, base.z));
+                fade = shadow_fade(height);
+                if fade > 0.0 {
+                    let fall = 1.0 / (1.0 + height * 0.6);
+                    let radius = (0.22 - 0.03 * (hover - 0.5)) * fall.max(0.35);
+                    frame.blob(shadow.unwrap_or(d.ground), radius, 0.4 * fall * fade);
+                }
             }
             let copies = match d.stack {
                 Stack::Material { count, .. } if count >= 16 => 3,
@@ -981,7 +1294,64 @@ impl Hud {
                 _ => 1,
             };
             let mesh = model::drop_mesh(&d.stack);
-            model::draw_drop(frame, &mesh, base, spin, scale, copies, eye, rest, detail);
+            let pool = shadow.unwrap_or(rest);
+            model::draw_drop(
+                frame, &mesh, base, spin, scale, copies, eye, pool, fade, detail,
+            );
+        }
+    }
+}
+
+/// Each resting item glints once every this many seconds (shifted by its phase so a row does not flash together).
+const GLINT_EVERY: f32 = 3.4;
+/// Glints are only thrown for drops this close, in blocks.
+const GLINT_RANGE: f32 = 14.0;
+/// Resting height of the glint above the ground, matching the drop's hover.
+const GLINT_LIFT: f32 = 0.62;
+
+impl Hud {
+    /// Called for a drop just taken into the bag: plays the chime for its place in the chain, queues the sparks at the
+    /// player's centre in the item's colour `rgb`, and bumps each hotbar key in `changed` (the keys that gained).
+    pub fn picked_up(&mut self, rgb: [u8; 3], changed: &[usize], centre: Vec3, now: f32) {
+        let step = self.chain.next(now);
+        self.cues.push(orvale_core::pickup_fx::cue(step));
+        self.pickup_bursts.push((centre.to_array(), rgb, step));
+        for &i in changed {
+            // The bag's first keys are the hotbar's; the rest are Pack slots. Both pop, and both throw the burst.
+            let slot = if i < HOTBAR_SIZE {
+                Slot::Hotbar(i)
+            } else {
+                Slot::Bag(i)
+            };
+            self.pops.retain(|(s, _)| *s != slot);
+            self.pops.push((slot, 0.0));
+            self.bursts.retain(|(s, _, _)| *s != slot);
+            self.bursts.push((slot, 0.0, rgb));
+        }
+    }
+
+    /// Throws a glint on each resting drop near `eye` as its glint time comes round. Time between `self.glint_seen`
+    /// and `now` is covered, so no frame rate skips one. Thrown, flying and merging drops do not glint.
+    pub fn glints(&mut self, pool: &mut terrane_core::particles::Pool, now: f32, eye: Vec3) {
+        let from = self.glint_seen;
+        self.glint_seen = now;
+        if !from.is_finite() || now - from > 1.0 {
+            return;
+        }
+        for d in &self.drops {
+            if d.toss.is_some() || d.flight.is_some() || d.ghost.is_some() || now - d.born < 1.0 {
+                continue;
+            }
+            if (d.ground - eye).length_squared() > GLINT_RANGE * GLINT_RANGE {
+                continue;
+            }
+            let at = |t: f32| ((t + d.phase * GLINT_EVERY) / GLINT_EVERY).floor();
+            if at(now) > at(from) {
+                let hover = HOVER + 0.05 * (now * 2.4 + d.phase).sin() + (GLINT_LIFT - HOVER);
+                let spot =
+                    d.ground + Vec3::new(0.1 * d.phase.cos(), hover + 0.12, 0.1 * d.phase.sin());
+                orvale_core::pickup_fx::glint(pool, spot.to_array());
+            }
         }
     }
 }
@@ -1004,6 +1374,16 @@ pub fn body(size: f32) -> FontId {
 /// Spectral Bold at `size`, for the `&l` tag in tagged text.
 pub fn body_bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
+}
+
+/// Chakra Petch at `size`, for tooltip body text.
+pub fn tip_body(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("tip".into()))
+}
+
+/// Chakra Petch SemiBold at `size`, for emphasis in tooltips.
+pub fn tip_bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("tip-bold".into()))
 }
 
 /// Paints one slot: its well, its item (icon, count and rarity border), the selection ring, and its key number.
@@ -1199,8 +1579,10 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
                     if let Some(stack) = shown {
                         let pick = if sel { 0.08 } else { 0.0 };
                         paint_stack(p, r, stack, scale * (1.0 + pick));
+                        cooldown_shade(p, r, stack, &hud.cooldowns);
                     }
                 });
+                paint_burst(hud, &p, Slot::Hotbar(k), r);
                 if hovered == Some(k) {
                     if let Some(stack) = stack {
                         hud.tip = Some(stack.clone());
@@ -1210,6 +1592,28 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
             // The sliding frame is drawn last, so it stays visible over the cells it passes.
             hotbar::paint_frame(&p, bar, hud.hotbar_motion.slide(), &look);
         });
+}
+
+/// An item still on an ability cooldown: its cell shaded from the bottom in the blue-purple shade (never black) by
+/// the share of the cooldown left, as Minecraft shades an ender pearl.
+fn cooldown_shade(p: &Painter, r: Rect, stack: &Stack, cooldowns: &[(&'static str, f32)]) {
+    let Stack::Gear(g) = stack else {
+        return;
+    };
+    let Some(&(_, left)) = cooldowns.iter().find(|(k, _)| *k == g.item) else {
+        return;
+    };
+    if left <= 0.0 {
+        return;
+    }
+    let inner = r.shrink(3.0);
+    let top = inner.max.y - inner.height() * left.clamp(0.0, 1.0);
+    let shade = orvale_core::theme::SHADE;
+    p.rect_filled(
+        Rect::from_min_max(pos2(inner.min.x, top), inner.max),
+        0.0,
+        Color32::from_rgba_unmultiplied(shade[0], shade[1], shade[2], 150),
+    );
 }
 
 /// The hotbar drawn under the glass while the Pack is open. It is blurred with the rest of the screen, so it draws the
@@ -1277,6 +1681,62 @@ pub fn demo_look(name: &str) -> Option<[f32; 2]> {
     })
 }
 
+/// A soft glow in `rgb` along the four edges of `screen`, fading to clear toward the middle, at `k` (0 to 1) of its
+/// full strength. Drawn under every panel, so it never hides the HUD.
+pub(crate) fn edge_glow(ctx: &Context, screen: egui::Rect, rgb: [u8; 3], k: f32, add: bool) {
+    use egui::Color32;
+    let a = (k.clamp(0.0, 1.0).powf(1.5) * 120.0) as u8;
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::new("edge_glow"),
+    ));
+    if add {
+        // Warm over any ground: a deeper ember tint mixed in first pulls green toward orange, then the colour is
+        // added as light (premultiplied, zero alpha), so the edge glows rather than greying.
+        let tint = Color32::from_rgba_unmultiplied(0xE0, 0x5A, 0x28, (a as u16 * 3 / 5) as u8);
+        painter.add(edge_mesh(screen, tint));
+        let m = |c: u8| (c as u16 * a as u16 / 255) as u8;
+        painter.add(edge_mesh(
+            screen,
+            Color32::from_rgba_premultiplied(m(rgb[0]), m(rgb[1]), m(rgb[2]), 0),
+        ));
+    } else {
+        painter.add(edge_mesh(
+            screen,
+            Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], a),
+        ));
+    }
+}
+
+/// Four quads from the edges of `screen` (in `edge`) to a band 16% of its short side inward (clear).
+fn edge_mesh(screen: egui::Rect, edge: egui::Color32) -> egui::epaint::Mesh {
+    let w = screen.width().min(screen.height()) * 0.16;
+    let (o, i) = (screen, screen.shrink(w));
+    let outer = [
+        o.left_top(),
+        o.right_top(),
+        o.right_bottom(),
+        o.left_bottom(),
+    ];
+    let inner = [
+        i.left_top(),
+        i.right_top(),
+        i.right_bottom(),
+        i.left_bottom(),
+    ];
+    let mut mesh = egui::epaint::Mesh::default();
+    for k in 0..4 {
+        mesh.colored_vertex(outer[k], edge);
+        mesh.colored_vertex(inner[k], egui::Color32::TRANSPARENT);
+    }
+    for k in 0..4u32 {
+        let n = (k + 1) % 4;
+        mesh.add_triangle(k * 2, n * 2, n * 2 + 1);
+        mesh.add_triangle(k * 2, n * 2 + 1, k * 2 + 1);
+    }
+    mesh
+}
+
 /// Everything the HUD draws this frame: the hotbar, and the Pack above it while the Pack is open. The Pack's
 /// buttons change the profile directly (select, bind, equip, craft); the app reads `hud.pack_open` to know the
 /// mouse is free.
@@ -1309,7 +1769,7 @@ pub fn show(
     arm_demo(hud, profile, screen);
     if !hud.under_glass {
         show_hotbar(ctx, hud, profile);
-        // Health is the app's Vitals; mana is not tracked yet, so its bar reads full at its total.
+        // Health and mana are the app's Vitals; mana is spent by sword abilities and comes back over time.
         use orvale_core::stats::{colour as stat_colour, totals, Stat};
         let t = totals(profile);
         let max = orvale_core::health::max_health(&t);
@@ -1337,7 +1797,7 @@ pub fn show(
                 colour: stat_colour(Stat::Defense),
             },
             health::Bar {
-                current: mana,
+                current: hud.vitals.mana(mana),
                 max: mana,
                 icon: Stat::Intelligence.icon(),
                 fill: [0x2E, 0xC4, 0xCC],
@@ -1348,6 +1808,23 @@ pub fn show(
             },
             &hotbar_look(),
         );
+        let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
+        xp::show(
+            ctx,
+            hud,
+            profile.xp.level(),
+            profile.xp.fill(),
+            hotbar_rect(screen),
+            &hotbar_look(),
+            dt,
+        );
+    }
+    if std::env::var_os("TERRANE_DAMAGE_LAB").is_some() {
+        let p = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("damage_lab"),
+        ));
+        crate::damage_num::lab(&p, screen, Some(orvale_core::glyphs::glyph("E007")));
     }
     // The damage label: the health lost in the latest hit, rising from the bar and fading.
     if hud.vitals.label > 0.0
@@ -1356,19 +1833,48 @@ pub fn show(
     {
         let t = (hud.vitals.label_age / orvale_core::health::LABEL_TIME).clamp(0.0, 1.0);
         let bar = health::row_rects(hotbar_rect(screen))[0];
-        let pos = egui::pos2(bar.center().x, bar.top() - 4.0 - 18.0 * t);
-        let alpha = ((1.0 - t) * 255.0) as u8;
-        ctx.layer_painter(egui::LayerId::new(
+        let p = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
             egui::Id::unique("damage_label"),
-        ))
-        .text(
-            pos,
-            egui::Align2::CENTER_BOTTOM,
-            format!("-{:.0}", hud.vitals.label),
-            egui::FontId::proportional(15.0),
-            egui::Color32::from_rgba_unmultiplied(0xFF, 0x7A, 0x6A, alpha),
+        ));
+        crate::damage_num::paint(
+            &p,
+            egui::pos2(bar.center().x, bar.top() - 14.0),
+            screen.height(),
+            &crate::damage_num::Number {
+                text: &format!("-{:.0}", hud.vitals.label),
+                kind: crate::damage_num::Kind::Hurt,
+                age: t,
+                seed: hud.vitals.label as u32,
+                life: orvale_core::health::LABEL_TIME,
+                far: false,
+                icon: None,
+            },
         );
+    }
+    // A sleep darkens the whole screen, HUD and all, into the night shade, with a quiet line on how to get up.
+    if hud.sleep_fade > 0.0 || !hud.sleep_hint.is_empty() {
+        let p = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("sleep_fade"),
+        ));
+        let [r, g, b] = hud.sleep_shade;
+        let a = (hud.sleep_fade.clamp(0.0, 1.0) * 255.0) as u8;
+        p.rect_filled(
+            screen,
+            0.0,
+            egui::Color32::from_rgba_unmultiplied(r, g, b, a),
+        );
+        if !hud.sleep_hint.is_empty() {
+            let shown = (1.0 - hud.sleep_fade * 0.6).clamp(0.0, 1.0);
+            p.text(
+                egui::pos2(screen.center().x, screen.bottom() - 156.0),
+                egui::Align2::CENTER_BOTTOM,
+                hud.sleep_hint,
+                egui::FontId::proportional(16.0),
+                egui::Color32::from_rgba_unmultiplied(0xF2, 0xE6, 0xCC, (shown * 220.0) as u8),
+            );
+        }
     }
     // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
@@ -1552,6 +2058,20 @@ pub fn pop_scale(hud: &Hud, slot: Slot) -> f32 {
         })
 }
 
+/// The pickup burst over `slot`, if one is still going (see `icon_fx::burst`). It draws over the slot's own painting.
+fn paint_burst(hud: &Hud, p: &Painter, slot: Slot, r: Rect) {
+    if !icon_fx::enabled() {
+        return;
+    }
+    if let Some((_, age, rgb)) = hud.bursts.iter().find(|(s, _, _)| *s == slot) {
+        let seed = match slot {
+            Slot::Hotbar(i) | Slot::Bag(i) => 977 * (i as u64 + 1),
+            _ => 1,
+        };
+        icon_fx::burst(p, r.center(), *rgb, *age, seed);
+    }
+}
+
 /// Paints one slot in the Pack or on the hotbar. It records the slot's rectangle for drops, draws it empty while a
 /// drag takes its stack, pops it in when a drop lands, and keeps its stack for a tooltip when the pointer is on it.
 #[allow(clippy::too_many_arguments)]
@@ -1574,6 +2094,7 @@ pub fn paint(
     };
     let scale = pop_scale(hud, slot);
     paint_slot_scaled(p, r, shown, selected, num, hovered, scale);
+    paint_burst(hud, p, slot, r);
     if hovered && hud.drag.is_none() {
         if let Some(stack) = stack {
             hud.tip = Some(stack.clone());
@@ -1752,6 +2273,26 @@ pub fn shift_click(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Sl
     if !shift || hud.drag.is_some() {
         return false;
     }
+    if pouch_shift(ctx, hud, profile, slot) {
+        return true;
+    }
+    // With a chest or furnace open, a material in the bag goes into it (the rules are `containers`): the click is
+    // taken even when nothing fits, so it does not also shuffle the stack between the hotbar and the bag.
+    if let (Some(at), Slot::Bag(_) | Slot::Hotbar(_)) = (hud.open_container(), slot) {
+        if let Some(a) = slots::bag_of(slot, profile) {
+            if matches!(profile.inventory.get(a), Some(Stack::Material { .. })) {
+                let moved = hud
+                    .containers
+                    .get_mut(&at)
+                    .map_or(0, |c| c.shift_from_bag(&mut profile.inventory, a));
+                if moved > 0 {
+                    hud.cues.push(orvale_core::sound::Event::SlotClick);
+                    hud.pops.push((slot, 0.0));
+                }
+                return true;
+            }
+        }
+    }
     if let Some(a) = slots::bag_of(slot, profile) {
         if shift_equip(ctx, hud, profile, a) {
             return true;
@@ -1767,6 +2308,119 @@ pub fn shift_click(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Sl
         hud.pops.push((slot, 0.0));
     }
     had
+}
+
+/// Shift-click with the talisman pouch open: a talisman in the bag flies into the pouch, and one in the pouch flies back
+/// to the first free bag slot. Returns true when the click was taken this way. Anything else (a material, or the pouch
+/// closed) returns false, so the click falls through to the Pack's own shift-click.
+fn pouch_shift(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Slot) -> bool {
+    let Some(pouch) = hud.pouch_seen else {
+        return false;
+    };
+    // Where the slot is drawn in the Pack. The HUD's own hotbar under the glass registers the same `Slot::Hotbar`
+    // first, so the last match is the Pack's cell (a flight from the first one started at the bottom of the screen).
+    let from_rect = hud
+        .slots
+        .iter()
+        .rev()
+        .find(|(s, _)| *s == slot)
+        .map(|(_, r)| *r);
+    match slot {
+        Slot::Bag(_) | Slot::Hotbar(_) => {
+            let Some(stack) = slots::source_stack(&hud.grid, profile, slot) else {
+                return false;
+            };
+            if !slots::pouch_takes(profile, &stack) {
+                // A piece of the pouch's kind with the pouch full stays put (it does not jump rows instead), and the
+                // pouch says it is full.
+                let kind = matches!(&stack, Stack::Gear(g) if profile.pouch_accepts(g));
+                if kind {
+                    hud.pouch_refused = Some(ctx.input(|i| i.time));
+                }
+                return kind;
+            }
+            let Some(at) = slots::to_pouch(profile, slot) else {
+                return false;
+            };
+            fly(
+                ctx,
+                hud,
+                slot,
+                stack,
+                from_rect.unwrap_or(pouch),
+                Slot::PouchItem(at),
+                pouch,
+            );
+            hud.cues.push(orvale_core::sound::Event::SlotClick);
+            true
+        }
+        Slot::PouchItem(i) => {
+            let Some(stack) = slots::source_stack(&hud.grid, profile, slot) else {
+                return false;
+            };
+            let Some(b) = slots::from_pouch(profile, i) else {
+                hud.pouch_refused = Some(ctx.input(|i| i.time));
+                return true;
+            };
+            // The bag slot it went to, as drawn this frame (the hotbar's key slot when it is bound there). The Pack's
+            // slots are drawn after the HUD's own hotbar under the glass, so the last match is the one in the Pack.
+            let target = hud
+                .slots
+                .iter()
+                .rev()
+                .find(|(s, _)| {
+                    matches!(s, Slot::Bag(_) | Slot::Hotbar(_))
+                        && slots::bag_of(*s, profile) == Some(b)
+                })
+                .copied();
+            if let Some((to, r)) = target {
+                // The ghost comes from the pouch as a whole, so no talisman left in it is hidden while it flies.
+                fly(
+                    ctx,
+                    hud,
+                    Slot::Pouch,
+                    stack,
+                    from_rect.unwrap_or(pouch),
+                    to,
+                    r,
+                );
+            }
+            hud.cues.push(orvale_core::sound::Event::SlotClick);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// A ghost of `stack` flying from `from_rect` into `to` at `to_rect`, as a drop that has landed. The move is already
+/// made; the ghost only shows where the stack went. A drag already flying is settled first.
+fn fly(
+    ctx: &Context,
+    hud: &mut Hud,
+    from: Slot,
+    stack: Stack,
+    from_rect: Rect,
+    to: Slot,
+    to_rect: Rect,
+) {
+    let mut d = new_drag(ctx, from, stack, from_rect, false);
+    d.lift = 1.0;
+    d.phase = Phase::Land(to);
+    d.goal = to_rect.center().to_vec2();
+    // A small kick upwards so the flight arcs rather than sliding in a straight line.
+    d.vel = vec2(0.0, -260.0);
+    hud.drag = Some(d);
+    hud.tip = None;
+}
+
+/// While a talisman flies into the pouch, where it lands: `Land(PouchItem(i))`. The pouch page calls this with each
+/// talisman's rectangle as it draws, so the ghost aims for the talisman's sorted place (which slides as others move).
+pub fn pouch_aim(hud: &mut Hud, i: usize, rect: Rect) {
+    if let Some(d) = hud.drag.as_mut() {
+        if d.phase == Phase::Land(Slot::PouchItem(i)) {
+            d.goal = rect.center().to_vec2();
+        }
+    }
 }
 
 /// Whether this frame's pointer release puts the stack down. Only a dragged stack is put down by the release; a stack
@@ -1876,6 +2530,132 @@ pub fn prefix_demo(profile: &mut Profile) {
     }
 }
 
+/// The books the book captures show: an empty one, one of each enchant kind, and a high Normal one.
+fn book_demo_set() -> Vec<Gear> {
+    use orvale_core::gameplay::book::book_with;
+    let mut empty = Gear::new(orvale_core::gameplay::book::KEY);
+    empty.enchants.clear();
+    vec![
+        empty,
+        book_with("orvale:keenedge", 2),
+        book_with("orvale:keenedge", 5),
+        book_with("orvale:keenedge", 6),
+        book_with("orvale:kingsbane", 2),
+        book_with("orvale:bloodpact", 2),
+        book_with("orvale:finesse", 3),
+        book_with("orvale:sanctum", 4),
+    ]
+}
+
+/// Books in the bag for the `hud_tip_enchant_book` capture: a Gilded one in bag slot 4 (under the tooltip's hover) and
+/// a Normal one in slot 5.
+pub fn book_demo(profile: &mut Profile) {
+    let books = book_demo_set();
+    profile
+        .inventory
+        .set_slot(4, Some(Stack::Gear(books[4].clone())));
+    profile
+        .inventory
+        .set_slot(5, Some(Stack::Gear(books[3].clone())));
+}
+
+/// Enchanted gear for the `hud_tip_enchant` captures: a sword with seven enchants (one past the table cap, one at it,
+/// one Gilded) in bag slot 4, and a helmet with five (one Pact) in slot 5.
+pub fn enchant_demo(profile: &mut Profile) {
+    use orvale_core::gameplay::enchant::{sort, Enchantment};
+    let pieces: [(&'static str, &[(&'static str, u8)]); 2] = [
+        (
+            "orvale:azure_sword",
+            &[
+                ("orvale:keenedge", 6),
+                ("orvale:bloodletter", 5),
+                ("orvale:truesight", 2),
+                ("orvale:flurry", 3),
+                ("orvale:siphon", 1),
+                ("orvale:longarm", 1),
+                ("orvale:kingsbane", 2),
+            ],
+        ),
+        (
+            "orvale:forgeplate_helmet",
+            &[
+                ("orvale:bulwark", 6),
+                ("orvale:vigor", 4),
+                ("orvale:lorekeeper", 2),
+                ("orvale:deepbreath", 3),
+                ("orvale:stonebound", 1),
+            ],
+        ),
+    ];
+    for (slot, (item, list)) in pieces.into_iter().enumerate() {
+        let mut gear = Gear::new(item);
+        gear.enchants = list
+            .iter()
+            .map(|&(key, level)| Enchantment { key, level })
+            .collect();
+        sort(&mut gear);
+        profile
+            .inventory
+            .set_slot(4 + slot, Some(Stack::Gear(gear)));
+    }
+}
+
+/// Puts one item for the `hud_tip_rich_<kind>` captures in bag slot 4, where the tooltip demo looks: a companion at
+/// level 18 (`pet`), a reforged pickaxe (`reforge`), a rank 2 talisman (`talisman`), a bed (`bed`), wool (`wool`), a
+/// station (`crafting`, `anvil`, `table`), or a Glow Steel helmet with 1 to 4 pieces of its set worn (`set1`..`set4`).
+pub fn rich_demo(profile: &mut Profile, kind: &str) {
+    use orvale_core::gameplay::item::Armour;
+    let slot = |profile: &mut Profile, s: Stack| profile.inventory.set_slot(4, Some(s));
+    let block = |key: &'static str| Stack::Material { key, count: 1 };
+    match kind {
+        "pet" => {
+            let owl = Gear::new("orvale:cairn_owl");
+            let _ = profile.companions.insert(owl.clone());
+            profile.companions.set_xp(
+                "orvale:cairn_owl",
+                orvale_core::gameplay::companion::xp_for(
+                    18,
+                    orvale_core::gameplay::rarity::Rarity::Legendary,
+                ) + 4000,
+            );
+            profile.companions.set_active("orvale:cairn_owl");
+            slot(profile, Stack::Gear(owl));
+        }
+        "reforge" => {
+            let mut g = Gear::new("orvale:iron_pickaxe");
+            g.prefix = Some("orvale:cragged");
+            slot(profile, Stack::Gear(g));
+        }
+        "talisman" => {
+            if let Some(t) = orvale_core::gameplay::talisman::ALL
+                .iter()
+                .find(|t| t.rank == 2)
+            {
+                slot(profile, Stack::Gear(Gear::new(t.key)));
+            }
+        }
+        "bed" => slot(profile, block("red_bed")),
+        "wool" => slot(profile, block("red_wool")),
+        "crafting" => slot(profile, block("crafting_table")),
+        "anvil" => slot(profile, block("anvil")),
+        "table" => slot(profile, block("enchanting_table")),
+        k if k.starts_with("set") => {
+            let n: usize = k[3..].parse().unwrap_or(1);
+            let pieces = [
+                (Armour::Helmet, "orvale:glow_steel_helmet"),
+                (Armour::Chestplate, "orvale:glow_steel_chestplate"),
+                (Armour::Leggings, "orvale:glow_steel_leggings"),
+                (Armour::Boots, "orvale:glow_steel_boots"),
+            ];
+            for (piece, key) in pieces.into_iter().take(n) {
+                profile.equipment.armour[piece.index()] = Some(Gear::new(key));
+            }
+            slot(profile, Stack::Gear(Gear::new("orvale:glow_steel_helmet")));
+        }
+        _ => {}
+    }
+}
+
 /// Puts the Azure Chestplate in bag slot 4: the longest kind name, and its set section.
 pub fn chest_demo(profile: &mut Profile) {
     profile
@@ -1923,6 +2703,10 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
                 let _ = profile.inventory.add_gear(Gear::new(key));
             }
         }
+    } else if preset == "hud_icons_books" {
+        for gear in book_demo_set() {
+            let _ = profile.inventory.add_gear(gear);
+        }
     } else if preset == "hud_icons_hoe" {
         for item in data::ITEMS
             .iter()
@@ -1948,6 +2732,49 @@ pub fn rarity_capture_look(name: &str) -> Option<RarityLook> {
         .iter()
         .copied()
         .find(|l| l.capture_name() == look)
+}
+
+/// The `hud_iconfx_<surface>_t<ms>` captures: the bag and hotbar hold one item of each rarity plus two enchanted
+/// pieces, and the effects' clock is held `ms` milliseconds in, so a filmstrip of presets shows the animation.
+/// Surfaces: `hotbar`, `pack`, and `burst` (the hotbar with a pickup burst `ms` milliseconds old on every key).
+/// Called every frame; any other preset just frees the clock.
+pub fn iconfx_capture(hud: &mut Hud, profile: &mut Profile, name: &str) {
+    icon_fx::set_clock(None);
+    let Some(rest) = name.strip_prefix("hud_iconfx_") else {
+        return;
+    };
+    let Some((kind, ms)) = rest.split_once("_t") else {
+        return;
+    };
+    let t = ms.parse::<f32>().unwrap_or(0.0) / 1000.0;
+    {
+        enchant_demo(profile);
+        let enchanted: Vec<Stack> = profile
+            .inventory
+            .slots()
+            .iter()
+            .flatten()
+            .filter(|s| matches!(s, Stack::Gear(g) if !g.enchants.is_empty()))
+            .cloned()
+            .collect();
+        rarity_demo(profile);
+        // The crafting cells would hand their stacks back to the first free bag slots, so they are emptied.
+        hud.grid.iter_mut().for_each(|c| *c = None);
+        for (n, s) in enchanted.into_iter().enumerate() {
+            profile.inventory.set_slot(7 + n, Some(s.clone()));
+            profile.inventory.set_slot(HOTBAR_SIZE + n, Some(s));
+        }
+        profile.hotbar.select(8);
+    }
+    icon_fx::set_clock(Some(t));
+    if kind == "burst" {
+        hud.bursts = (0..HOTBAR_SIZE)
+            .filter_map(|k| {
+                let stack = profile.inventory.get(k)?;
+                Some((Slot::Hotbar(k), t, model::colour(stack)))
+            })
+            .collect();
+    }
 }
 
 /// Clears the bag and fills bag slots 0 to 6 with one item of each rarity, Common to Divine. Hotbar keys 1 to 7 are
@@ -2031,11 +2858,19 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
             hud.creative_hand = slots::stow(profile, stack).err();
         }
     }
+    hud.pouch_seen = hud.pouch_now.take();
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
     hud.pops.retain_mut(|(_, age)| {
         *age += dt;
         *age < POP_TIME
     });
+    hud.bursts.retain_mut(|(_, age, _)| {
+        *age += dt;
+        *age < icon_fx::BURST_TIME
+    });
+    if !hud.bursts.is_empty() {
+        ctx.request_repaint();
+    }
     let (pointer, released) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_released()));
     if !hud.creative_open {
         hud.creative_trash = None;
@@ -2096,6 +2931,12 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 release(&mut d, target, |from, to| {
                     slots::apply(&mut hud.grid, profile, from, to)
                 });
+                if d.phase == Phase::Return
+                    && target.is_some_and(|(t, _)| matches!(t, Slot::Pouch | Slot::PouchItem(_)))
+                {
+                    hud.pouch_refused = Some(ctx.input(|i| i.time));
+                }
+                pouch_landed(&mut d, profile);
                 // A piece that landed in a gear slot sounds as put on; one that came out of one, as taken off.
                 if let Phase::Land(to) = d.phase {
                     match (from, to) {
@@ -2168,6 +3009,23 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
 
     paint_ghost(ctx, &d);
     hud.drag = Some(d);
+}
+
+/// After a drop that the pouch took or gave: a talisman dropped in lands on its sorted place (`PouchItem` of where it
+/// went, found by the dragged copy), and one dragged out comes from the pouch as a whole, since the index it left now
+/// holds the next talisman, which must not be hidden while the ghost flies.
+fn pouch_landed(d: &mut Drag, profile: &Profile) {
+    let Phase::Land(to) = d.phase else { return };
+    if matches!(to, Slot::Pouch | Slot::PouchItem(_)) {
+        if let Stack::Gear(g) = &d.stack {
+            if let Some(i) = profile.pouch_items().iter().position(|t| t == g) {
+                d.phase = Phase::Land(Slot::PouchItem(i));
+            }
+        }
+    }
+    if matches!(d.from, Slot::PouchItem(_)) {
+        d.from = Slot::Pouch;
+    }
 }
 
 /// Moves `pos` towards `goal` on a damped spring, in small steps so a long frame stays stable.
@@ -2327,6 +3185,28 @@ mod tests {
 
     fn rect() -> Rect {
         Rect::from_min_size(pos2(100.0, 100.0), vec2(50.0, 50.0))
+    }
+
+    #[test]
+    fn a_shift_click_into_the_pouch_flies_from_the_packs_cell_not_the_hud_hotbar() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        profile
+            .inventory
+            .set_slot(0, Some(Stack::Gear(Gear::new("orvale:lucky_die"))));
+        let under_glass = Rect::from_min_size(pos2(350.0, 660.0), vec2(40.0, 40.0));
+        let pack_cell = Rect::from_min_size(pos2(390.0, 560.0), vec2(50.0, 50.0));
+        let pouch = Rect::from_min_size(pos2(386.0, 150.0), vec2(294.0, 160.0));
+        // The HUD hotbar is drawn first, then the Pack's own row.
+        hud.slots.push((Slot::Hotbar(0), under_glass));
+        hud.slots.push((Slot::Hotbar(0), pack_cell));
+        hud.pouch_seen = Some(pouch);
+        hud.shift_held = true;
+        assert!(shift_click(&ctx, &mut hud, &mut profile, Slot::Hotbar(0)));
+        assert_eq!(profile.pouch_len(), 1);
+        let d = hud.drag.as_ref().expect("a flight");
+        assert_eq!(d.origin, pack_cell.center().to_vec2());
+        assert_eq!(d.phase, Phase::Land(Slot::PouchItem(0)));
     }
 
     #[test]
@@ -2728,6 +3608,83 @@ mod tests {
         );
     }
 
+    /// Every vertex of a ground shadow or pool (marked `actor::SHADOW`) in `frame`.
+    fn shadow_verts(frame: &Frame) -> Vec<[f32; 3]> {
+        frame
+            .world
+            .iter()
+            .filter(|v| v.pos[3] == crate::actor::SHADOW)
+            .map(|v| [v.pos[0], v.pos[1], v.pos[2]])
+            .collect()
+    }
+
+    #[test]
+    fn a_block_broken_in_mid_air_drops_to_the_real_ground_and_its_shadow_stays_there() {
+        let mut hud = Hud::default();
+        // Ground top at y = 3 (cells below y = 3 are solid); the block was mined at y = 10.
+        hud.broke_n(
+            terrane_core::block::Block::Stone as BlockId,
+            [0, 10, 0],
+            1,
+            0.0,
+            0.0,
+            |_, y, _| y < 3,
+        );
+        let d = &hud.drops[0];
+        assert_eq!(d.ground.y, 3.0, "it lands on the ground, not at the cell");
+        assert_eq!(d.shadow_y, 3.0);
+        assert!(d.fall > 0.5, "it falls for a while: {}", d.fall);
+        assert!(d.pickup_at > PICKUP_DELAY + 0.5, "not taken mid-fall");
+        // Mid-fall the shadow is on the ground and the item is high above it: no shadow, no pool.
+        let (eye, fwd) = (Vec3::new(0.5, 6.0, 4.0), Vec3::NEG_Z);
+        let mut frame = Frame::default();
+        hud.draw_drops(&mut frame, 0.1, eye, fwd);
+        assert!(shadow_verts(&frame).is_empty(), "no shadow while far up");
+        // Once landed, the shadow lies at the ground and nowhere else.
+        let mut frame = Frame::default();
+        hud.draw_drops(&mut frame, 5.0, eye, fwd);
+        let verts = shadow_verts(&frame);
+        assert!(!verts.is_empty());
+        assert!(verts.iter().all(|v| (v[1] - 3.0).abs() < 0.05), "{verts:?}");
+    }
+
+    #[test]
+    fn a_thrown_item_high_in_the_air_has_no_shadow_or_pool_and_a_landed_one_has_both_on_the_ground()
+    {
+        let mut hud = Hud::default();
+        let mut profile = fresh_profile();
+        profile.inventory.add_material("orvale:oak_log", 5).unwrap();
+        hud.throw_slot(
+            &mut profile,
+            0,
+            Vec3::new(0.0, 12.0, 0.0),
+            Vec3::Z,
+            0.0,
+            |_, _, _| false,
+            |spot| spot,
+        );
+        let (eye, fwd) = (Vec3::new(0.0, 12.0, -3.0), Vec3::Z);
+        hud.step_tosses(0.1, |_, y, _| y <= 0);
+        let mut frame = Frame::default();
+        hud.draw_drops(&mut frame, 0.1, eye, fwd);
+        assert!(shadow_verts(&frame).is_empty(), "no floating shadow");
+        hud.step_tosses(8.0, |_, y, _| y <= 0);
+        let mut frame = Frame::default();
+        hud.draw_drops(&mut frame, 8.0, Vec3::new(0.0, 3.0, -2.0), fwd);
+        let verts = shadow_verts(&frame);
+        assert!(!verts.is_empty());
+        assert!(verts.iter().all(|v| (v[1] - 1.0).abs() < 0.05), "{verts:?}");
+    }
+
+    #[test]
+    fn drops_of_one_item_a_block_and_a_half_apart_pull_into_one_stack() {
+        let mut hud = Hud::default();
+        hud.spawn(oak_log(3), Vec3::new(0.0, 4.0, 0.0), 0.0);
+        hud.spawn(oak_log(2), Vec3::new(1.4, 4.4, 0.4), 0.0);
+        hud.merge_drops(2.0);
+        assert_eq!(hud.drops[0].stack, oak_log(5));
+    }
+
     #[test]
     fn nearby_drops_of_one_item_merge_and_the_joiner_slides_in() {
         let mut hud = Hud::default();
@@ -2961,6 +3918,13 @@ mod tests {
         assert_eq!(hud.drops.len(), 1, "a full bag must keep the drop");
         assert!(hud.drops[0].flight.is_none());
         assert!(hud.drops[0].retry_at > 5.0 + FLY_TIME);
+    }
+
+    #[test]
+    fn the_shadow_fades_out_as_the_item_rises() {
+        assert_eq!(shadow_fade(0.0), 1.0);
+        assert_eq!(shadow_fade(3.0), 0.0);
+        assert!(shadow_fade(0.9) > 0.0 && shadow_fade(0.9) < 1.0);
     }
 
     #[test]

@@ -4,6 +4,10 @@ members = ["crates/terrane_core", "crates/terrane_app", "crates/terrane_ui", "cr
 
 [profile.release]
 opt-level = 3
+# Incremental release builds: a launcher update after a few commits rebuilds in about 5 s instead of 17 s on the PC
+# (12 Dec, i7-13700), with the same spawn frame time (3.455 ms p50 both ways). Toggle: set
+# CARGO_PROFILE_RELEASE_INCREMENTAL=false for a full non-incremental build.
+incremental = true
 
 # Release speed with line tables, for the heap profile (`--profile heap-profile --features heap-profile`): dhat
 # reports file and line only when the binary has them. Same optimisation as release.

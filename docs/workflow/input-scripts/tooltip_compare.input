@@ -1,0 +1,41 @@
+# Live compare tooltips and the hold-Shift ability reveal (12 Dec). Hotbar cells at 1280x720 with the Pack open:
+# cell n sits at x = 416 + 56 * (n - 1), y 584. Cell 1 holds the iron sword (the selected, held slot).
+give orvale:iron_sword 1
+give orvale:rime_sword 1
+give orvale:slate_helmet 1
+give orvale:glow_steel_helmet 1
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+key tap KeyE
+wait 30
+expect pack open
+# Wear the slate helmet (shift-click cell 3).
+key down ShiftLeft
+wait 5
+click left 528 584
+wait 20
+key up ShiftLeft
+wait 20
+# Hover the glow steel helmet: deltas against the worn slate helmet.
+mouse move 584 584
+wait 60
+shot tooltip_compare_armour
+# Hover the rime sword: deltas against the held iron sword, ability collapsed.
+mouse move 472 584
+wait 60
+shot tooltip_compare_sword
+# Hold Shift: the ability description opens. Release: it closes again.
+key down ShiftLeft
+wait 40
+shot tooltip_shift_held
+key up ShiftLeft
+wait 30
+shot tooltip_shift_released
+# Move to another item with Shift up: nothing stays expanded.
+mouse move 416 584
+wait 40
+shot tooltip_other_item
+key tap KeyE
+wait 20
+expect pack closed

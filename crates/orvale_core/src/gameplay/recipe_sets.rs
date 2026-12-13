@@ -1,7 +1,7 @@
 //! Recipe families built from the block tables, the way modded games fill out a block set: every slab, stair and door
 //! the game registers gets its recipe, every slab turns back into its block, every plank makes sticks and a chest, and
 //! the wood tools take any log through `ANY_LOG` (their own entry in `data::ITEMS`), not through a family here.
-//! A new wood or stone added to `blocks::SLABS`, `STAIR_BASES`, `DOORS` or `FENCES` gets its recipes with no other
+//! A new wood or stone added to `blocks::SLABS`, `STAIR_BASES`, `DOORS`, `FENCES` or `WALLS` gets its recipes with no other
 //! change.
 //!
 //! A family recipe never replaces a hand-written one: a key already in `data::BLOCK_RECIPES` (the oak slab, say) is
@@ -9,8 +9,10 @@
 
 use super::item::Cost;
 use super::recipe::{Makes, Recipe};
-use crate::blocks::{self, DOORS, FENCES, FIRST_STAIR_ID, SLABS, STAIR_BASES, STAIR_STATES};
-use crate::blocks::{TERRAIN2_SLABS, TERRAIN_SLABS};
+use crate::blocks::{
+    self, DOORS, FENCES, FIRST_STAIR_ID, SIGNS, SLABS, STAIR_BASES, STAIR_STATES, TRAPDOORS,
+};
+use crate::blocks::{BEDS, POLISH_SLABS, TERRAIN2_SLABS, TERRAIN_SLABS, WALLS};
 use crate::ids;
 use terrane_core::block::BlockId;
 
@@ -28,6 +30,26 @@ fn keep_costs(costs: Vec<Cost>) -> &'static [Cost] {
 fn title(key: &str) -> String {
     super::recipe::kind_name(key)
 }
+
+/// What colours white wool, per colour: the flowers, earth and ores of the world, one or two of them (Orvale has no
+/// dye items; a pigment goes straight into the grid with the wool). White wool itself comes from tufts.
+pub const DYES: [(&str, &[&str]); 15] = [
+    ("light_gray", &["gravel"]),
+    ("gray", &["cobble"]),
+    ("black", &["orvale:coal"]),
+    ("brown", &["dirt"]),
+    ("red", &["poppy"]),
+    ("orange", &["poppy", "flower_yellow"]),
+    ("yellow", &["flower_yellow"]),
+    ("lime", &["grass_tuft"]),
+    ("green", &["orvale:sapling"]),
+    ("cyan", &["orvale:lapis_lazuli", "orvale:sapling"]),
+    ("light_blue", &["flower_blue"]),
+    ("blue", &["orvale:lapis_lazuli"]),
+    ("purple", &["orvale:lapis_lazuli", "poppy"]),
+    ("magenta", &["orvale:lapis_lazuli", "rose"]),
+    ("pink", &["rose"]),
+];
 
 /// The stair item of each stair material: the first (south, bottom) state, the one a bag holds.
 pub fn stair_item(material: usize) -> Option<&'static str> {
@@ -56,6 +78,7 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
         .iter()
         .chain(TERRAIN_SLABS.iter())
         .chain(TERRAIN2_SLABS.iter())
+        .chain(POLISH_SLABS.iter())
         .filter(|(base, slab, _)| !ids::is_retired(base) && !ids::is_retired(slab));
     // Three blocks make six slabs, as in the hand-written ones.
     for &(base, slab, _) in slabs.clone() {
@@ -94,6 +117,38 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
             ingredients: keep_costs(vec![(base, 6)]),
         });
     }
+    // Four of a rock make four polished; four stone make four stone bricks.
+    for (base, made) in [
+        ("andesite", "polished_andesite"),
+        ("granite", "polished_granite"),
+        ("diorite", "polished_diorite"),
+        ("stone", "stone_brick"),
+    ] {
+        push(Recipe {
+            key: made,
+            name: keep(title(made)),
+            makes: Makes::Items {
+                key: made,
+                count: 4,
+            },
+            ingredients: keep_costs(vec![(base, 4)]),
+        });
+    }
+    // Five blocks make six walls (five, so a wall is told apart from the stairs' six and the slabs' three).
+    for &(base, wall) in WALLS.iter() {
+        if ids::is_retired(base) {
+            continue;
+        }
+        push(Recipe {
+            key: wall,
+            name: keep(title(wall)),
+            makes: Makes::Items {
+                key: wall,
+                count: 6,
+            },
+            ingredients: keep_costs(vec![(base, 5)]),
+        });
+    }
     // Six planks and a stick make three doors. The stick keeps the door apart from the stairs' six planks.
     for (plank, names) in DOORS.iter() {
         let door = names[0];
@@ -105,6 +160,66 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
                 count: 3,
             },
             ingredients: keep_costs(vec![(plank, 6), ("orvale:stick", 1)]),
+        });
+    }
+    // Four planks and a stick make two signs.
+    for (plank, names) in SIGNS.iter() {
+        let sign = names[0];
+        push(Recipe {
+            key: sign,
+            name: keep(title(sign)),
+            makes: Makes::Items {
+                key: sign,
+                count: 2,
+            },
+            ingredients: keep_costs(vec![(plank, 4), ("orvale:stick", 1)]),
+        });
+    }
+    // Five planks and a stick make two trapdoors (six planks alone is the stairs' recipe, four and two sticks a fence).
+    for (plank, names) in TRAPDOORS.iter() {
+        let trapdoor = names[0];
+        push(Recipe {
+            key: trapdoor,
+            name: keep(title(trapdoor)),
+            makes: Makes::Items {
+                key: trapdoor,
+                count: 2,
+            },
+            ingredients: keep_costs(vec![(plank, 5), ("orvale:stick", 1)]),
+        });
+    }
+    // Four tufts of wool make a white wool block; white wool and a pigment make each colour; three wool of a colour and
+    // three planks make its bed.
+    push(Recipe {
+        key: "white_wool",
+        name: "White Wool",
+        makes: Makes::Items {
+            key: "white_wool",
+            count: 1,
+        },
+        ingredients: keep_costs(vec![("orvale:wool", 4)]),
+    });
+    for &(colour, pigments) in DYES.iter() {
+        let wool = keep(format!("{colour}_wool"));
+        let mut costs = vec![("white_wool", 1)];
+        costs.extend(pigments.iter().map(|&p| (p, 1)));
+        push(Recipe {
+            key: wool,
+            name: keep(title(wool)),
+            makes: Makes::Items {
+                key: wool,
+                count: 1,
+            },
+            ingredients: keep_costs(costs),
+        });
+    }
+    for (wool, names) in BEDS.iter() {
+        let bed = names[0];
+        push(Recipe {
+            key: bed,
+            name: keep(title(bed)),
+            makes: Makes::Items { key: bed, count: 1 },
+            ingredients: keep_costs(vec![(wool, 3), ("plank", 3)]),
         });
     }
     // Every plank makes sticks and a chest, not only oak.
@@ -184,6 +299,17 @@ mod tests {
             assert!(made(item), "no recipe for {item}");
         }
         for (_, names) in DOORS.iter() {
+            assert!(made(names[0]), "no recipe for {}", names[0]);
+        }
+        for (_, names) in TRAPDOORS.iter() {
+            assert!(made(names[0]), "no recipe for {}", names[0]);
+        }
+        for (_, names) in SIGNS.iter() {
+            assert!(made(names[0]), "no recipe for {}", names[0]);
+        }
+        // Every wool and every bed.
+        for (wool, names) in BEDS.iter() {
+            assert!(made(wool), "no recipe for {wool}");
             assert!(made(names[0]), "no recipe for {}", names[0]);
         }
         for &(_, slab, _) in SLABS.iter().chain(TERRAIN_SLABS.iter()) {

@@ -126,7 +126,7 @@ pub fn events_on(day: u64) -> Vec<Event> {
         push(
             Kind::Festival,
             FESTIVALS[season as usize].into(),
-            "The season's last day. Stats settle to their floor; earn Heirloom Seeds.",
+            "The season's last day: the village gathers in the square.",
         );
     }
     if d == 0 && day > 0 {
@@ -183,9 +183,15 @@ pub struct Day {
 
 /// The season `from` is in, as a grid of its days.
 pub fn season_grid(from: &WorldTime) -> Vec<Day> {
+    grid_for(from, from.season(&cal()))
+}
+
+/// The grid of `season` (0 Spring to 3 Winter) as it comes next: the season `from` is in, or the next one of that name.
+pub fn grid_for(from: &WorldTime, season: u32) -> Vec<Day> {
     let c = cal();
     let today = from.day_count();
-    let first = today - from.day_of_season(&c) as u64;
+    let ahead = (season % 4 + 4 - from.season(&c)) % 4;
+    let first = today - from.day_of_season(&c) as u64 + ahead as u64 * c.season_days as u64;
     (0..c.season_days as u64)
         .map(|i| {
             let day = first + i;
@@ -198,6 +204,24 @@ pub fn season_grid(from: &WorldTime) -> Vec<Day> {
             }
         })
         .collect()
+}
+
+/// The moon's eight phases, from new to waning crescent.
+pub const MOON_PHASES: [&str; 8] = [
+    "New moon",
+    "Waxing crescent",
+    "First quarter",
+    "Waxing gibbous",
+    "Full moon",
+    "Waning gibbous",
+    "Last quarter",
+    "Waning crescent",
+];
+
+/// The moon's phase at `t`: its index in `MOON_PHASES` (0 new, 4 full) and how lit it is (0 to 1, waxing then waning).
+pub fn moon(t: &WorldTime) -> (usize, f64) {
+    let p = t.moon_phase(&cal());
+    (((p * 8.0) + 0.5).floor() as usize % 8, p)
 }
 
 /// A short phrase for a distance in days: "Today", "Tomorrow", "In 5 days".
@@ -298,6 +322,29 @@ mod tests {
     fn wheat_takes_seven_minutes() {
         assert_eq!(wheat_minutes(), 7);
         assert!(crop_note().contains("7 minutes"));
+    }
+
+    #[test]
+    fn a_season_grid_shows_the_next_season_of_that_name() {
+        let t = seasons::start(); // Autumn, day 1
+        let autumn = grid_for(&t, 2);
+        assert_eq!(autumn, season_grid(&t));
+        let winter = grid_for(&t, 3);
+        assert_eq!(winter[0].day, autumn[23].day + 1);
+        assert!(winter.iter().all(|d| !d.past && !d.today));
+        // Summer is three seasons on, not the one before.
+        let summer = grid_for(&t, 1);
+        assert_eq!(summer[0].day, autumn[0].day + 3 * 24);
+        assert_eq!(locate(summer[0].day), (1, 0));
+    }
+
+    #[test]
+    fn the_moon_is_full_on_a_full_moon_evening() {
+        let d = (0..16).find(|&d| full_moon(d)).unwrap();
+        let (i, _) = moon(&WorldTime {
+            days: d as f64 + 21.0 / 24.0,
+        });
+        assert_eq!(MOON_PHASES[i], "Full moon");
     }
 
     #[test]

@@ -315,9 +315,9 @@ fn view_outer_zoom() {
         let t = Instant::now();
         view.show(1, keys);
         let deadline = Instant::now() + Duration::from_secs(60);
-        let mut have = 0;
+        let mut have;
         loop {
-            ctx.run_ui(Default::default(), |_| {
+            let _ = ctx.run_ui(Default::default(), |_| {
                 view.pump(&ctx);
             });
             have = shown

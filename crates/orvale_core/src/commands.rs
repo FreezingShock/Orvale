@@ -90,6 +90,55 @@ fn prefix_choices() -> &'static [Choice] {
     .as_slice()
 }
 
+/// Every enchant `/enchant` takes, by bare name, with its in-game max as the hint ("Keenedge · Swords · max V, anvil
+/// VI"), plus `clear`. Built once from `enchant::ENCHANTS`, so a new enchant shows up here with no edit.
+fn enchant_choices() -> &'static [Choice] {
+    use crate::gameplay::enchant::{self, Kind};
+    static LIST: OnceLock<Vec<Choice>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        let mut out = vec![Choice {
+            value: "clear",
+            blurb: "Take every enchant off the held item",
+        }];
+        for d in enchant::ENCHANTS {
+            let fits: Vec<&str> = d.fits.iter().map(|f| f.name()).collect();
+            let kind = match d.kind {
+                Kind::Normal => "",
+                Kind::Pact => " (Pact)",
+                Kind::Gilded => " (Gilded)",
+            };
+            let max = if d.peak() > d.max {
+                format!(
+                    "max {}, anvil {}",
+                    enchant::roman(d.max),
+                    enchant::roman(d.peak())
+                )
+            } else {
+                format!("max {}", enchant::roman(d.max))
+            };
+            let blurb = format!("{}{kind} · {} · {max}", d.name, fits.join(", "));
+            out.push(Choice {
+                value: crate::ids::bare(d.key),
+                blurb: Box::leak(blurb.into_boxed_str()),
+            });
+        }
+        out
+    })
+    .as_slice()
+}
+const ENCHANT_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "enchant",
+        kind: Arg::Built(enchant_choices),
+        optional: false,
+    },
+    ArgSpec {
+        name: "level",
+        kind: Arg::Whole,
+        optional: true,
+    },
+];
+
 const GIVE_ARGS: &[ArgSpec] = &[
     ArgSpec {
         name: "item",
@@ -107,10 +156,52 @@ const GIVE_ARGS: &[ArgSpec] = &[
         optional: true,
     },
 ];
+/// Creatures `/summon` puts down, by name (`creatures::Kind::from_name`).
+pub const CREATURES: &[Choice] = &[
+    Choice {
+        value: "sheep",
+        blurb: "A woolly grazer (shear it for wool)",
+    },
+    Choice {
+        value: "zombie",
+        blurb: "A lost Delver that walks at you and swings",
+    },
+    Choice {
+        value: "skeleton",
+        blurb: "An archer that keeps its distance and shoots",
+    },
+    Choice {
+        value: "hare",
+        blurb: "A skittish hare that bolts when you come close",
+    },
+    Choice {
+        value: "deer",
+        blurb: "A shy deer: hide, antlers and venison",
+    },
+];
+/// Most creatures one `/summon` puts down.
+pub const SUMMON_MAX: u64 = 12;
+const SUMMON_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "creature",
+        kind: Arg::Choice(CREATURES),
+        optional: false,
+    },
+    ArgSpec {
+        name: "count",
+        kind: Arg::Whole,
+        optional: true,
+    },
+];
 const SPEED_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "multiplier",
     kind: Arg::Number,
     optional: true,
+}];
+const XP_ARGS: &[ArgSpec] = &[ArgSpec {
+    name: "levels",
+    kind: Arg::Whole,
+    optional: false,
 }];
 const SEED_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "seed",
@@ -163,6 +254,45 @@ pub const SEASONS: &[Choice] = &[
     Choice {
         value: "winter",
         blurb: "Snow, bare branches, aurora",
+    },
+];
+/// The `/weather` choices.
+pub const WEATHERS: &[Choice] = &[
+    Choice {
+        value: "clear",
+        blurb: "Sun and open sky",
+    },
+    Choice {
+        value: "cloudy",
+        blurb: "Grey and soft, no rain",
+    },
+    Choice {
+        value: "rain",
+        blurb: "A steady, cozy rain",
+    },
+    Choice {
+        value: "storm",
+        blurb: "Heavy rain, wind and thunder",
+    },
+    Choice {
+        value: "snow",
+        blurb: "Falling snow (rain where it never snows)",
+    },
+    Choice {
+        value: "auto",
+        blurb: "Let the seasons choose again",
+    },
+];
+const WEATHER_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "weather",
+        kind: Arg::Choice(WEATHERS),
+        optional: true,
+    },
+    ArgSpec {
+        name: "hours",
+        kind: Arg::Whole,
+        optional: true,
     },
 ];
 const TIME_ARGS: &[ArgSpec] = &[ArgSpec {
@@ -226,6 +356,21 @@ pub const SPECS: &[Spec] = &[
         args: GIVE_ARGS,
     },
     Spec {
+        name: "enchant",
+        summary: "Enchant the held item at any level (0 removes, no level = the in-game max)",
+        args: ENCHANT_ARGS,
+    },
+    Spec {
+        name: "xp",
+        summary: "Set your XP level (the bar right of the hotbar)",
+        args: XP_ARGS,
+    },
+    Spec {
+        name: "summon",
+        summary: "Put a creature down in front of you",
+        args: SUMMON_ARGS,
+    },
+    Spec {
         name: "speed",
         summary: "Show or set how fast you run on foot (1 is normal)",
         args: SPEED_ARGS,
@@ -244,6 +389,11 @@ pub const SPECS: &[Spec] = &[
         name: "season",
         summary: "Jump to a season (and a day in it, 1 to 24)",
         args: SEASON_ARGS,
+    },
+    Spec {
+        name: "weather",
+        summary: "Show the weather or set it (for some game hours)",
+        args: WEATHER_ARGS,
     },
     Spec {
         name: "clear",
@@ -278,7 +428,16 @@ pub enum Action {
     /// Move the clock forward one whole day.
     SkipDay,
     /// Jump to a season (0 Spring .. 3 Winter) and a day in it (0-based), keeping the hour.
-    Season { season: u32, day: u32 },
+    Season {
+        season: u32,
+        day: u32,
+    },
+    /// Show the weather (None), give it back to the seasons (`auto`), or hold a kind for some game hours (None:
+    /// until changed).
+    Weather {
+        kind: Option<String>,
+        hours: Option<u32>,
+    },
     /// Move to this world's home point. Nothing happens if none is set.
     Home,
     /// Make the spot the player stands on the home of this world, saved with the world.
@@ -293,6 +452,20 @@ pub enum Action {
         item: String,
         count: u32,
         prefix: Option<String>,
+    },
+    /// Put `enchant` (a bare enchant name) at `level` on the held item, past the max and off its fit. Level 0 takes
+    /// it off; None means the enchant's in-game max. `ClearEnchants` takes every enchant off.
+    Enchant {
+        enchant: String,
+        level: Option<u8>,
+    },
+    ClearEnchants,
+    /// Set the player's XP to the start of this level.
+    XpLevel(u32),
+    /// Put `count` creatures of the kind named `kind` down in front of the player.
+    Summon {
+        kind: String,
+        count: u32,
     },
     /// Set how fast the player runs on foot, or show it when None. Flying is not changed.
     Speed(Option<f64>),
@@ -320,6 +493,9 @@ impl Action {
                 | Action::Back
                 | Action::Spawn
                 | Action::Give { .. }
+                | Action::Enchant { .. }
+                | Action::ClearEnchants
+                | Action::XpLevel(_)
                 | Action::Speed(Some(_))
         )
     }
@@ -365,6 +541,33 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
             count: give_count(*n)?,
             prefix: Some(prefix.to_string()),
         },
+        ("enchant", [Value::Choice("clear")]) => Action::ClearEnchants,
+        ("xp", [Value::Whole(n)]) if (0..=1000).contains(n) => Action::XpLevel(*n as u32),
+        ("enchant", [Value::Choice(e)]) => Action::Enchant {
+            enchant: e.to_string(),
+            level: None,
+        },
+        ("enchant", [Value::Choice(e), Value::Whole(n)]) => Action::Enchant {
+            enchant: e.to_string(),
+            level: Some(enchant_level(*n)?),
+        },
+        ("summon", [Value::Choice(kind)]) => Action::Summon {
+            kind: kind.to_string(),
+            count: 1,
+        },
+        ("summon", [Value::Choice(kind), Value::Whole(n)]) => {
+            if !(1..=SUMMON_MAX).contains(n) {
+                return Err(Error::Bad {
+                    arg: "count",
+                    text: n.to_string(),
+                    want: format!("from 1 to {SUMMON_MAX}"),
+                });
+            }
+            Action::Summon {
+                kind: kind.to_string(),
+                count: *n as u32,
+            }
+        }
         ("speed", []) => Action::Speed(None),
         ("speed", [Value::Number(m)]) => Action::Speed(Some(speed_multiplier(*m)?)),
         ("seed", []) => Action::ShowSeed,
@@ -384,6 +587,27 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
         }
         ("season", [Value::Choice(name)]) => season(name, 1)?,
         ("season", [Value::Choice(name), Value::Whole(day)]) => season(name, *day)?,
+        ("weather", []) => Action::Weather {
+            kind: None,
+            hours: None,
+        },
+        ("weather", [Value::Choice(k)]) => Action::Weather {
+            kind: Some(k.to_string()),
+            hours: None,
+        },
+        ("weather", [Value::Choice(k), Value::Whole(h)]) => {
+            if !(1..=240).contains(h) {
+                return Err(Error::Bad {
+                    arg: "hours",
+                    text: h.to_string(),
+                    want: "from 1 to 240".to_string(),
+                });
+            }
+            Action::Weather {
+                kind: Some(k.to_string()),
+                hours: Some(*h as u32),
+            }
+        }
         ("help", []) => Action::Say(help(None)),
         ("help", [Value::Command(name)]) => Action::Say(help(Some(*name))),
         // The table and this match agree; a mismatch is a bug in the table, not in what the player typed.
@@ -406,6 +630,14 @@ fn give_count(n: u64) -> Result<u32, Error> {
             want: format!("from 1 to {GIVE_MAX}"),
         })
     }
+}
+
+fn enchant_level(n: u64) -> Result<u8, Error> {
+    u8::try_from(n).map_err(|_| Error::Bad {
+        arg: "level",
+        text: n.to_string(),
+        want: format!("from 0 to {}", u8::MAX),
+    })
 }
 
 fn speed_multiplier(m: f64) -> Result<f64, Error> {
@@ -680,5 +912,37 @@ mod tests {
         ] {
             assert!(parse_line(line).is_ok(), "{line}");
         }
+    }
+
+    #[test]
+    fn enchant_takes_any_level_and_lists_the_max() {
+        assert_eq!(
+            parse_line("/enchant keenedge 40"),
+            Ok(Action::Enchant {
+                enchant: "keenedge".into(),
+                level: Some(40),
+            })
+        );
+        assert_eq!(
+            parse_line("/enchant keenedge"),
+            Ok(Action::Enchant {
+                enchant: "keenedge".into(),
+                level: None,
+            })
+        );
+        assert_eq!(parse_line("/enchant clear"), Ok(Action::ClearEnchants));
+        assert_eq!(parse_line("/xp 30"), Ok(Action::XpLevel(30)));
+        assert!(Action::XpLevel(3).needs_cheats());
+        assert!(parse_line("/enchant keenedge 256").is_err());
+        assert!(Action::ClearEnchants.needs_cheats());
+        let keen = enchant_choices()
+            .iter()
+            .find(|c| c.value == "keenedge")
+            .unwrap();
+        assert!(keen.blurb.contains("max "), "{}", keen.blurb);
+        assert_eq!(
+            enchant_choices().len(),
+            crate::gameplay::enchant::ENCHANTS.len() + 1
+        );
     }
 }

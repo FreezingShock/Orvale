@@ -1,0 +1,57 @@
+# Sheep: wild herds appear on open grass, shears take a fleece (the wool flies to the bag), and a sword ability
+# kills a sheep, which falls over, goes in a puff and leaves its wool.
+# Run: XDG_CONFIG_HOME=<temp folder with orvale/settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Bugs this catches: no herds out in the world, a sheep that ignores the shears, wool that never reaches the bag,
+# an ability that passes through sheep, a dead sheep that never goes.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+say /time noon
+wait 10
+# 1. Out on the meadow south of the plaza (seed 7 has a herd of four at 10, 103): wait for it, then look round in
+# four quarter turns.
+say /tp 10 66 90
+wait_near 40000
+wait_ms 6000
+shot sheep_1_wild_a
+look 714 0
+wait 5
+shot sheep_1_wild_b
+look 714 0
+wait 5
+shot sheep_1_wild_c
+look 714 0
+wait 5
+shot sheep_1_wild_d
+# 2. Shears: a sheep three blocks ahead, aimed at, sheared; step onto the wool and it is in the bag.
+look 0 145
+wield orvale:shears
+say /summon sheep
+wait 3
+click right
+wait_ms 300
+shot sheep_2_shorn
+# Walking is too slow at a software renderer's frame rate: step onto the wool instead (the sheep stood three blocks
+# north of 10, 90).
+say /tp 10 61 87.5
+wait_ms 3000
+log after shearing
+key tap KeyE
+wait 5
+shot sheep_3_wool_in_bag
+key tap KeyE
+wait 3
+# 3. Frostfall (Rime sword, key X) hits every sheep around: two summoned, both fall over and go.
+wield orvale:rime_sword
+say /summon sheep 2
+wait 3
+key tap KeyX
+wait_ms 250
+shot sheep_4_struck
+wait_ms 2500
+shot sheep_5_gone
+log after the kill

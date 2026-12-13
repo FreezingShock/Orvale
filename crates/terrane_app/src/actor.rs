@@ -121,7 +121,7 @@ impl Model {
         let centre = Vec3::new(0.0, 7.0, 0.5);
         let root = Mat4::from_translation(feet + Vec3::Y * pose.lift)
             * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2 - pose.facing)
-            * Mat4::from_scale(Vec3::new(wide, sq, wide) * self.scale)
+            * Mat4::from_scale(Vec3::new(wide, sq, wide) * self.scale * pose.size.max(0.01))
             * Mat4::from_rotation_x(pose.lean)
             * Mat4::from_rotation_z(-pose.bank)
             * Mat4::from_translation(centre)
@@ -132,8 +132,14 @@ impl Model {
             let parent = PARENT[j].map_or(root, |p| out[p]);
             let jt = pose.joints[j];
             let side = match j {
-                ARM_L | terrane_core::anim::LEG_L => 1.0,
-                ARM_R | terrane_core::anim::LEG_R => -1.0,
+                ARM_L
+                | terrane_core::anim::LEG_L
+                | terrane_core::anim::FORE_L
+                | terrane_core::anim::SHIN_L => 1.0,
+                ARM_R
+                | terrane_core::anim::LEG_R
+                | terrane_core::anim::FORE_R
+                | terrane_core::anim::SHIN_R => -1.0,
                 _ => 0.0,
             };
             let r = Mat4::from_rotation_y(jt.twist)
@@ -149,50 +155,12 @@ impl Model {
     }
 }
 
-/// A short-lived cube: dust, sparks.
-#[derive(Clone, Copy, Debug)]
-pub struct Particle {
-    pub pos: Vec3,
-    pub vel: Vec3,
-    /// Seconds left, and the seconds it started with.
-    pub life: f32,
-    pub max: f32,
-    /// Edge length in blocks at birth; it shrinks to nothing.
-    pub size: f32,
-    pub rgb: [u8; 3],
-    /// Downward pull (negative floats up), and drag per second.
-    pub gravity: f32,
-    pub drag: f32,
-    pub glow: bool,
-}
+/// Particles closer to the eye than this many blocks fade, and closer than `NEAR_CUT` are not drawn.
+const NEAR_FADE: f32 = 2.2;
+const NEAR_CUT: f32 = 0.7;
 
-/// Particles, stepped on the CPU.
-#[derive(Default)]
-pub struct Particles {
-    pub list: Vec<Particle>,
-}
-
-/// More particles than this and the oldest are dropped.
-const MAX_PARTICLES: usize = 600;
-
-impl Particles {
-    pub fn add(&mut self, p: Particle) {
-        if self.list.len() >= MAX_PARTICLES {
-            self.list.remove(0);
-        }
-        self.list.push(p);
-    }
-
-    pub fn step(&mut self, dt: f32) {
-        for p in self.list.iter_mut() {
-            p.life -= dt;
-            p.vel.y -= p.gravity * dt;
-            p.vel *= (-p.drag * dt).exp();
-            p.pos += p.vel * dt;
-        }
-        self.list.retain(|p| p.life > 0.0);
-    }
-}
+/// The particle system is the engine's (`terrane_core::particles`): this file only draws it.
+pub use terrane_core::particles::{Particle, Pool as Particles};
 
 /// This frame's triangles.
 #[derive(Default)]
@@ -217,6 +185,30 @@ impl Frame {
     /// A figure in `pose` with its feet at `feet`.
     pub fn figure(&mut self, model: &Model, pose: &Pose, feet: Vec3) {
         push_figure(&mut self.world, model, pose, feet);
+    }
+
+    /// A figure in `pose` with its feet at `feet`, every colour pulled `amount` (0 to 1) of the way to `tint`: a
+    /// creature's hit flash. Glowing colours stay lit.
+    pub fn figure_tinted(
+        &mut self,
+        model: &Model,
+        pose: &Pose,
+        feet: Vec3,
+        tint: [u8; 3],
+        amount: f32,
+    ) {
+        let start = self.world.len();
+        push_figure(&mut self.world, model, pose, feet);
+        let k = amount.clamp(0.0, 1.0);
+        if k <= 0.0 {
+            return;
+        }
+        for v in &mut self.world[start..] {
+            for i in 0..3 {
+                let c = v.rgba[i] as f32;
+                v.rgba[i] = (c + (tint[i] as f32 - c) * k).round() as u8;
+            }
+        }
     }
 
     /// A figure in `pose` with its feet at `feet`, drawn after the liquid glass rather than in the world.
@@ -257,6 +249,41 @@ impl Frame {
         let q = [c(-1.0, -1.0), c(1.0, -1.0), c(1.0, 1.0), c(-1.0, 1.0)];
         self.world
             .extend_from_slice(&[q[0], q[2], q[1], q[0], q[3], q[2]]);
+    }
+
+    /// A soft round glow of `radius` blocks facing the eye, strongest in the middle and gone at the rim (a firefly's
+    /// light). Same fade as the shadow blob, in the light's own colour.
+    pub fn halo(&mut self, at: Vec3, eye: Vec3, radius: f32, rgb: [u8; 3], strength: f32) {
+        let a = (strength.clamp(0.0, 1.0) * 255.0) as u8;
+        if a == 0 {
+            return;
+        }
+        let dist = (eye - at).length();
+        let to = (eye - at).normalize_or_zero();
+        if to == Vec3::ZERO {
+            return;
+        }
+        // Cap the size on screen: the glow grows with nearness, so past a point it only widens by a little, and it
+        // fades out when the light is right at the eye (otherwise a near firefly is a big yellow blob).
+        let radius = radius.min(0.04 * dist + 0.08);
+        let a = (a as f32 * (dist / 2.0).clamp(0.0, 1.0)) as u8;
+        if a == 0 {
+            return;
+        }
+        let side = if to.y.abs() < 0.95 { Vec3::Y } else { Vec3::X };
+        let right = to.cross(side).normalize();
+        let up = right.cross(to);
+        let c = |dx: f32, dy: f32| {
+            let w = at + (right * dx + up * dy) * radius;
+            Vert {
+                pos: [w.x, w.y, w.z, SHADOW],
+                nrm: [dx, dy, 0.0],
+                rgba: [rgb[0], rgb[1], rgb[2], a],
+            }
+        };
+        let q = [c(-1.0, -1.0), c(1.0, -1.0), c(1.0, 1.0), c(-1.0, 1.0)];
+        self.world
+            .extend_from_slice(&[q[0], q[1], q[2], q[0], q[2], q[3]]);
     }
 
     /// A cube of edge `size` centred at `c`.
@@ -439,11 +466,81 @@ impl Frame {
             .extend_from_slice(&[q[0], q[2], q[1], q[0], q[3], q[2]]);
     }
 
-    pub fn particles(&mut self, ps: &Particles) {
-        for p in &ps.list {
-            let t = (p.life / p.max).clamp(0.0, 1.0);
-            let alpha = (255.0 * t.sqrt()) as u8;
-            self.cube(p.pos, p.size * (0.3 + 0.7 * t), p.rgb, alpha, p.glow);
+    /// Every shown particle seen from `eye`: a cube, or a streak along its velocity (`terrane_core::particles::Look`).
+    /// Particles fade out as they come within `NEAR_FADE` blocks of the eye and are not drawn inside `NEAR_CUT`, so a
+    /// trail the chase camera flies through never fills the screen with one cube.
+    pub fn particles(&mut self, ps: &Particles, eye: Vec3) {
+        for p in ps.visible() {
+            let mut l = p.look();
+            let at = Vec3::from_array(l.pos);
+            let d = at.distance(eye);
+            if d < NEAR_CUT {
+                continue;
+            }
+            if d < NEAR_FADE {
+                let k = (d - NEAR_CUT) / (NEAR_FADE - NEAR_CUT);
+                l.alpha = (l.alpha as f32 * k * k * (3.0 - 2.0 * k)) as u8;
+            }
+            if l.length > 0.0 {
+                self.streak(
+                    at,
+                    Vec3::from_array(l.dir),
+                    l.length,
+                    l.size,
+                    l.rgb,
+                    l.alpha,
+                    l.glow,
+                );
+            } else {
+                self.cube(at, l.size, l.rgb, l.alpha, l.glow);
+            }
+        }
+    }
+
+    /// A box `length` long along unit `dir` and `width` square across it, centred on `c`: a spark's streak.
+    #[allow(clippy::too_many_arguments)]
+    pub fn streak(
+        &mut self,
+        c: Vec3,
+        dir: Vec3,
+        length: f32,
+        width: f32,
+        rgb: [u8; 3],
+        alpha: u8,
+        glow: bool,
+    ) {
+        let a = dir.normalize_or_zero();
+        if a == Vec3::ZERO {
+            self.cube(c, width, rgb, alpha, glow);
+            return;
+        }
+        let side = if a.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+        let b = a.cross(side).normalize();
+        let n = a.cross(b);
+        // Half extents along each axis; faces are +axis and -axis for each.
+        let axes = [a * (length * 0.5), b * (width * 0.5), n * (width * 0.5)];
+        let kind = if glow { GLOW } else { LIT };
+        for k in 0..3 {
+            let (u, w) = (axes[(k + 1) % 3], axes[(k + 2) % 3]);
+            for sign in [1.0_f32, -1.0] {
+                let out = axes[k] * sign;
+                let nrm = out.normalize_or_zero();
+                let base = c + out;
+                let q = [base - u - w, base + u - w, base + u + w, base - u + w];
+                // Wind each face so its front looks out along `out`.
+                let order = if u.cross(w).dot(out) > 0.0 {
+                    [0, 1, 2, 0, 2, 3]
+                } else {
+                    [0, 2, 1, 0, 3, 2]
+                };
+                for i in order {
+                    self.world.push(Vert {
+                        pos: [q[i].x, q[i].y, q[i].z, kind],
+                        nrm: nrm.to_array(),
+                        rgba: [rgb[0], rgb[1], rgb[2], alpha],
+                    });
+                }
+            }
         }
     }
 
@@ -530,6 +627,10 @@ pub struct Renderer {
     buffer: wgpu::Buffer,
     capacity: u64,
     counts: (u32, u32),
+    /// How many of the world vertices are solid (drawn before the water); the rest draw after it. See `upload`.
+    split: u32,
+    /// This frame's world vertices, solid first (reused each frame).
+    order: Vec<Vert>,
     /// First vertex and count of the first-person hand, after the world and screen shapes.
     hand: (u32, u32),
     /// First vertex and count of the figures drawn after the glass, after the hand.
@@ -632,6 +733,8 @@ impl Renderer {
             buffer,
             capacity,
             counts: (0, 0),
+            split: 0,
+            order: Vec::new(),
             hand: (0, 0),
             preview: (0, 0),
         }
@@ -651,7 +754,30 @@ impl Renderer {
             });
         }
         if !frame.world.is_empty() {
-            queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(&frame.world));
+            // Solid triangles first, then the see-through ones (soft shadows, fading particles). The solid part draws
+            // before the water (`draw_solid`), so a figure standing in the water is seen through it like the bed; the
+            // see-through part draws after it (`draw`), so it never hides the water behind it.
+            self.order.clear();
+            let solid = |v: &Vert| {
+                v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || v.pos[3] == PROP)
+            };
+            let tris = frame.world.chunks_exact(3);
+            let rest = tris.remainder();
+            for t in tris.clone() {
+                if t.iter().all(solid) {
+                    self.order.extend_from_slice(t);
+                }
+            }
+            self.split = self.order.len() as u32;
+            for t in tris {
+                if !t.iter().all(solid) {
+                    self.order.extend_from_slice(t);
+                }
+            }
+            self.order.extend_from_slice(rest);
+            queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(&self.order));
+        } else {
+            self.split = 0;
         }
         if !frame.screen.is_empty() {
             queue.write_buffer(
@@ -716,14 +842,26 @@ impl Renderer {
 
     /// Draw the world shapes (figures, particles) inside a pass whose bind groups 0 and 1 are the world's globals
     /// and shadow map. The flat screen shapes are drawn later by `draw_screen`.
-    pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
-        let (w, _) = self.counts;
-        if w == 0 {
+    /// The solid figures (every opaque triangle of the world shapes), drawn before the water. Bind groups 0 and 1 are
+    /// the world's globals and shadow map.
+    pub fn draw_solid<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        if self.split == 0 {
             return;
         }
         pass.set_vertex_buffer(0, self.buffer.slice(..));
         pass.set_pipeline(&self.world);
-        pass.draw(0..w, 0..1);
+        pass.draw(0..self.split, 0..1);
+    }
+
+    /// The see-through world shapes (soft shadows, fading particles), drawn after the water.
+    pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        let (w, _) = self.counts;
+        if w <= self.split {
+            return;
+        }
+        pass.set_vertex_buffer(0, self.buffer.slice(..));
+        pass.set_pipeline(&self.world);
+        pass.draw(self.split..w, 0..1);
     }
 
     /// Is there any flat screen shape (the HUD's sprint bar, crosshair and item title) to draw this frame?
@@ -860,21 +998,89 @@ mod tests {
     #[test]
     fn particles_age_and_go() {
         let mut ps = Particles::default();
-        ps.add(Particle {
-            pos: Vec3::ZERO,
-            vel: Vec3::Y,
-            life: 0.5,
-            max: 0.5,
-            size: 0.1,
-            rgb: [1, 1, 1],
-            gravity: 0.0,
-            drag: 0.0,
-            glow: false,
-        });
+        ps.add(Particle::new(
+            [0.0; 3],
+            [0.0, 1.0, 0.0],
+            0.5,
+            0.1,
+            [1, 1, 1],
+        ));
         ps.step(0.25);
-        assert_eq!(ps.list.len(), 1);
+        assert_eq!(ps.len(), 1);
         ps.step(0.3);
-        assert!(ps.list.is_empty());
+        assert!(ps.is_empty());
+    }
+
+    #[test]
+    fn a_streak_is_one_box_lit_outward() {
+        let mut f = Frame::default();
+        f.streak(Vec3::ZERO, Vec3::Z, 1.0, 0.2, [9, 9, 9], 255, false);
+        assert_eq!(f.world.len(), 36);
+        // Every face's normal points away from the centre, and the far end reaches half the length.
+        for tri in f.world.chunks(3) {
+            let mid = tri.iter().fold(Vec3::ZERO, |m, v| {
+                m + Vec3::new(v.pos[0], v.pos[1], v.pos[2])
+            }) / 3.0;
+            assert!(mid.dot(Vec3::from_array(tri[0].nrm)) > 0.0);
+        }
+        let far = f.world.iter().map(|v| v.pos[2]).fold(f32::MIN, f32::max);
+        assert!((far - 0.5).abs() < 1e-5);
+    }
+
+    /// Steps and draws a full particle pool (600, the old cap) for 2000 frames and prints the time per frame, once
+    /// with cubes only (the same work as before the shared system) and once with every fourth particle a streak.
+    /// Ignored by default: `cargo test --release -p terrane_app --lib -- --ignored particles_bench --nocapture`.
+    #[test]
+    #[ignore]
+    fn particles_bench() {
+        for streaks in [false, true] {
+            let mut ps = Particles::default();
+            let mut frame = Frame::default();
+            let frames = 2000;
+            let mut step_ms = 0.0_f64;
+            let mut draw_ms = 0.0_f64;
+            let mut verts = 0;
+            for f in 0..frames {
+                while ps.len() < 600 {
+                    let k = (ps.len() + f) as f32;
+                    ps.add(bench_particle(k, streaks));
+                }
+                let t0 = std::time::Instant::now();
+                ps.step(1.0 / 120.0);
+                let t1 = std::time::Instant::now();
+                frame.clear();
+                frame.particles(&ps, Vec3::new(0.0, 50.0, 0.0));
+                let t2 = std::time::Instant::now();
+                verts = frame.world.len();
+                step_ms += (t1 - t0).as_secs_f64() * 1000.0;
+                draw_ms += (t2 - t1).as_secs_f64() * 1000.0;
+            }
+            println!(
+                "particles_bench (streaks {streaks}): step {:.4} ms, draw {:.4} ms per frame, {} verts",
+                step_ms / frames as f64,
+                draw_ms / frames as f64,
+                verts
+            );
+        }
+    }
+
+    fn bench_particle(k: f32, streaks: bool) -> Particle {
+        let p = Particle::new(
+            [k.sin(), 1.0, k.cos()],
+            [k.cos(), 2.0, k.sin()],
+            0.3 + (k * 0.37).fract() * 0.5,
+            0.1,
+            [200, 180, 150],
+        )
+        .gravity(4.0)
+        .drag(2.0)
+        .lit(k as u32 % 2 == 0);
+        // Every fourth one a streak, as sparks are.
+        if streaks && k as u32 % 4 == 0 {
+            p.streak(0.03)
+        } else {
+            p
+        }
     }
 
     #[test]

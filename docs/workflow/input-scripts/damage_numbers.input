@@ -1,0 +1,60 @@
+# Damage numbers: hits on zombies pop pixel-font numbers that arc and fade; crits get stars and a colour sweep; the
+# player's own loss pops above the health bar. Several hits are taken so at least one is a crit (the roll is random).
+# Run: XDG_CONFIG_HOME=<temp folder with orvale/settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Bugs this catches: a number that stays on one spot, a blurred (non-whole-pixel) number face, a crit with no stars,
+# numbers that never fade, the player's loss label still in the old font.
+# Creature time runs at most a quarter second per frame, so at a software renderer's frame rate the waits count frames.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+say /time noon
+wait 10
+say /tp 10 66 90
+wait_near 40000
+wield orvale:rime_sword
+wait 5
+look 0 -120
+say /summon zombie
+wait 20
+click left
+wait 1
+shot dn_a_0
+wait 3
+shot dn_a_1
+wait 3
+shot dn_a_2
+wait 3
+shot dn_a_3
+wait 20
+click left
+wait 1
+shot dn_b_0
+wait 3
+shot dn_b_1
+wait 3
+shot dn_b_2
+wait 3
+shot dn_b_3
+wait 20
+click left
+wait 1
+shot dn_c_0
+wait 3
+shot dn_c_1
+wait 3
+shot dn_c_2
+wait 3
+shot dn_c_3
+wait 20
+click left
+wait 1
+shot dn_d_0
+wait 3
+shot dn_d_1
+wait 3
+shot dn_d_2
+quit

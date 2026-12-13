@@ -86,3 +86,24 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
 
 - **Glass layer opacity does not fade the blur.** A menu layer's opacity faded only the panel tint, so opening the Hearthbook from play showed the world blurred at full strength while the panel was still faint: a gray layer over it. Fixed in #551 by a per-panel fade in glass.rs, glass.wgsl and menu/liquid.rs (headless only; GPU look not yet checked). Instead: Give every glass panel a fade that the shader applies to the whole output. Do not fade only the tint.
 - **Mixed-size pieces get a rim at every seam.** A block drop is several boards of mixed sizes. open_faces returned every face open, so each board drew its own rim band at the internal seams. The lines showed on the PC GPU run and headless. Found by colouring each face's rim differently in a debug build. Instead: Give a multi-piece model one shell when its pieces are not one size. Check the rim with a per-face colour debug capture before changing blend or alpha.
+
+## Moved from PITFALLS.md (11 Dec 2026, audit phase 5a)
+
+- **Headless captures need a virtual display.** Run
+  `xvfb-run -a -s '-screen 0 1600x1000x24' env TERRANE_CAPTURE=preset:... TERRANE_CAPTURE_HOLD=2 target/release/terrane_app`
+  and say the render is software (lavapipe), not the GPU.
+- **A preset that exits non-zero is a bug, even when its shot is saved.** `Capture::current()` indexed past the last pose;
+  #703 clamps it. Check the exit code and the file.
+- **A preset cannot take its seed from its name.** `trail_s2026` drew seed 7 until the pose set one. Set `seed: Some(n)` on
+  the pose (`capture.rs`, #697).
+- **Headless shots cannot catch a short animation.** Every shot after a click on the 0.42 s door swing landed after it
+  ended. Test the maths in a unit test and the end states headless; leave the mid-turn look to a GPU run.
+- **Test the ground blend on a stepped edge too.** A path one block off gravel got no fringe on the PC: it is a side face,
+  and the side rule had cut non-grass spill from above. Keep side faces spilling from non-grass blocks above or below.
+- **Compute every per-source word from its own source.** A grass tint computed only when the U source was grass gave a
+  grass V source tint 0, which drew black (#963). A zero tint is a bug.
+- **Captures place the body without stepping it.** Player state such as `submerged` stays false in a capture, so the old
+  underwater presets were never under water. Read state for the camera from the world at the eye (the water pass uses
+  `Collision::water_top_at`), and check a new preset's picture, not its name.
+- **Keep the level of detail out of bytes other data shares.** Water once packed the level with the block light: far
+  water read lantern-lit and took the wrong crossfade level. Give each field its own bits and test the decode.

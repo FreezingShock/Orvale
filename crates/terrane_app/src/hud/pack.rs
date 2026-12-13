@@ -41,7 +41,7 @@ const BAG_ROWS: usize = 3;
 /// The first bag slot the storage rows show: the hotbar's own nine slots come before them.
 const BAG_BASE: usize = HOTBAR_SIZE;
 /// The crafting button's square, at the top right of the panel.
-const CRAFT_BUTTON: f32 = 44.0;
+const CRAFT_BUTTON: f32 = 52.0;
 /// The side margin, and the top of the gear column, the preview and the crafting grid.
 const MARGIN: f32 = 24.0;
 const TOP_Y: f32 = 90.0;
@@ -215,7 +215,8 @@ fn face_index(face: Face) -> usize {
     match face {
         Face::Gear => 0,
         Face::Book => 1,
-        Face::Creative => 2,
+        // A block's menu shares the creative face's well.
+        Face::Creative | Face::Station => 2,
     }
 }
 
@@ -247,6 +248,36 @@ fn face_alpha(w: f32) -> f32 {
     ((w - 0.2) / 0.8).clamp(0.0, 1.0)
 }
 
+/// The height a block's menu needs in the shared well (Nate, 13 Dec: the menus were far too big and empty). The chest's
+/// three rows of slots, the furnace's two rows, the anvil's and the enchanting table's gear grid beside a column.
+fn menu_height(hud: &Hud) -> f32 {
+    use orvale_core::containers::Kind;
+    use orvale_core::gameplay::station::Station;
+    if let Some(c) = hud.container_at.and_then(|at| hud.containers.get(&at)) {
+        return match c.kind {
+            Kind::Chest => 240.0,
+            Kind::Furnace => 198.0,
+        };
+    }
+    match hud.station {
+        Some(Station::EnchantingTable) => 320.0,
+        _ => 264.0,
+    }
+}
+
+/// How much taller than the gear face the shared well should be now: the creative grid's size, or the open block
+/// menu's own.
+fn well_target(hud: &Hud) -> f32 {
+    // `TERRANE_MENU_FIT=off` keeps the old full-size well, for a before and after.
+    static FIT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let fit = *FIT.get_or_init(|| std::env::var("TERRANE_MENU_FIT").map_or(true, |v| v != "off"));
+    if hud.station_shown && fit {
+        menu_height(hud) - GEAR_H
+    } else {
+        CREATIVE_EXTRA
+    }
+}
+
 pub fn show(
     ctx: &Context,
     hud: &mut Hud,
@@ -262,7 +293,15 @@ pub fn show(
     // The faces' shares of the room. The sheet grows upward for a taller face, so the bag and hotbar keep their place.
     let w = weights(hud);
     let room = (panel_rect(screen).top() - screen.top() - TOP_CLEAR).max(0.0);
-    let extra = [0.0, BOOK_EXTRA.min(room), CREATIVE_EXTRA.min(room)];
+    // The shared well eases to its content's size (snapping while the Pack is shut, so it opens at the right size).
+    let target = well_target(hud);
+    if hud.pack_motion.hidden() {
+        hud.well_extra = target;
+    } else {
+        let k = 1.0 - (-ctx.input(|i| i.stable_dt).min(0.1) * 14.0).exp();
+        hud.well_extra += (target - hud.well_extra) * k;
+    }
+    let extra = [0.0, BOOK_EXTRA.min(room), hud.well_extra.min(room)];
     let (rect, wells) = faces(base, extra, w);
     let [gear_well, book_well, creative_well] = wells;
     let o = base.min;
@@ -366,13 +405,15 @@ pub fn show(
             alpha: open * face_alpha(w[2]),
             live: live(2),
         };
+        // The well is shared: a block's menu draws in it (the game's creative hook shows it) until the creative face is
+        // chosen.
         creative(ctx, frame, hud, profile);
         ctx.move_to_top(egui::LayerId::new(
             Order::Middle,
             Id::unique("hud_creative"),
         ));
     }
-    if !live(2) {
+    if !live(2) || hud.station_shown {
         hud.creative_trash = None;
     }
 
@@ -392,23 +433,85 @@ const FACE_GAP: f32 = 8.0;
 const CRAFT_GAP: f32 = 16.0;
 
 /// What a face is called, its icon, and the line its button's tooltip gives.
+/// A Pack face's glyph in the colour it stands for (`glyphs::face_hue`), centred on `at`. The cell is 2 points (28
+/// across) for both the face buttons and the header, so a glyph never crowds its square or the title beside it.
+fn face_glyph(p: &Painter, at: Pos2, code: &str) {
+    let hue = orvale_core::glyphs::face_hue(code);
+    crate::menu::sprite::draw_mono_centred(p, orvale_core::glyphs::glyph(code), hue, at, 2.0);
+}
+
+/// The Hearthbook face's icon: the open book (E05C), gold.
+fn book_face_icon(p: &Painter, at: Pos2, _px: f32) {
+    face_glyph(p, at, "E05C");
+}
+
+/// The Inventory face's icon: the bag (E05E).
+fn bag_face_icon(p: &Painter, at: Pos2, _px: f32) {
+    face_glyph(p, at, "E05E");
+}
+
+/// The Creative face's icon: the sparkle (E064).
+fn creative_face_icon(p: &Painter, at: Pos2, _px: f32) {
+    face_glyph(p, at, "E064");
+}
+
+/// What a face is called, its icon, and the line its button's tooltip gives.
 fn face_info(face: Face) -> (&'static str, fn(&Painter, Pos2, f32), &'static str) {
     match face {
         Face::Gear => (
             "Inventory",
-            super::icons::bag,
+            bag_face_icon,
             "&7Your &egear&7, &ecrafting &7and &ebag&7.",
         ),
         Face::Book => (
             "Hearthbook",
-            super::icons::flame,
+            book_face_icon,
             "&7Skills, recipes, the &eWorkbench &7and more.",
         ),
         Face::Creative => (
             "Creative",
-            super::icons::creative,
+            creative_face_icon,
             "&7Every item, by category. &aTake as many as you like&7.",
         ),
+        Face::Station => (
+            "Workshop",
+            craft::anvil_icon,
+            "&7A block's menu, opened with a &eright-click&7.",
+        ),
+    }
+}
+
+/// The title, icon and line for the face in the shared well: the block menu while one is showing, else the creative grid.
+fn well_info(hud: &Hud) -> (&'static str, fn(&Painter, Pos2, f32), &'static str) {
+    use orvale_core::gameplay::station::Station;
+    if let (true, Some(c)) = (
+        hud.station_shown,
+        hud.container_at.and_then(|at| hud.containers.get(&at)),
+    ) {
+        use orvale_core::containers::Kind;
+        return match c.kind {
+            Kind::Chest => (
+                "Chest",
+                super::icons::bag,
+                "&7Keep your &ematerials &7here. Gear stays in the bag.",
+            ),
+            Kind::Furnace => (
+                "Furnace",
+                super::icons::flame,
+                "&7Smelt ores into &eingots&7, burning &efuel&7.",
+            ),
+        };
+    }
+    match (hud.station_shown, hud.station) {
+        (true, Some(st)) => (
+            st.title(),
+            match st {
+                Station::EnchantingTable => super::icons::spark,
+                _ => craft::anvil_icon,
+            },
+            st.blurb(),
+        ),
+        _ => face_info(Face::Creative),
     }
 }
 
@@ -428,6 +531,7 @@ fn face_key(hud: &Hud, face: Face) -> String {
         Face::Gear if hud.creative_mode => String::new(),
         Face::Gear | Face::Creative => hud.pack_key.clone(),
         Face::Book => hud.hub_key.clone(),
+        Face::Station => String::new(),
     }
 }
 
@@ -438,7 +542,7 @@ fn face_buttons(o: Pos2, n: usize) -> Vec<Rect> {
     (0..n)
         .map(|i| {
             Rect::from_min_size(
-                pos2(left + i as f32 * (FACE_BUTTON + FACE_GAP), o.y + 12.0),
+                pos2(left + i as f32 * (FACE_BUTTON + FACE_GAP), o.y + 5.0),
                 vec2(FACE_BUTTON, FACE_BUTTON),
             )
         })
@@ -453,7 +557,11 @@ fn face_buttons(o: Pos2, n: usize) -> Vec<Rect> {
 fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: &mut Hud) {
     let title_font = display(26.0);
     for face in [Face::Gear, Face::Book, Face::Creative] {
-        let (name, icon, _) = face_info(face);
+        let (name, icon, _) = if face == Face::Creative {
+            well_info(hud)
+        } else {
+            face_info(face)
+        };
         let weight = w[face_index(face)];
         // Each pair is gone by the middle of the switch, so two never overlap.
         let a = ((weight - 0.5) / 0.5).clamp(0.0, 1.0);
@@ -510,7 +618,12 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: 
             resp.hovered(),
             theme::MOTION_HOVER_MS as f32 / 1000.0,
         );
-        let active = w[face_index(*face)];
+        // A block's menu is no button's face: while it shows, the creative button is not lit.
+        let active = if *face == Face::Creative && hud.station_shown {
+            0.0
+        } else {
+            w[face_index(*face)]
+        };
         let (_, icon, _) = face_info(*face);
         let key = face_key(hud, *face);
         face_button(&q, *r, hot, active, icon, &key);
@@ -521,7 +634,11 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: 
     // The gold bar under the row glides to the face showing, carried by the same weights as the wells.
     let (mut bx, mut sum) = (0.0, 0.0);
     for (face, r) in list.iter().zip(&rects) {
-        let k = w[face_index(*face)];
+        let k = if *face == Face::Creative && hud.station_shown {
+            0.0
+        } else {
+            w[face_index(*face)]
+        };
         bx += k * r.center().x;
         sum += k;
     }
@@ -529,7 +646,7 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: 
         let bx = bx / sum;
         q.rect_filled(
             Rect::from_center_size(
-                pos2(bx, rects[0].bottom() + 5.0),
+                pos2(bx, rects[0].bottom() + 3.0),
                 vec2(FACE_BUTTON - 16.0, 3.0),
             ),
             0.0,
@@ -552,7 +669,7 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: 
         let craft_r = Rect::from_min_size(
             pos2(
                 rects[0].left() - CRAFT_GAP - CRAFT_BUTTON + slide,
-                o.y + 12.0,
+                o.y + 5.0,
             ),
             vec2(CRAFT_BUTTON, CRAFT_BUTTON),
         );
@@ -583,7 +700,7 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: 
             // The open window's bar: it grows from the middle, as the face bar sits under the face showing.
             bp.rect_filled(
                 Rect::from_center_size(
-                    pos2(craft_r.center().x, craft_r.bottom() + 5.0),
+                    pos2(craft_r.center().x, craft_r.bottom() + 3.0),
                     vec2((FACE_BUTTON - 16.0) * motion::out_cubic(on), 3.0),
                 ),
                 0.0,
@@ -633,13 +750,14 @@ fn face_button(
         ),
     );
     // The icon lifts a point on hover, as a pressed-in slot would rise to meet the pointer.
+    // Every glyph sits 2 points above the centre (centred in x), so it clears the small key letter under its corner.
     icon(p, r.center() - vec2(0.0, 2.0 + hot * 1.5), 2.5);
     if !key.is_empty() && key.chars().count() <= 3 {
         p.text(
-            r.right_bottom() - vec2(6.0, 4.0),
+            r.right_bottom() - vec2(5.0, 3.0),
             Align2::RIGHT_BOTTOM,
             key,
-            display(12.0),
+            display(10.0),
             colour(if active > 0.5 {
                 theme::GLOW
             } else {
@@ -662,6 +780,7 @@ fn face_tip(ctx: &Context, face: Face, key: &str) {
         Face::Gear => theme::EMBER,
         Face::Book => theme::GLOW,
         Face::Creative => [0x55, 0xFF, 0xFF],
+        Face::Station => theme::EMBER,
     };
     label_tip(ctx, name, line, key, accent);
 }
@@ -904,6 +1023,16 @@ const GEAR_NAMES: [&str; 8] = [
 /// the painter, so it is not passed here.
 /// An empty gear slot's silhouette (helmet, chestplate, ...), greyed: the Pack's and the Hearthbook profile's blanks.
 pub fn blank_slot(p: &Painter, r: Rect, slot: usize) {
+    // The gear slots have their own glyphs (`glyphs::slot_code`): drawn grey, in whole-number cells, centred.
+    if let Some(glyph) = GEAR_NAMES
+        .get(slot)
+        .and_then(|n| orvale_core::glyphs::slot_code(&n.to_lowercase()))
+        .map(orvale_core::glyphs::glyph)
+    {
+        let cell = (r.width() * 0.8 / 14.0).floor().max(1.0);
+        crate::menu::sprite::draw_mono_centred(p, glyph, [110, 108, 120], r.center(), cell);
+        return;
+    }
     let Some(art) = profile_page::icon(GEAR_ART[slot]) else {
         return;
     };

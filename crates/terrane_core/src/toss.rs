@@ -38,6 +38,8 @@ const MAX_TICKS: u32 = 200;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Toss {
     pub pos: [f32; 3],
+    /// Where the body was one tick before `pos`, so a frame between ticks can show a blend of the two.
+    pub prev: [f32; 3],
     pub vel: [f32; 3],
     /// Seconds of flight simulated so far (a whole number of ticks).
     pub clock: f32,
@@ -62,6 +64,7 @@ impl Toss {
         }
         Some(Toss {
             pos: origin,
+            prev: origin,
             vel,
             clock: 0.0,
             landed: false,
@@ -74,11 +77,23 @@ impl Toss {
     pub fn run(&mut self, elapsed: f32, solid: impl Fn(i32, i32, i32) -> bool) -> u32 {
         let mut ran = 0;
         while !self.done && self.clock + TICK <= elapsed && ran < MAX_TICKS {
+            self.prev = self.pos;
             self.tick(&solid);
             self.clock += TICK;
             ran += 1;
         }
         ran
+    }
+
+    /// Where the body is drawn at `elapsed` seconds after the throw: between the last two ticks, by how far `elapsed`
+    /// has got into the next one. The simulation steps at `TICK`, so drawing the raw position would step 20 times a
+    /// second; blending keeps the motion smooth at any frame rate. Once at rest it is simply `pos`.
+    pub fn shown(&self, elapsed: f32) -> [f32; 3] {
+        if self.done {
+            return self.pos;
+        }
+        let t = ((elapsed - self.clock) / TICK).clamp(0.0, 1.0);
+        [0, 1, 2].map(|i| self.prev[i] + (self.pos[i] - self.prev[i]) * t)
     }
 
     /// One tick: gravity and drag, then each axis moved and checked against the blocks.
@@ -234,6 +249,20 @@ mod tests {
         assert_eq!(fast.pos, slow.pos);
         assert_eq!(fast.bounces, slow.bounces);
         assert_eq!(fast.clock, slow.clock);
+    }
+
+    #[test]
+    fn the_drawn_position_blends_between_ticks() {
+        let mut t = Toss::launch([10.0, 7.0, 10.0], [4.0, 0.0, 0.0], floor_at_five).unwrap();
+        t.run(TICK, floor_at_five);
+        assert_eq!(t.clock, TICK);
+        // Half way into the next tick the drawn x is half way between the last two ticks.
+        let half = t.shown(TICK * 1.5);
+        let mid = (t.prev[0] + t.pos[0]) * 0.5;
+        assert!((half[0] - mid).abs() < 1e-5, "{} vs {}", half[0], mid);
+        // Right at a tick it is the tick before (the standard one-tick lag of a fixed step), and one tick on it is `pos`.
+        assert_eq!(t.shown(TICK)[0], t.prev[0]);
+        assert_eq!(t.shown(TICK * 2.0)[0], t.pos[0]);
     }
 
     #[test]

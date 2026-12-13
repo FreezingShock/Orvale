@@ -111,3 +111,23 @@ pub fn creative(p: &Painter, at: Pos2, px: f32) {
     };
     pixel_icon(p, at, 12, px, inside, fill, SHADE);
 }
+
+/// The enchanting table's icon: a four-point spark in violet and rose with a pale core, on a 12 by 12 grid.
+pub fn spark(p: &Painter, at: Pos2, px: f32) {
+    let inside = |x: f32, y: f32| {
+        let (dx, dy) = ((x - 6.0).abs(), (y - 6.0).abs());
+        // A four-point star: long thin arms along the axes, a round centre.
+        dx.powf(0.55) + dy.powf(0.55) <= 2.5
+    };
+    let fill = |x: f32, y: f32| {
+        let d = ((x - 6.0).powi(2) + (y - 6.0).powi(2)).sqrt();
+        if d < 1.3 {
+            GLOW
+        } else if d < 3.2 {
+            [0xE8, 0x9C, 0xD8]
+        } else {
+            [0xA0, 0x78, 0xE0]
+        }
+    };
+    pixel_icon(p, at, 12, px, inside, fill, SHADE);
+}

@@ -473,11 +473,162 @@ fn pattern(
                 out.rgb = a2;
             }
         }
+        Pattern::Furnace => {
+            let (x, y) = (lt[0], lt[1]);
+            // Stone courses four texels tall, joints staggered, with a mortar line under each.
+            let course = y / 4;
+            let off = if course % 2 == 0 { 0 } else { 4 };
+            let mut c = mul(base, lean(0.96 + 0.08 * th((x + off) / 8, course, s + 241)));
+            if y % 4 == 0 || (x + off) % 8 == 0 {
+                c = scale(c, 0.84);
+            }
+            out.rgb = c;
+            // The iron posts at the corners, lit on the outer edge.
+            if x <= 1 || x >= 14 {
+                out.rgb = mul(a1, lean(steps(th(0, y, s + 242), 3.0, 0.92, 1.06)));
+                if x == 0 || x == 15 {
+                    out.rgb = scale(out.rgb, 1.12);
+                }
+            }
+            // The iron cap, with a lit lip.
+            if y >= 14 {
+                out.rgb = mul(a1, lean(1.0));
+                if y == 14 {
+                    out.rgb = scale(out.rgb, 1.22);
+                }
+            }
+            // Two slits for the draught.
+            if (11..=12).contains(&y) && ((4..=5).contains(&x) || (10..=11).contains(&x)) {
+                out.rgb = scale(a1, 0.8);
+            }
+            // The mouth: a lighter lip round an arch, a dark inside, the fire bed glowing at its foot.
+            let mouth = (x >= 4 && x <= 11 && y >= 2 && y <= 8)
+                || (x >= 5 && x <= 10 && y == 9)
+                || (x >= 6 && x <= 9 && y == 10);
+            let lip = (x >= 3 && x <= 12 && y >= 1 && y <= 9)
+                || (x >= 4 && x <= 11 && y == 10)
+                || (x >= 5 && x <= 10 && y == 11);
+            if lip {
+                out.rgb = scale(base, 1.2);
+            }
+            if mouth {
+                let up = (y - 4).max(0) as f32 / 6.0;
+                out.rgb = mix(
+                    scale(a1, 0.62),
+                    mix(a1, a2, 0.55),
+                    (1.0 - up).clamp(0.0, 1.0),
+                );
+                out.glow = 1.0;
+                if y <= 4 {
+                    out.rgb = mul(a2, lean(0.82 + 0.3 * th(x, y, s + 243)));
+                }
+                // The grate: two bars across the mouth, dark against the fire.
+                if y >= 5 && (x == 6 || x == 9) && y <= 9 {
+                    out.rgb = scale(a1, 0.9);
+                    out.glow = 0.0;
+                }
+            }
+        }
+        Pattern::FurnaceTop => {
+            let (x, y) = (lt[0], lt[1]);
+            out.rgb = mul(a1, lean(steps(th(x / 2, y / 2, s + 251), 3.0, 0.98, 1.08)));
+            // A raised rim round the plate.
+            if x == 0 || y == 0 || x == 15 || y == 15 {
+                out.rgb = scale(out.rgb, 0.8);
+            } else if x == 1 || y == 1 || x == 14 || y == 14 {
+                out.rgb = scale(out.rgb, 1.2);
+            }
+            // The flue: a slot showing the fire below it.
+            if x >= 5 && x <= 10 && y >= 6 && y <= 9 {
+                out.rgb = mix(scale(a1, 0.6), a2, if y == 7 || y == 8 { 0.9 } else { 0.5 });
+                out.glow = 1.0;
+            }
+        }
+        Pattern::Workbench => {
+            let (x, y) = (lt[0], lt[1]);
+            const METAL: [f32; 3] = [0.66, 0.70, 0.80];
+            if y >= 13 {
+                // The apron: dark, with a shadow row under it.
+                out.rgb = mul(a1, lean(steps(th(tx, ty, s + 231), 3.0, 0.9, 1.08)));
+                if y == 13 {
+                    out.rgb = scale(out.rgb, 0.78);
+                }
+            } else if x <= 2 || x >= 13 {
+                // The posts: dark and vertical, lit on the outer edge, shaded on the inner one.
+                out.rgb = mul(a1, lean(steps(th(tx, 0, s + 232), 3.0, 0.92, 1.06)));
+                if x == 0 || x == 15 {
+                    out.rgb = scale(out.rgb, 1.12);
+                }
+                if x == 2 || x == 13 {
+                    out.rgb = scale(out.rgb, 0.8);
+                }
+            } else {
+                // Planks run up, four texels wide, with a seam between them.
+                let board = (x - 3) / 4;
+                out.rgb = mul(base, lean(0.95 + 0.10 * th(board, 0, s + 233)));
+                if (x - 3) % 4 == 3 {
+                    out.rgb = scale(out.rgb, 0.86);
+                }
+                if th(x, y / 3, s + 234) > 0.8 {
+                    out.rgb = scale(out.rgb, 0.93);
+                }
+                let handle = mul(a1, lean(1.0));
+                let inside =
+                    |x0: i32, x1: i32, y0: i32, y1: i32| x >= x0 && x <= x1 && y >= y0 && y <= y1;
+                // The saw: a handle at the left, a blade with teeth under it.
+                if inside(3, 4, 10, 11) {
+                    out.rgb = handle;
+                }
+                if inside(5, 12, 10, 11) {
+                    out.rgb = METAL;
+                    if y == 10 {
+                        out.rgb = scale(METAL, 0.8);
+                    }
+                }
+                if inside(5, 12, 9, 9) && x % 2 == 1 {
+                    out.rgb = scale(METAL, 0.8);
+                }
+                // The hammer: a handle and a head across its top.
+                if inside(8, 9, 2, 4) {
+                    out.rgb = handle;
+                }
+                if inside(6, 11, 5, 6) {
+                    out.rgb = METAL;
+                    if y == 5 {
+                        out.rgb = scale(METAL, 0.8);
+                    }
+                }
+            }
+        }
         Pattern::Fibre => {
             out.rgb = soil(t, base, a2, base, s);
             let run = th(tx / 4, ty, s + 221);
             if run > 0.82 && th(tx, ty, s + 222) > 0.3 {
                 out.rgb = mul(a1, lean(0.95 + 0.1 * run));
+            }
+        }
+        Pattern::Wool => {
+            let row = ty / 3;
+            let ry = ((ty % 3) + 3) % 3;
+            let off = if row & 1 == 1 { 2 } else { 0 };
+            let rx = (((tx + off) % 4) + 4) % 4;
+            // Each stitch is a soft loop: its middle two columns are lit toward the top, its sides lean darker.
+            let mut k = match (rx, ry) {
+                (1 | 2, 2) => 1.10,
+                (1 | 2, 1) => 1.03,
+                (1 | 2, _) => 0.95,
+                (_, 2) => 0.97,
+                _ => 0.90,
+            };
+            k *= steps(blot(t, 4, s + 232), 3.0, 0.96, 1.04);
+            let h = th(tx, ty, s + 231);
+            k *= 0.96 + 0.08 * h;
+            out.rgb = mul(base, lean(k));
+            if (rx == 0 || rx == 3) && ry == 0 {
+                out.rgb = mul(a1, lean(0.96 + 0.08 * h));
+            }
+            if h > 0.965 {
+                out.rgb = a2;
             }
         }
     }

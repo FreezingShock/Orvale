@@ -23,7 +23,10 @@ fn ring_inset(l: u32, p: vec3<f32>) -> f32 {
 // finer ring meets this one, the fine copy keeps the fragment while t is below its fade, then this copy does.
 fn ring_keep(lod: u32, p: vec3<f32>, t: f32) -> bool {
     if (lod > 0u) {
-        if (ring_inside(lod - 1u, p) && t < ring_inset(lod - 1u, p) / ring_size(lod)) {
+        // The coarse copy yields only once the finer ring is a whole coarse chunk deep. Across the band it stays, a
+        // little further back in depth (vs_main `COARSE_PUSH`), so a ray that the fade lets through the fine copy
+        // lands on it and not on the sky (terrane_core::lod::keep_v2).
+        if (ring_inside(lod - 1u, p) && ring_inset(lod - 1u, p) >= ring_size(lod)) {
             return false;
         }
     }
@@ -60,21 +63,9 @@ const LAMP_SAMPLES = 8u;
 // The occupancy cube is this many blocks on each side (light_grid::SIDE).
 const OCC_SIDE = 32;
 
-// Underwater (g.cam.w > 0.5): depth fog and a teal tint. Same function in water.wgsl; keep them in step.
-const SEA_F = 47.0;
-const UNDER_DENSITY = 0.01;
-const UNDER_FOG = vec3<f32>(0.10, 0.34, 0.42);
-const UNDER_DEEP = vec3<f32>(0.06, 0.22, 0.38);
-const UNDER_TINT = vec3<f32>(0.55, 0.85, 1.0);
-
-fn under_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
-    let dist = length(world - g.cam.xyz);
-    // Thicker the deeper the fragment is; the colour also darkens toward blue with depth (never black).
-    let below = max(0.0, SEA_F - world.y);
-    let fog = 1.0 - exp(-UNDER_DENSITY * (1.0 + 0.03 * below) * dist);
-    let col = mix(UNDER_FOG, UNDER_DEEP, clamp(below / 60.0, 0.0, 1.0));
-    return mix(lit * UNDER_TINT, col, fog);
-}
+// Underwater fog (`under_mix`) and the caustic light on the bed (`water_caustic`) live in atmosphere.wgsl.
+// Strength of the caustic light on a lit face under the water, seen from under the water.
+const BED_CAUSTIC = 0.9;
 
 fn hash3(p: vec3<f32>) -> f32 {
     var q = fract(p * 0.3183099 + vec3<f32>(0.1, 0.1, 0.1));
@@ -102,7 +93,7 @@ fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
     return g.light_vp * vec4<f32>(pos, 1.0);
 }
 
-struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32, @location(5) @interpolate(flat) lod: f32, @location(6) @interpolate(flat) glow: f32, @location(7) @interpolate(flat) art_id: u32, @location(8) bake: vec3<f32>, @location(9) @interpolate(flat) fringe: u32, @location(10) @interpolate(flat) tint: u32, @location(11) @interpolate(flat) fringe2: u32 };
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32, @location(5) @interpolate(flat) lod: f32, @location(6) @interpolate(flat) glow: f32, @location(7) @interpolate(flat) art_id: u32, @location(8) bake: vec3<f32>, @location(9) @interpolate(flat) fringe: u32, @location(10) @interpolate(flat) tint: u32, @location(11) @interpolate(flat) fringe2: u32, @location(12) @interpolate(flat) tint2: u32 };
 
 // 1.0 when the block cell at `cell` (in world block units) stops lantern light, 0.0 when it is open. Cells
 // outside the occupancy cube are open: lanterns past its edge light as they did before the cube existed.
@@ -170,15 +161,20 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 
 // How far a chunk starts above its place while it assembles, in blocks. Matches ASSEMBLE_RISE in pool.rs.
 const ASSEMBLE_RISE: f32 = 24.0;
+const COARSE_PUSH: f32 = 0.002;
+// The push never exceeds this many blocks along the ray (terrane_core::lod::COARSE_PUSH_MAX). Ground one block or more
+// above the fine ground would otherwise sit exactly at the push at some distance, and z-fight there in a band of rows.
+const COARSE_PUSH_MAX: f32 = 0.5;
 
 @vertex
 fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
     var out: VOut;
     if (blend_on()) {
         let slot = vi / 6u;
-        out.fringe = fringe_words[3u * slot];
-        out.tint = fringe_words[3u * slot + 1u];
-        out.fringe2 = fringe_words[3u * slot + 2u];
+        out.fringe = fringe_words[4u * slot];
+        out.tint = fringe_words[4u * slot + 1u];
+        out.fringe2 = fringe_words[4u * slot + 2u];
+        out.tint2 = fringe_words[4u * slot + 3u];
     }
     // The draw's instance: the level of detail in the low four bits, the chunk's rise in bits 4 to 11, and its rim
     // glow in bits 12 to 19 (pool.rs `instance_code`). A chunk that is still rising sits higher, and its lighting
@@ -186,7 +182,11 @@ fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @
     let rise = f32((inst >> 4u) & 255u) / 255.0 * ASSEMBLE_RISE;
     out.glow = f32((inst >> 12u) & 255u) / 255.0;
     let at = pos + vec3<f32>(0.0, rise, 0.0);
-    out.clip = g.view_proj * vec4<f32>(at, 1.0);
+    // A coarse chunk is drawn a hair behind where it is (COARSE_PUSH per level, along the view ray, so its place on the
+    // screen does not move). Where it overlaps a finer ring's band the fine copy then wins the depth test.
+    let away = max(length(at - g.cam.xyz), 1.0);
+    let push = 1.0 + min(COARSE_PUSH * f32(inst & 15u), COARSE_PUSH_MAX / away);
+    out.clip = g.view_proj * vec4<f32>(g.cam.xyz + (at - g.cam.xyz) * push, 1.0);
     out.world = at;
     // The colour bytes: green's low bit clear means red is the block id and the colours come from the art table;
     // set means the vertex carries its own colour (biome-blended ground, leaf cards). See terrane_app::mesh.
@@ -213,12 +213,25 @@ fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @
     let cam_d = length(at - g.cam.xyz);
     if (is_card && cam_d > CARD_NEAR + 1.0) {
         out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    } else if (is_card && (g.wind.z > 0.0 || g.touch[4].w > 0.0)) {
+        // Wind and the rattle after a hit on a tree move the cards in range (wind.rs, atmosphere.wgsl leaf_motion).
+        let moved = at + leaf_motion(at);
+        out.world = moved;
+        out.clip = g.view_proj * vec4<f32>(g.cam.xyz + (moved - g.cam.xyz) * push, 1.0);
     }
     // Odd ("extra") cards carry occlusion level 2 (mesh.rs push_cards). Past CARD_LOD, plus a per-card spread of
     // CARD_LOD_BAND so they thin out instead of all at once, they collapse too. Cards have no occlusion, so `ao` is 1.
+    // Inner leaf faces (kind 2) are only seen through near holes: past INNER_FAR they collapse here, so they cost no
+    // raster or fragment work (perf for #974, 11 Dec). fs_leaf fades them out before that line.
+    if (card_kind == 2u && (g8 & 1u) == 0u && cam_d > INNER_FAR + 1.0) {
+        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    }
     if (is_card) {
         let extra = ((u32(color.a * 255.0 + 0.5) >> 6u) & 3u) == 2u;
-        let r = fract(sin(f32(vi / 6u) * 12.9898) * 43758.5453);
+        // The card's thinning key: 9 bits in the low mantissa bits of its position (mesh.rs `card_key_bits`), so the
+        // same cards thin in every vertex layout and pool placement.
+        let kb = bitcast<vec3<u32>>(pos) & vec3<u32>(7u);
+        let r = (f32(kb.x | (kb.y << 3u) | (kb.z << 6u)) + 0.5) / 512.0;
         if (extra && cam_d > CARD_LOD + CARD_LOD_BAND * r) {
             out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
         }
@@ -241,8 +254,17 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     let n = normals[min(face, 5u)];
     let cell = hash3(floor(in.world - n * 0.5));
     var base = surf.rgb;
-    if (seasonal == 1u) { base = mix(base, season_albedo(base, max(n.y, 0.0), leaf, cell), surf.turf); }
-    if (seasonal == 2u) { base = mix(base, winter_albedo(base, max(n.y, 0.0), leaf, cell), surf.turf); }
+    // Can the sky reach this face? Under a roof, a tree or an overhang it takes no snow, no wet and no rain
+    // (rain_grid.rs). The cell in front of the face is the one tested.
+    // Only looked up when something depends on it (wet ground, settled snow, winter), so a dry day pays nothing.
+    var open = 1.0;
+    if (g.weather.w + g.wx.y + g.season.w > 0.001) { open = sky_open(in.world + n * 0.5); }
+    let top_open = max(n.y, 0.0) * open;
+    if (seasonal == 1u) { base = mix(base, season_albedo(base, top_open, leaf, cell), surf.turf); }
+    if (seasonal == 2u) { base = mix(base, winter_albedo(base, top_open, leaf, cell), surf.turf); }
+    // The puddle shape once, for the albedo and the sheen both.
+    let pud_raw = puddle(in.world, n, leaf);
+    base = weather_albedo(base, n, leaf, cell, open, in.world, pud_raw);
     // A few percent of per-block brightness jitter so big flat areas do not look like plastic.
     let albedo = base * brighten * (0.955 + 0.09 * cell);
     // Side faces were darkened too much (up to 15%), which drew a hard dark line along each terrace step.
@@ -257,16 +279,74 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     let bounce = ambient_sky() * 0.12 * (0.5 - 0.5 * n.y) * smooth_on;
     let dusk = mix(vec3<f32>(1.0), vec3<f32>(1.0, 0.80, 0.62), smooth_on * low_light() * 0.25 * (1.0 - in.ao));
     let lamp = lamp_light(in.world, n);
-    var lit = (albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n) * sun_occ)
+    let sun_k = max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n);
+    // Under the water (eye below the surface, this face below it too): the waves focus the sun into a moving net.
+    // Above the water the water pass draws it onto the bed it sees (water.wgsl), so it is never added twice.
+    var caustic = 0.0;
+    if (g.cam.w > 0.5 && in.world.y < g.cam.w && sun_k > 0.0 && g.sky_sun.y > 0.0) {
+        let deep = g.cam.w - in.world.y;
+        caustic = water_caustic(water_entry(in.world, g.cam.w), g.sky_time.z) * BED_CAUSTIC * exp(-0.06 * deep)
+            * (1.0 - smoothstep(24.0, 56.0, length(in.world - g.cam.xyz)));
+    }
+    // The caustic adds as if the face looked half at the sun, so a low sun still lights the net on the bed.
+    var lit = (albedo * (ambient + light_color() * (sun_k + caustic * max(sun_k, 0.5)) * sun_occ)
         + albedo * lamp * mix(1.0, 0.45, leaf) + albedo * bounce) * dusk
         // Glowing texels (ore, crystal, a lamp's panel) give their own light on top of what reaches them.
         + base * surf.glow * 0.7;
     lit = lamp_shoulder(lit, lamp.r);
+    lit += wet_sheen(n, open, leaf, in.world, pud_raw);
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
     // Fog fades into the sky color in this direction, which turns far hills into silhouettes.
     return vec4<f32>(sky_fog(lit, in.world), 1.0);
 }
 
+// ---------------------------------------------------------------- weather on surfaces
+// Settled snow and wet ground, only where the sky reaches (`open`). Snow settles on tops and, thinner, on leaves; wet
+// darkens tops fully and the weather side of walls a little.
+fn weather_albedo(rgb: vec3<f32>, n: vec3<f32>, leaf: f32, cell: f32, open: f32, world: vec3<f32>, pud_raw: f32) -> vec3<f32> {
+    var c = rgb;
+    let cover = g.wx.y * open;
+    if (cover > 0.001) {
+        // Snow settles in patches first, then fills in: each block's cell hash decides when it whitens.
+        let top = smoothstep(0.35, 0.8, n.y);
+        let patchy = smoothstep(cell * 0.6, cell * 0.6 + 0.4, cover);
+        let snow = vec3<f32>(0.93, 0.95, 1.0) * (0.96 + 0.04 * cell);
+        c = mix(c, snow, max(top, leaf * 0.5 * max(n.y, 0.3)) * patchy);
+    }
+    let wet = g.weather.w * open * (1.0 - g.wx.y);
+    if (wet > 0.001) {
+        // Puddles darken most: standing water over the ground reads as a deeper, glassy patch.
+        let k = wet * (max(n.y, 0.0) * 0.30 + (1.0 - abs(n.y)) * 0.10) * (1.0 - leaf * 0.4) + pud_raw * 0.22 * open;
+        c = c * (1.0 - k);
+        // A wet surface is a little more saturated.
+        let lum = dot(c, vec3<f32>(0.3, 0.55, 0.15));
+        c = mix(c, mix(vec3<f32>(lum), c, 1.15), wet * 0.5);
+    }
+    return c;
+}
+// Puddles: low spots on open tops gather water once the ground is soaked, and mirror the sky (with rain rings while
+// it rains). Everywhere wet gets a faint sheen toward the sky.
+fn wet_sheen(n: vec3<f32>, open: f32, leaf: f32, world: vec3<f32>, pud_raw: f32) -> vec3<f32> {
+    let wet = g.weather.w * open * (1.0 - g.wx.y);
+    if (wet <= 0.01 || n.y < 0.5 || g.cam.w > 0.5) { return vec3<f32>(0.0); }
+    let v = normalize(world - g.cam.xyz);
+    let r = reflect(v, n);
+    let fres = pow(1.0 - max(dot(-v, n), 0.0), 4.0);
+    let sky = sky_color(normalize(vec3<f32>(r.x, max(r.y, 0.02), r.z)));
+    let pud = pud_raw * open;
+    var ring = 0.0;
+    if (pud > 0.0 && g.weather.x > 0.02) { ring = rain_rings(world.xz, g.sky_time.z) * g.weather.x; }
+    let sheen = wet * (0.015 + 0.16 * fres) * (1.0 - leaf * 0.6);
+    return sky * (sheen + pud * (0.05 + 0.28 * fres)) + vec3<f32>(0.85, 0.88, 1.0) * ring * 0.08 * pud;
+}
+// How much standing water lies on this face, 0 to 1: upward faces only, once the ground is soaked. The shapes are a
+// slow value noise on the block grid, snapped to the 1/16 pixel grid like the block art.
+fn puddle(world: vec3<f32>, n: vec3<f32>, leaf: f32) -> f32 {
+    let wet = g.weather.w * (1.0 - g.wx.y);
+    if (wet <= 0.5 || n.y < 0.5) { return 0.0; }
+    let px = floor(world.xz * 16.0) / 16.0;
+    return smoothstep(0.70, 0.75, avn(px * 0.23 + 3.7)) * smoothstep(0.55, 0.9, wet) * (1.0 - leaf);
+}
 // ---------------------------------------------------------------- connected ground
 // A solid top face where a higher-ranked ground block touches it carries a fringe word (`Vertex::fringe`, from
 // terrane_core::blend): the side and corner mask in bits 0-7, the spilling block in bits 8-23. Along each named side a
@@ -282,8 +362,13 @@ const FR_CORNER_NXPZ: u32 = 32u;
 const FR_CORNER_PXNZ: u32 = 64u;
 const FR_CORNER_NXNZ: u32 = 128u;
 
-fn fringe_hash(p: vec2<f32>) -> f32 {
-    return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
+// Integer hash of a texel (PCG): exact at any world coordinate. The old sin() hash lost precision far from the origin
+// and drew streaks through the band.
+fn fringe_hash(p: vec2<i32>) -> f32 {
+    var h = u32(p.x) * 747796405u + u32(p.y) * 2891336453u + 2891336453u;
+    h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+    h = (h >> 22u) ^ h;
+    return f32(h & 0xffffffu) / 16777216.0;
 }
 
 // The two in-plane axes of a face's band, as blend.rs names them: PX/NX run along U_AXIS, PZ/NZ along V_AXIS.
@@ -316,8 +401,6 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     let lv = clamp(tv - i32(floor(pv)) * 16, 0, 15);
     let fx = f32(lu);
     let fz = f32(lv);
-    // The band is 4 to 6 texels deep, varying per texel line, so its outer edge is ragged.
-    let depth = 4.0 + floor(fringe_hash(vec2<f32>(f32(tv), 7.0)) * 3.0);
     // Distance in texels from this texel to the nearest named side or corner.
     let du_pos = 15.0 - fx;
     let du_neg = fx;
@@ -325,23 +408,34 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     let dv_neg = fz;
     // The nearest named edge also picks the pattern: a V-axis side (+z, -z) takes the V source, everything else the U one.
     var edge = 99.0;
-    var pick_v = false;
-    if ((mask & FR_SIDE_PX) != 0u && du_pos < edge) { edge = du_pos; pick_v = false; }
-    if ((mask & FR_SIDE_NX) != 0u && du_neg < edge) { edge = du_neg; pick_v = false; }
-    if ((mask & FR_SIDE_PZ) != 0u && dv_pos < edge) { edge = dv_pos; pick_v = true; }
-    if ((mask & FR_SIDE_NZ) != 0u && dv_neg < edge) { edge = dv_neg; pick_v = true; }
-    if ((mask & FR_CORNER_PXPZ) != 0u) { edge = min(edge, length(vec2<f32>(du_pos, dv_pos))); }
-    if ((mask & FR_CORNER_NXPZ) != 0u) { edge = min(edge, length(vec2<f32>(du_neg, dv_pos))); }
-    if ((mask & FR_CORNER_PXNZ) != 0u) { edge = min(edge, length(vec2<f32>(du_pos, dv_neg))); }
-    if ((mask & FR_CORNER_NXNZ) != 0u) { edge = min(edge, length(vec2<f32>(du_neg, dv_neg))); }
+    var pick_v = false;   // the nearest edge reads source B
+    var along_u = false;  // the nearest edge is a V-axis side, so its band varies along the U axis
+    let sel = in.fringe >> 28u;
+    if ((mask & FR_SIDE_PX) != 0u && du_pos < edge) { edge = du_pos; pick_v = (sel & 1u) != 0u; along_u = false; }
+    if ((mask & FR_SIDE_NX) != 0u && du_neg < edge) { edge = du_neg; pick_v = (sel & 2u) != 0u; along_u = false; }
+    if ((mask & FR_SIDE_PZ) != 0u && dv_pos < edge) { edge = dv_pos; pick_v = (sel & 4u) != 0u; along_u = true; }
+    if ((mask & FR_SIDE_NZ) != 0u && dv_neg < edge) { edge = dv_neg; pick_v = (sel & 8u) != 0u; along_u = true; }
+    // A corner reads the slot of one side beside it (blend.rs CORNER_SLOT): (+x,+z) -> +z, (-x,+z) -> -x, (+x,-z) -> +x, (-x,-z) -> -z.
+    let c0 = length(vec2<f32>(du_pos, dv_pos));
+    let c1 = length(vec2<f32>(du_neg, dv_pos));
+    let c2 = length(vec2<f32>(du_pos, dv_neg));
+    let c3 = length(vec2<f32>(du_neg, dv_neg));
+    if ((mask & FR_CORNER_PXPZ) != 0u && c0 < edge) { edge = c0; pick_v = (sel & 4u) != 0u; along_u = false; }
+    if ((mask & FR_CORNER_NXPZ) != 0u && c1 < edge) { edge = c1; pick_v = (sel & 2u) != 0u; along_u = false; }
+    if ((mask & FR_CORNER_PXNZ) != 0u && c2 < edge) { edge = c2; pick_v = (sel & 1u) != 0u; along_u = false; }
+    if ((mask & FR_CORNER_NXNZ) != 0u && c3 < edge) { edge = c3; pick_v = (sel & 8u) != 0u; along_u = false; }
     // Coverage falls with edgeance: the border texels are always the spill's, and deeper ones are kept at random, so the
     // edge is grainy rather than a band. A texel's own speckle decides it, so the same texel gives the same answer.
-    let speck = fringe_hash(vec2<f32>(f32(tu) + 0.25, f32(tv) + 0.75));
+    // The band is 4 to 6 texels deep, varying along the edge it hangs from, so its outer edge is ragged.
+    let along = select(tv, tu, along_u);
+    let depth = 4.0 + floor(fringe_hash(vec2<i32>(along, 7)) * 3.0);
+    let speck = fringe_hash(vec2<i32>(tu, tv));
     let keep = edge < depth && speck > edge / depth;
     if (!keep) { return surf; }
     // The source of the nearest edge: its grass flag and block id, from the U word or the V word.
     let spill = select((in.fringe >> 8u) & 65535u, in.fringe2 & 65535u, pick_v);
     let src_grass = select((in.fringe >> 24u) & 1u, (in.fringe2 >> 16u) & 1u, pick_v) == 1u;
+    let src_tint = select(in.tint, in.tint2, pick_v);
     // The spill's own surface on this face: a copy of the fragment that names the spilling block (or, for grass,
     // the tint path with the biome colour from the tint word), lit and textured exactly as a plain face would be.
     var s2 = in;
@@ -349,21 +443,20 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     // A grass spill takes the biome tint on every face, as the plain grass tops do, so the colour matches the grass.
     if (src_grass) {
         s2.art_id = 65536u;
-        s2.color = art_rgb(in.tint);
+        // The baked block light the plain grass top carries in its vertex colour (the spill's own tint is unlit).
+        s2.color = art_rgb(src_tint) * in.bake;
     } else {
         s2.art_id = spill;
     }
     let sf = surface(s2, face, low);
     var c = sf.rgb;
-    let grain = fringe_hash(vec2<f32>(fx + 0.5, fz + 7.5) + vec2<f32>(pu, pv) * 16.0);
-    // A grass side spill is the grass side's drip pattern, which is hard-edged on a dirt side. Half of it is blended
-    // into the block's own colour, so the edge reads as a soft fade rather than a dark outline.
-    if (src_grass && face != 2u) {
-        c = mix(c, surf.rgb, 0.5);
+    // Crisp: the spill is the block's own texel colour, nothing blended, so the band reads as pixel art.
+    if (src_grass) {
+        // Seasons recolour plain grass in `shade`; the host (dirt, stone) is not seasonal, so apply it here the same way.
+        let nn = select(vec3<f32>(0.0), vec3<f32>(0.0, 1.0, 0.0), face == 2u);
+        let cell = hash3(floor(in.world - select(vec3<f32>(0.0), vec3<f32>(0.0, 1.0, 0.0), face == 2u) * 0.5));
+        c = mix(c, season_albedo(c, nn.y, 0.0, cell), sf.turf);
     }
-    // Dither: some texels take the block's own colour, so the edge is ragged in colour as well as shape.
-    c = mix(c, surf.rgb, 0.22 * step(0.5, grain));
-    // The band is flat: no turf, no glow, so the seasons leave it alone.
     return Surf(c, 0.0, 0.0);
 }
 
@@ -411,6 +504,8 @@ fn leaf_texels(dist: f32) -> f32 {
 // instead of a hard-edged slab. Both use the texel holes below.
 const CARD_CLOSE = 4.0;
 const CARD_NEAR = 48.0;
+// Inner leaf faces fade out over the last 6 blocks before INNER_FAR and are collapsed past it (vs_main).
+const INNER_FAR = 28.0;
 // Past CARD_LOD (+ up to CARD_LOD_BAND) half the cards are dropped (vs_main).
 const CARD_LOD = 20.0;
 const CARD_LOD_BAND = 10.0;
@@ -466,7 +561,7 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
     if (kind != 0u) {
         // Inner faces and shells are only seen close up; past these distances they are dropped, which saves
         // the stacked-layer fill that weak GPUs pay for.
-        if (kind == 2u && dist > 50.0) { discard; }
+        if (kind == 2u && (dist > INNER_FAR || (dist - (INNER_FAR - 6.0)) / 6.0 > dither_t(in.clip))) { discard; }
         if (kind >= 3u && dist > 110.0) { discard; }
         // With TERRANE_LEAF_RAMP=1 (g.env.w) the texel grid changes by a dissolve across each band instead of
         // switching whole. Pixels in the band pick the finer or coarser grid by a per-pixel threshold.
@@ -529,23 +624,10 @@ fn px_per_rad() -> f32 { return 1.0 / max(g.up.w, 0.01) * g.fwd.w * 0.5; }
 @fragment
 fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
     let d = normalize(g.fwd.xyz + in.ndc.x * g.right.w * g.right.xyz + in.ndc.y * g.up.w * g.up.xyz);
-    if (g.cam.w > 0.5) { return vec4<f32>(mix(UNDER_FOG, UNDER_FOG * 1.5 + vec3<f32>(0.04), clamp(d.y, 0.0, 1.0)), 1.0); }
+    // Under the water the far view is the water itself (the surface pass shows the sky through Snell's window).
+    if (g.cam.w > 0.5) { return vec4<f32>(under_color(d, 0.0), 1.0); }
     let jitter = fract(sin(dot(in.clip.xy, vec2<f32>(12.9898, 78.233))) * 43758.5453);
     return vec4<f32>(sky_full(d, px_per_rad(), jitter), 1.0);
-}
-
-// Weather overlay: falling snow in winter, drawn over the world with alpha blending. g.tint.w carries no snow;
-// the amount comes from the season and the day's overcast.
-@fragment
-fn fs_snow(in: SkyOut) -> @location(0) vec4<f32> {
-    if (g.cam.w > 0.5) { discard; }
-    let d = normalize(g.fwd.xyz + in.ndc.x * g.right.w * g.right.xyz + in.ndc.y * g.up.w * g.up.xyz);
-    let w = weather();
-    let amount = smoothstep(0.35, 0.85, g.season.w) * clamp(w.w * 1.6 + w.x * 0.5, 0.0, 1.0);
-    let a = snowfall(d, amount, px_per_rad());
-    if (a <= 0.003) { discard; }
-    let c = mix(vec3<f32>(0.62, 0.64, 0.82), vec3<f32>(0.96, 0.97, 1.0), daylight());
-    return vec4<f32>(c, a * 0.85);
 }
 
 // Target outline: one flat colour (the Orvale cream), drawn as lines over the world. No lighting, no fog.
@@ -583,8 +665,8 @@ fn fs_crack() -> @location(0) vec4<f32> {
 // same block never repeats exactly. Past the distance where a texel is about a pixel the pattern fades to the
 // block's base colour, so far ground does not shimmer.
 @group(1) @binding(2) var<storage, read> art: array<vec4<u32>>;
-// Connected ground: three words per 6 vertices of the page (U-axis mask and spill, tint, V-axis spill; group 2, pool.rs
-// `Page::fringe`), read in vs_main.
+// Connected ground: four words per 6 vertices of the page (U-axis mask and spill, its tint, V-axis spill, its tint;
+// group 2, pool.rs `Page::fringe`), read in vs_main.
 @group(2) @binding(0) var<storage, read> fringe_words: array<u32>;
 // Connected ground is on when bit 25 of the air entry's last word is set (TERRANE_BLEND, block_art.rs).
 fn blend_on() -> bool { return (art[0].w & 0x2000000u) != 0u; }
@@ -615,6 +697,10 @@ const P_FRAMED: u32 = 21u;
 const P_CRYSTAL: u32 = 22u;
 const P_PLASTER: u32 = 23u;
 const P_FIBRE: u32 = 24u;
+const P_WOOL: u32 = 25u;
+const P_WORKBENCH: u32 = 26u;
+const P_FURNACE: u32 = 27u;
+const P_FURNACE_TOP: u32 = 28u;
 
 fn art_rgb(w: u32) -> vec3<f32> {
     return vec3<f32>(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) / 255.0;
@@ -937,6 +1023,84 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
                 out.glow = 1.0;
             }
         }
+        case 27u: { // furnace side: stone courses, iron posts and cap, an arched mouth over a glowing fire bed, a grate
+            let x = lt.x;
+            let y = lt.y;
+            let course = y / 4;
+            var off = 0;
+            if (course % 2 != 0) { off = 4; }
+            var c = base * lean(0.96 + 0.08 * th((x + off) / 8, course, s + 241u));
+            if (y % 4 == 0 || (x + off) % 8 == 0) { c = c * 0.84; }
+            out.rgb = c;
+            if (x <= 1 || x >= 14) {
+                out.rgb = a1 * lean(steps(th(0, y, s + 242u), 3.0, 0.92, 1.06));
+                if (x == 0 || x == 15) { out.rgb = out.rgb * 1.12; }
+            }
+            if (y >= 14) {
+                out.rgb = a1 * lean(1.0);
+                if (y == 14) { out.rgb = out.rgb * 1.22; }
+            }
+            if (y >= 11 && y <= 12 && ((x >= 4 && x <= 5) || (x >= 10 && x <= 11))) { out.rgb = a1 * 0.8; }
+            let mouth = (x >= 4 && x <= 11 && y >= 2 && y <= 8) || (x >= 5 && x <= 10 && y == 9) || (x >= 6 && x <= 9 && y == 10);
+            let lip = (x >= 3 && x <= 12 && y >= 1 && y <= 9) || (x >= 4 && x <= 11 && y == 10) || (x >= 5 && x <= 10 && y == 11);
+            if (lip) { out.rgb = base * 1.2; }
+            if (mouth) {
+                let up = f32(max(y - 4, 0)) / 6.0;
+                out.rgb = mix(a1 * 0.62, mix(a1, a2, 0.55), clamp(1.0 - up, 0.0, 1.0));
+                out.glow = 1.0;
+                if (y <= 4) { out.rgb = a2 * lean(0.82 + 0.3 * th(x, y, s + 243u)); }
+                if (y >= 5 && (x == 6 || x == 9) && y <= 9) {
+                    out.rgb = a1 * 0.9;
+                    out.glow = 0.0;
+                }
+            }
+        }
+        case 28u: { // furnace top: an iron plate with a rim and a flue slot showing the fire
+            let x = lt.x;
+            let y = lt.y;
+            out.rgb = a1 * lean(steps(th(x / 2, y / 2, s + 251u), 3.0, 0.98, 1.08));
+            if (x == 0 || y == 0 || x == 15 || y == 15) {
+                out.rgb = out.rgb * 0.8;
+            } else if (x == 1 || y == 1 || x == 14 || y == 14) {
+                out.rgb = out.rgb * 1.2;
+            }
+            if (x >= 5 && x <= 10 && y >= 6 && y <= 9) {
+                var k = 0.5;
+                if (y == 7 || y == 8) { k = 0.9; }
+                out.rgb = mix(a1 * 0.6, a2, k);
+                out.glow = 1.0;
+            }
+        }
+        case 26u: { // workbench side: planks between dark posts under a dark apron, a saw and a hammer hung on them
+            let x = lt.x;
+            let y = lt.y;
+            let metal = vec3<f32>(0.66, 0.70, 0.80);
+            if (y >= 13) {
+                out.rgb = a1 * lean(steps(th(t.x, t.y, s + 231u), 3.0, 0.9, 1.08));
+                if (y == 13) { out.rgb = out.rgb * 0.78; }
+            } else if (x <= 2 || x >= 13) {
+                out.rgb = a1 * lean(steps(th(t.x, 0, s + 232u), 3.0, 0.92, 1.06));
+                if (x == 0 || x == 15) { out.rgb = out.rgb * 1.12; }
+                if (x == 2 || x == 13) { out.rgb = out.rgb * 0.8; }
+            } else {
+                let board = (x - 3) / 4;
+                out.rgb = base * lean(0.95 + 0.10 * th(board, 0, s + 233u));
+                if ((x - 3) % 4 == 3) { out.rgb = out.rgb * 0.86; }
+                if (th(x, y / 3, s + 234u) > 0.8) { out.rgb = out.rgb * 0.93; }
+                let grip = a1 * lean(1.0);
+                if (x >= 3 && x <= 4 && y >= 10 && y <= 11) { out.rgb = grip; }
+                if (x >= 5 && x <= 12 && y >= 10 && y <= 11) {
+                    out.rgb = metal;
+                    if (y == 10) { out.rgb = metal * 0.8; }
+                }
+                if (x >= 5 && x <= 12 && y == 9 && x % 2 == 1) { out.rgb = metal * 0.8; }
+                if (x >= 8 && x <= 9 && y >= 2 && y <= 4) { out.rgb = grip; }
+                if (x >= 6 && x <= 11 && y >= 5 && y <= 6) {
+                    out.rgb = metal;
+                    if (y == 5) { out.rgb = metal * 0.8; }
+                }
+            }
+        }
         case 22u: { // crystal: facets between base and the light accent (no bright seams: they streak on drops)
             let c = cell_map(t, 4.0, 1.0, s + 201u);
             out.rgb = mix(base, a2, steps(c.z, 4.0, 0.0, 0.9));
@@ -954,6 +1118,20 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
             out.rgb = soil(t, base, a2, base, s);
             let run = th(t.x / 4, t.y, s + 221u);
             if (run > 0.82 && th(t.x, t.y, s + 222u) > 0.3) { out.rgb = a1 * lean(0.95 + 0.1 * run); }
+        }
+        case 25u: { // knitted wool: staggered stitch loops, lit at the top, a dark seam between them, light flecks
+            let row = t.y / 3;
+            let ry = ((t.y % 3) + 3) % 3;
+            let off = select(0, 2, (row & 1) == 1);
+            let rx = (((t.x + off) % 4) + 4) % 4;
+            let mid = rx == 1 || rx == 2;
+            var k = select(select(0.90, 0.97, ry == 2), select(select(0.95, 1.03, ry == 1), 1.10, ry == 2), mid);
+            k = k * steps(blot(t, 4, s + 232u), 3.0, 0.96, 1.04);
+            let h = th(t.x, t.y, s + 231u);
+            k = k * (0.96 + 0.08 * h);
+            out.rgb = base * lean(k);
+            if ((rx == 0 || rx == 3) && ry == 0) { out.rgb = a1 * lean(0.96 + 0.08 * h); }
+            if (h > 0.965) { out.rgb = a2; }
         }
         default: {}
     }

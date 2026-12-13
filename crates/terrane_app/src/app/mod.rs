@@ -1,18 +1,41 @@
 //! The app: owns the window, the GPU, the world thread and the player, and runs the event loop.
 //! `frame.rs` is one frame; `input.rs` is keys, the mouse and the cursor grab. The map and the per-frame
 //! order are in docs/engine/APP_STRUCTURE.md.
+mod attack;
 mod biome;
 mod character;
 mod chat_keys;
+mod switch_gate;
+
+/// A world started ahead of a seed switch. It generates around its spawn until enough of it has arrived to swap.
+struct Staged {
+    seed: u64,
+    plan: Arc<WorldPlan>,
+    to_world: mpsc::Sender<Cmd>,
+    from_world: mpsc::Receiver<Msg>,
+    thread: std::thread::JoinHandle<()>,
+    link: crate::map::Link,
+    backlog: Arc<std::sync::atomic::AtomicUsize>,
+    since: Instant,
+}
+
+/// Finest-level chunks near the player that count the plaza as filled (a plaza at height has few: 9-14 seen).
+const PLAZA_FILLED_CHUNKS: usize = 8;
+
+/// Mesh, solid and prop messages a staged world must have ready before the swap, and the longest it may take.
+const PREFETCH_READY_MSGS: usize = 64;
+const PREFETCH_MAX_WAIT: Duration = Duration::from_millis(2500);
 mod frame;
 mod hand;
 mod input;
 mod notify;
+mod rest_cam;
 mod script;
 mod sky;
 mod splash;
 mod swings;
 mod switcher;
+mod weather;
 
 use crate::capture::Capture;
 
@@ -54,10 +77,25 @@ struct App {
     power_check: Option<std::time::Instant>,
     /// Sound out. Silent when no output device could be opened.
     audio: orvale_core::sound::playback::Audio,
-    /// Metres walked on the ground since the last footstep sound (in blocks).
-    walked: f32,
+    /// When feet fall and what each footfall layers (`sound::steps`).
+    footsteps: orvale_core::sound::Footsteps,
+    /// The footstep cues of this frame, kept to reuse the allocation.
+    step_cues: Vec<orvale_core::sound::Cue>,
+    /// The real block under the feet and the block the feet stand in, as the world last reported them (`Msg::Feet`).
+    feet_blocks: (terrane_core::block::BlockId, terrane_core::block::BlockId),
+    /// The place's sound: wind, water, birds (`sound::ambient`), what the world last found around the eye, and
+    /// seconds until the next look.
+    ambience: orvale_core::sound::Ambience,
+    surround: orvale_core::sound::Surround,
+    listen_in: f32,
+    /// The biome under the eye at the last look (the terrain column is not free to read every frame).
+    listen_biome: terrane_core::terrain::Biome,
     /// The hotbar slot last frame, so a change plays its sound. None until the first frame.
     hotbar_seen: Option<usize>,
+    /// Doors (by lowest cell) last heard opening, so the next swing of one is heard shutting.
+    /// Sounds the world thread's news asked for at a place (a door, a trapdoor), played with the frame's cues.
+    spot_sounds: Vec<(orvale_core::sound::Sound, [f32; 3])>,
+    doors_open: std::collections::HashSet<[i32; 3]>,
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
@@ -67,6 +105,16 @@ struct App {
     /// Worker threads of worlds that were replaced by a seed change. Each one saves its chunks in the
     /// background; they are joined when the app closes.
     retired: Vec<std::thread::JoinHandle<()>>,
+    /// A seed switch whose plan is still being built off the main thread (`TERRANE_SWITCH_FAST`). The old world keeps
+    /// running until the plan arrives, then `poll_switch` swaps.
+    pending_switch: Option<mpsc::Receiver<(u64, Arc<WorldPlan>)>>,
+    /// Keeps spammed switch requests to one running plan build and the newest target.
+    switch_gate: switch_gate::SwitchGate,
+    /// The next world, started and generating at its spawn while the old one still runs (`TERRANE_SWITCH_PREFETCH`).
+    staged: Option<Staged>,
+    /// When the latest switch was asked for, and when it swapped: for the click-to-filled log line.
+    switch_asked: Option<Instant>,
+    switch_swapped: Option<Instant>,
     /// Where the eye is and which way it looks.
     player: Player,
     /// The keys held down and whether the mouse is captured.
@@ -75,6 +123,10 @@ struct App {
     collision: crate::player::Collision,
     /// The blocks around the camera that stop lantern light, packed for the shaders. See `light_grid`.
     light: crate::light_grid::LightGrid,
+    /// The top of what stops rain over each column around the camera, packed for the shaders. See `rain_grid`.
+    rain: crate::rain_grid::RainGrid,
+    /// Rain, snow, cloud, wind, wet ground and rainbows, eased from the world clock. See `app/weather.rs`.
+    weather: weather::Weather,
     /// Each lantern's fade in and out, so its light eases in and out instead of snapping. See `render::LampFade`.
     lamp_fade: crate::render::LampFade,
     /// True until the body is set down on the ground under the spawn (see `App::update_player`).
@@ -83,6 +135,14 @@ struct App {
     back: Option<[f32; 3]>,
     /// This world's home point (`/home`), saved beside the world's player save.
     home: Option<[f32; 3]>,
+    /// This world's respawn bed: the bed last used. A respawn goes beside it instead of the plaza.
+    bed_spawn: Option<orvale_core::save::bed_spawn::BedSpawn>,
+    /// A sleep in progress: the dwarf lies in the bed, the camera circles it and the screen fades
+    /// (`orvale_core::sleep`, `sleep_frame` in frame.rs).
+    sleep: Option<orvale_core::sleep::Sleep>,
+    /// The camera of that sleep (`rest_cam`), and its view this frame.
+    rest_cam: Option<rest_cam::RestCam>,
+    rest_view: Option<rest_cam::View>,
     /// This world's waypoints: the built-in Spawn and Home, and the player's own (`waypoint.rs`).
     waypoints: orvale_core::waypoint::Waypoints,
     /// The running speed multiplier from `/speed` (1 is normal). Kept for this session only.
@@ -115,6 +175,9 @@ struct App {
     readout_layout: crate::hud::readout::Layout,
     /// The world thread's numbers for the overlay: memory, mesh queue and biome (see `worker::WorldStats`).
     world_stats: crate::worker::WorldStats,
+    /// A scripted `wait_settled`: the sync asked of the world thread and whether it has answered.
+    settle_sync: Option<(u64, bool)>,
+    settle_serial: u64,
     /// The equipped-item title above the hotbar, and how far the sprint bar has lifted for it (see `hud/item_title.rs`).
     item_title: crate::hud::item_title::ItemTitle,
     /// Hinged shapes turning right now (see `swings`).
@@ -142,6 +205,20 @@ struct App {
     save_news: Vec<Msg>,
     /// The player's dwarf: its models, movement effects and sprint bar (see `character.rs`).
     character: character::Character,
+    /// Spray and mist at falls, splashes and bubbles (`water_fx`).
+    water_fx: crate::water_fx::WaterFx,
+    /// Fireflies, falling leaves, sun motes, butterflies and birds (`ambient.rs`).
+    ambient: orvale_core::ambient_life::Life,
+    /// Wind, the bending of plants round bodies and the leaf rattle after a hit on a tree (`wind.rs`).
+    wind: crate::wind::Wind,
+    /// Capture only: bodies a preset puts on the plants (`+push=x_y_z`).
+    wind_preview: Vec<[f32; 3]>,
+    /// Capture only: a body stands on the ground the crosshair is on (`+pushaim=`).
+    wind_aim: bool,
+    /// How loud the falls near the eye are this frame (`sound::ambient::falls_level`), for the ambience.
+    falls_loud: f32,
+    /// Splashes from the world thread waiting to play: where, and how hard (0 to 1).
+    splashes: Vec<([f32; 3], f32)>,
     /// The game mode and its changes not yet shown in chat (`take_mode_events`). Others read `mode.mode()`.
     mode: orvale_core::mode::ModeLog,
     /// The block the aim meets, as the world thread last reported it.
@@ -159,12 +236,37 @@ struct App {
     hud: crate::hud::Hud,
     /// The player's health and its timers (`orvale_core::health`).
     vitals: orvale_core::health::Vitals,
+    /// Animals in the world (`orvale_core::creatures`), their models (meshed on first draw), what the last draw
+    /// did, and their bars and numbers for the HUD pass (see the creatures section of `frame.rs`).
+    creatures: orvale_core::creatures::Creatures,
+    crowd: Option<crate::crowd::Crowd>,
+    crowd_drawn: crate::crowd::Drawn,
+    crowd_overlay: (Vec<crate::crowd::Bar>, Vec<crate::crowd::Pop>),
     /// The body's fall since it last left the ground.
     fall: orvale_core::health::Fall,
+    /// Whether the world last reported the body against a cactus, and the timer between pricks.
+    cactus_touch: bool,
+    cactus_prick: orvale_core::cactus::Prick,
     /// The bag, hotbar and equipment the HUD and the Pack use.
     profile: orvale_core::gameplay::profile::Profile,
+    /// The companion at your side, floating beside the player in the world (see `follow.rs` and `pet_draw`).
+    pet: crate::hud::model::Pet,
+    /// The books floating over enchanting tables near the camera (see `tables_draw`).
+    tables: frame::TableBooks,
     /// Writes the player's save for the open world (see `persist.rs`).
     save: orvale_core::save::Saver,
+    /// Writes the chests' and furnaces' contents (`containers.dat`), and the part of a furnace tick carried over.
+    container_saver: orvale_core::containers::store::ContainerSaver,
+    furnace_carry: f32,
+    /// Container block swaps asked for (cell to the state asked for and when), the time since the last look at
+    /// which containers should change state, and the fraction of an ember owed to the lit furnaces.
+    container_pending: std::collections::HashMap<[i32; 3], (bool, f32)>,
+    container_look: f32,
+    ember_owed: f32,
+    crackle_in: f32,
+    /// The chests with a lid in play (open, opening, or just landed), and the lid's model (`chests_draw`).
+    lids: std::collections::HashMap<[i32; 3], orvale_core::chest_model::Lid>,
+    lid_model: Option<crate::actor::Model>,
     /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
     hud_panels: Vec<terrane_ui::glass::Panel>,
     /// The HUD's show and hide move (the hide bind, F1 by default). At rest it reads 1 when the HUD is shown.
@@ -175,6 +277,14 @@ struct App {
     last_space: Option<std::time::Instant>,
     /// The chat lines and the command box (see `chat.rs` and `chat_keys.rs`).
     chat: crate::chat::Chat,
+    /// What is written on the world's signs, the box a sign is being written in, and the file writer (see `sign_keys.rs`).
+    sign_texts: orvale_core::signs_text::SignTexts,
+    sign_edit: Option<orvale_core::signs_text::SignEdit>,
+    sign_saver: orvale_core::signs_text::SignSaver,
+    /// The signs to draw on this frame, and the box's lines (rebuilt every frame).
+    sign_draws: Vec<crate::sign_view::SignDraw>,
+    /// A sign the world just put down: its box opens at the end of the frame's world messages.
+    sign_to_open: Option<(terrane_core::block::BlockId, [i32; 3])>,
     /// The world clock, the seasons and the time panel (see `sky.rs`).
     sky: sky::Sky,
     /// The toasts on screen (see `toast.rs` and `notify.rs`).
@@ -214,8 +324,16 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
 pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
-    let ground = WorldPlan::new(seed).landmarks[0].ground;
+    let plan = WorldPlan::new(seed);
+    let ground = plan.landmarks[0].ground;
     let settings = Settings::load();
+    // The Performance options stand for environment variables the game reads once at start. A variable that is
+    // already set (the command line, a test script) wins.
+    for (name, value) in settings.perf_env() {
+        if std::env::var_os(name).is_none() {
+            std::env::set_var(name, value);
+        }
+    }
     crate::render::set_assemble(settings.seed_switch == 1);
     crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
@@ -224,10 +342,12 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         seed,
         view,
         settings.effective_leaf_quality(settings.saver_on(on_battery)),
+        None,
     );
     crate::startup::mark("world_thread");
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
-    let (eye, start_yaw, start_pitch) = orvale_core::village::spawn_view(ground);
+    let at = orvale_core::village::plaza_centre(&plan);
+    let (eye, start_yaw, start_pitch) = orvale_core::village::spawn_view(at, ground);
     let pos = Vec3::new(eye[0], eye[1], eye[2]);
     let _ = to_world.send(Cmd::Camera([pos.x as i32, pos.y as i32, pos.z as i32]));
     let capture = match Capture::from_env(ground) {
@@ -244,6 +364,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         std::process::exit(2);
     }
     let keymap = crate::keys::Map::from_settings(&settings);
+    keymap.publish();
     crate::startup::mark("plan");
     let mut app = App {
         seed,
@@ -259,8 +380,20 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
             crate::startup::mark("audio");
             audio
         },
-        walked: 0.0,
+        footsteps: orvale_core::sound::Footsteps::new(),
+        step_cues: Vec::new(),
+        feet_blocks: (terrane_core::block::AIR, terrane_core::block::AIR),
+        ambience: orvale_core::sound::Ambience::new(),
+        // Open sky until the first look comes back, so a new world starts with wind rather than a cave hum.
+        surround: orvale_core::sound::Surround {
+            open: 1.0,
+            ..Default::default()
+        },
+        listen_in: 0.0,
+        listen_biome: terrane_core::terrain::Biome::Meadow,
         hotbar_seen: None,
+        spot_sounds: Vec::new(),
+        doors_open: std::collections::HashSet::new(),
         settings,
         gpu: None,
         to_world,
@@ -268,6 +401,11 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         backlog,
         world_thread: Some(world_thread),
         retired: Vec::new(),
+        pending_switch: None,
+        switch_gate: Default::default(),
+        staged: None,
+        switch_asked: None,
+        switch_swapped: None,
         player: Player::new(pos, start_yaw, start_pitch),
         input: Input {
             map: keymap,
@@ -275,10 +413,19 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         },
         collision: Default::default(),
         light: Default::default(),
+        rain: Default::default(),
+        weather: weather::Weather::new(
+            orvale_core::seasons::climate(),
+            orvale_core::seasons::weather_local,
+        ),
         lamp_fade: Default::default(),
         spawn_settle: true,
         back: None,
         home: None,
+        bed_spawn: None,
+        sleep: None,
+        rest_cam: None,
+        rest_view: None,
         waypoints: orvale_core::waypoint::Waypoints::new(),
         cheat_speed: 1.0,
         last: Instant::now(),
@@ -297,6 +444,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         readout_next: 0.0,
         readout_layout: Default::default(),
         world_stats: Default::default(),
+        settle_sync: None,
+        settle_serial: 0,
         item_title: Default::default(),
         swings: Default::default(),
         triangles: 0,
@@ -311,6 +460,23 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         quit_refused: false,
         save_news: Vec::new(),
         character: character::Character::new(),
+        water_fx: crate::water_fx::WaterFx::new(),
+        ambient: {
+            let mut l = orvale_core::ambient_life::Life::new();
+            l.density = character::ambient_density_from_env();
+            if let Some(r) = std::env::var("TERRANE_AMBIENT_RANGE")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+            {
+                l.range = r.clamp(0.2, 1.0);
+            }
+            l
+        },
+        wind: crate::wind::Wind::new(),
+        wind_preview: Vec::new(),
+        wind_aim: false,
+        falls_loud: 0.0,
+        splashes: Vec::new(),
         mode: orvale_core::mode::ModeLog::default(),
         aimed: None,
         mining: orvale_core::mining::Mining::default(),
@@ -319,9 +485,25 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         switcher: switcher::Switcher::default(),
         hud: Default::default(),
         vitals: Default::default(),
+        creatures: orvale_core::creatures::Creatures::new(0),
+        crowd: None,
+        crowd_drawn: Default::default(),
+        crowd_overlay: Default::default(),
         fall: Default::default(),
+        cactus_touch: false,
+        cactus_prick: Default::default(),
         profile: crate::hud::fresh_profile(),
+        pet: Default::default(),
+        tables: Default::default(),
         save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
+        container_saver: Default::default(),
+        furnace_carry: 0.0,
+        container_pending: Default::default(),
+        container_look: 0.0,
+        ember_owed: 0.0,
+        crackle_in: 0.0,
+        lids: Default::default(),
+        lid_model: None,
         hud_panels: Vec::new(),
         ui_hidden: false,
         ui_shown: {
@@ -332,6 +514,11 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         },
         last_space: None,
         chat: Default::default(),
+        sign_texts: Default::default(),
+        sign_edit: None,
+        sign_saver: Default::default(),
+        sign_draws: Vec::new(),
+        sign_to_open: None,
         sky: Default::default(),
         toasts: Default::default(),
         world_view: view,
@@ -353,6 +540,10 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     if let Some(t) = app.world_thread.take() {
         let _ = app.to_world.send(Cmd::Quit);
         let _ = t.join();
+    }
+    if let Some(st) = app.staged.take() {
+        let _ = st.to_world.send(Cmd::Quit);
+        let _ = st.thread.join();
     }
     for t in app.retired.drain(..) {
         let _ = t.join();
@@ -465,48 +656,223 @@ impl App {
         }
     }
 
-    /// Start a new world for `seed` at the plaza. The old world is saved first. If it cannot be saved, the seed
-    /// does not change, so no edit is dropped.
+    /// Whether a seed switch builds its plan off the main thread and skips the blocking save (`TERRANE_SWITCH_FAST`,
+    /// on unless set to 0). Captures and a switch to the same seed keep the synchronous path, so they stay in order.
+    fn fast_switch(&self, seed: u64) -> bool {
+        self.capture.is_none()
+            && seed != self.seed
+            && std::env::var("TERRANE_SWITCH_FAST").map_or(true, |v| v != "0")
+    }
+
+    /// Builds the plan for `seed` on a thread; `poll_switch` takes the result.
+    fn start_plan_build(&mut self, seed: u64) {
+        let (tx, rx) = mpsc::channel();
+        let _ = std::thread::Builder::new()
+            .name("switch-plan".into())
+            .spawn(move || {
+                let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN));
+                let _ = tx.send((seed, plan));
+            });
+        self.pending_switch = Some(rx);
+    }
+
+    /// Start a new world for `seed` at the plaza. The fast path builds the new plan on a thread and swaps when it is
+    /// ready, so no frame waits on it; the old world keeps drawing meanwhile. Spammed requests (F6 held down) keep
+    /// one build running and swap to the newest seed (`SwitchGate`).
     fn set_seed(&mut self, seed: u64) {
-        // The old world's player is saved before the seed changes.
-        self.save_player();
-        if let Err(e) = self.save_world_now() {
-            self.world_not_saved(
-                &e,
-                "The seed did not change, and your changes stay in memory.",
-            );
+        self.switch_asked = Some(Instant::now());
+        // Asking for the world that is open while a switch away from it is still in flight: stay, and drop the
+        // switch. (Under spam this took the synchronous path: a plan build and a save on the main thread, 80-150 ms.)
+        if seed == self.seed && (self.pending_switch.is_some() || self.staged.is_some()) {
+            self.switch_gate.cancel();
+            self.drop_staged();
             return;
         }
+        if self.fast_switch(seed) {
+            if self.switch_gate.request(seed) {
+                self.start_plan_build(seed);
+            }
+            return;
+        }
+        // A synchronous switch (capture, same seed, fast path off) wins over anything still being built.
+        self.switch_gate.cancel();
+        let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN));
+        self.drop_staged();
+        self.finish_switch(seed, plan, true, None);
+    }
+
+    /// True when no seed switch is building, waiting or staged.
+    pub(super) fn switch_idle(&self) -> bool {
+        self.pending_switch.is_none() && self.staged.is_none()
+    }
+
+    /// Whether switches start the new world early (`TERRANE_SWITCH_PREFETCH`, on unless set to 0).
+    fn prefetch_on() -> bool {
+        std::env::var("TERRANE_SWITCH_PREFETCH").map_or(true, |v| v != "0")
+    }
+
+    /// Throws a staged world away: it is asked to quit, and joined at exit like any retired one.
+    fn drop_staged(&mut self) {
+        if let Some(st) = self.staged.take() {
+            let _ = st.to_world.send(Cmd::Quit);
+            self.retired.push(st.thread);
+        }
+    }
+
+    /// Takes a finished plan (starting that world early), and swaps to a staged world once enough of it has loaded.
+    /// Called once per frame.
+    pub(super) fn poll_switch(&mut self) {
+        if let Some(rx) = self.pending_switch.as_ref() {
+            if let Ok((seed, plan)) = rx.try_recv() {
+                self.pending_switch = None;
+                match self.switch_gate.done(seed) {
+                    switch_gate::Done::Swap(s) if s != self.seed => {
+                        if Self::prefetch_on() {
+                            self.stage_world(s, plan);
+                        } else {
+                            self.finish_switch(s, plan, false, None);
+                        }
+                    }
+                    switch_gate::Done::Swap(_) | switch_gate::Done::Drop => {}
+                    switch_gate::Done::Rebuild(q) => self.start_plan_build(q),
+                }
+            }
+        }
+        // The plaza counts as filled once 8 full-detail chunks are in the pool near the player.
+        if let (Some(swapped), Some(gpu)) = (self.switch_swapped, self.gpu.as_ref()) {
+            let near = self.loaded_near(gpu);
+            if near >= PLAZA_FILLED_CHUNKS {
+                let asked = self
+                    .switch_asked
+                    .map_or(0.0, |a| a.elapsed().as_secs_f32() * 1e3);
+                crate::pool::log_mark(&format!(
+                    "switch: plaza filled {:.0} ms after the swap, {asked:.0} ms after the request ({near} chunks)",
+                    swapped.elapsed().as_secs_f32() * 1e3
+                ));
+                self.switch_swapped = None;
+            } else if swapped.elapsed().as_secs_f32() > 5.0 {
+                let total = gpu.pool.chunks.len();
+                let finest = gpu.pool.chunks.keys().filter(|p| p.lod == 0).count();
+                crate::pool::log_mark(&format!(
+                    "switch: plaza NOT filled after 5 s: {near} finest chunks within 48 blocks, {finest} finest and {total} in all, eye {:.0} {:.0} {:.0}",
+                    self.player.pos.x, self.player.pos.y, self.player.pos.z
+                ));
+                self.switch_swapped = None;
+            }
+        }
+        let ready = self.staged.as_ref().is_some_and(|st| {
+            st.backlog.load(std::sync::atomic::Ordering::Relaxed) >= PREFETCH_READY_MSGS
+                || st.since.elapsed() >= PREFETCH_MAX_WAIT
+        });
+        if ready {
+            if let Some(st) = self.staged.take() {
+                let (seed, plan) = (st.seed, st.plan.clone());
+                self.finish_switch(seed, plan, false, Some(st));
+            }
+        }
+    }
+
+    /// Starts the world for `seed` generating around its spawn, while the old world keeps running.
+    fn stage_world(&mut self, seed: u64, plan: Arc<WorldPlan>) {
+        self.drop_staged();
+        let view = (self.settings.view_distance, self.settings.detail_levels);
+        let (to_world, from_world, thread, link, backlog) = worker::start_world(
+            seed,
+            view,
+            self.settings.effective_leaf_quality(self.saver()),
+            Some(plan.clone()),
+        );
+        let (eye, _, _) = orvale_core::village::spawn_view(
+            orvale_core::village::plaza_centre(&plan),
+            plan.landmarks[0].ground,
+        );
+        let _ = to_world.send(Cmd::Camera([eye[0] as i32, eye[1] as i32, eye[2] as i32]));
+        self.staged = Some(Staged {
+            seed,
+            plan,
+            to_world,
+            from_world,
+            thread,
+            link,
+            backlog,
+            since: Instant::now(),
+        });
+    }
+
+    /// The switch itself. With `sync_save` the old world is saved first and a failed save cancels the switch so no
+    /// edit is dropped. Without it the old thread saves on its way out (`Cmd::Quit` saves), off the main thread.
+    fn finish_switch(
+        &mut self,
+        seed: u64,
+        plan: Arc<WorldPlan>,
+        sync_save: bool,
+        staged: Option<Staged>,
+    ) {
+        let t0 = Instant::now();
+        // The old world's player is saved before the seed changes.
+        self.save_player();
+        if sync_save {
+            if let Err(e) = self.save_world_now() {
+                self.world_not_saved(
+                    &e,
+                    "The seed did not change, and your changes stay in memory.",
+                );
+                return;
+            }
+        }
+        crate::pool::log_mark(&format!(
+            "switch: save {:.1} ms",
+            t0.elapsed().as_secs_f32() * 1e3
+        ));
         self.retire_world();
         // The next launch opens this world. Capture mode changes seeds for its presets and keeps the saved one.
         if self.capture.is_none() {
             crate::seed::remember(seed);
         }
         self.seed = seed;
-        self.terrain = terrane_core::terrain::Terrain {
-            plan: Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN)),
-        };
-        let ground = WorldPlan::new(seed).landmarks[0].ground;
-        let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+        // One plan serves both the terrain and the spawn's ground height. Building it twice cost a second full pass.
+        let ground = plan.landmarks[0].ground;
+        self.terrain = terrane_core::terrain::Terrain { plan: plan.clone() };
+        crate::pool::log_mark(&format!(
+            "switch: plan {:.1} ms",
+            t0.elapsed().as_secs_f32() * 1e3
+        ));
+        let (eye, yaw, pitch) =
+            orvale_core::village::spawn_view(orvale_core::village::plaza_centre(&plan), ground);
         self.player.set_eye(Vec3::new(eye[0], eye[1], eye[2]));
         self.player.yaw = yaw;
         self.player.pitch = pitch;
         // The new world's chunks are not here yet; the body waits for the chunk under its feet.
         self.collision = Default::default();
         self.light.mark_dirty();
+        self.rain.mark_dirty();
         self.spawn_settle = true;
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.ring.start();
         }
         // The new world's own player (a new world starts a new player at its spawn).
         self.load_player(seed);
-        let view = (self.settings.view_distance, self.settings.detail_levels);
-        let (to_world, from_world, thread, map_link, backlog) = worker::start_world(
-            seed,
-            view,
-            self.settings.effective_leaf_quality(self.saver()),
-        );
+        crate::pool::log_mark(&format!(
+            "switch: load_player {:.1} ms",
+            t0.elapsed().as_secs_f32() * 1e3
+        ));
+        let (to_world, from_world, thread, map_link, backlog) = match staged {
+            Some(st) => (st.to_world, st.from_world, st.thread, st.link, st.backlog),
+            None => {
+                let view = (self.settings.view_distance, self.settings.detail_levels);
+                worker::start_world(
+                    seed,
+                    view,
+                    self.settings.effective_leaf_quality(self.saver()),
+                    Some(plan),
+                )
+            }
+        };
         self.map.reset(map_link);
+        crate::pool::log_mark(&format!(
+            "switch: map reset {:.1} ms",
+            t0.elapsed().as_secs_f32() * 1e3
+        ));
         let _ = to_world.send(Cmd::Camera([
             self.player.pos.x as i32,
             self.player.pos.y as i32,
@@ -527,12 +893,18 @@ impl App {
                 crate::render::SwitchMode::Screen => gpu.pool.begin_plain(origin),
             }
         }
+        crate::pool::log_mark(&format!(
+            "switch: gpu reset {:.1} ms",
+            t0.elapsed().as_secs_f32() * 1e3
+        ));
+        self.switch_swapped = Some(Instant::now());
     }
 
     /// Save the settings file and apply the changes the menu made.
     fn apply_settings(&mut self, before: &Settings) {
         let now = self.settings.clone();
         self.input.map = crate::keys::Map::from_settings(&now);
+        self.input.map.publish();
         crate::render::set_assemble(now.seed_switch == 1);
         let on_battery = self.on_battery;
         if now.effective_leaf_quality(now.saver_on(on_battery))
@@ -761,6 +1133,9 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 // The chat takes the presses it needs (T, /, and the keys in the box). The rest go to the game.
+                if event.state == ElementState::Pressed && self.sign_key(&event) {
+                    return;
+                }
                 if event.state == ElementState::Pressed
                     && !self.map.full.open
                     && self.chat_key(&event)
@@ -910,7 +1285,19 @@ impl App {
         // A new world has no way back and no home until its own are read.
         self.back = None;
         self.home = None;
+        self.bed_spawn = None;
+        self.sleep = None;
+        self.rest_cam = None;
+        self.rest_view = None;
         // Waypoints are read even in a scripted run or a capture (read only), so their pictures show the player's list.
+        // Chests and furnaces belong to the world: none carry over a seed switch.
+        self.hud.containers.clear();
+        self.hud.container_at = None;
+        self.furnace_carry = 0.0;
+        self.container_saver.open(false);
+        self.sign_texts.clear();
+        self.sign_edit = None;
+        self.sign_saver.open(false);
         self.waypoints = orvale_core::save::waypoints::read(
             std::path::Path::new(orvale_core::save::SAVES),
             seed,
@@ -922,9 +1309,32 @@ impl App {
         }
         self.home =
             orvale_core::save::home::read(std::path::Path::new(orvale_core::save::SAVES), seed);
+        self.bed_spawn = orvale_core::save::bed_spawn::read(
+            std::path::Path::new(orvale_core::save::SAVES),
+            seed,
+        );
         self.refresh_builtin_waypoints();
         let start = orvale_core::save::start(std::path::Path::new(orvale_core::save::SAVES), seed);
         self.save.open(!matches!(start, Start::Newer { .. }));
+        let folder = orvale_core::save::store::world_dir(
+            std::path::Path::new(orvale_core::save::SAVES),
+            seed,
+        );
+        match orvale_core::containers::store::read(&folder) {
+            Ok(found) => {
+                self.hud.containers = found;
+                self.container_saver.open(self.save.writable());
+            }
+            // A damaged file is left alone (never overwritten) so it can be looked at.
+            Err(e) => eprintln!("containers not loaded: {e}"),
+        }
+        match orvale_core::signs_text::read(&folder) {
+            Ok(found) => {
+                self.sign_texts = found;
+                self.sign_saver.open(self.save.writable());
+            }
+            Err(e) => eprintln!("signs not loaded: {e}"),
+        }
         // A world with no player save yet may still have an old buttons file (from before player saves).
         let legacy_new = if matches!(start, Start::New) {
             orvale_core::buttons::save::load_legacy(seed)
@@ -1060,6 +1470,8 @@ impl App {
         if !self.save.writable() {
             return;
         }
+        self.save_containers();
+        self.save_signs();
         let snapshot = self.player_snapshot();
         let was_failing = self.save.failing();
         if let Err(e) = self.save.save(&snapshot) {
@@ -1075,6 +1487,17 @@ impl App {
                     Some(&detail),
                 );
             }
+        }
+    }
+
+    /// Writes the chests and furnaces when their contents changed since the last write.
+    fn save_containers(&mut self) {
+        let folder = orvale_core::save::store::world_dir(
+            std::path::Path::new(orvale_core::save::SAVES),
+            self.seed,
+        );
+        if let Err(e) = self.container_saver.save(&folder, &self.hud.containers) {
+            eprintln!("containers not saved: {e}");
         }
     }
 
@@ -1114,6 +1537,46 @@ impl App {
         Ok(item.name)
     }
 
+    /// `/enchant`: puts an enchant at any level on the item in the selected hotbar slot (`enchant::force`). An empty
+    /// `key` with level 0 is `/enchant clear`. `level` None is the enchant's in-game max.
+    pub(super) fn enchant_held(&mut self, key: &str, level: Option<u8>) -> Result<String, String> {
+        use orvale_core::gameplay::enchant;
+        use orvale_core::gameplay::inventory::Stack;
+        let slot = self
+            .profile
+            .hotbar
+            .binding(self.profile.hotbar.selected())
+            .ok_or_else(|| "The selected hotbar key has no slot.".to_string())?;
+        let Some(Stack::Gear(mut gear)) = self.profile.inventory.get(slot).cloned() else {
+            return Err("Hold a tool, weapon or piece of gear to enchant it.".into());
+        };
+        let line = if key.is_empty() {
+            gear.enchants.clear();
+            "Took every enchant off the held item.".to_string()
+        } else {
+            let max = enchant::def(key)
+                .ok_or_else(|| format!("No enchant called {key}."))?
+                .max;
+            let level = level.unwrap_or(max);
+            let d = enchant::force(&mut gear, key, level)
+                .ok_or_else(|| format!("No enchant called {key}."))?;
+            if level == 0 {
+                format!("Took {} off the held item.", d.name)
+            } else {
+                format!(
+                    "Enchanted the held item with {} {} (in-game max {}).",
+                    d.name,
+                    enchant::numeral(level),
+                    enchant::numeral(d.peak())
+                )
+            }
+        };
+        self.profile
+            .inventory
+            .set_slot(slot, Some(Stack::Gear(gear)));
+        Ok(line)
+    }
+
     pub(super) fn give_material(&mut self, text: &str, n: u32) -> Result<&'static str, String> {
         use orvale_core::gameplay::inventory::{find_giveable, InvError};
         let item = find_giveable(text).ok_or_else(|| format!("No item called {text}."))?;
@@ -1122,6 +1585,50 @@ impl App {
             other => format!("Could not give {}: {other:?}.", item.name),
         })?;
         Ok(item.name)
+    }
+
+    /// Puts one of `text` (gear or a material, by name) on the selected hotbar key, replacing what was there. Scripted
+    /// input's `wield`.
+    /// A script's `side <item>`: the companion goes in the pen (if it is not there) and to the player's side.
+    pub(super) fn script_side(&mut self, key: &str) -> bool {
+        let Some(c) = orvale_core::gameplay::companion::of(key) else {
+            return false;
+        };
+        let key = c.key;
+        let pen = &mut self.profile.companions;
+        if !pen.items().iter().any(|g| g.item == key) {
+            let _ = pen.insert(orvale_core::gameplay::item::Gear::new(key));
+        }
+        pen.set_active(key)
+    }
+
+    pub(super) fn wield(&mut self, text: &str) -> Result<&'static str, String> {
+        use orvale_core::gameplay::data;
+        use orvale_core::gameplay::inventory::{find_giveable, Stack};
+        use orvale_core::gameplay::item::Gear;
+        let item = find_giveable(text).ok_or_else(|| format!("No item called {text}."))?;
+        let stack = match data::item(item.key) {
+            Some(def) => Stack::Gear(Gear::new(def.key)),
+            None => Stack::Material {
+                key: item.key,
+                count: 1,
+            },
+        };
+        let key = self.profile.hotbar.selected();
+        let slot = self
+            .profile
+            .hotbar
+            .binding(key)
+            .ok_or_else(|| "The selected hotbar key has no slot.".to_string())?;
+        self.profile.inventory.set_slot(slot, Some(stack));
+        Ok(item.name)
+    }
+
+    /// Mana left: the Intelligence total less what abilities have spent.
+    pub(super) fn mana_left(&self) -> f32 {
+        let t = orvale_core::stats::totals(&self.profile);
+        self.vitals
+            .mana(t.get(orvale_core::stats::Stat::Intelligence))
     }
 
     /// Saves the player if the autosave interval has passed.
@@ -1140,8 +1647,9 @@ impl App {
     /// Puts Spawn (the plaza at the seed's first landmark) and Home (if set) into the world's list. Called when a world
     /// opens and when home changes; the player's own waypoints are left as they are.
     fn refresh_builtin_waypoints(&mut self) {
-        let plan = terrane_core::plan::WorldPlan::new(self.seed);
-        let plaza = &plan.landmarks[0];
+        // The window's terrain already holds this seed's plan (built once per switch). Building a new one here cost
+        // tens of milliseconds, and load_player calls this twice per switch.
+        let plaza = &self.terrain.plan.landmarks[0];
         let spawn = [
             plaza.x as f32 + 0.5,
             plaza.ground + 1.0,

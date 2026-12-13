@@ -1,0 +1,393 @@
+# Long play audit (~10 min): fly, seed switches, teleports, combat, menus. Logs state every segment.
+# Needs cheats = true (XDG_CONFIG_HOME temp settings) and TERRANE_FRAME_LOG, TERRANE_MEM_LOG, TERRANE_GPU_TIME=1.
+# Run: tools/audit_long_play.sh (cloud) ; same script as one PC job in C:\dev\orvale-test.
+wait_ms 4000
+click left 640 466
+wait_ms 20000
+say /gamemode creative
+wait_ms 500
+key tap KeyF
+wait_ms 500
+log start
+# flight 1
+key down ControlLeft
+key down KeyW
+wait_ms 40000
+key up KeyW
+key up ControlLeft
+wait_settled 15000
+log fly1
+# menus 1
+key tap KeyE
+wait_ms 1500
+key tap Escape
+wait_ms 500
+key tap KeyM
+wait_ms 1500
+key tap Escape
+wait_ms 500
+key tap KeyE
+wait_ms 800
+key tap Escape
+wait_ms 500
+log menus1
+key tap F6
+wait_ms 500
+wait_settled 20000
+log seed1
+say /tp -386.5 89 -364.5
+wait_settled 30000
+log tpfar1
+say /tp -19 62 4
+wait_settled 30000
+log home1
+# combat 1
+key tap KeyF
+wait_ms 500
+say /gamemode survival
+wield orvale:iron_sword
+say /summon zombie
+say /summon skeleton
+say /summon sheep
+wait_ms 1500
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+key tap KeyX
+wait_ms 500
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+say /gamemode creative
+key tap KeyF
+wait_ms 500
+log fight1
+# flight 11
+key down ControlLeft
+key down KeyW
+wait_ms 30000
+key up KeyW
+key up ControlLeft
+wait_settled 15000
+log fly11
+# flight 2
+key down ControlLeft
+key down KeyW
+wait_ms 40000
+key up KeyW
+key up ControlLeft
+wait_settled 15000
+log fly2
+# menus 2
+key tap KeyE
+wait_ms 1500
+key tap Escape
+wait_ms 500
+key tap KeyM
+wait_ms 1500
+key tap Escape
+wait_ms 500
+key tap KeyE
+wait_ms 800
+key tap Escape
+wait_ms 500
+log menus2
+key tap F6
+wait_ms 500
+wait_settled 20000
+log seed2
+say /tp -386.5 89 -364.5
+wait_settled 30000
+log tpfar2
+say /tp -19 62 4
+wait_settled 30000
+log home2
+# combat 2
+key tap KeyF
+wait_ms 500
+say /gamemode survival
+wield orvale:iron_sword
+say /summon zombie
+say /summon skeleton
+say /summon sheep
+wait_ms 1500
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+key tap KeyX
+wait_ms 500
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+say /gamemode creative
+key tap KeyF
+wait_ms 500
+log fight2
+# flight 12
+key down ControlLeft
+key down KeyW
+wait_ms 30000
+key up KeyW
+key up ControlLeft
+wait_settled 15000
+log fly12
+# flight 3
+key down ControlLeft
+key down KeyW
+wait_ms 40000
+key up KeyW
+key up ControlLeft
+wait_settled 15000
+log fly3
+# menus 3
+key tap KeyE
+wait_ms 1500
+key tap Escape
+wait_ms 500
+key tap KeyM
+wait_ms 1500
+key tap Escape
+wait_ms 500
+key tap KeyE
+wait_ms 800
+key tap Escape
+wait_ms 500
+log menus3
+key tap F6
+wait_ms 500
+wait_settled 20000
+log seed3
+say /tp -386.5 89 -364.5
+wait_settled 30000
+log tpfar3
+say /tp -19 62 4
+wait_settled 30000
+log home3
+# combat 3
+key tap KeyF
+wait_ms 500
+say /gamemode survival
+wield orvale:iron_sword
+say /summon zombie
+say /summon skeleton
+say /summon sheep
+wait_ms 1500
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+key tap KeyX
+wait_ms 500
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+say /gamemode creative
+key tap KeyF
+wait_ms 500
+log fight3
+# flight 13
+key down ControlLeft
+key down KeyW
+wait_ms 30000
+key up KeyW
+key up ControlLeft
+wait_settled 15000
+log fly13
+# flight 4
+key down ControlLeft
+key down KeyW
+wait_ms 40000
+key up KeyW
+key up ControlLeft
+wait_settled 15000
+log fly4
+# menus 4
+key tap KeyE
+wait_ms 1500
+key tap Escape
+wait_ms 500
+key tap KeyM
+wait_ms 1500
+key tap Escape
+wait_ms 500
+key tap KeyE
+wait_ms 800
+key tap Escape
+wait_ms 500
+log menus4
+key tap F6
+wait_ms 500
+wait_settled 20000
+log seed4
+say /tp -386.5 89 -364.5
+wait_settled 30000
+log tpfar4
+say /tp -19 62 4
+wait_settled 30000
+log home4
+# combat 4
+key tap KeyF
+wait_ms 500
+say /gamemode survival
+wield orvale:iron_sword
+say /summon zombie
+say /summon skeleton
+say /summon sheep
+wait_ms 1500
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+key tap KeyX
+wait_ms 500
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+click left
+wait_ms 350
+say /gamemode creative
+key tap KeyF
+wait_ms 500
+log fight4
+# flight 14
+key down ControlLeft
+key down KeyW
+wait_ms 30000
+key up KeyW
+key up ControlLeft
+wait_settled 15000
+log fly14
+log end
+quit

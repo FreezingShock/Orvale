@@ -14,11 +14,52 @@ impl App {
         };
         let now = Instant::now();
         run.landed_frame(self.player.body.on_ground, now);
+        // The world thread's stats are sent between its passes, and a pass can block on a mesh batch for seconds, so
+        // "on screen" in them can predate a teleport. Ask it directly: it answers once it has caught up.
+        if run.settle_ask(now) {
+            if self.settle_sync.is_none() {
+                self.settle_serial += 1;
+                let id = (1u64 << 40) + self.settle_serial;
+                self.settle_sync = Some((id, false));
+                let _ = self.to_world.send(crate::worker::Cmd::Sync(id));
+            }
+        } else {
+            self.settle_sync = None;
+        }
+        let why = || {
+            let pool = self
+                .gpu
+                .as_ref()
+                .map_or(String::new(), |g| g.pool.reveal_state());
+            format!("world synced {:?}, {pool}", self.settle_sync)
+        };
+        run.near_frame(
+            self.gpu
+                .as_ref()
+                .map_or(f32::INFINITY, |g| g.pool.nearest_queued()),
+            now,
+        );
+        run.settled_frame(self.world_settled(), why, now);
         run.aim_frame(self.aimed_name(), now);
         for act in run.advance(now) {
+            let what = match &act {
+                Act::Key { code, pressed } => format!("key {code:?} {pressed}"),
+                _ => "other".to_string(),
+            };
+            let t_act = Instant::now();
             self.script_act(&mut run, act);
+            let ms = t_act.elapsed().as_secs_f32() * 1e3;
+            if ms > 15.0 {
+                crate::pool::log_mark(&format!("script act {what} took {ms:.0} ms"));
+            }
         }
         self.script = Some(run);
+    }
+
+    /// The world is fully streamed in: the world thread has nothing queued, and no chunk is still revealing.
+    fn world_settled(&self) -> bool {
+        self.settle_sync.is_some_and(|(_, done)| done)
+            && self.gpu.as_ref().is_some_and(|g| g.pool.reveal_idle())
     }
 
     fn script_act(&mut self, run: &mut Runner, act: Act) {
@@ -109,6 +150,14 @@ impl App {
             }
             Act::Look(dx, dy) => self.on_look(dx, dy),
             Act::NoBody => self.hide_body = true,
+            Act::Side(item) => {
+                let ok = self.script_side(&item);
+                run.record(ok, format!("side {item}"));
+            }
+            Act::Wield(item) => match self.wield(&item) {
+                Ok(_) => run.report.push(format!("wield {item}")),
+                Err(e) => run.record(false, format!("wield {item}: {e}")),
+            },
             Act::Hold => {
                 // Flight: no gravity, no collision, so the camera stays where a `stand` put it.
                 self.player.body.fly = true;
@@ -140,6 +189,23 @@ impl App {
                     run.record(false, format!("chat type {text}: the chat box is closed"));
                 }
             }
+            Act::SignType(text) => match self.sign_edit.as_mut() {
+                Some(e) => e.type_text(&text),
+                None => run.record(false, format!("sign type {text}: the sign box is closed")),
+            },
+            Act::SignKey(key) => {
+                if self.sign_edit.is_none() {
+                    run.record(false, format!("sign {key}: the sign box is closed"));
+                } else if key == "esc"
+                    || (key == "enter" && self.sign_edit.as_mut().is_some_and(|e| e.enter()))
+                {
+                    self.close_sign_editor();
+                } else if key == "back" {
+                    if let Some(e) = self.sign_edit.as_mut() {
+                        e.backspace();
+                    }
+                }
+            }
             Act::ChatSend => {
                 if self.chat.open {
                     self.send_chat();
@@ -149,7 +215,7 @@ impl App {
             Act::Shot(_) => {}
             Act::Log(label) => {
                 let line = format!(
-                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2} hp {:.1}",
+                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2} hp {:.1} particles {}/{} dropped {} seed {} ground {}",
                     self.mode.mode(),
                     open_word(self.hud.pack_open),
                     open_word(self.hud.book_open),
@@ -167,6 +233,13 @@ impl App {
                     self.player.body.feet[1],
                     self.player.body.feet[2],
                     self.vitals.hp,
+                    self.character.particles.len(),
+                    self.character.particles.cap(),
+                    self.character.particles.dropped,
+                    self.seed,
+                    self.collision
+                        .ground_under(self.player.body.feet)
+                        .map_or("unloaded".to_string(), |y| format!("{y:.0}")),
                 );
                 let text = if label.is_empty() {
                     line
@@ -210,6 +283,17 @@ impl App {
                 let got = self.profile.inventory.count(item);
                 (got == *n, format!("expect count {item} {n} (got {got})"))
             }
+            Check::CountMin { item, n } => {
+                let got = self.profile.inventory.count(item);
+                (
+                    got >= *n,
+                    format!("expect count_min {item} {n} (got {got})"),
+                )
+            }
+            Check::Pouch { n } => {
+                let got = self.profile.pouch_len();
+                (got == *n, format!("expect pouch {n} (got {got})"))
+            }
             Check::Pack(want) => {
                 let got = self.hud.pack_open;
                 (
@@ -217,11 +301,40 @@ impl App {
                     format!("expect pack {} (got {})", open_word(*want), open_word(got)),
                 )
             }
+            Check::Map(want) => {
+                let got = self.map.full.open;
+                (
+                    got == *want,
+                    format!("expect map {} (got {})", open_word(*want), open_word(got)),
+                )
+            }
             Check::Book(want) => {
                 let got = self.hud.book_open;
                 (
                     got == *want,
                     format!("expect book {} (got {})", open_word(*want), open_word(got)),
+                )
+            }
+            Check::Sign(want) => {
+                let got = self.sign_edit.is_some();
+                (
+                    got == *want,
+                    format!("expect sign {} (got {})", open_word(*want), open_word(got)),
+                )
+            }
+            Check::SignLine { i, text } => {
+                let got = self
+                    .sign_edit
+                    .as_ref()
+                    .map(|e| e.text.lines[*i].clone())
+                    .or_else(|| {
+                        let cell = self.aimed?.block;
+                        Some(self.sign_texts.get(&cell)?.lines[*i].clone())
+                    })
+                    .unwrap_or_default();
+                (
+                    got == *text,
+                    format!("expect sign_line {i} `{text}` (got `{got}`)"),
                 )
             }
             Check::Chat(want) => {
@@ -247,6 +360,13 @@ impl App {
                 (
                     got == *want,
                     format!("expect menu {} (got {})", open_word(*want), open_word(got)),
+                )
+            }
+            Check::Side { item } => {
+                let got = self.profile.companions.active_key().unwrap_or("");
+                (
+                    got == item,
+                    format!("expect side {} (got {})", shown(item), shown(got)),
                 )
             }
             Check::SlotBag { n, item } => {
@@ -341,6 +461,35 @@ impl App {
                     format!("expect gear {slot} {want} (got {shown})"),
                 )
             }
+            Check::WorldThreads(max) => {
+                let alive = self.retired.iter().filter(|t| !t.is_finished()).count()
+                    + usize::from(self.world_thread.is_some());
+                (
+                    alive <= *max,
+                    format!("expect world_threads at most {max} (got {alive})"),
+                )
+            }
+            Check::SwitchIdle => {
+                let idle = self.switch_idle();
+                (
+                    idle,
+                    format!(
+                        "expect switch_idle (got {})",
+                        if idle { "idle" } else { "busy" }
+                    ),
+                )
+            }
+            Check::Chunks(min) => {
+                let n = self.gpu.as_ref().map_or(0, |g| g.pool.chunks.len());
+                (n >= *min, format!("expect chunks at least {min} (got {n})"))
+            }
+            Check::Mana { min, max } => {
+                let mana = self.mana_left();
+                (
+                    (*min..=*max).contains(&mana),
+                    format!("expect mana {min} to {max} (got {mana:.1})"),
+                )
+            }
             Check::Health { min, max } => {
                 let hp = self.vitals.hp;
                 (
@@ -357,6 +506,20 @@ impl App {
                         "expect pos {} {} {} within {tol} (got {:.1} {:.1} {:.1})",
                         at[0], at[1], at[2], p[0], p[1], p[2]
                     ),
+                )
+            }
+            Check::Replays { max } => {
+                let got = self.gpu.as_ref().map_or(0, |g| g.pool.replays);
+                (
+                    got <= *max,
+                    format!("expect replays {max} or fewer (got {got})"),
+                )
+            }
+            Check::Holes { max } => {
+                let got = self.world_stats.holes;
+                (
+                    got <= *max,
+                    format!("expect holes {max} or fewer (got {got})"),
                 )
             }
             Check::Bind { action, text } => {

@@ -38,6 +38,11 @@ pub(crate) struct WorldStats {
     pub(crate) chunks: usize,
     /// Entry counts of the generator's caches (for the memory log).
     pub(crate) caches: terrane_core::gen::CacheCounts,
+    /// True when nothing is queued, in flight or stale: the view is fully on screen (the world thread's `on_screen`).
+    pub(crate) on_screen: bool,
+    /// Cumulative count of chunks dropped while ground they covered was still wanted and nothing else drew it: a
+    /// hole opened by an unload. A healthy run keeps this at zero (a teleport's deliberate drop is not counted).
+    pub(crate) holes: u32,
 }
 
 /// The block the aim meets: where it is, and its id, which the game's hardness rules read.
@@ -45,10 +50,12 @@ pub(crate) struct WorldStats {
 pub(crate) struct Aimed {
     pub(crate) block: [i32; 3],
     pub(crate) id: BlockId,
-    /// The other half of the door aimed at, so the outline can wrap the whole door.
+    /// The other half of the door or bed aimed at, so the outline can wrap the whole of it.
     pub(crate) other: Option<[i32; 3]>,
     /// A right-click on it swings it (a door) instead of placing a block against it.
     pub(crate) swings: bool,
+    /// A right-click on it rests in it (a bed) instead of placing a block against it.
+    pub(crate) rests: bool,
     /// Its name for the script checks: a stair's own state, else the name its drop goes by.
     pub(crate) name: &'static str,
 }
@@ -77,6 +84,8 @@ pub(crate) enum UseKind {
     Fertilize,
     /// Swings the door the aim meets, with its other half and its double-door partner.
     Door,
+    /// Rests in the bed the aim meets: the world reads what that means and answers with `Msg::Rest`.
+    Rest,
 }
 
 pub(crate) enum Cmd {
@@ -117,6 +126,18 @@ pub(crate) enum Cmd {
     },
     /// Where the eye aims, sent each frame while the mouse is captured. `None` hides the target outline.
     Aim(Option<Aim>),
+    /// Where the feet are, sent each frame. The world answers with `Msg::Feet` when the real blocks under and at the
+    /// feet change: the body's collision bits only know solid, water and air, and footsteps need the block itself.
+    Feet([f32; 3]),
+    /// Make the block at `cell` its busy or idle state (`Kind::busy_block`: keeps a chest's facing), only if it is a container block now (a container going busy or
+    /// idle: a furnace lighting, a chest's lid lifting). Not an edit the player made: nothing drops and nothing is used.
+    SetBlock {
+        cell: [i32; 3],
+        busy: bool,
+    },
+    /// Look around the eye for the ambience (open sky, water, foliage; `sound::scan`). Sent about twice a second;
+    /// answered with `Msg::Surround`.
+    Listen([f32; 3]),
     /// Capture mode: answer with `Msg::Synced(id)` once every chunk asked for so far is sent.
     Sync(u64),
     /// New view distance and detail levels, from the settings menu.
@@ -141,12 +162,18 @@ pub(crate) enum Msg {
     Pending(f32),
     /// The ground plants of a finest-level chunk (an empty list clears it). Sent after its `Solid` and before its
     /// `Mesh`.
-    Props(ChunkPos, Vec<terrane_core::fine::Prop>, Vec<Option<u8>>),
+    Props(ChunkPos, Vec<terrane_core::fine::Prop>, Vec<u16>),
     /// The solid and water bits of a finest-level chunk, for the player's collision. Sent before its `Mesh`.
     Solid(ChunkPos, Box<crate::player::Bits>),
     Synced(u64),
     /// The block the aim meets, within reach. Sent only when it changes.
     Target(Option<Aimed>),
+    /// The block under the feet and the block the feet stand in (air, a plant, water). Sent only when either changes.
+    Feet(BlockId, BlockId),
+    /// Whether the body stands against a cactus (`orvale_core::cactus::touching`). Sent only when it changes.
+    Cactus(bool),
+    /// What a `Cmd::Listen` found around the eye.
+    Surround(orvale_core::sound::Surround),
     /// What the debug overlay shows of the world (see `WorldStats`), sent about four times a second.
     Stats(WorldStats),
     /// The ring footprints of the selection now fully on screen, for the crossfade in the shaders.
@@ -155,10 +182,19 @@ pub(crate) enum Msg {
     Broke(BlockId, [i32; 3]),
     /// A block was put down: its id, its cell, and the bag slot its stack came from (see `Cmd::Place`).
     Placed(BlockId, [i32; 3], Option<usize>),
+    /// A sign was put down: the block as it stands (its state is the way it faces) and its cell, for its writing box.
+    SignPlaced(BlockId, [i32; 3]),
     /// A tool or bucket was used on a cell (see `Cmd::Use`): what it did, the cell that changed, and its bag slot.
     Used(UseKind, [i32; 3], Option<usize>),
+    /// A rest on a bed was asked for (`UseKind::Rest`): what the bed and the cells round it allow.
+    Rest(orvale_core::beds::Rest),
     /// Hinged shapes that started turning (a door swung): the picture of the turn, for the renderer to play.
     Swung(Vec<terrane_core::swing::Swing>),
+    /// A trapdoor was swung: whether it is now open, and its cell. The app plays the flap.
+    Flap(bool, [i32; 3]),
+    /// Flowing water just came down onto something: the cell it landed in and how far it fell, in blocks (a spill off
+    /// a one-block ledge is 1). The app plays a splash there.
+    Splash([i32; 3], u8),
     /// A save of the world failed. The changes stay in memory, and the next attempt writes them again.
     SaveFailed(String),
     /// A save that had failed has now written. The app says so once.
@@ -199,6 +235,7 @@ pub(crate) fn start_world(
     seed: u64,
     view: (i32, u8),
     leaf: u8,
+    plan: Option<Arc<terrane_core::plan::WorldPlan>>,
 ) -> (
     mpsc::Sender<Cmd>,
     mpsc::Receiver<Msg>,
@@ -224,7 +261,16 @@ pub(crate) fn start_world(
     let thread = std::thread::Builder::new()
         .name("world".into())
         .spawn(move || {
-            worker(seed, view, leaf, world_rx, world_tx, &feed, world_backlog);
+            worker(
+                seed,
+                view,
+                leaf,
+                plan,
+                world_rx,
+                world_tx,
+                &feed,
+                world_backlog,
+            );
             // The map saves its tiles on the way out; wait for it, so a quit that joins this thread finds them saved.
             let _ = feed.send(crate::map::Feed::Quit);
             let _ = map_thread.join();
@@ -258,6 +304,12 @@ struct StreamWindow {
     selects: u32,
 }
 
+/// Whether a teleport builds the horizon coarse first (the default). PC A/B 10 Dec: same settle and near-ground times,
+/// more horizon at 2 s. `TERRANE_TELEPORT_FILL=urgency` keeps the old order.
+fn teleport_fill() -> bool {
+    std::env::var("TERRANE_TELEPORT_FILL").as_deref() != Ok("urgency")
+}
+
 /// A camera step of this many blocks in one message is a teleport (see `teleported`).
 const TELEPORT_STEP: i32 = 96;
 
@@ -265,6 +317,7 @@ fn worker(
     seed: u64,
     mut view: (i32, u8),
     mut leaf: u8,
+    plan: Option<Arc<terrane_core::plan::WorldPlan>>,
     rx: mpsc::Receiver<Cmd>,
     tx: mpsc::Sender<Msg>,
     map: &mpsc::Sender<crate::map::Feed>,
@@ -281,6 +334,8 @@ fn worker(
     let terrain = std::env::var_os("TERRANE_TERRAIN_LAB").is_some();
     // The door lab (TERRANE_DOOR_LAB): all eight woods, a double door and an open door on a platform.
     let door_lab = std::env::var_os("TERRANE_DOOR_LAB").is_some();
+    // The bed lab (TERRANE_BED_LAB): all sixteen beds, a wall of every wool and a bed in a small room.
+    let bed_lab = std::env::var_os("TERRANE_BED_LAB").is_some();
     // The pane lab (TERRANE_PANE_LAB): a stack, a row and a pane against a wall of stone (`panes::lab_cells`).
     let pane_lab = std::env::var_os("TERRANE_PANE_LAB").is_some();
     // The log lab (TERRANE_LOG_LAB): every log in its three placements (`orvale_core::logs::lab_cells`).
@@ -289,10 +344,17 @@ fn worker(
     let stair_lab = std::env::var_os("TERRANE_STAIR_LAB").is_some();
     // The farm lab (TERRANE_FARM_LAB): wet and dry tilled rows beside a water channel (`orvale_core::farming::lab_cells`).
     let farm = std::env::var_os("TERRANE_FARM_LAB").is_some();
+    // The table lab (TERRANE_TABLE_LAB): a row of enchanting tables and one to walk up to (`enchant_table::lab_cells`).
+    let table_lab = std::env::var_os("TERRANE_TABLE_LAB").is_some();
+    // The container lab (TERRANE_CONTAINER_LAB): furnaces out and lit and a row of chests (`container_lab`).
+    let container_lab = std::env::var_os("TERRANE_CONTAINER_LAB").is_some();
     let store = if gallery
         || lab
         || carpentry
         || door_lab
+        || bed_lab
+        || table_lab
+        || container_lab
         || logs
         || farm
         || terrain
@@ -311,10 +373,13 @@ fn worker(
         );
     }
     let mut world = World::with_plan(
-        std::sync::Arc::new(terrane_core::plan::WorldPlan::with_spawn(
-            seed,
-            &orvale_core::village::SPAWN,
-        )),
+        // A seed switch hands over the plan the window already built; a first start builds its own here.
+        plan.unwrap_or_else(|| {
+            std::sync::Arc::new(terrane_core::plan::WorldPlan::with_spawn(
+                seed,
+                &orvale_core::village::SPAWN,
+            ))
+        }),
         budget.world_bytes,
         store,
     )
@@ -329,7 +394,7 @@ fn worker(
             orvale_core::carpentry::woods_source()
         ),
     ));
-    world.inner_leaves = leaf >= 3 && crate::mesh::legacy_layers();
+    world.inner_leaves = leaf >= 3;
     // Connected ground (terrane_core::blend), on by default; TERRANE_BLEND=0 turns it off.
     if crate::block_art::blend_enabled() {
         world.blend_rank = Some(std::sync::Arc::new(orvale_core::blocks::blend_ranks()));
@@ -373,6 +438,9 @@ fn worker(
         for ([x, y, z], id) in orvale_core::blocks::blend_lab_cells() {
             world.set_block(x, y, z, id);
         }
+        for ([x, y, z], id) in orvale_core::blocks::blend_audit_cells() {
+            world.set_block(x, y, z, id);
+        }
     }
     if terrain {
         for ([x, y, z], id) in orvale_core::block_art::terrain_lab_cells() {
@@ -390,8 +458,14 @@ fn worker(
         }
     }
     if carpentry {
-        let cells = if std::env::var("TERRANE_CARPENTRY_LAB").is_ok_and(|v| v == "stress") {
+        let mode = std::env::var("TERRANE_CARPENTRY_LAB").unwrap_or_default();
+        let cells = if mode == "stress" {
             orvale_core::carpentry::stress_cells()
+        } else if mode == "woods" {
+            orvale_core::carpentry::wood_showcase_cells(&[
+                ("maple_log", "maple_plank", "maple_leaf"),
+                ("cherry_log", "cherry_plank", "cherry_leaf"),
+            ])
         } else {
             orvale_core::carpentry::lab_cells()
         };
@@ -401,6 +475,21 @@ fn worker(
     }
     if door_lab {
         for ([x, y, z], id) in orvale_core::doors::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if bed_lab {
+        for ([x, y, z], id) in orvale_core::beds::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if table_lab {
+        for ([x, y, z], id) in orvale_core::enchant_table::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if container_lab {
+        for ([x, y, z], id) in orvale_core::container_lab::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -415,6 +504,7 @@ fn worker(
     let mut sent: HashSet<ChunkPos> = HashSet::new();
     let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
     let mut masks: HashMap<ChunkPos, [bool; 6]> = HashMap::new(); // faces each sent chunk was meshed with
+    let mut carded = crate::lazy_cards::Carded::default(); // finest chunks last built with leaf cards (`lazy_cards`)
     let mut queue: Vec<ChunkPos> = Vec::new();
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
@@ -431,6 +521,8 @@ fn worker(
     let mut sel_cam = [i32::MIN / 2; 3]; // the camera the current selection was made for
                                          // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
     let mut fluid = terrane_core::fluid::Fluid::new();
+    // When the next wave of flowing water is due (`fluid::STEP_SECS` after the last one began).
+    let mut fluid_at = Instant::now();
     // The world's clock for crops (game ticks since start). Checks run at each multiple of `SCAN_TICKS`, and
     // `grown_to` is the last one, so no period is counted twice and none is skipped.
     let clock = Instant::now();
@@ -452,8 +544,11 @@ fn worker(
     let mut inflight_pos: Vec<ChunkPos> = Vec::new();
     // A single camera step this long is a teleport, not flight: at 300 blocks/s and 25 fps a step is 12 blocks.
     let mut teleported = false;
-    // False until the first view is fully on screen. Then the build order is coarse-first beyond `NEAR_BLOCKS`, so a
-    // fast flight fills the horizon ahead; before it, every chunk builds nearest-first so a new world grows outwards.
+    let mut fill_after_jump = false; // after a teleport: build the horizon coarse first (`lod::teleport_order`)
+    let mut on_screen = false; // the last pass left nothing queued, in flight or stale
+    let mut holes: u32 = 0; // see `WorldStats::holes`
+                            // False until the first view is fully on screen. Then the build order is coarse-first beyond `NEAR_BLOCKS`, so a
+                            // fast flight fills the horizon ahead; before it, every chunk builds nearest-first so a new world grows outwards.
     let mut settled = false;
     let mut last_save = Instant::now();
     let mut last_stats = Instant::now();
@@ -465,7 +560,10 @@ fn worker(
     let mut reach = orvale_core::stats::Stat::Reach.base();
     let mut target: Option<Aimed> = None; // the block last reported to the UI
     let mut aim_moved = false; // the aim or the world changed, so the target must be found again
-                               // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
+    let mut feet: Option<[f32; 3]> = None; // where the feet are, from the last `Cmd::Feet`
+    let mut feet_blocks: Option<(BlockId, BlockId)> = None; // the blocks last reported for them
+    let mut cactus_touch = false; // whether the body was last reported against a cactus
+                                  // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
     let mut inflight: Option<mesher::Pending> = None;
     let mut last_pending: Option<f32> = None; // the last `Msg::Pending` sent
                                               // Cells held back from the mesh while a swing plays, and when each shows again (just before the swing ends, so the
@@ -475,11 +573,19 @@ fn worker(
         let first = if queue.is_empty()
             && !dirty
             && inflight.is_none()
-            && fluid.pending() == 0
+            && fluid.in_wave() == 0
             && wet_jobs.is_empty()
             && held.is_empty()
         {
-            match rx.recv_timeout(Duration::from_millis(100)) {
+            // Between two waves of flowing water, wake for the next one.
+            let wait = if fluid.pending() > 0 {
+                fluid_at
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(100))
+            } else {
+                Duration::from_millis(100)
+            };
+            match rx.recv_timeout(wait) {
                 Ok(c) => Some(c),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -494,16 +600,24 @@ fn worker(
         };
         let mut cmds: Vec<Cmd> = first.into_iter().collect();
         cmds.extend(rx.try_iter());
-        // Spend a slice of the flowing-water work. Each changed block re-meshes its chunks.
-        let fluid_changed = fluid.pending() > 0 && {
-            fluid.tick(&mut world, FLUID_BUDGET);
-            let changed = fluid.take_changed();
-            for &c in &changed {
-                remesh(&mut sent, c);
-                schedule_wetness(&mut world, &mut wet_jobs, c, clock);
-            }
-            !changed.is_empty()
+        // Spend a slice of the flowing-water work, a wave every `fluid::STEP_SECS`, so water creeps out a block at a
+        // time. Each changed block re-meshes its chunks; water that lands after a drop splashes.
+        if fluid.in_wave() == 0 && Instant::now() >= fluid_at && fluid.advance() {
+            fluid_at = Instant::now() + Duration::from_secs_f32(terrane_core::fluid::STEP_SECS);
+        }
+        let fluid_cells = if fluid.in_wave() > 0 {
+            fluid.step(&mut world, FLUID_BUDGET);
+            fluid.take_changed()
+        } else {
+            Vec::new()
         };
+        let fluid_changed = !fluid_cells.is_empty();
+        for &c in &fluid_cells {
+            schedule_wetness(&mut world, &mut wet_jobs, c, clock);
+            if let Some(fell) = landed_after_fall(&mut world, c) {
+                let _ = tx.send(Msg::Splash(c, fell));
+            }
+        }
         if fluid_changed {
             dirty = true;
         }
@@ -537,11 +651,25 @@ fn worker(
         // A command can change the world, and the batch in flight was prepared before it: send that batch first.
         if !cmds.is_empty() || fluid_changed {
             if let Some(cur) = inflight.take() {
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
+                if !send_batch(
+                    cur,
+                    &wanted,
+                    &mut sent,
+                    &mut masks,
+                    &mut carded,
+                    &tx,
+                    &backlog,
+                ) {
                     return;
                 }
                 inflight_pos.clear();
             }
+        }
+        // Only now mark the water's chunks for meshing: the batch just sent was meshed before this change, and sending
+        // it marks its chunks as sent. Marked before it, a chunk in that batch kept its old water for good (a poured
+        // source that never showed its flow).
+        for &c in &fluid_cells {
+            remesh(&mut sent, c);
         }
         for c in cmds {
             match c {
@@ -574,7 +702,7 @@ fn worker(
                 Cmd::Leaf(q) => {
                     // Every chunk is drawn again with the new leaf quality.
                     leaf = q;
-                    world.inner_leaves = q >= 3 && crate::mesh::legacy_layers();
+                    world.inner_leaves = q >= 3;
                     sent.clear();
                     masks.clear();
                     dirty = true;
@@ -609,6 +737,17 @@ fn worker(
                         }
                     }
                 }
+                Cmd::SetBlock { cell, busy } => {
+                    let here = world.get_block(cell[0], cell[1], cell[2]);
+                    if let Some(to) =
+                        orvale_core::containers::Kind::busy_block(here, busy).filter(|&t| t != here)
+                    {
+                        world.set_block(cell[0], cell[1], cell[2], to);
+                        remesh(&mut sent, cell);
+                        dirty = true;
+                        aim_moved = true;
+                    }
+                }
                 Cmd::Place {
                     eye,
                     dir,
@@ -621,6 +760,10 @@ fn worker(
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Placed(block, cell, slot));
+                        if orvale_core::signs::is_sign(block) {
+                            let at = world.get_block(cell[0], cell[1], cell[2]);
+                            let _ = tx.send(Msg::SignPlaced(at, cell));
+                        }
                     }
                 }
                 Cmd::Use {
@@ -629,6 +772,16 @@ fn worker(
                     kind,
                     slot,
                 } => {
+                    if kind == UseKind::Rest {
+                        let hit =
+                            ray::cast(&mut world, eye, dir, reach).filter(|h| h.normal != [0; 3]);
+                        if let Some(rest) =
+                            hit.and_then(|h| orvale_core::bed_edits::rest_at(&mut world, h.block))
+                        {
+                            let _ = tx.send(Msg::Rest(rest));
+                        }
+                        continue;
+                    }
                     fertilized += 1;
                     let uses = Uses {
                         tick: now_tick(clock),
@@ -651,6 +804,12 @@ fn worker(
                                 let _ = tx.send(Msg::Swung(swings));
                             }
                         }
+                        if kind == UseKind::Door {
+                            let id = world.get_block(cell[0], cell[1], cell[2]);
+                            if let Some((_, t)) = orvale_core::trapdoors::trapdoor_of(id) {
+                                let _ = tx.send(Msg::Flap(t.open, cell));
+                            }
+                        }
                         let _ = tx.send(Msg::Used(kind, cell, slot));
                     }
                 }
@@ -665,6 +824,33 @@ fn worker(
                     aim = a;
                     aim_moved = true;
                 }
+                Cmd::Feet(f) => feet = Some(f),
+                Cmd::Listen(eye) => {
+                    let found = orvale_core::sound::scan(|x, y, z| world.get_block(x, y, z), eye);
+                    if tx.send(Msg::Surround(found)).is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+        if let Some(f) = feet.take() {
+            let (x, z) = (f[0].floor() as i32, f[2].floor() as i32);
+            let now = (
+                world.get_block(x, (f[1] - 0.05).floor() as i32, z),
+                world.get_block(x, (f[1] + 0.05).floor() as i32, z),
+            );
+            if feet_blocks != Some(now) {
+                feet_blocks = Some(now);
+                if tx.send(Msg::Feet(now.0, now.1)).is_err() {
+                    return;
+                }
+            }
+            let touch = orvale_core::cactus::touching(f, &mut |x, y, z| world.get_block(x, y, z));
+            if touch != cactus_touch {
+                cactus_touch = touch;
+                if tx.send(Msg::Cactus(touch)).is_err() {
+                    return;
+                }
             }
         }
         if aim_moved {
@@ -674,10 +860,16 @@ fn worker(
                     block: cell,
                     id,
                     name: aim_name(id),
-                    swings: orvale_core::doors::is_door(id),
-                    other: orvale_core::doors::is_door(id)
-                        .then(|| orvale_core::door_edits::partner_of(&mut world, cell))
-                        .flatten(),
+                    swings: orvale_core::doors::is_door(id)
+                        || orvale_core::trapdoors::is_trapdoor(id),
+                    rests: orvale_core::beds::is_bed(id),
+                    other: if orvale_core::doors::is_door(id) {
+                        orvale_core::door_edits::partner_of(&mut world, cell)
+                    } else if orvale_core::beds::is_bed(id) {
+                        orvale_core::bed_edits::partner_of(&mut world, cell)
+                    } else {
+                        None
+                    },
                 })
             });
             if now != target {
@@ -709,6 +901,8 @@ fn worker(
                 ram: ram.read(),
                 chunks: world.loaded(),
                 caches: world.shared_for(&[]).gen().cache_counts(),
+                on_screen,
+                holes,
             };
             if tx.send(Msg::Stats(stats)).is_err() {
                 return;
@@ -765,8 +959,10 @@ fn worker(
                 }
             });
             if jumped {
+                fill_after_jump = teleport_fill();
                 for s in stale.drain(..) {
                     masks.remove(&s);
+                    carded.remove(&s);
                     let _ = tx.send(Msg::Drop(s));
                 }
                 if let Some((b, _)) = rings_due.take() {
@@ -778,10 +974,16 @@ fn worker(
             }
             // A chunk's side walls depend on whether its neighbours are drawn at the same level.
             // When a neighbour changes level, the chunk is meshed again with the new walls.
+            // Lazy cards: a finest chunk that crossed the card range since it was built is meshed again.
+            let eye = [cam[0] as f32, cam[1] as f32, cam[2] as f32];
+            let busy = !queue.is_empty();
+            let card_flip = |p: &ChunkPos| {
+                crate::lazy_cards::flips(&carded, p, crate::lazy_cards::box_dist2(p, eye), busy)
+            };
             let changed: Vec<ChunkPos> = sent
                 .iter()
                 .copied()
-                .filter(|p| masks.get(p) != Some(&lod::open_faces(&wanted, *p)))
+                .filter(|p| masks.get(p) != Some(&lod::open_faces(&wanted, *p)) || card_flip(p))
                 .collect();
             for p in changed {
                 sent.remove(&p);
@@ -794,7 +996,12 @@ fn worker(
                 .into_iter()
                 .filter(|p| !sent.contains(p))
                 .collect();
-            queue = if settled {
+            queue = if fill_after_jump {
+                let levels = view.1;
+                lod::teleport_order((cam[0], cam[1], cam[2]), pending, 64, |p| {
+                    ground_is_bare(p, &masks, levels)
+                })
+            } else if settled {
                 let levels = view.1;
                 lod::urgency_order((cam[0], cam[1], cam[2]), pending, |p| {
                     ground_is_bare(p, &masks, levels)
@@ -915,10 +1122,22 @@ fn worker(
             last_pending = Some(nearest);
             let _ = tx.send(Msg::Pending(nearest));
         }
-        let start = |world: &mut World, jobs| {
+        let eye = [cam[0] as f32, cam[1] as f32, cam[2] as f32];
+        let start = |world: &mut World, jobs: Vec<(ChunkPos, [bool; 6])>| {
+            let near: Vec<bool> = jobs
+                .iter()
+                .map(|(p, _)| {
+                    p.lod != 0
+                        || crate::lazy_cards::wants(
+                            carded.contains(p),
+                            crate::lazy_cards::box_dist2(p, eye),
+                        )
+                })
+                .collect();
             mesher::start(
                 world,
                 jobs,
+                near,
                 leaf,
                 threads,
                 &orvale_core::ground::PLANTS,
@@ -950,7 +1169,15 @@ fn worker(
                 win.prepare += t.elapsed().as_secs_f32();
                 crate::load_log::add(crate::load_log::Stage::Prepare, t.elapsed());
                 let t = Instant::now();
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
+                if !send_batch(
+                    cur,
+                    &wanted,
+                    &mut sent,
+                    &mut masks,
+                    &mut carded,
+                    &tx,
+                    &backlog,
+                ) {
                     return;
                 }
                 win.wait += t.elapsed().as_secs_f32();
@@ -959,7 +1186,15 @@ fn worker(
             }
             (Some(cur), true) => {
                 let t = Instant::now();
-                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx, &backlog) {
+                if !send_batch(
+                    cur,
+                    &wanted,
+                    &mut sent,
+                    &mut masks,
+                    &mut carded,
+                    &tx,
+                    &backlog,
+                ) {
                     return;
                 }
                 win.wait += t.elapsed().as_secs_f32();
@@ -1043,11 +1278,21 @@ fn worker(
                 }
             });
             for s in dropped {
+                if opens_hole(s, &masks, &wanted, view.1) {
+                    holes += 1;
+                    if stream_log {
+                        eprintln!("stream: hole opened by dropping {s:?}");
+                    }
+                }
                 masks.remove(&s);
+                carded.remove(&s);
                 let _ = tx.send(Msg::Drop(s));
             }
         }
-        let on_screen = queue.is_empty() && inflight.is_none() && stale.is_empty() && !dirty;
+        on_screen = queue.is_empty() && inflight.is_none() && stale.is_empty() && !dirty;
+        if on_screen {
+            fill_after_jump = false;
+        }
         if on_screen {
             settled = true;
         }
@@ -1067,6 +1312,7 @@ fn send_batch(
     wanted: &HashSet<ChunkPos>,
     sent: &mut HashSet<ChunkPos>,
     masks: &mut HashMap<ChunkPos, [bool; 6]>,
+    carded: &mut crate::lazy_cards::Carded,
     tx: &mpsc::Sender<Msg>,
     backlog: &AtomicUsize,
 ) -> bool {
@@ -1079,6 +1325,7 @@ fn send_batch(
         }
         sent.insert(built.pos);
         masks.insert(built.pos, built.open);
+        carded.set(built.pos, built.near, built.leafy);
         // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
         if let Some(bits) = built.bits {
             backlog.fetch_add(1, Ordering::Relaxed);
@@ -1174,10 +1421,20 @@ fn break_block(
     }
     let [x, y, z] = hit.block;
     let was = world.get_block(x, y, z);
-    // A door takes its other half with it, and drops once.
-    let other = orvale_core::doors::is_door(was)
-        .then(|| orvale_core::door_edits::partner_of(world, hit.block))
-        .flatten();
+    // A carpet of several layers loses one and drops one; a single layer breaks as usual below.
+    if let Some((left, drop)) = orvale_core::carpets::peel(was) {
+        world.set_block(x, y, z, left);
+        remesh(sent, hit.block);
+        return Some((drop, hit.block));
+    }
+    // A door or a bed takes its other half with it, and drops once.
+    let other = if orvale_core::doors::is_door(was) {
+        orvale_core::door_edits::partner_of(world, hit.block)
+    } else if orvale_core::beds::is_bed(was) {
+        orvale_core::bed_edits::partner_of(world, hit.block)
+    } else {
+        None
+    };
     world.set_block(x, y, z, AIR);
     remesh(sent, hit.block);
     if let Some(o) = other {
@@ -1228,6 +1485,12 @@ fn place_block(
     reach: f32,
 ) -> Option<[i32; 3]> {
     let hit = edit_hit(world, eye, dir, reach)?;
+    // A carpet (petals, leaf litter) placed on a carpet of its kind adds a layer to that cell instead.
+    if let Some(thicker) = orvale_core::carpets::thicken(hit.id, block) {
+        world.set_block(hit.block[0], hit.block[1], hit.block[2], thicker);
+        remesh(sent, hit.block);
+        return Some(hit.block);
+    }
     let cell = hit.cell_in_front()?;
     // A door is two cells tall: its bottom half goes in front of the face, and a hinge side and facing come from the aim.
     if orvale_core::doors::is_door(block) {
@@ -1240,6 +1503,53 @@ fn place_block(
             block,
             dir,
             at,
+        );
+    }
+    // A cactus needs open air on all four sides: no block and no other cactus beside it.
+    if orvale_core::cactus::is_cactus(block) {
+        if cell[1] < 1
+            || overlaps_player(cell, eye)
+            || !may_place(world, cell, block)
+            || !orvale_core::cactus::may_stand(cell, &mut |x, y, z| world.get_block(x, y, z))
+        {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], block);
+        remesh(sent, cell);
+        return Some(cell);
+    }
+    // A sign goes on a wall or on the ground, its writing toward the player.
+    if let Some((wood, _)) = orvale_core::signs::sign_of(block) {
+        let s = orvale_core::signs::place_from_aim(hit.normal, dir)?;
+        let placed = orvale_core::signs::sign_id(wood, s.index());
+        if cell[1] < 1 || !may_place(world, cell, placed) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
+    }
+    // A trapdoor takes the half and hinge side the aim asks for.
+    if let Some((wood, _)) = orvale_core::trapdoors::trapdoor_of(block) {
+        let at_y = eye[1] + dir[1] * hit.distance - hit.block[1] as f32;
+        let t = orvale_core::trapdoors::place_from_aim(hit.normal, at_y, dir);
+        let placed = orvale_core::trapdoors::trapdoor_id(wood, t.index());
+        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
+    }
+    // A bed is two cells long: its foot goes in front of the face, its head one cell further the way the player looks.
+    if orvale_core::beds::is_bed(block) {
+        return orvale_core::bed_edits::place(
+            world,
+            &mut |c| remesh(sent, c),
+            cell,
+            block,
+            dir,
+            &|c| overlaps_player(c, eye),
         );
     }
     // A slab goes in as the half the aim asks for, or joins a slab of its kind into the whole block.
@@ -1255,6 +1565,31 @@ fn place_block(
             return None;
         }
         world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
+    }
+    // An anvil stands in any open cell and turns its long side across the player's view.
+    if orvale_core::models::is_anvil(block) {
+        let placed = orvale_core::models::anvil_for_look(dir);
+        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
+    }
+    // The enchanting table and the chest stand in any open cell, like the anvil.
+    if orvale_core::models::is_table(block) || orvale_core::models::is_chest(block) {
+        // A chest turns its clasp toward the player.
+        let block = if orvale_core::models::is_chest(block) {
+            orvale_core::models::chest_for_look(dir)
+        } else {
+            block
+        };
+        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, block) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], block);
         remesh(sent, cell);
         return Some(cell);
     }
@@ -1373,9 +1708,18 @@ fn use_on(
             }
             None
         }
+        // A rest is answered in the command loop (`Msg::Rest`): it changes no block.
+        UseKind::Rest => None,
         UseKind::Door => {
             let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3]);
             let cell = match hit {
+                // A trapdoor swings by swapping to its other state, at once.
+                Some(h) if orvale_core::trapdoors::is_trapdoor(h.id) => {
+                    let to = orvale_core::trapdoors::toggled(h.id)?;
+                    world.set_block(h.block[0], h.block[1], h.block[2], to);
+                    remesh(sent, h.block);
+                    return Some(h.block);
+                }
                 Some(h) if orvale_core::doors::is_door(h.id) => h.block,
                 // The gap between an open double door's leaves is a hit area of its own.
                 other => orvale_core::door_edits::seam_hit(
@@ -1396,6 +1740,27 @@ fn use_on(
             reach,
         ),
     }
+}
+
+/// Whether flowing water that just changed at `c` came down onto something: `c` is a falling cell (amount 8 with
+/// water over it) that rests on ground or still water, and how many blocks of falling water stand over it (at least 1,
+/// at most 32). None when it is not a landing.
+fn landed_after_fall(world: &mut World, c: [i32; 3]) -> Option<u8> {
+    use terrane_core::block::{flow_amount, is_flow, is_water, FLOW_LEVELS};
+    let b = world.get_block(c[0], c[1], c[2]);
+    if flow_amount(b) != Some(FLOW_LEVELS) || !is_water(world.get_block(c[0], c[1] + 1, c[2])) {
+        return None;
+    }
+    let below = world.get_block(c[0], c[1] - 1, c[2]);
+    if below == AIR || is_flow(below) {
+        return None;
+    }
+    // The flowing cells over it: a spill off a one-block ledge has one, the cell it spilled from.
+    let mut fell = 0u8;
+    while fell < 32 && is_flow(world.get_block(c[0], c[1] + 1 + fell as i32, c[2])) {
+        fell += 1;
+    }
+    Some(fell.max(1))
 }
 
 /// The clock a use or a growth check reads: game ticks (20 a second) since the world started.
@@ -1759,6 +2124,45 @@ fn ground_is_bare(p: ChunkPos, masks: &HashMap<ChunkPos, [bool; 6]>, levels: u8)
     })
 }
 
+/// True when dropping `s` leaves wanted ground that nothing else draws: at some sample point of `s` (its centre and its
+/// eight corners, each pulled in by one block), a chunk of the selection holds that point and no other sent chunk
+/// (`masks`, any level up to `levels`) does. A drop of ground that left the view is not a hole. Testing only the centre
+/// missed a drop that left one corner bare (audit 11 Dec, `AUDIT_CHUNKS_2026-12-11.md` #5). The scripted check
+/// `expect holes` reads the running count.
+fn opens_hole(
+    s: ChunkPos,
+    masks: &HashMap<ChunkPos, [bool; 6]>,
+    wanted: &HashSet<ChunkPos>,
+    levels: u8,
+) -> bool {
+    let (ox, oy, oz) = s.origin();
+    let size = terrane_core::CS as i32 * s.cell();
+    let h = size / 2;
+    let lo = 1;
+    let hi = size - 2;
+    let mut points = vec![[ox + h, oy + h, oz + h]];
+    for dx in [lo, hi] {
+        for dy in [lo, hi] {
+            for dz in [lo, hi] {
+                points.push([ox + dx, oy + dy, oz + dz]);
+            }
+        }
+    }
+    points.iter().any(|c| {
+        let at = |l: u8| {
+            let n = (terrane_core::CS as i32) << l;
+            ChunkPos::new(
+                l,
+                c[0].div_euclid(n),
+                c[1].div_euclid(n),
+                c[2].div_euclid(n),
+            )
+        };
+        let wanted_here = (0..levels).any(|l| wanted.contains(&at(l)));
+        wanted_here && !(0..levels).any(|l| at(l) != s && masks.contains_key(&at(l)))
+    })
+}
+
 /// True when the chunks `a` and `b` cover some of the same ground (the box test `covered` replaces for a short list).
 fn covers_ground(a: &ChunkPos, b: &ChunkPos) -> bool {
     let (ax, ay, az) = a.origin();
@@ -1787,6 +2191,30 @@ mod tests {
         let (bx, by, bz) = b.origin();
         let t = CS as i32 * b.cell();
         ax < bx + t && bx < ax + s && ay < by + t && by < ay + s && az < bz + t && bz < az + s
+    }
+
+    #[test]
+    fn a_drop_that_bares_one_corner_is_a_hole() {
+        // A level 1 chunk is dropped. Seven of the eight level 0 chunks inside it are on screen; the eighth, at the
+        // low corner, is wanted but not yet sent. The centre (in chunk 1, 1, 1) is covered, so only a corner sees it.
+        let s = ChunkPos::new(1, 0, 0, 0);
+        let mut masks: HashMap<ChunkPos, [bool; 6]> = HashMap::new();
+        let mut wanted: HashSet<ChunkPos> = HashSet::new();
+        for x in 0..2 {
+            for y in 0..2 {
+                for z in 0..2 {
+                    let p = ChunkPos::new(0, x, y, z);
+                    wanted.insert(p);
+                    if (x, y, z) != (0, 0, 0) {
+                        masks.insert(p, [false; 6]);
+                    }
+                }
+            }
+        }
+        masks.insert(s, [false; 6]);
+        assert!(opens_hole(s, &masks, &wanted, 2));
+        masks.insert(ChunkPos::new(0, 0, 0, 0), [false; 6]);
+        assert!(!opens_hole(s, &masks, &wanted, 2));
     }
 
     #[test]
@@ -2089,6 +2517,43 @@ mod edit_tests {
         );
         assert_eq!(placed, None);
         assert_eq!(world.get_block(x, 253, z), AIR, "nothing was put down");
+    }
+
+    #[test]
+    fn a_bed_is_placed_as_two_cells_and_breaks_as_one() {
+        let (x, z) = (7, 7);
+        let mut world = lantern_scene(x, z);
+        for dx in -3..=3 {
+            for dz in -3..=3 {
+                world.set_block(x + dx, 250, z + dz, Block::Stone as BlockId);
+            }
+        }
+        let mut sent = HashSet::new();
+        let bed = orvale_core::beds::base_of(5);
+        // Two blocks south of the aimed floor cell, looking north and down at it.
+        let eye = [x as f32 + 0.5, 252.62, z as f32 + 2.6];
+        let dir = {
+            let (dy, dz) = (-1.12f32, -2.1f32);
+            let l = (dy * dy + dz * dz).sqrt();
+            [0.0, dy / l, dz / l]
+        };
+        let foot = place_block(&mut world, &mut sent, eye, dir, bed, reach()).expect("bed placed");
+        assert_eq!(foot, [x, 251, z - 1]);
+        let z = z - 1;
+        let head = world.get_block(x, 251, z - 1);
+        assert_eq!(
+            orvale_core::beds::bed_of(head).map(|(c, b)| (c, b.head)),
+            Some((5, true)),
+            "the head lies north of the foot"
+        );
+        // Break the head: the foot goes too, and the drop is the bed item.
+        let at_head = [x as f32 + 0.5, 252.62, z as f32 - 1.0 + 1.4];
+        let down = [0.0, -0.85f32, -0.53];
+        let (id, _) =
+            break_block(&mut world, &mut sent, at_head, down, None, reach()).expect("broken");
+        assert_eq!(id, bed);
+        assert_eq!(world.get_block(x, 251, z), AIR);
+        assert_eq!(world.get_block(x, 251, z - 1), AIR);
     }
 
     #[test]

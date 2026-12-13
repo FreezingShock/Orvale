@@ -2,6 +2,7 @@
 //! (Graphics and Controls), the seed prompt, and a gallery of every control state for captures.
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
 mod book;
+mod container;
 mod creative;
 mod credits;
 mod gallery;
@@ -12,6 +13,7 @@ mod pause;
 pub mod recipe_hits;
 pub mod search;
 mod splash;
+mod station;
 mod title;
 mod versions;
 
@@ -53,6 +55,7 @@ pub enum Page {
 pub enum Tab {
     #[default]
     Graphics,
+    Performance,
     Sound,
     Controls,
     Interface,
@@ -93,6 +96,10 @@ pub struct Menu {
     pub focus: Option<(String, f64)>,
     /// A search hit that belongs to another menu (a recipe, a Hearthbook page): the menu that owns it takes it from here.
     pub pending_jump: Option<search::Hit>,
+    /// Options was opened from the Hearthbook: Back and Esc go back to the Hearthbook, not to the pause page.
+    pub from_book: bool,
+    /// Set when Options leaves to the Hearthbook; the frame turns it into `Act::OpenBook`.
+    want_book: bool,
     /// Seconds since the title screen came up. It drives the title's opening animation; the app sets it
     /// each frame (real time in the game, a fixed time in captures).
     pub intro: f32,
@@ -165,6 +172,7 @@ impl Menu {
         // The next open fades in from nothing, rather than resuming a page that was leaving.
         self.morph = morph::Morph::default();
         self.morph_last = None;
+        self.from_book = false;
     }
 
     /// Esc inside the menus: step back a page, or close them from the pause page.
@@ -181,6 +189,9 @@ impl Menu {
                 // Esc clears the search first, then leaves.
                 if self.search.active() {
                     self.search.clear();
+                } else if self.from_book {
+                    // The next menu frame turns this into `Act::OpenBook`, which closes the menus and opens the book.
+                    self.want_book = true;
                 } else {
                     self.go(self.back);
                 }
@@ -337,6 +348,7 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "versions" | "updates" => Some((Page::Updates, Tab::Graphics)),
         "season" => Some((Page::Season, Tab::Graphics)),
         "options" => Some((Page::Options, Tab::Graphics)),
+        "options_performance" | "options_perf" => Some((Page::Options, Tab::Performance)),
         "options_sound" => Some((Page::Options, Tab::Sound)),
         "options_controls" | "options_keys" => Some((Page::Options, Tab::Controls)),
         "options_interface" => Some((Page::Options, Tab::Interface)),
@@ -376,8 +388,12 @@ pub struct Builtin {
     menu: Menu,
     /// The biome entry card: the rules and the card on screen (see `biome_card.rs`).
     biome: crate::biome_card::BiomeCard,
+    /// The info sidebar under the minimap (see `info_side.rs`).
+    info_side: crate::info_side::InfoSide,
     /// The collection unlock card (see `tier_card.rs`).
     tier: crate::tier_card::TierCard,
+    /// The block info panel at the top middle (see `block_info.rs`).
+    block_info: crate::block_info::BlockInfo,
     /// The Pack's book (M). The window draws the HUD through a shared reference, so the book sits in a cell.
     book: std::cell::RefCell<book::Book>,
     /// The items the options search can name, for its recipe hits.
@@ -405,7 +421,9 @@ impl Builtin {
         Builtin {
             menu,
             biome: Default::default(),
+            info_side: Default::default(),
             tier: Default::default(),
+            block_info: Default::default(),
             book: Default::default(),
             recipe_items,
         }
@@ -457,8 +475,42 @@ impl terrane_app::game::Game for Builtin {
             .go(book::BookPage::Category(Tile::Collections, Cat::Mining));
     }
 
+    fn info_side_ui(
+        &self,
+        ctx: &Context,
+        profile: &Self::Profile,
+        sky: &terrane_app::game::HudFeed,
+        column: egui::Rect,
+        now: f32,
+    ) {
+        self.info_side.ui(ctx, profile, sky, column, now);
+    }
+
+    fn info_side_preset(&mut self, name: &str) {
+        self.info_side.preset(name);
+    }
+
     fn biome_card_ui(&self, ctx: &Context, now: f32) {
         self.biome.ui(ctx, now);
+    }
+
+    fn block_aimed(
+        &mut self,
+        block: Option<(terrane_core::block::BlockId, &'static str)>,
+        held: (terrane_core::registry::Tool, u8),
+        now: f32,
+    ) {
+        self.block_info.aimed(block, held, now);
+    }
+
+    fn block_info_preset(&mut self, name: &str, now: f32) {
+        self.block_info.preset(name, now);
+    }
+
+    fn block_info_ui(&self, ctx: &Context, now: f32) {
+        let biome = self.biome.alpha(now);
+        let covered = self.tier.answerable(now);
+        self.block_info.ui(ctx, now, biome, covered);
     }
 
     fn menu_open(&self) -> bool {
@@ -486,7 +538,14 @@ impl terrane_app::game::Game for Builtin {
         hud: &mut terrane_app::hud::Hud,
         profile: &mut Self::Profile,
     ) {
-        creative::show(ctx, frame, hud, profile);
+        // The creative face's well is shared with a block's menu (the anvil, the enchanting table).
+        if hud.station_shown && hud.container_at.is_some() {
+            container::show(ctx, frame, hud, profile);
+        } else if hud.station_shown {
+            station::show(ctx, frame, hud, profile);
+        } else {
+            creative::show(ctx, frame, hud, profile);
+        }
     }
 
     fn book_back(&self) -> bool {
@@ -498,8 +557,10 @@ impl terrane_app::game::Game for Builtin {
     }
 
     fn open_options(&mut self) {
-        self.menu.open(Page::Pause);
-        self.menu.options(Page::Pause);
+        // From the Hearthbook: straight to Options, with no pause page flashing in first, and Back returns to the book.
+        self.menu.open(Page::Options);
+        self.menu.back = Page::Pause;
+        self.menu.from_book = true;
     }
 
     fn open_pause(&mut self) {
@@ -575,6 +636,9 @@ impl terrane_app::game::Game for Builtin {
             self.book.get_mut().land_on(item);
             acts.push(Act::OpenBook);
         }
+        if std::mem::take(&mut self.menu.want_book) {
+            acts.push(Act::OpenBook);
+        }
         acts
     }
 
@@ -621,7 +685,15 @@ impl terrane_app::game::Game for Builtin {
             Some(preset) => {
                 self.menu.open(preset.page);
                 // A `hover` preset holds the Options button in its hover pose (see `Menu::hover_button`).
-                self.menu.hover_button = name.split('+').any(|s| s == "hover").then_some("Options");
+                self.menu.hover_button = if name.split('+').any(|s| s == "hover") {
+                    Some(if name.starts_with("pause") {
+                        "Updates"
+                    } else {
+                        "Options"
+                    })
+                } else {
+                    None
+                };
                 self.menu.tab = preset.tab;
                 self.menu.tab_reveal.pose(1.0);
                 // `find_<words>` types into the options search and `jump_<label>` lights a row, with `_` for a space,

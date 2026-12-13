@@ -22,6 +22,10 @@ pub const PAGE_VERTICES: u32 = 1 << 21;
 pub const PAGE_SLOTS: u32 = 4096;
 /// Record kinds: opaque geometry (drawn with the world pipeline) and leaves (the leaf pipeline).
 /// Kind k of a page uses record and argument indices `k * PAGE_SLOTS ..`.
+/// Instance bit 20: the draw is an indexed leaf part (four vertices a quad). Read by `vs_main`.
+pub const INDEXED_BIT: u32 = 1 << 20;
+/// Seconds of pool time an empty page waits before `trim` gives its buffers back.
+const TRIM_AFTER: f32 = 20.0;
 pub const OPAQUE: usize = 0;
 pub const LEAVES: usize = 1;
 
@@ -37,7 +41,10 @@ pub struct Record {
     pub count: u32,
     /// Level of detail. The culler passes it as the draw's instance, which the shaders read for the crossfade.
     pub lod: u32,
-    pub _pad: [u32; 3],
+    /// Vertex counts drawn far from the eye and in the card band (leaf records; equal to `count` otherwise).
+    pub far: u32,
+    pub mid: u32,
+    pub _pad: u32,
 }
 
 /// Where a chunk's vertices split, as the mesher reports them: `[0, solid)` opaque, `[solid, total)` leaves.
@@ -47,6 +54,10 @@ pub struct Ranges {
     pub solid: u32,
     pub shadow: u32,
     pub total: u32,
+    /// Leaf-range trim (mesh.rs `expand`): `[solid, far)` is drawn at any distance, `[far, mid)` (the cards) only
+    /// within `CARD_RANGE` of the eye, `[mid, total)` (the inner planes) only within `INNER_RANGE`. See gpu_cull.wgsl.
+    pub far: u32,
+    pub mid: u32,
 }
 
 /// Free ranges of one page, sorted by start. First fit, with neighbours joined on free.
@@ -94,6 +105,27 @@ impl RangeAlloc {
 
     pub fn reset(&mut self) {
         self.free = vec![(0, self.capacity)];
+    }
+
+    /// True when the page holds no chunk at all (and has not been retired).
+    pub fn is_empty(&self) -> bool {
+        self.capacity > 0 && self.free == [(0, self.capacity)]
+    }
+
+    /// True for a page whose big buffers were given back (see `Pool::trim`).
+    pub fn is_retired(&self) -> bool {
+        self.capacity == 0
+    }
+
+    /// Takes the whole page out of use: nothing fits any more.
+    fn retire(&mut self) {
+        self.capacity = 0;
+        self.free.clear();
+    }
+
+    /// Units taken by chunks (0 for a retired page).
+    pub fn used(&self) -> u32 {
+        self.capacity - self.free.iter().map(|&(_, l)| l).sum::<u32>()
     }
 
     /// Units not taken by any range.
@@ -193,13 +225,15 @@ pub struct Page {
     pub args: wgpu::Buffer,
     /// Per kind, the draw position of each slot (see `draw_rank`), read by the culling pass.
     pub order: wgpu::Buffer,
-    /// Connected-ground fringe table: three u32 per 6 vertices (quad k of a chunk sits at vertex 6k of its span). Word
-    /// 3k is the mask and U-axis spill word, 3k+1 the grass tint, 3k+2 the V-axis spill word (mesh.rs `expand`). Only
-    /// written when `TERRANE_BLEND=1`; otherwise it is twelve bytes and unused. Bound as group 2 for the chunk draws.
+    /// Connected-ground fringe table: four u32 per 6 vertices (quad k of a chunk sits at vertex 6k of its span). Word
+    /// 4k is the mask and U-axis spill word, 4k+1 its grass tint, 4k+2 the V-axis spill word, 4k+3 its grass tint
+    /// (mesh.rs `expand`). Only written when `TERRANE_BLEND=1`; otherwise it is sixteen bytes and unused. Bound as group 2 for the chunk draws.
     pub fringe: wgpu::Buffer,
     pub fringe_bind: wgpu::BindGroup,
     ranges: RangeAlloc,
     slots: [SlotAlloc; 2],
+    /// Pool clock time since which no chunk lived in this page (`Pool::trim`).
+    empty_since: Option<f32>,
 }
 
 impl Page {
@@ -234,8 +268,10 @@ impl Page {
         let fringe_slots = if blend { vertices as u64 / 6 } else { 1 };
         let fringe = buffer(
             "chunk fringe",
-            fringe_slots * 12,
-            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            fringe_slots * 16,
+            wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
         );
         let fringe_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("chunk fringe"),
@@ -252,12 +288,20 @@ impl Page {
             vertices: buffer(
                 "chunk pool",
                 vertices as u64 * VERTEX_BYTES,
-                wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                wgpu::BufferUsages::VERTEX
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
             ),
             records: buffer("chunk records", records * RECORD_BYTES, storage),
-            args: buffer("chunk args", records * 16, indirect),
+            // The leaf half holds 5-word indexed draws when the leaf part is indexed (leaf_index.rs).
+            args: buffer(
+                "chunk args",
+                PAGE_SLOTS as u64 * (16 + if crate::leaf_index::enabled() { 20 } else { 16 }),
+                indirect,
+            ),
             ranges: RangeAlloc::new(vertices),
             slots: [SlotAlloc::new(PAGE_SLOTS), SlotAlloc::new(PAGE_SLOTS)],
+            empty_since: None,
         }
     }
 
@@ -280,6 +324,224 @@ impl RangeAlloc {
     }
 }
 
+/// The culler record of one part (`kind`) of a chunk placed at vertex `first` of its page, with `pad` vertices
+/// skipped before an indexed leaf part. Shared by `insert` and the compaction step.
+#[allow(clippy::too_many_arguments)]
+fn make_record(
+    pos: ChunkPos,
+    ranges: &Ranges,
+    indexed: bool,
+    kind: usize,
+    first: u32,
+    pad: u32,
+    hidden: bool,
+    rise: u32,
+    glow: u32,
+) -> Record {
+    let (ox, oy, oz) = pos.origin();
+    let size = (CS as i32 * pos.cell()) as f32;
+    let min = [ox as f32, oy as f32, oz as f32];
+    let max = [min[0] + size, min[1] + size, min[2] + size];
+    // Indexed leaf parts start after the alignment pad and draw with the index bit. With the toggle on, a leaf part
+    // the mesher could not compact is not culled on the GPU: `draw_plain_leaves` draws it.
+    let leaf_ix = kind == LEAVES && crate::leaf_index::enabled();
+    let (part_first, count) = if kind == OPAQUE {
+        (first, ranges.solid)
+    } else {
+        let f = first + ranges.solid;
+        (
+            if leaf_ix && indexed { f + pad } else { f },
+            ranges.total - ranges.solid,
+        )
+    };
+    let count = if leaf_ix && !indexed { 0 } else { count };
+    Record {
+        min,
+        first: part_first,
+        max,
+        count: if hidden { 0 } else { count },
+        lod: instance_code(pos.lod as u32, rise, glow)
+            | if kind == LEAVES && indexed {
+                INDEXED_BIT
+            } else {
+                0
+            },
+        far: if kind == LEAVES {
+            ranges.far - ranges.solid
+        } else {
+            count
+        },
+        mid: if kind == LEAVES {
+            ranges.mid - ranges.solid
+        } else {
+            count
+        },
+        _pad: 0,
+    }
+}
+
+/// Seconds of pool time between compaction steps, chunks moved per step, and the used share below which a page
+/// is emptied into the others.
+const COMPACT_EVERY: f32 = 0.5;
+const COMPACT_MOVES: usize = 24;
+const COMPACT_BELOW: f64 = 0.5;
+
+fn compact_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_POOL_COMPACT").as_deref() != Ok("0"))
+}
+
+impl Pool {
+    /// Once per frame. `TERRANE_POOL_COMPACT=0` turns it off. A page after the first that is under half used is
+    /// emptied into fuller pages, a few chunks at a time with GPU buffer copies, so that `trim` can give the page
+    /// back. Fragmentation otherwise keeps every page half alive after a long flight (audit 12 Dec: 2.5 GB of pages
+    /// for 0.3 to 0.6 GB of chunks). The picture does not change: a chunk keeps its vertices and its record values,
+    /// only its place in the buffers moves. Chunks still revealing stay where they are.
+    pub fn maintain(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if !compact_on() || self.clock - self.last_compact < COMPACT_EVERY {
+            return;
+        }
+        self.last_compact = self.clock;
+        // The sparse pages, emptiest first. A page whose chunks cannot move now (still revealing, or no free range
+        // big enough elsewhere) is skipped for the next one, so one stuck page does not stall the rest.
+        let share = |p: &Page| p.ranges.used() as f64 / p.ranges.capacity.max(1) as f64;
+        let mut sparse: Vec<usize> = (1..self.pages.len())
+            .filter(|&i| {
+                let p = &self.pages[i];
+                !p.ranges.is_retired() && !p.ranges.is_empty() && share(p) < COMPACT_BELOW
+            })
+            .collect();
+        sparse.sort_by(|&a, &b| share(&self.pages[a]).total_cmp(&share(&self.pages[b])));
+        for src in sparse.into_iter().take(4) {
+            if self.compact_page(device, queue, src) > 0 {
+                break;
+            }
+        }
+    }
+
+    /// Moves up to `COMPACT_MOVES` chunks out of page `src` into fuller pages. Returns how many moved.
+    fn compact_page(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, src: usize) -> u64 {
+        let src_used = self.pages[src].ranges.used();
+        let movable: Vec<ChunkPos> = self
+            .chunks
+            .values()
+            .filter(|e| e.page == src && e.released && !e.hidden && e.rise == 0 && e.glow == 0)
+            .map(|e| e.pos)
+            .take(COMPACT_MOVES)
+            .collect();
+        if movable.is_empty() {
+            return 0;
+        }
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("pool compact"),
+        });
+        let mut moved = 0u64;
+        for pos in movable {
+            let (span, opaque, leaves) = {
+                let e = &self.chunks[&pos];
+                (e.span, e.slots[OPAQUE].is_some(), e.slots[LEAVES].is_some())
+            };
+            // First page (lowest index) that is at least as full as the source and has room.
+            let Some(dst) = (0..self.pages.len()).find(|&i| {
+                i != src
+                    && !self.pages[i].ranges.is_retired()
+                    && self.pages[i].ranges.used() >= src_used
+                    && self.pages[i].fits(span, opaque, leaves)
+            }) else {
+                continue;
+            };
+            let Some(first) = self.pages[dst].ranges.alloc(span) else {
+                continue;
+            };
+            let e = self.chunks.get_mut(&pos).unwrap();
+            let (old_first, old_pad) = (e.first, e.pad);
+            let new_pad = if e.indexed {
+                (first + e.ranges.solid).next_multiple_of(4) - (first + e.ranges.solid)
+            } else {
+                0
+            };
+            let (a, b) = if src < dst {
+                let (l, r) = self.pages.split_at_mut(dst);
+                (&mut l[src], &mut r[0])
+            } else {
+                let (l, r) = self.pages.split_at_mut(src);
+                (&mut r[0], &mut l[dst])
+            };
+            // Vertices: a plain chunk in one copy, an indexed one as its opaque part and its leaf part.
+            let vb = VERTEX_BYTES;
+            if e.indexed {
+                let solid = e.ranges.solid;
+                if solid > 0 {
+                    enc.copy_buffer_to_buffer(
+                        &a.vertices,
+                        old_first as u64 * vb,
+                        &b.vertices,
+                        first as u64 * vb,
+                        solid as u64 * vb,
+                    );
+                }
+                let len = span - solid - 2;
+                enc.copy_buffer_to_buffer(
+                    &a.vertices,
+                    (old_first + solid + old_pad) as u64 * vb,
+                    &b.vertices,
+                    (first + solid + new_pad) as u64 * vb,
+                    len as u64 * vb,
+                );
+            } else {
+                enc.copy_buffer_to_buffer(
+                    &a.vertices,
+                    old_first as u64 * vb,
+                    &b.vertices,
+                    first as u64 * vb,
+                    span as u64 * vb,
+                );
+            }
+            if self.blend {
+                enc.copy_buffer_to_buffer(
+                    &a.fringe,
+                    (old_first / 6) as u64 * 16,
+                    &b.fringe,
+                    (first / 6) as u64 * 16,
+                    (span / 6) as u64 * 16,
+                );
+            }
+            // Records: new slots on the new page, the old ones cleared.
+            let mut slots = [None, None];
+            for kind in [OPAQUE, LEAVES] {
+                let Some(old) = e.slots[kind] else { continue };
+                let slot = b.slots[kind].alloc().expect("room checked");
+                slots[kind] = Some(slot);
+                let rec = make_record(pos, &e.ranges, e.indexed, kind, first, new_pad, false, 0, 0);
+                let index = kind as u64 * PAGE_SLOTS as u64 + slot as u64;
+                queue.write_buffer(&b.records, index * RECORD_BYTES, bytemuck::bytes_of(&rec));
+                a.slots[kind].release(old);
+                let oi = kind as u64 * PAGE_SLOTS as u64 + old as u64;
+                queue.write_buffer(
+                    &a.records,
+                    oi * RECORD_BYTES,
+                    bytemuck::bytes_of(&Record::default()),
+                );
+            }
+            a.ranges.free(old_first, span);
+            e.page = dst;
+            e.first = first;
+            e.pad = new_pad;
+            e.slots = slots;
+            moved += 1;
+        }
+        // The copies must reach the queue before any later write into the freed ranges.
+        queue.submit([enc.finish()]);
+        if moved > 0 {
+            self.compacted += moved;
+            log_mark(&format!(
+                "pool compact: moved {moved} chunks out of page {src}"
+            ));
+        }
+        moved
+    }
+}
+
 /// Where a chunk lives in the pool.
 pub struct Entry {
     pub pos: ChunkPos,
@@ -287,6 +549,10 @@ pub struct Entry {
     pub first: u32,
     /// Vertices taken from the page: `ranges.total` rounded up to whole quads.
     pub span: u32,
+    /// The leaf part is stored four vertices a quad and drawn with the shared index buffer (leaf_index.rs).
+    pub indexed: bool,
+    /// Vertices skipped between the opaque and the indexed leaf part (0 to 2), for 4-vertex alignment.
+    pub pad: u32,
     pub ranges: Ranges,
     /// World positions of the chunk's lanterns (finest level only). The frame picks the nearest for the light.
     pub lamps: Vec<[f32; 3]>,
@@ -354,6 +620,13 @@ pub fn glow_at(age: f32) -> u32 {
     ((1.0 - t) * 255.0).round() as u32
 }
 
+/// Whether a reveal that comes due over ground already drawn is skipped (the default). `TERRANE_REPLAY_SKIP=off` plays
+/// it, for an A/B against the old behaviour.
+fn skip_replays() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_REPLAY_SKIP").as_deref() != Ok("off"))
+}
+
 /// Revealed footprints kept before far ones are forgotten, and how near to the player they must be to stay.
 const MAX_REVEALS: usize = 20_000;
 const REVEAL_KEEP_BLOCKS: f32 = 1500.0;
@@ -378,6 +651,8 @@ pub struct Pool {
     /// The layout of a page's fringe bind group (group 2 of the chunk pipelines). Set by `configured`.
     fringe_layout: Option<wgpu::BindGroupLayout>,
     pub pages: Vec<Page>,
+    /// The shared indices of the indexed leaf draw, and how many quads they cover.
+    leaf_indices: Option<(wgpu::Buffer, u32)>,
     pub chunks: BTreeMap<ChunkPos, Entry>,
     /// Seconds this pool has run, from `advance`. Used to age the chunks that are assembling.
     clock: f32,
@@ -396,6 +671,13 @@ pub struct Pool {
     /// When each chunk footprint (by its block origin) starts to rise in this switch. Kept, so a chunk that is
     /// remeshed or swaps level of detail keeps its place and does not play again.
     reveals: HashMap<[i32; 3], Reveal>,
+    /// Drawn chunks by the coarser cells around them (see `shown_index`), for `on_screen`.
+    shown: crate::shown_index::ShownIndex,
+    /// Reveals that came due over ground already drawn. Skipped unless `TERRANE_REPLAY_SKIP=off`; `expect replays`
+    /// counts only the ones that played, so it must stay 0.
+    pub replays: u32,
+    /// Those skipped (informational).
+    pub skipped: u32,
     /// Whether the reveal clock was held on the last `advance_held` (for the chunk log).
     holding: bool,
     /// True after a screen-ring switch: no chunk plays a reveal of its own.
@@ -406,6 +688,10 @@ pub struct Pool {
     /// The order the pages are drawn in, per kind: nearest chunk first for opaque when sorting, else page order.
     /// Set by `write_order`. Leaves keep page order: their holes make some draw orders differ by a few pixels.
     pub page_order: [Vec<usize>; 2],
+    /// Pool clock of the last compaction step (see `maintain`).
+    last_compact: f32,
+    /// Chunks moved by compaction so far (informational, logged).
+    pub compacted: u64,
 }
 
 impl Pool {
@@ -425,6 +711,42 @@ impl Pool {
             pending: f32::INFINITY,
             ..Pool::default()
         }
+    }
+
+    /// The distance in blocks to the nearest chunk the world thread still has queued (infinite when none).
+    pub fn nearest_queued(&self) -> f32 {
+        self.pending
+    }
+
+    /// True when no chunk is still held back or rising and the world thread has none queued: every reveal is over.
+    pub fn reveal_idle(&self) -> bool {
+        self.assembling.is_empty() && self.pending.is_infinite()
+    }
+
+    /// What keeps `reveal_idle` false, for the scripted report: chunks still revealing, those hidden, the pending distance.
+    pub fn reveal_state(&self) -> String {
+        let hidden = self.chunks.values().filter(|e| e.hidden).count();
+        let first: Vec<String> = self
+            .chunks
+            .values()
+            .filter(|e| e.hidden)
+            .take(3)
+            .map(|e| {
+                format!(
+                    "{:?} start {:.2} blocked {:.2} released {}",
+                    e.pos, e.start, e.blocked, e.released
+                )
+            })
+            .collect();
+        format!(
+            "{} assembling, {} hidden, nearest queued {:.0} blocks, clock {:.2}, front {} [{}]",
+            self.assembling.len(),
+            hidden,
+            self.pending,
+            self.clock,
+            self.front,
+            first.join("; ")
+        )
     }
 
     /// The distance to the nearest chunk still queued in the world thread (see `Msg::Pending`).
@@ -516,8 +838,15 @@ impl Pool {
             }
         }
         let mut done = Vec::new();
+        let mut shown_now = Vec::new();
         for pos in self.assembling.iter().copied() {
             let dist = self.distance(pos);
+            // A chunk that reveals over ground another chunk already draws is a replay.
+            let over_seen = self
+                .chunks
+                .get(&pos)
+                .is_some_and(|e| !e.released && now >= e.start)
+                && self.on_screen(pos);
             let Some(e) = self.chunks.get_mut(&pos) else {
                 done.push(pos);
                 continue;
@@ -526,8 +855,26 @@ impl Pool {
                 if dist <= frontier + GATE_RING_BLOCKS || e.blocked >= GATE_TIMEOUT_SECS {
                     let forced = e.blocked >= GATE_TIMEOUT_SECS;
                     log_release(now, pos, dist, frontier, forced);
+                    // Ground another chunk already draws (a finer or coarser level of the crossfade band, or a
+                    // neighbour that came first): this chunk takes its place without a second reveal.
+                    let skip = over_seen && skip_replays();
+                    if over_seen {
+                        if skip {
+                            self.skipped += 1;
+                        } else {
+                            self.replays += 1;
+                        }
+                        log_mark(&format!(
+                            "REPLAY {},{},{} lod={} {}",
+                            pos.x,
+                            pos.y,
+                            pos.z,
+                            pos.lod,
+                            if skip { "skipped" } else { "played" }
+                        ));
+                    }
                     e.released = true;
-                    e.start = now;
+                    e.start = if skip { now - 100.0 } else { now };
                     let (ox, oy, oz) = pos.origin();
                     self.reveals.insert(
                         [ox, oy, oz],
@@ -541,6 +888,9 @@ impl Pool {
                 }
             }
             let hidden = !e.released;
+            if e.hidden && !hidden {
+                shown_now.push(pos);
+            }
             let age = now - e.start;
             let (rise, glow) = if hidden {
                 (255, 0)
@@ -569,6 +919,9 @@ impl Pool {
             if !hidden && rise == 0 && glow == 0 {
                 done.push(pos);
             }
+        }
+        for pos in shown_now {
+            self.shown.add(pos);
         }
         self.assembling.retain(|p| !done.contains(p));
     }
@@ -613,18 +966,8 @@ impl Pool {
                 return true;
             }
         }
-        for lod in 0..pos.lod {
-            let f = 1i32 << (pos.lod - lod);
-            let (h, ox, oy, oz) = (f / 2, pos.x * f, pos.y * f, pos.z * f);
-            for dx in [h - 1, h] {
-                for dy in [h - 1, h] {
-                    for dz in [h - 1, h] {
-                        if shown(ChunkPos::new(lod, ox + dx, oy + dy, oz + dz)) {
-                            return true;
-                        }
-                    }
-                }
-            }
+        if self.shown.finer_inside(pos) {
+            return true;
         }
         false
     }
@@ -649,19 +992,34 @@ impl Pool {
                 !r.released || (k[0] as f32 - o[0]).hypot(k[2] as f32 - o[2]) < REVEAL_KEEP_BLOCKS
             });
         }
+        if self.chunks.is_empty() {
+            self.shown.clear();
+        }
         let seen = self.on_screen(pos);
         self.remove(queue, pos);
+        self.trim(device);
         if ranges.total == 0 {
             return;
         }
         let opaque = ranges.solid > 0;
         let leaves = ranges.total > ranges.solid;
-        let span = ranges.total.div_ceil(6) * 6;
+        // The vertices the chunk really holds: fewer than `ranges.total` when its leaf part is stored four a quad
+        // (leaf_index.rs). Ranges stay counted in the six-vertex stream, which is the index count of the leaf draw.
+        let held = (vertices.len() as u64 / VERTEX_BYTES) as u32;
+        let indexed = leaves && held < ranges.total;
+        if indexed {
+            self.ensure_leaf_indices(device, (ranges.total - ranges.solid) / 6);
+        }
+        // An indexed leaf part starts on a multiple of 4 vertices (up to 2 are skipped), so the shader's quad number
+        // `vertex_index / 4` is the same for the four corners of a card.
+        let span = (held + if indexed { 2 } else { 0 }).div_ceil(6) * 6;
         let (page, first) = self.place(device, span, opaque, leaves);
+        let pad = if indexed {
+            (first + ranges.solid).next_multiple_of(4) - (first + ranges.solid)
+        } else {
+            0
+        };
         let (ox, oy, oz) = pos.origin();
-        let size = (CS as i32 * pos.cell()) as f32;
-        let min = [ox as f32, oy as f32, oz as f32];
-        let max = [min[0] + size, min[1] + size, min[2] + size];
         let footprint = [ox, oy, oz];
         let (start, rise, hidden, glow, released) = if seen && !self.instant {
             // Ground already on screen: no reveal, and the footprint counts as revealed for the world's life.
@@ -705,38 +1063,32 @@ impl Pool {
         log_insert(self.clock, !self.instant, pos, start, rise, hidden);
         let counts = [ranges.solid, ranges.total - ranges.solid];
         let p = &mut self.pages[page];
-        queue.write_buffer(&p.vertices, first as u64 * VERTEX_BYTES, vertices);
+        if indexed {
+            let split = (ranges.solid as u64 * VERTEX_BYTES) as usize;
+            queue.write_buffer(&p.vertices, first as u64 * VERTEX_BYTES, &vertices[..split]);
+            queue.write_buffer(
+                &p.vertices,
+                (first + ranges.solid + pad) as u64 * VERTEX_BYTES,
+                &vertices[split..],
+            );
+        } else {
+            queue.write_buffer(&p.vertices, first as u64 * VERTEX_BYTES, vertices);
+        }
         if self.blend && !fringe.is_empty() {
             queue.write_buffer(
                 &p.fringe,
-                (first / 6) as u64 * 12,
+                (first / 6) as u64 * 16,
                 bytemuck::cast_slice(fringe),
             );
         }
         let mut slots = [None, None];
-        let parts = [
-            (OPAQUE, opaque, first, ranges.solid),
-            (
-                LEAVES,
-                leaves,
-                first + ranges.solid,
-                ranges.total - ranges.solid,
-            ),
-        ];
-        for (kind, used, part_first, count) in parts {
+        for (kind, used) in [(OPAQUE, opaque), (LEAVES, leaves)] {
             if !used {
                 continue;
             }
             let slot = p.slots[kind].alloc().expect("room checked");
             slots[kind] = Some(slot);
-            let record = Record {
-                min,
-                first: part_first,
-                max,
-                count: if hidden { 0 } else { count },
-                lod: instance_code(pos.lod as u32, rise, glow),
-                _pad: [0; 3],
-            };
+            let record = make_record(pos, &ranges, indexed, kind, first, pad, hidden, rise, glow);
             let index = kind as u64 * PAGE_SLOTS as u64 + slot as u64;
             queue.write_buffer(
                 &p.records,
@@ -747,6 +1099,9 @@ impl Pool {
         if !self.instant && (!released || rise > 0 || glow > 0) {
             self.assembling.push(pos);
         }
+        if released && !hidden {
+            self.shown.add(pos);
+        }
         self.chunks.insert(
             pos,
             Entry {
@@ -754,6 +1109,8 @@ impl Pool {
                 page,
                 first,
                 span,
+                indexed,
+                pad,
                 ranges,
                 lamps,
                 slots,
@@ -769,10 +1126,52 @@ impl Pool {
     }
 
     /// Takes a chunk off the pool. Its records are zeroed, so the culler never draws the freed range.
+    /// `TERRANE_POOL_TRIM=0` turns it off (on by default since the long-play audit of 12 Dec): a page other than the first that has held no chunk for `TRIM_AFTER`
+    /// seconds of pool time gives its vertex and fringe buffers back (about 38 MB), so memory follows the view
+    /// after a flight. The page stays in the list as a tiny retired page, and the next page the pool needs reuses it.
+    fn trim(&mut self, device: &wgpu::Device) {
+        static ON: OnceLock<bool> = OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var("TERRANE_POOL_TRIM").as_deref() != Ok("0")) {
+            return;
+        }
+        let Some(layout) = self.fringe_layout.as_ref() else {
+            return;
+        };
+        let clock = self.clock;
+        for p in self.pages.iter_mut().skip(1) {
+            if !p.ranges.is_empty() {
+                p.empty_since = None;
+                continue;
+            }
+            let since = *p.empty_since.get_or_insert(clock);
+            if clock - since >= TRIM_AFTER {
+                *p = Page::new(device, layout, 6, self.blend);
+                p.ranges.retire();
+            }
+        }
+    }
+
+    /// Makes sure the shared leaf index buffer covers `quads` quads (it only grows).
+    fn ensure_leaf_indices(&mut self, device: &wgpu::Device, quads: u32) {
+        if self.leaf_indices.as_ref().is_some_and(|(_, n)| *n >= quads) {
+            return;
+        }
+        let quads = quads.max(4096).next_power_of_two();
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("leaf quad indices"),
+            contents: bytemuck::cast_slice(&crate::leaf_index::pattern(quads)),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        self.leaf_indices = Some((buffer, quads));
+    }
+
     pub fn remove(&mut self, queue: &wgpu::Queue, pos: ChunkPos) {
         let Some(e) = self.chunks.remove(&pos) else {
             return;
         };
+        if e.released && !e.hidden {
+            self.shown.remove(pos);
+        }
         let p = &mut self.pages[e.page];
         p.ranges.free(e.first, e.span);
         for (kind, slot) in e.slots.iter().enumerate() {
@@ -789,7 +1188,14 @@ impl Pool {
 
     /// Forgets every chunk. Records are left as they are: slots above the high-water marks are never read.
     pub fn clear(&mut self) {
-        self.chunks.clear();
+        self.shown.clear();
+        // A big map is freed on another thread: dropping tens of thousands of entries cost the main thread milliseconds.
+        let old = std::mem::take(&mut self.chunks);
+        if old.len() > 256 {
+            let _ = std::thread::Builder::new()
+                .name("pool-free".into())
+                .spawn(move || drop(old));
+        }
         for p in &mut self.pages {
             p.ranges.reset();
             for s in &mut p.slots {
@@ -817,6 +1223,15 @@ impl Pool {
             .fringe_layout
             .as_ref()
             .expect("Pool::configured sets the fringe layout");
+        // A page whose big buffers were given back (`trim`) is the first to come back.
+        if let Some(i) = self.pages.iter().position(|p| p.ranges.is_retired()) {
+            self.pages[i] = Page::new(device, layout, PAGE_VERTICES.max(vertices), self.blend);
+            let first = self.pages[i]
+                .ranges
+                .alloc(vertices)
+                .expect("a new page fits the chunk");
+            return (i, first);
+        }
         self.pages.push(Page::new(
             device,
             layout,
@@ -876,9 +1291,29 @@ impl Pool {
             .filter(move |e| frustum.is_none_or(|f| f.contains_chunk(&e.pos)))
     }
 
-    /// Triangles in the chunks `visible` returns.
-    pub fn triangles(&self, frustum: Option<&Frustum>) -> u32 {
-        self.visible(frustum).map(|e| e.ranges.total / 3).sum()
+    /// Triangles in the chunks `visible` returns, after the leaf-range trim (`leaf_count`), so a bench sees what
+    /// is actually drawn.
+    pub fn triangles(&self, frustum: Option<&Frustum>, eye: [f32; 3]) -> u32 {
+        self.visible(frustum)
+            .map(|e| (e.ranges.solid + leaf_count(e, eye)) / 3)
+            .sum()
+    }
+
+    /// One chunk in the shadow pass: its opaque part and the leaf faces (`ranges.shadow`), bound to the page already.
+    pub fn draw_shadow(&self, pass: &mut wgpu::RenderPass<'_>, e: &Entry) {
+        match (&self.leaf_indices, e.indexed) {
+            (Some((indices, _)), true) => {
+                if e.ranges.solid > 0 {
+                    pass.draw(e.first..e.first + e.ranges.solid, 0..1);
+                }
+                if e.ranges.shadow > e.ranges.solid {
+                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                    let at = (e.first + e.ranges.solid + e.pad) as i32;
+                    pass.draw_indexed(0..e.ranges.shadow - e.ranges.solid, at, 0..1);
+                }
+            }
+            _ => pass.draw(e.first..e.first + e.ranges.shadow, 0..1),
+        }
     }
 
     /// CPU path: one direct draw per visible chunk, of its opaque part or its leaf part. Returns the
@@ -899,7 +1334,7 @@ impl Pool {
             let (first, count) = if kind == OPAQUE {
                 (e.first, e.ranges.solid)
             } else {
-                (e.first + e.ranges.solid, e.ranges.total - e.ranges.solid)
+                (e.first + e.ranges.solid + e.pad, leaf_count(e, cam))
             };
             if count == 0 {
                 continue;
@@ -913,6 +1348,37 @@ impl Pool {
             }
             // The instance carries the level of detail (for the shaders' ring crossfade), the chunk's rise and its rim glow.
             let inst = instance_code(e.pos.lod as u32, e.rise, e.glow);
+            match (&self.leaf_indices, kind == LEAVES && e.indexed) {
+                (Some((indices, _)), true) => {
+                    // Four vertices a quad from `first`; the index count is the six-vertex count, so the trim
+                    // (a prefix of whole quads) works as before.
+                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                    // Bit 20 of the instance tells vs_main to take the quad number as vertex_index / 4.
+                    let inst = inst | INDEXED_BIT;
+                    pass.draw_indexed(0..count, first as i32, inst..inst + 1);
+                }
+                _ => pass.draw(first..first + count, inst..inst + 1),
+            }
+            calls += 1;
+        }
+        calls
+    }
+
+    /// GPU path with indexed leaves on: the leaf parts the mesher could not compact (rare), drawn directly.
+    pub fn draw_plain_leaves(&self, pass: &mut wgpu::RenderPass<'_>, cam: [f32; 3]) -> u32 {
+        if !crate::leaf_index::enabled() {
+            return 0;
+        }
+        let mut calls = 0;
+        for e in self.chunks.values().filter(|e| !e.indexed && !e.hidden) {
+            let count = leaf_count(e, cam);
+            if count == 0 {
+                continue;
+            }
+            let first = e.first + e.ranges.solid;
+            let inst = instance_code(e.pos.lod as u32, e.rise, e.glow);
+            pass.set_vertex_buffer(0, self.pages[e.page].vertices.slice(..));
+            pass.set_bind_group(2, &self.pages[e.page].fringe_bind, &[]);
             pass.draw(first..first + count, inst..inst + 1);
             calls += 1;
         }
@@ -931,7 +1397,18 @@ impl Pool {
             }
             pass.set_vertex_buffer(0, page.vertices.slice(..));
             pass.set_bind_group(2, &page.fringe_bind, &[]);
-            pass.multi_draw_indirect(&page.args, kind as u64 * PAGE_SLOTS as u64 * 16, n);
+            let at = kind as u64 * PAGE_SLOTS as u64 * 16;
+            match (
+                &self.leaf_indices,
+                kind == LEAVES && crate::leaf_index::enabled(),
+            ) {
+                (Some((indices, _)), true) => {
+                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.multi_draw_indexed_indirect(&page.args, at, n);
+                }
+                (None, true) => continue,
+                _ => pass.multi_draw_indirect(&page.args, at, n),
+            }
             calls += 1;
         }
         calls
@@ -939,6 +1416,31 @@ impl Pool {
 }
 
 /// Squared distance from `cam` to the centre of a chunk, in blocks.
+/// Leaf vertices a chunk draws with the leaf-range trim (the CPU mirror of gpu_cull.wgsl): faces only past
+/// `CARD_RANGE`, faces and cards past `INNER_RANGE`, else the whole range. Distance from the eye to the chunk box.
+pub fn leaf_count(e: &Entry, eye: [f32; 3]) -> u32 {
+    let all = e.ranges.total - e.ranges.solid;
+    if !crate::gpu_cull::leaf_trim() {
+        return all;
+    }
+    let (ox, oy, oz) = e.pos.origin();
+    let size = CS as f32 * e.pos.cell() as f32;
+    let mut d2 = 0.0;
+    for (o, c) in [(ox, eye[0]), (oy, eye[1]), (oz, eye[2])] {
+        let (lo, hi) = (o as f32, o as f32 + size);
+        let g = (lo - c).max(c - hi).max(0.0);
+        d2 += g * g;
+    }
+    let d = d2.sqrt();
+    if d > crate::gpu_cull::CARD_RANGE {
+        e.ranges.far - e.ranges.solid
+    } else if d > crate::gpu_cull::INNER_RANGE {
+        e.ranges.mid - e.ranges.solid
+    } else {
+        all
+    }
+}
+
 pub fn chunk_dist2(pos: &ChunkPos, cam: [f32; 3]) -> f32 {
     let (ox, oy, oz) = pos.origin();
     let half = CS as f32 * pos.cell() as f32 * 0.5;
@@ -960,10 +1462,14 @@ mod tests {
             page: 0,
             first: 0,
             span: 0,
+            indexed: false,
+            pad: 0,
             ranges: Ranges {
                 solid: 0,
                 shadow: 0,
                 total: 0,
+                far: 0,
+                mid: 0,
             },
             lamps: Vec::new(),
             slots: [None, None],
@@ -985,6 +1491,7 @@ mod tests {
             ChunkPos::new(1, 2, 0, 3),
             shown_entry(ChunkPos::new(1, 2, 0, 3), true, false),
         );
+        pool.shown.add(ChunkPos::new(1, 2, 0, 3));
         pool.chunks.insert(
             ChunkPos::new(1, 9, 0, 9),
             shown_entry(ChunkPos::new(1, 9, 0, 9), false, true),
@@ -994,6 +1501,17 @@ mod tests {
         assert!(pool.on_screen(ChunkPos::new(1, 2, 0, 3))); // a remesh of itself
         assert!(!pool.on_screen(ChunkPos::new(0, 6, 0, 7))); // beside it
         assert!(!pool.on_screen(ChunkPos::new(0, 18, 1, 19))); // over a chunk that is still hidden
+    }
+
+    #[test]
+    fn a_coarse_chunk_over_any_shown_finer_chunk_is_not_revealed_again() {
+        // Level-0 chunk at the corner of a level-2 cell, where the old spot check of the middle cells never looked.
+        let mut pool = Pool::new();
+        let fine = ChunkPos::new(0, 3, 3, 0);
+        pool.chunks.insert(fine, shown_entry(fine, true, false));
+        pool.shown.add(fine);
+        assert!(pool.on_screen(ChunkPos::new(2, 0, 0, 0)));
+        assert!(!pool.on_screen(ChunkPos::new(2, 1, 0, 0)));
     }
 
     #[test]
@@ -1109,6 +1627,19 @@ mod tests {
         a.free(z, 30);
         assert_eq!(a.free_total(), 100);
         assert_eq!(a.alloc(100), Some(0));
+    }
+
+    #[test]
+    fn a_page_is_empty_only_when_every_range_is_back_and_retired_pages_take_nothing() {
+        let mut r = RangeAlloc::new(60);
+        assert!(r.is_empty());
+        let a = r.alloc(12).unwrap();
+        assert!(!r.is_empty());
+        r.free(a, 12);
+        assert!(r.is_empty());
+        r.retire();
+        assert!(r.is_retired() && !r.is_empty());
+        assert!(r.alloc(6).is_none());
     }
 
     #[test]

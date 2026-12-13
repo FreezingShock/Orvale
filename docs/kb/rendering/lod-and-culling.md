@@ -18,7 +18,7 @@ Engine (`crates/terrane_core/src/lod.rs`):
   jittering camera does not rebuild a whole edge.
 - `bounds(centers, radius)` and `Bounds` (`lo`, `hi`, `size`): each ring's footprint in blocks, for the crossfade.
 - `keep(bounds, lod, p, t)`: whether ring `lod` draws fragment `p` at dither threshold `t`. The finer ring keeps its copy
-  until `t` passes the fade; the coarser keeps the rest. Each fragment is drawn exactly once. The shaders mirror this.
+  until `t` passes the fade; the coarser keeps the rest. The finer copy fades out across the band; the coarse copy stays through it, pushed back in depth (`COARSE_PUSH`), and yields only a whole coarse chunk inside the finer ring (12 Dec 2026, `seamscan`). The shaders mirror this.
 - `load_order` and `load_order_within` (with `NEAR_BLOCKS` = 208): build the nearest chunks first.
 - `open_faces(selected, pos)`: for each face of a chunk, whether the neighbour across it is at another level and so must
   be walled off (`[bool; 6]`, -x, +x, -y, +y, -z, +z).
@@ -65,7 +65,7 @@ Per frame: frustum (CPU or GPU) -> draw list per page -> multi-draw indirect. Fr
 
 ## How to test
 
-- `cargo test --release -p terrane_core`: `tests/core.rs` and the `lod.rs` unit tests (`keep_draws_each_fragment_once`,
+- `cargo test --release -p terrane_core`: `tests/core.rs` and the `lod.rs` unit tests (`keep_draws_each_fragment_at_least_once_and_only_in_bands`,
   and the ring tests; find them with `grep -n "fn " crates/terrane_core/src/lod.rs` under `#[cfg(test)]`).
 - `cargo test --release -p terrane_app`: `cull.rs` and `pool.rs` tests (inferred from their `#[cfg(test)]` blocks).
 - `cargo run --release -p terrane_core --bin cullcount -- 7` and `--bin lodsheet -- 7 <out>`.

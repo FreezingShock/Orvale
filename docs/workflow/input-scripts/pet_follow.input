@@ -1,0 +1,26 @@
+# The companion at your side floats behind your right shoulder, follows a walk and snaps on a teleport.
+# Third person (F5) so the camera sees it. /tp needs cheats = true (see docs/workflow/scripted-input.md).
+wait_ms 6000
+click left 640 466
+wait_ms 6000
+side orvale:ember_fox
+key tap F5
+wait 30
+shot p1_idle
+key down KeyW
+wait 25
+shot p2_walking
+key up KeyW
+wait 30
+shot p3_stopped
+say /tp 400 90 -300
+wait 2
+shot p4_teleport_next_frame
+wait_near 30000
+wait 20
+shot p5_teleport_settled
+look 400 0
+wait 3
+shot p6_turning
+wait 30
+shot p7_turned

@@ -402,10 +402,12 @@ pub enum Action {
     Map,
     PickBlock,
     HideUi,
+    /// The held sword's ability (if it has one).
+    SwordAbility,
 }
 
 impl Action {
-    pub const ALL: [Action; 37] = [
+    pub const ALL: [Action; 38] = [
         Action::Forward,
         Action::Left,
         Action::Back,
@@ -443,6 +445,7 @@ impl Action {
         Action::Map,
         Action::PickBlock,
         Action::HideUi,
+        Action::SwordAbility,
     ];
 
     /// The section this action is listed under.
@@ -450,7 +453,7 @@ impl Action {
         use Action::*;
         match self {
             Forward | Left | Back | Right | Up | Down | Sprint => Section::Movement,
-            Fly | Break | Place | Mode | PickBlock => Section::Gameplay,
+            Fly | Break | Place | Mode | PickBlock | SwordAbility => Section::Gameplay,
             Pack | Drop | HotbarPrev | HotbarNext => Section::Inventory,
             Hotbar1 | Hotbar2 | Hotbar3 | Hotbar4 | Hotbar5 | Hotbar6 | Hotbar7 | Hotbar8
             | Hotbar9 => Section::Hotbar,
@@ -502,6 +505,7 @@ impl Action {
             Map => "Open the world map",
             PickBlock => "Pick block (Creative): middle click",
             HideUi => "Hide the HUD (animated)",
+            SwordAbility => "Use the sword's ability",
         }
     }
 
@@ -522,7 +526,22 @@ impl Action {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Map([Option<Bind>; KEY_ACTIONS.len()]);
 
+/// The binds in use now, for painters that show a key (tooltips) without a handle on the input state.
+static LIVE: std::sync::RwLock<Option<Map>> = std::sync::RwLock::new(None);
+
+/// The on-screen label of the key bound to `action` right now ("X"), or None when unbound or before start.
+pub fn live_label(action: Action) -> Option<String> {
+    LIVE.read().ok()?.as_ref()?.bind(action).map(Bind::label)
+}
+
 impl Map {
+    /// Makes this the map `live_label` reads.
+    pub fn publish(&self) {
+        if let Ok(mut live) = LIVE.write() {
+            *live = Some(self.clone());
+        }
+    }
+
     /// The binds in the settings. A name that is not bindable falls back to the action's default.
     pub fn from_settings(s: &Settings) -> Map {
         Map(std::array::from_fn(|i| {

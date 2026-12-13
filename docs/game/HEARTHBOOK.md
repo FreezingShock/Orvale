@@ -4,10 +4,11 @@ Status: built on main, 4 Dec 2026 (layout in #161); main page re-laid out 6 Dec 
 Checked with `cargo test -p orvale_core` and headless captures (Linux, lavapipe). Not yet seen on the PC GPU, and the M key
 and the animations have not been watched live. M opens it in the world; Esc steps back a page, then closes.
 
-- **Hub:** one centred grid. Your Profile is the one big slot across the top. Below it, rows of 7, then 4, then a blank
+- **Hub:** one centred grid. Your Profile is the one big slot across the top. Below it, rows of 7, then 2, then a blank
   row, then 3. Order: Skills, Collections, Recipe Book, **Hearth Level** (a ring tile in the middle), Quests, Calendar,
-  Storage; Companions, Talismans, Workbench, Heirlooms; (blank row); Options, Resume, Waystones. The calendar's season is a
-  fixed stub ("Autumn"). Decision: `memory/decisions/2026/2026-12-06-hearthbook-main-layout.md` (supersedes the 4 Dec layout).
+  Companions; Talismans, Workbench; (blank row); Options, Resume, **Map**. Map opens the fullscreen world map (no page).
+  Heirlooms was removed on 12 Dec. Decisions: `memory/decisions/2026/2026-12-06-hearthbook-main-layout.md`, changed by
+  `memory/decisions/2026-12-12-hearthbook-pages.md`.
 - **Hearth Level ring:** the tile keeps the usual square and hover. Inside it, a gold ring fills to the next level (100 XP),
   with the campfire and the level number; the XP into the level is in the tooltip. The tile has no label (its name is
   in the tooltip). The fill eases in from empty over 0.9 s after each open. Your Profile
@@ -54,3 +55,41 @@ game shows a fresh one; captures use a sample. Capture presets: `hud_book`, `hud
 - **Options search:** a search for an item name in the pause menu's Options lists it under "Recipes"; Enter closes the menus and opens the book on that item (`recipe_hits.rs`, `Act::OpenBook`). Not offered on the title.
 - Code: data in `orvale_core::hub::viewer`, pages in `menu/book/viewer.rs`. Decision: `memory/decisions/2026/2026-12-10-recipe-viewer.md`.
 
+
+## Quests, Calendar and reward pages (12 Dec 2026)
+
+- **Quests:** a board of 14 quests from six villagers (Elder Maren, Wren, Tobin, Ida, Old Hale and the festival board) and
+  a card for the chosen one. A goal is a lifetime Collections count or a skill level, so a quest is done the moment its
+  goals are met; nothing is handed in or saved. Some wait on an earlier quest; the four festival quests open only in their
+  season. Each done quest adds its reward to Hearth XP (a sixth Hearth Level source). Slot edges: open yellow, done green,
+  locked red. Data `orvale_core::hub::quests`; page `menu/book/quests.rs`.
+- **Calendar:** a ribbon of the four seasons (click one to show it, today marked), the season's days (festival days gold,
+  event marks with a legend), a card for the chosen day (events, and a festival's quest, which opens on the Quests page),
+  and a strip with the part of day, the moon's phase and the wheat note.
+- **Reward pages:** a Collections milestone slot and a skill level slot open a page with the step's big icon, arrows to
+  the step before and after, its progress bar and every reward on its own row (stats, recipes that open in the viewer,
+  Hearth XP, named unlocks, the skill's per-level bonus). Data `orvale_core::hub::rewards`; page `menu/book/rewards.rs`.
+- Companions: see the next section.
+
+## Companions (12 Dec 2026)
+
+Nate: "pets is revamped to be like the talismans almost". The Pets tile opens the Companions page.
+
+- **Items:** 12 companions (`Layer::Companion`), two per skill (General, Foraging, Mining, Farming, Fishing, Combat),
+  Common to Legendary: Hearth Cat, Cairn Owl, Ember Fox, Moss Tortoise, Burrow Hedgehog, Deep Mole, Meadow Bee,
+  Harvest Hen, Pond Frog, River Otter, Ridge Wolf, Ember Drake. Each is a code-built voxel critter
+  (`orvale_core::companion_forge`). Until critters roam the world, each is befriended at the Workbench with its
+  favourite treats (its recipe, filed under its skill in the Recipe Book).
+- **The pen:** the Talismans pouch's machinery, switched by `Profile::pouch`: no slots, sorted rarest first, shift-click
+  or drag in and out, 6 places to start (+3 a step later, the Hearth Level 12 milestone names it).
+- **At your side:** only one companion counts, the one picked in the pen (a click brings it along or sends it back; the
+  first one in comes along by itself). A companion in the Pack lends nothing.
+- **Levels:** 1 to 50. The one at your side takes every press's skill XP in its skill (a General one takes all of it).
+  Level n needs 10 x n(n-1)/2 XP, times 1.25 Uncommon, 1.5 Rare, 2 Epic, 3 Legendary. XP is kept per companion key,
+  so a level survives a trip to the Pack. Stats grow evenly from level 1 to 50; two perks per companion add a stat at
+  their level. Its stats count as `Source::Companion` (a breakdown part like Talismans).
+- **Page:** pen on the left (gold ring and level numbers), the one at your side on the right: model, name, rarity and
+  skill, level and XP bar, stats at its level (perks added in), the perks open or locked. The tooltip shows its level,
+  perks (locked ones marked) and lore. Data `orvale_core::gameplay::companion`; page `menu/book/companions.rs`.
+- Save lines: `companion`, `companion_room`, `companion_xp`, `companion_active`. Script: `companions.input`
+  (`expect side <item|none>`). Not built yet: a companion drawn following you in the world (entities come later).

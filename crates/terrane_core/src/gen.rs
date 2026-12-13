@@ -22,6 +22,10 @@ use std::{
 
 /// Column sets by (lod, chunk x, chunk z). Each set is the 32x32 columns under one chunk footprint.
 type ColumnMap = HashMap<(u8, i32, i32), Arc<Vec<Column>>>;
+/// The raw surfaces of each column set's own 32 x 32 columns, for `TERRANE_RING_FROM_CACHE` (see `Generator::columns`).
+type SurfaceMap = HashMap<(u8, i32, i32), Arc<Vec<Surface>>>;
+/// A neighbour set's footprint (`cx`, `cz`) and its cached surfaces.
+type NearSet = ((i32, i32), Arc<Vec<Surface>>);
 /// Tree-candidate columns by block (x, z). Chunks stacked above one another ask for the same cells.
 const TREE_CACHE_CELLS: usize = 1 << 16;
 /// The farthest the shore rules look for water, in blocks (sand reaches up to 6.75, see `Terrain::sand_reach`).
@@ -30,6 +34,16 @@ const SHORE_REACH: i32 = 7;
 const TREE_SHARDS: usize = 16;
 /// The view needs about 845 column sets (13x13 per level, 5 levels). 2048 holds it with room to move, about 24 MB at the cap.
 const COLUMN_CACHE_SETS: usize = 2048;
+/// Surface grids kept for `TERRANE_RING_FROM_CACHE` (about 20 KB each, so about 10 MB at the cap; 2048 measured no better on `bench 7`).
+const SURFACE_CACHE_SETS: usize = 512;
+
+/// Whether `TERRANE_RING_FROM_CACHE=1` reads a column set's outer samples from its neighbours' cached surfaces instead
+/// of sampling them again. Off by default until a PC bench. `Terrain::surface` is a pure function of the position, so
+/// the world is the same either way (audit 11 Dec, `docs/audits/AUDIT_WORLDGEN_2026-12-11.md` #1).
+fn ring_from_cache_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_RING_FROM_CACHE").is_some_and(|v| v == "1"))
+}
 /// The lowest whole-block ground in the 3x3 window of `hs` centred on (`i`, `k`). `hs` is the padded
 /// grid of ground heights (row length `n`), so the window is always inside it.
 fn window_low(hs: &[Surface], n: usize, i: usize, k: usize) -> i32 {
@@ -41,6 +55,8 @@ fn window_low(hs: &[Surface], n: usize, i: usize, k: usize) -> i32 {
     }
     low
 }
+/// Side of the cell that holds one possible tree (`plant_trees`).
+const TREE_GRID: i32 = 7;
 /// Where a river steps down, the higher water spills over the lip onto the lower: a column of flowing water stands
 /// on the lower side, full blocks with amount 7 on top, so the step reads as a short fall instead of a wall of
 /// still water. These are exactly the blocks the fluid rule settles to (`fluid.rs`), so an edit beside a fall changes
@@ -113,6 +129,10 @@ thread_local! {
 pub struct Generator {
     pub terrain: Terrain,
     columns: Mutex<ColumnMap>,
+    /// Each set's raw surfaces, filled only with `TERRANE_RING_FROM_CACHE` on.
+    surfaces: Mutex<SurfaceMap>,
+    /// Whether `columns` reads ring samples from `surfaces` (`TERRANE_RING_FROM_CACHE`; tests set it directly).
+    pub ring_from_cache: bool,
     /// Exact ground under tree candidates, split across `TREE_SHARDS` locks by position (see `tree_column`).
     tree_cols: [Mutex<HashMap<(i32, i32), Column>>; TREE_SHARDS],
     /// The world border, if the game sets one. A chunk that does not overlap it is never generated: it is air.
@@ -126,6 +146,8 @@ impl Generator {
         Self {
             terrain: Terrain { plan },
             columns: Mutex::new(HashMap::new()),
+            surfaces: Mutex::new(HashMap::new()),
+            ring_from_cache: ring_from_cache_on(),
             tree_cols: std::array::from_fn(|_| Mutex::new(HashMap::new())),
             limit: None,
             exact_near_sea: std::env::var("TERRANE_FINE_WATER").is_ok_and(|v| v == "1"),
@@ -146,19 +168,54 @@ impl Generator {
         let blank = Surface {
             h: 0.0,
             on_trail: false,
+            path_step: false,
             trail_coarse: false,
             trail_near: false,
             water: SEA,
             water_near: SEA,
         };
+        // With `ring_from_cache`, a sample that falls inside a neighbour set already in memory is read from it.
+        // Every set of a level samples the same lattice (column `g` sits at `g * cell + cell / 2`), so the value is
+        // the one `surface` would give. Only the eight neighbours can hold a ring sample: the ring is at most
+        // `SHORE_REACH` blocks wide, less than a chunk.
+        let near_sets: Vec<NearSet> = if self.ring_from_cache {
+            let map = self.surfaces.lock_cache();
+            (-1..=1)
+                .flat_map(|dz| (-1..=1).map(move |dx| (dx, dz)))
+                .filter(|&d| d != (0, 0))
+                .filter_map(|(dx, dz)| {
+                    map.get(&(lod, cx + dx, cz + dz))
+                        .map(|g| ((cx + dx, cz + dz), g.clone()))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let cs = CS as i32;
+        let sample = |gx: i32, gz: i32| -> Surface {
+            let set = (gx.div_euclid(cs), gz.div_euclid(cs));
+            if let Some((_, g)) = near_sets.iter().find(|(k, _)| *k == set) {
+                return g[(gx - set.0 * cs) as usize + (gz - set.1 * cs) as usize * CS];
+            }
+            self.terrain
+                .surface((gx * cell + cell / 2) as f32, (gz * cell + cell / 2) as f32)
+        };
         let mut hs = vec![blank; n * n];
         for k in 0..n {
             for i in 0..n {
-                hs[i + k * n] = self.terrain.surface(
-                    (ox + (i as i32 - 1) * cell + cell / 2) as f32,
-                    (oz + (k as i32 - 1) * cell + cell / 2) as f32,
-                );
+                hs[i + k * n] = sample(cx * cs + i as i32 - 1, cz * cs + k as i32 - 1);
             }
+        }
+        if self.ring_from_cache {
+            let own: Vec<Surface> = (1..=CS)
+                .flat_map(|k| (1..=CS).map(move |i| (i, k)))
+                .map(|(i, k)| hs[i + k * n])
+                .collect();
+            let mut map = self.surfaces.lock_cache();
+            if map.len() > SURFACE_CACHE_SETS {
+                map.clear();
+            }
+            map.insert((lod, cx, cz), Arc::new(own));
         }
         // Whether each column within `SHORE_REACH` blocks of the footprint is under water, on this level's own grid.
         // The shore rules (sand, bank trees, marsh clay) ask about the columns round each one; reading this grid
@@ -173,10 +230,7 @@ impl Generator {
                 let s = if (0..n as i32).contains(&hi) && (0..n as i32).contains(&hk) {
                     hs[hi as usize + hk as usize * n]
                 } else {
-                    self.terrain.surface(
-                        (ox + (a as i32 - pad) * cell + cell / 2) as f32,
-                        (oz + (b as i32 - pad) * cell + cell / 2) as f32,
-                    )
+                    sample(cx * cs + a as i32 - pad, cz * cs + b as i32 - pad)
                 };
                 wet[a + b * wide] = (s.h.floor() as i32) < s.water;
             }
@@ -278,19 +332,22 @@ impl Generator {
                         continue;
                     }
                     let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
-                    let (mut sum, mut low) = (centre.h, centre.h.floor() as i32);
+                    let (mut tops, mut low) = ([step_height(centre); 4], centre.h.floor() as i32);
                     let mut water = centre.water;
                     let mut wet = (centre.h.floor() as i32) < centre.water;
-                    for (a, b) in [(0, 0), (1, 0), (0, 1)] {
+                    for (t, (a, b)) in [(0, 0), (1, 0), (0, 1)].into_iter().enumerate() {
                         let f = self.terrain.surface((x0 + a) as f32, (z0 + b) as f32);
-                        sum += f.h;
+                        tops[t + 1] = step_height(f);
                         low = low.min(f.h.floor() as i32);
                         if (f.h.floor() as i32) < f.water {
                             water = water.max(f.water);
                             wet = true;
                         }
                     }
-                    c.height = (sum / 4.0).floor() as i32;
+                    // The middle of the four tops: any height between the two middle ones leaves the least total
+                    // difference from the fine columns under the cell, so this never does worse than the mean did.
+                    tops.sort_by(f32::total_cmp);
+                    c.height = ((tops[1] + tops[2]) * 0.5).floor() as i32;
                     // A steep bank can lift the mean over the water: the cell then tops out at the water, as its
                     // wet fine column does.
                     if wet {
@@ -434,7 +491,10 @@ impl Generator {
             .collect();
         if exits && near.is_empty() {
             // cheap exits: all sky, or all deep rock
-            if oy > hi + 16 {
+            // A tree on higher ground just outside the footprint can lean its crown in, so sky is only sky when no
+            // tree within reach grows this high (valley walls put that ground far above the chunk's own columns).
+            // Trees are only planted up to level 2 (`plant_trees`); coarser levels need no look.
+            if oy > hi + 16 && (pos.lod > 2 || !self.tree_reaches(ox, oy, oz, span)) {
                 return Chunk::uniform(B::Air as BlockId);
             }
             // Deep rock is plain stone only where the columns hold no rock or slate variant (`build` fills those).
@@ -469,11 +529,28 @@ impl Generator {
             deep[c_idx] = if c.deep != 0 { c.deep } else { band };
             under[c_idx] = match c.top {
                 B::Sand => B::Sand as BlockId,
+                // Snow ground sits on snow, so steps in a snow slope show white sides, not dirt (audit 12 Dec 2026).
+                B::Snow => B::Snow as BlockId,
                 B::Stone | B::DarkStone => band,
                 _ => B::Dirt as BlockId,
             };
         }
         let (water, air) = (B::Water as BlockId, B::Air as BlockId);
+        // A coarse cell spans `cell` blocks, so a full water cell would put the surface at the cell's top, up to
+        // `cell - 1` blocks over the true level `w + 1` (a level-5 sea sat at 64, not 48). The top water cell is a
+        // flowing amount instead, the share of the cell under the true surface in eighths, so every level of detail
+        // draws its water at the fine level, within an eighth of a cell. The fine level (cell 1) is unchanged.
+        let top_water = |y: i32, w: i32| -> BlockId {
+            if cell == 1 || y + cell <= w + 1 {
+                return water;
+            }
+            let a = (((w + 1 - y) * 8 + cell / 2) / cell).clamp(1, 8) as u8;
+            if a == 8 {
+                water
+            } else {
+                crate::block::flow_block(a).unwrap_or(water)
+            }
+        };
         // The stone band: slate below `SLATE_DEPTH`, otherwise the column's own rock (plain stone by default).
         let slate_y = crate::terrain::SLATE_DEPTH;
         let mut d = vec![0 as BlockId; CS3];
@@ -489,7 +566,7 @@ impl Generator {
                 columns.zip(top.iter().zip(under.iter())).zip(bands)
             {
                 *out = if y <= w && y + cell - 1 > lo {
-                    water
+                    top_water(y, w)
                 } else if y > hi {
                     air
                 } else if y + cell > hi {
@@ -539,6 +616,9 @@ impl Generator {
             self.far_carpet(&mut d, pos, &cols, ox, oy, oz);
         } else {
             self.plant_trees(&mut d, pos, ox, oy, oz);
+            if cell == 1 {
+                self.plant_cacti(&mut d, ox, oy, oz);
+            }
         }
         Chunk::from_dense(&d)
     }
@@ -652,12 +732,53 @@ impl Generator {
         }
     }
 
+    /// Whether any tree candidate within `MAX_REACH` of the footprint could reach height `oy`. Conservative: it
+    /// skips only what `plant_trees` would skip by density and height, so a `true` just means the full build runs.
+    fn tree_reaches(&self, ox: i32, oy: i32, oz: i32, span: i32) -> bool {
+        const G: i32 = TREE_GRID;
+        let seed = self.terrain.plan.seed;
+        for gz in (oz - MAX_REACH).div_euclid(G)..=(oz + span + MAX_REACH).div_euclid(G) {
+            for gx in (ox - MAX_REACH).div_euclid(G)..=(ox + span + MAX_REACH).div_euclid(G) {
+                let r = rand(seed ^ salt::TREE_CELL_ROLL, gx, gz);
+                if r >= MAX_TREE_DENSITY {
+                    continue;
+                }
+                let (tx, tz) = (
+                    gx * G + (rand(seed ^ salt::TREE_CELL_X, gx, gz) * G as f32) as i32,
+                    gz * G + (rand(seed ^ salt::TREE_CELL_Z, gx, gz) * G as f32) as i32,
+                );
+                let c = self.tree_column(tx, tz);
+                if r < c.tree_density && c.height + MAX_HEIGHT >= oy {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    /// Desert cacti (`cactus`), level 0 only. Like trees they fill air and nothing else, so ground, paving and landmark
+    /// blocks are never carved or covered, and a cactus that crosses a chunk edge comes out the same from both sides.
+    fn plant_cacti(&self, d: &mut [BlockId], ox: i32, oy: i32, oz: i32) {
+        let id = crate::cactus::block_id();
+        crate::cactus::plant(
+            &self.terrain.plan,
+            (ox, oz),
+            CS as i32,
+            &|x, z| self.tree_column(x, z),
+            &mut |x, y, z| {
+                if let Some(a) = in_chunk(x - ox, y - oy, z - oz) {
+                    if d[a] == 0 {
+                        d[a] = id;
+                    }
+                }
+            },
+        );
+    }
     /// One possible tree per 7x7 cell of ground. Position, species and shape all come from the cell's
     /// hash, so a tree that straddles two chunks comes out identical from both sides.
     /// At level 0 the trees are placed block for block. At a coarser level the same trees are drawn
     /// into the coarse cells they cover, so a far forest has the silhouette of the near one.
     fn plant_trees(&self, d: &mut [BlockId], pos: ChunkPos, ox: i32, oy: i32, oz: i32) {
-        const G: i32 = 7;
+        const G: i32 = TREE_GRID;
         let cell = pos.cell();
         let span = CS as i32 * cell;
         let plan = &self.terrain.plan;
@@ -1024,5 +1145,51 @@ mod lock_tests {
         .join();
         assert!(m.is_poisoned());
         assert_eq!(*m.lock_cache(), 7);
+    }
+}
+
+/// The height a fine column of a surface contributes to a coarse mean: its floor, plus one on a trail's half-step
+/// column (see `Terrain::column_full`), so a coarse cell over a trail agrees with the fine columns under it.
+fn step_height(s: Surface) -> f32 {
+    let fl = s.h.floor();
+    fl + if s.path_step { 1.0 } else { 0.0 }
+}
+
+#[cfg(test)]
+mod ring_cache_tests {
+    use super::*;
+
+    /// A set built after its neighbours, with the ring read from their cached surfaces, equals the same set sampled
+    /// fresh. Checked at levels 0 to 2, round a coast (seed 7 spawn) and inland.
+    #[test]
+    fn ring_samples_from_neighbours_match_fresh_samples() {
+        for seed in [7u64, 2026] {
+            let plan = Arc::new(WorldPlan::new(seed));
+            for lod in 0..=2u8 {
+                for (cx, cz) in [(0, 0), (3, -2)] {
+                    let fresh = Generator {
+                        ring_from_cache: false,
+                        ..Generator::new(plan.clone())
+                    };
+                    let cached = Generator {
+                        ring_from_cache: true,
+                        ..Generator::new(plan.clone())
+                    };
+                    for dz in -1..=1 {
+                        for dx in -1..=1 {
+                            if (dx, dz) != (0, 0) {
+                                cached.columns(lod, cx + dx, cz + dz);
+                            }
+                        }
+                    }
+                    assert_eq!(cached.surfaces.lock_cache().len(), 8);
+                    assert_eq!(
+                        *cached.columns(lod, cx, cz),
+                        *fresh.columns(lod, cx, cz),
+                        "seed {seed} level {lod} set {cx},{cz}"
+                    );
+                }
+            }
+        }
     }
 }

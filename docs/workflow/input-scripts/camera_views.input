@@ -1,0 +1,32 @@
+# Camera views: the game starts in third person (behind); R goes to first, then front (facing the player).
+# Each view level, looking up and looking down. Shots: cam_<view>_<level|up|down>. Seed 7 spawn.
+wait_ms 4000
+click left 640 466
+wait_ms 20000
+shot cam_third_level
+look 0 -600
+wait_ms 400
+shot cam_third_up
+look 0 1400
+wait_ms 400
+shot cam_third_down
+look 0 -800
+key tap KeyR
+wait_ms 1000
+shot cam_first_level
+look 0 -600
+wait_ms 400
+shot cam_first_up
+look 0 1400
+wait_ms 400
+shot cam_first_down
+look 0 -800
+key tap KeyR
+wait_ms 1000
+shot cam_front_level
+look 0 -600
+wait_ms 400
+shot cam_front_up
+look 0 1400
+wait_ms 400
+shot cam_front_down
