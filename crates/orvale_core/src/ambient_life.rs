@@ -1113,9 +1113,8 @@ mod tests {
     #[ignore]
     fn ambient_real_ground_bench() {
         use std::sync::Arc;
-        let terrain = terrane_core::terrain::Terrain {
-            plan: Arc::new(terrane_core::plan::WorldPlan::new(7)),
-        };
+        let terrain =
+            terrane_core::terrain::Terrain::new(Arc::new(terrane_core::plan::WorldPlan::new(7)));
         let calls = std::cell::Cell::new(0u32);
         let mut ground = |x: i32, z: i32| {
             calls.set(calls.get() + 1);

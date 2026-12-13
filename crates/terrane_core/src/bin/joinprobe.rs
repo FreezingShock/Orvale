@@ -61,9 +61,7 @@ fn main() {
             a[5].parse().unwrap(),
         );
         let world = World::new(seed, 8 << 20, None);
-        let t = Terrain {
-            plan: world.plan.clone(),
-        };
+        let t = Terrain::new(world.plan.clone());
         for x in x0..x0 + n {
             let c = t.column(x, z0, 0);
             let sf = t.surface(x as f32, z0 as f32);
@@ -86,9 +84,7 @@ fn main() {
             a[5].parse().unwrap(),
         );
         let world = World::new(seed, 8 << 20, None);
-        let t = Terrain {
-            plan: world.plan.clone(),
-        };
+        let t = Terrain::new(world.plan.clone());
         let (n, g) = grid(&t, x0, z0, r);
         let wl = walls(n, &g);
         let scale = 4usize;
@@ -140,9 +136,7 @@ fn main() {
     let seed: u64 = a.get(1).and_then(|s| s.parse().ok()).unwrap_or(7);
     let reach: i32 = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(400);
     let world = World::new(seed, 8 << 20, None);
-    let t = Terrain {
-        plan: world.plan.clone(),
-    };
+    let t = Terrain::new(world.plan.clone());
     let sq = 64;
     let mut best = vec![];
     let mut total = 0;

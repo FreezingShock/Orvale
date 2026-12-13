@@ -15,9 +15,7 @@ use terrane_core::{
 
 fn strips(seed: u64, r: i32) {
     let world = World::new(seed, 16 << 20, None);
-    let t = Terrain {
-        plan: world.plan.clone(),
-    };
+    let t = Terrain::new(world.plan.clone());
     let n = (2 * r + 1) as usize;
     let mut g = vec![(0i32, 0i32); n * n];
     for j in 0..n {
@@ -118,9 +116,7 @@ fn main() -> std::io::Result<()> {
         let z: i32 = a.get(4).and_then(|s| s.parse().ok()).unwrap_or(0);
         let r: i32 = a.get(5).and_then(|s| s.parse().ok()).unwrap_or(4);
         let world = World::new(seed, 16 << 20, None);
-        let t = Terrain {
-            plan: world.plan.clone(),
-        };
+        let t = Terrain::new(world.plan.clone());
         for dz in -r..=r {
             let mut line = String::new();
             for dx in -r..=r {
@@ -170,9 +166,7 @@ fn main() -> std::io::Result<()> {
     let out = a.get(5).cloned().unwrap_or_else(|| "hydro.ppm".into());
     const N: usize = 1024;
     let world = World::new(seed, 16 << 20, None);
-    let terrain = Terrain {
-        plan: world.plan.clone(),
-    };
+    let terrain = Terrain::new(world.plan.clone());
     let t = std::time::Instant::now();
     let mut hs = vec![0i32; N * N];
     let mut ws = vec![0i32; N * N];

@@ -376,7 +376,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     let music = orvale_core::music::stream::Player::start(&audio, seed);
     let mut app = App {
         seed,
-        terrain: terrane_core::terrain::Terrain { plan },
+        terrain: terrane_core::terrain::Terrain::new(plan),
         vsync: settings.vsync,
         last_draw: None,
         on_battery,
@@ -835,7 +835,7 @@ impl App {
         self.seed = seed;
         // One plan serves both the terrain and the spawn's ground height. Building it twice cost a second full pass.
         let ground = plan.landmarks[0].ground;
-        self.terrain = terrane_core::terrain::Terrain { plan: plan.clone() };
+        self.terrain = terrane_core::terrain::Terrain::new(plan.clone());
         crate::pool::log_mark(&format!(
             "switch: plan {:.1} ms",
             t0.elapsed().as_secs_f32() * 1e3

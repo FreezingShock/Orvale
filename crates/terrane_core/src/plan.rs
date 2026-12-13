@@ -952,7 +952,7 @@ impl WorldPlan {
             steep: Vec::new(),
             trail_index: TrailIndex::default(),
         });
-        let terrain = crate::terrain::Terrain { plan: bare };
+        let terrain = crate::terrain::Terrain::new(bare);
         let ground = |x: f32, z: f32| terrain.trail_ground_height(x, z);
         let profiles: Vec<TrailProfile> =
             trails.iter().map(|l| trail_profile(&ground, l)).collect();
