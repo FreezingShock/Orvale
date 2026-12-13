@@ -1061,6 +1061,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "village_door" => (Vec3::new(-14.0, ground + 3.2, 11.0), std::f32::consts::FRAC_PI_2, -0.12),
             "village_inside" => (Vec3::new(-14.4, ground + 2.5, 18.7), 1.75, -0.55),
             "village_smithy" => (Vec3::new(8.5, ground + 3.0, -13.0), -std::f32::consts::FRAC_PI_2, -0.2),
+            "village_loft" => (Vec3::new(-20.3, ground + 2.6, -9.5), 1.85, 0.05),
             "village_chapel" => (Vec3::new(21.5, ground + 2.6, -13.5), 0.0, -0.2),
             "village_orchard" => (Vec3::new(34.0, ground + 14.0, -40.0), 2.44, -0.62),
             "sky_clouds" | "sky_aurora" => (Vec3::new(0.0, ground + 30.0, 0.0), 0.6, 0.55),

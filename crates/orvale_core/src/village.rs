@@ -786,7 +786,11 @@ fn house(h: &House, dx: i32, dy: i32, dz: i32) -> Option<B> {
             return wall(h, lx, lz, dy);
         }
         if h.two && dy == 4 {
-            return Some(h.floor);
+            // The stairwell is open over the stair (`loft_stair`).
+            return if stairwell(h, lx, lz) { None } else { Some(h.floor) };
+        }
+        if loft_stair(h, lx, lz, dy) {
+            return None; // a state block (`furnishing`)
         }
         return interior(h, lx, lz, dy);
     }
@@ -865,7 +869,7 @@ fn interior(h: &House, lx: i32, lz: i32, dy: i32) -> Option<B> {
             (1, x, z) if dy < 4 && z == ez - 1 && (1..=ex - 2).contains(&x) => Some(B::Plank),
             (2, x, z) if dy < 4 && z == ez - 1 && (x == 1 || x == ex - 2) => Some(B::Lantern),
             (1, x, 2) if dy < 4 && (x == 2 || x == ex - 1) => Some(B::Plank),
-            (1, x, 3) if dy < 4 && (x == 1 || x == ex) => Some(B::Trunk),
+            (1, 1, 3) if dy < 4 => Some(B::Trunk),
             _ => None,
         },
         Use::Smithy => match (level, lx, lz) {
@@ -1736,6 +1740,18 @@ fn wood_for(biome: Biome) -> usize {
     }
 }
 
+/// The stair to a two-storey house's loft: three steps up the inside of the right wall (`lx = w - 2`) from the front,
+/// `lz` 1 to 3 at `dy` 1 to 3, landing on the upper floor at `lz` 4. Its material index matches `wood_for` (the first
+/// eight `blocks::STAIR_BASES` are the door woods in the same order).
+fn loft_stair(h: &House, lx: i32, lz: i32, dy: i32) -> bool {
+    h.two && lx == h.w - 2 && (1..=3).contains(&lz) && dy == lz
+}
+
+/// The hole in the upper floor over the loft stair, so the climb has headroom.
+fn stairwell(h: &House, lx: i32, lz: i32) -> bool {
+    h.two && lx == h.w - 2 && (1..=3).contains(&lz)
+}
+
 /// (plank, log) block ids of a door wood. Oak is the authored `Plank` and `Trunk`.
 fn wood_ids(wood: usize) -> (BlockId, BlockId) {
     static IDS: std::sync::OnceLock<Vec<(BlockId, BlockId)>> = std::sync::OnceLock::new();
@@ -1795,6 +1811,13 @@ fn furnishing(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -> Opti
     if lx == mid && lz <= 2 {
         return None; // the way in from the door
     }
+    if loft_stair(h, lx, lz, dy) {
+        let stair = crate::stairs::Stair {
+            facing: world_dir(h, 0, -1),
+            half: crate::stairs::Half::Bottom,
+        };
+        return Some(crate::stairs::stair_id(wood_for(terrane_core::terrain::spawn_biome(seed)), stair));
+    }
     let colour = bed_colour(seed, i);
     match (use_of(h), dy) {
         (Use::Cottage, 1) => {
@@ -1809,7 +1832,7 @@ fn furnishing(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -> Opti
             }
         }
         (Use::Tavern, 5) => bed_cell(h, colour, (1, ez), (0, 1), lx, lz)
-            .or_else(|| bed_cell(h, bed_colour(seed, i + 50), (ex, ez), (0, 1), lx, lz)),
+            .or_else(|| bed_cell(h, bed_colour(seed, i + 50), (ex - 2, ez), (0, 1), lx, lz)),
         (Use::Tavern, 1) => ((lx, lz) == (1, 1)).then(|| station("chest")),
         (Use::Smithy, 1) => match (lx, lz) {
             (1, z) if z == ez => Some(station("crafting_table")),

@@ -22,3 +22,8 @@
 ## Next
 - Part 2: new layout and buildings per biome (path stairs/slabs on slopes, interior stairs to the tavern loft,
   biome-specific roofs), a fill for the empty east avenue where the pad was, coarse-LOD wood colour.
+
+## Part 2a (stacked PR)
+- The tavern loft has a real stair in the biome's wood (`loft_stair`, right wall, three steps) and an open stairwell
+  in the upper floor; the second loft bed moved two cells in. Preset `village_loft`. Headless shots seeds 15 and 1.
+- Cherry Blossom and Maple Spruce themes wait on PR 1176 (biomes not on main yet): map Cherry to the cherry wood, MapleSpruce to maple (4).
