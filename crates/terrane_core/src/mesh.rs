@@ -902,6 +902,135 @@ fn water_ramp(p: &[BlockId], xp: usize, yp: usize, zp: usize, own_top: f32) -> u
     word
 }
 
+/// Bit of a water quad's position word (`Mesh::water`) that marks poured water: water the player's bucket made, a flowing
+/// cell or a source with flowing water beside it. It is drawn as a body of its own (see `pour_water`).
+pub const POURED_BIT: u32 = 60;
+
+/// `TERRANE_WATER_POUR=off` (or `TERRANE_WATER_FIELD=off`) keeps the old look for water from a bucket (corners ramped to
+/// the generated water around).
+pub fn pour_look() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("TERRANE_WATER_POUR").as_deref() != Ok("off")
+            && std::env::var("TERRANE_WATER_FIELD").as_deref() != Ok("off")
+    })
+}
+
+/// Whether the water cell at padded (px, yp, pz) is poured: flowing water, or a source with flowing water beside it.
+/// Generated water is all sources and never has a flowing neighbour (coarse levels do not call this).
+fn poured_cell(p: &[BlockId], px: usize, yp: usize, pz: usize) -> bool {
+    let b = p[pidx(px, yp, pz)];
+    if crate::block::is_flow(b) {
+        return true;
+    }
+    b == WATER
+        && [(1i32, 0i32, 0i32), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
+            .iter()
+            .any(|&(dx, dy, dz)| {
+                crate::block::is_flow(p[pidx(
+                    (px as i32 + dx) as usize,
+                    (yp as i32 + dy) as usize,
+                    (pz as i32 + dz) as usize,
+                )])
+            })
+}
+
+/// The drawn height of poured water in a column, 0 to 1 of a cell: a flow of amount 1 stands about a fifth of a block
+/// high (so a thin sheet still shows), a source nine tenths. A column with water over it is full.
+fn poured_height(b: BlockId) -> f32 {
+    0.2 + 0.72 * crate::block::water_surface(b)
+}
+
+/// What the four columns around a grid corner say about poured water at layer `yp`: the corner's height (Minecraft's
+/// way: the mean of the columns' levels, a source counting ten times, air as zero, solid ground not at all) and the
+/// way the water runs there, down the gradient of the water columns' own levels. Air and ground say nothing about the
+/// way, so a puddle's edge does not pull the flow off the water. Returns the height, and the way as `(x, z)`
+/// scaled so that a step of one flow amount between neighbours is about 0.1.
+fn pour_corner(
+    p: &[BlockId],
+    xp: usize,
+    yp: usize,
+    zp: usize,
+    dx: usize,
+    dz: usize,
+) -> (f32, [f32; 2]) {
+    let mut hs = [f32::NAN; 4];
+    let (mut sum, mut weight, mut full) = (0.0f32, 0.0f32, false);
+    for (i, h) in hs.iter_mut().enumerate() {
+        let (px, pz) = (xp + dx - 1 + (i & 1), zp + dz - 1 + (i >> 1));
+        let b = p[pidx(px, yp, pz)];
+        if is_water(b) {
+            if is_water(p[pidx(px, yp + 1, pz)]) {
+                full = true;
+                *h = 1.0;
+                continue;
+            }
+            *h = poured_height(b);
+            let w = if crate::block::is_flow(b) { 1.0 } else { 10.0 };
+            sum += *h * w;
+            weight += w;
+        } else if b == AIR {
+            weight += 1.0;
+        }
+    }
+    let height = if full || weight == 0.0 { 1.0 } else { sum / weight };
+    // The way: the mean level of the water columns on each side, solid or air columns filled with the mean.
+    let known: Vec<f32> = hs.iter().copied().filter(|h| !h.is_nan()).collect();
+    if known.len() < 2 {
+        return (height, [0.0; 2]);
+    }
+    let mean = known.iter().sum::<f32>() / known.len() as f32;
+    let h = hs.map(|v| if v.is_nan() { mean } else { v });
+    let gx = ((h[1] + h[3]) - (h[0] + h[2])) * 0.5;
+    let gz = ((h[2] + h[3]) - (h[0] + h[1])) * 0.5;
+    (height, [-gx, -gz])
+}
+
+/// Marks the poured water of a finest-level chunk and gives it its own shape (`TERRANE_WATER_POUR=off` skips this).
+/// For each poured quad: `POURED_BIT` is set, the shore and depth data that tie generated water to its surroundings are
+/// cleared, the ramp word holds the cell's corner heights as they are (no other water is ramped to), and the
+/// depth word holds, per corner, the way the water runs there: bits 6-7 its strength (0 still to 3 running), bits 0-5
+/// its angle in 64 steps. The way is down the water level's gradient, so every streak follows the level downhill.
+pub fn pour_water(m: &mut Mesh, p: &[BlockId]) {
+    for i in 0..m.water.len() {
+        let q = m.water[i];
+        let (x, y, z) = (
+            (q & 63) as usize + 1,
+            ((q >> 6) & 63) as usize + 1,
+            ((q >> 12) & 63) as usize + 1,
+        );
+        if !poured_cell(p, x, y, z) {
+            continue;
+        }
+        m.water[i] = (q & !(255u64 << 48)) | 1u64 << POURED_BIT;
+        m.water_corners[i] = 0;
+        let (mut ramp, mut way) = (0u32, 0u32);
+        for c in 0..4usize {
+            let (h, w) = pour_corner(p, x, y, z, c & 1, c >> 1);
+            ramp |= (((h + 1.0) * 16.0).round().clamp(16.0, 254.0) as u32) << (8 * c);
+            let mag = (w[0] * w[0] + w[1] * w[1]).sqrt();
+            let strength = if mag > 0.05 {
+                3
+            } else if mag > 0.025 {
+                2
+            } else if mag > 0.008 {
+                1
+            } else {
+                0
+            };
+            let angle = if strength > 0 {
+                let a = w[1].atan2(w[0]).rem_euclid(std::f32::consts::TAU);
+                ((a / std::f32::consts::TAU * 64.0).round() as u32) & 63
+            } else {
+                0
+            };
+            way |= (strength << 6 | angle) << (8 * c);
+        }
+        m.water_ramps[i] = ramp;
+        m.water_depths[i] = way;
+    }
+}
+
 /// Shortest falling sheet that counts as a fall: two cells are the ramp's (`water_ramp`), not a fall.
 const FALL_MIN: usize = 3;
 
@@ -1862,4 +1991,72 @@ mod blend_bench {
             "mesh cost per chunk: plain {plain_ms:.3} ms ({plain} quads), blend {blend_ms:.3} ms ({blended} quads)"
         );
     }
+
+    /// A source with flowing water running away from it along +x on a stone floor (padded layer 4 over floor 3).
+    fn poured_row() -> Vec<BlockId> {
+        let mut p = vec![0 as BlockId; P * P * P];
+        for z in 0..P {
+            for x in 0..P {
+                p[pidx(x, 3, z)] = Block::Stone as BlockId;
+            }
+        }
+        p[pidx(10, 4, 10)] = WATER;
+        for (k, a) in [7u8, 6, 5, 4].into_iter().enumerate() {
+            p[pidx(11 + k, 4, 10)] = crate::block::flow_block(a).unwrap();
+        }
+        p
+    }
+
+    fn top_of(m: &Mesh, x: u64) -> usize {
+        (0..m.water.len())
+            .find(|&i| (m.water[i] >> 28) & 7 == 2 && (m.water[i] & 63) == x - 1 && ((m.water[i] >> 12) & 63) == 9)
+            .expect("top face")
+    }
+
+    #[test]
+    fn poured_water_is_marked_and_stands_on_its_own_levels() {
+        let p = poured_row();
+        let mut m = mesh_padded(&p);
+        pour_water(&mut m, &p);
+        let src = top_of(&m, 10);
+        let far = top_of(&m, 14);
+        assert!(m.water.iter().all(|q| (q >> POURED_BIT) & 1 == 1), "every quad is poured");
+        assert!(m.water_corners.iter().all(|&c| c == 0), "no shore or deeper counts");
+        // No corner is at the 255 no-limit byte, so a poured quad never merges away.
+        assert!(m.water_ramps.iter().all(|r| (0..4).all(|c| (r >> (8 * c)) & 255 != 255)));
+        let height = |i: usize, c: u32| ((m.water_ramps[i] >> (8 * c)) & 255) as f32 / 16.0 - 1.0;
+        // The source's corners stand higher than the end of the run, and every corner is a visible height.
+        assert!(height(src, 0) > height(far, 3) + 0.1, "{} vs {}", height(src, 0), height(far, 3));
+        assert!(height(far, 3) >= 0.1, "an edge tapers but never sinks under its floor");
+    }
+
+    #[test]
+    fn poured_water_runs_down_its_own_levels_in_one_direction() {
+        let p = poured_row();
+        let mut m = mesh_padded(&p);
+        pour_water(&mut m, &p);
+        // Along the run (+x) every corner that has a way points to +x (angle code 0 or 63..) within 45 degrees.
+        for x in 11..=13u64 {
+            let i = top_of(&m, x);
+            for c in 0..4 {
+                let b = (m.water_depths[i] >> (8 * c)) & 255;
+                let (strength, angle) = (b >> 6, b & 63);
+                assert!(strength > 0, "water on the run moves (x {x} corner {c})");
+                assert!(angle <= 8 || angle >= 56, "x {x} corner {c} runs the wrong way: angle {angle}");
+            }
+        }
+    }
+
+    #[test]
+    fn generated_water_is_never_poured() {
+        let mut p = poured_row();
+        for k in 0..4 {
+            p[pidx(11 + k, 4, 10)] = WATER;
+        }
+        let mut m = mesh_padded(&p);
+        let before = (m.water.clone(), m.water_ramps.clone());
+        pour_water(&mut m, &p);
+        assert_eq!(before, (m.water.clone(), m.water_ramps.clone()), "a row of plain sources is left alone");
+    }
+
 }

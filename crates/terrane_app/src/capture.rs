@@ -747,6 +747,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "water_river_low" => (Vec3::new(40.0, 70.0, -1330.0), 0.0, -0.75),
             "water_lake" => (Vec3::new(-168.0, 90.0, -1470.0), 0.0, -1.0),
             "water_ocean" => (Vec3::new(330.0, 90.0, 110.0), 0.0, -1.0),
+            // Poured water (13 Dec, seed 7): with TERRANE_CAPTURE_POUR=9,12 a bucket's source stands on the plaza ground
+            // south-east of the spawn and has spread by the time the shot is taken. Beside it, from above, and from a
+            // low eye. `TERRANE_WATER_FIELD=off` is the old look.
+            "pour_beside" => (Vec3::new(5.0, ground + 2.3, 12.4), 0.0, -0.4),
+            "pour_above" => (Vec3::new(9.0, ground + 9.0, 12.0), 0.0, -1.5),
+            "pour_low" => (Vec3::new(4.0, ground + 1.0, 12.4), 0.0, -0.12),
             // The same shore at a standing eye height, looking along it: the sky's reflection takes over at a glance.
             // Fishing (13 Dec, seed 7): the same shore, rod in hand and a held line on the water ahead: floating, a
             // nibble (small dips), a bite (the bobber dragged under). Add `+wx=rain` for rain rings around it.
