@@ -25,8 +25,13 @@ A new arrow kind is a row of `ARROWS` plus a `MaterialDef`, a rarity row and a r
 
 ## Numbers
 
-Oak Bow: stage 1 (0.35 s) 18 b/s, 6 damage; stage 2 (0.75 s) 24 b/s, 10 damage; stage 3 (1.2 s) 34 b/s, 14 x 1.5 crit,
-knockback 4.5. Gravity 16 b/s squared. Damage is scaled by Strength like a melee hit. Walking is 55% while drawing.
+Oak Bow: stage 1 (0.35 s) 18 b/s, 6 damage; stage 2 (0.7 s) 24 b/s, 12 damage; stage 3 (1.2 s) 34 b/s, 14 x 1.5 crit,
+knockback 4.5.
+
+Each stage is a trade (13 Dec retune; a shot cycle is the draw plus the 0.18 s recovery): stage 1 is quick
+spam, about 11 damage a second but 6 per arrow, wide spread, short reach; stage 2 is the steady middle, about 13.6
+a second and 12 per arrow, accurate; stage 3 is the best per second (about 15) and per arrow (21 with the crit), with
+the most knockback and reach, but slow to fire and slows your walk longest. Before, stages 1 and 2 were both about 11 a second. Gravity 16 b/s squared. Damage is scaled by Strength like a melee hit. Walking is 55% while drawing.
 
 ## How an arrow behaves (overhaul, 13 Dec 2026)
 
@@ -39,7 +44,7 @@ knockback 4.5. Gravity 16 b/s squared. Damage is scaled by Strength like a melee
   When the creature dies or goes, the arrow drops (`drop_loose`), falls, and sticks in the ground.
 - Every player arrow in the ground can be picked up by walking over it (`SURVIVE` is 1.0); it stays 90 s. It is the 3D
   arrow in the world and goes into the bag as an Arrow item.
-- Skeletons draw the same oak bow through the player's stages up to `skeleton_stage` (0.75 s), hold 0.25 s, then
+- Skeletons draw the same oak bow through the player's stages up to `skeleton_stage` (0.7 s), hold 0.25 s, then
   loose; a glint at each stage. Their rig has no bow: the app draws the player's own oak bow, `bow_string` and nocked arrow
   in the skeleton's hand (`SKELETON_FIST`, `model::draw_held_fist`), so the draw looks exactly like the player's (preset `mob_skeleton_draw`).
 - Third person: the bow turns half about the fist's x (`held_grip`), so the string faces the archer.

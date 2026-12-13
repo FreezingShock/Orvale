@@ -189,6 +189,23 @@ impl App {
                     run.record(false, format!("chat type {text}: the chat box is closed"));
                 }
             }
+            Act::SignType(text) => match self.sign_edit.as_mut() {
+                Some(e) => e.type_text(&text),
+                None => run.record(false, format!("sign type {text}: the sign box is closed")),
+            },
+            Act::SignKey(key) => {
+                if self.sign_edit.is_none() {
+                    run.record(false, format!("sign {key}: the sign box is closed"));
+                } else if key == "esc"
+                    || (key == "enter" && self.sign_edit.as_mut().is_some_and(|e| e.enter()))
+                {
+                    self.close_sign_editor();
+                } else if key == "back" {
+                    if let Some(e) = self.sign_edit.as_mut() {
+                        e.backspace();
+                    }
+                }
+            }
             Act::ChatSend => {
                 if self.chat.open {
                     self.send_chat();
@@ -296,6 +313,28 @@ impl App {
                 (
                     got == *want,
                     format!("expect book {} (got {})", open_word(*want), open_word(got)),
+                )
+            }
+            Check::Sign(want) => {
+                let got = self.sign_edit.is_some();
+                (
+                    got == *want,
+                    format!("expect sign {} (got {})", open_word(*want), open_word(got)),
+                )
+            }
+            Check::SignLine { i, text } => {
+                let got = self
+                    .sign_edit
+                    .as_ref()
+                    .map(|e| e.text.lines[*i].clone())
+                    .or_else(|| {
+                        let cell = self.aimed?.block;
+                        Some(self.sign_texts.get(&cell)?.lines[*i].clone())
+                    })
+                    .unwrap_or_default();
+                (
+                    got == *text,
+                    format!("expect sign_line {i} `{text}` (got `{got}`)"),
                 )
             }
             Check::Chat(want) => {

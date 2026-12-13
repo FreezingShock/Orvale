@@ -181,12 +181,12 @@ impl Registry {
     }
 }
 
-/// A key: lowercase ASCII letters, digits and `_`, starting with a letter, at most 32 characters.
+/// A key: lowercase ASCII letters, digits and `_`, starting with a letter, at most 40 characters.
 pub fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
     let first_ok = matches!(chars.next(), Some(c) if c.is_ascii_lowercase());
     first_ok
-        && name.len() <= 32
+        && name.len() <= 40
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
@@ -217,7 +217,7 @@ mod tests {
         assert!(!valid_name("2nd"));
         assert!(!valid_name("Stone"));
         assert!(!valid_name("stone brick"));
-        assert!(!valid_name(&"a".repeat(33)));
+        assert!(!valid_name(&"a".repeat(41)));
     }
 
     #[test]

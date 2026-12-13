@@ -720,11 +720,16 @@ impl Renderer {
                 time,
                 if self.high { 1.0 } else { 0.0 },
                 self.shaft_strength,
-                if streaks_on() { 1.0 } else { 0.0 },
+                if !streaks_on() { 0.0 } else if crate::water_fx::falls_v2() { 2.0 } else { 1.0 },
             ],
             inv_vp: inv.to_cols_array_2d(),
             ripples: self.ripples,
-            lens: [self.lens[0], self.lens[1], if rain_rings_on() { 1.0 } else { 0.0 }, 0.0],
+            lens: [
+                self.lens[0],
+                self.lens[1],
+                if rain_rings_on() { 1.0 } else { 0.0 },
+                0.0,
+            ],
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
     }

@@ -564,6 +564,30 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if crate::cactus::is_cactus(id) {
+        // A cactus item is the capped cactus, held upright like a plant.
+        return Look {
+            pieces: voxel_pieces(&crate::cactus::item_voxels(), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
+    if let Some((wood, _)) = crate::signs::sign_of(id) {
+        // A sign item is a standing sign, held upright.
+        return Look {
+            pieces: voxel_pieces(&crate::signs::item_voxels(wood), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
+    if let Some((wood, _)) = crate::trapdoors::trapdoor_of(id) {
+        // A trapdoor item is the shut board, shown from above like a slab, so it reads as a hatch and not as a picture.
+        return Look {
+            pieces: voxel_pieces(&crate::trapdoors::item_voxels(wood), crate::models::GRID),
+            form: Form::Block,
+            glow,
+        };
+    }
     if let Some((c, _)) = crate::beds::bed_of(id) {
         // A bed item is the whole bed, both halves end to end, shown from above like a block.
         return Look {
@@ -673,6 +697,15 @@ fn material_look(key: &str) -> Option<Look> {
                 [0x9C, 0xFF, 0xC8],
             ),
             [0x4C, 0xE0, 0x88],
+        ),
+        "orvale:xp_bottle" => small(
+            forge::flask([
+                [0x2E, 0x9A, 0x62],
+                [0x5C, 0xD8, 0x8E],
+                [0x9C, 0xF6, 0xBC],
+                [0xE4, 0xFF, 0xEE],
+            ]),
+            [0x7F, 0xE3, 0xA0],
         ),
         "orvale:redspark_dust" => small(
             forge::pile(
@@ -800,13 +833,23 @@ fn material_look(key: &str) -> Option<Look> {
             ],
             HIDE,
         ),
+        // A rack of two beams in a V, each stepped outward with a tine or two, on a dark burr: wide enough to fill
+        // an icon like a block does.
         "orvale:antler" => small(
             vec![
-                boxed([0.0, -0.1, 0.0], [0.1, 0.5, 0.1], ANTLER_BONE),
-                boxed([0.1, 0.15, 0.0], [0.28, 0.08, 0.08], ANTLER_BONE),
-                boxed([-0.1, 0.25, 0.0], [0.26, 0.08, 0.08], ANTLER_BONE),
-                boxed([0.0, 0.5, 0.0], [0.08, 0.18, 0.08], ANTLER_BONE),
-                boxed([0.0, -0.36, 0.0], [0.16, 0.08, 0.16], ANTLER_DARK),
+                boxed([0.0, -0.34, 0.0], [0.2, 0.1, 0.12], ANTLER_DARK),
+                boxed([-0.08, -0.22, 0.0], [0.12, 0.16, 0.1], ANTLER_DARK),
+                boxed([0.08, -0.22, 0.0], [0.12, 0.16, 0.1], ANTLER_DARK),
+                boxed([-0.16, -0.08, 0.0], [0.1, 0.16, 0.1], ANTLER_BONE),
+                boxed([-0.24, 0.08, 0.0], [0.1, 0.18, 0.1], ANTLER_BONE),
+                boxed([-0.3, 0.26, 0.0], [0.1, 0.18, 0.1], ANTLER_BONE),
+                boxed([-0.4, 0.14, 0.0], [0.14, 0.08, 0.08], ANTLER_BONE),
+                boxed([-0.14, 0.2, 0.0], [0.08, 0.2, 0.08], ANTLER_BONE),
+                boxed([0.16, -0.08, 0.0], [0.1, 0.16, 0.1], ANTLER_BONE),
+                boxed([0.24, 0.08, 0.0], [0.1, 0.18, 0.1], ANTLER_BONE),
+                boxed([0.3, 0.26, 0.0], [0.1, 0.18, 0.1], ANTLER_BONE),
+                boxed([0.4, 0.14, 0.0], [0.14, 0.08, 0.08], ANTLER_BONE),
+                boxed([0.14, 0.2, 0.0], [0.08, 0.2, 0.08], ANTLER_BONE),
             ],
             ANTLER_BONE,
         ),

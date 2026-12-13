@@ -394,7 +394,7 @@ fn legs(top: i16, front: i16, back: i16, coat: &[[u8; 3]; 4], salt: u32) -> [Vec
     [leg(1, front), leg(-2, front), leg(1, back), leg(-2, back)]
 }
 
-/// A hare, about 0.45 blocks tall to the back and 0.8 with the ears up: a round body on big hind legs, long ears and
+/// A hare, drawn on a smaller voxel (0.075 of a block): about 0.35 blocks tall to the back and 0.55 with the ears up: a round body on big hind legs, long ears and
 /// a white scut.
 fn hare() -> Rig {
     let t = &HARE_FUR;
@@ -476,7 +476,7 @@ fn hare() -> Rig {
     Rig {
         parts,
         pivots,
-        scale: 0.1,
+        scale: 0.075,
     }
 }
 

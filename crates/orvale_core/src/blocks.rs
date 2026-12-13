@@ -587,7 +587,7 @@ pub const BEDS: [(&str, [&str; 8]); 16] = [
 /// The stairs: 20 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
 /// times half (bottom, then top = upside down). The first state of each material is the item: a bag holds the south
 /// bottom stair, and a break drops it. The corner shape is not an id: it comes from the neighbours (`stairs`).
-pub const STAIR_BASES: [&str; 21] = [
+pub const STAIR_BASES: [&str; 25] = [
     "plank",
     "birch_plank",
     "dark_plank",
@@ -609,9 +609,13 @@ pub const STAIR_BASES: [&str; 21] = [
     "calcite",
     "path",
     "gravel",
+    "polished_andesite",
+    "polished_granite",
+    "polished_diorite",
+    "stone_brick",
 ];
 /// Stair block names, `STAIR_STATES` per material in the order of `STAIR_BASES`.
-const STAIR_NAMES: [&str; 168] = [
+const STAIR_NAMES: [&str; 200] = [
     "plank_stair_south",
     "plank_stair_south_top",
     "plank_stair_north",
@@ -780,6 +784,38 @@ const STAIR_NAMES: [&str; 168] = [
     "gravel_stair_east_top",
     "gravel_stair_west",
     "gravel_stair_west_top",
+    "polished_andesite_stair_south",
+    "polished_andesite_stair_south_top",
+    "polished_andesite_stair_north",
+    "polished_andesite_stair_north_top",
+    "polished_andesite_stair_east",
+    "polished_andesite_stair_east_top",
+    "polished_andesite_stair_west",
+    "polished_andesite_stair_west_top",
+    "polished_granite_stair_south",
+    "polished_granite_stair_south_top",
+    "polished_granite_stair_north",
+    "polished_granite_stair_north_top",
+    "polished_granite_stair_east",
+    "polished_granite_stair_east_top",
+    "polished_granite_stair_west",
+    "polished_granite_stair_west_top",
+    "polished_diorite_stair_south",
+    "polished_diorite_stair_south_top",
+    "polished_diorite_stair_north",
+    "polished_diorite_stair_north_top",
+    "polished_diorite_stair_east",
+    "polished_diorite_stair_east_top",
+    "polished_diorite_stair_west",
+    "polished_diorite_stair_west_top",
+    "stone_brick_stair_south",
+    "stone_brick_stair_south_top",
+    "stone_brick_stair_north",
+    "stone_brick_stair_north_top",
+    "stone_brick_stair_east",
+    "stone_brick_stair_east_top",
+    "stone_brick_stair_west",
+    "stone_brick_stair_west_top",
 ];
 /// How many states a material's stairs have.
 pub const STAIR_STATES: usize = 8;
@@ -787,6 +823,89 @@ pub const STAIR_STATES: usize = 8;
 pub const FIRST_STAIR_ID: usize = TOTAL_BEFORE_STAIRS;
 /// The glass pane, last of all (`panes`): one id.
 pub const PANE: &str = "glass_pane";
+
+/// Trapdoors: one row per wood (the same eight as `DOORS`, in the same order), sixteen states each: open or closed
+/// times bottom or top half times the side the hinge is on (`trapdoors`). State 0 is the item and what a break drops.
+/// They come after the container states, so no id above moves. A new wood adds a row here and one to `DOORS`.
+macro_rules! trapdoor_names {
+    ($w:literal) => {
+        [
+            concat!($w, "_trapdoor"),
+            concat!($w, "_trapdoor_1"),
+            concat!($w, "_trapdoor_2"),
+            concat!($w, "_trapdoor_3"),
+            concat!($w, "_trapdoor_4"),
+            concat!($w, "_trapdoor_5"),
+            concat!($w, "_trapdoor_6"),
+            concat!($w, "_trapdoor_7"),
+            concat!($w, "_trapdoor_8"),
+            concat!($w, "_trapdoor_9"),
+            concat!($w, "_trapdoor_10"),
+            concat!($w, "_trapdoor_11"),
+            concat!($w, "_trapdoor_12"),
+            concat!($w, "_trapdoor_13"),
+            concat!($w, "_trapdoor_14"),
+            concat!($w, "_trapdoor_15"),
+        ]
+    };
+}
+pub const TRAPDOORS: [(&str, [&str; 16]); 9] = [
+    ("plank", trapdoor_names!("oak")),
+    ("birch_plank", trapdoor_names!("birch")),
+    ("dark_plank", trapdoor_names!("dark_oak")),
+    ("spruce_plank", trapdoor_names!("spruce")),
+    ("maple_plank", trapdoor_names!("maple")),
+    ("acacia_plank", trapdoor_names!("acacia")),
+    ("willow_plank", trapdoor_names!("willow")),
+    ("palm_plank", trapdoor_names!("palm")),
+    ("cherry_plank", trapdoor_names!("cherry")),
+];
+
+/// Signs: one row per wood, eight states each: standing or on a wall, times the side (`signs`). State 0 is the item.
+macro_rules! sign_names {
+    ($w:literal) => {
+        [
+            concat!($w, "_sign"),
+            concat!($w, "_sign_1"),
+            concat!($w, "_sign_2"),
+            concat!($w, "_sign_3"),
+            concat!($w, "_sign_4"),
+            concat!($w, "_sign_5"),
+            concat!($w, "_sign_6"),
+            concat!($w, "_sign_7"),
+        ]
+    };
+}
+pub const SIGNS: [(&str, [&str; 8]); 9] = [
+    ("plank", sign_names!("oak")),
+    ("birch_plank", sign_names!("birch")),
+    ("dark_plank", sign_names!("dark_oak")),
+    ("spruce_plank", sign_names!("spruce")),
+    ("maple_plank", sign_names!("maple")),
+    ("acacia_plank", sign_names!("acacia")),
+    ("willow_plank", sign_names!("willow")),
+    ("palm_plank", sign_names!("palm")),
+    ("cherry_plank", sign_names!("cherry")),
+];
+
+const fn sign_def(w: usize, i: usize) -> BlockDef {
+    BlockDef {
+        name: SIGNS[w].1[i],
+        shape: Shape::Model,
+        solid: false,
+        hardness: Some(0.6),
+        ..base_def(SIGNS[w].0)
+    }
+}
+
+const fn trapdoor_def(w: usize, i: usize) -> BlockDef {
+    BlockDef {
+        name: TRAPDOORS[w].1[i],
+        shape: Shape::Model,
+        solid: false,
+        ..base_def(TRAPDOORS[w].0)
+    }
+}
 
 const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + STAIR_BASES.len() * STAIR_STATES
@@ -798,7 +917,13 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + BEDS.len() * 8
     + 1 // anvil_z
     + STATE_DEFS.len() // the container states
-    + NATURE_DEFS.len(); // the new leaves, ground carpets and moss, last of all
+    + NATURE_DEFS.len() // the new leaves, ground carpets and moss
+    + TRAPDOORS.len() * 16 // the trapdoors
+    + SIGNS.len() * 8 // the signs
+    + POLISH_DEFS.len() // polished stones and stone bricks
+    + POLISH_SLABS.len() * 2
+    + WALLS.len() // the stone walls
+    + CACTUS_DEFS.len(); // the cactus, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -843,6 +968,13 @@ const fn base_def(name: &str) -> BlockDef {
     while i < TERRAIN2_DEFS.len() {
         if same_name(TERRAIN2_DEFS[i].name, name) {
             return TERRAIN2_DEFS[i];
+        }
+        i += 1;
+    }
+    let mut i = 0;
+    while i < POLISH_DEFS.len() {
+        if same_name(POLISH_DEFS[i].name, name) {
+            return POLISH_DEFS[i];
         }
         i += 1;
     }
@@ -1025,7 +1157,127 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         n += 1;
     }
+    let mut w = 0;
+    while w < TRAPDOORS.len() {
+        let mut i = 0;
+        while i < 16 {
+            out[at] = trapdoor_def(w, i);
+            at += 1;
+            i += 1;
+        }
+        w += 1;
+    }
+    let mut w = 0;
+    while w < SIGNS.len() {
+        let mut i = 0;
+        while i < 8 {
+            out[at] = sign_def(w, i);
+            at += 1;
+            i += 1;
+        }
+        w += 1;
+    }
+    let mut p = 0;
+    while p < POLISH_DEFS.len() {
+        out[at] = POLISH_DEFS[p];
+        at += 1;
+        p += 1;
+    }
+    let mut ps = 0;
+    while ps < POLISH_SLABS.len() {
+        out[at] = BlockDef {
+            name: POLISH_SLABS[ps].1,
+            shape: Shape::Slab { top: false },
+            ..POLISH_DEFS[ps]
+        };
+        out[at + 1] = BlockDef {
+            name: POLISH_SLABS[ps].2,
+            shape: Shape::Slab { top: true },
+            ..POLISH_DEFS[ps]
+        };
+        at += 2;
+        ps += 1;
+    }
+    let mut w = 0;
+    while w < WALLS.len() {
+        out[at] = wall_def(w);
+        at += 1;
+        w += 1;
+    }
+    let mut c = 0;
+    while c < CACTUS_DEFS.len() {
+        out[at] = CACTUS_DEFS[c];
+        at += 1;
+        c += 1;
+    }
     out
+}
+
+/// The cactus (13 Dec 2026), last of all so no id above moves. A model 14/16 across and a block tall (`cactus`) that grows in desert sand
+/// (`cactus::plant`, the world's own rule) and pricks whoever stands against it (`cactus::touching`). A plant by
+/// material, so it breaks by hand in under a second, and it drops itself.
+pub const CACTUS_DEFS: [BlockDef; 1] = [BlockDef {
+    shape: Shape::Model,
+    solid: false,
+    ..BlockDef::cube("cactus", [74, 140, 82], 0.4, Material::Plant)
+}];
+
+/// The dressed stones (Nate, 13 Dec 2026): the three polished rocks and stone bricks. They come before the walls, so no
+/// id above moves; each can be a wall's material.
+pub const POLISH_DEFS: [BlockDef; 4] = [
+    BlockDef::cube("polished_andesite", [132, 130, 136], 2.0, Material::Stone),
+    BlockDef::cube("polished_granite", [186, 158, 152], 2.0, Material::Stone),
+    BlockDef::cube("polished_diorite", [208, 205, 210], 2.0, Material::Stone),
+    BlockDef::cube("stone_brick", [134, 136, 146], 2.0, Material::Stone),
+];
+
+/// The slabs of the dressed stones, after them: a real slab each (`carpentry` reads this list with `SLABS`).
+pub const POLISH_SLABS: [(&str, &str, &str); 4] = [
+    (
+        "polished_andesite",
+        "polished_andesite_slab",
+        "polished_andesite_slab_top",
+    ),
+    (
+        "polished_granite",
+        "polished_granite_slab",
+        "polished_granite_slab_top",
+    ),
+    (
+        "polished_diorite",
+        "polished_diorite_slab",
+        "polished_diorite_slab_top",
+    ),
+    ("stone_brick", "stone_brick_slab", "stone_brick_slab_top"),
+];
+
+/// The stone walls, last of all: the block each is cut from (it gives the colour, the art and the hardness) and the
+/// wall's name. Like a fence, a wall is one block id; the post and arms it draws follow its neighbours (`carpentry`).
+pub const WALLS: [(&str, &str); 15] = [
+    ("cobble", "cobble_wall"),
+    ("mossy_cobble", "mossy_cobble_wall"),
+    ("stone", "stone_wall"),
+    ("dark_stone", "dark_stone_wall"),
+    ("granite", "granite_wall"),
+    ("andesite", "andesite_wall"),
+    ("slate", "slate_wall"),
+    ("diorite", "diorite_wall"),
+    ("calcite", "calcite_wall"),
+    ("sandstone", "sandstone_wall"),
+    ("brick", "brick_wall"),
+    ("stone_brick", "stone_brick_wall"),
+    ("polished_andesite", "polished_andesite_wall"),
+    ("polished_granite", "polished_granite_wall"),
+    ("polished_diorite", "polished_diorite_wall"),
+];
+
+const fn wall_def(w: usize) -> BlockDef {
+    BlockDef {
+        name: WALLS[w].1,
+        shape: Shape::Model,
+        solid: false,
+        ..base_def(WALLS[w].0)
+    }
 }
 
 /// The nature blocks, last of all: the leaves of the red maple and the cherry (leaf blocks the game marks as leaves for
@@ -1324,13 +1576,24 @@ mod tests {
     #[test]
     fn new_blocks_start_at_the_first_new_id_and_have_unique_names() {
         // The nature blocks (new leaves, ground carpets, moss) are last of all; the rest are counted from before them.
-        let end = DEFS.len() - NATURE_DEFS.len();
+        let end = DEFS.len()
+            - NATURE_DEFS.len()
+            - TRAPDOORS.len() * 16
+            - SIGNS.len() * 8
+            - POLISH_DEFS.len()
+            - POLISH_SLABS.len() * 2
+            - WALLS.len()
+            - CACTUS_DEFS.len();
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
+        assert_eq!(
+            DEFS[DEFS.len() - 1].name,
+            CACTUS_DEFS[CACTUS_DEFS.len() - 1].name
+        );
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2
@@ -1347,7 +1610,9 @@ mod tests {
                 + WOOL_DEFS.len()
                 + BEDS.len() * 8 // eight states per bed colour
                 + 1 // anvil_z
-                + STATE_DEFS.len() // the container states, last of all
+                + STATE_DEFS.len() // the container states
+                + TRAPDOORS.len() * 16 // the trapdoors
+                + SIGNS.len() * 8 // the signs, last of all
         );
         // The terrain set, the doors, the stairs, then the second terrain set (diorite and calcite) last of all.
         let stairs = STAIR_BASES.len() * STAIR_STATES;
@@ -1355,7 +1620,7 @@ mod tests {
         // The glass pane comes after the stairs; the second terrain set is last of all.
         let pane = 1;
         // The station blocks, then wool and the beds, come after the second terrain set, last of all.
-        let beds = WOOL_DEFS.len() + BEDS.len() * 8 + 1 + STATE_DEFS.len(); // anvil_z, then the states at the very end
+        let beds = WOOL_DEFS.len() + BEDS.len() * 8 + 1 + STATE_DEFS.len(); // anvil_z, then the states
         let st = STATION_DEFS.len() + beds;
         let t2 = TERRAIN2_DEFS.len() + TERRAIN2_SLABS.len() * 2;
         let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + pane + t2 + st;
@@ -1365,7 +1630,7 @@ mod tests {
             "slate_slab_top"
         );
         assert_eq!(DEFS[end - st - t2 - 1].name, "glass_pane");
-        assert_eq!(DEFS[end - st - t2 - 2].name, "gravel_stair_west_top");
+        assert_eq!(DEFS[end - st - t2 - 2].name, "stone_brick_stair_west_top");
         assert_eq!(DEFS[end - st - 1].name, "calcite_slab_top");
         assert_eq!(DEFS[end - beds - 1].name, "enchanting_table");
         assert_eq!(DEFS[end - beds].name, "white_wool");
@@ -1443,18 +1708,42 @@ pub fn blend_ranks() -> Vec<u8> {
             .unwrap_or_else(|| panic!("blend ground block {name} is not in blocks::DEFS"));
         r[id] = *rank;
     }
+    // A slab or a stair-free half block wears its base block's rank, so a flat slab top blends like the block it is cut
+    // from (the engine only lets level tops meet, see `terrane_core::blend`).
+    // TERRANE_SLAB_BLEND=0 turns this off, so a capture can compare.
+    let slabs = std::env::var("TERRANE_SLAB_BLEND").map_or(true, |v| v.trim() != "0");
+    for (id, name) in crate::ids::BLOCK_NAMES.iter().enumerate().filter(|_| slabs) {
+        // A stair name is `<base>_stair_<facing>` with an optional `_top`.
+        let stairs_on = std::env::var("TERRANE_STAIR_BLEND").map_or(true, |v| v.trim() != "0");
+        let stair = name
+            .find("_stair_")
+            .filter(|_| stairs_on)
+            .map(|i| &name[..i]);
+        let base = name
+            .strip_suffix("_slab_top")
+            .or_else(|| name.strip_suffix("_slab"))
+            .or(stair);
+        if let Some(b) = base {
+            if let Some(bid) = crate::ids::BLOCK_NAMES.iter().position(|n| *n == b) {
+                r[id] = r[bid];
+            }
+        }
+    }
     r
 }
 
 /// Every block that reads as ground and so takes part in connected ground, with its rank: higher spills onto lower, and
 /// no two ground blocks share a rank, so any two that meet at one height blend one way. Grass tops first, then the
-/// soils with path just under dirt, then the stones and paved blocks. Snow and the rest are missing on purpose (rank 0).
+/// soils with path just under dirt, then the stones and paved blocks. Snow tops the list: its edge is the snow line, melting
+/// into whatever it meets. Farmland (`tilled_dirt`, `wet_tilled_dirt`) is missing on purpose (rank 0): a field keeps a crisp edge.
 pub const BLEND_GROUND: &[(&str, u8)] = &[
+    ("snow", 41),
     ("grass", 40),
     ("forest_grass", 39),
     ("olive_grass", 38),
     ("pine_grass", 37),
     ("worn_grass", 36),
+    ("moss_block", 35),
     ("forest_floor", 34),
     ("dirt", 33),
     ("coarse_dirt", 32),
@@ -1507,7 +1796,7 @@ mod blend_rank_tests {
     }
 
     #[test]
-    fn grass_tops_the_ground_order_and_snow_never_blends() {
+    fn snow_then_grass_top_the_ground_order() {
         let r = blend_ranks();
         assert!(r[Block::Grass as usize] > r[Block::ForestGrass as usize]);
         assert!(r[Block::ForestGrass as usize] > r[Block::OliveGrass as usize]);
@@ -1519,7 +1808,7 @@ mod blend_rank_tests {
         assert!(r[Block::Sand as usize] > r[Block::Gravel as usize]);
         assert!(r[Block::Gravel as usize] > r[Block::Stone as usize]);
         assert!(r[Block::Stone as usize] > 0);
-        assert_eq!(r[Block::Snow as usize], 0);
+        assert!(r[Block::Snow as usize] > r[Block::Grass as usize]);
         assert_eq!(r[Block::Air as usize], 0);
     }
 }
@@ -1611,4 +1900,188 @@ pub fn blend_lab_side_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("blend_lab_side_grass", [4.0, 0.0, -4.0], [4.0, -0.5, 0.0]),
         look("blend_lab_side_path", [17.5, 0.0, -4.0], [17.5, -0.5, 0.0]),
     ]
+}
+
+/// The ground blend audit lab (`TERRANE_BLEND_LAB=1`, preset `blend_audit`): three rows of strips, each 3 blocks wide,
+/// so every neighbouring pair of strips shows one edge. Row A (z 0..=5) holds the full ground cubes, row B (z 16..=21)
+/// the half blocks and stairs beside full ones, row C (z 32..=37) thin cover blocks (carpet, petals, litter) over
+/// grass, row D upper-half slabs and row E lower-half slabs, row G stairs. Away from the blend lab proper, at x +40 of `BLEND_LAB_AT`.
+pub const BLEND_AUDIT_ROWS: [&[&str]; 7] = [
+    &[
+        "grass",
+        "snow",
+        "moss_block",
+        "tilled_dirt",
+        "wet_tilled_dirt",
+        "dirt",
+        "path",
+        "sand",
+        "gravel",
+        "stone",
+    ],
+    &[
+        "grass",
+        "path_slab",
+        "dirt",
+        "grass_slab",
+        "sand",
+        "sand_slab",
+        "grass",
+        "path_stair_south",
+        "path",
+        "snow_slab",
+        "snow",
+    ],
+    &[
+        "grass",
+        "moss_carpet",
+        "grass",
+        "cherry_petals",
+        "grass",
+        "maple_leaf_litter",
+        "dirt",
+        "moss_carpet",
+        "sand",
+    ],
+    // Row D: upper-half slabs, level with the cubes beside them.
+    &[
+        "grass",
+        "path_slab_top",
+        "dirt",
+        "grass_slab_top",
+        "sand_slab_top",
+        "sand",
+        "snow_slab_top",
+        "grass",
+    ],
+    // Row F: blocks with a different neighbour on each side (13 Dec bug: both edges wore the higher-ranked one).
+    &[
+        "grass", "stone", "path", "gravel", "sand", "gravel", "dirt", "stone", "sand",
+    ],
+    // Row E: lower-half slabs beside each other, level at the half.
+    &[
+        "grass_slab",
+        "path_slab",
+        "dirt_slab",
+        "sand_slab",
+        "snow_slab",
+        "grass_slab",
+    ],
+    // Row G: stair treads level with the cubes beside them (the stair takes the spill, it never gives one).
+    &[
+        "grass",
+        "path_stair_south",
+        "dirt",
+        "path_stair_north_top",
+        "grass",
+        "gravel_stair_east",
+        "sand",
+        "stone_stair_west",
+        "grass",
+    ],
+];
+
+/// Blocks across one strip of an audit row: 3, except row F (index 4) where each strip is a single block.
+fn strip_width(row: usize) -> i32 {
+    if row == 4 {
+        1
+    } else {
+        3
+    }
+}
+
+fn block_by_name(name: &str) -> BlockId {
+    crate::ids::BLOCK_NAMES
+        .iter()
+        .position(|n| *n == name)
+        .unwrap_or_else(|| panic!("blend audit block {name} is not in blocks::DEFS")) as BlockId
+}
+
+/// The audit lab's blocks, in world cells (see `BLEND_AUDIT_ROWS`).
+pub fn blend_audit_cells() -> Vec<([i32; 3], BlockId)> {
+    let [x0, y0, z0] = BLEND_LAB_AT;
+    let (x0, z0) = (x0 + 40, z0);
+    let mut out = Vec::new();
+    for (row, names) in BLEND_AUDIT_ROWS.iter().enumerate() {
+        let z_start = z0 + row as i32 * 16;
+        // Row F is one block wide per strip: a block with a different neighbour on each side needs a strip that thin.
+        let cw = strip_width(row);
+        let width = names.len() as i32 * cw;
+        // Clear the air above and in front of the row, so a camera never starts inside terrain (a mountain on some
+        // seeds reaches this height). The row's own blocks are pushed after, so they overwrite this.
+        for x in -3..width + 3 {
+            for z in -9..8 {
+                for y in 1..26 {
+                    out.push(([x0 + x, y0 + y, z_start + z], 0));
+                }
+            }
+        }
+        // Stone base under the row; its front face (z = z_start) shows the side blend of the strips above.
+        for x in 0..width {
+            for z in 0..6 {
+                out.push(([x0 + x, y0 - 1, z_start + z], block_by_name("dirt")));
+                out.push(([x0 + x, y0 - 2, z_start + z], block_by_name("stone")));
+            }
+        }
+        for (i, name) in names.iter().enumerate() {
+            let id = block_by_name(name);
+            for dx in 0..cw {
+                for z in 0..6 {
+                    let x = x0 + i as i32 * cw + dx;
+                    // Row C is cover blocks resting on grass; the ground under them is the strip before it.
+                    if row == 2 {
+                        let ground = if matches!(
+                            *name,
+                            "moss_carpet" | "cherry_petals" | "maple_leaf_litter"
+                        ) {
+                            "grass"
+                        } else {
+                            name
+                        };
+                        out.push(([x, y0, z_start + z], block_by_name(ground)));
+                        if ground != *name {
+                            out.push(([x, y0 + 1, z_start + z], id));
+                        }
+                    } else {
+                        out.push(([x, y0, z_start + z], id));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Camera views of the audit lab: one straight-down view and one low oblique view per row.
+pub fn blend_audit_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = BLEND_LAB_AT;
+    let mut out = Vec::new();
+    let names = [
+        ("a", "audit_a_top", "audit_a_low"),
+        ("b", "audit_b_top", "audit_b_low"),
+        ("c", "audit_c_top", "audit_c_low"),
+        ("d", "audit_d_top", "audit_d_low"),
+        ("f", "audit_f_top", "audit_f_low"),
+        ("e", "audit_e_top", "audit_e_low"),
+        ("g", "audit_g_top", "audit_g_low"),
+    ];
+    for (row, (_, top, low)) in names.iter().enumerate() {
+        let w = BLEND_AUDIT_ROWS[row].len() as f32 * strip_width(row) as f32;
+        let cx = bx as f32 + 40.0 + w / 2.0;
+        let z = bz as f32 + row as f32 * 16.0;
+        // Straight down: yaw is irrelevant, pitch -90 degrees nudged off the pole.
+        out.push((
+            *top,
+            [cx, by as f32 + w * 0.42 + 4.0, z + 3.0],
+            std::f32::consts::FRAC_PI_2,
+            -1.5,
+        ));
+        out.push((
+            *low,
+            [cx, by as f32 + 2.5, z - 6.0],
+            std::f32::consts::FRAC_PI_2,
+            -0.28,
+        ));
+    }
+    out
 }

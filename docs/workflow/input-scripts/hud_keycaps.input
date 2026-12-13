@@ -1,0 +1,12 @@
+# HUD button check (13 Dec): the bottom-right buttons with the inset well and ember key caps, at rest and with the Pack
+# button hovered. Window 1280x720.
+wait_ms 3000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 3000
+shot hud_keycaps
+mouse move 1165 640
+wait_ms 600
+shot hud_keycaps_hover

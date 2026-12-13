@@ -386,6 +386,9 @@ pub fn river(seed: u64, x: f32, z: f32) -> Rivers {
     river_under(seed, x, z, f32::MAX)
 }
 
+/// Half-width of a channel where it runs down a valley side to a lower valley's floor (`river_under`).
+const CASCADE_HALF: f32 = 1.0;
+
 /// Whether a channel's water is capped at the valley floor under it (`river_under`). `TERRANE_RIVER_CAP=off` keeps
 /// the old levels (for A/B checks). Read once.
 fn shapes_capped() -> bool {
@@ -407,6 +410,13 @@ pub fn river_under(seed: u64, x: f32, z: f32, cap: f32) -> Rivers {
         // of standing in a tall column held up by stone banks (the "rock walls and huge falls" of 13 Dec 2026).
         if floor < f32::MAX && shapes_capped() {
             let top = floor - BANK;
+            // Coming down a valley side, the water runs as a narrow creek of small cascades, not a full-width
+            // staircase of terraces.
+            let drop = n.level - top;
+            if drop > 0.0 {
+                let w = smoothstep(0.0, 1.5, drop);
+                n.half = n.half.min(n.half + (CASCADE_HALF - n.half) * w);
+            }
             n.level = n.level.min(top);
             n.lip = n.lip.min(top);
         }

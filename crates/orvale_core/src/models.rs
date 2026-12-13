@@ -418,6 +418,12 @@ pub fn register() {
     crate::panes::register_shapes();
     groups.extend(doors.iter().map(|g| g.as_slice()));
     groups.extend(beds.iter().map(|g| g.as_slice()));
+    let trapdoors = crate::trapdoors::groups();
+    groups.extend(trapdoors.iter().map(|g| g.as_slice()));
+    let signs = crate::signs::groups();
+    groups.extend(signs.iter().map(|g| g.as_slice()));
+    let cactus = crate::cactus::groups();
+    groups.extend(cactus.iter().map(|g| g.as_slice()));
     model::register(&groups);
     for d in &lantern {
         terrane_core::block::mark_lamp_block(d.id);
@@ -547,6 +553,10 @@ pub fn supports(support: BlockId, attach: Attach) -> bool {
             (Attach::Ceiling, crate::stairs::Half::Bottom)
                 | (Attach::Floor, crate::stairs::Half::Top)
         );
+    }
+    // A cactus grows on a cactus: a stem stands on its own kind.
+    if attach == Attach::Floor && crate::cactus::is_cactus(support) {
+        return true;
     }
     blocks::def(support).is_some_and(|d| {
         d.solid
