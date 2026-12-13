@@ -1,7 +1,7 @@
 # The Orvale look
 
 Status: Decided, 30 Nov 2026. The look was called "Farcairn" until then (`memory/decisions/2026/2026-11-30-orvale-look.md`).
-The values live in `crates/orvale_core/src/theme.rs`. This page says why they are what they are. If the two disagree,
+The values live in `crates/orvale_shell/src/theme.rs`. This page says why they are what they are. If the two disagree,
 fix the code and this page together.
 
 Before and after swatches, the control states and the type scale: `brand/boards/orvale-look-before-after.png`.
@@ -140,7 +140,7 @@ setting yet; `theme.rs` only has a comment that says so. Do this before calling 
 
 ## Where things stand
 
-- Tokens, type sizes, control sizes, the rustic pass and the tests are in `crates/orvale_core/src/theme.rs`. Names from the
+- Tokens, type sizes, control sizes, the rustic pass and the tests are in `crates/orvale_shell/src/theme.rs`. Names from the
   first pass are unchanged, so no code broke.
 - Launcher, adopted: controls are outlined in `STROKE`; no text under 14 px was found in the launcher on this pass; the
   The comments that named the old look are gone from `crates/orvale_launcher` and the menus.
