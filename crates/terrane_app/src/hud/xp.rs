@@ -34,7 +34,10 @@ const DRAW_RANGE: f32 = 40.0;
 /// Seconds the bar takes to ease to a new fill, and the level pop and toast run.
 const BAR_EASE: f32 = 0.35;
 const POP_TIME: f32 = 0.45;
-pub const TOAST_TIME: f32 = 2.8;
+/// The toast fades in, holds fully readable, then fades out over `TOAST_FADE`.
+pub const TOAST_TIME: f32 = 3.6;
+const TOAST_IN: f32 = 0.2;
+const TOAST_FADE: f32 = 0.6;
 
 /// The bar's mint and its lighter top, and the trough it sits in.
 pub const MINT: [u8; 3] = [0x7F, 0xE3, 0xA0];
@@ -407,18 +410,20 @@ fn paint_toast(ctx: &Context, hotbar_panel: Rect, level: u32, age: f32) {
         egui::Order::Foreground,
         Id::unique("hud_xp_toast"),
     ));
-    let t = (age / TOAST_TIME).clamp(0.0, 1.0);
     let rise = 1.0 - (1.0 - (age / 0.4).min(1.0)).powi(3);
-    let fade = if t < 0.75 {
-        (age / 0.25).min(1.0)
-    } else {
-        (1.0 - t) / 0.25
-    };
+    let fade = (age / TOAST_IN)
+        .min((TOAST_TIME - age) / TOAST_FADE)
+        .clamp(0.0, 1.0);
     let c = pos2(
         hotbar_panel.center().x,
         hotbar_panel.top() - 96.0 - 18.0 * rise,
     );
     let scale = 1.0 + 0.25 * (1.0 - rise);
+    // A solid plate behind the words so they read over a bright sky on any GPU.
+    let label = format!("Level {level}");
+    let tw = plate::measure(&p, &label, look::display_font(28.0)).max(90.0);
+    let back = Rect::from_center_size(c + vec2(0.0, -6.0), vec2(tw + 64.0, 64.0));
+    plate::tooltip_plate(&p, back, fade, MINT, GOLD);
     plate::text(
         &p,
         c + vec2(0.0, -20.0),
@@ -432,7 +437,7 @@ fn paint_toast(ctx: &Context, hotbar_panel: Rect, level: u32, age: f32) {
         &p,
         c + vec2(0.0, 2.0),
         Align2::CENTER_CENTER,
-        &format!("Level {level}"),
+        &label,
         look::display_font(28.0 * scale),
         GOLD,
         fade,
