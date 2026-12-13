@@ -84,7 +84,7 @@ every lake. `memory/decisions/2026/2026-12-07-drainage-rivers.md` has the causes
   a great river near the sea over a flat coast (land one node up under sea + 8) splits into a delta: on the segment one
   node up from the coast's last node (the last one is often only 20-30 blocks long), up to four distributaries fan out
   (an inner pair at 13-22 degrees, an outer pair 21 degrees wider, `delta_apex`, `DELTA_TURN`, `DELTA_FAN`), each
-  running until it ends 10 blocks out in the sea (`DELTA_PAST`) or is left out when no sea lies within 72 blocks; on wet lowland (marsh) 45% of segments braid
+  running until it ends 10 blocks out in the sea (`DELTA_PAST`) or is left out when no open sea lies within 72 blocks (open = the sea goes on 48 blocks past the first sea point, `open_sea`, so no fan into a sea-level pond; `TERRANE_DELTA_OPEN=off` reverts, 13 Dec 2026); on wet lowland (marsh) 45% of segments braid
   round an island (a side channel bowing off and rejoining, both sides on a great river). Side channels are
   `Features::extra`, half as wide, and take the other river class so `sample` sees both. No meanders or braids where
   the river is within 2 of the sea's level (they left flush bars at the coast). About 9-13 deltas per 3.2 km square.

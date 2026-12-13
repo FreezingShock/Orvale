@@ -12,3 +12,6 @@ in `extra` it was carved away; after the carve it does neither.
 
 Also: the gen cache key now includes the world `=off` toggles (`gencache::WORLD_TOGGLES`), because A/B launches showed
 the cached world on both sides.
+
+Also: delta distributaries only run to open sea (`rivernet::open_sea`, 48 blocks of sea past the first sea point), so
+a delta no longer fans into a sea-level pond (`TERRANE_DELTA_OPEN=off` reverts).

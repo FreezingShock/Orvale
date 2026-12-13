@@ -976,10 +976,25 @@ fn sea_within(seed: u64, s: &Seg) -> bool {
     let (bx, bz) = s.pts[PTS - 1];
     let l = ((bx - ax).powi(2) + (bz - az).powi(2)).sqrt().max(1e-3);
     let (ux, uz) = ((bx - ax) / l, (bz - az) / l);
-    (0..=DELTA_REACH_STEPS).any(|k| {
-        let d = k as f32 * 4.0;
-        crate::terrain::coarse_height(seed, bx + ux * d, bz + uz * d) < SEA as f32 - 1.0
-    })
+    (0..=DELTA_REACH_STEPS).any(|k| open_sea(seed, bx, bz, ux, uz, k as f32 * 4.0))
+}
+
+/// How far past the first sea point a delta looks for more sea (`open_sea`).
+const DELTA_OPEN: f32 = 48.0;
+
+/// Whether the point `d` blocks along (ux, uz) from (x, z) is under the sea and the sea goes on `DELTA_OPEN` blocks
+/// further: open water, not a sea-level pond in low ground (13 Dec 2026: deltas at seed 7 near -581,940 fanned into a
+/// round pond and read as a lagoon with two outlets).
+fn open_sea(seed: u64, x: f32, z: f32, ux: f32, uz: f32, d: f32) -> bool {
+    let sea =
+        |d: f32| crate::terrain::coarse_height(seed, x + ux * d, z + uz * d) < SEA as f32 - 1.0;
+    sea(d) && (!delta_open_on() || (sea(d + DELTA_OPEN * 0.5) && sea(d + DELTA_OPEN)))
+}
+
+/// Whether `TERRANE_DELTA_OPEN=off` lets deltas fan into any sea, ponds included (A/B for the look).
+fn delta_open_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_DELTA_OPEN").is_none_or(|v| v != "off"))
 }
 
 /// The extra channels of the segment from node (i, j): where a great river reaches the sea over a flat coast it splits
@@ -1023,9 +1038,7 @@ fn side_channels(seed: u64, i: i32, j: i32, ni: i32, nj: i32, main: &Seg) -> Vec
             let (ux, uz) = (dx * c - dz * s, dx * s + dz * c);
             let Some(reach) = (2..DELTA_REACH_STEPS)
                 .map(|k| k as f32 * 4.0)
-                .find(|&l| {
-                    crate::terrain::coarse_height(seed, px + ux * l, pz + uz * l) < SEA as f32 - 1.0
-                })
+                .find(|&l| open_sea(seed, px, pz, ux, uz, l))
                 .map(|l| l + DELTA_PAST)
             else {
                 continue;
