@@ -19,6 +19,16 @@ use crate::theme::Rgb;
 pub const GLOW_GOLD: Rgb = [0xFB, 0xD5, 0x8A];
 pub const GLOW_WHITE: Rgb = [0xFD, 0xFC, 0xC1];
 
+/// A glow colour calmed to a plain lit colour, for pieces that cover a lot of the figure: the glow colours are drawn
+/// unlit, so a few of them on a belt or a glove read as bright dots. Other colours pass through.
+fn soft(rgb: Rgb) -> Rgb {
+    match rgb {
+        GLOW_WHITE => [0xD6, 0xC8, 0xA8],
+        GLOW_GOLD => [0xE0, 0xB0, 0x60],
+        other => other,
+    }
+}
+
 /// The colours of one worn piece.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Wear {
@@ -233,15 +243,21 @@ fn extent(s: &Shell, y0: i16, y1: i16) -> ([i16; 2], [i16; 2]) {
 fn cloak(torso: &mut Shell, hips: &mut Shell, tier: u8, c: &Wear) {
     let ([x0, x1], [z0, z1]) = extent(torso, 5, 8);
     let back = z0 - 1;
+    // Narrower than the back it hangs from, so the shoulders and arms stay the outline; the hem is cut to points
+    // and a slit lets the dwarf's own back show at the bottom.
+    let mid = (x0 + x1) / 2;
     for y in 2i16..=8 {
-        let flare = i16::from(y <= 3);
-        let z = back - flare;
         let part: &mut Shell = if y >= 5 { &mut *torso } else { &mut *hips };
-        // Narrower over the shoulders, full width below them.
-        let inset = i16::from(y == 8);
-        for x in (x0 - flare + inset)..=(x1 + flare - inset) {
-            let edge = x == x0 - flare + inset || x == x1 + flare - inset;
+        let inset = if y >= 7 { 2 } else { 1 };
+        for x in (x0 + inset)..=(x1 - inset) {
+            let edge = x == x0 + inset || x == x1 - inset;
             let hem = y == 2;
+            if hem && (x - x0) % 2 == 0 {
+                continue;
+            }
+            if y <= 4 && x == mid {
+                continue;
+            }
             // Folds: every third column is shade, so the cloth reads as hanging cloth, not a board.
             let fold = (x - x0).rem_euclid(3) == 1;
             let rgb = if hem || (edge && tier >= 2) {
@@ -251,7 +267,7 @@ fn cloak(torso: &mut Shell, hips: &mut Shell, tier: u8, c: &Wear) {
             } else {
                 c.main
             };
-            part.set(x, y, z, rgb);
+            part.set(x, y, back, rgb);
         }
     }
     // A collar standing up behind the neck, and the cloth laid over the shoulders to the clasps.
@@ -266,10 +282,10 @@ fn cloak(torso: &mut Shell, hips: &mut Shell, tier: u8, c: &Wear) {
         torso.set(x, 8, z1 + 1, if tier == 3 { GLOW_GOLD } else { c.gem });
     }
     if tier == 3 {
-        // Three stars woven into the back, lit.
+        // Three gold stars woven into the back (not lit: a lit speck on a big panel reads as a hole).
         for (x, y) in [(-2i16, 7i16), (1, 5), (-1, 3)] {
             let part: &mut Shell = if y >= 5 { &mut *torso } else { &mut *hips };
-            part.set(x.clamp(x0, x1), y, back - i16::from(y <= 3), GLOW_WHITE);
+            part.set(x.clamp(x0 + 1, x1 - 1), y, back, c.trim);
         }
     }
 }
@@ -287,7 +303,7 @@ fn belt(hips: &mut Shell, tier: u8, c: &Wear) {
     match tier {
         1 => {
             // A knot just off centre, its two tails hanging over the thigh.
-            hips.set(-1, 4, front, c.gem);
+            hips.set(-1, 4, front, soft(c.gem));
             hips.set(0, 4, front, c.trim);
             hips.set(0, 3, front, c.trim);
             hips.set(1, 3, front, c.main);
@@ -303,10 +319,10 @@ fn belt(hips: &mut Shell, tier: u8, c: &Wear) {
             let side = x1 + 1;
             hips.set(side, 4, z0, c.trim);
             hips.set(side, 4, z0 - 1, c.trim);
-            hips.set(side, 3, z0 - 1, c.gem);
+            hips.set(side, 3, z0 - 1, soft(c.gem));
             if tier == 3 {
                 // A lit gem on the other hip, between two gold studs.
-                hips.set(x0 - 1, 4, 0, GLOW_WHITE);
+                hips.set(x0 - 1, 4, 0, soft(c.gem));
                 hips.set(x0 - 1, 4, z0, c.trim);
                 hips.set(x0 - 1, 4, z1, c.trim);
             }
@@ -337,14 +353,14 @@ fn gloves(l: &mut Shell, r: &mut Shell, tier: u8, c: &Wear) {
         match tier {
             1 => {}
             2 => {
-                arm.set(out, 5, 0, c.gem);
-                arm.set(x0 + (x1 - x0) / 2, 5, z1 + 1, c.gem);
+                arm.set(out, 5, 0, soft(c.gem));
+                arm.set(x0 + (x1 - x0) / 2, 5, z1 + 1, soft(c.gem));
             }
             _ => {
                 for x in [x0, x1] {
-                    arm.set(x, 4, z1 + 1, GLOW_GOLD);
+                    arm.set(x, 4, z1 + 1, soft(GLOW_GOLD));
                 }
-                arm.set(out, 5, 0, c.gem);
+                arm.set(out, 5, 0, soft(c.gem));
             }
         }
     }
@@ -386,8 +402,8 @@ fn necklace(torso: &mut Shell, tier: u8, c: &Wear) {
             torso.set(1, 5, front, c.trim);
             torso.set(-1, 5, front, c.main);
             torso.set(0, 5, front, c.main);
-            torso.set(-1, 5, front + 1, GLOW_WHITE);
-            torso.set(0, 5, front + 1, GLOW_WHITE);
+            torso.set(-1, 5, front + 1, soft(GLOW_WHITE));
+            torso.set(0, 5, front + 1, c.gem);
             torso.set(-2, 5, front + 1, c.trim);
             torso.set(1, 5, front + 1, c.trim);
         }
@@ -475,7 +491,7 @@ mod tests {
                 .filter(|c| c.rgb == GLOW_WHITE || c.rgb == GLOW_GOLD)
                 .count()
         };
-        assert!(glows(3) > glows(1) + 6);
+        assert!(glows(3) > glows(1) + 2);
     }
 
     #[test]
