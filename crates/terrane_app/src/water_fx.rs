@@ -160,7 +160,10 @@ fn mist_rate(height: f32) -> f32 {
 /// fall has few feet, so it needs more per foot than a cascade to show.
 fn v2_scale(height: f32) -> f32 {
     // Under 6 blocks a drop gets a flat 2.0: still see-through puffs, but a fuller band at its foot (PC check).
-    if height < 6.0 {
+    // A ramp step (two cells, `Mesh::water_falls`) is a ripple over a lip, not a fall: a light touch only.
+    if height < 3.0 {
+        0.6
+    } else if height < 6.0 {
         2.0
     } else {
         (height / 6.0).clamp(1.5, 2.4)
