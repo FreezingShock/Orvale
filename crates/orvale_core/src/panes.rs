@@ -371,4 +371,35 @@ mod tests {
             .collect();
         assert_eq!(blocks_seen.len(), 2);
     }
+
+    #[test]
+    fn a_row_of_panes_has_no_faces_inside_the_joints() {
+        register_shapes();
+        let id = pane();
+        let p = terrane_core::mesh::P;
+        let mut padded = vec![0 as BlockId; p * p * p];
+        for x in 14..=18 {
+            padded[terrane_core::mesh::pidx(x, 5, 16)] = id;
+        }
+        let m = terrane_core::mesh::mesh_padded(&padded);
+        // Each cell: post plus an arm either side (ends of the row have one arm). Joints between post and arm,
+        // and between neighbouring cells, are dropped: top, bottom, front and back of each box remain, plus the
+        // two end caps of the whole row.
+        let ends = m.shaped_glass.iter().filter(|f| f.face / 2 == 0).count();
+        assert_eq!(ends, 2, "only the row's two end caps face along x");
+    }
+
+    #[test]
+    fn panes_of_two_colours_meet_with_no_faces_between_them() {
+        register_shapes();
+        let (red, blue) = (stained_pane(5), stained_pane(12));
+        let p = terrane_core::mesh::P;
+        let mut padded = vec![0 as BlockId; p * p * p];
+        padded[terrane_core::mesh::pidx(16, 5, 16)] = red;
+        padded[terrane_core::mesh::pidx(17, 5, 16)] = blue;
+        let m = terrane_core::mesh::mesh_padded(&padded);
+        // Faces looking along x: only the two outer ends of the pair remain.
+        let along_x = m.shaped_glass.iter().filter(|f| f.face / 2 == 0).count();
+        assert_eq!(along_x, 2);
+    }
 }

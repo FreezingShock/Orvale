@@ -19,3 +19,12 @@
 ## Next
 - Dye recipe (8 glass + 1 `orvale:<colour>_dye` -> 8 stained glass) once PR #1228 (dyes) merges; keys are `orvale:<colour>_dye`.
 - Stained glass slabs/stairs are not planned. Glass doors/trapdoors not planned.
+
+## Rework (same day, Nate: no white streaks, seamless, fix glitches behind glass, night)
+- Glass shader: no rim lines or glints; lit by ambient sky plus sun or moon, so glass dims at night and under cloud (it was always bright); deeper tints are more opaque.
+- Glass pass culls back faces (quads are wound counter-clockwise from outside, tested). A glass face against a solid block no longer shares a plane with that block's own face, which flickered.
+- Quads of chunks within 96 blocks (up to 6000 quads) are sorted back to front, re-sorted when the eye moves 0.2 blocks (`TERRANE_GLASS_SORT=0` turns it off).
+- Pane posts and arms drop the faces inside their joints, including between panes of different colours (mesh.rs `shaped_faces`).
+- Tests: winding of all six faces, sort order, sorted indices, joints in a row, joints between colours. Captures: `pane_lab` and `pane_lab+h=22` (night), views stained_row, stained_close.
+- Bench (seed 5015): 5.39 to 5.63 s base, 5.39 to 5.69 s now, noise. Not measured on a GPU: the sort runs only with glass near the eye.
+- Not verified on a real GPU. Light baked from lanterns still reaches glass only through vertex tint; glass does not cast shadows.

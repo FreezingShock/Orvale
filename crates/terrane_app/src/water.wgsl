@@ -607,22 +607,17 @@ fn fs_glass(i: GlassOut) -> @location(0) vec4<f32> {
     let n = normals[i.face];
     let view = normalize(g.cam.xyz - i.world);
     let fres = pow(1.0 - max(dot(view, n), 0.0), 3.0);
-    let lit = i.tint * (0.75 + 0.25 * max(dot(n, g.sun.xyz), 0.0));
-    let seen = sky_color(reflect(-view, n));
+    // Lit like the world around it: the sky's ambient light plus the sun or moon on the face, so glass goes dim at
+    // night and under cloud instead of glowing. Baked block light is already in the tint (it only brightens).
+    let direct = light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.5;
+    let shade_g = clamp(ambient_sky() * 1.15 + direct, vec3<f32>(0.0), vec3<f32>(1.05));
+    let lit = i.tint * shade_g;
+    let seen = sky_color(reflect(-view, n)) * mix(0.25, 1.0, daylight());
     var col = mix(lit, seen, 0.5 * fres);
-    var alpha = mix(0.3, 0.7, fres);
-    // Pixel art on the pane, on the same 16-per-block grid as the blocks: a pale rim round each block and two
-    // diagonal glints. Fades out where a pixel is smaller than a screen pixel, so far glass does not shimmer.
-    let a = i.face / 2u;
-    let uv = select(select(i.world.xy, i.world.xz, a == 1u), i.world.zy, a == 0u) * 16.0;
-    let px = floor(uv - floor(uv / 16.0) * 16.0);
-    let rim = f32(px.x < 0.5 || px.x > 14.5 || px.y < 0.5 || px.y > 14.5);
-    let d = px.x + px.y;
-    let glint = f32((d > 8.5 && d < 10.5) || (d > 12.5 && d < 13.5)) * f32(px.x > 2.5 && px.x < 12.5);
-    let sharp = 1.0 - smoothstep(0.6, 1.2, max(length(fwidth(uv)), 1e-4));
-    let mark = sharp * max(rim * 0.6, glint * 0.45);
-    col = mix(col, vec3<f32>(0.96, 0.95, 1.0), mark);
-    alpha = mix(alpha, 0.85, mark);
+    // A deeper tint is more opaque, so stained glass keeps its colour; plain glass stays a pale film.
+    let sat = max(i.tint.r, max(i.tint.g, i.tint.b)) - min(i.tint.r, min(i.tint.g, i.tint.b));
+    var alpha = mix(0.3, 0.7, fres) + 0.25 * sat * (1.0 - fres);
+    // No rim lines or glints: glass is one smooth tinted sheet, so neighbouring blocks and panes read as one piece.
     return vec4<f32>(fog_mix(col, i.world), alpha);
 }
 

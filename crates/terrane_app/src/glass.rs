@@ -40,14 +40,7 @@ pub fn shaped_vertices(
                 color: [rgb[0], rgb[1], rgb[2], f.face],
             }
         };
-        out.extend_from_slice(&[
-            corner(0.0, 0.0),
-            corner(1.0, 0.0),
-            corner(1.0, 1.0),
-            corner(0.0, 0.0),
-            corner(1.0, 1.0),
-            corner(0.0, 1.0),
-        ]);
+        out.extend_from_slice(&quad_triangles(usize::from(f.face), corner));
     }
     out
 }
@@ -99,17 +92,70 @@ pub fn vertices(
                 color: [rgb[0], rgb[1], rgb[2], face as u8],
             }
         };
-        out.extend_from_slice(&[
-            corner(0.0, 0.0),
-            corner(1.0, 0.0),
-            corner(1.0, 1.0),
-            corner(0.0, 0.0),
-            corner(1.0, 1.0),
-            corner(0.0, 1.0),
-        ]);
+        out.extend_from_slice(&quad_triangles(face, corner));
     }
     out
 }
+
+/// The six vertices of one quad, wound counter-clockwise as seen from outside (the side its normal points to), so
+/// the pass can cull back faces. Even faces point along +axis and the corner order (u, then v) is already
+/// counter-clockwise from there; odd faces point the other way and take the reverse order.
+fn quad_triangles<T: Copy>(face: usize, corner: impl Fn(f32, f32) -> T) -> [T; 6] {
+    let (a, b, c, d) = (
+        corner(0.0, 0.0),
+        corner(1.0, 0.0),
+        corner(1.0, 1.0),
+        corner(0.0, 1.0),
+    );
+    if face % 2 == 0 {
+        [a, b, c, a, c, d]
+    } else {
+        [a, c, b, a, d, c]
+    }
+}
+
+/// The quads of a chunk's glass in the order to draw them: farthest from `cam` first, as indices into the quad list.
+/// `centres` holds one point per quad. Ties keep the quad order, so a still camera gets the same order every time.
+pub fn back_to_front(centres: &[[f32; 3]], cam: [f32; 3]) -> Vec<u32> {
+    let d2 =
+        |c: &[f32; 3]| (c[0] - cam[0]).powi(2) + (c[1] - cam[1]).powi(2) + (c[2] - cam[2]).powi(2);
+    let mut order: Vec<u32> = (0..centres.len() as u32).collect();
+    order.sort_by(|&a, &b| d2(&centres[b as usize]).total_cmp(&d2(&centres[a as usize])));
+    order
+}
+
+/// Triangle indices (six a quad) for quads drawn in `order`; quad `q` owns vertices `6q` to `6q + 5`.
+pub fn sorted_indices(order: &[u32]) -> Vec<u32> {
+    order
+        .iter()
+        .flat_map(|&q| (0..6).map(move |k| q * 6 + k))
+        .collect()
+}
+
+/// Where each quad sits: the middle of its six vertices, one point per quad.
+fn quad_centres(verts: &[Vertex]) -> Vec<[f32; 3]> {
+    verts
+        .chunks_exact(6)
+        .map(|q| {
+            let mut c = [0.0f32; 3];
+            for v in q {
+                for (k, x) in c.iter_mut().enumerate() {
+                    *x += v.pos[k] / 6.0;
+                }
+            }
+            c
+        })
+        .collect()
+}
+
+/// Chunks with more glass quads than this are drawn in mesh order: sorting them every frame would cost more than the
+/// order is worth.
+const SORT_MAX_QUADS: usize = 6000;
+/// Chunks whose middle is farther than this from the eye (blocks) are drawn in mesh order: far glass is small, and
+/// the chunks themselves are still drawn far to near.
+const SORT_REACH: f32 = 96.0;
+/// The eye must move this far (blocks) from where a chunk was last sorted before it is sorted again.
+const SORT_MOVE: f32 = 0.2;
 
 /// Centre of a chunk in world units, for sorting chunks back to front.
 fn centre(pos: ChunkPos) -> [f32; 3] {
@@ -121,7 +167,16 @@ fn centre(pos: ChunkPos) -> [f32; 3] {
 /// The glass pass: one pipeline and one vertex buffer per chunk that has glass.
 pub struct Pass {
     pipeline: wgpu::RenderPipeline,
-    chunks: BTreeMap<ChunkPos, (wgpu::Buffer, u32)>,
+    chunks: BTreeMap<ChunkPos, Chunk>,
+}
+
+/// One chunk's glass: the vertices, where each quad sits, and (near the eye) the quads sorted back to front.
+struct Chunk {
+    buffer: wgpu::Buffer,
+    verts: u32,
+    centres: Vec<[f32; 3]>,
+    /// Index buffer for the current order, and the eye position it was sorted from.
+    sorted: Option<(wgpu::Buffer, [f32; 3])>,
 }
 
 impl Pass {
@@ -154,7 +209,10 @@ impl Pass {
             &[vertex_layout],
             false,
             wgpu::CompareFunction::Less,
-            None,
+            // Back faces are culled (`quad_triangles` winds every face counter-clockwise from outside): a glass
+            // face against a solid block is then never drawn on top of that block's own face, which used to
+            // flicker where the two shared a plane. A sheet shows its near face only.
+            Some(wgpu::Face::Back),
         );
         Self {
             pipeline,
@@ -178,7 +236,15 @@ impl Pass {
             contents: bytemuck::cast_slice(verts),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        self.chunks.insert(pos, (buffer, verts.len() as u32));
+        self.chunks.insert(
+            pos,
+            Chunk {
+                buffer,
+                verts: verts.len() as u32,
+                centres: quad_centres(verts),
+                sorted: None,
+            },
+        );
     }
 
     pub fn remove(&mut self, pos: ChunkPos) {
@@ -189,7 +255,49 @@ impl Pass {
         self.chunks.clear();
     }
 
-    /// Draws every chunk's glass, farthest chunk first, from the camera at `cam`.
+    /// Sorts the glass quads of the chunks near the eye back to front (`TERRANE_GLASS_SORT=0` turns it off), so
+    /// overlapping sheets of different colours blend in the right order. Call it before the pass is recorded.
+    pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cam: [f32; 3]) {
+        if !sort_on() {
+            return;
+        }
+        for (pos, chunk) in self.chunks.iter_mut() {
+            let c = centre(*pos);
+            let far = (c[0] - cam[0]).powi(2) + (c[1] - cam[1]).powi(2) + (c[2] - cam[2]).powi(2);
+            let reach = SORT_REACH + CS as f32 * pos.cell() as f32;
+            if chunk.centres.len() > SORT_MAX_QUADS || far > reach * reach {
+                chunk.sorted = None;
+                continue;
+            }
+            if let Some((_, from)) = &chunk.sorted {
+                let m = (from[0] - cam[0]).powi(2)
+                    + (from[1] - cam[1]).powi(2)
+                    + (from[2] - cam[2]).powi(2);
+                if m < SORT_MOVE * SORT_MOVE {
+                    continue;
+                }
+            }
+            let idx = sorted_indices(&back_to_front(&chunk.centres, cam));
+            let bytes: &[u8] = bytemuck::cast_slice(&idx);
+            match &mut chunk.sorted {
+                Some((buf, from)) => {
+                    queue.write_buffer(buf, 0, bytes);
+                    *from = cam;
+                }
+                None => {
+                    let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("glass order"),
+                        contents: bytes,
+                        usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                    });
+                    chunk.sorted = Some((buf, cam));
+                }
+            }
+        }
+    }
+
+    /// Draws every chunk's glass, farthest chunk first, from the camera at `cam`. A chunk near the eye draws its
+    /// quads in the order `prepare` gave it.
     pub fn draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -203,18 +311,30 @@ impl Pass {
             let c = centre(*p);
             (c[0] - cam[0]).powi(2) + (c[1] - cam[1]).powi(2) + (c[2] - cam[2]).powi(2)
         };
-        let mut order: Vec<(f32, u32, &(wgpu::Buffer, u32))> = self
+        let mut order: Vec<(f32, u32, &Chunk)> = self
             .chunks
             .iter()
             .filter_map(|(p, b)| Some((dist2(p), gate(*p)?, b)))
             .collect();
         order.sort_by(|a, b| b.0.total_cmp(&a.0));
         pass.set_pipeline(&self.pipeline);
-        for (_, code, (buffer, count)) in order {
-            pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..*count, code..code + 1);
+        for (_, code, chunk) in order {
+            pass.set_vertex_buffer(0, chunk.buffer.slice(..));
+            match &chunk.sorted {
+                Some((idx, _)) => {
+                    pass.set_index_buffer(idx.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..chunk.verts, 0, code..code + 1);
+                }
+                None => pass.draw(0..chunk.verts, code..code + 1),
+            }
         }
     }
+}
+
+/// Whether near glass is sorted each frame (the default).
+fn sort_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_GLASS_SORT").map_or(true, |v| v.trim() != "0"))
 }
 
 #[cfg(test)]
@@ -252,6 +372,67 @@ mod tests {
             assert!(v.pos[0] >= ox as f32 && v.pos[0] <= ox as f32 + span);
             assert!(v.pos[1] >= oy as f32 && v.pos[1] <= oy as f32 + span);
             assert!(v.pos[2] >= oz as f32 && v.pos[2] <= oz as f32 + span);
+        }
+    }
+
+    #[test]
+    fn quads_sort_far_to_near_and_keep_ties_in_mesh_order() {
+        let centres = [
+            [1.0, 0.0, 0.0],
+            [5.0, 0.0, 0.0],
+            [3.0, 0.0, 0.0],
+            [3.0, 0.0, 0.0],
+        ];
+        assert_eq!(back_to_front(&centres, [0.0, 0.0, 0.0]), vec![1, 2, 3, 0]);
+        assert_eq!(back_to_front(&centres, [10.0, 0.0, 0.0]), vec![0, 2, 3, 1]);
+    }
+
+    #[test]
+    fn sorted_indices_keep_each_quads_six_vertices_together() {
+        assert_eq!(
+            sorted_indices(&[2, 0]),
+            vec![12, 13, 14, 15, 16, 17, 0, 1, 2, 3, 4, 5]
+        );
+    }
+
+    /// Signed area of the triangle (a, b, c) seen from outside along the face normal `n`: positive is counter-clockwise.
+    fn winding(v: &[Vertex], n: [f32; 3]) -> f32 {
+        let e = |i: usize, j: usize| {
+            [
+                v[j].pos[0] - v[i].pos[0],
+                v[j].pos[1] - v[i].pos[1],
+                v[j].pos[2] - v[i].pos[2],
+            ]
+        };
+        let (p, q) = (e(0, 1), e(0, 2));
+        let c = [
+            p[1] * q[2] - p[2] * q[1],
+            p[2] * q[0] - p[0] * q[2],
+            p[0] * q[1] - p[1] * q[0],
+        ];
+        c[0] * n[0] + c[1] * n[1] + c[2] * n[2]
+    }
+
+    #[test]
+    fn every_face_is_wound_counter_clockwise_from_outside() {
+        let normals = [
+            [1.0, 0.0, 0.0],
+            [-1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [0.0, 0.0, -1.0],
+        ];
+        for (face, n) in normals.iter().enumerate() {
+            let v = vertices(
+                ChunkPos::new(0, 0, 1, 0),
+                &[quad(3, 4, 5, 2, 3, face as u64)],
+                None,
+                |_| [1, 2, 3],
+            );
+            // Both triangles of the quad face outward.
+            assert!(winding(&v[0..3], *n) > 0.0, "face {face} first triangle");
+            assert!(winding(&v[3..6], *n) > 0.0, "face {face} second triangle");
         }
     }
 }

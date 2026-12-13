@@ -707,6 +707,11 @@ impl Renderer {
             .any(|(pos, (_, _, b))| in_view(frustum, b) && gate(*pos).is_some())
     }
 
+    /// Sorts the glass near `cam` back to front for this frame (`glass::Pass::prepare`).
+    pub fn prepare_glass(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cam: [f32; 3]) {
+        self.glass.prepare(device, queue, cam);
+    }
+
     /// Whether any chunk holds glass (it draws in the water pass).
     pub fn any_glass(&self) -> bool {
         self.glass.any()
@@ -720,7 +725,13 @@ impl Renderer {
                 time,
                 if self.high { 1.0 } else { 0.0 },
                 self.shaft_strength,
-                if !streaks_on() { 0.0 } else if crate::water_fx::falls_v2() { 2.0 } else { 1.0 },
+                if !streaks_on() {
+                    0.0
+                } else if crate::water_fx::falls_v2() {
+                    2.0
+                } else {
+                    1.0
+                },
             ],
             inv_vp: inv.to_cols_array_2d(),
             ripples: self.ripples,

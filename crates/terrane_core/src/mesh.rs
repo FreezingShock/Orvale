@@ -6,7 +6,7 @@
 //! because each one carries the depth of the seabed under it, and depth changes from column to column.
 use crate::block::{is_translucent, BlockId, AIR};
 use crate::{
-    block::{is_glass, is_leaf, is_water, Block},
+    block::{is_glass, is_leaf, is_water, Block, MAX_BOXES},
     CS,
 };
 pub const P: usize = CS + 2; // padded edge: the chunk plus one cell of each neighbour
@@ -112,11 +112,13 @@ fn coincident(
             AIR
         }
     };
-    if padded(n[0], n[1], n[2]) != b {
+    // The neighbour may be another colour of translucent block: panes of any colour join with no line between them.
+    let nb = padded(n[0], n[1], n[2]);
+    if nb != b && !(is_translucent(nb) && is_translucent(b)) {
         return false;
     }
     let mut near = |dx: i32, dy: i32, dz: i32| padded(n[0] + dx, n[1] + dy, n[2] + dz);
-    let Some(boxes) = crate::block::shaped_boxes(b, &mut near) else {
+    let Some(boxes) = crate::block::shaped_boxes(nb, &mut near) else {
         return false;
     };
     let (u, w) = ((d + 1) % 3, (d + 2) % 3);
@@ -150,8 +152,14 @@ fn shaped_faces(p: &[BlockId], out: &mut Vec<ShapeFace>, glass: &mut Vec<ShapeFa
                 let Some(boxes) = crate::block::shaped_boxes(b, &mut near) else {
                     continue;
                 };
-                for bx in &boxes.boxes[..boxes.n] {
-                    let g: [u8; 6] = bx.map(|v| (v * 16.0).round().clamp(0.0, 16.0) as u8);
+                let translucent = is_translucent(b);
+                // The boxes on the 16 grid, in a fixed array: this runs for every stair, fence and pane in a chunk.
+                let mut grid_buf = [[0u8; 6]; MAX_BOXES];
+                for (dst, bx) in grid_buf.iter_mut().zip(boxes.list()) {
+                    *dst = bx.map(|v| (v * 16.0).round().clamp(0.0, 16.0) as u8);
+                }
+                let grid = &grid_buf[..boxes.n];
+                for (bi, g) in grid.iter().copied().enumerate() {
                     for d in 0..3 {
                         let (u, v) = ((d + 1) % 3, (d + 2) % 3);
                         if g[u] == g[u + 3] || g[v] == g[v + 3] || g[d] == g[d + 3] {
@@ -160,6 +168,25 @@ fn shaped_faces(p: &[BlockId], out: &mut Vec<ShapeFace>, glass: &mut Vec<ShapeFa
                         let rect = [g[u], g[v], g[u + 3], g[v + 3]];
                         for sign in 0..2usize {
                             let at = if sign == 0 { g[d + 3] } else { g[d] };
+                            // A translucent face that another box of the same block meets exactly (its opposite face
+                            // on the same plane, same rectangle) is inside the joint: both are dropped, so a pane's
+                            // post and arms read as one sheet with no line across it.
+                            if translucent
+                                && grid.iter().enumerate().any(|(k, o)| {
+                                    let (ou, ov) = (o[u], o[v]);
+                                    let meets = if sign == 0 {
+                                        o[d] == at
+                                    } else {
+                                        o[d + 3] == at
+                                    };
+                                    k != bi
+                                        && meets
+                                        && [ou, ov, o[u + 3], o[v + 3]] == rect
+                                        && o[d] != o[d + 3]
+                                })
+                            {
+                                continue;
+                            }
                             // A face on the cell's edge is hidden by a whole cube on the far side of it.
                             let outward = if sign == 0 { 16 } else { 0 };
                             // A translucent face on the cell's edge that a same-block neighbour has exactly (its
@@ -178,7 +205,6 @@ fn shaped_faces(p: &[BlockId], out: &mut Vec<ShapeFace>, glass: &mut Vec<ShapeFa
                                     continue;
                                 }
                             }
-                            let translucent = is_translucent(b);
                             let key = if translucent || !shape_ao_on() {
                                 0xFF
                             } else {
