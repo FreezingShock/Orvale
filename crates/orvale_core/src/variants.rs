@@ -17,6 +17,14 @@ pub fn family_key(key: &str) -> String {
             }
         }
     }
+    // A door or bed in another shape (swung, mirrored, turned): `oak_door_5` is `oak_door`.
+    if let Some((head, n)) = key.rsplit_once('_') {
+        if (head.ends_with("_door") || head.ends_with("_bed"))
+            && matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7")
+        {
+            return head.to_string();
+        }
+    }
     // A slab's upper half.
     if let Some(head) = key.strip_suffix("_slab_top") {
         return format!("{head}_slab");
@@ -106,5 +114,34 @@ mod tests {
                 || blocks::REGISTRY.id_of(&format!("{f}_south")).is_some();
             assert!(known, "{} -> {f} is no block", d.name);
         }
+    }
+
+    /// Every block that is not itself an item resolves, by name, to a block that is. Lists the offenders.
+    #[test]
+    fn every_variant_names_an_item() {
+        let mut bad = vec![];
+        for (i, d) in blocks::DEFS.iter().enumerate().skip(1) {
+            if crate::ids::is_retired(d.name) {
+                continue;
+            }
+            let id = i as terrane_core::block::BlockId;
+            if crate::gameplay::creative::is_item_state(id) {
+                continue;
+            }
+            let f = family_key(d.name);
+            let ok = blocks::REGISTRY
+                .id_of(&f)
+                .or_else(|| blocks::REGISTRY.id_of(&format!("{f}_south")))
+                .is_some_and(|fid| fid != id && crate::gameplay::creative::is_item_state(fid));
+            if !ok {
+                bad.push(format!("{} -> {f}", d.name));
+            }
+        }
+        assert!(
+            bad.is_empty(),
+            "{} variants: {:?}",
+            bad.len(),
+            &bad[..bad.len().min(60)]
+        );
     }
 }
