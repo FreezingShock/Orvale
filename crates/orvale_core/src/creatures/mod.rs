@@ -880,7 +880,10 @@ impl Creatures {
                     });
                     // The arrow stays in the body until the creature dies, then drops to the ground to be picked up.
                     match boxes.iter().find(|b| b.0 == id) {
-                        Some(&(_, b)) if a.is_players() => a.stick_in(id, b),
+                        Some(&(_, b)) if a.is_players() => {
+                            let yaw = self.list.iter().find(|c| c.id == id).map_or(0.0, |c| c.yaw);
+                            a.stick_in(id, b, yaw)
+                        }
                         _ => a.age = f32::INFINITY,
                     }
                 }
@@ -899,7 +902,14 @@ impl Creatures {
                         [0xEE, 0xE2, 0xCC]
                     },
                 }),
-                arrow::Flight::Resting | arrow::Flight::Riding | arrow::Flight::Dropped => {}
+                arrow::Flight::Riding => {
+                    if let Some((id, _)) = a.on {
+                        if let Some(c) = self.list.iter().find(|c| c.id == id) {
+                            a.turn_with(c.yaw);
+                        }
+                    }
+                }
+                arrow::Flight::Resting | arrow::Flight::Dropped => {}
             }
         }
         self.rng = spawn::mix(self.rng);
@@ -1344,7 +1354,8 @@ impl Creatures {
             [0.0; 2],
         );
         let mut a = arrow::Arrow::fired(shot, 0.0, at, crate::bow::FLINT_ARROW.head);
-        a.stick_in(id, b);
+        let yaw = self.get(id).map_or(0.0, |c| c.yaw);
+        a.stick_in(id, b, yaw);
         a.prev = a.pos;
         self.arrows.push(a);
     }
