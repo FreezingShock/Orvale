@@ -1129,6 +1129,43 @@ fn set_bonus_total(profile: &Profile, stat: Stat) -> f32 {
     total
 }
 
+/// The stat a collection reward key stands for, or None for the four Mining keys (those are read by
+/// `pipeline::mining_mods`, so they are not added here a second time).
+fn collection_stat(key: &str) -> Option<Stat> {
+    Some(match key {
+        "health" => Stat::Health,
+        "intelligence" => Stat::Intelligence,
+        "chop_power" => Stat::ChopPower,
+        "wood_yield" | "sapling_luck" => Stat::ForagingFortune,
+        "crop_yield" | "harvest_speed" | "seed_luck" => Stat::FarmingFortune,
+        "catch_luck" => Stat::FishingSpeed,
+        _ => return None,
+    })
+}
+
+/// What the claimed collection milestones add, per stat: Health, Intelligence and the Foraging, Farming and Fishing
+/// rewards the cards show. Derived on every call, so a load gives the same numbers.
+pub fn collection_stats(profile: &Profile) -> Vec<(Stat, f32)> {
+    use crate::gameplay::collection::{rewards_at, Reward, MINING_ITEMS, SKILL_ITEMS};
+    let mut out: Vec<(Stat, f32)> = Vec::new();
+    let keys = MINING_ITEMS
+        .iter()
+        .map(|i| i.key)
+        .chain(SKILL_ITEMS.iter().map(|i| i.key));
+    for key in keys {
+        for index in 0..profile.collections.claimed_tier(key) as usize {
+            for reward in rewards_at(key, index) {
+                if let Reward::Stat { stat, amount } = reward {
+                    if let Some(st) = collection_stat(stat) {
+                        out.push((st, amount as f32));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Every stat's total for a profile: the base, plus every piece of equipment.
 pub fn totals(profile: &Profile) -> Totals {
     let mut values = [0.0_f32; REGISTRY.len()];
@@ -1145,6 +1182,11 @@ pub fn totals(profile: &Profile) -> Totals {
         }
     }
     for (stat, value, _) in crate::gameplay::enchant::profile_stats(profile) {
+        if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
+            values[i] += value;
+        }
+    }
+    for (stat, value) in collection_stats(profile) {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
             values[i] += value;
         }
@@ -1200,6 +1242,20 @@ mod tests {
                 row.name
             );
         }
+    }
+
+    #[test]
+    fn claimed_collection_milestones_raise_the_totals() {
+        let mut p = Profile::default();
+        let (h, c) = (
+            totals(&p).get(Stat::Health),
+            totals(&p).get(Stat::ChopPower),
+        );
+        p.collections.record("orvale:oak_log", 400);
+        let t = totals(&p);
+        // Four milestones: +5 Health once, and Chop Power +1 and +2.
+        assert_eq!(t.get(Stat::Health), h + 5.0);
+        assert_eq!(t.get(Stat::ChopPower), c + 3.0);
     }
 
     #[test]
