@@ -756,6 +756,7 @@ impl App {
             touch: packed.touch,
             weather: wx[0],
             wx: wx[1],
+            wx2: wx[2],
             rain_grid: self.rain.origin(),
             rain_top: self.rain.packed(),
         };

@@ -76,6 +76,8 @@ pub(crate) struct Globals {
     pub(crate) weather: [f32; 4],
     /// x rainbow, y snow settled on tops, z lightning flash, w storm.
     pub(crate) wx: [f32; 4],
+    /// x bolt azimuth, y bolt shape seed (0 none), z fog bank thickness, w puddle level.
+    pub(crate) wx2: [f32; 4],
     /// The rain height grid's corner (x, z), its side, and w 1 once packed. See `rain_grid`.
     pub(crate) rain_grid: [f32; 4],
     /// Each column's rain top, two 16-bit heights to a `u32`. See `rain_grid::RainGrid::packed`.

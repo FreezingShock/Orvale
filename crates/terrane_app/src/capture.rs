@@ -651,7 +651,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "time_panel" | "season_spring" | "season_summer" | "season_autumn"
             | "season_winter" | "sky_dawn" | "sky_noon" | "sky_golden" | "sky_dusk"
             | "sky_night" | "weather_rain" | "weather_storm" | "weather_snow" | "weather_wet"
-            | "weather_cloudy" => {
+            | "weather_cloudy" | "weather_fog" => {
                 // The capture presets are placed round the origin, which is the spawn on mainland seeds (seed 7 is one).
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view([0.0, 0.0], ground);
                 (Vec3::from_array(eye), yaw, pitch)
@@ -832,6 +832,21 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 std::f32::consts::FRAC_PI_2,
                 0.05,
             ),
+            // Fog banks from a hill-top over the plaza (the banks fill the low ground), and the same low in the bank.
+            // The paving close up, looking down: puddles take the sky.
+            "weather_puddles" => {
+                let (eye, yaw, _) = orvale_core::village::spawn_view([0.0, 0.0], ground);
+                (Vec3::from_array(eye), yaw, -0.3)
+            }
+            "weather_fog_low" => {
+                let (eye, yaw, _) = orvale_core::village::spawn_view([0.0, 0.0], ground);
+                (Vec3::from_array(eye), yaw + 0.5, 0.0)
+            }
+            // A storm at dusk looking east (+x) where the bolt strikes.
+            "weather_bolt" => {
+                let (eye, _, _) = orvale_core::village::spawn_view([0.0, 0.0], ground);
+                (Vec3::from_array(eye), 0.0, 0.22)
+            }
             // Over a broadleaf wood in the rain (the `leaves` canopy, seed 7): the rain stops on the leaf tops.
             "weather_tree" => (Vec3::new(-220.0, 76.0, 82.0), 0.0, -0.25),
             // Up over the plaza, facing away from the afternoon sun, where the rainbow stands (spring, 16:30).

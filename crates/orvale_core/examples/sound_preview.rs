@@ -367,7 +367,7 @@ fn rain_demo(out: &str) {
             cues.clear();
             amb.update(&scene, &mut cues);
             if thunders > 0 && f % (frames / thunders) == frames / thunders / 2 {
-                amb.thunder(0.3 + 0.3 * (f as f32 / frames as f32), &scene, &mut cues);
+                amb.thunder(0.3 + 0.3 * (f as f32 / frames as f32), 0.0, &scene, &mut cues);
             }
             for c in &cues {
                 variant = (variant + 1) % cache::variants(c.sound);
