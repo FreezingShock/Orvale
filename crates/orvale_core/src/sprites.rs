@@ -1559,6 +1559,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The signs: every wood and state.
+    .chain(
+        crate::signs::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     // The trapdoors: every wood and state.
     .chain(
         crate::trapdoors::sprites()
@@ -1718,7 +1729,8 @@ mod tests {
         // wood adds 16 door halves and 9 fence shapes; the petal and litter drifts (4 stages each) and the moss mat 9.
         let beds = crate::blocks::BEDS.len() * terrane_core::bed::Bed::COUNT;
         let trapdoors = crate::blocks::TRAPDOORS.len() * 16; // 16 states a wood (`trapdoors::sprites`)
-        assert_eq!(all.len(), 275 + 16 + 9 + 9 + beds + trapdoors);
+        let signs = crate::blocks::SIGNS.len() * 8;
+        assert_eq!(all.len(), 275 + 16 + 9 + 9 + beds + trapdoors + signs);
     }
 
     #[test]
@@ -1760,6 +1772,8 @@ mod tests {
                 && !s.name.starts_with("glass_pane_")
                 // a trapdoor hung from the ceiling, or open, has its own box (`trapdoors` tests it)
                 && !s.name.contains("_trapdoor")
+                // a wall sign hangs on its wall at board height
+                && !s.name.contains("_sign")
             {
                 assert!(s.voxels.iter().any(|v| v.y == 0), "{} floats", s.name);
             }

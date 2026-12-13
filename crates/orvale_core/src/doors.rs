@@ -526,7 +526,7 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     let stone = blocks::REGISTRY.id_of("stone").expect("stone");
     let mut out = Vec::new();
     for x in -12..=12 {
-        for z in -8..=16 {
+        for z in -8..=22 {
             out.push((at(x, 0, z), stone));
         }
     }
@@ -572,6 +572,22 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
             out.push((at(x, 1, z), trapdoor_id(w, t.index())));
         }
     }
+    // The signs: a row of standing signs (z 13), facing south, and wall signs on the stone wall's south face.
+    use crate::signs::{sign_id, Sign};
+    for w in 0..crate::blocks::SIGNS.len() {
+        let st = Sign {
+            wall: false,
+            side: Dir::South,
+        };
+        out.push((at(w as i32 * 2 - 8, 1, 13), sign_id(w, st.index())));
+    }
+    for (i, x) in (5..=10).enumerate() {
+        let st = Sign {
+            wall: true,
+            side: Dir::North,
+        };
+        out.push((at(x, 3, 3), sign_id(i, st.index())));
+    }
     for (x, open) in [(-8, false), (-6, true)] {
         out.push((at(x, 3, 10), stone));
         out.push((at(x, 3, 11), stone));
@@ -603,6 +619,8 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("door_lab_double", [7.5, 2.8, 8.0], [7.5, 2.0, 2.0]),
         look("door_lab_open", [-6.0, 2.8, 8.0], [-6.0, 2.0, 2.0]),
         look("door_lab_trapdoors", [-1.0, 8.0, 11.0], [-1.0, 1.0, 6.5]),
+        look("door_lab_signs", [-1.0, 3.0, 20.0], [-1.0, 1.5, 13.0]),
+        look("door_lab_wall_signs", [7.5, 3.0, 9.0], [7.5, 3.0, 3.0]),
         look(
             "door_lab_trapdoor_roof",
             [-7.0, 1.2, 14.0],

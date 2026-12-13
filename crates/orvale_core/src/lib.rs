@@ -66,6 +66,7 @@ pub mod save;
 pub mod sea_props;
 pub mod seasons;
 pub mod settings;
+pub mod signs;
 pub mod sky_look;
 pub mod sleep;
 pub mod sound;

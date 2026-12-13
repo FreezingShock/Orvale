@@ -560,6 +560,14 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if let Some((wood, _)) = crate::signs::sign_of(id) {
+        // A sign item is a standing sign, held upright.
+        return Look {
+            pieces: voxel_pieces(&crate::signs::item_voxels(wood), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
     if let Some((wood, _)) = crate::trapdoors::trapdoor_of(id) {
         // A trapdoor item is the open board, face on.
         return Look {

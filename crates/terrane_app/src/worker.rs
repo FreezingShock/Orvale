@@ -1478,6 +1478,17 @@ fn place_block(
             at,
         );
     }
+    // A sign goes on a wall or on the ground, its writing toward the player.
+    if let Some((wood, _)) = orvale_core::signs::sign_of(block) {
+        let s = orvale_core::signs::place_from_aim(hit.normal, dir)?;
+        let placed = orvale_core::signs::sign_id(wood, s.index());
+        if cell[1] < 1 || !may_place(world, cell, placed) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
+    }
     // A trapdoor takes the half and hinge side the aim asks for.
     if let Some((wood, _)) = orvale_core::trapdoors::trapdoor_of(block) {
         let at_y = eye[1] + dir[1] * hit.distance - hit.block[1] as f32;

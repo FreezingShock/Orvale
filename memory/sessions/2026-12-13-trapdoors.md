@@ -16,3 +16,8 @@
 
 ## Next
 - Signs, then stone walls (own PRs).
+
+## Signs (same PR, blocks only)
+- Signs for all 9 woods: one item, 8 blocks (standing or wall x side), walk-through, `blocks::SIGNS`, `signs.rs`, recipe 4 planks + 1 stick -> 2. Placement: side face = wall sign, top of a block = standing sign facing the player. Lab views `door_lab_signs`, `door_lab_wall_signs`.
+- NO TEXT YET (Nate chose four lines of text, 13 Dec): needs a per-world store (`signs.dat`, like `containers/store.rs`), a right-click editor, and drawn text (voxel art is too coarse at the 16 grid, so live text). Next PR.
+- A new wood adds one row to `blocks::SIGNS` too.
