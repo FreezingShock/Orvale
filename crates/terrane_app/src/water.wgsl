@@ -449,7 +449,11 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     var sheet_s = 0.0;
     if (sheet_on) {
         let tex = floor(in.world * 16.0) / 16.0;
-        let lane = floor((tex.x + tex.z) * 16.0);
+        // Lanes sway sideways as the water drops (snapped to the texel grid), so streaks wriggle instead of ruling
+        // straight lines down the block.
+        let across = tex.x + tex.z;
+        let sway = floor((sin(tex.y * 1.9 + t * 2.6 + across * 3.1) * 0.05 + sin(tex.y * 4.3 - t * 1.7) * 0.025) * 16.0) / 16.0;
+        let lane = floor((across + sway) * 16.0);
         let lh = hash3(vec3<f32>(lane, 0.0, 41.0));
         let lh2 = hash3(vec3<f32>(lane, 1.0, 43.0));
         let ph = fract(tex.y * (0.22 + 0.2 * lh2) + t * (1.4 + 1.3 * lh) + lh * 7.0);
@@ -515,7 +519,10 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     if (sheet_on) {
         // Shade toward the blue-purple of deep water (never black), then lay the streaks over it.
         // A solid curtain like the refs: mostly the falls' own deep blue, little of the world behind.
-        let body = vec3<f32>(0.20, 0.32, 0.60) * max(lit, 0.45);
+        // Bulges of lighter and darker water rolling down the sheet, stepped on the texel grid, break up the box.
+        let tq = floor(in.world * 16.0) / 16.0;
+        let roll = sin(tq.y * 2.2 + t * 4.6 + (tq.x + tq.z) * 1.3) * sin((tq.x + tq.z) * 2.7 - tq.y * 0.6 + t * 1.1);
+        let body = vec3<f32>(0.20, 0.32, 0.60) * max(lit, 0.45) * (1.0 + 0.16 * floor(roll * 3.0) / 3.0);
         c = mix(c * vec3<f32>(0.62, 0.66, 0.86), body, 0.7);
         c = mix(c, mix(WATER_PALE, WATER_FOAM, 0.4) * lit, sheet_s * 0.8);
         alpha = max(alpha, 0.9);
