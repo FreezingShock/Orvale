@@ -387,10 +387,11 @@ fn merge_column(
         if have >= q.levels { XP_GREEN } else { RED },
         a,
     );
+    skill_bar(p, col, profile, a);
     if let Some((text, rgb, _)) = hud.station_note.clone() {
         plate::text(
             p,
-            pos2(col.left(), button_rect(col).top() - 10.0),
+            pos2(col.left(), button_rect(col).top() - 30.0),
             Align2::LEFT_BOTTOM,
             &text,
             body(14.0),
@@ -654,11 +655,23 @@ fn table(
         match result {
             Ok(done) => {
                 let numeral = orvale_core::gameplay::enchant::numeral(done.level);
-                let text = if done.surged {
+                let head = if done.surged {
                     format!("Surge! {} {numeral}", offer.name)
                 } else {
                     format!("Set {} {numeral}", offer.name)
                 };
+                let text = if done.level_up {
+                    format!(
+                        "{head}   +{} Enchanting XP   Enchanting Lv {}!",
+                        done.xp,
+                        profile.enchanting.level()
+                    )
+                } else {
+                    format!("{head}   +{} Enchanting XP", done.xp)
+                };
+                if done.level_up {
+                    hud.cues.push(Event::LevelUp);
+                }
                 hud.station_note = Some((text, theme::GLOW, 0.0));
                 let rgb = station::gear_in(&profile.inventory, slot)
                     .and_then(orvale_core::gameplay::enchant::glint)
@@ -679,6 +692,36 @@ fn table(
             }
         }
     }
+}
+
+/// The Enchanting skill under the list: its level and a bar to the next, so every enchant visibly trains it.
+fn skill_bar(p: &Painter, col: Rect, profile: &Profile, a: f32) {
+    let (lv, have, need) = profile.enchanting.progress();
+    let top = button_rect(col).top() - 12.0;
+    plate::text(
+        p,
+        pos2(col.left(), top),
+        Align2::LEFT_BOTTOM,
+        &format!("Enchanting {lv}"),
+        display(12.0),
+        theme::CREAM,
+        a,
+    );
+    let bar = Rect::from_min_size(
+        pos2(col.left() + 100.0, top - 9.0),
+        vec2(col.width() - 100.0, 6.0),
+    );
+    p.rect_filled(bar, 0.0, plate::col(theme::PANEL, a));
+    let f = if need > 0 {
+        (have as f32 / need as f32).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    p.rect_filled(
+        Rect::from_min_size(bar.min, vec2(bar.width() * f, bar.height())),
+        0.0,
+        plate::col(theme::GLOW, a),
+    );
 }
 
 /// The XP colour (mint), shared with the XP bar.
