@@ -532,6 +532,7 @@ impl App {
     }
 
     pub(super) fn chat_frame(&mut self) {
+        let __pre = std::time::Instant::now();
         let now = self.wave_clock();
         // Mode changes from any source (/gamemode, the G switcher) become system lines, in order.
         for change in self.take_mode_events() {
@@ -715,10 +716,17 @@ impl App {
             f32::from(self.settings.minimap_span),
             self.settings.minimap_rotate,
         );
+        crate::gpu_ab::record_ui("p pre", __pre.elapsed().as_secs_f32() * 1e3);
         let hud_t = std::time::Instant::now();
+        let mut closure_ms = 0.0f32;
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
+            let __c = std::time::Instant::now();
             ctx.set_zoom_factor(scale);
-            map.pump(ctx);
+            {
+                let __t = std::time::Instant::now();
+                map.pump(ctx);
+                crate::gpu_ab::record_ui("p map pump", __t.elapsed().as_secs_f32() * 1e3);
+            }
             // The map's glass (the right-click menu) is recorded on its own and drawn with the other panels.
             crate::menu::liquid::begin(ctx, glass);
             crate::menu::liquid::clear_layer(ctx);
@@ -761,9 +769,21 @@ impl App {
                 map.hide(0);
             }
             let map_panels = crate::menu::liquid::end(ctx);
-            crate::chat::show(ctx, chat, now, instant);
-            crate::toast::show(ctx, toasts, now);
-            game.biome_card_ui(ctx, now);
+            {
+                let __t = std::time::Instant::now();
+                crate::chat::show(ctx, chat, now, instant);
+                crate::gpu_ab::record_ui("p chat", __t.elapsed().as_secs_f32() * 1e3);
+            }
+            {
+                let __t = std::time::Instant::now();
+                crate::toast::show(ctx, toasts, now);
+                crate::gpu_ab::record_ui("p toast", __t.elapsed().as_secs_f32() * 1e3);
+            }
+            {
+                let __t = std::time::Instant::now();
+                game.biome_card_ui(ctx, now);
+                crate::gpu_ab::record_ui("p biome card", __t.elapsed().as_secs_f32() * 1e3);
+            }
             if side_on && !map.full.open {
                 // Without the minimap the sidebar takes the minimap's corner.
                 let column = if side_col.is_positive() {
@@ -775,27 +795,55 @@ impl App {
                         egui::vec2(200.0, 0.0),
                     )
                 };
-                game.info_side_ui(ctx, profile, &side_feed, column, now);
+                {
+                    let __t = std::time::Instant::now();
+                    game.info_side_ui(ctx, profile, &side_feed, column, now);
+                    crate::gpu_ab::record_ui("p sidebar", __t.elapsed().as_secs_f32() * 1e3);
+                }
             }
-            game.block_info_ui(ctx, now);
-            game.tier_card_ui(ctx, now, &hub_key);
+            {
+                let __t = std::time::Instant::now();
+                game.block_info_ui(ctx, now);
+                crate::gpu_ab::record_ui("p block info", __t.elapsed().as_secs_f32() * 1e3);
+            }
+            {
+                let __t = std::time::Instant::now();
+                game.tier_card_ui(ctx, now, &hub_key);
+                crate::gpu_ab::record_ui("p tier card", __t.elapsed().as_secs_f32() * 1e3);
+            }
             // The fullscreen map covers the screen, so the corner readouts and the date wait under it.
             let map_open = map.full.open;
             if fps_on && !map_open {
-                crate::hud::readout::show(ctx, fps, layout, &fps_look, readout);
+                {
+                    let __t = std::time::Instant::now();
+                    crate::hud::readout::show(ctx, fps, layout, &fps_look, readout);
+                    crate::gpu_ab::record_ui("p readout", __t.elapsed().as_secs_f32() * 1e3);
+                }
             } else {
                 crate::hud::readout::clear_bottom(ctx);
             }
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             if !map_open {
-                App::sky_ui(ctx, sky);
+                {
+                    let __t = std::time::Instant::now();
+                    App::sky_ui(ctx, sky);
+                    crate::gpu_ab::record_ui("p sky ui", __t.elapsed().as_secs_f32() * 1e3);
+                }
             }
             hud_click = game.hud_buttons(ctx, hud_on, [&map_key, &hub_key, &pack_key, "Esc"]);
             if line_show {
                 super::character::buttons_ui(ctx, line, &profile.buttons, line_t);
             }
-            crate::crowd::overlay_ui(ctx, line.view_proj, &crowd_overlay.0, &crowd_overlay.1);
-            crate::sign_view::world_ui(ctx, line.view_proj, sign_draws);
+            {
+                let __t = std::time::Instant::now();
+                crate::crowd::overlay_ui(ctx, line.view_proj, &crowd_overlay.0, &crowd_overlay.1);
+                crate::gpu_ab::record_ui("p crowd", __t.elapsed().as_secs_f32() * 1e3);
+            }
+            {
+                let __t = std::time::Instant::now();
+                crate::sign_view::world_ui(ctx, line.view_proj, sign_draws);
+                crate::gpu_ab::record_ui("p signs", __t.elapsed().as_secs_f32() * 1e3);
+            }
             if let Some((lines, live)) = &sign_box {
                 crate::sign_view::editor_ui(
                     ctx,
@@ -875,8 +923,10 @@ impl App {
             // The F1 hide move: the HUD pieces slide toward their own edges (see `hud::hide`).
             crate::hud::hide::apply(ctx, ui_shown);
             panels.extend(super::switcher::show(ctx, &switcher, glass));
+            closure_ms = __c.elapsed().as_secs_f32() * 1e3;
             panels
         });
+        crate::gpu_ab::record_ui("p closure", closure_ms);
         crate::gpu_ab::record_ui(
             if self.hud.pack_open {
                 "hud run pack"
