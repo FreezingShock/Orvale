@@ -157,6 +157,7 @@ Perf and look A/B toggles:
 | `TERRANE_TELEPORT_FILL=urgency` | `worker.rs` | coarse first | Old teleport build order. |
 | `TERRANE_COVER=off` | `pool.rs`, `worker.rs` | on | Old streaming: no coverage masks, ring bounds staged level by level (`lod::staged`, 6 s cap), stale chunks kept by `drawn_under`. |
 | `TERRANE_SPAWN_FILL=near` | `worker.rs` (`spawn_fill`) | coarse first | First view of a world builds nearest-first, ring by ring (the horizon stays empty until last), instead of like a teleport (`lod::teleport_order`). |
+| `TERRANE_PREP_GROUP=off` | `terrane_core/src/world.rs` (`prepare`) | on | Generation handed out chunk by chunk instead of one column stack per thread (stacked chunks then rebuild the same column set on several threads: +42% column work at 16 threads). |
 | `TERRANE_AHEAD=off` | `worker.rs` (`Motion`), `lod::urgency_order_ahead` | on | Build order ignores the direction of travel (ground ahead of a flight no longer builds first). |
 | `TERRANE_REVEAL_HOLD=on` | `pool.rs` | off | Old reveal: new ground waits up to 3 s for the front (`reveal_delay`, `last_start`) before it shows. |
 | `TERRANE_REPLAY_SKIP=off` | `pool.rs` | skip | Plays a reveal over ground already drawn. |
