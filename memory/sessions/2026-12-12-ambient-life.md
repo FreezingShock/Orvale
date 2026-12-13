@@ -43,3 +43,8 @@
 - Fix: `Life::jumped(eye)` clears the crowd on a first look or a jump of over 40 blocks; a capture run answers it with `prewarm` (14 s), so the first frame after any pose already has a full crowd. Unit test `a_jump_asks_for_a_warm_start`.
 - Presets for the PC: `ambient_day` (steppe, seed 1, summer 10:30), `ambient_forest_day` (seed 2026, summer 10:00), `ambient_night` (steppe, summer 22:00). Add `+h=` to change the hour. No wait is needed; a shot on the first frame shows the crowd. The old night meadow pose sat inside a tree; these poses stand on open ground.
 - Verified headless: the log shows a full crowd on the first frame after each pose.
+
+## Follow-up 4: PC live-play shots still showed almost no day creatures
+- Reproduced with a scripted run (seed 7, autumn start, /tp to a pine forest, noon): 0 butterflies and 3 to 5 ground birds, hidden by trees and looking up at the sky. The PC shots (autumn start, summer 6:54 to 6:57 AM) were also before 8 AM, when butterflies were off by rule. Autumn gave butterflies only 0.3, pine forest none.
+- Fix: butterflies from 7:00, autumn 0.6; four in ten birds now glide overhead in slow circles (3.5 to 7.5 blocks up, never land, a runner does not scare them), so something always crosses the sky. Tests: `some_birds_glide_overhead_and_stay_up`.
+- Headless shot `ambient_day+h=7.2` shows three gliders against the sky. Live-play (non-capture) timing still depends on spawn time: a script that shoots within about 2 s of a teleport sees a thinner crowd than a capture preset.
