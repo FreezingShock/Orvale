@@ -51,7 +51,7 @@ fn main() {
     };
     println!("cargo:rustc-env=ORVALE_GIT={label}");
 
-    // The newest version tag reachable from HEAD (`v0.1.1` becomes `0.1.1`), set by tag-main.yml. Empty when
+    // The newest version tag reachable from HEAD (`v0.1.1` becomes `0.1.1`), set by tag-main.yml (a tag per release, about every 25 merges). Empty when
     // there is no checkout with tags (CI checks out without them), so the version falls back to Cargo.toml.
     let tag = git(&["describe", "--tags", "--match", "v[0-9]*", "--abbrev=0"])
         .map(|t| t.trim_start_matches('v').to_string())
