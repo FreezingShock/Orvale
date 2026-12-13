@@ -26,10 +26,10 @@ the commit hash (`v0.1.4 · 3f2a9c1`).
 ## What the game shows
 
 The title screen and launcher label (`v0.1.1 · 3f2a9c1`) use the newest version tag reachable from the build
-(`crates/orvale_core/build.rs` reads it with `git describe`). A build without tags, such as CI's shallow checkout,
-falls back to the milestone version in `crates/orvale_core/Cargo.toml`.
+(`crates/orvale_shell/build.rs` reads it with `git describe`). A build without tags, such as CI's shallow checkout,
+falls back to the milestone version in `crates/orvale_shell/Cargo.toml`.
 
-The Versions cards still come from `crates/orvale_core/data/changelog.txt`, one card per milestone. They are not
+The Versions cards still come from `crates/orvale_shell/data/changelog.txt`, one card per milestone. They are not
 written for every tag, so the newest card can be older than the label. Its version must match `Cargo.toml`, which
 a test enforces. Bump `Cargo.toml` and add a card by hand at a milestone, as before.
 

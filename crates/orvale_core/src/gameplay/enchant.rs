@@ -19,7 +19,6 @@ use super::item::{Armour, Cost, Gear, Layer, Trinket};
 use super::profile::Profile;
 use super::rarity::Rarity;
 use crate::stats::Stat;
-use std::sync::atomic::{AtomicBool, Ordering};
 use terrane_core::registry::Tool;
 
 /// One enchant on a piece of gear: which one and its level (1 up to the enchant's peak).
@@ -618,17 +617,7 @@ pub fn roman(level: u8) -> String {
 
 /// Whether tooltips write levels as Roman numerals (the default) or plain numbers. Set from the settings
 /// (`Settings::roman_numerals`) when they load and while the options page is open.
-static ROMAN: AtomicBool = AtomicBool::new(true);
-
-/// Sets the numeral style the tooltips use.
-pub fn set_roman(on: bool) {
-    ROMAN.store(on, Ordering::Relaxed);
-}
-
-/// Whether tooltips use Roman numerals.
-pub fn roman_numerals() -> bool {
-    ROMAN.load(Ordering::Relaxed)
-}
+pub use orvale_shell::numerals::{roman_numerals, set_roman};
 
 /// A level as the tooltips write it: `V`, or `5` with Roman numerals off.
 pub fn numeral(level: u8) -> String {

@@ -161,6 +161,6 @@ mod docs_only_tests {
             "crates/orvale_game/src/main.rs"
         ]));
         assert!(!docs_only(&["Cargo.lock"]));
-        assert!(!docs_only(&["crates/orvale_core/data/updates.tsv"]));
+        assert!(!docs_only(&["crates/orvale_shell/data/updates.tsv"]));
     }
 }

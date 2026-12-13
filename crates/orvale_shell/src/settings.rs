@@ -315,11 +315,11 @@ impl Settings {
     }
 
     /// The level for a sound in `category`.
-    pub fn gain_for(&self, category: crate::sound::Category) -> f32 {
+    pub fn gain_for(&self, category: crate::sound_category::Category) -> f32 {
         match category {
-            crate::sound::Category::Ui => self.ui_gain(),
-            crate::sound::Category::World => self.world_gain(),
-            crate::sound::Category::Ambient => self.ambient_gain(),
+            crate::sound_category::Category::Ui => self.ui_gain(),
+            crate::sound_category::Category::World => self.world_gain(),
+            crate::sound_category::Category::Ambient => self.ambient_gain(),
         }
     }
 
@@ -664,7 +664,7 @@ impl Settings {
             .and_then(|p| fs::read_to_string(p).ok())
             .map(|text| Settings::from_text(&text))
             .unwrap_or_default();
-        crate::gameplay::enchant::set_roman(s.roman_numerals);
+        crate::numerals::set_roman(s.roman_numerals);
         s
     }
 
@@ -854,7 +854,7 @@ mod tests {
 
     #[test]
     fn world_and_ui_levels_are_master_times_their_slider() {
-        use crate::sound::Category;
+        use crate::sound_category::Category;
         let mut s = Settings::default();
         assert!((s.world_gain() - 0.64).abs() < 1e-6);
         assert!((s.ui_gain() - 0.64).abs() < 1e-6);

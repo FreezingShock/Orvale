@@ -18,13 +18,13 @@ use eframe::egui::{
     self, Color32, FontData, FontFamily, Id, Order, Pos2, Rect, RichText, Sense, Stroke, Vec2,
     ViewportCommand,
 };
-use orvale_core::history::{self, Commit};
-use orvale_core::memory as sizing;
-use orvale_core::patch_notes::{self, Notes};
-use orvale_core::settings::Settings;
-use orvale_core::update::{self, Status};
-use orvale_core::updates;
-use orvale_core::{theme, version};
+use orvale_shell::history::{self, Commit};
+use orvale_shell::memory as sizing;
+use orvale_shell::patch_notes::{self, Notes};
+use orvale_shell::settings::Settings;
+use orvale_shell::update::{self, Status};
+use orvale_shell::updates;
+use orvale_shell::{theme, version};
 use process::Event;
 use std::path::PathBuf;
 use std::process::Command;
@@ -154,8 +154,8 @@ const HELP: [(&str, &[(&[&str], &str)]); 3] = [
 ];
 
 fn main() -> eframe::Result {
-    // Group this window with the pinned Orvale shortcut on the taskbar (see orvale_core::taskbar).
-    orvale_core::taskbar::set_app_id();
+    // Group this window with the pinned Orvale shortcut on the taskbar (see orvale_shell::taskbar).
+    orvale_shell::taskbar::set_app_id();
     // `orvale_launcher --refresh-panoramas`: bake the carousel's pictures now, with no window, then exit.
     if std::env::args().any(|arg| arg == "--refresh-panoramas") {
         let settings = Settings::load();
@@ -192,9 +192,9 @@ fn main() -> eframe::Result {
             .with_resizable(true)
             .with_decorations(false)
             .with_icon(std::sync::Arc::new(egui::IconData {
-                rgba: orvale_core::icon::RGBA.to_vec(),
-                width: orvale_core::icon::SIZE,
-                height: orvale_core::icon::SIZE,
+                rgba: orvale_shell::icon::RGBA.to_vec(),
+                width: orvale_shell::icon::SIZE,
+                height: orvale_shell::icon::SIZE,
             })),
         ..Default::default()
     };
@@ -470,7 +470,7 @@ impl Launcher {
             root,
             running: None,
             confirmed_at: None,
-            // A crash the game recorded on its last run, shown once (see `orvale_core::start_error`).
+            // A crash the game recorded on its last run, shown once (see `orvale_shell::start_error`).
             update_error: None,
             crash: crash::Crash::leftover(),
             feed: history::load_cache(),
@@ -486,10 +486,10 @@ impl Launcher {
                 "brand",
                 egui::ColorImage::from_rgba_unmultiplied(
                     [
-                        orvale_core::icon::SIZE as usize,
-                        orvale_core::icon::SIZE as usize,
+                        orvale_shell::icon::SIZE as usize,
+                        orvale_shell::icon::SIZE as usize,
                     ],
-                    orvale_core::icon::RGBA,
+                    orvale_shell::icon::RGBA,
                 ),
                 egui::TextureOptions::LINEAR,
             ),
@@ -1452,13 +1452,13 @@ const VERSION_DOT: theme::Rgb = [0x80, 0x84, 0x9A];
 /// The How to play sheet: each key in a stone chip, and what it does.
 fn help_body(ui: &mut egui::Ui, keys: &[String]) {
     let bind = |action: &str| -> Option<String> {
-        let i = orvale_core::settings::KEY_ACTIONS
+        let i = orvale_shell::settings::KEY_ACTIONS
             .iter()
             .position(|a| *a == action)?;
         let raw = keys
             .get(i)
             .map(String::as_str)
-            .unwrap_or(orvale_core::settings::DEFAULT_KEYS[i]);
+            .unwrap_or(orvale_shell::settings::DEFAULT_KEYS[i]);
         (raw != "none").then(|| key_name(raw))
     };
     let width = ui.available_width();
@@ -2408,7 +2408,7 @@ fn settings_tabs(ui: &mut egui::Ui, names: &[&str], open: &mut usize) -> bool {
 /// The Latest update sheet: the newest update in full, then the changelog, one line per commit on origin/main,
 /// with the PR number where the subject has one. The titles are commit subjects, which on this repository are PR titles.
 /// The Updates sheet: the cached feed grouped into milestones, newest first, drawn with the same theme and layout as
-/// the game's Updates screen (see `orvale_core::updates`). More commits load as the user nears the bottom.
+/// the game's Updates screen (see `orvale_shell::updates`). More commits load as the user nears the bottom.
 fn updates_body(ui: &mut egui::Ui, feed: &[Commit], notes: &Notes, shown: &mut usize, height: f32) {
     let total = feed.len();
     let visible = (*shown).min(total);
@@ -2606,7 +2606,7 @@ fn milestone_patches(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, a
     }
 }
 
-/// Paint a milestone's motif into `rect`, from the shared shapes in `orvale_core::updates::icon_prims`.
+/// Paint a milestone's motif into `rect`, from the shared shapes in `orvale_shell::updates::icon_prims`.
 fn motif(painter: &egui::Painter, rect: Rect, icon: updates::Icon, c: Color32) {
     let at = |[x, y]: [f32; 2]| {
         Pos2::new(

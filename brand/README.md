@@ -39,7 +39,7 @@ This rewrites the logo and icon files, the in-game icon bytes and the review she
 ## Used by code
 
 - `crates/orvale_core/src/theme.rs` and `crates/terrane_app/src/menu/look.rs`: the cairn drawn in code (the in-game mark).
-- `crates/orvale_core/src/icon.rs` and `crates/orvale_core/assets/icon/`: the in-game window icon.
+- `crates/orvale_core/src/icon.rs` and `crates/orvale_shell/assets/icon/`: the in-game window icon.
 - `crates/orvale_game/build.rs` and `crates/orvale_launcher/build.rs`: embed `brand/icon/orvale.ico` in the Windows executables.
 - `tools/make_shortcut.ps1`: the shortcut icon, `brand/icon/orvale.ico`.
 

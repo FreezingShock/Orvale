@@ -59,7 +59,7 @@ What changed from the tokens before the 30 Nov rename (the before and after are 
 ## Type
 
 Marcellus for titles, buttons and labels. Spectral (Regular, SemiBold) for everything else. Both are bundled in
-`crates/orvale_core/assets/fonts/` under the SIL Open Font License.
+`crates/orvale_shell/assets/fonts/` under the SIL Open Font License.
 
 | Token | Size | Face | Use |
 | --- | --- | --- | --- |
