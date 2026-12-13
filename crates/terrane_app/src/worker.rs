@@ -329,6 +329,14 @@ fn teleport_fill() -> bool {
     std::env::var("TERRANE_TELEPORT_FILL").as_deref() != Ok("urgency")
 }
 
+/// The first view of a world builds like the view after a teleport (`lod::teleport_order`): the ground around the
+/// player, then the coarsest level to the finest, so the whole view is drawn coarse early and sharpens, instead of
+/// growing outward ring by ring with the horizon empty until last. The coverage masks keep a coarse chunk drawn until
+/// its finer ground is on screen, so nothing opens up. `TERRANE_SPAWN_FILL=near` keeps the old nearest-first order.
+fn spawn_fill() -> bool {
+    std::env::var("TERRANE_SPAWN_FILL").as_deref() != Ok("near")
+}
+
 /// A camera step of this many blocks in one message is a teleport (see `teleported`).
 const TELEPORT_STEP: i32 = 96;
 
@@ -583,7 +591,7 @@ fn worker(
     // A single camera step this long is a teleport, not flight: at 300 blocks/s and 25 fps a step is 12 blocks.
     let mut teleported = false;
     let mut motion = Motion::default();
-    let mut fill_after_jump = false; // after a teleport: build the horizon coarse first (`lod::teleport_order`)
+    let mut fill_after_jump = spawn_fill(); // after a teleport (and for the first view, `spawn_fill`): build the horizon coarse first (`lod::teleport_order`)
     let mut on_screen = false; // the last pass left nothing queued, in flight or stale
     let mut holes: u32 = 0; // see `WorldStats::holes`
                             // False until the first view is fully on screen. Then the build order is coarse-first beyond `NEAR_BLOCKS`, so a
