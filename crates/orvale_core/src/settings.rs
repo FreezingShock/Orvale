@@ -299,6 +299,12 @@ impl Settings {
         level(self.master_volume) * level(self.ambient_volume)
     }
 
+    /// The level of the music, from 0 to 1: master times Music.
+    pub fn music_gain(&self) -> f32 {
+        let level = |v: u8| f32::from(v.min(100)) / 100.0;
+        level(self.master_volume) * level(self.music_volume)
+    }
+
     /// The level for a sound in `category`.
     pub fn gain_for(&self, category: crate::sound::Category) -> f32 {
         match category {

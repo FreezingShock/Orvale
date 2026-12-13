@@ -91,6 +91,7 @@ impl App {
         let t_menu = Instant::now();
         self.menu_frame();
         let menu_ms = t_menu.elapsed().as_secs_f32() * 1e3;
+        self.music_frame();
         lap.end(crate::frame_stats::MENU);
         crate::startup::mark("menu_frame");
         self.sync_world_view();

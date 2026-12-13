@@ -63,6 +63,7 @@ Boundary guard: `crates/terrane_core/tests/boundaries.rs` (`KNOWN_BREAKS`, 36 fi
 | Character and figure | `character.rs`, `character_fx.rs` | `animation-characters.md` |
 | Save and settings | `save/` (`codec.rs`, `store.rs`), `settings.rs`, `memory.rs`, `history.rs`, `changelog.rs`, `version.rs` | `stability-next.md` |
 | Sound | `sound/` (`synth.rs`, `playback.rs`, `limit.rs`) | `world-immersion.md` |
+| Music | `music/` (`tracks.rs` the compositions, `score.rs` arranger, `engine.rs` instruments, `stream.rs` output thread) | `memory/decisions/2026/2026-12-13-music-score.md` |
 | Look and palette | `palette.rs`, `theme.rs`, `sky_look.rs`, `sprites.rs`, `icon.rs`, `notice.rs` | `menus-ui.md` |
 | Update | `update.rs`, `start_error.rs` | `launcher-devtools.md` |
 | Creatures | `creatures/` (`mod.rs` world and herds, `sheep.rs` AI, `spawn.rs` herd slots, `look.rs` models and poses, `damage.rs` hit formula); engine side `terrane_core::entity` (bodies, collision, ledge probe) | `docs/game/CREATURES.md` |

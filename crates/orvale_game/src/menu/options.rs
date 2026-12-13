@@ -360,7 +360,7 @@ const DEFS: &[Def] = &[
         group: "Volume",
         label: "Music volume",
         words: "audio",
-        tip: "Music is not in the game yet.",
+        tip: "The score: calm tracks that arrive slowly, by place, time and mode. 0 turns it off.",
         draw: |ui, s| volume(ui, "Music volume", &mut s.music_volume),
     },
     Def {
@@ -817,7 +817,7 @@ fn plain_tab(ui: &mut Ui, s: &mut Settings, tab: Tab, p: f32, focus: Focus) {
     }
     if tab == Tab::Sound {
         rows.row(ui, "", |ui| {
-            caption(ui, "Master scales every sound. World covers blocks and footsteps; UI covers menus and slots. Music is not in the game yet.")
+            caption(ui, "Master scales every sound. World covers blocks and footsteps; UI covers menus and slots. Music comes and goes on its own, with quiet between tracks.")
         });
         ui.add_space(8.0);
     }
