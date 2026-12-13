@@ -110,6 +110,9 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
     let spills = |id: BlockId| {
         rank[id as usize] > own_rank
             && id < 1 << 14
+            // Stairs take a spill on their top but never give one: their top is level with a neighbour only on part of
+            // the edge, which the cell-wide band cannot follow.
+            && !crate::block::is_prop_block(id)
             && if d == 1 {
                 top_of(id) == own_top
             } else {
