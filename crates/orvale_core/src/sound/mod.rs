@@ -173,6 +173,10 @@ pub enum Sound {
     Slide(Surface),
     /// Legs pushing through plants.
     Brush,
+    /// A foot through fallen leaf litter: dry and crisp.
+    Litter,
+    /// A foot through fallen blossom petals: a faint silk hush.
+    Petals,
     /// A foot moving through shallow water.
     Wade,
     /// Flowing water landing after a drop: `force` 0 for a spill off a ledge, 1 for a tall fall.
@@ -220,6 +224,8 @@ const K_WADE: usize = 104;
 const K_JINGLE: usize = 105;
 const K_WHOOSH: usize = 106;
 const K_SPLASH: usize = 107;
+const K_LITTER: usize = 108;
+const K_PETALS: usize = 109;
 const K_UI: usize = 112;
 const K_BED: usize = 160;
 const K_SPOT: usize = 172;
@@ -238,6 +244,8 @@ impl Sound {
             Sound::Press(i) => K_PRESS + (i as usize).min(5),
             Sound::Refused => K_REFUSED,
             Sound::Brush => K_BRUSH,
+            Sound::Litter => K_LITTER,
+            Sound::Petals => K_PETALS,
             Sound::Wade => K_WADE,
             Sound::Jingle => K_JINGLE,
             Sound::Whoosh => K_WHOOSH,
@@ -308,6 +316,8 @@ impl Sound {
             Sound::Land { surface, force } => voices::land(surface, force),
             Sound::Slide(s) => voices::slide(s),
             Sound::Brush => voices::brush(),
+            Sound::Litter => voices::litter(),
+            Sound::Petals => voices::petals(),
             Sound::Wade => voices::wade(),
             Sound::Splash { force } => voices::splash(force),
             Sound::Jingle => voices::jingle(),
@@ -390,6 +400,8 @@ pub fn clip(sound: Sound, seed: u64) -> Vec<f32> {
         ),
         Sound::Slide(_) => (0.7, 1.0),
         Sound::Brush => (0.85, 1.0),
+        Sound::Litter => (0.8, 1.0),
+        Sound::Petals => (0.7, 1.0),
         Sound::Wade => (0.6, 1.0),
         Sound::Jingle => (0.7, 1.0),
         Sound::Whoosh => (0.7, 1.0),
@@ -526,6 +538,17 @@ pub fn brushes(block: BlockId) -> bool {
             .is_some_and(|d| d.material == Material::Plant && d.name != "pebble")
 }
 
+/// True for fallen maple leaves lying on the ground.
+pub fn is_litter(block: BlockId) -> bool {
+    block != AIR
+        && crate::blocks::def(block).is_some_and(|d| d.name.starts_with("maple_leaf_litter"))
+}
+
+/// True for cherry petals lying on the ground.
+pub fn is_petals(block: BlockId) -> bool {
+    block != AIR && crate::blocks::def(block).is_some_and(|d| d.name.starts_with("cherry_petals"))
+}
+
 /// True when `block` is water, still or flowing: a step there wades.
 pub fn is_water(block: BlockId) -> bool {
     block != AIR && crate::blocks::def(block).is_some_and(|d| d.material == Material::Water)
@@ -543,12 +566,14 @@ const BUTTON_NAMES: [&str; 7] = [
 ];
 
 /// The body's own sounds, by catalogue name.
-const BODY_NAMES: [&str; 5] = [
+const BODY_NAMES: [&str; 7] = [
     "body_brush",
     "body_wade",
     "body_jingle",
     "body_whoosh",
     "water_splash",
+    "body_litter",
+    "body_petals",
 ];
 
 /// The ambience, by catalogue name: beds in `Bed::ALL` order, then spots in `Spot::ALL` order.
@@ -645,6 +670,8 @@ impl Sound {
             Sound::Press(i) => BUTTON_NAMES[(i as usize).min(5)],
             Sound::Refused => BUTTON_NAMES[6],
             Sound::Brush => BODY_NAMES[0],
+            Sound::Litter => BODY_NAMES[5],
+            Sound::Petals => BODY_NAMES[6],
             Sound::Wade => BODY_NAMES[1],
             Sound::Jingle => BODY_NAMES[2],
             Sound::Whoosh => BODY_NAMES[3],
@@ -870,5 +897,15 @@ mod tests {
         assert_eq!(stepped(AIR, 0.0), None);
         assert_eq!(landed(AIR, 0.0), None);
         assert!(stepped(id("grass"), 0.5).is_some());
+    }
+
+    #[test]
+    fn litter_and_petals_are_their_own_sounds() {
+        assert!(is_litter(id("maple_leaf_litter")));
+        assert!(is_petals(id("cherry_petals_2")));
+        assert!(!is_litter(id("cherry_petals")) && !is_petals(id("maple_leaf_litter")));
+        assert_ne!(Sound::Litter.key(), Sound::Petals.key());
+        assert_eq!(Sound::Litter.name(), "body_litter");
+        assert_eq!(Sound::Petals.name(), "body_petals");
     }
 }

@@ -92,6 +92,10 @@ struct App {
     listen_biome: terrane_core::terrain::Biome,
     /// The hotbar slot last frame, so a change plays its sound. None until the first frame.
     hotbar_seen: Option<usize>,
+    /// Doors (by lowest cell) last heard opening, so the next swing of one is heard shutting.
+    /// Sounds the world thread's news asked for at a place (a door, a trapdoor), played with the frame's cues.
+    spot_sounds: Vec<(orvale_core::sound::Sound, [f32; 3])>,
+    doors_open: std::collections::HashSet<[i32; 3]>,
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
@@ -377,6 +381,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         listen_in: 0.0,
         listen_biome: terrane_core::terrain::Biome::Meadow,
         hotbar_seen: None,
+        spot_sounds: Vec::new(),
+        doors_open: std::collections::HashSet::new(),
         settings,
         gpu: None,
         to_world,

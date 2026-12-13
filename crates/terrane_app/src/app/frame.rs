@@ -379,7 +379,42 @@ impl App {
                 }
                 // A bed's answer needs the whole app: it is taken up with the save news, next frame.
                 Ok(m @ Msg::Rest(_)) => self.save_news.push(m),
+                Ok(Msg::Flap(open, cell)) => {
+                    let at = [
+                        cell[0] as f32 + 0.5,
+                        cell[1] as f32 + 0.5,
+                        cell[2] as f32 + 0.5,
+                    ];
+                    let sound = if open {
+                        orvale_core::sound::Event::TrapOpen
+                    } else {
+                        orvale_core::sound::Event::TrapClose
+                    };
+                    self.spot_sounds
+                        .push((orvale_core::sound::sound_for(sound), at));
+                }
                 Ok(Msg::Swung(list)) => {
+                    // A door has no open flag of its own (a placed door is shut), so each swing of a door cell
+                    // flips what we last heard. A double door's two leaves are one sound.
+                    if let Some(first) = list.first() {
+                        let cell = first.cell;
+                        let opening = self.doors_open.insert(cell);
+                        if !opening {
+                            self.doors_open.remove(&cell);
+                        }
+                        let at = [
+                            cell[0] as f32 + 0.5,
+                            cell[1] as f32 + 1.0,
+                            cell[2] as f32 + 0.5,
+                        ];
+                        let sound = if opening {
+                            orvale_core::sound::Event::DoorOpen
+                        } else {
+                            orvale_core::sound::Event::DoorClose
+                        };
+                        self.spot_sounds
+                            .push((orvale_core::sound::sound_for(sound), at));
+                    }
                     let now = self.started.elapsed().as_secs_f32();
                     for s in list {
                         self.swings.start(s, now);
@@ -1557,8 +1592,23 @@ impl App {
             self.play_event(orvale_core::sound::Event::HotbarSwitch);
         }
         self.hotbar_seen = Some(slot);
+        // The pointer on the interface: any press on a clickable widget clicks, unless the widget already asked for its
+        // own sound this frame (a slot's tap), and a move onto a button or row ticks.
+        let feel = self
+            .gpu
+            .as_mut()
+            .map(|g| g.ui.take_feel())
+            .unwrap_or_default();
+        if feel.clicked && self.hud.cues.is_empty() {
+            self.hud.cues.push(orvale_core::sound::Event::ButtonClick);
+        } else if feel.hovered && self.hud.cues.is_empty() {
+            self.hud.cues.push(orvale_core::sound::Event::ButtonHover);
+        }
         for event in std::mem::take(&mut self.hud.cues) {
             self.play_event(event);
+        }
+        for (sound, at) in std::mem::take(&mut self.spot_sounds) {
+            self.world_sound_at(sound, at);
         }
         for (at, rgb, step) in std::mem::take(&mut self.hud.pickup_bursts) {
             orvale_core::pickup_fx::pop(&mut self.character.particles, at, rgb, step);
@@ -2471,12 +2521,15 @@ impl App {
                 Event::Call { kind, at } => {
                     use orvale_core::creatures::Kind;
                     use orvale_core::sound::Creature as C;
-                    // Hares stay quiet; deer share the sheep's calls until they get their own voice.
+                    // A hare is nearly silent: only about one call in four is heard.
                     let c = match kind {
-                        Kind::Sheep | Kind::Deer => Some(C::SheepCall),
+                        Kind::Sheep => Some(C::SheepCall),
+                        Kind::Deer => Some(C::DeerCall),
                         Kind::Zombie => Some(C::ZombieGroan),
                         Kind::Skeleton => Some(C::SkeletonRattle),
-                        Kind::Hare => None,
+                        Kind::Hare => {
+                            ((at[0] * 7.0 + at[2] * 13.0).to_bits() % 4 == 0).then_some(C::HareCall)
+                        }
                     };
                     if let Some(c) = c {
                         self.creature_sound(c, at);
@@ -3054,7 +3107,7 @@ impl App {
             .spawn_orbs(spot + Vec3::Y * 0.4, spot.y, &values, now);
         self.character
             .break_burst(spot + Vec3::Y * 0.3, [0xC8, 0xFF, 0xD8]);
-        self.hud.cues.push(orvale_core::sound::Event::XpOrb);
+        self.hud.cues.push(orvale_core::sound::Event::BottleShatter);
         true
     }
 
@@ -3131,8 +3184,12 @@ impl App {
         use orvale_core::creatures::Kind;
         use orvale_core::sound::Creature as C;
         let sound = match (s.kind, s.killed) {
-            (Kind::Sheep | Kind::Hare | Kind::Deer, false) => C::SheepHurt,
-            (Kind::Sheep | Kind::Hare | Kind::Deer, true) => C::SheepDeath,
+            (Kind::Sheep, false) => C::SheepHurt,
+            (Kind::Sheep, true) => C::SheepDeath,
+            (Kind::Hare, false) => C::HareHurt,
+            (Kind::Hare, true) => C::HareDeath,
+            (Kind::Deer, false) => C::DeerHurt,
+            (Kind::Deer, true) => C::DeerDeath,
             (Kind::Zombie, false) => C::ZombieHurt,
             (Kind::Zombie, true) => C::ZombieDeath,
             (Kind::Skeleton, false) => C::SkeletonHurt,
