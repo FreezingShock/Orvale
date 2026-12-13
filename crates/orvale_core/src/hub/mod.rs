@@ -124,7 +124,9 @@ impl Tile {
             Tile::Storage => "Your pack, the barn and the family satchels.",
             Tile::Pets => "Critters who follow you. The one at your side lends you its stats.",
             Tile::Talismans => "Charms you carry. The best of each family adds to your stats.",
-            Tile::Bestiary => "Every creature you have fought. Kills raise its tier and its rewards.",
+            Tile::Bestiary => {
+                "Every creature you have fought. Kills raise its tier and its rewards."
+            }
         }
     }
 }
@@ -1131,6 +1133,16 @@ pub fn sample_profile() -> Profile {
     let _ = p.inventory.add_material("orvale:oak_log", 64);
     let _ = p.inventory.add_material("orvale:sap", 12);
     let _ = p.inventory.add_material("orvale:gem_dust", 3);
+    // A Bestiary part way: zombies at tier IV, deer maxed, a few sheep and hares, foxes and skeletons met by a knock-out
+    // or not at all.
+    {
+        use crate::creatures::Kind;
+        p.bestiary.set(Kind::Zombie, 72, 3);
+        p.bestiary.set(Kind::Deer, 1000, 0);
+        p.bestiary.set(Kind::Sheep, 18, 0);
+        p.bestiary.set(Kind::Hare, 4, 0);
+        p.bestiary.set(Kind::Fox, 0, 1);
+    }
     // A Talismans bag part full, with one charm outranked by a better one of its family.
     for key in [
         "orvale:undying_hearth",

@@ -107,10 +107,41 @@ const DEER: &[Rule] = &[
 ];
 const FOX: &[Rule] = &[Rule::sometimes(HIDE, 0.6)];
 const HARE: &[Rule] = &[Rule::sometimes(HIDE, 0.5), Rule::always(RAW_RABBIT, 1, 2)];
-/// Hostiles drop only XP for now (Nate, 12 Dec). Level-gated rows go here, for example
+pub const ROTTING_FLESH: &str = "orvale:rotting_flesh";
+pub const TATTERED_CLOTH: &str = "orvale:tattered_cloth";
+pub const BONE: &str = "orvale:bone";
+pub const ARROW: &str = "orvale:arrow";
+pub const EMBER: &str = "orvale:ember";
+
+/// Lowest level that can drop an Ember, and its chance there.
+pub const EMBER_LEVEL: u8 = 10;
+pub const EMBER_CHANCE: f32 = 0.02;
+
+/// Hostile drops (Nate, 13 Dec: zombies Rotting Flesh and Tattered Cloth, skeletons Bone and Arrows). Ember is the rare
+/// level-gated row: only from Lv. 10 and up. More gated rows go here the same way, for example
 /// `Rule::sometimes("orvale:some_talisman", 0.02).only(When::level(20))`.
-const ZOMBIE: &[Rule] = &[];
-const SKELETON: &[Rule] = &[];
+const ZOMBIE: &[Rule] = &[
+    Rule {
+        item: ROTTING_FLESH,
+        min: 0,
+        max: 2,
+        chance: 1.0,
+        when: When::ANY,
+    },
+    Rule::sometimes(TATTERED_CLOTH, 0.4),
+    Rule::sometimes(EMBER, EMBER_CHANCE).only(When::level(EMBER_LEVEL)),
+];
+const SKELETON: &[Rule] = &[
+    Rule::always(BONE, 1, 2),
+    Rule {
+        item: ARROW,
+        min: 0,
+        max: 2,
+        chance: 1.0,
+        when: When::ANY,
+    },
+    Rule::sometimes(EMBER, EMBER_CHANCE).only(When::level(EMBER_LEVEL)),
+];
 
 /// A kind's drop rules.
 pub fn table(kind: Kind) -> &'static [Rule] {
@@ -188,6 +219,31 @@ pub fn roll_rules(rules: &[Rule], kill: &Kill, mut roll: impl FnMut() -> f32) ->
 /// Rolls the kind's own table for `kill`.
 pub fn roll(kill: &Kill, roll: impl FnMut() -> f32) -> Loot {
     roll_rules(table(kill.kind), kill, roll)
+}
+
+/// The chance a kind's table gives `item` (the best row for it), or 1 for an item the table does not list (wool).
+pub fn chance_of(kind: Kind, item: &str) -> f32 {
+    table(kind)
+        .iter()
+        .filter(|r| r.item == item)
+        .map(|r| r.chance)
+        .fold(None, |a: Option<f32>, c| Some(a.map_or(c, |a| a.max(c))))
+        .unwrap_or(1.0)
+}
+
+/// Magic Find's second copies (Nate, 13 Dec): every item in `loot` rolls once at
+/// `base x (1 + magic_find / 100)` (`gameplay::bestiary::second_chance`), where the base is 10% or the item's own drop
+/// chance when rarer. A win drops the same count again. What it returns is only the extra.
+pub fn lucky(kind: Kind, loot: &Loot, magic_find: f32, mut roll: impl FnMut() -> f32) -> Loot {
+    use crate::gameplay::bestiary::{second_base, second_chance};
+    let mut extra = Loot::default();
+    for (item, n) in loot.iter() {
+        let p = second_chance(second_base(chance_of(kind, item)), magic_find);
+        if roll() < p {
+            extra.add(item, n);
+        }
+    }
+    extra
 }
 
 #[cfg(test)]
@@ -284,16 +340,48 @@ mod tests {
             assert!(h.count(HIDE) <= 1);
             assert!((1..=2).contains(&h.count(RAW_RABBIT)));
         }
-        for k in [Kind::Zombie, Kind::Skeleton, Kind::Sheep] {
-            assert!(roll(
+        assert!(roll(
+            &Kill {
+                kind: Kind::Sheep,
+                level: 100
+            },
+            stream(5)
+        )
+        .is_empty());
+        let mut r = stream(9);
+        for _ in 0..200 {
+            let z = roll(
                 &Kill {
-                    kind: k,
-                    level: 100
+                    kind: Kind::Zombie,
+                    level: 1,
                 },
-                stream(5)
-            )
-            .is_empty());
+                &mut r,
+            );
+            assert!(z.count(ROTTING_FLESH) <= 2);
+            assert!(z.count(TATTERED_CLOTH) <= 1);
+            assert_eq!(z.count(EMBER), 0, "no Ember below Lv. {EMBER_LEVEL}");
+            let s = roll(
+                &Kill {
+                    kind: Kind::Skeleton,
+                    level: 1,
+                },
+                &mut r,
+            );
+            assert!((1..=2).contains(&s.count(BONE)));
+            assert!(s.count(ARROW) <= 2);
+            assert_eq!(s.count(EMBER), 0);
         }
+        // From Lv. 10 an Ember can drop, at its own small chance.
+        let hit = roll_rules(
+            &[SKELETON[2]],
+            &Kill {
+                kind: Kind::Skeleton,
+                level: EMBER_LEVEL,
+            },
+            || 0.01,
+        );
+        assert_eq!(hit.count(EMBER), 1);
+        assert_eq!(chance_of(Kind::Zombie, EMBER), EMBER_CHANCE);
     }
 
     #[test]
@@ -308,5 +396,21 @@ mod tests {
             l.add(["c", "d", "e", "f", "g", "h", "i", "j", "k"][i % 9], 1);
         }
         assert_eq!(l.iter().count(), LOOT_CAP);
+    }
+
+    #[test]
+    fn lucky_rolls_once_per_item_at_the_formula() {
+        let mut loot = Loot::default();
+        loot.add(HIDE, 2);
+        loot.add(RAW_VENISON, 3);
+        // A roll under 10% wins every item at no Magic Find; one at 15% loses at 0 and wins at 100 (20%).
+        let all = lucky(Kind::Deer, &loot, 0.0, || 0.05);
+        assert_eq!(all.count(HIDE), 2);
+        assert_eq!(all.count(RAW_VENISON), 3);
+        assert!(lucky(Kind::Deer, &loot, 0.0, || 0.15).is_empty());
+        assert_eq!(lucky(Kind::Deer, &loot, 100.0, || 0.15).count(HIDE), 2);
+        // Wool is not in the sheep's table: it counts as a sure drop, so its base is 10%.
+        assert_eq!(chance_of(Kind::Sheep, "orvale:wool"), 1.0);
+        assert!((chance_of(Kind::Deer, ANTLER) - 0.7).abs() < 1e-6);
     }
 }

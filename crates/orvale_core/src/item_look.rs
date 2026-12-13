@@ -79,6 +79,14 @@ const HIDE: Rgb = [0x94, 0x6C, 0x4E];
 const HIDE_LIGHT: Rgb = [0xAC, 0x84, 0x62];
 const ANTLER_BONE: Rgb = [0xE0, 0xD2, 0xB4];
 const ANTLER_DARK: Rgb = [0xA8, 0x98, 0x88];
+const BONE: Rgb = [0xEC, 0xE2, 0xC8];
+const BONE_SHADE: Rgb = [0xBC, 0xAE, 0x96];
+const ROT: Rgb = [0x7E, 0x8C, 0x52];
+const ROT_DARK: Rgb = [0x56, 0x64, 0x3C];
+const ROT_RAW: Rgb = [0xA8, 0x6C, 0x62];
+const CLOTH: Rgb = [0x9C, 0x8E, 0x7A];
+const CLOTH_DARK: Rgb = [0x6C, 0x62, 0x5C];
+const CLOTH_EDGE: Rgb = [0x7E, 0x6E, 0x7E];
 const WOOL: Rgb = [0xEE, 0xEA, 0xE0];
 const WOOL_SHADE: Rgb = [0xC8, 0xC2, 0xB6];
 const EMBER_HOT: Rgb = [0xF7, 0x8A, 0x3A];
@@ -885,6 +893,45 @@ fn material_look(key: &str) -> Option<Look> {
             ],
             ANTLER_BONE,
         ),
+        // A long shaft with two knuckles at each end, lit on top and shaded under.
+        "orvale:bone" => small(
+            vec![
+                boxed([0.0, 0.0, 0.0], [0.62, 0.12, 0.12], BONE),
+                boxed([0.0, -0.06, 0.0], [0.58, 0.04, 0.1], BONE_SHADE),
+                boxed([-0.38, 0.08, 0.0], [0.16, 0.16, 0.16], BONE),
+                boxed([-0.38, -0.08, 0.0], [0.16, 0.16, 0.16], BONE_SHADE),
+                boxed([0.38, 0.08, 0.0], [0.16, 0.16, 0.16], BONE),
+                boxed([0.38, -0.08, 0.0], [0.16, 0.16, 0.16], BONE_SHADE),
+            ],
+            BONE,
+        ),
+        // A ragged lump of spoiled meat: a sickly green slab, darker rot patches and a raw pink tear.
+        "orvale:rotting_flesh" => small(
+            vec![
+                boxed([0.0, -0.04, 0.0], [0.54, 0.14, 0.38], ROT_DARK),
+                boxed([0.02, 0.06, 0.0], [0.5, 0.14, 0.34], ROT),
+                boxed([-0.22, 0.12, 0.12], [0.16, 0.08, 0.12], ROT_DARK),
+                boxed([0.16, 0.14, -0.08], [0.2, 0.06, 0.14], ROT_RAW),
+                boxed([0.3, 0.02, 0.14], [0.1, 0.1, 0.1], ROT),
+                boxed([-0.32, 0.0, -0.14], [0.08, 0.1, 0.1], ROT_DARK),
+            ],
+            ROT,
+        ),
+        // A worn linen scrap: a flat sheet with two dark stripes, a blue-purple hem and frayed tabs along the
+        // bottom.
+        "orvale:tattered_cloth" => small(
+            vec![
+                boxed([0.0, 0.04, 0.0], [0.56, 0.52, 0.06], CLOTH),
+                boxed([0.0, 0.16, 0.02], [0.56, 0.06, 0.06], CLOTH_DARK),
+                boxed([0.0, -0.04, 0.02], [0.56, 0.04, 0.06], CLOTH_DARK),
+                boxed([0.0, 0.31, 0.0], [0.56, 0.06, 0.08], CLOTH_EDGE),
+                boxed([-0.2, -0.26, 0.0], [0.1, 0.1, 0.06], CLOTH),
+                boxed([0.02, -0.28, 0.0], [0.12, 0.14, 0.06], CLOTH),
+                boxed([0.22, -0.25, 0.0], [0.08, 0.08, 0.06], CLOTH),
+                boxed([0.24, 0.1, 0.0], [0.08, 0.1, 0.08], CLOTH_DARK),
+            ],
+            CLOTH,
+        ),
         "orvale:raw_venison" => meat([0xB8, 0x54, 0x62], [0xE6, 0xD6, 0xC8], [0x8E, 0x3C, 0x50]),
         "orvale:cooked_venison" => meat([0x9A, 0x62, 0x3E], [0xD8, 0xBE, 0x92], [0x6E, 0x42, 0x32]),
         "orvale:raw_rabbit" => meat([0xE0, 0x8C, 0x8C], [0xF0, 0xE4, 0xD8], [0xB8, 0x66, 0x72]),
@@ -1381,6 +1428,9 @@ mod tests {
             "orvale:white_dye",
             "orvale:hide",
             "orvale:antler",
+            "orvale:rotting_flesh",
+            "orvale:tattered_cloth",
+            "orvale:bone",
             "orvale:raw_venison",
             "orvale:cooked_venison",
             "orvale:raw_rabbit",

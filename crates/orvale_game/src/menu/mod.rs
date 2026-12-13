@@ -452,6 +452,12 @@ impl terrane_app::game::Game for Builtin {
         self.tier.tier_up(key, tier, now);
     }
 
+    fn creature_tier_up(&mut self, creature: &str, tier: u32, now: f32) {
+        if let Some(kind) = orvale_core::creatures::Kind::from_name(creature) {
+            self.tier.beast_up(kind, tier, now);
+        }
+    }
+
     fn tier_card_preset(&mut self, name: &str, now: f32) {
         self.tier.preset(name, now);
     }
@@ -470,9 +476,12 @@ impl terrane_app::game::Game for Builtin {
 
     fn book_show_collections(&self) {
         use orvale_core::hub::{collections::Cat, Tile};
-        self.book
-            .borrow_mut()
-            .go(book::BookPage::Category(Tile::Collections, Cat::Mining));
+        // A Bestiary card opens its creature's tiers; a collection card the Collections.
+        let page = match self.tier.last_beast() {
+            Some(kind) => book::BookPage::Mob(kind),
+            None => book::BookPage::Category(Tile::Collections, Cat::Mining),
+        };
+        self.book.borrow_mut().go(page);
     }
 
     fn info_side_ui(

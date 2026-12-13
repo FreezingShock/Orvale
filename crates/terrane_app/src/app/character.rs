@@ -4340,7 +4340,7 @@ impl App {
             .biome
             .unwrap_or(terrane_core::terrain::Biome::Meadow);
         let luck = orvale_core::stats::totals(&self.profile)
-            .get(orvale_core::stats::Stat::MagicFind)
+            .get(orvale_core::stats::Stat::TreasureChance)
             .max(0.0);
         let (a, b) = (line.roll(), line.roll());
         let key = fishing::catch(biome, a, b, luck);

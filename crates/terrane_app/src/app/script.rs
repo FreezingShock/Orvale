@@ -290,6 +290,13 @@ impl App {
                     format!("expect count_min {item} {n} (got {got})"),
                 )
             }
+            Check::Kills { creature, min } => {
+                let got = self.profile.creature_kills(creature);
+                (
+                    got >= *min,
+                    format!("expect kills {creature} {min} (got {got})"),
+                )
+            }
             Check::Pouch { n } => {
                 let got = self.profile.pouch_len();
                 (got == *n, format!("expect pouch {n} (got {got})"))

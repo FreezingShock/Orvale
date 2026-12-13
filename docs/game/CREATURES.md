@@ -75,7 +75,9 @@ within 40 blocks.
   zombies and 4 skeletons. The cap counts every one alive, so it always holds within 48 blocks of the player.
 - **Sunrise:** under open sky while daylight is over 0.4, a hostile catches fire and burns away within 5 s. Shade
   (a roof, a tree crown) and water keep it alive.
-- **No drops.** Combat XP only.
+- **Drops (Nate, 13 Dec):** zombies 0-2 Rotting Flesh and Tattered Cloth (40%); skeletons 1-2 Bone and 0-2
+  Arrows; both a rare Ember (2%) from Lv. 10 up. Combat XP as before. Bestiary Magic Find can double each drop
+  (docs/game/BESTIARY.md).
 - **Crowds:** overlapping bodies push apart a little each tick.
 - `/summon zombie [n]`, `/summon skeleton [n]` (cheats).
 
@@ -146,8 +148,8 @@ Every zombie and skeleton has a level from Lv. 1 to Lv. 100, set once when it sp
 `creatures::drops` holds one table of `Rule`s per kind: an item key, a count range, a chance, and a `When` (min and
 max level today; biome, time of day or weapon go there later with an always-true default). `Struck.loot` carries what a
 kill rolled; the app drops each entry as an item. Deer and hares moved onto the table unchanged; wool stays in the
-creature code (fleece colour, shorn). Hostiles' tables are empty: they drop only XP (Nate, 12 Dec). A level-gated drop
-is one row, for example in `SKELETON`:
+creature code (fleece colour, shorn). Hostiles drop Rotting Flesh, Tattered Cloth, Bone and Arrows, and Ember is the first level-gated row (Lv. 10+). A
+level-gated drop is one row, for example in `SKELETON`:
 
 ```rust
 Rule::sometimes("orvale:some_talisman", 0.02).only(When::level(20)),

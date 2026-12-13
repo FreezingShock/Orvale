@@ -48,6 +48,14 @@ pub fn colour_of(key: &str) -> Option<crate::theme::Rgb> {
 
 /// The status colour of a step (chat palette, as Collections milestones): reached green, the one being worked on
 /// yellow, the rest red.
+fn status_tag(reached: bool, next: bool) -> &'static str {
+    match (reached, next) {
+        (true, _) => "Reached",
+        (_, true) => "Next up",
+        _ => "Not reached",
+    }
+}
+
 fn status(reached: bool, next: bool) -> crate::theme::Rgb {
     match (reached, next) {
         (true, _) => Chat::Green,
@@ -121,18 +129,14 @@ pub fn mob_slot(p: &Profile, e: &Entry) -> Slot {
     let kills = bs.kills(kind);
     let met = bs.met(kind);
     let tag = if !met {
-        "Not yet met".to_string()
+        "Unmet".to_string()
     } else if tier == 0 {
         "Tier 0".into()
     } else {
         format!("Tier {}", roman(u32::from(tier)))
     };
-    let title = if tier > 0 {
-        format!("{name} {}", roman(u32::from(tier)))
-    } else {
-        name.to_string()
-    };
-    let mut s = Slot::new(e.sprite, title, tag, e.blurb)
+    // The plain name: it is the label under the slot, and the tier is the tag line and the badge.
+    let mut s = Slot::new(e.sprite, name, tag, e.blurb)
         .line("Family", e.family.name())
         .line("Kills", count(kills))
         .line("Deaths", count(bs.deaths(kind)))
@@ -183,7 +187,7 @@ fn milestones_slot(p: &Profile) -> Slot {
     let tiers = bs.total_tiers();
     let mut s = Slot::new(
         SPRITE,
-        format!("Bestiary Milestone {}", roman(m)),
+        "Milestones",
         format!("{m} / {MILESTONES}"),
         "Reach new milestones by unlocking creature tiers.",
     )
@@ -208,7 +212,7 @@ fn milestones_slot(p: &Profile) -> Slot {
     s
 }
 
-/// The Bestiary tile's page: one slot per family, then the Milestones slot on its own row.
+/// The Bestiary tile's page: one slot per family, then the Milestones slot, on one row.
 pub fn home(p: &Profile) -> PageView {
     let bs = &p.bestiary;
     let met = ENTRIES.iter().filter(|e| bs.met(e.kind)).count();
@@ -216,8 +220,8 @@ pub fn home(p: &Profile) -> PageView {
     slots.push(milestones_slot(p));
     PageView {
         chips: vec![
+            // Two chips: a third runs under the header icon. Kills are on the icon's tooltip.
             ("Met", format!("{met} / {}", ENTRIES.len())),
-            ("Kills", count(bs.total_kills())),
             ("Milestone", format!("{} / {MILESTONES}", bs.milestone())),
         ],
         slots,
@@ -252,7 +256,7 @@ pub fn mob(p: &Profile, kind: Kind) -> PageView {
             let mut s = Slot::new(
                 e.sprite,
                 format!("{} {}", kind.name(), roman(u32::from(t))),
-                String::new(),
+                status_tag(done, t == tier + 1),
                 format!("Defeat {} {}s.", count(need), kind.name()),
             )
             .progress("", u64::from(kills.min(need)), u64::from(need))
@@ -269,7 +273,6 @@ pub fn mob(p: &Profile, kind: Kind) -> PageView {
     PageView {
         chips: vec![
             ("Kills", count(kills)),
-            ("Deaths", count(bs.deaths(kind))),
             ("Tier", format!("{tier} / {MAX_TIER}")),
         ],
         slots,
@@ -289,7 +292,7 @@ pub fn milestones(p: &Profile) -> PageView {
             let mut s = Slot::new(
                 SPRITE,
                 format!("Bestiary Milestone {}", roman(n)),
-                String::new(),
+                status_tag(done, n == m + 1),
                 format!("Unlock {need} creature tiers in all."),
             )
             .progress("", u64::from(tiers.min(need)), u64::from(need))
@@ -363,7 +366,7 @@ mod tests {
         let v = family(&p, Family::Undead);
         assert_eq!(v.slots.len(), 2);
         let z = &v.slots[0];
-        assert_eq!(z.name, "Zombie IV");
+        assert_eq!((z.name.as_str(), z.tag.as_str()), ("Zombie", "Tier IV"));
         assert_eq!(z.badge, Some(4));
         assert!(!z.locked);
         assert_eq!(z.progress, Some(("Tier V".into(), 61, 100)));
@@ -372,7 +375,7 @@ mod tests {
             .contains(&SlotReward::Head("Zombie Bonuses".into())));
         let sk = &v.slots[1];
         assert!(sk.locked);
-        assert_eq!(sk.tag, "Not yet met");
+        assert_eq!(sk.tag, "Unmet");
         let deer = family(&p, Family::Wild)
             .slots
             .into_iter()

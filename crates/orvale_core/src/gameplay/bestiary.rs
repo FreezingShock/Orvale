@@ -173,8 +173,8 @@ pub fn kills_for(t: u8) -> Option<u32> {
 /// The Roman numeral for a tier (1 to 10) or milestone; "0" for none.
 pub fn roman(n: u32) -> &'static str {
     [
-        "0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV",
-        "XV",
+        "0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII",
+        "XIV", "XV",
     ]
     .get(n as usize)
     .copied()
@@ -320,6 +320,13 @@ pub fn kill_magic_find(b: &Bestiary, kind: Kind, player: f32) -> Option<f32> {
     (b.tier(kind) >= 1).then(|| player.max(0.0) + b.magic_find(kind) as f32)
 }
 
+/// A hit of `amount` dealt with `strength`, as if `bonus` more Strength were added (a tier's Strength against its
+/// creature). Damage scales by `1 + Strength / 100` (`creatures::damage::melee`), so this rescales the same way.
+pub fn strengthen(amount: f32, strength: f32, bonus: f32) -> f32 {
+    let s = strength.max(0.0);
+    amount * (1.0 + (s + bonus.max(0.0)) / 100.0) / (1.0 + s / 100.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -410,5 +417,12 @@ mod tests {
         assert_eq!(second_chance(0.5, 900.0), 1.0);
         assert!((second_base(1.0) - BASE_SECOND).abs() < 1e-6);
         assert!((second_base(0.02) - 0.02).abs() < 1e-6);
+    }
+
+    #[test]
+    fn tier_strength_rescales_a_hit() {
+        assert!((strengthen(10.0, 0.0, 10.0) - 11.0).abs() < 1e-4);
+        assert!((strengthen(20.0, 100.0, 10.0) - 21.0).abs() < 1e-4);
+        assert_eq!(strengthen(10.0, 50.0, 0.0), 10.0);
     }
 }

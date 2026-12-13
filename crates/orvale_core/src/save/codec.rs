@@ -283,7 +283,11 @@ pub fn encode_body(s: &Snapshot) -> String {
     }
     // The Bestiary. Older builds skip the unknown first word, so no version bump.
     for (kind, kills, deaths) in s.profile.bestiary.entries() {
-        let _ = writeln!(o, "bestiary {} {kills} {deaths}", kind.name().to_ascii_lowercase());
+        let _ = writeln!(
+            o,
+            "bestiary {} {kills} {deaths}",
+            kind.name().to_ascii_lowercase()
+        );
     }
     for (i, milli) in s.profile.xp_milli_by_index().iter().enumerate() {
         if *milli != 0 {

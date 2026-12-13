@@ -347,7 +347,10 @@ mod tests {
         assert_eq!(step(Of::Tier(Kind::Skeleton, 10), 1), None);
         let m = view(Of::Bestiary(1), &p).unwrap();
         assert_eq!(m.status, Status::Next);
-        assert!(m.rows.iter().any(|r| matches!(r, Row::Stat { amount: 2, .. })));
+        assert!(m
+            .rows
+            .iter()
+            .any(|r| matches!(r, Row::Stat { amount: 2, .. })));
         assert!(view(Of::Bestiary(0), &p).is_none());
     }
 

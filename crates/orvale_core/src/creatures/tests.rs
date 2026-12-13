@@ -1179,7 +1179,11 @@ fn a_levelled_zombie_hits_harder_and_gives_more_xp() {
         st.xp,
         (Kind::Zombie.def().xp as f32 * level::Scale::of(41).xp).round() as u64
     );
-    assert!(st.loot.is_empty(), "hostiles drop only XP for now");
+    assert!(
+        st.loot.count(super::drops::ROTTING_FLESH) <= 2 && st.loot.count(super::drops::BONE) == 0,
+        "a zombie drops from its own table: {:?}",
+        st.loot
+    );
 }
 
 #[test]

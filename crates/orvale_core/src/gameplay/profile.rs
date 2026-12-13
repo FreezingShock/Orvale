@@ -135,6 +135,12 @@ impl Profile {
         self.pouch_items().len()
     }
 
+    /// Kills of the creature named `name` (`zombie`, any case) on record, 0 for a name no creature has. Scripted checks
+    /// read it as `expect kills`.
+    pub fn creature_kills(&self, name: &str) -> u32 {
+        crate::creatures::Kind::from_name(name).map_or(0, |k| self.bestiary.kills(k))
+    }
+
     /// The pieces in the open pouch, in its sorted order.
     pub fn pouch_items(&self) -> &[Gear] {
         match self.pouch {
