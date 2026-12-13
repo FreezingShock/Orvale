@@ -208,6 +208,31 @@ fn hill_octaves() -> u32 {
     }
 }
 
+/// Height range of the small knolls and hollows on mountain slopes (`mountain_knoll`).
+const MOUNTAIN_KNOLLS: f32 = 20.0;
+/// Blocks past a channel's edge where the knolls begin (`Terrain::shape`).
+const KNOLL_CLEAR: f32 = 4.0;
+
+/// Knolls and hollows a dozen blocks across on high mountain ground (`Terrain::shape`, after the valleys are carved),
+/// so a broad slope or a wide valley side breaks into irregular steps instead of long even terrace rings (13 Dec 2026,
+/// the "curved terraced bowl" at seed 7 near 1420,-1224, which is a valley side carved smooth by `rivernet::sample`).
+fn mountain_knoll(seed: u64, x: f32, z: f32, mountains: f32, h: f32) -> f32 {
+    if mountains <= 0.0 || !knolls_on() {
+        return 0.0;
+    }
+    let altitude = smoothstep(SEA as f32 + 12.0, SEA as f32 + 50.0, h);
+    (fbm(seed ^ salt::MOUNTAIN_DETAIL ^ 0x5EED, x * 0.07, z * 0.07, 2) - 0.5)
+        * MOUNTAIN_KNOLLS
+        * mountains
+        * altitude
+}
+
+/// Whether `TERRANE_MOUNTAIN_KNOLLS=off` turns the mountain knolls off (A/B for the look).
+fn knolls_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_MOUNTAIN_KNOLLS").is_none_or(|v| v != "off"))
+}
+
 /// Raw height, the hill noise it is built from, that noise's height scale, and the mountain mask. `shape` reuses the hill noise to
 /// level trails instead of computing it twice.
 pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
@@ -1047,6 +1072,19 @@ impl Terrain {
             let near = 1.0 - smoothstep(end, end + SPAWN_VALLEY_FADE, lm.rim_distance(x, z));
             let w = 1.0 - near * smoothstep(0.0, 0.25, mountains);
             h += (carved - h) * w;
+        }
+        // Knolls on the high slopes and valley sides, carved in after the valleys so the smooth valley walls break up
+        // too. None within `KNOLL_CLEAR` of a channel (banks and beds keep their levels), on a trail or round the spawn plaza.
+        let past = cut
+            .as_ref()
+            .map_or(f32::MAX, |c| c.0[0].past.min(c.0[1].past));
+        let knoll = mountain_knoll(seed, x, z, mountains, h);
+        if knoll != 0.0 {
+            // The spawn plaza's ramp keeps its own slopes, as with the valleys (`SPAWN_VALLEY_FADE`).
+            let lm = &self.plan.landmarks[0];
+            let end = lm.radius * lm.kind.blend_outer();
+            let away = smoothstep(end, end + SPAWN_VALLEY_FADE, lm.rim_distance(x, z));
+            h += knoll * keep * away * smoothstep(KNOLL_CLEAR, KNOLL_CLEAR + 12.0, past);
         }
         // Water stands only where a river's channel or a lake holds it. Everywhere else the water level is the sea's,
         // so a dip in a valley's side stays dry instead of filling to the river's level.

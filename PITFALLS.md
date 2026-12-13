@@ -33,6 +33,9 @@ PRs (retro question 4), and then it replaces the area lines it came from.
   the seed and world position.
 - **A speed change that must not change the world needs a digest.** Compare digests for seeds 7, 2026 and 1 before and
   after (`docs/kb/engine/determinism-and-gencache.md`). Without them it is not known to be bit-identical.
+- **A world-changing `=off` toggle must be in the gen cache key.** The app reuses cached columns
+  (`gencache::generator_version`), so an A/B launch with a toggle not in `WORLD_TOGGLES` shows the cached world on
+  both sides. Add new ground toggles there, or capture with `TERRANE_NO_GEN_CACHE=1` (13 Dec 2026).
 - **A timing without its machine is not a result.** Write the core count, the seed and whether it was measured or read
   next to every number. The 4-core cloud box says nothing about thread counts above 4; use callgrind instruction counts
   there, and the PC for anything timed or visual.
