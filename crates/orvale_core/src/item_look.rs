@@ -674,6 +674,15 @@ fn material_look(key: &str) -> Option<Look> {
             ),
             [0x4C, 0xE0, 0x88],
         ),
+        "orvale:xp_bottle" => small(
+            forge::flask([
+                [0x2E, 0x9A, 0x62],
+                [0x5C, 0xD8, 0x8E],
+                [0x9C, 0xF6, 0xBC],
+                [0xE4, 0xFF, 0xEE],
+            ]),
+            [0x7F, 0xE3, 0xA0],
+        ),
         "orvale:redspark_dust" => small(
             forge::pile(
                 5,

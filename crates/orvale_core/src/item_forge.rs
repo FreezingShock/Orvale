@@ -1980,3 +1980,76 @@ mod tests {
         }
     }
 }
+
+/// An XP bottle: a round glass flask with a short neck and a cork, full of glowing liquid in `liquid` (deep, base,
+/// light, shine). The glass shows as a pale rim round the liquid and a bright highlight on the upper left.
+pub fn flask(liquid: [Rgb; 4]) -> Vec<Piece> {
+    const GLASS: Rgb = [0xC8, 0xD6, 0xF0];
+    const GLASS_SHINE: Rgb = [0xF4, 0xFA, 0xFF];
+    const CORK: Rgb = [0x8A, 0x5E, 0x3A];
+    const CORK_TOP: Rgb = [0xAE, 0x7E, 0x52];
+    let [deep, base, light, shine] = liquid;
+    let r = 4.3f32;
+    let mut v = Vec::new();
+    for x in -5..=5i32 {
+        for y in -5..=4i32 {
+            for z in -5..=5i32 {
+                let (fx, fy, fz) = (x as f32, y as f32 + 0.5, z as f32);
+                let d2 = fx * fx + fy * fy + fz * fz;
+                if d2 > r * r {
+                    continue;
+                }
+                let rim = d2 > (r - 1.0) * (r - 1.0);
+                // The glass is clear: only its highlight streak and the empty top show; elsewhere the liquid shows
+                // through, a shade darker at the edge.
+                let (rgb, glow) = if rim && x <= -2 && (0..=2).contains(&y) {
+                    (GLASS_SHINE, false)
+                } else if rim && y >= 2 {
+                    (GLASS, false)
+                } else if rim {
+                    (if y >= 0 { base } else { deep }, true)
+                } else if y >= 2 {
+                    // A sliver of air above the liquid.
+                    (GLASS, false)
+                } else if x <= -1 && y >= 0 {
+                    (shine, true)
+                } else if y >= 0 {
+                    (light, true)
+                } else if y >= -2 {
+                    (base, true)
+                } else {
+                    (deep, true)
+                };
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow,
+                });
+            }
+        }
+    }
+    // The neck: a short glass collar, then the cork.
+    for y in 5..=6i32 {
+        for x in -1..=1i32 {
+            for z in -1..=1i32 {
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb: if x == -1 { GLASS_SHINE } else { GLASS },
+                    glow: false,
+                });
+            }
+        }
+    }
+    for y in 7..=8i32 {
+        for x in -1..=1i32 {
+            for z in -1..=1i32 {
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb: if y == 8 { CORK_TOP } else { CORK },
+                    glow: false,
+                });
+            }
+        }
+    }
+    finish(v)
+}

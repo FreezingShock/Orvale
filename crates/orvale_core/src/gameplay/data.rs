@@ -72,6 +72,11 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Gems,
     },
     MaterialDef {
+        key: "orvale:xp_bottle",
+        name: "Experience Bottle",
+        family: Family::Gems,
+    },
+    MaterialDef {
         key: "orvale:coal",
         name: "Coal",
         family: Family::Mineral,

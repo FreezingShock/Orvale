@@ -368,6 +368,8 @@ pub struct Hud {
     pub chest_peek: Option<([i32; 3], f32)>,
     /// The bag slot of the gear the block menu works on, and, for the anvil's second job, the slot given up.
     pub station_slot: Option<usize>,
+    /// The anvil's second piece: the one merged onto `station_slot` (a book, or the same item) and used up.
+    pub station_other: Option<usize>,
     /// The enchanting table's picked row and level, as indexes into the offers the game lists.
     pub station_row: usize,
     pub station_level: u32,
@@ -768,6 +770,8 @@ impl Hud {
         } else {
             self.station = Some(station);
             self.container_at = None;
+            // A wooden knock as the block's menu comes up.
+            self.cues.push(orvale_core::sound::Event::TableOpen);
             self.open_station_face()
         };
         Some(opened)
@@ -804,6 +808,7 @@ impl Hud {
     fn open_station_face(&mut self) -> Option<bool> {
         self.station_shown = true;
         self.station_slot = None;
+        self.station_other = None;
         self.station_row = 0;
         self.station_level = 1;
         self.station_note = None;
